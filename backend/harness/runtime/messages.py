@@ -229,6 +229,24 @@ PLATFORM_MESSAGES: dict[str, str] = {
         "Platform: lời gọi này lặp lại đúng lời gọi tool lỗi ngay trước (cùng tool, đối số và lỗi). Đổi cách làm hoặc "
         "trả kết quả; lặp lại thêm lần nữa thì phần việc kết thúc với kết quả một phần."
     ),
+    # R-02 (review 03/10/2026): exception ngoài dự kiến trong tool/nguồn thành kết quả lỗi model thấy (không kèm stack
+    # trace hay nội dung lỗi; chi tiết chỉ ở log server); run con crash thành kết quả con lỗi; request hết lượt thử mà đã
+    # có phần xong thì kết thúc với kết quả một phần.
+    "tool.internal_error": (
+        "Tool {tool} gặp lỗi nội bộ ({error}) nên không có kết quả. Có thể thử lại một lần với đối số khác, dùng cách khác "
+        "hoặc trả kết quả với phần đã có (ghi hạn chế)."
+    ),
+    "context.load_failed": (
+        "Không nạp được tài liệu nền của agent ({error}); làm tiếp với tool/nguồn khác và ghi hạn chế này."
+    ),
+    "run.child_crashed": (
+        "Phần việc gặp lỗi nội bộ của platform nên dừng; kết quả đã có của phần việc (nếu có) vẫn kèm theo."
+    ),
+    "request.partial_after_failures": (
+        "Yêu cầu gặp lỗi lặp lại sau {attempts} lượt thử nên dừng sớm — kết quả một phần do platform tổng hợp từ phần "
+        "việc đã xong."
+    ),
+    "request.partial_unfinished": "Chưa xong: {agent}.",
     # Run pin phiên bản graph cũ (Spec 015 §3): không chạy tiếp, cần tạo request mới.
     "run.graph_version_retired": (
         "Run này chạy trên phiên bản graph đã ngừng dùng nên không tiếp tục được. Hãy gửi lại yêu cầu."

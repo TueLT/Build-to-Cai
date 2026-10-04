@@ -24,7 +24,8 @@ kết quả đó (đợt lược vừa kích hoạt, hoặc lượt cuối thấ
 giữ append-only. Message sau message đầu là phần bổ sung: field danh sách nối thêm, field khác là giá trị mới.
 
 Transcript là dict JSON (không phụ thuộc class) để checkpoint đọc được; ảnh lưu dạng tham chiếu file (`file_id`), port
-đổi thành data URL lúc gửi.
+đổi thành data URL lúc gửi. Khóa `usage` (port ghi sau mỗi lời gọi, R-05): usage thật của lời gọi trước để bucket TPM ước
+lượng lời gọi sau (`rate_limit.input_estimate`); transcript dựng lại thì bỏ.
 
 Nguồn (Spec 050, v2): view dùng handle ngắn (`S7`, `harness.runtime.source_handles`) thay cho `SourceRef` đủ; chú giải
 (`sources`) mỗi nguồn một dòng, một lần trong transcript: nguồn của phần ổn định ở khóa `sources` của message đầu (nối

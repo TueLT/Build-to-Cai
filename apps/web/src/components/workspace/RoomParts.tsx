@@ -12,12 +12,14 @@ import { useRefDisplay } from './identityDisplay';
  * Code trong hội thoại (dòng gọn, chi tiết một cú bấm).
  */
 
-/** Sắc độ ổn định theo `color_index` (0..7) của thành viên — chip/huy hiệu "cho <Người>" dùng chung (slice 1). */
+/** Sắc độ ổn định theo `color_index` (0..7) của thành viên — huy hiệu, viền màu requester, @nhắc người dùng chung. */
 const MEMBER_HUES = [210, 150, 35, 280, 0, 185, 320, 95];
 
-export function memberTone(colorIndex: number): { color: string; background: string } {
+/** `hue`: sắc độ cho viền màu requester (`.requester-rail`) và @nhắc người (`.mention`); độ sáng do CSS chọn theo giao
+ * diện sáng/tối để đủ tương phản. */
+export function memberTone(colorIndex: number): { color: string; background: string; hue: number } {
   const hue = MEMBER_HUES[((colorIndex % MEMBER_HUES.length) + MEMBER_HUES.length) % MEMBER_HUES.length];
-  return { color: `hsl(${hue} 65% 42%)`, background: `hsl(${hue} 65% 50% / 0.14)` };
+  return { color: `hsl(${hue} 65% 42%)`, background: `hsl(${hue} 65% 50% / 0.14)`, hue };
 }
 
 function initials(name: string): string {

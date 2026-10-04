@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm';
 import { Check, Copy } from 'lucide';
 import { MorphIcon } from './MorphIcon';
 import { rehypeCodeHighlight } from './rehypeCodeHighlight';
+import { splitMentions, type MentionToken } from './mentionTokens';
 
 /**
  * Hiển thị chữ do agent viết (tin nhắn, summary phiếu duyệt, nội dung bàn giao) dạng markdown: tiêu đề, danh sách,
@@ -102,13 +103,49 @@ const components: Components = {
 
 const rehypePlugins: React.ComponentProps<typeof ReactMarkdown>['rehypePlugins'] = [rehypeCodeHighlight];
 
+/** "@<tên>" của người/agent được nhắc (`MentionToken`) thành phần tử `span[data-mention]` (ngoài code và link). */
+function rehypeMentions(tokens: MentionToken[]) {
+  const walk = (node: HastNode) => {
+    if (node.type === 'element' && ['code', 'pre', 'a'].includes(node.tagName ?? '')) return;
+    if (!node.children) return;
+    node.children = node.children.flatMap((child): HastNode[] => {
+      if (child.type !== 'text') {
+        walk(child);
+        return [child];
+      }
+      return splitMentions(child.value ?? '', tokens).map((part): HastNode => (typeof part === 'string'
+        ? { type: 'text', value: part }
+        : { type: 'element', tagName: 'span', properties: { dataMention: part.ref }, children: [{ type: 'text', value: part.text }] }));
+    });
+  };
+  return () => (tree: HastNode) => walk(tree);
+}
+
+/** @nhắc trong markdown: token nào là nhắc ai, và cách vẽ một lần nhắc (màu theo người/agent — do nơi dùng quyết định). */
+export interface MarkdownMentions {
+  tokens: MentionToken[];
+  render: (ref: string, text: string) => React.ReactNode;
+}
+
 /** `trailing`: phần tử nối ngay sau chữ cuối (con trỏ khi stream); đoạn văn cuối thành inline để nó nằm cùng dòng. */
-export function Markdown({ children, className = '', trailing }: {
-  children: string; className?: string; trailing?: React.ReactNode;
+export function Markdown({ children, className = '', trailing, mentions }: {
+  children: string; className?: string; trailing?: React.ReactNode; mentions?: MarkdownMentions;
 }) {
+  const tokens = mentions?.tokens;
+  const render = mentions?.render;
+  const plugins = React.useMemo(() => (tokens?.length ? [...rehypePlugins!, rehypeMentions(tokens)] : rehypePlugins),
+    [tokens]);
+  const merged = React.useMemo<Components>(() => (render ? {
+    ...components,
+    span: ({ node, className: spanClass, children: content }) => {
+      const ref = (node as HastNode | undefined)?.properties?.dataMention;
+      return typeof ref === 'string' ? <>{render(ref, textOf(node as HastNode))}</>
+        : <span className={spanClass}>{content}</span>;
+    },
+  } : components), [render]);
   return (
     <div className={`markdown min-w-0 break-words ${trailing ? '[&>p:nth-last-child(2)]:inline' : ''} ${className}`}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={rehypePlugins} skipHtml components={components}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={plugins} skipHtml components={merged}>
         {children}
       </ReactMarkdown>
       {trailing}

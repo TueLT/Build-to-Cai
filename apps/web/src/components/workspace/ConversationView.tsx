@@ -23,13 +23,16 @@ import {
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
 import { useAnswerDrafts } from '../../api/useAnswerDrafts';
 import { MessageDetails } from './MessageDetails';
-import { buildConversationTimeline, threadsInWindow, type ActivityWindow, type TimelineEntry } from './conversationTimeline';
+import {
+  buildConversationTimeline, railGroups, threadsInWindow, type ActivitySpan, type ActivityWindow, type TimelineEntry,
+} from './conversationTimeline';
 import { AnswerActions } from './AnswerActions';
 import { RunSidePanel } from './RunStepsPanel';
 import { ActivityBlock, descendantRuns } from './ActivityBlock';
 import { AgentDialogueLine, TaskLine } from './InlineAgentThread';
 import { TaskPanel } from './TaskPanel';
-import { RequesterChip, RequesterFilter, requesterPalette, WithRequesterBadges, type RequesterPalette } from './RequesterChips';
+import { RequesterFilter, requesterPalette, RequesterRail, WithRequesterBadges, type RequesterPalette } from './RequesterChips';
+import { Mention, MentionColorProvider, MentionText, useMarkdownMentions } from './Mentions';
 import { AgentColorProvider, AgentRefAvatar } from './AgentAvatar';
 import { ApprovalDialog } from './ApprovalDialog';
 import { AutoApprovalNote } from './AutoApprovalNote';
@@ -310,13 +313,13 @@ const AGENT_TEXT = 'w-full min-w-0 break-words text-[15px] leading-[1.75] text-[
 const MESSAGE_LABEL = 'flex items-center gap-1 px-1 text-xs text-[var(--muted-foreground)]';
 
 /** Đầu tin của agent: mascot + tên (nhiều agent cùng hội thoại nên luôn ghi rõ ai nói). Ref đầy đủ trong tooltip.
- * Spec 055 §3: huy hiệu chữ đầu tên các requester mà agent đang làm cho (`workingFor`), chip "cho <Người>" của tin. */
-function AgentHead({ agentRef, suffix, palette, workingFor = [], requesterRef }: {
+ * Spec 055 §3: huy hiệu chữ đầu tên các requester mà agent đang làm cho (`workingFor`); tin thuộc yêu cầu của ai thì
+ * xem viền màu requester bao quanh (không còn chip "cho <Người>"). */
+function AgentHead({ agentRef, suffix, palette, workingFor = [] }: {
   agentRef: string;
   suffix?: React.ReactNode;
   palette?: RequesterPalette;
   workingFor?: string[];
-  requesterRef?: string | null;
 }) {
   const refDisplay = useRefDisplay();
   const avatar = <AgentRefAvatar agentRef={agentRef} size={20} />;
@@ -326,7 +329,6 @@ function AgentHead({ agentRef, suffix, palette, workingFor = [], requesterRef }:
         {palette ? <WithRequesterBadges refs={workingFor} palette={palette}>{avatar}</WithRequesterBadges> : avatar}
         <span className="text-[13px] font-semibold text-[var(--foreground)]" title={agentRef}>{refDisplay(agentRef).label}</span>
       </span>
-      {palette && <RequesterChip refId={requesterRef} palette={palette} />}
       {suffix}
     </div>
   );
@@ -457,12 +459,22 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const visibleHistory = history;
   const threadById = React.useMemo(() => new Map(threads.map((thread) => [thread.thread_id, thread])), [threads]);
 
-  /* Spec 055 §3 — "cho ai": chip theo màu requester, huy hiệu trên avatar agent đang làm, "Lọc theo người"; hội thoại chỉ
-     có một requester (hội thoại riêng) thì ẩn. */
-  // Spec 055 §3/§6: chip/huy hiệu/lọc chỉ trong phòng; màu theo `color_index` của thành viên phòng.
+  /* Spec 055 §3 — "cho ai": viền trái theo màu requester cho mọi mục của một yêu cầu, huy hiệu trên avatar agent đang
+     làm, "Lọc theo người"; hội thoại chỉ có một requester (hội thoại riêng) thì ẩn. */
+  // Spec 055 §3/§6: viền/huy hiệu/lọc chỉ trong phòng; màu theo `color_index` của thành viên phòng.
   const isRoom = conversation?.kind === 'room' || !!room;
   const palette = React.useMemo(() => requesterPalette(requests, threads, { room: isRoom, members: room?.members }),
     [requests, threads, isRoom, room]);
+  // @nhắc có màu: người theo màu thành viên (cùng màu viền), agent theo màu avatar; ai được nhắc lấy từ `addressed_to`.
+  const personHue = React.useCallback((ref: string) => palette.tone(ref).hue, [palette]);
+  const markdownMentions = useMarkdownMentions();
+  /** Requester của một mục (viền màu): requester của yêu cầu chứa mục; tin lẻ theo `requester_ref` hoặc người gửi. */
+  const entryRequester = (entry: TimelineEntry): string | undefined => {
+    if (entry.request) return entry.request.requester_id;
+    if (entry.kind !== 'message') return undefined;
+    return entry.message.requester_ref
+      ?? (palette.ids.includes(entry.message.author_ref) ? entry.message.author_ref : undefined);
+  };
   const [requesterFilter, setRequesterFilter] = useState('');
   const activeFilter = palette.show && palette.ids.includes(requesterFilter) ? requesterFilter : '';
   /** Agent → requester mà agent đang làm cho (request active của agent gốc, việc đang chạy của agent con). */
@@ -506,7 +518,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
      tranh luận, sandbox. Mục cần người dùng hành động (phân xử tranh luận đang chờ, hủy request đang chờ) luôn hiện ở
      khối đang chạy. `window`: chỉ việc giao/bước trong đoạn này; `current = false` là đoạn đã kết thúc. */
   const renderActivity = (run: RunView, key: string, window: ActivityWindow = { from: null, until: null },
-    current = true) => {
+    current = true, notes: Message[] = [], span?: ActivitySpan) => {
     const request = requests.find((item) => item.run_id === run.run_id);
     const cancellable = !!onCancelWaiting && !!request && request.requester_id === currentPersona.id
       && isWaitingRequest(request, runs);
@@ -549,6 +561,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         onToggle={() => toggleActivity(stateKey)}
         actions={actions}
         current={current}
+        notes={notes}
+        window={window}
+        span={span}
         details={
           <>
             {/* Spec 040: chỉ bước của agent gốc; bước của agent con nằm trong trao đổi của nó. */}
@@ -811,9 +826,19 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         {t('threads.open')}
       </button>
     ) : null;
-    // Spec 055 §3: chip "cho <Người>" (requester của request chứa tin) và huy hiệu requester trên avatar agent đang làm.
-    const messageRequester = message.requester_ref ?? request?.requester_id
-      ?? (message.request_id ? requests.find((item) => item.request_id === message.request_id)?.requester_id : undefined);
+    /* Phản hồi Project Lead: trong phòng, agent hỏi/xin duyệt một người là "@<Người>" theo màu của người đó (thay nhãn
+       "hỏi <Người>"). Người được hỏi lấy từ `addressed_to` (`user:<id>`, câu hỏi `ask_member`), không có thì người chờ của
+       phiếu/câu hỏi (requester). Hội thoại riêng giữ nhãn "hỏi bạn". */
+    const askedPerson = askKind === 'question'
+      ? (message.addressed_to ?? []).find((ref) => ref.startsWith('user:'))?.slice('user:'.length) ?? askTarget
+      : askTarget;
+    const askLabel = decision ? t(`conversation.ask.decided.${decision.choice}`, { name: decidedBy })
+      : isRoom && askedPerson ? (
+        <>
+          <Mention refId={`user:${askedPerson}`} />
+          {askKind === 'approval' && <span> {t('conversation.ask.approvalMention')}</span>}
+        </>
+      ) : t(askKind === 'question' ? 'conversation.ask.asks' : 'conversation.ask.asksApproval', { name: askName });
 
     return (
       <React.Fragment key={message.message_id}>
@@ -825,16 +850,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         {isOwnMessage ? (
           <div className="flex max-w-[75%] flex-col items-end gap-1">
             {replyLabel && <div className={MESSAGE_LABEL}>{replyLabel}</div>}
-            <div className={SENT_BUBBLE}>{messageText}</div>
+            <div className={SENT_BUBBLE}><MentionText text={messageText} addressedTo={message.addressed_to} /></div>
             <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} align="end" />
           </div>
         ) : (
           <div className="flex w-full min-w-0 flex-col items-start gap-1.5">
             <AgentHead agentRef={message.author_ref} palette={palette} workingFor={workingFor.get(message.author_ref)}
-              requesterRef={messageRequester} suffix={askKind ? (
+              suffix={askKind ? (
               <span className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--muted-foreground)]" data-testid="asked-by">
-                <span>{decision ? t(`conversation.ask.decided.${decision.choice}`, { name: decidedBy })
-                  : t(askKind === 'question' ? 'conversation.ask.asks' : 'conversation.ask.asksApproval', { name: askName })}</span>
+                <span>{askLabel}</span>
                 {threadLink}
               </span>
             ) : null} />
@@ -849,7 +873,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                       : t(askKind === 'question' ? 'conversation.ask.waitingAnswer' : 'conversation.ask.waitingApproval', { name: askName })}
                   </p>
                 )}
-                <Markdown className={AGENT_TEXT}>{messageText}</Markdown>
+                <Markdown className={AGENT_TEXT} mentions={markdownMentions(message.addressed_to)}>{messageText}</Markdown>
                 {askMine && (
                   <div className="mt-3 flex gap-2">
                     {askKind === 'approval' ? (
@@ -878,7 +902,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 )}
               </div>
             ) : (
-              <Markdown className={AGENT_TEXT}>{messageText}</Markdown>
+              <Markdown className={AGENT_TEXT} mentions={markdownMentions(message.addressed_to)}>{messageText}</Markdown>
             )}
             <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
             {/* Spec 054 §4: observation/giả thuyết/giới hạn + nguồn thu gọn trong "Chi tiết & nguồn". Spec 040: nguồn agent
@@ -911,7 +935,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     }
     if (entry.kind === 'message') return renderMessage(entry.message, entry.request, entry.compactPlan);
     if (entry.kind === 'plan') return renderPlan(entry.run, entry.key, entry.message?.message_id);
-    if (entry.kind === 'activity') return renderActivity(entry.run, entry.key, entry.window, entry.current);
+    if (entry.kind === 'activity') {
+      return renderActivity(entry.run, entry.key, entry.window, entry.current, entry.notes, entry.span);
+    }
     // Spec 055 §3: dòng việc của agent tại lúc giao, và tin giữa agent của việc đó.
     if (entry.kind === 'task') {
       return (
@@ -923,7 +949,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     }
     if (entry.kind === 'dialogue') {
       return (
-        <AgentDialogueLine key={entry.key} message={entry.message} thread={entry.thread} palette={palette}
+        <AgentDialogueLine key={entry.key} message={entry.message} thread={entry.thread}
           onOpen={(thread) => openTask(thread.thread_id)} />
       );
     }
@@ -933,6 +959,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   return (
     <AgentColorProvider agents={agentOptions}>
+    <MentionColorProvider hueOf={personHue}>
     <div ref={rootRef} className={`relative mx-auto flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] gap-3 ${showSidePanel && wideLayout ? 'max-w-[88rem]' : 'max-w-6xl'}`}>
     <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--card)]">
       {/* Header mỏng đầu vùng chat (có ngay khi có tin, để không nhảy layout khi run đầu tiên bắt đầu): nút bảng tiến độ
@@ -976,53 +1003,65 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
         {!isEmpty && (
           <div role="log" aria-label={t('conversation.log')} className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-            {timeline.entries.map((entry) => withSummaryMarkers(entry, renderEntry(entry), summaryPositions, summaryAgentLabel))}
-
-            {outbox.map((message) => (
-              <article key={message.localId} className="flex justify-end" aria-label={t('conversation.outgoing')}>
-                <div className="flex max-w-[75%] flex-col items-end gap-1">
-                  {/* Tin đang gửi chỉ mờ đi (nhãn của article đã báo cho trình đọc màn hình); chấm "đang viết" bên dưới cho biết đã nhận. */}
-                  <div className={`${SENT_BUBBLE} opacity-70`}>{message.text}</div>
-                  {message.error && (
-                    <div className="mt-1 w-full text-left">
-                      <ApiErrorBanner error={message.error} />
-                    </div>
-                  )}
-                </div>
-              </article>
+            {/* Phòng: các mục liền nhau của một yêu cầu nằm trong một viền màu requester (RequesterRail). */}
+            {railGroups(timeline.entries, entryRequester).map((group) => (
+              <RequesterRail key={`rail-${group.key}`} refId={group.requester} palette={palette}>
+                {group.entries.map((entry) => withSummaryMarkers(entry, renderEntry(entry), summaryPositions,
+                  summaryAgentLabel))}
+              </RequesterRail>
             ))}
+
+            {outbox.length > 0 && (
+              <RequesterRail refId={currentPersona.id} palette={palette}>
+                {outbox.map((message) => (
+                  <article key={message.localId} className="flex justify-end" aria-label={t('conversation.outgoing')}>
+                    <div className="flex max-w-[75%] flex-col items-end gap-1">
+                      {/* Tin đang gửi chỉ mờ đi (nhãn của article đã báo cho trình đọc màn hình); chấm "đang viết" bên dưới cho biết đã nhận. */}
+                      <div className={`${SENT_BUBBLE} opacity-70`}>{message.text}</div>
+                      {message.error && (
+                        <div className="mt-1 w-full text-left">
+                          <ApiErrorBanner error={message.error} />
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </RequesterRail>
+            )}
 
             {/* Request vừa gửi chưa có tin trong history: khối hoạt động sau tin đang gửi. */}
             {timeline.pending.map((request) => {
               const root = request.run_id ? runs[request.run_id] : undefined;
               if (!root) return null;
               return (
-                <React.Fragment key={`pending-${request.request_id}`}>
+                <RequesterRail key={`pending-${request.request_id}`} refId={request.requester_id} palette={palette}>
                   {root.has_plan && renderPlan(root, `plan-pending-${root.run_id}`)}
                   {renderActivity(root, `activity-${root.run_id}-pending`)}
-                </React.Fragment>
+                </RequesterRail>
               );
             })}
 
             {answerDrafts.map((draft) => {
               const author = runs[draft.runId]?.agent_ref ?? conversation?.target_agent_id ?? '';
+              const draftRequester = requests.find((request) => request.run_id === draft.runId)?.requester_id;
               return (
-                <article
-                  key={`draft-${draft.runId}`}
-                  className="flex justify-start"
-                  aria-label={t('conversation.streamingFrom', { name: refDisplay(author).label })}
-                  aria-busy="true"
-                >
-                  {/* Phần tạm khi stream render markdown như tin nhắn thật để khi thay vào không nhảy layout; con trỏ nối cuối chữ. */}
-                  <div className="flex w-full min-w-0 flex-col items-start gap-1.5">
-                    <AgentHead agentRef={author} />
-                    <div className="w-full min-w-0 pl-7" data-testid="answer-draft">
-                      <Markdown className={AGENT_TEXT} trailing={
-                        <span aria-hidden="true" data-testid="answer-cursor" className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]" />
-                      }>{draft.text}</Markdown>
+                <RequesterRail key={`draft-${draft.runId}`} refId={draftRequester} palette={palette}>
+                  <article
+                    className="flex justify-start"
+                    aria-label={t('conversation.streamingFrom', { name: refDisplay(author).label })}
+                    aria-busy="true"
+                  >
+                    {/* Phần tạm khi stream render markdown như tin nhắn thật để khi thay vào không nhảy layout; con trỏ nối cuối chữ. */}
+                    <div className="flex w-full min-w-0 flex-col items-start gap-1.5">
+                      <AgentHead agentRef={author} />
+                      <div className="w-full min-w-0 pl-7" data-testid="answer-draft">
+                        <Markdown className={AGENT_TEXT} trailing={
+                          <span aria-hidden="true" data-testid="answer-cursor" className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]" />
+                        }>{draft.text}</Markdown>
+                      </div>
                     </div>
-                  </div>
-                </article>
+                  </article>
+                </RequesterRail>
               );
             })}
 
@@ -1287,6 +1326,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         onOpenFull={() => { const id = dialogProposalId; setDialogProposalId(null); onOpenApproval(id); }}
       />
     )}
+    </MentionColorProvider>
     </AgentColorProvider>
   );
 };

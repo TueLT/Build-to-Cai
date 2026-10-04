@@ -24,7 +24,7 @@ import { SandboxPanel } from './SandboxPanel';
 import { markThreadSeen, ThreadStatusBadge } from './AgentThreads';
 import { RefAvatar, useRefDisplay } from './identityDisplay';
 import { AgentRefAvatar } from './AgentAvatar';
-import { RequesterChip, requesterPalette, type RequesterPalette } from './RequesterChips';
+import { requesterPalette, RequesterSwatch, type RequesterPalette } from './RequesterChips';
 import { TaskStatusLine } from './InlineAgentThread';
 import { ContinuesPreviousWork, isParentDialogue, ParentDialogueItem } from './ParentDialogue';
 
@@ -145,7 +145,7 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
               <dt className="text-[var(--muted-foreground)]">{t('taskPanel.forWhom')}</dt>
               <dd className="flex min-w-0 items-center gap-1.5 text-[var(--foreground)]">
                 <span className="truncate">{name(thread.requester_ref)}</span>
-                <RequesterChip refId={thread.requester_ref} palette={shownPalette} />
+                <RequesterSwatch refId={thread.requester_ref} palette={shownPalette} />
               </dd>
             </>
           )}

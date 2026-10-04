@@ -191,7 +191,8 @@ def test_export_file_sandbox_audit_citation_isolation_and_cleanup(flow, engine):
     messages = client.get(f"/api/v1/conversations/{conversation_id}/messages", headers=headers(OWNER)).json()["items"]
     final = next(m for m in messages if m["run_id"] == root_id and m["kind"] == "result")  # Spec 054: có câu tiến độ
     sandbox_refs = {s["source_id"]: s for s in final["source_refs"] if s["provider"] == "sandbox"}
-    assert set(sandbox_refs) == {f"sandbox:{script.read}", f"sandbox:{script.mean}"}
+    # Retest 04/10 (P-01): tin mang cả nguồn chính data-lead cite (lần chạy code `check` của nó), không chỉ nguồn của con.
+    assert set(sandbox_refs) == {f"sandbox:{script.read}", f"sandbox:{script.mean}", f"sandbox:{script.check}"}
     source = sandbox_refs[f"sandbox:{script.mean}"]
     view = client.get(f"/api/v1/sources/{source['source_id']}", params={"expected_hash": source["content_hash"]},
                       headers=headers(OWNER))

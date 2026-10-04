@@ -8,8 +8,10 @@
  *
  * Spec 055 §3 (phòng): việc agent gốc giao là **dòng việc** đứng đúng lúc giao (thay tin giao việc
  * `msg:<run cha>:delegation:<assignment>`; hội thoại cũ không có tin này thì chèn theo thời điểm tạo assignment). Tin giữa
- * agent của việc cấp cao nhất (câu tiến độ/kết quả của con gửi cha, hỏi/đáp con ↔ cha, điều hướng) là **dòng hội thoại
- * agent**; nhiều câu tiến độ liên tiếp của cùng một con gộp thành câu mới nhất. Tin của việc lồng chỉ ở khung việc.
+ * agent của việc cấp cao nhất (hỏi/đáp con ↔ cha, điều hướng) là **dòng hội thoại agent**. Tin của việc lồng chỉ ở khung
+ * việc. Phản hồi Project Lead (U-04/U-05, kiểu Claude Code): câu tiến độ và kết quả của con không thành dòng riêng — chúng
+ * ở dòng "⎿" của dòng việc và khung việc; câu tiến độ của agent gốc gộp vào **một dòng tóm tắt mỗi lượt** (khối hoạt
+ * động của đoạn, `notes`), mở ra mới thấy từng câu.
  *
  * Quy tắc:
  * - Request theo thứ tự xuất hiện (sequence nhỏ nhất của các tin thuộc request); tin của request gom liền nhau, nên
@@ -34,15 +36,23 @@ export interface ActivityWindow {
   until: string | null;
 }
 
+/** Khoảng thời gian một đoạn đã có mục (tin đầu … mục mới nhất): thời lượng ở dòng tóm tắt khi xong. */
+export interface ActivitySpan {
+  from: string;
+  to: string;
+}
+
 export type TimelineEntry =
   | { kind: 'message'; key: string; message: Message; request?: RequestView; compactPlan?: boolean }
-  | { kind: 'plan'; key: string; run: RunView; message?: Message }
-  | { kind: 'activity'; key: string; run: RunView; request: RequestView; window: ActivityWindow; current: boolean }
+  | { kind: 'plan'; key: string; run: RunView; message?: Message; request?: RequestView }
+  /** `notes`: câu tiến độ của agent gốc trong đoạn (gộp vào dòng tóm tắt, mở ra mới thấy). */
+  | { kind: 'activity'; key: string; run: RunView; request: RequestView; window: ActivityWindow; current: boolean;
+    notes: Message[]; span: ActivitySpan }
   | { kind: 'notices'; key: string; request: RequestView }
   /** Spec 055: dòng việc của agent (việc agent gốc giao), tại lúc giao. */
   | { kind: 'task'; key: string; thread: AgentThreadSummary; request: RequestView; message?: Message }
-  /** Spec 055: tin giữa agent của một việc cấp cao nhất; `collapsed` = số câu tiến độ liên tiếp đã gộp vào câu này. */
-  | { kind: 'dialogue'; key: string; message: Message; thread: AgentThreadSummary; request: RequestView; collapsed: number };
+  /** Spec 055: tin giữa agent của một việc cấp cao nhất (hỏi/đáp con ↔ cha, điều hướng). */
+  | { kind: 'dialogue'; key: string; message: Message; thread: AgentThreadSummary; request: RequestView };
 
 export interface ConversationTimeline {
   entries: TimelineEntry[];
@@ -132,11 +142,33 @@ export function buildConversationTimeline(history: Message[], requests: RequestV
   return { entries, pending };
 }
 
+/** Các mục liền nhau của cùng một yêu cầu (cùng requester): một viền màu requester ở phòng. */
+export interface RailGroup {
+  key: string;
+  requester?: string;
+  entries: TimelineEntry[];
+}
+
+/** Gom mục liền nhau cùng requester và cùng yêu cầu thành nhóm (phản hồi Project Lead: viền trái theo màu requester).
+ * Mục không thuộc yêu cầu của ai đứng riêng. Yêu cầu của hai người xen nhau → các nhóm xen nhau, mỗi nhóm một màu. */
+export function railGroups(entries: TimelineEntry[], requesterOf: (entry: TimelineEntry) => string | undefined): RailGroup[] {
+  const groups: (RailGroup & { id: string })[] = [];
+  for (const entry of entries) {
+    const requester = requesterOf(entry);
+    const requestId = entry.request?.request_id ?? (entry.kind === 'message' ? entry.message.request_id : undefined);
+    const id = `${requester ?? ''}|${requestId ?? ''}`;
+    const last = groups[groups.length - 1];
+    if (requester && last?.id === id) last.entries.push(entry);
+    else groups.push({ id, key: entry.key, requester, entries: [entry] });
+  }
+  return groups.map(({ key, requester, entries: items }) => ({ key, requester, entries: items }));
+}
+
 /** Một mục của request trước khi xếp đoạn: tin, dòng việc, hoặc dòng hội thoại agent. */
 type Item =
   | { kind: 'message'; message: Message; time: string }
   | { kind: 'task'; thread: AgentThreadSummary; message?: Message; time: string }
-  | { kind: 'dialogue'; message: Message; thread: AgentThreadSummary; time: string; collapsed: number };
+  | { kind: 'dialogue'; message: Message; thread: AgentThreadSummary; time: string };
 
 /** Tin, dòng việc và dòng hội thoại agent của request theo thứ tự xảy ra (Spec 055 §3). */
 function requestItems(request: RequestView, messages: Message[], threads: AgentThreadSummary[]): Item[] {
@@ -158,14 +190,10 @@ function requestItems(request: RequestView, messages: Message[], threads: AgentT
       items.push({ kind: 'task', thread, message, time: message.created_at });
       continue;
     }
-    const previous = items[items.length - 1];
-    if (message.kind === 'progress' && previous?.kind === 'dialogue' && previous.message.kind === 'progress'
-      && previous.thread.thread_id === thread.thread_id) {
-      // Nhiều câu tiến độ liên tiếp của cùng một con: phòng chỉ giữ câu mới nhất (mọi câu ở khung việc).
-      items[items.length - 1] = { ...previous, message, time: message.created_at, collapsed: previous.collapsed + 1 };
-      continue;
-    }
-    items.push({ kind: 'dialogue', message, thread, time: message.created_at, collapsed: 0 });
+    // U-04: câu tiến độ và kết quả của con chỉ ở dòng "⎿" của dòng việc (trạng thái sống, "Xong · <câu đầu kết quả>")
+    // và khung việc; luồng chính không lặp lại.
+    if (message.kind === 'progress' || message.kind === 'result') continue;
+    items.push({ kind: 'dialogue', message, thread, time: message.created_at });
   }
   // Hội thoại cũ (không có tin giao việc): dòng việc chèn theo thời điểm tạo assignment.
   for (const thread of [...top.values()].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
@@ -191,19 +219,20 @@ function requestEntries(request: RequestView, messages: Message[], runs: Record<
       return { kind: 'task', key: `task-${item.thread.thread_id}`, thread: item.thread, request, message: item.message };
     }
     if (item.kind === 'dialogue') {
-      return { kind: 'dialogue', key: item.message.message_id, message: item.message, thread: item.thread, request,
-        collapsed: item.collapsed };
+      return { kind: 'dialogue', key: item.message.message_id, message: item.message, thread: item.thread, request };
     }
     const { message } = item;
     if (isPlanMessage(message) && runs[message.run_id!]?.has_plan) {
       if (latestPlan.get(message.run_id!) === message.message_id) {
-        return { kind: 'plan', key: `plan-${message.message_id}`, run: runs[message.run_id!], message };
+        return { kind: 'plan', key: `plan-${message.message_id}`, run: runs[message.run_id!], message, request };
       }
       return { kind: 'message', key: message.message_id, message, request, compactPlan: true };
     }
     return { kind: 'message', key: message.message_id, message, request };
   };
   const fromRequester = (item: Item) => item.kind === 'message' && item.message.author_ref === request.requester_id;
+  // Câu tiến độ của agent gốc (không thuộc việc nào): gộp vào dòng tóm tắt của đoạn khi có khối hoạt động.
+  const rootNote = (item: Item) => item.kind === 'message' && item.message.kind === 'progress' && !item.message.thread_id;
 
   // Đoạn: tin giao việc mở đoạn đầu; mỗi tin sau của requester (chỉ dẫn, câu trả lời) mở đoạn mới.
   const segments: Item[][] = [];
@@ -228,19 +257,22 @@ function requestEntries(request: RequestView, messages: Message[], runs: Record<
     segment.forEach((item, position) => {
       if (fromRequester(item) || item.kind !== 'message' || item.message.kind === 'progress') anchor = position;
     });
-    const show = !!root && (last || threadsInWindow(threads.filter((thread) => thread.root_run_id === root.run_id),
-      window).length > 0);
+    const notes = segment.filter(rootNote).map((item) => (item as { message: Message }).message);
+    const show = !!root && (last || notes.length > 0
+      || threadsInWindow(threads.filter((thread) => thread.root_run_id === root.run_id), window).length > 0);
     carried = show ? undefined : window.from;
+    const span: ActivitySpan = { from: segment[0].time, to: segment[segment.length - 1].time };
     segment.forEach((item, position) => {
-      entries.push(toEntry(item));
+      // Có dòng tóm tắt: câu tiến độ của agent gốc không đứng riêng (mở dòng tóm tắt mới thấy).
+      if (!(show && rootNote(item))) entries.push(toEntry(item));
       if (position !== anchor || !root || !show) return;
       if (!planShown && root.has_plan) {
         // Kế hoạch không có tin (vd tự áp dụng): thẻ đứng ngay trước khối hoạt động.
-        entries.push({ kind: 'plan', key: `plan-${root.run_id}`, run: root });
+        entries.push({ kind: 'plan', key: `plan-${root.run_id}`, run: root, request });
         planShown = true;
       }
       entries.push({ kind: 'activity', key: `activity-${root.run_id}-${index}`, run: root, request, window,
-        current: last });
+        current: last, notes, span });
     });
   });
   entries.push({ kind: 'notices', key: `notices-${request.request_id}`, request });

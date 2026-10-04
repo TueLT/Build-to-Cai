@@ -575,9 +575,10 @@ Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `G
 | 3 | **Định danh khi resume approval:** worker chỉ resume run chờ approval khi decision thuộc đúng wait đang mở (`proposal_id = runs.wait_id`, `revision = runs.wait_revision`) và `decisions.actor_id = proposals.approver_ref`. Phòng thủ nhiều lớp; API đã kiểm approver ở `PlatformServices.decide` | `Worker._decided_waits` | `test_worker_hardening::test_worker_resumes_approval_only_when_wait_identity_and_approver_match` |
 | 4 | **Kết quả con xung đột:** assignment đã có kết quả thì bản trùng giống hệt (so sau khi chuẩn hóa `ChildResult`) là idempotent (`deliver_child_result` trả False, không resume lại); bản khác nội dung raise `ChildResultConflict`, kết quả đầu giữ nguyên, log warning (`cai.coordination`) và worker ghi audit `worker.child_result_conflict` (resource `assignment`, `decision = deny`, chỉ ID, không nội dung). Lượt đó xử lý như lượt lỗi (B5) | `Coordinator.deliver_child_result`, `Worker._audit_child_result_conflict` | `test_harness_topology::test_duplicate_child_result_does_not_trigger_second_synthesis`, `::test_conflicting_child_result_is_rejected_and_first_result_kept`, `test_worker_hardening::test_conflicting_child_result_in_a_pass_is_audited` |
 | 5 | **Race unique composite:** insert `effects` dùng `ON CONFLICT DO NOTHING` không chỉ định target, vì `effect_key` vừa là PK vừa nằm trong unique `(org_id, effect_key)`; conflict qua arbiter nào cũng đi vào nhánh đọc effect đã commit, không `IntegrityError` | `persistence/effect.py` | `test_approvals_and_effect::test_concurrent_effect_inserts_all_get_the_committed_receipt` |
-| 6 | **Lượt bị gián đoạn resume cùng run (C-1, audit 01/10/2026).** Lượt lỗi hoặc worker chết khi cây còn run `running`/dispatch dở: `_recover_locked` không đóng cây, không tạo run mới; request giữ slot, nhả lease, giữ attempts, chờ backoff. Bước "resume interrupted" (đầu các bước resume của `runner.py`) tìm request `active` không ai giữ lease mà cây còn phần dở, mở lượt dưới lease (`_in_pass`) và chạy tiếp: run `running` sâu nhất trước bằng `retry_from_checkpoint` (cùng run_id/thread; chưa có checkpoint thì chạy từ state đầu vào — run gốc: objective + history hội thoại, run con: assignment), rồi run con chưa kịp tạo (`resume_dispatch`, dùng `child_run_id` đã ghi), rồi assignment `pending_dispatch`. **Run con crash:** chính run con resume từ checkpoint, run cha giữ `waiting_children`; con xong thì giao kết quả và đánh thức cha như đường thường. Effect tool bị cắt giữa lời gọi: chạy lại `apply_effect` cùng `effect_key` thấy `executing` → `unconfirmed` (`effect_outcome_unconfirmed`), run `failed`, không gọi lại tool, không đề xuất lại; người duyệt thấy effect `unconfirmed` để đối soát. Run bị đóng mà không resume (dead letter, proposal hết hạn, graph ngừng dùng, thiếu cấu hình, hủy request) → `mark_interrupted_effects` đổi effect `executing` thành `unconfirmed`. Reply/decision/kết quả con đã giao cho graph nằm trong checkpoint (LangGraph lưu resume value cùng pending write); chưa kịp giao thì graph dừng lại đúng wait cũ (cùng wait_id/proposal) và reply/decision đã ghi resume lại — không mất input, không hỏi lại, không đăng output trùng. Lỗi lặp lại → backoff, dead letter sau `CAI_WORKER_MAX_ATTEMPTS` trên cùng run. Run không resume được vì cấu hình (thiếu snapshot, `GRAPH_VERSION` đã ngừng) giữ đường thất bại cũ. Lỗi model/tool ở lượt resume sau reply/kết quả con/tạm dừng (`fail_on_error`): run `execution_failed` ngay, kể cả trong lượt worker — Project Lead 02/10/2026 (Q5) bỏ retry + dead letter của Spec 044 §3 mục 8 cho trường hợp này; riêng `LeaseLost` (hoặc fence đã mất) vẫn lan ra để bỏ lượt, worker chết vẫn resume từ checkpoint như trên. Cơ sở: [LangGraph durable execution](https://docs.langchain.com/oss/python/langgraph/durable-execution) — resume từ checkpoint cuối, side effect không lặp lại khi resume | `Worker._recover_locked`, `Worker.resume_interrupted_runs`, `Coordinator.retry_from_checkpoint`/`resume_dispatch`, `run_tree.interrupted_step`, `effect.mark_interrupted_effects` | `test_worker_crash_resume.py` (crash giữa lời gọi ghi đã duyệt; lượt lỗi trước side effect; dead letter; reply trước crash), `test_worker_hardening` (reclaim, con crash, backoff, dead letter) |
+| 6 | **Lượt bị gián đoạn resume cùng run (C-1, audit 01/10/2026).** Lượt lỗi hoặc worker chết khi cây còn run `running`/dispatch dở: `_recover_locked` không đóng cây, không tạo run mới; request giữ slot, nhả lease, giữ attempts, chờ backoff. Bước "resume interrupted" (đầu các bước resume của `runner.py`) tìm request `active` không ai giữ lease mà cây còn phần dở, mở lượt dưới lease (`_in_pass`) và chạy tiếp: run `running` sâu nhất trước bằng `retry_from_checkpoint` (cùng run_id/thread; chưa có checkpoint thì chạy từ state đầu vào — run gốc: objective + history hội thoại, run con: assignment), rồi run con chưa kịp tạo (`resume_dispatch`, dùng `child_run_id` đã ghi), rồi assignment `pending_dispatch`. **Run con crash:** chính run con resume từ checkpoint, run cha giữ `waiting_children`; con xong thì giao kết quả và đánh thức cha như đường thường. Effect tool bị cắt giữa lời gọi: chạy lại `apply_effect` cùng `effect_key` thấy `executing` → `unconfirmed` (`effect_outcome_unconfirmed`), run `failed`, không gọi lại tool, không đề xuất lại; người duyệt thấy effect `unconfirmed` để đối soát. Run bị đóng mà không resume (dead letter, proposal hết hạn, graph ngừng dùng, thiếu cấu hình, hủy request) → `mark_interrupted_effects` đổi effect `executing` thành `unconfirmed`. Reply/decision/kết quả con đã giao cho graph nằm trong checkpoint (LangGraph lưu resume value cùng pending write); chưa kịp giao thì graph dừng lại đúng wait cũ (cùng wait_id/proposal) và reply/decision đã ghi resume lại — không mất input, không hỏi lại, không đăng output trùng. Lỗi lặp lại → backoff, dead letter sau `CAI_WORKER_MAX_ATTEMPTS` trên cùng run. Run không resume được vì cấu hình (thiếu snapshot, `GRAPH_VERSION` đã ngừng) giữ đường thất bại cũ. Lỗi model ở lượt resume sau reply/kết quả con/tạm dừng (`fail_on_error`; exception của tool thành kết quả lỗi, mục 9): run `execution_failed` ngay, kể cả trong lượt worker — Project Lead 02/10/2026 (Q5) bỏ retry + dead letter của Spec 044 §3 mục 8 cho trường hợp này; riêng `LeaseLost` (hoặc fence đã mất) vẫn lan ra để bỏ lượt, worker chết vẫn resume từ checkpoint như trên. Cơ sở: [LangGraph durable execution](https://docs.langchain.com/oss/python/langgraph/durable-execution) — resume từ checkpoint cuối, side effect không lặp lại khi resume | `Worker._recover_locked`, `Worker.resume_interrupted_runs`, `Coordinator.retry_from_checkpoint`/`resume_dispatch`, `run_tree.interrupted_step`, `effect.mark_interrupted_effects` | `test_worker_crash_resume.py` (crash giữa lời gọi ghi đã duyệt; lượt lỗi trước side effect; dead letter; reply trước crash), `test_worker_hardening` (reclaim, con crash, backoff, dead letter) |
 | 7 | **Key delegate theo lượt (D-1).** `delegation_key` do model đặt có thể trùng key của lượt delegate trước trong cùng run; trước đây assignment idempotent theo key trả lại assignment cũ và cha nhận kết quả vòng trước. Nay `await_children` dựng key lưu theo lượt (`delegate_round`): key mới giữ nguyên, key đã có kết quả trong run thành `<key>#<n>` (n nhỏ nhất từ 2 chưa dùng); tất định theo state tại node chờ nên ghi lại cùng lượt (retry sau wait access, resume sau crash) cho đúng key cũ và vẫn idempotent; `expected` của `await_children` dùng cùng key nên cha nhận đúng kết quả lượt mới. Chọn cách platform dựng key thay vì trả lỗi cho model sửa: không tốn lượt model, không phụ thuộc model sửa đúng, key model thấy vẫn đọc được (`ask#2`), không đổi node/edge nên không tăng `GRAPH_VERSION` và run đang dở giữ key cũ. Chốt chặn: cùng key mà khác người nhận/objective/input → `DelegationKeyConflict`, run `failed` với `delegation_key_conflict` (Spec 003 §2). Key vòng tranh luận (`debate:`) không đi qua đây | `graphs.delegate_round`, `Coordinator._create_assignment` | `test_harness_topology::test_second_delegate_round_with_reused_key_creates_new_child_and_parent_gets_new_result`, `::test_rerecording_the_same_delegate_round_stays_idempotent`, `::test_delegate_round_keeps_new_keys_and_renames_only_reused_ones`, `::test_same_key_different_payload_is_a_conflict_not_a_silent_reuse`, `test_harness_recovery::test_reused_delegation_key_on_postgres_creates_a_new_child_per_round` |
 | 8 | **Nguồn `file:` trong history (B-1).** `AuthorizedContextModel` kiểm nguồn của message history bằng `PlatformServices.authorize_history_source`: `file:` ở mức hội thoại (file thuộc hội thoại của run, chưa xóa, requester là chủ + `conversation.read`, có audit), không đòi `visible_in_tree`. Message history có nguồn bị deny được thay bằng ghi chú `history.source_unavailable` thay vì làm run chờ quyền. Nội dung của chính run (đính kèm, `read_file`, sandbox, evidence tool, kết quả con) giữ luật cây run | `context_access.py`, `PlatformServices.authorize_history_source` | `test_history_file_sources.py` |
+| 9 | **Ranh giới lỗi của tool (R-02, review 03/10/2026).** Exception ngoài dự kiến của một lời gọi tool (connector/MCP gồm lưu file sandbox của `result: file`, `retrieve_evidence`, `read_metrics`, `read_file`, luật duyệt corpus) thành kết quả lỗi đúng field (`ToolCallResult` `error.code = internal_error`, `KnowledgeResult`/`MetricsResult` `status = error` + limitation) với câu `tool.internal_error` (tên tool + loại exception; không stack trace, không nội dung lỗi); traceback chỉ ở log server. Kết quả này đếm như mọi lỗi tool (loop guard Spec 036 §5). Nạp tài liệu nền lỗi → một kết quả `full_context` lỗi, run chạy tiếp. Không bao giờ nuốt: `LeaseLost` (và mọi exception khi fence của lượt đã mất), `TurnInterrupted` (raise lại exception gốc), `PauseRequested`, `GraphBubbleUp` của LangGraph (interrupt/command), `Denied` (chờ quyền), `ToolDrift` (run `failed`); hủy/thoát tiến trình là `BaseException` nên không bị bắt. Sandbox chạy trong lượt model đã thành failure có cấu trúc ở model port từ trước (không đổi). **Run con crash:** run con chạy trong lượt của cha (`_start_child`, và `retry_from_checkpoint` của run con) raise ngoài tool → run con `failed` `child_crashed`, kết quả tool/con trong checkpoint đi kèm kết quả lỗi về cha, cha làm tiếp với các con khác (trước: cả request retry rồi dead letter). Chờ provider (Spec 051) là interrupt, không đổi. **Dead letter có phần đã xong:** hết `CAI_WORKER_MAX_ATTEMPTS` mà run gốc đã có kết quả con `succeeded` (hoặc report của chính run) → run con dở `failed` `attempts_exhausted`, run gốc `succeeded` với câu trả lời do platform lập (`request.partial_after_failures` + summary từng nhánh xong + nhánh chưa xong; nguồn của kết quả con đi kèm tin), request `finished`, audit `worker.request_partial`, không notification `request.failed`; không có gì dùng được thì dead letter như cũ | `graphs._guarded_tool`/`_reraise_control_flow`, `Coordinator._start_child`/`partial_answer`, `Worker._dead_letter_locked` | `test_tool_error_boundary.py`, `test_tool_error_boundary_flow.py` |
 
 ### Giới hạn
 
@@ -761,9 +762,9 @@ CAI_SANDBOX_BACKEND=openai_code_interpreter npm run template:seed -- templates/_
 ### File của run (`run_files`, migration 0024)
 
 - Bảng `run_files`: thuộc run gốc (`root_run_id`), `run_id` là run tạo file; `origin` (`tool_call`, `sandbox`, `attachment` — bản chép file hội thoại, §26), `origin_source_id` (nguồn cite được đã tạo file: `mcp:<tool_id>:<call_id>` hoặc `sandbox:<call_id>`), tên, mime, kích thước, digest SHA-256, số dòng/cột (CSV có header hoặc JSON mảng object, `harness/runtime/sandbox.describe_table`), nội dung (`content` BYTEA — blob store của platform, không vào context), id bản đã upload lên provider và thời điểm đã xóa bản đó.
-- `result: file` (`integrations/mcp_gateway.py` `_file_result`): cùng gate `tool.execute` (binding, args, quyền, drift, egress, credential, audit `tool_call`); trần ký tự output không áp, thay bằng `CAI_SANDBOX_MAX_FILE_BYTES` (trần byte response nới thành 3 × trần file). Evidence `mcp:<tool_id>:<call_id>` chỉ mang tóm tắt JSON (`file_id`, tên, mime, kích thước, số dòng, cột, sha256; thêm `meta` = `structuredContent` của kết quả nếu là object JSON ≤ `FILE_META_MAX_CHARS` (2000) ký tự, quá thì bỏ kèm ghi chú — Spec 028: mốc dữ liệu, số dòng bị cắt; file vẫn chỉ là phần văn bản). Vượt trần file → lỗi `response_too_large`; vượt `CAI_SANDBOX_MAX_FILES_PER_RUN` file của cây run → `not_allowed` (`persistence/sandbox.PgRunFiles`).
+- `result: file` (`integrations/mcp_gateway.py` `_file_result`): cùng gate `tool.execute` (binding, args, quyền, drift, egress, credential, audit `tool_call`); trần ký tự output không áp, thay bằng `CAI_SANDBOX_MAX_FILE_BYTES` (trần byte response nới thành 3 × trần file). Evidence `mcp:<tool_id>:<call_id>` chỉ mang tóm tắt JSON (`file_id`, tên, mime, kích thước, số dòng, cột, sha256; thêm `meta` = `structuredContent` của kết quả nếu là object JSON ≤ `FILE_META_MAX_CHARS` (2000) ký tự, quá thì bỏ kèm ghi chú — Spec 028: mốc dữ liệu, số dòng bị cắt; file vẫn chỉ là phần văn bản). Vượt trần file → lỗi `response_too_large`; vượt `CAI_SANDBOX_MAX_FILES_PER_RUN` file của run hoặc `MAX_FILES_PER_TREE` (100) file của cây run → `not_allowed`, thông điệp chỉ cách dùng lại file đã có (`persistence/sandbox.PgRunFiles`, R-03).
 - Attachment của hội thoại: có từ Spec 026 (§26); file hội thoại được đưa cho run chép thành `run_files` `origin = attachment` khi agent có sandbox.
-- **File run thấy được** (`PgSandboxStore.visible_files`): file của chính run và của các run con/cháu đã kết thúc (kết quả giao việc đã trả về). Không có file của run cha hay run anh em. Mỗi lượt, từng file còn phải qua `source.read` hiện hành trên `origin_source_id` (requester ∩ agent ∩ task, `PlatformServices.authorize`, có audit; `runner.sandbox_runtime`); file không qua thì không vào container (acceptance 4).
+- **File run thấy được** (`PgSandboxStore.visible_files`): file của chính run và của các run con/cháu đã kết thúc (kết quả giao việc đã trả về). Không có file của run cha hay run anh em, trừ file tái dùng (Spec 052) và file cha truyền qua `input_refs` (`rf_<id>`, R-03, §46). Mỗi lượt, từng file còn phải qua `source.read` hiện hành trên `origin_source_id` (requester ∩ agent ∩ task, `PlatformServices.authorize`, có audit; `runner.sandbox_runtime`); file không qua thì không vào container (acceptance 4).
 
 ### Container và lượt model
 
@@ -790,7 +791,7 @@ CAI_SANDBOX_BACKEND=openai_code_interpreter npm run template:seed -- templates/_
 | --- | --- | --- |
 | `CAI_SANDBOX_BACKEND` | `openai_code_interpreter` ở `CAI_ENV=local`, `off` ở môi trường khác | `openai_code_interpreter` hoặc `off`. Model scripted (E2E) không có sandbox |
 | `CAI_SANDBOX_MAX_FILE_BYTES` | 5000000 | Trần một file của run; trần cứng 50000000 |
-| `CAI_SANDBOX_MAX_FILES_PER_RUN` | 20 | Số file tối đa của **cây run** (file tool + file sandbox sinh ra); trần cứng 100. Không tính file đính kèm, `.meta.json` và dòng file tái dùng (Spec 052, §46) |
+| `CAI_SANDBOX_MAX_FILES_PER_RUN` | 20 | Số file tối đa **một run** (một agent trong cây) được tạo (file tool + file sandbox sinh ra); trần cứng 100. Cả cây run (một request) tối đa `MAX_FILES_PER_TREE` = 100 (trần cứng của platform, không có env). Không tính file đính kèm, `.meta.json` và dòng file tái dùng (Spec 052, R-03, §46) |
 | `CAI_SANDBOX_FILE_RETENTION_HOURS` | 0 | 0 = xóa ở lượt dọn kế tiếp sau khi cây run kết thúc; tối đa 720 (hạn cứng 30 ngày phía Files API) |
 
 Giá trị sai → worker dừng khởi động; seed/lưu Template bind `code_sandbox` báo lỗi cấu hình. Giá trị khởi điểm là đề xuất, chưa chốt.
@@ -815,7 +816,7 @@ Giá trị sai → worker dừng khởi động; seed/lưu Template bind `code_s
 - Thời lượng ghi cho mỗi lần chạy là của cả lượt model (provider không báo thời lượng từng lần). File code sinh ra gắn với lần chạy cuối của lượt.
 - File của một cây run không dùng lại cho câu hỏi sau trong cùng hội thoại (cây run mới tạo file mới); retention chỉ giữ bản trên provider.
 - Ảnh/biểu đồ sandbox sinh ra chỉ lưu file, không hiển thị.
-- `CAI_SANDBOX_MAX_FILES_PER_RUN` tính theo cây run, không theo từng run.
+- `CAI_SANDBOX_MAX_FILES_PER_RUN` tính theo từng run từ R-03 (04/10/2026); cả cây run còn trần cứng 100 file.
 
 ## 25. Dòng hoạt động của run và "Đang suy nghĩ…" (Spec 025)
 
@@ -2107,10 +2108,22 @@ thì kết thúc mềm nếu đã có gì. Q5 (Spec 044 §3 mục 8) không đ�
 
 - Bảng `model_rate_buckets` (khóa `(key_id, model)`, `key_id = "OPENAI_API_KEY"` — ID cấu hình, không lưu khóa/hash) và
   `model_rate_waiters` (nhu cầu người chờ: token, ưu tiên, `seq` đến trước, hết hạn sau 120 giây). Chưa chia phần theo org.
-- Mỗi lần thử: đặt chỗ `ceil(ký tự instructions + input + tools / 2,6) + max_output_tokens` (ảnh tính cố định 1 500 token)
-  bằng một `UPDATE … WHERE mức hiện tại − nhu cầu người chờ đứng trước ≥ chi phí … RETURNING` dưới khóa dòng bucket. Không
-  đủ → ghi nhu cầu, chờ (tính vào thời gian chờ của lượt, kiểm fence/cờ dừng), quá hạn → đi ngoài lượt như 429. Sau
-  response trả phần dư theo usage thật (token cache tính đủ); lời gọi lỗi giữ phần đã đặt.
+- Mỗi lần thử: đặt chỗ `token vào ước lượng + max_output_tokens` bằng một `UPDATE … WHERE mức hiện tại − nhu cầu người
+  chờ đứng trước ≥ chi phí … RETURNING` dưới khóa dòng bucket. Không đủ → ghi nhu cầu, chờ (tính vào thời gian chờ của
+  lượt, kiểm fence/cờ dừng), quá hạn → đi ngoài lượt như 429. Sau response trả/thu phần chênh theo usage thật (token cache
+  tính đủ); lời gọi lỗi giữ phần đã đặt.
+- Token vào ước lượng (R-05, 04/10): lời gọi đầu của transcript (hoặc sau khi dựng lại/bỏ tham chiếu) theo ký tự
+  `ceil(ký tự instructions + input + tools / 2,6)` (ảnh cố định 1 500 token). Lời gọi sau: `input_tokens` thật của lời
+  gọi trước (khóa `usage` của transcript, port ghi sau mỗi response) + `output_tokens` lần trước nếu output đó được nối lại
+  bằng `item_reference` + phần ký tự tăng thêm, không thấp hơn ước lượng ký tự (`rate_limit.input_estimate`). Trước đó
+  output tham chiếu chỉ tính vài chục ký tự mà provider tính đủ → nhiều run con song song đặt chỗ thiếu, provider trả 429
+  dù bucket còn chỗ.
+- Lời gọi phụ dùng Responses API cùng khóa đặt chỗ cùng bucket (`rate_limit.limited_call`) và dùng client có hook header:
+  rerank của `retrieve_evidence` (chờ tối đa `CAI_RERANK_TIMEOUT_SECONDS`, quá thì thứ tự RRF), bộ duyệt tự động (quá
+  thời gian chờ → không có kết luận, effect về người duyệt), bộ tóm tắt hội thoại (retry Spec 051). Embedding không qua
+  bucket: OpenAI giới hạn TPM theo từng model, model embedding có hạn mức riêng.
+- Log debug `cai.rate_limit`: mỗi lần cấp chỗ (mức trước/sau, nhu cầu người chờ phía trước), lời gọi dùng thật vượt phần
+  đặt ("ước lượng thiếu"), header provider báo còn ít hơn sổ ("sổ cho qua quá").
 - Run gốc (ưu tiên 0) được cấp trước run con (1) đang chờ; giữa các run con: đến trước. Bucket đầy lại tuyến tính
   capacity/phút; header `x-ratelimit-limit-tokens` đặt trần, `x-ratelimit-remaining-tokens` hạ mức (không bao giờ coi còn
   nhiều hơn provider báo). Trần ban đầu từ `CAI_MODEL_TPM_LIMITS` (tùy chọn), thiếu thì học từ header; chưa biết trần thì
@@ -2144,7 +2157,9 @@ thì kết thúc mềm nếu đã có gì. Q5 (Spec 044 §3 mục 8) không đ�
 Unit `test_transient_model_errors.py` (phân loại, Retry-After/header, `max_retries=0`, retry + jitter + usage một lần,
 không gọi lần thứ 4, Retry-After 90 giây, lỗi xác định, mất lease/cờ dừng giữa hai lần thử, stream bỏ phần cũ, bucket: trần,
 chờ, ưu tiên run gốc, header, settle; graph: chờ provider rồi chạy tiếp cùng run, hoàn lượt cây, hết lịch → một phần/
-`failed`, tạm dừng khi đang chờ, segment trace; env), `test_answer_stream.py` (`restart`), `test_api_schemas.py`.
+`failed`, tạm dừng khi đang chờ, segment trace; env), `test_rate_limit_estimate.py` (R-05: ước lượng từ usage lượt trước,
+mô phỏng 12 người gọi song song không để provider vượt trần còn ước lượng ký tự thì vượt, rerank/bộ duyệt/bộ tóm tắt qua
+bucket, log debug), `test_answer_stream.py` (`restart`), `test_api_schemas.py`.
 Integration `test_transient_model_errors_flow.py` (PostgreSQL + HTTP + runner: cùng `run_id`, tool không chạy lại, không
 assignment mới, `run_usage.model_steps` không tính đôi, tối đa 3 lần chờ, run gốc chưa có gì → message platform, kiểu S8
 model/platform, tạm dừng/hủy khi chờ, bucket qua nhiều thread và hai engine). Web `RunTimeline.test.tsx`,
@@ -2253,7 +2268,35 @@ sửa liệt kê handle), `test_context_window.py`, `test_native_protocol.py`, `
   file gốc; `visible_files` bỏ dòng trỏ tới file đã thấy). Audit `tool_call` `ok_reused` với `call_id` gốc; span tool có
   `metadata.reused`. Run dùng memo không đánh dấu manifest đã kiểm drift. Dọn: `purge_finished_memos` (worker leader, mỗi 60
   giây) xóa memo của cây run đã kết thúc. Không single-flight; đổi đồng hồ frozen giữa request giữ memo cũ tới hết request.
-- **Trần file**: `_COUNTED` chỉ đếm `tool_call`, `sandbox`; `meta`, `reused`, `attachment` không tính. Trần mặc định giữ 20.
+- **Trần file**: `_COUNTED` chỉ đếm `tool_call`, `sandbox`; `meta`, `reused`, `attachment` không tính. R-03 (review 03/10, S11:
+  vòng xác nhận hết trần 20 file của cả cây): trần `CAI_SANDBOX_MAX_FILES_PER_RUN` (mặc định 20) áp cho **từng run**, cả cây
+  run chặn ở `MAX_FILES_PER_TREE` = 100 (`harness/runtime/sandbox/config.py`, trần cứng không đổi bằng env, bằng trần cứng cũ
+  của env): mặc định một request tăng từ 20 lên tối đa 100 file (≤ 100 × `CAI_SANDBOX_MAX_FILE_BYTES`, như khi env đặt 100
+  trước đây). Đếm + chèn trong một transaction khóa dòng run gốc như trước.
+  Hết trần → `not_allowed`, thông điệp nêu trần nào và `REUSE_HINT` (dùng file trong sandbox, artifacts, file qua
+  `input_refs`, lọc/tính trên đó). `produced_budget` = min(chỗ còn của run, của cây).
+- **Vì sao vòng xác nhận vẫn export mới (S11, đo trên `run_files` của cây S11)**: memo chỉ khớp args **trùng hệt**; ở vòng sau
+  agent đổi `limit` (200000 → 1000), bỏ/đổi `columns`, đổi `filters` (4 điểm → `{}`), nên mỗi vòng là file mới (A02: 2 file
+  `vehicle_status_asof` cùng mốc, cùng 132 dòng, chỉ khác `limit`/`columns`). Run con mới không thấy file của run anh em vòng
+  trước (chỉ thấy cây của mình), nên chỉ memo mới nối được; A03 vòng xác nhận không tạo được file nào (cây đã đủ 20).
+- **File phủ lời gọi** (R-03, `integrations/mcp_gateway.covers`, `_covering`; `PgToolMemos.candidates`): mục danh mục khai
+  `reuse_cover_args` (tên arg → `columns` | `filters` | `limit`; local `fleet-db`: `columns`, `filters`, `limit`). Lời gọi
+  `result: file` không trùng hệt → xét memo `result: file` cùng tool trong cây run: ứng viên phải có cùng khóa memo khi thay
+  args của nó (cùng tool, manifest, origin, phạm vi, subject), mọi arg khác loại bằng nhau (thiếu = `default` của inputSchema
+  → cùng view, khung, mốc), cột cần có trong file, mỗi lọc của file gốc có ở lời gọi mới với tập giá trị con, cột của lọc
+  hẹp hơn có trong file, `meta.truncated` của file gốc là `false`. Hit: như tái dùng thường (dòng `reused`, audit
+  `ok_reused` với `call_id` gốc, cùng `source_id`) kèm `COVERING_NOTE` (lọc lại trong sandbox theo args cần). Rộng hơn, khác
+  khung/view, file gốc bị cắt hoặc không khai `truncated` → gọi server như thường. Ngữ nghĩa arg do deployment khai, core
+  không biết view/khung của connector.
+- **Cha truyền file cho con** (R-03, `PgSandboxStore.attach_passed_files`, gọi trong `visible_files`): `input_refs` của
+  assignment nhận `rf_<id>` (hoặc `file:rf_<id>`; `run_file_refs`) = `file_id` trong `artifacts`/danh sách file của cha.
+  Chỉ file cha đang thấy (của cha, của run con/cháu đã xong, kể cả dòng tái dùng → trỏ về file gốc), cùng cây run và org;
+  thành dòng `reused` (+ `.meta.json`) của run con, không tính trần, một lần. Quyền đọc vẫn kiểm mỗi lượt (`source.read` trên
+  nguồn tạo ra file, `SandboxRuntime.allowed_files`); ref khác bị bỏ qua. Không thêm quyền: cha đã thấy file đó.
+- **Chỉ dẫn** (`native_protocol`, decision protocol cùng câu): khối `delegates` — giao lại/vòng xác nhận cần dữ liệu đã
+  export thì truyền `file_id` (rf_…) của artifact trong `input_refs` và ghi trong objective là dùng file đó; danh sách file
+  sandbox (`sandbox_file_list`, cả hai protocol) — file đã có (kể cả qua `input_refs`) là dữ liệu đã export trong yêu cầu,
+  dùng lại, chỉ export khi thiếu, mỗi file mới tính vào trần của run; mô tả `input_refs` của function `delegate` nêu `rf_…`.
 - **Kết quả con** (`ChildResult.artifacts: list[ArtifactRef]`, `persistence/sandbox.run_artifacts`, nối qua
   `Coordinator(artifacts=…)` ở `_deliver_to_parent`): file của cây con đã xong (`tool_call`, `sandbox`, `reused`): file_id
   (gốc), tên, tool_id, args, meta rút gọn, số dòng, source_id — platform dựng, model không viết. View của cha: artifact thay
@@ -2280,13 +2323,18 @@ memo; Template không khai được; danh sách file có lời gọi/meta; artif
 khung, `_meta.data_version`, describe ổn định, accelerated không khai), `test_tool_memo_store.py` (args/meta/tên digest,
 `.meta.json`, trần không đếm sidecar/tái dùng, file tái dùng thấy ở run anh em, đọc từ file gốc, không qua request khác,
 artifact; memo theo request/org, dòng đầu thắng, dọn khi cây kết thúc), `test_code_sandbox_flow.py`, `test_green_sm_flow.py`,
-`test_migrations.py` (0041, 0042 lên/xuống).
+`test_migrations.py` (0041, 0042 lên/xuống). R-03: `test_tool_memo.py` (`covers`: hẹp hơn/rộng hơn/khác mốc/cột thiếu/file
+cắt; gate tái dùng file phủ ở vòng xác nhận, không khai `reuse_cover_args` hoặc file gốc cắt → gọi thật; validate danh mục;
+chỉ dẫn), `test_tool_memo_store.py` (trần theo run + cây, thông điệp, file qua `input_refs`, ứng viên memo),
+`test_export_reuse_flow.py` (worker + fleet-db thật, model giả: A01 giao vòng xác nhận kèm artifact, A02 thấy file ngay
+lượt đầu, export hẹp hơn → `ok_reused`, server một lần, một file đếm).
 
 ### Giới hạn
 
 - Chưa chạy lại S1 với model thật (AC 11) — cần trace LangSmith.
-- Kiểm memo end-to-end qua worker + fleet-db (giao lại A02) chưa có test riêng; hành vi gate kiểm ở `test_tool_memo.py`, kho
-  ở `test_tool_memo_store.py`.
+- R-03 chưa đo lại với model thật (S11): chưa biết model có truyền `input_refs` và dùng file thay vì export lại không.
+- File phủ chỉ xét khung/mốc **bằng nhau** (không xét khung con) và chỉ cho `result: file`; export rộng hơn file đã có vẫn là
+  file mới.
 - `data_version` chỉ được xét khi lưu memo (không biết phiên bản hiện hành trước khi gọi): đổi đồng hồ giữa request giữ
   memo cũ tới hết request (Project Lead chấp nhận 03/10/2026).
 

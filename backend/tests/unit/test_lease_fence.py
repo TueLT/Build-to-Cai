@@ -132,15 +132,17 @@ def test_parallel_dispatch_branches_carry_the_pass_fence():
 
 def test_resume_error_inside_a_worker_pass_fails_run_immediately():
     """Q5 (Project Lead 02/10/2026, bỏ Spec 044 §3 mục 8): trong lượt worker, lỗi model/tool khi resume sau reply làm run
-    `execution_failed` ngay và kết quả `failed` về run cha — không retry/dead letter."""
-    coordinator, parent, runs, assignments, _, metrics, _ = leaf_harness()
+    `execution_failed` ngay và kết quả `failed` về run cha — không retry/dead letter. (Exception của tool không còn tới
+    đây: graph đổi thành kết quả lỗi, R-02; lỗi ngoài tool — ở đây lượt model — vẫn đi đường này.)"""
+    coordinator, parent, runs, assignments, _, metrics, model = leaf_harness()
     assignment = next(a for a in assignments.list_for_parent(parent.run_id) if a.target_agent_id == topo.SHAREPOINT)
     waiting = runs.get(assignment.child_run_id)
 
-    def broken_tool(*args, **kwargs):
-        raise RuntimeError("connector lỗi (tổng hợp)")
+    def broken_model(ctx):
+        raise RuntimeError("model port lỗi (tổng hợp)")
 
-    metrics.read_metrics = broken_tool
+    metrics.allowed = True
+    model.script[(topo.SHAREPOINT, "act")] = broken_model
     with holding(MemoryFence()):
         failed = reply(coordinator, waiting)
     assert (failed.status, failed.failure["code"]) == ("failed", "execution_failed")

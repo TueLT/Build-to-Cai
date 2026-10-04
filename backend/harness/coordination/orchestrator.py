@@ -61,6 +61,10 @@ RunState = Literal["running", "waiting_children", "waiting_human", "waiting_pare
 TERMINAL: frozenset[str] = frozenset({"succeeded", "failed", "cancelled"})
 # Trạng thái chưa kết thúc mà `_stop_tree` dừng được.
 _OPEN_STATES = {"running", "waiting_children", "waiting_human", "waiting_parent"}
+# Lượt resume (reply/kết quả con/tạm dừng) lỗi: run `failed` ngay (Q5, 02/10/2026). R-02: run con chạy trong lượt của cha
+# raise → `child_crashed`, cha nhận kết quả con lỗi và làm tiếp.
+EXECUTION_FAILED = "execution_failed"
+CHILD_CRASHED = "child_crashed"
 
 
 class RunRecord(BaseModel):
@@ -550,6 +554,48 @@ class Coordinator:
             self._deliver_to_parent(updated, values)
         return self._runs.get(run_id)
 
+    def partial_answer(self, run_id: str, note: str) -> dict[str, Any] | None:
+        """Output kết quả một phần cho run gốc sắp bị dead letter (R-02, review 03/10/2026): request lỗi lặp lại hết số
+        lượt thử mà cây đã có kết quả con xong (hoặc report của chính run) → platform lập câu trả lời từ phần đã có, như
+        kết thúc mềm của Spec 036 (`budget.platform_child`): `note` (lý do), summary của từng nhánh xong, nhánh chưa xong.
+        None = chưa có gì dùng được (worker giữ dead letter như cũ). Chỉ đọc assignment + checkpoint, không ghi; nguồn của
+        kết quả con đi vào message qua assignment của run (`PgRunStore._publish_message`)."""
+        run = self._runs.get(run_id)
+        if run.status in TERMINAL:
+            return None
+        values = self._checkpoint_values(self._graph(run.agent_id), thread_config(run_id))
+        done: list[str] = []
+        unfinished: list[str] = []
+        for item in self._assignments.list_for_parent(run_id):
+            try:
+                result = ChildResult.model_validate(item.result) if item.result is not None else None
+            except ValueError:
+                result = None
+            summary = ((result.summary or (result.human_result.summary if result.human_result else "") or "").strip()
+                       if result is not None and result.status == "succeeded" else "")
+            if summary:
+                done.append(platform_message("budget.platform_child", agent=item.target_agent_id, summary=summary))
+            else:
+                unfinished.append(item.target_agent_id)
+        own = Report.model_validate(values["report"]) if values.get("report") else None
+        if not done and own is None:
+            return None
+        lines = [note, *done]
+        if unfinished:
+            lines.append(platform_message("request.partial_unfinished", agent=", ".join(dict.fromkeys(unfinished))))
+        report = own or Report()
+        report = report.model_copy(update={"limitations": list(dict.fromkeys([*report.limitations, note]))})
+        return {"summary": "\n".join(lines), "report": report.model_dump(mode="json"), "citations": []}
+
+    def _checkpoint_values(self, graph: Any, config: dict[str, Any]) -> dict[str, Any]:
+        """State trong checkpoint cuối của run (kết quả tool/con đã có); đọc lỗi → rỗng (chỉ là phần kèm theo)."""
+        try:
+            return dict(graph.get_state(config).values or {})
+        except Exception:  # noqa: BLE001 — checkpoint đọc lỗi: kết quả đi tiếp không kèm phần đã có
+            logger.warning("không đọc được checkpoint của run %s", config["configurable"].get("thread_id"),
+                           exc_info=True)
+            return {}
+
     def _pending_interrupt(self, run: RunRecord) -> Any:
         """Interrupt đang chờ trong checkpoint của run (nguồn sự thật cho `node_seq` và ID của task đã dừng)."""
         snapshot = self._graph(run.agent_id).get_state(thread_config(run.run_id))
@@ -567,30 +613,34 @@ class Coordinator:
           chưa kịp giao thì graph dừng lại đúng wait cũ (cùng wait_id/proposal) và reply/decision đã ghi resume lại.
         - Chưa có checkpoint nào (lượt chết trước bước đầu của graph): chạy từ state đầu vào — run gốc lấy objective
           của run + `history()` (lịch sử hội thoại, worker cung cấp), run con lấy từ assignment.
+        - Run con lỗi khi chạy lại (R-02): run con `failed` với `child_crashed`, cha nhận kết quả con lỗi (như
+          `_start_child`); run gốc lỗi thì exception lan ra worker (retry, dead letter).
         """
         run = self._runs.get(run_id)
         if run.status != "running":
             raise InvalidRunState(f"run {run_id} không ở running (status={run.status})")
         graph = self._graph(run.agent_id)
         snapshot = graph.get_state(thread_config(run_id))
+        isolate: dict[str, Any] = (
+            {"fail_on_error": True, "failure_code": CHILD_CRASHED} if run.parent_run_id is not None else {})
         if snapshot.created_at is None:
             if run.parent_run_id is None:
                 state = self._root_state(run, history=history() if history is not None else [], input_refs=[])
             else:
                 state = self._child_state(run, next(item for item in self._assignments.list_for_parent(
                     run.parent_run_id) if item.child_run_id == run.run_id))
-            return self._advance(run_id, state)
+            return self._advance(run_id, state, **isolate)
         # Spec 051: node có lượt model đánh số interrupt; phát lại đúng chừng đó (giá trị chưa lưu → dừng lại ở payload gốc).
         pending = next((item for item in snapshot.interrupts or ()
                         if isinstance(item.value, dict) and item.value.get("node_seq")), None)
         if pending is not None:
             return self._advance(run_id, None, node_replay=int(pending.value["node_seq"]), node_pending=pending.value,
-                                 node_interrupt=pending.id)
+                                 node_interrupt=pending.id, **isolate)
         # Spec 045: lượt tiếp tục sau tạm dừng bị cắt giữa chừng → node dở chạy lại đúng nhánh interrupt (giá trị resume
         # đã lưu thì nhận lại chỉ dẫn; chưa lưu thì run dừng lại ở đúng lần dừng đó).
         paused = next((item.value.get("wait_revision") for item in snapshot.interrupts or ()
                        if isinstance(item.value, dict) and item.value.get("wait_reason") == WAIT_PAUSED), None)
-        return self._advance(run_id, None, pause_resume=paused)
+        return self._advance(run_id, None, pause_resume=paused, **isolate)
 
     def resume_dispatch(self, assignment_id: str) -> None:
         """Assignment agent đã `dispatched` nhưng run con chưa được tạo (lượt chết giữa hai bước của `dispatch`): tạo
@@ -645,7 +695,12 @@ class Coordinator:
         self._start_child(assignment)
 
     def _start_child(self, assignment: AssignmentRecord) -> None:
-        """Tạo và chạy run con của assignment agent đã được claim (`dispatched`)."""
+        """Tạo và chạy run con của assignment agent đã được claim (`dispatched`).
+
+        Run con chạy ngay trong lượt của run cha (R-02, review 03/10/2026): graph của run con raise (lỗi ngoài tool — tool
+        đã có ranh giới riêng trong graph) thì run con `failed` với `child_crashed` và cha nhận kết quả con lỗi, làm tiếp
+        với các con khác; exception không làm sập lượt của cha (trước đây cả request bị thử lại rồi dead letter, mất phần
+        đã xong). Mất lease vẫn lan ra để bỏ lượt; chờ provider (Spec 051) là interrupt nên không đi qua đây."""
         if assignment.target_agent_id not in self._graphs:
             self.deliver_child_result(self._child_result(assignment, status="failed", failure=FailureInfo(
                 code="unknown_target_agent", message=assignment.target_agent_id)))
@@ -669,7 +724,8 @@ class Coordinator:
                 parent_run_id=parent.run_id, agent_id=parent.agent_id, assignment_id=assignment.assignment_id,
                 child_run_id=child.run_id, target_agent_id=child.agent_id, objective=assignment.objective),
                 "delegation_dispatched")
-        self._advance(child.run_id, self._child_state(child, assignment))
+        self._advance(child.run_id, self._child_state(child, assignment), fail_on_error=True,
+                      failure_code=CHILD_CRASHED)
         self.dispatch_pending(child.run_id)
 
     def deliver_child_result(self, result: ChildResult) -> bool:
@@ -908,7 +964,7 @@ class Coordinator:
         )
 
     def _advance(self, run_id: str, graph_input: Any, *, fail_on_error: bool = False,
-                 pause_resume: int | None = None, node_replay: int | None = None,
+                 failure_code: str = EXECUTION_FAILED, pause_resume: int | None = None, node_replay: int | None = None,
                  node_pending: dict[str, Any] | None = None, node_interrupt: str | None = None) -> RunRecord:
         config = thread_config(run_id, self._recursion_limit, pause_resume=pause_resume, node_replay=node_replay,
                                node_pending=node_pending, node_interrupt=node_interrupt)
@@ -923,14 +979,19 @@ class Coordinator:
             # Resume sau reply/kết quả con/tạm dừng (`fail_on_error`): lỗi model/tool → run `execution_failed` ngay, kể cả
             # trong lượt worker (Project Lead 02/10/2026, Q5: bỏ retry + dead letter của Spec 044 §3 mục 8 cho trường hợp
             # này). Mất lease không phải lỗi của run: `LeaseLost` (hoặc fence đã mất) luôn lan ra worker để bỏ lượt.
+            # Run con chạy trong lượt của cha (`failure_code = child_crashed`, R-02) đi cùng đường này: cha làm tiếp.
             fence = current_fence()
             if not fail_on_error or isinstance(exc, LeaseLost) or (fence is not None and fence.lost):
                 raise
+            logger.error("run %s: lượt chạy lỗi (%s) → run failed (%s)", run_id, type(exc).__name__, failure_code,
+                         exc_info=exc)
+            message = (platform_message("run.child_crashed") if failure_code == CHILD_CRASHED
+                       else "Lượt thực thi thất bại. Không tự chạy lại thao tác chưa rõ kết quả.")
             run = self._runs.update(run_id, status="failed", wait_reason=None,
-                wait_id=None, wait_revision=None, output=None, failure={"code": "execution_failed",
-                    "message": "Lượt thực thi thất bại. Không tự chạy lại thao tác chưa rõ kết quả."})
+                wait_id=None, wait_revision=None, output=None, failure={"code": failure_code, "message": message})
             if run.parent_run_id:
-                self._deliver_to_parent(run, {})
+                # Kết quả tool/con đã có trong checkpoint đi theo kết quả lỗi về cha (không mất phần đã làm).
+                self._deliver_to_parent(run, self._checkpoint_values(graph, config))
             return run
         if self._debates is not None and snapshot.values.get("debate"):
             # Lưu vòng/đánh giá/tổng hợp/phân xử trước khi đổi trạng thái run (API đọc bản bền).
@@ -1085,6 +1146,8 @@ class Coordinator:
             # Spec 052 B3: file của cây con kèm lời gọi + mốc, do platform dựng từ `run_files`.
             artifacts=self._child_artifacts(run.run_id),
             requester_guidance=requester_guidance(values.get("history", [])),
+            # R-04: nguồn history con đã cite (SourceRef đầy đủ, do `complete` của con lọc theo citation).
+            history_sources=list((run.output or {}).get("history_sources", [])),
         ))
 
     def _child_artifacts(self, run_id: str) -> list[ArtifactRef]:

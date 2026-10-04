@@ -58,26 +58,35 @@ sánh qua lượt). **Mới:** hồi quy Spec 053 đã hotfix (R-01), lỗi tool
   Test: 2 unit test mới; unit suite 1569 passed; `test_outline_corpus_flow` + `test_green_sm_flow` passed. Đã kiểm lại S10
   với model thật: chạy hết.
 
-### R-02 · High — Exception của tool làm sập cả cây run thay vì thành lỗi tool
+### R-02 · High · ĐÃ SỬA (04/10) — Exception của tool làm sập cả cây run thay vì thành lỗi tool
+- **Đã sửa:** exception của tool/nguồn thành kết quả lỗi model thấy (`graphs._guarded_tool`, trừ mất lease/interrupt/
+  quyền/drift); graph con raise → run con `failed` `child_crashed`, cha làm tiếp; dead letter mà cây đã có kết quả con →
+  run gốc `succeeded` với kết quả một phần do platform lập (`platform-core.md` §19 mục 9).
 - R-01 chỉ là một trường hợp: mọi exception chưa bắt trong một tool (connector, knowledge, sandbox) đi qua `run_tool` →
   graph con → `_start_child` trong lượt của cha → cả request dead letter sau 3 lần thử, mất cả phần đã có (ví dụ tiền đề
   đã xác minh ở S10). Quyết định Q1 (trả kết quả một phần thay vì failed) không áp dụng cho dead letter.
 - Đề xuất: ranh giới graph bọc mọi exception của tool thành `ToolCallResult(status="error")` (trừ LeaseLost/hủy); request
   dead letter mà đã có kết quả con/tiền đề → kết thúc mềm với phần đã có.
 
-### R-03 · High — Trần 20 file mỗi cây run vẫn chặn vòng xác nhận (Q-03 còn)
+### R-03 · High · ĐÃ SỬA (04/10) — Trần 20 file mỗi cây run vẫn chặn vòng xác nhận (Q-03 còn)
+- Đã sửa: trần 20 file/run + 100/cây, export hẹp hơn dùng lại file, cha truyền artifact qua `input_refs` (platform-core §46).
 - S11: 20 file `tool_call` + 21 `.meta.json` + 1 sandbox; vòng xác nhận của A03 trả "VETO tạm thời chỉ do giới hạn file",
   A02 không hoàn tất. Spec 052 miễn file tái dùng và meta nhưng mỗi miền vẫn export mới khi xác nhận.
 - Cần quyết định: nâng trần (ví dụ theo số agent trong cây), hoặc trần theo run thay vì theo cây, hoặc vòng xác nhận dùng
   file đã export (artifact) thay vì export lại.
 
-### R-04 · Medium — Không so sánh được với kết quả của lượt trước (Q-09 còn)
+### R-04 · Medium · ĐÃ SỬA (04/10) — Không so sánh được với kết quả của lượt trước (Q-09 còn)
 - S10: A01 có số Cầu Giấy trong history nhưng từ chối kết luận "cùng nguyên nhân" vì nguồn chỉ có trong history không
   cite được (Spec 050 giữ quy tắc này). Câu hỏi demo bước 8 vì vậy kết thúc yếu.
 - Cần quyết định: cho phép cite nguồn của câu trả lời trước trong cùng hội thoại (đã qua kiểm quyền lúc dựng history), hoặc
   chấp nhận A01 nêu so sánh trong summary như dữ liệu của lượt trước (không phải observation).
+- Project Lead chốt 04/10: cho phép. Đã sửa: report cuối (run gốc và run con có history) cite được nguồn của message
+  history/dòng tóm tắt còn lại sau kiểm quyền; message mang `SourceRef`; nguồn history của con đi lên cha
+  (`ChildResult.history_sources`); đề xuất effect vẫn chỉ cite nguồn trong cây run. Ghi chú sửa đổi trong Spec 050 §4.
+  Chưa chạy lại S10 với model thật.
 
-### R-05 · Medium — Bộ giới hạn TPM không ngăn được 429
+### R-05 · Medium — Bộ giới hạn TPM không ngăn được 429 — ĐÃ SỬA (04/10)
+- **ĐÃ SỬA (04/10):** ước lượng từ `input_tokens` thật của lượt trước + phần mới; rerank/bộ duyệt/bộ tóm tắt qua bucket.
 - S1: 10 lỗi 429 (`Used ~470k, Requested ~40k`) dù bucket đã học trần 500k. Retry của Spec 051 hấp thụ hết (không run
   nào fail) nhưng mất thời gian. Nghi: ước lượng không tính token server-side của `item_reference` (output đã lưu), lời gọi
   rerank/embedding không qua bucket, nhiều request chạy song song (S1 cùng lúc S3/S5).

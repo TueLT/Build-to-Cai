@@ -1,12 +1,16 @@
 """Lưu trữ PostgreSQL cho sandbox chạy code (Spec 024): file của run, container, lần chạy code, dọn trên provider.
 
 - `PgRunFiles.store_tool_result`: kết quả tool `result: file` thành file của run (blob trong `run_files.content`),
-  kiểm trần byte của file và trần số file của cây run. Spec 052 B1: dòng file mang lời gọi đã sinh ra nó (`tool_id`, args
+  kiểm trần byte của file, trần số file của run (`CAI_SANDBOX_MAX_FILES_PER_RUN`) và của cả cây run
+  (`MAX_FILES_PER_TREE`). Spec 052 B1: dòng file mang lời gọi đã sinh ra nó (`tool_id`, args
   đã chuẩn hóa, `meta`), tên file = tool + digest ngắn của (args, nội dung) (cùng lời gọi, cùng dữ liệu → cùng tên), kèm
   dòng `<tên>.meta.json` (`origin = meta`: tool, args, meta, source_id) cho code trong sandbox đọc mốc dữ liệu.
 - `PgRunFiles.reuse_file` (Spec 052 B2): kết quả `result: file` tái dùng trong cùng request → dòng `reused` trỏ tới file
   gốc (và `.meta.json` của nó) cho run mới thấy; cùng tên, cùng nội dung. Dòng `meta`/`reused` không tính vào
-  `CAI_SANDBOX_MAX_FILES_PER_RUN`.
+  trần số file.
+- `PgSandboxStore.attach_passed_files` (R-03): file của cây run mà cha truyền cho run con qua `input_refs` của assignment
+  (`rf_<id>`, ví dụ `file_id` trong `artifacts` của kết quả con) — chỉ file cha đang thấy — thành dòng `reused` của run con
+  (không tính trần), để vòng xác nhận/giao lại đọc file đã export thay vì export lại.
 - `run_artifacts` (Spec 052 B3): file của cây con đã xong (tool, args, meta rút gọn, số dòng, nguồn) cho `ChildResult`.
 - `PgSandboxStore`: `SandboxStore` của `harness.runtime.sandbox.runtime` (file run được thấy, container, audit
   `sandbox.exec` cùng transaction với dòng `sandbox_executions`). File người dùng đính kèm hội thoại được đưa cho run
@@ -34,9 +38,10 @@ from domain.sources import file_source_id
 from harness.runtime.sandbox import (
     ProducedFile, RunFile, SandboxBackend, SandboxExecution, SandboxHandle, describe_table, short_meta,
 )
+from harness.runtime.sandbox.config import MAX_FILES_PER_TREE
 from persistence.audit import append_audit
 from persistence.conversation_files import PgFileContentStore, file_rows, visible_file_ids
-from persistence.schema import run_files, runs, sandbox_containers, sandbox_executions
+from persistence.schema import assignments, run_files, runs, sandbox_containers, sandbox_executions
 
 logger = logging.getLogger("cai.sandbox")
 
@@ -97,6 +102,20 @@ def _ascii_name(name: str) -> str:
 _COUNTED = run_files.c.origin.in_(("tool_call", "sandbox"))
 # Spec 052 B3: file của cây con đưa vào `ChildResult.artifacts` (không gồm file đính kèm và `.meta.json`).
 _ARTIFACT_ORIGINS = ("tool_call", "sandbox", "reused")
+# R-03: ref file của cây run trong `input_refs` của assignment (`rf_<hex>`; chấp nhận cả `file:rf_<hex>`).
+_RUN_FILE_REF = re.compile(r"^(?:file:)?(rf_[0-9a-f]{32})$")
+REUSE_HINT = ("Không export lại dữ liệu đã có: dùng file sẵn có trong sandbox (danh sách file, `.meta.json`, artifacts "
+              "của kết quả con, file được giao qua input_refs) và lọc/tính trên file đó.")
+
+
+def run_file_refs(input_refs: Any) -> list[str]:
+    """`file_id` file của cây run trong `input_refs` (bỏ trùng, giữ thứ tự)."""
+    out: list[str] = []
+    for ref in input_refs or []:
+        match = _RUN_FILE_REF.match(ref.strip()) if isinstance(ref, str) else None
+        if match and match.group(1) not in out:
+            out.append(match.group(1))
+    return out
 
 
 def _run_file(row: Any) -> RunFile:
@@ -131,12 +150,15 @@ def _dedupe_reused(rows: Sequence[Any]) -> list[Any]:
 
 
 class PgRunFiles:
-    """File của cây run trong PostgreSQL. `max_file_bytes`/`max_files` theo `CAI_SANDBOX_*` (Spec 024 §2)."""
+    """File của cây run trong PostgreSQL. `max_file_bytes`/`max_files` (mỗi run) theo `CAI_SANDBOX_*` (Spec 024 §2,
+    R-03); `max_tree_files` là trần của cả cây run."""
 
-    def __init__(self, engine: Engine, *, max_file_bytes: int, max_files: int) -> None:
+    def __init__(self, engine: Engine, *, max_file_bytes: int, max_files: int,
+                 max_tree_files: int = MAX_FILES_PER_TREE) -> None:
         self._engine = engine
         self._max_file_bytes = max_file_bytes
         self._max_files = max_files
+        self._max_tree_files = max_tree_files
 
     @property
     def max_file_bytes(self) -> int:
@@ -152,6 +174,25 @@ class PgRunFiles:
         with self._engine.connect() as conn:
             return self._root(conn, run_id).run_id
 
+    def _counts(self, conn, root_run_id: str, run_id: str) -> tuple[int, int]:
+        """(số file đã đếm của run, của cả cây run)."""
+        row = conn.execute(select(func.count().filter(run_files.c.run_id == run_id), func.count()).where(
+            run_files.c.root_run_id == root_run_id, _COUNTED)).one()
+        return int(row[0]), int(row[1])
+
+    def _room(self, conn, root_run_id: str, run_id: str) -> int:
+        mine, tree = self._counts(conn, root_run_id, run_id)
+        return max(min(self._max_files - mine, self._max_tree_files - tree), 0)
+
+    def _check_room(self, conn, root_run_id: str, run_id: str) -> None:
+        mine, tree = self._counts(conn, root_run_id, run_id)
+        if mine >= self._max_files:
+            raise RunFileRejected("not_allowed", f"run này đã tạo {mine} file, tối đa CAI_SANDBOX_MAX_FILES_PER_RUN="
+                                                 f"{self._max_files} file mỗi run. {REUSE_HINT}")
+        if tree >= self._max_tree_files:
+            raise RunFileRejected("not_allowed", f"yêu cầu này (cây run) đã có {tree} file, tối đa "
+                                                 f"{self._max_tree_files}. {REUSE_HINT}")
+
     def _insert(self, conn, *, run_id: str, agent_id: str, origin: str, origin_source_id: str, tool_id: str,
                 call_id: str, name: str, content: bytes, container_file_id: str | None = None,
                 args: dict[str, Any] | None = None, meta: dict[str, Any] | None = None) -> RunFile:
@@ -161,11 +202,7 @@ class PgRunFiles:
         root = self._root(conn, run_id)
         # Khóa dòng run gốc: đếm + chèn trong cùng transaction để các nhánh song song không vượt trần số file.
         conn.execute(select(runs.c.run_id).where(runs.c.run_id == root.run_id).with_for_update())
-        count = conn.execute(select(func.count()).select_from(run_files).where(
-            run_files.c.root_run_id == root.run_id, _COUNTED)).scalar_one()
-        if count >= self._max_files:
-            raise RunFileRejected("not_allowed", f"cây run đã có {count} file, tối đa CAI_SANDBOX_MAX_FILES_PER_RUN="
-                                                 f"{self._max_files}")
+        self._check_room(conn, root.run_id, run_id)
         mime, extension, rows, columns = describe_table(content)
         file_id = f"rf_{uuid.uuid4().hex}"
         stem = _safe_name(name)
@@ -205,6 +242,25 @@ class PgRunFiles:
                 args=args or {}, meta=meta))
             return stored
 
+    def _link(self, conn, original: Any, *, run_id: str, agent_id: str) -> None:
+        """Dòng `reused` (+ `.meta.json`) của `run_id` trỏ tới file gốc; run đã thấy file thì không thêm."""
+        mine = conn.execute(select(run_files.c.file_id).where(
+            run_files.c.run_id == run_id,
+            or_(run_files.c.file_id == original.file_id, run_files.c.reused_from == original.file_id))).first()
+        if mine is not None:
+            return
+        sidecars = conn.execute(select(run_files).where(
+            run_files.c.run_id == original.run_id, run_files.c.origin == "meta",
+            run_files.c.call_id == original.call_id)).all()
+        for row in [original, *sidecars]:
+            conn.execute(insert(run_files).values(
+                file_id=f"rf_{uuid.uuid4().hex}", org_id=row.org_id, root_run_id=row.root_run_id,
+                run_id=run_id, agent_id=agent_id, origin="reused" if row is original else "meta",
+                origin_source_id=row.origin_source_id, tool_id=row.tool_id, call_id=row.call_id,
+                name=row.name, mime_type=row.mime_type, size_bytes=row.size_bytes, digest=row.digest,
+                row_count=row.row_count, columns=list(row.columns or []), content=None,
+                reused_from=row.file_id, args=row.args, meta=row.meta))
+
     def reuse_file(self, *, run_id: str, agent_id: str, file_id: str) -> RunFile | None:
         """Spec 052 B2: file gốc (kết quả `result: file` đã tái dùng) thấy được ở `run_id` — thêm dòng `reused` trỏ tới
         file gốc và `.meta.json` của nó (cùng tên, cùng nội dung; không tính trần). Run đã thấy file (của chính nó hoặc
@@ -217,21 +273,7 @@ class PgRunFiles:
             if original.root_run_id != root.run_id or original.org_id != root.org_id:
                 return None  # memo không qua cây run (request) khác
             conn.execute(select(runs.c.run_id).where(runs.c.run_id == root.run_id).with_for_update())
-            mine = conn.execute(select(run_files.c.file_id).where(
-                run_files.c.run_id == run_id,
-                or_(run_files.c.file_id == file_id, run_files.c.reused_from == file_id))).first()
-            if mine is None:
-                sidecars = conn.execute(select(run_files).where(
-                    run_files.c.run_id == original.run_id, run_files.c.origin == "meta",
-                    run_files.c.call_id == original.call_id)).all()
-                for row in [original, *sidecars]:
-                    conn.execute(insert(run_files).values(
-                        file_id=f"rf_{uuid.uuid4().hex}", org_id=row.org_id, root_run_id=row.root_run_id,
-                        run_id=run_id, agent_id=agent_id, origin="reused" if row is original else "meta",
-                        origin_source_id=row.origin_source_id, tool_id=row.tool_id, call_id=row.call_id,
-                        name=row.name, mime_type=row.mime_type, size_bytes=row.size_bytes, digest=row.digest,
-                        row_count=row.row_count, columns=list(row.columns or []), content=None,
-                        reused_from=row.file_id, args=row.args, meta=row.meta))
+            self._link(conn, original, run_id=run_id, agent_id=agent_id)
         return RunFile(file_id=original.file_id, run_id=original.run_id, name=original.name,
                        mime_type=original.mime_type, size_bytes=int(original.size_bytes), digest=original.digest,
                        origin_source_id=original.origin_source_id, row_count=original.row_count,
@@ -267,8 +309,35 @@ class PgSandboxStore(PgRunFiles):
                     row_count=meta.get("row_count"), columns=list(meta.get("columns") or []),
                     content=store.read(conn, file_id=row["file_id"])))
 
+    def attach_passed_files(self, run_id: str) -> None:
+        """R-03: file của cây run cha truyền qua `input_refs` của assignment (`rf_<id>`) → dòng `reused` của run con. Chỉ
+        nhận file cha đang thấy (của chính cha hoặc của run con/cháu đã kết thúc, kể cả file cha nhận được theo cách này):
+        giao việc không mở rộng file được thấy. Quyền đọc kiểm như file khác (`source.read` trên nguồn tạo ra file, mỗi
+        lượt ở `SandboxRuntime`). Ref không hợp lệ/không thấy được thì bỏ qua."""
+        with self._engine.begin() as conn:
+            passed = conn.execute(select(assignments.c.parent_run_id, assignments.c.input_refs).where(
+                assignments.c.child_run_id == run_id)).first()
+            wanted = run_file_refs(passed.input_refs) if passed is not None else []
+            if not wanted:
+                return
+            parent_sees = list(conn.execute(_VISIBLE_RUNS, {"run_id": passed.parent_run_id}).scalars())
+            seen = conn.execute(select(run_files.c.file_id, run_files.c.reused_from).where(
+                run_files.c.run_id.in_(parent_sees), run_files.c.origin.in_(_ARTIFACT_ORIGINS),
+                or_(run_files.c.file_id.in_(wanted), run_files.c.reused_from.in_(wanted)))).all()
+            originals = list(dict.fromkeys(row.reused_from or row.file_id for row in seen))
+            if not originals:
+                return
+            root = self._root(conn, run_id)
+            conn.execute(select(runs.c.run_id).where(runs.c.run_id == root.run_id).with_for_update())
+            agent_id = conn.execute(select(runs.c.agent_id).where(runs.c.run_id == run_id)).scalar_one()
+            for row in conn.execute(select(run_files).where(
+                    run_files.c.file_id.in_(originals), run_files.c.root_run_id == root.run_id,
+                    run_files.c.org_id == root.org_id)).all():
+                self._link(conn, row, run_id=run_id, agent_id=agent_id)
+
     def visible_files(self, run_id: str) -> list[RunFile]:
         self.attach_conversation_files(run_id)
+        self.attach_passed_files(run_id)
         with self._engine.connect() as conn:
             visible = list(conn.execute(_VISIBLE_RUNS, {"run_id": run_id}).scalars())
             rows = conn.execute(select(*_FILE_COLUMNS).where(run_files.c.run_id.in_(visible))
@@ -323,10 +392,7 @@ class PgSandboxStore(PgRunFiles):
 
     def produced_budget(self, run_id: str) -> int:
         with self._engine.connect() as conn:
-            root = self._root(conn, run_id)
-            count = conn.execute(select(func.count()).select_from(run_files).where(
-                run_files.c.root_run_id == root.run_id, _COUNTED)).scalar_one()
-        return max(self._max_files - count, 0)
+            return self._room(conn, self._root(conn, run_id).run_id, run_id)
 
     def save_produced(self, *, run_id: str, agent_id: str, call_id: str, container_id: str,
                       produced: ProducedFile) -> RunFile:

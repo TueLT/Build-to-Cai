@@ -63,12 +63,41 @@ function block(runs: Record<string, RunView>, extra: Partial<React.ComponentProp
 afterEach(() => vi.unstubAllGlobals());
 
 describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
-  it('thu gọn: "Bước n/N · {tên}: {việc}" từ bước kế hoạch của việc giao + nhãn của lời gọi tool đang chạy', async () => {
+  it('thu gọn: "<agent gốc> · Bước n/N · n/N việc xong" — U-05: không lặp bước đang chạy của agent con (đã ở dòng việc)', async () => {
     stubFetch((url) => (url.includes('/runs/run-1/activity') ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: ITEMS })
       : url.includes('/runs/run-1/plan') ? jsonResponse(PLAN) : undefined));
     block(RUNS);
     await waitFor(() => expect(screen.getByTestId('activity-title'))
-      .toHaveTextContent('Bước 2/4 · Phân tích mẫu: gọi export_rows 04-06'));
+      .toHaveTextContent('Điều phối mẫu · Bước 2/4 · 0/1 việc xong'));
+    expect(screen.getByTestId('activity-title')).not.toHaveTextContent('export_rows');
+  });
+
+  it('đang chạy có câu tiến độ: "<agent> · <câu mới nhất> · N bước"; mở ra thấy từng câu', async () => {
+    const own = [
+      item({ step_id: 'run-1:tool:1', run_id: 'run-1', kind: 'tool_call', tool_id: 'drive.search' }),
+      item({ step_id: 'run-1:tool:2', run_id: 'run-1', kind: 'tool_call', status: 'running', tool_id: 'fleet.rows',
+        finished_at: null }),
+    ];
+    stubFetch((url) => (url.includes('/runs/run-1/activity')
+      ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: own }) : undefined));
+    const note = (n: number, text: string) => ({ message_id: `msg:run-1:progress:${n}`, conversation_id: 'conv-1',
+      author_ref: ROOT, kind: 'progress', text, sequence: n, created_at: at(n), source_refs: [], run_id: 'run-1' }) as never;
+    const running = { 'run-1': run({ status: 'running' }) };
+    const { rerender } = render(
+      <WithDirectory>
+        <ActivityBlock rootRun={running['run-1']} runs={running} onOpenApproval={vi.fn()} viewer={MANAGER}
+          expanded={false} onToggle={vi.fn()} notes={[note(1, 'Đang tìm sheet'), note(2, 'Đã thấy 3 xe')]} />
+      </WithDirectory>,
+    );
+    await waitFor(() => expect(screen.getByTestId('activity-title')).toHaveTextContent('Điều phối mẫu · Đã thấy 3 xe · 2 bước'));
+    expect(screen.queryByTestId('activity-note')).toBeNull();
+    rerender(
+      <WithDirectory>
+        <ActivityBlock rootRun={running['run-1']} runs={running} onOpenApproval={vi.fn()} viewer={MANAGER}
+          expanded onToggle={vi.fn()} notes={[note(1, 'Đang tìm sheet'), note(2, 'Đã thấy 3 xe')]} />
+      </WithDirectory>,
+    );
+    expect(screen.getAllByTestId('activity-note').map((node) => node.textContent)).toEqual(['⎿Đang tìm sheet', '⎿Đã thấy 3 xe']);
   });
 
   it('mở ra: các bước kế hoạch có trạng thái; Spec 055: không còn liệt kê agent con (dòng việc riêng)', async () => {
@@ -98,7 +127,7 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
   it('khối của đoạn đã kết thúc: tóm tắt tĩnh, không nút hành động, không đọc gì', () => {
     const stub = stubFetch(() => undefined);
     const { onToggle } = block(RUNS, { current: false });
-    expect(screen.getByTestId('activity-title')).toHaveTextContent('Điều phối mẫu đã làm việc với 1 agent');
+    expect(screen.getByTestId('activity-title')).toHaveTextContent('Điều phối mẫu · đã làm đến đây');
     expect(screen.queryByRole('button', { name: 'Mở phiếu duyệt' })).toBeNull();
     expect(stub.calls).toHaveLength(0);
     fireEvent.click(screen.getByTestId('activity-summary'));

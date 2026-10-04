@@ -71,23 +71,34 @@ describe('TaskLine (Spec 055 §3)', () => {
     expect(screen.getByTestId('task-status')).toHaveTextContent('⎿Xong · Có 112/136 xe · 42s');
   });
 
-  it('phòng nhiều người: chip "cho <Người>" theo màu requester và huy hiệu chữ đầu tên trên avatar agent đang làm', () => {
+  it('phòng nhiều người: không còn chip "cho <Người>" (viền màu requester bao dòng ở luồng chính); huy hiệu chữ đầu tên trên avatar agent đang làm', () => {
     stubFetch(() => undefined);
     const other = { ...THREAD, thread_id: 'asg-b', requester_ref: OTHER };
     line(THREAD, { 'run-a': run({ status: 'waiting_human', wait_reason: 'input', wait_id: 'w', wait_revision: 1 }) },
       requesterPalette([], [THREAD, other], { room: true }));
-    expect(screen.getByTestId('requester-chip')).toHaveTextContent('cho Trưởng vận hành kho');
+    expect(screen.queryByTestId('requester-chip')).toBeNull();
     expect(screen.getByTestId('requester-badge')).toHaveTextContent('TK');
   });
 
-  it('màu chip/huy hiệu là màu thành viên phòng (`color_index`, Spec 055 §6)', () => {
+  it('màu huy hiệu là màu thành viên phòng (`color_index`, Spec 055 §6)', () => {
     stubFetch(() => undefined);
     const members = [{ principal_id: MANAGER, display_name: 'Trưởng vận hành kho', color_index: 5 }];
     line(THREAD, { 'run-a': run({ status: 'running' }) },
       requesterPalette([], [THREAD], { room: true, members: members as never }));
-    const chip = screen.getByTestId('requester-chip');
+    const badge = screen.getByTestId('requester-badge');
     const probe = document.createElement('span');
-    probe.style.color = memberTone(5).color;
-    expect(chip.style.color).toBe(probe.style.color);
+    probe.style.background = memberTone(5).color;
+    expect(badge.style.background).toBe(probe.style.background);
+    expect(memberTone(5).hue).toBe(185);
+  });
+
+  it('"A01 → @A02": @A02 là @nhắc theo màu avatar của agent', () => {
+    stubFetch(() => undefined);
+    line({ ...THREAD, status: 'done', with_state: 'done', with_ref: null }, {});
+    const mention = within(screen.getByTestId('task-head')).getByTestId('mention');
+    expect(mention).toHaveTextContent('@Phân tích mẫu');
+    expect(mention).toHaveAttribute('data-mention', `agent:${CHILD}`);
+    expect(mention).toHaveClass('mention', 'mention-agent');
+    expect(mention.style.getPropertyValue('--mention')).toMatch(/^#/);
   });
 });

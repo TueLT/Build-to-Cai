@@ -122,6 +122,8 @@ Module mới `harness/runtime/provider_errors.py`, dùng cho lời gọi Respons
 - Trước mỗi lời gọi: đặt chỗ `ước lượng token vào + max_output_tokens` bằng một `UPDATE … WHERE còn đủ … RETURNING` nguyên
   tử. Ước lượng token vào theo ký tự (Q-04 đo ~2,6 ký tự/token), làm tròn lên. Sau response: trả phần dư theo usage thật
   (token cache tính đủ). Lời gọi lỗi vẫn tính phần đã đặt (OpenAI tính cả request không thành công).
+  *Cài đặt sau R-05 (04/10):* lời gọi sau của cùng transcript ước lượng từ `input_tokens` thật lần trước + phần mới; rerank,
+  bộ duyệt tự động, bộ tóm tắt cũng đặt chỗ — xem `docs/implementation/platform-core.md` §44.
 - Hiệu chỉnh từ header `x-ratelimit-limit-tokens`, `x-ratelimit-remaining-tokens`, `x-ratelimit-reset-tokens` của mọi
   response (cả 429): không bao giờ coi còn nhiều hơn provider báo. Trần ban đầu từ env tùy chọn
   `CAI_MODEL_TPM_LIMITS` (`model=tokens`, validate), thiếu thì học từ header.

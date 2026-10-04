@@ -74,3 +74,6 @@ connectors:
     # không khai nên luôn gọi thật). Tool chỉ đọc + idempotent của server.
     reuse_tools: [describe_tinh_trang_xe, export_tinh_trang_xe, describe_ha_tang_sac, export_ha_tang_sac,
                   describe_nhu_cau_khu_vuc, export_nhu_cau_khu_vuc, describe_kpi, export_kpi]
+    # R-03: export hẹp hơn (ít cột hơn, lọc hẹp hơn, limit khác) cùng view + khung dùng lại file đã export trong request;
+    # lọc/chọn cột của export áp trên dòng kết quả của view.
+    reuse_cover_args: {columns: columns, filters: filters, limit: limit}

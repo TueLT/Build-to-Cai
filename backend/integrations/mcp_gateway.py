@@ -35,7 +35,9 @@ Tái dùng trong một request (Spec 052 B2, `memos`): tool đọc bật `reuse_
 như thường **trước** khi tra memo; chỉ bỏ lời gọi server. Khóa = (tool, digest manifest, origin, digest args, phạm vi
 hiệu lực, subject) trong cây run của org; chỉ lưu khi kết quả gốc `ok`, không bị cắt và connector khai `data_version` trong
 `_meta`. Kết quả trả lại giữ `source_id`/`content_hash`/`call_id` gốc (`reused_from_call`), `result: file` thêm dòng
-`reused` trỏ tới file gốc cho run mới thấy; audit `tool_call` kết quả `ok_reused` với `call_id` gốc.
+`reused` trỏ tới file gốc cho run mới thấy; audit `tool_call` kết quả `ok_reused` với `call_id` gốc. R-03: mục danh mục
+khai `reuse_cover_args` thì lời gọi `result: file` không trùng hệt vẫn tái dùng file đã export trong request nếu file đó
+**phủ** lời gọi (`covers`: cùng các arg khác, cột/lọc hẹp hơn, file gốc không bị cắt), kèm ghi chú lọc lại trong sandbox.
 
 Tool ghi (tier W/X, Spec 022) không nằm trong danh sách tool gọi trực tiếp (`bound_tools`, `tool_options`);
 chỉ `call_write_tool` gọi được, và chỉ do effect `kind: tool` đã được con người duyệt (`persistence.effect`). Gate
@@ -87,6 +89,9 @@ PREVIEW_MAX_CHARS = 60_000
 DATA_VERSION_META_KEY = "data_version"
 REUSED_NOTE = ("Kết quả tái dùng từ lời gọi trước trong cùng yêu cầu (cùng tool, args, phạm vi và phiên bản dữ liệu); "
                "server không được gọi lại.")
+COVERING_NOTE = ("File tái dùng từ lần export trước trong cùng yêu cầu, phủ lời gọi này (args gốc trong tóm tắt và "
+                 "`.meta.json`): file có thể có thêm cột/dòng — lọc lại trong sandbox theo args bạn cần, không export lại. "
+                 "Server không được gọi lại.")
 AccessCheck = Callable[[str, str, str, str], bool]
 
 
@@ -125,6 +130,76 @@ def drop_optional_nulls(schema: dict[str, Any] | None, args: dict[str, Any]) -> 
     return {key: value for key, value in args.items()
             if not (value is None and key not in required and key in properties
                     and not accepts_null(properties[key]))}
+
+
+def _names(value: Any) -> set[str] | None:
+    """Arg loại `columns`: chuỗi cách dấu phẩy hoặc mảng → tập tên (rỗng = mọi cột); dạng khác → None."""
+    if value is None or value == "":
+        return set()
+    if isinstance(value, str):
+        return {item.strip() for item in value.split(",") if item.strip()}
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return {item.strip() for item in value if item.strip()}
+    return None
+
+
+def _filters(value: Any) -> dict[str, set[str]] | None:
+    """Arg loại `filters`: object (hoặc chuỗi JSON) `{cột: giá_trị | [giá_trị, …]}` → tập giá trị theo cột; dạng khác →
+    None. Giá trị so theo chuỗi (số/bool theo JSON) nên `1` và `"1"` khác nhau (không phủ)."""
+    if value is None or value == "":
+        return {}
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    if not isinstance(value, dict):
+        return None
+    out: dict[str, set[str]] = {}
+    for column, wanted in value.items():
+        items = wanted if isinstance(wanted, list) else [wanted]
+        if not items or any(isinstance(item, (dict, list)) for item in items):
+            return None
+        out[str(column)] = {item if isinstance(item, str) else json.dumps(item) for item in items}
+    return out
+
+
+def covers(original: dict[str, Any], wanted: dict[str, Any], kinds: dict[str, str], *,
+           schema: dict[str, Any] | None, columns: Any, meta: Any) -> bool:
+    """R-03: file của lời gọi `original` (cột thật `columns`, `meta` connector trả) chứa đủ dữ liệu cho lời gọi `wanted`
+    theo loại arg deployment khai (`reuse_cover_args`) — chung mọi connector, không biết nghĩa của view/khung.
+
+    - File gốc phải khai `meta.truncated = false` (có đủ dòng khớp lọc của nó; arg `limit` vì thế không đổi gì).
+    - Arg không khai loại phải bằng nhau (thiếu = `default` của inputSchema): view, khung thời gian, mốc…
+    - `columns`: mọi cột cần có trong file; lời gọi mới lấy mọi cột thì file gốc cũng phải lấy mọi cột.
+    - `filters`: mỗi lọc của file gốc phải có ở lời gọi mới với tập giá trị con; cột của lọc hẹp hơn/lọc thêm phải có
+      trong file (model lọc lại trong sandbox).
+    """
+    if not kinds or not isinstance(meta, dict) or meta.get("truncated") is not False:
+        return False
+    properties = (schema or {}).get("properties") or {} if isinstance(schema, dict) else {}
+
+    def value(call: dict[str, Any], key: str) -> Any:
+        default = properties.get(key, {}).get("default") if isinstance(properties.get(key), dict) else None
+        return call.get(key, default)
+
+    if any(key not in kinds and value(original, key) != value(wanted, key) for key in {*original, *wanted}):
+        return False
+    available = set(columns or ())
+    for key, kind in kinds.items():
+        if kind == "columns":
+            have, need = _names(value(original, key)), _names(value(wanted, key))
+            if have is None or need is None or (not need and have) or not need <= available:
+                return False
+        elif kind == "filters":
+            have, need = _filters(value(original, key)), _filters(value(wanted, key))
+            if have is None or need is None:
+                return False
+            if any(column not in need or not need[column] <= values for column, values in have.items()):
+                return False
+            if not {column for column, values in need.items() if have.get(column) != values} <= available:
+                return False
+    return True
 
 
 def call_scope(template: Template, agent_id: str, params: McpParams) -> EffectiveScope:
@@ -337,21 +412,33 @@ class McpToolGateway:
         # Dữ liệu từ server (không tin cậy): chỉ hiển thị cho người duyệt, không vào context của model.
         return {"status": "ok", **body}
 
-    def _reusable(self, manifest: ToolManifest, params: McpParams) -> bool:
-        """Spec 052 B2: công tắc theo tool ở mục danh mục + tier đọc + annotation chỉ đọc và idempotent đã pin."""
+    def _reuse_entry(self, manifest: ToolManifest, params: McpParams) -> Any:
+        """Spec 052 B2: công tắc theo tool ở mục danh mục + tier đọc + annotation chỉ đọc và idempotent đã pin. Trả mục
+        danh mục (có `reuse_cover_args`, R-03) hoặc None = không tái dùng."""
         if self._memos is None or params.writes or params.risk_tier not in ("R", "RX"):
-            return False
+            return None
         annotations = manifest.annotations or {}
         if annotations.get("readOnlyHint") is not True or annotations.get("idempotentHint") is not True:
-            return False
+            return None
         try:
             entry = directory_entry(params)
         except McpCallError:
-            return False
-        return entry is not None and manifest.remote_tool in entry.reuse_tools
+            return None
+        return entry if entry is not None and manifest.remote_tool in entry.reuse_tools else None
+
+    def _covering(self, run_id: str, tool_id: str, args: dict[str, Any], kinds: dict[str, str],
+                  schema: dict[str, Any] | None, key_of: Callable[[dict[str, Any]], str]) -> Any:
+        """R-03: memo `result: file` trước đó trong request có file phủ lời gọi này (`covers`); None = không có. Ứng viên
+        phải cùng khóa memo khi thay args của nó (cùng tool, manifest, origin, phạm vi, subject) — khác phần nào thì bỏ."""
+        for memo in self._memos.candidates(run_id, tool_id):
+            original = memo.result.get("args")
+            if isinstance(original, dict) and memo.memo_key == key_of(original) and covers(
+                    original, args, kinds, schema=schema, columns=memo.columns, meta=memo.meta):
+                return memo
+        return None
 
     def _reused(self, memo: Any, *, tool_id: str, run_id: str, agent_id: str,
-                audit: Callable[[str, str, str], None]) -> ToolCallResult | None:
+                audit: Callable[[str, str, str], None], covering: bool = False) -> ToolCallResult | None:
         """Kết quả memo cho run hiện tại; `result: file` thêm dòng `reused` cho run thấy file gốc. None = memo không
         dùng được (file gốc không còn) → gọi server như thường."""
         try:
@@ -367,8 +454,9 @@ class McpToolGateway:
             if not kept:
                 return None
         audit("allow", "ok_reused", memo.call_id)
+        notes = [COVERING_NOTE] if covering else [REUSED_NOTE]
         return result.model_copy(update={"reused_from_call": memo.call_id,
-                                         "limitations": [*result.limitations, REUSED_NOTE]})
+                                         "limitations": [*result.limitations, *notes]})
 
     def _invoke(self, request: ToolCallOutcome, *, run_id: str, agent_id: str, scope_ref: str, bound: list[str],
                 verify_manifest: bool, effect_key: str | None = None) -> GateOutcome:
@@ -442,18 +530,29 @@ class McpToolGateway:
         as_file = effect_key is None and self._bindings[tool_id].result == "file"
         # Spec 052 B2: quyền, phạm vi, subject, origin/egress đã kiểm ở trên; memo chỉ thay lời gọi server.
         memo_key = None
-        if effect_key is None and self._reusable(manifest, params):
-            memo_key = content_digest({"tool_id": tool_id, "manifest": manifest.input_schema_digest,
-                                       "origin": target.origin, "args": args_digest,
+        entry = self._reuse_entry(manifest, params) if effect_key is None else None
+        if entry is not None:
+            def key_of(call_args: dict[str, Any]) -> str:
+                return content_digest({"tool_id": tool_id, "manifest": manifest.input_schema_digest,
+                                       "origin": target.origin, "args": content_digest(call_args),
                                        "scope": {"values": None if scope.values is None else sorted(scope.values),
                                                  "header": scope.header},
                                        "subject": subject_id, "result": "file" if as_file else "context"})
+
+            memo_key = key_of(args)
+            covering = False
             try:
                 memo = self._memos.lookup(run_id, memo_key)
+                # R-03: không trùng hệt → file `result: file` đã export trong request phủ lời gọi hẹp hơn.
+                if memo is None and as_file and entry.reuse_cover_args:
+                    memo = self._covering(run_id, tool_id, args, dict(entry.reuse_cover_args), manifest.input_schema,
+                                          key_of)
+                    covering = memo is not None
             except Exception:  # noqa: BLE001 — memo là tối ưu: kho lỗi thì gọi server như thường
                 memo = None
             if memo is not None:
-                reused = self._reused(memo, tool_id=tool_id, run_id=run_id, agent_id=agent_id, audit=audit)
+                reused = self._reused(memo, tool_id=tool_id, run_id=run_id, agent_id=agent_id, audit=audit,
+                                      covering=covering)
                 if reused is not None:
                     return GateOutcome(reused)
         if as_file:

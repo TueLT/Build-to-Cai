@@ -28,11 +28,23 @@ connectors:
       header: X-Cai-Allowed-Folders       #   header mang id đã resolve (bắt đầu X-Cai-)
       required: false                     #   true: lời gọi không có phạm vi bị từ chối (fail closed)
     reuse_tools: [export_x, describe_x]   # tùy chọn (Spec 052): tool (tên ở server) được tái dùng kết quả trong một request
+    reuse_cover_args:                     # tùy chọn (R-03): arg của tool trong reuse_tools → loại, cho tái dùng file phủ
+      columns: columns
+      filters: filters
+      limit: limit
 ```
 
 `reuse_tools` (Spec 052 B2): công tắc tái dùng kết quả theo **từng tool** của deployment (Template không có trường này).
 Ngoài công tắc vẫn cần: binding tier R/RX, manifest đã pin khai `readOnlyHint` + `idempotentHint` (annotation do server
 khai nên không đủ một mình), kết quả gốc `ok`, không bị cắt, và connector khai `data_version` trong `_meta` của kết quả.
+
+`reuse_cover_args` (R-03): deployment khai ngữ nghĩa vài arg của tool `result: file` để một file đã export trong request
+**phủ** lời gọi mới hẹp hơn (tái dùng file, không gọi server, không tính trần file). Loại: `columns` = danh sách cột
+(chuỗi cách dấu phẩy hoặc mảng; rỗng = mọi cột), `filters` = lọc bằng/nằm trong theo cột trên từng dòng kết quả (object
+JSON hoặc chuỗi JSON `{"cot": giá_trị | [giá_trị, …]}`; rỗng = không lọc), `limit` = trần số dòng. File gốc phủ khi: mọi
+arg khác bằng nhau (thiếu = mặc định của inputSchema), cột cần có trong file, mỗi lọc của file gốc cũng có ở lời gọi mới
+với tập giá trị con, cột của lọc hẹp hơn có trong file, và `meta.truncated` của file gốc là `false` (khi đó `limit` không
+đổi kết quả). Model nhận file gốc kèm ghi chú lọc lại trong sandbox. Chỉ khai cho tool mà lọc/chọn cột áp trên dòng kết quả.
 
 `resource_scope` (Spec 039): agent khai `connector_scopes.<connector_id>.read|write` trong Template; gateway tính phạm vi
 hiệu lực mỗi lần gọi (`integrations.tool_scopes`) và gửi trong `header`. Mục không khai thì agent không khai phạm vi cho
@@ -137,6 +149,10 @@ class DirectoryEntry(BaseModel):
     resource_scope: ResourceScopeDecl | None = None
     # Spec 052 B2: tool (tên ở server) được tái dùng kết quả đọc trong một request; rỗng = không tái dùng.
     reuse_tools: tuple[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,128}$")], ...] = ()
+    # R-03: tên arg → loại, để file `result: file` đã có phủ lời gọi mới hẹp hơn (xem docstring module); rỗng = chỉ tái
+    # dùng lời gọi trùng hệt.
+    reuse_cover_args: dict[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,128}$")],
+                           Literal["columns", "filters", "limit"]] = Field(default_factory=dict, max_length=20)
 
     @model_validator(mode="after")
     def _oauth_needs_auth(self) -> "DirectoryEntry":

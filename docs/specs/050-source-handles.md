@@ -105,6 +105,15 @@ kiểm citation và audit — như Spec 041: chỉ đổi view.
   `_resolve_turn_refs`) trước `normalize_claims` và luật evidence hiện có (`checks.py`, `evidence_rules.py`).
 - Handle không có trong map của lượt, hoặc có nhưng nguồn không thuộc `known_source_ids` của run (ví dụ nguồn chỉ có trong
   history) = citation không hợp lệ → lượt sửa như hiện nay; **không đoán**. Lượt sửa liệt kê handle cite được.
+- **Sửa đổi 04/10/2026 (Project Lead, review 03/10 R-04) — thay quy tắc "nguồn chỉ có trong history không cite được" ở
+  trên:** report cuối của run có history (run gốc; run con với trí nhớ Spec 055 §5) cite được nguồn trong `source_refs`
+  của message history và dòng tóm tắt (Spec 055 §7) còn lại sau bước kiểm lại `source.read` theo requester hiện tại
+  (`graphs.citable_source_ids`); message cuối mang `SourceRef` đủ của nguồn đó. Message bị bỏ vì quyền, tin "xem riêng"
+  của người khác và hội thoại khác không có trong history nên nguồn của chúng vẫn bị từ chối. Run con cite nguồn history
+  thì `SourceRef` đi kèm kết quả trả cha (`ChildResult.history_sources`), cha cite lại được. Đề xuất effect vẫn chỉ cite
+  nguồn trong cây run (`known_source_ids`, bản bàn giao dựng lineage từ kết quả tool bền); luật evidence của Template
+  ("trong chính run này") không đổi. Instructions dặn model cite handle của câu trả lời trước cho số dùng lại, câu hỏi cần
+  dữ liệu mới hoặc khác mốc/phạm vi thì vẫn gọi tool.
 - `source_id` nguyên văn và bí danh AB-05 vẫn được chấp nhận (transcript cũ, model scripted).
 - Kiểm quyền không đổi: requester được kiểm lại ở mỗi lượt trên `SourceRef` đủ; handle không cấp quyền gì.
 - **Handle không vào văn bản cho người đọc** (Project Lead chốt 03/10/2026, phương án c): instructions và mô tả function
@@ -192,6 +201,7 @@ luật history), test tương ứng. Không sửa `knowledge/router.py` (state g
 ## Ngoài phạm vi
 
 - Q-09: cho cite nguồn của message trước trong cùng hội thoại (handle history vẫn bị từ chối như `source_id` hôm nay).
+  Đã chốt 04/10/2026: cite được — xem sửa đổi ở §4.
 - Review Q-04 sửa B (không nạp `full_context` cho agent con) và C (effect theo agent); dùng chung prefix giữa agent;
   `prompt_cache_key`.
 - Đổi `SourceRef`, API, UI hiển thị citation; handle cấp document trong corpus (corpus hiện có một `SourceRef` cấp corpus).
@@ -209,6 +219,7 @@ luật history), test tương ứng. Không sửa `knowledge/router.py` (state g
 4. Corpus `full_context`: không `source_ref` theo section; khối corpus giống từng byte giữa hai hội thoại khác nhau.
 5. Citation: handle không tồn tại, handle của nguồn ngoài `known_source_ids` (kể cả nguồn chỉ có trong history), claim thiếu
    nguồn → vi phạm, lượt sửa; nguồn bị thu quyền → run chờ quyền như hiện nay, không có dòng chú giải của nguồn đó.
+   (Sửa đổi 04/10/2026: nguồn history còn lại sau kiểm quyền cite được trong report cuối — §4.)
 6. Audit: `runs.output` chỉ chứa `source_id` (không handle); `messages.source_refs` của mỗi message agent chứa `SourceRef`
    đủ 9 field cho mọi nguồn đã cite như hôm nay.
 7. Handle: cùng `(source_id, source_version)` → cùng handle trong hội thoại qua nhiều request và run con; version mới →
