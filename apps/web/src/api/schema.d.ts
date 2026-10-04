@@ -49,6 +49,30 @@ export interface paths {
      */
     get: operations["list_admin_requests"];
   };
+  "/api/v1/admin/roles": {
+    /**
+     * Get Role Config
+     * @description Role + permission theo Template version hiện hành; `can_manage` = caller có `role.manage`.
+     */
+    get: operations["get_role_config"];
+    /**
+     * Create Role
+     * @description Tạo role mới: validate, ghi Template version mới, audit `role.created`.
+     */
+    post: operations["create_role"];
+  };
+  "/api/v1/admin/roles/{role_id}": {
+    /**
+     * Update Role
+     * @description Sửa title/responsibilities/reports_to/permissions (replace toàn bộ): Template version mới, audit `role.updated`.
+     */
+    put: operations["update_role"];
+    /**
+     * Delete Role
+     * @description Xóa role chỉ khi không còn member/tham chiếu: Template version mới, audit `role.deleted`.
+     */
+    delete: operations["delete_role"];
+  };
   "/api/v1/admin/runs": {
     /**
      * List Admin Runs
@@ -668,6 +692,11 @@ export interface components {
       /** Task Id */
       task_id?: string | null;
     };
+    /**
+     * Action
+     * @enum {string}
+     */
+    Action: "conversation.read" | "conversation.create" | "conversation.write" | "agent.execute" | "agent.read" | "agent.configure" | "agent.create" | "routine.read" | "routine.configure" | "routine.trigger" | "request.read" | "request.cancel" | "request.reply" | "task.read" | "task.create" | "source.read" | "knowledge.retrieve" | "report.publish" | "approval.read" | "approval.decide" | "effect.read" | "notification.read" | "notification.create" | "notification.mark_read" | "tool.execute" | "admin.view" | "connector.manage" | "identity.read" | "identity.link" | "preference.read" | "preference.write" | "memory.read" | "memory.write" | "role.manage";
     /** AdminApprovalPage */
     AdminApprovalPage: {
       /** Items */
@@ -2270,6 +2299,30 @@ export interface components {
       target_agent_id: string;
     };
     /**
+     * CreateRoleCommand
+     * @description Tạo role mới; `role_id` là định danh vĩnh viễn (được member/interaction/effect tham chiếu).
+     */
+    CreateRoleCommand: {
+      /**
+       * Expected Template Version
+       * @description Version caller đang thấy; lệch → 409
+       */
+      expected_template_version: number;
+      /** Permissions */
+      permissions?: components["schemas"]["RolePermissionView"][];
+      /** Reports To */
+      reports_to?: string | null;
+      /**
+       * Responsibilities
+       * @default
+       */
+      responsibilities?: string;
+      /** Role Id */
+      role_id: string;
+      /** Title */
+      title: string;
+    };
+    /**
      * CreateRoutineCommand
      * @description Creator lấy từ identity server, không nhận từ client.
      */
@@ -3764,6 +3817,66 @@ export interface components {
       text?: string | null;
     };
     /**
+     * RoleConfigView
+     * @description Toàn bộ role của org theo Template version hiện hành.
+     *
+     * `can_manage` cho FE biết caller có `role.manage` (hiện chế độ sửa) hay chỉ `admin.view`
+     * (chỉ đọc). Route ẩn/hiện tab vẫn theo `admin.view` như các tab khác.
+     */
+    RoleConfigView: {
+      /** Can Manage */
+      can_manage: boolean;
+      /** Org Id */
+      org_id: string;
+      /** Roles */
+      roles?: components["schemas"]["RoleView"][];
+      /** Template Version */
+      template_version: number;
+    };
+    /**
+     * RolePermissionView
+     * @description Một dòng permission của role: action + resource, đúng ngữ nghĩa `roles.yaml`.
+     */
+    RolePermissionView: {
+      action: components["schemas"]["Action"];
+      /** Resource */
+      resource: string;
+    };
+    /**
+     * RoleView
+     * @description Role của Template hiện hành; `updated_at` là thời điểm ghi version chứa nội dung này.
+     */
+    RoleView: {
+      /** Permissions */
+      permissions?: components["schemas"]["RolePermissionView"][];
+      /** Reports To */
+      reports_to?: string | null;
+      /**
+       * Responsibilities
+       * @default
+       */
+      responsibilities?: string;
+      /** Role Id */
+      role_id: string;
+      /** Title */
+      title: string;
+    };
+    /**
+     * RoleWriteReceipt
+     * @description Kết quả một lần lưu: mỗi lưu tạo Template version mới (bất biến) rồi mới trả receipt.
+     */
+    RoleWriteReceipt: {
+      /**
+       * Digest
+       * @description Digest của Template version mới vừa ghi
+       */
+      digest: string;
+      /** Role Id */
+      role_id: string;
+      /** Template Version */
+      template_version: number;
+    };
+    /**
      * RoomMemberView
      * @description Thành viên phòng (Spec 055 §1): người đang giữ một role của phòng theo Template hiện hành. `color_index` (0..7)
      * ổn định theo người, để chip/huy hiệu "cho <Người>" cùng màu ở mọi chỗ.
@@ -4640,6 +4753,28 @@ export interface components {
       tree_max_tokens?: number | null;
     };
     /**
+     * UpdateRoleCommand
+     * @description Sửa role: replace toàn bộ trường khai được. `role_id` không đổi (đường dẫn là định danh).
+     */
+    UpdateRoleCommand: {
+      /**
+       * Expected Template Version
+       * @description Version caller đang thấy; lệch → 409
+       */
+      expected_template_version: number;
+      /** Permissions */
+      permissions?: components["schemas"]["RolePermissionView"][];
+      /** Reports To */
+      reports_to?: string | null;
+      /**
+       * Responsibilities
+       * @default
+       */
+      responsibilities?: string;
+      /** Title */
+      title: string;
+    };
+    /**
      * UpdateRoutineCommand
      * @description PATCH: chỉ field gửi lên được đổi; expected_version bắt buộc.
      */
@@ -5012,6 +5147,248 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["AdminRequestPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Role Config
+   * @description Role + permission theo Template version hiện hành; `can_manage` = caller có `role.manage`.
+   */
+  get_role_config: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RoleConfigView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Role
+   * @description Tạo role mới: validate, ghi Template version mới, audit `role.created`.
+   */
+  create_role: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateRoleCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RoleWriteReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Role
+   * @description Sửa title/responsibilities/reports_to/permissions (replace toàn bộ): Template version mới, audit `role.updated`.
+   */
+  update_role: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        role_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateRoleCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RoleWriteReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Delete Role
+   * @description Xóa role chỉ khi không còn member/tham chiếu: Template version mới, audit `role.deleted`.
+   */
+  delete_role: {
+    parameters: {
+      query: {
+        expected_template_version: number;
+      };
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        role_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RoleWriteReceipt"];
         };
       };
       /** @description Unauthorized */

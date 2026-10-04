@@ -4,7 +4,7 @@ Grant không viết tay mà được mở rộng lúc load:
 
 - **Role** → mọi principal giữ role đó (`role_memberships` của đúng version). Resource:
   `self` → chính principal; `role:<id>` → từng member giữ role; `agent:`/`corpus:`/`tool:` → ID;
-  `org:<org_id>` (chỉ org của Template, `admin.view`, Spec 013) → org ID.
+  `org:<org_id>` (chỉ org của Template, `admin.view` Spec 013, `role.manage` Spec 056) → org ID.
 - **Quyền dùng tool (Spec 016 §4, Q9e/Q9e')** → member có `agent.execute` trên agent A (từ role) được
   quyền dùng mọi tool bind cho A và cho mọi delegate của A (bắc cầu, vì run con chạy dưới scope của run
   gốc): `read_metrics` → `source.read`; tool connector → `tool.execute` + `source.read` trên `<tool_id>`.
@@ -73,7 +73,8 @@ from template.model import BUILTIN_TOOLS, AgentMember, Effect, Template
 #    sinh `task.create`/`notification.create`.
 # 10: built-in `code_sandbox` → `source.read` trên `code_sandbox` (nguồn `sandbox:<call_id>`, Spec 024).
 # 11: built-in `memory` → `source.read` trên `memory` (nguồn `memory:<path>@<revision>`, F16).
-DERIVATION_VERSION = 11
+# 12: resource `org:<org_id>` nhận `role.manage` (quản trị role của org, Spec 056).
+DERIVATION_VERSION = 12
 
 
 @dataclass(frozen=True)

@@ -51,6 +51,8 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/audit"),
     ("get", "/api/v1/admin/template-versions"),
     ("get", "/api/v1/admin/template-versions/diff"),
+    # Tab Role config (Spec 056): đọc cần admin.view; ghi cần role.manage.
+    ("get", "/api/v1/admin/roles"),
     ("get", "/api/v1/connectors/my"),
     ("post", "/api/v1/connectors/my/{connector_id}/account-link"),
     ("delete", "/api/v1/connectors/my/{connector_id}/account"),
@@ -197,6 +199,14 @@ MUTATIONS = [
     # Phòng (Spec 055 slice 4): mở phòng (tạo lười), chia sẻ câu trả lời "xem riêng".
     ("post", "/api/v1/rooms/{room_id}/open", "/api/v1/rooms/phong-1/open", None),
     ("post", "/api/v1/messages/{message_id}/share", "/api/v1/messages/m1/share", None),
+    # Tab Role config (Spec 056): mỗi lần lưu ghi Template version mới.
+    ("post", "/api/v1/admin/roles", "/api/v1/admin/roles",
+     {"role_id": "role-moi", "title": "Role mới", "responsibilities": "", "reports_to": None,
+      "permissions": [], "expected_template_version": 1}),
+    ("put", "/api/v1/admin/roles/{role_id}", "/api/v1/admin/roles/role-moi",
+     {"title": "Role sửa", "responsibilities": "", "reports_to": None, "permissions": [],
+      "expected_template_version": 1}),
+    ("delete", "/api/v1/admin/roles/{role_id}", "/api/v1/admin/roles/role-moi?expected_template_version=1", None),
 ]
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
@@ -244,6 +254,11 @@ IMPLEMENTED = {
     ("post", "/api/v1/notifications/{notification_id}/read"),
     # SSE thật; thiếu DB hoặc thiếu tham số T08 đều trả 503 như route nghiệp vụ khác.
     ("get", "/api/v1/stream"),
+    # Tab Role config (Spec 056): đã triển khai qua PlatformServices.authorize + TemplateStore.
+    ("get", "/api/v1/admin/roles"),
+    ("post", "/api/v1/admin/roles"),
+    ("put", "/api/v1/admin/roles/{role_id}"),
+    ("delete", "/api/v1/admin/roles/{role_id}"),
     # Spec 009 phase E.
     ("get", "/api/v1/members"),
     ("get", "/api/v1/members/{member_id}"),

@@ -63,6 +63,7 @@ Project Lead đã reset scope. Hai nguồn hiện hành là [ADR 009](docs/decis
 - Chỉ con người phê duyệt, trừ một ngoại lệ: ở chế độ duyệt Tự động, bộ duyệt tự động được duyệt effect thay requester ([ADR 014](docs/decisions/014-approval-classifier-auto-mode.md)); effect luôn cần người duyệt và approval rule của Template vẫn do người duyệt. Approval không tự cấp access. Agent không tự escalate; chỉ escalate lên cấp trên khi con người yêu cầu.
 - Mọi route API phải gọi authorization qua `PlatformServices.authorize` để quyết định được ghi audit.
 - Grant sinh từ role do Template khai báo; người thật được gắn vào role lúc chạy. Allowlist MCP server là danh mục connector (`CAI_MCP_DIRECTORY_FILE`), không nhận URL từ người dùng.
+- Sửa role/quyền trong org chỉ qua tab Role config trong `/admin/` (Spec 056, `role.manage` trên `org:<org_id>`, lưu = Template version mới, chỉ `local`/`test`/`demo`) và đang chờ Project Lead duyệt spec; gắn người vào role vẫn bằng seed people file.
 - Route mới phải có dòng trong `backend/tests/route_authorization.py`; thiếu thì route-coverage test fail.
 - `CAI_ENV` bắt buộc (`local`/`test`/`demo`/`production`); dev identity và config editor chỉ chạy ở `local`/`test`/`demo`; `demo` phải nằm sau access gate.
 

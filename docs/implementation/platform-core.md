@@ -81,9 +81,10 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 | Effect agent bind | `task.create` + `notification.create` tới từng member giữ `recipient_role`. |
 | Interaction rule `agent:X → role:R` | X có `task.create` (+ `notification.create`) tới member giữ R; agent có `delegates` kế thừa quyền này của delegate, nhưng **admission human task vẫn đòi interaction rule của chính agent giao việc** (`backend/template/interactions.py`). |
 | Người giám sát | `agent.configure` + `agent.read` trên agent mình giám sát. |
-| `roles.yaml` `agent.create` trên `org:<org_id>` | Tạo agent mới trong org (Spec 014, §17); chỉ org của chính Template. Tiền tố `org:` chỉ nhận `admin.view`, `agent.create` và `connector.manage`, và các action này chỉ nhận `org:<org_id>`. |
+| `roles.yaml` `agent.create` trên `org:<org_id>` | Tạo agent mới trong org (Spec 014, §17); chỉ org của chính Template. Tiền tố `org:` chỉ nhận `admin.view`, `agent.create`, `connector.manage` và `role.manage`, và các action này chỉ nhận `org:<org_id>`. |
 | `roles.yaml` `connector.manage` trên `org:<org_id>` | Bật/tắt connector trong danh mục của deployment (Spec 016, §18); Template mẫu cấp cho `org-admin`. Không cấp quyền dùng tool hay đọc kết quả tool. |
 | `roles.yaml` `admin.view` trên `org:<org_id>` | Xem dashboard quản trị chỉ đọc của org (Spec 013, §15); chỉ org của chính Template, không cấp quyền đọc nội dung. `DERIVATION_VERSION` 6; 7 khi kế thừa theo `delegates` thay cho vai coordinator (Spec 015); 8 khi quyền dùng tool sinh từ `agent.execute` và thêm `connector.manage` (Spec 016). |
+| `roles.yaml` `role.manage` trên `org:<org_id>` | Quản trị role + permission của org qua tab Role config (Spec 056, §16): tạo/sửa/xóa role, mỗi lần lưu ghi Template version mới. Chỉ ở `local`/`test`/`demo`; `DERIVATION_VERSION` 12. |
 
 `policy_version` = digest(Template digest + member + `DERIVATION_VERSION` + registry). Chỉ con người phê duyệt; người duyệt là người khởi tạo run (policy decisions). Approval rule `assign_to_role` của Template sinh approval rule `task.create` theo member (`DERIVATION_VERSION` 4, §12); cách evaluator/`authorize` xử lý approval rule xem §10.
 
@@ -2554,3 +2555,47 @@ test nào gọi model thật.
   mở của ADR 014.
 - Thiết lập chế độ theo người, công tắc org tắt `auto` và routine `auto` thuộc slice 2; ở worktree này request luôn `auto`
   trừ khi cột `approval_mode` bị đổi.
+
+## 50. Tab Role config trong /admin/ (Spec 056)
+
+- Trạng thái: **Draft — chờ Project Lead duyệt** (mở rộng quyết định "dashboard chỉ đọc" của Spec 013; chi tiết
+  thiết kế ở spec). Code + test đã có trên nhánh làm việc.
+
+### Quyền
+
+- `Action.ROLE_MANAGE` (`role.manage`, kind `effect`, `ResourceType.ROLE`, `resource_id` = org ID), khai
+  `{action: role.manage, resource: org:<org_id>}`; Template mẫu (`_sample`, `_sample_b`) cấp cho `org-admin`.
+  `ORG_SCOPED_ACTIONS` thêm `role.manage`; `DERIVATION_VERSION` 12.
+- Đọc `GET /api/v1/admin/roles` cần `admin.view` (như Spec 013); ghi cần `role.manage`. Service
+  `task_services/role_config.py` gọi `PlatformServices.authorize` cho mọi thao tác; ghi chỉ chạy ở
+  `local`/`test`/`demo` (`demo_configuration_only` ở production). Route-coverage có entry cho bốn route.
+
+### Lưu = Template version mới
+
+- Tạo/sửa/xóa role dựng lại section `roles` của Template hiện hành, chạy `check_template`, rồi
+  `TemplateStore.append_edited_version` trong một transaction (có `lock_org`); member + `role_memberships`
+  được sao chép từ version gốc. `Idempotency-Key` bắt buộc; `expected_template_version` lệch → 409.
+- Xóa role bị chặn 409 khi role đang cấp `role.manage`, còn member giữ (`role_memberships` của version
+  hiện hành) hoặc còn tham chiếu trong Template (`supervisor_role`, interaction, approval rule, effect,
+  corpus `readers`, room). `tool.execute` theo role vẫn bị từ chối lúc validate (422).
+- Audit `role.created`/`role.updated`/`role.deleted`; response receipt gồm version + digest của version mới.
+
+### FE
+
+- `AdminView.tsx` thêm tab `roles` ("Role & quyền") sau tab Kết nối: bảng role + chip permission; khi
+  `can_manage` (field trong response GET, probe `role.manage`) hiện nút Tạo/Sửa/Xóa với Modal form; FE chỉ
+  chặn lỗi hiển nhiên (pattern slug/resource), thẩm quyền cuối là validate server.
+
+### Test
+
+`tests/unit/test_role_admin.py` (registry, chỉ `org-admin` giữ `role.manage`, validate resource `org:`, guard
+xóa, round-trip command → Template), `tests/integration/test_role_config.py` (quyền đọc/ghi, org isolation,
+CRUD tạo version mới, replay idempotency, 409 conflict/ràng buộc xóa, 422 `tool.execute`, audit, grant mới
+hiệu lực ngay), `tests/unit/test_api_v1_routes.py`, `tests/route_authorization.py`,
+`tests/integration/test_route_authorization_coverage.py`, web `AdminView.test.tsx`.
+
+### Giới hạn
+
+- Gắn người vào role vẫn bằng seed people file (scope hoãn tới khi có SSO).
+- `role_id` bất biến; đổi tên = tạo role mới và gỡ role cũ khi hết tham chiếu.
+- Chưa duyệt: spec 056 ở trạng thái Draft — không merge trước khi Project Lead duyệt.

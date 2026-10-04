@@ -30,6 +30,8 @@ class ResourceType(StrEnum):
     PREFERENCE = "preference"
     # Kho memory bền của một agent (Spec 054): resource_id = agent_id; Template khai `agent:<agent_id>`.
     MEMORY = "memory"
+    # Quản trị role của org (tab Role config, Spec 056): resource_id = org_id; Template khai `org:<org_id>`.
+    ROLE = "role"
 
 
 class ActionKind(StrEnum):
@@ -82,6 +84,9 @@ class Action(StrEnum):
     # Đọc / ghi kho memory của một agent từ ngoài run (Spec 054: route/FE xem, sửa): resource_id = agent_id.
     MEMORY_READ = "memory.read"
     MEMORY_WRITE = "memory.write"
+    # Quản trị role + permission của org (Spec 056): xem/sửa/thêm/xóa role trong Template, mỗi lần lưu
+    # ghi Template version mới; resource_id = org_id, Template khai `org:<org_id>`.
+    ROLE_MANAGE = "role.manage"
 
 
 @dataclass(frozen=True)
@@ -135,6 +140,8 @@ ACTION_REGISTRY: dict[Action, ActionSpec] = {
     # vẫn là `source.read` trên tool `memory` sinh từ binding.
     Action.MEMORY_READ: ActionSpec(ResourceType.MEMORY, _READ),
     Action.MEMORY_WRITE: ActionSpec(ResourceType.MEMORY, _EFFECT),
+    # Quản trị role của org (Spec 056): action effect nên mỗi lần lưu bind digest và cần Idempotency-Key.
+    Action.ROLE_MANAGE: ActionSpec(ResourceType.ROLE, _EFFECT),
 }
 
 

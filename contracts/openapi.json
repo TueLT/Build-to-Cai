@@ -65,6 +65,46 @@
         "title": "AcceptedRequest",
         "type": "object"
       },
+      "Action": {
+        "enum": [
+          "conversation.read",
+          "conversation.create",
+          "conversation.write",
+          "agent.execute",
+          "agent.read",
+          "agent.configure",
+          "agent.create",
+          "routine.read",
+          "routine.configure",
+          "routine.trigger",
+          "request.read",
+          "request.cancel",
+          "request.reply",
+          "task.read",
+          "task.create",
+          "source.read",
+          "knowledge.retrieve",
+          "report.publish",
+          "approval.read",
+          "approval.decide",
+          "effect.read",
+          "notification.read",
+          "notification.create",
+          "notification.mark_read",
+          "tool.execute",
+          "admin.view",
+          "connector.manage",
+          "identity.read",
+          "identity.link",
+          "preference.read",
+          "preference.write",
+          "memory.read",
+          "memory.write",
+          "role.manage"
+        ],
+        "title": "Action",
+        "type": "string"
+      },
       "AdminApprovalPage": {
         "additionalProperties": false,
         "properties": {
@@ -4646,6 +4686,59 @@
         "title": "CreateConversationCommand",
         "type": "object"
       },
+      "CreateRoleCommand": {
+        "additionalProperties": false,
+        "description": "Tạo role mới; `role_id` là định danh vĩnh viễn (được member/interaction/effect tham chiếu).",
+        "properties": {
+          "expected_template_version": {
+            "description": "Version caller đang thấy; lệch → 409",
+            "minimum": 1.0,
+            "title": "Expected Template Version",
+            "type": "integer"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/RolePermissionView"
+            },
+            "title": "Permissions",
+            "type": "array"
+          },
+          "reports_to": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reports To"
+          },
+          "responsibilities": {
+            "default": "",
+            "title": "Responsibilities",
+            "type": "string"
+          },
+          "role_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Role Id",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_id",
+          "title",
+          "expected_template_version"
+        ],
+        "title": "CreateRoleCommand",
+        "type": "object"
+      },
       "CreateRoutineCommand": {
         "additionalProperties": false,
         "description": "Creator lấy từ identity server, không nhận từ client.",
@@ -8467,6 +8560,135 @@
         "title": "ResumeRequestCommand",
         "type": "object"
       },
+      "RoleConfigView": {
+        "additionalProperties": false,
+        "description": "Toàn bộ role của org theo Template version hiện hành.\n\n`can_manage` cho FE biết caller có `role.manage` (hiện chế độ sửa) hay chỉ `admin.view`\n(chỉ đọc). Route ẩn/hiện tab vẫn theo `admin.view` như các tab khác.",
+        "properties": {
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "org_id": {
+            "minLength": 1,
+            "title": "Org Id",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleView"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "template_version": {
+            "minimum": 1.0,
+            "title": "Template Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "org_id",
+          "template_version",
+          "can_manage"
+        ],
+        "title": "RoleConfigView",
+        "type": "object"
+      },
+      "RolePermissionView": {
+        "additionalProperties": false,
+        "description": "Một dòng permission của role: action + resource, đúng ngữ nghĩa `roles.yaml`.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/Action"
+          },
+          "resource": {
+            "pattern": "^(self|(agent|corpus|role|tool|org):[a-z0-9][a-z0-9_-]{0,62})$",
+            "title": "Resource",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "resource"
+        ],
+        "title": "RolePermissionView",
+        "type": "object"
+      },
+      "RoleView": {
+        "additionalProperties": false,
+        "description": "Role của Template hiện hành; `updated_at` là thời điểm ghi version chứa nội dung này.",
+        "properties": {
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/RolePermissionView"
+            },
+            "title": "Permissions",
+            "type": "array"
+          },
+          "reports_to": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reports To"
+          },
+          "responsibilities": {
+            "default": "",
+            "title": "Responsibilities",
+            "type": "string"
+          },
+          "role_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Role Id",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_id",
+          "title"
+        ],
+        "title": "RoleView",
+        "type": "object"
+      },
+      "RoleWriteReceipt": {
+        "additionalProperties": false,
+        "description": "Kết quả một lần lưu: mỗi lưu tạo Template version mới (bất biến) rồi mới trả receipt.",
+        "properties": {
+          "digest": {
+            "description": "Digest của Template version mới vừa ghi",
+            "minLength": 1,
+            "title": "Digest",
+            "type": "string"
+          },
+          "role_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Role Id",
+            "type": "string"
+          },
+          "template_version": {
+            "minimum": 1.0,
+            "title": "Template Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "role_id",
+          "template_version",
+          "digest"
+        ],
+        "title": "RoleWriteReceipt",
+        "type": "object"
+      },
       "RoomMemberView": {
         "additionalProperties": false,
         "description": "Thành viên phòng (Spec 055 §1): người đang giữ một role của phòng theo Template hiện hành. `color_index` (0..7)\nổn định theo người, để chip/huy hiệu \"cho <Người>\" cùng màu ở mọi chỗ.",
@@ -11024,6 +11246,53 @@
         "title": "UpdateModelSettingsCommand",
         "type": "object"
       },
+      "UpdateRoleCommand": {
+        "additionalProperties": false,
+        "description": "Sửa role: replace toàn bộ trường khai được. `role_id` không đổi (đường dẫn là định danh).",
+        "properties": {
+          "expected_template_version": {
+            "description": "Version caller đang thấy; lệch → 409",
+            "minimum": 1.0,
+            "title": "Expected Template Version",
+            "type": "integer"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/RolePermissionView"
+            },
+            "title": "Permissions",
+            "type": "array"
+          },
+          "reports_to": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reports To"
+          },
+          "responsibilities": {
+            "default": "",
+            "title": "Responsibilities",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "expected_template_version"
+        ],
+        "title": "UpdateRoleCommand",
+        "type": "object"
+      },
       "UpdateRoutineCommand": {
         "additionalProperties": false,
         "description": "PATCH: chỉ field gửi lên được đổi; expected_version bắt buộc.",
@@ -12109,6 +12378,486 @@
           }
         },
         "summary": "List Admin Requests",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/roles": {
+      "get": {
+        "description": "Role + permission theo Template version hiện hành; `can_manage` = caller có `role.manage`.",
+        "operationId": "get_role_config",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleConfigView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Role Config",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "description": "Tạo role mới: validate, ghi Template version mới, audit `role.created`.",
+        "operationId": "create_role",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRoleCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleWriteReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Create Role",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/roles/{role_id}": {
+      "delete": {
+        "description": "Xóa role chỉ khi không còn member/tham chiếu: Template version mới, audit `role.deleted`.",
+        "operationId": "delete_role",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Role Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_template_version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Expected Template Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleWriteReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Delete Role",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "description": "Sửa title/responsibilities/reports_to/permissions (replace toàn bộ): Template version mới, audit `role.updated`.",
+        "operationId": "update_role",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Role Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRoleCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleWriteReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Update Role",
         "tags": [
           "admin"
         ]

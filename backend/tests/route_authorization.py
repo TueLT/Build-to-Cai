@@ -199,6 +199,16 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/admin/template-versions"): Expectation(403, f"{V1}/admin/template-versions"),
     ("GET", f"{V1}/admin/template-versions/diff"): Expectation(
         403, f"{V1}/admin/template-versions/diff", params={"from_version": 1, "to_version": 1}),
+
+    # --- Tab Role config (Spec 056): đọc cần admin.view; ghi cần role.manage trên org của viewer; demo only ---
+    ("GET", f"{V1}/admin/roles"): Expectation(403, f"{V1}/admin/roles"),
+    ("POST", f"{V1}/admin/roles"): Expectation(
+        403, f"{V1}/admin/roles",
+        {"role_id": "role-moi", "title": "Role mẫu", "expected_template_version": 1}),
+    ("PUT", f"{V1}/admin/roles/{{role_id}}"): Expectation(
+        403, f"{V1}/admin/roles/{{role_id}}", {"title": "Role sửa", "expected_template_version": 1}),
+    ("DELETE", f"{V1}/admin/roles/{{role_id}}"): Expectation(
+        403, f"{V1}/admin/roles/{{role_id}}", params={"expected_template_version": 1}),
     # --- Trang Kết nối (Spec 016): cần connector.manage trên org của viewer; kiểm quyền trước khi tra danh mục ---
     ("GET", f"{V1}/connectors"): Expectation(403, f"{V1}/connectors"),
     ("GET", f"{V1}/connectors/{{connector_id}}/tools"): Expectation(403, f"{V1}/connectors/servicedesk/tools"),

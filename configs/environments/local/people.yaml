@@ -184,7 +184,9 @@ people:
   - principal_id: user-fleet-admin
     display_name: Quản trị org Green SM
     org_id: org-green-sm
-    role_ids: [org-admin]
+    # Tài khoản demo giữ mọi role của Template để kiểm thử mọi màn hình và flow (như org-admin của
+    # `_sample`); Template thật nên cấp hẹp hơn.
+    role_ids: [giam-doc-van-hanh, quan-ly-doi-xe, truong-xuong, org-admin]
     reports_to: null
     availability: available
 
@@ -210,3 +212,10 @@ supervisors:
   - {org_id: org-sample-b, agent: desk-orchestrator, principal_id: user-b-desk-head}
   - {org_id: org-sample-b, agent: triage-lead, principal_id: user-b-desk-head}
   - {org_id: org-sample-b, agent: kb-researcher, principal_id: user-b-desk-deputy}
+  # user-fleet-admin giữ mọi role của org-green-sm (tài khoản demo) nên role quan-ly-doi-xe có hai người:
+  # người giám sát của mọi agent vẫn là user-fleet-manager (quản lý đội xe, đúng nghiệp vụ).
+  - {org_id: org-green-sm, agent: gsm-quan-ly-doi-xe, principal_id: user-fleet-manager}
+  - {org_id: org-green-sm, agent: gsm-tinh-trang-xe, principal_id: user-fleet-manager}
+  - {org_id: org-green-sm, agent: gsm-ha-tang-sac, principal_id: user-fleet-manager}
+  - {org_id: org-green-sm, agent: gsm-nhu-cau-khu-vuc, principal_id: user-fleet-manager}
+  - {org_id: org-green-sm, agent: gsm-noti-bot, principal_id: user-fleet-manager}

@@ -748,6 +748,28 @@ export const listAdminTemplateVersions = (options: CallOptions & { query?: Admin
 export const getAdminTemplateDiff = (fromVersion: number, toVersion: number, options: CallOptions) =>
   request<AdminTemplateDiffView>('/admin/template-versions/diff', { ...options, query: { from_version: fromVersion, to_version: toVersion } });
 
+// --- Tab Role config (Spec 056): đọc cần admin.view; ghi cần role.manage, mỗi lưu = Template version mới ---
+
+export type RoleConfigView = Schemas['RoleConfigView'];
+export type RoleView = Schemas['RoleView'];
+export type RolePermissionView = Schemas['RolePermissionView'];
+/** Action gán được theo role (enum phía server); FE dùng để so cây dropdown. */
+export type RoleAction = RolePermissionView['action'];
+export type RoleWriteReceipt = Schemas['RoleWriteReceipt'];
+export type CreateRoleCommand = Schemas['CreateRoleCommand'];
+export type UpdateRoleCommand = Schemas['UpdateRoleCommand'];
+
+/** Role + permission theo Template version hiện hành; `can_manage` để bật chế độ sửa. */
+export const getAdminRoles = (options: CallOptions) => request<RoleConfigView>('/admin/roles', options);
+export const createAdminRole = (body: CreateRoleCommand, options: CallOptions) =>
+  request<RoleWriteReceipt>('/admin/roles', { ...options, method: 'POST', body });
+export const updateAdminRole = (roleId: string, body: UpdateRoleCommand, options: CallOptions) =>
+  request<RoleWriteReceipt>(`/admin/roles/${encodeURIComponent(roleId)}`, { ...options, method: 'PUT', body });
+export const deleteAdminRole = (roleId: string, expectedTemplateVersion: number, options: CallOptions) =>
+  request<RoleWriteReceipt>(`/admin/roles/${encodeURIComponent(roleId)}`, {
+    ...options, method: 'DELETE', query: { expected_template_version: expectedTemplateVersion },
+  });
+
 // --- Telegram gateway (Spec 027): linking self-service qua owner rule S2; 403 hiện lịch sự trong trang ---
 
 export type LinkCodeView = Schemas['LinkCodeView'];

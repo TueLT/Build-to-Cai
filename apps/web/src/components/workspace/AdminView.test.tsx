@@ -25,8 +25,7 @@ function run(id: string, overrides: Record<string, unknown> = {}) {
   };
 }
 
-const CONNECTORS = {
-  template_version: 2,
+const CONNECTORS = {  template_version: 2,
   servers: [
     { origin: 'http://127.0.0.1:8765', server_ref: 'env:MCP_SERVICEDESK_URL', allowlisted: true, reachability: 'reachable',
       error_code: null, latency_ms: 12, checked_at: T0, cached: false, tool_ids: ['ticket_lookup'] },
@@ -48,11 +47,24 @@ const CONNECTORS = {
   ],
 };
 
+/** Dữ liệu role config tổng hợp theo contract `/api/v1/admin/roles` (Spec 056). */
+const ROLES = {
+  org_id: 'org-sample', template_version: 2, can_manage: true,
+  roles: [
+    { role_id: 'org-admin', title: 'Quản trị org', responsibilities: 'Toàn quyền để kiểm thử', reports_to: null,
+      permissions: [{ action: 'admin.view', resource: 'org:org-sample' }, { action: 'role.manage', resource: 'org:org-sample' }] },
+    { role_id: 'reviewer', title: 'Chuyên viên rà soát', responsibilities: '', reports_to: 'ops-manager',
+      permissions: [{ action: 'source.read', resource: 'tool:read_metrics' }] },
+  ],
+};
+
+const RECEIPT = { role_id: 'role-moi', template_version: 3, digest: 'sha256:cccccccccccccccccccccccccccccccc' };
+
 function query(url: string) {
   return new URL(url, 'http://test').searchParams;
 }
 
-function adminHandler(url: string) {
+function adminHandler(url: string, init?: RequestInit) {
   if (url.includes('/api/v1/admin/overview')) return jsonResponse(OVERVIEW);
   if (url.includes('/api/v1/admin/runs')) {
     const params = query(url);
@@ -95,6 +107,11 @@ function adminHandler(url: string) {
       { version: 2, template_id: '_sample', digest: 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', created_by: 'agent-editor', created_at: T0, current: true },
       { version: 1, template_id: '_sample', digest: 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', created_by: 'seed', created_at: T0, current: false },
     ], next_cursor: null });
+  }
+  if (url.includes('/api/v1/admin/roles')) {
+    const method = init?.method ?? 'GET';
+    if (method === 'POST' || method === 'PUT' || method === 'DELETE') return jsonResponse(RECEIPT);
+    return jsonResponse(ROLES);
   }
   return undefined;
 }
@@ -225,6 +242,82 @@ describe('AdminView', () => {
     expect(diff).toHaveTextContent('instructions');
     expect(diff).toHaveTextContent('fixtures/new.json');
     expect(stub.callsTo('/api/v1/admin/template-versions/diff')[0].url).toContain('from_version=1&to_version=2');
+  });
+
+  it('Role & quyền: danh sách role, chip quyền theo action → resource, ghi chú có quyền quản trị', async () => {
+    stubFetch(adminHandler);
+    renderAdmin();
+    openTab('Role & quyền');
+    const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
+    expect(within(table).getByText('org-admin')).toBeInTheDocument();
+    expect(within(table).getByText('reviewer')).toBeInTheDocument();
+    expect(within(table).getByText('role.manage → org:org-sample')).toBeInTheDocument();
+    expect(within(table).getByText('source.read → tool:read_metrics')).toBeInTheDocument();
+    expect(within(table).getByText('ops-manager')).toBeInTheDocument(); // reports_to của reviewer
+    expect(screen.getByText('Bạn có quyền quản trị role (role.manage): tạo, sửa, xóa role và quyền của role.'))
+      .toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ Tạo role' })).toBeInTheDocument();
+  });
+
+  it('Role & quyền: tạo role mới — POST kèm expected_template_version, hiện version mới', async () => {
+    const stub = stubFetch(adminHandler);
+    renderAdmin();
+    openTab('Role & quyền');
+    fireEvent.click(await screen.findByRole('button', { name: '+ Tạo role' }));
+    fireEvent.change(screen.getByLabelText('Role ID'), { target: { value: 'role-moi' } });
+    fireEvent.change(screen.getByLabelText('Chức danh'), { target: { value: 'Role mới' } });
+    fireEvent.click(screen.getByRole('button', { name: '+ Thêm quyền' }));
+    fireEvent.change(screen.getByLabelText('Resource 1'), { target: { value: 'agent:sample-orchestrator' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(stub.callsTo('/api/v1/admin/roles').some((call) => call.method === 'POST')).toBe(true));
+    const posted = stub.callsTo('/api/v1/admin/roles').find((call) => call.method === 'POST')!;
+    expect(posted.body).toMatchObject({ role_id: 'role-moi', title: 'Role mới', expected_template_version: 2,
+      permissions: [{ action: 'agent.read', resource: 'agent:sample-orchestrator' }] });
+    expect(await screen.findByRole('status')).toHaveTextContent('v3');
+  });
+
+  it('Role & quyền: sửa role — PUT theo role_id và replace permissions', async () => {
+    const stub = stubFetch(adminHandler);
+    renderAdmin();
+    openTab('Role & quyền');
+    const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
+    fireEvent.click(within(within(table).getByText('reviewer').closest('tr')!).getByRole('button', { name: 'Sửa' }));
+    fireEvent.change(await screen.findByLabelText('Chức danh'), { target: { value: 'Chuyên viên rà soát (sửa)' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(stub.callsTo('/api/v1/admin/roles/reviewer').some((call) => call.method === 'PUT')).toBe(true));
+    const put = stub.callsTo('/api/v1/admin/roles/reviewer').find((call) => call.method === 'PUT')!;
+    expect(put.body).toMatchObject({ title: 'Chuyên viên rà soát (sửa)', expected_template_version: 2,
+      permissions: [{ action: 'source.read', resource: 'tool:read_metrics' }] });
+  });
+
+  it('Role & quyền: xóa role qua hộp thoại xác nhận — DELETE kèm expected_template_version', async () => {
+    const stub = stubFetch(adminHandler);
+    renderAdmin();
+    openTab('Role & quyền');
+    const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
+    fireEvent.click(within(within(table).getByText('reviewer').closest('tr')!).getByRole('button', { name: 'Xóa' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Xóa role' }));
+    await waitFor(() => {
+      const deleted = stub.callsTo('/api/v1/admin/roles/reviewer').find((call) => call.method === 'DELETE');
+      expect(deleted?.url).toContain('expected_template_version=2');
+    });
+  });
+
+  it('Role & quyền: không có role.manage thì chỉ đọc, không hiện nút tạo/sửa/xóa', async () => {
+    stubFetch((url) => {
+      if (url.includes('/api/v1/admin/roles')) {
+        return jsonResponse({ ...ROLES, can_manage: false });
+      }
+      return adminHandler(url);
+    });
+    renderAdmin();
+    openTab('Role & quyền');
+    expect(await screen.findByRole('table', { name: 'Role & quyền của org' })).toBeInTheDocument();
+    expect(screen.getByText('Chỉ đọc: cần quyền role.manage để sửa role và quyền.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '+ Tạo role' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sửa' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Xóa' })).not.toBeInTheDocument();
   });
 });
 

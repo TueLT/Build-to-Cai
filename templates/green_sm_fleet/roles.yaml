@@ -67,6 +67,7 @@ roles:
       - {action: admin.view, resource: org:org-green-sm}
       - {action: connector.manage, resource: org:org-green-sm}
       - {action: agent.create, resource: org:org-green-sm}
+      - {action: role.manage, resource: org:org-green-sm}
       - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
       - {action: agent.read, resource: agent:gsm-quan-ly-doi-xe}
       - {action: agent.configure, resource: agent:gsm-quan-ly-doi-xe}
@@ -87,6 +88,17 @@ roles:
       - {action: agent.read, resource: agent:gsm-noti-bot}
       - {action: agent.configure, resource: agent:gsm-noti-bot}
       - {action: task.read, resource: agent:gsm-noti-bot}
+      # Memory của agent (Spec 054): tài khoản mẫu xem và sửa được kho memory của mọi agent để thử mọi màn hình.
+      - {action: memory.read, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: memory.write, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: memory.read, resource: agent:gsm-tinh-trang-xe}
+      - {action: memory.write, resource: agent:gsm-tinh-trang-xe}
+      - {action: memory.read, resource: agent:gsm-ha-tang-sac}
+      - {action: memory.write, resource: agent:gsm-ha-tang-sac}
+      - {action: memory.read, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: memory.write, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: memory.read, resource: agent:gsm-noti-bot}
+      - {action: memory.write, resource: agent:gsm-noti-bot}
       - {action: task.create, resource: role:quan-ly-doi-xe}
       - {action: notification.create, resource: role:quan-ly-doi-xe}
       - {action: task.create, resource: role:giam-doc-van-hanh}

@@ -84,6 +84,8 @@ def seeded(engine, database_url):
                 "model_ref": "model-coordinator", "file_id": uploaded.json()["file_id"], "thread_id": thread_id,
                 # `_sample` không khai phòng: mở một phòng bất kỳ → 404 như phòng mình không giữ role.
                 "room_id": "phong-kiem-thu", "message_id": message_id,
+                # Spec 056: role có thật của `_sample` (403 là do quyền, không phải dữ liệu).
+                "role_id": "org-admin",
             }
             assert all(ids.values()), ids
             # Tiền đề: resource tồn tại và chủ của nó truy cập được (403 bên dưới là do quyền, không phải dữ liệu).
