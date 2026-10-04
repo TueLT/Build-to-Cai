@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentThreadSummary, Message, RequestView, RunView } from '../../api/client';
-import { buildConversationTimeline, isPlanMessage, railGroups, type TimelineEntry } from './conversationTimeline';
+import { buildConversationTimeline, isPlanMessage, turnLineFirst, type TimelineEntry } from './conversationTimeline';
+import { groupRows, type RowItem } from './messageRows';
 
 /** Spec 054 §3c: dòng thời gian theo thứ tự xảy ra. Dữ liệu tổng hợp. */
 const USER = 'user-sample-manager';
@@ -82,10 +83,9 @@ describe('buildConversationTimeline — phòng (Spec 055 §3)', () => {
     sequence, { kind, thread_id: id, run_id: `run-${id}`, request_id: 'req-1', author_ref: 'stock-analyst',
       addressed_to: [`agent:${AGENT}`] } as Partial<Message>);
   const label = (entry: TimelineEntry) => entry.kind === 'message' ? entry.message.message_id
-    : entry.kind === 'task' ? `task:${entry.thread.thread_id}`
-      : entry.kind === 'dialogue' ? `dialogue:${entry.message.message_id}` : entry.kind;
+    : entry.kind === 'task' ? `task:${entry.thread.thread_id}` : entry.kind;
 
-  it('tin giao việc thành dòng việc; U-04: câu tiến độ/kết quả của con không thành dòng riêng; hỏi cha vẫn là dòng; việc lồng chỉ ở khung việc', () => {
+  it('tin giao việc thành thẻ việc; wireframe 04/10: tiến độ/kết quả của con, hỏi cha chỉ ở luồng; việc lồng chỉ ở khung luồng', () => {
     const nested = thread('n1', { parent_thread_id: 'a', depth: 1, parent_run_id: 'run-a' });
     const history = [user, message('msg:run-1:progress:2', 2, { kind: 'progress', request_id: 'req-1' }),
       delegation('a', 3), delegation('b', 4), childNote('a', 5), childNote('a', 6), childNote('b', 7),
@@ -94,17 +94,19 @@ describe('buildConversationTimeline — phòng (Spec 055 §3)', () => {
       childNote('n1', 11)];
     const { entries } = buildConversationTimeline(history, [REQUEST], { 'run-1': ROOT },
       [thread('a'), thread('b'), nested]);
-    expect(entries.map(label)).toEqual(['u1', 'task:a', 'task:b', 'dialogue:msg:run-a:ask_parent:8', 'activity',
-      'notices']);
+    expect(entries.map(label)).toEqual(['u1', 'task:a', 'task:b', 'activity', 'notices']);
     expect(activities(entries)[0].notes.map((note) => note.message_id)).toEqual(['msg:run-1:progress:2']);
+    // Dòng lượt đứng đầu lượt, trên các thẻ việc do chính run đó giao.
+    expect(turnLineFirst(entries).map(label)).toEqual(['u1', 'activity', 'task:a', 'task:b', 'notices']);
   });
 
-  it('hội thoại cũ (không có tin giao việc): dòng việc chèn theo lúc tạo assignment', () => {
+  it('hội thoại cũ (không có tin giao việc): thẻ việc chèn theo lúc tạo assignment', () => {
     const history = [user, message('msg:run-1:progress:2', 2, { kind: 'progress', request_id: 'req-1' }),
       message('msg:run-1:final', 5, { kind: 'result', request_id: 'req-1' })];
     const { entries } = buildConversationTimeline(history, [REQUEST], { 'run-1': ROOT },
       [thread('old', { created_at: at(3) })]);
     expect(entries.map(label)).toEqual(['u1', 'task:old', 'activity', 'msg:run-1:final', 'notices']);
+    expect(turnLineFirst(entries).map(label)).toEqual(['u1', 'activity', 'task:old', 'msg:run-1:final', 'notices']);
   });
 
   it('lọc theo người: chỉ request và tin của requester được chọn', () => {
@@ -116,18 +118,39 @@ describe('buildConversationTimeline — phòng (Spec 055 §3)', () => {
     expect(theirs.entries.map(label)).toEqual(['u2', 'notices']);
   });
 
-  it('viền màu requester: mục liền nhau của một yêu cầu thành một nhóm; yêu cầu của hai người xen nhau → nhóm xen nhau', () => {
-    const other = { ...REQUEST, request_id: 'req-2', requester_id: 'user-khac', run_id: null, enqueue_sequence: 2 } as RequestView;
-    const third = { ...REQUEST, request_id: 'req-3', run_id: null, enqueue_sequence: 3 } as RequestView;
-    const history = [user, message('u2', 2, { author_ref: 'user-khac', request_id: 'req-2', run_id: null }),
-      message('u3', 3, { author_ref: USER, request_id: 'req-3', run_id: null }), message('lone', 4, { run_id: null })];
-    const { entries } = buildConversationTimeline(history, [REQUEST, other, third], { 'run-1': ROOT });
-    const groups = railGroups(entries, (entry) => entry.request?.requester_id);
-    expect(groups.map((group) => [group.requester, group.entries.map(label)])).toEqual([
-      [USER, ['u1', 'activity', 'notices']],
-      ['user-khac', ['u2', 'notices']],
-      [USER, ['u3', 'notices']],
-      [undefined, ['lone']],
+  it('phản hồi #13: đoạn kết thúc bằng câu agent hỏi người → dòng lượt biết người được hỏi (`endedAsking`)', () => {
+    const history = [user, message('msg:run-1:progress:2', 2, { kind: 'progress', request_id: 'req-1' }),
+      message('msg:run-1:wait:w:1', 3, { kind: 'question', request_id: 'req-1', addressed_to: ['user:user-xuong'] }),
+      message('reply', 4, { author_ref: USER, run_id: 'run-1' })];
+    const [first, second] = activities(buildConversationTimeline(history, [REQUEST], { 'run-1': ROOT }).entries);
+    expect(first.endedAsking).toBe('user-xuong');
+    expect(second.endedAsking).toBeNull();
+  });
+});
+
+describe('groupRows — hàng tin kiểu Slack', () => {
+  const item = (key: string, author: string | null, time: string | null, sequence?: number): RowItem<string> =>
+    ({ key, author, time, sequence, value: key });
+  const shape = (rows: ReturnType<typeof groupRows<string>>) => rows.map((row) => row.kind === 'group'
+    ? `${row.author ?? '-'}[${row.items.map((entry) => entry.key).join(',')}]` : row.kind);
+
+  it('gộp mục liền nhau của cùng người trong 5 phút; quá 5 phút, người khác hoặc mục hệ thống thì mở hàng mới', () => {
+    const rows = groupRows([
+      item('a1', 'agent', at(0)), item('a2', 'agent', at(4)), item('a3', 'agent', at(10)),
+      item('u1', USER, at(11)), item('n', null, null), item('u2', USER, at(12)), item('u3', USER, null),
     ]);
+    expect(shape(rows)).toEqual(['day', 'agent[a1,a2]', 'agent[a3]', `${USER}[u1]`, '-[n]', `${USER}[u2,u3]`]);
+    // Giờ của hàng là giờ của mục đầu.
+    expect(rows.flatMap((row) => (row.kind === 'group' ? [row.time] : []))[0]).toBe(at(0));
+  });
+
+  it('đổi ngày chèn vạch ngày; "Tin mới" trước tin đầu tiên của người khác chưa đọc (tin của chính mình không tính)', () => {
+    const rows = groupRows([
+      item('m1', USER, '2026-10-02T08:00:00Z', 1), item('m2', 'agent', '2026-10-03T08:00:00Z', 2),
+      item('m3', USER, '2026-10-03T08:01:00Z', 3), item('m4', 'agent', '2026-10-03T08:02:00Z', 4),
+    ], { unreadAfter: 1, viewer: USER });
+    expect(shape(rows)).toEqual(['day', `${USER}[m1]`, 'day', 'unread', 'agent[m2]', `${USER}[m3]`, 'agent[m4]']);
+    // Chưa từng mở (không biết đã đọc tới đâu): không có vạch "Tin mới".
+    expect(shape(groupRows([item('m1', 'agent', at(0), 1)], { unreadAfter: null }))).toEqual(['day', 'agent[m1]']);
   });
 });

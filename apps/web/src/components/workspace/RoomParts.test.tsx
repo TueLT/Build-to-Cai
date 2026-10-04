@@ -4,7 +4,7 @@ import type { Message, RequestView, RoomView, RunView } from '../../api/client';
 import { DEV_PERSONAS } from '../../api/identities';
 import { MANAGER, REVIEWER, WithDirectory } from '../../test/fixtures';
 import { ConversationView } from './ConversationView';
-import { PrivateAnswerNote, RoomHeader, SidebarRooms, memberTone, roomConversation } from './RoomParts';
+import { PrivateAnswerNote, RoomBar, SidebarRooms, memberTone, roomConversation } from './RoomParts';
 
 /** Dữ liệu tổng hợp (Spec 055 slice 4): phòng mẫu với quản lý + chuyên viên rà soát, hai agent mẫu. */
 const AGENT = 'sample-orchestrator';
@@ -69,18 +69,40 @@ describe('RoomParts — sidebar và đầu phòng', () => {
     expect(screen.queryByTestId('sidebar-rooms')).toBeNull();
   });
 
-  it('đầu phòng hiện thành viên (bạn được đánh dấu) và agent, agent chính có nhãn', () => {
-    render(<WithDirectory><RoomHeader room={ROOM} viewer={MANAGER} /></WithDirectory>);
+  it('phản hồi #18: nhóm ảnh thành viên kèm số (người + agent) bấm ra bảng thành viên — người có vai trò và màu, agent có mô tả', () => {
+    render(<WithDirectory><RoomBar room={ROOM} viewer={MANAGER} running={[]} /></WithDirectory>);
+    const pile = screen.getByTestId('room-members');
+    expect(pile).toHaveTextContent('4');
+    expect(pile).toHaveAccessibleName('Thành viên (4)');
+    fireEvent.click(pile);
     const members = screen.getByRole('list', { name: 'Thành viên phòng' });
-    expect(within(members).getByRole('listitem', { name: 'Trưởng vận hành kho (bạn)' })).toBeInTheDocument();
-    expect(within(members).getByRole('listitem', { name: 'Chuyên viên rà soát 1' })).toHaveTextContent('C1');
+    const me = within(members).getByRole('listitem', { name: 'Trưởng vận hành kho (bạn)' });
+    expect(me).toHaveTextContent('Quản lý');
+    const reviewer = within(members).getByRole('listitem', { name: 'Chuyên viên rà soát 1' });
+    expect(reviewer).toHaveTextContent('Rà soát');
+    // Avatar người theo màu thành viên (color_index 3).
+    expect(within(reviewer).getByTestId('person-avatar').style.getPropertyValue('--person-hue')).toBe(String(memberTone(3).hue));
     const agents = screen.getByRole('list', { name: 'Agent của phòng' });
-    expect(within(agents).getAllByRole('listitem')[0]).toHaveAttribute('aria-label', 'Điều phối mẫu (agent chính)');
+    const lead = within(agents).getAllByRole('listitem')[0];
+    expect(lead).toHaveAttribute('aria-label', 'Điều phối mẫu (agent chính)');
+    // Mô tả agent thay cho id (phản hồi #14).
+    expect(lead).toHaveTextContent('Điều phối');
+    expect(within(agents).getAllByRole('listitem')[1]).toHaveTextContent('Phân tích');
+    expect(screen.getByRole('dialog', { name: 'Thành viên (4)' })).not.toHaveTextContent('sample-orchestrator');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('màu thành viên ổn định theo color_index', () => {
-    expect(memberTone(3)).toEqual(memberTone(11));
-    expect(memberTone(0).color).not.toEqual(memberTone(1).color);
+  it('"Việc đang chạy · N" mở danh sách việc đang chạy; bấm một việc thì mở nó', () => {
+    const onOpen = vi.fn();
+    render(<WithDirectory><RoomBar room={ROOM} viewer={MANAGER} running={[
+      { key: 'a', agentRef: 'stock-analyst', title: 'Đọc tồn kho', status: 'đang làm', onOpen },
+    ]} /></WithDirectory>);
+    fireEvent.click(screen.getByTestId('room-running'));
+    const list = screen.getByRole('list', { name: 'Việc đang chạy trong phòng' });
+    fireEvent.click(within(list).getByRole('button', { name: /Đọc tồn kho/ }));
+    expect(onOpen).toHaveBeenCalled();
+    expect(screen.getByTestId('room-running')).toHaveAccessibleName('Việc đang chạy · 1');
   });
 });
 
@@ -101,7 +123,8 @@ describe('RoomParts — xem riêng trước (Q10.4)', () => {
   it('trong phòng: requester thấy thẻ xem riêng; người khác chỉ thấy dòng "đã trả lời riêng"', () => {
     const own = message({ message_id: 'msg:run-1:final', kind: 'result', visibility: 'private', text: 'FIXTURE riêng' });
     roomView({ history: [USER_MESSAGE, own] });
-    expect(screen.getByTestId('room-header')).toHaveTextContent('Phòng vận hành kho');
+    // Không có thanh trên cùng (test): tên phòng đứng đầu khung chat.
+    expect(screen.getByRole('heading', { name: 'Phòng vận hành kho' })).toBeInTheDocument();
     expect(screen.getByTestId('private-answer')).toBeInTheDocument();
   });
 

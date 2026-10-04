@@ -160,20 +160,150 @@ a:focus-visible,
   font-feature-settings: "calt" 0, "liga" 0;
 }
 
-/* Phòng nhiều người (Spec 055, phản hồi Project Lead): viền trái theo màu requester cho mọi mục của một yêu cầu
-   (RequesterChips.tsx). `--rail-hue` = sắc độ thành viên (`memberTone`); độ sáng theo giao diện để viền đạt ≥ 3:1 với
-   nền (WCAG 1.4.11) ở cả sáng và tối. Màu không phải tín hiệu duy nhất: bộ lọc "Lọc theo người" ghi tên + nhãn trợ năng. */
-.requester-rail {
-  border-left: 2px solid hsl(var(--rail-hue, 210) 70% 38%);
+/* Phòng/hội thoại kiểu Slack (wireframe đã duyệt 04/10; MessageRow.tsx). Bốn cỡ chữ cho luồng chính và khung luồng:
+   12px (giờ, nhãn phụ), 13px (dòng lượt, thẻ việc, meta), 14px (nội dung tin, tên), 16px (tiêu đề khung luồng); không
+   chữ nào dưới 12px; một màu xám cho meta (`--muted-foreground`). */
+:root {
+  --msg-hover: oklch(.975 0 0);
+  --chat-meta: 12px;
+  --chat-small: 13px;
+  --chat-body: 14px;
+  --chat-title: 16px;
+  --prose-max: 900px;
 }
-[data-theme="dark"] .requester-rail {
-  border-left-color: hsl(var(--rail-hue, 210) 75% 64%);
+[data-theme="dark"] {
+  --msg-hover: oklch(.185 0 0);
 }
+.chat-stream { font-size: var(--chat-body); line-height: 1.5; }
+/* Một tin (hoặc một mục của nhóm tin cùng người): avatar 36px · nội dung. Thanh thao tác chỉ hiện khi rê chuột hoặc focus
+   (vẫn nằm trong DOM để Tab tới được). */
+.msg-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  column-gap: 10px;
+  padding: 3px 20px;
+}
+.msg-row.msg-head-row { padding-top: 8px; }
+.msg-row:hover, .msg-row:focus-within { background: var(--msg-hover); }
+.msg-gutter-time {
+  visibility: hidden;
+  font-size: var(--chat-meta);
+  line-height: 22px;
+  text-align: right;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.msg-row:hover .msg-gutter-time, .msg-row:focus-within .msg-gutter-time { visibility: visible; }
+.msg-tools {
+  position: absolute;
+  top: -14px;
+  right: 20px;
+  z-index: 5;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  box-shadow: 0 2px 6px rgb(0 0 0 / .08);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition);
+}
+.msg-row:hover > .msg-tools, .msg-row:focus-within > .msg-tools { opacity: 1; pointer-events: auto; }
+.msg-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: var(--chat-meta);
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.msg-tool:hover { background: var(--secondary); color: var(--foreground); }
+.agent-badge {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--secondary);
+  color: var(--muted-foreground);
+  font-size: var(--chat-meta);
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: .03em;
+}
+/* Chữ chạy của tin tối đa ~900px cho dễ đọc; bảng, thẻ, code dùng hết chiều rộng (tự cuộn ngang). */
+.msg-prose { max-width: var(--prose-max); }
+.msg-body .markdown > :is(p, ul, ol, h3, h4, h5, h6, blockquote) { max-width: var(--prose-max); }
+.chat-stream .markdown { font-size: var(--chat-body); line-height: 1.6; }
+/* Phản hồi #8: luồng chính và khung luồng chỉ dùng 12/13/14/16px. Tiêu đề, bảng, code trong câu trả lời theo thang này;
+   chữ nhỏ hơn 12px của các thẻ dùng chung (kế hoạch, nguồn, bước…) nâng lên 12px, chữ 15px về 14px. */
+.chat-stream .markdown h3 { font-size: var(--chat-title); }
+.chat-stream .markdown :is(h4, h5, h6) { font-size: var(--chat-body); }
+.chat-stream .markdown :is(table, pre) { font-size: var(--chat-small); }
+.chat-stream .markdown :not(pre) > code { font-size: var(--chat-small); }
+.chat-stream :is([class*="text-[9px]"], [class*="text-[10px]"], [class*="text-[11px]"], [class*="text-[12.5px]"]) {
+  font-size: var(--chat-meta);
+}
+.chat-stream [class*="text-[15px]"] { font-size: var(--chat-body); }
+/* Vạch ngày ("Hôm nay · 29/09") và vạch "Tin mới". */
+.day-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 20px;
+  font-size: var(--chat-meta);
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+.day-divider::before, .day-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.day-divider.unread { color: var(--red); }
+.day-divider.unread::before, .day-divider.unread::after { border-color: var(--red); }
+/* Câu trả lời của agent trong phòng: thanh trái 4px theo màu người yêu cầu (thay viền bao cả yêu cầu). `--person-hue` =
+   sắc độ của thành viên (`memberTone`); độ sáng theo giao diện để thanh đạt ≥ 3:1 với nền. */
+.answer-bar { border-left: 4px solid hsl(var(--person-hue, 176) 65% 36%); padding-left: 12px; }
+[data-theme="dark"] .answer-bar { border-left-color: hsl(var(--person-hue, 176) 60% 58%); }
+/* Avatar của người: ô vuông bo góc theo màu thành viên, chữ đầu tên màu trắng. */
+.person-avatar { background: hsl(var(--person-hue, 176) 55% 34%); color: #fff; }
+[data-theme="dark"] .person-avatar { background: hsl(var(--person-hue, 176) 45% 42%); }
+.person-dot { background: hsl(var(--person-hue, 176) 60% 40%); }
+[data-theme="dark"] .person-dot { background: hsl(var(--person-hue, 176) 55% 58%); }
+/* Thẻ việc (luồng) ở luồng chính. */
+.task-card {
+  display: block;
+  width: 100%;
+  max-width: var(--prose-max);
+  margin: 4px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  text-align: left;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+.task-card:hover { border-color: var(--connector); }
+.task-card[aria-pressed="true"] { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+/* Vòng quay chỉ khi agent đang làm; chờ người dùng biểu tượng đồng hồ tĩnh. */
+.spin {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--blue);
+  border-right-color: transparent;
+  animation: chat-spin 1s linear infinite;
+}
+@keyframes chat-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 
 /* @nhắc có màu (Mentions.tsx): người theo `--mention-hue` (màu thành viên), agent theo `--mention` (màu mascot). Chữ
    pha với màu chữ chính nên đủ tương phản ở cả hai giao diện (vàng của mascot trên nền trắng không đủ nếu dùng thẳng). */
 .mention {
-  --mention: hsl(var(--mention-hue, 210) 70% 48%);
+  --mention: hsl(var(--mention-hue, 176) 70% 42%);
   display: inline;
   padding: 0 .2em;
   border-radius: 4px;
@@ -181,6 +311,11 @@ a:focus-visible,
   color: color-mix(in oklab, var(--mention) 70%, var(--foreground));
   background: color-mix(in oklab, var(--mention) 15%, transparent);
   overflow-wrap: anywhere;
+}
+/* @nhắc agent: nền nhạt theo màu avatar, chữ giữ màu chữ chính — đỏ của mascot không đọc thành lỗi (phản hồi #11). */
+.mention.mention-agent {
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--mention) 18%, transparent);
 }
 
 /* Markdown do agent viết (common/Markdown.tsx): code trong dòng và màu cú pháp của khối code (class hljs-*). */
@@ -222,6 +357,8 @@ a:focus-visible,
   background: var(--sidebar);
   border-right: 1px solid var(--border);
   height: 100vh;
+  /* Khung nhìn động (thanh địa chỉ trình duyệt di động, zoom): 100vh cao hơn vùng thấy được nên đáy sidebar bị cắt. */
+  height: 100dvh;
   position: sticky;
   top: 0;
   display: flex;

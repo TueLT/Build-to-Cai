@@ -22,6 +22,11 @@ class PostMessageCommand(CommandModel):
     # Spec 055 §4: ref được @ (`agent:<id>`, `user:<id>`). Đúng một agent → giao thẳng agent đó (thay `target_agent_id`);
     # hơn một agent → 422 `multiple_agent_mentions`.
     mentions: list[str] = Field(default_factory=list, max_length=20)
+    # Hỏi tiếp trong việc đã xong của agent (thread): assignment của việc đó; request mới giao thẳng agent của việc
+    # (`target_agent_id` phải là agent đó), history mở đầu bằng brief + kết quả của việc. Việc không thuộc hội thoại → 404
+    # `follow_up_not_found`; agent khác → 422 `follow_up_agent_mismatch`; việc chưa xong → 409 `follow_up_not_finished`;
+    # người gửi không đọc được kết quả (tin "xem riêng" của người khác) → 403 `follow_up_not_readable`.
+    follow_up_assignment_id: OpaqueId | None = None
 
 
 class CancelRequestCommand(CommandModel):

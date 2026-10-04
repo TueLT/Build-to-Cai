@@ -52,6 +52,23 @@ export function useRefDisplay(): (ref: string) => RefDisplay {
 }
 
 /**
+ * Phản hồi #14: tooltip của tên (người, agent) là vai trò / mô tả, không bao giờ là id thô (`gsm-quan-ly-doi-xe`,
+ * `user-fleet-workshop`). Agent: mô tả của `GET /agents`; người: vị trí (`position`) trong danh bạ. Không có thì chuỗi rỗng
+ * (nơi dùng hiện tên hiển thị).
+ */
+export function useRefDescription(): (ref: string) => string {
+  const { members, agents } = useDirectory();
+  const agentDescriptions = useMemo(() => new Map(agents.map((agent) => [agent.agent_id, agent.description])), [agents]);
+  return useCallback((ref: string) => {
+    const agent = agentDescriptions.get(ref);
+    if (agent) return agent.trim();
+    const member = members.get(ref);
+    if (!member) return '';
+    return (member.kind === 'agent' ? member.responsibilities : member.position)?.trim() ?? '';
+  }, [members, agentDescriptions]);
+}
+
+/**
  * `(text) => text` thay id agent/member nằm trong văn bản (ví dụ tiêu đề phiếu "Kế hoạch của gsm-quan-ly-doi-xe: …" do
  * platform dựng, dòng thông báo) bằng tên hiển thị của danh bạ; id lạ giữ nguyên.
  */

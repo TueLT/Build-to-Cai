@@ -12,13 +12,18 @@ import type { MentionToken } from '../common/mentionTokens';
 import type { MarkdownMentions } from '../common/Markdown';
 import { splitMentions } from '../common/mentionTokens';
 import { useAgentColor } from './AgentAvatar';
-import { useRefDisplay } from './identityDisplay';
+import { useRefDescription, useRefDisplay } from './identityDisplay';
 
-/** Sắc độ màu của một người (theo `color_index` thành viên phòng); không có provider → xanh lam. */
-const PersonHueContext = React.createContext<(ref: string) => number>(() => 210);
+/** Sắc độ màu của một người (theo `color_index` thành viên phòng); không có provider → màu người đầu tiên (mòng két). */
+const PersonHueContext = React.createContext<(ref: string) => number>(() => 176);
 
 export function MentionColorProvider({ hueOf, children }: { hueOf: (ref: string) => number; children: React.ReactNode }) {
   return <PersonHueContext.Provider value={hueOf}>{children}</PersonHueContext.Provider>;
+}
+
+/** Sắc độ màu của người theo provider gần nhất (avatar, thanh màu câu trả lời dùng chung với @nhắc). */
+export function usePersonHue(): (ref: string) => number {
+  return React.useContext(PersonHueContext);
 }
 
 /** Ref của `addressed_to` (`agent:<id>`, `user:<id>`) → id. */
@@ -36,8 +41,9 @@ export function Mention({ refId, text }: { refId: string; text?: string }) {
   const agent = refId.startsWith('agent:') || (!refId.startsWith('user:') && display.kind === 'agent');
   const style: Record<string, string> = agent ? { '--mention': MASCOT_COLORS[agentColor(id)].D }
     : { '--mention-hue': String(hueOf(id)) };
+  const describe = useRefDescription();
   return (
-    <span data-testid="mention" data-mention={agent ? `agent:${id}` : `user:${id}`} title={display.label}
+    <span data-testid="mention" data-mention={agent ? `agent:${id}` : `user:${id}`} title={describe(id) || display.label}
       className={`mention ${agent ? 'mention-agent' : 'mention-person'}`} style={style}>
       {text ?? `@${display.label}`}
     </span>

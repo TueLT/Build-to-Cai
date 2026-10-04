@@ -42,6 +42,22 @@ fleet-db): `raw__vehicle_master` (xe, điểm gốc, model), `raw__thong_so_mode
 - **maintenance_due** (bảng tính sẵn): `vehicle_id`; `as_of` (mốc tính); `hang_muc` (bao_duong_dinh_ky | dang_kiem);
   `due_at` (hạn); `latest_start` (muộn nhất phải vào xưởng); `duration_hours`; `xuong_id`; `can_defer` (dời được hay không).
 
+## Nhãn cho người đọc
+
+Câu trả lời cho người dùng ghi nhãn, không ghi mã (report giữ mã kèm nhãn). Trạng thái phụ ghi sau dấu "–", ví dụ
+"Sửa chữa – chờ phụ tùng".
+
+| Mã | Nhãn |
+| --- | --- |
+| SAN_SANG / DANG_CHAY / DANG_SAC | Sẵn sàng / Đang chạy / Đang sạc |
+| CHO_SAC (xep_hang) | Chờ sạc (đang xếp hàng) |
+| SUA_CHUA | Sửa chữa: cho_chan_doan = chờ chẩn đoán, dang_sua = đang sửa, cho_phu_tung = chờ phụ tùng, cho_ban_giao = chờ bàn giao, hoan_thanh = đã xong |
+| BAO_DUONG | Bảo dưỡng |
+| KHOA_PHAP_LY | Khóa pháp lý: het_dang_kiem = hết hạn đăng kiểm, het_bao_hiem = hết hạn bảo hiểm, het_phu_hieu = hết hạn phù hiệu |
+| DIEU_CHUYEN / NGUNG_KHAI_THAC | Đang điều chuyển / Ngừng khai thác |
+| kiem_tra_2_tuan / sua_chua (loại lệnh) | Kiểm tra định kỳ 2 tuần / Sửa chữa |
+| bao_duong_dinh_ky / dang_kiem (hạng mục) | Bảo dưỡng định kỳ / Đăng kiểm |
+
 ## Thời điểm công bố
 
 Log và telematics công bố ngay lúc xảy ra (trừ lỗi dữ liệu trễ cài sẵn). Mỗi lần đổi trạng thái lệnh sửa chữa hoặc tồn

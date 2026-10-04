@@ -418,3 +418,17 @@ def test_0050_conversation_summaries_upgrade_and_downgrade(engine, alembic_confi
     finally:
         with engine.begin() as conn:
             conn.execute(text("DELETE FROM org_model_settings WHERE org_id = 'org-50'"))
+
+
+def test_0051_follow_up_assignment_upgrade_and_downgrade(engine, alembic_config):
+    """0051: `turn_requests.follow_up_assignment_id` (hỏi tiếp trong việc đã xong của agent) lên/xuống."""
+    query = text("SELECT count(*) FROM information_schema.columns WHERE table_name = 'turn_requests'"
+                 " AND column_name = 'follow_up_assignment_id'")
+    command.downgrade(alembic_config, "0050")
+    try:
+        with engine.connect() as conn:
+            assert conn.execute(query).scalar_one() == 0
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert conn.execute(query).scalar_one() == 1

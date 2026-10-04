@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Message } from '../../api/client';
 import { AutoApprovalNote } from './AutoApprovalNote';
@@ -16,16 +16,24 @@ const MESSAGE: Message = {
 };
 
 describe('AutoApprovalNote — mục "Đã tự duyệt" (Spec 054 §7)', () => {
-  it('hiện hành động và lý do của bộ duyệt tự động, không có nút hủy', () => {
+  it('phản hồi #12: một dòng "✓ Tự duyệt theo quy tắc của bạn · Xem lý do"; mở ra mới thấy hành động và lý do; không có nút hủy', () => {
     render(<AutoApprovalNote message={MESSAGE} />);
     const note = screen.getByTestId('auto-approval-note');
     expect(note).toHaveAccessibleName('Bộ duyệt tự động đã duyệt thay bạn');
-    expect(note).toHaveTextContent('Đã tự duyệt: Giao rà soát cổng 04 (Giao việc → Người duyệt mẫu) — lý do: Đúng việc requester nhờ.');
-    expect(within(note).queryByRole('button')).toBeNull();
+    expect(note).toHaveTextContent('✓Tự duyệt theo quy tắc của bạn·Xem lý do');
+    expect(note).not.toHaveTextContent('Đúng việc requester nhờ.');
+    const toggle = within(note).getByRole('button', { name: 'Xem lý do' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(screen.getByTestId('auto-approval-detail'))
+      .toHaveTextContent('Giao rà soát cổng 04 (Giao việc → Người duyệt mẫu) — lý do: Đúng việc requester nhờ.');
+    // Chỉ có nút mở/thu lý do, không có nút hủy.
+    expect(within(note).getAllByRole('button').map((button) => button.textContent)).toEqual(['Ẩn lý do']);
   });
 
-  it('thiếu chi tiết có cấu trúc thì hiện nguyên chữ của message', () => {
+  it('thiếu chi tiết có cấu trúc thì phần mở ra là nguyên chữ của message', () => {
     render(<AutoApprovalNote message={{ ...MESSAGE, auto_approval: null }} />);
-    expect(screen.getByTestId('auto-approval-note')).toHaveTextContent(MESSAGE.text!);
+    fireEvent.click(screen.getByRole('button', { name: 'Xem lý do' }));
+    expect(screen.getByTestId('auto-approval-detail')).toHaveTextContent(MESSAGE.text!);
   });
 });

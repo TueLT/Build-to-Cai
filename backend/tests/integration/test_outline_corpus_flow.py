@@ -17,7 +17,7 @@ from harness.runtime.types import (
     FinalOutcome, KnowledgeQuery, ModelContext, Observation, Report, ToolRequestOutcome,
 )
 from persistence.checkpoint import postgres_checkpointer
-from persistence.schema import corpora
+from persistence.schema import corpora, messages, notifications
 from template.loader import load_template_dir
 from template.people import bind_people, load_people_file
 from template.store import TemplateStore
@@ -138,3 +138,27 @@ def test_requester_without_corpus_access_gets_no_card_and_section_read_waits_for
     assert processed.status == "waiting_human", processed
     run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(MANAGER)).json()
     assert run["wait_reason"] == "access", run
+
+    # Review UX 04/10 (#4, U-03): câu chờ quyền nêu tên tài liệu (không ID) và role cấp được (role có connector.manage
+    # trong Template); trả lời khi quyền chưa đổi → run chờ lại nhưng không có tin/thông báo chờ quyền thứ hai.
+    def access_waits():
+        with engine.connect() as conn:
+            texts = conn.execute(select(messages.c.text).where(
+                messages.c.org_id == ORG, messages.c.run_id == processed.run_id,
+                messages.c.message_id.contains(":access:"))).scalars().all()
+            alerts = conn.execute(select(notifications.c.notification_id).where(
+                notifications.c.org_id == ORG, notifications.c.recipient_id == MANAGER,
+                notifications.c.kind == "access.requested")).scalars().all()
+        return texts, alerts
+
+    (text,), alerts = access_waits()
+    assert "tài liệu “Quy định kho và ngưỡng cảnh báo”" in text and "Người giữ vai trò Quản trị org" in text
+    assert CORPUS not in text and "org-admin" not in text and len(alerts) == 1
+    replied = client.post(f"/api/v1/runs/{processed.run_id}/replies", headers=headers(MANAGER), json={
+        "wait_id": run["wait_id"], "wait_revision": run["wait_revision"], "text": "Đã nhờ cấp quyền, thử lại"})
+    assert replied.status_code == 202, replied.text
+    with postgres_checkpointer(database_url) as cp:
+        worker_for(engine, cp, ORG).resume_replied_runs()
+    again = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(MANAGER)).json()
+    assert again["wait_reason"] == "access" and again["wait_revision"] == run["wait_revision"] + 1, again
+    assert access_waits() == ([text], alerts)

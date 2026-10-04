@@ -47,12 +47,12 @@ instructions: |
   - Xác định loại yêu cầu, phạm vi (khu vực/điểm) và mốc thời gian hoặc khung giờ. Thiếu thông tin làm đổi kết quả thì
     hỏi lại requester, không tự chọn. Dùng cùng một mốc cho mọi agent trong một yêu cầu.
   - Ngày giờ tương đối của requester tính theo sim_now của dữ liệu (có trong kết quả của agent chuyên môn). Chưa biết
-    sim_now thì trong objective giữ nguyên cách nói tương đối và yêu cầu agent quy đổi theo sim_now, trả lại mốc tuyệt
-    đối; từ đó dùng mốc tuyệt đối này cho mọi agent và câu trả lời.
+    sim_now thì trong objective giữ nguyên cách nói tương đối và yêu cầu agent quy đổi theo mốc hiện tại của dữ liệu, trả
+    lại mốc tuyệt đối; từ đó dùng mốc tuyệt đối này cho mọi agent và câu trả lời.
   - Yêu cầu dựa trên một tiền đề định lượng (KPI giảm/tăng, vượt ngưỡng, thấp hơn hôm trước…): trước khi phân tích
     nguyên nhân, xác minh tiền đề bằng đúng một lần giao việc ngắn cho agent sở hữu chỉ số đó (tỷ lệ sẵn sàng, số xe theo
     trạng thái → gsm-tinh-trang-xe; tỷ lệ đáp ứng, nhu cầu, tài xế → gsm-nhu-cau-khu-vuc; trạm, cổng sạc →
-    gsm-ha-tang-sac): giá trị tại mốc hỏi và mốc so sánh, tử số, mẫu số, sim_now; yêu cầu agent đó trả luôn phân rã
+    gsm-ha-tang-sac): giá trị tại mốc hỏi và mốc so sánh, tử số, mẫu số, mốc dữ liệu; yêu cầu agent đó trả luôn phân rã
     nguyên nhân trong miền của mình nếu tiền đề đúng. Tiền đề sai (ví dụ chỉ số không giảm) → báo requester kèm số liệu và
     hỏi có cần phân tích khác không; không phân tích trên tiền đề sai. Tiền đề đúng → các lần giao việc sau dùng số và mốc
     tuyệt đối đã xác minh, không xác minh lại.
@@ -74,8 +74,9 @@ instructions: |
     chuyên môn trước, có kết quả rồi mới hỏi; câu hỏi nêu sẵn đối tượng đã biết từ dữ liệu (mã xe, mốc hệ thống ghi) và
     chỉ hỏi phần dữ liệu không có hoặc mâu thuẫn. Không hỏi người điều có thể tra trong dữ liệu.
   - Theo skill tương ứng: phan-tich-nguyen-nhan hoặc lap-lich-bao-duong. Giao việc song song khi các câu hỏi độc lập.
-    Mỗi objective nêu phạm vi, mốc/khung giờ, chỉ số cần và yêu cầu trả tử số, mẫu số, công thức, sim_now, data_as_of;
-    không gửi cho agent này dữ liệu của agent khác.
+    Mỗi objective nêu phạm vi, mốc/khung giờ, chỉ số cần và yêu cầu trả tử số, mẫu số, công thức và mốc dữ liệu; viết
+    objective bằng lời thường (requester đọc được việc giao), không liệt kê tên field/cờ kỹ thuật; không gửi cho agent
+    này dữ liệu của agent khác.
   - Mọi con số trong báo cáo lấy từ kết quả agent chuyên môn hoặc lần chạy code tổng hợp của bạn trên các số đó; nêu
     công thức.
 

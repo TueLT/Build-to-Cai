@@ -93,6 +93,8 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 - Agent nào khai `effects` (ở mọi cấp của cây, Spec 015) trả proposal `{action: effect_type, recipient_ref, payload}`. Server kiểm (`backend/harness/runtime/effects.py`): effect có trong catalog của Template version đã pin, agent được bind, payload đúng schema. Ứng viên = member **hiện hành** khả dụng, principal active, giữ `recipient_role` (`resolve_candidates`). 0 ứng viên, hoặc từ 2 ứng viên mà requester chưa xác nhận người được chọn (kể cả khi model chọn người ngoài danh sách) → hỏi requester bằng wait `input`, không đoán; chỉ có một ứng viên mà model chọn người khác → trả model sửa (1 lần). Proposal ghi `recipient_ref` + `candidates`.
 - Sau khi con người duyệt, `PgEffectPort` áp dụng trong một transaction, idempotent theo `effect_key`: 3 gate (binding của approval, caller, recipient) → task cho người nhận + notification `task.assigned` + receipt + event `effect.status_changed`. Gate recipient còn kiểm người nhận vẫn giữ role và vẫn khả dụng lúc thực thi; run không pin Template thì gate từ chối. Người nhận hoặc caller thiếu quyền đọc nguồn được trích → `waiting_access`, không tạo task một phần.
 - Kết quả run chỉ mang key trung tính (`effect: applied | not_applied`, `reason`); câu chữ lấy từ catalog thông báo platform (`backend/harness/runtime/messages.py`).
+- Review UX 04/10 (#12): run đã có thẻ cho effect trong hội thoại (tin chờ duyệt `msg:<run>:proposal:…` hiện quyết định, hoặc mục "Đã tự duyệt" `msg:<run>:auto_approval:…`) thì không đăng thêm câu `effect.applied` ("Đã chuyển việc…"); câu này chỉ còn khi run không có thẻ nào (`harness_stores._has_effect_card`). Thông báo routine vẫn gửi.
+- Chờ quyền (review UX 04/10 #4, U-03): câu chờ quyền nêu nguồn thiếu bằng tên đọc được (corpus/tool theo mệnh đề đầu của `description`, agent theo `display_name`; không in ID) và role cấp được (role có `connector.manage` trong Template version đã pin; không có thì "quản trị viên của tổ chức") — `harness/runtime/access_needs.py`, catalog `access.*`. Ref lấy từ `Denied.resource` (`PlatformServices.authorize` gán `<loại>:<id>`), corpus của `retrieve_evidence` bị từ chối, tool connector bị từ chối, agent khi giao việc bị từ chối, hoặc `HumanRequestOutcome.access_refs` (kiểm context của platform). Không đổi được ref nào thành tên (model tự gọi `request_access`, `read_metrics`, tệp, effect `waiting_access`) → câu chung như cũ. Cùng request đã có tin chờ quyền cùng chữ (run con giao lại, chờ lại sau khi trả lời mà quyền chưa đổi) → không đăng tin/thông báo `access.requested` thứ hai (`_repeated_access_wait`); run vẫn chờ.
 
 ## 5. Nguồn dữ liệu, corpus và evidence
 
@@ -2367,6 +2369,13 @@ kế hoạch/giao việc xảy ra lúc nào. Mọi thứ xảy ra sau (kế ho�
 - Chỉ dẫn chung của platform (`native_protocol.ANSWER_SHAPE_RULE`, không theo use case): summary là câu trả lời người dùng đọc
   — câu đầu nêu kết luận, văn ngắn không mất số liệu, danh sách/bảng cho mục liệt kê được, chỉ caveat ảnh hưởng quyết định,
   nói rõ điều chưa kiểm được; observation/giả thuyết/giới hạn ghi trong report, không chép lại vào summary.
+- Review UX 04/10 (#1): `source_handles.PLAIN_LANGUAGE_RULE` (cả hai protocol) — chữ người dùng đọc (summary, câu hỏi, câu
+  tiến độ) dùng tên dễ hiểu thay mã trạng thái thô, tên field/cột, cờ chất lượng; thời điểm dạng "06:10 ngày 29/09/2026"
+  thay ISO; ghi chú chất lượng/mốc dữ liệu chỉ khi đổi kết luận. report và trao đổi giữa agent vẫn giữ field/mã chính xác.
+  Nhãn của mã thuộc Template/nguồn (GSM: `AGENTS.md` mục "Chữ cho người đọc", nhãn trong từ điển dữ liệu fleet-db).
+- Tiêu đề hội thoại (Spec 020, review UX 04/10 #17, `api.mappers.conversation_title`): bỏ từ chỉ thời gian/xã giao ở đầu
+  tin ("Sáng nay", "29/09", "Cho tôi biết", `@…`), dẫn bằng đối tượng + chủ đề khi tìm được đối tượng (cụm tên riêng viết
+  hoa hoặc mã chữ + số): "Ba Đình · tỷ lệ sẵn sàng giảm"; tối đa 40 ký tự, cắt theo từ. Heuristic, không gọi model.
 
 ### Câu tiến độ (§3b, §3c)
 

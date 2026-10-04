@@ -171,6 +171,16 @@ TREE_BUDGET_EXCEEDED = "tree_budget_exceeded"
 EFFECT_OUTCOME_UNCONFIRMED = "effect_outcome_unconfirmed"
 
 
+def denied_refs(request: ToolRequestOutcome) -> list[str]:
+    """Corpus của lần truy xuất bị từ chối (review UX 04/10 #4): `corpus_refs` hoặc corpus của `section_refs`
+    (`<corpus>#<n>`, Spec 053). Truy xuất không nêu corpus → [] (câu chờ quyền chung)."""
+    query = request.knowledge_query
+    if request.tool != "retrieve_evidence" or query is None:
+        return []
+    corpora = [*query.corpus_refs, *(ref.rpartition("#")[0] for ref in query.section_refs or [])]
+    return [f"knowledge:{corpus}" for corpus in dict.fromkeys(corpus for corpus in corpora if corpus)]
+
+
 def thread_config(run_id: str, recursion_limit: int | None = None, *, pause_resume: int | None = None,
                   node_replay: int | None = None, node_pending: dict[str, Any] | None = None,
                   node_interrupt: str | None = None) -> dict[str, Any]:
@@ -821,6 +831,10 @@ class AgentState(TypedDict, total=False):
     access_revision: int
     # Node chạy lại sau khi requester trả lời wait access: node model, `tool` hoặc `effect`.
     access_retry: str
+    # Review UX 04/10 (#4): resource bị từ chối của lần chờ quyền này (`knowledge:<corpus>`, `tool:<id>`…) và câu chờ quyền
+    # dựng từ đó (`access_question` port); xóa khi requester trả lời.
+    access_missing: list[str]
+    access_question: str | None
     # Cổng điều tra (Spec 009 §6): chỉ run gốc được Coordinator bật khi Template khai (và request không ở `auto`).
     investigate_gate: bool
     investigate_confirmed: bool
@@ -1086,6 +1100,7 @@ def build_agent_graph(
     agent_names: Mapping[str, str] | None = None,
     steering: RunSteeringPort | None = None,
     member_questions: MemberQuestionPort | None = None,
+    access_question: Callable[[list[str]], str | None] | None = None,
 ):
     """Một graph cho mọi agent; port tool/nguồn được inject theo binding của agent.
 
@@ -1135,6 +1150,8 @@ def build_agent_graph(
       kết quả một phần `stopped_by_user` do platform lập. Đầu `run_tool`: cờ Dừng → bỏ lời gọi tool. None = tắt.
     - `member_questions` (Spec 055 §6): kiểm câu hỏi `ask_member` (thành viên phòng, không phải requester, trần số câu mỗi
       request); câu hỏi không dùng được trả lại model như hành động không dùng được. None = không hỏi thành viên được.
+    - `access_question` (review UX 04/10 #4): ref resource bị từ chối → câu chờ quyền nêu nguồn thiếu (tên đọc được) và
+      role cấp được, theo Template của run (`harness.runtime.access_needs`). None hoặc không dựng được → `ACCESS_QUESTION`.
     """
 
     budgets = Budgets(run=RunLimits(steps=max_model_steps, tokens=max_tokens), tree=tree_budget,
@@ -1499,7 +1516,7 @@ def build_agent_graph(
             return _failed("tool_drift", str(drift))
         if result.status == "denied":
             # Không lưu kết quả bị từ chối vào context/checkpoint; run chờ quyền rồi gọi lại.
-            return {"access_pending": True, "access_retry": "tool"}
+            return {"access_pending": True, "access_retry": "tool", "access_missing": [f"tool:{request.tool_id}"]}
         if result.args is None:  # Spec 050: args có cấu trúc của lời gọi → nhãn chú giải nguồn
             result = result.model_copy(update={"args": dict(request.args)})
         update: dict[str, Any] = {"access_pending": False,
@@ -1706,11 +1723,12 @@ def build_agent_graph(
                                                          **outlines)
                 side_tokens = record_side_tokens(state, side_usage)
                 field = "knowledge_results"
-        except Denied:
-            return {"access_pending": True, "access_retry": "tool"}
+        except Denied as denied:
+            missing = [denied.resource] if getattr(denied, "resource", None) else denied_refs(request)
+            return {"access_pending": True, "access_retry": "tool", "access_missing": missing}
         if result.status == "denied":
             # Không lưu denied payload có thể chứa metadata nhạy cảm vào context/checkpoint.
-            return {"access_pending": True, "access_retry": "tool"}
+            return {"access_pending": True, "access_retry": "tool", "access_missing": denied_refs(request)}
         return {"access_pending": False, field: [*state.get(field, []), result.model_dump(mode="json")], **side_tokens}
 
     # --- Chờ con người: input, access ---
@@ -1745,15 +1763,24 @@ def build_agent_graph(
                             {"author_ref": reply["actor_id"], "text": text}]}
 
     def prepare_access(state: AgentState) -> dict[str, Any]:
-        return {"access_revision": state.get("access_revision", 0) + 1}
+        """Review UX 04/10 (#4): câu chờ quyền nêu nguồn thiếu và ai cấp được (ref từ tool bị từ chối, hoặc từ lần kiểm
+        context của platform trong `last_outcome`); không có ref/port → câu chung."""
+        missing = list(state.get("access_missing") or [])
+        outcome = state.get("last_outcome") or {}
+        if outcome.get("outcome_kind") == "human_request" and outcome.get("wait_reason") == "access":
+            missing += [ref for ref in outcome.get("access_refs") or [] if ref not in missing]
+        question = None
+        if missing and access_question is not None:
+            question = safely(lambda: access_question(missing), "access_question")
+        return {"access_revision": state.get("access_revision", 0) + 1, "access_question": question or ACCESS_QUESTION}
 
     def await_access(state: AgentState) -> dict[str, Any]:
         revision = state["access_revision"]
         interrupt({"wait": WAIT_HUMAN, "wait_reason": "access",
                    "wait_id": f"{state['run_id']}:access:{revision}", "wait_revision": revision,
-                   "question": ACCESS_QUESTION})
+                   "question": state.get("access_question") or ACCESS_QUESTION})
         # Human chỉ yêu cầu retry; không trở thành grant hoặc tool payload.
-        return {"access_pending": False}
+        return {"access_pending": False, "access_missing": [], "access_question": None}
 
     # --- Delegate ---
 

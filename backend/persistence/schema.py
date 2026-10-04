@@ -342,6 +342,8 @@ turn_requests = Table(
 # Bộ duyệt tự động (Spec 054 slice 3, migration 0045): số lần chặn trong request (tổng / liên tiếp) cho ngưỡng 20 / 3.
 turn_requests.append_column(Column("auto_review_blocks", Integer, nullable=False, server_default=text("0")))
 turn_requests.append_column(Column("auto_review_consecutive_blocks", Integer, nullable=False, server_default=text("0")))
+# Hỏi tiếp trong việc đã xong của agent (migration 0051): assignment mà request này tiếp nối; NULL = tin thường.
+turn_requests.append_column(Column("follow_up_assignment_id", Text))
 # Bảo đảm ở mức DB: mỗi requester tối đa một top-level request active trong một conversation (Spec 003 §1; Spec 055 §4,
 # migration 0047: trước đó một request active mỗi conversation). Requester khác trong cùng phòng chạy song song.
 Index(

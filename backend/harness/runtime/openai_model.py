@@ -40,7 +40,7 @@ from harness.runtime.types import (
 from harness.runtime.activity import ReasoningCapture, current_reasoning_sink
 from harness.runtime.answer_stream import FINAL_KIND, AnswerSink, FinalAnswerExtractor, current_answer_sink
 from harness.runtime.source_handles import (
-    CITATION_RULE, HISTORY_CITATION_RULE, REPORT_GUIDE, SourceView, resolve_outcome,
+    CITATION_RULE, HISTORY_CITATION_RULE, PLAIN_LANGUAGE_RULE, REPORT_GUIDE, SourceView, resolve_outcome,
 )
 from harness.runtime.transcript import (
     begin_turn, drop_references, finish_with_response, has_references, input_items, publish_transcript, source_ids,
@@ -728,7 +728,7 @@ class OpenAIModelPort:
             "Trong cùng một phần việc bạn có thể gọi tool, giao việc (outcome delegate, một lượt giao được "
             "nhiều agent/người, chờ đủ kết quả rồi làm tiếp), hỏi requester, đề xuất effect hoặc trả kết quả. "
             "Trả đúng một outcome. Chỉ dùng dữ liệu trong input; không bịa nguồn, số liệu hay quyền."
-            + REPORT_GUIDE + " "
+            + REPORT_GUIDE + PLAIN_LANGUAGE_RULE + " "
             "Nếu cần người dùng bổ sung thông tin, trả human_request với wait_reason=input và câu hỏi trong summary. "
             "Chỉ xin duyệt (outcome_kind=step_approval) cho bước thật sự rủi ro: thay đổi dữ liệu/hệ thống, không đảo "
             "ngược được, hoặc vượt phạm vi việc được giao; khi đó điền step_description (việc cụ thể sẽ làm) và "

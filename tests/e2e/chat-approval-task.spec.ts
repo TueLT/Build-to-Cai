@@ -31,7 +31,7 @@ test('chat → phê duyệt → task cho người nhận', async ({ page }) => {
   await expect(candidates).toContainText('Được đề xuất');
   await expect(candidates).not.toContainText('Chuyên viên rà soát 2');
   await submitApproval(dialog);
-  await expect(page.getByText('Đã chuyển việc và gửi thông báo cho người nhận.')).toBeVisible();
+  // Review UX 04/10 (#12): phiếu duyệt đã hiện kết quả effect ("Đã chuyển việc", submitApproval); không còn tin lặp.
 
   // Người nhận: notification task.assigned và task trong "Giao cho tôi".
   await switchPersona(page, 'user-sample-reviewer-1', 'Chuyên viên rà soát 1');

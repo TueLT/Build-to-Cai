@@ -102,8 +102,11 @@ def test_effect_wait_is_the_answer_with_report_then_shows_decision(sample, engin
 
         done = worker.resume_decided_runs()[0]
         assert done.status == "succeeded", done
-    final = messages(client, headers, conversation_id)[-1]
-    assert final["kind"] == "result" and final["text"] == "Đã chuyển việc và gửi thông báo cho người nhận."
+    # Review UX 04/10 (#12): phiếu duyệt của run đã hiện quyết định → không thêm câu "Đã chuyển việc…" lặp lại.
+    final = messages(client, headers, conversation_id)
+    assert [item["kind"] for item in final] == ["message", "progress", "approval"]
+    assert final[-1]["decision"]["choice"] == "approve"
+    assert not any("Đã chuyển việc" in (item["text"] or "") for item in final)
 
 
 CHILD_NOTE = "FIXTURE: stock-analyst đang đọc số liệu kho-a."

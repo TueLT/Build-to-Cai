@@ -23,10 +23,16 @@ export type TaskPage = Schemas['TaskPage'];
 export type TaskStatus = Schemas['TaskStatus'];
 export type ConversationView = Schemas['ConversationView'];
 export type ConversationPage = Schemas['ConversationPage'];
-export type Message = Schemas['Message'];
+/**
+ * Tin/request của một việc tiếp nối (nhắn tiếp trong luồng của việc đã xong): `follow_up_assignment_id` = assignment gốc
+ * (`thread_id` của luồng) trên MỌI tin của request tiếp nối và trên request. Backend đã có field; `schema.d.ts` sinh lại
+ * khi merge — tới lúc đó khai cục bộ ở đây (không sửa file sinh).
+ */
+export type FollowUpLink = { follow_up_assignment_id?: string | null };
+export type Message = Schemas['Message'] & FollowUpLink;
 export type MessagePage = Schemas['MessagePage'];
 export type AcceptedRequest = Schemas['AcceptedRequest'];
-export type RequestView = Schemas['RequestView'];
+export type RequestView = Schemas['RequestView'] & FollowUpLink;
 export type RequestPage = Schemas['RequestPage'];
 export type RunView = Schemas['RunView'];
 export type RunStatus = Schemas['RunStatus'];
@@ -284,9 +290,16 @@ export function createConversation(targetAgentId: string, options: CallOptions):
   });
 }
 
+/**
+ * Body của `POST /conversations/{id}/messages`. `follow_up_assignment_id` (wireframe phòng 04/10): nhắn tiếp trong luồng
+ * của một việc đã xong — việc mới giao cùng agent (`target_agent_id`), tiếp nối assignment đó. Backend đang thêm field
+ * này (chưa có trong `schema.d.ts` sinh từ contract); trước khi có, backend từ chối field lạ (422).
+ */
+export type PostMessageBody = Schemas['PostMessageCommand'] & { follow_up_assignment_id?: string };
+
 export function postMessage(
   conversationId: string,
-  body: { text: string; target_agent_id: string; attachment_refs?: string[]; mentions?: string[] },
+  body: PostMessageBody,
   options: CallOptions
 ): Promise<AcceptedRequest> {
   // 202: backend mới nhận request, chưa có kết quả; FE phải đọc lại request/run để biết trạng thái.

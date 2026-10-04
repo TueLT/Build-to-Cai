@@ -101,7 +101,7 @@ describe('RunTimeline', () => {
     );
     const summary = await screen.findByTestId('timeline-summary');
     // Agent gốc đang chờ agent con (không phải "Phân tích mẫu · đang suy nghĩ…"); budget vẫn là của cả cây.
-    expect(summary).toHaveTextContent(/^Điều phối mẫu · đang giao việc cho Phân tích mẫu · 6\/48 bước$/);
+    expect(summary).toHaveTextContent(/^Điều phối mẫu · đang giao việc cho Phân tích mẫu · 6 bước$/);
     fireEvent.click(summary);
     const tree = screen.getByRole('list', { name: 'Các bước của yêu cầu' });
     expect(within(tree).getAllByTestId('timeline-step')).toHaveLength(1);
@@ -112,11 +112,11 @@ describe('RunTimeline', () => {
     expect(onOpenThread).toHaveBeenCalledWith('conv-1', 'asg_1');
   });
 
-  it('thu gọn một dòng: agent, việc đang làm, budget cây (thời lượng chỉ ở tooltip); bấm mở cây đầy đủ', async () => {
+  it('thu gọn một dòng: agent, việc đang làm, số bước của cây — không có trần (thời lượng chỉ ở tooltip); bấm mở cây đầy đủ', async () => {
     const stub = stubFetch((url) => url.includes(`/runs/${ROOT}/activity`) ? jsonResponse(runningView()) : undefined);
     renderTimeline(RUNS[ROOT], RUNS);
     const summary = await screen.findByTestId('timeline-summary');
-    expect(summary).toHaveTextContent(/^Phân tích mẫu · đang suy nghĩ… · 6\/48 bước$/);
+    expect(summary).toHaveTextContent(/^Phân tích mẫu · đang suy nghĩ… · 6 bước$/);
     expect(summary.getAttribute('title')).toMatch(/^[\d:]+$/);
     expect(stub.callsTo('/activity')[0].headers['X-Dev-User']).toBe(USER);
     expect(screen.queryByTestId('timeline-tool')).not.toBeInTheDocument();
@@ -188,7 +188,7 @@ describe('RunTimeline', () => {
     const done = { [ROOT]: run({ run_id: ROOT, status: 'succeeded', child_refs: [CHILD] }),
       [CHILD]: run({ run_id: CHILD, agent_ref: ANALYST, status: 'succeeded' }) };
     const first = renderTimeline(done[ROOT], done);
-    expect(await screen.findByTestId('timeline-summary')).toHaveTextContent('Xem các bước · 3 bước suy nghĩ · 6/48 bước');
+    expect(await screen.findByTestId('timeline-summary')).toHaveTextContent('Xem các bước · 6 bước');
     expect(screen.getByTestId('timeline-summary')).toHaveAttribute('title', '01:02');
     first.unmount();
 
@@ -206,8 +206,9 @@ describe('RunTimeline', () => {
     stubFetch((url) => url.includes('/activity') ? jsonResponse(view) : undefined);
     renderTimeline(RUNS[ROOT], RUNS);
     const summary = await screen.findByTestId('timeline-summary');
-    expect(summary).toHaveTextContent(/ · 6\/48 bước$/);
-    expect(summary.getAttribute('title')).toMatch(/^[\d:]+ · 123k\/1\.2M token$/);
+    // Phản hồi #13: không bao giờ hiện trần bước/token.
+    expect(summary).toHaveTextContent(/ · 6 bước$/);
+    expect(summary.getAttribute('title')).toMatch(/^[\d:]+ · 123k token$/);
   });
 
   it('kết quả một phần: nhãn lý do dưới dòng thu gọn và cạnh việc giao cho run con dừng sớm (Spec 036)', async () => {

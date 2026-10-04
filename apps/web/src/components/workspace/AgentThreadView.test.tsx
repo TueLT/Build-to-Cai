@@ -47,20 +47,26 @@ function renderThread() {
 describe('AgentThreadView — khung việc toàn trang (Spec 055 §3)', () => {
   it('brief, giao bởi / cho ai, trạng thái, mọi tin của việc theo thứ tự; không có khung soạn tin', async () => {
     renderThread();
-    expect(await screen.findByRole('heading', { name: 'Điều phối mẫu → Phân tích mẫu' })).toBeInTheDocument();
+    // Phản hồi #2: tiêu đề là agent NHẬN việc ("Luồng · <agent>"), không phải agent giao.
+    expect(await screen.findByRole('heading', { name: 'Luồng · Phân tích mẫu' })).toBeInTheDocument();
     expect(screen.getByTestId('task-brief')).toHaveTextContent('Doc so lieu kho a (day du)');
     const panel = screen.getByTestId('task-panel');
-    expect(within(panel).getByText('Giao bởi').nextElementSibling).toHaveTextContent('Điều phối mẫu');
-    expect(within(panel).getByText('Cho').nextElementSibling).toHaveTextContent('Trưởng vận hành kho');
-    // Trạng thái: "Xong · <câu đầu kết quả> · thời lượng".
-    expect(screen.getByTestId('task-status')).toHaveTextContent('Xong · So lieu kho a on dinh · 42s');
+    expect(within(panel).getByText('Giao bởi').nextElementSibling).toHaveTextContent(/^Điều phối mẫu · \d{2}:\d{2}$/);
+    // "Cho": người yêu cầu là nhãn màu người (cùng màu với @nhắc của người).
+    const forWhom = within(panel).getByText('Cho').nextElementSibling!;
+    expect(within(forWhom as HTMLElement).getByTestId('mention')).toHaveTextContent('Trưởng vận hành kho');
+    expect(within(forWhom as HTMLElement).getByTestId('mention')).toHaveClass('mention-person');
+    // Trạng thái: "Xong · thời lượng" (không bao giờ có trần bước).
+    expect(screen.getByTestId('task-status')).toHaveTextContent('Xong · 42s');
+    // Route toàn trang: luồng chỉ xem, không có khung soạn.
     expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByTestId('thread-composer')).toBeNull();
     const log = screen.getByRole('log', { name: 'Việc của agent' });
     expect(within(log).getAllByTestId('thread-item').map((node) => node.getAttribute('data-kind'))).toEqual(
       ['progress', 'question', 'reply', 'result']);
-    expect(within(log).getByText('Dang doc so lieu kho a')).toBeInTheDocument();
+    // Câu tiến độ của con là một dòng "⎿" như các bước.
+    expect(within(log).getByText('Dang doc so lieu kho a').parentElement).toHaveTextContent('⎿Dang doc so lieu kho a');
     expect(within(log).getByTestId('task-nested')).toHaveTextContent('Phân tích mẫu → @policy-reader');
-    expect(screen.getByTestId('thread-status')).toHaveTextContent('xong');
   });
 
   it('mở việc lồng trong cùng khung (route của việc lồng) và quay về hội thoại', async () => {

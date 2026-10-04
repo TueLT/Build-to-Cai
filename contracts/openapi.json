@@ -6076,6 +6076,18 @@
               }
             ]
           },
+          "follow_up_assignment_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follow Up Assignment Id"
+          },
           "kind": {
             "default": "message",
             "enum": [
@@ -7878,6 +7890,18 @@
             "title": "Attachment Refs",
             "type": "array"
           },
+          "follow_up_assignment_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follow Up Assignment Id"
+          },
           "mentions": {
             "items": {
               "type": "string"
@@ -8111,6 +8135,18 @@
               }
             ],
             "title": "Failure Code"
+          },
+          "follow_up_assignment_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follow Up Assignment Id"
           },
           "next_attempt_at": {
             "anyOf": [

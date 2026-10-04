@@ -61,9 +61,12 @@ TASK_NOTIFICATION_KINDS = frozenset({"task.assigned", "task.cancelled"})
 class Denied(Exception):
     """Authorization deny; API map sang 403 (hoặc 404 khi cần che sự tồn tại)."""
 
-    def __init__(self, reason_code: str) -> None:
+    def __init__(self, reason_code: str, resource: str | None = None) -> None:
         super().__init__(reason_code)
         self.reason_code = reason_code
+        # `<resource_type>:<resource_id>` bị từ chối (gán ở `PlatformServices.authorize`): để câu chờ quyền nêu thiếu gì
+        # (review UX 04/10 #4). Không trả ra API.
+        self.resource = resource
 
 
 class ApprovalRequired(Denied):
@@ -133,14 +136,17 @@ def reply_payload(wait_id: str, wait_revision: int, text: str, judgment: dict[st
 
 
 def message_payload(text: str, target_agent_id: str, attachment_refs: list[str] | None = None,
-                    mentions: list[str] | None = None) -> dict[str, Any]:
-    """Nội dung canonical của tin nhắn để bind digest; `attachment_refs` (Spec 026) và `mentions` (Spec 055 §4) chỉ có
-    mặt khi có, nên digest của tin nhắn thường giữ nguyên."""
+                    mentions: list[str] | None = None, follow_up_assignment_id: str | None = None) -> dict[str, Any]:
+    """Nội dung canonical của tin nhắn để bind digest; `attachment_refs` (Spec 026), `mentions` (Spec 055 §4) và
+    `follow_up_assignment_id` (hỏi tiếp trong việc đã xong) chỉ có mặt khi có, nên digest của tin nhắn thường giữ
+    nguyên."""
     payload: dict[str, Any] = {"text": text, "target_agent_id": target_agent_id}
     if attachment_refs:
         payload["attachment_refs"] = list(attachment_refs)
     if mentions:
         payload["mentions"] = list(mentions)
+    if follow_up_assignment_id:
+        payload["follow_up_assignment_id"] = follow_up_assignment_id
     return payload
 
 
@@ -229,7 +235,11 @@ class PlatformServices:
         resource = ResourceRef(org_id=context.org_id, resource_type=resource_type, resource_id=resource_id)
         decision = self._evaluator(context.org_id).authorize(context, action, resource, payload_digest)
         PgAuditSink(self._engine).record_authorization(context, action, resource, decision, payload_digest)
-        return self._enforce(decision, approval_handled=approval_handled)
+        try:
+            return self._enforce(decision, approval_handled=approval_handled)
+        except Denied as exc:
+            exc.resource = f"{resource_type.value}:{resource_id}"
+            raise
 
     def authorize_history_source(self, context: ExecutionContext, source_id: str, *,
                                  conversation_id: str | None) -> Decision:
@@ -514,13 +524,18 @@ class PlatformServices:
 
         request_ids = sorted({row["request_id"] for row in rows if row.get("request_id")})
         run_ids = sorted({row["run_id"] for row in rows if row.get("run_id")})
-        requesters = dict(conn.execute(select(turn_requests.c.request_id, turn_requests.c.requester_id).where(
-            turn_requests.c.org_id == org_id, turn_requests.c.request_id.in_(request_ids))).all()) if request_ids else {}
+        request_rows = conn.execute(select(turn_requests.c.request_id, turn_requests.c.requester_id,
+                                           turn_requests.c.follow_up_assignment_id).where(
+            turn_requests.c.org_id == org_id, turn_requests.c.request_id.in_(request_ids))).all() if request_ids else []
+        requesters = {row.request_id: row.requester_id for row in request_rows}
+        # Hỏi tiếp trong việc đã xong: mọi tin của request đó mang việc gốc để web xếp vào cùng thread.
+        follow_ups = {row.request_id: row.follow_up_assignment_id for row in request_rows}
         initiators = dict(conn.execute(select(runs.c.run_id, runs.c.initiator_id).where(
             runs.c.org_id == org_id, runs.c.run_id.in_(run_ids))).all()) if run_ids else {}
         waits = {}
         for row in rows:
             row["requester_ref"] = requesters.get(row.get("request_id")) or initiators.get(row.get("run_id"))
+            row["follow_up_assignment_id"] = follow_ups.get(row.get("request_id"))
             row["approver_ref"] = None
             row["withheld"] = False
             wait = approval_wait_of(row["message_id"], row.get("run_id"))
@@ -592,13 +607,17 @@ class PlatformServices:
     def post_message(
         self, verified_user_id: str, *, conversation_id: str, text: str, target_agent_id: str, idempotency_key: str,
         attachment_refs: list[str] | None = None, mentions: list[str] | None = None,
+        follow_up_assignment_id: str | None = None,
     ) -> Enqueued:
         """Tin thường → request mới (`queued`; chạy sau request active của chính người gửi trong hội thoại, request của
         requester khác chạy song song — Spec 055 §4, Q9/Q25).
 
         `mentions` (Spec 055 §4, Q17/Q26): ref được @ (`agent:<id>`, `user:<id>`), lưu ở `messages.addressed_to`. Đúng
         một agent → giao thẳng: request `target_agent_id` = agent đó (agent của hội thoại: agent chính hoặc agent nó giao
-        việc được), cần `agent.execute` trên agent đó (403); hơn một agent → 422 `multiple_agent_mentions`."""
+        việc được), cần `agent.execute` trên agent đó (403); hơn một agent → 422 `multiple_agent_mentions`.
+
+        `follow_up_assignment_id`: hỏi tiếp trong việc đã xong của agent (`_checked_follow_up`) — request mới cho đúng agent
+        của việc đó, dưới quyền người gửi (requester ∩ agent ∩ task như mọi request; hỏi tiếp không mở rộng quyền)."""
         context = self.viewer(verified_user_id)
         conversation = self._conversation(context.org_id, conversation_id)
         self._require_conversation_member(context, verified_user_id, conversation)
@@ -611,13 +630,16 @@ class PlatformServices:
         target_agent_id = self._room_target(context, conversation, target_agent_id)
         self.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
         self.reject_disabled_agent(context.org_id, target_agent_id)
+        if follow_up_assignment_id:
+            self._checked_follow_up(context, verified_user_id, conversation, follow_up_assignment_id,
+                                    target_agent_id or conversation["target_agent_id"])
         # Spec 026: file đính kèm phải thuộc chính hội thoại này và chưa xóa (kiểm sau quyền).
         from task_services.files import FileServices
         attachments = FileServices(self).validate_attachments(context.org_id, conversation_id, attachment_refs or [])
         correlation_id = uuid.uuid4().hex
         digest = proposal_content_digest(
             action="conversation.message.post", recipient_ref=conversation_id,
-            canonical_payload=message_payload(text, target_agent_id, attachments, mentions),
+            canonical_payload=message_payload(text, target_agent_id, attachments, mentions, follow_up_assignment_id),
         )
         self.authorize(context, Action.CONVERSATION_WRITE, ResourceType.CONVERSATION,
                        self._conversation_owner(verified_user_id, conversation), payload_digest=digest)
@@ -633,11 +655,53 @@ class PlatformServices:
                 correlation_id=correlation_id,
                 attachment_refs=attachments,
                 addressed_to=mentions,
+                follow_up_assignment_id=follow_up_assignment_id or None,
             )
         except IdempotencyConflict as exc:
             raise Conflict("idempotency_key đã dùng với payload khác") from exc
         self._notify_room_mentions(context.org_id, conversation, result.message_id, verified_user_id)
         return Enqueued(result.request_id, result.message_id, result.conversation_id, correlation_id)
+
+    def _checked_follow_up(self, context: ExecutionContext, verified_user_id: str, conversation: dict[str, Any],
+                           assignment_id: str, target_agent_id: str) -> None:
+        """Hỏi tiếp trong việc đã xong của agent (thread của web): việc phải thuộc hội thoại này (404
+        `follow_up_not_found`, che việc của hội thoại khác), giao cho agent (không phải người) và đúng agent đích của tin
+        (422 `follow_up_agent_mismatch`), đã xong — kết quả đã giao (`completed`) hoặc run con đã kết thúc
+        (succeeded/failed/cancelled; 409 `follow_up_not_finished`), và người gửi đọc được việc như khung việc: thành viên +
+        `conversation.read` (audit), kết quả "xem riêng" của người khác thì không (403 `follow_up_not_readable`)."""
+        from api.errors import ApiError
+        from persistence.message_kinds import final_message_id
+
+        owner = runs.alias("owner")
+        child = runs.alias("child")
+        with self._engine.connect() as conn:
+            work = conn.execute(
+                select(assignments.c.assignee_kind, assignments.c.target_agent_id, assignments.c.status,
+                       assignments.c.child_run_id, owner.c.conversation_id, child.c.status.label("child_status"))
+                .select_from(assignments
+                             .join(owner, (owner.c.org_id == assignments.c.org_id)
+                                   & (owner.c.run_id == assignments.c.parent_run_id))
+                             .outerjoin(child, (child.c.org_id == assignments.c.org_id)
+                                        & (child.c.run_id == assignments.c.child_run_id)))
+                .where(assignments.c.org_id == context.org_id, assignments.c.assignment_id == assignment_id)
+            ).one_or_none()
+            final = None
+            if work is not None and work.child_run_id:
+                final = conn.execute(
+                    select(messages.c.visibility, turn_requests.c.requester_id)
+                    .select_from(messages.outerjoin(turn_requests, (turn_requests.c.org_id == messages.c.org_id)
+                                                    & (turn_requests.c.request_id == messages.c.request_id)))
+                    .where(messages.c.org_id == context.org_id,
+                           messages.c.message_id == final_message_id(work.child_run_id))).one_or_none()
+        if work is None or work.conversation_id != conversation["conversation_id"]:
+            raise ApiError(404, "follow_up_not_found", "Việc này không thuộc hội thoại.")
+        if work.assignee_kind != "agent" or work.target_agent_id != target_agent_id:
+            raise ApiError(422, "follow_up_agent_mismatch", "Chỉ hỏi tiếp được đúng agent đã làm việc này.")
+        if work.status != "completed" and work.child_status not in {"succeeded", "failed", "cancelled"}:
+            raise ApiError(409, "follow_up_not_finished", "Việc này chưa xong; dùng Điều hướng khi agent đang làm.")
+        self._read_conversation(context, verified_user_id, conversation["conversation_id"])
+        if final is not None and final.visibility == "private" and final.requester_id != verified_user_id:
+            raise ApiError(403, "follow_up_not_readable", "Kết quả của việc này đang ở chế độ xem riêng.")
 
     def _checked_mentions(self, org_id: str, conversation: dict[str, Any], mentions: list[str]) -> list[str]:
         """Ref được @ hợp lệ (bỏ trùng, giữ thứ tự): agent của hội thoại hoặc thành viên hội thoại (phòng: người giữ role
@@ -766,8 +830,10 @@ class PlatformServices:
         context = self.viewer(verified_user_id)
         request = self._row(turn_requests, turn_requests.c.request_id == request_id, org_id=context.org_id)
         self._read_conversation(context, verified_user_id, request["conversation_id"])
+        # Hỏi tiếp trong việc đã xong: trao đổi của việc đó đứng trước các lượt trước của agent.
+        follow_up = self._follow_up_history(context, verified_user_id, request)
         if budget is not None:
-            return self._budgeted_history(context, verified_user_id, request)
+            return follow_up + self._budgeted_history(context, verified_user_id, request)
         max_messages = positive_number("CAI_CONTEXT_HISTORY_MESSAGES", integer=True, default=40)
         budget = positive_number("CAI_CONTEXT_HISTORY_CHARS", integer=True, default=40000)
         # Reply có run_id nhưng không request_id; lần theo run để xác định đúng lượt.
@@ -820,7 +886,7 @@ class PlatformServices:
             introduced = seen
             selected.append({"author_ref": row.author_ref, "text": text, "source_refs": row.source_refs})
             budget -= cost
-        return list(reversed(selected))
+        return follow_up + list(reversed(selected))
 
     def history_for_child(self, verified_user_id: str, *, conversation_id: str, agent_id: str,
                           assignment_id: str) -> list[dict[str, Any]]:
@@ -835,17 +901,8 @@ class PlatformServices:
         - Như `history_for_request`: dữ liệu tham khảo, kiểm lại quyền nguồn theo requester hiện tại (thiếu thì bỏ tin),
           cùng trần `CAI_CONTEXT_HISTORY_MESSAGES`/`_CHARS` (tin vượt phần trần còn lại thành một dòng ghi chú).
         """
-        from domain.message_report import text_with_report
-        from harness.runtime.messages import platform_message
-        from harness.runtime.source_handles import history_message_cost
-        from persistence.auto_approvals import is_auto_approval_message
-        from persistence.message_kinds import PROGRESS_MESSAGE_PATTERN
-        from persistence.source_handles import conversation_handles
-
         context = self.viewer(verified_user_id)
         self._read_conversation(context, verified_user_id, conversation_id)
-        max_messages = positive_number("CAI_CONTEXT_HISTORY_MESSAGES", integer=True, default=40)
-        budget = positive_number("CAI_CONTEXT_HISTORY_CHARS", integer=True, default=40000)
         owner = runs.alias("owner")
         finished = (select(assignments.c.assignment_id, assignments.c.child_run_id)
                     .select_from(assignments.join(owner, (owner.c.org_id == assignments.c.org_id)
@@ -854,15 +911,31 @@ class PlatformServices:
                            assignments.c.target_agent_id == agent_id, assignments.c.status == "completed",
                            assignments.c.assignment_id != assignment_id, owner.c.conversation_id == conversation_id))
         with self._engine.connect() as conn:
-            done = conn.execute(finished).all()
-            if not done:
-                return []
+            done = [(row.assignment_id, row.child_run_id) for row in conn.execute(finished).all()]
+        return self._work_history(context, verified_user_id, conversation_id, agent_id, done)
+
+    def _work_history(self, context: ExecutionContext, verified_user_id: str, conversation_id: str, agent_id: str,
+                      works: list[tuple[str, str | None]]) -> list[dict[str, Any]]:
+        """Tin của các việc `works` (assignment_id, child_run_id) của `agent_id` theo luật trí nhớ của run con (xem
+        `history_for_child`), theo thứ tự hội thoại; dùng chung cho hỏi tiếp trong việc đã xong (`_follow_up_history`)."""
+        from domain.message_report import text_with_report
+        from harness.runtime.messages import platform_message
+        from harness.runtime.source_handles import history_message_cost
+        from persistence.auto_approvals import is_auto_approval_message
+        from persistence.message_kinds import PROGRESS_MESSAGE_PATTERN
+        from persistence.source_handles import conversation_handles
+
+        if not works:
+            return []
+        max_messages = positive_number("CAI_CONTEXT_HISTORY_MESSAGES", integer=True, default=40)
+        budget = positive_number("CAI_CONTEXT_HISTORY_CHARS", integer=True, default=40000)
+        with self._engine.connect() as conn:
             own = or_(messages.c.author_ref == agent_id, messages.c.addressed_to.contains([f"agent:{agent_id}"]))
-            child_runs = [row.child_run_id for row in done if row.child_run_id]
+            child_runs = [child_run_id for _, child_run_id in works if child_run_id]
             rows = conn.execute(select(messages).where(
                 messages.c.org_id == context.org_id,
                 messages.c.conversation_id == conversation_id,
-                or_(messages.c.thread_id.in_([row.assignment_id for row in done]) & own,
+                or_(messages.c.thread_id.in_([assignment_id for assignment_id, _ in works]) & own,
                     messages.c.thread_id.is_(None) & messages.c.run_id.in_(child_runs)),
                 ~messages.c.message_id.like(PROGRESS_MESSAGE_PATTERN),
                 # Spec 055 §6 (Q10.4): tin "xem riêng" chỉ vào trí nhớ khi requester hiện tại là người hỏi của lượt đó.
@@ -895,6 +968,35 @@ class PlatformServices:
             selected.append({"author_ref": row.author_ref, "text": text, "source_refs": row.source_refs})
             budget -= cost
         return list(reversed(selected))
+
+    def _follow_up_history(self, context: ExecutionContext, verified_user_id: str,
+                           request: dict[str, Any]) -> list[dict[str, Any]]:
+        """Hỏi tiếp trong việc đã xong của agent: history của run gốc mở đầu bằng trao đổi của việc đó (brief + kết quả,
+        hỏi/đáp; luật như trí nhớ của run con: tin của agent, kiểm quyền nguồn theo requester hiện tại, bỏ tin "xem riêng"
+        của người khác). Dữ liệu tham khảo, không phải quyền/chỉ dẫn; request không hỏi tiếp → []."""
+        assignment_id = request.get("follow_up_assignment_id")
+        if not assignment_id:
+            return []
+        from persistence.message_kinds import delegation_message_id
+
+        with self._engine.connect() as conn:
+            work = conn.execute(select(assignments.c.child_run_id, assignments.c.parent_run_id,
+                                       assignments.c.objective, runs.c.agent_id.label("parent_agent_id"))
+                                .select_from(assignments.join(runs, (runs.c.org_id == assignments.c.org_id)
+                                                              & (runs.c.run_id == assignments.c.parent_run_id)))
+                                .where(assignments.c.org_id == context.org_id,
+                                       assignments.c.assignment_id == assignment_id)).one_or_none()
+            if work is None:
+                return []
+            brief = conn.execute(select(messages.c.message_id).where(
+                messages.c.org_id == context.org_id,
+                messages.c.message_id == delegation_message_id(work.parent_run_id, assignment_id))).first()
+        items = self._work_history(context, verified_user_id, request["conversation_id"], request["target_agent_id"],
+                                   [(assignment_id, work.child_run_id)])
+        if brief is None:  # việc giao trước Spec 055 (chưa có tin giao việc): brief lấy từ assignment
+            items.insert(0, {"author_ref": work.parent_agent_id, "text": work.objective, "source_refs": []})
+        return items
+
     def _budgeted_history(self, context: ExecutionContext, verified_user_id: str,
                           request: dict[str, Any]) -> list[dict[str, Any]]:
         """Spec 055 §7 (slice 5): history khi bật tóm tắt hội thoại — bản tóm tắt mới nhất (dòng đã lọc theo quyền của

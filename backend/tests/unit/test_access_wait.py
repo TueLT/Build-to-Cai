@@ -1,9 +1,13 @@
 """Access wait không cho model tiếp tục trên denied data và không tự cấp quyền."""
+from types import SimpleNamespace
+
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 import test_harness_topology as topo
+from governance.auth.actions import Action
 from harness.coordination.graphs import ACCESS_QUESTION, build_agent_graph, thread_config
+from harness.runtime.access_needs import access_question, readable_title
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.runtime.types import FinalOutcome, HumanRequestOutcome, DecisionInput, EffectReceipt
 from task_services.platform import Denied
@@ -206,3 +210,94 @@ def test_access_retry_retains_phase_children_and_feedback(phase):
     assert h.model.phases(topo.COORDINATOR).count("act") == 1
     assert list(h.assignments.rows) == assignments_before
     assert sum(c.agent_id != topo.COORDINATOR for c in h.model.calls) == child_calls_before
+
+
+# --- Review UX 04/10 (#4, U-03): câu chờ quyền nêu nguồn thiếu và ai cấp được ---
+
+
+def _fixture_template():
+    manage = SimpleNamespace(action=Action.CONNECTOR_MANAGE)
+    execute = SimpleNamespace(action=Action.AGENT_EXECUTE)
+    return SimpleNamespace(
+        corpora=[SimpleNamespace(corpus_id="fixture-quy-dinh",
+                                 description="Quy định kho (thư mục 01) — định nghĩa và ngưỡng FIXTURE")],
+        tools=[SimpleNamespace(tool_id="fixture_export", description="A9 — xuất bảng tồn kho FIXTURE (CSV)")],
+        agents=[SimpleNamespace(member_id="fixture-agent", display_name="Chuyên viên FIXTURE")],
+        roles=[SimpleNamespace(role_id="fixture-admin", title="Quản trị FIXTURE", permissions=[manage]),
+               SimpleNamespace(role_id="fixture-user", title="Người dùng FIXTURE", permissions=[execute])])
+
+
+def test_access_question_names_sources_and_granting_roles_without_ids():
+    text = access_question(_fixture_template(), ["knowledge:fixture-quy-dinh", "tool:fixture_export",
+                                                 "agent:fixture-agent", "knowledge:fixture-quy-dinh"])
+    assert text is not None
+    assert "tài liệu “Quy định kho”" in text and "công cụ “xuất bảng tồn kho FIXTURE”" in text
+    assert "agent “Chuyên viên FIXTURE”" in text and text.count("Quy định kho") == 1
+    assert "Người giữ vai trò Quản trị FIXTURE cấp được" in text and "Người dùng FIXTURE" not in text
+    assert "không tự cấp quyền" in text
+    assert not any(raw in text for raw in ("fixture-quy-dinh", "fixture_export", "fixture-agent", "fixture-admin"))
+
+
+def test_access_question_falls_back_when_nothing_is_nameable():
+    template = _fixture_template()
+    assert access_question(template, []) is None
+    assert access_question(template, ["knowledge:unknown", "file:rf_x", "source:mcp:zzz"]) is None
+    template.roles = []
+    assert "quản trị viên của tổ chức" in access_question(template, ["knowledge:fixture-quy-dinh"])
+    assert readable_title("A9") is None and readable_title("Sổ tay; dùng khi cần") == "Sổ tay"
+    assert readable_title("Sổ tay xử lý sự cố; dùng khi cần quy trình") == "Sổ tay xử lý sự cố"
+
+
+class DeniedKnowledge:
+    def __init__(self):
+        self.allowed = False
+
+    def retrieve_evidence(self, query, *, scope_ref, approved_corpora=frozenset()):
+        if self.allowed:
+            return topo.FIXTURE_KNOWLEDGE_RESULT
+        return topo.FIXTURE_KNOWLEDGE_RESULT.model_copy(update={"status": "denied", "evidence": []})
+
+
+def test_denied_corpus_wait_names_the_corpus_and_clears_after_reply():
+    asked = []
+
+    def explain(refs):
+        asked.append(list(refs))
+        return f"FIXTURE cần {', '.join(refs)}"
+
+    journal, cp = [], InMemorySaver()
+    runs, assignments = topo.FakeRunStore(journal), topo.FakeAssignmentStore(journal)
+    model = topo.FakeModel(journal, {(topo.COORDINATOR, "act"): topo.kb_act})
+    knowledge = DeniedKnowledge()
+    graphs = {topo.COORDINATOR: build_agent_graph(model=model, knowledge=knowledge, checkpointer=cp,
+                                                  access_question=explain)}
+    coordinator = Coordinator(coordinator_agent_id=topo.COORDINATOR, graphs=graphs, runs=runs, assignments=assignments)
+    run = topo.start(SimpleNamespace(coordinator=coordinator))
+    assert run.wait_reason == "access" and run.output["question"] == "FIXTURE cần knowledge:FIXTURE_corpus"
+    again = reply(coordinator, run)  # chưa đổi quyền: chờ lại cùng câu (tin thứ hai do store bỏ — xem integration)
+    assert again.wait_revision == 2 and again.output["question"] == run.output["question"]
+    knowledge.allowed = True
+    assert reply(coordinator, again).status == "succeeded"
+    assert asked == [["knowledge:FIXTURE_corpus"], ["knowledge:FIXTURE_corpus"]]
+
+
+def test_platform_context_denial_carries_the_denied_resource():
+    outcomes = iter([HumanRequestOutcome(wait_reason="access", question=ACCESS_QUESTION,
+                                         access_refs=["knowledge:FIXTURE_corpus"]), FinalOutcome(summary="Done")])
+    h = topo.make_harness(overrides={(topo.COORDINATOR, "act"): lambda _: next(outcomes)})
+    run = topo.start(h)
+    # Harness topo không gắn port câu chờ quyền: vẫn câu chung (không lộ ref).
+    assert run.output["question"] == ACCESS_QUESTION
+    assert "access_refs" not in HumanRequestOutcome(wait_reason="access").model_dump()
+
+
+def test_delegation_denied_names_the_agent_through_the_coordinator_port():
+    class Scopes:
+        def narrow(self, parent, *, target_agent_id):
+            if target_agent_id == topo.KB:
+                raise Denied("scope_denied", resource=f"agent:{target_agent_id}")
+            return parent.scope_ref
+    h = topo.make_harness(child_scopes=Scopes())
+    h.coordinator._access_question = lambda refs: f"FIXTURE thiếu {refs[0]}"
+    run = topo.start(h)
+    assert run.wait_reason == "access" and run.output["question"] == f"FIXTURE thiếu agent:{topo.KB}"

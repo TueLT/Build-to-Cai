@@ -232,7 +232,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Primary Navigation & Agent Sections (Scrollable) */}
-      <div className="flex-1 overflow-y-auto min-h-0 -mr-1 pr-1 space-y-1 no-scrollbar">
+      {/* Phản hồi #17: vùng cuộn chừa đáy (pb) và thẻ người dùng không co (flex-none) để mục cuối dưới agent không bị thẻ
+          người dùng che mất. */}
+      <div className="flex-1 overflow-y-auto min-h-0 -mr-1 pr-1 pb-3 space-y-1 no-scrollbar">
         <nav className="space-y-0.5" aria-label={t('nav.mainNav')}>
           {navItems.map((item) => {
             const isActive = currentPage === item.id;
@@ -376,7 +378,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Team / Organization info */}
-      <div className="pt-3 border-t border-[var(--border)]">
+      <div className="flex-none pt-3 border-t border-[var(--border)] bg-[var(--sidebar)]">
         <Dropdown<PersonaId>
           options={Object.values(personas).map((p) => ({
             value: p.id as PersonaId,

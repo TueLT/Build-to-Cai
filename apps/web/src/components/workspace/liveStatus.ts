@@ -5,6 +5,7 @@
  * (`GET /runs/{id}/activity`, Spec 025) + kế hoạch đã duyệt (Spec 042). Việc đang làm của lời gọi tool là
  * `activity_label` (model viết hoặc platform dựng từ tên tool + args); lượt model đang chạy là "đang suy nghĩ…".
  */
+import { useSyncExternalStore } from 'react';
 import type { TFunction } from 'i18next';
 import type { AgentThreadSummary, PlanView, RunActivityItem, RunView } from '../../api/client';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
@@ -14,9 +15,36 @@ import { descendantRuns } from './runTree';
  * mỗi phiên, không đọc lại mỗi khi mở hội thoại. */
 export const finishedActivity = new Map<string, RunActivityItem[]>();
 
+/** Dòng hoạt động mới nhất của mỗi cây run (theo `viewer:run gốc`) mà dòng lượt đã đọc: thẻ việc đã xong lấy "N bước" từ
+ * đây thay vì tự đọc lại cây (nhiều thẻ của một lượt không gọi API trùng). */
+const latestActivity = new Map<string, RunActivityItem[]>();
+const activityListeners = new Set<() => void>();
+
+export function publishActivity(key: string, items: RunActivityItem[]): void {
+  if (latestActivity.get(key) === items) return;
+  latestActivity.set(key, items);
+  activityListeners.forEach((listener) => listener());
+}
+
+function subscribeActivity(listener: () => void): () => void {
+  activityListeners.add(listener);
+  return () => { activityListeners.delete(listener); };
+}
+
+/** Dòng hoạt động đã đọc của cây run (`viewer:run gốc`); chưa có → undefined. */
+export function useSharedActivity(key: string): RunActivityItem[] | undefined {
+  return useSyncExternalStore(subscribeActivity, () => latestActivity.get(key) ?? finishedActivity.get(key));
+}
+
+/** Số bước tool (gọi tool, chạy code) của một run trong dòng hoạt động — "N bước" kiểu Claude Code. */
+export function toolSteps(items: RunActivityItem[], runId: string): number {
+  return items.filter((item) => item.run_id === runId && (item.kind === 'tool_call' || item.kind === 'sandbox_exec')).length;
+}
+
 /** Test: mỗi test bắt đầu như lần mở trang đầu tiên (bộ nhớ đệm sống theo module). */
 export function clearFinishedActivityCache(): void {
   finishedActivity.clear();
+  latestActivity.clear();
 }
 
 /** Việc của một bước đang chạy: nhãn tool, chạy code, hoặc suy nghĩ. */
@@ -78,6 +106,6 @@ export function taskLiveStatus(items: RunActivityItem[], childRunId: string, t: 
   { activity: string; steps: number } {
   const own = items.filter((item) => item.run_id === childRunId);
   const current = [...own].reverse().find((item) => item.status === 'running');
-  const steps = own.filter((item) => item.kind === 'tool_call' || item.kind === 'sandbox_exec').length;
+  const steps = toolSteps(items, childRunId);
   return { activity: current ? itemActivity(current, t) : t('timeline.actionWorking'), steps };
 }

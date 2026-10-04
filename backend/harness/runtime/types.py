@@ -528,6 +528,9 @@ class HumanRequestOutcome(_Model):
     # Spec 055 §6 (`ask_member`): principal_id của thành viên phòng được hỏi (không phải requester); None = hỏi requester.
     # Chỉ trusted adapter (protocol native) điền; không nằm trong schema output của protocol decision.
     addressee: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Review UX 04/10 (#4): resource bị từ chối (`<loại>:<id>`) khi platform (kiểm context) dừng run chờ quyền; để câu chờ
+    # quyền nêu nguồn thiếu. Chỉ trusted adapter điền; không nằm trong schema output của model.
+    access_refs: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def _approval_needs_proposal(self) -> "HumanRequestOutcome":

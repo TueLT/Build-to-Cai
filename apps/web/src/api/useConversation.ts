@@ -225,9 +225,10 @@ export function useConversation(
   const uploading = attachments.some(item => item.status === 'uploading');
 
   /** `targetAgentId`: agent đích chọn ở nơi gửi (composer Workspace); mặc định là agent đích hiện hành. `mentions`
-   * (Spec 055 §4): ref được @ (`agent:<id>`); đúng một agent → backend giao thẳng agent đó. */
+   * (Spec 055 §4): ref được @ (`agent:<id>`); đúng một agent → backend giao thẳng agent đó. `followUpAssignmentId`
+   * (wireframe phòng 04/10): nhắn tiếp trong luồng của việc đã xong — việc mới giao `targetAgentId`, tiếp nối assignment. */
   const sendMessage = useCallback(async (text: string, options?: {
-    newConversation?: boolean; targetAgentId?: string; mentions?: string[];
+    newConversation?: boolean; targetAgentId?: string; mentions?: string[]; followUpAssignmentId?: string;
   }) => {
     if (busy.current || uploading) return;
     const agentId = options?.targetAgentId || targetAgentId;
@@ -243,7 +244,8 @@ export function useConversation(
     const valid = () => current === generation.current;
     const localId = crypto.randomUUID();
     setSending(true); setError(null);
-    setOutbox(items => [...items, { localId, text, sentAt: new Date().toLocaleTimeString() }]);
+    setOutbox(items => [...items, { localId, text, sentAt: new Date().toLocaleTimeString(),
+      ...(options?.followUpAssignmentId ? { followUpAssignmentId: options.followUpAssignmentId } : {}) }]);
     try {
       // "Giao việc mới" luôn mở chat riêng: tạo conversation mới thay vì gửi vào hội thoại đang mở.
       const target = creating || conversationRef.current === null
@@ -256,9 +258,12 @@ export function useConversation(
       }
       setConversation(target);
       setTargetAgentId(target.target_agent_id);
+      const followUp = !creating && options?.followUpAssignmentId && options.targetAgentId
+        ? { target_agent_id: options.targetAgentId, follow_up_assignment_id: options.followUpAssignmentId } : null;
       const receipt = await postMessage(target.conversation_id, {
         text, target_agent_id: target.target_agent_id, ...(attachmentRefs.length ? { attachment_refs: attachmentRefs } : {}),
         ...(options?.mentions?.length ? { mentions: options.mentions } : {}),
+        ...(followUp ?? {}),
       }, { devUser });
       if (!valid()) return;
       rememberTargetAgent(devUser, target.target_agent_id);

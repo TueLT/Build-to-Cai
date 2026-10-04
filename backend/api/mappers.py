@@ -1,5 +1,6 @@
 """Đổi record persistence sang view của Spec 004; chỉ đọc field đã được authorize."""
 
+import re
 from typing import Any
 
 from api.schemas.views import (
@@ -22,17 +23,127 @@ from persistence.message_kinds import published_message_kind
 from task_services.plans import approval_plan_view
 
 
-CONVERSATION_TITLE_MAX = 80
+CONVERSATION_TITLE_MAX = 40
+TITLE_SEPARATOR = " · "
+
+# Review UX 04/10 (#17): tiêu đề dẫn bằng đối tượng + chủ đề, bỏ từ chỉ thời gian ở đầu — quy tắc chung theo tiếng Việt,
+# không theo use case. Từ chỉ thời gian/xã giao đứng đầu tin (lặp lại để bỏ hết "Sáng nay 29/09, …").
+_LEADING_NOISE = re.compile(
+    r"^(?:"
+    r"(?:sáng|trưa|chiều|tối|đêm)\s+(?:nay|qua|mai)|hôm\s+(?:nay|qua|kia)|ngày\s+(?:mai|kia)|bây\s+giờ"
+    r"|hiện\s+(?:tại|giờ|nay)|(?:tuần|tháng|năm|quý|ca)\s+(?:này|trước|sau|tới)|(?:đầu|cuối|giữa)\s+ca"
+    r"|(?:vào\s+|lúc\s+)?(?:ngày\s+)?\d{1,2}/\d{1,2}(?:/\d{2,4})?|(?:vào\s+|lúc\s+)?\d{1,2}(?::|h)\d{2}"
+    r"|cho\s+(?:tôi|mình|em)\s+(?:biết|hỏi|xem)|giúp\s+(?:tôi|mình|em)|làm\s+ơn|hãy|bạn\s+ơi|chào\s+bạn"
+    r"|@\S+|[,;:.\-–—]"
+    r")(?=\s|$|[,;:.?!])\s*",
+    re.IGNORECASE,
+)
+# Mốc ngày/giờ giữa câu: bỏ khỏi chủ đề (tiêu đề không cần mốc).
+_INNER_TIME = re.compile(r"\s*(?:(?:vào|lúc)\s+)?(?:ngày\s+)?\d{1,2}/\d{1,2}(?:/\d{2,4})?|\s*(?:(?:vào|lúc)\s+)?\d{1,2}:\d{2}",
+                         re.IGNORECASE)
+# Mã định danh (KV01, TX0361, D05…): chữ hoa + số.
+_CODE = re.compile(r"^[A-ZĐ]{1,4}\d{1,6}[A-Z]?$")
+_EDGE_PUNCT = ",;:.?!()\"'“”"
+# Từ nối/hỏi bỏ ở hai đầu chủ đề; từ nối đứng ngay trước đối tượng được bỏ cùng đối tượng.
+_LEADING_WORDS = ("bao nhiêu", "có", "của", "ở", "tại", "cho", "về", "thì", "là", "đã", "đang", "bị", "các", "những",
+                  "và", "với")
+_TRAILING_WORDS = ("như thế nào", "thế nào", "ra sao", "là gì", "bao nhiêu", "không", "chưa", "gì", "nào", "nhỉ", "vậy",
+                   "à", "ạ")
+_BEFORE_ENTITY = frozenset({"của", "ở", "tại", "cho", "về", "thuộc", "khu", "điểm"})
+
+
+def _strip_leading_noise(text: str) -> str:
+    previous = None
+    while text and text != previous:
+        previous = text
+        text = _LEADING_NOISE.sub("", text, count=1).lstrip()
+    return text
+
+
+def _word(token: str) -> str:
+    return token.strip(_EDGE_PUNCT)
+
+
+def _entity_span(tokens: list[str]) -> tuple[int, int] | None:
+    """Đối tượng của câu: cụm tên riêng (≥ 2 từ viết hoa liền nhau, hoặc 1 từ viết hoa không đứng đầu câu), không có thì
+    mã định danh đầu tiên. Trả (đầu, cuối) theo chỉ số token."""
+    def capitalized(token: str) -> bool:
+        word = _word(token)
+        return len(word) > 1 and word[0].isupper() and not _CODE.match(word) and not word.isupper()
+
+    index = 0
+    while index < len(tokens):
+        if capitalized(tokens[index]):
+            end = index + 1
+            while end < len(tokens) and capitalized(tokens[end]) and _word(tokens[end - 1]) == tokens[end - 1]:
+                end += 1
+            if end - index >= 2 or index > 0:
+                return index, end
+            index = end
+            continue
+        index += 1
+    for position, token in enumerate(tokens):
+        if _CODE.match(_word(token)):
+            return position, position + 1
+    return None
+
+
+def _trim_words(text: str) -> str:
+    changed = True
+    while changed and text:
+        changed = False
+        lowered = text.lower()
+        for word in _LEADING_WORDS:
+            if lowered.startswith(word + " "):
+                text, changed = text[len(word) + 1:].lstrip(), True
+                break
+        lowered = text.lower()
+        for word in _TRAILING_WORDS:
+            if lowered == word or lowered.endswith(" " + word):
+                text, changed = text[: len(text) - len(word)].rstrip(), True
+                break
+        stripped = text.strip(" " + _EDGE_PUNCT)
+        changed = changed or stripped != text
+        text = stripped
+    return text
+
+
+def _cut(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    head = text[: limit - 1]
+    if " " in head[limit // 2:]:
+        head = head[: head.rfind(" ")]
+    return head.rstrip(" " + _EDGE_PUNCT) + "…"
 
 
 def conversation_title(text: str | None) -> str | None:
-    """Spec 020: gộp khoảng trắng/xuống dòng, cắt tối đa 80 ký tự (thêm `…` khi bị cắt)."""
+    """Tiêu đề hội thoại từ tin nhắn đầu tiên (Spec 020; review UX 04/10 #17): gộp khoảng trắng, bỏ từ chỉ thời gian/xã
+    giao ở đầu ("Sáng nay", "29/09", "Cho tôi biết"…), dẫn bằng đối tượng + chủ đề ("Ba Đình · tỷ lệ sẵn sàng") khi tìm
+    được đối tượng (tên riêng hoặc mã), tối đa 40 ký tự (thêm `…` khi bị cắt). Không có đối tượng thì giữ câu đã bỏ phần
+    đầu; câu chỉ có từ chỉ thời gian thì giữ nguyên câu."""
     normalized = " ".join((text or "").split())
     if not normalized:
         return None
-    if len(normalized) <= CONVERSATION_TITLE_MAX:
-        return normalized
-    return normalized[: CONVERSATION_TITLE_MAX - 1].rstrip() + "…"
+    body = _strip_leading_noise(normalized) or normalized
+    tokens = body.split(" ")
+    span = _entity_span(tokens)
+    if span is None:
+        if body != normalized:  # đã bỏ phần đầu: câu còn lại bắt đầu bằng chữ hoa
+            body = body[:1].upper() + body[1:]
+        return _cut(body, CONVERSATION_TITLE_MAX)
+    start, end = span
+    entity = _word(" ".join(tokens[start:end]))
+    before = tokens[:start]
+    if before and _word(before[-1]).lower() in _BEFORE_ENTITY:
+        before = before[:-1]
+    rest = [*before, *tokens[end:]]
+    topic = _trim_words(" ".join(_INNER_TIME.sub("", " ".join(rest)).split()))
+    if topic and start > 0 and not _CODE.match(_word(tokens[0])) and not _word(tokens[0]).isupper():
+        topic = topic[:1].lower() + topic[1:]  # từ đầu câu chuyển vào giữa tiêu đề
+    if not topic:
+        return _cut(entity, CONVERSATION_TITLE_MAX)
+    return _cut(f"{entity}{TITLE_SEPARATOR}{topic}", CONVERSATION_TITLE_MAX)
 
 
 def conversation_view(row: dict[str, Any]) -> ConversationView:
@@ -76,6 +187,7 @@ def message_view(row: dict[str, Any]) -> Message:
         approver_ref=row.get("approver_ref"),
         visibility=row.get("visibility") or "room",
         withheld=bool(row.get("withheld")),
+        follow_up_assignment_id=row.get("follow_up_assignment_id"),
     )
 
 
@@ -108,6 +220,7 @@ def request_view(row: dict[str, Any]) -> RequestView:
         paused_at=row.get("paused_at"),
         approval_mode=row.get("approval_mode"),
         summarizing=bool(row.get("summarizing")),
+        follow_up_assignment_id=row.get("follow_up_assignment_id"),
     )
 
 

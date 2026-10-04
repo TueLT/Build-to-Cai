@@ -24,6 +24,11 @@ def progress_message_id(run_id: str, step_no: int) -> str:
     return f"msg:{run_id}:progress:{step_no}"
 
 
+def final_message_id(run_id: str) -> str:
+    """Kết quả cuối của run (`PgRunStore._publish_message`)."""
+    return f"msg:{run_id}:final"
+
+
 def delegation_message_id(parent_run_id: str, assignment_id: str) -> str:
     """Spec 055 §2: tin giao việc của run cha cho một assignment (chữ = objective)."""
     return f"msg:{parent_run_id}:delegation:{assignment_id}"
