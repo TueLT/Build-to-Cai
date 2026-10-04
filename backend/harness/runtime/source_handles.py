@@ -380,6 +380,12 @@ CITATION_RULE = (
     "xuất — người đọc không thấy handle. Chỉ cite handle có trong input của phần việc này."
 )
 
+# R-04 (Project Lead 04/10/2026): nguồn của câu trả lời trước trong history cite được (platform đã kiểm quyền khi dựng).
+HISTORY_CITATION_RULE = (
+    " Số liệu bạn dùng lại từ câu trả lời trước trong history thì cite handle nguồn đi kèm câu trả lời đó; câu hỏi cần "
+    "dữ liệu mới hoặc khác mốc thời gian/phạm vi thì vẫn gọi tool lấy lại."
+)
+
 
 # Spec 052 B3: hướng dẫn mềm cho report của phần việc (nhất là khi agent được giao việc) — không cắt cứng.
 REPORT_GUIDE = (

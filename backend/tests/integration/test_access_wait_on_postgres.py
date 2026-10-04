@@ -100,16 +100,17 @@ def test_leaf_access_wait_reply_retry_after_restart_and_current_wait_binding(cha
     metrics.broken = tool_raises
     assert respond(still_waiting, "reply-second").status_code == 202
     with worker() as restarted:
-        # Q5 (Project Lead 02/10/2026): lỗi tool sau reply trong lượt worker → run con `execution_failed` ngay, không
-        # retry/dead letter (bỏ Spec 044 §3 mục 8); run cha nhận kết quả `failed` và tổng hợp như thường.
-        assert restarted.resume_replied_runs()[0].status == ("failed" if tool_raises else "succeeded")
+        # R-02 (review 03/10/2026): tool raise sau reply trong lượt worker → kết quả lỗi model thấy (không còn
+        # `execution_failed`, không retry/dead letter); run con kết thúc với phần đã có, run cha tổng hợp như thường.
+        assert restarted.resume_replied_runs()[0].status == "succeeded"
         assert restarted.resume_replied_runs() == []
-    assert store.get(child_id).status == ("failed" if tool_raises else "succeeded")
+    assert store.get(child_id).status == "succeeded"
     assert store.get(root.run_id).status == "succeeded"
-    assert model.leaf_calls == (1 if tool_raises else 2) and metrics.calls == 3
+    assert model.leaf_calls == 2 and metrics.calls == 3
     if tool_raises:
-        assert store.get(child_id).failure["code"] == "execution_failed"
-        assert PgAssignmentStore(chat.engine).get(assignments[0].assignment_id).result["status"] == "failed"
+        result = PgAssignmentStore(chat.engine).get(assignments[0].assignment_id).result
+        assert result["status"] == "succeeded" and result["metrics_results"][0]["status"] == "error"
+        assert "SECRET" not in str(result)
         assert respond(still_waiting, "reply-after-failure").status_code == 409
     with chat.engine.connect() as conn:
         assert conn.execute(select(turn_requests.c.status).where(

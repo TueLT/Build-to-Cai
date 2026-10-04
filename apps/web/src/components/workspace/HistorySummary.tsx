@@ -35,8 +35,9 @@ export function summaryMarkerPositions(entries: TimelineEntry[],
     let key: string | undefined;
     for (const entry of entries) {
       // Spec 055 §3: dòng việc/tin giữa agent của các lượt đã tóm cũng đứng trước mốc.
+      // Câu tiến độ của agent gốc nằm trong dòng tóm tắt của đoạn (khối hoạt động): mốc theo câu mới nhất của nó.
       const message = entry.kind === 'message' || entry.kind === 'plan' || entry.kind === 'task' || entry.kind === 'dialogue'
-        ? entry.message : undefined;
+        ? entry.message : entry.kind === 'activity' ? entry.notes[entry.notes.length - 1] : undefined;
       if (message && message.sequence <= summary.covers_through_sequence) key = entry.key;
     }
     if (key) positions.set(key, [...(positions.get(key) ?? []), summary]);

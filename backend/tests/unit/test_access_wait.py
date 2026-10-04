@@ -127,7 +127,9 @@ def test_effect_access_retry_uses_original_approved_effect_without_model_call():
     assert len(effect.committed) == 1
 
 
-def test_access_reply_tool_exception_finishes_child_and_delivers_failure_once():
+def test_access_reply_tool_exception_becomes_tool_error_and_child_finishes_once():
+    """R-02: exception của tool khi resume sau reply là kết quả lỗi model thấy (không còn `execution_failed`); con kết
+    thúc với phần đã có và kết quả giao cha đúng một lần."""
     coordinator, parent, runs, assignments, _, metrics, model = leaf_harness()
     assignment = next(a for a in assignments.list_for_parent(parent.run_id) if a.target_agent_id == topo.SHAREPOINT)
     waiting = runs.get(assignment.child_run_id)
@@ -136,12 +138,12 @@ def test_access_reply_tool_exception_finishes_child_and_delivers_failure_once():
         calls.append(1)
         raise RuntimeError("SECRET connector exception")
     metrics.read_metrics = broken_tool
-    failed = reply(coordinator, waiting)
-    assert failed.status == "failed" and failed.wait_id is None and failed.wait_reason is None
-    assert failed.failure["code"] == "execution_failed"
-    assert "SECRET" not in str(failed.failure)
+    done = reply(coordinator, waiting)
+    assert done.status == "succeeded" and done.wait_id is None and done.wait_reason is None
     recorded = assignments.get(assignment.assignment_id).result
-    assert recorded["status"] == "failed" and recorded["failure"]["code"] == "execution_failed"
+    assert recorded["status"] == "succeeded"
+    (error,) = recorded["metrics_results"]
+    assert error["status"] == "error" and "SECRET" not in str(recorded)
     assert runs.get(parent.run_id).status != "waiting_children"
     with pytest.raises(InvalidRunState):
         reply(coordinator, waiting)

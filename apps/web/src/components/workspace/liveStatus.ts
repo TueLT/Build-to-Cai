@@ -1,7 +1,7 @@
 /**
- * Trạng thái sống của khối hoạt động (Spec 054 §3): dòng thu gọn = mục đang chạy sâu nhất ("Bước 2/4 · A03: gọi
- * export_rows …"); Spec 055 §3: mỗi việc giao có dòng phụ sống "⎿ đang chạy · <tool> · N bước" ở dòng việc của nó
- * (`taskLiveStatus`), không còn liệt kê trong khối. Nguồn: dòng hoạt động của cây run
+ * Trạng thái sống (Spec 054 §3): dòng tóm tắt lượt của agent gốc chỉ nói về chính nó ("Bước 2/4 · <câu tiến độ mới
+ * nhất> · N bước" — U-05, không lặp trạng thái của agent con); Spec 055 §3: mỗi việc giao có dòng phụ sống
+ * "⎿ đang chạy · <tool> · N bước" ở dòng việc của nó (`taskLiveStatus`). Nguồn: dòng hoạt động của cây run
  * (`GET /runs/{id}/activity`, Spec 025) + kế hoạch đã duyệt (Spec 042). Việc đang làm của lời gọi tool là
  * `activity_label` (model viết hoặc platform dựng từ tên tool + args); lượt model đang chạy là "đang suy nghĩ…".
  */
@@ -9,6 +9,15 @@ import type { TFunction } from 'i18next';
 import type { AgentThreadSummary, PlanView, RunActivityItem, RunView } from '../../api/client';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
 import { descendantRuns } from './runTree';
+
+/** Dòng hoạt động của run gốc đã kết thúc (không đổi nữa), theo `viewer:run`: dòng tóm tắt "Xong · N bước" đọc một lần
+ * mỗi phiên, không đọc lại mỗi khi mở hội thoại. */
+export const finishedActivity = new Map<string, RunActivityItem[]>();
+
+/** Test: mỗi test bắt đầu như lần mở trang đầu tiên (bộ nhớ đệm sống theo module). */
+export function clearFinishedActivityCache(): void {
+  finishedActivity.clear();
+}
 
 /** Việc của một bước đang chạy: nhãn tool, chạy code, hoặc suy nghĩ. */
 export function itemActivity(item: RunActivityItem, t: TFunction): string {
@@ -62,15 +71,6 @@ export function planStepLabel(plan: PlanView | null, threads: AgentThreadSummary
   return active ? t('activity.stepOf', { current: active.number, total: steps.length }) : null;
 }
 
-/** Dòng thu gọn khi cây đang chạy: "[Bước n/N · ]{tên}: {việc}"; null khi chưa biết gì (giữ tiêu đề cũ). */
-export function liveStatusLine(items: RunActivityItem[], root: RunView, runs: Record<string, RunView>,
-  plan: PlanView | null, threads: AgentThreadSummary[], name: (ref: string) => string, t: TFunction): string | null {
-  const item = deepestRunning(items, root, runs);
-  if (!item) return null;
-  const line = t('activity.childLine', { name: name(item.agent_ref), activity: itemActivity(item, t) });
-  const step = planStepLabel(plan, threads, item.run_id, runs, t);
-  return step ? `${step} · ${line}` : line;
-}
 
 /** Spec 055 §3: trạng thái sống của một việc giao cho dòng phụ "⎿ đang chạy · <tool hiện tại> · N bước": việc của bước
  * đang chạy gần nhất của run con và số bước tool (gọi tool, chạy code) run con đã làm. */

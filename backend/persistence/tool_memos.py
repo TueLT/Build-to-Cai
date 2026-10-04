@@ -7,13 +7,13 @@ thể cùng gọi server (không single-flight); dòng đầu tiên thắng (`ON
 (`purge_finished_memos`, job của worker leader). Quyền không lưu ở đây: gateway kiểm lại trước khi tra memo.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import Engine, delete, select, text
 from sqlalchemy.dialects.postgresql import insert
 
-from persistence.schema import runs, tool_call_memos
+from persistence.schema import run_files, runs, tool_call_memos
 
 TERMINAL_RUN_STATUSES = ("succeeded", "failed", "cancelled")
 _ROOT_OF = text(
@@ -36,6 +36,10 @@ class Memo:
     data_version: str
     result: dict[str, Any]
     file_id: str | None
+    # R-03 (`candidates`): khóa memo và file gốc (cột, meta) để gateway xét file có phủ lời gọi mới không.
+    memo_key: str = ""
+    columns: tuple[str, ...] = ()
+    meta: dict[str, Any] | None = field(default=None, compare=False)
 
 
 class PgToolMemos:
@@ -56,6 +60,19 @@ class PgToolMemos:
         if row is None:
             return None
         return Memo(call_id=row.call_id, data_version=row.data_version, result=dict(row.result), file_id=row.file_id)
+
+    def candidates(self, run_id: str, tool_id: str) -> list[Memo]:
+        """R-03: memo `result: file` của cùng tool trong cây run (request) — gateway xét file nào phủ lời gọi mới."""
+        with self._engine.connect() as conn:
+            root = self._root(conn, run_id)
+            if root is None:
+                return []
+            rows = conn.execute(select(tool_call_memos, run_files.c.columns, run_files.c.meta).join(
+                run_files, run_files.c.file_id == tool_call_memos.c.file_id).where(
+                tool_call_memos.c.org_id == root.org_id, tool_call_memos.c.root_run_id == root.run_id,
+                tool_call_memos.c.tool_id == tool_id).order_by(tool_call_memos.c.created_at)).all()
+        return [Memo(call_id=row.call_id, data_version=row.data_version, result=dict(row.result), file_id=row.file_id,
+                     memo_key=row.memo_key, columns=tuple(row.columns or ()), meta=row.meta) for row in rows]
 
     def store(self, run_id: str, memo_key: str, *, tool_id: str, call_id: str, data_version: str,
               result: dict[str, Any], file_id: str | None) -> None:

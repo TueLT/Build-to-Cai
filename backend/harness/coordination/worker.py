@@ -21,7 +21,9 @@ tới điểm ổn định (run gốc chờ human/children hoặc kết thúc) t
   run. Theo durable execution của LangGraph:
   https://docs.langchain.com/oss/python/langgraph/durable-execution
 - Hết `max_attempts` lượt liên tiếp → dead letter: request và run `failed` (`attempts_exhausted`),
-  audit, notification cho requester, slot conversation được giải phóng. Run bị đóng mà không resume
+  audit, notification cho requester, slot conversation được giải phóng. R-02: cây đã có kết quả con xong (hoặc report
+  của run gốc) → run gốc `succeeded` với kết quả một phần do platform lập, request `finished` (không mất phần đã có).
+  Run bị đóng mà không resume
   (dead letter, proposal hết hạn, graph ngừng dùng, thiếu cấu hình) có effect tool còn `executing` →
   effect `unconfirmed`, không gọi lại.
 - Proposal hết hạn (`CAI_APPROVAL_TTL_HOURS`): run chờ duyệt không chờ mãi — `expire_approvals` đóng cả
@@ -330,9 +332,27 @@ class Worker:
                          reason=RESUME_FROM_CHECKPOINT)
 
     def _dead_letter_locked(self, conn: Connection, row: Any, roots: list[dict[str, Any]]) -> Processed:
-        """Hết lượt xử lý: request + run failed, audit, notification cho requester, giải phóng slot."""
+        """Hết lượt xử lý: request + run failed, audit, notification cho requester, giải phóng slot.
+
+        R-02 (review 03/10/2026): cây đã có kết quả con xong (hoặc report của run gốc) → không bỏ phần đã có: run con chưa
+        xong `failed` (`attempts_exhausted`), run gốc `succeeded` với kết quả một phần do platform lập
+        (`Coordinator.partial_answer`, tin trong hội thoại), request `finished`, audit `worker.request_partial`."""
+        partial = self._partial_answers(roots, row.attempts)
         self._close_runs(roots, ATTEMPTS_EXHAUSTED, platform_message(
-            "request.attempts_exhausted", attempts=str(row.attempts)))
+            "request.attempts_exhausted", attempts=str(row.attempts)), keep=set(partial))
+        if partial:
+            store = PgRunStore(self._engine)
+            for run_id, output in partial.items():
+                store.update(run_id, expected_status=set(IN_FLIGHT_RUN_STATUSES | WAITING_RUN_STATUSES),
+                             status="succeeded", wait_reason=None, wait_id=None, wait_revision=None, proposal=None,
+                             output=output, failure=None)
+            TurnQueue.finish_locked(conn, row.request_id)
+            append_audit(conn, org_id=row.org_id, actor_id=row.requester_id, event="worker.request_partial",
+                         resource_type="request", resource_id=row.request_id, decision="partial",
+                         run_id=row.run_id, agent_id=row.target_agent_id, reason_code=ATTEMPTS_EXHAUSTED)
+            logger.error("request %s hết %s lượt thử; kết thúc với kết quả một phần", row.request_id, row.attempts)
+            return Processed(request_id=row.request_id, run_id=row.run_id, status="succeeded",
+                             reason=ATTEMPTS_EXHAUSTED)
         TurnQueue.fail_locked(conn, row.request_id, ATTEMPTS_EXHAUSTED)
         conn.execute(update(routine_occurrences).where(routine_occurrences.c.org_id == row.org_id,
             routine_occurrences.c.request_id == row.request_id).values(status="failed"))
@@ -352,8 +372,28 @@ class Worker:
         logger.error("request %s dead letter sau %s lượt", row.request_id, row.attempts)
         return Processed(request_id=row.request_id, run_id=row.run_id, status="failed", reason=ATTEMPTS_EXHAUSTED)
 
-    def _close_runs(self, roots: list[dict[str, Any]], code: str, message: str) -> None:
-        """Đóng mọi run chưa kết thúc trong cây của các run gốc (con trước, cha sau).
+    def _partial_answers(self, roots: list[dict[str, Any]], attempts: int) -> dict[str, dict[str, Any]]:
+        """Run gốc chưa kết thúc → output kết quả một phần (R-02); thiếu coordinator/cấu hình hoặc lỗi đọc → bỏ qua run
+        đó (dead letter như cũ)."""
+        note = platform_message("request.partial_after_failures", attempts=str(attempts))
+        outputs: dict[str, dict[str, Any]] = {}
+        for root in roots:
+            if root["status"] in TERMINAL_RUN_STATUSES:
+                continue
+            try:
+                build = getattr(self._owner_for_run(root["run_id"]), "partial_answer", None)
+                output = build(root["run_id"], note) if build is not None else None
+            except Exception:  # noqa: BLE001 — không lập được kết quả một phần: dead letter như cũ
+                logger.exception("không lập được kết quả một phần cho run %s", root["run_id"])
+                output = None
+            if output:
+                outputs[root["run_id"]] = output
+        return outputs
+
+    def _close_runs(self, roots: list[dict[str, Any]], code: str, message: str, *,
+                    keep: set[str] = frozenset()) -> None:
+        """Đóng mọi run chưa kết thúc trong cây của các run gốc (con trước, cha sau); run trong `keep` (run gốc kết thúc
+        bằng kết quả một phần, R-02) không bị đóng ở đây.
 
         Run bị đóng không resume nữa: effect tool của cây còn `executing` (lượt bị cắt giữa lời gọi) thành
         `unconfirmed` để con người đối soát, không gọi lại (C-1)."""
@@ -361,7 +401,7 @@ class Worker:
         for root in roots:
             tree = self._run_tree(root["run_id"])
             for run in reversed(tree):
-                if run["status"] in TERMINAL_RUN_STATUSES:
+                if run["status"] in TERMINAL_RUN_STATUSES or run["run_id"] in keep:
                     continue
                 store.update(run["run_id"], expected_status=set(IN_FLIGHT_RUN_STATUSES | WAITING_RUN_STATUSES),
                              status="failed", wait_reason=None, wait_id=None, wait_revision=None,

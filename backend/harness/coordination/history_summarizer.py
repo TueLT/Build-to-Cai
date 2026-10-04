@@ -23,6 +23,7 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field
 
 from harness.runtime.provider_errors import ProviderTurn, TransientPolicy, run_attempts
+from harness.runtime.rate_limit import RateLimiter, limited_call, request_tokens
 from harness.runtime.source_handles import HANDLE_PREFIX, handle_number, source_key
 from persistence.conversation_summaries import HistoryTurn
 
@@ -178,10 +179,12 @@ class OpenAIHistorySummarizer:
     """Gọi model của mục `model-history-summarizer` qua Responses API (structured output `_SummaryOutput`).
 
     `client` là client OpenAI của worker (đã bọc tracing, `max_retries=0`); retry lỗi tạm thời trong lượt theo
-    `policy` (Spec 051 §2). `reasoning_effort` của mục catalog gửi nếu khai (model từ chối thì gọi lại không có, AB-19)."""
+    `policy` (Spec 051 §2). `reasoning_effort` của mục catalog gửi nếu khai (model từ chối thì gọi lại không có, AB-19).
+    `limiter` (R-05): bucket TPM dùng chung — mỗi lần thử đặt chỗ như lượt model (cùng model với agent)."""
 
     def __init__(self, client: Any, binding: Any, *, max_output_tokens: int, request_timeout_seconds: float,
-                 policy: TransientPolicy | None = None, turn: Callable[[], ProviderTurn] = ProviderTurn) -> None:
+                 policy: TransientPolicy | None = None, turn: Callable[[], ProviderTurn] = ProviderTurn,
+                 limiter: RateLimiter | None = None) -> None:
         self._client = client
         self._binding = binding
         self._max_output_tokens = max_output_tokens
@@ -189,6 +192,7 @@ class OpenAIHistorySummarizer:
         self._policy = policy or TransientPolicy()
         self._turn = turn
         self._no_effort = False
+        self._limiter = limiter
 
     def summarize(self, request: SummaryInput) -> SummaryResult:
         model = self._binding.model
@@ -201,7 +205,7 @@ class OpenAIHistorySummarizer:
         if effort and not self._no_effort:
             call["reasoning"] = {"effort": effort}
 
-        def attempt(_: int) -> Any:
+        def parse() -> Any:
             try:
                 return self._client.responses.parse(**call)
             except Exception as exc:
@@ -211,8 +215,11 @@ class OpenAIHistorySummarizer:
                 call.pop("reasoning")
                 return self._client.responses.parse(**call)
 
+        turn = self._turn()
         try:
-            response = run_attempts(attempt, self._policy, self._turn(), what="history_summary")
+            response = run_attempts(lambda _: limited_call(self._limiter, model, request_tokens(call), parse,
+                                                           policy=self._policy, turn=turn),
+                                    self._policy, turn, what="history_summary")
         except Exception as exc:
             from harness.runtime.provider_errors import ProviderUnavailable, classify
             if isinstance(exc, ProviderUnavailable):

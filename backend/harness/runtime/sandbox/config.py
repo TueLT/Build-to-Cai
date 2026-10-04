@@ -4,7 +4,8 @@
   `CAI_ENV=local`, tắt ở môi trường khác. `off` thì Template bind `code_sandbox` bị từ chối lúc seed/lưu
   (`template.validate`), không lặng lẽ bỏ qua.
 - `CAI_SANDBOX_MAX_FILE_BYTES`: trần byte của một file của run (kết quả tool `result: file`, file sandbox sinh ra).
-- `CAI_SANDBOX_MAX_FILES_PER_RUN`: số file tối đa của một cây run (mọi file của các run trong cây).
+- `CAI_SANDBOX_MAX_FILES_PER_RUN`: số file tối đa **một run** (một agent trong cây) được tạo (R-03, 04/10/2026; trước đó
+  tính cho cả cây). Cả cây run (một request) còn chặn ở `MAX_FILES_PER_TREE`, trần cứng của platform không đổi bằng env.
 - `CAI_SANDBOX_FILE_RETENTION_HOURS`: giữ file đã upload lên provider bao nhiêu giờ sau khi cây run kết thúc
   (0 = xóa ngay ở lượt dọn kế tiếp của worker).
 
@@ -30,6 +31,8 @@ DEFAULT_MAX_FILE_BYTES = 5_000_000
 MAX_FILE_BYTES_CEILING = 50_000_000
 DEFAULT_MAX_FILES = 20
 MAX_FILES_CEILING = 100
+# R-03: trần số file của cả cây run (mọi agent của một request) — chặn tổng dung lượng khi nhiều agent cùng export.
+MAX_FILES_PER_TREE = 100
 DEFAULT_RETENTION_HOURS = 0
 # File trên provider có hạn cứng 30 ngày (lưới an toàn khi job dọn lỗi), nên giữ lâu hơn không có nghĩa.
 MAX_RETENTION_HOURS = 720

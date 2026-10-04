@@ -24,6 +24,9 @@ from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from harness.runtime.provider_errors import ProviderTurn, TransientPolicy, current_turn
+from harness.runtime.rate_limit import RateLimiter, limited_call, request_tokens
+
 logger = logging.getLogger("cai.approval_classifier")
 
 # Mục trong `configs/models.json` (model catalog của platform, không theo Template).
@@ -219,14 +222,18 @@ class OpenAIApprovalClassifier:
 
     `client` là client OpenAI của worker (đã bọc tracing), `binding` là mục catalog (`ModelBinding`): model và
     `reasoning_effort` của chính mục đó (Spec 054 §8). Lỗi provider/output sai dạng → `none` (không có kết luận), không
-    raise: effect về người duyệt."""
+    raise: effect về người duyệt. `limiter` (R-05): bucket TPM dùng chung — model của bộ duyệt cũng là model agent dùng,
+    nên đặt chỗ như lượt model (chờ tối đa theo `policy`, quá thì không có kết luận)."""
 
-    def __init__(self, client: Any, binding: Any, *, max_output_tokens: int, request_timeout_seconds: float) -> None:
+    def __init__(self, client: Any, binding: Any, *, max_output_tokens: int, request_timeout_seconds: float,
+                 limiter: RateLimiter | None = None, policy: TransientPolicy | None = None) -> None:
         self._client = client
         self._binding = binding
         self._max_output_tokens = max_output_tokens
         self._timeout = request_timeout_seconds
         self._no_effort = False
+        self._limiter = limiter
+        self._policy = policy or TransientPolicy()
 
     def classify(self, request: ClassifierInput) -> ClassifierResult:
         model = self._binding.model
@@ -237,15 +244,19 @@ class OpenAIApprovalClassifier:
         effort = getattr(self._binding, "reasoning_effort", None)
         if effort and not self._no_effort:
             call["reasoning"] = {"effort": effort}
-        try:
+        def parse() -> Any:
             try:
-                response = self._client.responses.parse(**call)
+                return self._client.responses.parse(**call)
             except Exception as exc:
                 if "reasoning" not in call or "reasoning" not in str(exc).lower():
                     raise
                 self._no_effort = True  # model không nhận reasoning.effort: gọi lại không có tham số (AB-19)
                 call.pop("reasoning")
-                response = self._client.responses.parse(**call)
+                return self._client.responses.parse(**call)
+
+        try:
+            response = limited_call(self._limiter, model, request_tokens(call), parse, policy=self._policy,
+                                    turn=ProviderTurn(priority=current_turn().priority))
         except Exception as exc:  # noqa: BLE001 — không có kết luận thì effect về người duyệt
             logger.warning("bộ duyệt tự động lỗi (%s); effect về người duyệt", type(exc).__name__)
             return ClassifierResult(verdict="none", reason="Bộ duyệt tự động không trả lời được; cần bạn duyệt.",

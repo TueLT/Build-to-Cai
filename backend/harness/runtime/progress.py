@@ -120,6 +120,15 @@ def _arg_text(value: Any) -> str:
     return _json(value)
 
 
+_OPAQUE_ID = re.compile(r"[A-Za-z0-9_\-]{20,}[?#]?[A-Za-z0-9_\-=&]*")
+
+
+def _opaque_id(value: Any) -> bool:
+    """Đối số chỉ là ID máy (vd ID file Drive dài, không khoảng trắng): người dùng không đọc được, không đưa vào nhãn
+    (retest 04/10: "gọi sheets_outline 1mvag9iJ…")."""
+    return isinstance(value, str) and " " not in value.strip() and bool(_OPAQUE_ID.fullmatch(value.strip()))
+
+
 def tool_activity_label(outcome: Mapping[str, Any]) -> str:
     """Nhãn của lời gọi tool cho dòng "{tên}: {việc đang làm}": tên tool (bỏ tiền tố connector) + phần chính của args.
     Chỉ args model gửi, không có kết quả tool."""
@@ -127,7 +136,8 @@ def tool_activity_label(outcome: Mapping[str, Any]) -> str:
         tool_id = str(outcome.get("tool_id") or "")
         name = tool_id.rsplit(".", 1)[-1] or tool_id
         args = outcome.get("args") or {}
-        values = [_arg_text(value) for value in args.values() if value not in (None, "", [], {})][:2]
+        values = [_arg_text(value) for value in args.values()
+                  if value not in (None, "", [], {}) and not _opaque_id(value)][:2]
         detail = truncate(" · ".join(values), _ARG_CHARS) if values else ""
         return truncate(platform_message("progress.tool_connector", tool=name, detail=detail).strip(),
                         ACTIVITY_LABEL_CHARS)

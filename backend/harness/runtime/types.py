@@ -110,7 +110,9 @@ class ToolCallError(_Model):
                   # Spec 032: binding `account: user` thiếu subject (run không tra được initiator).
                   "subject_missing",
                   # Spec 039: phạm vi tài nguyên hiệu lực rỗng / thiếu khi connector bắt buộc (không gọi server).
-                  "scope_denied", "scope_required"]
+                  "scope_denied", "scope_required",
+                  # R-02 (review 03/10/2026): tool raise exception ngoài dự kiến; graph đổi thành kết quả lỗi model thấy.
+                  "internal_error"]
     message: str
 
 
@@ -992,6 +994,12 @@ class ChildResult(_Model):
     # Spec 052 B3: file của cây con (export, file sandbox sinh ra, file tái dùng) kèm lời gọi và mốc — thay stub kết quả tool
     # chưa cite trong view của run cha. Rỗng với kết quả con ghi trước spec, human task.
     artifacts: list[ArtifactRef] = []
+    # Spec 055 §4 (retest 04/10): chỉ dẫn requester gửi riêng cho run con trong lúc nó làm (Điều hướng). Cha cần biết để
+    # giữ phần requester đã yêu cầu trong câu trả lời cuối. Rỗng = không có chỉ dẫn / kết quả ghi trước thay đổi.
+    requester_guidance: list[str] = []
+    # R-04 (Project Lead 04/10/2026): nguồn từ history (việc trước của con trong hội thoại) mà con đã cite, kèm SourceRef
+    # đầy đủ — cha cite lại được và message giữ lineage. Rỗng = con không cite nguồn history / kết quả ghi trước thay đổi.
+    history_sources: list[SourceRef] = []
 
 
 class HistoryMessage(_Model):

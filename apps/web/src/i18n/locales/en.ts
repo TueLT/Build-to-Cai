@@ -1027,6 +1027,8 @@ export const en: Translations = {
     ask: {
       asks: 'asks {{name}}',
       asksApproval: 'asks {{name}} to approve',
+      // Room: "@<person> approval needed" (mention in the approver's colour).
+      approvalMention: 'approval needed',
       needAnswer: 'Needs your answer',
       needApproval: 'Needs your approval',
       waitingAnswer: 'Waiting for {{name}} to answer',
@@ -1144,10 +1146,6 @@ export const en: Translations = {
   activity: {
     region: 'Activity of {{name}}',
     progress: ' · {{done}}/{{total}} done',
-    queued: '{{name}} is receiving the request…',
-    coordinated: 'Coordinated {{total}} tasks',
-    done: '{{name}} finished',
-    failed: 'Work failed{{progress}}',
     cancelled: 'Cancelled{{progress}}',
     waitApproval: 'Waiting for your approval{{progress}}',
     waitInput: '{{name}} needs more information{{progress}}',
@@ -1156,20 +1154,21 @@ export const en: Translations = {
     // Spec 051: the run is waiting for the model provider; fixed string, the retry time is a separate element.
     providerDown: 'API status: down',
     providerRetryAt: 'retry at {{time}}',
-    coordinating: '{{name}} is coordinating {{total}} tasks{{progress}}',
-    working: '{{name}} is working…',
-    workingWith: '{{name}} is working with {{count}} agents',
-    workedWith: '{{name}} worked with {{count}} agents',
     progressShort: '{{done}}/{{total}} tasks done',
     readOnly: 'View only: agents talking to each other. Anything that needs you is in the chat below.',
     openApproval: 'Open approval',
-    // Spec 054 §3: collapsed line = deepest running item; one line per running child agent.
+    // Spec 054 §3: plan step in progress; sub-line of a task line when the child run delegates further.
     stepOf: 'Step {{current}}/{{total}}',
-    childLine: '{{name}}: {{activity}}',
     childDelegating: 'delegating further',
     runningNow: 'Running now',
-    // Spec 054 §3c: block of a finished segment (before the user's instruction).
-    segmentEnded: '{{name}} worked up to here',
+    // One summary line per turn (Claude Code style): "● <agent> · <latest progress note> · N steps", agent name first.
+    // Spec 054 §3c: turn of a finished segment (before the user's instruction).
+    segmentEndedShort: 'worked up to here',
+    workingShort: 'working…',
+    queuedShort: 'receiving the request…',
+    waitInputShort: 'needs more information',
+    waitAccessShort: 'waiting for access',
+    notes: 'Progress notes from {{name}}',
   },
   timeline: {
     region: 'Progress of {{name}}',
@@ -1441,6 +1440,7 @@ export const en: Translations = {
     dialogueHead: '{{from}} → @{{to}}',
     dialogueRegion: '{{from}} to {{to}}',
     running: 'running',
+    steps_one: '{{count}} step',
     steps: '{{count}} steps',
     done: 'Done',
     partial: 'Partly done',
@@ -1451,7 +1451,8 @@ export const en: Translations = {
       answer_child: 'answers',
       guidance: 'steers',
     },
-    for: 'for {{name}}',
+    // Project Lead feedback: requester colour rail replaces the "for <person>" chip; accessible label of the rail.
+    requestOf: 'Request from {{name}}',
     workingFor: 'Working for {{names}}',
     filter: 'Filter by person',
     everyone: 'Everyone',

@@ -17,7 +17,7 @@ from sqlalchemy import Engine, delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from harness.runtime.provider_errors import RateHeaders
-from harness.runtime.rate_limit import WAITER_TTL_SECONDS, Reservation, refill, wait_for
+from harness.runtime.rate_limit import WAITER_TTL_SECONDS, Reservation, log_overadmission, refill, wait_for
 from persistence.schema import model_rate_buckets, model_rate_waiters
 
 logger = logging.getLogger("cai.rate_limit")
@@ -97,6 +97,8 @@ class PgModelRateLimiter:
                 conn.execute(delete(model_rate_waiters).where(
                     model_rate_waiters.c.key_id == self._key, model_rate_waiters.c.model == model,
                     model_rate_waiters.c.holder == holder))
+                logger.debug("bucket TPM %s: cấp %d token cho %s (mức %.0f → %.0f, người chờ phía trước %.0f)", model,
+                             cost, holder, level, float(granted.available), ahead)
                 return Reservation(model=model, tokens=cost)
             # Ghi/gia hạn nhu cầu; người chờ cũ giữ `seq` (thứ tự đến), người chờ đã hết hạn nhận `seq` mới.
             expires = now + timedelta(seconds=WAITER_TTL_SECONDS)
@@ -142,6 +144,8 @@ class PgModelRateLimiter:
                 return
             level = float(capacity) if row.capacity is None else self._level(row, now)
             if headers.remaining_tokens is not None:
+                if row.capacity is not None:  # vừa học trần thì chưa có sổ để so
+                    log_overadmission(model, level, headers.remaining_tokens)
                 level = min(level, float(headers.remaining_tokens))  # không coi còn nhiều hơn provider báo
             conn.execute(update(model_rate_buckets).where(
                 model_rate_buckets.c.key_id == self._key, model_rate_buckets.c.model == model,

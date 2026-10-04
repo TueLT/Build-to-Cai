@@ -1032,6 +1032,8 @@ export const vi = {
     ask: {
       asks: 'hỏi {{name}}',
       asksApproval: 'xin {{name}} duyệt',
+      // Phòng: "@<Người> cần duyệt" (@nhắc theo màu của người duyệt).
+      approvalMention: 'cần duyệt',
       needAnswer: 'Cần bạn trả lời',
       needApproval: 'Cần bạn duyệt',
       waitingAnswer: 'Đang chờ {{name}} trả lời',
@@ -1149,10 +1151,6 @@ export const vi = {
   activity: {
     region: 'Hoạt động của {{name}}',
     progress: ' · {{done}}/{{total}} xong',
-    queued: '{{name}} đang nhận yêu cầu…',
-    coordinated: 'Đã điều phối {{total}} việc',
-    done: '{{name}} đã xử lý xong',
-    failed: 'Công việc thất bại{{progress}}',
     cancelled: 'Đã hủy{{progress}}',
     waitApproval: 'Chờ bạn duyệt đề xuất{{progress}}',
     waitInput: '{{name}} cần thêm thông tin{{progress}}',
@@ -1161,20 +1159,21 @@ export const vi = {
     // Spec 051: run chờ provider model; chuỗi cố định, không dịch. Giờ thử lại là phần tử riêng.
     providerDown: 'API status: down',
     providerRetryAt: 'thử lại lúc {{time}}',
-    coordinating: '{{name}} đang điều phối {{total}} việc{{progress}}',
-    working: '{{name}} đang xử lý…',
-    workingWith: '{{name}} đang làm việc với {{count}} agent',
-    workedWith: '{{name}} đã làm việc với {{count}} agent',
     progressShort: '{{done}}/{{total}} việc xong',
     readOnly: 'Chỉ xem: các agent trao đổi với nhau. Việc cần bạn nằm trong luồng chat bên dưới.',
     openApproval: 'Mở phiếu duyệt',
-    // Spec 054 §3: dòng thu gọn = mục đang chạy sâu nhất; mỗi agent con đang chạy một dòng.
+    // Spec 054 §3: bước kế hoạch đang làm; dòng phụ của dòng việc khi run con giao tiếp.
     stepOf: 'Bước {{current}}/{{total}}',
-    childLine: '{{name}}: {{activity}}',
     childDelegating: 'đang giao việc tiếp',
     runningNow: 'Đang chạy',
-    // Spec 054 §3c: khối của đoạn đã kết thúc (trước chỉ dẫn của người dùng).
-    segmentEnded: '{{name}} đã làm đến đây',
+    // Dòng tóm tắt một lượt (kiểu Claude Code): "● <agent> · <câu tiến độ mới nhất> · N bước", tên agent đứng trước.
+    // Spec 054 §3c: lượt của đoạn đã kết thúc (trước chỉ dẫn của người dùng).
+    segmentEndedShort: 'đã làm đến đây',
+    workingShort: 'đang xử lý…',
+    queuedShort: 'đang nhận yêu cầu…',
+    waitInputShort: 'cần thêm thông tin',
+    waitAccessShort: 'đang chờ cấp quyền',
+    notes: 'Các câu tiến độ của {{name}}',
   },
   timeline: {
     region: 'Tiến trình của {{name}}',
@@ -1446,6 +1445,7 @@ export const vi = {
     dialogueHead: '{{from}} → @{{to}}',
     dialogueRegion: '{{from}} gửi {{to}}',
     running: 'đang chạy',
+    steps_one: '{{count}} bước',
     steps: '{{count}} bước',
     done: 'Xong',
     partial: 'Xong một phần',
@@ -1456,7 +1456,8 @@ export const vi = {
       answer_child: 'trả lời',
       guidance: 'điều hướng',
     },
-    for: 'cho {{name}}',
+    // Phản hồi Project Lead: viền màu requester thay chip "cho <Người>"; nhãn trợ năng của viền.
+    requestOf: 'Yêu cầu của {{name}}',
     workingFor: 'Đang làm cho {{names}}',
     filter: 'Lọc theo người',
     everyone: 'Mọi người',

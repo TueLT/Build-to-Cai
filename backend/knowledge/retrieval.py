@@ -169,13 +169,20 @@ def parse_scores(output: _RerankOutput | None, count: int) -> dict[int, int]:
 
 
 class OpenAIReranker:
-    """Chấm passage bằng một lời gọi Responses API (`responses.parse`, structured output) như `OpenAIModelPort`."""
+    """Chấm passage bằng một lời gọi Responses API (`responses.parse`, structured output) như `OpenAIModelPort`.
 
-    def __init__(self, client: Any, *, model: str, timeout_seconds: float) -> None:
+    `limiter` (R-05): bucket TPM dùng chung của worker — rerank cùng model với agent thì cùng trần token/phút của provider,
+    nên đặt chỗ như lượt model; chờ chỗ tối đa `timeout_seconds`, quá thì không rerank (thứ tự RRF). `policy`: tiêm cho
+    test (sleep/thời gian chờ)."""
+
+    def __init__(self, client: Any, *, model: str, timeout_seconds: float, limiter: Any = None,
+                 policy: Any = None) -> None:
         self._client = client
         self._model = model
         self._timeout = timeout_seconds
         self._reasoning = True  # model từ chối tham số `reasoning` thì bỏ từ lần sau
+        self._limiter = limiter
+        self._policy = policy
 
     def _request(self, query: str, passages: Sequence[Passage]) -> dict[str, Any]:
         request: dict[str, Any] = dict(model=self._model, instructions=RERANK_INSTRUCTIONS,
@@ -189,20 +196,31 @@ class OpenAIReranker:
         from openai import BadRequestError
 
         from harness.runtime.budget import report_usage
+        from harness.runtime.provider_errors import ProviderTurn, ProviderUnavailable, TransientPolicy, current_turn
+        from harness.runtime.rate_limit import limited_call, request_tokens
 
         started = time.monotonic()
         request = self._request(query, passages)
-        try:
+
+        def call() -> Any:
             try:
-                response = self._client.responses.parse(**request)
+                return self._client.responses.parse(**request)
             except BadRequestError as exc:
                 if "reasoning" not in request or "reasoning" not in str(exc).lower():
                     raise
                 self._reasoning = False
                 request.pop("reasoning")
-                response = self._client.responses.parse(**request)
+                return self._client.responses.parse(**request)
+
+        # Lời gọi trong tool (ngoài lượt model): ưu tiên theo lượt hiện hành nếu có, người chờ riêng mỗi lần đặt chỗ.
+        policy = self._policy or TransientPolicy(max_attempts=1, max_wait_seconds=self._timeout)
+        try:
+            response = limited_call(self._limiter, self._model, request_tokens(request), call, policy=policy,
+                                    turn=ProviderTurn(priority=current_turn().priority))
         except RerankError:
             raise
+        except ProviderUnavailable as exc:  # chờ chỗ trong bucket quá `timeout_seconds` → thứ tự RRF
+            raise RerankError(exc.error.code or "local_tpm_limit") from exc
         except Exception as exc:  # timeout, lỗi mạng/provider → thứ tự RRF
             raise RerankError(type(exc).__name__) from exc
         usage = getattr(response, "usage", None)
@@ -222,12 +240,14 @@ class OpenAIReranker:
 
 
 def openai_reranker(client: Any, settings: RetrievalSettings,
-                    wrap: Callable[[Any], Any] = lambda client: client) -> OpenAIReranker:
+                    wrap: Callable[[Any], Any] = lambda client: client, limiter: Any = None) -> OpenAIReranker:
     """Reranker dùng client OpenAI đã có (cùng OPENAI_API_KEY); không thử lại tự động để timeout đúng `rerank_timeout`.
-    `wrap`: bọc client sau khi đổi tùy chọn (ví dụ `tracer.wrap_openai` để lời gọi rerank thành span `llm`)."""
+    `wrap`: bọc client sau khi đổi tùy chọn (ví dụ `tracer.wrap_openai` để lời gọi rerank thành span `llm`). `limiter`:
+    bucket TPM dùng chung (R-05); None = không đặt chỗ (CLI)."""
     with_options = getattr(client, "with_options", None)
     base = with_options(max_retries=0) if callable(with_options) else client
-    return OpenAIReranker(wrap(base), model=settings.rerank_model, timeout_seconds=settings.rerank_timeout_seconds)
+    return OpenAIReranker(wrap(base), model=settings.rerank_model, timeout_seconds=settings.rerank_timeout_seconds,
+                          limiter=limiter)
 
 
 # --- Pipeline ---

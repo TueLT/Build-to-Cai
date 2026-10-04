@@ -3,7 +3,8 @@
 Mỗi lượt model của agent có `code_sandbox`:
 
 1. **File được phép.** File của run hiện tại và của các run con đã kết thúc (kết quả giao việc trả về cha, Spec 015)
-   — không có file của run cha hay run anh em. Mỗi file còn phải qua `source.read` hiện hành trên nguồn tạo ra nó
+   — không có file của run cha hay run anh em, trừ file cha truyền qua `input_refs` (`rf_<id>`, R-03) hoặc file tái dùng
+   (Spec 052). Mỗi file còn phải qua `source.read` hiện hành trên nguồn tạo ra nó
    (requester ∩ agent ∩ task, qua `PlatformServices.authorize`, có audit); file không qua thì không vào container.
 2. **Container.** Một container cho mỗi run dùng sandbox trong cây (tạo khi lượt đầu cần). Container đang gắn file
    mà run không còn được phép thấy → bỏ container đó (dọn sau), tạo container mới. Hết hạn → tạo lại, gắn lại file.
@@ -56,7 +57,7 @@ class SandboxStore(Protocol):
         ...
 
     def produced_budget(self, run_id: str) -> int:
-        """Số file còn được tạo thêm trong cây run (`CAI_SANDBOX_MAX_FILES_PER_RUN`)."""
+        """Số file run còn được tạo thêm (`CAI_SANDBOX_MAX_FILES_PER_RUN` của run, trần của cả cây run)."""
         ...
 
     def save_produced(self, *, run_id: str, agent_id: str, call_id: str, container_id: str,

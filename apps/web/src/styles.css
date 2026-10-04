@@ -160,6 +160,29 @@ a:focus-visible,
   font-feature-settings: "calt" 0, "liga" 0;
 }
 
+/* Phòng nhiều người (Spec 055, phản hồi Project Lead): viền trái theo màu requester cho mọi mục của một yêu cầu
+   (RequesterChips.tsx). `--rail-hue` = sắc độ thành viên (`memberTone`); độ sáng theo giao diện để viền đạt ≥ 3:1 với
+   nền (WCAG 1.4.11) ở cả sáng và tối. Màu không phải tín hiệu duy nhất: bộ lọc "Lọc theo người" ghi tên + nhãn trợ năng. */
+.requester-rail {
+  border-left: 2px solid hsl(var(--rail-hue, 210) 70% 38%);
+}
+[data-theme="dark"] .requester-rail {
+  border-left-color: hsl(var(--rail-hue, 210) 75% 64%);
+}
+
+/* @nhắc có màu (Mentions.tsx): người theo `--mention-hue` (màu thành viên), agent theo `--mention` (màu mascot). Chữ
+   pha với màu chữ chính nên đủ tương phản ở cả hai giao diện (vàng của mascot trên nền trắng không đủ nếu dùng thẳng). */
+.mention {
+  --mention: hsl(var(--mention-hue, 210) 70% 48%);
+  display: inline;
+  padding: 0 .2em;
+  border-radius: 4px;
+  font-weight: var(--font-weight-medium);
+  color: color-mix(in oklab, var(--mention) 70%, var(--foreground));
+  background: color-mix(in oklab, var(--mention) 15%, transparent);
+  overflow-wrap: anywhere;
+}
+
 /* Markdown do agent viết (common/Markdown.tsx): code trong dòng và màu cú pháp của khối code (class hljs-*). */
 .markdown :not(pre) > code {
   font-size: .86em;

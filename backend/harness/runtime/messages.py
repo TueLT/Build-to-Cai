@@ -6,6 +6,7 @@ không hardcode câu chữ của một kịch bản. Template có thể override
 """
 
 from collections.abc import Mapping
+from typing import Any
 
 PLATFORM_MESSAGES: dict[str, str] = {
     "effect.applied": "Đã chuyển việc và gửi thông báo cho người nhận.",
@@ -228,6 +229,24 @@ PLATFORM_MESSAGES: dict[str, str] = {
         "Platform: lời gọi này lặp lại đúng lời gọi tool lỗi ngay trước (cùng tool, đối số và lỗi). Đổi cách làm hoặc "
         "trả kết quả; lặp lại thêm lần nữa thì phần việc kết thúc với kết quả một phần."
     ),
+    # R-02 (review 03/10/2026): exception ngoài dự kiến trong tool/nguồn thành kết quả lỗi model thấy (không kèm stack
+    # trace hay nội dung lỗi; chi tiết chỉ ở log server); run con crash thành kết quả con lỗi; request hết lượt thử mà đã
+    # có phần xong thì kết thúc với kết quả một phần.
+    "tool.internal_error": (
+        "Tool {tool} gặp lỗi nội bộ ({error}) nên không có kết quả. Có thể thử lại một lần với đối số khác, dùng cách khác "
+        "hoặc trả kết quả với phần đã có (ghi hạn chế)."
+    ),
+    "context.load_failed": (
+        "Không nạp được tài liệu nền của agent ({error}); làm tiếp với tool/nguồn khác và ghi hạn chế này."
+    ),
+    "run.child_crashed": (
+        "Phần việc gặp lỗi nội bộ của platform nên dừng; kết quả đã có của phần việc (nếu có) vẫn kèm theo."
+    ),
+    "request.partial_after_failures": (
+        "Yêu cầu gặp lỗi lặp lại sau {attempts} lượt thử nên dừng sớm — kết quả một phần do platform tổng hợp từ phần "
+        "việc đã xong."
+    ),
+    "request.partial_unfinished": "Chưa xong: {agent}.",
     # Run pin phiên bản graph cũ (Spec 015 §3): không chạy tiếp, cần tạo request mới.
     "run.graph_version_retired": (
         "Run này chạy trên phiên bản graph đã ngừng dùng nên không tiếp tục được. Hãy gửi lại yêu cầu."
@@ -364,3 +383,15 @@ PLATFORM_MESSAGES: dict[str, str] = {
 def platform_message(key: str, overrides: Mapping[str, str] | None = None, **params: str) -> str:
     template = (overrides or {}).get(key) or PLATFORM_MESSAGES[key]
     return template.format(**params) if params else template
+
+
+def requester_guidance(history: list[Any]) -> list[str]:
+    """Chữ các chỉ dẫn requester đã gửi riêng cho một run (Spec 055 §4), lấy lại từ history của run: dòng `run.guidance`
+    bỏ phần mở đầu của platform. Dùng để chuyển chỉ dẫn lên run cha cùng kết quả con."""
+    prefix = PLATFORM_MESSAGES["run.guidance"].split("{text}", 1)[0]
+    out = []
+    for item in history or []:
+        text = str((item or {}).get("text") or "") if isinstance(item, dict) else ""
+        if text.startswith(prefix) and text[len(prefix):].strip():
+            out.append(text[len(prefix):].strip())
+    return out

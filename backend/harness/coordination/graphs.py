@@ -79,6 +79,7 @@ from harness.runtime.types import (
     PAUSE_REQUESTED,
     PROVIDER_BACKOFF,
     PROVIDER_UNAVAILABLE,
+    READ_FILE_TOOL_ID,
     SANDBOX_TOOL_ID,
     AskParentOutcome,
     ChildResult,
@@ -98,6 +99,9 @@ from harness.runtime.types import (
     FinalOutcome,
     HumanRequestOutcome,
     KnowledgeResult,
+    MetricQuery,
+    MetricsResult,
+    MetricWindow,
     ModelContext,
     OpenDebateOutcome,
     PartialResult,
@@ -107,8 +111,11 @@ from harness.runtime.types import (
     PlanVersion,
     Proposal,
     Report,
+    SourceRef,
     StepApprovalOutcome,
+    ToolCallError,
     ToolCallOutcome,
+    ToolCallResult,
     ToolRequestOutcome,
     preloaded_knowledge,
     validation_summary,
@@ -372,6 +379,27 @@ def _lease_check() -> None:
     fence = current()
     if fence is not None and fence.lost:
         raise LeaseLost(fence.request_id, fence.token)
+
+
+def _reraise_control_flow(exc: Exception) -> None:
+    """Ranh giới tool (R-02, review 03/10/2026): exception điều khiển luồng không bao giờ thành kết quả lỗi của tool mà
+    lan nguyên ra ngoài — mất lease (`LeaseLost`, hoặc fence của lượt đã mất dù exception là loại khác), `TurnInterrupted`
+    (raise lại exception gốc như model port), tín hiệu tạm dừng giữa hai lần thử (`PauseRequested`), interrupt/command của
+    LangGraph (`GraphBubbleUp`: chờ người, tạm dừng, Dừng), quyền (`Denied`: run chờ quyền) và lệch manifest (`ToolDrift`:
+    run `failed`). Hủy/thoát tiến trình (`CancelledError`, `KeyboardInterrupt`, `SystemExit`) là `BaseException`, không
+    vào `except Exception`. Còn lại (kể cả `ProviderUnavailable` của lời gọi model bên trong tool) là lỗi của tool."""
+    from langgraph.errors import GraphBubbleUp
+
+    from harness.runtime.provider_errors import PauseRequested, TurnInterrupted
+    from persistence.lease_fence import LeaseLost, current
+    from task_services.platform import Denied
+
+    if isinstance(exc, TurnInterrupted):
+        raise exc.cause from None
+    fence = current()
+    if isinstance(exc, (LeaseLost, PauseRequested, GraphBubbleUp, Denied, ToolDrift)) or (
+            fence is not None and fence.lost):
+        raise exc
 
 
 def _resumed_task(configurable: dict[str, Any]) -> bool:
@@ -916,6 +944,48 @@ def known_source_ids(state: dict[str, Any]) -> set[str]:
     return collect_source_ids(_all_results(state))
 
 
+def history_source_refs(state: dict[str, Any]) -> dict[str, SourceRef]:
+    """R-04 (Project Lead 04/10/2026): nguồn của câu trả lời trước trong cùng hội thoại cite được. Gồm `source_refs` của
+    message history (và dòng tóm tắt Spec 055 §7) của chính run — history đã kiểm lại `source.read` theo requester hiện
+    tại khi dựng, message bị bỏ vì quyền / tin "xem riêng" của người khác / hội thoại khác không có ở đây — và nguồn
+    history mà nhánh con đã cite (`ChildResult.history_sources`). Mục không đúng dạng SourceRef bị bỏ (không cite được)."""
+    refs: dict[str, SourceRef] = {}
+    for message in state.get("history", []) or []:
+        for ref in (message.get("source_refs") or []) if isinstance(message, Mapping) else []:
+            try:
+                source = ref if isinstance(ref, SourceRef) else SourceRef.model_validate(ref)
+            except ValueError:
+                continue
+            refs.setdefault(source.source_id, source)
+    for child in _child_results(state).values():
+        for source in child.history_sources:
+            refs.setdefault(source.source_id, source)
+    return refs
+
+
+def citable_source_ids(state: dict[str, Any]) -> set[str]:
+    """Nguồn report cuối được cite: nguồn trong cây run + nguồn history (R-04). Đề xuất effect vẫn chỉ cite nguồn trong
+    cây run (`known_source_ids`): bản bàn giao dựng lineage từ kết quả tool bền của run."""
+    return known_source_ids(state) | set(history_source_refs(state))
+
+
+def own_cited_source_refs(state: dict[str, Any], ids: Sequence[str]) -> list[Any]:
+    """SourceRef đầy đủ của các nguồn trong `ids` do chính run trả về (tool, truy xuất, metrics). Retest 04/10: run gốc trả
+    lời thẳng (không giao việc) chỉ cite trong report thì tin nhắn vẫn phải mang nguồn để "Chi tiết & nguồn" và kiểm quyền
+    history lượt sau có lineage; nguồn của nhánh con đã đi theo kết quả con. R-04: nguồn cite từ history cũng vào đây."""
+    own = _own_results(state)
+    refs: dict[str, Any] = {}
+    for metrics in own.metrics_results:
+        for ref in metrics.source_refs:
+            refs.setdefault(ref.source_id, ref)
+    for result in [*own.knowledge_results, *own.tool_results]:
+        for item in result.evidence:
+            refs.setdefault(item.source_ref.source_id, item.source_ref)
+    for source_id, ref in history_source_refs(state).items():
+        refs.setdefault(source_id, ref)
+    return [refs[item] for item in dict.fromkeys(ids) if item in refs]
+
+
 def cited_source_ids(report: Report | None, source_refs: Sequence[Any] = ()) -> list[str]:
     """Source ID mà output cite (observation, giả thuyết, source_refs của report/final)."""
     ids: list[str] = []
@@ -1027,7 +1097,8 @@ def build_agent_graph(
     - `metrics`/`knowledge`/`tools`: None = agent không được bind tool đó; outcome gọi tool đó (hoặc xin duyệt gọi
       tool) bị trả lại model sửa kèm danh sách tool khả dụng, vẫn gọi thì lượt cuối không tool (AB-04/AB-14/AB-21,
       không còn run `failed` với `tool_not_available`). `tools` là gate `tool.execute` (Spec 012): deny → chờ quyền; drift
-      → run `failed` với `tool_drift`; lỗi khác là kết quả có cấu trúc trong `tool_results`.
+      → run `failed` với `tool_drift`; lỗi khác là kết quả có cấu trúc trong `tool_results`. Port nào raise exception
+      ngoài dự kiến (R-02) thì graph đổi thành kết quả lỗi model thấy (`_guarded_tool`), run không sập.
     - `retrieval_approvals` (luật Template, lớp sàn): truy xuất corpus cần duyệt dừng chờ requester
       trước khi chạy, ở mọi agent (Spec 015 §2).
     - `effect_catalog`: proposal effect phải khớp catalog của Template version run đã pin và ứng
@@ -1358,7 +1429,15 @@ def build_agent_graph(
     # --- Lượt model ---
 
     def load_context(state: AgentState) -> dict[str, Any]:
-        loaded = context_loader.load(state["agent_id"], state["scope_ref"]) if context_loader else []
+        try:
+            loaded = context_loader.load(state["agent_id"], state["scope_ref"]) if context_loader else []
+        except Exception as exc:
+            # R-02: nguồn tài liệu nền lỗi ngoài dự kiến → một kết quả lỗi nạp sẵn (model thấy hạn chế), run chạy tiếp.
+            _reraise_control_flow(exc)
+            logger.error("run %s agent %s: nạp tài liệu nền lỗi (%s); chạy tiếp không có tài liệu nền", state["run_id"],
+                         state["agent_id"], type(exc).__name__, exc_info=exc)
+            loaded = [KnowledgeResult(status="error", strategy="full_context", query_id=f"full_context:{state['run_id']}",
+                                      limitations=[platform_message("context.load_failed", error=type(exc).__name__)])]
         return {"knowledge_results": [result.model_dump(mode="json") for result in loaded]}
 
     def act(state: AgentState) -> dict[str, Any]:
@@ -1502,15 +1581,15 @@ def build_agent_graph(
         step_no = state.get("model_steps", 0)
         tool_id, preview = tool_args_preview(state["last_outcome"])
         if activity is None:
-            return _record_native(state, note_new_results(state, _guard_repeats(state, _run_tool(state)), step=step_no,
-                                                          args=preview, tool=tool_id))
+            return _record_native(state, note_new_results(state, _guard_repeats(state, _guarded_tool(state)),
+                                                          step=step_no, args=preview, tool=tool_id))
         base = {"run_id": state["run_id"], "agent_id": state["agent_id"], "step_no": step_no, "tool_id": tool_id}
         label = tool_activity_label(state["last_outcome"])
         safely(lambda: activity.tool_started(**base, args_preview=preview, activity_label=label), "tool_started")
         started = time.monotonic()
         update: dict[str, Any] = {}
         try:
-            update = _record_native(state, note_new_results(state, _guard_repeats(state, _run_tool(state)),
+            update = _record_native(state, note_new_results(state, _guard_repeats(state, _guarded_tool(state)),
                                                             step=step_no, args=preview, tool=tool_id))
         finally:
             facts = _tool_facts(state, update)
@@ -1556,6 +1635,46 @@ def build_agent_graph(
             if field in update and len(update[field]) > len(state.get(field, [])):
                 return tool_result_facts(update[field][-1])
         return "error", None, None, None
+
+    def _guarded_tool(state: AgentState) -> dict[str, Any]:
+        """Ranh giới tool (R-02, review 03/10/2026): exception ngoài dự kiến của một lời gọi tool (connector/MCP, file
+        sandbox của connector, `retrieve_evidence`, `read_metrics`, `read_file`, luật duyệt corpus) thành kết quả lỗi model
+        thấy ở lượt sau, đếm như mọi lỗi tool (loop guard Spec 036 §5), thay vì làm sập run — và run cha đang chạy run con
+        này trong lượt của nó. Exception điều khiển luồng lan nguyên (`_reraise_control_flow`)."""
+        try:
+            return _run_tool(state)
+        except Exception as exc:
+            _reraise_control_flow(exc)
+            return tool_failed(state, exc)
+
+    def tool_failed(state: AgentState, exc: Exception) -> dict[str, Any]:
+        """Kết quả lỗi của lời gọi tool vừa raise, đúng field của tool. Model chỉ thấy câu của platform kèm tên loại
+        exception (không stack trace, không nội dung lỗi có thể chứa secret/URL); traceback ghi ở log server."""
+        outcome = state["last_outcome"]
+        connector = outcome["outcome_kind"] == "tool_call"
+        tool = str((outcome.get("tool_id") if connector else outcome.get("tool")) or "?")
+        logger.error("run %s agent %s: tool %s raise %s; trả kết quả lỗi cho model", state["run_id"], state["agent_id"],
+                     tool, type(exc).__name__, exc_info=exc)
+        message = platform_message("tool.internal_error", tool=tool, error=type(exc).__name__)
+        if connector or tool == READ_FILE_TOOL_ID:
+            field = "tool_results"
+            result: Any = ToolCallResult(tool_id=tool, call_id=uuid.uuid4().hex, status="error",
+                                         error=ToolCallError(code="internal_error", message=message),
+                                         args=dict(outcome.get("args") or {}) if connector else None)
+        elif tool == "read_metrics":
+            field = "metrics_results"
+            query = MetricQuery.model_validate(outcome["metric_query"])
+            result = MetricsResult(status="error", metric_id=query.metric_id,
+                                   window=MetricWindow(start=query.window_start, end=query.window_end),
+                                   dimensions=query.dimensions, unit="unknown", formula_ref="unknown",
+                                   limitations=[message])
+        else:
+            field = "knowledge_results"
+            query = outcome.get("knowledge_query") or {}
+            result = KnowledgeResult(status="error", query_id=uuid.uuid4().hex,
+                                     strategy="outline" if query.get("section_refs") else "indexed",
+                                     corpus_refs=list(query.get("corpus_refs") or []), limitations=[message])
+        return {"access_pending": False, field: [*state.get(field, []), result.model_dump(mode="json")]}
 
     def _run_tool(state: AgentState) -> dict[str, Any]:
         if state["last_outcome"]["outcome_kind"] == "tool_call":
@@ -1770,7 +1889,9 @@ def build_agent_graph(
     # --- Evidence ---
 
     def repair_notice(state: AgentState) -> str:
-        known = sorted(known_source_ids(state))
+        # R-04: sửa report cuối thì nguồn history cũng cite được; sửa đề xuất effect thì chỉ nguồn trong cây run.
+        final = (state.get("last_outcome") or {}).get("outcome_kind") == "final"
+        known = sorted(citable_source_ids(state) if final else known_source_ids(state))
         if not known:
             sources = platform_message("evidence.repair_no_sources")
         else:
@@ -1784,7 +1905,7 @@ def build_agent_graph(
         """Bí danh citation (`evidence_id`, `<source_id>:<n>`) → source_id thật trước khi kiểm (AB-05)."""
         if claims is None:
             return None
-        return normalize_claims(claims, known_source_ids(state), citation_aliases(_all_results(state)))
+        return normalize_claims(claims, citable_source_ids(state), citation_aliases(_all_results(state)))
 
     def repair_or_fail(state: AgentState, violations: list[str], code: str = "unsupported_claim") -> dict[str, Any]:
         """Lượt sửa còn thì trả vi phạm cho model sửa; hết lượt sửa thì kết thúc mềm (AB-14: lượt cuối không tool, claim
@@ -2303,7 +2424,8 @@ def build_agent_graph(
     def complete(state: AgentState) -> dict[str, Any]:
         outcome = FinalOutcome.model_validate(state["last_outcome"])
         report = normalized(state, outcome.report)
-        known = known_source_ids(state)
+        # R-04: report cuối cite được cả nguồn của câu trả lời trước trong history (đã kiểm quyền khi dựng history).
+        known = citable_source_ids(state)
         # Spec 036: kết quả của lượt cuối (hoặc do platform lập) không còn ngân sách để sửa: claim trỏ nguồn không có
         # bị bỏ kèm ghi chú, luật evidence `block` hạ thành limitation; kết quả mang lý do dừng sớm.
         stopped = PartialResult.model_validate(state["partial"]) if state.get("partial") else None
@@ -2324,13 +2446,26 @@ def build_agent_graph(
             base = report or Report()
             report = base.model_copy(update={"limitations": list(dict.fromkeys([*base.limitations, note]))})
         report_json = report.model_dump(mode="json") if report else None
+        sources = list(outcome.source_refs)
+        if state.get("is_root"):
+            declared = {source.source_id for source in sources}
+            sources += [ref for ref in own_cited_source_refs(state, cited_source_ids(report))
+                        if ref.source_id not in declared]
         result: dict[str, Any] = {"summary": outcome.summary, "report": report_json,
-                                  "source_refs": [source.model_dump(mode="json") for source in outcome.source_refs]}
+                                  "source_refs": [source.model_dump(mode="json") for source in sources]}
         if stopped is not None:
             result["partial"] = stopped.model_dump(mode="json")
         if not state.get("is_root"):
             # Kết quả trả cha (Q15.12): citation của con, chỉ giữ ID thật sự được trả về trong cây của con.
             result["citations"] = [item for item in cited_source_ids(report, outcome.source_refs) if item in known]
+            # R-04: nguồn history con đã cite đi kèm SourceRef đầy đủ (`ChildResult.history_sources`) để cha cite lại
+            # được và message giữ lineage; nguồn có trong cây run đã đi theo evidence.
+            tree = known_source_ids(state)
+            history = history_source_refs(state)
+            cited_history = [history[item].model_dump(mode="json") for item in result["citations"]
+                             if item in history and item not in tree]
+            if cited_history:
+                result["history_sources"] = cited_history
         return {"status": "succeeded", "report": report_json, "repair_feedback": None, "result": result}
 
     def fail(state: AgentState) -> dict[str, Any]:

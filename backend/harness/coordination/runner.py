@@ -62,6 +62,7 @@ from harness.runtime.memory_context import MemoryContextModel
 from harness.runtime.openai_model import OpenAIModelPort
 from harness.runtime.planning import PlanPolicy
 from harness.runtime.provider_errors import TransientPolicy, model_client
+from harness.runtime.rate_limit import RateLimiter
 from harness.runtime.sandbox.config import SandboxSettings, sandbox_settings
 from harness.runtime.sandbox.openai_backend import OpenAICodeInterpreterBackend
 from harness.runtime.sandbox.runtime import SandboxRuntime
@@ -425,18 +426,22 @@ def template_sources(engine, template, guard, embedder, corpus_pins: dict[str, s
                            retrieval=retrieval)
 
 
-def retrieval_pipeline(config: RetrievalSettings, client, tracer: AnyTracer) -> RetrievalPipeline:
+def retrieval_pipeline(config: RetrievalSettings, client, tracer: AnyTracer,
+                       rate_limiter: RateLimiter | None = None) -> RetrievalPipeline:
     """Truy xuất corpus indexed (ADR 010, sửa đổi 01/10/2026): rerank dùng client OpenAI của worker (span `llm` dưới span
-    tool `retrieve_evidence`); model scripted không có client → không rerank (thứ tự RRF)."""
-    reranker = None if client is None else openai_reranker(client, config, wrap=tracer.wrap_openai)
+    tool `retrieve_evidence`) và đặt chỗ trong bucket TPM dùng chung (R-05); model scripted không có client → không rerank
+    (thứ tự RRF)."""
+    reranker = None if client is None else openai_reranker(client, config, wrap=tracer.wrap_openai,
+                                                           limiter=rate_limiter)
     return RetrievalPipeline(config, reranker=None if reranker is None else (lambda: reranker),
                              trace=tracer.record_step)
 
 
-def approval_classifier(settings: "RunnerSettings", provider_client: Any, tracer: AnyTracer = NOOP_TRACER):
+def approval_classifier(settings: "RunnerSettings", provider_client: Any, tracer: AnyTracer = NOOP_TRACER,
+                        rate_limiter: RateLimiter | None = None, transient: TransientPolicy | None = None):
     """Bộ duyệt tự động (Spec 054 §7, ADR 014): mục `model-approval-classifier` của catalog `models.json`, cùng client
-    OpenAI của model port (đã bọc tracing). Model scripted (không có client) hoặc catalog thiếu mục → None: effect ở chế
-    độ Tự động về requester như không có kết luận."""
+    OpenAI và bucket TPM của model port (đã bọc tracing). Model scripted (không có client) hoặc catalog thiếu mục → None:
+    effect ở chế độ Tự động về requester như không có kết luận."""
     if provider_client is None:
         return None
     try:
@@ -446,11 +451,12 @@ def approval_classifier(settings: "RunnerSettings", provider_client: Any, tracer
         return None
     return OpenAIApprovalClassifier(tracer.wrap_openai(provider_client), binding,
                                     max_output_tokens=settings.max_output_tokens,
-                                    request_timeout_seconds=settings.model_timeout_seconds)
+                                    request_timeout_seconds=settings.model_timeout_seconds, limiter=rate_limiter,
+                                    policy=transient)
 
 
 def history_summarizer(settings: "RunnerSettings", provider_client: Any, transient: TransientPolicy,
-                       tracer: AnyTracer = NOOP_TRACER):
+                       tracer: AnyTracer = NOOP_TRACER, rate_limiter: RateLimiter | None = None):
     """Bộ tóm tắt hội thoại (Spec 055 §7): mục `model-history-summarizer` của catalog `models.json`, cùng client OpenAI
     `max_retries=0` của model port (retry trong lượt theo Spec 051). Model scripted (không client) hoặc catalog thiếu mục →
     (None, None): tóm tắt lỗi → history đầy đủ tới trần thật của model. Trả kèm trần input của model tóm tắt (chia lần
@@ -465,7 +471,8 @@ def history_summarizer(settings: "RunnerSettings", provider_client: Any, transie
         return None, None
     summarizer = OpenAIHistorySummarizer(tracer.wrap_openai(provider_client), binding,
                                          max_output_tokens=settings.max_output_tokens,
-                                         request_timeout_seconds=settings.model_timeout_seconds, policy=transient)
+                                         request_timeout_seconds=settings.model_timeout_seconds, policy=transient,
+                                         limiter=rate_limiter)
     return summarizer, binding.max_input_tokens or binding.context_window_tokens
 
 
@@ -650,15 +657,17 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         script = None
         client = OpenAI(api_key=_required("OPENAI_API_KEY"))
         embedder = make_embedder(settings, client)
-    # Spec 051: model port và sandbox dùng client `max_retries=0` (port tự thử lại, mọi lần thử hiện trong trace) có event
-    # hook ghi header rate limit; embedding/rerank giữ client thường.
+    # Spec 051: model port, sandbox, rerank, bộ duyệt và bộ tóm tắt dùng client `max_retries=0` (tự thử lại, mọi lần thử
+    # hiện trong trace) có event hook ghi header rate limit; embedding giữ client thường.
     provider_client = model_client(_required("OPENAI_API_KEY"), factory=OpenAI) if client is not None else None
     retry = settings.provider_retry or provider_retry_settings()
     transient = TransientPolicy(max_attempts=retry.max_attempts, max_wait_seconds=retry.max_wait_seconds)
     provider_backoff = ProviderBackoff(schedule=retry.backoff_schedule)
-    # Bucket TPM dùng chung theo (khóa API deployment, model), bền trên PostgreSQL (nhiều process worker).
+    # Bucket TPM dùng chung theo (khóa API deployment, model), bền trên PostgreSQL (nhiều process worker). Mọi lời gọi
+    # Responses API của worker đặt chỗ ở đây (R-05). Embedding không qua bucket: OpenAI giới hạn TPM theo từng model, model
+    # embedding có hạn mức riêng, không chung trần với model agent.
     rate_limiter = PgModelRateLimiter(engine, limits=retry.tpm_limits)
-    retrieval = retrieval_pipeline(settings.retrieval or retrieval_settings(), client, tracer)
+    retrieval = retrieval_pipeline(settings.retrieval or retrieval_settings(), provider_client, tracer, rate_limiter)
     effect = PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies),
                           tool_calls=tracer.wrap_effect_call(tool_effect_caller(engine, guard)))
     sandbox_config = settings.sandbox or sandbox_settings()
@@ -667,11 +676,11 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     effect_catalog = PgEffectCatalog(engine, tool_permits=tool_effect_permits(engine, guard))
     approvals = PgApprovalStore(engine)
     previewer = tool_effect_previewer(engine, guard)
-    classifier = approval_classifier(settings, provider_client, tracer)
+    classifier = approval_classifier(settings, provider_client, tracer, rate_limiter, transient)
     compaction = None
     if settings.history_compaction:
         from harness.coordination.history_compactor import HistoryCompactor
-        summarizer, summarizer_input = history_summarizer(settings, provider_client, transient, tracer)
+        summarizer, summarizer_input = history_summarizer(settings, provider_client, transient, tracer, rate_limiter)
         compaction = HistoryCompactor(engine, summarizer=summarizer,
                                       window_of=model_window_resolver(engine, Path(settings.config_dir)),
                                       backoff_schedule=retry.backoff_schedule, lease_seconds=settings.lease_seconds,

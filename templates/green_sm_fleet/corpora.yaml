@@ -37,7 +37,7 @@ corpora:
       params: {server_ref: "directory:google-workspace", folder_id: "env:GSM_DRIVE_QUY_DINH_CHUNG", file_types: [document]}
     strategy: outline
     max_tokens: 12000
-    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+    readers: [quan-ly-doi-xe, truong-xuong, giam-doc-van-hanh, org-admin]
 
   - corpus_id: gsm-doi-xe
     description: Đội xe (thư mục 02. Đội xe, gồm Pháp lý) — quy định pháp lý phương tiện (hồ sơ, cách tính hạn, khóa pháp lý, sắp hết hạn, gộp đăng kiểm với bảo dưỡng)
@@ -48,7 +48,7 @@ corpora:
     strategy: indexed
     top_k: 5
     min_similarity: 0.3
-    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+    readers: [quan-ly-doi-xe, truong-xuong, giam-doc-van-hanh, org-admin]
 
   - corpus_id: gsm-ky-thuat
     description: Kỹ thuật - Bảo dưỡng (thư mục 03) — quy định khai thác, bảo dưỡng và giao nhận xe (điều kiện vào ca, lịch bảo dưỡng, xưởng, sửa chữa và phụ tùng)
@@ -58,7 +58,7 @@ corpora:
     strategy: indexed
     top_k: 5
     min_similarity: 0.3
-    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+    readers: [quan-ly-doi-xe, truong-xuong, giam-doc-van-hanh, org-admin]
 
   - corpus_id: gsm-tram-sac
     description: Trạm sạc (thư mục 04) — quy định vận hành trạm sạc (mạng lưới, trạng thái cổng, phiên sạc, phí đỗ quá giờ, chỉ số trạm, tắc nghẽn)
