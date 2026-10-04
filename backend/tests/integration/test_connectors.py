@@ -36,6 +36,7 @@ from test_effect_routing import (  # noqa: F401  (fixture `api`)
     DESK_DEPUTY, DESK_HEAD, KB_RESEARCHER, OPS_LEAD, ORG_B, TRIAGE, answer_investigate_gate, api, seed_template,
     worker_for,
 )
+from tests.db_support import org_plan_first
 
 ADMIN_B = "user-b-admin"
 NO_ROLE_B = "user-b-no-role"
@@ -50,6 +51,13 @@ GOOGLE_WRITE_TOOLS = {"drive_create_file": "write_tool", "sheets_append_values":
                       "sheets_delete_rows": "destructive_hint", "sheets_format_range": "write_tool",
                       "sheets_set_note": "write_tool", "calendar_create_event": "write_tool",
                       "calendar_update_event": "destructive_hint", "calendar_delete_event": "destructive_hint"}
+
+
+@pytest.fixture(autouse=True)
+def _legacy_plan_first(engine):
+    """Test của luồng trước Spec 054 (cổng "có điều tra không?", kế hoạch chờ duyệt): org chạy `plan_first`."""
+    with org_plan_first(engine, ORG_B):
+        yield
 
 
 class DriveModel:

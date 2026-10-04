@@ -3,27 +3,51 @@
     "model-coordinator": {
       "provider": "openai",
       "model": "gpt-5.6-luna",
+      "context_window_tokens": 1050000,
+      "max_input_tokens": 922000,
       "note": "Project Lead chọn 20/09 (T06). Pin snapshot cụ thể khi OpenAI công bố bản snapshot."
     },
     "model-specialist": {
       "provider": "openai",
       "model": "gpt-5.6-luna",
+      "context_window_tokens": 1050000,
+      "max_input_tokens": 922000,
       "note": "Dùng chung model với coordinator cho tuần 1; tách khi có số liệu chi phí."
     },
     "model-gsm-orchestrator": {
       "provider": "openai",
       "model": "gpt-5.6-terra",
+      "context_window_tokens": 1050000,
+      "max_input_tokens": 922000,
       "note": "Template green_sm_fleet: A01 QUAN_LY_DOI_XE (điều phối, tổng hợp, so sánh phương án). Project Lead chọn (D16)."
     },
     "model-gsm-specialist": {
       "provider": "openai",
       "model": "gpt-5.6-luna",
+      "context_window_tokens": 1050000,
+      "max_input_tokens": 922000,
       "note": "Template green_sm_fleet: A02–A04 (agent chuyên môn: export dữ liệu miền + sandbox). Project Lead chọn."
     },
     "model-gsm-notify": {
       "provider": "openai",
       "model": "gpt-5.6-luna",
+      "context_window_tokens": 1050000,
+      "max_input_tokens": 922000,
       "note": "Template green_sm_fleet: A05 NOTI_BOT (đánh giá quy tắc cảnh báo trong sandbox, soạn cảnh báo). Project Lead chọn."
+    },
+    "model-approval-classifier": {
+      "provider": "openai",
+      "model": "gpt-5.6-terra",
+      "context_window_tokens": 1050000,
+      "max_input_tokens": 922000,
+      "note": "Bộ duyệt tự động của platform (Spec 054 §7, ADR 014): duyệt/chặn effect thay requester ở chế độ Tự động. Cùng lớp orchestrator (Project Lead Q22); không theo Template."
+    },
+    "model-history-summarizer": {
+      "provider": "openai",
+      "model": "gpt-5.6-luna",
+      "context_window_tokens": 1050000,
+      "max_input_tokens": 922000,
+      "note": "Tóm tắt hội thoại nền của platform (Spec 055 §7, Project Lead Q27–Q30): tóm các lượt cũ khi tổng input vượt ngưỡng mềm. Không theo Template. context_window_tokens/max_input_tokens theo trang model của OpenAI (developers.openai.com/api/docs/models/gpt-5.6-luna, tra 04/10/2026)."
     }
   },
   "embeddings": {

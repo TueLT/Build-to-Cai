@@ -11,6 +11,11 @@
 - Event commit xong thì gán `delivery_seq` ngay (`after_commit`, thường là `OutboxDispatcher.dispatch_once`): vòng
   worker chỉ phát outbox giữa các lượt xử lý, mà một run có thể chạy nhiều phút, nên không phát ngay thì người xem
   phải đợi run xong mới thấy các bước.
+- Câu tiến độ (Spec 054 §3b): `progress_noted` ghi message `progress` vào hội thoại của run gốc, cùng transaction với
+  `message.created`. Spec 055 §2: câu của run con là tin giữa agent — `thread_id` = assignment của run con,
+  `addressed_to` = agent cha.
+- Tin giao việc (Spec 055 §2): `delegation_dispatched` ghi thêm message `msg:<run cha>:delegation:<assignment>` (tác giả
+  agent cha → @con, chữ = objective) cùng transaction với `assignment.dispatched`.
 - Tóm tắt suy nghĩ: `open_reasoning` trả `ReasoningCapture` (None khi `CAI_REASONING_SUMMARY=off`); delta đi ra
   NOTIFY (`run.reasoning_delta`, không lưu, không replay) qua kênh của Spec 021; bản đầy đủ (cắt theo
   `CAI_REASONING_SUMMARY_MAX_CHARS`) lưu vào `run_steps.reasoning_summary` khi bước xong.
@@ -33,7 +38,10 @@ from harness.runtime.activity import (
 from harness.runtime.budget import weighted_tokens
 from persistence.answer_stream import DEFAULT_FLUSH_SECONDS, REASONING_DELTA_FRAME, PgAnswerSink
 from persistence.outbox import append_event
-from persistence.schema import run_steps, run_tree_budgets, sandbox_executions
+from persistence.message_kinds import agent_ref, delegation_message_id, progress_message_id
+from persistence.schema import (
+    assignments, conversations, messages, run_steps, run_tree_budgets, runs, sandbox_executions,
+)
 
 logger = logging.getLogger("cai.activity")
 
@@ -210,11 +218,12 @@ class PgRunActivity:
 
         self._write(run_id, write)
 
-    def tool_started(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, args_preview: str) -> None:
+    def tool_started(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, args_preview: str,
+                     activity_label: str | None = None) -> None:
         step_id = tool_step_id(run_id, step_no)
 
         def write(conn: Connection, meta: RunMeta) -> None:
-            detail = {"tool_id": tool_id, "args_preview": args_preview}
+            detail = {"tool_id": tool_id, "args_preview": args_preview, "activity_label": activity_label}
             version = self._upsert(conn, meta, step_id=step_id, run_id=run_id, agent_id=agent_id, kind="tool_call",
                                    step_no=step_no, status="running", detail=detail)
             self._event(conn, meta, step_id=step_id, version=version, event_type="tool.call_started",
@@ -236,7 +245,8 @@ class PgRunActivity:
                 return
             self._event(conn, meta, step_id=step_id, version=finished[0], event_type="tool.call_finished",
                         payload={"run_id": run_id, "agent_id": agent_id, "step_no": step_no, "tool_id": tool_id,
-                                 "args_preview": finished[1].get("args_preview"), "status": status,
+                                 "args_preview": finished[1].get("args_preview"),
+                                 "activity_label": finished[1].get("activity_label"), "status": status,
                                  "duration_ms": duration_ms, **facts})
 
         self._write(run_id, write)
@@ -272,8 +282,63 @@ class PgRunActivity:
                                    kind="delegation", step_no=None, status="ok", detail=detail, finished=True)
             self._event(conn, meta, step_id=step_id, version=version, event_type="assignment.dispatched",
                         payload={"parent_run_id": parent_run_id, **detail})
+            # Spec 055 §2: việc giao là một tin của phòng tại lúc giao (cha → @con), thuộc việc của con.
+            _append_message(conn, meta, message_id=delegation_message_id(parent_run_id, assignment_id),
+                            run_id=parent_run_id, author_ref=agent_id, text=objective, thread_id=assignment_id,
+                            addressed_to=[agent_ref(target_agent_id)])
 
         self._write(parent_run_id, write)
+
+    def progress_noted(self, *, run_id: str, agent_id: str, step_no: int, text: str, source: str) -> None:
+        """Spec 054 §3b: câu tiến độ là message `progress` (`msg:<run>:progress:<n>`) của hội thoại run gốc, cùng
+        transaction với `message.created`; lượt chạy lại cùng bước không ghi thêm. Run không thuộc hội thoại: bỏ qua.
+        Spec 055 §2: câu của run con thuộc việc của nó (`thread_id` = assignment) và gửi agent cha (`addressed_to`).
+        `source` (model/platform) chỉ để log; message không mang nguồn, không vào history của model."""
+        message_id = progress_message_id(run_id, step_no)
+
+        def write(conn: Connection, meta: RunMeta) -> None:
+            thread_id, addressed_to = None, []
+            if meta.root_run_id != run_id:
+                parent = conn.execute(select(assignments.c.assignment_id, runs.c.agent_id).select_from(
+                    assignments.join(runs, (runs.c.org_id == assignments.c.org_id)
+                                     & (runs.c.run_id == assignments.c.parent_run_id))).where(
+                    assignments.c.org_id == meta.org_id, assignments.c.child_run_id == run_id)).first()
+                if parent is None:
+                    return  # run con không có assignment (không thuộc việc nào): không có chỗ hiển thị
+                thread_id, addressed_to = parent.assignment_id, [agent_ref(parent.agent_id)]
+            if _append_message(conn, meta, message_id=message_id, run_id=run_id, author_ref=agent_id, text=text,
+                               thread_id=thread_id, addressed_to=addressed_to):
+                logger.debug("run %s bước %s: câu tiến độ (%s)", run_id, step_no, source)
+
+        self._write(run_id, write)
+
+
+def _append_message(conn: Connection, meta: RunMeta, *, message_id: str, run_id: str, author_ref: str, text: str,
+                    thread_id: str | None, addressed_to: list[str]) -> bool:
+    """Thêm một tin của agent vào hội thoại của run gốc (khóa hội thoại để cấp sequence), cùng transaction với
+    `message.created`; tin đã có (lượt chạy lại) hoặc run không thuộc hội thoại thì bỏ qua. `request_id` là request
+    của run gốc (run con không mang request), để web xếp tin vào đúng lượt."""
+    if not meta.conversation_id:
+        return False
+    conn.execute(select(conversations.c.conversation_id).where(
+        conversations.c.org_id == meta.org_id, conversations.c.conversation_id == meta.conversation_id,
+    ).with_for_update()).one()
+    if conn.execute(select(messages.c.message_id).where(messages.c.message_id == message_id)).first():
+        return False
+    request_id = conn.execute(select(runs.c.request_id).where(
+        runs.c.org_id == meta.org_id, runs.c.run_id == meta.root_run_id)).scalar_one_or_none()
+    sequence = (conn.execute(select(func.max(messages.c.sequence)).where(
+        messages.c.org_id == meta.org_id, messages.c.conversation_id == meta.conversation_id,
+    )).scalar() or 0) + 1
+    conn.execute(pg_insert(messages).values(
+        message_id=message_id, org_id=meta.org_id, conversation_id=meta.conversation_id, sequence=sequence,
+        author_ref=author_ref, request_id=request_id, run_id=run_id, text=text, source_refs=[],
+        thread_id=thread_id, addressed_to=addressed_to))
+    append_event(conn, org_id=meta.org_id, aggregate_type="message", aggregate_id=message_id,
+                 event_type="message.created",
+                 payload={"conversation_id": meta.conversation_id, "message_id": message_id, "sequence": sequence},
+                 audience={"conversation_id": meta.conversation_id}, correlation_id=run_id)
+    return True
 
 
 # --- Đọc (API) ---

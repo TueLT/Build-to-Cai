@@ -249,9 +249,9 @@ def test_models_are_separate_per_role_and_switchable_in_catalog(loaded):
 def test_effects_skills_and_shift_start_triggers(loaded):
     template = loaded[0]
     members = agents(template)
-    assert members[A05].effects == ("canh_bao_doi_xe",) and members[A01].effects[0] == "trinh_phuong_an"
+    assert members[A05].effects == ("canh_bao_doi_xe",) and members[A01].effects[0] == "giao_viec_xuong"
     assert {effect.effect_type: effect.recipient_role for effect in template.effects if effect.kind == "task"} == {
-        "canh_bao_doi_xe": "quan-ly-doi-xe", "trinh_phuong_an": "quan-ly-doi-xe"}
+        "canh_bao_doi_xe": "quan-ly-doi-xe", "giao_viec_xuong": "truong-xuong"}
     assert all(effect.requires_approval for effect in template.effects)
     assert set(members[A01].skills) == {"phan-tich-nguyen-nhan", "lap-lich-bao-duong"}
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
@@ -268,6 +268,7 @@ def test_default_roles_d07(loaded):
     profiles = bind_people(load_people_file(PEOPLE), template)
     assert {p.principal_id: p.role_ids for p in profiles if p.kind == "user"} == {
         DIRECTOR: ("giam-doc-van-hanh",), MANAGER: ("quan-ly-doi-xe",), ADMIN: ("org-admin",), NO_ROLE: (),
+        "user-fleet-workshop": ("truong-xuong",),
         # Principal hệ thống của Telegram gateway cho org này (Spec 027, một bot một org).
         "user-telegram-gateway-fleet": ("org-admin",)}
     assert {p.principal_id: p.supervisor_principal_id for p in profiles if p.kind == "agent"} == {
@@ -309,17 +310,16 @@ def test_prompts_and_skills_do_not_script_scenarios(loaded):
         assert not re.search(r"(?<!so_xe_)cho_phu_tung", text) and "thiếu tài xế" not in text
 
 
-def test_a01_plans_before_multi_agent_work(loaded):
-    """Spec 042: chỉ A01 bật kế hoạch (`required`, từ 2 việc); agent chuyên môn và A05 không có chế độ kế hoạch."""
+def test_a01_runs_without_plan_approval(loaded):
+    """Project Lead 03/10/2026: A01 tắt duyệt kế hoạch (`off`) tới khi có chế độ theo người dùng (Spec 054); agent
+    chuyên môn và A05 không có chế độ kế hoạch."""
     from template.runtime import agent_config
 
     agents = {agent.member_id: agent for agent in loaded[0].agents}
-    planning = agents[A01].planning
-    assert (planning.mode, planning.min_steps, planning.explore_before_plan) == ("required", 2, True)
+    assert agents[A01].planning.mode == "off"
     assert all(agents[agent_id].planning is None for agent_id in (A02, A03, A04, A05))
-    config = agent_config(agents[A01], revision=1)
-    assert config.planning.mode == "required" and agent_config(agents[A02], revision=1).planning is None
-    assert "kế hoạch" in agents[A01].instructions
+    assert agent_config(agents[A01], revision=1).planning is None  # `off` = không có chế độ kế hoạch lúc chạy
+    assert "không chờ duyệt kế hoạch" in agents[A01].instructions
 
 
 def test_prompts_follow_agent_behavior_review(loaded):
@@ -372,3 +372,17 @@ def test_shared_conventions_live_once_in_agents_md(loaded):
     for agent in template.agents:
         text = " ".join(agent.instructions.split())
         assert not [phrase for phrase in duplicated if phrase in text], agent.member_id
+
+
+def test_operations_room_has_both_roles_and_the_four_fleet_agents(loaded):
+    """Spec 055 §1: phòng "Điều hành đội xe" — quản lý đội xe và trưởng xưởng là thành viên (theo role, người mẫu tổng
+    hợp trong people file), A01 là lead, A02–A04 nằm trong delegates của A01; A05 (routine) không ở phòng. Phòng không cấp
+    quyền: trưởng xưởng vẫn chỉ chạy được A02 theo roles.yaml."""
+    template = loaded[0]
+    (room,) = template.rooms
+    assert (room.id, room.name, room.lead) == ("dieu-hanh-doi-xe", "Điều hành đội xe", A01)
+    assert room.roles == ("quan-ly-doi-xe", "truong-xuong") and room.agents == (A01, A02, A03, A04)
+    assert set(room.agents) - {room.lead} <= set(agents(template)[A01].delegates)
+    profiles = bind_people(load_people_file(PEOPLE), template)
+    holders = {p.principal_id for p in profiles if p.kind == "user" and set(p.role_ids) & set(room.roles)}
+    assert holders == {MANAGER, "user-fleet-workshop"}

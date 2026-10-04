@@ -41,13 +41,15 @@ class MemberContextModel:
         if pin is None:
             return context
         with self._engine.connect() as conn:
-            run = conn.execute(select(runs.c.org_id, runs.c.initiator_id).where(
+            run = conn.execute(select(runs.c.org_id, runs.c.initiator_id, runs.c.conversation_id).where(
                 runs.c.run_id == context.run_id)).one_or_none()
             if run is None or run.org_id != pin.org_id:
                 return context  # không suy đoán member khi run không thuộc org của snapshot
             relations: dict[str, list[str]] = {run.initiator_id: ["requester", "approver"]}
             for delegate in self._registry.get(context.agent_id).delegate_agent_ids:
                 relations.setdefault(delegate, []).append("delegate")
+            for member in _room_members(conn, pin.org_id, run.conversation_id, run.initiator_id):
+                relations.setdefault(member, []).append("room_member")
             entries = load_directory_entries(conn, pin.org_id, pin.version, set(relations))
             task_cards = self._task_candidates(conn, pin, context.agent_id)
             view = self._effect_catalog.view(context.run_id, context.agent_id) if self._effect_catalog else None
@@ -89,6 +91,21 @@ class MemberContextModel:
         ids = {candidate.principal_id for role in roles for candidate in resolve_candidates(conn, pin.org_id, role)}
         cards = load_directory_entries(conn, pin.org_id, current.version, ids)
         return {principal_id: _card(cards[principal_id], ["task_candidate"]) for principal_id in sorted(cards)}
+
+
+def _room_members(conn, org_id: str, conversation_id: str | None, requester_id: str) -> list[str]:
+    """Spec 055 §6: thành viên khác requester của phòng chứa run (theo role của phòng ở Template hiện hành); hội thoại
+    riêng → []. Chỉ là danh bạ để chọn người hỏi bằng `ask_member`; quyền kiểm lại lúc hỏi (`MemberQuestionPort`)."""
+    from persistence.schema import conversations
+    from task_services.rooms import ROOM_KIND, room_member_ids
+
+    if conversation_id is None:
+        return []
+    row = conn.execute(select(conversations.c.kind, conversations.c.room_id).where(
+        conversations.c.org_id == org_id, conversations.c.conversation_id == conversation_id)).one_or_none()
+    if row is None or row.kind != ROOM_KIND:
+        return []
+    return [member for member in room_member_ids(conn, org_id, row.room_id) if member != requester_id]
 
 
 def _card(entry: DirectoryEntry, relations: list[str]) -> MemberCard:

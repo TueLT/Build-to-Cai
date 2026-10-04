@@ -1,0 +1,153 @@
+{
+  "$defs": {
+    "RunPlanUpdatedPayload": {
+      "additionalProperties": false,
+      "description": "Spec 054 §3: kế hoạch của run được ghi, tự áp dụng (chế độ `auto`) hoặc đổi trạng thái — kế hoạch tự áp dụng\nkhông đổi trạng thái run nên `run.status_changed` không đủ. Chỉ ID; web đọc lại `GET /runs/{run_id}/plan`.",
+      "properties": {
+        "approval": {
+          "anyOf": [
+            {
+              "enum": [
+                "human",
+                "not_required",
+                "auto"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Approval"
+        },
+        "revision": {
+          "minimum": 0,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "root_run_id": {
+          "minLength": 1,
+          "title": "Root Run Id",
+          "type": "string"
+        },
+        "run_id": {
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "proposed",
+            "revising",
+            "approved",
+            "rejected",
+            "not_approved"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "root_run_id",
+        "revision",
+        "status"
+      ],
+      "title": "RunPlanUpdatedPayload",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "aggregate_id": {
+      "minLength": 1,
+      "title": "Aggregate Id",
+      "type": "string"
+    },
+    "aggregate_type": {
+      "minLength": 1,
+      "title": "Aggregate Type",
+      "type": "string"
+    },
+    "aggregate_version": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Aggregate Version"
+    },
+    "causation_id": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Causation Id"
+    },
+    "correlation_id": {
+      "minLength": 1,
+      "title": "Correlation Id",
+      "type": "string"
+    },
+    "event_id": {
+      "minLength": 1,
+      "title": "Event Id",
+      "type": "string"
+    },
+    "event_type": {
+      "const": "run.plan_updated",
+      "title": "Event Type",
+      "type": "string"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "payload": {
+      "$ref": "#/$defs/RunPlanUpdatedPayload"
+    },
+    "schema_version": {
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "sequence": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Sequence"
+    }
+  },
+  "required": [
+    "event_id",
+    "schema_version",
+    "aggregate_type",
+    "aggregate_id",
+    "occurred_at",
+    "correlation_id",
+    "event_type",
+    "payload"
+  ],
+  "title": "RunPlanUpdatedEvent",
+  "type": "object"
+}

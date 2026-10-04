@@ -1,7 +1,8 @@
 /**
  * Phiếu duyệt tối giản trong hội thoại: pop-up nhỏ chỉ giữ những gì cần để quyết định — ai xin, việc gì, **đúng nội dung
- * sẽ chạy** (bản xem trước ô sẽ ghi, đối số tool, người nhận việc, hành động của bước) và ba nút Từ chối / Yêu cầu sửa /
- * Duyệt. Chi tiết đầy đủ (phân tích, nguồn, kỹ thuật) vẫn ở `ApprovalPanel`, mở qua "Xem chi tiết đầy đủ".
+ * sẽ chạy khi bấm Duyệt** (Spec 054 §5: bản xem trước ô sẽ ghi, đối số tool, việc tạo ra + người/role nhận theo catalog
+ * effect, hành động của bước) và ba nút Từ chối / Yêu cầu sửa / Duyệt. Phân tích của agent là câu trả lời trong chat (không
+ * lặp ở phiếu); chi tiết đầy đủ (nguồn, kỹ thuật) vẫn ở `ApprovalPanel`, mở qua "Xem chi tiết đầy đủ".
  *
  * Quyết định gửi kèm `proposal_revision` + `expected_version` như ApprovalPanel; chỉ người duyệt (`approver_ref`) thấy
  * nút. Sau khi gửi thì đóng pop-up; trạng thái thực hiện hiện ngay trong luồng chat.
@@ -18,7 +19,6 @@ import {
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
-import { Markdown } from '../common/Markdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { ArrowRight, X } from 'lucide';
 import { useRefDisplay } from './identityDisplay';
@@ -110,15 +110,44 @@ function WhatWillRun({ view }: { view: ApprovalView }) {
       </div>
     );
   }
+  // Spec 054 §5: effect task/giao việc cho người — việc gì (tiêu đề, việc cần làm, field), giao cho ai (tên + role theo
+  // catalog effect của Template đã pin). Phân tích nằm ở câu trả lời trong chat, không ở phiếu.
+  const task = view.task_effect ?? null;
+  const fields = Object.entries((payload.fields ?? {}) as Record<string, unknown>);
   return (
     <div className={box} data-testid="approval-runs">
-      <div className="flex items-baseline gap-2.5 py-1.5 text-[13px]">
+      {payload.title && (
+        <div className="py-1.5 text-[13px] font-medium" data-testid="approval-task-title">
+          {t('approvalDialog.createTask', { title: payload.title })}
+        </div>
+      )}
+      <div className={`${row} flex-wrap`}>
         <span className="text-[var(--muted-foreground)]">
-          {t(view.kind === 'assignment' ? 'approvalDialog.assignTo' : 'approvalDialog.handTo')}
+          {t(view.kind === 'assignment' ? 'approvalDialog.assignTo' : task ? 'approvalDialog.taskFor' : 'approvalDialog.handTo')}
         </span>
         <AgentRefAvatar agentRef={view.recipient_ref} size={16} className="self-center" />
-        <span className="font-medium" title={view.recipient_ref}>{refDisplay(view.recipient_ref).label}</span>
+        <span className="font-medium" title={view.recipient_ref} data-testid="approval-recipient">{refDisplay(view.recipient_ref).label}</span>
+        {task?.recipient_role_title && (
+          <span className="text-xs text-[var(--muted-foreground)]">· {t('approvalDialog.roleOf', { role: task.recipient_role_title })}</span>
+        )}
       </div>
+      {payload.requested_followup && (
+        <div className={row}>
+          <span className="flex-none text-[var(--muted-foreground)]">{t('approvalDialog.followup')}</span>
+          <span className="min-w-0">{payload.requested_followup}</span>
+        </div>
+      )}
+      {fields.map(([name, value]) => (
+        <div key={name} className={row}>
+          <span className="mono flex-none text-xs text-[var(--muted-foreground)]">{name}</span>
+          <span className="min-w-0 break-words text-xs">{typeof value === 'string' ? value : JSON.stringify(value)}</span>
+        </div>
+      ))}
+      {task?.description && (
+        <p className="border-t border-[var(--border)] py-2 text-xs text-[var(--muted-foreground)]">
+          {t('approvalDialog.effectKind')}: {task.description}
+        </p>
+      )}
     </div>
   );
 }
@@ -228,10 +257,17 @@ export function ApprovalDialog({ proposalId, devUser, proposerRef, onClose, onDe
             <h2 id="approval-dialog-title" className="-mt-1 text-[17px] font-semibold leading-snug text-[var(--foreground)]">
               {title || t('approvalDialog.untitled')}
             </h2>
-            {view.kind !== 'step' && payload.summary && (
-              <Markdown className="max-h-48 overflow-y-auto text-sm leading-relaxed text-[var(--muted-foreground)]">{payload.summary}</Markdown>
-            )}
+            {/* Spec 054 §5: phiếu chỉ mô tả việc sẽ xảy ra khi Duyệt; phân tích của agent là câu trả lời trong chat. */}
+            <p className="-mb-2 text-xs font-medium text-[var(--muted-foreground)]" data-testid="approval-will-do">
+              {t('approvalDialog.willDo')}
+            </p>
             <WhatWillRun view={view} />
+            {/* Spec 054 §7: phiếu về requester vì bộ duyệt tự động chặn/không kết luận/chạm ngưỡng — kèm lý do. */}
+            {view.auto_review && (
+              <p data-testid="auto-review" className="rounded-lg bg-[var(--secondary)] px-3 py-2 text-xs leading-relaxed text-[var(--muted-foreground)]">
+                {t(`approvalDialog.autoReview.${view.auto_review.verdict}`, { reason: view.auto_review.reason })}
+              </p>
+            )}
             {onOpenFull && (
               <button type="button" className={`self-start ${linkButton}`} onClick={onOpenFull}>{t('approvalDialog.openFull')}</button>
             )}

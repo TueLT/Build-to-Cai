@@ -37,3 +37,31 @@ con chỉ hiện trong trao đổi; approval/input của run con vẫn ở hội
 `waiting_children`, không copy proposal ID lên root). Không đổi payload/history của child; message của trao đổi không
 vào history của agent gốc. Chi tiết:
 [Spec 037](../specs/037-agent-threads.md), [platform-core §33](platform-core.md#33-trao-đổi-giữa-agent-chỉ-xem-với-con-người-spec-037).
+
+## Cập nhật Spec 055 §5 — trao đổi con ↔ cha và trí nhớ của con
+
+- **Con hỏi cha:** run con (không phải bên tranh luận, protocol native) có function `ask_parent`; graph interrupt
+  `waiting_parent` (wait `<run con>:ask_parent:<n>`, tối đa `MAX_PARENT_QUESTIONS` = 3 câu mỗi run). Orchestrator
+  (`_ask_parent`) chuyển run con sang `waiting_parent` (`wait_reason = parent`; tin `msg:<run con>:ask_parent:<n>`,
+  `thread_id` = assignment, `addressed_to` = `agent:<cha>`) rồi đánh thức cha bằng CAS `waiting_children → running` và
+  resume `await_children` với câu hỏi.
+- **Lượt trả lời của cha** (`answer_turn`, phase `answer_child`, tính vào ngân sách cây): chỉ `answer_child` cho đúng việc
+  đang hỏi hoặc `ask_requester`; không giao việc mới (sai → sửa một lần, vẫn sai/hết ngân sách → câu platform
+  `ask_parent.no_answer` để con không treo). Cha chờ lại đúng các delegation cũ (`waiting_delegations`, không ghi lại
+  assignment); câu trả lời đi trong lần chờ đó và orchestrator giao cho con bằng CAS `waiting_parent → running` theo đúng
+  lần hỏi (tin `msg:<run cha>:answer_child:<assignment>:<n>` cùng transaction). Cha hỏi requester → câu người trả lời
+  được chuyển cho con (`relay_answer`).
+- **Nhiều con hỏi cùng lúc:** cha đang bận (lượt trả lời khác, chờ requester) thì câu sau chờ; cha về `waiting_children`
+  thì quét lại (`_wake_parent`). Lượt chết giữa chừng: `tree_settled`/`interrupted_step` coi run con `waiting_parent` dưới
+  cha `waiting_children` là việc dở, worker gọi `resume_parent_questions` (câu đã trả lời trong checkpoint của cha thì giao
+  lại, không gọi lượt trả lời lần nữa). Cha kết thúc trước khi trả lời → con `failed` (`parent_ended`).
+- **Trí nhớ của con:** state đầu vào của run con có `history` = `PlatformServices.history_for_child` — tin của các việc
+  đã xong trước đó của chính agent đó trong hội thoại (tin gửi @agent hoặc do agent viết; câu hỏi/duyệt ở hội thoại chính
+  và câu người trả lời của run con đó), kiểm lại quyền nguồn theo requester, cùng trần history. History của run gốc
+  (`history_for_request`) không đổi.
+- **Liên kết việc:** `assignments.reference_assignment_ids` (migration 0048) — `PgAssignmentStore.create` điền việc đã
+  xong gần nhất của cùng agent đích trong hội thoại; API trao đổi trả field này, trạng thái `waiting_parent` (holder
+  `parent_answer`) và mục `ask_parent`/`answer_child`.
+- **Giới hạn:** protocol `decision` không có `ask_parent`/`answer_child` (envelope `_Decision` không đổi). Kiểm bằng model
+  scripted (`tests/unit/test_child_parent_dialogue.py`, `tests/integration/test_child_parent_dialogue_flow.py`), chưa
+  kiểm với model thật.

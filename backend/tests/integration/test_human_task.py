@@ -28,9 +28,17 @@ from test_effect_routing import (  # noqa: F401  (fixture `api`)
     DESK_DEPUTY, DESK_HEAD, DESK_ORCH, KB_RESEARCHER, OPS_LEAD, ORG_B, TRIAGE, answer_investigate_gate, api,
     approve, seed_template, start_chat, worker_for,
 )
+from tests.db_support import org_plan_first
 
 TECH, TECH_OFF = "user-b-tech-1", "user-b-tech-2"
 REPO_TEMPLATES = Path(__file__).resolve().parents[3] / "templates"
+
+
+@pytest.fixture(autouse=True)
+def _legacy_plan_first(engine):
+    """Test của luồng trước Spec 054 (cổng "có điều tra không?", kế hoạch chờ duyệt): org chạy `plan_first`."""
+    with org_plan_first(engine, ORG_B):
+        yield
 
 
 class HumanTaskModel:

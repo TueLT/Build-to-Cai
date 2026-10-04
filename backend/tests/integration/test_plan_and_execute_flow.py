@@ -21,6 +21,7 @@ from template.loader import load_template_dir
 from template.model import Planning
 from test_effect_routing import api, start_chat, worker_for  # noqa: F401  (fixture `api`)
 from test_template_platform import ANALYST, MANAGER, ORCH, READER, REPO, REVIEWER, seed as seed_sample
+from tests.db_support import set_approval_mode
 
 ORG = "org-sample"
 
@@ -78,12 +79,17 @@ def _template(planning: bool):
 
 @pytest.fixture
 def flow(api, engine, database_url, monkeypatch, request):
+    """Luồng duyệt kế hoạch của Spec 042 = chế độ `plan_first` của requester (Spec 054)."""
     client, headers = api
     seed_sample(engine, _template(getattr(request, "param", True)))
     PlanModel.contexts = []
     monkeypatch.setattr(runner, "OpenAIModelPort", PlanModel)
-    with postgres_checkpointer(database_url) as cp:
-        yield client, headers, worker_for(engine, cp, ORG)
+    set_approval_mode(engine, ORG, MANAGER, "plan_first")
+    try:
+        with postgres_checkpointer(database_url) as cp:
+            yield client, headers, worker_for(engine, cp, ORG)
+    finally:
+        set_approval_mode(engine, ORG, MANAGER, None)
 
 
 def _start(client, headers, worker):
@@ -127,7 +133,11 @@ def test_plan_edit_approve_then_execute_with_step_progress(flow, engine):
     assert view["kind"] == "plan" and view["action"] == "plan.approval" and view["plan"]["title"] == _plan().title
     with engine.connect() as conn:
         texts = conn.execute(select(messages.c.text).where(messages.c.run_id == run_id)).scalars().all()
-    assert any("đề xuất kế hoạch" in text and f"1. Đọc số liệu đơn xuất trễ — {ANALYST}" in text for text in texts)
+    # Spec 054 §6: tin kế hoạch dùng tên hiển thị của agent trong registry, không agent_id.
+    plan_text = next(text for text in texts if "đề xuất kế hoạch" in text)
+    assert plan_text.startswith("Điều phối rà soát kho đề xuất kế hoạch")
+    assert "1. Đọc số liệu đơn xuất trễ — Phân tích số liệu kho" in plan_text
+    assert ANALYST not in plan_text and ORCH not in plan_text
 
     # Bản sửa có agent ngoài danh sách được phép → 422, không ghi decision.
     bad = {"title": "Sửa sai", "steps": [{"step_id": "x", "title": "Việc", "agent_ref": "agent-khong-co"}]}
@@ -210,3 +220,72 @@ def test_agent_without_planning_is_unchanged(flow, engine):
     assert {row.target_agent_id for row in _assignments(engine, processed.run_id)} == {ANALYST, READER}
     assert client.get(f"/api/v1/runs/{processed.run_id}/plan", headers=headers(MANAGER)).status_code == 404
     assert all(c.planning is None and c.plan is None for c in PlanModel.contexts)
+
+
+# --- Spec 054 §2: chế độ duyệt Tự động (mặc định của người dùng) ---
+
+
+@pytest.fixture
+def auto_flow(api, engine, database_url, monkeypatch):
+    client, headers = api
+    seed_sample(engine, _template(True))
+    PlanModel.contexts = []
+    monkeypatch.setattr(runner, "OpenAIModelPort", PlanModel)
+    set_approval_mode(engine, ORG, MANAGER, None)  # chưa chọn = `auto`
+    with postgres_checkpointer(database_url) as cp:
+        yield client, headers, worker_for(engine, cp, ORG)
+
+
+def test_auto_mode_applies_plan_without_proposal_and_publishes_plan_event(auto_flow, engine):
+    from persistence.schema import outbox_events, proposals, turn_requests
+
+    client, headers, worker = auto_flow
+    processed, run = _start(client, headers, worker)
+    run_id = processed.run_id
+    # Kế hoạch tự áp dụng: không có phiếu duyệt kế hoạch, việc giao theo bước chạy ngay trong cùng lượt worker.
+    assert processed.status == "succeeded" and run["has_plan"]
+    assert {row.target_agent_id for row in _assignments(engine, run_id)} == {ANALYST, READER}
+    plan = client.get(f"/api/v1/runs/{run_id}/plan", headers=headers(MANAGER)).json()
+    assert plan["status"] == "approved" and plan["pending_decision"] is None
+    assert (plan["approved"]["revision"], plan["approved"]["approval"]) == (1, "auto")
+    assert [s["status"] for s in plan["approved"]["steps"]] == ["done", "done", "done"]
+    first = [c for c in PlanModel.contexts if c.agent_id == ORCH][0]
+    assert first.approval_mode == "auto" and first.planning.approval == "auto"
+    with engine.connect() as conn:
+        mode = conn.execute(select(turn_requests.c.approval_mode).where(turn_requests.c.run_id == run_id)).scalar_one()
+        plan_proposals = conn.execute(select(proposals.c.proposal_id).where(
+            proposals.c.run_id == run_id, proposals.c.action == "plan.approval")).all()
+        audit = [row.event for row in conn.execute(select(audit_events.c.event).where(
+            audit_events.c.run_id == run_id, audit_events.c.event.like("plan.%"))).all()]
+        events = conn.execute(select(outbox_events.c.payload, outbox_events.c.aggregate_version).where(
+            outbox_events.c.event_type == "run.plan_updated", outbox_events.c.aggregate_id == run_id)
+            .order_by(outbox_events.c.aggregate_version)).all()
+        texts = conn.execute(select(messages.c.text).where(messages.c.run_id == run_id)).scalars().all()
+    assert mode == "auto" and plan_proposals == []
+    assert audit == ["plan.auto_applied"]  # không có `plan.proposed`/quyết định của con người
+    assert events and events[0].payload == {"run_id": run_id, "root_run_id": run_id, "revision": 1,
+                                            "status": "approved", "approval": "auto"}
+    assert [event.aggregate_version for event in events] == list(range(1, len(events) + 1))
+    assert not any("đề xuất kế hoạch" in text for text in texts)
+
+
+def test_changing_mode_mid_request_keeps_pinned_mode_and_pending_plan(flow, engine):
+    """Acceptance 5: đổi chế độ khi request đang chờ không đổi `turn_requests.approval_mode` và không tự duyệt phiếu."""
+    from persistence.schema import turn_requests
+
+    client, headers, worker = flow
+    processed, run = _start(client, headers, worker)
+    assert (processed.status, run["wait_reason"]) == ("waiting_human", "approval")
+    current = client.get("/api/v1/me/preferences", headers=headers(MANAGER)).json()
+    assert current["approval_mode"] == "plan_first"
+    changed = client.put("/api/v1/me/preferences", headers=headers(MANAGER),
+                         json={"approval_mode": "auto", "expected_version": current["version"]})
+    assert changed.status_code == 200, changed.text
+    assert worker.resume_decided_runs() == []
+    still = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(MANAGER)).json()
+    assert (still["status"], still["wait_reason"]) == ("waiting_human", "approval")
+    with engine.connect() as conn:
+        mode = conn.execute(select(turn_requests.c.approval_mode).where(
+            turn_requests.c.run_id == processed.run_id)).scalar_one()
+    assert mode == "plan_first"
+    assert client.get(f"/api/v1/runs/{processed.run_id}/plan", headers=headers(MANAGER)).json()["status"] == "proposed"

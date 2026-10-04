@@ -339,3 +339,48 @@ def test_reasoning_effort_is_validated_and_absent_by_default(tmp_path, registry)
     responses = FakeResponses(decision(summary="ok"))
     OpenAIModelPort(FakeClient(responses), registry, max_output_tokens=10, request_timeout_seconds=1).decide(CONTEXT)
     assert "reasoning" not in responses.calls[0]
+
+
+# --- Spec 054 §8: reasoning effort theo agent ---
+
+
+def _agent_effort_registry(models_file: Path, effort: str | None):
+    template = load_template_dir(REPO / "templates" / "_sample")
+    agents = tuple(agent.model_copy(update={"reasoning_effort": effort}) if agent.member_id == ORCH else agent
+                   for agent in template.agents)
+    template = template.model_copy(update={"agents": agents})
+    pin = TemplatePin(org_id=template.org_id, version=1, digest=template_digest(template))
+    return TemplateAgentRegistry(template, pin, models_file, revisions={},
+                                 active_agent_ids={agent.member_id for agent in template.agents})
+
+
+def test_agent_reasoning_effort_overrides_catalog_and_is_pinned_in_config(tmp_path):
+    _effort_registry(tmp_path, "medium")  # catalog khai medium cho model của ORCH
+    registry = _agent_effort_registry(tmp_path / "models.json", "high")
+    config = registry.get(ORCH)
+    assert config.reasoning_effort == "high" and config.model_dump()["reasoning_effort"] == "high"
+    responses = FakeResponses(decision(summary="ok"))
+    OpenAIModelPort(FakeClient(responses), registry, max_output_tokens=10, request_timeout_seconds=1).decide(CONTEXT)
+    assert responses.calls[0]["reasoning"] == {"effort": "high"}
+    assert registry.get(ANALYST).reasoning_effort is None  # agent không khai: theo catalog
+
+
+def test_agent_reasoning_effort_without_catalog_value_and_absent_keeps_digest():
+    registry = _agent_effort_registry(REPO / "configs" / "models.json", "low")
+    responses = FakeResponses(decision(summary="ok"))
+    OpenAIModelPort(FakeClient(responses), registry, max_output_tokens=10, request_timeout_seconds=1).decide(CONTEXT)
+    assert responses.calls[0]["reasoning"] == {"effort": "low"}
+    plain = _agent_effort_registry(REPO / "configs" / "models.json", None)
+    # Không khai thì không ghi vào snapshot/Template (digest giữ nguyên như trước Spec 054).
+    assert "reasoning_effort" not in plain.get(ORCH).model_dump()
+    assert all("reasoning_effort" not in agent.model_dump() for agent in plain.template.agents)
+
+
+def test_template_agent_reasoning_effort_is_validated():
+    from pydantic import ValidationError
+
+    template = load_template_dir(REPO / "templates" / "_sample")
+    member = next(agent for agent in template.agents if agent.member_id == ORCH)
+    with pytest.raises(ValidationError):
+        type(member).model_validate(member.model_dump() | {"reasoning_effort": "extreme"})
+    assert type(member).model_validate(member.model_dump() | {"reasoning_effort": "minimal"}).reasoning_effort == "minimal"

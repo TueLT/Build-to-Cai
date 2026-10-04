@@ -8,8 +8,8 @@ SQL tường minh, không import `persistence.schema`. Không backfill (kho mớ
 """
 from alembic import op
 
-revision = "0043"
-down_revision = "0042"
+revision = "0051"
+down_revision = "0050"
 branch_labels = None
 depends_on = None
 

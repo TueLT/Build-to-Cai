@@ -4,9 +4,10 @@ Một trao đổi = một assignment `assignee_kind = 'agent'` (run cha → run 
 bảng riêng: hội thoại của người chứa run cha là nơi trao đổi thuộc về (sidebar, quyền), agent hai bên là agent của run
 cha và agent đích, trạng thái lấy từ run con. Nội dung là bản hiển thị, không phải bộ nhớ của model:
 
-- việc giao (objective) đọc từ assignment, không ghi thành message;
-- kết quả cuối của run con là message của hội thoại người, gắn `messages.thread_id` nên chỉ hiện ở đây và không bao
-  giờ vào history của model (`history_for_request` lọc `thread_id IS NULL`; agent gốc nhận kết quả qua `ChildResult`);
+- việc giao (objective) đọc từ assignment (Spec 055: tin giao việc `delegation` cũng có nhưng không lặp lại ở đây);
+- tin giữa agent (Spec 055 §2: câu tiến độ và kết quả cuối của run con, hỏi/đáp con ↔ cha, điều hướng) là message của
+  hội thoại người, gắn `messages.thread_id` = việc; không bao giờ vào history của model (`history_for_request` lọc
+  `thread_id IS NULL`; agent gốc nhận kết quả qua `ChildResult`). Phòng (`GET …/messages`) cũng trả các tin này;
 - câu hỏi/duyệt của run con và câu người trả lời vẫn ở hội thoại chính, được nhắc lại ở đây (chỉ xem);
 - việc run con giao tiếp (agent cháu, người) hiện thành mục trỏ sang trao đổi con / task.
 
@@ -21,7 +22,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import aliased
 
 from persistence.message_kinds import published_message_kind
-from persistence.schema import assignments, messages, proposals, runs
+from persistence.schema import assignments, messages, proposals, runs, turn_requests
 from task_services.message_sources import source_ref_dicts
 from task_services.platform import NotFound
 from task_services.plans import step_refs_for
@@ -29,17 +30,22 @@ from task_services.plans import step_refs_for
 OBJECTIVE_PREVIEW_CHARS = 160
 
 # Thứ tự hiển thị khi hai mục cùng thời điểm: việc giao luôn đứng đầu.
-_ITEM_RANK = {"handoff": 0, "delegation": 1, "human_task": 1, "question": 2, "approval": 2, "reply": 3,
-              "result": 4, "failure": 5}
+_ITEM_RANK = {"handoff": 0, "delegation": 1, "human_task": 1, "progress": 2, "ask_parent": 2, "answer_child": 3,
+              "guidance": 3, "question": 2, "approval": 2, "reply": 3, "result": 4, "failure": 5}
+# Spec 055 §2: tin giữa agent giữ loại của chính nó (không đổi thành `reply` dù tác giả không phải agent con).
+_DIALOGUE_KINDS = {"progress", "ask_parent", "answer_child", "guidance"}
 
 
 def thread_status(assignment_status: str, result: dict[str, Any] | None, child_status: str | None) -> str:
-    """`working` | `waiting_human` | `done` | `partial` | `failed`.
+    """`working` | `waiting_human` | `waiting_parent` | `done` | `partial` | `failed`.
 
-    `partial` khi kết quả con có `partial` (Spec 036: run `succeeded` nhưng dừng sớm vì budget).
+    `partial` khi kết quả con có `partial` (Spec 036: run `succeeded` nhưng dừng sớm vì budget). `waiting_parent` (Spec
+    055 §5): agent nhận việc đang hỏi agent giao việc.
     """
     if child_status == "waiting_human":
         return "waiting_human"
+    if child_status == "waiting_parent":
+        return "waiting_parent"
     if child_status in {"failed", "cancelled"}:
         return "failed"
     if result is not None:
@@ -67,6 +73,8 @@ def current_holder(status: str, wait_reason: str | None, child_status: str | Non
         if wait_reason == "approval":
             return "approval", approver
         return "answer", requester
+    if status == "waiting_parent":
+        return "parent_answer", from_agent  # Spec 055 §5: chờ agent giao việc trả lời
     if status in {"done", "partial", "failed"}:
         if parent_status is not None and parent_status not in _TERMINAL_RUN:
             return "synthesizing", from_agent
@@ -137,12 +145,21 @@ class AgentThreadServices:
             to_agent_ref=thread["to_agent_ref"])]
         for row in rows:
             kind = published_message_kind(row["message_id"], row["run_id"])
-            if row["author_ref"] != thread["to_agent_ref"] or kind == "message":
+            if kind == "delegation":
+                continue  # Spec 055: việc giao đã là mục `handoff` (objective đầy đủ từ assignment)
+            if kind == "auto_approval":
+                continue  # Spec 054 §7: mục "Đã tự duyệt" chỉ ở dòng thời gian của hội thoại chính
+            to_agent_ref = None
+            if kind in {"ask_parent", "answer_child"}:
+                # Spec 055 §5: câu hỏi của con (gửi @cha) / câu trả lời của cha (gửi @con) giữ nguyên loại.
+                to_agent_ref = thread["from_agent_ref"] if kind == "ask_parent" else thread["to_agent_ref"]
+            elif kind not in _DIALOGUE_KINDS and (row["author_ref"] != thread["to_agent_ref"] or kind == "message"):
                 kind = "reply"  # câu người trả lời agent con (gửi ở hội thoại chính)
             items.append(self._item(
                 row["message_id"], kind, row["author_ref"], row["text"], row["created_at"],
                 message_id=row["message_id"], source_refs=row.get("source_refs") or [],
-                attachments=row.get("attachments") or [], in_main_conversation=row["thread_id"] is None))
+                attachments=row.get("attachments") or [], in_main_conversation=row["thread_id"] is None,
+                report=row.get("report"), to_agent_ref=to_agent_ref))
         for sub in sub_assignments:
             is_agent = sub.assignee_kind == "agent"
             items.append(self._item(
@@ -183,7 +200,8 @@ class AgentThreadServices:
     def _item(item_id: str, kind: str, author_ref: str, text: str | None, created_at: Any, **fields: Any) -> dict:
         return {"item_id": item_id, "kind": kind, "author_ref": author_ref, "text": text, "created_at": created_at,
                 "message_id": None, "source_refs": [], "attachments": [], "in_main_conversation": False,
-                "to_agent_ref": None, "sub_thread_id": None, "task_id": None, "failure_code": None, **fields}
+                "to_agent_ref": None, "sub_thread_id": None, "task_id": None, "failure_code": None, "report": None,
+                **fields}
 
     def _summaries(self, conn, context: Any, conversation_id: str) -> list[dict[str, Any]]:
         org_id = context.org_id
@@ -192,7 +210,9 @@ class AgentThreadServices:
             select(assignments.c.assignment_id, assignments.c.parent_run_id, assignments.c.child_run_id,
                    assignments.c.delegation_key, assignments.c.target_agent_id, assignments.c.objective, assignments.c.status,
                    assignments.c.result, assignments.c.created_at, assignments.c.updated_at,
-                   assignments.c.created_seq, parent.c.agent_id.label("parent_agent_id"), parent.c.request_id.label("parent_request_id"),
+                   assignments.c.created_seq, assignments.c.reference_assignment_ids,
+                   parent.c.agent_id.label("parent_agent_id"), parent.c.request_id.label("parent_request_id"),
+                   parent.c.initiator_id.label("parent_initiator_id"),
                    parent.c.status.label("parent_status"),
                    child.c.status.label("child_status"), child.c.wait_reason.label("child_wait_reason"),
                    child.c.wait_id.label("child_wait_id"), child.c.wait_revision.label("child_wait_revision"),
@@ -240,6 +260,10 @@ class AgentThreadServices:
                 owner = message.thread_id or by_child[message.run_id].assignment_id
                 count, latest = activity.get(owner, (0, None))
                 activity[owner] = (count + 1, max(latest, message.created_at) if latest else message.created_at)
+        # Spec 055 §3: requester của request chứa cây run (chip "cho <Người>").
+        request_ids = {row.parent_request_id for row in rows if row.parent_request_id}
+        requesters = dict(conn.execute(select(turn_requests.c.request_id, turn_requests.c.requester_id).where(
+            turn_requests.c.org_id == org_id, turn_requests.c.request_id.in_(request_ids))).all()) if request_ids else {}
         result = []
         for row in rows:
             # Leo lên tới run gốc: trao đổi cha, độ sâu và request của lượt.
@@ -275,6 +299,8 @@ class AgentThreadServices:
                 "message_count": count, "created_at": row.created_at, "updated_at": updated,
                 "created_seq": row.created_seq,
                 "plan_step": step_refs.get((row.parent_run_id, row.delegation_key)),
+                "requester_ref": requesters.get(request_id) or row.parent_initiator_id,
+                "reference_assignment_ids": list(row.reference_assignment_ids or []),
             })
         return result
 
@@ -282,7 +308,9 @@ class AgentThreadServices:
     def _thread_messages(conn, org_id: str, conversation_id: str, thread: dict[str, Any]) -> list[dict[str, Any]]:
         condition = messages.c.thread_id == thread["thread_id"]
         if thread["child_run_id"]:
-            condition = or_(condition, messages.c.run_id == thread["child_run_id"])
+            # Câu hỏi/duyệt của run con và câu người trả lời (ở hội thoại chính); tin của run con thuộc việc nó giao
+            # tiếp (Spec 055: giao việc, trả lời con) nằm ở việc lồng, không ở đây.
+            condition = or_(condition, (messages.c.run_id == thread["child_run_id"]) & messages.c.thread_id.is_(None))
         rows = conn.execute(select(messages).where(
             messages.c.org_id == org_id, messages.c.conversation_id == conversation_id, condition,
         ).order_by(messages.c.sequence)).all()

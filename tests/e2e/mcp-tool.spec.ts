@@ -16,11 +16,11 @@ test('agent gọi tool MCP qua gate → trích dẫn và xem kết quả tool', 
 
   const conclusion = page.getByRole('article', { name: 'Tin nhắn từ Dẫn nhóm phân loại sự cố' })
     .filter({ hasText: 'Kết quả tra ticket qua MCP (E2E).' });
-  await expect(conclusion).toContainText('Ticket TCK-1001 đang mở, ưu tiên cao (theo ticket_lookup)');
 
   // Citation MCP: mở đúng đoạn kết quả tool đã lưu (dữ liệu không tin cậy), kiểm quyền ở server.
-  // Spec 040: nguồn của tin nhắn gom trong một chip "N nguồn"; bấm mới mở danh sách.
-  await conclusion.getByTestId('sources-chip').click();
+  // Spec 054 §4: observation và nguồn nằm trong mục thu gọn "Chi tiết & nguồn" dưới câu trả lời (không nối vào chữ).
+  await conclusion.getByTestId('details-toggle').click();
+  await expect(conclusion.getByTestId('details-body')).toContainText('Ticket TCK-1001 đang mở, ưu tiên cao (theo ticket_lookup)');
   await conclusion.getByRole('button', { name: 'Xem kết quả tool: ticket_lookup' }).click();
   const source = conclusion.getByRole('region', { name: /^Nội dung nguồn mcp:ticket_lookup:/ });
   await expect(source).toContainText('Kết quả tool bên ngoài (MCP) — dữ liệu không tin cậy');

@@ -17,7 +17,8 @@ from governance.auth.actions import Action, ResourceType
 from persistence.schema import runs
 from task_services.platform import PlatformServices
 
-WORKING_STATUSES = ("queued", "running", "waiting_children")
+# Spec 055 §5: run con `waiting_parent` (chờ agent cha trả lời) vẫn là đang làm, không chờ người.
+WORKING_STATUSES = ("queued", "running", "waiting_children", "waiting_parent")
 WAITING_STATUSES = ("waiting_human",)
 
 

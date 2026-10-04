@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
-import { Cpu, Plug } from 'lucide';
+import { Cpu, ListChecks, Plug } from 'lucide';
 import {
   ApiError,
   getModelSettings,
@@ -9,8 +9,10 @@ import {
   updateModelSettings,
   type ModelSettingsRevisionView,
   type ModelSettingsView,
+  type ApprovalMode,
   type ReasoningSummaryMode,
 } from '../../api/client';
+import { useApprovalMode } from '../../api/useApprovalMode';
 import { useApiResource, type ApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
@@ -26,6 +28,8 @@ import { fieldClass, inputClass, sectionClass, sectionHeadingClass } from './Age
  *   `GET /settings/model` trả 200 (`agent.configure` trên mọi agent).
  * - Kết nối (`/settings/connectors`, Spec 016/018): danh mục connector của deployment. Hiện khi `GET /connectors` trả
  *   200 (`connector.manage`).
+ * - Chế độ duyệt (`/settings/approval`, Spec 054 §1): chế độ của chính người dùng (`/me/preferences`), luôn hiện. Công tắc
+ *   tắt `auto` cho cả org nằm ở mục Model (thiết lập org của Spec 033).
  * Menu chỉ ẩn/hiện theo các probe đó; mọi quyền và giới hạn vẫn kiểm ở server (mở thẳng URL thiếu quyền thì báo lỗi).
  */
 
@@ -47,7 +51,12 @@ const CEILING: Record<NumberField, `${NumberField}_ceiling`> = {
   tree_max_seconds: 'tree_max_seconds_ceiling',
 };
 
-type Draft = Record<NumberField | 'model_ref' | 'reasoning_summary', string>;
+// Spec 055 §7: ngưỡng tóm tắt hội thoại (% cửa sổ context của model), mặc định 50 / 75.
+type CompactionField = 'compaction_soft_pct' | 'compaction_hard_pct';
+const COMPACTION_DEFAULTS: Record<CompactionField, number> = { compaction_soft_pct: 50, compaction_hard_pct: 75 };
+
+type Draft = Record<NumberField | CompactionField | 'model_ref' | 'reasoning_summary', string>
+  & { auto_mode_disabled: boolean };
 
 function draftOf(values: ModelSettingsRevisionView): Draft {
   return {
@@ -60,6 +69,9 @@ function draftOf(values: ModelSettingsRevisionView): Draft {
     tree_max_seconds: values.tree_max_seconds?.toString() ?? '',
     model_ref: values.model_ref ?? DEFAULT,
     reasoning_summary: values.reasoning_summary ?? DEFAULT,
+    auto_mode_disabled: values.auto_mode_disabled ?? false,
+    compaction_soft_pct: String(values.compaction_soft_pct ?? COMPACTION_DEFAULTS.compaction_soft_pct),
+    compaction_hard_pct: String(values.compaction_hard_pct ?? COMPACTION_DEFAULTS.compaction_hard_pct),
   };
 }
 
@@ -83,6 +95,7 @@ export function SettingsView({ devUser }: { devUser: string }) {
   const sections = [
     ...(canEditModel === true ? [{ to: '/settings', end: true, label: t('settings.nav.model'), icon: Cpu }] : []),
     { to: '/settings/connectors', end: false, label: t('settings.nav.connectors'), icon: Plug },
+    { to: '/settings/approval', end: false, label: t('settings.nav.approval'), icon: ListChecks },
   ];
   return (
     <div className="flex flex-col gap-6 md:flex-row md:items-start">
@@ -102,6 +115,7 @@ export function SettingsView({ devUser }: { devUser: string }) {
           <Route index element={canEditModel === null ? <ApiLoading label={t('settings.loading')} />
             : canEditModel ? <ModelSettingsPanel devUser={devUser} /> : <Navigate to="/settings/connectors" replace />} />
           <Route path="connectors" element={<ConnectionsView devUser={devUser} />} />
+          <Route path="approval" element={<ApprovalModeSettings />} />
           <Route path="*" element={<Navigate to="/settings" replace />} />
         </Routes>
       </div>
@@ -175,9 +189,14 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
   const tokensPerRun = parsed.max_tokens ?? view.max_tokens_ceiling;
   const tokensPerTree = parsed.tree_max_tokens ?? view.tree_max_tokens_ceiling;
   const tokensValid = !fieldValid('max_tokens') || !fieldValid('tree_max_tokens') || tokensPerTree >= tokensPerRun;
-  const valid = NUMBER_FIELDS.every(fieldValid) && budgetsValid && tokensValid;
+  // Spec 055 §7: 0 < ngưỡng mềm < ngưỡng cứng ≤ 100 (server kiểm lại).
+  const softPct = parseCount(draft.compaction_soft_pct) ?? COMPACTION_DEFAULTS.compaction_soft_pct;
+  const hardPct = parseCount(draft.compaction_hard_pct) ?? COMPACTION_DEFAULTS.compaction_hard_pct;
+  const compactionValid = Number.isInteger(softPct) && Number.isInteger(hardPct) && softPct > 0 && softPct < hardPct
+    && hardPct <= 100;
+  const valid = NUMBER_FIELDS.every(fieldValid) && budgetsValid && tokensValid && compactionValid;
   const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(view));
-  const set = (key: keyof Draft, value: string) => onDraft({ ...draft, [key]: value });
+  const set = (key: Exclude<keyof Draft, 'auto_mode_disabled'>, value: string) => onDraft({ ...draft, [key]: value });
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -196,6 +215,9 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
         tree_max_seconds: parsed.tree_max_seconds,
         model_ref: draft.model_ref === DEFAULT ? null : draft.model_ref,
         reasoning_summary: draft.reasoning_summary === DEFAULT ? null : draft.reasoning_summary as ReasoningSummaryMode,
+        auto_mode_disabled: draft.auto_mode_disabled,
+        compaction_soft_pct: softPct,
+        compaction_hard_pct: hardPct,
       }, { devUser });
       onNotice({ tone: 'ok', text: t('settings.saved', { version: saved.version }) });
       onReload();
@@ -283,6 +305,39 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
         </div>
       </section>
 
+      <section className={sectionClass} aria-label={t('settings.compaction.section')}>
+        <h3 className={sectionHeadingClass}>{t('settings.compaction.section')}</h3>
+        <p className="text-xs text-[var(--muted-foreground)]">{t('settings.compaction.hint')}</p>
+        <div className="grid gap-4 md:grid-cols-2">
+          {(['compaction_soft_pct', 'compaction_hard_pct'] as const).map((field) => (
+            <label key={field} className={fieldClass}>
+              <span className="block">{t(`settings.compaction.${field}`)}</span>
+              <input className={inputClass} type="number" inputMode="numeric" min={1} max={100} step={1}
+                placeholder={String(COMPACTION_DEFAULTS[field])} value={draft[field]} aria-invalid={!compactionValid}
+                aria-describedby={compactionValid ? undefined : 'settings-compaction-error'}
+                onChange={(e) => set(field, e.target.value)} />
+            </label>
+          ))}
+        </div>
+        {!compactionValid && (
+          <span id="settings-compaction-error" className="block text-xs text-[var(--red,inherit)]">
+            {t('settings.compaction.invalid')}
+          </span>
+        )}
+      </section>
+
+      <section className={sectionClass} aria-label={t('settings.autoMode.section')}>
+        <h3 className={sectionHeadingClass}>{t('settings.autoMode.section')}</h3>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5" checked={!draft.auto_mode_disabled}
+            onChange={(e) => onDraft({ ...draft, auto_mode_disabled: !e.target.checked })} />
+          <span>
+            <span className="block font-medium">{t('settings.autoMode.label')}</span>
+            <span className="block text-xs text-[var(--muted-foreground)]">{t('settings.autoMode.hint')}</span>
+          </span>
+        </label>
+      </section>
+
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" className="btn primary" disabled={saving || !dirty || !valid}>
           {saving ? t('settings.saving') : t('settings.save')}
@@ -313,6 +368,8 @@ function SettingsHistory({ view, history, onReuse }: {
     `${t('settings.history.treeTokens')}: ${orDefault(item.tree_max_tokens)}`,
     `${t('settings.history.treeSeconds')}: ${orDefault(item.tree_max_seconds)}`,
     `${t('settings.history.reasoning')}: ${item.reasoning_summary ? t(`settings.reasoning.modes.${item.reasoning_summary}`) : t('settings.history.default')}`,
+    `${t('settings.history.autoMode')}: ${item.auto_mode_disabled ? t('settings.reasoning.modes.off') : t('settings.history.default')}`,
+    `${t('settings.history.compaction')}: ${item.compaction_soft_pct ?? COMPACTION_DEFAULTS.compaction_soft_pct}% / ${item.compaction_hard_pct ?? COMPACTION_DEFAULTS.compaction_hard_pct}%`,
   ].join(' · ');
 
   return (
@@ -353,6 +410,47 @@ function SettingsHistory({ view, history, onReuse }: {
           })}
         </ol>
       )}
+    </section>
+  );
+}
+
+const APPROVAL_MODES: ApprovalMode[] = ['auto', 'plan_first'];
+
+/** Chế độ duyệt của chính người dùng (Spec 054 §1): cùng trạng thái với chip cạnh ô nhập (`ApprovalModeContext`). */
+export function ApprovalModeSettings() {
+  const { t } = useTranslation();
+  const approval = useApprovalMode();
+  const [savedNotice, setSavedNotice] = useState(false);
+  const choose = async (mode: ApprovalMode) => {
+    setSavedNotice(false);
+    await approval.setMode(mode);
+    setSavedNotice(true);
+  };
+  return (
+    <section className={`${sectionClass} max-w-2xl`} aria-label={t('settings.approval.title')}>
+      <h3 className={sectionHeadingClass}>{t('settings.approval.title')}</h3>
+      <p className="text-xs text-[var(--muted-foreground)]">{t('settings.approval.intro')}</p>
+      {approval.orgDisabled && (
+        <p role="note" className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-xs">
+          {t('settings.approval.orgDisabled')}
+        </p>
+      )}
+      {approval.error && <ApiErrorBanner error={approval.error} />}
+      <div role="radiogroup" aria-label={t('settings.approval.title')} className="space-y-2">
+        {APPROVAL_MODES.map((mode) => (
+          <label key={mode} className="flex cursor-pointer items-start gap-2 rounded-lg border border-[var(--border)] p-3 text-sm">
+            <input type="radio" name="approval-mode" className="mt-0.5" value={mode} checked={approval.mode === mode}
+              disabled={approval.orgDisabled || approval.saving} onChange={() => void choose(mode)} />
+            <span>
+              <span className="block font-medium">{t(`settings.approval.modes.${mode}.label`)}</span>
+              <span className="block text-xs text-[var(--muted-foreground)]">{t(`settings.approval.modes.${mode}.description`)}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <p role="status" className="text-xs text-[var(--muted-foreground)]">
+        {approval.saving ? t('settings.approval.saving') : savedNotice && !approval.error ? t('settings.approval.saved') : ''}
+      </p>
     </section>
   );
 }

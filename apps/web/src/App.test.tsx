@@ -42,6 +42,7 @@ function stubApi(options: { membersDelayMs?: number } = {}) {
     if (path === '/agents') return jsonResponse({ items: AGENTS, next_cursor: null });
     if (path === '/members') return jsonResponse({ items: MEMBERS, next_cursor: null });
     if (path === '/tasks' || path === '/notifications') return jsonResponse({ items: [], next_cursor: null });
+    if (path === '/rooms') return jsonResponse({ items: [], next_cursor: null });  // Spec 055: không có phòng
     return undefined;
   });
 }

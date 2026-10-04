@@ -76,8 +76,10 @@ export function visibleAnswerDrafts(
   return Object.values(drafts).filter(draft => {
     if (draft.broken || !draft.text) return false;
     if (draft.doneAt !== null && now - draft.doneAt > DRAFT_DONE_TTL_MS) return false;
+    // Spec 054: câu tiến độ của run không thay phần tạm (chỉ tin trả lời/hỏi/duyệt mới thay). Spec 055: tin giao việc
+    // của run gốc (có `thread_id`) cũng không.
     const replaced = history.some(message => message.run_id === draft.runId && message.author_ref !== viewerId
-      && !draft.baseMessageIds.includes(message.message_id));
+      && message.kind !== 'progress' && !message.thread_id && !draft.baseMessageIds.includes(message.message_id));
     if (replaced) return false;
     const run = runs[draft.runId];
     if (run && run.status !== 'running') {

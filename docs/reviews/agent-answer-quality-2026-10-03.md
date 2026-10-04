@@ -112,7 +112,11 @@ Guard `test_prompts_and_skills_do_not_script_scenarios` bắt một ví dụ có
 
 - **R-08** Kế hoạch không ổn định cho cùng một câu (S10: 3 lần, 3 kế hoạch khác nhau — xác minh tiền đề trước hoặc thành
   bước, có/không A04).
-- **R-09** S9: sau VETO không tự làm vòng điều chỉnh (skill bước 4) mà trình luôn.
+- **R-09 (nguyên nhân là ngân sách, không phải model)** S9: sau VETO không tự làm vòng điều chỉnh (skill bước 4) mà trình
+  luôn. Trace: lúc nhận VETO, budget của A01 ghi "cả yêu cầu còn 10/48 lượt … Sắp hết ngân sách: ưu tiên tổng hợp và trình";
+  sau vòng xác nhận còn 3/48. Vòng thu thập + xác nhận của 3 con dùng ~37/48 lượt của cây. Cần quyết định: nâng trần lượt
+  mỗi cây cho luồng nhiều vòng, giảm lượt của con, hoặc dành phần lượt cho vòng điều chỉnh của run gốc. Chỉnh skill
+  `lap-lich-bao-duong` ở §5 không xử lý nguyên nhân này.
 - **R-10** Agent gọi tool tuần tự dù độc lập (S5: 5 lần `retrieve_evidence` liên tiếp gần cùng câu) → nhiều lượt, tốn token.
 - **R-11** S8 so với mốc đầu dữ liệu (27/09 00:00 = 100%) → phóng đại mức giảm; nên so cùng giờ ngày trước.
 - **R-12** Dữ liệu: Sheet `raw__calendar` trên Drive thiếu 20/11 (Q-06/Q-18, team AI); A02 báo lệch tổng lệnh sửa mở 65

@@ -127,7 +127,11 @@ class ActivityPort(Protocol):
     def step_finished(self, *, run_id: str, agent_id: str, step_no: int, outcome_kind: StepOutcome,
                       duration_ms: int, reasoning_summary: str | None) -> None: ...
 
-    def tool_started(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, args_preview: str) -> None: ...
+    def tool_started(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, args_preview: str,
+                     activity_label: str | None = None) -> None:
+        """`activity_label` (Spec 054 §3): câu ngắn "đang làm gì" của lời gọi (≤ 80 ký tự) — chỉ để hiển thị, không vào
+        context/evidence; nay platform dựng từ tên tool + args, sau này model có thể tự viết."""
+        ...
 
     def tool_finished(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, status: ToolStatus,
                       quality_flag: str | None, business_status: str | None, result_chars: int | None,
@@ -137,6 +141,12 @@ class ActivityPort(Protocol):
 
     def delegation_dispatched(self, *, parent_run_id: str, agent_id: str, assignment_id: str, child_run_id: str,
                               target_agent_id: str, objective: str) -> None: ...
+
+    def progress_noted(self, *, run_id: str, agent_id: str, step_no: int, text: str, source: str) -> None:
+        """Spec 054 §3b: câu tiến độ của lượt `step_no` (`source`: `model` = chữ model viết, `platform` = câu dựng từ
+        sự kiện) — message `progress` của hội thoại; idempotent theo (run, bước). Spec 055 §2: run con cũng có câu,
+        là tin của việc đó gửi agent cha."""
+        ...
 
 
 def safely(call: Callable[[], Any], what: str) -> Any:
@@ -163,6 +173,8 @@ def step_outcome(outcome: dict[str, Any] | None) -> StepOutcome:
     if kind == "human_request":
         return "effect" if outcome.get("wait_reason") == "approval" else "ask"
     if kind in {"step_approval", "plan_proposal"}:  # Spec 042: đề xuất kế hoạch = chờ người duyệt
+        return "ask"
+    if kind in {"ask_parent", "answer_child"}:  # Spec 055 §5: hỏi agent giao việc / trả lời agent nhận việc
         return "ask"
     if kind in {"final", "debate_assessment", "debate_summary"}:
         return "final"

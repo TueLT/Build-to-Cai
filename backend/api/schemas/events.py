@@ -143,6 +143,9 @@ class ToolCallStartedPayload(RunStepPayloadBase):
     step_no: Annotated[int, Field(ge=0)]
     tool_id: str
     args_preview: str
+    # Spec 054 §3: câu ngắn "đang làm gì" của lời gọi cho dòng "{tên}: {việc}" (chỉ hiển thị, không vào context/evidence);
+    # nay platform dựng từ tên tool + args, None với dòng ghi trước spec.
+    activity_label: Annotated[str, Field(max_length=80)] | None = None
 
 
 class ToolCallFinishedPayload(ToolCallStartedPayload):
@@ -168,6 +171,17 @@ class AssignmentDispatchedPayload(RunStepPayloadBase):
     child_run_id: OpaqueId
     target_agent_id: OpaqueId
     objective_preview: str
+
+
+class RunPlanUpdatedPayload(ContractModel):
+    """Spec 054 §3: kế hoạch của run được ghi, tự áp dụng (chế độ `auto`) hoặc đổi trạng thái — kế hoạch tự áp dụng
+    không đổi trạng thái run nên `run.status_changed` không đủ. Chỉ ID; web đọc lại `GET /runs/{run_id}/plan`."""
+
+    run_id: OpaqueId
+    root_run_id: OpaqueId
+    revision: Annotated[int, Field(ge=0)]
+    status: Literal["proposed", "revising", "approved", "rejected", "not_approved"]
+    approval: Literal["human", "not_required", "auto"] | None = None
 
 
 class RequestStatusChangedEvent(WireEventBase):
@@ -255,6 +269,11 @@ class AssignmentDispatchedEvent(WireEventBase):
     payload: AssignmentDispatchedPayload
 
 
+class RunPlanUpdatedEvent(WireEventBase):
+    event_type: Literal["run.plan_updated"]
+    payload: RunPlanUpdatedPayload
+
+
 class StreamReadyFrame(ContractModel):
     """Control frame: server xác nhận subscription ready ở cursor hợp lệ."""
 
@@ -324,6 +343,7 @@ EVENT_MODELS: dict[str, type[WireEventBase]] = {
         ToolCallFinishedEvent,
         SandboxExecEvent,
         AssignmentDispatchedEvent,
+        RunPlanUpdatedEvent,
     )
 }
 
@@ -355,6 +375,7 @@ WireEvent = Annotated[
     | ToolCallStartedEvent
     | ToolCallFinishedEvent
     | SandboxExecEvent
-    | AssignmentDispatchedEvent,
+    | AssignmentDispatchedEvent
+    | RunPlanUpdatedEvent,
     Field(discriminator="event_type"),
 ]

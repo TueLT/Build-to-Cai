@@ -19,6 +19,9 @@ class PostMessageCommand(CommandModel):
     text: str = Field(min_length=1)
     target_agent_id: OpaqueId
     attachment_refs: list[OpaqueId] = Field(default_factory=list)
+    # Spec 055 §4: ref được @ (`agent:<id>`, `user:<id>`). Đúng một agent → giao thẳng agent đó (thay `target_agent_id`);
+    # hơn một agent → 422 `multiple_agent_mentions`.
+    mentions: list[str] = Field(default_factory=list, max_length=20)
 
 
 class CancelRequestCommand(CommandModel):
@@ -37,6 +40,15 @@ class ResumeRequestCommand(CommandModel):
 
     expected_version: Version
     text: str | None = None
+
+
+class RunGuidanceCommand(CommandModel):
+    """Điều hướng riêng một run đang chạy (Spec 055 §4); bind đúng version của request chứa run. `source_message_id`:
+    tin của người khác mà requester "Áp dụng" thành chỉ dẫn (Q10.3)."""
+
+    text: str = Field(min_length=1, max_length=8000)
+    expected_version: Version
+    source_message_id: OpaqueId | None = None
 
 
 class DebateJudgmentCommand(CommandModel):

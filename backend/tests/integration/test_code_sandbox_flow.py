@@ -189,7 +189,7 @@ def test_export_file_sandbox_audit_citation_isolation_and_cleanup(flow, engine):
     run = client.get(f"/api/v1/runs/{root_id}", headers=headers(OWNER)).json()
     assert run["has_sandbox"] is True
     messages = client.get(f"/api/v1/conversations/{conversation_id}/messages", headers=headers(OWNER)).json()["items"]
-    final = next(m for m in messages if m["run_id"] == root_id)
+    final = next(m for m in messages if m["run_id"] == root_id and m["kind"] == "result")  # Spec 054: có câu tiến độ
     sandbox_refs = {s["source_id"]: s for s in final["source_refs"] if s["provider"] == "sandbox"}
     assert set(sandbox_refs) == {f"sandbox:{script.read}", f"sandbox:{script.mean}"}
     source = sandbox_refs[f"sandbox:{script.mean}"]

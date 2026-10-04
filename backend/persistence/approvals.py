@@ -27,6 +27,7 @@ _STATUS_AFTER = {
 }
 
 NOTIFICATION_TITLE_MAX_CHARS = 160
+_UNSET: Any = object()
 
 
 def approval_summary(payload: Any, revision: int) -> str:
@@ -69,8 +70,13 @@ class PgApprovalStore:
         expires_at: datetime,
         recipient_candidates: list[str] | None = None,
         preview: dict[str, Any] | None = None,
+        auto_review: dict[str, Any] | None = None,
+        notify: bool = True,
     ) -> ProposalRecord:
-        """Ghi revision mới; revision trước còn pending bị superseded trong cùng transaction."""
+        """Ghi revision mới; revision trước còn pending bị superseded trong cùng transaction.
+
+        Spec 054 slice 3: `auto_review` = kết luận của bộ duyệt tự động (ngoài digest); `notify=False` khi bộ duyệt đã duyệt
+        thay requester — không có thông báo/event "cần duyệt" (requester không phải làm gì)."""
         with self._engine.begin() as conn:
             check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
             conn.execute(
@@ -99,6 +105,7 @@ class PgApprovalStore:
                     expires_at=expires_at,
                     recipient_candidates=list(recipient_candidates or []),
                     preview=preview,
+                    auto_review=auto_review,
                 )
                 .on_conflict_do_nothing(index_elements=["proposal_id", "revision"])
                 .returning(proposals)
@@ -109,7 +116,7 @@ class PgApprovalStore:
                 ).one()
                 if row.content_digest != content_digest or row.org_id != org_id:
                     raise ApprovalConflict(f"{proposal_id} r{revision} đã có nội dung khác")
-            else:
+            elif notify:
                 # Chỉ tạo một notification cho mỗi revision mới, cùng transaction với proposal.
                 notification_id = f"ntf_{uuid.uuid4().hex}"
                 sequence = next_notification_sequence(conn, org_id, approver_ref)
@@ -161,9 +168,15 @@ class PgApprovalStore:
         expected_version: int,
         comment: str | None = None,
         payload: dict[str, Any] | None = None,
+        on_behalf_of: str | None = None,
+        also: Callable[[Any, Any], None] | None = None,
     ) -> ProposalRecord:
         """`payload` (Spec 042): nội dung người duyệt gửi kèm (kế hoạch đã sửa khi duyệt `plan.approval`); ghi cùng
-        decision (append-only) và thêm audit `plan.edited` mang digest của bản sửa."""
+        decision (append-only) và thêm audit `plan.edited` mang digest của bản sửa.
+
+        Spec 054 slice 3: `on_behalf_of` = requester mà bộ duyệt tự động (`actor_id`) quyết định thay; audit
+        `approval.decided` mang `subject_id` = requester và `reason_code = approved_by_classifier`. `also(conn, row)`: ghi
+        thêm trong cùng transaction (message "Đã tự duyệt", bộ đếm của request)."""
         if choice not in _STATUS_AFTER:
             raise ValueError(f"choice không hợp lệ: {choice}")
         with self._engine.begin() as conn:
@@ -182,9 +195,10 @@ class PgApprovalStore:
             ).one_or_none()
             if row is None:
                 raise ApprovalConflict(f"{proposal_id} r{revision}: không pending, đã hết hạn hoặc version khác {expected_version}")
+            decision_id = f"dec_{uuid.uuid4().hex}"
             conn.execute(
                 insert(decisions).values(
-                    decision_id=f"dec_{uuid.uuid4().hex}",
+                    decision_id=decision_id,
                     org_id=org_id,
                     proposal_id=proposal_id,
                     revision=revision,
@@ -192,11 +206,18 @@ class PgApprovalStore:
                     choice=choice,
                     comment=comment,
                     payload=payload,
+                    on_behalf_of=on_behalf_of,
                 )
             )
-            append_audit(conn, org_id=org_id, actor_id=actor_id, event="approval.decided",
-                resource_type="approval", resource_id=proposal_id, decision=choice,
-                run_id=row.run_id, payload_digest=row.content_digest)
+            if on_behalf_of is None:
+                append_audit(conn, org_id=org_id, actor_id=actor_id, event="approval.decided",
+                    resource_type="approval", resource_id=proposal_id, decision=choice,
+                    run_id=row.run_id, payload_digest=row.content_digest)
+            else:  # "approved by classifier for <requester>" (ADR 014 §3)
+                append_audit(conn, org_id=org_id, actor_id=actor_id, event="approval.decided",
+                    resource_type="approval", resource_id=proposal_id, decision=choice,
+                    run_id=row.run_id, payload_digest=row.content_digest, decision_id=decision_id,
+                    subject_id=on_behalf_of, reason_code="approved_by_classifier")
             if payload is not None:
                 append_audit(conn, org_id=org_id, actor_id=actor_id, event="plan.edited",
                     resource_type="approval", resource_id=proposal_id, decision=choice,
@@ -206,6 +227,8 @@ class PgApprovalStore:
                 event_type="approval.decided",
                 payload={"proposal_id": proposal_id, "proposal_revision": revision, "choice": choice},
                 audience={"user_ids": [row.approver_ref]}, correlation_id=row.run_id)
+            if also is not None:
+                also(conn, row)
         return _record(row)
 
 
@@ -231,12 +254,21 @@ class PgProposalRecorder:
         self._clock = clock
         self._preview = preview
 
-    def record_proposal(self, run: Any, proposal: dict[str, Any]) -> None:
+    def preview_for(self, run: Any, proposal: dict[str, Any]) -> dict[str, Any] | None:
+        """Bản xem trước của effect tool (None với effect khác/không có previewer). Bộ duyệt tự động (Spec 054) dùng
+        cùng bản này cho đầu vào của nó và cho proposal, không dry-run hai lần."""
+        return self._preview(run, proposal) if self._preview is not None else None
+
+    def record_proposal(self, run: Any, proposal: dict[str, Any], *, preview: Any = _UNSET,
+                        auto_review: dict[str, Any] | None = None, notify: bool = True) -> None:
+        """`preview`: bản đã tính sẵn (bộ duyệt tự động); không truyền thì tính khi revision chưa được ghi.
+        `auto_review`/`notify`: xem `PgApprovalStore.create_proposal`."""
         payload = proposal["payload"]
-        preview = None
-        if self._preview is not None and self._store.get_proposal(
-                run.org_id, proposal["proposal_id"], proposal["revision"]) is None:
-            preview = self._preview(run, proposal)
+        if preview is _UNSET:
+            preview = None
+            if self._preview is not None and self._store.get_proposal(
+                    run.org_id, proposal["proposal_id"], proposal["revision"]) is None:
+                preview = self._preview(run, proposal)
         self._store.create_proposal(
             org_id=run.org_id,
             proposal_id=proposal["proposal_id"],
@@ -252,4 +284,6 @@ class PgProposalRecorder:
             expires_at=self._clock() + self._ttl,
             recipient_candidates=proposal.get("candidates", []),
             preview=preview,
+            auto_review=auto_review,
+            notify=notify,
         )

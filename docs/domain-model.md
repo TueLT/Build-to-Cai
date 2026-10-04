@@ -33,6 +33,15 @@ Các phân biệt dưới đây phản ánh hướng thiết kế đã thảo lu
 | Connection | Binding tới external system/identity và credential reference | Tool definition chung cho mọi user |
 | Operation / receipt | Một action attempt logic và record kết quả external effect | Kết quả LLM nói rằng action đã thành công |
 | Approval proposal | Nội dung có version/binding cần con người quyết định | Human reply bất kỳ hoặc một grant quyền |
+| Chế độ duyệt (approval mode) | Thiết lập của từng người quyết định ai duyệt thay họ trong request của họ: **Tự động** — kế hoạch tự áp dụng, bộ duyệt tự động duyệt effect như Claude Code auto mode; **Duyệt kế hoạch trước** — kế hoạch và effect chờ chính người đó | Planning mode của agent trong Template (agent có lập kế hoạch không); "permission mode" |
+| Bộ duyệt tự động (approval classifier) | Model riêng duyệt hoặc chặn effect thay requester khi chế độ duyệt là Tự động; chặn hoặc không có kết luận thì effect về lại con người | Agent làm việc; người duyệt; grant quyền |
+| Effect luôn cần người duyệt | Effect Template đánh dấu không bao giờ để bộ duyệt tự động quyết định, ở mọi chế độ | Effect thường (`requires_approval`), vốn do người hoặc bộ duyệt tự động duyệt tùy chế độ |
+| Câu tiến độ (progress note) | Một dòng agent điều phối nói với người dùng đang làm gì hoặc vừa biết gì trong lúc chạy; lưu trong hội thoại, xem lại được | Câu trả lời, evidence, hay history đưa vào model ở lượt sau |
+| Phòng (room) | Hội thoại nhiều người và nhiều agent do Template khai (`rooms.yaml`); thành viên là người đang giữ role của phòng; có một agent chính nhận tin không nhắc @ | Kênh/nhóm chat ngoài cAI; agent đọc cả phòng |
+| Hội thoại riêng (direct conversation) | Hội thoại của một người với agent (và các agent được giao việc), như trước Spec 055 | Phòng |
+| Việc của agent (agent task) | Một lần agent giao việc cho agent khác trong một hội thoại/phòng: brief, các bước, tin qua lại, kết quả; hiện thành một dòng mở xem được | Nhiệm vụ (task của người); run |
+| Điều hướng (guidance) | Chỉ dẫn requester gửi cho riêng một agent đang chạy, áp ở bước kế tiếp của agent đó | Việc mới; tạm dừng cả request (Spec 045) |
+| Bản tóm tắt hội thoại (conversation summary) | Các dòng tóm các lượt cũ cho model khi history vượt ngưỡng; mỗi dòng gắn nguồn và requester, kiểm quyền từng dòng; tin gốc vẫn giữ | Memory lâu dài của agent; xóa history |
 | Context | Input được chọn cho một lượt model | Toàn bộ database hoặc toàn bộ history |
 | Knowledge | Nội dung nguồn và dữ liệu dẫn xuất phục vụ tìm kiếm/evidence | Memory do agent đề xuất hoặc instruction đáng tin |
 | Audit | Lịch sử hành động/quyết định có authority và correlation | Debug log hoặc sampled trace |

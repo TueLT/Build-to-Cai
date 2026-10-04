@@ -26,7 +26,13 @@ from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import assignments, audit_events, run_files, runs
 from tests.fleet_support import FLEET_TEMPLATE, fleet_db_session, set_clock
 from tests.sandbox_support import FakeOpenAI, FakeResponse, code_call, container_of, request_context, request_text
-from test_effect_routing import api, approve, seed_template, worker_for  # noqa: F401  (fixture `api`)
+from test_effect_routing import PEOPLE, api, approve, worker_for  # noqa: F401  (fixture `api`)
+from template.store import TemplateStore
+from persistence.schema import template_current
+from template.loader import load_template_dir
+from template.model import Planning
+from template.people import bind_people, load_people_file
+from tests.db_support import org_plan_first
 
 ORG = "org-green-sm"
 MANAGER = "user-fleet-manager"
@@ -39,6 +45,13 @@ STATUS_ARGS = {"view": "vehicle_status_log", "time_from": "2026-09-28 06:10", "t
                "filters": json.dumps({"diem_id": KV02_POINTS})}
 CHARGING_ARGS = {"view": "phien_sac", "time_from": "2026-09-29 04:10", "time_to": "2026-09-29 06:10"}
 KPI_ARGS = {"view": "kpi_snapshot", "time_from": "2026-09-21 06:10", "time_to": "2026-09-29 06:10"}
+
+
+@pytest.fixture(autouse=True)
+def _legacy_plan_first(engine):
+    """Test của luồng trước Spec 054 (cổng "có điều tra không?", kế hoạch chờ duyệt): org chạy `plan_first`."""
+    with org_plan_first(engine, ORG):
+        yield
 
 
 def decision(**overrides) -> _Decision:
@@ -149,6 +162,19 @@ def fleet(tmp_path_factory, fleet_test_db):
         yield server, fleet_test_db, directory / "calls.jsonl"
 
 
+def seed_fleet_plan_required(engine) -> int:
+    """Template GSM với A01 `planning: required`: Template thật tắt duyệt kế hoạch (Project Lead 03/10/2026) nhưng luồng kế
+    hoạch Spec 042 trên nội dung GSM vẫn cần được kiểm."""
+    template = load_template_dir(FLEET_TEMPLATE)
+    agents = tuple(agent.model_copy(update={"planning": Planning(mode="required", min_steps=2)})
+                   if agent.member_id == A01 else agent for agent in template.agents)
+    template = template.model_copy(update={"agents": agents})
+    with engine.connect() as conn:
+        seeded = conn.execute(select(template_current.c.version).where(template_current.c.org_id == ORG)).scalar_one_or_none()
+    profiles = bind_people(load_people_file(PEOPLE), template)
+    return TemplateStore(engine).seed(template, profiles, created_by="test", force_new_version=seeded is not None).version
+
+
 @pytest.fixture
 def flow(api, engine, database_url, monkeypatch, fleet):  # noqa: F811
     client_api, headers = api
@@ -156,7 +182,7 @@ def flow(api, engine, database_url, monkeypatch, fleet):  # noqa: F811
     set_clock(built["admin_url"], mode="frozen", at=FROZEN)
     monkeypatch.setenv("CAI_SANDBOX_BACKEND", "openai_code_interpreter")
     monkeypatch.setenv("CAI_SANDBOX_FILE_RETENTION_HOURS", "0")
-    seed_template(engine, FLEET_TEMPLATE.name, ORG)
+    seed_fleet_plan_required(engine)
     fake = FakeOpenAI()
     script = Script(fake)
     fake.responses.handler = script
@@ -410,7 +436,7 @@ def test_native_protocol_parallel_tools_sandbox_whole_run_append_only_and_citati
     set_clock(built["admin_url"], mode="frozen", at=FROZEN)
     monkeypatch.setenv("CAI_SANDBOX_BACKEND", "openai_code_interpreter")
     monkeypatch.setenv("CAI_SANDBOX_FILE_RETENTION_HOURS", "0")
-    seed_template(engine, FLEET_TEMPLATE.name, ORG)
+    seed_fleet_plan_required(engine)
     fake = FakeOpenAI()
     script = NativeScript()
     fake.responses.handler = script

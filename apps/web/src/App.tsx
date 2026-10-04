@@ -14,11 +14,17 @@ import {
   getAgentConfiguration,
   listNotifications,
   markNotificationRead,
+  listRooms,
+  openRoom,
+  shareMessage,
   type ConversationView as ConversationResource,
+  type RoomView,
 } from './api/client';
+import { roomConversation } from './components/workspace/RoomParts';
 import { DEV_PERSONAS } from './api/identities';
 import { DirectoryContext, defaultTargetAgent, readLastTargetAgent, useDirectoryResource } from './api/useDirectory';
 import { PinnedAgentsContext, usePinnedAgentsState } from './api/usePinnedAgents';
+import { ApprovalModeContext, useApprovalModeState } from './api/useApprovalMode';
 import { clearSession, loadSession, saveSession } from './auth/session';
 import { LoginView } from './components/auth/LoginView';
 import { clearApiResourceCache, useApiResource } from './api/useApiResource';
@@ -53,7 +59,8 @@ const INSPECTOR_SLIDE_MS = 240;
 const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'settings', 'telegram'];
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
-const CONVERSATION_KINDS = ['routine.alert', 'access.requested', 'request.failed'];
+// Spec 055: agent hỏi thành viên phòng (`room.question`), người được @ trong phòng (`room.mention`).
+const CONVERSATION_KINDS = ['routine.alert', 'access.requested', 'request.failed', 'room.question', 'room.mention'];
 // Notification trỏ tới task (target_ref = task_id).
 const TASK_KINDS = ['task.assigned', 'task.cancelled'];
 
@@ -239,6 +246,8 @@ function WorkspaceApp({
   const directory = useDirectoryResource(devUser);
   // Agent ghim (Spec 040): một trạng thái chung cho sidebar và màn hội thoại mới.
   const pinnedAgents = usePinnedAgentsState(devUser);
+  // Chế độ duyệt (Spec 054): một trạng thái chung cho chip cạnh ô nhập và trang Cài đặt.
+  const approvalMode = useApprovalModeState(devUser);
   // Menu "/" trong chat: skill đang bind của agent đích (skill_options của cấu hình), chỉ gọi khi gõ "/".
   const loadAgentSkills = useCallback(
     (agentId: string, signal: AbortSignal) => getAgentConfiguration(agentId, { devUser, signal }).then((config) => {
@@ -277,6 +286,11 @@ function WorkspaceApp({
   const conversationsResource = useApiResource(
     signal => listConversations({ devUser, signal }), [devUser, stream.revision], undefined, `conversations:${devUser}`
   );
+  // Spec 055: phòng mà người dùng là thành viên (theo role của Template hiện hành).
+  const roomsResource = useApiResource(
+    signal => listRooms({ devUser, signal }), [devUser], undefined, `rooms:${devUser}`
+  );
+  const rooms: RoomView[] = roomsResource.data?.items ?? [];
   // Agent đích mặc định: agent gửi việc gần nhất → agent ghim đầu tiên → agent điều phối đỉnh tuyến báo cáo; tính lại khi
   // danh bạ/ghim tải xong.
   const defaultAgentId = defaultTargetAgent(directory.agents, directory.members,
@@ -358,7 +372,13 @@ function WorkspaceApp({
     try {
       const page = await listConversations({ devUser });
       if (conversationIdParamRef.current !== id) return; // URL đã sang hội thoại khác trong lúc tải
-      const item = page.items.find(item => item.conversation_id === id);
+      let item = page.items.find(item => item.conversation_id === id);
+      if (!item) {
+        // Spec 055: hội thoại phòng không nằm trong danh sách hội thoại riêng.
+        const room = (await listRooms({ devUser })).items.find((entry) => entry.conversation_id === id);
+        if (conversationIdParamRef.current !== id) return;
+        if (room) item = roomConversation(room, id);
+      }
       if (!item) throw new ApiError(404, { message: t('conversation.notFound') });
       chat.openConversation(item); conversationsResource.reload();
     } catch (cause) { setNotificationActionError(toApiError(cause)); }
@@ -462,6 +482,21 @@ function WorkspaceApp({
     goToConversation(item.conversation_id);
   }, [chat.openConversation, goToConversation]);
 
+  // Spec 055: mở phòng — lần đầu tạo hội thoại của phòng ở server (`POST /rooms/{id}/open`), rồi mở như hội thoại.
+  const openRoomConversation = useCallback(async (room: RoomView) => {
+    setNotificationActionError(null);
+    try {
+      const opened = room.conversation_id ? room : await openRoom(room.room_id, { devUser });
+      openConversation(roomConversation(opened, opened.conversation_id!));
+      if (!room.conversation_id) roomsResource.reload();
+    } catch (cause) { setNotificationActionError(toApiError(cause)); }
+  }, [devUser, openConversation, roomsResource.reload]);
+
+  const shareRoomMessage = useCallback(async (messageId: string) => {
+    await shareMessage(messageId, { devUser });
+    startPolling();
+  }, [devUser, startPolling]);
+
   const startAgentConversation = useCallback(async (agentId: string) => {
     setNotificationActionError(null);
     try {
@@ -482,6 +517,7 @@ function WorkspaceApp({
   return (
     <DirectoryContext.Provider value={directory}>
     <PinnedAgentsContext.Provider value={pinnedAgents}>
+    <ApprovalModeContext.Provider value={approvalMode}>
     <WorkspaceStreamContext.Provider value={stream}>
     <div
       className={`app-shell${sidebarWidth.resizing || inspectorWidth.resizing ? ' panel-resizing' : ''}`}
@@ -515,6 +551,8 @@ function WorkspaceApp({
         showSettings
         activeThreadId={activeThreadId}
         onOpenThread={openThread}
+        rooms={rooms}
+        onOpenRoom={(room) => void openRoomConversation(room)}
         resizeHandle={<PanelResizeHandle side="left" panel={sidebarWidth} label={t('common.resizeSidebar')} />}
       />
 
@@ -613,12 +651,14 @@ function WorkspaceApp({
                     polling={polling}
                     pollExhausted={pollExhausted}
                     onResumePolling={startPolling}
-                    onSendMessage={(text) => void sendMessage(text)}
+                    onSendMessage={(text, mentions) => void sendMessage(text, mentions?.length ? { mentions } : undefined)}
                     onOpenApproval={setActiveProposalId}
                     onReply={(run, text, judgment) => void chat.replyToRun(run, text, judgment)}
                     onCancelWaiting={(request) => void chat.cancelWaiting(request)}
                     onPauseRequest={(request) => void chat.pause(request)}
                     onResumeRequest={(request, text) => void chat.resume(request, text)}
+                    onSteerRun={(request, run, text, sourceMessageId) => void chat.steer(request, run, text, sourceMessageId)}
+                    onStopRun={(run) => void chat.stopRun(run)}
                     currentPersona={currentPersona}
                     loadSkills={loadAgentSkills}
                     agentOptions={directory.agents}
@@ -632,6 +672,8 @@ function WorkspaceApp({
                     threads={chat.threads}
                     onOpenThread={openThread}
                     onDecisionAccepted={chat.followDecision}
+                    room={rooms.find((item) => !!conversation && item.conversation_id === conversation.conversation_id)}
+                    onShareMessage={shareRoomMessage}
                     onApprovalClosed={() => {
                       tasksResource.reload();
                       notificationsResource.reload();
@@ -781,6 +823,7 @@ function WorkspaceApp({
       )}
     </div>
     </WorkspaceStreamContext.Provider>
+    </ApprovalModeContext.Provider>
     </PinnedAgentsContext.Provider>
     </DirectoryContext.Provider>
   );

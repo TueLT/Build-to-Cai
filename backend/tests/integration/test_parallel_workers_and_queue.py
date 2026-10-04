@@ -308,13 +308,18 @@ def test_queue_status_for_running_input_wait_and_no_active_request(env):
 
 
 def test_viewer_without_permission_sees_only_position(env):
-    """AC4: request phía trước của người khác → chỉ "đang xếp hàng"; phiếu duyệt của người khác → không có ID."""
+    """AC4: request phía trước của người khác → chỉ "đang xếp hàng"; phiếu duyệt của người khác → không có ID.
+
+    Spec 055 §4 (Q9/Q25): hàng chờ theo requester — request của người khác không chặn tin của viewer; viewer vẫn thấy
+    hàng của người khác trong danh sách nhưng chỉ có vị trí."""
     e = env
     conv = conversation(e)
-    # Request của người khác trong cùng hội thoại (ví dụ nguồn ngoài API chat) đang chờ duyệt.
-    foreign = e["platform"].queue.enqueue(org_id=e["org"], conversation_id=conv, requester_id=e["other"],
-        idempotency_key=uuid4().hex, payload_digest="digest", text_body="Việc của người khác (tổng hợp)",
-        target_agent_id=e["agent"], correlation_id="c")
+    # Request của người khác trong cùng hội thoại (ví dụ nguồn ngoài API chat) đang chờ duyệt, thêm một tin xếp sau.
+    def foreign_message():
+        return e["platform"].queue.enqueue(org_id=e["org"], conversation_id=conv, requester_id=e["other"],
+            idempotency_key=uuid4().hex, payload_digest="digest", text_body="Việc của người khác (tổng hợp)",
+            target_agent_id=e["agent"], correlation_id="c")
+    foreign = foreign_message()
     claimed = e["platform"].queue.claim_next(org_id=e["org"])
     assert claimed.request_id == foreign.request_id
     scope = e["platform"].prepare_execution_scope(org_id=e["org"], requester_id=e["other"], agent_id=e["agent"])
@@ -325,10 +330,15 @@ def test_viewer_without_permission_sees_only_position(env):
     wait_for_approval(store, run, engine=e["engine"])
     e["platform"].queue.attach_run(foreign.request_id, run.run_id)
     assert e["platform"].queue.end_pass(foreign.request_id, claimed.fencing_token)
+    foreign_queued = foreign_message()
     mine = post(e, conv, "Tin của tôi")
-    assert queue_of(e, conv, mine.request_id) == {
+    assert queue_of(e, conv, foreign_queued.request_id) == {
         "position": 1, "ahead_active": True, "ahead_request_id": None, "ahead_status": None, "wait_reason": None,
         "waiting_on_viewer": False, "proposal_id": None, "question_message_id": None}
+    # Tin của viewer không đứng sau request của người khác (worker nhận được ngay); hủy để không lẫn vào phần dưới.
+    assert queue_of(e, conv, mine.request_id)["ahead_active"] is False
+    assert e["platform"].queue.cancel(org_id=e["org"], request_id=mine.request_id,
+                                      expected_version=request_row(e, mine.request_id).version)
     with e["engine"].connect() as conn:
         denied = conn.execute(select(audit_events).where(
             audit_events.c.org_id == e["org"], audit_events.c.actor_id == e["owner"],

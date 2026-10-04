@@ -3,7 +3,9 @@
 Không còn phân biệt coordinator/specialist: trong cùng vòng lặp, agent được gọi tool (`tool_request`,
 `tool_call`), giao việc cho agent/người (`delegate`), hỏi requester (`human_request` input), đề xuất
 effect (`human_request` approval kèm proposal), xin duyệt một bước (`step_approval`) và trả kết quả
-(`final`). Tool/nguồn khả dụng chỉ là port được inject theo binding của agent.
+(`final`). Tool/nguồn khả dụng chỉ là port được inject theo binding của agent. Spec 055 §5: run con hỏi cha (`ask_parent`
+→ `await_parent`); run cha đang chờ con được đánh thức một lượt trả lời (`answer_turn` → `deliver_answer`/`relay_answer`)
+rồi chờ lại đúng các con cũ.
 
 Tranh luận có điều phối (Spec 019): agent khai `interaction.mode: debate` có thêm outcome `open_debate`;
 platform chạy các vòng tất định (`prepare_debate_round` → `await_debate_round` → `assess_debate`), lập
@@ -22,7 +24,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from functools import partial
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, TypedDict
 
 from langgraph.config import get_config
@@ -53,11 +55,14 @@ from harness.runtime.debate import (
 from harness.runtime.effects import EffectCatalogPort, check_effect_proposal
 from harness.runtime.evidence_rules import EvidenceRuleSpec, evaluate_rules, returned_sources
 from harness.runtime.messages import platform_message
+from harness.runtime.progress import (
+    clean_note, fallback_note, finished_children, model_text_capture, reset_model_text, tool_activity_label,
+)
 from harness.runtime.sandbox import sandbox_results
 from harness.runtime.transcript import transcript_capture
 from harness.runtime.ports import (
-    ConnectorToolPort, ContextKnowledgePort, EffectPort, FileReadPort, KnowledgePort, MemoryPort, MetricsPort,
-    ModelPort, PausePort, RetrievalApprovalPort, ToolDrift, TreeBudgetPort,
+    ConnectorToolPort, ContextKnowledgePort, EffectPort, FileReadPort, KnowledgePort, MemberQuestionPort, MemoryPort,
+    MetricsPort, ModelPort, PausePort, RetrievalApprovalPort, RunSteeringPort, ToolDrift, TreeBudgetPort,
 )
 from harness.runtime.step_approval import (
     action_key, build_step_proposal, decision_feedback, is_rejected, step_wait,
@@ -65,8 +70,8 @@ from harness.runtime.step_approval import (
 from harness.runtime.provider_errors import provider_turn
 from harness.runtime.rate_limit import CHILD_PRIORITY, ROOT_PRIORITY
 from harness.runtime.planning import (
-    MAX_PLAN_NOTICES, PlanPolicy, build_plan_proposal, gate_notice, link_delegations, load_plan, plan_context,
-    plan_diff, plan_id_for, plan_question, plan_wait, planning_option, validate_plan,
+    MAX_PLAN_NOTICES, PlanPolicy, build_plan_proposal, gate_notice, link_delegations, load_plan, plan_auto_applies,
+    plan_context, plan_diff, plan_id_for, plan_question, plan_wait, planning_option, validate_plan,
 )
 from harness.runtime.types import (
     MODEL_OUTPUT_INVALID,
@@ -75,6 +80,7 @@ from harness.runtime.types import (
     PROVIDER_BACKOFF,
     PROVIDER_UNAVAILABLE,
     SANDBOX_TOOL_ID,
+    AskParentOutcome,
     ChildResult,
     DebateAssessment,
     DebateAssessmentOutcome,
@@ -121,6 +127,8 @@ WAIT_PAUSED = "paused"
 PAUSE_RESUME_KEY = "pause_resume"
 # Spec 051: run chờ provider (lỗi tạm thời hết retry trong lượt) rồi chạy tiếp cùng run; `waiting_human` với lý do này.
 WAIT_PROVIDER = "provider_backoff"
+# Spec 055 §4: người yêu cầu bấm Dừng riêng một run; run kết thúc ở điểm an toàn kế tiếp với kết quả một phần.
+STOPPED_BY_USER = "stopped_by_user"
 # Node có lượt model đánh số các interrupt của một lần chạy node (`node_seq` trong payload). Lượt resume mang số interrupt
 # đã có giá trị (`configurable.node_replay`) để node phát lại đúng chừng đó interrupt theo thứ tự và áp từng giá trị theo
 # nội dung (tạm dừng: `pause_resume`; chờ provider: `provider_resume`), nên hai loại chờ không nhận nhầm giá trị của nhau.
@@ -134,6 +142,14 @@ NODE_INTERRUPT_KEY = "node_interrupt"
 # Retry-After cuối của lượt model lỗi (graph tính `resume_after`).
 PROVIDER_WAITS_KEY = "_provider_waits"
 RETRY_AFTER_KEY = "_provider_retry_after"
+# Spec 055 §5: run con hỏi agent cha (`ask_parent`) → interrupt `waiting_parent`; orchestrator chuyển run con sang
+# `waiting_parent` và đánh thức run cha (đang `waiting_children`) một lượt trả lời bằng resume value có khóa
+# `CHILD_QUESTION_KEY`. Mỗi run con hỏi tối đa `MAX_PARENT_QUESTIONS` câu (chặn vòng hỏi lặp).
+WAIT_PARENT = "waiting_parent"
+CHILD_QUESTION_KEY = "child_question"
+MAX_PARENT_QUESTIONS = 3
+# Spec 055 §6: wait `input` của `ask_member` có ID `<run_id>:member:<revision>` (đếm số câu đã hỏi trong request).
+MEMBER_WAIT = "member"
 ACCESS_QUESTION = "Tác vụ đang thiếu quyền truy cập. Vui lòng nhờ người có thẩm quyền xử lý quyền, rồi trả lời để kiểm tra lại. Phản hồi này không tự cấp quyền."
 
 # Output có claim không nguồn được trả lại model sửa đúng 1 lần (Project Lead duyệt 19/09, T08). Vẫn sai sau lượt sửa
@@ -276,6 +292,7 @@ def _call_model(model: ModelPort, context: ModelContext,
     capture = _open_reasoning(activity, context, step_no)
     started = time.monotonic()
     outcome: Any = None
+    reset_model_text()  # Spec 054: chữ model (câu tiến độ) là của lượt này, không của lượt sửa trước đó
     try:
         with answer_sink(sink), reasoning_sink(capture):
             decided = model.decide(context)
@@ -750,6 +767,8 @@ class AgentState(TypedDict, total=False):
     last_outcome: dict[str, Any] | None
     # Kết quả delegate (agent con hoặc human task), keyed theo assignment_id.
     child_results: dict[str, dict[str, Any]]
+    # Spec 054 §3b: assignment_id của kết quả con đã được nhắc trong câu tiến độ của run (không lặp ở câu sau).
+    progress_seen: list[str]
     # Kết quả tool của chính run; corpus full_context và thẻ mục lục outline nạp đầu run nằm trong `knowledge_results`.
     metrics_results: list[dict[str, Any]]
     knowledge_results: list[dict[str, Any]]
@@ -766,14 +785,20 @@ class AgentState(TypedDict, total=False):
     evidence_repairs: int
     input_revision: int
     input_question: str
+    # Spec 055 §6: câu hỏi `ask_member` đang chờ — người được hỏi và tên hiển thị (nhãn "Trả lời của <Người>").
+    input_addressee: str | None
+    input_addressee_name: str | None
     repair_feedback: str | None
     access_pending: bool
     access_revision: int
     # Node chạy lại sau khi requester trả lời wait access: node model, `tool` hoặc `effect`.
     access_retry: str
-    # Cổng điều tra (Spec 009 §6): chỉ run gốc được Coordinator bật khi Template khai.
+    # Cổng điều tra (Spec 009 §6): chỉ run gốc được Coordinator bật khi Template khai (và request không ở `auto`).
     investigate_gate: bool
     investigate_confirmed: bool
+    # Spec 054 §1: chế độ duyệt của request gốc (`auto` | `plan_first`), Coordinator đặt cho run gốc và run con; thiếu =
+    # hành vi trước Spec 054 (kế hoạch chờ duyệt).
+    approval_mode: str
     # Loop budget (B4): số lượt gọi model đã dùng trong run.
     model_steps: int
     # Spec 036: token (vào + ra) đã dùng trong run, chi phí lượt model gần nhất (dự báo lượt tới), lượt cuối đã dùng
@@ -830,6 +855,16 @@ class AgentState(TypedDict, total=False):
     pause_revision: int
     # Spec 051: số lần run đã chờ provider (wait `<run>:provider_backoff:<n>`); thiếu = 0.
     provider_waits: int
+    # Spec 055 §5. Run con: số câu đã hỏi cha (wait `<run>:ask_parent:<n>`) và câu đang hỏi. Run cha: câu hỏi của con đang
+    # được trả lời (lượt trả lời), câu trả lời chờ orchestrator giao cho con (đi trong lần chờ con kế tiếp), delegation của
+    # lần chờ con đang dở (chờ lại sau lượt trả lời, không ghi assignment lần nữa).
+    parent_question_revision: int
+    parent_question: str
+    child_question: dict[str, Any] | None
+    child_answer: dict[str, Any] | None
+    waiting_delegations: list[dict[str, Any]] | None
+    # Spec 055 §4: số chỉ dẫn (`msg:<run>:guidance:<n>`) đã đưa vào history của run; thiếu = 0.
+    guidance_revision: int
 
 
 def delegate_round(outcome: DelegateOutcome, previous_results: dict[str, Any]) -> list[dict[str, Any]]:
@@ -947,6 +982,8 @@ def _base_context(state: dict[str, Any],
         planning=planning_option(plan_policy, state),
         plan=plan_context(state),
         native_calls=state.get("native_calls", []),
+        approval_mode=state.get("approval_mode") if state.get("approval_mode") in ("auto", "plan_first") else None,
+        can_ask_parent=state.get("is_root") is False and not state.get("debate_participant"),
     )
     return condense_children(context, policy)
 
@@ -977,6 +1014,9 @@ def build_agent_graph(
     planning: PlanPolicy | None = None,
     pause: PausePort | None = None,
     provider_backoff: ProviderBackoff | None = None,
+    agent_names: Mapping[str, str] | None = None,
+    steering: RunSteeringPort | None = None,
+    member_questions: MemberQuestionPort | None = None,
 ):
     """Một graph cho mọi agent; port tool/nguồn được inject theo binding của agent.
 
@@ -1021,18 +1061,52 @@ def build_agent_graph(
     - `provider_backoff` (Spec 051): lượt model lỗi tạm thời hết retry trong lượt → node có lượt model interrupt
       `wait_reason = provider_backoff` (`resume_after` theo lịch), worker chạy lại lượt đó cùng run; checkpoint giữ mọi
       kết quả tool/con đã có. None = lịch mặc định `30,30,30`.
+    - `agent_names` (Spec 054 §6): tên hiển thị của agent trong registry (agent_id → tên) cho câu platform dựng (tin kế
+      hoạch, câu tiến độ); thiếu thì dùng ID. Câu tiến độ (§3b) ghi qua `activity`, ở mọi run (Spec 055 §2: run con).
+    - `steering` (Spec 055 §4): Điều hướng/Dừng riêng một run. Đầu node có lượt model: chỉ dẫn mới của run vào `history`
+      (không interrupt, không ngắt lời gọi đang chạy; run đang chờ con nhận khi chạy tiếp); cờ Dừng → không gọi model,
+      kết quả một phần `stopped_by_user` do platform lập. Đầu `run_tool`: cờ Dừng → bỏ lời gọi tool. None = tắt.
+    - `member_questions` (Spec 055 §6): kiểm câu hỏi `ask_member` (thành viên phòng, không phải requester, trần số câu mỗi
+      request); câu hỏi không dùng được trả lại model như hành động không dùng được. None = không hỏi thành viên được.
     """
 
     budgets = Budgets(run=RunLimits(steps=max_model_steps, tokens=max_tokens), tree=tree_budget,
                       cached_input_weight=cached_input_weight, provider=provider_backoff or ProviderBackoff(),
                       pause=pause)
 
-    def step(state: AgentState, context: ModelContext, *, finalize: bool = True) -> dict[str, Any]:
+    def display_name(ref: str) -> str:
+        return (agent_names or {}).get(ref) or ref
+
+    def step(state: AgentState, context: ModelContext, *, finalize: bool = True,
+             check: ActionCheck | None = None) -> dict[str, Any]:
         streams = None
         if answer_stream is not None and state.get("is_root"):
             streams = partial(answer_stream.open, state["run_id"])
-        return unbatch(_model_step(model, state, context, budgets, streams, activity, finalize=finalize,
-                                   check=partial(action_problem, state)))
+        with model_text_capture() as captured:
+            update = _model_step(model, state, context, budgets, streams, activity, finalize=finalize,
+                                 check=check or partial(action_problem, state))
+        return unbatch(note_progress(state, update, captured.text))
+
+    def note_progress(state: AgentState, update: dict[str, Any], text: str | None) -> dict[str, Any]:
+        """Spec 054 §3b: lượt có lời gọi tool/giao việc → đúng một câu tiến độ (chữ model viết; không có thì câu
+        platform dựng từ sự kiện của lượt). Spec 055 §2 (Q16): run con cũng vậy — câu của nó là tin "con → @cha" trong
+        việc được giao (hiện trong phòng và khung việc). `progress_seen`: kết quả con đã được nhắc, để câu sau không lặp."""
+        outcome = update.get("last_outcome") or {}
+        if (activity is None or update.get("finishing")
+                or step_outcome(outcome) not in {"tool_call", "delegate"}):
+            return update
+        seen = list(state.get("progress_seen") or [])
+        children = state.get("child_results") or {}
+        fresh = finished_children(children, seen)
+        note, source = clean_note(text), "model"
+        if note is None:
+            note, source = fallback_note(outcome, [children[key] for key in fresh], display_name), "platform"
+        if note is None:
+            return update
+        step_no = update.get("model_steps", state.get("model_steps", 0))
+        safely(lambda: activity.progress_noted(run_id=state["run_id"], agent_id=state["agent_id"], step_no=step_no,
+                                               text=note, source=source), "progress_noted")
+        return {**update, "progress_seen": [*seen, *fresh]} if fresh else update
 
     # --- Hành động model chọn có dùng được không (AB-04, AB-21) ---
 
@@ -1060,6 +1134,23 @@ def build_agent_graph(
           giao việc hoặc bước chỉ mô tả bằng lời vẫn đi tiếp như cũ.
         """
         kind = outcome.get("outcome_kind")
+        if kind == "ask_parent":  # Spec 055 §5: chỉ run con (không phải bên tranh luận), trong trần số câu hỏi
+            if state.get("is_root") is not False or state.get("debate_participant"):
+                return platform_message("ask_parent.root_only")
+            if state.get("parent_question_revision", 0) >= MAX_PARENT_QUESTIONS:
+                return platform_message("ask_parent.limit", count=str(MAX_PARENT_QUESTIONS))
+            return None
+        if kind == "answer_child":  # chỉ trong lượt trả lời (`answer_problem`)
+            return platform_message("ask_parent.not_answer_turn")
+        if kind == "human_request" and outcome.get("addressee"):
+            # Spec 055 §6: `ask_member` — người được hỏi phải là thành viên phòng khác requester, trong trần số câu.
+            if member_questions is None:
+                return platform_message("member.not_available")
+            try:
+                return member_questions.problem(state["run_id"], str(outcome["addressee"]))
+            except Exception:  # không kiểm được → không hỏi (fail closed), model chọn cách khác
+                logger.warning("run %s: không kiểm được câu hỏi ask_member", state["run_id"], exc_info=True)
+                return platform_message("member.not_available")
         if kind == "tool_batch":  # Spec 043: một lời gọi không dùng được → cả response trả lại model sửa
             return next((problem for call in outcome.get("calls", [])
                          if (problem := action_problem(state, call)) is not None), None)
@@ -1136,6 +1227,43 @@ def build_agent_graph(
         resumed = interrupt(pause_wait(state, revision, node_seq))
         return apply_pause(state, resumed, revision)
 
+    # --- Điều hướng và Dừng một run (Spec 055 §4) ---
+
+    def stop_flag(run_id: str) -> bool:
+        if steering is None:
+            return False
+        try:
+            return bool(steering.stop_requested(run_id))
+        except Exception:
+            logger.warning("run %s: không đọc được cờ Dừng; chạy tiếp", run_id, exc_info=True)
+            return False
+
+    def stopped_update(state: dict[str, Any]) -> dict[str, Any]:
+        """Run bị Dừng: không gọi model; kết quả một phần do platform lập từ phần đã có (kết quả tool/con giữ nguyên
+        trong state, đi theo kết quả về run cha)."""
+        stopped = PartialResult(reason=STOPPED_BY_USER, finished_by="platform")
+        return {"last_outcome": platform_final(state, stopped), "finishing": True,
+                "partial": stopped.model_dump(mode="json"), "native_call_ref": None, "pending_tool_calls": None}
+
+    def apply_guidance(state: dict[str, Any]) -> dict[str, Any] | None:
+        """Chỉ dẫn mới gửi cho riêng run (số thứ tự > `guidance_revision` của state) → update (history + số đã áp);
+        None = không có gì mới. Không side effect: node chạy lại (resume, retry) đọc lại đúng các chỉ dẫn chưa áp."""
+        if steering is None:
+            return None
+        seen = int(state.get("guidance_revision", 0) or 0)
+        try:
+            items = steering.guidance_since(state["run_id"], seen)
+        except Exception:
+            logger.warning("run %s: không đọc được chỉ dẫn; chạy tiếp", state["run_id"], exc_info=True)
+            return None
+        items = [item for item in items if int(item.get("revision", 0)) > seen and str(item.get("text") or "").strip()]
+        if not items:
+            return None
+        history = [*state.get("history", []), *({
+            "author_ref": item.get("author_ref") or "requester",
+            "text": platform_message("run.guidance", text=str(item["text"]).strip())} for item in items)]
+        return {"history": history, "guidance_revision": max(int(item["revision"]) for item in items)}
+
     def model_node(node: Callable[[AgentState], dict[str, Any]], *,
                    pausable: bool = True) -> Callable[[AgentState], dict[str, Any]]:
         """Node có lượt model (Spec 045 + Spec 051).
@@ -1182,6 +1310,12 @@ def build_agent_graph(
                 if pausable and pause_flag(state["run_id"]):
                     interrupt(pause_wait(view, view.get("pause_revision", 0) + 1, seq + 1))
                     raise RuntimeError("interrupt tạm dừng không được có giá trị ở lần chạy này")
+            if stop_flag(state["run_id"]):
+                return {**extra, **stopped_update(view)}
+            guided = apply_guidance(view)
+            if guided is not None:
+                extra.update(guided)
+                view.update(guided)
             view[PROVIDER_WAITS_KEY] = waits
             update = dict(node(view))  # type: ignore[arg-type]
             retry_after = update.pop(RETRY_AFTER_KEY, None)
@@ -1316,7 +1450,11 @@ def build_agent_graph(
 
     def run_tool(state: AgentState) -> dict[str, Any]:
         """Điểm an toàn trước lời gọi tool (Spec 045): tiếp tục kèm chỉ dẫn thì bỏ lời gọi tool model đã chọn (route về
-        `act`, lượt model quyết định lại theo chỉ dẫn); tiếp tục không chỉ dẫn thì gọi đúng tool đó."""
+        `act`, lượt model quyết định lại theo chỉ dẫn); tiếp tục không chỉ dẫn thì gọi đúng tool đó.
+
+        Spec 055 §4: cờ Dừng của run → không gọi tool (cả phần còn lại của lô); `act` kết thúc run với kết quả một phần."""
+        if stop_flag(state["run_id"]):
+            return {"pending_tool_calls": None, "access_pending": False}
         paused = pause_point(state)
         if paused is None:
             return call_batch(state)
@@ -1367,7 +1505,8 @@ def build_agent_graph(
             return _record_native(state, note_new_results(state, _guard_repeats(state, _run_tool(state)), step=step_no,
                                                           args=preview, tool=tool_id))
         base = {"run_id": state["run_id"], "agent_id": state["agent_id"], "step_no": step_no, "tool_id": tool_id}
-        safely(lambda: activity.tool_started(**base, args_preview=preview), "tool_started")
+        label = tool_activity_label(state["last_outcome"])
+        safely(lambda: activity.tool_started(**base, args_preview=preview, activity_label=label), "tool_started")
         started = time.monotonic()
         update: dict[str, Any] = {}
         try:
@@ -1470,16 +1609,32 @@ def build_agent_graph(
 
     def prepare_input(state: AgentState) -> dict[str, Any]:
         outcome = HumanRequestOutcome.model_validate(state["last_outcome"])
-        return {"input_revision": state.get("input_revision", 0) + 1, "input_question": outcome.question}
+        addressee = outcome.addressee
+        name = None
+        if addressee is not None and member_questions is not None:
+            name = safely(lambda: member_questions.display_name(addressee), "member_display_name")
+        return {"input_revision": state.get("input_revision", 0) + 1, "input_question": outcome.question,
+                "input_addressee": addressee, "input_addressee_name": name or addressee}
 
     def await_input(state: AgentState) -> dict[str, Any]:
         revision = state["input_revision"]
-        reply = interrupt({"wait": WAIT_HUMAN, "wait_reason": "input",
-                           "wait_id": f"{state['run_id']}:input:{revision}",
-                           "wait_revision": revision, "question": state["input_question"]})
-        return {"history": [*state.get("history", []),
-                {"author_ref": state["agent_id"], "text": state["input_question"]},
-                {"author_ref": reply["actor_id"], "text": reply["text"]}]}
+        addressee = state.get("input_addressee")
+        wait = {"wait": WAIT_HUMAN, "wait_reason": "input", "wait_id": f"{state['run_id']}:input:{revision}",
+                "wait_revision": revision, "question": state["input_question"]}
+        if addressee:
+            # Spec 055 §6: câu hỏi cho một thành viên phòng; người đó hoặc requester trả lời (API kiểm).
+            wait.update(wait_id=f"{state['run_id']}:{MEMBER_WAIT}:{revision}", addressee=addressee)
+        reply = interrupt(wait)
+        text = reply["text"]
+        if addressee:
+            # Câu trả lời là input dữ liệu, ghi rõ ai trả lời; không cấp quyền, không là phê duyệt.
+            name = state.get("input_addressee_name") or addressee
+            key = "member.answer" if reply["actor_id"] == addressee else "member.answer_by_requester"
+            text = platform_message(key, name=name, text=text)
+        return {"input_addressee": None, "input_addressee_name": None,
+                "history": [*state.get("history", []),
+                            {"author_ref": state["agent_id"], "text": state["input_question"]},
+                            {"author_ref": reply["actor_id"], "text": text}]}
 
     def prepare_access(state: AgentState) -> dict[str, Any]:
         return {"access_revision": state.get("access_revision", 0) + 1}
@@ -1495,12 +1650,25 @@ def build_agent_graph(
     # --- Delegate ---
 
     def await_children(state: AgentState) -> dict[str, Any]:
-        outcome = DelegateOutcome.model_validate(state["last_outcome"])
-        # Key lưu của lượt delegate này (D-1): key model đã dùng ở lượt trước trong run được platform đổi thành key mới,
-        # để lượt mới luôn tạo assignment/run con mới và cha chỉ nhận kết quả của đúng lượt này.
-        delegations = delegate_round(outcome, state.get("child_results", {}))
+        delegations = state.get("waiting_delegations")
+        wait: dict[str, Any] = {"wait": WAIT_CHILDREN}
+        if delegations is None:
+            outcome = DelegateOutcome.model_validate(state["last_outcome"])
+            # Key lưu của lượt delegate này (D-1): key model đã dùng ở lượt trước trong run được platform đổi thành key
+            # mới, để lượt mới luôn tạo assignment/run con mới và cha chỉ nhận kết quả của đúng lượt này.
+            delegations = delegate_round(outcome, state.get("child_results", {}))
+        else:
+            # Spec 055 §5: chờ lại sau lượt trả lời — assignment đã ghi và dispatch (orchestrator không ghi lại); câu trả
+            # lời của lượt đó đi kèm để orchestrator giao cho run con đang hỏi.
+            wait["rewait"] = True
+            if state.get("child_answer"):
+                wait["child_answer"] = state["child_answer"]
         expected = {item["delegation_key"] for item in delegations}
-        resumed = interrupt({"wait": WAIT_CHILDREN, "delegations": delegations})
+        resumed = interrupt({**wait, "delegations": delegations})
+        if isinstance(resumed, dict) and CHILD_QUESTION_KEY in resumed:
+            # Một run con hỏi (`ask_parent`): lượt trả lời rồi chờ lại đúng các delegation này.
+            return {"child_question": resumed[CHILD_QUESTION_KEY], "child_answer": None,
+                    "waiting_delegations": delegations}
         results = {key: ChildResult.model_validate(value) for key, value in resumed.items()}
         if any(key != result.assignment_id for key, result in results.items()):
             raise ValueError("kết quả con phải keyed theo assignment_id")
@@ -1509,7 +1677,77 @@ def build_agent_graph(
             raise ValueError(f"thiếu kết quả cho delegation {sorted(expected - received)}")
         merged = dict(state.get("child_results", {}))
         merged.update({key: value.model_dump(mode="json") for key, value in results.items()})
-        return {"child_results": merged}
+        return {"child_results": merged, "waiting_delegations": None, "child_question": None, "child_answer": None}
+
+    # --- Trao đổi con ↔ cha (Spec 055 §5) ---
+
+    def prepare_ask_parent(state: AgentState) -> dict[str, Any]:
+        outcome = AskParentOutcome.model_validate(state["last_outcome"])
+        return {"parent_question_revision": state.get("parent_question_revision", 0) + 1,
+                "parent_question": outcome.question.strip()}
+
+    def await_parent(state: AgentState) -> dict[str, Any]:
+        """Run con chờ agent cha trả lời (`waiting_parent`); không side effect trước interrupt. Câu trả lời (của cha, của
+        requester qua cha, hoặc câu platform khi cha không trả lời được) vào history của run, là dữ liệu cho lượt sau."""
+        revision = state["parent_question_revision"]
+        answer = interrupt({"wait": WAIT_PARENT, "wait_id": f"{state['run_id']}:ask_parent:{revision}",
+                            "wait_revision": revision, "question": state["parent_question"]})
+        answer = answer if isinstance(answer, dict) else {}
+        text = str(answer.get("text") or "")
+        if answer.get("via") == "requester":
+            text = platform_message("ask_parent.requester_answer", text=text)
+        return {"history": [*state.get("history", []),
+                            {"author_ref": state["agent_id"], "text": state["parent_question"]},
+                            {"author_ref": answer.get("author_ref") or "parent", "text": text}]}
+
+    def answer_problem(state: dict[str, Any], outcome: dict[str, Any]) -> str | None:
+        """Lượt trả lời chỉ được `answer_child` cho đúng việc đang hỏi hoặc hỏi requester (không giao việc mới)."""
+        question = state.get("child_question") or {}
+        kind = outcome.get("outcome_kind")
+        if kind == "answer_child" and outcome.get("assignment_id") == question.get("assignment_id"):
+            return None
+        if kind == "human_request" and outcome.get("wait_reason") == "input":
+            return None
+        return platform_message("ask_parent.answer_only", assignment=str(question.get("assignment_id") or ""))
+
+    @partial(model_node, pausable=False)
+    def answer_turn(state: AgentState) -> dict[str, Any]:
+        """Lượt trả lời của run cha (tính vào ngân sách cây như mọi lượt model). Output sai được sửa một lần; vẫn sai hoặc
+        hết ngân sách thì `deliver_answer` gửi câu platform để run con không treo."""
+        question = state["child_question"]
+        notice = platform_message("ask_parent.answer_turn", agent=display_name(question["agent_id"]),
+                                  assignment=question["assignment_id"], question=question["question"])
+        check = partial(answer_problem, state)
+        update = step(state, _context(state, "answer_child", notice), finalize=False, check=check)
+        outcome = update.get("last_outcome") or {}
+        if _is_invalid_output(outcome):
+            retried = {**state, **update}
+            context = _context(retried, "answer_child", f"{notice}\n{_retry_notice(outcome)}")
+            update = {**update, **step(retried, context, finalize=False, check=check)}  # type: ignore[arg-type]
+        return update
+
+    def route_after_answer(state: AgentState) -> str:
+        outcome = state.get("last_outcome") or {}
+        if outcome.get("outcome_kind") == "human_request" and outcome.get("wait_reason") == "input":
+            return "prepare_input"  # câu trả lời của requester được chuyển cho run con (`relay_answer`)
+        return "deliver_answer"
+
+    def deliver_answer(state: AgentState) -> dict[str, Any]:
+        question = state["child_question"]
+        outcome = state.get("last_outcome") or {}
+        if outcome.get("outcome_kind") == "answer_child" and outcome.get("assignment_id") == question["assignment_id"]:
+            text, via = str(outcome["answer"]).strip(), "parent"
+        else:
+            text, via = platform_message("ask_parent.no_answer"), "platform"
+        return {"child_answer": {**question, "text": text, "author_ref": state["agent_id"], "via": via},
+                "child_question": None}
+
+    def relay_answer(state: AgentState) -> dict[str, Any]:
+        """Requester đã trả lời câu cha hỏi trong lượt trả lời: câu đó là câu trả lời cho run con."""
+        question = state["child_question"]
+        reply = state["history"][-1]
+        return {"child_answer": {**question, "text": reply["text"], "author_ref": reply["author_ref"],
+                                 "via": "requester"}, "child_question": None}
 
     def await_investigate(state: AgentState) -> dict[str, Any]:
         """Cổng "có điều tra không?" trước lần delegate đầu tiên của run gốc (Spec 009 §6).
@@ -1773,6 +2011,15 @@ def build_agent_graph(
         plan = load_plan(state) or PlanState(plan_id=plan_id_for(state["run_id"]), status="proposed")
         revision = plan.last_revision + 1
         diff = plan_diff(plan.approved, content) if plan.approved is not None else None
+        if plan_auto_applies(state):
+            # Spec 054 §2: chế độ duyệt Tự động — kế hoạch (kể cả bản sửa đổi đổi bước/agent) áp dụng ngay, không
+            # proposal/wait; luật gắn bước và trạng thái bước của Spec 042 giữ nguyên. Audit `plan.auto_applied` và event
+            # `run.plan_updated` ghi ở `PgPlanStore` khi lưu kế hoạch sau lượt graph.
+            version = PlanVersion(**content.model_dump(), revision=revision, approval="auto", diff=diff)
+            updated = plan.model_copy(update={"approved": version, "pending": None, "status": "approved",
+                                              "last_revision": revision, "rejections": 0})
+            return {"plan": updated.model_dump(mode="json"), "plan_notices": 0, "investigate_confirmed": True,
+                    "plan_feedback": platform_message("plan.auto_applied", revision=str(revision))}
         if plan.approved is not None and not diff.structural:
             version = PlanVersion(**content.model_dump(), revision=revision, approval="not_required", diff=diff)
             updated = plan.model_copy(update={"approved": version, "pending": None, "status": "approved",
@@ -1788,7 +2035,7 @@ def build_agent_graph(
             revision_of = plan.last_revision
         else:
             revision_of = None
-        proposal = build_plan_proposal(state, version, allowed, revision_of=revision_of)
+        proposal = build_plan_proposal(state, version, allowed, revision_of=revision_of, name=display_name)
         updated = plan.model_copy(update={"pending": version, "status": "proposed", "last_revision": revision})
         return {"plan": updated.model_dump(mode="json"), "plan_proposal": proposal, "plan_decision": None,
                 "plan_notices": 0}
@@ -1797,7 +2044,7 @@ def build_agent_graph(
         proposal = state["plan_proposal"]
         plan = load_plan(state)
         question = plan_question(plan.pending, state["agent_id"], revision_of=proposal["payload"].get("revision_of"),
-                                 of_approved=plan.approved is not None)
+                                 of_approved=plan.approved is not None, name=display_name)
         resumed = interrupt(plan_wait(proposal, question))
         return {"plan_decision": DecisionInput.model_validate(resumed).model_dump(mode="json")}
 
@@ -2114,6 +2361,7 @@ def build_agent_graph(
             "open_debate": "start_debate",
             "step_approval": "prepare_step_approval",
             "final": "complete",
+            "ask_parent": "prepare_ask_parent",
         }.get(kind, "fail")
 
     def route_after_tool(state: AgentState) -> str:
@@ -2202,6 +2450,8 @@ def build_agent_graph(
         ("record_plan", record_plan), ("await_plan_decision", await_plan_decision), ("approve_plan", approve_plan),
         ("rework_plan", rework_plan), ("reject_plan", reject_plan), ("plan_blocked", plan_blocked),
         ("link_plan", link_plan),
+        ("prepare_ask_parent", prepare_ask_parent), ("await_parent", await_parent), ("answer_turn", answer_turn),
+        ("deliver_answer", deliver_answer), ("relay_answer", relay_answer),
     ]
     if context_loader is not None:
         nodes.insert(0, ("load_context", load_context))
@@ -2215,16 +2465,25 @@ def build_agent_graph(
 
     model_routes = ["run_tool", "prepare_input", "prepare_access", "record_proposal", "await_investigate",
                     "await_children", "prepare_step_approval", "complete", "fail", "start_debate", "record_plan",
-                    "plan_blocked", "link_plan"]
+                    "plan_blocked", "link_plan", "prepare_ask_parent"]
     for name in ("act", "synthesize", "revise", "repair", "apply_step"):
         builder.add_conditional_edges(name, route_outcome, model_routes)
     builder.add_conditional_edges("run_tool", route_after_tool, ["act", "prepare_access", "await_step_decision", END])
     builder.add_edge("prepare_input", "await_input")
-    builder.add_edge("await_input", "act")
+    # Spec 055 §5: requester trả lời câu cha hỏi trong lượt trả lời → câu đó chuyển cho run con đang hỏi.
+    builder.add_conditional_edges("await_input", lambda state: "relay_answer" if state.get("child_question") else "act",
+                                  ["relay_answer", "act"])
     builder.add_edge("prepare_access", "await_access")
     builder.add_conditional_edges("await_access", route_after_access,
                                   ["act", "synthesize", "revise", "repair", "run_tool", "apply_effect"])
-    builder.add_edge("await_children", "synthesize")
+    builder.add_conditional_edges("await_children",
+                                  lambda state: "answer_turn" if state.get("child_question") else "synthesize",
+                                  ["answer_turn", "synthesize"])
+    builder.add_conditional_edges("answer_turn", route_after_answer, ["prepare_input", "deliver_answer"])
+    builder.add_edge("deliver_answer", "await_children")
+    builder.add_edge("relay_answer", "await_children")
+    builder.add_edge("prepare_ask_parent", "await_parent")
+    builder.add_edge("await_parent", "act")
     builder.add_conditional_edges(
         "await_investigate",
         lambda state: ("close_not_investigated" if not state.get("investigate_confirmed")

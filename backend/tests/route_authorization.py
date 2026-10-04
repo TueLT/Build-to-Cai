@@ -59,6 +59,8 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/conversations/{{conversation_id}}/requests"),
     # Spec 037: trao đổi giữa agent — đọc như history hội thoại (thành viên + conversation.read); gửi tin luôn bị từ
     # chối, nhưng quyền đọc được kiểm trước nên người ngoài nhận 403 (người đọc được nhận 409 agent_thread_read_only).
+    ("GET", f"{V1}/conversations/{{conversation_id}}/summaries"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/summaries"),
     ("GET", f"{V1}/conversations/{{conversation_id}}/threads"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/threads"),
     ("GET", f"{V1}/conversations/{{conversation_id}}/threads/{{thread_id}}"): Expectation(
@@ -87,6 +89,11 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("POST", f"{V1}/runs/{{run_id}}/replies"): Expectation(
         403, f"{V1}/runs/{{run_id}}/replies", {"wait_id": "wait-x", "wait_revision": 1, "text": "Trả lời"}),
     ("GET", f"{V1}/runs/{{run_id}}"): Expectation(403, f"{V1}/runs/{{run_id}}"),
+    # Spec 055 §4: Điều hướng/Dừng riêng một run — chỉ requester của request chứa run (membership `request_not_owner`,
+    # có audit) rồi `request.reply` / `request.cancel` trên requester.
+    ("POST", f"{V1}/runs/{{run_id}}/guidance"): Expectation(
+        403, f"{V1}/runs/{{run_id}}/guidance", {"text": "Chỉ dẫn tổng hợp", "expected_version": 1}),
+    ("POST", f"{V1}/runs/{{run_id}}/stop"): Expectation(403, f"{V1}/runs/{{run_id}}/stop", {}),
     # Spec 019: cùng quyền đọc như GET run (membership conversation + grant) trước khi đọc tranh luận.
     ("GET", f"{V1}/runs/{{run_id}}/debate"): Expectation(403, f"{V1}/runs/{{run_id}}/debate"),
     # Spec 042: kế hoạch của run, cùng quyền đọc như GET run (quyết định đi qua route approval hiện có).
@@ -108,6 +115,13 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/members/{{member_id}}"): Expectation(200, f"{V1}/members/{{member_id}}", reason=DIRECTORY),
     ("GET", f"{V1}/templates/current"): Expectation(200, f"{V1}/templates/current", reason=(
         "200: tóm tắt Template (role, danh bạ agent) cho mọi member; corpus/effect/chi tiết agent lọc theo quyền.")),
+    # --- Phòng (Spec 055 slice 4) ---
+    ("GET", f"{V1}/rooms"): Expectation(200, f"{V1}/rooms", reason=(
+        "200: chỉ phòng mà viewer đang giữ role của phòng (owner rule S2 trên conversation.read của chính mình); member "
+        "không role không có phòng nào.")),
+    ("POST", f"{V1}/rooms/{{room_id}}/open"): Expectation(404, f"{V1}/rooms/{{room_id}}/open", reason=(
+        "404: không phải thành viên phòng (không giữ role của phòng) → che sự tồn tại phòng, deny membership có audit.")),
+    ("POST", f"{V1}/messages/{{message_id}}/share"): Expectation(403, f"{V1}/messages/{{message_id}}/share"),
     # --- Approval / effect ---
     ("GET", f"{V1}/approvals/{{proposal_id}}"): Expectation(403, f"{V1}/approvals/{{proposal_id}}"),
     ("POST", f"{V1}/approvals/{{proposal_id}}/decisions"): Expectation(
@@ -153,6 +167,12 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/agent-pins"): Expectation(200, f"{V1}/agent-pins", reason=(
         "200: owner rule S2 — chỉ trả agent ghim của chính viewer; chưa ghim → agent_ids rỗng.")),
     ("PUT", f"{V1}/agent-pins"): Expectation(403, f"{V1}/agent-pins", {"agent_ids": ["{agent_id}"]}),
+    # Spec 054 §1: preference của chính viewer (owner rule S2 preference.*); không có route cho preference người khác.
+    ("GET", f"{V1}/me/preferences"): Expectation(200, f"{V1}/me/preferences", reason=(
+        "200: owner rule S2 — chỉ trả preference của chính viewer; chưa chọn → approval_mode auto.")),
+    ("PUT", f"{V1}/me/preferences"): Expectation(
+        200, f"{V1}/me/preferences", {"approval_mode": "plan_first", "expected_version": 0}, reason=(
+            "200: owner rule S2 — chỉ ghi preference của chính viewer (resource = principal của mình).")),
     # Trạng thái làm việc của agent (AGENT.md §9.12): chỉ từ run do chính viewer khởi tạo (owner rule S2 request.read).
     ("GET", f"{V1}/agent-activity"): Expectation(200, f"{V1}/agent-activity", reason=OWN_ITEMS),
     ("GET", f"{V1}/settings/model"): Expectation(403, f"{V1}/settings/model"),

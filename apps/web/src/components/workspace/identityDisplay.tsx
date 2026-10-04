@@ -39,10 +39,16 @@ export function getRefDisplay(ref: string, members?: Map<string, MemberView>): R
   return { label: ref, initials: initialsFromRef(ref), tone: toneFromRef(ref), kind: null };
 }
 
-/** `(ref) => RefDisplay` theo danh bạ hiện tại. */
+/** `(ref) => RefDisplay` theo danh bạ hiện tại. Spec 054 §6: agent chưa có trong danh sách member (vd member chưa tải,
+ * agent chỉ có ở `GET /agents`) vẫn hiện tên của agent, không hiện `agent_id`. */
 export function useRefDisplay(): (ref: string) => RefDisplay {
-  const { members } = useDirectory();
-  return useCallback((ref: string) => getRefDisplay(ref, members), [members]);
+  const { members, agents } = useDirectory();
+  const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.agent_id, agent.name])), [agents]);
+  return useCallback((ref: string) => {
+    const display = getRefDisplay(ref, members);
+    const name = display.kind === null ? agentNames.get(ref) : undefined;
+    return name ? { ...display, label: name, initials: initialsOf(name), kind: 'agent' } : display;
+  }, [members, agentNames]);
 }
 
 /**

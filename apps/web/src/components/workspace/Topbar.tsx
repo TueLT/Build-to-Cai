@@ -20,7 +20,8 @@ import { changeLanguage } from '../../i18n';
 import { useHumanizeRefs } from './identityDisplay';
 
 /** Kind notification platform hiển thị (Spec 011 §3); kind lạ dùng nhãn chung. */
-const KNOWN_KINDS = ['task.assigned', 'task.cancelled', 'routine.alert', 'request.failed', 'approval.requested', 'access.requested'];
+const KNOWN_KINDS = ['task.assigned', 'task.cancelled', 'routine.alert', 'request.failed', 'approval.requested', 'access.requested',
+  'room.question', 'room.mention'];
 
 export function notificationKindKey(kind: string): string {
   return `notifications.kinds.${KNOWN_KINDS.includes(kind) ? kind.replace('.', '_') : 'other'}`;
@@ -33,6 +34,8 @@ const KIND_TONE: Record<string, string> = {
   'access.requested': 'amber',
   'task.assigned': 'blue',
   'routine.alert': 'green',
+  'room.question': 'amber',
+  'room.mention': 'blue',
 };
 
 interface TopbarProps {

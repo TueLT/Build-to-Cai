@@ -12,7 +12,7 @@ required_tools: []
    hưởng. Thiếu mốc hoặc phạm vi mà câu hỏi không cho suy ra được thì hỏi lại requester. Cùng một yêu cầu dùng cùng
    một mốc t cho mọi agent. "Hôm nay/sáng nay/ca này" = ngày của `sim_now` trong dữ liệu, không phải giờ hệ thống.
    Câu hỏi khẳng định KPI xấu đi: xác minh tiền đề (một lần giao việc cho agent sở hữu KPI, giá trị tại t và mốc so
-   sánh) trước khi lập kế hoạch; tiền đề sai thì báo requester kèm số liệu thay vì phân tích nguyên nhân.
+   sánh) trước khi phân tích; tiền đề sai thì báo requester kèm số liệu thay vì phân tích nguyên nhân.
 2. Giao việc song song (objective nêu phạm vi, mốc t, chỉ số cần và yêu cầu trả tử số, mẫu số, công thức, `sim_now`,
    `data_as_of`):
    - gsm-tinh-trang-xe: tỷ lệ sẵn sàng tại t và tại mốc so sánh (trạng thái tại mốc, theo skill chỉ số tình trạng

@@ -250,14 +250,41 @@ def test_native_call_maps_to_the_same_outcome_as_decision(phase, decided, name, 
     assert normalized(OUTCOME_ADAPTER.validate_python(again)) == normalized(expected)
 
 
+# Spec 055 §5: trao đổi con ↔ cha chỉ có ở protocol native (envelope `_Decision` không đổi).
+NATIVE_ONLY_KINDS = {"ask_parent", "answer_child"}
+
+
 def test_every_outcome_kind_has_a_function():
     kinds = {native._kind_of(model) for model in native.outcome_models()} - {"tool_batch"}
     covered ={OUTCOME_ADAPTER.validate_python(_to_outcome(decision(**decided))).outcome_kind
                for _, decided, _, _ in TABLE}
-    assert kinds == covered
-    functions = catalog().functions
+    assert kinds - NATIVE_ONLY_KINDS == covered
+    functions = catalog(full_context(can_ask_parent=True)).functions
     for kind in kinds - {"tool_request", "tool_call"}:
         assert any(item.control and item.outcome_kind == kind for item in functions), kind
+
+
+def test_child_parent_dialogue_functions():
+    """Spec 055 §5: `ask_parent` chỉ có ở run con; `answer_child` chỉ gọi được trong lượt trả lời, cùng `ask_requester`;
+    danh sách tool không đổi giữa các bước (prompt cache)."""
+    root = [item.name for item in catalog().functions]
+    assert "ask_parent" not in root and "answer_child" in root  # agent có delegates nhận được câu hỏi
+    child = full_context(can_ask_parent=True, delegates=[])
+    names = [item.name for item in catalog(child).functions]
+    assert "ask_parent" in names and "answer_child" not in names
+    assert "ask_parent" in catalog(child).allowed(child)
+    turn = full_context("answer_child")
+    cat = catalog(turn)
+    assert cat.allowed(turn) == ["ask_requester", "answer_child"]
+    assert cat.tool_choice(turn, [])["tools"] == cat.tool_choice(full_context(), [])["tools"]
+    assert "answer_child" not in cat.allowed(full_context())
+    assert cat.parse([call("answer_child", {"assignment_id": "asg-1", "answer": "Chỉ kho-a"})], turn) == {
+        "outcome_kind": "answer_child", "assignment_id": "asg-1", "answer": "Chỉ kho-a"}
+    asked = catalog(child).parse([call("ask_parent", {"question": "Kho nào?"})], child)
+    assert OUTCOME_ADAPTER.validate_python(asked).outcome_kind == "ask_parent"
+    with pytest.raises(native.NativeOutputError):
+        cat.parse([call("delegate", {"assignments": [ASSIGNMENT]})], turn)  # không giao việc mới trong lượt trả lời
+    assert "ask_parent" in native.native_rules(child) and "ask_parent" not in native.native_rules(full_context())
 
 
 class _ReviewItem(BaseModel):

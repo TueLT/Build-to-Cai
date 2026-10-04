@@ -203,7 +203,9 @@ class RoutineServices:
             request_id=request_id, text=row["task_content"]))
         conn.execute(insert(turn_requests).values(request_id=request_id, org_id=row["org_id"],
             conversation_id=conversation_id, requester_id=row["creator_id"], message_id=message_id,
-            target_agent_id=row["agent_id"], enqueue_sequence=request_sequence))
+            target_agent_id=row["agent_id"], enqueue_sequence=request_sequence,
+            # Spec 054 §1 (Q4): routine không có người tương tác nên luôn chạy `auto`.
+            approval_mode="auto"))
         conn.execute(insert(routine_occurrences).values(occurrence_id=occurrence_id,
             org_id=row["org_id"], routine_id=row["routine_id"], scheduled_at=scheduled_at,
             trigger_kind="scheduled" if scheduled_at is not None else "manual", routine_version=row["version"],

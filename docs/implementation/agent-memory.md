@@ -10,7 +10,7 @@ scope: F16 trước đây là Legacy; việc đưa memory về platform capabili
 
 | Claude | cAI |
 |---|---|
-| Thư mục `/memories` client-side per project | Bảng `memory_files` + `memory_file_revisions` per (org_id, agent_id, path), migration 0043 |
+| Thư mục `/memories` client-side per project | Bảng `memory_files` + `memory_file_revisions` per (org_id, agent_id, path), migration 0051 |
 | Tool `memory` (view/create/str_replace/insert/delete/rename) | Built-in `memory` trong `BUILTIN_TOOL_DEFINITIONS` (`backend/agents/tool_catalog.py`), đi qua `tool_request` như `read_file` |
 | Handler phía client | `backend/memory/` — `model.py` (lệnh + quy tắc path + trần), `store.py` (DB), `service.py` (ngữ nghĩa lệnh), `port.py` (gate quyền cho graph) |
 | `MEMORY.md` 200 dòng / 25KB nạp đầu session; ghi vượt limit → lỗi ép viết lại | `INDEX_PATH` nạp qua `MemoryContextModel` vào system instructions (ổn định trong run, Spec 046); ghi vượt trần → lệnh vẫn thành công, kết quả là lỗi kèm yêu cầu viết lại (test `test_index_over_limit_write_still_lands_but_returns_error`) |
@@ -57,7 +57,7 @@ không nằm trong run snapshot; graph không thêm node nên không đổi `GRA
   index over-limit, cắt chỉ mục, isolation per agent, sổ revisions), `test_memory_port.py` (gate quyền,
   evidence, revoke không ghi revision), `test_tool_catalog.py`, `test_template_policy.py`,
   `test_template_loader.py`.
-- Integration (Postgres cục bộ, migration tới head 0043): toàn bộ `tests/integration` xanh, gồm
+- Integration (Postgres cục bộ, migration tới head 0051): toàn bộ `tests/integration` xanh, gồm
   route-coverage 403 cho 4 route mới và seed `_sample` với binding `memory`.
 - FE: `npm run build`, `npm test` (gồm `AgentMemoryPanel.test.tsx`).
 - Chưa chạy: `npm run test:e2e` (máy dev chưa cài browser Playwright).

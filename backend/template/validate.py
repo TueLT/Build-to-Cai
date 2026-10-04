@@ -64,6 +64,7 @@ TOOLS_FILE = "tools.yaml"
 RULES_FILE = "rules.yaml"
 TRIGGERS_FILE = "triggers.yaml"
 EFFECTS_FILE = "effects.yaml"
+ROOMS_FILE = "rooms.yaml"
 
 
 def agent_file(member_id: str) -> str:
@@ -419,6 +420,10 @@ def validate_template(
         if not effect.requires_approval:
             issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "requires_approval")),
                                 "requires_approval: false chưa được hỗ trợ (ADR 009: phê duyệt trước mọi effect)"))
+            if effect.always_ask_human:
+                # Spec 054 §7: "luôn cần người duyệt" chỉ có nghĩa khi effect cần duyệt.
+                issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "always_ask_human")),
+                                    "always_ask_human: true cần requires_approval: true"))
 
     # Skill: tool cần dùng phải có binding, cap từng skill và secret. Skill không agent nào bind vẫn hợp
     # lệ (catalog); loader chưa có kênh cảnh báo nên không báo.
@@ -433,11 +438,40 @@ def validate_template(
         issues += [Issue(file, field_path(loc), reason) for loc, reason in scan_data(skill.model_dump(mode="json"))]
 
     issues += _shared_instruction_issues(template, shared_max)
+    issues += _room_issues(template, role_ids, agents)
 
     for path, text in sorted(template.files.items()):
         reason = scan_file_text(text)
         if reason:
             issues.append(Issue(path, "", reason))
+    return issues
+
+
+def _room_issues(template: Template, role_ids: set[str], agents: dict) -> list[Issue]:
+    """Phòng (Spec 055 §1): `id` không trùng; role là role của con người, agent là agent của Template, không khai trùng;
+    `lead ∈ agents`; agent khác lead phải nằm trong `delegates` của lead (lead giao được; không bắt buộc ngược lại)."""
+    issues = _duplicates((ROOMS_FILE, room.id, ("rooms", i, "id"), "id phòng") for i, room in enumerate(template.rooms))
+    for i, room in enumerate(template.rooms):
+        loc = ("rooms", i)
+        for field, known, kind in (("roles", role_ids, "role"), ("agents", agents, "agent")):
+            seen: set[str] = set()
+            for j, ref in enumerate(getattr(room, field)):
+                path = field_path((*loc, field, j))
+                if ref in seen:
+                    issues.append(Issue(ROOMS_FILE, path, f"{kind} '{ref}' khai trùng"))
+                elif ref not in known:
+                    issues.append(Issue(ROOMS_FILE, path, f"{kind} '{ref}' không tồn tại"))
+                seen.add(ref)
+        if room.lead not in room.agents:
+            issues.append(Issue(ROOMS_FILE, field_path((*loc, "lead")), f"lead '{room.lead}' phải nằm trong agents của phòng"))
+            continue
+        lead = agents.get(room.lead)
+        if lead is None:
+            continue  # đã báo ở agents
+        for j, ref in enumerate(room.agents):
+            if ref != room.lead and ref in agents and ref not in lead.delegates:
+                issues.append(Issue(ROOMS_FILE, field_path((*loc, "agents", j)),
+                                    f"agent '{ref}' không nằm trong delegates của lead '{room.lead}'"))
     return issues
 
 

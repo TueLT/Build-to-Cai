@@ -1,7 +1,8 @@
 """Turn request queue FIFO bền theo conversation (Spec 003 §1, ADR 004 D04, ADR 005).
 
-- Mỗi conversation tối đa một request `active`: claim chọn request đầu hàng bằng
-  `FOR UPDATE SKIP LOCKED`, partial unique index là chốt chặn cuối ở DB.
+- Mỗi requester tối đa một request `active` trong một conversation (Spec 055 §4, migration 0047; trước đó một request
+  `active` mỗi conversation): claim chọn request đầu hàng của requester đó bằng `FOR UPDATE SKIP LOCKED`, partial unique
+  index là chốt chặn cuối ở DB. Request của requester khác trong cùng phòng chạy song song.
 - Intake idempotent theo (org, requester, operation, Idempotency-Key); cùng key khác digest là conflict.
 - Hủy chỉ áp dụng request `queued` và serialize với claim qua row lock.
 - Lease/attempt (B3/B5, migration 0017): mỗi lượt xử lý (claim hoặc resume) giữ lease trên request
@@ -26,6 +27,7 @@ from sqlalchemy import Connection, Engine, func, insert, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from persistence.outbox import append_event
+from persistence.user_preferences import effective_approval_mode
 from persistence.schema import conversations, idempotency_keys, messages, turn_requests
 
 ENQUEUE_OPERATION = "conversation.message.post"
@@ -137,10 +139,12 @@ class TurnQueue:
         target_agent_id: str,
         correlation_id: str,
         attachment_refs: list[str] | None = None,
+        addressed_to: list[str] | None = None,
     ) -> EnqueueResult:
         """Lưu message + request queued + idempotency key + outbox trong một transaction.
 
-        `attachment_refs` (Spec 026): file của chính hội thoại đính kèm tin nhắn (service đã kiểm)."""
+        `attachment_refs` (Spec 026): file của chính hội thoại đính kèm tin nhắn (service đã kiểm). `addressed_to`
+        (Spec 055 §4): ref được @ (service đã kiểm)."""
         with self._engine.begin() as conn:
             # Khóa conversation trước khi kiểm key để hai request trùng key đồng thời không cùng lọt qua.
             locked = conn.execute(
@@ -158,6 +162,8 @@ class TurnQueue:
                 conn, turn_requests.c.enqueue_sequence, turn_requests.c.conversation_id, conversation_id
             )
             message_id, request_id = _new_id("msg"), _new_id("req")
+            # Spec 054 §1: pin chế độ duyệt của requester (org tắt `auto` → `plan_first`) cho cả cây run của request.
+            approval_mode = effective_approval_mode(conn, org_id, requester_id)
             conn.execute(
                 insert(messages).values(
                     message_id=message_id,
@@ -168,6 +174,7 @@ class TurnQueue:
                     request_id=request_id,
                     text=text_body,
                     attachment_refs=list(attachment_refs or []),
+                    addressed_to=list(addressed_to or []),
                 )
             )
             conn.execute(
@@ -179,6 +186,7 @@ class TurnQueue:
                     enqueue_sequence=enqueue_seq,
                     message_id=message_id,
                     target_agent_id=target_agent_id,
+                    approval_mode=approval_mode,
                 )
             )
             result = EnqueueResult(request_id, message_id, conversation_id, replayed=False)
@@ -219,7 +227,8 @@ class TurnQueue:
     def claim_next(
         self, *, org_id: str | None = None, lease_seconds: float = DEFAULT_LEASE_SECONDS
     ) -> ClaimedRequest | None:
-        """Claim request đầu hàng của một conversation không có request active; lọc org nếu có.
+        """Claim request đầu hàng của một requester trong một conversation mà requester đó chưa có request active (Spec
+        055 §4: hàng chờ theo requester); lọc org nếu có.
 
         Giữa các conversation: request tạo trước claim trước theo `created_seq` (đơn điệu lúc
         insert), không theo `created_at` vì đồng hồ DB có thể lùi giữa hai connection (0016/0017).
@@ -233,10 +242,12 @@ class TurnQueue:
               AND (CAST(:org_id AS text) IS NULL OR r.org_id = :org_id)
               AND NOT EXISTS (
                   SELECT 1 FROM turn_requests a
-                  WHERE a.org_id = r.org_id AND a.conversation_id = r.conversation_id AND a.status = 'active')
+                  WHERE a.org_id = r.org_id AND a.conversation_id = r.conversation_id
+                    AND a.requester_id = r.requester_id AND a.status = 'active')
               AND r.enqueue_sequence = (
                   SELECT min(q.enqueue_sequence) FROM turn_requests q
-                  WHERE q.org_id = r.org_id AND q.conversation_id = r.conversation_id AND q.status = 'queued')
+                  WHERE q.org_id = r.org_id AND q.conversation_id = r.conversation_id
+                    AND q.requester_id = r.requester_id AND q.status = 'queued')
             ORDER BY r.created_seq
             LIMIT 1
             FOR UPDATE SKIP LOCKED
@@ -274,7 +285,7 @@ class TurnQueue:
                     correlation_id=row.request_id,
                 )
         except IntegrityError:
-            # Partial unique index chặn request active thứ hai trong cùng conversation.
+            # Partial unique index chặn request active thứ hai của cùng requester trong cùng conversation.
             return None
         return ClaimedRequest(
             request_id=row.request_id,

@@ -45,11 +45,14 @@ metadata = MetaData(
     }
 )
 
-RUN_STATUSES = ("queued", "running", "waiting_children", "waiting_human", "succeeded", "failed", "cancelled")
+RUN_STATUSES = ("queued", "running", "waiting_children", "waiting_human", "succeeded", "failed", "cancelled",
+                # Spec 055 §5 (migration 0048): run con đã hỏi agent cha (`ask_parent`), chờ câu trả lời.
+                "waiting_parent")
 # `paused` (Spec 045, migration 0037): run dừng ở điểm an toàn theo yêu cầu tạm dừng của request, chờ requester tiếp tục.
 # `provider_backoff` (Spec 051, migration 0040): lỗi tạm thời của provider hết retry trong lượt; worker chạy tiếp cùng run
 # sau `runs.resume_after`. Không phải chờ người: không vào "Cần xử lý", không thông báo.
-WAIT_REASONS = ("approval", "access", "input", "paused", "provider_backoff")
+# `parent` (Spec 055 §5, migration 0048): lý do chờ của run `waiting_parent` (wait `<run>:ask_parent:<n>`).
+WAIT_REASONS = ("approval", "access", "input", "paused", "provider_backoff", "parent")
 TASK_STATUSES = ("open", "in_progress", "waiting", "completed", "failed", "cancelled")
 # Spec 004 chưa có enum trạng thái request; đây là đề xuất tối thiểu cho queue FIFO.
 # `failed`: dead letter sau khi hết lượt xử lý (B5, migration 0017), kèm `failure_code`.
@@ -95,6 +98,8 @@ def _same_org_fk(columns: list[str], table: str, ref_columns: list[str]) -> Fore
     return ForeignKeyConstraint(["org_id", *columns], [f"{table}.org_id", *(f"{table}.{c}" for c in ref_columns)])
 
 
+# Spec 054 §1: chế độ duyệt của người dùng / pin theo request.
+APPROVAL_MODES = ("auto", "plan_first")
 PRINCIPAL_KINDS = ("user", "agent", "service")
 PRINCIPAL_STATUSES = ("active", "disabled")
 
@@ -235,6 +240,15 @@ conversations = Table(
 conversations.append_column(_created_seq())
 Index("ix_conversations_org_id_created_by_created_seq", conversations.c.org_id, conversations.c.created_by,
       conversations.c.created_seq)
+# Spec 055 §1 (migration 0049): hội thoại riêng (`direct`, như trước) hoặc phòng của Template (`room`, `room_id` = `id`
+# trong `rooms.yaml`); mỗi (org, room_id) tối đa một hội thoại phòng.
+CONVERSATION_KINDS = ("direct", "room")
+conversations.append_column(Column("kind", Text, nullable=False, server_default=text("'direct'")))
+conversations.append_column(Column("room_id", Text))
+conversations.append_constraint(CheckConstraint(_in("kind", CONVERSATION_KINDS), name="kind"))
+conversations.append_constraint(CheckConstraint("(kind = 'room') = (room_id IS NOT NULL)", name="room_id_by_kind"))
+Index("uq_conversations_org_id_room_id", conversations.c.org_id, conversations.c.room_id, unique=True,
+      postgresql_where=text("kind = 'room'"))
 
 messages = Table(
     "messages",
@@ -263,6 +277,16 @@ messages.append_column(Column("attachment_refs", JSONB(), nullable=False, server
 messages.append_column(Column("thread_id", Text))
 Index("ix_messages_org_id_thread_id", messages.c.org_id, messages.c.thread_id,
       postgresql_where=text("thread_id IS NOT NULL"))
+# Spec 054 §4 (migration 0043): observation/giả thuyết/giới hạn của tin kết quả/chờ duyệt dạng cấu trúc (`text` chỉ còn
+# summary); NULL với tin khác và tin cũ.
+messages.append_column(Column("report", JSONB()))
+# Spec 055 §2 (migration 0046): ref được @ (`agent:<id>`, `user:<id>`); `[]` = không nhắc ai / tin cũ.
+messages.append_column(Column("addressed_to", JSONB(), nullable=False, server_default=text("'[]'::jsonb")))
+# Spec 055 §6 (migration 0049): `private` = câu trả lời trích nguồn mà có thành viên phòng không đọc được, chỉ requester
+# thấy tới khi chia sẻ; `room` (mặc định, tin cũ) = mọi thành viên.
+MESSAGE_VISIBILITIES = ("room", "private")
+messages.append_column(Column("visibility", Text, nullable=False, server_default=text("'room'")))
+messages.append_constraint(CheckConstraint(_in("visibility", MESSAGE_VISIBILITIES), name="visibility"))
 
 # Intake dedupe (Spec 003 §2): cùng key + payload trả kết quả cũ, khác payload là conflict.
 idempotency_keys = Table(
@@ -306,17 +330,25 @@ turn_requests = Table(
     Column("resume_message_id", Text),
     # Fencing token của lượt (Spec 044, migration 0038): tăng mỗi lượt, không đặt lại.
     Column("fencing_token", BigInteger, nullable=False, server_default=text("0")),
+    # Chế độ duyệt pin lúc tạo request (Spec 054 §1, migration 0044): cả cây run của request dùng giá trị này.
+    Column("approval_mode", Text, nullable=False, server_default=text("'auto'")),
     UniqueConstraint("org_id", "request_id"),
     UniqueConstraint("org_id", "conversation_id", "enqueue_sequence"),
     CheckConstraint(_in("status", REQUEST_STATUSES), name="status"),
+    CheckConstraint(_in("approval_mode", APPROVAL_MODES), name="approval_mode"),
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
     _same_org_fk(["message_id"], "messages", ["message_id"]),
 )
-# Bảo đảm ở mức DB: mỗi conversation tối đa một top-level request active (Spec 003 §1).
+# Bộ duyệt tự động (Spec 054 slice 3, migration 0045): số lần chặn trong request (tổng / liên tiếp) cho ngưỡng 20 / 3.
+turn_requests.append_column(Column("auto_review_blocks", Integer, nullable=False, server_default=text("0")))
+turn_requests.append_column(Column("auto_review_consecutive_blocks", Integer, nullable=False, server_default=text("0")))
+# Bảo đảm ở mức DB: mỗi requester tối đa một top-level request active trong một conversation (Spec 003 §1; Spec 055 §4,
+# migration 0047: trước đó một request active mỗi conversation). Requester khác trong cùng phòng chạy song song.
 Index(
-    "uq_turn_requests_one_active_per_conversation",
+    "uq_turn_requests_one_active_per_requester",
     turn_requests.c.org_id,
     turn_requests.c.conversation_id,
+    turn_requests.c.requester_id,
     unique=True,
     postgresql_where=text("status = 'active'"),
 )
@@ -400,6 +432,8 @@ runs = Table(
     _same_org_fk(["initiator_id"], "principals", ["principal_id"]),
     _same_org_fk(["execution_scope_ref"], "execution_scopes", ["scope_ref"]),
 )
+# Spec 055 §6 (migration 0049): người được hỏi của wait `input` do `ask_member` mở (NULL = chờ requester như trước).
+runs.append_column(Column("wait_addressee", Text))
 
 run_config_snapshots = Table(
     "run_config_snapshots", metadata,
@@ -488,6 +522,10 @@ assignments = Table(
     _same_org_fk(["task_id"], "tasks", ["task_id"]),
 )
 Index("ix_assignments_parent_run_id_created_seq", assignments.c.parent_run_id, assignments.c.created_seq)
+# Spec 055 §5 (Q19, migration 0048): việc trước của cùng agent đích trong hội thoại mà việc này tiếp nối; `[]` = việc đầu
+# / dữ liệu cũ.
+assignments.append_column(Column("reference_assignment_ids", JSONB(), nullable=False,
+                                 server_default=text("'[]'::jsonb")))
 
 runtime_outcomes = Table(
     "runtime_outcomes",
@@ -581,6 +619,8 @@ run_plans = Table(
     Column("plan", JSONB(), nullable=False),
     _created(),
     _updated(),
+    # Spec 054 (migration 0044): tăng mỗi lần kế hoạch đổi; `aggregate_version` của event `run.plan_updated`.
+    Column("version", Integer, nullable=False, server_default=text("1")),
     CheckConstraint(_in("status", PLAN_STATUSES), name="status"),
     _same_org_fk(["run_id"], "runs", ["run_id"]),
 )
@@ -615,6 +655,9 @@ proposals = Table(
 )
 # Thứ tự tạo của từng revision cho dashboard quản trị (Spec 013 §2, migration 0020).
 proposals.append_column(_created_seq())
+# Spec 054 slice 3 (migration 0045): kết luận của bộ duyệt tự động cho revision này (`verdict`, `reason`, `model`); NULL =
+# không qua bộ duyệt. Ngoài digest, chỉ để hiển thị/đối soát.
+proposals.append_column(Column("auto_review", JSONB()))
 Index("ix_proposals_org_id_created_seq", proposals.c.org_id, proposals.c.created_seq)
 
 # Append-only: migration thêm trigger chặn UPDATE/DELETE.
@@ -636,6 +679,9 @@ decisions = Table(
     CheckConstraint("choice <> 'revise' OR (comment IS NOT NULL AND comment <> '')", name="revise_has_comment"),
     _same_org_fk(["proposal_id", "revision"], "proposals", ["proposal_id", "revision"]),
 )
+# Spec 054 slice 3 (migration 0045): decision do bộ duyệt tự động ghi thay requester này (`actor_id` là bộ duyệt); NULL =
+# con người tự quyết.
+decisions.append_column(Column("on_behalf_of", Text))
 
 effects = Table(
     "effects",
@@ -1129,6 +1175,8 @@ org_model_settings = Table(
     Column("max_tokens", Integer),
     Column("tree_max_tokens", Integer),
     Column("tree_max_seconds", Integer),
+    # Spec 054 §1 (migration 0044): admin org tắt chế độ duyệt `auto` cho cả org (request mới chạy `plan_first`).
+    Column("auto_mode_disabled", Boolean, nullable=False, server_default=text("false")),
     UniqueConstraint("org_id", "actor_id", "idempotency_key"),
     CheckConstraint("max_tokens IS NULL OR max_tokens > 0", name="max_tokens_positive"),
     CheckConstraint("tree_max_tokens IS NULL OR tree_max_tokens > 0", name="tree_max_tokens_positive"),
@@ -1153,6 +1201,21 @@ agent_pins = Table(
     _created(),
     CheckConstraint("position >= 0 AND position < 5", name="position_range"),
     UniqueConstraint("org_id", "principal_id", "position"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+
+# Preference chung của người dùng (Spec 054 §1, migration 0044): một dòng mỗi người trong org; không có dòng = mặc định
+# (`approval_mode = auto`). `version` tăng mỗi lần lưu (`expected_version`).
+user_preferences = Table(
+    "user_preferences", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("approval_mode", Text, nullable=False),
+    Column("version", Integer, nullable=False, server_default=text("1")),
+    _created(),
+    _updated(),
+    CheckConstraint(_in("approval_mode", APPROVAL_MODES), name="approval_mode"),
+    CheckConstraint("version >= 1", name="version_positive"),
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
 )
 
@@ -1227,7 +1290,72 @@ tool_call_memos = Table(
     _same_org_fk(["root_run_id"], "runs", ["run_id"]),
 )
 
-# --- Memory bền của agent (Spec 054, migration 0043) ---
+# --- Điều hướng và Dừng một run (Spec 055 §4 slice 2, migration 0047) ---
+
+# Số chỉ dẫn (`msg:<run>:guidance:<n>`) đã gửi cho riêng run; graph áp chỉ dẫn mới ở lượt model kế tiếp.
+runs.append_column(Column("guidance_revision", Integer, nullable=False, server_default=text("0")))
+# Cờ Dừng của run (và cây con của nó): dừng ở điểm an toàn kế tiếp, kết quả một phần `stopped_by_user`.
+runs.append_column(Column("stop_requested_at", TIMESTAMP(timezone=True)))
+# Tin gốc (của người khác) mà requester "Áp dụng" thành chỉ dẫn; NULL với tin khác.
+messages.append_column(Column("source_message_id", Text))
+# --- Tóm tắt hội thoại (Spec 055 §7 slice 5, migration 0050) ---
+
+# Ngưỡng tóm tắt của org, % cửa sổ context của model (`configs/models.json` `context_window_tokens`) trên tổng input của
+# một lượt: vượt mềm → job tóm tắt nền sau lượt; vượt cứng khi bản tóm tắt chưa đủ → lượt chờ tóm tắt.
+org_model_settings.append_column(Column("compaction_soft_pct", Integer, nullable=False, server_default=text("50")))
+org_model_settings.append_column(Column("compaction_hard_pct", Integer, nullable=False, server_default=text("75")))
+org_model_settings.append_constraint(CheckConstraint(
+    "compaction_soft_pct > 0 AND compaction_soft_pct < compaction_hard_pct AND compaction_hard_pct <= 100",
+    name="compaction_thresholds"))
+# Token vào provider báo cho lời gọi model đầu tiên của run (system + tools + thẻ outline + history + objective, đo thật);
+# dùng ước lượng phần cố định của lượt kế tiếp. NULL = run chưa gọi model / model không báo usage.
+run_usage.append_column(Column("first_input_tokens", BigInteger))
+
+# Bản tóm tắt các lượt cũ của một (hội thoại, agent đích); append-only, `version` tăng mỗi lần tóm thêm (bản mới nhất có
+# hiệu lực, bản cũ giữ để đối soát). Lượt có mọi message `sequence <= covers_through_sequence` đã được tóm; tin gốc vẫn
+# nằm trong `messages` và audit. `lines`: `[{kind, text, source_refs, requester_ref, message_ids}]`, kiểm quyền từng dòng
+# lúc đưa vào model. `turns_covered`: số lượt đã tóm (mốc "Đã tóm tắt N lượt trước").
+conversation_summaries = Table(
+    "conversation_summaries", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("conversation_id", Text, primary_key=True),
+    Column("agent_id", Text, primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("covers_through_sequence", BigInteger, nullable=False),
+    Column("turns_covered", Integer, nullable=False),
+    Column("lines", JSONB(), nullable=False),
+    Column("model", Text, nullable=False),
+    _created(),
+    CheckConstraint("version >= 1", name="version_positive"),
+    CheckConstraint("turns_covered >= 1", name="turns_covered_positive"),
+    ForeignKeyConstraint(["org_id", "conversation_id"],
+                         ["conversations.org_id", "conversations.conversation_id"],
+                         name="fk_conversation_summaries_conversation"),
+)
+
+SUMMARY_JOB_STATUSES = ("queued", "running", "failed")
+# Hàng đợi tóm tắt nền: tối đa một job mỗi (hội thoại, agent đích). `running` có lease (worker chết → nhận lại khi hết
+# hạn); lỗi tạm thời của provider → `queued` lại sau `next_attempt_at` theo lịch Spec 051; hết lịch hoặc lỗi xác định →
+# `failed` (park: lượt sau dùng history đầy đủ tới giới hạn thật của model). Thành công → xóa dòng.
+conversation_summary_jobs = Table(
+    "conversation_summary_jobs", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("conversation_id", Text, primary_key=True),
+    Column("agent_id", Text, primary_key=True),
+    Column("status", Text, nullable=False, server_default=text("'queued'")),
+    Column("attempts", Integer, nullable=False, server_default=text("0")),
+    Column("next_attempt_at", TIMESTAMP(timezone=True)),
+    Column("lease_expires_at", TIMESTAMP(timezone=True)),
+    Column("failure_code", Text),
+    _created(),
+    _updated(),
+    CheckConstraint(_in("status", SUMMARY_JOB_STATUSES), name="status"),
+    ForeignKeyConstraint(["org_id", "conversation_id"],
+                         ["conversations.org_id", "conversations.conversation_id"],
+                         name="fk_conversation_summary_jobs_conversation"),
+)
+
+# --- Memory bền của agent (Spec 054, migration 0051) ---
 
 # Kho file ảo `/memories` của một agent trong org (clone cơ chế memory của Claude): `path` chuẩn hóa
 # bên dưới `/memories` (harness chuẩn hóa trước khi chạm store), `revision` tăng theo từng lần ghi

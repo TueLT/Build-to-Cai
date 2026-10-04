@@ -25,7 +25,7 @@ type Tab = 'overview' | 'runs' | 'approvals' | 'connectors' | 'audit' | 'templat
 const TABS: Tab[] = ['overview', 'runs', 'approvals', 'connectors', 'audit', 'template'];
 type Range = 'all' | 'h1' | 'h24' | 'd7';
 const RANGE_MS: Record<Exclude<Range, 'all'>, number> = { h1: 3_600_000, h24: 86_400_000, d7: 604_800_000 };
-const RUN_STATUSES: RunStatus[] = ['queued', 'running', 'waiting_children', 'waiting_human', 'succeeded', 'failed', 'cancelled'];
+const RUN_STATUSES: RunStatus[] = ['queued', 'running', 'waiting_children', 'waiting_human', 'waiting_parent', 'succeeded', 'failed', 'cancelled'];
 const REQUEST_STATUSES = ['queued', 'active', 'failed', 'finished', 'cancelled'] as const;
 
 interface AdminViewProps {

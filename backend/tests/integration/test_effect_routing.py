@@ -33,11 +33,19 @@ from template.store import TemplateStore
 from test_template_platform import (
     CONFIG, MANAGER, ORCH, PEOPLE, REVIEWER, TemplateFlowModel, seed as seed_sample,
 )
+from tests.db_support import org_plan_first
 
 REPO = Path(__file__).resolve().parents[3]
 ORG_B = "org-sample-b"
 DESK_HEAD, DESK_DEPUTY, OPS_LEAD = "user-b-desk-head", "user-b-desk-deputy", "user-b-ops-lead"
 DESK_ORCH, TRIAGE, KB_RESEARCHER = "desk-orchestrator", "triage-lead", "kb-researcher"
+
+
+@pytest.fixture(autouse=True)
+def _legacy_plan_first(engine):
+    """Test của luồng trước Spec 054 (cổng "có điều tra không?", kế hoạch chờ duyệt): org chạy `plan_first`."""
+    with org_plan_first(engine, ORG_B):
+        yield
 
 
 def seed_template(engine, name: str, org_id: str) -> int:

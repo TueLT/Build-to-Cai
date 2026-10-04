@@ -534,6 +534,9 @@ class HumanRequestOutcome(_Model):
     question: str | None = None
     report: Report | None = None
     proposal: ProposalDraft | None = None
+    # Spec 055 §6 (`ask_member`): principal_id của thành viên phòng được hỏi (không phải requester); None = hỏi requester.
+    # Chỉ trusted adapter (protocol native) điền; không nằm trong schema output của protocol decision.
+    addressee: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _approval_needs_proposal(self) -> "HumanRequestOutcome":
@@ -541,6 +544,8 @@ class HumanRequestOutcome(_Model):
             raise ValueError("wait_reason=input cần câu hỏi")
         if self.wait_reason == "approval" and self.proposal is None:
             raise ValueError("wait_reason=approval cần proposal")
+        if self.addressee is not None and self.wait_reason != "input":
+            raise ValueError("addressee chỉ dùng với wait_reason=input (ask_member)")
         return self
 
 
@@ -572,6 +577,35 @@ class FinalOutcome(_Model):
     source_refs: list[SourceRef] = []
     summary: str | None = None
     report: Report | None = None
+
+
+class AskParentOutcome(_Model):
+    """Spec 055 §5 (Q5): run con hỏi agent cha về phạm vi/ý định của việc được giao. Run con chờ (`waiting_parent`); cha
+    trả lời trong một lượt trả lời hoặc hỏi tiếp requester. Run gốc không có cha nên không dùng được."""
+
+    outcome_kind: Literal["ask_parent"] = "ask_parent"
+    question: str = Field(min_length=1, max_length=4000)
+
+    @model_validator(mode="after")
+    def _not_blank(self) -> "AskParentOutcome":
+        if not self.question.strip():
+            raise ValueError("ask_parent cần câu hỏi")
+        return self
+
+
+class AnswerChildOutcome(_Model):
+    """Spec 055 §5: agent cha trả lời câu hỏi của run con trong lượt trả lời (`phase = answer_child`); câu trả lời là dữ
+    liệu cho con, không cấp quyền. `assignment_id` phải là việc đang hỏi."""
+
+    outcome_kind: Literal["answer_child"] = "answer_child"
+    assignment_id: str = Field(min_length=1)
+    answer: str = Field(min_length=1, max_length=8000)
+
+    @model_validator(mode="after")
+    def _not_blank(self) -> "AnswerChildOutcome":
+        if not self.answer.strip():
+            raise ValueError("answer_child cần câu trả lời")
+        return self
 
 
 class FailureOutcome(_Model):
@@ -728,11 +762,12 @@ class PlanProposalOutcome(PlanContent):
 
 class PlanVersion(PlanContent):
     """Một bản kế hoạch trong run: `revision` tăng theo mỗi bản agent đề xuất; `edited` = bản được duyệt là bản người
-    duyệt sửa; `approval`: `human` = con người duyệt, `not_required` = bản sửa đổi chỉ đổi câu chữ (áp dụng ngay)."""
+    duyệt sửa; `approval`: `human` = con người duyệt, `not_required` = bản sửa đổi chỉ đổi câu chữ (áp dụng ngay), `auto`
+    = request ở chế độ duyệt Tự động (Spec 054 §2): kế hoạch tự áp dụng, không proposal/wait."""
 
     revision: int = Field(ge=1)
     edited: bool = False
-    approval: Literal["human", "not_required"] | None = None
+    approval: Literal["human", "not_required", "auto"] | None = None
     diff: PlanDiff | None = None
 
 
@@ -784,6 +819,8 @@ class PlanningOption(_Model):
     min_steps: int
     explore_before_plan: bool
     revisions_left: int
+    # Spec 054 §2: `auto` = kế hoạch được áp dụng ngay (chế độ duyệt Tự động của request); `required` = chờ duyệt.
+    approval: Literal["auto", "required"] = "required"
 
 
 # --- Function calling gốc (Spec 043) ---
@@ -828,7 +865,7 @@ class NativeCallRecord(_Model):
 Outcome = Annotated[
     Union[ToolRequestOutcome, ToolCallOutcome, DelegateOutcome, HumanRequestOutcome, StepApprovalOutcome,
           FinalOutcome, FailureOutcome, OpenDebateOutcome, DebateAssessmentOutcome, DebateSummaryOutcome,
-          PlanProposalOutcome, ToolBatchOutcome],
+          PlanProposalOutcome, ToolBatchOutcome, AskParentOutcome, AnswerChildOutcome],
     Field(discriminator="outcome_kind"),
 ]
 OUTCOME_ADAPTER: TypeAdapter[Outcome] = TypeAdapter(Outcome)
@@ -873,7 +910,9 @@ class FailureInfo(_Model):
 # Spec 036: lý do một run kết thúc sớm với kết quả một phần (không phải failure). `budget_exhausted` kèm `budget`
 # cho biết ngân sách nào hết; `repeated_tool_error` (loop guard) và `model_output_invalid` (output vẫn sai sau khi cho
 # sửa) cũng kết thúc mềm như vậy.
-StopReason = Literal["budget_exhausted", "repeated_tool_error", "model_output_invalid", "provider_unavailable"]
+# `stopped_by_user` (Spec 055 §4): người yêu cầu bấm Dừng riêng phần việc này; platform tự lập kết quả một phần.
+StopReason = Literal["budget_exhausted", "repeated_tool_error", "model_output_invalid", "provider_unavailable",
+                     "stopped_by_user"]
 BudgetKind = Literal["run_steps", "tree_steps", "run_tokens", "tree_tokens", "tree_time"]
 
 
@@ -976,7 +1015,8 @@ class MemberCard(_Model):
     role_ids: list[str] = []
     reports_to: str | None = None
     availability: Literal["available", "unavailable"]
-    relations: list[Literal["requester", "approver", "delegate", "effect_candidate", "task_candidate"]]
+    # `room_member` (Spec 055 §6): thành viên khác của phòng chứa run, hỏi được bằng `ask_member`.
+    relations: list[Literal["requester", "approver", "delegate", "effect_candidate", "task_candidate", "room_member"]]
 
 
 class EffectOption(_Model):
@@ -1078,8 +1118,10 @@ class ModelContext(_Model):
     # Spec 036: `finalize` = lượt cuối không tool (hết ngân sách, lặp lỗi tool, output sai): chỉ trả `final`.
     # Spec 042: `plan_decided` = lượt ngay sau khi người duyệt quyết định kế hoạch, hoặc platform chặn một bước vì cần
     # kế hoạch (`feedback` mang quyết định/thông báo).
+    # Spec 055 §5: `answer_child` = lượt trả lời của agent cha khi một run con hỏi (`feedback` mang câu hỏi): chỉ trả lời
+    # (`answer_child`) hoặc hỏi requester, không giao việc mới.
     phase: Literal["act", "synthesize", "revise", "repair", "step_decided", "debate_assess", "debate_summarize",
-                   "finalize", "plan_decided"]
+                   "finalize", "plan_decided", "answer_child"]
     objective: str
     input_refs: list[str] = []
     scope_ref: str
@@ -1112,6 +1154,9 @@ class ModelContext(_Model):
     # Spec 042: chế độ kế hoạch của agent (Template `planning`; None = không dùng) và kế hoạch hiện có của run.
     planning: PlanningOption | None = None
     plan: PlanContext | None = None
+    # Spec 054 §1: chế độ duyệt của request (None = không rõ, như `plan_first`). Chỉ để chọn chỉ dẫn platform (`auto`:
+    # nêu giả định thay vì hỏi lại); không gửi như context.
+    approval_mode: Literal["auto", "plan_first"] | None = None
     # Spec 043: lời gọi tool của protocol native đã có kết quả (theo thứ tự chạy); rỗng ở protocol decision.
     native_calls: list[NativeCallRecord] = []
     # Spec 046: input đã gửi model ở lượt trước của run (append-only, `harness.runtime.transcript`); None = lượt đầu
@@ -1125,3 +1170,6 @@ class ModelContext(_Model):
     # Spec 054: khối memory (chỉ mục MEMORY.md + protocol) do MemoryContextModel nạp một lần đầu run, render vào
     # system instructions (ổn định trong run); không gửi như context JSON.
     memory_block: str = ""
+    # Spec 055 §5: run con (không phải bên tranh luận) được hỏi agent cha bằng `ask_parent`; ổn định trong run. Không gửi
+    # như context.
+    can_ask_parent: bool = False

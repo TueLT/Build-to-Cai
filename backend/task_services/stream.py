@@ -72,6 +72,8 @@ EVENT_ACCESS: dict[str, EventAccess] = {
     "tool.call_finished": EventAccess("conversation"),
     "sandbox.exec": EventAccess("conversation"),
     "assignment.dispatched": EventAccess("conversation"),
+    # Spec 054 §3: kế hoạch của run đổi — cùng quyền đọc run/kế hoạch (GET /runs/{id}/plan kế thừa quyền hội thoại).
+    "run.plan_updated": EventAccess("conversation"),
 }
 
 

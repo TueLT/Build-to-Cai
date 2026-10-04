@@ -31,12 +31,17 @@ class ModelBinding(BaseModel):
     # AB-19: mức suy nghĩ của reasoning model (Responses API `reasoning.effort`). None/không khai = mặc định của provider
     # (không gửi tham số). Model từ chối tham số thì port gọi lại không có nó và nhớ theo model.
     reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
+    # Spec 055 §7: cửa sổ context của model (token, theo tài liệu của provider) — ngưỡng tóm tắt hội thoại tính theo %
+    # của số này; `max_input_tokens` là trần input thật (provider tách phần output khỏi cửa sổ), dùng cho lỗi
+    # `history_too_long`. None/không khai = không biết: không tóm tắt, history theo trần cũ.
+    context_window_tokens: int | None = Field(default=None, gt=0)
+    max_input_tokens: int | None = Field(default=None, gt=0)
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
         # Không khai thì không ghi, để snapshot run đã pin (và digest) không đổi.
         value = handler(self)
-        for key in ("image_input", "reasoning_effort"):
+        for key in ("image_input", "reasoning_effort", "context_window_tokens", "max_input_tokens"):
             if getattr(self, key) is None:
                 value.pop(key, None)
         return value
@@ -83,13 +88,16 @@ class AgentConfig(BaseModel):
     budget: AgentBudget | None = None
     # Spec 042: chế độ kế hoạch của agent (Template `planning`, trừ `off`), pin trong snapshot của run.
     planning: PlanningConfig | None = None
+    # Spec 054 §8: mức suy nghĩ riêng của agent (Template `reasoning_effort`), pin trong snapshot của run; ghi đè
+    # `reasoning_effort` của mục catalog. None = theo catalog.
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
         # Field không khai thì không ghi (snapshot gọn, digest ổn định).
         for field in ("description", "tool_ids", "skill_ids", "config_revision", "reports_to_agent_id", "corpus_ids",
-                      "disabled", "interaction", "budget", "planning"):
+                      "disabled", "interaction", "budget", "planning", "reasoning_effort"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value

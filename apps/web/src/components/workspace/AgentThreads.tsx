@@ -24,6 +24,7 @@ export function threadIdFromPath(pathname: string): string | null {
 const STATUS_CLASS: Record<AgentThreadStatus, string> = {
   working: 'bg-[var(--blue-soft)] text-[var(--blue)]',
   waiting_human: 'bg-[var(--amber-soft)] text-[var(--amber)]',
+  waiting_parent: 'bg-[var(--blue-soft)] text-[var(--blue)]',
   done: 'bg-[var(--green-soft)] text-[var(--green)]',
   partial: 'bg-[var(--amber-soft)] text-[var(--foreground)]',
   failed: 'bg-[var(--red-soft)] text-[var(--red)]',

@@ -9,6 +9,7 @@ import uuid
 from sqlalchemy import insert, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from domain.message_report import text_with_report
 from harness.runtime.messages import platform_message
 from harness.runtime.source_handles import history_message_cost, source_key
 from persistence.checkpoint import postgres_checkpointer
@@ -109,16 +110,18 @@ def test_handles_shared_by_root_and_child_runs_and_history_budget_skips_with_not
     with engine.connect() as conn:
         handles = conversation_handles(conn, ORG, conversation_id)
         numbers = sorted(int(item[1:]) for item in handles.values())
+        # Spec 054: hội thoại chính có thêm câu tiến độ của agent gốc; tin cần kiểm là câu trả lời cuối.
         final = conn.execute(select(messages).where(
-            messages.c.conversation_id == conversation_id, messages.c.author_ref == ORCH,
-            messages.c.thread_id.is_(None))).mappings().one()
+            messages.c.message_id == f"msg:{root.run_id}:final")).mappings().one()
     # Một dãy cho cả cây run (gốc + con), không trùng, không khoảng trống.
     assert handles and numbers == list(range(1, len(numbers) + 1))
     # Message lưu SourceRef đủ (audit không cần bảng handle), text không chứa handle.
     assert final["source_refs"] and all(len(item) == 9 for item in final["source_refs"])
     assert all(source_key(item["source_id"], item["source_version"]) in handles for item in final["source_refs"])
 
-    cost = history_message_cost(final["text"], final["source_refs"], dict(handles), set())
+    # History đưa vào model chữ của tin + report nối dòng (Spec 054 §4).
+    cost = history_message_cost(text_with_report(final["text"], final["report"]), final["source_refs"], dict(handles),
+                                set())
     assert cost > len(final["text"])  # trần đếm cả handle + chú giải
     note = platform_message("history.over_budget", author=ORCH, chars=str(cost))
     assert cost - 1 - len(note) >= len(ROOT_TEXT)

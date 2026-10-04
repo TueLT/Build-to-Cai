@@ -4,7 +4,7 @@ import { WithDirectory, MANAGER } from '../../test/fixtures';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
 import { AgentThreadView } from './AgentThreadView';
 
-/** Dữ liệu tổng hợp cho test trang trao đổi giữa agent (Spec 037); không phải dữ liệu thật. */
+/** Dữ liệu tổng hợp cho test khung việc toàn trang (Spec 037 route, Spec 055 §3); không phải dữ liệu thật. */
 const ORCH = 'sample-orchestrator';
 const CHILD = 'stock-analyst';
 const AT = '2026-09-25T00:00:00Z';
@@ -19,9 +19,11 @@ const THREAD = {
   thread_id: 'asg-1', conversation_id: 'conv-1', parent_thread_id: null, depth: 0, root_run_id: 'run-1',
   request_id: 'req-1', parent_run_id: 'run-1', child_run_id: 'run-child', from_agent_ref: ORCH, to_agent_ref: CHILD,
   objective_preview: 'Doc so lieu kho a', status: 'done', wait_reason: null, message_count: 3, created_at: AT,
-  updated_at: AT, objective: 'Doc so lieu kho a', with_state: 'done', with_ref: null, result_preview: 'So lieu kho a on dinh',
+  updated_at: '2026-09-25T00:00:42Z', objective: 'Doc so lieu kho a (day du)', with_state: 'done', with_ref: null,
+  result_preview: 'So lieu kho a on dinh. Chi tiet sau.', requester_ref: MANAGER,
   items: [
     item('handoff', ORCH, 'Doc so lieu kho a', { to_agent_ref: CHILD }),
+    item('progress', CHILD, 'Dang doc so lieu kho a'),
     item('delegation', CHILD, 'Doi chieu quy dinh', { to_agent_ref: 'policy-reader', sub_thread_id: 'asg-2' }),
     item('question', CHILD, 'Kho nao?', { in_main_conversation: true, message_id: 'msg-q' }),
     item('reply', MANAGER, 'Kho a', { in_main_conversation: true, message_id: 'msg-r' }),
@@ -42,35 +44,34 @@ function renderThread() {
   return { onOpenThread, onOpenConversation };
 }
 
-describe('AgentThreadView (Spec 037)', () => {
-  it('bản ghi chỉ xem: banner "chỉ xem", không có khung soạn tin, mục theo thứ tự', async () => {
+describe('AgentThreadView — khung việc toàn trang (Spec 055 §3)', () => {
+  it('brief, giao bởi / cho ai, trạng thái, mọi tin của việc theo thứ tự; không có khung soạn tin', async () => {
     renderThread();
-    expect(await screen.findByRole('heading', { name: 'Điều phối mẫu → stock-analyst' })).toBeInTheDocument();
-    expect(screen.getByRole('note')).toHaveTextContent('Trao đổi giữa agent — chỉ xem');
+    expect(await screen.findByRole('heading', { name: 'Điều phối mẫu → Phân tích mẫu' })).toBeInTheDocument();
+    expect(screen.getByTestId('task-brief')).toHaveTextContent('Doc so lieu kho a (day du)');
+    const panel = screen.getByTestId('task-panel');
+    expect(within(panel).getByText('Giao bởi').nextElementSibling).toHaveTextContent('Điều phối mẫu');
+    expect(within(panel).getByText('Cho').nextElementSibling).toHaveTextContent('Trưởng vận hành kho');
+    // Trạng thái: "Xong · <câu đầu kết quả> · thời lượng".
+    expect(screen.getByTestId('task-status')).toHaveTextContent('Xong · So lieu kho a on dinh · 42s');
     expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.queryByRole('button', { name: /Gửi/ })).toBeNull();
-    const log = screen.getByRole('log', { name: 'Trao đổi giữa agent' });
+    const log = screen.getByRole('log', { name: 'Việc của agent' });
     expect(within(log).getAllByTestId('thread-item').map((node) => node.getAttribute('data-kind'))).toEqual(
-      ['handoff', 'delegation', 'question', 'reply', 'result']);
-    expect(within(log).getByText('Điều phối mẫu giao việc cho stock-analyst')).toBeInTheDocument();
-    expect(within(log).getByText('stock-analyst hỏi')).toBeInTheDocument();
-    expect(within(log).getByText('Kết quả của stock-analyst')).toBeInTheDocument();
+      ['progress', 'question', 'reply', 'result']);
+    expect(within(log).getByText('Dang doc so lieu kho a')).toBeInTheDocument();
+    expect(within(log).getByTestId('task-nested')).toHaveTextContent('Phân tích mẫu → @policy-reader');
     expect(screen.getByTestId('thread-status')).toHaveTextContent('xong');
-    expect(screen.getByTestId('thread-holder')).toHaveTextContent('xong');
   });
 
-  it('mở trao đổi con và quay về hội thoại chính (câu hỏi được trả lời ở đó)', async () => {
+  it('mở việc lồng trong cùng khung (route của việc lồng) và quay về hội thoại', async () => {
     const { onOpenThread, onOpenConversation } = renderThread();
-    const delegation = (await screen.findAllByTestId('thread-item'))[1];
-    fireEvent.click(within(delegation).getByRole('button', { name: 'Xem trao đổi →' }));
+    fireEvent.click(await screen.findByTestId('task-nested'));
     expect(onOpenThread).toHaveBeenCalledWith('conv-1', 'asg-2');
-    fireEvent.click(screen.getAllByRole('button', { name: 'ở hội thoại chính' })[0]);
-    expect(onOpenConversation).toHaveBeenCalledWith('conv-1');
     fireEvent.click(screen.getByRole('button', { name: /Về hội thoại chính/ }));
-    expect(onOpenConversation).toHaveBeenCalledTimes(2);
+    expect(onOpenConversation).toHaveBeenCalledWith('conv-1');
   });
 
-  it('Spec 040: lần chạy code của agent con và nguồn nó thu thập (chip) hiện trong trao đổi', async () => {
+  it('Spec 040: lần chạy code của agent con và nguồn nó thu thập (chip) hiện trong khung việc', async () => {
     const SOURCE = { source_id: 'kho-quy-dinh', connection_ref: 'workspace_drive', provider: 'google', locator: 'google-drive://kho-quy-dinh',
       source_version: 'v1', content_hash: 'h', citation_ref: 'kho-quy-dinh', synthetic: true, access_ref: 'kho-quy-dinh' };
     const view = { ...THREAD, items: [THREAD.items[0], item('result', CHILD, 'So lieu kho a on dinh', { source_refs: [SOURCE] })] };
@@ -88,7 +89,7 @@ describe('AgentThreadView (Spec 037)', () => {
       onOpenConversation={vi.fn()} /></WithDirectory>);
     const region = await screen.findByRole('region', { name: /Chạy code trong sandbox/ });
     expect(within(region).getByText('1 lần chạy')).toBeInTheDocument();
-    const result = (await screen.findAllByTestId('thread-item'))[1];
+    const result = (await screen.findAllByTestId('thread-item'))[0];
     fireEvent.click(within(result).getByRole('button', { name: '1 nguồn' }));
     expect(within(result).getByText('Nguồn: kho-quy-dinh · Mô phỏng')).toBeInTheDocument();
   });

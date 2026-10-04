@@ -28,9 +28,17 @@ from test_effect_routing import (  # noqa: F401  (fixture `api`)
     DESK_HEAD, KB_RESEARCHER, OPS_LEAD, ORG_B, PEOPLE, REPO, TRIAGE, answer_investigate_gate, api, seed_template,
     worker_for,
 )
+from tests.db_support import org_plan_first
 
 TOOL = "ticket_lookup"
 ARGS = {"ticket_id": "TCK-1001"}
+
+
+@pytest.fixture(autouse=True)
+def _legacy_plan_first(engine):
+    """Test của luồng trước Spec 054 (cổng "có điều tra không?", kế hoạch chờ duyệt): org chạy `plan_first`."""
+    with org_plan_first(engine, ORG_B):
+        yield
 
 
 class TicketModel:

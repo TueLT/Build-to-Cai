@@ -82,6 +82,7 @@ def agent_config(member: AgentMember, *, revision: int) -> AgentConfig:
         **({"budget": AgentBudget(**member.budget.model_dump())} if member.budget else {}),
         **({"planning": PlanningConfig(**member.planning.model_dump())}
            if member.planning is not None and member.planning.mode != "off" else {}),
+        **({"reasoning_effort": member.reasoning_effort} if member.reasoning_effort else {}),
     )
 
 

@@ -58,6 +58,7 @@ export const RUN_STATUS_TONE: Record<RunStatus, StatusTone> = {
   running: 'progress',
   waiting_children: 'progress',
   waiting_human: 'waiting',
+  waiting_parent: 'progress',
   succeeded: 'done',
   failed: 'blocked',
   cancelled: 'blocked',

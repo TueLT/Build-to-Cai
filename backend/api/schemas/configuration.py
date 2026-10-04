@@ -75,6 +75,9 @@ class ConnectorScopeOption(ContractModel):
     write_refs: list[str] = Field(default_factory=list)
 
 
+ReasoningEffort = Literal["minimal", "low", "medium", "high"]
+
+
 class AgentConfigurationView(ContractModel):
     """Config đang áp dụng + revision chờ; catalog chỉ gồm model/tool/skill được phép."""
 
@@ -106,6 +109,10 @@ class AgentConfigurationView(ContractModel):
     scope_options: list[ConnectorScopeOption] = Field(default_factory=list)
     # Spec 048: quy ước chung của Template (`AGENTS.md`) đứng trước instructions của agent; chỉ đọc (sửa trong Template).
     shared_instructions: str = ""
+    # Spec 054 §8: mức suy nghĩ riêng của agent (None = theo mục catalog của model); `model_reasoning_efforts` là giá trị
+    # catalog theo model_ref (model không khai thì không có mục) để UI hiện "Theo catalog (…)".
+    reasoning_effort: ReasoningEffort | None = None
+    model_reasoning_efforts: dict[str, ReasoningEffort] = Field(default_factory=dict)
 
 
 class CreateConfigurationRevisionCommand(CommandModel):
@@ -122,6 +129,8 @@ class CreateConfigurationRevisionCommand(CommandModel):
     delegate_agent_ids: list[OpaqueId]
     # Spec 039: None = giữ phạm vi hiện có; có thì thay toàn bộ (chỉ chọn trong `scope_options`).
     connector_scopes: dict[str, ConnectorScopeView] | None = None
+    # Spec 054 §8: không gửi = giữ giá trị hiện có; null = theo catalog của model; giá trị = ghi đè `reasoning.effort`.
+    reasoning_effort: ReasoningEffort | None = None
 
     @field_validator("name", "role", "instructions")
     @classmethod
@@ -156,6 +165,7 @@ class AgentConfigurationRevisionView(ContractModel):
     version: Version
     disabled: bool = False
     connector_scopes: dict[str, ConnectorScopeView] = Field(default_factory=dict)
+    reasoning_effort: ReasoningEffort | None = None
 
 
 # --- Tạo / tắt agent (Spec 014) ---
@@ -359,6 +369,12 @@ class ModelSettingsRevisionView(ContractModel):
     max_tokens: int | None = None
     tree_max_tokens: int | None = None
     tree_max_seconds: int | None = None
+    # Spec 054 §1: admin org tắt chế độ duyệt `auto` — request mới của mọi người trong org chạy `plan_first`.
+    auto_mode_disabled: bool = False
+    # Spec 055 §7: ngưỡng tóm tắt hội thoại — % cửa sổ context của model trên tổng input của một lượt. Vượt mềm: tóm tắt
+    # nền sau lượt; vượt cứng khi chưa có bản tóm tắt đủ: lượt chờ tóm tắt xong.
+    compaction_soft_pct: int = 50
+    compaction_hard_pct: int = 75
     version: Version
     updated_by: OpaqueId | None = None
     updated_at: UtcDatetime | None = None
@@ -407,6 +423,35 @@ class UpdateModelSettingsCommand(CommandModel):
     max_tokens: int | None = Field(default=None, gt=0)
     tree_max_tokens: int | None = Field(default=None, gt=0)
     tree_max_seconds: int | None = Field(default=None, gt=0)
+    # Spec 054 §1: tắt chế độ duyệt `auto` cho cả org (không gửi = bật `auto`).
+    auto_mode_disabled: bool = False
+    # Spec 055 §7: ngưỡng tóm tắt hội thoại (%); không gửi = mặc định 50 / 75. Server kiểm 0 < mềm < cứng ≤ 100 (422).
+    compaction_soft_pct: int = Field(default=50, gt=0, lt=100)
+    compaction_hard_pct: int = Field(default=75, gt=1, le=100)
+
+
+# --- Preference của người dùng (Spec 054 §1) ---
+
+ApprovalModeValue = Literal["auto", "plan_first"]
+
+
+class UserPreferencesView(ContractModel):
+    """Preference của chính viewer. `approval_mode` là lựa chọn của người dùng (chưa chọn = `auto`, version 0);
+    `effective_approval_mode` là chế độ request mới sẽ pin — `plan_first` khi admin org tắt `auto`
+    (`org_auto_mode_disabled`, chip hiện lý do)."""
+
+    approval_mode: ApprovalModeValue
+    effective_approval_mode: ApprovalModeValue
+    org_auto_mode_disabled: bool = False
+    version: Annotated[int, Field(ge=0)]
+    updated_at: UtcDatetime | None = None
+
+
+class UpdateUserPreferencesCommand(CommandModel):
+    """PUT: đặt chế độ duyệt của chính mình; lệch `expected_version` → 409. Áp cho request kế tiếp."""
+
+    approval_mode: ApprovalModeValue
+    expected_version: Annotated[int, Field(ge=0)]
 
 
 # --- Agent ghim của người dùng (Spec 040) ---

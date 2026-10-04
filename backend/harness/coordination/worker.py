@@ -151,6 +151,7 @@ class Worker:
         lease_seconds: float = DEFAULT_LEASE_SECONDS,
         max_attempts: int = DEFAULT_MAX_ATTEMPTS,
         retry_backoff_seconds: tuple[float, ...] = DEFAULT_RETRY_BACKOFF_SECONDS,
+        compaction: Any = None,
     ) -> None:
         if lease_seconds <= 0 or max_attempts < 1:
             raise ValueError("lease_seconds phải dương và max_attempts >= 1")
@@ -169,6 +170,8 @@ class Worker:
         self._retry_backoff = tuple(retry_backoff_seconds)
         # Gia hạn 3 lần mỗi chu kỳ lease: lỡ một nhịp (DB chậm) vẫn còn biên trước khi hết hạn.
         self._heartbeat_seconds = lease_seconds / 3
+        # Spec 055 §7: tóm tắt hội thoại (`HistoryCompactor`); None = history theo trần cũ (Spec 050 §8).
+        self._compaction = compaction
 
     # --- Vòng lặp chính ---
 
@@ -408,6 +411,11 @@ class Worker:
                 (a.status = 'pending_dispatch' AND p.status = 'waiting_children')
                 OR (a.status = 'dispatched' AND a.assignee_kind = 'agent'
                     AND NOT EXISTS (SELECT 1 FROM runs c WHERE c.run_id = a.child_run_id)))
+            UNION
+            -- Spec 055 §5: câu hỏi của run con chưa được cha xử lý (cha vẫn `waiting_children`).
+            SELECT c.parent_run_id FROM runs c JOIN runs p ON p.run_id = c.parent_run_id
+            WHERE c.status = 'waiting_parent' AND p.status = 'waiting_children'
+              AND (CAST(:org_id AS text) IS NULL OR c.org_id = :org_id)
         ), up AS (
             SELECT r.run_id, r.parent_run_id, r.request_id, r.status FROM runs r JOIN start s ON s.run_id = r.run_id
             UNION
@@ -469,11 +477,14 @@ class Worker:
                     if run_id == root_run_id:
                         # Chỉ dùng khi run gốc chưa có checkpoint nào (chạy lại từ state đầu vào).
                         def history():
-                            return self._services.history_for_request(requester_id, request_id=request_id)
+                            return self._services.history_for_request(requester_id, request_id=request_id,
+                                                                      budget=self._history_budget(request_id))
                     coordinator.retry_from_checkpoint(run_id, history=history)
                     coordinator.dispatch_pending(run_id)
                 elif kind == "child":
                     coordinator.resume_dispatch(assignment_id)
+                elif kind == "question":
+                    coordinator.resume_parent_questions(run_id)
                 else:
                     coordinator.dispatch_pending(run_id)
             except MissingRunConfiguration as exc:
@@ -690,7 +701,10 @@ class Worker:
         try:
             run = self._services.get_run(reply.actor_id, run_id=reply.run_id)
             context = self._services.viewer(reply.actor_id)
-            self._services.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, run["agent_id"])
+            # Spec 055 §6: người được `ask_member` hỏi chỉ cung cấp dữ liệu (vẫn phải đọc được phòng — `get_run` ở trên),
+            # không chạy agent nên không cần `agent.execute`; requester trả lời vẫn kiểm như cũ.
+            if not (run.get("wait_addressee") == reply.actor_id and run["initiator_id"] != reply.actor_id):
+                self._services.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, run["agent_id"])
             judgment = getattr(reply, "judgment", None)
             digest = proposal_content_digest(action="run.reply", recipient_ref=reply.run_id,
                 canonical_payload=reply_payload(reply.wait_id, reply.wait_revision, reply.text, judgment,
@@ -799,6 +813,41 @@ class Worker:
         self._release_request(resumed.run_id, status)
         return Processed(request_id=waiting.request_id, run_id=resumed.run_id, status=status,
                          reason="resume_provider_backoff")
+
+    def stop_waiting_runs(self) -> list[Processed]:
+        """Spec 055 §4: run có cờ Dừng (của chính nó hoặc run tổ tiên được bấm Dừng) đang chờ người/chờ provider/tạm dừng
+        — không có điểm an toàn nào tới — được đóng với kết quả một phần `stopped_by_user`; run con giao kết quả cho cha
+        và cha làm tiếp trong cùng lượt. Mỗi run dưới lease request gốc (`_in_pass`); phiếu đang chờ của run hết hạn
+        trước. Run đang chạy tự dừng ở điểm an toàn của graph, không qua đây."""
+        from persistence.run_steering import stopped_waiting_runs
+
+        processed = []
+        for stopped in stopped_waiting_runs(self._engine, self._org_id):
+            result = self._in_pass(stopped.run_id, lambda stopped=stopped: self._stop_waiting(stopped))
+            if result is not None:
+                processed.append(result)
+        return processed
+
+    def _stop_waiting(self, stopped) -> Processed | None:
+        from persistence.run_steering import expire_run_proposals
+
+        try:
+            coordinator = self._owner_for_run(stopped.run_id)
+            with self._engine.connect() as conn:
+                org_id = conn.execute(select(runs.c.org_id).where(runs.c.run_id == stopped.run_id)).scalar_one()
+            expire_run_proposals(self._engine, org_id, stopped.run_id)
+            ended = coordinator.stop_waiting(stopped.run_id, wait_id=stopped.wait_id,
+                                             wait_revision=stopped.wait_revision)
+        except MissingRunConfiguration as exc:
+            self._fail_missing_config(stopped.run_id, exc)
+            return Processed(request_id=stopped.request_id, run_id=stopped.run_id, status="failed", reason=exc.code)
+        except InvalidRunState:
+            return None
+        if ended.parent_run_id:
+            coordinator.dispatch_pending(ended.parent_run_id)
+        self._release_request(ended.run_id, ended.status)
+        return Processed(request_id=stopped.request_id, run_id=ended.run_id, status=ended.status,
+                         reason="stopped_by_user")
 
     def resume_human_results(self) -> list[Processed]:
         """Đưa kết quả human task (người nhận gửi hoặc requester hủy, S4) vào run cha.
@@ -961,8 +1010,16 @@ class Worker:
             self._deny_routine_occurrence(claimed)
             return Processed(request_id=claimed.request_id, run_id=None, status="denied")
 
+        # Spec 055 §7: đầu lượt — vượt ngưỡng cứng thì chờ tóm tắt hội thoại; quá trần input thật của model mà không tóm
+        # được thì request lỗi `history_too_long` (không bao giờ cắt lượt cũ).
+        from harness.coordination.history_compactor import HistoryTooLong
         try:
-            history = self._services.history_for_request(claimed.requester_id, request_id=claimed.request_id)
+            budget = self._compaction.prepare(claimed.request_id) if self._compaction is not None else None
+        except HistoryTooLong:
+            return self._fail_history_too_long(claimed)
+        try:
+            history = self._services.history_for_request(claimed.requester_id, request_id=claimed.request_id,
+                                                         budget=budget)
         except Denied:
             self._queue.finish(org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version,
                               fencing_token=claimed.fencing_token)
@@ -991,7 +1048,64 @@ class Worker:
                 org_id=claimed.org_id, request_id=claimed.request_id, expected_version=claimed.version,
                 fencing_token=claimed.fencing_token,
             )
+            self._after_turn(claimed.request_id)
         return Processed(request_id=claimed.request_id, run_id=run.run_id, status=status)
+
+    # --- Tóm tắt hội thoại (Spec 055 §7) ---
+
+    def _history_budget(self, request_id: str):
+        """Ngân sách history của lượt chạy lại từ state đầu (resume không checkpoint): không chờ tóm tắt ở đây."""
+        if self._compaction is None:
+            return None
+        try:
+            with self._engine.connect() as conn:
+                row = conn.execute(select(turn_requests.c.org_id, turn_requests.c.conversation_id,
+                                          turn_requests.c.target_agent_id)
+                                   .where(turn_requests.c.request_id == request_id)).one()
+            return self._compaction.budget(row.org_id, row.conversation_id, row.target_agent_id)
+        except Exception:  # noqa: BLE001 — không tính được ngân sách: history theo trần cũ
+            logger.warning("request %s: không tính được ngân sách history", request_id, exc_info=True)
+            return None
+
+    def _after_turn(self, request_id: str) -> None:
+        """Lượt đã xong: xếp tóm tắt nền khi lượt kế tiếp vượt ngưỡng mềm. Lỗi chỉ log (lượt đã xong)."""
+        if self._compaction is None:
+            return
+        try:
+            self._compaction.after_turn(request_id)
+        except Exception:  # noqa: BLE001
+            logger.exception("request %s: không xếp được tóm tắt hội thoại", request_id)
+
+    def run_summary_jobs(self) -> int:
+        """Vòng nền: chạy job tóm tắt tới giờ (0 khi tắt tóm tắt)."""
+        return self._compaction.run_jobs() if self._compaction is not None else 0
+
+    def _fail_history_too_long(self, claimed: ClaimedRequest) -> Processed:
+        """History quá trần input thật của model và không tóm tắt được: request `failed` (`history_too_long`), audit,
+        thông báo cho requester, giải phóng slot — như dead letter, không có run."""
+        from task_services.history_compaction import HISTORY_TOO_LONG
+        with self._engine.begin() as conn:
+            row = TurnQueue.lock_for_recovery(conn, claimed.request_id, token=claimed.fencing_token)
+            if row is None:
+                return Processed(request_id=claimed.request_id, run_id=None, status="abandoned")
+            TurnQueue.fail_locked(conn, row.request_id, HISTORY_TOO_LONG)
+            conn.execute(update(routine_occurrences).where(routine_occurrences.c.org_id == row.org_id,
+                routine_occurrences.c.request_id == row.request_id).values(status="failed"))
+            append_audit(conn, org_id=row.org_id, actor_id=row.requester_id, event="worker.request_failed",
+                         resource_type="request", resource_id=row.request_id, decision="failed",
+                         agent_id=row.target_agent_id, reason_code=HISTORY_TOO_LONG)
+            notification_id = f"ntf:request-failed:{row.request_id}"
+            sequence = next_notification_sequence(conn, row.org_id, row.requester_id)
+            conn.execute(insert(notifications).values(
+                notification_id=notification_id, org_id=row.org_id, recipient_id=row.requester_id,
+                sequence=sequence, kind="request.failed", target_ref=row.conversation_id,
+                summary=platform_message("request.history_too_long")))
+            append_event(conn, org_id=row.org_id, aggregate_type="notification", aggregate_id=notification_id,
+                         event_type="notification.created",
+                         payload={"notification_id": notification_id, "sequence": sequence},
+                         audience={"user_ids": [row.requester_id]}, correlation_id=row.request_id)
+        logger.error("request %s: history quá trần input của model, không tóm tắt được", claimed.request_id)
+        return Processed(request_id=claimed.request_id, run_id=None, status="failed", reason=HISTORY_TOO_LONG)
 
     def _agent_disabled(self, org_id: str, agent_id: str) -> bool:
         from template.repository import disabled_agent_ids
@@ -1100,8 +1214,9 @@ class Worker:
         # Spec 044: trong lượt, chỉ giải phóng slot khi lượt còn giữ lease (worker cũ không nhả slot của lượt khác).
         fence = current_fence()
         token = fence.token if fence is not None and fence.request_id == run.request_id else None
-        self._queue.finish(org_id=run.org_id, request_id=run.request_id, expected_version=request.version,
-                           fencing_token=token)
+        if self._queue.finish(org_id=run.org_id, request_id=run.request_id, expected_version=request.version,
+                              fencing_token=token):
+            self._after_turn(run.request_id)
 
     def _agent_of(self, run_id: str) -> str:
         with self._engine.connect() as conn:

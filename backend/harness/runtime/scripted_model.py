@@ -39,6 +39,9 @@ Tóm tắt suy nghĩ giả (Spec 025): `reasoning_summary` (tùy chọn) đượ
 lượt (nếu graph mở, tức `CAI_REASONING_SUMMARY` khác `off`) rồi báo bản đầy đủ, như model thật; cùng nhịp
 `stream_delay_ms`. Chữ này là dữ liệu tổng hợp của kịch bản, không vào outcome.
 
+Câu tiến độ (Spec 054 §3b): `text` (tùy chọn) là chữ model trả cùng lời gọi function của lượt, như output item
+`message` của model thật; graph dùng làm câu tiến độ (Spec 055: cả run con). Không khai = model không viết chữ (platform dựng câu).
+
 Function calling gốc (Spec 043): rule khai `outcome` (như trên) hoặc `calls` — danh sách lời gọi function
 `{"name", "arguments"}` như model trả ở protocol native (placeholder thay trong `arguments`). Port chạy với
 `protocol="native"` thì mỗi lượt dựng danh mục function như port OpenAI, đổi `outcome` của rule sang lời gọi tương ứng,
@@ -63,6 +66,7 @@ from agents.catalog import effective_tools
 from harness.runtime.activity import current_reasoning_sink
 from harness.runtime.answer_stream import current_answer_sink
 from harness.runtime.budget import report_usage
+from harness.runtime.progress import publish_model_text
 from harness.runtime.skills import requested_skill
 from harness.runtime.source_handles import resolve_outcome
 from harness.runtime.transcript import begin_turn, check_transcript, finish_turn, publish_transcript, source_ids
@@ -95,6 +99,8 @@ class ScriptRule(BaseModel):
     outcome: dict[str, Any] | None = None
     # Spec 043: lời gọi function như protocol native trả (thay cho `outcome`).
     calls: list["ScriptCall"] | None = Field(default=None, min_length=1)
+    # Spec 054 §3b: chữ model trả cùng lời gọi function (câu tiến độ của lượt); không có = model không viết chữ.
+    text: str | None = Field(default=None, min_length=1, max_length=2000)
 
     @model_validator(mode="after")
     def _one_form(self) -> "ScriptRule":
@@ -170,6 +176,7 @@ class ScriptedModelPort:
         except Exception as exc:
             return FailureOutcome(code="script_invalid", message=str(exc)[:200])
         try:
+            publish_model_text(rule.text)
             _stream_reasoning(rule.reasoning_summary, rule.stream_delay_ms)
             if rule.usage:
                 report_usage(input_tokens=rule.usage.get("input_tokens"), output_tokens=rule.usage.get("output_tokens"),

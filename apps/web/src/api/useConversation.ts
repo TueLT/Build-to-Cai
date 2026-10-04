@@ -1,8 +1,9 @@
 /** Chat dùng history bền; khi đổi conversation, bỏ mọi response của lựa chọn cũ. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ApiError, cancelWaitingRequest, createConversation, pauseRequest, postMessage, postRunReply, listAgentThreads, listMessages,
-  listRequests, loadRunTree, resumeRequest, uploadConversationFile, POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
+  ApiError, cancelWaitingRequest, createConversation, pauseRequest, postMessage, postRunGuidance, postRunReply,
+  listAgentThreads, listMessages, listRequests, loadRunTree, resumeRequest, stopRun as stopRunRequest,
+  uploadConversationFile, POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
   type AgentThreadSummary, type ConversationFileView, type ConversationView, type DebateJudgmentCommand, type Message, type RequestView,
   type RunView,
 } from './client';
@@ -223,8 +224,11 @@ export function useConversation(
   const readyRefs = attachments.filter(item => item.status === 'ready' && item.fileId).map(item => item.fileId!);
   const uploading = attachments.some(item => item.status === 'uploading');
 
-  /** `targetAgentId`: agent đích chọn ở nơi gửi (composer Workspace); mặc định là agent đích hiện hành. */
-  const sendMessage = useCallback(async (text: string, options?: { newConversation?: boolean; targetAgentId?: string }) => {
+  /** `targetAgentId`: agent đích chọn ở nơi gửi (composer Workspace); mặc định là agent đích hiện hành. `mentions`
+   * (Spec 055 §4): ref được @ (`agent:<id>`); đúng một agent → backend giao thẳng agent đó. */
+  const sendMessage = useCallback(async (text: string, options?: {
+    newConversation?: boolean; targetAgentId?: string; mentions?: string[];
+  }) => {
     if (busy.current || uploading) return;
     const agentId = options?.targetAgentId || targetAgentId;
     const creating = options?.newConversation || conversationRef.current === null;
@@ -254,6 +258,7 @@ export function useConversation(
       setTargetAgentId(target.target_agent_id);
       const receipt = await postMessage(target.conversation_id, {
         text, target_agent_id: target.target_agent_id, ...(attachmentRefs.length ? { attachment_refs: attachmentRefs } : {}),
+        ...(options?.mentions?.length ? { mentions: options.mentions } : {}),
       }, { devUser });
       if (!valid()) return;
       rememberTargetAgent(devUser, target.target_agent_id);
@@ -349,6 +354,36 @@ export function useConversation(
     }
   }, [devUser, startPolling]);
 
+  /** Spec 055 §4: Điều hướng riêng một run của request đang chạy của viewer; `sourceMessageId` khi "Áp dụng" tin của
+   * người khác. Run nhận chỉ dẫn ở lượt model kế tiếp. */
+  const steer = useCallback(async (request: RequestView, run: RunView, text: string, sourceMessageId?: string) => {
+    const current = generation.current;
+    setError(null);
+    try {
+      await postRunGuidance(run.run_id, {
+        text, expected_version: request.version, ...(sourceMessageId ? { source_message_id: sourceMessageId } : {}),
+      }, { devUser });
+      if (current === generation.current) { changed.current(); startPolling(); }
+    } catch (cause) {
+      if (current === generation.current) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+    }
+  }, [devUser, startPolling]);
+
+  /** Spec 055 §4: Dừng riêng một run; run con kết thúc ở điểm an toàn kế tiếp, cha làm tiếp. */
+  const stopRun = useCallback(async (run: RunView) => {
+    const current = generation.current;
+    setError(null);
+    try {
+      const view = await stopRunRequest(run.run_id, { devUser });
+      if (current === generation.current) {
+        setRuns(items => ({ ...items, [view.run_id]: { ...items[view.run_id], ...view } }));
+        changed.current(); startPolling();
+      }
+    } catch (cause) {
+      if (current === generation.current) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+    }
+  }, [devUser, startPolling]);
+
   const followDecision = useCallback((runId: string, revision: number) => {
     const run = runs[runId];
     setPendingWait({ runId, waitId: run?.wait_id ?? null, revision });
@@ -357,7 +392,7 @@ export function useConversation(
 
   return { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs, threads,
     sending, error, polling, pollExhausted, startPolling, sendMessage, openConversation, replyToRun, pendingWait, followDecision,
-    cancelWaiting, pause, resume,
+    cancelWaiting, pause, resume, steer, stopRun,
     attachments, attachFiles, attachExisting, removeAttachment, uploading, ensureConversation };
 }
 

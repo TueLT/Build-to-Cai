@@ -65,6 +65,7 @@ templates/<ten-use-case>/
   rules.yaml          tùy chọn — luật bằng chứng, duyệt, giao việc
   effects.yaml        tùy chọn — việc có tác động thật tới người
   triggers.yaml       tùy chọn — routine theo lịch
+  rooms.yaml          tùy chọn — phòng chung của nhiều người + nhiều agent (Spec 055)
   skills/<id>.md      tùy chọn — quy trình mẫu cho agent
   AGENTS.md           tùy chọn — quy ước chung của team, áp cho mọi agent (Spec 048)
   fixtures/           tùy chọn — dữ liệu tổng hợp (tài liệu, số liệu) cho Template mẫu/test
@@ -174,6 +175,16 @@ budget:
   cha nhận như kết quả thường. Viết `instructions` để agent biết ưu tiên gì khi thấy "Sắp hết ngân sách" trong context.
 - Chọn số theo `npm run usage:report -- --org <org>` (cột "gợi ý steps/tokens" theo agent), không đoán.
 
+**`reasoning_effort` — mức suy nghĩ riêng của agent (Spec 054 §8, tùy chọn):**
+
+```yaml
+reasoning_effort: high    # minimal | low | medium | high; không khai = theo mục model trong configs/models.json
+```
+
+- Gửi thành `reasoning.effort` của lượt model, ghi đè giá trị của mục catalog. Model không nhận tham số thì platform gọi
+  lại không có tham số (như cơ chế hiện có của catalog).
+- Sửa được ở trang Tác tử (người có `agent.configure`); run đang chạy giữ giá trị đã pin.
+
 **Phạm vi tài nguyên theo agent — `connector_scopes` (Spec 039):** tool khai **một lần** trong `tools.yaml`; agent nào
 được thấy/ghi tài nguyên nào (ví dụ thư mục Drive) khai ngay trên agent, tách đọc và ghi:
 
@@ -252,6 +263,11 @@ planning:
 - Viết `instructions` nói khi nào lập kế hoạch (loại yêu cầu nhiều bước của use case) và bước nào agent tự làm (đối chiếu,
   tổng hợp, trình duyệt); không ghi kịch bản hay mã dữ liệu cụ thể. Duyệt kế hoạch không cấp quyền; nếu Template bật cổng
   "có điều tra không?", duyệt kế hoạch cũng là xác nhận của cổng.
+- **Chế độ duyệt của người dùng (Spec 054):** `planning` chỉ quyết định agent **có lập kế hoạch không**; kế hoạch có chờ
+  duyệt hay không do người giao việc chọn. Chế độ **Tự động** (mặc định): kế hoạch (và bản sửa đổi) áp dụng ngay thành
+  checklist chỉ xem, không có thẻ chờ duyệt, cổng "có điều tra không?" bỏ qua; `required` vẫn bắt có kế hoạch từ
+  `min_steps`. Chế độ **Duyệt kế hoạch trước**: như mô tả ở trên. Template không ép được duyệt kế hoạch; admin org tắt được
+  chế độ Tự động ở trang Cài đặt. Routine luôn chạy Tự động.
 
 ### 4.4. `tools.yaml` — tool
 
@@ -576,6 +592,27 @@ effects: [log_ticket_action]
 - Tài khoản Google của org phải đã cấp quyền ghi (kết nối lại nếu kết nối trước Spec 023) và có quyền **Editor** trên file; nếu không, effect thất bại có cấu trúc (`insufficient_scope` / `permission_denied`), agent được báo. Chi tiết và giới hạn `drive.file` với thư mục có sẵn: `docs/guides/google-drive-mcp-setup.md`.
 - Ví dụ này được test tích hợp dùng (`backend/tests/integration/test_google_write_effect.py`, ghép vào bản sao `_sample_b`); `_sample_b` trong repo không đổi.
 
+**Effect luôn cần người duyệt (`always_ask_human`, Spec 054 §7, ADR 014):**
+
+```yaml
+  - effect_type: canh_bao_nguoi_khac
+    recipient_role: truong-ca
+    requires_approval: true
+    always_ask_human: true            # mặc định false
+    description: Gửi cảnh báo cho người không phải requester
+```
+
+- `requires_approval: true` nghĩa là "người hoặc bộ duyệt tự động, tùy chế độ duyệt của request". Ở chế độ **Tự động** (`auto`),
+  bộ duyệt tự động của platform (model riêng, cấu hình trong `configs/models.json`, không trong Template) duyệt hoặc chặn effect
+  thay requester; chặn hoặc không kết luận thì phiếu về requester kèm lý do. Ở **Duyệt kế hoạch trước** (`plan_first`) effect
+  luôn chờ requester.
+- `always_ask_human: true` → effect luôn chờ requester ở mọi chế độ, bộ duyệt tự động không xét. Dùng cho effect nhạy cảm:
+  cảnh báo/giao việc cho người khác ngoài requester, ghi dữ liệu khó hoàn tác.
+- Chỉ nhận kiểu boolean; `always_ask_human: true` cần `requires_approval: true`. Không khai thì không ghi vào nội dung Template
+  (digest Template cũ không đổi).
+- Approval rule khác của Template (corpus `requires_approval`, giao việc cho người theo `interaction_rules`) luôn chờ người,
+  không qua bộ duyệt tự động.
+
 ### 4.9. `triggers.yaml` — routine theo lịch
 
 ```yaml
@@ -590,6 +627,26 @@ triggers:
 
 Agent bị tắt thì routine của nó bị bỏ qua (có ghi audit).
 
+### 4.10. `rooms.yaml` — phòng nhiều người (Spec 055)
+
+```yaml
+rooms:
+  - id: phong-van-hanh-kho
+    name: Phòng vận hành kho
+    roles: [ops-manager, reviewer]               # người đang giữ một role này là thành viên
+    agents: [sample-orchestrator, stock-analyst, policy-reader]
+    lead: sample-orchestrator                    # tin không nhắc @ đi tới lead
+```
+
+- Validate: role/agent tồn tại, không khai trùng; `lead` nằm trong `agents`; agent khác lead phải nằm trong `delegates` của
+  lead. Không có file thì Template vẫn hợp lệ (digest Template cũ không đổi).
+- Thành viên là người **đang** giữ role theo Template hiện hành (mất role là mất phòng ở lần đọc sau), và vẫn cần
+  `conversation.read` như hội thoại riêng. Người ngoài phòng nhận 404.
+- Phòng **không cấp quyền**: mỗi tin chạy dưới quyền người gửi (chế độ duyệt, scope của họ); hỏi agent nào vẫn cần
+  `agent.execute` trên agent đó. Câu trả lời trích nguồn mà có thành viên không đọc được thì chỉ người hỏi thấy tới khi họ
+  chia sẻ. Agent hỏi được thành viên khác bằng `ask_member` (tối đa `CAI_MAX_MEMBER_QUESTIONS` câu mỗi yêu cầu); câu trả
+  lời chỉ là dữ liệu.
+
 ---
 
 ## 5. Công thức theo dạng use case
@@ -603,6 +660,7 @@ Agent bị tắt thì routine của nó bị bỏ qua (có ghi audit).
 | **Agent giao việc cho người** | `effects.yaml` + `effects: [...]` trên agent + grant `task.create` cho requester; hoặc `interactions` nếu agent giao thẳng cho role |
 | **Tra hệ thống ngoài / Google Drive, Sheets** | Admin bật connector ở trang Kết nối, gắn tool cho agent; agent chỉ cho đúng nhóm người được chạy |
 | **Chạy tự động hằng ngày** | `triggers.yaml` |
+| **Nhóm làm việc chung của nhiều người với các agent** | `rooms.yaml`: role thành viên, agent của phòng, lead; quyền vẫn theo từng người gửi |
 | **Tài liệu nhạy cảm** | Corpus riêng, `readers` hẹp, `requires_approval: true` |
 | **Quy trình lặp lại có bước cố định** | Skill trong `skills/` |
 | **Cân nhắc nhiều phương án, các bên phản biện nhau** | Agent moderator có `delegates` + `interaction: {mode: debate, participants, max_rounds}`; mỗi participant bind nguồn của phía mình (§4.3a) |

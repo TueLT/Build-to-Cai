@@ -1,28 +1,19 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AgentThreadSummary, RunView, TaskView } from '../../api/client';
+import { useRunActivity } from '../../api/useRunActivity';
 import { TASK_STATUS_LABEL } from './apiLabels';
 import { useRefDisplay } from './identityDisplay';
 import { useHolderLabel } from './AgentThreads';
 import { AgentRefAvatar } from './AgentAvatar';
 import { MorphIcon } from '../common/MorphIcon';
-import { AlertCircle, Check, ChevronDown, Eye, ShieldCheck, X } from 'lucide';
+import { AlertCircle, Check, ChevronDown, ShieldCheck, X } from 'lucide';
 import { isHumanWait, isProviderWait, ProviderDownStatus } from './ProviderStatus';
+import { descendantRuns } from './runTree';
+import { liveStatusLine } from './liveStatus';
+import { PlanProgress, runTreeKey, useRunPlan } from './PlanCard';
 
-/** Toàn bộ run con (mọi cấp) dưới run gốc, kèm độ sâu; chặn vòng lặp child_refs. */
-export function descendantRuns(root: RunView, runs: Record<string, RunView>): { run: RunView; depth: number }[] {
-  const result: { run: RunView; depth: number }[] = [];
-  const walk = (run: RunView, depth: number, seen: Set<string>) => {
-    for (const id of run.child_refs) {
-      const child = runs[id];
-      if (!child || seen.has(id)) continue;
-      result.push({ run: child, depth });
-      walk(child, depth + 1, new Set(seen).add(id));
-    }
-  };
-  walk(root, 0, new Set([root.run_id]));
-  return result;
-}
+export { descendantRuns } from './runTree';
 
 type Tone = 'working' | 'done' | 'waiting' | 'failed' | 'idle';
 
@@ -31,7 +22,8 @@ function toneOf(run: RunView): Tone {
   if (run.status === 'failed' || run.status === 'cancelled') return 'failed';
   if (isProviderWait(run)) return 'working'; // Spec 051: chờ provider không phải chờ người
   if (run.status === 'waiting_human') return 'waiting';
-  if (run.status === 'running' || run.status === 'waiting_children') return 'working';
+  // Spec 055 §5: run con đang hỏi cha (`waiting_parent`) là việc nội bộ giữa agent, không phải chờ người.
+  if (run.status === 'running' || run.status === 'waiting_children' || run.status === 'waiting_parent') return 'working';
   return 'idle';
 }
 
@@ -61,19 +53,25 @@ function StatusIcon({ tone, size = 'sm' }: { tone: Tone; size?: 'sm' | 'md' }) {
 const CLOSED_TASK_STATUSES: TaskView['status'][] = ['completed', 'failed', 'cancelled'];
 
 /**
- * Khối "hoạt động" duy nhất của một yêu cầu, đứng yên ngay dưới tin giao việc: một dòng tóm tắt ("Điều phối đang làm
- * việc với 3 agent", mascot các agent, việc đang chờ), mặc định thu gọn như khối suy nghĩ. Mở ra thì thấy các trao đổi
- * giữa agent (Spec 037, `threadRows`, chỉ xem), run con chưa có trao đổi và `details` (dòng bước, tranh luận, sandbox).
- * Spec 040: việc agent con giao tiếp (agent cháu) chỉ hiện trong trao đổi của agent con; tiến độ, trạng thái chờ người
- * và nút mở phiếu duyệt vẫn tính cả cây.
+ * Khối "hoạt động" của một đoạn trong yêu cầu (Spec 054 §3c: nằm theo dòng thời gian, ngay dưới mục mới nhất của tiến
+ * trình; tạm dừng/chỉ dẫn mới tách thành khối mới): một dòng tóm tắt, mặc định thu gọn như khối suy nghĩ.
+ *
+ * - Dòng thu gọn (Spec 054 §3): khi cây đang chạy là mục đang chạy sâu nhất ("Bước 2/4 · A03: gọi export_rows …", từ
+ *   dòng hoạt động + kế hoạch đã duyệt); chờ người thì nói chờ ai; chờ provider giữ hiển thị Spec 051; xong thì "đã làm
+ *   việc với N agent".
+ * - Spec 055 §3: khối chỉ còn một dòng trạng thái chung; việc đã giao là dòng việc riêng trong dòng thời gian (có trạng
+ *   thái sống), không còn liệt kê trong khối. Mở ra là các bước kế hoạch kèm trạng thái (Spec 042), việc đã xong giao cho
+ *   người và `details` (bước của agent gốc, tranh luận, sandbox).
+ * - `current = false`: khối của đoạn đã kết thúc (trước chỉ dẫn của người dùng) — chỉ còn dòng tóm tắt tĩnh; mục cần
+ *   hành động thuộc khối đang chạy.
  *
  * Mục cần người dùng hành động không bao giờ bị thu gọn: nút mở phiếu duyệt, việc giao cho người (human task,
  * `source_run_id`, mọi run trong cây) chưa xong, và `actions` (phân xử tranh luận, hủy yêu cầu đang chờ). Câu hỏi và
  * phiếu duyệt của agent con nằm ở luồng tin chính, không trong khối.
  */
 export function ActivityBlock({
-  rootRun, runs, onOpenApproval, tasks = [], onOpenTask, threads = [], threadRows, viewer, expanded, onToggle, details,
-  actions,
+  rootRun, runs, onOpenApproval, tasks = [], onOpenTask, threads = [], viewer, expanded, onToggle, details,
+  actions, current = true,
 }: {
   rootRun: RunView;
   runs: Record<string, RunView>;
@@ -81,9 +79,8 @@ export function ActivityBlock({
   /** Task viewer được xem; lọc theo `source_run_id` thuộc cây run này. */
   tasks?: TaskView[];
   onOpenTask?: (task: TaskView) => void;
-  /** Spec 037: trao đổi cấp cao nhất (agent gốc giao) của request này; vẽ sẵn ở `threadRows`. */
+  /** Spec 037: trao đổi cấp cao nhất (agent gốc giao) của request này — chỉ để nói "đang làm việc với N agent". */
   threads?: AgentThreadSummary[];
-  threadRows?: React.ReactNode;
   /** Danh tính đang xem (để nói "chờ bạn…"). */
   viewer: string;
   expanded: boolean;
@@ -92,6 +89,8 @@ export function ActivityBlock({
   details?: React.ReactNode;
   /** Mục cần người dùng hành động, luôn hiện. */
   actions?: React.ReactNode;
+  /** Spec 054 §3c: false = khối của đoạn đã kết thúc (tạm dừng rồi có chỉ dẫn mới), chỉ còn tóm tắt tĩnh. */
+  current?: boolean;
 }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -112,8 +111,6 @@ export function ActivityBlock({
   // Spec 051: run chờ provider (không có run chờ người): dòng trạng thái hiện "API status: down" + giờ thử lại.
   const providerWait = humanWait ? undefined : tree.find(isProviderWait);
   const approvalRun = tree.find((run) => run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id);
-  const threadChildRuns = new Set(threads.flatMap((thread) => (thread.child_run_id ? [thread.child_run_id] : [])));
-  const listedChildren = children.filter(({ run }) => !threadChildRuns.has(run.run_id));
 
   const name = agentName(rootRun.agent_ref);
   const progress = total ? t('activity.progress', { done, total }) : '';
@@ -130,7 +127,17 @@ export function ActivityBlock({
   const teamLatest = teamTitle && !terminal
     ? (waitingThread ? holderLabel(waitingThread) : t('activity.progressShort', { done, total }))
     : null;
-  const title = teamTitle ??
+  // Spec 054 §3: cây đang chạy (không chờ người/provider) → đọc dòng hoạt động + kế hoạch để biết mục đang chạy.
+  const live = current && !terminal && !humanWait && !providerWait
+    && tree.some((run) => ['running', 'queued', 'waiting_children', 'waiting_parent'].includes(run.status));
+  const activity = useRunActivity(rootRun.run_id, viewer, live, live);
+  const planRun = current && rootRun.has_plan ? rootRun : undefined;
+  const { plan } = useRunPlan(planRun, viewer, planRun ? runTreeKey(rootRun, runs) : '');
+  const items = activity.view?.items ?? [];
+  const liveLine = live ? liveStatusLine(items, rootRun, runs, plan, threads, agentName, t) : null;
+  const endedTitle = crew.length ? t('activity.workedWith', { name, count: crew.length })
+    : t('activity.segmentEnded', { name });
+  const title = !current ? endedTitle : liveLine ?? teamTitle ??
     (rootRun.status === 'queued' ? t('activity.queued', { name })
       : rootRun.status === 'succeeded' ? (total ? t('activity.coordinated', { total }) : t('activity.done', { name }))
       : rootRun.status === 'failed' ? t('activity.failed', { progress })
@@ -183,15 +190,16 @@ export function ActivityBlock({
           data-testid="activity-summary"
           className="group flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
         >
-          <StatusIcon tone={headerTone} size="md" />
-          <span className={`min-w-0 truncate ${teamTitle || headerTone === 'waiting' ? 'font-medium text-[var(--foreground)]' : ''}`}>{title}</span>
-          {providerWait && <ProviderDownStatus run={providerWait} className="flex-none" />}
+          <StatusIcon tone={current ? headerTone : 'idle'} size="md" />
+          <span data-testid="activity-title"
+            className={`min-w-0 truncate ${current && (teamTitle || liveLine || headerTone === 'waiting') ? 'font-medium text-[var(--foreground)]' : ''}`}>{title}</span>
+          {current && providerWait && <ProviderDownStatus run={providerWait} className="flex-none" />}
           {crew.length > 0 && (
             <span className="hidden flex-none items-end gap-px sm:flex" aria-hidden="true">
               {crew.map((ref) => <AgentRefAvatar key={ref} agentRef={ref} size={14} />)}
             </span>
           )}
-          {teamLatest && (
+          {current && teamLatest && (
             <span data-testid="activity-latest"
               className={`hidden min-w-0 truncate text-xs sm:inline ${waitingThread?.with_ref === viewer ? 'font-medium text-[var(--amber)]' : ''}`}>
               {teamLatest}
@@ -203,7 +211,7 @@ export function ActivityBlock({
             className={`ml-auto flex-none opacity-60 transition-transform group-hover:opacity-100 ${expanded ? '' : '-rotate-90'}`}
           />
         </button>
-        {approvalRun && (
+        {current && approvalRun && (
           <button
             type="button"
             onClick={() => onOpenApproval(approvalRun.proposal_id!)}
@@ -215,7 +223,7 @@ export function ActivityBlock({
       </div>
 
       {/* Việc giao cho người chưa xong: cần người hành động nên luôn hiện. */}
-      {openTasks.length > 0 && (
+      {current && openTasks.length > 0 && (
         <ul className="ml-[7px] mt-1.5 space-y-0.5 border-l border-[var(--border)] pl-4">
           {tasksHeading}
           {openTasks.map(taskRow)}
@@ -224,39 +232,10 @@ export function ActivityBlock({
 
       {expanded && (
         <div className="ml-[7px] mt-1 space-y-2.5 border-l border-[var(--border)] pb-1 pl-5">
-          {threads.length > 0 && (
-            <>
-              <p className="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
-                <MorphIcon icon={Eye} size={13} className="flex-none" />
-                {t('activity.readOnly')}
-              </p>
-              {threadRows}
-            </>
-          )}
-          {(listedChildren.length > 0 || closedTasks.length > 0) && (
+          {plan?.approved && <div data-testid="activity-plan"><PlanProgress plan={plan} /></div>}
+          {current && closedTasks.length > 0 && (
             <ul className="space-y-0.5">
-              {listedChildren.map(({ run }) => {
-                const tone = toneOf(run);
-                const summary = isProviderWait(run) ? <ProviderDownStatus run={run} />
-                  : run.status === 'waiting_human' && run.wait_reason
-                    ? t(`labels.waitReason.${run.wait_reason}`) : t(`labels.runStatus.${run.status}`);
-                return (
-                  <li key={run.run_id}>
-                    <div className="flex items-start gap-2 px-1.5 py-1">
-                      <span className="mt-[3px] flex flex-none"><StatusIcon tone={tone} /></span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-baseline gap-2">
-                          <span className="flex-none font-medium text-[var(--foreground)]" title={run.agent_ref}>{agentName(run.agent_ref)}</span>
-                          <span className={`truncate text-xs ${tone === 'waiting' ? 'text-[var(--amber)]' : tone === 'failed' ? 'text-[var(--red)]' : 'text-[var(--muted-foreground)]'}`}>
-                            {summary}
-                          </span>
-                        </span>
-                      </span>
-                    </div>
-                  </li>
-                );
-              })}
-              {closedTasks.length > 0 && tasksHeading}
+              {tasksHeading}
               {closedTasks.map(taskRow)}
             </ul>
           )}
@@ -264,7 +243,7 @@ export function ActivityBlock({
         </div>
       )}
 
-      {actions && <div className="mt-2 space-y-2">{actions}</div>}
+      {current && actions && <div className="mt-2 space-y-2">{actions}</div>}
     </section>
   );
 }

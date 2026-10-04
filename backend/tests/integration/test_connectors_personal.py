@@ -25,10 +25,18 @@ from test_effect_routing import (  # noqa: F401  (fixture `api`)
     DESK_DEPUTY, DESK_HEAD, KB_RESEARCHER, ORG_B, TRIAGE, api, seed_template, worker_for,
 )
 from test_connectors import ADMIN_B, attach_tool, chat, child_of, item, run, version
+from tests.db_support import org_plan_first
 
 GOOGLE = "google-workspace"
 PERSONAL = "google-personal"
 NO_ROLE_B = "user-b-no-role"
+
+
+@pytest.fixture(autouse=True)
+def _legacy_plan_first(engine):
+    """Test của luồng trước Spec 054 (cổng "có điều tra không?", kế hoạch chờ duyệt): org chạy `plan_first`."""
+    with org_plan_first(engine, ORG_B):
+        yield
 
 
 class PersonalModel:

@@ -58,6 +58,45 @@ class ConversationView(ContractModel):
     # Spec 045 (02/10/2026): request active của hội thoại đã tạm dừng (`pause_state = paused`) từ lúc này; chỉ có khi
     # đọc qua danh sách. None = không có request nào đang tạm dừng.
     paused_at: UtcDatetime | None = None
+    # Spec 055 §1: hội thoại riêng (`direct`) hoặc phòng của Template (`room`, `room_id` = id phòng trong `rooms.yaml`).
+    kind: Literal["direct", "room"] = "direct"
+    room_id: OpaqueId | None = None
+
+
+class RoomMemberView(ContractModel):
+    """Thành viên phòng (Spec 055 §1): người đang giữ một role của phòng theo Template hiện hành. `color_index` (0..7)
+    ổn định theo người, để chip/huy hiệu "cho <Người>" cùng màu ở mọi chỗ."""
+
+    principal_id: OpaqueId
+    display_name: str
+    position: str = ""
+    color_index: int = Field(ge=0, le=7)
+
+
+class RoomView(ContractModel):
+    """Phòng mà viewer là thành viên (Spec 055 §1). `conversation_id` = None khi phòng chưa được mở lần nào
+    (`POST /rooms/{room_id}/open` tạo lười). Tin không nhắc @ đi tới `lead_agent_id`."""
+
+    room_id: OpaqueId
+    name: str
+    lead_agent_id: OpaqueId
+    agent_ids: list[OpaqueId]
+    role_ids: list[OpaqueId]
+    conversation_id: OpaqueId | None = None
+    members: list[RoomMemberView]
+
+
+class RoomPage(ContractModel):
+    items: list[RoomView]
+    next_cursor: Cursor | None = None
+
+
+class MessageShareReceipt(ContractModel):
+    """Câu trả lời "xem riêng" đã chia sẻ với cả phòng (Spec 055 §6, Q10.4)."""
+
+    message_id: OpaqueId
+    conversation_id: OpaqueId
+    visibility: Literal["room"]
 
 
 class ConversationPage(ContractModel):
@@ -80,7 +119,52 @@ class MessageAttachment(ContractModel):
     deleted: bool = False
 
 
-MessageKind = Literal["message", "result", "question", "approval"]
+# Spec 055 §2: `delegation` (cha giao việc cho con), `ask_parent` (con hỏi cha), `answer_child` (cha trả lời con), `guidance`
+# (người điều hướng một agent đang chạy) là tin giữa agent/của việc — luôn có `thread_id`.
+MessageKind = Literal["message", "result", "question", "approval", "progress", "auto_approval", "delegation",
+                      "ask_parent", "answer_child", "guidance"]
+
+
+class MessageObservationView(ContractModel):
+    statement: str
+    claim_type: Literal["metric", "observation", "hypothesis"] | None = None
+    source_refs: list[OpaqueId] = []
+
+
+class MessageHypothesisView(ContractModel):
+    statement: str
+    basis: str | None = None
+    needs_verification: str | None = None
+
+
+class MessageReportView(ContractModel):
+    """Spec 054 §4: observation, giả thuyết, giới hạn của câu trả lời — web hiện trong mục thu gọn "Chi tiết & nguồn"
+    dưới tin (không nối vào `text`). `source_refs` của observation là source_id (chi tiết nguồn ở `Message.source_refs`)."""
+
+    observations: list[MessageObservationView] = []
+    hypotheses: list[MessageHypothesisView] = []
+    limitations: list[str] = []
+
+
+class MessageDecisionView(ContractModel):
+    """Spec 054 §6: quyết định của phiếu mà tin chờ duyệt trỏ tới (đúng proposal + revision của tin); None khi phiếu còn
+    chờ. Web đổi nhãn "xin … duyệt" thành "đã duyệt/đã từ chối bởi …" theo field này, không theo run hiện tại."""
+
+    proposal_id: OpaqueId
+    proposal_revision: Revision
+    choice: DecisionChoice
+    actor_ref: OpaqueId
+    decided_at: UtcDatetime
+
+
+class AutoApprovalNoteView(ContractModel):
+    """Mục "Đã tự duyệt" (Spec 054 §7, ADR 014): bộ duyệt tự động đã duyệt effect thay requester; không có nút hủy."""
+
+    proposal_id: OpaqueId
+    proposal_revision: Revision
+    # Hành động như trên thẻ duyệt: tiêu đề + loại effect → người/đích nhận.
+    action: str
+    reason: str
 
 
 class Message(ContractModel):
@@ -99,13 +183,34 @@ class Message(ContractModel):
     # Spec 026: file đính kèm (thứ tự người gửi chọn); rỗng với tin không có file hoặc tin bị ẩn vì mất quyền nguồn.
     attachments: list[MessageAttachment] = []
     # Spec 037: loại message (kết quả cuối / câu hỏi / chờ duyệt của agent; `message` = tin của người hoặc khác) và
-    # trao đổi giữa agent mà message thuộc về (câu hỏi/duyệt của agent con, câu người trả lời agent con); None = của
-    # hội thoại chính (agent gốc, người gửi yêu cầu).
+    # việc của agent mà message thuộc về (`thread_id` = assignment): tin giữa agent (Spec 055 §2: giao việc, câu tiến độ và
+    # kết quả của agent con, hỏi/đáp con ↔ cha, điều hướng), câu hỏi/duyệt của agent con và câu người trả lời agent con;
+    # None = của hội thoại chính (agent gốc, người gửi yêu cầu). Spec 054 §3b: `progress` = câu tiến độ (tin nhẹ, không
+    # nút, không nguồn; không vào history của model).
     kind: MessageKind = "message"
     thread_id: OpaqueId | None = None
+    # Spec 055 §2: ref được @ (`agent:<id>`, `user:<id>`); `[]` = không nhắc ai / tin cũ.
+    addressed_to: list[str] = []
+    # Spec 055 §3: requester của request chứa tin (chip "cho <Người>"); None với tin không thuộc request nào.
+    requester_ref: OpaqueId | None = None
+    # Spec 054 §7: chi tiết có cấu trúc của message `auto_approval`; None với loại khác.
+    auto_approval: AutoApprovalNoteView | None = None
     # Spec 040: source_id trong `source_refs` do agent con thu thập (kết quả con, hiện trong trao đổi giữa agent) mà
     # agent của message không tự dẫn; hội thoại chính chỉ hiện nguồn còn lại. `source_refs` vẫn là đủ lineage.
     child_source_ids: list[OpaqueId] = []
+    # Spec 054 §4: chi tiết cấu trúc của câu trả lời ("Chi tiết & nguồn"); None với tin không có report.
+    report: MessageReportView | None = None
+    # Spec 054 §6: quyết định của phiếu mà tin chờ duyệt trỏ tới; None khi chưa quyết định hoặc tin khác.
+    decision: MessageDecisionView | None = None
+    # Spec 055 §4: chỉ dẫn tạo bằng "Áp dụng" mang tin gốc (của người khác); None với tin khác.
+    source_message_id: OpaqueId | None = None
+    # Spec 055 §6 (Q10.6): người duyệt của phiếu mà tin chờ duyệt trỏ tới ("Chờ <tên> duyệt"); None với tin khác.
+    approver_ref: OpaqueId | None = None
+    # Spec 055 §6 (Q10.4): `private` = câu trả lời đang "xem riêng" (trích nguồn có thành viên phòng không đọc được).
+    # Requester thấy đủ nội dung kèm Chia sẻ/Giữ riêng; người khác nhận `withheld = true` và chữ chỉ còn dòng "<Agent> đã
+    # trả lời riêng cho <Người>" (không nguồn, report, file).
+    visibility: Literal["room", "private"] = "room"
+    withheld: bool = False
 
     @model_validator(mode="after")
     def _text_or_content_ref(self) -> "Message":
@@ -119,10 +224,14 @@ class MessagePage(ContractModel):
     next_cursor: Cursor | None = None
 
 
-AgentThreadStatus = Literal["working", "waiting_human", "done", "partial", "failed"]
-AgentThreadHolderState = Literal["working", "delegating", "answer", "approval", "synthesizing", "done", "stopped"]
+# Spec 055 §5: `waiting_parent` = agent nhận việc đang hỏi agent giao việc (holder `parent_answer`, `with_ref` = agent cha);
+# mục `ask_parent`/`answer_child` = câu hỏi của con / câu trả lời của cha.
+AgentThreadStatus = Literal["working", "waiting_human", "waiting_parent", "done", "partial", "failed"]
+AgentThreadHolderState = Literal["working", "delegating", "answer", "approval", "synthesizing", "done", "stopped",
+                                 "parent_answer"]
 AgentThreadItemKind = Literal[
-    "handoff", "delegation", "human_task", "question", "approval", "reply", "result", "failure",
+    "handoff", "delegation", "human_task", "question", "approval", "reply", "result", "failure", "progress",
+    "ask_parent", "answer_child", "guidance",
 ]
 
 
@@ -169,6 +278,10 @@ class AgentThreadSummary(ContractModel):
     updated_at: UtcDatetime
     # Spec 042: bước của kế hoạch đã duyệt mà việc giao này thực hiện (None = không theo kế hoạch).
     plan_step: PlanStepRefView | None = None
+    # Spec 055 §3: người mà việc này làm cho (requester của request chứa cây run) — chip "cho <Người>".
+    requester_ref: OpaqueId | None = None
+    # Spec 055 §5 (Q19): việc trước của cùng agent đích trong hội thoại mà việc này tiếp nối ("tiếp nối việc trước").
+    reference_assignment_ids: list[OpaqueId] = []
 
 
 class AgentThreadPage(ContractModel):
@@ -181,8 +294,9 @@ class AgentThreadItem(ContractModel):
 
     `handoff`: việc agent cha giao (objective); `delegation`/`human_task`: agent con giao tiếp cho agent (trỏ
     `sub_thread_id`) hoặc người (`task_id`); `question`/`approval`: agent con hỏi người / xin duyệt — nằm ở hội thoại
-    chính (`in_main_conversation`), người trả lời ở đó; `reply`: câu người trả lời; `result`: kết quả cuối (chỉ ở đây);
-    `failure`: run con lỗi/bị hủy (`failure_code`).
+    chính (`in_main_conversation`), người trả lời ở đó; `reply`: câu người trả lời; `result`: kết quả cuối;
+    `failure`: run con lỗi/bị hủy (`failure_code`). Spec 055 §2: `progress` (câu tiến độ của agent con gửi cha),
+    `ask_parent`/`answer_child` (hỏi/đáp con ↔ cha), `guidance` (người điều hướng agent con).
     """
 
     item_id: OpaqueId
@@ -198,6 +312,8 @@ class AgentThreadItem(ContractModel):
     sub_thread_id: OpaqueId | None = None
     task_id: OpaqueId | None = None
     failure_code: str | None = None
+    # Spec 054 §4: chi tiết cấu trúc của kết quả/phiếu (như `Message.report`).
+    report: MessageReportView | None = None
 
 
 class AgentThreadView(AgentThreadSummary):
@@ -259,10 +375,42 @@ class RequestView(ContractModel):
     # Spec 045 (02/10/2026): lúc cây run vào trạng thái dừng; chỉ có khi `pause_state = paused`. Request tạm dừng không
     # hết hạn nên web hiện "Đã tạm dừng từ …".
     paused_at: UtcDatetime | None = None
+    # Spec 054 §1: chế độ duyệt pin lúc tạo request (cả cây run dùng giá trị này); web hiện nhãn.
+    approval_mode: Literal["auto", "plan_first"] | None = None
+    # Spec 055 §7: lượt đang chờ tóm tắt hội thoại (vượt ngưỡng cứng, chưa có run); web hiện "Đang tóm tắt hội thoại…".
+    summarizing: bool = False
 
 
 class RequestPage(ContractModel):
     items: list[RequestView]
+    next_cursor: Cursor | None = None
+
+
+class ConversationSummaryLineView(ContractModel):
+    """Một dòng của bản tóm tắt hội thoại (Spec 055 §7): `conclusion` (hỏi → kết luận), `decision`, `open_item`."""
+
+    kind: Literal["conclusion", "decision", "open_item"]
+    text: str
+    source_refs: list[SourceRef] = []
+    requester_ref: OpaqueId | None = None
+
+
+class ConversationSummaryView(ContractModel):
+    """Bản tóm tắt mới nhất của một agent đích trong hội thoại, chỉ đọc (mốc "Đã tóm tắt N lượt trước"). Mốc đặt sau
+    message `covers_through_sequence`; dòng có nguồn viewer không đọc được hoặc dẫn từ tin "xem riêng" của người khác đã
+    bị bỏ. Tin gốc vẫn nằm trong hội thoại."""
+
+    agent_id: OpaqueId
+    version: Version
+    covers_through_sequence: Sequence
+    turns_covered: int = Field(ge=1)
+    model: str
+    created_at: UtcDatetime
+    lines: list[ConversationSummaryLineView]
+
+
+class ConversationSummaryPage(ContractModel):
+    items: list[ConversationSummaryView]
     next_cursor: Cursor | None = None
 
 
@@ -272,6 +420,15 @@ class ReplyReceipt(ContractModel):
     run_id: OpaqueId
     wait_id: OpaqueId
     wait_revision: Revision
+    message_id: OpaqueId
+    correlation_id: OpaqueId
+
+
+class GuidanceReceipt(ContractModel):
+    """Receipt của chỉ dẫn gửi riêng một run (Spec 055 §4): tin `msg:<run>:guidance:<n>` đã ghi; run nhận ở lượt model kế
+    tiếp (accepted ≠ run đã đọc)."""
+
+    run_id: OpaqueId
     message_id: OpaqueId
     correlation_id: OpaqueId
 
@@ -320,7 +477,8 @@ class RunPartialView(ContractModel):
     """Run kết thúc sớm với kết quả một phần (Spec 036): `reason` + ngân sách đã hết (`budget`, khi reason là
     `budget_exhausted`); `finished_by = platform` khi platform tự tổng hợp vì agent không kịp viết kết quả."""
 
-    reason: Literal["budget_exhausted", "repeated_tool_error", "model_output_invalid", "provider_unavailable"]
+    reason: Literal["budget_exhausted", "repeated_tool_error", "model_output_invalid", "provider_unavailable",
+                    "stopped_by_user"]
     budget: Literal["run_steps", "tree_steps", "run_tokens", "tree_tokens", "tree_time"] | None = None
     finished_by: Literal["model", "platform"] = "model"
 
@@ -352,6 +510,10 @@ class RunView(ContractModel):
     partial: RunPartialView | None = None
     # Spec 051: run đang chờ provider (`wait_reason = provider_backoff`) được chạy tiếp từ lúc này; None khi không chờ.
     resume_after: UtcDatetime | None = None
+    # Spec 055 §4: requester đã bấm Dừng run này (run chưa kết thúc thì web hiện "Đang dừng…").
+    stop_requested: bool = False
+    # Spec 055 §6: người được hỏi của wait `input` do `ask_member` mở (trả lời được, cùng requester); None = chờ requester.
+    wait_addressee: OpaqueId | None = None
 
     @model_validator(mode="after")
     def _wait_reason_only_when_waiting_human(self) -> "RunView":
@@ -479,8 +641,9 @@ class PlanDiffView(ContractModel):
 
 
 class PlanVersionView(ContractModel):
-    """Một bản kế hoạch: `edited` = người duyệt đã sửa bản này; `approval`: `human` (con người duyệt) hoặc
-    `not_required` (bản sửa đổi chỉ đổi câu chữ, áp dụng ngay); None khi đang chờ duyệt."""
+    """Một bản kế hoạch: `edited` = người duyệt đã sửa bản này; `approval`: `human` (con người duyệt),
+    `not_required` (bản sửa đổi chỉ đổi câu chữ, áp dụng ngay) hoặc `auto` (chế độ duyệt Tự động của request, Spec 054:
+    tự áp dụng, không chờ duyệt); None khi đang chờ duyệt."""
 
     revision: Revision
     title: str
@@ -489,7 +652,7 @@ class PlanVersionView(ContractModel):
     assumptions: list[str] = []
     open_questions: list[str] = []
     edited: bool = False
-    approval: Literal["human", "not_required"] | None = None
+    approval: Literal["human", "not_required", "auto"] | None = None
     diff: PlanDiffView | None = None
 
 
@@ -635,6 +798,8 @@ class RunActivityItemView(ContractModel):
     reasoning_summary: str | None = None
     tool_id: str | None = None
     args_preview: str | None = None
+    # Spec 054 §3: câu ngắn "đang làm gì" của lời gọi tool (chỉ hiển thị); None với dòng ghi trước spec.
+    activity_label: str | None = None
     quality_flag: str | None = None
     business_status: str | None = None
     result_chars: int | None = None
@@ -747,6 +912,22 @@ class PlanApprovalView(ContractModel):
     diff: PlanDiffView | None = None
 
 
+class TaskEffectView(ContractModel):
+    """Spec 054 §5: effect `kind: task` mà phiếu sẽ thực hiện khi "Duyệt" — theo Template version run đã pin: loại effect,
+    mô tả trong catalog, role nhận (người nhận cụ thể ở `ApprovalView.recipient_ref`)."""
+
+    effect_type: str
+    description: str | None = None
+    recipient_role: str | None = None
+    recipient_role_title: str | None = None
+class AutoReviewView(ContractModel):
+    """Kết luận của bộ duyệt tự động cho phiếu (Spec 054 §7): `approve` = đã duyệt thay requester; `block` = chặn, về
+    requester; `none` = không có kết luận; `limit` = request đã chạm ngưỡng chặn (3 liên tiếp / 20 tổng)."""
+
+    verdict: Literal["approve", "block", "none", "limit"]
+    reason: str
+
+
 class ApprovalView(ContractModel):
     """Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.
 
@@ -776,6 +957,10 @@ class ApprovalView(ContractModel):
     plan: PlanApprovalView | None = None
     # Effect gọi tool ghi (Spec 022): connector, tool, tier; None với effect task/giao việc/một bước.
     tool_effect: ToolEffectView | None = None
+    # Spec 054 §5: effect task (giao việc/thông báo tới role): loại, mô tả, role nhận; None với loại phiếu khác.
+    task_effect: TaskEffectView | None = None
+    # Spec 054 §7: phiếu đã qua bộ duyệt tự động (lý do chặn hiện cho requester); None = không qua bộ duyệt.
+    auto_review: AutoReviewView | None = None
 
 
 class DecisionReceipt(ContractModel):

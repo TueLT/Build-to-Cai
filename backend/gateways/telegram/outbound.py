@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 
+from domain.message_report import text_with_report
 from gateways.telegram.inbound import chunk_text
 from gateways.telegram.platform_client import PlatformClient, PlatformError, StreamFrame
 from gateways.telegram.threads import MAX_TEXT_CHARS, Thread, ThreadRegistry, WaitRef
@@ -24,6 +25,8 @@ from gateways.telegram.transport import TelegramError, TelegramPort
 
 RECONNECT_SECONDS = 1.0
 POLL_FALLBACK_SECONDS = 2.0
+# Spec 055 §2: loại tin giữa agent (và câu tiến độ của agent con) không gửi về kênh chỉ có chữ.
+AGENT_DIALOGUE_KINDS = frozenset({"delegation", "ask_parent", "answer_child", "guidance"})
 
 
 class OutboundRelay:
@@ -121,7 +124,16 @@ class OutboundRelay:
                 thread.principal_id, thread.conversation_id, thread.last_sequence)
             for message in messages:
                 thread.last_sequence = max(thread.last_sequence, message.get("sequence", 0))
-                text = message.get("text")
+                # Spec 054: kênh chỉ có chữ nhận câu trả lời kèm chi tiết (report nối dòng, web hiện ở "Chi tiết &
+                # nguồn"); câu tiến độ không gửi (Telegram đã có bản nháp "đang gõ" của lượt model).
+                if message.get("kind") == "progress":
+                    continue
+                # Spec 055 §2: tin giữa agent (giao việc, hỏi/đáp con ↔ cha, kết quả của agent con) chỉ ở web; câu hỏi/
+                # phiếu duyệt của agent con vẫn gửi (người trả lời ở đây).
+                if message.get("kind") in AGENT_DIALOGUE_KINDS or (
+                        message.get("kind") == "result" and message.get("thread_id")):
+                    continue
+                text = text_with_report(message.get("text"), message.get("report"))
                 if message.get("author_ref") == thread.principal_id or not text:
                     continue
                 await self._deliver_agent_message(thread, text)

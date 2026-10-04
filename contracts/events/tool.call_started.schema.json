@@ -3,6 +3,19 @@
     "ToolCallStartedPayload": {
       "additionalProperties": false,
       "properties": {
+        "activity_label": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Activity Label"
+        },
         "agent_id": {
           "minLength": 1,
           "title": "Agent Id",

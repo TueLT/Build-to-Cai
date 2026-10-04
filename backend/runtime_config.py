@@ -183,6 +183,24 @@ def answer_streaming_enabled() -> bool:
     return deployment_environment() == "local"
 
 
+# --- Tóm tắt hội thoại (Spec 055 §7) ---
+
+HISTORY_COMPACTION_ENV = "CAI_HISTORY_COMPACTION"
+
+
+def history_compaction_enabled() -> bool:
+    """`CAI_HISTORY_COMPACTION` (`true`/`false`, mặc định `true`): history theo ngân sách token + tóm tắt hội thoại
+    (ngưỡng mềm/cứng của org trên cửa sổ context của model). Bật thì trần `CAI_CONTEXT_HISTORY_MESSAGES`/`_CHARS` không
+    áp (không bao giờ cắt lượt cũ); tắt thì history theo hai trần đó như Spec 050 §8. Giá trị lạ thì worker từ chối
+    khởi động."""
+    raw = os.environ.get(HISTORY_COMPACTION_ENV, "").strip().lower()
+    if raw in {"", "true", "1"}:
+        return True
+    if raw in {"false", "0"}:
+        return False
+    raise ConfigurationError(f"{HISTORY_COMPACTION_ENV} phải là true hoặc false")
+
+
 # --- Budget lượt model (Spec 015 §2); runner và trang Cài đặt (Spec 033, trần của org) dùng chung ---
 
 DEFAULT_RUN_TREE_MAX_MODEL_STEPS = 48
