@@ -11,6 +11,9 @@
   cùng receipt, không tăng version;
 - validate: `tool.execute` theo role → 422; trùng role_id/agent → 409; xóa role còn member giữ hay
   đang cấp `role.manage` → 409;
+- gán người/agent đi kèm lần lưu: listing trả people/agents per role + available; gán người →
+  membership của version mới (version cũ bất biến); gán agent = chuyển `supervisor_role`, gỡ agent
+  không kèm role đích → 422; principal không tồn tại/không phải người → 422;
 - audit `role.created`/`role.updated`/`role.deleted`; grant mới có hiệu lực ngay cho member giữ role.
 
 Model scripted, dữ liệu tổng hợp; không gọi model/network thật.
@@ -96,6 +99,22 @@ def test_admin_of_other_org_only_sees_own_org(roles_env):
     assert all(p["resource"] != f"org:{ORG}" for role in view["roles"] for p in role["permissions"])
 
 
+def test_listing_includes_assignments_and_available(roles_env):
+    """Mỗi role trả người giữ (role_memberships) + agent có supervisor_role = role, kèm danh sách gán được."""
+    client, _, _ = roles_env
+    view = listing(client)
+    ops = role_of(view, "ops-manager")
+    assert {person["id"] for person in ops["people"]} == {"user-sample-manager"}
+    assert {agent["id"] for agent in ops["agents"]} == {"sample-orchestrator", "stock-analyst", "policy-reader"}
+    reviewer = role_of(view, "reviewer")
+    assert {person["id"] for person in reviewer["people"]} == {"user-sample-reviewer-1", "user-sample-reviewer-2"}
+    assert reviewer["agents"] == []
+    people_ids = {person["id"] for person in view["available_people"]}
+    assert {"user-sample-admin", "user-sample-no-role"} <= people_ids
+    assert all(not person_id.startswith("sample-") for person_id in people_ids)  # không lẫn agent vào người
+    assert {agent["id"] for agent in view["available_agents"]} == {"sample-orchestrator", "stock-analyst", "policy-reader"}
+
+
 # --- Ghi (role.manage): tạo / sửa / xóa = Template version mới ---
 
 
@@ -149,6 +168,103 @@ def test_grant_from_new_role_takes_effect_after_save(roles_env):
                            headers=headers(ADMIN))
     assert denied.status_code == 409 and NO_ROLE in denied.json()["message"]
     assert current_version(client) == base + 1
+
+
+# --- Gán người/agent đi kèm lần lưu ---
+
+
+def test_update_assigns_people_and_agents_in_one_version(roles_env):
+    client, services, _ = roles_env
+    engine = services.engine
+    base = current_version(client)
+    body = {"role_id": "role-phan-loai", "title": "Phân loại hàng", "permissions": [
+        {"action": "agent.read", "resource": "agent:stock-analyst"}],
+        "people": ["user-sample-no-role"], "agents": ["stock-analyst"],
+        "expected_template_version": base}
+    created = client.post(V1, json=body, headers=headers(ADMIN))
+    assert created.status_code == 200, created.text[:300]
+    view = listing(client)
+    role = role_of(view, "role-phan-loai")
+    assert {person["id"] for person in role["people"]} == {"user-sample-no-role"}
+    assert {agent["id"] for agent in role["agents"]} == {"stock-analyst"}
+    # Gán agent là chuyển supervisor_role: ops-manager không còn stock-analyst.
+    assert {agent["id"] for agent in role_of(view, "ops-manager")["agents"]} == {"sample-orchestrator", "policy-reader"}
+    # role_memberships của version mới: thêm đúng một dòng, dòng cũ giữ nguyên (version base bất biến).
+    with engine.connect() as conn:
+        def memberships(version):
+            return set(conn.execute(select(role_memberships.c.principal_id, role_memberships.c.role_id).where(
+                role_memberships.c.org_id == ORG, role_memberships.c.template_version == version)).all())
+        old, new = memberships(base), memberships(base + 1)
+    assert old <= new
+    assert new - old == {("user-sample-no-role", "role-phan-loai")}
+    # Grant có hiệu lực ngay: người vừa gán đọc được agent trong quyền của role.
+    context = services.viewer(NO_ROLE)
+    decision = services.authorize(context, Action.AGENT_READ, ResourceType.AGENT, "stock-analyst")
+    assert decision.authorization is Authorization.ALLOW
+
+
+def test_update_remove_person_clears_membership_in_new_version(roles_env):
+    client, services, _ = roles_env
+    engine = services.engine
+    base = current_version(client)
+    body = {"title": "Chuyên viên rà soát tồn kho", "responsibilities": "Kiểm tra thực tế các mặt hàng",
+            "reports_to": "ops-manager",
+            "permissions": [{"action": "source.read", "resource": "tool:read_metrics"}],
+            "people": ["user-sample-reviewer-1"],  # gỡ reviewer-2 khỏi role
+            "expected_template_version": base}
+    updated = client.put(f"{V1}/reviewer", json=body, headers=headers(ADMIN))
+    assert updated.status_code == 200, updated.text[:300]
+    view = listing(client)
+    assert {person["id"] for person in role_of(view, "reviewer")["people"]} == {"user-sample-reviewer-1"}
+    with engine.connect() as conn:
+        def holders(version):
+            return set(conn.execute(select(role_memberships.c.principal_id).where(
+                role_memberships.c.org_id == ORG, role_memberships.c.template_version == version,
+                role_memberships.c.role_id == "reviewer")).scalars())
+        assert holders(base) == {"user-sample-reviewer-1", "user-sample-reviewer-2"}  # version cũ bất biến
+        assert holders(base + 1) == {"user-sample-reviewer-1"}
+
+
+def test_remove_agent_requires_move_target_then_moves(roles_env):
+    client, _, _ = roles_env
+    base = current_version(client)
+    permissions = [{"action": p["action"], "resource": p["resource"]}
+                   for p in role_of(listing(client), "ops-manager")["permissions"]]
+    # Gỡ policy-reader khỏi ops-manager mà không chỉ role đích → 422 nêu rõ agent, version chưa đổi.
+    orphan = {"title": "Trưởng vận hành kho",
+              "permissions": permissions,
+              "agents": ["sample-orchestrator"], "expected_template_version": base}
+    denied = client.put(f"{V1}/ops-manager", json=orphan, headers=headers(ADMIN))
+    assert denied.status_code == 422 and "policy-reader" in denied.json()["message"]
+    assert current_version(client) == base
+    # Có `agent_moves` → gỡ được: policy-reader chuyển sang reviewer, agent khác giữ nguyên.
+    move = {"title": "Trưởng vận hành kho", "permissions": permissions,
+            "agents": ["sample-orchestrator"], "agent_moves": {"policy-reader": "reviewer"},
+            "expected_template_version": base}
+    moved = client.put(f"{V1}/ops-manager", json=move, headers=headers(ADMIN))
+    assert moved.status_code == 200, moved.text[:300]
+    view = listing(client)
+    assert {agent["id"] for agent in role_of(view, "ops-manager")["agents"]} == {"sample-orchestrator"}
+    assert {agent["id"] for agent in role_of(view, "reviewer")["agents"]} == {"policy-reader"}
+
+
+def test_unknown_person_and_agent_member_are_rejected(roles_env):
+    client, _, _ = roles_env
+    base = current_version(client)
+    unknown = {"role_id": "role-sai-nguoi", "title": "Sai người", "people": ["user-khong-ton-tai"],
+               "expected_template_version": base}
+    response = client.post(V1, json=unknown, headers=headers(ADMIN))
+    assert response.status_code == 422 and "user-khong-ton-tai" in response.json()["message"]
+    # Agent member không phải người: không gán vào role người được.
+    agent_as_person = {"role_id": "role-sai-nguoi", "title": "Sai người", "people": ["sample-orchestrator"],
+                       "expected_template_version": base}
+    response = client.post(V1, json=agent_as_person, headers=headers(ADMIN))
+    assert response.status_code == 422 and "không phải người" in response.json()["message"]
+    # Agent không tồn tại trong Template → 422.
+    update = {"title": "Phân loại hàng", "agents": ["agent-khong-co"], "expected_template_version": base}
+    response = client.put(f"{V1}/role-phan-loai", json=update, headers=headers(ADMIN))
+    assert response.status_code == 422 and "agent-khong-co" in response.json()["message"]
+    assert current_version(client) == base
 
 
 # --- Concurrency, idempotency, validate ---

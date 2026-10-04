@@ -259,7 +259,8 @@ class TemplateStore:
 
     @staticmethod
     def append_edited_version(conn: Connection, template: Template, *, base_version: int, created_by: str,
-                              added_agents: dict[str, str] | None = None) -> TemplatePin:
+                              added_agents: dict[str, str] | None = None,
+                              membership_overrides: dict[str, set[str]] | None = None) -> TemplatePin:
         """Version mới từ config editor; caller đã `lock_org` và validate Template trong cùng transaction.
 
         Member và role giữ như version gốc (sửa agent không đổi người); profile agent lấy lại vị trí,
@@ -267,6 +268,9 @@ class TemplateStore:
 
         `added_agents` (Spec 014, tạo agent): member_id → principal người giám sát của agent mới. Caller
         đã tạo principal agent; ở đây chỉ thêm profile theo nội dung Template mới.
+
+        `membership_overrides` (Spec 056, gán người từ tab Role): role_id → tập principal cuối của role
+        đó ở version mới; role không nằm trong map giữ nguyên như version gốc.
         """
         org_id = template.org_id
         version, digest = _insert_version(conn, template, created_by=created_by)
@@ -293,11 +297,15 @@ class TemplateStore:
             conn.execute(insert(member_profiles), copied)
         roles = conn.execute(select(role_memberships.c.principal_id, role_memberships.c.role_id).where(
             role_memberships.c.org_id == org_id, role_memberships.c.template_version == base_version)).all()
-        if roles:
-            conn.execute(insert(role_memberships), [
-                {"org_id": org_id, "template_version": version, "principal_id": principal_id, "role_id": role_id}
-                for principal_id, role_id in roles
-            ])
+        overrides = membership_overrides or {}
+        copied_memberships = [
+            {"org_id": org_id, "template_version": version, "principal_id": principal_id, "role_id": role_id}
+            for principal_id, role_id in roles if role_id not in overrides]
+        copied_memberships += [
+            {"org_id": org_id, "template_version": version, "principal_id": principal_id, "role_id": role_id}
+            for role_id, principals in overrides.items() for principal_id in sorted(principals)]
+        if copied_memberships:
+            conn.execute(insert(role_memberships), copied_memberships)
         for agent in template.agents:
             conn.execute(
                 update(principals)

@@ -48,12 +48,26 @@ const CONNECTORS = {  template_version: 2,
 };
 
 /** Dữ liệu role config tổng hợp theo contract `/api/v1/admin/roles` (Spec 056). */
+const PERSON_ADMIN = { id: 'user-sample-admin', display_name: 'Quản trị org mẫu' };
+const PERSON_MANAGER = { id: 'user-sample-manager', display_name: 'Trưởng vận hành kho' };
+const PERSON_REVIEWER_1 = { id: 'user-sample-reviewer-1', display_name: 'Chuyên viên rà soát 1' };
+const AGENT_ORCH = { id: 'sample-orchestrator', display_name: 'Điều phối kho' };
+const AGENT_ANALYST = { id: 'stock-analyst', display_name: 'Phân tích tồn kho' };
+
 const ROLES = {
   org_id: 'org-sample', template_version: 2, can_manage: true,
+  available_people: [PERSON_ADMIN, PERSON_MANAGER, PERSON_REVIEWER_1,
+    { id: 'user-sample-no-role', display_name: 'Tài khoản kiểm thử không có role' }],
+  available_agents: [AGENT_ORCH, AGENT_ANALYST],
   roles: [
     { role_id: 'org-admin', title: 'Quản trị org', responsibilities: 'Toàn quyền để kiểm thử', reports_to: null,
+      people: [PERSON_ADMIN], agents: [],
       permissions: [{ action: 'admin.view', resource: 'org:org-sample' }, { action: 'role.manage', resource: 'org:org-sample' }] },
+    { role_id: 'ops-manager', title: 'Trưởng vận hành kho', responsibilities: '', reports_to: 'area-director',
+      people: [PERSON_MANAGER], agents: [AGENT_ORCH],
+      permissions: [{ action: 'agent.execute', resource: 'agent:sample-orchestrator' }] },
     { role_id: 'reviewer', title: 'Chuyên viên rà soát', responsibilities: '', reports_to: 'ops-manager',
+      people: [PERSON_REVIEWER_1], agents: [],
       permissions: [{ action: 'source.read', resource: 'tool:read_metrics' }] },
   ],
 };
@@ -244,51 +258,126 @@ describe('AdminView', () => {
     expect(stub.callsTo('/api/v1/admin/template-versions/diff')[0].url).toContain('from_version=1&to_version=2');
   });
 
-  it('Role & quyền: danh sách role, chip quyền theo action → resource, ghi chú có quyền quản trị', async () => {
+  it('Role & quyền: bảng role — chip người/agent thay badge quyền', async () => {
     stubFetch(adminHandler);
     renderAdmin();
     openTab('Role & quyền');
     const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
     expect(within(table).getByText('org-admin')).toBeInTheDocument();
-    expect(within(table).getByText('reviewer')).toBeInTheDocument();
-    expect(within(table).getByText('role.manage → org:org-sample')).toBeInTheDocument();
-    expect(within(table).getByText('source.read → tool:read_metrics')).toBeInTheDocument();
-    expect(within(table).getByText('ops-manager')).toBeInTheDocument(); // reports_to của reviewer
-    expect(screen.getByText('Bạn có quyền quản trị role (role.manage): tạo, sửa, xóa role và quyền của role.'))
+    // Cột "Gán cho người"/"Gán cho agent" hiện chip tên; hover chip ra ID.
+    expect(within(table).getByText('Quản trị org mẫu')).toBeInTheDocument();
+    expect(within(table).getByText('Điều phối kho')).toBeInTheDocument();
+    expect(within(table).getByText('Điều phối kho')).toHaveAttribute('title', 'sample-orchestrator');
+    // Không còn badge "action → resource" trong bảng.
+    expect(within(table).queryByText('role.manage → org:org-sample')).not.toBeInTheDocument();
+    const reviewerRow = within(table).getByText('reviewer').closest('tr')!;
+    expect(within(reviewerRow).getAllByText('ops-manager').length).toBeGreaterThan(0); // reports_to của reviewer
+    // Bảng chỉ đọc: chip không có nút gỡ.
+    expect(within(table).queryByRole('button', { name: /Gỡ/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Bạn có quyền quản trị role (role.manage): tạo, sửa, xóa role, quyền và gán người/agent.'))
       .toBeInTheDocument();
     expect(screen.getByRole('button', { name: '+ Tạo role' })).toBeInTheDocument();
   });
 
-  it('Role & quyền: tạo role mới — POST kèm expected_template_version, hiện version mới', async () => {
+  it('Role & quyền: tạo role — khối "Thêm quyền" (chọn action có mô tả → resource → Thêm), POST kèm gán', async () => {
     const stub = stubFetch(adminHandler);
     renderAdmin();
     openTab('Role & quyền');
     fireEvent.click(await screen.findByRole('button', { name: '+ Tạo role' }));
     fireEvent.change(screen.getByLabelText('Role ID'), { target: { value: 'role-moi' } });
     fireEvent.change(screen.getByLabelText('Chức danh'), { target: { value: 'Role mới' } });
-    fireEvent.click(screen.getByRole('button', { name: '+ Thêm quyền' }));
-    fireEvent.change(screen.getByLabelText('Resource 1'), { target: { value: 'agent:sample-orchestrator' } });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu' })).toBeEnabled());
+    // Khối thêm quyền: chọn action → mô tả hiện ngay dưới khối.
+    fireEvent.click(screen.getByRole('button', { name: 'Action' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Xem agent (agent.read)' }));
+    expect(await screen.findByText('Xem hồ sơ, trạng thái và công việc của agent này.')).toBeInTheDocument();
+    // Chưa có resource → nút Thêm khóa; resource sai tiền tố cũng khóa.
+    const addPermission = screen.getAllByRole('button', { name: 'Thêm' })[0];
+    expect(addPermission).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Resource'), { target: { value: 'tool:read_metrics' } });
+    expect(addPermission).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Resource'), { target: { value: 'agent:stock-analyst' } });
+    expect(addPermission).toBeEnabled();
+    fireEvent.click(addPermission);
+    // Dòng quyền: nhãn action + resource đọc được (agent có tên hiển thị); hover ra mô tả đầy đủ.
+    const line = await screen.findByText('Phân tích tồn kho (agent:stock-analyst)');
+    expect(line.parentElement).toHaveAttribute('title', expect.stringContaining('Xem hồ sơ, trạng thái'));
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/roles').some((call) => call.method === 'POST')).toBe(true));
     const posted = stub.callsTo('/api/v1/admin/roles').find((call) => call.method === 'POST')!;
     expect(posted.body).toMatchObject({ role_id: 'role-moi', title: 'Role mới', expected_template_version: 2,
-      permissions: [{ action: 'agent.read', resource: 'agent:sample-orchestrator' }] });
+      permissions: [{ action: 'agent.read', resource: 'agent:stock-analyst' }],
+      people: [], agents: [], agent_moves: {} });
     expect(await screen.findByRole('status')).toHaveTextContent('v3');
   });
 
-  it('Role & quyền: sửa role — PUT theo role_id và replace permissions', async () => {
+  it('Role & quyền: sửa role — quyền chỉ gỡ được trên dòng, PUT giữ gán người/agent', async () => {
     const stub = stubFetch(adminHandler);
     renderAdmin();
     openTab('Role & quyền');
     const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
     fireEvent.click(within(within(table).getByText('reviewer').closest('tr')!).getByRole('button', { name: 'Sửa' }));
-    fireEvent.change(await screen.findByLabelText('Chức danh'), { target: { value: 'Chuyên viên rà soát (sửa)' } });
+    // Dòng quyền: nhãn action + resource đọc được (text tách span nên soi từng phần).
+    expect(await screen.findByText('Đọc nguồn')).toBeInTheDocument();
+    expect(screen.getByText('tool:read_metrics')).toBeInTheDocument();
+    // Không còn dropdown/input sửa trên từng dòng quyền (chỉ có khối "Thêm quyền" ở cuối).
+    expect(screen.queryByLabelText(/^Action \d/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Gỡ quyền 1' }));
+    expect(screen.queryByText('Đọc nguồn')).not.toBeInTheDocument();
+    expect(screen.getByText('Role chưa có quyền nào.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/roles/reviewer').some((call) => call.method === 'PUT')).toBe(true));
     const put = stub.callsTo('/api/v1/admin/roles/reviewer').find((call) => call.method === 'PUT')!;
-    expect(put.body).toMatchObject({ title: 'Chuyên viên rà soát (sửa)', expected_template_version: 2,
-      permissions: [{ action: 'source.read', resource: 'tool:read_metrics' }] });
+    expect(put.body).toMatchObject({ title: 'Chuyên viên rà soát', expected_template_version: 2,
+      permissions: [], people: ['user-sample-reviewer-1'], agents: [], agent_moves: {} });
+  });
+
+  it('Role & quyền: gán/gỡ người trong modal', async () => {
+    const stub = stubFetch(adminHandler);
+    renderAdmin();
+    openTab('Role & quyền');
+    const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
+    fireEvent.click(within(within(table).getByText('org-admin').closest('tr')!).getByRole('button', { name: 'Sửa' }));
+    const peopleFieldset = screen.getByLabelText('Chọn người để gán').closest('fieldset')!;
+    // Gỡ chip người giữ role (bảng phía sau vẫn còn chip nên soi trong fieldset của modal).
+    fireEvent.click(await screen.findByRole('button', { name: 'Gỡ khỏi role Quản trị org mẫu' }));
+    expect(within(peopleFieldset).queryByText('Quản trị org mẫu')).not.toBeInTheDocument();
+    // Gán người khác từ danh sách người active của org.
+    fireEvent.click(within(peopleFieldset).getByRole('button', { name: 'Chọn người để gán' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Trưởng vận hành kho · user-sample-manager' }));
+    fireEvent.click(within(peopleFieldset).getByRole('button', { name: 'Thêm' }));
+    expect(within(peopleFieldset).getByText('Trưởng vận hành kho')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(stub.callsTo('/api/v1/admin/roles/org-admin').some((call) => call.method === 'PUT')).toBe(true));
+    const put = stub.callsTo('/api/v1/admin/roles/org-admin').find((call) => call.method === 'PUT')!;
+    expect(put.body).toMatchObject({ people: ['user-sample-manager'] });
+  });
+
+  it('Role & quyền: gán agent là chuyển supervisor; gỡ agent bắt chọn role đích', async () => {
+    const stub = stubFetch(adminHandler);
+    renderAdmin();
+    openTab('Role & quyền');
+    const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
+    // Row của ops-manager: role_id trùng giá trị reports_to của reviewer nên chọn qua chip agent.
+    const opsRow = within(table).getAllByText('ops-manager').map((el) => el.closest('tr')!)
+      .find((tr) => within(tr).queryByText('Điều phối kho'))!;
+    fireEvent.click(within(opsRow).getByRole('button', { name: 'Sửa' }));
+    // Thêm agent vào role: chip xuất hiện.
+    fireEvent.click(await screen.findByRole('button', { name: 'Chọn agent để gán' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Phân tích tồn kho · stock-analyst' }));
+    const agentsFieldset = screen.getByLabelText('Chọn agent để gán').closest('fieldset')!;
+    fireEvent.click(within(agentsFieldset).getByRole('button', { name: 'Thêm' }));
+    expect(within(agentsFieldset).getByText('Phân tích tồn kho')).toBeInTheDocument();
+    // Gỡ agent đang thuộc role → hiện chọn role giám sát đích (mỗi agent đúng một role giám sát).
+    fireEvent.click(within(agentsFieldset).getByRole('button', { name: 'Gỡ agent khỏi role Điều phối kho' }));
+    const moveGroup = screen.getByRole('group', { name: /cần một role giám sát mới/ });
+    fireEvent.click(within(moveGroup).getByRole('button', { name: 'Role đích' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Quản trị org · org-admin' }));
+    fireEvent.click(within(moveGroup).getByRole('button', { name: 'Chuyển & gỡ' }));
+    expect(within(agentsFieldset).queryByText('Điều phối kho')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(stub.callsTo('/api/v1/admin/roles/ops-manager').some((call) => call.method === 'PUT')).toBe(true));
+    const put = stub.callsTo('/api/v1/admin/roles/ops-manager').find((call) => call.method === 'PUT')!;
+    expect(put.body).toMatchObject({ agents: ['stock-analyst'], agent_moves: { 'sample-orchestrator': 'org-admin' } });
   });
 
   it('Role & quyền: xóa role qua hộp thoại xác nhận — DELETE kèm expected_template_version', async () => {

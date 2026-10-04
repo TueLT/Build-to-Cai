@@ -16,6 +16,8 @@ import {
   updateAdminRole,
   type AdminQuery,
   type RoleAction,
+  type RoleAssigneeView,
+  type RoleConfigView,
   type RoleView,
   type RunStatus,
 } from '../../api/client';
@@ -570,6 +572,7 @@ function TemplateTab({ devUser }: AdminViewProps) {
 // --- Role & quyền (Spec 056) ---
 
 type RolePermissionDraft = { action: RoleAction; resource: string };
+type RoleAssignee = RoleAssigneeView;
 
 interface RoleDraft {
   roleId: string;
@@ -577,6 +580,10 @@ interface RoleDraft {
   responsibilities: string;
   reportsTo: string | null;
   permissions: RolePermissionDraft[];
+  /** Người giữ role (principal `kind=user`) — tập cuối sau khi lưu. */
+  people: RoleAssignee[];
+  /** Agent có `supervisor_role` = role này — mỗi agent một role giám sát, gán là chuyển. */
+  agents: RoleAssignee[];
 }
 
 /** Action khai được theo role, kèm tiền tố resource hợp lệ (ảnh của `template.validate`; server vẫn kiểm lại). */
@@ -590,12 +597,51 @@ const ROLE_ACTIONS: Record<string, string[]> = {
 const RESOURCE_PATTERN = /^(self|(agent|corpus|role|tool|org):[a-z0-9][a-z0-9_-]{0,62})$/;
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
+/** Nhãn + mô tả từng action (i18n); key thay '.' bằng '_' vì keySeparator của i18next. */
+function actionLabelKey(action: string): string {
+  return `admin.roles.actionLabel.${action.replace(/\./g, '_')}`;
+}
+
+function actionHelpKey(action: string): string {
+  return `admin.roles.actionHelp.${action.replace(/\./g, '_')}`;
+}
+
+function parseResource(resource: string): { prefix: string; id: string } | null {
+  if (resource === 'self') return null;
+  const index = resource.indexOf(':');
+  return index > 0 ? { prefix: resource.slice(0, index), id: resource.slice(index + 1) } : null;
+}
+
+/** Resource đọc được: agent hiện tên hiển thị (ID mono giữ trong dòng để đối chiếu), mục khác nguyên ID. */
+function resourceLabel(resource: string, agentNames: Map<string, string>, t: (key: string) => string): string {
+  if (resource === 'self') return t('admin.roles.resourceSelf');
+  const parsed = parseResource(resource);
+  if (parsed === null) return resource;
+  const name = parsed.prefix === 'agent' ? agentNames.get(parsed.id) : undefined;
+  return name ? `${name} (${resource})` : resource;
+}
+
+/** Tooltip của một dòng quyền: mô tả action + resource đang gán. */
+function permissionTitle(permission: RolePermissionDraft, agentNames: Map<string, string>,
+                         t: (key: string, opts?: Record<string, unknown>) => string): string {
+  const help = t(actionHelpKey(permission.action));
+  const parsed = parseResource(permission.resource);
+  const scope = parsed === null ? '' : t(`admin.roles.resourceScope.${parsed.prefix}`, { id: parsed.id });
+  return `${help}${scope ? `\n${scope}` : ''} — ${resourceLabel(permission.resource, agentNames, t)}`;
+}
+
 function draftOf(role: RoleView): RoleDraft {
   return {
     roleId: role.role_id, title: role.title, responsibilities: role.responsibilities ?? '',
     reportsTo: role.reports_to ?? null,
     permissions: (role.permissions ?? []).map((p) => ({ action: p.action, resource: p.resource })),
+    people: (role.people ?? []).map((p) => ({ id: p.id, display_name: p.display_name })),
+    agents: (role.agents ?? []).map((a) => ({ id: a.id, display_name: a.display_name })),
   };
+}
+
+function emptyDraft(): RoleDraft {
+  return { roleId: '', title: '', responsibilities: '', reportsTo: null, permissions: [], people: [], agents: [] };
 }
 
 function draftIssues(draft: RoleDraft, creating: boolean): string[] {
@@ -616,29 +662,54 @@ function toRoleApiError(cause: unknown): ApiError {
   return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 }
 
-/** Form tạo/sửa role: quyền expire về server (validate Template + tạo version mới), FE chỉ chặn lỗi hiển nhiên. */
-function RoleFormModal({ devUser, creating, initial, roleOptions, templateVersion, onClose, onSaved }: {
+/** Form tạo/sửa role: quyền hiển thị từng dòng (chỉ gỡ được, thêm bằng khối "Thêm quyền"), kèm gán
+ * người/agent. Quyền expire về server (validate Template + tạo version mới), FE chỉ chặn lỗi hiển nhiên.
+ * Một lần lưu = một Template version mới chứa quyền + gán. */
+function RoleFormModal({ devUser, creating, initial, view, templateVersion, onClose, onSaved }: {
   devUser: string;
   creating: boolean;
   initial: RoleDraft;
-  roleOptions: DropdownOption<string>[];
+  view: RoleConfigView;
   templateVersion: number;
   onClose: () => void;
   onSaved: (version: number) => void;
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<RoleDraft>(initial);
+  // Gỡ agent đang thuộc role này cần role giám sát đích (mỗi agent đúng một role giám sát).
+  const [moves, setMoves] = useState<Record<string, string>>({});
+  const [moving, setMoving] = useState<RoleAssignee | null>(null);
+  const [moveTo, setMoveTo] = useState('');
+  // Khối "Thêm quyền": chọn action → xem mô tả → nhập resource → Thêm.
+  const [newAction, setNewAction] = useState<RoleAction | ''>('');
+  const [newResource, setNewResource] = useState('');
+  const [newPerson, setNewPerson] = useState('');
+  const [newAgent, setNewAgent] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const issues = draftIssues(draft, creating);
   const patch = (changes: Partial<RoleDraft>) => setDraft((current) => ({ ...current, ...changes }));
+  const agentNames = useMemo(() => new Map((view.available_agents ?? []).map((a) => [a.id, a.display_name])), [view]);
+  const initialAgentIds = useMemo(() => new Set(initial.agents.map((a) => a.id)), [initial]);
+  const assignedPersonIds = useMemo(() => new Set(draft.people.map((p) => p.id)), [draft.people]);
+  const assignedAgentIds = useMemo(() => new Set(draft.agents.map((a) => a.id)), [draft.agents]);
+  const personOptions: DropdownOption<string>[] = (view.available_people ?? [])
+    .filter((person) => !assignedPersonIds.has(person.id))
+    .map((person) => ({ value: person.id, label: `${person.display_name} · ${person.id}` }));
+  const agentOptions: DropdownOption<string>[] = (view.available_agents ?? [])
+    .filter((agent) => !assignedAgentIds.has(agent.id))
+    .map((agent) => ({ value: agent.id, label: `${agent.display_name} · ${agent.id}` }));
+  const roleOptions: DropdownOption<string>[] = (view.roles ?? [])
+    .filter((role) => role.role_id !== draft.roleId)
+    .map((role) => ({ value: role.role_id, label: `${role.title} · ${role.role_id}` }));
   const save = async () => {
     setBusy(true);
     setError(null);
     const command = {
       title: draft.title.trim(), responsibilities: draft.responsibilities,
       reports_to: draft.reportsTo || null, permissions: draft.permissions,
-      expected_template_version: templateVersion,
+      people: draft.people.map((person) => person.id), agents: draft.agents.map((agent) => agent.id),
+      agent_moves: moves, expected_template_version: templateVersion,
     };
     try {
       const receipt = creating
@@ -650,8 +721,39 @@ function RoleFormModal({ devUser, creating, initial, roleOptions, templateVersio
       setBusy(false);
     }
   };
-  const actionOptions: DropdownOption<string>[] = Object.keys(ROLE_ACTIONS).map((value) => ({ value, label: value }));
+  const addPermission = () => {
+    if (newAction === '') return;
+    patch({ permissions: [...draft.permissions, { action: newAction, resource: newResource.trim() }] });
+    setNewAction('');
+    setNewResource('');
+  };
+  const addPermissionReady = newAction !== '' && RESOURCE_PATTERN.test(newResource.trim())
+    && (ROLE_ACTIONS[newAction] ?? []).some((prefix) => newResource.trim().startsWith(`${prefix}:`))
+    && !draft.permissions.some((p) => p.action === newAction && p.resource === newResource.trim());
+  const removePerson = (id: string) =>
+    patch({ people: draft.people.filter((person) => person.id !== id) });
+  const removeAgent = (assignee: RoleAssignee) => {
+    if (!initialAgentIds.has(assignee.id)) {
+      // Vừa thêm trong phiên sửa này: gỡ thẳng, chưa từng lưu nên không cần role đích.
+      patch({ agents: draft.agents.filter((agent) => agent.id !== assignee.id) });
+      setMoves((current) => { const { [assignee.id]: _drop, ...rest } = current; return rest; });
+      return;
+    }
+    setMoving(assignee);
+    setMoveTo('');
+  };
+  const confirmMove = () => {
+    if (moving === null || moveTo === '') return;
+    patch({ agents: draft.agents.filter((agent) => agent.id !== moving.id) });
+    setMoves((current) => ({ ...current, [moving.id]: moveTo }));
+    setMoving(null);
+    setMoveTo('');
+  };
   const input = 'h-[var(--control-height)] px-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-xs w-full';
+  const actionOptions: DropdownOption<string>[] = Object.keys(ROLE_ACTIONS).map((value) => ({
+    value, label: `${t(actionLabelKey(value))} (${value})`,
+  }));
+  const newPrefixes = newAction === '' ? [] : ROLE_ACTIONS[newAction] ?? [];
   return (
     <Modal isOpen onClose={onClose} size="lg"
       title={creating ? t('admin.roles.formTitleCreate') : t('admin.roles.formTitleEdit', { role: draft.roleId })}
@@ -690,27 +792,83 @@ function RoleFormModal({ devUser, creating, initial, roleOptions, templateVersio
         </div>
         <fieldset className="space-y-2">
           <legend className="text-sm font-semibold">{t('admin.roles.permissions')}</legend>
-          {draft.permissions.map((permission, index) => (
-            <div key={index} className="flex flex-wrap items-center gap-2">
-              <Dropdown<string> options={actionOptions} value={permission.action} showCheckmark width="auto"
-                aria-label={`${t('admin.roles.action')} ${index + 1}`}
-                onChange={(action) => patch({ permissions: draft.permissions.map((item, i) => i === index ? { ...item, action: action as RoleAction } : item) })} />
-              <input className={`${input} mono min-w-[220px] flex-1`} value={permission.resource} aria-label={`${t('admin.roles.resource')} ${index + 1}`}
-                placeholder="agent:… / role:… / corpus:… / tool:… / org:…"
-                onChange={(event) => patch({ permissions: draft.permissions.map((item, i) => i === index ? { ...item, resource: event.target.value.trim() } : item) })} />
-              {(ROLE_ACTIONS[permission.action] ?? []).length > 0 && (
-                <span className="text-[10px] text-[var(--muted-foreground)]">
-                  {t('admin.roles.resourceHint', { prefixes: ROLE_ACTIONS[permission.action].join(', ') })}
+          <ul className="space-y-1" aria-label={t('admin.roles.permissions')}>
+            {draft.permissions.map((permission, index) => (
+              <li key={`${permission.action}:${permission.resource}:${index}`}
+                className="flex items-center gap-2 rounded border border-[var(--border)] px-2 py-1.5">
+                <span className="min-w-0 flex-1 truncate" title={permissionTitle(permission, agentNames, t)}>
+                  <span className="font-semibold">{t(actionLabelKey(permission.action))}</span>
+                  <span className="text-[var(--muted-foreground)]"> — </span>
+                  <span className="mono">{resourceLabel(permission.resource, agentNames, t)}</span>
                 </span>
-              )}
-              <button type="button" className="btn ghost" aria-label={`${t('admin.roles.removePermission')} ${index + 1}`}
-                onClick={() => patch({ permissions: draft.permissions.filter((_, i) => i !== index) })}>✕</button>
+                <button type="button" className="btn ghost" aria-label={`${t('admin.roles.removePermission')} ${index + 1}`}
+                  onClick={() => patch({ permissions: draft.permissions.filter((_, i) => i !== index) })}>✕</button>
+              </li>
+            ))}
+            {draft.permissions.length === 0 && (
+              <li className="text-[11px] text-[var(--muted-foreground)]">{t('admin.roles.noPermission')}</li>
+            )}
+          </ul>
+          <div className="space-y-1 rounded border border-dashed border-[var(--border)] p-2">
+            <p className="text-[11px] font-semibold text-[var(--muted-foreground)]">{t('admin.roles.addPermission')}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Dropdown<string> options={actionOptions} value={newAction} showCheckmark width="auto"
+                aria-label={t('admin.roles.action')} onChange={(action) => { setNewAction(action as RoleAction); setNewResource(''); }} />
+              <input className={`${input} mono min-w-[220px] flex-1`} value={newResource}
+                aria-label={t('admin.roles.resource')} placeholder={newPrefixes.map((prefix) => `${prefix}:…`).join(' / ')}
+                onChange={(event) => setNewResource(event.target.value)} />
+              <button type="button" className="btn" disabled={!addPermissionReady} onClick={addPermission}>
+                {t('admin.roles.add')}
+              </button>
             </div>
-          ))}
-          <button type="button" className="btn ghost"
-            onClick={() => patch({ permissions: [...draft.permissions, { action: 'agent.read', resource: `agent:` }] })}>
-            + {t('admin.roles.addPermission')}
-          </button>
+            {newAction !== '' && (
+              <p className="text-[11px] text-[var(--muted-foreground)]" title={t(actionHelpKey(newAction))}>
+                {t(actionHelpKey(newAction))}
+              </p>
+            )}
+          </div>
+        </fieldset>
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-semibold">{t('admin.roles.assignPeople')}</legend>
+          <AssigneeChips assignees={draft.people} emptyText={t('admin.roles.noPerson')}
+            removeLabel={t('admin.roles.removePerson')} onRemove={(person) => removePerson(person.id)} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Dropdown<string> options={personOptions} value={newPerson} showCheckmark width="auto"
+              aria-label={t('admin.roles.assignPersonSelect')} onChange={setNewPerson} />
+            <button type="button" className="btn" disabled={newPerson === ''}
+              onClick={() => { const person = (view.available_people ?? []).find((item) => item.id === newPerson); if (person) { patch({ people: [...draft.people, person] }); setNewPerson(''); } }}>
+              {t('admin.roles.add')}
+            </button>
+          </div>
+          <p className="text-[10px] text-[var(--muted-foreground)]">{t('admin.roles.assignPeopleHint')}</p>
+        </fieldset>
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-semibold">{t('admin.roles.assignAgents')}</legend>
+          <AssigneeChips assignees={draft.agents} emptyText={t('admin.roles.noAgent')}
+            removeLabel={t('admin.roles.removeAgent')} onRemove={removeAgent} />
+          {moving && (
+            <div className="flex flex-wrap items-center gap-2 rounded border border-[var(--amber)] p-2" role="group"
+              aria-label={t('admin.roles.moveTitle', { agent: moving.display_name })}>
+              <span>{t('admin.roles.moveTitle', { agent: moving.display_name })}</span>
+              <Dropdown<string> options={roleOptions} value={moveTo} showCheckmark width="auto"
+                aria-label={t('admin.roles.moveTargetLabel')} onChange={setMoveTo} />
+              <button type="button" className="btn" disabled={moveTo === ''} onClick={confirmMove}>
+                {t('admin.roles.moveConfirm')}
+              </button>
+              <button type="button" className="btn ghost" onClick={() => { setMoving(null); setMoveTo(''); }}>
+                {t('admin.roles.cancel')}
+              </button>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <Dropdown<string> options={agentOptions} value={newAgent} showCheckmark width="auto"
+              aria-label={t('admin.roles.assignAgentSelect')} onChange={setNewAgent} />
+            <button type="button" className="btn" disabled={newAgent === ''}
+              onClick={() => { const agent = (view.available_agents ?? []).find((item) => item.id === newAgent); if (agent) { patch({ agents: [...draft.agents, agent] }); setNewAgent(''); } }}>
+              {t('admin.roles.add')}
+            </button>
+          </div>
+          <p className="text-[10px] text-[var(--muted-foreground)]">{t('admin.roles.assignAgentsHint')}</p>
         </fieldset>
         {issues.length > 0 && (
           <ul className="space-y-0.5 text-[11px] text-[var(--amber)]" role="note">
@@ -720,6 +878,29 @@ function RoleFormModal({ devUser, creating, initial, roleOptions, templateVersio
         {error && <ApiErrorBanner error={error} />}
       </div>
     </Modal>
+  );
+}
+
+/** Chip người/agent: tên hiển thị, hover ra ID; nút ✕ gỡ chỉ ở chỗ cho sửa (bảng chỉ đọc không có). */
+function AssigneeChips({ assignees, emptyText, removeLabel, onRemove }: {
+  assignees: RoleAssignee[];
+  emptyText: string;
+  removeLabel: string;
+  onRemove?: (assignee: RoleAssignee) => void;
+}) {
+  if (assignees.length === 0) return <p className="text-[11px] text-[var(--muted-foreground)]">{emptyText}</p>;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {assignees.map((assignee) => (
+        <span key={assignee.id} className="badge" title={assignee.id}>
+          {assignee.display_name}
+          {onRemove && (
+            <button type="button" className="ml-1" aria-label={`${removeLabel} ${assignee.display_name}`}
+              onClick={() => onRemove(assignee)}>✕</button>
+          )}
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -767,9 +948,6 @@ function RolesTab({ devUser }: AdminViewProps) {
   if (roles.loading || !roles.data) return <ApiLoading label={t('admin.loading')} />;
   const view = roles.data;
   const roleList = view.roles ?? [];
-  const roleOptions: DropdownOption<string>[] = roleList.map((role) => ({
-    value: role.role_id, label: `${role.title} · ${role.role_id}`,
-  }));
   const onSaved = (version: number) => {
     setEditing(null);
     setDeleting(null);
@@ -785,7 +963,7 @@ function RolesTab({ devUser }: AdminViewProps) {
         </p>
         {view.can_manage && (
           <button type="button" className="btn primary"
-            onClick={() => setEditing({ creating: true, draft: { roleId: '', title: '', responsibilities: '', reportsTo: null, permissions: [] } })}>
+            onClick={() => setEditing({ creating: true, draft: emptyDraft() })}>
             + {t('admin.roles.create')}
           </button>
         )}
@@ -795,7 +973,8 @@ function RolesTab({ devUser }: AdminViewProps) {
       )}
       <Table label={t('admin.roles.title')} empty={roleList.length === 0} headers={[
         t('admin.roles.columns.role'), t('admin.roles.columns.title'), t('admin.roles.columns.reportsTo'),
-        t('admin.roles.columns.permissions'), ...(view.can_manage ? [t('admin.roles.columns.actions')] : []),
+        t('admin.roles.columns.people'), t('admin.roles.columns.agents'),
+        ...(view.can_manage ? [t('admin.roles.columns.actions')] : []),
       ]}>
         {roleList.map((role) => (
           <Row key={role.role_id}>
@@ -806,11 +985,12 @@ function RolesTab({ devUser }: AdminViewProps) {
             </td>
             <td className={TD}>{role.reports_to ? <Mono value={role.reports_to} /> : '—'}</td>
             <td className={TD}>
-              <span className="flex flex-wrap gap-1">
-                {(role.permissions ?? []).map((permission, index) => (
-                  <span key={`${permission.action}:${permission.resource}:${index}`} className="badge mono">{permission.action} → {permission.resource}</span>
-                ))}
-              </span>
+              <AssigneeChips assignees={role.people ?? []} emptyText="—"
+                removeLabel={t('admin.roles.removePerson')} />
+            </td>
+            <td className={TD}>
+              <AssigneeChips assignees={role.agents ?? []} emptyText="—"
+                removeLabel={t('admin.roles.removeAgent')} />
             </td>
             {view.can_manage && (
               <td className={TD}>
@@ -828,9 +1008,8 @@ function RolesTab({ devUser }: AdminViewProps) {
         ))}
       </Table>
       {editing && (
-        <RoleFormModal devUser={devUser} creating={editing.creating} initial={editing.draft}
-          roleOptions={roleOptions} templateVersion={view.template_version}
-          onClose={() => setEditing(null)} onSaved={onSaved} />
+        <RoleFormModal devUser={devUser} creating={editing.creating} initial={editing.draft} view={view}
+          templateVersion={view.template_version} onClose={() => setEditing(null)} onSaved={onSaved} />
       )}
       {deleting && (
         <RoleDeleteDialog devUser={devUser} role={deleting} templateVersion={view.template_version}
