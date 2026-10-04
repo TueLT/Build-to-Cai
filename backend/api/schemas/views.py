@@ -383,7 +383,7 @@ class RequestView(ContractModel):
     approval_mode: Literal["auto", "plan_first"] | None = None
     # Spec 055 §7: lượt đang chờ tóm tắt hội thoại (vượt ngưỡng cứng, chưa có run); web hiện "Đang tóm tắt hội thoại…".
     summarizing: bool = False
-    # Hỏi tiếp trong việc đã xong của agent (migration 0051): assignment (= `thread_id`) mà request này tiếp nối; None = tin
+    # Hỏi tiếp trong việc đã xong của agent (migration 0052): assignment (= `thread_id`) mà request này tiếp nối; None = tin
     # thường.
     follow_up_assignment_id: OpaqueId | None = None
 

@@ -63,7 +63,7 @@ vào history của agent gốc. Chi tiết:
   xong gần nhất của cùng agent đích trong hội thoại; API trao đổi trả field này, trạng thái `waiting_parent` (holder
   `parent_answer`) và mục `ask_parent`/`answer_child`.
 - **Hỏi tiếp trong việc đã xong (thread của web):** `POST /conversations/{id}/messages` nhận `follow_up_assignment_id`
-  (migration 0051, `turn_requests.follow_up_assignment_id`). Kiểm (`PlatformServices._checked_follow_up`): việc thuộc hội
+  (migration 0052, `turn_requests.follow_up_assignment_id`). Kiểm (`PlatformServices._checked_follow_up`): việc thuộc hội
   thoại (404 `follow_up_not_found`), giao cho agent và đúng `target_agent_id` (422 `follow_up_agent_mismatch`), đã xong —
   assignment `completed` hoặc run con succeeded/failed/cancelled (409 `follow_up_not_finished`), người gửi đọc được việc
   (`conversation.read` có audit; kết quả "xem riêng" của người khác → 403 `follow_up_not_readable`). Request mới là request

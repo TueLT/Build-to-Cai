@@ -146,7 +146,7 @@ class TurnQueue:
 
         `attachment_refs` (Spec 026): file của chính hội thoại đính kèm tin nhắn (service đã kiểm). `addressed_to`
         (Spec 055 §4): ref được @ (service đã kiểm). `follow_up_assignment_id`: việc đã xong của agent mà tin này hỏi tiếp
-        (service đã kiểm; migration 0051)."""
+        (service đã kiểm; migration 0052)."""
         with self._engine.begin() as conn:
             # Khóa conversation trước khi kiểm key để hai request trùng key đồng thời không cùng lọt qua.
             locked = conn.execute(
