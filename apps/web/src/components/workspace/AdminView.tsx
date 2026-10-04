@@ -2,27 +2,34 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ApiError,
+  createAdminRole,
+  deleteAdminRole,
   getAdminConnectors,
   getAdminOverview,
+  getAdminRoles,
   getAdminTemplateDiff,
   listAdminApprovals,
   listAdminAudit,
   listAdminRequests,
   listAdminRuns,
   listAdminTemplateVersions,
+  updateAdminRole,
   type AdminQuery,
+  type RoleAction,
+  type RoleView,
   type RunStatus,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { useDirectory } from '../../api/useDirectory';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
+import { Modal } from '../common/Modal';
 import { TabPanel } from '../common/TabPanel';
 import { RUN_STATUS_TONE, STATUS_TONE_BADGE_CLASS } from './apiLabels';
 import { RefName } from './identityDisplay';
 
-type Tab = 'overview' | 'runs' | 'approvals' | 'connectors' | 'audit' | 'template';
-const TABS: Tab[] = ['overview', 'runs', 'approvals', 'connectors', 'audit', 'template'];
+type Tab = 'overview' | 'runs' | 'approvals' | 'connectors' | 'roles' | 'audit' | 'template';
+const TABS: Tab[] = ['overview', 'runs', 'approvals', 'connectors', 'roles', 'audit', 'template'];
 type Range = 'all' | 'h1' | 'h24' | 'd7';
 const RANGE_MS: Record<Exclude<Range, 'all'>, number> = { h1: 3_600_000, h24: 86_400_000, d7: 604_800_000 };
 const RUN_STATUSES: RunStatus[] = ['queued', 'running', 'waiting_children', 'waiting_human', 'waiting_parent', 'succeeded', 'failed', 'cancelled'];
@@ -560,7 +567,281 @@ function TemplateTab({ devUser }: AdminViewProps) {
   );
 }
 
-/** Trang Quản trị (Spec 013): sáu tab chỉ đọc cho người có `admin.view` trên org của mình. */
+// --- Role & quyền (Spec 056) ---
+
+type RolePermissionDraft = { action: RoleAction; resource: string };
+
+interface RoleDraft {
+  roleId: string;
+  title: string;
+  responsibilities: string;
+  reportsTo: string | null;
+  permissions: RolePermissionDraft[];
+}
+
+/** Action khai được theo role, kèm tiền tố resource hợp lệ (ảnh của `template.validate`; server vẫn kiểm lại). */
+const ROLE_ACTIONS: Record<string, string[]> = {
+  'agent.execute': ['agent'], 'agent.read': ['agent'], 'agent.configure': ['agent'],
+  'task.read': ['agent'], 'memory.read': ['agent'], 'memory.write': ['agent'],
+  'task.create': ['role'], 'notification.create': ['role'],
+  'knowledge.retrieve': ['corpus'], 'source.read': ['corpus', 'tool'],
+  'admin.view': ['org'], 'agent.create': ['org'], 'connector.manage': ['org'], 'role.manage': ['org'],
+};
+const RESOURCE_PATTERN = /^(self|(agent|corpus|role|tool|org):[a-z0-9][a-z0-9_-]{0,62})$/;
+const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+function draftOf(role: RoleView): RoleDraft {
+  return {
+    roleId: role.role_id, title: role.title, responsibilities: role.responsibilities ?? '',
+    reportsTo: role.reports_to ?? null,
+    permissions: (role.permissions ?? []).map((p) => ({ action: p.action, resource: p.resource })),
+  };
+}
+
+function draftIssues(draft: RoleDraft, creating: boolean): string[] {
+  const { t } = useTranslation();
+  const issues: string[] = [];
+  if (!draft.title.trim()) issues.push(t('admin.roles.titleRequired'));
+  if (creating && !SLUG_PATTERN.test(draft.roleId)) issues.push(t('admin.roles.roleIdHint'));
+  for (const permission of draft.permissions) {
+    if (!ROLE_ACTIONS[permission.action] || !RESOURCE_PATTERN.test(permission.resource)) {
+      issues.push(t('admin.roles.resourceInvalid'));
+      break;
+    }
+  }
+  return issues;
+}
+
+function toRoleApiError(cause: unknown): ApiError {
+  return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
+}
+
+/** Form tạo/sửa role: quyền expire về server (validate Template + tạo version mới), FE chỉ chặn lỗi hiển nhiên. */
+function RoleFormModal({ devUser, creating, initial, roleOptions, templateVersion, onClose, onSaved }: {
+  devUser: string;
+  creating: boolean;
+  initial: RoleDraft;
+  roleOptions: DropdownOption<string>[];
+  templateVersion: number;
+  onClose: () => void;
+  onSaved: (version: number) => void;
+}) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState<RoleDraft>(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const issues = draftIssues(draft, creating);
+  const patch = (changes: Partial<RoleDraft>) => setDraft((current) => ({ ...current, ...changes }));
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    const command = {
+      title: draft.title.trim(), responsibilities: draft.responsibilities,
+      reports_to: draft.reportsTo || null, permissions: draft.permissions,
+      expected_template_version: templateVersion,
+    };
+    try {
+      const receipt = creating
+        ? await createAdminRole({ role_id: draft.roleId, ...command }, { devUser })
+        : await updateAdminRole(draft.roleId, command, { devUser });
+      onSaved(receipt.template_version);
+    } catch (cause) {
+      setError(toRoleApiError(cause));
+      setBusy(false);
+    }
+  };
+  const actionOptions: DropdownOption<string>[] = Object.keys(ROLE_ACTIONS).map((value) => ({ value, label: value }));
+  const input = 'h-[var(--control-height)] px-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-xs w-full';
+  return (
+    <Modal isOpen onClose={onClose} size="lg"
+      title={creating ? t('admin.roles.formTitleCreate') : t('admin.roles.formTitleEdit', { role: draft.roleId })}
+      footer={(
+        <>
+          <button type="button" className="btn" onClick={onClose}>{t('admin.roles.cancel')}</button>
+          <button type="button" className="btn primary" disabled={busy || issues.length > 0}
+            onClick={() => void save()}>{busy ? t('admin.roles.saving') : t('admin.roles.save')}</button>
+        </>
+      )}>
+      <div className="space-y-3 text-xs">
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1" htmlFor="cai-role-id">
+              {t('admin.roles.roleId')}
+              <input id="cai-role-id" className={`${input} mono`} value={draft.roleId} disabled={!creating}
+                onChange={(event) => patch({ roleId: event.target.value.trim() })} />
+            </label>
+            <span className="text-[10px] text-[var(--muted-foreground)]">{t('admin.roles.roleIdHint')}</span>
+          </div>
+          <label className="flex flex-col gap-1">
+            {t('admin.roles.fieldTitle')}
+            <input className={input} value={draft.title} onChange={(event) => patch({ title: event.target.value })} />
+          </label>
+          <label className="flex flex-col gap-1">
+            {t('admin.roles.reportsTo')}
+            <Dropdown<string> options={[{ value: '', label: t('admin.roles.reportsToNone') }, ...roleOptions]}
+              value={draft.reportsTo ?? ''} onChange={(value) => patch({ reportsTo: value || null })}
+              showCheckmark aria-label={t('admin.roles.reportsTo')} />
+          </label>
+          <label className="flex flex-col gap-1 md:col-span-2">
+            {t('admin.roles.responsibilities')}
+            <textarea className={`${input} h-16 resize-y`} value={draft.responsibilities}
+              onChange={(event) => patch({ responsibilities: event.target.value })} />
+          </label>
+        </div>
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-semibold">{t('admin.roles.permissions')}</legend>
+          {draft.permissions.map((permission, index) => (
+            <div key={index} className="flex flex-wrap items-center gap-2">
+              <Dropdown<string> options={actionOptions} value={permission.action} showCheckmark width="auto"
+                aria-label={`${t('admin.roles.action')} ${index + 1}`}
+                onChange={(action) => patch({ permissions: draft.permissions.map((item, i) => i === index ? { ...item, action: action as RoleAction } : item) })} />
+              <input className={`${input} mono min-w-[220px] flex-1`} value={permission.resource} aria-label={`${t('admin.roles.resource')} ${index + 1}`}
+                placeholder="agent:… / role:… / corpus:… / tool:… / org:…"
+                onChange={(event) => patch({ permissions: draft.permissions.map((item, i) => i === index ? { ...item, resource: event.target.value.trim() } : item) })} />
+              {(ROLE_ACTIONS[permission.action] ?? []).length > 0 && (
+                <span className="text-[10px] text-[var(--muted-foreground)]">
+                  {t('admin.roles.resourceHint', { prefixes: ROLE_ACTIONS[permission.action].join(', ') })}
+                </span>
+              )}
+              <button type="button" className="btn ghost" aria-label={`${t('admin.roles.removePermission')} ${index + 1}`}
+                onClick={() => patch({ permissions: draft.permissions.filter((_, i) => i !== index) })}>✕</button>
+            </div>
+          ))}
+          <button type="button" className="btn ghost"
+            onClick={() => patch({ permissions: [...draft.permissions, { action: 'agent.read', resource: `agent:` }] })}>
+            + {t('admin.roles.addPermission')}
+          </button>
+        </fieldset>
+        {issues.length > 0 && (
+          <ul className="space-y-0.5 text-[11px] text-[var(--amber)]" role="note">
+            {issues.map((issue) => <li key={issue}>{issue}</li>)}
+          </ul>
+        )}
+        {error && <ApiErrorBanner error={error} />}
+      </div>
+    </Modal>
+  );
+}
+
+function RoleDeleteDialog({ devUser, role, templateVersion, onClose, onDeleted }: {
+  devUser: string; role: RoleView; templateVersion: number; onClose: () => void; onDeleted: (version: number) => void;
+}) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const receipt = await deleteAdminRole(role.role_id, templateVersion, { devUser });
+      onDeleted(receipt.template_version);
+    } catch (cause) {
+      setError(toRoleApiError(cause));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal isOpen onClose={onClose} size="sm"
+      title={t('admin.roles.deleteTitle', { role: role.role_id })}
+      footer={(
+        <>
+          <button type="button" className="btn" onClick={onClose}>{t('admin.roles.cancel')}</button>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void remove()}>
+            {busy ? t('admin.roles.saving') : t('admin.roles.deleteConfirm')}
+          </button>
+        </>
+      )}>
+      <p className="text-sm">{t('admin.roles.deleteBody')}</p>
+      {error && <div className="mt-2"><ApiErrorBanner error={error} /></div>}
+    </Modal>
+  );
+}
+
+function RolesTab({ devUser }: AdminViewProps) {
+  const { t } = useTranslation();
+  const roles = useApiResource((signal) => getAdminRoles({ devUser, signal }), [devUser], undefined, `admin:roles:${devUser}`);
+  const [editing, setEditing] = useState<{ creating: boolean; draft: RoleDraft } | null>(null);
+  const [deleting, setDeleting] = useState<RoleView | null>(null);
+  const [savedVersion, setSavedVersion] = useState<number | null>(null);
+  if (roles.error) return <ApiErrorBanner error={roles.error} onRetry={roles.reload} />;
+  if (roles.loading || !roles.data) return <ApiLoading label={t('admin.loading')} />;
+  const view = roles.data;
+  const roleList = view.roles ?? [];
+  const roleOptions: DropdownOption<string>[] = roleList.map((role) => ({
+    value: role.role_id, label: `${role.title} · ${role.role_id}`,
+  }));
+  const onSaved = (version: number) => {
+    setEditing(null);
+    setDeleting(null);
+    setSavedVersion(version);
+    roles.reload();
+  };
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-[var(--muted-foreground)]">{t('admin.roles.note')}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-[var(--muted-foreground)]">
+          {view.can_manage ? t('admin.roles.manageOn') : t('admin.roles.manageOff')}
+        </p>
+        {view.can_manage && (
+          <button type="button" className="btn primary"
+            onClick={() => setEditing({ creating: true, draft: { roleId: '', title: '', responsibilities: '', reportsTo: null, permissions: [] } })}>
+            + {t('admin.roles.create')}
+          </button>
+        )}
+      </div>
+      {savedVersion !== null && (
+        <p className="text-xs text-[var(--green)]" role="status">{t('admin.roles.saved', { version: savedVersion })}</p>
+      )}
+      <Table label={t('admin.roles.title')} empty={roleList.length === 0} headers={[
+        t('admin.roles.columns.role'), t('admin.roles.columns.title'), t('admin.roles.columns.reportsTo'),
+        t('admin.roles.columns.permissions'), ...(view.can_manage ? [t('admin.roles.columns.actions')] : []),
+      ]}>
+        {roleList.map((role) => (
+          <Row key={role.role_id}>
+            <td className={TD}><Mono value={role.role_id} /></td>
+            <td className={TD}>
+              {role.title}
+              {role.responsibilities && <div className="text-[10px] text-[var(--muted-foreground)]">{role.responsibilities}</div>}
+            </td>
+            <td className={TD}>{role.reports_to ? <Mono value={role.reports_to} /> : '—'}</td>
+            <td className={TD}>
+              <span className="flex flex-wrap gap-1">
+                {(role.permissions ?? []).map((permission, index) => (
+                  <span key={`${permission.action}:${permission.resource}:${index}`} className="badge mono">{permission.action} → {permission.resource}</span>
+                ))}
+              </span>
+            </td>
+            {view.can_manage && (
+              <td className={TD}>
+                <span className="flex gap-1.5">
+                  <button type="button" className="btn ghost" onClick={() => setEditing({ creating: false, draft: draftOf(role) })}>
+                    {t('admin.roles.edit')}
+                  </button>
+                  <button type="button" className="btn ghost" onClick={() => setDeleting(role)}>
+                    {t('admin.roles.delete')}
+                  </button>
+                </span>
+              </td>
+            )}
+          </Row>
+        ))}
+      </Table>
+      {editing && (
+        <RoleFormModal devUser={devUser} creating={editing.creating} initial={editing.draft}
+          roleOptions={roleOptions} templateVersion={view.template_version}
+          onClose={() => setEditing(null)} onSaved={onSaved} />
+      )}
+      {deleting && (
+        <RoleDeleteDialog devUser={devUser} role={deleting} templateVersion={view.template_version}
+          onClose={() => setDeleting(null)} onDeleted={onSaved} />
+      )}
+    </div>
+  );
+}
+
+/** Trang Quản trị (Spec 013, Spec 056): chỉ đọc cho người có `admin.view`; tab Role & quyền cho sửa
+ * role khi có `role.manage` (mỗi lần lưu tạo Template version mới). */
 export const AdminView: React.FC<AdminViewProps> = ({ devUser }) => {
   const { t } = useTranslation();
   const [tab, setTab] = useState<Tab>('overview');
@@ -581,6 +862,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser }) => {
       <TabPanel active={tab === 'runs'}><RunsTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'approvals'}><ApprovalsTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'connectors'}><ConnectorsTab devUser={devUser} /></TabPanel>
+      <TabPanel active={tab === 'roles'}><RolesTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'audit'}><AuditTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'template'}><TemplateTab devUser={devUser} /></TabPanel>
     </section>

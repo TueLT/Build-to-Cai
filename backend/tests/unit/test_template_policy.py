@@ -241,7 +241,7 @@ def test_template_agents_map_to_runtime_config_and_snapshot_pins_version():
         tool_ids=("read_metrics",), skill_ids=("stock-review",), config_revision=2, reports_to_agent_id=ORCH,
         corpus_ids=())
     assert agents[ORCH].delegate_agent_ids == (ANALYST, READER) and agents[READER].corpus_ids == ("stock-policy",)
-    assert registry.tool_catalog == ["read_metrics"]
+    assert registry.tool_catalog == ["read_metrics", "memory"]
 
     snapshot = RuntimeSnapshot.capture(registry, max_output_tokens=100, model_timeout_seconds=5)
     assert snapshot.template == pin

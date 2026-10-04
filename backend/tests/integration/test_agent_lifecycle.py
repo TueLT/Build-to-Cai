@@ -74,7 +74,7 @@ def test_only_role_with_agent_create_sees_options_limited_to_what_it_holds(sampl
     data = options.json()
     assert data["template_version"] == current_version(engine)
     assert data["supervisor_roles"] == ["ops-manager"] and data["default_model_ref"] == "model-specialist"
-    assert [t["tool_id"] for t in data["tool_options"]] == ["read_metrics"]
+    assert [t["tool_id"] for t in data["tool_options"]] == ["read_metrics", "memory"]
     assert [c["corpus_id"] for c in data["corpus_options"]] == ["stock-policy"]
     assert {d["agent_id"] for d in data["delegate_options"]} == {ORCH, ANALYST, READER}
     assert [e["effect_type"] for e in data["effect_options"]] == ["assign_task"]

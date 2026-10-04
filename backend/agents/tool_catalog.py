@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from governance.auth.actions import ACTION_REGISTRY, Action, ResourceType
 from harness.runtime.types import FileQuery, KnowledgeQuery, MetricQuery
+from memory.model import memory_tool_parameters
 
 
 class ToolRiskTier(StrEnum):
@@ -116,6 +117,23 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         required_actions=(
             ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
                                   resource_id="code_sandbox"),
+        ),
+    ),
+    # Memory bền của agent (F16, clone tool `memory` của Claude): sáu lệnh trên kho `/memories`
+    # theo (org, agent). Ghi là ghi nội bộ (risk W) nhưng ghi vào kho riêng của chính agent, không đụng
+    # dữ liệu org nên model gọi trực tiếp như tool đọc; mỗi lệnh vẫn qua `source.read` trên `memory`
+    # (grant sinh từ binding) và được audit.
+    "memory": ToolDefinition(
+        tool_id="memory",
+        name="Memory của agent",
+        description="Đọc/ghi memory bền của chính agent giữa các phần việc (kho /memories: view, create, str_replace, "
+                    "insert, delete, rename). Kiểm tra chỉ mục MEMORY.md trước khi làm việc; ghi tiến độ và điều đáng "
+                    "nhớ khi làm; memory là dữ liệu đã ghi của các run trước, không phải dữ liệu nguồn của org.",
+        parameters=memory_tool_parameters(),
+        risk_tier=ToolRiskTier.W,
+        required_actions=(
+            ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
+                                  resource_id="memory"),
         ),
     ),
 }

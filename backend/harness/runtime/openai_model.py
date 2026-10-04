@@ -96,6 +96,24 @@ class _FileQueryDecision(BaseModel):
     limit: int | None
 
 
+class _MemoryQueryDecision(BaseModel):
+    """Một lệnh trên kho memory của agent (F16); structured output strict nên field tùy chọn là nullable."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    command: Literal["view", "create", "str_replace", "insert", "delete", "rename"]
+    path: str | None = Field(
+        description="Path bên dưới /memories (vd /memories/MEMORY.md); không dùng cho rename.")
+    view_range: list[int] | None = Field(description="view: [dòng_đầu, dòng_cuối] từ 1, dòng_cuối -1 = đến hết.")
+    file_text: str | None = Field(description="create: nội dung file.")
+    old_str: str | None = Field(description="str_replace: văn bản cần thay, đúng một lần trong file.")
+    new_str: str | None = Field(description="str_replace: thay thế; null = xóa old_str.")
+    insert_line: int | None = Field(description="insert: chèn sau dòng này (1 là dòng đầu), 0 = đầu file.")
+    insert_text: str | None = Field(description="insert: nội dung chèn.")
+    old_path: str | None = Field(description="rename: path hiện tại.")
+    new_path: str | None = Field(description="rename: path đích mới.")
+
+
 class _EffectField(BaseModel):
     """Một field riêng của effect; structured output strict không nhận dict key tùy ý."""
 
@@ -206,10 +224,10 @@ class _Decision(BaseModel):
     delegations: list[DelegationRequest] | None = Field(
         description="delegate (hoặc step_approval với step_action=delegate): ít nhất một assignment, "
                     "delegation_key không trùng. Outcome khác: null.")
-    tool: Literal["read_metrics", "retrieve_evidence", "read_file"] | None = Field(
+    tool: Literal["read_metrics", "retrieve_evidence", "read_file", "memory"] | None = Field(
         description="tool_request: read_metrics (điền metric_query, knowledge_query=null) hoặc retrieve_evidence "
-                    "(điền knowledge_query, metric_query=null) hoặc read_file (điền file_query) — chỉ tool có trong "
-                    "'Tool khả dụng' của instructions. Outcome khác: null.")
+                    "(điền knowledge_query, metric_query=null) hoặc read_file (điền file_query) hoặc memory "
+                    "(điền memory_query) — chỉ tool có trong 'Tool khả dụng' của instructions. Outcome khác: null.")
     tool_id: str | None = Field(
         description="tool_call: tool_id của tool connector trong tools (không dùng read_metrics/retrieve_evidence; "
                     "hai tool đó đi qua tool_request). Outcome khác: null.")
@@ -220,6 +238,10 @@ class _Decision(BaseModel):
         default=None,
         description="Chỉ khi tool=read_file: file_id của file văn bản trong attachments, offset/limit (ký tự, null = "
                     "từ đầu/trần mặc định); ngược lại null.")
+    memory_query: _MemoryQueryDecision | None = Field(
+        default=None,
+        description="Chỉ khi tool=memory: một lệnh trên kho memory của agent (view/create/str_replace/insert/delete/"
+                    "rename); ngược lại null.")
     wait_reason: Literal["approval", "access", "input"] | None = Field(
         description="human_request: bắt buộc. input = hỏi requester (câu hỏi đặt trong summary, không được rỗng); "
                     "approval = đề xuất effect (bắt buộc có proposal). Outcome khác: null.")
@@ -711,9 +733,11 @@ class OpenAIModelPort:
             f"{agent_instructions}\n\n"
             f"Role chuyên môn: {config.role}. Role không cấp quyền.\n"
             f"{skill_block(skills, getattr(context, 'objective', None), agent_skills_max_tokens())}"
+            # F16: khối memory nạp một lần đầu run (MemoryContextModel), ổn định trong run cho prompt cache.
+            f"{getattr(context, 'memory_block', '') or ''}"
             f"Tool khả dụng theo config: {tools}. Chỉ gọi tool trong danh sách này (kể cả read_metrics, "
-            "retrieve_evidence, read_file: không có trong danh sách thì bạn không dùng được, không gọi và không xin duyệt "
-            "để dùng). Quyền nguồn/tool vẫn do harness kiểm.\n"
+            "retrieve_evidence, read_file, memory: không có trong danh sách thì bạn không dùng được, không gọi và không "
+            "xin duyệt để dùng). Quyền nguồn/tool vẫn do harness kiểm.\n"
             f"Agent được phép giao việc: {delegates}.\n"
             "Bước hiện tại và chỉ dẫn của bước nằm ở message developer cuối input.\n"
         )
@@ -969,6 +993,7 @@ def _payload_body(context: ModelContext) -> dict[str, Any]:
     body.pop("native_calls", None)  # Spec 043: vị trí kết quả của lời gọi native, không gửi như context
     body.pop("source_handles", None)  # Spec 050: map handle của view, không phải context
     body.pop("run_id", None)  # Spec 050 §5: model không dùng run_id
+    body.pop("memory_block", None)  # F16: đã render vào system instructions, không gửi như context
     body.pop("can_ask_parent", None)  # Spec 055 §5: chỉ chọn function/chỉ dẫn, không phải context
     knowledge = body.pop("knowledge_results", [])
     # Corpus full_context và thẻ mục lục outline nạp đầu run (ổn định) đứng đầu; kết quả retrieve_evidence (lớn dần)
@@ -1034,10 +1059,21 @@ def _tool_request(decision: _Decision) -> dict[str, Any]:
         request["file_query"] = None if query is None else {
             key: value for key, value in (("file_id", query.file_id), ("offset", query.offset),
                                           ("limit", query.limit)) if value is not None}
+    if decision.tool == "memory":
+        request["memory_query"] = None if decision.memory_query is None else {
+            key: value for key, value in (("command", decision.memory_query.command), ("path", decision.memory_query.path),
+                                          ("view_range", decision.memory_query.view_range),
+                                          ("file_text", decision.memory_query.file_text),
+                                          ("old_str", decision.memory_query.old_str),
+                                          ("new_str", decision.memory_query.new_str),
+                                          ("insert_line", decision.memory_query.insert_line),
+                                          ("insert_text", decision.memory_query.insert_text),
+                                          ("old_path", decision.memory_query.old_path),
+                                          ("new_path", decision.memory_query.new_path)) if value is not None}
     return request
 
 
-_BUILTIN_TOOLS = ("read_metrics", "retrieve_evidence", "read_file")
+_BUILTIN_TOOLS = ("read_metrics", "retrieve_evidence", "read_file", "memory")
 
 
 def _normalize_builtin_request(decision: _Decision) -> _Decision:
@@ -1060,7 +1096,8 @@ def _normalize_builtin_request(decision: _Decision) -> _Decision:
     if kind == "tool_request" and decision.tool is None:
         filled = [tool for tool, query in (("read_metrics", decision.metric_query),
                                            ("retrieve_evidence", decision.knowledge_query),
-                                           ("read_file", decision.file_query)) if query is not None]
+                                           ("read_file", decision.file_query),
+                                           ("memory", decision.memory_query)) if query is not None]
         if len(filled) == 1:
             return decision.model_copy(update={"tool": filled[0]})
     return decision

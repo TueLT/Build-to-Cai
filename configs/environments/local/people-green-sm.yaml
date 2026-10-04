@@ -1,0 +1,61 @@
+# Người demo tổng hợp riêng của org-green-sm (Template green_sm_fleet — kịch bản đội xe, Spec 055).
+# Tách khỏi people.yaml để file người dùng chung cho các Template mẫu (_sample, _sample_b) không chứa
+# định danh kịch bản (test `test_samples_have_no_scenario_words` ràng buộc điều đó); seed org này phải
+# trỏ `--people` tới file này. Không chứa người thật.
+# Người giám sát agent: role chỉ có một người thì tự gắn; có nhiều người thì khai trong supervisors (S3).
+people:
+  - principal_id: user-fleet-director
+    display_name: Tổng giám đốc vận hành
+    org_id: org-green-sm
+    role_ids: [giam-doc-van-hanh]
+    reports_to: null
+    availability: available
+
+  - principal_id: user-fleet-manager
+    display_name: Quản lý phụ trách đội xe
+    org_id: org-green-sm
+    role_ids: [quan-ly-doi-xe]
+    reports_to: user-fleet-director
+    availability: available
+
+  - principal_id: user-fleet-workshop
+    display_name: Trưởng xưởng kỹ thuật
+    org_id: org-green-sm
+    role_ids: [truong-xuong]
+    reports_to: user-fleet-director
+    availability: available
+
+  - principal_id: user-fleet-admin
+    display_name: Quản trị org Green SM
+    org_id: org-green-sm
+    # Tài khoản demo giữ mọi role của Template để kiểm thử mọi màn hình và flow (như org-admin của
+    # `_sample`); Template thật nên cấp hẹp hơn.
+    role_ids: [giam-doc-van-hanh, quan-ly-doi-xe, truong-xuong, org-admin]
+    reports_to: null
+    availability: available
+
+  - principal_id: user-fleet-no-role
+    display_name: Tài khoản kiểm thử không có role
+    org_id: org-green-sm
+    role_ids: []
+    reports_to: null
+    availability: available
+    position: Tài khoản kiểm thử không có role
+
+  # Principal hệ thống của Telegram gateway (Spec 027, ADR 012 D9: một bot một org — bot phục vụ
+  # Green SM chạy với danh tính này, đặt qua CAI_TELEGRAM_SERVICE_PRINCIPAL).
+  - principal_id: user-telegram-gateway-fleet
+    display_name: Telegram Gateway
+    org_id: org-green-sm
+    role_ids: [org-admin]
+    reports_to: null
+    availability: available
+
+# user-fleet-admin giữ mọi role (tài khoản demo) nên role quan-ly-doi-xe có hai người: người giám sát
+# của mọi agent vẫn là user-fleet-manager (quản lý đội xe, đúng nghiệp vụ).
+supervisors:
+  - {org_id: org-green-sm, agent: gsm-quan-ly-doi-xe, principal_id: user-fleet-manager}
+  - {org_id: org-green-sm, agent: gsm-tinh-trang-xe, principal_id: user-fleet-manager}
+  - {org_id: org-green-sm, agent: gsm-ha-tang-sac, principal_id: user-fleet-manager}
+  - {org_id: org-green-sm, agent: gsm-nhu-cau-khu-vuc, principal_id: user-fleet-manager}
+  - {org_id: org-green-sm, agent: gsm-noti-bot, principal_id: user-fleet-manager}

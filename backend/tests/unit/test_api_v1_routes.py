@@ -30,6 +30,9 @@ READ_ROUTES = [
     ("get", "/api/v1/agents"),
     ("get", "/api/v1/agents/creation-options"),
     ("get", "/api/v1/agents/{agent_id}/configuration"),
+    # Memory bền của agent (Spec 054).
+    ("get", "/api/v1/agents/{agent_id}/memory"),
+    ("get", "/api/v1/agents/{agent_id}/memory/content"),
     ("get", "/api/v1/routines"),
     ("get", "/api/v1/routines/{routine_id}"),
     ("get", "/api/v1/members"),
@@ -48,6 +51,8 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/audit"),
     ("get", "/api/v1/admin/template-versions"),
     ("get", "/api/v1/admin/template-versions/diff"),
+    # Tab Role config (Spec 056): đọc cần admin.view; ghi cần role.manage.
+    ("get", "/api/v1/admin/roles"),
     ("get", "/api/v1/connectors/my"),
     ("post", "/api/v1/connectors/my/{connector_id}/account-link"),
     ("delete", "/api/v1/connectors/my/{connector_id}/account"),
@@ -155,6 +160,10 @@ MUTATIONS = [
         "/api/v1/agents/a1/configuration-revisions/2/apply",
         {"expected_version": 1},
     ),
+    # Memory của agent (Spec 054): ghi đè nguyên file; xóa là mutation không body.
+    ("put", "/api/v1/agents/{agent_id}/memory/content", "/api/v1/agents/a1/memory/content",
+     {"path": "/memories/MEMORY.md", "content": "Nội dung tổng hợp"}),
+    ("delete", "/api/v1/agents/{agent_id}/memory/content", "/api/v1/agents/a1/memory/content", None),
     # Tạo / tắt agent (Spec 014).
     ("post", "/api/v1/agents", "/api/v1/agents",
         {"expected_template_version": 1, "member_id": "agent-moi", "display_name": "Agent mới",
@@ -190,6 +199,14 @@ MUTATIONS = [
     # Phòng (Spec 055 slice 4): mở phòng (tạo lười), chia sẻ câu trả lời "xem riêng".
     ("post", "/api/v1/rooms/{room_id}/open", "/api/v1/rooms/phong-1/open", None),
     ("post", "/api/v1/messages/{message_id}/share", "/api/v1/messages/m1/share", None),
+    # Tab Role config (Spec 056): mỗi lần lưu ghi Template version mới.
+    ("post", "/api/v1/admin/roles", "/api/v1/admin/roles",
+     {"role_id": "role-moi", "title": "Role mới", "responsibilities": "", "reports_to": None,
+      "permissions": [], "expected_template_version": 1}),
+    ("put", "/api/v1/admin/roles/{role_id}", "/api/v1/admin/roles/role-moi",
+     {"title": "Role sửa", "responsibilities": "", "reports_to": None, "permissions": [],
+      "expected_template_version": 1}),
+    ("delete", "/api/v1/admin/roles/{role_id}", "/api/v1/admin/roles/role-moi?expected_template_version=1", None),
 ]
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
@@ -201,6 +218,9 @@ IMPLEMENTED = {
     ("get", "/api/v1/agents/{agent_id}/configuration"),
     ("post", "/api/v1/agents/{agent_id}/configuration-revisions"),
     ("post", "/api/v1/agents/{agent_id}/configuration-revisions/{revision}/apply"),
+    # Memory của agent (Spec 054): đã triển khai.
+    ("put", "/api/v1/agents/{agent_id}/memory/content"),
+    ("delete", "/api/v1/agents/{agent_id}/memory/content"),
     ("get", "/api/v1/routines"),
     ("get", "/api/v1/routines/{routine_id}"),
     ("post", "/api/v1/routines"),
@@ -234,6 +254,11 @@ IMPLEMENTED = {
     ("post", "/api/v1/notifications/{notification_id}/read"),
     # SSE thật; thiếu DB hoặc thiếu tham số T08 đều trả 503 như route nghiệp vụ khác.
     ("get", "/api/v1/stream"),
+    # Tab Role config (Spec 056): đã triển khai qua PlatformServices.authorize + TemplateStore.
+    ("get", "/api/v1/admin/roles"),
+    ("post", "/api/v1/admin/roles"),
+    ("put", "/api/v1/admin/roles/{role_id}"),
+    ("delete", "/api/v1/admin/roles/{role_id}"),
     # Spec 009 phase E.
     ("get", "/api/v1/members"),
     ("get", "/api/v1/members/{member_id}"),
@@ -244,6 +269,7 @@ IMPLEMENTED = {
     ("post", "/api/v1/telegram/link-codes"),
     ("get", "/api/v1/telegram/links"),
     ("post", "/api/v1/telegram/links"),
+    ("delete", "/api/v1/agents/{agent_id}/memory/content"),
     ("delete", "/api/v1/telegram/links"),
     ("get", "/api/v1/telegram/identities/{external_id}"),
     ("delete", "/api/v1/telegram/identities/{external_id}"),

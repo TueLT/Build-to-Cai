@@ -3,3 +3,6 @@ tools:
     description: Số liệu tồn kho và đơn xuất theo kho, theo ngày (tổng hợp)
     connector: fixture_file
     params: {path: fixtures/stock-metrics.json}
+  # Memory bền của agent (Spec 054): kho `/memories` theo (org, agent), không connector.
+  - tool_id: memory
+    description: Memory bền của agent giữa các phần việc (chỉ mục MEMORY.md, ghi chú chủ đề)

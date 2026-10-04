@@ -43,6 +43,7 @@ roles:
       - {action: admin.view, resource: org:org-sample-b}
       - {action: connector.manage, resource: org:org-sample-b}
       - {action: agent.create, resource: org:org-sample-b}
+      - {action: role.manage, resource: org:org-sample-b}
       - {action: agent.execute, resource: agent:desk-orchestrator}
       - {action: agent.read, resource: agent:desk-orchestrator}
       - {action: agent.configure, resource: agent:desk-orchestrator}
@@ -55,6 +56,13 @@ roles:
       - {action: agent.read, resource: agent:kb-researcher}
       - {action: agent.configure, resource: agent:kb-researcher}
       - {action: task.read, resource: agent:kb-researcher}
+      # Memory của agent (Spec 054): tài khoản mẫu xem và sửa được kho memory của mọi agent để thử mọi màn hình.
+      - {action: memory.read, resource: agent:desk-orchestrator}
+      - {action: memory.write, resource: agent:desk-orchestrator}
+      - {action: memory.read, resource: agent:triage-lead}
+      - {action: memory.write, resource: agent:triage-lead}
+      - {action: memory.read, resource: agent:kb-researcher}
+      - {action: memory.write, resource: agent:kb-researcher}
       - {action: task.create, resource: role:desk-manager}
       - {action: notification.create, resource: role:desk-manager}
       - {action: task.create, resource: role:ops-lead}

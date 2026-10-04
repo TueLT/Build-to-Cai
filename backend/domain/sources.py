@@ -14,8 +14,13 @@ File người dùng tải lên hội thoại (Spec 026) là nguồn `file:<file_
 requester phải còn đọc được hội thoại chứa file, file chưa bị xóa, và (với run) file phải được đưa cho run đó (đính kèm
 tin nhắn/reply của run, hoặc truyền qua `input_refs` của assignment). `PlatformServices.authorize` kiểm riêng nhánh này.
 
-Tool ID chỉ gồm chữ thường/số/gạch dưới và corpus ID là slug, nên tiền tố `mcp:`/`sandbox:`/`file:` không trùng nguồn
-khác.
+Memory của agent (persistent memory, F16) là nguồn theo từng **bản ghi**: `source_id =
+memory:<path>@<revision>` (vd `memory:/memories/MEMORY.md@3`). Quyền đọc kiểm trên tool built-in `memory`
+(`source.read` trên `memory`, sinh từ binding như `code_sandbox`); nội dung do agent tự ghi, không phải dữ liệu
+nguồn thật của org.
+
+Tool ID chỉ gồm chữ thường/số/gạch dưới và corpus ID là slug, nên tiền tố `mcp:`/`sandbox:`/`file:`/`memory:` không
+trùng nguồn khác.
 """
 
 import re
@@ -31,6 +36,22 @@ _SANDBOX_SOURCE = re.compile(r"^sandbox:([A-Za-z0-9_-]{1,128})$")
 FILE_SOURCE_PREFIX = "file:"
 # `file_id` của file hội thoại do platform cấp (`cf_<uuid hex>`).
 _FILE_SOURCE = re.compile(r"^file:(cf_[0-9a-f]{32})$")
+
+# Tool built-in memory (F16); resource của `source.read` cho mọi nguồn `memory:`.
+MEMORY_TOOL_ID = "memory"
+MEMORY_SOURCE_PREFIX = "memory:"
+# `<path>` giữ nguyên dạng chuẩn hóa (`/memories/…`, không ký tự `@`); revision do platform cấp phát triển đơn điệu.
+_MEMORY_SOURCE = re.compile(r"^memory:(/memories/.+)@([0-9]+)$")
+
+
+def memory_source_id(path: str, revision: int) -> str:
+    return f"{MEMORY_SOURCE_PREFIX}{path}@{revision}"
+
+
+def parse_memory_source_id(source_id: str) -> tuple[str, int] | None:
+    """`(path, revision)` của nguồn memory; None nếu không phải ID nguồn memory hợp lệ."""
+    match = _MEMORY_SOURCE.match(source_id)
+    return (match.group(1), int(match.group(2))) if match else None
 
 
 def file_source_id(file_id: str) -> str:
@@ -84,4 +105,6 @@ def source_resource_id(source_id: str) -> str:
     parsed = parse_mcp_source_id(source_id)
     if parsed:
         return parsed[0]
+    if parse_memory_source_id(source_id):
+        return MEMORY_TOOL_ID
     return SANDBOX_TOOL_ID if parse_sandbox_source_id(source_id) else source_id

@@ -61,8 +61,8 @@ from harness.runtime.progress import (
 from harness.runtime.sandbox import sandbox_results
 from harness.runtime.transcript import transcript_capture
 from harness.runtime.ports import (
-    ConnectorToolPort, ContextKnowledgePort, EffectPort, FileReadPort, KnowledgePort, MemberQuestionPort, MetricsPort,
-    ModelPort, PausePort, RetrievalApprovalPort, RunSteeringPort, ToolDrift, TreeBudgetPort,
+    ConnectorToolPort, ContextKnowledgePort, EffectPort, FileReadPort, KnowledgePort, MemberQuestionPort, MemoryPort,
+    MetricsPort, ModelPort, PausePort, RetrievalApprovalPort, RunSteeringPort, ToolDrift, TreeBudgetPort,
 )
 from harness.runtime.step_approval import (
     action_key, build_step_proposal, decision_feedback, is_rejected, step_wait,
@@ -1078,6 +1078,7 @@ def build_agent_graph(
     answer_stream: AnswerStreamPort | None = None,
     activity: ActivityPort | None = None,
     files: FileReadPort | None = None,
+    memory: MemoryPort | None = None,
     context_policy: ContextPolicy | None = None,
     cached_input_weight: float = 1.0,
     planning: PlanPolicy | None = None,
@@ -1115,6 +1116,9 @@ def build_agent_graph(
       của từng bước). None = không ghi. Lỗi ghi không chặn run.
     - `files` (Spec 026): built-in `read_file` đọc văn bản của file hội thoại được đưa cho run; None = agent không
       bind `read_file` (outcome gọi tool đó bị trả lại model sửa như trên). Kết quả vào `tool_results`.
+    - `memory` (F16): built-in `memory` chạy sáu lệnh trên kho `/memories` của (org, agent); None = agent không
+      bind `memory`. Kết quả (kèm evidence của revision) vào `tool_results`; lỗi lệnh là kết quả có cấu trúc, run
+      không chết.
     - `context_policy` (Spec 041): context gọn — kết quả con cô đọng, kết quả tool cũ đã dùng thành dòng tóm tắt. None
       = context đủ như trước. `cached_input_weight`: trọng số token vào đã cache khi tính ngân sách (Spec 041 §4).
     - `planning` (Spec 042): chế độ kế hoạch của agent (Template `planning` + delegate của agent). Outcome
@@ -1178,7 +1182,8 @@ def build_agent_graph(
     # --- Hành động model chọn có dùng được không (AB-04, AB-21) ---
 
     def builtin_tools() -> list[str]:
-        return [name for name, port in (("read_metrics", metrics), ("retrieve_evidence", knowledge), ("read_file", files))
+        return [name for name, port in (("read_metrics", metrics), ("retrieve_evidence", knowledge),
+                                        ("read_file", files), ("memory", memory))
                 if port is not None]
 
     def connector_tools(agent_id: str) -> list[str]:
@@ -1686,6 +1691,12 @@ def build_agent_graph(
                     return tool_unavailable(state, "read_file", "agent không được bind read_file")
                 result = files.read_file(request.file_query, run_id=state["run_id"], scope_ref=state["scope_ref"],
                                          call_id=uuid.uuid4().hex)
+                field = "tool_results"
+            elif request.tool == "memory":
+                if memory is None:
+                    return tool_unavailable(state, "memory", "agent không được bind memory")
+                result = memory.run(request.memory_query, run_id=state["run_id"], agent_id=state["agent_id"],
+                                    scope_ref=state["scope_ref"], call_id=uuid.uuid4().hex)
                 field = "tool_results"
             elif request.tool == "read_metrics":
                 if metrics is None:
