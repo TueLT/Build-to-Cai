@@ -232,7 +232,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
     {config.loading && !view && <ApiLoading label={t('agents.loadingConfig')} />}
     {error && <ConfigurationError error={error} onRetry={() => { setError(null); config.reload(); }} />}
     {notice && <p role="status" className="text-xs">{notice}</p>}
-    {draft && view && <form onSubmit={save} className="space-y-4" aria-label={t('agents.editForm')}>
+    {draft && view && <form id="agent-config-form" onSubmit={save} className="space-y-4" aria-label={t('agents.editForm')}>
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex min-w-0 items-center gap-2">
           <h2 className="truncate text-xl font-semibold leading-tight">{view.name}</h2>
@@ -312,20 +312,21 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
           })}
         </section>}
       </fieldset>
-      <StickyActionBar highlight={dirty}>
-        <span className="mr-auto flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
-          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dirty ? 'bg-[var(--amber)]' : 'bg-[var(--green)]'}`} />
-          {dirty ? t('agents.unsaved') : t('agents.upToDate')}
-        </span>
-        <button className="btn ghost" type="button" disabled={locked || !dirty} onClick={() => { setDraft(command(view)); setError(null); }}>{t('agents.discard')}</button>
-        <button className="btn primary" type="submit" disabled={locked || !dirty || !draft.instructions.trim() || !draft.name.trim()}>{busy ? t('agents.saving') : t('agents.save')}</button>
-      </StickyActionBar>
     </form>}
-    {/* Memory bền của agent (F16): mục riêng ngoài form (panel có form riêng), hiện sau khi cấu hình tải xong;
-      thiếu memory.read thì panel tự hiện thông báo 403 lịch sự, không ảnh hưởng form. */}
+    {/* Memory bền của agent (F16): đặt trước thanh Lưu. Panel có <form> riêng nên phải nằm ngoài form cấu
+      hình (cấm form lồng form); nút Lưu dưới cùng nối ngược về form qua thuộc tính `form`. Thiếu memory.read
+      thì panel tự hiện thông báo 403 lịch sự, không ảnh hưởng form. */}
     {view && <section className={sectionClass} aria-label={t('agents.memory')}>
       <h3 className={sectionHeadingClass}>{t('agents.memory')}</h3>
       <AgentMemoryPanel agentId={agentId} devUser={devUser} />
     </section>}
+    {draft && view && <StickyActionBar highlight={dirty}>
+      <span className="mr-auto flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+        <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dirty ? 'bg-[var(--amber)]' : 'bg-[var(--green)]'}`} />
+        {dirty ? t('agents.unsaved') : t('agents.upToDate')}
+      </span>
+      <button className="btn ghost" type="button" disabled={locked || !dirty} onClick={() => { setDraft(command(view)); setError(null); }}>{t('agents.discard')}</button>
+      <button className="btn primary" form="agent-config-form" type="submit" disabled={locked || !dirty || !draft.instructions.trim() || !draft.name.trim()}>{busy ? t('agents.saving') : t('agents.save')}</button>
+    </StickyActionBar>}
   </div>;
 }
