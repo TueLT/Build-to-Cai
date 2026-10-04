@@ -79,6 +79,59 @@ describe('AgentMemoryPanel', () => {
     await waitFor(() => expect(screen.getByTestId('agent-memory-empty')).toBeTruthy());
   });
 
+  it('tạo file mới từ UI: PUT path chuẩn hóa /memories/… rồi mở editor rỗng', async () => {
+    let createdPath: string | null = null;
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/memory')) {
+        const items = createdPath
+          ? [...LIST.items, { path: createdPath, revision: 1, size_bytes: 0,
+                              updated_at: '2026-10-04T00:00:00+00:00' }]
+          : LIST.items;
+        return jsonResponse({ ...LIST, items });
+      }
+      if (url.includes('/memory/content') && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body));
+        createdPath = body.path;
+        return jsonResponse({ agent_id: AGENT, path: body.path, content: body.content, revision: 1,
+                              size_bytes: 0, updated_at: '2026-10-04T00:00:00+00:00' });
+      }
+      if (url.includes('/memory/content')) return jsonResponse(CONTENT);
+      return undefined;
+    });
+    render(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
+    await waitFor(() => expect(screen.getAllByTestId('agent-memory-file').length).toBe(2));
+    const input = screen.getByLabelText(/Tạo file memory mới/) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'notes/testing.md' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo file' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Đã tạo file memory.'));
+    // PUT gửi đúng path đã chuẩn hóa + nội dung rỗng.
+    const put = stub.callsTo('/memory/content').find((call) => call.method === 'PUT');
+    expect(put?.body).toEqual({ path: '/memories/notes/testing.md', content: '' });
+    const textarea = screen.getByLabelText(/Nội dung file memory/) as HTMLTextAreaElement;
+    expect(textarea.value).toBe('');
+    // List được tải lại: file mới vào danh sách.
+    await waitFor(() => expect(screen.getAllByTestId('agent-memory-file').length).toBe(3));
+  });
+
+  it('tạo file đã tồn tại thì chỉ mở để sửa, không ghi đè', async () => {
+    stubFetch((url, init) => {
+      if (url.endsWith('/memory')) return jsonResponse(LIST);
+      if (url.includes('/memory/content') && init?.method === 'PUT') {
+        throw new Error('không được PUT khi file đã có');
+      }
+      if (url.includes('/memory/content')) return jsonResponse(CONTENT);
+      return undefined;
+    });
+    render(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
+    await waitFor(() => expect(screen.getAllByTestId('agent-memory-file').length).toBe(2));
+    const input = screen.getByLabelText(/Tạo file memory mới/) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '/memories/MEMORY.md' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo file' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('đang mở để sửa'));
+    const textarea = await waitFor(() => screen.getByLabelText(/Nội dung file memory/) as HTMLTextAreaElement);
+    expect(textarea.value).toBe(CONTENT.content);
+  });
+
   it('không có memory.read (403) thì hiện thông báo lịch sự', async () => {
     stubFetch(() => errorResponse(403, 'denied', 'missing grant'));
     render(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);

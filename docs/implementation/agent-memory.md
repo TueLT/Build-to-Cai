@@ -1,10 +1,11 @@
-# Persistent memory của agent (Spec 054)
+# Persistent memory của agent (F16)
 
 Tài liệu mô tả cơ chế memory bền **đang chạy** trong harness: kho file ảo `/memories` theo (org, agent),
 tool built-in `memory` với sáu lệnh, chỉ mục `MEMORY.md` nạp đầu run — clone cơ chế *memory tool + auto
 memory* của Claude (Anthropic, tài liệu "Memory tool" và "How Claude remembers your project"). Trạng thái
-scope: F16 trước đây là Legacy; việc đưa memory về platform capability **cần Project Lead xác nhận lại ở
-`docs/scope.md`** — doc này mô tả code đã có, không phải quyết định scope đã duyệt.
+scope: F16 trong `docs/scope.md` vẫn đang ở cột Legacy — việc đưa memory về platform capability **cần
+Project Lead xác nhận lại**; doc này mô tả code đã có, không phải quyết định scope đã duyệt. (Số
+"Spec 054" cũ trong commit/comment đã đổi thành F16 — 054 là spec approval modes đã duyệt.)
 
 ## 1. Bản đồ cơ chế Claude → cAI
 
@@ -42,22 +43,33 @@ không nằm trong run snapshot; graph không thêm node nên không đổi `GRA
 
 ## 4. Đường người xem (API/FE)
 
-- Action riêng: `memory.read`/`memory.write` trên resource `memory` (resource_id = agent_id; Template khai
-  `agent:<agent_id>` trong `roles.yaml` — `_sample` cấp cho `ops-manager` (đọc) và `org-admin` (đọc + ghi)).
-  Trong run, quyền agent vẫn là `source.read` trên `memory` sinh từ binding — hai đường không trộn.
+- RBAC (deny-by-default, grant do Template khai): nội dung memory cần `memory.read`/`memory.write` trên
+  resource `agent:<agent_id>` trong `roles.yaml` — `_sample` cấp cả hai cho `org-admin` và `ops-manager`
+  (người chat với agent). Trong run, quyền agent vẫn là `source.read` trên `memory` sinh từ binding — hai
+  đường không trộn. Bind/unbind tool `memory` cho agent là cấu hình agent thường (`agent.configure` qua
+  config editor); không có action "memory.configure" riêng.
+- **Contract effect**: `memory.write` là action loại *effect* — evaluator bắt buộc `payload_digest`
+  (`task_services/memory.py` tự tính `content_digest` theo operation/agent/path/content/requester; thiếu
+  digest là deny `payload_digest_required`). Route-coverage chỉ chốt nhánh 403; nhánh cho phép được test ở
+  `tests/unit/test_memory_rbac.py` (evaluator + policy thật của `_sample`: admin/manager allow, director
+  và no-role deny, grant per-agent không lộ sang agent khác) và `tests/integration/test_agent_memory.py`
+  (PUT/GET/DELETE qua HTTP, audit allow + deny, sổ revision).
 - Route (`backend/api/v1.py`, service `backend/task_services/memory.py`): list, đọc nội dung, **ghi đè nguyên
   file** (tương đương lệnh `create`), xóa (thư mục ảo xóa cả nhánh). Mỗi route một decision được audit; entry
   route-coverage trong `backend/tests/route_authorization.py`.
-- FE: tab "Memory" trong hồ sơ agent (`apps/web/src/components/workspace/AgentMemoryPanel.tsx`); 403 hiện
-  thông báo lịch sự, không chặn tab khác.
+- FE: tab "Memory" trong hồ sơ agent (`apps/web/src/components/workspace/AgentMemoryPanel.tsx`): **tạo file
+  mới ngay trên UI** (input path — thiếu tiền tố tự thêm `/memories/…`; path đã có thì chỉ mở để sửa, không
+  ghi đè), duyệt, sửa, xóa; 403 hiện thông báo lịch sự, không chặn tab khác.
 
 ## 5. Kiểm chứng đã chạy
 
 - Unit: `backend/tests/unit/test_memory.py` (sáu lệnh + chuỗi trả về tham chiếu, path traversal, trần,
   index over-limit, cắt chỉ mục, isolation per agent, sổ revisions), `test_memory_port.py` (gate quyền,
-  evidence, revoke không ghi revision), `test_tool_catalog.py`, `test_template_policy.py`,
-  `test_template_loader.py`.
-- Integration (Postgres cục bộ, migration tới head 0051): toàn bộ `tests/integration` xanh, gồm
-  route-coverage 403 cho 4 route mới và seed `_sample` với binding `memory`.
-- FE: `npm run build`, `npm test` (gồm `AgentMemoryPanel.test.tsx`).
+  evidence, revoke không ghi revision), `test_memory_rbac.py` (nhánh cho phép của RBAC qua policy thật),
+  `test_tool_catalog.py`, `test_template_policy.py`, `test_template_loader.py`.
+- Integration (Postgres cục bộ, migration tới head hiện hành): toàn bộ `tests/integration` xanh, gồm
+  `test_agent_memory.py` (positive-path PUT/GET/DELETE + audit + revision), route-coverage 403 cho 4 route
+  và seed `_sample` với binding `memory`.
+- FE: `npm run build`, `npm test` (gồm `AgentMemoryPanel.test.tsx`: tạo file mới, path đã có chỉ mở, xóa,
+  403).
 - Chưa chạy: `npm run test:e2e` (máy dev chưa cài browser Playwright).

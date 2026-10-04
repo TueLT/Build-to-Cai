@@ -119,7 +119,7 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
                                   resource_id="code_sandbox"),
         ),
     ),
-    # Memory bền của agent (Spec 054, clone tool `memory` của Claude): sáu lệnh trên kho `/memories`
+    # Memory bền của agent (F16, clone tool `memory` của Claude): sáu lệnh trên kho `/memories`
     # theo (org, agent). Ghi là ghi nội bộ (risk W) nhưng ghi vào kho riêng của chính agent, không đụng
     # dữ liệu org nên model gọi trực tiếp như tool đọc; mỗi lệnh vẫn qua `source.read` trên `memory`
     # (grant sinh từ binding) và được audit.

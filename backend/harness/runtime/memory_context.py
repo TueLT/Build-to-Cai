@@ -1,4 +1,4 @@
-"""Context Builder cho persistent memory (Spec 054): nạp chỉ mục `/memories/MEMORY.md` một lần đầu run.
+"""Context Builder cho persistent memory (F16): nạp chỉ mục `/memories/MEMORY.md` một lần đầu run.
 
 Cơ chế auto memory của Claude: đầu mỗi session, phần đầu của chỉ mục memory được đưa vào context; file
 chi tiết model tự đọc on-demand bằng tool `memory`. Ở đây khối chỉ mục + protocol render vào **system

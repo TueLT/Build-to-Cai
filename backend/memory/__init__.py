@@ -1,4 +1,4 @@
-"""Persistent memory của agent (Spec 054): kho file ảo `/memories` theo (org, agent), clone cơ chế
+"""Persistent memory của agent (F16): kho file ảo `/memories` theo (org, agent), clone cơ chế
 memory tool + auto memory của Claude.
 
 - `model`: lệnh, quy tắc path, trần cấu hình.

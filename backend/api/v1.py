@@ -1067,7 +1067,7 @@ def apply_configuration_revision(
         processing_status="applied", correlation_id=uuid4().hex)
 
 
-# --- Memory bền của agent (Spec 054): cần `memory.read`/`memory.write` trên agent; trong run agent
+# --- Memory bền của agent (F16): cần `memory.read`/`memory.write` trên agent; trong run agent
 # dùng tool `memory` với grant sinh từ binding, đây là đường xem/sửa của con người ---
 
 

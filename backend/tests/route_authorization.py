@@ -152,7 +152,7 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/agents/{{agent_id}}/configuration-revisions", _CONFIGURATION),
     ("POST", f"{V1}/agents/{{agent_id}}/configuration-revisions/{{revision}}/apply"): Expectation(
         403, f"{V1}/agents/{{agent_id}}/configuration-revisions/0/apply", {"expected_version": 0}),
-    # Spec 054: memory của agent — cần `memory.read`/`memory.write` trên agent (Template role khai);
+    # F16: memory của agent — cần `memory.read`/`memory.write` trên agent (Template role khai);
     # không-role thì 403 như mặc định.
     ("GET", f"{V1}/agents/{{agent_id}}/memory"): Expectation(403, f"{V1}/agents/{{agent_id}}/memory"),
     ("GET", f"{V1}/agents/{{agent_id}}/memory/content"): Expectation(

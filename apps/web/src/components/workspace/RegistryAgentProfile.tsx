@@ -227,7 +227,7 @@ export function RegistryAgentProfile({
           <RoutinePanel devUser={devUser} onOpenConversation={onOpenConversation} />
         </TabPanel>
       )}
-      {/* Memory bền của agent (Spec 054): kho /memories — xem/sửa cho người có memory.read/write. */}
+      {/* Memory bền của agent (F16): kho /memories — xem/sửa cho người có memory.read/write. */}
       <TabPanel active={tab === 'memory'}>
         <AgentMemoryPanel agentId={agentId} devUser={devUser} />
       </TabPanel>

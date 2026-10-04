@@ -1,4 +1,4 @@
-"""Memory bền của agent (Spec 054): kho file ảo `/memories` theo (org, agent).
+"""Memory bền của agent (F16): kho file ảo `/memories` theo (org, agent).
 
 - `memory_files`: trạng thái hiện hành mỗi file (revision mới nhất, content, kích thước).
 - `memory_file_revisions`: sổ lệnh append-only mỗi lần ghi (kể cả delete), cho audit và đọc lại

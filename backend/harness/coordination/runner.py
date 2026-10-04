@@ -700,7 +700,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     attachments = PgRunAttachments(engine)
     preview_rows = upload_table_preview_rows()
     reader = file_reader(guard, attachments)
-    # Spec 054: memory bền của agent — port tool cho graph + service cho chỉ mục đầu run (trần theo env).
+    # F16: memory bền của agent — port tool cho graph + service cho chỉ mục đầu run (trần theo env).
     memory_settings = MemorySettings.from_env()
     memory_service = MemoryService(memory_settings)
     memory_port = memory_tool_port(engine, guard, memory_service, memory_settings)
@@ -772,7 +772,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             disabled = (frozenset(a.agent_id for a in registry.agents().values() if a.disabled)
                         | disabled_agent_ids(conn, snapshot.template.org_id))
         model = DelegateContextModel(model, registry, delegate_permits, disabled=disabled)
-        # Spec 054: chỉ mục memory của agent nạp một lần đầu run; agent không bind `memory` hoặc kho rỗng → không có khối.
+        # F16: chỉ mục memory của agent nạp một lần đầu run; agent không bind `memory` hoặc kho rỗng → không có khối.
         memory_agents = frozenset(agent.agent_id for agent in registry.agents().values()
                                   if "memory" in effective_tools(agent))
 

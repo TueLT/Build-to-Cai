@@ -13,12 +13,13 @@ import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 
 /**
- * Panel "Memory" của hồ sơ agent (Spec 054): kho ghi chú bền `/memories` mà agent tự đọc/ghi giữa các
- * phần việc (clone cơ chế auto memory của Claude). Người xem ở đây giống `/memory` của Claude Code:
- * duyệt file, sửa, xóa — ghi từ FE là ghi đè nguyên file; mọi thay đổi của agent vẫn qua tool `memory`
- * trong run và được audit.
+ * Panel "Memory" của hồ sơ agent (F16, persistent memory): kho ghi chú bền `/memories` mà agent tự
+ * đọc/ghi giữa các phần việc (clone cơ chế auto memory của Claude). Người xem ở đây giống `/memory`
+ * của Claude Code: tạo file (đầu tiên thường là chỉ mục `MEMORY.md`), duyệt, sửa, xóa — ghi từ FE là
+ * ghi đè nguyên file; mọi thay đổi của agent vẫn qua tool `memory` trong run và được audit.
  *
- * Không có `memory.read` (403) thì hiện thông báo lịch sự, không chặn các tab khác của hồ sơ.
+ * Quyền do Template role khai: `memory.read` để xem, `memory.write` để tạo/sửa/xóa — thiếu (403) thì
+ * hiện thông báo lịch sự, không chặn các tab khác của hồ sơ.
  */
 
 function formatBytes(size: number): string {
@@ -30,6 +31,13 @@ function toApiError(cause: unknown): ApiError {
   return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 }
 
+/** Chuẩn hóa path người nhập: thiếu tiền tố thì tự thêm `/memories/`; rỗng trả null. */
+function toMemoryPath(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  return trimmed.startsWith('/') ? trimmed : `/memories/${trimmed}`;
+}
+
 export function AgentMemoryPanel({ agentId, devUser }: { agentId: string; devUser: string }) {
   const { t } = useTranslation();
   const list = useApiResource((signal) => getAgentMemory(agentId, { devUser, signal }), [agentId, devUser],
@@ -38,6 +46,7 @@ export function AgentMemoryPanel({ agentId, devUser }: { agentId: string; devUse
   const [draft, setDraft] = useState<string | null>(null);
   const [loadingContent, setLoadingContent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [newPath, setNewPath] = useState('');
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
 
   const open = async (file: AgentMemoryFileView) => {
@@ -52,6 +61,34 @@ export function AgentMemoryPanel({ agentId, devUser }: { agentId: string; devUse
       setSelected(null);
     } finally {
       setLoadingContent(false);
+    }
+  };
+
+  /** Tạo file mới (PUT nội dung rỗng) rồi mở luôn để sửa; path đã có thì mở file đó, không ghi đè. */
+  const createOrOpen = async () => {
+    const path = toMemoryPath(newPath);
+    if (!path || busy) return;
+    const existing = (list.data?.items ?? []).find((file) => file.path === path);
+    if (existing) {
+      setNewPath('');
+      await open(existing);
+      setNotice({ tone: 'warn', text: t('agentMemory.exists') });
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const created = await saveAgentMemoryContent(agentId, path, '', { devUser });
+      setNewPath('');
+      setSelected({ path: created.path, revision: created.revision, size_bytes: created.size_bytes,
+                    updated_at: created.updated_at });
+      setDraft(created.content);
+      setNotice({ tone: 'ok', text: t('agentMemory.created') });
+      list.reload();
+    } catch (cause) {
+      setNotice({ tone: 'warn', text: describeApiError(toApiError(cause)) });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -103,6 +140,28 @@ export function AgentMemoryPanel({ agentId, devUser }: { agentId: string; devUse
   return (
     <div className="space-y-3 text-xs" data-testid="agent-memory">
       <p className="text-[var(--muted-foreground)]">{t('agentMemory.explainer')}</p>
+      <form
+        className="flex items-center gap-2"
+        data-testid="agent-memory-create"
+        onSubmit={(event) => { event.preventDefault(); void createOrOpen(); }}
+      >
+        <input
+          type="text"
+          className="flex-1 px-2 py-1 rounded border border-[var(--border)] bg-transparent mono"
+          value={newPath}
+          onChange={(event) => setNewPath(event.target.value)}
+          placeholder={t('agentMemory.pathPlaceholder')}
+          aria-label={t('agentMemory.createLabel')}
+          disabled={busy}
+        />
+        <button
+          type="submit"
+          className="px-2 py-1 rounded border border-[var(--primary)] disabled:opacity-50"
+          disabled={busy || !newPath.trim()}
+        >
+          {t('agentMemory.create')}
+        </button>
+      </form>
       {files.length === 0 ? (
         <p className="text-[var(--muted-foreground)]" data-testid="agent-memory-empty">{t('agentMemory.empty')}</p>
       ) : (

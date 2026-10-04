@@ -23,8 +23,9 @@ roles:
       - {action: notification.create, resource: role:reviewer}
       # Tạo agent mới trong org (Spec 014): chỉ gắn được thứ role này đang có.
       - {action: agent.create, resource: org:org-sample}
-      # Memory của agent (Spec 054): người yêu cầu điều phối xem được kho memory của nó (chỉ đọc).
+      # Memory của agent (F16): người yêu cầu điều phối xem được kho memory của nó.
       - {action: memory.read, resource: agent:sample-orchestrator}
+      - {action: memory.write, resource: agent:sample-orchestrator}
 
   - role_id: reviewer
     title: Chuyên viên rà soát tồn kho

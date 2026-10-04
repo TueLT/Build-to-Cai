@@ -1355,7 +1355,7 @@ conversation_summary_jobs = Table(
                          name="fk_conversation_summary_jobs_conversation"),
 )
 
-# --- Memory bền của agent (Spec 054, migration 0051) ---
+# --- Memory bền của agent (F16, migration 0051) ---
 
 # Kho file ảo `/memories` của một agent trong org (clone cơ chế memory của Claude): `path` chuẩn hóa
 # bên dưới `/memories` (harness chuẩn hóa trước khi chạm store), `revision` tăng theo từng lần ghi

@@ -1045,7 +1045,7 @@ def build_agent_graph(
       của từng bước). None = không ghi. Lỗi ghi không chặn run.
     - `files` (Spec 026): built-in `read_file` đọc văn bản của file hội thoại được đưa cho run; None = agent không
       bind `read_file` (outcome gọi tool đó bị trả lại model sửa như trên). Kết quả vào `tool_results`.
-    - `memory` (Spec 054): built-in `memory` chạy sáu lệnh trên kho `/memories` của (org, agent); None = agent không
+    - `memory` (F16): built-in `memory` chạy sáu lệnh trên kho `/memories` của (org, agent); None = agent không
       bind `memory`. Kết quả (kèm evidence của revision) vào `tool_results`; lỗi lệnh là kết quả có cấu trúc, run
       không chết.
     - `context_policy` (Spec 041): context gọn — kết quả con cô đọng, kết quả tool cũ đã dùng thành dòng tóm tắt. None

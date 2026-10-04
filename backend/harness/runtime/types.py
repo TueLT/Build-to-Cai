@@ -27,7 +27,7 @@ class SourceRef(_Model):
     # "mcp": kết quả một lần gọi tool connector MCP (Spec 012 §4.6), dữ liệu không tin cậy.
     # "sandbox": một lần chạy code trong sandbox của model (Spec 024 §4), phân tích thăm dò trên file của run.
     # "file": file người dùng tải lên hội thoại (Spec 026), `file:<file_id>`; dữ liệu người dùng cung cấp.
-    # "memory": một revision của kho memory của agent (Spec 054), `memory:<path>@<revision>`; agent tự ghi.
+    # "memory": một revision của kho memory của agent (F16), `memory:<path>@<revision>`; agent tự ghi.
     provider: Literal["sharepoint", "google", "fixture", "mcp", "sandbox", "file", "memory"]
     locator: str | dict[str, str]
     source_version: str
@@ -454,7 +454,7 @@ class ToolRequestOutcome(_Model):
     knowledge_query: KnowledgeQuery | None = None
     # Spec 026: `read_file` đọc một đoạn văn bản của file hội thoại được đưa cho run.
     file_query: FileQuery | None = None
-    # Spec 054: `memory` chạy một lệnh trên kho `/memories` của agent.
+    # F16: `memory` chạy một lệnh trên kho `/memories` của agent.
     memory_query: MemoryCommand | None = None
 
     @model_validator(mode="after")
@@ -1167,7 +1167,7 @@ class ModelContext(_Model):
     # context (`SourceHandleModel`) gán theo lô sau kiểm quyền. None = port tự đánh số local trong transcript. Không phải
     # dữ liệu nguồn: không kiểm quyền, không gửi như context.
     source_handles: dict[str, str] | None = None
-    # Spec 054: khối memory (chỉ mục MEMORY.md + protocol) do MemoryContextModel nạp một lần đầu run, render vào
+    # F16: khối memory (chỉ mục MEMORY.md + protocol) do MemoryContextModel nạp một lần đầu run, render vào
     # system instructions (ổn định trong run); không gửi như context JSON.
     memory_block: str = ""
     # Spec 055 §5: run con (không phải bên tranh luận) được hỏi agent cha bằng `ask_parent`; ổn định trong run. Không gửi

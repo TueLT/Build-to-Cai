@@ -109,7 +109,7 @@ class FileReadPort(Protocol):
 
 
 class MemoryPort(Protocol):
-    """Built-in `memory` (Spec 054): một lệnh trên kho `/memories` của (org, agent). Lỗi lệnh (path sai, thiếu file,
+    """Built-in `memory` (F16): một lệnh trên kho `/memories` của (org, agent). Lỗi lệnh (path sai, thiếu file,
     vượt trần) → kết quả `status=error` kèm thông điệp cho model sửa; mất quyền → `status=denied` (run chờ quyền)."""
 
     def run(self, command: MemoryCommand, *, run_id: str, agent_id: str, scope_ref: str,

@@ -615,7 +615,7 @@ export const getAgentPins = (options: CallOptions) => request<AgentPinsView>('/a
 export const saveAgentPins = (agentIds: string[], options: CallOptions) =>
   request<AgentPinsView>('/agent-pins', { ...options, method: 'PUT', body: { agent_ids: agentIds } });
 
-// --- Memory bền của agent (Spec 054): kho /memories theo (org, agent); cần memory.read/memory.write ---
+// --- Memory bền của agent (F16): kho /memories theo (org, agent); cần memory.read/memory.write ---
 export type AgentMemoryPage = Schemas['MemoryPage'];
 export type AgentMemoryFileView = Schemas['MemoryFileView'];
 export type AgentMemoryContent = Schemas['MemoryFileContent'];

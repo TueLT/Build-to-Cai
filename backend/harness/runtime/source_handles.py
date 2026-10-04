@@ -132,7 +132,7 @@ def source_label(ref: Mapping[str, Any], *, tool: tuple[str, Mapping[str, Any] |
         tool_id = SANDBOX_TOOL_ID if provider == "sandbox" else (source_id.split(":")[1] if source_id.count(":") >= 2
                                                                  else source_id)
         return call_label(tool_id, None)
-    if provider == "memory":  # Spec 054: nhãn là path trong kho memory (bỏ tiền tố `memory:` và `@revision`)
+    if provider == "memory":  # F16: nhãn là path trong kho memory (bỏ tiền tố `memory:` và `@revision`)
         return _cut(str(ref.get("source_id", "")).removeprefix("memory:"), LABEL_MAX_CHARS)
     if provider == "file" and name:
         return _cut(" ".join(name.split()), LABEL_MAX_CHARS)

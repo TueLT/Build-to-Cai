@@ -1,4 +1,4 @@
-"""Ngữ nghĩa sáu lệnh của kho memory (Spec 054) — clone tool `memory` của Claude.
+"""Ngữ nghĩa sáu lệnh của kho memory (F16) — clone tool `memory` của Claude.
 
 Tham chiếu behavior: tài liệu "Memory tool" của Anthropic (view/create/str_replace/insert/delete/rename,
 kèm chuỗi trả về). Khác biệt có chủ đích so với handler filesystem mẫu:
@@ -92,7 +92,7 @@ class MemoryService:
         return result
 
     def index_content(self, engine, org_id: str, agent_id: str) -> str:
-        """Phần đầu của `MEMORY.md` đúng trần đọc (Spec 054); rỗng khi kho chưa có chỉ mục."""
+        """Phần đầu của `MEMORY.md` đúng trần đọc (F16); rỗng khi kho chưa có chỉ mục."""
         with engine.connect() as conn:
             row = store.read(conn, org_id, agent_id, INDEX_PATH)
         if row is None:

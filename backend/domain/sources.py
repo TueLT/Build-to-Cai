@@ -14,7 +14,7 @@ File người dùng tải lên hội thoại (Spec 026) là nguồn `file:<file_
 requester phải còn đọc được hội thoại chứa file, file chưa bị xóa, và (với run) file phải được đưa cho run đó (đính kèm
 tin nhắn/reply của run, hoặc truyền qua `input_refs` của assignment). `PlatformServices.authorize` kiểm riêng nhánh này.
 
-Memory của agent (persistent memory, Spec 054) là nguồn theo từng **bản ghi**: `source_id =
+Memory của agent (persistent memory, F16) là nguồn theo từng **bản ghi**: `source_id =
 memory:<path>@<revision>` (vd `memory:/memories/MEMORY.md@3`). Quyền đọc kiểm trên tool built-in `memory`
 (`source.read` trên `memory`, sinh từ binding như `code_sandbox`); nội dung do agent tự ghi, không phải dữ liệu
 nguồn thật của org.
@@ -37,7 +37,7 @@ FILE_SOURCE_PREFIX = "file:"
 # `file_id` của file hội thoại do platform cấp (`cf_<uuid hex>`).
 _FILE_SOURCE = re.compile(r"^file:(cf_[0-9a-f]{32})$")
 
-# Tool built-in memory (Spec 054); resource của `source.read` cho mọi nguồn `memory:`.
+# Tool built-in memory (F16); resource của `source.read` cho mọi nguồn `memory:`.
 MEMORY_TOOL_ID = "memory"
 MEMORY_SOURCE_PREFIX = "memory:"
 # `<path>` giữ nguyên dạng chuẩn hóa (`/memories/…`, không ký tự `@`); revision do platform cấp phát triển đơn điệu.

@@ -37,7 +37,7 @@ TOOL_STATUSES: dict[str, frozenset[str]] = {
     "read_metrics": frozenset(get_args(MetricsResult.model_fields["status"].annotation)),
     "retrieve_evidence": frozenset(get_args(KnowledgeResult.model_fields["status"].annotation)),
     "read_file": frozenset({"ok", "error"}),
-    # Spec 054: kết quả lệnh memory (denied không bao giờ vào context).
+    # F16: kết quả lệnh memory (denied không bao giờ vào context).
     "memory": frozenset({"ok", "error"}),
 }
 # Tool ID platform dành riêng, Template không khai được (Spec 026: kết quả "file đính kèm" trong context).

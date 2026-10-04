@@ -95,7 +95,7 @@ class _FileQueryDecision(BaseModel):
 
 
 class _MemoryQueryDecision(BaseModel):
-    """Một lệnh trên kho memory của agent (Spec 054); structured output strict nên field tùy chọn là nullable."""
+    """Một lệnh trên kho memory của agent (F16); structured output strict nên field tùy chọn là nullable."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -745,7 +745,7 @@ class OpenAIModelPort:
             f"{agent_instructions}\n\n"
             f"Role chuyên môn: {config.role}. Role không cấp quyền.\n"
             f"{skill_block(skills, getattr(context, 'objective', None), agent_skills_max_tokens())}"
-            # Spec 054: khối memory nạp một lần đầu run (MemoryContextModel), ổn định trong run cho prompt cache.
+            # F16: khối memory nạp một lần đầu run (MemoryContextModel), ổn định trong run cho prompt cache.
             f"{getattr(context, 'memory_block', '') or ''}"
             f"Tool khả dụng theo config: {tools}. Chỉ gọi tool trong danh sách này (kể cả read_metrics, "
             "retrieve_evidence, read_file, memory: không có trong danh sách thì bạn không dùng được, không gọi và không "
@@ -1002,7 +1002,7 @@ def _payload_body(context: ModelContext) -> dict[str, Any]:
     body.pop("native_calls", None)  # Spec 043: vị trí kết quả của lời gọi native, không gửi như context
     body.pop("source_handles", None)  # Spec 050: map handle của view, không phải context
     body.pop("run_id", None)  # Spec 050 §5: model không dùng run_id
-    body.pop("memory_block", None)  # Spec 054: đã render vào system instructions, không gửi như context
+    body.pop("memory_block", None)  # F16: đã render vào system instructions, không gửi như context
     body.pop("can_ask_parent", None)  # Spec 055 §5: chỉ chọn function/chỉ dẫn, không phải context
     knowledge = body.pop("knowledge_results", [])
     # Corpus full_context và thẻ mục lục outline nạp đầu run (ổn định) đứng đầu; kết quả retrieve_evidence (lớn dần)

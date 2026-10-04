@@ -1,4 +1,4 @@
-"""Truy cập DB của kho memory (Spec 054): `memory_files` + `memory_file_revisions`.
+"""Truy cập DB của kho memory (F16): `memory_files` + `memory_file_revisions`.
 
 Store không biết gì về ngữ nghĩa lệnh (view/str_replace…): nhận trạng thái content đã tính sẵn và ghi
 nguyên tử trong transaction của caller. Mọi hàm nhận `conn` (pattern `persistence.agent_pins`).

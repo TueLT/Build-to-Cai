@@ -1,4 +1,4 @@
-"""Memory của agent nhìn từ ngoài run (Spec 054): route/FE list, đọc, ghi đè, xóa.
+"""Memory của agent nhìn từ ngoài run (F16): route/FE list, đọc, ghi đè, xóa.
 
 Mỗi route một decision được audit qua `PlatformServices.authorize` với action riêng của memory:
 `memory.read`/`memory.write` trên resource `agent:<agent_id>` (Template role khai; không có grant mặc định
@@ -10,6 +10,7 @@ lại. Không sửa một phần từ API để tránh conflict với model đan
 lock (bảng revisions giữ đầy đủ lịch sử).
 """
 from governance.auth.actions import Action, ResourceType
+from domain.canonical import content_digest
 from memory.model import INDEX_PATH, MemorySettings
 from memory.service import MemoryService
 from task_services.platform import NotFound, PlatformServices
@@ -44,7 +45,12 @@ class MemoryServices:
 
     def write(self, caller: str, agent_id: str, path: str, content: str) -> dict:
         context = self.services.viewer(caller)
-        self.services.authorize(context, Action.MEMORY_WRITE, ResourceType.MEMORY, agent_id)
+        # `memory.write` là action effect: evaluator bắt buộc payload_digest (header Idempotency-Key
+        # không thay thế được — digest bám nội dung ghi để audit đối chiếu được).
+        digest = content_digest({"operation": "agent_memory.write", "agent_id": agent_id, "path": path,
+                                 "content": content, "requester": caller})
+        self.services.authorize(context, Action.MEMORY_WRITE, ResourceType.MEMORY, agent_id,
+                                payload_digest=digest)
         try:
             revision = self._service.write_file(self.engine, context.org_id, agent_id, path, content,
                                                 edited_by=context.initiator_user_id)
@@ -57,7 +63,10 @@ class MemoryServices:
 
     def delete(self, caller: str, agent_id: str, path: str) -> dict:
         context = self.services.viewer(caller)
-        self.services.authorize(context, Action.MEMORY_WRITE, ResourceType.MEMORY, agent_id)
+        digest = content_digest({"operation": "agent_memory.delete", "agent_id": agent_id, "path": path,
+                                 "requester": caller})
+        self.services.authorize(context, Action.MEMORY_WRITE, ResourceType.MEMORY, agent_id,
+                                payload_digest=digest)
         try:
             deleted = self._service.delete_file(self.engine, context.org_id, agent_id, path,
                                                 edited_by=context.initiator_user_id)

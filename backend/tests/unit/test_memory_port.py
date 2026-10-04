@@ -1,4 +1,4 @@
-"""Spec 054: `MemoryToolPort` — gate quyền (`source.read` trên `memory`, có audit), evidence của revision,
+"""F16: `MemoryToolPort` — gate quyền (`source.read` trên `memory`, có audit), evidence của revision,
 đủ contract `ToolCallResult` của graph. Dữ liệu tổng hợp."""
 
 import pytest

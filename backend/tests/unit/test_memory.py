@@ -1,4 +1,4 @@
-"""Spec 054: persistent memory của agent — ngữ nghĩa sáu lệnh, quy tắc path, trần, chỉ mục.
+"""F16: persistent memory của agent — ngữ nghĩa sáu lệnh, quy tắc path, trần, chỉ mục.
 
 Service chạy trên SQLite in-memory với đúng hai bảng của migration 0051. Chuỗi kỳ vọng bám tham chiếu
 "Memory tool" của Anthropic (view/create/str_replace/insert/delete/rename). Dữ liệu tổng hợp.

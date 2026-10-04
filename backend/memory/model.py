@@ -1,4 +1,4 @@
-r"""Model và quy ước của persistent memory (Spec 054, clone cơ chế memory của Claude).
+r"""Model và quy ước của persistent memory (F16, clone cơ chế memory của Claude).
 
 Memory là **kho file ảo** theo (org, agent): mỗi file một bản ghi DB với path chuẩn hóa bên dưới thư mục
 gốc ảo `/memories` (không đụng filesystem). Model nhìn thấy đúng một tool `memory` với sáu lệnh
@@ -98,7 +98,7 @@ def is_index(path: str) -> bool:
 
 @dataclass(frozen=True)
 class MemorySettings:
-    """Trần kho memory của một agent (env, Spec 054): kích thước file, tổng kho và trần chỉ mục.
+    """Trần kho memory của một agent (env, F16): kích thước file, tổng kho và trần chỉ mục.
 
     Mặc định bám Claude: chỉ mục 200 dòng / 25KB; view cắt ở 16.000 ký tự.
     """

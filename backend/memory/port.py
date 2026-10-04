@@ -1,4 +1,4 @@
-"""Port tool built-in `memory` (Spec 054): gate quyền + gọi `MemoryService`, trả `ToolCallResult`.
+"""Port tool built-in `memory` (F16): gate quyền + gọi `MemoryService`, trả `ToolCallResult`.
 
 Thứ tự mỗi lần gọi (như FileReader của `read_file`): resolve org của run theo `scope_ref` → kiểm
 `source.read` trên resource `memory` qua `PlatformServices.authorize` (requester ∩ agent ∩ scope, có
