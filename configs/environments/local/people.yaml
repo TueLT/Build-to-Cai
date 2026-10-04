@@ -159,63 +159,11 @@ people:
     reports_to: null
     availability: available
 
-  # --- org-green-sm (templates/green_sm_fleet, mock data Green SM) ---
-  - principal_id: user-fleet-director
-    display_name: Tổng giám đốc vận hành
-    org_id: org-green-sm
-    role_ids: [giam-doc-van-hanh]
-    reports_to: null
-    availability: available
-
-  - principal_id: user-fleet-manager
-    display_name: Quản lý phụ trách đội xe
-    org_id: org-green-sm
-    role_ids: [quan-ly-doi-xe]
-    reports_to: user-fleet-director
-    availability: available
-
-  - principal_id: user-fleet-workshop
-    display_name: Trưởng xưởng kỹ thuật
-    org_id: org-green-sm
-    role_ids: [truong-xuong]
-    reports_to: user-fleet-director
-    availability: available
-
-  - principal_id: user-fleet-admin
-    display_name: Quản trị org Green SM
-    org_id: org-green-sm
-    # Tài khoản demo giữ mọi role của Template để kiểm thử mọi màn hình và flow (như org-admin của
-    # `_sample`); Template thật nên cấp hẹp hơn.
-    role_ids: [giam-doc-van-hanh, quan-ly-doi-xe, truong-xuong, org-admin]
-    reports_to: null
-    availability: available
-
-  - principal_id: user-fleet-no-role
-    display_name: Tài khoản kiểm thử không có role
-    org_id: org-green-sm
-    role_ids: []
-    reports_to: null
-    availability: available
-    position: Tài khoản kiểm thử không có role
-
-  # Principal hệ thống của Telegram gateway cho org-green-sm (Spec 027, ADR 012 D9: một bot một org —
-  # bot phục vụ Green SM chạy với danh tính này, đặt qua CAI_TELEGRAM_SERVICE_PRINCIPAL).
-  - principal_id: user-telegram-gateway-fleet
-    display_name: Telegram Gateway
-    org_id: org-green-sm
-    role_ids: [org-admin]
-    reports_to: null
-    availability: available
+  # Người của org-green-sm ở file riêng `people-green-sm.yaml` (kịch bản đội xe có định danh riêng,
+  # không dùng chung file mẫu để giữ people.yaml không kịch bản — xem test_samples_have_no_scenario_words).
 
 # desk-manager có hai người nên mỗi agent của org-sample-b phải chỉ định rõ người giám sát.
 supervisors:
   - {org_id: org-sample-b, agent: desk-orchestrator, principal_id: user-b-desk-head}
   - {org_id: org-sample-b, agent: triage-lead, principal_id: user-b-desk-head}
   - {org_id: org-sample-b, agent: kb-researcher, principal_id: user-b-desk-deputy}
-  # user-fleet-admin giữ mọi role của org-green-sm (tài khoản demo) nên role quan-ly-doi-xe có hai người:
-  # người giám sát của mọi agent vẫn là user-fleet-manager (quản lý đội xe, đúng nghiệp vụ).
-  - {org_id: org-green-sm, agent: gsm-quan-ly-doi-xe, principal_id: user-fleet-manager}
-  - {org_id: org-green-sm, agent: gsm-tinh-trang-xe, principal_id: user-fleet-manager}
-  - {org_id: org-green-sm, agent: gsm-ha-tang-sac, principal_id: user-fleet-manager}
-  - {org_id: org-green-sm, agent: gsm-nhu-cau-khu-vuc, principal_id: user-fleet-manager}
-  - {org_id: org-green-sm, agent: gsm-noti-bot, principal_id: user-fleet-manager}

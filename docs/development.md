@@ -54,7 +54,7 @@ npm run dev:web      # Vite, http://127.0.0.1:5173
 npm run dev:telegram # Telegram bot (Spec 027): cần CAI_TELEGRAM_BOT_TOKEN + CAI_TELEGRAM_DEFAULT_AGENT_ID; chỉ local/test/demo
 ```
 
-Bot cho Green SM (Template `green_sm_fleet`, `org-green-sm`) là tiến trình riêng với token BotFather riêng — một bot một org (ADR 012 D9): seed Template trước (`npm run template:seed -- templates/green_sm_fleet --org org-green-sm --people configs/environments/local/people.yaml`), rồi đặt `CAI_TELEGRAM_BOT_TOKEN` + `CAI_TELEGRAM_SERVICE_PRINCIPAL=user-telegram-gateway-fleet` + `CAI_TELEGRAM_DEFAULT_AGENT_ID=gsm-quan-ly-doi-xe` (xem `.env.example`) và chạy `npm run dev:telegram`. Agent Green SM lấy dữ liệu động qua connector `fleet-db` (`mcp:fleet-db`, Spec 028/033) từ DB mock đội xe — dựng một lần bằng `npm run fleet:db:setup && npm run fleet:db:verify` (xem [tools/fleet_db/README.md](../tools/fleet_db/README.md)), đặt `CAI_FLEET_DB_MCP_SHARED_TOKEN` (`npm run dev:all` tự dâng server này khi có token); Template bind `code_sandbox` nên cần sandbox bật (mặc định ở `CAI_ENV=local`).
+Bot cho Green SM (Template `green_sm_fleet`, `org-green-sm`) là tiến trình riêng với token BotFather riêng — một bot một org (ADR 012 D9): seed Template trước (`npm run template:seed -- templates/green_sm_fleet --org org-green-sm --people configs/environments/local/people-green-sm.yaml` — người của org này ở file riêng vì người mẫu dùng chung phải không kịch bản), rồi đặt `CAI_TELEGRAM_BOT_TOKEN` + `CAI_TELEGRAM_SERVICE_PRINCIPAL=user-telegram-gateway-fleet` + `CAI_TELEGRAM_DEFAULT_AGENT_ID=gsm-quan-ly-doi-xe` (xem `.env.example`) và chạy `npm run dev:telegram`. Agent Green SM lấy dữ liệu động qua connector `fleet-db` (`mcp:fleet-db`, Spec 028/033) từ DB mock đội xe — dựng một lần bằng `npm run fleet:db:setup && npm run fleet:db:verify` (xem [tools/fleet_db/README.md](../tools/fleet_db/README.md)), đặt `CAI_FLEET_DB_MCP_SHARED_TOKEN` (`npm run dev:all` tự dâng server này khi có token); Template bind `code_sandbox` nên cần sandbox bật (mặc định ở `CAI_ENV=local`).
 
 Gọi thử bằng nhận diện tạm (`X-Dev-User`, xem mục dưới), ví dụ trưởng vận hành của `_sample` chat với orchestrator:
 
@@ -67,7 +67,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/v1/conversations/
 
 Worker chạy orchestrator, giao song song hai specialist, rồi dừng ở `waiting_human` với proposal có ứng viên người nhận theo role. Đọc approval qua `GET /api/v1/approvals/{proposal_id}` (ID từ RunView/notification), duyệt bằng `POST .../decisions`; worker áp dụng effect tạo task + notification cho người được chọn. Với `_sample_b` (`user-b-desk-head` → `desk-orchestrator`), orchestrator hỏi "có điều tra không?" trước khi giao việc, và `triage-lead` có thể giao việc cho kỹ thuật viên; người nhận gửi kết quả qua `POST /api/v1/tasks/{id}/result`.
 
-**Frontend (Spec 011):** màn đăng nhập liệt kê người mẫu của `configs/environments/local/people.yaml` (`user-sample-*`, `user-b-*`, gồm tài khoản không role); các trang Không gian làm việc, Nhiệm vụ, Tác tử, Thành viên đọc API thật. Chi tiết: [platform-core §13](implementation/platform-core.md#13-frontend-spec-011).
+**Frontend (Spec 011):** màn đăng nhập liệt kê người mẫu của `configs/environments/local/people.yaml` (`user-sample-*`, `user-b-*`, gồm tài khoản không role) và `configs/environments/local/people-green-sm.yaml` (`user-fleet-*`); các trang Không gian làm việc, Nhiệm vụ, Tác tử, Thành viên đọc API thật. Chi tiết: [platform-core §13](implementation/platform-core.md#13-frontend-spec-011).
 
 ## Fixture MCP server (Spec 012)
 
@@ -104,7 +104,7 @@ SSO chưa có (T05) nên local dùng **nhận diện tạm**: header `X-Dev-User
 
 - Model: `configs/models.json` (catalog model và pin embedding của platform).
 - Agent, role, quyền, corpus, tool binding, effect, rule, trigger: file trong `templates/<name>/` (xem platform core).
-- Người demo gắn vào role qua people file: local là `configs/environments/local/people.yaml`; môi trường thật đặt file ngoài git và trỏ `CAI_PEOPLE_FILE`.
+- Người demo gắn vào role qua people file: local là `configs/environments/local/people.yaml` (người mẫu dùng chung, không kịch bản) và `configs/environments/local/people-green-sm.yaml` (người của org-green-sm); môi trường thật đặt file ngoài git và trỏ `CAI_PEOPLE_FILE`.
 - Thông số vận hành đọc từ `.env` (bảng đầy đủ trong platform core). `GET /api/v1/stream` là SSE; worker gán `delivery_seq` cho event đã commit mỗi lượt, nên **phải chạy worker thì stream mới có event**.
 
 ## Tracing LangSmith (Spec 038)

@@ -70,9 +70,17 @@ def test_no_role_member_is_denied_both_actions():
 
 def test_grant_is_per_agent_and_write_does_not_leak_across_agents():
     evaluator = _evaluator()
-    # Grant chỉ trỏ sample-orchestrator: agent khác của cùng org thì denied dù action khớp.
-    assert _authorize(evaluator, ADMIN, Action.MEMORY_READ, ANALYST) is Authorization.DENY
-    assert _authorize(evaluator, ADMIN, Action.MEMORY_WRITE, ANALYST, payload_digest=DIGEST) is Authorization.DENY
+    # ops-manager chỉ được khai grant trên sample-orchestrator: agent khác của cùng org thì denied dù action khớp.
+    assert _authorize(evaluator, MANAGER, Action.MEMORY_READ, ANALYST) is Authorization.DENY
+    assert _authorize(evaluator, MANAGER, Action.MEMORY_WRITE, ANALYST, payload_digest=DIGEST) is Authorization.DENY
+
+
+def test_admin_demo_account_has_memory_of_every_agent():
+    evaluator = _evaluator()
+    # Quyết định demo (Spec 056): org-admin được memory.read/write trên mọi agent để thử mọi màn hình;
+    # role khác vẫn hẹp theo khai báo của Template.
+    assert _authorize(evaluator, ADMIN, Action.MEMORY_READ, ANALYST) is Authorization.ALLOW
+    assert _authorize(evaluator, ADMIN, Action.MEMORY_WRITE, ANALYST, payload_digest=DIGEST) is Authorization.ALLOW
 
 
 def test_memory_actions_are_read_and_effect_kinds():
