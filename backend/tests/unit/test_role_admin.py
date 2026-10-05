@@ -166,3 +166,61 @@ def test_delete_command_shape():
     assert command.expected_template_version == 3
     with pytest.raises(ValueError):
         DeleteRoleCommand.model_validate({})
+
+
+# --- Gán người/agent đi kèm lần lưu (Spec 056) ---
+
+
+def test_assignment_fields_in_commands():
+    body = _create_command(people=["user-sample-no-role"], agents=["stock-analyst"],
+                           agent_moves={"sample-orchestrator": "org-admin"})
+    assert body.people == ["user-sample-no-role"] and body.agents == ["stock-analyst"]
+    assert body.agent_moves == {"sample-orchestrator": "org-admin"}
+    # Mặc định (client cũ không gửi) là không đụng gán hiện có — không bao giờ vô tình gỡ hết người.
+    empty = _create_command()
+    assert empty.people is None and empty.agents is None and empty.agent_moves == {}
+    update = UpdateRoleCommand.model_validate({"title": "Sửa", "expected_template_version": 1,
+                                               "people": [], "agents": []})
+    assert update.people == [] and update.agents == []  # gửi mảng rỗng = xóa sạch gán (chủ đích)
+
+
+def test_with_supervisors_moves_agents_between_roles():
+    from task_services.role_config import _validated, _with_supervisors
+
+    template, _ = _sample_template()
+    # Gán thêm stock-analyst vào org-admin (chuyển khỏi ops-manager); agent khác không đụng.
+    updated = _with_supervisors(template, "org-admin", {"stock-analyst"}, {})
+    by_id = {agent.member_id: agent for agent in updated.agents}
+    assert by_id["stock-analyst"].supervisor_role == "org-admin"
+    assert by_id["sample-orchestrator"].supervisor_role == "ops-manager"
+    assert by_id["policy-reader"].supervisor_role == "ops-manager"
+    _validated(updated)  # nội dung mới vẫn qua check_template
+    # Gỡ policy-reader khỏi ops-manager kèm role đích → chuyển đúng nơi; agent khác giữ nguyên.
+    updated = _with_supervisors(template, "ops-manager", {"sample-orchestrator", "stock-analyst"},
+                                {"policy-reader": "reviewer"})
+    by_id = {agent.member_id: agent for agent in updated.agents}
+    assert by_id["policy-reader"].supervisor_role == "reviewer"
+    assert by_id["stock-analyst"].supervisor_role == "ops-manager"
+    _validated(updated)
+
+
+def test_with_supervisors_rejects_orphan_agent_and_bad_moves():
+    from task_services.role_config import _with_supervisors
+
+    template, _ = _sample_template()
+    # Gỡ agent khỏi role mà không chỉ role giám sát đích → 422 nói rõ (agent không được mất giám sát).
+    with pytest.raises(ApiError) as orphan:
+        _with_supervisors(template, "ops-manager", {"sample-orchestrator"}, {})
+    assert "chưa có role giám sát mới" in orphan.value.message
+    # `agent_moves` chứa agent không bị gỡ khỏi role này → 422 (client cũ gửi thừa).
+    with pytest.raises(ApiError) as stray:
+        _with_supervisors(template, "ops-manager", {"sample-orchestrator", "stock-analyst", "policy-reader"},
+                          {"sample-orchestrator": "reviewer"})
+    assert "agent_moves" in stray.value.message
+    # Chuyển về chính role này / role đích không tồn tại / agent không tồn tại → 422.
+    with pytest.raises(ApiError, match="chính role"):
+        _with_supervisors(template, "ops-manager", set(), {"policy-reader": "ops-manager"})
+    with pytest.raises(ApiError, match="Role đích"):
+        _with_supervisors(template, "ops-manager", set(), {"policy-reader": "role-khong-co"})
+    with pytest.raises(ApiError, match="Không có agent"):
+        _with_supervisors(template, "org-admin", {"agent-khong-co"}, set())

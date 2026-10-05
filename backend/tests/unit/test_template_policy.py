@@ -193,7 +193,9 @@ def test_requester_and_agent_intersection_and_delegation_narrowing():
                           agent_id=ORCH, entries=frozenset(root_entries))
     child_entries = narrow_scope_entries(root, policy, agent_id=ANALYST)
     assert set(child_entries) <= set(root_entries)
-    assert {(e.action, e.resource_id) for e in child_entries} == {(Action.SOURCE_READ, "read_metrics")}
+    # `memory` (F16) là binding mặc định nên cả cha lẫn con đều có `source.read` trên `memory`.
+    assert {(e.action, e.resource_id) for e in child_entries} == {(Action.SOURCE_READ, "read_metrics"),
+                                                                  (Action.SOURCE_READ, "memory")}
     child = ExecutionScope(scope_ref="scope-child", org_id="org-sample", initiator_user_id=MANAGER, agent_id=ANALYST,
                            parent_scope_ref="scope-root", entries=frozenset(child_entries))
     scopes = _Scopes(root, child)

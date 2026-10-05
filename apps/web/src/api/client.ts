@@ -641,24 +641,23 @@ export const getAgentPins = (options: CallOptions) => request<AgentPinsView>('/a
 export const saveAgentPins = (agentIds: string[], options: CallOptions) =>
   request<AgentPinsView>('/agent-pins', { ...options, method: 'PUT', body: { agent_ids: agentIds } });
 
-// --- Memory bền của agent (F16): kho /memories theo (org, agent); cần memory.read/memory.write ---
-export type AgentMemoryPage = Schemas['MemoryPage'];
-export type AgentMemoryFileView = Schemas['MemoryFileView'];
+// --- Memory bền của agent (F16): một file duy nhất, tự tạo; cần memory.read/memory.write ---
+export type AgentMemoryView = Schemas['MemoryView'];
 export type AgentMemoryContent = Schemas['MemoryFileContent'];
-/** Danh sách file memory của agent (path, revision, kích thước); 403 nếu không có memory.read. */
+export type AgentMemoryResetReceipt = Schemas['MemoryResetReceipt'];
+/** Memory của agent (một file `/memories/MEMORY.md`, tự tạo nếu thiếu); 403 nếu không có memory.read. */
 export const getAgentMemory = (agentId: string, options: CallOptions) =>
-  request<AgentMemoryPage>(`/agents/${encodeURIComponent(agentId)}/memory`, options);
-export const getAgentMemoryContent = (agentId: string, path: string, options: CallOptions) =>
+  request<AgentMemoryView>(`/agents/${encodeURIComponent(agentId)}/memory`, options);
+export const getAgentMemoryContent = (agentId: string, options: CallOptions) =>
+  request<AgentMemoryContent>(`/agents/${encodeURIComponent(agentId)}/memory/content`, options);
+/** Ghi đè nguyên memory (tương đương replace toàn phần của tool); lịch sử đầy đủ giữ phía backend. */
+export const saveAgentMemoryContent = (agentId: string, content: string, options: CallOptions) =>
   request<AgentMemoryContent>(`/agents/${encodeURIComponent(agentId)}/memory/content`,
-    { ...options, query: { path } });
-/** Ghi đè nguyên một file memory (tương đương lệnh `create` của tool); lịch sử đầy đủ giữ phía backend. */
-export const saveAgentMemoryContent = (agentId: string, path: string, content: string, options: CallOptions) =>
-  request<AgentMemoryContent>(`/agents/${encodeURIComponent(agentId)}/memory/content`,
-    { ...options, method: 'PUT', body: { path, content } });
-/** Xóa một file (hoặc nhánh thư mục ảo); trả danh sách path đã xóa. */
-export const deleteAgentMemoryContent = (agentId: string, path: string, options: CallOptions) =>
-  request<Schemas['MemoryDeletedReceipt']>(`/agents/${encodeURIComponent(agentId)}/memory/content`,
-    { ...options, method: 'DELETE', query: { path } });
+    { ...options, method: 'PUT', body: { content } });
+/** Reset về stub: xóa rồi tự tạo lại; file không bao giờ biến mất. */
+export const resetAgentMemory = (agentId: string, options: CallOptions) =>
+  request<AgentMemoryResetReceipt>(`/agents/${encodeURIComponent(agentId)}/memory/content`,
+    { ...options, method: 'DELETE' });
 
 // --- Preference của người dùng (Spec 054 §1): chế độ duyệt `auto` | `plan_first`, áp cho request kế tiếp ---
 export type UserPreferencesView = Schemas['UserPreferencesView'];
@@ -778,6 +777,7 @@ export const getAdminTemplateDiff = (fromVersion: number, toVersion: number, opt
 
 export type RoleConfigView = Schemas['RoleConfigView'];
 export type RoleView = Schemas['RoleView'];
+export type RoleAssigneeView = Schemas['RoleAssigneeView'];
 export type RolePermissionView = Schemas['RolePermissionView'];
 /** Action gán được theo role (enum phía server); FE dùng để so cây dropdown. */
 export type RoleAction = RolePermissionView['action'];
