@@ -34,7 +34,7 @@ function StatusIcon({ tone }: { tone: Tone }) {
       </span>
     );
   }
-  if (tone === 'waiting') return <MorphIcon icon={AlertCircle} size={14} className="flex-none text-[var(--amber)]" />;
+  if (tone === 'waiting') return <MorphIcon icon={AlertCircle} size={14} className="flex-none text-[var(--muted-foreground)]" />;
   // Phản hồi #3: việc giao cho người chờ nhận — đồng hồ tĩnh, không vòng quay (vòng quay chỉ khi agent đang làm).
   if (tone === 'pending') return <MorphIcon icon={Clock} size={14} className="flex-none text-[var(--amber)]" />;
   if (tone === 'failed') {
@@ -92,7 +92,7 @@ function useNow(active: boolean): number {
  *   (bước của agent gốc, tranh luận, sandbox).
  *
  * Mục cần người dùng hành động không bao giờ bị thu gọn: nút mở phiếu duyệt, việc giao cho người chưa xong và `actions`
- * (phân xử tranh luận, hủy yêu cầu đang chờ).
+ * (phân xử tranh luận); hủy yêu cầu đang chờ nằm cùng hàng với Dừng (`controls`).
  */
 export function ActivityBlock({
   rootRun, runs, onOpenApproval, tasks = [], onOpenTask, threads = [], viewer, expanded, onToggle, details,
@@ -308,9 +308,9 @@ export function ActivityBlock({
         >
           {lead}
           <TurnGlyph tone={tone} />
-          <span data-testid="activity-title" className="min-w-0 truncate">
+          <span data-testid="activity-title" className="activity-title min-w-0 truncate">
             {body && <span className={tone === 'waiting' && waitingThread?.with_ref === viewer
-              ? 'font-medium text-[var(--amber)]' : ''}>{body}</span>}
+              ? 'font-medium text-[var(--foreground)]' : ''}>{body}</span>}
           </span>
           {current && providerWait && <ProviderDownStatus run={providerWait} className="flex-none" />}
           <MorphIcon

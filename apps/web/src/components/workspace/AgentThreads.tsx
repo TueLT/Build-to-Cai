@@ -23,7 +23,7 @@ export function threadIdFromPath(pathname: string): string | null {
 
 const STATUS_CLASS: Record<AgentThreadStatus, string> = {
   working: 'bg-[var(--blue-soft)] text-[var(--blue)]',
-  waiting_human: 'bg-[var(--amber-soft)] text-[var(--amber)]',
+  waiting_human: 'bg-[var(--secondary)] text-[var(--foreground)]',
   waiting_parent: 'bg-[var(--blue-soft)] text-[var(--blue)]',
   done: 'bg-[var(--green-soft)] text-[var(--green)]',
   partial: 'bg-[var(--amber-soft)] text-[var(--foreground)]',
@@ -234,9 +234,12 @@ export function ChildResultRows({ threads, viewer, onOpenThread }: {
               </span>
               <ThreadStatusBadge status={thread.status} />
             </span>
-            <span className="line-clamp-2 text-[11px] text-[var(--muted-foreground)]" data-testid="result-excerpt">
-              {thread.result_preview ?? t('threads.noResult')}
-            </span>
+            {/* Chưa có kết quả thì không có dòng "Chưa có kết quả" lặp lại: huy hiệu trạng thái đã nói. */}
+            {thread.result_preview && (
+              <span className="line-clamp-2 text-[11px] text-[var(--muted-foreground)]" data-testid="result-excerpt">
+                {thread.result_preview}
+              </span>
+            )}
             <ThreadHolder thread={thread} viewer={viewer} />
           </button>
         </li>

@@ -28,7 +28,8 @@ export function ApprovalModeChip() {
       className={`flex h-7 flex-none items-center gap-1 rounded-full px-2.5 text-xs font-medium transition hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-60 ${approval.error ? 'text-[var(--red)]' : 'text-[var(--muted-foreground)]'}`}
     >
       <MorphIcon icon={mode === 'auto' ? Zap : ListChecks} size={12} className="flex-none" />
-      <span className="truncate">{t(`conversation.approvalMode.short.${mode}`)}</span>
+      {/* Dưới 480px chỉ còn icon (nhãn đọc màn hình và tooltip vẫn đủ chữ) để ô soạn còn chỗ cho chữ. */}
+      <span className="truncate max-[479px]:hidden">{t(`conversation.approvalMode.short.${mode}`)}</span>
     </button>
   );
 }

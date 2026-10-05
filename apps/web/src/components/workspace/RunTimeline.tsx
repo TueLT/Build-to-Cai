@@ -11,6 +11,7 @@ import { MorphIcon } from '../common/MorphIcon';
 import { ChevronDown, ChevronRight } from 'lucide';
 import { isHumanWait, isProviderWait, ProviderDownStatus } from './ProviderStatus';
 import { inWindow, type ActivityWindow } from './conversationTimeline';
+import { descendantRuns } from './runTree';
 
 /** Một dòng trong cây: bước của run; việc giao cho agent con mang các bước của run con. */
 export interface TimelineNode {
@@ -68,10 +69,12 @@ function formatSeconds(ms: number, language: string): string {
   return (ms / 1000).toLocaleString(language, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
-/** Việc agent đang làm (một dòng thu gọn): bước đang chạy gần nhất, chờ người, hoặc đang chờ run con. */
-export function currentAction(items: RunActivityItem[], runs: Record<string, RunView>, name: (ref: string) => string,
-  t: TFunction): { agentRef: string | null; text: string } {
-  const inTree = (run: RunView) => items.some((item) => item.run_id === run.run_id);
+/** Việc agent đang làm (một dòng thu gọn): bước đang chạy gần nhất, chờ người, hoặc đang chờ run con. `treeRunIds`: mọi
+ * run của cây (không chỉ run có bước trong `items`: `ownStepsOnly` lọc bỏ bước của run con, nhưng run con đang chờ người
+ * vẫn phải được nói là "chờ", không phải "đang giao việc"). */
+export function currentAction(items: RunActivityItem[], treeRunIds: ReadonlySet<string>, runs: Record<string, RunView>,
+  name: (ref: string) => string, t: TFunction): { agentRef: string | null; text: string } {
+  const inTree = (run: RunView) => treeRunIds.has(run.run_id);
   const waiting = Object.values(runs).find((run) => isHumanWait(run) && inTree(run));
   if (waiting) return { agentRef: waiting.agent_ref, text: t('timeline.actionWaiting') };
   // Spec 051: run chờ provider — chuỗi cố định "API status: down" (giờ thử lại hiện riêng dưới dòng tóm tắt).
@@ -143,7 +146,8 @@ function StepRow({ node, drafts, devUser, name, runs, threadLink }: {
   const duration = item.duration_ms != null ? t('timeline.seconds', { seconds: formatSeconds(item.duration_ms, i18n.language) }) : null;
 
   if (item.kind === 'model_step') {
-    const running = item.status === 'running';
+    // Run của bước đang chờ người thì bước không còn "đang suy nghĩ".
+    const running = item.status === 'running' && !isHumanWait(runs[item.run_id]);
     const draft = item.step_no != null ? drafts[reasoningKey(item.run_id, item.step_no)] : undefined;
     const liveText = draft && !draft.broken ? draft.text : '';
     const text = item.reasoning_summary ?? (running ? liveText : '');
@@ -286,7 +290,8 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
   const tokens = lastStep?.tree_tokens_used != null && lastStep.tree_token_budget
     ? t('timeline.tokens', { used: formatTokens(lastStep.tree_tokens_used) })
     : null;
-  const action = currentAction(items, runs, name, t);
+  const treeRunIds = new Set([rootRun.run_id, ...descendantRuns(rootRun, runs).map(({ run }) => run.run_id)]);
+  const action = currentAction(items, treeRunIds, runs, name, t);
   const providerRun = terminal ? undefined
     : Object.values(runs).find((run) => isProviderWait(run) && items.some((item) => item.run_id === run.run_id));
   const stepCount = items.filter((item) => item.kind === 'model_step').length;

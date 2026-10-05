@@ -112,6 +112,34 @@ describe('RunTimeline', () => {
     expect(onOpenThread).toHaveBeenCalledWith('conv-1', 'asg_1');
   });
 
+  it('mục 4 (05/10): agent con đang chờ người trả lời → dòng tóm tắt nói "chờ", không còn "đang giao việc", kể cả ownStepsOnly', async () => {
+    const waiting = { ...RUNS, [CHILD]: run({ run_id: CHILD, agent_ref: ANALYST, status: 'waiting_human', wait_reason: 'input',
+      wait_id: 'w1', wait_revision: 1 }) };
+    const view = runningView();
+    // Bước model của agent con trước đó còn ghi "running"; run của nó đã chờ người nên không được quay như đang chạy.
+    stubFetch((url) => url.includes(`/runs/${ROOT}/activity`) ? jsonResponse(view) : undefined);
+    render(
+      <WorkspaceStreamContext.Provider value={fakeStream().value}>
+        <WithDirectory value={directory}>
+          <RunTimeline rootRun={waiting[ROOT]} runs={waiting} devUser={USER} ownStepsOnly />
+        </WithDirectory>
+      </WorkspaceStreamContext.Provider>,
+    );
+    const summary = await screen.findByTestId('timeline-summary');
+    expect(summary).toHaveTextContent(/^Phân tích mẫu · đang chờ/);
+    expect(summary).not.toHaveTextContent('đang giao việc');
+  });
+
+  it('mục 4: bước model của run đang chờ người không hiện "Đang suy nghĩ…" (không quay như đang chạy)', async () => {
+    const waiting = { ...RUNS, [CHILD]: run({ run_id: CHILD, agent_ref: ANALYST, status: 'waiting_human', wait_reason: 'input',
+      wait_id: 'w1', wait_revision: 1 }) };
+    stubFetch((url) => url.includes(`/runs/${ROOT}/activity`) ? jsonResponse(runningView()) : undefined);
+    renderTimeline(waiting[ROOT], waiting);
+    fireEvent.click(await screen.findByTestId('timeline-summary'));
+    const tree = screen.getByRole('list', { name: 'Các bước của yêu cầu' });
+    expect(within(tree).queryByText('Đang suy nghĩ…')).toBeNull();
+  });
+
   it('thu gọn một dòng: agent, việc đang làm, số bước của cây — không có trần (thời lượng chỉ ở tooltip); bấm mở cây đầy đủ', async () => {
     const stub = stubFetch((url) => url.includes(`/runs/${ROOT}/activity`) ? jsonResponse(runningView()) : undefined);
     renderTimeline(RUNS[ROOT], RUNS);

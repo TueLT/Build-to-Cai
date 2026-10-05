@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Check, Copy, Download } from 'lucide';
 import { MorphIcon } from '../common/MorphIcon';
 
-/** Nút chép nguyên văn markdown và tải về dạng `.md` của câu trả lời — nằm trong thanh thao tác hiện khi rê chuột/focus
- * vào hàng tin (phản hồi #10), không cố định dưới mỗi tin. */
+/** Nút chép nguyên văn markdown và tải về dạng `.md` của câu trả lời — hai icon nhỏ trong thanh thao tác ngay dưới tin
+ * (mờ, rõ lên khi rê chuột/focus). */
 export function AnswerActions({ text, fileName }: { text: string; fileName?: string }) {
   const { t } = useTranslation();
   const [copied, setCopied] = React.useState(false);

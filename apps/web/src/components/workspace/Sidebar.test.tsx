@@ -36,6 +36,10 @@ describe('hội thoại trong sidebar (Spec 020)', () => {
       .filter((text) => text === 'Tồn kho kho-a tuần này?' || text === 'Hội thoại 1');
     expect(titles).toEqual(['Tồn kho kho-a tuần này?', 'Hội thoại 1']);
     expect(screen.queryByText(/conv-/)).not.toBeInTheDocument();
+    // "Hội thoại mới" ở đầu danh sách của agent (trên mọi hội thoại), không ở cuối.
+    const labels = screen.getAllByRole('button').map((button) => button.textContent?.trim())
+      .filter((text) => text === 'Hội thoại mới' || text === 'Tồn kho kho-a tuần này?' || text === 'Hội thoại 1');
+    expect(labels).toEqual(['Hội thoại mới', 'Tồn kho kho-a tuần này?', 'Hội thoại 1']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' }));
     expect(onSelectConversation).toHaveBeenCalledWith(titled);

@@ -17,6 +17,7 @@ export const vi = {
     replyTo: 'trả lời',
     // Phòng vòng 2 (mục A): chỉ tin @ agent mới thành việc.
     roomPlaceholder: 'Nhắn #{{name}} — gõ @ để giao việc cho agent',
+    roomPlaceholderShort: 'Nhắn #{{name}}',
     jumpToQuestion: 'Tới câu hỏi',
     more: 'Thêm',
     handoffState: '{{name}} · {{state}}',
@@ -1194,12 +1195,14 @@ export const vi = {
     scrollToBottom: 'Cuộn xuống tin mới nhất',
     replyToAgent: 'Trả lời agent',
     replyToQuestion: 'Trả lời câu hỏi của agent',
+    replyToQuestionShort: 'Trả lời…',
     ask: {
       asks: 'hỏi {{name}}',
       asksApproval: 'xin {{name}} duyệt',
       // Phòng: "@<Người> cần duyệt" (@nhắc theo màu của người duyệt).
       approvalMention: 'cần duyệt',
       needAnswer: 'Cần bạn trả lời',
+      sameAsAbove: 'Giống câu hỏi ở trên · Xem nội dung',
       needApproval: 'Cần bạn duyệt',
       waitingAnswer: 'Đang chờ {{name}} trả lời',
       waitingApproval: 'Đang chờ {{name}} duyệt',
@@ -1241,6 +1244,7 @@ export const vi = {
       pausedSinceHint: 'Đã tạm dừng từ {{time}}. Nhập chỉ dẫn để agent làm tiếp theo hướng mới, hoặc bấm Tiếp tục.',
       continue: 'Tiếp tục',
       guidancePlaceholder: 'Nhập chỉ dẫn mới cho agent…',
+      guidancePlaceholderShort: 'Chỉ dẫn mới…',
       sendGuidance: 'Gửi chỉ dẫn và tiếp tục',
     },
     cancelWaiting: {
@@ -1252,7 +1256,8 @@ export const vi = {
     sendingStatus: 'Đang gửi...',
     log: 'Nội dung hội thoại',
     outgoing: 'Tin nhắn đang gửi',
-    emptyTitle: 'Chưa có hội thoại',
+    emptyTitle: 'Bạn muốn giao việc gì?',
+    loadingMessages: 'Đang tải hội thoại…',
     targetAgent: 'Agent đích',
     chooseAgent: 'Chọn agent…',
     pinned: {
