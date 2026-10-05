@@ -113,6 +113,10 @@ class AgentConfigurationView(ContractModel):
     # catalog theo model_ref (model không khai thì không có mục) để UI hiện "Theo catalog (…)".
     reasoning_effort: ReasoningEffort | None = None
     model_reasoning_efforts: dict[str, ReasoningEffort] = Field(default_factory=dict)
+    # Spec 057: `can_configure` = caller có `agent.configure` (lưu trực tiếp); không có mà `can_propose` → FE gửi yêu
+    # cầu sửa cho admin duyệt (`agent.configure` / `agent.set_status`).
+    can_configure: bool = True
+    can_propose: bool = False
 
 
 class CreateConfigurationRevisionCommand(CommandModel):

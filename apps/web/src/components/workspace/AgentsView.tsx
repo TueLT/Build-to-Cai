@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Search } from 'lucide';
 import { useApiResource } from '../../api/useApiResource';
-import { ApiError, getAgentConfiguration, getAgentCreationOptions, listAgents, saveAgentConfiguration, setAgentStatus,
+import { ApiError, createTemplateChange, getAgentConfiguration, getAgentCreationOptions, listAgents, saveAgentConfiguration, setAgentStatus,
   type AgentConfigurationView, type AgentCreationOptions, type AgentSummary,
   type CreateConfigurationRevisionCommand } from '../../api/client';
 import { AgentCreateForm } from './AgentCreateForm';
@@ -191,10 +191,18 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
   const set = <K extends keyof CreateConfigurationRevisionCommand>(key: K, value: CreateConfigurationRevisionCommand[K]) => {
     setDraft(old => old ? { ...old, [key]: value } : old); setNotice('');
   };
+  // Spec 057: không có `agent.configure` mà có `template.propose` → lưu/tắt-bật thành yêu cầu gửi admin duyệt.
+  const propose = Boolean(view && !view.can_configure && view.can_propose);
   async function toggleStatus() {
     if (!view || view.template_version == null || submitting.current) return;
     submitting.current = true; setBusy(true); setError(null); setNotice('');
     try {
+      if (propose) {
+        await createTemplateChange({ operation: 'agent.set_status', target: agentId,
+          body: { expected_template_version: view.template_version, disabled: !view.disabled } }, { devUser });
+        if (live.current) setNotice(t('agents.requestSubmitted'));
+        return;
+      }
       const result = await setAgentStatus(agentId, { expected_template_version: view.template_version,
         disabled: !view.disabled }, { devUser });
       if (!live.current) return;
@@ -208,6 +216,13 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
     e.preventDefault(); if (!draft || !view || submitting.current) return;
     submitting.current = true; setBusy(true); setError(null); setNotice('');
     try {
+      if (propose) {
+        await createTemplateChange({ operation: 'agent.configure', target: agentId, body: draft }, { devUser });
+        if (!live.current) return;
+        // Thay đổi chỉ có hiệu lực khi admin duyệt: form về cấu hình hiện hành.
+        setDraft(command(view)); setNotice(t('agents.requestSubmitted'));
+        return;
+      }
       const result = await saveAgentConfiguration(agentId, draft, { devUser });
       if (!live.current) return;
       const next = { ...view, ...result, applied_revision: result.revision, pending_revision: null };
@@ -245,6 +260,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
         </div>
       </div>
       {view.disabled && <p className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-xs">{t('agents.disabledNotice')}</p>}
+      {propose && <p className="text-xs text-[var(--muted-foreground)]">{t('agents.proposeOnly')}</p>}
       <fieldset disabled={locked} className="space-y-8">
         <section className={sectionClass} aria-label={t('agents.sectionProfile')}>
           <h3 className={sectionHeadingClass}>{t('agents.sectionProfile')}</h3>
@@ -326,7 +342,9 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
         {dirty ? t('agents.unsaved') : t('agents.upToDate')}
       </span>
       <button className="btn ghost" type="button" disabled={locked || !dirty} onClick={() => { setDraft(command(view)); setError(null); }}>{t('agents.discard')}</button>
-      <button className="btn primary" form="agent-config-form" type="submit" disabled={locked || !dirty || !draft.instructions.trim() || !draft.name.trim()}>{busy ? t('agents.saving') : t('agents.save')}</button>
+      <button className="btn primary" form="agent-config-form" type="submit" disabled={locked || !dirty || !draft.instructions.trim() || !draft.name.trim()}>
+        {propose ? (busy ? t('agents.submitting') : t('agents.submitRequest')) : (busy ? t('agents.saving') : t('agents.save'))}
+      </button>
     </StickyActionBar>}
   </div>;
 }

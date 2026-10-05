@@ -1021,6 +1021,7 @@ def main() -> None:
             for name, resume in (("resume interrupted", worker.resume_interrupted_runs),
                                  ("resume completed assignments", worker.resume_completed_assignments),
                                  ("resume decision", worker.resume_decided_runs),
+                                 ("apply template change", worker.apply_template_changes),
                                  ("resume reply", worker.resume_replied_runs),
                                  ("resume paused", worker.resume_paused_runs),
                                  ("resume provider backoff", worker.resume_backoff_runs),

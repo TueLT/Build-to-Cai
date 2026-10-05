@@ -1,0 +1,111 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { AdminView } from './AdminView';
+import { TemplateChangesTab } from './TemplateChangesTab';
+import { WithDirectory } from '../../test/fixtures';
+import { jsonResponse, stubFetch } from '../../test/apiStub';
+
+/** Dữ liệu tổng hợp theo contract `/api/v1/template-changes` (Spec 057); không phải dữ liệu thật. */
+const ADMIN = 'user-sample-admin';
+const DIRECTOR = 'user-sample-director';
+const T0 = '2026-10-05T08:00:00Z';
+
+function change(id: string, overrides: Record<string, unknown> = {}) {
+  return {
+    proposal_id: id, revision: 1, expected_version: 0, run_id: `run_${id}`, status: 'pending', title: 'Sửa role reviewer',
+    summary: 'Đổi tên cho rõ', operation: 'role.update', target: 'reviewer',
+    body: { title: 'Chuyên viên rà soát (mới)', expected_template_version: 2 }, base_template_version: 2,
+    gate_action: 'role.manage', requester_id: DIRECTOR, requester_name: 'Giám đốc khu vực', created_at: T0, expires_at: T0,
+    updated_at: T0, decision: null, result: null, can_decide: true, ...overrides,
+  };
+}
+
+const LIST = {
+  can_propose: false,
+  items: [
+    change('tcr_1'),
+    change('tcr_2', { status: 'failed', can_decide: false, decision: { actor_id: ADMIN, choice: 'approve', comment: null, created_at: T0 },
+      result: { template_version: null, code: 'template_changed', message: 'Template đã có version mới.' } }),
+  ],
+};
+
+const ROLES = {
+  org_id: 'org-sample', template_version: 2, can_manage: false, can_propose: true,
+  roles: [{ role_id: 'reviewer', title: 'Chuyên viên rà soát', responsibilities: '', reports_to: null,
+    permissions: [{ action: 'source.read', resource: 'tool:read_metrics' }] }],
+};
+
+function handler(url: string, init?: RequestInit) {
+  if (url.includes('/api/v1/approvals/') && init?.method === 'POST') {
+    return jsonResponse({ decision_id: 'd1', proposal_id: 'tcr_1', proposal_revision: 1, choice: 'approve', processing_status: 'accepted' }, 202);
+  }
+  if (url.includes('/api/v1/template-changes')) {
+    if (init?.method === 'POST') return jsonResponse({ proposal_id: 'tcr_9', run_id: 'run_tcr_9', status: 'pending', title: 'Sửa role reviewer' }, 201);
+    return jsonResponse(LIST);
+  }
+  if (url.includes('/api/v1/admin/roles')) return jsonResponse(ROLES);
+  return undefined;
+}
+
+describe('TemplateChangesTab', () => {
+  it('hiện yêu cầu chờ duyệt, nội dung, lý do và lỗi áp; lọc mặc định "Chờ duyệt"', async () => {
+    const stub = stubFetch(handler);
+    render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
+    const [pending] = await screen.findAllByRole('article', { name: 'Sửa role reviewer' });
+    expect(within(pending).getByText('Chờ duyệt')).toBeInTheDocument();
+    expect(within(pending).getByText(/Đổi tên cho rõ/)).toBeInTheDocument();
+    expect(screen.getByText('Áp thất bại (template_changed): Template đã có version mới.')).toBeInTheDocument();
+    expect(stub.callsTo('/api/v1/template-changes')[0].url).toContain('status=pending');
+  });
+
+  it('Duyệt gửi decision qua route approval chung với revision + expected_version', async () => {
+    const stub = stubFetch(handler);
+    render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Duyệt' }))[0]);
+    await waitFor(() => expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')).toHaveLength(1));
+    expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')[0].body).toMatchObject({
+      proposal_revision: 1, expected_version: 0, choice: 'approve' });
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã ghi quyết định');
+  });
+
+  it('Từ chối cần ghi chú', async () => {
+    const stub = stubFetch(handler);
+    render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Từ chối' }));
+    expect(screen.getByText('Từ chối cần có ghi chú.')).toBeInTheDocument();
+    expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Ghi chú cho người gửi'), { target: { value: 'Giữ tên cũ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Từ chối' }));
+    await waitFor(() => expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')[0]?.body).toMatchObject({
+      choice: 'reject', comment: 'Giữ tên cũ' }));
+  });
+
+  it('người gửi thấy yêu cầu của mình nhưng không có nút duyệt', async () => {
+    stubFetch((url, init) => url.includes('/api/v1/template-changes') && init?.method !== 'POST'
+      ? jsonResponse({ can_propose: true, items: [change('tcr_1', { can_decide: false })] })
+      : handler(url, init));
+    render(<WithDirectory><TemplateChangesTab devUser={DIRECTOR} /></WithDirectory>);
+    expect(await screen.findByText('Yêu cầu của bạn: người khác phải duyệt.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Duyệt' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Role & quyền ở chế độ gửi yêu cầu', () => {
+  it('chỉ có can_propose: nút Sửa mở form, "Gửi yêu cầu duyệt" gọi POST /template-changes kèm lý do', async () => {
+    const stub = stubFetch(handler);
+    render(<WithDirectory><AdminView devUser={DIRECTOR} /></WithDirectory>);
+    fireEvent.click(screen.getByRole('tab', { name: 'Role & quyền' }));
+    expect(await screen.findByText(/Bạn không sửa trực tiếp được/)).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
+    fireEvent.click(within(within(table).getByText('reviewer').closest('tr')!).getByRole('button', { name: 'Sửa' }));
+    fireEvent.change(await screen.findByLabelText('Chức danh'), { target: { value: 'Chuyên viên rà soát (mới)' } });
+    fireEvent.change(screen.getByLabelText('Lý do (admin sẽ đọc)'), { target: { value: 'Đổi tên cho rõ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' }));
+    await waitFor(() => expect(stub.callsTo('/api/v1/template-changes').some((call) => call.method === 'POST')).toBe(true));
+    const posted = stub.callsTo('/api/v1/template-changes').find((call) => call.method === 'POST')!;
+    expect(posted.body).toMatchObject({ operation: 'role.update', target: 'reviewer', summary: 'Đổi tên cho rõ',
+      body: { title: 'Chuyên viên rà soát (mới)', expected_template_version: 2 } });
+    expect(stub.callsTo('/api/v1/admin/roles/reviewer')).toHaveLength(0);
+    expect(await screen.findByText(/Đã gửi yêu cầu, chờ admin duyệt/)).toBeInTheDocument();
+  });
+});

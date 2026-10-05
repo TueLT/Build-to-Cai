@@ -53,6 +53,8 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/template-versions/diff"),
     # Tab Role config (Spec 056): đọc cần admin.view; ghi cần role.manage.
     ("get", "/api/v1/admin/roles"),
+    # Yêu cầu sửa Template (Spec 057): danh sách cần admin.view hoặc template.propose.
+    ("get", "/api/v1/template-changes"),
     ("get", "/api/v1/connectors/my"),
     ("post", "/api/v1/connectors/my/{connector_id}/account-link"),
     ("delete", "/api/v1/connectors/my/{connector_id}/account"),
@@ -207,6 +209,9 @@ MUTATIONS = [
      {"title": "Role sửa", "responsibilities": "", "reports_to": None, "permissions": [],
       "expected_template_version": 1}),
     ("delete", "/api/v1/admin/roles/{role_id}", "/api/v1/admin/roles/role-moi?expected_template_version=1", None),
+    # Yêu cầu sửa Template (Spec 057): gửi yêu cầu cho admin duyệt.
+    ("post", "/api/v1/template-changes", "/api/v1/template-changes",
+     {"operation": "role.update", "target": "reviewer", "body": {"title": "Role sửa", "expected_template_version": 1}}),
 ]
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
@@ -259,6 +264,8 @@ IMPLEMENTED = {
     ("post", "/api/v1/admin/roles"),
     ("put", "/api/v1/admin/roles/{role_id}"),
     ("delete", "/api/v1/admin/roles/{role_id}"),
+    ("get", "/api/v1/template-changes"),
+    ("post", "/api/v1/template-changes"),
     # Spec 009 phase E.
     ("get", "/api/v1/members"),
     ("get", "/api/v1/members/{member_id}"),

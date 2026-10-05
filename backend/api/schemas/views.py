@@ -963,7 +963,7 @@ class ApprovalView(ContractModel):
 
     `kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước
     khi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`), `plan` (duyệt kế hoạch, Spec 042, chi tiết ở
-    `plan`).
+    `plan`), `template_change` (yêu cầu sửa Template do admin duyệt, Spec 057; nội dung ở `canonical_payload`).
     """
 
     proposal_id: OpaqueId
@@ -982,7 +982,7 @@ class ApprovalView(ContractModel):
     # Ứng viên người nhận platform giải từ role (Spec 009 §4, §10); rỗng khi proposal không qua
     # routing theo role (duyệt giao việc cho người, duyệt một bước).
     candidates: list[OpaqueId] = []
-    kind: Literal["effect", "assignment", "step", "plan"] = "effect"
+    kind: Literal["effect", "assignment", "step", "plan", "template_change"] = "effect"
     step: StepApprovalView | None = None
     plan: PlanApprovalView | None = None
     # Effect gọi tool ghi (Spec 022): connector, tool, tier; None với effect task/giao việc/một bước.

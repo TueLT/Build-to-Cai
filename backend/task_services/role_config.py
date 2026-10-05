@@ -30,6 +30,7 @@ from persistence.schema import idempotency_keys, role_memberships
 from pydantic import ValidationError
 from runtime_config import demo_features_allowed
 from task_services.platform import Conflict, Denied, NotFound
+from task_services.template_changes import TemplateChangeServices
 from template.errors import TemplateError, TemplateNotConfigured
 from template.loader import check_template
 from template.model import Permission, Role, Template
@@ -70,7 +71,9 @@ class RoleConfigServices:
                 raise TemplateNotConfigured(org)
             template = load_template(conn, org, pin.version)
         return {
-            "org_id": org, "template_version": pin.version, "can_manage": self._can_manage(caller),
+            "org_id": org, "template_version": pin.version, "can_manage": (can_manage := self._can_manage(caller)),
+            # Spec 057: không có `role.manage` nhưng có `template.propose` → FE gửi yêu cầu cho admin duyệt.
+            "can_propose": not can_manage and TemplateChangeServices(self.services).can_propose(caller),
             "roles": [_role_view(role) for role in template.roles],
         }
 

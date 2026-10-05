@@ -154,7 +154,17 @@ class AgentConfigurationServices:
             skill_catalog=[item["skill_id"] for item in skills], skill_options=skills, tool_catalog=registry.tool_catalog,
             tool_options=registry.tool_options,
             applied_revision=agent.config_revision, pending_revision=None, version=agent.config_revision,
-            template_version=registry.template_pin.version, shared_instructions=registry.shared_instructions)
+            template_version=registry.template_pin.version, shared_instructions=registry.shared_instructions,
+            **self._edit_modes(context, caller, agent_id))
+
+    def _edit_modes(self, context, caller, agent_id):
+        """Spec 057: probe `agent.configure` (có audit, digest probe); không có thì xét `template.propose`."""
+        from task_services.template_changes import Gate, TemplateChangeServices
+
+        changes = TemplateChangeServices(self.services)
+        can_configure = changes.holds_gate(context, Gate(action=Action.AGENT_CONFIGURE,
+                                                         resource_type=ResourceType.AGENT, resource_id=agent_id))
+        return dict(can_configure=can_configure, can_propose=not can_configure and changes.can_propose(caller))
 
     def save(self, caller, agent_id, body, idempotency_key):
         context = self._context(caller)

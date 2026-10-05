@@ -17,6 +17,7 @@ from api.corpora import router as corpora_router
 from api.evidence import router as evidence_router
 from api.dev_identity import assert_dev_identity_is_safe
 from api.roles import router as roles_router
+from api.template_changes import router as template_changes_router
 from api.telegram import router as telegram_router
 from runtime_config import (
     answer_streaming_enabled, apply_tracing_policy, deployment_environment, provider_retry_settings,
@@ -41,6 +42,7 @@ def build_app() -> FastAPI:
     app.include_router(evidence_router)
     app.include_router(admin_router)
     app.include_router(roles_router)
+    app.include_router(template_changes_router)
     app.include_router(connectors_router)
     app.include_router(corpora_router)
     app.include_router(telegram_router)

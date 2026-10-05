@@ -46,6 +46,28 @@ describe('AgentsView', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
+  it('Spec 057: không có agent.configure mà có template.propose → Lưu gửi yêu cầu duyệt, không ghi trực tiếp', async () => {
+    const config = { ...CONFIG, can_configure: false, can_propose: true };
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/api/v1/template-changes') && init?.method === 'POST') {
+        return jsonResponse({ proposal_id: 'tcr_1', run_id: 'run_tcr_1', status: 'pending', title: 'Sửa cấu hình agent stock-analyst' }, 201);
+      }
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={vi.fn()} />);
+    expect(await screen.findByText(/Bạn không sửa trực tiếp được agent này/, undefined, { timeout: 3000 })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Hướng dẫn mới' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã gửi yêu cầu cho admin duyệt');
+    const [request] = stub.callsTo('/api/v1/template-changes');
+    expect(request.body).toMatchObject({ operation: 'agent.configure', target: 'stock-analyst',
+      body: { instructions: 'Hướng dẫn mới', expected_version: 0 } });
+    expect(stub.callsTo('/configuration-revisions')).toHaveLength(0);
+  });
+
   it('Spec 054 §8: chọn mức suy nghĩ của agent (trống = theo model trong catalog) và lưu reasoning_effort', async () => {
     const config = { ...CONFIG, reasoning_effort: null, model_reasoning_efforts: { 'model-specialist': 'medium' } };
     const stub = stubFetch((url, init) => {
