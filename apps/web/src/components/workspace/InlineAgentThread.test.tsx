@@ -1,10 +1,9 @@
-import type { ComponentProps } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentThreadSummary, RunActivityItem, RunView } from '../../api/client';
 import { WithDirectory, MANAGER } from '../../test/fixtures';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
-import { ChildEventLine, DelegationMessage } from './InlineAgentThread';
+import { DelegationMessage } from './InlineAgentThread';
 import { formatClock } from './MessageRow';
 import { publishActivity } from './liveStatus';
 import { MEMBER_HUES, memberTone } from './RoomParts';
@@ -119,36 +118,6 @@ describe('DelegationMessage — brief dài', () => {
   });
 });
 
-describe('ChildEventLine (phòng vòng 2, mục F)', () => {
-  const line = (event: ComponentProps<typeof ChildEventLine>['event']) => {
-    const onOpen = vi.fn();
-    const utils = render(<WithDirectory><ChildEventLine thread={THREAD} event={event} time={at(40)} onOpen={onOpen} /></WithDirectory>);
-    return { ...utils, onOpen };
-  };
-
-  it('báo xong: "<con> → <cha> · Báo cáo xong: <câu đầu>" · HH:mm · Xem luồng (bấm mở luồng)', () => {
-    const { onOpen } = line({ kind: 'reported', text: '**Có 112/136 xe sẵn sàng.** Chi tiết theo khu bên dưới.' });
-    const event = screen.getByTestId('child-event');
-    expect(event).toHaveTextContent('Phân tích mẫu → Điều phối mẫu · Báo cáo xong: Có 112/136 xe sẵn sàng.');
-    expect(event).not.toHaveTextContent('Chi tiết theo khu');
-    expect(event).toHaveTextContent(formatClock(at(40)));
-    fireEvent.click(within(event).getByRole('button', { name: 'Xem luồng' }));
-    expect(onOpen).toHaveBeenCalledWith(THREAD);
-  });
-
-  it('không làm xong / đã dừng / cần một người', () => {
-    const { unmount } = line({ kind: 'failed', text: 'Thiếu quyền đọc bảng trạng thái.' });
-    expect(screen.getByTestId('child-event')).toHaveTextContent('Không làm xong: Thiếu quyền đọc bảng trạng thái.');
-    unmount();
-    const stopped = line({ kind: 'stopped' });
-    expect(screen.getByTestId('child-event')).toHaveTextContent('Phân tích mẫu → Điều phối mẫu · Đã dừng');
-    stopped.unmount();
-    line({ kind: 'asks', person: MANAGER, need: 'answer' });
-    const asks = screen.getByTestId('child-event');
-    expect(within(asks).getByTestId('mention')).toHaveAttribute('data-mention', `user:${MANAGER}`);
-    expect(asks).toHaveTextContent('Cần câu trả lời');
-  });
-});
 
 describe('Màu người (phản hồi #7)', () => {
   it('không trùng màu agent: mọi sắc độ người cách ≥ 25° khỏi năm màu mascot (đỏ, vàng, xanh lá, xanh lam, tím)', () => {

@@ -80,17 +80,6 @@ export const en: Translations = {
     more: 'and {{count}} more',
     less: 'Show less',
   },
-  // Item F: one-line event when a sub-agent's task ends / needs a person.
-  childEvent: {
-    region: 'Update from {{from}}',
-    reported: 'Reported back',
-    reportedText: 'Reported back: {{text}}',
-    failed: 'Could not finish',
-    failedText: 'Could not finish: {{text}}',
-    stopped: 'Stopped',
-    needAnswer: 'Needs an answer',
-    needApproval: 'Needs approval',
-  },
   // Item H: answer sources as a two-level tree.
   basedOn: {
     label: 'Based on:',
@@ -137,6 +126,8 @@ export const en: Translations = {
     switchLanguage: 'Switch to Vietnamese',
     currentLanguage: 'English',
     toggleSidebar: 'Open menu',
+    hideSidebar: 'Hide sidebar',
+    showSidebar: 'Show sidebar',
     close: 'Close',
     reload: 'Reload',
     viewAll: 'View all',
@@ -1141,6 +1132,10 @@ export const en: Translations = {
     composerTools: 'Open composer tools',
     attach: 'Attach',
     scrollToBottom: 'Scroll to latest message',
+    newBelow_one: '{{count}} new message',
+    newBelow: '{{count}} new messages',
+    composerMention: 'Mention an agent or person',
+    composerSlash: 'Choose a skill',
     replyToAgent: 'Reply to agent',
     replyToQuestion: "Answer the agent's question",
     ask: {
@@ -1579,6 +1574,8 @@ export const en: Translations = {
     less: 'Show less',
     openThreadOf: 'Open the thread of the task {{from}} gave {{to}}',
     viewThread: 'View thread',
+    replies_one: '{{count}} reply',
+    replies: '{{count}} replies',
     followUps_one: '{{count}} follow-up',
     followUps: '{{count}} follow-ups',
     verb: {

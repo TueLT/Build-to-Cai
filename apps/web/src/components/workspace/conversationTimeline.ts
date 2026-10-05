@@ -14,8 +14,9 @@
  *   không có tin nào thì đứng riêng tại lúc đoạn kết thúc.
  * - Câu tiến độ của agent gốc gộp vào dòng lượt của đoạn (`notes`), mở ra mới thấy.
  * - Việc agent gốc giao là **tin giao việc** (`task`) tại lúc giao (hội thoại cũ không có tin giao việc: theo lúc tạo
- *   assignment). Tiến độ/kết quả của con, hỏi/đáp con ↔ cha, điều hướng chỉ nằm trong luồng của việc; luồng chính có
- *   thêm một dòng sự kiện (`childEvent`) lúc con báo xong / không làm xong / dừng / cần một người.
+ *   assignment). Tiến độ/kết quả của con, hỏi/đáp con ↔ cha, điều hướng chỉ nằm trong luồng của việc; trạng thái của việc
+ *   (xong, không xong, dừng, chờ người) chỉ ở hàng "N trả lời" dưới tin giao việc (bản Slack tối giản, Project Lead đồng ý
+ *   05/10 — bỏ dòng sự kiện mục F).
  * - Thẻ kế hoạch thay cho tin kế hoạch (bản mới nhất của mỗi run); bản cũ chỉ còn một dòng.
  * - `requester` (bộ lọc "Lọc theo người"): chỉ request của người đó và tin không thuộc request nào của người đó.
  */
@@ -34,18 +35,6 @@ export interface ActivitySpan {
   to: string;
 }
 
-/** Sự kiện của việc agent con ở luồng chính (mục F): báo xong, không làm xong, đã dừng, hoặc cần một người. */
-export type ChildEventKind = 'reported' | 'failed' | 'stopped' | 'asks';
-
-export interface ChildEvent {
-  kind: ChildEventKind;
-  /** Kết quả (báo xong) hoặc lý do (không làm xong) — câu đầu do giao diện cắt. */
-  text?: string | null;
-  /** `asks`: người agent con đang chờ và chờ gì. */
-  person?: string | null;
-  need?: 'answer' | 'approval';
-}
-
 export type TimelineEntry =
   | { kind: 'message'; key: string; time: string; message: Message; request?: RequestView; compactPlan?: boolean }
   | { kind: 'plan'; key: string; time: string | null; run: RunView; message?: Message; request?: RequestView }
@@ -56,9 +45,7 @@ export type TimelineEntry =
     attachTo: string | null }
   | { kind: 'notices'; key: string; time: string | null; request: RequestView }
   /** Tin giao việc của agent gốc (mục D) — việc agent gốc giao, tại lúc giao. */
-  | { kind: 'task'; key: string; time: string; thread: AgentThreadSummary; request: RequestView; message?: Message }
-  /** Mục F: dòng sự kiện một dòng khi việc của agent con kết thúc / cần người. */
-  | { kind: 'childEvent'; key: string; time: string; thread: AgentThreadSummary; request: RequestView; event: ChildEvent };
+  | { kind: 'task'; key: string; time: string; thread: AgentThreadSummary; request: RequestView; message?: Message };
 
 export interface ConversationTimeline {
   /** Theo đúng thời gian của từng mục. */
@@ -207,29 +194,6 @@ function requestItems(request: RequestView, messages: Message[], top: Map<string
   return items;
 }
 
-/** Mục F: sự kiện của một việc agent con (thuộc request) ở luồng chính, nếu có. */
-function childEvent(thread: AgentThreadSummary, request: RequestView, messages: Message[]): TimelineEntry | null {
-  const own = messages.filter((message) => message.thread_id === thread.thread_id);
-  const result = [...own].reverse().find((message) => message.kind === 'result');
-  let event: ChildEvent | null = null;
-  let time = thread.updated_at;
-  if (thread.status === 'done' || thread.status === 'partial') {
-    event = { kind: 'reported', text: result?.text ?? thread.result_preview ?? null };
-    time = result?.created_at ?? thread.updated_at;
-  } else if (thread.status === 'failed') {
-    event = thread.with_state === 'stopped' ? { kind: 'stopped' }
-      : { kind: 'failed', text: result?.text ?? thread.result_preview ?? null };
-    time = result?.created_at ?? thread.updated_at;
-  } else if (thread.status === 'waiting_human' && thread.with_ref
-    && (thread.with_state === 'answer' || thread.with_state === 'approval')) {
-    // Câu hỏi/phiếu của con đã là tin của luồng chính (gửi tới người đó) thì không lặp.
-    const shown = own.some((message) => message.kind === 'question' || message.kind === 'approval');
-    if (!shown) event = { kind: 'asks', person: thread.with_ref, need: thread.with_state };
-  }
-  if (!event) return null;
-  return { kind: 'childEvent', key: `child-${thread.thread_id}-${event.kind}`, time, thread, request, event };
-}
-
 function requestEntries(request: RequestView, messages: Message[], runs: Record<string, RunView>,
   threads: AgentThreadSummary[]): TimelineEntry[] {
   const root = request.run_id ? runs[request.run_id] : undefined;
@@ -303,10 +267,6 @@ function requestEntries(request: RequestView, messages: Message[], runs: Record<
     entries.push({ kind: 'activity', key: `activity-${root.run_id}-${index}`, time: span.to, run: root, request,
       window, current: last, notes, span, endedAsking, live: last && live, attachTo: last && live ? null : attachTo });
   });
-  for (const thread of top.values()) {
-    const event = childEvent(thread, request, messages);
-    if (event) entries.push(event);
-  }
   const latest = entries.reduce<string | null>((max, entry) => {
     const at = entry.time ? Date.parse(entry.time) : NaN;
     return !Number.isNaN(at) && (!max || at > Date.parse(max)) ? entry.time : max;

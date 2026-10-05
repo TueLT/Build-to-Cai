@@ -11,8 +11,8 @@
  *        [A2] ✕ đã dừng · Xem luồng                                   (dừng / lỗi)
  *        ↳ 1 trao đổi tiếp · ✓ trả lời cuối 07:40
  *
- * Mục F — khi việc của con kết thúc, luồng chính có **một dòng sự kiện** tại đúng lúc đó (13px, mờ; chỉ avatar mang màu
- * agent): "[A2] A02 → A01 · Báo cáo xong: <câu đầu của kết quả> · 07:33 · Xem luồng".
+ * Bản Slack tối giản (Project Lead đồng ý 05/10): không còn dòng sự kiện "Báo cáo xong" (mục F) ở luồng chính — trạng thái
+ * của việc chỉ ở hàng trả lời.
  *
  * Bấm "Xem luồng" mở khung luồng bên phải (brief, các bước "⎿", điều hướng, kết quả của con).
  */
@@ -31,8 +31,7 @@ import { formatDuration } from './runTree';
 import { ContinuesPreviousWork } from './ParentDialogue';
 import { AgentAvatarBox, formatClock } from './MessageRow';
 import { followUpState, type FollowUp } from './followUps';
-import type { ChildEvent } from './conversationTimeline';
-import { activityPhrase, firstSentence } from './turnSummary';
+import { activityPhrase } from './turnSummary';
 
 /** Run con đang chạy thật (không chờ người/provider): đọc dòng hoạt động để biết việc đang làm. */
 function isLive(thread: AgentThreadSummary, child: RunView | undefined): boolean {
@@ -158,10 +157,12 @@ const BRIEF_CLAMP = 160;
  * Mục D: tin giao việc của agent (nội dung của hàng tin — đầu hàng avatar · tên · giờ do `MessageRow` vẽ). `active`:
  * luồng đang mở bên phải. `followUps`: các lượt nhắn tiếp trong luồng — "↳ N trao đổi tiếp" + trạng thái lượt mới nhất.
  */
-export function DelegationMessage({ thread, text, runs, viewer, active = false, followUps = [], onOpen }: {
+export function DelegationMessage({ thread, text, runs, viewer, active = false, followUps = [], replies = 0, onOpen }: {
   thread: AgentThreadSummary;
   /** Chữ của tin giao việc; hội thoại cũ không có tin thì theo brief của assignment. */
   text?: string | null;
+  /** Số tin trong luồng (không tính tin giao việc): "N trả lời" kiểu Slack; 0 thì chỉ "Xem luồng". */
+  replies?: number;
   runs: Record<string, RunView>;
   viewer: string;
   active?: boolean;
@@ -195,9 +196,18 @@ export function DelegationMessage({ thread, text, runs, viewer, active = false, 
         data-testid="task-reply" title={t('room.openThreadOf', names)}>
         <span className="flex min-w-0 max-w-full items-center gap-1.5">
           <AgentAvatarBox agentRef={thread.to_agent_ref} size={20} />
+          {replies > 0 && (
+            <span data-testid="task-replies" className="flex-none font-semibold text-[var(--blue)]">
+              {t('room.replies', { count: replies })}
+            </span>
+          )}
           <TaskStatus thread={thread} runs={runs} viewer={viewer} />
-          <span aria-hidden="true" className="text-[var(--muted-foreground)]">·</span>
-          <span className="flex-none font-semibold text-[var(--blue)]">{t('room.viewThread')}</span>
+          {replies === 0 && (
+            <>
+              <span aria-hidden="true" className="text-[var(--muted-foreground)]">·</span>
+              <span className="flex-none font-semibold text-[var(--blue)]">{t('room.viewThread')}</span>
+            </>
+          )}
         </span>
         {/* Lượt nhắn tiếp trong luồng: cùng hàng trả lời. */}
         {followUps.length > 0 && (
@@ -210,42 +220,5 @@ export function DelegationMessage({ thread, text, runs, viewer, active = false, 
         )}
       </button>
     </section>
-  );
-}
-
-/** Mục F: dòng sự kiện một dòng ở luồng chính khi việc của agent con kết thúc hoặc cần một người. */
-export function ChildEventLine({ thread, event, time, onOpen }: {
-  thread: AgentThreadSummary;
-  event: ChildEvent;
-  time: string;
-  onOpen: (thread: AgentThreadSummary) => void;
-}) {
-  const { t } = useTranslation();
-  const refDisplay = useRefDisplay();
-  const humanize = useHumanizeRefs();
-  const from = refDisplay(thread.to_agent_ref).label;
-  const to = refDisplay(thread.from_agent_ref).label;
-  const sentence = firstSentence(humanize(event.text ?? ''));
-  const what = event.kind === 'reported' ? (sentence ? t('childEvent.reportedText', { text: sentence }) : t('childEvent.reported'))
-    : event.kind === 'failed' ? (sentence ? t('childEvent.failedText', { text: sentence }) : t('childEvent.failed'))
-    : event.kind === 'stopped' ? t('childEvent.stopped')
-    : event.need === 'approval' ? t('childEvent.needApproval') : t('childEvent.needAnswer');
-  const clock = formatClock(time);
-  return (
-    <div data-testid="child-event" data-kind={event.kind} data-thread={thread.thread_id}
-      className="child-event" role="note" aria-label={t('childEvent.region', { from })}>
-      <AgentAvatarBox agentRef={thread.to_agent_ref} size={18} />
-      <span className="min-w-0 truncate">
-        <span className="font-medium">{from}</span>
-        {' → '}
-        {event.kind === 'asks' && event.person ? <Mention refId={`user:${event.person}`} /> : <span>{to}</span>}
-        {' · '}
-        <span className={event.kind === 'failed' || event.kind === 'stopped' ? 'text-[var(--red)]' : ''}>{what}</span>
-      </span>
-      {clock && <time className="flex-none" dateTime={time}>{clock}</time>}
-      <button type="button" className="flex-none font-semibold text-[var(--blue)] hover:underline" onClick={() => onOpen(thread)}>
-        {t('room.viewThread')}
-      </button>
-    </div>
   );
 }
