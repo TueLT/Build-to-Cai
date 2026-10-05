@@ -6,16 +6,19 @@ import { MorphIcon } from '../common/MorphIcon';
 import { AgentRefAvatar } from './AgentAvatar';
 import { useRefDescription, useRefDisplay } from './identityDisplay';
 import { SteerComposer } from './SteerComposer';
+import { isHumanWait } from './ProviderStatus';
 import { StopButton } from './StopButton';
 import type { SteerTarget } from './steerTargets';
 
 /** Spec 055 §4: nút "Điều hướng" (mở khung soạn chỉ dẫn) và "Dừng" cho một việc đang chạy của viewer. Gắn ở dòng việc /
  * khung việc của agent (`bare`: chỉ các nút — dòng việc đã nói agent và trạng thái) hoặc trong danh sách
  * `ActiveTaskControls`. */
-export function TaskControls({ target, disabled = false, bare = false, onSteer, onStop }: {
+export function TaskControls({ target, disabled = false, bare = false, canSteer = true, onSteer, onStop }: {
   target: SteerTarget;
   disabled?: boolean;
   bare?: boolean;
+  /** false: run đang chờ người trả lời — chỉ dẫn mới không đến được agent, nên ẩn Điều hướng (vẫn còn Dừng). */
+  canSteer?: boolean;
   onSteer: (target: SteerTarget, text: string) => void;
   onStop: (run: RunView) => void;
 }) {
@@ -24,6 +27,7 @@ export function TaskControls({ target, disabled = false, bare = false, onSteer, 
   const describe = useRefDescription();
   const [steering, setSteering] = useState(false);
   const { run } = target;
+  const steerable = canSteer && !isHumanWait(run);
   const name = refDisplay(run.agent_ref).label;
   const state = run.status === 'waiting_children' ? t('steer.waitingChildren')
     : run.status === 'waiting_human' ? t('steer.waiting') : t('steer.running');
@@ -39,7 +43,7 @@ export function TaskControls({ target, disabled = false, bare = false, onSteer, 
           </>
         )}
         <span className={`flex items-center gap-1 ${bare ? '' : 'ml-auto'}`}>
-          {!run.stop_requested && (
+          {steerable && !run.stop_requested && (
             <button type="button" className="btn ghost !h-7 gap-1 text-xs" aria-expanded={steering}
               disabled={disabled} title={t('steer.actionHint')} onClick={() => setSteering((value) => !value)}>
               <MorphIcon icon={Navigation} size={11} />
@@ -49,7 +53,7 @@ export function TaskControls({ target, disabled = false, bare = false, onSteer, 
           <StopButton run={run} agentName={name} disabled={disabled} onStop={onStop} />
         </span>
       </div>
-      {steering && !run.stop_requested && (
+      {steerable && steering && !run.stop_requested && (
         <SteerComposer agentName={name} disabled={disabled}
           onSubmit={(text) => { onSteer(target, text); setSteering(false); }}
           onCancel={() => setSteering(false)} />

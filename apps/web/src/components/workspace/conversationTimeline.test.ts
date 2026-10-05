@@ -162,6 +162,27 @@ describe('buildConversationTimeline — phòng vòng 2 (mục F, G)', () => {
     expect(turn.attachTo).toBe('msg:run-1:final');
   });
 
+  it('05/10: đoạn kết thúc bằng câu hỏi của agent con → dòng lượt gắn vào tin giao việc, không đứng riêng một hàng', () => {
+    const asked = [
+      message('qx', 1, { author_ref: QX, request_id: 'req-1', run_id: null, created_at: clock(7, 29) }),
+      message('msg:run-1:delegation:a', 2, { kind: 'delegation', thread_id: 'a', request_id: 'req-1', created_at: clock(7, 30),
+        text: 'Tinh trang xe ca sang' }),
+      message('msg:run-a:wait:w:1', 3, { kind: 'question', author_ref: 'stock-analyst', run_id: 'run-a', request_id: 'req-1',
+        created_at: clock(7, 31), addressed_to: [`user:${QX}`] }),
+      message('reply', 4, { author_ref: QX, run_id: 'run-a', created_at: clock(7, 32) }),
+    ];
+    const runs = { 'run-1': { ...done, status: 'waiting_children' } as RunView, 'run-a': { ...CHILD, run_id: 'run-a' } as RunView };
+    const withTask = activities(buildConversationTimeline(asked, [request], runs, [thread({ status: 'working', with_state: 'working' })]).entries);
+    expect(withTask[0].endedAsking).toBe(QX);
+    expect(withTask[0].attachTo).toBe('task-a');
+    // Đoạn đang chạy (cuối) không gắn vào đâu: dải "đang làm".
+    expect(withTask[1].live).toBe(true);
+    expect(withTask[1].attachTo).toBeNull();
+    // Không có tin giao việc để gắn thì giữ dòng lượt đứng riêng (giao diện vẽ như dòng hệ thống).
+    const alone = activities(buildConversationTimeline(asked.filter((item) => item.kind !== 'delegation'), [request], runs).entries);
+    expect(alone[0].attachTo).toBeNull();
+  });
+
   it('G: lượt đang chạy là `live` (dải trên khung soạn), không gắn vào tin nào', () => {
     const running = { ...ROOT, status: 'waiting_children', child_refs: ['run-a'] } as RunView;
     const { entries } = buildConversationTimeline(flow.slice(0, 3), [request], { 'run-1': running },

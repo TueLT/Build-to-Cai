@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, RequestView, RunView } from '../../api/client';
-import { followUpReplyWait, followUpState, indexFollowUps } from './followUps';
+import { followUpReplyWait, followUpState, indexFollowUps, threadReplyWait } from './followUps';
 
 /** Nhắn tiếp trong luồng: gom lượt tiếp nối theo assignment gốc. Dữ liệu tổng hợp. */
 const USER = 'user-sample-manager';
@@ -42,5 +42,26 @@ describe('indexFollowUps / followUpState', () => {
     expect(followUpState(followUp, done)).toEqual({ kind: 'done', at: at(2) });
     expect(followUpState({ ...followUp, request: request('f1', { status: 'cancelled' }) }, done))
       .toEqual({ kind: 'failed', stopped: true });
+  });
+});
+
+describe('threadReplyWait', () => {
+  const asking = run('run-c', { status: 'waiting_human', wait_reason: 'input', wait_id: 'w1', wait_addressee: null });
+
+  it('run con của luồng đang hỏi viewer (requester hoặc người được hỏi) → trả lời; người khác thì không', () => {
+    expect(threadReplyWait(asking, USER, USER)?.run_id).toBe('run-c');
+    expect(threadReplyWait(asking, USER, 'user-khac')).toBeUndefined();
+    const asked = { ...asking, wait_addressee: 'user-khac' } as RunView;
+    expect(threadReplyWait(asked, USER, 'user-khac')?.run_id).toBe('run-c');
+  });
+
+  it('chỉ input/access đang chờ: chạy tiếp, chờ duyệt, phân xử tranh luận không thành câu trả lời', () => {
+    expect(threadReplyWait(undefined, USER, USER)).toBeUndefined();
+    expect(threadReplyWait({ ...asking, status: 'running' } as RunView, USER, USER)).toBeUndefined();
+    expect(threadReplyWait({ ...asking, wait_reason: 'approval' } as RunView, USER, USER)).toBeUndefined();
+    expect(threadReplyWait({ ...asking, wait_id: 'r:debate-judgment:1' } as RunView, USER, USER)).toBeUndefined();
+    // Quyền "access" chỉ requester trả lời được, người được hỏi trực tiếp thì không.
+    const access = { ...asking, wait_reason: 'access', wait_addressee: 'user-khac' } as RunView;
+    expect(threadReplyWait(access, USER, 'user-khac')).toBeUndefined();
   });
 });

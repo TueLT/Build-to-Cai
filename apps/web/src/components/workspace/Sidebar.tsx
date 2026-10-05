@@ -150,9 +150,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
     ? conversations.filter((c) => c.target_agent_id === row.id) : otherConversations)
     .slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
 
-  // Danh sách hội thoại của một agent (mở từ dòng hoặc từ thẻ ghim) + nút "Hội thoại mới".
+  // Nút "Hội thoại mới" rồi danh sách hội thoại của một agent (mở từ dòng hoặc từ thẻ ghim).
   const renderThreads = (agent: AgentRow, agentConversations: ConversationView[]) => (
     <div className="agent-threads">
+      {/* "Hội thoại mới" ở đầu danh sách để mở ngay, không phải cuộn xuống cuối. */}
+      {agent.isAgent && (
+        <button type="button" className="btn ghost small" onClick={() => onNewConversation(agent.id)}>
+          <MorphIcon icon={Plus} size={12} />
+          {t('nav.newConversation')}
+        </button>
+      )}
       {agentConversations.map((c, index) => {
         const hasThreads = !!onOpenThread && (c.thread_count ?? 0) > 0;
         const open = hasThreads && threadsOpen(c.conversation_id);
@@ -199,12 +206,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         );
       })}
-      {agent.isAgent && (
-        <button type="button" className="btn ghost small" onClick={() => onNewConversation(agent.id)}>
-          <MorphIcon icon={Plus} size={12} />
-          {t('nav.newConversation')}
-        </button>
-      )}
     </div>
   );
 

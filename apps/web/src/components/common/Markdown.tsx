@@ -89,8 +89,10 @@ const components: Components = {
   ),
   hr: () => <hr className="my-6 border-[var(--border)]" />,
   table: ({ children }) => (
-    <div className="my-4 overflow-x-auto rounded-xl border border-[var(--border)] first:mt-0 last:mb-0">
-      <table className="w-full border-collapse text-[0.933em] leading-normal [&_tr:last-child>td]:border-b-0">{children}</table>
+    // Bảng ít cột co theo nội dung (không kéo hết chiều rộng, cột cuối không bị đẩy sát mép phải); bảng rộng vẫn tối đa 100%
+    // và tự cuộn ngang.
+    <div className="my-4 w-fit max-w-full overflow-x-auto rounded-xl border border-[var(--border)] first:mt-0 last:mb-0">
+      <table className="w-auto border-collapse text-[0.933em] leading-normal [&_tr:last-child>td]:border-b-0">{children}</table>
     </div>
   ),
   th: ({ children, style }) => (

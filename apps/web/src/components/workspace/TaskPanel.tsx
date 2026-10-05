@@ -34,7 +34,7 @@ import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
 import { AgentAvatarBox, AuthorName, formatClock, RowAvatar } from './MessageRow';
 import { type RequesterPalette } from './RequesterChips';
 import { FollowUpStatus, Spinner, TaskStatus } from './InlineAgentThread';
-import { followUpReplyWait, followUpState, type FollowUp } from './followUps';
+import { followUpReplyWait, followUpState, threadReplyWait, type FollowUp } from './followUps';
 import { ContinuesPreviousWork, isParentDialogue, ParentDialogueItem } from './ParentDialogue';
 import { Mention } from './Mentions';
 import { itemActivity } from './liveStatus';
@@ -100,7 +100,7 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
   followUps?: FollowUp[];
   /** Tin nhắn tiếp đang gửi / gửi lỗi (chưa có trong history). */
   pendingFollowUps?: { localId: string; text: string; error?: ApiError | null }[];
-  /** Trả lời câu hỏi của lượt tiếp nối đang chờ viewer. */
+  /** Trả lời câu hỏi của agent trong luồng (hoặc lượt tiếp nối) đang chờ viewer. */
   onReplyFollowUp?: (run: RunView, text: string) => void;
   sending?: boolean;
   onClose: () => void;
@@ -175,9 +175,11 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
   const latestFollowUp = followUps[followUps.length - 1];
   const followUpKind = latestFollowUp ? followUpState(latestFollowUp, runs).kind : null;
   const followUpActive = followUpKind === 'queued' || followUpKind === 'working' || followUpKind === 'waiting';
-  // Khung soạn: lượt tiếp nối hỏi viewer → trả lời; đang chạy (việc gốc hoặc lượt tiếp nối) → điều hướng + Dừng; đã xong
-  // → nhắn tiếp thành việc mới.
-  const replyRun = onReplyFollowUp ? followUpReplyWait(latestFollowUp, runs, devUser) : undefined;
+  // Khung soạn: agent của luồng (hoặc lượt tiếp nối) hỏi viewer → trả lời; đang chạy (việc gốc hoặc lượt tiếp nối) →
+  // điều hướng + Dừng; đã xong → nhắn tiếp thành việc mới.
+  const replyRun = onReplyFollowUp
+    ? followUpReplyWait(latestFollowUp, runs, devUser) ?? threadReplyWait(child, thread.requester_ref, devUser)
+    : undefined;
   const steer = !replyRun && (running || followUpActive) ? steerFor?.(summary) : undefined;
   const canFollowUp = !running && !followUpActive && !!onFollowUp && ['done', 'partial', 'failed'].includes(summary.status);
   const failedSend = [...pendingFollowUps].reverse().find((item) => item.error)?.error ?? null;

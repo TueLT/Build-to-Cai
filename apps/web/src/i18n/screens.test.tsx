@@ -84,7 +84,7 @@ describe('i18n các màn chính', () => {
         <ConversationView {...conversationProps({ conversation: null })} />
       </WithDirectory>
     );
-    expect(screen.getByRole('heading', { name: 'No conversation yet' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'What would you like done?' })).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Type your message')).toBeInTheDocument();
     expectNoVietnamese(container);
     expect(missing).not.toHaveBeenCalled();
@@ -109,9 +109,11 @@ describe('i18n các màn chính', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Show progress panel' }));
     const panel = screen.getByRole('complementary', { name: 'Progress, outputs and context' });
-    for (const title of ['Progress', 'Outputs', 'Context', 'Participating agents']) {
+    for (const title of ['Progress', 'Context', 'Participating agents']) {
       expect(panel).toHaveTextContent(title);
     }
+    // Chưa có kết quả/tệp nào thì không vẽ mục "Outputs" (không icon trống).
+    expect(panel).not.toHaveTextContent('Outputs');
     expect(screen.getByRole('button', { name: 'Reply to agent' })).toBeInTheDocument();
     expectNoVietnamese(container);
     expect(missing).not.toHaveBeenCalled();

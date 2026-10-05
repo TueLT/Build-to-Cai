@@ -100,3 +100,15 @@ export function followUpReplyWait(followUp: FollowUp | undefined, runs: Record<s
   const mine = followUp.request?.requester_id === viewer || (state.reason === 'input' && state.run.wait_addressee === viewer);
   return mine ? state.run : undefined;
 }
+
+/**
+ * Run con của chính luồng đang chờ viewer trả lời (`input`/`access`, cùng quy tắc `replyableWait` ở ô soạn chính): người yêu
+ * cầu của luồng, hoặc người được hỏi trực tiếp (`ask_member`). Chờ duyệt không thành câu trả lời; phân xử tranh luận có
+ * giao diện riêng ở ô soạn chính.
+ */
+export function threadReplyWait(child: RunView | undefined, requesterRef: string | null | undefined, viewer: string): RunView | undefined {
+  if (!child || child.status !== 'waiting_human') return undefined;
+  if (!['input', 'access'].includes(child.wait_reason ?? '') || (child.wait_id ?? '').includes(':debate-judgment:')) return undefined;
+  const mine = requesterRef === viewer || (child.wait_reason === 'input' && child.wait_addressee === viewer);
+  return mine ? child : undefined;
+}
