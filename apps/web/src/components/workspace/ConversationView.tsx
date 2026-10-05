@@ -1021,7 +1021,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     const copyTools = message.text ? <AnswerActions text={messageText} /> : undefined;
 
     if (!fromAgent) {
-      // Tin của người (kể cả của mình): căn trái như mọi tin (wireframe 04/10 — không còn bong bóng phải).
+      // Tin của người: nội dung trong khung màu — của mình (căn phải, xem MessageRow `own`) khác màu tin người khác.
       const steeredAgent = guidanceAgent(message);
       const replyLabel = isOwnMessage && steeredAgent ? t('steer.label', { name: refDisplay(steeredAgent).label })
         : isOwnMessage && thread ? t('threads.replyTo', { name: refDisplay(thread.to_agent_ref).label }) : null;
@@ -1031,10 +1031,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       return { label, body: (
         <>
           {replyLabel && <div className={MESSAGE_LABEL}>{replyLabel}</div>}
-          <div data-testid="message-text" className="msg-prose whitespace-pre-wrap break-words text-[length:var(--chat-body)] leading-6 text-[var(--foreground)]">
-            <MentionText text={messageText} addressedTo={message.addressed_to} />
+          <div className={`msg-bubble ${isOwnMessage ? 'own' : 'other'}`}>
+            <div data-testid="message-text" className="msg-prose whitespace-pre-wrap break-words text-[length:var(--chat-body)] leading-6 text-[var(--foreground)]">
+              <MentionText text={messageText} addressedTo={message.addressed_to} />
+            </div>
+            <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
           </div>
-          <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
           {applyTo && (
             <div className="mt-1">
               <ApplyGuidanceButton agentName={refDisplay(applyTo.run.agent_ref).label} disabled={sending}
@@ -1107,7 +1109,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 : t(askKind === 'question' ? 'conversation.ask.waitingAnswer' : 'conversation.ask.waitingApproval', { name: askName })}
             </p>
           )}
-          <Markdown className={AGENT_TEXT} mentions={markdownMentions(message.addressed_to)}>{messageText}</Markdown>
+          <div className="msg-bubble agent">
+            <Markdown className={AGENT_TEXT} mentions={markdownMentions(message.addressed_to)}>{messageText}</Markdown>
+          </div>
           <MessageDetails report={message.report} sources={message.source_refs} devUser={currentPersona.id}
             hiddenIds={message.child_source_ids ?? []} humanize={humanize} resolveReport={resolveReport} />
           {outcome}
@@ -1172,7 +1176,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             )}
           </div>
         )}
-        <Markdown className={AGENT_TEXT} mentions={markdownMentions(message.addressed_to)}>{messageText}</Markdown>
+        <div className="msg-bubble agent">
+          <Markdown className={AGENT_TEXT} mentions={markdownMentions(message.addressed_to)}>{messageText}</Markdown>
+        </div>
         <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
         {/* Mục H: "Dựa trên: …" — cây nguồn hai tầng, cách tính, báo cáo của agent con; observation/giả thuyết/giới hạn
             trong cùng mục. Spec 040: nguồn agent con thu thập nằm dưới báo cáo của con / trong luồng. */}
@@ -1223,6 +1229,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const renderItem = (item: RowItem<StreamValue>, head: boolean): React.ReactNode => {
     const author = item.author;
     const agent = !!author && isAgent(author);
+    const own = !agent && author === currentPersona.id;
     const value = item.value;
     // Chấm màu của người mà agent đang làm cho, trên avatar đầu hàng (chỉ phòng).
     const badges = agent && author ? (avatar: React.ReactNode) => (
@@ -1230,9 +1237,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     ) : undefined;
     if (value.kind === 'outbox') {
       return (
-        <MessageRow key={item.key} author={author} agent={false} head={head} label={t('conversation.outgoing')}>
+        <MessageRow key={item.key} author={author} agent={false} own={own} head={head} label={t('conversation.outgoing')}>
           {/* Tin đang gửi chỉ mờ đi (nhãn của hàng đã báo cho trình đọc màn hình); chấm "đang viết" bên dưới cho biết đã nhận. */}
-          <div className="msg-prose whitespace-pre-wrap break-words leading-6 opacity-70">{value.message.text}</div>
+          <div className="msg-bubble own">
+            <div className="msg-prose whitespace-pre-wrap break-words leading-6 opacity-70">{value.message.text}</div>
+          </div>
           {value.message.error && <div className="mt-1"><ApiErrorBanner error={value.message.error} /></div>}
         </MessageRow>
       );
@@ -1242,7 +1251,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         <MessageRow key={item.key} author={author} agent={agent} head={head} busy
           label={t('conversation.streamingFrom', { name: author ? refDisplay(author).label : '' })}>
           {/* Phần tạm khi stream render markdown như tin nhắn thật để khi thay vào không nhảy layout; con trỏ nối cuối chữ. */}
-          <div className="w-full min-w-0" data-testid="answer-draft">
+          <div className="msg-bubble agent min-w-0" data-testid="answer-draft">
             <Markdown className={AGENT_TEXT} trailing={
               <span aria-hidden="true" data-testid="answer-cursor" className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]" />
             }>{value.text}</Markdown>
@@ -1257,7 +1266,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       // Dòng lượt đã xong của lượt này (mục C) đứng ngay dưới tên agent, trên nội dung tin.
       const turn = attachedTurns.get(entry.message.message_id);
       node = (
-        <MessageRow key={item.key} author={author} agent={agent} time={item.time} head={head} tools={parts.tools}
+        <MessageRow key={item.key} author={author} agent={agent} own={own} time={item.time} head={head} tools={parts.tools}
           id={`message-${entry.message.message_id}`} label={parts.label} avatarWrap={badges}>
           {turn && (
             <div id={`turn-${turn.key}`}>

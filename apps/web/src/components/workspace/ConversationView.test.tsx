@@ -283,7 +283,7 @@ describe('ConversationView — hàng chờ và hủy request đang chờ (Spec 0
 });
 
 describe('ConversationView — hàng tin kiểu Slack (wireframe 04/10)', () => {
-  it('mọi tin căn trái: avatar · tên · AGENT · giờ; tin của chính mình cũng có đầu hàng; tooltip tên là mô tả, không phải id', () => {
+  it('tin người khác/agent căn trái: avatar · tên · AGENT · giờ; tin của chính mình căn phải kiểu Teams (không avatar, tên chỉ cho trình đọc màn hình); tooltip tên là mô tả, không phải id', () => {
     view({ history: [USER_MESSAGE, AGENT_MESSAGE] });
     expect(screen.getByRole('log', { name: 'Nội dung hội thoại' })).toBeInTheDocument();
     const agent = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
@@ -298,12 +298,15 @@ describe('ConversationView — hàng tin kiểu Slack (wireframe 04/10)', () => 
     expect(within(own).getByTestId('message-author')).toHaveTextContent('Trưởng vận hành kho');
     expect(within(own).getByTestId('message-author')).toHaveAttribute('title', 'Vị trí mẫu');
     expect(within(own).queryByTestId('agent-badge')).toBeNull();
-    expect(within(own).getByTestId('person-avatar')).toHaveTextContent('TK');
+    expect(own).toHaveClass('msg-own');
+    expect(within(own).getByTestId('message-author')).toHaveClass('sr-only');
+    expect(within(own).queryByTestId('person-avatar')).toBeNull();
+    expect(within(own).getByTestId('message-text').parentElement).toHaveClass('msg-bubble', 'own');
     // Vạch ngày trước tin đầu tiên.
     expect(screen.getAllByTestId('day-divider')).toHaveLength(1);
   });
 
-  it('gộp tin liền nhau của cùng người trong 5 phút (không lặp đầu hàng, giờ ở lề trái); quá 5 phút thì có đầu hàng mới', () => {
+  it('gộp tin liền nhau của cùng người trong 5 phút (không lặp đầu hàng); quá 5 phút thì có đầu hàng mới', () => {
     const at = (minute: number) => `2026-09-25T00:${String(minute).padStart(2, '0')}:00Z`;
     view({ history: [
       message({ message_id: 'm1', text: 'Mot', created_at: at(0) }),
@@ -312,7 +315,8 @@ describe('ConversationView — hàng tin kiểu Slack (wireframe 04/10)', () => 
     ] });
     const rows = screen.getAllByRole('article', { name: 'Tin nhắn từ Trưởng vận hành kho' });
     expect(rows.map((row) => !!within(row).queryByTestId('message-head'))).toEqual([true, false, true]);
-    expect(rows[1].querySelector('.msg-gutter-time')).toHaveTextContent(formatClock(at(3)));
+    // Tin của chính mình không có cột avatar nên không có giờ ở lề trái.
+    expect(rows[1].querySelector('.msg-gutter-time')).toBeNull();
   });
 
   it('vạch "Tin mới" trước tin chưa đọc của người khác (đã đọc tới đâu nhớ theo trình duyệt)', () => {
