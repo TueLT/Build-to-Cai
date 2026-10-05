@@ -690,6 +690,7 @@ export const vi = {
         'connector.enable': 'Bật connector', 'connector.disable': 'Tắt connector',
       },
       requestedBy: 'Gửi bởi',
+      viaAgent: 'qua agent {{agent}} trong hội thoại',
       baseVersion: 'trên Template v{{version}}',
       reasonLabel: 'Lý do',
       body: 'Nội dung thay đổi',

@@ -182,7 +182,7 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
     assert client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(DIRECTOR)).status_code == 200
     assert client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers(DIRECTOR)).status_code == 403
     view = client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers()).json()
-    assert view["tool_catalog"] == ["read_metrics", "memory"] and view["skill_catalog"] == ["stock-review"]
+    assert view["tool_catalog"] == ["read_metrics", "memory", "template_change"] and view["skill_catalog"] == ["stock-review"]
     assert (view["role"], view["tool_ids"]) == ("Specialist số liệu tồn kho", ["read_metrics"])
 
     before = current_version(engine)
@@ -407,8 +407,10 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
         assert evidence_refs([viewer.json()["source_ref"]]) == evidence_refs([source])
         assert client.get("/api/v1/sources/read_metrics", params={"expected_hash": "old"},
                           headers=headers(REVIEWER)).status_code == 409
+        # Spec 058: area-director chạy được sample-orchestrator (dùng được tool của delegate) nên ví dụ người không có
+        # quyền nguồn là member không role.
         assert client.get("/api/v1/sources/read_metrics", params={"expected_hash": source["content_hash"]},
-                          headers=headers(DIRECTOR)).status_code == 403
+                          headers=headers(NO_ROLE)).status_code == 403
         # Corpus có trong binding nhưng hash sai → không trình bày bản khác với citation.
         assert client.get("/api/v1/sources/stock-policy", params={"expected_hash": "x"},
                           headers=headers(REVIEWER)).status_code == 409

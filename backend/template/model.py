@@ -42,6 +42,8 @@ TOOL_STATUSES: dict[str, frozenset[str]] = {
     "memory": frozenset({"ok", "error"}),
     # Spec 057: kết quả tìm giờ họp.
     "find_meeting_time": frozenset({"ok", "error"}),
+    # Spec 058 §8: kết quả gửi yêu cầu sửa Template.
+    "template_change": frozenset({"ok", "error"}),
 }
 # Tool ID platform dành riêng, Template không khai được (Spec 026: kết quả "file đính kèm" trong context).
 RESERVED_TOOL_IDS = frozenset({"attachment"})
@@ -296,7 +298,8 @@ class ToolSourceDisplay(_Model):
 
 
 # Built-in có cách hiện nguồn cố định (sandbox = phép tính, corpus = tài liệu, file đính kèm, memory): không khai `source`.
-_FIXED_SOURCE_TOOLS = frozenset({"retrieve_evidence", "code_sandbox", "read_file", "memory", "find_meeting_time"})
+_FIXED_SOURCE_TOOLS = frozenset({"retrieve_evidence", "code_sandbox", "read_file", "memory", "find_meeting_time",
+                                 "template_change"})
 # Spec 057 §4: `find_meeting_time` khai đúng một tham số — mục danh mục connector `user_oauth` (tài khoản Google cá nhân)
 # mà platform hỏi khối bận (`directory:<connector_id>`).
 MEETING_CONNECTOR_PARAM = "calendar_connector"
@@ -334,6 +337,8 @@ class ToolBinding(_Model):
             raise ValueError("code_sandbox là sandbox của platform, không khai connector/params")
         if self.tool_id == "read_file" and (self.connector is not None or self.params):
             raise ValueError("read_file đọc file đính kèm hội thoại của platform, không khai connector/params")
+        if self.tool_id == "template_change" and (self.connector is not None or self.params):
+            raise ValueError("template_change là tool của platform (yêu cầu sửa Template), không khai connector/params")
         if self.tool_id == "memory" and (self.connector is not None or self.params):
             raise ValueError("memory là kho của platform theo (org, agent), không khai connector/params")
         if self.tool_id == "find_meeting_time":

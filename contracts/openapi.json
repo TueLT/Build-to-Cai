@@ -11124,6 +11124,18 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "via_agent_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Via Agent Id"
           }
         },
         "required": [

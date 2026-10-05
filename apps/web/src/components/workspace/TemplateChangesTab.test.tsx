@@ -80,6 +80,14 @@ describe('TemplateChangesTab', () => {
       choice: 'reject', comment: 'Giữ tên cũ' }));
   });
 
+  it('yêu cầu do agent gửi thay requester hiện "qua agent … trong hội thoại"', async () => {
+    stubFetch((url, init) => url.includes('/api/v1/template-changes') && init?.method !== 'POST'
+      ? jsonResponse({ can_propose: false, items: [change('tcr_7', { via_agent_id: 'sample-orchestrator' })] })
+      : handler(url, init));
+    render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
+    expect(await screen.findByText(/qua agent sample-orchestrator trong hội thoại/)).toBeInTheDocument();
+  });
+
   it('người gửi thấy yêu cầu của mình nhưng không có nút duyệt', async () => {
     stubFetch((url, init) => url.includes('/api/v1/template-changes') && init?.method !== 'POST'
       ? jsonResponse({ can_propose: true, items: [change('tcr_1', { can_decide: false })] })

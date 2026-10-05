@@ -688,6 +688,7 @@ export const en: Translations = {
         'connector.enable': 'Enable connector', 'connector.disable': 'Disable connector',
       },
       requestedBy: 'Requested by',
+      viaAgent: 'via agent {{agent}} in a conversation',
       baseVersion: 'on template v{{version}}',
       reasonLabel: 'Reason',
       body: 'Requested change',

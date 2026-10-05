@@ -21,7 +21,8 @@ def test_builtin_definitions_are_source_of_tool_ids():
     # `code_sandbox` (Spec 024) là built-in không qua outcome: provider chạy code ngay trong lượt model.
     # `read_file` (Spec 026) đi qua `tool_request` như read_metrics/retrieve_evidence; `memory` (Spec 054) và
     # `find_meeting_time` (Spec 057) cũng vậy.
-    assert TOOL_IDS == ("code_sandbox", "find_meeting_time", "memory", "read_file", "read_metrics", "retrieve_evidence")
+    assert TOOL_IDS == ("code_sandbox", "find_meeting_time", "memory", "read_file", "read_metrics", "retrieve_evidence",
+                        "template_change")
     assert tuple(sorted(BUILTIN_TOOL_DEFINITIONS)) == TOOL_IDS
     assert all(tool_id == d.tool_id for tool_id, d in BUILTIN_TOOL_DEFINITIONS.items())
 
@@ -67,16 +68,20 @@ def test_builtin_required_actions_match_binding_grants():
     agent = AgentMember(member_id="probe", display_name="Probe", position="Probe", supervisor_role="owner",
                         model_ref="default", tools=TOOL_IDS, corpora=("corpus-a", "corpus-b"), instructions="probe")
     declared = set()
-    for tool_id in agent.tools:
+    # `template_change` (Spec 058 §8): `template.propose` trên org là grant riêng của agent (policy), không phải quyền
+    # đọc nguồn của binding.
+    for tool_id in [tool for tool in agent.tools if tool != "template_change"]:
         for requirement in BUILTIN_TOOL_DEFINITIONS[tool_id].required_actions:
             targets = [requirement.resource_id] if requirement.resource_id else list(agent.corpora)
             declared |= {(requirement.action, target) for target in targets}
     assert declared == agent_read_resources(agent)
     # Built-in gọi trực tiếp đều tier R, trừ `memory` (Spec 054): ghi nhưng chỉ vào kho riêng của chính agent
     # (W, ghi nội bộ) — vẫn gọi trực tiếp như tool đọc, không qua effect.
+    # `template_change` (Spec 058 §8) cũng W: chỉ tạo một yêu cầu chờ admin duyệt, không đổi Template.
     assert all(d.risk_tier is ToolRiskTier.R for tool_id, d in BUILTIN_TOOL_DEFINITIONS.items()
-               if tool_id != "memory")
+               if tool_id not in {"memory", "template_change"})
     assert BUILTIN_TOOL_DEFINITIONS["memory"].risk_tier is ToolRiskTier.W
+    assert BUILTIN_TOOL_DEFINITIONS["template_change"].risk_tier is ToolRiskTier.W
 
 
 def test_definition_requires_object_json_schema():

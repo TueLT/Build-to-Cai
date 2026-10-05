@@ -17,6 +17,7 @@ from harness.runtime.types import (
     MetricsResult,
     ModelContext,
     Outcome,
+    TemplateChangeQuery,
     ToolCallOutcome,
     ToolCallResult,
 )
@@ -123,6 +124,14 @@ class MeetingPort(Protocol):
     `status=denied` (run chờ quyền)."""
 
     def find(self, query: MeetingQuery, *, run_id: str, scope_ref: str, call_id: str) -> ToolCallResult: ...
+
+
+class TemplateChangePort(Protocol):
+    """Built-in `template_change` (Spec 058 §8): tạo yêu cầu sửa Template cho admin duyệt, dưới danh tính requester
+    (requester có `template.propose` ∩ agent bind tool). Không áp thay đổi. Lỗi (thiếu quyền, đối tượng không có, thay
+    đổi không hợp lệ, requester tự sửa được) → `status=error` kèm thông điệp cho model báo lại requester."""
+
+    def propose(self, query: TemplateChangeQuery, *, run_id: str, scope_ref: str, call_id: str) -> ToolCallResult: ...
 
 
 class TreeBudgetPort(Protocol):

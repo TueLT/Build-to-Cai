@@ -9,6 +9,8 @@ roles:
       # duyệt; không có quyền ghi Template nên không lưu trực tiếp được.
       - {action: admin.view, resource: org:org-sample}
       - {action: template.propose, resource: org:org-sample}
+      # Spec 058 §8: nhờ agent điều phối (bind template_change) gửi yêu cầu sửa Template trong hội thoại.
+      - {action: agent.execute, resource: agent:sample-orchestrator}
 
   - role_id: ops-manager
     title: Trưởng vận hành kho

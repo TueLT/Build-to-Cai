@@ -108,6 +108,10 @@ class AgentLifecycleServices:
                 ok = any(c.strategy in ("indexed", "outline") for c in corpora.values())
             else:
                 ok = binding.tool_id in usable
+            if ok and binding.tool_id == "template_change":
+                # Spec 058 §8: agent mới gửi yêu cầu sửa Template thay requester → người tạo phải tự có
+                # `template.propose` (grant của agent không lan sang người chạy agent).
+                ok = allowed(Action.TEMPLATE_PROPOSE, ResourceType.TEMPLATE, template.org_id)
             if ok:
                 tools.add(binding.tool_id)
         parents = {a.member_id for a in template.agents

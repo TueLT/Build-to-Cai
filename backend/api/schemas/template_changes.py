@@ -66,6 +66,8 @@ class TemplateChangeView(ContractModel):
     body: dict[str, Any]
     base_template_version: int = Field(ge=1)
     gate_action: str
+    # Spec 058 §8: agent đã gửi yêu cầu thay requester trong hội thoại; None = gửi từ màn hình.
+    via_agent_id: OpaqueId | None = None
     requester_id: OpaqueId
     requester_name: str | None = None
     created_at: UtcDatetime

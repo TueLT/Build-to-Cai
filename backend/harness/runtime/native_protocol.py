@@ -36,12 +36,14 @@ from harness.runtime.openai_model import (
     _FileQueryDecision,
     _MeetingQueryDecision,
     _MemoryQueryDecision,
+    _TemplateChangeDecision,
     _MetricQueryDecision,
     _PlanStepDecision,
     _ProposalDecision,
     _ReportDecision,
     _meeting_query,
     _metric_query,
+    _template_change_query,
     _proposal,
 )
 from harness.runtime.source_handles import CITATION_RULE, HISTORY_CITATION_RULE, PLAIN_LANGUAGE_RULE, REPORT_GUIDE
@@ -486,6 +488,14 @@ BUILTIN_FUNCTIONS: dict[str, Callable[[], NativeFunction]] = {
         lambda query: {key: query.get(key) for key in ("attendee_ids", "duration_minutes", "window_start",
                                                        "window_end", "earliest", "latest")},
         "meeting_query"),
+    # Spec 058 §8: gửi yêu cầu sửa Template cho admin duyệt thay requester (không áp thay đổi).
+    "template_change": lambda: _tool_function(
+        "template_change", "Gửi YÊU CẦU sửa Template cho admin duyệt thay requester: tạo/sửa/xóa role (title, quyền "
+        "thêm/gỡ…), sửa cấu hình agent (tên, mô tả, instructions, tool/skill/delegate thêm/gỡ) hoặc bật/tắt agent. Chỉ "
+        "điền phần thay đổi (null = giữ nguyên). Không áp ngay: báo requester là đã gửi và chờ admin duyệt.",
+        _TemplateChangeDecision, "template_change", _template_change_query,
+        lambda query: {key: query.get(key) for key in _TemplateChangeDecision.model_fields},
+        "template_change_query"),
 }
 
 

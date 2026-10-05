@@ -7,7 +7,16 @@ from governance.auth.actions import ACTION_REGISTRY, Action, ActionKind, Resourc
 from governance.auth.context import ExecutionContext, ResourceRef
 from governance.auth.decision import Authorization
 from task_services.template_changes import OPERATIONS, TemplateChangePayload, _gate, _status, approver_ref
+from governance.auth.scopes import derive_scope_entries
+from harness.runtime.native_protocol import BUILTIN_FUNCTIONS
+from harness.runtime.types import PermissionChange, TemplateChangeQuery
+from task_services.template_changes import TemplateChangeToolPort, _merged_ids, _merged_permissions
+from template.loader import load_template_dir, template_digest
+from template.model import ToolBinding
+from template.people import bind_people, load_people_file
+from template.policy import Member, build_template_policy
 from tests.unit.test_admin_dashboard import ORG, _evaluator
+from tests.unit.test_template_loader import PEOPLE, TEMPLATES
 from tests.unit.test_template_loader import copy_sample, edit, errors
 
 
@@ -71,3 +80,80 @@ def test_payload_rejects_unknown_operation():
 ])
 def test_status_is_derived_from_proposal_and_run(proposal, run, failure, expected):
     assert _status(proposal, run, None, failure) == expected
+
+
+# --- Built-in `template_change` cho agent (Spec 058 §8) ---
+
+
+def _sample_policy():
+    template = load_template_dir(TEMPLATES / "_sample")
+    profiles = bind_people(load_people_file(PEOPLE), template)
+    members = [Member(p.principal_id, p.kind, p.role_ids, p.supervisor_principal_id) for p in profiles]
+    return build_template_policy(template, template_digest=template_digest(template), members=members)
+
+
+def _has(policy, principal_type, principal_id, action):
+    return any(g.principal_type == principal_type and g.principal_id == principal_id and g.action is action
+               and g.resource_id == ORG for g in policy.grants)
+
+
+def test_bound_agent_gets_template_propose_but_requesters_do_not_inherit_it():
+    policy = _sample_policy()
+    assert _has(policy, "agent", "sample-orchestrator", Action.TEMPLATE_PROPOSE)
+    assert not _has(policy, "agent", "stock-analyst", Action.TEMPLATE_PROPOSE)  # không bind tool
+    # Manager chạy được sample-orchestrator nhưng không có template.propose từ role → không được nhờ agent gửi.
+    assert not _has(policy, "user", "user-sample-manager", Action.TEMPLATE_PROPOSE)
+
+
+def test_run_scope_contains_template_propose_only_for_requester_with_role_grant():
+    policy = _sample_policy()
+
+    def scoped(requester):
+        return {(e.action, e.resource_id) for e in derive_scope_entries(policy, requester_id=requester,
+                                                                       agent_id="sample-orchestrator")}
+    assert (Action.TEMPLATE_PROPOSE, ORG) in scoped("user-sample-director")
+    assert (Action.TEMPLATE_PROPOSE, ORG) not in scoped("user-sample-manager")
+
+
+def test_template_change_binding_is_platform_tool():
+    assert ToolBinding(tool_id="template_change").connector is None
+    with pytest.raises(ValueError):
+        ToolBinding(tool_id="template_change", connector="mcp")
+
+
+def test_native_function_schema_is_strict():
+    function = BUILTIN_FUNCTIONS["template_change"]()
+    assert function.strict and function.tool_key == ("tool_request", "template_change")
+    assert {"operation", "target", "add_permissions", "disabled"} <= set(function.parameters["properties"])
+
+
+def test_partial_changes_merge_into_current_values():
+    current = [{"action": "source.read", "resource": "tool:read_metrics"}]
+    add = [PermissionChange(action="agent.read", resource="agent:x"), PermissionChange(action="source.read",
+                                                                                      resource="tool:read_metrics")]
+    remove = [PermissionChange(action="source.read", resource="tool:read_metrics")]
+    assert _merged_permissions(current, add, None) == [*current, {"action": "agent.read", "resource": "agent:x"}]
+    assert _merged_permissions(current, None, remove) == []
+    assert _merged_ids(["a", "b"], ["c", "a"], ["b"]) == ["a", "c"]
+
+
+@pytest.mark.parametrize(("operation", "changes", "message"), [
+    ("role.update", {"target": "khong-co"}, "không tồn tại"),
+    ("role.create", {"target": "reviewer", "title": "x"}, "đã tồn tại"),
+    ("role.create", {"target": "role-moi"}, "cần title"),
+])
+def test_role_body_errors_are_reported_to_model(operation, changes, message):
+    template = load_template_dir(TEMPLATES / "_sample")
+    query = TemplateChangeQuery(operation=operation, **changes)
+    with pytest.raises(ValueError, match=message):
+        TemplateChangeToolPort._role_body(template, 1, query)
+
+
+def test_role_update_body_keeps_unchanged_fields():
+    template = load_template_dir(TEMPLATES / "_sample")
+    reviewer = next(role for role in template.roles if role.role_id == "reviewer")
+    body = TemplateChangeToolPort._role_body(template, 7, TemplateChangeQuery(
+        operation="role.update", target="reviewer", title="Mới"))
+    assert body == {"title": "Mới", "responsibilities": reviewer.responsibilities, "reports_to": reviewer.reports_to,
+                    "permissions": [{"action": p.action.value, "resource": p.resource} for p in reviewer.permissions],
+                    "expected_template_version": 7}

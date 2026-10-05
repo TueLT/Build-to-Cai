@@ -4818,6 +4818,8 @@ export interface components {
        * Format: date-time
        */
       updated_at: string;
+      /** Via Agent Id */
+      via_agent_id?: string | null;
     };
     /** TemplateCorpusView */
     TemplateCorpusView: {

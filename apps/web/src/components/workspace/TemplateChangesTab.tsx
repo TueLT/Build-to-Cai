@@ -80,6 +80,7 @@ function ChangeCard({ devUser, change, onDecided }: { devUser: string; change: T
         {t(`admin.changes.operation.${change.operation}`)} · <span className="mono">{change.target}</span> ·{' '}
         {t('admin.changes.baseVersion', { version: change.base_template_version })} · {t('admin.changes.requestedBy')}{' '}
         {change.requester_name ?? change.requester_id} · {formatTime(change.created_at)}
+        {change.via_agent_id && <> · {t('admin.changes.viaAgent', { agent: change.via_agent_id })}</>}
       </p>
       {change.summary && (
         <p><span className="font-semibold">{t('admin.changes.reasonLabel')}:</span> {change.summary}</p>

@@ -8,7 +8,7 @@
   1. Người không có quyền sửa phải **gửi yêu cầu** để admin duyệt trên `/admin/`. Áp dụng cho cả 4 đường sửa Template: role và quyền (Spec 056), cấu hình agent (config editor), tạo và bật/tắt agent (Spec 014), connector (Spec 016).
   2. Người có quyền ghi tương ứng (admin) **vẫn lưu trực tiếp** như hiện nay, vẫn có version và audit. Họ không cần gửi yêu cầu.
   3. **Approval sửa Template của admin được xử lý như approval trong conversation.** Yêu cầu là một proposal `template.change` gắn với một run, dùng chung bảng `proposals`/`decisions`, chung route `POST /approvals/{proposal_id}/decisions` và cùng ngữ nghĩa approve/reject/revise, revision, digest, hạn duyệt, audit. Điểm khác duy nhất là người duyệt: admin thay cho requester.
-  4. Mục tiêu của (3): về sau người dùng chỉ cần bảo agent sửa Template, agent tự đề xuất `template.change` trong run của hội thoại, admin duyệt và run chạy tiếp như sau một lần duyệt thường. Phần này ngoài phạm vi, xem §8.
+  4. Mục tiêu của (3): người dùng chỉ cần bảo agent sửa Template, agent tự tạo yêu cầu; admin duyệt như phiếu thường. Đã làm ở §8 (bổ sung 05/10/2026).
 - Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md) (Template là dữ liệu, DB là nguồn sự thật), [policy decisions](../decisions/policy-framework-decisions.md) (chỉ con người duyệt, duyệt không cấp quyền), [Spec 005](005-policy-framework.md) §3–4 (proposal, digest, decision), [Spec 056](056-role-config-tab.md), [Spec 014](014-agent-create-disable.md), [Spec 016](016-google-workspace-mcp-and-connector-directory.md).
 
 ## Mục tiêu
@@ -19,7 +19,7 @@
 
 ## Ngoài phạm vi
 
-- Agent tự tạo yêu cầu từ hội thoại (§8). Spec này chỉ chuẩn bị mô hình để thêm việc đó mà không đổi contract.
+- Phần "forbidden" của prompt (đoạn cấm chỉ admin được sửa, user không được gửi yêu cầu). Người yêu cầu task bỏ dòng này khỏi bảng phân quyền ngày 05/10/2026. Hiện yêu cầu sửa instructions là sửa toàn bộ; admin kiểm nội dung khi duyệt.
 - Sửa nội dung yêu cầu sau khi gửi. Người gửi gửi yêu cầu mới; yêu cầu cũ hết hạn hoặc bị từ chối.
 - Thông báo (notification) cho admin khi có yêu cầu mới (§9).
 - FE gửi yêu cầu cho tạo agent và connector: API đã nhận, nhưng màn hình hiện cần chính quyền ghi để đọc (`agent.create` cho creation options, `connector.manage` cho danh mục), nên người không có quyền chưa mở được form (§9).
@@ -117,12 +117,34 @@
 - `template_change.applied` / `template_change.failed`: actor là admin, `subject_id` là người gửi, reason = `template_version_<n>` hoặc mã lỗi.
 - Mỗi thao tác ghi của service vẫn ghi audit riêng (`role.updated`, `agent.configuration.applied`…) với actor là admin.
 
-## 8. Hướng cho agent tự tạo yêu cầu (ngoài phạm vi, chưa chốt)
+## 8. Agent tạo yêu cầu thay requester (built-in `template_change`)
 
-- Thêm một outcome của agent, ví dụ `template_change`, mang `operation`/`target`/`body`/`summary` như §2. Harness ghi proposal `template.change` **trên chính run của hội thoại** với `approver_ref` = `template-admins:<org_id>`. Run chờ `waiting_human/approval` như mọi phiếu; phiếu hiện trong hội thoại ở trạng thái "Chờ admin duyệt" và cùng lúc hiện ở tab admin.
-- Bước worker ở §5 áp thay đổi giống hệt, sau đó resume graph bằng decision kèm kết quả áp (`Command(resume=…)`) thay vì đóng run. Agent nhận "đã áp version N" hoặc lỗi rồi trả lời tiếp.
-- Payload, route decision, quyền và tab admin không đổi. Chỉ cần thêm outcome và nhánh resume.
-- Agent chỉ đề xuất được thao tác nằm trong quyền `template.propose` của requester (requester ∩ agent). Agent không bao giờ tự áp.
+Quyết định đã xác nhận với người yêu cầu task (05/10/2026):
+- (a) Agent gửi yêu cầu rồi trả lời ngay. Run hội thoại **không** chờ admin, nên hội thoại không bị khóa trong lúc chờ duyệt.
+- (b) Chỉ agent được bind tool `template_change` trong Template mới gửi được.
+
+Thay đổi so với hướng ban đầu ("run chờ admin rồi resume"): yêu cầu vẫn là run nền tảng của §3, nên §4–§7 giữ nguyên.
+
+- **Tool:** built-in `template_change`, tier W.
+  - Agent khai trong `tools:`; binding không có connector/params.
+  - Đối số (`TemplateChangeQuery`): `operation` ∈ `role.create | role.update | role.delete | agent.configure | agent.set_status`, `target`, `summary`, và chỉ phần thay đổi. Phần thay đổi gồm: trường mới (null = giữ nguyên), `add_permissions`/`remove_permissions` cho role, và `add_/remove_tools|skills|delegates` cho agent.
+  - Connector không mở cho agent, vì bật connector cần manifest từ bước xem trước.
+- **Ghép:** platform ghép phần thay đổi vào role/agent của Template hiện hành, tạo đúng `body` của §2 (kèm `expected_*` hiện hành), rồi gửi qua cùng đường với màn hình (`_create`). Payload có thêm `source = {via: agent, agent_id, run_id, conversation_id}`; danh sách trả `via_agent_id`, và tab admin ghi "qua agent X trong hội thoại".
+- **Quyền:** requester ∩ agent ∩ scope của run, kiểm bằng `PlatformServices.authorize` trong context của run, có audit.
+  - Agent có `template.propose` trên org **nhờ binding**. Grant này chỉ cấp cho agent và không lan sang người có `agent.execute`, khác với grant tool thường.
+  - `template.propose` thuộc `DELEGABLE_ACTIONS` để vào scope của run.
+  - Requester cũng phải qua gate đọc của mục sửa (§1).
+  - Requester đã có quyền ghi thì tool trả lỗi "sửa trực tiếp" và không tạo yêu cầu.
+- **Kết quả cho model:**
+  - `ok` kèm `proposal_id`/tiêu đề/ghi chú "chờ admin duyệt".
+  - Hoặc `error` với các mã:
+    - `not_allowed`: thiếu quyền, hoặc requester tự sửa được.
+    - `invalid_args`: đối tượng không có, thiếu field, hoặc body không hợp lệ.
+    - `tool_error`: xung đột.
+  - Agent báo lại cho requester và không bao giờ nói là đã sửa xong.
+- **Idempotency:** `agent:<run_id>:<digest>`. Lượt chạy lại cùng nội dung trả cùng yêu cầu.
+- **Template mẫu `_sample`:** `sample-orchestrator` bind `template_change`; `area-director` có thêm `agent.execute` trên agent đó để nhờ agent gửi. Hệ quả theo Spec 016 §4: area-director dùng được tool của agent đó và của các delegate.
+- **Chưa làm:** thẻ trạng thái yêu cầu ngay trong hội thoại. Hiện có câu trả lời của agent và dòng hoạt động "template_change"; trạng thái xem ở tab admin.
 
 ## 9. Hạn chế đã biết
 
@@ -133,6 +155,7 @@
 
 ## 10. Chấp nhận
 
+- Integration agent (`tests/integration/test_template_change_agent.py`): requester nhờ agent → yêu cầu "qua agent" đã ghép thay đổi → admin duyệt → áp; requester thiếu `template.propose` hoặc có quyền ghi → tool lỗi, không có yêu cầu; grant của agent không lan sang requester.
 - Integration (`tests/integration/test_template_changes.py`):
   - Manager không có `role.manage` gửi yêu cầu sửa role, nhận `pending`. Admin thấy yêu cầu với `can_decide`; manager không thấy `can_decide`.
   - Admin duyệt rồi worker áp: Template có version mới, role đã đổi, audit `template_change.applied`.

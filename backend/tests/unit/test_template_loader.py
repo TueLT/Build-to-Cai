@@ -52,7 +52,7 @@ def test_sample_shapes_differ_as_spec_table():
     a, b = (load_template_dir(TEMPLATES / name) for name in SAMPLES)
     assert [x.strategy for x in a.corpora] == ["full_context"]
     assert sorted(x.strategy for x in b.corpora) == ["full_context", "indexed"]
-    assert {t.tool_id for t in a.tools} == {"memory", "read_metrics"} and a.triggers and not a.rules.investigate_gate
+    assert {t.tool_id for t in a.tools} == {"memory", "read_metrics", "template_change"} and a.triggers and not a.rules.investigate_gate
     assert not any(t.tool_id == "read_metrics" for t in b.tools) and not b.triggers and b.rules.investigate_gate
     assert a.effects[0].recipient_role == "reviewer" and b.effects[0].recipient_role == "ops-lead"
     nested = {x.member_id: x for x in b.agents}

@@ -214,9 +214,11 @@ def test_builtin_read_metrics_also_follows_agent_execute():
     decision = _tool_decision(policy, ORG, "user-sample-manager", "stock-analyst", Action.SOURCE_READ,
                               ResourceType.SOURCE, "read_metrics")
     assert decision.authorization is Authorization.ALLOW
-    director = _tool_decision(policy, ORG, "user-sample-director", "stock-analyst", Action.SOURCE_READ,
-                              ResourceType.SOURCE, "read_metrics")
-    assert director.authorization is Authorization.DENY
+    # Không có agent.execute trên agent nào bind/delegate read_metrics → không dùng được (Spec 058: area-director nay
+    # chạy được sample-orchestrator nên không còn là ví dụ này).
+    no_role = _tool_decision(policy, ORG, "user-sample-no-role", "stock-analyst", Action.SOURCE_READ,
+                             ResourceType.SOURCE, "read_metrics")
+    assert no_role.authorization is Authorization.DENY
     # Corpus giữ readers (ADR 010): agent.execute không tự cấp knowledge.retrieve.
     assert not any(g.principal_id == "user-sample-manager" and g.grant_id.startswith("agent_tool:")
                    and g.action is Action.KNOWLEDGE_RETRIEVE for g in policy.grants)

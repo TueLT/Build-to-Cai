@@ -18,7 +18,7 @@ Ghi chú: mục 1 đổi hành vi đã ghi trong Spec 058 §2 và §9, nên cầ
 
 ## UX — tab "Yêu cầu sửa Template" (admin)
 
-- [ ] **2. Tiêu đề "Bật/tắt agent" không nói rõ là bật hay tắt**
+- [x] **2. Tiêu đề "Bật/tắt agent" không nói rõ là bật hay tắt** — đã sửa: tiêu đề sinh theo `body.disabled` ("Tắt agent X" / "Bật agent X") cho yêu cầu mới.
   - **Vị trí:** `backend/task_services/template_changes.py:125` (`"Bật/tắt agent {target}"`).
   - **Sửa:** sinh tiêu đề theo `body.disabled`: "Tắt agent X" / "Bật agent X".
   - **Chấp nhận:** hai thẻ tắt và bật cùng một agent phân biệt được mà không cần mở "Nội dung thay đổi".
@@ -57,6 +57,11 @@ Ghi chú: mục 1 đổi hành vi đã ghi trong Spec 058 §2 và §9, nên cầ
   - Đã sửa: bọc tablist trong vùng `overflow-x-auto` (`AdminView.tsx:901`). **Chưa commit.** Lỗi đã có từ trước (7 tab cũ cũng tràn); tab mới làm nặng thêm.
 - [ ] **8b. Tab đang chọn có thể nằm ngoài khung nhìn của hàng tab** khi màn hẹp
   - **Sửa:** `scrollIntoView({ inline: 'nearest' })` cho tab active khi đổi tab hoặc khi mount.
+
+## Agent tạo yêu cầu (§8)
+
+- [ ] **9. Thẻ trạng thái yêu cầu trong hội thoại.** Hiện chỉ có câu trả lời của agent và dòng hoạt động `template_change`. Nên có thẻ "Yêu cầu sửa Template: Chờ duyệt / Đã áp / Bị từ chối" (theo `proposal_id` trong kết quả tool), kèm link sang tab admin.
+- [ ] **10. Chạy thử với model thật.** Kiểm tra agent điền đúng phần thay đổi (quyền thêm/gỡ, tool thêm/gỡ) và không nói "đã sửa xong". Test hiện dùng model scripted.
 
 ## Dọn dữ liệu test (DB dev `cai_try`, không phải code)
 

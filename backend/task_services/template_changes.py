@@ -153,6 +153,15 @@ class TemplateChangePayload(BaseModel):
     body: dict[str, Any]
     base_template_version: int = Field(ge=1)
     gate: Gate
+    # Spec 058 §8: yêu cầu do agent gửi thay requester trong hội thoại (agent_id, run_id, conversation_id) để admin biết
+    # nguồn; None = gửi từ màn hình. Không khai thì không ghi (payload của yêu cầu gửi từ màn hình không đổi).
+    source: dict[str, str] | None = None
+
+
+def _title(spec: OperationSpec, operation: str, target: str, body: dict[str, Any]) -> str:
+    if operation == "agent.set_status":
+        return f"{'Tắt' if body.get('disabled') else 'Bật'} agent {target}"
+    return spec.title.format(target=target)
 
 
 def _gate(spec: OperationSpec, org_id: str, target: str) -> Gate:
@@ -224,6 +233,21 @@ class TemplateChangeServices:
         if not demo_features_allowed():
             raise Denied("demo_configuration_only")
         org = context.org_id
+        spec, normalized, target = self._prepare(operation, target, body)
+        request_digest = _digest({"operation": operation, "target": target, "body": normalized, "summary": summary})
+        gate = _gate(spec, org, target)
+        if self.holds_gate(context, gate):
+            raise ApiError(409, "template_change_direct_save",
+                           "Bạn có quyền sửa trực tiếp nên không cần gửi yêu cầu duyệt.")
+        self.services.authorize(context, Action.TEMPLATE_PROPOSE, ResourceType.TEMPLATE, org,
+                                payload_digest=request_digest)
+        self._authorize_read(context, spec, org, target)
+        return self._create(org, caller, spec, operation, target, normalized, summary, gate,
+                            idempotency_key=idempotency_key, request_digest=request_digest)
+
+    @staticmethod
+    def _prepare(operation: str, target: str | None, body: dict[str, Any]) -> tuple[OperationSpec, dict[str, Any], str]:
+        """Parse `body` theo đúng command của route ghi trực tiếp; target của thao tác tạo mới lấy từ body."""
         spec = OPERATIONS.get(operation)
         if spec is None:
             raise ApiError(422, "invalid_configuration", f"Thao tác '{operation}' không được hỗ trợ.")
@@ -236,16 +260,17 @@ class TemplateChangeServices:
             target = derived
         if not target:
             raise ApiError(422, "invalid_configuration", "Thiếu target của thao tác.")
-        request_digest = _digest({"operation": operation, "target": target, "body": normalized, "summary": summary})
-        gate = _gate(spec, org, target)
-        if self.holds_gate(context, gate):
-            raise ApiError(409, "template_change_direct_save",
-                           "Bạn có quyền sửa trực tiếp nên không cần gửi yêu cầu duyệt.")
-        self.services.authorize(context, Action.TEMPLATE_PROPOSE, ResourceType.TEMPLATE, org,
-                                payload_digest=request_digest)
+        return spec, normalized, target
+
+    def _authorize_read(self, context, spec: OperationSpec, org: str, target: str) -> None:
         if spec.read is not None:
             action, resource_type, scope = spec.read
             self.services.authorize(context, action, resource_type, org if scope == "org" else target)
+
+    def _create(self, org: str, caller: str, spec: OperationSpec, operation: str, target: str,
+                normalized: dict[str, Any], summary: str, gate: Gate, *, idempotency_key: str, request_digest: str,
+                source: dict[str, str] | None = None) -> dict[str, Any]:
+        """Ghi run nền tảng + proposal `template.change` + idempotency + audit trong một transaction (§3)."""
         replay = self._replay(org, caller, idempotency_key, request_digest)
         if replay is not None:
             return replay
@@ -259,9 +284,9 @@ class TemplateChangeServices:
             if replay is not None:
                 return replay
             payload = TemplateChangePayload(
-                title=spec.title.format(target=target), summary=summary.strip(), operation=operation, target=target,
-                body=normalized, base_template_version=pin.version, gate=gate,
-            ).model_dump(mode="json")
+                title=_title(spec, operation, target, normalized), summary=summary.strip(), operation=operation,
+                target=target, body=normalized, base_template_version=pin.version, gate=gate, source=source,
+            ).model_dump(mode="json", exclude_none=True)
             suffix = uuid.uuid4().hex
             proposal_id, run_id, scope_ref = f"tcr_{suffix}", f"run_tcr_{suffix}", f"scope_tcr_{suffix}"
             recipient = f"{spec.kind}:{target}"
@@ -286,7 +311,7 @@ class TemplateChangeServices:
                 payload_digest=request_digest, result_ref=response))
             append_audit(conn, org_id=org, actor_id=caller, event="template_change.requested",
                          resource_type="approval", resource_id=proposal_id, decision="allow", run_id=run_id,
-                         reason_code=operation, payload_digest=digest)
+                         agent_id=(source or {}).get("agent_id"), reason_code=operation, payload_digest=digest)
         return response
 
     @staticmethod
@@ -368,6 +393,7 @@ class TemplateChangeServices:
                 "operation": payload["operation"], "target": payload["target"], "body": payload["body"],
                 "base_template_version": payload["base_template_version"],
                 "gate_action": payload["gate"]["action"],
+                "via_agent_id": (payload.get("source") or {}).get("agent_id"),
                 "requester_id": row.initiator_id, "requester_name": row.initiator_name,
                 "created_at": row.created_at, "expires_at": row.expires_at, "updated_at": row.run_updated_at,
                 "decision": None if decision is None else {
@@ -509,3 +535,174 @@ def _result(output: dict | None, failure: dict | None) -> dict[str, Any] | None:
 
 def _json_safe(value: Any) -> Any:
     return json.loads(json.dumps(value, default=str))
+
+
+# --- Built-in `template_change`: agent gửi yêu cầu thay requester (Spec 058 §8) ---
+
+
+class ChangeError(ValueError):
+    """Thay đổi agent mô tả không ghép được vào bản hiện hành (thiếu field, đối tượng không có)."""
+
+
+def _permission_key(item: Any) -> tuple[str, str]:
+    data = item if isinstance(item, dict) else item.model_dump()
+    return str(data["action"]), str(data["resource"])
+
+
+def _merged_permissions(current: list[dict[str, Any]], add, remove) -> list[dict[str, Any]]:
+    removing = {_permission_key(item) for item in remove or []}
+    merged = [item for item in current if _permission_key(item) not in removing]
+    present = {_permission_key(item) for item in merged}
+    for item in add or []:
+        key = _permission_key(item)
+        if key not in present:
+            merged.append({"action": key[0], "resource": key[1]})
+            present.add(key)
+    return merged
+
+
+def _merged_ids(current: list[str], add, remove) -> list[str]:
+    removing = set(remove or [])
+    merged = [item for item in current if item not in removing]
+    merged += [item for item in dict.fromkeys(add or []) if item not in merged]
+    return merged
+
+
+def _changed(value: Any, current: Any) -> Any:
+    return current if value is None else value
+
+
+class TemplateChangeToolPort:
+    """`TemplateChangePort` của graph (Spec 058 §8): agent mô tả phần thay đổi, platform ghép vào role/agent của Template
+    hiện hành rồi gửi yêu cầu dưới danh tính requester, cùng đường với yêu cầu gửi từ màn hình. Không áp thay đổi."""
+
+    TOOL_ID = "template_change"
+
+    def __init__(self, services, *, config_dir=None) -> None:
+        self.services = services
+        self.engine = services.engine
+        self.config_dir = config_dir
+
+    def propose(self, query, *, run_id: str, scope_ref: str, call_id: str):
+        from harness.runtime.types import ToolCallError, ToolCallResult
+
+        args = query.model_dump(mode="json", exclude_none=True)
+
+        def result(status: str, *, payload: dict[str, Any] | None = None, code: str | None = None,
+                   message: str | None = None):
+            error = ToolCallError(code=code, message=message) if code else None  # type: ignore[arg-type]
+            return ToolCallResult(tool_id=self.TOOL_ID, call_id=call_id, status=status, error=error,  # type: ignore[arg-type]
+                                  limitations=[json.dumps(payload, ensure_ascii=False)] if payload else [], args=args)
+
+        with self.engine.connect() as conn:
+            run = conn.execute(select(runs.c.org_id, runs.c.initiator_id, runs.c.agent_id, runs.c.conversation_id)
+                               .where(runs.c.run_id == run_id, runs.c.execution_scope_ref == scope_ref)).one_or_none()
+        if run is None:
+            return result("denied")
+        if not demo_features_allowed():
+            return result("error", code="not_allowed",
+                          message="Môi trường này không cho sửa Template (chỉ local/test/demo).")
+        context = self.services.resolver.resolve_run_context(run.org_id, run_id)
+        if context is None:
+            return result("denied")
+        org, requester = run.org_id, run.initiator_id
+        changes = TemplateChangeServices(self.services)
+        try:
+            requester_context = self.services.viewer(requester)
+            body = self._body(org, query)
+            spec, normalized, target = changes._prepare(query.operation, query.target, body)
+        except ChangeError as exc:
+            return result("error", code="invalid_args", message=str(exc))
+        except ApiError as exc:
+            return result("error", code="invalid_args", message=exc.message)
+        gate = _gate(spec, org, target)
+        if changes.holds_gate(requester_context, gate):
+            return result("error", code="not_allowed",
+                          message=f"Requester có quyền sửa trực tiếp ({gate.action.value}) nên không cần yêu cầu duyệt; "
+                                  "hướng dẫn requester tự sửa ở màn hình Quản trị hoặc Tác tử.")
+        digest = _digest({"operation": query.operation, "target": target, "body": normalized,
+                          "summary": query.summary})
+        try:
+            # requester ∩ agent ∩ scope của run, có audit; agent có `template.propose` nhờ bind `template_change`.
+            self.services.authorize(context, Action.TEMPLATE_PROPOSE, ResourceType.TEMPLATE, org, payload_digest=digest)
+        except Denied:
+            return result("error", code="not_allowed",
+                          message="Requester chưa có quyền gửi yêu cầu sửa Template (template.propose).")
+        try:
+            changes._authorize_read(requester_context, spec, org, target)
+        except Denied:
+            return result("error", code="not_allowed", message="Requester không có quyền xem mục cần sửa.")
+        source = {"via": "agent", "agent_id": run.agent_id, "run_id": run_id}
+        if run.conversation_id:
+            source["conversation_id"] = run.conversation_id
+        try:
+            receipt = changes._create(org, requester, spec, query.operation, target, normalized, query.summary, gate,
+                                      idempotency_key=f"agent:{run_id}:{digest[:32]}", request_digest=digest,
+                                      source=source)
+        except NotFound as exc:
+            return result("error", code="invalid_args", message=f"Không tìm thấy đối tượng cần sửa ({exc}).")
+        except (Conflict, TemplateNotConfigured) as exc:
+            return result("error", code="tool_error", message=str(exc))
+        return result("ok", payload={
+            **receipt, "operation": query.operation, "target": target,
+            "note": "Đã gửi yêu cầu; thay đổi chỉ có hiệu lực sau khi admin duyệt (Quản trị → Yêu cầu sửa Template).",
+        })
+
+    # --- Ghép phần thay đổi vào bản hiện hành ---
+
+    def _body(self, org: str, query) -> dict[str, Any]:
+        with self.engine.connect() as conn:
+            pin = current_pin(conn, org)
+            if pin is None:
+                raise ChangeError("Org chưa có Template hiện hành.")
+            template = load_template(conn, org, pin.version)
+        if query.operation.startswith("role."):
+            return self._role_body(template, pin.version, query)
+        return self._agent_body(org, pin.version, query)
+
+    @staticmethod
+    def _role_body(template, version: int, query) -> dict[str, Any]:
+        role = next((item for item in template.roles if item.role_id == query.target), None)
+        if query.operation == "role.delete":
+            if role is None:
+                raise ChangeError(f"Role '{query.target}' không tồn tại.")
+            return {"expected_template_version": version}
+        if query.operation == "role.create":
+            if role is not None:
+                raise ChangeError(f"Role '{query.target}' đã tồn tại; dùng role.update.")
+            if not query.title:
+                raise ChangeError("role.create cần title.")
+            return {"role_id": query.target, "title": query.title, "responsibilities": query.responsibilities or "",
+                    "reports_to": query.reports_to or None,
+                    "permissions": _merged_permissions([], query.add_permissions, None),
+                    "expected_template_version": version}
+        if role is None:
+            raise ChangeError(f"Role '{query.target}' không tồn tại.")
+        current = [{"action": p.action.value, "resource": p.resource} for p in role.permissions]
+        return {"title": _changed(query.title, role.title),
+                "responsibilities": _changed(query.responsibilities, role.responsibilities),
+                "reports_to": _changed(query.reports_to, role.reports_to) or None,
+                "permissions": _merged_permissions(current, query.add_permissions, query.remove_permissions),
+                "expected_template_version": version}
+
+    def _agent_body(self, org: str, version: int, query) -> dict[str, Any]:
+        from agents.effective import effective_registry
+        from task_services.agent_configuration import AgentConfigurationServices, config_directory
+
+        agent = effective_registry(self.engine, self.config_dir or config_directory(), org).agents().get(query.target)
+        if agent is None:
+            raise ChangeError(f"Agent '{query.target}' không tồn tại.")
+        if query.operation == "agent.set_status":
+            if query.disabled is None:
+                raise ChangeError("agent.set_status cần disabled (true = tắt, false = bật).")
+            return {"expected_template_version": version, "disabled": query.disabled}
+        fields = AgentConfigurationServices._fields(agent)
+        return {"expected_version": agent.config_revision, "name": _changed(query.name, fields["name"]),
+                "description": _changed(query.description, fields["description"]),
+                "role": _changed(query.position, fields["role"]),
+                "instructions": _changed(query.instructions, fields["instructions"]),
+                "model_ref": _changed(query.model_ref, fields["model_ref"]),
+                "skill_ids": _merged_ids(fields["skill_ids"], query.add_skills, query.remove_skills),
+                "tool_ids": _merged_ids(fields["tool_ids"], query.add_tools, query.remove_tools),
+                "delegate_agent_ids": _merged_ids(fields["delegate_agent_ids"], query.add_delegates,
+                                                  query.remove_delegates)}
