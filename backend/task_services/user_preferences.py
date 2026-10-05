@@ -1,4 +1,5 @@
-"""Preference của người dùng (Spec 054 §1): chế độ duyệt `auto` | `plan_first` của chính mình.
+"""Preference của người dùng (Spec 054 §1): chế độ duyệt `auto` | `plan_first` của chính mình; Spec 057 Q14: cho đồng
+nghiệp xem lúc rảnh/bận (`calendar_freebusy_shared`, mặc định bật, chỉ chính người dùng bật/tắt — admin không bật/tắt hộ).
 
 - Đọc/ghi qua owner rule S2 (`preference.read`/`preference.write` trên resource = principal của chính mình) — route nào
   cũng có một decision được audit; không có route đọc/ghi preference của người khác.
@@ -27,8 +28,8 @@ class UserPreferenceServices:
     def _view(prefs: UserPreferences, org_disabled: bool) -> dict:
         return {"approval_mode": prefs.approval_mode,
                 "effective_approval_mode": "plan_first" if org_disabled else prefs.approval_mode,
-                "org_auto_mode_disabled": org_disabled, "version": prefs.version,
-                "updated_at": prefs.updated_at}
+                "org_auto_mode_disabled": org_disabled, "calendar_freebusy_shared": prefs.calendar_freebusy_shared,
+                "version": prefs.version, "updated_at": prefs.updated_at}
 
     def get(self, caller: str) -> dict:
         context = self.services.viewer(caller)
@@ -37,11 +38,16 @@ class UserPreferenceServices:
             prefs = load_preferences(conn, context.org_id, context.initiator_user_id)
             return self._view(prefs, org_auto_mode_disabled(conn, context.org_id))
 
-    def save(self, caller: str, *, approval_mode: str, expected_version: int, idempotency_key: str) -> dict:
+    def save(self, caller: str, *, approval_mode: str, expected_version: int, idempotency_key: str,
+             calendar_freebusy_shared: bool | None = None) -> dict:
         context = self.services.viewer(caller)
         org, principal = context.org_id, context.initiator_user_id
-        digest = content_digest({"operation": UPDATE_OPERATION, "approval_mode": approval_mode,
-                                 "expected_version": expected_version, "requester": caller})
+        fields = {"operation": UPDATE_OPERATION, "approval_mode": approval_mode,
+                  "expected_version": expected_version, "requester": caller}
+        if calendar_freebusy_shared is not None:
+            # Chỉ có trong digest khi được gửi: digest của lời gọi chỉ đổi chế độ duyệt giữ nguyên như trước.
+            fields["calendar_freebusy_shared"] = calendar_freebusy_shared
+        digest = content_digest(fields)
         self.services.authorize(context, Action.PREFERENCE_WRITE, ResourceType.PREFERENCE, principal,
                                 payload_digest=digest)
         with self.engine.begin() as conn:
@@ -56,11 +62,17 @@ class UserPreferenceServices:
                 return self._view(current, org_auto_mode_disabled(conn, org))
             if expected_version != current.version:
                 raise Conflict("Thiết lập đã được sửa ở nơi khác. Tải lại trước khi lưu để tránh ghi đè.")
-            saved = save_preferences(conn, org, principal, approval_mode=approval_mode, current=current)
+            saved = save_preferences(conn, org, principal, approval_mode=approval_mode, current=current,
+                                     calendar_freebusy_shared=calendar_freebusy_shared)
             conn.execute(insert(idempotency_keys).values(
                 org_id=org, requester_id=principal, operation=UPDATE_OPERATION, idempotency_key=idempotency_key,
                 payload_digest=digest, result_ref={"version": saved.version}))
             append_audit(conn, org_id=org, actor_id=caller, event="preference.updated", resource_type="preference",
                          resource_id=principal, decision="allow", reason_code=f"approval_mode_{approval_mode}",
                          payload_digest=digest)
+            if calendar_freebusy_shared is not None and calendar_freebusy_shared != current.calendar_freebusy_shared:
+                state = "true" if calendar_freebusy_shared else "false"
+                append_audit(conn, org_id=org, actor_id=caller, event="preference.updated",
+                             resource_type="preference", resource_id=principal, decision="allow",
+                             reason_code=f"calendar_freebusy_shared_{state}", payload_digest=digest)
             return self._view(saved, org_auto_mode_disabled(conn, org))

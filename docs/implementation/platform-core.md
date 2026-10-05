@@ -2706,3 +2706,107 @@ hiệu lực ngay), `tests/unit/test_api_v1_routes.py`, `tests/route_authorizati
 - Nguồn của cháu nằm thẳng dưới báo cáo của con (kết quả con gộp evidence của cả cây con): cây tối đa hai cấp báo cáo.
 - `derived_from` của báo cáo gồm cả nguồn con không cite (sau nguồn đã cite) để lineage kiểm quyền không nổi lên cấp đầu.
 - Viewer `GET /sources/{id}` không mở nút `report:` (web mở luồng việc theo `message_id`).
+
+## 52. Đăng nhập bằng Google và đặt lịch họp (Spec 057)
+
+Phần backend/MCP/Template của [Spec 057](../specs/057-google-sign-in-and-meetings.md) (FE ở `apps/web`, làm riêng).
+Vận hành Google Cloud: [google-workspace-setup.md §11](../guides/google-workspace-setup.md).
+
+### Đăng nhập + phiên (`api/auth.py`, `task_services/auth.py`, `integrations/google_signin.py`)
+
+- Env (`runtime_config.google_signin_settings`): `CAI_GOOGLE_SIGNIN_CLIENT_ID`, `CAI_GOOGLE_SIGNIN_CLIENT_SECRET`,
+  `CAI_SESSION_SECRET` (≥ 32 ký tự), `CAI_GOOGLE_SIGNIN_REDIRECT_URI` (mặc định
+  `http://localhost:5173/api/v1/auth/google/callback`; https ngoài local/test). Thiếu một biến → tắt (`GET /auth/config`
+  `google_enabled: false`, start/callback 404 `google_signin_disabled`); đặt đủ mà sai → API từ chối khởi động.
+- `GET /auth/google/start?next=` → 302 Google (Authorization Code + PKCE S256, `prompt=select_account`, chỉ `openid email
+  profile`). State + nonce ngẫu nhiên, chỉ lưu SHA-256 trong `google_signin_states` (TTL 10 phút, dùng một lần); PKCE
+  verifier = HMAC(`CAI_SESSION_SECRET`, state) (không lưu). Cookie `cai_signin_state` (httpOnly, Lax, path
+  `/api/v1/auth/google`) buộc callback về đúng trình duyệt đã bắt đầu (chống login CSRF). `next` chỉ nhận đường dẫn
+  tương đối của web (không `//`, không `/api/`).
+- `GET /auth/google/callback` → đổi code, xác minh ID token bằng PyJWT (`pyjwt[crypto]` có sẵn qua MCP SDK, không thêm
+  dependency): chữ ký RS256 theo JWKS của Google (cache theo `Cache-Control: max-age`, kid lạ → tải lại), `iss`, `aud`,
+  `exp`/`iat` (lệch 60 giây), `nonce` khớp hash, bắt buộc `email_verified`. Khớp người: `sub` đã lưu, không có thì email
+  admin đã nhập (lowercase) và lưu `sub`. Không khớp/người tắt/email đã gắn `sub` khác → `/login?error=google_not_linked`
+  (audit `auth.signin_denied`, email che `an***@domain`); hủy ở Google → `google_cancelled`; lỗi khác → `google_failed`.
+- Phiên `user_sessions` (chỉ HMAC-SHA256 của token với `CAI_SESSION_SECRET`, 7 ngày, `revoked_at`); cookie `cai_session`
+  httpOnly, `SameSite=Lax`, `Secure` khi `CAI_ENV` ≠ `local`, `Max-Age` 7 ngày. Audit `auth.signed_in`/`auth.signed_out`.
+- `api/dev_identity.verified_user_id`: cookie phiên hợp lệ (chưa thu hồi, chưa hết hạn, principal user active) → principal
+  ở mọi môi trường; không có → `X-Dev-User` khi `CAI_DEV_IDENTITY=1` (local/test/demo); có cả hai → cookie thắng.
+  `request.state.auth_method` = `google` | `dev`. Authorize/approval/audit phía sau không đổi.
+- `GET /auth/me` (`identity.read` trên chính mình) → principal, org, tên, `auth_method`, `google_email`. `POST /auth/logout`
+  → có phiên hợp lệ thì `identity.link` trên chính mình + thu hồi; luôn xóa cookie; trả `{signed_out}`.
+
+### Liên kết Google ↔ người (`task_services/google_identity.py`)
+
+- Bảng `google_identities` (org, principal PK; `email` lowercase, `sub` NULL tới lần đăng nhập đầu; unique toàn cục theo
+  email và `sub`; `linked_at`, `updated_by`, `version`).
+- `PUT /members/{id}/google-identity` `{email}` / `DELETE …`: `role.manage` trên org (không action mới), chỉ người (user
+  active) của org (agent/người lạ → 404); email thuộc người khác → 409 `google_email_taken`; đổi email → bỏ `sub` + thu
+  hồi phiên; gỡ → thu hồi phiên. Audit `identity.google_linked|unlinked`. Trả `MemberView`.
+- `MemberView.google_email` + `google_linked` (đã đăng nhập Google lần nào chưa) cho mọi member (cần để mời họp).
+- `user_preferences.calendar_freebusy_shared` (mặc định true, Q14): `GET/PUT /me/preferences` (PUT tùy chọn, không gửi =
+  giữ).
+
+### MCP server Google (`tools/mcp_google`, version 1.5.0)
+
+- `calendar_create_event`/`calendar_update_event` (cả hai họ): `add_meet_link` (mặc định true → `conferenceData`
+  `hangoutsMeet` + `conferenceDataVersion=1`; sửa chỉ thêm khi sự kiện chưa có Meet); mọi lời gọi ghi sự kiện (kể cả xóa)
+  gửi `sendUpdates=all`. Kết quả sự kiện có `meet_link`, `organizer_self`.
+- Họ cá nhân: `personal_calendar_update_event`/`delete_event` chỉ khi `organizer.self` → không thì `not_organizer`.
+- `POST /admin/calendar/freebusy` `{subjects ≤ 20, time_min, time_max ≤ 62 ngày, timezone}` → mỗi subject `ok` + `busy`
+  (FreeBusy API lịch `primary`, token của chính subject) hoặc `not_connected`/`error`; không trả gì khác. Fake: khối bận
+  từ sự kiện chưa hủy của lịch chính; Meet giả `https://meet.example.invalid/…`; `FakeCalendars.notifications` ghi
+  `sendUpdates`.
+- Inputschema của tool lịch đổi (thêm `add_meet_link`): Template đã bật tool lịch trước đó cần bật lại/seed lại
+  (drift manifest).
+
+### Tool platform `find_meeting_time` (`integrations/meeting_time.py`)
+
+- Built-in mới (như `memory`): `agents/tool_catalog.py`, `ToolRequestOutcome.meeting_query` (`MeetingQuery`), function
+  native + decision protocol, graph (`meeting` port), runner. Binding Template: `params: {calendar_connector:
+  "directory:<mục user_oauth>"}`, không connector. Grant `source.read` trên `find_meeting_time` (DERIVATION_VERSION 13).
+- Mỗi lời gọi: `source.read` qua scope của run → người được mời phải là user active của org có email Google (`not_invitable`
+  kèm lý do) → subject = requester + người đã bật chia sẻ và đã kết nối (`/admin/oauth/subjects`) → `/admin/calendar/
+  freebusy` → tối đa 5 khung trống chung, lưới 30 phút, trong giờ làm việc (`CAI_MEETING_*`, mặc định Asia/Ho_Chi_Minh
+  09:30–17:30, thứ Hai–Sáu), không trước bây giờ. Kết quả JSON (`limitations[0]`): `now`, `slots`, `attendees`
+  (`availability_known`), `not_invitable`, `notes`; không có khối bận của ai. Audit `calendar.freebusy_checked`
+  (`subjects_<n>`).
+- Context: agent bind tool này thấy người mời được (relation `invitee`, chỉ trường danh bạ).
+
+### Effect mời họp
+
+- `Effect.attendee_field` (chỉ `kind: tool`, không ghi khi None): đối số chứa chuỗi JSON mảng email. Kiểm khi đề xuất
+  (`harness/runtime/effects.py`, trả model sửa `attendee_not_in_org`) và ngay trước khi gọi tool
+  (`persistence/effect_gates.py`, effect `failed` `attendee_not_in_org`). Validate: đối số phải là chuỗi trong manifest.
+- Thẻ duyệt: `ToolEffectView.meeting` = `{timezone, add_meet_link, invitees: [{email, principal_id, display_name}]}`.
+
+### Template `green_sm_fleet`
+
+- A01 (`gsm-quan-ly-doi-xe`) đặt lịch họp trực tiếp (05/10/2026 bỏ agent riêng "Lịch họp"): `find_meeting_time`,
+  `personal_calendar_list_events`, effect `lich_hop_tao|doi|huy` (`always_ask_human`, `attendee_field: attendees` cho
+  tạo/dời); chỉ dẫn mục "Lịch họp" dùng giờ thật, không sim_now. Tool `personal_calendar_*` khai sẵn trong `tools.yaml`
+  (`directory:google-personal`, `account: user`) nên connector `google-personal` hiện là đã bật sau khi seed; mỗi người
+  tự kết nối tài khoản. `agent.execute` trên A01 cho `quan-ly-doi-xe`, `truong-xuong` (Q34), `org-admin` (giám đốc
+  không có tài khoản Google ở demo).
+
+### Migration
+
+`0053_google_sign_in`: `google_identities`, `user_sessions`, `google_signin_states`,
+`user_preferences.calendar_freebusy_shared`.
+
+### Test
+
+`tests/unit/test_google_signin.py` (JWKS giả, aud/iss/nonce/hết hạn/chữ ký/kid xoay), `test_meeting_time.py` (khoảng,
+giờ làm việc, khung trống, kiểm attendee), `test_mcp_google_meetings.py` (Meet, sendUpdates, not_organizer, freebusy),
+`test_green_sm_template.py`; `tests/integration/test_google_sign_in.py` (callback giả lập → phiên → route, logout/gỡ liên
+kết thu hồi phiên, production không nhận `X-Dev-User`, 403/404/409, công tắc rảnh/bận), `test_meeting_flow.py` (subject
+gửi đi khi opt-out, effect → sự kiện fake có Meet, `attendee_not_in_org` khi đề xuất và khi thực thi, `not_organizer`,
+agent điều phối giao việc đặt họp), `test_migrations.py::test_0053…`, route-coverage.
+
+### Giới hạn
+
+- Chưa chạy với Google thật (cần client đăng nhập + tài khoản demo); runbook §11 chưa kiểm chứng.
+- `find_meeting_time` lưới 30 phút, không xét múi giờ riêng từng người, không lịch phòng/tài nguyên, không sự kiện lặp.
+- Không đồng bộ: người được mời thấy lời mời qua email Google, cAI không đọc lịch của họ ngoài khối bận.
+- Login CSRF chặn bằng cookie state; mutation dùng cookie dựa vào `SameSite=Lax` + header `Idempotency-Key`/JSON (chưa có
+  CSRF token riêng).

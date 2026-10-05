@@ -27,11 +27,15 @@ Spec 022):
   tier X); kết quả kèm `previous_values` (giá trị/công thức cũ của cả range) để con người khôi phục.
 - `drive_create_file(name, folder_id, content, kind)`: tạo Google Docs / Google Sheets / file text mới (tier W);
   `folder_id` rỗng = My Drive.
-- `calendar_create_event(calendar_id, summary, description, start, end, attendees, timezone)`: tạo sự kiện
-  (tier W); start/end là RFC3339 dateTime hoặc ngày (`YYYY-MM-DD`, sự kiện cả ngày).
-- `calendar_update_event(calendar_id, event_id, ...)`: sửa sự kiện (`destructiveHint: true`, tier X); kết quả kèm
-  `previous_values` (sự kiện trước khi sửa) để khôi phục.
+- `calendar_create_event(calendar_id, summary, description, start, end, attendees, timezone, add_meet_link)`: tạo sự
+  kiện (tier W); start/end là RFC3339 dateTime hoặc ngày (`YYYY-MM-DD`, sự kiện cả ngày). Spec 057: `add_meet_link`
+  (mặc định true) → Google tạo link Meet (`conferenceData` `hangoutsMeet`); mọi lời gọi ghi sự kiện gửi
+  `sendUpdates=all` (Google gửi email mời/cập nhật/hủy cho người được mời).
+- `calendar_update_event(calendar_id, event_id, ..., add_meet_link)`: sửa sự kiện (`destructiveHint: true`, tier X);
+  kết quả kèm `previous_values` (sự kiện trước khi sửa) để khôi phục; `add_meet_link` thêm Meet khi sự kiện chưa có.
 - `calendar_delete_event(calendar_id, event_id)`: xóa sự kiện (tier X); kèm `previous_values`.
+- Họ cá nhân (Spec 057): `personal_calendar_update_event` / `personal_calendar_delete_event` chỉ chạy khi tài khoản
+  của requester là người tổ chức sự kiện (`organizer.self`); sự kiện được người khác mời → lỗi `not_organizer`.
 
 Spec 032 (Sheet "làm cho người đọc", corpus Drive, giới hạn thư mục — áp dụng cho cả hai họ tool):
 
@@ -81,6 +85,9 @@ Endpoint quản trị (bearer + `X-Cai-Org-Id`; endpoint nhận thêm `subject` 
 connected | reauth_required` + email; `POST /admin/oauth/disconnect` → thu hồi token với Google + xóa token của
 account; `GET /admin/oauth/subjects` (mới) → các subject đã link của org. Callback xong thì chuyển trình duyệt về
 trang Kết nối của cAI (`CAI_GOOGLE_MCP_RETURN_URL`) kèm `connector=<gợi ý>&oauth=connected|denied|error[&reason=<mã>]`.
+`POST /admin/calendar/freebusy` (Spec 057, không phải tool của model) `{subjects, time_min, time_max, timezone}` → mỗi
+subject `{subject, status: ok, busy: [{start, end}]}` lấy bằng token của **chính** subject trên lịch `primary`
+(FreeBusy API), hoặc `{subject, status: not_connected | error}`; không trả gì ngoài khối bận.
 
 Biến của server đọc từ môi trường của shell, rồi từ file env riêng của server (mặc định
 `.local/mcp_google/server.env`, gitignored; đổi bằng `--env-file` hoặc `CAI_GOOGLE_MCP_ENV_FILE`) cho biến shell chưa
@@ -99,14 +106,17 @@ import io
 import json
 import os
 import re
+import secrets
 import sys
 import threading
 import time
 import urllib.parse
 from collections import OrderedDict
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import anyio
 import uvicorn
@@ -187,6 +197,11 @@ MAX_EVENT_ID_CHARS = 200
 IDEMPOTENCY_MAX_ENTRIES = 1000
 IDEMPOTENCY_TTL_SECONDS = 24 * 3600
 IDEMPOTENCY_META_KEY = "cai/idempotency_key"
+# Spec 057: lời gọi ghi sự kiện luôn để Google gửi email mời/cập nhật/hủy cho người được mời.
+SEND_UPDATES = "all"
+# Spec 057 §3: trần của endpoint khối bận (số subject mỗi lời gọi, độ dài khoảng thời gian).
+MAX_FREEBUSY_SUBJECTS = 20
+MAX_FREEBUSY_DAYS = 62
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 # Tool ghi: thêm dòng / tạo file (hoàn tác được bằng tay) và ghi đè ô (mất giá trị cũ nếu không khôi phục).
@@ -405,7 +420,7 @@ def _csv(grid: list[list[Any]]) -> bytes:
 
 def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
                  ledger: WriteLedger | None = None, cache: AncestryCache | None = None) -> MCPServer:
-    server = MCPServer(name="cai-google-workspace", version="1.4.0", log_level="WARNING")
+    server = MCPServer(name="cai-google-workspace", version="1.5.0", log_level="WARNING")
     ledger = ledger or WriteLedger()
     cache = cache or AncestryCache()
 
@@ -1144,6 +1159,19 @@ def parse_attendees(text: str) -> list[dict[str, Any]]:
     return [{"email": value.strip()} for value in parsed]
 
 
+def _meet_request() -> dict[str, Any]:
+    """`conferenceData` xin Google tạo link Meet (Spec 057); `requestId` mới mỗi lời gọi (lời gọi trùng đã được sổ
+    idempotency chặn trước)."""
+    return {"createRequest": {"requestId": secrets.token_hex(12), "conferenceSolutionKey": {"type": "hangoutsMeet"}}}
+
+
+def _require_organizer(event: dict[str, Any]) -> None:
+    """Spec 057 Q13: họ cá nhân chỉ dời/hủy sự kiện do chính tài khoản của requester tổ chức."""
+    if not event.get("organizer_self"):
+        raise BackendError("not_organizer", "chỉ dời/hủy được sự kiện do chính bạn tổ chức; sự kiện này do người "
+                                            "khác tổ chức (bạn là người được mời)")
+
+
 def register_calendar_create_event(server: MCPServer, fetch: FetchFn, write_fn: WriteFn) -> None:
     def make(personal: bool) -> None:
         where = "cá nhân của người dùng" if personal else "của org"
@@ -1169,17 +1197,23 @@ def register_calendar_create_event(server: MCPServer, fetch: FetchFn, write_fn: 
             timezone: Annotated[str, Field(max_length=64, description="IANA timezone (vd Asia/Ho_Chi_Minh); chuỗi "
                                                                      "rỗng = theo mặc định của calendar")],
             ctx: Context,
+            add_meet_link: Annotated[bool, Field(description="Tùy chọn: true (mặc định) = Google tạo link Google Meet "
+                                                             "cho sự kiện; false = không có Meet")] = True,
         ) -> CallToolResult:
             def action(source: Any, folders: FolderScope) -> dict[str, Any]:
                 cal = check_calendar_id(calendar_id)
                 body = _event_body(summary=summary, description=description, location=location, start=start, end=end,
                                    attendees_text=attendees, timezone=timezone)
-                created = source.calendar_insert(cal, body)
+                if add_meet_link:
+                    body["conferenceData"] = _meet_request()
+                created = source.calendar_insert(cal, body, send_updates=SEND_UPDATES)
                 return {"calendar_id": cal, **created, "source_id": f"gcal:{cal}@{created['event_id']}"}
 
-            return write_fn(ctx, name, {"summary": summary, "start": start, "end": end, "calendar_id": calendar_id,
-                                        "description": description, "location": location, "attendees": attendees,
-                                        "timezone": timezone}, action, personal=personal)
+            args = {"summary": summary, "start": start, "end": end, "calendar_id": calendar_id,
+                    "description": description, "location": location, "attendees": attendees, "timezone": timezone}
+            if not add_meet_link:
+                args["add_meet_link"] = False
+            return write_fn(ctx, name, args, action, personal=personal)
 
     make(False)
     make(True)
@@ -1208,6 +1242,8 @@ def register_calendar_update_event(server: MCPServer, fetch: FetchFn, write_fn: 
                                             description="Chuỗi JSON mảng email mới; chuỗi rỗng = giữ nguyên")],
             timezone: Annotated[str, Field(max_length=64, description="IANA timezone; chuỗi rỗng = giữ nguyên")],
             ctx: Context,
+            add_meet_link: Annotated[bool, Field(description="Tùy chọn: true (mặc định) = thêm link Google Meet khi "
+                                                             "sự kiện chưa có; false = không thêm")] = True,
         ) -> CallToolResult:
             def action(source: Any, folders: FolderScope) -> dict[str, Any]:
                 cal = check_calendar_id(calendar_id)
@@ -1218,14 +1254,19 @@ def register_calendar_update_event(server: MCPServer, fetch: FetchFn, write_fn: 
                     raise BackendError("invalid_argument", "cần ít nhất một trường cần sửa (summary, description, "
                                                            "location, start, end, attendees)")
                 previous = source.calendar_get(cal, eid)
-                updated = source.calendar_patch(cal, eid, fields)
+                if personal:
+                    _require_organizer(previous)
+                if add_meet_link and not previous.get("meet_link"):
+                    fields["conferenceData"] = _meet_request()
+                updated = source.calendar_patch(cal, eid, fields, send_updates=SEND_UPDATES)
                 return {"calendar_id": cal, **updated, "source_id": f"gcal:{cal}@{eid}", "previous_values": previous,
                         "restore_hint": "gọi calendar_update_event với các trường lấy từ previous_values để khôi phục"}
 
-            return write_fn(ctx, name, {"event_id": event_id, "calendar_id": calendar_id, "summary": summary,
-                                        "start": start, "end": end, "description": description,
-                                        "location": location, "attendees": attendees, "timezone": timezone},
-                            action, personal=personal)
+            args = {"event_id": event_id, "calendar_id": calendar_id, "summary": summary, "start": start, "end": end,
+                    "description": description, "location": location, "attendees": attendees, "timezone": timezone}
+            if not add_meet_link:
+                args["add_meet_link"] = False
+            return write_fn(ctx, name, args, action, personal=personal)
 
     make(False)
     make(True)
@@ -1250,7 +1291,9 @@ def register_calendar_delete_event(server: MCPServer, fetch: FetchFn, write_fn: 
                 cal = check_calendar_id(calendar_id)
                 eid = check_event_id(event_id)
                 previous = source.calendar_get(cal, eid)
-                source.calendar_delete(cal, eid)
+                if personal:
+                    _require_organizer(previous)
+                source.calendar_delete(cal, eid, send_updates=SEND_UPDATES)
                 return {"calendar_id": cal, "event_id": eid, "deleted": True, "previous_values": previous,
                         "restore_hint": "gọi calendar_create_event với summary/start/end của previous_values "
                                         "(kèm description, attendees nếu có) để tạo lại sự kiện"}
@@ -1402,6 +1445,41 @@ def _admin_routes(server: MCPServer, workspace: Workspace, return_url: str) -> N
         result = await anyio.to_thread.run_sync(workspace.accounts.disconnect, org, subject)
         return JSONResponse({"mode": workspace.mode, **result})
 
+    @server.custom_route("/admin/calendar/freebusy", methods=["POST"], include_in_schema=False)
+    async def freebusy(request: Request) -> Response:
+        """Spec 057 §3: khối bận của lịch `primary` từng subject, bằng token của **chính** subject (không phải tool
+        của model). Chỉ trả start/end; subject chưa kết nối → `not_connected`, lỗi khác → `error`."""
+        org = org_of(request)
+        if org is None:
+            return _admin_error(400, "invalid_org", f"thiếu hoặc sai header {ORG_HEADER}")
+        if workspace.accounts is None:
+            return _admin_error(409, "oauth_not_enabled", "server chạy chế độ service account, không có luồng OAuth")
+        raw = await request.body()
+        if len(raw) > MAX_ADMIN_BODY_BYTES:
+            return _admin_error(413, "body_too_large", "body quá lớn")
+        try:
+            body = json.loads(raw or b"{}")
+        except ValueError:
+            return _admin_error(400, "invalid_body", "body không phải JSON")
+        parsed = _freebusy_body(body)
+        if isinstance(parsed, str):
+            return _admin_error(400, "invalid_body", parsed)
+        subjects, time_min, time_max, timezone = parsed
+
+        def collect() -> list[dict[str, Any]]:
+            results = []
+            for subject in subjects:
+                try:
+                    busy = workspace.backend_for(org, subject).freebusy(time_min, time_max, timezone)
+                except BackendError as error:
+                    status = "not_connected" if error.code in NOT_CONNECTED_CODES else "error"
+                    results.append({"subject": subject, "status": status})
+                    continue
+                results.append({"subject": subject, "status": "ok", "busy": busy})
+            return results
+
+        return JSONResponse({"mode": workspace.mode, "subjects": await anyio.to_thread.run_sync(collect)})
+
     @server.custom_route("/oauth/callback", methods=["GET"], include_in_schema=False)
     async def callback(request: Request) -> Response:
         if workspace.accounts is None:
@@ -1447,6 +1525,39 @@ def _admin_routes(server: MCPServer, workspace: Workspace, return_url: str) -> N
                      "con người duyệt).</p>"
                      f'<p><a href="{html.escape(allow, quote=True)}">Cho phép</a> · '
                      f'<a href="{html.escape(deny, quote=True)}">Từ chối</a></p>')
+
+
+# Lỗi của token subject = chưa kết nối / cần kết nối lại (Spec 032): khối bận chưa biết, không phải lỗi server.
+NOT_CONNECTED_CODES = frozenset({"user_account_not_connected", "google_not_connected", "google_reauth_required"})
+
+
+def _freebusy_body(body: Any) -> tuple[list[str], str, str, str | None] | str:
+    """Body `/admin/calendar/freebusy` hợp lệ → (subjects, time_min, time_max, timezone); sai → thông điệp lỗi."""
+    if not isinstance(body, dict):
+        return "body phải là JSON object"
+    subjects = body.get("subjects")
+    if (not isinstance(subjects, list) or not subjects or len(subjects) > MAX_FREEBUSY_SUBJECTS
+            or not all(isinstance(item, str) and SUBJECT_ID_RE.match(item) for item in subjects)):
+        return f"subjects phải là 1–{MAX_FREEBUSY_SUBJECTS} subject hợp lệ"
+    timezone = body.get("timezone") or None
+    if timezone is not None:
+        try:
+            ZoneInfo(str(timezone))
+        except (ZoneInfoNotFoundError, ValueError):
+            return "timezone không phải IANA timezone hợp lệ"
+    bounds = []
+    for key in ("time_min", "time_max"):
+        value = body.get(key)
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            return f"{key} phải là RFC3339 có múi giờ"
+        if parsed.tzinfo is None:
+            return f"{key} phải là RFC3339 có múi giờ"
+        bounds.append(parsed)
+    if not bounds[0] < bounds[1] or bounds[1] - bounds[0] > timedelta(days=MAX_FREEBUSY_DAYS):
+        return f"time_min phải trước time_max, khoảng tối đa {MAX_FREEBUSY_DAYS} ngày"
+    return list(dict.fromkeys(subjects)), str(body["time_min"]), str(body["time_max"]), timezone
 
 
 class BearerGuard:

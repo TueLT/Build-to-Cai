@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { MembersView, orgChartNodes } from './MembersView';
@@ -133,5 +133,92 @@ describe('MembersView', () => {
     renderMembers();
     fireEvent.click(screen.getByRole('tab', { name: 'Template' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Tổ chức chưa có Template hiện hành');
+  });
+});
+
+describe('MembersView — cột "Tài khoản Google" (Spec 057 Q10)', () => {
+  /** Email tổng hợp `*.example.test`; MANAGER đã liên kết, REVIEWER đã nhập email nhưng chưa đăng nhập. */
+  const WITH_GOOGLE = MEMBERS.map((item) => item.member_id === MANAGER
+    ? { ...item, google_email: 'manager@org-sample.example.test', google_linked: true }
+    : item.member_id === REVIEWER ? { ...item, google_email: 'reviewer@org-sample.example.test', google_linked: false }
+      : item);
+
+  function googleHandler(canManage: boolean, onWrite?: (url: string, init?: RequestInit) => Response | undefined) {
+    return (url: string, init?: RequestInit) => {
+      if (url.includes('/google-identity')) return onWrite?.(url, init);
+      if (url.includes('/api/v1/admin/roles')) {
+        return canManage ? jsonResponse({ template_version: 3, can_manage: true, roles: [], actions: [] })
+          : errorResponse(403, 'forbidden', 'cần admin.view');
+      }
+      if (url.includes('/api/v1/members')) return jsonResponse({ items: WITH_GOOGLE, next_cursor: null });
+      return undefined;
+    };
+  }
+  const rowOf = (name: string) => screen.getAllByRole('row').find((row) => row.textContent?.includes(name))!;
+
+  it('hiện email + trạng thái; người không có role.manage chỉ xem', async () => {
+    stubFetch(googleHandler(false));
+    renderMembers();
+    await screen.findByText('manager@org-sample.example.test');
+    expect(screen.getByRole('columnheader', { name: 'Tài khoản Google' })).toBeInTheDocument();
+    expect(within(rowOf('Trưởng vận hành kho')).getByText('Đã liên kết')).toBeInTheDocument();
+    const reviewer = rowOf('Chuyên viên rà soát 1');
+    expect(within(reviewer).getByText('reviewer@org-sample.example.test')).toBeInTheDocument();
+    expect(within(reviewer).getByText('Chưa đăng nhập lần nào')).toBeInTheDocument();
+    expect(within(rowOf('Chuyên viên rà soát 2')).getByTestId('google-identity')).toHaveTextContent('—');
+    expect(screen.queryByRole('button', { name: /Sửa tài khoản Google/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Gỡ liên kết/ })).not.toBeInTheDocument();
+  });
+
+  it('role.manage: sửa email (PUT), 409 báo email đã thuộc người khác, lưu được thì đọc lại danh bạ', async () => {
+    let conflict = true;
+    const stub = stubFetch(googleHandler(true, (_url, init) => {
+      if (init?.method !== 'PUT') return undefined;
+      if (conflict) { conflict = false; return errorResponse(409, 'google_email_taken', 'email đã dùng'); }
+      return jsonResponse({ member_id: REVIEWER, google_email: 'reviewer2@org-sample.example.test', google_linked: false });
+    }));
+    const onSelect = renderMembers();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa tài khoản Google của Chuyên viên rà soát 1' }));
+    expect(onSelect).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: 'Tài khoản Google của Chuyên viên rà soát 1' });
+    const input = within(dialog).getByLabelText('Email Google');
+    expect(input).toHaveValue('reviewer@org-sample.example.test');
+
+    fireEvent.change(input, { target: { value: 'khong-phai-email' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Email không hợp lệ.');
+    expect(stub.callsTo('/google-identity')).toEqual([]);
+
+    fireEvent.change(input, { target: { value: 'reviewer2@org-sample.example.test' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }));
+    expect(await within(dialog).findByText('Email này đã liên kết với một thành viên khác.')).toBeInTheDocument();
+    const put = stub.callsTo(`/api/v1/members/${REVIEWER}/google-identity`)[0];
+    expect(put.method).toBe('PUT');
+    expect(put.body).toEqual({ email: 'reviewer2@org-sample.example.test' });
+
+    const listReads = () => stub.calls.filter((call) => call.method === 'GET' && call.url.includes('/api/v1/members')).length;
+    const before = listReads();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(listReads()).toBeGreaterThan(before));
+  });
+
+  it('role.manage: gỡ liên kết qua hộp xác nhận (DELETE); 403 hiện thông báo thiếu quyền', async () => {
+    let denied = true;
+    const stub = stubFetch(googleHandler(true, (_url, init) => {
+      if (init?.method !== 'DELETE') return undefined;
+      if (denied) { denied = false; return errorResponse(403, 'forbidden', 'thiếu role.manage'); }
+      return new Response(null, { status: 204 });
+    }));
+    renderMembers();
+    fireEvent.click(await screen.findByRole('button', { name: 'Gỡ liên kết tài khoản Google của Trưởng vận hành kho' }));
+    const dialog = screen.getByRole('dialog', { name: 'Gỡ liên kết tài khoản Google của Trưởng vận hành kho?' });
+    expect(dialog).toHaveTextContent('manager@org-sample.example.test sẽ không đăng nhập cAI được nữa');
+    expect(dialog).toHaveTextContent('phiên đăng nhập Google đang mở');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Gỡ liên kết' }));
+    expect(await within(dialog).findByText(/Bạn không có quyền sửa tài khoản Google/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Gỡ liên kết' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(stub.callsTo(`/api/v1/members/${MANAGER}/google-identity`).map((call) => call.method)).toEqual(['DELETE', 'DELETE']);
   });
 });

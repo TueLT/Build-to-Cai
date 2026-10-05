@@ -13,6 +13,7 @@ Giao thức (cùng origin với `url` của mục, bearer `auth_ref` + header `X
 | `POST /admin/oauth/start` `{"return_hint": "<connector_id>", "subject"?: "<principal_id>"}` | `{"authorization_url": "..."}` (state dùng một lần, PKCE) |
 | `POST /admin/oauth/disconnect` `{"subject"?: "<principal_id>"}` | `{"revoked": bool, "had_account": bool}`: thu hồi với nhà cung cấp + xóa token |
 | `GET /admin/oauth/subjects` | `{"subjects": [{"subject", "status", "email", "write_access"?}]}` (Spec 032) |
+| `POST /admin/calendar/freebusy` `{"subjects", "time_min", "time_max", "timezone"}` | `{"subjects": [{"subject", "status": "ok" \\| "not_connected" \\| "error", "busy"?: [{"start", "end"}]}]}` (Spec 057, chỉ mục `user_oauth`) |
 
 `409 {"error": {"code": "oauth_not_enabled"}}` = server không chạy luồng OAuth (ví dụ service account): không có gì
 để kết nối hay ngắt. Mọi lời gọi đi qua cùng luật egress của Spec 012 §4 (`resolve_server` + `check_egress`: danh mục,
@@ -203,6 +204,49 @@ def start_link(entry: DirectoryEntry, org_id: str, *, return_hint: str, subject:
     if parts.username or parts.password or not (parts.scheme == "https" or same_origin):
         raise McpCallError("protocol_error", f"MCP server {target.origin} trả authorization URL không hợp lệ")
     return url
+
+
+FREEBUSY_PATH = "/admin/calendar/freebusy"
+MAX_BUSY_BLOCKS = 500
+
+
+@dataclass(frozen=True)
+class SubjectBusy:
+    """Khối bận của một subject (Spec 057 §3): `status` `ok` (kèm `busy` = [(start, end)] RFC3339), `not_connected`
+    hoặc `error`. Không có tiêu đề/người/địa điểm."""
+
+    subject: str
+    status: Literal["ok", "not_connected", "error"]
+    busy: tuple[tuple[str, str], ...] = ()
+
+
+def freebusy(entry: DirectoryEntry, org_id: str, subjects: list[str], *, time_min: str, time_max: str,
+             timezone: str | None, environment: str | None = None,
+             transport: httpx2.BaseTransport | None = None) -> dict[str, SubjectBusy]:
+    """Spec 057 §3: khối bận lịch `primary` của từng subject, server lấy bằng token của **chính** subject (mục
+    `user_oauth`). Subject server không trả → `error`. Server lỗi → raise `McpCallError` (caller coi như chưa biết lịch).
+    """
+    if not entry.user_oauth:
+        raise McpCallError("not_allowed", f"connector '{entry.connector_id}' không phải tài khoản cá nhân (user_oauth)")
+    target = _target(entry, org_id, environment)
+    body = {"subjects": [_check_subject(subject) for subject in subjects], "time_min": time_min, "time_max": time_max,
+            "timezone": timezone}
+    payload = _checked(target, *_request(target, "POST", FREEBUSY_PATH, body=body, transport=transport))
+    items = payload.get("subjects")
+    if not isinstance(items, list):
+        raise McpCallError("protocol_error", f"MCP server {target.origin} trả khối bận không hợp lệ")
+    result = {subject: SubjectBusy(subject=subject, status="error") for subject in subjects}
+    for item in items:
+        if not isinstance(item, dict) or item.get("subject") not in result:
+            continue
+        status = item.get("status")
+        if status == "ok" and isinstance(item.get("busy"), list):
+            blocks = tuple((str(block["start"]), str(block["end"])) for block in item["busy"][:MAX_BUSY_BLOCKS]
+                           if isinstance(block, dict) and block.get("start") and block.get("end"))
+            result[item["subject"]] = SubjectBusy(subject=item["subject"], status="ok", busy=blocks)
+        elif status == "not_connected":
+            result[item["subject"]] = SubjectBusy(subject=item["subject"], status="not_connected")
+    return result
 
 
 def unlink(entry: DirectoryEntry, org_id: str, *, subject: str | None = None, environment: str | None = None,

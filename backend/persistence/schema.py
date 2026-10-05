@@ -1216,9 +1216,67 @@ user_preferences = Table(
     Column("version", Integer, nullable=False, server_default=text("1")),
     _created(),
     _updated(),
+    # Spec 057 Q14 (migration 0053): cho đồng nghiệp xem lúc rảnh/bận (chỉ khối bận) khi tìm giờ họp; mặc định bật.
+    Column("calendar_freebusy_shared", Boolean, nullable=False, server_default=text("true")),
     CheckConstraint(_in("approval_mode", APPROVAL_MODES), name="approval_mode"),
     CheckConstraint("version >= 1", name="version_positive"),
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+
+# --- Đăng nhập bằng Google (Spec 057, migration 0053) ---
+
+# Tài khoản Google của một người (Q2, Q3): admin nhập `email` (lowercase); lần đăng nhập đầu email đã xác minh khớp thì lưu
+# `sub` của Google, từ đó khớp theo `sub`. Đổi email → xóa `sub`. Unique toàn cục theo `sub` và theo email: một tài khoản
+# Google chỉ vào được một người (một org).
+google_identities = Table(
+    "google_identities", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("email", Text, nullable=False),
+    Column("sub", Text),
+    Column("linked_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    Column("updated_by", Text, nullable=False),
+    Column("version", Integer, nullable=False, server_default=text("1")),
+    _created(),
+    _updated(),
+    UniqueConstraint("email"),
+    UniqueConstraint("sub"),
+    CheckConstraint("email = lower(email)", name="email_lowercase"),
+    CheckConstraint("version >= 1", name="version_positive"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+
+SESSION_AUTH_METHODS = ("google",)
+
+# Phiên đăng nhập cookie `cai_session` (Q9): chỉ lưu HMAC của token (khóa `CAI_SESSION_SECRET`), không lưu token.
+# `revoked_at` khi đăng xuất hoặc admin gỡ liên kết Google của người đó.
+user_sessions = Table(
+    "user_sessions", metadata,
+    Column("session_id", Text, primary_key=True),
+    Column("token_hash", Text, nullable=False),
+    Column("org_id", Text, nullable=False),
+    Column("principal_id", Text, nullable=False),
+    Column("auth_method", Text, nullable=False),
+    _created(),
+    Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
+    Column("revoked_at", TIMESTAMP(timezone=True)),
+    UniqueConstraint("token_hash"),
+    CheckConstraint(_in("auth_method", SESSION_AUTH_METHODS), name="auth_method"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+    Index("ix_user_sessions_org_id_principal_id", "org_id", "principal_id"),
+)
+
+# Phiên của luồng đăng nhập Google (§1): `state` và `nonce` một lần, TTL 10 phút, chỉ lưu hash. Chưa có danh tính nên
+# không có org_id; PKCE verifier suy ra từ state bằng HMAC với `CAI_SESSION_SECRET` (không lưu). `next_path` là đường dẫn
+# tương đối của web để quay về sau khi đăng nhập.
+google_signin_states = Table(
+    "google_signin_states", metadata,
+    Column("state_hash", Text, primary_key=True),
+    Column("nonce_hash", Text, nullable=False),
+    Column("next_path", Text, nullable=False),
+    _created(),
+    Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
+    Column("consumed_at", TIMESTAMP(timezone=True)),
 )
 
 # --- Bộ giới hạn TPM dùng chung (Spec 051 §5, migration 0040) ---

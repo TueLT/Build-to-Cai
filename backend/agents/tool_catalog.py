@@ -16,7 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from governance.auth.actions import ACTION_REGISTRY, Action, ResourceType
-from harness.runtime.types import FileQuery, KnowledgeQuery, MetricQuery
+from harness.runtime.types import FileQuery, KnowledgeQuery, MeetingQuery, MetricQuery
 from memory.model import memory_tool_parameters
 
 
@@ -134,6 +134,22 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         required_actions=(
             ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
                                   resource_id="memory"),
+        ),
+    ),
+    # Spec 057 §4: tìm giờ họp — platform hỏi khối bận (không tiêu đề/người/địa điểm) của requester và người được mời
+    # đã cho phép + đã kết nối Google cá nhân, bằng token của chính từng người (server Google, connector `user_oauth`
+    # khai ở binding), rồi trả tối đa 5 khung trống chung trong giờ làm việc của org. Kết quả không chứa khối bận của ai.
+    "find_meeting_time": ToolDefinition(
+        tool_id="find_meeting_time",
+        name="Tìm giờ họp",
+        description="Tìm khung giờ trống chung trong giờ làm việc của org để họp với đồng nghiệp (chỉ người trong org "
+                    "có email Google đã liên kết); trả tối đa 5 khung trống và ai chưa biết lịch rảnh, không trả lịch "
+                    "bận của từng người.",
+        parameters=MeetingQuery.model_json_schema(),
+        risk_tier=ToolRiskTier.R,
+        required_actions=(
+            ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
+                                  resource_id="find_meeting_time"),
         ),
     ),
 }

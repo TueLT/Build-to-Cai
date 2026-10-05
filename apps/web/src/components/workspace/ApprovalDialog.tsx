@@ -23,6 +23,7 @@ import { MorphIcon } from '../common/MorphIcon';
 import { ArrowRight, X } from 'lucide';
 import { useRefDisplay } from './identityDisplay';
 import { AgentRefAvatar } from './AgentAvatar';
+import { CalendarErrorNotice, MeetingEffectCard, calendarAction, calendarErrorCode } from './MeetingEffectCard';
 
 /** Số thay đổi hiện sẵn trước khi bấm "Xem cả N thay đổi". */
 const PREVIEW_ROWS = 3;
@@ -61,6 +62,9 @@ function WhatWillRun({ view }: { view: ApprovalView }) {
   }
 
   const tool: ToolEffect | null = view.tool_effect ?? null;
+  // Spec 057 §5: effect tạo/dời/hủy sự kiện Calendar cá nhân → thẻ cuộc họp thay cho bảng đối số.
+  const meeting = calendarAction(tool);
+  if (meeting) return <MeetingEffectCard action={meeting} args={(payload.fields ?? {}) as Record<string, unknown>} />;
   const preview = tool?.preview ?? null;
   if (tool && preview?.status === 'ok') {
     const changes = preview.changes ?? [];
@@ -272,7 +276,9 @@ export function ApprovalDialog({ proposalId, devUser, proposerRef, onClose, onDe
               <button type="button" className={`self-start ${linkButton}`} onClick={onOpenFull}>{t('approvalDialog.openFull')}</button>
             )}
 
-            {error && <ApiErrorBanner error={error} />}
+            {error && (calendarErrorCode(error.code)
+              ? <CalendarErrorNotice code={calendarErrorCode(error.code)!} />
+              : <ApiErrorBanner error={error} />)}
 
             {canDecide && revising && (
               <>

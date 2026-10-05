@@ -9,6 +9,8 @@ Quy ước resource (đề xuất, cần chốt cùng registry ở T04):
 - Effect `kind: tool` (Spec 022): không có người nhận nên chỉ gate binding (proposal đã duyệt, đúng
   proposal/revision/digest/`tool:<tool_id>`, chưa hết hạn) + quyền requester ∩ agent ∩ scope trên nguồn được trích.
   Quyền gọi tool (`tool.execute`), trần ghi, drift và egress kiểm ở gate `tool.execute` ngay trước lời gọi.
+  Spec 057 §5: effect khai `attendee_field` → mọi email người được mời vẫn phải là email Google đã liên kết của người
+  trong org lúc thực thi (có thể đã bị gỡ sau khi duyệt); không thì `failed` với `attendee_not_in_org`, không gọi tool.
 """
 
 from collections.abc import Callable
@@ -30,6 +32,8 @@ from governance.ports import PolicyRepository
 from persistence.audit import AuditedAuthorizer
 from persistence.approvals import PgApprovalStore
 from persistence.effect import EffectContext, GateVerdict
+from harness.runtime.effects import ATTENDEE_NOT_IN_ORG, outside_org
+from persistence.google_identities import invitees
 from persistence.identity import PgContextResolver
 from template.effects import pinned_effect, recipient_eligible
 
@@ -94,6 +98,11 @@ class PolicyEffectGates:
             binding = binding_gate(proposal, intent, approved_payload, digest=content_digest, now=self._clock())
             if not binding.passed:
                 return GateVerdict(passed=False, status="failed", reason=binding.reason.value)
+            field = getattr(pinned[1], "attendee_field", None)
+            if field is not None:
+                outside = outside_org(request.payload.fields.get(field), frozenset(invitees(conn, ctx.org_id)))
+                if outside is None or outside:
+                    return GateVerdict(passed=False, status="failed", reason=ATTENDEE_NOT_IN_ORG)
             return self._caller_sources(authorizer, caller, ctx.org_id, source_ids) or GateVerdict(passed=True)
         target = _ref(ctx.org_id, ResourceType.TASK, request.recipient_ref)
         result = evaluate_effect_gates(

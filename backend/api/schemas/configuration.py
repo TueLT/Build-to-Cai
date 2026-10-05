@@ -443,15 +443,19 @@ class UserPreferencesView(ContractModel):
     approval_mode: ApprovalModeValue
     effective_approval_mode: ApprovalModeValue
     org_auto_mode_disabled: bool = False
+    # Spec 057 Q14: đồng nghiệp tìm giờ họp thấy khối bận (không tiêu đề/người/địa điểm) của chính viewer; mặc định bật.
+    calendar_freebusy_shared: bool = True
     version: Annotated[int, Field(ge=0)]
     updated_at: UtcDatetime | None = None
 
 
 class UpdateUserPreferencesCommand(CommandModel):
-    """PUT: đặt chế độ duyệt của chính mình; lệch `expected_version` → 409. Áp cho request kế tiếp."""
+    """PUT: đặt chế độ duyệt của chính mình; lệch `expected_version` → 409. Áp cho request kế tiếp.
+    `calendar_freebusy_shared` (Spec 057 Q14, tùy chọn): bật/tắt cho đồng nghiệp xem lúc rảnh/bận; không gửi = giữ."""
 
     approval_mode: ApprovalModeValue
     expected_version: Annotated[int, Field(ge=0)]
+    calendar_freebusy_shared: bool | None = None
 
 
 # --- Agent ghim của người dùng (Spec 040) ---

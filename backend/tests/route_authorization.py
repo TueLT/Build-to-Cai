@@ -38,6 +38,21 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
     ("GET", "/docs"): "Swagger UI của FastAPI, chỉ đọc contract.",
     ("GET", "/docs/oauth2-redirect"): "Trang redirect tĩnh của Swagger UI.",
     ("GET", "/redoc"): "ReDoc của FastAPI, chỉ đọc contract.",
+    # Spec 057 §1: trang đăng nhập chưa có danh tính. config chỉ trả hai cờ bật/tắt (không dữ liệu nghiệp vụ); start tạo
+    # state/nonce một lần rồi chuyển tới Google; callback do Google chuyển trình duyệt về, xác minh ID token rồi mới tạo
+    # phiên (không khớp → /login?error=google_not_linked, không lộ người nào tồn tại). Thiếu cấu hình → 404.
+    ("GET", "/api/v1/auth/config"): "Cờ đăng nhập Google / người mẫu cho trang đăng nhập; không dữ liệu nghiệp vụ.",
+    ("GET", "/api/v1/auth/google/start"): "Bắt đầu đăng nhập Google (chưa có danh tính); chỉ chuyển trình duyệt.",
+    ("GET", "/api/v1/auth/google/callback"): "Google chuyển trình duyệt về; danh tính chỉ có sau khi xác minh ID token.",
+    ("POST", "/api/v1/auth/logout"): ("Chỉ thu hồi phiên của cookie chính request gửi; có phiên hợp lệ → authorize "
+                                      "identity.link trên chính mình (owner rule S2, có audit); không có → chỉ xóa cookie."),
+}
+
+# Mã mong đợi khi gọi route công khai không tham số trong môi trường test (mặc định 200). Đăng nhập Google chưa cấu hình
+# ở test route-coverage → 404 `google_signin_disabled` (luồng bật kiểm ở tests/integration/test_google_sign_in.py).
+PUBLIC_STATUS: dict[tuple[str, str], int] = {
+    ("GET", "/api/v1/auth/google/start"): 404,
+    ("GET", "/api/v1/auth/google/callback"): 404,
 }
 
 _CONFIGURATION = {
@@ -113,6 +128,15 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # --- Member / Template ---
     ("GET", f"{V1}/members"): Expectation(200, f"{V1}/members", reason=DIRECTORY),
     ("GET", f"{V1}/members/{{member_id}}"): Expectation(200, f"{V1}/members/{{member_id}}", reason=DIRECTORY),
+    # Spec 057 §2: gán/gỡ email Google của một người cần role.manage trên org của viewer (kiểm trước khi tra người).
+    ("PUT", f"{V1}/members/{{member_id}}/google-identity"): Expectation(
+        403, f"{V1}/members/{{member_id}}/google-identity", {"email": "route-coverage@example.test"}),
+    ("DELETE", f"{V1}/members/{{member_id}}/google-identity"): Expectation(
+        403, f"{V1}/members/{{member_id}}/google-identity"),
+    # Spec 057 §1: danh tính của chính viewer (identity.read trên chính mình, owner rule S2); đăng xuất chỉ thu hồi phiên
+    # của cookie chính request gửi (không có cookie → 200, signed_out false), không đụng phiên của người khác.
+    ("GET", f"{V1}/auth/me"): Expectation(200, f"{V1}/auth/me", reason=(
+        "200: owner rule S2 — chỉ trả danh tính của chính viewer (identity.read trên principal của mình).")),
     ("GET", f"{V1}/templates/current"): Expectation(200, f"{V1}/templates/current", reason=(
         "200: tóm tắt Template (role, danh bạ agent) cho mọi member; corpus/effect/chi tiết agent lọc theo quyền.")),
     # --- Phòng (Spec 055 slice 4) ---

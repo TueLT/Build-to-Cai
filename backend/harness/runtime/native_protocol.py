@@ -34,11 +34,13 @@ from harness.runtime.openai_model import (
     TURN_REF_PREFIX,
     _DisputedPointDecision,
     _FileQueryDecision,
+    _MeetingQueryDecision,
     _MemoryQueryDecision,
     _MetricQueryDecision,
     _PlanStepDecision,
     _ProposalDecision,
     _ReportDecision,
+    _meeting_query,
     _metric_query,
     _proposal,
 )
@@ -475,6 +477,15 @@ BUILTIN_FUNCTIONS: dict[str, Callable[[], NativeFunction]] = {
         lambda query: {"command": query["command"],
                        **{key: query[key] for key in _MEMORY_QUERY_FIELDS if key in query}},
         "memory_query"),
+    # Spec 057 §4: tìm giờ họp với đồng nghiệp (chỉ khung trống chung + ai chưa biết lịch).
+    "find_meeting_time": lambda: _tool_function(
+        "find_meeting_time", "Tìm tối đa 5 khung giờ trống chung trong giờ làm việc của org để họp với đồng nghiệp "
+        "(attendee_ids là principal_id trong danh bạ, chỉ người có email Google đã liên kết mời được). Kết quả nói rõ "
+        "ai chưa biết lịch rảnh; không có lịch bận của từng người.", _MeetingQueryDecision, "find_meeting_time",
+        _meeting_query,
+        lambda query: {key: query.get(key) for key in ("attendee_ids", "duration_minutes", "window_start",
+                                                       "window_end", "earliest", "latest")},
+        "meeting_query"),
 }
 
 

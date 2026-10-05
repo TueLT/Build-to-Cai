@@ -416,6 +416,14 @@ def validate_template(
             elif effect.tool not in write_tools:
                 issues.append(Issue(EFFECTS_FILE, loc, f"tool '{effect.tool}' không phải tool ghi (tier W/X); "
                                                        "effect kind: tool chỉ trỏ tới tool W/X"))
+            elif effect.attendee_field is not None:
+                # Spec 057 §5: đối số chứa email người được mời phải là đối số chuỗi của tool (theo manifest đã pin).
+                manifest = next((m for m in template.tool_manifests if m.tool_id == effect.tool), None)
+                spec = ((manifest.input_schema.get("properties") or {}).get(effect.attendee_field)
+                        if manifest is not None else None)
+                if manifest is not None and (not isinstance(spec, dict) or spec.get("type") != "string"):
+                    issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "attendee_field")),
+                                        f"tool '{effect.tool}' không có đối số chuỗi '{effect.attendee_field}'"))
         elif effect.recipient_role not in role_ids:
             issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "recipient_role")), f"role '{effect.recipient_role}' không tồn tại"))
         if not effect.requires_approval:

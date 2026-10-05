@@ -1213,6 +1213,32 @@ a:focus-visible,
   width: 100%;
   height: 38px;
 }
+/* Nút "Đăng nhập bằng Google" theo hướng dẫn thương hiệu của Google (Sign in with Google branding): nền trắng, viền
+   #747775, chữ #1F1F1F, logo "G" 4 màu 20px; theme tối dùng biến thể tối chính thức (#131314 / #8E918F / #E3E3E3). */
+.google-signin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid #747775;
+  border-radius: 20px;
+  background: #fff;
+  color: #1f1f1f;
+  font-family: 'Roboto', Arial, sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.25px;
+  text-decoration: none;
+  transition: background-color 0.218s, box-shadow 0.218s;
+}
+.google-signin:hover { background: #f8f8f8; box-shadow: 0 1px 2px rgb(60 64 67 / 0.3), 0 1px 3px 1px rgb(60 64 67 / 0.15); }
+.google-signin:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.google-signin svg { width: 20px; height: 20px; flex: none; }
+[data-theme="dark"] .google-signin { background: #131314; border-color: #8e918f; color: #e3e3e3; }
+[data-theme="dark"] .google-signin:hover { background: #1f1f20; }
 /* Nút hiện/ẩn mật khẩu nằm đè lên cạnh phải ô nhập.
    Không dùng class `absolute` của Tailwind được: `.icon-button` đặt position:relative
    và nằm sau @tailwind utilities nên thắng theo thứ tự nguồn. */

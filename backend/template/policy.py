@@ -74,7 +74,8 @@ from template.model import BUILTIN_TOOLS, AgentMember, Effect, Template
 # 10: built-in `code_sandbox` → `source.read` trên `code_sandbox` (nguồn `sandbox:<call_id>`, Spec 024).
 # 11: built-in `memory` → `source.read` trên `memory` (nguồn `memory:<path>@<revision>`, F16).
 # 12: resource `org:<org_id>` nhận `role.manage` (quản trị role của org, Spec 056).
-DERIVATION_VERSION = 12
+# 13: built-in `find_meeting_time` → `source.read` trên `find_meeting_time` (tìm giờ họp, Spec 057).
+DERIVATION_VERSION = 13
 
 
 @dataclass(frozen=True)
@@ -169,6 +170,8 @@ def agent_tool_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> 
         uses.add((Action.SOURCE_READ, "code_sandbox"))
     if "memory" in agent.tools:
         uses.add((Action.SOURCE_READ, "memory"))
+    if "find_meeting_time" in agent.tools:
+        uses.add((Action.SOURCE_READ, "find_meeting_time"))
     for tool_id in [*agent.tools, *effect_tools(agent, effects)]:
         if tool_id not in BUILTIN_TOOLS:
             uses.add((Action.TOOL_EXECUTE, tool_id))

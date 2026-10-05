@@ -199,6 +199,45 @@ export interface paths {
      */
     get: operations["get_effect"];
   };
+  "/api/v1/auth/config": {
+    /**
+     * Get Auth Config
+     * @description Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không.
+     */
+    get: operations["get_auth_config"];
+  };
+  "/api/v1/auth/google/callback": {
+    /**
+     * Finish Google Signin
+     * @description Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên
+     * cookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →
+     * `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.
+     */
+    get: operations["finish_google_signin"];
+  };
+  "/api/v1/auth/google/start": {
+    /**
+     * Start Google Signin
+     * @description Công khai: chuyển tới trang đăng nhập Google (Authorization Code + PKCE S256, `state` + `nonce` một lần, TTL 10
+     * phút, `prompt=select_account`, chỉ `openid email profile`). `next`: đường dẫn tương đối của web để quay về.
+     */
+    get: operations["start_google_signin"];
+  };
+  "/api/v1/auth/logout": {
+    /**
+     * Logout
+     * @description Đăng xuất: thu hồi phiên của cookie `cai_session` (audit `auth.signed_out`) và xóa cookie; web về trang đăng
+     * nhập. Không có phiên hợp lệ → vẫn 200, `signed_out: false`.
+     */
+    post: operations["logout"];
+  };
+  "/api/v1/auth/me": {
+    /**
+     * Get Auth Me
+     * @description Danh tính đã xác minh của request (phiên Google hoặc người mẫu): principal, org, tên hiển thị, cách đăng nhập.
+     */
+    get: operations["get_auth_me"];
+  };
   "/api/v1/connectors": {
     /**
      * List Connectors
@@ -389,6 +428,21 @@ export interface paths {
   "/api/v1/members/{member_id}": {
     /** Get Member */
     get: operations["get_member"];
+  };
+  "/api/v1/members/{member_id}/google-identity": {
+    /**
+     * Set Member Google Identity
+     * @description Spec 057 §2: gán email Google cho một người của org (`role.manage` trên org). Lần đăng nhập đầu bằng email đó lưu
+     * `sub` của Google; đổi email → bỏ `sub` cũ và thu hồi phiên Google đang mở. Email đang thuộc người khác → 409
+     * `google_email_taken`; agent/người không thuộc org → 404. Audit `identity.google_linked`.
+     */
+    put: operations["set_member_google_identity"];
+    /**
+     * Delete Member Google Identity
+     * @description Spec 057 §2: gỡ liên kết Google của một người (`role.manage`); phiên Google đang mở của người đó bị thu hồi.
+     * Chưa liên kết → trả như cũ. Audit `identity.google_unlinked`.
+     */
+    delete: operations["delete_member_google_identity"];
   };
   "/api/v1/messages/{message_id}/share": {
     /**
@@ -1692,6 +1746,35 @@ export interface components {
       version: number;
     };
     /**
+     * AuthConfigView
+     * @description Công khai: web dùng để hiện nút "Đăng nhập bằng Google" và bộ chọn người mẫu.
+     */
+    AuthConfigView: {
+      /** Dev Identity Enabled */
+      dev_identity_enabled: boolean;
+      /** Google Enabled */
+      google_enabled: boolean;
+    };
+    /**
+     * AuthMeView
+     * @description Danh tính đã xác minh của request. `auth_method`: `google` (cookie phiên) hoặc `dev` (người mẫu, banner Q1).
+     */
+    AuthMeView: {
+      /**
+       * Auth Method
+       * @enum {string}
+       */
+      auth_method: "google" | "dev";
+      /** Display Name */
+      display_name: string;
+      /** Google Email */
+      google_email?: string | null;
+      /** Org Id */
+      org_id: string;
+      /** Principal Id */
+      principal_id: string;
+    };
+    /**
      * AutoApprovalNoteView
      * @description Mục "Đã tự duyệt" (Spec 054 §7, ADR 014): bộ duyệt tự động đã duyệt effect thay requester; không có nút hủy.
      */
@@ -2840,6 +2923,45 @@ export interface components {
        */
       linked_at: string;
     };
+    /**
+     * LogoutReceipt
+     * @description `signed_out` = có phiên Google bị thu hồi; cookie luôn bị xóa.
+     */
+    LogoutReceipt: {
+      /** Signed Out */
+      signed_out: boolean;
+    };
+    /**
+     * MeetingEffectView
+     * @description Phần hiển thị thẻ duyệt sự kiện (Spec 057 §5).
+     */
+    MeetingEffectView: {
+      /**
+       * Add Meet Link
+       * @default true
+       */
+      add_meet_link?: boolean;
+      /**
+       * Invitees
+       * @default []
+       */
+      invitees?: components["schemas"]["MeetingInviteeView"][];
+      /** Timezone */
+      timezone?: string | null;
+    };
+    /**
+     * MeetingInviteeView
+     * @description Một người được mời: email trong đối số tool; `principal_id`/`display_name` = người trong org có email Google đó
+     * (None khi email không thuộc ai — effect sẽ bị chặn `attendee_not_in_org`).
+     */
+    MeetingInviteeView: {
+      /** Display Name */
+      display_name?: string | null;
+      /** Email */
+      email: string;
+      /** Principal Id */
+      principal_id?: string | null;
+    };
     /** MemberPage */
     MemberPage: {
       /** Items */
@@ -2860,6 +2982,13 @@ export interface components {
       availability: "available" | "unavailable";
       /** Display Name */
       display_name: string;
+      /** Google Email */
+      google_email?: string | null;
+      /**
+       * Google Linked
+       * @default false
+       */
+      google_linked?: boolean;
       /**
        * Kind
        * @enum {string}
@@ -4273,6 +4402,15 @@ export interface components {
       expected_template_version: number;
     };
     /**
+     * SetGoogleIdentityCommand
+     * @description PUT `/members/{id}/google-identity` (`role.manage`): email Google của người này; đổi email → bỏ `sub` đã lưu
+     * (người đó đăng nhập lại bằng tài khoản mới).
+     */
+    SetGoogleIdentityCommand: {
+      /** Email */
+      email: string;
+    };
+    /**
      * SharePointLocator
      * @description Spec 006 §2: locator SharePoint gồm site_id, drive_id, item_id.
      */
@@ -4641,6 +4779,7 @@ export interface components {
       input_schema: {
         [key: string]: unknown;
       };
+      meeting?: components["schemas"]["MeetingEffectView"] | null;
       preview?: components["schemas"]["ToolWritePreviewView"] | null;
       /** Remote Tool */
       remote_tool: string;
@@ -4835,6 +4974,7 @@ export interface components {
     /**
      * UpdateUserPreferencesCommand
      * @description PUT: đặt chế độ duyệt của chính mình; lệch `expected_version` → 409. Áp cho request kế tiếp.
+     * `calendar_freebusy_shared` (Spec 057 Q14, tùy chọn): bật/tắt cho đồng nghiệp xem lúc rảnh/bận; không gửi = giữ.
      */
     UpdateUserPreferencesCommand: {
       /**
@@ -4842,6 +4982,8 @@ export interface components {
        * @enum {string}
        */
       approval_mode: "auto" | "plan_first";
+      /** Calendar Freebusy Shared */
+      calendar_freebusy_shared?: boolean | null;
       /** Expected Version */
       expected_version: number;
     };
@@ -4857,6 +4999,11 @@ export interface components {
        * @enum {string}
        */
       approval_mode: "auto" | "plan_first";
+      /**
+       * Calendar Freebusy Shared
+       * @default true
+       */
+      calendar_freebusy_shared?: boolean;
       /**
        * Effective Approval Mode
        * @enum {string}
@@ -6618,6 +6765,183 @@ export interface operations {
     };
   };
   /**
+   * Get Auth Config
+   * @description Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không.
+   */
+  get_auth_config: {
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AuthConfigView"];
+        };
+      };
+    };
+  };
+  /**
+   * Finish Google Signin
+   * @description Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên
+   * cookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →
+   * `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.
+   */
+  finish_google_signin: {
+    parameters: {
+      query?: {
+        state?: string | null;
+        code?: string | null;
+        error?: string | null;
+      };
+    };
+    responses: {
+      /** @description Chuyển trình duyệt (Location). */
+      302: {
+        content: never;
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Start Google Signin
+   * @description Công khai: chuyển tới trang đăng nhập Google (Authorization Code + PKCE S256, `state` + `nonce` một lần, TTL 10
+   * phút, `prompt=select_account`, chỉ `openid email profile`). `next`: đường dẫn tương đối của web để quay về.
+   */
+  start_google_signin: {
+    parameters: {
+      query?: {
+        next?: string | null;
+      };
+    };
+    responses: {
+      /** @description Chuyển trình duyệt (Location). */
+      302: {
+        content: never;
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Logout
+   * @description Đăng xuất: thu hồi phiên của cookie `cai_session` (audit `auth.signed_out`) và xóa cookie; web về trang đăng
+   * nhập. Không có phiên hợp lệ → vẫn 200, `signed_out: false`.
+   */
+  logout: {
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["LogoutReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Auth Me
+   * @description Danh tính đã xác minh của request (phiên Google hoặc người mẫu): principal, org, tên hiển thị, cách đăng nhập.
+   */
+  get_auth_me: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AuthMeView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * List Connectors
    * @description Danh mục connector của deployment kèm trạng thái cho org: đã bật chưa, tool nào, truy cập được không.
    *
@@ -8178,6 +8502,132 @@ export interface operations {
       };
       /** @description Not Found */
       404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Set Member Google Identity
+   * @description Spec 057 §2: gán email Google cho một người của org (`role.manage` trên org). Lần đăng nhập đầu bằng email đó lưu
+   * `sub` của Google; đổi email → bỏ `sub` cũ và thu hồi phiên Google đang mở. Email đang thuộc người khác → 409
+   * `google_email_taken`; agent/người không thuộc org → 404. Audit `identity.google_linked`.
+   */
+  set_member_google_identity: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        member_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetGoogleIdentityCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MemberView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Delete Member Google Identity
+   * @description Spec 057 §2: gỡ liên kết Google của một người (`role.manage`); phiên Google đang mở của người đó bị thu hồi.
+   * Chưa liên kết → trả như cũ. Audit `identity.google_unlinked`.
+   */
+  delete_member_google_identity: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        member_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MemberView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

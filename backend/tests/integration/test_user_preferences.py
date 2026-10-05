@@ -62,7 +62,8 @@ def test_default_auto_saved_per_user_with_version_idempotency_and_audit(prefs, e
     first = client.get(URL, headers=headers(MANAGER))
     assert first.status_code == 200, first.text
     assert first.json() == {"approval_mode": "auto", "effective_approval_mode": "auto",
-                            "org_auto_mode_disabled": False, "version": 0, "updated_at": None}
+                            "org_auto_mode_disabled": False, "calendar_freebusy_shared": True, "version": 0,
+                            "updated_at": None}
 
     saved = put(client, headers, "plan_first", 0, key="pref-1")
     assert saved.status_code == 200, saved.text

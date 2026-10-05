@@ -4,6 +4,7 @@ Model chỉ kiểm hình dạng từng phần tử; kiểm tham chiếu chéo, v
 full_context và secret nằm ở `template.validate` để lỗi chỉ đúng file + trường.
 """
 
+import re
 from typing import Annotated, Any, Literal, get_args
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -39,6 +40,8 @@ TOOL_STATUSES: dict[str, frozenset[str]] = {
     "read_file": frozenset({"ok", "error"}),
     # F16: kết quả lệnh memory (denied không bao giờ vào context).
     "memory": frozenset({"ok", "error"}),
+    # Spec 057: kết quả tìm giờ họp.
+    "find_meeting_time": frozenset({"ok", "error"}),
 }
 # Tool ID platform dành riêng, Template không khai được (Spec 026: kết quả "file đính kèm" trong context).
 RESERVED_TOOL_IDS = frozenset({"attachment"})
@@ -293,7 +296,10 @@ class ToolSourceDisplay(_Model):
 
 
 # Built-in có cách hiện nguồn cố định (sandbox = phép tính, corpus = tài liệu, file đính kèm, memory): không khai `source`.
-_FIXED_SOURCE_TOOLS = frozenset({"retrieve_evidence", "code_sandbox", "read_file", "memory"})
+_FIXED_SOURCE_TOOLS = frozenset({"retrieve_evidence", "code_sandbox", "read_file", "memory", "find_meeting_time"})
+# Spec 057 §4: `find_meeting_time` khai đúng một tham số — mục danh mục connector `user_oauth` (tài khoản Google cá nhân)
+# mà platform hỏi khối bận (`directory:<connector_id>`).
+MEETING_CONNECTOR_PARAM = "calendar_connector"
 
 
 class ToolBinding(_Model):
@@ -330,6 +336,12 @@ class ToolBinding(_Model):
             raise ValueError("read_file đọc file đính kèm hội thoại của platform, không khai connector/params")
         if self.tool_id == "memory" and (self.connector is not None or self.params):
             raise ValueError("memory là kho của platform theo (org, agent), không khai connector/params")
+        if self.tool_id == "find_meeting_time":
+            ref = self.params.get(MEETING_CONNECTOR_PARAM)
+            if (self.connector is not None or set(self.params) != {MEETING_CONNECTOR_PARAM}
+                    or not isinstance(ref, str) or not re.match(r"^directory:[a-z][a-z0-9-]{0,62}$", ref)):
+                raise ValueError("find_meeting_time là tool của platform: không khai connector, params chỉ có "
+                                 f"{MEETING_CONNECTOR_PARAM}: directory:<connector_id> (mục user_oauth của danh mục)")
         if self.tool_id in RESERVED_TOOL_IDS:
             raise ValueError(f"tool_id '{self.tool_id}' là tên dành riêng của platform")
         if self.tool_id == "read_metrics" and not self.connector:
@@ -460,6 +472,11 @@ class Effect(_Model):
 
     `always_ask_human` (Spec 054 §7, ADR 014 §6): effect luôn cần người duyệt — không bao giờ để bộ duyệt tự động quyết
     định, ở mọi chế độ. Mặc định `false` và không ghi khi `false` (digest Template cũ không đổi).
+
+    `attendee_field` (Spec 057 §5, chỉ `kind: tool`): tên đối số của tool chứa danh sách email người được mời (chuỗi JSON
+    mảng email, như `attendees` của tool Calendar). Platform kiểm mọi email đó là email Google đã liên kết của người
+    trong org (Q12) khi đề xuất và ngay trước khi gọi tool (`attendee_not_in_org`); thẻ duyệt hiện tên người được mời.
+    Không khai thì không ghi (digest Template cũ không đổi).
     """
 
     effect_type: EffectType
@@ -470,6 +487,7 @@ class Effect(_Model):
     always_ask_human: bool = False
     description: str = ""
     payload_schema: dict[str, Any] | None = None
+    attendee_field: Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")] | None = None
 
     @field_validator("payload_schema")
     @classmethod
@@ -492,6 +510,8 @@ class Effect(_Model):
         if self.kind == "task":
             if self.tool is not None:
                 raise ValueError("tool chỉ dùng với kind: tool")
+            if self.attendee_field is not None:
+                raise ValueError("attendee_field chỉ dùng với kind: tool")
             if self.recipient_role is None or self.payload_schema is None:
                 raise ValueError("effect kind: task cần recipient_role và payload_schema")
         else:
@@ -507,6 +527,8 @@ class Effect(_Model):
         value = handler(self)
         if not self.always_ask_human:
             value.pop("always_ask_human", None)  # Spec 054: không khai thì không ghi (digest Template cũ không đổi)
+        if self.attendee_field is None:
+            value.pop("attendee_field", None)  # Spec 057: như trên
         # Effect task giữ đúng hình dạng cũ (nội dung/digest Template không đổi); effect tool không có field task.
         if self.kind == "task":
             value.pop("kind", None)

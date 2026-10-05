@@ -3,9 +3,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { NavPage, PersonaId } from './types/cai-workspace';
+import { NavPage, Persona, PersonaId } from './types/cai-workspace';
 import {
   ApiError,
+  getAuthMe,
+  logoutSession,
+  setSessionAuth,
+  type AuthMeView,
+  type AuthMethod,
   NotificationView,
   POLL_INTERVAL_MS,
   TaskView,
@@ -21,7 +26,7 @@ import {
   type RoomView,
 } from './api/client';
 import { roomConversation } from './components/workspace/RoomParts';
-import { DEV_PERSONAS } from './api/identities';
+import { DEV_PERSONAS, sessionPersona } from './api/identities';
 import { DirectoryContext, defaultTargetAgent, readLastTargetAgent, useDirectoryResource } from './api/useDirectory';
 import { PinnedAgentsContext, usePinnedAgentsState } from './api/usePinnedAgents';
 import { ApprovalModeContext, useApprovalModeState } from './api/useApprovalMode';
@@ -121,25 +126,59 @@ export default function App() {
 
 function AppRoutes() {
   const location = useLocation();
-  // Phiên đăng nhập demo; null nghĩa là chưa đăng nhập. SSO thật chưa có.
+  // Phiên người mẫu (dev identity, sessionStorage); null nghĩa là chưa chọn người mẫu.
   const [session, setSession] = useState<PersonaId | null>(() => loadSession());
+  // Spec 057: phiên Google theo cookie httpOnly — chỉ biết qua `GET /auth/me`. Có phiên Google thì nó thắng người mẫu
+  // (backend cũng vậy: cookie thắng X-Dev-User). Chưa hỏi xong thì chưa dựng route để không nháy sang người mẫu.
+  const [google, setGoogle] = useState<AuthMeView | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   // Vừa đăng xuất thì về /login trơn, không giữ trang cũ làm `next` cho người đăng nhập sau.
   const [loggedOut, setLoggedOut] = useState(false);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    getAuthMe(controller.signal)
+      .then((me) => {
+        if (me.auth_method === 'google' && me.principal_id) {
+          setSessionAuth('google');
+          setGoogle(me);
+        } else {
+          setSessionAuth('dev');
+        }
+      })
+      // 401/404 (chưa có phiên, backend cũ chưa có route) hay lỗi mạng: dùng luồng người mẫu như trước.
+      .catch(() => { if (!controller.signal.aborted) setSessionAuth('dev'); })
+      .finally(() => { if (!controller.signal.aborted) setAuthChecked(true); });
+    return () => controller.abort();
+  }, []);
+
   // Dùng chung cho đăng nhập và cho việc đổi danh tính trong Sidebar, để phiên không lệch devUser.
   const handleSelectUser = useCallback((principalId: PersonaId) => {
+    if (google) return; // Phiên Google: không đổi người bằng bộ chọn (cookie thắng header ở backend).
     saveSession(principalId);
     setLoggedOut(false);
     setSession(principalId);
-  }, []);
+  }, [google]);
 
-  const handleLogout = useCallback(() => {
+  const handleLogout = useCallback(async () => {
+    if (google) {
+      // Thu hồi phiên ở server rồi mới về /login; lỗi (mạng, phiên đã hết hạn) vẫn đăng xuất phía client.
+      try { await logoutSession(); } catch { /* bỏ qua */ }
+      setSessionAuth('dev');
+      setGoogle(null);
+    }
     clearSession();
     clearApiResourceCache();
     setLoggedOut(true);
     setSession(null);
     // Cố ý không đụng data-theme: màn đăng nhập giữ nguyên theme đang dùng.
-  }, []);
+  }, [google]);
+
+  if (!authChecked) return null;
+
+  const principal = google?.principal_id ?? session;
+  const authMethod: AuthMethod = google ? 'google' : 'dev';
+  const persona = google ? sessionPersona(google) : principal ? DEV_PERSONAS[principal] : undefined;
 
   // Điều hướng suy từ state (không gọi navigate trong handler): React Router 7 chạy navigate trong
   // transition nên có thể commit lệch với setSession.
@@ -147,20 +186,22 @@ function AppRoutes() {
     <Routes>
       <Route
         path={LOGIN_PATH}
-        element={session === null
-          ? <LoginView onSuccess={handleSelectUser} />
+        element={principal === null
+          ? <LoginView onSuccess={handleSelectUser} next={safeNextPath(location.search)} />
           : <Navigate to={safeNextPath(location.search)} replace />}
       />
       <Route
         path="*"
-        element={session === null
+        element={principal === null || !persona
           ? <RedirectToLogin keepNext={!loggedOut} />
           : (
             <WorkspaceApp
-              key={session}
-              devUser={session}
+              key={`${authMethod}:${principal}`}
+              devUser={principal}
+              persona={persona}
+              authMethod={authMethod}
               setDevUser={handleSelectUser}
-              onLogout={handleLogout}
+              onLogout={() => void handleLogout()}
             />
           )}
       />
@@ -170,10 +211,15 @@ function AppRoutes() {
 
 function WorkspaceApp({
   devUser,
+  persona,
+  authMethod,
   setDevUser,
   onLogout,
 }: {
+  /** Principal id của người đang dùng (người mẫu hoặc phiên Google); client chỉ gửi X-Dev-User với người mẫu. */
   devUser: PersonaId;
+  persona: Persona;
+  authMethod: AuthMethod;
   setDevUser: (user: PersonaId) => void;
   onLogout: () => void;
 }) {
@@ -243,7 +289,9 @@ function WorkspaceApp({
     return () => clearTimeout(timer);
   }, [wantInspectorOpen]);
 
-  const currentPersona = DEV_PERSONAS[devUser];
+  const currentPersona = persona;
+  // Phiên Google: bộ chọn ở sidebar chỉ có chính mình (không đổi người được); người mẫu: cả danh sách như trước.
+  const personas = authMethod === 'google' ? { [persona.id]: persona } : DEV_PERSONAS;
   const directory = useDirectoryResource(devUser);
   // Agent ghim (Spec 040): một trạng thái chung cho sidebar và màn hội thoại mới.
   const pinnedAgents = usePinnedAgentsState(devUser);
@@ -536,7 +584,7 @@ function WorkspaceApp({
         currentPersona={currentPersona}
         onSelectPersona={setDevUser}
         onLogout={onLogout}
-        personas={DEV_PERSONAS}
+        personas={personas}
         pendingTaskCount={pendingTaskCount}
         agents={directory.agents}
         activeConversationId={conversation?.conversation_id ?? null}
@@ -567,6 +615,13 @@ function WorkspaceApp({
           currentPage={currentPage}
           title={currentRoom ? `# ${currentRoom.name}` : undefined}
           slotRef={setTopbarSlot}
+          notice={authMethod === 'dev' ? (
+            // Spec 057 Q1: đang dùng người mẫu (dev identity), không phải tài khoản Google đã đăng nhập.
+            <span role="note" data-testid="sample-account-banner" title={t('auth.sampleBanner')}
+              className="badge amber max-w-[34vw] truncate">
+              {t('auth.sampleBanner')}
+            </span>
+          ) : undefined}
           theme={theme}
           onToggleTheme={toggleTheme}
           onToggleSidebar={() => setIsMobileSidebarOpen((value) => !value)}

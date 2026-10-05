@@ -10,6 +10,8 @@ Chỉ đưa vào context:
 - người agent được giao việc trực tiếp (human task, Spec 009 §3): member khả dụng giữ role mà
   interaction rule `agent:<agent> → role:<role>` cho phép (relation `task_candidate`). Server vẫn
   kiểm lại rule, chuỗi requester và quyền lúc ghi assignment.
+- Spec 057 §4: agent bind `find_meeting_time` thấy thêm người trong org mời họp được (người có email Google đã liên kết,
+  relation `invitee`) để chọn `attendee_ids`; chỉ trường danh bạ, không email/lịch. Tool kiểm lại lúc gọi.
 
 Giới hạn requester ∩ agent: trường danh bạ (tên, vị trí, trách nhiệm, role, tuyến báo cáo, khả
 dụng) mọi member của org đọc được nên cả requester lẫn agent đều thấy. Instructions/model/tools
@@ -19,7 +21,9 @@ context của agent. Profile đọc theo Template version run đã pin, không t
 
 from sqlalchemy import Engine, select
 
+from agents.catalog import effective_tools
 from harness.runtime.effects import EffectCatalogPort
+from persistence.google_identities import invitees
 from harness.runtime.types import EffectOption, MemberCard, ModelContext
 from persistence.schema import runs
 from template.effects import resolve_candidates, template_version
@@ -50,6 +54,10 @@ class MemberContextModel:
                 relations.setdefault(delegate, []).append("delegate")
             for member in _room_members(conn, pin.org_id, run.conversation_id, run.initiator_id):
                 relations.setdefault(member, []).append("room_member")
+            if "find_meeting_time" in effective_tools(self._registry.get(context.agent_id)):
+                for invitee in sorted(item.principal_id for item in invitees(conn, pin.org_id).values()):
+                    if invitee != run.initiator_id:
+                        relations.setdefault(invitee, []).append("invitee")
             entries = load_directory_entries(conn, pin.org_id, pin.version, set(relations))
             task_cards = self._task_candidates(conn, pin, context.agent_id)
             view = self._effect_catalog.view(context.run_id, context.agent_id) if self._effect_catalog else None

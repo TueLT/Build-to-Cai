@@ -1,14 +1,163 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { getCurrentTemplate, listMembers, type MemberView, type TemplateSummaryView } from '../../api/client';
+import {
+  ApiError,
+  deleteMemberGoogleIdentity,
+  getAdminRoles,
+  getCurrentTemplate,
+  listMembers,
+  setMemberGoogleIdentity,
+  type MemberView,
+  type TemplateSummaryView,
+} from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { useDirectory } from '../../api/useDirectory';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
+import { Modal } from '../common/Modal';
 import { TabPanel } from '../common/TabPanel';
+import { inputClass } from './AgentFormParts';
 import { HierarchyTree, type HierarchyNode } from './HierarchyTree';
 import { RefName } from './identityDisplay';
 import { TemplateCatalog } from './TemplateCatalog';
+
+/**
+ * Ai được sửa liên kết tài khoản Google (Spec 057 Q3/Q10: `role.manage` trên org). Dò như tab Role config: hỏi
+ * `GET /admin/roles` và đọc `can_manage`; 403 (không có `admin.view`) hay lỗi khác = chỉ xem.
+ */
+function useRoleManageAccess(devUser: string): boolean {
+  const probe = useApiResource((signal) => getAdminRoles({ devUser, signal }).then((view) => view.can_manage),
+    [devUser], undefined, `role-manage:${devUser}`);
+  return probe.data === true;
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Lỗi sửa/gỡ liên kết ở dạng người dùng hiểu (409 trùng email, 403 thiếu quyền, 422 email sai); còn lại banner chung. */
+function GoogleIdentityError({ error }: { error: ApiError }) {
+  const { t } = useTranslation();
+  const known = error.kind === 'conflict' ? 'conflict' : error.kind === 'forbidden' ? 'forbidden'
+    : error.kind === 'validation' ? 'invalid' : null;
+  if (!known) return <ApiErrorBanner error={error} />;
+  return <p role="alert" className="mt-2 text-xs text-[var(--red)]">{t(`members.google.errors.${known}`)}</p>;
+}
+
+/** Ô "Tài khoản Google": email + trạng thái; người có `role.manage` thấy nút sửa/gỡ. */
+function GoogleIdentityCell({ member, canManage, onEdit, onUnlink }: {
+  member: MemberView; canManage: boolean; onEdit: () => void; onUnlink: () => void;
+}) {
+  const { t } = useTranslation();
+  if (member.kind !== 'user') return <span className="text-[var(--muted-foreground)]">—</span>;
+  const email = member.google_email ?? null;
+  const action = 'text-[11px] text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-2 hover:text-[var(--foreground)]';
+  return (
+    <div className="space-y-1" onClick={(event) => event.stopPropagation()}>
+      {email ? (
+        <>
+          <div className="break-all">{email}</div>
+          <span className={`badge ${member.google_linked ? 'green' : 'amber'}`}>
+            {t(member.google_linked ? 'members.google.linked' : 'members.google.neverSignedIn')}
+          </span>
+        </>
+      ) : <span className="text-[var(--muted-foreground)]">—</span>}
+      {canManage && (
+        <div className="flex flex-wrap gap-x-3">
+          <button type="button" className={action} onClick={onEdit}
+            aria-label={t(email ? 'members.google.editLabel' : 'members.google.addLabel', { name: member.display_name })}>
+            {t(email ? 'members.google.edit' : 'members.google.add')}
+          </button>
+          {email && (
+            <button type="button" className={action} onClick={onUnlink}
+              aria-label={t('members.google.unlinkLabel', { name: member.display_name })}>
+              {t('members.google.unlink')}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GoogleIdentityEditDialog({ devUser, member, onClose, onSaved }: {
+  devUser: string; member: MemberView; onClose: () => void; onSaved: () => void;
+}) {
+  const { t } = useTranslation();
+  const inputId = useId();
+  const [email, setEmail] = useState(member.google_email ?? '');
+  const [invalid, setInvalid] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const save = async () => {
+    const value = email.trim();
+    if (!EMAIL_PATTERN.test(value)) { setInvalid(true); return; }
+    setInvalid(false);
+    setBusy(true);
+    setError(null);
+    try {
+      await setMemberGoogleIdentity(member.member_id, { email: value }, { devUser });
+      onSaved();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal isOpen onClose={onClose} size="sm" title={t('members.google.editTitle', { name: member.display_name })}
+      footer={(
+        <>
+          <button type="button" className="btn" onClick={onClose}>{t('members.google.cancel')}</button>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>
+            {t('members.google.save')}
+          </button>
+        </>
+      )}>
+      <form className="space-y-2 text-sm" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        <label htmlFor={inputId} className="block text-xs font-medium">{t('members.google.emailLabel')}</label>
+        <input id={inputId} type="email" autoComplete="off" className={inputClass} value={email}
+          aria-invalid={invalid || undefined} placeholder="name@example.test"
+          onChange={(event) => { setEmail(event.target.value); setInvalid(false); }} />
+        <p className="text-xs text-[var(--muted-foreground)]">{t('members.google.editHelp')}</p>
+        {invalid && <p role="alert" className="text-xs text-[var(--red)]">{t('members.google.errors.invalid')}</p>}
+      </form>
+      {error && <GoogleIdentityError error={error} />}
+    </Modal>
+  );
+}
+
+function GoogleIdentityUnlinkDialog({ devUser, member, onClose, onDone }: {
+  devUser: string; member: MemberView; onClose: () => void; onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const confirm = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteMemberGoogleIdentity(member.member_id, { devUser });
+      onDone();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal isOpen onClose={onClose} size="sm" title={t('members.google.unlinkTitle', { name: member.display_name })}
+      footer={(
+        <>
+          <button type="button" className="btn" onClick={onClose}>{t('members.google.cancel')}</button>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void confirm()}>
+            {t('members.google.confirmUnlink')}
+          </button>
+        </>
+      )}>
+      <p className="text-sm">{t('members.google.unlinkBody', { email: member.google_email ?? '—', name: member.display_name })}</p>
+      {error && <GoogleIdentityError error={error} />}
+    </Modal>
+  );
+}
 
 type Tab = 'directory' | 'chart' | 'template';
 type KindFilter = 'all' | MemberView['kind'];
@@ -38,7 +187,10 @@ export function orgChartNodes(members: MemberView[], labels: { user: string; age
 
 function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersViewProps) {
   const { t } = useTranslation();
-  const { members: all } = useDirectory();
+  const { members: all, reload: reloadDirectory } = useDirectory();
+  const canManageGoogle = useRoleManageAccess(devUser);
+  const [editing, setEditing] = useState<MemberView | null>(null);
+  const [unlinking, setUnlinking] = useState<MemberView | null>(null);
   const [kind, setKind] = useState<KindFilter>('all');
   const [role, setRole] = useState('all');
   // Lọc kind/role do API làm (GET /members?kind=&role=).
@@ -55,7 +207,13 @@ function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersView
   const roleOptions: DropdownOption<string>[] = [{ value: 'all', label: t('members.allRoles') },
     ...roles.map((item) => ({ value: item, label: item }))];
   const items = page.data?.items ?? [];
-  const th = 'text-left font-semibold text-[11px] uppercase tracking-wider text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
+  const identityChanged = () => {
+    setEditing(null);
+    setUnlinking(null);
+    page.reload();
+    reloadDirectory();
+  };
+  const th ='text-left font-semibold text-[11px] uppercase tracking-wider text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
 
   return (
     <div className="space-y-3">
@@ -76,6 +234,7 @@ function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersView
                   <th className={th}>{t('members.columns.position')}</th>
                   <th className={th}>{t('members.columns.roles')}</th>
                   <th className={th}>{t('members.columns.reportsTo')}</th>
+                  <th className={th}>{t('members.columns.google')}</th>
                   <th className={`${th} pr-4`}>{t('members.columns.availability')}</th>
                 </tr>
               </thead>
@@ -98,6 +257,10 @@ function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersView
                     <td className="py-2.5 px-3">{member.position}</td>
                     <td className="py-2.5 px-3"><span className="flex flex-wrap gap-1">{member.role_ids.map((item) => <span key={item} className="badge mono">{item}</span>)}</span></td>
                     <td className="py-2.5 px-3 max-w-[180px]">{member.reports_to ? <RefName refId={member.reports_to} /> : t('common.none')}</td>
+                    <td className="py-2.5 px-3 max-w-[220px]" data-testid="google-identity">
+                      <GoogleIdentityCell member={member} canManage={canManageGoogle}
+                        onEdit={() => setEditing(member)} onUnlink={() => setUnlinking(member)} />
+                    </td>
                     <td className="py-2.5 pl-3 pr-4">
                       <span className={`badge ${member.availability === 'available' ? 'green' : ''}`}>
                         {t(member.availability === 'available' ? 'common.available' : 'common.unavailable')}
@@ -110,6 +273,12 @@ function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersView
           </div>
           {items.length === 0 && <p className="p-6 text-center text-xs text-[var(--muted-foreground)]">{t('members.empty')}</p>}
         </div>
+      )}
+      {editing && (
+        <GoogleIdentityEditDialog devUser={devUser} member={editing} onClose={() => setEditing(null)} onSaved={identityChanged} />
+      )}
+      {unlinking && (
+        <GoogleIdentityUnlinkDialog devUser={devUser} member={unlinking} onClose={() => setUnlinking(null)} onDone={identityChanged} />
       )}
     </div>
   );

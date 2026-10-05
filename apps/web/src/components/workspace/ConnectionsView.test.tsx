@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 import { ConnectionsView, useConnectionsAccess } from './ConnectionsView';
+import { ApprovalModeContext, useApprovalModeState } from '../../api/useApprovalMode';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 
 /** Dữ liệu tổng hợp theo contract `/api/v1/connectors` (Spec 016); không phải dữ liệu thật. */
@@ -465,3 +467,41 @@ function unmountAll() {
   // RTL tự dọn giữa các test; helper giữ ý đồ rõ ràng khi test dừng ngay sau một render.
   document.body.textContent = '';
 }
+
+/** Spec 057 Q14: công tắc rảnh/bận trong "Tài khoản Google của bạn", lưu vào preference dùng chung với chế độ duyệt. */
+function WithPreferences({ children }: { children: ReactNode }) {
+  const state = useApprovalModeState(ADMIN);
+  return <ApprovalModeContext.Provider value={state}>{children}</ApprovalModeContext.Provider>;
+}
+
+describe('ConnectionsView — cho đồng nghiệp xem lúc rảnh/bận (Spec 057 Q14)', () => {
+  it('mặc định bật; tắt thì PUT /me/preferences với calendar_freebusy_shared=false (giữ approval_mode)', async () => {
+    const prefs = { approval_mode: 'plan_first', effective_approval_mode: 'plan_first', org_auto_mode_disabled: false,
+      version: 2, calendar_freebusy_shared: true };
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/me/preferences')) {
+        return init?.method === 'PUT'
+          ? jsonResponse({ ...prefs, ...JSON.parse(String(init.body)), version: 3 }) : jsonResponse(prefs);
+      }
+      return handler(url, init);
+    });
+    render(<WithPreferences><ConnectionsView devUser={ADMIN} /></WithPreferences>);
+    const toggle = await screen.findByRole('switch', { name: 'Cho đồng nghiệp xem lúc rảnh/bận' });
+    await waitFor(() => expect(toggle).toBeChecked());
+    expect(screen.getByText('Chỉ chia sẻ khung giờ bận để đặt lịch họp, không chia sẻ tên hay nội dung cuộc họp.'))
+      .toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(stub.calls.some((call) => call.method === 'PUT')).toBe(true));
+    expect(stub.calls.find((call) => call.method === 'PUT')?.body).toEqual({
+      approval_mode: 'plan_first', calendar_freebusy_shared: false, expected_version: 2 });
+    await waitFor(() => expect(toggle).not.toBeChecked());
+  });
+
+  it('server chưa trả field (backend cũ): hiện bật theo mặc định', async () => {
+    stubFetch((url, init) => url.endsWith('/api/v1/me/preferences')
+      ? jsonResponse({ approval_mode: 'auto', effective_approval_mode: 'auto', version: 0 }) : handler(url, init));
+    render(<WithPreferences><ConnectionsView devUser={ADMIN} /></WithPreferences>);
+    expect(await screen.findByRole('switch', { name: 'Cho đồng nghiệp xem lúc rảnh/bận' })).toBeChecked();
+  });
+});

@@ -194,6 +194,8 @@ def tool_args_preview(outcome: dict[str, Any]) -> tuple[str, str]:
         args: Any = outcome.get("metric_query") or {}
     elif tool == "read_file":
         args = outcome.get("file_query") or {}
+    elif tool == "find_meeting_time":
+        args = outcome.get("meeting_query") or {}
     else:
         query = outcome.get("knowledge_query") or {}
         args = {key: query[key] for key in ("query", "corpus_refs", "section_refs") if query.get(key)}

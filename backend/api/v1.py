@@ -42,6 +42,7 @@ from task_services.user_preferences import UserPreferenceServices
 from task_services.agent_activity import AgentActivityServices
 from task_services.human_tasks import HumanTaskServices
 from task_services.members import MemberServices
+from task_services.google_identity import GoogleIdentityServices
 from task_services.debates import DebateServices
 from task_services.plans import PlanServices
 from task_services.sandbox import SandboxServices
@@ -112,6 +113,7 @@ from api.schemas.views import (
     RequestPage,
     RequestView,
     RunView,
+    SetGoogleIdentityCommand,
     TaskPage,
     TaskResultReceipt,
     TaskView,
@@ -753,6 +755,28 @@ def get_member(member_id: OpaqueId, caller: Caller, services: Services) -> Membe
     return MemberView.model_validate(MemberServices(services).get(caller, member_id))
 
 
+_IDENTITY_ERRORS: dict[int | str, dict[str, Any]] = {**_MUTATION_ERRORS, 422: _ERROR}
+
+
+@router.put("/members/{member_id}/google-identity", response_model=MemberView, responses=_IDENTITY_ERRORS,
+            tags=["members"])
+def set_member_google_identity(member_id: OpaqueId, body: SetGoogleIdentityCommand, idempotency_key: IdempotencyKey,
+                               caller: Caller, services: Services) -> MemberView:
+    """Spec 057 §2: gán email Google cho một người của org (`role.manage` trên org). Lần đăng nhập đầu bằng email đó lưu
+    `sub` của Google; đổi email → bỏ `sub` cũ và thu hồi phiên Google đang mở. Email đang thuộc người khác → 409
+    `google_email_taken`; agent/người không thuộc org → 404. Audit `identity.google_linked`."""
+    return MemberView.model_validate(GoogleIdentityServices(services).link(caller, member_id, body.email))
+
+
+@router.delete("/members/{member_id}/google-identity", response_model=MemberView, responses=_MUTATION_ERRORS,
+               tags=["members"])
+def delete_member_google_identity(member_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller,
+                                  services: Services) -> MemberView:
+    """Spec 057 §2: gỡ liên kết Google của một người (`role.manage`); phiên Google đang mở của người đó bị thu hồi.
+    Chưa liên kết → trả như cũ. Audit `identity.google_unlinked`."""
+    return MemberView.model_validate(GoogleIdentityServices(services).unlink(caller, member_id))
+
+
 @router.get("/templates/current", response_model=TemplateSummaryView, responses=_READ_ERRORS, tags=["templates"])
 def get_current_template(caller: Caller, services: Services) -> TemplateSummaryView:
     """Tóm tắt Template version hiện hành của org viewer, lọc theo quyền."""
@@ -972,7 +996,7 @@ def update_user_preferences(body: UpdateUserPreferencesCommand, idempotency_key:
     Áp cho request kế tiếp; request đang chạy giữ chế độ đã pin."""
     return UserPreferencesView.model_validate(UserPreferenceServices(services).save(
         caller, approval_mode=body.approval_mode, expected_version=body.expected_version,
-        idempotency_key=idempotency_key))
+        idempotency_key=idempotency_key, calendar_freebusy_shared=body.calendar_freebusy_shared))
 
 
 # --- Agent configuration (Spec 007) ---

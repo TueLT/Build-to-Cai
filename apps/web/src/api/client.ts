@@ -6,8 +6,10 @@
  *   ở 6.7.6: nhánh 7.x khai peer `typescript@^5.x` trong khi repo đã pin `typescript@7.0.2` nên
  *   `npm ci` sẽ fail; đổi lên 7.x khi peer range hỗ trợ TypeScript 7.
  * - Mọi mutation tự gắn `Idempotency-Key` (UUID mới mỗi lần gọi) theo Spec 004 §1.
- * - Danh tính tạm cho local đi qua header `X-Dev-User` (SSO còn chờ T05); caller phải truyền
- *   `devUser` rõ ràng để không có state ẩn khi đổi persona.
+ * - Danh tính: phiên Google (Spec 057) đi bằng cookie httpOnly `cai_session` cùng origin (qua proxy Vite) — client
+ *   KHÔNG gửi `X-Dev-User`; người mẫu (local/test/demo) đi qua header `X-Dev-User`. Caller vẫn truyền `devUser`
+ *   (= principal id của người đang dùng, cả hai cách) để cache/so người duyệt không đổi; client tự quyết có gắn
+ *   header hay không theo cách đăng nhập (`setSessionAuth`, `App` đặt sau `GET /auth/me`).
  * - Lỗi luôn được parse về `ErrorBody` (code, message, correlation_id, retryable) và ném ra
  *   `ApiError` có phân biệt 401/403/404/409/503.
  */
@@ -62,6 +64,24 @@ export type NotificationPage = Schemas['NotificationPage'];
 export const API_V1_PREFIX = '/api/v1';
 export const DEV_USER_HEADER = 'X-Dev-User';
 export const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key';
+
+/**
+ * Cách đăng nhập hiện hành (Spec 057 §7): `google` = phiên cookie do cAI cấp, không gửi `X-Dev-User` (backend: cookie
+ * thắng header); `dev` = người mẫu, gửi `X-Dev-User`. `App` đặt sau `GET /auth/me` và khi đăng xuất; mặc định `dev` để
+ * test và màn lẻ giữ hành vi cũ.
+ */
+export type AuthMethod = 'google' | 'dev';
+let currentAuthMethod: AuthMethod = 'dev';
+export function setSessionAuth(method: AuthMethod): void {
+  currentAuthMethod = method;
+}
+export function sessionAuthMethod(): AuthMethod {
+  return currentAuthMethod;
+}
+/** Header danh tính cho mọi request (fetch, XHR, SSE): rỗng khi phiên Google hoặc chưa có danh tính. */
+export function identityHeaders(devUser: string | undefined): Record<string, string> {
+  return currentAuthMethod === 'google' || !devUser ? {} : { [DEV_USER_HEADER]: devUser };
+}
 
 /** FE polling tạm; cấu hình công khai tại runtimeConfig, chờ task nối SSE. */
 export const POLL_INTERVAL_MS = runtimeConfig.pollIntervalMs;
@@ -133,11 +153,23 @@ export function describeApiError(error: ApiError): string {
   if (error.code === 'template_not_configured') {
     return 'Tổ chức chưa có Template hiện hành. Cần seed Template trước khi dùng.';
   }
+  // Spec 057 §5: lỗi của luồng đặt họp (phiếu duyệt có thông báo i18n riêng, đây là bản dự phòng cho banner chung).
+  if (error.code === 'attendee_not_in_org') {
+    return 'Có người được mời không thuộc org hoặc chưa liên kết tài khoản Google.';
+  }
+  if (error.code === 'not_organizer') {
+    return 'Bạn không phải người tổ chức sự kiện này nên không dời hay hủy được.';
+  }
+  if (error.code === 'user_account_not_connected') {
+    return 'Bạn cần kết nối Google Calendar ở Cài đặt › Kết nối.';
+  }
   switch (error.kind) {
     case 'network':
       return 'Không gọi được API (mất kết nối hoặc API chưa chạy).';
     case 'unauthenticated':
-      return 'Chưa xác minh được danh tính. Local cần bật CAI_DEV_IDENTITY và gửi X-Dev-User hợp lệ.';
+      return currentAuthMethod === 'google'
+        ? 'Phiên đăng nhập Google đã hết hạn hoặc bị thu hồi. Hãy đăng xuất rồi đăng nhập lại.'
+        : 'Chưa xác minh được danh tính. Local cần bật CAI_DEV_IDENTITY và gửi X-Dev-User hợp lệ.';
     case 'forbidden':
       return 'Không đủ quyền với danh tính đang chọn.';
     case 'not_found':
@@ -165,7 +197,7 @@ function newIdempotencyKey(): string {
 }
 
 export interface CallOptions {
-  /** Giá trị header X-Dev-User (danh tính tạm cho local). */
+  /** Principal id của người đang dùng; chỉ thành header X-Dev-User khi đăng nhập bằng người mẫu (`identityHeaders`). */
   devUser: string;
   signal?: AbortSignal;
 }
@@ -205,7 +237,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = {
     Accept: 'application/json',
-    [DEV_USER_HEADER]: options.devUser,
+    ...identityHeaders(options.devUser),
   };
   if (method !== 'GET') {
     headers['Content-Type'] = 'application/json';
@@ -502,7 +534,7 @@ export function uploadConversationFile(
     const xhr = new XMLHttpRequest();
     xhr.open('POST', buildUrl(`/conversations/${encodeURIComponent(conversationId)}/files`));
     xhr.setRequestHeader('Accept', 'application/json');
-    xhr.setRequestHeader(DEV_USER_HEADER, options.devUser);
+    for (const [name, value] of Object.entries(identityHeaders(options.devUser))) xhr.setRequestHeader(name, value);
     xhr.setRequestHeader(IDEMPOTENCY_KEY_HEADER, newIdempotencyKey());
     xhr.upload.onprogress = event => {
       if (event.lengthComputable && options.onProgress) options.onProgress(event.loaded / event.total);
@@ -541,7 +573,7 @@ export async function fetchFileContent(
   try {
     response = await fetch(buildUrl(`/files/${encodeURIComponent(fileId)}/content`,
       options.inline ? { disposition: 'inline' } : undefined), {
-      headers: { [DEV_USER_HEADER]: options.devUser },
+      headers: identityHeaders(options.devUser),
       signal: options.signal,
     });
   } catch (error) {
@@ -604,8 +636,17 @@ export function cancelTask(taskId: string, body: Schemas['CancelTaskCommand'], o
 }
 
 // --- Member / Template (Spec 009 §2, §10) ---
-export type MemberView = Schemas['MemberView'];
-export type MemberPage = Schemas['MemberPage'];
+/**
+ * Spec 057 §2: tài khoản Google của người trong danh bạ — `google_email` (email admin đã nhập, lowercase) và
+ * `google_linked` (đã đăng nhập Google lần đầu, đã lưu `sub`). Backend đang thêm; khai cục bộ tới khi sinh lại
+ * `schema.d.ts` từ contract.
+ */
+export interface MemberGoogleIdentity {
+  google_email?: string | null;
+  google_linked?: boolean;
+}
+export type MemberView = Schemas['MemberView'] & MemberGoogleIdentity;
+export type MemberPage = Omit<Schemas['MemberPage'], 'items'> & { items: MemberView[] };
 export type TemplateSummaryView = Schemas['TemplateSummaryView'];
 export type StepApprovalView = Schemas['StepApprovalView'];
 export type SkillOption = Schemas['SkillOption'];
@@ -616,6 +657,18 @@ export function listMembers(options: CallOptions & { kind?: 'user' | 'agent'; ro
 }
 export function getMember(memberId: string, options: CallOptions): Promise<MemberView> {
   return request(`/members/${encodeURIComponent(memberId)}`, options);
+}
+/**
+ * Spec 057 §2: admin (`role.manage`) nhập/đổi email Google của một người (đổi email → bỏ `sub` đã lưu) hoặc gỡ liên
+ * kết (phiên Google đang mở của người đó bị thu hồi). 409 = email đã thuộc người khác; 403 = thiếu `role.manage`.
+ * Body response chưa chốt trong spec — FE chỉ đọc lại danh bạ sau khi lưu.
+ */
+export function setMemberGoogleIdentity(memberId: string, body: { email: string; expected_version?: number },
+  options: CallOptions): Promise<unknown> {
+  return request(`/members/${encodeURIComponent(memberId)}/google-identity`, { ...options, method: 'PUT', body });
+}
+export function deleteMemberGoogleIdentity(memberId: string, options: CallOptions): Promise<unknown> {
+  return request(`/members/${encodeURIComponent(memberId)}/google-identity`, { ...options, method: 'DELETE' });
 }
 export function getCurrentTemplate(options: CallOptions): Promise<TemplateSummaryView> {
   return request('/templates/current', options);
@@ -661,10 +714,13 @@ export const deleteAgentMemoryContent = (agentId: string, path: string, options:
     { ...options, method: 'DELETE', query: { path } });
 
 // --- Preference của người dùng (Spec 054 §1): chế độ duyệt `auto` | `plan_first`, áp cho request kế tiếp ---
-export type UserPreferencesView = Schemas['UserPreferencesView'];
+// Spec 057 Q14: `calendar_freebusy_shared` (mặc định true) — cho đồng nghiệp xem khối bận khi tìm giờ họp. Backend đang
+// thêm; khai cục bộ. FE luôn gửi kèm cả `approval_mode` hiện hành nên PUT hợp lệ dù field nào là bắt buộc.
+export type UserPreferencesView = Schemas['UserPreferencesView'] & { calendar_freebusy_shared?: boolean };
+export type UpdateUserPreferencesCommand = Schemas['UpdateUserPreferencesCommand'] & { calendar_freebusy_shared?: boolean };
 export type ApprovalMode = UserPreferencesView['approval_mode'];
 export const getUserPreferences = (options: CallOptions) => request<UserPreferencesView>('/me/preferences', options);
-export const saveUserPreferences = (body: Schemas['UpdateUserPreferencesCommand'], options: CallOptions) =>
+export const saveUserPreferences = (body: UpdateUserPreferencesCommand, options: CallOptions) =>
   request<UserPreferencesView>('/me/preferences', { ...options, method: 'PUT', body });
 
 // --- Phòng (Spec 055 slice 4): phòng của Template mà người dùng là thành viên; mở = tạo lười hội thoại phòng ---
@@ -808,3 +864,43 @@ export const createTelegramLinkCode = (options: CallOptions): Promise<LinkCodeVi
   request<LinkCodeView>('/telegram/link-codes', { ...options, method: 'POST', body: {} });
 export const unlinkTelegramIdentity = (options: CallOptions): Promise<LinkStatusView> =>
   request<LinkStatusView>('/telegram/links', { ...options, method: 'DELETE', query: { channel: 'telegram' } });
+
+// --- Đăng nhập bằng Google (Spec 057 §1, §7): route công khai / theo cookie phiên; `devUser: ''` = không gửi X-Dev-User ---
+
+/** `GET /auth/config`: nút Google hiện khi `google_enabled`; bộ chọn người mẫu chỉ khi `dev_identity_enabled`. */
+export interface AuthConfigView {
+  google_enabled: boolean;
+  dev_identity_enabled: boolean;
+}
+/** `GET /auth/me`: principal của phiên hiện hành; `auth_method = google` khi đi bằng cookie `cai_session`. */
+export interface AuthMeView {
+  principal_id: string;
+  org_id: string;
+  display_name: string;
+  auth_method: AuthMethod;
+}
+
+/** URL bắt đầu đăng nhập Google (server 302 sang accounts.google.com); `next` chỉ là đường dẫn nội bộ của web. */
+export function googleSignInUrl(next: string): string {
+  return `${API_V1_PREFIX}/auth/google/start?${new URLSearchParams({ next })}`;
+}
+
+export const getAuthConfig = (signal?: AbortSignal) => request<AuthConfigView>('/auth/config', { devUser: '', signal });
+
+/**
+ * Phiên hiện hành theo cookie (không gửi `X-Dev-User` để người mẫu không bị nhận nhầm là phiên). Chấp nhận cả tên
+ * field `principal`/`org` phòng contract đặt tên khác — chuẩn hóa về `AuthMeView`.
+ */
+export async function getAuthMe(signal?: AbortSignal): Promise<AuthMeView> {
+  const raw = await request<Partial<AuthMeView> & { principal?: string; org?: string }>('/auth/me', { devUser: '', signal });
+  const principal = raw.principal_id ?? raw.principal ?? '';
+  return {
+    principal_id: principal,
+    org_id: raw.org_id ?? raw.org ?? '',
+    display_name: raw.display_name || principal,
+    auth_method: raw.auth_method === 'google' ? 'google' : 'dev',
+  };
+}
+
+/** Thu hồi phiên Google ở server và xóa cookie. */
+export const logoutSession = () => request<unknown>('/auth/logout', { devUser: '', method: 'POST', body: {} });

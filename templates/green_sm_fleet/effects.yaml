@@ -70,3 +70,27 @@ effects:
     tool: sheets_set_note
     requires_approval: true
     description: Đặt/xóa ghi chú ô trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
+
+  # Lịch họp (Spec 057 §5): ghi lên Google Calendar của chính người yêu cầu (tài khoản cá nhân). Người yêu cầu luôn tự duyệt
+  # (Q5, không để bộ duyệt tự động quyết); chỉ mời người trong org có email Google đã liên kết (`attendee_field`, platform
+  # kiểm khi đề xuất và trước khi gọi → attendee_not_in_org); dời/hủy chỉ sự kiện do người yêu cầu tổ chức (not_organizer).
+  - effect_type: lich_hop_tao
+    kind: tool
+    tool: personal_calendar_create_event
+    requires_approval: true
+    always_ask_human: true
+    attendee_field: attendees
+    description: Tạo sự kiện họp trên lịch của người yêu cầu và mời đồng nghiệp trong org (link Google Meet, Google gửi lời mời)
+  - effect_type: lich_hop_doi
+    kind: tool
+    tool: personal_calendar_update_event
+    requires_approval: true
+    always_ask_human: true
+    attendee_field: attendees
+    description: Dời/sửa sự kiện họp do người yêu cầu tổ chức (Google gửi cập nhật cho người được mời)
+  - effect_type: lich_hop_huy
+    kind: tool
+    tool: personal_calendar_delete_event
+    requires_approval: true
+    always_ask_human: true
+    description: Hủy sự kiện họp do người yêu cầu tổ chức (Google gửi thông báo hủy cho người được mời)

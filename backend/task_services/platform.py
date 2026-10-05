@@ -1619,7 +1619,7 @@ class PlatformServices:
             self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
         effect = self._effect_for(context.org_id, proposal_id, proposal["revision"])
         proposal["effect_ref"] = effect["effect_key"] if effect else None
-        proposal["tool_effect"] = self._tool_effect(proposal["run_id"], proposal["action"])
+        proposal["tool_effect"] = self._tool_effect(proposal["run_id"], proposal["action"], payload)
         if proposal["tool_effect"] is not None:
             proposal["tool_effect"]["preview"] = tool_write_preview(proposal.get("preview"))
         proposal["task_effect"] = self._task_effect(proposal["run_id"], proposal["action"])
@@ -1654,23 +1654,44 @@ class PlatformServices:
                 "recipient_role": definition.recipient_role,
                 "recipient_role_title": role.title if role is not None else None}
 
-    def _tool_effect(self, run_id: str, action: str) -> dict[str, Any] | None:
+    def _tool_effect(self, run_id: str, action: str, payload: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """Effect `kind: tool` (Spec 022): connector, tool, tier theo Template version run đã pin để người duyệt
-        thấy đúng tool sẽ được gọi (không URL, không credential). None với effect khác."""
+        thấy đúng tool sẽ được gọi (không URL, không credential). None với effect khác.
+
+        Spec 057 §5: effect mời người (`attendee_field`) có thêm `meeting` — người được mời theo tên (email → người
+        trong org, `null` khi email không thuộc ai), múi giờ hiển thị của org, có tạo link Meet không."""
+        from harness.runtime.effects import attendee_emails
+        from persistence.google_identities import invitees
+        from runtime_config import ConfigurationError, meeting_settings
         from template.effects import pinned_effect, tool_of
 
         with self._engine.connect() as conn:
             pinned = pinned_effect(conn, run_id, action)
-        if pinned is None or pinned[1].kind != "tool":
-            return None
+            if pinned is None or pinned[1].kind != "tool":
+                return None
+            known = invitees(conn, pinned[0].org_id) if pinned[1].attendee_field else {}
         template, definition = pinned
         tool = tool_of(template, definition)
         if tool is None:
             return None
         params, manifest = tool
-        return {"tool_id": definition.tool, "connector": "mcp", "connector_id": params.directory_id,
+        view = {"tool_id": definition.tool, "connector": "mcp", "connector_id": params.directory_id,
                 "remote_tool": params.remote_tool, "risk_tier": params.risk_tier,
                 "server_origin": manifest.server_origin, "input_schema": manifest.input_schema}
+        if definition.attendee_field:
+            fields = (payload or {}).get("fields") or {}
+            try:
+                timezone = meeting_settings().timezone
+            except ConfigurationError:
+                timezone = None
+            view["meeting"] = {
+                "timezone": timezone,
+                "add_meet_link": fields.get("add_meet_link") is not False,
+                "invitees": [{"email": email, "principal_id": known[email].principal_id if email in known else None,
+                              "display_name": known[email].display_name if email in known else None}
+                             for email in attendee_emails(fields.get(definition.attendee_field)) or []],
+            }
+        return view
 
     def decide(
         self,

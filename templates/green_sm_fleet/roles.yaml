@@ -57,6 +57,9 @@ roles:
     permissions:
       - {action: agent.execute, resource: agent:gsm-tinh-trang-xe}
       - {action: agent.read, resource: agent:gsm-tinh-trang-xe}
+      # Q34 (04/10) + Spec 057: chạy A01 — nhắn @A01 trong phòng và đặt lịch họp với đồng nghiệp (A01 làm trực tiếp).
+      - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: agent.read, resource: agent:gsm-quan-ly-doi-xe}
 
   - role_id: org-admin
     title: Quản trị org

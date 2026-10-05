@@ -1,15 +1,22 @@
-"""Nhận diện người dùng TẠM cho môi trường local, thay cho SSO còn bị chặn ở T05.
+"""Nhận diện người dùng của request (Spec 057 §1): phiên đăng nhập Google, hoặc người mẫu (dev identity).
 
-Chỉ bật khi `CAI_DEV_IDENTITY=1`, và chỉ cho phép khi `CAI_ENV` (bắt buộc, không có mặc định) là
-`local`, `test` hoặc `demo` (demo login; deployment `demo` phải nằm sau access gate như Cloudflare
-Access / basic auth). `production` từ chối khởi động. Khi tắt, mọi request tới route nghiệp vụ trả 401. **Xóa nguyên file này khi có SSO thật**:
-đây là bước authentication giả, các bước authorize/approval/audit phía sau vẫn là thật.
+Thứ tự (`verified_user_id`):
+
+1. Cookie phiên `cai_session` hợp lệ (đăng nhập bằng Google, `task_services.auth`) → principal của phiên, ở **mọi** môi
+   trường. Có cả cookie hợp lệ lẫn `X-Dev-User` → cookie thắng.
+2. Không có phiên hợp lệ → header `X-Dev-User` (người mẫu) chỉ khi `CAI_DEV_IDENTITY=1`, và chỉ cho phép khi `CAI_ENV`
+   (bắt buộc) là `local`, `test` hoặc `demo` (deployment `demo` phải nằm sau access gate như Cloudflare Access / basic
+   auth); `production` từ chối khởi động khi bật. Đây là bước authentication giả cho test/demo.
+3. Còn lại → 401 `unauthenticated`.
+
+Mọi bước authorize/approval/audit phía sau không đổi: danh tính chỉ là principal id đã xác minh. `request.state.auth_method`
+(`google` | `dev`) cho `GET /auth/me`.
 """
 
 import os
 from typing import Annotated
 
-from fastapi import Header
+from fastapi import Header, Request
 
 from api.errors import ApiError, unauthorized
 from runtime_config import DEMO_FEATURE_ENVIRONMENTS, ENVIRONMENT_ENV, deployment_environment
@@ -34,16 +41,38 @@ def assert_dev_identity_is_safe() -> None:
     if environment not in ALLOWED_ENVIRONMENTS:
         raise RuntimeError(
             f"{DEV_IDENTITY_ENV}=1 chỉ dùng được khi {ENVIRONMENT_ENV} là {sorted(ALLOWED_ENVIRONMENTS)}; "
-            f"hiện tại là {environment!r}. Dùng SSO thật cho môi trường này."
+            f"hiện tại là {environment!r}. Dùng đăng nhập bằng Google cho môi trường này."
         )
 
 
+def _session_principal(request: Request) -> str | None:
+    """Principal của cookie phiên hợp lệ; không có cookie → None mà không chạm DB."""
+    from task_services.auth import SESSION_COOKIE, resolve_session
+
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        return None
+    from api.deps import get_services
+
+    resolved = resolve_session(get_services(request).engine, token)
+    if resolved is None:
+        return None
+    request.state.auth_method = "google"
+    request.state.session_id = resolved.session_id
+    return resolved.principal_id
+
+
 def verified_user_id(
+    request: Request,
     x_dev_user: Annotated[str | None, Header(alias=DEV_USER_HEADER)] = None,
 ) -> str:
-    """Danh tính 'đã xác minh' của request; header chỉ được tin khi dev identity đang bật."""
+    """Danh tính 'đã xác minh' của request: phiên Google trước, rồi header người mẫu khi dev identity bật."""
+    principal = _session_principal(request)
+    if principal is not None:
+        return principal
     if not dev_identity_enabled():
-        raise unauthorized("Chưa cấu hình authentication (SSO chưa sẵn sàng, T05).")
+        raise unauthorized("Chưa đăng nhập.")
     if not x_dev_user:
-        raise ApiError(401, "unauthenticated", f"Thiếu header {DEV_USER_HEADER}.")
+        raise ApiError(401, "unauthenticated", f"Chưa đăng nhập (thiếu phiên hoặc header {DEV_USER_HEADER}).")
+    request.state.auth_method = "dev"
     return x_dev_user

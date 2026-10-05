@@ -17,6 +17,7 @@
     "dev:api": "uv run --env-file ../.env --directory backend uvicorn --factory api.main:create_app --host 127.0.0.1 --port 8000 --reload",
     "dev:worker": "uv run --env-file ../.env --directory backend python -m harness.coordination.runner",
     "dev:telegram": "uv run --env-file ../.env --directory backend python -m gateways.telegram",
+    "dev:clear-chats": "uv run --env-file ../.env --directory backend python -m scripts.clear_conversations",
     "google:ingest": "uv run --env-file ../.env --directory backend python ../tools/google/ingest_demo_corpus.py",
     "knowledge:search": "uv run --env-file ../.env --directory backend python -m knowledge.search_cli",
     "template:seed": "uv run --env-file ../.env --directory backend python -m template.cli seed",

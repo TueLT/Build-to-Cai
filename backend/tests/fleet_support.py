@@ -41,6 +41,9 @@ FLEET_ENTRY = {"auth_ref": f"env:{FLEET_TOKEN_ENV}", "risk_tier": "R", "timeout_
                # R-03: export hẹp hơn dùng lại file đã export trong request.
                "reuse_cover_args": {"columns": "columns", "filters": "filters", "limit": "limit"}}
 CONNECTOR_ID = "fleet-db"
+PERSONAL_ID = "google-personal"
+PERSONAL_ENTRY = {"auth_ref": "env:CAI_GOOGLE_MCP_SHARED_TOKEN", "user_oauth": True, "risk_tier": "RX",
+                  "allow_write": True}
 # Slice của bộ sinh: 8 ngày lịch sử KPI trước mốc MVP (cooldown, trung bình 7 ngày), ngày MVP 29/09 và tương lai tới
 # hết đợt E1 (13/10, lỗi cổng ST05).
 SLICE_FROM, SLICE_TO = date(2026, 9, 21), date(2026, 10, 14)
@@ -113,6 +116,12 @@ def directory_with_fleet_db(fleet_url: str) -> str:
                       .get("connectors", []) if entry.get("connector_id") != CONNECTOR_ID]
     connectors.append({"connector_id": CONNECTOR_ID, "name": "DB mock đội xe (test)", "description": "fleet-db (test)",
                        "url": fleet_url, **FLEET_ENTRY})
+    # Spec 057: A01 (lịch họp) bind tool `personal_calendar_*` + find_meeting_time qua mục Google cá nhân (`user_oauth`, Spec
+    # 032) — cùng server Google fake của phiên test với mục `google-workspace`.
+    google = next((entry for entry in connectors if entry.get("connector_id") == "google-workspace"), None)
+    if google is not None and not any(entry.get("connector_id") == PERSONAL_ID for entry in connectors):
+        connectors.append({"connector_id": PERSONAL_ID, "name": "Google cá nhân (test)",
+                           "description": "google-personal (test)", "url": google["url"], **PERSONAL_ENTRY})
     return yaml.safe_dump({"connectors": connectors}, allow_unicode=True, sort_keys=False)
 
 

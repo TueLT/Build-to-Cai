@@ -20,6 +20,7 @@ kéo theo kiểu dữ liệu của harness/knowledge.
 """
 
 import csv
+import hashlib
 import io
 import json
 import re
@@ -30,8 +31,10 @@ import urllib.parse
 import urllib.request
 import copy
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sheet_layout import Cell, SheetGrid, column_index, column_letters, display_value, parse_bounded
 
@@ -393,20 +396,40 @@ class GoogleApiBackend:
         return _event_view(self._json(f"{CALENDAR_URL}/calendars/{urllib.parse.quote(calendar_id)}/events/"
                                       f"{urllib.parse.quote(event_id)}"))
 
-    def calendar_insert(self, calendar_id: str, event: dict[str, Any]) -> dict[str, Any]:
-        payload = self._send("POST", f"{CALENDAR_URL}/calendars/{urllib.parse.quote(calendar_id)}/events",
-                             json.dumps(event, ensure_ascii=False).encode("utf-8"), "application/json")
+    def calendar_insert(self, calendar_id: str, event: dict[str, Any], *,
+                        send_updates: str | None = None) -> dict[str, Any]:
+        """Spec 057: `send_updates="all"` → Google gửi email mời cho người được mời; body có `conferenceData`
+        (`createRequest` Meet) → thêm `conferenceDataVersion=1` để Google tạo link Meet."""
+        url = (f"{CALENDAR_URL}/calendars/{urllib.parse.quote(calendar_id)}/events"
+               f"{_event_write_query(event, send_updates)}")
+        payload = self._send("POST", url, json.dumps(event, ensure_ascii=False).encode("utf-8"), "application/json")
         return _event_view(payload if isinstance(payload, dict) else {})
 
-    def calendar_patch(self, calendar_id: str, event_id: str, event: dict[str, Any]) -> dict[str, Any]:
-        payload = self._send("PATCH", f"{CALENDAR_URL}/calendars/{urllib.parse.quote(calendar_id)}/events/"
-                                      f"{urllib.parse.quote(event_id)}",
-                             json.dumps(event, ensure_ascii=False).encode("utf-8"), "application/json")
+    def calendar_patch(self, calendar_id: str, event_id: str, event: dict[str, Any], *,
+                       send_updates: str | None = None) -> dict[str, Any]:
+        url = (f"{CALENDAR_URL}/calendars/{urllib.parse.quote(calendar_id)}/events/{urllib.parse.quote(event_id)}"
+               f"{_event_write_query(event, send_updates)}")
+        payload = self._send("PATCH", url, json.dumps(event, ensure_ascii=False).encode("utf-8"), "application/json")
         return _event_view(payload if isinstance(payload, dict) else {})
 
-    def calendar_delete(self, calendar_id: str, event_id: str) -> None:
+    def calendar_delete(self, calendar_id: str, event_id: str, *, send_updates: str | None = None) -> None:
         self._send("DELETE", f"{CALENDAR_URL}/calendars/{urllib.parse.quote(calendar_id)}/events/"
-                             f"{urllib.parse.quote(event_id)}", b"", "application/json")
+                             f"{urllib.parse.quote(event_id)}{_event_write_query({}, send_updates)}",
+                   b"", "application/json")
+
+    def freebusy(self, time_min: str, time_max: str, timezone: str | None) -> list[dict[str, str]]:
+        """Spec 057 §3: khối bận của lịch `primary` (FreeBusy API) — chỉ start/end, không tiêu đề/người/địa điểm."""
+        body: dict[str, Any] = {"timeMin": time_min, "timeMax": time_max, "items": [{"id": "primary"}]}
+        if timezone:
+            body["timeZone"] = timezone
+        payload = self._send("POST", f"{CALENDAR_URL}/freeBusy", json.dumps(body).encode("utf-8"),
+                             "application/json")
+        calendars = payload.get("calendars", {}) if isinstance(payload, dict) else {}
+        primary = calendars.get("primary", {}) if isinstance(calendars, dict) else {}
+        if not isinstance(primary, dict) or primary.get("errors"):
+            raise BackendError("google_error", "Google không trả khối bận của lịch chính")
+        return [{"start": str(item.get("start", "")), "end": str(item.get("end", ""))}
+                for item in primary.get("busy", []) or [] if isinstance(item, dict)]
 
 
 def _error_body(error: urllib.error.HTTPError) -> str:
@@ -464,12 +487,47 @@ def _calendar_view(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def _event_view(item: dict[str, Any]) -> dict[str, Any]:
+    organizer = item.get("organizer") if isinstance(item.get("organizer"), dict) else {}
     return {"event_id": str(item.get("id", "")), "summary": str(item.get("summary", "")),
             "description": str(item.get("description", "")), "location": str(item.get("location", "")),
             "start": item.get("start") or {}, "end": item.get("end") or {},
             "attendees": [str(entry.get("email", "")) for entry in item.get("attendees", []) if isinstance(entry, dict)]
             if isinstance(item.get("attendees"), list) else [],
-            "status": str(item.get("status", "confirmed")), "link": item.get("htmlLink")}
+            "status": str(item.get("status", "confirmed")), "link": item.get("htmlLink"),
+            # Spec 057: link Google Meet (nếu có) và tài khoản đang kết nối có phải người tổ chức không.
+            "meet_link": item.get("hangoutLink"), "organizer_self": organizer.get("self") is True}
+
+
+def _event_write_query(event: dict[str, Any], send_updates: str | None) -> str:
+    """Query của lời gọi ghi sự kiện (Spec 057): `sendUpdates` + `conferenceDataVersion=1` khi body có conferenceData."""
+    params: dict[str, str] = {}
+    if send_updates:
+        params["sendUpdates"] = send_updates
+    if "conferenceData" in event:
+        params["conferenceDataVersion"] = "1"
+    return f"?{urllib.parse.urlencode(params)}" if params else ""
+
+
+def _rfc3339(value: str, timezone: Any) -> datetime:
+    """`dateTime` RFC3339 hoặc ngày `YYYY-MM-DD` (đầu ngày theo `timezone`) → datetime có múi giờ."""
+    text = value.strip()
+    if len(text) == 10 and "T" not in text:
+        return datetime.fromisoformat(text).replace(tzinfo=timezone)
+    parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone)
+
+
+def _utc_text(value: datetime) -> str:
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _zone(name: str | None) -> Any:
+    if not name:
+        return UTC
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise BackendError("invalid_argument", "timezone không phải IANA timezone hợp lệ") from None
 
 
 def _sheet_view(properties: dict[str, Any]) -> dict[str, Any]:
@@ -656,6 +714,8 @@ class FakeCalendars:
     def __init__(self, fixtures: Path = CALENDAR_FIXTURES) -> None:
         self._fixtures = fixtures
         self.writes: list[tuple[str, str]] = []  # (thao tác, calendar_id)
+        # Spec 057: (thao tác, calendar_id, sendUpdates) của lời gọi ghi — test kiểm Google sẽ gửi email mời.
+        self.notifications: list[tuple[str, str, str | None]] = []
         self.reset()
 
     def reset(self) -> None:
@@ -666,9 +726,14 @@ class FakeCalendars:
             item["id"] = str(item.get("id") or item.pop("calendar_id", ""))
             if item["id"] == "primary":
                 item["primary"] = True
+            for event in item.get("events", []):
+                # Spec 057: fixture không khai người tổ chức = sự kiện do chính tài khoản tạo (như Google trả
+                # `organizer.self: true`); khai `organizer` khác thì là sự kiện được mời.
+                event.setdefault("organizer", {"self": True})
             self._calendars[item["id"]] = item
         self._created = 0
         self.writes.clear()
+        self.notifications.clear()
 
     def _item(self, calendar_id: str) -> dict[str, Any]:
         item = self._calendars.get(calendar_id)
@@ -705,35 +770,80 @@ class FakeCalendars:
                 return _event_view(event)
         raise BackendError("not_found", "không tìm thấy sự kiện này trong calendar")
 
-    def insert(self, calendar_id: str, event: dict[str, Any]) -> dict[str, Any]:
+    @staticmethod
+    def _meet(event: dict[str, Any]) -> None:
+        """Giả lập Google tạo link Meet khi body có `conferenceData.createRequest` (Spec 057)."""
+        data = event.get("conferenceData")
+        request = data.get("createRequest") if isinstance(data, dict) else None
+        if not isinstance(request, dict) or event.get("hangoutLink"):
+            return
+        code = hashlib.sha256(str(request.get("requestId") or event.get("id", "")).encode("utf-8")).hexdigest()
+        link = f"https://meet.example.invalid/{code[:3]}-{code[3:7]}-{code[7:10]}"
+        event["hangoutLink"] = link
+        event["conferenceData"] = {"conferenceSolution": {"key": {"type": "hangoutsMeet"}},
+                                   "entryPoints": [{"entryPointType": "video", "uri": link}]}
+
+    def insert(self, calendar_id: str, event: dict[str, Any], *, send_updates: str | None = None) -> dict[str, Any]:
         item = self._writable(calendar_id)
         self._created += 1
-        stored = dict(event)
+        stored = copy.deepcopy(event)
         stored["id"] = f"fake-evt-{self._created}"
         stored["status"] = "confirmed"
+        stored["organizer"] = {"self": True}
         stored.setdefault("htmlLink", f"https://calendar.example.invalid/event/{stored['id']}")
+        self._meet(stored)
         item.setdefault("events", []).append(stored)
         self.writes.append(("insert", calendar_id))
+        self.notifications.append(("insert", calendar_id, send_updates))
         return _event_view(stored)
 
-    def patch(self, calendar_id: str, event_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+    def patch(self, calendar_id: str, event_id: str, fields: dict[str, Any], *,
+              send_updates: str | None = None) -> dict[str, Any]:
         item = self._writable(calendar_id)
         for event in item.get("events", []):
             if event.get("id") == event_id:
-                event.update({key: value for key, value in fields.items() if value is not None})
+                event.update({key: copy.deepcopy(value) for key, value in fields.items() if value is not None})
+                self._meet(event)
                 self.writes.append(("patch", calendar_id))
+                self.notifications.append(("patch", calendar_id, send_updates))
                 return _event_view(event)
         raise BackendError("not_found", "không tìm thấy sự kiện này trong calendar")
 
-    def delete(self, calendar_id: str, event_id: str) -> None:
+    def delete(self, calendar_id: str, event_id: str, *, send_updates: str | None = None) -> None:
         item = self._writable(calendar_id)
         events = item.get("events", [])
         for index, event in enumerate(events):
             if event.get("id") == event_id:
                 events.pop(index)
                 self.writes.append(("delete", calendar_id))
+                self.notifications.append(("delete", calendar_id, send_updates))
                 return
         raise BackendError("not_found", "không tìm thấy sự kiện này trong calendar")
+
+    def add_event(self, calendar_id: str, event: dict[str, Any]) -> None:
+        """Test: thêm sự kiện có sẵn (ví dụ được người khác mời: `organizer.self` false) vào calendar."""
+        stored = copy.deepcopy(event)
+        stored.setdefault("organizer", {"self": True})
+        stored.setdefault("status", "confirmed")
+        self._item(calendar_id).setdefault("events", []).append(stored)
+
+    def busy(self, time_min: str, time_max: str, timezone: str | None) -> list[dict[str, str]]:
+        """Khối bận của lịch chính trong khoảng (như FreeBusy API): sự kiện chưa hủy, không đánh dấu rảnh
+        (`transparency: transparent`); chỉ start/end theo UTC, không tiêu đề/người/địa điểm."""
+        zone = _zone(timezone)
+        low, high = _rfc3339(time_min, zone), _rfc3339(time_max, zone)
+        blocks = []
+        for event in self._item("primary").get("events", []):
+            if event.get("status") == "cancelled" or event.get("transparency") == "transparent":
+                continue
+            start = (event.get("start") or {}).get("dateTime") or (event.get("start") or {}).get("date")
+            end = (event.get("end") or {}).get("dateTime") or (event.get("end") or {}).get("date")
+            if not start or not end:
+                continue
+            begin, finish = _rfc3339(str(start), zone), _rfc3339(str(end), zone)
+            if begin < high and finish > low:
+                blocks.append((max(begin, low), min(finish, high)))
+        return [{"start": _utc_text(begin), "end": _utc_text(finish)} for begin, finish in sorted(blocks)]
 
 
 class FakeBackend:
@@ -1070,14 +1180,25 @@ class FakeBackend:
         with self._lock:
             return self._calendars.get(calendar_id, event_id)
 
-    def calendar_insert(self, calendar_id: str, event: dict[str, Any]) -> dict[str, Any]:
+    def calendar_insert(self, calendar_id: str, event: dict[str, Any], *,
+                        send_updates: str | None = None) -> dict[str, Any]:
         with self._lock:
-            return self._calendars.insert(calendar_id, event)
+            return self._calendars.insert(calendar_id, event, send_updates=send_updates)
 
-    def calendar_patch(self, calendar_id: str, event_id: str, event: dict[str, Any]) -> dict[str, Any]:
+    def calendar_patch(self, calendar_id: str, event_id: str, event: dict[str, Any], *,
+                       send_updates: str | None = None) -> dict[str, Any]:
         with self._lock:
-            return self._calendars.patch(calendar_id, event_id, event)
+            return self._calendars.patch(calendar_id, event_id, event, send_updates=send_updates)
 
-    def calendar_delete(self, calendar_id: str, event_id: str) -> None:
+    def calendar_delete(self, calendar_id: str, event_id: str, *, send_updates: str | None = None) -> None:
         with self._lock:
-            self._calendars.delete(calendar_id, event_id)
+            self._calendars.delete(calendar_id, event_id, send_updates=send_updates)
+
+    def freebusy(self, time_min: str, time_max: str, timezone: str | None) -> list[dict[str, str]]:
+        with self._lock:
+            return self._calendars.busy(time_min, time_max, timezone)
+
+    @property
+    def calendars(self) -> "FakeCalendars":
+        """Calendar tổng hợp của account (test kiểm/chuẩn bị state)."""
+        return self._calendars

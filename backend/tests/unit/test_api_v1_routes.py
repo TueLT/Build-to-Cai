@@ -207,6 +207,20 @@ MUTATIONS = [
      {"title": "Role sửa", "responsibilities": "", "reports_to": None, "permissions": [],
       "expected_template_version": 1}),
     ("delete", "/api/v1/admin/roles/{role_id}", "/api/v1/admin/roles/role-moi?expected_template_version=1", None),
+    # Spec 057 §2: liên kết tài khoản Google của một người (`role.manage`).
+    ("put", "/api/v1/members/{member_id}/google-identity", "/api/v1/members/m1/google-identity",
+     {"email": "an@example.test"}),
+    ("delete", "/api/v1/members/{member_id}/google-identity", "/api/v1/members/m1/google-identity", None),
+]
+
+# Spec 057 §1: route đăng nhập. config/google/start/google/callback công khai (không cần danh tính), logout chỉ thu hồi
+# phiên của cookie đang gửi (không cần Idempotency-Key); me cần danh tính như route đọc khác.
+AUTH_ROUTES = [
+    ("get", "/api/v1/auth/config"),
+    ("get", "/api/v1/auth/me"),
+    ("post", "/api/v1/auth/logout"),
+    ("get", "/api/v1/auth/google/start"),
+    ("get", "/api/v1/auth/google/callback"),
 ]
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
@@ -262,6 +276,8 @@ IMPLEMENTED = {
     # Spec 009 phase E.
     ("get", "/api/v1/members"),
     ("get", "/api/v1/members/{member_id}"),
+    ("put", "/api/v1/members/{member_id}/google-identity"),
+    ("delete", "/api/v1/members/{member_id}/google-identity"),
     ("get", "/api/v1/templates/current"),
     ("post", "/api/v1/tasks/{task_id}/result"),
     ("post", "/api/v1/tasks/{task_id}/cancel"),
@@ -368,6 +384,7 @@ def _assert_not_implemented(response):
 def test_openapi_has_exactly_spec_routes(openapi):
     expected = {(method, path) for method, path in READ_ROUTES}
     expected |= {(method, path) for method, path, _, _ in MUTATIONS}
+    expected |= set(AUTH_ROUTES)
     actual = {
         (method, path)
         for path, operations in openapi["paths"].items()

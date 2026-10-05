@@ -432,3 +432,29 @@ def test_0052_follow_up_assignment_upgrade_and_downgrade(engine, alembic_config)
         command.upgrade(alembic_config, "head")
     with engine.connect() as conn:
         assert conn.execute(query).scalar_one() == 1
+
+
+def test_0053_google_sign_in_upgrade_and_downgrade(engine, alembic_config):
+    """0053 (Spec 057): `google_identities`, `user_sessions`, `google_signin_states`, cột
+    `user_preferences.calendar_freebusy_shared` (mặc định true) lên/xuống; email lưu lowercase, unique toàn cục."""
+    tables = text("SELECT count(*) FROM information_schema.tables WHERE table_name IN "
+                  "('google_identities', 'user_sessions', 'google_signin_states')")
+    column = text("SELECT column_default FROM information_schema.columns WHERE table_name = 'user_preferences'"
+                  " AND column_name = 'calendar_freebusy_shared'")
+    command.downgrade(alembic_config, "0052")
+    try:
+        with engine.connect() as conn:
+            assert conn.execute(tables).scalar_one() == 0
+            assert conn.execute(column).one_or_none() is None
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert conn.execute(tables).scalar_one() == 3
+        assert conn.execute(column).scalar_one() == "true"
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO principals (principal_id, org_id, kind, display_name)"
+                          " VALUES ('u-0053', 'org-0053', 'user', 'u')"))
+    with pytest.raises(DBAPIError):
+        with engine.begin() as conn:
+            conn.execute(text("INSERT INTO google_identities (org_id, principal_id, email, updated_by)"
+                              " VALUES ('org-0053', 'u-0053', 'An@Example.test', 'admin')"))

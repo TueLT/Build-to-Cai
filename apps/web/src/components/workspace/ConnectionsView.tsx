@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Plus, Search } from 'lucide';
 import {
@@ -18,6 +18,7 @@ import {
   type MyConnectorView,
 } from '../../api/client';
 import { useApiResource, type ApiResource } from '../../api/useApiResource';
+import { useApprovalMode } from '../../api/useApprovalMode';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Modal } from '../common/Modal';
 import { MorphIcon } from '../common/MorphIcon';
@@ -165,6 +166,7 @@ function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
         <h2 className="text-sm font-semibold">{t('connections.my.title')}</h2>
         <p className="text-xs text-[var(--muted-foreground)]">{t('connections.my.intro')}</p>
       </div>
+      <FreebusyToggle />
       {data.items.length === 0 ? (
         <p className="text-sm text-[var(--muted-foreground)]">{t('connections.my.empty')}</p>
       ) : (
@@ -191,6 +193,29 @@ function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
           }} />
       )}
     </section>
+  );
+}
+
+/**
+ * Spec 057 Q14: công tắc của chính người dùng — cho đồng nghiệp (A01 khi họ đặt họp) hỏi khối bận trên
+ * lịch của mình. Mặc định bật; admin không bật/tắt hộ. Lưu vào preference (`calendar_freebusy_shared`) qua trạng thái
+ * dùng chung với chế độ duyệt (cùng bản ghi, cùng version).
+ */
+function FreebusyToggle() {
+  const { t } = useTranslation();
+  const prefs = useApprovalMode();
+  const helpId = useId();
+  return (
+    <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-1.5">
+      <label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium">
+        <span>{t('connections.my.freebusy.label')}</span>
+        <input type="checkbox" role="switch" className="h-4 w-4 flex-none accent-[var(--blue)]"
+          aria-describedby={helpId} checked={prefs.freebusyShared} disabled={prefs.saving}
+          onChange={(event) => void prefs.setFreebusyShared(event.target.checked)} />
+      </label>
+      <p id={helpId} className="text-xs text-[var(--muted-foreground)]">{t('connections.my.freebusy.help')}</p>
+      {prefs.error && <ApiErrorBanner error={prefs.error} />}
+    </div>
   );
 }
 

@@ -19,8 +19,9 @@ from template.policy import agent_read_resources
 
 def test_builtin_definitions_are_source_of_tool_ids():
     # `code_sandbox` (Spec 024) là built-in không qua outcome: provider chạy code ngay trong lượt model.
-    # `read_file` (Spec 026) đi qua `tool_request` như read_metrics/retrieve_evidence; `memory` (Spec 054) cũng vậy.
-    assert TOOL_IDS == ("code_sandbox", "memory", "read_file", "read_metrics", "retrieve_evidence")
+    # `read_file` (Spec 026) đi qua `tool_request` như read_metrics/retrieve_evidence; `memory` (Spec 054) và
+    # `find_meeting_time` (Spec 057) cũng vậy.
+    assert TOOL_IDS == ("code_sandbox", "find_meeting_time", "memory", "read_file", "read_metrics", "retrieve_evidence")
     assert tuple(sorted(BUILTIN_TOOL_DEFINITIONS)) == TOOL_IDS
     assert all(tool_id == d.tool_id for tool_id, d in BUILTIN_TOOL_DEFINITIONS.items())
 

@@ -1,0 +1,162 @@
+"""Xóa nội dung hội thoại / phòng để kiểm thử lại từ đầu (chỉ `CAI_ENV=local|test`).
+
+Xóa mọi thứ gắn với hội thoại được chọn: tin nhắn, request, run (kể cả run con), việc giao, đề xuất/duyệt/effect, task,
+file của run, tóm tắt hội thoại, usage… Cách làm: từ các dòng `conversations` được chọn, đi theo foreign key của schema
+xuống mọi dòng con (cháu…, kể cả run con trỏ run cha) tới khi không còn dòng mới, rồi xóa từ bảng lá lên trong một
+transaction — bảng mới thêm sau này tự được tính, không cần sửa script.
+
+Giữ lại:
+- Dòng `conversations` (phòng vẫn mở được, hội thoại riêng vẫn ở thanh bên) — trừ khi `--drop-conversations` (chỉ xóa
+  hội thoại riêng không thuộc routine; phòng luôn được giữ vì gắn với Template).
+- `routines` / `routine_occurrences` (lịch chạy của Template); memory của agent (`memory_file_revisions.run_id` → NULL);
+  `audit_events` (nhật ký append-only, không có foreign key).
+
+Mặc định chỉ in số dòng sẽ xóa (dry run); thêm `--yes` để xóa thật. Từ chối khi còn run đang chạy/chờ trong phạm vi chọn
+(queued/running — dừng worker hoặc chờ xong), trừ khi `--force`.
+
+Chạy (từ root):
+    npm run dev:clear-chats -- --org org-green-sm                     # dry run: mọi hội thoại + phòng của org
+    npm run dev:clear-chats -- --org org-green-sm --yes
+    npm run dev:clear-chats -- --conversation conv_room_… --yes       # một hội thoại/phòng (lặp lại được)
+    npm run dev:clear-chats -- --org org-green-sm --rooms-only --yes  # chỉ phòng
+"""
+
+import argparse
+import sys
+from collections.abc import Iterable
+
+from sqlalchemy import Connection, Table, and_, select, tuple_, update
+
+from persistence.db import create_engine_from_env
+from persistence.schema import metadata
+from runtime_config import deployment_environment
+
+ALLOWED_ENVIRONMENTS = ("local", "test")
+# Lịch chạy của Template: không đi xuống qua foreign key (routine giữ hội thoại riêng của nó).
+KEEP_TABLES = frozenset({"routines", "routine_occurrences"})
+# Foreign key tới run chỉ là "nguồn gốc": giữ dòng, bỏ liên kết (memory của agent không mất khi xóa hội thoại).
+NULLIFY = {"memory_file_revisions": ("run_id",)}
+# Run worker đang cầm (đang chạy/sắp chạy); run chờ người/chờ con không bị worker đụng nên xóa được.
+ACTIVE_RUN_STATUSES = ("queued", "running")
+CHUNK = 500
+
+Rows = dict[tuple, dict]
+
+
+def _chunks(values: list, size: int = CHUNK) -> Iterable[list]:
+    for start in range(0, len(values), size):
+        yield values[start:start + size]
+
+
+def _in(columns: list, values: list):
+    return columns[0].in_([v[0] for v in values]) if len(columns) == 1 else tuple_(*columns).in_(values)
+
+
+def _pk(table: Table, row) -> tuple:
+    return tuple(row[c.name] for c in table.primary_key.columns)
+
+
+def collect(conn: Connection, conversation_filter) -> dict[str, Rows]:
+    """Dòng sẽ xử lý của mỗi bảng (khóa chính → dòng), đi theo foreign key tới điểm bất động."""
+    conversations = metadata.tables["conversations"]
+    selected: dict[str, Rows] = {"conversations": {
+        _pk(conversations, r): dict(r) for r in conn.execute(select(conversations).where(conversation_filter)).mappings()}}
+    changed = True
+    while changed:
+        changed = False
+        for table in metadata.sorted_tables:
+            if table.name in KEEP_TABLES:
+                continue
+            for fk in table.foreign_key_constraints:
+                parent = fk.referred_table.name
+                if parent not in selected or not selected[parent]:
+                    continue
+                child_cols = [e.parent for e in fk.elements]
+                parent_cols = [e.column.name for e in fk.elements]
+                values = list({tuple(row[c] for c in parent_cols) for row in selected[parent].values()
+                               if all(row[c] is not None for c in parent_cols)})
+                rows = selected.setdefault(table.name, {})
+                for part in _chunks(values):
+                    for r in conn.execute(select(table).where(_in(child_cols, part))).mappings():
+                        key = _pk(table, r)
+                        if key not in rows:
+                            rows[key] = dict(r)
+                            changed = True
+    return selected
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Xóa nội dung hội thoại/phòng để kiểm thử (chỉ local/test).")
+    scope = parser.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--org", help="mọi hội thoại + phòng của org")
+    scope.add_argument("--conversation", action="append", help="conversation_id (lặp lại được)")
+    parser.add_argument("--rooms-only", action="store_true", help="chỉ phòng (kind = room)")
+    parser.add_argument("--drop-conversations", action="store_true",
+                        help="xóa luôn dòng hội thoại riêng (phòng và hội thoại của routine luôn được giữ)")
+    parser.add_argument("--yes", action="store_true", help="xóa thật (mặc định chỉ in số dòng)")
+    parser.add_argument("--force", action="store_true", help="xóa cả khi còn run đang chạy/chờ")
+    args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):  # console Windows (cp1252) không in được tiếng Việt
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+    environment = deployment_environment()
+    if environment not in ALLOWED_ENVIRONMENTS:
+        print(f"Từ chối: CAI_ENV={environment!r}; script chỉ chạy ở {', '.join(ALLOWED_ENVIRONMENTS)}.", file=sys.stderr)
+        return 2
+
+    conversations = metadata.tables["conversations"]
+    condition = (conversations.c.org_id == args.org) if args.org else conversations.c.conversation_id.in_(args.conversation)
+    if args.rooms_only:
+        condition = and_(condition, conversations.c.kind == "room")
+
+    engine = create_engine_from_env()
+    with engine.begin() as conn:
+        selected = collect(conn, condition)
+        picked = selected["conversations"]
+        if not picked:
+            print("Không có hội thoại nào khớp.")
+            return 1
+        active = sorted(row["run_id"] for row in selected.get("runs", {}).values()
+                        if row.get("status") in ACTIVE_RUN_STATUSES)
+        if active and not args.force:
+            print(f"Còn {len(active)} run đang chạy/chờ ({', '.join(active[:3])}…). Dừng worker hoặc chờ xong, hoặc thêm "
+                  "--force.", file=sys.stderr)
+            return 3
+        rooms = sum(1 for row in picked.values() if row.get("kind") == "room")
+        print(f"{len(picked)} hội thoại ({rooms} phòng). {'XÓA' if args.yes else 'Dry run — thêm --yes để xóa'}:")
+        routine_conversations = {r for (r,) in conn.execute(select(metadata.tables["routines"].c.conversation_id))
+                                 if r is not None}
+        for table in reversed(metadata.sorted_tables):  # con trước cha
+            rows = selected.get(table.name)
+            if not rows:
+                continue
+            keys = list(rows)
+            if table.name == "conversations":
+                if not args.drop_conversations:
+                    continue
+                keys = [k for k, row in rows.items()
+                        if row.get("kind") != "room" and row["conversation_id"] not in routine_conversations]
+                if not keys:
+                    continue
+            pk_cols = list(table.primary_key.columns)
+            if table.name in NULLIFY:
+                print(f"  {table.name}: {len(keys)} dòng — bỏ liên kết ({', '.join(NULLIFY[table.name])} → NULL)")
+                if args.yes:
+                    for part in _chunks(keys):
+                        conn.execute(update(table).where(_in(pk_cols, part))
+                                     .values({col: None for col in NULLIFY[table.name]}))
+                continue
+            print(f"  {table.name}: {len(keys)} dòng")
+            if args.yes:
+                # Một câu lệnh mỗi bảng: bảng tự tham chiếu (run con → run cha) xóa cả hai trong cùng câu lệnh.
+                conn.execute(table.delete().where(_in(pk_cols, keys)))
+        if not args.yes:
+            conn.rollback()
+    if args.yes:
+        print("Xong. Tải lại trang web (F5).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
