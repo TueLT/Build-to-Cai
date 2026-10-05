@@ -1,0 +1,272 @@
+"""Đăng nhập bằng Google và phiên cookie (Spec 057 §1).
+
+- **Bắt đầu** (`start`): state + nonce ngẫu nhiên một lần, chỉ lưu hash (`google_signin_states`, TTL 10 phút); PKCE S256
+  với verifier suy ra từ state (`integrations.google_signin`). `next` chỉ nhận đường dẫn tương đối của web.
+- **Callback**: state phải khớp cookie `cai_signin_state` của chính trình duyệt đã bắt đầu (chống login CSRF) và còn hạn,
+  tiêu thụ đúng một lần; đổi code, xác minh ID token (chữ ký JWKS, `iss`, `aud`, `exp`, `nonce`), bắt buộc
+  `email_verified`. Khớp người: theo `sub` đã lưu; chưa có `sub` → theo email admin đã nhập (không phân biệt hoa thường) và
+  lưu `sub`. Không khớp / người bị tắt / dòng email đã gắn `sub` khác → về `/login?error=google_not_linked` (không lộ tồn
+  tại), audit `auth.signin_denied` với email đã che một phần. Khớp → phiên mới 7 ngày (chỉ lưu HMAC của token), audit
+  `auth.signed_in`.
+- **Phiên**: cookie `cai_session` (httpOnly, `SameSite=Lax`, `Secure` khi `CAI_ENV` khác `local`). `resolve_session`
+  (dùng ở `api.dev_identity.verified_user_id`) chỉ nhận phiên chưa thu hồi, chưa hết hạn, của principal user active.
+- **Đăng xuất**: thu hồi phiên của cookie đang gửi, audit `auth.signed_out`; cookie lạ/hết hạn → chỉ xóa cookie.
+- `me`: danh tính đã xác minh của request (`identity.read` trên chính mình, owner rule S2) + cách đăng nhập.
+
+Token, code, secret không bao giờ vào log/audit/response.
+"""
+
+import hashlib
+import hmac
+import secrets
+import uuid
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any
+from urllib.parse import urlencode
+
+from sqlalchemy import delete, func, insert, select, update
+
+from domain.canonical import content_digest
+from governance.auth.actions import Action, ResourceType
+from integrations.google_signin import GoogleSigninClient, SigninError, authorization_url, default_client, sha256_hex
+from persistence.audit import UNKNOWN_ORG_ID, append_audit
+from persistence.google_identities import by_email, by_sub, identities_of, store_sub
+from persistence.schema import google_signin_states, principals, user_sessions
+from runtime_config import (
+    SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, GoogleSigninSettings, deployment_environment,
+    google_signin_settings, session_secret,
+)
+from task_services.platform import PlatformServices, utcnow
+
+SESSION_COOKIE = "cai_session"
+STATE_COOKIE = "cai_signin_state"
+STATE_COOKIE_PATH = "/api/v1/auth/google"
+LOGIN_PATH = "/login"
+MAX_NEXT_CHARS = 512
+# Mã lỗi trả về trang đăng nhập của web (`/login?error=<mã>`).
+ERROR_NOT_LINKED = "google_not_linked"
+ERROR_CANCELLED = "google_cancelled"
+ERROR_FAILED = "google_failed"
+
+
+class GoogleSigninDisabled(Exception):
+    """Thiếu cấu hình đăng nhập Google (API trả 404 `google_signin_disabled`)."""
+
+
+@dataclass(frozen=True)
+class SigninStart:
+    authorization_url: str
+    state: str
+
+
+@dataclass(frozen=True)
+class SigninResult:
+    """Kết quả callback: `redirect` (đường dẫn web tương đối); `session_token` chỉ có khi đăng nhập thành công."""
+
+    redirect: str
+    session_token: str | None = None
+
+
+@dataclass(frozen=True)
+class ResolvedSession:
+    session_id: str
+    org_id: str
+    principal_id: str
+
+
+def secure_cookies() -> bool:
+    """`Secure` cho cookie phiên ở mọi môi trường trừ `local` (http://localhost)."""
+    return deployment_environment() != "local"
+
+
+def session_token_hash(secret: str, token: str) -> str:
+    return hmac.new(secret.encode("utf-8"), token.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def safe_next(value: str | None) -> str:
+    """Chỉ đường dẫn tương đối của web (`/…`, không `//`, không `\\`, không vào `/api/`); khác → `/`."""
+    if not value or len(value) > MAX_NEXT_CHARS or not value.startswith("/") or value.startswith("//"):
+        return "/"
+    if "\\" in value or any(ord(char) < 32 for char in value) or value.startswith("/api/") or value == "/api":
+        return "/"
+    return value
+
+
+def mask_email(email: str) -> str:
+    """`an.nguyen@example.test` → `an***@example.test` (audit của lần đăng nhập bị từ chối không giữ email đầy đủ)."""
+    local, _, domain = email.partition("@")
+    return f"{local[:2]}***@{domain}" if domain else "***"
+
+
+def login_redirect(error: str) -> str:
+    return f"{LOGIN_PATH}?{urlencode({'error': error})}"
+
+
+def resolve_session(engine, token: str) -> ResolvedSession | None:
+    """Phiên còn hiệu lực của cookie: chưa thu hồi, chưa hết hạn, principal user active. Thiếu `CAI_SESSION_SECRET` → None
+    (không chấp nhận phiên nào)."""
+    secret = session_secret()
+    if secret is None or not token or len(token) > 256:
+        return None
+    with engine.connect() as conn:
+        row = conn.execute(
+            select(user_sessions.c.session_id, user_sessions.c.org_id, user_sessions.c.principal_id)
+            .join(principals, (principals.c.org_id == user_sessions.c.org_id)
+                  & (principals.c.principal_id == user_sessions.c.principal_id))
+            .where(user_sessions.c.token_hash == session_token_hash(secret, token),
+                   user_sessions.c.revoked_at.is_(None), user_sessions.c.expires_at > func.now(),
+                   principals.c.status == "active", principals.c.kind == "user")
+        ).one_or_none()
+    if row is None:
+        return None
+    return ResolvedSession(session_id=row.session_id, org_id=row.org_id, principal_id=row.principal_id)
+
+
+class AuthServices:
+    def __init__(self, services: PlatformServices, *, client: GoogleSigninClient | None = None) -> None:
+        self.services = services
+        self.engine = services.engine
+        self._client = client
+
+    @property
+    def client(self) -> GoogleSigninClient:
+        return self._client or default_client()
+
+    @staticmethod
+    def _settings() -> GoogleSigninSettings:
+        settings = google_signin_settings()
+        if settings is None:
+            raise GoogleSigninDisabled()
+        return settings
+
+    # --- Luồng đăng nhập ---
+
+    def start(self, next_path: str | None) -> SigninStart:
+        settings = self._settings()
+        state, nonce = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        now = utcnow()
+        with self.engine.begin() as conn:
+            conn.execute(delete(google_signin_states).where(google_signin_states.c.expires_at < now))
+            conn.execute(insert(google_signin_states).values(
+                state_hash=sha256_hex(state), nonce_hash=sha256_hex(nonce), next_path=safe_next(next_path),
+                expires_at=now + timedelta(seconds=SIGNIN_STATE_TTL_SECONDS)))
+        return SigninStart(authorization_url=authorization_url(settings, state=state, nonce=nonce), state=state)
+
+    def callback(self, *, state: str | None, code: str | None, error: str | None,
+                 state_cookie: str | None) -> SigninResult:
+        settings = self._settings()
+        if not state or len(state) > 256 or not state_cookie or not hmac.compare_digest(state, state_cookie):
+            return SigninResult(login_redirect(ERROR_FAILED))
+        with self.engine.begin() as conn:
+            row = conn.execute(
+                update(google_signin_states)
+                .where(google_signin_states.c.state_hash == sha256_hex(state),
+                       google_signin_states.c.consumed_at.is_(None), google_signin_states.c.expires_at > func.now())
+                .values(consumed_at=func.now())
+                .returning(google_signin_states.c.nonce_hash, google_signin_states.c.next_path)
+            ).one_or_none()
+        if row is None:
+            return SigninResult(login_redirect(ERROR_FAILED))
+        if error:
+            return SigninResult(login_redirect(ERROR_CANCELLED if error == "access_denied" else ERROR_FAILED))
+        if not code or len(code) > 2048:
+            return SigninResult(login_redirect(ERROR_FAILED))
+        try:
+            id_token = self.client.exchange_code(settings, code=code, state=state)
+            profile = self.client.verify_id_token(id_token, client_id=settings.client_id, nonce_hash=row.nonce_hash)
+        except SigninError as failure:
+            self._denied(UNKNOWN_ORG_ID, "google", failure.code)
+            return SigninResult(login_redirect(ERROR_NOT_LINKED if failure.code == "email_unverified"
+                                               else ERROR_FAILED))
+        principal = self._match(profile.sub, profile.email)
+        if principal is None:
+            return SigninResult(login_redirect(ERROR_NOT_LINKED))
+        org_id, principal_id = principal
+        return SigninResult(redirect=row.next_path, session_token=self._new_session(org_id, principal_id))
+
+    def _match(self, sub: str, email: str) -> tuple[str, str] | None:
+        """(org, principal) của tài khoản Google: theo `sub`, rồi theo email chưa gắn `sub` (lưu `sub`)."""
+        with self.engine.begin() as conn:
+            identity = by_sub(conn, sub)
+            if identity is None:
+                identity = by_email(conn, email)
+                if identity is None:
+                    self._denied(UNKNOWN_ORG_ID, mask_email(email), "google_account_not_linked", conn=conn)
+                    return None
+                if identity.sub is not None:
+                    # Email này đã gắn một tài khoản Google khác (sub khác): không chiếm chỗ.
+                    self._denied(identity.org_id, mask_email(email), "google_sub_mismatch", conn=conn)
+                    return None
+                if not store_sub(conn, identity, sub):
+                    self._denied(identity.org_id, mask_email(email), "google_identity_changed", conn=conn)
+                    return None
+            active = conn.execute(select(principals.c.principal_id).where(
+                principals.c.org_id == identity.org_id, principals.c.principal_id == identity.principal_id,
+                principals.c.kind == "user", principals.c.status == "active")).scalar_one_or_none()
+            if active is None:
+                self._denied(identity.org_id, mask_email(email), "principal_disabled", conn=conn)
+                return None
+        return identity.org_id, identity.principal_id
+
+    def _new_session(self, org_id: str, principal_id: str) -> str:
+        secret = session_secret()
+        assert secret is not None  # đã kiểm ở `google_signin_settings`
+        token = secrets.token_urlsafe(32)
+        session_id = f"ses_{uuid.uuid4().hex}"
+        now = utcnow()
+        with self.engine.begin() as conn:
+            # Dọn phiên đã hết hạn của chính người này (không giữ token, chỉ hash).
+            conn.execute(delete(user_sessions).where(user_sessions.c.org_id == org_id,
+                                                     user_sessions.c.principal_id == principal_id,
+                                                     user_sessions.c.expires_at < now))
+            conn.execute(insert(user_sessions).values(
+                session_id=session_id, token_hash=session_token_hash(secret, token), org_id=org_id,
+                principal_id=principal_id, auth_method="google",
+                expires_at=now + timedelta(seconds=SESSION_TTL_SECONDS)))
+            append_audit(conn, org_id=org_id, actor_id=principal_id, event="auth.signed_in", resource_type="session",
+                         resource_id=session_id, decision="allow", reason_code="google")
+        return token
+
+    def _denied(self, org_id: str, resource_id: str, reason: str, *, conn=None) -> None:
+        values = dict(org_id=org_id, actor_id="anonymous", event="auth.signin_denied", resource_type="google_account",
+                      resource_id=resource_id, decision="deny", reason_code=reason)
+        if conn is not None:
+            append_audit(conn, **values)
+            return
+        with self.engine.begin() as own:
+            append_audit(own, **values)
+
+    # --- Danh tính hiện tại + đăng xuất ---
+
+    def me(self, caller: str, *, auth_method: str) -> dict[str, Any]:
+        context = self.services.viewer(caller)
+        self.services.authorize(context, Action.IDENTITY_READ, ResourceType.IDENTITY, context.initiator_user_id)
+        with self.engine.connect() as conn:
+            name = conn.execute(select(principals.c.display_name).where(
+                principals.c.org_id == context.org_id,
+                principals.c.principal_id == context.initiator_user_id)).scalar_one()
+            identity = identities_of(conn, context.org_id, [context.initiator_user_id]).get(context.initiator_user_id)
+        return {"principal_id": context.initiator_user_id, "org_id": context.org_id, "display_name": name,
+                "auth_method": auth_method, "google_email": identity.email if identity is not None else None}
+
+    def logout(self, token: str | None) -> bool:
+        """Thu hồi phiên của cookie (nếu còn hiệu lực); True = có phiên bị thu hồi."""
+        if not token:
+            return False
+        resolved = resolve_session(self.engine, token)
+        if resolved is None:
+            return False
+        context = self.services.viewer(resolved.principal_id)
+        digest = content_digest({"operation": "auth.logout", "session_id": resolved.session_id,
+                                 "requester": resolved.principal_id})
+        self.services.authorize(context, Action.IDENTITY_LINK, ResourceType.IDENTITY, resolved.principal_id,
+                                payload_digest=digest)
+        with self.engine.begin() as conn:
+            conn.execute(update(user_sessions).where(user_sessions.c.session_id == resolved.session_id,
+                                                     user_sessions.c.revoked_at.is_(None))
+                         .values(revoked_at=func.now()))
+            append_audit(conn, org_id=resolved.org_id, actor_id=resolved.principal_id, event="auth.signed_out",
+                         resource_type="session", resource_id=resolved.session_id, decision="allow",
+                         payload_digest=digest)
+        return True

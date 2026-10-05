@@ -10,7 +10,7 @@
  * Frame tạm `run.reasoning_delta` (tóm tắt suy nghĩ đang sinh) đi qua `subscribeReasoningDeltas`.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { API_V1_PREFIX, DEV_USER_HEADER } from './client';
+import { API_V1_PREFIX, identityHeaders } from './client';
 import { runtimeConfig } from './runtimeConfig';
 
 export type StreamStatus = 'connecting' | 'live' | 'reconnecting' | 'fallback' | 'denied';
@@ -185,7 +185,7 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
       const alive = () => { clearTimeout(watchdog); watchdog = setTimeout(() => controller.abort(), runtimeConfig.streamIdleTimeoutMs); };
       try {
         const response = await fetch(`${API_V1_PREFIX}/stream`, { signal: controller.signal, headers: {
-          Accept: 'text/event-stream', [DEV_USER_HEADER]: devUser, ...(cursor ? { 'Last-Event-ID': cursor } : {}),
+          Accept: 'text/event-stream', ...identityHeaders(devUser), ...(cursor ? { 'Last-Event-ID': cursor } : {}),
         } });
         if (!active) return;
         if (response.status === 401 || response.status === 403) { setStatus('denied'); invalidate(); return; }

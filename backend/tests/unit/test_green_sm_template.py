@@ -27,6 +27,12 @@ from tests.fleet_support import FLEET_TEMPLATE, REPO, fleet_db_session
 FLEET_PEOPLE = REPO / "configs" / "environments" / "local" / "people-green-sm.yaml"
 A01, A02, A03, A04, A05 = ("gsm-quan-ly-doi-xe", "gsm-tinh-trang-xe", "gsm-ha-tang-sac", "gsm-nhu-cau-khu-vuc",
                            "gsm-noti-bot")
+# Spec 057 (sửa 05/10: bỏ agent "Lịch họp", A01 đặt lịch họp trực tiếp) — tài khoản Google cá nhân của requester
+# (connector google-personal) + find_meeting_time.
+MEETING = A01
+PERSONAL_READS = {"personal_calendar_list_events"}
+PERSONAL_WRITES = {"personal_calendar_create_event": "lich_hop_tao", "personal_calendar_update_event": "lich_hop_doi",
+                   "personal_calendar_delete_event": "lich_hop_huy"}
 MANAGER, DIRECTOR, ADMIN, NO_ROLE = "user-fleet-manager", "user-fleet-director", "user-fleet-admin", "user-fleet-no-role"
 DRIVE_READS = ("drive_search", "drive_list_folder", "drive_read", "sheets_outline", "sheets_read_rendered")
 DRIVE_WRITES = {"sheets_update_values": "sheet_ghi_de_o", "sheets_append_values": "sheet_them_dong_cuoi",
@@ -53,9 +59,11 @@ BUILTIN = {"code_sandbox", "retrieve_evidence"}
 RETRIEVERS = (A01, A02, A03, A04)
 TOOLS = {agent_id: tools | drive(agent_id) | ({"retrieve_evidence"} if agent_id in RETRIEVERS else set())
          for agent_id, tools in FLEET_TOOLS.items()}
+TOOLS[A01] |= {"find_meeting_time"} | PERSONAL_READS
 WRITE_TOOLS = set(DRIVE_WRITES)
 FLEET_MCP = set().union(*FLEET_TOOLS.values()) - BUILTIN
-MCP_TOOLS = set().union(*TOOLS.values()) - BUILTIN | WRITE_TOOLS
+PERSONAL_MCP = PERSONAL_READS | set(PERSONAL_WRITES)
+MCP_TOOLS = set().union(*TOOLS.values()) - BUILTIN - {"find_meeting_time"} | WRITE_TOOLS | set(PERSONAL_WRITES)
 # Spec 034: thư mục phòng ban (bố cục Drive của con người); tool đọc và tool ghi của cùng agent có danh sách riêng.
 # Đây là `allowed_folders` của binding theo agent trước Spec 039 (`*_a01`…`*_a05` trong tools.yaml ở main 6487ba6): Spec 039
 # phải cho đúng các thư mục này qua `connector_scopes`.
@@ -95,14 +103,19 @@ def test_template_validates_with_discovered_fleet_db_tools(loaded, google_fake_s
     assert set(manifests) == MCP_TOOLS
     assert {manifests[tool_id].server_origin for tool_id in FLEET_MCP} == {server.origin}
     assert {manifests[tool_id].server_origin for tool_id in MCP_TOOLS - FLEET_MCP} == {google_fake_server.origin}
-    assert all(m.annotations.get("readOnlyHint") is (m.tool_id not in WRITE_TOOLS) for m in manifests.values())
+    assert all(m.annotations.get("readOnlyHint") is (m.tool_id not in WRITE_TOOLS | set(PERSONAL_WRITES))
+               for m in manifests.values())
     bindings = {tool.tool_id: tool for tool in template.tools}
     # Export lưu thành file của run cho sandbox; describe vào context.
     assert {tool_id for tool_id, tool in bindings.items() if tool.result == "file"} == {
         tool_id for tool_id in MCP_TOOLS if tool_id.startswith("export_")}
     assert all(bindings[tool_id].params["server_ref"] == "directory:fleet-db" for tool_id in FLEET_MCP)
     assert all(bindings[tool_id].params["server_ref"] == "directory:google-workspace"
-               for tool_id in MCP_TOOLS - FLEET_MCP)
+               for tool_id in MCP_TOOLS - FLEET_MCP - PERSONAL_MCP)
+    # Spec 057: tool lịch cá nhân dùng tài khoản Google của requester (account: user, Spec 032).
+    assert all(bindings[tool_id].params["server_ref"] == "directory:google-personal"
+               and bindings[tool_id].params["account"] == "user" for tool_id in PERSONAL_MCP)
+    assert bindings["find_meeting_time"].params == {"calendar_connector": "directory:google-personal"}
     # inputSchema phẳng: export nhận filters là chuỗi JSON.
     schema = manifests["export_tinh_trang_xe"].input_schema
     assert schema["required"] == ["view"] and schema["properties"]["filters"]["type"] == "string"
@@ -188,7 +201,8 @@ def test_google_tools_are_declared_once_without_per_agent_copies(loaded):
     google = [t for t in template.tools if t.params.get("server_ref") == "directory:google-workspace"]
     assert {t.tool_id for t in google} == set(DRIVE_READS) | WRITE_TOOLS
     assert not any("allowed_folders" in t.params for t in template.tools)
-    assert (len(template.tools), len(template.effects)) == (21, 8)  # trước Spec 039: 58 binding, 26 effect; +retrieve_evidence
+    # trước Spec 039: 58 binding, 26 effect; +retrieve_evidence; Spec 057: +5 binding lịch họp, +3 effect lich_hop_*.
+    assert (len(template.tools), len(template.effects)) == (26, 11)
     ids = [t.tool_id for t in template.tools] + [e.effect_type for e in template.effects]
     ids += [ref for agent in template.agents for ref in (*agent.tools, *agent.effects)]
     assert not [item for item in ids if re.search(r"_a0[1-5]$", item)]
@@ -219,7 +233,7 @@ def test_google_tools_are_limited_to_the_agent_folders(loaded, monkeypatch):
             effective = effective_scope(template, agent_id, params, directory_entry(params))
             assert (effective.header, effective.values) == (ALLOWED_FOLDERS_HEADER, ids(folders)), (agent_id, tool)
         # Ghi Sheet chỉ qua effect `kind: tool` dùng chung; thư mục ghi = phạm vi ghi của agent đề xuất.
-        own = {effects[e].tool for e in members[agent_id].effects if effects[e].kind == "tool"}
+        own = {effects[e].tool for e in members[agent_id].effects if effects[e].kind == "tool"} - set(PERSONAL_WRITES)
         assert own == (WRITE_TOOLS if agent_id in WRITERS else set())
         for tool in WRITE_TOOLS:
             params = McpParams.model_validate(bindings[tool].params)
@@ -254,6 +268,15 @@ def test_effects_skills_and_shift_start_triggers(loaded):
     assert {effect.effect_type: effect.recipient_role for effect in template.effects if effect.kind == "task"} == {
         "canh_bao_doi_xe": "quan-ly-doi-xe", "giao_viec_xuong": "truong-xuong"}
     assert all(effect.requires_approval for effect in template.effects)
+    # Spec 057 §5: lịch họp (A01) — effect ghi lịch cá nhân, người yêu cầu luôn tự duyệt, chỉ mời người trong org.
+    assert members[A01].effects[-3:] == ("lich_hop_tao", "lich_hop_doi", "lich_hop_huy")
+    assert not any(effect.startswith("lich_hop_") for agent_id in (A02, A03, A04, A05) for effect in members[agent_id].effects)
+    by_type = {effect.effect_type: effect for effect in template.effects}
+    assert {effect: by_type[effect].tool for effect in PERSONAL_WRITES.values()} == {
+        effect: tool for tool, effect in PERSONAL_WRITES.items()}
+    assert all(by_type[effect].always_ask_human for effect in PERSONAL_WRITES.values())
+    assert {effect: by_type[effect].attendee_field for effect in PERSONAL_WRITES.values()} == {
+        "lich_hop_tao": "attendees", "lich_hop_doi": "attendees", "lich_hop_huy": None}
     assert set(members[A01].skills) == {"phan-tich-nguyen-nhan", "lap-lich-bao-duong"}
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
         A02: ("chi-so-tinh-trang-xe",), A03: ("chi-so-ha-tang-sac",), A04: ("chi-so-nhu-cau",),
@@ -276,6 +299,10 @@ def test_default_roles_d07(loaded):
         "user-telegram-gateway-fleet": ("org-admin",)}
     assert {p.principal_id: p.supervisor_principal_id for p in profiles if p.kind == "agent"} == {
         agent_id: MANAGER for agent_id in TOOLS}
+    # Spec 057 §6 + Q34: quản lý đội xe, trưởng xưởng, quản trị org chạy được A01 (đặt lịch họp).
+    for principal in (MANAGER, "user-fleet-workshop", ADMIN):
+        assert any(g.principal_id == principal and g.action is Action.AGENT_EXECUTE and g.resource_id == MEETING
+                   for g in policy_grants(template, profiles))
     policy = build_template_policy(template, template_digest=template_digest(template), members=[
         Member(p.principal_id, p.kind, p.role_ids, p.supervisor_principal_id) for p in profiles])
 
@@ -289,6 +316,9 @@ def test_default_roles_d07(loaded):
         assert has(DIRECTOR, Action.AGENT_READ, agent_id) and not has(DIRECTOR, Action.AGENT_CONFIGURE, agent_id)
         assert not any(g.principal_id == NO_ROLE for g in policy.grants if g.resource_id == agent_id)
     assert not has(DIRECTOR, Action.AGENT_EXECUTE, A05)  # A05 chạy theo routine của người giám sát
+    assert has("user-fleet-workshop", Action.AGENT_EXECUTE, A01)
+    assert has(MANAGER, Action.SOURCE_READ, "find_meeting_time")
+    assert has(MANAGER, Action.TOOL_EXECUTE, "personal_calendar_create_event")
     # Quyền dùng tool sinh từ agent.execute (Spec 016), không khai theo role.
     assert has(MANAGER, Action.TOOL_EXECUTE, "export_tinh_trang_xe") and has(DIRECTOR, Action.TOOL_EXECUTE, "export_kpi") is False
     assert has(DIRECTOR, Action.TOOL_EXECUTE, "export_nhu_cau_khu_vuc") and has(MANAGER, Action.TOOL_EXECUTE, "export_kpi")
@@ -380,7 +410,7 @@ def test_shared_conventions_live_once_in_agents_md(loaded):
 def test_operations_room_has_both_roles_and_the_four_fleet_agents(loaded):
     """Spec 055 §1: phòng "Điều hành đội xe" — quản lý đội xe và trưởng xưởng là thành viên (theo role, người mẫu tổng
     hợp trong people file), A01 là lead, A02–A04 nằm trong delegates của A01; A05 (routine) không ở phòng. Phòng không cấp
-    quyền: trưởng xưởng vẫn chỉ chạy được A02 theo roles.yaml."""
+    quyền: trưởng xưởng chạy A02 và A01 (Q34, đặt lịch họp) theo roles.yaml."""
     template = loaded[0]
     (room,) = template.rooms
     assert (room.id, room.name, room.lead) == ("dieu-hanh-doi-xe", "Điều hành đội xe", A01)
@@ -390,3 +420,20 @@ def test_operations_room_has_both_roles_and_the_four_fleet_agents(loaded):
     holders = {p.principal_id for p in profiles if p.kind == "user" and set(p.role_ids) & set(room.roles)}
     # user-fleet-admin giữ mọi role (tài khoản demo) nên cũng thuộc phòng với hai role trên.
     assert holders == {MANAGER, "user-fleet-workshop", ADMIN}
+
+
+def policy_grants(template, profiles):
+    policy = build_template_policy(template, template_digest=template_digest(template), members=[
+        Member(p.principal_id, p.kind, p.role_ids, p.supervisor_principal_id) for p in profiles])
+    return policy.grants
+
+
+def test_a01_books_meetings_in_real_time(loaded):
+    """Spec 057 §6 (sửa 05/10): A01 đặt lịch họp trực tiếp — giờ thật (không sim_now), hỏi lại khi thiếu thời lượng/người,
+    đề xuất ≤ 3 khung, luôn nói ai chưa biết lịch rảnh; không còn agent "Lịch họp"."""
+    members = agents(loaded[0])
+    assert "gsm-lich-hop" not in members
+    text = " ".join(members[A01].instructions.split())
+    for phrase in ("giờ thật", "KHÔNG theo sim_now", "hỏi lại", "tối đa 3 khung giờ", "chưa biết lịch rảnh",
+                   "Cài đặt › Kết nối", "not_organizer"):
+        assert phrase in text, phrase

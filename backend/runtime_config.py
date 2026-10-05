@@ -567,3 +567,113 @@ def retrieval_settings() -> RetrievalSettings:
         outline_max_sections=_bounded_int(OUTLINE_MAX_SECTIONS_ENV, DEFAULT_OUTLINE_MAX_SECTIONS,
                                           OUTLINE_MAX_SECTIONS_CEILING),
     )
+
+
+# --- Đăng nhập bằng Google + phiên cookie (Spec 057 §1) ---
+
+GOOGLE_SIGNIN_CLIENT_ID_ENV = "CAI_GOOGLE_SIGNIN_CLIENT_ID"
+GOOGLE_SIGNIN_CLIENT_SECRET_ENV = "CAI_GOOGLE_SIGNIN_CLIENT_SECRET"
+GOOGLE_SIGNIN_REDIRECT_URI_ENV = "CAI_GOOGLE_SIGNIN_REDIRECT_URI"
+SESSION_SECRET_ENV = "CAI_SESSION_SECRET"
+# Đi qua proxy Vite để cookie phiên cùng origin với web (Spec 057 §1).
+DEFAULT_GOOGLE_SIGNIN_REDIRECT_URI = "http://localhost:5173/api/v1/auth/google/callback"
+MIN_SESSION_SECRET_CHARS = 32
+# Q9: phiên đăng nhập 7 ngày; phiên state/nonce của luồng đăng nhập 10 phút (§1).
+SESSION_TTL_SECONDS = 7 * 24 * 3600
+SIGNIN_STATE_TTL_SECONDS = 600
+
+
+@dataclass(frozen=True)
+class GoogleSigninSettings:
+    """OAuth client đăng nhập cAI (client thứ hai, Q8). `client_secret` và `session_secret` là secret: không log, không
+    đưa vào lỗi/response."""
+
+    client_id: str
+    client_secret: str = field(repr=False)
+    redirect_uri: str
+    session_secret: str = field(repr=False)
+
+
+def google_signin_settings() -> GoogleSigninSettings | None:
+    """None = đăng nhập Google tắt (thiếu một trong client id, client secret, `CAI_SESSION_SECRET`): nút Google ẩn, route
+    `/auth/google/*` trả 404 `google_signin_disabled`. Đặt đủ mà giá trị sai (redirect URI không phải URL http(s) tuyệt
+    đối, `http` ngoài local/test, session secret ngắn hơn 32 ký tự) → API từ chối khởi động (ADR 007)."""
+    client_id = os.environ.get(GOOGLE_SIGNIN_CLIENT_ID_ENV, "").strip()
+    client_secret = os.environ.get(GOOGLE_SIGNIN_CLIENT_SECRET_ENV, "").strip()
+    secret = os.environ.get(SESSION_SECRET_ENV, "").strip()
+    if not (client_id and client_secret and secret):
+        return None
+    if len(secret) < MIN_SESSION_SECRET_CHARS:
+        raise ConfigurationError(f"{SESSION_SECRET_ENV} phải dài ít nhất {MIN_SESSION_SECRET_CHARS} ký tự ngẫu nhiên")
+    redirect_uri = os.environ.get(GOOGLE_SIGNIN_REDIRECT_URI_ENV, "").strip() or DEFAULT_GOOGLE_SIGNIN_REDIRECT_URI
+    parts = urlsplit(redirect_uri)
+    if parts.scheme not in {"http", "https"} or not parts.netloc or parts.query or parts.fragment:
+        # Không echo giá trị environment vào lỗi/log.
+        raise ConfigurationError(f"{GOOGLE_SIGNIN_REDIRECT_URI_ENV} phải là URL http(s) tuyệt đối, không query")
+    if parts.scheme == "http" and deployment_environment() not in {"local", "test"}:
+        raise ConfigurationError(f"{GOOGLE_SIGNIN_REDIRECT_URI_ENV} phải là https ngoài CAI_ENV local/test")
+    return GoogleSigninSettings(client_id=client_id, client_secret=client_secret, redirect_uri=redirect_uri,
+                                session_secret=secret)
+
+
+def session_secret() -> str | None:
+    """Khóa ký phiên cookie (HMAC); None khi chưa đặt hoặc quá ngắn (không phiên nào được tạo hay chấp nhận)."""
+    value = os.environ.get(SESSION_SECRET_ENV, "").strip()
+    return value if len(value) >= MIN_SESSION_SECRET_CHARS else None
+
+
+# --- Tìm giờ họp (Spec 057 §4): cấu hình org mặc định, không hardcode trong code nghiệp vụ ---
+
+MEETING_TIMEZONE_ENV = "CAI_MEETING_TIMEZONE"
+MEETING_WORKDAY_START_ENV = "CAI_MEETING_WORKDAY_START"
+MEETING_WORKDAY_END_ENV = "CAI_MEETING_WORKDAY_END"
+MEETING_WORKDAYS_ENV = "CAI_MEETING_WORKDAYS"
+DEFAULT_MEETING_TIMEZONE = "Asia/Ho_Chi_Minh"
+DEFAULT_MEETING_WORKDAY_START = "09:30"
+DEFAULT_MEETING_WORKDAY_END = "17:30"
+DEFAULT_MEETING_WORKDAYS = "1,2,3,4,5"
+_CLOCK_TIME = re.compile(r"^([01][0-9]|2[0-3]):([0-5][0-9])$")
+
+
+@dataclass(frozen=True)
+class MeetingSettings:
+    """Múi giờ, giờ làm việc (phút từ 0h) và ngày làm việc (ISO: 1 = thứ Hai) khi tìm giờ họp."""
+
+    timezone: str
+    workday_start_minutes: int
+    workday_end_minutes: int
+    workdays: frozenset[int]
+
+
+def clock_minutes(name: str, value: str) -> int:
+    """`HH:MM` (24 giờ) → số phút từ 0h; sai dạng → `ConfigurationError` (không echo giá trị)."""
+    match = _CLOCK_TIME.match(value.strip())
+    if match is None:
+        raise ConfigurationError(f"{name} phải có dạng HH:MM (24 giờ)")
+    return int(match.group(1)) * 60 + int(match.group(2))
+
+
+def meeting_settings() -> MeetingSettings:
+    """`CAI_MEETING_TIMEZONE` (IANA, mặc định Asia/Ho_Chi_Minh), `CAI_MEETING_WORKDAY_START`/`_END` (HH:MM, mặc định
+    09:30–17:30, Q11), `CAI_MEETING_WORKDAYS` (số ISO cách dấu phẩy, mặc định 1–5 = thứ Hai–thứ Sáu)."""
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    timezone = os.environ.get(MEETING_TIMEZONE_ENV, "").strip() or DEFAULT_MEETING_TIMEZONE
+    try:
+        ZoneInfo(timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ConfigurationError(f"{MEETING_TIMEZONE_ENV} phải là IANA timezone (vd Asia/Ho_Chi_Minh)") from None
+    start = clock_minutes(MEETING_WORKDAY_START_ENV,
+                          os.environ.get(MEETING_WORKDAY_START_ENV, "").strip() or DEFAULT_MEETING_WORKDAY_START)
+    end = clock_minutes(MEETING_WORKDAY_END_ENV,
+                        os.environ.get(MEETING_WORKDAY_END_ENV, "").strip() or DEFAULT_MEETING_WORKDAY_END)
+    if start >= end:
+        raise ConfigurationError(f"{MEETING_WORKDAY_START_ENV} phải trước {MEETING_WORKDAY_END_ENV}")
+    raw_days = os.environ.get(MEETING_WORKDAYS_ENV, "").strip() or DEFAULT_MEETING_WORKDAYS
+    try:
+        days = frozenset(int(item) for item in raw_days.split(","))
+    except ValueError:
+        raise ConfigurationError(f"{MEETING_WORKDAYS_ENV} phải là số 1..7 cách nhau bằng dấu phẩy") from None
+    if not days or not days <= frozenset(range(1, 8)):
+        raise ConfigurationError(f"{MEETING_WORKDAYS_ENV} phải là số 1..7 cách nhau bằng dấu phẩy")
+    return MeetingSettings(timezone=timezone, workday_start_minutes=start, workday_end_minutes=end, workdays=days)

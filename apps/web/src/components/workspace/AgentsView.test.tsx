@@ -46,7 +46,7 @@ describe('AgentsView', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
-  it('Spec 057: không có agent.configure mà có template.propose → Lưu gửi yêu cầu duyệt, không ghi trực tiếp', async () => {
+  it('Spec 058: không có agent.configure mà có template.propose → Lưu gửi yêu cầu duyệt, không ghi trực tiếp', async () => {
     const config = { ...CONFIG, can_configure: false, can_propose: true };
     const stub = stubFetch((url, init) => {
       if (url.includes('/api/v1/template-changes') && init?.method === 'POST') {

@@ -5,6 +5,7 @@ from typing import Any, Literal
 from pydantic import Field, model_validator
 
 from api.schemas.common import (
+    CommandModel,
     ContractModel,
     Cursor,
     OpaqueId,
@@ -909,6 +910,25 @@ class ToolWritePreviewView(ContractModel):
     blocked: ToolWriteBlockView | None = None
 
 
+class MeetingInviteeView(ContractModel):
+    """Một người được mời: email trong đối số tool; `principal_id`/`display_name` = người trong org có email Google đó
+    (None khi email không thuộc ai — effect sẽ bị chặn `attendee_not_in_org`)."""
+
+    email: str
+    principal_id: OpaqueId | None = None
+    display_name: str | None = None
+
+
+class MeetingEffectView(ContractModel):
+    """Phần hiển thị thẻ duyệt sự kiện (Spec 057 §5)."""
+
+    # Múi giờ hiển thị giờ họp của org (`CAI_MEETING_TIMEZONE`, mặc định Asia/Ho_Chi_Minh); None khi cấu hình lỗi.
+    timezone: str | None = None
+    # Google sẽ tạo link Meet khi duyệt (`add_meet_link` của đối số, mặc định true).
+    add_meet_link: bool = True
+    invitees: list[MeetingInviteeView] = []
+
+
 class ToolEffectView(ContractModel):
     """Tool ghi mà effect `kind: tool` sẽ gọi sau khi duyệt (Spec 022): theo Template version run đã pin.
 
@@ -926,6 +946,9 @@ class ToolEffectView(ContractModel):
     input_schema: dict[str, Any]
     # Spec 032 §3: diff trước → sau lúc đề xuất; None khi connector không có bản xem trước.
     preview: ToolWritePreviewView | None = None
+    # Spec 057 §5: effect mời người (sự kiện Calendar): người được mời theo tên, múi giờ hiển thị, link Meet; None với
+    # effect khác. Tiêu đề/giờ/địa điểm đọc từ `canonical_payload.fields` (summary, start, end, location, description).
+    meeting: MeetingEffectView | None = None
 
 
 class PlanApprovalView(ContractModel):
@@ -963,7 +986,7 @@ class ApprovalView(ContractModel):
 
     `kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước
     khi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`), `plan` (duyệt kế hoạch, Spec 042, chi tiết ở
-    `plan`), `template_change` (yêu cầu sửa Template do admin duyệt, Spec 057; nội dung ở `canonical_payload`).
+    `plan`), `template_change` (yêu cầu sửa Template do admin duyệt, Spec 058; nội dung ở `canonical_payload`).
     """
 
     proposal_id: OpaqueId
@@ -1062,6 +1085,17 @@ class MemberView(ContractModel):
     supervisor_ref: OpaqueId | None = None
     availability: Literal["available", "unavailable"]
     agent: AgentDetailsView | None = None
+    # Spec 057 §2: email Google admin đã nhập cho người này (None = chưa có; agent luôn None) và đã đăng nhập bằng Google
+    # ít nhất một lần chưa (`false` = "chưa đăng nhập lần nào"). Mọi member đọc được (cần để mời họp).
+    google_email: str | None = None
+    google_linked: bool = False
+
+
+class SetGoogleIdentityCommand(CommandModel):
+    """PUT `/members/{id}/google-identity` (`role.manage`): email Google của người này; đổi email → bỏ `sub` đã lưu
+    (người đó đăng nhập lại bằng tài khoản mới)."""
+
+    email: str = Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class MemberPage(ContractModel):

@@ -20,7 +20,7 @@ function formatTime(value: string | null | undefined): string {
   return value ? new Date(value).toLocaleString() : '—';
 }
 
-/** Duyệt/từ chối qua `POST /approvals/{id}/decisions` như mọi phiếu duyệt trong hội thoại (Spec 057 §4). */
+/** Duyệt/từ chối qua `POST /approvals/{id}/decisions` như mọi phiếu duyệt trong hội thoại (Spec 058 §4). */
 function DecisionForm({ devUser, change, onDecided }: { devUser: string; change: TemplateChangeView; onDecided: () => void }) {
   const { t } = useTranslation();
   const [comment, setComment] = useState('');
@@ -115,7 +115,7 @@ function ChangeCard({ devUser, change, onDecided }: { devUser: string; change: T
   );
 }
 
-/** Tab "Yêu cầu sửa Template" của `/admin/` (Spec 057 §6). */
+/** Tab "Yêu cầu sửa Template" của `/admin/` (Spec 058 §6). */
 export function TemplateChangesTab({ devUser }: { devUser: string }) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<'all' | TemplateChangeStatus>('pending');

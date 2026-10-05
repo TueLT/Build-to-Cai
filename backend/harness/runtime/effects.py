@@ -15,7 +15,13 @@ tên hiển thị của ứng viên được chọn. Người duyệt vẫn xác
 Effect `kind: tool` (Spec 022 §2): không có người nhận. `payload.fields` là đối số tool, validate theo
 `input_schema` đã pin (`payload_schema` của spec); `recipient_ref` luôn là `tool:<tool_id>` (harness đặt, không
 tin model). Requester không còn quyền dùng tool (`denied`) → trả model sửa, không tạo proposal.
+
+Spec 057 §5: effect tool khai `attendee_field` (đối số chứa chuỗi JSON mảng email người được mời) → mọi email phải là
+email Google đã liên kết của người trong org (`EffectCatalogView.invitees`); không thì trả model sửa với mã
+`attendee_not_in_org` (Q12: chỉ mời thành viên org).
 """
+
+import json
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -42,6 +48,8 @@ class EffectSpec:
     kind: Literal["task", "tool"] = "task"
     tool_id: str | None = None
     risk_tier: str | None = None
+    # Spec 057 §5: đối số chứa email người được mời (chuỗi JSON mảng email); None = effect không mời ai.
+    attendee_field: str | None = None
 
 
 def tool_recipient(tool_id: str) -> str:
@@ -59,6 +67,8 @@ class EffectCatalogView:
     candidates: Mapping[str, tuple[Candidate, ...]] = field(default_factory=dict)
     # Effect tool mà requester hiện không có quyền dùng tool (`tool.execute`): không đề xuất được (Spec 022).
     denied: frozenset[str] = frozenset()
+    # Spec 057: email Google (lowercase) của người trong org mời được; None = không có effect nào cần kiểm.
+    invitees: frozenset[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -124,6 +134,32 @@ def check_effect_proposal(
     return EffectCheck("ok", candidates=ids)
 
 
+ATTENDEE_NOT_IN_ORG = "attendee_not_in_org"
+
+
+def attendee_emails(value: Any) -> list[str] | None:
+    """Đối số người được mời (chuỗi JSON mảng email, hoặc mảng) → email lowercase; rỗng/không khai → []; sai dạng →
+    None."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return []
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        return None
+    return [item.strip().lower() for item in value if item.strip()]
+
+
+def outside_org(value: Any, invitees: frozenset[str] | None) -> list[str] | None:
+    """Email không thuộc người trong org (Q12); None = đối số sai dạng."""
+    emails = attendee_emails(value)
+    if emails is None:
+        return None
+    return [email for email in emails if invitees is None or email not in invitees]
+
+
 def _check_tool_effect(draft: ProposalDraft, spec: EffectSpec, view: EffectCatalogView) -> EffectCheck:
     """Effect gọi tool ghi: quyền dùng tool hiện hành + đối số (`payload.fields`) đúng input_schema đã pin."""
     if spec.effect_type in view.denied:
@@ -132,4 +168,11 @@ def _check_tool_effect(draft: ProposalDraft, spec: EffectSpec, view: EffectCatal
     issues = validate_instance(spec.payload_schema, dict(draft.payload.fields))
     if issues:
         return EffectCheck("repair", "payload.fields (đối số tool) không hợp lệ theo input_schema: " + "; ".join(issues))
+    if spec.attendee_field is not None:
+        outside = outside_org(draft.payload.fields.get(spec.attendee_field), view.invitees)
+        if outside is None:
+            return EffectCheck("repair", f"{spec.attendee_field} phải là chuỗi JSON mảng email")
+        if outside:
+            return EffectCheck("repair", f"{ATTENDEE_NOT_IN_ORG}: chỉ mời được người trong org có email Google đã "
+                                         f"liên kết; không mời được {', '.join(outside)}")
     return EffectCheck("ok", recipient_ref=tool_recipient(spec.tool_id or ""))

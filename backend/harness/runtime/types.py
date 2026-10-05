@@ -449,36 +449,56 @@ class DelegationRequest(_Model):
     plan_step_id: str | None = None
 
 
+class MeetingQuery(_Model):
+    """Đối số built-in `find_meeting_time` (Spec 057 §4): tìm khung giờ trống chung để họp với đồng nghiệp trong org.
+
+    Platform chỉ trả khung trống + cờ ai đã biết lịch; không bao giờ trả khối bận của từng người."""
+
+    attendee_ids: list[Annotated[str, Field(min_length=1, max_length=128)]] = Field(
+        min_length=1, max_length=10,
+        description="principal_id của người được mời trong org (tối đa 10; lấy từ danh bạ thành viên), không gồm "
+                    "chính requester")
+    duration_minutes: int = Field(ge=15, le=480, description="Thời lượng cuộc họp (phút)")
+    window_start: str | None = Field(
+        default=None, max_length=40,
+        description="Đầu khoảng tìm: ngày YYYY-MM-DD hoặc RFC3339; null = hôm nay (theo múi giờ của org)")
+    window_end: str | None = Field(
+        default=None, max_length=40,
+        description="Cuối khoảng tìm (gồm cả ngày đó): ngày YYYY-MM-DD hoặc RFC3339; null = 5 ngày làm việc kể từ đầu "
+                    "khoảng")
+    earliest: str | None = Field(default=None, max_length=5,
+                                 description="Tùy chọn HH:MM: không bắt đầu sớm hơn giờ này trong ngày")
+    latest: str | None = Field(default=None, max_length=5,
+                               description="Tùy chọn HH:MM: phải kết thúc trước giờ này trong ngày")
+
+
 class ToolRequestOutcome(_Model):
     outcome_kind: Literal["tool_request"] = "tool_request"
-    tool: Literal["read_file", "read_metrics", "retrieve_evidence", "memory"]
+    tool: Literal["read_file", "read_metrics", "retrieve_evidence", "memory", "find_meeting_time"]
     metric_query: MetricQuery | None = None
     knowledge_query: KnowledgeQuery | None = None
     # Spec 026: `read_file` đọc một đoạn văn bản của file hội thoại được đưa cho run.
     file_query: FileQuery | None = None
     # F16: `memory` chạy một lệnh trên kho `/memories` của agent.
     memory_query: MemoryCommand | None = None
+    # Spec 057 §4: `find_meeting_time` tìm khung giờ trống chung với đồng nghiệp.
+    meeting_query: MeetingQuery | None = None
 
     @model_validator(mode="after")
     def _query_matches_tool(self) -> "ToolRequestOutcome":
-        if self.tool == "read_metrics" and (self.metric_query is None or self.knowledge_query or self.file_query
-                                            or self.memory_query):
-            raise ValueError("read_metrics cần đúng metric_query")
-        if self.tool == "retrieve_evidence" and (self.knowledge_query is None or self.metric_query or self.file_query
-                                                 or self.memory_query):
-            raise ValueError("retrieve_evidence cần đúng knowledge_query")
-        if self.tool == "read_file" and (self.file_query is None or self.metric_query or self.knowledge_query
-                                         or self.memory_query):
-            raise ValueError("read_file cần đúng file_query")
-        if self.tool == "memory" and (self.memory_query is None or self.metric_query or self.knowledge_query
-                                      or self.file_query):
-            raise ValueError("memory cần đúng memory_query")
+        queries = {"read_metrics": self.metric_query, "retrieve_evidence": self.knowledge_query,
+                   "read_file": self.file_query, "memory": self.memory_query,
+                   "find_meeting_time": self.meeting_query}
+        names = {"read_metrics": "metric_query", "retrieve_evidence": "knowledge_query", "read_file": "file_query",
+                 "memory": "memory_query", "find_meeting_time": "meeting_query"}
+        if queries[self.tool] is None or any(query for tool, query in queries.items() if tool != self.tool):
+            raise ValueError(f"{self.tool} cần đúng {names[self.tool]}")
         return self
 
 
 # ID tool trong cAI (ADR 011 D9): built-in hoặc tool connector khai trong `tools.yaml` của Template.
 ToolIdRef = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
-BUILTIN_TOOL_IDS = frozenset({"read_metrics", "retrieve_evidence", "read_file", "memory"})
+BUILTIN_TOOL_IDS = frozenset({"read_metrics", "retrieve_evidence", "read_file", "memory", "find_meeting_time"})
 # Tool built-in đọc file văn bản người dùng tải lên hội thoại (Spec 026 §2): đi qua `tool_request`, kết quả là
 # `ToolCallResult` với `tool_id` này (nguồn `file:<file_id>`).
 READ_FILE_TOOL_ID = "read_file"
@@ -1027,7 +1047,9 @@ class MemberCard(_Model):
     reports_to: str | None = None
     availability: Literal["available", "unavailable"]
     # `room_member` (Spec 055 §6): thành viên khác của phòng chứa run, hỏi được bằng `ask_member`.
-    relations: list[Literal["requester", "approver", "delegate", "effect_candidate", "task_candidate", "room_member"]]
+    # `invitee` (Spec 057 §4): người trong org mời họp được (agent bind `find_meeting_time`).
+    relations: list[Literal["requester", "approver", "delegate", "effect_candidate", "task_candidate", "room_member",
+                            "invitee"]]
 
 
 class EffectOption(_Model):

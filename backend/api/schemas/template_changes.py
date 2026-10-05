@@ -1,4 +1,4 @@
-"""Wire contract của yêu cầu sửa Template gửi admin duyệt (`/api/v1/template-changes`, Spec 057).
+"""Wire contract của yêu cầu sửa Template gửi admin duyệt (`/api/v1/template-changes`, Spec 058).
 
 `body` là đúng command của route ghi trực tiếp tương ứng (`CreateRoleCommand`, `CreateConfigurationRevisionCommand`…);
 server parse lại theo `operation` nên ở đây giữ dạng object. Quyết định duyệt/từ chối đi qua

@@ -32,7 +32,7 @@ class ResourceType(StrEnum):
     MEMORY = "memory"
     # Quản trị role của org (tab Role config, Spec 056): resource_id = org_id; Template khai `org:<org_id>`.
     ROLE = "role"
-    # Yêu cầu sửa Template gửi admin duyệt (Spec 057): resource_id = org_id; Template khai `org:<org_id>`.
+    # Yêu cầu sửa Template gửi admin duyệt (Spec 058): resource_id = org_id; Template khai `org:<org_id>`.
     TEMPLATE = "template"
 
 
@@ -89,7 +89,7 @@ class Action(StrEnum):
     # Quản trị role + permission của org (Spec 056): xem/sửa/thêm/xóa role trong Template, mỗi lần lưu
     # ghi Template version mới; resource_id = org_id, Template khai `org:<org_id>`.
     ROLE_MANAGE = "role.manage"
-    # Gửi yêu cầu sửa Template cho admin duyệt (Spec 057): người không có quyền ghi đề xuất thay đổi; thay đổi chỉ
+    # Gửi yêu cầu sửa Template cho admin duyệt (Spec 058): người không có quyền ghi đề xuất thay đổi; thay đổi chỉ
     # được áp bằng quyền của admin sau khi duyệt. resource_id = org_id, Template khai `org:<org_id>`.
     TEMPLATE_PROPOSE = "template.propose"
 
@@ -147,7 +147,7 @@ ACTION_REGISTRY: dict[Action, ActionSpec] = {
     Action.MEMORY_WRITE: ActionSpec(ResourceType.MEMORY, _EFFECT),
     # Quản trị role của org (Spec 056): action effect nên mỗi lần lưu bind digest và cần Idempotency-Key.
     Action.ROLE_MANAGE: ActionSpec(ResourceType.ROLE, _EFFECT),
-    # Gửi yêu cầu sửa Template (Spec 057): action effect nên bind digest của nội dung yêu cầu.
+    # Gửi yêu cầu sửa Template (Spec 058): action effect nên bind digest của nội dung yêu cầu.
     Action.TEMPLATE_PROPOSE: ActionSpec(ResourceType.TEMPLATE, _EFFECT),
 }
 

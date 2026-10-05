@@ -141,3 +141,29 @@ tools:
     description: Đặt/xóa ghi chú ô
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_set_note, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W}
+
+  # Lịch họp (Spec 057): tài khoản Google CÁ NHÂN của người yêu cầu (connector `google-personal`, Spec 032, `account: user`
+  # — cAI gửi principal của requester, server dùng token của chính người đó; chưa kết nối → user_account_not_connected).
+  # Mỗi người tự kết nối ở Cài đặt › Kết nối › "Tài khoản Google của bạn". Ghi lịch chỉ qua effect lich_hop_* (duyệt).
+  # find_meeting_time là tool của platform: hỏi khối bận (không nội dung) của requester và người được mời đã cho phép
+  # qua mục danh mục `calendar_connector`, trả khung trống chung trong giờ làm việc của org.
+  - tool_id: find_meeting_time
+    description: Tìm khung giờ trống chung với đồng nghiệp trong org (chỉ khối bận, theo cho phép của từng người)
+    params: {calendar_connector: "directory:google-personal"}
+  - tool_id: personal_calendar_list_events
+    description: Xem sự kiện trên Google Calendar của chính người yêu cầu (tìm sự kiện cần dời/hủy)
+    connector: mcp
+    params: {server_ref: "directory:google-personal", remote_tool: personal_calendar_list_events, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX, account: user}
+    source: {kind: lookup, title: "Lịch Google của người yêu cầu"}
+  - tool_id: personal_calendar_create_event
+    description: Tạo sự kiện họp trên lịch chính của người yêu cầu (mời đồng nghiệp, link Meet, Google gửi lời mời)
+    connector: mcp
+    params: {server_ref: "directory:google-personal", remote_tool: personal_calendar_create_event, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W, account: user}
+  - tool_id: personal_calendar_update_event
+    description: Dời/sửa sự kiện do người yêu cầu tổ chức (Google gửi cập nhật cho người được mời)
+    connector: mcp
+    params: {server_ref: "directory:google-personal", remote_tool: personal_calendar_update_event, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X, account: user}
+  - tool_id: personal_calendar_delete_event
+    description: Hủy sự kiện do người yêu cầu tổ chức (Google gửi thông báo hủy)
+    connector: mcp
+    params: {server_ref: "directory:google-personal", remote_tool: personal_calendar_delete_event, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X, account: user}

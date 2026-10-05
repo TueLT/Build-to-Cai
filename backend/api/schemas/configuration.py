@@ -113,7 +113,7 @@ class AgentConfigurationView(ContractModel):
     # catalog theo model_ref (model không khai thì không có mục) để UI hiện "Theo catalog (…)".
     reasoning_effort: ReasoningEffort | None = None
     model_reasoning_efforts: dict[str, ReasoningEffort] = Field(default_factory=dict)
-    # Spec 057: `can_configure` = caller có `agent.configure` (lưu trực tiếp); không có mà `can_propose` → FE gửi yêu
+    # Spec 058: `can_configure` = caller có `agent.configure` (lưu trực tiếp); không có mà `can_propose` → FE gửi yêu
     # cầu sửa cho admin duyệt (`agent.configure` / `agent.set_status`).
     can_configure: bool = True
     can_propose: bool = False
@@ -447,15 +447,19 @@ class UserPreferencesView(ContractModel):
     approval_mode: ApprovalModeValue
     effective_approval_mode: ApprovalModeValue
     org_auto_mode_disabled: bool = False
+    # Spec 057 Q14: đồng nghiệp tìm giờ họp thấy khối bận (không tiêu đề/người/địa điểm) của chính viewer; mặc định bật.
+    calendar_freebusy_shared: bool = True
     version: Annotated[int, Field(ge=0)]
     updated_at: UtcDatetime | None = None
 
 
 class UpdateUserPreferencesCommand(CommandModel):
-    """PUT: đặt chế độ duyệt của chính mình; lệch `expected_version` → 409. Áp cho request kế tiếp."""
+    """PUT: đặt chế độ duyệt của chính mình; lệch `expected_version` → 409. Áp cho request kế tiếp.
+    `calendar_freebusy_shared` (Spec 057 Q14, tùy chọn): bật/tắt cho đồng nghiệp xem lúc rảnh/bận; không gửi = giữ."""
 
     approval_mode: ApprovalModeValue
     expected_version: Annotated[int, Field(ge=0)]
+    calendar_freebusy_shared: bool | None = None
 
 
 # --- Agent ghim của người dùng (Spec 040) ---

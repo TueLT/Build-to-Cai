@@ -64,6 +64,8 @@ interface TopbarProps {
   title?: string;
   /** Chỗ trống cạnh tiêu đề cho thanh của màn đang mở (phòng: thành viên, việc đang chạy) — xem `TopbarSlot`. */
   slotRef?: (element: HTMLElement | null) => void;
+  /** Dải thông báo mảnh cạnh nút thao tác (Spec 057 Q1: "Đang dùng tài khoản mẫu"). */
+  notice?: React.ReactNode;
 }
 
 export const Topbar: React.FC<TopbarProps> = ({
@@ -84,6 +86,7 @@ export const Topbar: React.FC<TopbarProps> = ({
   onViewAllTasks,
   title,
   slotRef,
+  notice,
 }) => {
   const { t, i18n } = useTranslation();
   // Dòng thông báo có thể chứa id agent (tiêu đề phiếu do platform dựng): hiện tên hiển thị.
@@ -199,6 +202,7 @@ export const Topbar: React.FC<TopbarProps> = ({
 
       {/* Actions */}
       <div className="top-actions ml-auto flex items-center gap-2">
+        {notice}
         {/* Notifications Popover */}
         <div ref={notificationRef} className="relative">
           <button

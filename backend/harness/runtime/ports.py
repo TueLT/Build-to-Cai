@@ -11,6 +11,7 @@ from harness.runtime.types import (
     FileQuery,
     KnowledgeQuery,
     KnowledgeResult,
+    MeetingQuery,
     MemoryCommand,
     MetricQuery,
     MetricsResult,
@@ -114,6 +115,14 @@ class MemoryPort(Protocol):
 
     def run(self, command: MemoryCommand, *, run_id: str, agent_id: str, scope_ref: str,
             call_id: str) -> ToolCallResult: ...
+
+
+class MeetingPort(Protocol):
+    """Built-in `find_meeting_time` (Spec 057 §4): khung giờ trống chung với đồng nghiệp. Lỗi (người được mời không
+    hợp lệ, server lịch không truy cập được…) → kết quả `status=error`/cờ trong kết quả, run không chết; mất quyền →
+    `status=denied` (run chờ quyền)."""
+
+    def find(self, query: MeetingQuery, *, run_id: str, scope_ref: str, call_id: str) -> ToolCallResult: ...
 
 
 class TreeBudgetPort(Protocol):

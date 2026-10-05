@@ -158,7 +158,7 @@ class AgentConfigurationServices:
             **self._edit_modes(context, caller, agent_id))
 
     def _edit_modes(self, context, caller, agent_id):
-        """Spec 057: probe `agent.configure` (có audit, digest probe); không có thì xét `template.propose`."""
+        """Spec 058: probe `agent.configure` (có audit, digest probe); không có thì xét `template.propose`."""
         from task_services.template_changes import Gate, TemplateChangeServices
 
         changes = TemplateChangeServices(self.services)

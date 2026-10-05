@@ -2,6 +2,8 @@
 
 - Trường danh bạ (tên, vị trí, trách nhiệm, role, tuyến báo cáo, khả dụng) đọc được bởi mọi
   member của org: chỉ cần viewer là principal active của org.
+- Spec 057 §2: `google_email` (email Google admin đã nhập) + `google_linked` (đã đăng nhập bằng Google ít nhất một lần)
+  cũng là trường danh bạ: đồng nghiệp cần email để mời họp. Sửa/gỡ ở `task_services.google_identity` (`role.manage`).
 - Instructions/model/tools/corpus của agent chỉ trả khi viewer có `agent.read` trên agent đó
   (người giám sát tự có, role khác theo grant của Template).
 - `GET /templates/current`: role và agent (phần danh bạ) cho mọi member; corpus chỉ khi viewer
@@ -18,6 +20,7 @@ from sqlalchemy import select
 
 from governance.auth.actions import Action, ResourceType
 from integrations.mcp_directory import DirectoryError, load_directory
+from persistence.google_identities import GoogleIdentity, identities_of
 from persistence.schema import member_profiles
 from task_services.pagination import paginate_authorized
 from task_services.platform import Denied, NotFound, PlatformServices
@@ -53,7 +56,9 @@ class MemberServices:
         template, entries, supervisors = self._load(context.org_id)
         selected = [entry for entry in entries.values()
                     if (kind is None or entry.kind == kind) and (role is None or role in entry.role_ids)]
-        rows = [self._view(context, template, entry, supervisors) for entry in sorted(selected, key=lambda e: e.principal_id)]
+        google = self._google(context.org_id)
+        rows = [self._view(context, template, entry, supervisors, google)
+                for entry in sorted(selected, key=lambda e: e.principal_id)]
         return paginate_authorized(rows, limit=limit, kind=f"members:{context.org_id}", cursor=cursor,
                                    key_of=lambda row: {"member_id": row["member_id"]})
 
@@ -62,7 +67,7 @@ class MemberServices:
         template, entries, supervisors = self._load(context.org_id)
         if member_id not in entries:
             raise NotFound(member_id)
-        return self._view(context, template, entries[member_id], supervisors)
+        return self._view(context, template, entries[member_id], supervisors, self._google(context.org_id))
 
     def template_summary(self, verified_user_id: str) -> dict[str, Any]:
         context = self._services.viewer(verified_user_id)
@@ -129,6 +134,10 @@ class MemberServices:
             entries = load_directory_entries(conn, org_id, pin.version, {row.principal_id for row in profiles})
         return template, entries, {row.principal_id: row.supervisor_principal_id for row in profiles}
 
+    def _google(self, org_id: str) -> dict[str, GoogleIdentity]:
+        with self._engine.connect() as conn:
+            return identities_of(conn, org_id)
+
     def _allowed_checker(self, context):
         def allowed(action: Action, resource_type: ResourceType, resource_id: str) -> bool:
             try:
@@ -138,7 +147,8 @@ class MemberServices:
             return True
         return allowed
 
-    def _view(self, context, template: Template, entry: DirectoryEntry, supervisors: dict[str, str | None]) -> dict[str, Any]:
+    def _view(self, context, template: Template, entry: DirectoryEntry, supervisors: dict[str, str | None],
+              google: dict[str, GoogleIdentity]) -> dict[str, Any]:
         details = None
         agent = next((item for item in template.agents if item.member_id == entry.principal_id), None)
         if entry.kind == "agent" and agent is not None:
@@ -149,6 +159,8 @@ class MemberServices:
             "position": entry.position, "responsibilities": entry.responsibilities, "role_ids": list(entry.role_ids),
             "reports_to": entry.reports_to, "supervisor_ref": supervisors.get(entry.principal_id),
             "availability": entry.availability, "agent": details,
+            "google_email": google[entry.principal_id].email if entry.principal_id in google else None,
+            "google_linked": entry.principal_id in google and google[entry.principal_id].linked,
         }
 
     @staticmethod

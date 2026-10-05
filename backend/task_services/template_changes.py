@@ -1,4 +1,4 @@
-"""Yêu cầu sửa Template gửi admin duyệt (Spec 057).
+"""Yêu cầu sửa Template gửi admin duyệt (Spec 058).
 
 - **Mô hình:** yêu cầu là proposal `template.change` trên một run nền tảng (`agent_id = platform:template-change`,
   không request/conversation), dùng chung bảng `proposals`/`decisions` và route `POST /approvals/{id}/decisions` như
@@ -9,7 +9,7 @@
 - **Duyệt không cấp quyền:** worker áp bằng đúng service ghi trực tiếp, caller = người duyệt, `Idempotency-Key` =
   `tcr:<proposal_id>:r<revision>` (áp lại sau khi worker chết giữa chừng replay đúng receipt, không thêm version).
 - Về sau agent đề xuất `template.change` trên chính run của hội thoại; bước áp ở đây giữ nguyên, chỉ thêm resume graph
-  (Spec 057 §8).
+  (Spec 058 §8).
 """
 
 import hashlib
@@ -58,7 +58,7 @@ def is_template_change(action: str) -> bool:
     return action == TEMPLATE_CHANGE_ACTION
 
 
-# --- Thao tác (Spec 057 §2) ---
+# --- Thao tác (Spec 058 §2) ---
 
 
 def _roles():
@@ -177,7 +177,7 @@ def _command(spec: OperationSpec, body: dict[str, Any]) -> BaseModel:
 
 
 def _status(proposal_status: str, run_status: str, output: dict | None, failure: dict | None) -> str:
-    """Trạng thái yêu cầu suy ra từ proposal + run (Spec 057 §3)."""
+    """Trạng thái yêu cầu suy ra từ proposal + run (Spec 058 §3)."""
     if run_status == "succeeded":
         return "applied"
     if run_status == "cancelled":
@@ -275,7 +275,7 @@ class TemplateChangeServices:
                 execution_scope_ref=scope_ref, objective=payload["title"], status="waiting_human",
                 wait_reason="approval", wait_id=proposal_id, wait_revision=1, proposal=proposal))
             # Cùng dạng dòng với `PgApprovalStore.create_proposal` (digest, payload_ref, hạn duyệt), trong cùng transaction
-            # với run. Không notification vì người duyệt là nhóm admin chứ không phải một principal (Spec 057 §9).
+            # với run. Không notification vì người duyệt là nhóm admin chứ không phải một principal (Spec 058 §9).
             conn.execute(insert(proposals).values(
                 proposal_id=proposal_id, revision=1, org_id=org, run_id=run_id, action=TEMPLATE_CHANGE_ACTION,
                 recipient_ref=recipient, approver_ref=approver_ref(org), payload_ref=f"{proposal_id}/r1",
@@ -392,7 +392,7 @@ class TemplateChangeServices:
                                 payload_digest=proposal["content_digest"])
 
     def authorize_decision(self, context, verified_user_id: str, proposal, plan: dict[str, Any] | None) -> None:
-        """Decision trên phiếu `template.change` (Spec 057 §1): demo only, không tự duyệt, không kèm bản sửa, người
+        """Decision trên phiếu `template.change` (Spec 058 §1): demo only, không tự duyệt, không kèm bản sửa, người
         quyết định phải giữ gate của thao tác (bind digest của proposal, có audit)."""
         if not demo_features_allowed():
             raise Denied("demo_configuration_only")

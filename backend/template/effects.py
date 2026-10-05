@@ -20,6 +20,7 @@ from sqlalchemy import Connection, Engine, select
 
 from harness.runtime.effects import Candidate, EffectCatalogView, EffectSpec
 from harness.runtime.evidence_rules import EvidenceRuleSpec, Requirement
+from persistence.google_identities import invitees as org_invitees
 from persistence.run_configs import MissingRunConfiguration, load_snapshot
 from persistence.schema import member_profiles, principals, role_memberships, runs
 from template.connectors import McpParams
@@ -79,7 +80,8 @@ def effect_spec(effect: Effect, template: Template | None = None) -> EffectSpec 
         return None
     params, manifest = tool
     return EffectSpec(effect_type=effect.effect_type, recipient_role="", payload_schema=manifest.input_schema,
-                      description=effect.description, kind="tool", tool_id=effect.tool, risk_tier=params.risk_tier)
+                      description=effect.description, kind="tool", tool_id=effect.tool, risk_tier=params.risk_tier,
+                      attendee_field=effect.attendee_field)
 
 
 def tool_of(template: Template, effect: Effect):
@@ -125,10 +127,14 @@ def catalog_view(conn: Connection, run_id: str, agent_id: str,
         effect_type for effect_type, spec in effects.items()
         if spec.kind == "tool" and not (tool_permits is not None and tool_permits(run_id, spec.tool_id or ""))
     )
+    # Spec 057 §5: email Google của người trong org (mời được), chỉ đọc khi agent có effect mời người.
+    invitees = (frozenset(org_invitees(conn, template.org_id))
+                if any(spec.attendee_field for spec in effects.values()) else None)
     return EffectCatalogView(
         requester_id=requester_id,
         known_effect_types=frozenset(effect.effect_type for effect in template.effects),
         effects=effects,
+        invitees=invitees,
         candidates={
             effect_type: tuple(resolve_candidates(conn, template.org_id, spec.recipient_role))
             for effect_type, spec in effects.items() if spec.kind == "task"

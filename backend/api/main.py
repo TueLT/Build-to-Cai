@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from api import v1
 from api.admin import router as admin_router
+from api.auth import router as auth_router
 from api.connectors import router as connectors_router
 from api.corpora import router as corpora_router
 from api.evidence import router as evidence_router
@@ -20,7 +21,8 @@ from api.roles import router as roles_router
 from api.template_changes import router as template_changes_router
 from api.telegram import router as telegram_router
 from runtime_config import (
-    answer_streaming_enabled, apply_tracing_policy, deployment_environment, provider_retry_settings,
+    answer_streaming_enabled, apply_tracing_policy, deployment_environment, google_signin_settings, meeting_settings,
+    provider_retry_settings,
 )
 
 
@@ -39,6 +41,7 @@ def build_app() -> FastAPI:
         return HealthResponse()
 
     v1.install(app)
+    app.include_router(auth_router)
     app.include_router(evidence_router)
     app.include_router(admin_router)
     app.include_router(roles_router)
@@ -59,4 +62,7 @@ def create_app() -> FastAPI:
     answer_streaming_enabled()
     # Spec 051: env retry/lịch chờ/trần TPM của provider model sai thì API cũng không chạy (ADR 007).
     provider_retry_settings()
+    # Spec 057: cấu hình đăng nhập Google (đặt đủ mà sai → từ chối khởi động) và giờ làm việc khi tìm giờ họp.
+    google_signin_settings()
+    meeting_settings()
     return build_app()

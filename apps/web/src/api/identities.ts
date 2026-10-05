@@ -1,7 +1,8 @@
 /**
  * Danh tính tạm cho môi trường local/test/demo.
  *
- * SSO chưa có nên backend nhận diện người gọi bằng header `X-Dev-User` (chỉ khi
+ * Người thật đăng nhập bằng Google (Spec 057, cookie phiên). Người mẫu dưới đây vẫn dùng để kiểm thử: backend nhận
+ * diện bằng header `X-Dev-User` (chỉ khi
  * CAI_DEV_IDENTITY=1 và CAI_ENV là local/test/demo). Danh sách dưới đây **chép tay** từ people file
  * local `configs/environments/local/people.yaml` (người tổng hợp của Template mẫu `_sample`, `_sample_b`,
  * Template test `_sample_debate`, `_sample_sandbox`, `_sample_files` và Template `green_sm_fleet`), gồm cả tài khoản không có role để thử đường bị từ chối.
@@ -9,7 +10,7 @@
  * Chọn chép tay thay vì sinh lúc build: màn đăng nhập phải có danh sách trước khi có danh tính để
  * gọi `GET /members`, và bundle FE không đọc file ngoài `apps/web`. `identities.test.ts` đối chiếu
  * danh sách này với people file nên lệch là test fail. Tên hiển thị trong workspace lấy từ
- * `GET /members` sau khi đăng nhập; đây **không** phải danh sách người dùng thật, xóa khi có SSO.
+ * `GET /members` sau khi đăng nhập; đây **không** phải danh sách người dùng thật.
  */
 
 import type { Persona, PersonaId } from '../types/cai-workspace';
@@ -78,4 +79,13 @@ export const DEFAULT_DEV_USER: PersonaId = 'user-sample-manager';
 
 export function isKnownPersona(value: unknown): value is PersonaId {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(DEV_PERSONAS, value);
+}
+
+/**
+ * Người đang dùng khi đăng nhập bằng Google (Spec 057): dựng từ `GET /auth/me` (tên hiển thị của danh bạ), không từ
+ * danh sách người mẫu — người thật không có trong `SAMPLE_PEOPLE`.
+ */
+export function sessionPersona(me: { principal_id: string; display_name: string; org_id: string }): Persona {
+  const name = me.display_name || me.principal_id;
+  return { id: me.principal_id, name, full: name, initials: initialsOf(name), role: me.principal_id, org: me.org_id };
 }

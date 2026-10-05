@@ -22,7 +22,7 @@ from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import assignments, messages, notifications, turn_requests
 from task_services.platform import PlatformServices
 from template.repository import policy_repository
-from tests.route_authorization import PUBLIC_ROUTES, ROUTES, app_routes, fill
+from tests.route_authorization import PUBLIC_ROUTES, PUBLIC_STATUS, ROUTES, app_routes, fill
 from test_effect_routing import approve, start_chat, worker_for
 from test_template_platform import CONFIG, MANAGER, NO_ROLE, ORCH, ORG, REVIEWER, ROUTINE, TemplateFlowModel, seed
 
@@ -130,4 +130,4 @@ def test_unauthenticated_call_is_401(seeded, method, template):
 @pytest.mark.parametrize(("method", "path"), sorted(PUBLIC_ROUTES))
 def test_public_routes_need_no_identity(seeded, method, path):
     client, _ = seeded
-    assert client.request(method, path).status_code == 200
+    assert client.request(method, path, follow_redirects=False).status_code == PUBLIC_STATUS.get((method, path), 200)

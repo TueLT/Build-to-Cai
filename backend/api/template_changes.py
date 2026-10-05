@@ -1,4 +1,4 @@
-"""Route yêu cầu sửa Template `/api/v1/template-changes` (Spec 057).
+"""Route yêu cầu sửa Template `/api/v1/template-changes` (Spec 058).
 
 Gửi cần `template.propose` trên org của caller + gate đọc của mục sửa; người đã có quyền ghi lưu trực tiếp (409
 `template_change_direct_save`). Danh sách: `admin.view` thấy mọi yêu cầu của org, chỉ `template.propose` thấy yêu cầu của

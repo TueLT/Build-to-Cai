@@ -2806,7 +2806,7 @@
       },
       "ApprovalView": {
         "additionalProperties": false,
-        "description": "Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.\n\n`kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước\nkhi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`), `plan` (duyệt kế hoạch, Spec 042, chi tiết ở\n`plan`), `template_change` (yêu cầu sửa Template do admin duyệt, Spec 057; nội dung ở `canonical_payload`).",
+        "description": "Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.\n\n`kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước\nkhi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`), `plan` (duyệt kế hoạch, Spec 042, chi tiết ở\n`plan`), `template_change` (yêu cầu sửa Template do admin duyệt, Spec 058; nội dung ở `canonical_payload`).",
         "properties": {
           "action": {
             "minLength": 1,
@@ -2967,6 +2967,73 @@
           "approver_ref"
         ],
         "title": "ApprovalView",
+        "type": "object"
+      },
+      "AuthConfigView": {
+        "additionalProperties": false,
+        "description": "Công khai: web dùng để hiện nút \"Đăng nhập bằng Google\" và bộ chọn người mẫu.",
+        "properties": {
+          "dev_identity_enabled": {
+            "title": "Dev Identity Enabled",
+            "type": "boolean"
+          },
+          "google_enabled": {
+            "title": "Google Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "google_enabled",
+          "dev_identity_enabled"
+        ],
+        "title": "AuthConfigView",
+        "type": "object"
+      },
+      "AuthMeView": {
+        "additionalProperties": false,
+        "description": "Danh tính đã xác minh của request. `auth_method`: `google` (cookie phiên) hoặc `dev` (người mẫu, banner Q1).",
+        "properties": {
+          "auth_method": {
+            "enum": [
+              "google",
+              "dev"
+            ],
+            "title": "Auth Method",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "google_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Google Email"
+          },
+          "org_id": {
+            "minLength": 1,
+            "title": "Org Id",
+            "type": "string"
+          },
+          "principal_id": {
+            "minLength": 1,
+            "title": "Principal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "principal_id",
+          "org_id",
+          "display_name",
+          "auth_method"
+        ],
+        "title": "AuthMeView",
         "type": "object"
       },
       "AutoApprovalNoteView": {
@@ -6040,6 +6107,91 @@
         "title": "LinkedIdentityView",
         "type": "object"
       },
+      "LogoutReceipt": {
+        "additionalProperties": false,
+        "description": "`signed_out` = có phiên Google bị thu hồi; cookie luôn bị xóa.",
+        "properties": {
+          "signed_out": {
+            "title": "Signed Out",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "signed_out"
+        ],
+        "title": "LogoutReceipt",
+        "type": "object"
+      },
+      "MeetingEffectView": {
+        "additionalProperties": false,
+        "description": "Phần hiển thị thẻ duyệt sự kiện (Spec 057 §5).",
+        "properties": {
+          "add_meet_link": {
+            "default": true,
+            "title": "Add Meet Link",
+            "type": "boolean"
+          },
+          "invitees": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MeetingInviteeView"
+            },
+            "title": "Invitees",
+            "type": "array"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          }
+        },
+        "title": "MeetingEffectView",
+        "type": "object"
+      },
+      "MeetingInviteeView": {
+        "additionalProperties": false,
+        "description": "Một người được mời: email trong đối số tool; `principal_id`/`display_name` = người trong org có email Google đó\n(None khi email không thuộc ai — effect sẽ bị chặn `attendee_not_in_org`).",
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "principal_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Principal Id"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "MeetingInviteeView",
+        "type": "object"
+      },
       "MemberPage": {
         "additionalProperties": false,
         "properties": {
@@ -6094,6 +6246,22 @@
           "display_name": {
             "title": "Display Name",
             "type": "string"
+          },
+          "google_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Google Email"
+          },
+          "google_linked": {
+            "default": false,
+            "title": "Google Linked",
+            "type": "boolean"
           },
           "kind": {
             "enum": [
@@ -9974,6 +10142,24 @@
         "title": "SetAgentStatusCommand",
         "type": "object"
       },
+      "SetGoogleIdentityCommand": {
+        "additionalProperties": false,
+        "description": "PUT `/members/{id}/google-identity` (`role.manage`): email Google của người này; đổi email → bỏ `sub` đã lưu\n(người đó đăng nhập lại bằng tài khoản mới).",
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "minLength": 3,
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "SetGoogleIdentityCommand",
+        "type": "object"
+      },
       "SharePointLocator": {
         "additionalProperties": false,
         "description": "Spec 006 §2: locator SharePoint gồm site_id, drive_id, item_id.",
@@ -11289,6 +11475,16 @@
             "title": "Input Schema",
             "type": "object"
           },
+          "meeting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingEffectView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "preview": {
             "anyOf": [
               {
@@ -11863,7 +12059,7 @@
       },
       "UpdateUserPreferencesCommand": {
         "additionalProperties": false,
-        "description": "PUT: đặt chế độ duyệt của chính mình; lệch `expected_version` → 409. Áp cho request kế tiếp.",
+        "description": "PUT: đặt chế độ duyệt của chính mình; lệch `expected_version` → 409. Áp cho request kế tiếp.\n`calendar_freebusy_shared` (Spec 057 Q14, tùy chọn): bật/tắt cho đồng nghiệp xem lúc rảnh/bận; không gửi = giữ.",
         "properties": {
           "approval_mode": {
             "enum": [
@@ -11872,6 +12068,17 @@
             ],
             "title": "Approval Mode",
             "type": "string"
+          },
+          "calendar_freebusy_shared": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Freebusy Shared"
           },
           "expected_version": {
             "minimum": 0.0,
@@ -11897,6 +12104,11 @@
             ],
             "title": "Approval Mode",
             "type": "string"
+          },
+          "calendar_freebusy_shared": {
+            "default": true,
+            "title": "Calendar Freebusy Shared",
+            "type": "boolean"
           },
           "effective_approval_mode": {
             "enum": [
@@ -15748,6 +15960,342 @@
         ]
       }
     },
+    "/api/v1/auth/config": {
+      "get": {
+        "description": "Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không.",
+        "operationId": "get_auth_config",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthConfigView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Auth Config",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/google/callback": {
+      "get": {
+        "description": "Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên\ncookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →\n`google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.",
+        "operationId": "finish_google_signin",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2048,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Chuyển trình duyệt (Location)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Finish Google Signin",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/google/start": {
+      "get": {
+        "description": "Công khai: chuyển tới trang đăng nhập Google (Authorization Code + PKCE S256, `state` + `nonce` một lần, TTL 10\nphút, `prompt=select_account`, chỉ `openid email profile`). `next`: đường dẫn tương đối của web để quay về.",
+        "operationId": "start_google_signin",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "next",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Chuyển trình duyệt (Location)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Start Google Signin",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "description": "Đăng xuất: thu hồi phiên của cookie `cai_session` (audit `auth.signed_out`) và xóa cookie; web về trang đăng\nnhập. Không có phiên hợp lệ → vẫn 200, `signed_out: false`.",
+        "operationId": "logout",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogoutReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "description": "Danh tính đã xác minh của request (phiên Google hoặc người mẫu): principal, org, tên hiển thị, cách đăng nhập.",
+        "operationId": "get_auth_me",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Auth Me",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/connectors": {
       "get": {
         "description": "Danh mục connector của deployment kèm trạng thái cho org: đã bật chưa, tool nào, truy cập được không.\n\nFE dùng 200/403 để hiện/ẩn mục \"Kết nối\".",
@@ -18985,6 +19533,254 @@
           }
         },
         "summary": "Get Member",
+        "tags": [
+          "members"
+        ]
+      }
+    },
+    "/api/v1/members/{member_id}/google-identity": {
+      "delete": {
+        "description": "Spec 057 §2: gỡ liên kết Google của một người (`role.manage`); phiên Google đang mở của người đó bị thu hồi.\nChưa liên kết → trả như cũ. Audit `identity.google_unlinked`.",
+        "operationId": "delete_member_google_identity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "member_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Member Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Delete Member Google Identity",
+        "tags": [
+          "members"
+        ]
+      },
+      "put": {
+        "description": "Spec 057 §2: gán email Google cho một người của org (`role.manage` trên org). Lần đăng nhập đầu bằng email đó lưu\n`sub` của Google; đổi email → bỏ `sub` cũ và thu hồi phiên Google đang mở. Email đang thuộc người khác → 409\n`google_email_taken`; agent/người không thuộc org → 404. Audit `identity.google_linked`.",
+        "operationId": "set_member_google_identity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "member_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Member Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetGoogleIdentityCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Set Member Google Identity",
         "tags": [
           "members"
         ]

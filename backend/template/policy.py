@@ -5,7 +5,7 @@ Grant không viết tay mà được mở rộng lúc load:
 - **Role** → mọi principal giữ role đó (`role_memberships` của đúng version). Resource:
   `self` → chính principal; `role:<id>` → từng member giữ role; `agent:`/`corpus:`/`tool:` → ID;
   `org:<org_id>` (chỉ org của Template, `admin.view` Spec 013, `role.manage` Spec 056, `template.propose`
-  Spec 057) → org ID.
+  Spec 058) → org ID.
 - **Quyền dùng tool (Spec 016 §4, Q9e/Q9e')** → member có `agent.execute` trên agent A (từ role) được
   quyền dùng mọi tool bind cho A và cho mọi delegate của A (bắc cầu, vì run con chạy dưới scope của run
   gốc): `read_metrics` → `source.read`; tool connector → `tool.execute` + `source.read` trên `<tool_id>`.
@@ -75,8 +75,9 @@ from template.model import BUILTIN_TOOLS, AgentMember, Effect, Template
 # 10: built-in `code_sandbox` → `source.read` trên `code_sandbox` (nguồn `sandbox:<call_id>`, Spec 024).
 # 11: built-in `memory` → `source.read` trên `memory` (nguồn `memory:<path>@<revision>`, F16).
 # 12: resource `org:<org_id>` nhận `role.manage` (quản trị role của org, Spec 056).
-# 13: resource `org:<org_id>` nhận `template.propose` (yêu cầu sửa Template gửi admin duyệt, Spec 057).
-DERIVATION_VERSION = 13
+# 13: built-in `find_meeting_time` → `source.read` trên `find_meeting_time` (tìm giờ họp, Spec 057).
+# 14: resource `org:<org_id>` nhận `template.propose` (yêu cầu sửa Template gửi admin duyệt, Spec 058).
+DERIVATION_VERSION = 14
 
 
 @dataclass(frozen=True)
@@ -171,6 +172,8 @@ def agent_tool_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> 
         uses.add((Action.SOURCE_READ, "code_sandbox"))
     if "memory" in agent.tools:
         uses.add((Action.SOURCE_READ, "memory"))
+    if "find_meeting_time" in agent.tools:
+        uses.add((Action.SOURCE_READ, "find_meeting_time"))
     for tool_id in [*agent.tools, *effect_tools(agent, effects)]:
         if tool_id not in BUILTIN_TOOLS:
             uses.add((Action.TOOL_EXECUTE, tool_id))

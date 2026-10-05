@@ -366,3 +366,70 @@ Phần còn mở cần Project Lead quyết, đã liệt kê trong [ADR 008](../
 - Chốt tổ hợp scope (§7.1).
 - Credential theo org thay vì một bộ `CAI_GOOGLE_*` cho mỗi deployment (O2).
 - Chấp nhận hay tìm cách khác cho hạn 7 ngày của refresh token (§4).
+
+## 11. Đăng nhập cAI bằng Google và lịch họp (Spec 057)
+
+> Cập nhật 05/10/2026 (Spec 057). **Chưa chạy thử với Google thật**; người chạy đầu tiên sửa lại tên menu/bước nếu khác.
+> Code đã kiểm bằng Google giả trong test (JWKS + token endpoint giả, MCP server Google chế độ fake).
+
+Hai việc tách nhau (Q4): **đăng nhập cAI** chỉ xin `openid email profile` qua OAuth client riêng của cAI; **Google
+Calendar** của từng người kết nối riêng ở Cài đặt › Kết nối (connector `google-personal`, Spec 032, token ở MCP server
+Google). cAI không giữ token API Google.
+
+### 11.1 Google Cloud (DEVOPS)
+
+1. Mở project đang dùng cho MCP server Google (project của tài khoản Google của org) › **APIs & Services** ›
+   **Credentials** › **Create credentials** › **OAuth client ID** › loại **Web application**, đặt tên ví dụ
+   "cAI sign-in". Đây là client **thứ hai** (Q8): không dùng chung client/secret với MCP server.
+2. **Authorized redirect URIs**: `http://localhost:5173/api/v1/auth/google/callback` (đi qua proxy Vite của web để cookie
+   phiên cùng origin), thêm URL `https://<máy demo>/api/v1/auth/google/callback` nếu có máy demo.
+3. **OAuth consent screen** (Google Auth Platform › Audience):
+   - Còn **Testing**: thêm từng tài khoản demo vào **Test users** (gồm tài khoản Google của org và hai tài khoản demo
+     mới). Đăng nhập (chỉ openid/email/profile) không bị hạn 7 ngày; nhưng kết nối Calendar/Drive (scope nhạy cảm) bị
+     hạn refresh token 7 ngày khi còn Testing (§4).
+   - Muốn bỏ hạn 7 ngày: chuyển **In production** (không xin verification; tối đa 100 người dùng; người dùng thấy màn
+     "Google chưa xác minh ứng dụng" một lần → **Advanced** › **Go to … (unsafe)**).
+4. **APIs & Services › Library**: bật **Google Calendar API** (Drive API, Sheets API đã bật từ trước).
+
+### 11.2 Biến môi trường của API (`.env`, không commit)
+
+| Biến | Giá trị |
+| --- | --- |
+| `CAI_GOOGLE_SIGNIN_CLIENT_ID` | Client ID của client "cAI sign-in" (bước 1) |
+| `CAI_GOOGLE_SIGNIN_CLIENT_SECRET` | Client secret của client đó |
+| `CAI_GOOGLE_SIGNIN_REDIRECT_URI` | Bỏ trống ở local (mặc định `http://localhost:5173/api/v1/auth/google/callback`); máy demo đặt URL https của bước 2 |
+| `CAI_SESSION_SECRET` | Chuỗi ngẫu nhiên ≥ 32 ký tự (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
+
+Thiếu một trong ba biến client id / secret / session secret → nút Google ẩn, đăng nhập bằng người mẫu như cũ (local/test/
+demo). Đặt đủ mà giá trị sai (redirect không phải URL http(s), `http` ở `demo`/`production`, secret ngắn) → API từ chối
+khởi động. `server.env` của MCP server Google **không đổi**. Khởi động lại API sau khi sửa `.env`.
+
+Tùy chọn (giờ làm việc khi tìm giờ họp, mặc định Asia/Ho_Chi_Minh 09:30–17:30 thứ Hai–thứ Sáu):
+`CAI_MEETING_TIMEZONE`, `CAI_MEETING_WORKDAY_START`, `CAI_MEETING_WORKDAY_END`, `CAI_MEETING_WORKDAYS`.
+
+### 11.3 Trong cAI
+
+1. **DB:** `npm run db:migrate` (migration `0053`). Seed lại Template GSM để A01 có tool/effect lịch họp:
+   `npm run template:seed -- templates/green_sm_fleet --org org-green-sm --people configs/environments/local/people-green-sm.yaml --force-new-version`
+   (MCP server Google và fleet-db phải đang chạy; danh mục connector local đã có mục `google-personal`).
+2. **Email Google của từng người:** đăng nhập người có `role.manage` (ví dụ Quản trị org), mở `/members`, cột
+   "Tài khoản Google" › nhập email cho từng người (email do admin nhập lúc chạy, lưu trong DB; không ghi vào repo). Lần
+   đầu người đó đăng nhập bằng Google, cAI lưu `sub` của Google và từ đó khớp theo `sub`. "Gỡ liên kết" thu hồi phiên
+   Google đang mở của người đó.
+3. **Calendar cá nhân:** Template GSM đã khai sẵn tool `personal_calendar_*` của connector `google-personal` (trang Kết
+   nối hiện connector này là đã bật). Mỗi người tự vào **Cài đặt › Kết nối › Tài khoản Google của bạn** › **Kết nối**
+   (cấp quyền đọc + tạo/sửa/xóa sự kiện). Công tắc "Cho đồng nghiệp xem lúc rảnh/bận" mặc định bật; tắt thì A01
+   không hỏi khối bận của người đó (vẫn mời được).
+4. **Thử:** đăng nhập hai tài khoản demo, cả hai kết nối Calendar, một người nhờ @A01 đặt họp 30 phút
+   với người kia → duyệt thẻ sự kiện → sự kiện có link Meet trên lịch người yêu cầu, Google gửi email mời.
+
+Lỗi thường gặp:
+
+| Hiện tượng | Nguyên nhân |
+| --- | --- |
+| `/login?error=google_not_linked` | Email Google chưa được admin nhập ở `/members`, email chưa xác minh, hoặc email đã gắn tài khoản Google khác |
+| `/login?error=google_failed` | Phiên đăng nhập quá 10 phút, mở callback ở trình duyệt khác, client id/secret/redirect URI sai |
+| `redirect_uri_mismatch` ở Google | Redirect URI trong `.env` khác URI đã khai ở client (bước 2) |
+| `user_account_not_connected` khi đặt họp | Người yêu cầu chưa Kết nối Google Calendar ở Cài đặt › Kết nối |
+| `attendee_not_in_org` | Người được mời không phải người trong org có email Google đã nhập |
+| `not_organizer` | Dời/hủy sự kiện do người khác tổ chức |

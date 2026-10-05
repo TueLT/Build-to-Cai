@@ -5,7 +5,7 @@ import { TemplateChangesTab } from './TemplateChangesTab';
 import { WithDirectory } from '../../test/fixtures';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
 
-/** Dữ liệu tổng hợp theo contract `/api/v1/template-changes` (Spec 057); không phải dữ liệu thật. */
+/** Dữ liệu tổng hợp theo contract `/api/v1/template-changes` (Spec 058); không phải dữ liệu thật. */
 const ADMIN = 'user-sample-admin';
 const DIRECTOR = 'user-sample-director';
 const T0 = '2026-10-05T08:00:00Z';

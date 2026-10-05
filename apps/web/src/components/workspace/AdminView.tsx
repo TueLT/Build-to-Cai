@@ -626,7 +626,7 @@ function RoleFormModal({ devUser, creating, initial, roleOptions, templateVersio
   initial: RoleDraft;
   roleOptions: DropdownOption<string>[];
   templateVersion: number;
-  /** Spec 057: không có `role.manage` → lưu thành yêu cầu gửi admin duyệt. */
+  /** Spec 058: không có `role.manage` → lưu thành yêu cầu gửi admin duyệt. */
   propose: boolean;
   onClose: () => void;
   onSaved: (version: number) => void;
@@ -805,7 +805,7 @@ function RolesTab({ devUser }: AdminViewProps) {
   const roleOptions: DropdownOption<string>[] = roleList.map((role) => ({
     value: role.role_id, label: `${role.title} · ${role.role_id}`,
   }));
-  // Spec 057: không có `role.manage` mà có `template.propose` → mọi thao tác thành yêu cầu gửi admin duyệt.
+  // Spec 058: không có `role.manage` mà có `template.propose` → mọi thao tác thành yêu cầu gửi admin duyệt.
   const propose = !view.can_manage && Boolean(view.can_propose);
   const editable = view.can_manage || propose;
   const onSaved = (version: number) => {
@@ -886,7 +886,7 @@ function RolesTab({ devUser }: AdminViewProps) {
   );
 }
 
-/** Trang Quản trị (Spec 013, Spec 056, Spec 057): chỉ đọc cho người có `admin.view`; tab Role & quyền cho sửa
+/** Trang Quản trị (Spec 013, Spec 056, Spec 058): chỉ đọc cho người có `admin.view`; tab Role & quyền cho sửa
  * role khi có `role.manage` (mỗi lần lưu tạo Template version mới) hoặc gửi yêu cầu khi chỉ có `template.propose`;
  * tab Yêu cầu sửa Template để admin duyệt/từ chối. */
 export const AdminView: React.FC<AdminViewProps> = ({ devUser }) => {
@@ -897,13 +897,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser }) => {
       <div className="space-y-1">
         <p className="text-xs text-[var(--muted-foreground)]">{t('admin.readOnly')}</p>
       </div>
-      <div className="tabs" role="tablist" aria-label={t('admin.title')}>
-        {TABS.map((item) => (
-          <button key={item} type="button" role="tab" aria-selected={tab === item}
-            className={`tab ${tab === item ? 'active' : ''}`} onClick={() => setTab(item)}>
-            {t(`admin.tabs.${item}`)}
-          </button>
-        ))}
+      {/* Màn hẹp: 8 tab rộng hơn màn hình, cuộn ngang trong hàng tab thay vì làm tràn cả trang. */}
+      <div className="overflow-x-auto pb-px">
+        <div className="tabs min-w-max" role="tablist" aria-label={t('admin.title')}>
+          {TABS.map((item) => (
+            <button key={item} type="button" role="tab" aria-selected={tab === item}
+              className={`tab ${tab === item ? 'active' : ''}`} onClick={() => setTab(item)}>
+              {t(`admin.tabs.${item}`)}
+            </button>
+          ))}
+        </div>
       </div>
       <TabPanel active={tab === 'overview'}><OverviewTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'runs'}><RunsTab devUser={devUser} /></TabPanel>

@@ -2,7 +2,8 @@
 
 Áp cho mọi agent của Template; miền, tool, corpus và thư mục Drive của từng agent nằm ở chỉ dẫn riêng của agent.
 Agent: A01 điều phối (gsm-quan-ly-doi-xe), A02 tình trạng xe (gsm-tinh-trang-xe), A03 hạ tầng sạc (gsm-ha-tang-sac),
-A04 nhu cầu khu vực (gsm-nhu-cau-khu-vuc), A05 cảnh báo đầu ca (gsm-noti-bot).
+A04 nhu cầu khu vực (gsm-nhu-cau-khu-vuc), A05 cảnh báo đầu ca (gsm-noti-bot). A01 cũng đặt lịch họp trên Google Calendar của
+người yêu cầu (giờ thật, không theo sim_now).
 
 ## Thời gian
 - Giờ Việt Nam (UTC+7). Dữ liệu là mô phỏng: "hiện tại", "hôm nay", "ca này", "hôm qua"… tính theo sim_now của dữ liệu

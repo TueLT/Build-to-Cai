@@ -26,9 +26,14 @@ const MESSAGE = {
   created_at: '2026-09-25T00:00:00Z', sequence: 1, source_refs: [], request_id: null, run_id: null,
 };
 
-function stubApi(options: { membersDelayMs?: number } = {}) {
+function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown> } = {}) {
   return stubFetch((url, init) => {
     const path = url.replace(/^.*\/api\/v1/, '').split('?')[0];
+    // Spec 057: không có cookie phiên → 401 (luồng người mẫu như cũ).
+    if (path === '/auth/me') {
+      return options.me ? jsonResponse(options.me) : jsonResponse({ code: 'unauthenticated', message: 'no session' }, 401);
+    }
+    if (path === '/auth/logout' && init?.method === 'POST') return new Response(null, { status: 204 });
     if (path === '/conversations' && init?.method === 'POST') {
       return jsonResponse({ ...CONVERSATION, conversation_id: 'conv-new' }, 201);
     }
@@ -193,5 +198,52 @@ describe('App — giao việc từ Workspace', () => {
     const created = stub.callsTo('/conversations').find((call) => call.method === 'POST');
     expect(created?.body).toMatchObject({ target_agent_id: ROOT });
     await waitFor(() => expect(window.location.pathname).toBe('/conversations/conv-new'));
+  });
+});
+
+describe('App — danh tính theo phiên Google hoặc người mẫu (Spec 057 §7)', () => {
+  const GOOGLE_ME = {
+    principal_id: 'user-real-1', org_id: 'org-sample', display_name: 'Nguoi dung Google', auth_method: 'google',
+  };
+
+  it('phiên Google: dùng principal của /auth/me, không gửi X-Dev-User, không có banner người mẫu', async () => {
+    window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    const stub = stubApi({ me: GOOGLE_ME });
+    window.history.pushState({}, '', '/tasks');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'Chuyển danh tính' })).toHaveTextContent('Nguoi dung Google');
+    await waitFor(() => expect(stub.callsTo('/api/v1/members').length).toBeGreaterThan(0));
+    expect(window.location.pathname).toBe('/tasks');
+    const identified = stub.calls.filter((call) => !call.url.includes('/auth/'));
+    expect(identified.length).toBeGreaterThan(0);
+    expect(identified.filter((call) => 'X-Dev-User' in call.headers)).toEqual([]);
+    expect(screen.queryByTestId('sample-account-banner')).not.toBeInTheDocument();
+  });
+
+  it('phiên Google: Đăng xuất gọi POST /auth/logout rồi về /login', async () => {
+    window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    const stub = stubApi({ me: GOOGLE_ME });
+    window.history.pushState({}, '', '/tasks');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Đăng xuất' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/login'));
+    expect(stub.callsTo('/api/v1/auth/logout').map((call) => call.method)).toEqual(['POST']);
+    expect(window.location.search).toBe('');
+  });
+
+  it('người mẫu (không có phiên Google): gửi X-Dev-User và hiện banner "Đang dùng tài khoản mẫu"', async () => {
+    const stub = stubApi();
+    window.history.pushState({}, '', '/tasks');
+    render(<App />);
+    expect(await screen.findByTestId('sample-account-banner'))
+      .toHaveTextContent('Đang dùng tài khoản mẫu — không đăng nhập Google');
+    await waitFor(() => expect(stub.callsTo('/api/v1/members').length).toBeGreaterThan(0));
+    expect(stub.callsTo('/api/v1/members')[0].headers['X-Dev-User']).toBe(MANAGER);
+    // /auth/me hỏi bằng cookie, không kèm người mẫu.
+    expect(stub.callsTo('/api/v1/auth/me')[0].headers['X-Dev-User']).toBeUndefined();
+    // Đăng xuất người mẫu không gọi /auth/logout.
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng xuất' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/login'));
+    expect(stub.callsTo('/api/v1/auth/logout')).toEqual([]);
   });
 });

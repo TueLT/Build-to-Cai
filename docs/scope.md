@@ -77,7 +77,7 @@ Trạng thái "Code 24/09" là kết quả kiểm code tại 41d2993.
 | F21 | Integration framework | Một phần | **Core** | Connector library + port. Hướng đã quyết 25/09/2026: [ADR 011](decisions/011-tool-platform-and-connector-framework.md), [Spec 010](specs/010-f21-tool-catalog.md) |
 | F22 | SharePoint connector | Scaffold | Legacy | Google (ADR 008) giữ trong core |
 | F23 | Teams gateway | Chưa có | Legacy | |
-| F24 | SSO và Settings | Mock | Hoãn | Giữ login demo tới khi có SSO; Settings mock sang legacy |
+| F24 | SSO và Settings | Mock | Hoãn | Giữ login demo tới khi có SSO; Settings mock sang legacy. Một phần SSO đưa vào làm qua [Spec 057](specs/057-google-sign-in-and-meetings.md): đăng nhập bằng tài khoản Google cho từng người (song song bộ chọn người mẫu ở local/test/demo); SSO doanh nghiệp khác và Settings vẫn hoãn |
 | F25 | RBAC framework | Một phần | **Core** | Grant theo role từ Template; đóng governance gaps |
 | F26 | Human approval và input | Đã chạy | **Core** | Thành các loại assignment |
 | F27 | Audit và credentials | Một phần | **Core** (audit) | Chưa làm vault |

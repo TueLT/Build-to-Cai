@@ -5,7 +5,7 @@ roles:
     reports_to: null
     permissions:
       - {action: agent.read, resource: agent:sample-orchestrator}
-      # Yêu cầu sửa Template (Spec 057): xem dashboard + tab Role & quyền chỉ đọc và gửi yêu cầu sửa cho admin
+      # Yêu cầu sửa Template (Spec 058): xem dashboard + tab Role & quyền chỉ đọc và gửi yêu cầu sửa cho admin
       # duyệt; không có quyền ghi Template nên không lưu trực tiếp được.
       - {action: admin.view, resource: org:org-sample}
       - {action: template.propose, resource: org:org-sample}

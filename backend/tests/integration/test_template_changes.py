@@ -1,4 +1,4 @@
-"""Yêu cầu sửa Template gửi admin duyệt trên PostgreSQL + HTTP (Spec 057).
+"""Yêu cầu sửa Template gửi admin duyệt trên PostgreSQL + HTTP (Spec 058).
 
 `_sample` seed từ people file local: `user-sample-director` (area-director) có `admin.view` + `template.propose` nhưng
 không có quyền ghi; `user-sample-admin` (org-admin) có `role.manage`/`agent.configure`. Kiểm:

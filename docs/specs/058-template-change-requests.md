@@ -1,4 +1,4 @@
-# SPEC 057 — Yêu cầu sửa Template gửi admin duyệt
+# SPEC 058 — Yêu cầu sửa Template gửi admin duyệt
 
 - Trạng thái: **Draft, chờ Project Lead duyệt**. Code đã implement kèm test trên nhánh `feat/template-change-tickets`, chỉ merge sau khi spec được duyệt. Spec này mở thêm một đường sửa Template ngoài quyết định "lưu trực tiếp, không qua draft/approval" của config editor và [Spec 056](056-role-config-tab.md) §3, và thuộc phạm vi Template (Scope §5).
 - Issue/PR: chưa có.

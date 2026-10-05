@@ -72,7 +72,7 @@ class RoleConfigServices:
             template = load_template(conn, org, pin.version)
         return {
             "org_id": org, "template_version": pin.version, "can_manage": (can_manage := self._can_manage(caller)),
-            # Spec 057: không có `role.manage` nhưng có `template.propose` → FE gửi yêu cầu cho admin duyệt.
+            # Spec 058: không có `role.manage` nhưng có `template.propose` → FE gửi yêu cầu cho admin duyệt.
             "can_propose": not can_manage and TemplateChangeServices(self.services).can_propose(caller),
             "roles": [_role_view(role) for role in template.roles],
         }

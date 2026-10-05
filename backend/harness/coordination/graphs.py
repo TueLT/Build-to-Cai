@@ -63,7 +63,8 @@ from harness.runtime.sandbox import sandbox_results
 from harness.runtime.source_views import SourceCatalog, build_source_views
 from harness.runtime.transcript import transcript_capture
 from harness.runtime.ports import (
-    ConnectorToolPort, ContextKnowledgePort, EffectPort, FileReadPort, KnowledgePort, MemberQuestionPort, MemoryPort,
+    ConnectorToolPort, ContextKnowledgePort, EffectPort, FileReadPort, KnowledgePort, MeetingPort, MemberQuestionPort,
+    MemoryPort,
     MetricsPort, ModelPort, PausePort, RetrievalApprovalPort, RunSteeringPort, ToolDrift, TreeBudgetPort,
 )
 from harness.runtime.step_approval import (
@@ -1095,6 +1096,7 @@ def build_agent_graph(
     activity: ActivityPort | None = None,
     files: FileReadPort | None = None,
     memory: MemoryPort | None = None,
+    meeting: MeetingPort | None = None,
     context_policy: ContextPolicy | None = None,
     cached_input_weight: float = 1.0,
     planning: PlanPolicy | None = None,
@@ -1137,6 +1139,8 @@ def build_agent_graph(
     - `memory` (F16): built-in `memory` chạy sáu lệnh trên kho `/memories` của (org, agent); None = agent không
       bind `memory`. Kết quả (kèm evidence của revision) vào `tool_results`; lỗi lệnh là kết quả có cấu trúc, run
       không chết.
+    - `meeting` (Spec 057 §4): built-in `find_meeting_time` (khung giờ trống chung với đồng nghiệp); None = agent không
+      bind tool đó. Kết quả vào `tool_results`.
     - `context_policy` (Spec 041): context gọn — kết quả con cô đọng, kết quả tool cũ đã dùng thành dòng tóm tắt. None
       = context đủ như trước. `cached_input_weight`: trọng số token vào đã cache khi tính ngân sách (Spec 041 §4).
     - `planning` (Spec 042): chế độ kế hoạch của agent (Template `planning` + delegate của agent). Outcome
@@ -1207,7 +1211,8 @@ def build_agent_graph(
 
     def builtin_tools() -> list[str]:
         return [name for name, port in (("read_metrics", metrics), ("retrieve_evidence", knowledge),
-                                        ("read_file", files), ("memory", memory))
+                                        ("read_file", files), ("memory", memory),
+                                        ("find_meeting_time", meeting))
                 if port is not None]
 
     def connector_tools(agent_id: str) -> list[str]:
@@ -1680,7 +1685,7 @@ def build_agent_graph(
         logger.error("run %s agent %s: tool %s raise %s; trả kết quả lỗi cho model", state["run_id"], state["agent_id"],
                      tool, type(exc).__name__, exc_info=exc)
         message = platform_message("tool.internal_error", tool=tool, error=type(exc).__name__)
-        if connector or tool == READ_FILE_TOOL_ID:
+        if connector or tool in {READ_FILE_TOOL_ID, "find_meeting_time"}:
             field = "tool_results"
             result: Any = ToolCallResult(tool_id=tool, call_id=uuid.uuid4().hex, status="error",
                                          error=ToolCallError(code="internal_error", message=message),
@@ -1721,6 +1726,12 @@ def build_agent_graph(
                     return tool_unavailable(state, "memory", "agent không được bind memory")
                 result = memory.run(request.memory_query, run_id=state["run_id"], agent_id=state["agent_id"],
                                     scope_ref=state["scope_ref"], call_id=uuid.uuid4().hex)
+                field = "tool_results"
+            elif request.tool == "find_meeting_time":
+                if meeting is None:
+                    return tool_unavailable(state, "find_meeting_time", "agent không được bind find_meeting_time")
+                result = meeting.find(request.meeting_query, run_id=state["run_id"], scope_ref=state["scope_ref"],
+                                      call_id=uuid.uuid4().hex)
                 field = "tool_results"
             elif request.tool == "read_metrics":
                 if metrics is None:

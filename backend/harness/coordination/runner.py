@@ -73,6 +73,7 @@ from harness.runtime.tool_context import ToolContextModel
 from integrations.google_drive import drive_loader_from_env
 from integrations.mcp_client import McpSettings
 from integrations.mcp_gateway import McpToolGateway
+from integrations.meeting_time import meeting_time_port
 from integrations.source_registry import TemplateSources
 from knowledge.embedding import OpenAIEmbedder, load_embedding_config
 from knowledge.retrieval import RetrievalPipeline, openai_reranker
@@ -796,6 +797,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                                    retrieval=retrieval)
         model = CorpusContextModel(model, sources.corpus_options)
         tools = tool_gateway(engine, template, guard, files=run_files)
+        # Spec 057 §4: built-in find_meeting_time theo binding của Template version đã pin (mục danh mục Google cá nhân).
+        meeting = meeting_time_port(engine, guard, template)
         model = ToolContextModel(model, tools.tool_options)
         model = AttachmentContextModel(model, attachments, registry, sandbox_enabled=sandbox is not None,
                                        preview_rows=preview_rows)
@@ -847,6 +850,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 files=traced(reader) if "read_file" in bound else None, context_policy=context_policy,
                 cached_input_weight=settings.cached_input_weight, planning=plan_policy_for(config),
                 memory=traced(memory_port) if "memory" in bound else None,
+                meeting=traced(meeting) if "find_meeting_time" in bound else None,
                 pause=pause_gate, provider_backoff=provider_backoff, agent_names=agent_names, steering=steering,
                 member_questions=member_questions, access_question=explain_access, source_catalog=catalog),
                 metadata=trace_metadata)

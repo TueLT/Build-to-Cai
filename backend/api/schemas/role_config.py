@@ -47,7 +47,7 @@ class RoleConfigView(ContractModel):
     org_id: OpaqueId
     template_version: int = Field(ge=1)
     can_manage: bool
-    # Spec 057: caller không có `role.manage` nhưng có `template.propose` → lưu thành yêu cầu gửi admin duyệt.
+    # Spec 058: caller không có `role.manage` nhưng có `template.propose` → lưu thành yêu cầu gửi admin duyệt.
     can_propose: bool = False
     roles: list[RoleView] = Field(default_factory=list)
 

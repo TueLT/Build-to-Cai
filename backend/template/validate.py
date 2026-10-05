@@ -51,13 +51,13 @@ RESOURCE_TYPES_BY_PREFIX: dict[str, frozenset[ResourceType]] = {
     # tool không khai theo role: sinh từ `agent.execute` trên agent bind tool (Spec 016 §4, Q9e).
     "tool": frozenset({ResourceType.SOURCE}),
     # `admin.view` (Spec 013 §1), `agent.create` (Spec 014), `connector.manage` (Spec 016),
-    # `role.manage` (Spec 056), `template.propose` (Spec 057) trên org của chính Template.
+    # `role.manage` (Spec 056), `template.propose` (Spec 058) trên org của chính Template.
     "org": frozenset({ResourceType.ADMIN, ResourceType.AGENT, ResourceType.CONNECTOR, ResourceType.ROLE,
                       ResourceType.TEMPLATE}),
 }
 
 # Action chỉ khai được trên `org:<org_id>` của chính Template (Spec 013 `admin.view`, Spec 014 `agent.create`,
-# Spec 016 `connector.manage`, Spec 056 `role.manage`, Spec 057 `template.propose`); ngược lại tiền tố `org:` chỉ
+# Spec 016 `connector.manage`, Spec 056 `role.manage`, Spec 058 `template.propose`); ngược lại tiền tố `org:` chỉ
 # nhận các action này.
 ORG_SCOPED_ACTIONS = frozenset({"admin.view", "agent.create", "connector.manage", "role.manage", "template.propose"})
 
@@ -418,6 +418,14 @@ def validate_template(
             elif effect.tool not in write_tools:
                 issues.append(Issue(EFFECTS_FILE, loc, f"tool '{effect.tool}' không phải tool ghi (tier W/X); "
                                                        "effect kind: tool chỉ trỏ tới tool W/X"))
+            elif effect.attendee_field is not None:
+                # Spec 057 §5: đối số chứa email người được mời phải là đối số chuỗi của tool (theo manifest đã pin).
+                manifest = next((m for m in template.tool_manifests if m.tool_id == effect.tool), None)
+                spec = ((manifest.input_schema.get("properties") or {}).get(effect.attendee_field)
+                        if manifest is not None else None)
+                if manifest is not None and (not isinstance(spec, dict) or spec.get("type") != "string"):
+                    issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "attendee_field")),
+                                        f"tool '{effect.tool}' không có đối số chuỗi '{effect.attendee_field}'"))
         elif effect.recipient_role not in role_ids:
             issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "recipient_role")), f"role '{effect.recipient_role}' không tồn tại"))
         if not effect.requires_approval:

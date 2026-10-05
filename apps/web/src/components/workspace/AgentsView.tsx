@@ -191,7 +191,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
   const set = <K extends keyof CreateConfigurationRevisionCommand>(key: K, value: CreateConfigurationRevisionCommand[K]) => {
     setDraft(old => old ? { ...old, [key]: value } : old); setNotice('');
   };
-  // Spec 057: không có `agent.configure` mà có `template.propose` → lưu/tắt-bật thành yêu cầu gửi admin duyệt.
+  // Spec 058: không có `agent.configure` mà có `template.propose` → lưu/tắt-bật thành yêu cầu gửi admin duyệt.
   const propose = Boolean(view && !view.can_configure && view.can_propose);
   async function toggleStatus() {
     if (!view || view.template_version == null || submitting.current) return;

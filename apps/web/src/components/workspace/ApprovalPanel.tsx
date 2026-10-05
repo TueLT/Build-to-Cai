@@ -24,6 +24,7 @@ import { RefAvatar, RefName, useHumanizeRefs, useRefDisplay } from './identityDi
 import { stripCitations } from './displayText';
 import { useDirectory } from '../../api/useDirectory';
 import { MessageSources } from './MessageSources';
+import { CalendarErrorNotice, MeetingEffectCard, calendarAction, calendarErrorCode } from './MeetingEffectCard';
 import {
   HANDOFF_STATUS_LABEL,
   HANDOFF_STATUS_TONE,
@@ -448,6 +449,10 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
   const limitations = payload.limitations ?? [];
   const recipient = view ? refDisplay(view.recipient_ref) : null;
   const toolEffect = view?.tool_effect ?? null;
+  const meeting = calendarAction(toolEffect);
+  // Spec 057 §5: lỗi của luồng họp (khi gửi quyết định hoặc khi effect chạy) có thông báo dễ hiểu riêng.
+  const decisionCalendarError = calendarErrorCode(decisionError?.code);
+  const effectCalendarError = meeting ? calendarErrorCode(handoffError?.code, handoff?.reason, handoff?.result_status) : null;
   const statusLabels = toolEffect ? TOOL_EFFECT_STATUS_LABEL : HANDOFF_STATUS_LABEL;
   const sideHeading = 'mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]';
 
@@ -508,6 +513,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                 <Markdown className="max-w-[68ch] text-sm leading-7 text-[var(--foreground)]">{payload.summary}</Markdown>
               )}
 
+              {meeting && <MeetingEffectCard action={meeting} args={(payload.fields ?? {}) as Record<string, unknown>} />}
               {toolEffect && <ToolEffectDetails tool={toolEffect} args={payload.fields ?? {}} />}
 
               {kind !== 'step' && payload.requested_followup && payload.requested_followup !== payload.summary && (
@@ -672,7 +678,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
 
                   {decisionError && (
                     <div role="alert" className="space-y-2">
-                      <ApiErrorBanner error={decisionError} />
+                      {decisionCalendarError ? <CalendarErrorNotice code={decisionCalendarError} /> : <ApiErrorBanner error={decisionError} />}
                       {decisionError.kind === 'conflict' && (
                         <button type="button" className="btn ghost text-xs" onClick={approval.reload}>
                           Tải lại phiếu duyệt bản mới
@@ -735,7 +741,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                           Chưa có bản ghi chuyển việc.
                         </p>
                       )}
-                      {handoffError && <ApiErrorBanner error={handoffError} />}
+                      {effectCalendarError && <CalendarErrorNotice code={effectCalendarError} />}
+                      {handoffError && !effectCalendarError && <ApiErrorBanner error={handoffError} />}
                       {handoffExhausted && (
                         <div className="space-y-1">
                           <p role="alert" className="text-[11px] text-[var(--amber)]">

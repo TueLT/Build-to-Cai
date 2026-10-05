@@ -114,6 +114,26 @@ class _MemoryQueryDecision(BaseModel):
     new_path: str | None = Field(description="rename: path đích mới.")
 
 
+class _MeetingQueryDecision(BaseModel):
+    """Đối số `find_meeting_time` (Spec 057 §4); structured output strict nên field tùy chọn là nullable."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    attendee_ids: list[str] = Field(description="principal_id của người được mời trong org (1–10), không gồm requester.")
+    duration_minutes: int = Field(description="Thời lượng cuộc họp (phút, 15–480).")
+    window_start: str | None = Field(description="Đầu khoảng tìm (YYYY-MM-DD hoặc RFC3339); null = hôm nay.")
+    window_end: str | None = Field(
+        description="Cuối khoảng tìm, gồm cả ngày đó (YYYY-MM-DD hoặc RFC3339); null = 5 ngày làm việc.")
+    earliest: str | None = Field(description="HH:MM: không bắt đầu sớm hơn; null = đầu giờ làm việc.")
+    latest: str | None = Field(description="HH:MM: phải kết thúc trước; null = cuối giờ làm việc.")
+
+
+def _meeting_query(args: "_MeetingQueryDecision | None") -> dict[str, Any] | None:
+    if args is None:
+        return None
+    return {key: value for key, value in args.model_dump().items() if value is not None}
+
+
 class _EffectField(BaseModel):
     """Một field riêng của effect; structured output strict không nhận dict key tùy ý."""
 
@@ -224,10 +244,11 @@ class _Decision(BaseModel):
     delegations: list[DelegationRequest] | None = Field(
         description="delegate (hoặc step_approval với step_action=delegate): ít nhất một assignment, "
                     "delegation_key không trùng. Outcome khác: null.")
-    tool: Literal["read_metrics", "retrieve_evidence", "read_file", "memory"] | None = Field(
+    tool: Literal["read_metrics", "retrieve_evidence", "read_file", "memory", "find_meeting_time"] | None = Field(
         description="tool_request: read_metrics (điền metric_query, knowledge_query=null) hoặc retrieve_evidence "
                     "(điền knowledge_query, metric_query=null) hoặc read_file (điền file_query) hoặc memory "
-                    "(điền memory_query) — chỉ tool có trong 'Tool khả dụng' của instructions. Outcome khác: null.")
+                    "(điền memory_query) hoặc find_meeting_time (điền meeting_query) — chỉ tool có trong 'Tool khả "
+                    "dụng' của instructions. Outcome khác: null.")
     tool_id: str | None = Field(
         description="tool_call: tool_id của tool connector trong tools (không dùng read_metrics/retrieve_evidence; "
                     "hai tool đó đi qua tool_request). Outcome khác: null.")
@@ -242,6 +263,9 @@ class _Decision(BaseModel):
         default=None,
         description="Chỉ khi tool=memory: một lệnh trên kho memory của agent (view/create/str_replace/insert/delete/"
                     "rename); ngược lại null.")
+    meeting_query: _MeetingQueryDecision | None = Field(
+        default=None,
+        description="Chỉ khi tool=find_meeting_time: người được mời, thời lượng, khoảng tìm; ngược lại null.")
     wait_reason: Literal["approval", "access", "input"] | None = Field(
         description="human_request: bắt buộc. input = hỏi requester (câu hỏi đặt trong summary, không được rỗng); "
                     "approval = đề xuất effect (bắt buộc có proposal). Outcome khác: null.")
@@ -1070,10 +1094,12 @@ def _tool_request(decision: _Decision) -> dict[str, Any]:
                                           ("insert_text", decision.memory_query.insert_text),
                                           ("old_path", decision.memory_query.old_path),
                                           ("new_path", decision.memory_query.new_path)) if value is not None}
+    if decision.tool == "find_meeting_time":
+        request["meeting_query"] = _meeting_query(decision.meeting_query)
     return request
 
 
-_BUILTIN_TOOLS = ("read_metrics", "retrieve_evidence", "read_file", "memory")
+_BUILTIN_TOOLS = ("read_metrics", "retrieve_evidence", "read_file", "memory", "find_meeting_time")
 
 
 def _normalize_builtin_request(decision: _Decision) -> _Decision:
@@ -1097,7 +1123,8 @@ def _normalize_builtin_request(decision: _Decision) -> _Decision:
         filled = [tool for tool, query in (("read_metrics", decision.metric_query),
                                            ("retrieve_evidence", decision.knowledge_query),
                                            ("read_file", decision.file_query),
-                                           ("memory", decision.memory_query)) if query is not None]
+                                           ("memory", decision.memory_query),
+                                           ("find_meeting_time", decision.meeting_query)) if query is not None]
         if len(filled) == 1:
             return decision.model_copy(update={"tool": filled[0]})
     return decision

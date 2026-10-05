@@ -1,4 +1,4 @@
-"""Quy tắc của yêu cầu sửa Template (Spec 057): action `template.propose`, resource `org:`, thao tác và trạng thái."""
+"""Quy tắc của yêu cầu sửa Template (Spec 058): action `template.propose`, resource `org:`, thao tác và trạng thái."""
 
 import pytest
 

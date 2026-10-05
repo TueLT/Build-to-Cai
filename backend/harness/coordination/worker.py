@@ -567,7 +567,7 @@ class Worker:
         return processed
 
     def apply_template_changes(self) -> list[Processed]:
-        """Spec 057 §5: yêu cầu sửa Template đã có decision → áp bằng quyền người duyệt (approve) hoặc đóng run (reject /
+        """Spec 058 §5: yêu cầu sửa Template đã có decision → áp bằng quyền người duyệt (approve) hoặc đóng run (reject /
         revise). Run nền tảng không có graph nên không đi qua `resume_decided_runs`."""
         from task_services.template_changes import TemplateChangeServices
 
