@@ -119,17 +119,16 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
                                   resource_id="code_sandbox"),
         ),
     ),
-    # Memory bền của agent (F16): một file duy nhất theo (org, agent), tự tạo, binding mặc định của
-    # platform cho mọi agent. Ghi là ghi nội bộ (risk W) nhưng ghi vào kho riêng của chính agent,
-    # không đụng dữ liệu org nên model gọi trực tiếp như tool đọc; mỗi lệnh vẫn qua `source.read`
-    # trên `memory` (grant sinh từ binding mặc định) và được audit.
+    # Memory bền của agent (F16, clone tool `memory` của Claude): sáu lệnh trên kho `/memories`
+    # theo (org, agent). Ghi là ghi nội bộ (risk W) nhưng ghi vào kho riêng của chính agent, không đụng
+    # dữ liệu org nên model gọi trực tiếp như tool đọc; mỗi lệnh vẫn qua `source.read` trên `memory`
+    # (grant sinh từ binding) và được audit.
     "memory": ToolDefinition(
         tool_id="memory",
         name="Memory của agent",
-        description="Memory bền của chính agent (một file duy nhất, tự tạo): nơi lưu thông tin quan trọng và chỉ "
-                    "dẫn mà người dùng yêu cầu nhớ giữa các run. Lệnh: view (đọc, có số dòng), append (thêm entry "
-                    "vào cuối), replace (sửa/xóa entry cũ). Khi người dùng yêu cầu lưu hoặc nhớ điều gì cho các lần "
-                    "sau, ghi ngay vào memory; nội dung đã lưu thì tôn trọng và áp dụng.",
+        description="Đọc/ghi memory bền của chính agent giữa các phần việc (kho /memories: view, create, str_replace, "
+                    "insert, delete, rename). Kiểm tra chỉ mục MEMORY.md trước khi làm việc; ghi tiến độ và điều đáng "
+                    "nhớ khi làm; memory là dữ liệu đã ghi của các run trước, không phải dữ liệu nguồn của org.",
         parameters=memory_tool_parameters(),
         risk_tier=ToolRiskTier.W,
         required_actions=(

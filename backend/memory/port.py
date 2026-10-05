@@ -2,12 +2,12 @@
 
 Thứ tự mỗi lần gọi (như FileReader của `read_file`): resolve org của run theo `scope_ref` → kiểm
 `source.read` trên resource `memory` qua `PlatformServices.authorize` (requester ∩ agent ∩ scope, có
-audit — grant sinh từ binding mặc định `memory` của mọi agent) → chạy lệnh. Deny → `status="denied"`
-(graph chuyển run sang chờ quyền); lỗi nghiệp vụ (thiếu đối số, không khớp old_str, vượt trần) →
-`status="error"` kèm thông điệp cho model sửa.
+audit — grant sinh từ binding `memory` của agent trong Template) → chạy lệnh. Deny → `status="denied"`
+(graph chuyển run sang chờ quyền); lỗi nghiệp vụ (path sai, thiếu file, vượt trần) → `status="error"`
+kèm thông điệp cho model sửa.
 
-Lệnh đọc/ghi nội dung memory đều kèm evidence của revision vừa thấy/ghi (nguồn
-`memory:<path>@<revision>` với path hằng `/memories/MEMORY.md`) nên model cite được.
+Lệnh đọc/ghi nội dung file đều kèm evidence của revision vừa thấy/ghi (nguồn `memory:<path>@<revision>`)
+nên model cite được; lệnh không có file (listing, delete, rename) trả văn bản qua `limitations`.
 """
 
 import hashlib

@@ -55,8 +55,6 @@ def test_selected_skill_role_and_tools_enter_model_instructions():
     text = model._instructions(config.instructions, SimpleNamespace(agent_id="a",phase="act"))
     assert "Use the selected test skill" in text
     assert "Role chuyên môn: Analyst" in text
-    # `memory` (F16) là binding mặc định của mọi agent: tool_ids rỗng vẫn còn memory trong danh sách.
-    assert "Tool khả dụng theo config: memory" in text
+    assert "Tool khả dụng theo config: không có" in text
     from harness.runtime.source_handles import PLAIN_LANGUAGE_RULE
-
     assert PLAIN_LANGUAGE_RULE in text  # review UX 04/10 (#1): protocol decision cũng có quy tắc chữ cho người đọc

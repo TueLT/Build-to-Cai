@@ -368,7 +368,8 @@ def _file_query(args: _FileQueryDecision) -> dict[str, Any]:
             if value is not None}
 
 
-_MEMORY_QUERY_FIELDS = ("view_range", "text", "old_str", "new_str")
+_MEMORY_QUERY_FIELDS = ("path", "view_range", "file_text", "old_str", "new_str", "insert_line", "insert_text",
+                        "old_path", "new_path")
 
 
 def _memory_query(args: _MemoryQueryDecision) -> dict[str, Any]:
@@ -468,10 +469,9 @@ BUILTIN_FUNCTIONS: dict[str, Callable[[], NativeFunction]] = {
         lambda query: {"file_id": query["file_id"], "offset": query.get("offset"), "limit": query.get("limit")},
         "file_query"),
     "memory": lambda: _tool_function(
-        "memory", "Một lệnh trên memory bền của chính agent (một file duy nhất, tự tạo): view (đọc với số dòng), "
-        "append (thêm entry vào cuối), replace (sửa/xóa entry cũ). Khi người dùng yêu cầu lưu hoặc nhớ điều gì cho "
-        "các lần sau, ghi ngay vào memory; nội dung đã lưu thì tôn trọng và áp dụng.",
-        _MemoryQueryDecision, "memory", _memory_query,
+        "memory", "Một lệnh trên kho memory bền của chính agent (/memories): view (file hoặc thư mục), create, "
+        "str_replace, insert, delete, rename. Kiểm tra chỉ mục MEMORY.md trước khi làm việc; ghi tiến độ và điều đáng "
+        "nhớ khi làm.", _MemoryQueryDecision, "memory", _memory_query,
         lambda query: {"command": query["command"],
                        **{key: query[key] for key in _MEMORY_QUERY_FIELDS if key in query}},
         "memory_query"),

@@ -46,10 +46,8 @@ def test_connector_tool_required_actions_match_binding_grants():
     definition = connector_tool_definition("ticket_lookup", description="Tra ticket",
                                            input_schema={"type": "object", "properties": {}}, risk_tier="RX")
     declared = {(requirement.action, requirement.resource_id) for requirement in definition.required_actions}
-    # `memory` (F16) là binding mặc định của mọi agent nên luôn có trong `agent_read_resources`;
-    # definition của connector chỉ khai quyền của chính connector.
-    assert declared == {(Action.TOOL_EXECUTE, "ticket_lookup"), (Action.SOURCE_READ, "ticket_lookup")}
-    assert agent_read_resources(agent) == {*declared, (Action.SOURCE_READ, "memory")}
+    assert declared == agent_read_resources(agent) == {
+        (Action.TOOL_EXECUTE, "ticket_lookup"), (Action.SOURCE_READ, "ticket_lookup")}
     assert definition.risk_tier is ToolRiskTier.RX
 
 

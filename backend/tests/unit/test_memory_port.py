@@ -2,10 +2,11 @@
 đủ contract `ToolCallResult` của graph. Dữ liệu tổng hợp."""
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine
 
+from governance.auth.actions import Action, ResourceType
 from harness.runtime.types import ToolCallResult
-from memory.model import MEMORY_PATH, MemoryCommand, MemorySettings
+from memory.model import INDEX_PATH, MemoryCommand, MemorySettings
 from memory.port import MemoryToolPort
 from memory.service import MemoryService
 from persistence.schema import memory_file_revisions, memory_files
@@ -37,67 +38,77 @@ SCOPE = "scope-1"
 RUN = "run-1"
 
 
+class Resolver:
+    """`runs` lookup giả: scope → org."""
+
+    def __init__(self, org: str | None) -> None:
+        self.org = org
+
+
 @pytest.fixture
-def port(engine, monkeypatch):
-    # Lookup org theo scope_ref cắm thẳng (port truy `runs` thật ở integration): scope-1 → ORG.
-    import memory.port as port_module
-
-    monkeypatch.setattr(port_module, "_org_of_scope", lambda engine, scope_ref: ORG)
-    return MemoryToolPort(engine, Guard(), MemoryService(MemorySettings()))
+def port(engine):
+    # Monkeypatch lookup org theo scope_ref: port truy `runs` thật; ở unit dùng cắm thẳng.
+    port = MemoryToolPort(engine, Guard(), MemoryService(MemorySettings()))
+    return port
 
 
-def test_run_requires_known_scope(monkeypatch):
+def test_run_requires_known_scope(engine, monkeypatch):
     import memory.port as port_module
 
     monkeypatch.setattr(port_module, "_org_of_scope", lambda engine, scope_ref: None)
-    port = MemoryToolPort(create_engine("sqlite://"), Guard())
-    result = port.run(MemoryCommand.model_validate({"command": "view"}),
+    port = MemoryToolPort(engine, Guard())
+    result = port.run(MemoryCommand.model_validate({"command": "view", "path": "/memories"}),
                       run_id=RUN, agent_id=AGENT, scope_ref=SCOPE, call_id="c1")
     assert result.status == "denied"
 
 
-def test_run_denied_when_guard_denies(port):
-    port._guard.denied = True
-    result = port.run(MemoryCommand.model_validate({"command": "view"}),
+def test_run_denied_when_guard_denies(engine, monkeypatch):
+    import memory.port as port_module
+
+    monkeypatch.setattr(port_module, "_org_of_scope", lambda engine, scope_ref: ORG)
+    guard = Guard()
+    guard.denied = True
+    port = MemoryToolPort(engine, guard)
+    result = port.run(MemoryCommand.model_validate({"command": "view", "path": "/memories"}),
                       run_id=RUN, agent_id=AGENT, scope_ref=SCOPE, call_id="c1")
     assert result.status == "denied"
-    assert port._guard.calls == [("source.read", "memory")]
+    assert guard.calls == [("source.read", "memory")]
 
 
-def test_view_returns_evidence_of_revision(port):
-    assert port.run(MemoryCommand.model_validate({"command": "append", "text": "- mục lục"}),
+def test_view_returns_evidence_of_revision(engine, monkeypatch):
+    import memory.port as port_module
+
+    monkeypatch.setattr(port_module, "_org_of_scope", lambda engine, scope_ref: ORG)
+    port = MemoryToolPort(engine, Guard())
+    assert port.run(MemoryCommand.model_validate({"command": "create", "path": INDEX_PATH,
+                                                  "file_text": "- mục lục"}),
                     run_id=RUN, agent_id=AGENT, scope_ref=SCOPE, call_id="c1").status == "ok"
-    result = port.run(MemoryCommand.model_validate({"command": "view"}),
+    result = port.run(MemoryCommand.model_validate({"command": "view", "path": INDEX_PATH}),
                       run_id=RUN, agent_id=AGENT, scope_ref=SCOPE, call_id="c2")
     assert isinstance(result, ToolCallResult) and result.status == "ok"
     assert len(result.evidence) == 1
     ref = result.evidence[0].source_ref
     assert ref.provider == "memory"
-    assert ref.source_id == f"memory:{MEMORY_PATH}@2"  # r1: stub tự tạo, r2: lần append
+    assert ref.source_id == f"memory:{INDEX_PATH}@1"
     assert ref.citation_ref == ref.source_id
     assert "mục lục" in result.evidence[0].excerpt
+    # Lệnh không chạm file thì không có evidence, văn bản trả qua limitations.
+    deleted = port.run(MemoryCommand.model_validate({"command": "delete", "path": INDEX_PATH}),
+                       run_id=RUN, agent_id=AGENT, scope_ref=SCOPE, call_id="c3")
+    assert deleted.status == "ok" and not deleted.evidence
+    assert "Successfully deleted" in deleted.limitations[0]
 
 
-def test_append_returns_evidence_and_drops_redundant_text(port):
-    # Lệnh ghi trả evidence (nội dung sau ghi); text mô tả là thừa nên không gửi kèm (contract cũ giữ nguyên).
-    result = port.run(MemoryCommand.model_validate({"command": "append", "text": "x"}),
-                      run_id=RUN, agent_id=AGENT, scope_ref=SCOPE, call_id="c1")
-    assert result.status == "ok" and result.evidence and not result.limitations
-    assert "x" in result.evidence[0].excerpt
+def test_command_error_is_structured_and_history_recorded(engine, monkeypatch):
+    import memory.port as port_module
 
-
-def test_command_error_is_structured_and_history_recorded(port, engine):
-    result = port.run(MemoryCommand.model_validate({"command": "replace", "old_str": "gone"}),
+    monkeypatch.setattr(port_module, "_org_of_scope", lambda engine, scope_ref: ORG)
+    port = MemoryToolPort(engine, Guard())
+    result = port.run(MemoryCommand.model_validate({"command": "view", "path": "/memories/gone.md"}),
                       run_id=RUN, agent_id=AGENT, scope_ref=SCOPE, call_id="c1")
     assert result.status == "error"
-    assert "did not appear verbatim" in (result.error.message or "")
+    assert "does not exist" in (result.error.message or "")
+    from sqlalchemy import select
     with engine.connect() as conn:
         rows = conn.execute(select(memory_file_revisions.c.operation)).all()
-    assert rows == [("create",)]  # chỉ stub tự tạo; lỗi lệnh không ghi revision
-
-
-def test_missing_argument_is_invalid_args(port):
-    result = port.run(MemoryCommand.model_validate({"command": "append"}),
-                      run_id=RUN, agent_id=AGENT, scope_ref=SCOPE, call_id="c1")
-    assert result.status == "error" and result.error.code == "invalid_args"
-    assert "thiếu đối số text" in (result.error.message or "")
+    assert rows == []  # lỗi lệnh không ghi revision

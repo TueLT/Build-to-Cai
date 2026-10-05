@@ -148,28 +148,28 @@ export interface paths {
   };
   "/api/v1/agents/{agent_id}/memory": {
     /**
-     * Get Agent Memory
-     * @description Memory của agent (một file `/memories/MEMORY.md`, tự tạo nếu thiếu): revision, kích thước; không kèm nội dung.
+     * List Agent Memory
+     * @description Kho `/memories` của agent: path, revision, kích thước từng file; không kèm nội dung.
      */
-    get: operations["get_agent_memory"];
+    get: operations["list_agent_memory"];
   };
   "/api/v1/agents/{agent_id}/memory/content": {
     /**
      * Get Agent Memory Content
-     * @description Nội dung memory của agent (path hằng `/memories/MEMORY.md`).
+     * @description Nội dung một file memory theo `path` (chuẩn hóa `/memories/…`).
      */
     get: operations["get_agent_memory_content"];
     /**
      * Write Agent Memory Content
-     * @description Ghi đè nguyên memory (tương đương replace toàn phần của tool); lịch sử giữ trong
+     * @description Ghi đè nguyên một file memory (tương đương lệnh `create` của tool); lịch sử giữ trong
      * `memory_file_revisions`.
      */
     put: operations["write_agent_memory_content"];
     /**
-     * Reset Agent Memory Content
-     * @description Reset memory về stub: xóa rồi tự tạo lại (file không bao giờ biến mất); trả revision của stub mới.
+     * Delete Agent Memory Content
+     * @description Xóa một file memory (path là thư mục ảo thì xóa cả nhánh); trả danh sách path đã xóa.
      */
-    delete: operations["reset_agent_memory_content"];
+    delete: operations["delete_agent_memory_content"];
   };
   "/api/v1/agents/{agent_id}/status": {
     /**
@@ -2311,26 +2311,13 @@ export interface components {
     /**
      * CreateRoleCommand
      * @description Tạo role mới; `role_id` là định danh vĩnh viễn (được member/interaction/effect tham chiếu).
-     *
-     * Gán (tùy chọn, gộp trong cùng lần lưu version): `people` = principal giữ role; `agents` = agent
-     * có `supervisor_role` = role này (agent chỉ có một role giám sát nên gán là chuyển role giám sát);
-     * `agent_moves` = agent bị gỡ khỏi role này cần chuyển tới role đích (tránh agent mất người giám
-     * sát). Không gửi (`None`) = không đụng gán hiện có.
      */
     CreateRoleCommand: {
-      /** Agent Moves */
-      agent_moves?: {
-        [key: string]: string;
-      };
-      /** Agents */
-      agents?: string[] | null;
       /**
        * Expected Template Version
        * @description Version caller đang thấy; lệch → 409
        */
       expected_template_version: number;
-      /** People */
-      people?: string[] | null;
       /** Permissions */
       permissions?: components["schemas"]["RolePermissionView"][];
       /** Reports To */
@@ -2891,6 +2878,13 @@ export interface components {
       /** Supervisor Ref */
       supervisor_ref?: string | null;
     };
+    /** MemoryDeletedReceipt */
+    MemoryDeletedReceipt: {
+      /** Agent Id */
+      agent_id: string;
+      /** Deleted */
+      deleted: string[];
+    };
     /** MemoryFileContent */
     MemoryFileContent: {
       /** Agent Id */
@@ -2907,37 +2901,10 @@ export interface components {
       updated_at?: string | null;
     };
     /**
-     * MemoryLimitsView
-     * @description Trần đọc khối memory nạp vào context để FE hiển thị cảnh báo.
+     * MemoryFileView
+     * @description Một file trong kho `/memories` của agent (không kèm nội dung).
      */
-    MemoryLimitsView: {
-      /** Max Chars */
-      max_chars: number;
-      /** Max Lines */
-      max_lines: number;
-      /** Memory Path */
-      memory_path: string;
-    };
-    /**
-     * MemoryResetReceipt
-     * @description Reset về stub: xóa rồi tự tạo lại; revision của stub mới.
-     */
-    MemoryResetReceipt: {
-      /** Agent Id */
-      agent_id: string;
-      /** Path */
-      path: string;
-      /** Revision */
-      revision: number;
-    };
-    /**
-     * MemoryView
-     * @description Memory duy nhất của agent (không kèm nội dung); file tự tạo nên luôn tồn tại.
-     */
-    MemoryView: {
-      /** Agent Id */
-      agent_id: string;
-      limits: components["schemas"]["MemoryLimitsView"];
+    MemoryFileView: {
       /** Path */
       path: string;
       /** Revision */
@@ -2948,12 +2915,34 @@ export interface components {
       updated_at?: string | null;
     };
     /**
+     * MemoryLimitsView
+     * @description Trần đọc chỉ mục `MEMORY.md` để FE hiển thị cảnh báo.
+     */
+    MemoryLimitsView: {
+      /** Index Path */
+      index_path: string;
+      /** Max Chars */
+      max_chars: number;
+      /** Max Lines */
+      max_lines: number;
+    };
+    /** MemoryPage */
+    MemoryPage: {
+      /** Agent Id */
+      agent_id: string;
+      /** Items */
+      items: components["schemas"]["MemoryFileView"][];
+      limits: components["schemas"]["MemoryLimitsView"];
+    };
+    /**
      * MemoryWriteCommand
-     * @description Ghi đè nguyên memory từ FE (tương đương replace toàn phần); path do platform quản, không nhận.
+     * @description Ghi đè một file memory từ FE (tương đương lệnh create của tool); path phải nằm trong `/memories`.
      */
     MemoryWriteCommand: {
       /** Content */
       content: string;
+      /** Path */
+      path: string;
     };
     /**
      * Message
@@ -3844,28 +3833,13 @@ export interface components {
       text?: string | null;
     };
     /**
-     * RoleAssigneeView
-     * @description Một người/agent đang gắn với role (chỉ hiển thị + chọn khi gán; `id` là principal/member ID).
-     */
-    RoleAssigneeView: {
-      /** Display Name */
-      display_name: string;
-      /** Id */
-      id: string;
-    };
-    /**
      * RoleConfigView
      * @description Toàn bộ role của org theo Template version hiện hành.
      *
      * `can_manage` cho FE biết caller có `role.manage` (hiện chế độ sửa) hay chỉ `admin.view`
-     * (chỉ đọc). `available_people`/`available_agents` là danh sách gán được của org (người active,
-     * agent của Template) để FE dựng dropdown gán. Route ẩn/hiện tab vẫn theo `admin.view`.
+     * (chỉ đọc). Route ẩn/hiện tab vẫn theo `admin.view` như các tab khác.
      */
     RoleConfigView: {
-      /** Available Agents */
-      available_agents?: components["schemas"]["RoleAssigneeView"][];
-      /** Available People */
-      available_people?: components["schemas"]["RoleAssigneeView"][];
       /** Can Manage */
       can_manage: boolean;
       /** Org Id */
@@ -3887,15 +3861,8 @@ export interface components {
     /**
      * RoleView
      * @description Role của Template hiện hành; `updated_at` là thời điểm ghi version chứa nội dung này.
-     *
-     * `people` là người đang giữ role (role_memberships của version hiện hành); `agents` là agent có
-     * `supervisor_role` = role này — người giữ role chạy được đúng các agent đó (`agent.execute`).
      */
     RoleView: {
-      /** Agents */
-      agents?: components["schemas"]["RoleAssigneeView"][];
-      /** People */
-      people?: components["schemas"]["RoleAssigneeView"][];
       /** Permissions */
       permissions?: components["schemas"]["RolePermissionView"][];
       /** Reports To */
@@ -4828,24 +4795,13 @@ export interface components {
     /**
      * UpdateRoleCommand
      * @description Sửa role: replace toàn bộ trường khai được. `role_id` không đổi (đường dẫn là định danh).
-     *
-     * `people`/`agents` là tập cuối sau lưu; `None` = giữ nguyên gán hiện có (tương thích client cũ —
-     * không bao giờ vô tình gỡ hết người). `agent_moves` chỉ định role đích cho agent bị gỡ.
      */
     UpdateRoleCommand: {
-      /** Agent Moves */
-      agent_moves?: {
-        [key: string]: string;
-      };
-      /** Agents */
-      agents?: string[] | null;
       /**
        * Expected Template Version
        * @description Version caller đang thấy; lệch → 409
        */
       expected_template_version: number;
-      /** People */
-      people?: string[] | null;
       /** Permissions */
       permissions?: components["schemas"]["RolePermissionView"][];
       /** Reports To */
@@ -6193,10 +6149,10 @@ export interface operations {
     };
   };
   /**
-   * Get Agent Memory
-   * @description Memory của agent (một file `/memories/MEMORY.md`, tự tạo nếu thiếu): revision, kích thước; không kèm nội dung.
+   * List Agent Memory
+   * @description Kho `/memories` của agent: path, revision, kích thước từng file; không kèm nội dung.
    */
-  get_agent_memory: {
+  list_agent_memory: {
     parameters: {
       header?: {
         "X-Dev-User"?: string | null;
@@ -6209,7 +6165,7 @@ export interface operations {
       /** @description Successful Response */
       200: {
         content: {
-          "application/json": components["schemas"]["MemoryView"];
+          "application/json": components["schemas"]["MemoryPage"];
         };
       };
       /** @description Unauthorized */
@@ -6246,10 +6202,13 @@ export interface operations {
   };
   /**
    * Get Agent Memory Content
-   * @description Nội dung memory của agent (path hằng `/memories/MEMORY.md`).
+   * @description Nội dung một file memory theo `path` (chuẩn hóa `/memories/…`).
    */
   get_agent_memory_content: {
     parameters: {
+      query: {
+        path: string;
+      };
       header?: {
         "X-Dev-User"?: string | null;
       };
@@ -6298,7 +6257,7 @@ export interface operations {
   };
   /**
    * Write Agent Memory Content
-   * @description Ghi đè nguyên memory (tương đương replace toàn phần của tool); lịch sử giữ trong
+   * @description Ghi đè nguyên một file memory (tương đương lệnh `create` của tool); lịch sử giữ trong
    * `memory_file_revisions`.
    */
   write_agent_memory_content: {
@@ -6362,11 +6321,14 @@ export interface operations {
     };
   };
   /**
-   * Reset Agent Memory Content
-   * @description Reset memory về stub: xóa rồi tự tạo lại (file không bao giờ biến mất); trả revision của stub mới.
+   * Delete Agent Memory Content
+   * @description Xóa một file memory (path là thư mục ảo thì xóa cả nhánh); trả danh sách path đã xóa.
    */
-  reset_agent_memory_content: {
+  delete_agent_memory_content: {
     parameters: {
+      query: {
+        path: string;
+      };
       header: {
         "Idempotency-Key": string;
         "X-Dev-User"?: string | null;
@@ -6379,7 +6341,7 @@ export interface operations {
       /** @description Successful Response */
       200: {
         content: {
-          "application/json": components["schemas"]["MemoryResetReceipt"];
+          "application/json": components["schemas"]["MemoryDeletedReceipt"];
         };
       };
       /** @description Unauthorized */

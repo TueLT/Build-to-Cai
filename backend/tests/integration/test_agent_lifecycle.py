@@ -119,8 +119,7 @@ def test_create_agent_new_version_audit_idempotency_and_conflict(sample, engine)
 
     # Agent mới: giám sát bởi người tạo, gắn dưới cha, role người tạo chat được; role khác không.
     config = client.get(f"/api/v1/agents/{NEW}/configuration", headers=headers(MANAGER)).json()
-    # `memory` (F16) là binding mặc định của mọi agent nên luôn có trong tool_ids hiệu lực.
-    assert config["tool_ids"] == ["read_metrics", "memory"] and config["delegate_agent_ids"] == [READER]
+    assert config["tool_ids"] == ["read_metrics"] and config["delegate_agent_ids"] == [READER]
     assert config["model_ref"] == "model-specialist" and config["disabled"] is False
     assert config["shared_instructions"].startswith("# Quy ước chung")  # Spec 048: chỉ đọc
     orch = client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(MANAGER)).json()

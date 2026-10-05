@@ -1,9 +1,7 @@
-"""Truy cập DB của memory agent (F16): `memory_files` + `memory_file_revisions`.
+"""Truy cập DB của kho memory (F16): `memory_files` + `memory_file_revisions`.
 
-Mỗi agent có đúng một file (path hằng `MEMORY_PATH`) nhưng bảng vẫn giữ cột `path` (khóa cũ của
-migration 0051, revision citable theo path). Store không biết gì về ngữ nghĩa lệnh (view/append…):
-nhận trạng thái content đã tính sẵn và ghi nguyên tử trong transaction của caller. Mọi hàm nhận
-`conn` (pattern `persistence.agent_pins`).
+Store không biết gì về ngữ nghĩa lệnh (view/str_replace…): nhận trạng thái content đã tính sẵn và ghi
+nguyên tử trong transaction của caller. Mọi hàm nhận `conn` (pattern `persistence.agent_pins`).
 """
 
 import hashlib
@@ -12,13 +10,21 @@ from sqlalchemy import delete as sa_delete, func, insert, select, update
 
 from persistence.schema import memory_file_revisions, memory_files
 
-# Tên operation bị CHECK constraint của migration 0051 giới hạn; `append` ghi sổ là `insert`
-# (nối vào cuối), `replace` ghi sổ là `str_replace`.
 OPERATIONS = ("create", "str_replace", "insert", "delete", "rename")
 
 
+def list_files(conn, org_id: str, agent_id: str) -> list[dict]:
+    """Mọi file đang tồn tại của kho, sắp theo path: `{path, revision, size_bytes, updated_at}`."""
+    rows = conn.execute(
+        select(memory_files.c.path, memory_files.c.revision, memory_files.c.size_bytes, memory_files.c.updated_at)
+        .where(memory_files.c.org_id == org_id, memory_files.c.agent_id == agent_id)
+        .order_by(memory_files.c.path)).all()
+    return [{"path": row.path, "revision": row.revision, "size_bytes": row.size_bytes,
+             "updated_at": row.updated_at} for row in rows]
+
+
 def read(conn, org_id: str, agent_id: str, path: str) -> dict | None:
-    """Nội dung hiện hành của memory; None khi chưa từng được tạo."""
+    """Nội dung hiện hành của một file; None khi không tồn tại."""
     row = conn.execute(
         select(memory_files.c.revision, memory_files.c.content, memory_files.c.content_sha256,
                memory_files.c.size_bytes, memory_files.c.updated_at)
@@ -28,6 +34,14 @@ def read(conn, org_id: str, agent_id: str, path: str) -> dict | None:
         return None
     return {"path": path, "revision": row.revision, "content": row.content, "sha256": row.content_sha256,
             "size_bytes": row.size_bytes, "updated_at": row.updated_at}
+
+
+def total_chars(conn, org_id: str, agent_id: str) -> int:
+    """Tổng ký tự đang giữ của kho (để áp trần tổng); kho nhỏ (trần ~1MB) nên quét được."""
+    rows = conn.execute(
+        select(memory_files.c.content)
+        .where(memory_files.c.org_id == org_id, memory_files.c.agent_id == agent_id)).all()
+    return sum(len(row.content) for row in rows)
 
 
 def _next_revision(conn, org_id: str, agent_id: str, path: str) -> int:
@@ -72,21 +86,46 @@ def _upsert_file(conn, org_id: str, agent_id: str, path: str, content: str, revi
 
 def write(conn, org_id: str, agent_id: str, path: str, content: str, *, operation: str,
           run_id: str | None = None, edited_by: str | None = None) -> int:
-    """Ghi đè nguyên vẹn memory (create/str_replace/insert đều quy về content mới); trả revision mới."""
+    """Ghi đè nguyên vẹn một file (create/str_replace/insert đều quy về content mới); trả revision mới."""
     revision = _record(conn, org_id, agent_id, path, operation=operation, content=content,
                        run_id=run_id, edited_by=edited_by)
     _upsert_file(conn, org_id, agent_id, path, content, revision)
     return revision
 
 
-def delete(conn, org_id: str, agent_id: str, *, path: str,
-           run_id: str | None = None, edited_by: str | None = None) -> bool:
-    """Xóa memory (chỉ dùng cho reset của người qua API: file được `ensure_memory` tạo lại ngay);
-    True khi có file bị xóa."""
-    if read(conn, org_id, agent_id, path) is None:
-        return False
-    _record(conn, org_id, agent_id, path, operation="delete", content=None, run_id=run_id, edited_by=edited_by)
-    conn.execute(sa_delete(memory_files).where(
-        memory_files.c.org_id == org_id, memory_files.c.agent_id == agent_id,
-        memory_files.c.path == path))
-    return True
+def delete(conn, org_id: str, agent_id: str, *, path: str | None = None, prefix: str | None = None,
+           run_id: str | None = None, edited_by: str | None = None) -> list[str]:
+    """Xóa một file (`path`) hoặc cả thư mục ảo (`prefix`, gồm chính nó nếu là file); trả các path đã xóa."""
+    if (path is None) == (prefix is None):
+        raise ValueError("delete cần đúng một trong path/prefix")
+    if prefix is not None:
+        rows = list_files(conn, org_id, agent_id)
+        targets = [row["path"] for row in rows
+                   if row["path"] == prefix or row["path"].startswith(f"{prefix}/")]
+    else:
+        targets = [path] if read(conn, org_id, agent_id, path or "") is not None else []  # type: ignore[arg-type]
+    for target in targets:
+        _record(conn, org_id, agent_id, target, operation="delete", content=None, run_id=run_id, edited_by=edited_by)
+    if targets:
+        conn.execute(sa_delete(memory_files).where(
+            memory_files.c.org_id == org_id, memory_files.c.agent_id == agent_id,
+            memory_files.c.path.in_(targets)))
+    return targets
+
+
+def rename(conn, org_id: str, agent_id: str, old_path: str, new_path: str, *, run_id: str | None = None,
+           edited_by: str | None = None) -> list[str]:
+    """Di chuyển file hoặc thư mục ảo sang `new_path`; trả các path đích đã ghi (file: 1 phần tử)."""
+    rows = list_files(conn, org_id, agent_id)
+    targets = [row["path"] for row in rows
+               if row["path"] == old_path or row["path"].startswith(f"{old_path}/")]
+    moved: list[str] = []
+    for source in targets:
+        destination = new_path if source == old_path else new_path + source[len(old_path):]
+        content = read(conn, org_id, agent_id, source)["content"]
+        revision = _record(conn, org_id, agent_id, destination, operation="rename", content=content,
+                           run_id=run_id, edited_by=edited_by)
+        _upsert_file(conn, org_id, agent_id, destination, content, revision)
+        moved.append(destination)
+    delete(conn, org_id, agent_id, prefix=old_path, run_id=run_id, edited_by=edited_by)
+    return moved
