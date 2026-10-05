@@ -55,6 +55,9 @@ function toApiError(cause: unknown): ApiError {
 
 // Phải khớp thời gian transition của .inspector trong styles.css (--transition-panel).
 const INSPECTOR_SLIDE_MS = 240;
+/** Độ rộng mặc định (cũng là tối thiểu khi kéo) của sidebar trái — khớp `--sidebar-width` trong styles.css. */
+const SIDEBAR_MIN_WIDTH = 264;
+const SIDEBAR_COLLAPSED_KEY = 'cai.sidebar.collapsed';
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
 const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'settings', 'telegram'];
@@ -199,6 +202,18 @@ function WorkspaceApp({
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
   // Drawer sidebar trên mobile (< 768px); không dùng ở desktop — xem `.sidebar-mobile-open` trong styles.css.
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  // Desktop: thu sidebar để nhường chỗ cho nội dung; chỉ là tiện ích của người xem, nhớ trong trình duyệt.
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
+    try { return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'; } catch { return false; }
+  });
+  const toggleSidebar = () => {
+    // < 768px: sidebar là drawer (mở/đóng); desktop: thu/hiện cột sidebar.
+    if (window.matchMedia?.('(max-width: 767px)').matches) { setIsMobileSidebarOpen((value) => !value); return; }
+    setIsSidebarCollapsed((value) => {
+      try { window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, value ? '0' : '1'); } catch { /* storage bị chặn */ }
+      return !value;
+    });
+  };
   // Đọc từ DOM thay vì hằng số: WorkspaceApp remount theo `key` nên state sẽ lệch khỏi
   // data-theme mà toggleTheme đã ghi (đổi danh tính, đăng xuất rồi đăng nhập lại).
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
@@ -218,7 +233,7 @@ function WorkspaceApp({
   // của animation — xem chú thích .inspector-wrap trong styles.css.
   const [isInspectorDocked, setIsInspectorDocked] = useState(false);
   // Độ rộng kéo được: min là mặc định trong styles.css (--sidebar-width, --inspector-width).
-  const sidebarWidth = usePanelWidth('cai.sidebar.width', 232);
+  const sidebarWidth = usePanelWidth('cai.sidebar.width', SIDEBAR_MIN_WIDTH);
   const inspectorWidth = usePanelWidth('cai.inspector.width', 320);
   const rafRef = useRef<number>(0);
   useEffect(() => {
@@ -551,6 +566,7 @@ function WorkspaceApp({
         }}
         onSelectConversation={openConversation}
         isMobileOpen={isMobileSidebarOpen}
+        collapsed={isSidebarCollapsed}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         showAdmin={canViewAdmin}
         showSettings
@@ -569,7 +585,8 @@ function WorkspaceApp({
           slotRef={setTopbarSlot}
           theme={theme}
           onToggleTheme={toggleTheme}
-          onToggleSidebar={() => setIsMobileSidebarOpen((value) => !value)}
+          onToggleSidebar={toggleSidebar}
+          sidebarCollapsed={isSidebarCollapsed}
           isInspectorOpen={wantInspectorOpen}
           onToggleInspector={() => setIsInspectorOpen((value) => !value)}
           showInspectorToggle={isInspectorRelevantPage && hasInspectorContent}

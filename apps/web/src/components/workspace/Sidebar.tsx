@@ -75,6 +75,8 @@ interface SidebarProps {
   onNewConversation: (agentId?: string) => void;
   onSelectConversation: (c: ConversationView) => void;
   isMobileOpen: boolean;
+  /** Desktop: sidebar đang thu (ẩn cột, xem `.sidebar-collapsed`); không ảnh hưởng drawer mobile. */
+  collapsed?: boolean;
   onCloseMobile: () => void;
   /** Hiện mục "Quản trị" (Spec 013): chỉ khi `GET /admin/overview` trả 200 cho danh tính hiện tại. */
   showAdmin?: boolean;
@@ -101,7 +103,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  isMobileOpen, onCloseMobile, showAdmin = false, showSettings = false, resizeHandle,
+  isMobileOpen, collapsed = false, onCloseMobile, showAdmin = false, showSettings = false, resizeHandle,
   activeThreadId = null, onOpenThread, rooms = [], onOpenRoom,
 }) => {
   const { t } = useTranslation();
@@ -150,9 +152,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
     ? conversations.filter((c) => c.target_agent_id === row.id) : otherConversations)
     .slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
 
-  // Danh sách hội thoại của một agent (mở từ dòng hoặc từ thẻ ghim) + nút "Hội thoại mới".
+  // Nút "Hội thoại mới" rồi danh sách hội thoại của một agent (mở từ dòng hoặc từ thẻ ghim).
   const renderThreads = (agent: AgentRow, agentConversations: ConversationView[]) => (
     <div className="agent-threads">
+      {/* "Hội thoại mới" ở đầu danh sách để mở ngay, không phải cuộn xuống cuối. */}
+      {agent.isAgent && (
+        <button type="button" className="btn ghost small" onClick={() => onNewConversation(agent.id)}>
+          <MorphIcon icon={Plus} size={12} />
+          {t('nav.newConversation')}
+        </button>
+      )}
       {agentConversations.map((c, index) => {
         const hasThreads = !!onOpenThread && (c.thread_count ?? 0) > 0;
         const open = hasThreads && threadsOpen(c.conversation_id);
@@ -199,12 +208,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         );
       })}
-      {agent.isAgent && (
-        <button type="button" className="btn ghost small" onClick={() => onNewConversation(agent.id)}>
-          <MorphIcon icon={Plus} size={12} />
-          {t('nav.newConversation')}
-        </button>
-      )}
     </div>
   );
 
@@ -215,7 +218,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="mobile-drawer-backdrop" onClick={onCloseMobile} aria-hidden="true" />
       )}
 
-      <aside className={`sidebar ${isMobileOpen ? 'sidebar-mobile-open' : ''}`}>
+      <aside className={`sidebar ${isMobileOpen ? 'sidebar-mobile-open' : ''} ${collapsed ? 'sidebar-collapsed' : ''}`}>
         {/* Brand Header */}
       <div className="flex items-center gap-2.5 px-2 py-3 mb-2 font-semibold text-sm tracking-tight text-[var(--foreground)]">
         <img

@@ -24,7 +24,7 @@ import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
 import { useAnswerDrafts } from '../../api/useAnswerDrafts';
 import { MessageDetails } from './MessageDetails';
 import {
-  buildConversationTimeline, inWindow, isPlanMessage, threadsInWindow, type ActivitySpan, type ActivityWindow,
+  buildConversationTimeline, inWindow, isAgentDialogue, isPlanMessage, threadsInWindow, type ActivitySpan, type ActivityWindow,
   type TimelineEntry,
 } from './conversationTimeline';
 import { groupRows, type RowItem } from './messageRows';
@@ -32,7 +32,7 @@ import { AgentAvatarBox, DayDivider, MessageRow, ToolButton, UnreadDivider, useI
 import { AnswerActions } from './AnswerActions';
 import { RunSidePanel } from './RunStepsPanel';
 import { ActivityBlock, descendantRuns } from './ActivityBlock';
-import { ChildEventLine, DelegationMessage, FollowUpStatus, TaskStatus, WaitClock } from './InlineAgentThread';
+import { DelegationMessage, FollowUpStatus, TaskStatus, WaitClock } from './InlineAgentThread';
 import { RunDetailsMenu } from './RunDetailsMenu';
 import type { SourceRefExt } from './sourceTree';
 import { indexFollowUps } from './followUps';
@@ -69,6 +69,7 @@ import { applyTarget, guidanceAgent, ownActiveRuns, type SteerTarget } from './s
 import {
   AlertCircle,
   ArrowDown,
+  AtSign,
   BarChart3,
   CornerUpLeft,
   X,
@@ -83,6 +84,7 @@ import {
   Pause,
   Play,
   Send,
+  SquareSlash,
   Zap,
 } from 'lucide';
 
@@ -478,6 +480,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const stickToBottom = useRef(true);
   const lastScrollTop = useRef(0);
   const [atBottom, setAtBottom] = useState(true);
+  // Tin mới nhất lúc người dùng rời đáy (null = đang ở đáy).
+  const [awaySequence, setAwaySequence] = useState<number | null>(null);
   const answerDrafts = useAnswerDrafts(conversation?.conversation_id ?? null, history, runs, currentPersona.id);
 
   // Vạch "Tin mới": đã đọc tới đâu ở lần mở trước (chụp lúc mở), rồi ghi lại tin mới nhất đang thấy.
@@ -762,7 +766,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     else if (element.scrollTop < lastScrollTop.current) stickToBottom.current = false;
     lastScrollTop.current = element.scrollTop;
     setAtBottom(nearBottom);
+    setAwaySequence((value) => (nearBottom ? null : value ?? latestSequence));
   };
+  /* Nút "↓ N tin mới" (kiểu Slack): tin của người khác/agent tới sau lúc rời đáy — không tính câu tiến độ và trao đổi giữa
+     agent chỉ nằm trong luồng của việc. */
+  const newBelow = awaySequence === null ? 0 : mainHistory.filter((message) => message.sequence > awaySequence
+    && message.author_ref !== currentPersona.id && message.kind !== 'progress'
+    && (!isAgentDialogue(message) || message.kind === 'delegation')).length;
   // Chữ đang stream (Spec 021): mỗi đoạn mới chỉ cuộn tức thì, không smooth, để không chồng animation cuộn.
   const draftLength = answerDrafts.reduce((total, draft) => total + draft.text.length, 0);
   useEffect(() => {
@@ -857,6 +867,28 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     setInputValue(prompt);
     composerInputRef.current?.focus();
   };
+  /** Mục "Nhắc agent hoặc người" của menu "+": thêm "@" vào cuối chữ để mở menu nhắc agent/người. */
+  const startMention = () => {
+    setInputValue((value) => (value && !/\s$/.test(value) ? `${value} @` : `${value}@`));
+    composerInputRef.current?.focus();
+  };
+  /** Mục "Chọn skill" của menu "+": menu skill chỉ mở khi "/" đứng đầu ô nhập trống. */
+  const startSlash = () => {
+    setInputValue('/');
+    composerInputRef.current?.focus();
+  };
+  /** Mục của menu "+" — chỉ những mục dùng được lúc này; không còn mục nào thì không có nút "+". */
+  const composerMenuItems: { key: string; label: string; icon: React.ReactNode; run: () => void; disabled?: boolean }[] = [
+    ...(canAttach ? [{ key: 'attach', label: t('conversation.attach'), icon: <MorphIcon icon={Paperclip} size={16} />,
+      run: () => fileInputRef.current?.click() }] : []),
+    ...(canAttach && conversation ? [{ key: 'files', label: t('files.openPanel'),
+      icon: <MorphIcon icon={FolderOpen} size={16} />, run: () => setFilesPanelOpen(true) }] : []),
+    ...(mentionAgents.length > 0 ? [{ key: 'mention', label: t('conversation.composerMention'),
+      icon: <MorphIcon icon={AtSign} size={16} />, run: startMention }] : []),
+    // Menu skill chỉ mở khi "/" đứng đầu ô trống: có chữ rồi thì mục này tắt.
+    ...(!inputWait && !guidanceMode ? [{ key: 'slash', label: t('conversation.composerSlash'),
+      icon: <MorphIcon icon={SquareSlash} size={16} />, run: startSlash, disabled: !!inputValue }] : []),
+  ];
 
   const isEmpty = history.length === 0 && outbox.length === 0 && !polling && !error;
 
@@ -869,6 +901,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     for (const child of Array.from(element.children)) observer.observe(child);
     return () => observer.disconnect();
   }, [scrollToBottom, isEmpty]);
+  const targetAgent = agentOptions.find((agent) => agent.agent_id === (conversation?.target_agent_id ?? targetAgentId));
   const targetMascotColor = agentMascotColor(Math.max(0, agentOptions.findIndex((agent) => agent.agent_id === targetAgentId)));
   const investigateGate = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').endsWith(':investigate');
   const debateJudgment = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').includes(':debate-judgment:');
@@ -1060,15 +1093,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
     if (askKind) {
       return { label, tools: copyTools, body: (
-        <div data-testid="ask-card" data-active={askActive}
-          className={`msg-prose mt-0.5 flex flex-col gap-1.5 rounded-lg border px-3 py-2 ${askActive
-            ? 'border-[var(--amber)]/40 bg-[var(--amber-soft)]' : 'border-[var(--border)] bg-[var(--background)]'}`}>
+        /* Bản Slack tối giản: câu hỏi/phiếu là tin thường (không viền, không nền); việc chờ người chỉ mang màu vàng ở dòng
+           "Cần bạn trả lời". */
+        <div data-testid="ask-card" data-active={askActive} className="msg-prose mt-0.5 flex flex-col gap-1">
           <span className="flex flex-wrap items-center gap-x-2 text-[length:var(--chat-small)] text-[var(--muted-foreground)]" data-testid="asked-by">
             <span>{askLabel}</span>
             {threadLink}
           </span>
           {askActive && (
-            <p className="text-[length:var(--chat-small)] font-semibold text-[var(--foreground)]">
+            <p className="text-[length:var(--chat-small)] font-semibold text-[var(--amber)]">
               {askMine
                 ? t(askKind === 'question' ? 'conversation.ask.needAnswer' : 'conversation.ask.needApproval')
                 : t(askKind === 'question' ? 'conversation.ask.waitingAnswer' : 'conversation.ask.waitingApproval', { name: askName })}
@@ -1108,7 +1141,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       ) };
     }
 
-    // Câu trả lời của agent. Phòng: thanh màu người yêu cầu bên trái + dòng "trả lời @<Người>" (phản hồi #20).
+    /* Câu trả lời của agent. Phòng: dòng "trả lời @<Người>" (phản hồi #20); bản Slack tối giản bỏ thanh màu bên trái —
+       màu người chỉ còn ở @nhắc và avatar. */
     const bar = palette.show && requester ? palette.tone(requester).hue : null;
     const turn = message.run_id ? turnOfRun.get(message.run_id) : undefined;
     const answerRequest = request ?? (message.request_id ? requests.find((item) => item.request_id === message.request_id) : undefined);
@@ -1125,9 +1159,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     // Mục G: câu trả lời trích một dòng câu hỏi của người yêu cầu (bấm → cuộn tới và nháy câu hỏi).
     const question = bar !== null && requester ? questionOf(message, requester, answerRequest) : undefined;
     return { label, tools, body: (
-      <div data-testid={bar !== null ? 'requester-answer' : undefined} data-requester={bar !== null ? requester : undefined}
-        className={bar !== null ? 'answer-bar mt-0.5' : ''}
-        style={bar !== null ? { '--person-hue': String(bar) } as React.CSSProperties : undefined}>
+      <div data-testid={bar !== null ? 'requester-answer' : undefined} data-requester={bar !== null ? requester : undefined}>
         {bar !== null && (
           <div className={`${MESSAGE_LABEL} min-w-0`} data-testid="reply-to-requester">
             <span className="flex-none">{t('chat.replyTo')} <Mention refId={`user:${requester}`} /></span>
@@ -1166,12 +1198,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         value });
     } else if (entry.kind === 'activity') {
       if (entry.live || (entry.attachTo && attachedTurns.get(entry.attachTo) === entry)) continue;
+      /* Bản Slack tối giản (Project Lead đồng ý 05/10): dòng lượt đứng riêng của đoạn đã qua ("⎿ Đã giao N việc…") lặp
+         lại tin giao việc và hàng "N trả lời" — bỏ; các bước vẫn xem được ở bảng tiến độ và khung luồng. */
+      if (!entry.current) continue;
       streamItems.push({ key: entry.key, author: entry.run.agent_ref, time: entry.time, value });
     } else if (entry.kind === 'task') {
       streamItems.push({ key: entry.key, author: entry.thread.from_agent_ref, time: entry.time,
         sequence: entry.message?.sequence, value });
     } else {
-      // Sự kiện của agent con, lỗi của request: dòng hệ thống, không đầu hàng.
+      // Lỗi của request: dòng hệ thống, không đầu hàng.
       streamItems.push({ key: entry.key, author: null, time: entry.time, value });
     }
   }
@@ -1253,16 +1288,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         <MessageRow key={item.key} as="div" author={author} agent={agent} time={item.time} head={head}
           id={entry.message ? `message-${entry.message.message_id}` : undefined}>
           <DelegationMessage thread={thread} text={entry.message?.text} runs={runs} viewer={currentPersona.id}
+            // Số trả lời trong luồng: mọi tin của việc trừ chính tin giao việc.
+            replies={Math.max(0, thread.message_count - (entry.message ? 1 : 0))}
             active={openTaskId === thread.thread_id} followUps={followUps.byThread.get(thread.thread_id)}
             onOpen={(opened) => openTask(opened.thread_id)} />
-        </MessageRow>
-      );
-    } else if (entry.kind === 'childEvent') {
-      // Mục F: việc của con kết thúc / cần người — một dòng sự kiện tại đúng lúc đó.
-      const thread = threadById.get(entry.thread.thread_id) ?? entry.thread;
-      node = (
-        <MessageRow key={item.key} as="div" author={null} head={false}>
-          <ChildEventLine thread={thread} event={entry.event} time={entry.time} onOpen={(opened) => openTask(opened.thread_id)} />
         </MessageRow>
       );
     } else {
@@ -1344,7 +1373,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     }),
   ];
   const liveStrip = stripLines.length > 0 ? (
-    <section aria-label={t('live.region')} data-testid="live-strip" className="live-strip">
+    <section aria-label={t('live.region')} data-testid="live-strip" className="live-strip chat-column">
       {(stripAll ? stripLines : stripLines.slice(0, LIVE_STRIP_MAX)).map((line) => <div key={line.key}>{line.node}</div>)}
       {stripLines.length > LIVE_STRIP_MAX && (
         <button type="button" aria-expanded={stripAll} onClick={() => setStripAll(!stripAll)} data-testid="live-strip-more"
@@ -1397,8 +1426,19 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           </div>
         )}>{roomBar}</TopbarPortal>
       ) : !isEmpty && (
-        <div className="flex h-10 flex-none items-center justify-end gap-2 border-b border-[var(--border)] bg-[var(--background)] px-3">
-          {progressToggle}
+        <div className="relative flex h-11 flex-none items-center border-b border-[var(--border)] bg-[var(--background)]">
+          {/* Hội thoại riêng như tin nhắn trực tiếp của Slack: đầu trang là agent đang nhắn cùng, thẳng cột với luồng tin;
+              nút bảng tiến độ ở mép phải trang. */}
+          <div className="chat-column flex min-w-0 items-center gap-2 px-5">
+            {targetAgent && (
+              <div data-testid="direct-header" className="flex min-w-0 items-center gap-2">
+                <AgentAvatarBox agentRef={targetAgent.agent_id} size={24} />
+                <span className="truncate text-[length:var(--chat-title)] font-bold text-[var(--foreground)]">{targetAgent.name}</span>
+                <span className="agent-badge">{t('chat.agentBadge')}</span>
+              </div>
+            )}
+          </div>
+          {progressToggle && <div className="absolute right-3 top-1/2 -translate-y-1/2">{progressToggle}</div>}
         </div>
       )}
 
@@ -1416,7 +1456,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         )}
 
         {!isEmpty && (
-          <div role="log" aria-label={t('conversation.log')} className="chat-stream flex w-full flex-col">
+          <div role="log" aria-label={t('conversation.log')} className="chat-stream chat-column flex flex-col">
             {/* Kiểu Slack: mọi mục căn trái theo người nói, gộp mục liền nhau của cùng người (≤ 5 phút); vạch ngày và
                 "Tin mới". */}
             {rows.map((row) => {
@@ -1453,7 +1493,17 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         )}
 
       </div>
-      {!isEmpty && !atBottom && (
+      {!isEmpty && !atBottom && (newBelow > 0 ? (
+        <button
+          type="button"
+          data-testid="new-messages"
+          onClick={() => { stickToBottom.current = true; scrollToBottom('smooth'); }}
+          className="absolute bottom-3 left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full bg-[var(--foreground)] px-3.5 text-[length:var(--chat-small)] font-semibold text-[var(--background)] shadow-md transition hover:opacity-90"
+        >
+          <MorphIcon icon={ArrowDown} size={14} />
+          {t('conversation.newBelow', { count: newBelow })}
+        </button>
+      ) : (
         <button
           type="button"
           onClick={() => { stickToBottom.current = true; scrollToBottom('smooth'); }}
@@ -1463,12 +1513,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         >
           <MorphIcon icon={ArrowDown} size={16} />
         </button>
-      )}
+      ))}
       {!wideLayout && sidePanel}
       </div>
 
       {(pausing || pausedRequest) && (
-        <div className="px-5 pb-2">
+        <div className="chat-column px-5 pb-2">
           <div
             role="status"
             className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-4 py-2 text-[length:var(--chat-body)] leading-6 text-[var(--foreground)]"
@@ -1490,7 +1540,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       )}
 
       {composerTargets.length > 0 && (
-        <div className="px-5 pb-2">
+        <div className="chat-column px-5 pb-2">
           <ActiveTaskControls targets={composerTargets} disabled={sending}
             onSteer={(target, text) => steerTarget(target, text)} onStop={(run) => onStopRun?.(run)} />
         </div>
@@ -1517,6 +1567,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               event.target.value = '';
             }} />
         )}
+        {/* Ô soạn thẳng cột với luồng tin (cột giữa): mép trái ở avatar, mép phải ở mép phải chữ của tin. */}
+        <div className="composer-column mx-auto">
         <ComposerAttachmentChips items={attachments} onRemove={(id) => onRemoveAttachment?.(id)} />
         <ChatComposer
           compact
@@ -1569,13 +1621,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           placeholder={inputWait ? t('conversation.replyToQuestion')
             : guidanceMode ? t('conversation.pause.guidancePlaceholder')
             : room ? t('chat.roomPlaceholder', { name: room.name }) : t('conversation.composerPlaceholder')}
-          // Menu "+" hiện chỉ khi có mục dùng được (đính kèm); không có thì chừa khoảng trống để chữ không sát mép.
-          leading={!canAttach ? <span aria-hidden="true" className="w-1.5 flex-none" /> : (
+          // Một dòng: menu "+" gồm đính kèm, tệp của hội thoại, nhắc agent/người ("@"), chọn skill ("/").
+          leading={composerMenuItems.length === 0 ? undefined : (
             <div ref={composerMenuRef} className="relative flex-none">
               <button
                 ref={composerMenuButtonRef}
                 type="button"
-                className="flex h-7 w-7 items-center justify-center rounded-full text-base font-medium text-[var(--muted-foreground)] transition hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+                className="composer-tool text-base font-medium"
                 aria-label={t('conversation.composerTools')}
                 aria-expanded={composerMenuOpen}
                 onClick={() => setComposerMenuOpen((value) => !value)}
@@ -1583,25 +1635,18 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 +
               </button>
               {composerMenuOpen && (
-                <div className="absolute bottom-10 left-0 z-20 w-44 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-lg">
-                  <button
-                    type="button"
-                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-[var(--foreground)] transition hover:bg-[var(--secondary)]"
-                    onClick={() => { setComposerMenuOpen(false); fileInputRef.current?.click(); }}
-                  >
-                    <MorphIcon icon={Paperclip} size={16} />
-                    <span>{t('conversation.attach')}</span>
-                  </button>
-                  {conversation && (
-                    <button
-                      type="button"
-                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-[var(--foreground)] transition hover:bg-[var(--secondary)]"
-                      onClick={() => { setComposerMenuOpen(false); setFilesPanelOpen(true); }}
+                <div role="menu" aria-label={t('conversation.composerTools')}
+                  className="absolute bottom-10 left-0 z-20 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-lg">
+                  {composerMenuItems.map((item) => (
+                    <button key={item.key} type="button" role="menuitem" data-testid={`composer-${item.key}`}
+                      disabled={item.disabled}
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-[var(--foreground)] transition hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                      onClick={() => { setComposerMenuOpen(false); item.run(); }}
                     >
-                      <MorphIcon icon={FolderOpen} size={16} />
-                      <span>{t('files.openPanel')}</span>
+                      <span className="flex w-4 flex-none justify-center text-[var(--muted-foreground)]">{item.icon}</span>
+                      <span className="flex-1 whitespace-nowrap">{item.label}</span>
                     </button>
-                  )}
+                  ))}
                 </div>
               )}
               {filesPanelOpen && conversation && (
@@ -1630,7 +1675,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   disabled={!inputValue.trim() || sending || replyPending || uploading || pausing}
                   aria-label={sending ? t('conversation.sendingStatus') : inputWait ? t('conversation.replyToAgent')
                     : guidanceMode ? t('conversation.pause.sendGuidance') : t('conversation.send')}
-                  className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+                  className="flex h-7 w-8 flex-none items-center justify-center rounded-md bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
                 >
                   <MorphIcon icon={Send} size={13} />
                 </button>
@@ -1642,7 +1687,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   onClick={() => pauseNow.current()}
                   aria-label={pausing ? t('conversation.pause.pausing') : t('conversation.pause.action')}
                   title={pausing ? t('conversation.pause.pausing') : t('conversation.pause.actionHint')}
-                  className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+                  className="flex h-7 w-8 flex-none items-center justify-center rounded-md bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
                 >
                   <MorphIcon icon={Pause} size={13} />
                 </button>
@@ -1650,6 +1695,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             </>
           }
         />
+        </div>
       </div>
       {/* Màn trống: gợi ý là chip nhỏ một dòng dưới khung soạn; vùng này cao bằng vùng lời chào nên khung soạn nằm giữa. */}
       {isEmpty && (

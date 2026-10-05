@@ -23,7 +23,7 @@ import { MentionColorProvider, usePersonHue } from './Mentions';
  */
 export const MEMBER_HUES = [176, 88, 314, 194, 72, 166, 108, 186];
 
-/** `hue`: sắc độ cho thanh màu câu trả lời (`.answer-bar`), avatar (`.person-avatar`) và @nhắc người (`.mention`); độ
+/** `hue`: sắc độ cho avatar (`.person-avatar`), chấm của bộ lọc và @nhắc người (`.mention`); độ
  * sáng do CSS chọn theo giao diện sáng/tối để đủ tương phản. */
 export function memberTone(colorIndex: number): { color: string; background: string; hue: number } {
   const hue = MEMBER_HUES[((colorIndex % MEMBER_HUES.length) + MEMBER_HUES.length) % MEMBER_HUES.length];
