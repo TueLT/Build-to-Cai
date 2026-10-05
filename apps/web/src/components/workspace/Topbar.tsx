@@ -8,6 +8,8 @@ import {
   Sun,
   Moon,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   Bell,
@@ -42,8 +44,10 @@ interface TopbarProps {
   currentPage: NavPage;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
-  /** Mở/đóng drawer sidebar trên mobile (< 768px); nút chỉ hiện ở breakpoint đó. */
+  /** Mobile (< 768px): mở/đóng drawer sidebar; desktop: thu/hiện cột sidebar. */
   onToggleSidebar: () => void;
+  /** Desktop: sidebar đang thu (nút đổi biểu tượng/nhãn). */
+  sidebarCollapsed?: boolean;
   isInspectorOpen: boolean;
   onToggleInspector: () => void;
   /** false trên các trang mà panel chi tiết agent/task không liên quan (tools, settings, conversation…). */
@@ -69,6 +73,7 @@ export const Topbar: React.FC<TopbarProps> = ({
   theme,
   onToggleTheme,
   onToggleSidebar,
+  sidebarCollapsed = false,
   isInspectorOpen,
   onToggleInspector,
   showInspectorToggle = true,
@@ -167,7 +172,7 @@ export const Topbar: React.FC<TopbarProps> = ({
 
   return (
     <header className="topbar">
-      {/* Nút mở drawer sidebar — chỉ hiện < 768px, xem .sidebar-mobile-open trong styles.css */}
+      {/* Mobile (< 768px): mở drawer sidebar (xem .sidebar-mobile-open); desktop: thu/hiện sidebar (.sidebar-collapsed). */}
       <button
         type="button"
         onClick={onToggleSidebar}
@@ -176,6 +181,17 @@ export const Topbar: React.FC<TopbarProps> = ({
         aria-label={t('common.toggleSidebar', 'Mở menu')}
       >
         <MorphIcon icon={Menu} size={18} />
+      </button>
+      <button
+        type="button"
+        onClick={onToggleSidebar}
+        data-testid="sidebar-collapse-toggle"
+        aria-pressed={!sidebarCollapsed}
+        className="icon-button sidebar-collapse-toggle -ml-1 flex-none"
+        title={sidebarCollapsed ? t('common.showSidebar') : t('common.hideSidebar')}
+        aria-label={sidebarCollapsed ? t('common.showSidebar') : t('common.hideSidebar')}
+      >
+        <MorphIcon icon={sidebarCollapsed ? PanelLeftOpen : PanelLeftClose} size={18} />
       </button>
 
       {/* Breadcrumb: cắt gọn một dòng để không phá chiều cao cố định của header khi tên trang dài */}

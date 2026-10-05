@@ -101,6 +101,23 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
   });
 });
 
+describe('App — thu/hiện sidebar trên desktop', () => {
+  afterEach(() => window.localStorage.removeItem('cai.sidebar.collapsed'));
+
+  it('nút ở thanh trên cùng thu sidebar, nhớ trong trình duyệt; bấm lại thì hiện', async () => {
+    stubApi();
+    await openConversationA();
+    const sidebar = () => document.querySelector('aside.sidebar')!;
+    expect(sidebar()).not.toHaveClass('sidebar-collapsed');
+    fireEvent.click(screen.getByRole('button', { name: 'Ẩn thanh bên' }));
+    expect(sidebar()).toHaveClass('sidebar-collapsed');
+    expect(window.localStorage.getItem('cai.sidebar.collapsed')).toBe('1');
+    fireEvent.click(screen.getByRole('button', { name: 'Hiện thanh bên' }));
+    expect(sidebar()).not.toHaveClass('sidebar-collapsed');
+    expect(window.localStorage.getItem('cai.sidebar.collapsed')).toBe('0');
+  });
+});
+
 describe('App — route /login', () => {
   async function loginWithUsername() {
     fireEvent.change(await screen.findByLabelText('Tên đăng nhập'), { target: { value: MANAGER } });

@@ -480,9 +480,11 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     view({ history: flow, requests: [REQUEST], runs: doneRuns, threads: [doneThread], onOpenThread: vi.fn() });
     const line = screen.getByTestId('task-line');
     expect(within(line).getByTestId('task-head')).toHaveTextContent('@sample-analyst Doc so lieu kho');
-    // Hàng trả lời: "N bước · xong HH:mm · Xem luồng" (chưa đọc dòng hoạt động thì chưa có số bước); không viền thẻ.
+    // Hàng trả lời kiểu Slack: "N trả lời · N bước · xong HH:mm" (hội thoại cũ không có tin giao việc: mọi tin của luồng
+    // là trả lời; chưa đọc dòng hoạt động thì chưa có số bước); không viền thẻ.
+    expect(within(line).getByTestId('task-replies')).toHaveTextContent('2 trả lời');
     expect(within(line).getByTestId('task-status')).toHaveTextContent(`xong ${formatClock(doneThread.updated_at)}`);
-    expect(line).toHaveTextContent('Xem luồng');
+    expect(line).not.toHaveTextContent('Xem luồng');
     expect(line.querySelector('.task-card')).toBeNull();
     // Tin giao việc là hàng tin của agent giao (đầu hàng: avatar · tên · giờ).
     expect(line.closest('.msg-row')).not.toBeNull();
@@ -496,8 +498,8 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     expect(follows(screen.getByText('Xin chao'), line)).toBe(true);
     expect(follows(line, summary)).toBe(true);
     expect(follows(summary, screen.getByText(REPLY_TEXT))).toBe(true);
-    // Mục F: con xong → một dòng sự kiện tại đúng lúc đó.
-    expect(screen.getByTestId('child-event')).toHaveTextContent('sample-analyst → Điều phối mẫu · Báo cáo xong');
+    // Bản Slack tối giản: con xong không còn dòng sự kiện riêng — trạng thái chỉ ở hàng "N trả lời".
+    expect(screen.queryByTestId('child-event')).toBeNull();
     // Khối mở ra không còn liệt kê việc con; không tải việc khi chưa mở.
     fireEvent.click(summary);
     const block = screen.getByRole('region', { name: 'Hoạt động của Điều phối mẫu' });
@@ -551,12 +553,10 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     expect(screen.queryByTestId('agent-dialogue')).toBeNull();
     expect(screen.queryByText(/Lay so lieu ca sang/)).toBeNull();
     expect(screen.queryByText(/Dang doc/)).toBeNull();
-    // Kết quả đầy đủ của con chỉ trong luồng; hàng trả lời nói "xong HH:mm"; luồng chính chỉ có một dòng sự kiện với
-    // câu đầu của kết quả (mục F).
+    // Kết quả của con chỉ trong luồng; luồng chính chỉ có hàng trả lời "xong HH:mm" (bản Slack tối giản: không còn dòng
+    // "Báo cáo xong").
     expect(within(screen.getByTestId('task-line')).getByTestId('task-status')).toHaveTextContent('xong');
-    expect(screen.getByTestId('child-event')).toHaveTextContent('Báo cáo xong: So lieu kho a on dinh.');
-    expect(screen.queryByText(/Chi tiet dai phia sau/)).toBeNull();
-    expect(follows(screen.getByTestId('child-event'), screen.getByText(REPLY_TEXT))).toBe(true);
+    expect(screen.queryByText(/So lieu kho a on dinh/)).toBeNull();
     // Kết quả của con không phải câu trả lời của agent gốc (không thành tin agent đầy đủ).
     expect(screen.getAllByRole('article', { name: /^Tin nhắn từ / }).map((node) => node.getAttribute('aria-label')))
       .toEqual(['Tin nhắn từ Trưởng vận hành kho', 'Tin nhắn từ Điều phối mẫu']);
@@ -937,8 +937,37 @@ describe('ConversationView — cuộn và khung soạn', () => {
     update({ ...RUNNING, history: [USER_MESSAGE, FINAL_MESSAGE], runs: { 'run-1': run({ status: 'succeeded', version: 3 }) } });
     expect(scrollTo).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cuộn xuống tin mới nhất' }));
+    // Kiểu Slack: tin mới tới khi đang đọc tin cũ thì nút ↓ thành "N tin mới".
+    fireEvent.click(screen.getByRole('button', { name: '1 tin mới' }));
     expect(scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: 'smooth' });
+  });
+
+  it('kiểu Slack: đầu hội thoại riêng là agent đích; menu "+" của ô soạn có "Nhắc agent hoặc người" và "Chọn skill"', () => {
+    const agents = [{ agent_id: AGENT, name: 'Điều phối mẫu', description: 'Điều phối việc kho' }];
+    view({ ...RUNNING, agentOptions: agents });
+    const header = screen.getByTestId('direct-header');
+    // Chỉ tên + nhãn AGENT; mô tả agent không hiện trên header.
+    expect(header).toHaveTextContent('Điều phối mẫuAGENT');
+    expect(header).not.toHaveTextContent('Điều phối việc kho');
+    const input = screen.getByRole('combobox') as HTMLTextAreaElement;
+    const toolbar = screen.getByTestId('composer-dropzone');
+    // "@" và "/" nằm trong menu "+", không thành nút riêng trên thanh công cụ.
+    expect(within(toolbar).getAllByRole('button').map((button) => button.getAttribute('aria-label')))
+      .not.toContain('Chọn skill');
+    const openMenu = () => fireEvent.click(within(toolbar).getByRole('button', { name: 'Mở công cụ soạn tin' }));
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Chọn skill/ }));
+    expect(input.value).toBe('/');
+    // Có chữ thì "/" không chèn được (menu skill chỉ mở khi "/" đứng đầu ô trống).
+    openMenu();
+    expect(screen.getByRole('menuitem', { name: /Chọn skill/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Nhắc agent hoặc người/ }));
+    expect(input.value).toBe('/ @');
+    fireEvent.change(input, { target: { value: 'Nhờ' } });
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Nhắc agent hoặc người/ }));
+    expect(input.value).toBe('Nhờ @');
+    expect(within(screen.getByRole('listbox')).getByRole('option', { name: /Điều phối mẫu/ })).toBeInTheDocument();
   });
 
   it('ở đáy thì tin mới tự cuộn theo; tự gửi tin thì luôn về đáy', () => {
@@ -966,15 +995,17 @@ describe('ConversationView — cuộn và khung soạn', () => {
     expect(onSendMessage).not.toHaveBeenCalled();
   });
 
-  it('không đính kèm được thì không có nút "+"; có thì menu chỉ có mục dùng được', () => {
+  it('menu "+" chỉ có mục dùng được: không đính kèm được thì không có "Đính kèm"/"File của hội thoại"', () => {
+    const items = () => screen.getAllByRole('menuitem').map((item) => item.textContent);
     const { unmount } = view({ history: [USER_MESSAGE] });
-    expect(screen.queryByRole('button', { name: 'Mở công cụ soạn tin' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Mở công cụ soạn tin' }));
+    expect(items()).toEqual(['Chọn skill']);
     unmount();
     view({ history: [USER_MESSAGE], onAttachFiles: vi.fn() });
     fireEvent.click(screen.getByRole('button', { name: 'Mở công cụ soạn tin' }));
-    expect(screen.getByRole('button', { name: 'Đính kèm' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'File của hội thoại' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Công cụ' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Đính kèm' })).toBeEnabled();
+    expect(screen.getByRole('menuitem', { name: 'File của hội thoại' })).toBeInTheDocument();
+    expect(items()).toEqual(['Đính kèm', 'File của hội thoại', 'Chọn skill']);
   });
 
   it('phần tạm khi stream render markdown như tin thật, con trỏ nằm cuối', () => {
@@ -1403,19 +1434,18 @@ describe('Spec 054: dòng thời gian, câu tiến độ, câu trả lời đầ
       run_id: 'run-1', created_at: at(4), text: 'Đang làm lại theo chỉ dẫn.' });
     view({ history: [user, progress1, guidance, progress3], requests: [REQUEST], runs: { 'run-1': run() },
       threads: [thread('a', at(1), 'done'), thread('b', at(4), 'working')], onOpenThread: vi.fn() });
+    // Bản Slack tối giản: dòng lượt đứng riêng của đoạn đã kết thúc bỏ (lặp tin giao việc); chỉ còn đoạn đang chạy ở dải
+    // "đang làm" trên khung soạn. Mỗi việc là tin giao việc tại lúc giao.
     const blocks = screen.getAllByRole('region', { name: 'Hoạt động của Điều phối mẫu' });
-    expect(blocks).toHaveLength(2);
-    // Mỗi việc là tin giao việc tại lúc giao; dòng lượt của đoạn đã kết thúc đứng tại lúc đoạn kết thúc, đoạn đang chạy
-    // ở dải "đang làm" trên khung soạn.
+    expect(blocks).toHaveLength(1);
     const [lineA, lineB] = screen.getAllByTestId('task-line');
     expect(lineA).toHaveTextContent('Viec a');
     expect(lineB).toHaveTextContent('Viec b');
-    expect(order(screen.getByText('Xin chao'), lineA, blocks[0], screen.getByText('Chi xem kho A thoi'), lineB, blocks[1]))
+    expect(order(screen.getByText('Xin chao'), lineA, screen.getByText('Chi xem kho A thoi'), lineB, blocks[0]))
       .toBe(true);
     expect(within(screen.getByRole('region', { name: 'Việc đang làm' })).getByRole('region', {
-      name: 'Hoạt động của Điều phối mẫu' })).toBe(blocks[1]);
-    // Khối của đoạn trước nói việc đã làm trong đoạn (mục C).
-    expect(within(blocks[0]).getByTestId('activity-title')).toHaveTextContent('Đã giao 1 việc cho Phân tích mẫu');
+      name: 'Hoạt động của Điều phối mẫu' })).toBe(blocks[0]);
+    expect(screen.queryByText(/Đã giao 1 việc cho Phân tích mẫu/)).toBeNull();
   });
 });
 
@@ -1450,7 +1480,7 @@ describe('ConversationView — cho ai (Spec 055 §3)', () => {
     expect(screen.getByText('Tra loi cho toi')).toBeInTheDocument();
   });
 
-  it('phản hồi #20: màu người yêu cầu là thanh trái 4px trên câu trả lời + dòng "trả lời @<Người>"; không còn viền bao cả yêu cầu', () => {
+  it('phản hồi #20 (bản Slack tối giản): câu trả lời có dòng "trả lời @<Người>" theo màu người; không còn thanh màu bên trái', () => {
     stubFetch(() => undefined);
     view({ conversation: roomConversation, room: ROOM, history: [mine, theirs, answerMine],
       requests: [{ ...REQUEST, status: 'finished' } as RequestView, otherRequest],
@@ -1458,9 +1488,8 @@ describe('ConversationView — cho ai (Spec 055 §3)', () => {
     expect(screen.queryByTestId('requester-rail')).toBeNull();
     expect(answers()).toHaveLength(1);
     const [answer] = answers();
-    expect(answer).toHaveClass('answer-bar');
+    expect(answer).not.toHaveClass('answer-bar');
     expect(answer).toHaveAttribute('data-requester', MANAGER);
-    expect(answer.style.getPropertyValue('--person-hue')).toBe(MANAGER_HUE);
     const replyTo = within(answer).getByTestId('reply-to-requester');
     expect(replyTo).toHaveTextContent('trả lời @Trưởng vận hành kho');
     expect(within(replyTo).getByTestId('mention').style.getPropertyValue('--mention-hue')).toBe(MANAGER_HUE);
@@ -1646,12 +1675,11 @@ describe('ConversationView — phòng vòng 2 (mục B, D, E, F, G)', () => {
       requests: [{ ...REQUEST, status: 'finished' } as RequestView], runs: RUNS, threads: [thread], onOpenThread: vi.fn() });
     const answerRow = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
     const nodes = [screen.getByText('Ca sang nay the nao?'), screen.getByTestId('task-line'), screen.getByText('Toi dang o xuong'),
-      screen.getByTestId('child-event'), answerRow];
+      answerRow];
     expect(nodes.every((node, index) => index === 0 || follows(nodes[index - 1], node))).toBe(true);
     expect(within(answerRow).getByTestId('message-head').querySelector('time')).toHaveTextContent(formatClock(clock(7, 34)));
-    // F: "A02 → A01 · Báo cáo xong: <câu đầu>" · giờ · Xem luồng.
-    expect(screen.getByTestId('child-event')).toHaveTextContent(
-      `Phân tích mẫu → Điều phối mẫu · Báo cáo xong: Xe on dinh.${formatClock(clock(7, 33))}Xem luồng`);
+    // Bản Slack tối giản: không còn dòng "Báo cáo xong" (mục F) — trạng thái của con ở hàng trả lời.
+    expect(screen.queryByTestId('child-event')).toBeNull();
     // D: tin giao việc là hàng tin của A01 (đầu hàng 07:30) + hàng trả lời của con.
     const delegationRow = screen.getByTestId('task-line').closest('.msg-row') as HTMLElement;
     expect(within(delegationRow).getByTestId('message-head')).toHaveTextContent(formatClock(clock(7, 30)));

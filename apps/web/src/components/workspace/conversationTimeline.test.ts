@@ -140,8 +140,7 @@ describe('buildConversationTimeline — phòng vòng 2 (mục F, G)', () => {
     ...extra,
   } as AgentThreadSummary);
   const label = (entry: TimelineEntry) => entry.kind === 'message' ? entry.message.message_id
-    : entry.kind === 'task' ? `task:${entry.thread.thread_id}`
-    : entry.kind === 'childEvent' ? `child:${entry.event.kind}` : entry.kind;
+    : entry.kind === 'task' ? `task:${entry.thread.thread_id}` : entry.kind;
   const flow = [
     message('qx', 1, { author_ref: QX, request_id: 'req-1', run_id: null, created_at: clock(7, 29) }),
     message('msg:run-1:delegation:a', 2, { kind: 'delegation', thread_id: 'a', request_id: 'req-1', created_at: clock(7, 30),
@@ -155,7 +154,8 @@ describe('buildConversationTimeline — phòng vòng 2 (mục F, G)', () => {
 
   it('G: mỗi mục theo giờ của chính nó — tin 07:30 của người khác đứng trên câu trả lời 07:34 (không neo theo request)', () => {
     const { entries } = buildConversationTimeline(flow, [request], { 'run-1': done, 'run-a': CHILD }, [thread()]);
-    expect(entries.map(label)).toEqual(['qx', 'task:a', 'tt', 'child:reported', 'msg:run-1:final', 'activity', 'notices']);
+    // Bản Slack tối giản: con báo xong không còn dòng sự kiện riêng (trạng thái ở hàng "N trả lời").
+    expect(entries.map(label)).toEqual(['qx', 'task:a', 'tt', 'msg:run-1:final', 'activity', 'notices']);
     // Dòng lượt đã xong gắn vào câu trả lời của agent gốc; không ở dải "đang làm".
     const [turn] = activities(entries);
     expect(turn.live).toBe(false);
@@ -169,29 +169,8 @@ describe('buildConversationTimeline — phòng vòng 2 (mục F, G)', () => {
     const [turn] = activities(entries);
     expect(turn.live).toBe(true);
     expect(turn.attachTo).toBeNull();
-    // Việc còn chạy: chưa có sự kiện "báo xong".
-    expect(entries.some((entry) => entry.kind === 'childEvent')).toBe(false);
   });
 
-  it('F: sự kiện của con — báo xong (kết quả), không làm xong (lý do), đã dừng, cần người (khi câu hỏi chưa có ở luồng chính)', () => {
-    const event = (extra: Partial<AgentThreadSummary>, history = flow) =>
-      buildConversationTimeline(history, [request], { 'run-1': done }, [thread(extra)]).entries
-        .find((entry) => entry.kind === 'childEvent');
-    const reported = event({});
-    expect(reported?.kind === 'childEvent' && reported.event).toEqual({ kind: 'reported', text: 'Xe on dinh. Chi tiet dai.' });
-    expect(reported?.time).toBe(clock(7, 33));
-    const withoutResult = flow.filter((item) => item.message_id !== 'msg:run-a:final');
-    const failed = event({ status: 'failed', with_state: 'done', result_preview: 'Thieu quyen doc bang' }, withoutResult);
-    expect(failed?.kind === 'childEvent' && failed.event).toEqual({ kind: 'failed', text: 'Thieu quyen doc bang' });
-    const stopped = event({ status: 'failed', with_state: 'stopped' }, withoutResult);
-    expect(stopped?.kind === 'childEvent' && stopped.event.kind).toBe('stopped');
-    const asks = event({ status: 'waiting_human', with_state: 'answer', with_ref: TT }, withoutResult);
-    expect(asks?.kind === 'childEvent' && asks.event).toEqual({ kind: 'asks', person: TT, need: 'answer' });
-    // Câu hỏi của con đã là tin của luồng chính → không lặp sự kiện.
-    const question = message('msg:run-a:wait:w:1', 6, { kind: 'question', thread_id: 'a', run_id: 'run-a',
-      author_ref: 'stock-analyst', request_id: 'req-1', addressed_to: [`user:${TT}`] });
-    expect(event({ status: 'waiting_human', with_state: 'answer', with_ref: TT }, [...withoutResult, question])).toBeUndefined();
-  });
 });
 
 describe('groupRows — hàng tin kiểu Slack', () => {

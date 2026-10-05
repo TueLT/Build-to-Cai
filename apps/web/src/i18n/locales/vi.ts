@@ -81,17 +81,6 @@ export const vi = {
     more: 'và {{count}} việc khác',
     less: 'Thu gọn',
   },
-  // Mục F: dòng sự kiện khi việc của agent con kết thúc / cần người.
-  childEvent: {
-    region: 'Cập nhật từ {{from}}',
-    reported: 'Báo cáo xong',
-    reportedText: 'Báo cáo xong: {{text}}',
-    failed: 'Không làm xong',
-    failedText: 'Không làm xong: {{text}}',
-    stopped: 'Đã dừng',
-    needAnswer: 'Cần câu trả lời',
-    needApproval: 'Cần duyệt',
-  },
   // Mục H: nguồn của câu trả lời dạng cây hai tầng.
   basedOn: {
     label: 'Dựa trên:',
@@ -138,6 +127,8 @@ export const vi = {
     switchLanguage: 'Chuyển sang tiếng Anh',
     currentLanguage: 'Tiếng Việt',
     toggleSidebar: 'Mở menu',
+    hideSidebar: 'Ẩn thanh bên',
+    showSidebar: 'Hiện thanh bên',
     close: 'Đóng',
     reload: 'Tải lại',
     viewAll: 'Xem tất cả',
@@ -1176,6 +1167,10 @@ export const vi = {
     composerTools: 'Mở công cụ soạn tin',
     attach: 'Đính kèm',
     scrollToBottom: 'Cuộn xuống tin mới nhất',
+    newBelow_one: '{{count}} tin mới',
+    newBelow: '{{count}} tin mới',
+    composerMention: 'Nhắc agent hoặc người',
+    composerSlash: 'Chọn skill',
     replyToAgent: 'Trả lời agent',
     replyToQuestion: 'Trả lời câu hỏi của agent',
     ask: {
@@ -1614,6 +1609,8 @@ export const vi = {
     less: 'Thu gọn',
     openThreadOf: 'Mở luồng việc {{from}} giao cho {{to}}',
     viewThread: 'Xem luồng',
+    replies_one: '{{count}} trả lời',
+    replies: '{{count}} trả lời',
     followUps_one: '{{count}} trao đổi tiếp',
     followUps: '{{count}} trao đổi tiếp',
     verb: {
