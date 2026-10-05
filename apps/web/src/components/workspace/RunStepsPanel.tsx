@@ -110,11 +110,9 @@ export function RunSidePanel({ rootRun, runs, messageByRunId, threads = [], view
         )}
       </Section>
 
-      {/* Chưa có kết quả/tệp nào thì không vẽ mục "Đầu ra" (không icon trống). */}
-      {(threads.length > 0 || outputs.length > 0) && (
       <Section title={t('conversation.sidePanel.outputs')}>
         <ChildResultRows threads={threads} viewer={viewer} onOpenThread={onOpenThread} />
-        {outputs.length > 0 && (
+        {outputs.length ? (
           <ul className="space-y-1">
             {outputs.map(({ ref, run }) => (
               <li key={`${run.run_id}:${ref}`} className="flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 hover:bg-[var(--secondary)]">
@@ -128,9 +126,10 @@ export function RunSidePanel({ rootRun, runs, messageByRunId, threads = [], view
               </li>
             ))}
           </ul>
+        ) : (
+          <EmptyHint icon={FileSpreadsheet} text={t('conversation.sidePanel.outputsEmpty')} />
         )}
       </Section>
-      )}
 
       <Section title={t('conversation.sidePanel.context')} last>
         <div className="space-y-3">
@@ -144,7 +143,7 @@ export function RunSidePanel({ rootRun, runs, messageByRunId, threads = [], view
               ))}
             </div>
           </div>
-          {sources.length > 0 && (
+          {sources.length ? (
             <div>
               <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{t('conversation.sidePanel.sources')}</div>
               <ul className="space-y-1">
@@ -161,6 +160,8 @@ export function RunSidePanel({ rootRun, runs, messageByRunId, threads = [], view
                 ))}
               </ul>
             </div>
+          ) : (
+            <EmptyHint icon={Link} text={t('conversation.sidePanel.sourcesEmpty')} />
           )}
         </div>
       </Section>
@@ -192,3 +193,13 @@ function Section({ title, meta, last, children }: { title: string; meta?: string
   );
 }
 
+function EmptyHint({ icon, text }: { icon: typeof FileText; text: string }) {
+  return (
+    <div>
+      <span className="mb-2 flex h-10 w-14 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--muted-foreground)]">
+        <MorphIcon icon={icon} size={18} />
+      </span>
+      <p className="text-[11px] text-[var(--muted-foreground)]">{text}</p>
+    </div>
+  );
+}

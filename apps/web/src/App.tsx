@@ -565,7 +565,7 @@ function WorkspaceApp({
       <div className="app-body">
         <Topbar
           currentPage={currentPage}
-          title={currentRoom ? `# ${currentRoom.name}` : currentPage === 'conversation' ? conversation?.title ?? undefined : undefined}
+          title={currentRoom ? `# ${currentRoom.name}` : undefined}
           slotRef={setTopbarSlot}
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -646,8 +646,6 @@ function WorkspaceApp({
                 element={
                   <ConversationView
                     key={conversation?.conversation_id ?? "new"}
-                    opening={Boolean(conversationIdParam) && conversationIdParam !== 'new'
-                      && conversation?.conversation_id !== conversationIdParam && !notificationActionError}
                     replyPending={Boolean(chat.pendingWait)}
                     conversation={conversation}
                     targetAgentId={targetAgentId}

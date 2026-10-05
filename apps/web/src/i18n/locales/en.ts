@@ -16,7 +16,6 @@ export const en: Translations = {
     replyTo: 'replying to',
     // Room round 2 (item A): only messages that @-mention an agent start a task.
     roomPlaceholder: 'Message #{{name}} — type @ to give an agent a task',
-    roomPlaceholderShort: 'Message #{{name}}',
     jumpToQuestion: 'Go to the question',
     more: 'More',
     handoffState: '{{name}} · {{state}}',
@@ -1190,14 +1189,12 @@ export const en: Translations = {
     scrollToBottom: 'Scroll to latest message',
     replyToAgent: 'Reply to agent',
     replyToQuestion: "Answer the agent's question",
-    replyToQuestionShort: 'Reply…',
     ask: {
       asks: 'asks {{name}}',
       asksApproval: 'asks {{name}} to approve',
       // Room: "@<person> approval needed" (mention in the approver's colour).
       approvalMention: 'approval needed',
       needAnswer: 'Needs your answer',
-      sameAsAbove: 'Same as the question above · Show',
       needApproval: 'Needs your approval',
       waitingAnswer: 'Waiting for {{name}} to answer',
       waitingApproval: 'Waiting for {{name}} to approve',
@@ -1239,7 +1236,6 @@ export const en: Translations = {
       pausedSinceHint: 'Paused since {{time}}. Type new guidance to redirect the agent, or press Continue.',
       continue: 'Continue',
       guidancePlaceholder: 'Type new guidance for the agent…',
-      guidancePlaceholderShort: 'New guidance…',
       sendGuidance: 'Send guidance and continue',
     },
     cancelWaiting: {
@@ -1251,8 +1247,7 @@ export const en: Translations = {
     sendingStatus: 'Sending...',
     log: 'Conversation messages',
     outgoing: 'Message being sent',
-    emptyTitle: 'What would you like done?',
-    loadingMessages: 'Loading conversation…',
+    emptyTitle: 'No conversation yet',
     targetAgent: 'Target agent',
     chooseAgent: 'Choose an agent…',
     pinned: {

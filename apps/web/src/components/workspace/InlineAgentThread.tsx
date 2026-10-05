@@ -45,7 +45,7 @@ export function Spinner() {
 }
 
 export function WaitClock() {
-  return <MorphIcon icon={Clock} size={13} className="flex-none text-[var(--muted-foreground)]" />;
+  return <MorphIcon icon={Clock} size={13} className="flex-none text-[var(--amber)]" />;
 }
 
 /**
@@ -88,11 +88,11 @@ export function TaskStatus({ thread, runs, viewer, variant = 'card' }: {
     // Spec 055 §5: con đang hỏi cha ("A02 đang hỏi A01").
     icon = <WaitClock />;
     body = t('room.askingParent', { from: refDisplay(thread.to_agent_ref).label, to: refDisplay(thread.from_agent_ref).label });
-    tone = 'text-[var(--muted-foreground)]';
+    tone = 'text-[var(--amber)]';
   } else if (thread.status === 'waiting_human') {
     icon = <WaitClock />;
     body = holderLabel(thread);
-    tone = thread.with_ref === viewer ? 'font-medium text-[var(--foreground)]' : 'text-[var(--muted-foreground)]';
+    tone = thread.with_ref === viewer ? 'font-medium text-[var(--amber)]' : 'text-[var(--amber)]';
   } else if (thread.status === 'failed') {
     icon = <span aria-hidden="true" className="text-[var(--red)]">✕</span>;
     body = thread.with_state === 'stopped' ? t('room.stopped') : t('room.failed');
@@ -130,7 +130,7 @@ export function FollowUpStatus({ followUp, runs, viewer }: { followUp: FollowUp;
     body = t('room.running');
   } else if (state.kind === 'waiting') {
     icon = <WaitClock />;
-    tone = 'text-[var(--muted-foreground)]';
+    tone = 'text-[var(--amber)]';
     body = state.reason === 'approval' ? t('threads.with.approvalAnyone')
       : state.reason === 'paused' ? t('activity.paused', { progress: '' })
       : !state.person || state.person === viewer ? t('activity.waitingYouAnswer')

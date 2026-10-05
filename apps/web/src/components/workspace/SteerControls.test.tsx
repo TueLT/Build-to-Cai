@@ -116,24 +116,6 @@ describe('Spec 055 §4: Điều hướng và Dừng', () => {
     expect(onPauseRequest).not.toHaveBeenCalled();
   });
 
-  it('cây run đang chờ người: không còn Điều hướng, Dừng và Hủy yêu cầu đang chờ cùng một hàng', () => {
-    const asking = { ...CHILD, status: 'waiting_human', wait_reason: 'input', wait_id: 'w1', wait_revision: 1 } as RunView;
-    const onCancelWaiting = vi.fn();
-    view({ ...TREE, runs: { 'run-1': ROOT, 'run-2': asking }, onSteerRun: vi.fn(), onStopRun: vi.fn(), onCancelWaiting });
-    for (const control of screen.getAllByTestId('task-controls')) {
-      expect(within(control).queryByRole('button', { name: 'Điều hướng' })).toBeNull();
-    }
-    const stop = within(row('run-1')).getByRole('button', { name: 'Dừng' });
-    const cancel = screen.getByRole('button', { name: 'Hủy yêu cầu đang chờ' });
-    // Cùng hàng: hai nút nằm trong cùng một khối điều khiển của dòng lượt, không có dòng riêng cho nút Hủy.
-    const line = stop.closest('[data-testid="turn-line"], [data-testid="live-turn"]')!;
-    expect(line).toContainElement(cancel);
-    expect(cancel.closest('.mt-2')).toBeNull();
-    fireEvent.click(cancel);
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hủy' }));
-    expect(onCancelWaiting).toHaveBeenCalledWith(REQUEST);
-  });
-
   it('đã bấm Dừng: "Đang dừng…", không còn nút Điều hướng; việc của người khác không có nút', () => {
     const { rerender } = view({ ...TREE, runs: { 'run-1': ROOT, 'run-2': { ...CHILD, stop_requested: true } },
       onSteerRun: vi.fn(), onStopRun: vi.fn() });

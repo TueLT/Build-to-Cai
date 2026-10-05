@@ -24,7 +24,7 @@ export function ParentDialogueItem({ item, name }: { item: AgentThreadItem; name
     <article data-testid="parent-dialogue" data-kind={item.kind} aria-label={label} className="flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
         <MorphIcon icon={asking ? MessageCircleQuestion : CornerDownRight} size={13}
-          className={`flex-none ${asking ? 'text-[var(--muted-foreground)]' : 'text-[var(--blue)]'}`} />
+          className={`flex-none ${asking ? 'text-[var(--amber)]' : 'text-[var(--blue)]'}`} />
         <span className="min-w-0 truncate font-medium text-[var(--foreground)]">{label}</span>
       </div>
       {item.text && <Markdown className="pl-5 text-[13px] leading-relaxed text-[var(--foreground)]">{item.text}</Markdown>}

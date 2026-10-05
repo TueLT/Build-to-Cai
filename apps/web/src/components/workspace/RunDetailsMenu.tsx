@@ -46,7 +46,7 @@ export function RunDetailsMenu({ rootRun, viewer }: { rootRun: RunView; viewer: 
       </button>
       {open && (
         <div role="dialog" aria-label={t('runDetails.title')} data-testid="run-details"
-          className="absolute left-0 top-full z-30 mt-1 w-56 rounded-lg border border-[var(--border)] bg-[var(--card)] p-2 text-[length:var(--chat-meta)] shadow-lg">
+          className="absolute right-0 top-full z-30 mt-1 w-56 rounded-lg border border-[var(--border)] bg-[var(--card)] p-2 text-[length:var(--chat-meta)] shadow-lg">
           <p className="mb-1 font-semibold text-[var(--foreground)]">{t('runDetails.title')}</p>
           {rows.length ? (
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">

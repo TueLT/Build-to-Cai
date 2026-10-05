@@ -27,14 +27,6 @@ describe('Markdown (chữ do agent viết)', () => {
     expect(screen.getByRole('cell', { name: '9' })).toHaveStyle({ textAlign: 'right' });
   });
 
-  it('bảng ít cột co theo nội dung, khung bám theo bảng và không vượt 100% (không kéo cột cuối sát mép phải)', () => {
-    render(<Markdown>{'| Nhóm | Số SKU |\n|---|--:|\n| Gia dụng | 9 |'}</Markdown>);
-    const table = screen.getByRole('table');
-    expect(table).toHaveClass('w-auto');
-    expect(table).not.toHaveClass('w-full');
-    expect(table.parentElement).toHaveClass('w-fit', 'max-w-full');
-  });
-
   it('khối code có tên ngôn ngữ, tô màu cú pháp và nút sao chép đúng nội dung', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });

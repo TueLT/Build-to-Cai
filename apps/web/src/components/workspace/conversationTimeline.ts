@@ -11,8 +11,7 @@
  * - Mỗi tin của requester sau tin mở request (chỉ dẫn khi tiếp tục sau tạm dừng — Spec 045, câu trả lời cho câu hỏi) mở
  *   một đoạn mới. Mỗi đoạn có một **dòng lượt** (`activity`): đoạn còn chạy (`live`) nằm ở dải "đang làm" trên khung soạn
  *   (không ở luồng); đoạn đã xong gắn vào tin cuối của agent gốc trong đoạn (`attachTo` — câu trả lời, câu hỏi, phiếu),
- *   không có và đoạn kết thúc bằng câu hỏi (của agent con) thì vào tin giao việc cuối của đoạn,
- *   không có tin nào thì đứng riêng tại lúc đoạn kết thúc (vẽ như dòng hệ thống, không đầu hàng).
+ *   không có tin nào thì đứng riêng tại lúc đoạn kết thúc.
  * - Câu tiến độ của agent gốc gộp vào dòng lượt của đoạn (`notes`), mở ra mới thấy.
  * - Việc agent gốc giao là **tin giao việc** (`task`) tại lúc giao (hội thoại cũ không có tin giao việc: theo lúc tạo
  *   assignment). Tiến độ/kết quả của con, hỏi/đáp con ↔ cha, điều hướng chỉ nằm trong luồng của việc; luồng chính có
@@ -51,8 +50,7 @@ export type TimelineEntry =
   | { kind: 'message'; key: string; time: string; message: Message; request?: RequestView; compactPlan?: boolean }
   | { kind: 'plan'; key: string; time: string | null; run: RunView; message?: Message; request?: RequestView }
   /** `notes`: câu tiến độ của agent gốc trong đoạn. `endedAsking`: đoạn đã kết thúc bằng câu agent hỏi người này.
-   * `live`: đoạn đang chạy (dải "đang làm" trên khung soạn). `attachTo`: khóa mục (`message_id` của tin của agent gốc, hoặc
-   * `task-<thread_id>` của tin giao việc) mà dòng lượt gắn vào. */
+   * `live`: đoạn đang chạy (dải "đang làm" trên khung soạn). `attachTo`: tin của agent gốc mà dòng lượt gắn vào. */
   | { kind: 'activity'; key: string; time: string; run: RunView; request: RequestView; window: ActivityWindow;
     current: boolean; notes: Message[]; span: ActivitySpan; endedAsking?: string | null; live: boolean;
     attachTo: string | null }
@@ -289,10 +287,7 @@ function requestEntries(request: RequestView, messages: Message[], runs: Record<
     const span: ActivitySpan = { from: segment[0].time, to: segment[segment.length - 1].time };
     const endedAsking = last ? null : askedPerson(segment, request);
     const output = [...segment].reverse().find(rootOutput);
-    // Đoạn kết thúc bằng câu hỏi (của agent con) thì agent gốc không có tin nào trong đoạn: dòng lượt gắn vào tin giao việc.
-    const delegation = endedAsking ? [...segment].reverse().find((item) => item.kind === 'task') : undefined;
-    const attachTo = output && output.kind === 'message' ? output.message.message_id
-      : delegation && delegation.kind === 'task' ? `task-${delegation.thread.thread_id}` : null;
+    const attachTo = output && output.kind === 'message' ? output.message.message_id : null;
     let anchorTime = segment[0].time;
     segment.forEach((item) => {
       // Có dòng lượt: câu tiến độ của agent gốc không đứng riêng (mở dòng lượt mới thấy).

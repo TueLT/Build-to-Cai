@@ -76,10 +76,8 @@ export function useIsAgent(agentIds: ReadonlySet<string>): (ref: string) => bool
   return React.useCallback((ref: string) => agentIds.has(ref) || refDisplay(ref).kind === 'agent', [agentIds, refDisplay]);
 }
 
-/** Agent: mascot 32px (2px mỗi pixel gốc, nét sắc), không nền, chạy hoạt ảnh idle; người: ô vuông chữ đầu tên 36px. */
-export const AGENT_AVATAR_SIZE = 32;
 export function RowAvatar({ refId, agent, size = 36 }: { refId: string; agent: boolean; size?: number }) {
-  return agent ? <AgentRefAvatar agentRef={refId} size={AGENT_AVATAR_SIZE} animated /> : <PersonAvatar refId={refId} size={size} />;
+  return agent ? <AgentAvatarBox agentRef={refId} size={size} /> : <PersonAvatar refId={refId} size={size} />;
 }
 
 /** Tên người nói (tooltip là vai trò/mô tả, không phải id — phản hồi #14) + nhãn AGENT. */
@@ -96,7 +94,7 @@ export function AuthorName({ refId, agent, className = '' }: { refId: string; ag
   );
 }
 
-/** Nút của thanh thao tác dưới tin (chỉ icon; chữ cho trình đọc màn hình và tooltip). */
+/** Nút của thanh thao tác khi rê chuột. */
 export function ToolButton({ label, icon, onClick, pressed }: {
   label: string;
   icon?: React.ReactNode;
@@ -104,7 +102,7 @@ export function ToolButton({ label, icon, onClick, pressed }: {
   pressed?: boolean;
 }) {
   return (
-    <button type="button" className="msg-tool" onClick={onClick} aria-pressed={pressed} title={label}>
+    <button type="button" className="msg-tool" onClick={onClick} aria-pressed={pressed}>
       {icon}
       <span>{label}</span>
     </button>
@@ -114,11 +112,9 @@ export function ToolButton({ label, icon, onClick, pressed }: {
 /**
  * Một hàng của luồng chính. `head`: hàng đầu nhóm (avatar, tên, giờ); không có thì giờ ở lề trái khi rê chuột.
  * `author = null`: mục hệ thống — không avatar, nội dung thẳng cột nội dung.
- * `own`: tin của chính viewer trong hội thoại riêng — căn phải thành bong bóng, không avatar/tên (tin của agent và người
- * khác vẫn căn trái).
  */
 export function MessageRow({ author, agent = false, time, head, tools, children, id, label, testId, busy, as = 'article',
-  avatarWrap, own = false }: {
+  avatarWrap }: {
   author: string | null;
   agent?: boolean;
   time?: string | null;
@@ -132,25 +128,15 @@ export function MessageRow({ author, agent = false, time, head, tools, children,
   as?: 'article' | 'div';
   /** Bọc avatar đầu hàng (chấm màu người mà agent đang làm cho). */
   avatarWrap?: (avatar: React.ReactNode) => React.ReactNode;
-  own?: boolean;
 }) {
   const { t } = useTranslation();
   const clock = formatClock(time);
   const Tag = as;
-  if (own) {
-    return (
-      <Tag id={id} aria-label={label} aria-busy={busy || undefined} data-testid={testId} data-own="true"
-        className={`msg-row msg-own ${head ? 'msg-head-row' : ''}`}>
-        {tools ? <div className="msg-tools" role="toolbar" aria-label={t('chat.actions')}>{tools}</div> : null}
-        <div className="msg-body msg-own-bubble min-w-0">{children}</div>
-      </Tag>
-    );
-  }
   return (
     <Tag id={id} aria-label={label} aria-busy={busy || undefined} data-testid={testId}
       className={`msg-row ${head && author ? 'msg-head-row' : ''}`}>
       {tools ? <div className="msg-tools" role="toolbar" aria-label={t('chat.actions')}>{tools}</div> : null}
-      <div className={head && author ? 'flex justify-center' : 'flex justify-end'}>
+      <div className="flex justify-end">
         {head && author ? (avatarWrap ?? ((node: React.ReactNode) => node))(<RowAvatar refId={author} agent={agent} />)
           : clock ? <time className="msg-gutter-time" dateTime={time ?? undefined}>{clock}</time> : null}
       </div>

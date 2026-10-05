@@ -59,27 +59,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     else if (inputRef) (inputRef as React.MutableRefObject<HTMLTextAreaElement | null>).current = node;
   }, [inputRef]);
 
-  const fit = React.useCallback(() => {
+  React.useLayoutEffect(() => {
     const element = ownRef.current;
     if (!element) return;
     element.style.height = 'auto';
     element.style.height = `${Math.min(element.scrollHeight, MAX_HEIGHT_PX)}px`;
-  }, []);
-  React.useLayoutEffect(fit, [value, placeholder, fit]);
-  // Đổi bề rộng (mở/đóng khung bên, xoay màn, layout chưa xong lúc đo đầu) thì chữ xuống dòng khác đi: đo lại, nếu không ô
-  // giữ chiều cao cũ (có thể tới mức tối đa dù trống).
-  React.useEffect(() => {
-    const element = ownRef.current;
-    if (!element || typeof ResizeObserver === 'undefined') return;
-    let width = element.clientWidth;
-    const observer = new ResizeObserver(() => {
-      if (element.clientWidth === width) return;
-      width = element.clientWidth;
-      fit();
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [fit]);
+  }, [value]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     onKeyDown?.(event);
