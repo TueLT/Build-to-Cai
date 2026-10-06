@@ -161,6 +161,46 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
     await waitFor(() => expect(pins).toEqual([]));
   });
 
+  it('kéo agent lên vùng ghim thì ghim và lưu lên server, không cần bấm nút ghim', async () => {
+    let pins: string[] = [];
+    const stub = stubFetch((url, init) => {
+      if (!url.includes('/agent-pins')) return undefined;
+      if (init?.method === 'PUT') pins = (JSON.parse(String(init.body)) as { agent_ids: string[] }).agent_ids;
+      return jsonResponse({ agent_ids: pins, max_pins: 5 });
+    });
+    render(
+      <MemoryRouter>
+        <PinsProvider>
+          <Sidebar
+            currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
+            onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={AGENTS} conversations={[]}
+            conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+            onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()}
+          />
+        </PinsProvider>
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(stub.callsTo('/agent-pins')).toHaveLength(1));
+    // Chưa ghim gì thì không có vùng ghim; bắt đầu kéo mới hiện vùng thả.
+    expect(screen.queryByRole('group', { name: 'Agent đã ghim' })).not.toBeInTheDocument();
+
+    const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
+    const row = screen.getAllByRole('button', { expanded: false }).find((button) => button.textContent?.trim() === 'Đọc quy định kho')!;
+    expect(row).toHaveAttribute('draggable', 'true');
+    fireEvent.dragStart(row, { dataTransfer });
+    const zone = screen.getByRole('group', { name: 'Agent đã ghim' });
+    expect(zone).toHaveTextContent('Thả agent vào đây để ghim');
+
+    fireEvent.dragOver(zone, { dataTransfer });
+    expect(zone).toHaveAttribute('data-drop-active', 'true');
+    fireEvent.drop(zone, { dataTransfer });
+    fireEvent.dragEnd(row, { dataTransfer });
+
+    await waitFor(() => expect(agentOrder()).toEqual(['Đọc quy định kho', 'Điều phối rà soát kho', 'Phân tích số liệu kho']));
+    await waitFor(() => expect(pins).toEqual(['policy-reader']));
+    expect(screen.getByRole('button', { name: 'Bỏ ghim Đọc quy định kho' })).toBeInTheDocument();
+  });
+
   it('bấm ghim liên tiếp: lưu nối tiếp theo đúng thứ tự, server giữ lần bấm cuối', async () => {
     let pins: string[] = [];
     const puts: string[][] = [];

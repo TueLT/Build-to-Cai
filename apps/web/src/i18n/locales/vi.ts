@@ -289,6 +289,7 @@ export const vi = {
   },
   nav: {
     pinAgent: 'Ghim {{name}} lên đầu',
+    dropToPin: 'Thả agent vào đây để ghim',
     pinnedAgents: 'Agent đã ghim',
     unpinAgent: 'Bỏ ghim {{name}}',
     workspace: 'Trang chính',

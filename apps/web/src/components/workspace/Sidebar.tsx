@@ -112,6 +112,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [expandedAgentIds, setExpandedAgentIds] = React.useState<Set<string>>(new Set());
   // Thẻ agent ghim đang mở danh sách hội thoại (hiện dưới lưới thẻ, mỗi lúc một thẻ).
   const [openPinnedId, setOpenPinnedId] = React.useState<string | null>(null);
+  // Kéo một agent trong danh sách lên vùng ghim để ghim (thay cho bấm nút ghim). `dropActive`: đang kéo ngang vùng thả.
+  const [draggingAgentId, setDraggingAgentId] = React.useState<string | null>(null);
+  const [dropActive, setDropActive] = React.useState(false);
   // Hội thoại đang mở danh sách trao đổi giữa agent; hội thoại đang xem tự mở (trừ khi người dùng đã đóng).
   const [threadToggles, setThreadToggles] = React.useState<Record<string, boolean>>({});
   const threadsOpen = (id: string) => threadToggles[id] ?? id === activeConversationId;
@@ -290,8 +293,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />
           )}
 
-          {isAgentsSectionOpen && pinnedRows.length > 0 && (
-            <div role="group" aria-label={t('nav.pinnedAgents')} className="mb-1 mt-1 grid grid-cols-3 gap-1">
+          {isAgentsSectionOpen && (pinnedRows.length > 0 || draggingAgentId) && (
+            <div
+              role="group"
+              aria-label={t('nav.pinnedAgents')}
+              data-drop-active={dropActive || undefined}
+              onDragOver={(event) => {
+                if (!draggingAgentId) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                setDropActive(true);
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const id = draggingAgentId;
+                setDraggingAgentId(null);
+                setDropActive(false);
+                if (id && !pinned.isPinned(id)) void pinned.togglePin(id);
+              }}
+              className={`mb-1 mt-1 grid grid-cols-3 gap-1 rounded-lg transition ${
+                draggingAgentId ? 'outline-dashed outline-1 outline-[var(--border)]' : ''} ${
+                dropActive ? 'bg-[var(--blue-soft)]/50 outline-[var(--blue)]' : ''}`}
+            >
+              {pinnedRows.length === 0 && (
+                <p className="col-span-3 px-2 py-3 text-center text-[11px] text-[var(--muted-foreground)]">{t('nav.dropToPin')}</p>
+              )}
               {pinnedRows.map((row) => {
                 const open = openPinnedId === row.id;
                 const count = conversationsOf(row).length;
@@ -348,6 +377,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   aria-expanded={isOpen}
                   onClick={() => toggleAgent(agent.id)}
                   title={agent.isAgent ? agent.id : undefined}
+                  draggable={agent.isAgent && !pinBlocked}
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData('text/plain', agent.id);
+                    event.dataTransfer.effectAllowed = 'move';
+                    setDraggingAgentId(agent.id);
+                  }}
+                  onDragEnd={() => { setDraggingAgentId(null); setDropActive(false); }}
                 >
                   <MorphIcon icon={isOpen ? ChevronDown : ChevronRight} size={12} />
                   {agent.color ? (
