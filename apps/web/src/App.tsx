@@ -631,13 +631,6 @@ function WorkspaceApp({
           currentPage={currentPage}
           title={currentRoom ? `# ${currentRoom.name}` : undefined}
           slotRef={setTopbarSlot}
-          notice={authMethod === 'dev' ? (
-            // Spec 057 Q1: đang dùng người mẫu (dev identity), không phải tài khoản Google đã đăng nhập.
-            <span role="note" data-testid="sample-account-banner" title={t('auth.sampleBanner')}
-              className="badge amber max-w-[34vw] truncate">
-              {t('auth.sampleBanner')}
-            </span>
-          ) : undefined}
           theme={theme}
           onToggleTheme={toggleTheme}
           onToggleSidebar={toggleSidebar}

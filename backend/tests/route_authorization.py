@@ -233,6 +233,12 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/roles/{{role_id}}", {"title": "Role sửa", "expected_template_version": 1}),
     ("DELETE", f"{V1}/admin/roles/{{role_id}}"): Expectation(
         403, f"{V1}/admin/roles/{{role_id}}", params={"expected_template_version": 1}),
+    # --- Yêu cầu sửa Template (Spec 058): gửi cần template.propose; danh sách cần admin.view hoặc template.propose ---
+    ("GET", f"{V1}/template-changes"): Expectation(403, f"{V1}/template-changes"),
+    ("POST", f"{V1}/template-changes"): Expectation(
+        403, f"{V1}/template-changes",
+        {"operation": "role.update", "target": "reviewer",
+         "body": {"title": "Role sửa", "expected_template_version": 1}}),
     # --- Trang Kết nối (Spec 016): cần connector.manage trên org của viewer; kiểm quyền trước khi tra danh mục ---
     ("GET", f"{V1}/connectors"): Expectation(403, f"{V1}/connectors"),
     ("GET", f"{V1}/connectors/{{connector_id}}/tools"): Expectation(403, f"{V1}/connectors/servicedesk/tools"),

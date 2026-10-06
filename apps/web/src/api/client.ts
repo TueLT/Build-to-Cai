@@ -852,6 +852,20 @@ export const deleteAdminRole = (roleId: string, expectedTemplateVersion: number,
     ...options, method: 'DELETE', query: { expected_template_version: expectedTemplateVersion },
   });
 
+// --- Yêu cầu sửa Template (Spec 058): người không có quyền ghi gửi yêu cầu; admin duyệt qua route decision chung ---
+
+export type TemplateChangeView = Schemas['TemplateChangeView'];
+export type TemplateChangeList = Schemas['TemplateChangeList'];
+export type TemplateChangeStatus = TemplateChangeView['status'];
+export type TemplateChangeOperation = TemplateChangeView['operation'];
+export type CreateTemplateChangeCommand = Schemas['CreateTemplateChangeCommand'];
+export type TemplateChangeReceipt = Schemas['TemplateChangeReceipt'];
+
+export const listTemplateChanges = (options: CallOptions & { status?: TemplateChangeStatus }) =>
+  request<TemplateChangeList>('/template-changes', { ...options, query: { status: options.status } });
+export const createTemplateChange = (body: CreateTemplateChangeCommand, options: CallOptions) =>
+  request<TemplateChangeReceipt>('/template-changes', { ...options, method: 'POST', body });
+
 // --- Telegram gateway (Spec 027): linking self-service qua owner rule S2; 403 hiện lịch sự trong trang ---
 
 export type LinkCodeView = Schemas['LinkCodeView'];

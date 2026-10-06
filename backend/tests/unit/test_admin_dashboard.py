@@ -56,14 +56,15 @@ def _admin_view(evaluator, user, org, resource_org=None):
 def test_admin_view_is_a_read_action_on_admin_resource():
     spec = ACTION_REGISTRY[Action.ADMIN_VIEW]
     assert (spec.resource_type, spec.kind) == (ResourceType.ADMIN, ActionKind.READ)
-    assert DERIVATION_VERSION == 13  # 13: built-in find_meeting_time → source.read (Spec 057)
+    assert DERIVATION_VERSION == 14  # 14: org:<org_id> nhận template.propose (Spec 058)
 
 
+# `user-sample-director` (area-director) có `admin.view` để gửi yêu cầu sửa Template (Spec 058).
 @pytest.mark.parametrize(("name", "org", "admin", "others"), [
-    ("_sample", ORG, "user-sample-admin", ["user-sample-manager", "user-sample-director", "user-sample-no-role"]),
+    ("_sample", ORG, "user-sample-admin", ["user-sample-manager", "user-sample-no-role"]),
     ("_sample_b", ORG_B, "user-b-admin", ["user-b-desk-head", "user-b-ops-lead", "user-b-no-role"]),
 ])
-def test_only_org_admin_role_gets_admin_view_on_own_org(name, org, admin, others):
+def test_admin_view_only_on_own_org_for_declared_roles(name, org, admin, others):
     evaluator = _evaluator(name)
     assert _admin_view(evaluator, admin, org) is Authorization.ALLOW
     for user in others:

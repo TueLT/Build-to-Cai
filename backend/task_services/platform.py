@@ -18,6 +18,7 @@ from typing import Any
 
 from sqlalchemy import Engine, func, or_, select, update
 
+from domain.approval import TEMPLATE_CHANGE_ACTION
 from domain.canonical import proposal_content_digest
 from domain.sources import evidence_refs, parse_file_source_id, source_resource_id
 from persistence.sandbox import has_executions
@@ -1601,6 +1602,13 @@ class PlatformServices:
         context = self.viewer(verified_user_id)
         proposal = self._latest_proposal(context.org_id, proposal_id, revision)
         run = self._row(runs, runs.c.run_id == proposal["run_id"], org_id=context.org_id)
+        if proposal["action"] == TEMPLATE_CHANGE_ACTION:
+            # Spec 058 §1: phiếu sửa Template — người gửi hoặc người giữ gate của thao tác (người duyệt là nhóm admin).
+            from task_services.template_changes import TemplateChangeServices
+
+            TemplateChangeServices(self).authorize_view(context, verified_user_id, proposal, run["initiator_id"])
+            proposal["effect_ref"] = proposal["tool_effect"] = proposal["task_effect"] = None
+            return proposal
         # Spec 055 §6 (Q10.6): thành viên phòng đọc được phiếu của phòng (để thấy "Chờ <tên> duyệt"); chỉ người duyệt thao
         # tác (`decide`). Tầng grant là `conversation.read` của phòng (đã kiểm, có audit), nguồn vẫn kiểm theo người xem.
         room_reader = (verified_user_id not in {proposal["approver_ref"], run["initiator_id"]}
@@ -1710,17 +1718,24 @@ class PlatformServices:
         proposal = self.approvals.get_proposal(context.org_id, proposal_id, proposal_revision)
         if proposal is None:
             raise NotFound(proposal_id)
-        # Có grant decide vẫn chưa đủ: phải đúng approver của proposal này (Spec 005 §4).
-        self._require_member(context, proposal.approver_ref == verified_user_id, "actor_not_approver",
-                             resource_type="approval", resource_id=proposal_id)
-        # Decision là effect: bind với đúng nội dung proposal đang duyệt (Spec 005 §3).
-        self.authorize(
-            context,
-            Action.APPROVAL_DECIDE,
-            ResourceType.APPROVAL,
-            proposal.approver_ref,
-            payload_digest=proposal.content_digest,
-        )
+        if proposal.action == TEMPLATE_CHANGE_ACTION:
+            # Spec 058 §1: người duyệt là người giữ quyền ghi của thao tác (admin), không phải một approver_ref; cùng
+            # route, cùng decision append-only như mọi phiếu.
+            from task_services.template_changes import TemplateChangeServices
+
+            TemplateChangeServices(self).authorize_decision(context, verified_user_id, proposal, plan)
+        else:
+            # Có grant decide vẫn chưa đủ: phải đúng approver của proposal này (Spec 005 §4).
+            self._require_member(context, proposal.approver_ref == verified_user_id, "actor_not_approver",
+                                 resource_type="approval", resource_id=proposal_id)
+            # Decision là effect: bind với đúng nội dung proposal đang duyệt (Spec 005 §3).
+            self.authorize(
+                context,
+                Action.APPROVAL_DECIDE,
+                ResourceType.APPROVAL,
+                proposal.approver_ref,
+                payload_digest=proposal.content_digest,
+            )
         edit = None
         if plan is not None:
             from task_services.plans import validated_plan_edit

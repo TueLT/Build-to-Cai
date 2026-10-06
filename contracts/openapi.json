@@ -118,7 +118,8 @@
           "preference.write",
           "memory.read",
           "memory.write",
-          "role.manage"
+          "role.manage",
+          "template.propose"
         ],
         "title": "Action",
         "type": "string"
@@ -1494,6 +1495,58 @@
         "title": "AgentActivityView",
         "type": "object"
       },
+      "AgentBudgetCeilings": {
+        "additionalProperties": false,
+        "description": "Trần chung hiệu lực của một run (env ∩ thiết lập org): giới hạn trên của thanh trượt trong editor.",
+        "properties": {
+          "max_model_steps": {
+            "title": "Max Model Steps",
+            "type": "integer"
+          },
+          "max_tokens": {
+            "title": "Max Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_model_steps",
+          "max_tokens"
+        ],
+        "title": "AgentBudgetCeilings",
+        "type": "object"
+      },
+      "AgentBudgetValue": {
+        "additionalProperties": false,
+        "description": "Trần riêng của agent cho một run (Spec 036): `max_model_steps` = số lượt gọi model, `max_tokens` = token vào + ra.\nKhông khai một trường = dùng trần chung. Chỉ hạ trần: hiệu lực = min(env, thiết lập org, giá trị này).",
+        "properties": {
+          "max_model_steps": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Model Steps"
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens"
+          }
+        },
+        "title": "AgentBudgetValue",
+        "type": "object"
+      },
       "AgentConfigurationRevisionView": {
         "additionalProperties": false,
         "properties": {
@@ -1501,6 +1554,16 @@
             "minLength": 1,
             "title": "Agent Id",
             "type": "string"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentBudgetValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "connector_scopes": {
             "additionalProperties": {
@@ -1635,6 +1698,36 @@
               }
             ],
             "title": "Applied Revision"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentBudgetValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "budget_ceilings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentBudgetCeilings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "can_configure": {
+            "default": true,
+            "title": "Can Configure",
+            "type": "boolean"
+          },
+          "can_propose": {
+            "default": false,
+            "title": "Can Propose",
+            "type": "boolean"
           },
           "connector_scopes": {
             "additionalProperties": {
@@ -2795,7 +2888,7 @@
       },
       "ApprovalView": {
         "additionalProperties": false,
-        "description": "Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.\n\n`kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước\nkhi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`), `plan` (duyệt kế hoạch, Spec 042, chi tiết ở\n`plan`).",
+        "description": "Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.\n\n`kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước\nkhi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`), `plan` (duyệt kế hoạch, Spec 042, chi tiết ở\n`plan`), `template_change` (yêu cầu sửa Template do admin duyệt, Spec 058; nội dung ở `canonical_payload`).",
         "properties": {
           "action": {
             "minLength": 1,
@@ -2859,7 +2952,8 @@
               "effect",
               "assignment",
               "step",
-              "plan"
+              "plan",
+              "template_change"
             ],
             "title": "Kind",
             "type": "string"
@@ -4641,6 +4735,16 @@
         "additionalProperties": false,
         "description": "Lưu và apply version atomically; không draft/approval config trong demo.",
         "properties": {
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentBudgetValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "connector_scopes": {
             "anyOf": [
               {
@@ -4861,6 +4965,55 @@
           "enabled"
         ],
         "title": "CreateRoutineCommand",
+        "type": "object"
+      },
+      "CreateTemplateChangeCommand": {
+        "additionalProperties": false,
+        "description": "Gửi yêu cầu sửa Template. `target` = role/agent/connector bị sửa; với thao tác tạo mới có thể bỏ trống (lấy từ\n`body`). `summary` = lý do cho admin đọc.",
+        "properties": {
+          "body": {
+            "additionalProperties": true,
+            "title": "Body",
+            "type": "object"
+          },
+          "operation": {
+            "enum": [
+              "role.create",
+              "role.update",
+              "role.delete",
+              "agent.configure",
+              "agent.create",
+              "agent.set_status",
+              "connector.enable",
+              "connector.disable"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Summary",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "maxLength": 63,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "operation",
+          "body"
+        ],
+        "title": "CreateTemplateChangeCommand",
         "type": "object"
       },
       "DebateArgumentView": {
@@ -8796,6 +8949,11 @@
             "title": "Can Manage",
             "type": "boolean"
           },
+          "can_propose": {
+            "default": false,
+            "title": "Can Propose",
+            "type": "boolean"
+          },
           "org_id": {
             "minLength": 1,
             "title": "Org Id",
@@ -10788,6 +10946,338 @@
           "delegate_ids"
         ],
         "title": "TemplateAgentView",
+        "type": "object"
+      },
+      "TemplateChangeDecisionView": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "minLength": 1,
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "choice": {
+            "enum": [
+              "approve",
+              "reject",
+              "revise"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id",
+          "choice",
+          "created_at"
+        ],
+        "title": "TemplateChangeDecisionView",
+        "type": "object"
+      },
+      "TemplateChangeFieldView": {
+        "additionalProperties": false,
+        "description": "Một trường cấu hình agent bị đổi lúc gửi yêu cầu (Spec 058 §11). `before`/`after` là giá trị JSON; null = theo model\n(mức suy nghĩ) hoặc theo trần chung (`budget.*`).",
+        "properties": {
+          "after": {
+            "title": "After"
+          },
+          "before": {
+            "title": "Before"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "title": "TemplateChangeFieldView",
+        "type": "object"
+      },
+      "TemplateChangeList": {
+        "additionalProperties": false,
+        "description": "Mới nhất trước, tối đa 100. `can_propose` = viewer gửi được yêu cầu (FE đổi nút Lưu thành Gửi yêu cầu).",
+        "properties": {
+          "can_propose": {
+            "title": "Can Propose",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateChangeView"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "can_propose"
+        ],
+        "title": "TemplateChangeList",
+        "type": "object"
+      },
+      "TemplateChangeReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "proposal_id": {
+            "minLength": 1,
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "pending",
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "run_id",
+          "status",
+          "title"
+        ],
+        "title": "TemplateChangeReceipt",
+        "type": "object"
+      },
+      "TemplateChangeResultView": {
+        "additionalProperties": false,
+        "description": "`template_version` khi đã áp; `code`/`message` khi áp thất bại hoặc hết hạn.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "template_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Version"
+          }
+        },
+        "title": "TemplateChangeResultView",
+        "type": "object"
+      },
+      "TemplateChangeView": {
+        "additionalProperties": false,
+        "description": "Một yêu cầu: nội dung (thuộc digest của proposal), trạng thái suy ra, decision và kết quả áp.\n\n`expected_version` là version của proposal để gửi decision; `can_decide` = viewer giữ quyền ghi của thao tác\n(không bao giờ đúng với người gửi).",
+        "properties": {
+          "base_template_version": {
+            "minimum": 1.0,
+            "title": "Base Template Version",
+            "type": "integer"
+          },
+          "body": {
+            "additionalProperties": true,
+            "title": "Body",
+            "type": "object"
+          },
+          "can_decide": {
+            "title": "Can Decide",
+            "type": "boolean"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateChangeFieldView"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TemplateChangeDecisionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "gate_action": {
+            "title": "Gate Action",
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "role.create",
+              "role.update",
+              "role.delete",
+              "agent.configure",
+              "agent.create",
+              "agent.set_status",
+              "connector.enable",
+              "connector.disable"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "proposal_id": {
+            "minLength": 1,
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "requester_id": {
+            "minLength": 1,
+            "title": "Requester Id",
+            "type": "string"
+          },
+          "requester_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Name"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TemplateChangeResultView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "approved",
+              "applied",
+              "rejected",
+              "failed",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "via_agent_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Via Agent Id"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "revision",
+          "expected_version",
+          "run_id",
+          "status",
+          "title",
+          "summary",
+          "operation",
+          "target",
+          "body",
+          "base_template_version",
+          "gate_action",
+          "requester_id",
+          "created_at",
+          "expires_at",
+          "updated_at",
+          "can_decide"
+        ],
+        "title": "TemplateChangeView",
         "type": "object"
       },
       "TemplateCorpusView": {
@@ -23837,6 +24327,248 @@
         "summary": "Confirm Link",
         "tags": [
           "telegram"
+        ]
+      }
+    },
+    "/api/v1/template-changes": {
+      "get": {
+        "description": "Yêu cầu mới nhất trước (tối đa 100), lọc theo trạng thái; `can_decide` theo quyền ghi của từng thao tác.",
+        "operationId": "list_template_changes",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "approved",
+                    "applied",
+                    "rejected",
+                    "failed",
+                    "expired"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateChangeList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Template Changes",
+        "tags": [
+          "template-changes"
+        ]
+      },
+      "post": {
+        "description": "Gửi yêu cầu: proposal `template.change` chờ admin duyệt trên một run nền tảng; audit `template_change.requested`.",
+        "operationId": "create_template_change",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTemplateChangeCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateChangeReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Create Template Change",
+        "tags": [
+          "template-changes"
         ]
       }
     },

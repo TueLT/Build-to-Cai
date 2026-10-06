@@ -16,7 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from governance.auth.actions import ACTION_REGISTRY, Action, ResourceType
-from harness.runtime.types import FileQuery, KnowledgeQuery, MeetingQuery, MetricQuery
+from harness.runtime.types import FileQuery, KnowledgeQuery, MeetingQuery, MetricQuery, TemplateChangeQuery
 from memory.model import memory_tool_parameters
 
 
@@ -150,6 +150,20 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         required_actions=(
             ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
                                   resource_id="find_meeting_time"),
+        ),
+    ),
+    # Spec 058 §8: agent tạo yêu cầu sửa Template (role, cấu hình/bật-tắt agent) cho admin duyệt thay requester. Ghi nội
+    # bộ (W) nhưng chỉ là một yêu cầu chờ duyệt, không đổi Template; quyền = `template.propose` trên org của requester ∩
+    # agent bind tool (grant agent sinh từ binding, không lan sang requester).
+    "template_change": ToolDefinition(
+        tool_id="template_change",
+        name="Yêu cầu sửa Template",
+        description="Gửi yêu cầu sửa Template (tạo/sửa/xóa role, sửa cấu hình agent, bật/tắt agent) cho admin duyệt "
+                    "thay requester; chỉ mô tả phần thay đổi. Không áp thay đổi: admin duyệt rồi mới có hiệu lực.",
+        parameters=TemplateChangeQuery.model_json_schema(),
+        risk_tier=ToolRiskTier.W,
+        required_actions=(
+            ToolActionRequirement(action=Action.TEMPLATE_PROPOSE, resource_type=ResourceType.TEMPLATE),
         ),
     ),
 }

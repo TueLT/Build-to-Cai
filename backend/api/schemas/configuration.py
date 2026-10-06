@@ -78,6 +78,21 @@ class ConnectorScopeOption(ContractModel):
 ReasoningEffort = Literal["minimal", "low", "medium", "high"]
 
 
+class AgentBudgetValue(ContractModel):
+    """Trần riêng của agent cho một run (Spec 036): `max_model_steps` = số lượt gọi model, `max_tokens` = token vào + ra.
+    Không khai một trường = dùng trần chung. Chỉ hạ trần: hiệu lực = min(env, thiết lập org, giá trị này)."""
+
+    max_model_steps: int | None = Field(default=None, ge=1)
+    max_tokens: int | None = Field(default=None, ge=1)
+
+
+class AgentBudgetCeilings(ContractModel):
+    """Trần chung hiệu lực của một run (env ∩ thiết lập org): giới hạn trên của thanh trượt trong editor."""
+
+    max_model_steps: int
+    max_tokens: int
+
+
 class AgentConfigurationView(ContractModel):
     """Config đang áp dụng + revision chờ; catalog chỉ gồm model/tool/skill được phép."""
 
@@ -113,6 +128,13 @@ class AgentConfigurationView(ContractModel):
     # catalog theo model_ref (model không khai thì không có mục) để UI hiện "Theo catalog (…)".
     reasoning_effort: ReasoningEffort | None = None
     model_reasoning_efforts: dict[str, ReasoningEffort] = Field(default_factory=dict)
+    # Spec 058: `can_configure` = caller có `agent.configure` (lưu trực tiếp); không có mà `can_propose` → FE gửi yêu
+    # cầu sửa cho admin duyệt (`agent.configure` / `agent.set_status`).
+    can_configure: bool = True
+    can_propose: bool = False
+    # Trần riêng của agent (None = dùng trần chung) và trần chung hiệu lực để editor giới hạn thanh trượt.
+    budget: AgentBudgetValue | None = None
+    budget_ceilings: AgentBudgetCeilings | None = None
 
 
 class CreateConfigurationRevisionCommand(CommandModel):
@@ -131,6 +153,8 @@ class CreateConfigurationRevisionCommand(CommandModel):
     connector_scopes: dict[str, ConnectorScopeView] | None = None
     # Spec 054 §8: không gửi = giữ giá trị hiện có; null = theo catalog của model; giá trị = ghi đè `reasoning.effort`.
     reasoning_effort: ReasoningEffort | None = None
+    # Spec 058 §11: không gửi = giữ trần hiện có; null (hoặc object rỗng) = bỏ trần riêng, dùng trần chung; giá trị = đặt trần.
+    budget: AgentBudgetValue | None = None
 
     @field_validator("name", "role", "instructions")
     @classmethod
@@ -166,6 +190,7 @@ class AgentConfigurationRevisionView(ContractModel):
     disabled: bool = False
     connector_scopes: dict[str, ConnectorScopeView] = Field(default_factory=dict)
     reasoning_effort: ReasoningEffort | None = None
+    budget: AgentBudgetValue | None = None
 
 
 # --- Tạo / tắt agent (Spec 014) ---

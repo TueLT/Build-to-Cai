@@ -472,9 +472,54 @@ class MeetingQuery(_Model):
                                description="Tùy chọn HH:MM: phải kết thúc trước giờ này trong ngày")
 
 
+class PermissionChange(_Model):
+    """Một quyền của role (action → resource) trong yêu cầu sửa Template (Spec 058 §8)."""
+
+    action: str = Field(min_length=1, max_length=64, description="Action, ví dụ agent.read, task.create")
+    resource: str = Field(min_length=1, max_length=128,
+                          description="Resource dạng <tiền tố>:<id> (agent:, role:, corpus:, tool:, org:) hoặc self")
+
+
+TemplateChangeOperationName = Literal["role.create", "role.update", "role.delete", "agent.configure",
+                                      "agent.set_status"]
+
+
+class TemplateChangeQuery(_Model):
+    """Đối số built-in `template_change` (Spec 058 §8): agent tạo **yêu cầu** sửa Template cho admin duyệt thay
+    requester. Chỉ mô tả phần thay đổi; platform ghép vào bản hiện hành của role/agent rồi gửi yêu cầu dưới danh tính
+    requester. Agent không bao giờ áp thay đổi: admin duyệt ở /admin/ (như phiếu duyệt thường), worker áp bằng quyền
+    admin. Field null = không đổi."""
+
+    operation: TemplateChangeOperationName = Field(
+        description="role.create | role.update | role.delete | agent.configure (sửa cấu hình agent) | agent.set_status "
+                    "(bật/tắt agent)")
+    target: str = Field(min_length=1, max_length=63, description="role_id hoặc agent_id bị sửa (role mới: role_id mới)")
+    summary: str = Field(default="", max_length=2000,
+                         description="Lý do / yêu cầu gốc của requester, để admin đọc khi duyệt")
+    title: str | None = Field(default=None, max_length=200, description="Role: chức danh mới")
+    responsibilities: str | None = Field(default=None, max_length=4000, description="Role: trách nhiệm mới")
+    reports_to: str | None = Field(default=None, max_length=63, description="Role: role_id báo cáo cho")
+    add_permissions: list[PermissionChange] | None = Field(default=None, max_length=30,
+                                                          description="Role: quyền thêm vào")
+    remove_permissions: list[PermissionChange] | None = Field(default=None, max_length=30,
+                                                             description="Role: quyền gỡ ra")
+    name: str | None = Field(default=None, max_length=200, description="Agent: tên hiển thị mới")
+    position: str | None = Field(default=None, max_length=1000, description="Agent: chuyên môn (position) mới")
+    description: str | None = Field(default=None, max_length=4000, description="Agent: mô tả mới")
+    instructions: str | None = Field(default=None, max_length=30000, description="Agent: instructions mới (thay toàn bộ)")
+    model_ref: str | None = Field(default=None, max_length=128, description="Agent: model_ref mới")
+    add_tools: list[str] | None = Field(default=None, max_length=30, description="Agent: tool_id thêm vào")
+    remove_tools: list[str] | None = Field(default=None, max_length=30, description="Agent: tool_id gỡ ra")
+    add_skills: list[str] | None = Field(default=None, max_length=30, description="Agent: skill_id thêm vào")
+    remove_skills: list[str] | None = Field(default=None, max_length=30, description="Agent: skill_id gỡ ra")
+    add_delegates: list[str] | None = Field(default=None, max_length=30, description="Agent: agent_id được giao thêm")
+    remove_delegates: list[str] | None = Field(default=None, max_length=30, description="Agent: agent_id bỏ giao")
+    disabled: bool | None = Field(default=None, description="agent.set_status: true = tắt, false = bật")
+
+
 class ToolRequestOutcome(_Model):
     outcome_kind: Literal["tool_request"] = "tool_request"
-    tool: Literal["read_file", "read_metrics", "retrieve_evidence", "memory", "find_meeting_time"]
+    tool: Literal["read_file", "read_metrics", "retrieve_evidence", "memory", "find_meeting_time", "template_change"]
     metric_query: MetricQuery | None = None
     knowledge_query: KnowledgeQuery | None = None
     # Spec 026: `read_file` đọc một đoạn văn bản của file hội thoại được đưa cho run.
@@ -483,14 +528,17 @@ class ToolRequestOutcome(_Model):
     memory_query: MemoryCommand | None = None
     # Spec 057 §4: `find_meeting_time` tìm khung giờ trống chung với đồng nghiệp.
     meeting_query: MeetingQuery | None = None
+    # Spec 058 §8: `template_change` tạo yêu cầu sửa Template cho admin duyệt.
+    template_change_query: TemplateChangeQuery | None = None
 
     @model_validator(mode="after")
     def _query_matches_tool(self) -> "ToolRequestOutcome":
         queries = {"read_metrics": self.metric_query, "retrieve_evidence": self.knowledge_query,
                    "read_file": self.file_query, "memory": self.memory_query,
-                   "find_meeting_time": self.meeting_query}
+                   "find_meeting_time": self.meeting_query, "template_change": self.template_change_query}
         names = {"read_metrics": "metric_query", "retrieve_evidence": "knowledge_query", "read_file": "file_query",
-                 "memory": "memory_query", "find_meeting_time": "meeting_query"}
+                 "memory": "memory_query", "find_meeting_time": "meeting_query",
+                 "template_change": "template_change_query"}
         if queries[self.tool] is None or any(query for tool, query in queries.items() if tool != self.tool):
             raise ValueError(f"{self.tool} cần đúng {names[self.tool]}")
         return self
@@ -498,7 +546,8 @@ class ToolRequestOutcome(_Model):
 
 # ID tool trong cAI (ADR 011 D9): built-in hoặc tool connector khai trong `tools.yaml` của Template.
 ToolIdRef = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
-BUILTIN_TOOL_IDS = frozenset({"read_metrics", "retrieve_evidence", "read_file", "memory", "find_meeting_time"})
+BUILTIN_TOOL_IDS = frozenset({"read_metrics", "retrieve_evidence", "read_file", "memory", "find_meeting_time",
+                              "template_change"})
 # Tool built-in đọc file văn bản người dùng tải lên hội thoại (Spec 026 §2): đi qua `tool_request`, kết quả là
 # `ToolCallResult` với `tool_id` này (nguồn `file:<file_id>`).
 READ_FILE_TOOL_ID = "read_file"

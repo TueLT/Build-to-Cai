@@ -33,6 +33,8 @@ from agents.effective import effective_registry
 from api.errors import ApiError
 from domain.canonical import canonical_json
 from governance.auth.actions import Action, ResourceType
+from harness.coordination.approval_classifier import APPROVAL_CLASSIFIER_MODEL_REF
+from harness.coordination.history_summarizer import HISTORY_SUMMARIZER_MODEL_REF
 from persistence.audit import append_audit
 from persistence.schema import agent_config_revisions
 from runtime_config import demo_features_allowed
@@ -46,6 +48,15 @@ from template.repository import agent_revisions, current_pin, load_template
 from template.runtime import agent_config
 from template.store import TemplateStore, lock_org
 from template.validate import agent_connectors
+
+
+# Mục catalog riêng của platform (bộ duyệt tự động, bộ tóm tắt hội thoại): không phải model để chọn cho agent.
+PLATFORM_MODEL_REFS = frozenset({APPROVAL_CLASSIFIER_MODEL_REF, HISTORY_SUMMARIZER_MODEL_REF})
+
+
+def agent_models(models: dict, keep: str | None = None) -> dict:
+    """Catalog model hiện cho form agent: bỏ mục của platform; `keep` (model agent đang dùng) luôn còn để form hiện đúng."""
+    return {ref: value for ref, value in models.items() if ref not in PLATFORM_MODEL_REFS or ref == keep}
 
 
 def scope_views(member: AgentMember) -> dict:
@@ -122,7 +133,22 @@ class AgentConfigurationServices:
             role=agent.role, instructions=agent.instructions, model_ref=agent.model_ref,
             skill_ids=list(agent.skill_ids), tool_ids=list(effective_tools(agent)),
             delegate_agent_ids=list(agent.delegate_agent_ids), disabled=agent.disabled,
-            reasoning_effort=agent.reasoning_effort)
+            reasoning_effort=agent.reasoning_effort, budget=agent.budget.model_dump() if agent.budget else None)
+
+    def _budget_ceilings(self, org):
+        """Trần chung hiệu lực của một run (env ∩ thiết lập org): giới hạn trên của thanh trượt budget trong editor."""
+        from persistence.model_settings import EnvDefaults, current_model_settings
+        from runtime_config import run_budgets_from_env, token_time_budgets_from_env
+
+        per_run, per_tree = run_budgets_from_env()
+        run_tokens, tree_tokens, tree_seconds = token_time_budgets_from_env()
+        # Chỉ lấy hai trần budget: `max_output_tokens` và tóm tắt suy nghĩ không liên quan nên không đòi env của chúng.
+        env = EnvDefaults(max_output_tokens=1, max_model_steps=per_run, tree_max_model_steps=per_tree,
+                          reasoning_summary="off", max_tokens=run_tokens, tree_max_tokens=tree_tokens,
+                          tree_max_seconds=tree_seconds)
+        with self.engine.connect() as conn:
+            effective = current_model_settings(conn, org).effective(env)
+        return dict(max_model_steps=effective.max_model_steps, max_tokens=effective.max_tokens)
 
     def list(self, caller, *, cursor=None, limit=None):
         context = self._context(caller)
@@ -141,7 +167,8 @@ class AgentConfigurationServices:
             raise NotFound(agent_id)
         # Instructions/model/tools của agent cần agent.read; danh bạ đọc qua GET /agents.
         self.services.authorize(context, Action.AGENT_READ, ResourceType.AGENT, agent_id)
-        models = json.loads((self.config_dir / "models.json").read_text(encoding="utf-8"))["models"]
+        models = agent_models(json.loads((self.config_dir / "models.json").read_text(encoding="utf-8"))["models"],
+                              keep=agent.model_ref)
         # Skill catalog = skill trong `skills/` của Template hiện hành (id, tên, khi nào dùng); thân skill
         # không trả ở đây.
         skills = registry.skill_catalog
@@ -154,7 +181,17 @@ class AgentConfigurationServices:
             skill_catalog=[item["skill_id"] for item in skills], skill_options=skills, tool_catalog=registry.tool_catalog,
             tool_options=registry.tool_options,
             applied_revision=agent.config_revision, pending_revision=None, version=agent.config_revision,
-            template_version=registry.template_pin.version, shared_instructions=registry.shared_instructions)
+            template_version=registry.template_pin.version, shared_instructions=registry.shared_instructions,
+            budget_ceilings=self._budget_ceilings(context.org_id), **self._edit_modes(context, caller, agent_id))
+
+    def _edit_modes(self, context, caller, agent_id):
+        """Spec 058: probe `agent.configure` (có audit, digest probe); không có thì xét `template.propose`."""
+        from task_services.template_changes import Gate, TemplateChangeServices
+
+        changes = TemplateChangeServices(self.services)
+        can_configure = changes.holds_gate(context, Gate(action=Action.AGENT_CONFIGURE,
+                                                         resource_type=ResourceType.AGENT, resource_id=agent_id))
+        return dict(can_configure=can_configure, can_propose=not can_configure and changes.can_propose(caller))
 
     def save(self, caller, agent_id, body, idempotency_key):
         context = self._context(caller)
@@ -162,9 +199,11 @@ class AgentConfigurationServices:
         registry = self._registry(context.org_id)
         if agent_id not in registry.agents():
             raise NotFound(agent_id)
-        # Spec 039: không gửi `connector_scopes` thì digest như trước; Spec 054 §8: cũng vậy với `reasoning_effort`.
+        # Spec 039: không gửi `connector_scopes` thì digest như trước; Spec 054 §8 / Spec 058 §11: cũng vậy với
+        # `reasoning_effort` và `budget`.
         excluded = ({"connector_scopes"} if body.connector_scopes is None else set()) | (
-            set() if "reasoning_effort" in body.model_fields_set else {"reasoning_effort"})
+            set() if "reasoning_effort" in body.model_fields_set else {"reasoning_effort"}) | (
+            set() if "budget" in body.model_fields_set else {"budget"})
         dumped = body.model_dump(mode="json", exclude=excluded or None)
         digest = hashlib.sha256(canonical_json({"agent_id":agent_id, **dumped}).encode()).hexdigest()
         return self._save_template_version(context, caller, agent_id, body, idempotency_key, digest)
@@ -204,12 +243,17 @@ class AgentConfigurationServices:
                     scopes = {"connector_scopes": {connector: scope.model_dump(mode="json")
                                                    for connector, scope in body.connector_scopes.items()}}
                 # Spec 054 §8: không gửi `reasoning_effort` = giữ giá trị hiện có; null = theo catalog.
-                effort = ({"reasoning_effort": body.reasoning_effort}
+                tuning = ({"reasoning_effort": body.reasoning_effort}
                           if "reasoning_effort" in body.model_fields_set else {})
+                # Spec 058 §11: không gửi `budget` = giữ trần hiện có; null hoặc object rỗng = bỏ trần riêng. Trần không vượt
+                # trần env: validator Template báo 422 rõ thay vì để min() âm thầm hạ.
+                if "budget" in body.model_fields_set:
+                    budget = body.budget.model_dump(exclude_none=True) if body.budget else {}
+                    tuning |= {"budget": budget or None}
                 edited = AgentMember.model_validate(members[agent_id].model_dump() | dict(
                     display_name=body.name, position=body.role, responsibilities=body.description,
                     instructions=body.instructions, model_ref=body.model_ref, tools=tuple(body.tool_ids),
-                    skills=tuple(body.skill_ids), delegates=tuple(body.delegate_agent_ids), **scopes, **effort,
+                    skills=tuple(body.skill_ids), delegates=tuple(body.delegate_agent_ids), **scopes, **tuning,
                 ))
                 updated = Template.model_validate(template.model_dump() | {"agents": [
                     (edited if member.member_id == agent_id else member).model_dump() for member in template.agents]})

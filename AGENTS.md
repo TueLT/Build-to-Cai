@@ -64,6 +64,7 @@ Project Lead đã reset scope. Hai nguồn hiện hành là [ADR 009](docs/decis
 - Mọi route API phải gọi authorization qua `PlatformServices.authorize` để quyết định được ghi audit.
 - Grant sinh từ role do Template khai báo; người thật được gắn vào role lúc chạy. Allowlist MCP server là danh mục connector (`CAI_MCP_DIRECTORY_FILE`), không nhận URL từ người dùng.
 - Sửa role/quyền trong org chỉ qua tab Role config trong `/admin/` (Spec 056, `role.manage` trên `org:<org_id>`, lưu = Template version mới, chỉ `local`/`test`/`demo`) và đang chờ Project Lead duyệt spec; gắn người vào role vẫn bằng seed people file.
+- Người không có quyền ghi Template gửi yêu cầu sửa cho admin duyệt (Spec 058, draft chờ duyệt): yêu cầu là proposal `template.change`, **xử lý như approval trong conversation** (cùng `proposals`/`decisions`, cùng `POST /approvals/{id}/decisions`), chỉ khác người duyệt là người giữ quyền ghi của thao tác; worker áp bằng quyền người duyệt. Không dựng luồng duyệt riêng. Agent gửi yêu cầu thay requester qua built-in `template_change` (Spec 058 §8): cùng đường tạo yêu cầu, quyền = requester có `template.propose` ∩ agent bind tool; grant của agent không lan sang người chạy agent.
 - Route mới phải có dòng trong `backend/tests/route_authorization.py`; thiếu thì route-coverage test fail.
 - `CAI_ENV` bắt buộc (`local`/`test`/`demo`/`production`); dev identity và config editor chỉ chạy ở `local`/`test`/`demo`; `demo` phải nằm sau access gate.
 
