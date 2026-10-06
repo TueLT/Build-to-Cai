@@ -40,7 +40,7 @@ NULLIFY = {"memory_file_revisions": ("run_id",)}
 ACTIVE_RUN_STATUSES = ("queued", "running")
 # Bảng append-only có trigger chặn DELETE (migration 0007): tắt đúng trigger đó trong transaction xóa rồi bật lại ngay;
 # DDL của PostgreSQL nằm trong transaction nên lỗi giữa chừng thì trigger cũng được hoàn tác về trạng thái bật.
-IMMUTABLE_TRIGGERS = {"run_config_snapshots": "run_config_immutable"}
+IMMUTABLE_TRIGGERS = {"run_config_snapshots": "run_config_immutable", "decisions": "decisions_append_only"}
 CHUNK = 500
 
 Rows = dict[tuple, dict]
