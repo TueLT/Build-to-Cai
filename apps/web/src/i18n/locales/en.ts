@@ -12,6 +12,9 @@ export const en: Translations = {
     replyTo: 'replying to',
     // Room round 2 (item A): only messages that @-mention an agent start a task.
     roomPlaceholder: 'Message #{{name}} — type @ to give an agent a task',
+    // The conversation is a room but the room list has not loaded yet.
+    roomPlaceholderLoading: 'Message the room — type @ to give an agent a task',
+    roomLoading: 'Loading room…',
     jumpToQuestion: 'Go to the question',
     more: 'More',
     handoffState: '{{name}} · {{state}}',
@@ -1604,6 +1607,8 @@ export const en: Translations = {
     // Spec 054 §3c: turn of a finished segment (before the user's instruction).
     segmentEndedShort: 'got new guidance',
     workDetails: 'Work details',
+    // Root run finished: say the agent answered, without claiming the outcome.
+    answered: 'Answered',
     // Feedback #13: turn ended asking a person / waiting for a person's answer; person task not yet accepted.
     askedYou: 'Asked you',
     asked: 'Asked {{name}}',

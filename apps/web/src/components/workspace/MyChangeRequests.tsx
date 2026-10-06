@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatDateTime } from '../../lib/locale';
 import { listTemplateChanges, type TemplateChangeReceipt, type TemplateChangeStatus, type TemplateChangeView } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
@@ -64,7 +65,7 @@ export function MyChangeRequests({ devUser, reloadKey }: { devUser: string; relo
               <span className="font-semibold text-sm">{change.title}</span>
               <span className={`badge ${TONE[change.status]}`}>{t(`admin.changes.status.${change.status}`)}</span>
             </div>
-            <p className="text-[var(--muted-foreground)]">{new Date(change.created_at).toLocaleString()} · {detail(t, change)}</p>
+            <p className="text-[var(--muted-foreground)]">{formatDateTime(change.created_at)} · {detail(t, change)}</p>
             {change.summary && <p><span className="font-semibold">{t('admin.changes.reasonLabel')}:</span> {change.summary}</p>}
             {change.decision?.comment && (
               <p><span className="font-semibold">{t('myRequests.adminNote')}:</span> “{change.decision.comment}”</p>

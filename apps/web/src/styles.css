@@ -199,20 +199,9 @@ a:focus-visible,
 .msg-row.msg-own > .msg-avatar { display: none; }
 .msg-row.msg-own > .msg-body { display: flex; flex-direction: column; align-items: flex-end; }
 .msg-row.msg-own > .msg-body > .msg-actions { margin: 4px -6px 0 0; }
-/* Đầu hàng gọn: tên và giờ chữ nhỏ màu nhạt nằm ngay trên khung. */
-.msg-row [data-testid="message-head"] { font-size: var(--chat-meta); line-height: 18px; margin-bottom: 2px; }
-.msg-row [data-testid="message-head"] [data-testid="message-author"] { font-weight: 500; color: var(--muted-foreground); }
-/* Khung màu quanh nội dung tin (tin người và câu trả lời của agent), không viền, bo nhỏ; tin liền nhau xếp sát.
-   Dòng tiến độ, bước gọi tool, kế hoạch không có khung. Màu pha từ token nên tự đúng ở cả sáng/tối. */
-.msg-bubble {
-  width: fit-content;
-  max-width: min(100%, var(--prose-max));
-  padding: 6px 12px;
-  border-radius: 6px;
-  background: var(--secondary);
-}
-.msg-bubble.own { background: color-mix(in srgb, var(--blue) 13%, var(--background)); }
-.msg-bubble.agent { max-width: 100%; background: color-mix(in srgb, var(--purple) 8%, var(--background)); }
+/* Nội dung tin không có khung màu (user yêu cầu 06/10 giữ màu cũ, bỏ khung nền xanh/tím của PR #108): `.msg-bubble` chỉ
+   còn là lớp bọc để tin của mình dồn phải ở bố cục hai phía. */
+.msg-bubble { min-width: 0; max-width: 100%; }
 .msg-gutter-time {
   visibility: hidden;
   font-size: var(--chat-meta);
@@ -766,7 +755,7 @@ a:focus-visible,
   font-weight: 600;
 }
 
-/* Sidebar — section header dùng chung cho "Group chats" và "Agents & conversations" */
+/* Sidebar — section header dùng chung cho "Group chats" và "Agent & cuộc trò chuyện" */
 .sidebar-section {
   display: flex;
   align-items: center;
@@ -845,7 +834,7 @@ a:focus-visible,
   font-weight: 600;
 }
 
-/* Hàng agent expand/collapse trong "Agents & conversations" */
+/* Hàng agent expand/collapse trong "Agent & cuộc trò chuyện" */
 .agent-toggle {
   gap: 8px;
 }

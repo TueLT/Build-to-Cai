@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatDateTime } from '../../lib/locale';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import { Cpu, ListChecks, MessageSquare, Plug } from 'lucide';
 import {
@@ -348,7 +349,7 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
       </div>
       {view.updated_by && view.updated_at && (
         <p className="text-xs text-[var(--muted-foreground)]">
-          {t('settings.lastUpdated', { user: view.updated_by, time: new Date(view.updated_at).toLocaleString() })}
+          {t('settings.lastUpdated', { user: view.updated_by, time: formatDateTime(view.updated_at) })}
         </p>
       )}
     </form>
@@ -397,7 +398,7 @@ function SettingsHistory({ view, history, onReuse }: {
                   <p className="text-xs text-[var(--muted-foreground)] break-words">{summary(item)}</p>
                   {item.updated_by && item.updated_at && (
                     <p className="text-xs text-[var(--muted-foreground)]">
-                      {t('settings.lastUpdated', { user: item.updated_by, time: new Date(item.updated_at).toLocaleString() })}
+                      {t('settings.lastUpdated', { user: item.updated_by, time: formatDateTime(item.updated_at) })}
                     </p>
                   )}
                 </div>
@@ -424,7 +425,7 @@ const APPROVAL_MODES: ApprovalMode[] = ['auto', 'plan_first'];
 function LayoutPreview({ layout }: { layout: ChatLayout }) {
   const { t } = useTranslation();
   const mine = layout === 'split';
-  const bubble = 'w-fit max-w-full rounded-md px-3 py-1.5 text-xs';
+  const bubble = 'w-fit max-w-full text-xs';
   return (
     <div aria-hidden="true" data-testid={`layout-preview-${layout}`} className="rounded-lg bg-[var(--background)] p-3">
     <div className={`space-y-2 ${layout === 'wide' ? '' : 'mx-auto max-w-[75%]'}`}>
@@ -433,12 +434,12 @@ function LayoutPreview({ layout }: { layout: ChatLayout }) {
           style={{ '--person-hue': '150' } as React.CSSProperties}>X</span>
         <div className="min-w-0">
           <div className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('settings.appearance.preview.other')}</div>
-          <div className={`${bubble} bg-[var(--secondary)]`}>{t('settings.appearance.preview.hello')}</div>
+          <div className={bubble}>{t('settings.appearance.preview.hello')}</div>
         </div>
       </div>
       {mine ? (
         <div className="flex flex-col items-end">
-          <div className={`${bubble} bg-[color-mix(in_srgb,var(--blue)_13%,var(--background))]`}>{t('settings.appearance.preview.reply')}</div>
+          <div className={bubble}>{t('settings.appearance.preview.reply')}</div>
         </div>
       ) : (
         <div className="flex items-start gap-2">
@@ -446,7 +447,7 @@ function LayoutPreview({ layout }: { layout: ChatLayout }) {
             style={{ '--person-hue': '260' } as React.CSSProperties}>B</span>
           <div className="min-w-0">
             <div className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('settings.appearance.preview.me')}</div>
-            <div className={`${bubble} bg-[color-mix(in_srgb,var(--blue)_13%,var(--background))]`}>{t('settings.appearance.preview.reply')}</div>
+            <div className={bubble}>{t('settings.appearance.preview.reply')}</div>
           </div>
         </div>
       )}

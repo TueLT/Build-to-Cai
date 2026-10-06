@@ -84,7 +84,7 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
   it('nút "+" mở hội thoại mới trống với agent đích mặc định là đỉnh tuyến báo cáo', async () => {
     const stub = stubApi();
     await openConversationA();
-    const section = screen.getByRole('region', { name: 'Agents & conversations' });
+    const section = screen.getByRole('region', { name: 'Agent & cuộc trò chuyện' });
     fireEvent.click(within(section).getAllByRole('button', { name: 'Cuộc trò chuyện mới' })[0]);
 
     await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));
@@ -98,7 +98,7 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
   it('mục "Hội thoại mới" dưới một agent mở hội thoại mới với đúng agent đó', async () => {
     const stub = stubApi();
     await openConversationA();
-    const section = screen.getByRole('region', { name: 'Agents & conversations' });
+    const section = screen.getByRole('region', { name: 'Agent & cuộc trò chuyện' });
     fireEvent.click(within(section).getByTitle('policy-reader'));
     const newButtons = within(section).getAllByRole('button', { name: 'Cuộc trò chuyện mới' });
     fireEvent.click(newButtons[newButtons.length - 1]);

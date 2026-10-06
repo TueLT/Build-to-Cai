@@ -13,6 +13,9 @@ export const vi = {
     replyTo: 'trả lời',
     // Phòng vòng 2 (mục A): chỉ tin @ agent mới thành việc.
     roomPlaceholder: 'Nhắn #{{name}} — gõ @ để giao việc cho agent',
+    // Hội thoại là phòng nhưng danh sách phòng chưa tải xong.
+    roomPlaceholderLoading: 'Nhắn phòng — gõ @ để giao việc cho agent',
+    roomLoading: 'Đang tải phòng…',
     jumpToQuestion: 'Tới câu hỏi',
     more: 'Thêm',
     handoffState: '{{name}} · {{state}}',
@@ -1609,6 +1612,8 @@ export const vi = {
     // Spec 054 §3c: lượt của đoạn đã kết thúc (trước chỉ dẫn của người dùng).
     segmentEndedShort: 'đã nhận chỉ dẫn mới',
     workDetails: 'Chi tiết công việc',
+    // Run gốc chạy xong: nói agent đã trả lời, không khẳng định kết quả.
+    answered: 'Đã trả lời',
     // Phản hồi #13: lượt kết thúc bằng câu hỏi người / đang chờ người trả lời; việc giao cho người chưa nhận.
     askedYou: 'Đã hỏi bạn',
     asked: 'Đã hỏi {{name}}',

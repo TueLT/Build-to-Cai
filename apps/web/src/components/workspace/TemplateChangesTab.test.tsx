@@ -64,7 +64,7 @@ describe('TemplateChangesTab', () => {
     expect(row('Mức suy nghĩ').getAllByRole('cell').map(cell => cell.textContent)).toEqual(['Theo model', 'Cao']);
     expect(row('Số lượt gọi model tối đa').getAllByRole('cell').map(cell => cell.textContent)).toEqual(['Trần chung', '8']);
     expect(row('Token tối đa (vào + ra)').getAllByRole('cell').map(cell => cell.textContent))
-      .toEqual([(400000).toLocaleString(), (200000).toLocaleString()]);
+      .toEqual(['400.000', '200.000']);
   });
 
   it('hiện yêu cầu chờ duyệt, nội dung, lý do và lỗi áp; lọc mặc định "Chờ duyệt"', async () => {

@@ -269,7 +269,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {onOpenRoom && <SidebarRooms rooms={rooms} activeConversationId={activeConversationId} onOpenRoom={onOpenRoom} />}
 
-        <section aria-label="Agents & conversations">
+        <section aria-label={t('nav.conversations')}>
           <div className="sidebar-section">
             <button
               type="button"
@@ -371,7 +371,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       </span>
                     </button>
                     {count > 0 && (
-                      <span className="pointer-events-none absolute right-1 top-1 rounded-full bg-[var(--secondary)] px-1 text-[9px] leading-4 text-[var(--muted-foreground)]">
+                      <span className="pointer-events-none absolute right-1 top-1 rounded-full bg-[var(--secondary)] px-1 text-xs leading-4 text-[var(--muted-foreground)]">
                         {count}
                       </span>
                     )}
@@ -431,7 +431,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span className="avatar tiny purple">{agent.name.slice(0, 1)}</span>
                   )}
                   <span className="min-w-0 flex-1 truncate text-left">{agent.name}</span>
-                  {agentConversations.length > 0 && <span className="agent-count text-[10px] text-[var(--muted-foreground)]">{agentConversations.length}</span>}
+                  {agentConversations.length > 0 && <span className="agent-count text-xs text-[var(--muted-foreground)]">{agentConversations.length}</span>}
                 </button>
                 {agent.isAgent && (
                   // Nút ghim hiện đè mép phải khi rê chuột (không lồng button trong button); nền trùng nền dòng khi hover.

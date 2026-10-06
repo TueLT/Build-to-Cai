@@ -1,4 +1,5 @@
 import React, { useId, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ChevronDown, Check } from 'lucide';
 import { MorphIcon } from './MorphIcon';
 import { usePopoverList } from './usePopoverList';
@@ -39,7 +40,7 @@ export function Dropdown<T extends string = string>({
   options,
   value,
   onChange,
-  placeholder = 'Select an option…',
+  placeholder,
   disabled = false,
   size = 'md',
   align = 'left',
@@ -52,6 +53,8 @@ export function Dropdown<T extends string = string>({
   'aria-label': ariaLabel,
   renderTrigger,
 }: DropdownProps<T>) {
+  const { t } = useTranslation();
+  const placeholderText = placeholder ?? t('common.selectPlaceholder');
   const reactId = useId();
   const dropdownId = customId || `cai-dropdown-${reactId}`;
   const listboxId = `${dropdownId}-listbox`;
@@ -110,7 +113,7 @@ export function Dropdown<T extends string = string>({
           aria-haspopup="listbox"
           aria-expanded={isOpen}
           aria-controls={listboxId}
-          aria-label={ariaLabel || (typeof selectedOption?.label === 'string' ? selectedOption.label : placeholder)}
+          aria-label={ariaLabel || (typeof selectedOption?.label === 'string' ? selectedOption.label : placeholderText)}
           className={`flex items-center justify-between rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--connector)] transition-colors focus:outline-none focus:ring-1 focus:ring-[var(--ring)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${sizeClasses} ${
             width === 'full' ? 'w-full' : ''
           }`}
@@ -122,7 +125,7 @@ export function Dropdown<T extends string = string>({
               </span>
             )}
             <span className={`truncate font-medium ${!selectedOption ? 'text-[var(--muted-foreground)]' : ''}`}>
-              {selectedOption ? selectedOption.label : placeholder}
+              {selectedOption ? selectedOption.label : placeholderText}
             </span>
           </div>
 

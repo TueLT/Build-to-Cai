@@ -20,7 +20,9 @@ import { AgentAvatarBox } from './MessageRow';
 
 export { descendantRuns } from './runTree';
 
-type Tone = 'working' | 'done' | 'waiting' | 'failed' | 'idle' | 'pending';
+/** `answered`: run gốc đã chạy xong — chỉ nói agent đã trả lời, không khẳng định kết quả (câu trả lời có thể là "chưa
+ * xác định được"); ✓ xanh (`done`) dành cho việc đã được người xác nhận xong. */
+type Tone = 'working' | 'done' | 'answered' | 'waiting' | 'failed' | 'idle' | 'pending';
 
 function StatusIcon({ tone }: { tone: Tone }) {
   const box = 'h-3.5 w-3.5';
@@ -47,10 +49,12 @@ function StatusIcon({ tone }: { tone: Tone }) {
   return <span aria-hidden="true" className={`${box} block flex-none rounded-full border border-[var(--border)]`} />;
 }
 
-/** Dấu đầu dòng lượt kiểu Claude Code: vòng quay khi agent đang làm, đồng hồ khi chờ người, ✓ xong, ✕ lỗi, ○ đoạn trước.
+/** Dấu đầu dòng lượt kiểu Claude Code: vòng quay khi agent đang làm, đồng hồ khi chờ người, ✓ mờ đã trả lời, ✕ lỗi, ○ đoạn
+ * trước.
  * Trang trí: trạng thái luôn có bằng chữ trong dòng. */
 const GLYPH: Record<Exclude<Tone, 'working' | 'waiting'>, { char: string; className: string }> = {
   done: { char: '✓', className: 'text-[var(--green)]' },
+  answered: { char: '✓', className: 'text-[var(--muted-foreground)]' },
   failed: { char: '✕', className: 'text-[var(--red)]' },
   idle: { char: '○', className: 'text-[var(--muted-foreground)]' },
   pending: { char: '○', className: 'text-[var(--muted-foreground)]' },
@@ -222,8 +226,8 @@ export function ActivityBlock({
   } else if (rootRun.status === 'succeeded') {
     // Mục B: lượt trò chuyện xong → chỉ còn tin của agent.
     if (plain && !expanded) return null;
-    tone = 'done';
-    body = summary ? t('activity.workDetails') : join(t('room.done'), duration);
+    tone = 'answered';
+    body = summary ? t('activity.workDetails') : join(t('activity.answered'), duration);
     if (summary) title = join(summary, duration);
   } else if (rootRun.status === 'failed' || rootRun.status === 'cancelled') {
     tone = 'failed';

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatDateTime } from '../../lib/locale';
 import {
   ApiError,
   createAdminRole,
@@ -86,7 +87,7 @@ function sinceOf(range: Range): string | undefined {
 }
 
 function formatTime(value: string | null | undefined): string {
-  return value ? new Date(value).toLocaleString() : '—';
+  return value ? formatDateTime(value) : '—';
 }
 
 const TH = 'text-left font-semibold text-[11px] uppercase tracking-wider text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
@@ -166,7 +167,7 @@ function OverviewTab({ devUser }: AdminViewProps) {
   const group = (title: string, hint: string, stats: [string, number, string][]) => (
     <section aria-label={title} className="space-y-2">
       <div>
-        <h3 className="text-sm font-semibold">{title}</h3>
+        <h2 className="text-sm font-semibold">{title}</h2>
         <p className="text-xs text-[var(--muted-foreground)]">{hint}</p>
       </div>
       <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
@@ -230,7 +231,7 @@ function RunsTab({ devUser }: AdminViewProps) {
         <RangeFilter value={range} onChange={setRange} />
       </div>
       <section className="space-y-2" aria-label={t('admin.runs.title')}>
-        <h3 className="text-sm font-semibold">{t('admin.runs.title')}</h3>
+        <h2 className="text-sm font-semibold">{t('admin.runs.title')}</h2>
         <ListState loading={runs.loading} error={runs.error} onRetry={runs.reload} />
         {!runs.loading && !runs.error && (
           <Table label={t('admin.runs.title')} empty={runs.items.length === 0} headers={[
@@ -263,7 +264,7 @@ function RunsTab({ devUser }: AdminViewProps) {
       </section>
       <section className="space-y-2" aria-label={t('admin.queue.title')}>
         <div className="flex flex-wrap items-center gap-2.5">
-          <h3 className="text-sm font-semibold">{t('admin.queue.title')}</h3>
+          <h2 className="text-sm font-semibold">{t('admin.queue.title')}</h2>
           <Dropdown options={requestOptions} value={requestStatus} onChange={setRequestStatus} showCheckmark aria-label={t('admin.queue.statusFilter')} />
         </div>
         <ListState loading={requests.loading} error={requests.error} onRetry={requests.reload} />
@@ -366,7 +367,7 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
     <div className="space-y-5">
       <p className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.checkedNote')}</p>
       <section className="space-y-2" aria-label={t('admin.connectors.servers')}>
-        <h3 className="text-sm font-semibold">{t('admin.connectors.servers')}</h3>
+        <h2 className="text-sm font-semibold">{t('admin.connectors.servers')}</h2>
         {servers.length === 0 ? <p className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.noServers')}</p> : (
           <Table label={t('admin.connectors.servers')} empty={false} headers={[c('origin'), c('serverRef'), c('allowlisted'), c('reachability'),
             c('error'), c('latency'), c('checkedAt')]}>
@@ -385,7 +386,7 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
         )}
       </section>
       <section className="space-y-2" aria-label={t('admin.connectors.tools')}>
-        <h3 className="text-sm font-semibold">{t('admin.connectors.tools')}</h3>
+        <h2 className="text-sm font-semibold">{t('admin.connectors.tools')}</h2>
         {tools.length === 0 ? <p className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.noTools')}</p> : (
           <Table label={t('admin.connectors.tools')} empty={false} headers={[c('tool'), c('tier'), c('remoteTool'), c('digest'), c('drift'), c('agents'), c('limits')]}>
             {tools.map((tool) => (
@@ -412,7 +413,7 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
         )}
       </section>
       <section className="space-y-2" aria-label={t('admin.connectors.calls')}>
-        <h3 className="text-sm font-semibold">{t('admin.connectors.calls')}</h3>
+        <h2 className="text-sm font-semibold">{t('admin.connectors.calls')}</h2>
         {calls.length === 0 ? <p className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.noCalls')}</p> : (
           <Table label={t('admin.connectors.calls')} empty={false} headers={[c('time'), c('requester'), c('agent'), c('tool'), c('result'), c('duration')]}>
             {calls.map((call) => (
@@ -539,7 +540,7 @@ function TemplateTab({ devUser }: AdminViewProps) {
   return (
     <div className="space-y-5">
       <section className="space-y-2" aria-label={t('admin.template.versions')}>
-        <h3 className="text-sm font-semibold">{t('admin.template.versions')}</h3>
+        <h2 className="text-sm font-semibold">{t('admin.template.versions')}</h2>
         <ListState loading={versions.loading} error={versions.error} onRetry={versions.reload} />
         {!versions.loading && !versions.error && (
           <Table label={t('admin.template.versions')} empty={versions.items.length === 0} headers={[c('version'), c('digest'), c('createdBy'), c('createdAt')]}>
@@ -557,7 +558,7 @@ function TemplateTab({ devUser }: AdminViewProps) {
       </section>
       {fromVersion !== null && toVersion !== null && (
         <section className="space-y-2" aria-label={t('admin.template.diff')}>
-          <h3 className="text-sm font-semibold">{t('admin.template.diff')}</h3>
+          <h2 className="text-sm font-semibold">{t('admin.template.diff')}</h2>
           <div className="flex flex-wrap items-center gap-2.5">
             <Dropdown<string> options={options} value={String(fromVersion)} onChange={(value) => setFrom(Number(value))} showCheckmark aria-label={t('admin.template.from')} />
             <span aria-hidden="true">→</span>

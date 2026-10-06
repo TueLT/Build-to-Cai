@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { formatTime } from '../../lib/locale';
 import type { RunView } from '../../api/client';
 
 /** Spec 051: run đang chờ provider model (lỗi tạm thời hết retry trong lượt). Không phải chờ người: không vào "Cần xử lý",
@@ -26,7 +27,7 @@ export function ProviderDownStatus({ run, className = '', label = true }: {
       {valid && (
         <time dateTime={run.resume_after ?? undefined} data-testid="provider-retry-at"
           className="truncate text-[var(--muted-foreground)]">
-          {t('activity.providerRetryAt', { time: at.toLocaleTimeString() })}
+          {t('activity.providerRetryAt', { time: formatTime(at) })}
         </time>
       )}
     </span>

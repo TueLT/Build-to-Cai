@@ -727,7 +727,6 @@ function WorkspaceApp({
                     replyPending={Boolean(chat.pendingWait)}
                     conversation={conversation}
                     targetAgentId={targetAgentId}
-                    onChangeTargetAgent={setTargetAgentId}
                     history={history}
                     outbox={outbox}
                     requests={requests}

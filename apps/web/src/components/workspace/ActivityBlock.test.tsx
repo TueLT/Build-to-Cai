@@ -171,7 +171,7 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
     await waitFor(() => expect(screen.getByTestId('activity-summary')).toHaveAttribute('title',
       'Đã giao 1 việc cho Phân tích mẫu · tra 1 tài liệu · đọc dữ liệu 2 lần · chạy phép tính 1 lần · 4 phút'));
     expect(screen.getByTestId('activity-title')).toHaveTextContent(/^Chi tiết công việc$/);
-    expect(screen.getByTestId('activity-summary')).toHaveAttribute('data-tone', 'done');
+    expect(screen.getByTestId('activity-summary')).toHaveAttribute('data-tone', 'answered');
     // Không bao giờ nói số bước hay giới hạn bước.
     expect(screen.getByTestId('activity-title')).not.toHaveTextContent(/bước/);
   });

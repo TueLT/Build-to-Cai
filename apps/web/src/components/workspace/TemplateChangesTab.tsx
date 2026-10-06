@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { uiLocale } from '../../lib/locale';
 import {
   ApiError,
   listTemplateChanges,
@@ -18,7 +19,7 @@ const STATUS_TONE: Record<TemplateChangeStatus, string> = {
 };
 
 function formatTime(value: string | null | undefined): string {
-  return value ? new Date(value).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '—';
+  return value ? new Date(value).toLocaleString(uiLocale(), { dateStyle: 'short', timeStyle: 'short' }) : '—';
 }
 
 /** Giá trị một trường cấu hình agent cho người đọc: null nghĩa là "theo model" (mức suy nghĩ) hoặc "trần chung" (budget). */
@@ -29,7 +30,7 @@ function formatValue(t: (key: string, options?: Record<string, unknown>) => stri
     return '—';
   }
   if (field === 'reasoning_effort') return t(`agents.reasoningEfforts.${String(value)}`);
-  if (typeof value === 'number') return value.toLocaleString();
+  if (typeof value === 'number') return value.toLocaleString(uiLocale());
   if (Array.isArray(value)) return value.length ? value.map(String).join(', ') : '—';
   const text = typeof value === 'string' ? value : JSON.stringify(value);
   return text.length > 160 ? `${text.slice(0, 160)}…` : text;

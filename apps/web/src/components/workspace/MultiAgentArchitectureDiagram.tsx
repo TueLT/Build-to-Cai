@@ -865,7 +865,7 @@ function RegistryDiagram({ agents, selectedAgentId, onSelectAgent, className }: 
       className={`relative w-full overflow-hidden rounded-2xl border border-[var(--border)] select-none flex flex-col items-center justify-center p-3 sm:p-5 bg-[var(--card)] ${className}`}
     >
       <div className="relative z-10 w-full flex flex-wrap items-center gap-2 pb-3 mb-2 border-b border-[var(--border)] px-1">
-        <span className="flex flex-wrap items-center gap-3 text-[10px] text-[var(--muted-foreground)]">
+        <span className="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)]">
           {(Object.keys(AGENT_STATUS_VIEW) as DiagramAgentStatus[]).map((status) => (
             <span key={status} className="flex items-center gap-1">
               <span className="h-2 w-2 rounded-full" style={{ background: AGENT_STATUS_VIEW[status].dot }} />
