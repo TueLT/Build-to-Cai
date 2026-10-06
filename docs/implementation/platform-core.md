@@ -964,6 +964,13 @@ MCP server fleet cũ (`tools/mcp_fleet`, 9 tool chỉ số, đồng bộ Drive) 
   (mỗi ngày một chuỗi ngẫu nhiên riêng, tập con đúng của bộ đủ), không còn cache slice. Bộ đủ có 92 ngày tương lai, setup
   chạy `verify_fleet_sqlite.py` trước khi nạp (kết quả ở `sim.dataset_info.sqlite_verify`; `--drop-sqlite` xóa SQLite sau
   khi nạp) — bản sửa đổi Spec 035.
+- `npm run fleet:db:shift-to-today -- [--to YYYY-MM-DD] [--dry-run] [--yes]` (`shift_dates.py`): dời mọi cột
+  date/timestamp của `raw`/`derived`/`planning` và cột tình huống của `sim` (`data_end`, `frozen_at`, `anchor_sim`,
+  `first_day`/`last_day`) N ngày nguyên trong một transaction để ngày tình huống MVP = ngày đích (mặc định hôm nay);
+  ngày tình huống ở `sim.dataset_shift`; `--to 2026-09-29` trả về dữ liệu gốc. Mỗi bảng bỏ index/khóa chính → UPDATE →
+  dựng lại (khóa ACCESS EXCLUSIVE, `--lock-timeout`), sau đó `VACUUM (ANALYZE)`. Ghi bản dời của 3 CSV danh mục có ngày
+  vào `.local/fleet_db/reference-shifted/` để tải đè lên Sheet. `fleet:db:verify` tính digest trên dữ liệu dời ngược.
+  Chi tiết: README của `tools/fleet_db`.
 - Số đo bộ đủ: Spec 035 §Kiểm chứng.
 
 ### Đồng hồ mô phỏng (`010_platform_clock.sql`, `clock.py`)

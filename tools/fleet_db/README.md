@@ -44,7 +44,8 @@ npm run fleet:db:verify       # kiểm tra SQLite của team AI + smoke test 002
 Biến môi trường (đều có mặc định cho máy dev, ADR 007): `CAI_FLEET_DB_ADMIN_URL` (kết nối quản trị, mặc định cluster
 docker local, database `postgres`), `CAI_FLEET_DB_NAME` (mặc định `fleet_mock`), `CAI_FLEET_DB_CREDENTIALS_FILE` (mặc
 định `.local/fleet_db/credentials.env`), `CAI_FLEET_DB_REFERENCE_DIR` (mặc định `.local/fleet_db/reference`),
-`CAI_FLEET_DB_SQLITE_FILE` (mặc định `.local/fleet_db/green_sm_fleet_mock.sqlite`). Lệnh
+`CAI_FLEET_DB_SQLITE_FILE` (mặc định `.local/fleet_db/green_sm_fleet_mock.sqlite`),
+`CAI_FLEET_DB_REFERENCE_SHIFTED_DIR` (CSV danh mục bản dời, mặc định `.local/fleet_db/reference-shifted`). Lệnh
 `fleet:db:*` đọc biến từ shell, không đọc `.env`.
 
 ## Đồng hồ mô phỏng
@@ -63,6 +64,43 @@ npm run fleet:clock -- --real                          # theo giờ thật (mặ
 - Routine A05 (06:05/14:05/22:05, sau snapshot 06:00/14:00/22:00) theo giờ thật; khi tua nhanh, kích A05 bằng tay
   (trang Routine hoặc `npm run fleet:db:observe -- --trigger canh-bao-dau-ca-sang`).
 - CLI đăng nhập bằng `fleet_login_test` (role `fleet_test`, role duy nhất được sửa đồng hồ).
+
+## Dời ngày cho demo (tình huống MVP vào ngày demo)
+
+```bash
+npm run fleet:db:shift-to-today -- --dry-run           # in N, cột sẽ dời, file CSV sẽ ghi; không đổi gì
+npm run fleet:db:shift-to-today -- --yes               # ngày tình huống = hôm nay (giờ VN)
+npm run fleet:db:shift-to-today -- --to 2026-10-12 --yes
+npm run fleet:db:shift-to-today -- --to 2026-09-29 --yes   # về đúng dữ liệu gốc của bộ sinh
+```
+
+- [`shift_dates.py`](shift_dates.py) dời **N ngày nguyên** (N = ngày đích − ngày tình huống hiện tại) trong một
+  transaction. Ngày tình huống lưu ở `sim.dataset_shift` (`scenario_day`, `shifted_days` so với bộ sinh, `shifted_at`;
+  script tạo bảng khi chưa có; chưa có = 29/09/2026). Chạy lại cùng ngày → không đổi DB. Chạy mỗi ngày demo.
+- Cột dời (tìm từ pg_catalog): mọi cột `date`/`timestamp`/`timestamptz` của bảng trong `raw`, `derived`, `planning`
+  (`ts`, `available_at`, `ngay`, `ts_*`, `as_of`, `due_at`, `latest_start`…) và cột tình huống của `sim`:
+  `clock_control.data_end`, `frozen_at`, `anchor_sim` (đồng hồ frozen/accelerated vẫn ở cùng khoảnh khắc của tình huống,
+  ví dụ 06:10 ngày tình huống), `dataset_info.first_day/last_day`. Giữ nguyên: `clock_control.anchor_wall` (giờ thật),
+  `updated_at`, `dataset_info.loaded_at` (sổ sách), `dataset_info.sqlite_verify` (kết quả kiểm tra SQLite gốc, có ngày
+  gốc như `background_days`), `dataset_info.digest`. Chế độ đồng hồ không đổi. Không có cột text/JSON nào của dữ liệu chứa
+  ngày (đã quét slice); không có thứ trong tuần lưu trong DB; không có materialized view, partition hay trigger (script
+  tự phát hiện: matview → REFRESH, trigger → từ chối).
+- Mỗi bảng dữ liệu: bỏ index/khóa chính (khóa có cột thời gian, dời cả bảng sẽ đụng khóa của dòng chưa dời) → UPDATE →
+  dựng lại đúng định nghĩa cũ → sau commit `VACUUM (ANALYZE)`. Cần khóa ACCESS EXCLUSIVE suốt transaction: lời gọi tool
+  fleet-db trong lúc dời phải chờ (slice 24 ngày: ~4 s; bộ đủ ước tính 1–1,5 phút, chưa đo; quá `statement_timeout` 25 giây của MCP
+  server → lời gọi tool lúc đó lỗi; **không dời khi đang demo**). Phiên khác giữ khóa quá `--lock-timeout` (mặc định
+  10 s) → hủy, không đổi gì, in pid/app/trạng thái các phiên đó; script không ngắt kết nối của ai. UPDATE toàn bảng làm
+  bảng phình khoảng gấp đôi lần dời đầu (VACUUM cho dùng lại chỗ ở lần sau): cần ~1 GB trống với bộ đủ.
+- `fleet:db:verify` trên DB đã dời: in số ngày đã dời, tính số dòng/digest trên dữ liệu **dời ngược** về ngày gốc nên vẫn
+  so được với lúc nạp và `expected_dataset.json`.
+- CSV danh mục: script ghi bản dời (tổng số ngày so với bộ sinh) của CSV trong `CAI_FLEET_DB_REFERENCE_DIR` vào
+  `CAI_FLEET_DB_REFERENCE_SHIFTED_DIR` (mặc định `.local/fleet_db/reference-shifted/`, cùng tên file): mọi ô dạng
+  `YYYY-MM-DD[ HH:MM:SS]` dời N ngày, `thu` của lịch tính lại (1 = thứ Hai … 7 = Chủ nhật, như bộ sinh), `loai_ngay`
+  giữ giá trị sinh ra (nhu cầu của bộ sinh tính theo loại ngày gốc). Ba file có ngày: `raw__calendar.csv` (`ngay`, `thu`),
+  `raw__ho_so_phap_ly.csv` (`available_at`, `han_*`), `raw__vehicle_master.csv` (`ngay_khai_thac`; `nam_sx` giữ nguyên).
+  Mười file còn lại không có ngày. Script in đường dẫn từng file: **tải đè lên Google Sheet cùng tên trên Drive** (thao tác
+  tay; script không ghi Drive). Doc quy định/kế hoạch trên Drive vẫn ghi ví dụ ngày 29/09/2026, không dời. Template GSM
+  giữ quy tắc "hôm nay = sim_now" và ví dụ 29/09.
 
 ## Nhật ký gọi tool và tracing
 
@@ -102,6 +140,7 @@ Không role tool nào có quyền trên bảng nguồn; view không bật `secur
 | `schema/002_smoke_test.sql` | platform | smoke test (transaction, ROLLBACK) |
 | `load_postgres.py` | platform | setup/verify/reset; nạp SQLite → PostgreSQL **theo tên cột**, lệch bảng/cột → dừng và liệt kê |
 | `clock.py` | platform | CLI đồng hồ |
+| `shift_dates.py` | platform | `npm run fleet:db:shift-to-today`: dời ngày tình huống + CSV danh mục bản dời |
 | `observe.py` | platform | `npm run fleet:db:observe`: gửi câu hỏi/kích routine qua API, ghi trace vào `.local/observations/` (nhật ký gọi tool: xem dưới) |
 | `dictionary/*.md` | platform (nháp cho team AI) | từ điển dữ liệu theo miền |
 | `expected_dataset.json` | sinh bởi verify | số dòng + checksum bộ đủ |
