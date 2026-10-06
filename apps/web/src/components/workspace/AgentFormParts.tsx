@@ -7,11 +7,12 @@ import { MultiSelect } from '../common/MultiSelect';
 
 /** Phần dùng chung giữa form sửa agent (AgentsView) và form tạo agent (AgentCreateForm). */
 
-// Cỡ chữ theo thang chung của app (styles.css: --text-sm 12px cho control, nhãn 12px/500, tiêu đề mục 14px/600),
-// không dùng text-sm/text-base mặc định của Tailwind (14px/16px) vốn to hơn các màn khác.
+// Cỡ chữ theo thang chung của app (styles.css: --text-sm 12px cho control, nhãn 12px/500); tiêu đề mục 16px/600 để tách
+// rõ với nhãn trường (review UI/UX 06/10 mục 6: h2/nhãn/nội dung cùng cỡ thì form phẳng).
+// Control và nhãn không dùng text-sm mặc định của Tailwind (14px) vốn to hơn các màn khác.
 export const inputClass = 'w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-2 text-xs font-normal text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--blue)]';
 export const sectionClass = 'space-y-4';
-export const sectionHeadingClass = 'text-sm font-semibold';
+export const sectionHeadingClass = 'text-base font-semibold';
 /** Nhãn + control của một trường form (label bọc input, hoặc div bọc Dropdown). */
 export const fieldClass = 'block space-y-1 text-xs font-medium';
 

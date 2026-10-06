@@ -48,7 +48,7 @@ export function MessageSources({ sources, devUser, hiddenIds = [], collapsed = t
   if (!visible.length) return null;
   return <div className="space-y-2 text-xs" role="group" aria-label={t('sources.region')}>
     {collapsed && <button type="button" data-testid="sources-chip" aria-expanded={open} onClick={() => setOpen((value) => !value)}
-      className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--muted-foreground)] transition hover:bg-[var(--secondary)] hover:text-[var(--foreground)]">
+      className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2 py-0.5 text-xs text-[var(--muted-foreground)] transition hover:bg-[var(--secondary)] hover:text-[var(--foreground)]">
       <MorphIcon icon={Link} size={11} />
       <span>{t('sources.count', { count: visible.length })}</span>
       <MorphIcon icon={ChevronDown} size={11} className={`transition-transform ${open ? '' : '-rotate-90'}`} />

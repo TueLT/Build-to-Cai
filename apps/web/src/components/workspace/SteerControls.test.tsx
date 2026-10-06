@@ -43,7 +43,7 @@ type Props = React.ComponentProps<typeof ConversationView>;
 function view(overrides: Partial<Props>) {
   const props: Props = {
     conversation: { conversation_id: 'conv-1', target_agent_id: LEAD, created_at: '2026-10-04T00:00:00Z', title: null, version: 1 },
-    targetAgentId: LEAD, onChangeTargetAgent: vi.fn(), history: [], outbox: [], requests: [], runs: {},
+    targetAgentId: LEAD, history: [], outbox: [], requests: [], runs: {},
     sending: false, replyPending: false, error: null, polling: false, pollExhausted: false,
     onResumePolling: vi.fn(), onSendMessage: vi.fn(), onOpenApproval: vi.fn(), onReply: vi.fn(),
     currentPersona: DEV_PERSONAS[MANAGER], agentOptions: AGENTS, ...overrides,
@@ -121,7 +121,7 @@ describe('Spec 055 §4: Điều hướng và Dừng', () => {
       onSteerRun: vi.fn(), onStopRun: vi.fn() });
     expect(within(row('run-2')).getByRole('status')).toHaveTextContent('Đang dừng…');
     expect(within(row('run-2')).queryByRole('button', { name: 'Điều hướng' })).toBeNull();
-    rerender(<WithDirectory><ConversationView conversation={null} targetAgentId={LEAD} onChangeTargetAgent={vi.fn()}
+    rerender(<WithDirectory><ConversationView conversation={null} targetAgentId={LEAD}
       history={TREE.history} outbox={[]} requests={[{ ...REQUEST, requester_id: OTHER }]} runs={TREE.runs} sending={false}
       replyPending={false} error={null} polling={false} pollExhausted={false} onResumePolling={vi.fn()}
       onSendMessage={vi.fn()} onOpenApproval={vi.fn()} onReply={vi.fn()} currentPersona={DEV_PERSONAS[MANAGER]}

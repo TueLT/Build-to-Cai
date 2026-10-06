@@ -128,7 +128,7 @@ function run(overrides: Partial<RunView>): RunView {
 function conversationProps(overrides: Partial<React.ComponentProps<typeof ConversationView>>) {
   return {
     conversation: { conversation_id: 'conv-1', target_agent_id: AGENT, created_at: '2026-09-25T00:00:00Z', version: 1 },
-    targetAgentId: AGENT, onChangeTargetAgent: vi.fn(), history: [], outbox: [], requests: [], runs: {},
+    targetAgentId: AGENT, history: [], outbox: [], requests: [], runs: {},
     sending: false, replyPending: false, error: null, polling: false, pollExhausted: false,
     onResumePolling: vi.fn(), onSendMessage: vi.fn(), onOpenApproval: vi.fn(), onReply: vi.fn(),
     currentPersona: { ...DEV_PERSONAS[MANAGER], full: 'Sample manager' }, ...overrides,

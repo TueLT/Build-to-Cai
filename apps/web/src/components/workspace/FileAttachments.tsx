@@ -67,9 +67,9 @@ export function ComposerAttachmentChips({
               </div>
             )}
             {item.status === 'ready' && (
-              <div className="text-[10px] text-[var(--muted-foreground)]">{formatBytes(item.size)}</div>
+              <div className="text-xs text-[var(--muted-foreground)]">{formatBytes(item.size)}</div>
             )}
-            {item.status === 'error' && <div role="alert" className="text-[10px]">{errorText(item.error, item.name)}</div>}
+            {item.status === 'error' && <div role="alert" className="text-xs">{errorText(item.error, item.name)}</div>}
           </div>
           <button type="button" className="flex-none rounded p-0.5 hover:bg-[var(--secondary)]"
             aria-label={t('files.remove', { name: item.name })} onClick={() => onRemove(item.localId)}>
@@ -113,7 +113,7 @@ function ImageThumbnail({ attachment, devUser }: { attachment: MessageAttachment
   }, [attachment.file_id, devUser]);
   if (!url) {
     return (
-      <span className="flex h-20 w-28 items-center justify-center rounded-lg border border-[var(--border)] text-[10px] text-[var(--muted-foreground)]">
+      <span className="flex h-20 w-28 items-center justify-center rounded-lg border border-[var(--border)] text-xs text-[var(--muted-foreground)]">
         {failed ? t('files.previewFailed') : attachment.name}
       </span>
     );
@@ -157,13 +157,13 @@ export function MessageAttachments({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs text-[var(--foreground)] hover:border-[var(--blue)]">
                 <MorphIcon icon={kindIcon(item.kind)} size={14} className="text-[var(--blue)]" />
                 <span className="max-w-[14rem] truncate">{item.name}</span>
-                <span className="text-[10px] text-[var(--muted-foreground)]">{formatBytes(item.size_bytes)}</span>
+                <span className="text-xs text-[var(--muted-foreground)]">{formatBytes(item.size_bytes)}</span>
               </button>
             )}
           </li>
         ))}
       </ul>
-      {error && <span role="alert" className="text-[11px] text-[var(--red)]">{error}</span>}
+      {error && <span role="alert" className="text-xs text-[var(--red)]">{error}</span>}
     </div>
   );
 }
@@ -228,12 +228,12 @@ export function ConversationFilesPanel({
               <MorphIcon icon={kindIcon(file.kind)} size={14} className="flex-none text-[var(--blue)]" />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium text-[var(--foreground)]" title={file.name}>{file.name}</div>
-                <div className="text-[10px] text-[var(--muted-foreground)]">
+                <div className="text-xs text-[var(--muted-foreground)]">
                   {formatBytes(file.size_bytes)}
                   {file.table_meta ? ` · ${t('files.shape', { rows: file.table_meta.row_count, columns: file.table_meta.column_count })}` : ''}
                 </div>
               </div>
-              <button type="button" className="btn ghost !h-6 text-[11px]" disabled={attached}
+              <button type="button" className="btn ghost !h-6 text-xs" disabled={attached}
                 onClick={() => onAttach(file)} aria-label={t('files.reattach', { name: file.name })}>
                 {attached ? t('files.attached') : t('files.attachAgain')}
               </button>

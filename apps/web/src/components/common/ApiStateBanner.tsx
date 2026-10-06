@@ -18,7 +18,7 @@ export const ApiErrorBanner: React.FC<{ error: ApiError; onRetry?: () => void }>
   >
     <div className="flex-1 space-y-1">
       <strong className="block font-semibold text-[var(--red)]">{describeApiError(error)}</strong>
-      <p className="text-[11px] text-[var(--muted-foreground)]">
+      <p className="text-xs text-[var(--muted-foreground)]">
         HTTP {error.status} · code <span className="mono">{error.code}</span>
         {error.correlationId ? (
           <>
@@ -28,7 +28,7 @@ export const ApiErrorBanner: React.FC<{ error: ApiError; onRetry?: () => void }>
         ) : null}
       </p>
       {error.message && error.message !== describeApiError(error) && (
-        <p className="text-[11px] text-[var(--muted-foreground)]">{error.message}</p>
+        <p className="text-xs text-[var(--muted-foreground)]">{error.message}</p>
       )}
     </div>
     {onRetry && (

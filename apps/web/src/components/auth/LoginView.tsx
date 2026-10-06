@@ -81,7 +81,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
       label: persona.full,
       sublabel: `${persona.org} · ${persona.id}`,
       icon: (
-        <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[var(--blue-soft)] text-[10px] font-semibold text-[var(--blue)]">
+        <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[var(--blue-soft)] text-xs font-semibold text-[var(--blue)]">
           {persona.initials}
         </span>
       ),

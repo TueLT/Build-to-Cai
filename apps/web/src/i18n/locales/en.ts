@@ -12,6 +12,9 @@ export const en: Translations = {
     replyTo: 'replying to',
     // Room round 2 (item A): only messages that @-mention an agent start a task.
     roomPlaceholder: 'Message #{{name}} — type @ to give an agent a task',
+    // The conversation is a room but the room list has not loaded yet.
+    roomPlaceholderLoading: 'Message the room — type @ to give an agent a task',
+    roomLoading: 'Loading room…',
     jumpToQuestion: 'Go to the question',
     more: 'More',
     handoffState: '{{name}} · {{state}}',
@@ -820,7 +823,7 @@ export const en: Translations = {
         'connector.enable': 'Enable connector', 'connector.disable': 'Disable connector',
       },
       requestedBy: 'Requested by',
-      viaAgent: 'via agent {{agent}} in a conversation',
+      viaAgent: 'agent {{agent}} in a conversation',
       baseVersion: 'on template v{{version}}',
       reasonLabel: 'Reason',
       body: 'Requested change',
@@ -919,7 +922,7 @@ export const en: Translations = {
           description: 'Your messages sit on the right and everyone else\'s on the left, so you can tell "me" from "others" at a glance. Like Messenger.',
         },
       },
-      preview: { me: 'You', other: 'Workshop lead', hello: 'Vehicle TX0042 is repaired.', reply: 'Thanks, I will pick it up at 15:00.' },
+      preview: { me: 'You', other: 'Summary agent', hello: 'The weekly report is ready.', reply: 'Thanks, I will review it at 15:00.' },
       saved: 'Saved.',
     },
     approval: {
@@ -1323,7 +1326,7 @@ export const en: Translations = {
       commentOptional: '(optional)',
       commentRequiredError: 'Requesting changes requires a comment.',
       reloadLatest: 'Reload the latest approval request',
-      received: 'Decision <mono>{{choice}}</mono> recorded for revision r{{revision}} · processing status: <mono>{{status}}</mono>.',
+      received: 'Decision <b>{{choice}}</b> recorded for revision r{{revision}}.',
       receivedNote: 'A recorded decision does not mean the effect has finished; the handoff status is shown separately below.',
       handoffTitle: 'Handoff status',
       reason: 'Reason: {{reason}}',
@@ -1606,6 +1609,8 @@ export const en: Translations = {
     // Spec 054 §3c: turn of a finished segment (before the user's instruction).
     segmentEndedShort: 'got new guidance',
     workDetails: 'Work details',
+    // Root run finished: say the agent answered, without claiming the outcome.
+    answered: 'Answered',
     // Feedback #13: turn ended asking a person / waiting for a person's answer; person task not yet accepted.
     askedYou: 'Asked you',
     asked: 'Asked {{name}}',
@@ -1918,6 +1923,8 @@ export const en: Translations = {
   },
   taskPanel: {
     region: 'Agent task',
+    // Scrolling area inside the panel: named differently from the panel so screen readers do not hear two identical regions.
+    log: 'Task activity',
     // Feedback #2: the title is the agent doing the work.
     title: 'Thread · {{name}}',
     steerTag: 'steering',

@@ -58,13 +58,13 @@ describe('TemplateChangesTab', () => {
       ] });
     stubFetch((url) => url.includes('/api/v1/template-changes') ? jsonResponse({ can_propose: false, items: [agentChange] }) : undefined);
     render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
-    const card = await screen.findByRole('article', { name: 'Sửa cấu hình agent stock-analyst' });
+    const card = await screen.findByRole('article', { name: 'Sửa cấu hình agent Phân tích mẫu' });
     const table = within(card).getByRole('table', { name: 'Các trường thay đổi' });
     const row = (name: string) => within(within(table).getByRole('rowheader', { name }).closest('tr') as HTMLElement);
     expect(row('Mức suy nghĩ').getAllByRole('cell').map(cell => cell.textContent)).toEqual(['Theo model', 'Cao']);
     expect(row('Số lượt gọi model tối đa').getAllByRole('cell').map(cell => cell.textContent)).toEqual(['Trần chung', '8']);
     expect(row('Token tối đa (vào + ra)').getAllByRole('cell').map(cell => cell.textContent))
-      .toEqual([(400000).toLocaleString(), (200000).toLocaleString()]);
+      .toEqual(['400.000', '200.000']);
   });
 
   it('hiện yêu cầu chờ duyệt, nội dung, lý do và lỗi áp; lọc mặc định "Chờ duyệt"', async () => {
@@ -117,12 +117,13 @@ describe('TemplateChangesTab', () => {
       choice: 'approve', comment: null }));
   });
 
-  it('yêu cầu do agent gửi thay requester hiện "qua agent … trong hội thoại"', async () => {
+  it('yêu cầu do agent gửi thay requester hiện tên agent (không hiện id) ở mục "Gửi qua"', async () => {
     stubFetch((url, init) => url.includes('/api/v1/template-changes') && init?.method !== 'POST'
       ? jsonResponse({ can_propose: false, items: [change('tcr_7', { via_agent_id: 'sample-orchestrator' })] })
       : handler(url, init));
     render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
-    expect(await screen.findByText(/qua agent sample-orchestrator trong cuộc trò chuyện/)).toBeInTheDocument();
+    expect(await screen.findByText('agent Điều phối mẫu trong cuộc trò chuyện')).toBeInTheDocument();
+    expect(screen.queryByText(/sample-orchestrator/)).not.toBeInTheDocument();
   });
 
   it('người gửi thấy yêu cầu của mình nhưng không có nút duyệt', async () => {

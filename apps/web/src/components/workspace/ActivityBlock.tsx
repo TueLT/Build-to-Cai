@@ -20,7 +20,9 @@ import { AgentAvatarBox } from './MessageRow';
 
 export { descendantRuns } from './runTree';
 
-type Tone = 'working' | 'done' | 'waiting' | 'failed' | 'idle' | 'pending';
+/** `answered`: run gốc đã chạy xong — chỉ nói agent đã trả lời, không khẳng định kết quả (câu trả lời có thể là "chưa
+ * xác định được"); ✓ xanh (`done`) dành cho việc đã được người xác nhận xong. */
+type Tone = 'working' | 'done' | 'answered' | 'waiting' | 'failed' | 'idle' | 'pending';
 
 function StatusIcon({ tone }: { tone: Tone }) {
   const box = 'h-3.5 w-3.5';
@@ -47,10 +49,12 @@ function StatusIcon({ tone }: { tone: Tone }) {
   return <span aria-hidden="true" className={`${box} block flex-none rounded-full border border-[var(--border)]`} />;
 }
 
-/** Dấu đầu dòng lượt kiểu Claude Code: vòng quay khi agent đang làm, đồng hồ khi chờ người, ✓ xong, ✕ lỗi, ○ đoạn trước.
+/** Dấu đầu dòng lượt kiểu Claude Code: vòng quay khi agent đang làm, đồng hồ khi chờ người, ✓ mờ đã trả lời, ✕ lỗi, ○ đoạn
+ * trước.
  * Trang trí: trạng thái luôn có bằng chữ trong dòng. */
 const GLYPH: Record<Exclude<Tone, 'working' | 'waiting'>, { char: string; className: string }> = {
   done: { char: '✓', className: 'text-[var(--green)]' },
+  answered: { char: '✓', className: 'text-[var(--muted-foreground)]' },
   failed: { char: '✕', className: 'text-[var(--red)]' },
   idle: { char: '○', className: 'text-[var(--muted-foreground)]' },
   pending: { char: '○', className: 'text-[var(--muted-foreground)]' },
@@ -134,6 +138,7 @@ export function ActivityBlock({
   evidence?: boolean;
 }) {
   const { t } = useTranslation();
+  const summaryId = React.useId();
   const refDisplay = useRefDisplay();
   const describe = useRefDescription();
   const humanize = useHumanizeRefs();
@@ -222,8 +227,8 @@ export function ActivityBlock({
   } else if (rootRun.status === 'succeeded') {
     // Mục B: lượt trò chuyện xong → chỉ còn tin của agent.
     if (plain && !expanded) return null;
-    tone = 'done';
-    body = summary ? t('activity.workDetails') : join(t('room.done'), duration);
+    tone = 'answered';
+    body = summary ? t('activity.workDetails') : join(t('activity.answered'), duration);
     if (summary) title = join(summary, duration);
   } else if (rootRun.status === 'failed' || rootRun.status === 'cancelled') {
     tone = 'failed';
@@ -308,6 +313,8 @@ export function ActivityBlock({
           data-testid="activity-summary"
           data-tone={tone}
           title={title}
+          // Câu tóm tắt cũng là mô tả của nút: screen reader đọc ổn định, không phụ thuộc `title`.
+          aria-describedby={title ? summaryId : undefined}
           className="group flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)]"
         >
           {lead}
@@ -323,6 +330,7 @@ export function ActivityBlock({
             className={`flex-none opacity-60 transition-transform group-hover:opacity-100 ${expanded ? '' : '-rotate-90'}`}
           />
         </button>
+        {title && <span id={summaryId} hidden>{title}</span>}
         {current && approvalRun && (
           <button
             type="button"
@@ -344,6 +352,8 @@ export function ActivityBlock({
 
       {expanded && (
         <div className="ml-[7px] mt-1 space-y-2.5 border-l border-[var(--border)] pb-1 pl-5">
+          {/* Mở bằng bàn phím cũng thấy câu tóm tắt (tooltip chỉ hiện khi rê chuột). */}
+          {title && <p data-testid="activity-summary-text" aria-hidden="true" className="text-[var(--muted-foreground)]">{title}</p>}
           {notes.length > 0 && (
             <ol data-testid="activity-notes" aria-label={t('activity.notes', { name })} className="space-y-1">
               {notes.map((note) => (

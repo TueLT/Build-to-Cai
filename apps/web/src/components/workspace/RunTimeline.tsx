@@ -58,7 +58,7 @@ export function partialLabel(partial: RunPartial, t: TFunction): string {
 function PartialBadge({ partial, testId }: { partial: RunPartial; testId: string }) {
   const { t } = useTranslation();
   return (
-    <span data-testid={testId} className="inline-flex max-w-full items-center rounded-full border border-[var(--amber)] px-2 py-0.5 text-[11px] text-[var(--amber)]">
+    <span data-testid={testId} className="inline-flex max-w-full items-center rounded-full border border-[var(--amber)] px-2 py-0.5 text-xs text-[var(--amber)]">
       {partialLabel(partial, t)}
     </span>
   );
@@ -116,16 +116,16 @@ function SandboxCallDetail({ item, devUser }: { item: RunActivityItem; devUser: 
       .catch(() => { if (!controller.signal.aborted) setCall(null); });
     return () => controller.abort();
   }, [item.run_id, item.call_id, devUser]);
-  if (call === undefined) return <p className="text-[11px] text-[var(--muted-foreground)]">{t('timeline.codeLoading')}</p>;
-  if (call === null) return <p className="text-[11px] text-[var(--red)]">{t('timeline.codeError')}</p>;
-  if (call.withheld) return <p className="text-[11px] text-[var(--muted-foreground)]">{t('sandbox.withheld')}</p>;
+  if (call === undefined) return <p className="text-xs text-[var(--muted-foreground)]">{t('timeline.codeLoading')}</p>;
+  if (call === null) return <p className="text-xs text-[var(--red)]">{t('timeline.codeError')}</p>;
+  if (call.withheld) return <p className="text-xs text-[var(--muted-foreground)]">{t('sandbox.withheld')}</p>;
   const output = (call.outputs ?? []).map((part) => part.logs).join('\n');
   return (
     <div className="space-y-1">
-      <pre data-testid="timeline-sandbox-code" className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--secondary)] p-2 text-[11px]">{call.code}</pre>
+      <pre data-testid="timeline-sandbox-code" className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--secondary)] p-2 text-xs">{call.code}</pre>
       {output ? (
-        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--secondary)] p-2 text-[11px]">{output}</pre>
-      ) : <p className="text-[11px] text-[var(--muted-foreground)]">{t('sandbox.noOutput')}</p>}
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--secondary)] p-2 text-xs">{output}</pre>
+      ) : <p className="text-xs text-[var(--muted-foreground)]">{t('sandbox.noOutput')}</p>}
     </div>
   );
 }
@@ -164,14 +164,14 @@ function StepRow({ node, drafts, devUser, name, runs, threadLink }: {
               <MorphIcon icon={ChevronRight} size={12} className={`text-[var(--muted-foreground)] transition-transform ${open ? 'rotate-90' : ''}`} />
             </button>
           ) : labelNode}
-          {outcome && <span className="text-[11px] text-[var(--muted-foreground)]">· {outcome}</span>}
+          {outcome && <span className="text-xs text-[var(--muted-foreground)]">· {outcome}</span>}
         </div>
         {open && expandable && (
           <div className="mb-1 ml-2 border-l border-[var(--border)] pl-3 text-xs leading-5 text-[var(--muted-foreground)]">
             <p data-testid="reasoning-summary" className="whitespace-pre-wrap break-words">
               {text || t('timeline.reasoningPending')}
             </p>
-            <p className="mt-1 text-[10px] italic">{t('timeline.reasoningNote')}</p>
+            <p className="mt-1 text-xs italic">{t('timeline.reasoningNote')}</p>
           </div>
         )}
       </li>
@@ -184,9 +184,9 @@ function StepRow({ node, drafts, devUser, name, runs, threadLink }: {
       <li data-testid="timeline-tool" className="flex items-baseline gap-1.5 py-0.5 text-xs">
         <span className="self-center"><StatusMark status={item.status} /></span>
         <span className="flex-none font-medium text-[var(--foreground)]">{item.tool_id}</span>
-        <code className="min-w-0 truncate text-[11px] text-[var(--muted-foreground)]" title={item.args_preview ?? ''}>{item.args_preview}</code>
-        {flag && <span className="flex-none text-[11px] text-[var(--amber)]">{flag}</span>}
-        {duration && item.status !== 'running' && <span className="flex-none text-[11px] text-[var(--muted-foreground)]">{duration}</span>}
+        <code className="min-w-0 truncate text-xs text-[var(--muted-foreground)]" title={item.args_preview ?? ''}>{item.args_preview}</code>
+        {flag && <span className="flex-none text-xs text-[var(--amber)]">{flag}</span>}
+        {duration && item.status !== 'running' && <span className="flex-none text-xs text-[var(--muted-foreground)]">{duration}</span>}
       </li>
     );
   }
@@ -198,8 +198,8 @@ function StepRow({ node, drafts, devUser, name, runs, threadLink }: {
           className="flex w-full min-w-0 items-baseline gap-1.5 text-left">
           <span className="self-center"><StatusMark status={item.status} /></span>
           <span className="flex-none font-medium text-[var(--foreground)]">{t('timeline.code')}</span>
-          <code className="min-w-0 truncate text-[11px] text-[var(--muted-foreground)]">{item.code_line}</code>
-          {duration && <span className="flex-none text-[11px] text-[var(--muted-foreground)]">{duration}</span>}
+          <code className="min-w-0 truncate text-xs text-[var(--muted-foreground)]">{item.code_line}</code>
+          {duration && <span className="flex-none text-xs text-[var(--muted-foreground)]">{duration}</span>}
         </button>
         {open && <div className="ml-5 mt-1"><SandboxCallDetail item={item} devUser={devUser} /></div>}
       </li>
@@ -215,7 +215,7 @@ function StepRow({ node, drafts, devUser, name, runs, threadLink }: {
           {t('timeline.delegated', { name: name(item.target_agent_ref ?? '') })}
         </span>
         {item.objective_preview && (
-          <span className="min-w-0 truncate text-[11px] text-[var(--muted-foreground)]" title={item.objective_preview}>
+          <span className="min-w-0 truncate text-xs text-[var(--muted-foreground)]" title={item.objective_preview}>
             {item.objective_preview}
           </span>
         )}
@@ -300,7 +300,7 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
   const threadLink: ThreadLink | undefined = onOpenThread ? (childRunId) => {
     const thread = threadByChildRun.get(childRunId);
     return thread ? (
-      <button type="button" data-testid="timeline-thread-link" className="flex-none text-[11px] text-[var(--blue)] hover:underline"
+      <button type="button" data-testid="timeline-thread-link" className="flex-none text-xs text-[var(--blue)] hover:underline"
         onClick={() => onOpenThread(thread.conversation_id, thread.thread_id)}>
         {t('threads.open')}
       </button>

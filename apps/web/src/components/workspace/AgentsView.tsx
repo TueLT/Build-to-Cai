@@ -242,7 +242,8 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
   const skillOptions = view ? (view.skill_options?.length
     ? view.skill_options.map(skill => ({ id: skill.skill_id, name: skill.name, description: skill.description }))
     : view.skill_catalog.map(id => ({ id, name: id }))) : [];
-  return <div className="min-w-0 space-y-3">
+  // Cột sửa tối đa 768px để dòng chữ trong ô nhập và thông báo không kéo quá dài trên màn rộng.
+  return <div className="min-w-0 max-w-3xl space-y-3">
     {config.loading && !view && <ApiLoading label={t('agents.loadingConfig')} />}
     {error && <ConfigurationError error={error} saving={actionError !== null} onRetry={() => { setError(null); config.reload(); }} />}
     {notice && <p role="status" className="text-xs">{notice}</p>}

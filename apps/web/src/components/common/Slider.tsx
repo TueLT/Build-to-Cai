@@ -31,7 +31,7 @@ export function Slider({ label, value, min, max, step = 1, onChange, format, mar
     <input id={id} type="range" className="h-5 w-full cursor-pointer accent-[var(--blue)] disabled:cursor-not-allowed disabled:opacity-50"
       min={min} max={max} step={step} value={value} disabled={disabled} aria-valuetext={text}
       onChange={event => onChange(Number(event.target.value))} />
-    {marks && marks.length > 1 && span > 0 && <div aria-hidden="true" className="relative h-4 text-[11px] text-[var(--muted-foreground)]">
+    {marks && marks.length > 1 && span > 0 && <div aria-hidden="true" className="relative h-4 text-xs text-[var(--muted-foreground)]">
       {marks.map(mark => {
         const at = (mark.value - min) / span;
         // Đầu/cuối canh lề trong khung để chữ không tràn; mốc giữa canh giữa theo vị trí.

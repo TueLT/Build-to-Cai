@@ -1,6 +1,4 @@
-import React from 'react';
 import { MASCOT_COLORS, getCaiMascotFrameRects, type CaiMascotColor } from '../../lib/caiMascotSprite';
-import type { AgentOption } from '../../api/useDirectory';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 
 /** Khung đứng yên đầu tiên của mascot; vẽ một lần, dùng chung cho mọi avatar. */
@@ -22,23 +20,7 @@ export function AgentAvatar({ color, size = 20, className = '' }: { color: CaiMa
   );
 }
 
-/** Màu mascot theo agent: cùng thứ tự danh bạ agent như Sidebar, để một agent có một màu ở mọi nơi. */
-const AgentColorContext = React.createContext<(agentRef: string) => CaiMascotColor>(() => agentMascotColor(0));
-
-export function AgentColorProvider({ agents, children }: { agents: AgentOption[]; children: React.ReactNode }) {
-  const colorOf = React.useCallback(
-    (agentRef: string) => agentMascotColor(Math.max(0, agents.findIndex((agent) => agent.agent_id === agentRef))),
-    [agents],
-  );
-  return <AgentColorContext.Provider value={colorOf}>{children}</AgentColorContext.Provider>;
-}
-
-export function useAgentColor(): (agentRef: string) => CaiMascotColor {
-  return React.useContext(AgentColorContext);
-}
-
-/** Avatar của một agent theo ref (màu lấy từ `AgentColorProvider`). */
+/** Avatar của một agent theo ref (`agent:<id>` hoặc `<id>`); màu theo `agent_id`, giống Sidebar và sơ đồ. */
 export function AgentRefAvatar({ agentRef, size, className }: { agentRef: string; size?: number; className?: string }) {
-  const colorOf = useAgentColor();
-  return <AgentAvatar color={colorOf(agentRef)} size={size} className={className} />;
+  return <AgentAvatar color={agentMascotColor(agentRef.replace(/^agent:/, ''))} size={size} className={className} />;
 }

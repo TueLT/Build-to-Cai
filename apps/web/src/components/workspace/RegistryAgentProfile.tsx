@@ -76,7 +76,7 @@ export function RegistryAgentProfile({
   const agentTasks = tasks.filter((task) => task.assignee_ref === agentId);
   const activity = useAgentActivity(devUser);
   const status = AGENT_STATUS_VIEW[agentStatus(agentId, activity, tasks)];
-  const mascotColor = agentMascotColor(Math.max(0, hierarchy.agents.findIndex((agent) => agent.agent_id === agentId)));
+  const mascotColor = agentMascotColor(agentId);
   const model = config.data
     ? (config.data.model_labels?.[config.data.model_ref] ?? config.data.model_ref)
     : details?.model_ref ?? null;
