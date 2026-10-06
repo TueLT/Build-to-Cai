@@ -236,6 +236,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
             aria-label={t('auth.demoAccount', 'Chọn tài khoản demo để test')}
             width="full"
             size="lg"
+            placement="top"
             showCheckmark
             options={demoOptions}
             value={demoAccount || undefined}
