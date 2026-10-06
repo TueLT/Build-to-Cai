@@ -363,6 +363,10 @@ def test_shared_bucket_across_threads_and_processes_never_over_grants(engine, da
     clock["now"] = fixed + timedelta(seconds=72)  # +200 token: đủ cho đúng một lời gọi 300
     assert isinstance(limiter.reserve("gpt-test", 300, holder="child", priority=CHILD_PRIORITY), float)
     assert isinstance(limiter.reserve("gpt-test", 300, holder="root", priority=ROOT_PRIORITY), Reservation)
+    # Trần env là trần: header báo trần cao hơn không nâng bucket quá env.
+    limiter.observe("gpt-test", RateHeaders(limit_tokens=5000))
+    clock["now"] = fixed + timedelta(seconds=300)
+    assert limiter.level("gpt-test") == pytest.approx(1000)
     clock["now"] = fixed + timedelta(seconds=90)
     assert isinstance(limiter.reserve("gpt-test", 300, holder="child", priority=CHILD_PRIORITY), Reservation)
     engines[1].dispose()

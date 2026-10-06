@@ -49,7 +49,8 @@ _GRANT = text(
 
 
 class PgModelRateLimiter:
-    """`RateLimiter` bền; `limits`: trần ban đầu theo model (`CAI_MODEL_TPM_LIMITS`), thiếu thì học từ header."""
+    """`RateLimiter` bền; `limits`: trần theo model (`CAI_MODEL_TPM_LIMITS`) — header provider chỉ hạ được trần này,
+    không nâng quá; model không khai thì học từ header."""
 
     def __init__(self, engine: Engine, *, key_id: str = DEPLOYMENT_KEY_ID, limits: Mapping[str, int] | None = None,
                  clock: Callable[[], datetime] | None = None) -> None:
@@ -140,6 +141,8 @@ class PgModelRateLimiter:
             now = self._now(conn)
             row = self._locked(conn, model, now)
             capacity = int(headers.limit_tokens) if headers.limit_tokens else row.capacity
+            if capacity is not None and model in self._limits:  # env là trần: header chỉ hạ được, không nâng quá env
+                capacity = min(capacity, self._limits[model])
             if capacity is None:
                 return
             level = float(capacity) if row.capacity is None else self._level(row, now)

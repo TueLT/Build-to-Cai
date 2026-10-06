@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
-import { Cpu, ListChecks, Plug } from 'lucide';
+import { Cpu, ListChecks, MessageSquare, Plug } from 'lucide';
 import {
   ApiError,
   getModelSettings,
@@ -13,6 +13,7 @@ import {
   type ReasoningSummaryMode,
 } from '../../api/client';
 import { useApprovalMode } from '../../api/useApprovalMode';
+import { CHAT_LAYOUTS, setChatLayout, useChatLayout, type ChatLayout } from '../../lib/chatLayout';
 import { useApiResource, type ApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
@@ -96,6 +97,7 @@ export function SettingsView({ devUser }: { devUser: string }) {
     ...(canEditModel === true ? [{ to: '/settings', end: true, label: t('settings.nav.model'), icon: Cpu }] : []),
     { to: '/settings/connectors', end: false, label: t('settings.nav.connectors'), icon: Plug },
     { to: '/settings/approval', end: false, label: t('settings.nav.approval'), icon: ListChecks },
+    { to: '/settings/appearance', end: false, label: t('settings.nav.appearance'), icon: MessageSquare },
   ];
   return (
     <div className="flex flex-col gap-6 md:flex-row md:items-start">
@@ -116,6 +118,7 @@ export function SettingsView({ devUser }: { devUser: string }) {
             : canEditModel ? <ModelSettingsPanel devUser={devUser} /> : <Navigate to="/settings/connectors" replace />} />
           <Route path="connectors" element={<ConnectionsView devUser={devUser} />} />
           <Route path="approval" element={<ApprovalModeSettings />} />
+          <Route path="appearance" element={<ChatAppearanceSettings />} />
           <Route path="*" element={<Navigate to="/settings" replace />} />
         </Routes>
       </div>
@@ -415,6 +418,70 @@ function SettingsHistory({ view, history, onReuse }: {
 }
 
 const APPROVAL_MODES: ApprovalMode[] = ['auto', 'plan_first'];
+
+/** Hình xem trước một kiểu bố cục: hai tin mẫu (người khác, mình) dựng bằng chính class của hàng tin. */
+function LayoutPreview({ layout }: { layout: ChatLayout }) {
+  const { t } = useTranslation();
+  const mine = layout === 'split';
+  const bubble = 'w-fit max-w-full rounded-md px-3 py-1.5 text-xs';
+  return (
+    <div aria-hidden="true" data-testid={`layout-preview-${layout}`}
+      className="space-y-2 rounded-lg bg-[var(--background)] p-3">
+      <div className="flex items-start gap-2">
+        <span className="person-avatar flex h-7 w-7 flex-none items-center justify-center rounded-md text-[11px] font-semibold"
+          style={{ '--person-hue': '150' } as React.CSSProperties}>X</span>
+        <div className="min-w-0">
+          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('settings.appearance.preview.other')}</div>
+          <div className={`${bubble} bg-[var(--secondary)]`}>{t('settings.appearance.preview.hello')}</div>
+        </div>
+      </div>
+      {mine ? (
+        <div className="flex flex-col items-end">
+          <div className={`${bubble} bg-[color-mix(in_srgb,var(--blue)_13%,var(--background))]`}>{t('settings.appearance.preview.reply')}</div>
+        </div>
+      ) : (
+        <div className="flex items-start gap-2">
+          <span className="person-avatar flex h-7 w-7 flex-none items-center justify-center rounded-md text-[11px] font-semibold"
+            style={{ '--person-hue': '260' } as React.CSSProperties}>B</span>
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('settings.appearance.preview.me')}</div>
+            <div className={`${bubble} bg-[color-mix(in_srgb,var(--blue)_13%,var(--background))]`}>{t('settings.appearance.preview.reply')}</div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Kiểu bố cục hội thoại của riêng trình duyệt này (`lib/chatLayout`): dạng luồng (Discord) hoặc hai phía (Messenger). */
+export function ChatAppearanceSettings() {
+  const { t } = useTranslation();
+  const layout = useChatLayout();
+  const [savedNotice, setSavedNotice] = useState(false);
+  return (
+    <section className={`${sectionClass} max-w-2xl`} aria-label={t('settings.appearance.title')}>
+      <h3 className={sectionHeadingClass}>{t('settings.appearance.title')}</h3>
+      <p className="text-xs text-[var(--muted-foreground)]">{t('settings.appearance.intro')}</p>
+      <div role="radiogroup" aria-label={t('settings.appearance.title')} className="space-y-2">
+        {CHAT_LAYOUTS.map((value) => (
+          <label key={value} className={`block cursor-pointer space-y-3 rounded-lg border p-3 text-sm transition-colors ${
+            layout === value ? 'border-[var(--blue)] bg-[var(--blue-soft)]/40' : 'border-[var(--border)] hover:bg-[var(--secondary)]'}`}>
+            <span className="flex items-start gap-2">
+              <input type="radio" name="chat-layout" className="mt-0.5" value={value} checked={layout === value}
+                onChange={() => { setChatLayout(value); setSavedNotice(true); }} />
+              <span>
+                <span className="block font-medium">{t(`settings.appearance.layouts.${value}.label`)}</span>
+                <span className="block text-xs text-[var(--muted-foreground)]">{t(`settings.appearance.layouts.${value}.description`)}</span>
+              </span>
+            </span>
+            <LayoutPreview layout={value} />
+          </label>
+        ))}
+      </div>
+      <p role="status" className="text-xs text-[var(--muted-foreground)]">{savedNotice ? t('settings.appearance.saved') : ''}</p>
+    </section>
+  );
+}
 
 /** Chế độ duyệt của chính người dùng (Spec 054 §1): cùng trạng thái với chip cạnh ô nhập (`ApprovalModeContext`). */
 export function ApprovalModeSettings() {

@@ -35,8 +35,12 @@ người yêu cầu (giờ thật, không theo sim_now).
 - export_* xuất CSV thành file của run; bạn chỉ thấy tóm tắt (file_id, tên, cột, số dòng) và meta (sim_now, data_as_of,
   rows, truncated). Export lỗi (unknown_column, unknown_view…): limitations có lời giải thích của server; sửa đối số rồi
   gọi lại, không bỏ nhánh phân tích vì một lần lỗi.
+- Ưu tiên view tổng hợp sẵn (vehicle_status_asof, summary_tram_theo_gio, summary_cung_cau_ngay, kpi_snapshot); log/phiên
+  chi tiết chỉ khi view tổng hợp thiếu chỉ số cần. Export chỉ các columns dùng để tính, filters và khung hẹp nhất đủ dùng.
 - code_sandbox: đọc file bằng pandas, tìm file bằng glob('/mnt/data/*<tên file trong tóm tắt>'); file export chỉ đọc
-  được trong code_sandbox.
+  được trong code_sandbox. Mỗi đoạn code làm model gửi lại toàn bộ context: export đủ trước, rồi một đoạn code đọc mọi
+  file, tính hết chỉ số và in kết quả gọn (tử số, mẫu số, bảng tổng hợp; không in nguyên DataFrame hay head(), không
+  chạy đoạn riêng để xem cột — đã có trong tóm tắt export). Thêm đoạn chỉ khi đoạn trước lỗi.
 
 ## Ranh giới miền và phạm vi
 - Câu hỏi ngoài miền của bạn → trả lời ngay là không thuộc miền của bạn, nêu agent đúng hoặc hỏi A01 để điều phối;

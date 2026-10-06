@@ -3,13 +3,16 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, POLL_INTERVAL_MS, createRoutine, listRoutines, triggerRoutine, updateRoutine, type CreateRoutineCommand, type RoutineView } from '../../api/client';
 import { defaultTargetAgent, useDirectory } from '../../api/useDirectory';
 import { useApiResource } from '../../api/useApiResource';
+import { useTranslation } from 'react-i18next';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { formatDateTime } from '../../lib/locale';
 
 const emptyDraft = (agentId: string): CreateRoutineCommand => ({ agent_id: agentId, task_content: '', schedule: '09:00', timezone: 'Asia/Ho_Chi_Minh', enabled: false });
-const timeLabel = (value?: string | null) => value ? new Date(value).toLocaleString('vi-VN') : 'Chưa có';
-const occurrenceLabel: Record<string, string> = { submitted: 'Đã xếp hàng', queued: 'Đang chờ', running: 'Đang chạy', succeeded: 'Hoàn tất', failed: 'Thất bại', denied: 'Không đủ quyền', skipped: 'Bỏ qua' };
 
 export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string; onOpenConversation: (id: string) => void }) {
+  const { t, i18n } = useTranslation();
+  const timeLabel = (value?: string | null) => value ? formatDateTime(value, i18n.language) : t('routinePanel.never');
+  const occurrenceLabel = (status: string) => i18n.exists(`routinePanel.occurrence.${status}`) ? t(`routinePanel.occurrence.${status}`) : status;
   const stream = useStreamUpdates();
   const { agents, members } = useDirectory();
   const agentLabel = (id: string) => agents.find(agent => agent.agent_id === id)?.name ?? id;
@@ -41,45 +44,45 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
       if (active.current) setBusy(false);
     }
   }
-  return <section className="space-y-3 text-xs" aria-label="Routine của bạn">
+  return <section className="space-y-3 text-xs" aria-label={t('routinePanel.title')}>
     <div className="flex items-center justify-between gap-2">
-      <h3 className="font-semibold">Routine của bạn</h3>
-      <button type="button" className="btn ghost text-xs" onClick={reload} disabled={busy}>Tải lại</button>
+      <h3 className="font-semibold">{t('routinePanel.title')}</h3>
+      <button type="button" className="btn ghost text-xs" onClick={reload} disabled={busy}>{t('common.reload')}</button>
     </div>
-    <p className="text-[var(--muted-foreground)]">Lịch chạy hằng ngày được lưu trên hệ thống; routine chạy bằng quyền hiện hành của người tạo.</p>
-    {resource.loading && <ApiLoading label="Đang tải routine…" />}
+    <p className="text-[var(--muted-foreground)]">{t('routinePanel.intro')}</p>
+    {resource.loading && <ApiLoading label={t('routinePanel.loading')} />}
     {(error || resource.error) && <ApiErrorBanner error={(error || resource.error)!} onRetry={reload} />}
     {notice && <p role="status" className="text-[var(--foreground)]">{notice}</p>}
-    {!resource.error && resource.data?.items.length === 0 && <p>Chưa có routine. Tạo lịch mới bên dưới.</p>}
+    {!resource.error && resource.data?.items.length === 0 && <p>{t('routinePanel.empty')}</p>}
     {!resource.error && resource.data?.items.map(routine => <article key={routine.routine_id} className="space-y-2 pb-3 border-b border-[var(--border)]">
       <div className="flex items-start justify-between gap-2">
         <strong className="break-words">{routine.task_content}</strong>
-        <span className={`badge ${routine.enabled ? 'green' : ''} shrink-0`}>{routine.enabled ? 'Đã bật' : 'Đã tắt'}</span>
+        <span className={`badge ${routine.enabled ? 'green' : ''} shrink-0`}>{t(routine.enabled ? 'routinePanel.enabled' : 'routinePanel.disabled')}</span>
       </div>
       <p className="break-words">{agentLabel(routine.agent_id)}</p>
-      <p>{routine.schedule} mỗi ngày · {routine.timezone}</p>
-      <p className="text-[var(--muted-foreground)]">Lần tới: {timeLabel(routine.next_scheduled_at)}<br />Lần gần nhất: {timeLabel(routine.last_occurrence_at)}{routine.last_occurrence_status ? ` · ${occurrenceLabel[routine.last_occurrence_status] ?? routine.last_occurrence_status}` : ''}</p>
+      <p>{t('routinePanel.daily', { time: routine.schedule, timezone: routine.timezone })}</p>
+      <p className="text-[var(--muted-foreground)]">{t('routinePanel.next', { time: timeLabel(routine.next_scheduled_at) })}<br />{t('routinePanel.last', { time: timeLabel(routine.last_occurrence_at) })}{routine.last_occurrence_status ? ` · ${occurrenceLabel(routine.last_occurrence_status)}` : ''}</p>
       <div className="flex gap-2 flex-wrap">
-        <button type="button" className="btn ghost text-xs" disabled={busy} onClick={() => edit(routine)} aria-label={`Sửa routine ${routine.task_content}`}>Sửa</button>
-        <button type="button" className="btn primary text-xs" disabled={busy} onClick={() => void mutate(async () => { const receipt = await triggerRoutine(routine.routine_id, { devUser }); if (active.current && receipt.conversation_id) onOpenConversation(receipt.conversation_id); }, 'Đã xếp lịch chạy ngay. Mở hội thoại để theo dõi kết quả.')} aria-label={`Chạy ngay routine ${routine.task_content}`}>Chạy ngay</button>
-        {routine.conversation_id && <button type="button" className="btn ghost text-xs" onClick={() => onOpenConversation(routine.conversation_id!)}>Mở hội thoại</button>}
+        <button type="button" className="btn ghost text-xs" disabled={busy} onClick={() => edit(routine)} aria-label={t('routinePanel.editLabel', { name: routine.task_content })}>{t('routinePanel.edit')}</button>
+        <button type="button" className="btn primary text-xs" disabled={busy} onClick={() => void mutate(async () => { const receipt = await triggerRoutine(routine.routine_id, { devUser }); if (active.current && receipt.conversation_id) onOpenConversation(receipt.conversation_id); }, t('routinePanel.runQueued'))} aria-label={t('routinePanel.runNowLabel', { name: routine.task_content })}>{t('routinePanel.runNow')}</button>
+        {routine.conversation_id && <button type="button" className="btn ghost text-xs" onClick={() => onOpenConversation(routine.conversation_id!)}>{t('routinePanel.openConversation')}</button>}
       </div>
-      {!routine.enabled && <p className="text-[var(--muted-foreground)]">Lịch tự động đang tắt. Bạn vẫn có thể chạy ngay một lần.</p>}
+      {!routine.enabled && <p className="text-[var(--muted-foreground)]">{t('routinePanel.disabledHint')}</p>}
     </article>)}
-    {editing === undefined ? <button type="button" className="btn primary text-xs" disabled={busy || Boolean(resource.error)} onClick={() => edit(null)}>Tạo routine</button> :
+    {editing === undefined ? <button type="button" className="btn primary text-xs" disabled={busy || Boolean(resource.error)} onClick={() => edit(null)}>{t('routinePanel.create')}</button> :
       <form className="space-y-3" onSubmit={event => {
         event.preventDefault();
         if (!draft.task_content.trim()) return;
-        void mutate(() => editing ? updateRoutine(editing.routine_id, { ...draft, task_content: draft.task_content.trim(), expected_version: editing.version }, { devUser }) : createRoutine({ ...draft, task_content: draft.task_content.trim() }, { devUser }), editing ? 'Đã lưu thay đổi routine.' : 'Đã tạo routine.');
+        void mutate(() => editing ? updateRoutine(editing.routine_id, { ...draft, task_content: draft.task_content.trim(), expected_version: editing.version }, { devUser }) : createRoutine({ ...draft, task_content: draft.task_content.trim() }, { devUser }), t(editing ? 'routinePanel.saved' : 'routinePanel.created'));
       }}>
-        <h3 className="font-semibold">{editing ? 'Sửa routine' : 'Routine mới'}</h3>
+        <h3 className="font-semibold">{t(editing ? 'routinePanel.editTitle' : 'routinePanel.newTitle')}</h3>
         <fieldset disabled={busy} className="space-y-3 min-w-0">
-          <label className="block space-y-1"><span>Agent thực hiện</span><select className="control w-full" value={draft.agent_id} onChange={event => setDraft({ ...draft, agent_id: event.target.value })}>{!agents.some(agent => agent.agent_id === draft.agent_id) && <option value={draft.agent_id}>{draft.agent_id || '—'}</option>}{agents.map(agent => <option key={agent.agent_id} value={agent.agent_id}>{agent.name}</option>)}</select></label>
-          <label className="block space-y-1"><span>Nội dung công việc</span><textarea className="control w-full !h-auto min-h-20" required value={draft.task_content} onChange={event => setDraft({ ...draft, task_content: event.target.value })} /></label>
-          <label className="block space-y-1"><span>Giờ chạy hằng ngày</span><input className="control w-full" type="time" required value={draft.schedule} onChange={event => setDraft({ ...draft, schedule: event.target.value })} /></label>
-          <label className="block space-y-1"><span>Múi giờ</span><input className="control w-full" required value={draft.timezone} onChange={event => setDraft({ ...draft, timezone: event.target.value })} placeholder="Asia/Ho_Chi_Minh" /></label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} onChange={event => setDraft({ ...draft, enabled: event.target.checked })} /> Bật lịch tự động</label>
-          <div className="flex gap-2"><button className="btn primary text-xs" type="submit">{busy ? 'Đang lưu…' : 'Lưu routine'}</button><button className="btn ghost text-xs" type="button" onClick={() => setEditing(undefined)}>Hủy</button></div>
+          <label className="block space-y-1"><span>{t('routinePanel.agent')}</span><select className="control w-full" value={draft.agent_id} onChange={event => setDraft({ ...draft, agent_id: event.target.value })}>{!agents.some(agent => agent.agent_id === draft.agent_id) && <option value={draft.agent_id}>{draft.agent_id || '—'}</option>}{agents.map(agent => <option key={agent.agent_id} value={agent.agent_id}>{agent.name}</option>)}</select></label>
+          <label className="block space-y-1"><span>{t('routinePanel.content')}</span><textarea className="control w-full !h-auto min-h-20" required value={draft.task_content} onChange={event => setDraft({ ...draft, task_content: event.target.value })} /></label>
+          <label className="block space-y-1"><span>{t('routinePanel.schedule')}</span><input className="control w-full" type="time" required value={draft.schedule} onChange={event => setDraft({ ...draft, schedule: event.target.value })} /></label>
+          <label className="block space-y-1"><span>{t('routinePanel.timezone')}</span><input className="control w-full" required value={draft.timezone} onChange={event => setDraft({ ...draft, timezone: event.target.value })} placeholder="Asia/Ho_Chi_Minh" /></label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} onChange={event => setDraft({ ...draft, enabled: event.target.checked })} /> {t('routinePanel.enable')}</label>
+          <div className="flex gap-2"><button className="btn primary text-xs" type="submit">{busy ? t('routinePanel.saving') : t('routinePanel.save')}</button><button className="btn ghost text-xs" type="button" onClick={() => setEditing(undefined)}>{t('routinePanel.cancel')}</button></div>
         </fieldset>
       </form>}
   </section>;

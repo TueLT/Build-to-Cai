@@ -1,8 +1,9 @@
 /**
- * Nhãn tiếng Việt cho enum của contract và ánh xạ sang class màu sẵn có trong styles.css.
+ * Nhãn (i18n `labels.*`) cho enum của contract và ánh xạ sang class màu sẵn có trong styles.css.
  * Chỉ để hiển thị; giá trị gửi/nhận với API luôn giữ nguyên identifier tiếng Anh.
  */
 
+import i18n from '../../i18n';
 import type {
   EffectStatus,
   ProposalStatus,
@@ -23,14 +24,9 @@ export const STATUS_TONE_COLOR_VAR: Record<StatusTone, string> = {
   review: 'var(--purple)',
 };
 
-export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
-  open: 'Chờ nhận',
-  in_progress: 'Đang chạy',
-  waiting: 'Đang chờ',
-  completed: 'Hoàn tất',
-  failed: 'Thất bại',
-  cancelled: 'Đã hủy',
-};
+export const TASK_STATUSES: TaskStatus[] = ['open', 'in_progress', 'waiting', 'completed', 'failed', 'cancelled'];
+
+export const taskStatusLabel = (status: TaskStatus): string => i18n.t(`labels.taskStatus.${status}`);
 
 export const TASK_STATUS_TONE: Record<TaskStatus, StatusTone> = {
   open: 'planned',
@@ -64,22 +60,11 @@ export const RUN_STATUS_TONE: Record<RunStatus, StatusTone> = {
   cancelled: 'blocked',
 };
 
-export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = {
-  pending: 'Chờ duyệt',
-  approved: 'Đã duyệt',
-  rejected: 'Đã từ chối',
-  superseded: 'Đã bị thay thế',
-};
+export const proposalStatusLabel = (status: ProposalStatus): string => i18n.t(`labels.proposalStatus.${status}`);
 
-export const HANDOFF_STATUS_LABEL: Record<EffectStatus, string> = {
-  pending: 'Đang chuyển việc',
-  waiting_access: 'Chờ cấp quyền',
-  succeeded: 'Đã chuyển việc',
-  failed: 'Chuyển việc thất bại',
-  // Effect gọi tool ghi (Spec 022).
-  executing: 'Đang gọi tool',
-  unconfirmed: 'Chưa xác nhận kết quả',
-};
+/** Trạng thái effect: chuyển việc, hoặc gọi tool ghi (Spec 022) khi `toolEffect`. */
+export const effectStatusLabel = (status: EffectStatus, toolEffect = false): string =>
+  i18n.t(`labels.${toolEffect ? 'toolEffectStatus' : 'handoffStatus'}.${status}`);
 
 export const HANDOFF_STATUS_TONE: Record<EffectStatus, StatusTone> = {
   pending: 'progress',
@@ -90,26 +75,9 @@ export const HANDOFF_STATUS_TONE: Record<EffectStatus, StatusTone> = {
   unconfirmed: 'waiting',
 };
 
-/** Nhãn trạng thái của effect gọi tool ghi (Spec 022): không phải "chuyển việc". */
-export const TOOL_EFFECT_STATUS_LABEL: Record<EffectStatus, string> = {
-  pending: 'Chờ gọi tool',
-  waiting_access: 'Chờ cấp quyền dùng tool',
-  succeeded: 'Tool đã chạy xong',
-  failed: 'Gọi tool thất bại',
-  executing: 'Đang gọi tool',
-  unconfirmed: 'Chưa xác nhận kết quả',
-};
-
 /** Trạng thái request trong queue (backend: queued/active/finished/cancelled/failed). */
 export function requestStatusLabel(status: string): string {
-  const labels: Record<string, string> = {
-    queued: 'Đã xếp hàng',
-    active: 'Đang xử lý',
-    finished: 'Đã xử lý xong',
-    cancelled: 'Đã hủy',
-    failed: 'Không hoàn tất',
-  };
-  return labels[status] ?? status;
+  return i18n.exists(`labels.requestStatus.${status}`) ? i18n.t(`labels.requestStatus.${status}`) : status;
 }
 
 export const TERMINAL_REQUEST_STATUSES = ['finished', 'cancelled', 'failed'];

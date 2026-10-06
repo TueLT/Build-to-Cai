@@ -121,7 +121,7 @@ describe('DebatePanel', () => {
       limitations: ['Tranh luận dừng sau 2 vòng vì cây run đã dùng hết budget lượt model.'] } }));
     const region = await screen.findByRole('region', { name: /Tranh luận:/ });
     expect(region).toHaveTextContent('Tổng hợp do platform lập từ phần đã có');
-    expect(region).toHaveTextContent('Dừng sớm: hết budget lượt model của cây run');
+    expect(region).toHaveTextContent('Dừng sớm: hết budget lượt model của lượt chạy gồm agent con');
     expect(region).toHaveTextContent('Giới hạn: Tranh luận dừng sau 2 vòng');
   });
 

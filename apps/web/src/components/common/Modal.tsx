@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide';
+import { useTranslation } from 'react-i18next';
 import { MorphIcon } from './MorphIcon';
 
 export interface ModalProps {
@@ -34,6 +35,7 @@ export const Modal: React.FC<ModalProps> = ({
   backdropClassName = '',
   id: customId,
 }) => {
+  const { t } = useTranslation();
   const reactId = useId();
   const modalId = customId || `cai-modal-${reactId}`;
   const titleId = `${modalId}-title`;
@@ -130,8 +132,8 @@ export const Modal: React.FC<ModalProps> = ({
                 type="button"
                 onClick={onClose}
                 className="icon-button -mr-2 -mt-1 flex-none"
-                aria-label="Đóng"
-                title="Đóng (Esc)"
+                aria-label={t('common.close')}
+                title={t('common.closeEsc')}
               >
                 <MorphIcon icon={X} size={16} />
               </button>

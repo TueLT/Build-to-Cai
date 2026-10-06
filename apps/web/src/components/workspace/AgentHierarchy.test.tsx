@@ -171,6 +171,6 @@ describe('RegistryAgentProfile', () => {
     expect(screen.getByRole('heading', { name: 'Phân tích mẫu' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cấu hình agent' })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mở hội thoại' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Mở cuộc trò chuyện' })).toBeEnabled();
   });
 });

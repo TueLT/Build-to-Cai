@@ -144,7 +144,7 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
     const { onToggle, unmount } = block(RUNS, { current: false });
     // Mục C: nói việc đã làm (giao việc theo assignment của đoạn), không "đã làm đến đây".
     expect(screen.getByTestId('activity-title')).toHaveTextContent('Đã giao 1 việc cho Phân tích mẫu');
-    expect(screen.queryByRole('button', { name: 'Mở phiếu duyệt' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Mở yêu cầu duyệt' })).toBeNull();
     fireEvent.click(screen.getByTestId('activity-summary'));
     expect(onToggle).toHaveBeenCalled();
     unmount();

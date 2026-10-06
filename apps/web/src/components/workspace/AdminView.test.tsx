@@ -129,16 +129,16 @@ describe('AdminView', () => {
     const stub = stubFetch(adminHandler);
     renderAdmin();
     const current = await screen.findByRole('region', { name: 'Hiện tại' });
-    expect(within(current).getByRole('region', { name: 'Run đang chạy' })).toHaveTextContent('2');
-    expect(within(current).getByRole('region', { name: 'Run đang chờ' })).toHaveTextContent('3');
+    expect(within(current).getByRole('region', { name: 'Lượt chạy đang diễn ra' })).toHaveTextContent('2');
+    expect(within(current).getByRole('region', { name: 'Lượt chạy đang chờ' })).toHaveTextContent('3');
     expect(within(current).getByRole('region', { name: 'Phê duyệt đang chờ' })).toBeInTheDocument();
-    expect(within(current).queryByRole('region', { name: 'Run lỗi' })).not.toBeInTheDocument();
+    expect(within(current).queryByRole('region', { name: 'Lượt chạy lỗi' })).not.toBeInTheDocument();
     const events = screen.getByRole('region', { name: '24 giờ gần nhất' });
-    expect(within(events).getByRole('region', { name: 'Run lỗi' })).toHaveTextContent('1');
+    expect(within(events).getByRole('region', { name: 'Lượt chạy lỗi' })).toHaveTextContent('1');
     expect(within(events).getByRole('region', { name: 'Phê duyệt hết hạn' })).toBeInTheDocument();
     expect(within(events).getByRole('region', { name: 'Lỗi tool call' })).toHaveTextContent('5');
     expect(within(events).getByRole('region', { name: 'Request dead letter' })).toHaveTextContent('1');
-    expect(within(events).queryByRole('region', { name: 'Run đang chạy' })).not.toBeInTheDocument();
+    expect(within(events).queryByRole('region', { name: 'Lượt chạy đang diễn ra' })).not.toBeInTheDocument();
     expect(screen.getByText('Tắt (không gửi dữ liệu ra ngoài)')).toBeInTheDocument();
     expect(screen.getByText('Có (CAI_TRACE_URL_TEMPLATE)')).toBeInTheDocument();
     expect(stub.callsTo('/api/v1/admin/overview')[0].headers['X-Dev-User']).toBe(ADMIN);
@@ -153,8 +153,8 @@ describe('AdminView', () => {
   it('Runs & hàng đợi: link "Mở trace" chỉ khi có trace_url, lọc trạng thái, tải thêm, dead letter', async () => {
     const stub = stubFetch(adminHandler);
     renderAdmin();
-    openTab('Runs & hàng đợi');
-    const runs = await screen.findByRole('table', { name: 'Run' });
+    openTab('Lượt chạy & hàng đợi');
+    const runs = await screen.findByRole('table', { name: 'Lượt chạy' });
     const traced = within(runs).getByText('run-traced').closest('tr')!;
     expect(within(traced).getByRole('link', { name: 'Mở trace' })).toHaveAttribute('href', 'https://trace.example.test/r/run-traced');
     const plain = within(runs).getByText('run-plain').closest('tr')!;
@@ -169,7 +169,7 @@ describe('AdminView', () => {
     expect(dead).toHaveTextContent('attempts_exhausted');
     expect(dead).toHaveTextContent('3');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Trạng thái run' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Trạng thái lượt chạy' }));
     fireEvent.click(await screen.findByRole('option', { name: /^failed/ }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/runs').some((call) => call.url.includes('status=failed'))).toBe(true));
     await waitFor(() => expect(screen.queryByText('run-traced')).not.toBeInTheDocument());

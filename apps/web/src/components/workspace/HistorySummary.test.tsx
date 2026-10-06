@@ -32,16 +32,16 @@ describe('Tóm tắt hội thoại (Spec 055 §7)', () => {
     render(<HistorySummaryMarker summary={SUMMARY} />);
     const marker = screen.getByTestId('history-summary-marker');
     expect(marker).toHaveTextContent('Đã tóm tắt 4 lượt trước');
-    expect(screen.queryByRole('region', { name: 'Bản tóm tắt hội thoại' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Bản tóm tắt cuộc trò chuyện' })).toBeNull();
     fireEvent.click(within(marker).getByRole('button', { name: 'Xem bản tóm tắt' }));
-    const panel = screen.getByRole('region', { name: 'Bản tóm tắt hội thoại' });
+    const panel = screen.getByRole('region', { name: 'Bản tóm tắt cuộc trò chuyện' });
     expect(panel).toHaveTextContent('Hỏi → kết luận');
     expect(panel).toHaveTextContent('Kết luận: 42 xe [S3]');
     expect(panel).toHaveTextContent('Việc còn mở');
     // Chỉ xem: không có ô sửa.
     expect(within(panel).queryByRole('textbox')).toBeNull();
     fireEvent.click(within(marker).getByRole('button', { name: 'Ẩn bản tóm tắt' }));
-    expect(screen.queryByRole('region', { name: 'Bản tóm tắt hội thoại' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Bản tóm tắt cuộc trò chuyện' })).toBeNull();
   });
 
   it('mốc đặt sau mục cuối có tin đã được tóm', () => {
@@ -53,7 +53,7 @@ describe('Tóm tắt hội thoại (Spec 055 §7)', () => {
 
   it('hiện "Đang tóm tắt hội thoại…" khi lượt chờ tóm tắt', () => {
     const { rerender } = render(<SummarizingNotice requests={[REQUEST]} />);
-    expect(screen.getByRole('status')).toHaveTextContent('Đang tóm tắt hội thoại…');
+    expect(screen.getByRole('status')).toHaveTextContent('Đang tóm tắt cuộc trò chuyện…');
     rerender(<SummarizingNotice requests={[{ ...REQUEST, summarizing: false }]} />);
     expect(screen.queryByTestId('history-summarizing')).toBeNull();
   });
