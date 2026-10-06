@@ -458,3 +458,17 @@ def test_0053_google_sign_in_upgrade_and_downgrade(engine, alembic_config):
         with engine.begin() as conn:
             conn.execute(text("INSERT INTO google_identities (org_id, principal_id, email, updated_by)"
                               " VALUES ('org-0053', 'u-0053', 'An@Example.test', 'admin')"))
+
+
+def test_0054_message_shared_by_upgrade_and_downgrade(engine, alembic_config):
+    """0054 (issue #109): `messages.shared_by` / `shared_at` (NULL cho tin cũ) lên/xuống."""
+    columns = text("SELECT column_name FROM information_schema.columns WHERE table_name = 'messages'"
+                   " AND column_name IN ('shared_by', 'shared_at') ORDER BY column_name")
+    command.downgrade(alembic_config, "0053")
+    try:
+        with engine.connect() as conn:
+            assert conn.execute(columns).scalars().all() == []
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert conn.execute(columns).scalars().all() == ["shared_at", "shared_by"]

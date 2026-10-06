@@ -448,7 +448,8 @@ export interface paths {
     /**
      * Share Message
      * @description Requester chia sẻ câu trả lời đang "xem riêng" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia
-     * sẻ. Người không phải requester → 403 `message_not_requester`.
+     * sẻ. Người không phải requester → 403 `message_not_requester`. Có thành viên không đọc được nguồn: cần
+     * `acknowledge_disclosure = true` (thiếu → 409); họ đọc được chữ của câu trả lời, không kèm nguồn (issue #109, có audit).
      */
     post: operations["share_message"];
   };
@@ -3197,10 +3198,17 @@ export interface components {
       run_id?: string | null;
       /** Sequence */
       sequence: number;
+      /** Shared By */
+      shared_by?: string | null;
       /** Source Message Id */
       source_message_id?: string | null;
       /** Source Refs */
       source_refs: components["schemas"]["SourceRef"][];
+      /**
+       * Sources Withheld
+       * @default false
+       */
+      sources_withheld?: boolean;
       /** Text */
       text?: string | null;
       /** Thread Id */
@@ -3318,6 +3326,8 @@ export interface components {
     MessageShareReceipt: {
       /** Conversation Id */
       conversation_id: string;
+      /** Disclosed To */
+      disclosed_to?: string[];
       /** Message Id */
       message_id: string;
       /**
@@ -4484,6 +4494,18 @@ export interface components {
     SetGoogleIdentityCommand: {
       /** Email */
       email: string;
+    };
+    /**
+     * ShareMessageCommand
+     * @description Chia sẻ câu trả lời "xem riêng" với cả phòng (issue #109). Có thành viên không đọc được nguồn của câu trả lời thì
+     * requester phải xác nhận (`acknowledge_disclosure = true`): họ sẽ đọc được chữ của câu trả lời, không kèm nguồn.
+     */
+    ShareMessageCommand: {
+      /**
+       * Acknowledge Disclosure
+       * @default false
+       */
+      acknowledge_disclosure?: boolean;
     };
     /**
      * SharePointLocator
@@ -8872,7 +8894,8 @@ export interface operations {
   /**
    * Share Message
    * @description Requester chia sẻ câu trả lời đang "xem riêng" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia
-   * sẻ. Người không phải requester → 403 `message_not_requester`.
+   * sẻ. Người không phải requester → 403 `message_not_requester`. Có thành viên không đọc được nguồn: cần
+   * `acknowledge_disclosure = true` (thiếu → 409); họ đọc được chữ của câu trả lời, không kèm nguồn (issue #109, có audit).
    */
   share_message: {
     parameters: {
@@ -8882,6 +8905,11 @@ export interface operations {
       };
       path: {
         message_id: string;
+      };
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["ShareMessageCommand"] | null;
       };
     };
     responses: {
