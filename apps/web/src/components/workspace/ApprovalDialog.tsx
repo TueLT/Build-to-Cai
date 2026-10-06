@@ -53,10 +53,16 @@ function WhatWillRun({ view }: { view: ApprovalView }) {
             <span className="min-w-0 text-[var(--muted-foreground)]">{String(item.objective ?? '')}</span>
           </div>
         ))}
-        {action && !assignments.length && (
-          <pre className="mono my-1.5 whitespace-pre-wrap break-words text-xs">{JSON.stringify(action, null, 2)}</pre>
-        )}
-        {!action && <p className={row}>{view.step.description}</p>}
+        {!assignments.length && <p className={row}>{view.step.description}</p>}
+        {/* Hành động khác giao việc (gọi tool…): từng trường một dòng như đối số tool, không đổ cả khối JSON. */}
+        {action && !assignments.length && Object.entries(action)
+          .filter(([name, value]) => name !== 'outcome_kind' && value !== null && value !== undefined && value !== '')
+          .map(([name, value]) => (
+            <div key={name} className={row}>
+              <span className="mono flex-none text-xs text-[var(--muted-foreground)]">{name}</span>
+              <span className="min-w-0 break-words text-xs">{typeof value === 'string' ? value : JSON.stringify(value)}</span>
+            </div>
+          ))}
       </div>
     );
   }
@@ -206,10 +212,11 @@ export function ApprovalDialog({ proposalId, devUser, proposerRef, onClose, onDe
   const title = view?.kind === 'step' && view.step ? view.step.description : payload.title;
   const proposer = proposerRef ?? view?.step?.agent_ref;
 
-  // Mở xong thì focus nút chính (Duyệt) để Enter quyết định nhanh; đang viết góp ý thì focus ô góp ý.
+  // Mở xong thì focus tiêu đề (trình đọc màn hình đọc việc cần duyệt; Enter theo phản xạ sau khi gõ chat không duyệt nhầm
+  // một thao tác không hoàn tác được); đang viết góp ý thì focus ô góp ý.
   React.useEffect(() => {
     if (!view) return;
-    const target = dialogRef.current?.querySelector<HTMLElement>(revising ? 'textarea' : canDecide ? '[data-choice="approve"]' : '[data-close]');
+    const target = dialogRef.current?.querySelector<HTMLElement>(revising ? 'textarea' : canDecide ? '#approval-dialog-title' : '[data-close]');
     target?.focus();
   }, [view, revising, canDecide]);
 
@@ -258,7 +265,7 @@ export function ApprovalDialog({ proposalId, devUser, proposerRef, onClose, onDe
 
         {view && (
           <>
-            <h2 id="approval-dialog-title" className="-mt-1 text-[17px] font-semibold leading-snug text-[var(--foreground)]">
+            <h2 id="approval-dialog-title" tabIndex={-1} className="-mt-1 text-[17px] outline-none font-semibold leading-snug text-[var(--foreground)]">
               {title || t('approvalDialog.untitled')}
             </h2>
             {/* Spec 054 §5: phiếu chỉ mô tả việc sẽ xảy ra khi Duyệt; phân tích của agent là câu trả lời trong chat. */}

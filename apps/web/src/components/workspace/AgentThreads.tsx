@@ -33,7 +33,7 @@ const STATUS_CLASS: Record<AgentThreadStatus, string> = {
 export function ThreadStatusBadge({ status }: { status: AgentThreadStatus }) {
   const { t } = useTranslation();
   return (
-    <span data-testid="thread-status" className={`flex-none rounded-full px-1.5 py-px text-[10px] font-medium ${STATUS_CLASS[status]}`}>
+    <span data-testid="thread-status" className={`flex-none rounded-full px-1.5 py-px text-xs font-medium ${STATUS_CLASS[status]}`}>
       {t(`threads.status.${status}`)}
     </span>
   );
@@ -67,7 +67,7 @@ export function ThreadHolder({ thread, viewer, className = '' }: {
   className?: string;
 }) {
   const label = useHolderLabel(viewer)(thread);
-  return <span data-testid="thread-holder" className={`truncate text-[10px] text-[var(--muted-foreground)] ${className}`}>{label}</span>;
+  return <span data-testid="thread-holder" className={`truncate text-xs text-[var(--muted-foreground)] ${className}`}>{label}</span>;
 }
 
 // --- Đã xem tới đâu (theo trình duyệt) ---
@@ -158,7 +158,7 @@ export function SidebarThreadList({ conversationId, viewer, activeThreadId, onOp
               aria-current={active ? 'page' : undefined}
               onClick={() => onOpenThread(conversationId, thread.thread_id)}
               title={thread.objective_preview}
-              className={`conversation !py-1 text-[11px] ${active ? 'active' : ''}`}
+              className={`conversation !py-1 text-xs ${active ? 'active' : ''}`}
             >
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="title truncate">{label}</span>
@@ -188,7 +188,7 @@ export function HandoffCard({ thread, viewer, onOpenThread }: {
     <div className="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-xs" data-testid="handoff-card">
       {/* Spec 042: việc giao theo kế hoạch đã duyệt ghi bước của kế hoạch. */}
       {thread.plan_step && (
-        <span className="max-w-[45%] flex-none truncate rounded bg-[var(--secondary)] px-1 text-[10px] text-[var(--muted-foreground)]"
+        <span className="max-w-[45%] flex-none truncate rounded bg-[var(--secondary)] px-1 text-xs text-[var(--muted-foreground)]"
           data-testid="handoff-plan-step" title={thread.plan_step.title}>
           {t('plan.handoffStep', { number: thread.plan_step.number, title: thread.plan_step.title })}
         </span>
@@ -197,7 +197,7 @@ export function HandoffCard({ thread, viewer, onOpenThread }: {
         {t('threads.handoff', { from: refDisplay(thread.from_agent_ref).label, to: refDisplay(thread.to_agent_ref).label })}
       </span>
       <ThreadStatusBadge status={thread.status} />
-      <ThreadHolder thread={thread} viewer={viewer} className="min-w-0 text-[11px]" />
+      <ThreadHolder thread={thread} viewer={viewer} className="min-w-0 text-xs" />
       <button
         type="button"
         className="flex-none text-[var(--blue)] underline-offset-2 hover:underline"
@@ -234,7 +234,7 @@ export function ChildResultRows({ threads, viewer, onOpenThread }: {
               </span>
               <ThreadStatusBadge status={thread.status} />
             </span>
-            <span className="line-clamp-2 text-[11px] text-[var(--muted-foreground)]" data-testid="result-excerpt">
+            <span className="line-clamp-2 text-xs text-[var(--muted-foreground)]" data-testid="result-excerpt">
               {thread.result_preview ?? t('threads.noResult')}
             </span>
             <ThreadHolder thread={thread} viewer={viewer} />

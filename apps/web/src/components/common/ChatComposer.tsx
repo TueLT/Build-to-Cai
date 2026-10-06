@@ -90,7 +90,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   return (
     <form onSubmit={onSubmit} className={`relative ${className}`}>
       {popover}
-      <div className="flex w-full flex-col rounded-2xl border border-[var(--border)] bg-[var(--background)] shadow-xs transition-colors focus-within:border-[var(--foreground)]/25">
+      <div className="flex w-full flex-col rounded-2xl border border-[var(--border)] bg-[var(--background)] shadow-xs transition-[border-color,box-shadow] focus-within:border-[var(--ring)] focus-within:ring-2 focus-within:ring-[var(--ring)]/20">
         {header}
         <div className={`flex w-full items-end ${compact ? 'gap-1.5 p-1.5' : 'gap-2 py-2 pl-2 pr-2.5'}`}>
           {leading}
@@ -106,7 +106,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             placeholder={placeholder}
             disabled={disabled}
             autoFocus={autoFocus}
-            className={`min-w-0 flex-1 resize-none border-0 bg-transparent text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)] disabled:cursor-not-allowed disabled:opacity-60 ${
+            className={`min-w-0 flex-1 resize-none border-0 bg-transparent text-[var(--foreground)] outline-none placeholder:truncate placeholder:text-[var(--muted-foreground)] disabled:cursor-not-allowed disabled:opacity-60 ${
               compact ? 'py-1 text-[13px] leading-5' : 'py-1.5 text-sm leading-6'
             }`}
           />

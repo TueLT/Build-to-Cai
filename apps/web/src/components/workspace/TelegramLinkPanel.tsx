@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatTime } from '../../lib/locale';
 import {
   ApiError,
   createTelegramLinkCode,
@@ -25,10 +26,6 @@ interface TelegramLinkPanelProps {
 
 function toApiError(cause: unknown): ApiError {
   return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
-}
-
-function formatTime(value: string): string {
-  return new Date(value).toLocaleTimeString();
 }
 
 export function TelegramLinkPanel({ devUser }: TelegramLinkPanelProps) {

@@ -223,7 +223,7 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
     expect(screen.getByRole('button', { name: 'Bỏ ghim Đọc quy định kho' })).toBeInTheDocument();
 
     // Kéo thẻ đã ghim rồi thả lại trong vùng ghim: vẫn ghim.
-    const tile = within(screen.getByRole('group', { name: 'Agent đã ghim' })).getByTitle('policy-reader');
+    const tile = within(screen.getByRole('group', { name: 'Agent đã ghim' })).getByTitle('Đọc quy định kho');
     fireEvent.dragStart(tile, { dataTransfer });
     expect(await screen.findByText('Thả ra để bỏ ghim')).toBeInTheDocument();
     const pinZone = screen.getByRole('group', { name: 'Agent đã ghim' });

@@ -41,7 +41,7 @@ type Props = React.ComponentProps<typeof ConversationView>;
 
 function roomView(overrides: Partial<Props>, viewer = MANAGER) {
   const props: Props = {
-    conversation: roomConversation(ROOM, 'conv-room'), targetAgentId: AGENT, onChangeTargetAgent: vi.fn(),
+    conversation: roomConversation(ROOM, 'conv-room'), targetAgentId: AGENT,
     history: [], outbox: [], requests: [], runs: {}, sending: false, replyPending: false, error: null, polling: false,
     pollExhausted: false, onResumePolling: vi.fn(), onSendMessage: vi.fn(), onOpenApproval: vi.fn(), onReply: vi.fn(),
     currentPersona: DEV_PERSONAS[viewer], room: ROOM, onShareMessage: vi.fn(async () => {}), ...overrides,
@@ -103,6 +103,13 @@ describe('RoomParts — sidebar và đầu phòng', () => {
     fireEvent.click(within(list).getByRole('button', { name: /Đọc tồn kho/ }));
     expect(onOpen).toHaveBeenCalled();
     expect(screen.getByTestId('room-running')).toHaveAccessibleName('Việc đang chạy · 1');
+  });
+
+  it('phòng chưa tải xong (chưa có `room`): header phòng đang tải, không rơi về header hội thoại riêng', () => {
+    roomView({ room: undefined, history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } });
+    expect(screen.queryByTestId('direct-header')).toBeNull();
+    expect(screen.getByTestId('room-loading')).toHaveTextContent('Đang tải phòng…');
+    expect(screen.getByPlaceholderText('Nhắn phòng — gõ @ để giao việc cho agent')).toBeInTheDocument();
   });
 });
 

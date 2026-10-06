@@ -49,7 +49,7 @@ function GoogleIdentityCell({ member, canManage, onEdit, onUnlink }: {
   const { t } = useTranslation();
   if (member.kind !== 'user') return <span className="text-[var(--muted-foreground)]">—</span>;
   const email = member.google_email ?? null;
-  const action = 'text-[11px] text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-2 hover:text-[var(--foreground)]';
+  const action = 'text-xs text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-2 hover:text-[var(--foreground)]';
   return (
     <div className="space-y-1" onClick={(event) => event.stopPropagation()}>
       {email ? (
@@ -213,7 +213,7 @@ function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersView
     page.reload();
     reloadDirectory();
   };
-  const th ='text-left font-semibold text-[11px] uppercase tracking-wider text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
+  const th ='text-left font-semibold text-xs uppercase tracking-wider text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
 
   return (
     <div className="space-y-3">
@@ -249,7 +249,7 @@ function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersView
                         onClick={(event) => { event.stopPropagation(); onSelectMember(member.member_id); }}>
                         {member.display_name}
                       </button>
-                      <div className="font-mono text-[10px] text-[var(--muted-foreground)]">{member.member_id}</div>
+                      <div className="font-mono text-xs text-[var(--muted-foreground)]">{member.member_id}</div>
                     </td>
                     <td className="py-2.5 px-3">
                       <span className={`badge ${member.kind === 'user' ? 'blue' : 'purple'}`}>{t(member.kind === 'user' ? 'common.user' : 'common.agent')}</span>

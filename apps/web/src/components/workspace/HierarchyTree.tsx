@@ -164,12 +164,12 @@ export const HierarchyTree: React.FC<HierarchyTreeProps> = ({ nodes, selectedId,
                       </div>
                       <div className="text-left min-w-0">
                         <strong className="block text-xs font-semibold leading-tight truncate">{node.name}</strong>
-                        <span className="text-[11px] text-[var(--muted-foreground)] truncate block leading-tight">
+                        <span className="text-xs text-[var(--muted-foreground)] truncate block leading-tight">
                           {node.subtitle}
                         </span>
                       </div>
                     </div>
-                    <div className="flex items-center text-[11px] text-[var(--muted-foreground)] pt-1 border-t border-[var(--border)]/60">
+                    <div className="flex items-center text-xs text-[var(--muted-foreground)] pt-1 border-t border-[var(--border)]/60">
                       <span className="truncate max-w-[170px]">{node.footer ?? ''}</span>
                     </div>
                   </button>

@@ -234,7 +234,7 @@ export function MultiSelect<T extends string = string>({
                     {option.label}
                   </div>
                   {option.sublabel && (
-                    <div className="truncate text-[10px] leading-tight mt-0.5 text-[var(--muted-foreground)]">
+                    <div className="truncate text-xs leading-tight mt-0.5 text-[var(--muted-foreground)]">
                       {option.sublabel}
                     </div>
                   )}

@@ -36,10 +36,10 @@ export function TaskEvidenceSection({ taskId, devUser }: { taskId: string; devUs
   const hasAnalysis = Boolean(payload?.observations?.length || payload?.hypotheses?.length || payload?.limitations?.length);
   return <section aria-label={t('taskEvidence.title')} className="space-y-3 text-xs break-words">
     <div className="flex items-center justify-between gap-2">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
         {t('taskEvidence.title')}{payload ? ` · revision ${data.proposal_revision}` : ''}
       </h3>
-      <button type="button" className="text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:underline" onClick={detail.reload}>
+      <button type="button" className="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:underline" onClick={detail.reload}>
         {t('common.reload')}
       </button>
     </div>
@@ -52,7 +52,7 @@ export function TaskEvidenceSection({ taskId, devUser }: { taskId: string; devUs
           {summary}
         </Markdown>
         {long && (
-          <button type="button" aria-expanded={expanded} className="text-[11px] font-medium text-[var(--blue)] hover:underline"
+          <button type="button" aria-expanded={expanded} className="text-xs font-medium text-[var(--blue)] hover:underline"
             onClick={() => setExpanded(value => !value)}>
             {expanded ? t('taskEvidence.collapse') : t('taskEvidence.showFull')}
           </button>
@@ -60,7 +60,7 @@ export function TaskEvidenceSection({ taskId, devUser }: { taskId: string; devUs
       </div>
       {payload.requested_followup && (
         <div className="rounded-lg border border-[var(--amber)]/30 bg-[var(--amber-soft)] p-3">
-          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--amber)]">{t('taskEvidence.followup')}</p>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--amber)]">{t('taskEvidence.followup')}</p>
           <Markdown>{payload.requested_followup}</Markdown>
         </div>
       )}

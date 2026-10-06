@@ -13,6 +13,9 @@ export const vi = {
     replyTo: 'trả lời',
     // Phòng vòng 2 (mục A): chỉ tin @ agent mới thành việc.
     roomPlaceholder: 'Nhắn #{{name}} — gõ @ để giao việc cho agent',
+    // Hội thoại là phòng nhưng danh sách phòng chưa tải xong.
+    roomPlaceholderLoading: 'Nhắn phòng — gõ @ để giao việc cho agent',
+    roomLoading: 'Đang tải phòng…',
     jumpToQuestion: 'Tới câu hỏi',
     more: 'Thêm',
     handoffState: '{{name}} · {{state}}',
@@ -822,7 +825,7 @@ export const vi = {
         'connector.enable': 'Bật connector', 'connector.disable': 'Tắt connector',
       },
       requestedBy: 'Gửi bởi',
-      viaAgent: 'qua agent {{agent}} trong cuộc trò chuyện',
+      viaAgent: 'agent {{agent}} trong cuộc trò chuyện',
       baseVersion: 'trên Template v{{version}}',
       reasonLabel: 'Lý do',
       body: 'Nội dung thay đổi',
@@ -922,7 +925,7 @@ export const vi = {
           description: 'Tin của bạn nằm bên phải, của người khác bên trái, để nhận ra ngay "mình" và "người khác". Giống Messenger.',
         },
       },
-      preview: { me: 'Bạn', other: 'Trưởng xưởng', hello: 'Xe TX0042 đã sửa xong.', reply: 'Cảm ơn, mình nhận xe lúc 15:00.' },
+      preview: { me: 'Bạn', other: 'Agent tổng hợp', hello: 'Báo cáo tuần đã sẵn sàng.', reply: 'Cảm ơn, mình xem lúc 15:00.' },
       saved: 'Đã lưu.',
     },
     approval: {
@@ -1328,7 +1331,7 @@ export const vi = {
       commentOptional: '(tùy chọn)',
       commentRequiredError: 'Yêu cầu sửa bắt buộc có nội dung góp ý.',
       reloadLatest: 'Tải lại yêu cầu duyệt bản mới',
-      received: 'Đã ghi nhận quyết định <mono>{{choice}}</mono> cho revision r{{revision}} · trạng thái xử lý: <mono>{{status}}</mono>.',
+      received: 'Đã ghi nhận quyết định <b>{{choice}}</b> cho revision r{{revision}}.',
       receivedNote: 'Đã nhận quyết định không có nghĩa là effect đã chạy xong; trạng thái chuyển việc đọc riêng bên dưới.',
       handoffTitle: 'Trạng thái chuyển việc (handoff)',
       reason: 'Lý do: {{reason}}',
@@ -1612,6 +1615,8 @@ export const vi = {
     // Spec 054 §3c: lượt của đoạn đã kết thúc (trước chỉ dẫn của người dùng).
     segmentEndedShort: 'đã nhận chỉ dẫn mới',
     workDetails: 'Chi tiết công việc',
+    // Run gốc chạy xong: nói agent đã trả lời, không khẳng định kết quả.
+    answered: 'Đã trả lời',
     // Phản hồi #13: lượt kết thúc bằng câu hỏi người / đang chờ người trả lời; việc giao cho người chưa nhận.
     askedYou: 'Đã hỏi bạn',
     asked: 'Đã hỏi {{name}}',
@@ -1924,6 +1929,8 @@ export const vi = {
   },
   taskPanel: {
     region: 'Việc của agent',
+    // Vùng cuộn bên trong panel: tên khác với panel để screen reader không đọc hai vùng trùng nhãn.
+    log: 'Diễn biến của việc',
     // Phản hồi #2: tiêu đề là agent nhận việc.
     title: 'Luồng · {{name}}',
     steerTag: 'điều hướng',

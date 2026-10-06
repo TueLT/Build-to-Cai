@@ -117,7 +117,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   );
 
   const scopes: TaskScope[] = ['mine', 'requested', 'all'];
-  const th = 'text-left font-semibold text-[11px] uppercase tracking-wider text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
+  const th = 'text-left font-semibold text-xs uppercase tracking-wider text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
 
   return (
     <div className="space-y-4">
@@ -217,19 +217,18 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       key={task.task_id}
                       onClick={() => onSelectTask(task)}
                       aria-selected={selectedTaskId === task.task_id}
-                      style={{ borderLeft: `3px solid ${STATUS_TONE_COLOR_VAR[tone]}` }}
                       className={`border-b border-[var(--border)] last:border-b-0 hover:bg-[var(--secondary)]/60 cursor-pointer transition-colors ${
                         selectedTaskId === task.task_id ? 'bg-[var(--secondary)]/60' : ''}`}
                     >
-                      <td className="py-2.5 pl-3 pr-3 max-w-xs">
+                      <td className="py-2.5 pl-4 pr-3 max-w-xs">
                         {/* Mã task (task_ + hex) không hiện cho người dùng; rê chuột vào mục tiêu để xem khi cần tra log. */}
                         <button type="button" title={task.task_id} className="font-semibold text-xs text-left text-[var(--foreground)] hover:text-[var(--blue)] line-clamp-1"
                           onClick={(event) => { event.stopPropagation(); onSelectTask(task); }}>
                           {task.objective}
                         </button>
                       </td>
-                      <td className="py-2.5 px-3 text-[11px] text-[var(--muted-foreground)] max-w-[180px]"><RefName refId={task.requester_ref} /></td>
-                      <td className="py-2.5 px-3 text-[11px] text-[var(--foreground)] max-w-[180px]"><RefName refId={task.assignee_ref} /></td>
+                      <td className="py-2.5 px-3 text-xs text-[var(--muted-foreground)] max-w-[180px]"><RefName refId={task.requester_ref} /></td>
+                      <td className="py-2.5 px-3 text-xs text-[var(--foreground)] max-w-[180px]"><RefName refId={task.assignee_ref} /></td>
                       <td className="py-2.5 px-3"><AssigneeKindBadge kind={task.assignee_kind} /></td>
                       <td className="py-2.5 pl-3 pr-4">
                         <span className={`badge ${STATUS_TONE_BADGE_CLASS[tone]}`}>{taskStatusLabel(task.status)}</span>
@@ -259,7 +258,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 className="flex-none w-[260px] flex flex-col max-h-[calc(100vh-320px)] min-h-[220px]"
               >
                 <div className="px-1 pb-3 flex-none">
-                  <span className="text-[11px] font-bold text-[var(--foreground)] uppercase tracking-wide">{taskStatusLabel(column.id)}</span>
+                  <span className="text-xs font-bold text-[var(--foreground)] uppercase tracking-wide">{taskStatusLabel(column.id)}</span>
                 </div>
 
                 <div className="flex-1 overflow-y-auto space-y-2.5 px-0.5">
@@ -274,12 +273,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       <RefName refId={task.assignee_ref} className="text-xs font-medium text-[var(--foreground)]" />
                       <div className="flex items-center justify-between">
                         <span className="h-3 w-3 rounded-sm flex-none" style={{ background: STATUS_TONE_COLOR_VAR[tone] }} />
-                        <span className="font-mono text-[10px] text-[var(--muted-foreground)]">{shortTaskId(task.task_id)}</span>
+                        <span className="font-mono text-xs text-[var(--muted-foreground)]">{shortTaskId(task.task_id)}</span>
                       </div>
                     </button>
                   ))}
                   {columnTasks.length === 0 && (
-                    <p className="text-[11px] text-[var(--muted-foreground)] text-center py-4">{t('tasks.boardEmpty')}</p>
+                    <p className="text-xs text-[var(--muted-foreground)] text-center py-4">{t('tasks.boardEmpty')}</p>
                   )}
                 </div>
               </div>

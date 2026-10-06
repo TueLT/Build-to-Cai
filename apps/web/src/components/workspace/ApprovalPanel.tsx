@@ -79,14 +79,14 @@ function StepAction({ action }: { action: Record<string, unknown> }) {
     return (
       <div>
         <p className="font-medium">{t('approval.step.tool')}: <span className="mono">{String(tool ?? '')}</span></p>
-        <pre className="mt-1 whitespace-pre-wrap break-words rounded-md bg-[var(--secondary)] p-2 text-[11px]">
+        <pre className="mt-1 whitespace-pre-wrap break-words rounded-md bg-[var(--secondary)] p-2 text-xs">
           {JSON.stringify(rest, null, 2)}
         </pre>
       </div>
     );
   }
   return (
-    <pre className="whitespace-pre-wrap break-words rounded-md bg-[var(--secondary)] p-2 text-[11px]">
+    <pre className="whitespace-pre-wrap break-words rounded-md bg-[var(--secondary)] p-2 text-xs">
       {JSON.stringify(action, null, 2)}
     </pre>
   );
@@ -160,11 +160,11 @@ function ToolEffectDetails({ tool, args }: { tool: ToolEffect; args: Record<stri
   return (
     <section aria-label={t('approval.toolEffect.title')}
       className="rounded-lg border border-[var(--red)]/30 bg-[var(--sidebar)] p-3 space-y-2">
-      <h4 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--red)]">
+      <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--red)]">
         {t('approval.toolEffect.title')}
         <span className="badge red" data-testid="tool-effect-tier">{tool.risk_tier}</span>
       </h4>
-      <p className="text-[11px] text-[var(--muted-foreground)]">{t('approval.toolEffect.intro')}</p>
+      <p className="text-xs text-[var(--muted-foreground)]">{t('approval.toolEffect.intro')}</p>
       <dl className="grid grid-cols-[130px,1fr] gap-x-3 gap-y-1.5">
         <dt className="text-[var(--muted-foreground)]">{t('approval.toolEffect.connector')}</dt>
         <dd className="mono">{tool.connector_id ?? tool.connector}</dd>
@@ -177,11 +177,11 @@ function ToolEffectDetails({ tool, args }: { tool: ToolEffect; args: Record<stri
       </dl>
       {tool.preview && <ToolWritePreview preview={tool.preview} />}
       <div>
-        <h5 className="mb-1 text-[11px] font-semibold text-[var(--muted-foreground)]">{t('approval.toolEffect.args')}</h5>
+        <h5 className="mb-1 text-xs font-semibold text-[var(--muted-foreground)]">{t('approval.toolEffect.args')}</h5>
         {entries.length === 0 ? (
           <p className="text-[var(--muted-foreground)]">{t('approval.toolEffect.noArgs')}</p>
         ) : (
-          <table className="w-full text-[11px]" aria-label={t('approval.toolEffect.args')}>
+          <table className="w-full text-xs" aria-label={t('approval.toolEffect.args')}>
             <tbody>
               {entries.map(([name, value]) => (
                 <tr key={name} className="border-t border-[var(--border)]">
@@ -208,7 +208,7 @@ function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
   const { t } = useTranslation();
   if (preview.status === 'unavailable') {
     return (
-      <p className="text-[11px] text-[var(--muted-foreground)]" data-testid="tool-preview-unavailable">
+      <p className="text-xs text-[var(--muted-foreground)]" data-testid="tool-preview-unavailable">
         {t('approval.toolEffect.preview.unavailable', { code: preview.code ?? '' })}
       </p>
     );
@@ -218,27 +218,27 @@ function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
     kind && PREVIEW_KINDS.has(kind) ? t(`approval.toolEffect.preview.kinds.${kind}`) : null;
   return (
     <section aria-label={t('approval.toolEffect.preview.title')} data-testid="tool-preview" className="space-y-1.5">
-      <h5 className="text-[11px] font-semibold text-[var(--muted-foreground)]">{t('approval.toolEffect.preview.title')}</h5>
-      <p className="text-[11px] text-[var(--muted-foreground)]">{t('approval.toolEffect.preview.intro')}</p>
+      <h5 className="text-xs font-semibold text-[var(--muted-foreground)]">{t('approval.toolEffect.preview.title')}</h5>
+      <p className="text-xs text-[var(--muted-foreground)]">{t('approval.toolEffect.preview.intro')}</p>
       {preview.summary && <p className="text-[12px]">{preview.summary}</p>}
       {preview.target && (
-        <p className="text-[11px]">
+        <p className="text-xs">
           {t('approval.toolEffect.preview.target')}: <span className="mono">{preview.target}</span>
           {preview.name ? <> · {preview.name}</> : null}
         </p>
       )}
       {preview.blocked && (
-        <p role="alert" className="text-[11px] text-[var(--red)]" data-testid="tool-preview-blocked">
+        <p role="alert" className="text-xs text-[var(--red)]" data-testid="tool-preview-blocked">
           {t('approval.toolEffect.preview.blocked', { code: preview.blocked.code, message: preview.blocked.message })}
         </p>
       )}
       {(preview.warnings ?? []).map((warning) => (
-        <p key={warning} className="text-[11px] text-[var(--amber)]">{warning}</p>
+        <p key={warning} className="text-xs text-[var(--amber)]">{warning}</p>
       ))}
       {changes.length === 0 ? (
-        <p className="text-[11px] text-[var(--muted-foreground)]">{t('approval.toolEffect.preview.noChanges')}</p>
+        <p className="text-xs text-[var(--muted-foreground)]">{t('approval.toolEffect.preview.noChanges')}</p>
       ) : (
-        <table className="w-full text-[11px]" aria-label={t('approval.toolEffect.preview.title')}>
+        <table className="w-full text-xs" aria-label={t('approval.toolEffect.preview.title')}>
           <thead>
             <tr className="text-left text-[var(--muted-foreground)]">
               <th scope="col" className="py-1 pr-2 font-medium">{t('approval.toolEffect.preview.cell')}</th>
@@ -275,7 +275,7 @@ function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
         </table>
       )}
       {preview.changes_truncated && (
-        <p className="text-[11px] text-[var(--muted-foreground)]">
+        <p className="text-xs text-[var(--muted-foreground)]">
           {t('approval.toolEffect.preview.truncated', { shown: changes.length, total: preview.changes_total })}
         </p>
       )}
@@ -289,7 +289,7 @@ function Candidates({ candidates, recipient }: { candidates: string[]; recipient
   const { members } = useDirectory();
   return (
     <section aria-label={t('approval.candidates')}>
-      <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+      <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
         {t('approval.candidates')}
       </h4>
       {candidates.length === 0 ? (
@@ -448,7 +448,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
   // Spec 057 §5: lỗi của luồng họp (khi gửi quyết định hoặc khi effect chạy) có thông báo dễ hiểu riêng.
   const decisionCalendarError = calendarErrorCode(decisionError?.code);
   const effectCalendarError = meeting ? calendarErrorCode(handoffError?.code, handoff?.reason, handoff?.result_status) : null;
-  const sideHeading = 'mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]';
+  const sideHeading = 'mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]';
 
   // Bố cục: header (tiêu đề phiếu, trạng thái, hạn) · thân hai cột — trái là nội dung đề xuất để đọc,
   // phải là người nhận + quyết định — mỗi cột tự cuộn · footer dính đáy với nút gửi quyết định.
@@ -512,7 +512,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
 
               {kind !== 'step' && payload.requested_followup && payload.requested_followup !== payload.summary && (
                 <div className="rounded-lg border border-[var(--amber)]/30 bg-[var(--amber-soft)] p-3">
-                  <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--amber)]">
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--amber)]">
                     {t('approval.panel.followup')}
                   </p>
                   <Markdown className="max-w-[68ch] text-sm leading-6 text-[var(--foreground)]">{payload.requested_followup}</Markdown>
@@ -646,7 +646,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                         />
                         {t(`approval.choice.${value}.label`)}
                       </span>
-                      <span className="mt-1 block text-[11px] text-[var(--muted-foreground)]">
+                      <span className="mt-1 block text-xs text-[var(--muted-foreground)]">
                         {t(`approval.choice.${value}.hint`)}
                       </span>
                     </label>
@@ -664,7 +664,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                       className="w-full resize-none rounded-lg border border-[var(--input)] bg-[var(--background)] p-2 outline-none focus:border-[var(--ring)]"
                     />
                     {commentError && (
-                      <p role="alert" className="mt-1 text-[11px] text-[var(--red)]">
+                      <p role="alert" className="mt-1 text-xs text-[var(--red)]">
                         {commentError}
                       </p>
                     )}
@@ -688,17 +688,17 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                   <p className="font-medium">
                     <Trans
                       i18nKey="approval.panel.received"
-                      values={{ choice: receipt.choice, revision: receipt.proposal_revision, status: receipt.processing_status }}
-                      components={{ mono: <span className="mono" /> }}
+                      values={{ choice: t(`approval.choice.${receipt.choice}.label`), revision: receipt.proposal_revision }}
+                      components={{ b: <span className="font-semibold" /> }}
                     />
                   </p>
-                  <p className="text-[11px] text-[var(--muted-foreground)]">
+                  <p className="text-xs text-[var(--muted-foreground)]">
                     {t('approval.panel.receivedNote')}
                   </p>
 
                   {receipt.choice === 'approve' && kind === 'effect' && (
                     <div className="space-y-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] p-3">
-                      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
                         {toolEffect ? t('approval.toolEffect.statusTitle') : t('approval.panel.handoffTitle')}
                       </h3>
                       {handoff ? (
@@ -708,10 +708,10 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                             <span>{effectStatusLabel(handoff.status, Boolean(toolEffect))}</span>
                           </span>
                           {handoff.status === 'unconfirmed' && (
-                            <p role="alert" className="text-[11px] text-[var(--amber)]">{t('approval.toolEffect.unconfirmed')}</p>
+                            <p role="alert" className="text-xs text-[var(--amber)]">{t('approval.toolEffect.unconfirmed')}</p>
                           )}
                           {handoff.call_id && (
-                            <p className="text-[11px] text-[var(--muted-foreground)]">
+                            <p className="text-xs text-[var(--muted-foreground)]">
                               {t('approval.toolEffect.callId')}: <span className="mono">{handoff.call_id}</span>
                               {handoff.result_digest && (
                                 <> · {t('approval.toolEffect.resultDigest')}: <span className="mono break-all">{handoff.result_digest}</span></>
@@ -719,12 +719,12 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                             </p>
                           )}
                           {handoff.reason && (
-                            <p className="text-[11px] text-[var(--muted-foreground)]">
+                            <p className="text-xs text-[var(--muted-foreground)]">
                               {t('approval.panel.reason', { reason: handoff.reason })}
                             </p>
                           )}
                           {handoff.task_ref && (
-                            <p className="text-[11px] text-[var(--muted-foreground)]">
+                            <p className="text-xs text-[var(--muted-foreground)]">
                               {t('approval.panel.taskCreated')} <span className="mono">{handoff.task_ref}</span>
                             </p>
                           )}
@@ -732,7 +732,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                       ) : handoffPolling ? (
                         <ApiLoading label={t('approval.panel.waitingWorker')} />
                       ) : (
-                        <p className="text-[11px] text-[var(--muted-foreground)]">
+                        <p className="text-xs text-[var(--muted-foreground)]">
                           {t('approval.panel.noHandoff')}
                         </p>
                       )}
@@ -740,7 +740,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                       {handoffError && !effectCalendarError && <ApiErrorBanner error={handoffError} />}
                       {handoffExhausted && (
                         <div className="space-y-1">
-                          <p role="alert" className="text-[11px] text-[var(--amber)]">
+                          <p role="alert" className="text-xs text-[var(--amber)]">
                             {t('approval.panel.pollExhausted', { count: POLL_MAX_ATTEMPTS })}
                           </p>
                           <button
