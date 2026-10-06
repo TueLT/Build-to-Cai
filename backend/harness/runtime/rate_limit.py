@@ -10,8 +10,9 @@ ghi nhu cầu vào bucket; đặt chỗ chỉ được cấp từ phần còn l�
 hơn, hoặc cùng ưu tiên mà đến trước). Chưa chia phần theo org.
 
 Bản bền (nhiều process worker, Spec 029) là `persistence.model_rate_limits.PgModelRateLimiter`; bản trong bộ nhớ ở đây
-cho test và harness không có DB. Trần ban đầu từ `CAI_MODEL_TPM_LIMITS` (tùy chọn), thiếu thì học từ header; chưa biết
-trần thì không giới hạn.
+cho test và harness không có DB. Trần từ `CAI_MODEL_TPM_LIMITS` (tùy chọn): header `x-ratelimit-limit-tokens` chỉ hạ được
+trần đó, không nâng quá (đặt thấp hơn trần thật để chừa chỗ cho token provider tự sinh trong một lượt, ví dụ vòng lặp
+code interpreter); model không khai thì học từ header; chưa biết trần thì không giới hạn.
 
 Ước lượng token vào (R-05, review 03/10/2026): đếm ký tự bỏ sót token phía provider — nhất là `item_reference` (output
 đã lưu của lượt trước, Spec 046: vài chục ký tự mà provider tính đủ nội dung). Lời gọi sau của cùng transcript vì vậy
@@ -333,6 +334,8 @@ class InMemoryRateLimiter:
                     bucket.level = float(headers.limit_tokens)
                     bucket.at = now
                 bucket.capacity = headers.limit_tokens
+                if model in self._limits:  # env là trần: header chỉ hạ được, không nâng quá env
+                    bucket.capacity = min(bucket.capacity, self._limits[model])
             if bucket.capacity is None:
                 return
             level = self._level(bucket, now)

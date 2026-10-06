@@ -7,11 +7,13 @@ import { PersonAvatar } from './MessageRow';
 
 /** Token "@…" đang gõ ở cuối ô nhập (sau khoảng trắng hoặc ở đầu). */
 const MENTION_QUERY = /(^|\s)@([^\s@]*)$/;
+/** Ký tự nối tiếp tên (chữ/số): "@<tên>" theo sau bởi ký tự này là một tên khác dài hơn, không phải tên này. */
+const NAME_CHAR = /[\p{L}\p{N}_]/u;
 
 /**
  * Spec 055 §4 (Q17/Q26): gõ "@" trong khung soạn để nhắc một agent → tin thành việc mới giao thẳng agent đó (backend kiểm
- * agent thuộc hội thoại và `agent.execute`). Chọn agent chèn "@<tên> " và nhớ ref `agent:<id>`; khi gửi, chỉ ref mà
- * "@<tên>" còn trong chữ mới đi kèm (`mentionsFor`). Nhiều agent được @ → mỗi agent một việc (`request_ids`); phòng không @ agent nào → chỉ là tin giữa người (`status = posted`).
+ * agent thuộc hội thoại và `agent.execute`). Chọn agent chèn "@<tên> "; khi gửi, ref đi kèm được đọc từ chính chữ sắp gửi
+ * (`mentionsFor`), nên "@<tên>" dán vào hay gõ tay cũng nhận như chọn từ danh sách. Nhiều agent được @ → mỗi agent một việc (`request_ids`); phòng không @ agent nào → chỉ là tin giữa người (`status = posted`).
  * Phòng (Spec 055 §6): `agents` là agent của phòng, `members` là thành viên phòng (ref `user:<id>`, người được @ nhận
  * thông báo; không tạo việc). Phản hồi #15: agent chính đứng đầu, rồi agent khác, rồi người — mỗi nhóm một tiêu đề; mỗi
  * mục có một dòng vai trò/mô tả thay cho id.
@@ -30,7 +32,6 @@ export function useMentionPicker({ value, setValue, agents, members = [], leadAg
   const listId = useId();
   const [activeIndex, setActiveIndex] = useState(0);
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
-  const [picked, setPicked] = useState<{ label: string; ref: string }[]>([]);
   const listRef = useRef<HTMLUListElement>(null);
 
   const match = MENTION_QUERY.exec(value);
@@ -52,7 +53,6 @@ export function useMentionPicker({ value, setValue, agents, members = [], leadAg
 
   const choose = (option: MentionOption) => {
     setValue(value.replace(MENTION_QUERY, `$1@${option.label} `));
-    setPicked((items) => [...items.filter((item) => item.ref !== option.ref), { label: option.label, ref: option.ref }]);
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -64,9 +64,21 @@ export function useMentionPicker({ value, setValue, agents, members = [], leadAg
     else if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); choose(items[activeIndex]); }
   };
 
-  /** Ref được @ còn trong chữ sắp gửi (người dùng có thể đã xóa "@<tên>"). */
-  const mentionsFor = (text: string) => picked.filter((item) => text.includes(`@${item.label}`)).map((item) => item.ref);
-  const reset = () => setPicked([]);
+  /**
+   * Ref được @ trong chữ sắp gửi, theo thứ tự xuất hiện, không lặp. Mỗi "@" (ở đầu hoặc sau khoảng trắng) khớp tên dài
+   * nhất bắt đầu tại đó, để "@A01 Quản lý đội xe" không bị nhận nhầm thành một tên ngắn hơn trùng phần đầu.
+   */
+  const mentionsFor = (text: string) => {
+    const byLength = [...options].sort((a, b) => b.label.length - a.label.length);
+    const refs: string[] = [];
+    for (let at = text.indexOf('@'); at !== -1; at = text.indexOf('@', at + 1)) {
+      if (at > 0 && !/\s/.test(text[at - 1])) continue;
+      const hit = byLength.find((option) => option.label && text.startsWith(option.label, at + 1)
+        && !NAME_CHAR.test(text.charAt(at + 1 + option.label.length)));
+      if (hit && !refs.includes(hit.ref)) refs.push(hit.ref);
+    }
+    return refs;
+  };
 
   const optionId = (index: number) => `${listId}-option-${index}`;
   const inputProps = {
@@ -130,5 +142,5 @@ export function useMentionPicker({ value, setValue, agents, members = [], leadAg
     </div>
   ) : null;
 
-  return { open, menu, onKeyDown, inputProps, mentionsFor, reset };
+  return { open, menu, onKeyDown, inputProps, mentionsFor };
 }

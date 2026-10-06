@@ -71,7 +71,7 @@ describe('FileAttachments', () => {
     const onAttach = vi.fn();
     render(<ConversationFilesPanel conversationId="conv-1" devUser={OWNER} attachedIds={[]} onAttach={onAttach}
       onClose={vi.fn()} />);
-    const dialog = await screen.findByRole('dialog', { name: 'File của hội thoại' });
+    const dialog = await screen.findByRole('dialog', { name: 'File của cuộc trò chuyện' });
     expect(await within(dialog).findByText('3 dòng × 2 cột', { exact: false })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Đính kèm lại ton-kho.csv' }));
     expect(onAttach).toHaveBeenCalledWith(FILE);

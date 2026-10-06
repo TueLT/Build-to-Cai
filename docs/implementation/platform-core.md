@@ -2419,6 +2419,9 @@ kế hoạch/giao việc xảy ra lúc nào. Mọi thứ xảy ra sau (kế ho�
 
 ### Dòng thời gian (§3c)
 
+- Câu tiến độ của run gốc ngay trước tin giao việc hiện riêng trong hội thoại, trước đợt giao việc đó; không lặp trong
+  `ActivityBlock.notes`. Các câu tiến độ khác vẫn gộp vào dòng lượt. Áp dụng theo thứ tự tin và cùng `parent_run_id`, không
+  phụ thuộc Template hay tên agent; assignment cũ thiếu tin giao việc giữ cách hiển thị cũ.
 - `conversationTimeline.buildConversationTimeline`: request theo thứ tự xuất hiện, tin của một request liền nhau (request sau
   nằm hoàn toàn dưới request trước); tin thuộc request theo `request_id` hoặc `run_id` trong cây run (câu trả lời, chỉ dẫn
   không mang `request_id`). Mỗi tin của requester sau tin giao việc (chỉ dẫn khi tiếp tục — Spec 045, câu trả lời) mở một

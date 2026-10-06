@@ -15,7 +15,7 @@ import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { AlertCircle, ArrowRight, Bell, ChevronDown, MessageSquare, Pause, Send } from 'lucide';
 import { MultiAgentArchitectureDiagram, agentMascotColor, type DiagramAgent } from './MultiAgentArchitectureDiagram';
-import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
+import { taskStatusLabel, TASK_STATUS_TONE } from './apiLabels';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
 import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { agentStatus } from './RegistryAgentProfile';
@@ -265,7 +265,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                       <li key={task.task_id} className="flex items-center gap-3 py-2.5">
                         <span className={`status ${TASK_STATUS_TONE[task.status]} w-24 flex-none`}>
                           <span className="dot" />
-                          <span>{TASK_STATUS_LABEL[task.status]}</span>
+                          <span>{taskStatusLabel(task.status)}</span>
                         </span>
                         <button type="button" onClick={() => onSelectTask(task)} className="min-w-0 flex-1 text-left">
                           <div className="truncate text-[13px] font-medium text-[var(--foreground)] hover:text-[var(--blue)]">{task.objective}</div>

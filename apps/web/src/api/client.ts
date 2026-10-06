@@ -16,6 +16,7 @@
 
 import type { components } from './schema';
 import { runtimeConfig } from './runtimeConfig';
+import i18n from '../i18n';
 
 type Schemas = components['schemas'];
 
@@ -144,46 +145,28 @@ export function isApiError(value: unknown): value is ApiError {
   return value instanceof ApiError;
 }
 
-/** Nhãn tiếng Việt cho lỗi; ưu tiên phân loại theo status vì enum `code` chưa được chốt. */
-export function describeApiError(error: ApiError): string {
-  // Code có nghĩa riêng cho người dùng; còn lại phân loại theo status.
-  if (error.code === 'demo_configuration_only') {
-    return 'Môi trường này không cho sửa cấu hình agent (chỉ bật ở local/test/demo).';
-  }
-  if (error.code === 'template_not_configured') {
-    return 'Tổ chức chưa có Template hiện hành. Cần seed Template trước khi dùng.';
-  }
+/** Nhãn lỗi theo ngôn ngữ đang chọn (i18n `apiError.*`); ưu tiên `code` có nghĩa riêng, còn lại theo status. */
+const CODE_MESSAGES = new Set([
+  'demo_configuration_only', 'template_not_configured',
   // Spec 057 §5: lỗi của luồng đặt họp (phiếu duyệt có thông báo i18n riêng, đây là bản dự phòng cho banner chung).
-  if (error.code === 'attendee_not_in_org') {
-    return 'Có người được mời không thuộc org hoặc chưa liên kết tài khoản Google.';
-  }
-  if (error.code === 'not_organizer') {
-    return 'Bạn không phải người tổ chức sự kiện này nên không dời hay hủy được.';
-  }
-  if (error.code === 'user_account_not_connected') {
-    return 'Bạn cần kết nối Google Calendar ở Cài đặt › Kết nối.';
-  }
+  'attendee_not_in_org', 'not_organizer', 'user_account_not_connected',
+]);
+
+export function describeApiError(error: ApiError): string {
+  if (CODE_MESSAGES.has(error.code)) return i18n.t(`apiError.${error.code}`);
   switch (error.kind) {
-    case 'network':
-      return 'Không gọi được API (mất kết nối hoặc API chưa chạy).';
     case 'unauthenticated':
-      return currentAuthMethod === 'google'
-        ? 'Phiên đăng nhập Google đã hết hạn hoặc bị thu hồi. Hãy đăng xuất rồi đăng nhập lại.'
-        : 'Chưa xác minh được danh tính. Local cần bật CAI_DEV_IDENTITY và gửi X-Dev-User hợp lệ.';
+      return i18n.t(currentAuthMethod === 'google' ? 'apiError.unauthenticatedGoogle' : 'apiError.unauthenticatedDev');
+    case 'network':
     case 'forbidden':
-      return 'Không đủ quyền với danh tính đang chọn.';
     case 'not_found':
-      return 'Không tìm thấy dữ liệu (hoặc danh tính hiện tại không được phép thấy).';
     case 'conflict':
-      return 'Dữ liệu đã đổi phiên bản ở máy chủ. Hãy tải lại rồi thao tác trên bản mới.';
     case 'validation':
-      return 'Dữ liệu gửi lên không hợp lệ theo schema.';
     case 'not_implemented':
-      return 'Route này chưa được backend triển khai.';
     case 'unavailable':
-      return 'Phụ thuộc chưa sẵn sàng (thường là chưa cấu hình database cho API).';
+      return i18n.t(`apiError.${error.kind}`);
     default:
-      return error.message || 'Lỗi không xác định từ API.';
+      return error.message || i18n.t('apiError.unknown');
   }
 }
 
@@ -730,9 +713,11 @@ export type MessageShareReceipt = Schemas['MessageShareReceipt'];
 export const listRooms = (options: CallOptions) => request<Schemas['RoomPage']>('/rooms', options);
 export const openRoom = (roomId: string, options: CallOptions) =>
   request<RoomView>(`/rooms/${encodeURIComponent(roomId)}/open`, { ...options, method: 'POST' });
-/** Q10.4: requester chia sẻ câu trả lời đang "xem riêng" với cả phòng. */
+/** Q10.4: requester chia sẻ câu trả lời đang "xem riêng" với cả phòng. Chỉ gọi sau khi người dùng đã xác nhận: người
+ * không đọc được nguồn sẽ đọc được chữ của câu trả lời (issue #109). */
 export const shareMessage = (messageId: string, options: CallOptions) =>
-  request<MessageShareReceipt>(`/messages/${encodeURIComponent(messageId)}/share`, { ...options, method: 'POST' });
+  request<MessageShareReceipt>(`/messages/${encodeURIComponent(messageId)}/share`,
+    { ...options, method: 'POST', body: { acknowledge_disclosure: true } });
 
 // --- Tạo / tắt agent (Spec 014): options chỉ gồm thứ người dùng được gắn; 403 = không hiện nút tạo ---
 export type AgentCreationOptions = Schemas['AgentCreationOptions'];

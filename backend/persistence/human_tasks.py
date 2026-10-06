@@ -30,6 +30,8 @@ from persistence.schema import assignments, idempotency_keys, notifications, run
 TERMINAL_TASK_STATUSES = frozenset({"completed", "failed", "cancelled"})
 ENDED_RUN_STATUSES = frozenset({"failed", "cancelled"})
 HUMAN_RESULT_KEY = "human_result"
+# = persistence.effect.EFFECT_PAYLOAD_KEY (không import: effect → … → harness_stores → module này là vòng import).
+EFFECT_PAYLOAD_KEY = "effect_payload"
 TASK_CANCELLED_KIND = "task.cancelled"
 RESULT_OPERATION = "task.result"
 CANCEL_OPERATION = "task.cancel"
@@ -181,9 +183,12 @@ class PgHumanTaskStore:
                 return dict(replay.result_ref)
             assignment = conn.execute(select(assignments.c.assignee_kind, assignments.c.result).where(
                 assignments.c.org_id == org_id, assignments.c.task_id == task_id)).one_or_none()
-            if assignment is None or assignment.assignee_kind != "user":
+            # Task do effect đã duyệt tạo (giao_viec_xuong…) không có assignment và không run nào chờ kết quả: người
+            # nhận vẫn gửi kết quả để đóng việc; chỉ ghi lên task.
+            effect_task = assignment is None and EFFECT_PAYLOAD_KEY in (task.result_payload or {})
+            if not effect_task and (assignment is None or assignment.assignee_kind != "user"):
                 raise HumanTaskConflict("task không phải việc giao cho người từ một run")
-            if (task.status in TERMINAL_TASK_STATUSES or assignment.result is not None
+            if (task.status in TERMINAL_TASK_STATUSES or (assignment is not None and assignment.result is not None)
                     or human_result_of(task.result_payload) is not None):
                 raise HumanTaskConflict("task đã có kết quả hoặc đã đóng")
             version = task.version + 1

@@ -5,6 +5,12 @@ file của run, tóm tắt hội thoại, usage… Cách làm: từ các dòng `
 xuống mọi dòng con (cháu…, kể cả run con trỏ run cha) tới khi không còn dòng mới, rồi xóa từ bảng lá lên trong một
 transaction — bảng mới thêm sau này tự được tính, không cần sửa script.
 
+Hai chỗ không đi được theo foreign key xuống (issue #110), gom riêng:
+- Task: run trỏ tới task (`runs.task_id`), task không trỏ về hội thoại; việc giao cho người / task của effect chỉ ghi
+  `source_run_id` (không có foreign key). Gom task của run bị xóa, trừ task còn run ngoài phạm vi dùng tới.
+- `notifications` (không có foreign key): xóa thông báo trỏ tới task/run/đề xuất/hội thoại bị xóa (`target_ref`).
+Với `--org` (không kèm `--rooms-only`), dọn luôn task và thông báo mồ côi do lần xóa trước (bản cũ của script) để lại.
+
 Giữ lại:
 - Dòng `conversations` (phòng vẫn mở được, hội thoại riêng vẫn ở thanh bên) — trừ khi `--drop-conversations` (chỉ xóa
   hội thoại riêng không thuộc routine; phòng luôn được giữ vì gắn với Template).
@@ -25,7 +31,7 @@ import argparse
 import sys
 from collections.abc import Iterable
 
-from sqlalchemy import Connection, Table, and_, select, text, tuple_, update
+from sqlalchemy import Connection, Table, and_, or_, select, text, tuple_, update
 
 from persistence.db import create_engine_from_env
 from persistence.schema import metadata
@@ -61,6 +67,12 @@ def collect(conn: Connection, conversation_filter) -> dict[str, Rows]:
     conversations = metadata.tables["conversations"]
     selected: dict[str, Rows] = {"conversations": {
         _pk(conversations, r): dict(r) for r in conn.execute(select(conversations).where(conversation_filter)).mappings()}}
+    _close(conn, selected)
+    return selected
+
+
+def _close(conn: Connection, selected: dict[str, Rows]) -> None:
+    """Thêm vào `selected` mọi dòng con (theo foreign key) của các dòng đã chọn, tới điểm bất động."""
     changed = True
     while changed:
         changed = False
@@ -82,7 +94,56 @@ def collect(conn: Connection, conversation_filter) -> dict[str, Rows]:
                         if key not in rows:
                             rows[key] = dict(r)
                             changed = True
-    return selected
+
+
+def _add_rows(conn: Connection, selected: dict[str, Rows], table: Table, condition) -> None:
+    rows = selected.setdefault(table.name, {})
+    for r in conn.execute(select(table).where(condition)).mappings():
+        rows.setdefault(_pk(table, r), dict(r))
+
+
+def _ids(selected: dict[str, Rows], table: str, column: str) -> set[str]:
+    return {row[column] for row in selected.get(table, {}).values() if row.get(column)}
+
+
+def collect_tasks(conn: Connection, selected: dict[str, Rows], *, sweep_org: str | None) -> None:
+    """Task của run bị xóa (không tới được theo foreign key) và, nếu `sweep_org`, task mồ côi của org."""
+    tasks, runs = metadata.tables["tasks"], metadata.tables["runs"]
+    run_ids = _ids(selected, "runs", "run_id")
+    task_ids = _ids(selected, "runs", "task_id")
+    for part in _chunks(sorted(run_ids)):
+        task_ids |= set(conn.execute(select(tasks.c.task_id).where(tasks.c.source_run_id.in_(part))).scalars())
+    if sweep_org:
+        # Mồ côi: không run nào trỏ tới, run tạo ra nó (nếu có) không còn, không gắn hội thoại.
+        task_ids |= set(conn.execute(select(tasks.c.task_id).where(
+            tasks.c.org_id == sweep_org, tasks.c.conversation_id.is_(None),
+            ~select(runs.c.run_id).where(runs.c.task_id == tasks.c.task_id).exists(),
+            ~select(runs.c.run_id).where(runs.c.run_id == tasks.c.source_run_id).exists(),
+        )).scalars())
+    # Task còn run ngoài phạm vi xóa dùng tới thì giữ (xóa sẽ kéo theo run của hội thoại khác).
+    for part in _chunks(sorted(task_ids)):
+        for run_id, task_id in conn.execute(select(runs.c.run_id, runs.c.task_id).where(runs.c.task_id.in_(part))):
+            if run_id not in run_ids:
+                task_ids.discard(task_id)
+    for part in _chunks(sorted(task_ids)):
+        _add_rows(conn, selected, tasks, tasks.c.task_id.in_(part))
+    _close(conn, selected)
+
+
+def collect_notifications(conn: Connection, selected: dict[str, Rows], *, sweep_org: str | None) -> None:
+    """Thông báo trỏ tới task/run/đề xuất/hội thoại bị xóa; nếu `sweep_org`, cả thông báo trỏ tới task/run không còn."""
+    notifications, tasks, runs = (metadata.tables[n] for n in ("notifications", "tasks", "runs"))
+    targets = (_ids(selected, "tasks", "task_id") | _ids(selected, "runs", "run_id")
+               | _ids(selected, "proposals", "proposal_id") | _ids(selected, "conversations", "conversation_id"))
+    for part in _chunks(sorted(targets)):
+        _add_rows(conn, selected, notifications, notifications.c.target_ref.in_(part))
+    if sweep_org:
+        _add_rows(conn, selected, notifications, and_(
+            notifications.c.org_id == sweep_org,
+            or_(and_(notifications.c.target_ref.like("task\\_%"),
+                     ~select(tasks.c.task_id).where(tasks.c.task_id == notifications.c.target_ref).exists()),
+                and_(notifications.c.target_ref.like("run\\_%"),
+                     ~select(runs.c.run_id).where(runs.c.run_id == notifications.c.target_ref).exists()))))
 
 
 def _immutability_triggers(conn: Connection, table: str) -> list[str]:
@@ -120,6 +181,9 @@ def main(argv: list[str] | None = None) -> int:
     engine = create_engine_from_env()
     with engine.begin() as conn:
         selected = collect(conn, condition)
+        sweep_org = args.org if args.org and not args.rooms_only else None
+        collect_tasks(conn, selected, sweep_org=sweep_org)
+        collect_notifications(conn, selected, sweep_org=sweep_org)
         picked = selected["conversations"]
         if not picked:
             print("Không có hội thoại nào khớp.")

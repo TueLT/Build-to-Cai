@@ -243,6 +243,7 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
   className = '',
   agents,
 }) => {
+  const { t } = useTranslation();
   const [internalSelectedId, setInternalSelectedId] = useState<string>('master-1');
 
   const currentId = selectedAgentId || internalSelectedId;
@@ -285,7 +286,7 @@ export const MultiAgentArchitectureDiagram: React.FC<MultiAgentArchitectureDiagr
       {/* Khung viền thanh điều khiển phía trên (Header Control Bar) */}
       <div className="relative z-10 w-full flex items-center pb-3 mb-2 border-b border-[var(--border)] px-1">
         <span className="text-xs font-semibold tracking-wide text-[var(--foreground)]">
-          Sơ đồ phân cấp Multi-Agent
+          {t('hierarchy.diagramTitle')}
         </span>
       </div>
 

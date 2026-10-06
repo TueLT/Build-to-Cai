@@ -1,6 +1,7 @@
 import React, { useId, useCallback, useLayoutEffect, useState } from 'react';
 import { ChevronDown } from 'lucide';
 import { MorphIcon } from './MorphIcon';
+import { useTranslation } from 'react-i18next';
 import { usePopoverList } from './usePopoverList';
 
 export interface MultiSelectOption<T = string> {
@@ -42,7 +43,7 @@ export function MultiSelect<T extends string = string>({
   options,
   values,
   onChange,
-  placeholder = 'Chọn…',
+  placeholder,
   emptyLabel,
   disabled = false,
   size = 'md',
@@ -115,18 +116,19 @@ export function MultiSelect<T extends string = string>({
   }[size];
   const boxClasses = 'rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--connector)] transition-colors';
 
+  const { t } = useTranslation();
   const widthStyle = width === 'full' ? 'w-full' : width === 'auto' ? 'w-auto' : width;
 
   const showPlaceholder = selectedOptions.length === 0 || !showSelectedInTrigger;
   const triggerLabel =
     showPlaceholder
-      ? placeholder
+      ? placeholder ?? t('common.selectPlaceholder')
       : selectedOptions.length <= 2
       ? selectedOptions.map((opt) => opt.label).reduce<React.ReactNode[]>(
           (acc, label, idx) => (idx === 0 ? [label] : [...acc, ', ', label]),
           []
         )
-      : `${selectedOptions.length} mục đã chọn`;
+      : t('common.selectedCount', { count: selectedOptions.length });
 
   const trigger = (
     <button

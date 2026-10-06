@@ -4,7 +4,7 @@
  * Mục D — giao việc là **một tin thường** của agent giao (không còn thẻ có viền), dưới nó là một hàng trả lời kiểu Slack:
  *
  *   [A1] A01 Quản lý đội xe · 07:30
- *        @A02 Tình trạng xe  Đánh giá tình trạng xe ca sáng KV01…   (brief tối đa 2 dòng, "Xem thêm")
+ *        @A02 Tình trạng xe  Đánh giá tình trạng xe ca sáng KV01…   (brief luôn hiện đầy đủ)
  *        [A2] 10 bước · xong 07:33 · Xem luồng                       (xong)
  *        [A2] ◌ đang làm · đọc dữ liệu · Xem luồng                    (đang chạy — vòng quay chỉ khi agent đang làm)
  *        [A2] ◷ Đang chờ bạn trả lời · Xem luồng                      (chờ người — đồng hồ tĩnh)
@@ -150,9 +150,6 @@ export function FollowUpStatus({ followUp, runs, viewer }: { followUp: FollowUp;
   );
 }
 
-/** Brief dài hơn mức này (hoặc nhiều dòng) thì kẹp 2 dòng, có "Xem thêm". */
-const BRIEF_CLAMP = 160;
-
 /**
  * Mục D: tin giao việc của agent (nội dung của hàng tin — đầu hàng avatar · tên · giờ do `MessageRow` vẽ). `active`:
  * luồng đang mở bên phải. `followUps`: các lượt nhắn tiếp trong luồng — "↳ N trao đổi tiếp" + trạng thái lượt mới nhất.
@@ -172,26 +169,16 @@ export function DelegationMessage({ thread, text, runs, viewer, active = false, 
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   const humanize = useHumanizeRefs();
-  const [open, setOpen] = React.useState(false);
   const names = { from: refDisplay(thread.from_agent_ref).label, to: refDisplay(thread.to_agent_ref).label };
   const brief = humanize((text ?? '').trim() || thread.objective_preview);
-  const long = brief.length > BRIEF_CLAMP || brief.includes('\n');
   return (
     <section aria-label={t('room.taskRegion', names)} data-testid="task-line" data-thread={thread.thread_id}
       className="msg-prose">
-      <p data-testid="task-head" className={`whitespace-pre-wrap break-words text-[length:var(--chat-body)] leading-6 text-[var(--foreground)] ${
-        long && !open ? 'line-clamp-2' : ''}`}>
+      {/* Brief luôn hiện đầy đủ, không kẹp dòng / "Xem thêm" (user yêu cầu 06/10). */}
+      <p data-testid="task-head" className="whitespace-pre-wrap break-words text-[length:var(--chat-body)] leading-6 text-[var(--foreground)]">
         <Mention refId={`agent:${thread.to_agent_ref}`} />{' '}{brief}
       </p>
-      <span className="flex flex-wrap items-center gap-x-2">
-        {long && (
-          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="task-brief-toggle"
-            className="text-[length:var(--chat-small)] font-medium text-[var(--blue)] hover:underline">
-            {open ? t('room.less') : t('room.more')}
-          </button>
-        )}
-        <ContinuesPreviousWork thread={thread} />
-      </span>
+      <ContinuesPreviousWork thread={thread} />
       <button type="button" className="thread-reply" onClick={() => onOpen(thread)} aria-pressed={active}
         data-testid="task-reply" title={t('room.openThreadOf', names)}>
         <span className="flex min-w-0 max-w-full items-center gap-1.5">

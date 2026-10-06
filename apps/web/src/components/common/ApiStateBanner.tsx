@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { ApiError, describeApiError } from '../../api/client';
 
 /**
@@ -8,7 +9,9 @@ import { ApiError, describeApiError } from '../../api/client';
 export const ApiErrorBanner: React.FC<{ error: ApiError; onRetry?: () => void }> = ({
   error,
   onRetry,
-}) => (
+}) => {
+  const { t } = useTranslation();
+  return (
   <div
     role="alert"
     className="flex items-start gap-3 p-3 rounded-lg border border-[var(--red)]/30 bg-rose-50 dark:bg-rose-950/30 text-xs text-[var(--foreground)]"
@@ -30,16 +33,20 @@ export const ApiErrorBanner: React.FC<{ error: ApiError; onRetry?: () => void }>
     </div>
     {onRetry && (
       <button type="button" onClick={onRetry} className="btn ghost text-xs flex-none">
-        Tải lại
+        {t('common.reload')}
       </button>
     )}
   </div>
-);
+  );
+};
 
 /** Trạng thái đang tải; luôn có text để người dùng biết UI chưa đứng hình. */
-export const ApiLoading: React.FC<{ label?: string }> = ({ label = 'Đang tải dữ liệu từ API…' }) => (
-  <p className="text-xs text-[var(--muted-foreground)] flex items-center gap-2 p-3">
-    <span className="w-2 h-2 rounded-full bg-[var(--amber)] animate-pulse" />
-    {label}
-  </p>
-);
+export const ApiLoading: React.FC<{ label?: string }> = ({ label }) => {
+  const { t } = useTranslation();
+  return (
+    <p className="text-xs text-[var(--muted-foreground)] flex items-center gap-2 p-3">
+      <span className="w-2 h-2 rounded-full bg-[var(--amber)] animate-pulse" />
+      {label ?? t('common.loading')}
+    </p>
+  );
+};

@@ -92,7 +92,7 @@ describe('DelegationMessage (phòng vòng 2, mục D)', () => {
     expect(screen.getByTestId('task-status')).toHaveTextContent('✕đã dừng');
   });
 
-  it('"@A02" là @nhắc theo màu avatar của agent, nền nhạt (phản hồi #11)', () => {
+  it('"@A02" là @nhắc theo màu avatar của agent (chữ màu mascot, sắc nhạt ở nền tối)', () => {
     stubFetch(() => undefined);
     card({ ...THREAD, status: 'done', with_state: 'done', with_ref: null }, {});
     const mention = within(screen.getByTestId('task-head')).getByTestId('mention');
@@ -100,19 +100,20 @@ describe('DelegationMessage (phòng vòng 2, mục D)', () => {
     expect(mention).toHaveAttribute('data-mention', `agent:${CHILD}`);
     expect(mention).toHaveClass('mention', 'mention-agent');
     expect(mention.style.getPropertyValue('--mention')).toMatch(/^#/);
+    expect(mention.style.getPropertyValue('--mention-dark')).toMatch(/^#/);
   });
 });
 
 describe('DelegationMessage — brief dài', () => {
-  it('brief kẹp 2 dòng, "Xem thêm" mở đầy đủ; không có viền thẻ (hàng trả lời kiểu Slack)', () => {
+  it('brief luôn hiện đầy đủ, không "Xem thêm"/"Thu gọn"; không có viền thẻ (hàng trả lời kiểu Slack)', () => {
     stubFetch(() => undefined);
     const long = `${'Đánh giá tình trạng xe ca sáng KV01 lúc 06:00 và 06:10. '.repeat(4)}Báo lại số xe sẵn sàng.`;
     render(<WithDirectory><DelegationMessage thread={{ ...THREAD, status: 'done', with_state: 'done' }} text={long} runs={{}}
       viewer={MANAGER} onOpen={vi.fn()} /></WithDirectory>);
-    expect(screen.getByTestId('task-head')).toHaveClass('line-clamp-2');
-    fireEvent.click(screen.getByRole('button', { name: 'Xem thêm' }));
     expect(screen.getByTestId('task-head')).not.toHaveClass('line-clamp-2');
-    expect(screen.getByRole('button', { name: 'Thu gọn' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('task-head')).toHaveTextContent('Báo lại số xe sẵn sàng.');
+    expect(screen.queryByRole('button', { name: 'Xem thêm' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Thu gọn' })).toBeNull();
     expect(screen.getByTestId('task-line').querySelector('.task-card')).toBeNull();
     expect(screen.getByTestId('task-reply')).toHaveClass('thread-reply');
   });

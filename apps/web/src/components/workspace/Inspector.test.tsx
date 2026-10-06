@@ -47,6 +47,6 @@ describe('Inspector hồ sơ member', () => {
     renderInspector('sample-orchestrator', false);
     expect(await screen.findByText('Cấu hình agent chỉ hiện với người có quyền agent.read.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cấu hình agent' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mở hội thoại' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mở cuộc trò chuyện' })).toBeInTheDocument();
   });
 });

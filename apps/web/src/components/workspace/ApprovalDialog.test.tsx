@@ -94,7 +94,7 @@ describe('ApprovalDialog — phiếu duyệt tối giản trong hội thoại', 
     open({ ...VIEW, approver_ref: 'user-khac' });
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByRole('group', { name: 'Quyết định' })).toBeNull();
-    expect(dialog).toHaveTextContent('Đang chờ user-khac duyệt. Bạn chỉ xem được phiếu này.');
+    expect(dialog).toHaveTextContent('Đang chờ user-khac duyệt. Bạn chỉ xem được yêu cầu duyệt này.');
   });
 
   it('Spec 054 §5: phiếu effect task nói rõ "Duyệt" tạo việc gì, giao cho ai (tên + role), không chép phân tích', async () => {
