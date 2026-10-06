@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, getSourceContent, type SourceContentView, type Message } from '../../api/client';
 import { useTranslation } from 'react-i18next';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { CodeOutput, CodeView } from '../common/CodeView';
 import { MorphIcon } from '../common/MorphIcon';
 import { ChevronDown, Link } from 'lucide';
 
@@ -82,9 +83,42 @@ function FixtureSource({ source, devUser, toolId, sandbox = false }: { source: S
   </div>;
 }
 
+/** Đoạn đã lưu của lần chạy sandbox: `Code:\n<code>` và (nếu có output) `\n\nOutput:\n<output>`
+ * (`harness/runtime/sandbox/runtime.py::_excerpt`); đoạn bị cắt ở giới hạn ký tự thì có thể thiếu phần output. */
+export function splitSandboxExcerpt(body: string): { code: string; output: string | null } | null {
+  const match = /^Code:\n([\s\S]*?)(?:\n\nOutput:\n([\s\S]*))?$/.exec(body);
+  return match ? { code: match[1], output: match[2] ?? null } : null;
+}
+
+/** JSON của kết quả tool, định dạng lại cho dễ đọc; không phải JSON (vd đoạn bị cắt) thì null. */
+function prettyJson(body: string): string | null {
+  try {
+    const value: unknown = JSON.parse(body);
+    return value !== null && typeof value === 'object' ? JSON.stringify(value, null, 2) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Thân nguồn: sandbox → khối code Python + output; kết quả tool → khối JSON (hoặc output thô); còn lại là văn bản. */
+function SourceBody({ body, note }: { body: string; note: 'sandbox' | 'tool' | 'synthetic' | null }) {
+  const sandbox = note === 'sandbox' ? splitSandboxExcerpt(body) : null;
+  if (sandbox) {
+    return <div className="space-y-2">
+      <CodeView code={sandbox.code} language="python" />
+      {sandbox.output !== null && <CodeOutput text={sandbox.output} />}
+    </div>;
+  }
+  if (note === 'tool') {
+    const json = prettyJson(body);
+    return json ? <CodeView code={json} language="json" /> : <CodeOutput text={body} wrap={!body.includes('\n')} />;
+  }
+  return <p className="whitespace-pre-wrap break-words">{body}</p>;
+}
+
 /** Nội dung đã dẫn của một nguồn (tải khi hiện): kiểm quyền + phiên bản ở server, bảng số liệu nếu có. `note`: ghi chú
  * loại dữ liệu ở đầu (sandbox, kết quả tool MCP không tin cậy, dữ liệu mô phỏng); `null` thì không ghi. Id/phiên bản
- * nguồn là chi tiết kỹ thuật ở cuối. */
+ * nguồn là chi tiết kỹ thuật ở cuối (sandbox và kết quả tool thì không hiện). */
 export function SourceContent({ source, devUser, note }: {
   source: Source;
   devUser: string;
@@ -114,16 +148,19 @@ export function SourceContent({ source, devUser, note }: {
     return () => controller.current?.abort();
   }, [source.source_id, source.content_hash, devUser]);
   const columns = data ? [...new Set(data.rows.flatMap(row => Object.keys(row)))] : [];
+  const machineSource = note === 'sandbox' || note === 'tool';
   return <section className="p-3 rounded-lg border border-[var(--border)] space-y-2" aria-label={t('sources.contentRegion', { id: source.source_id })}>
     {loading && <ApiLoading label={t('sources.checking')} />}
     {error && <ApiErrorBanner error={error} onRetry={() => void load()} />}
     {data && <>
       {note && <p className="font-medium">{t(note === 'sandbox' ? 'sources.sandboxNote' : note === 'tool' ? 'sources.toolNote' : 'sources.syntheticNote')}</p>}
       <h4 className="font-semibold break-words">{data.title}</h4>
-      <p className="whitespace-pre-wrap break-words">{data.body}</p>
+      <SourceBody body={data.body} note={note} />
       {data.kind === 'metrics' && <div className="overflow-x-auto max-w-full" tabIndex={0} role="region" aria-label={t('sources.tableRegion')}><table className="text-xs w-full border-collapse"><caption className="text-left">{t('sources.tableCaption')}</caption><thead><tr>{columns.map(column => <th key={column} scope="col" className="text-left p-2 border-b border-[var(--border)]">{column}</th>)}</tr></thead><tbody>{data.rows.map((row, i) => <tr key={i}>{columns.map(column => <td key={column} className="p-2 border-b border-[var(--border)]">{row[column] == null ? '—' : typeof row[column] === 'object' ? JSON.stringify(row[column]) : String(row[column])}</td>)}</tr>)}</tbody></table></div>}
-      {data.passage_locator && <p>{t('sources.location', { locator: data.passage_locator })}</p>}
-      <p className="text-[var(--muted-foreground)] break-all">{data.source_ref.source_id} · {data.source_ref.source_version}</p>
+      {/* Sandbox/tool: vị trí (`sandbox_execution`, `tool_result`) và id/phiên bản (`sandbox:ci_…` · `container:…`) là
+          chi tiết máy, không có ích cho người đọc nên không hiện; tài liệu vẫn hiện vị trí đoạn trích và phiên bản. */}
+      {!machineSource && data.passage_locator && <p>{t('sources.location', { locator: data.passage_locator })}</p>}
+      {!machineSource && <p className="text-[var(--muted-foreground)] break-all">{data.source_ref.source_id} · {data.source_ref.source_version}</p>}
     </>}
   </section>;
 }

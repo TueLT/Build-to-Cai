@@ -46,6 +46,40 @@ describe('MessageSources', () => {
     expect(await screen.findByText(/mang 12.5/)).toBeInTheDocument();
   });
 
+  it('sandbox: code hiện thành khối code Python, output là khối riêng giữ nguyên khoảng trắng', async () => {
+    const SANDBOX = {
+      source_id: 'sandbox:ci_rows', connection_ref: 'sandbox:code_sandbox', provider: 'sandbox' as const,
+      locator: 'sandbox://ci_rows?inputs=', source_version: 'container:cntr_1', content_hash: 'h3',
+      citation_ref: 'sandbox:ci_rows', synthetic: false, access_ref: 'tool:code_sandbox',
+    };
+    stubFetch((url) => url.includes('/api/v1/sources/')
+      ? jsonResponse({ source_ref: SANDBOX, kind: 'tool', title: 'code_sandbox', rows: [], passage_locator: 'sandbox_execution',
+        body: 'Code:\nd1 = pd.read_csv(f)\nd1.shape\n\nOutput:\n   vehicle_id  trang_thai\n0  TX0001      SAN_SANG' })
+      : undefined);
+    render(<MessageSources sources={[SANDBOX]} devUser={MANAGER} collapsed={false} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Xem kết quả tool: code_sandbox' }));
+    const block = await screen.findByTestId('code-block');
+    expect(block).toHaveTextContent('python');
+    expect(block.querySelector('pre')?.textContent).toBe('d1 = pd.read_csv(f)\nd1.shape\n');
+    expect(block).not.toHaveTextContent('Output');
+    expect(screen.getByTestId('code-output').querySelector('pre')?.textContent)
+      .toBe('   vehicle_id  trang_thai\n0  TX0001      SAN_SANG');
+    expect(screen.queryByText(/Vị trí: sandbox_execution/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/container:cntr_1/)).not.toBeInTheDocument();
+  });
+
+  it('kết quả tool là JSON: định dạng lại thành khối code json', async () => {
+    stubFetch((url) => url.includes('/api/v1/sources/')
+      ? jsonResponse({ source_ref: MCP_SOURCE, kind: 'tool', title: 'Tra ticket', rows: [], passage_locator: 'tool_result',
+        body: '{"ticket_id":"TCK-1001","rows":2}' })
+      : undefined);
+    render(<MessageSources sources={[MCP_SOURCE]} devUser={MANAGER} collapsed={false} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Xem kết quả tool: ticket_lookup' }));
+    const block = await screen.findByTestId('code-block');
+    expect(block).toHaveTextContent('json');
+    expect(block.querySelector('pre')?.textContent).toBe('{\n  "ticket_id": "TCK-1001",\n  "rows": 2\n}\n');
+  });
+
   it('nguồn MCP sai hình dạng không mở viewer', () => {
     render(<MessageSources sources={[{ ...MCP_SOURCE, source_id: 'mcp:ticket_lookup:khong-hop-le' }]} devUser={MANAGER} />);
     fireEvent.click(screen.getByRole('button', { name: '1 nguồn' }));

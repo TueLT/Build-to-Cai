@@ -8,6 +8,7 @@ import { reasoningKey, useRunActivity, type ReasoningDrafts } from '../../api/us
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
 import { useRefDisplay } from './identityDisplay';
 import { MorphIcon } from '../common/MorphIcon';
+import { CodeOutput, CodeView } from '../common/CodeView';
 import { ChevronDown, ChevronRight } from 'lucide';
 import { isHumanWait, isProviderWait, ProviderDownStatus } from './ProviderStatus';
 import { inWindow, type ActivityWindow } from './conversationTimeline';
@@ -121,11 +122,9 @@ function SandboxCallDetail({ item, devUser }: { item: RunActivityItem; devUser: 
   if (call.withheld) return <p className="text-xs text-[var(--muted-foreground)]">{t('sandbox.withheld')}</p>;
   const output = (call.outputs ?? []).map((part) => part.logs).join('\n');
   return (
-    <div className="space-y-1">
-      <pre data-testid="timeline-sandbox-code" className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--secondary)] p-2 text-xs">{call.code}</pre>
-      {output ? (
-        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--secondary)] p-2 text-xs">{output}</pre>
-      ) : <p className="text-xs text-[var(--muted-foreground)]">{t('sandbox.noOutput')}</p>}
+    <div className="space-y-2">
+      <div data-testid="timeline-sandbox-code"><CodeView code={call.code ?? ''} language="python" /></div>
+      {output ? <CodeOutput text={output} /> : <p className="text-xs text-[var(--muted-foreground)]">{t('sandbox.noOutput')}</p>}
     </div>
   );
 }
