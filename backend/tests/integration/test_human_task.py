@@ -173,6 +173,19 @@ def test_human_task_happy_path_resumes_run_and_reaches_effect(flow, engine):
             outbox_events.c.event_type == "assignment.completed", outbox_events.c.aggregate_id == row.assignment_id)).scalars().all()
     assert len(events) == 1 and events[0]["task_id"] == task_id and events[0]["assignee_kind"] == "user"
 
+    # Task do effect đã duyệt tạo cho ops-lead (không có assignment, không run nào chờ): người nhận vẫn gửi kết quả
+    # để đóng việc, một lần.
+    with engine.connect() as conn:
+        effect_task_id = conn.execute(select(tasks.c.task_id).where(
+            tasks.c.assignee_ref == OPS_LEAD, tasks.c.source_run_id == root_id)).scalar_one()
+    assert submit(client, headers, DESK_HEAD, effect_task_id).status_code == 403
+    closed = submit(client, headers, OPS_LEAD, effect_task_id, summary="Đã khắc phục máy in")
+    assert closed.status_code == 202, closed.text
+    assert (closed.json()["status"], closed.json()["outcome"]) == ("completed", "done")
+    assert submit(client, headers, OPS_LEAD, effect_task_id).status_code == 409
+    effect_view = client.get(f"/api/v1/tasks/{effect_task_id}", headers=headers(OPS_LEAD)).json()
+    assert effect_view["status"] == "completed" and effect_view["human_result"]["summary"] == "Đã khắc phục máy in"
+
 
 def test_outside_chain_assignment_requires_approval_before_task(flow, engine):
     client, headers, worker = flow

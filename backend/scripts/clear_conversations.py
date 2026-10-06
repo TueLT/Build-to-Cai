@@ -25,7 +25,7 @@ import argparse
 import sys
 from collections.abc import Iterable
 
-from sqlalchemy import Connection, Table, and_, select, tuple_, update
+from sqlalchemy import Connection, Table, and_, select, text, tuple_, update
 
 from persistence.db import create_engine_from_env
 from persistence.schema import metadata
@@ -38,6 +38,9 @@ KEEP_TABLES = frozenset({"routines", "routine_occurrences"})
 NULLIFY = {"memory_file_revisions": ("run_id",)}
 # Run worker đang cầm (đang chạy/sắp chạy); run chờ người/chờ con không bị worker đụng nên xóa được.
 ACTIVE_RUN_STATUSES = ("queued", "running")
+# Bảng append-only có trigger chặn DELETE (migration 0007): tắt đúng trigger đó trong transaction xóa rồi bật lại ngay;
+# DDL của PostgreSQL nằm trong transaction nên lỗi giữa chừng thì trigger cũng được hoàn tác về trạng thái bật.
+IMMUTABLE_TRIGGERS = {"run_config_snapshots": "run_config_immutable"}
 CHUNK = 500
 
 Rows = dict[tuple, dict]
@@ -150,7 +153,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {table.name}: {len(keys)} dòng")
             if args.yes:
                 # Một câu lệnh mỗi bảng: bảng tự tham chiếu (run con → run cha) xóa cả hai trong cùng câu lệnh.
+                trigger = IMMUTABLE_TRIGGERS.get(table.name)
+                if trigger:
+                    conn.execute(text(f'ALTER TABLE "{table.name}" DISABLE TRIGGER "{trigger}"'))
                 conn.execute(table.delete().where(_in(pk_cols, keys)))
+                if trigger:
+                    conn.execute(text(f'ALTER TABLE "{table.name}" ENABLE TRIGGER "{trigger}"'))
         if not args.yes:
             conn.rollback()
     if args.yes:
