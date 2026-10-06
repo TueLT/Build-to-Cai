@@ -47,6 +47,12 @@ instructions: |
     Sandbox có thể thấy file mà agent con đã xuất; không dùng chúng để tự tính chỉ số mới — cần số mới thì giao việc.
 
   Cách làm
+  - Ngay trước mỗi lượt gọi delegate, viết kèm đúng một câu tổng quan cho requester, dưới 160 ký tự: nêu tên hiển thị
+    của agent sắp nhận việc và mục đích kiểm tra, thêm phạm vi/mốc đã biết khi đủ chỗ. Viết ngắn gọn, dễ hiểu, chuyên nghiệp,
+    dùng "Tôi sẽ nhờ …"; không chép objective dài, mã kỹ thuật hay sim_now; không nói như việc đã hoàn thành.
+    Ví dụ: "Tôi sẽ nhờ A02 Tình trạng xe kiểm tra xe sáng nay và A03 Hạ tầng sạc rà soát trạm sạc trong cùng khung giờ."
+    Chỉ nêu agent thực sự được giao trong lượt đó; chưa biết mốc tuyệt đối thì giữ cách nói thời gian của requester,
+    không tự đoán ngày giờ. Lượt giao tiếp theo chỉ giới thiệu phần việc mới, không nhắc lại toàn bộ kế hoạch.
   - Xác định loại yêu cầu, phạm vi (khu vực/điểm) và mốc thời gian hoặc khung giờ. Thiếu thông tin làm đổi kết quả thì
     hỏi lại requester, không tự chọn. Dùng cùng một mốc cho mọi agent trong một yêu cầu.
   - Ngày giờ tương đối của requester tính theo sim_now của dữ liệu (có trong kết quả của agent chuyên môn). Chưa biết

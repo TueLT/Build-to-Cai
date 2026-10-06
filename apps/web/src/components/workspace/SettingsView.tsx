@@ -419,14 +419,15 @@ function SettingsHistory({ view, history, onReuse }: {
 
 const APPROVAL_MODES: ApprovalMode[] = ['auto', 'plan_first'];
 
-/** Hình xem trước một kiểu bố cục: hai tin mẫu (người khác, mình) dựng bằng chính class của hàng tin. */
+/** Hình xem trước một kiểu bố cục: hai tin mẫu (người khác, mình) trong khung mô phỏng màn chat; "sát trái" thì khối tin bám
+    mép trái, hai kiểu còn lại là cột hẹp nằm giữa khung. */
 function LayoutPreview({ layout }: { layout: ChatLayout }) {
   const { t } = useTranslation();
   const mine = layout === 'split';
   const bubble = 'w-fit max-w-full rounded-md px-3 py-1.5 text-xs';
   return (
-    <div aria-hidden="true" data-testid={`layout-preview-${layout}`}
-      className="space-y-2 rounded-lg bg-[var(--background)] p-3">
+    <div aria-hidden="true" data-testid={`layout-preview-${layout}`} className="rounded-lg bg-[var(--background)] p-3">
+    <div className={`space-y-2 ${layout === 'wide' ? '' : 'mx-auto max-w-[75%]'}`}>
       <div className="flex items-start gap-2">
         <span className="person-avatar flex h-7 w-7 flex-none items-center justify-center rounded-md text-[11px] font-semibold"
           style={{ '--person-hue': '150' } as React.CSSProperties}>X</span>
@@ -450,10 +451,11 @@ function LayoutPreview({ layout }: { layout: ChatLayout }) {
         </div>
       )}
     </div>
+    </div>
   );
 }
 
-/** Kiểu bố cục hội thoại của riêng trình duyệt này (`lib/chatLayout`): dạng luồng (Discord) hoặc hai phía (Messenger). */
+/** Kiểu bố cục hội thoại của riêng trình duyệt này (`lib/chatLayout`): Slack cột giữa, Slack sát trái hoặc hai phía (Messenger). */
 export function ChatAppearanceSettings() {
   const { t } = useTranslation();
   const layout = useChatLayout();

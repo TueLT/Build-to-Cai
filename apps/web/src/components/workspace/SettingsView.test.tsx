@@ -229,26 +229,33 @@ describe('SettingsView (Spec 033)', () => {
 
 
 describe('ChatAppearanceSettings', () => {
-  afterEach(() => { setChatLayout('split'); window.localStorage.removeItem(CHAT_LAYOUT_KEY); });
+  afterEach(() => { setChatLayout('stream'); window.localStorage.removeItem(CHAT_LAYOUT_KEY); });
 
-  it('mặc định hai phía; chọn dạng luồng thì lưu trên trình duyệt, chọn lại hai phía thì đổi lại', () => {
+  it('mặc định Slack cột giữa; chọn Slack sát trái / hai phía thì lưu trên trình duyệt, chọn lại cột giữa thì đổi lại', () => {
     render(<ChatAppearanceSettings />);
-    const stream = screen.getByRole('radio', { name: /Dạng luồng/ });
+    const stream = screen.getByRole('radio', { name: /Slack – cột giữa/ });
+    const wide = screen.getByRole('radio', { name: /Slack – sát trái/ });
     const split = screen.getByRole('radio', { name: /Hai phía/ });
-    expect(split).toBeChecked();
-    expect(stream).not.toBeChecked();
+    expect(stream).toBeChecked();
+    expect(wide).not.toBeChecked();
+    expect(split).not.toBeChecked();
     // Mỗi kiểu có hình xem trước riêng.
     expect(screen.getByTestId('layout-preview-stream')).toBeInTheDocument();
+    expect(screen.getByTestId('layout-preview-wide')).toBeInTheDocument();
     expect(screen.getByTestId('layout-preview-split')).toBeInTheDocument();
 
-    fireEvent.click(stream);
-    expect(stream).toBeChecked();
-    expect(window.localStorage.getItem(CHAT_LAYOUT_KEY)).toBe('stream');
+    fireEvent.click(wide);
+    expect(wide).toBeChecked();
+    expect(window.localStorage.getItem(CHAT_LAYOUT_KEY)).toBe('wide');
     expect(screen.getByRole('status')).toHaveTextContent('Đã lưu.');
 
     fireEvent.click(split);
     expect(split).toBeChecked();
     expect(window.localStorage.getItem(CHAT_LAYOUT_KEY)).toBe('split');
+
+    fireEvent.click(stream);
+    expect(stream).toBeChecked();
+    expect(window.localStorage.getItem(CHAT_LAYOUT_KEY)).toBe('stream');
   });
 
   it('mục "Giao diện chat" nằm trong menu Cài đặt cho mọi người dùng và mở được trang chọn kiểu', async () => {

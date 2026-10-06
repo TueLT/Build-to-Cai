@@ -172,28 +172,33 @@ a:focus-visible,
   --chat-title: 16px;
   --prose-max: 680px;
   --wide-max: 900px;
-  /* Nền xám rất nhạt cho khối phụ (brief trong khung luồng); hàng tin không còn dùng khi rê chuột. */
+  /* Nền xám rất nhạt: hàng tin khi rê chuột, khối phụ (brief trong khung luồng). */
   --msg-hover: oklch(.975 0 0);
 }
 [data-theme="dark"] {
   --msg-hover: oklch(.185 0 0);
 }
 .chat-stream { font-size: var(--chat-body); line-height: 1.6; }
-/* Một tin (hoặc một mục của nhóm tin cùng người): avatar 36px · nội dung. Thanh thao tác chỉ hiện khi rê chuột hoặc focus
-   (vẫn nằm trong DOM để Tab tới được). */
+/* Một tin (hoặc một mục của nhóm tin cùng người): avatar 36px · nội dung. Hàng icon thao tác dưới nội dung chỉ hiện khi rê
+   chuột hoặc focus (vẫn nằm trong DOM để Tab tới được). */
 .msg-row {
   position: relative;
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr);
   column-gap: 10px;
   padding: 2px 20px;
+  transition: background-color .12s ease;
 }
-.msg-row.msg-head-row { padding-top: 14px; }
+/* Rê chuột vào một tin: nền nhạt để thấy ranh giới từng tin (user yêu cầu 06/10, thay quyết định "không tô nền" 05/10). */
+.msg-row:hover { background: var(--msg-hover); }
+.msg-row.msg-head-row { padding-top: 20px; }
+/* Các tin giao việc liền nhau của cùng agent (A01 → @A02, @A03…): giãn thêm để từng việc tách bạch (user yêu cầu 06/10). */
+.msg-row:not(.msg-head-row):has(> .msg-body > [data-testid="task-line"]) { padding-top: 16px; }
 /* Tin của chính mình (kiểu Teams): không cột avatar, khối nội dung dồn phải, đầu hàng chỉ còn giờ. */
 .msg-row.msg-own { grid-template-columns: minmax(0, 1fr); }
 .msg-row.msg-own > .msg-avatar { display: none; }
 .msg-row.msg-own > .msg-body { display: flex; flex-direction: column; align-items: flex-end; }
-.msg-row.msg-own > .msg-tools { right: auto; left: 20px; }
+.msg-row.msg-own > .msg-body > .msg-actions { margin: 4px -6px 0 0; }
 /* Đầu hàng gọn: tên và giờ chữ nhỏ màu nhạt nằm ngay trên khung. */
 .msg-row [data-testid="message-head"] { font-size: var(--chat-meta); line-height: 18px; margin-bottom: 2px; }
 .msg-row [data-testid="message-head"] [data-testid="message-author"] { font-weight: 500; color: var(--muted-foreground); }
@@ -217,33 +222,24 @@ a:focus-visible,
   white-space: nowrap;
 }
 .msg-row:hover .msg-gutter-time, .msg-row:focus-within .msg-gutter-time { visibility: visible; }
-.msg-tools {
-  position: absolute;
-  top: -14px;
-  right: 20px;
-  z-index: 5;
+.msg-actions {
   display: flex;
   gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--background);
-  box-shadow: 0 2px 6px rgb(0 0 0 / .08);
+  margin: 4px 0 0 -6px;
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--transition);
 }
-.msg-row:hover > .msg-tools, .msg-row:focus-within > .msg-tools { opacity: 1; pointer-events: auto; }
+.msg-row:hover > .msg-body > .msg-actions, .msg-row:focus-within > .msg-body > .msg-actions { opacity: 1; pointer-events: auto; }
+/* Nút icon của hàng thao tác (chép, tải, ⋯): ô vuông 28px, tên ở tooltip. */
 .msg-tool {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 8px;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   border-radius: 6px;
-  font-size: var(--chat-meta);
   color: var(--muted-foreground);
-  white-space: nowrap;
 }
 .msg-tool:hover { background: var(--secondary); color: var(--foreground); }
 .agent-badge {
@@ -324,6 +320,10 @@ a:focus-visible,
 .chat-column { box-sizing: border-box; width: 100%; max-width: calc(40px + 36px + 10px + var(--prose-max)); margin-inline: auto; }
 /* Cột ô soạn: rộng bằng avatar + khoảng cách + chữ của tin (36 + 10 + 680px). */
 .composer-column { width: 100%; max-width: calc(36px + 10px + var(--prose-max)); }
+/* Bố cục "Slack – sát trái" (Cài đặt › Giao diện chat): bỏ cột giữa, luồng tin và ô soạn bám mép trái, trải hết chiều
+   ngang. Chữ của tin vẫn giới hạn --prose-max để dễ đọc. */
+.chat-wide .chat-column { max-width: none; margin-inline: 0; }
+.chat-wide .composer-column { max-width: none; }
 /* Nút "+" của thanh công cụ ô soạn. */
 .composer-tool {
   display: flex;
@@ -365,9 +365,8 @@ a:focus-visible,
 @keyframes chat-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 
-/* @nhắc (Mentions.tsx), bản tối giản: không nền. Người: chữ xanh lam như link; agent: chữ chính, đậm vừa — màu mascot
-   chỉ ở avatar (đỏ của mascot không đọc thành lỗi, phản hồi #11). `--mention`/`--mention-hue` vẫn được đặt cho nơi khác
-   dùng. */
+/* @nhắc (Mentions.tsx), bản tối giản: không nền. Người: chữ xanh lam như link; agent: chữ màu mascot của agent (trùng màu
+   avatar — user yêu cầu 06/10, thay quyết định cũ "chữ chính" của phản hồi #11), nền tối dùng sắc nhạt hơn cho dễ đọc. */
 .mention {
   --mention: hsl(var(--mention-hue, 176) 70% 42%);
   display: inline;
@@ -375,7 +374,8 @@ a:focus-visible,
   color: var(--blue);
   overflow-wrap: anywhere;
 }
-.mention.mention-agent { color: var(--foreground); }
+.mention.mention-agent { color: var(--mention); }
+[data-theme="dark"] .mention.mention-agent { color: var(--mention-dark, var(--mention)); }
 
 /* Markdown do agent viết (common/Markdown.tsx): code trong dòng và màu cú pháp của khối code (class hljs-*). */
 .markdown :not(pre) > code {
@@ -979,24 +979,6 @@ a:focus-visible,
 }
 @media (prefers-reduced-motion: reduce) {
   .tab-panel { animation: none; }
-}
-
-/* Chỉ báo agent đang viết: ba chấm nhảy lần lượt. Giảm chuyển động thì chỉ nhấp nháy mờ. */
-@keyframes typing-bounce {
-  0%, 60%, 100% { transform: translateY(0); opacity: .45; }
-  30% { transform: translateY(-4px); opacity: 1; }
-}
-.typing-dot {
-  animation: typing-bounce 1.2s ease-in-out infinite;
-}
-.typing-dot:nth-child(2) { animation-delay: .15s; }
-.typing-dot:nth-child(3) { animation-delay: .3s; }
-@keyframes typing-fade {
-  0%, 100% { opacity: .45; }
-  50% { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .typing-dot { animation-name: typing-fade; }
 }
 
 .property-list {

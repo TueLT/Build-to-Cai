@@ -2,17 +2,22 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * Kiểu bố cục hội thoại, theo từng trình duyệt (như ngôn ngữ và giao diện sáng/tối; lưu localStorage, lỗi thì dùng mặc định):
- * - `split` (kiểu Messenger): tin của mình căn phải, không avatar; tin người khác căn trái. Mặc định.
- * - `stream` (kiểu Discord): tin của mọi người, kể cả mình, đều căn trái, phân biệt bằng avatar và tên người gửi.
+ * - `stream` (kiểu Slack, cột giữa): tin của mọi người, kể cả mình, đều căn trái, phân biệt bằng avatar và tên người gửi;
+ *   luồng tin là một cột rộng vừa đọc nằm giữa màn. Mặc định.
+ * - `wide` (kiểu Slack, sát trái): như `stream` nhưng luồng tin và ô soạn trải hết chiều ngang, bám mép trái.
+ * - `split` (kiểu Messenger): tin của mình căn phải, không avatar; tin người khác căn trái (cột giữa).
  */
-export type ChatLayout = 'split' | 'stream';
+export type ChatLayout = 'stream' | 'wide' | 'split';
 
 export const CHAT_LAYOUT_KEY = 'cai-chat-layout';
-export const CHAT_LAYOUTS: ChatLayout[] = ['stream', 'split'];
-const DEFAULT_LAYOUT: ChatLayout = 'split';
+export const CHAT_LAYOUTS: ChatLayout[] = ['stream', 'wide', 'split'];
+const DEFAULT_LAYOUT: ChatLayout = 'stream';
 
 function readStored(): ChatLayout {
-  try { return window.localStorage.getItem(CHAT_LAYOUT_KEY) === 'stream' ? 'stream' : DEFAULT_LAYOUT; } catch { return DEFAULT_LAYOUT; }
+  try {
+    const stored = window.localStorage.getItem(CHAT_LAYOUT_KEY);
+    return CHAT_LAYOUTS.includes(stored as ChatLayout) ? stored as ChatLayout : DEFAULT_LAYOUT;
+  } catch { return DEFAULT_LAYOUT; }
 }
 
 let current: ChatLayout = typeof window === 'undefined' ? DEFAULT_LAYOUT : readStored();

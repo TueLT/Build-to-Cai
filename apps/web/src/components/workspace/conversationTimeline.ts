@@ -12,7 +12,8 @@
  *   một đoạn mới. Mỗi đoạn có một **dòng lượt** (`activity`): đoạn còn chạy (`live`) nằm ở dải "đang làm" trên khung soạn
  *   (không ở luồng); đoạn đã xong gắn vào tin cuối của agent gốc trong đoạn (`attachTo` — câu trả lời, câu hỏi, phiếu),
  *   không có tin nào thì đứng riêng tại lúc đoạn kết thúc.
- * - Câu tiến độ của agent gốc gộp vào dòng lượt của đoạn (`notes`), mở ra mới thấy.
+ * - Câu tiến độ ngay trước tin giao việc hiện riêng trước việc được giao; các câu tiến độ khác của agent gốc
+ *   gộp vào dòng lượt của đoạn (`notes`), mở ra mới thấy.
  * - Việc agent gốc giao là **tin giao việc** (`task`) tại lúc giao (hội thoại cũ không có tin giao việc: theo lúc tạo
  *   assignment). Tiến độ/kết quả của con, hỏi/đáp con ↔ cha, điều hướng chỉ nằm trong luồng của việc; trạng thái của việc
  *   (xong, không xong, dừng, chờ người) chỉ ở hàng "N trả lời" dưới tin giao việc (bản Slack tối giản, Project Lead đồng ý
@@ -220,7 +221,7 @@ function requestEntries(request: RequestView, messages: Message[], runs: Record<
     return { kind: 'message', key: message.message_id, time: message.created_at, message, request };
   };
   const fromRequester = (item: Item) => item.kind === 'message' && item.message.author_ref === request.requester_id;
-  // Câu tiến độ của agent gốc (không thuộc việc nào): gộp vào dòng lượt của đoạn khi có.
+  // Câu tiến độ của agent gốc (không thuộc việc nào).
   const rootNote = (item: Item) => item.kind === 'message' && item.message.kind === 'progress' && !item.message.thread_id;
   /** Tin của agent gốc mà dòng lượt gắn vào: câu trả lời, câu hỏi, phiếu (không phải câu tiến độ, không phải kế hoạch). */
   const rootOutput = (item: Item) => item.kind === 'message' && !!root && item.message.author_ref === root.agent_ref
@@ -244,7 +245,18 @@ function requestEntries(request: RequestView, messages: Message[], runs: Record<
       from: carried !== undefined ? carried : index === 0 ? null : segment[0].time,
       until: last ? null : segments[index + 1][0].time,
     };
-    const notes = segment.filter(rootNote).map((item) => (item as { message: Message }).message);
+    // Giữ câu tổng quan ngay trước mỗi đợt giao việc. Không suy ra từ assignment cũ thiếu tin giao việc.
+    const delegationNotes = new Set<string>();
+    segment.forEach((item, position) => {
+      const previous = segment[position - 1];
+      if (item.kind === 'task' && item.message && previous?.kind === 'message' && rootNote(previous)
+        && previous.message.run_id === item.thread.parent_run_id) {
+        delegationNotes.add(previous.message.message_id);
+      }
+    });
+    const foldedNote = (item: Item) => rootNote(item) && item.kind === 'message'
+      && !delegationNotes.has(item.message.message_id);
+    const notes = segment.filter(foldedNote).map((item) => (item as { message: Message }).message);
     const show = !!root && (last || notes.length > 0
       || threadsInWindow(threads.filter((thread) => thread.root_run_id === root.run_id), window).length > 0);
     carried = show ? undefined : window.from;
@@ -254,8 +266,8 @@ function requestEntries(request: RequestView, messages: Message[], runs: Record<
     const attachTo = output && output.kind === 'message' ? output.message.message_id : null;
     let anchorTime = segment[0].time;
     segment.forEach((item) => {
-      // Có dòng lượt: câu tiến độ của agent gốc không đứng riêng (mở dòng lượt mới thấy).
-      if (!(show && rootNote(item))) entries.push(toEntry(item));
+      // Câu tổng quan trước giao việc đứng riêng; các câu tiến độ khác chỉ thấy khi mở dòng lượt.
+      if (!(show && foldedNote(item))) entries.push(toEntry(item));
       if (fromRequester(item) || item.kind !== 'message' || item.message.kind === 'progress') anchorTime = item.time;
     });
     if (!root || !show) return;

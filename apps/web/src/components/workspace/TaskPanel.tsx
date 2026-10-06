@@ -4,7 +4,7 @@
  * dung kiểu transcript subagent của Claude Code:
  *
  * - Tiêu đề là agent **nhận** việc ("Luồng · A03 Hạ tầng sạc" — phản hồi #2), meta Giao bởi / Cho (màu người) / Trạng
- *   thái; brief thu gọn kèm "Xem đầy đủ".
+ *   thái; brief luôn hiện đầy đủ.
  * - Các bước "⎿" của agent con (dòng hoạt động của run con) xen theo thời gian với tin của luồng: điều hướng (nhãn
  *   "điều hướng"), hỏi/đáp con ↔ cha, câu hỏi/câu trả lời của người, kết quả của con, việc lồng (mở tiếp trong cùng khung).
  * - Khung soạn ở đáy: việc đang chạy → điều hướng (`POST /runs/{id}/guidance`) + nút Dừng; việc đã xong → nhắn tiếp thành
@@ -75,9 +75,6 @@ type Entry = { kind: 'step'; at: number; item: RunActivityItem } | { kind: 'item
 
 const STEP_KINDS = new Set<RunActivityItem['kind']>(['tool_call', 'sandbox_exec']);
 
-/** Brief dài hơn mức này (hoặc nhiều dòng) thì thu gọn, có "Xem đầy đủ". */
-const BRIEF_PREVIEW = 160;
-
 /**
  * Khung luồng. `page`: toàn trang (route riêng, điện thoại) — có nút về hội thoại thay cho nút đóng. `onOpenThread`: mở
  * việc khác (việc lồng, việc cấp trên) trong cùng khung. `onOpenFull`: mở route toàn trang (chỉ ở dạng khung bên).
@@ -113,7 +110,6 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
   const stream = useStreamUpdates();
   const resource = useAgentThread(conversationId, threadId, devUser);
   const thread = resource.data;
-  const [briefOpen, setBriefOpen] = React.useState(false);
   // Mục E: nhóm bước nào đang mở (khóa = mục đầu của nhóm).
   const [openGroups, setOpenGroups] = React.useState<ReadonlySet<string>>(() => new Set());
   const toggleGroup = (key: string) => setOpenGroups((current) => {
@@ -163,7 +159,6 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
 
   const from = name(thread.from_agent_ref);
   const to = name(thread.to_agent_ref);
-  const longBrief = thread.objective.length > BRIEF_PREVIEW || thread.objective.includes('\n');
   const steps = (activity.view?.items ?? []).filter((item) => item.run_id === childId && STEP_KINDS.has(item.kind));
   const entries: Entry[] = [
     ...steps.map((item): Entry => ({ kind: 'step', at: Date.parse(item.started_at), item })),
@@ -230,15 +225,9 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
 
         <section aria-label={t('taskPanel.brief')}
           className="mx-4 mt-2.5 rounded-lg bg-[var(--msg-hover)] px-3 py-2 text-[length:var(--chat-small)] text-[var(--muted-foreground)]">
-          <p data-testid="task-brief" className={`whitespace-pre-wrap break-words ${longBrief && !briefOpen ? 'line-clamp-2' : ''}`}>
+          <p data-testid="task-brief" className="whitespace-pre-wrap break-words">
             {thread.objective}
           </p>
-          {longBrief && (
-            <button type="button" aria-expanded={briefOpen} onClick={() => setBriefOpen(!briefOpen)}
-              className="mt-0.5 font-medium text-[var(--blue)] hover:underline">
-              {briefOpen ? t('taskPanel.briefLess') : t('taskPanel.briefMore')}
-            </button>
-          )}
         </section>
 
         <div className="mt-2 flex flex-col gap-1">

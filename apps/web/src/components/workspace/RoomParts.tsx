@@ -268,6 +268,8 @@ export function PrivateAnswerNote({ message, onShare }: { message: Message; onSh
   const [kept, setKept] = React.useState(() => readKept().includes(message.message_id));
   const [sharing, setSharing] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
+  // Chia sẻ cho người không đọc được nguồn là tiết lộ nội dung: hỏi lại một lần trước khi gọi API.
+  const [confirming, setConfirming] = React.useState(false);
   const keep = () => {
     setKept(true);
     try {
@@ -277,16 +279,29 @@ export function PrivateAnswerNote({ message, onShare }: { message: Message; onSh
   const share = async () => {
     setSharing(true);
     setFailed(false);
-    try { await onShare(message.message_id); } catch { setFailed(true); } finally { setSharing(false); }
+    try { await onShare(message.message_id); } catch { setFailed(true); } finally { setSharing(false); setConfirming(false); }
   };
   return (
     <div data-testid="private-answer" className="msg-prose flex w-full flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)] px-3 py-1.5 text-[length:var(--chat-meta)] text-[var(--muted-foreground)]">
       <MorphIcon icon={Lock} size={12} className="flex-none" />
-      <span className="min-w-0 flex-1">{kept ? t('rooms.private.kept') : t('rooms.private.note')}</span>
+      <span className="min-w-0 flex-1">
+        {kept ? t('rooms.private.kept') : confirming ? t('rooms.private.confirm') : t('rooms.private.note')}
+      </span>
       {failed && <span role="alert" className="text-[var(--red)]">{t('rooms.private.shareFailed')}</span>}
-      {!kept && (
+      {!kept && confirming && (
         <span className="flex gap-1.5">
           <button type="button" className="btn primary !h-7 gap-1 !px-2 text-xs" disabled={sharing} onClick={() => void share()}>
+            <MorphIcon icon={Share2} size={12} />
+            {t('rooms.private.confirmShare')}
+          </button>
+          <button type="button" className="btn ghost !h-7 !px-2 text-xs" disabled={sharing} onClick={() => setConfirming(false)}>
+            {t('rooms.private.cancel')}
+          </button>
+        </span>
+      )}
+      {!kept && !confirming && (
+        <span className="flex gap-1.5">
+          <button type="button" className="btn primary !h-7 gap-1 !px-2 text-xs" disabled={sharing} onClick={() => setConfirming(true)}>
             <MorphIcon icon={Share2} size={12} />
             {t('rooms.private.share')}
           </button>
@@ -296,6 +311,21 @@ export function PrivateAnswerNote({ message, onShare }: { message: Message; onSh
         </span>
       )}
     </div>
+  );
+}
+
+/** Câu trả lời đã được requester chia sẻ cho cả phòng nhưng viewer không đọc được một số nguồn của nó (issue #109): chữ
+ * hiện bình thường, nguồn/chi tiết bị ẩn — dòng này nói rõ vì sao không thấy "Dựa trên …". */
+export function SharedAnswerNote({ message }: { message: Message }) {
+  const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
+  if (!message.sources_withheld || !message.shared_by) return null;
+  return (
+    <p data-testid="shared-sources-withheld"
+      className="mt-1 flex items-center gap-1.5 text-[length:var(--chat-meta)] text-[var(--muted-foreground)]">
+      <MorphIcon icon={Lock} size={12} className="flex-none" />
+      <span className="min-w-0">{t('rooms.private.sharedBy', { name: refDisplay(message.shared_by).label })}</span>
+    </p>
   );
 }
 

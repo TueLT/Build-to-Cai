@@ -10,10 +10,6 @@ export const vi = {
     unread: 'Tin mới',
     agentBadge: 'AGENT',
     actions: 'Thao tác với tin',
-    copy: 'Sao chép',
-    copied: 'Đã chép',
-    download: 'Tải .md',
-    viewSteps: 'Xem các bước',
     replyTo: 'trả lời',
     // Phòng vòng 2 (mục A): chỉ tin @ agent mới thành việc.
     roomPlaceholder: 'Nhắn #{{name}} — gõ @ để giao việc cho agent',
@@ -914,8 +910,12 @@ export const vi = {
       intro: 'Chọn cách hiện tin nhắn trong cuộc trò chuyện. Áp dụng ngay và chỉ trên trình duyệt này.',
       layouts: {
         stream: {
-          label: 'Dạng luồng',
-          description: 'Tin của mọi người đều căn trái, phân biệt bằng avatar và tên người gửi. Tin của bạn cũng theo bố cục đó. Giống Discord.',
+          label: 'Slack – cột giữa',
+          description: 'Tin của mọi người, kể cả bạn, đều căn trái, phân biệt bằng avatar và tên người gửi. Luồng tin là một cột vừa đọc nằm giữa màn hình.',
+        },
+        wide: {
+          label: 'Slack – sát trái',
+          description: 'Như Slack: tin của mọi người căn trái, luồng tin và ô soạn trải hết chiều ngang, bám mép trái màn hình.',
         },
         split: {
           label: 'Hai phía',
@@ -1608,6 +1608,7 @@ export const vi = {
     // Dòng tóm tắt một lượt (kiểu Claude Code): "● <agent> · <câu tiến độ mới nhất> · N bước", tên agent đứng trước.
     // Spec 054 §3c: lượt của đoạn đã kết thúc (trước chỉ dẫn của người dùng).
     segmentEndedShort: 'đã nhận chỉ dẫn mới',
+    workDetails: 'Chi tiết công việc',
     // Phản hồi #13: lượt kết thúc bằng câu hỏi người / đang chờ người trả lời; việc giao cho người chưa nhận.
     askedYou: 'Đã hỏi bạn',
     asked: 'Đã hỏi {{name}}',
@@ -1900,8 +1901,6 @@ export const vi = {
     // Mục D: hàng trả lời dưới tin giao việc.
     doneAt: 'xong {{time}}',
     partialAt: 'xong một phần {{time}}',
-    more: 'Xem thêm',
-    less: 'Thu gọn',
     openThreadOf: 'Mở luồng việc {{from}} giao cho {{to}}',
     viewThread: 'Xem luồng',
     replies_one: '{{count}} trả lời',
@@ -1924,8 +1923,6 @@ export const vi = {
     region: 'Việc của agent',
     // Phản hồi #2: tiêu đề là agent nhận việc.
     title: 'Luồng · {{name}}',
-    briefMore: 'Xem đầy đủ',
-    briefLess: 'Thu gọn',
     steerTag: 'điều hướng',
     steerPlaceholder: 'Điều hướng {{name}}…',
     steerHint: 'Chỉ dẫn tới agent ở bước kế tiếp',
@@ -1969,6 +1966,10 @@ export const vi = {
       share: 'Chia sẻ với nhóm',
       keep: 'Giữ riêng',
       shareFailed: 'Không chia sẻ được.',
+      confirm: 'Một số thành viên không đọc được nguồn của câu trả lời này. Chia sẻ thì họ đọc được nội dung câu trả lời, không kèm nguồn. Tiếp tục?',
+      confirmShare: 'Vẫn chia sẻ',
+      cancel: 'Hủy',
+      sharedBy: '{{name}} đã chia sẻ câu trả lời này cho cả phòng. Một số nguồn bạn chưa có quyền xem nên được ẩn.',
     },
     answerInstead: 'Trả lời thay',
     skipAnswer: 'Bỏ chờ',
