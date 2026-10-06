@@ -288,6 +288,8 @@ export const en: Translations = {
   nav: {
     pinAgent: 'Pin {{name}} to the top',
     dropToPin: 'Drop an agent here to pin it',
+    dragOutToUnpin: 'Drag outside this box to unpin',
+    releaseToUnpin: 'Release to unpin',
     pinnedAgents: 'Pinned agents',
     unpinAgent: 'Unpin {{name}}',
     workspace: 'Workspace',

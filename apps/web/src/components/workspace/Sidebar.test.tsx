@@ -188,7 +188,9 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
     const row = screen.getAllByRole('button', { expanded: false }).find((button) => button.textContent?.trim() === 'Đọc quy định kho')!;
     expect(row).toHaveAttribute('draggable', 'true');
     fireEvent.dragStart(row, { dataTransfer });
-    const zone = screen.getByRole('group', { name: 'Agent đã ghim' });
+    // Vùng thả hiện sau dragstart (không đổi DOM trong chính dragstart).
+    expect(screen.queryByRole('group', { name: 'Agent đã ghim' })).not.toBeInTheDocument();
+    const zone = await screen.findByRole('group', { name: 'Agent đã ghim' });
     expect(zone).toHaveTextContent('Thả agent vào đây để ghim');
 
     fireEvent.dragOver(zone, { dataTransfer });
@@ -199,6 +201,24 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
     await waitFor(() => expect(agentOrder()).toEqual(['Đọc quy định kho', 'Điều phối rà soát kho', 'Phân tích số liệu kho']));
     await waitFor(() => expect(pins).toEqual(['policy-reader']));
     expect(screen.getByRole('button', { name: 'Bỏ ghim Đọc quy định kho' })).toBeInTheDocument();
+
+    // Kéo thẻ đã ghim rồi thả lại trong vùng ghim: vẫn ghim.
+    const tile = within(screen.getByRole('group', { name: 'Agent đã ghim' })).getByTitle('policy-reader');
+    fireEvent.dragStart(tile, { dataTransfer });
+    expect(await screen.findByText('Thả ra để bỏ ghim')).toBeInTheDocument();
+    const pinZone = screen.getByRole('group', { name: 'Agent đã ghim' });
+    fireEvent.dragOver(pinZone, { dataTransfer });
+    fireEvent.drop(pinZone, { dataTransfer });
+    fireEvent.dragEnd(tile, { dataTransfer });
+    expect(pins).toEqual(['policy-reader']);
+    expect(screen.queryByText('Thả ra để bỏ ghim')).not.toBeInTheDocument();
+
+    // Kéo ra ngoài vùng ghim (thả ở chỗ khác): bỏ ghim.
+    fireEvent.dragStart(tile, { dataTransfer });
+    await screen.findByText('Thả ra để bỏ ghim');
+    fireEvent.dragEnd(tile, { dataTransfer });
+    await waitFor(() => expect(pins).toEqual([]));
+    await waitFor(() => expect(agentOrder()).toEqual(['Điều phối rà soát kho', 'Phân tích số liệu kho', 'Đọc quy định kho']));
   });
 
   it('bấm ghim liên tiếp: lưu nối tiếp theo đúng thứ tự, server giữ lần bấm cuối', async () => {

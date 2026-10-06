@@ -115,6 +115,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Kéo một agent trong danh sách lên vùng ghim để ghim (thay cho bấm nút ghim). `dropActive`: đang kéo ngang vùng thả.
   const [draggingAgentId, setDraggingAgentId] = React.useState<string | null>(null);
   const [dropActive, setDropActive] = React.useState(false);
+  // Kéo một thẻ đã ghim ra ngoài vùng ghim (thả ở đâu khác, kể cả xuống danh sách) thì bỏ ghim; thả lại trong vùng thì giữ.
+  const [draggingPinnedId, setDraggingPinnedId] = React.useState<string | null>(null);
+  const droppedInPinZone = React.useRef(false);
   // Hội thoại đang mở danh sách trao đổi giữa agent; hội thoại đang xem tự mở (trừ khi người dùng đã đóng).
   const [threadToggles, setThreadToggles] = React.useState<Record<string, boolean>>({});
   const threadsOpen = (id: string) => threadToggles[id] ?? id === activeConversationId;
@@ -293,13 +296,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />
           )}
 
-          {isAgentsSectionOpen && (pinnedRows.length > 0 || draggingAgentId) && (
+          {isAgentsSectionOpen && (pinnedRows.length > 0 || draggingAgentId || draggingPinnedId) && (
             <div
               role="group"
               aria-label={t('nav.pinnedAgents')}
               data-drop-active={dropActive || undefined}
               onDragOver={(event) => {
-                if (!draggingAgentId) return;
+                if (!draggingAgentId && !draggingPinnedId) return;
                 event.preventDefault();
                 event.dataTransfer.dropEffect = 'move';
                 setDropActive(true);
@@ -309,17 +312,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }}
               onDrop={(event) => {
                 event.preventDefault();
+                if (draggingPinnedId) {
+                  droppedInPinZone.current = true;
+                  setDropActive(false);
+                  return;
+                }
                 const id = draggingAgentId;
                 setDraggingAgentId(null);
                 setDropActive(false);
                 if (id && !pinned.isPinned(id)) void pinned.togglePin(id);
               }}
               className={`mb-1 mt-1 grid grid-cols-3 gap-1 rounded-lg transition ${
-                draggingAgentId ? 'outline-dashed outline-1 outline-[var(--border)]' : ''} ${
-                dropActive ? 'bg-[var(--blue-soft)]/50 outline-[var(--blue)]' : ''}`}
+                draggingAgentId || draggingPinnedId ? 'p-1.5 outline-dashed outline-2 -outline-offset-2 outline-[var(--border)]' : ''} ${
+                dropActive ? 'bg-[var(--blue-soft)]/50 outline-[var(--blue)]' : ''} ${
+                draggingPinnedId && !dropActive ? 'outline-[var(--red)]' : ''}`}
             >
               {pinnedRows.length === 0 && (
-                <p className="col-span-3 px-2 py-3 text-center text-[11px] text-[var(--muted-foreground)]">{t('nav.dropToPin')}</p>
+                // Ô thả cao (~96px) để kéo lên không dễ trượt khỏi vùng thả.
+                <p className="col-span-3 flex min-h-24 flex-col items-center justify-center gap-1.5 px-2 text-center text-xs text-[var(--muted-foreground)]">
+                  <MorphIcon icon={Pin} size={16} />
+                  {t('nav.dropToPin')}
+                </p>
               )}
               {pinnedRows.map((row) => {
                 const open = openPinnedId === row.id;
@@ -331,8 +344,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       aria-expanded={open}
                       title={row.id}
                       onClick={() => setOpenPinnedId(open ? null : row.id)}
+                      draggable
+                      onDragStart={(event) => {
+                        event.dataTransfer.setData('text/plain', row.id);
+                        event.dataTransfer.effectAllowed = 'move';
+                        droppedInPinZone.current = false;
+                        // Như kéo từ danh sách: không đổi DOM ngay trong dragstart (Chrome hủy thao tác kéo).
+                        const id = row.id;
+                        window.setTimeout(() => setDraggingPinnedId(id), 0);
+                      }}
+                      onDragEnd={() => {
+                        const keep = droppedInPinZone.current;
+                        droppedInPinZone.current = false;
+                        setDraggingPinnedId(null);
+                        setDropActive(false);
+                        if (keep) return;
+                        if (open) setOpenPinnedId(null);
+                        void pinned.togglePin(row.id);
+                      }}
                       className={`flex w-full flex-col items-center gap-1 rounded-lg px-1 pb-1.5 pt-2.5 transition hover:bg-[var(--secondary)] ${
-                        open ? 'bg-[var(--sidebar-accent)]' : ''}`}
+                        open ? 'bg-[var(--sidebar-accent)]' : ''} ${draggingPinnedId === row.id ? 'opacity-40' : ''}`}
                     >
                       {row.color && <SidebarMascot color={row.color} size="tile" />}
                       <span className="line-clamp-2 w-full text-center text-[11px] font-medium leading-tight text-[var(--foreground)]">
@@ -357,6 +388,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
                 );
               })}
+              {draggingPinnedId && (
+                <p className={`col-span-3 px-2 pb-1 text-center text-[11px] ${dropActive ? 'text-[var(--muted-foreground)]' : 'text-[var(--red)]'}`}>
+                  {dropActive ? t('nav.dragOutToUnpin') : t('nav.releaseToUnpin')}
+                </p>
+              )}
             </div>
           )}
           {isAgentsSectionOpen && openPinned && renderThreads(openPinned, conversationsOf(openPinned))}
@@ -381,7 +417,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onDragStart={(event) => {
                     event.dataTransfer.setData('text/plain', agent.id);
                     event.dataTransfer.effectAllowed = 'move';
-                    setDraggingAgentId(agent.id);
+                    // Hiện vùng thả sau dragstart: đổi DOM ngay trong dragstart thì Chrome hủy thao tác kéo
+                    // (khi chưa có ghim, vùng thả chưa tồn tại và phải chèn vào).
+                    const id = agent.id;
+                    window.setTimeout(() => setDraggingAgentId(id), 0);
                   }}
                   onDragEnd={() => { setDraggingAgentId(null); setDropActive(false); }}
                 >
