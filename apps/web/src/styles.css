@@ -52,7 +52,7 @@
      .badge, .avatar, .brand, body/.workspace-composer input — xem danh sách đủ ở dưới). KHÔNG phải
      thang cỡ chữ của Tailwind: tên trùng (`--text-sm` vs class `text-sm`) nhưng giá trị px khác nhau,
      vì phần lớn UI (component mới trong components/workspace, components/common) dùng thẳng class
-     Tailwind mặc định hoặc arbitrary value (`text-xs`, `text-[11px]`…), không đọc các biến này. Chỉ
+     Tailwind mặc định hoặc arbitrary value (`text-xs`, `text-[13px]`…), không đọc các biến này. Chỉ
      sửa giá trị ở đây khi cố ý đổi cỡ chữ của đúng các class liệt kê bên dưới. */
   --text-xs: .6875rem;   /* .status, .badge, .avatar.tiny, .composer-hint */
   --text-sm: .75rem;     /* .btn, .nav-item, .avatar */
@@ -245,14 +245,11 @@ a:focus-visible,
 .msg-body .markdown > div { max-width: var(--wide-max); }
 .chat-stream .markdown { font-size: var(--chat-body); line-height: 1.65; }
 /* Phản hồi #8: luồng chính và khung luồng chỉ dùng 12/13/14/16px. Tiêu đề, bảng, code trong câu trả lời theo thang này;
-   chữ nhỏ hơn 12px của các thẻ dùng chung (kế hoạch, nguồn, bước…) nâng lên 12px, chữ 15px về 14px. */
+   chữ 15px về 14px. Chữ nhỏ nhất của các thẻ dùng chung (kế hoạch, nguồn, bước…) là `text-xs` (12px) ở mọi nơi. */
 .chat-stream .markdown h3 { font-size: var(--chat-title); }
 .chat-stream .markdown :is(h4, h5, h6) { font-size: var(--chat-body); }
 .chat-stream .markdown :is(table, pre) { font-size: var(--chat-small); }
 .chat-stream .markdown :not(pre) > code { font-size: var(--chat-small); }
-.chat-stream :is([class*="text-[9px]"], [class*="text-[10px]"], [class*="text-[11px]"], [class*="text-[12.5px]"]) {
-  font-size: var(--chat-meta);
-}
 .chat-stream [class*="text-[15px]"] { font-size: var(--chat-body); }
 /* Vạch ngày ("Hôm nay · 29/09") và vạch "Tin mới". */
 .day-divider {

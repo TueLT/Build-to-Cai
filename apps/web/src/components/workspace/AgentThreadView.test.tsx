@@ -61,7 +61,7 @@ describe('AgentThreadView — khung việc toàn trang (Spec 055 §3)', () => {
     // Route toàn trang: luồng chỉ xem, không có khung soạn.
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByTestId('thread-composer')).toBeNull();
-    const log = screen.getByRole('log', { name: 'Việc của agent' });
+    const log = screen.getByRole('log', { name: 'Diễn biến của việc' });
     expect(within(log).getAllByTestId('thread-item').map((node) => node.getAttribute('data-kind'))).toEqual(
       ['progress', 'question', 'reply', 'result']);
     // Câu tiến độ của con là một dòng "⎿" như các bước.

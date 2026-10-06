@@ -38,7 +38,7 @@ describe('Trao đổi con ↔ cha (Spec 055 §5)', () => {
       </WithDirectory>
     );
     // Spec 055 §3: route trao đổi hiện khung việc toàn trang.
-    const log = await screen.findByRole('log', { name: 'Việc của agent' });
+    const log = await screen.findByRole('log', { name: 'Diễn biến của việc' });
     const dialogue = within(log).getAllByTestId('parent-dialogue');
     expect(dialogue.map((node) => node.getAttribute('data-kind'))).toEqual(['ask_parent', 'answer_child']);
     expect(dialogue[0]).toHaveAccessibleName('Phân tích mẫu → @Điều phối mẫu hỏi');

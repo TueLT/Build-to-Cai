@@ -99,7 +99,7 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
     const stub = stubApi();
     await openConversationA();
     const section = screen.getByRole('region', { name: 'Agent & cuộc trò chuyện' });
-    fireEvent.click(within(section).getByTitle('policy-reader'));
+    fireEvent.click(within(section).getByTitle('Doc quy dinh mau'));
     const newButtons = within(section).getAllByRole('button', { name: 'Cuộc trò chuyện mới' });
     fireEvent.click(newButtons[newButtons.length - 1]);
 

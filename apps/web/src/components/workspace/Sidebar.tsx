@@ -143,11 +143,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const agentIds = new Set(agents.map((agent) => agent.agent_id));
   const otherConversations = conversations.filter((c) => !agentIds.has(c.target_agent_id));
   // Agent ghim (Spec 040): lưới thẻ mascot (tên dưới chân) ở đầu mục, theo thứ tự ghim; còn lại là danh sách dòng.
-  // Màu mascot giữ theo vị trí trong danh bạ để không đổi màu khi ghim.
+  // Màu mascot theo agent_id: không đổi khi ghim hay khi danh bạ thêm/bớt agent.
   const pinned = usePinnedAgents();
   type AgentRow = { id: string; name: string; isAgent: boolean; color: CaiMascotColor | undefined };
-  const agentRows: AgentRow[] = agents.map((agent, index) => ({
-    id: agent.agent_id, name: agent.name, isAgent: true, color: agentMascotColor(index),
+  const agentRows: AgentRow[] = agents.map((agent) => ({
+    id: agent.agent_id, name: agent.name, isAgent: true, color: agentMascotColor(agent.agent_id),
   }));
   const pinnedRows = pinned.pins.flatMap((id) => agentRows.filter((row) => row.id === id));
   const listRows: AgentRow[] = [...agentRows.filter((row) => !pinned.isPinned(row.id)),
@@ -188,7 +188,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </span>
                   {/* Spec 045 (02/10/2026): request tạm dừng không hết hạn — hiện rõ ngay trên mục hội thoại. */}
                   {c.paused_at && (
-                    <span className="truncate text-[11px] font-medium text-[var(--amber)]" data-testid="conversation-paused">
+                    <span className="truncate text-xs font-medium text-[var(--amber)]" data-testid="conversation-paused">
                       {pausedSince(c.paused_at)}
                     </span>
                   )}
@@ -258,7 +258,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span>{item.icon}</span>
                 <span className="flex-1 text-left">{item.label}</span>
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="count bg-[var(--secondary)] text-[var(--muted-foreground)] font-medium text-[11px] px-1.5 py-0.5 rounded-full">
+                  <span className="count bg-[var(--secondary)] text-[var(--muted-foreground)] font-medium text-xs px-1.5 py-0.5 rounded-full">
                     {item.badge}
                   </span>
                 )}
@@ -342,7 +342,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <button
                       type="button"
                       aria-expanded={open}
-                      title={row.id}
+                      title={row.name}
                       onClick={() => setOpenPinnedId(open ? null : row.id)}
                       draggable
                       onDragStart={(event) => {
@@ -366,7 +366,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         open ? 'bg-[var(--sidebar-accent)]' : ''} ${draggingPinnedId === row.id ? 'opacity-40' : ''}`}
                     >
                       {row.color && <SidebarMascot color={row.color} size="tile" />}
-                      <span className="line-clamp-2 w-full text-center text-[11px] font-medium leading-tight text-[var(--foreground)]">
+                      <span className="line-clamp-2 w-full text-center text-xs font-medium leading-tight text-[var(--foreground)]">
                         {row.name}
                       </span>
                     </button>
@@ -389,7 +389,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 );
               })}
               {draggingPinnedId && (
-                <p className={`col-span-3 px-2 pb-1 text-center text-[11px] ${dropActive ? 'text-[var(--muted-foreground)]' : 'text-[var(--red)]'}`}>
+                <p className={`col-span-3 px-2 pb-1 text-center text-xs ${dropActive ? 'text-[var(--muted-foreground)]' : 'text-[var(--red)]'}`}>
                   {dropActive ? t('nav.dragOutToUnpin') : t('nav.releaseToUnpin')}
                 </p>
               )}
@@ -412,7 +412,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className="nav-item agent-toggle"
                   aria-expanded={isOpen}
                   onClick={() => toggleAgent(agent.id)}
-                  title={agent.isAgent ? agent.id : undefined}
+                  title={agent.name}
                   draggable={agent.isAgent && !pinBlocked}
                   onDragStart={(event) => {
                     event.dataTransfer.setData('text/plain', agent.id);
@@ -463,7 +463,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             label: p.full,
             sublabel: `${p.id} · ${p.org}`,
             icon: (
-              <div className="w-6 h-6 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-[10px] flex-none">
+              <div className="w-6 h-6 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-xs flex-none">
                 {p.initials}
               </div>
             ),

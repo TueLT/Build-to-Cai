@@ -723,7 +723,7 @@ function ConnectDialog({ devUser, connector, onClose, onDone }: {
                 onChange={() => toggle(tool.remote_tool)} aria-label={tool.tool_id} />
               <span>
                 <span className="mono">{tool.tool_id}</span>
-                {tool.read_only_hint && <span className="text-[10px] text-[var(--muted-foreground)]"> · {t('connections.readOnly')}</span>}
+                {tool.read_only_hint && <span className="text-xs text-[var(--muted-foreground)]"> · {t('connections.readOnly')}</span>}
                 <span className="block text-xs text-[var(--muted-foreground)]">{tool.description}</span>
                 {tool.reason && <span className="block text-xs text-[var(--red,inherit)]">{t(`connections.reason.${tool.reason}`)}</span>}
               </span>

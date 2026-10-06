@@ -823,7 +823,7 @@ export const en: Translations = {
         'connector.enable': 'Enable connector', 'connector.disable': 'Disable connector',
       },
       requestedBy: 'Requested by',
-      viaAgent: 'via agent {{agent}} in a conversation',
+      viaAgent: 'agent {{agent}} in a conversation',
       baseVersion: 'on template v{{version}}',
       reasonLabel: 'Reason',
       body: 'Requested change',
@@ -922,7 +922,7 @@ export const en: Translations = {
           description: 'Your messages sit on the right and everyone else\'s on the left, so you can tell "me" from "others" at a glance. Like Messenger.',
         },
       },
-      preview: { me: 'You', other: 'Workshop lead', hello: 'Vehicle TX0042 is repaired.', reply: 'Thanks, I will pick it up at 15:00.' },
+      preview: { me: 'You', other: 'Summary agent', hello: 'The weekly report is ready.', reply: 'Thanks, I will review it at 15:00.' },
       saved: 'Saved.',
     },
     approval: {
@@ -1324,7 +1324,7 @@ export const en: Translations = {
       commentOptional: '(optional)',
       commentRequiredError: 'Requesting changes requires a comment.',
       reloadLatest: 'Reload the latest approval request',
-      received: 'Decision <mono>{{choice}}</mono> recorded for revision r{{revision}} · processing status: <mono>{{status}}</mono>.',
+      received: 'Decision <b>{{choice}}</b> recorded for revision r{{revision}}.',
       receivedNote: 'A recorded decision does not mean the effect has finished; the handoff status is shown separately below.',
       handoffTitle: 'Handoff status',
       reason: 'Reason: {{reason}}',
@@ -1921,6 +1921,8 @@ export const en: Translations = {
   },
   taskPanel: {
     region: 'Agent task',
+    // Scrolling area inside the panel: named differently from the panel so screen readers do not hear two identical regions.
+    log: 'Task activity',
     // Feedback #2: the title is the agent doing the work.
     title: 'Thread · {{name}}',
     steerTag: 'steering',

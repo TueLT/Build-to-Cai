@@ -194,7 +194,7 @@ export function MeetingEffectCard({ action, args }: { action: CalendarAction; ar
           )}
         </>
       )}
-      <p className="border-t border-[var(--border)] py-2 text-[11px] text-[var(--muted-foreground)]">
+      <p className="border-t border-[var(--border)] py-2 text-xs text-[var(--muted-foreground)]">
         {t(`meeting.footer.${action}`)}
       </p>
     </section>

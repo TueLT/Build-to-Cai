@@ -222,12 +222,12 @@ export const Topbar: React.FC<TopbarProps> = ({
                     {t('common.notifications', 'Thông báo')}
                   </span>
                   {unreadCount > 0 && (
-                    <span className="whitespace-nowrap text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] dark:bg-[var(--amber)]/20 border border-[var(--amber)]/30">
+                    <span className="whitespace-nowrap text-xs font-bold px-2 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] dark:bg-[var(--amber)]/20 border border-[var(--amber)]/30">
                       {unreadCount} {t('notifications.unread')}
                     </span>
                   )}
                   {pendingApprovalCount > 0 && (
-                    <span className="badge amber whitespace-nowrap text-[10px]">{t('notifications.pendingApprovals', { count: pendingApprovalCount })}</span>
+                    <span className="badge amber whitespace-nowrap text-xs">{t('notifications.pendingApprovals', { count: pendingApprovalCount })}</span>
                   )}
                 </div>
                 <button
@@ -284,8 +284,8 @@ export const Topbar: React.FC<TopbarProps> = ({
                         <div className="mb-0.5 text-xs font-semibold text-[var(--foreground)] group-hover:text-[var(--blue)] truncate">
                           {humanize(item.summary)}
                         </div>
-                        <p className="mb-1 flex items-center text-[11px] text-[var(--muted-foreground)]">
-                          <span className={`badge ${KIND_TONE[item.kind] ?? ''} text-[10px]`}>{t(notificationKindKey(item.kind))}</span>
+                        <p className="mb-1 flex items-center text-xs text-[var(--muted-foreground)]">
+                          <span className={`badge ${KIND_TONE[item.kind] ?? ''} text-xs`}>{t(notificationKindKey(item.kind))}</span>
                         </p>
                         {!item.read_at && (
                           <button
@@ -294,7 +294,7 @@ export const Topbar: React.FC<TopbarProps> = ({
                               event.stopPropagation();
                               onMarkNotificationRead(item.notification_id);
                             }}
-                            className="text-[10px] font-medium text-[var(--blue)] hover:underline"
+                            className="text-xs font-medium text-[var(--blue)] hover:underline"
                           >
                             {t('notifications.markRead')}
                           </button>
@@ -308,7 +308,7 @@ export const Topbar: React.FC<TopbarProps> = ({
                     <p className="font-medium text-[var(--foreground)]">
                       {t('notifications.empty')}
                     </p>
-                    <p className="text-[11px] mt-1 text-[var(--muted-foreground)]">
+                    <p className="text-xs mt-1 text-[var(--muted-foreground)]">
                       {t('notifications.emptyHint')}
                     </p>
                   </div>
@@ -354,7 +354,7 @@ export const Topbar: React.FC<TopbarProps> = ({
           title={t('common.switchLanguage')}
           aria-label={t('common.language', 'Language')}
         >
-          <span className="text-[11px] font-bold tracking-wider uppercase">
+          <span className="text-xs font-bold tracking-wider uppercase">
             {isVi ? 'VI' : 'EN'}
           </span>
         </button>

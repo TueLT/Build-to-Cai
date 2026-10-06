@@ -138,6 +138,7 @@ export function ActivityBlock({
   evidence?: boolean;
 }) {
   const { t } = useTranslation();
+  const summaryId = React.useId();
   const refDisplay = useRefDisplay();
   const describe = useRefDescription();
   const humanize = useHumanizeRefs();
@@ -312,6 +313,8 @@ export function ActivityBlock({
           data-testid="activity-summary"
           data-tone={tone}
           title={title}
+          // Câu tóm tắt cũng là mô tả của nút: screen reader đọc ổn định, không phụ thuộc `title`.
+          aria-describedby={title ? summaryId : undefined}
           className="group flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)]"
         >
           {lead}
@@ -327,6 +330,7 @@ export function ActivityBlock({
             className={`flex-none opacity-60 transition-transform group-hover:opacity-100 ${expanded ? '' : '-rotate-90'}`}
           />
         </button>
+        {title && <span id={summaryId} hidden>{title}</span>}
         {current && approvalRun && (
           <button
             type="button"
@@ -348,6 +352,8 @@ export function ActivityBlock({
 
       {expanded && (
         <div className="ml-[7px] mt-1 space-y-2.5 border-l border-[var(--border)] pb-1 pl-5">
+          {/* Mở bằng bàn phím cũng thấy câu tóm tắt (tooltip chỉ hiện khi rê chuột). */}
+          {title && <p data-testid="activity-summary-text" aria-hidden="true" className="text-[var(--muted-foreground)]">{title}</p>}
           {notes.length > 0 && (
             <ol data-testid="activity-notes" aria-label={t('activity.notes', { name })} className="space-y-1">
               {notes.map((note) => (

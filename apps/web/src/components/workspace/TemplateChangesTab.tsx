@@ -12,6 +12,7 @@ import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { Modal } from '../common/Modal';
+import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
 
 const STATUSES: TemplateChangeStatus[] = ['pending', 'approved', 'applied', 'rejected', 'failed', 'expired'];
 const STATUS_TONE: Record<TemplateChangeStatus, string> = {
@@ -46,7 +47,7 @@ export function ChangesTable({ change }: { change: TemplateChangeView }) {
     <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)]">
       <table className="w-full table-fixed border-collapse text-left text-xs" aria-label={t('admin.changes.diff')}>
         <colgroup><col className="w-[30%]" /><col className="w-[35%]" /><col className="w-[35%]" /></colgroup>
-        <thead className="bg-[var(--muted)] text-[11px] text-[var(--muted-foreground)]">
+        <thead className="bg-[var(--muted)] text-xs text-[var(--muted-foreground)]">
           <tr><th className="px-3 py-1.5 font-medium">{t('admin.changes.diffField')}</th>
             <th className="px-3 py-1.5 font-medium">{t('admin.changes.diffBefore')}</th>
             <th className="px-3 py-1.5 font-medium">{t('admin.changes.diffAfter')}</th></tr>
@@ -127,32 +128,37 @@ function DecisionForm({ devUser, change, onDecided }: { devUser: string; change:
 
 function ChangeCard({ devUser, change, onDecided }: { devUser: string; change: TemplateChangeView; onDecided: () => void }) {
   const { t } = useTranslation();
+  // Tiêu đề do platform dựng chứa id (`Sửa cấu hình agent <agent_id>`): đổi id sang tên hiển thị của danh bạ.
+  const humanize = useHumanizeRefs();
+  const refDisplay = useRefDisplay();
+  const title = humanize(change.title);
+  const target = refDisplay(change.target).label;
   const result = change.result;
   return (
-    <article className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border)] p-4 text-xs" aria-label={change.title}>
+    <article className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border)] p-4 text-xs" aria-label={title}>
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-semibold">{change.title}</span>
+        <span className="text-sm font-semibold">{title}</span>
         <span className={`badge ${STATUS_TONE[change.status]}`}>{t(`admin.changes.status.${change.status}`)}</span>
       </header>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
-        <div><dt className="text-[11px] text-[var(--muted-foreground)]">{t('admin.changes.infoSender')}</dt>
+        <div><dt className="text-xs text-[var(--muted-foreground)]">{t('admin.changes.infoSender')}</dt>
           <dd className="font-medium">{change.requester_name ?? change.requester_id}</dd></div>
-        <div><dt className="text-[11px] text-[var(--muted-foreground)]">{t('admin.changes.infoTime')}</dt>
+        <div><dt className="text-xs text-[var(--muted-foreground)]">{t('admin.changes.infoTime')}</dt>
           <dd>{formatTime(change.created_at)}</dd></div>
-        <div><dt className="text-[11px] text-[var(--muted-foreground)]">{t('admin.changes.infoTarget')}</dt>
-          <dd><span className="mono">{change.target}</span></dd></div>
-        <div><dt className="text-[11px] text-[var(--muted-foreground)]">{t('admin.changes.infoBase')}</dt>
+        <div><dt className="text-xs text-[var(--muted-foreground)]">{t('admin.changes.infoTarget')}</dt>
+          <dd>{target === change.target ? <span className="mono">{target}</span> : target}</dd></div>
+        <div><dt className="text-xs text-[var(--muted-foreground)]">{t('admin.changes.infoBase')}</dt>
           <dd>v{change.base_template_version}</dd></div>
         {change.via_agent_id && (
-          <div className="col-span-2 sm:col-span-4"><dt className="text-[11px] text-[var(--muted-foreground)]">{t('admin.changes.infoVia')}</dt>
-            <dd>{t('admin.changes.viaAgent', { agent: change.via_agent_id })}</dd></div>
+          <div className="col-span-2 sm:col-span-4"><dt className="text-xs text-[var(--muted-foreground)]">{t('admin.changes.infoVia')}</dt>
+            <dd>{t('admin.changes.viaAgent', { agent: refDisplay(change.via_agent_id).label })}</dd></div>
         )}
       </dl>
       <ChangesTable change={change} />
       {change.decision && (
         <p>
           <span className="font-semibold">{t('admin.changes.decidedBy')}:</span>{' '}
-          {t(`admin.changes.choice.${change.decision.choice}`)} · <span className="mono">{change.decision.actor_id}</span> ·{' '}
+          {t(`admin.changes.choice.${change.decision.choice}`)} · {refDisplay(change.decision.actor_id).label} ·{' '}
           {formatTime(change.decision.created_at)}
           {change.decision.comment && <span className="block text-[var(--muted-foreground)]">“{change.decision.comment}”</span>}
         </p>
@@ -166,7 +172,7 @@ function ChangeCard({ devUser, change, onDecided }: { devUser: string; change: T
       {change.status === 'pending' && (change.can_decide
         ? <DecisionForm devUser={devUser} change={change} onDecided={onDecided} />
         : (
-          <p className="text-[11px] text-[var(--muted-foreground)]">
+          <p className="text-xs text-[var(--muted-foreground)]">
             {change.requester_id === devUser ? t('admin.changes.ownRequest') : t('admin.changes.noRight')}
           </p>
         ))}

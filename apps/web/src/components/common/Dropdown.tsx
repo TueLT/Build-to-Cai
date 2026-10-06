@@ -187,7 +187,7 @@ export function Dropdown<T extends string = string>({
                     <div className="truncate font-medium leading-tight">{option.label}</div>
                     {option.sublabel && (
                       <div
-                        className={`truncate text-[10px] leading-tight mt-0.5 ${
+                        className={`truncate text-xs leading-tight mt-0.5 ${
                           isSelected
                             ? 'text-[var(--blue)]/80 dark:text-[var(--blue)]/90'
                             : 'text-[var(--muted-foreground)]'

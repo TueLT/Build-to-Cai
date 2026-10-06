@@ -430,10 +430,10 @@ function LayoutPreview({ layout }: { layout: ChatLayout }) {
     <div aria-hidden="true" data-testid={`layout-preview-${layout}`} className="rounded-lg bg-[var(--background)] p-3">
     <div className={`space-y-2 ${layout === 'wide' ? '' : 'mx-auto max-w-[75%]'}`}>
       <div className="flex items-start gap-2">
-        <span className="person-avatar flex h-7 w-7 flex-none items-center justify-center rounded-md text-[11px] font-semibold"
+        <span className="person-avatar flex h-7 w-7 flex-none items-center justify-center rounded-md text-xs font-semibold"
           style={{ '--person-hue': '150' } as React.CSSProperties}>X</span>
         <div className="min-w-0">
-          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('settings.appearance.preview.other')}</div>
+          <div className="text-xs font-medium text-[var(--muted-foreground)]">{t('settings.appearance.preview.other')}</div>
           <div className={bubble}>{t('settings.appearance.preview.hello')}</div>
         </div>
       </div>
@@ -443,10 +443,10 @@ function LayoutPreview({ layout }: { layout: ChatLayout }) {
         </div>
       ) : (
         <div className="flex items-start gap-2">
-          <span className="person-avatar flex h-7 w-7 flex-none items-center justify-center rounded-md text-[11px] font-semibold"
+          <span className="person-avatar flex h-7 w-7 flex-none items-center justify-center rounded-md text-xs font-semibold"
             style={{ '--person-hue': '260' } as React.CSSProperties}>B</span>
           <div className="min-w-0">
-            <div className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('settings.appearance.preview.me')}</div>
+            <div className="text-xs font-medium text-[var(--muted-foreground)]">{t('settings.appearance.preview.me')}</div>
             <div className={bubble}>{t('settings.appearance.preview.reply')}</div>
           </div>
         </div>

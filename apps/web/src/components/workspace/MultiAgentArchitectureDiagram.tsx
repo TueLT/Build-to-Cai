@@ -666,9 +666,14 @@ export const AGENT_STATUS_VIEW: Record<DiagramAgentStatus, { anim: CaiMascotAnim
   working: { anim: 'walk', labelKey: 'workspace.hierarchy.status.working', dot: 'var(--green)' },
 };
 
-/** Bảng màu mascot theo thứ tự agent trong registry (ổn định giữa sơ đồ và hồ sơ). */
+/** Màu mascot theo `agent_id` (băm ổn định): một agent giữ một màu ở mọi nơi, kể cả khi danh bạ thêm/bớt agent.
+    Năm màu nên hai agent có thể trùng màu; tên luôn đi kèm nên màu chỉ để nhận diện nhanh. */
 const AGENT_PALETTE: CaiMascotColor[] = ['blue', 'purple', 'green', 'yellow', 'red'];
-export const agentMascotColor = (index: number): CaiMascotColor => AGENT_PALETTE[((index % AGENT_PALETTE.length) + AGENT_PALETTE.length) % AGENT_PALETTE.length];
+export function agentMascotColor(agentId: string): CaiMascotColor {
+  let hash = 0;
+  for (let i = 0; i < agentId.length; i += 1) hash = (hash * 31 + agentId.charCodeAt(i)) >>> 0;
+  return AGENT_PALETTE[hash % AGENT_PALETTE.length];
+}
 
 // Đơn vị vẽ = px thật: canvas lấy đúng bề rộng khung (ResizeObserver) nên mascot/chữ không bị phóng to.
 const MIN_CANVAS_W = 480;

@@ -105,6 +105,7 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
   onOpenFull?: (threadId: string) => void;
 }) {
   const { t } = useTranslation();
+  const titleId = React.useId();
   const refDisplay = useRefDisplay();
   const name = (ref: string) => refDisplay(ref).label;
   const stream = useStreamUpdates();
@@ -178,11 +179,12 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
   const failedSend = [...pendingFollowUps].reverse().find((item) => item.error)?.error ?? null;
 
   return (
-    <section className={shell} aria-label={t('taskPanel.region')} data-testid="task-panel">
+    // Tên vùng là tiêu đề "Luồng · <agent>": khung bọc ở ConversationView đã mang nhãn "Việc của agent".
+    <section className={shell} aria-labelledby={titleId} data-testid="task-panel">
       <header className={`flex items-center gap-2 ${page ? 'pb-2' : 'border-b border-[var(--border)] px-4 py-2.5'}`}>
         {page && closeButton}
         <AgentAvatarBox agentRef={thread.to_agent_ref} size={22} />
-        <h2 className="min-w-0 flex-1 truncate text-[length:var(--chat-title)] font-bold text-[var(--foreground)]">
+        <h2 id={titleId} className="min-w-0 flex-1 truncate text-[length:var(--chat-title)] font-bold text-[var(--foreground)]">
           {t('taskPanel.title', { name: to })}
         </h2>
         {!page && onOpenFull && (
@@ -194,7 +196,7 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
         {!page && closeButton}
       </header>
 
-      <div role="log" aria-label={t('taskPanel.region')}
+      <div role="log" aria-label={t('taskPanel.log')}
         className={`chat-stream flex min-h-0 flex-1 flex-col overflow-y-auto ${page ? 'pb-4' : 'pb-3'}`}>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-b border-[var(--border)] px-4 py-2.5 text-[length:var(--chat-small)]">
           <dt className="text-[var(--muted-foreground)]">{t('taskPanel.assignedBy')}</dt>

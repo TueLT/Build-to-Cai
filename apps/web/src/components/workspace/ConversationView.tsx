@@ -40,7 +40,6 @@ import { indexFollowUps } from './followUps';
 import { TaskPanel, type ThreadSteer } from './TaskPanel';
 import { RequesterFilter, requesterPalette, WithRequesterBadges } from './RequesterChips';
 import { Mention, MentionColorProvider, MentionText, useMarkdownMentions } from './Mentions';
-import { AgentColorProvider } from './AgentAvatar';
 import { ApprovalDialog } from './ApprovalDialog';
 import { AutoApprovalNote } from './AutoApprovalNote';
 import { SummarizingNotice, summaryMarkerPositions, useConversationSummaries, withSummaryMarkers } from './HistorySummary';
@@ -892,7 +891,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     return () => observer.disconnect();
   }, [scrollToBottom, isEmpty]);
   const targetAgent = agentOptions.find((agent) => agent.agent_id === (conversation?.target_agent_id ?? targetAgentId));
-  const targetMascotColor = agentMascotColor(Math.max(0, agentOptions.findIndex((agent) => agent.agent_id === targetAgentId)));
+  const targetMascotColor = agentMascotColor(targetAgentId);
   const investigateGate = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').endsWith(':investigate');
   const debateJudgment = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').includes(':debate-judgment:');
 
@@ -1418,7 +1417,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     : room ? t('chat.roomPlaceholder', { name: room.name }) : t('chat.roomPlaceholderLoading');
 
   return (
-    <AgentColorProvider agents={agentOptions}>
     <MentionColorProvider hueOf={personHue}>
     <div ref={rootRef} data-chat-layout={chatLayout}
       className={`relative flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] w-full gap-3 ${chatLayout === 'wide' && !isEmpty ? 'chat-wide' : ''}`}>
@@ -1685,7 +1683,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   onClick={() => pauseNow.current()}
                   aria-label={pausing ? t('conversation.pause.pausing') : t('conversation.pause.action')}
                   title={pausing ? t('conversation.pause.pausing') : t('conversation.pause.actionHint')}
-                  className="flex h-7 w-8 flex-none items-center justify-center rounded-md bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+                  // Viền, không tô đen: khác nút Gửi để không bấm nhầm khi cả hai cùng hiện.
+                  className="flex h-7 w-8 flex-none items-center justify-center rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] transition hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-30"
                 >
                   <MorphIcon icon={Pause} size={13} />
                 </button>
@@ -1743,6 +1742,5 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       />
     )}
     </MentionColorProvider>
-    </AgentColorProvider>
   );
 };

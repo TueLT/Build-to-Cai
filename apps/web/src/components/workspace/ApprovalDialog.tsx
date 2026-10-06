@@ -53,10 +53,16 @@ function WhatWillRun({ view }: { view: ApprovalView }) {
             <span className="min-w-0 text-[var(--muted-foreground)]">{String(item.objective ?? '')}</span>
           </div>
         ))}
-        {action && !assignments.length && (
-          <pre className="mono my-1.5 whitespace-pre-wrap break-words text-xs">{JSON.stringify(action, null, 2)}</pre>
-        )}
-        {!action && <p className={row}>{view.step.description}</p>}
+        {!assignments.length && <p className={row}>{view.step.description}</p>}
+        {/* Hành động khác giao việc (gọi tool…): từng trường một dòng như đối số tool, không đổ cả khối JSON. */}
+        {action && !assignments.length && Object.entries(action)
+          .filter(([name, value]) => name !== 'outcome_kind' && value !== null && value !== undefined && value !== '')
+          .map(([name, value]) => (
+            <div key={name} className={row}>
+              <span className="mono flex-none text-xs text-[var(--muted-foreground)]">{name}</span>
+              <span className="min-w-0 break-words text-xs">{typeof value === 'string' ? value : JSON.stringify(value)}</span>
+            </div>
+          ))}
       </div>
     );
   }

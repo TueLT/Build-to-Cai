@@ -374,6 +374,11 @@ function WorkspaceApp({
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
   const currentRoom = conversation ? rooms.find((item) => item.conversation_id === conversation.conversation_id) : undefined;
+  // Tiêu đề thanh trên cùng ở trang hội thoại: tên phòng, hoặc tiêu đề hội thoại (Spec 020) / tên agent của chat riêng;
+  // chưa có gì thì về nhãn chung của trang.
+  const conversationAgentName = directory.agents.find((agent) =>
+    agent.agent_id === (conversation?.target_agent_id ?? targetAgentId))?.name;
+  const conversationTitle = currentRoom ? `# ${currentRoom.name}` : (conversation?.title || conversationAgentName || undefined);
 
   // Đổi trang thì tự đóng Inspector và drawer sidebar mobile.
   const changePage = useCallback((page: NavPage) => {
@@ -642,7 +647,7 @@ function WorkspaceApp({
       <div className="app-body">
         <Topbar
           currentPage={currentPage}
-          title={currentRoom ? `# ${currentRoom.name}` : undefined}
+          title={currentPage === 'conversation' ? conversationTitle : undefined}
           slotRef={setTopbarSlot}
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -704,6 +709,7 @@ function WorkspaceApp({
                     onOpenNotificationTarget={handleOpenNotificationTarget}
                     onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
                     conversations={conversationsResource.data?.items ?? []}
+                    conversationsLoading={conversationsResource.loading}
                     onOpenConversation={goToConversation}
                     onSelectTask={handleSelectTask}
                     onViewAllTasks={openAllTasks}
