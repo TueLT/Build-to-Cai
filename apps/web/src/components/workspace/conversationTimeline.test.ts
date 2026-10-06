@@ -94,8 +94,31 @@ describe('buildConversationTimeline — phòng (Spec 055 §3)', () => {
       childNote('n1', 11)];
     const { entries } = buildConversationTimeline(history, [REQUEST], { 'run-1': ROOT },
       [thread('a'), thread('b'), nested]);
-    expect(entries.map(label)).toEqual(['u1', 'task:a', 'task:b', 'activity', 'notices']);
-    expect(activities(entries)[0].notes.map((note) => note.message_id)).toEqual(['msg:run-1:progress:2']);
+    expect(entries.map(label)).toEqual(['u1', 'msg:run-1:progress:2', 'task:a', 'task:b', 'activity', 'notices']);
+    expect(activities(entries)[0].notes).toEqual([]);
+  });
+
+  it.each(['running', 'succeeded'] as const)('hiện câu tổng quan trước từng đợt giao việc khi run %s, không lặp trong dòng lượt', (status) => {
+    const history = [user,
+      message('tool-note', 2, { kind: 'progress', request_id: 'req-1' }),
+      message('overview-a', 3, { kind: 'progress', request_id: 'req-1' }),
+      { ...delegation('a', 4), created_at: at(3) },
+      childNote('a', 5, 'result'),
+      message('overview-b', 6, { kind: 'progress', request_id: 'req-1' }),
+      delegation('b', 7),
+      message('final', 8, { kind: 'result', request_id: 'req-1' })];
+    const { entries } = buildConversationTimeline(history, [REQUEST], { 'run-1': { ...ROOT, status } },
+      [thread('a'), thread('b')]);
+    expect(entries.map(label)).toEqual(['u1', 'overview-a', 'task:a', 'overview-b', 'task:b', 'final', 'activity', 'notices']);
+    expect(activities(entries)[0].notes.map((note) => note.message_id)).toEqual(['tool-note']);
+  });
+
+  it('không dùng tiến độ của run khác làm câu tổng quan cho giao việc của agent gốc', () => {
+    const history = [user, message('other-note', 2, { kind: 'progress', request_id: 'req-1', run_id: 'run-other' }),
+      delegation('a', 3)];
+    const { entries } = buildConversationTimeline(history, [REQUEST], { 'run-1': ROOT }, [thread('a')]);
+    expect(entries.map(label)).toEqual(['u1', 'task:a', 'activity', 'notices']);
+    expect(activities(entries)[0].notes.map((note) => note.message_id)).toEqual(['other-note']);
   });
 
   it('hội thoại cũ (không có tin giao việc): thẻ việc chèn theo lúc tạo assignment', () => {
