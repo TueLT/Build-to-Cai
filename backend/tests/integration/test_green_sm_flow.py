@@ -267,7 +267,9 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
              for agent, requests in grouped.items()}
     # code_sandbox là tool hosted của provider, không nằm trong danh sách tool connector. Tool Drive (Spec 032) theo
     # thư mục của agent; tool ghi Sheet không bao giờ nằm trong danh sách (chỉ qua effect).
-    assert tools[A01] == DRIVE
+    # Spec 057 (sửa 05/10): A01 đặt lịch họp — đọc lịch cá nhân của requester (tool connector) + find_meeting_time
+    # (tool platform, không nằm trong danh sách tool connector).
+    assert tools[A01] == DRIVE | {"personal_calendar_list_events"}
     assert tools[A02] == {"describe_tinh_trang_xe", "export_tinh_trang_xe"} | DRIVE
     assert tools[A03] == {"describe_ha_tang_sac", "export_ha_tang_sac"} | DRIVE
     # Org chưa kết nối Google: corpus Drive pending, context ghi rõ chưa nạp; run vẫn chạy hết (Spec 032 §1). Chỉ corpus

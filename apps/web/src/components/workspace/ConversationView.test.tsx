@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiError, type Message, type RequestView, type RunView } from '../../api/client';
 import { DEV_PERSONAS } from '../../api/identities';
 import { WithDirectory, MANAGER, task } from '../../test/fixtures';
@@ -7,6 +7,7 @@ import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 import { formatPausedSince } from './pausedSince';
 import { changeLanguage } from '../../i18n';
 import { ConversationView } from './ConversationView';
+import { setChatLayout } from '../../lib/chatLayout';
 import { formatClock } from './MessageRow';
 import { memberTone } from './RoomParts';
 import { PinnedAgentsContext, usePinnedAgentsState } from '../../api/usePinnedAgents';
@@ -235,7 +236,7 @@ describe('ConversationView — hàng chờ và hủy request đang chờ (Spec 0
       queued({ position: 1, ahead_active: true, ahead_request_id: 'req-1', ahead_status: 'waiting_human',
         wait_reason: 'approval', waiting_on_viewer: true, proposal_id: 'prop-1' })] });
     expect(screen.getByText('Đang xếp hàng sau yêu cầu trước — đang chờ bạn duyệt')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Mở phiếu duyệt đang chờ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mở yêu cầu duyệt đang chờ' }));
     expect(await screen.findByRole('dialog', { name: 'Cập nhật giá 12 SKU' })).toBeInTheDocument();
     expect(stub.callsTo('/approvals/prop-1')).toHaveLength(1);
     // Màn duyệt đầy đủ chỉ mở khi người dùng chọn "Xem chi tiết đầy đủ".
@@ -249,7 +250,7 @@ describe('ConversationView — hàng chờ và hủy request đang chờ (Spec 0
     const { update } = view({ history: [USER_MESSAGE, QUEUED_MESSAGE], runs: { 'run-1': approval },
       requests: [REQUEST, queued({ position: 1, ahead_active: true })] });
     expect(screen.getByText('Đang xếp hàng sau yêu cầu trước')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Mở phiếu duyệt đang chờ' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Mở yêu cầu duyệt đang chờ' })).toBeNull();
     // Không có request active phía trước (worker sắp nhận): không hiện dòng hàng chờ.
     update({ history: [USER_MESSAGE, QUEUED_MESSAGE], runs: { 'run-1': approval },
       requests: [queued({ position: 1, ahead_active: false })] });
@@ -283,9 +284,11 @@ describe('ConversationView — hàng chờ và hủy request đang chờ (Spec 0
 });
 
 describe('ConversationView — hàng tin kiểu Slack (wireframe 04/10)', () => {
-  it('mọi tin căn trái: avatar · tên · AGENT · giờ; tin của chính mình cũng có đầu hàng; tooltip tên là mô tả, không phải id', () => {
+  it('bố cục hai phía: tin người khác/agent căn trái: avatar · tên · AGENT · giờ; tin của chính mình căn phải kiểu Teams (không avatar, tên chỉ cho trình đọc màn hình); tooltip tên là mô tả, không phải id', () => {
+    setChatLayout('split');
+    onTestFinished(() => setChatLayout('stream'));
     view({ history: [USER_MESSAGE, AGENT_MESSAGE] });
-    expect(screen.getByRole('log', { name: 'Nội dung hội thoại' })).toBeInTheDocument();
+    expect(screen.getByRole('log', { name: 'Nội dung cuộc trò chuyện' })).toBeInTheDocument();
     const agent = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
     const author = within(agent).getByTestId('message-author');
     expect(author).toHaveTextContent('Điều phối mẫu');
@@ -298,21 +301,58 @@ describe('ConversationView — hàng tin kiểu Slack (wireframe 04/10)', () => 
     expect(within(own).getByTestId('message-author')).toHaveTextContent('Trưởng vận hành kho');
     expect(within(own).getByTestId('message-author')).toHaveAttribute('title', 'Vị trí mẫu');
     expect(within(own).queryByTestId('agent-badge')).toBeNull();
-    expect(within(own).getByTestId('person-avatar')).toHaveTextContent('TK');
+    expect(own).toHaveClass('msg-own');
+    expect(within(own).getByTestId('message-author')).toHaveClass('sr-only');
+    expect(within(own).queryByTestId('person-avatar')).toBeNull();
+    expect(within(own).getByTestId('message-text').parentElement).toHaveClass('msg-bubble', 'own');
     // Vạch ngày trước tin đầu tiên.
     expect(screen.getAllByTestId('day-divider')).toHaveLength(1);
   });
 
-  it('gộp tin liền nhau của cùng người trong 5 phút (không lặp đầu hàng, giờ ở lề trái); quá 5 phút thì có đầu hàng mới', () => {
+  it('bố cục Slack (mặc định, cột giữa): tin của mình cũng căn trái, có avatar và tên như mọi người', () => {
+    const { container } = view({ history: [USER_MESSAGE, AGENT_MESSAGE] });
+    expect(container.querySelector('[data-chat-layout="stream"]')).not.toHaveClass('chat-wide');
+    const own = screen.getByRole('article', { name: 'Tin nhắn từ Trưởng vận hành kho' });
+    expect(own).not.toHaveClass('msg-own');
+    expect(within(own).getByTestId('message-author')).toHaveTextContent('Trưởng vận hành kho');
+    expect(within(own).getByTestId('message-author')).not.toHaveClass('sr-only');
+    expect(within(own).getByTestId('person-avatar')).toBeInTheDocument();
+    // Tin của người khác giữ nguyên.
+    const agent = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
+    expect(agent).not.toHaveClass('msg-own');
+    expect(within(agent).getByTestId('agent-badge')).toBeInTheDocument();
+  });
+
+  it('bố cục Slack sát trái: luồng tin bỏ cột giữa (class chat-wide), tin của mình vẫn căn trái; màn trống vẫn ở giữa', () => {
+    setChatLayout('wide');
+    onTestFinished(() => setChatLayout('stream'));
+    const { container, unmount } = view({ history: [USER_MESSAGE, AGENT_MESSAGE] });
+    expect(container.querySelector('[data-chat-layout="wide"]')).toHaveClass('chat-wide');
+    expect(screen.getByRole('article', { name: 'Tin nhắn từ Trưởng vận hành kho' })).not.toHaveClass('msg-own');
+    unmount();
+    const empty = view({ history: [] });
+    expect(empty.container.querySelector('[data-chat-layout="wide"]')).not.toHaveClass('chat-wide');
+  });
+
+  it('gộp tin liền nhau của cùng người trong 5 phút (không lặp đầu hàng); quá 5 phút thì có đầu hàng mới', () => {
     const at = (minute: number) => `2026-09-25T00:${String(minute).padStart(2, '0')}:00Z`;
-    view({ history: [
+    const history = [
       message({ message_id: 'm1', text: 'Mot', created_at: at(0) }),
       message({ message_id: 'm2', text: 'Hai', sequence: 2, created_at: at(3) }),
       message({ message_id: 'm3', text: 'Ba', sequence: 3, created_at: at(9) }),
-    ] });
+    ];
+    const { unmount } = view({ history });
     const rows = screen.getAllByRole('article', { name: 'Tin nhắn từ Trưởng vận hành kho' });
     expect(rows.map((row) => !!within(row).queryByTestId('message-head'))).toEqual([true, false, true]);
-    expect(rows[1].querySelector('.msg-gutter-time')).toHaveTextContent(formatClock(at(3)));
+    // Kiểu Slack: mục sau của nhóm có giờ ở lề trái (hiện khi rê chuột), kể cả tin của mình.
+    expect(rows[1].querySelector('.msg-gutter-time')).not.toBeNull();
+    unmount();
+    // Hai phía: tin của chính mình không có cột avatar nên không có giờ ở lề trái.
+    setChatLayout('split');
+    onTestFinished(() => setChatLayout('stream'));
+    view({ history });
+    expect(screen.getAllByRole('article', { name: 'Tin nhắn từ Trưởng vận hành kho' })[1].querySelector('.msg-gutter-time'))
+      .toBeNull();
   });
 
   it('vạch "Tin mới" trước tin chưa đọc của người khác (đã đọc tới đâu nhớ theo trình duyệt)', () => {
@@ -616,7 +656,7 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     view({ history: [...flow, followUpText, followUpQuestion], requests: [{ ...REQUEST, status: 'finished' } as RequestView,
       followUpRequest], runs: { ...doneRuns, 'run-f': followUpRun }, threads: [doneThread], onOpenThread: vi.fn(),
       onFollowUpTask: vi.fn(), onReply });
-    const log = screen.getByRole('log', { name: 'Nội dung hội thoại' });
+    const log = screen.getByRole('log', { name: 'Nội dung cuộc trò chuyện' });
     expect(within(log).queryByText('Xem them kho b')).toBeNull();
     expect(within(log).queryByText('Kho b o dau?')).toBeNull();
     const extra = within(screen.getByTestId('task-line')).getByTestId('task-followups');
@@ -826,7 +866,7 @@ describe('ConversationView — một khối hoạt động thu gọn cho mỗi r
     expect(screen.getByTestId('activity-summary')).toHaveTextContent('Chờ bạn duyệt đề xuất');
     expect(stub.callsTo('/activity')).toHaveLength(0);
     expect(screen.getByRole('button', { name: 'Hủy yêu cầu đang chờ' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Mở phiếu duyệt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mở yêu cầu duyệt' }));
     const dialog = await screen.findByRole('dialog', { name: 'Cập nhật giá 12 SKU' });
     // Agent xin duyệt lấy từ run đang chờ phiếu.
     expect(dialog).toHaveTextContent('Điều phối mẫu xin bạn duyệt');
@@ -986,8 +1026,8 @@ describe('ConversationView — cuộn và khung soạn', () => {
     view({ history: [USER_MESSAGE], onAttachFiles: vi.fn() });
     fireEvent.click(screen.getByRole('button', { name: 'Mở công cụ soạn tin' }));
     expect(screen.getByRole('menuitem', { name: 'Đính kèm' })).toBeEnabled();
-    expect(screen.getByRole('menuitem', { name: 'File của hội thoại' })).toBeInTheDocument();
-    expect(items()).toEqual(['Đính kèm', 'File của hội thoại', 'Chọn skill']);
+    expect(screen.getByRole('menuitem', { name: 'File của cuộc trò chuyện' })).toBeInTheDocument();
+    expect(items()).toEqual(['Đính kèm', 'File của cuộc trò chuyện', 'Chọn skill']);
   });
 
   it('phần tạm khi stream render markdown như tin thật, con trỏ nằm cuối', () => {

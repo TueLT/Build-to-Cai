@@ -145,7 +145,7 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
     // Dòng ngắn (user yêu cầu 06/10); câu "Đã giao …" (giao việc theo assignment của đoạn) ở tooltip.
     expect(screen.getByTestId('activity-title')).toHaveTextContent(/^Chi tiết công việc$/);
     expect(screen.getByTestId('activity-summary')).toHaveAttribute('title', 'Đã giao 1 việc cho Phân tích mẫu');
-    expect(screen.queryByRole('button', { name: 'Mở phiếu duyệt' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Mở yêu cầu duyệt' })).toBeNull();
     fireEvent.click(screen.getByTestId('activity-summary'));
     expect(onToggle).toHaveBeenCalled();
     unmount();

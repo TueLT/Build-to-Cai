@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
-import { ModelSettingsPanel, SettingsView } from './SettingsView';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ChatAppearanceSettings, ModelSettingsPanel, SettingsView } from './SettingsView';
+import { CHAT_LAYOUT_KEY, setChatLayout } from '../../lib/chatLayout';
 import { Sidebar } from './Sidebar';
 import { DEV_PERSONAS } from '../../api/identities';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
@@ -64,11 +65,11 @@ describe('SettingsView (Spec 033)', () => {
     expect(save).toBeDisabled();
 
     fireEvent.change(tokens, { target: { value: '1500' } });
-    fireEvent.change(screen.getByRole('spinbutton', { name: /của một run/ }), { target: { value: '8' } });
-    fireEvent.change(screen.getByRole('spinbutton', { name: /cả cây run/ }), { target: { value: '6' } });
-    expect(screen.getByText('Ngân sách cả cây không được nhỏ hơn ngân sách một run.')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('spinbutton', { name: /của một lượt chạy/ }), { target: { value: '8' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Số lượt model tối đa của lượt chạy gồm agent con/ }), { target: { value: '6' } });
+    expect(screen.getByText('Ngân sách của lượt chạy gồm agent con không được nhỏ hơn ngân sách một lượt chạy.')).toBeInTheDocument();
     expect(save).toBeDisabled();
-    fireEvent.change(screen.getByRole('spinbutton', { name: /cả cây run/ }), { target: { value: '24' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Số lượt model tối đa của lượt chạy gồm agent con/ }), { target: { value: '24' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Model áp dụng cho các agent' }));
     fireEvent.click(screen.getByRole('option', { name: /model-specialist/ }));
@@ -93,7 +94,7 @@ describe('SettingsView (Spec 033)', () => {
     const history = await screen.findByRole('region', { name: 'Lịch sử thay đổi' });
     const items = await within(history).findAllByRole('listitem');
     expect(within(items[0]).getByText('Đang dùng')).toBeInTheDocument();
-    expect(within(items[1]).getByText(/Model: model-specialist · Token: 1200 · Lượt\/run: 8 · Lượt\/cây: mặc định · Token\/run: mặc định · Token\/cây: mặc định · Giây\/cây: 600 · Tóm tắt: Chi tiết/))
+    expect(within(items[1]).getByText(/Model: model-specialist · Token: 1200 · Lượt model\/lượt chạy: 8 · Lượt model \(gồm agent con\): mặc định · Token\/lượt chạy: mặc định · Token \(gồm agent con\): mặc định · Giây \(gồm agent con\): 600 · Tóm tắt: Chi tiết/))
       .toBeInTheDocument();
 
     fireEvent.click(within(history).getByRole('button', { name: 'Dùng lại phiên bản 1' }));
@@ -133,9 +134,9 @@ describe('SettingsView (Spec 033)', () => {
     const stub = stubFetch(settingsHandler(VIEW, (body) => jsonResponse({ ...VIEW, ...body, version: 3 })));
     render(<ModelSettingsPanel devUser={MANAGER} />);
 
-    const runTokens = await screen.findByRole('spinbutton', { name: 'Token tối đa mỗi run (vào + ra)' });
-    const treeTokens = screen.getByRole('spinbutton', { name: 'Token tối đa mỗi cây run (vào + ra)' });
-    const seconds = screen.getByRole('spinbutton', { name: /Thời gian chạy tối đa của cây run/ });
+    const runTokens = await screen.findByRole('spinbutton', { name: 'Token tối đa mỗi lượt chạy (vào + ra)' });
+    const treeTokens = screen.getByRole('spinbutton', { name: 'Token tối đa mỗi lượt chạy gồm agent con (vào + ra)' });
+    const seconds = screen.getByRole('spinbutton', { name: /Thời gian chạy tối đa của lượt chạy gồm agent con/ });
     const save = screen.getByRole('button', { name: 'Lưu cài đặt' });
     expect(runTokens).toHaveAttribute('placeholder', '400000');
 
@@ -144,7 +145,7 @@ describe('SettingsView (Spec 033)', () => {
     fireEvent.change(seconds, { target: { value: '300' } });
     fireEvent.change(runTokens, { target: { value: '200000' } });
     fireEvent.change(treeTokens, { target: { value: '100000' } });
-    expect(screen.getByText('Token của cả cây không được nhỏ hơn token của một run.')).toBeInTheDocument();
+    expect(screen.getByText('Token của lượt chạy gồm agent con không được nhỏ hơn token của một lượt chạy.')).toBeInTheDocument();
     expect(save).toBeDisabled();
     fireEvent.change(treeTokens, { target: { value: '600000' } });
     fireEvent.click(save);
@@ -188,7 +189,7 @@ describe('SettingsView (Spec 033)', () => {
       </MemoryRouter>);
     const nav = screen.getByRole('navigation', { name: 'Mục cài đặt' });
     // Mục Model hiện sau khi probe quyền trả về (bất đồng bộ).
-    await waitFor(() => expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Model', 'Kết nối', 'Chế độ duyệt']));
+    await waitFor(() => expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Model', 'Kết nối', 'Chế độ duyệt', 'Giao diện chat']));
     expect(await screen.findByRole('spinbutton', { name: /token đầu ra/ })).toBeInTheDocument();
     fireEvent.click(within(nav).getByRole('link', { name: 'Kết nối' }));
     expect(await screen.findByRole('heading', { name: 'Tài khoản Google của bạn' })).toBeInTheDocument();
@@ -206,7 +207,7 @@ describe('SettingsView (Spec 033)', () => {
         <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} />} /></Routes>
       </MemoryRouter>);
     expect(within(screen.getByRole('navigation', { name: 'Mục cài đặt' })).getAllByRole('link').map((link) => link.textContent))
-      .toEqual(['Kết nối', 'Chế độ duyệt']);
+      .toEqual(['Kết nối', 'Chế độ duyệt', 'Giao diện chat']);
     expect(await screen.findByRole('heading', { name: 'Tài khoản Google của bạn' })).toBeInTheDocument();
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
   });
@@ -223,5 +224,47 @@ describe('SettingsView (Spec 033)', () => {
     rerender(<MemoryRouter><Sidebar {...props} showSettings /></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Cài đặt' }));
     expect(props.onSelectPage).toHaveBeenCalledWith('settings');
+  });
+});
+
+
+describe('ChatAppearanceSettings', () => {
+  afterEach(() => { setChatLayout('stream'); window.localStorage.removeItem(CHAT_LAYOUT_KEY); });
+
+  it('mặc định Slack cột giữa; chọn Slack sát trái / hai phía thì lưu trên trình duyệt, chọn lại cột giữa thì đổi lại', () => {
+    render(<ChatAppearanceSettings />);
+    const stream = screen.getByRole('radio', { name: /Slack – cột giữa/ });
+    const wide = screen.getByRole('radio', { name: /Slack – sát trái/ });
+    const split = screen.getByRole('radio', { name: /Hai phía/ });
+    expect(stream).toBeChecked();
+    expect(wide).not.toBeChecked();
+    expect(split).not.toBeChecked();
+    // Mỗi kiểu có hình xem trước riêng.
+    expect(screen.getByTestId('layout-preview-stream')).toBeInTheDocument();
+    expect(screen.getByTestId('layout-preview-wide')).toBeInTheDocument();
+    expect(screen.getByTestId('layout-preview-split')).toBeInTheDocument();
+
+    fireEvent.click(wide);
+    expect(wide).toBeChecked();
+    expect(window.localStorage.getItem(CHAT_LAYOUT_KEY)).toBe('wide');
+    expect(screen.getByRole('status')).toHaveTextContent('Đã lưu.');
+
+    fireEvent.click(split);
+    expect(split).toBeChecked();
+    expect(window.localStorage.getItem(CHAT_LAYOUT_KEY)).toBe('split');
+
+    fireEvent.click(stream);
+    expect(stream).toBeChecked();
+    expect(window.localStorage.getItem(CHAT_LAYOUT_KEY)).toBe('stream');
+  });
+
+  it('mục "Giao diện chat" nằm trong menu Cài đặt cho mọi người dùng và mở được trang chọn kiểu', async () => {
+    stubFetch((url) => (url.includes('/settings/model') ? errorResponse(403, 'forbidden', 'Không đủ quyền') : undefined));
+    render(
+      <MemoryRouter initialEntries={['/settings/appearance']}>
+        <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} />} /></Routes>
+      </MemoryRouter>);
+    expect(await screen.findByRole('radiogroup', { name: 'Giao diện chat' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Giao diện chat' })).toHaveAttribute('aria-current', 'page');
   });
 });

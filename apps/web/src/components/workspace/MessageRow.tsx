@@ -1,11 +1,14 @@
 /**
- * Hàng tin kiểu Slack (wireframe phòng đã duyệt 04/10, phản hồi #6/#9/#10): mọi tin căn trái — avatar 36px · tên đậm ·
- * nhãn AGENT · giờ (HH:mm) ở đầu hàng, nội dung bên dưới; không còn bong bóng phải cho tin của chính mình. Mục sau của
- * nhóm cùng người (≤ 5 phút) không lặp đầu hàng, giờ hiện ở lề trái khi rê chuột. Hàng icon thao tác (chép, tải, ⋯) nằm
- * dưới nội dung như Claude web, chỉ hiện khi rê chuột/focus vào hàng — vẫn Tab tới được.
+ * Hàng tin kiểu Slack (wireframe phòng đã duyệt 04/10, phản hồi #6/#9/#10): avatar 36px · tên đậm · nhãn AGENT · giờ
+ * (HH:mm) ở đầu hàng, nội dung bên dưới. Bố cục theo Cài đặt › Giao diện chat (`useChatLayout()`, `lib/chatLayout`):
+ * dạng luồng (`stream`, cột giữa; `wide`, sát trái) thì mọi tin căn trái, tin của mình cũng có avatar và tên; hai phía
+ * (`split`, kiểu Messenger) thì tin của chính mình (`own`) căn phải — không avatar, tên chỉ còn cho trình đọc màn hình, đầu
+ * hàng chỉ có giờ. Mục sau của nhóm cùng người (≤ 5 phút) không lặp đầu hàng, giờ hiện ở lề trái khi rê chuột. Hàng icon
+ * thao tác (chép, tải, ⋯) nằm dưới nội dung như Claude web, chỉ hiện khi rê chuột/focus vào hàng — vẫn Tab tới được.
  */
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { useChatLayout } from '../../lib/chatLayout';
 import { AgentRefAvatar } from './AgentAvatar';
 import { usePersonHue } from './Mentions';
 import { useRefDescription, useRefDisplay } from './identityDisplay';
@@ -98,10 +101,12 @@ export function AuthorName({ refId, agent, className = '' }: { refId: string; ag
  * Một hàng của luồng chính. `head`: hàng đầu nhóm (avatar, tên, giờ); không có thì giờ ở lề trái khi rê chuột.
  * `author = null`: mục hệ thống — không avatar, nội dung thẳng cột nội dung.
  */
-export function MessageRow({ author, agent = false, time, head, tools, children, id, label, testId, busy, as = 'article',
-  avatarWrap }: {
+export function MessageRow({ author, agent = false, own = false, time, head, tools, children, id, label, testId, busy,
+  as = 'article', avatarWrap }: {
   author: string | null;
   agent?: boolean;
+  /** Tin của người đang xem: hàng căn phải (avatar bên phải). */
+  own?: boolean;
   time?: string | null;
   head: boolean;
   tools?: React.ReactNode;
@@ -115,19 +120,22 @@ export function MessageRow({ author, agent = false, time, head, tools, children,
   avatarWrap?: (avatar: React.ReactNode) => React.ReactNode;
 }) {
   const { t } = useTranslation();
+  // Chỉ bố cục hai phía mới dồn tin của mình sang phải; dạng luồng coi tin của mình như tin của mọi người.
+  const layout = useChatLayout();
+  const alignRight = own && layout === 'split';
   const clock = formatClock(time);
   const Tag = as;
   return (
     <Tag id={id} aria-label={label} aria-busy={busy || undefined} data-testid={testId}
-      className={`msg-row ${head && author ? 'msg-head-row' : ''}`}>
-      <div className="flex justify-end">
-        {head && author ? (avatarWrap ?? ((node: React.ReactNode) => node))(<RowAvatar refId={author} agent={agent} />)
+      className={`msg-row ${head && author ? 'msg-head-row' : ''} ${alignRight ? 'msg-own' : ''}`}>
+      <div className="msg-avatar flex justify-end">
+        {alignRight ? null : head && author ? (avatarWrap ?? ((node: React.ReactNode) => node))(<RowAvatar refId={author} agent={agent} />)
           : clock ? <time className="msg-gutter-time" dateTime={time ?? undefined}>{clock}</time> : null}
       </div>
       <div className="msg-body min-w-0">
         {head && author && (
           <div className="flex flex-wrap items-baseline gap-x-2" data-testid="message-head">
-            <AuthorName refId={author} agent={agent} />
+            <AuthorName refId={author} agent={agent} className={alignRight ? 'sr-only' : ''} />
             {clock && <time className="text-[length:var(--chat-meta)] text-[var(--muted-foreground)]" dateTime={time ?? undefined}>{clock}</time>}
           </div>
         )}

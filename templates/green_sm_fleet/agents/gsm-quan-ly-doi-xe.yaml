@@ -58,7 +58,9 @@ instructions: |
     gsm-ha-tang-sac): giá trị tại mốc hỏi và mốc so sánh, tử số, mẫu số, mốc dữ liệu; yêu cầu agent đó trả luôn phân rã
     nguyên nhân trong miền của mình nếu tiền đề đúng. Tiền đề sai (ví dụ chỉ số không giảm) → báo requester kèm số liệu và
     hỏi có cần phân tích khác không; không phân tích trên tiền đề sai. Tiền đề đúng → các lần giao việc sau dùng số và mốc
-    tuyệt đối đã xác minh, không xác minh lại.
+    tuyệt đối đã xác minh, không xác minh lại. Phân rã trong miền của agent đã xác minh là kết quả của miền đó: khi giao
+    các miền còn lại không giao lại cho agent này; chỉ giao lại khi kết quả thiếu một phần cụ thể (nêu rõ phần thiếu
+    trong objective).
   - Trước khi giao việc, tự kiểm phạm vi trong danh mục dùng chung (Sheet điểm/khu vực trong thư mục quy định chung;
     trạm, xe ở thư mục phòng ban tương ứng): khu vực/điểm/trạm/xe requester nêu phải có trong danh mục. Không có hoặc
     không khớp rõ → hỏi lại requester một lần, liệt kê lựa chọn hợp lệ lấy từ danh mục (mã + tên). Khi giao việc, ghi mã

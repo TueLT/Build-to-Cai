@@ -194,6 +194,25 @@ a:focus-visible,
 .msg-row.msg-head-row { padding-top: 20px; }
 /* Các tin giao việc liền nhau của cùng agent (A01 → @A02, @A03…): giãn thêm để từng việc tách bạch (user yêu cầu 06/10). */
 .msg-row:not(.msg-head-row):has(> .msg-body > [data-testid="task-line"]) { padding-top: 16px; }
+/* Tin của chính mình (kiểu Teams): không cột avatar, khối nội dung dồn phải, đầu hàng chỉ còn giờ. */
+.msg-row.msg-own { grid-template-columns: minmax(0, 1fr); }
+.msg-row.msg-own > .msg-avatar { display: none; }
+.msg-row.msg-own > .msg-body { display: flex; flex-direction: column; align-items: flex-end; }
+.msg-row.msg-own > .msg-body > .msg-actions { margin: 4px -6px 0 0; }
+/* Đầu hàng gọn: tên và giờ chữ nhỏ màu nhạt nằm ngay trên khung. */
+.msg-row [data-testid="message-head"] { font-size: var(--chat-meta); line-height: 18px; margin-bottom: 2px; }
+.msg-row [data-testid="message-head"] [data-testid="message-author"] { font-weight: 500; color: var(--muted-foreground); }
+/* Khung màu quanh nội dung tin (tin người và câu trả lời của agent), không viền, bo nhỏ; tin liền nhau xếp sát.
+   Dòng tiến độ, bước gọi tool, kế hoạch không có khung. Màu pha từ token nên tự đúng ở cả sáng/tối. */
+.msg-bubble {
+  width: fit-content;
+  max-width: min(100%, var(--prose-max));
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--secondary);
+}
+.msg-bubble.own { background: color-mix(in srgb, var(--blue) 13%, var(--background)); }
+.msg-bubble.agent { max-width: 100%; background: color-mix(in srgb, var(--purple) 8%, var(--background)); }
 .msg-gutter-time {
   visibility: hidden;
   font-size: var(--chat-meta);
@@ -301,6 +320,10 @@ a:focus-visible,
 .chat-column { box-sizing: border-box; width: 100%; max-width: calc(40px + 36px + 10px + var(--prose-max)); margin-inline: auto; }
 /* Cột ô soạn: rộng bằng avatar + khoảng cách + chữ của tin (36 + 10 + 680px). */
 .composer-column { width: 100%; max-width: calc(36px + 10px + var(--prose-max)); }
+/* Bố cục "Slack – sát trái" (Cài đặt › Giao diện chat): bỏ cột giữa, luồng tin và ô soạn bám mép trái, trải hết chiều
+   ngang. Chữ của tin vẫn giới hạn --prose-max để dễ đọc. */
+.chat-wide .chat-column { max-width: none; margin-inline: 0; }
+.chat-wide .composer-column { max-width: none; }
 /* Nút "+" của thanh công cụ ô soạn. */
 .composer-tool {
   display: flex;

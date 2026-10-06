@@ -151,20 +151,7 @@ export const Topbar: React.FC<TopbarProps> = ({
     };
   }, [isNotificationsOpen]);
 
-  const pageTitles: Record<NavPage, string> = {
-    workspace: 'Không gian làm việc',
-    conversation: 'Hội thoại',
-    tasks: 'Nhiệm vụ',
-    agents: 'Tác tử',
-    members: 'Thành viên',
-    admin: 'Quản trị',
-    settings: 'Cài đặt',
-    telegram: 'Telegram',
-  };
-
-  const pageTitle = title ?? t(`topbar.titles.${currentPage}`, {
-    defaultValue: pageTitles[currentPage],
-  });
+  const pageTitle = title ?? t(`topbar.titles.${currentPage}`);
 
   // Đếm theo thông báo chưa đọc thật (read_at == null), không suy từ dữ liệu mô phỏng.
   const unreadCount = notifications.filter((item) => !item.read_at).length;
@@ -247,7 +234,7 @@ export const Topbar: React.FC<TopbarProps> = ({
                   type="button"
                   onClick={() => setIsNotificationsOpen(false)}
                   className="flex-none p-1 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] transition-colors cursor-pointer"
-                  aria-label={isVi ? 'Đóng' : 'Close'}
+                  aria-label={t('common.close')}
                 >
                   <MorphIcon icon={X} size={14} />
                 </button>
@@ -364,7 +351,7 @@ export const Topbar: React.FC<TopbarProps> = ({
           type="button"
           onClick={toggleLanguage}
           className="flex items-center justify-center h-8 px-2.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-[var(--foreground)] transition-colors text-xs font-semibold cursor-pointer shadow-sm min-w-[36px]"
-          title={isVi ? t('common.switchLanguage', 'Chuyển sang English') : t('common.switchLanguage', 'Switch to Vietnamese')}
+          title={t('common.switchLanguage')}
           aria-label={t('common.language', 'Language')}
         >
           <span className="text-[11px] font-bold tracking-wider uppercase">

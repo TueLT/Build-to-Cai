@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 /** Một nút của cây: member (người hoặc agent) với cha theo tuyến báo cáo. */
 export interface HierarchyNode {
@@ -82,7 +83,8 @@ function computeLayout(nodes: HierarchyNode[], collapsed: Set<string>): LayoutRe
 }
 
 /** Sơ đồ tổ chức theo tuyến báo cáo; nhánh thu gọn/mở rộng được. */
-export const HierarchyTree: React.FC<HierarchyTreeProps> = ({ nodes, selectedId, onSelect, ariaLabel = 'Sơ đồ tổ chức' }) => {
+export const HierarchyTree: React.FC<HierarchyTreeProps> = ({ nodes, selectedId, onSelect, ariaLabel }) => {
+  const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
   const { positions, width, height, byParent } = useMemo(() => computeLayout(nodes, collapsed), [nodes, collapsed]);
@@ -131,7 +133,7 @@ export const HierarchyTree: React.FC<HierarchyTreeProps> = ({ nodes, selectedId,
     });
 
   return (
-    <section className="hierarchy-panel" aria-label={ariaLabel}>
+    <section className="hierarchy-panel" aria-label={ariaLabel ?? t('hierarchy.orgChart')}>
       <div className="canvas-scroll">
         <div className="tree" style={{ width: `${width}px`, height: `${height}px` }}>
           <svg className="tree-svg" width={width} height={height} aria-hidden="true">
@@ -177,7 +179,7 @@ export const HierarchyTree: React.FC<HierarchyTreeProps> = ({ nodes, selectedId,
                       type="button"
                       className="branch-toggle"
                       style={{ left: `${pos.x + NODE_W / 2 - 10}px`, top: `${pos.y + NODE_H - 10}px` }}
-                      aria-label={isCollapsed ? `Mở rộng nhánh ${node.name}` : `Thu gọn nhánh ${node.name}`}
+                      aria-label={t(isCollapsed ? 'hierarchy.expandBranch' : 'hierarchy.collapseBranch', { name: node.name })}
                       onClick={() => toggle(node.id)}
                     >
                       {isCollapsed ? `+${children.length}` : '−'}

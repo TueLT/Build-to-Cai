@@ -85,12 +85,12 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
     const stub = stubApi();
     await openConversationA();
     const section = screen.getByRole('region', { name: 'Agents & conversations' });
-    fireEvent.click(within(section).getAllByRole('button', { name: 'Hội thoại mới' })[0]);
+    fireEvent.click(within(section).getAllByRole('button', { name: 'Cuộc trò chuyện mới' })[0]);
 
     await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));
     await settle();
     expect(window.location.pathname).toBe('/conversations/new');
-    expect(await screen.findByRole('heading', { name: 'Chưa có hội thoại' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Chưa có cuộc trò chuyện' })).toBeInTheDocument();
     expect(screen.queryByText('Tin nhan cu cua hoi thoai A')).toBeNull();
     expect(await sendFirstMessage(stub)).toBe(ROOT);
   });
@@ -100,7 +100,7 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
     await openConversationA();
     const section = screen.getByRole('region', { name: 'Agents & conversations' });
     fireEvent.click(within(section).getByTitle('policy-reader'));
-    const newButtons = within(section).getAllByRole('button', { name: 'Hội thoại mới' });
+    const newButtons = within(section).getAllByRole('button', { name: 'Cuộc trò chuyện mới' });
     fireEvent.click(newButtons[newButtons.length - 1]);
 
     await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));

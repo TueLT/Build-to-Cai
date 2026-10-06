@@ -10,7 +10,7 @@ import { CaiMascot } from '../common/CaiMascot';
 import { MorphIcon } from '../common/MorphIcon';
 import { TabPanel } from '../common/TabPanel';
 import { MessageSquare, Plug, Settings, X } from 'lucide';
-import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
+import { taskStatusLabel, TASK_STATUS_TONE } from './apiLabels';
 import { AGENT_STATUS_VIEW, agentMascotColor, type DiagramAgentStatus } from './MultiAgentArchitectureDiagram';
 import { RefName } from './identityDisplay';
 import { RoutinePanel } from './RoutinePanel';
@@ -212,7 +212,7 @@ export function RegistryAgentProfile({
             <button key={task.task_id} type="button" onClick={() => onSelectTask(task)} className="inspect-task text-left">
               <span className={`status ${TASK_STATUS_TONE[task.status]}`}>
                 <span className="dot" />
-                <span>{TASK_STATUS_LABEL[task.status]}</span>
+                <span>{taskStatusLabel(task.status)}</span>
               </span>
               <strong className="text-xs">{task.objective}</strong>
             </button>

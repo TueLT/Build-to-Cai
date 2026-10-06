@@ -2,7 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AgentThreadSummary, Message, RunView, TaskView } from '../../api/client';
 import { useRunActivity } from '../../api/useRunActivity';
-import { TASK_STATUS_LABEL } from './apiLabels';
+import { taskStatusLabel } from './apiLabels';
 import { useHumanizeRefs, useRefDescription, useRefDisplay } from './identityDisplay';
 import { useHolderLabel } from './AgentThreads';
 import { MorphIcon } from '../common/MorphIcon';
@@ -267,7 +267,7 @@ export function ActivityBlock({
       : task.status === 'failed' || task.status === 'cancelled' ? 'failed'
       : task.status === 'waiting' ? 'waiting' : task.status === 'open' ? 'pending' : 'idle';
     const state = task.status === 'open' ? t('activity.waitingAccept', { name: agentName(task.assignee_ref) })
-      : TASK_STATUS_LABEL[task.status];
+      : taskStatusLabel(task.status);
     return (
       <li key={task.task_id}>
         <button

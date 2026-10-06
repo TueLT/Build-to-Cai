@@ -125,8 +125,10 @@ Module mới `harness/runtime/provider_errors.py`, dùng cho lời gọi Respons
   *Cài đặt sau R-05 (04/10):* lời gọi sau của cùng transcript ước lượng từ `input_tokens` thật lần trước + phần mới; rerank,
   bộ duyệt tự động, bộ tóm tắt cũng đặt chỗ — xem `docs/implementation/platform-core.md` §44.
 - Hiệu chỉnh từ header `x-ratelimit-limit-tokens`, `x-ratelimit-remaining-tokens`, `x-ratelimit-reset-tokens` của mọi
-  response (cả 429): không bao giờ coi còn nhiều hơn provider báo. Trần ban đầu từ env tùy chọn
-  `CAI_MODEL_TPM_LIMITS` (`model=tokens`, validate), thiếu thì học từ header.
+  response (cả 429): không bao giờ coi còn nhiều hơn provider báo. Trần từ env tùy chọn
+  `CAI_MODEL_TPM_LIMITS` (`model=tokens`, validate): header chỉ hạ được trần này, không nâng quá — đặt thấp hơn trần thật
+  để chừa chỗ cho token provider tự sinh trong một lượt (vòng lặp code interpreter) mà bước đặt chỗ không thấy trước;
+  model không khai thì học từ header.
 - Không đủ chỗ → **chờ** tới khi đủ (tính vào `CAI_MODEL_TRANSIENT_MAX_WAIT_SECONDS`, kiểm fence/cờ dừng khi chờ), quá hạn
   thì đi §3 như 429. Không fail vì thiếu chỗ.
 - **Ưu tiên (Project Lead chốt 03/10/2026):** lượt tổng hợp của run gốc được ưu tiên hơn lời gọi của run con. Run gốc đang

@@ -436,8 +436,37 @@ def load_sqlite(lite_path: Path, conn: psycopg.Connection, progress: Callable[[s
 # ---------------------------------------------------------------------------------------------------------------------
 # Digest dữ liệu (hai người chạy phải ra cùng số)
 # ---------------------------------------------------------------------------------------------------------------------
-def dataset_digest(conn: psycopg.Connection) -> dict[str, Any]:
-    """Số dòng + checksum không phụ thuộc thứ tự của mọi bảng raw/derived/planning; `digest` = sha256 của toàn bộ."""
+def _row_text(conn: psycopg.Connection, schema: str, name: str, shift_days: int) -> sql.Composable:
+    """Biểu thức text của một dòng (`t::text`). `shift_days` ≠ 0 (dữ liệu đã dời bằng `shift_dates.py`): cột
+    date/timestamp dời ngược `shift_days` ngày trước khi tính, nên checksum bằng checksum của dữ liệu gốc."""
+    if not shift_days:
+        return sql.SQL("t::text")
+    columns = conn.execute(
+        "SELECT a.attname, format_type(a.atttypid, NULL) FROM pg_attribute a WHERE a.attrelid = %s::regclass "
+        "AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum", (f"{schema}.{name}",)).fetchall()
+    parts = []
+    for column, data_type in columns:
+        ident = sql.SQL("t.{}").format(sql.Identifier(column))
+        if data_type == "date":
+            parts.append(sql.SQL("{} - {}").format(ident, sql.Literal(shift_days)))
+        elif data_type.startswith("timestamp"):
+            parts.append(sql.SQL("{} - make_interval(days => {})").format(ident, sql.Literal(shift_days)))
+        else:
+            parts.append(ident)
+    return sql.SQL("ROW({})::text").format(sql.SQL(", ").join(parts))
+
+
+def shifted_days(conn: psycopg.Connection) -> int:
+    """Số ngày dữ liệu đã dời so với bộ sinh (`sim.dataset_shift`, ghi bởi `shift_dates.py`); chưa dời → 0."""
+    if conn.execute("SELECT to_regclass('sim.dataset_shift')").fetchone()[0] is None:
+        return 0
+    row = conn.execute("SELECT shifted_days FROM sim.dataset_shift WHERE id").fetchone()
+    return row[0] if row else 0
+
+
+def dataset_digest(conn: psycopg.Connection, shift_days: int = 0) -> dict[str, Any]:
+    """Số dòng + checksum không phụ thuộc thứ tự của mọi bảng raw/derived/planning; `digest` = sha256 của toàn bộ.
+    `shift_days`: tính trên dữ liệu dời ngược về ngày gốc của bộ sinh (dữ liệu đã dời bằng `shift_dates.py`)."""
     conn.execute("SET TIME ZONE 'UTC'")
     tables = [row[0] for row in conn.execute(
         "SELECT table_schema || '.' || table_name FROM information_schema.tables "
@@ -446,8 +475,8 @@ def dataset_digest(conn: psycopg.Connection) -> dict[str, Any]:
     for table in tables:
         schema, _, name = table.partition(".")
         count, checksum = conn.execute(sql.SQL(
-            "SELECT count(*), coalesce(sum(('x' || substr(md5(t::text), 1, 15))::bit(60)::bigint), 0)::text "
-            "FROM {} t").format(sql.Identifier(schema, name))).fetchone()
+            "SELECT count(*), coalesce(sum(('x' || substr(md5({}), 1, 15))::bit(60)::bigint), 0)::text "
+            "FROM {} t").format(_row_text(conn, schema, name, shift_days), sql.Identifier(schema, name))).fetchone()
         result[table] = {"rows": count, "checksum": checksum}
     digest = hashlib.sha256(json.dumps(result, sort_keys=True).encode("utf-8")).hexdigest()
     return {"tables": result, "digest": digest}
@@ -767,7 +796,11 @@ def cmd_verify(args: argparse.Namespace) -> int:
         kind, first, last, loaded_digest, stored_sqlite_verify = info
         for notice in run_smoke_test(conn):
             print(f"[fleet-db] 002: {notice}")
-        digest = dataset_digest(conn)
+        shift = shifted_days(conn)
+        if shift:
+            print(f"[fleet-db] dữ liệu đã dời {shift:+d} ngày (npm run fleet:db:shift-to-today): số dòng/digest tính "
+                  "trên dữ liệu dời ngược về ngày gốc của bộ sinh")
+        digest = dataset_digest(conn, shift)
         rows = sum(item["rows"] for item in digest["tables"].values())
         print(f"[fleet-db] dữ liệu {kind} {first}…{last}: {rows} dòng raw/derived, digest {digest['digest']}")
         for table, item in digest["tables"].items():
