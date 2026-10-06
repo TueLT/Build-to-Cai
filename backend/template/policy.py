@@ -4,7 +4,8 @@ Grant không viết tay mà được mở rộng lúc load:
 
 - **Role** → mọi principal giữ role đó (`role_memberships` của đúng version). Resource:
   `self` → chính principal; `role:<id>` → từng member giữ role; `agent:`/`corpus:`/`tool:` → ID;
-  `org:<org_id>` (chỉ org của Template, `admin.view` Spec 013, `role.manage` Spec 056) → org ID.
+  `org:<org_id>` (chỉ org của Template, `admin.view` Spec 013, `role.manage` Spec 056, `template.propose`
+  Spec 058) → org ID.
 - **Quyền dùng tool (Spec 016 §4, Q9e/Q9e')** → member có `agent.execute` trên agent A (từ role) được
   quyền dùng mọi tool bind cho A và cho mọi delegate của A (bắc cầu, vì run con chạy dưới scope của run
   gốc): `read_metrics` → `source.read`; tool connector → `tool.execute` + `source.read` trên `<tool_id>`.
@@ -75,7 +76,9 @@ from template.model import BUILTIN_TOOLS, AgentMember, Effect, Template
 # 11: built-in `memory` → `source.read` trên `memory` (nguồn `memory:<path>@<revision>`, F16).
 # 12: resource `org:<org_id>` nhận `role.manage` (quản trị role của org, Spec 056).
 # 13: built-in `find_meeting_time` → `source.read` trên `find_meeting_time` (tìm giờ họp, Spec 057).
-DERIVATION_VERSION = 13
+# 14: resource `org:<org_id>` nhận `template.propose` (yêu cầu sửa Template gửi admin duyệt, Spec 058); agent bind
+#     built-in `template_change` → `template.propose` trên org của Template (chỉ grant agent, Spec 058 §8).
+DERIVATION_VERSION = 14
 
 
 @dataclass(frozen=True)
@@ -249,6 +252,10 @@ def build_template_policy(
                 grants.add(f"effect:{effect_type}", PrincipalType.AGENT, agent.member_id, Action.NOTIFICATION_CREATE, recipient)
         for action, resource_id in sorted(reads):
             grants.add("binding", PrincipalType.AGENT, agent.member_id, action, resource_id)
+        if "template_change" in agent.tools:
+            # Spec 058 §8: agent bind `template_change` gửi được yêu cầu sửa Template thay requester (requester vẫn phải
+            # có `template.propose` từ role). Chỉ cấp cho agent, không lan sang người chạy agent như grant tool khác.
+            grants.add("binding", PrincipalType.AGENT, agent.member_id, Action.TEMPLATE_PROPOSE, template.org_id)
 
     # Interaction rule agent → role/agent; coordinator kế thừa của delegate (bắc cầu).
     assigns: dict[str, set[tuple[str, Action, str]]] = {}

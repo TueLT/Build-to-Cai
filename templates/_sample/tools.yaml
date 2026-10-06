@@ -6,3 +6,7 @@ tools:
   # Memory bền của agent (Spec 054): kho `/memories` theo (org, agent), không connector.
   - tool_id: memory
     description: Memory bền của agent giữa các phần việc (chỉ mục MEMORY.md, ghi chú chủ đề)
+  # Yêu cầu sửa Template (Spec 058 §8): agent gửi yêu cầu sửa role/cấu hình agent cho admin duyệt thay requester; không
+  # áp thay đổi. Requester vẫn cần template.propose (roles.yaml).
+  - tool_id: template_change
+    description: Gửi yêu cầu sửa Template (role, cấu hình/bật-tắt agent) cho admin duyệt

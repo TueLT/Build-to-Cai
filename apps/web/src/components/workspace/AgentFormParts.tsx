@@ -1,6 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide';
+import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { MultiSelect } from '../common/MultiSelect';
 
@@ -58,6 +59,33 @@ export function ChipPicker({ label, placeholder, empty, options, values, onChang
   return <MultiSelect width="full" aria-label={label} placeholder={values.length > 0 ? '' : placeholder} emptyLabel={empty}
     placement="auto" showSelectedInTrigger={false} values={values} onChange={onChange} leading={chips || null}
     options={options.map(option => ({ value: option.id, label: option.name, sublabel: option.description }))} />;
+}
+
+/**
+ * Chọn model theo tên model thật (ví dụ gpt-5.6-luna), không theo mã mục catalog (model-coordinator…) vì mã đó đọc như tên
+ * agent/vai trò và nhiều mã cùng trỏ về một model nên được gộp. Giá trị lưu vẫn là mã mục catalog: giữ mã hiện có nếu cùng
+ * model, không thì lấy mã mặc định (nếu cùng model), không thì mã đầu tiên của model đó.
+ */
+export function ModelSelect({ catalog, labels, value, defaultRef, onChange }: {
+  catalog: string[];
+  /** Mã mục catalog → tên model thật; thiếu thì hiện mã. */
+  labels?: Record<string, string>;
+  value: string;
+  defaultRef?: string;
+  onChange: (ref: string) => void;
+}) {
+  const { t } = useTranslation();
+  const nameOf = (ref: string) => labels?.[ref] || ref;
+  const names = [...new Set(catalog.map(nameOf))];
+  // Model đang dùng không còn trong catalog vẫn hiện để người sửa thấy.
+  if (!names.includes(nameOf(value))) names.unshift(nameOf(value));
+  const pick = (name: string) => {
+    if (nameOf(value) === name) return value;
+    if (defaultRef && catalog.includes(defaultRef) && nameOf(defaultRef) === name) return defaultRef;
+    return catalog.find(ref => nameOf(ref) === name) ?? value;
+  };
+  return <Dropdown width="full" aria-label={t('agents.model')} value={nameOf(value)} onChange={name => onChange(pick(name))}
+    options={names.map(name => ({ value: name, label: name }))} />;
 }
 
 /** Nhãn + dropdown chọn nhiều có chip, xếp như một ô trong form. */

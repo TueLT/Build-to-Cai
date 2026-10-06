@@ -27,6 +27,8 @@ DELEGABLE_ACTIONS: frozenset[Action] = frozenset(
         Action.REPORT_PUBLISH,
         Action.AGENT_EXECUTE,
         Action.TOOL_EXECUTE,
+        # Spec 058 §8: agent gửi yêu cầu sửa Template thay requester (built-in `template_change`).
+        Action.TEMPLATE_PROPOSE,
     }
 )
 

@@ -286,3 +286,14 @@ def test_queued_request_and_trigger_for_disabled_agent_are_skipped_with_audit(sa
     assert audits(engine, "routine.skipped")[-1]["reason_code"] == "agent_disabled"
     # Tắt không lan: agent mà ORCH giao việc vẫn chat được.
     assert open_chat(client, headers, ANALYST).status_code == 201
+
+
+def test_agent_forms_hide_platform_model_refs(sample):
+    """Form tạo/sửa agent chỉ liệt kê model chọn được cho agent; mục của bộ duyệt tự động và bộ tóm tắt hội thoại ẩn."""
+    client, _, headers = sample
+    options = client.get("/api/v1/agents/creation-options", headers=headers(MANAGER)).json()
+    config = client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(MANAGER)).json()
+    for catalog in (options["model_catalog"], config["model_catalog"]):
+        assert "model-coordinator" in catalog and "model-specialist" in catalog
+        assert "model-approval-classifier" not in catalog and "model-history-summarizer" not in catalog
+    assert options["default_model_ref"] in options["model_catalog"] and set(options["model_labels"]) == set(options["model_catalog"])

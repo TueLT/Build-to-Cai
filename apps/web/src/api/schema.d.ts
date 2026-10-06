@@ -711,6 +711,18 @@ export interface paths {
      */
     delete: operations["unlink_channel"];
   };
+  "/api/v1/template-changes": {
+    /**
+     * List Template Changes
+     * @description Yêu cầu mới nhất trước (tối đa 100), lọc theo trạng thái; `can_decide` theo quyền ghi của từng thao tác.
+     */
+    get: operations["list_template_changes"];
+    /**
+     * Create Template Change
+     * @description Gửi yêu cầu: proposal `template.change` chờ admin duyệt trên một run nền tảng; audit `template_change.requested`.
+     */
+    post: operations["create_template_change"];
+  };
   "/api/v1/templates/current": {
     /**
      * Get Current Template
@@ -760,7 +772,7 @@ export interface components {
      * Action
      * @enum {string}
      */
-    Action: "conversation.read" | "conversation.create" | "conversation.write" | "agent.execute" | "agent.read" | "agent.configure" | "agent.create" | "routine.read" | "routine.configure" | "routine.trigger" | "request.read" | "request.cancel" | "request.reply" | "task.read" | "task.create" | "source.read" | "knowledge.retrieve" | "report.publish" | "approval.read" | "approval.decide" | "effect.read" | "notification.read" | "notification.create" | "notification.mark_read" | "tool.execute" | "admin.view" | "connector.manage" | "identity.read" | "identity.link" | "preference.read" | "preference.write" | "memory.read" | "memory.write" | "role.manage";
+    Action: "conversation.read" | "conversation.create" | "conversation.write" | "agent.execute" | "agent.read" | "agent.configure" | "agent.create" | "routine.read" | "routine.configure" | "routine.trigger" | "request.read" | "request.cancel" | "request.reply" | "task.read" | "task.create" | "source.read" | "knowledge.retrieve" | "report.publish" | "approval.read" | "approval.decide" | "effect.read" | "notification.read" | "notification.create" | "notification.mark_read" | "tool.execute" | "admin.view" | "connector.manage" | "identity.read" | "identity.link" | "preference.read" | "preference.write" | "memory.read" | "memory.write" | "role.manage" | "template.propose";
     /** AdminApprovalPage */
     AdminApprovalPage: {
       /** Items */
@@ -1243,10 +1255,32 @@ export interface components {
       /** Items */
       items: components["schemas"]["AgentActivityItem"][];
     };
+    /**
+     * AgentBudgetCeilings
+     * @description Trần chung hiệu lực của một run (env ∩ thiết lập org): giới hạn trên của thanh trượt trong editor.
+     */
+    AgentBudgetCeilings: {
+      /** Max Model Steps */
+      max_model_steps: number;
+      /** Max Tokens */
+      max_tokens: number;
+    };
+    /**
+     * AgentBudgetValue
+     * @description Trần riêng của agent cho một run (Spec 036): `max_model_steps` = số lượt gọi model, `max_tokens` = token vào + ra.
+     * Không khai một trường = dùng trần chung. Chỉ hạ trần: hiệu lực = min(env, thiết lập org, giá trị này).
+     */
+    AgentBudgetValue: {
+      /** Max Model Steps */
+      max_model_steps?: number | null;
+      /** Max Tokens */
+      max_tokens?: number | null;
+    };
     /** AgentConfigurationRevisionView */
     AgentConfigurationRevisionView: {
       /** Agent Id */
       agent_id: string;
+      budget?: components["schemas"]["AgentBudgetValue"] | null;
       /** Connector Scopes */
       connector_scopes?: {
         [key: string]: components["schemas"]["ConnectorScopeView"];
@@ -1295,6 +1329,18 @@ export interface components {
       agent_id: string;
       /** Applied Revision */
       applied_revision?: number | null;
+      budget?: components["schemas"]["AgentBudgetValue"] | null;
+      budget_ceilings?: components["schemas"]["AgentBudgetCeilings"] | null;
+      /**
+       * Can Configure
+       * @default true
+       */
+      can_configure?: boolean;
+      /**
+       * Can Propose
+       * @default false
+       */
+      can_propose?: boolean;
       /** Connector Scopes */
       connector_scopes?: {
         [key: string]: components["schemas"]["ConnectorScopeView"];
@@ -1695,7 +1741,7 @@ export interface components {
      *
      * `kind`: `effect` (effect của Template tới role), `assignment` (duyệt giao việc cho người trước
      * khi tạo task), `step` (duyệt một bước của run, chi tiết ở `step`), `plan` (duyệt kế hoạch, Spec 042, chi tiết ở
-     * `plan`).
+     * `plan`), `template_change` (yêu cầu sửa Template do admin duyệt, Spec 058; nội dung ở `canonical_payload`).
      */
     ApprovalView: {
       /** Action */
@@ -1726,7 +1772,7 @@ export interface components {
        * @default effect
        * @enum {string}
        */
-      kind?: "effect" | "assignment" | "step" | "plan";
+      kind?: "effect" | "assignment" | "step" | "plan" | "template_change";
       plan?: components["schemas"]["PlanApprovalView"] | null;
       /** Proposal Id */
       proposal_id: string;
@@ -2359,6 +2405,7 @@ export interface components {
      * @description Lưu và apply version atomically; không draft/approval config trong demo.
      */
     CreateConfigurationRevisionCommand: {
+      budget?: components["schemas"]["AgentBudgetValue"] | null;
       /** Connector Scopes */
       connector_scopes?: {
         [key: string]: components["schemas"]["ConnectorScopeView"];
@@ -2430,6 +2477,29 @@ export interface components {
       task_content: string;
       /** Timezone */
       timezone: string;
+    };
+    /**
+     * CreateTemplateChangeCommand
+     * @description Gửi yêu cầu sửa Template. `target` = role/agent/connector bị sửa; với thao tác tạo mới có thể bỏ trống (lấy từ
+     * `body`). `summary` = lý do cho admin đọc.
+     */
+    CreateTemplateChangeCommand: {
+      /** Body */
+      body: {
+        [key: string]: unknown;
+      };
+      /**
+       * Operation
+       * @enum {string}
+       */
+      operation: "role.create" | "role.update" | "role.delete" | "agent.configure" | "agent.create" | "agent.set_status" | "connector.enable" | "connector.disable";
+      /**
+       * Summary
+       * @default
+       */
+      summary?: string;
+      /** Target */
+      target?: string | null;
     };
     /**
      * DebateArgumentView
@@ -3971,6 +4041,11 @@ export interface components {
     RoleConfigView: {
       /** Can Manage */
       can_manage: boolean;
+      /**
+       * Can Propose
+       * @default false
+       */
+      can_propose?: boolean;
       /** Org Id */
       org_id: string;
       /** Roles */
@@ -4651,6 +4726,140 @@ export interface components {
       position: string;
       /** Supervisor Role */
       supervisor_role: string;
+    };
+    /** TemplateChangeDecisionView */
+    TemplateChangeDecisionView: {
+      /** Actor Id */
+      actor_id: string;
+      /**
+       * Choice
+       * @enum {string}
+       */
+      choice: "approve" | "reject" | "revise";
+      /** Comment */
+      comment?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /**
+     * TemplateChangeFieldView
+     * @description Một trường cấu hình agent bị đổi lúc gửi yêu cầu (Spec 058 §11). `before`/`after` là giá trị JSON; null = theo model
+     * (mức suy nghĩ) hoặc theo trần chung (`budget.*`).
+     */
+    TemplateChangeFieldView: {
+      /** After */
+      after?: unknown;
+      /** Before */
+      before?: unknown;
+      /** Field */
+      field: string;
+    };
+    /**
+     * TemplateChangeList
+     * @description Mới nhất trước, tối đa 100. `can_propose` = viewer gửi được yêu cầu (FE đổi nút Lưu thành Gửi yêu cầu).
+     */
+    TemplateChangeList: {
+      /** Can Propose */
+      can_propose: boolean;
+      /** Items */
+      items: components["schemas"]["TemplateChangeView"][];
+    };
+    /** TemplateChangeReceipt */
+    TemplateChangeReceipt: {
+      /** Proposal Id */
+      proposal_id: string;
+      /** Run Id */
+      run_id: string;
+      /**
+       * Status
+       * @constant
+       */
+      status: "pending";
+      /** Title */
+      title: string;
+    };
+    /**
+     * TemplateChangeResultView
+     * @description `template_version` khi đã áp; `code`/`message` khi áp thất bại hoặc hết hạn.
+     */
+    TemplateChangeResultView: {
+      /** Code */
+      code?: string | null;
+      /** Message */
+      message?: string | null;
+      /** Template Version */
+      template_version?: number | null;
+    };
+    /**
+     * TemplateChangeView
+     * @description Một yêu cầu: nội dung (thuộc digest của proposal), trạng thái suy ra, decision và kết quả áp.
+     *
+     * `expected_version` là version của proposal để gửi decision; `can_decide` = viewer giữ quyền ghi của thao tác
+     * (không bao giờ đúng với người gửi).
+     */
+    TemplateChangeView: {
+      /** Base Template Version */
+      base_template_version: number;
+      /** Body */
+      body: {
+        [key: string]: unknown;
+      };
+      /** Can Decide */
+      can_decide: boolean;
+      /** Changes */
+      changes?: components["schemas"]["TemplateChangeFieldView"][];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      decision?: components["schemas"]["TemplateChangeDecisionView"] | null;
+      /** Expected Version */
+      expected_version: number;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+      /** Gate Action */
+      gate_action: string;
+      /**
+       * Operation
+       * @enum {string}
+       */
+      operation: "role.create" | "role.update" | "role.delete" | "agent.configure" | "agent.create" | "agent.set_status" | "connector.enable" | "connector.disable";
+      /** Proposal Id */
+      proposal_id: string;
+      /** Requester Id */
+      requester_id: string;
+      /** Requester Name */
+      requester_name?: string | null;
+      result?: components["schemas"]["TemplateChangeResultView"] | null;
+      /** Revision */
+      revision: number;
+      /** Run Id */
+      run_id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "pending" | "approved" | "applied" | "rejected" | "failed" | "expired";
+      /** Summary */
+      summary: string;
+      /** Target */
+      target: string;
+      /** Title */
+      title: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Via Agent Id */
+      via_agent_id?: string | null;
     };
     /** TemplateCorpusView */
     TemplateCorpusView: {
@@ -10816,6 +11025,125 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["LinkStatusView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Template Changes
+   * @description Yêu cầu mới nhất trước (tối đa 100), lọc theo trạng thái; `can_decide` theo quyền ghi của từng thao tác.
+   */
+  list_template_changes: {
+    parameters: {
+      query?: {
+        status?: ("pending" | "approved" | "applied" | "rejected" | "failed" | "expired") | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TemplateChangeList"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Template Change
+   * @description Gửi yêu cầu: proposal `template.change` chờ admin duyệt trên một run nền tảng; audit `template_change.requested`.
+   */
+  create_template_change: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateTemplateChangeCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["TemplateChangeReceipt"];
         };
       };
       /** @description Unauthorized */

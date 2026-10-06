@@ -274,7 +274,8 @@ def task_view(row: dict[str, Any]) -> TaskView:
 
 
 # Action của proposal không phải effect_type của Template (có dấu chấm, xem orchestrator/types).
-_APPROVAL_KINDS = {"assignment.human_task": "assignment", "step.approval": "step", "plan.approval": "plan"}
+_APPROVAL_KINDS = {"assignment.human_task": "assignment", "step.approval": "step", "plan.approval": "plan",
+                   "template.change": "template_change"}
 
 
 def _step_view(payload: dict[str, Any]) -> StepApprovalView:

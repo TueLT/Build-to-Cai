@@ -134,6 +134,50 @@ def _meeting_query(args: "_MeetingQueryDecision | None") -> dict[str, Any] | Non
     return {key: value for key, value in args.model_dump().items() if value is not None}
 
 
+class _PermissionDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: str = Field(description="Action, ví dụ agent.read, task.create, source.read")
+    resource: str = Field(description="Resource <tiền tố>:<id> (agent:, role:, corpus:, tool:, org:) hoặc self")
+
+
+class _TemplateChangeDecision(BaseModel):
+    """Đối số `template_change` (Spec 058 §8); structured output strict nên field tùy chọn là nullable (null = không
+    đổi)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    operation: Literal["role.create", "role.update", "role.delete", "agent.configure", "agent.set_status"] = Field(
+        description="role.create | role.update | role.delete | agent.configure | agent.set_status")
+    target: str = Field(description="role_id hoặc agent_id bị sửa (role mới: role_id mới, chữ thường-gạch ngang)")
+    summary: str | None = Field(description="Lý do / yêu cầu gốc của requester cho admin đọc")
+    title: str | None = Field(description="Role: chức danh mới")
+    responsibilities: str | None = Field(description="Role: trách nhiệm mới")
+    reports_to: str | None = Field(description="Role: role_id báo cáo cho")
+    add_permissions: list[_PermissionDecision] | None = Field(description="Role: quyền thêm vào")
+    remove_permissions: list[_PermissionDecision] | None = Field(description="Role: quyền gỡ ra")
+    name: str | None = Field(description="Agent: tên hiển thị mới")
+    position: str | None = Field(description="Agent: chuyên môn mới")
+    description: str | None = Field(description="Agent: mô tả mới")
+    instructions: str | None = Field(description="Agent: instructions mới (thay toàn bộ)")
+    model_ref: str | None = Field(description="Agent: model_ref mới")
+    add_tools: list[str] | None = Field(description="Agent: tool_id thêm vào")
+    remove_tools: list[str] | None = Field(description="Agent: tool_id gỡ ra")
+    add_skills: list[str] | None = Field(description="Agent: skill_id thêm vào")
+    remove_skills: list[str] | None = Field(description="Agent: skill_id gỡ ra")
+    add_delegates: list[str] | None = Field(description="Agent: agent_id được giao thêm")
+    remove_delegates: list[str] | None = Field(description="Agent: agent_id bỏ giao")
+    disabled: bool | None = Field(description="agent.set_status: true = tắt, false = bật")
+
+
+def _template_change_query(args: "_TemplateChangeDecision | None") -> dict[str, Any] | None:
+    if args is None:
+        return None
+    query = {key: value for key, value in args.model_dump().items() if value is not None}
+    query.setdefault("summary", "")
+    return query
+
+
 class _EffectField(BaseModel):
     """Một field riêng của effect; structured output strict không nhận dict key tùy ý."""
 
@@ -244,11 +288,12 @@ class _Decision(BaseModel):
     delegations: list[DelegationRequest] | None = Field(
         description="delegate (hoặc step_approval với step_action=delegate): ít nhất một assignment, "
                     "delegation_key không trùng. Outcome khác: null.")
-    tool: Literal["read_metrics", "retrieve_evidence", "read_file", "memory", "find_meeting_time"] | None = Field(
+    tool: Literal["read_metrics", "retrieve_evidence", "read_file", "memory", "find_meeting_time",
+                  "template_change"] | None = Field(
         description="tool_request: read_metrics (điền metric_query, knowledge_query=null) hoặc retrieve_evidence "
                     "(điền knowledge_query, metric_query=null) hoặc read_file (điền file_query) hoặc memory "
-                    "(điền memory_query) hoặc find_meeting_time (điền meeting_query) — chỉ tool có trong 'Tool khả "
-                    "dụng' của instructions. Outcome khác: null.")
+                    "(điền memory_query) hoặc find_meeting_time (điền meeting_query) hoặc template_change (điền "
+                    "template_change_query) — chỉ tool có trong 'Tool khả dụng' của instructions. Outcome khác: null.")
     tool_id: str | None = Field(
         description="tool_call: tool_id của tool connector trong tools (không dùng read_metrics/retrieve_evidence; "
                     "hai tool đó đi qua tool_request). Outcome khác: null.")
@@ -266,6 +311,10 @@ class _Decision(BaseModel):
     meeting_query: _MeetingQueryDecision | None = Field(
         default=None,
         description="Chỉ khi tool=find_meeting_time: người được mời, thời lượng, khoảng tìm; ngược lại null.")
+    template_change_query: _TemplateChangeDecision | None = Field(
+        default=None,
+        description="Chỉ khi tool=template_change: yêu cầu sửa Template (role / cấu hình agent / bật-tắt agent) gửi "
+                    "admin duyệt thay requester, chỉ phần thay đổi; ngược lại null.")
     wait_reason: Literal["approval", "access", "input"] | None = Field(
         description="human_request: bắt buộc. input = hỏi requester (câu hỏi đặt trong summary, không được rỗng); "
                     "approval = đề xuất effect (bắt buộc có proposal). Outcome khác: null.")
@@ -1096,10 +1145,12 @@ def _tool_request(decision: _Decision) -> dict[str, Any]:
                                           ("new_path", decision.memory_query.new_path)) if value is not None}
     if decision.tool == "find_meeting_time":
         request["meeting_query"] = _meeting_query(decision.meeting_query)
+    if decision.tool == "template_change":
+        request["template_change_query"] = _template_change_query(decision.template_change_query)
     return request
 
 
-_BUILTIN_TOOLS = ("read_metrics", "retrieve_evidence", "read_file", "memory", "find_meeting_time")
+_BUILTIN_TOOLS = ("read_metrics", "retrieve_evidence", "read_file", "memory", "find_meeting_time", "template_change")
 
 
 def _normalize_builtin_request(decision: _Decision) -> _Decision:
@@ -1124,7 +1175,9 @@ def _normalize_builtin_request(decision: _Decision) -> _Decision:
                                            ("retrieve_evidence", decision.knowledge_query),
                                            ("read_file", decision.file_query),
                                            ("memory", decision.memory_query),
-                                           ("find_meeting_time", decision.meeting_query)) if query is not None]
+                                           ("find_meeting_time", decision.meeting_query),
+                                           ("template_change", decision.template_change_query))
+                  if query is not None]
         if len(filled) == 1:
             return decision.model_copy(update={"tool": filled[0]})
     return decision

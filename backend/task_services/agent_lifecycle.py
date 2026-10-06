@@ -31,7 +31,7 @@ from domain.canonical import canonical_json, proposal_content_digest
 from governance.auth.actions import Action, ResourceType
 from persistence.audit import append_audit
 from persistence.schema import agent_config_revisions, principals, role_memberships
-from task_services.agent_configuration import config_directory
+from task_services.agent_configuration import agent_models, config_directory
 from task_services.platform import Conflict, Denied, NotFound
 from runtime_config import demo_features_allowed
 from template.errors import TemplateError, TemplateNotConfigured
@@ -108,6 +108,10 @@ class AgentLifecycleServices:
                 ok = any(c.strategy in ("indexed", "outline") for c in corpora.values())
             else:
                 ok = binding.tool_id in usable
+            if ok and binding.tool_id == "template_change":
+                # Spec 058 §8: agent mới gửi yêu cầu sửa Template thay requester → người tạo phải tự có
+                # `template.propose` (grant của agent không lan sang người chạy agent).
+                ok = allowed(Action.TEMPLATE_PROPOSE, ResourceType.TEMPLATE, template.org_id)
             if ok:
                 tools.add(binding.tool_id)
         parents = {a.member_id for a in template.agents
@@ -133,7 +137,7 @@ class AgentLifecycleServices:
         pin, template = self._current(context.org_id)
         self._authorize_create(context, _options_digest(context.org_id))
         grant = self._grantable(context, template, pin.version)
-        models = json.loads((self.config_dir / "models.json").read_text(encoding="utf-8"))["models"]
+        models = agent_models(json.loads((self.config_dir / "models.json").read_text(encoding="utf-8"))["models"])
         agents = {a.member_id: a for a in template.agents}
         ref = lambda ids: [{"agent_id": i, "name": agents[i].display_name, "description": agents[i].responsibilities}  # noqa: E731
                            for i in sorted(ids)]
