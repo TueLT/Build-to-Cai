@@ -866,7 +866,7 @@ export const en: Translations = {
   },
   settings: {
     navLabel: 'Settings sections',
-    nav: { model: 'Model', connectors: 'Connectors', approval: 'Approval mode' },
+    nav: { model: 'Model', connectors: 'Connectors', approval: 'Approval mode', appearance: 'Chat appearance' },
     intro: 'Model settings for every agent in the org. Deployment values are the defaults and the ceilings: the org can only lower them. New runs use the saved settings; running runs keep the settings they started with.',
     loading: 'Loading settings…',
     sections: {
@@ -905,6 +905,22 @@ export const en: Translations = {
       section: 'Org approval mode',
       label: 'Allow Auto mode',
       hint: 'When off, everyone in the org runs "Approve plan first": plans wait for the requester. Running requests keep the mode they started with.',
+    },
+    appearance: {
+      title: 'Chat appearance',
+      intro: 'Choose how messages appear in a conversation. Applies immediately, on this browser only.',
+      layouts: {
+        stream: {
+          label: 'Stream',
+          description: 'Everyone\'s messages are left-aligned, told apart by avatar and sender name. Your messages follow the same layout. Like Discord.',
+        },
+        split: {
+          label: 'Two-sided',
+          description: 'Your messages sit on the right and everyone else\'s on the left, so you can tell "me" from "others" at a glance. Like Messenger.',
+        },
+      },
+      preview: { me: 'You', other: 'Workshop lead', hello: 'Vehicle TX0042 is repaired.', reply: 'Thanks, I will pick it up at 15:00.' },
+      saved: 'Saved.',
     },
     approval: {
       title: 'Approval mode',

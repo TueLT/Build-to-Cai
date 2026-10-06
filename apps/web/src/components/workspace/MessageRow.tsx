@@ -1,12 +1,15 @@
 /**
  * Hàng tin kiểu Slack (wireframe phòng đã duyệt 04/10, phản hồi #6/#9/#10): avatar 36px · tên đậm · nhãn AGENT · giờ
- * (HH:mm) ở đầu hàng, nội dung bên dưới. Tin của người khác căn trái; tin của chính mình (`own`) căn phải kiểu Teams —
- * không avatar, tên chỉ còn cho trình đọc màn hình, đầu hàng chỉ có giờ — để nhìn là biết đang đăng nhập role nào. Mục sau của
+ * (HH:mm) ở đầu hàng, nội dung bên dưới. Tin của người khác căn trái; tin của chính mình (`own`) căn phải kiểu Messenger —
+ * không avatar, tên chỉ còn cho trình đọc màn hình, đầu hàng chỉ có giờ — để nhìn là biết đang đăng nhập role nào. Người dùng
+ * có thể chọn bố cục dạng luồng (`useChatLayout() === 'stream'`, kiểu Discord): tin của mình cũng căn trái, có avatar và tên
+ * như mọi người (Cài đặt › Giao diện chat). Mục sau của
  * nhóm cùng người (≤ 5 phút) không lặp đầu hàng, giờ hiện ở lề trái khi rê chuột. Thanh thao tác (chép, tải, xem các
  * bước…) chỉ hiện khi rê chuột/focus vào hàng — vẫn Tab tới được.
  */
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { useChatLayout } from '../../lib/chatLayout';
 import { AgentRefAvatar } from './AgentAvatar';
 import { usePersonHue } from './Mentions';
 import { useRefDescription, useRefDisplay } from './identityDisplay';
@@ -133,20 +136,23 @@ export function MessageRow({ author, agent = false, own = false, time, head, too
   avatarWrap?: (avatar: React.ReactNode) => React.ReactNode;
 }) {
   const { t } = useTranslation();
+  // Chỉ bố cục hai phía mới dồn tin của mình sang phải; dạng luồng coi tin của mình như tin của mọi người.
+  const layout = useChatLayout();
+  const alignRight = own && layout === 'split';
   const clock = formatClock(time);
   const Tag = as;
   return (
     <Tag id={id} aria-label={label} aria-busy={busy || undefined} data-testid={testId}
-      className={`msg-row ${head && author ? 'msg-head-row' : ''} ${own ? 'msg-own' : ''}`}>
+      className={`msg-row ${head && author ? 'msg-head-row' : ''} ${alignRight ? 'msg-own' : ''}`}>
       {tools ? <div className="msg-tools" role="toolbar" aria-label={t('chat.actions')}>{tools}</div> : null}
       <div className="msg-avatar flex justify-end">
-        {own ? null : head && author ? (avatarWrap ?? ((node: React.ReactNode) => node))(<RowAvatar refId={author} agent={agent} />)
+        {alignRight ? null : head && author ? (avatarWrap ?? ((node: React.ReactNode) => node))(<RowAvatar refId={author} agent={agent} />)
           : clock ? <time className="msg-gutter-time" dateTime={time ?? undefined}>{clock}</time> : null}
       </div>
       <div className="msg-body min-w-0">
         {head && author && (
           <div className="flex flex-wrap items-baseline gap-x-2" data-testid="message-head">
-            <AuthorName refId={author} agent={agent} className={own ? 'sr-only' : ''} />
+            <AuthorName refId={author} agent={agent} className={alignRight ? 'sr-only' : ''} />
             {clock && <time className="text-[length:var(--chat-meta)] text-[var(--muted-foreground)]" dateTime={time ?? undefined}>{clock}</time>}
           </div>
         )}

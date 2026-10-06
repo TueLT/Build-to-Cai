@@ -868,7 +868,7 @@ export const vi = {
   },
   settings: {
     navLabel: 'Mục cài đặt',
-    nav: { model: 'Model', connectors: 'Kết nối', approval: 'Chế độ duyệt' },
+    nav: { model: 'Model', connectors: 'Kết nối', approval: 'Chế độ duyệt', appearance: 'Giao diện chat' },
     intro: 'Thiết lập model cho mọi agent của org. Giá trị của deployment là mặc định và là trần: org chỉ hạ xuống, không nâng lên. Lượt chạy mới dùng thiết lập đã lưu; lượt chạy đang diễn ra giữ thiết lập lúc bắt đầu.',
     loading: 'Đang tải cài đặt…',
     sections: {
@@ -908,6 +908,22 @@ export const vi = {
       section: 'Chế độ duyệt của org',
       label: 'Cho phép chế độ Tự động',
       hint: 'Tắt thì mọi người trong org chạy "Duyệt kế hoạch trước": kế hoạch chờ người giao việc duyệt. Request đang chạy giữ chế độ lúc bắt đầu.',
+    },
+    appearance: {
+      title: 'Giao diện chat',
+      intro: 'Chọn cách hiện tin nhắn trong cuộc trò chuyện. Áp dụng ngay và chỉ trên trình duyệt này.',
+      layouts: {
+        stream: {
+          label: 'Dạng luồng',
+          description: 'Tin của mọi người đều căn trái, phân biệt bằng avatar và tên người gửi. Tin của bạn cũng theo bố cục đó. Giống Discord.',
+        },
+        split: {
+          label: 'Hai phía',
+          description: 'Tin của bạn nằm bên phải, của người khác bên trái, để nhận ra ngay "mình" và "người khác". Giống Messenger.',
+        },
+      },
+      preview: { me: 'Bạn', other: 'Trưởng xưởng', hello: 'Xe TX0042 đã sửa xong.', reply: 'Cảm ơn, mình nhận xe lúc 15:00.' },
+      saved: 'Đã lưu.',
     },
     approval: {
       title: 'Chế độ duyệt',

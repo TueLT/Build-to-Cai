@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
-import { ModelSettingsPanel, SettingsView } from './SettingsView';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ChatAppearanceSettings, ModelSettingsPanel, SettingsView } from './SettingsView';
+import { CHAT_LAYOUT_KEY, setChatLayout } from '../../lib/chatLayout';
 import { Sidebar } from './Sidebar';
 import { DEV_PERSONAS } from '../../api/identities';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
@@ -188,7 +189,7 @@ describe('SettingsView (Spec 033)', () => {
       </MemoryRouter>);
     const nav = screen.getByRole('navigation', { name: 'Mục cài đặt' });
     // Mục Model hiện sau khi probe quyền trả về (bất đồng bộ).
-    await waitFor(() => expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Model', 'Kết nối', 'Chế độ duyệt']));
+    await waitFor(() => expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Model', 'Kết nối', 'Chế độ duyệt', 'Giao diện chat']));
     expect(await screen.findByRole('spinbutton', { name: /token đầu ra/ })).toBeInTheDocument();
     fireEvent.click(within(nav).getByRole('link', { name: 'Kết nối' }));
     expect(await screen.findByRole('heading', { name: 'Tài khoản Google của bạn' })).toBeInTheDocument();
@@ -206,7 +207,7 @@ describe('SettingsView (Spec 033)', () => {
         <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} />} /></Routes>
       </MemoryRouter>);
     expect(within(screen.getByRole('navigation', { name: 'Mục cài đặt' })).getAllByRole('link').map((link) => link.textContent))
-      .toEqual(['Kết nối', 'Chế độ duyệt']);
+      .toEqual(['Kết nối', 'Chế độ duyệt', 'Giao diện chat']);
     expect(await screen.findByRole('heading', { name: 'Tài khoản Google của bạn' })).toBeInTheDocument();
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
   });
@@ -223,5 +224,40 @@ describe('SettingsView (Spec 033)', () => {
     rerender(<MemoryRouter><Sidebar {...props} showSettings /></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Cài đặt' }));
     expect(props.onSelectPage).toHaveBeenCalledWith('settings');
+  });
+});
+
+
+describe('ChatAppearanceSettings', () => {
+  afterEach(() => { setChatLayout('split'); window.localStorage.removeItem(CHAT_LAYOUT_KEY); });
+
+  it('mặc định hai phía; chọn dạng luồng thì lưu trên trình duyệt, chọn lại hai phía thì đổi lại', () => {
+    render(<ChatAppearanceSettings />);
+    const stream = screen.getByRole('radio', { name: /Dạng luồng/ });
+    const split = screen.getByRole('radio', { name: /Hai phía/ });
+    expect(split).toBeChecked();
+    expect(stream).not.toBeChecked();
+    // Mỗi kiểu có hình xem trước riêng.
+    expect(screen.getByTestId('layout-preview-stream')).toBeInTheDocument();
+    expect(screen.getByTestId('layout-preview-split')).toBeInTheDocument();
+
+    fireEvent.click(stream);
+    expect(stream).toBeChecked();
+    expect(window.localStorage.getItem(CHAT_LAYOUT_KEY)).toBe('stream');
+    expect(screen.getByRole('status')).toHaveTextContent('Đã lưu.');
+
+    fireEvent.click(split);
+    expect(split).toBeChecked();
+    expect(window.localStorage.getItem(CHAT_LAYOUT_KEY)).toBe('split');
+  });
+
+  it('mục "Giao diện chat" nằm trong menu Cài đặt cho mọi người dùng và mở được trang chọn kiểu', async () => {
+    stubFetch((url) => (url.includes('/settings/model') ? errorResponse(403, 'forbidden', 'Không đủ quyền') : undefined));
+    render(
+      <MemoryRouter initialEntries={['/settings/appearance']}>
+        <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} />} /></Routes>
+      </MemoryRouter>);
+    expect(await screen.findByRole('radiogroup', { name: 'Giao diện chat' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Giao diện chat' })).toHaveAttribute('aria-current', 'page');
   });
 });

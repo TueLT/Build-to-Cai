@@ -7,6 +7,7 @@ import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 import { formatPausedSince } from './pausedSince';
 import { changeLanguage } from '../../i18n';
 import { ConversationView } from './ConversationView';
+import { setChatLayout } from '../../lib/chatLayout';
 import { formatClock } from './MessageRow';
 import { memberTone } from './RoomParts';
 import { PinnedAgentsContext, usePinnedAgentsState } from '../../api/usePinnedAgents';
@@ -304,6 +305,24 @@ describe('ConversationView — hàng tin kiểu Slack (wireframe 04/10)', () => 
     expect(within(own).getByTestId('message-text').parentElement).toHaveClass('msg-bubble', 'own');
     // Vạch ngày trước tin đầu tiên.
     expect(screen.getAllByTestId('day-divider')).toHaveLength(1);
+  });
+
+  it('bố cục dạng luồng (kiểu Discord): tin của mình cũng căn trái, có avatar và tên như mọi người', () => {
+    setChatLayout('stream');
+    try {
+      view({ history: [USER_MESSAGE, AGENT_MESSAGE] });
+      const own = screen.getByRole('article', { name: 'Tin nhắn từ Trưởng vận hành kho' });
+      expect(own).not.toHaveClass('msg-own');
+      expect(within(own).getByTestId('message-author')).toHaveTextContent('Trưởng vận hành kho');
+      expect(within(own).getByTestId('message-author')).not.toHaveClass('sr-only');
+      expect(within(own).getByTestId('person-avatar')).toBeInTheDocument();
+      // Tin của người khác giữ nguyên.
+      const agent = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
+      expect(agent).not.toHaveClass('msg-own');
+      expect(within(agent).getByTestId('agent-badge')).toBeInTheDocument();
+    } finally {
+      setChatLayout('split');
+    }
   });
 
   it('gộp tin liền nhau của cùng người trong 5 phút (không lặp đầu hàng); quá 5 phút thì có đầu hàng mới', () => {
