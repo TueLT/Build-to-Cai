@@ -149,7 +149,7 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
       </MemoryRouter>
     );
     await waitFor(() => expect(stub.callsTo('/agent-pins')).toHaveLength(1));
-    expect(agentOrder()).toEqual(['Điều phối rà soát kho', 'Phân tích số liệu kho', 'Đọc quy định kho']);
+    expect(agentOrder()).toEqual(['Điều phối rà soát kho', 'Đọc quy định kho', 'Phân tích số liệu kho']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Ghim Đọc quy định kho lên đầu' }));
     await waitFor(() => expect(agentOrder()).toEqual(['Đọc quy định kho', 'Điều phối rà soát kho', 'Phân tích số liệu kho']));
@@ -157,8 +157,28 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
     expect(screen.getByRole('button', { name: 'Bỏ ghim Đọc quy định kho' })).toHaveAttribute('aria-pressed', 'true');
 
     fireEvent.click(screen.getByRole('button', { name: 'Bỏ ghim Đọc quy định kho' }));
-    await waitFor(() => expect(agentOrder()).toEqual(['Điều phối rà soát kho', 'Phân tích số liệu kho', 'Đọc quy định kho']));
+    await waitFor(() => expect(agentOrder()).toEqual(['Điều phối rà soát kho', 'Đọc quy định kho', 'Phân tích số liệu kho']));
     await waitFor(() => expect(pins).toEqual([]));
+  });
+
+  it('danh sách agent theo tên: A01…A05 từ trên xuống dù API trả theo mã agent (A03, A04, A05, A01, A02)', () => {
+    const byId = ['A03 Hạ tầng sạc', 'A04 Nhu cầu khu vực', 'A05 Cảnh báo đầu ca', 'A01 Quản lý đội xe', 'A02 Tình trạng xe']
+      .map((name) => ({ agent_id: `gsm-${name.slice(0, 3).toLowerCase()}`, name, description: '' }));
+    stubFetch(() => undefined);
+    render(
+      <MemoryRouter>
+        <Sidebar
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
+          onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={byId} conversations={[]}
+          conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    const shown = screen.getAllByRole('button', { expanded: false }).map((button) => button.textContent?.trim())
+      .filter((text) => byId.some((agent) => agent.name === text));
+    expect(shown).toEqual(['A01 Quản lý đội xe', 'A02 Tình trạng xe', 'A03 Hạ tầng sạc', 'A04 Nhu cầu khu vực',
+      'A05 Cảnh báo đầu ca']);
   });
 
   it('kéo agent lên vùng ghim thì ghim và lưu lên server, không cần bấm nút ghim', async () => {
@@ -218,7 +238,7 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
     await screen.findByText('Thả ra để bỏ ghim');
     fireEvent.dragEnd(tile, { dataTransfer });
     await waitFor(() => expect(pins).toEqual([]));
-    await waitFor(() => expect(agentOrder()).toEqual(['Điều phối rà soát kho', 'Phân tích số liệu kho', 'Đọc quy định kho']));
+    await waitFor(() => expect(agentOrder()).toEqual(['Điều phối rà soát kho', 'Đọc quy định kho', 'Phân tích số liệu kho']));
   });
 
   it('bấm ghim liên tiếp: lưu nối tiếp theo đúng thứ tự, server giữ lần bấm cuối', async () => {
