@@ -362,8 +362,8 @@ def provider_retry_settings() -> ProviderRetrySettings:
       không vượt `CAI_RUN_TREE_MAX_SECONDS` (thời gian chờ trong lượt tính vào thời gian chạy của cây).
     - `CAI_MODEL_BACKOFF_SCHEDULE_SECONDS` (mặc định `30,30,30`): lịch chờ provider ngoài lượt; số phần tử = số lần chờ
       tối đa. Mỗi phần tử dương, ≤ 3600; 1..10 phần tử.
-    - `CAI_MODEL_TPM_LIMITS` (tùy chọn): trần token/phút ban đầu theo model, dạng `model=tokens[,model=tokens]`; thiếu
-      thì học từ header `x-ratelimit-limit-tokens` của provider.
+    - `CAI_MODEL_TPM_LIMITS` (tùy chọn): trần token/phút theo model, dạng `model=tokens[,model=tokens]`; header
+      `x-ratelimit-limit-tokens` của provider chỉ hạ được trần này, không nâng quá. Model không khai thì học từ header.
     """
     attempts = positive_number(MODEL_TRANSIENT_MAX_ATTEMPTS_ENV, integer=True,
                                default=str(DEFAULT_MODEL_TRANSIENT_MAX_ATTEMPTS))

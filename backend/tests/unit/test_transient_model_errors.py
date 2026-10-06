@@ -349,6 +349,21 @@ def test_root_waiting_for_room_is_served_before_a_child_that_came_first():
     assert isinstance(limiter.reserve("m", 300, holder="child", priority=CHILD_PRIORITY), Reservation)
 
 
+def test_env_limit_caps_capacity_learned_from_header():
+    clock = FakeTime()
+    limiter = InMemoryRateLimiter({"m": 250}, clock=clock)
+    limiter.observe("m", RateHeaders(limit_tokens=500))  # provider cho 500 nhưng env đặt trần 250
+    assert limiter.level("m") == 250
+    assert isinstance(limiter.reserve("m", 300, holder="a", priority=CHILD_PRIORITY), Reservation)  # cost cắt ở trần
+    assert isinstance(limiter.reserve("m", 1, holder="b", priority=CHILD_PRIORITY), float)
+    limiter.observe("m", RateHeaders(limit_tokens=100))  # header thấp hơn env thì theo header
+    clock.now += 60
+    assert limiter.level("m") == 100
+    other = InMemoryRateLimiter({"m": 250}, clock=clock)
+    other.observe("x", RateHeaders(limit_tokens=500, remaining_tokens=500))  # model không khai: học nguyên từ header
+    assert other.level("x") == 500
+
+
 def test_provider_remaining_lower_than_ledger_lowers_ledger_and_settle_refunds_unused():
     clock = FakeTime()
     limiter = InMemoryRateLimiter({"m": 1000}, clock=clock)
