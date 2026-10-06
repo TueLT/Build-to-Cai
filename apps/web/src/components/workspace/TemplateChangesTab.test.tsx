@@ -104,7 +104,7 @@ describe('TemplateChangesTab', () => {
       ? jsonResponse({ can_propose: false, items: [change('tcr_7', { via_agent_id: 'sample-orchestrator' })] })
       : handler(url, init));
     render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
-    expect(await screen.findByText(/qua agent sample-orchestrator trong hội thoại/)).toBeInTheDocument();
+    expect(await screen.findByText(/qua agent sample-orchestrator trong cuộc trò chuyện/)).toBeInTheDocument();
   });
 
   it('người gửi thấy yêu cầu của mình nhưng không có nút duyệt', async () => {

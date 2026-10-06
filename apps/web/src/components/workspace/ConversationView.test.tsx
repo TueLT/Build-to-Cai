@@ -235,7 +235,7 @@ describe('ConversationView — hàng chờ và hủy request đang chờ (Spec 0
       queued({ position: 1, ahead_active: true, ahead_request_id: 'req-1', ahead_status: 'waiting_human',
         wait_reason: 'approval', waiting_on_viewer: true, proposal_id: 'prop-1' })] });
     expect(screen.getByText('Đang xếp hàng sau yêu cầu trước — đang chờ bạn duyệt')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Mở phiếu duyệt đang chờ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mở yêu cầu duyệt đang chờ' }));
     expect(await screen.findByRole('dialog', { name: 'Cập nhật giá 12 SKU' })).toBeInTheDocument();
     expect(stub.callsTo('/approvals/prop-1')).toHaveLength(1);
     // Màn duyệt đầy đủ chỉ mở khi người dùng chọn "Xem chi tiết đầy đủ".
@@ -249,7 +249,7 @@ describe('ConversationView — hàng chờ và hủy request đang chờ (Spec 0
     const { update } = view({ history: [USER_MESSAGE, QUEUED_MESSAGE], runs: { 'run-1': approval },
       requests: [REQUEST, queued({ position: 1, ahead_active: true })] });
     expect(screen.getByText('Đang xếp hàng sau yêu cầu trước')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Mở phiếu duyệt đang chờ' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Mở yêu cầu duyệt đang chờ' })).toBeNull();
     // Không có request active phía trước (worker sắp nhận): không hiện dòng hàng chờ.
     update({ history: [USER_MESSAGE, QUEUED_MESSAGE], runs: { 'run-1': approval },
       requests: [queued({ position: 1, ahead_active: false })] });
@@ -285,7 +285,7 @@ describe('ConversationView — hàng chờ và hủy request đang chờ (Spec 0
 describe('ConversationView — hàng tin kiểu Slack (wireframe 04/10)', () => {
   it('tin người khác/agent căn trái: avatar · tên · AGENT · giờ; tin của chính mình căn phải kiểu Teams (không avatar, tên chỉ cho trình đọc màn hình); tooltip tên là mô tả, không phải id', () => {
     view({ history: [USER_MESSAGE, AGENT_MESSAGE] });
-    expect(screen.getByRole('log', { name: 'Nội dung hội thoại' })).toBeInTheDocument();
+    expect(screen.getByRole('log', { name: 'Nội dung cuộc trò chuyện' })).toBeInTheDocument();
     const agent = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
     const author = within(agent).getByTestId('message-author');
     expect(author).toHaveTextContent('Điều phối mẫu');
@@ -635,7 +635,7 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     view({ history: [...flow, followUpText, followUpQuestion], requests: [{ ...REQUEST, status: 'finished' } as RequestView,
       followUpRequest], runs: { ...doneRuns, 'run-f': followUpRun }, threads: [doneThread], onOpenThread: vi.fn(),
       onFollowUpTask: vi.fn(), onReply });
-    const log = screen.getByRole('log', { name: 'Nội dung hội thoại' });
+    const log = screen.getByRole('log', { name: 'Nội dung cuộc trò chuyện' });
     expect(within(log).queryByText('Xem them kho b')).toBeNull();
     expect(within(log).queryByText('Kho b o dau?')).toBeNull();
     const extra = within(screen.getByTestId('task-line')).getByTestId('task-followups');
@@ -849,7 +849,7 @@ describe('ConversationView — một khối hoạt động thu gọn cho mỗi r
     expect(screen.getByTestId('activity-summary')).toHaveTextContent('Chờ bạn duyệt đề xuất');
     expect(stub.callsTo('/activity')).toHaveLength(0);
     expect(screen.getByRole('button', { name: 'Hủy yêu cầu đang chờ' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Mở phiếu duyệt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mở yêu cầu duyệt' }));
     const dialog = await screen.findByRole('dialog', { name: 'Cập nhật giá 12 SKU' });
     // Agent xin duyệt lấy từ run đang chờ phiếu.
     expect(dialog).toHaveTextContent('Điều phối mẫu xin bạn duyệt');
@@ -1008,8 +1008,8 @@ describe('ConversationView — cuộn và khung soạn', () => {
     view({ history: [USER_MESSAGE], onAttachFiles: vi.fn() });
     fireEvent.click(screen.getByRole('button', { name: 'Mở công cụ soạn tin' }));
     expect(screen.getByRole('menuitem', { name: 'Đính kèm' })).toBeEnabled();
-    expect(screen.getByRole('menuitem', { name: 'File của hội thoại' })).toBeInTheDocument();
-    expect(items()).toEqual(['Đính kèm', 'File của hội thoại', 'Chọn skill']);
+    expect(screen.getByRole('menuitem', { name: 'File của cuộc trò chuyện' })).toBeInTheDocument();
+    expect(items()).toEqual(['Đính kèm', 'File của cuộc trò chuyện', 'Chọn skill']);
   });
 
   it('phần tạm khi stream render markdown như tin thật, con trỏ nằm cuối', () => {

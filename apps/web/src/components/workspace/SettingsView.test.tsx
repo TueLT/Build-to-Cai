@@ -64,11 +64,11 @@ describe('SettingsView (Spec 033)', () => {
     expect(save).toBeDisabled();
 
     fireEvent.change(tokens, { target: { value: '1500' } });
-    fireEvent.change(screen.getByRole('spinbutton', { name: /của một run/ }), { target: { value: '8' } });
-    fireEvent.change(screen.getByRole('spinbutton', { name: /cả cây run/ }), { target: { value: '6' } });
-    expect(screen.getByText('Ngân sách cả cây không được nhỏ hơn ngân sách một run.')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('spinbutton', { name: /của một lượt chạy/ }), { target: { value: '8' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Số lượt model tối đa của lượt chạy gồm agent con/ }), { target: { value: '6' } });
+    expect(screen.getByText('Ngân sách của lượt chạy gồm agent con không được nhỏ hơn ngân sách một lượt chạy.')).toBeInTheDocument();
     expect(save).toBeDisabled();
-    fireEvent.change(screen.getByRole('spinbutton', { name: /cả cây run/ }), { target: { value: '24' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Số lượt model tối đa của lượt chạy gồm agent con/ }), { target: { value: '24' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Model áp dụng cho các agent' }));
     fireEvent.click(screen.getByRole('option', { name: /model-specialist/ }));
@@ -93,7 +93,7 @@ describe('SettingsView (Spec 033)', () => {
     const history = await screen.findByRole('region', { name: 'Lịch sử thay đổi' });
     const items = await within(history).findAllByRole('listitem');
     expect(within(items[0]).getByText('Đang dùng')).toBeInTheDocument();
-    expect(within(items[1]).getByText(/Model: model-specialist · Token: 1200 · Lượt\/run: 8 · Lượt\/cây: mặc định · Token\/run: mặc định · Token\/cây: mặc định · Giây\/cây: 600 · Tóm tắt: Chi tiết/))
+    expect(within(items[1]).getByText(/Model: model-specialist · Token: 1200 · Lượt model\/lượt chạy: 8 · Lượt model \(gồm agent con\): mặc định · Token\/lượt chạy: mặc định · Token \(gồm agent con\): mặc định · Giây \(gồm agent con\): 600 · Tóm tắt: Chi tiết/))
       .toBeInTheDocument();
 
     fireEvent.click(within(history).getByRole('button', { name: 'Dùng lại phiên bản 1' }));
@@ -133,9 +133,9 @@ describe('SettingsView (Spec 033)', () => {
     const stub = stubFetch(settingsHandler(VIEW, (body) => jsonResponse({ ...VIEW, ...body, version: 3 })));
     render(<ModelSettingsPanel devUser={MANAGER} />);
 
-    const runTokens = await screen.findByRole('spinbutton', { name: 'Token tối đa mỗi run (vào + ra)' });
-    const treeTokens = screen.getByRole('spinbutton', { name: 'Token tối đa mỗi cây run (vào + ra)' });
-    const seconds = screen.getByRole('spinbutton', { name: /Thời gian chạy tối đa của cây run/ });
+    const runTokens = await screen.findByRole('spinbutton', { name: 'Token tối đa mỗi lượt chạy (vào + ra)' });
+    const treeTokens = screen.getByRole('spinbutton', { name: 'Token tối đa mỗi lượt chạy gồm agent con (vào + ra)' });
+    const seconds = screen.getByRole('spinbutton', { name: /Thời gian chạy tối đa của lượt chạy gồm agent con/ });
     const save = screen.getByRole('button', { name: 'Lưu cài đặt' });
     expect(runTokens).toHaveAttribute('placeholder', '400000');
 
@@ -144,7 +144,7 @@ describe('SettingsView (Spec 033)', () => {
     fireEvent.change(seconds, { target: { value: '300' } });
     fireEvent.change(runTokens, { target: { value: '200000' } });
     fireEvent.change(treeTokens, { target: { value: '100000' } });
-    expect(screen.getByText('Token của cả cây không được nhỏ hơn token của một run.')).toBeInTheDocument();
+    expect(screen.getByText('Token của lượt chạy gồm agent con không được nhỏ hơn token của một lượt chạy.')).toBeInTheDocument();
     expect(save).toBeDisabled();
     fireEvent.change(treeTokens, { target: { value: '600000' } });
     fireEvent.click(save);

@@ -33,13 +33,13 @@ describe('hội thoại trong sidebar (Spec 020)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Điều phối rà soát kho/, expanded: false }));
     const titles = screen.getAllByRole('button').map((button) => button.textContent?.trim())
-      .filter((text) => text === 'Tồn kho kho-a tuần này?' || text === 'Hội thoại 1');
-    expect(titles).toEqual(['Tồn kho kho-a tuần này?', 'Hội thoại 1']);
+      .filter((text) => text === 'Tồn kho kho-a tuần này?' || text === 'Cuộc trò chuyện 1');
+    expect(titles).toEqual(['Tồn kho kho-a tuần này?', 'Cuộc trò chuyện 1']);
     expect(screen.queryByText(/conv-/)).not.toBeInTheDocument();
     // "Hội thoại mới" ở đầu danh sách của agent (trên mọi hội thoại), không ở cuối.
     const labels = screen.getAllByRole('button').map((button) => button.textContent?.trim())
-      .filter((text) => text === 'Hội thoại mới' || text === 'Tồn kho kho-a tuần này?' || text === 'Hội thoại 1');
-    expect(labels).toEqual(['Hội thoại mới', 'Tồn kho kho-a tuần này?', 'Hội thoại 1']);
+      .filter((text) => text === 'Cuộc trò chuyện mới' || text === 'Tồn kho kho-a tuần này?' || text === 'Cuộc trò chuyện 1');
+    expect(labels).toEqual(['Cuộc trò chuyện mới', 'Tồn kho kho-a tuần này?', 'Cuộc trò chuyện 1']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' }));
     expect(onSelectConversation).toHaveBeenCalledWith(titled);
@@ -98,7 +98,7 @@ describe('trao đổi giữa agent trong sidebar (Spec 037)', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /Điều phối rà soát kho/, expanded: false }));
     // Chỉ hội thoại có trao đổi mới có nút mở; chưa mở thì chưa tải.
-    const toggles = screen.getAllByRole('button', { name: 'Trao đổi giữa agent của hội thoại này (2)' });
+    const toggles = screen.getAllByRole('button', { name: 'Trao đổi giữa agent của cuộc trò chuyện này (2)' });
     expect(toggles).toHaveLength(1);
     expect(stub.callsTo('/threads')).toHaveLength(0);
     fireEvent.click(toggles[0]);

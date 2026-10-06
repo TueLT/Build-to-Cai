@@ -125,14 +125,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const navItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: 'workspace', label: t('nav.workspace', 'Không gian làm việc'), icon: <MorphIcon icon={LayoutGrid} size={16} /> },
-    { id: 'tasks', label: t('nav.tasks', 'Nhiệm vụ'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
-    { id: 'agents', label: t('nav.agents', 'Tác tử'), icon: <MorphIcon icon={Bot} size={16} /> },
-    { id: 'members', label: t('nav.members', 'Thành viên'), icon: <MorphIcon icon={Users} size={16} /> },
-    ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin', 'Quản trị'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
-    ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings', 'Cài đặt'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
+    { id: 'workspace', label: t('nav.workspace'), icon: <MorphIcon icon={LayoutGrid} size={16} /> },
+    { id: 'tasks', label: t('nav.tasks'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
+    { id: 'agents', label: t('nav.agents'), icon: <MorphIcon icon={Bot} size={16} /> },
+    { id: 'members', label: t('nav.members'), icon: <MorphIcon icon={Users} size={16} /> },
+    ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
+    ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
     // Telegram (Spec 027): self-service linking, mọi member đều thấy (403 được hiện lịch sự trong trang).
-    { id: 'telegram', label: t('nav.telegram', 'Telegram'), icon: <MorphIcon icon={Send} size={16} /> },
+    { id: 'telegram', label: t('nav.telegram'), icon: <MorphIcon icon={Send} size={16} /> },
   ];
   const agentIds = new Set(agents.map((agent) => agent.agent_id));
   const otherConversations = conversations.filter((c) => !agentIds.has(c.target_agent_id));

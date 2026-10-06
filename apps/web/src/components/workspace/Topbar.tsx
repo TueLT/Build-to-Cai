@@ -151,20 +151,7 @@ export const Topbar: React.FC<TopbarProps> = ({
     };
   }, [isNotificationsOpen]);
 
-  const pageTitles: Record<NavPage, string> = {
-    workspace: 'Không gian làm việc',
-    conversation: 'Hội thoại',
-    tasks: 'Nhiệm vụ',
-    agents: 'Tác tử',
-    members: 'Thành viên',
-    admin: 'Quản trị',
-    settings: 'Cài đặt',
-    telegram: 'Telegram',
-  };
-
-  const pageTitle = title ?? t(`topbar.titles.${currentPage}`, {
-    defaultValue: pageTitles[currentPage],
-  });
+  const pageTitle = title ?? t(`topbar.titles.${currentPage}`);
 
   // Đếm theo thông báo chưa đọc thật (read_at == null), không suy từ dữ liệu mô phỏng.
   const unreadCount = notifications.filter((item) => !item.read_at).length;
