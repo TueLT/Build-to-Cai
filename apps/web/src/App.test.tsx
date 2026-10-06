@@ -71,9 +71,18 @@ async function settle() {
   await new Promise((resolve) => setTimeout(resolve, 300));
 }
 
+/** Gửi tin đầu tiên ở hội thoại mới; trả về `target_agent_id` của hội thoại được tạo. */
+async function sendFirstMessage(stub: ReturnType<typeof stubApi>) {
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Xin chao' } });
+  fireEvent.submit(screen.getByRole('combobox').closest('form')!);
+  await waitFor(() => expect(stub.callsTo('/conversations').some((call) => call.method === 'POST')).toBe(true));
+  return (stub.callsTo('/conversations').find((call) => call.method === 'POST')?.body as { target_agent_id?: string })
+    ?.target_agent_id;
+}
+
 describe('App — hội thoại mới từ sidebar khi đang mở một hội thoại', () => {
   it('nút "+" mở hội thoại mới trống với agent đích mặc định là đỉnh tuyến báo cáo', async () => {
-    stubApi();
+    const stub = stubApi();
     await openConversationA();
     const section = screen.getByRole('region', { name: 'Agents & conversations' });
     fireEvent.click(within(section).getAllByRole('button', { name: 'Hội thoại mới' })[0]);
@@ -83,11 +92,11 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
     expect(window.location.pathname).toBe('/conversations/new');
     expect(await screen.findByRole('heading', { name: 'Chưa có hội thoại' })).toBeInTheDocument();
     expect(screen.queryByText('Tin nhan cu cua hoi thoai A')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Agent đích' })).toHaveTextContent('Dieu phoi mau');
+    expect(await sendFirstMessage(stub)).toBe(ROOT);
   });
 
   it('mục "Hội thoại mới" dưới một agent mở hội thoại mới với đúng agent đó', async () => {
-    stubApi();
+    const stub = stubApi();
     await openConversationA();
     const section = screen.getByRole('region', { name: 'Agents & conversations' });
     fireEvent.click(within(section).getByTitle('policy-reader'));
@@ -97,7 +106,7 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
     await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));
     await settle();
     expect(window.location.pathname).toBe('/conversations/new');
-    expect(screen.getByRole('button', { name: 'Agent đích' })).toHaveTextContent('Doc quy dinh mau');
+    expect(await sendFirstMessage(stub)).toBe('policy-reader');
   });
 });
 

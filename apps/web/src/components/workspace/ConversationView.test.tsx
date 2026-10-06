@@ -365,24 +365,17 @@ describe('ConversationView — hàng tin kiểu Slack (wireframe 04/10)', () => 
     expect(notice.compareDocumentPosition(laterMessage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('vừa gửi, chưa có run: hiện ba chấm; có run thì dòng "đang làm" ở dải ngay trên khung soạn', () => {
+  it('vừa gửi, chưa có run: không có ba chấm (user bỏ 06/10); có run thì dòng "đang làm" gắn ngay dưới tin của người gửi', () => {
     const { update } = view({ history: [USER_MESSAGE], requests: [{ ...REQUEST, run_id: null }] });
-    expect(screen.getByTestId('typing-indicator')).toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Agent đang suy nghĩ...' })).toBeNull();
     update(RUNNING);
-    expect(screen.queryByTestId('typing-indicator')).toBeNull();
-    // Mục G: lượt đang chạy không nằm trong luồng tin mà ở dải "đang làm" (như "đang gõ…" của Slack).
-    const strip = screen.getByRole('region', { name: 'Việc đang làm' });
-    expect(within(screen.getByRole('log')).queryByTestId('activity-summary')).toBeNull();
-    expect(within(strip).getByTestId('activity-summary')).toHaveTextContent(/^Điều phối mẫuđang làm·suy nghĩ · \d+ ngày$/);
-    expect(within(strip).getByTestId('activity-summary').querySelector('.spin')).not.toBeNull();
-  });
-
-  it('mục A: tin "posted" (phòng, không @ agent) không có ba chấm "đang viết"', () => {
-    view({ history: [USER_MESSAGE], polling: true,
-      outbox: [{ localId: 'o1', text: 'Chao ca nha', sentAt: '', posted: true, messageId: 'msg-x' }] });
-    expect(screen.queryByTestId('typing-indicator')).toBeNull();
-    view({ history: [USER_MESSAGE], polling: true, outbox: [{ localId: 'o2', text: '@A01 xem giup', sentAt: '' }] });
-    expect(screen.getByTestId('typing-indicator')).toBeInTheDocument();
+    // User yêu cầu 06/10: lượt đang chạy gắn dưới tin đã giao việc, không còn ở dải trên khung soạn; không có Điều hướng/Dừng.
+    expect(screen.queryByRole('region', { name: 'Việc đang làm' })).toBeNull();
+    const own = screen.getByRole('article', { name: 'Tin nhắn từ Trưởng vận hành kho' });
+    const line = within(own).getByTestId('live-under-message');
+    expect(within(line).getByTestId('activity-summary')).toHaveTextContent(/^Điều phối mẫuđang làm·suy nghĩ · \d+ ngày$/);
+    expect(within(line).getByTestId('activity-summary').querySelector('.spin')).not.toBeNull();
+    expect(within(line).queryByRole('button', { name: /Điều hướng|Dừng/ })).toBeNull();
   });
 
   it('mục A: tin nhắc nhiều agent → mỗi agent một request; việc nào còn xếp hàng thì báo dưới tin', () => {
@@ -393,16 +386,6 @@ describe('ConversationView — hàng tin kiểu Slack (wireframe 04/10)', () => 
         requestIds: ['req-1', 'req-2'] }] });
     expect(within(screen.getByRole('article', { name: 'Tin nhắn từ Trưởng vận hành kho' })).getByTestId('queued-notice'))
       .toHaveTextContent('Chờ · bắt đầu sau việc hiện tại');
-  });
-
-  it('run chờ người ở request khác không chặn ba chấm của request vừa gửi', () => {
-    const waiting = run({ run_id: 'run-0', status: 'waiting_human', wait_reason: 'approval', wait_id: 'p', wait_revision: 1,
-      proposal_id: 'p' });
-    view({ history: [USER_MESSAGE], runs: { 'run-0': waiting }, requests: [
-      { ...REQUEST, request_id: 'req-0', run_id: 'run-0', requester_id: 'user-khac' } as RequestView,
-      { ...REQUEST, run_id: null },
-    ] });
-    expect(screen.getByTestId('typing-indicator')).toBeInTheDocument();
   });
 });
 
@@ -1028,88 +1011,16 @@ function pinView(initial: Partial<Props>) {
   return { ...utils, update: (next: Partial<Props>) => utils.rerender(tree(next)) };
 }
 
-describe('ConversationView — agent ghim khi mở hội thoại mới (Spec 040, lưu trên server)', () => {
+describe('ConversationView — khung soạn không có bộ chọn agent', () => {
   const OPTIONS = [
     { agent_id: 'sample-orchestrator', name: 'Điều phối mẫu', description: '' },
     { agent_id: 'stock-analyst', name: 'Phân tích số liệu kho', description: '' },
   ];
-  const base = { conversation: null, agentOptions: OPTIONS };
 
-  /** Server giả cho /agent-pins: giữ danh sách, PUT lưu đè; `failPut` = trả lỗi khi lưu. */
-  function pinServer(initial: string[] = [], { failPut = false, maxPins = 5 } = {}) {
-    let pins = [...initial];
-    const stub = stubFetch((url, init) => {
-      if (!url.includes('/agent-pins')) return undefined;
-      if ((init?.method ?? 'GET') === 'PUT') {
-        if (failPut) return errorResponse(403, 'forbidden', 'Không đủ quyền');
-        pins = (JSON.parse(String(init?.body)) as { agent_ids: string[] }).agent_ids;
-      }
-      return jsonResponse({ agent_ids: pins, max_pins: maxPins });
-    });
-    return { stub, pins: () => pins };
-  }
-
-  /** Mở bộ chọn agent trong khung soạn; trả về danh sách option. */
-  const openPicker = () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Agent đích' }));
-    return screen.getByRole('listbox', { name: 'Agent đích' });
-  };
-  const optionNames = (list: HTMLElement) => within(list).getAllByRole('option').map((option) => option.textContent);
-
-  it('bộ chọn agent nằm trong khung soạn; chọn agent gọi onChangeTargetAgent', async () => {
-    pinServer();
-    const onChangeTargetAgent = vi.fn();
-    pinView({ ...base, targetAgentId: 'sample-orchestrator', onChangeTargetAgent });
-    const trigger = screen.getByRole('button', { name: 'Agent đích' });
-    expect(trigger).toHaveTextContent('Điều phối mẫu');
-    expect(trigger.closest('form')).toBe(screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' }).closest('form'));
-    fireEvent.click(within(openPicker()).getByRole('option', { name: /Phân tích số liệu kho/ }));
-    expect(onChangeTargetAgent).toHaveBeenCalledWith('stock-analyst');
-    expect(screen.queryByRole('listbox')).toBeNull();
-  });
-
-  it('ghim/bỏ ghim ngay trên từng dòng → lưu lên server, agent ghim lên đầu danh sách', async () => {
-    const server = pinServer();
-    pinView({ ...base, targetAgentId: 'sample-orchestrator' });
-    await waitFor(() => expect(server.stub.callsTo('/agent-pins')).toHaveLength(1));
-    const list = openPicker();
-    expect(optionNames(list)[0]).toMatch(/^Điều phối mẫu/);
-
-    fireEvent.click(within(list).getByRole('button', { name: 'Ghim Phân tích số liệu kho lên đầu' }));
-    await waitFor(() => expect(server.pins()).toEqual(['stock-analyst']));
-    const [put] = server.stub.calls.filter((call) => call.method === 'PUT');
-    expect(put.body).toEqual({ agent_ids: ['stock-analyst'] });
-    expect(put.headers['Idempotency-Key']).toBeTruthy();
-    expect(optionNames(list)[0]).toMatch(/^Phân tích số liệu kho/);
-    expect(within(list).getByRole('button', { name: 'Bỏ ghim Phân tích số liệu kho' })).toHaveAttribute('aria-pressed', 'true');
-
-    fireEvent.click(within(list).getByRole('button', { name: 'Bỏ ghim Phân tích số liệu kho' }));
-    await waitFor(() => expect(server.pins()).toEqual([]));
-    expect(optionNames(list)[0]).toMatch(/^Điều phối mẫu/);
-  });
-
-  it('đọc ghim từ server khi mở màn; đủ giới hạn thì nút ghim tắt và lý do ghi bằng chữ', async () => {
-    pinServer(['stock-analyst'], { maxPins: 1 });
-    pinView({ ...base, targetAgentId: 'sample-orchestrator' });
-    const list = openPicker();
-    await waitFor(() => expect(optionNames(list)[0]).toMatch(/^Phân tích số liệu kho/));
-    expect(within(list).getByRole('button', { name: 'Ghim Điều phối mẫu lên đầu' })).toBeDisabled();
-    expect(screen.getByText('Đã ghim tối đa 1 agent; bỏ ghim một agent để ghim agent khác')).toBeVisible();
-  });
-
-  it('lưu lỗi thì quay về danh sách của server và báo lỗi', async () => {
-    const server = pinServer([], { failPut: true });
-    pinView({ ...base, targetAgentId: 'stock-analyst' });
-    await waitFor(() => expect(server.stub.callsTo('/agent-pins')).toHaveLength(1));
-    fireEvent.click(within(openPicker()).getByRole('button', { name: 'Ghim Phân tích số liệu kho lên đầu' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Không lưu được danh sách ghim.');
-    expect(screen.getByRole('button', { name: 'Ghim Phân tích số liệu kho lên đầu' })).toHaveAttribute('aria-pressed', 'false');
-  });
-
-  it('hội thoại đã có không hiện bộ chọn agent', async () => {
-    const server = pinServer(['stock-analyst']);
-    pinView({ agentOptions: OPTIONS });
-    await waitFor(() => expect(server.stub.callsTo('/agent-pins').length).toBeGreaterThan(0));
+  it('hội thoại mới: không có bộ chọn agent đích cạnh nút gửi', async () => {
+    const stub = stubFetch((url) => (url.includes('/agent-pins') ? jsonResponse({ agent_ids: [], max_pins: 5 }) : undefined));
+    pinView({ conversation: null, agentOptions: OPTIONS, targetAgentId: 'sample-orchestrator' });
+    await waitFor(() => expect(stub.callsTo('/agent-pins').length).toBeGreaterThan(0));
     expect(screen.queryByRole('button', { name: 'Agent đích' })).not.toBeInTheDocument();
   });
 });
@@ -1434,17 +1345,16 @@ describe('Spec 054: dòng thời gian, câu tiến độ, câu trả lời đầ
       run_id: 'run-1', created_at: at(4), text: 'Đang làm lại theo chỉ dẫn.' });
     view({ history: [user, progress1, guidance, progress3], requests: [REQUEST], runs: { 'run-1': run() },
       threads: [thread('a', at(1), 'done'), thread('b', at(4), 'working')], onOpenThread: vi.fn() });
-    // Bản Slack tối giản: dòng lượt đứng riêng của đoạn đã kết thúc bỏ (lặp tin giao việc); chỉ còn đoạn đang chạy ở dải
-    // "đang làm" trên khung soạn. Mỗi việc là tin giao việc tại lúc giao.
+    // Bản Slack tối giản: dòng lượt đứng riêng của đoạn đã kết thúc bỏ (lặp tin giao việc); đoạn đang chạy gắn ngay dưới
+    // chỉ dẫn mới nhất của người dùng (06/10), trên các việc giao sau đó. Mỗi việc là tin giao việc tại lúc giao.
     const blocks = screen.getAllByRole('region', { name: 'Hoạt động của Điều phối mẫu' });
     expect(blocks).toHaveLength(1);
     const [lineA, lineB] = screen.getAllByTestId('task-line');
     expect(lineA).toHaveTextContent('Viec a');
     expect(lineB).toHaveTextContent('Viec b');
-    expect(order(screen.getByText('Xin chao'), lineA, screen.getByText('Chi xem kho A thoi'), lineB, blocks[0]))
+    expect(order(screen.getByText('Xin chao'), lineA, screen.getByText('Chi xem kho A thoi'), blocks[0], lineB))
       .toBe(true);
-    expect(within(screen.getByRole('region', { name: 'Việc đang làm' })).getByRole('region', {
-      name: 'Hoạt động của Điều phối mẫu' })).toBe(blocks[0]);
+    expect(screen.getByText('Chi xem kho A thoi').closest('article')!.contains(blocks[0])).toBe(true);
     expect(screen.queryByText(/Đã giao 1 việc cho Phân tích mẫu/)).toBeNull();
   });
 });

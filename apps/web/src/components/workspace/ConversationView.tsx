@@ -56,11 +56,10 @@ import { ChatComposer } from '../common/ChatComposer';
 import { Markdown } from '../common/Markdown';
 import { CaiMascot } from '../common/CaiMascot';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
-import { AgentPicker } from './AgentPicker';
 import { isProviderWait } from './ProviderStatus';
 import { TopbarPortal } from './TopbarSlot';
 // Spec 055 §4 (slice 2): Điều hướng/Dừng, hàng đợi theo requester, @agent, Áp dụng.
-import { ActiveTaskControls, TaskControls } from './ActiveTaskControls';
+import { ActiveTaskControls } from './ActiveTaskControls';
 import { ApplyGuidanceButton } from './ApplyGuidanceButton';
 import { useMentionPicker } from './MentionPicker';
 import { QueuedNotice } from './QueuedNotice';
@@ -394,7 +393,6 @@ const LIVE_STRIP_MAX = 3;
 export const ConversationView: React.FC<ConversationViewProps> = ({
   conversation,
   targetAgentId,
-  onChangeTargetAgent,
   history,
   outbox,
   requests,
@@ -567,18 +565,26 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     if (entry.kind === 'message') return !hiddenAcks.has(entry.message.message_id);
     return true;
   }), [timeline, hiddenAcks]);
-  /* Mục G: dòng lượt đang chạy nằm ở dải "đang làm" trên khung soạn; dòng lượt đã xong gắn vào tin cuối của agent gốc
-     trong lượt (câu trả lời, câu hỏi, phiếu) — tin đó bị ẩn thì dòng lượt đứng riêng. */
-  const { attachedTurns, liveTurns } = React.useMemo(() => {
+  /* Mục G: dòng lượt đã xong gắn vào tin cuối của agent gốc trong lượt (câu trả lời, câu hỏi, phiếu) — tin đó bị ẩn thì
+     dòng lượt đứng riêng. Dòng lượt đang chạy gắn ngay dưới tin mới nhất của người gửi trong request (user yêu cầu 06/10,
+     thay dải "đang làm" trên khung soạn); không có tin đó thì vẫn ở dải trên khung soạn. */
+  const { attachedTurns, liveUnder, liveTurns } = React.useMemo(() => {
     const visible = new Set(entries.flatMap((entry) => (entry.kind === 'message' ? [entry.message.message_id] : [])));
     const attached = new Map<string, Extract<TimelineEntry, { kind: 'activity' }>>();
+    const under = new Map<string, Extract<TimelineEntry, { kind: 'activity' }>[]>();
     const live: Extract<TimelineEntry, { kind: 'activity' }>[] = [];
+    const requesterMessage = new Map<string, string>();
     for (const entry of entries) {
+      if (entry.kind === 'message' && entry.request && entry.message.author_ref === entry.request.requester_id) {
+        requesterMessage.set(entry.request.request_id, entry.message.message_id);
+      }
       if (entry.kind !== 'activity') continue;
-      if (entry.live) live.push(entry);
+      const anchor = entry.live ? requesterMessage.get(entry.request.request_id) : undefined;
+      if (anchor) under.set(anchor, [...(under.get(anchor) ?? []), entry]);
+      else if (entry.live) live.push(entry);
       else if (entry.attachTo && visible.has(entry.attachTo)) attached.set(entry.attachTo, entry);
     }
-    return { attachedTurns: attached, liveTurns: live };
+    return { attachedTurns: attached, liveUnder: under, liveTurns: live };
   }, [entries]);
   // Spec 055 §7: mốc "Đã tóm tắt N lượt trước" sau tin cuối đã được tóm.
   const summaries = useConversationSummaries(conversation?.conversation_id ?? null, currentPersona.id, history, requests);
@@ -642,19 +648,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const isAgent = useIsAgent(agentIds);
   const steerTarget = (target: SteerTarget, text: string, sourceMessageId?: string) =>
     onSteerRun?.(target.request, target.run, text, sourceMessageId);
-  /* Spec 055 §3–4: Điều hướng/Dừng của lượt agent gốc nằm trên dòng lượt, của việc agent giao nằm ở khung luồng; danh sách
-     cạnh khung soạn chỉ còn việc không có chỗ nào khác (run con chưa có thẻ việc). */
+  /* Spec 055 §3–4: dòng lượt agent gốc không có Điều hướng/Dừng (user bỏ 06/10; dừng bằng nút Tạm dừng ở khung soạn);
+     việc agent giao có ở khung luồng; danh sách cạnh khung soạn chỉ còn việc không có chỗ nào khác (run con chưa có thẻ
+     việc). */
   const taskRunIds = new Set(threads.flatMap((thread) => (thread.child_run_id ? [thread.child_run_id] : [])));
   const pendingRunIds = new Set(timeline.pending.flatMap((request) => (request.run_id ? [request.run_id] : [])));
   const composerTargets = steerTargets.filter((target) => !taskRunIds.has(target.run.run_id)
     && !(target.depth === 0 && (turnOfRun.has(target.run.run_id) || pendingRunIds.has(target.run.run_id))));
-  const turnControls = (run: RunView) => {
-    const target = steerTargets.find((item) => item.run.run_id === run.run_id);
-    return target ? (
-      <TaskControls bare target={target} disabled={sending} onSteer={(item, text) => steerTarget(item, text)}
-        onStop={(item) => onStopRun?.(item)} />
-    ) : undefined;
-  };
   const steerFor = (thread: AgentThreadSummary): ThreadSteer | undefined => {
     const latest = followUps.byThread.get(thread.thread_id)?.slice(-1)[0];
     const followUpRun = latest?.request?.run_id;
@@ -724,7 +724,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         endedAsking={endedAsking}
         evidence={evidence}
         strip={strip ? { requesterName: palette.show && request ? refDisplay(request.requester_id).label : null } : undefined}
-        controls={current ? turnControls(run) : undefined}
         details={
           <>
             {/* Không còn "Xem các bước · N bước" (cây bước của agent gốc) trong khối — user yêu cầu 06/10; số bước, thời
@@ -743,9 +742,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     <div key={key} id={anchorId ? `message-${anchorId}` : undefined} className="msg-prose">
       <PlanCard run={run} runs={runs} devUser={currentPersona.id} onDecided={onDecisionAccepted} />
     </div>
-  );
-  const hasActiveRootRun = requests.some((request) =>
-    request.run_id && runs[request.run_id] && !TERMINAL_RUN_STATUSES.includes(runs[request.run_id].status)
   );
 
   const scrollToBottom = React.useCallback((behavior: ScrollBehavior) => {
@@ -791,12 +787,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const waitQuestion = pendingWait
     ? [...history].reverse().find((item) => item.run_id === pendingWait.run_id && item.kind === 'question')?.text ?? null
     : null;
-  /* Chỉ báo "đang viết": chỉ khi request đang hoạt động chưa có dòng lượt (vừa gửi, chưa có run); có run rồi thì dòng
-     lượt đã cho biết agent đang làm gì. */
-  const awaitingRun = mainRequests.some((request) => request.status === 'active' && !(request.run_id && runs[request.run_id]));
-  // Mục A: tin "posted" (phòng, không @ agent) không thành việc — không có chấm "đang viết".
-  const agentTyping = answerDrafts.length === 0
-    && (awaitingRun || (!hasActiveRootRun && polling && outbox.some((message) => !message.error && !message.posted)));
 
   /* Run gốc của yêu cầu gần nhất: nguồn cho pop-up "Các bước / Đầu ra" trên thanh chat. */
   const latestRootRun = React.useMemo(() => {
@@ -846,7 +836,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       if (mentions.length) onSendMessage(value, mentions);
       else onSendMessage(value);
     }
-    mention.reset();
     setInputValue('');
     setComposerMenuOpen(false);
     // Tự gửi tin thì luôn kéo về đáy để thấy tin vừa gửi, kể cả khi đang đọc tin cũ.
@@ -1260,6 +1249,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             </div>
           )}
           {parts.body}
+          {liveUnder.get(entry.message.message_id)?.map((live) => (
+            <div key={live.key} id={`turn-${live.key}`} data-testid="live-under-message" className="mt-1">
+              {renderActivity(live.run, live.key, live.window, true, live.notes, live.span, null, { strip: true })}
+            </div>
+          ))}
         </MessageRow>
       );
     } else if (entry.kind === 'plan') {
@@ -1459,17 +1453,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               return <React.Fragment key={row.key}>{row.items.map((item, index) => renderItem(item, index === 0))}</React.Fragment>;
             })}
 
-            {agentTyping && (
-              <div role="status" aria-label={t('conversation.thinking')} className="msg-row" data-testid="typing-indicator">
-                <span />
-                <div className="flex items-center gap-1 py-2">
-                  {[0, 1, 2].map((dot) => (
-                    <span key={dot} aria-hidden="true" className="typing-dot h-1.5 w-1.5 rounded-full bg-[var(--muted-foreground)]" />
-                  ))}
-                </div>
-              </div>
-            )}
-
             <SummarizingNotice requests={requests} />
             <div className="flex flex-col gap-2 px-5 empty:hidden">
               <RequestNotices requests={timeline.pending} />
@@ -1658,10 +1641,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             <>
               {/* Spec 054 §1: chế độ duyệt của người dùng, áp cho yêu cầu kế tiếp. */}
               <ApprovalModeChip />
-              {/* Hội thoại mới: chọn agent đích ngay cạnh nút gửi (như bộ chọn model). */}
-              {!conversation && agentOptions.length > 0 && (
-                <AgentPicker agents={agentOptions} value={targetAgentId} onChange={onChangeTargetAgent} />
-              )}
               {/* Spec 045: đang chạy thì nút Tạm dừng thay nút gửi; ô nhập có chữ thì vẫn có nút gửi (tin mới xếp hàng). */}
               {(!showPauseButton || inputValue.trim()) && (
                 <button

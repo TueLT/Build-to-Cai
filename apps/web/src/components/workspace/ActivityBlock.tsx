@@ -97,7 +97,7 @@ function useNow(active: boolean): number {
  */
 export function ActivityBlock({
   rootRun, runs, onOpenApproval, tasks = [], onOpenTask, threads = [], viewer, expanded, onToggle, details,
-  actions, current = true, notes = [], window, span, requester, endedAsking, controls, strip, evidence = false,
+  actions, current = true, notes = [], window, span, requester, endedAsking, strip, evidence = false,
 }: {
   rootRun: RunView;
   runs: Record<string, RunView>;
@@ -127,8 +127,6 @@ export function ActivityBlock({
   requester?: string;
   /** Đoạn đã kết thúc bằng câu hỏi người này. */
   endedAsking?: string | null;
-  /** Điều hướng/Dừng của lượt đang chạy. */
-  controls?: React.ReactNode;
   /** Dải "đang làm" trên khung soạn: tên agent và người agent đang làm cho (phòng). */
   strip?: { requesterName?: string | null };
   /** Bằng chứng ngoài dòng hoạt động rằng lượt đã làm việc (phiếu duyệt, mục tự duyệt, nguồn của câu trả lời…): không
@@ -325,7 +323,6 @@ export function ActivityBlock({
             className={`flex-none opacity-60 transition-transform group-hover:opacity-100 ${expanded ? '' : '-rotate-90'}`}
           />
         </button>
-        {current && controls}
         {current && approvalRun && (
           <button
             type="button"
