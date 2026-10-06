@@ -236,3 +236,85 @@ def test_agent_configuration_through_request(env):
     apply(services)
     assert item(client, entry["proposal_id"])["status"] == "applied"
     assert client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(ADMIN)).json()["name"] == body["name"]
+
+
+def _agent_body(view, **changes):
+    body = {"expected_version": view["version"], "name": view["name"], "description": view["description"],
+            "role": view["role"], "instructions": view["instructions"], "model_ref": view["model_ref"],
+            "skill_ids": view["skill_ids"], "tool_ids": view["tool_ids"],
+            "delegate_agent_ids": view["delegate_agent_ids"]}
+    return body | changes
+
+
+def _request_agent(client, body, summary="Agent chạy quá lâu"):
+    response = client.post(f"{V1}/template-changes", headers=headers(DIRECTOR),
+                           json={"operation": "agent.configure", "target": ORCH, "body": body, "summary": summary})
+    assert response.status_code == 201, response.text
+    return item(client, response.json()["proposal_id"])
+
+
+def _approve_and_apply(client, services, entry):
+    assert decide(client, entry, "approve").status_code == 202
+    apply(services)
+    return item(client, entry["proposal_id"])
+
+
+def test_agent_parameters_request_lists_changes_and_applies_budget_then_clears_it(env):
+    """Spec 058 §11: mức suy nghĩ + trần mỗi lần chạy qua yêu cầu; admin thấy trước/sau; null bỏ trần riêng."""
+    client, services, _ = env
+    view = client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(DIRECTOR)).json()
+    ceilings = view["budget_ceilings"]
+    assert ceilings["max_model_steps"] >= 1 and ceilings["max_tokens"] >= 1
+
+    start = view["budget"]
+    entry = _request_agent(client, _agent_body(view, reasoning_effort="high",
+                                               budget={"max_model_steps": 4, "max_tokens": 50000}))
+    assert entry["summary"] == "Agent chạy quá lâu"
+    # Chỉ các trường thật sự đổi (người gửi gửi cả cấu hình hiện hành nhưng admin không phải đọc lại các trường giữ nguyên).
+    assert {change["field"]: (change["before"], change["after"]) for change in entry["changes"]} == {
+        "reasoning_effort": (view["reasoning_effort"], "high"),
+        "budget.max_model_steps": ((start or {}).get("max_model_steps"), 4),
+        "budget.max_tokens": ((start or {}).get("max_tokens"), 50000)}
+    # Chưa duyệt thì agent chưa đổi.
+    assert client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(ADMIN)).json()["budget"] == start
+
+    assert _approve_and_apply(client, services, entry)["status"] == "applied"
+    applied = client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(ADMIN)).json()
+    assert applied["reasoning_effort"] == "high" and applied["budget"] == {"max_model_steps": 4, "max_tokens": 50000}
+
+    # null = bỏ trần riêng: trước/sau hiện giá trị cũ → null (FE ghi "Trần chung").
+    cleared = _request_agent(client, _agent_body(applied, reasoning_effort="high", budget=None))
+    assert {change["field"]: (change["before"], change["after"]) for change in cleared["changes"]} == {
+        "budget.max_model_steps": (4, None), "budget.max_tokens": (50000, None)}
+    assert _approve_and_apply(client, services, cleared)["status"] == "applied"
+    assert client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(ADMIN)).json()["budget"] is None
+
+
+def test_agent_budget_above_the_deployment_ceiling_fails_on_apply(env):
+    client, services, _ = env
+    view = client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(DIRECTOR)).json()
+    too_many = view["budget_ceilings"]["max_model_steps"] + 1000
+    entry = _request_agent(client, _agent_body(view, budget={"max_model_steps": too_many}))
+    done = _approve_and_apply(client, services, entry)
+    assert done["status"] == "failed" and done["result"]["code"] == "invalid_configuration"
+    assert client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(ADMIN)).json()["budget"] == view["budget"]
+
+
+def test_agent_request_without_budget_keeps_the_existing_budget(env):
+    """Không gửi `budget` = giữ nguyên (client cũ không xóa trần riêng của agent)."""
+    client, services, _ = env
+    view = client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(ADMIN)).json()
+    set_budget = client.post(f"{V1}/agents/{ORCH}/configuration-revisions", headers=headers(ADMIN),
+                             json=_agent_body(view, budget={"max_model_steps": 3}))
+    assert set_budget.status_code == 201, set_budget.text
+    after = client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(ADMIN)).json()
+    assert after["budget"] == {"max_model_steps": 3, "max_tokens": None}
+    renamed = client.post(f"{V1}/agents/{ORCH}/configuration-revisions", headers=headers(ADMIN),
+                          json=_agent_body(after, description=after["description"] + " "))
+    assert renamed.status_code == 201, renamed.text
+    assert client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(ADMIN)).json()["budget"] == {
+        "max_model_steps": 3, "max_tokens": None}
+    # Dọn: bỏ trần riêng để các test sau thấy cấu hình như cũ.
+    final = client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(ADMIN)).json()
+    assert client.post(f"{V1}/agents/{ORCH}/configuration-revisions", headers=headers(ADMIN),
+                       json=_agent_body(final, budget=None)).status_code == 201

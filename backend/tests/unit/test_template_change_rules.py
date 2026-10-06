@@ -10,7 +10,7 @@ from task_services.template_changes import OPERATIONS, TemplateChangePayload, _g
 from governance.auth.scopes import derive_scope_entries
 from harness.runtime.native_protocol import BUILTIN_FUNCTIONS
 from harness.runtime.types import PermissionChange, TemplateChangeQuery
-from task_services.template_changes import TemplateChangeToolPort, _merged_ids, _merged_permissions
+from task_services.template_changes import TemplateChangeToolPort, _agent_changes, _merged_ids, _merged_permissions
 from template.loader import load_template_dir, template_digest
 from template.model import ToolBinding
 from template.people import bind_people, load_people_file
@@ -157,3 +157,22 @@ def test_role_update_body_keeps_unchanged_fields():
     assert body == {"title": "Mới", "responsibilities": reviewer.responsibilities, "reports_to": reviewer.reports_to,
                     "permissions": [{"action": p.action.value, "resource": p.resource} for p in reviewer.permissions],
                     "expected_template_version": 7}
+
+
+def _analyst_body(**changes):
+    member = next(item for item in load_template_dir(TEMPLATES / "_sample").agents if item.member_id == "stock-analyst")
+    return {"name": member.display_name, "role": member.position, "description": member.responsibilities,
+            "instructions": member.instructions, "model_ref": member.model_ref} | changes
+
+
+def test_agent_changes_lists_only_changed_fields_with_budget_flattened():
+    template = load_template_dir(TEMPLATES / "_sample")
+    assert _agent_changes(template, "stock-analyst", _analyst_body()) == []
+    body = _analyst_body(reasoning_effort="high", budget={"max_model_steps": 4}, name="Tên mới")
+    assert {change["field"]: (change["before"], change["after"]) for change in
+            _agent_changes(template, "stock-analyst", body)} == {
+        "reasoning_effort": (None, "high"), "budget.max_model_steps": (None, 4), "name": (
+            next(item for item in template.agents if item.member_id == "stock-analyst").display_name, "Tên mới")}
+    # `budget: null` (bỏ trần riêng) so với agent chưa có trần: không có gì đổi.
+    assert _agent_changes(template, "stock-analyst", _analyst_body(budget=None)) == []
+    assert _agent_changes(template, "ghost", _analyst_body(reasoning_effort="high")) == []

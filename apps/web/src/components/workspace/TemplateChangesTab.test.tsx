@@ -48,6 +48,25 @@ function handler(url: string, init?: RequestInit) {
 }
 
 describe('TemplateChangesTab', () => {
+  it('Spec 058 §11: yêu cầu sửa agent hiện bảng trước/sau thay vì bắt đọc JSON; null = theo model / trần chung', async () => {
+    const agentChange = change('tcr_a', { title: 'Sửa cấu hình agent stock-analyst', operation: 'agent.configure', target: 'stock-analyst',
+      gate_action: 'agent.configure', body: { reasoning_effort: 'high' },
+      changes: [
+        { field: 'reasoning_effort', before: null, after: 'high' },
+        { field: 'budget.max_model_steps', before: null, after: 8 },
+        { field: 'budget.max_tokens', before: 400000, after: 200000 },
+      ] });
+    stubFetch((url) => url.includes('/api/v1/template-changes') ? jsonResponse({ can_propose: false, items: [agentChange] }) : undefined);
+    render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
+    const card = await screen.findByRole('article', { name: 'Sửa cấu hình agent stock-analyst' });
+    const table = within(card).getByRole('table', { name: 'Các trường thay đổi' });
+    const row = (name: string) => within(within(table).getByRole('rowheader', { name }).closest('tr') as HTMLElement);
+    expect(row('Mức suy nghĩ').getAllByRole('cell').map(cell => cell.textContent)).toEqual(['Theo model', 'Cao']);
+    expect(row('Số lượt gọi model tối đa').getAllByRole('cell').map(cell => cell.textContent)).toEqual(['Trần chung', '8']);
+    expect(row('Token tối đa (vào + ra)').getAllByRole('cell').map(cell => cell.textContent))
+      .toEqual([(400000).toLocaleString(), (200000).toLocaleString()]);
+  });
+
   it('hiện yêu cầu chờ duyệt, nội dung, lý do và lỗi áp; lọc mặc định "Chờ duyệt"', async () => {
     const stub = stubFetch(handler);
     render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);

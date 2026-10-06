@@ -48,6 +48,15 @@ class TemplateChangeResultView(ContractModel):
     message: str | None = None
 
 
+class TemplateChangeFieldView(ContractModel):
+    """Một trường cấu hình agent bị đổi lúc gửi yêu cầu (Spec 058 §11). `before`/`after` là giá trị JSON; null = theo model
+    (mức suy nghĩ) hoặc theo trần chung (`budget.*`)."""
+
+    field: str
+    before: Any = None
+    after: Any = None
+
+
 class TemplateChangeView(ContractModel):
     """Một yêu cầu: nội dung (thuộc digest của proposal), trạng thái suy ra, decision và kết quả áp.
 
@@ -68,6 +77,8 @@ class TemplateChangeView(ContractModel):
     gate_action: str
     # Spec 058 §8: agent đã gửi yêu cầu thay requester trong hội thoại; None = gửi từ màn hình.
     via_agent_id: OpaqueId | None = None
+    # Spec 058 §11: trường agent đổi (trống với thao tác khác hoặc yêu cầu gửi trước khi có tính năng này).
+    changes: list[TemplateChangeFieldView] = Field(default_factory=list)
     requester_id: OpaqueId
     requester_name: str | None = None
     created_at: UtcDatetime

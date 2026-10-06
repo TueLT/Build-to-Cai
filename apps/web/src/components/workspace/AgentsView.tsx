@@ -2,41 +2,22 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Search } from 'lucide';
 import { useApiResource } from '../../api/useApiResource';
-import { ApiError, createTemplateChange, getAgentConfiguration, getAgentCreationOptions, listAgents, saveAgentConfiguration, setAgentStatus,
+import { ApiError, createTemplateChange, getAgentConfiguration, getAgentCreationOptions, listAgents, listTemplateChanges, saveAgentConfiguration, setAgentStatus,
   type AgentConfigurationView, type AgentCreationOptions, type AgentSummary,
   type CreateConfigurationRevisionCommand } from '../../api/client';
+import { AgentChangeRequestForm } from './AgentChangeRequestForm';
 import { AgentCreateForm } from './AgentCreateForm';
 import { AgentMemoryPanel } from './AgentMemoryPanel';
-import { ChipField, fieldClass, inputClass, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption } from './AgentFormParts';
+import { agentCommand } from './agentCommand';
+import { ReasoningEffortField, RunLimitsSection } from './AgentTuningFields';
+import { ChipField, fieldClass, inputClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption } from './AgentFormParts';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { Modal } from '../common/Modal';
 
-type ReasoningEffort = NonNullable<CreateConfigurationRevisionCommand['reasoning_effort']>;
-const REASONING_EFFORTS: ReasoningEffort[] = ['minimal', 'low', 'medium', 'high'];
-/** Giá trị Dropdown cho "theo model": không trùng mức effort nào. */
-const EFFORT_DEFAULT = '';
 
 const asError = (cause: unknown) => cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
-function command(view: AgentConfigurationView): CreateConfigurationRevisionCommand {
-  const base: CreateConfigurationRevisionCommand = { expected_version: view.version, name: view.name,
-    description: view.description, role: view.role, instructions: view.instructions, model_ref: view.model_ref,
-    delegate_agent_ids: [...view.delegate_agent_ids],
-    skill_ids: [...view.skill_ids], tool_ids: [...view.tool_ids],
-    // Spec 054 §8: luôn gửi (null = theo model trong catalog).
-    reasoning_effort: view.reasoning_effort ?? null };
-  // Spec 039: chỉ gửi phạm vi khi Template có phạm vi sửa được cho agent (không có thì body như trước).
-  const options = view.scope_options ?? [];
-  if (!options.length) return base;
-  const scopes: Record<string, { read: string[]; write: string[] }> = {};
-  for (const option of options) {
-    const current = view.connector_scopes?.[option.connector_id];
-    if (current) scopes[option.connector_id] = { read: [...(current.read ?? [])], write: [...(current.write ?? [])] };
-  }
-  return { ...base, connector_scopes: scopes };
-}
-
 /** Lỗi đọc cấu hình: 403 thường (thiếu agent.read) và `demo_configuration_only` nói rõ lý do. */
 function ConfigurationError({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
   const { t } = useTranslation();
@@ -68,6 +49,12 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
     (signal) => getAgentCreationOptions({ devUser, signal }).catch(() => null),
     [devUser], undefined, `agents:creation-options:${devUser}`
   );
+  // Spec 058 §11: nút "Gửi yêu cầu sửa agent" chỉ hiện khi caller có `template.propose` (GET /template-changes báo `can_propose`).
+  const proposals = useApiResource<boolean>(
+    (signal) => listTemplateChanges({ devUser, signal }).then(list => list.can_propose).catch(() => false),
+    [devUser], undefined, `template-changes:can-propose:${devUser}`
+  );
+  const canRequest = proposals.data === true;
   const agents = listing.data ?? [];
   const { error, loading } = listing;
   const creationOptions = creation.data;
@@ -82,6 +69,7 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
   const [dirty, setDirty] = useState(false);
   const [pendingAgentId, setPendingAgentId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [requesting, setRequesting] = useState(false);
   const [listNotice, setListNotice] = useState('');
   const goToAgent = (agentId: string) => {
     if (agentId === selected) return;
@@ -92,14 +80,16 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
     if (pendingAgentId) setSelected(pendingAgentId);
     setPendingAgentId(null);
   };
-  const showList = !error && !creating && agents.length > 0;
-  const createButton = creationOptions && !creating && <button type="button" className={`btn primary ${showList ? 'small' : ''}`}
+  const showList = !error && !creating && !requesting && agents.length > 0;
+  const createButton = creationOptions && !creating && !requesting && <button type="button" className={`btn primary ${showList ? 'small' : ''}`}
     onClick={() => { setCreating(true); setListNotice(''); }}><MorphIcon icon={Plus} size={14} />{t('agents.create')}</button>;
+  const requestButton = canRequest && !creating && !requesting && agents.length > 0 && <button type="button" className="btn small"
+    onClick={() => { setRequesting(true); setListNotice(''); }}>{t('agents.requestOpen')}</button>;
   const query = search.trim().toLowerCase();
   const visibleAgents = agents.filter(a => `${a.name} ${a.role}`.toLowerCase().includes(query));
   return <section className="space-y-5" aria-label={t('agents.title')}>
     {/* Có danh sách thì nút Tạo nằm ở đầu cột trái; không có (rỗng/lỗi) thì hiện riêng một hàng. */}
-    {!showList && createButton && <div className="flex justify-end">{createButton}</div>}
+    {!showList && (createButton || requestButton) && <div className="flex justify-end gap-2">{requestButton}{createButton}</div>}
     {listNotice && <p role="status" className="text-xs">{listNotice}</p>}
     {creating && creationOptions && <AgentCreateForm devUser={devUser} options={creationOptions}
       onCancel={() => setCreating(false)}
@@ -107,6 +97,9 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
         setCreating(false); setSelected(receipt.agent_id); reloadAll(); onSaved?.();
         setListNotice(t('agents.created', { id: receipt.agent_id, version: receipt.template_version }));
       }} />}
+    {requesting && <AgentChangeRequestForm devUser={devUser} agents={agents} onCancel={() => setRequesting(false)}
+      onSubmitted={() => { setRequesting(false); setListNotice(t('agents.requestSent')); }}
+      onEditDirectly={agentId => { setRequesting(false); setSelected(agentId); }} />}
     {loading && <ApiLoading label={t('agents.loading')} />}
     {error && <ApiErrorBanner error={error} onRetry={reloadAll} />}
     {!loading && !error && !agents.length && <p>{t('agents.empty')}</p>}
@@ -116,7 +109,7 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
           <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
             {t('agents.listHeading')} <span className="font-normal">({agents.length})</span>
           </h2>
-          {createButton}
+          <div className="flex gap-2">{requestButton}{createButton}</div>
         </div>
         <div className="relative">
           <MorphIcon icon={Search} size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]" />
@@ -158,7 +151,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
     (signal) => getAgentConfiguration(agentId, { devUser, signal }), [agentId, devUser], undefined, `agent-config:${devUser}:${agentId}`
   );
   const [view, setView] = useState<AgentConfigurationView | null>(config.data);
-  const [draft, setDraft] = useState<CreateConfigurationRevisionCommand | null>(() => config.data ? command(config.data) : null);
+  const [draft, setDraft] = useState<CreateConfigurationRevisionCommand | null>(() => config.data ? agentCommand(config.data) : null);
   const [actionError, setError] = useState<ApiError | null>(null);
   const error = actionError ?? config.error;
   const [busy, setBusy] = useState(false);
@@ -177,10 +170,10 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
     const serialized = JSON.stringify(config.data);
     if (serialized === appliedRef.current) return;
     appliedRef.current = serialized;
-    setView(config.data); setDraft(command(config.data));
+    setView(config.data); setDraft(agentCommand(config.data));
   }, [config.data, config.error]);
   const refetch = () => { setSyncing(true); config.reload(); };
-  const dirty = Boolean(draft && view && JSON.stringify(draft) !== JSON.stringify(command(view)));
+  const dirty = Boolean(draft && view && JSON.stringify(draft) !== JSON.stringify(agentCommand(view)));
   useEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false); }, [dirty, onDirtyChange]);
   useEffect(() => {
     if (!dirty) return;
@@ -220,13 +213,13 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
         await createTemplateChange({ operation: 'agent.configure', target: agentId, body: draft }, { devUser });
         if (!live.current) return;
         // Thay đổi chỉ có hiệu lực khi admin duyệt: form về cấu hình hiện hành.
-        setDraft(command(view)); setNotice(t('agents.requestSubmitted'));
+        setDraft(agentCommand(view)); setNotice(t('agents.requestSubmitted'));
         return;
       }
       const result = await saveAgentConfiguration(agentId, draft, { devUser });
       if (!live.current) return;
       const next = { ...view, ...result, applied_revision: result.revision, pending_revision: null };
-      setView(next); setDraft(command(next)); setNotice(t('agents.applied', { revision: result.revision })); onSaved();
+      setView(next); setDraft(agentCommand(next)); setNotice(t('agents.applied', { revision: result.revision })); onSaved();
       // Template có version mới: đọc lại để tắt/bật dùng đúng version hiện hành.
       refetch();
     } catch (cause) { if (live.current) setError(asError(cause)); }
@@ -275,24 +268,17 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
           <div className="grid gap-4 md:grid-cols-2">
             <div className={fieldClass}>
               <span className="block">{t('agents.model')}</span>
-              <Dropdown width="full" aria-label={t('agents.model')} value={draft.model_ref} onChange={v => set('model_ref', v)}
-                options={view.model_catalog.map(id => ({ value: id, label: id, sublabel: view.model_labels?.[id] }))} />
+              <ModelSelect catalog={view.model_catalog} labels={view.model_labels} value={draft.model_ref}
+                onChange={v => set('model_ref', v)} />
             </div>
-            <div className={fieldClass}>
-              <span className="block">{t('agents.reasoningEffort')}</span>
-              <Dropdown width="full" aria-label={t('agents.reasoningEffort')} value={draft.reasoning_effort ?? EFFORT_DEFAULT}
-                onChange={v => set('reasoning_effort', v === EFFORT_DEFAULT ? null : v as ReasoningEffort)}
-                options={[
-                  { value: EFFORT_DEFAULT, label: view.model_reasoning_efforts?.[draft.model_ref]
-                    ? t('agents.reasoningEffortDefault', { effort: t(`agents.reasoningEfforts.${view.model_reasoning_efforts[draft.model_ref]}`) })
-                    : t('agents.reasoningEffortProvider') },
-                  ...REASONING_EFFORTS.map(effort => ({ value: effort, label: t(`agents.reasoningEfforts.${effort}`) })),
-                ]} />
-            </div>
+            <ReasoningEffortField effort={draft.reasoning_effort ?? null} modelDefault={view.model_reasoning_efforts?.[draft.model_ref]}
+              onChange={v => set('reasoning_effort', v)} />
           </div>
           <SharedInstructions text={view.shared_instructions} />
           <label className={fieldClass}>{t('agents.instructions')}<textarea className={inputClass} rows={10} required maxLength={30000} placeholder={t('agents.instructionsPlaceholder')} value={draft.instructions} onChange={e => set('instructions', e.target.value)} /></label>
         </section>
+        {view.budget_ceilings && <RunLimitsSection budget={draft.budget} ceilings={view.budget_ceilings}
+          onChange={v => set('budget', v)} />}
         <section className={sectionClass} aria-label={t('agents.sectionCapabilities')}>
           <h3 className={sectionHeadingClass}>{t('agents.sectionCapabilities')}</h3>
           <ChipField label={t('agents.delegates')} placeholder={t('agents.noDelegates')} empty={t('agents.noOtherAgents')}
@@ -341,7 +327,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
         <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dirty ? 'bg-[var(--amber)]' : 'bg-[var(--green)]'}`} />
         {dirty ? t('agents.unsaved') : t('agents.upToDate')}
       </span>
-      <button className="btn ghost" type="button" disabled={locked || !dirty} onClick={() => { setDraft(command(view)); setError(null); }}>{t('agents.discard')}</button>
+      <button className="btn ghost" type="button" disabled={locked || !dirty} onClick={() => { setDraft(agentCommand(view)); setError(null); }}>{t('agents.discard')}</button>
       <button className="btn primary" form="agent-config-form" type="submit" disabled={locked || !dirty || !draft.instructions.trim() || !draft.name.trim()}>
         {propose ? (busy ? t('agents.submitting') : t('agents.submitRequest')) : (busy ? t('agents.saving') : t('agents.save'))}
       </button>

@@ -20,6 +20,46 @@ function formatTime(value: string | null | undefined): string {
   return value ? new Date(value).toLocaleString() : '—';
 }
 
+/** Giá trị một trường cấu hình agent cho người đọc: null nghĩa là "theo model" (mức suy nghĩ) hoặc "trần chung" (budget). */
+function formatValue(t: (key: string, options?: Record<string, unknown>) => string, field: string, value: unknown): string {
+  if (value === null || value === undefined) {
+    if (field === 'reasoning_effort') return t('admin.changes.valueModelDefault');
+    if (field.startsWith('budget.')) return t('admin.changes.valueSharedLimit');
+    return '—';
+  }
+  if (field === 'reasoning_effort') return t(`agents.reasoningEfforts.${String(value)}`);
+  if (typeof value === 'number') return value.toLocaleString();
+  if (Array.isArray(value)) return value.length ? value.map(String).join(', ') : '—';
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return text.length > 160 ? `${text.slice(0, 160)}…` : text;
+}
+
+/** Bảng trước/sau của các trường agent bị đổi (Spec 058 §11), lấy từ lúc gửi yêu cầu. */
+function ChangesTable({ change }: { change: TemplateChangeView }) {
+  const { t, i18n } = useTranslation();
+  const rows = change.changes ?? [];
+  if (!rows.length) return null;
+  const label = (field: string) => i18n.exists(`admin.changes.fields.${field}`) ? t(`admin.changes.fields.${field}`) : field;
+  return (
+    <table className="w-full border-collapse text-left text-xs" aria-label={t('admin.changes.diff')}>
+      <thead className="text-[11px] text-[var(--muted-foreground)]">
+        <tr><th className="py-1 pr-3 font-medium">{t('admin.changes.diffField')}</th>
+          <th className="py-1 pr-3 font-medium">{t('admin.changes.diffBefore')}</th>
+          <th className="py-1 font-medium">{t('admin.changes.diffAfter')}</th></tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.field} className="border-t border-[var(--border)] align-top">
+            <th scope="row" className="py-1 pr-3 font-medium">{label(row.field)}</th>
+            <td className="py-1 pr-3 text-[var(--muted-foreground)]">{formatValue(t, row.field, row.before)}</td>
+            <td className="py-1 font-medium">{formatValue(t, row.field, row.after)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 /** Duyệt/từ chối qua `POST /approvals/{id}/decisions` như mọi phiếu duyệt trong hội thoại (Spec 058 §4). */
 function DecisionForm({ devUser, change, onDecided }: { devUser: string; change: TemplateChangeView; onDecided: () => void }) {
   const { t } = useTranslation();
@@ -85,6 +125,7 @@ function ChangeCard({ devUser, change, onDecided }: { devUser: string; change: T
       {change.summary && (
         <p><span className="font-semibold">{t('admin.changes.reasonLabel')}:</span> {change.summary}</p>
       )}
+      <ChangesTable change={change} />
       <details>
         <summary className="cursor-pointer">{t('admin.changes.body')}</summary>
         <pre className="mono mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-[var(--radius-md)] bg-[var(--muted)] p-2 text-[11px]">

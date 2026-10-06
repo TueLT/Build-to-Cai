@@ -156,6 +156,29 @@ class TemplateChangePayload(BaseModel):
     # Spec 058 §8: yêu cầu do agent gửi thay requester trong hội thoại (agent_id, run_id, conversation_id) để admin biết
     # nguồn; None = gửi từ màn hình. Không khai thì không ghi (payload của yêu cầu gửi từ màn hình không đổi).
     source: dict[str, str] | None = None
+    # Spec 058 §11: các trường cấu hình agent bị đổi so với lúc gửi (`field`, `before`, `after`) để admin đọc được "đổi gì"
+    # mà không phải so JSON. Chỉ có cho `agent.configure`; không khai thì không ghi.
+    changes: list[dict[str, Any]] | None = None
+
+
+def _agent_changes(template, target: str, body: dict[str, Any]) -> list[dict[str, Any]]:
+    """So phần cấu hình agent trong `body` với agent hiện hành của Template; chỉ trả trường thực sự đổi. `budget` được
+    trải thành `budget.max_model_steps` / `budget.max_tokens` (None = dùng trần chung)."""
+    from task_services.agent_configuration import AgentConfigurationServices
+    from template.runtime import agent_config
+
+    member = next((item for item in template.agents if item.member_id == target), None)
+    if member is None:
+        return []
+    current = AgentConfigurationServices._fields(agent_config(member, revision=0))
+    current = {key: value for key, value in current.items() if key != "budget"} | {
+        f"budget.{key}": (current["budget"] or {}).get(key) for key in ("max_model_steps", "max_tokens")}
+    sent = {key: value for key, value in body.items() if key != "budget"}
+    if "budget" in body:
+        budget = body["budget"] or {}
+        sent |= {f"budget.{key}": budget.get(key) for key in ("max_model_steps", "max_tokens")}
+    return [{"field": key, "before": current.get(key), "after": value} for key, value in sent.items()
+            if key in current and current[key] != value]
 
 
 def _title(spec: OperationSpec, operation: str, target: str, body: dict[str, Any]) -> str:
@@ -286,6 +309,7 @@ class TemplateChangeServices:
             payload = TemplateChangePayload(
                 title=_title(spec, operation, target, normalized), summary=summary.strip(), operation=operation,
                 target=target, body=normalized, base_template_version=pin.version, gate=gate, source=source,
+                changes=_agent_changes(template, target, normalized) if operation == "agent.configure" else None,
             ).model_dump(mode="json", exclude_none=True)
             suffix = uuid.uuid4().hex
             proposal_id, run_id, scope_ref = f"tcr_{suffix}", f"run_tcr_{suffix}", f"scope_tcr_{suffix}"
@@ -394,6 +418,7 @@ class TemplateChangeServices:
                 "base_template_version": payload["base_template_version"],
                 "gate_action": payload["gate"]["action"],
                 "via_agent_id": (payload.get("source") or {}).get("agent_id"),
+                "changes": payload.get("changes") or [],
                 "requester_id": row.initiator_id, "requester_name": row.initiator_name,
                 "created_at": row.created_at, "expires_at": row.expires_at, "updated_at": row.run_updated_at,
                 "decision": None if decision is None else {

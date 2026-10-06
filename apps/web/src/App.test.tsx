@@ -217,7 +217,6 @@ describe('App — danh tính theo phiên Google hoặc người mẫu (Spec 057 
     const identified = stub.calls.filter((call) => !call.url.includes('/auth/'));
     expect(identified.length).toBeGreaterThan(0);
     expect(identified.filter((call) => 'X-Dev-User' in call.headers)).toEqual([]);
-    expect(screen.queryByTestId('sample-account-banner')).not.toBeInTheDocument();
   });
 
   it('phiên Google: Đăng xuất gọi POST /auth/logout rồi về /login', async () => {
@@ -231,14 +230,13 @@ describe('App — danh tính theo phiên Google hoặc người mẫu (Spec 057 
     expect(window.location.search).toBe('');
   });
 
-  it('người mẫu (không có phiên Google): gửi X-Dev-User và hiện banner "Đang dùng tài khoản mẫu"', async () => {
+  it('người mẫu (không có phiên Google): gửi X-Dev-User và không hiện dải "Đang dùng tài khoản mẫu"', async () => {
     const stub = stubApi();
     window.history.pushState({}, '', '/tasks');
     render(<App />);
-    expect(await screen.findByTestId('sample-account-banner'))
-      .toHaveTextContent('Đang dùng tài khoản mẫu — không đăng nhập Google');
     await waitFor(() => expect(stub.callsTo('/api/v1/members').length).toBeGreaterThan(0));
     expect(stub.callsTo('/api/v1/members')[0].headers['X-Dev-User']).toBe(MANAGER);
+    expect(screen.queryByText(/Đang dùng tài khoản mẫu/)).not.toBeInTheDocument();
     // /auth/me hỏi bằng cookie, không kèm người mẫu.
     expect(stub.callsTo('/api/v1/auth/me')[0].headers['X-Dev-User']).toBeUndefined();
     // Đăng xuất người mẫu không gọi /auth/logout.

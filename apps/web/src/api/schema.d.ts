@@ -1255,10 +1255,32 @@ export interface components {
       /** Items */
       items: components["schemas"]["AgentActivityItem"][];
     };
+    /**
+     * AgentBudgetCeilings
+     * @description Trần chung hiệu lực của một run (env ∩ thiết lập org): giới hạn trên của thanh trượt trong editor.
+     */
+    AgentBudgetCeilings: {
+      /** Max Model Steps */
+      max_model_steps: number;
+      /** Max Tokens */
+      max_tokens: number;
+    };
+    /**
+     * AgentBudgetValue
+     * @description Trần riêng của agent cho một run (Spec 036): `max_model_steps` = số lượt gọi model, `max_tokens` = token vào + ra.
+     * Không khai một trường = dùng trần chung. Chỉ hạ trần: hiệu lực = min(env, thiết lập org, giá trị này).
+     */
+    AgentBudgetValue: {
+      /** Max Model Steps */
+      max_model_steps?: number | null;
+      /** Max Tokens */
+      max_tokens?: number | null;
+    };
     /** AgentConfigurationRevisionView */
     AgentConfigurationRevisionView: {
       /** Agent Id */
       agent_id: string;
+      budget?: components["schemas"]["AgentBudgetValue"] | null;
       /** Connector Scopes */
       connector_scopes?: {
         [key: string]: components["schemas"]["ConnectorScopeView"];
@@ -1307,6 +1329,8 @@ export interface components {
       agent_id: string;
       /** Applied Revision */
       applied_revision?: number | null;
+      budget?: components["schemas"]["AgentBudgetValue"] | null;
+      budget_ceilings?: components["schemas"]["AgentBudgetCeilings"] | null;
       /**
        * Can Configure
        * @default true
@@ -2381,6 +2405,7 @@ export interface components {
      * @description Lưu và apply version atomically; không draft/approval config trong demo.
      */
     CreateConfigurationRevisionCommand: {
+      budget?: components["schemas"]["AgentBudgetValue"] | null;
       /** Connector Scopes */
       connector_scopes?: {
         [key: string]: components["schemas"]["ConnectorScopeView"];
@@ -4720,6 +4745,19 @@ export interface components {
       created_at: string;
     };
     /**
+     * TemplateChangeFieldView
+     * @description Một trường cấu hình agent bị đổi lúc gửi yêu cầu (Spec 058 §11). `before`/`after` là giá trị JSON; null = theo model
+     * (mức suy nghĩ) hoặc theo trần chung (`budget.*`).
+     */
+    TemplateChangeFieldView: {
+      /** After */
+      after?: unknown;
+      /** Before */
+      before?: unknown;
+      /** Field */
+      field: string;
+    };
+    /**
      * TemplateChangeList
      * @description Mới nhất trước, tối đa 100. `can_propose` = viewer gửi được yêu cầu (FE đổi nút Lưu thành Gửi yêu cầu).
      */
@@ -4771,6 +4809,8 @@ export interface components {
       };
       /** Can Decide */
       can_decide: boolean;
+      /** Changes */
+      changes?: components["schemas"]["TemplateChangeFieldView"][];
       /**
        * Created At
        * Format: date-time

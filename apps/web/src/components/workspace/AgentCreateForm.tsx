@@ -4,7 +4,7 @@ import { ApiError, createAgent, type AgentCreationOptions, type AgentLifecycleRe
   type CreateAgentCommand } from '../../api/client';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
-import { ChipField, fieldClass, inputClass, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption } from './AgentFormParts';
+import { ChipField, fieldClass, inputClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption } from './AgentFormParts';
 
 const asError = (cause: unknown) => cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 
@@ -78,9 +78,8 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel }: {
         <div className="grid gap-4 md:grid-cols-2">
           <div className={fieldClass}>
             <span className="block">{t('agents.model')}</span>
-            <Dropdown width="full" aria-label={t('agents.model')} value={draft.model_ref ?? options.default_model_ref}
-              onChange={v => set('model_ref', v)}
-              options={options.model_catalog.map(id => ({ value: id, label: id, sublabel: options.model_labels?.[id] }))} />
+            <ModelSelect catalog={options.model_catalog} labels={options.model_labels} value={draft.model_ref ?? options.default_model_ref}
+              defaultRef={options.default_model_ref} onChange={v => set('model_ref', v)} />
           </div>
           <div className={fieldClass}>
             <span className="block">{t('agents.parent')}</span>

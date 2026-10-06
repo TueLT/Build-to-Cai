@@ -1495,6 +1495,58 @@
         "title": "AgentActivityView",
         "type": "object"
       },
+      "AgentBudgetCeilings": {
+        "additionalProperties": false,
+        "description": "Trần chung hiệu lực của một run (env ∩ thiết lập org): giới hạn trên của thanh trượt trong editor.",
+        "properties": {
+          "max_model_steps": {
+            "title": "Max Model Steps",
+            "type": "integer"
+          },
+          "max_tokens": {
+            "title": "Max Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_model_steps",
+          "max_tokens"
+        ],
+        "title": "AgentBudgetCeilings",
+        "type": "object"
+      },
+      "AgentBudgetValue": {
+        "additionalProperties": false,
+        "description": "Trần riêng của agent cho một run (Spec 036): `max_model_steps` = số lượt gọi model, `max_tokens` = token vào + ra.\nKhông khai một trường = dùng trần chung. Chỉ hạ trần: hiệu lực = min(env, thiết lập org, giá trị này).",
+        "properties": {
+          "max_model_steps": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Model Steps"
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens"
+          }
+        },
+        "title": "AgentBudgetValue",
+        "type": "object"
+      },
       "AgentConfigurationRevisionView": {
         "additionalProperties": false,
         "properties": {
@@ -1502,6 +1554,16 @@
             "minLength": 1,
             "title": "Agent Id",
             "type": "string"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentBudgetValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "connector_scopes": {
             "additionalProperties": {
@@ -1636,6 +1698,26 @@
               }
             ],
             "title": "Applied Revision"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentBudgetValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "budget_ceilings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentBudgetCeilings"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "can_configure": {
             "default": true,
@@ -4653,6 +4735,16 @@
         "additionalProperties": false,
         "description": "Lưu và apply version atomically; không draft/approval config trong demo.",
         "properties": {
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentBudgetValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "connector_scopes": {
             "anyOf": [
               {
@@ -10898,6 +10990,27 @@
         "title": "TemplateChangeDecisionView",
         "type": "object"
       },
+      "TemplateChangeFieldView": {
+        "additionalProperties": false,
+        "description": "Một trường cấu hình agent bị đổi lúc gửi yêu cầu (Spec 058 §11). `before`/`after` là giá trị JSON; null = theo model\n(mức suy nghĩ) hoặc theo trần chung (`budget.*`).",
+        "properties": {
+          "after": {
+            "title": "After"
+          },
+          "before": {
+            "title": "Before"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "title": "TemplateChangeFieldView",
+        "type": "object"
+      },
       "TemplateChangeList": {
         "additionalProperties": false,
         "description": "Mới nhất trước, tối đa 100. `can_propose` = viewer gửi được yêu cầu (FE đổi nút Lưu thành Gửi yêu cầu).",
@@ -11011,6 +11124,13 @@
           "can_decide": {
             "title": "Can Decide",
             "type": "boolean"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateChangeFieldView"
+            },
+            "title": "Changes",
+            "type": "array"
           },
           "created_at": {
             "format": "date-time",

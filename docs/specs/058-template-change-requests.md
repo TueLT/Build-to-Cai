@@ -150,7 +150,7 @@ Thay đổi so với hướng ban đầu ("run chờ admin rồi resume"): yêu 
 
 - Chưa có notification cho admin. Admin xem số yêu cầu chờ trong tab. Lý do: proposal hiện chỉ báo cho một `approver_ref` là principal, còn danh sách người giữ gate theo resource chưa có API.
 - Mọi thay đổi Template sau lúc gửi đều làm yêu cầu thất bại `template_changed` lúc áp, kể cả khi thay đổi đó không đụng tới mục được sửa. Cách này nghiêm nhưng không bao giờ ghi đè.
-- Chưa có diff trước/sau trong tab duyệt, mới hiện nội dung yêu cầu. Diff version sau khi áp đã có ở tab Lịch sử Template.
+- Bảng trước/sau trong tab duyệt chỉ có cho `agent.configure` (§11); các thao tác khác vẫn chỉ hiện nội dung yêu cầu dạng JSON. Diff version sau khi áp có ở tab Lịch sử Template.
 - Tạo agent và connector chỉ gửi được qua API (xem Ngoài phạm vi).
 
 ## 10. Chấp nhận
@@ -164,6 +164,31 @@ Thay đổi so với hướng ban đầu ("run chờ admin rồi resume"): yêu 
   - Template đổi sau lúc gửi: áp thất bại `template_changed`.
   - Cùng `Idempotency-Key` khi gửi trả cùng receipt. Chạy lại bước áp không tạo version thứ hai.
   - Cấu hình agent và bật/tắt agent áp qua yêu cầu.
+- Spec §11 (tham số agent): integration `test_template_changes.py` có 3 test, gồm yêu cầu mức suy nghĩ + trần chạy → bảng trước/sau → duyệt, áp; `budget: null` bỏ trần riêng; trần vượt trần env thì áp thất bại `invalid_configuration`; không gửi `budget` thì giữ nguyên. Unit `test_agent_changes_lists_only_changed_fields_with_budget_flattened`. FE (Vitest): form chọn agent + thanh trượt + lý do, nút ẩn khi thiếu `template.propose`, bảng trước/sau trong tab admin.
 - Unit: registry action `template.propose`; validate `org:` nhận `template.propose`; payload/thao tác; trạng thái suy ra.
 - Route-coverage: `POST /template-changes` và `GET /template-changes` có entry; member không role nhận 403.
 - FE (Vitest): tab yêu cầu hiện danh sách, duyệt/từ chối gọi đúng API; tab Role & quyền gửi yêu cầu khi chỉ có `can_propose`.
+
+## 11. Tham số agent bằng thanh trượt và form yêu cầu riêng (bổ sung 06/10/2026)
+
+Quyết định đã xác nhận với người yêu cầu task (06/10/2026):
+- Người gửi **không gắn với một role cụ thể**: bất kỳ ai có `template.propose` đều gửi được. Không đổi người giám sát hay quyền của role nào trong Template mẫu; người có `agent.configure` vẫn lưu trực tiếp (quyết định 2).
+- Form gửi yêu cầu có dropdown chọn agent, ô lý do, và admin thấy bảng trước/sau.
+- Mức suy nghĩ bỏ lựa chọn "Tối thiểu" khỏi giao diện (thanh trượt Thấp, Vừa, Cao). Backend vẫn nhận `minimal` để cấu hình đã có không bị lỗi; giá trị `minimal` có sẵn hiển thị ở mức Thấp cho tới khi người dùng kéo thanh trượt.
+- Danh sách "Yêu cầu của tôi" cho người gửi **chưa làm** (người gửi không có `admin.view` nên không thấy trạng thái ticket; xem §9).
+
+**Tham số của agent**
+- `budget` (mới trong `CreateConfigurationRevisionCommand`, `AgentConfigurationView`, `AgentConfigurationRevisionView`): trần riêng của agent cho **một lần chạy**, gồm `max_model_steps` (số lượt gọi model) và `max_tokens` (token vào + ra). Đây là `budget` đã có trong Template của [Spec 036](036-run-budgets.md); chỉ hạ được trần, hiệu lực = min(env, thiết lập org, giá trị của agent).
+- Ngữ nghĩa khi lưu: không gửi `budget` = giữ trần hiện có; `null` hoặc object rỗng = bỏ trần riêng (dùng trần chung); giá trị = đặt trần. Trần vượt trần env bị validator Template từ chối (422 `invalid_configuration`; với yêu cầu thì thất bại lúc áp).
+- `budget_ceilings` trong `GET /agents/{id}/configuration`: trần chung hiệu lực của một lần chạy (env ∩ thiết lập org) để giới hạn thanh trượt. Chỉ để hiển thị; server vẫn kiểm theo trần env.
+- Không đổi model catalog hay snapshot run: `budget` đã nằm trong cấu hình agent được pin.
+
+**Form yêu cầu (màn Agent)**
+- Nút "Gửi yêu cầu sửa agent" chỉ hiện khi `GET /template-changes` báo `can_propose`. Form có dropdown chọn agent (danh bạ của org; chọn agent chưa đọc được thì báo thiếu `agent.read`; chọn agent mà người gửi tự sửa được thì chuyển sang trình sửa).
+- Chỉnh model (dropdown), mức suy nghĩ (thanh trượt 3 mức, ô "Theo model"), số lượt gọi model và token tối đa (thanh trượt, tối đa bằng `budget_ceilings`, ô "Dùng trần chung"), và lý do (`summary`).
+- Body gửi là `CreateConfigurationRevisionCommand` đầy đủ dựng từ cấu hình hiện hành, chỉ đổi các tham số trên; các trường khác giữ nguyên và `expected_version` bảo vệ khỏi ghi đè.
+- Trình sửa agent hiện có (§6) cũng dùng thanh trượt và giữ chế độ gửi yêu cầu khi người dùng chỉ có `template.propose`.
+
+**Bảng trước/sau**
+- Lúc gửi `agent.configure`, server so `body` với cấu hình agent hiện hành và ghi `changes` vào payload (thuộc digest, bất biến theo revision): danh sách `{field, before, after}` chỉ gồm trường thực sự đổi, `budget` trải thành `budget.max_model_steps` / `budget.max_tokens`.
+- `GET /template-changes` trả `changes` cho mỗi mục (trống với thao tác khác và yêu cầu gửi trước bản này). Tab "Yêu cầu sửa Template" hiện bảng Trường / Trước / Sau; `null` ở mức suy nghĩ hiển thị "Theo model", ở `budget.*` hiển thị "Trần chung". Nội dung JSON đầy đủ vẫn có trong mục "Nội dung thay đổi".
