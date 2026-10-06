@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import type { AgentOption } from '../../api/useDirectory';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
@@ -35,6 +36,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   error,
   onSubmit,
 }) => {
+  const { t } = useTranslation();
   const [text, setText] = useState('');
 
   if (!isOpen) return null;
@@ -51,12 +53,12 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Giao việc mới"
+        aria-label={t('newTaskModal.title')}
         className="bg-[var(--background)] border border-[var(--border)] rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-fadeIn"
       >
         <div className="flex items-center justify-between p-4 border-b border-[var(--border)]">
-          <h2 className="text-sm font-semibold text-[var(--foreground)]">Giao việc mới</h2>
-          <button type="button" onClick={onClose} className="icon-button" aria-label="Đóng">
+          <h2 className="text-sm font-semibold text-[var(--foreground)]">{t('newTaskModal.title')}</h2>
+          <button type="button" onClick={onClose} className="icon-button" aria-label={t('common.close')}>
             <MorphIcon icon={X} size={16} />
           </button>
         </div>
@@ -64,11 +66,11 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
           <div>
             <label className="block font-medium text-[var(--foreground)] mb-1" htmlFor="new-task-agent">
-              Agent đích
+              {t('newTaskModal.targetAgent')}
             </label>
             <Dropdown
               id="new-task-agent"
-              aria-label="Agent đích"
+              aria-label={t('newTaskModal.targetAgent')}
               options={agents.map((agent) => ({ value: agent.agent_id, label: agent.name, sublabel: agent.agent_id }))}
               value={targetAgentId}
               onChange={onChangeTargetAgent}
@@ -80,7 +82,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
 
           <div>
             <label className="block font-medium text-[var(--foreground)] mb-1" htmlFor="new-task-text">
-              Nội dung yêu cầu
+              {t('newTaskModal.content')}
             </label>
             <textarea
               id="new-task-text"
@@ -88,7 +90,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
               required
               value={text}
               onChange={(event) => setText(event.target.value)}
-              placeholder="Ví dụ: Tổng hợp tình hình tuần này và đề xuất việc cần làm."
+              placeholder={t('newTaskModal.placeholder')}
               className="w-full border border-[var(--input)] rounded-lg p-2 bg-[var(--background)] outline-none focus:border-[var(--ring)] resize-none"
             />
           </div>
@@ -97,7 +99,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border)]">
             <button type="button" onClick={onClose} className="btn ghost text-xs">
-              Hủy
+              {t('newTaskModal.cancel')}
             </button>
             <button
               type="submit"
@@ -105,7 +107,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
               className="btn primary text-xs flex items-center gap-1.5"
             >
               <MorphIcon icon={Send} size={14} />
-              <span>{sending ? 'Đang gửi…' : 'Gửi yêu cầu'}</span>
+              <span>{sending ? t('newTaskModal.sending') : t('newTaskModal.submit')}</span>
             </button>
           </div>
         </form>

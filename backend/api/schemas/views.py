@@ -116,6 +116,9 @@ class MessageShareReceipt(ContractModel):
     message_id: OpaqueId
     conversation_id: OpaqueId
     visibility: Literal["room"]
+    # Thành viên không đọc được nguồn của câu trả lời nhưng từ nay đọc được chữ của nó (không kèm nguồn); rỗng khi ai
+    # cũng đọc được nguồn.
+    disclosed_to: list[OpaqueId] = Field(default_factory=list)
 
 
 class ConversationPage(ContractModel):
@@ -230,6 +233,10 @@ class Message(ContractModel):
     # trả lời riêng cho <Người>" (không nguồn, report, file).
     visibility: Literal["room", "private"] = "room"
     withheld: bool = False
+    # Issue #109: requester đã chia sẻ câu trả lời này cho cả phòng (`shared_by`); với người xem không đọc được nguồn,
+    # `sources_withheld = true`: chữ của câu trả lời hiện nhưng nguồn, báo cáo, file bị ẩn.
+    shared_by: OpaqueId | None = None
+    sources_withheld: bool = False
     # Hỏi tiếp trong việc đã xong của agent (`PostMessageCommand.follow_up_assignment_id`): mọi tin của request hỏi tiếp
     # (tin người gửi, câu tiến độ, câu hỏi, kết quả) mang assignment (= `thread_id` của việc gốc) để web hiện trong cùng
     # thread; `thread_id` của các tin này vẫn None (request mới, run gốc). None = tin thường.

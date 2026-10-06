@@ -1,4 +1,4 @@
-"""Cấu hình Template trong `/admin/` trên PostgreSQL + HTTP (Spec 059 §2).
+"""Cấu hình Template trong `/admin/` trên PostgreSQL + HTTP (Spec 060 §2).
 
 `_sample` + `_sample_b` seed từ people file local (`user-sample-admin`/`user-b-admin` giữ role `org-admin`, có
 `role.manage` và `agent.configure` trên agent của org mình). Kiểm:
@@ -260,7 +260,7 @@ def test_triggers_sync_routines(config_env):
     assert routine_rows(services)["routine_tpl_org-sample__weekly-check"]["enabled"] is False
 
 
-# --- Role + người trong cùng một version (Spec 059 §2) ---
+# --- Role + người trong cùng một version (Spec 060 §2) ---
 
 
 def person(principal_id, **fields):

@@ -182,7 +182,7 @@ function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersView
   const canManageGoogle = admin.canManage;
   const [editing, setEditing] = useState<MemberView | null>(null);
   const [unlinking, setUnlinking] = useState<MemberView | null>(null);
-  // Spec 059: thêm/sửa/gỡ thành viên. `memberForm` = null (đóng), 'create' hoặc người/agent đang sửa.
+  // Spec 060: thêm/sửa/gỡ thành viên. `memberForm` = null (đóng), 'create' hoặc người/agent đang sửa.
   const [memberForm, setMemberForm] = useState<MemberView | 'create' | null>(null);
   const [removing, setRemoving] = useState<MemberView | null>(null);
   const [kind, setKind] = useState<KindFilter>('all');

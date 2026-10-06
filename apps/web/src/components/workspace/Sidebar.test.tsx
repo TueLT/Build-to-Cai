@@ -33,13 +33,13 @@ describe('hội thoại trong sidebar (Spec 020)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Điều phối rà soát kho/, expanded: false }));
     const titles = screen.getAllByRole('button').map((button) => button.textContent?.trim())
-      .filter((text) => text === 'Tồn kho kho-a tuần này?' || text === 'Hội thoại 1');
-    expect(titles).toEqual(['Tồn kho kho-a tuần này?', 'Hội thoại 1']);
+      .filter((text) => text === 'Tồn kho kho-a tuần này?' || text === 'Cuộc trò chuyện 1');
+    expect(titles).toEqual(['Tồn kho kho-a tuần này?', 'Cuộc trò chuyện 1']);
     expect(screen.queryByText(/conv-/)).not.toBeInTheDocument();
     // "Hội thoại mới" ở đầu danh sách của agent (trên mọi hội thoại), không ở cuối.
     const labels = screen.getAllByRole('button').map((button) => button.textContent?.trim())
-      .filter((text) => text === 'Hội thoại mới' || text === 'Tồn kho kho-a tuần này?' || text === 'Hội thoại 1');
-    expect(labels).toEqual(['Hội thoại mới', 'Tồn kho kho-a tuần này?', 'Hội thoại 1']);
+      .filter((text) => text === 'Cuộc trò chuyện mới' || text === 'Tồn kho kho-a tuần này?' || text === 'Cuộc trò chuyện 1');
+    expect(labels).toEqual(['Cuộc trò chuyện mới', 'Tồn kho kho-a tuần này?', 'Cuộc trò chuyện 1']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' }));
     expect(onSelectConversation).toHaveBeenCalledWith(titled);
@@ -98,7 +98,7 @@ describe('trao đổi giữa agent trong sidebar (Spec 037)', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /Điều phối rà soát kho/, expanded: false }));
     // Chỉ hội thoại có trao đổi mới có nút mở; chưa mở thì chưa tải.
-    const toggles = screen.getAllByRole('button', { name: 'Trao đổi giữa agent của hội thoại này (2)' });
+    const toggles = screen.getAllByRole('button', { name: 'Trao đổi giữa agent của cuộc trò chuyện này (2)' });
     expect(toggles).toHaveLength(1);
     expect(stub.callsTo('/threads')).toHaveLength(0);
     fireEvent.click(toggles[0]);
@@ -159,6 +159,66 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Bỏ ghim Đọc quy định kho' }));
     await waitFor(() => expect(agentOrder()).toEqual(['Điều phối rà soát kho', 'Phân tích số liệu kho', 'Đọc quy định kho']));
     await waitFor(() => expect(pins).toEqual([]));
+  });
+
+  it('kéo agent lên vùng ghim thì ghim và lưu lên server, không cần bấm nút ghim', async () => {
+    let pins: string[] = [];
+    const stub = stubFetch((url, init) => {
+      if (!url.includes('/agent-pins')) return undefined;
+      if (init?.method === 'PUT') pins = (JSON.parse(String(init.body)) as { agent_ids: string[] }).agent_ids;
+      return jsonResponse({ agent_ids: pins, max_pins: 5 });
+    });
+    render(
+      <MemoryRouter>
+        <PinsProvider>
+          <Sidebar
+            currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
+            onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={AGENTS} conversations={[]}
+            conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+            onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()}
+          />
+        </PinsProvider>
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(stub.callsTo('/agent-pins')).toHaveLength(1));
+    // Chưa ghim gì thì không có vùng ghim; bắt đầu kéo mới hiện vùng thả.
+    expect(screen.queryByRole('group', { name: 'Agent đã ghim' })).not.toBeInTheDocument();
+
+    const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
+    const row = screen.getAllByRole('button', { expanded: false }).find((button) => button.textContent?.trim() === 'Đọc quy định kho')!;
+    expect(row).toHaveAttribute('draggable', 'true');
+    fireEvent.dragStart(row, { dataTransfer });
+    // Vùng thả hiện sau dragstart (không đổi DOM trong chính dragstart).
+    expect(screen.queryByRole('group', { name: 'Agent đã ghim' })).not.toBeInTheDocument();
+    const zone = await screen.findByRole('group', { name: 'Agent đã ghim' });
+    expect(zone).toHaveTextContent('Thả agent vào đây để ghim');
+
+    fireEvent.dragOver(zone, { dataTransfer });
+    expect(zone).toHaveAttribute('data-drop-active', 'true');
+    fireEvent.drop(zone, { dataTransfer });
+    fireEvent.dragEnd(row, { dataTransfer });
+
+    await waitFor(() => expect(agentOrder()).toEqual(['Đọc quy định kho', 'Điều phối rà soát kho', 'Phân tích số liệu kho']));
+    await waitFor(() => expect(pins).toEqual(['policy-reader']));
+    expect(screen.getByRole('button', { name: 'Bỏ ghim Đọc quy định kho' })).toBeInTheDocument();
+
+    // Kéo thẻ đã ghim rồi thả lại trong vùng ghim: vẫn ghim.
+    const tile = within(screen.getByRole('group', { name: 'Agent đã ghim' })).getByTitle('policy-reader');
+    fireEvent.dragStart(tile, { dataTransfer });
+    expect(await screen.findByText('Thả ra để bỏ ghim')).toBeInTheDocument();
+    const pinZone = screen.getByRole('group', { name: 'Agent đã ghim' });
+    fireEvent.dragOver(pinZone, { dataTransfer });
+    fireEvent.drop(pinZone, { dataTransfer });
+    fireEvent.dragEnd(tile, { dataTransfer });
+    expect(pins).toEqual(['policy-reader']);
+    expect(screen.queryByText('Thả ra để bỏ ghim')).not.toBeInTheDocument();
+
+    // Kéo ra ngoài vùng ghim (thả ở chỗ khác): bỏ ghim.
+    fireEvent.dragStart(tile, { dataTransfer });
+    await screen.findByText('Thả ra để bỏ ghim');
+    fireEvent.dragEnd(tile, { dataTransfer });
+    await waitFor(() => expect(pins).toEqual([]));
+    await waitFor(() => expect(agentOrder()).toEqual(['Điều phối rà soát kho', 'Phân tích số liệu kho', 'Đọc quy định kho']));
   });
 
   it('bấm ghim liên tiếp: lưu nối tiếp theo đúng thứ tự, server giữ lần bấm cuối', async () => {

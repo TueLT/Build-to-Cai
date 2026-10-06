@@ -1,4 +1,4 @@
-"""Quản trị thành viên từ `/members` trên PostgreSQL + HTTP (Spec 059 §3).
+"""Quản trị thành viên từ `/members` trên PostgreSQL + HTTP (Spec 060 §3).
 
 Kiểm: quyền (`role.manage`, manager/no-role 403); thêm/sửa/gỡ người = Template version mới, hồ sơ và role đúng,
 grant mới hiệu lực; validate (role không có, vòng báo cáo, người giám sát không giữ role); ràng buộc gỡ (chính mình,

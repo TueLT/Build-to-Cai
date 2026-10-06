@@ -47,11 +47,11 @@ describe('Inspector hồ sơ member', () => {
     renderInspector('sample-orchestrator', false);
     expect(await screen.findByText('Cấu hình agent chỉ hiện với người có quyền agent.read.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cấu hình agent' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mở hội thoại' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mở cuộc trò chuyện' })).toBeInTheDocument();
   });
 });
 
-describe('Inspector — sửa người trong hồ sơ (Spec 059)', () => {
+describe('Inspector — sửa người trong hồ sơ (Spec 060)', () => {
   function withAdmin(canManage: boolean) {
     stubFetch((url) => {
       if (url.includes('/api/v1/admin/roles')) {

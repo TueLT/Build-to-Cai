@@ -71,33 +71,42 @@ async function settle() {
   await new Promise((resolve) => setTimeout(resolve, 300));
 }
 
+/** Gửi tin đầu tiên ở hội thoại mới; trả về `target_agent_id` của hội thoại được tạo. */
+async function sendFirstMessage(stub: ReturnType<typeof stubApi>) {
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Xin chao' } });
+  fireEvent.submit(screen.getByRole('combobox').closest('form')!);
+  await waitFor(() => expect(stub.callsTo('/conversations').some((call) => call.method === 'POST')).toBe(true));
+  return (stub.callsTo('/conversations').find((call) => call.method === 'POST')?.body as { target_agent_id?: string })
+    ?.target_agent_id;
+}
+
 describe('App — hội thoại mới từ sidebar khi đang mở một hội thoại', () => {
   it('nút "+" mở hội thoại mới trống với agent đích mặc định là đỉnh tuyến báo cáo', async () => {
-    stubApi();
+    const stub = stubApi();
     await openConversationA();
     const section = screen.getByRole('region', { name: 'Agents & conversations' });
-    fireEvent.click(within(section).getAllByRole('button', { name: 'Hội thoại mới' })[0]);
+    fireEvent.click(within(section).getAllByRole('button', { name: 'Cuộc trò chuyện mới' })[0]);
 
     await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));
     await settle();
     expect(window.location.pathname).toBe('/conversations/new');
-    expect(await screen.findByRole('heading', { name: 'Chưa có hội thoại' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Chưa có cuộc trò chuyện' })).toBeInTheDocument();
     expect(screen.queryByText('Tin nhan cu cua hoi thoai A')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Agent đích' })).toHaveTextContent('Dieu phoi mau');
+    expect(await sendFirstMessage(stub)).toBe(ROOT);
   });
 
   it('mục "Hội thoại mới" dưới một agent mở hội thoại mới với đúng agent đó', async () => {
-    stubApi();
+    const stub = stubApi();
     await openConversationA();
     const section = screen.getByRole('region', { name: 'Agents & conversations' });
     fireEvent.click(within(section).getByTitle('policy-reader'));
-    const newButtons = within(section).getAllByRole('button', { name: 'Hội thoại mới' });
+    const newButtons = within(section).getAllByRole('button', { name: 'Cuộc trò chuyện mới' });
     fireEvent.click(newButtons[newButtons.length - 1]);
 
     await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));
     await settle();
     expect(window.location.pathname).toBe('/conversations/new');
-    expect(screen.getByRole('button', { name: 'Agent đích' })).toHaveTextContent('Doc quy dinh mau');
+    expect(await sendFirstMessage(stub)).toBe('policy-reader');
   });
 });
 
@@ -217,6 +226,18 @@ describe('App — danh tính theo phiên Google hoặc người mẫu (Spec 057 
     const identified = stub.calls.filter((call) => !call.url.includes('/auth/'));
     expect(identified.length).toBeGreaterThan(0);
     expect(identified.filter((call) => 'X-Dev-User' in call.headers)).toEqual([]);
+  });
+
+  it('phiên Google quay về từ bước kết nối Calendar với tài khoản khác: báo kèm email đăng nhập (sửa 06/10/2026)', async () => {
+    window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    stubApi({ me: { ...GOOGLE_ME, google_email: 'nguoi-dung@example.test' } });
+    window.history.pushState({}, '', '/tasks?calendar=error&connector=google-personal&reason=account_mismatch');
+    render(<App />);
+    expect(await screen.findByText(
+      'Bạn đã chọn tài khoản Google khác với tài khoản đăng nhập (nguoi-dung@example.test). Hãy chọn đúng tài khoản.',
+    )).toBeInTheDocument();
+    await waitFor(() => expect(window.location.search).toBe(''));
+    expect(window.location.pathname).toBe('/tasks');
   });
 
   it('phiên Google: Đăng xuất gọi POST /auth/logout rồi về /login', async () => {

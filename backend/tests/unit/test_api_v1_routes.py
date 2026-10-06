@@ -53,7 +53,7 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/template-versions/diff"),
     # Tab Role config (Spec 056): đọc cần admin.view; ghi cần role.manage.
     ("get", "/api/v1/admin/roles"),
-    # Cấu hình Template (Spec 059): đọc cần role.manage.
+    # Cấu hình Template (Spec 060): đọc cần role.manage.
     ("get", "/api/v1/admin/template-config"),
     # Yêu cầu sửa Template (Spec 058): danh sách cần admin.view hoặc template.propose.
     ("get", "/api/v1/template-changes"),
@@ -211,7 +211,7 @@ MUTATIONS = [
      {"title": "Role sửa", "responsibilities": "", "reports_to": None, "permissions": [],
       "expected_template_version": 1}),
     ("delete", "/api/v1/admin/roles/{role_id}", "/api/v1/admin/roles/role-moi?expected_template_version=1", None),
-    # Cấu hình Template + quản trị thành viên (Spec 059): mỗi lần lưu ghi Template version mới.
+    # Cấu hình Template + quản trị thành viên (Spec 060): mỗi lần lưu ghi Template version mới.
     ("put", "/api/v1/admin/template-config", "/api/v1/admin/template-config",
      {"expected_template_version": 1, "name": "Template sửa"}),
     ("post", "/api/v1/admin/members", "/api/v1/admin/members",
@@ -237,6 +237,8 @@ AUTH_ROUTES = [
     ("post", "/api/v1/auth/logout"),
     ("get", "/api/v1/auth/google/start"),
     ("get", "/api/v1/auth/google/callback"),
+    # Sửa 06/10/2026: MCP server Google đưa trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập (công khai).
+    ("get", "/api/v1/auth/google/calendar-return"),
 ]
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.

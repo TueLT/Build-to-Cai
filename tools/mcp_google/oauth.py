@@ -20,6 +20,11 @@ cAI, không vào log hay lỗi. Có hai loại tài khoản, phân biệt bởi 
   `reauth_required`, lỗi có cấu trúc `google_reauth_required`. Org chưa kết nối → `google_not_connected`; user
   chưa link → `user_account_not_connected`. `subjects(org_id)` liệt kê user đã link (Spec 032, tắt connector).
 
+**Đúng tài khoản** (Spec 057, sửa 06/10/2026): phiên đăng nhập có thể mang `expected_email` (cAI gửi email Google
+đã liên kết của người dùng; lưu cùng state phía server, không nhận lại từ trình duyệt ở callback). Authorization URL
+thêm `login_hint` (Google chọn sẵn tài khoản đó); ở callback email trong ID token khác `expected_email` (không phân
+biệt hoa thường) → thu hồi token vừa nhận, không lưu, lỗi `account_mismatch`. Không có `expected_email` → như cũ.
+
 Scope (Spec 023, Spec 032): xin scope đọc (bắt buộc) + scope ghi `WRITE_SCOPES`; lưu tập scope Google đã cấp theo
 account. Người dùng bỏ chọn quyền ghi ở màn đồng ý, hoặc kết nối trước Spec 023 (bản ghi không có `scopes`) → vẫn
 đọc được, `write_access: false` ở trạng thái, tool ghi trả `insufficient_scope` (kết nối lại để cấp quyền ghi).
@@ -38,7 +43,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from google_backend import HTTP_TIMEOUT_SECONDS, SCOPES, WRITE_SCOPES, BackendError, Opener, default_opener
 
@@ -51,6 +56,11 @@ OAUTH_SCOPES = ("openid", "email", *SCOPES, *WRITE_SCOPES)
 ORG_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 RETURN_HINT_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 SUBJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,126}$")
+# Spec 057 (06/10/2026): email cAI yêu cầu cho phiên đăng nhập (tài khoản Google đã liên kết của người dùng) và đường
+# dẫn trả về tương đối (cùng origin với trang trả về đã cấu hình).
+EXPECTED_EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}$")
+MAX_EXPECTED_EMAIL_CHARS = 320
+MAX_RETURN_PATH_CHARS = 2048
 # Hằng số (đề xuất khởi điểm): phiên đăng nhập ngắn, số phiên chờ tối đa để không phình bộ nhớ.
 STATE_TTL_SECONDS = 600
 MAX_PENDING_STATES = 200
@@ -85,6 +95,27 @@ def check_subject(value: str | None) -> str | None:
     if value is None:
         return None
     return value if SUBJECT_ID_RE.match(value) else None
+
+
+def check_expected_email(value: Any) -> str | None:
+    """Email (lowercase) hoặc None khi không gửi; sai định dạng → `ValueError`."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or len(value) > MAX_EXPECTED_EMAIL_CHARS or not EXPECTED_EMAIL_RE.match(value):
+        raise ValueError("expected_email không hợp lệ")
+    return value.lower()
+
+
+def check_return_path(value: Any) -> str | None:
+    """Đường dẫn tương đối (`/…`, không `//`, không `\\`, không ký tự điều khiển, không fragment) hoặc None khi không
+    gửi; sai → `ValueError`. Server ghép vào origin của trang trả về đã cấu hình nên không chuyển hướng ra ngoài."""
+    if value is None or value == "":
+        return None
+    if (not isinstance(value, str) or len(value) > MAX_RETURN_PATH_CHARS or not value.startswith("/")
+            or value.startswith("//") or "\\" in value or "#" in value
+            or any(ord(char) < 33 or ord(char) == 127 for char in value)):
+        raise ValueError("return_path không hợp lệ")
+    return value
 
 
 def account_key(org_id: str, subject: str | None) -> str:
@@ -197,47 +228,61 @@ def pkce_challenge(verifier: str) -> str:
     return _b64url(hashlib.sha256(verifier.encode("ascii")).digest())
 
 
+class PendingLogin(NamedTuple):
+    """Phiên đăng nhập chờ callback. `expected_email`, `return_path` (Spec 057, 06/10/2026) do cAI gửi lúc bắt đầu,
+    chỉ nằm phía server (callback không nhận lại từ trình duyệt)."""
+
+    org_id: str
+    subject: str | None
+    verifier: str
+    return_hint: str | None
+    expected_email: str | None = None
+    return_path: str | None = None
+
+
 class LoginSessions:
-    """`state` → (org, subject, PKCE verifier, gợi ý trang trả về); dùng một lần, hết hạn ngắn."""
+    """`state` → `PendingLogin`; dùng một lần, hết hạn ngắn."""
 
     def __init__(self, *, ttl_seconds: float = STATE_TTL_SECONDS, clock: Callable[[], float] = time.monotonic) -> None:
         self._ttl = ttl_seconds
         self._clock = clock
-        self._pending: dict[str, tuple[float, str, str | None, str, str | None]] = {}
+        self._pending: dict[str, tuple[float, PendingLogin]] = {}
         self._lock = threading.Lock()
 
-    def create(self, org_id: str, return_hint: str | None, subject: str | None = None) -> tuple[str, str]:
+    def create(self, org_id: str, return_hint: str | None, subject: str | None = None, *,
+               expected_email: str | None = None, return_path: str | None = None) -> tuple[str, str]:
         state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
         now = self._clock()
         with self._lock:
             self._pending = {key: value for key, value in self._pending.items() if value[0] > now}
             if len(self._pending) >= MAX_PENDING_STATES:
                 raise OAuthError("too_many_pending_logins")
-            self._pending[state] = (now + self._ttl, org_id, subject, verifier, return_hint)
+            self._pending[state] = (now + self._ttl, PendingLogin(org_id, subject, verifier, return_hint,
+                                                                  expected_email, return_path))
         return state, verifier
 
-    def peek(self, state: str) -> tuple[str, str | None] | None:
-        """(org, gợi ý) của state còn hiệu lực, không tiêu thụ (trang đồng ý giả)."""
+    def peek(self, state: str) -> PendingLogin | None:
+        """Phiên của state còn hiệu lực, không tiêu thụ (trang đồng ý giả)."""
         with self._lock:
             entry = self._pending.get(state)
         if entry is None or entry[0] <= self._clock():
             return None
-        return entry[1], entry[4]
+        return entry[1]
 
-    def consume(self, state: str) -> tuple[str, str | None, str, str | None] | None:
-        """(org, subject, verifier, gợi ý) và xóa state; None nếu không có, đã dùng hoặc hết hạn."""
+    def consume(self, state: str) -> PendingLogin | None:
+        """Phiên của state và xóa state; None nếu không có, đã dùng hoặc hết hạn."""
         with self._lock:
             entry = self._pending.pop(state, None)
         if entry is None or entry[0] <= self._clock():
             return None
-        return entry[1], entry[2], entry[3], entry[4]
+        return entry[1]
 
 
 # --- Client OAuth ---
 
 
 class OAuthClient(Protocol):
-    def authorization_url(self, state: str, challenge: str) -> str: ...
+    def authorization_url(self, state: str, challenge: str, login_hint: str | None = None) -> str: ...
 
     def exchange(self, code: str, verifier: str) -> tuple[str, str, tuple[str, ...]]: ...
 
@@ -283,10 +328,13 @@ class GoogleOAuthClient:
         self._redirect_uri = redirect_uri
         self._opener = opener
 
-    def authorization_url(self, state: str, challenge: str) -> str:
+    def authorization_url(self, state: str, challenge: str, login_hint: str | None = None) -> str:
         params = {"client_id": self._client_id, "redirect_uri": self._redirect_uri, "response_type": "code",
                   "scope": " ".join(OAUTH_SCOPES), "state": state, "code_challenge": challenge,
                   "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent"}
+        if login_hint:
+            # Spec 057 (06/10/2026): Google chọn sẵn tài khoản này; người dùng vẫn đổi được nên callback kiểm lại email.
+            params["login_hint"] = login_hint
         return f"{AUTH_URL}?{urllib.parse.urlencode(params)}"
 
     def exchange(self, code: str, verifier: str) -> tuple[str, str, tuple[str, ...]]:
@@ -350,6 +398,8 @@ class FakeOAuthClient:
     """Luồng OAuth giả (không gọi Google): màn đồng ý là `/oauth/fake-consent` của chính server.
 
     `expire(...)`/`expire_all()` giả lập Google trả `invalid_grant`; `revoked` ghi các lần thu hồi để test kiểm.
+    `issue_code(email)` (trang đồng ý giả) cấp code đổi ra đúng email đó — giả lập người dùng chọn tài khoản ở màn
+    Google; code `fake-code-*` khác đổi ra `email` mặc định.
     """
 
     def __init__(self, public_origin: str, *, email: str = FAKE_ACCOUNT_EMAIL) -> None:
@@ -360,15 +410,27 @@ class FakeOAuthClient:
         self.revoked: list[str] = []
         self._expired: set[str] = set()
         self._expire_all = False
+        self._codes: dict[str, str] = {}
         self._lock = threading.Lock()
 
-    def authorization_url(self, state: str, challenge: str) -> str:
-        return f"{self.public_origin}/oauth/fake-consent?{urllib.parse.urlencode({'state': state})}"
+    def authorization_url(self, state: str, challenge: str, login_hint: str | None = None) -> str:
+        params = {"state": state} | ({"login_hint": login_hint} if login_hint else {})
+        return f"{self.public_origin}/oauth/fake-consent?{urllib.parse.urlencode(params)}"
+
+    def issue_code(self, email: str) -> str:
+        code = f"fake-code-{secrets.token_hex(8)}"
+        with self._lock:
+            if len(self._codes) >= MAX_PENDING_STATES:
+                self._codes.clear()
+            self._codes[code] = email
+        return code
 
     def exchange(self, code: str, verifier: str) -> tuple[str, str, tuple[str, ...]]:
         if not code.startswith("fake-code-"):
             raise OAuthError("token_exchange_failed")
-        return f"fake-refresh-{secrets.token_hex(8)}", self.email, tuple(sorted(self.granted_scopes))
+        with self._lock:
+            email = self._codes.pop(code, self.email)
+        return f"fake-refresh-{secrets.token_hex(8)}", email, tuple(sorted(self.granted_scopes))
 
     def refresh(self, refresh_token: str) -> tuple[str, float]:
         with self._lock:
@@ -420,14 +482,24 @@ class OrgAccounts:
         return BackendError("user_account_not_connected",
                             "bạn chưa kết nối tài khoản Google cá nhân (trang Kết nối của cAI, mục Tài khoản của bạn)")
 
-    def start(self, org_id: str, return_hint: str | None, subject: str | None = None) -> str:
-        state, verifier = self.sessions.create(org_id, return_hint, subject)
-        return self.client.authorization_url(state, pkce_challenge(verifier))
+    def start(self, org_id: str, return_hint: str | None, subject: str | None = None, *,
+              expected_email: str | None = None, return_path: str | None = None) -> str:
+        state, verifier = self.sessions.create(org_id, return_hint, subject, expected_email=expected_email,
+                                               return_path=return_path)
+        return self.client.authorization_url(state, pkce_challenge(verifier), expected_email)
 
-    def complete(self, org_id: str, subject: str | None, code: str, verifier: str) -> str:
-        """Đổi code lấy token, lưu theo account (thay tài khoản cũ nếu có, thu hồi token cũ); trả email."""
+    def complete(self, org_id: str, subject: str | None, code: str, verifier: str, *,
+                 expected_email: str | None = None) -> str:
+        """Đổi code lấy token, lưu theo account (thay tài khoản cũ nếu có, thu hồi token cũ); trả email.
+
+        `expected_email` (Spec 057, 06/10/2026): email của tài khoản vừa đồng ý phải trùng (không phân biệt hoa
+        thường); khác → thu hồi token vừa nhận, không lưu gì (tài khoản đang kết nối, nếu có, giữ nguyên), lỗi
+        `account_mismatch`."""
         key = account_key(org_id, subject)
         refresh_token, email, scopes = self.client.exchange(code, verifier)
+        if expected_email is not None and email.lower() != expected_email.lower():
+            self.client.revoke(refresh_token)
+            raise OAuthError("account_mismatch")
         previous = self.store.get(key)
         self.store.put(key, {"status": STATUS_CONNECTED, "email": email, "refresh_token": refresh_token,
                              "scopes": sorted(scopes), "updated_at": int(time.time())})

@@ -73,7 +73,7 @@ describe('AgentThreadView — khung việc toàn trang (Spec 055 §3)', () => {
     const { onOpenThread, onOpenConversation } = renderThread();
     fireEvent.click(await screen.findByTestId('task-nested'));
     expect(onOpenThread).toHaveBeenCalledWith('conv-1', 'asg-2');
-    fireEvent.click(screen.getByRole('button', { name: /Về hội thoại chính/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Về cuộc trò chuyện chính/ }));
     expect(onOpenConversation).toHaveBeenCalledWith('conv-1');
   });
 

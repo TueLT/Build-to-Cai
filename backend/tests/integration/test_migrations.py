@@ -460,11 +460,25 @@ def test_0053_google_sign_in_upgrade_and_downgrade(engine, alembic_config):
                               " VALUES ('org-0053', 'u-0053', 'An@Example.test', 'admin')"))
 
 
-def test_0054_template_version_note_upgrade_and_downgrade(engine, alembic_config):
-    """0054 (Spec 059): `template_versions.change_note` nullable, tối đa 500 ký tự; downgrade bỏ cột."""
+def test_0054_message_shared_by_upgrade_and_downgrade(engine, alembic_config):
+    """0054 (issue #109): `messages.shared_by` / `shared_at` (NULL cho tin cũ) lên/xuống."""
+    columns = text("SELECT column_name FROM information_schema.columns WHERE table_name = 'messages'"
+                   " AND column_name IN ('shared_by', 'shared_at') ORDER BY column_name")
+    command.downgrade(alembic_config, "0053")
+    try:
+        with engine.connect() as conn:
+            assert conn.execute(columns).scalars().all() == []
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert conn.execute(columns).scalars().all() == ["shared_at", "shared_by"]
+
+
+def test_0055_template_version_note_upgrade_and_downgrade(engine, alembic_config):
+    """0055 (Spec 060): `template_versions.change_note` nullable, tối đa 500 ký tự; downgrade bỏ cột."""
     query = text("SELECT count(*) FROM information_schema.columns WHERE table_name = 'template_versions'"
                  " AND column_name = 'change_note'")
-    command.downgrade(alembic_config, "0053")
+    command.downgrade(alembic_config, "0054")
     try:
         with engine.connect() as conn:
             assert conn.execute(query).scalar_one() == 0

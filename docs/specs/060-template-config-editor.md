@@ -1,4 +1,4 @@
-# SPEC 059 — Màn Cấu hình Template và quản trị thành viên (`/template`, `/members`)
+# SPEC 060 — Màn Cấu hình Template và quản trị thành viên (`/template`, `/members`)
 
 - Trạng thái: **Draft, chờ Project Lead duyệt**. Code đã implement kèm test trên nhánh `feat/template-config-editor`, chỉ merge sau khi spec được duyệt. Spec mở rộng [Spec 056](056-role-config-tab.md) (chỉ role) sang phần còn lại của Template, và mở lại việc gắn người vào role mà Spec 056 §Ngoài phạm vi và AGENTS.md đang hoãn (chờ SSO). Thuộc phạm vi Template (Scope §5).
 - Yêu cầu từ người giao task (06/10/2026): áp màn mock "Cấu hình Template" vào code, nối backend; cho admin sửa được ở **Sơ đồ** và **Thành viên** (`/members`). Cập nhật cùng ngày: màn là **một mục riêng ở thanh bên trái** (`/template`), giao diện theo đúng file mock `index.html` (bố cục 3 cột, tab Biểu mẫu/YAML, ghi chú thay đổi bắt buộc, lịch sử).
@@ -45,7 +45,7 @@ Các điểm dưới đây là quyết định tạm của người triển khai
 - Validate bằng `check_template` trên nội dung mới (tham chiếu chéo, matrix, secret scan…). Lỗi → 422 `invalid_configuration` kèm đường dẫn trường. Đổi `supervisor_role` của agent mà người giám sát hiện tại không giữ role đó → 409.
 - Không có thay đổi nào → 422 `no_changes`.
 - Version mới giữ member và role membership như version gốc (`TemplateStore.append_edited_version`); corpus registry ghi lại cho version mới; routine sinh từ `triggers` được đồng bộ (tạo/cập nhật/tắt) như lúc seed.
-- `note` lưu ở cột mới `template_versions.change_note` (migration `0054`, NULL với version do seed/CLI), hiện ở `GET /admin/template-versions` (`note`). Không thuộc nội dung Template nên không đổi digest.
+- `note` lưu ở cột mới `template_versions.change_note` (migration `0055`, NULL với version do seed/CLI), hiện ở `GET /admin/template-versions` (`note`). Không thuộc nội dung Template nên không đổi digest.
 - Audit `template_config.saved` (`resource_type=template`, `reason_code=template_version_<n>`).
 
 ## 3. Quản trị thành viên
@@ -79,7 +79,7 @@ Người (principal kind `user`) nằm ngoài nội dung Template: `member_profi
 
 ## 5. Chấp nhận
 
-- Integration (`tests/integration/test_template_config.py`): quyền (admin 200; manager/no-role 403; admin org khác chỉ thấy org mình); sửa agent/skill/corpus/effect/room/trigger/rule/AGENTS.md tạo version mới và đọc lại đúng; role và người (thêm, gỡ, người giám sát) cùng một version, grant mới hiệu lực ngay; chặn gỡ role còn người giữ, tự gỡ mình, người quản trị cuối; tập agent/tool bị khóa; lỗi validate 422 có đường dẫn; lệch version 409; idempotent replay; `no_changes`; `triggers` đồng bộ routine; `note` lưu và hiện trong lịch sử; audit. `test_migrations.py`: `0054` upgrade/downgrade.
+- Integration (`tests/integration/test_template_config.py`): quyền (admin 200; manager/no-role 403; admin org khác chỉ thấy org mình); sửa agent/skill/corpus/effect/room/trigger/rule/AGENTS.md tạo version mới và đọc lại đúng; role và người (thêm, gỡ, người giám sát) cùng một version, grant mới hiệu lực ngay; chặn gỡ role còn người giữ, tự gỡ mình, người quản trị cuối; tập agent/tool bị khóa; lỗi validate 422 có đường dẫn; lệch version 409; idempotent replay; `no_changes`; `triggers` đồng bộ routine; `note` lưu và hiện trong lịch sử; audit. `test_migrations.py`: `0055` upgrade/downgrade.
 - Integration (`tests/integration/test_member_admin.py`): thêm/sửa/gỡ người, grant mới có hiệu lực, các ràng buộc xóa, đổi `reports_to` agent, bật lại principal.
 - Route-coverage: 5 route mới có entry.
 - FE (Vitest): màn Cấu hình Template (bố cục 3 cột, thay đổi trước/sau, ghi chú bắt buộc, tích nhiều mục, ⓘ, thêm mục có lỗi chặn lưu, role + người một lần lưu, YAML, hủy, 409, 403), Danh bạ (thêm/sửa/gỡ), Sơ đồ (đổi người báo cáo).

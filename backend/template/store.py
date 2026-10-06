@@ -317,7 +317,7 @@ class TemplateStore:
     @classmethod
     def append_people_version(cls, conn: Connection, template: Template, profiles: tuple[MemberProfile, ...], *,
                               created_by: str, note: str | None = None) -> TemplatePin:
-        """Version mới khi admin đổi người hoặc nội dung Template kèm hồ sơ người (Spec 059).
+        """Version mới khi admin đổi người hoặc nội dung Template kèm hồ sơ người (Spec 060).
 
         `profiles` là hồ sơ đầy đủ của mọi member (người và agent) cho version mới, đã validate bằng `bind_people`;
         caller đã `lock_org`. Principal người được tạo/đồng bộ tên; principal agent giữ nguyên (không bật lại agent
@@ -341,7 +341,7 @@ class TemplateStore:
 
     @classmethod
     def sync_routines_for_version(cls, conn: Connection, template: Template, version: int) -> None:
-        """Đồng bộ routine từ `triggers` của version vừa ghi bằng người giám sát lưu trong DB (Spec 059 §2)."""
+        """Đồng bộ routine từ `triggers` của version vừa ghi bằng người giám sát lưu trong DB (Spec 060 §2)."""
         rows = conn.execute(select(member_profiles.c.principal_id, member_profiles.c.supervisor_principal_id).where(
             member_profiles.c.org_id == template.org_id, member_profiles.c.template_version == version)).all()
         agent_ids = {agent.member_id for agent in template.agents}

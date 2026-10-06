@@ -112,6 +112,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [expandedAgentIds, setExpandedAgentIds] = React.useState<Set<string>>(new Set());
   // Thẻ agent ghim đang mở danh sách hội thoại (hiện dưới lưới thẻ, mỗi lúc một thẻ).
   const [openPinnedId, setOpenPinnedId] = React.useState<string | null>(null);
+  // Kéo một agent trong danh sách lên vùng ghim để ghim (thay cho bấm nút ghim). `dropActive`: đang kéo ngang vùng thả.
+  const [draggingAgentId, setDraggingAgentId] = React.useState<string | null>(null);
+  const [dropActive, setDropActive] = React.useState(false);
+  // Kéo một thẻ đã ghim ra ngoài vùng ghim (thả ở đâu khác, kể cả xuống danh sách) thì bỏ ghim; thả lại trong vùng thì giữ.
+  const [draggingPinnedId, setDraggingPinnedId] = React.useState<string | null>(null);
+  const droppedInPinZone = React.useRef(false);
   // Hội thoại đang mở danh sách trao đổi giữa agent; hội thoại đang xem tự mở (trừ khi người dùng đã đóng).
   const [threadToggles, setThreadToggles] = React.useState<Record<string, boolean>>({});
   const threadsOpen = (id: string) => threadToggles[id] ?? id === activeConversationId;
@@ -125,16 +131,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const navItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: 'workspace', label: t('nav.workspace', 'Không gian làm việc'), icon: <MorphIcon icon={LayoutGrid} size={16} /> },
-    { id: 'tasks', label: t('nav.tasks', 'Nhiệm vụ'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
-    { id: 'agents', label: t('nav.agents', 'Tác tử'), icon: <MorphIcon icon={Bot} size={16} /> },
-    { id: 'members', label: t('nav.members', 'Thành viên'), icon: <MorphIcon icon={Users} size={16} /> },
-    ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin', 'Quản trị'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
-    // Spec 059: màn sửa Template riêng; cùng điều kiện hiện với Quản trị, server kiểm `role.manage` khi mở.
-    ...(showAdmin ? [{ id: 'template' as NavPage, label: t('nav.template', 'Cấu hình Template'), icon: <MorphIcon icon={FileCog} size={16} /> }] : []),
-    ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings', 'Cài đặt'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
+    { id: 'workspace', label: t('nav.workspace'), icon: <MorphIcon icon={LayoutGrid} size={16} /> },
+    { id: 'tasks', label: t('nav.tasks'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
+    { id: 'agents', label: t('nav.agents'), icon: <MorphIcon icon={Bot} size={16} /> },
+    { id: 'members', label: t('nav.members'), icon: <MorphIcon icon={Users} size={16} /> },
+    ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
+    // Spec 060: màn sửa Template riêng; cùng điều kiện hiện với Quản trị, server kiểm `role.manage` khi mở.
+    ...(showAdmin ? [{ id: 'template' as NavPage, label: t('nav.template'), icon: <MorphIcon icon={FileCog} size={16} /> }] : []),
+    ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
     // Telegram (Spec 027): self-service linking, mọi member đều thấy (403 được hiện lịch sự trong trang).
-    { id: 'telegram', label: t('nav.telegram', 'Telegram'), icon: <MorphIcon icon={Send} size={16} /> },
+    { id: 'telegram', label: t('nav.telegram'), icon: <MorphIcon icon={Send} size={16} /> },
   ];
   const agentIds = new Set(agents.map((agent) => agent.agent_id));
   const otherConversations = conversations.filter((c) => !agentIds.has(c.target_agent_id));
@@ -292,8 +298,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />
           )}
 
-          {isAgentsSectionOpen && pinnedRows.length > 0 && (
-            <div role="group" aria-label={t('nav.pinnedAgents')} className="mb-1 mt-1 grid grid-cols-3 gap-1">
+          {isAgentsSectionOpen && (pinnedRows.length > 0 || draggingAgentId || draggingPinnedId) && (
+            <div
+              role="group"
+              aria-label={t('nav.pinnedAgents')}
+              data-drop-active={dropActive || undefined}
+              onDragOver={(event) => {
+                if (!draggingAgentId && !draggingPinnedId) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                setDropActive(true);
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                if (draggingPinnedId) {
+                  droppedInPinZone.current = true;
+                  setDropActive(false);
+                  return;
+                }
+                const id = draggingAgentId;
+                setDraggingAgentId(null);
+                setDropActive(false);
+                if (id && !pinned.isPinned(id)) void pinned.togglePin(id);
+              }}
+              className={`mb-1 mt-1 grid grid-cols-3 gap-1 rounded-lg transition ${
+                draggingAgentId || draggingPinnedId ? 'p-1.5 outline-dashed outline-2 -outline-offset-2 outline-[var(--border)]' : ''} ${
+                dropActive ? 'bg-[var(--blue-soft)]/50 outline-[var(--blue)]' : ''} ${
+                draggingPinnedId && !dropActive ? 'outline-[var(--red)]' : ''}`}
+            >
+              {pinnedRows.length === 0 && (
+                // Ô thả cao (~96px) để kéo lên không dễ trượt khỏi vùng thả.
+                <p className="col-span-3 flex min-h-24 flex-col items-center justify-center gap-1.5 px-2 text-center text-xs text-[var(--muted-foreground)]">
+                  <MorphIcon icon={Pin} size={16} />
+                  {t('nav.dropToPin')}
+                </p>
+              )}
               {pinnedRows.map((row) => {
                 const open = openPinnedId === row.id;
                 const count = conversationsOf(row).length;
@@ -304,8 +346,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       aria-expanded={open}
                       title={row.id}
                       onClick={() => setOpenPinnedId(open ? null : row.id)}
+                      draggable
+                      onDragStart={(event) => {
+                        event.dataTransfer.setData('text/plain', row.id);
+                        event.dataTransfer.effectAllowed = 'move';
+                        droppedInPinZone.current = false;
+                        // Như kéo từ danh sách: không đổi DOM ngay trong dragstart (Chrome hủy thao tác kéo).
+                        const id = row.id;
+                        window.setTimeout(() => setDraggingPinnedId(id), 0);
+                      }}
+                      onDragEnd={() => {
+                        const keep = droppedInPinZone.current;
+                        droppedInPinZone.current = false;
+                        setDraggingPinnedId(null);
+                        setDropActive(false);
+                        if (keep) return;
+                        if (open) setOpenPinnedId(null);
+                        void pinned.togglePin(row.id);
+                      }}
                       className={`flex w-full flex-col items-center gap-1 rounded-lg px-1 pb-1.5 pt-2.5 transition hover:bg-[var(--secondary)] ${
-                        open ? 'bg-[var(--sidebar-accent)]' : ''}`}
+                        open ? 'bg-[var(--sidebar-accent)]' : ''} ${draggingPinnedId === row.id ? 'opacity-40' : ''}`}
                     >
                       {row.color && <SidebarMascot color={row.color} size="tile" />}
                       <span className="line-clamp-2 w-full text-center text-[11px] font-medium leading-tight text-[var(--foreground)]">
@@ -330,6 +390,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
                 );
               })}
+              {draggingPinnedId && (
+                <p className={`col-span-3 px-2 pb-1 text-center text-[11px] ${dropActive ? 'text-[var(--muted-foreground)]' : 'text-[var(--red)]'}`}>
+                  {dropActive ? t('nav.dragOutToUnpin') : t('nav.releaseToUnpin')}
+                </p>
+              )}
             </div>
           )}
           {isAgentsSectionOpen && openPinned && renderThreads(openPinned, conversationsOf(openPinned))}
@@ -350,6 +415,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   aria-expanded={isOpen}
                   onClick={() => toggleAgent(agent.id)}
                   title={agent.isAgent ? agent.id : undefined}
+                  draggable={agent.isAgent && !pinBlocked}
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData('text/plain', agent.id);
+                    event.dataTransfer.effectAllowed = 'move';
+                    // Hiện vùng thả sau dragstart: đổi DOM ngay trong dragstart thì Chrome hủy thao tác kéo
+                    // (khi chưa có ghim, vùng thả chưa tồn tại và phải chèn vào).
+                    const id = agent.id;
+                    window.setTimeout(() => setDraggingAgentId(id), 0);
+                  }}
+                  onDragEnd={() => { setDraggingAgentId(null); setDropActive(false); }}
                 >
                   <MorphIcon icon={isOpen ? ChevronDown : ChevronRight} size={12} />
                   {agent.color ? (

@@ -18,7 +18,7 @@ Module không chứa logic của kịch bản nào; phòng nào, role nào, agen
 import hashlib
 from typing import Any
 
-from sqlalchemy import Connection, insert, select, update
+from sqlalchemy import Connection, func, insert, select, update
 
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ResourceRef
@@ -234,11 +234,16 @@ class RoomServices:
             conversation_id = ensure_room_conversation(conn, context.org_id, room)
             return self._view(conn, context.org_id, room, members, conversation_id)
 
-    def share(self, verified_user_id: str, message_id: str) -> dict[str, Any]:
+    def share(self, verified_user_id: str, message_id: str, *, acknowledge_disclosure: bool = False) -> dict[str, Any]:
         """Requester chia sẻ câu trả lời đang "xem riêng" với cả phòng (Q10.4). Kiểm lại lúc chia sẻ: vẫn là thành viên
-        phòng, vẫn đọc được mọi nguồn của tin (có audit). Sau khi chia sẻ, mỗi người xem vẫn chỉ thấy nội dung khi đọc được
-        nguồn (`redact_unreadable_sources`). Tin đã ở `room` → trả lại như cũ (idempotent)."""
+        phòng, vẫn đọc được mọi nguồn của tin (có audit). Tin đã ở `room` → trả lại như cũ (idempotent).
+
+        Issue #109: có thành viên không đọc được nguồn của câu trả lời thì chia sẻ là một quyết định tiết lộ của requester —
+        phải xác nhận (`acknowledge_disclosure`, thiếu → `Conflict`); sau đó họ đọc được chữ của câu trả lời, không kèm
+        nguồn/báo cáo/file (`redact_unreadable_sources` theo `shared_by`). Ghi audit `message.share` kèm danh sách người
+        được đọc dù thiếu quyền nguồn."""
         from domain.canonical import proposal_content_digest
+        from persistence.audit import append_audit
         from persistence.schema import messages, runs, turn_requests
         from task_services.platform import Conflict, NotFound
 
@@ -264,18 +269,33 @@ class RoomServices:
             raise Conflict("chỉ tin trong phòng mới chia sẻ được")
         from domain.sources import evidence_refs
 
-        for source in evidence_refs(row.source_refs or []):  # nút báo cáo của agent con không phải nguồn
+        sources = evidence_refs(row.source_refs or [])  # nút báo cáo của agent con không phải nguồn
+        for source in sources:
             platform.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source["source_id"])
         digest = proposal_content_digest(action="message.share", recipient_ref=message_id,
                                          canonical_payload={"message_id": message_id, "visibility": "room"})
         platform.authorize(context, Action.CONVERSATION_WRITE, ResourceType.CONVERSATION, verified_user_id,
                            payload_digest=digest)
+        disclosed: list[str] = []
         if row.visibility != "room":
+            with self._engine.connect() as conn:
+                disclosed = unreadable_members(conn, org_id=context.org_id, conversation_id=row.conversation_id,
+                                               requester_id=verified_user_id,
+                                               source_ids=[source["source_id"] for source in sources])
+            if disclosed and not acknowledge_disclosure:
+                raise Conflict(f"{len(disclosed)} thành viên không đọc được nguồn của câu trả lời này; cần xác nhận "
+                               "chia sẻ (họ đọc được nội dung, không kèm nguồn)")
             # Chưa có event "tin đã đổi" trong contract SSE: thành viên khác thấy bản chia sẻ ở lần tải lại hội thoại.
             with self._engine.begin() as conn:
                 conn.execute(update(messages).where(messages.c.org_id == context.org_id,
-                                                    messages.c.message_id == message_id).values(visibility="room"))
-        return {"message_id": message_id, "conversation_id": row.conversation_id, "visibility": "room"}
+                                                    messages.c.message_id == message_id)
+                             .values(visibility="room", shared_by=verified_user_id, shared_at=func.now()))
+                append_audit(conn, org_id=context.org_id, actor_id=verified_user_id, event="message.share",
+                             resource_type="message", resource_id=message_id, decision="allow",
+                             reason_code=f"disclosed:{','.join(disclosed)}" if disclosed else None,
+                             payload_digest=digest)
+        return {"message_id": message_id, "conversation_id": row.conversation_id, "visibility": "room",
+                "disclosed_to": disclosed}
 
     @staticmethod
     def _view(conn: Connection, org_id: str, room: Room, members: list[str],

@@ -139,21 +139,22 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
     expect(screen.getByTestId('activity-title')).toHaveTextContent('Đang chờ Chuyên viên rà soát 1 trả lời');
   });
 
-  it('khối của đoạn đã kết thúc: câu tóm tắt việc đã làm, không nút hành động', () => {
+  it('khối của đoạn đã kết thúc: "Chi tiết công việc", câu tóm tắt việc đã làm ở tooltip, không nút hành động', () => {
     stubFetch(() => undefined);
     const { onToggle, unmount } = block(RUNS, { current: false });
-    // Mục C: nói việc đã làm (giao việc theo assignment của đoạn), không "đã làm đến đây".
-    expect(screen.getByTestId('activity-title')).toHaveTextContent('Đã giao 1 việc cho Phân tích mẫu');
-    expect(screen.queryByRole('button', { name: 'Mở phiếu duyệt' })).toBeNull();
+    // Dòng ngắn (user yêu cầu 06/10); câu "Đã giao …" (giao việc theo assignment của đoạn) ở tooltip.
+    expect(screen.getByTestId('activity-title')).toHaveTextContent(/^Chi tiết công việc$/);
+    expect(screen.getByTestId('activity-summary')).toHaveAttribute('title', 'Đã giao 1 việc cho Phân tích mẫu');
+    expect(screen.queryByRole('button', { name: 'Mở yêu cầu duyệt' })).toBeNull();
     fireEvent.click(screen.getByTestId('activity-summary'));
     expect(onToggle).toHaveBeenCalled();
     unmount();
     // Đoạn kết thúc bằng câu hỏi người: "… · hỏi bạn".
     block(RUNS, { current: false, endedAsking: MANAGER });
-    expect(screen.getByTestId('activity-title')).toHaveTextContent('Đã giao 1 việc cho Phân tích mẫu · hỏi bạn');
+    expect(screen.getByTestId('activity-summary')).toHaveAttribute('title', 'Đã giao 1 việc cho Phân tích mẫu · hỏi bạn');
   });
 
-  it('mục C: lượt xong nói việc đã làm bằng lời — giao việc, tra tài liệu, đọc dữ liệu, chạy phép tính · thời lượng', async () => {
+  it('mục C: lượt xong là "Chi tiết công việc"; tooltip nói việc đã làm bằng lời — giao việc, tra tài liệu, đọc dữ liệu, chạy phép tính · thời lượng', async () => {
     const own = [
       item({ step_id: 'run-1:delegation:a', run_id: 'run-1', kind: 'delegation', target_agent_ref: CHILD }),
       item({ step_id: 'run-1:tool:1', run_id: 'run-1', kind: 'tool_call', tool_id: 'retrieve_evidence' }),
@@ -167,8 +168,9 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
       ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: own }) : undefined));
     const done = { 'run-1': run({ status: 'succeeded' }) };
     block(done, { threads: [], span: { from: at(0), to: new Date(Date.UTC(2026, 9, 3, 8, 4, 15)).toISOString() } });
-    await waitFor(() => expect(screen.getByTestId('activity-title')).toHaveTextContent(
+    await waitFor(() => expect(screen.getByTestId('activity-summary')).toHaveAttribute('title',
       'Đã giao 1 việc cho Phân tích mẫu · tra 1 tài liệu · đọc dữ liệu 2 lần · chạy phép tính 1 lần · 4 phút'));
+    expect(screen.getByTestId('activity-title')).toHaveTextContent(/^Chi tiết công việc$/);
     expect(screen.getByTestId('activity-summary')).toHaveAttribute('data-tone', 'done');
     // Không bao giờ nói số bước hay giới hạn bước.
     expect(screen.getByTestId('activity-title')).not.toHaveTextContent(/bước/);

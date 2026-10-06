@@ -245,12 +245,26 @@ export interface paths {
      */
     get: operations["get_auth_config"];
   };
+  "/api/v1/auth/google/calendar-return": {
+    /**
+     * Finish Calendar Chain
+     * @description Công khai (MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập): về `next`
+     * (đường dẫn tương đối của web; khác → `/`) kèm `calendar=connected` (đã kết nối), `skipped` (hủy/từ chối ở Google —
+     * vẫn vào cAI) hoặc `error` (+ `reason`, ví dụ `account_mismatch` khi chọn tài khoản Google khác tài khoản đăng
+     * nhập) và `connector`. Không đọc/ghi dữ liệu.
+     */
+    get: operations["finish_calendar_chain"];
+  };
   "/api/v1/auth/google/callback": {
     /**
      * Finish Google Signin
      * @description Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên
      * cookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →
      * `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.
+     *
+     * Sửa 06/10/2026: đăng nhập thành công mà org đã bật tài khoản Google cá nhân và người này chưa kết nối (hoặc cần
+     * kết nối lại) → chuyển tới màn đồng ý Calendar của Google với cùng tài khoản (`login_hint`), quay về qua
+     * `/google/calendar-return`; không đủ điều kiện hoặc lỗi → về `next` như trước.
      */
     get: operations["finish_google_signin"];
   };
@@ -487,7 +501,8 @@ export interface paths {
     /**
      * Share Message
      * @description Requester chia sẻ câu trả lời đang "xem riêng" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia
-     * sẻ. Người không phải requester → 403 `message_not_requester`.
+     * sẻ. Người không phải requester → 403 `message_not_requester`. Có thành viên không đọc được nguồn: cần
+     * `acknowledge_disclosure = true` (thiếu → 409); họ đọc được chữ của câu trả lời, không kèm nguồn (issue #109, có audit).
      */
     post: operations["share_message"];
   };
@@ -3298,10 +3313,17 @@ export interface components {
       run_id?: string | null;
       /** Sequence */
       sequence: number;
+      /** Shared By */
+      shared_by?: string | null;
       /** Source Message Id */
       source_message_id?: string | null;
       /** Source Refs */
       source_refs: components["schemas"]["SourceRef"][];
+      /**
+       * Sources Withheld
+       * @default false
+       */
+      sources_withheld?: boolean;
       /** Text */
       text?: string | null;
       /** Thread Id */
@@ -3419,6 +3441,8 @@ export interface components {
     MessageShareReceipt: {
       /** Conversation Id */
       conversation_id: string;
+      /** Disclosed To */
+      disclosed_to?: string[];
       /** Message Id */
       message_id: string;
       /**
@@ -3644,6 +3668,8 @@ export interface components {
     };
     /** MyConnectorsView */
     MyConnectorsView: {
+      /** Expected Email */
+      expected_email?: string | null;
       /** Items */
       items: components["schemas"]["MyConnectorView"][];
       /** Subject */
@@ -4647,6 +4673,18 @@ export interface components {
     SetGoogleIdentityCommand: {
       /** Email */
       email: string;
+    };
+    /**
+     * ShareMessageCommand
+     * @description Chia sẻ câu trả lời "xem riêng" với cả phòng (issue #109). Có thành viên không đọc được nguồn của câu trả lời thì
+     * requester phải xác nhận (`acknowledge_disclosure = true`): họ sẽ đọc được chữ của câu trả lời, không kèm nguồn.
+     */
+    ShareMessageCommand: {
+      /**
+       * Acknowledge Disclosure
+       * @default false
+       */
+      acknowledge_disclosure?: boolean;
     };
     /**
      * SharePointLocator
@@ -7652,10 +7690,43 @@ export interface operations {
     };
   };
   /**
+   * Finish Calendar Chain
+   * @description Công khai (MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập): về `next`
+   * (đường dẫn tương đối của web; khác → `/`) kèm `calendar=connected` (đã kết nối), `skipped` (hủy/từ chối ở Google —
+   * vẫn vào cAI) hoặc `error` (+ `reason`, ví dụ `account_mismatch` khi chọn tài khoản Google khác tài khoản đăng
+   * nhập) và `connector`. Không đọc/ghi dữ liệu.
+   */
+  finish_calendar_chain: {
+    parameters: {
+      query?: {
+        next?: string | null;
+        oauth?: string | null;
+        reason?: string | null;
+        connector?: string | null;
+      };
+    };
+    responses: {
+      /** @description Chuyển trình duyệt (Location). */
+      302: {
+        content: never;
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  /**
    * Finish Google Signin
    * @description Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên
    * cookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →
    * `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.
+   *
+   * Sửa 06/10/2026: đăng nhập thành công mà org đã bật tài khoản Google cá nhân và người này chưa kết nối (hoặc cần
+   * kết nối lại) → chuyển tới màn đồng ý Calendar của Google với cùng tài khoản (`login_hint`), quay về qua
+   * `/google/calendar-return`; không đủ điều kiện hoặc lỗi → về `next` như trước.
    */
   finish_google_signin: {
     parameters: {
@@ -9522,7 +9593,8 @@ export interface operations {
   /**
    * Share Message
    * @description Requester chia sẻ câu trả lời đang "xem riêng" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia
-   * sẻ. Người không phải requester → 403 `message_not_requester`.
+   * sẻ. Người không phải requester → 403 `message_not_requester`. Có thành viên không đọc được nguồn: cần
+   * `acknowledge_disclosure = true` (thiếu → 409); họ đọc được chữ của câu trả lời, không kèm nguồn (issue #109, có audit).
    */
   share_message: {
     parameters: {
@@ -9532,6 +9604,11 @@ export interface operations {
       };
       path: {
         message_id: string;
+      };
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["ShareMessageCommand"] | null;
       };
     };
     responses: {

@@ -1,4 +1,4 @@
-"""Quản trị thành viên của org từ `/members` (Spec 059 §3): thêm, sửa, gỡ người và chỉnh tuyến báo cáo.
+"""Quản trị thành viên của org từ `/members` (Spec 060 §3): thêm, sửa, gỡ người và chỉnh tuyến báo cáo.
 
 - **Quyền:** `role.manage` trên `org:<org_id>` (tiền lệ Spec 057), qua `PlatformServices.authorize`; chỉ `local`/`test`/
   `demo`.

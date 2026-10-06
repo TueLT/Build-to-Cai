@@ -211,7 +211,7 @@ class AdminTemplateVersionView(ContractModel):
     created_by: str
     created_at: UtcDatetime
     current: bool
-    # Spec 059: lý do admin ghi khi lưu từ màn Template; None với version do seed/CLI hoặc editor khác.
+    # Spec 060: lý do admin ghi khi lưu từ màn Template; None với version do seed/CLI hoặc editor khác.
     note: str | None = None
 
 

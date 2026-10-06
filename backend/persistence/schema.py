@@ -136,7 +136,7 @@ template_versions = Table(
     Column("content", JSONB(), nullable=False),
     Column("digest", Text, nullable=False),
     Column("created_by", Text, nullable=False),
-    # Spec 059 (migration 0054): lý do admin nhập khi lưu từ màn Template; không thuộc nội dung nên không đổi digest.
+    # Spec 060 (migration 0055): lý do admin nhập khi lưu từ màn Template; không thuộc nội dung nên không đổi digest.
     Column("change_note", Text),
     _created(),
     CheckConstraint("version >= 1", name="version_positive"),
@@ -290,6 +290,10 @@ messages.append_column(Column("addressed_to", JSONB(), nullable=False, server_de
 MESSAGE_VISIBILITIES = ("room", "private")
 messages.append_column(Column("visibility", Text, nullable=False, server_default=text("'room'")))
 messages.append_constraint(CheckConstraint(_in("visibility", MESSAGE_VISIBILITIES), name="visibility"))
+# Issue #109: người hỏi đã chia sẻ câu trả lời "xem riêng" cho cả phòng sau khi xác nhận có thành viên không đọc được nguồn.
+# Có `shared_by` thì người xem thiếu quyền nguồn vẫn đọc chữ của câu trả lời (nguồn, báo cáo, file vẫn ẩn theo quyền từng người).
+messages.append_column(Column("shared_by", Text))
+messages.append_column(Column("shared_at", TIMESTAMP(timezone=True)))
 
 # Intake dedupe (Spec 003 §2): cùng key + payload trả kết quả cũ, khác payload là conflict.
 idempotency_keys = Table(

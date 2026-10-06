@@ -49,7 +49,7 @@ function yamlText(id: string, docs: Docs): string {
 type Load = { state: 'loading' } | { state: 'forbidden' } | { state: 'error'; error: ApiError } | { state: 'ready'; view: TemplateConfigView };
 
 /**
- * Màn Cấu hình Template (Spec 059): một mục riêng ở thanh bên trái, giao diện theo file mock `index.html` — cột trái là các
+ * Màn Cấu hình Template (Spec 060): một mục riêng ở thanh bên trái, giao diện theo file mock `index.html` — cột trái là các
  * file của Template theo nhóm, giữa là biểu mẫu (hoặc YAML), phải là thay đổi chưa lưu, ghi chú bắt buộc, nút lưu và lịch sử.
  * Mỗi lần lưu tạo một Template version mới; chỉ người có `role.manage` mở được (server trả 403 cho người khác).
  */

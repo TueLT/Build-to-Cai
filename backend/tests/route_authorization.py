@@ -46,6 +46,11 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/auth/google/callback"): "Google chuyển trình duyệt về; danh tính chỉ có sau khi xác minh ID token.",
     ("POST", "/api/v1/auth/logout"): ("Chỉ thu hồi phiên của cookie chính request gửi; có phiên hợp lệ → authorize "
                                       "identity.link trên chính mình (owner rule S2, có audit); không có → chỉ xóa cookie."),
+    # Spec 057 (sửa 06/10/2026): MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập.
+    # Bước bắt đầu đã authorize identity.link trên chính người đăng nhập (trong callback); route này chỉ đổi tham số
+    # kết quả thành `calendar=…` và chuyển về đường dẫn tương đối của web.
+    ("GET", "/api/v1/auth/google/calendar-return"): ("Chỉ chuyển trình duyệt về `next` (đường dẫn tương đối) kèm "
+                                                     "calendar=connected|skipped|error; không đọc/ghi dữ liệu."),
 }
 
 # Mã mong đợi khi gọi route công khai không tham số trong môi trường test (mặc định 200). Đăng nhập Google chưa cấu hình
@@ -53,6 +58,7 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
 PUBLIC_STATUS: dict[tuple[str, str], int] = {
     ("GET", "/api/v1/auth/google/start"): 404,
     ("GET", "/api/v1/auth/google/callback"): 404,
+    ("GET", "/api/v1/auth/google/calendar-return"): 302,
 }
 
 _CONFIGURATION = {
@@ -233,7 +239,7 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/roles/{{role_id}}", {"title": "Role sửa", "expected_template_version": 1}),
     ("DELETE", f"{V1}/admin/roles/{{role_id}}"): Expectation(
         403, f"{V1}/admin/roles/{{role_id}}", params={"expected_template_version": 1}),
-    # --- Cấu hình Template + quản trị thành viên (Spec 059): đọc và ghi cần role.manage trên org; demo only ---
+    # --- Cấu hình Template + quản trị thành viên (Spec 060): đọc và ghi cần role.manage trên org; demo only ---
     ("GET", f"{V1}/admin/template-config"): Expectation(403, f"{V1}/admin/template-config"),
     ("PUT", f"{V1}/admin/template-config"): Expectation(
         403, f"{V1}/admin/template-config", {"expected_template_version": 1, "name": "Template sửa"}),

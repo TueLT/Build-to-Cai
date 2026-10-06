@@ -6,7 +6,7 @@ import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { MorphIcon } from '../common/MorphIcon';
 import { TabPanel } from '../common/TabPanel';
 import { X, Settings, MessageSquare } from 'lucide';
-import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from './apiLabels';
+import { taskStatusLabel, TASK_STATUS_TONE } from './apiLabels';
 import { RefAvatar, RefName, useRefDisplay } from './identityDisplay';
 import { RoutinePanel } from './RoutinePanel';
 import { TaskEvidenceSection } from './TaskDetailPanel';
@@ -74,7 +74,7 @@ function TaskInspector({ task, devUser, loading, error, onReload, onChanged, onO
         tooltip={task.task_id}
         onClose={onClose}
         actions={task.conversation_id && (
-          <button type="button" className="icon-button flex-none" title="Mở hội thoại gốc của task này" aria-label="Mở hội thoại gốc"
+          <button type="button" className="icon-button flex-none" title={t('inspector.openSourceConversationHint')} aria-label={t('inspector.openSourceConversation')}
             onClick={() => onOpenConversation(task.conversation_id!)}>
             <MorphIcon icon={MessageSquare} size={16} />
           </button>
@@ -84,11 +84,11 @@ function TaskInspector({ task, devUser, loading, error, onReload, onChanged, onO
         <div className="space-y-2">
           <h2 className="text-base font-semibold leading-snug">{task.objective}</h2>
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className={`status ${TASK_STATUS_TONE[task.status]}`}><span className="dot" /><span>{TASK_STATUS_LABEL[task.status]}</span></span>
+            <span className={`status ${TASK_STATUS_TONE[task.status]}`}><span className="dot" /><span>{taskStatusLabel(task.status)}</span></span>
             <AssigneeKindBadge kind={task.assignee_kind} />
           </div>
         </div>
-        {loading && <ApiLoading label="Đang đọc chi tiết task…" />}
+        {loading && <ApiLoading label={t('inspector.loadingTask')} />}
         {error && <ApiErrorBanner error={error} onRetry={onReload} />}
 
         {task.human_result && <HumanResult result={task.human_result} />}
@@ -113,9 +113,9 @@ function TaskInspector({ task, devUser, loading, error, onReload, onChanged, onO
           <TaskEvidenceSection taskId={task.task_id} devUser={devUser} />
         </div>
 
-        <Disclosure label="Chi tiết kỹ thuật">
+        <Disclosure label={t('inspector.technical')}>
           <dl className="grid grid-cols-[64px,1fr] items-start gap-x-3 gap-y-2 text-xs">
-            <dt className="text-[var(--muted-foreground)]">Mã task</dt>
+            <dt className="text-[var(--muted-foreground)]">{t('inspector.taskId')}</dt>
             <dd className="flex min-w-0 items-start gap-2">
               <span className="mono min-w-0 break-all">{task.task_id}</span>
               <CopyButton value={task.task_id} />
@@ -124,7 +124,7 @@ function TaskInspector({ task, devUser, loading, error, onReload, onChanged, onO
             <dd className="mono">v{task.version}</dd>
             {task.result_ref && (
               <>
-                <dt className="text-[var(--muted-foreground)]">Kết quả</dt>
+                <dt className="text-[var(--muted-foreground)]">{t('inspector.result')}</dt>
                 <dd className="mono break-all">{task.result_ref}</dd>
               </>
             )}
@@ -139,6 +139,7 @@ function TaskInspector({ task, devUser, loading, error, onReload, onChanged, onO
 
 /** Sao chép mã (task id…) để gửi người hỗ trợ tra log; clipboard bị chặn thì vẫn bôi đen chọn được ở cạnh. */
 function CopyButton({ value }: { value: string }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const copy = () => {
     void navigator.clipboard?.writeText(value).then(() => {
@@ -148,7 +149,7 @@ function CopyButton({ value }: { value: string }) {
   };
   return (
     <button type="button" onClick={copy} className="flex-none text-[11px] font-medium text-[var(--blue)] hover:underline">
-      {copied ? 'Đã sao chép' : 'Sao chép'}
+      {copied ? t('inspector.copied') : t('inspector.copy')}
     </button>
   );
 }
@@ -168,7 +169,7 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
   const view = member.data?.member_id === memberId ? member.data : null;
   const memberTasks = allTasks.filter((task) => task.assignee_ref === memberId);
   const display = refDisplay(memberId);
-  // Spec 059: admin (có role.manage) sửa người/agent ngay trong hồ sơ; lưu thành Template version mới như màn Thành viên.
+  // Spec 060: admin (có role.manage) sửa người/agent ngay trong hồ sơ; lưu thành Template version mới như màn Thành viên.
   const admin = useMemberAdmin(devUser);
   const directory = useDirectory();
   const [editing, setEditing] = useState(false);
@@ -279,7 +280,7 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
             <button key={task.task_id} type="button" title={task.task_id} onClick={() => onSelectTask(task)} className="inspect-task text-left">
               <div className="flex items-start justify-between gap-2">
                 <strong className="min-w-0 text-xs">{task.objective}</strong>
-                <span className={`status flex-none ${TASK_STATUS_TONE[task.status]}`}><span className="dot" /><span>{TASK_STATUS_LABEL[task.status]}</span></span>
+                <span className={`status flex-none ${TASK_STATUS_TONE[task.status]}`}><span className="dot" /><span>{taskStatusLabel(task.status)}</span></span>
               </div>
             </button>
           )) : (

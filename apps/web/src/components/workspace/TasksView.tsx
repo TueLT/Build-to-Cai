@@ -6,9 +6,10 @@ import { Dropdown, DropdownOption } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { Search, Plus, Inbox, Bot, User, LayoutList, Columns } from 'lucide';
 import {
+  TASK_STATUSES,
   STATUS_TONE_BADGE_CLASS,
   STATUS_TONE_COLOR_VAR,
-  TASK_STATUS_LABEL,
+  taskStatusLabel,
   TASK_STATUS_TONE,
 } from './apiLabels';
 import { RefName } from './identityDisplay';
@@ -17,12 +18,8 @@ export type TaskScope = 'mine' | 'requested' | 'all';
 type KindFilter = 'all' | TaskView['assignee_kind'];
 type ViewMode = 'list' | 'board';
 
-const BOARD_COLUMNS: { id: TaskStatus; label: string }[] = [
-  { id: 'open', label: TASK_STATUS_LABEL.open },
-  { id: 'in_progress', label: TASK_STATUS_LABEL.in_progress },
-  { id: 'waiting', label: TASK_STATUS_LABEL.waiting },
-  { id: 'completed', label: TASK_STATUS_LABEL.completed },
-  { id: 'failed', label: TASK_STATUS_LABEL.failed },
+const BOARD_COLUMNS: { id: TaskStatus }[] = [
+  { id: 'open' }, { id: 'in_progress' }, { id: 'waiting' }, { id: 'completed' }, { id: 'failed' },
 ];
 
 interface TasksViewProps {
@@ -106,7 +103,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   const statusOptions: DropdownOption<'all' | TaskStatus>[] = [
     { value: 'all', label: t('tasks.allStatuses') },
-    ...(Object.keys(TASK_STATUS_LABEL) as TaskStatus[]).map((status) => ({ value: status, label: TASK_STATUS_LABEL[status] })),
+    ...TASK_STATUSES.map((status) => ({ value: status, label: taskStatusLabel(status) })),
   ];
   const kindOptions: DropdownOption<KindFilter>[] = [
     { value: 'all', label: t('common.all') },
@@ -235,7 +232,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       <td className="py-2.5 px-3 text-[11px] text-[var(--foreground)] max-w-[180px]"><RefName refId={task.assignee_ref} /></td>
                       <td className="py-2.5 px-3"><AssigneeKindBadge kind={task.assignee_kind} /></td>
                       <td className="py-2.5 pl-3 pr-4">
-                        <span className={`badge ${STATUS_TONE_BADGE_CLASS[tone]}`}>{TASK_STATUS_LABEL[task.status]}</span>
+                        <span className={`badge ${STATUS_TONE_BADGE_CLASS[tone]}`}>{taskStatusLabel(task.status)}</span>
                       </td>
                     </tr>
                   );
@@ -262,7 +259,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 className="flex-none w-[260px] flex flex-col max-h-[calc(100vh-320px)] min-h-[220px]"
               >
                 <div className="px-1 pb-3 flex-none">
-                  <span className="text-[11px] font-bold text-[var(--foreground)] uppercase tracking-wide">{column.label}</span>
+                  <span className="text-[11px] font-bold text-[var(--foreground)] uppercase tracking-wide">{taskStatusLabel(column.id)}</span>
                 </div>
 
                 <div className="flex-1 overflow-y-auto space-y-2.5 px-0.5">

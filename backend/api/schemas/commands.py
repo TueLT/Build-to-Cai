@@ -32,6 +32,13 @@ class PostMessageCommand(CommandModel):
     follow_up_assignment_id: OpaqueId | None = None
 
 
+class ShareMessageCommand(CommandModel):
+    """Chia sẻ câu trả lời "xem riêng" với cả phòng (issue #109). Có thành viên không đọc được nguồn của câu trả lời thì
+    requester phải xác nhận (`acknowledge_disclosure = true`): họ sẽ đọc được chữ của câu trả lời, không kèm nguồn."""
+
+    acknowledge_disclosure: bool = False
+
+
 class CancelRequestCommand(CommandModel):
     expected_version: Version
 

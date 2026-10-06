@@ -6942,6 +6942,18 @@
             "title": "Sequence",
             "type": "integer"
           },
+          "shared_by": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared By"
+          },
           "source_message_id": {
             "anyOf": [
               {
@@ -6960,6 +6972,11 @@
             },
             "title": "Source Refs",
             "type": "array"
+          },
+          "sources_withheld": {
+            "default": false,
+            "title": "Sources Withheld",
+            "type": "boolean"
           },
           "text": {
             "anyOf": [
@@ -7239,6 +7256,14 @@
             "minLength": 1,
             "title": "Conversation Id",
             "type": "string"
+          },
+          "disclosed_to": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Disclosed To",
+            "type": "array"
           },
           "message_id": {
             "minLength": 1,
@@ -7866,6 +7891,17 @@
       "MyConnectorsView": {
         "additionalProperties": false,
         "properties": {
+          "expected_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Email"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/MyConnectorView"
@@ -10625,6 +10661,19 @@
           "email"
         ],
         "title": "SetGoogleIdentityCommand",
+        "type": "object"
+      },
+      "ShareMessageCommand": {
+        "additionalProperties": false,
+        "description": "Chia sẻ câu trả lời \"xem riêng\" với cả phòng (issue #109). Có thành viên không đọc được nguồn của câu trả lời thì\nrequester phải xác nhận (`acknowledge_disclosure = true`): họ sẽ đọc được chữ của câu trả lời, không kèm nguồn.",
+        "properties": {
+          "acknowledge_disclosure": {
+            "default": false,
+            "title": "Acknowledge Disclosure",
+            "type": "boolean"
+          }
+        },
+        "title": "ShareMessageCommand",
         "type": "object"
       },
       "SharePointLocator": {
@@ -17592,9 +17641,104 @@
         ]
       }
     },
+    "/api/v1/auth/google/calendar-return": {
+      "get": {
+        "description": "Công khai (MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập): về `next`\n(đường dẫn tương đối của web; khác → `/`) kèm `calendar=connected` (đã kết nối), `skipped` (hủy/từ chối ở Google —\nvẫn vào cAI) hoặc `error` (+ `reason`, ví dụ `account_mismatch` khi chọn tài khoản Google khác tài khoản đăng\nnhập) và `connector`. Không đọc/ghi dữ liệu.",
+        "operationId": "finish_calendar_chain",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "next",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next"
+            }
+          },
+          {
+            "in": "query",
+            "name": "oauth",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Oauth"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            }
+          },
+          {
+            "in": "query",
+            "name": "connector",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 63,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Connector"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Chuyển trình duyệt (Location)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish Calendar Chain",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/google/callback": {
       "get": {
-        "description": "Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên\ncookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →\n`google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.",
+        "description": "Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên\ncookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →\n`google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.\n\nSửa 06/10/2026: đăng nhập thành công mà org đã bật tài khoản Google cá nhân và người này chưa kết nối (hoặc cần\nkết nối lại) → chuyển tới màn đồng ý Calendar của Google với cùng tài khoản (`login_hint`), quay về qua\n`/google/calendar-return`; không đủ điều kiện hoặc lỗi → về `next` như trước.",
         "operationId": "finish_google_signin",
         "parameters": [
           {
@@ -21398,7 +21542,7 @@
     },
     "/api/v1/messages/{message_id}/share": {
       "post": {
-        "description": "Requester chia sẻ câu trả lời đang \"xem riêng\" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia\nsẻ. Người không phải requester → 403 `message_not_requester`.",
+        "description": "Requester chia sẻ câu trả lời đang \"xem riêng\" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia\nsẻ. Người không phải requester → 403 `message_not_requester`. Có thành viên không đọc được nguồn: cần\n`acknowledge_disclosure = true` (thiếu → 409); họ đọc được chữ của câu trả lời, không kèm nguồn (issue #109, có audit).",
         "operationId": "share_message",
         "parameters": [
           {
@@ -21438,6 +21582,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ShareMessageCommand"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
