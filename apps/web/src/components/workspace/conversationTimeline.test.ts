@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentThreadSummary, Message, RequestView, RunView } from '../../api/client';
 import { buildConversationTimeline, isPlanMessage, type TimelineEntry } from './conversationTimeline';
-import { groupRows, type RowItem } from './messageRows';
+import { groupRows, localDay, type RowItem } from './messageRows';
 
 /** Spec 054 §3c: dòng thời gian theo thứ tự xảy ra. Dữ liệu tổng hợp. */
 const USER = 'user-sample-manager';
@@ -220,5 +220,13 @@ describe('groupRows — hàng tin kiểu Slack', () => {
     expect(shape(rows)).toEqual(['day', `${USER}[m1]`, 'day', 'unread', 'agent[m2]', `${USER}[m3]`, 'agent[m4]']);
     // Chưa từng mở (không biết đã đọc tới đâu): không có vạch "Tin mới".
     expect(shape(groupRows([item('m1', 'agent', at(0), 1)], { unreadAfter: null }))).toEqual(['day', 'agent[m1]']);
+  });
+
+  it('hội thoại bắt đầu hôm nay: không vạch ngày ở đầu; bắt đầu hôm trước thì vạch hôm trước và hôm nay đều hiện', () => {
+    const today = localDay('2026-10-03T08:00:00Z');
+    const sameDay = [item('m1', USER, '2026-10-03T08:00:00Z'), item('m2', 'agent', '2026-10-03T08:01:00Z')];
+    expect(shape(groupRows(sameDay, { today }))).toEqual([`${USER}[m1]`, 'agent[m2]']);
+    const twoDays = [item('m1', USER, '2026-10-02T08:00:00Z'), item('m2', 'agent', '2026-10-03T08:01:00Z')];
+    expect(shape(groupRows(twoDays, { today }))).toEqual(['day', `${USER}[m1]`, 'day', 'agent[m2]']);
   });
 });

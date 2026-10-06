@@ -1,8 +1,9 @@
 /**
  * Hàng tin kiểu Slack (wireframe phòng đã duyệt 04/10): mọi mục của luồng chính căn trái theo người nói — avatar · tên ·
  * giờ ở đầu hàng, nội dung bên dưới. Các mục liền nhau của cùng một người trong vòng 5 phút gộp dưới một đầu hàng (mục
- * sau chỉ hiện giờ ở lề trái khi rê chuột). Đổi ngày chèn vạch "Hôm nay · 29/09"; vạch "Tin mới" đứng trước mục chưa đọc
- * đầu tiên của người khác.
+ * sau chỉ hiện giờ ở lề trái khi rê chuột). Đổi ngày chèn vạch "Hôm nay · 29/09" — trừ vạch đầu tiên khi hội thoại bắt
+ * đầu hôm nay (user yêu cầu 06/10: chat trong ngày không cần vạch; sang ngày sau mới hiện). Vạch "Tin mới" đứng trước mục
+ * chưa đọc đầu tiên của người khác.
  *
  * Thuần, không phụ thuộc React: `ConversationView` dựng danh sách mục (tin, dòng lượt, thẻ việc, tin đang gửi…) rồi gom.
  */
@@ -38,11 +39,13 @@ export function localDay(time: string): string {
 
 /**
  * Gom mục thành hàng. `unreadAfter`: sequence đã đọc tới (tin của người khác có sequence lớn hơn là "Tin mới"); không có
- * thì không chèn vạch. `viewer`: tin của chính mình không tính là chưa đọc.
+ * thì không chèn vạch. `viewer`: tin của chính mình không tính là chưa đọc. `today` (`localDay` của bây giờ): vạch ngày
+ * đầu tiên rơi vào hôm nay thì bỏ.
  */
-export function groupRows<T>(items: RowItem<T>[], { unreadAfter, viewer, windowMs = GROUP_WINDOW_MS }: {
+export function groupRows<T>(items: RowItem<T>[], { unreadAfter, viewer, today, windowMs = GROUP_WINDOW_MS }: {
   unreadAfter?: number | null;
   viewer?: string;
+  today?: string;
   windowMs?: number;
 } = {}): StreamRow<T>[] {
   const rows: StreamRow<T>[] = [];
@@ -55,7 +58,7 @@ export function groupRows<T>(items: RowItem<T>[], { unreadAfter, viewer, windowM
     if (!Number.isNaN(at)) {
       const itemDay = localDay(item.time!);
       if (itemDay !== day) {
-        rows.push({ kind: 'day', key: `day-${itemDay}-${item.key}`, time: item.time! });
+        if (day !== null || itemDay !== today) rows.push({ kind: 'day', key: `day-${itemDay}-${item.key}`, time: item.time! });
         day = itemDay;
         group = null;
       }

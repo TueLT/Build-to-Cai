@@ -58,10 +58,10 @@ describe('Spec 055 §4: Điều hướng và Dừng', () => {
     const onSteerRun = vi.fn();
     const onStopRun = vi.fn();
     view({ ...TREE, onSteerRun, onStopRun });
-    // Wireframe 04/10: Điều hướng/Dừng của lượt agent gốc nằm ngay trên dòng lượt; danh sách cạnh khung soạn chỉ còn việc
-    // không có chỗ nào khác (run con chưa có thẻ việc).
+    // User bỏ 06/10: dòng lượt agent gốc không còn Điều hướng/Dừng (dừng bằng Tạm dừng ở khung soạn); danh sách cạnh
+    // khung soạn chỉ còn việc không có chỗ nào khác (run con chưa có thẻ việc).
     const turn = screen.getByRole('region', { name: 'Hoạt động của Điều phối mẫu' });
-    expect(within(turn).getAllByTestId('task-controls').map((item) => item.dataset.runId)).toEqual(['run-1']);
+    expect(within(turn).queryByTestId('task-controls')).toBeNull();
     const region = screen.getByRole('region', { name: 'Việc đang chạy của bạn' });
     expect(within(region).getAllByTestId('task-controls').map((item) => item.dataset.runId)).toEqual(['run-2']);
 
@@ -163,6 +163,26 @@ describe('Spec 055 §4: hàng đợi theo requester, @agent, Áp dụng', () => 
     fireEvent.change(composer, { target: { value: 'tin thường' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gửi' }));
     expect(onSendMessage).toHaveBeenLastCalledWith('tin thường');
+  });
+
+  it('dán "@<tên agent>" không qua danh sách vẫn gửi kèm mentions; tên dài nhất thắng, "@" dính chữ thì không tính', () => {
+    const onSendMessage = vi.fn();
+    const PRO = 'stock-analyst-pro';
+    view({ onSendMessage, agentOptions: [...AGENTS, { agent_id: PRO, name: 'Phân tích mẫu nâng cao', description: '' }] });
+    const composer = screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' });
+    const send = (text: string) => {
+      fireEvent.change(composer, { target: { value: text } });
+      fireEvent.click(screen.getByRole('button', { name: 'Gửi' }));
+    };
+
+    send('@Phân tích mẫu sáng nay nhiều xe nằm, xem cho tôi');
+    expect(onSendMessage).toHaveBeenLastCalledWith('@Phân tích mẫu sáng nay nhiều xe nằm, xem cho tôi', [`agent:${ANALYST}`]);
+    send('@Phân tích mẫu nâng cao xem kho');
+    expect(onSendMessage).toHaveBeenLastCalledWith('@Phân tích mẫu nâng cao xem kho', [`agent:${PRO}`]);
+    send('@Điều phối mẫu, @Phân tích mẫu: chia việc');
+    expect(onSendMessage).toHaveBeenLastCalledWith('@Điều phối mẫu, @Phân tích mẫu: chia việc', [`agent:${LEAD}`, `agent:${ANALYST}`]);
+    send('gửi a@Phân tích mẫu hoặc @Phân tích mẫux');
+    expect(onSendMessage).toHaveBeenLastCalledWith('gửi a@Phân tích mẫu hoặc @Phân tích mẫux');
   });
 
   it('tin của người khác nhắc agent đang làm việc cho viewer → Áp dụng gửi chỉ dẫn kèm tin gốc', () => {
