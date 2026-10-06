@@ -53,6 +53,8 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/template-versions/diff"),
     # Tab Role config (Spec 056): đọc cần admin.view; ghi cần role.manage.
     ("get", "/api/v1/admin/roles"),
+    # Cấu hình Template (Spec 059): đọc cần role.manage.
+    ("get", "/api/v1/admin/template-config"),
     # Yêu cầu sửa Template (Spec 058): danh sách cần admin.view hoặc template.propose.
     ("get", "/api/v1/template-changes"),
     ("get", "/api/v1/connectors/my"),
@@ -209,6 +211,15 @@ MUTATIONS = [
      {"title": "Role sửa", "responsibilities": "", "reports_to": None, "permissions": [],
       "expected_template_version": 1}),
     ("delete", "/api/v1/admin/roles/{role_id}", "/api/v1/admin/roles/role-moi?expected_template_version=1", None),
+    # Cấu hình Template + quản trị thành viên (Spec 059): mỗi lần lưu ghi Template version mới.
+    ("put", "/api/v1/admin/template-config", "/api/v1/admin/template-config",
+     {"expected_template_version": 1, "name": "Template sửa"}),
+    ("post", "/api/v1/admin/members", "/api/v1/admin/members",
+     {"member_id": "user-moi", "display_name": "Người mới", "expected_template_version": 1}),
+    ("put", "/api/v1/admin/members/{member_id}", "/api/v1/admin/members/user-moi",
+     {"display_name": "Tên sửa", "expected_template_version": 1}),
+    ("delete", "/api/v1/admin/members/{member_id}", "/api/v1/admin/members/user-moi?expected_template_version=1", None),
+    ("delete", "/api/v1/admin/template-config/agents/{agent_id}", "/api/v1/admin/template-config/agents/policy-reader?expected_template_version=1", None),
     # Yêu cầu sửa Template (Spec 058): gửi yêu cầu cho admin duyệt.
     ("post", "/api/v1/template-changes", "/api/v1/template-changes",
      {"operation": "role.update", "target": "reviewer", "body": {"title": "Role sửa", "expected_template_version": 1}}),
@@ -278,6 +289,12 @@ IMPLEMENTED = {
     ("post", "/api/v1/admin/roles"),
     ("put", "/api/v1/admin/roles/{role_id}"),
     ("delete", "/api/v1/admin/roles/{role_id}"),
+    ("get", "/api/v1/admin/template-config"),
+    ("put", "/api/v1/admin/template-config"),
+    ("delete", "/api/v1/admin/template-config/agents/{agent_id}"),
+    ("post", "/api/v1/admin/members"),
+    ("put", "/api/v1/admin/members/{member_id}"),
+    ("delete", "/api/v1/admin/members/{member_id}"),
     ("get", "/api/v1/template-changes"),
     ("post", "/api/v1/template-changes"),
     # Spec 009 phase E.

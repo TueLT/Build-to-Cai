@@ -341,11 +341,12 @@ class AdminServices:
         context = self._admin(verified_user_id)
         v = template_versions.c
         current = self._current_version(context.org_id)
-        query = select(v.version, v.template_id, v.digest, v.created_by, v.created_at).where(v.org_id == context.org_id)
+        query = select(v.version, v.template_id, v.digest, v.created_by, v.created_at, v.change_note).where(
+            v.org_id == context.org_id)
         return self._page(query, v.version, f"admin-template-versions:{context.org_id}", cursor, limit,
                           lambda row: {"version": row.version, "template_id": row.template_id, "digest": row.digest,
                                        "created_by": row.created_by, "created_at": row.created_at,
-                                       "current": row.version == current})
+                                       "current": row.version == current, "note": row.change_note})
 
     def template_diff(self, verified_user_id: str, *, from_version: int, to_version: int) -> dict[str, Any]:
         context = self._admin(verified_user_id)

@@ -584,7 +584,7 @@ interface RoleDraft {
 }
 
 /** Action khai được theo role, kèm tiền tố resource hợp lệ (ảnh của `template.validate`; server vẫn kiểm lại). */
-const ROLE_ACTIONS: Record<string, string[]> = {
+export const ROLE_ACTIONS: Record<string, string[]> = {
   'agent.execute': ['agent'], 'agent.read': ['agent'], 'agent.configure': ['agent'],
   'task.read': ['agent'], 'memory.read': ['agent'], 'memory.write': ['agent'],
   'task.create': ['role'], 'notification.create': ['role'],

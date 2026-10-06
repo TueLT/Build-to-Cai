@@ -458,3 +458,17 @@ def test_0053_google_sign_in_upgrade_and_downgrade(engine, alembic_config):
         with engine.begin() as conn:
             conn.execute(text("INSERT INTO google_identities (org_id, principal_id, email, updated_by)"
                               " VALUES ('org-0053', 'u-0053', 'An@Example.test', 'admin')"))
+
+
+def test_0054_template_version_note_upgrade_and_downgrade(engine, alembic_config):
+    """0054 (Spec 059): `template_versions.change_note` nullable, tối đa 500 ký tự; downgrade bỏ cột."""
+    query = text("SELECT count(*) FROM information_schema.columns WHERE table_name = 'template_versions'"
+                 " AND column_name = 'change_note'")
+    command.downgrade(alembic_config, "0053")
+    try:
+        with engine.connect() as conn:
+            assert conn.execute(query).scalar_one() == 0
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert conn.execute(query).scalar_one() == 1

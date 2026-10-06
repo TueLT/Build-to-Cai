@@ -852,6 +852,30 @@ export const deleteAdminRole = (roleId: string, expectedTemplateVersion: number,
     ...options, method: 'DELETE', query: { expected_template_version: expectedTemplateVersion },
   });
 
+// --- Cấu hình Template + quản trị thành viên (Spec 059): đọc và ghi cần role.manage, mỗi lưu = Template version mới ---
+
+export type TemplateConfigView = Schemas['TemplateConfigView'];
+export type SaveTemplateConfigCommand = Schemas['SaveTemplateConfigCommand'];
+export type TemplateConfigReceipt = Schemas['TemplateConfigReceipt'];
+export type CreateMemberCommand = Schemas['CreateMemberCommand'];
+export type UpdateMemberCommand = Schemas['UpdateMemberCommand'];
+export type MemberWriteReceipt = Schemas['MemberWriteReceipt'];
+
+/** Nội dung Template hiện hành (agents, skills, corpora, ...) + lựa chọn dropdown; 403 khi thiếu `role.manage`. */
+/** `version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới). */
+export const getTemplateConfig = ({ version, ...options }: CallOptions & { version?: number }) =>
+  request<TemplateConfigView>('/admin/template-config', { ...options, query: version ? { version } : undefined });
+export const saveTemplateConfig = (body: SaveTemplateConfigCommand, options: CallOptions) =>
+  request<TemplateConfigReceipt>('/admin/template-config', { ...options, method: 'PUT', body });
+export const createAdminMember = (body: CreateMemberCommand, options: CallOptions) =>
+  request<MemberWriteReceipt>('/admin/members', { ...options, method: 'POST', body });
+export const updateAdminMember = (memberId: string, body: UpdateMemberCommand, options: CallOptions) =>
+  request<MemberWriteReceipt>(`/admin/members/${encodeURIComponent(memberId)}`, { ...options, method: 'PUT', body });
+export const deleteAdminMember = (memberId: string, expectedTemplateVersion: number, options: CallOptions) =>
+  request<MemberWriteReceipt>(`/admin/members/${encodeURIComponent(memberId)}`, {
+    ...options, method: 'DELETE', query: { expected_template_version: expectedTemplateVersion },
+  });
+
 // --- Yêu cầu sửa Template (Spec 058): người không có quyền ghi gửi yêu cầu; admin duyệt qua route decision chung ---
 
 export type TemplateChangeView = Schemas['TemplateChangeView'];

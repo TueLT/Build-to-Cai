@@ -158,6 +158,7 @@ export const Topbar: React.FC<TopbarProps> = ({
     agents: 'Tác tử',
     members: 'Thành viên',
     admin: 'Quản trị',
+    template: 'Cấu hình Template',
     settings: 'Cài đặt',
     telegram: 'Telegram',
   };

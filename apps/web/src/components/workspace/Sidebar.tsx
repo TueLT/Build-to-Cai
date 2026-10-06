@@ -13,7 +13,7 @@ import { usePinnedAgents } from '../../api/usePinnedAgents';
 import type { ConversationView, ApiError, RoomView } from '../../api/client';
 import { SidebarRooms } from './RoomParts';
 import {
-  LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings, Send,
+  LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, FileCog, Settings, Send,
   Pin, PinOff, Pause,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
@@ -130,6 +130,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'agents', label: t('nav.agents', 'Tác tử'), icon: <MorphIcon icon={Bot} size={16} /> },
     { id: 'members', label: t('nav.members', 'Thành viên'), icon: <MorphIcon icon={Users} size={16} /> },
     ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin', 'Quản trị'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
+    // Spec 059: màn sửa Template riêng; cùng điều kiện hiện với Quản trị, server kiểm `role.manage` khi mở.
+    ...(showAdmin ? [{ id: 'template' as NavPage, label: t('nav.template', 'Cấu hình Template'), icon: <MorphIcon icon={FileCog} size={16} /> }] : []),
     ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings', 'Cài đặt'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
     // Telegram (Spec 027): self-service linking, mọi member đều thấy (403 được hiện lịch sự trong trang).
     { id: 'telegram', label: t('nav.telegram', 'Telegram'), icon: <MorphIcon icon={Send} size={16} /> },

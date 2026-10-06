@@ -222,3 +222,149 @@ describe('MembersView — cột "Tài khoản Google" (Spec 057 Q10)', () => {
     expect(stub.callsTo(`/api/v1/members/${MANAGER}/google-identity`).map((call) => call.method)).toEqual(['DELETE', 'DELETE']);
   });
 });
+
+describe('MembersView — quản trị thành viên (Spec 059)', () => {
+  const ROLES = [
+    { role_id: 'reviewer', title: 'Chuyên viên rà soát', responsibilities: '', reports_to: null, permissions: [] },
+    { role_id: 'ops-manager', title: 'Trưởng vận hành', responsibilities: '', reports_to: null, permissions: [] },
+  ];
+  const AGENT = 'sample-orchestrator';
+
+  function adminHandler(canManage: boolean, onWrite?: (url: string, init?: RequestInit) => Response | undefined) {
+    return (url: string, init?: RequestInit) => {
+      if (url.includes('/api/v1/admin/members')) return onWrite?.(url, init);
+      if (url.includes('/api/v1/admin/roles')) {
+        return canManage ? jsonResponse({ org_id: 'org-sample', template_version: 3, can_manage: true, roles: ROLES })
+          : errorResponse(403, 'forbidden', 'cần admin.view');
+      }
+      if (url.includes('/api/v1/members')) return jsonResponse({ items: MEMBERS, next_cursor: null });
+      return undefined;
+    };
+  }
+  const receipt = (id: string) => jsonResponse({ member_id: id, template_version: 4, digest: 'd4' });
+  const rowOf = (name: string) => screen.getAllByRole('row').find((row) => row.textContent?.includes(name))!;
+  const memberReads = (stub: ReturnType<typeof stubFetch>) =>
+    stub.calls.filter((call) => call.method === 'GET' && call.url.includes('/api/v1/members')).length;
+
+  it('người không có role.manage không thấy nút thêm, sửa, gỡ', async () => {
+    stubFetch(adminHandler(false));
+    renderMembers();
+    await screen.findByText('Chuyên viên rà soát 2');
+    expect(screen.queryByRole('button', { name: 'Thêm thành viên' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Thao tác' })).not.toBeInTheDocument();
+  });
+
+  it('thêm thành viên: chọn nhiều role, gửi POST kèm version đang xem, rồi đọc lại danh bạ', async () => {
+    const stub = stubFetch(adminHandler(true, (_url, init) => (init?.method === 'POST' ? receipt('user-sample-moi') : undefined)));
+    renderMembers();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thêm thành viên' }));
+    const dialog = screen.getByRole('dialog', { name: 'Thêm thành viên' });
+    const save = within(dialog).getByRole('button', { name: 'Lưu' });
+    expect(save).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Mã thành viên'), { target: { value: 'Sai Ma' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Mã thành viên'), { target: { value: 'user-sample-moi' } });
+    fireEvent.change(within(dialog).getByLabelText('Tên hiển thị'), { target: { value: 'Chuyên viên mới' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Role' }));
+    fireEvent.click(screen.getByRole('option', { name: /Chuyên viên rà soát/ }));
+    fireEvent.click(screen.getByRole('option', { name: /Trưởng vận hành/ }));
+    const chips = within(dialog).getByRole('list', { name: 'Role đã chọn' });
+    expect(within(chips).getByText('Chuyên viên rà soát')).toBeInTheDocument();
+    expect(within(chips).getByText('Trưởng vận hành')).toBeInTheDocument();
+    expect(save).toBeEnabled();
+    const before = memberReads(stub);
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const post = stub.callsTo('/api/v1/admin/members')[0];
+    expect(post.method).toBe('POST');
+    expect(post.body).toEqual({
+      member_id: 'user-sample-moi', display_name: 'Chuyên viên mới', role_ids: ['reviewer', 'ops-manager'], reports_to: null,
+      availability: 'available', position: null, responsibilities: null, expected_template_version: 3,
+    });
+    await waitFor(() => expect(memberReads(stub)).toBeGreaterThan(before));
+  });
+
+  it('sửa người: PUT các trường của người; lỗi 409 của server hiện trong hộp thoại', async () => {
+    let conflict = true;
+    const stub = stubFetch(adminHandler(true, (_url, init) => {
+      if (init?.method !== 'PUT') return undefined;
+      if (conflict) { conflict = false; return errorResponse(409, 'conflict', 'Template đã có version mới. Tải lại trước khi lưu để tránh ghi đè.'); }
+      return receipt(REVIEWER);
+    }));
+    renderMembers();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa Chuyên viên rà soát 1' }));
+    const dialog = screen.getByRole('dialog', { name: 'Sửa Chuyên viên rà soát 1' });
+    expect(within(dialog).queryByLabelText('Mã thành viên')).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('Tên hiển thị'), { target: { value: 'Chuyên viên rà soát (đã sửa)' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Template đã có version mới');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const put = stub.callsTo(`/api/v1/admin/members/${REVIEWER}`)[1];
+    expect(put.method).toBe('PUT');
+    expect(put.body).toMatchObject({ display_name: 'Chuyên viên rà soát (đã sửa)', role_ids: ['reviewer'], reports_to: MANAGER,
+      availability: 'available', expected_template_version: 3 });
+  });
+
+  it('sửa agent: chỉ có agent cấp trên và người giám sát; PUT không gửi trường của người', async () => {
+    const stub = stubFetch(adminHandler(true, (_url, init) => (init?.method === 'PUT' ? receipt(AGENT) : undefined)));
+    renderMembers();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa Điều phối mẫu' }));
+    const dialog = screen.getByRole('dialog', { name: 'Sửa Điều phối mẫu' });
+    expect(within(dialog).queryByLabelText('Tên hiển thị')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Agent cấp trên' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Người giám sát' })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(stub.callsTo(`/api/v1/admin/members/${AGENT}`)[0].body)
+      .toEqual({ reports_to: null, supervisor_id: MANAGER, expected_template_version: 3 });
+  });
+
+  it('chỉ người mới có nút Gỡ; gỡ qua hộp xác nhận, server chặn thì hiện lý do', async () => {
+    let blocked = true;
+    const stub = stubFetch(adminHandler(true, (_url, init) => {
+      if (init?.method !== 'DELETE') return undefined;
+      if (blocked) { blocked = false; return errorResponse(409, 'conflict', 'Người này đang giám sát agent: x. Đổi người giám sát trước.'); }
+      return receipt('user-sample-reviewer-2');
+    }));
+    renderMembers();
+    await screen.findByText('Chuyên viên rà soát 2');
+    expect(within(rowOf('Điều phối mẫu')).queryByRole('button', { name: /^Gỡ / })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Gỡ Chuyên viên rà soát 2 khỏi org' }));
+    const dialog = screen.getByRole('dialog', { name: 'Gỡ Chuyên viên rà soát 2 khỏi org?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Gỡ khỏi org' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('đang giám sát agent');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Gỡ khỏi org' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const calls = stub.callsTo('/api/v1/admin/members/user-sample-reviewer-2');
+    expect(calls.map((call) => call.method)).toEqual(['DELETE', 'DELETE']);
+    expect(calls[0].url).toContain('expected_template_version=3');
+  });
+
+  it('Sơ đồ: chọn một người thì đổi được "Báo cáo cho", lưu bằng PUT chỉ có reports_to', async () => {
+    const stub = stubFetch(adminHandler(true, (_url, init) => (init?.method === 'PUT' ? receipt(REVIEWER) : undefined)));
+    render(<MemoryRouter><WithDirectory>
+      <MembersView devUser={MANAGER} selectedMemberId={REVIEWER} onSelectMember={vi.fn()} />
+    </WithDirectory></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Sơ đồ' }));
+    const panel = await screen.findByRole('region', { name: 'Chỉnh sửa Chuyên viên rà soát 1' });
+    const save = within(panel).getByRole('button', { name: 'Lưu' });
+    expect(save).toBeDisabled();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Báo cáo cho' }));
+    fireEvent.click(screen.getByRole('option', { name: /Không có/ }));
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    expect(await within(panel).findByRole('status')).toHaveTextContent('Đã lưu: Template version 4.');
+    expect(stub.callsTo(`/api/v1/admin/members/${REVIEWER}`)[0].body).toEqual({ reports_to: null, expected_template_version: 3 });
+  });
+
+  it('Sơ đồ: người không có role.manage không thấy khung chỉnh sửa', async () => {
+    stubFetch(adminHandler(false));
+    render(<MemoryRouter><WithDirectory>
+      <MembersView devUser={MANAGER} selectedMemberId={REVIEWER} onSelectMember={vi.fn()} />
+    </WithDirectory></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Sơ đồ' }));
+    await screen.findByLabelText('Sơ đồ');
+    expect(screen.queryByRole('region', { name: /^Chỉnh sửa / })).not.toBeInTheDocument();
+  });
+});
