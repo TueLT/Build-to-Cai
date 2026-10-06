@@ -146,9 +146,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Màu mascot giữ theo vị trí trong danh bạ để không đổi màu khi ghim.
   const pinned = usePinnedAgents();
   type AgentRow = { id: string; name: string; isAgent: boolean; color: CaiMascotColor | undefined };
+  // Danh sách theo tên hiển thị (A01, A02, … — số theo giá trị, không theo chữ): API trả theo mã agent nên A03 đứng trước A01.
+  // Màu tính từ vị trí trong danh bạ TRƯỚC khi sắp để màu mascot không đổi so với sơ đồ agent và các màn khác.
+  const nameOrder = new Intl.Collator(['vi', 'en'], { numeric: true, sensitivity: 'base' });
   const agentRows: AgentRow[] = agents.map((agent, index) => ({
     id: agent.agent_id, name: agent.name, isAgent: true, color: agentMascotColor(index),
-  }));
+  })).sort((a, b) => nameOrder.compare(a.name, b.name));
   const pinnedRows = pinned.pins.flatMap((id) => agentRows.filter((row) => row.id === id));
   const listRows: AgentRow[] = [...agentRows.filter((row) => !pinned.isPinned(row.id)),
     ...(otherConversations.length ? [{ id: '__other__', name: t('nav.otherConversations'), isAgent: false, color: undefined }] : [])];
