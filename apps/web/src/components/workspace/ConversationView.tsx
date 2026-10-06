@@ -1405,7 +1405,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     <RoomBar room={room} viewer={currentPersona.id} running={runningTasks}>
       {/* Spec 055 §3: "Lọc theo người" trong phòng. */}
       <RequesterFilter palette={palette} value={activeFilter} onChange={setRequesterFilter} />
-      {progressToggle}
     </RoomBar>
   ) : null;
   const roomLoading = (
@@ -1422,6 +1421,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     <div ref={rootRef} data-chat-layout={chatLayout}
       className={`relative flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] w-full gap-3 ${chatLayout === 'wide' && !isEmpty ? 'chat-wide' : ''}`}>
     <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--card)]">
+      {/* Nút bảng tiến độ: cùng một chỗ ở phòng và chat riêng — góc trên bên phải khung chat, nổi trên luồng tin. */}
+      {progressToggle && <div className="absolute right-3 top-1.5 z-10">{progressToggle}</div>}
       {/* Phòng: thanh phòng ở thanh trên cùng (một hàng đầu trang); không có thanh trên cùng thì ở đây kèm tên phòng.
           Hội thoại riêng: header mỏng (có ngay khi có tin, để không nhảy layout khi run đầu tiên bắt đầu) với nút bảng
           tiến độ nằm trong luồng bố cục, không đè lên tin nhắn. */}
@@ -1429,7 +1430,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           rơi về header của hội thoại riêng. */}
       {isRoom ? (
         <TopbarPortal fallback={(
-          <div className="flex min-h-11 flex-none flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--background)] px-5 py-1.5">
+          <div className={`flex min-h-11 flex-none flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--background)] py-1.5 pl-5 ${
+            progressToggle ? 'pr-14' : 'pr-5'}`}>
             <h2 className="flex min-w-0 flex-1 items-center gap-1.5 text-[length:var(--chat-title)] font-bold text-[var(--foreground)]">
               <MorphIcon icon={Hash} size={15} className="flex-none text-[var(--muted-foreground)]" />
               {room ? <span className="truncate">{room.name}</span> : roomLoading}
@@ -1439,9 +1441,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         )}>{roomBar ?? roomLoading}</TopbarPortal>
       ) : !isEmpty && (
         <div className="relative flex h-11 flex-none items-center border-b border-[var(--border)] bg-[var(--background)]">
-          {/* Hội thoại riêng như tin nhắn trực tiếp của Slack: đầu trang là agent đang nhắn cùng, thẳng cột với luồng tin;
-              nút bảng tiến độ ở mép phải trang. */}
-          <div className="chat-column flex min-w-0 items-center gap-2 px-5">
+          {/* Hội thoại riêng như tin nhắn trực tiếp của Slack: đầu trang là agent đang nhắn cùng, thẳng cột với luồng tin.
+              Nút bảng tiến độ nổi ở góc phải khung chat (rơi vào hàng này); lề phải chừa chỗ để tên agent cắt "…" thay vì
+              bị nút đè lên khi cột hẹp. */}
+          <div className={`chat-column flex min-w-0 items-center gap-2 pl-5 ${progressToggle ? 'pr-14' : 'pr-5'}`}>
             {targetAgent && (
               <div data-testid="direct-header" className="flex min-w-0 items-center gap-2">
                 <AgentAvatarBox agentRef={targetAgent.agent_id} size={24} />
@@ -1450,7 +1453,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               </div>
             )}
           </div>
-          {progressToggle && <div className="absolute right-3 top-1/2 -translate-y-1/2">{progressToggle}</div>}
         </div>
       )}
 
@@ -1621,7 +1623,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             : roomPlaceholder ?? t('conversation.placeholder')}
           placeholder={inputWait ? t('conversation.replyToQuestion')
             : guidanceMode ? t('conversation.pause.guidancePlaceholder')
-            : roomPlaceholder ?? t('conversation.composerPlaceholder')}
+            // Phòng và chat riêng cùng một placeholder; tên phòng và gợi ý "@" vẫn có trong nhãn cho screen reader.
+            : t('conversation.composerPlaceholder')}
           // Một dòng: menu "+" gồm đính kèm, tệp của hội thoại, nhắc agent/người ("@"), chọn skill ("/").
           leading={composerMenuItems.length === 0 ? undefined : (
             <div ref={composerMenuRef} className="relative flex-none">

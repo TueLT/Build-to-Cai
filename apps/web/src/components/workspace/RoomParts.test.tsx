@@ -109,7 +109,8 @@ describe('RoomParts — sidebar và đầu phòng', () => {
     roomView({ room: undefined, history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } });
     expect(screen.queryByTestId('direct-header')).toBeNull();
     expect(screen.getByTestId('room-loading')).toHaveTextContent('Đang tải phòng…');
-    expect(screen.getByPlaceholderText('Nhắn phòng — gõ @ để giao việc cho agent')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Nhắn phòng — gõ @ để giao việc cho agent' }))
+      .toHaveAttribute('placeholder', 'Nhập tin nhắn của bạn');
   });
 });
 

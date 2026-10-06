@@ -7,6 +7,7 @@ import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 import { formatPausedSince } from './pausedSince';
 import { changeLanguage } from '../../i18n';
 import { ConversationView } from './ConversationView';
+import { TopbarSlotContext } from './TopbarSlot';
 import { setChatLayout } from '../../lib/chatLayout';
 import { formatClock } from './MessageRow';
 import { memberTone } from './RoomParts';
@@ -833,6 +834,19 @@ describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
 });
 
 describe('ConversationView — bảng tiến độ ở màn hẹp', () => {
+  it('nút bảng tiến độ nằm trong khung chat ở cả chat riêng và phòng, không lên thanh trên cùng', () => {
+    const slot = document.createElement('div');
+    document.body.appendChild(slot);
+    onTestFinished(() => slot.remove());
+    render(<TopbarSlotContext.Provider value={slot}><WithDirectory>
+      <ConversationView {...props({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } })} />
+    </WithDirectory></TopbarSlotContext.Provider>);
+    const toggle = screen.getByRole('button', { name: 'Hiện bảng tiến độ' });
+    expect(slot.contains(toggle)).toBe(false);
+    fireEvent.click(toggle);
+    expect(screen.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeInTheDocument();
+  });
+
   it('màn hẹp: bảng đóng mặc định; mở thì nằm trong vùng tin nhắn, khung soạn tin vẫn dùng được', () => {
     view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } });
     expect(screen.queryByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeNull();

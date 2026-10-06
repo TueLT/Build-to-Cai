@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { getRunSandboxExecutions, type RunView, type SandboxExecutionsView } from '../../api/client';
 import { useRefDisplay } from './identityDisplay';
 import { MorphIcon } from '../common/MorphIcon';
+import { CodeOutput, CodeView } from '../common/CodeView';
 import { ChevronDown, ChevronRight, SquareTerminal } from 'lucide';
 
 /**
@@ -72,15 +73,11 @@ export function SandboxPanel({ run, devUser, callIds }: {
                   <p className="mt-2 text-xs text-[var(--muted-foreground)]">{t('sandbox.withheld')}</p>
                 ) : (
                   <>
-                    <div className="mt-2 text-xs font-bold uppercase tracking-wide text-[var(--blue)]">{t('sandbox.code')}</div>
-                    <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--secondary)] p-2 text-xs"
-                      data-testid="sandbox-code">{item.code}</pre>
-                    <div className="mt-2 text-xs font-bold uppercase tracking-wide text-[var(--blue)]">{t('sandbox.output')}</div>
+                    <div className="mt-2" data-testid="sandbox-code"><CodeView code={item.code ?? ''} language="python" /></div>
                     {output ? (
-                      <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--secondary)] p-2 text-xs"
-                        data-testid="sandbox-output">{output}</pre>
+                      <div className="mt-2" data-testid="sandbox-output"><CodeOutput text={output} /></div>
                     ) : (
-                      <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t('sandbox.noOutput')}</p>
+                      <p className="mt-2 text-xs text-[var(--muted-foreground)]">{t('sandbox.noOutput')}</p>
                     )}
                   </>
                 )}
