@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uiLocale } from '../../lib/locale';
 import {
@@ -37,6 +37,87 @@ function formatValue(t: (key: string, options?: Record<string, unknown>) => stri
   return text.length > 160 ? `${text.slice(0, 160)}…` : text;
 }
 
+type DiffLine = { kind: 'same' | 'del' | 'add'; text: string };
+
+/** Diff theo dòng (LCS): đủ cho instructions vài trăm dòng; quá lớn thì coi như thay toàn bộ để không treo trình duyệt. */
+function lineDiff(before: string, after: string): DiffLine[] {
+  const a = before.split('\n'); const b = after.split('\n');
+  if (a.length * b.length > 4_000_000) {
+    return [...a.map((text) => ({ kind: 'del' as const, text })), ...b.map((text) => ({ kind: 'add' as const, text }))];
+  }
+  const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i -= 1) {
+    for (let j = b.length - 1; j >= 0; j -= 1) {
+      lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+  const out: DiffLine[] = [];
+  let i = 0; let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { out.push({ kind: 'same', text: a[i] }); i += 1; j += 1; }
+    else if (lcs[i + 1][j] >= lcs[i][j + 1]) { out.push({ kind: 'del', text: a[i] }); i += 1; }
+    else { out.push({ kind: 'add', text: b[j] }); j += 1; }
+  }
+  for (; i < a.length; i += 1) out.push({ kind: 'del', text: a[i] });
+  for (; j < b.length; j += 1) out.push({ kind: 'add', text: b[j] });
+  return out;
+}
+
+const CONTEXT_LINES = 2;
+
+/** Văn bản dài (instructions…): mặc định hiện TOÀN BỘ nội dung (cuộn được) với dòng bị xóa/thêm được tô màu, để admin đọc cả
+    ngữ cảnh; nút chuyển sang chỉ chỗ thay đổi (kèm vài dòng ngữ cảnh, đoạn không đổi dài được gập lại). */
+function TextDiff({ before, after }: { before: string; after: string }) {
+  const { t } = useTranslation();
+  const [changesOnly, setChangesOnly] = useState(false);
+  const lines = lineDiff(before, after);
+  // Mở ticket là thấy ngay chỗ thay đổi đầu tiên (kèm vài dòng ngữ cảnh phía trên), không phải cuộn từ đầu văn bản.
+  const scroller = useRef<HTMLDivElement>(null);
+  const firstChange = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = scroller.current; const target = firstChange.current;
+    if (box && target) box.scrollTop = Math.max(0, target.offsetTop - target.offsetHeight * (CONTEXT_LINES + 1));
+  }, [changesOnly, before, after]);
+  const firstChangeIndex = lines.findIndex((line) => line.kind !== 'same');
+  const near = lines.map((_, index) => !changesOnly || lines.slice(Math.max(0, index - CONTEXT_LINES), index + CONTEXT_LINES + 1)
+    .some((line) => line.kind !== 'same'));
+  const rows: React.ReactNode[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    if (lines[index].kind === 'same' && !near[index]) {
+      let end = index;
+      while (end < lines.length && lines[end].kind === 'same' && !near[end]) end += 1;
+      rows.push(<div key={`skip-${index}`} className="px-2 py-0.5 italic text-[var(--muted-foreground)]">
+        {t('admin.changes.diffUnchanged', { count: end - index })}</div>);
+      index = end - 1;
+      continue;
+    }
+    const { kind, text } = lines[index];
+    const style = kind === 'add' ? 'bg-[var(--green-soft)] text-[var(--green)]'
+      : kind === 'del' ? 'bg-[var(--red-soft)] text-[var(--red)]' : 'text-[var(--muted-foreground)]';
+    rows.push(<div key={index} ref={index === firstChangeIndex ? firstChange : undefined}
+      className={`whitespace-pre-wrap break-words px-2 py-0.5 ${style}`}>
+      <span aria-hidden="true" className="mr-2 select-none">{kind === 'add' ? '+' : kind === 'del' ? '−' : ' '}</span>
+      <span className="sr-only">{t(`admin.changes.diffKind.${kind}`)}</span>{text || ' '}
+    </div>);
+  }
+  const added = lines.filter((line) => line.kind === 'add').length;
+  const removed = lines.filter((line) => line.kind === 'del').length;
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+        <span>{t('admin.changes.diffSummary', { added, removed, total: lines.filter((line) => line.kind !== 'add').length })}</span>
+        <button type="button" className="btn ghost small" aria-pressed={changesOnly} onClick={() => setChangesOnly((value) => !value)}>
+          {changesOnly ? t('admin.changes.diffShowAll') : t('admin.changes.diffChangesOnly')}
+        </button>
+      </div>
+      <div ref={scroller} tabIndex={0} aria-label={t('admin.changes.diffScrollArea')}
+        className="relative max-h-[32rem] overflow-auto rounded border border-[var(--border)] font-mono text-xs leading-relaxed">{rows}</div>
+    </div>
+  );
+}
+
+const isLongText = (value: unknown): value is string => typeof value === 'string' && (value.length > 160 || value.includes('\n'));
+
 /** Bảng trước/sau của các trường agent bị đổi (Spec 058 §11), lấy từ lúc gửi yêu cầu. */
 export function ChangesTable({ change }: { change: TemplateChangeView }) {
   const { t, i18n } = useTranslation();
@@ -53,7 +134,14 @@ export function ChangesTable({ change }: { change: TemplateChangeView }) {
             <th className="px-3 py-1.5 font-medium">{t('admin.changes.diffAfter')}</th></tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {rows.map((row) => (isLongText(row.before) || isLongText(row.after)) ? (
+            <tr key={row.field} className="border-t border-[var(--border)] align-top">
+              <th scope="row" className="px-3 py-2 font-medium">{label(row.field)}</th>
+              <td colSpan={2} className="px-3 py-2">
+                <TextDiff before={typeof row.before === 'string' ? row.before : ''} after={typeof row.after === 'string' ? row.after : ''} />
+              </td>
+            </tr>
+          ) : (
             <tr key={row.field} className="border-t border-[var(--border)] align-top">
               <th scope="row" className="px-3 py-2 font-medium">{label(row.field)}</th>
               <td className="px-3 py-2 text-[var(--muted-foreground)]">
@@ -115,11 +203,16 @@ function DecisionForm({ devUser, change, onDecided }: { devUser: string; change:
           </button>
         </>}>
         <label className="flex flex-col gap-1 text-xs font-medium">
-          {t('admin.changes.rejectReason')}
-          <textarea autoFocus rows={4} maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)}
+          <span>{t('admin.changes.rejectReason')} <span aria-hidden="true" className="text-[var(--red)]">*</span></span>
+          <textarea autoFocus required aria-required="true" aria-describedby="reject-reason-hint" rows={4} maxLength={2000}
+            value={comment} onChange={(event) => setComment(event.target.value)}
             placeholder={t('admin.changes.rejectPlaceholder')}
             className="resize-y px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-xs font-normal" />
         </label>
+        <p id="reject-reason-hint" className={`mt-1 text-xs ${comment.trim() ? 'text-[var(--muted-foreground)]' : 'text-[var(--red)]'}`}
+          role={comment.trim() ? undefined : 'note'}>
+          {comment.trim() ? t('admin.changes.rejectReasonReady') : t('admin.changes.rejectReasonRequired')}
+        </p>
         {error && <div className="mt-2"><ApiErrorBanner error={error} /></div>}
       </Modal>
     </div>
@@ -154,7 +247,19 @@ function ChangeCard({ devUser, change, onDecided }: { devUser: string; change: T
             <dd>{t('admin.changes.viaAgent', { agent: refDisplay(change.via_agent_id).label })}</dd></div>
         )}
       </dl>
+      <div>
+        <p className="text-xs text-[var(--muted-foreground)]">{t('admin.changes.infoReason')}</p>
+        {change.summary.trim()
+          ? <p className="whitespace-pre-wrap break-words font-medium">{change.summary}</p>
+          : <p className="italic text-[var(--muted-foreground)]">{t('admin.changes.noReason')}</p>}
+      </div>
       <ChangesTable change={change} />
+      {!(change.changes ?? []).length && (
+        <details className="rounded-[var(--radius-md)] border border-[var(--border)] p-2">
+          <summary className="cursor-pointer font-medium">{t('admin.changes.rawBody')}</summary>
+          <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{JSON.stringify(change.body, null, 2)}</pre>
+        </details>
+      )}
       {change.decision && (
         <p>
           <span className="font-semibold">{t('admin.changes.decidedBy')}:</span>{' '}

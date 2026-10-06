@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Plus, Search } from 'lucide';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiError, createTemplateChange, getAgentConfiguration, getAgentCreationOptions, listAgents, listTemplateChanges, saveAgentConfiguration, setAgentStatus,
-  type AgentConfigurationView, type AgentCreationOptions, type AgentSummary,
+  type AgentConfigurationView, type AgentCreationOptions, type AgentSummary, type TemplateChangeList, type TemplateChangeView,
   type CreateConfigurationRevisionCommand } from '../../api/client';
 import { MyChangeRequests, sentNotice } from './MyChangeRequests';
 import { AgentCreateForm } from './AgentCreateForm';
@@ -128,7 +128,7 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
       </aside>
       {selected && <AgentEditor key={`${devUser}:${selected}`} agentId={selected} devUser={devUser}
         agents={agents} onDirtyChange={setDirty} onSaved={() => { reloadAll(); onSaved?.(); }} onTryAgent={onTryAgent}
-        onRequested={() => setRequestsVersion(v => v + 1)} />}
+        requestsVersion={requestsVersion} onRequested={() => setRequestsVersion(v => v + 1)} />}
     </div>}
     <Modal isOpen={pendingAgentId !== null} onClose={() => setPendingAgentId(null)} size="sm"
       title={t('agents.discardTitle')}
@@ -141,10 +141,19 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
   </section>;
 }
 
-function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyChange, onRequested }: {
+/** Dòng trạng thái khi agent còn yêu cầu đang chờ: nói rõ chờ ai, để người gửi biết vì sao nút gửi bị khóa. */
+function waitingText(t: (key: string, options?: Record<string, unknown>) => string, change: TemplateChangeView): string {
+  const names = (change.approvers ?? []).map(approver => approver.display_name).join(', ');
+  return change.status === 'approved' ? t('agents.requestApplying')
+    : names ? t('agents.requestWaitingFor', { names }) : t('agents.requestWaiting');
+}
+
+function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyChange, onRequested, requestsVersion }: {
   agentId: string; devUser: string; agents: AgentSummary[]; onDirtyChange: (dirty: boolean) => void; onSaved: () => void; onTryAgent: (id: string) => void;
   /** Đã gửi một yêu cầu duyệt (thay cho lưu trực tiếp): danh sách "Yêu cầu của tôi" đọc lại. */
   onRequested: () => void;
+  /** Tăng mỗi lần gửi yêu cầu: đọc lại danh sách để biết agent này còn yêu cầu đang chờ không. */
+  requestsVersion: number;
 }) {
   const { t } = useTranslation();
   // Cùng key với hồ sơ agent ở Inspector: quay lại trang hay đổi qua lại agent thì form hiện ngay từ bản đệm.
@@ -191,6 +200,27 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
   const propose = Boolean(view && !view.can_configure && view.can_propose);
   // Không lưu trực tiếp được cũng không được gửi yêu cầu (thiếu `agent.configure` và `template.propose`): chỉ xem.
   const readOnly = Boolean(view && view.can_configure === false && !view.can_propose);
+  // Yêu cầu của chính mình còn mở cho agent này (Spec 058): chặn gửi thêm cho tới khi admin duyệt/từ chối, tránh yêu cầu chồng nhau
+  // (cái sau thất bại `template_changed` khi cái trước được áp). Chỉ đọc khi người dùng gửi yêu cầu thay vì lưu trực tiếp.
+  const requests = useApiResource<TemplateChangeList | null>(
+    (signal) => propose ? listTemplateChanges({ devUser, signal }) : Promise.resolve(null),
+    [devUser, agentId, propose, requestsVersion], undefined, `template-changes:mine:${devUser}`
+  );
+  const openRequest = (requests.data?.items ?? []).find(change => change.requester_id === devUser && change.target === agentId
+    && (change.status === 'pending' || change.status === 'approved')
+    && (change.operation === 'agent.configure' || change.operation === 'agent.set_status'));
+  const { reload: reloadRequests } = requests;
+  useEffect(() => {
+    if (!openRequest) return undefined;
+    const timer = window.setInterval(reloadRequests, 10_000);
+    return () => window.clearInterval(timer);
+  }, [openRequest, reloadRequests]);
+  // Yêu cầu vừa đóng (đã áp/từ chối): đọc lại cấu hình để form và version đúng với Template hiện hành.
+  const hadOpenRequest = useRef(false);
+  useEffect(() => {
+    if (hadOpenRequest.current && !openRequest) { setSyncing(true); config.reload(); onSaved(); }
+    hadOpenRequest.current = Boolean(openRequest);
+  }, [openRequest]); // eslint-disable-line react-hooks/exhaustive-deps
   async function toggleStatus() {
     if (!view || view.template_version == null || submitting.current) return;
     submitting.current = true; setBusy(true); setError(null); setNotice('');
@@ -256,7 +286,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
         </div>
         <div className="flex flex-wrap gap-2">
           <button className="btn" type="button" disabled={locked || dirty || view.disabled} onClick={() => onTryAgent(agentId)}>{t('agents.tryChat')}</button>
-          <button className="btn" type="button" disabled={locked || readOnly || dirty || view.template_version == null}
+          <button className="btn" type="button" disabled={locked || readOnly || dirty || view.template_version == null || Boolean(openRequest)}
             onClick={() => void toggleStatus()}>{view.disabled ? t('agents.enable') : t('agents.disable')}</button>
         </div>
       </div>
@@ -334,10 +364,10 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
     {draft && view && <StickyActionBar highlight={dirty}>
       <span className="mr-auto flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
         <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dirty ? 'bg-[var(--amber)]' : 'bg-[var(--green)]'}`} />
-        {notice ? <span className="font-medium text-[var(--foreground)]">{notice}</span> : readOnly ? t('agents.readOnly') : propose ? (dirty ? t('agents.unsent') : t('agents.nothingToSend')) : (dirty ? t('agents.unsaved') : t('agents.upToDate'))}
+        {notice ? <span className="font-medium text-[var(--foreground)]">{notice}</span> : openRequest ? <span className="font-medium text-[var(--foreground)]">{waitingText(t, openRequest)}</span> : readOnly ? t('agents.readOnly') : propose ? (dirty ? t('agents.unsent') : t('agents.nothingToSend')) : (dirty ? t('agents.unsaved') : t('agents.upToDate'))}
       </span>
       <button className="btn ghost" type="button" disabled={locked || readOnly || !dirty} onClick={() => { setDraft(agentCommand(view)); setError(null); }}>{t('agents.discard')}</button>
-      <button className="btn primary" form="agent-config-form" type="submit" disabled={locked || readOnly || !dirty || !draft.instructions.trim() || !draft.name.trim()}>
+      <button className="btn primary" form="agent-config-form" type="submit" disabled={locked || readOnly || Boolean(openRequest) || !dirty || !draft.instructions.trim() || !draft.name.trim()}>
         {propose ? (busy ? t('agents.submitting') : t('agents.submitRequest')) : (busy ? t('agents.saving') : t('agents.save'))}
       </button>
     </StickyActionBar>}
