@@ -19,10 +19,10 @@ import { Modal } from '../common/Modal';
 
 const asError = (cause: unknown) => cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 /** Lỗi đọc cấu hình: 403 thường (thiếu agent.read) và `demo_configuration_only` nói rõ lý do. */
-function ConfigurationError({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
+function ConfigurationError({ error, onRetry, saving = false }: { error: ApiError; onRetry: () => void; saving?: boolean }) {
   const { t } = useTranslation();
   if (error.kind === 'forbidden' && error.code !== 'demo_configuration_only') {
-    return <p role="alert" className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-xs">{t('agents.forbidden')}</p>;
+    return <p role="alert" className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-xs">{t(saving ? 'agents.saveForbidden' : 'agents.forbidden')}</p>;
   }
   return <ApiErrorBanner error={error} onRetry={onRetry} />;
 }
@@ -188,6 +188,8 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
   };
   // Spec 058: không có `agent.configure` mà có `template.propose` → lưu/tắt-bật thành yêu cầu gửi admin duyệt.
   const propose = Boolean(view && !view.can_configure && view.can_propose);
+  // Không lưu trực tiếp được cũng không được gửi yêu cầu (thiếu `agent.configure` và `template.propose`): chỉ xem.
+  const readOnly = Boolean(view && view.can_configure === false && !view.can_propose);
   async function toggleStatus() {
     if (!view || view.template_version == null || submitting.current) return;
     submitting.current = true; setBusy(true); setError(null); setNotice('');
@@ -242,7 +244,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
     : view.skill_catalog.map(id => ({ id, name: id }))) : [];
   return <div className="min-w-0 space-y-3">
     {config.loading && !view && <ApiLoading label={t('agents.loadingConfig')} />}
-    {error && <ConfigurationError error={error} onRetry={() => { setError(null); config.reload(); }} />}
+    {error && <ConfigurationError error={error} saving={actionError !== null} onRetry={() => { setError(null); config.reload(); }} />}
     {notice && <p role="status" className="text-xs">{notice}</p>}
     {draft && view && <form id="agent-config-form" onSubmit={save} className="space-y-4" aria-label={t('agents.editForm')}>
       <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -252,13 +254,14 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
         </div>
         <div className="flex flex-wrap gap-2">
           <button className="btn" type="button" disabled={locked || dirty || view.disabled} onClick={() => onTryAgent(agentId)}>{t('agents.tryChat')}</button>
-          <button className="btn" type="button" disabled={locked || dirty || view.template_version == null}
+          <button className="btn" type="button" disabled={locked || readOnly || dirty || view.template_version == null}
             onClick={() => void toggleStatus()}>{view.disabled ? t('agents.enable') : t('agents.disable')}</button>
         </div>
       </div>
       {view.disabled && <p className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-xs">{t('agents.disabledNotice')}</p>}
       {propose && <p className="text-xs text-[var(--muted-foreground)]">{t('agents.proposeOnly')}</p>}
-      <fieldset disabled={locked} className="space-y-8">
+      {readOnly && <p role="note" className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-xs">{t('agents.readOnlyNotice')}</p>}
+      <fieldset disabled={locked || readOnly} className="space-y-8">
         <section className={sectionClass} aria-label={t('agents.sectionProfile')}>
           <h3 className={sectionHeadingClass}>{t('agents.sectionProfile')}</h3>
           <div className="grid gap-4 md:grid-cols-2">
@@ -329,10 +332,10 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
     {draft && view && <StickyActionBar highlight={dirty}>
       <span className="mr-auto flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
         <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dirty ? 'bg-[var(--amber)]' : 'bg-[var(--green)]'}`} />
-        {propose ? (dirty ? t('agents.unsent') : t('agents.nothingToSend')) : (dirty ? t('agents.unsaved') : t('agents.upToDate'))}
+        {notice ? <span className="font-medium text-[var(--foreground)]">{notice}</span> : readOnly ? t('agents.readOnly') : propose ? (dirty ? t('agents.unsent') : t('agents.nothingToSend')) : (dirty ? t('agents.unsaved') : t('agents.upToDate'))}
       </span>
-      <button className="btn ghost" type="button" disabled={locked || !dirty} onClick={() => { setDraft(agentCommand(view)); setError(null); }}>{t('agents.discard')}</button>
-      <button className="btn primary" form="agent-config-form" type="submit" disabled={locked || !dirty || !draft.instructions.trim() || !draft.name.trim()}>
+      <button className="btn ghost" type="button" disabled={locked || readOnly || !dirty} onClick={() => { setDraft(agentCommand(view)); setError(null); }}>{t('agents.discard')}</button>
+      <button className="btn primary" form="agent-config-form" type="submit" disabled={locked || readOnly || !dirty || !draft.instructions.trim() || !draft.name.trim()}>
         {propose ? (busy ? t('agents.submitting') : t('agents.submitRequest')) : (busy ? t('agents.saving') : t('agents.save'))}
       </button>
     </StickyActionBar>}

@@ -153,9 +153,42 @@ describe('AgentsView', () => {
     fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Cần ngắn gọn hơn' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã chuyển cho Quản trị org Green SM (user-fleet-admin) duyệt');
+    // Xác nhận cũng hiện ngay cạnh nút ở thanh dưới (người dùng bấm nút ở đó, đầu trang có thể nằm ngoài khung nhìn).
+    expect(screen.getAllByText(/Đã chuyển cho Quản trị org Green SM/)).toHaveLength(2);
     const section = await screen.findByRole('region', { name: 'Yêu cầu của tôi' }, { timeout: 3000 });
     expect(within(section).getByText('Sửa cấu hình agent stock-analyst')).toBeInTheDocument();
     expect(within(section).getByText(/Đang chờ Quản trị org Green SM duyệt/)).toBeInTheDocument();
+  });
+
+  it('không lưu được cũng không gửi yêu cầu được (thiếu agent.configure và template.propose): form chỉ xem, có giải thích', async () => {
+    const config = { ...CONFIG, can_configure: false, can_propose: false };
+    stubFetch((url) => {
+      if (url.includes('/api/v1/template-changes')) return jsonResponse({ items: [], can_propose: false });
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    expect(await screen.findByText(/Bạn chỉ xem được agent này/, undefined, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByLabelText('Instructions')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Lưu và áp dụng' })).toBeDisabled();
+    expect(screen.getByText('Chỉ xem')).toBeInTheDocument();
+  });
+
+  it('lưu bị 403 thì báo thiếu quyền LƯU (agent.configure), không nhầm với thiếu quyền xem (agent.read)', async () => {
+    stubFetch((url, init) => {
+      if (url.includes('/configuration-revisions') && init?.method === 'POST') return errorResponse(403, 'forbidden', 'Không đủ quyền (viewer_denied).');
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(CONFIG);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText('Instructions', undefined, { timeout: 3000 }), { target: { value: 'Mới' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('cần agent.configure');
+    expect(screen.queryByText(/cần agent\.read/)).not.toBeInTheDocument();
   });
 
   it('Spec 058 §12: chỉ một đường gửi yêu cầu (trình sửa tại chỗ); không có nút/form riêng, người có quyền ghi thấy nút Lưu', async () => {

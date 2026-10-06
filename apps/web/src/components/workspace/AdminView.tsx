@@ -896,9 +896,6 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab }) => 
   const [tab, setTab] = useState<Tab>(() => TABS.find((item) => item === initialTab) ?? 'overview');
   return (
     <section className="space-y-4" aria-label={t('admin.title')}>
-      <div className="space-y-1">
-        <p className="text-xs text-[var(--muted-foreground)]">{t('admin.readOnly')}</p>
-      </div>
       {/* Màn hẹp: 8 tab rộng hơn màn hình, cuộn ngang trong hàng tab thay vì làm tràn cả trang. */}
       <div className="overflow-x-auto pb-px">
         <div className="tabs min-w-max" role="tablist" aria-label={t('admin.title')}>
