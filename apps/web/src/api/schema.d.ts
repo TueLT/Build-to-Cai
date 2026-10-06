@@ -4727,6 +4727,16 @@ export interface components {
       /** Supervisor Role */
       supervisor_role: string;
     };
+    /**
+     * TemplateChangeApprover
+     * @description Người đang giữ quyền duyệt của thao tác (Spec 058 §12), để FE nói rõ yêu cầu đã chuyển cho ai.
+     */
+    TemplateChangeApprover: {
+      /** Display Name */
+      display_name: string;
+      /** Principal Id */
+      principal_id: string;
+    };
     /** TemplateChangeDecisionView */
     TemplateChangeDecisionView: {
       /** Actor Id */
@@ -4769,6 +4779,8 @@ export interface components {
     };
     /** TemplateChangeReceipt */
     TemplateChangeReceipt: {
+      /** Approvers */
+      approvers?: components["schemas"]["TemplateChangeApprover"][];
       /** Proposal Id */
       proposal_id: string;
       /** Run Id */
@@ -4801,6 +4813,8 @@ export interface components {
      * (không bao giờ đúng với người gửi).
      */
     TemplateChangeView: {
+      /** Approvers */
+      approvers?: components["schemas"]["TemplateChangeApprover"][];
       /** Base Template Version */
       base_template_version: number;
       /** Body */

@@ -34,7 +34,7 @@ Mỗi route đi qua `PlatformServices.authorize` và có dòng trong `route_auth
 - `GET /settings/model` → `ModelSettingsView`: giá trị đã lưu, giá trị hiệu lực (`effective_*`), trần env (`*_ceiling`), chế độ tóm tắt mặc định và việc có bật được hay không, catalog model, `version`, người/thời điểm sửa cuối. 200/403 quyết định FE có hiện mục "Cài đặt" hay không.
 - `GET /settings/model/revisions` → `ModelSettingsRevisionPage`: các revision, mới nhất trước, có phân trang. "Dùng lại" một bản cũ = FE điền giá trị cũ vào form, người dùng bấm Lưu (tạo revision mới), không có route khôi phục riêng.
 - `PUT /settings/model` (`UpdateModelSettingsCommand`: `expected_version` + 5 field trên) thay toàn bộ thiết lập; null = bỏ ghi đè. Có Idempotency-Key; lệch `expected_version` trả 409; vượt trần env, budget cây nhỏ hơn budget một run, model lạ hoặc bật tóm tắt khi env tắt trả 422 `invalid_configuration`. Mỗi lần lưu ghi audit `org.model_settings.applied`.
-- Quyền: vì thiết lập ảnh hưởng mọi agent, cả đọc lẫn lưu đều cần `agent.configure` trên **mọi** agent của Template hiện hành (người giám sát các agent). Thiếu quyền trên một agent là 403. Như config editor, `production` bị từ chối (`demo_configuration_only`).
+- Quyền: vì thiết lập ảnh hưởng mọi agent, cả đọc lẫn lưu đều cần `agent.configure` trên **mọi** agent của Template hiện hành (từ Spec 058 §12 chỉ role admin khai `agent.configure`; người giám sát không tự có). Thiếu quyền trên một agent là 403. Như config editor, `production` bị từ chối (`demo_configuration_only`).
 
 ## 3. Runtime
 

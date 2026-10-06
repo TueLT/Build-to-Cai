@@ -315,12 +315,20 @@ def _receipt(agent_id, version, *, disabled, revision):
 
 
 def _with_new_agent(template: Template, member: AgentMember) -> Template:
-    """Agent mới + `agent.execute` cho supervisor_role + gắn dưới cha (`delegates` của `reports_to`)."""
+    """Agent mới + `agent.execute` cho supervisor_role + gắn dưới cha (`delegates` của `reports_to`).
+
+    Role quản trị (giữ `role.manage` trên org) được thêm `agent.read` + `agent.configure` trên agent mới: người giám sát không
+    tự lưu cấu hình (Spec 058 §12) nên phải có người duyệt yêu cầu sửa agent này."""
     roles = []
     for role in template.roles:
+        added = []
         if role.role_id == member.supervisor_role:
-            grant = Permission(action=Action.AGENT_EXECUTE, resource=f"agent:{member.member_id}")
-            role = role.model_copy(update={"permissions": (*role.permissions, grant)})
+            added.append(Permission(action=Action.AGENT_EXECUTE, resource=f"agent:{member.member_id}"))
+        if any(item.action is Action.ROLE_MANAGE for item in role.permissions):
+            added += [Permission(action=action, resource=f"agent:{member.member_id}")
+                      for action in (Action.AGENT_READ, Action.AGENT_CONFIGURE)]
+        if added:
+            role = role.model_copy(update={"permissions": (*role.permissions, *added)})
         roles.append(role.model_dump())
     agents = []
     for agent in template.agents:

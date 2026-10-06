@@ -25,7 +25,7 @@ PEOPLE = REPO / "configs" / "environments" / "local" / "people.yaml"
 MODELS = REPO / "configs" / "models.json"
 DIGEST = "sha256:test-payload"
 
-MANAGER, DIRECTOR = "user-sample-manager", "user-sample-director"
+MANAGER, DIRECTOR, ADMIN = "user-sample-manager", "user-sample-director", "user-sample-admin"
 REVIEWER_1, REVIEWER_2, NO_ROLE = "user-sample-reviewer-1", "user-sample-reviewer-2", "user-sample-no-role"
 ORCH, ANALYST, READER = "sample-orchestrator", "stock-analyst", "policy-reader"
 
@@ -156,23 +156,31 @@ def test_owner_rule_covers_own_items_only():
 
 def test_supervisor_can_configure_own_agents_others_cannot():
     policy = _policy()
+    # Người giám sát tự có agent.read nhưng KHÔNG tự có agent.configure (Spec 058 §12): sửa cấu hình qua yêu cầu gửi admin.
     for agent in (ORCH, ANALYST, READER):
-        assert _allows(policy, _viewer(MANAGER), Action.AGENT_CONFIGURE, ResourceType.AGENT, agent, digest=DIGEST).allowed
         assert _allows(policy, _viewer(MANAGER), Action.AGENT_READ, ResourceType.AGENT, agent).allowed
+        decision = _allows(policy, _viewer(MANAGER), Action.AGENT_CONFIGURE, ResourceType.AGENT, agent, digest=DIGEST)
+        assert not decision.allowed and decision.reason_code is ReasonCode.VIEWER_DENIED
+    # Quyền lưu trực tiếp chỉ đến từ roles.yaml: org-admin khai agent.configure trên từng agent.
+    for agent in (ORCH, ANALYST, READER):
+        assert _allows(policy, _viewer(ADMIN), Action.AGENT_CONFIGURE, ResourceType.AGENT, agent, digest=DIGEST).allowed
     for user in (DIRECTOR, REVIEWER_1, NO_ROLE):
         decision = _allows(policy, _viewer(user), Action.AGENT_CONFIGURE, ResourceType.AGENT, ORCH, digest=DIGEST)
         assert not decision.allowed and decision.reason_code is ReasonCode.VIEWER_DENIED
     # Effect action vẫn cần digest như mọi grant khác.
-    assert _allows(policy, _viewer(MANAGER), Action.AGENT_CONFIGURE, ResourceType.AGENT, ORCH).reason_code is ReasonCode.PAYLOAD_DIGEST_REQUIRED
+    assert _allows(policy, _viewer(ADMIN), Action.AGENT_CONFIGURE, ResourceType.AGENT, ORCH).reason_code is ReasonCode.PAYLOAD_DIGEST_REQUIRED
 
     b = _policy("_sample_b")
-    # Role có hai người: người giám sát do people file chỉ định (S3), không phải cả role.
-    assert _allows(b, _viewer("user-b-desk-deputy", "org-sample-b"), Action.AGENT_CONFIGURE, ResourceType.AGENT,
-                   "kb-researcher", digest=DIGEST).allowed
-    assert not _allows(b, _viewer("user-b-desk-deputy", "org-sample-b"), Action.AGENT_CONFIGURE, ResourceType.AGENT,
-                       "desk-orchestrator", digest=DIGEST).allowed
-    assert not _allows(b, _viewer("user-b-desk-head", "org-sample-b"), Action.AGENT_CONFIGURE, ResourceType.AGENT,
-                       "kb-researcher", digest=DIGEST).allowed
+    # Role có hai người: người giám sát (quyền đọc agent) do people file chỉ định (S3), không phải cả role.
+    deputy, head = _viewer("user-b-desk-deputy", "org-sample-b"), _viewer("user-b-desk-head", "org-sample-b")
+    assert _allows(b, deputy, Action.AGENT_READ, ResourceType.AGENT, "kb-researcher").allowed
+    assert not _allows(b, deputy, Action.AGENT_READ, ResourceType.AGENT, "triage-lead").allowed
+    assert _allows(b, head, Action.AGENT_READ, ResourceType.AGENT, "triage-lead").allowed
+    assert not _allows(b, head, Action.AGENT_READ, ResourceType.AGENT, "kb-researcher").allowed
+    # Không ai trong role desk-manager tự lưu cấu hình: chỉ admin của org (Spec 058 §12).
+    for viewer in (deputy, head):
+        for agent in ("kb-researcher", "triage-lead", "desk-orchestrator"):
+            assert not _allows(b, viewer, Action.AGENT_CONFIGURE, ResourceType.AGENT, agent, digest=DIGEST).allowed
 
 
 def test_requester_and_agent_intersection_and_delegation_narrowing():

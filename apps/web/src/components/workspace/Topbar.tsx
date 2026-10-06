@@ -23,7 +23,7 @@ import { useHumanizeRefs } from './identityDisplay';
 
 /** Kind notification platform hiển thị (Spec 011 §3); kind lạ dùng nhãn chung. */
 const KNOWN_KINDS = ['task.assigned', 'task.cancelled', 'routine.alert', 'request.failed', 'approval.requested', 'access.requested',
-  'room.question', 'room.mention'];
+  'room.question', 'room.mention', 'template_change.requested', 'template_change.decided'];
 
 export function notificationKindKey(kind: string): string {
   return `notifications.kinds.${KNOWN_KINDS.includes(kind) ? kind.replace('.', '_') : 'other'}`;
@@ -249,7 +249,7 @@ export const Topbar: React.FC<TopbarProps> = ({
                 )}
                 {notificationsLoading && <ApiLoading label={t('notifications.loading')} />}
                 {!notificationsLoading && !notificationsError && notifications.length > 0 &&
-                  notifications.map((item) => (
+                  [...notifications].sort((a, b) => b.sequence - a.sequence).map((item) => (
                     <div
                       key={item.notification_id}
                       role="button"

@@ -11,6 +11,7 @@ import {
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { sectionClass, sectionHeadingClass } from './AgentFormParts';
 
 /**
  * Panel "Memory" của hồ sơ agent (F16, persistent memory): kho ghi chú bền `/memories` mà agent tự
@@ -38,7 +39,11 @@ function toMemoryPath(raw: string): string | null {
   return trimmed.startsWith('/') ? trimmed : `/memories/${trimmed}`;
 }
 
-export function AgentMemoryPanel({ agentId, devUser }: { agentId: string; devUser: string }) {
+/**
+ * Kho memory của agent. Có `heading` thì panel tự dựng mục có tiêu đề và **ẩn cả mục** khi người xem không có `memory.read`
+ * (màn sửa agent); không có thì hiện thông báo thiếu quyền tại chỗ (hồ sơ agent ở Inspector).
+ */
+export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: string; devUser: string; heading?: string }) {
   const { t } = useTranslation();
   const list = useApiResource((signal) => getAgentMemory(agentId, { devUser, signal }), [agentId, devUser],
     undefined, `agent-memory:${devUser}:${agentId}`);
@@ -124,20 +129,24 @@ export function AgentMemoryPanel({ agentId, devUser }: { agentId: string; devUse
     }
   };
 
-  if (list.loading && !list.data) return <ApiLoading />;
+  const section = (node: React.ReactNode) => heading
+    ? <section className={sectionClass} aria-label={heading}><h3 className={sectionHeadingClass}>{heading}</h3>{node}</section>
+    : node;
+  if (list.loading && !list.data) return heading ? null : <ApiLoading />;
   if (list.error) {
+    if (heading && list.error.status === 403) return null;
     return list.error.status === 403 ? (
       <p className="text-xs text-[var(--muted-foreground)]" data-testid="agent-memory-no-access">
         {t('agentMemory.noAccess')}
       </p>
     ) : (
-      <ApiErrorBanner error={list.error} onRetry={list.reload} />
+      section(<ApiErrorBanner error={list.error} onRetry={list.reload} />)
     );
   }
 
   const files = list.data?.items ?? [];
   const limits = list.data?.limits;
-  return (
+  return section(
     <div className="space-y-3 text-xs" data-testid="agent-memory">
       <p className="text-[var(--muted-foreground)]">{t('agentMemory.explainer')}</p>
       <form

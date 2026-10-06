@@ -72,7 +72,9 @@ describe('TemplateChangesTab', () => {
     render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
     const [pending] = await screen.findAllByRole('article', { name: 'Sửa role reviewer' });
     expect(within(pending).getByText('Chờ duyệt')).toBeInTheDocument();
-    expect(within(pending).getByText(/Đổi tên cho rõ/)).toBeInTheDocument();
+    // Thẻ không hiện khối lý do của người gửi và tab không có đoạn ghi chú dài ở đầu.
+    expect(within(pending).queryByText(/Đổi tên cho rõ/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Thay đổi Template do người không có quyền ghi gửi lên/)).not.toBeInTheDocument();
     expect(screen.getByText('Áp thất bại (template_changed): Template đã có version mới.')).toBeInTheDocument();
     expect(stub.callsTo('/api/v1/template-changes')[0].url).toContain('status=pending');
   });
@@ -87,16 +89,32 @@ describe('TemplateChangesTab', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Đã ghi quyết định');
   });
 
-  it('Từ chối cần ghi chú', async () => {
+  it('Từ chối mở hộp thoại nhập lý do; không có lý do thì không xác nhận được, có thì gửi reject kèm lý do', async () => {
     const stub = stubFetch(handler);
     render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
-    fireEvent.click(await screen.findByRole('button', { name: 'Từ chối' }));
-    expect(screen.getByText('Từ chối cần có ghi chú.')).toBeInTheDocument();
-    expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')).toHaveLength(0);
-    fireEvent.change(screen.getByLabelText('Ghi chú cho người gửi'), { target: { value: 'Giữ tên cũ' } });
+    // Thẻ không còn ô ghi chú sẵn: ghi chú chỉ xuất hiện khi bấm Từ chối.
+    expect(await screen.findByRole('button', { name: 'Từ chối' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Lý do từ chối')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Từ chối' }));
+    const dialog = await screen.findByRole('dialog');
+    const confirm = within(dialog).getByRole('button', { name: 'Xác nhận từ chối' });
+    expect(confirm).toBeDisabled();
+    expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')).toHaveLength(0);
+    fireEvent.change(within(dialog).getByLabelText('Lý do từ chối'), { target: { value: 'Giữ tên cũ' } });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
     await waitFor(() => expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')[0]?.body).toMatchObject({
       choice: 'reject', comment: 'Giữ tên cũ' }));
+  });
+
+  it('Duyệt gửi ngay, không hỏi ghi chú; thẻ không còn JSON "Nội dung thay đổi"', async () => {
+    const stub = stubFetch(handler);
+    render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
+    await screen.findAllByRole('button', { name: 'Duyệt' });
+    expect(screen.queryByText('Nội dung thay đổi')).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Duyệt' })[0]);
+    await waitFor(() => expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')[0]?.body).toMatchObject({
+      choice: 'approve', comment: null }));
   });
 
   it('yêu cầu do agent gửi thay requester hiện "qua agent … trong hội thoại"', async () => {

@@ -16,7 +16,7 @@ from persistence.schema import turn_requests
 from task_services.platform import Denied
 from test_agent_lifecycle import audits, send
 from test_model_settings import settings_api  # noqa: F401  (env trần của trang Cài đặt)
-from test_template_platform import DIRECTOR, MANAGER, ORCH, ORG, REVIEWER, ROUTINE, sample  # noqa: F401
+from test_template_platform import ADMIN, DIRECTOR, MANAGER, ORCH, ORG, REVIEWER, ROUTINE, sample  # noqa: F401
 from tests.db_support import set_approval_mode
 
 URL = "/api/v1/me/preferences"
@@ -36,12 +36,12 @@ def prefs(settings_api, engine):
                      .values(status="cancelled"))
     for user in (MANAGER, REVIEWER, DIRECTOR):
         set_approval_mode(engine, ORG, user, None)
-    current = client.get(SETTINGS, headers=headers(MANAGER)).json()
+    current = client.get(SETTINGS, headers=headers(ADMIN)).json()
     if current.get("auto_mode_disabled"):
         body = {key: current[key] for key in ("max_output_tokens", "model_ref", "max_model_steps",
                                               "tree_max_model_steps", "reasoning_summary", "max_tokens",
                                               "tree_max_tokens", "tree_max_seconds")}
-        client.put(SETTINGS, headers=headers(MANAGER),
+        client.put(SETTINGS, headers=headers(ADMIN),
                    json=body | {"expected_version": current["version"], "auto_mode_disabled": False})
 
 
@@ -119,11 +119,11 @@ def test_request_pins_requester_mode_and_change_applies_to_next_request(prefs, e
 
 def test_org_switch_forces_plan_first_for_everyone(prefs, engine):
     client, _, headers = prefs
-    current = client.get(SETTINGS, headers=headers(MANAGER)).json()
+    current = client.get(SETTINGS, headers=headers(ADMIN)).json()
     assert current["auto_mode_disabled"] is False
     body = {key: current[key] for key in ("max_output_tokens", "model_ref", "max_model_steps", "tree_max_model_steps",
                                           "reasoning_summary", "max_tokens", "tree_max_tokens", "tree_max_seconds")}
-    disabled = client.put(SETTINGS, headers=headers(MANAGER),
+    disabled = client.put(SETTINGS, headers=headers(ADMIN),
                           json=body | {"expected_version": current["version"], "auto_mode_disabled": True})
     assert disabled.status_code == 200, disabled.text
     assert disabled.json()["auto_mode_disabled"] is True

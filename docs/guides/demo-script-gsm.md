@@ -9,7 +9,11 @@ Dựng từ phiên kiểm thử 02/10 và 03/10/2026 (`docs/reviews/agent-answer
    đổi code backend phải khởi động lại worker (worker không tự nạp lại).
 2. Seed Template mới nhất nếu `templates/green_sm_fleet` đổi: `npm run template:seed -- templates/green_sm_fleet --org
    org-green-sm --force-new-version`.
-3. Đồng hồ dữ liệu: `npm run fleet:clock -- --freeze "2026-09-29 06:10"`.
+3. Đồng hồ dữ liệu: `npm run fleet:clock -- --freeze "2026-09-29 06:10"`. Muốn tình huống rơi vào ngày demo: sau đó
+   chạy `npm run fleet:db:shift-to-today -- --yes` (đồng hồ frozen dời theo, thành 06:10 hôm nay), tải đè 3 CSV script in
+   ra lên Sheet cùng tên trên Drive, và ở bước 2 nói ngày demo thay cho "29/09" (Doc trên Drive vẫn ghi ví dụ 29/09). Sau
+   demo: `npm run fleet:db:shift-to-today -- --to 2026-09-29 --yes` và tải lại CSV gốc (`.local/fleet_db/reference/`).
+   Xem [tools/fleet_db/README.md](../../tools/fleet_db/README.md) §Dời ngày cho demo.
 4. Dọn hộp thư quản lý: hủy request còn treo của `org-green-sm`, đánh dấu đã đọc thông báo cũ.
 5. Kiểm tra Kết nối → Google của org còn kết nối.
 6. Đăng nhập: "Chọn người dùng mẫu" → **Quản lý phụ trách đội xe**.

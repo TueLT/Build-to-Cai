@@ -102,8 +102,8 @@ def test_agent_submits_request_admin_approves(flow, engine):
     assert NEW_PERMISSION.model_dump() in after["permissions"]
 
 
-@pytest.mark.parametrize(("user", "reason"), [(MANAGER, "template.propose"), (ADMIN, "sửa trực tiếp")])
-def test_agent_cannot_submit_without_propose_or_for_admin(flow, engine, user, reason):
+@pytest.mark.parametrize(("user", "reason"), [(ADMIN, "sửa trực tiếp")])
+def test_agent_cannot_submit_for_admin(flow, engine, user, reason):
     client, headers, worker = flow
     count = ticket_count(engine)
     start_chat(client, headers, user, ORCH, "Đổi chức danh reviewer giúp tôi.")
@@ -116,7 +116,7 @@ def test_agent_cannot_submit_without_propose_or_for_admin(flow, engine, user, re
 def test_agent_propose_grant_does_not_leak_to_requesters(flow):
     client, *_ = flow
     services = client.app.state.services
-    # Manager chạy được agent điều phối (agent.execute) nhưng grant `template.propose` của agent không lan sang người.
+    # Admin chạy được agent điều phối (agent.execute) nhưng grant `template.propose` của agent không lan sang người.
     with pytest.raises(Denied):
-        services.authorize(services.viewer(MANAGER), Action.TEMPLATE_PROPOSE, ResourceType.TEMPLATE, ORG,
+        services.authorize(services.viewer(ADMIN), Action.TEMPLATE_PROPOSE, ResourceType.TEMPLATE, ORG,
                            payload_digest="probe")
