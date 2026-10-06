@@ -1,3 +1,4 @@
+import { compareAgentNames } from '../../lib/agentOrder';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Search } from 'lucide';
@@ -42,7 +43,7 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
     do { const page = await listAgents({ devUser, signal }, cursor);
       items.push(...page.items); cursor = page.next_cursor ?? undefined;
     } while (cursor);
-    return items;
+    return items.sort(compareAgentNames);
   }, [devUser], undefined, `agents:list:${devUser}`);
   // Spec 014: nút "Tạo agent" chỉ hiện khi API trả options (người dùng có agent.create).
   const creation = useApiResource<AgentCreationOptions | null>(

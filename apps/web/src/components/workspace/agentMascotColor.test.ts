@@ -9,3 +9,14 @@ describe('agentMascotColor', () => {
     expect(['blue', 'purple', 'green', 'yellow', 'red']).toContain(agentMascotColor('sample-orchestrator'));
   });
 });
+
+describe('assignAgentMascotColors', () => {
+  it('gán màu khác nhau cho các agent của Template Green SM (băm thuần trùng A02/A03)', async () => {
+    const { assignAgentMascotColors } = await import('../../lib/agentMascotColor');
+    const ids = ['gsm-quan-ly-doi-xe', 'gsm-tinh-trang-xe', 'gsm-ha-tang-sac', 'gsm-nhu-cau-khu-vuc', 'gsm-noti-bot'];
+    assignAgentMascotColors(ids);
+    expect(new Set(ids.map(agentMascotColor)).size).toBe(5);
+    assignAgentMascotColors([...ids].reverse());
+    expect(new Set(ids.map(agentMascotColor)).size).toBe(5);
+  });
+});
