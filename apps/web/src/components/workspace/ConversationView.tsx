@@ -50,7 +50,7 @@ import { RunTimeline } from './RunTimeline';
 import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { ApprovalModeChip } from './ApprovalModeChip';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
-import { TASK_STATUS_LABEL, TERMINAL_RUN_STATUSES } from './apiLabels';
+import { taskStatusLabel, TERMINAL_RUN_STATUSES } from './apiLabels';
 import { formatPausedSince } from './pausedSince';
 import { MorphIcon } from '../common/MorphIcon';
 import { ChatComposer } from '../common/ChatComposer';
@@ -934,7 +934,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         const text = task.status === 'open' ? `${t('chat.outcome.sentTo', { name })} · ${t('activity.waitingAccept', { name })}`
           : task.status === 'in_progress' ? t('chat.outcome.accepted', { name })
           : task.status === 'completed' ? t('chat.outcome.done', { name })
-          : t('chat.handoffState', { name, state: TASK_STATUS_LABEL[task.status] });
+          : t('chat.handoffState', { name, state: taskStatusLabel(task.status) });
         return (
           <p key={task.task_id} data-testid="handoff-status" data-status={task.status}
             className="flex items-center gap-1.5 text-[length:var(--chat-small)] text-[var(--foreground)]">

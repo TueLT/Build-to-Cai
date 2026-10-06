@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useStreamUpdates } from '../../api/useWorkspaceStream';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiError, getTaskDetail } from '../../api/client';
@@ -18,13 +19,14 @@ const SUMMARY_CLAMP_LINES = 6;
  * detail kể cả title/summary, nên các trạng thái 403/409 được xử lý riêng ở đây.
  */
 export function TaskEvidenceSection({ taskId, devUser }: { taskId: string; devUser: string }) {
+  const { t } = useTranslation();
   const stream = useStreamUpdates();
   const [expanded, setExpanded] = useState(false);
   const detail = useApiResource(signal => getTaskDetail(taskId, { devUser, signal }), [taskId, devUser, stream.revision], undefined, `task-detail:${devUser}:${taskId}`);
   const data = detail.loading || detail.error ? null : detail.data;
   const payload = data?.canonical_payload;
 
-  if (detail.loading) return <ApiLoading label="Đang kiểm tra quyền và đọc nội dung…" />;
+  if (detail.loading) return <ApiLoading label={t('taskEvidence.loading')} />;
   if (detail.error) return <TaskEvidenceError error={detail.error} onRetry={detail.reload} />;
   if (!data) return null;
 
@@ -32,13 +34,13 @@ export function TaskEvidenceSection({ taskId, devUser }: { taskId: string; devUs
   const summary = payload?.summary ?? '';
   const long = summary.length > SUMMARY_CLAMP_CHARS || summary.split('\n').length > SUMMARY_CLAMP_LINES;
   const hasAnalysis = Boolean(payload?.observations?.length || payload?.hypotheses?.length || payload?.limitations?.length);
-  return <section aria-label="Nội dung bàn giao" className="space-y-3 text-xs break-words">
+  return <section aria-label={t('taskEvidence.title')} className="space-y-3 text-xs break-words">
     <div className="flex items-center justify-between gap-2">
       <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-        Nội dung bàn giao{payload ? ` · revision ${data.proposal_revision}` : ''}
+        {t('taskEvidence.title')}{payload ? ` · revision ${data.proposal_revision}` : ''}
       </h3>
       <button type="button" className="text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:underline" onClick={detail.reload}>
-        Tải lại
+        {t('common.reload')}
       </button>
     </div>
     {payload && <>
@@ -52,28 +54,28 @@ export function TaskEvidenceSection({ taskId, devUser }: { taskId: string; devUs
         {long && (
           <button type="button" aria-expanded={expanded} className="text-[11px] font-medium text-[var(--blue)] hover:underline"
             onClick={() => setExpanded(value => !value)}>
-            {expanded ? 'Thu gọn' : 'Xem đầy đủ'}
+            {expanded ? t('taskEvidence.collapse') : t('taskEvidence.showFull')}
           </button>
         )}
       </div>
       {payload.requested_followup && (
         <div className="rounded-lg border border-[var(--amber)]/30 bg-[var(--amber-soft)] p-3">
-          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--amber)]">Việc cần làm tiếp</p>
+          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--amber)]">{t('taskEvidence.followup')}</p>
           <Markdown>{payload.requested_followup}</Markdown>
         </div>
       )}
       {hasAnalysis && (
-        <Disclosure label="Phân tích chi tiết">
+        <Disclosure label={t('taskEvidence.analysis')}>
           <div className="space-y-3">
-            {!!payload.observations?.length && <section className="space-y-2"><h4 className="font-medium">Quan sát</h4>{payload.observations.map((item, i) => <div key={i}><p>{item.statement}</p><p className="text-[var(--muted-foreground)]">{item.source_refs.join(' · ')}{item.metric_id ? ` · ${item.metric_id}` : ''}{item.formula_ref ? ` · ${item.formula_ref}` : ''}</p></div>)}</section>}
-            {!!payload.hypotheses?.length && <section className="space-y-2"><h4 className="font-medium">Giả thuyết cần xác minh</h4>{payload.hypotheses.map((item, i) => <div key={i}><p>{item.statement}</p><p>Cơ sở: {item.basis}</p><p>Cần xác minh: {item.needs_verification}</p><p className="text-[var(--muted-foreground)]">{item.source_refs?.join(' · ')}</p></div>)}</section>}
-            {!!payload.limitations?.length && <section><h4 className="font-medium">Giới hạn</h4><ul className="list-disc pl-4">{payload.limitations.map((item, i) => <li key={i}>{item}</li>)}</ul></section>}
+            {!!payload.observations?.length && <section className="space-y-2"><h4 className="font-medium">{t('taskEvidence.observations')}</h4>{payload.observations.map((item, i) => <div key={i}><p>{item.statement}</p><p className="text-[var(--muted-foreground)]">{item.source_refs.join(' · ')}{item.metric_id ? ` · ${item.metric_id}` : ''}{item.formula_ref ? ` · ${item.formula_ref}` : ''}</p></div>)}</section>}
+            {!!payload.hypotheses?.length && <section className="space-y-2"><h4 className="font-medium">{t('taskEvidence.hypotheses')}</h4>{payload.hypotheses.map((item, i) => <div key={i}><p>{item.statement}</p><p>{t('taskEvidence.basis', { text: item.basis })}</p><p>{t('taskEvidence.needsVerification', { text: item.needs_verification })}</p><p className="text-[var(--muted-foreground)]">{item.source_refs?.join(' · ')}</p></div>)}</section>}
+            {!!payload.limitations?.length && <section><h4 className="font-medium">{t('taskEvidence.limitations')}</h4><ul className="list-disc pl-4">{payload.limitations.map((item, i) => <li key={i}>{item}</li>)}</ul></section>}
           </div>
         </Disclosure>
       )}
     </>}
     {!!data.source_refs.length && (
-      <Disclosure label={`Bằng chứng đã sử dụng (${data.source_refs.length})`}>
+      <Disclosure label={t('taskEvidence.evidence', { count: data.source_refs.length })}>
         <MessageSources sources={data.source_refs} devUser={devUser} collapsed={false} />
       </Disclosure>
     )}
@@ -81,13 +83,14 @@ export function TaskEvidenceSection({ taskId, devUser }: { taskId: string; devUs
 }
 
 function TaskEvidenceError({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
+  const { t } = useTranslation();
   // 409: task không gắn với handoff effect đã duyệt (vd task điều tra) — trạng thái bình thường.
   if (error.status === 409) {
-    return <p className="text-xs text-[var(--muted-foreground)] italic">Task không có nội dung bàn giao đã duyệt.</p>;
+    return <p className="text-xs text-[var(--muted-foreground)] italic">{t('taskEvidence.noHandoff')}</p>;
   }
   // 403: thiếu task.read/source.read hiện hành — deny toàn bộ detail, không hiển thị gì thêm.
   if (error.status === 403) {
-    return <p className="text-xs text-[var(--muted-foreground)] italic">Bạn không có quyền đọc nội dung bàn giao của task này.</p>;
+    return <p className="text-xs text-[var(--muted-foreground)] italic">{t('taskEvidence.forbidden')}</p>;
   }
   return <ApiErrorBanner error={error} onRetry={onRetry} />;
 }

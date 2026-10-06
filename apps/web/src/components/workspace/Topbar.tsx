@@ -234,7 +234,7 @@ export const Topbar: React.FC<TopbarProps> = ({
                   type="button"
                   onClick={() => setIsNotificationsOpen(false)}
                   className="flex-none p-1 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] transition-colors cursor-pointer"
-                  aria-label={isVi ? 'Đóng' : 'Close'}
+                  aria-label={t('common.close')}
                 >
                   <MorphIcon icon={X} size={14} />
                 </button>
@@ -351,7 +351,7 @@ export const Topbar: React.FC<TopbarProps> = ({
           type="button"
           onClick={toggleLanguage}
           className="flex items-center justify-center h-8 px-2.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-[var(--foreground)] transition-colors text-xs font-semibold cursor-pointer shadow-sm min-w-[36px]"
-          title={isVi ? t('common.switchLanguage', 'Chuyển sang English') : t('common.switchLanguage', 'Switch to Vietnamese')}
+          title={t('common.switchLanguage')}
           aria-label={t('common.language', 'Language')}
         >
           <span className="text-[11px] font-bold tracking-wider uppercase">

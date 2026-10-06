@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import i18n from '../../i18n';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Copy } from 'lucide';
@@ -80,7 +81,7 @@ const components: Components = {
       {children}
     </a>
   ),
-  img: ({ alt, src }) => <span className="text-[var(--muted-foreground)]">[ảnh: {alt || src}]</span>,
+  img: ({ alt, src }) => <span className="text-[var(--muted-foreground)]">{i18n.t('markdown.image', { name: alt || src })}</span>,
   // Inline code và token tô màu: kiểu trong `.markdown` (styles.css) để phân biệt được code trong dòng với khối code.
   code: ({ className, children }) => <code className={`mono ${className ?? ''}`}>{children}</code>,
   pre: ({ node, children }) => <CodeBlock node={node as HastNode | undefined}>{children}</CodeBlock>,
