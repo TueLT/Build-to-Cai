@@ -549,12 +549,17 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     const lines = screen.getAllByTestId('task-line');
     expect(lines.map((line) => line.getAttribute('data-thread'))).toEqual(['asg-1', 'asg-2']);
     expect(within(lines[1]).getByTestId('task-head')).toHaveTextContent('@Phân tích mẫu Doc quy dinh');
-    // Câu tiến độ của agent gốc nằm trong dòng lượt (gắn trên câu trả lời), không đứng riêng.
-    expect(screen.queryByTestId('progress-note')).toBeNull();
+    // Câu tổng quan đứng trước cả đợt giao việc và không lặp khi mở dòng lượt.
+    const overview = screen.getByTestId('progress-note');
+    expect(overview).toHaveTextContent('Đang giao song song.');
+    expect(follows(screen.getByText('Xin chao'), overview)).toBe(true);
+    expect(follows(overview, lines[0])).toBe(true);
+    fireEvent.click(screen.getByTestId('activity-summary'));
+    expect(screen.getAllByText('Đang giao song song.')).toHaveLength(1);
     expect(follows(lines[1], screen.getByTestId('activity-summary'))).toBe(true);
     expect(screen.getByTestId('activity-summary')).toHaveTextContent('Đã giao 2 việc cho sample-analyst, Phân tích mẫu');
     // Hai tin giao việc liền nhau của cùng agent trong 5 phút: một đầu hàng.
-    expect(lines.map((line) => !!line.closest('.msg-head-row'))).toEqual([true, false]);
+    expect(lines.map((line) => !!line.closest('.msg-head-row'))).toEqual([false, false]);
     // Tin giao việc chỉ hiện một lần (là chính hàng tin giao việc).
     expect(screen.getAllByText(/Doc so lieu kho/)).toHaveLength(1);
   });
