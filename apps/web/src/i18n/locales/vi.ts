@@ -10,10 +10,6 @@ export const vi = {
     unread: 'Tin mới',
     agentBadge: 'AGENT',
     actions: 'Thao tác với tin',
-    copy: 'Sao chép',
-    copied: 'Đã chép',
-    download: 'Tải .md',
-    viewSteps: 'Xem các bước',
     replyTo: 'trả lời',
     // Phòng vòng 2 (mục A): chỉ tin @ agent mới thành việc.
     roomPlaceholder: 'Nhắn #{{name}} — gõ @ để giao việc cho agent',
@@ -1403,6 +1399,7 @@ export const vi = {
     // Dòng tóm tắt một lượt (kiểu Claude Code): "● <agent> · <câu tiến độ mới nhất> · N bước", tên agent đứng trước.
     // Spec 054 §3c: lượt của đoạn đã kết thúc (trước chỉ dẫn của người dùng).
     segmentEndedShort: 'đã nhận chỉ dẫn mới',
+    workDetails: 'Chi tiết công việc',
     // Phản hồi #13: lượt kết thúc bằng câu hỏi người / đang chờ người trả lời; việc giao cho người chưa nhận.
     askedYou: 'Đã hỏi bạn',
     asked: 'Đã hỏi {{name}}',
@@ -1695,8 +1692,6 @@ export const vi = {
     // Mục D: hàng trả lời dưới tin giao việc.
     doneAt: 'xong {{time}}',
     partialAt: 'xong một phần {{time}}',
-    more: 'Xem thêm',
-    less: 'Thu gọn',
     openThreadOf: 'Mở luồng việc {{from}} giao cho {{to}}',
     viewThread: 'Xem luồng',
     replies_one: '{{count}} trả lời',
@@ -1719,8 +1714,6 @@ export const vi = {
     region: 'Việc của agent',
     // Phản hồi #2: tiêu đề là agent nhận việc.
     title: 'Luồng · {{name}}',
-    briefMore: 'Xem đầy đủ',
-    briefLess: 'Thu gọn',
     steerTag: 'điều hướng',
     steerPlaceholder: 'Điều hướng {{name}}…',
     steerHint: 'Chỉ dẫn tới agent ở bước kế tiếp',

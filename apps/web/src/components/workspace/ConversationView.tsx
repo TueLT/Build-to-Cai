@@ -27,8 +27,8 @@ import {
   buildConversationTimeline, inWindow, isAgentDialogue, isPlanMessage, threadsInWindow, type ActivitySpan, type ActivityWindow,
   type TimelineEntry,
 } from './conversationTimeline';
-import { groupRows, type RowItem } from './messageRows';
-import { AgentAvatarBox, DayDivider, MessageRow, ToolButton, UnreadDivider, useIsAgent } from './MessageRow';
+import { groupRows, localDay, type RowItem } from './messageRows';
+import { AgentAvatarBox, DayDivider, MessageRow, UnreadDivider, useIsAgent } from './MessageRow';
 import { AnswerActions } from './AnswerActions';
 import { RunSidePanel } from './RunStepsPanel';
 import { ActivityBlock, descendantRuns } from './ActivityBlock';
@@ -46,7 +46,6 @@ import { SummarizingNotice, summaryMarkerPositions, useConversationSummaries, wi
 import { DebatePanel } from './DebatePanel';
 import { PlanCard } from './PlanCard';
 import { SandboxPanel } from './SandboxPanel';
-import { RunTimeline } from './RunTimeline';
 import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { ApprovalModeChip } from './ApprovalModeChip';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
@@ -76,7 +75,6 @@ import {
   FileText,
   FolderOpen,
   Hash,
-  ListTree,
   PanelRight,
   PanelRightClose,
   ListTodo,
@@ -729,9 +727,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         controls={current ? turnControls(run) : undefined}
         details={
           <>
-            {/* Spec 040: chỉ bước của agent gốc; bước của agent con nằm trong luồng của nó. */}
-            <RunTimeline rootRun={run} runs={runs} devUser={currentPersona.id} ownStepsOnly
-              threads={threads} onOpenThread={openTaskThread} window={window} />
+            {/* Không còn "Xem các bước · N bước" (cây bước của agent gốc) trong khối — user yêu cầu 06/10; số bước, thời
+                lượng, token ở menu "⋯" của câu trả lời. */}
             {debates.filter((item) => !judging(item)).map(debate)}
             {/* Sandbox chạy code (Spec 024): code + output, thu gọn mặc định. Spec 040: chỉ lần chạy của agent gốc; lần
                 chạy của agent con nằm trong luồng của nó. */}
@@ -1144,14 +1141,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     /* Câu trả lời của agent. Phòng: dòng "trả lời @<Người>" (phản hồi #20); bản Slack tối giản bỏ thanh màu bên trái —
        màu người chỉ còn ở @nhắc và avatar. */
     const bar = palette.show && requester ? palette.tone(requester).hue : null;
-    const turn = message.run_id ? turnOfRun.get(message.run_id) : undefined;
     const answerRequest = request ?? (message.request_id ? requests.find((item) => item.request_id === message.request_id) : undefined);
     const rootRun = answerRequest?.run_id ? runs[answerRequest.run_id] : message.run_id ? runs[message.run_id] : undefined;
     const tools = message.text ? (
       <>
         <AnswerActions text={messageText} fileName={fileName} />
-        {turn && <ToolButton label={t('chat.viewSteps')} icon={<MorphIcon icon={ListTree} size={13} />}
-          onClick={() => showTurn(message.run_id!, true)} />}
         {/* Mục H: chi tiết vận hành (thời lượng, bước model, token, cấu hình) ở menu "⋯". */}
         {rootRun && <RunDetailsMenu rootRun={rootRun} viewer={currentPersona.id} />}
       </>
@@ -1217,7 +1211,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     const author = runs[draft.runId]?.agent_ref ?? conversation?.target_agent_id ?? '';
     streamItems.push({ key: `draft-${draft.runId}`, author, time: null, value: { kind: 'draft', runId: draft.runId, text: draft.text } });
   }
-  const rows = groupRows(streamItems, { unreadAfter, viewer: currentPersona.id });
+  const rows = groupRows(streamItems, { unreadAfter, viewer: currentPersona.id, today: localDay(new Date().toISOString()) });
 
   /** Một mục trong hàng. `head`: mục đầu nhóm (avatar, tên, giờ). */
   const renderItem = (item: RowItem<StreamValue>, head: boolean): React.ReactNode => {

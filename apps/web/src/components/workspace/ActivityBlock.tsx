@@ -82,7 +82,8 @@ function useNow(active: boolean): number {
  * Dòng lượt của agent gốc (kiểu Claude Code, phản hồi vòng 2 mục B/C/G). Dòng nói **bằng lời** việc lượt đã làm, dựng từ
  * dòng hoạt động của lượt (không còn "N bước"):
  *
- *   ✓ Đã giao 1 việc cho A02 · tra 1 tài liệu · 4 phút ›      (xong — gắn trên câu trả lời của lượt)
+ *   ✓ Chi tiết công việc ›                                    (xong — gắn trên câu trả lời của lượt; câu "Đã giao 1 việc cho
+ *                                                              A02 · tra 1 tài liệu · 4 phút" ở tooltip — user yêu cầu 06/10)
  *   ◌ Đang chờ A02 · 2 phút  /  ◌ đang đọc dữ liệu · 1 phút     (đang chạy — ở dải "đang làm" trên khung soạn)
  *
  * - Lượt "trò chuyện" (không dùng tool, không giao việc, không đề xuất/duyệt — vd "@A01 cảm ơn") đã xong: không có dòng
@@ -198,12 +199,15 @@ export function ActivityBlock({
     ? t('activity.waitingYouAnswer') : t('activity.waitingAnswer', { name: agentName(person) }));
   let tone: Tone;
   let body: string;
+  // Lượt đã xong / đoạn đã kết thúc: dòng ngắn "Chi tiết công việc", câu tóm tắt đầy đủ ở tooltip.
+  let title: string | undefined;
   let working = false;
   if (!current) {
     // Đoạn đã kết thúc (đã hỏi người / có chỉ dẫn mới): lượt trò chuyện thì không có dòng.
     if (plain && !expanded) return null;
     tone = 'idle';
-    body = join(summary || t('activity.segmentEndedShort'), duration);
+    body = summary ? t('activity.workDetails') : join(t('activity.segmentEndedShort'), duration);
+    if (summary) title = join(summary, duration);
   } else if (humanWait) {
     tone = 'waiting';
     const self = humanWait.agent_ref === rootRun.agent_ref;
@@ -221,7 +225,8 @@ export function ActivityBlock({
     // Mục B: lượt trò chuyện xong → chỉ còn tin của agent.
     if (plain && !expanded) return null;
     tone = 'done';
-    body = join(summary || t('room.done'), duration);
+    body = summary ? t('activity.workDetails') : join(t('room.done'), duration);
+    if (summary) title = join(summary, duration);
   } else if (rootRun.status === 'failed' || rootRun.status === 'cancelled') {
     tone = 'failed';
     body = join(capitalize(rootRun.status === 'failed' ? t('room.failed') : t('activity.cancelled', { progress: '' })),
@@ -304,6 +309,7 @@ export function ActivityBlock({
           onClick={onToggle}
           data-testid="activity-summary"
           data-tone={tone}
+          title={title}
           className="group flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)]"
         >
           {lead}

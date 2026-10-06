@@ -1,8 +1,8 @@
 /**
  * Hàng tin kiểu Slack (wireframe phòng đã duyệt 04/10, phản hồi #6/#9/#10): mọi tin căn trái — avatar 36px · tên đậm ·
  * nhãn AGENT · giờ (HH:mm) ở đầu hàng, nội dung bên dưới; không còn bong bóng phải cho tin của chính mình. Mục sau của
- * nhóm cùng người (≤ 5 phút) không lặp đầu hàng, giờ hiện ở lề trái khi rê chuột. Thanh thao tác (chép, tải, xem các
- * bước…) chỉ hiện khi rê chuột/focus vào hàng — vẫn Tab tới được.
+ * nhóm cùng người (≤ 5 phút) không lặp đầu hàng, giờ hiện ở lề trái khi rê chuột. Hàng icon thao tác (chép, tải, ⋯) nằm
+ * dưới nội dung như Claude web, chỉ hiện khi rê chuột/focus vào hàng — vẫn Tab tới được.
  */
 import React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -94,21 +94,6 @@ export function AuthorName({ refId, agent, className = '' }: { refId: string; ag
   );
 }
 
-/** Nút của thanh thao tác khi rê chuột. */
-export function ToolButton({ label, icon, onClick, pressed }: {
-  label: string;
-  icon?: React.ReactNode;
-  onClick: () => void;
-  pressed?: boolean;
-}) {
-  return (
-    <button type="button" className="msg-tool" onClick={onClick} aria-pressed={pressed}>
-      {icon}
-      <span>{label}</span>
-    </button>
-  );
-}
-
 /**
  * Một hàng của luồng chính. `head`: hàng đầu nhóm (avatar, tên, giờ); không có thì giờ ở lề trái khi rê chuột.
  * `author = null`: mục hệ thống — không avatar, nội dung thẳng cột nội dung.
@@ -135,7 +120,6 @@ export function MessageRow({ author, agent = false, time, head, tools, children,
   return (
     <Tag id={id} aria-label={label} aria-busy={busy || undefined} data-testid={testId}
       className={`msg-row ${head && author ? 'msg-head-row' : ''}`}>
-      {tools ? <div className="msg-tools" role="toolbar" aria-label={t('chat.actions')}>{tools}</div> : null}
       <div className="flex justify-end">
         {head && author ? (avatarWrap ?? ((node: React.ReactNode) => node))(<RowAvatar refId={author} agent={agent} />)
           : clock ? <time className="msg-gutter-time" dateTime={time ?? undefined}>{clock}</time> : null}
@@ -148,6 +132,8 @@ export function MessageRow({ author, agent = false, time, head, tools, children,
           </div>
         )}
         {children}
+        {/* Thao tác của tin (chép, tải, ⋯): hàng icon dưới nội dung như Claude web, không đè lên tin (user yêu cầu 06/10). */}
+        {tools ? <div className="msg-actions" role="toolbar" aria-label={t('chat.actions')}>{tools}</div> : null}
       </div>
     </Tag>
   );

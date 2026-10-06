@@ -335,16 +335,17 @@ describe('ConversationView — hàng tin kiểu Slack (wireframe 04/10)', () => 
     view({ history: [USER_MESSAGE, FINAL_MESSAGE], requests: [REQUEST], runs: { 'run-1': run({ status: 'succeeded' }) } });
     const agent = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
     expect(agent.querySelector('.markdown')).toHaveClass('w-full');
-    // Phản hồi #10: nút nằm trong thanh thao tác của hàng (ẩn tới khi rê chuột/focus — CSS `.msg-tools`), vẫn Tab tới được.
+    // Hàng icon thao tác dưới nội dung tin (kiểu Claude web — ẩn tới khi rê chuột/focus, CSS `.msg-actions`), vẫn Tab tới được.
     const toolbar = within(agent).getByRole('toolbar', { name: 'Thao tác với tin' });
-    expect(toolbar).toHaveClass('msg-tools');
+    expect(toolbar).toHaveClass('msg-actions');
+    expect(toolbar.parentElement).toHaveClass('msg-body');
     expect(within(toolbar).getByTestId('answer-actions')).toBeInTheDocument();
     expect(within(toolbar).getByRole('button', { name: 'Sao chép câu trả lời' })).toBeInTheDocument();
     expect(within(toolbar).getByRole('button', { name: 'Tải câu trả lời (.md)' })).toBeInTheDocument();
-    // Mục B: lượt trò chuyện (không tool, không giao việc) không có dòng lượt; "Xem các bước" vẫn mở được các bước.
+    // Mục B: lượt trò chuyện (không tool, không giao việc) không có dòng lượt; không còn nút "Xem các bước" (user bỏ cây
+    // bước khỏi hội thoại 06/10).
     expect(screen.queryByTestId('activity-summary')).toBeNull();
-    fireEvent.click(within(toolbar).getByRole('button', { name: 'Xem các bước' }));
-    expect(screen.getByTestId('activity-summary')).toHaveAttribute('aria-expanded', 'true');
+    expect(within(toolbar).queryByRole('button', { name: 'Xem các bước' })).toBeNull();
     // Mục H: chi tiết vận hành của lượt (thời lượng, bước model, token) ở menu "⋯", không dưới câu trả lời.
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Thêm' }));
     expect(screen.getByRole('dialog', { name: 'Chi tiết lượt' })).toBeInTheDocument();
@@ -490,7 +491,8 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     expect(line.closest('.msg-row')).not.toBeNull();
     const summary = screen.getByTestId('activity-summary');
     // Mục C: dòng lượt nói việc đã làm bằng lời, gắn trên câu trả lời của lượt.
-    expect(summary).toHaveTextContent('Đã giao 1 việc cho sample-analyst · 5 phút');
+    expect(summary).toHaveTextContent(/Chi tiết công việc$/);
+    expect(summary).toHaveAttribute('title', 'Đã giao 1 việc cho sample-analyst · 5 phút');
     expect(summary).toHaveAttribute('data-tone', 'done');
     // Thứ tự: tin của người < tin giao việc < dòng lượt (trong hàng câu trả lời) < chữ của câu trả lời.
     const answerRow = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
@@ -529,7 +531,7 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     // Câu tiến độ của agent gốc nằm trong dòng lượt (gắn trên câu trả lời), không đứng riêng.
     expect(screen.queryByTestId('progress-note')).toBeNull();
     expect(follows(lines[1], screen.getByTestId('activity-summary'))).toBe(true);
-    expect(screen.getByTestId('activity-summary')).toHaveTextContent('Đã giao 2 việc cho sample-analyst, Phân tích mẫu');
+    expect(screen.getByTestId('activity-summary').getAttribute('title')).toContain('Đã giao 2 việc cho sample-analyst, Phân tích mẫu');
     // Hai tin giao việc liền nhau của cùng agent trong 5 phút: một đầu hàng.
     expect(lines.map((line) => !!line.closest('.msg-head-row'))).toEqual([true, false]);
     // Tin giao việc chỉ hiện một lần (là chính hàng tin giao việc).
@@ -796,13 +798,9 @@ describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
     expect(within(screen.getByRole('article', { name: `Tin nhắn từ ${GRANDCHILD}` })).getByTestId('message-author'))
       .toHaveTextContent(GRANDCHILD);
     expect(screen.getByTestId('asked-by')).toHaveTextContent('hỏi bạn');
+    // Mở khối: không còn cây bước "Xem các bước · N bước" (user yêu cầu 06/10).
     fireEvent.click(screen.getByTestId('activity-summary'));
-    fireEvent.click(await screen.findByTestId('timeline-summary'));
-    const tree = screen.getByRole('list', { name: 'Các bước của yêu cầu' });
-    expect(within(tree).getAllByTestId('timeline-step')).toHaveLength(1);
-    expect(within(tree).getByTestId('timeline-delegation')).toBeInTheDocument();
-    expect(within(tree).queryByTestId('timeline-tool')).toBeNull();
-    expect(within(tree).getByTestId('timeline-thread-link')).toBeInTheDocument();
+    expect(screen.queryByTestId('timeline-summary')).toBeNull();
   });
 });
 
@@ -852,9 +850,10 @@ describe('ConversationView — một khối hoạt động thu gọn cho mỗi r
     fireEvent.click(within(dialog).getByRole('button', { name: 'Đóng' }));
     expect(screen.queryByRole('dialog')).toBeNull();
 
+    // Mở khối cũng không tải bước chạy (khối không còn cây bước).
     fireEvent.click(screen.getByTestId('activity-summary'));
     expect(screen.getByTestId('activity-summary')).toHaveAttribute('aria-expanded', 'true');
-    expect(stub.callsTo('/runs/run-1/activity')).toHaveLength(1);
+    expect(stub.callsTo('/runs/run-1/activity')).toHaveLength(0);
   });
 
   it('run xong có câu trả lời: dòng lượt rời dải "đang làm", gắn trên câu trả lời, giữ trạng thái mở', () => {
@@ -1366,7 +1365,7 @@ describe('Spec 054: dòng thời gian, câu tiến độ, câu trả lời đầ
     expect(screen.queryByTestId('answer-actions')).toBeNull();
   });
 
-  it('mục C: lượt xong không có dòng "… đã xử lý xong" riêng — dòng lượt thành "✓ Đã <việc đã làm> · thời lượng"', async () => {
+  it('mục C: lượt xong không có dòng "… đã xử lý xong" riêng — dòng lượt "✓ Chi tiết công việc", tooltip "Đã <việc đã làm> · thời lượng"', async () => {
     const item = (n: number) => ({ step_id: `run-1:tool:${n}`, run_id: 'run-1', agent_ref: AGENT, kind: 'tool_call',
       status: 'ok', step_no: n, tool_id: 'fleet.rows', outcome_kind: null, reasoning_requested: false,
       reasoning_summary: null, started_at: at(1), finished_at: at(2) });
@@ -1375,7 +1374,8 @@ describe('Spec 054: dòng thời gian, câu tiến độ, câu trả lời đầ
     view({ history: [user, progress1, final], requests: [{ ...REQUEST, status: 'finished' } as RequestView],
       runs: { 'run-1': run({ run_id: 'run-1', status: 'succeeded' }) } });
     const summary = await screen.findByTestId('activity-summary');
-    await waitFor(() => expect(summary).toHaveTextContent(/^✓Đã đọc dữ liệu 2 lần · 6 phút$/));
+    await waitFor(() => expect(summary).toHaveAttribute('title', 'Đã đọc dữ liệu 2 lần · 6 phút'));
+    expect(summary).toHaveTextContent(/^✓Chi tiết công việc$/);
     expect(screen.getAllByTestId('activity-summary')).toHaveLength(1);
     expect(screen.queryByText(/đã xử lý xong|đã làm việc với/)).toBeNull();
   });

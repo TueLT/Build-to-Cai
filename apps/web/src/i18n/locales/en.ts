@@ -9,10 +9,6 @@ export const en: Translations = {
     unread: 'New messages',
     agentBadge: 'AGENT',
     actions: 'Message actions',
-    copy: 'Copy',
-    copied: 'Copied',
-    download: 'Download .md',
-    viewSteps: 'View steps',
     replyTo: 'replying to',
     // Room round 2 (item A): only messages that @-mention an agent start a task.
     roomPlaceholder: 'Message #{{name}} — type @ to give an agent a task',
@@ -1398,6 +1394,7 @@ export const en: Translations = {
     // One summary line per turn (Claude Code style): "● <agent> · <latest progress note> · N steps", agent name first.
     // Spec 054 §3c: turn of a finished segment (before the user's instruction).
     segmentEndedShort: 'got new guidance',
+    workDetails: 'Work details',
     // Feedback #13: turn ended asking a person / waiting for a person's answer; person task not yet accepted.
     askedYou: 'Asked you',
     asked: 'Asked {{name}}',
@@ -1690,8 +1687,6 @@ export const en: Translations = {
     // Item D: reply row under the task message.
     doneAt: 'done {{time}}',
     partialAt: 'partly done {{time}}',
-    more: 'Show more',
-    less: 'Show less',
     openThreadOf: 'Open the thread of the task {{from}} gave {{to}}',
     viewThread: 'View thread',
     replies_one: '{{count}} reply',
@@ -1714,8 +1709,6 @@ export const en: Translations = {
     region: 'Agent task',
     // Feedback #2: the title is the agent doing the work.
     title: 'Thread · {{name}}',
-    briefMore: 'Show all',
-    briefLess: 'Show less',
     steerTag: 'steering',
     steerPlaceholder: 'Steer {{name}}…',
     steerHint: 'The agent picks this up at its next step',

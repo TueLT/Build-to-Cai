@@ -42,11 +42,11 @@ export function RunDetailsMenu({ rootRun, viewer }: { rootRun: RunView; viewer: 
     <span ref={ref} className="relative inline-flex">
       <button type="button" className="msg-tool" aria-label={t('chat.more')} title={t('chat.more')} aria-expanded={open}
         onClick={() => setOpen(!open)}>
-        <MorphIcon icon={Ellipsis} size={13} />
+        <MorphIcon icon={Ellipsis} size={15} />
       </button>
       {open && (
         <div role="dialog" aria-label={t('runDetails.title')} data-testid="run-details"
-          className="absolute right-0 top-full z-30 mt-1 w-56 rounded-lg border border-[var(--border)] bg-[var(--card)] p-2 text-[length:var(--chat-meta)] shadow-lg">
+          className="absolute left-0 top-full z-30 mt-1 w-56 rounded-lg border border-[var(--border)] bg-[var(--card)] p-2 text-[length:var(--chat-meta)] shadow-lg">
           <p className="mb-1 font-semibold text-[var(--foreground)]">{t('runDetails.title')}</p>
           {rows.length ? (
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">

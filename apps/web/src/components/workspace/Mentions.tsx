@@ -39,7 +39,8 @@ export function Mention({ refId, text }: { refId: string; text?: string }) {
   const id = addresseeId(refId);
   const display = refDisplay(id);
   const agent = refId.startsWith('agent:') || (!refId.startsWith('user:') && display.kind === 'agent');
-  const style: Record<string, string> = agent ? { '--mention': MASCOT_COLORS[agentColor(id)].D }
+  const mascot = agent ? MASCOT_COLORS[agentColor(id)] : null;
+  const style: Record<string, string> = mascot ? { '--mention': mascot.D, '--mention-dark': mascot.A }
     : { '--mention-hue': String(hueOf(id)) };
   const describe = useRefDescription();
   return (
