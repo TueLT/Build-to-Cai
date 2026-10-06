@@ -38,9 +38,6 @@ KEEP_TABLES = frozenset({"routines", "routine_occurrences"})
 NULLIFY = {"memory_file_revisions": ("run_id",)}
 # Run worker đang cầm (đang chạy/sắp chạy); run chờ người/chờ con không bị worker đụng nên xóa được.
 ACTIVE_RUN_STATUSES = ("queued", "running")
-# Bảng append-only có trigger chặn DELETE (migration 0007): tắt đúng trigger đó trong transaction xóa rồi bật lại ngay;
-# DDL của PostgreSQL nằm trong transaction nên lỗi giữa chừng thì trigger cũng được hoàn tác về trạng thái bật.
-IMMUTABLE_TRIGGERS = {"run_config_snapshots": "run_config_immutable", "decisions": "decisions_append_only"}
 CHUNK = 500
 
 Rows = dict[tuple, dict]
@@ -86,6 +83,13 @@ def collect(conn: Connection, conversation_filter) -> dict[str, Rows]:
                             rows[key] = dict(r)
                             changed = True
     return selected
+
+
+def _immutability_triggers(conn: Connection, table: str) -> list[str]:
+    """Trigger do migration tạo (không phải trigger nội bộ của foreign key) chặn DELETE trên bảng."""
+    return list(conn.execute(text(
+        "SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
+        "WHERE c.relname = :table AND NOT t.tgisinternal AND (t.tgtype & 8) <> 0"), {"table": table}).scalars())
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -150,15 +154,17 @@ def main(argv: list[str] | None = None) -> int:
                         conn.execute(update(table).where(_in(pk_cols, part))
                                      .values({col: None for col in NULLIFY[table.name]}))
                 continue
-            print(f"  {table.name}: {len(keys)} dòng")
+            guards = _immutability_triggers(conn, table.name)
+            print(f"  {table.name}: {len(keys)} dòng" + (" (bảng append-only: tạm tắt trigger chặn xóa)" if guards else ""))
             if args.yes:
+                # Bảng append-only (decisions, run_config_snapshots…) có trigger chặn UPDATE/DELETE. Tắt đúng trigger đó
+                # trong transaction này rồi bật lại; DDL của PostgreSQL theo transaction nên lỗi giữa chừng cũng hoàn tác.
+                for name in guards:
+                    conn.execute(text(f'ALTER TABLE "{table.name}" DISABLE TRIGGER "{name}"'))
                 # Một câu lệnh mỗi bảng: bảng tự tham chiếu (run con → run cha) xóa cả hai trong cùng câu lệnh.
-                trigger = IMMUTABLE_TRIGGERS.get(table.name)
-                if trigger:
-                    conn.execute(text(f'ALTER TABLE "{table.name}" DISABLE TRIGGER "{trigger}"'))
                 conn.execute(table.delete().where(_in(pk_cols, keys)))
-                if trigger:
-                    conn.execute(text(f'ALTER TABLE "{table.name}" ENABLE TRIGGER "{trigger}"'))
+                for name in guards:
+                    conn.execute(text(f'ALTER TABLE "{table.name}" ENABLE TRIGGER "{name}"'))
         if not args.yes:
             conn.rollback()
     if args.yes:
