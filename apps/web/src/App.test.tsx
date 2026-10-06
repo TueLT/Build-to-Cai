@@ -228,6 +228,18 @@ describe('App — danh tính theo phiên Google hoặc người mẫu (Spec 057 
     expect(identified.filter((call) => 'X-Dev-User' in call.headers)).toEqual([]);
   });
 
+  it('phiên Google quay về từ bước kết nối Calendar với tài khoản khác: báo kèm email đăng nhập (sửa 06/10/2026)', async () => {
+    window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    stubApi({ me: { ...GOOGLE_ME, google_email: 'nguoi-dung@example.test' } });
+    window.history.pushState({}, '', '/tasks?calendar=error&connector=google-personal&reason=account_mismatch');
+    render(<App />);
+    expect(await screen.findByText(
+      'Bạn đã chọn tài khoản Google khác với tài khoản đăng nhập (nguoi-dung@example.test). Hãy chọn đúng tài khoản.',
+    )).toBeInTheDocument();
+    await waitFor(() => expect(window.location.search).toBe(''));
+    expect(window.location.pathname).toBe('/tasks');
+  });
+
   it('phiên Google: Đăng xuất gọi POST /auth/logout rồi về /login', async () => {
     window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
     const stub = stubApi({ me: GOOGLE_ME });

@@ -461,6 +461,21 @@ describe('ConnectionsView — tài khoản cá nhân (Spec 032)', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Đã ngắt tài khoản cá nhân.'));
     expect(stub.callsTo('/connectors/my/google-personal/account')[0].headers['X-Dev-User']).toBe(ADMIN);
   });
+
+  // Spec 057 (sửa 06/10/2026): kết nối tài khoản cá nhân chỉ nhận đúng tài khoản Google đã liên kết.
+  it('hộp thoại Kết nối nói rõ tài khoản phải chọn; quay về với account_mismatch thì báo chọn sai tài khoản', async () => {
+    window.history.replaceState(null, '', '/settings/connectors?connector=google-personal&oauth=error&reason=account_mismatch');
+    stubFetch((requested, init) => requested.endsWith('/api/v1/connectors/my')
+      ? jsonResponse({ ...myWith({ status: 'not_connected', email: null }), expected_email: MY_EMAIL })
+      : handler(requested, init));
+    render(<ConnectionsView devUser={ADMIN} navigateExternal={vi.fn()} />);
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      `Bạn đã chọn tài khoản Google khác với tài khoản đăng nhập (${MY_EMAIL}). Hãy chọn đúng tài khoản.`);
+    expect(window.location.search).toBe('');
+    fireEvent.click(await screen.findByRole('button', { name: 'Kết nối' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent(`chọn tài khoản ${MY_EMAIL}`);
+    window.history.replaceState(null, '', '/');
+  });
 });
 
 function unmountAll() {

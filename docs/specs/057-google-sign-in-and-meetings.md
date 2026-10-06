@@ -39,7 +39,7 @@ tài khoản Google ở demo (chỉ dùng bộ chọn người mẫu; không m�
 | Q1 | Đăng nhập Google **song song** bộ chọn người mẫu. Bộ chọn chỉ ở `local`/`test`/`demo` (luật hiện có); `production` chỉ có Google. Khi dùng bộ chọn: banner "Đang dùng tài khoản mẫu — không đăng nhập Google". |
 | Q2 | Admin nhập **email Google** của từng người trước. Lần đăng nhập đầu: email đã xác minh (`email_verified`) khớp → lưu `sub` của Google; từ đó khớp theo **`sub`** (không theo email). Tài khoản không khớp → từ chối "Tài khoản Google này chưa được cấp quyền vào cAI". |
 | Q3 | Liên kết email/`sub` ↔ người lưu trong **DB**, sửa ở `/members` (cột "Tài khoản Google", "Gỡ liên kết") bởi người có `role.manage`; không ghi email thật vào repo. |
-| Q4 | Đăng nhập chỉ xin `openid email profile` (trang đăng nhập Google chính thức, Authorization Code + PKCE, `prompt=select_account`). Calendar kết nối **riêng** ở Cài đặt › Kết nối ("Tài khoản Google của bạn", connector `google-personal`, Spec 032). cAI không giữ token API Google; token Calendar ở MCP server Google như hiện nay. |
+| Q4 | Đăng nhập chỉ xin `openid email profile` (trang đăng nhập Google chính thức, Authorization Code + PKCE, `prompt=select_account`). ~~Calendar kết nối **riêng** ở Cài đặt › Kết nối~~ — **sửa 06/10/2026** (xem "Sửa đổi 06/10/2026"): Calendar vẫn là kết nối riêng (connector `google-personal`, Spec 032, client OAuth của MCP server) nhưng được **mời ngay sau khi đăng nhập Google** và **bắt buộc cùng tài khoản Google** với tài khoản đăng nhập. cAI không giữ token API Google; token Calendar ở MCP server Google như hiện nay. |
 | Q5 | Luồng họp: nhờ agent → agent tìm giờ → đề xuất effect tạo sự kiện → requester duyệt → tạo trên lịch chính của requester, mời người tham dự, Google gửi lời mời. |
 | Q6 | Tìm giờ rảnh: chỉ **khối bận** (không tiêu đề/người/địa điểm), qua token của **chính** người được mời, chỉ khi người đó **cho phép** (Q14). Không cho phép → agent chỉ dựa lịch của requester và ghi rõ trong đề xuất. |
 | Q7 | ~~Agent mới "Lịch họp"~~ — **sửa 05/10/2026:** không tách agent; **A01** có tool/effect lịch họp và tự đặt lịch. Role `truong-xuong` được `agent.execute` trên A01 (Q34 04/10). |
@@ -50,6 +50,39 @@ tài khoản Google ở demo (chỉ dùng bộ chọn người mẫu; không m�
 | Q12 | Chỉ mời **thành viên org có email Google đã liên kết**. |
 | Q13 | Agent dời/hủy được **chỉ** sự kiện do requester tổ chức; mỗi thay đổi là một đề xuất cần duyệt. |
 | Q14 | Công tắc "Cho đồng nghiệp xem lúc rảnh/bận" ở mục "Tài khoản Google của bạn"; **mặc định bật** (demo org), người dùng tự tắt; admin chỉ xem, không bật/tắt hộ. |
+
+### Sửa đổi 06/10/2026 — kết nối Calendar ngay khi đăng nhập, cùng tài khoản (Q4)
+
+Project Lead phát hiện: người đăng nhập bằng tài khoản A nhưng kết nối Calendar bằng tài khoản B (không có gì chặn), nên
+cuộc họp được tạo trên lịch của B. Project Lead duyệt phương án A:
+
+1. **Chặn khác tài khoản (MCP server Google).** Bắt đầu kết nối tài khoản cá nhân (`POST /admin/oauth/start`, có
+   `subject`) nhận thêm `expected_email` (tùy chọn) và `return_path` (tùy chọn, đường dẫn tương đối). Cả hai lưu cùng
+   state phía server (callback không nhận lại từ trình duyệt). Có `expected_email` → authorization URL thêm
+   `login_hint=<email>` (Google chọn sẵn tài khoản); ở callback email trong ID token khác `expected_email` (không phân
+   biệt hoa thường) → **thu hồi token vừa nhận, không lưu** (tài khoản đang kết nối, nếu có, giữ nguyên), trình duyệt về
+   `…?connector=<id>&oauth=error&reason=account_mismatch`. Không có `expected_email` → như trước. `return_path` → trình
+   duyệt về `<origin của CAI_GOOGLE_MCP_RETURN_URL><return_path>` thay cho trang Kết nối. Server lên 1.6.0.
+2. **cAI gửi email yêu cầu.** Người đã có email Google liên kết (`google_identities.email`, §2) bấm Kết nối ở Cài đặt ›
+   Kết nối hoặc đi qua bước nối tiếp đăng nhập → cAI gửi `expected_email` = email đó. Người chưa liên kết (người mẫu)
+   giữ hành vi cũ. `GET /connectors/my` trả thêm `expected_email` để FE nói rõ phải chọn tài khoản nào.
+3. **Nối tiếp đăng nhập.** Callback đăng nhập Google thành công, nếu (a) org đã bật mục danh mục `user_oauth` (mục đầu
+   tiên theo thứ tự danh mục có tool bind trong Template hiện hành — ở GSM là `google-personal`), (b) tài khoản cá nhân
+   của người này `not_connected` hoặc `reauth_required`, (c) MCP server trả lời → thay vì về `next`, cAI bắt đầu kết nối
+   với `expected_email` = email vừa đăng nhập, `return_path` = `/api/v1/auth/google/calendar-return?next=<next>`, và
+   chuyển trình duyệt tới màn đồng ý của Google. Quyền + audit như nút Kết nối (`identity.link` trên chính mình,
+   `connector.account_linked`). Thiếu điều kiện nào, môi trường `production` (route kết nối cá nhân chỉ chạy ở
+   local/test/demo), hoặc lỗi bất kỳ → về `next` như trước: đăng nhập không bao giờ hỏng vì Calendar.
+4. **Hủy = vẫn vào.** Route công khai `GET /api/v1/auth/google/calendar-return` đổi kết quả thành `next` kèm
+   `calendar=connected` | `skipped` (hủy/từ chối ở Google) | `error` (+ `reason`, ví dụ `account_mismatch`) và
+   `connector`. FE: `skipped` → thông báo đóng được "Chưa kết nối Google Calendar — agent không đặt lịch họp được cho bạn" + nút
+   "Kết nối"; lần đăng nhập Google sau lại mời nếu vẫn chưa kết nối. `account_mismatch` → "Bạn đã chọn tài khoản Google
+   khác với tài khoản đăng nhập ({{email}}). Hãy chọn đúng tài khoản." (cả sau bước nối tiếp và ở trang Kết nối).
+5. Đăng nhập bằng người mẫu (`X-Dev-User`) không có bước nối tiếp.
+
+Không đổi: Calendar vẫn dùng client OAuth và token store của MCP server (không gộp scope vào client đăng nhập), Spec 032
+subject = initiator. Tài khoản Calendar **đã** kết nối nhầm trước sửa đổi này không tự bị phát hiện: người dùng Ngắt kết
+nối rồi Kết nối lại (lúc đó mới bị kiểm email).
 
 ## Thiết kế
 
@@ -165,6 +198,8 @@ rooms, roles, A01), `contracts/`, `apps/web/src/` (login, client, members, conne
 
 - Contract mới: `/auth/config|me|logout|google/start|google/callback`, `/members/{id}/google-identity`,
   `MemberView.google_email|google_linked`, `UserPreferences.calendar_freebusy_shared`, tool `find_meeting_time`.
+  Sửa đổi 06/10/2026: `/auth/google/calendar-return`, `MyConnectorsView.expected_email`; giao thức quản trị MCP
+  `POST /admin/oauth/start` thêm `expected_email`, `return_path`, lỗi `account_mismatch`.
 - Không đổi: grant/authorize, approval, Spec 032 subject = initiator.
 
 ## Acceptance criteria

@@ -118,7 +118,8 @@ def test_callback_rejects_unknown_expired_and_reused_state_and_reports_denial(go
     now[0] += 601
     assert sessions.consume(expired) is None and sessions.peek(expired) is None
     fresh, verifier = sessions.create(ORG_A, "google-workspace")
-    assert sessions.consume(fresh) == (ORG_A, None, verifier, "google-workspace") and sessions.consume(fresh) is None
+    assert sessions.consume(fresh) == (ORG_A, None, verifier, "google-workspace", None, None)
+    assert sessions.consume(fresh) is None
     for field in ({"return_hint": "../evil"}, {"return_hint": "https://evil.example"}):
         assert httpx2.post(f"{google.origin}/admin/oauth/start", json=field,
                            headers=auth(google, ORG_A)).status_code == 400
@@ -286,7 +287,8 @@ def test_google_oauth_client_uses_pkce_offline_access_and_read_write_scopes():
                                       "https://www.googleapis.com/auth/drive.file",
                                       "https://www.googleapis.com/auth/calendar.events"]
     assert "secret-1" not in url
-    org, subject, verifier, hint = accounts.sessions.consume(query["state"])
+    org, subject, verifier, hint, expected, return_path = accounts.sessions.consume(query["state"])
+    assert (expected, return_path, "login_hint" in query) == (None, None, False)
     assert oauth.pkce_challenge(verifier) == query["code_challenge"] and (org, hint) == (ORG_A, "google-workspace")
     assert accounts.complete(ORG_A, None, "code-1", verifier) == "agent@example.test"
     sent = http.form(0)
@@ -400,3 +402,100 @@ def test_mode_resolution_and_oauth_config_is_required(monkeypatch):
         with pytest.MonkeyPatch.context() as patch:
             patch.delenv(GOOGLE_TOKEN_ENV)
             server.GoogleServer()
+
+
+# --- Spec 057 (06/10/2026): đúng tài khoản Google khi kết nối tài khoản cá nhân ---
+
+EXPECTED = "nguoi-dung.s057@example.test"
+
+
+def start_personal(running, org, **extra):
+    body = {"return_hint": "google-personal", "subject": "user-s057"} | extra
+    return httpx2.post(f"{running.origin}/admin/oauth/start", json=body, headers=auth(running, org))
+
+
+def consent_links(url):
+    page = httpx2.get(url)
+    assert page.status_code == 200, page.text
+    hrefs = [part.split('"')[0].replace("&amp;", "&") for part in page.text.split('href="')[1:]]
+    return page.text, [urllib.parse.urljoin(url, href) for href in hrefs]
+
+
+def personal_status(running, org):
+    return httpx2.get(f"{running.origin}/admin/oauth/status", params={"subject": "user-s057"},
+                      headers=auth(running, org)).json()
+
+
+def test_google_client_adds_login_hint_and_rejects_other_account_without_storing():
+    http = FakeGoogle([(oauth.TOKEN_URL, {"access_token": "at-1", "refresh_token": "rt-khac", "scope": SCOPE,
+                                          "id_token": _id_token("tai-khoan-khac@example.test")}),
+                       (oauth.REVOKE_URL, {})])
+    client = oauth.GoogleOAuthClient("client-1", "secret-1", "http://127.0.0.1:8766/oauth/callback", opener=http)
+    accounts = oauth.OrgAccounts(client, oauth.MemoryTokenStore())
+    url = accounts.start(ORG_A, "google-personal", "user-s057", expected_email=EXPECTED)
+    query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
+    assert query["login_hint"] == EXPECTED
+    pending = accounts.sessions.consume(query["state"])
+    assert (pending.subject, pending.expected_email) == ("user-s057", EXPECTED)
+    with pytest.raises(oauth.OAuthError) as mismatch:
+        accounts.complete(ORG_A, "user-s057", "code-1", pending.verifier, expected_email=pending.expected_email)
+    assert mismatch.value.code == "account_mismatch"
+    # Token vừa nhận bị thu hồi, không lưu gì.
+    assert http.requests[-1].full_url == oauth.REVOKE_URL and http.form(len(http.requests) - 1) == {"token": "rt-khac"}
+    assert accounts.status(ORG_A, "user-s057")["status"] == "not_connected"
+
+
+def test_google_client_same_account_any_case_connects():
+    http = FakeGoogle([(oauth.TOKEN_URL, {"access_token": "at-1", "refresh_token": "rt-1", "scope": SCOPE,
+                                          "id_token": _id_token("Nguoi-Dung.S057@Example.test")})])
+    client = oauth.GoogleOAuthClient("client-1", "secret-1", "http://127.0.0.1:8766/oauth/callback", opener=http)
+    accounts = oauth.OrgAccounts(client, oauth.MemoryTokenStore())
+    assert accounts.complete(ORG_A, "user-s057", "code-1", "v" * 64, expected_email=EXPECTED) == \
+        "Nguoi-Dung.S057@Example.test"
+    assert accounts.status(ORG_A, "user-s057")["status"] == "connected"
+
+
+def test_personal_link_with_expected_email_and_return_path_through_fake_flow(google):
+    started = start_personal(google, ORG_A, expected_email="Nguoi-Dung.S057@example.test",
+                             return_path="/api/v1/back?next=%2Fchat")
+    assert started.status_code == 200, started.text
+    url = started.json()["authorization_url"]
+    assert dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))["login_hint"] == EXPECTED
+    text, (_, _, other) = consent_links(url)
+    assert EXPECTED in text and oauth.FAKE_ACCOUNT_EMAIL in text
+    # Chọn tài khoản khác → không lưu, thu hồi, về đường dẫn trả về với account_mismatch.
+    back = httpx2.get(other)
+    assert back.status_code == 303
+    assert back.headers["location"] == ("http://127.0.0.1:5999/api/v1/back?next=%2Fchat&connector=google-personal"
+                                        "&oauth=error&reason=account_mismatch")
+    assert personal_status(google, ORG_A)["status"] == "not_connected"
+    assert len(google.workspace.fake_client.revoked) == 1
+    # Lần sau chọn đúng tài khoản → kết nối (không return_path → trang Kết nối như cũ).
+    _, (allow, _, _) = consent_links(start_personal(google, ORG_A, expected_email=EXPECTED).json()
+                                     ["authorization_url"])
+    assert httpx2.get(allow).headers["location"] == f"{RETURN_URL}?connector=google-personal&oauth=connected"
+    status = personal_status(google, ORG_A)
+    assert (status["status"], status["email"]) == ("connected", EXPECTED)
+    # Hủy ở màn đồng ý → về đường dẫn trả về với oauth=denied; tài khoản đang kết nối giữ nguyên.
+    _, (_, deny, _) = consent_links(start_personal(google, ORG_A, expected_email=EXPECTED,
+                                                   return_path="/x").json()["authorization_url"])
+    assert httpx2.get(deny).headers["location"] == "http://127.0.0.1:5999/x?connector=google-personal&oauth=denied"
+    assert personal_status(google, ORG_A)["status"] == "connected"
+
+
+def test_personal_link_without_expected_email_keeps_old_behaviour_and_validates_fields(google):
+    url = start_personal(google, ORG_A).json()["authorization_url"]
+    assert "login_hint" not in url
+    _, links = consent_links(url)
+    assert len(links) == 2  # Cho phép · Từ chối
+    assert httpx2.get(links[0]).headers["location"].endswith("oauth=connected")
+    assert personal_status(google, ORG_A)["email"] == oauth.FAKE_ACCOUNT_EMAIL
+    for extra in ({"expected_email": "khong-phai-email"}, {"expected_email": 5},
+                  {"return_path": "https://evil.example.test/x"}, {"return_path": "//evil.example.test"},
+                  {"return_path": "/a\\b"}, {"return_path": "/a b"}, {"return_path": "/a#b"}):
+        assert start_personal(google, ORG_A, **extra).status_code == 400, extra
+    # expected_email chỉ cho tài khoản cá nhân.
+    org_start = httpx2.post(f"{google.origin}/admin/oauth/start",
+                            json={"return_hint": "google-workspace", "expected_email": EXPECTED},
+                            headers=auth(google, ORG_A))
+    assert org_start.status_code == 400

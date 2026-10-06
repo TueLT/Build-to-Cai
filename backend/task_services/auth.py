@@ -12,18 +12,24 @@
   (dùng ở `api.dev_identity.verified_user_id`) chỉ nhận phiên chưa thu hồi, chưa hết hạn, của principal user active.
 - **Đăng xuất**: thu hồi phiên của cookie đang gửi, audit `auth.signed_out`; cookie lạ/hết hạn → chỉ xóa cookie.
 - `me`: danh tính đã xác minh của request (`identity.read` trên chính mình, owner rule S2) + cách đăng nhập.
+- **Kết nối Calendar ngay sau đăng nhập** (sửa 06/10/2026): đăng nhập thành công mà org đã bật tài khoản cá nhân
+  (`user_oauth`) và người này chưa kết nối / cần kết nối lại → thay vì về `next`, chuyển trình duyệt tới màn đồng ý
+  của Google với **cùng** email vừa đăng nhập (`ConnectorServices.chain_link_after_signin`); server MCP đưa trình duyệt
+  về `GET /api/v1/auth/google/calendar-return?next=…` → `next` kèm `calendar=connected|skipped|error`
+  (`calendar_return`). Không đủ điều kiện hoặc lỗi → về `next` như trước.
 
 Token, code, secret không bao giờ vào log/audit/response.
 """
 
 import hashlib
 import hmac
+import re
 import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from sqlalchemy import delete, func, insert, select, update
 
@@ -37,6 +43,7 @@ from runtime_config import (
     SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, GoogleSigninSettings, deployment_environment,
     google_signin_settings, session_secret,
 )
+from task_services.connectors import ConnectorServices
 from task_services.platform import PlatformServices, utcnow
 
 SESSION_COOKIE = "cai_session"
@@ -48,6 +55,13 @@ MAX_NEXT_CHARS = 512
 ERROR_NOT_LINKED = "google_not_linked"
 ERROR_CANCELLED = "google_cancelled"
 ERROR_FAILED = "google_failed"
+# Sửa 06/10/2026: trang MCP server đưa trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập (qua proxy của web,
+# cùng origin với `CAI_GOOGLE_MCP_RETURN_URL`), và tham số đánh dấu kết quả gắn vào `next`.
+CALENDAR_RETURN_PATH = "/api/v1/auth/google/calendar-return"
+CALENDAR_PARAM = "calendar"
+_CALENDAR_OUTCOMES = {"connected": "connected", "denied": "skipped"}
+_CONNECTOR_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
+_REASON_RE = re.compile(r"^[a-z0-9_]{1,64}$")
 
 
 class GoogleSigninDisabled(Exception):
@@ -62,7 +76,8 @@ class SigninStart:
 
 @dataclass(frozen=True)
 class SigninResult:
-    """Kết quả callback: `redirect` (đường dẫn web tương đối); `session_token` chỉ có khi đăng nhập thành công."""
+    """Kết quả callback: `redirect` (đường dẫn web tương đối, hoặc authorization URL của bước kết nối Calendar nối
+    tiếp); `session_token` chỉ có khi đăng nhập thành công."""
 
     redirect: str
     session_token: str | None = None
@@ -101,6 +116,25 @@ def mask_email(email: str) -> str:
 
 def login_redirect(error: str) -> str:
     return f"{LOGIN_PATH}?{urlencode({'error': error})}"
+
+
+def _with_query(path: str, params: dict[str, str]) -> str:
+    parts = urlsplit(path)
+    query = "&".join(item for item in (parts.query, urlencode(params)) if item)
+    return f"{parts.path}?{query}" + (f"#{parts.fragment}" if parts.fragment else "")
+
+
+def calendar_return(next_path: str | None, *, oauth: str | None, reason: str | None, connector: str | None) -> str:
+    """Kết quả bước kết nối Calendar nối tiếp đăng nhập (tham số `oauth`/`reason`/`connector` server MCP gắn) → `next`
+    kèm `calendar=connected|skipped|error` (+ `connector`, `reason` khi lỗi, ví dụ `account_mismatch`). Hủy/từ chối ở
+    Google (`oauth=denied`) = `skipped`: người dùng vẫn vào cAI."""
+    outcome = _CALENDAR_OUTCOMES.get(oauth or "", "error")
+    params = {CALENDAR_PARAM: outcome}
+    if connector and _CONNECTOR_RE.match(connector):
+        params["connector"] = connector
+    if outcome == "error" and reason and _REASON_RE.match(reason):
+        params["reason"] = reason
+    return _with_query(safe_next(next_path), params)
 
 
 def resolve_session(engine, token: str) -> ResolvedSession | None:
@@ -183,7 +217,12 @@ class AuthServices:
         if principal is None:
             return SigninResult(login_redirect(ERROR_NOT_LINKED))
         org_id, principal_id = principal
-        return SigninResult(redirect=row.next_path, session_token=self._new_session(org_id, principal_id))
+        token = self._new_session(org_id, principal_id)
+        # Sửa 06/10/2026: mời kết nối Calendar bằng cùng tài khoản vừa đăng nhập; không đủ điều kiện → về `next`.
+        chained = ConnectorServices(self.services).chain_link_after_signin(
+            principal_id, expected_email=profile.email.lower(),
+            return_path=f"{CALENDAR_RETURN_PATH}?{urlencode({'next': row.next_path})}")
+        return SigninResult(redirect=chained or row.next_path, session_token=token)
 
     def _match(self, sub: str, email: str) -> tuple[str, str] | None:
         """(org, principal) của tài khoản Google: theo `sub`, rồi theo email chưa gắn `sub` (lưu `sub`)."""
