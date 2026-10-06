@@ -1,6 +1,6 @@
 """Config editor trên Template `_sample`: API → Template version mới bền → worker mới/resume.
 
-Không gọi model/network thật. Luật quyền (người giám sát cấu hình được, người khác không) và
+Không gọi model/network thật. Luật quyền (chỉ admin lưu trực tiếp; người giám sát gửi yêu cầu, Spec 058 §12) và
 config pin theo run nằm ở `test_template_platform`; file này giữ các bất biến lưu trữ của editor:
 idempotency, audit, tranh chấp version, rollback khi audit lỗi, validation và tool bị tắt không chạy.
 """
@@ -19,7 +19,7 @@ from persistence.schema import agent_config_revisions, audit_events, principals
 from task_services.agent_configuration import AgentConfigurationServices
 from task_services.platform import Conflict
 from test_effect_routing import DESK_HEAD, ORG_B, seed_template
-from test_template_platform import ANALYST, CONFIG, MANAGER, ORCH, ORG, current_version, sample  # noqa: F401
+from test_template_platform import ADMIN, ANALYST, CONFIG, MANAGER, ORCH, ORG, current_version, sample  # noqa: F401
 
 FIELDS = {"name", "description", "role", "instructions", "model_ref", "skill_ids", "tool_ids",
           "delegate_agent_ids"}
@@ -32,7 +32,7 @@ def editor(sample):
     def url(agent_id=ANALYST):
         return f"/api/v1/agents/{agent_id}/configuration"
 
-    def get(agent_id=ANALYST, user=MANAGER):
+    def get(agent_id=ANALYST, user=ADMIN):
         response = client.get(url(agent_id), headers=headers(user))
         assert response.status_code == 200, response.text
         return response.json()
@@ -41,7 +41,7 @@ def editor(sample):
         view = get(agent_id)
         return {key: value for key, value in view.items() if key in FIELDS} | {"expected_version": view["version"]} | changes
 
-    def save(payload=None, key=None, agent_id=ANALYST, user=MANAGER):
+    def save(payload=None, key=None, agent_id=ANALYST, user=ADMIN):
         return client.post(f"/api/v1/agents/{agent_id}/configuration-revisions",
                            json=payload or body(agent_id, instructions=f"Đã sửa {uuid.uuid4().hex[:6]}"),
                            headers=headers(user) | ({"Idempotency-Key": key} if key else {}))
@@ -68,12 +68,12 @@ def test_save_is_applied_durable_audited_and_idempotent(editor, engine):
     assert get()["instructions"] == "Chỉ dùng read_metrics; ghi rõ nguồn."
     assert current_version(engine) == before_version + 1 and revisions() == before_revisions + 1
     other = AgentConfigurationServices(services, CONFIG)
-    assert other.get(MANAGER, ANALYST)["version"] == first.json()["revision"]
+    assert other.get(ADMIN, ANALYST)["version"] == first.json()["revision"]
     with engine.connect() as conn:
         event = conn.execute(select(audit_events).where(
             audit_events.c.org_id == ORG, audit_events.c.event == "agent.configuration.applied",
             audit_events.c.reason_code == f"template_version_{before_version + 1}")).one()
-    assert event.actor_id == MANAGER and event.resource_id == ANALYST and event.payload_digest
+    assert event.actor_id == ADMIN and event.resource_id == ANALYST and event.payload_digest
 
 
 @pytest.mark.parametrize(("agent_id", "changes"), [
@@ -116,7 +116,7 @@ def test_two_testers_cannot_overwrite_same_version(editor, engine):
     def attempt(text):
         service = AgentConfigurationServices(services, CONFIG)
         try:
-            service.save(MANAGER, ANALYST, CreateConfigurationRevisionCommand(**(payload | {"instructions": text})),
+            service.save(ADMIN, ANALYST, CreateConfigurationRevisionCommand(**(payload | {"instructions": text})),
                          uuid.uuid4().hex)
             return "saved"
         except Conflict:

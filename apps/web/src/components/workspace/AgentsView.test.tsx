@@ -59,6 +59,8 @@ describe('AgentsView', () => {
     });
     render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={vi.fn()} />);
     expect(await screen.findByText(/Bạn không sửa trực tiếp được agent này/, undefined, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByText('Chưa có thay đổi nào để gửi')).toBeInTheDocument();
+    expect(screen.queryByText(/Đã lưu/)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Hướng dẫn mới' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã gửi yêu cầu cho admin duyệt');
@@ -124,46 +126,72 @@ describe('AgentsView', () => {
     expect((save.body as { budget: object }).budget).not.toHaveProperty('max_tokens');
   });
 
-  it('Spec 058 §11: người có template.propose chọn agent trong form, chỉnh tham số, ghi lý do và gửi yêu cầu', async () => {
-    const config = { ...CONFIG, can_configure: false, can_propose: true, reasoning_effort: null,
-      model_reasoning_efforts: { 'model-specialist': 'medium' }, budget: null,
+  it('Spec 058 §12: gửi yêu cầu xong nói rõ đã chuyển cho ai duyệt và hiện trạng thái trong "Yêu cầu của tôi"', async () => {
+    const config = { ...CONFIG, can_configure: false, can_propose: true, reasoning_effort: null, budget: null,
       budget_ceilings: { max_model_steps: 16, max_tokens: 400000 } };
-    const stub = stubFetch((url, init) => {
+    const admin = { principal_id: 'user-fleet-admin', display_name: 'Quản trị org Green SM' };
+    const mine = { proposal_id: 'tcr_1', revision: 1, expected_version: 0, run_id: 'run_tcr_1', status: 'pending',
+      title: 'Sửa cấu hình agent stock-analyst', summary: '', operation: 'agent.configure', target: 'stock-analyst', body: {},
+      base_template_version: 2, gate_action: 'agent.configure', requester_id: MANAGER, requester_name: 'Trưởng kho',
+      created_at: '2026-10-06T08:00:00Z', expires_at: '2026-10-07T08:00:00Z', updated_at: '2026-10-06T08:00:00Z',
+      decision: null, result: null, can_decide: false, approvers: [admin], changes: [] };
+    let sent = false;
+    stubFetch((url, init) => {
       if (url.includes('/api/v1/template-changes') && init?.method === 'POST') {
-        return jsonResponse({ proposal_id: 'tcr_1', run_id: 'run_tcr_1', status: 'pending', title: 'Sửa cấu hình agent stock-analyst' }, 201);
+        sent = true;
+        return jsonResponse({ proposal_id: 'tcr_1', run_id: 'run_tcr_1', status: 'pending', title: mine.title, approvers: [admin] }, 201);
       }
-      if (url.includes('/api/v1/template-changes')) return jsonResponse({ items: [], can_propose: true });
+      if (url.includes('/api/v1/template-changes')) return jsonResponse({ items: sent ? [mine] : [], can_propose: true });
       if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
       if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
       if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
     render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Gửi yêu cầu sửa agent' }, { timeout: 3000 }));
-    expect(screen.getByText(/Chọn agent rồi chỉnh model/)).toBeInTheDocument();
-    // Chưa chọn agent thì chưa có tham số nào để chỉnh.
-    expect(screen.queryByRole('slider', { name: 'Mức suy nghĩ (reasoning effort)' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Agent cần sửa' }));
-    fireEvent.click(screen.getByRole('option', { name: /Phân tích mẫu/ }));
-
-    const effort = await screen.findByRole('slider', { name: 'Mức suy nghĩ (reasoning effort)' }, { timeout: 3000 });
-    const submit = screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' });
-    expect(submit).toBeDisabled(); // chưa đổi gì
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Theo model (Vừa)' }));
-    fireEvent.change(effort, { target: { value: '2' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Dùng trần chung (16 lượt)' }));
-    fireEvent.change(screen.getByRole('slider', { name: 'Số lượt gọi model tối đa' }), { target: { value: '6' } });
-    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Agent chạy quá lâu' } });
-    fireEvent.click(submit);
-
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã gửi yêu cầu cho admin duyệt');
-    const [request] = stub.callsTo('/api/v1/template-changes').filter(call => call.method === 'POST');
-    expect(request.body).toMatchObject({ operation: 'agent.configure', target: 'stock-analyst', summary: 'Agent chạy quá lâu',
-      body: { reasoning_effort: 'high', budget: { max_model_steps: 6 }, instructions: 'Dùng tool để đọc số liệu.', expected_version: 0 } });
-    expect(stub.callsTo('/configuration-revisions')).toHaveLength(0);
+    // Người dùng lưu qua trình sửa (không lưu trực tiếp được): có ô lý do, và câu xác nhận nêu rõ người duyệt.
+    fireEvent.change(await screen.findByLabelText('Instructions', undefined, { timeout: 3000 }), { target: { value: 'Hướng dẫn mới' } });
+    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Cần ngắn gọn hơn' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã chuyển cho Quản trị org Green SM (user-fleet-admin) duyệt');
+    // Xác nhận cũng hiện ngay cạnh nút ở thanh dưới (người dùng bấm nút ở đó, đầu trang có thể nằm ngoài khung nhìn).
+    expect(screen.getAllByText(/Đã chuyển cho Quản trị org Green SM/)).toHaveLength(2);
+    const section = await screen.findByRole('region', { name: 'Yêu cầu của tôi' }, { timeout: 3000 });
+    expect(within(section).getByText('Sửa cấu hình agent stock-analyst')).toBeInTheDocument();
+    expect(within(section).getByText(/Đang chờ Quản trị org Green SM duyệt/)).toBeInTheDocument();
   });
 
-  it('Spec 058 §11: không có template.propose thì không có nút Gửi yêu cầu sửa agent', async () => {
+  it('không lưu được cũng không gửi yêu cầu được (thiếu agent.configure và template.propose): form chỉ xem, có giải thích', async () => {
+    const config = { ...CONFIG, can_configure: false, can_propose: false };
+    stubFetch((url) => {
+      if (url.includes('/api/v1/template-changes')) return jsonResponse({ items: [], can_propose: false });
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    expect(await screen.findByText(/Bạn chỉ xem được agent này/, undefined, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByLabelText('Instructions')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Lưu và áp dụng' })).toBeDisabled();
+    expect(screen.getByText('Chỉ xem')).toBeInTheDocument();
+  });
+
+  it('lưu bị 403 thì báo thiếu quyền LƯU (agent.configure), không nhầm với thiếu quyền xem (agent.read)', async () => {
+    stubFetch((url, init) => {
+      if (url.includes('/configuration-revisions') && init?.method === 'POST') return errorResponse(403, 'forbidden', 'Không đủ quyền (viewer_denied).');
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(CONFIG);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText('Instructions', undefined, { timeout: 3000 }), { target: { value: 'Mới' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('cần agent.configure');
+    expect(screen.queryByText(/cần agent\.read/)).not.toBeInTheDocument();
+  });
+
+  it('Spec 058 §12: chỉ một đường gửi yêu cầu (trình sửa tại chỗ); không có nút/form riêng, người có quyền ghi thấy nút Lưu', async () => {
     stubFetch((url) => {
       if (url.includes('/api/v1/template-changes')) return jsonResponse({ items: [], can_propose: false });
       if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(CONFIG);
@@ -174,6 +202,8 @@ describe('AgentsView', () => {
     render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
     await screen.findByRole('heading', { name: 'Phân tích mẫu' }, { timeout: 3000 });
     expect(screen.queryByRole('button', { name: 'Gửi yêu cầu sửa agent' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Yêu cầu của tôi' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Lưu và áp dụng' })).toBeInTheDocument();
   });
 
   it('ô Model chọn theo tên model thật, gộp các mục catalog trùng model và lưu đúng mã mục', async () => {
@@ -200,6 +230,20 @@ describe('AgentsView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
     expect(stub.callsTo('/configuration-revisions')[0].body).toMatchObject({ model_ref: 'model-terra-a' });
+  });
+
+  it('thiếu memory.read thì ẩn cả mục Memory (không hiện tiêu đề hay thông báo thiếu quyền); form vẫn dùng được', async () => {
+    stubFetch((url) => {
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(CONFIG);
+      if (url.includes('/api/v1/agents/stock-analyst/memory')) return errorResponse(403, 'forbidden', 'Không đủ quyền');
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    await screen.findByRole('form', { name: 'Sửa cấu hình agent' }, { timeout: 3000 });
+    await waitFor(() => expect(screen.queryByTestId('agent-memory-no-access')).not.toBeInTheDocument());
+    expect(screen.queryByRole('heading', { name: 'Memory' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/memory\.read/)).not.toBeInTheDocument();
   });
 
   it('Spec 048: form sửa agent hiện quy ước chung chỉ đọc, không gửi khi lưu', async () => {

@@ -10,6 +10,7 @@ import {
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
+import { Modal } from '../common/Modal';
 
 const STATUSES: TemplateChangeStatus[] = ['pending', 'approved', 'applied', 'rejected', 'failed', 'expired'];
 const STATUS_TONE: Record<TemplateChangeStatus, string> = {
@@ -17,7 +18,7 @@ const STATUS_TONE: Record<TemplateChangeStatus, string> = {
 };
 
 function formatTime(value: string | null | undefined): string {
-  return value ? new Date(value).toLocaleString() : '—';
+  return value ? new Date(value).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '—';
 }
 
 /** Giá trị một trường cấu hình agent cho người đọc: null nghĩa là "theo model" (mức suy nghĩ) hoặc "trần chung" (budget). */
@@ -35,74 +36,90 @@ function formatValue(t: (key: string, options?: Record<string, unknown>) => stri
 }
 
 /** Bảng trước/sau của các trường agent bị đổi (Spec 058 §11), lấy từ lúc gửi yêu cầu. */
-function ChangesTable({ change }: { change: TemplateChangeView }) {
+export function ChangesTable({ change }: { change: TemplateChangeView }) {
   const { t, i18n } = useTranslation();
   const rows = change.changes ?? [];
   if (!rows.length) return null;
   const label = (field: string) => i18n.exists(`admin.changes.fields.${field}`) ? t(`admin.changes.fields.${field}`) : field;
   return (
-    <table className="w-full border-collapse text-left text-xs" aria-label={t('admin.changes.diff')}>
-      <thead className="text-[11px] text-[var(--muted-foreground)]">
-        <tr><th className="py-1 pr-3 font-medium">{t('admin.changes.diffField')}</th>
-          <th className="py-1 pr-3 font-medium">{t('admin.changes.diffBefore')}</th>
-          <th className="py-1 font-medium">{t('admin.changes.diffAfter')}</th></tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.field} className="border-t border-[var(--border)] align-top">
-            <th scope="row" className="py-1 pr-3 font-medium">{label(row.field)}</th>
-            <td className="py-1 pr-3 text-[var(--muted-foreground)]">{formatValue(t, row.field, row.before)}</td>
-            <td className="py-1 font-medium">{formatValue(t, row.field, row.after)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)]">
+      <table className="w-full table-fixed border-collapse text-left text-xs" aria-label={t('admin.changes.diff')}>
+        <colgroup><col className="w-[30%]" /><col className="w-[35%]" /><col className="w-[35%]" /></colgroup>
+        <thead className="bg-[var(--muted)] text-[11px] text-[var(--muted-foreground)]">
+          <tr><th className="px-3 py-1.5 font-medium">{t('admin.changes.diffField')}</th>
+            <th className="px-3 py-1.5 font-medium">{t('admin.changes.diffBefore')}</th>
+            <th className="px-3 py-1.5 font-medium">{t('admin.changes.diffAfter')}</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.field} className="border-t border-[var(--border)] align-top">
+              <th scope="row" className="px-3 py-2 font-medium">{label(row.field)}</th>
+              <td className="px-3 py-2 text-[var(--muted-foreground)]">
+                <span className="break-words rounded bg-[var(--muted)] px-1.5 py-0.5">{formatValue(t, row.field, row.before)}</span>
+              </td>
+              <td className="px-3 py-2">
+                <span className="break-words rounded bg-[var(--green-soft)] px-1.5 py-0.5 font-semibold text-[var(--green)]">
+                  {formatValue(t, row.field, row.after)}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-/** Duyệt/từ chối qua `POST /approvals/{id}/decisions` như mọi phiếu duyệt trong hội thoại (Spec 058 §4). */
+/** Duyệt/từ chối qua `POST /approvals/{id}/decisions` như mọi phiếu duyệt trong hội thoại (Spec 058 §4). Duyệt gửi ngay;
+ * Từ chối mở hộp thoại để admin viết lý do (bắt buộc), người gửi đọc được lý do này. */
 function DecisionForm({ devUser, change, onDecided }: { devUser: string; change: TemplateChangeView; onDecided: () => void }) {
   const { t } = useTranslation();
   const [comment, setComment] = useState('');
+  const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
-  const [missingComment, setMissingComment] = useState(false);
   const decide = async (choice: 'approve' | 'reject') => {
-    if (choice === 'reject' && !comment.trim()) {
-      setMissingComment(true);
-      return;
-    }
     setBusy(true);
     setError(null);
-    setMissingComment(false);
     try {
       await postDecision(change.proposal_id, {
         proposal_revision: change.revision, expected_version: change.expected_version, choice,
-        comment: comment.trim() || null,
+        comment: choice === 'reject' ? comment.trim() : null,
       }, { devUser });
+      setRejecting(false);
       onDecided();
     } catch (cause) {
       setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
       setBusy(false);
     }
   };
+  const closeReject = () => { if (!busy) setRejecting(false); };
   return (
-    <div className="space-y-2 border-t border-[var(--border)] pt-2">
-      <label className="flex flex-col gap-1 text-xs">
-        {t('admin.changes.comment')}
-        <textarea className="h-14 resize-y px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-xs"
-          value={comment} onChange={(event) => setComment(event.target.value)} />
-      </label>
-      {missingComment && <p className="text-[11px] text-[var(--amber)]" role="note">{t('admin.changes.commentRequired')}</p>}
+    <div className="space-y-2">
       <div className="flex gap-2">
         <button type="button" className="btn primary" disabled={busy} onClick={() => void decide('approve')}>
-          {busy ? t('admin.changes.deciding') : t('admin.changes.approve')}
+          {busy && !rejecting ? t('admin.changes.deciding') : t('admin.changes.approve')}
         </button>
-        <button type="button" className="btn" disabled={busy} onClick={() => void decide('reject')}>
+        <button type="button" className="btn" disabled={busy} onClick={() => setRejecting(true)}>
           {t('admin.changes.reject')}
         </button>
       </div>
-      {error && <ApiErrorBanner error={error} />}
+      {error && !rejecting && <ApiErrorBanner error={error} />}
+      <Modal isOpen={rejecting} onClose={closeReject} size="sm" title={t('admin.changes.rejectTitle')}
+        footer={<>
+          <button type="button" className="btn ghost" disabled={busy} onClick={closeReject}>{t('admin.changes.rejectCancel')}</button>
+          <button type="button" className="btn primary" disabled={busy || !comment.trim()} onClick={() => void decide('reject')}>
+            {busy ? t('admin.changes.deciding') : t('admin.changes.rejectConfirm')}
+          </button>
+        </>}>
+        <label className="flex flex-col gap-1 text-xs font-medium">
+          {t('admin.changes.rejectReason')}
+          <textarea autoFocus rows={4} maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)}
+            placeholder={t('admin.changes.rejectPlaceholder')}
+            className="resize-y px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-xs font-normal" />
+        </label>
+        {error && <div className="mt-2"><ApiErrorBanner error={error} /></div>}
+      </Modal>
     </div>
   );
 }
@@ -111,27 +128,26 @@ function ChangeCard({ devUser, change, onDecided }: { devUser: string; change: T
   const { t } = useTranslation();
   const result = change.result;
   return (
-    <article className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border)] p-3 text-xs" aria-label={change.title}>
+    <article className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border)] p-4 text-xs" aria-label={change.title}>
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-semibold text-sm">{change.title}</span>
+        <span className="text-sm font-semibold">{change.title}</span>
         <span className={`badge ${STATUS_TONE[change.status]}`}>{t(`admin.changes.status.${change.status}`)}</span>
       </header>
-      <p className="text-[11px] text-[var(--muted-foreground)]">
-        {t(`admin.changes.operation.${change.operation}`)} · <span className="mono">{change.target}</span> ·{' '}
-        {t('admin.changes.baseVersion', { version: change.base_template_version })} · {t('admin.changes.requestedBy')}{' '}
-        {change.requester_name ?? change.requester_id} · {formatTime(change.created_at)}
-        {change.via_agent_id && <> · {t('admin.changes.viaAgent', { agent: change.via_agent_id })}</>}
-      </p>
-      {change.summary && (
-        <p><span className="font-semibold">{t('admin.changes.reasonLabel')}:</span> {change.summary}</p>
-      )}
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
+        <div><dt className="text-[11px] text-[var(--muted-foreground)]">{t('admin.changes.infoSender')}</dt>
+          <dd className="font-medium">{change.requester_name ?? change.requester_id}</dd></div>
+        <div><dt className="text-[11px] text-[var(--muted-foreground)]">{t('admin.changes.infoTime')}</dt>
+          <dd>{formatTime(change.created_at)}</dd></div>
+        <div><dt className="text-[11px] text-[var(--muted-foreground)]">{t('admin.changes.infoTarget')}</dt>
+          <dd><span className="mono">{change.target}</span></dd></div>
+        <div><dt className="text-[11px] text-[var(--muted-foreground)]">{t('admin.changes.infoBase')}</dt>
+          <dd>v{change.base_template_version}</dd></div>
+        {change.via_agent_id && (
+          <div className="col-span-2 sm:col-span-4"><dt className="text-[11px] text-[var(--muted-foreground)]">{t('admin.changes.infoVia')}</dt>
+            <dd>{t('admin.changes.viaAgent', { agent: change.via_agent_id })}</dd></div>
+        )}
+      </dl>
       <ChangesTable change={change} />
-      <details>
-        <summary className="cursor-pointer">{t('admin.changes.body')}</summary>
-        <pre className="mono mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-[var(--radius-md)] bg-[var(--muted)] p-2 text-[11px]">
-          {JSON.stringify(change.body, null, 2)}
-        </pre>
-      </details>
       {change.decision && (
         <p>
           <span className="font-semibold">{t('admin.changes.decidedBy')}:</span>{' '}
@@ -176,7 +192,6 @@ export function TemplateChangesTab({ devUser }: { devUser: string }) {
   };
   return (
     <div className="space-y-3">
-      <p className="text-xs text-[var(--muted-foreground)]">{t('admin.changes.note')}</p>
       <Dropdown options={options} value={status} onChange={setStatus} showCheckmark aria-label={t('admin.changes.statusFilter')} />
       {decided && <p className="text-xs text-[var(--green)]" role="status">{t('admin.changes.decided')}</p>}
       {changes.error && <ApiErrorBanner error={changes.error} onRetry={changes.reload} />}

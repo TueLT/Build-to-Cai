@@ -40,7 +40,7 @@ REPO = Path(__file__).resolve().parents[3]
 CONFIG = REPO / "configs"
 PEOPLE = CONFIG / "environments" / "local" / "people.yaml"
 ORG = "org-sample"
-MANAGER, DIRECTOR = "user-sample-manager", "user-sample-director"
+MANAGER, DIRECTOR, ADMIN = "user-sample-manager", "user-sample-director", "user-sample-admin"
 REVIEWER, NO_ROLE = "user-sample-reviewer-1", "user-sample-no-role"
 ORCH, ANALYST, READER = "sample-orchestrator", "stock-analyst", "policy-reader"
 ROUTINE = routine_id_for(ORG, "daily-stock-review")
@@ -195,13 +195,13 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
 
     key = uuid.uuid4().hex
     saved = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions", json=body,
-                        headers=headers() | {"Idempotency-Key": key})
+                        headers=headers(ADMIN) | {"Idempotency-Key": key})
     assert saved.status_code == 201, saved.text
     assert saved.json()["revision"] == body["expected_version"] + 1
     replay = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions", json=body,
-                         headers=headers() | {"Idempotency-Key": key})
+                         headers=headers(ADMIN) | {"Idempotency-Key": key})
     assert replay.json() == saved.json() and current_version(engine) == before + 1
-    stale = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions", json=body, headers=headers())
+    stale = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions", json=body, headers=headers(ADMIN))
     assert stale.status_code == 409
 
     stored = TemplateStore(engine).current(ORG)
@@ -219,7 +219,7 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
             role_memberships.c.org_id == ORG, role_memberships.c.template_version == before + 1)).scalar_one()
     # 10 profile = 7 người (6 có role, gồm principal hệ thống `user-telegram-gateway` của Telegram
     # gateway — Spec 027) + 3 agent của Template; 6 role membership tương ứng.
-    assert created_by == MANAGER and copied == 10 and roles == 6
+    assert created_by == ADMIN and copied == 10 and roles == 6  # lưu bởi admin; người giám sát vẫn là MANAGER
     assert tuple(profile) == ("Specialist số liệu kho (đã sửa)", MANAGER)
     assert client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers()).json()["instructions"] == edited.instructions
 
@@ -228,7 +228,7 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
     for changes in [{"model_ref": "unknown"}, {"skill_ids": ["x"]}, {"delegate_agent_ids": ["ghost"], "tool_ids": []},
                     {"tool_ids": ["retrieve_evidence"]}, {"delegate_agent_ids": [ORCH]}]:
         response = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions",
-                               json=_save(client, headers, ANALYST, **changes), headers=headers())
+                               json=_save(client, headers, ANALYST, **changes), headers=headers(ADMIN))
         assert response.status_code == 422, (changes, response.text)
     assert current_version(engine) == before + 1
 
@@ -250,7 +250,7 @@ def test_config_editor_sets_and_clears_template_skills(sample, engine):
         assert denied.status_code == 403, (user, denied.text)
     assert current_version(engine) == before
 
-    saved = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions", json=cleared, headers=headers())
+    saved = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions", json=cleared, headers=headers(ADMIN))
     assert saved.status_code == 201, saved.text
     assert saved.json()["skill_ids"] == [] and current_version(engine) == before + 1
     assert next(a for a in TemplateStore(engine).current(ORG).template.agents if a.member_id == ANALYST).skills == ()
@@ -259,7 +259,7 @@ def test_config_editor_sets_and_clears_template_skills(sample, engine):
     assert effective_registry(engine, CONFIG, ORG).skill_instructions() == {}
 
     restored = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions",
-                           json=_save(client, headers, ANALYST, skill_ids=["stock-review"]), headers=headers())
+                           json=_save(client, headers, ANALYST, skill_ids=["stock-review"]), headers=headers(ADMIN))
     assert restored.status_code == 201, restored.text
     assert current_version(engine) == before + 2
     stored = TemplateStore(engine).current(ORG).template
@@ -272,7 +272,7 @@ def test_config_editor_sets_and_clears_template_skills(sample, engine):
                               (ANALYST, {"tool_ids": []}),
                               (READER, {"skill_ids": ["stock-review"]})]:
         response = client.post(f"/api/v1/agents/{agent_id}/configuration-revisions",
-                               json=_save(client, headers, agent_id, **changes), headers=headers())
+                               json=_save(client, headers, agent_id, **changes), headers=headers(ADMIN))
         assert response.status_code == 422, (agent_id, changes, response.text)
         assert "skill" in response.json()["message"], response.text
     assert current_version(engine) == before + 2
@@ -365,7 +365,7 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
 
         # Sửa agent giữa chừng: Template version mới, run đang chờ vẫn dùng version đã pin.
         body = _save(client, headers, ORCH, instructions="Instructions mới sau khi sửa.")
-        assert client.post(f"/api/v1/agents/{ORCH}/configuration-revisions", json=body, headers=headers()).status_code == 201
+        assert client.post(f"/api/v1/agents/{ORCH}/configuration-revisions", json=body, headers=headers(ADMIN)).status_code == 201
         assert current_version(engine) == pinned + 1
 
         proposal = client.get(f"/api/v1/approvals/{run['proposal_id']}", headers=headers()).json()

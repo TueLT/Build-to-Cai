@@ -295,8 +295,8 @@ def test_enable_attach_chat_cite_then_server_down(connectors, engine, google_ser
     client, headers, worker = connectors
     assert connect_account(client, headers).status_code == 303
     assert enable(client, headers).status_code == 200
-    # Chỉ connector.manage đưa tool vào org; người giám sát gắn tool cho agent qua editor hiện có.
-    attached = attach_tool(client, headers, KB_RESEARCHER, "drive_search", user=DESK_DEPUTY)
+    # Chỉ connector.manage đưa tool vào org; admin (người giữ agent.configure; người giám sát chỉ gửi yêu cầu, Spec 058 §12) gắn tool cho agent qua editor hiện có.
+    attached = attach_tool(client, headers, KB_RESEARCHER, "drive_search", user=ADMIN_B)
     assert attached.status_code == 201, attached.text
 
     # Requester có agent.execute trên triage-lead (giao kb-researcher) dùng được tool; roles.yaml không có grant tool.
@@ -337,7 +337,7 @@ def test_disable_removes_bindings_and_tools_while_pinned_run_finishes(connectors
     client, headers, worker = connectors
     assert connect_account(client, headers).status_code == 303
     assert enable(client, headers).status_code == 200
-    assert attach_tool(client, headers, KB_RESEARCHER, "drive_search", user=DESK_DEPUTY).status_code == 201
+    assert attach_tool(client, headers, KB_RESEARCHER, "drive_search", user=ADMIN_B).status_code == 201
     chat(client, headers)  # request pin Template version còn drive_search
     waiting = worker.poll_once()  # run gốc chờ cổng điều tra, chưa giao việc
     assert waiting.status == "waiting_human", waiting
@@ -431,7 +431,7 @@ def test_reauth_required_keeps_run_alive_and_page_asks_to_reconnect(connectors, 
     client, headers, worker = connectors
     assert connect_account(client, headers).status_code == 303
     assert enable(client, headers).status_code == 200
-    assert attach_tool(client, headers, KB_RESEARCHER, "drive_search", user=DESK_DEPUTY).status_code == 201
+    assert attach_tool(client, headers, KB_RESEARCHER, "drive_search", user=ADMIN_B).status_code == 201
     google_server.workspace.fake_client.expire_all()  # Google trả invalid_grant (hết 7 ngày / bị thu hồi)
     chat(client, headers)
     processed = run(client, headers, worker)

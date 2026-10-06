@@ -15,7 +15,7 @@ from persistence.checkpoint import postgres_checkpointer
 from persistence.run_configs import load_snapshot
 from persistence.schema import turn_requests
 from test_agent_lifecycle import LifecycleModel, audits, send, worker
-from test_template_platform import ANALYST, MANAGER, ORG, _save, current_version, sample  # noqa: F401
+from test_template_platform import ADMIN, ANALYST, MANAGER, ORG, _save, current_version, sample  # noqa: F401
 from template.store import TemplateStore
 
 CONFIG_URL = f"/api/v1/agents/{ANALYST}"
@@ -23,7 +23,7 @@ CONFIG_URL = f"/api/v1/agents/{ANALYST}"
 
 def _post(client, headers, body):
     return client.post(f"{CONFIG_URL}/configuration-revisions", json=body,
-                       headers=headers() | {"Idempotency-Key": uuid.uuid4().hex})
+                       headers=headers(ADMIN) | {"Idempotency-Key": uuid.uuid4().hex})
 
 
 def _pinned_effort(engine, database_url, client, headers):

@@ -1,6 +1,7 @@
 """Tạo và tắt/bật agent qua platform (Spec 014) trên PostgreSQL + HTTP + runner thật.
 
-Template `_sample` (org-sample): `ops-manager` (user-sample-manager) có `agent.create`; `org-admin` không.
+Template `_sample` (org-sample): `ops-manager` (user-sample-manager) có `agent.create`; tắt/bật agent và gắn agent mới dưới
+agent cha cần `agent.configure` nên chỉ `org-admin` (user-sample-admin) làm được (Spec 058 §12: người giám sát không tự có).
 Model scripted, dữ liệu tổng hợp; không gọi model/network thật.
 """
 
@@ -34,7 +35,7 @@ def body(version, **changes):
     return {"expected_template_version": version, "member_id": new_id(), "display_name": "Trợ lý kho",
             "position": "Tra cứu số liệu kho", "responsibilities": "Đọc số liệu kho khi được giao",
             "instructions": "Dùng read_metrics; chỉ báo số có nguồn.", "supervisor_role": "ops-manager",
-            "tools": ["read_metrics"], "delegates": [READER], "effects": ["assign_task"], "reports_to": ORCH} | changes
+            "tools": ["read_metrics"], "delegates": [READER], "effects": ["assign_task"], "reports_to": None} | changes
 
 
 def audits(engine, event):
@@ -54,7 +55,7 @@ def current_version_of(client, headers, user):
     return response.json()["version"]
 
 
-def set_status(client, headers, agent_id, disabled, user=MANAGER, version=None):
+def set_status(client, headers, agent_id, disabled, user=ADMIN, version=None):
     version = version if version is not None else current_version_of(client, headers, user)
     return client.post(f"/api/v1/agents/{agent_id}/status", headers=headers(user),
                        json={"expected_template_version": version, "disabled": disabled})
@@ -74,11 +75,13 @@ def test_only_role_with_agent_create_sees_options_limited_to_what_it_holds(sampl
     data = options.json()
     assert data["template_version"] == current_version(engine)
     assert data["supervisor_roles"] == ["ops-manager"] and data["default_model_ref"] == "model-specialist"
-    assert [t["tool_id"] for t in data["tool_options"]] == ["read_metrics", "memory"]
+    # Manager có template.propose nên gắn được cả template_change (agent gửi yêu cầu sửa Template thay người chạy).
+    assert [t["tool_id"] for t in data["tool_options"]] == ["read_metrics", "memory", "template_change"]
     assert [c["corpus_id"] for c in data["corpus_options"]] == ["stock-policy"]
     assert {d["agent_id"] for d in data["delegate_options"]} == {ORCH, ANALYST, READER}
     assert [e["effect_type"] for e in data["effect_options"]] == ["assign_task"]
-    assert {p["agent_id"] for p in data["parent_options"]} == {ORCH, ANALYST, READER}
+    # Gắn dưới cha cần agent.configure trên cha; người giám sát không tự có (Spec 058 §12) nên không có cha nào để chọn.
+    assert data["parent_options"] == []
     # Spec 048: quy ước chung của Template (AGENTS.md) — agent mới cũng nhận; form chỉ hiển thị (không sửa).
     shared = load_template_dir(REPO / "templates" / "_sample").shared_instructions
     assert shared and data["shared_instructions"] == shared
@@ -117,15 +120,19 @@ def test_create_agent_new_version_audit_idempotency_and_conflict(sample, engine)
     assert (event["actor_id"], event["resource_id"], event["reason_code"]) == (
         MANAGER, NEW, f"template_version_{before + 1}")
 
-    # Agent mới: giám sát bởi người tạo, gắn dưới cha, role người tạo chat được; role khác không.
+    # Agent mới: giám sát bởi người tạo (đọc được, không tự lưu cấu hình), role người tạo chat được; role khác không.
     config = client.get(f"/api/v1/agents/{NEW}/configuration", headers=headers(MANAGER)).json()
+    assert (config["can_configure"], config["can_propose"]) == (False, True)
+    # Admin (role.manage) được thêm agent.read + agent.configure trên agent mới để duyệt/lưu cấu hình của nó.
+    assert client.get(f"/api/v1/agents/{NEW}/configuration", headers=headers(ADMIN)).json()["can_configure"] is True
     assert config["tool_ids"] == ["read_metrics"] and config["delegate_agent_ids"] == [READER]
     assert config["model_ref"] == "model-specialist" and config["disabled"] is False
     assert config["shared_instructions"].startswith("# Quy ước chung")  # Spec 048: chỉ đọc
+    # Gắn dưới agent cha là sửa cấu hình của cha nên người giám sát không tự làm được: agent mới đứng độc lập.
     orch = client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(MANAGER)).json()
-    assert orch["delegate_agent_ids"][-1] == NEW
+    assert NEW not in orch["delegate_agent_ids"]
     member = client.get(f"/api/v1/members/{NEW}", headers=headers(MANAGER)).json()
-    assert member["supervisor_ref"] == MANAGER and member["reports_to"] == ORCH
+    assert member["supervisor_ref"] == MANAGER and member["reports_to"] is None
     assert open_chat(client, headers, NEW).status_code == 201
     assert open_chat(client, headers, NEW, user=REVIEWER).status_code == 403
 
@@ -162,6 +169,9 @@ def test_create_rejects_escalation_with_clear_reason(sample, engine):
     # Validator Template vẫn áp nguyên: tham chiếu lạ → 422.
     invalid = create(client, headers, user=MANAGER, delegates=["khong-co"])
     assert invalid.status_code == 422, invalid.text
+    # Gắn dưới agent cha là sửa cấu hình của cha: người giám sát không tự có agent.configure nên bị từ chối rõ lý do.
+    under_parent = create(client, headers, user=MANAGER, reports_to=ORCH)
+    assert under_parent.status_code == 403 and f"parent_not_configurable:{ORCH}" in under_parent.json()["message"]
 
 
 def test_production_refuses_create_and_status(sample, monkeypatch):

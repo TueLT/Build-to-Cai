@@ -311,10 +311,17 @@ def test_default_roles_d07(loaded):
                    for g in policy.grants)
 
     for agent_id in TOOLS:
-        assert has(MANAGER, Action.AGENT_EXECUTE, agent_id) and has(MANAGER, Action.AGENT_CONFIGURE, agent_id)
-        assert has(ADMIN, Action.AGENT_EXECUTE, agent_id)
+        # Người giám sát đọc được nhưng không tự lưu cấu hình (Spec 058 §12): sửa qua yêu cầu gửi admin duyệt.
+        assert has(MANAGER, Action.AGENT_EXECUTE, agent_id) and has(MANAGER, Action.AGENT_READ, agent_id)
+        assert not has(MANAGER, Action.AGENT_CONFIGURE, agent_id)
+        assert has(ADMIN, Action.AGENT_EXECUTE, agent_id) and has(ADMIN, Action.AGENT_CONFIGURE, agent_id)
         assert has(DIRECTOR, Action.AGENT_READ, agent_id) and not has(DIRECTOR, Action.AGENT_CONFIGURE, agent_id)
         assert not any(g.principal_id == NO_ROLE for g in policy.grants if g.resource_id == agent_id)
+    # Role không phải admin gửi yêu cầu sửa Template; admin lưu trực tiếp nên không khai template.propose.
+    org = template.org_id
+    for principal in (DIRECTOR, MANAGER, "user-fleet-workshop"):
+        assert has(principal, Action.TEMPLATE_PROPOSE, org)
+    assert not has(NO_ROLE, Action.TEMPLATE_PROPOSE, org)
     assert not has(DIRECTOR, Action.AGENT_EXECUTE, A05)  # A05 chạy theo routine của người giám sát
     assert has("user-fleet-workshop", Action.AGENT_EXECUTE, A01)
     assert has(MANAGER, Action.SOURCE_READ, "find_meeting_time")

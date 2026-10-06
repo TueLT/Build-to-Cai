@@ -92,6 +92,12 @@ function navPageFromPath(pathname: string): NavPage {
   return 'workspace';
 }
 
+/** Trang Quản trị; thông báo "có yêu cầu sửa Template" mở thẳng tab duyệt qua `state.adminTab`. */
+function AdminRoute({ devUser }: { devUser: string }) {
+  const state = useLocation().state as { adminTab?: string } | null;
+  return <AdminView devUser={devUser} initialTab={state?.adminTab} />;
+}
+
 /** `/connections` cũ (và URL quay về của OAuth connector, CAI_GOOGLE_MCP_RETURN_URL) → mục Kết nối trong Cài đặt, giữ query
  * `?connector=…&oauth=…` để trang Kết nối báo kết quả đăng nhập và mở hộp thoại chọn tool. */
 function ConnectionsRedirect() {
@@ -494,13 +500,20 @@ function WorkspaceApp({
       if (!notification.read_at) void handleMarkNotificationRead(notification.notification_id);
       if (CONVERSATION_KINDS.includes(notification.kind)) {
         goToConversation(notification.target_ref);
+      } else if (notification.kind === 'template_change.requested') {
+        // Spec 058 §12: admin có yêu cầu sửa Template chờ duyệt → mở tab duyệt.
+        setIsInspectorOpen(false); setIsMobileSidebarOpen(false);
+        navigate(pathForPage('admin'), { state: { adminTab: 'changes' } });
+      } else if (notification.kind === 'template_change.decided') {
+        // Người gửi có kết quả (đã duyệt, bị từ chối, áp thất bại) → mở màn Agent, mục "Yêu cầu của tôi".
+        changePage('agents');
       } else if (notification.kind.startsWith('approval')) {
         setActiveProposalId(notification.target_ref);
       } else if (TASK_KINDS.includes(notification.kind)) {
         void openTaskById(notification.target_ref);
       }
     },
-    [goToConversation, openTaskById, handleMarkNotificationRead]
+    [goToConversation, openTaskById, handleMarkNotificationRead, navigate, changePage]
   );
 
   // Đổi theme cùng một khung hình: `.theme-switching` tắt transition để các phần tử có
@@ -814,7 +827,7 @@ function WorkspaceApp({
                 }
               />
 
-              <Route path="/admin" element={<AdminView devUser={devUser} />} />
+              <Route path="/admin" element={<AdminRoute devUser={devUser} />} />
 
               <Route path="/connections" element={<ConnectionsRedirect />} />
 

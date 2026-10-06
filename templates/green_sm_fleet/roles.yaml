@@ -21,6 +21,8 @@ roles:
       - {action: agent.read, resource: agent:gsm-ha-tang-sac}
       - {action: agent.read, resource: agent:gsm-nhu-cau-khu-vuc}
       - {action: agent.read, resource: agent:gsm-noti-bot}
+      # Gửi yêu cầu sửa cấu hình agent cho admin duyệt (Spec 058 §12): người giám sát không tự lưu cấu hình.
+      - {action: template.propose, resource: org:org-green-sm}
       - {action: task.read, resource: agent:gsm-quan-ly-doi-xe}
       - {action: task.read, resource: agent:gsm-noti-bot}
       - {action: task.create, resource: role:quan-ly-doi-xe}
@@ -33,8 +35,10 @@ roles:
     responsibilities: >-
       Nhận cảnh báo đầu ca, yêu cầu A01 phân tích nguyên nhân hoặc lập lịch bảo dưỡng, xem bằng chứng, phê duyệt phương án
     reports_to: giam-doc-van-hanh
-    # Người giám sát mọi agent của Template (tự có agent.read + agent.configure trên agent mình giám sát).
+    # Người giám sát mọi agent của Template: tự có agent.read; sửa cấu hình qua yêu cầu gửi admin duyệt (Spec 058 §12).
     permissions:
+      # Gửi yêu cầu sửa cấu hình agent cho admin duyệt (Spec 058 §12): người giám sát không tự lưu cấu hình.
+      - {action: template.propose, resource: org:org-green-sm}
       - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
       - {action: agent.execute, resource: agent:gsm-tinh-trang-xe}
       - {action: agent.execute, resource: agent:gsm-ha-tang-sac}
@@ -60,6 +64,8 @@ roles:
       # Q34 (04/10) + Spec 057: chạy A01 — nhắn @A01 trong phòng và đặt lịch họp với đồng nghiệp (A01 làm trực tiếp).
       - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
       - {action: agent.read, resource: agent:gsm-quan-ly-doi-xe}
+      # Gửi yêu cầu sửa cấu hình agent cho admin duyệt (Spec 058 §12): người giám sát không tự lưu cấu hình.
+      - {action: template.propose, resource: org:org-green-sm}
 
   - role_id: org-admin
     title: Quản trị org

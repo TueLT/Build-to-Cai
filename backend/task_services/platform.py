@@ -201,6 +201,10 @@ class PlatformServices:
 
     # --- Authorization ---
 
+    def policy_document(self, org_id: str):
+        """Policy hiện hành của org (grant đã sinh từ Template): dùng để liệt kê người giữ một quyền."""
+        return self._policies.current_policy(org_id)
+
     def _evaluator(self, org_id: str) -> PolicyEvaluator:
         return PolicyEvaluator(self._policies.current_policy(org_id), self.resolver)
 

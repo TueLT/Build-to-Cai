@@ -58,7 +58,7 @@ Trạng thái "Code 24/09" là kết quả kiểm code tại 41d2993.
 | F02 | Conversation / group chat | Một phần | **Core** | Chat 1:1 đã có. Group conversation là bước 7 |
 | F03 | Task và kết quả | Đã chạy | **Core** | Người nhận việc có thể là người hoặc agent; con người hoàn thành việc trong tab Tasks |
 | F04 | Routine | Đã chạy | **Core** | Tách khỏi agent headline; thành trigger lịch tổng quát |
-| F05 | Agent registry/config | Đã chạy | **Core** | Thêm kiểm `agent.configure`/`agent.read`. Người giám sát tự có quyền cấu hình |
+| F05 | Agent registry/config | Đã chạy | **Core** | Thêm kiểm `agent.configure`/`agent.read`. Người giám sát tự có quyền đọc agent; lưu cấu hình trực tiếp chỉ role khai `agent.configure` (admin), người giám sát gửi yêu cầu duyệt (Spec 058 §12) |
 | F06 | Template | Chưa có | **Core (định nghĩa lại)** | Theo ADR 009 §2; không còn là "team template" |
 | F07 | Cấu hình qua conversation | Chưa có | Legacy | Tạo Template không cần code để sau |
 | F08 | Agent Studio | Mock | Legacy | |
