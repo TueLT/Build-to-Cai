@@ -582,7 +582,11 @@ class PlatformServices:
 
     def redact_unreadable_sources(self, context: ExecutionContext, rows: list[dict[str, Any]]) -> None:
         """Message dựa trên nguồn viewer không còn `source.read` (có audit) bị ẩn nội dung, giữ sequence. Nút "báo cáo
-        của agent con" (sửa đổi Spec 050) không phải nguồn: nó hiện khi mọi nguồn nó dựa trên (cùng danh sách) đọc được."""
+        của agent con" (sửa đổi Spec 050) không phải nguồn: nó hiện khi mọi nguồn nó dựa trên (cùng danh sách) đọc được.
+
+        Ngoại lệ (issue #109): tin mà requester đã chủ động chia sẻ cho cả phòng (`shared_by`, sau khi xác nhận có người
+        không đọc được nguồn; có audit lúc chia sẻ) vẫn hiện chữ của câu trả lời cho người thiếu quyền; nguồn, báo cáo,
+        file vẫn ẩn và tin mang `sources_withheld`."""
         from domain.sources import evidence_refs
 
         for row in rows:
@@ -590,6 +594,14 @@ class PlatformServices:
                 for source in evidence_refs(row.get("source_refs") or []):
                     self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source["source_id"])
             except Denied:
+                if row.get("shared_by") and row.get("text"):
+                    row["content_ref"] = None
+                    row["source_refs"] = []
+                    row["report"] = None
+                    row["sources_withheld"] = True
+                    if "attachment_refs" in row:
+                        row["attachment_refs"] = []
+                    continue
                 # Giữ sequence để pagination không mất event; không lộ summary/citation cũ.
                 row["text"] = "Nội dung này không còn khả dụng với quyền truy cập hiện tại."
                 row["content_ref"] = None

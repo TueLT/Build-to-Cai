@@ -713,9 +713,11 @@ export type MessageShareReceipt = Schemas['MessageShareReceipt'];
 export const listRooms = (options: CallOptions) => request<Schemas['RoomPage']>('/rooms', options);
 export const openRoom = (roomId: string, options: CallOptions) =>
   request<RoomView>(`/rooms/${encodeURIComponent(roomId)}/open`, { ...options, method: 'POST' });
-/** Q10.4: requester chia sẻ câu trả lời đang "xem riêng" với cả phòng. */
+/** Q10.4: requester chia sẻ câu trả lời đang "xem riêng" với cả phòng. Chỉ gọi sau khi người dùng đã xác nhận: người
+ * không đọc được nguồn sẽ đọc được chữ của câu trả lời (issue #109). */
 export const shareMessage = (messageId: string, options: CallOptions) =>
-  request<MessageShareReceipt>(`/messages/${encodeURIComponent(messageId)}/share`, { ...options, method: 'POST' });
+  request<MessageShareReceipt>(`/messages/${encodeURIComponent(messageId)}/share`,
+    { ...options, method: 'POST', body: { acknowledge_disclosure: true } });
 
 // --- Tạo / tắt agent (Spec 014): options chỉ gồm thứ người dùng được gắn; 403 = không hiện nút tạo ---
 export type AgentCreationOptions = Schemas['AgentCreationOptions'];

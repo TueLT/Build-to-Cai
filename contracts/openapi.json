@@ -6775,6 +6775,18 @@
             "title": "Sequence",
             "type": "integer"
           },
+          "shared_by": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared By"
+          },
           "source_message_id": {
             "anyOf": [
               {
@@ -6793,6 +6805,11 @@
             },
             "title": "Source Refs",
             "type": "array"
+          },
+          "sources_withheld": {
+            "default": false,
+            "title": "Sources Withheld",
+            "type": "boolean"
           },
           "text": {
             "anyOf": [
@@ -7072,6 +7089,14 @@
             "minLength": 1,
             "title": "Conversation Id",
             "type": "string"
+          },
+          "disclosed_to": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Disclosed To",
+            "type": "array"
           },
           "message_id": {
             "minLength": 1,
@@ -10250,6 +10275,19 @@
           "email"
         ],
         "title": "SetGoogleIdentityCommand",
+        "type": "object"
+      },
+      "ShareMessageCommand": {
+        "additionalProperties": false,
+        "description": "Chia sẻ câu trả lời \"xem riêng\" với cả phòng (issue #109). Có thành viên không đọc được nguồn của câu trả lời thì\nrequester phải xác nhận (`acknowledge_disclosure = true`): họ sẽ đọc được chữ của câu trả lời, không kèm nguồn.",
+        "properties": {
+          "acknowledge_disclosure": {
+            "default": false,
+            "title": "Acknowledge Disclosure",
+            "type": "boolean"
+          }
+        },
+        "title": "ShareMessageCommand",
         "type": "object"
       },
       "SharePointLocator": {
@@ -19955,7 +19993,7 @@
     },
     "/api/v1/messages/{message_id}/share": {
       "post": {
-        "description": "Requester chia sẻ câu trả lời đang \"xem riêng\" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia\nsẻ. Người không phải requester → 403 `message_not_requester`.",
+        "description": "Requester chia sẻ câu trả lời đang \"xem riêng\" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia\nsẻ. Người không phải requester → 403 `message_not_requester`. Có thành viên không đọc được nguồn: cần\n`acknowledge_disclosure = true` (thiếu → 409); họ đọc được chữ của câu trả lời, không kèm nguồn (issue #109, có audit).",
         "operationId": "share_message",
         "parameters": [
           {
@@ -19995,6 +20033,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ShareMessageCommand"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

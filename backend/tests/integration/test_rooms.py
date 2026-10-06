@@ -318,13 +318,34 @@ def test_answer_citing_a_source_a_member_cannot_read_is_private_until_shared(roo
     with engine.begin() as conn:
         conn.execute(update(turn_requests).where(turn_requests.c.request_id == later_own).values(status="cancelled"))
 
-    # Chỉ requester chia sẻ; sau chia sẻ ai đọc được nguồn thì thấy nội dung, ai không đọc được vẫn bị ẩn theo nguồn.
+    # Chỉ requester chia sẻ. Có thành viên không đọc được nguồn → phải xác nhận tiết lộ (issue #109), chưa xác nhận thì
+    # tin vẫn "xem riêng".
     assert client.post(f"/api/v1/messages/{message_id}/share", headers=h(ADMIN)).status_code == 403
-    shared = client.post(f"/api/v1/messages/{message_id}/share", headers=h(MANAGER))
+    unconfirmed = client.post(f"/api/v1/messages/{message_id}/share", headers=h(MANAGER))
+    assert unconfirmed.status_code == 409
+    assert messages_of(client, MANAGER)[message_id]["visibility"] == "private"
+    shared = client.post(f"/api/v1/messages/{message_id}/share", headers=h(MANAGER),
+                         json={"acknowledge_disclosure": True})
     assert shared.status_code == 200 and shared.json()["visibility"] == "room"
-    assert messages_of(client, ADMIN)[message_id]["text"] == "FIXTURE theo quy định kho"
+    # Người không đọc được nguồn (REVIEWER) được liệt kê; người đọc được nguồn không cần.
+    assert shared.json()["disclosed_to"] == [REVIEWER]
+    # Sau chia sẻ mọi thành viên đọc được chữ của câu trả lời; ai thiếu quyền nguồn không thấy nguồn/báo cáo/file.
+    admin_view = messages_of(client, ADMIN)[message_id]
+    assert admin_view["text"] == "FIXTURE theo quy định kho"
     reviewer_view = messages_of(client, REVIEWER)[message_id]
-    assert not reviewer_view["withheld"] and reviewer_view["text"].startswith("Nội dung này không còn khả dụng")
+    assert not reviewer_view["withheld"] and reviewer_view["text"] == "FIXTURE theo quy định kho"
+    assert reviewer_view["shared_by"] == MANAGER and reviewer_view["sources_withheld"]
+    assert reviewer_view["source_refs"] == [] and reviewer_view["report"] is None
+    assert not admin_view["sources_withheld"] and admin_view["source_refs"]
+    # Có audit "ai chia sẻ, tiết lộ cho ai".
+    with engine.connect() as conn:
+        audit = conn.execute(select(audit_events.c.actor_id, audit_events.c.reason_code).where(
+            audit_events.c.org_id == ORG, audit_events.c.event == "message.share",
+            audit_events.c.resource_id == message_id)).one()
+    assert audit.actor_id == MANAGER and REVIEWER in audit.reason_code
+    # Chia sẻ lại là idempotent, không ghi thêm audit.
+    again = client.post(f"/api/v1/messages/{message_id}/share", headers=h(MANAGER), json={"acknowledge_disclosure": True})
+    assert again.status_code == 200 and again.json()["disclosed_to"] == []
 
 
 def test_answer_everyone_can_read_stays_in_the_room(room, engine):
