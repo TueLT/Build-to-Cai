@@ -11,7 +11,7 @@ export function Disclosure({ label, children }: { label: string; children: React
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+        className="flex items-center gap-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
       >
         <MorphIcon icon={open ? ChevronDown : ChevronRight} size={12} />
         {label}

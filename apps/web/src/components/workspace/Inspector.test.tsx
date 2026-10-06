@@ -51,7 +51,7 @@ describe('Inspector hồ sơ member', () => {
   });
 });
 
-describe('Inspector — sửa người trong hồ sơ (Spec 060)', () => {
+describe('Inspector — sửa người trong hồ sơ (Spec 061)', () => {
   function withAdmin(canManage: boolean) {
     stubFetch((url) => {
       if (url.includes('/api/v1/admin/roles')) {

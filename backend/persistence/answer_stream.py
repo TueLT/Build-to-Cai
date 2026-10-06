@@ -34,6 +34,8 @@ NOTIFY_PAYLOAD_LIMIT = 7000
 DEFAULT_FLUSH_SECONDS = 0.1
 MESSAGE_DELTA_FRAME = "message.delta"
 REASONING_DELTA_FRAME = "run.reasoning_delta"
+# Chỉ báo "đang nhập" của người trong hội thoại (Spec 060): cùng kênh, cùng luật quyền, không id/replay.
+TYPING_FRAME = "conversation.typing"
 # Hàng đợi mỗi SSE stream: đầy thì bỏ delta (FE thấy hụt seq và chờ tin nhắn hoàn chỉnh).
 SUBSCRIBER_QUEUE_SIZE = 512
 
@@ -150,6 +152,19 @@ class PgAnswerStream:
                             flush_seconds=self._flush_seconds)
 
 
+def publish_typing(engine: Engine, *, org_id: str, conversation_id: str, user_id: str, typing: bool) -> None:
+    """Báo người `user_id` đang (hoặc thôi) nhập trong hội thoại (Spec 060). Dữ liệu tạm: không ghi bảng nào; lỗi chỉ log
+    vì mất một nhịp chỉ làm chỉ báo trễ, không ảnh hưởng tin nhắn."""
+    payload = {"frame": TYPING_FRAME, "org_id": org_id, "conversation_id": conversation_id, "user_id": user_id,
+               "typing": typing}
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("SELECT pg_notify(:channel, :payload)"),
+                         {"channel": ANSWER_DELTA_CHANNEL, "payload": _json(payload)})
+    except Exception:
+        logger.warning("không gửi được chỉ báo đang nhập của %s trong %s", user_id, conversation_id, exc_info=True)
+
+
 # --- Phía API ---
 
 
@@ -161,6 +176,11 @@ def parse_delta(raw: str) -> dict[str, Any] | None:
         return None
     if not isinstance(item, dict):
         return None
+    if item.get("frame") == TYPING_FRAME:
+        for key in ("org_id", "conversation_id", "user_id"):
+            if not isinstance(item.get(key), str) or not item[key]:
+                return None
+        return item if isinstance(item.get("typing"), bool) else None
     for key in ("org_id", "conversation_id", "run_id", "stream_id"):
         if not isinstance(item.get(key), str) or not item[key]:
             return None

@@ -48,6 +48,12 @@ describe('MyChangeRequests', () => {
     expect(item('Sửa cấu hình agent tcr_ok').getByText(/Đã duyệt và áp dụng \(Template v7\)/)).toBeInTheDocument();
     expect(item('Sửa cấu hình agent tcr_no').getByText(/Bị user-fleet-admin từ chối/)).toBeInTheDocument();
     expect(item('Sửa cấu hình agent tcr_no').getByText(/Chưa đủ lý do/)).toBeInTheDocument();
+    // Kết quả nổi bật theo trạng thái (được duyệt / bị từ chối / lỗi / đang chờ), không chỉ một huy hiệu nhỏ.
+    const status = (title: string) => (within(section).getByText(title).closest('li') as HTMLElement).dataset.status;
+    expect([status('Sửa cấu hình agent tcr_wait'), status('Sửa cấu hình agent tcr_ok'),
+      status('Sửa cấu hình agent tcr_no'), status('Sửa cấu hình agent tcr_bad')]).toEqual(['pending', 'applied', 'rejected', 'failed']);
+    expect(within(section).getByText('Sửa cấu hình agent tcr_ok').closest('li')).toHaveClass('border-l-[var(--green)]');
+    expect(within(section).getByText('Sửa cấu hình agent tcr_no').closest('li')).toHaveClass('border-l-[var(--red)]');
     expect(item('Sửa cấu hình agent tcr_bad').getByText(/áp thất bại: Template đã thay đổi/)).toBeInTheDocument();
   });
 

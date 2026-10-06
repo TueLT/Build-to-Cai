@@ -7,6 +7,7 @@ import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 import { formatPausedSince } from './pausedSince';
 import { changeLanguage } from '../../i18n';
 import { ConversationView } from './ConversationView';
+import { TopbarSlotContext } from './TopbarSlot';
 import { setChatLayout } from '../../lib/chatLayout';
 import { formatClock } from './MessageRow';
 import { memberTone } from './RoomParts';
@@ -60,7 +61,7 @@ type Props = React.ComponentProps<typeof ConversationView>;
 function props(overrides: Partial<Props> = {}): Props {
   return {
     conversation: { conversation_id: 'conv-1', target_agent_id: AGENT, created_at: '2026-09-25T00:00:00Z', title: null, version: 1 },
-    targetAgentId: AGENT, onChangeTargetAgent: vi.fn(), history: [], outbox: [], requests: [], runs: {},
+    targetAgentId: AGENT, history: [], outbox: [], requests: [], runs: {},
     sending: false, replyPending: false, error: null, polling: false, pollExhausted: false,
     onResumePolling: vi.fn(), onSendMessage: vi.fn(), onOpenApproval: vi.fn(), onReply: vi.fn(),
     currentPersona: DEV_PERSONAS[MANAGER], ...overrides,
@@ -88,7 +89,7 @@ function fakeStream() {
   const value: WorkspaceStream = {
     revision: 0, status: 'live', retry: vi.fn(),
     subscribeAnswerDeltas: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    subscribeReasoningDeltas: () => () => {}, subscribeActivity: () => () => {},
+    subscribeReasoningDeltas: () => () => {}, subscribeActivity: () => () => {}, subscribeTyping: () => () => {},
   };
   const push = (delta: Partial<AnswerDelta> & Pick<AnswerDelta, 'seq' | 'delta'>) => act(() => {
     for (const listener of listeners) listener({ kind: 'delta', delta: {
@@ -516,7 +517,7 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     // Mục C: dòng lượt nói việc đã làm bằng lời, gắn trên câu trả lời của lượt.
     expect(summary).toHaveTextContent(/Chi tiết công việc$/);
     expect(summary).toHaveAttribute('title', 'Đã giao 1 việc cho sample-analyst · 5 phút');
-    expect(summary).toHaveAttribute('data-tone', 'done');
+    expect(summary).toHaveAttribute('data-tone', 'answered');
     // Thứ tự: tin của người < tin giao việc < dòng lượt (trong hàng câu trả lời) < chữ của câu trả lời.
     const answerRow = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
     expect(answerRow.contains(summary)).toBe(true);
@@ -833,6 +834,19 @@ describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
 });
 
 describe('ConversationView — bảng tiến độ ở màn hẹp', () => {
+  it('nút bảng tiến độ nằm trong khung chat ở cả chat riêng và phòng, không lên thanh trên cùng', () => {
+    const slot = document.createElement('div');
+    document.body.appendChild(slot);
+    onTestFinished(() => slot.remove());
+    render(<TopbarSlotContext.Provider value={slot}><WithDirectory>
+      <ConversationView {...props({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } })} />
+    </WithDirectory></TopbarSlotContext.Provider>);
+    const toggle = screen.getByRole('button', { name: 'Hiện bảng tiến độ' });
+    expect(slot.contains(toggle)).toBe(false);
+    fireEvent.click(toggle);
+    expect(screen.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeInTheDocument();
+  });
+
   it('màn hẹp: bảng đóng mặc định; mở thì nằm trong vùng tin nhắn, khung soạn tin vẫn dùng được', () => {
     view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } });
     expect(screen.queryByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeNull();
@@ -1290,7 +1304,7 @@ describe('Spec 054: dòng thời gian, câu tiến độ, câu trả lời đầ
     // Một dòng tóm tắt cho lượt đã xong (gộp cả "… đã xử lý xong"), không ghim đầu; câu tiến độ không đứng riêng.
     expect(screen.getAllByRole('region', { name: /^Hoạt động của / })).toHaveLength(1);
     expect(screen.queryByTestId('progress-note')).toBeNull();
-    expect(within(block).getByTestId('activity-title')).toHaveTextContent(/^Xong · 6 phút$/);
+    expect(within(block).getByTestId('activity-title')).toHaveTextContent(/^Đã trả lời · 6 phút$/);
     expect(screen.queryByText(/đã xử lý xong/)).toBeNull();
     expect(screen.queryByText(/đề xuất kế hoạch/)).toBeNull();
   });

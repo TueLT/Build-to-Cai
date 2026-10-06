@@ -304,6 +304,18 @@ class MessageDeltaFrame(ContractModel):
     final: bool | None = None
 
 
+class ConversationTypingFrame(ContractModel):
+    """Frame tạm (Spec 060): `user_id` đang (`typing=true`) hoặc thôi (`false`) nhập tin trong conversation.
+
+    Không có `id`/cursor, không lưu outbox, không replay; chỉ tới thành viên khác của conversation (không gửi lại cho
+    chính người nhập). FE tự hết hạn chỉ báo nếu không nhận được nhịp mới, vì frame có thể bị mất.
+    """
+
+    conversation_id: OpaqueId
+    user_id: OpaqueId
+    typing: bool
+
+
 class RunReasoningDeltaFrame(ContractModel):
     """Frame tạm (Spec 025): đoạn tóm tắt suy nghĩ đang sinh của bước `step_no` của `run_id` (run gốc hoặc con).
 
@@ -356,6 +368,7 @@ CONTROL_FRAME_MODELS: dict[str, type[ContractModel]] = {
 EPHEMERAL_FRAME_MODELS: dict[str, type[ContractModel]] = {
     "message.delta": MessageDeltaFrame,
     "run.reasoning_delta": RunReasoningDeltaFrame,
+    "conversation.typing": ConversationTypingFrame,
 }
 
 WireEvent = Annotated[

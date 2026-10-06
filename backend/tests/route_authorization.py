@@ -76,6 +76,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/conversations/{{conversation_id}}/messages", {"text": "Xin chào", "target_agent_id": "{agent_id}"}),
     ("GET", f"{V1}/conversations/{{conversation_id}}/messages"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/messages"),
+    # Spec 060: cùng điều kiện đọc hội thoại như GET messages (thành viên + conversation.read) nên người ngoài nhận 403.
+    ("POST", f"{V1}/conversations/{{conversation_id}}/typing"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/typing", {"typing": True}),
     ("GET", f"{V1}/conversations/{{conversation_id}}/requests"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/requests"),
     # Spec 037: trao đổi giữa agent — đọc như history hội thoại (thành viên + conversation.read); gửi tin luôn bị từ
@@ -239,7 +242,7 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/roles/{{role_id}}", {"title": "Role sửa", "expected_template_version": 1}),
     ("DELETE", f"{V1}/admin/roles/{{role_id}}"): Expectation(
         403, f"{V1}/admin/roles/{{role_id}}", params={"expected_template_version": 1}),
-    # --- Cấu hình Template + quản trị thành viên (Spec 060): đọc và ghi cần role.manage trên org; demo only ---
+    # --- Cấu hình Template + quản trị thành viên (Spec 061): đọc và ghi cần role.manage trên org; demo only ---
     ("GET", f"{V1}/admin/template-config"): Expectation(403, f"{V1}/admin/template-config"),
     ("PUT", f"{V1}/admin/template-config"): Expectation(
         403, f"{V1}/admin/template-config", {"expected_template_version": 1, "name": "Template sửa"}),

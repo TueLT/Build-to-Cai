@@ -10,7 +10,7 @@ import { Modal } from '../common/Modal';
 import { ChipPicker, fieldClass, inputClass } from './AgentFormParts';
 
 /**
- * Quản trị thành viên từ `/members` (Spec 060 §3): thêm, sửa, gỡ người và chỉnh tuyến báo cáo / người giám sát. Mỗi lần
+ * Quản trị thành viên từ `/members` (Spec 061 §3): thêm, sửa, gỡ người và chỉnh tuyến báo cáo / người giám sát. Mỗi lần
  * ghi tạo một Template version mới; chỉ người có `role.manage` (và `admin.view` để dò quyền) thấy các nút này.
  */
 

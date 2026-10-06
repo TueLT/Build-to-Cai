@@ -87,7 +87,7 @@ export function useSkillSlashMenu({ value, setValue, agentId, loadSkills }: {
 
   const menu = open ? (
     <div className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-lg">
-      <div className="flex items-center justify-between border-b border-[var(--border)] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+      <div className="flex items-center justify-between border-b border-[var(--border)] px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
         <span>{t('conversation.skillsOf')} <span className="font-mono normal-case tracking-normal">{agentId}</span></span>
         <span className="font-normal normal-case tracking-normal">{t('conversation.skillHelp')}</span>
       </div>
@@ -120,7 +120,7 @@ export function useSkillSlashMenu({ value, setValue, agentId, loadSkills }: {
                   {skill.name && skill.name !== skill.skill_id && <span className="ml-2 font-medium">{skill.name}</span>}
                 </span>
                 {skill.description && (
-                  <span className="block truncate text-[11px] text-[var(--muted-foreground)]">{skill.description}</span>
+                  <span className="block truncate text-xs text-[var(--muted-foreground)]">{skill.description}</span>
                 )}
               </span>
             </li>

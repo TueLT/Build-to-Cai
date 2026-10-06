@@ -1,3 +1,4 @@
+import { compareAgentNames } from '../../lib/agentOrder';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavPage, Persona, PersonaId } from '../../types/cai-workspace';
@@ -136,7 +137,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'agents', label: t('nav.agents'), icon: <MorphIcon icon={Bot} size={16} /> },
     { id: 'members', label: t('nav.members'), icon: <MorphIcon icon={Users} size={16} /> },
     ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
-    // Spec 060: màn sửa Template riêng; cùng điều kiện hiện với Quản trị, server kiểm `role.manage` khi mở.
+    // Spec 061: màn sửa Template riêng; cùng điều kiện hiện với Quản trị, server kiểm `role.manage` khi mở.
     ...(showAdmin ? [{ id: 'template' as NavPage, label: t('nav.template'), icon: <MorphIcon icon={FileCog} size={16} /> }] : []),
     ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
     // Telegram (Spec 027): self-service linking, mọi member đều thấy (403 được hiện lịch sự trong trang).
@@ -145,12 +146,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const agentIds = new Set(agents.map((agent) => agent.agent_id));
   const otherConversations = conversations.filter((c) => !agentIds.has(c.target_agent_id));
   // Agent ghim (Spec 040): lưới thẻ mascot (tên dưới chân) ở đầu mục, theo thứ tự ghim; còn lại là danh sách dòng.
-  // Màu mascot giữ theo vị trí trong danh bạ để không đổi màu khi ghim.
+  // Màu mascot theo agent_id: không đổi khi ghim hay khi danh bạ thêm/bớt agent.
   const pinned = usePinnedAgents();
   type AgentRow = { id: string; name: string; isAgent: boolean; color: CaiMascotColor | undefined };
-  const agentRows: AgentRow[] = agents.map((agent, index) => ({
-    id: agent.agent_id, name: agent.name, isAgent: true, color: agentMascotColor(index),
-  }));
+  // Danh sách theo tên hiển thị (A01, A02, … — số theo giá trị, không theo chữ): API trả theo mã agent nên A03 đứng trước A01.
+  // Màu theo agent_id nên không đổi khi sắp xếp lại.
+  const agentRows: AgentRow[] = agents.map((agent) => ({
+    id: agent.agent_id, name: agent.name, isAgent: true, color: agentMascotColor(agent.agent_id),
+  })).sort(compareAgentNames);
   const pinnedRows = pinned.pins.flatMap((id) => agentRows.filter((row) => row.id === id));
   const listRows: AgentRow[] = [...agentRows.filter((row) => !pinned.isPinned(row.id)),
     ...(otherConversations.length ? [{ id: '__other__', name: t('nav.otherConversations'), isAgent: false, color: undefined }] : [])];
@@ -190,7 +193,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </span>
                   {/* Spec 045 (02/10/2026): request tạm dừng không hết hạn — hiện rõ ngay trên mục hội thoại. */}
                   {c.paused_at && (
-                    <span className="truncate text-[11px] font-medium text-[var(--amber)]" data-testid="conversation-paused">
+                    <span className="truncate text-xs font-medium text-[var(--amber)]" data-testid="conversation-paused">
                       {pausedSince(c.paused_at)}
                     </span>
                   )}
@@ -260,7 +263,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span>{item.icon}</span>
                 <span className="flex-1 text-left">{item.label}</span>
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="count bg-[var(--secondary)] text-[var(--muted-foreground)] font-medium text-[11px] px-1.5 py-0.5 rounded-full">
+                  <span className="count bg-[var(--secondary)] text-[var(--muted-foreground)] font-medium text-xs px-1.5 py-0.5 rounded-full">
                     {item.badge}
                   </span>
                 )}
@@ -271,7 +274,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {onOpenRoom && <SidebarRooms rooms={rooms} activeConversationId={activeConversationId} onOpenRoom={onOpenRoom} />}
 
-        <section aria-label="Agents & conversations">
+        <section aria-label={t('nav.conversations')}>
           <div className="sidebar-section">
             <button
               type="button"
@@ -344,7 +347,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <button
                       type="button"
                       aria-expanded={open}
-                      title={row.id}
+                      title={row.name}
                       onClick={() => setOpenPinnedId(open ? null : row.id)}
                       draggable
                       onDragStart={(event) => {
@@ -368,12 +371,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         open ? 'bg-[var(--sidebar-accent)]' : ''} ${draggingPinnedId === row.id ? 'opacity-40' : ''}`}
                     >
                       {row.color && <SidebarMascot color={row.color} size="tile" />}
-                      <span className="line-clamp-2 w-full text-center text-[11px] font-medium leading-tight text-[var(--foreground)]">
+                      <span className="line-clamp-2 w-full text-center text-xs font-medium leading-tight text-[var(--foreground)]">
                         {row.name}
                       </span>
                     </button>
                     {count > 0 && (
-                      <span className="pointer-events-none absolute right-1 top-1 rounded-full bg-[var(--secondary)] px-1 text-[9px] leading-4 text-[var(--muted-foreground)]">
+                      <span className="pointer-events-none absolute right-1 top-1 rounded-full bg-[var(--secondary)] px-1 text-xs leading-4 text-[var(--muted-foreground)]">
                         {count}
                       </span>
                     )}
@@ -391,7 +394,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 );
               })}
               {draggingPinnedId && (
-                <p className={`col-span-3 px-2 pb-1 text-center text-[11px] ${dropActive ? 'text-[var(--muted-foreground)]' : 'text-[var(--red)]'}`}>
+                <p className={`col-span-3 px-2 pb-1 text-center text-xs ${dropActive ? 'text-[var(--muted-foreground)]' : 'text-[var(--red)]'}`}>
                   {dropActive ? t('nav.dragOutToUnpin') : t('nav.releaseToUnpin')}
                 </p>
               )}
@@ -414,7 +417,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className="nav-item agent-toggle"
                   aria-expanded={isOpen}
                   onClick={() => toggleAgent(agent.id)}
-                  title={agent.isAgent ? agent.id : undefined}
+                  title={agent.name}
                   draggable={agent.isAgent && !pinBlocked}
                   onDragStart={(event) => {
                     event.dataTransfer.setData('text/plain', agent.id);
@@ -433,7 +436,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span className="avatar tiny purple">{agent.name.slice(0, 1)}</span>
                   )}
                   <span className="min-w-0 flex-1 truncate text-left">{agent.name}</span>
-                  {agentConversations.length > 0 && <span className="agent-count text-[10px] text-[var(--muted-foreground)]">{agentConversations.length}</span>}
+                  {agentConversations.length > 0 && <span className="agent-count text-xs text-[var(--muted-foreground)]">{agentConversations.length}</span>}
                 </button>
                 {agent.isAgent && (
                   // Nút ghim hiện đè mép phải khi rê chuột (không lồng button trong button); nền trùng nền dòng khi hover.
@@ -465,7 +468,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             label: p.full,
             sublabel: `${p.id} · ${p.org}`,
             icon: (
-              <div className="w-6 h-6 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-[10px] flex-none">
+              <div className="w-6 h-6 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-xs flex-none">
                 {p.initials}
               </div>
             ),

@@ -475,7 +475,7 @@ def test_0054_message_shared_by_upgrade_and_downgrade(engine, alembic_config):
 
 
 def test_0055_template_version_note_upgrade_and_downgrade(engine, alembic_config):
-    """0055 (Spec 060): `template_versions.change_note` nullable, tối đa 500 ký tự; downgrade bỏ cột."""
+    """0055 (Spec 061): `template_versions.change_note` nullable, tối đa 500 ký tự; downgrade bỏ cột."""
     query = text("SELECT count(*) FROM information_schema.columns WHERE table_name = 'template_versions'"
                  " AND column_name = 'change_note'")
     command.downgrade(alembic_config, "0054")

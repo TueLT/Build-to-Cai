@@ -160,6 +160,30 @@ describe('AgentsView', () => {
     expect(within(section).getByText(/Đang chờ Quản trị org Green SM duyệt/)).toBeInTheDocument();
   });
 
+  it('Spec 058: agent còn yêu cầu đang chờ duyệt thì khóa nút gửi và nói rõ chờ ai; hết chờ thì gửi lại được', async () => {
+    const config = { ...CONFIG, can_configure: false, can_propose: true, reasoning_effort: null, budget: null,
+      budget_ceilings: { max_model_steps: 16, max_tokens: 400000 } };
+    const admin = { principal_id: 'user-fleet-admin', display_name: 'Quản trị org Green SM' };
+    let status = 'pending';
+    const mine = () => ({ proposal_id: 'tcr_1', revision: 1, expected_version: 0, run_id: 'run_tcr_1', status,
+      title: 'Sửa cấu hình agent stock-analyst', summary: '', operation: 'agent.configure', target: 'stock-analyst', body: {},
+      base_template_version: 2, gate_action: 'agent.configure', requester_id: MANAGER, requester_name: 'Trưởng kho',
+      created_at: '2026-10-06T08:00:00Z', expires_at: '2026-10-07T08:00:00Z', updated_at: '2026-10-06T08:00:00Z',
+      decision: null, result: null, can_decide: false, approvers: [admin], changes: [] });
+    stubFetch((url) => {
+      if (url.includes('/api/v1/template-changes')) return jsonResponse({ items: [mine()], can_propose: true });
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText('Instructions', undefined, { timeout: 3000 }), { target: { value: 'Hướng dẫn mới' } });
+    const submit = screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' });
+    await waitFor(() => expect(submit).toBeDisabled());
+    expect(screen.getAllByText(/Đang chờ Quản trị org Green SM duyệt yêu cầu trước/).length).toBeGreaterThan(0);
+  });
+
   it('không lưu được cũng không gửi yêu cầu được (thiếu agent.configure và template.propose): form chỉ xem, có giải thích', async () => {
     const config = { ...CONFIG, can_configure: false, can_propose: false };
     stubFetch((url) => {

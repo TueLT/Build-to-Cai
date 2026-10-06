@@ -1,4 +1,4 @@
-"""Ghi chú thay đổi của từng Template version (Spec 060 §2).
+"""Ghi chú thay đổi của từng Template version (Spec 061 §2).
 
 - `template_versions.change_note`: lý do admin nhập khi lưu từ màn Template; NULL với version do seed/CLI hoặc các editor
   khác. Chỉ là văn bản hiển thị trong lịch sử; không nằm trong nội dung Template nên không đổi digest.

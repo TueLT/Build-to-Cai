@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { getRunSandboxExecutions, type RunView, type SandboxExecutionsView } from '../../api/client';
 import { useRefDisplay } from './identityDisplay';
 import { MorphIcon } from '../common/MorphIcon';
+import { CodeOutput, CodeView } from '../common/CodeView';
 import { ChevronDown, ChevronRight, SquareTerminal } from 'lucide';
 
 /**
@@ -46,10 +47,10 @@ export function SandboxPanel({ run, devUser, callIds }: {
       <header className="flex flex-wrap items-center gap-2">
         <MorphIcon icon={SquareTerminal} size={16} className="text-[var(--blue)]" />
         <h3 className="text-sm font-bold text-[var(--foreground)]">{t('sandbox.title')}</h3>
-        <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 text-[11px]" title={run.agent_ref}>{agent}</span>
-        <span className="text-[11px] text-[var(--muted-foreground)]">{t('sandbox.count', { count: items.length })}</span>
+        <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 text-xs" title={run.agent_ref}>{agent}</span>
+        <span className="text-xs text-[var(--muted-foreground)]">{t('sandbox.count', { count: items.length })}</span>
       </header>
-      <p className="mt-1 text-[11px] text-[var(--muted-foreground)]">{t('sandbox.exploratory')}</p>
+      <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t('sandbox.exploratory')}</p>
       <button type="button" className="mt-2 flex items-center gap-1 text-xs font-medium text-[var(--blue)]"
         aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
         <MorphIcon icon={expanded ? ChevronDown : ChevronRight} size={14} />
@@ -62,7 +63,7 @@ export function SandboxPanel({ run, devUser, callIds }: {
             return (
               <li key={item.call_id} aria-label={t('sandbox.call', { index: index + 1 })}
                 className="rounded-lg border border-[var(--border)] p-3">
-                <div className="flex flex-wrap gap-2 text-[11px] text-[var(--muted-foreground)]">
+                <div className="flex flex-wrap gap-2 text-xs text-[var(--muted-foreground)]">
                   <span className="font-semibold text-[var(--foreground)]">{t('sandbox.call', { index: index + 1 })}</span>
                   <span>{t('sandbox.status', { status: item.status })}</span>
                   <span>{t('sandbox.duration', { seconds: (item.duration_ms / 1000).toFixed(1) })}</span>
@@ -72,25 +73,21 @@ export function SandboxPanel({ run, devUser, callIds }: {
                   <p className="mt-2 text-xs text-[var(--muted-foreground)]">{t('sandbox.withheld')}</p>
                 ) : (
                   <>
-                    <div className="mt-2 text-[10px] font-bold uppercase tracking-wide text-[var(--blue)]">{t('sandbox.code')}</div>
-                    <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--secondary)] p-2 text-xs"
-                      data-testid="sandbox-code">{item.code}</pre>
-                    <div className="mt-2 text-[10px] font-bold uppercase tracking-wide text-[var(--blue)]">{t('sandbox.output')}</div>
+                    <div className="mt-2" data-testid="sandbox-code"><CodeView code={item.code ?? ''} language="python" /></div>
                     {output ? (
-                      <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--secondary)] p-2 text-xs"
-                        data-testid="sandbox-output">{output}</pre>
+                      <div className="mt-2" data-testid="sandbox-output"><CodeOutput text={output} /></div>
                     ) : (
-                      <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t('sandbox.noOutput')}</p>
+                      <p className="mt-2 text-xs text-[var(--muted-foreground)]">{t('sandbox.noOutput')}</p>
                     )}
                   </>
                 )}
                 {(item.files ?? []).length > 0 && (
-                  <p className="mt-2 text-[11px] text-[var(--muted-foreground)]">
+                  <p className="mt-2 text-xs text-[var(--muted-foreground)]">
                     {t('sandbox.files', { names: (item.files ?? []).map((file) => file.name).join(', ') })}
                   </p>
                 )}
                 {(item.produced_files ?? []).length > 0 && (
-                  <p className="mt-1 text-[11px] text-[var(--muted-foreground)]">
+                  <p className="mt-1 text-xs text-[var(--muted-foreground)]">
                     {t('sandbox.produced', { names: (item.produced_files ?? []).map((file) => file.name).join(', ') })}
                   </p>
                 )}

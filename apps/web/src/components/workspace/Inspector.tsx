@@ -62,7 +62,7 @@ function TaskInspector({ task, devUser, loading, error, onReload, onChanged, onO
   onOpenConversation: (id: string) => void; onClose: () => void; onSelectMember: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const personLabel = 'mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]';
+  const personLabel = 'mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]';
   // Bố cục: header (mở hội thoại gốc, đóng) · tiêu đề + trạng thái · kết quả đã ghi · người giao/nhận (nhãn trên,
   // tên dưới để tên dài đọc trọn trong 320px) · nội dung bàn giao · chi tiết kỹ thuật thu gọn (mã task, version) ·
   // form gửi kết quả · thanh "Hủy việc…" dính đáy (HumanTaskActions trả fragment để thanh đó là con của khối dưới).
@@ -148,7 +148,7 @@ function CopyButton({ value }: { value: string }) {
     }).catch(() => {});
   };
   return (
-    <button type="button" onClick={copy} className="flex-none text-[11px] font-medium text-[var(--blue)] hover:underline">
+    <button type="button" onClick={copy} className="flex-none text-xs font-medium text-[var(--blue)] hover:underline">
       {copied ? t('inspector.copied') : t('inspector.copy')}
     </button>
   );
@@ -169,7 +169,7 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
   const view = member.data?.member_id === memberId ? member.data : null;
   const memberTasks = allTasks.filter((task) => task.assignee_ref === memberId);
   const display = refDisplay(memberId);
-  // Spec 060: admin (có role.manage) sửa người/agent ngay trong hồ sơ; lưu thành Template version mới như màn Thành viên.
+  // Spec 061: admin (có role.manage) sửa người/agent ngay trong hồ sơ; lưu thành Template version mới như màn Thành viên.
   const admin = useMemberAdmin(devUser);
   const directory = useDirectory();
   const [editing, setEditing] = useState(false);
@@ -249,7 +249,7 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
                       <dt>{t('inspector.delegates')}</dt>
                       <dd className="space-y-1">{view.agent.delegate_ids.length ? view.agent.delegate_ids.map((id) => <div key={id}>{refButton(id)}</div>) : t('common.none')}</dd>
                       <dt>{t('inspector.instructions')}</dt>
-                      <dd><pre className="whitespace-pre-wrap break-words text-[11px] leading-5">{view.agent.instructions}</pre></dd>
+                      <dd><pre className="whitespace-pre-wrap break-words text-xs leading-5">{view.agent.instructions}</pre></dd>
                     </dl>
                   ) : (
                     <p className="text-[var(--muted-foreground)]">{t('inspector.noConfig')}</p>

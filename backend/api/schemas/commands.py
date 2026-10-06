@@ -13,6 +13,12 @@ class CreateConversationCommand(CommandModel):
     context_ref: OpaqueId | None = None
 
 
+class SetTypingCommand(CommandModel):
+    """Spec 060: báo đang nhập (`true`, FE gửi lại định kỳ khi còn gõ) hoặc thôi nhập (`false`)."""
+
+    typing: bool
+
+
 class PostMessageCommand(CommandModel):
     """Không có client_message_id; dedupe bằng Idempotency-Key header."""
 

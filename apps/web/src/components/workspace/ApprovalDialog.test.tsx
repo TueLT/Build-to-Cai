@@ -54,8 +54,9 @@ describe('ApprovalDialog — phiếu duyệt tối giản trong hội thoại', 
     expect(within(runs).getByText('F6')).toBeInTheDocument();
     const decision = within(dialog).getByRole('group', { name: 'Quyết định' });
     expect(within(decision).getAllByRole('button').map((button) => button.textContent)).toEqual(['Từ chối', 'Yêu cầu sửa', 'Duyệt']);
-    // Mở xong thì focus nút Duyệt; không có chi tiết kỹ thuật trong pop-up.
-    await waitFor(() => expect(within(decision).getByRole('button', { name: 'Duyệt' })).toHaveFocus());
+    // Mở xong thì focus tiêu đề, không focus nút Duyệt (Enter theo phản xạ không duyệt nhầm); không có chi tiết kỹ thuật.
+    await waitFor(() => expect(within(dialog).getByRole('heading', { name: 'Cập nhật giá 12 SKU' })).toHaveFocus());
+    expect(within(decision).getByRole('button', { name: 'Duyệt' })).not.toHaveFocus();
     expect(dialog).not.toHaveTextContent('canonical');
     expect(dialog).not.toHaveTextContent('digest');
   });

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * Mô hình dữ liệu của màn Cấu hình Template (Spec 060), bám file mock `index.html`: mỗi "file" của Template là một tài liệu
+ * Mô hình dữ liệu của màn Cấu hình Template (Spec 061), bám file mock `index.html`: mỗi "file" của Template là một tài liệu
  * (`Doc`) có mã thực thể (`template`, `agent:<id>`, `skill:<id>`, `corpora`, ...). Bản nháp (`draft`) và bản trên server
  * (`base`) là hai map thực thể → tài liệu; thay đổi chưa lưu là hiệu từng trường giữa hai bản.
  */

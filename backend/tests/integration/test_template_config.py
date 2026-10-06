@@ -1,4 +1,4 @@
-"""Cấu hình Template trong `/admin/` trên PostgreSQL + HTTP (Spec 060 §2).
+"""Cấu hình Template trong `/admin/` trên PostgreSQL + HTTP (Spec 061 §2).
 
 `_sample` + `_sample_b` seed từ people file local (`user-sample-admin`/`user-b-admin` giữ role `org-admin`, có
 `role.manage` và `agent.configure` trên agent của org mình). Kiểm:
@@ -214,7 +214,11 @@ def test_no_changes_is_rejected(config_env):
 def test_stale_version_is_conflict(config_env):
     client, _ = config_env
     base = view(client)
-    response = save(client, base["template_version"] - 1, name="Tên khác")
+    # Lưu một lần để version tiến lên, rồi gửi lại version cũ (đã có thật). Không dùng `version - 1`: DB mới của worker
+    # đang ở version 1 thì thành 0, bị schema chặn (422, `ge=1`) trước khi tới kiểm tra lệch version.
+    bumped = save(client, base["template_version"], description=f"Mô tả trước khi thử version cũ {uuid.uuid4().hex}")
+    assert bumped.status_code == 200, bumped.text[:300]
+    response = save(client, base["template_version"], name="Tên khác")
     assert response.status_code == 409, response.text[:300]
 
 
@@ -260,7 +264,7 @@ def test_triggers_sync_routines(config_env):
     assert routine_rows(services)["routine_tpl_org-sample__weekly-check"]["enabled"] is False
 
 
-# --- Role + người trong cùng một version (Spec 060 §2) ---
+# --- Role + người trong cùng một version (Spec 061 §2) ---
 
 
 def person(principal_id, **fields):

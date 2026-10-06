@@ -53,7 +53,7 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/template-versions/diff"),
     # Tab Role config (Spec 056): đọc cần admin.view; ghi cần role.manage.
     ("get", "/api/v1/admin/roles"),
-    # Cấu hình Template (Spec 060): đọc cần role.manage.
+    # Cấu hình Template (Spec 061): đọc cần role.manage.
     ("get", "/api/v1/admin/template-config"),
     # Yêu cầu sửa Template (Spec 058): danh sách cần admin.view hoặc template.propose.
     ("get", "/api/v1/template-changes"),
@@ -92,6 +92,8 @@ MUTATIONS = [
         "/api/v1/conversations/c1/messages",
         {"text": "hi", "target_agent_id": "a1"},
     ),
+    # Spec 060: chỉ báo "đang nhập" (frame tạm, 204; header Idempotency-Key theo quy ước nhưng không dedupe).
+    ("post", "/api/v1/conversations/{conversation_id}/typing", "/api/v1/conversations/c1/typing", {"typing": True}),
     (
         "post",
         "/api/v1/requests/{request_id}/cancel",
@@ -211,7 +213,7 @@ MUTATIONS = [
      {"title": "Role sửa", "responsibilities": "", "reports_to": None, "permissions": [],
       "expected_template_version": 1}),
     ("delete", "/api/v1/admin/roles/{role_id}", "/api/v1/admin/roles/role-moi?expected_template_version=1", None),
-    # Cấu hình Template + quản trị thành viên (Spec 060): mỗi lần lưu ghi Template version mới.
+    # Cấu hình Template + quản trị thành viên (Spec 061): mỗi lần lưu ghi Template version mới.
     ("put", "/api/v1/admin/template-config", "/api/v1/admin/template-config",
      {"expected_template_version": 1, "name": "Template sửa"}),
     ("post", "/api/v1/admin/members", "/api/v1/admin/members",
@@ -263,6 +265,7 @@ IMPLEMENTED = {
     ("post", "/api/v1/runs/{run_id}/replies"),
     ("post", "/api/v1/conversations"),
     ("post", "/api/v1/conversations/{conversation_id}/messages"),
+    ("post", "/api/v1/conversations/{conversation_id}/typing"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
     ("post", "/api/v1/requests/{request_id}/cancel"),
     ("post", "/api/v1/requests/{request_id}/cancel-waiting"),

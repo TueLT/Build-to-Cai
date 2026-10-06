@@ -1,4 +1,4 @@
-"""Helper dùng chung cho các service ghi Template version từ `/admin/` (Spec 060).
+"""Helper dùng chung cho các service ghi Template version từ `/admin/` (Spec 061).
 
 Cùng quy ước với `role_config` (Spec 056): ghi chỉ chạy ở `local`/`test`/`demo`, `expected_template_version` chống ghi
 đè, `Idempotency-Key` replay cùng receipt, validate bằng `check_template` và audit trong cùng transaction.

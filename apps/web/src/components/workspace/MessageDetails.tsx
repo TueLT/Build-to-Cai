@@ -57,7 +57,7 @@ export function MessageDetails({ report, sources, hiddenIds = [], devUser, human
   const hasReport = observations.length > 0 || hypotheses.length > 0 || limitations.length > 0;
   if (!tree.count && !tree.calculation && !hasReport) return null;
   const text = (value: string) => humanize(stripCitations(value));
-  const heading = 'text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]';
+  const heading = 'text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]';
   const shown = tree.nodes.slice(0, 2).map(label);
   const more = tree.count - shown.length;
   const chip = shown.length ? [shown.join(', '), more > 0 ? t('basedOn.more', { count: more }) : ''].filter(Boolean).join(' · ')
@@ -91,7 +91,7 @@ export function MessageDetails({ report, sources, hiddenIds = [], devUser, human
                   <li key={`o-${index}`}>
                     {text(item.statement)}
                     {item.claim_type === 'metric' && (
-                      <span className="ml-1.5 rounded bg-[var(--secondary)] px-1 text-[10px] text-[var(--muted-foreground)]">
+                      <span className="ml-1.5 rounded bg-[var(--secondary)] px-1 text-xs text-[var(--muted-foreground)]">
                         {t('details.metric')}
                       </span>
                     )}

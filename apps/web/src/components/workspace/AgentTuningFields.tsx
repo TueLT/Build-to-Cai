@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { uiLocale } from '../../lib/locale';
 import type { AgentConfigurationView, CreateConfigurationRevisionCommand } from '../../api/client';
 import { Slider } from '../common/Slider';
 import { fieldClass, sectionClass, sectionHeadingClass } from './AgentFormParts';
@@ -53,7 +54,7 @@ function LimitSlider({ label, ceiling, value, min, step, unit, onChange }: {
 }) {
   const { t } = useTranslation();
   const custom = value !== undefined;
-  const show = (amount: number) => t(unit, { count: amount, value: amount.toLocaleString() });
+  const show = (amount: number) => t(unit, { count: amount, value: amount.toLocaleString(uiLocale()) });
   return <div className="space-y-2">
     <Slider label={label} value={custom ? Math.min(value, ceiling) : ceiling} min={Math.min(min, ceiling)} max={ceiling}
       step={step} disabled={!custom} format={amount => custom ? show(amount) : t('agents.limitShared', { value: show(ceiling) })}

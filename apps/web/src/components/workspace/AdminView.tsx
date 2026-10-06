@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatDateTime } from '../../lib/locale';
 import {
   ApiError,
   createAdminRole,
@@ -86,10 +87,10 @@ function sinceOf(range: Range): string | undefined {
 }
 
 function formatTime(value: string | null | undefined): string {
-  return value ? new Date(value).toLocaleString() : '—';
+  return value ? formatDateTime(value) : '—';
 }
 
-const TH = 'text-left font-semibold text-[11px] uppercase tracking-wider text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
+const TH = 'text-left font-semibold text-xs uppercase tracking-wider text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
 const TD = 'py-2 px-3 align-top';
 
 function Table({ label, headers, children, empty }: { label: string; headers: string[]; children: React.ReactNode; empty: boolean }) {
@@ -166,13 +167,13 @@ function OverviewTab({ devUser }: AdminViewProps) {
   const group = (title: string, hint: string, stats: [string, number, string][]) => (
     <section aria-label={title} className="space-y-2">
       <div>
-        <h3 className="text-sm font-semibold">{title}</h3>
+        <h2 className="text-sm font-semibold">{title}</h2>
         <p className="text-xs text-[var(--muted-foreground)]">{hint}</p>
       </div>
       <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
         {stats.map(([key, value, tone]) => (
           <section key={key} aria-label={t(`admin.overview.${key}`)} className="rounded-xl border border-[var(--border)] p-3 space-y-1">
-            <p className="text-[11px] uppercase tracking-wider text-[var(--muted-foreground)]">{t(`admin.overview.${key}`)}</p>
+            <p className="text-xs uppercase tracking-wider text-[var(--muted-foreground)]">{t(`admin.overview.${key}`)}</p>
             <p className={`text-2xl font-bold ${value > 0 ? tone : ''}`}>{value}</p>
           </section>
         ))}
@@ -230,7 +231,7 @@ function RunsTab({ devUser }: AdminViewProps) {
         <RangeFilter value={range} onChange={setRange} />
       </div>
       <section className="space-y-2" aria-label={t('admin.runs.title')}>
-        <h3 className="text-sm font-semibold">{t('admin.runs.title')}</h3>
+        <h2 className="text-sm font-semibold">{t('admin.runs.title')}</h2>
         <ListState loading={runs.loading} error={runs.error} onRetry={runs.reload} />
         {!runs.loading && !runs.error && (
           <Table label={t('admin.runs.title')} empty={runs.items.length === 0} headers={[
@@ -239,10 +240,10 @@ function RunsTab({ devUser }: AdminViewProps) {
             t('admin.runs.columns.trace')]}>
             {runs.items.map((run) => (
               <Row key={run.run_id}>
-                <td className={TD}><Mono value={run.run_id} />{run.parent_run_id && <div className="text-[10px] text-[var(--muted-foreground)]">↳ <Mono value={run.parent_run_id} /></div>}</td>
+                <td className={TD}><Mono value={run.run_id} />{run.parent_run_id && <div className="text-xs text-[var(--muted-foreground)]">↳ <Mono value={run.parent_run_id} /></div>}</td>
                 <td className={TD}>
                   <span className={`badge mono ${STATUS_TONE_BADGE_CLASS[RUN_STATUS_TONE[run.status]]}`}>{run.status}</span>
-                  {run.wait_reason && <span className="ml-1 text-[10px] text-[var(--muted-foreground)]">{run.wait_reason}</span>}
+                  {run.wait_reason && <span className="ml-1 text-xs text-[var(--muted-foreground)]">{run.wait_reason}</span>}
                 </td>
                 <td className={TD}><Mono value={run.agent_id} /></td>
                 <td className={TD}><RefName refId={run.initiator_id} /></td>
@@ -263,7 +264,7 @@ function RunsTab({ devUser }: AdminViewProps) {
       </section>
       <section className="space-y-2" aria-label={t('admin.queue.title')}>
         <div className="flex flex-wrap items-center gap-2.5">
-          <h3 className="text-sm font-semibold">{t('admin.queue.title')}</h3>
+          <h2 className="text-sm font-semibold">{t('admin.queue.title')}</h2>
           <Dropdown options={requestOptions} value={requestStatus} onChange={setRequestStatus} showCheckmark aria-label={t('admin.queue.statusFilter')} />
         </div>
         <ListState loading={requests.loading} error={requests.error} onRetry={requests.reload} />
@@ -325,7 +326,7 @@ function ApprovalsTab({ devUser }: AdminViewProps) {
           t('admin.approvals.columns.expires'), t('admin.approvals.columns.created')]}>
           {approvals.items.map((item) => (
             <Row key={`${item.proposal_id}:${item.revision}`}>
-              <td className={TD}><Mono value={item.proposal_id} /> <span className="text-[10px] text-[var(--muted-foreground)]">rev {item.revision}</span></td>
+              <td className={TD}><Mono value={item.proposal_id} /> <span className="text-xs text-[var(--muted-foreground)]">rev {item.revision}</span></td>
               <td className={TD}>{t(`approval.kind.${item.kind}`)}</td>
               <td className={TD}><Mono value={item.action} /></td>
               <td className={TD}><span className={`badge ${STATE_TONE[item.state]}`}>{t(`admin.approvals.state.${item.state}`)}</span></td>
@@ -335,7 +336,7 @@ function ApprovalsTab({ devUser }: AdminViewProps) {
                   <span className="space-y-0.5 block">
                     <span className="block">{t(`admin.approvals.choice.${item.decision.choice}`)}</span>
                     <RefName refId={item.decision.actor_id} />
-                    <span className="block text-[10px] text-[var(--muted-foreground)]">{formatTime(item.decision.decided_at)}</span>
+                    <span className="block text-xs text-[var(--muted-foreground)]">{formatTime(item.decision.decided_at)}</span>
                   </span>
                 ) : t('admin.approvals.noDecision')}
               </td>
@@ -366,7 +367,7 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
     <div className="space-y-5">
       <p className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.checkedNote')}</p>
       <section className="space-y-2" aria-label={t('admin.connectors.servers')}>
-        <h3 className="text-sm font-semibold">{t('admin.connectors.servers')}</h3>
+        <h2 className="text-sm font-semibold">{t('admin.connectors.servers')}</h2>
         {servers.length === 0 ? <p className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.noServers')}</p> : (
           <Table label={t('admin.connectors.servers')} empty={false} headers={[c('origin'), c('serverRef'), c('allowlisted'), c('reachability'),
             c('error'), c('latency'), c('checkedAt')]}>
@@ -378,14 +379,14 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
                 <td className={TD}><span className={`badge ${REACHABILITY_TONE[server.reachability]}`}>{t(`admin.connectors.reachability.${server.reachability}`)}</span></td>
                 <td className={TD}><Mono value={server.error_code} /></td>
                 <td className={TD}>{server.latency_ms === null || server.latency_ms === undefined ? '—' : `${server.latency_ms} ms`}</td>
-                <td className={TD}>{formatTime(server.checked_at)}{server.cached && <span className="block text-[10px] text-[var(--muted-foreground)]">{t('admin.connectors.cached')}</span>}</td>
+                <td className={TD}>{formatTime(server.checked_at)}{server.cached && <span className="block text-xs text-[var(--muted-foreground)]">{t('admin.connectors.cached')}</span>}</td>
               </Row>
             ))}
           </Table>
         )}
       </section>
       <section className="space-y-2" aria-label={t('admin.connectors.tools')}>
-        <h3 className="text-sm font-semibold">{t('admin.connectors.tools')}</h3>
+        <h2 className="text-sm font-semibold">{t('admin.connectors.tools')}</h2>
         {tools.length === 0 ? <p className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.noTools')}</p> : (
           <Table label={t('admin.connectors.tools')} empty={false} headers={[c('tool'), c('tier'), c('remoteTool'), c('digest'), c('drift'), c('agents'), c('limits')]}>
             {tools.map((tool) => (
@@ -396,12 +397,12 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
                 <td className={TD} title={tool.input_schema_digest ?? undefined}><Mono value={tool.input_schema_digest ? tool.input_schema_digest.slice(0, 16) : null} /></td>
                 <td className={TD}>
                   <span className={`badge ${DRIFT_TONE[tool.drift]}`}>{t(`admin.connectors.drift.${tool.drift}`)}</span>
-                  {tool.drift_reason && <span className="block text-[10px] text-[var(--muted-foreground)]">{t(`admin.connectors.driftReason.${tool.drift_reason}`)}</span>}
+                  {tool.drift_reason && <span className="block text-xs text-[var(--muted-foreground)]">{t(`admin.connectors.driftReason.${tool.drift_reason}`)}</span>}
                 </td>
                 <td className={TD}><span className="flex flex-wrap gap-1">{tool.bound_agents.map((agent) => <span key={agent} className="badge mono">{agent}</span>)}</span></td>
                 <td className={TD}>
                   {tool.limits ? (
-                    <span className="mono text-[10px]" title={(tool.limits.custom ?? []).join(', ') || undefined}>
+                    <span className="mono text-xs" title={(tool.limits.custom ?? []).join(', ') || undefined}>
                       {tool.limits.max_output_chars} · {tool.limits.max_response_bytes} B · {tool.limits.timeout_seconds}s
                     </span>
                   ) : <Mono value={null} />}
@@ -412,7 +413,7 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
         )}
       </section>
       <section className="space-y-2" aria-label={t('admin.connectors.calls')}>
-        <h3 className="text-sm font-semibold">{t('admin.connectors.calls')}</h3>
+        <h2 className="text-sm font-semibold">{t('admin.connectors.calls')}</h2>
         {calls.length === 0 ? <p className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.noCalls')}</p> : (
           <Table label={t('admin.connectors.calls')} empty={false} headers={[c('time'), c('requester'), c('agent'), c('tool'), c('result'), c('duration')]}>
             {calls.map((call) => (
@@ -453,12 +454,12 @@ function AuditTab({ devUser }: AdminViewProps) {
   return (
     <div className="space-y-3">
       <form className="flex flex-wrap items-end gap-2.5" onSubmit={(event) => { event.preventDefault(); setFilters(draft); }}>
-        <label className="text-[11px] text-[var(--muted-foreground)] flex flex-col gap-1">
+        <label className="text-xs text-[var(--muted-foreground)] flex flex-col gap-1">
           {t('admin.audit.action')}
           <input className={input} value={draft.action} placeholder={t('admin.audit.actionPlaceholder')}
             onChange={(event) => setDraft({ ...draft, action: event.target.value })} />
         </label>
-        <label className="text-[11px] text-[var(--muted-foreground)] flex flex-col gap-1">
+        <label className="text-xs text-[var(--muted-foreground)] flex flex-col gap-1">
           {t('admin.audit.actor')}
           <input className={input} value={draft.actor} placeholder={t('admin.audit.actorPlaceholder')}
             onChange={(event) => setDraft({ ...draft, actor: event.target.value })} />
@@ -539,7 +540,7 @@ function TemplateTab({ devUser }: AdminViewProps) {
   return (
     <div className="space-y-5">
       <section className="space-y-2" aria-label={t('admin.template.versions')}>
-        <h3 className="text-sm font-semibold">{t('admin.template.versions')}</h3>
+        <h2 className="text-sm font-semibold">{t('admin.template.versions')}</h2>
         <ListState loading={versions.loading} error={versions.error} onRetry={versions.reload} />
         {!versions.loading && !versions.error && (
           <Table label={t('admin.template.versions')} empty={versions.items.length === 0} headers={[c('version'), c('digest'), c('createdBy'), c('createdAt')]}>
@@ -557,13 +558,13 @@ function TemplateTab({ devUser }: AdminViewProps) {
       </section>
       {fromVersion !== null && toVersion !== null && (
         <section className="space-y-2" aria-label={t('admin.template.diff')}>
-          <h3 className="text-sm font-semibold">{t('admin.template.diff')}</h3>
+          <h2 className="text-sm font-semibold">{t('admin.template.diff')}</h2>
           <div className="flex flex-wrap items-center gap-2.5">
             <Dropdown<string> options={options} value={String(fromVersion)} onChange={(value) => setFrom(Number(value))} showCheckmark aria-label={t('admin.template.from')} />
             <span aria-hidden="true">→</span>
             <Dropdown<string> options={options} value={String(toVersion)} onChange={(value) => setTo(Number(value))} showCheckmark aria-label={t('admin.template.to')} />
           </div>
-          <p className="text-[11px] text-[var(--muted-foreground)]">{t('admin.template.diffNote')}</p>
+          <p className="text-xs text-[var(--muted-foreground)]">{t('admin.template.diffNote')}</p>
           <TemplateDiff devUser={devUser} fromVersion={fromVersion} toVersion={toVersion} />
         </section>
       )}
@@ -690,7 +691,7 @@ function RoleFormModal({ devUser, creating, initial, roleOptions, templateVersio
               <input id="cai-role-id" className={`${input} mono`} value={draft.roleId} disabled={!creating}
                 onChange={(event) => patch({ roleId: event.target.value.trim() })} />
             </label>
-            <span className="text-[10px] text-[var(--muted-foreground)]">{t('admin.roles.roleIdHint')}</span>
+            <span className="text-xs text-[var(--muted-foreground)]">{t('admin.roles.roleIdHint')}</span>
           </div>
           <label className="flex flex-col gap-1">
             {t('admin.roles.fieldTitle')}
@@ -719,7 +720,7 @@ function RoleFormModal({ devUser, creating, initial, roleOptions, templateVersio
                 placeholder="agent:… / role:… / corpus:… / tool:… / org:…"
                 onChange={(event) => patch({ permissions: draft.permissions.map((item, i) => i === index ? { ...item, resource: event.target.value.trim() } : item) })} />
               {(ROLE_ACTIONS[permission.action] ?? []).length > 0 && (
-                <span className="text-[10px] text-[var(--muted-foreground)]">
+                <span className="text-xs text-[var(--muted-foreground)]">
                   {t('admin.roles.resourceHint', { prefixes: ROLE_ACTIONS[permission.action].join(', ') })}
                 </span>
               )}
@@ -739,7 +740,7 @@ function RoleFormModal({ devUser, creating, initial, roleOptions, templateVersio
           </label>
         )}
         {issues.length > 0 && (
-          <ul className="space-y-0.5 text-[11px] text-[var(--amber)]" role="note">
+          <ul className="space-y-0.5 text-xs text-[var(--amber)]" role="note">
             {issues.map((issue) => <li key={issue}>{issue}</li>)}
           </ul>
         )}
@@ -847,12 +848,13 @@ function RolesTab({ devUser }: AdminViewProps) {
       ]}>
         {roleList.map((role) => (
           <Row key={role.role_id}>
-            <td className={TD}><Mono value={role.role_id} /></td>
+            {/* Id role ngắn: giữ một dòng, không để `Mono` (break-all) bẻ giữa chữ. */}
+            <td className={`${TD} whitespace-nowrap`}><span className="mono">{role.role_id}</span></td>
             <td className={TD}>
               {role.title}
-              {role.responsibilities && <div className="text-[10px] text-[var(--muted-foreground)]">{role.responsibilities}</div>}
+              {role.responsibilities && <div className="text-xs text-[var(--muted-foreground)]">{role.responsibilities}</div>}
             </td>
-            <td className={TD}>{role.reports_to ? <Mono value={role.reports_to} /> : '—'}</td>
+            <td className={`${TD} whitespace-nowrap`}>{role.reports_to ? <span className="mono">{role.reports_to}</span> : '—'}</td>
             <td className={TD}>
               <span className="flex flex-wrap gap-1">
                 {(role.permissions ?? []).map((permission, index) => (

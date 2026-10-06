@@ -223,7 +223,7 @@ describe('MembersView — cột "Tài khoản Google" (Spec 057 Q10)', () => {
   });
 });
 
-describe('MembersView — quản trị thành viên (Spec 060)', () => {
+describe('MembersView — quản trị thành viên (Spec 061)', () => {
   const ROLES = [
     { role_id: 'reviewer', title: 'Chuyên viên rà soát', responsibilities: '', reports_to: null, permissions: [] },
     { role_id: 'ops-manager', title: 'Trưởng vận hành', responsibilities: '', reports_to: null, permissions: [] },

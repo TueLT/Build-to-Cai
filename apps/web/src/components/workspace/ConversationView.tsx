@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatTime } from '../../lib/locale';
 import { Persona } from '../../types/cai-workspace';
 import type {
   AgentThreadSummary,
@@ -21,6 +22,8 @@ import {
   ComposerAttachmentChips, ConversationFilesPanel, MessageAttachments, useFileDrop,
 } from './FileAttachments';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
+import { TypingIndicator } from './TypingIndicator';
+import { useTypingPeers, useTypingReporter } from '../../api/useTyping';
 import { useAnswerDrafts } from '../../api/useAnswerDrafts';
 import { MessageDetails } from './MessageDetails';
 import {
@@ -39,7 +42,6 @@ import { indexFollowUps } from './followUps';
 import { TaskPanel, type ThreadSteer } from './TaskPanel';
 import { RequesterFilter, requesterPalette, WithRequesterBadges } from './RequesterChips';
 import { Mention, MentionColorProvider, MentionText, useMarkdownMentions } from './Mentions';
-import { AgentColorProvider } from './AgentAvatar';
 import { ApprovalDialog } from './ApprovalDialog';
 import { AutoApprovalNote } from './AutoApprovalNote';
 import { SummarizingNotice, summaryMarkerPositions, useConversationSummaries, withSummaryMarkers } from './HistorySummary';
@@ -59,7 +61,8 @@ import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import { isProviderWait } from './ProviderStatus';
 import { TopbarPortal } from './TopbarSlot';
 import { useChatLayout } from '../../lib/chatLayout';
-// Spec 055 §4 (slice 2): Điều hướng/Dừng, hàng đợi theo requester, @agent, Áp dụng.
+// Spec 055 §4 (slice 2): hàng đợi theo requester, @agent, Áp dụng; Điều hướng/Dừng chỉ còn cạnh khung soạn (run con chưa
+// có thẻ việc) — dòng lượt agent gốc đã bỏ hai nút (06/10).
 import { ActiveTaskControls } from './ActiveTaskControls';
 import { ApplyGuidanceButton } from './ApplyGuidanceButton';
 import { useMentionPicker } from './MentionPicker';
@@ -111,7 +114,6 @@ export interface SentMessage {
 interface ConversationViewProps {
   conversation: ConversationResource | null;
   targetAgentId: string;
-  onChangeTargetAgent: (agentId: string) => void;
   history: Message[];
   outbox: SentMessage[];
   requests: RequestView[];
@@ -180,7 +182,7 @@ function RequestNotices({ requests }: { requests: RequestView[] }) {
     }
     if (request.next_attempt_at && !['finished', 'cancelled'].includes(request.status)) {
       const time = new Date(request.next_attempt_at);
-      const label = Number.isNaN(time.getTime()) ? request.next_attempt_at : time.toLocaleTimeString();
+      const label = Number.isNaN(time.getTime()) ? request.next_attempt_at : formatTime(time);
       return [{ id: request.request_id, text: t('conversation.retryAt', { time: label }), tone: 'amber' }];
     }
     return [];
@@ -213,7 +215,7 @@ function requestTree(request: RequestView, runs: Record<string, RunView>): RunVi
 }
 
 /** Request active đứng chờ người (Spec 030 B1): run gốc chưa kết thúc, không run nào đang chạy, có run chờ người. */
-export function isWaitingRequest(request: RequestView, runs: Record<string, RunView>): boolean {
+function isWaitingRequest(request: RequestView, runs: Record<string, RunView>): boolean {
   const tree = requestTree(request, runs);
   return request.status === 'active' && tree.length > 0 && !TERMINAL_RUN_STATUSES.includes(tree[0].status)
     && !tree.some((run) => run.status === 'running' || run.status === 'queued')
@@ -221,7 +223,7 @@ export function isWaitingRequest(request: RequestView, runs: Record<string, RunV
 }
 
 /** Run chờ `input`/`access` của request active do chính viewer gửi (Spec 030 B3): tin trong khung soạn thành câu trả lời. */
-export function replyableWait(requests: RequestView[], runs: Record<string, RunView>, viewerId: string): RunView | undefined {
+function replyableWait(requests: RequestView[], runs: Record<string, RunView>, viewerId: string): RunView | undefined {
   for (const request of requests) {
     if (request.status !== 'active') continue;
     // Spec 055 §6: câu hỏi `ask_member` trong phòng — người được hỏi trả lời được, cùng requester.
@@ -234,7 +236,7 @@ export function replyableWait(requests: RequestView[], runs: Record<string, RunV
 }
 
 /** Spec 045: request active của chính viewer đang chạy (chưa có run, hoặc cây còn run chạy) và chưa có yêu cầu tạm dừng. */
-export function runningOwnRequest(requests: RequestView[], runs: Record<string, RunView>, viewerId: string): RequestView | undefined {
+function runningOwnRequest(requests: RequestView[], runs: Record<string, RunView>, viewerId: string): RequestView | undefined {
   return requests.find((request) => {
     if (request.status !== 'active' || request.requester_id !== viewerId || request.pause_state) return false;
     const tree = requestTree(request, runs);
@@ -245,7 +247,7 @@ export function runningOwnRequest(requests: RequestView[], runs: Record<string, 
 }
 
 /** Spec 045: request active của chính viewer đang dừng (`pausing`) hoặc đã dừng (`paused`). */
-export function pausedOwnRequest(requests: RequestView[], viewerId: string): RequestView | undefined {
+function pausedOwnRequest(requests: RequestView[], viewerId: string): RequestView | undefined {
   return requests.find((request) => request.status === 'active' && request.requester_id === viewerId && !!request.pause_state);
 }
 
@@ -528,6 +530,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const isRoom = conversation?.kind === 'room' || !!room;
   const palette = React.useMemo(() => requesterPalette(requests, threads, { room: isRoom, members: room?.members }),
     [requests, threads, isRoom, room]);
+  // Spec 060: chỉ phòng có nhiều người mới cần chỉ báo "đang nhập"; hội thoại riêng chỉ có một người.
+  const typingPeers = useTypingPeers(conversation?.conversation_id ?? null, currentPersona.id, isRoom);
+  const typingReporter = useTypingReporter(conversation?.conversation_id ?? null, currentPersona.id, isRoom);
   // @nhắc, avatar, thanh màu của người theo cùng màu thành viên; agent theo màu avatar.
   const personHue = React.useCallback((ref: string) => palette.tone(ref).hue, [palette]);
   const markdownMentions = useMarkdownMentions();
@@ -840,6 +845,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       else onSendMessage(value);
     }
     setInputValue('');
+    typingReporter.stopped();
     setComposerMenuOpen(false);
     // Tự gửi tin thì luôn kéo về đáy để thấy tin vừa gửi, kể cả khi đang đọc tin cũ.
     stickToBottom.current = true;
@@ -891,7 +897,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     return () => observer.disconnect();
   }, [scrollToBottom, isEmpty]);
   const targetAgent = agentOptions.find((agent) => agent.agent_id === (conversation?.target_agent_id ?? targetAgentId));
-  const targetMascotColor = agentMascotColor(Math.max(0, agentOptions.findIndex((agent) => agent.agent_id === targetAgentId)));
+  const targetMascotColor = agentMascotColor(targetAgentId);
   const investigateGate = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').endsWith(':investigate');
   const debateJudgment = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').includes(':debate-judgment:');
 
@@ -1307,8 +1313,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   };
 
   /* Thanh phòng (phản hồi #16/#18): nhóm ảnh thành viên, "Việc đang chạy · N", lọc theo người, bảng tiến độ — vào thanh
-     trên cùng cạnh tên phòng; không có thanh trên cùng thì đứng đầu khung chat. */
-  const runningTasks: RunningTask[] = [
+     trên cùng cạnh tên phòng; không có thanh trên cùng thì đứng đầu khung chat. Hội thoại riêng không có thanh phòng. */
+  const runningTasks: RunningTask[] = !room ? [] : [
     ...requests.flatMap((request): RunningTask[] => {
       const root = request.run_id ? runs[request.run_id] : undefined;
       if (request.status !== 'active' || !root || TERMINAL_RUN_STATUSES.includes(root.status)) return [];
@@ -1331,9 +1337,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         status: <TaskStatus thread={thread} runs={runs} viewer={currentPersona.id} />,
         onOpen: () => openTask(thread.thread_id) })),
   ];
-  /* Mục G: dải "đang làm" ngay trên khung soạn (như "đang gõ…" của Slack) — mỗi lượt đang chạy một dòng ("A01 đang làm
-     cho QX · chờ A02 · 2 phút"), tối đa 3 dòng + "và N việc khác"; bấm dòng mở các bước của lượt (hoặc luồng của lượt
-     nhắn tiếp). Lượt xong thì dòng lượt về đúng chỗ trên câu trả lời. */
+  /* Mục G: dải "đang làm" trên khung soạn (như "đang gõ…" của Slack) — chỉ cho lượt đang chạy không gắn được dưới tin
+     của người gửi (xem `liveUnder`): request vừa gửi chưa có tin, lượt nhắn tiếp trong luồng. Mỗi lượt một dòng ("A01
+     đang làm cho QX · chờ A02 · 2 phút"), tối đa 3 dòng + "và N việc khác"; bấm dòng mở các bước của lượt (hoặc luồng
+     của lượt nhắn tiếp). Lượt xong thì dòng lượt về đúng chỗ trên câu trả lời. */
   const [stripAll, setStripAll] = useState(false);
   const stripLines: { key: string; node: React.ReactNode }[] = [
     ...liveTurns.map((entry) => ({ key: entry.key, node: (
@@ -1404,34 +1411,46 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     <RoomBar room={room} viewer={currentPersona.id} running={runningTasks}>
       {/* Spec 055 §3: "Lọc theo người" trong phòng. */}
       <RequesterFilter palette={palette} value={activeFilter} onChange={setRequesterFilter} />
-      {progressToggle}
     </RoomBar>
   ) : null;
+  const roomLoading = (
+    <span role="status" data-testid="room-loading" className="flex min-w-0 items-center gap-2 text-[length:var(--chat-small)] font-normal text-[var(--muted-foreground)]">
+      <span aria-hidden="true" className="h-3 w-24 animate-pulse rounded bg-[var(--secondary)]" />
+      <span className="sr-only">{t('chat.roomLoading')}</span>
+    </span>
+  );
+  const roomPlaceholder = !isRoom ? null
+    : room ? t('chat.roomPlaceholder', { name: room.name }) : t('chat.roomPlaceholderLoading');
 
   return (
-    <AgentColorProvider agents={agentOptions}>
     <MentionColorProvider hueOf={personHue}>
     <div ref={rootRef} data-chat-layout={chatLayout}
       className={`relative flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] w-full gap-3 ${chatLayout === 'wide' && !isEmpty ? 'chat-wide' : ''}`}>
     <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--card)]">
+      {/* Nút bảng tiến độ: cùng một chỗ ở phòng và chat riêng — góc trên bên phải khung chat, nổi trên luồng tin. */}
+      {progressToggle && <div className="absolute right-3 top-1.5 z-10">{progressToggle}</div>}
       {/* Phòng: thanh phòng ở thanh trên cùng (một hàng đầu trang); không có thanh trên cùng thì ở đây kèm tên phòng.
           Hội thoại riêng: header mỏng (có ngay khi có tin, để không nhảy layout khi run đầu tiên bắt đầu) với nút bảng
           tiến độ nằm trong luồng bố cục, không đè lên tin nhắn. */}
-      {room ? (
+      {/* Phòng mà danh sách phòng chưa tải xong (`room` chưa có) vẫn là phòng: header phòng ở trạng thái đang tải, không
+          rơi về header của hội thoại riêng. */}
+      {isRoom ? (
         <TopbarPortal fallback={(
-          <div className="flex min-h-11 flex-none flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--background)] px-5 py-1.5">
+          <div className={`flex min-h-11 flex-none flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--background)] py-1.5 pl-5 ${
+            progressToggle ? 'pr-14' : 'pr-5'}`}>
             <h2 className="flex min-w-0 flex-1 items-center gap-1.5 text-[length:var(--chat-title)] font-bold text-[var(--foreground)]">
               <MorphIcon icon={Hash} size={15} className="flex-none text-[var(--muted-foreground)]" />
-              <span className="truncate">{room.name}</span>
+              {room ? <span className="truncate">{room.name}</span> : roomLoading}
             </h2>
             {roomBar}
           </div>
-        )}>{roomBar}</TopbarPortal>
+        )}>{roomBar ?? roomLoading}</TopbarPortal>
       ) : !isEmpty && (
         <div className="relative flex h-11 flex-none items-center border-b border-[var(--border)] bg-[var(--background)]">
-          {/* Hội thoại riêng như tin nhắn trực tiếp của Slack: đầu trang là agent đang nhắn cùng, thẳng cột với luồng tin;
-              nút bảng tiến độ ở mép phải trang. */}
-          <div className="chat-column flex min-w-0 items-center gap-2 px-5">
+          {/* Hội thoại riêng như tin nhắn trực tiếp của Slack: đầu trang là agent đang nhắn cùng, thẳng cột với luồng tin.
+              Nút bảng tiến độ nổi ở góc phải khung chat (rơi vào hàng này); lề phải chừa chỗ để tên agent cắt "…" thay vì
+              bị nút đè lên khi cột hẹp. */}
+          <div className={`chat-column flex min-w-0 items-center gap-2 pl-5 ${progressToggle ? 'pr-14' : 'pr-5'}`}>
             {targetAgent && (
               <div data-testid="direct-header" className="flex min-w-0 items-center gap-2">
                 <AgentAvatarBox agentRef={targetAgent.agent_id} size={24} />
@@ -1440,7 +1459,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               </div>
             )}
           </div>
-          {progressToggle && <div className="absolute right-3 top-1/2 -translate-y-1/2">{progressToggle}</div>}
         </div>
       )}
 
@@ -1561,6 +1579,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         {/* Ô soạn thẳng cột với luồng tin (cột giữa): mép trái ở avatar, mép phải ở mép phải chữ của tin. */}
         <div className="composer-column mx-auto">
         <ComposerAttachmentChips items={attachments} onRemove={(id) => onRemoveAttachment?.(id)} />
+        {isRoom && <TypingIndicator names={typingPeers.map((id) => refDisplay(id).label)} />}
         <ChatComposer
           compact
           header={inputWait && (replyPending || debateJudgment || inputWait.wait_reason === 'access' || investigateGate) ? (
@@ -1604,14 +1623,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           popover={picker.menu}
           className="w-full"
           value={inputValue}
-          onChange={setInputValue}
+          onChange={(value) => { setInputValue(value); typingReporter.typed(value); }}
           onSubmit={handleSubmit}
           ariaLabel={inputWait ? t('conversation.replyToQuestion')
             : guidanceMode ? t('conversation.pause.guidancePlaceholder')
-            : room ? t('chat.roomPlaceholder', { name: room.name }) : t('conversation.placeholder')}
+            : roomPlaceholder ?? t('conversation.placeholder')}
           placeholder={inputWait ? t('conversation.replyToQuestion')
             : guidanceMode ? t('conversation.pause.guidancePlaceholder')
-            : room ? t('chat.roomPlaceholder', { name: room.name }) : t('conversation.composerPlaceholder')}
+            // Phòng và chat riêng cùng một placeholder; tên phòng và gợi ý "@" vẫn có trong nhãn cho screen reader.
+            : t('conversation.composerPlaceholder')}
           // Một dòng: menu "+" gồm đính kèm, tệp của hội thoại, nhắc agent/người ("@"), chọn skill ("/").
           leading={composerMenuItems.length === 0 ? undefined : (
             <div ref={composerMenuRef} className="relative flex-none">
@@ -1674,7 +1694,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   onClick={() => pauseNow.current()}
                   aria-label={pausing ? t('conversation.pause.pausing') : t('conversation.pause.action')}
                   title={pausing ? t('conversation.pause.pausing') : t('conversation.pause.actionHint')}
-                  className="flex h-7 w-8 flex-none items-center justify-center rounded-md bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+                  // Viền, không tô đen: khác nút Gửi để không bấm nhầm khi cả hai cùng hiện.
+                  className="flex h-7 w-8 flex-none items-center justify-center rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] transition hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-30"
                 >
                   <MorphIcon icon={Pause} size={13} />
                 </button>
@@ -1732,6 +1753,5 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       />
     )}
     </MentionColorProvider>
-    </AgentColorProvider>
   );
 };

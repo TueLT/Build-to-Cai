@@ -1,4 +1,4 @@
-# SPEC 060 — Màn Cấu hình Template và quản trị thành viên (`/template`, `/members`)
+# SPEC 061 — Màn Cấu hình Template và quản trị thành viên (`/template`, `/members`)
 
 - Trạng thái: **Draft, chờ Project Lead duyệt**. Code đã implement kèm test trên nhánh `feat/template-config-editor`, chỉ merge sau khi spec được duyệt. Spec mở rộng [Spec 056](056-role-config-tab.md) (chỉ role) sang phần còn lại của Template, và mở lại việc gắn người vào role mà Spec 056 §Ngoài phạm vi và AGENTS.md đang hoãn (chờ SSO). Thuộc phạm vi Template (Scope §5).
 - Yêu cầu từ người giao task (06/10/2026): áp màn mock "Cấu hình Template" vào code, nối backend; cho admin sửa được ở **Sơ đồ** và **Thành viên** (`/members`). Cập nhật cùng ngày: màn là **một mục riêng ở thanh bên trái** (`/template`), giao diện theo đúng file mock `index.html` (bố cục 3 cột, tab Biểu mẫu/YAML, ghi chú thay đổi bắt buộc, lịch sử).

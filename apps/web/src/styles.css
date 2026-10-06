@@ -52,7 +52,7 @@
      .badge, .avatar, .brand, body/.workspace-composer input — xem danh sách đủ ở dưới). KHÔNG phải
      thang cỡ chữ của Tailwind: tên trùng (`--text-sm` vs class `text-sm`) nhưng giá trị px khác nhau,
      vì phần lớn UI (component mới trong components/workspace, components/common) dùng thẳng class
-     Tailwind mặc định hoặc arbitrary value (`text-xs`, `text-[11px]`…), không đọc các biến này. Chỉ
+     Tailwind mặc định hoặc arbitrary value (`text-xs`, `text-[13px]`…), không đọc các biến này. Chỉ
      sửa giá trị ở đây khi cố ý đổi cỡ chữ của đúng các class liệt kê bên dưới. */
   --text-xs: .6875rem;   /* .status, .badge, .avatar.tiny, .composer-hint */
   --text-sm: .75rem;     /* .btn, .nav-item, .avatar */
@@ -199,20 +199,9 @@ a:focus-visible,
 .msg-row.msg-own > .msg-avatar { display: none; }
 .msg-row.msg-own > .msg-body { display: flex; flex-direction: column; align-items: flex-end; }
 .msg-row.msg-own > .msg-body > .msg-actions { margin: 4px -6px 0 0; }
-/* Đầu hàng gọn: tên và giờ chữ nhỏ màu nhạt nằm ngay trên khung. */
-.msg-row [data-testid="message-head"] { font-size: var(--chat-meta); line-height: 18px; margin-bottom: 2px; }
-.msg-row [data-testid="message-head"] [data-testid="message-author"] { font-weight: 500; color: var(--muted-foreground); }
-/* Khung màu quanh nội dung tin (tin người và câu trả lời của agent), không viền, bo nhỏ; tin liền nhau xếp sát.
-   Dòng tiến độ, bước gọi tool, kế hoạch không có khung. Màu pha từ token nên tự đúng ở cả sáng/tối. */
-.msg-bubble {
-  width: fit-content;
-  max-width: min(100%, var(--prose-max));
-  padding: 6px 12px;
-  border-radius: 6px;
-  background: var(--secondary);
-}
-.msg-bubble.own { background: color-mix(in srgb, var(--blue) 13%, var(--background)); }
-.msg-bubble.agent { max-width: 100%; background: color-mix(in srgb, var(--purple) 8%, var(--background)); }
+/* Nội dung tin không có khung màu (user yêu cầu 06/10 giữ màu cũ, bỏ khung nền xanh/tím của PR #108): `.msg-bubble` chỉ
+   còn là lớp bọc để tin của mình dồn phải ở bố cục hai phía. */
+.msg-bubble { min-width: 0; max-width: 100%; }
 .msg-gutter-time {
   visibility: hidden;
   font-size: var(--chat-meta);
@@ -256,14 +245,11 @@ a:focus-visible,
 .msg-body .markdown > div { max-width: var(--wide-max); }
 .chat-stream .markdown { font-size: var(--chat-body); line-height: 1.65; }
 /* Phản hồi #8: luồng chính và khung luồng chỉ dùng 12/13/14/16px. Tiêu đề, bảng, code trong câu trả lời theo thang này;
-   chữ nhỏ hơn 12px của các thẻ dùng chung (kế hoạch, nguồn, bước…) nâng lên 12px, chữ 15px về 14px. */
+   chữ 15px về 14px. Chữ nhỏ nhất của các thẻ dùng chung (kế hoạch, nguồn, bước…) là `text-xs` (12px) ở mọi nơi. */
 .chat-stream .markdown h3 { font-size: var(--chat-title); }
 .chat-stream .markdown :is(h4, h5, h6) { font-size: var(--chat-body); }
 .chat-stream .markdown :is(table, pre) { font-size: var(--chat-small); }
 .chat-stream .markdown :not(pre) > code { font-size: var(--chat-small); }
-.chat-stream :is([class*="text-[9px]"], [class*="text-[10px]"], [class*="text-[11px]"], [class*="text-[12.5px]"]) {
-  font-size: var(--chat-meta);
-}
 .chat-stream [class*="text-[15px]"] { font-size: var(--chat-body); }
 /* Vạch ngày ("Hôm nay · 29/09") và vạch "Tin mới". */
 .day-divider {
@@ -766,7 +752,7 @@ a:focus-visible,
   font-weight: 600;
 }
 
-/* Sidebar — section header dùng chung cho "Group chats" và "Agents & conversations" */
+/* Sidebar — section header dùng chung cho "Group chats" và "Agent & cuộc trò chuyện" */
 .sidebar-section {
   display: flex;
   align-items: center;
@@ -845,7 +831,7 @@ a:focus-visible,
   font-weight: 600;
 }
 
-/* Hàng agent expand/collapse trong "Agents & conversations" */
+/* Hàng agent expand/collapse trong "Agent & cuộc trò chuyện" */
 .agent-toggle {
   gap: 8px;
 }
@@ -1254,3 +1240,17 @@ a:focus-visible,
   top: 50%;
   transform: translateY(-50%);
 }
+
+/* Chỉ báo "đang nhập" (Spec 060): ba chấm nhảy lệch pha. */
+.typing-dots { display: inline-flex; align-items: center; gap: 3px; height: 14px; }
+.typing-dots > span {
+  width: 5px; height: 5px; border-radius: 9999px; background: currentColor; opacity: 0.45;
+  animation: typing-bounce 1.2s infinite ease-in-out;
+}
+.typing-dots > span:nth-child(2) { animation-delay: 0.15s; }
+.typing-dots > span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes typing-bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .typing-dots > span { animation: none; opacity: 0.7; } }

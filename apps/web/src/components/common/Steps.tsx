@@ -85,7 +85,7 @@ function StepsRoot({ steps, activeStep, ariaLabel, hideLabels = false }: {
               </span>
             ) : (<>
             <div
-              className={`mt-1.5 line-clamp-2 w-full break-words text-[9px] leading-3 ${
+              className={`mt-1.5 line-clamp-2 w-full break-words text-xs leading-4 ${
                 state === 'upcoming'
                   ? 'text-[var(--muted-foreground)]'
                   : state === 'current'
@@ -98,7 +98,7 @@ function StepsRoot({ steps, activeStep, ariaLabel, hideLabels = false }: {
             </div>
             {step.description && (
               <p
-                className={`mt-0.5 line-clamp-2 w-full break-words text-[8px] leading-[11px] ${
+                className={`mt-0.5 line-clamp-2 w-full break-words text-xs leading-4 ${
                   state === 'current' ? 'text-[var(--blue)]' : 'text-[var(--muted-foreground)]'
                 } ${state === 'upcoming' ? 'opacity-70' : ''}`}
               >

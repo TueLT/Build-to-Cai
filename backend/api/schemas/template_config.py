@@ -1,4 +1,4 @@
-"""Wire contract của cấu hình Template và quản trị thành viên (`/api/v1/admin/template-config`, `/admin/members`; Spec 060).
+"""Wire contract của cấu hình Template và quản trị thành viên (`/api/v1/admin/template-config`, `/admin/members`; Spec 061).
 
 Các mục của Template (`agents`, `skills`, `corpora`, ...) có đúng hình dạng file YAML tương ứng (`template.model`); wire
 chỉ khai là danh sách object, server validate bằng chính model đó (`check_template`) nên lỗi chỉ đúng đường dẫn trường.

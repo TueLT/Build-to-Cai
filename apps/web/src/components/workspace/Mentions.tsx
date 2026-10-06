@@ -11,7 +11,7 @@ import { MASCOT_COLORS } from '../../lib/caiMascotSprite';
 import type { MentionToken } from '../common/mentionTokens';
 import type { MarkdownMentions } from '../common/Markdown';
 import { splitMentions } from '../common/mentionTokens';
-import { useAgentColor } from './AgentAvatar';
+import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import { useRefDescription, useRefDisplay } from './identityDisplay';
 
 /** Sắc độ màu của một người (theo `color_index` thành viên phòng); không có provider → màu người đầu tiên (mòng két). */
@@ -34,12 +34,11 @@ export function addresseeId(ref: string): string {
 /** Một lần nhắc: "@<tên>" theo màu người/agent. `text`: chữ đúng như trong tin (mặc định "@<tên hiển thị>"). */
 export function Mention({ refId, text }: { refId: string; text?: string }) {
   const refDisplay = useRefDisplay();
-  const agentColor = useAgentColor();
   const hueOf = React.useContext(PersonHueContext);
   const id = addresseeId(refId);
   const display = refDisplay(id);
   const agent = refId.startsWith('agent:') || (!refId.startsWith('user:') && display.kind === 'agent');
-  const mascot = agent ? MASCOT_COLORS[agentColor(id)] : null;
+  const mascot = agent ? MASCOT_COLORS[agentMascotColor(id)] : null;
   const style: Record<string, string> = mascot ? { '--mention': mascot.D, '--mention-dark': mascot.A }
     : { '--mention-hue': String(hueOf(id)) };
   const describe = useRefDescription();

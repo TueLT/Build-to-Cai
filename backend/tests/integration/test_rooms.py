@@ -515,3 +515,62 @@ def test_room_members_read_the_approval_but_only_the_approver_decides(room, engi
             notifications.c.recipient_id == MANAGER, notifications.c.target_ref == proposal_id)).scalars().all() == [
             "approval.requested"]
     finish(engine, accepted["request_id"])
+
+
+# --- Spec 060: chỉ báo "đang nhập" ---
+
+
+def typing_frames(subscription, expected: int, timeout: float = 3.0) -> list[dict]:
+    """Frame tạm tới hub LISTEN của process cho subscriber, chờ tối đa `timeout` giây tới khi đủ `expected`."""
+    import time as _time
+
+    deadline = _time.monotonic() + timeout
+    items: list[dict] = []
+    while len(items) < expected and _time.monotonic() < deadline:
+        try:
+            items.append(subscription.queue.get_nowait())
+        except Exception:
+            _time.sleep(0.02)
+    return items
+
+
+def test_typing_reaches_hub_only_for_room_members_and_never_to_the_typer(room):
+    import asyncio
+
+    from persistence.answer_stream import answer_delta_hub
+    from task_services.stream import StreamService
+
+    client, services = room
+    open_room(client)
+    hub = answer_delta_hub(services.engine)
+    assert hub.ensure_started()
+    loop = asyncio.new_event_loop()
+    try:
+        subscription = hub.subscribe(ORG, loop)
+        response = client.post(f"/api/v1/conversations/{CONVERSATION}/typing", headers=h(MANAGER), json={"typing": True})
+        assert response.status_code == 204, response.text
+        # call_soon_threadsafe cần vòng lặp chạy để đẩy vào queue.
+        loop.run_until_complete(asyncio.sleep(0.5))
+        (frame,) = typing_frames(subscription, 1)
+        assert frame["frame"] == "conversation.typing" and frame["typing"] is True
+        assert frame["user_id"] == MANAGER and frame["conversation_id"] == CONVERSATION
+        # Người khác trong phòng thấy; chính người nhập không nhận lại frame của mình.
+        stream = StreamService(services, retention=timedelta(hours=1))
+        assert stream.delta_visible(ADMIN, frame) is True
+        assert stream.delta_visible(MANAGER, frame) is False
+        # Giám đốc không thuộc phòng: không thấy.
+        assert stream.delta_visible(DIRECTOR, frame) is False
+        subscription.close()
+    finally:
+        loop.close()
+
+
+def test_typing_requires_room_membership_and_a_valid_body(room):
+    client, _ = room
+    open_room(client)
+    # Không thuộc phòng → 404 che sự tồn tại phòng, như đường đọc.
+    assert client.post(f"/api/v1/conversations/{CONVERSATION}/typing", headers=h(DIRECTOR),
+                       json={"typing": True}).status_code == 404
+    assert client.post(f"/api/v1/conversations/{CONVERSATION}/typing", headers=h(MANAGER), json={}).status_code == 422
+    assert client.post(f"/api/v1/conversations/{CONVERSATION}/typing", headers=h(MANAGER),
+                       json={"typing": False}).status_code == 204

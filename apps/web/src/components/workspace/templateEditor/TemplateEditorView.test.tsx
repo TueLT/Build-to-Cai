@@ -5,7 +5,7 @@ import { changeLanguage } from '../../../i18n';
 import { TemplateEditorView } from './TemplateEditorView';
 import { modelFrom, patchOf, changeList, validate, stableEqual, type ApiContent } from './docs';
 
-/** Dữ liệu tổng hợp theo contract `/api/v1/admin/template-config` (Spec 060); không phải dữ liệu thật. */
+/** Dữ liệu tổng hợp theo contract `/api/v1/admin/template-config` (Spec 061); không phải dữ liệu thật. */
 const ADMIN = 'user-sample-admin';
 
 const agent = (id: string, overrides: Record<string, unknown> = {}) => ({

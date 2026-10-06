@@ -1,4 +1,4 @@
-"""Cấu hình Template trong màn "Template" (Spec 060 §2): sửa nội dung các file của Template, lưu = Template version mới.
+"""Cấu hình Template trong màn "Template" (Spec 061 §2): sửa nội dung các file của Template, lưu = Template version mới.
 
 - **Quyền:** đọc và ghi cần `role.manage` trên `org:<org_id>` (nội dung gồm instructions của agent; tiền lệ Spec 057 dùng
   `role.manage` cho việc quản người của org). Sửa một agent còn cần `agent.configure` trên agent đó (Spec 014 Q8a). Mọi
