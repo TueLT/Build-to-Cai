@@ -33,7 +33,7 @@ from runtime_config import ConfigurationError, answer_streaming_enabled, positiv
 from api.errors import unavailable
 from api.schemas.events import EPHEMERAL_FRAME_MODELS, EVENT_MODELS
 from persistence.answer_stream import (
-    MESSAGE_DELTA_FRAME, REASONING_DELTA_FRAME, AnswerDeltaHub, DeltaSubscription, answer_delta_hub,
+    MESSAGE_DELTA_FRAME, REASONING_DELTA_FRAME, TYPING_FRAME, AnswerDeltaHub, DeltaSubscription, answer_delta_hub,
 )
 from task_services.platform import Denied, PlatformServices
 from task_services.stream import StreamService, StreamStart
@@ -270,15 +270,14 @@ def open_stream(
         raise unavailable("Cấu hình CAI_REASONING_SUMMARY không hợp lệ.") from exc
     service = StreamService(services, retention=settings.retention)
     start = service.start(viewer_id, last_event_id)  # Denied → 403 ở tầng API
-    hub = None
-    if streaming or reasoning:
-        # Spec 021/025: một kết nối LISTEN mỗi process; chưa sẵn sàng thì stream vẫn chạy, chỉ thiếu delta.
-        hub = answer_delta_hub(services.engine)
-        hub.ensure_started()
+    # Spec 021/025/060: một kết nối LISTEN mỗi process; chưa sẵn sàng thì stream vẫn chạy, chỉ thiếu frame tạm.
+    # Luôn mở vì frame "đang nhập" (Spec 060) không phụ thuộc cờ streaming/reasoning.
+    hub = answer_delta_hub(services.engine)
+    hub.ensure_started()
     return StreamingResponse(
         _frames(request, service, viewer_id, start, settings, hub,
-                frozenset({MESSAGE_DELTA_FRAME} if streaming else set()) | frozenset(
-                    {REASONING_DELTA_FRAME} if reasoning else set())),
+                frozenset({TYPING_FRAME}) | frozenset({MESSAGE_DELTA_FRAME} if streaming else set())
+                | frozenset({REASONING_DELTA_FRAME} if reasoning else set())),
         media_type=SSE_MEDIA_TYPE,
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

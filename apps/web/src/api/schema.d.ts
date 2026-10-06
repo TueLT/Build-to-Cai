@@ -387,6 +387,14 @@ export interface paths {
      */
     post: operations["post_agent_thread_message"];
   };
+  "/api/v1/conversations/{conversation_id}/typing": {
+    /**
+     * Set Typing
+     * @description Spec 060: chỉ báo "đang nhập" tới thành viên khác của hội thoại. Dữ liệu tạm (không lưu, không replay). Header
+     * `Idempotency-Key` theo quy ước mọi mutation nhưng không dùng để dedupe: gọi lại chỉ làm mới chỉ báo.
+     */
+    post: operations["set_typing"];
+  };
   "/api/v1/corpora": {
     /**
      * List Corpora
@@ -4512,6 +4520,14 @@ export interface components {
       email: string;
     };
     /**
+     * SetTypingCommand
+     * @description Spec 060: báo đang nhập (`true`, FE gửi lại định kỳ khi còn gõ) hoặc thôi nhập (`false`).
+     */
+    SetTypingCommand: {
+      /** Typing */
+      typing: boolean;
+    };
+    /**
      * ShareMessageCommand
      * @description Chia sẻ câu trả lời "xem riêng" với cả phòng (issue #109). Có thành viên không đọc được nguồn của câu trả lời thì
      * requester phải xác nhận (`acknowledge_disclosure = true`): họ sẽ đọc được chữ của câu trả lời, không kèm nguồn.
@@ -8343,6 +8359,69 @@ export interface operations {
         };
       };
       /** @description Successful Response */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Set Typing
+   * @description Spec 060: chỉ báo "đang nhập" tới thành viên khác của hội thoại. Dữ liệu tạm (không lưu, không replay). Header
+   * `Idempotency-Key` theo quy ước mọi mutation nhưng không dùng để dedupe: gọi lại chỉ làm mới chỉ báo.
+   */
+  set_typing: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetTypingCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
       409: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];

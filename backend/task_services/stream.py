@@ -238,6 +238,8 @@ class StreamService:
         context = self._services.viewer(verified_user_id)
         if delta.get("org_id") != context.org_id:
             return False
+        if delta.get("frame") == "conversation.typing" and delta.get("user_id") == verified_user_id:
+            return False  # Spec 060: không báo "đang nhập" lại cho chính người nhập
         return self._services.is_conversation_member(context.org_id, str(delta.get("conversation_id")),
                                                      verified_user_id)
 

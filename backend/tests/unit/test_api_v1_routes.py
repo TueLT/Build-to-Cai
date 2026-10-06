@@ -90,6 +90,8 @@ MUTATIONS = [
         "/api/v1/conversations/c1/messages",
         {"text": "hi", "target_agent_id": "a1"},
     ),
+    # Spec 060: chỉ báo "đang nhập" (frame tạm, 204; header Idempotency-Key theo quy ước nhưng không dedupe).
+    ("post", "/api/v1/conversations/{conversation_id}/typing", "/api/v1/conversations/c1/typing", {"typing": True}),
     (
         "post",
         "/api/v1/requests/{request_id}/cancel",
@@ -252,6 +254,7 @@ IMPLEMENTED = {
     ("post", "/api/v1/runs/{run_id}/replies"),
     ("post", "/api/v1/conversations"),
     ("post", "/api/v1/conversations/{conversation_id}/messages"),
+    ("post", "/api/v1/conversations/{conversation_id}/typing"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
     ("post", "/api/v1/requests/{request_id}/cancel"),
     ("post", "/api/v1/requests/{request_id}/cancel-waiting"),

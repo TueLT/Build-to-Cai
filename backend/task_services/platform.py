@@ -793,6 +793,17 @@ class PlatformServices:
             raise Conflict("idempotency_key đã dùng với payload khác") from exc
         return self._row(conversations, conversations.c.conversation_id == conversation_id)
 
+    def set_typing(self, verified_user_id: str, *, conversation_id: str, typing: bool) -> None:
+        """Spec 060: báo cho thành viên khác của hội thoại biết người này đang nhập tin. Cùng điều kiện đọc hội thoại như
+        `GET /messages` (thành viên + `conversation.read`); không ghi bảng nào, chỉ NOTIFY frame tạm. Người không đọc được
+        hội thoại → 403/404 như đường đọc, nên không dò được hội thoại của người khác."""
+        from persistence.answer_stream import publish_typing
+
+        context = self.viewer(verified_user_id)
+        self._read_conversation(context, verified_user_id, conversation_id)
+        publish_typing(self.engine, org_id=context.org_id, conversation_id=conversation_id,
+                       user_id=verified_user_id, typing=typing)
+
     def post_message(
         self, verified_user_id: str, *, conversation_id: str, text: str, target_agent_id: str | None,
         idempotency_key: str, attachment_refs: list[str] | None = None, mentions: list[str] | None = None,

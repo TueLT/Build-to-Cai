@@ -11,6 +11,9 @@ export const vi = {
     agentBadge: 'AGENT',
     actions: 'Thao tác với tin',
     replyTo: 'trả lời',
+    typingOne: '{{name}} đang nhập…',
+    typingTwo: '{{first}} và {{second}} đang nhập…',
+    typingMany: '{{name}} và {{count}} người khác đang nhập…',
     // Phòng vòng 2 (mục A): chỉ tin @ agent mới thành việc.
     roomPlaceholder: 'Nhắn #{{name}} — gõ @ để giao việc cho agent',
     // Hội thoại là phòng nhưng danh sách phòng chưa tải xong.

@@ -1240,3 +1240,17 @@ a:focus-visible,
   top: 50%;
   transform: translateY(-50%);
 }
+
+/* Chỉ báo "đang nhập" (Spec 060): ba chấm nhảy lệch pha. */
+.typing-dots { display: inline-flex; align-items: center; gap: 3px; height: 14px; }
+.typing-dots > span {
+  width: 5px; height: 5px; border-radius: 9999px; background: currentColor; opacity: 0.45;
+  animation: typing-bounce 1.2s infinite ease-in-out;
+}
+.typing-dots > span:nth-child(2) { animation-delay: 0.15s; }
+.typing-dots > span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes typing-bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .typing-dots > span { animation: none; opacity: 0.7; } }

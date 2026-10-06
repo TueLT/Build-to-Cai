@@ -8,6 +8,7 @@
  * `subscribeActivity` theo run gốc để dòng hoạt động đọc lại `GET /runs/{id}/activity`. Cursor vẫn đi theo `id`.
  * Riêng bước đầu của run gốc tăng `revision` một lần để hội thoại biết run của request (dòng hoạt động mở sớm).
  * Frame tạm `run.reasoning_delta` (tóm tắt suy nghĩ đang sinh) đi qua `subscribeReasoningDeltas`.
+ * Spec 060: frame tạm `conversation.typing` (người khác đang nhập trong hội thoại) đi qua `subscribeTyping`.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { API_V1_PREFIX, identityHeaders } from './client';
@@ -43,6 +44,19 @@ export interface ReasoningDelta {
 export type ReasoningDeltaEvent = { kind: 'delta'; delta: ReasoningDelta } | { kind: 'reset' };
 export type ReasoningDeltaListener = (event: ReasoningDeltaEvent) => void;
 
+/** Frame `conversation.typing` (contracts/events/conversation.typing.schema.json, Spec 060). */
+export interface TypingFrame { conversation_id: string; user_id: string; typing: boolean }
+/** `reset`: kết nối SSE mất/đổi, mọi chỉ báo đang giữ không còn tin được. */
+export type TypingEvent = { kind: 'typing'; frame: TypingFrame } | { kind: 'reset' };
+export type TypingListener = (event: TypingEvent) => void;
+
+/** Kiểm hình dạng frame đang nhập; sai thì bỏ (không đoán). */
+export function parseTyping(data: Record<string, unknown>): TypingFrame | null {
+  if (typeof data.conversation_id !== 'string' || !data.conversation_id) return null;
+  if (typeof data.user_id !== 'string' || !data.user_id || typeof data.typing !== 'boolean') return null;
+  return { conversation_id: data.conversation_id, user_id: data.user_id, typing: data.typing };
+}
+
 /** Event bền của dòng hoạt động (Spec 025): không tăng `revision`, chỉ báo listener theo run gốc. */
 export const ACTIVITY_EVENT_TYPES = new Set([
   'run.step_started', 'run.step_finished', 'tool.call_started', 'tool.call_finished', 'sandbox.exec', 'assignment.dispatched',
@@ -58,10 +72,11 @@ export interface WorkspaceStream {
   subscribeAnswerDeltas: (listener: AnswerDeltaListener) => () => void;
   subscribeReasoningDeltas: (listener: ReasoningDeltaListener) => () => void;
   subscribeActivity: (listener: ActivityListener) => () => void;
+  subscribeTyping: (listener: TypingListener) => () => void;
 }
 export const WorkspaceStreamContext = createContext<WorkspaceStream>({
   revision: 0, status: 'fallback', retry: () => {}, subscribeAnswerDeltas: () => () => {},
-  subscribeReasoningDeltas: () => () => {}, subscribeActivity: () => () => {},
+  subscribeReasoningDeltas: () => () => {}, subscribeActivity: () => () => {}, subscribeTyping: () => () => {},
 });
 
 /** Kiểm hình dạng frame tóm tắt suy nghĩ; sai thì bỏ (không đoán). */
@@ -151,6 +166,7 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
   const deltaListeners = useRef(new Set<AnswerDeltaListener>());
   const reasoningListeners = useRef(new Set<ReasoningDeltaListener>());
   const activityListeners = useRef(new Set<ActivityListener>());
+  const typingListeners = useRef(new Set<TypingListener>());
   const subscribeAnswerDeltas = useCallback((listener: AnswerDeltaListener) => {
     deltaListeners.current.add(listener);
     return () => { deltaListeners.current.delete(listener); };
@@ -162,6 +178,10 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
   const subscribeActivity = useCallback((listener: ActivityListener) => {
     activityListeners.current.add(listener);
     return () => { activityListeners.current.delete(listener); };
+  }, []);
+  const subscribeTyping = useCallback((listener: TypingListener) => {
+    typingListeners.current.add(listener);
+    return () => { typingListeners.current.delete(listener); };
   }, []);
   useEffect(() => {
     const publish = (event: AnswerDeltaEvent) => notify(deltaListeners.current, event);
@@ -207,6 +227,10 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
             // Frame tạm (Spec 025): không có id, không đụng cursor/invalidate.
             const delta = parseReasoningDelta(data);
             if (delta) notify(reasoningListeners.current, { kind: 'delta', delta } as ReasoningDeltaEvent);
+          } else if (frame.event === 'conversation.typing') {
+            // Frame tạm (Spec 060): không có id, không đụng cursor/invalidate.
+            const typing = parseTyping(data);
+            if (typing) notify(typingListeners.current, { kind: 'typing', frame: typing } as TypingEvent);
           } else if (frame.event === 'reset_required') {
             cursor = undefined; seen.clear(); invalidate();
             notify(activityListeners.current, { kind: 'reset' } as ActivitySignal);
@@ -230,6 +254,7 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
         clearTimeout(watchdog); controller.abort(); publish({ kind: 'reset' });
         notify(reasoningListeners.current, { kind: 'reset' } as ReasoningDeltaEvent);
         notify(activityListeners.current, { kind: 'reset' } as ActivitySignal);
+        notify(typingListeners.current, { kind: 'reset' } as TypingEvent);
       }
       if (!active) return;
       if (Date.now() - started >= runtimeConfig.streamReconnectMaxMs) failures = 0;
@@ -241,5 +266,5 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
     void connect();
     return () => { active = false; controller?.abort(); clearTimeout(timer); clearTimeout(invalidateTimer); };
   }, [devUser, attempt]);
-  return { revision, status, retry, subscribeAnswerDeltas, subscribeReasoningDeltas, subscribeActivity };
+  return { revision, status, retry, subscribeAnswerDeltas, subscribeReasoningDeltas, subscribeActivity, subscribeTyping };
 }

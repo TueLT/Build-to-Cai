@@ -338,6 +338,13 @@ export function postMessage(
   });
 }
 
+/** Spec 060: báo đang (`true`) hoặc thôi (`false`) nhập tin; thành viên khác của hội thoại thấy chỉ báo qua stream. */
+export function setTyping(conversationId: string, typing: boolean, options: CallOptions): Promise<void> {
+  return request<void>(`/conversations/${encodeURIComponent(conversationId)}/typing`, {
+    ...options, method: 'POST', body: { typing },
+  });
+}
+
 export function listRequests(conversationId: string, options: CallOptions): Promise<RequestPage> {
   return listAllPages<RequestView>(`/conversations/${encodeURIComponent(conversationId)}/requests`, options);
 }

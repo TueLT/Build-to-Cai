@@ -10,6 +10,9 @@ export const en: Translations = {
     agentBadge: 'AGENT',
     actions: 'Message actions',
     replyTo: 'replying to',
+    typingOne: '{{name}} is typing…',
+    typingTwo: '{{first}} and {{second}} are typing…',
+    typingMany: '{{name}} and {{count}} others are typing…',
     // Room round 2 (item A): only messages that @-mention an agent start a task.
     roomPlaceholder: 'Message #{{name}} — type @ to give an agent a task',
     // The conversation is a room but the room list has not loaded yet.

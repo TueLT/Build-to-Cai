@@ -22,6 +22,8 @@ import {
   ComposerAttachmentChips, ConversationFilesPanel, MessageAttachments, useFileDrop,
 } from './FileAttachments';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
+import { TypingIndicator } from './TypingIndicator';
+import { useTypingPeers, useTypingReporter } from '../../api/useTyping';
 import { useAnswerDrafts } from '../../api/useAnswerDrafts';
 import { MessageDetails } from './MessageDetails';
 import {
@@ -528,6 +530,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const isRoom = conversation?.kind === 'room' || !!room;
   const palette = React.useMemo(() => requesterPalette(requests, threads, { room: isRoom, members: room?.members }),
     [requests, threads, isRoom, room]);
+  // Spec 060: chỉ phòng có nhiều người mới cần chỉ báo "đang nhập"; hội thoại riêng chỉ có một người.
+  const typingPeers = useTypingPeers(conversation?.conversation_id ?? null, currentPersona.id, isRoom);
+  const typingReporter = useTypingReporter(conversation?.conversation_id ?? null, currentPersona.id, isRoom);
   // @nhắc, avatar, thanh màu của người theo cùng màu thành viên; agent theo màu avatar.
   const personHue = React.useCallback((ref: string) => palette.tone(ref).hue, [palette]);
   const markdownMentions = useMarkdownMentions();
@@ -840,6 +845,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       else onSendMessage(value);
     }
     setInputValue('');
+    typingReporter.stopped();
     setComposerMenuOpen(false);
     // Tự gửi tin thì luôn kéo về đáy để thấy tin vừa gửi, kể cả khi đang đọc tin cũ.
     stickToBottom.current = true;
@@ -1573,6 +1579,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         {/* Ô soạn thẳng cột với luồng tin (cột giữa): mép trái ở avatar, mép phải ở mép phải chữ của tin. */}
         <div className="composer-column mx-auto">
         <ComposerAttachmentChips items={attachments} onRemove={(id) => onRemoveAttachment?.(id)} />
+        {isRoom && <TypingIndicator names={typingPeers.map((id) => refDisplay(id).label)} />}
         <ChatComposer
           compact
           header={inputWait && (replyPending || debateJudgment || inputWait.wait_reason === 'access' || investigateGate) ? (
@@ -1616,7 +1623,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           popover={picker.menu}
           className="w-full"
           value={inputValue}
-          onChange={setInputValue}
+          onChange={(value) => { setInputValue(value); typingReporter.typed(value); }}
           onSubmit={handleSubmit}
           ariaLabel={inputWait ? t('conversation.replyToQuestion')
             : guidanceMode ? t('conversation.pause.guidancePlaceholder')

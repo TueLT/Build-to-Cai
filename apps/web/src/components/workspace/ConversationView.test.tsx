@@ -89,7 +89,7 @@ function fakeStream() {
   const value: WorkspaceStream = {
     revision: 0, status: 'live', retry: vi.fn(),
     subscribeAnswerDeltas: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    subscribeReasoningDeltas: () => () => {}, subscribeActivity: () => () => {},
+    subscribeReasoningDeltas: () => () => {}, subscribeActivity: () => () => {}, subscribeTyping: () => () => {},
   };
   const push = (delta: Partial<AnswerDelta> & Pick<AnswerDelta, 'seq' | 'delta'>) => act(() => {
     for (const listener of listeners) listener({ kind: 'delta', delta: {

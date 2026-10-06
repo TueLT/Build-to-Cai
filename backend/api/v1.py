@@ -59,6 +59,7 @@ from api.schemas.commands import (
     DecisionCommand,
     PauseRequestCommand,
     PostMessageCommand,
+    SetTypingCommand,
     ResumeRequestCommand,
     RunGuidanceCommand,
     RunReplyCommand,
@@ -236,6 +237,21 @@ def post_message(
         status="queued" if accepted.request_ids else "posted",
         correlation_id=accepted.correlation_id,
     )
+
+
+@router.post(
+    "/conversations/{conversation_id}/typing",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=_MUTATION_ERRORS,
+    tags=["conversations"],
+)
+def set_typing(
+    conversation_id: OpaqueId, body: SetTypingCommand, idempotency_key: IdempotencyKey, caller: Caller, services: Services
+) -> Response:
+    """Spec 060: chỉ báo "đang nhập" tới thành viên khác của hội thoại. Dữ liệu tạm (không lưu, không replay). Header
+    `Idempotency-Key` theo quy ước mọi mutation nhưng không dùng để dedupe: gọi lại chỉ làm mới chỉ báo."""
+    services.set_typing(caller, conversation_id=conversation_id, typing=body.typing)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(
