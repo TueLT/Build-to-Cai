@@ -32,6 +32,7 @@ import { PinnedAgentsContext, usePinnedAgentsState } from './api/usePinnedAgents
 import { ApprovalModeContext, useApprovalModeState } from './api/useApprovalMode';
 import { clearSession, loadSession, saveSession } from './auth/session';
 import { LoginView } from './components/auth/LoginView';
+import { CalendarChainNotice } from './components/auth/CalendarChainNotice';
 import { clearApiResourceCache, useApiResource } from './api/useApiResource';
 import { useTaskList } from './api/useTaskList';
 import { useConversation } from './api/useConversation';
@@ -209,6 +210,7 @@ function AppRoutes() {
               devUser={principal}
               persona={persona}
               authMethod={authMethod}
+              googleEmail={google?.google_email ?? null}
               setDevUser={handleSelectUser}
               onLogout={() => void handleLogout()}
             />
@@ -222,6 +224,7 @@ function WorkspaceApp({
   devUser,
   persona,
   authMethod,
+  googleEmail,
   setDevUser,
   onLogout,
 }: {
@@ -229,6 +232,8 @@ function WorkspaceApp({
   devUser: PersonaId;
   persona: Persona;
   authMethod: AuthMethod;
+  /** Email Google của phiên đăng nhập Google (null với người mẫu). */
+  googleEmail: string | null;
   setDevUser: (user: PersonaId) => void;
   onLogout: () => void;
 }) {
@@ -610,6 +615,8 @@ function WorkspaceApp({
       style={{ '--sidebar-width': `${sidebarWidth.width}px` } as React.CSSProperties}
     >
       {stream.status === 'fallback' && <div role="status" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamFallback')} <button type="button" className="underline" onClick={stream.retry}>{t('common.reconnect')}</button></div>}
+      {/* Spec 057 (sửa 06/10/2026): kết quả bước kết nối Calendar nối tiếp đăng nhập Google. */}
+      <CalendarChainNotice devUser={devUser} googleEmail={googleEmail} />
       {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamDenied')} <button type="button" className="underline" onClick={stream.retry}>{t('common.retry')}</button></div>}
       <Sidebar
         currentPage={currentPage}

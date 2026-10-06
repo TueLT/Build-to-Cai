@@ -48,7 +48,10 @@ interface ConnectionsViewProps {
   navigateExternal?: (url: string) => void;
 }
 
-type Notice = { tone: 'ok' | 'warn'; text: string };
+/** `mismatch`: Spec 057 (sửa 06/10/2026) — đã chọn tài khoản Google khác tài khoản đã liên kết; câu báo cần email
+ * yêu cầu (`expected_email` của `/connectors/my`) nên dựng lúc hiển thị. */
+type Notice = { tone: 'ok' | 'warn'; text: string; mismatch?: boolean };
+const ACCOUNT_MISMATCH = 'account_mismatch';
 interface OAuthReturn { connector: string; result: string; reason: string | null }
 
 const REACHABILITY_TONE: Record<string, string> = { reachable: 'green', unreachable: 'red', blocked: 'red', misconfigured: 'amber' };
@@ -123,9 +126,11 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
       <header className="space-y-1">
         <p className="text-sm text-[var(--muted-foreground)]">{t('connections.intro')}</p>
       </header>
-      {notice && (
+      {notice && (!notice.mismatch || my.data) && (
         <div role="status" className={`text-xs ${notice.tone === 'ok' ? 'text-[var(--green,inherit)]' : 'text-[var(--red,inherit)]'}`}>
-          {notice.text}
+          {notice.mismatch
+            ? t('connections.account.returnMismatch', { email: my.data?.expected_email ?? '—' })
+            : notice.text}
         </div>
       )}
       <MyAccountsSection devUser={devUser} resource={my} navigate={navigateExternal} onNotice={setNotice} />
@@ -138,6 +143,7 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
 function returnNotice(returned: OAuthReturn, t: (key: string, options?: Record<string, unknown>) => string): Notice {
   if (returned.result === 'connected') return { tone: 'ok', text: t('connections.account.returnConnected') };
   if (returned.result === 'denied') return { tone: 'warn', text: t('connections.account.returnDenied') };
+  if (returned.reason === ACCOUNT_MISMATCH) return { tone: 'warn', text: '', mismatch: true };
   return { tone: 'warn', text: t('connections.account.returnError', { reason: returned.reason ?? 'error' }) };
 }
 
@@ -145,7 +151,7 @@ function returnNotice(returned: OAuthReturn, t: (key: string, options?: Record<s
 
 // --- Tài khoản Google của bạn (Spec 032) ---
 
-type MyConnectorsData = { template_version: number; subject: string; items: MyConnectorView[] };
+type MyConnectorsData = { template_version: number; subject: string; items: MyConnectorView[]; expected_email?: string | null };
 
 function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
   devUser: string;
@@ -180,7 +186,8 @@ function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
         </ul>
       )}
       {linking && (
-        <MyLinkDialog devUser={devUser} connector={linking} onClose={() => setLinking(null)} navigate={navigate} />
+        <MyLinkDialog devUser={devUser} connector={linking} expectedEmail={data.expected_email ?? null}
+          onClose={() => setLinking(null)} navigate={navigate} />
       )}
       {unlinking && (
         <MyUnlinkDialog devUser={devUser} connector={unlinking} onClose={() => setUnlinking(null)}
@@ -265,8 +272,9 @@ function MyConnectorCard({ item, onLink, onUnlink }: {
 }
 
 /** Cảnh báo rồi chuyển trình duyệt tới màn đăng nhập của nhà cung cấp cho tài khoản cá nhân (Spec 032). */
-function MyLinkDialog({ devUser, connector, onClose, navigate }: {
-  devUser: string; connector: MyConnectorView; onClose: () => void; navigate: (url: string) => void;
+function MyLinkDialog({ devUser, connector, expectedEmail, onClose, navigate }: {
+  devUser: string; connector: MyConnectorView; expectedEmail: string | null; onClose: () => void;
+  navigate: (url: string) => void;
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -295,6 +303,7 @@ function MyLinkDialog({ devUser, connector, onClose, navigate }: {
       <div className="space-y-2 text-sm">
         <p role="note" className="text-[var(--amber,inherit)]">{t('connections.my.privateNote')}</p>
         <p>{t('connections.my.linkBody')}</p>
+        {expectedEmail && <p className="font-medium">{t('connections.my.expectedAccount', { email: expectedEmail })}</p>}
       </div>
       {error && <div className="mt-2"><ApiErrorBanner error={error} /></div>}
     </Modal>

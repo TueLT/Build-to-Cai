@@ -118,7 +118,14 @@ describe('RoomParts — xem riêng trước (Q10.4)', () => {
     const onShare = vi.fn(async () => {});
     const own = message({ message_id: 'msg:run-1:final', visibility: 'private' });
     const { unmount } = render(<PrivateAnswerNote message={own} onShare={onShare} />);
+    // Chia sẻ cho người không đọc được nguồn là tiết lộ nội dung: hỏi xác nhận, hủy thì không gọi API.
     fireEvent.click(screen.getByRole('button', { name: 'Chia sẻ với nhóm' }));
+    expect(screen.getByTestId('private-answer')).toHaveTextContent('không đọc được nguồn của câu trả lời này');
+    expect(onShare).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+    expect(screen.getByRole('button', { name: 'Chia sẻ với nhóm' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Chia sẻ với nhóm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vẫn chia sẻ' }));
     await waitFor(() => expect(onShare).toHaveBeenCalledWith('msg:run-1:final'));
     fireEvent.click(screen.getByRole('button', { name: 'Giữ riêng' }));
     expect(screen.getByTestId('private-answer')).toHaveTextContent('Đã giữ riêng');
@@ -133,6 +140,16 @@ describe('RoomParts — xem riêng trước (Q10.4)', () => {
     // Không có thanh trên cùng (test): tên phòng đứng đầu khung chat.
     expect(screen.getByRole('heading', { name: 'Phòng vận hành kho' })).toBeInTheDocument();
     expect(screen.getByTestId('private-answer')).toBeInTheDocument();
+  });
+
+  it('sau khi chia sẻ: người thiếu quyền nguồn đọc được chữ, nguồn bị ẩn kèm dòng nói rõ ai chia sẻ', () => {
+    const shared = message({ message_id: 'msg:run-1:final', kind: 'result', text: 'FIXTURE đã chia sẻ', source_refs: [],
+      shared_by: MANAGER, sources_withheld: true });
+    roomView({ history: [USER_MESSAGE, shared], requests: [REQUEST] }, REVIEWER);
+    expect(screen.getByText('FIXTURE đã chia sẻ')).toBeInTheDocument();
+    expect(screen.getByTestId('shared-sources-withheld')).toHaveTextContent('đã chia sẻ câu trả lời này cho cả phòng');
+    expect(screen.queryByTestId('withheld-answer')).toBeNull();
+    expect(screen.queryByTestId('private-answer')).toBeNull();
   });
 
   it('người khác: dòng gọn, không chữ gốc, không nút', () => {

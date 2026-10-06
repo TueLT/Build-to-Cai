@@ -195,6 +195,12 @@ Theo wireframe đã duyệt:
   `source_refs`. Có người như vậy → `messages.visibility = 'private'` (cột mới, mặc định `room`): chỉ requester thấy, kèm
   "Chia sẻ với nhóm" / "Giữ riêng". Người khác thấy một dòng "A01 đã trả lời riêng cho <Người>". `POST
   /messages/{id}/share` (chỉ requester) → `room`. Kiểm lúc chia sẻ (thành viên có thể đã đổi).
+  **Sửa đổi 06/10/2026 (issue #109, đề xuất — chờ Project Lead duyệt, thay cho câu hỏi U-01):** chia sẻ là quyết định tiết
+  lộ của requester. Có thành viên không đọc được nguồn → request phải có `acknowledge_disclosure = true` (thiếu → 409; web
+  hỏi xác nhận trước). Sau khi chia sẻ `messages.shared_by`/`shared_at` được ghi (migration 0054) và audit `message.share`
+  ghi người chia sẻ cùng danh sách người được đọc dù thiếu quyền nguồn; những người đó đọc được **chữ** của câu trả lời
+  nhưng nguồn, báo cáo, file vẫn ẩn theo quyền từng người (`sources_withheld`, web hiện dòng giải thích). Tin chưa chia sẻ
+  và quy tắc đưa vào model (history bỏ tin có nguồn requester hiện tại không đọc được) giữ nguyên.
 - **Phiếu duyệt (Q10.6)**: thành viên phòng đọc được phiếu; chỉ người duyệt thao tác (giữ `approval_not_member`).
 - **Agent hỏi một thành viên (Q10.7/Q15/Q31)**: tool `ask_member(member, question)`; `member` phải là thành viên phòng
   (không phải requester — requester dùng `ask_requester`); run chờ như `ask_requester`, wait có `addressee`; route trả lời

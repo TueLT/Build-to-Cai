@@ -186,6 +186,9 @@ class MyConnectorsView(ContractModel):
     template_version: Version
     subject: OpaqueId
     items: list[MyConnectorView]
+    # Spec 057 (sửa 06/10/2026): email Google đã liên kết của người gọi — kết nối tài khoản cá nhân chỉ nhận đúng tài
+    # khoản này (server từ chối tài khoản khác, `reason=account_mismatch`). None = chưa liên kết (như trước).
+    expected_email: str | None = None
 
 
 class MyAccountLinkView(ContractModel):

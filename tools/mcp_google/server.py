@@ -85,6 +85,10 @@ Endpoint quản trị (bearer + `X-Cai-Org-Id`; endpoint nhận thêm `subject` 
 connected | reauth_required` + email; `POST /admin/oauth/disconnect` → thu hồi token với Google + xóa token của
 account; `GET /admin/oauth/subjects` (mới) → các subject đã link của org. Callback xong thì chuyển trình duyệt về
 trang Kết nối của cAI (`CAI_GOOGLE_MCP_RETURN_URL`) kèm `connector=<gợi ý>&oauth=connected|denied|error[&reason=<mã>]`.
+Spec 057 (sửa 06/10/2026): `start` nhận thêm `expected_email` (authorization URL có `login_hint`; callback thấy tài
+khoản Google khác → thu hồi token vừa nhận, không lưu, `oauth=error&reason=account_mismatch`) và `return_path` (đường
+dẫn tương đối; trình duyệt về `<origin của CAI_GOOGLE_MCP_RETURN_URL><return_path>` thay cho trang Kết nối). Cả hai
+lưu cùng state phía server.
 `POST /admin/calendar/freebusy` (Spec 057, không phải tool của model) `{subjects, time_min, time_max, timezone}` → mỗi
 subject `{subject, status: ok, busy: [{start, end}]}` lấy bằng token của **chính** subject trên lịch `primary`
 (FreeBusy API), hoặc `{subject, status: not_connected | error}`; không trả gì ngoài khối bận.
@@ -135,7 +139,8 @@ from google_backend import (  # noqa: E402 — module cùng thư mục
 from folders import ALLOWED_FOLDERS_HEADER, AncestryCache, FolderScope, parse_allowed_folders  # noqa: E402
 from oauth import (  # noqa: E402 — module cùng thư mục
     ORG_ID_RE, RETURN_HINT_RE, SUBJECT_ID_RE, EncryptedFileTokenStore, FakeOAuthClient, GoogleOAuthClient,
-    MemoryTokenStore, OAuthError, OrgAccessToken, OrgAccounts, account_key, check_org_id, check_subject,
+    MemoryTokenStore, OAuthError, OrgAccessToken, OrgAccounts, account_key, check_expected_email, check_org_id,
+    check_return_path, check_subject,
 )
 from sheet_layout import LEGEND, header_rows_at, outline, render_html  # noqa: E402
 from sheet_writes import (  # noqa: E402
@@ -420,7 +425,7 @@ def _csv(grid: list[list[Any]]) -> bytes:
 
 def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
                  ledger: WriteLedger | None = None, cache: AncestryCache | None = None) -> MCPServer:
-    server = MCPServer(name="cai-google-workspace", version="1.5.0", log_level="WARNING")
+    server = MCPServer(name="cai-google-workspace", version="1.6.0", log_level="WARNING")
     ledger = ledger or WriteLedger()
     cache = cache or AncestryCache()
 
@@ -1349,6 +1354,14 @@ def _admin_error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
 
 
+def _return_base(return_url: str, return_path: str | None) -> str:
+    """Trang trả về: `return_path` (Spec 057, đã kiểm là đường dẫn tương đối) ghép với origin của trang đã cấu hình."""
+    if not return_path:
+        return return_url
+    parts = urllib.parse.urlsplit(return_url)
+    return f"{parts.scheme}://{parts.netloc}{return_path}"
+
+
 def _return_to(return_url: str, hint: str | None, result: str, reason: str | None = None) -> RedirectResponse:
     query = {key: value for key, value in (("connector", hint), ("oauth", result), ("reason", reason)) if value}
     separator = "&" if urllib.parse.urlsplit(return_url).query else "?"
@@ -1418,7 +1431,16 @@ def _admin_routes(server: MCPServer, workspace: Workspace, return_url: str) -> N
         if isinstance(body, dict) and body.get("subject") and subject is None:
             return _admin_error(400, "invalid_subject", "subject không hợp lệ")
         try:
-            url = workspace.accounts.start(org, hint, subject)
+            # Spec 057 (06/10/2026): tùy chọn, chỉ cho tài khoản cá nhân (subject) — email bắt buộc trùng ở callback,
+            # đường dẫn trả về tương đối.
+            expected = check_expected_email(body.get("expected_email") if isinstance(body, dict) else None)
+            return_path = check_return_path(body.get("return_path") if isinstance(body, dict) else None)
+        except ValueError as invalid:
+            return _admin_error(400, "invalid_body", str(invalid))
+        if expected is not None and subject is None:
+            return _admin_error(400, "invalid_body", "expected_email chỉ dùng cho tài khoản cá nhân (subject)")
+        try:
+            url = workspace.accounts.start(org, hint, subject, expected_email=expected, return_path=return_path)
         except OAuthError as error:
             return _admin_error(429, error.code, "quá nhiều phiên đăng nhập đang chờ")
         return JSONResponse({"authorization_url": url})
@@ -1491,40 +1513,54 @@ def _admin_routes(server: MCPServer, workspace: Workspace, return_url: str) -> N
             return _page("Phiên kết nối không hợp lệ",
                          "<p>Phiên đăng nhập không hợp lệ, đã được dùng hoặc đã hết hạn. Quay lại trang Kết nối của "
                          f'cAI và bấm Kết nối lần nữa.</p><p><a href="{back}">Về trang Kết nối</a></p>', 400)
-        org, subject, verifier, hint = pending
+        org, subject, verifier, hint = pending.org_id, pending.subject, pending.verifier, pending.return_hint
+        back_to = _return_base(return_url, pending.return_path)
         error = request.query_params.get("error")
         if error:
-            return _return_to(return_url, hint, "denied" if error == "access_denied" else "error",
+            return _return_to(back_to, hint, "denied" if error == "access_denied" else "error",
                               None if error == "access_denied" else "google_error")
         code = request.query_params.get("code", "")
         if not code or len(code) > 2048:
-            return _return_to(return_url, hint, "error", "missing_code")
+            return _return_to(back_to, hint, "error", "missing_code")
         try:
-            await anyio.to_thread.run_sync(workspace.accounts.complete, org, subject, code, verifier)
+            await anyio.to_thread.run_sync(
+                lambda: workspace.accounts.complete(org, subject, code, verifier,
+                                                    expected_email=pending.expected_email))
         except OAuthError as failure:
-            return _return_to(return_url, hint, "error", failure.code)
+            if failure.code == "account_mismatch":
+                who = f"org {org}" if subject is None else f"org {org} / user {subject}"
+                print(f"[mcp-google] {who}: tài khoản Google khác tài khoản yêu cầu, không lưu", file=sys.stderr)
+            return _return_to(back_to, hint, "error", failure.code)
         who = f"org {org}" if subject is None else f"org {org} / user {subject}"
         print(f"[mcp-google] {who}: đã kết nối tài khoản Google", file=sys.stderr)
-        return _return_to(return_url, hint, "connected")
+        return _return_to(back_to, hint, "connected")
 
     @server.custom_route("/oauth/fake-consent", methods=["GET"], include_in_schema=False)
     async def fake_consent(request: Request) -> Response:
         if not isinstance(workspace, FakeWorkspace):
             return _page("Không tìm thấy", "", 404)
         state = request.query_params.get("state", "")
-        if not state or workspace.accounts.sessions.peek(state) is None:
+        pending = workspace.accounts.sessions.peek(state) if state else None
+        if pending is None:
             return _page("Phiên kết nối không hợp lệ", "<p>Phiên đăng nhập không hợp lệ hoặc đã hết hạn.</p>", 400)
-        allow = "/oauth/callback?" + urllib.parse.urlencode({"state": state, "code": f"fake-code-{time.time_ns()}"})
+        fake = workspace.fake_client
+        # Như `login_hint` của Google: chọn sẵn tài khoản cAI yêu cầu; link thứ hai giả lập người dùng đổi tài khoản.
+        chosen = pending.expected_email or fake.email
+        allow = "/oauth/callback?" + urllib.parse.urlencode({"state": state, "code": fake.issue_code(chosen)})
         deny = "/oauth/callback?" + urllib.parse.urlencode({"state": state, "error": "access_denied"})
-        email = html.escape(workspace.fake_client.email)
+        other = ""
+        if pending.expected_email and pending.expected_email != fake.email.lower():
+            switch = "/oauth/callback?" + urllib.parse.urlencode({"state": state, "code": fake.issue_code(fake.email)})
+            other = (f' · <a href="{html.escape(switch, quote=True)}">Cho phép bằng tài khoản khác '
+                     f"({html.escape(fake.email)})</a>")
         return _page("Google (giả lập) — cho phép cAI truy cập",
                      "<p><strong>Chế độ fake: không phải Google, không gọi Google.</strong></p>"
-                     f"<p>Tài khoản: <code>{email}</code></p>"
+                     f"<p>Tài khoản: <code>{html.escape(chosen)}</code></p>"
                      "<p>cAI xin quyền: xem email; đọc Google Drive, Google Sheets và Google Calendar; sửa Google "
                      "Sheets, tạo file mới trên Drive và thêm/sửa/xóa sự kiện Calendar (tool ghi chỉ chạy sau khi "
                      "con người duyệt).</p>"
                      f'<p><a href="{html.escape(allow, quote=True)}">Cho phép</a> · '
-                     f'<a href="{html.escape(deny, quote=True)}">Từ chối</a></p>')
+                     f'<a href="{html.escape(deny, quote=True)}">Từ chối</a>{other}</p>')
 
 
 # Lỗi của token subject = chưa kết nối / cần kết nối lại (Spec 032): khối bận chưa biết, không phải lỗi server.

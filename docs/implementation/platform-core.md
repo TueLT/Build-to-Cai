@@ -195,6 +195,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 ## 10. Governance (bước 5)
 
 - **Một đường kiểm quyền có audit:** API, routine (API lẫn scheduler) và worker đều gọi `PlatformServices.authorize`; mỗi decision (allow/deny) ghi một dòng `audit_events` (`authorization:<action>`). Không còn nơi gọi evaluator trần ngoài effect gate (`AuditedAuthorizer`, cũng ghi audit trong transaction của effect). Deny ở tầng membership (không phải chủ/thành viên record) ghi audit `authorization:membership` (reason ví dụ `conversation_not_member`, `task_not_assignee`, `notification_not_recipient`, `routine_not_creator`) và danh tính không resolve được ghi `authorization:identity` (`principal_unknown`, org `_unknown` khi không biết org). Chỉ ghi ID do caller gửi + lý do, không ghi nội dung record. HTTP giữ nguyên 403/404. Bộ lọc event theo conversation của SSE không audit (viewer không truy cập record).
+- **Kiểm theo lô cho màn đọc ([Spec 059](../specs/059-batch-authorization-read-paths.md)):** `GET …/messages`, `…/threads` (danh sách và chi tiết), `/tasks`, `/notifications` chạy trong `PlatformServices.authorization_batch(context)`: mọi `authorize`/`authorize_any`/`authorize_many` và deny membership/nguồn file của **đúng** context đó dùng một evaluator (policy lấy một lần), mỗi resource khác nhau đánh giá và audit đúng một dòng (nội dung như `authorize` đơn), mọi dòng ghi một `insert` nhiều dòng trong một transaction khi lô đóng — trước khi route trả dữ liệu, cả khi deny/exception. `authorize_many(context, action, resource_type, ids)` trả `id → Decision | Denied` (không raise; `permitted()` = allow và không cần duyệt). Không cache decision giữa request (thu hồi quyền có hiệu lực ngay request sau). Đường ghi, worker và chỗ khác vẫn `authorize` đơn (ngoài lô = ghi audit ngay như trước). `TemplatePolicyRepository.current_policy` giữ nguyên (không có tín hiệu rẻ cho thay đổi member).
 - **Grant cho cancel/notification:** `POST /requests/{id}/cancel` cần `request.cancel` (bind digest request + version); `GET /notifications` cần `notification.read`; `POST /notifications/{id}/read` cần `notification.mark_read` (bind digest notification). Chủ item có sẵn qua owner rule (S2); người khác bị chặn ở membership (cancel 403, notification 404 để che sự tồn tại).
 - **Approval rule:** evaluator trả `approval: required` khi policy có approval rule khớp. `authorize` ném `ApprovalRequired` (403 `approval_required`, audit ghi `allow` với reason `approval_required`) trừ khi caller có luồng duyệt và khai `approval_handled=True`. Hiện chỉ admission human task có luồng duyệt: approval rule trên `task.create` đưa assignment vào `pending_approval` (proposal duyệt giao việc) như interaction rule `requires_approval`. Routine, worker (`agent.execute`, `routine.trigger`) và mọi route khác fail closed. Effect gate lúc thực thi không xét lại approval rule vì effect đã được con người duyệt.
 - **`CAI_ENV` bắt buộc:** xem §8 và [development](../development.md).
@@ -2757,7 +2758,39 @@ Vận hành Google Cloud: [google-workspace-setup.md §11](../guides/google-work
 - `user_preferences.calendar_freebusy_shared` (mặc định true, Q14): `GET/PUT /me/preferences` (PUT tùy chọn, không gửi =
   giữ).
 
-### MCP server Google (`tools/mcp_google`, version 1.5.0)
+### Kết nối Calendar cùng tài khoản, ngay khi đăng nhập (sửa 06/10/2026)
+
+Bug Project Lead phát hiện: đăng nhập tài khoản A, kết nối Calendar bằng tài khoản B → họp tạo trên lịch của B. Sửa theo
+phương án A (Spec 057 "Sửa đổi 06/10/2026"):
+
+- **MCP server 1.6.0** (`tools/mcp_google/oauth.py`, `server.py`): `POST /admin/oauth/start` nhận `expected_email` (chỉ
+  khi có `subject`; sai dạng → 400) và `return_path` (đường dẫn tương đối, không `//`, `\`, `#`, khoảng trắng/ký tự điều
+  khiển, ≤ 2048; sai → 400), lưu trong `PendingLogin` cùng state. Authorization URL thêm `login_hint`. Callback:
+  `OrgAccounts.complete(..., expected_email=)` so email ID token (lowercase) → khác thì `revoke` refresh token vừa nhận,
+  không ghi store, `OAuthError("account_mismatch")` → `?connector=<id>&oauth=error&reason=account_mismatch`.
+  `return_path` → trình duyệt về `scheme://netloc` của `CAI_GOOGLE_MCP_RETURN_URL` + `return_path`. Fake: trang đồng ý
+  chọn sẵn email `login_hint` (`FakeOAuthClient.issue_code(email)`), thêm link "Cho phép bằng tài khoản khác".
+- **cAI** (`integrations/mcp_account.start_link(expected_email=, return_path=)`, `task_services/connectors.py`):
+  `link_my_account` gửi `expected_email` = `google_identities.email` của caller (không có → như trước);
+  `GET /connectors/my` thêm `expected_email`. `chain_link_after_signin(principal, expected_email, return_path)`: mục
+  `user_oauth` đầu tiên có tool bind trong Template hiện hành + `demo_features_allowed()` + `account_status` là
+  `not_connected`/`reauth_required` → `identity.link` trên chính mình (qua `PlatformServices.authorize`) → `start_link`
+  → audit `connector.account_linked`; mọi lỗi → None (log tên lỗi, không chi tiết).
+- **Đăng nhập** (`task_services/auth.py`): callback thành công tạo phiên rồi gọi `chain_link_after_signin` với email ID
+  token (lowercase) và `return_path=/api/v1/auth/google/calendar-return?next=<next>`; có URL → 302 tới đó (cookie phiên
+  vẫn đặt), không → 302 `next`. Route công khai `GET /auth/google/calendar-return?next&oauth&reason&connector` →
+  `calendar_return`: `safe_next(next)` + `calendar=connected` (oauth=connected) | `skipped` (oauth=denied) | `error`
+  (khác; kèm `reason` khớp `[a-z0-9_]{1,64}`), `connector` khớp pattern connector id; giữ query/fragment sẵn có của
+  `next`.
+- **FE**: `components/auth/CalendarChainNotice.tsx` (trong `WorkspaceApp`) đọc `calendar|connector|reason` một lần, xóa
+  khỏi URL, thông báo đóng được; `skipped`/`error` có nút "Kết nối" (`startMyAccountLink`). `account_mismatch` dùng
+  `connections.account.returnMismatch` với email của `/auth/me` (`AuthMeView.google_email`, client trước đây bỏ field
+  này). Trang Kết nối: quay về với `reason=account_mismatch` → cùng câu báo, email lấy từ `expected_email`; hộp thoại
+  Kết nối nói rõ tài khoản phải chọn.
+- Không phát hiện tài khoản **đã** kết nối nhầm trước sửa đổi (trạng thái `connected` không bị kiểm email); người dùng
+  ngắt rồi kết nối lại. Câu thông báo `skipped` nhắc "A01" theo đúng thiết kế đã duyệt (chuỗi UI chung của core).
+
+### MCP server Google (`tools/mcp_google`, version 1.5.0 → 1.6.0 ở sửa đổi 06/10/2026)
 
 - `calendar_create_event`/`calendar_update_event` (cả hai họ): `add_meet_link` (mặc định true → `conferenceData`
   `hangoutsMeet` + `conferenceDataVersion=1`; sửa chỉ thêm khi sự kiện chưa có Meet); mọi lời gọi ghi sự kiện (kể cả xóa)
@@ -2811,7 +2844,13 @@ giờ làm việc, khung trống, kiểm attendee), `test_mcp_google_meetings.py
 `test_green_sm_template.py`; `tests/integration/test_google_sign_in.py` (callback giả lập → phiên → route, logout/gỡ liên
 kết thu hồi phiên, production không nhận `X-Dev-User`, 403/404/409, công tắc rảnh/bận), `test_meeting_flow.py` (subject
 gửi đi khi opt-out, effect → sự kiện fake có Meet, `attendee_not_in_org` khi đề xuất và khi thực thi, `not_organizer`,
-agent điều phối giao việc đặt họp), `test_migrations.py::test_0053…`, route-coverage.
+agent điều phối giao việc đặt họp), `test_migrations.py::test_0053…`, route-coverage. Sửa đổi 06/10/2026:
+`tests/unit/test_mcp_google_oauth.py` (`login_hint`, khác tài khoản → thu hồi + không lưu, khớp không phân biệt hoa
+thường, `return_path`, kiểm trường), `test_google_signin.py::test_calendar_return…`,
+`tests/integration/test_google_signin_calendar_chain.py` (đăng nhập → màn đồng ý fake có `login_hint` → `calendar=
+connected`; đã kết nối → thẳng `next`; `reauth_required` → mời lại; hủy → `skipped` + lần sau mời lại; tài khoản khác →
+`account_mismatch`, không lưu; connector chưa bật / MCP tắt → thẳng `next`; trang Kết nối gửi `expected_email` chỉ cho
+người đã liên kết); FE `CalendarChainNotice.test.tsx`, `ConnectionsView.test.tsx`, `App.test.tsx`.
 
 ### Giới hạn
 

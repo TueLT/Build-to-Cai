@@ -226,6 +226,8 @@ AUTH_ROUTES = [
     ("post", "/api/v1/auth/logout"),
     ("get", "/api/v1/auth/google/start"),
     ("get", "/api/v1/auth/google/callback"),
+    # Sửa 06/10/2026: MCP server Google đưa trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập (công khai).
+    ("get", "/api/v1/auth/google/calendar-return"),
 ]
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.

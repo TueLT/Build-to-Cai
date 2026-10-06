@@ -33,9 +33,14 @@ Kết nối tài khoản của org (Spec 018, mục danh mục `org_oauth: true`
 - **Tắt** = gỡ binding (như trên) + server thu hồi token với nhà cung cấp và xóa token (Q5). Thu hồi chạy trước khi
   ghi version mới (lỗi version → token đã bị thu hồi: hỏng theo hướng an toàn); server không truy cập được thì vẫn gỡ
   binding và báo `account_unlinked: false`. Connector chưa có binding nhưng còn tài khoản thì chỉ ngắt tài khoản.
+
+Tài khoản cá nhân (Spec 032) của người đã liên kết tài khoản Google (Spec 057 §2): cAI gửi email đó làm
+`expected_email` — server chỉ nhận đúng tài khoản ấy (sửa 06/10/2026). `chain_link_after_signin`: mời kết nối ngay sau
+khi đăng nhập Google (xem docstring).
 """
 
 import hashlib
+import logging
 import re
 from typing import Any
 
@@ -53,6 +58,7 @@ from integrations.mcp_client import (
 from integrations.mcp_directory import DirectoryEntry, DirectoryError, load_directory
 from integrations.mcp_probe import ConnectorProbe
 from persistence.audit import append_audit
+from persistence.google_identities import identities_of
 from persistence.schema import idempotency_keys
 from runtime_config import ConfigurationError, demo_features_allowed
 from task_services.platform import Conflict, Denied, NotFound
@@ -65,6 +71,7 @@ from template.repository import current_pin, load_template
 from template.store import TemplateStore, lock_org
 from template.validate import destructive_hint
 
+logger = logging.getLogger(__name__)
 TOOL_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 DEFAULT_PROBE = ConnectorProbe()
 _BLOCKED = frozenset({"not_allowed", "egress_blocked"})
@@ -189,6 +196,13 @@ class ConnectorServices:
 
     # --- Tài khoản cá nhân của chính mình (Spec 032) ---
 
+    def _expected_email(self, org_id: str, principal_id: str) -> str | None:
+        """Spec 057 (sửa 06/10/2026): email Google đã liên kết của người dùng (`google_identities`, §2) — tài khoản
+        bắt buộc khi kết nối tài khoản cá nhân. Người chưa liên kết (người mẫu) → None, như trước."""
+        with self.engine.connect() as conn:
+            identity = identities_of(conn, org_id, [principal_id]).get(principal_id)
+        return identity.email if identity is not None else None
+
     def my_listing(self, caller: str) -> dict[str, Any]:
         """Mục connector `user_oauth` + trạng thái tài khoản cá nhân của chính caller (member thường xem được)."""
         context = self._self(caller, Action.IDENTITY_READ, _read_digest("connector.my.list", "*"))
@@ -205,25 +219,59 @@ class ConnectorServices:
                 "tool_ids": sorted(bound),
                 "account": _my_account_view(entry, context.org_id, subject),
             })
-        return {"template_version": version, "subject": subject, "items": items}
+        return {"template_version": version, "subject": subject, "items": items,
+                "expected_email": self._expected_email(context.org_id, subject)}
 
     def link_my_account(self, caller: str, connector_id: str) -> dict[str, Any]:
-        """Authorization URL để trình duyệt của caller đăng nhập tài khoản Google cá nhân (Spec 032)."""
+        """Authorization URL để trình duyệt của caller đăng nhập tài khoản Google cá nhân (Spec 032). Người đã liên
+        kết tài khoản Google (Spec 057 §2) phải chọn đúng tài khoản đó (server từ chối tài khoản khác)."""
         context = self._self(caller, Action.IDENTITY_LINK, _read_digest("connector.my.link", connector_id))
         entry = self._entry(connector_id)
         if not entry.user_oauth:
             raise ApiError(422, "connector_oauth_unsupported",
                            f"Connector '{connector_id}' không có luồng kết nối tài khoản cá nhân (user_oauth).")
+        expected = self._expected_email(context.org_id, context.initiator_user_id)
         try:
-            url = start_link(entry, context.org_id, return_hint=connector_id, subject=context.initiator_user_id)
+            url = start_link(entry, context.org_id, return_hint=connector_id, subject=context.initiator_user_id,
+                             expected_email=expected)
         except McpCallError as error:
             raise _api_error(error) from None
+        self._audit_link_started(context, caller, entry)
+        return {"connector_id": connector_id, "authorization_url": url}
+
+    def _audit_link_started(self, context, caller: str, entry: DirectoryEntry) -> None:
         # Dấu vết yêu cầu link (email chỉ có sau khi consent, callback phía server; không token).
         with self.engine.begin() as conn:
             append_audit(conn, org_id=context.org_id, actor_id=caller, event="connector.account_linked",
                          resource_type="connector_account", resource_id=context.initiator_user_id,
-                         decision="allow", reason_code=connector_id, connector="mcp", target_origin=entry.origin)
-        return {"connector_id": connector_id, "authorization_url": url}
+                         decision="allow", reason_code=entry.connector_id, connector="mcp", target_origin=entry.origin)
+
+    def chain_link_after_signin(self, principal_id: str, *, expected_email: str, return_path: str) -> str | None:
+        """Spec 057 (sửa 06/10/2026): ngay sau khi đăng nhập Google, mời kết nối Calendar bằng **cùng** tài khoản.
+
+        Trả authorization URL khi: org đã bật một mục `user_oauth` (mục đầu tiên theo thứ tự danh mục có tool bind
+        trong Template hiện hành), tài khoản cá nhân của người này `not_connected` hoặc `reauth_required`, và MCP server
+        trả lời. Còn lại (đã kết nối, chưa bật, server không phản hồi, `production`, lỗi bất kỳ) → None: đăng nhập
+        không bao giờ hỏng vì Calendar. Quyền + audit như nút Kết nối (`identity.link` trên chính mình)."""
+        try:
+            context = self.services.viewer(principal_id)
+            _, template = self._current(context.org_id)
+            entry = next((item for item in self._directory().connectors
+                          if item.user_oauth and owned_tool_ids(template, item)), None)
+            if entry is None or not demo_features_allowed():
+                return None
+            status = account_status(entry, context.org_id, subject=principal_id)
+            if status.status not in ("not_connected", "reauth_required"):
+                return None
+            context = self._self(principal_id, Action.IDENTITY_LINK,
+                                 _read_digest("connector.my.link", entry.connector_id))
+            url = start_link(entry, context.org_id, return_hint=entry.connector_id, subject=principal_id,
+                             expected_email=expected_email, return_path=return_path)
+            self._audit_link_started(context, principal_id, entry)
+            return url
+        except Exception as error:  # noqa: BLE001 — đăng nhập phải tiếp tục dù chuỗi Calendar lỗi gì
+            logger.warning("Bỏ qua bước mời kết nối Calendar sau đăng nhập: %s", type(error).__name__)
+            return None
 
     def unlink_my_account(self, caller: str, connector_id: str) -> dict[str, Any]:
         """Ngắt tài khoản cá nhân của chính caller: server thu hồi token với Google rồi xóa bản ghi."""

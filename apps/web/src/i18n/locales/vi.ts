@@ -1061,6 +1061,8 @@ export const vi = {
       returnConnected: 'Đã kết nối tài khoản.',
       returnDenied: 'Chưa kết nối: quyền truy cập bị từ chối ở màn đăng nhập.',
       returnError: 'Kết nối tài khoản không thành công ({{reason}}). Thử lại.',
+      // Spec 057 (sửa 06/10/2026): kết nối tài khoản cá nhân chỉ nhận đúng tài khoản Google đã đăng nhập.
+      returnMismatch: 'Bạn đã chọn tài khoản Google khác với tài khoản đăng nhập ({{email}}). Hãy chọn đúng tài khoản.',
       disconnectBody: 'Tài khoản {{email}} sẽ bị thu hồi quyền truy cập và xóa khỏi máy chủ connector.',
       unlinked: 'Đã ngắt tài khoản.',
       unlinkFailed: 'Đã gỡ tool nhưng chưa thu hồi được tài khoản (máy chủ connector không truy cập được). Bấm Ngắt kết nối lần nữa khi máy chủ chạy lại.',
@@ -1078,6 +1080,7 @@ export const vi = {
       privateNote: 'Đây là tài khoản cá nhân của riêng bạn: agent chỉ dùng được khi chạy công việc do bạn yêu cầu.',
       linkTitle: 'Kết nối tài khoản Google cá nhân cho {{name}}',
       linkBody: 'Bấm tiếp tục để mở màn đăng nhập Google và cấp quyền cho cAI với tài khoản của bạn. Sau khi cho phép, bạn quay về trang này. Tool ghi (nếu connector cho phép) chỉ chạy sau khi con người duyệt từng lần.',
+      expectedAccount: 'Ở màn Google, chọn tài khoản {{email}} (tài khoản Google đã liên kết với bạn trong cAI); tài khoản khác sẽ bị từ chối.',
       disconnectTitle: 'Ngắt tài khoản cá nhân khỏi {{name}}?',
       disconnectBody: 'Tài khoản {{email}} sẽ bị thu hồi quyền truy cập và xóa khỏi máy chủ connector. Agent sẽ không còn chạy được tool cá nhân với tài khoản này cho tới khi bạn kết nối lại.',
       unlinked: 'Đã ngắt tài khoản cá nhân.',
@@ -1973,6 +1976,10 @@ export const vi = {
       share: 'Chia sẻ với nhóm',
       keep: 'Giữ riêng',
       shareFailed: 'Không chia sẻ được.',
+      confirm: 'Một số thành viên không đọc được nguồn của câu trả lời này. Chia sẻ thì họ đọc được nội dung câu trả lời, không kèm nguồn. Tiếp tục?',
+      confirmShare: 'Vẫn chia sẻ',
+      cancel: 'Hủy',
+      sharedBy: '{{name}} đã chia sẻ câu trả lời này cho cả phòng. Một số nguồn bạn chưa có quyền xem nên được ẩn.',
     },
     answerInstead: 'Trả lời thay',
     skipAnswer: 'Bỏ chờ',
@@ -2146,6 +2153,13 @@ export const vi = {
     googleNotLinked: 'Tài khoản Google này chưa được cấp quyền vào cAI. Nhờ quản trị viên thêm email của bạn ở trang Thành viên.',
     googleFailed: 'Đăng nhập bằng Google chưa thành công. Hãy thử lại.',
     noMethod: 'Môi trường này chưa bật cách đăng nhập nào. Liên hệ quản trị viên.',
+    // Spec 057 (sửa 06/10/2026): kết quả bước kết nối Google Calendar ngay sau khi đăng nhập Google.
+    calendar: {
+      connected: 'Đã kết nối Google Calendar.',
+      skipped: 'Chưa kết nối Google Calendar — agent không đặt lịch họp được cho bạn',
+      error: 'Chưa kết nối được Google Calendar ({{reason}}).',
+      connect: 'Kết nối',
+    },
   },
 };
 

@@ -15,7 +15,7 @@ import type {
   RunView,
   TaskView,
 } from '../../api/client';
-import { PrivateAnswerNote, RoomBar, WithheldAnswer, type RunningTask } from './RoomParts';
+import { PrivateAnswerNote, RoomBar, SharedAnswerNote, WithheldAnswer, type RunningTask } from './RoomParts';
 import type { AgentOption } from '../../api/useDirectory';
 import { UPLOAD_ACCEPT, type ComposerAttachment } from '../../api/useConversation';
 import {
@@ -1165,6 +1165,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         <div className="msg-bubble agent">
           <Markdown className={AGENT_TEXT} mentions={markdownMentions(message.addressed_to)}>{messageText}</Markdown>
         </div>
+        <SharedAnswerNote message={message} />
         <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
         {/* Mục H: "Dựa trên: …" — cây nguồn hai tầng, cách tính, báo cáo của agent con; observation/giả thuyết/giới hạn
             trong cùng mục. Spec 040: nguồn agent con thu thập nằm dưới báo cáo của con / trong luồng. */}
