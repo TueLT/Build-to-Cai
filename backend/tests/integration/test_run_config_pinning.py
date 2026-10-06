@@ -22,7 +22,7 @@ from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.run_configs import PgPinnedRunStore, MissingRunConfiguration, load_snapshot
 from persistence.schema import notifications, run_config_snapshots, turn_requests
 from test_basic_chat import NoEffect, ScriptedModel, chat  # noqa: F401
-from test_template_platform import CONFIG, MANAGER, ORCH, ORG, _save, sample  # noqa: F401
+from test_template_platform import ADMIN, CONFIG, MANAGER, ORCH, ORG, _save, sample  # noqa: F401
 
 
 def models_dir(tmp_path, *, model):
@@ -79,7 +79,7 @@ def test_restart_pins_original_config_and_model_settings(sample, engine, databas
         first = runner.build_worker(engine, cp, settings).poll_once()
     reply(client, headers, services, first.run_id)
     # Sửa agent (Template version mới) và catalog model sau khi run đã pin.
-    assert client.post(f"/api/v1/agents/{ORCH}/configuration-revisions", headers=headers(),
+    assert client.post(f"/api/v1/agents/{ORCH}/configuration-revisions", headers=headers(ADMIN),
                        json=_save(client, headers, ORCH, instructions="Instructions mới.")).status_code == 201
     models_dir(tmp_path, model="new-model")
     with postgres_checkpointer(database_url) as cp:

@@ -57,7 +57,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 - `npm run template:seed -- <dir> --org <org> [--people <file>] [--force-new-version | --skip-existing]` (`backend/template/cli.py`): validate, gắn người vào role theo people file, ghi **version mới bất biến** (`template_versions`, trigger chặn UPDATE/DELETE) và đặt `template_current`. Org đã có Template thì từ chối trừ khi `--force-new-version`; `--skip-existing` bỏ qua (exit 0). `npm run template:seed-samples` seed cả hai mẫu với `--skip-existing`.
 - Sau lần seed đầu, **DB là nguồn sự thật**. `npm run template:export -- --org <org> <dir>` ghi version hiện hành ra thư mục rỗng; export rồi seed lại cho cùng digest (acceptance 5).
 - Seed đồng bộ phần runtime: principal agent của version mới `active`, agent bị bỏ thì `disabled`; mỗi trigger thành một routine (`routine_tpl_...`, creator = người giám sát agent đích), trigger bị bỏ thì routine tắt; mỗi corpus thành một row `corpora` của đúng version; `member_profiles` + `role_memberships` theo version.
-- **Config editor** (`GET/POST /agents/{id}/configuration...`): đọc đầy đủ cần `agent.read`, lưu cần `agent.configure` (người giám sát tự có). Skill chọn trong catalog `skills/` của Template. Mỗi lần lưu tạo Template version mới qua validator, member/role giữ như version gốc, có idempotency, kiểm tranh chấp version và audit `agent.configuration.applied`. Bảng `agent_config_bundles` của editor cũ không còn được dùng.
+- **Config editor** (`GET/POST /agents/{id}/configuration...`): đọc đầy đủ cần `agent.read`, lưu cần `agent.configure` (khai trong `roles.yaml` cho admin; người giám sát chỉ có `agent.read` và gửi yêu cầu duyệt, Spec 058 §12). Skill chọn trong catalog `skills/` của Template. Mỗi lần lưu tạo Template version mới qua validator, member/role giữ như version gốc, có idempotency, kiểm tranh chấp version và audit `agent.configuration.applied`. Bảng `agent_config_bundles` của editor cũ không còn được dùng.
 - **Run pin version:** request mới chụp `RuntimeSnapshot` (agent, model binding, budget, `template: {org_id, version, digest}`, `graph_version`) vào `run_config_snapshots`; child run kế thừa snapshot của cha. Run giữ version đã pin tới khi kết thúc dù Template có version mới. Snapshot thiếu hoặc không pin Template → `missing_run_configuration`; pin phiên bản graph khác phiên bản hiện hành → `graph_version_retired` (§16); cả hai cần tạo request mới.
 
 ## 2. Member, people file, danh bạ
@@ -80,7 +80,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 | Binding của agent | Tool `read_metrics` → `source.read` trên `read_metrics`; tool connector (MCP, §14) → `tool.execute` + `source.read` trên `<tool_id>`; corpus được bind → `knowledge.retrieve` + `source.read`; agent có `delegates` kế thừa quyền đọc (và `tool.execute`, chỉ để scope con không bị chặn: gate `tool.execute` kiểm binding của chính agent trước quyền) của mọi delegate (bắc cầu). |
 | Effect agent bind | `task.create` + `notification.create` tới từng member giữ `recipient_role`. |
 | Interaction rule `agent:X → role:R` | X có `task.create` (+ `notification.create`) tới member giữ R; agent có `delegates` kế thừa quyền này của delegate, nhưng **admission human task vẫn đòi interaction rule của chính agent giao việc** (`backend/template/interactions.py`). |
-| Người giám sát | `agent.configure` + `agent.read` trên agent mình giám sát. |
+| Người giám sát | `agent.read` trên agent mình giám sát (không tự có `agent.configure`, Spec 058 §12). |
 | `roles.yaml` `agent.create` trên `org:<org_id>` | Tạo agent mới trong org (Spec 014, §17); chỉ org của chính Template. Tiền tố `org:` chỉ nhận `admin.view`, `agent.create`, `connector.manage` và `role.manage`, và các action này chỉ nhận `org:<org_id>`. |
 | `roles.yaml` `connector.manage` trên `org:<org_id>` | Bật/tắt connector trong danh mục của deployment (Spec 016, §18); Template mẫu cấp cho `org-admin`. Không cấp quyền dùng tool hay đọc kết quả tool. |
 | `roles.yaml` `admin.view` trên `org:<org_id>` | Xem dashboard quản trị chỉ đọc của org (Spec 013, §15); chỉ org của chính Template, không cấp quyền đọc nội dung. `DERIVATION_VERSION` 6; 7 khi kế thừa theo `delegates` thay cho vai coordinator (Spec 015); 8 khi quyền dùng tool sinh từ `agent.execute` và thêm `connector.manage` (Spec 016). |
@@ -446,7 +446,7 @@ API/SSE không thêm route hay event. Trường `delegation_role` bị bỏ kh�
 ### Quyền
 
 - `Action.AGENT_CREATE` (`agent.create`, kind `effect`, `ResourceType.AGENT`, `resource_id` = org ID) cấp qua `roles.yaml`: `{action: agent.create, resource: org:<org_id>}`. Template mẫu: `ops-manager` (`_sample`), `desk-manager` (`_sample_b`); `org-admin` không có.
-- Tắt/bật cần `agent.configure` trên agent (người giám sát tự có).
+- Tắt/bật cần `agent.configure` trên agent (admin; người giám sát gửi yêu cầu, Spec 058 §12).
 
 ### API (`backend/api/v1.py`, service `backend/task_services/agent_lifecycle.py`)
 

@@ -14,6 +14,8 @@ roles:
       - {action: task.read, resource: agent:desk-orchestrator}
       # Tạo agent mới trong org (Spec 014): chỉ gắn được thứ role này đang có.
       - {action: agent.create, resource: org:org-sample-b}
+      # Gửi yêu cầu sửa cấu hình agent cho admin duyệt (Spec 058 §12): người giám sát không tự lưu cấu hình.
+      - {action: template.propose, resource: org:org-sample-b}
       - {action: task.create, resource: role:ops-lead}
       - {action: notification.create, resource: role:ops-lead}
       - {action: task.create, resource: role:field-tech}

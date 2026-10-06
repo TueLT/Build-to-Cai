@@ -43,6 +43,22 @@ describe('Topbar notifications', () => {
     expect(notificationKindKey('request.failed')).toBe('notifications.kinds.request_failed');
   });
 
+  it('thông báo mới nhất đứng đầu danh sách (API trả theo sequence tăng dần) và có nhãn cho yêu cầu sửa Template', () => {
+    const items = [notification('task.assigned', { sequence: 1 }), notification('approval.requested', { sequence: 2 }),
+      notification('template_change.requested', { sequence: 3 }), notification('template_change.decided', { sequence: 4 })];
+    render(
+      <Topbar currentPage="tasks" theme="light" onToggleTheme={vi.fn()} onToggleSidebar={vi.fn()} isInspectorOpen={false}
+        onToggleInspector={vi.fn()} notifications={items} notificationsLoading={false} notificationsError={null}
+        onReloadNotifications={vi.fn()} onMarkNotificationRead={vi.fn()} onOpenNotificationTarget={vi.fn()} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
+    const rows = within(screen.getByRole('dialog', { name: 'Thông báo' })).getAllByRole('button').filter((item) => item.hasAttribute('data-kind'));
+    expect(rows.map((row) => row.getAttribute('data-kind'))).toEqual([
+      'template_change.decided', 'template_change.requested', 'approval.requested', 'task.assigned']);
+    expect(rows[0]).toHaveTextContent('Kết quả yêu cầu sửa Template');
+    expect(rows[1]).toHaveTextContent('Yêu cầu sửa Template chờ duyệt');
+  });
+
   it('không hiện id đích, số thứ tự và nút tải lại', () => {
     renderTopbar();
     const panel = screen.getByRole('dialog', { name: 'Thông báo' });

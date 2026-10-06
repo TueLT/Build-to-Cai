@@ -21,7 +21,7 @@
 
 - Action mới `agent.create` trên `org:<org_id>`, cấp qua `roles.yaml` (Q1).
 - Template mẫu: `ops-manager` (`_sample`), `desk-manager` (`_sample_b`) có `agent.create`; `org-admin` không (Q9).
-- Tắt/bật agent cần `agent.configure` trên agent đó (người giám sát tự có) (Q8a).
+- Tắt/bật agent cần `agent.configure` trên agent đó (Q8a). Từ [Spec 058](058-template-change-requests.md) §12 người giám sát **không còn tự có** quyền này: chỉ role khai `agent.configure` trong `roles.yaml` (admin) tắt/bật trực tiếp, người giám sát gửi yêu cầu duyệt.
 - Route mới có dòng trong `backend/tests/route_authorization.py`.
 
 ## 2. Tạo agent
@@ -31,7 +31,7 @@
 - Trường: `member_id`, `display_name`, `position`, `responsibilities`, `instructions`, `model_ref` (chọn trong `configs/models.json`, mặc định `model-specialist`) (Q7), `tools`, `corpora`, `skills` (catalog Template), `delegates`, `effects`, `reports_to` (tùy chọn).
 - **Người giám sát và quyền dùng** (Q3a):
   - `supervisor_role` bắt buộc là một role của người tạo (người có nhiều role thì chọn một trong số đó);
-  - version mới thêm `agent.execute` trên agent mới vào role đó trong `roles.yaml`; `agent.read`/`agent.configure` có sẵn theo luật người giám sát.
+  - version mới thêm `agent.execute` trên agent mới vào role đó trong `roles.yaml`; người giám sát có sẵn `agent.read`; role quản trị (giữ `role.manage`) được thêm `agent.read` + `agent.configure` trên agent mới để lưu/duyệt cấu hình của nó (Spec 058 §12). Gắn dưới agent cha cần `agent.configure` trên cha nên người giám sát không tự gắn được.
   - Đây là ngoại lệ có chủ ý với nguyên tắc "sửa config không cấp agent.execute": chỉ áp cho agent vừa tạo và chỉ cho role của chính người tạo.
 - **Không tăng quyền** (Q4, Q5'): người tạo chỉ gắn được thứ mình đang có:
   - tool: người tạo có `agent.execute` trên ít nhất một agent đang có tool đó (thay luật grant tool theo role, Spec 016 Q9e''); chỉ `connector.manage` đưa tool mới vào org;

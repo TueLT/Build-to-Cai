@@ -29,6 +29,8 @@ roles:
       - {action: notification.create, resource: role:reviewer}
       # Tạo agent mới trong org (Spec 014): chỉ gắn được thứ role này đang có.
       - {action: agent.create, resource: org:org-sample}
+      # Gửi yêu cầu sửa cấu hình agent cho admin duyệt (Spec 058 §12): người giám sát không tự lưu cấu hình.
+      - {action: template.propose, resource: org:org-sample}
       # Memory của agent (F16): người yêu cầu điều phối xem được kho memory của nó.
       - {action: memory.read, resource: agent:sample-orchestrator}
       - {action: memory.write, resource: agent:sample-orchestrator}

@@ -78,7 +78,8 @@ from template.model import BUILTIN_TOOLS, AgentMember, Effect, Template
 # 13: built-in `find_meeting_time` → `source.read` trên `find_meeting_time` (tìm giờ họp, Spec 057).
 # 14: resource `org:<org_id>` nhận `template.propose` (yêu cầu sửa Template gửi admin duyệt, Spec 058); agent bind
 #     built-in `template_change` → `template.propose` trên org của Template (chỉ grant agent, Spec 058 §8).
-DERIVATION_VERSION = 14
+# 15: người giám sát chỉ tự có `agent.read` trên agent mình giám sát, không còn tự có `agent.configure` (Spec 058 §12).
+DERIVATION_VERSION = 15
 
 
 @dataclass(frozen=True)
@@ -285,11 +286,11 @@ def build_template_policy(
                     grants.add(f"corpus:{corpus.corpus_id}:reader:{role_id}", principal_type, principal_id,
                                action, corpus.corpus_id)
 
-    # Người giám sát tự có quyền cấu hình và đọc đầy đủ agent của mình.
+    # Người giám sát tự có quyền đọc đầy đủ agent của mình. KHÔNG tự có `agent.configure` (Spec 058 §12): quyền lưu trực
+    # tiếp cấu hình chỉ đến từ roles.yaml (role quản trị); người giám sát sửa cấu hình qua yêu cầu gửi admin duyệt.
     for member in members:
         if member.kind == "agent" and member.supervisor_principal_id:
-            for action in (Action.AGENT_CONFIGURE, Action.AGENT_READ):
-                grants.add("supervisor", PrincipalType.USER, member.supervisor_principal_id, action, member.principal_id)
+            grants.add("supervisor", PrincipalType.USER, member.supervisor_principal_id, Action.AGENT_READ, member.principal_id)
 
     # Approval rule assign_to_role → approval rule `task.create` tới từng member giữ role.
     approval_rules = [

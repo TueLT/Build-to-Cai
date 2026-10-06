@@ -126,7 +126,7 @@ roles:
 - Quyền với hội thoại, request, thông báo, approval của **chính mình**: platform tự có.
 - Quyền đọc corpus: sinh ra từ `readers` trong `corpora.yaml`.
 - Quyền dùng tool: sinh ra từ `agent.execute` trên agent có tool đó. **Không khai `tool.execute` trong `roles.yaml`** (validator từ chối).
-- `agent.read` + `agent.configure` cho role **giám sát** agent: tự có (xem `supervisor_role`).
+- `agent.read` cho role **giám sát** agent: tự có (xem `supervisor_role`). `agent.configure` **không** tự có (Spec 058 §12): khai trong `roles.yaml` cho role quản trị; role khác khai `template.propose` trên org để gửi yêu cầu sửa cho admin duyệt.
 
 Nguyên tắc: **chỉ cấp đủ dùng.** Không có quyền thì bị từ chối (fail closed).
 

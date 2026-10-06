@@ -15,6 +15,7 @@
 import hashlib
 import json
 import logging
+import os
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import and_, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from api.errors import ApiError
 from api.schemas.configuration import CreateAgentCommand, CreateConfigurationRevisionCommand, SetAgentStatusCommand
@@ -31,8 +33,13 @@ from api.schemas.role_config import CreateRoleCommand, DeleteRoleCommand, Update
 from domain.approval import TEMPLATE_CHANGE_ACTION, ProposalStatus
 from domain.canonical import canonical_json, proposal_content_digest
 from governance.auth.actions import Action, ResourceType
+from governance.auth.policy import PrincipalType
 from persistence.audit import append_audit
-from persistence.schema import decisions, execution_scopes, idempotency_keys, principals, proposals, runs
+from persistence.notifications import next_notification_sequence
+from persistence.outbox import append_event
+from persistence.schema import (
+    decisions, execution_scopes, idempotency_keys, notifications, principals, proposals, runs,
+)
 from runtime_config import demo_features_allowed, positive_number
 from task_services.platform import Conflict, Denied, NotFound
 from template.errors import TemplateNotConfigured
@@ -181,6 +188,34 @@ def _agent_changes(template, target: str, body: dict[str, Any]) -> list[dict[str
             if key in current and current[key] != value]
 
 
+NOTIFY_REQUESTED = "template_change.requested"
+NOTIFY_DECIDED = "template_change.decided"
+
+
+def _notify(conn, org_id: str, recipient_id: str, *, kind: str, proposal_id: str, summary: str, run_id: str) -> None:
+    """Một notification (chuông + SSE) cho `recipient_id`, trong transaction của caller; idempotent theo (proposal, kind)."""
+    notification_id = f"ntf_{uuid.uuid4().hex}"
+    sequence = next_notification_sequence(conn, org_id, recipient_id)
+    inserted = conn.execute(pg_insert(notifications).values(
+        notification_id=notification_id, org_id=org_id, recipient_id=recipient_id, sequence=sequence, kind=kind,
+        target_ref=proposal_id, summary=summary, source_effect_key=f"{kind}:{proposal_id}",
+    ).on_conflict_do_nothing(index_elements=["org_id", "source_effect_key", "recipient_id"])
+        .returning(notifications.c.notification_id)).one_or_none()
+    if inserted is None:
+        return
+    append_event(conn, org_id=org_id, aggregate_type="notification", aggregate_id=notification_id,
+                 event_type="notification.created", payload={"notification_id": notification_id, "sequence": sequence},
+                 audience={"user_ids": [recipient_id]}, correlation_id=run_id)
+
+
+def _decided_summary(title: str, *, outcome: str, version: int | None, comment: str | None, message: str | None) -> str:
+    if outcome == "applied":
+        return f"Yêu cầu «{title}» đã được duyệt và áp dụng" + (f" (Template v{version})." if version else ".")
+    if outcome == "rejected":
+        return f"Yêu cầu «{title}» bị từ chối" + (f": {comment}" if comment else ".")
+    return f"Yêu cầu «{title}» đã được duyệt nhưng áp thất bại" + (f": {message}" if message else ".")
+
+
 def _title(spec: OperationSpec, operation: str, target: str, body: dict[str, Any]) -> str:
     if operation == "agent.set_status":
         return f"{'Tắt' if body.get('disabled') else 'Bật'} agent {target}"
@@ -248,6 +283,26 @@ class TemplateChangeServices:
     def holds_gate(self, context, gate: Gate, digest: str | None = None) -> bool:
         return self._probe(context, gate.action, gate.resource_type, gate.resource_id, digest)
 
+    def approvers(self, org: str, gate: Gate) -> list[dict[str, str]]:
+        """Người đang giữ quyền duyệt của thao tác (Spec 058 §12): có grant của gate trong policy hiện hành và đang active.
+        Chỉ để hiển thị và gửi thông báo; quyền duyệt thật vẫn kiểm bằng `authorize` lúc quyết định."""
+        policy = self.services.policy_document(org)
+        from gateways.telegram.config import SERVICE_PRINCIPAL_DEFAULT, SERVICE_PRINCIPAL_ENV
+
+        # Principal hệ thống của Telegram gateway (ADR 012 D9) giữ role admin để gọi API nhưng không phải người duyệt.
+        service = {os.environ.get(SERVICE_PRINCIPAL_ENV, "").strip(), SERVICE_PRINCIPAL_DEFAULT}
+        holders = {grant.principal_id for grant in policy.grants
+                   if grant.principal_type is PrincipalType.USER and grant.action is gate.action
+                   and grant.resource_type is gate.resource_type and grant.resource_id == gate.resource_id
+                   and grant.principal_id not in service and not grant.principal_id.startswith(SERVICE_PRINCIPAL_DEFAULT)}
+        if not holders:
+            return []
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(principals.c.principal_id, principals.c.display_name).where(
+                principals.c.org_id == org, principals.c.kind == "user", principals.c.status == "active",
+                principals.c.principal_id.in_(sorted(holders))).order_by(principals.c.principal_id)).all()
+        return [{"principal_id": row.principal_id, "display_name": row.display_name or row.principal_id} for row in rows]
+
     # --- Gửi yêu cầu ---
 
     def submit(self, caller: str, operation: str, target: str | None, body: dict[str, Any], summary: str,
@@ -297,6 +352,7 @@ class TemplateChangeServices:
         replay = self._replay(org, caller, idempotency_key, request_digest)
         if replay is not None:
             return replay
+        approvers = self.approvers(org, gate)
         with self.engine.begin() as conn:
             pin = current_pin(conn, org)
             if pin is None:
@@ -324,12 +380,20 @@ class TemplateChangeServices:
                 execution_scope_ref=scope_ref, objective=payload["title"], status="waiting_human",
                 wait_reason="approval", wait_id=proposal_id, wait_revision=1, proposal=proposal))
             # Cùng dạng dòng với `PgApprovalStore.create_proposal` (digest, payload_ref, hạn duyệt), trong cùng transaction
-            # với run. Không notification vì người duyệt là nhóm admin chứ không phải một principal (Spec 058 §9).
+            # với run. Người duyệt là nhóm (`approver_ref` không phải một principal) nên thông báo gửi riêng cho từng người
+            # đang giữ quyền duyệt (Spec 058 §12).
             conn.execute(insert(proposals).values(
                 proposal_id=proposal_id, revision=1, org_id=org, run_id=run_id, action=TEMPLATE_CHANGE_ACTION,
                 recipient_ref=recipient, approver_ref=approver_ref(org), payload_ref=f"{proposal_id}/r1",
                 payload=payload, content_digest=digest, expires_at=datetime.now(UTC) + _approval_ttl()))
-            response = {"proposal_id": proposal_id, "run_id": run_id, "status": "pending", "title": payload["title"]}
+            response = {"proposal_id": proposal_id, "run_id": run_id, "status": "pending", "title": payload["title"],
+                        "approvers": approvers}
+            requester_name = conn.execute(select(principals.c.display_name).where(
+                principals.c.org_id == org, principals.c.principal_id == caller)).scalar() or caller
+            for approver in approvers:
+                if approver["principal_id"] != caller:
+                    _notify(conn, org, approver["principal_id"], kind=NOTIFY_REQUESTED, proposal_id=proposal_id,
+                            run_id=run_id, summary=f"Yêu cầu sửa Template chờ duyệt: {payload['title']} (từ {requester_name}).")
             conn.execute(insert(idempotency_keys).values(
                 org_id=org, requester_id=caller, operation=_SUBMIT_OPERATION, idempotency_key=idempotency_key,
                 payload_digest=request_digest, result_ref=response))
@@ -398,6 +462,7 @@ class TemplateChangeServices:
                 select(decisions).where(decisions.c.org_id == org,
                                         decisions.c.proposal_id.in_([row.proposal_id for row in rows])))}
         gates: dict[Gate, bool] = {}
+        approvers_of: dict[Gate, list[dict[str, str]]] = {}
         items = []
         for row in rows:
             item_status = _status(row.status, row.run_status, row.output, row.failure)
@@ -411,6 +476,8 @@ class TemplateChangeServices:
                     gates[gate] = self.holds_gate(context, gate)
                 can_decide = gates[gate]
             decision = decided.get((row.proposal_id, row.revision))
+            if gate not in approvers_of:
+                approvers_of[gate] = self.approvers(org, gate)
             items.append({
                 "proposal_id": row.proposal_id, "revision": row.revision, "expected_version": row.version,
                 "run_id": row.run_id, "status": item_status, "title": payload["title"], "summary": payload["summary"],
@@ -419,6 +486,7 @@ class TemplateChangeServices:
                 "gate_action": payload["gate"]["action"],
                 "via_agent_id": (payload.get("source") or {}).get("agent_id"),
                 "changes": payload.get("changes") or [],
+                "approvers": approvers_of[gate],
                 "requester_id": row.initiator_id, "requester_name": row.initiator_name,
                 "created_at": row.created_at, "expires_at": row.expires_at, "updated_at": row.run_updated_at,
                 "decision": None if decision is None else {
@@ -542,6 +610,12 @@ class TemplateChangeServices:
                 .returning(runs.c.run_id)).one_or_none()
             if closed is None:
                 return None
+            payload = row.payload
+            outcome = "applied" if status == "succeeded" else "rejected" if status == "cancelled" else "failed"
+            _notify(conn, row.org_id, row.initiator_id, kind=NOTIFY_DECIDED, proposal_id=row.proposal_id, run_id=row.run_id,
+                    summary=_decided_summary(payload["title"], outcome=outcome, comment=row.comment,
+                                             version=(output or {}).get("template_version"),
+                                             message=(failure or {}).get("message")))
             if event is not None:
                 append_audit(conn, org_id=row.org_id, actor_id=row.actor_id, event=event, resource_type="approval",
                              resource_id=row.proposal_id, decision="allow" if status == "succeeded" else "failed",
