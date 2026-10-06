@@ -1,7 +1,7 @@
 """Thiết lập model của org (Spec 033) trên PostgreSQL + HTTP + runner thật.
 
-Template `_sample` (org-sample): `ops-manager` (user-sample-manager) giám sát mọi agent nên có `agent.configure` trên
-cả org; reviewer thì không. Model scripted, dữ liệu tổng hợp; không gọi model/network thật.
+Template `_sample` (org-sample): `org-admin` (user-sample-admin) có `agent.configure` trên mọi agent nên đọc/lưu được cài đặt
+cả org (Spec 058 §12: người giám sát không tự có quyền này); reviewer thì không. Model scripted, dữ liệu tổng hợp; không gọi model/network thật.
 """
 
 import pytest
@@ -11,7 +11,7 @@ from harness.runtime.types import FinalOutcome
 from persistence.checkpoint import postgres_checkpointer
 from persistence.run_configs import load_snapshot
 from test_agent_lifecycle import LifecycleModel, audits, send, worker
-from test_template_platform import ANALYST, MANAGER, REVIEWER, sample  # noqa: F401
+from test_template_platform import ADMIN, ANALYST, REVIEWER, sample  # noqa: F401
 
 URL = "/api/v1/settings/model"
 FIELDS = ("max_output_tokens", "model_ref", "max_model_steps", "tree_max_model_steps", "reasoning_summary",
@@ -32,21 +32,23 @@ def settings_api(sample, monkeypatch):
     client, services, headers = sample
     yield client, services, headers
     # DB test dùng chung: trả org về trạng thái không ghi đè để test khác pin giá trị env như cũ.
-    current = client.get(URL, headers=headers(MANAGER)).json()
+    current = client.get(URL, headers=headers(ADMIN)).json()
     if any(current[field] is not None for field in FIELDS):
-        client.put(URL, headers=headers(MANAGER), json={"expected_version": current["version"]} | CLEARED)
+        client.put(URL, headers=headers(ADMIN), json={"expected_version": current["version"]} | CLEARED)
 
 
-def put(client, headers, version, user=MANAGER, key=None, **fields):
+def put(client, headers, version, user=ADMIN, key=None, **fields):
     return client.put(URL, headers=headers(user) | ({"Idempotency-Key": key} if key else {}),
                       json={"expected_version": version} | CLEARED | fields)
 
 
-def test_only_supervisor_of_every_agent_reads_and_saves(settings_api):
+def test_only_holder_of_configure_on_every_agent_reads_and_saves(settings_api):
     client, _, headers = settings_api
     assert client.get(URL, headers=headers(REVIEWER)).status_code == 403
+    # Người giám sát chỉ đọc được agent, không có agent.configure nên không vào được cài đặt của org.
+    assert client.get(URL, headers=headers("user-sample-manager")).status_code == 403
     assert client.get(f"{URL}/revisions", headers=headers(REVIEWER)).status_code == 403
-    view = client.get(URL, headers=headers(MANAGER))
+    view = client.get(URL, headers=headers(ADMIN))
     assert view.status_code == 200, view.text
     data = view.json()
     assert data["max_output_tokens_ceiling"] == 4000
@@ -61,7 +63,7 @@ def test_only_supervisor_of_every_agent_reads_and_saves(settings_api):
 
 def test_save_validates_versions_idempotency_and_audit(settings_api, engine):
     client, _, headers = settings_api
-    version = client.get(URL, headers=headers(MANAGER)).json()["version"]
+    version = client.get(URL, headers=headers(ADMIN)).json()["version"]
 
     too_many = put(client, headers, version, max_output_tokens=4001)
     assert (too_many.status_code, too_many.json()["code"]) == (422, "invalid_configuration")
@@ -72,7 +74,7 @@ def test_save_validates_versions_idempotency_and_audit(settings_api, engine):
     assert saved.status_code == 200, saved.text
     data = saved.json()
     assert (data["version"], data["max_output_tokens"], data["model_ref"]) == (version + 1, 1500, "model-specialist")
-    assert data["effective_max_output_tokens"] == 1500 and data["updated_by"] == MANAGER
+    assert data["effective_max_output_tokens"] == 1500 and data["updated_by"] == ADMIN
     assert audits(engine, "org.model_settings.applied")[-1]["reason_code"] == f"revision_{version + 1}"
 
     replay = put(client, headers, version, key="model-settings-1", max_output_tokens=1500, model_ref="model-specialist")
@@ -91,7 +93,7 @@ def test_new_run_pins_org_tokens_capped_by_env_and_model_for_every_agent(setting
     LifecycleModel.contexts = []
     LifecycleModel.script = lambda c: FinalOutcome(summary="Xong")
 
-    version = client.get(URL, headers=headers(MANAGER)).json()["version"]
+    version = client.get(URL, headers=headers(ADMIN)).json()["version"]
     # API cho tới 4000; worker của test chạy với CAI_MODEL_MAX_OUTPUT_TOKENS = 1000 nên run pin 1000.
     assert put(client, headers, version, max_output_tokens=3000, model_ref="model-specialist").status_code == 200
 
@@ -106,7 +108,7 @@ def test_new_run_pins_org_tokens_capped_by_env_and_model_for_every_agent(setting
 
 def test_budgets_and_reasoning_are_validated_against_env(settings_api, monkeypatch):
     client, _, headers = settings_api
-    version = client.get(URL, headers=headers(MANAGER)).json()["version"]
+    version = client.get(URL, headers=headers(ADMIN)).json()["version"]
     for fields in ({"max_model_steps": 17}, {"tree_max_model_steps": 49},
                    {"max_model_steps": 10, "tree_max_model_steps": 8},  # cây nhỏ hơn một run
                    {"tree_max_model_steps": 8}):  # cây nhỏ hơn budget một run của env (16)
@@ -114,7 +116,7 @@ def test_budgets_and_reasoning_are_validated_against_env(settings_api, monkeypat
         assert (response.status_code, response.json()["code"]) == (422, "invalid_configuration"), fields
 
     monkeypatch.setenv("CAI_REASONING_SUMMARY", "off")
-    view = client.get(URL, headers=headers(MANAGER)).json()
+    view = client.get(URL, headers=headers(ADMIN)).json()
     assert view["reasoning_summary_available"] is False and view["effective_reasoning_summary"] == "off"
     assert put(client, headers, version, reasoning_summary="detailed").status_code == 422
     assert put(client, headers, version, reasoning_summary="off").status_code == 200
@@ -122,21 +124,21 @@ def test_budgets_and_reasoning_are_validated_against_env(settings_api, monkeypat
 
 def test_history_lists_revisions_newest_first(settings_api):
     client, _, headers = settings_api
-    version = client.get(URL, headers=headers(MANAGER)).json()["version"]
+    version = client.get(URL, headers=headers(ADMIN)).json()["version"]
     assert put(client, headers, version, max_output_tokens=1200).status_code == 200
     assert put(client, headers, version + 1, max_model_steps=8, reasoning_summary="detailed").status_code == 200
 
-    history = client.get(f"{URL}/revisions", headers=headers(MANAGER))
+    history = client.get(f"{URL}/revisions", headers=headers(ADMIN))
     assert history.status_code == 200, history.text
     items = history.json()["items"]
     assert [item["version"] for item in items[:2]] == [version + 2, version + 1]
     assert (items[0]["max_model_steps"], items[0]["reasoning_summary"], items[0]["max_output_tokens"]) == (
         8, "detailed", None)
-    assert items[1]["max_output_tokens"] == 1200 and items[1]["updated_by"] == MANAGER
+    assert items[1]["max_output_tokens"] == 1200 and items[1]["updated_by"] == ADMIN
 
-    page = client.get(f"{URL}/revisions", headers=headers(MANAGER), params={"limit": 1}).json()
+    page = client.get(f"{URL}/revisions", headers=headers(ADMIN), params={"limit": 1}).json()
     assert len(page["items"]) == 1 and page["next_cursor"]
-    rest = client.get(f"{URL}/revisions", headers=headers(MANAGER),
+    rest = client.get(f"{URL}/revisions", headers=headers(ADMIN),
                       params={"limit": 1, "cursor": page["next_cursor"]}).json()
     assert rest["items"][0]["version"] == version + 1
 
@@ -160,7 +162,7 @@ def test_new_run_pins_budgets_and_reasoning_only_when_org_overrides(settings_api
     assert not {"max_model_steps", "tree_max_model_steps", "reasoning_summary", "max_tokens", "tree_max_tokens",
                 "tree_max_seconds"} & plain.keys()
 
-    version = client.get(URL, headers=headers(MANAGER)).json()["version"]
+    version = client.get(URL, headers=headers(ADMIN)).json()["version"]
     assert put(client, headers, version, max_model_steps=6, tree_max_model_steps=12,
                reasoning_summary="off").status_code == 200
     snapshot = run_snapshot()
@@ -172,7 +174,7 @@ def test_token_and_time_budgets_are_validated_and_pinned_only_when_lower(setting
                                                                         monkeypatch):
     # Spec 036: org chỉ hạ được trần token/thời gian; token cây không nhỏ hơn token một run; run mới pin giá trị khác env.
     client, _, headers = settings_api
-    version = client.get(URL, headers=headers(MANAGER)).json()["version"]
+    version = client.get(URL, headers=headers(ADMIN)).json()["version"]
     for fields in ({"max_tokens": 400_001}, {"tree_max_tokens": 1_200_001}, {"tree_max_seconds": 901},
                    {"max_tokens": 300_000, "tree_max_tokens": 200_000}, {"tree_max_tokens": 300_000}):
         response = put(client, headers, version, **fields)

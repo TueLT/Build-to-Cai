@@ -190,11 +190,15 @@ def test_requester_cannot_approve_own_request(env):
 
 def test_permission_rules_for_submit_and_list(env):
     client, _, _ = env
+    # Manager có template.propose (Spec 058 §12) nhưng sửa role còn cần đọc được màn Role (admin.view) nên vẫn bị từ chối.
     assert submit_role_update(client, "Manager gửi", user=MANAGER).status_code == 403
     admin = submit_role_update(client, "Admin gửi", user=ADMIN)
     assert admin.status_code == 409 and admin.json()["code"] == "template_change_direct_save"
     assert client.get(f"{V1}/template-changes", headers=headers(NO_ROLE)).status_code == 403
-    assert client.get(f"{V1}/template-changes", headers=headers(MANAGER)).status_code == 403
+    # Có template.propose mà không có admin.view: chỉ thấy yêu cầu của chính mình.
+    own = client.get(f"{V1}/template-changes", headers=headers(MANAGER))
+    assert own.status_code == 200 and all(entry["requester_id"] == MANAGER for entry in own.json()["items"])
+    assert own.json()["can_propose"] is True
     missing = client.post(f"{V1}/template-changes", headers=headers(DIRECTOR), json={
         "operation": "role.update", "target": "khong-ton-tai",
         "body": {"title": "x", "expected_template_version": 1}})
@@ -318,3 +322,60 @@ def test_agent_request_without_budget_keeps_the_existing_budget(env):
     final = client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(ADMIN)).json()
     assert client.post(f"{V1}/agents/{ORCH}/configuration-revisions", headers=headers(ADMIN),
                        json=_agent_body(final, budget=None)).status_code == 201
+
+
+def _notifications(client, user, proposal_id):
+    response = client.get(f"{V1}/notifications", headers=headers(user))
+    assert response.status_code == 200, response.text
+    return [entry for entry in response.json()["items"] if entry["target_ref"] == proposal_id]
+
+
+def test_supervisor_sends_ticket_instead_of_saving_and_both_sides_are_notified(env):
+    """Spec 058 §12: người giám sát không tự lưu cấu hình agent; yêu cầu nói rõ chuyển cho ai, admin và người gửi đều nhận
+    thông báo (chuông), người gửi thấy trạng thái trong danh sách của mình."""
+    client, services, _ = env
+    view = client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(MANAGER)).json()
+    assert (view["can_configure"], view["can_propose"]) == (False, True)
+    direct = client.post(f"{V1}/agents/{ORCH}/configuration-revisions", headers=headers(MANAGER),
+                         json=_agent_body(view, reasoning_effort="high"))
+    assert direct.status_code == 403  # người giám sát đọc được nhưng không tự lưu
+
+    receipt = client.post(f"{V1}/template-changes", headers=headers(MANAGER), json={
+        "operation": "agent.configure", "target": ORCH, "summary": "Đổi mức suy nghĩ",
+        "body": _agent_body(view, reasoning_effort="high")})
+    assert receipt.status_code == 201, receipt.text
+    receipt = receipt.json()
+    # Receipt nói rõ ai duyệt: người giữ agent.configure trên agent (admin), không gồm chính người gửi.
+    assert [(a["principal_id"], a["display_name"]) for a in receipt["approvers"]] == [(ADMIN, "Quản trị org mẫu")]
+
+    # Admin nhận thông báo có phiếu chờ duyệt; người gửi chưa có thông báo kết quả.
+    (waiting,) = _notifications(client, ADMIN, receipt["proposal_id"])
+    assert waiting["kind"] == "template_change.requested" and receipt["title"] in waiting["summary"]
+    assert waiting["read_at"] is None
+    assert not _notifications(client, MANAGER, receipt["proposal_id"])
+    # Người gửi thấy yêu cầu của mình, kèm người đang giữ quyền duyệt.
+    mine = item(client, receipt["proposal_id"], user=MANAGER)
+    assert mine["status"] == "pending" and mine["can_decide"] is False
+    assert [a["principal_id"] for a in mine["approvers"]] == [ADMIN]
+
+    entry = item(client, receipt["proposal_id"])
+    assert decide(client, entry, "approve").status_code == 202
+    apply(services)
+    assert item(client, receipt["proposal_id"], user=MANAGER)["status"] == "applied"
+    (done,) = _notifications(client, MANAGER, receipt["proposal_id"])
+    assert done["kind"] == "template_change.decided" and "đã được duyệt và áp dụng" in done["summary"]
+
+    # Bị từ chối: thông báo kèm ghi chú của admin.
+    view = client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(MANAGER)).json()
+    second = client.post(f"{V1}/template-changes", headers=headers(MANAGER), json={
+        "operation": "agent.configure", "target": ORCH, "body": _agent_body(view, reasoning_effort="low")}).json()
+    assert decide(client, item(client, second["proposal_id"]), "reject", comment="Chưa đủ lý do").status_code == 202
+    apply(services)
+    (refused,) = _notifications(client, MANAGER, second["proposal_id"])
+    assert "bị từ chối: Chưa đủ lý do" in refused["summary"]
+    rejected = item(client, second["proposal_id"], user=MANAGER)
+    assert rejected["status"] == "rejected" and rejected["decision"]["comment"] == "Chưa đủ lý do"
+    # Trả cấu hình về như cũ cho test sau.
+    final = client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(ADMIN)).json()
+    assert client.post(f"{V1}/agents/{ORCH}/configuration-revisions", headers=headers(ADMIN),
+                       json=_agent_body(final, reasoning_effort=None)).status_code == 201

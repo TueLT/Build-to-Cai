@@ -164,7 +164,7 @@ Thay đổi so với hướng ban đầu ("run chờ admin rồi resume"): yêu 
   - Template đổi sau lúc gửi: áp thất bại `template_changed`.
   - Cùng `Idempotency-Key` khi gửi trả cùng receipt. Chạy lại bước áp không tạo version thứ hai.
   - Cấu hình agent và bật/tắt agent áp qua yêu cầu.
-- Spec §11 (tham số agent): integration `test_template_changes.py` có 3 test, gồm yêu cầu mức suy nghĩ + trần chạy → bảng trước/sau → duyệt, áp; `budget: null` bỏ trần riêng; trần vượt trần env thì áp thất bại `invalid_configuration`; không gửi `budget` thì giữ nguyên. Unit `test_agent_changes_lists_only_changed_fields_with_budget_flattened`. FE (Vitest): form chọn agent + thanh trượt + lý do, nút ẩn khi thiếu `template.propose`, bảng trước/sau trong tab admin.
+- Spec §11 (tham số agent): integration `test_template_changes.py` có 3 test, gồm yêu cầu mức suy nghĩ + trần chạy → bảng trước/sau → duyệt, áp; `budget: null` bỏ trần riêng; trần vượt trần env thì áp thất bại `invalid_configuration`; không gửi `budget` thì giữ nguyên. Unit `test_agent_changes_lists_only_changed_fields_with_budget_flattened`. FE (Vitest): trình sửa agent gửi yêu cầu với thanh trượt + lý do (không còn form riêng), bảng trước/sau trong tab admin.
 - Unit: registry action `template.propose`; validate `org:` nhận `template.propose`; payload/thao tác; trạng thái suy ra.
 - Route-coverage: `POST /template-changes` và `GET /template-changes` có entry; member không role nhận 403.
 - FE (Vitest): tab yêu cầu hiện danh sách, duyệt/từ chối gọi đúng API; tab Role & quyền gửi yêu cầu khi chỉ có `can_propose`.
@@ -172,8 +172,8 @@ Thay đổi so với hướng ban đầu ("run chờ admin rồi resume"): yêu 
 ## 11. Tham số agent bằng thanh trượt và form yêu cầu riêng (bổ sung 06/10/2026)
 
 Quyết định đã xác nhận với người yêu cầu task (06/10/2026):
-- Người gửi **không gắn với một role cụ thể**: bất kỳ ai có `template.propose` đều gửi được. Không đổi người giám sát hay quyền của role nào trong Template mẫu; người có `agent.configure` vẫn lưu trực tiếp (quyết định 2).
-- Form gửi yêu cầu có dropdown chọn agent, ô lý do, và admin thấy bảng trước/sau.
+- Người gửi **không gắn với một role cụ thể**: bất kỳ ai có `template.propose` đều gửi được. Người có `agent.configure` vẫn lưu trực tiếp (quyết định 2); ai giữ quyền đó đổi ở §12.
+- Admin thấy bảng trước/sau và người gửi ghi được lý do. Chỉ có **một** đường gửi yêu cầu sửa agent: trình sửa agent tại chỗ (chọn agent ở danh sách bên trái). Bản đầu có thêm form riêng với dropdown chọn agent nhưng đã bỏ cùng ngày vì trùng với trình sửa.
 - Mức suy nghĩ bỏ lựa chọn "Tối thiểu" khỏi giao diện (thanh trượt Thấp, Vừa, Cao). Backend vẫn nhận `minimal` để cấu hình đã có không bị lỗi; giá trị `minimal` có sẵn hiển thị ở mức Thấp cho tới khi người dùng kéo thanh trượt.
 - Danh sách "Yêu cầu của tôi" cho người gửi **chưa làm** (người gửi không có `admin.view` nên không thấy trạng thái ticket; xem §9).
 
@@ -183,12 +183,43 @@ Quyết định đã xác nhận với người yêu cầu task (06/10/2026):
 - `budget_ceilings` trong `GET /agents/{id}/configuration`: trần chung hiệu lực của một lần chạy (env ∩ thiết lập org) để giới hạn thanh trượt. Chỉ để hiển thị; server vẫn kiểm theo trần env.
 - Không đổi model catalog hay snapshot run: `budget` đã nằm trong cấu hình agent được pin.
 
-**Form yêu cầu (màn Agent)**
-- Nút "Gửi yêu cầu sửa agent" chỉ hiện khi `GET /template-changes` báo `can_propose`. Form có dropdown chọn agent (danh bạ của org; chọn agent chưa đọc được thì báo thiếu `agent.read`; chọn agent mà người gửi tự sửa được thì chuyển sang trình sửa).
-- Chỉnh model (dropdown), mức suy nghĩ (thanh trượt 3 mức, ô "Theo model"), số lượt gọi model và token tối đa (thanh trượt, tối đa bằng `budget_ceilings`, ô "Dùng trần chung"), và lý do (`summary`).
-- Body gửi là `CreateConfigurationRevisionCommand` đầy đủ dựng từ cấu hình hiện hành, chỉ đổi các tham số trên; các trường khác giữ nguyên và `expected_version` bảo vệ khỏi ghi đè.
-- Trình sửa agent hiện có (§6) cũng dùng thanh trượt và giữ chế độ gửi yêu cầu khi người dùng chỉ có `template.propose`.
+**Trình sửa agent khi người dùng không lưu trực tiếp được**
+- Người dùng chỉ có `template.propose` (không có `agent.configure`) thấy dòng "Bạn không sửa trực tiếp được agent này", các trường vẫn sửa được (model dropdown, mức suy nghĩ và trần chạy bằng thanh trượt, instructions, tool, skill…), ô "Lý do", và nút "Gửi yêu cầu duyệt" thay cho "Lưu và áp dụng". Thanh dưới ghi "Chưa có thay đổi nào để gửi" / "Có thay đổi chưa gửi" thay vì "Đã lưu".
+- Body gửi là `CreateConfigurationRevisionCommand` đầy đủ dựng từ cấu hình hiện hành kèm phần đã sửa; `expected_version` bảo vệ khỏi ghi đè.
 
 **Bảng trước/sau**
 - Lúc gửi `agent.configure`, server so `body` với cấu hình agent hiện hành và ghi `changes` vào payload (thuộc digest, bất biến theo revision): danh sách `{field, before, after}` chỉ gồm trường thực sự đổi, `budget` trải thành `budget.max_model_steps` / `budget.max_tokens`.
 - `GET /template-changes` trả `changes` cho mỗi mục (trống với thao tác khác và yêu cầu gửi trước bản này). Tab "Yêu cầu sửa Template" hiện bảng Trường / Trước / Sau; `null` ở mức suy nghĩ hiển thị "Theo model", ở `budget.*` hiển thị "Trần chung". Nội dung JSON đầy đủ vẫn có trong mục "Nội dung thay đổi".
+
+## 12. Chỉ admin lưu trực tiếp; người giám sát gửi yêu cầu và theo dõi trạng thái (bổ sung 06/10/2026)
+
+Quyết định đã xác nhận với người yêu cầu task (06/10/2026):
+- **Chỉ admin (role khai `agent.configure` trong `roles.yaml`) lưu trực tiếp cấu hình agent.** Mọi role khác, kể cả người giám sát agent, gửi yêu cầu cho admin duyệt. Đổi quyết định 2 ở phần "Quyết định đã xác nhận" và [Spec 014](014-agent-create-disable.md) Q8a.
+- Người gửi biết yêu cầu đã chuyển cho ai, xem trạng thái trong màn Agent, và nhận thông báo chuông khi có kết quả. Admin nhận thông báo chuông khi có yêu cầu mới.
+
+**Quyền (core, `backend/template/policy.py`)**
+- Người giám sát agent chỉ còn tự có `agent.read` trên agent mình giám sát. Không còn tự có `agent.configure`; quyền lưu trực tiếp chỉ đến từ grant khai trong `roles.yaml`. `DERIVATION_VERSION` tăng từ 14 lên 15 (policy sinh lại từ Template khi nạp, không có dữ liệu cũ cần migrate).
+- Hệ quả đi theo `agent.configure`: tắt/bật agent, gắn agent mới dưới agent cha (cần `agent.configure` trên cha) và trang Cài đặt model của org (cần `agent.configure` trên mọi agent) chỉ còn admin làm trực tiếp. Người giám sát tạo agent mới (`agent.create`) vẫn được, agent đó đứng độc lập; muốn gắn dưới cha thì gửi yêu cầu.
+- Agent mới tạo (Spec 014): role quản trị (giữ `role.manage` trên org) được thêm `agent.read` + `agent.configure` trên agent đó, để luôn có người duyệt/lưu được cấu hình của nó.
+- Template khai `template.propose` trên org cho các role được gửi yêu cầu. Template mẫu: `_sample` `ops-manager`; `_sample_b` `desk-manager`; `green_sm_fleet` `giam-doc-van-hanh`, `quan-ly-doi-xe`, `truong-xuong`. Role quản trị không khai `template.propose` (lưu trực tiếp).
+- Người gửi vẫn cần đọc được thứ mình sửa (§1): người giám sát đọc agent của mình tự động; role khác cần `agent.read` trong `roles.yaml`.
+
+**Người duyệt hiển thị được**
+- `approvers`: danh sách `{principal_id, display_name}` người đang giữ quyền duyệt của thao tác (grant của gate trong policy hiện hành, principal `user` đang `active`). Không gồm principal hệ thống của Telegram gateway (ADR 012 D9, không phải người duyệt).
+- `POST /template-changes` trả `approvers` trong receipt; `GET /template-changes` trả `approvers` cho mỗi mục. Chỉ để hiển thị; quyền duyệt thật vẫn kiểm bằng `authorize` lúc quyết định (§1).
+- FE: sau khi gửi hiện "Đã chuyển cho <tên> (<id>) duyệt. Agent chỉ đổi sau khi được duyệt."
+
+**Thông báo (chuông và SSE)**
+- Lúc gửi, mỗi người trong `approvers` (trừ người gửi) nhận notification `template_change.requested` (`target_ref` = proposal, mở tab "Yêu cầu sửa Template" của `/admin/`).
+- Khi worker đóng yêu cầu (áp thành công, bị từ chối/trả lại, áp thất bại), người gửi nhận notification `template_change.decided` với nội dung ngắn: đã duyệt và áp (kèm Template version), bị từ chối kèm ghi chú của admin, hoặc áp thất bại kèm lý do (mở màn Agent). Hết hạn đi đường cũ (§3).
+- Mỗi cặp (proposal, loại thông báo, người nhận) chỉ tạo một notification (áp lại sau khi worker chết không nhân đôi).
+- Thay phần "Chưa có notification cho admin" ở §9.
+
+**Màn Agent**
+- Mục "Yêu cầu của tôi" (hiện khi người dùng có `template.propose`): các yêu cầu do chính họ gửi, mới nhất trước, mỗi mục có trạng thái, "Đang chờ <admin> duyệt" / "Đã duyệt và áp dụng (Template vN)" / "Bị <admin> từ chối" kèm ghi chú / "áp thất bại: <lý do>", lý do đã gửi và bảng trước/sau. Tự đọc lại mỗi 10 giây khi còn yêu cầu đang mở.
+- Trình sửa agent khi người dùng không lưu trực tiếp được hiện ô "Lý do" và nút "Gửi yêu cầu duyệt".
+
+**Hạn chế**
+- Danh sách người duyệt hiển thị dựa vào grant của policy, không phân biệt người đang có mặt hay không.
+- Principal hệ thống chỉ được loại theo quy ước tên của Telegram gateway; principal hệ thống khác sau này cần cờ riêng trên principal.
+- Thông báo cho admin chỉ gửi cho người giữ quyền duyệt tại lúc gửi; người được cấp quyền sau đó không nhận thông báo cũ (vẫn thấy yêu cầu trong tab).

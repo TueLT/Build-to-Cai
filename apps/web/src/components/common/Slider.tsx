@@ -9,7 +9,7 @@ export interface SliderMark {
  * Thanh trượt cho tham số số học hoặc mức rời rạc. Dùng `<input type="range">` gốc nên bàn phím và đọc màn hình
  * hoạt động sẵn; `format` cho chữ hiển thị bên phải nhãn và `aria-valuetext`, `marks` là nhãn dưới thanh (mức rời rạc).
  */
-export function Slider({ label, value, min, max, step = 1, onChange, format, marks, disabled = false, hint }: {
+export function Slider({ label, value, min, max, step = 1, onChange, format, marks, disabled = false }: {
   label: string;
   value: number;
   min: number;
@@ -19,8 +19,6 @@ export function Slider({ label, value, min, max, step = 1, onChange, format, mar
   format?: (value: number) => string;
   marks?: SliderMark[];
   disabled?: boolean;
-  /** Dòng giải thích dưới thanh. */
-  hint?: string;
 }) {
   const id = useId();
   const text = format ? format(value) : String(value);
@@ -42,6 +40,5 @@ export function Slider({ label, value, min, max, step = 1, onChange, format, mar
           style={style}>{mark.label}</span>;
       })}
     </div>}
-    {hint && <p className="text-[11px] text-[var(--muted-foreground)]">{hint}</p>}
   </div>;
 }

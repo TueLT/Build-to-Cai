@@ -35,7 +35,7 @@ function formatValue(t: (key: string, options?: Record<string, unknown>) => stri
 }
 
 /** Bảng trước/sau của các trường agent bị đổi (Spec 058 §11), lấy từ lúc gửi yêu cầu. */
-function ChangesTable({ change }: { change: TemplateChangeView }) {
+export function ChangesTable({ change }: { change: TemplateChangeView }) {
   const { t, i18n } = useTranslation();
   const rows = change.changes ?? [];
   if (!rows.length) return null;

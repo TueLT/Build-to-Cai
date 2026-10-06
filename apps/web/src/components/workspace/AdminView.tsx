@@ -39,6 +39,8 @@ const REQUEST_STATUSES = ['queued', 'active', 'failed', 'finished', 'cancelled']
 
 interface AdminViewProps {
   devUser: string;
+  /** Tab mở sẵn (thông báo "có yêu cầu sửa Template" mở tab duyệt); sai tên thì mở Tổng quan. */
+  initialTab?: string;
 }
 
 interface Paged<T> {
@@ -889,9 +891,9 @@ function RolesTab({ devUser }: AdminViewProps) {
 /** Trang Quản trị (Spec 013, Spec 056, Spec 058): chỉ đọc cho người có `admin.view`; tab Role & quyền cho sửa
  * role khi có `role.manage` (mỗi lần lưu tạo Template version mới) hoặc gửi yêu cầu khi chỉ có `template.propose`;
  * tab Yêu cầu sửa Template để admin duyệt/từ chối. */
-export const AdminView: React.FC<AdminViewProps> = ({ devUser }) => {
+export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab }) => {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = useState<Tab>(() => TABS.find((item) => item === initialTab) ?? 'overview');
   return (
     <section className="space-y-4" aria-label={t('admin.title')}>
       <div className="space-y-1">

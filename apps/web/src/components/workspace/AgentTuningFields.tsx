@@ -34,7 +34,7 @@ export function ReasoningEffortField({ effort, modelDefault, onChange }: {
   const inherited = effort === null;
   return <div className="space-y-2">
     <Slider label={t('agents.reasoningEffort')} value={Math.max(REASONING_EFFORTS.indexOf(shown), 0)} min={0} max={REASONING_EFFORTS.length - 1}
-      disabled={inherited} hint={t('agents.reasoningEffortHint')}
+      disabled={inherited}
       format={index => inherited && !modelDefault ? t('agents.reasoningEffortProvider') : label(REASONING_EFFORTS[index])}
       marks={REASONING_EFFORTS.map((item, index) => ({ value: index, label: label(item) }))}
       onChange={index => onChange(REASONING_EFFORTS[index])} />
@@ -46,8 +46,8 @@ export function ReasoningEffortField({ effort, modelDefault, onChange }: {
   </div>;
 }
 
-function LimitSlider({ label, hint, ceiling, value, min, step, unit, onChange }: {
-  label: string; hint: string; ceiling: number; value: number | undefined; min: number; step: number;
+function LimitSlider({ label, ceiling, value, min, step, unit, onChange }: {
+  label: string; ceiling: number; value: number | undefined; min: number; step: number;
   unit: 'agents.limitSteps' | 'agents.limitTokens';
   onChange: (value: number | null) => void;
 }) {
@@ -55,7 +55,7 @@ function LimitSlider({ label, hint, ceiling, value, min, step, unit, onChange }:
   const custom = value !== undefined;
   const show = (amount: number) => t(unit, { count: amount, value: amount.toLocaleString() });
   return <div className="space-y-2">
-    <Slider label={label} hint={hint} value={custom ? Math.min(value, ceiling) : ceiling} min={Math.min(min, ceiling)} max={ceiling}
+    <Slider label={label} value={custom ? Math.min(value, ceiling) : ceiling} min={Math.min(min, ceiling)} max={ceiling}
       step={step} disabled={!custom} format={amount => custom ? show(amount) : t('agents.limitShared', { value: show(ceiling) })}
       onChange={onChange} />
     <label className="flex items-center gap-2 text-xs font-normal">
@@ -79,14 +79,13 @@ export function RunLimitsSection({ budget, ceilings, onChange }: {
   const step = tokenStep(ceilings.max_tokens);
   return <section className={sectionClass} aria-label={t('agents.sectionLimits')}>
     <h3 className={sectionHeadingClass}>{t('agents.sectionLimits')}</h3>
-    <p className="text-xs text-[var(--muted-foreground)]">{t('agents.limitsHint')}</p>
     <div className="grid gap-6 md:grid-cols-2">
       <div className={fieldClass}>
-        <LimitSlider label={t('agents.maxModelSteps')} hint={t('agents.maxModelStepsHint')} ceiling={ceilings.max_model_steps}
+        <LimitSlider label={t('agents.maxModelSteps')} ceiling={ceilings.max_model_steps}
           value={current.max_model_steps ?? undefined} min={1} step={1} unit="agents.limitSteps" onChange={change('max_model_steps')} />
       </div>
       <div className={fieldClass}>
-        <LimitSlider label={t('agents.maxTokens')} hint={t('agents.maxTokensHint')} ceiling={ceilings.max_tokens}
+        <LimitSlider label={t('agents.maxTokens')} ceiling={ceilings.max_tokens}
           value={current.max_tokens ?? undefined} min={step} step={step} unit="agents.limitTokens" onChange={change('max_tokens')} />
       </div>
     </div>

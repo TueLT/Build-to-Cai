@@ -34,8 +34,10 @@ def _propose(evaluator, user, org=ORG):
 
 def test_only_declared_role_gets_template_propose_on_own_org():
     evaluator = _evaluator("_sample")
-    assert _propose(evaluator, "user-sample-director") is Authorization.ALLOW
-    for user in ("user-sample-manager", "user-sample-admin", "user-sample-no-role"):
+    for user in ("user-sample-director", "user-sample-manager"):
+        assert _propose(evaluator, user) is Authorization.ALLOW
+    # Admin lưu trực tiếp nên không khai template.propose; người không role cũng không có.
+    for user in ("user-sample-admin", "user-sample-no-role"):
         assert _propose(evaluator, user) is Authorization.DENY
     assert _propose(evaluator, "user-sample-director", org="org-khac") is Authorization.DENY
 
@@ -101,8 +103,9 @@ def test_bound_agent_gets_template_propose_but_requesters_do_not_inherit_it():
     policy = _sample_policy()
     assert _has(policy, "agent", "sample-orchestrator", Action.TEMPLATE_PROPOSE)
     assert not _has(policy, "agent", "stock-analyst", Action.TEMPLATE_PROPOSE)  # không bind tool
-    # Manager chạy được sample-orchestrator nhưng không có template.propose từ role → không được nhờ agent gửi.
-    assert not _has(policy, "user", "user-sample-manager", Action.TEMPLATE_PROPOSE)
+    # Admin chạy được sample-orchestrator nhưng không có template.propose từ role → không được nhờ agent gửi; người có
+    # quyền gửi (manager, director) có grant từ role của chính mình, không lấy từ agent.
+    assert not _has(policy, "user", "user-sample-admin", Action.TEMPLATE_PROPOSE)
 
 
 def test_run_scope_contains_template_propose_only_for_requester_with_role_grant():
@@ -112,7 +115,8 @@ def test_run_scope_contains_template_propose_only_for_requester_with_role_grant(
         return {(e.action, e.resource_id) for e in derive_scope_entries(policy, requester_id=requester,
                                                                        agent_id="sample-orchestrator")}
     assert (Action.TEMPLATE_PROPOSE, ORG) in scoped("user-sample-director")
-    assert (Action.TEMPLATE_PROPOSE, ORG) not in scoped("user-sample-manager")
+    assert (Action.TEMPLATE_PROPOSE, ORG) in scoped("user-sample-manager")
+    assert (Action.TEMPLATE_PROPOSE, ORG) not in scoped("user-sample-admin")
 
 
 def test_template_change_binding_is_platform_tool():

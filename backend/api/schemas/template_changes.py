@@ -26,11 +26,19 @@ class CreateTemplateChangeCommand(CommandModel):
     summary: str = Field(default="", max_length=2000)
 
 
+class TemplateChangeApprover(ContractModel):
+    """Người đang giữ quyền duyệt của thao tác (Spec 058 §12), để FE nói rõ yêu cầu đã chuyển cho ai."""
+
+    principal_id: OpaqueId
+    display_name: str
+
+
 class TemplateChangeReceipt(ContractModel):
     proposal_id: OpaqueId
     run_id: OpaqueId
     status: Literal["pending"]
     title: str
+    approvers: list[TemplateChangeApprover] = Field(default_factory=list)
 
 
 class TemplateChangeDecisionView(ContractModel):
@@ -79,6 +87,7 @@ class TemplateChangeView(ContractModel):
     via_agent_id: OpaqueId | None = None
     # Spec 058 §11: trường agent đổi (trống với thao tác khác hoặc yêu cầu gửi trước khi có tính năng này).
     changes: list[TemplateChangeFieldView] = Field(default_factory=list)
+    approvers: list[TemplateChangeApprover] = Field(default_factory=list)
     requester_id: OpaqueId
     requester_name: str | None = None
     created_at: UtcDatetime

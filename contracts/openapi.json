@@ -10948,6 +10948,27 @@
         "title": "TemplateAgentView",
         "type": "object"
       },
+      "TemplateChangeApprover": {
+        "additionalProperties": false,
+        "description": "Người đang giữ quyền duyệt của thao tác (Spec 058 §12), để FE nói rõ yêu cầu đã chuyển cho ai.",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "principal_id": {
+            "minLength": 1,
+            "title": "Principal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "principal_id",
+          "display_name"
+        ],
+        "title": "TemplateChangeApprover",
+        "type": "object"
+      },
       "TemplateChangeDecisionView": {
         "additionalProperties": false,
         "properties": {
@@ -11037,6 +11058,13 @@
       "TemplateChangeReceipt": {
         "additionalProperties": false,
         "properties": {
+          "approvers": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateChangeApprover"
+            },
+            "title": "Approvers",
+            "type": "array"
+          },
           "proposal_id": {
             "minLength": 1,
             "title": "Proposal Id",
@@ -11111,6 +11139,13 @@
         "additionalProperties": false,
         "description": "Một yêu cầu: nội dung (thuộc digest của proposal), trạng thái suy ra, decision và kết quả áp.\n\n`expected_version` là version của proposal để gửi decision; `can_decide` = viewer giữ quyền ghi của thao tác\n(không bao giờ đúng với người gửi).",
         "properties": {
+          "approvers": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateChangeApprover"
+            },
+            "title": "Approvers",
+            "type": "array"
+          },
           "base_template_version": {
             "minimum": 1.0,
             "title": "Base Template Version",
