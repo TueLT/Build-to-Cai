@@ -12,6 +12,9 @@ Hai tầng kiểm, cả hai đều bắt buộc (Spec 005 §2–§3):
 """
 
 import uuid
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -160,6 +163,61 @@ AGENT_REF_PREFIX = "agent:"
 USER_REF_PREFIX = "user:"
 
 
+def permitted(outcome: "Decision | Denied") -> bool:
+    """Kết quả của `authorize_many` có cho đọc không: như `authorize` không có luồng duyệt (allow + không cần duyệt)."""
+    return (isinstance(outcome, Decision) and outcome.authorization is Authorization.ALLOW
+            and outcome.approval is not ApprovalRequirement.REQUIRED)
+
+
+class _AuthorizationBatch:
+    """Lô kiểm quyền của một request đọc (Spec 059): một principal, nhiều resource.
+
+    Policy/evaluator lấy **một lần** (lazy) cho cả lô; mỗi resource khác nhau đánh giá một lần (decision dùng lại cho
+    lần kiểm trùng trong cùng lô, không giữ qua request); mọi decision và deny ngoài evaluator được audit đúng một dòng,
+    ghi trong **một** transaction khi lô đóng — trước khi route trả dữ liệu, kể cả khi lô kết thúc bằng exception.
+    """
+
+    def __init__(self, services: "PlatformServices", context: ExecutionContext) -> None:
+        self.context = context
+        self.services = services
+        self._evaluator: PolicyEvaluator | None = None
+        self._decisions: dict[tuple, Decision] = {}
+        self._audited: set[tuple] = set()
+        self._rows: list[dict[str, Any]] = []
+        self.file_outcomes: dict[tuple, Decision | Denied] = {}
+
+    def decide(self, action: Action, resource: ResourceRef, payload_digest: str | None) -> tuple[tuple, Decision]:
+        """Decision (chưa audit) của resource; đánh giá lần đầu, lần sau dùng lại."""
+        key = (action, resource.resource_type, resource.resource_id, payload_digest)
+        decision = self._decisions.get(key)
+        if decision is None:
+            if self._evaluator is None:
+                self._evaluator = self.services._evaluator(self.context.org_id)
+            decision = self._evaluator.authorize(self.context, action, resource, payload_digest)
+            self._decisions[key] = decision
+        return key, decision
+
+    def audit(self, key: tuple, action: Action, resource: ResourceRef, decision: Decision,
+              payload_digest: str | None) -> None:
+        if key not in self._audited:
+            self._audited.add(key)
+            self._rows.append(PgAuditSink.authorization_row(self.context, action, resource, decision, payload_digest))
+
+    def deny(self, **values: Any) -> None:
+        key = ("deny", values["event"], values["resource_type"], values["resource_id"], values["reason_code"])
+        if key not in self._audited:
+            self._audited.add(key)
+            self._rows.append(PgAuditSink.denial_row(**values))
+
+    def flush(self) -> None:
+        rows, self._rows = self._rows, []
+        PgAuditSink(self.services.engine).record_rows(rows)
+
+
+# Lô đang mở của luồng hiện tại; `authorize`/`authorize_any`/audit deny với đúng context của lô thì gộp vào lô.
+_ACTIVE_BATCH: ContextVar[_AuthorizationBatch | None] = ContextVar("authorization_batch", default=None)
+
+
 @dataclass(frozen=True)
 class Enqueued:
     """`request_ids`: request của tin theo thứ tự agent được nhắc; rỗng = tin chỉ lưu (phòng, không nhắc agent)."""
@@ -245,17 +303,99 @@ class PlatformServices:
         if resource_type is ResourceType.SOURCE:
             file_id = parse_file_source_id(resource_id)
             if file_id is not None:
-                return self._authorize_file_source(context, action, resource_id, file_id)
-            # Evidence tool connector có source_id theo lần gọi; quyền nằm trên nguồn của tool (Spec 012).
-            resource_id = source_resource_id(resource_id)
-        resource = ResourceRef(org_id=context.org_id, resource_type=resource_type, resource_id=resource_id)
-        decision = self._evaluator(context.org_id).authorize(context, action, resource, payload_digest)
-        PgAuditSink(self._engine).record_authorization(context, action, resource, decision, payload_digest)
+                return self._file_source_outcome(context, action, resource_id, file_id)
+        resource_id, decision = self._decide_audited(context, action, resource_type, resource_id, payload_digest)
         try:
             return self._enforce(decision, approval_handled=approval_handled)
         except Denied as exc:
             exc.resource = f"{resource_type.value}:{resource_id}"
             raise
+
+    def _decide_audited(self, context: ExecutionContext, action: Action, resource_type: ResourceType,
+                        resource_id: str, payload_digest: str | None) -> tuple[str, Decision]:
+        """Decision của evaluator cho một resource (không phải nguồn file), đã audit; trả kèm resource_id đã chuẩn hóa.
+        Trong lô (Spec 059) dùng chung evaluator, decision và transaction audit của lô; ngoài lô ghi audit ngay."""
+        if resource_type is ResourceType.SOURCE:
+            # Evidence tool connector có source_id theo lần gọi; quyền nằm trên nguồn của tool (Spec 012).
+            resource_id = source_resource_id(resource_id)
+        resource = ResourceRef(org_id=context.org_id, resource_type=resource_type, resource_id=resource_id)
+        with self.authorization_batch(context) as batch:
+            key, decision = batch.decide(action, resource, payload_digest)
+            batch.audit(key, action, resource, decision, payload_digest)
+        return resource_id, decision
+
+    @contextmanager
+    def authorization_batch(self, context: ExecutionContext) -> Iterator[_AuthorizationBatch]:
+        """Mở lô kiểm quyền cho các route đọc (Spec 059). Trong lô, `authorize`/`authorize_any`/`authorize_many` và audit
+        deny với **đúng** `context` này dùng chung một policy, mỗi resource đánh giá một lần, audit ghi một transaction khi
+        lô đóng (trước khi route trả dữ liệu; cả khi deny/exception). Context khác (ví dụ requester của agent) không gộp.
+        Lô lồng trong lô cùng context dùng lại lô ngoài."""
+        active = self._batch_of(context)
+        if active is not None:
+            yield active
+            return
+        batch = _AuthorizationBatch(self, context)
+        token = _ACTIVE_BATCH.set(batch)
+        try:
+            yield batch
+        finally:
+            _ACTIVE_BATCH.reset(token)
+            batch.flush()
+
+    def _batch_of(self, context: ExecutionContext) -> _AuthorizationBatch | None:
+        active = _ACTIVE_BATCH.get()
+        if active is not None and active.context is context and active.services is self:
+            return active
+        return None
+
+    def authorize_many(
+        self,
+        context: ExecutionContext,
+        action: Action,
+        resource_type: ResourceType,
+        resource_ids: Iterable[str],
+        *,
+        payload_digest: str | None = None,
+    ) -> dict[str, Decision | Denied]:
+        """Kiểm theo lô (Spec 059): một principal + action, nhiều resource → `resource_id` (như caller truyền) → kết quả.
+
+        Không raise: `Decision` của evaluator (allow/deny/allow cần duyệt — caller tự xử lý, `permitted()` cho đường đọc)
+        hoặc `Denied` khi bị từ chối ngoài evaluator (nguồn `file:`). Chuẩn hóa như `authorize` (`source_resource_id`,
+        nguồn file); policy lấy một lần, mỗi resource khác nhau đánh giá và audit đúng một lần, audit một transaction.
+        """
+        outcomes: dict[str, Decision | Denied] = {}
+        with self.authorization_batch(context):
+            for resource_id in resource_ids:
+                if resource_id in outcomes:
+                    continue
+                file_id = parse_file_source_id(resource_id) if resource_type is ResourceType.SOURCE else None
+                if file_id is not None:
+                    try:
+                        outcomes[resource_id] = self._file_source_outcome(context, action, resource_id, file_id)
+                    except Denied as exc:
+                        outcomes[resource_id] = exc
+                    continue
+                outcomes[resource_id] = self._decide_audited(
+                    context, action, resource_type, resource_id, payload_digest)[1]
+        return outcomes
+
+    def _file_source_outcome(self, context: ExecutionContext, action: Action, source_id: str,
+                             file_id: str) -> Decision:
+        """`_authorize_file_source`; trong lô mỗi nguồn file kiểm một lần, kết quả dùng lại trong lô."""
+        batch = self._batch_of(context)
+        if batch is None:
+            return self._authorize_file_source(context, action, source_id, file_id)
+        key = (action, source_id)
+        outcome = batch.file_outcomes.get(key)
+        if outcome is None:
+            try:
+                outcome = self._authorize_file_source(context, action, source_id, file_id)
+            except Denied as exc:
+                outcome = exc
+            batch.file_outcomes[key] = outcome
+        if isinstance(outcome, Denied):
+            raise outcome
+        return outcome
 
     def authorize_history_source(self, context: ExecutionContext, source_id: str, *,
                                  conversation_id: str | None) -> Decision:
@@ -280,8 +420,8 @@ class PlatformServices:
         from persistence.conversation_files import PgConversationFiles, visible_in_tree
 
         def deny(reason: str) -> Denied:
-            PgAuditSink(self._engine).record_denial(
-                org_id=context.org_id, actor_id=context.initiator_user_id, event=f"authorization:{action.value}",
+            self._record_denial(
+                context, org_id=context.org_id, actor_id=context.initiator_user_id, event=f"authorization:{action.value}",
                 resource_type=ResourceType.SOURCE.value, resource_id=source_id, reason_code=reason,
                 run_id=context.run_id, agent_id=context.actor_agent_id)
             return Denied(reason)
@@ -329,14 +469,16 @@ class PlatformServices:
         hoặc owner rule của requester) để không ghi audit deny giả cho lần thử đầu. Approval rule
         áp như `authorize` (không có luồng duyệt cho đọc → `ApprovalRequired`).
         """
-        evaluator = self._evaluator(context.org_id)
-        for index, resource_id in enumerate(resource_ids):
-            resource = ResourceRef(org_id=context.org_id, resource_type=resource_type, resource_id=resource_id)
-            decision = evaluator.authorize(context, action, resource)
-            if decision.authorization is Authorization.ALLOW or index == len(resource_ids) - 1:
-                PgAuditSink(self._engine).record_authorization(context, action, resource, decision, None)
-                return self._enforce(decision, approval_handled=False)
-        raise Denied("resource_invalid")  # danh sách resource rỗng: fail closed
+        if not resource_ids:
+            raise Denied("resource_invalid")  # danh sách resource rỗng: fail closed
+        with self.authorization_batch(context) as batch:
+            for index, resource_id in enumerate(resource_ids):
+                resource = ResourceRef(org_id=context.org_id, resource_type=resource_type, resource_id=resource_id)
+                key, decision = batch.decide(action, resource, None)
+                if decision.authorization is Authorization.ALLOW or index == len(resource_ids) - 1:
+                    batch.audit(key, action, resource, decision, None)
+                    break
+        return self._enforce(decision, approval_handled=False)
 
     def _require_member(self, context: ExecutionContext, is_member: bool, reason: str, *,
                         resource_type: str, resource_id: str, audit: bool = True) -> None:
@@ -353,10 +495,18 @@ class PlatformServices:
     def audit_membership_denial(self, context: ExecutionContext, reason: str, *, resource_type: str,
                                 resource_id: str) -> None:
         """Audit deny ở tầng membership (không phải chủ/thành viên record): chỉ ID + lý do."""
-        PgAuditSink(self._engine).record_denial(
-            org_id=context.org_id, actor_id=context.initiator_user_id, event="authorization:membership",
+        self._record_denial(
+            context, org_id=context.org_id, actor_id=context.initiator_user_id, event="authorization:membership",
             resource_type=resource_type, resource_id=resource_id, reason_code=reason,
             run_id=context.run_id, agent_id=context.actor_agent_id)
+
+    def _record_denial(self, context: ExecutionContext, **values: Any) -> None:
+        """Deny ngoài evaluator: trong lô của `context` thì vào transaction của lô, ngoài lô ghi ngay."""
+        batch = self._batch_of(context)
+        if batch is not None:
+            batch.deny(**values)
+        else:
+            PgAuditSink(self._engine).record_denial(**values)
 
     # --- Conversations và message ---
 
@@ -464,6 +614,13 @@ class PlatformServices:
     ) -> Page:
         """History của conversation theo quyền; `after_sequence` và cursor cùng chặn dưới sequence."""
         context = self.viewer(verified_user_id)
+        # Spec 059: một lô kiểm quyền cho cả request (conversation.read + source.read của mọi tin).
+        with self.authorization_batch(context):
+            return self._list_messages(context, verified_user_id, conversation_id=conversation_id,
+                                       after_sequence=after_sequence, cursor=cursor, limit=limit)
+
+    def _list_messages(self, context: ExecutionContext, verified_user_id: str, *, conversation_id: str,
+                       after_sequence: int | None, cursor: str | None, limit: int | None) -> Page:
         conversation = self._read_conversation(context, verified_user_id, conversation_id)
         limit = resolve_limit(limit)
         key = decode_cursor(self.MESSAGE_CURSOR, cursor)
@@ -585,11 +742,12 @@ class PlatformServices:
         của agent con" (sửa đổi Spec 050) không phải nguồn: nó hiện khi mọi nguồn nó dựa trên (cùng danh sách) đọc được."""
         from domain.sources import evidence_refs
 
-        for row in rows:
-            try:
-                for source in evidence_refs(row.get("source_refs") or []):
-                    self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source["source_id"])
-            except Denied:
+        # Spec 059: kiểm theo lô — mỗi nguồn khác nhau một decision, một dòng audit.
+        source_ids = [[source["source_id"] for source in evidence_refs(row.get("source_refs") or [])] for row in rows]
+        outcomes = self.authorize_many(context, Action.SOURCE_READ, ResourceType.SOURCE,
+                                       [source_id for ids in source_ids for source_id in ids])
+        for row, ids in zip(rows, source_ids):
+            if not all(permitted(outcomes[source_id]) for source_id in ids):
                 # Giữ sequence để pagination không mất event; không lộ summary/citation cũ.
                 row["text"] = "Nội dung này không còn khả dụng với quyền truy cập hiện tại."
                 row["content_ref"] = None
@@ -1498,6 +1656,12 @@ class PlatformServices:
         row; row bị deny không xuất hiện trong kết quả lẫn trong giá trị cursor.
         """
         context = self.viewer(verified_user_id)
+        # Spec 059: một lô kiểm quyền cho cả trang (task.read + source.read của mọi task).
+        with self.authorization_batch(context):
+            return self._list_tasks(context, verified_user_id, cursor=cursor, limit=limit)
+
+    def _list_tasks(self, context: ExecutionContext, verified_user_id: str, *, cursor: str | None,
+                    limit: int | None) -> Page:
         page_limit = resolve_limit(limit)
         boundary = self._sequence_boundary(self.TASK_CURSOR, cursor)
 
@@ -1570,10 +1734,8 @@ class PlatformServices:
             source_ids = set(payload.get("source_refs", []))
             for item in [*payload.get("observations", []), *payload.get("hypotheses", [])]:
                 source_ids.update(item.get("source_refs", []))
-            try:
-                for source_id in source_ids:
-                    self.authorize(context, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
-            except Denied:
+            outcomes = self.authorize_many(context, Action.SOURCE_READ, ResourceType.SOURCE, sorted(source_ids))
+            if not all(permitted(outcome) for outcome in outcomes.values()):
                 return False
         return True
 
@@ -1808,6 +1970,11 @@ class PlatformServices:
 
     def list_notifications(self, verified_user_id: str) -> list[dict[str, Any]]:
         context = self.viewer(verified_user_id)
+        # Spec 059: một lô kiểm quyền cho cả inbox (notification.read + task/source của notification trỏ tới task).
+        with self.authorization_batch(context):
+            return self._list_notifications(context, verified_user_id)
+
+    def _list_notifications(self, context: ExecutionContext, verified_user_id: str) -> list[dict[str, Any]]:
         # Inbox của chính viewer (recipient resolve từ identity); grant `notification.read` trên
         # resource = viewer (owner rule S2) vẫn phải có, như conversation/request.
         self.authorize(context, Action.NOTIFICATION_READ, ResourceType.NOTIFICATION, verified_user_id)
@@ -1820,15 +1987,28 @@ class PlatformServices:
                 )
                 .order_by(notifications.c.sequence)
             ).all()
-        visible = []
+        readable = self._readable_tasks(context, verified_user_id,
+                                        {row.target_ref for row in rows if row.kind in TASK_NOTIFICATION_KINDS})
+        return [dict(row._mapping) for row in rows
+                if row.kind not in TASK_NOTIFICATION_KINDS or row.target_ref in readable]
+
+    def _readable_tasks(self, context: ExecutionContext, verified_user_id: str, task_ids: set[str]) -> set[str]:
+        """Task trong `task_ids` viewer đọc được theo đúng chuỗi kiểm của `_read_task` (không có → bỏ, không audit;
+        không phải requester/assignee → audit `task_not_member`; rồi `task.read` và `source.read`), một truy vấn cho
+        mọi task (Spec 059)."""
+        if not task_ids:
+            return set()
+        with self._engine.connect() as conn:
+            rows = conn.execute(self._with_assignee_kind(select(tasks).where(
+                tasks.c.org_id == context.org_id, tasks.c.task_id.in_(sorted(task_ids))))).all()
+        readable = set()
         for row in rows:
-            if row.kind in TASK_NOTIFICATION_KINDS:
-                try:
-                    self._read_task(context, verified_user_id, row.target_ref)
-                except (Denied, NotFound):
-                    continue
-            visible.append(dict(row._mapping))
-        return visible
+            if verified_user_id not in {row.requester_id, row.assignee_ref}:
+                self.audit_membership_denial(context, "task_not_member", resource_type="task", resource_id=row.task_id)
+                continue
+            if self._task_visible(context, verified_user_id, row):
+                readable.add(row.task_id)
+        return readable
 
     def mark_notification_read(self, verified_user_id: str, *, notification_id: str) -> dict[str, Any]:
         context = self.viewer(verified_user_id)

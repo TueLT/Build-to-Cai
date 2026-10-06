@@ -892,6 +892,8 @@ export interface AuthMeView {
   org_id: string;
   display_name: string;
   auth_method: AuthMethod;
+  /** Email Google đã liên kết với người này (Spec 057 §2), null nếu chưa có. */
+  google_email: string | null;
 }
 
 /** URL bắt đầu đăng nhập Google (server 302 sang accounts.google.com); `next` chỉ là đường dẫn nội bộ của web. */
@@ -913,6 +915,7 @@ export async function getAuthMe(signal?: AbortSignal): Promise<AuthMeView> {
     org_id: raw.org_id ?? raw.org ?? '',
     display_name: raw.display_name || principal,
     auth_method: raw.auth_method === 'google' ? 'google' : 'dev',
+    google_email: raw.google_email ?? null,
   };
 }
 

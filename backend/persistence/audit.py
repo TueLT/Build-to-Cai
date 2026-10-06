@@ -9,16 +9,16 @@ from governance.auth.decision import ApprovalRequirement
 from persistence.schema import audit_events, runs
 
 
-def append_audit(conn: Connection, *, org_id: str, actor_id: str, event: str,
-                 resource_type: str, resource_id: str, decision: str,
-                 run_id: str | None = None, agent_id: str | None = None,
-                 policy_version: str | None = None, reason_code: str | None = None,
-                 payload_digest: str | None = None, decision_id: str | None = None,
-                 call_id: str | None = None, connector: str | None = None,
-                 target_origin: str | None = None, duration_ms: int | None = None,
-                 subject_id: str | None = None) -> None:
-    """Caller truyền transaction của effect; lỗi ghi audit phải rollback cả effect."""
-    conn.execute(insert(audit_events).values(
+def audit_row(*, org_id: str, actor_id: str, event: str,
+              resource_type: str, resource_id: str, decision: str,
+              run_id: str | None = None, agent_id: str | None = None,
+              policy_version: str | None = None, reason_code: str | None = None,
+              payload_digest: str | None = None, decision_id: str | None = None,
+              call_id: str | None = None, connector: str | None = None,
+              target_origin: str | None = None, duration_ms: int | None = None,
+              subject_id: str | None = None) -> dict:
+    """Một dòng `audit_events` (event_id mới); dùng chung cho ghi đơn và ghi theo lô."""
+    return dict(
         event_id=f"audit_{uuid.uuid4().hex}", org_id=org_id, actor_id=actor_id,
         event=event, resource_type=resource_type, resource_id=resource_id,
         decision=decision, run_id=run_id, agent_id=agent_id,
@@ -26,7 +26,18 @@ def append_audit(conn: Connection, *, org_id: str, actor_id: str, event: str,
         payload_digest=payload_digest, decision_id=decision_id,
         call_id=call_id, connector=connector, target_origin=target_origin, duration_ms=duration_ms,
         subject_id=subject_id,
-    ))
+    )
+
+
+def append_audit(conn: Connection, **values) -> None:
+    """Caller truyền transaction của effect; lỗi ghi audit phải rollback cả effect."""
+    conn.execute(insert(audit_events).values(**audit_row(**values)))
+
+
+def append_audits(conn: Connection, rows: list[dict]) -> None:
+    """Nhiều dòng (đã dựng bằng `audit_row`) trong một lệnh insert nhiều dòng của transaction caller (Spec 059)."""
+    if rows:
+        conn.execute(insert(audit_events), rows)
 
 
 TOOL_CALL_EVENT = "tool_call"
@@ -77,20 +88,33 @@ class PgAuditSink:
             raise ValueError("Effect audit phải dùng cùng transaction với effect")
         self._record(self.database, context, action, resource, decision, payload_digest, "effect.intent")
 
+    @staticmethod
+    def denial_row(*, org_id: str, actor_id: str, event: str, resource_type: str, resource_id: str,
+                   reason_code: str, run_id: str | None = None, agent_id: str | None = None) -> dict:
+        """Dòng deny ngoài evaluator: chỉ ID + lý do, ID do client khai bị cắt độ dài."""
+        return audit_row(org_id=org_id, actor_id=actor_id[:MAX_AUDIT_REF_CHARS], event=event,
+                         resource_type=resource_type, resource_id=resource_id[:MAX_AUDIT_REF_CHARS],
+                         decision="deny", reason_code=reason_code, run_id=run_id, agent_id=agent_id)
+
     def record_denial(self, *, org_id: str, actor_id: str, event: str, resource_type: str, resource_id: str,
                       reason_code: str, run_id: str | None = None, agent_id: str | None = None) -> None:
         """Deny ngoài evaluator (membership của record, danh tính không resolve được).
 
         Chỉ ghi ID + lý do; không ghi nội dung record (ai sở hữu, payload) để audit không lộ thêm gì.
         """
-        values = dict(org_id=org_id, actor_id=actor_id[:MAX_AUDIT_REF_CHARS], event=event,
-                      resource_type=resource_type, resource_id=resource_id[:MAX_AUDIT_REF_CHARS],
-                      decision="deny", reason_code=reason_code, run_id=run_id, agent_id=agent_id)
+        self.record_rows([self.denial_row(org_id=org_id, actor_id=actor_id, event=event, resource_type=resource_type,
+                                          resource_id=resource_id, reason_code=reason_code, run_id=run_id,
+                                          agent_id=agent_id)])
+
+    def record_rows(self, rows: list[dict]) -> None:
+        """Ghi các dòng đã dựng trong một transaction (Spec 059: mọi decision của một lô kiểm quyền)."""
+        if not rows:
+            return
         if isinstance(self.database, Connection):
-            append_audit(self.database, **values)
+            append_audits(self.database, rows)
         else:
             with self.database.begin() as conn:
-                append_audit(conn, **values)
+                append_audits(conn, rows)
 
     def record_authorization(self, context, action, resource, decision, payload_digest=None):
         if isinstance(self.database, Connection):
@@ -100,17 +124,21 @@ class PgAuditSink:
                 self._record(conn, context, action, resource, decision, payload_digest, "authorization")
 
     @staticmethod
-    def _record(conn, context, action, resource, decision, payload_digest, kind):
+    def authorization_row(context, action, resource, decision, payload_digest=None, kind="authorization") -> dict:
         # Allow kèm approval rule vẫn là allow của policy; reason ghi rõ để audit phân biệt với
         # allow thường (caller không có luồng duyệt sẽ không thực hiện action).
         reason = ("approval_required" if decision.allowed and decision.approval is ApprovalRequirement.REQUIRED
                   else decision.reason_code.value)
-        append_audit(conn, org_id=context.org_id, actor_id=context.initiator_user_id,
+        return audit_row(org_id=context.org_id, actor_id=context.initiator_user_id,
             event=f"{kind}:{action}", resource_type=resource.resource_type.value,
             resource_id=resource.resource_id, decision=decision.authorization.value,
             run_id=context.run_id, agent_id=context.actor_agent_id,
             policy_version=decision.policy_version, reason_code=reason,
             payload_digest=payload_digest, decision_id=decision.decision_id)
+
+    @classmethod
+    def _record(cls, conn, context, action, resource, decision, payload_digest, kind):
+        append_audits(conn, [cls.authorization_row(context, action, resource, decision, payload_digest, kind)])
 
 
 class AuditedAuthorizer:

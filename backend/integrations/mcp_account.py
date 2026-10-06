@@ -10,7 +10,7 @@ Giao thức (cùng origin với `url` của mục, bearer `auth_ref` + header `X
 | Request | Kết quả |
 | --- | --- |
 | `GET /admin/oauth/status[?subject=]` | `{"status": "not_connected" \\| "connected" \\| "reauth_required", "email": str \\| null, "write_access"?: bool}` (Spec 023) |
-| `POST /admin/oauth/start` `{"return_hint": "<connector_id>", "subject"?: "<principal_id>"}` | `{"authorization_url": "..."}` (state dùng một lần, PKCE) |
+| `POST /admin/oauth/start` `{"return_hint": "<connector_id>", "subject"?: "<principal_id>", "expected_email"?: "<email>", "return_path"?: "/…"}` | `{"authorization_url": "..."}` (state dùng một lần, PKCE; `expected_email`/`return_path`: Spec 057 sửa 06/10/2026) |
 | `POST /admin/oauth/disconnect` `{"subject"?: "<principal_id>"}` | `{"revoked": bool, "had_account": bool}`: thu hồi với nhà cung cấp + xóa token |
 | `GET /admin/oauth/subjects` | `{"subjects": [{"subject", "status", "email", "write_access"?}]}` (Spec 032) |
 | `POST /admin/calendar/freebusy` `{"subjects", "time_min", "time_max", "timezone"}` | `{"subjects": [{"subject", "status": "ok" \\| "not_connected" \\| "error", "busy"?: [{"start", "end"}]}]}` (Spec 057, chỉ mục `user_oauth`) |
@@ -182,14 +182,25 @@ def linked_subjects(entry: DirectoryEntry, org_id: str, *, environment: str | No
 
 
 def start_link(entry: DirectoryEntry, org_id: str, *, return_hint: str, subject: str | None = None,
+               expected_email: str | None = None, return_path: str | None = None,
                environment: str | None = None,
                transport: httpx2.BaseTransport | None = None) -> str:
     """Authorization URL cho trình duyệt (admin cho org account, user cho account cá nhân — Spec 032). URL phải là
-    HTTPS hoặc cùng origin với server (luồng giả)."""
+    HTTPS hoặc cùng origin với server (luồng giả).
+
+    Spec 057 (sửa 06/10/2026), chỉ account cá nhân: `expected_email` = email Google đã liên kết của người dùng (server
+    thêm `login_hint` và từ chối tài khoản khác ở callback, `reason=account_mismatch`); `return_path` = đường dẫn tương
+    đối trình duyệt quay về thay cho trang Kết nối."""
     target = _target(entry, org_id, environment)
     body: dict[str, Any] = {"return_hint": return_hint}
     if subject is not None:
         body["subject"] = _check_subject(subject)
+    if expected_email is not None:
+        if subject is None:
+            raise McpCallError("invalid_argument", "expected_email chỉ dùng cho tài khoản cá nhân")
+        body["expected_email"] = expected_email
+    if return_path is not None:
+        body["return_path"] = return_path
     status, payload = _request(target, "POST", START_PATH, body=body, transport=transport)
     if status == 409 and _remote_code(payload) == "oauth_not_enabled":
         raise McpCallError("not_allowed", f"MCP server {target.origin} không chạy luồng OAuth")

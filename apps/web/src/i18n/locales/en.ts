@@ -901,6 +901,7 @@ export const en: Translations = {
       returnConnected: 'Account connected.',
       returnDenied: 'Not connected: access was denied on the sign-in screen.',
       returnError: 'Connecting the account failed ({{reason}}). Try again.',
+      returnMismatch: 'You chose a different Google account from the one you signed in with ({{email}}). Please choose the right account.',
       disconnectBody: 'Access for {{email}} will be revoked and removed from the connector server.',
       unlinked: 'Account disconnected.',
       unlinkFailed: 'Tools were removed but the account could not be revoked (connector server unreachable). Click Disconnect again once the server is back.',
@@ -918,6 +919,7 @@ export const en: Translations = {
       privateNote: 'This is your own personal account: the agent may only use it for tasks you request.',
       linkTitle: 'Connect your personal Google account for {{name}}',
       linkBody: 'Continue to the Google sign-in screen and grant access for your account. Afterwards you return to this page. Write tools (if the connector allows) still require human approval for each write.',
+      expectedAccount: 'On the Google screen, choose {{email}} (the Google account linked to you in cAI); any other account is refused.',
       disconnectTitle: 'Disconnect your personal account from {{name}}?',
       disconnectBody: 'Access for {{email}} will be revoked and removed from the connector server. The agent will no longer run personal tools with this account until you reconnect.',
       unlinked: 'Personal account disconnected.',
@@ -1932,5 +1934,11 @@ export const en: Translations = {
     googleNotLinked: 'This Google account has no access to cAI yet. Ask an administrator to add your email on the Members page.',
     googleFailed: 'Google sign-in did not complete. Please try again.',
     noMethod: 'No sign-in method is enabled in this environment. Contact an administrator.',
+    calendar: {
+      connected: 'Google Calendar connected.',
+      skipped: 'Google Calendar is not connected — agents cannot schedule meetings for you',
+      error: 'Could not connect Google Calendar ({{reason}}).',
+      connect: 'Connect',
+    },
   },
 };

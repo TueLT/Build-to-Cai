@@ -99,13 +99,19 @@ class AgentThreadServices:
     def list_for_conversation(self, verified_user_id: str, conversation_id: str) -> list[dict[str, Any]]:
         """Mọi trao đổi của hội thoại (mọi cấp, theo thứ tự giao việc); lồng nhau qua `parent_thread_id`."""
         context = self._services.viewer(verified_user_id)
-        self._services._read_conversation(context, verified_user_id, conversation_id)
-        with self._services.engine.connect() as conn:
-            return self._summaries(conn, context, conversation_id)
+        # Spec 059: một lô kiểm quyền cho cả request (conversation.read + source.read của kết quả).
+        with self._services.authorization_batch(context):
+            self._services._read_conversation(context, verified_user_id, conversation_id)
+            with self._services.engine.connect() as conn:
+                return self._summaries(conn, context, conversation_id)
 
     def get(self, verified_user_id: str, conversation_id: str, thread_id: str) -> dict[str, Any]:
         """Trao đổi + bản ghi theo thời gian; 404 khi trao đổi không thuộc hội thoại này."""
         context = self._services.viewer(verified_user_id)
+        with self._services.authorization_batch(context):  # Spec 059
+            return self._get(context, verified_user_id, conversation_id, thread_id)
+
+    def _get(self, context: Any, verified_user_id: str, conversation_id: str, thread_id: str) -> dict[str, Any]:
         self._services._read_conversation(context, verified_user_id, conversation_id)
         with self._services.engine.connect() as conn:
             summaries = self._summaries(conn, context, conversation_id)
