@@ -381,8 +381,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   void pinned.pinAt(id, index);
                 }
               }}
-              className={`mb-1 mt-1 flex flex-wrap items-start justify-center rounded-lg transition-colors ${
-                draggingAgentId || draggingPinnedId ? 'p-1.5 outline-dashed outline-2 -outline-offset-2 outline-[var(--border)]' : ''} ${
+              className={`mb-1 mt-1 rounded-lg p-1.5 transition-colors ${
+                draggingAgentId || draggingPinnedId ? 'outline-dashed outline-2 -outline-offset-2 outline-[var(--border)]' : ''} ${
                 dropActive ? 'bg-[var(--blue-soft)]/50 outline-[var(--blue)]' : ''} ${
                 draggingPinnedId && !dropActive ? 'outline-[var(--red)]' : ''}`}
             >
@@ -393,6 +393,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {t('nav.dropToPin')}
                 </p>
               )}
+              {/* Ít hơn 4 thẻ thì không xuống dòng: thẻ co lại cho vừa hàng (kể cả khi có khe chèn); từ 4 thẻ mới xuống hàng. */}
+              <div className={`flex items-start justify-center ${pinnedRows.length >= 4 ? 'flex-wrap' : 'flex-nowrap'}`}>
               {pinnedRows.map((row, position) => {
                 const open = openPinnedId === row.id;
                 const count = conversationsOf(row).length;
@@ -438,9 +440,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <span className="flex h-[42px] w-full items-end justify-center">
                           {row.color && <SidebarMascot color={row.color} size={big ? 'hero' : 'tile'} lifted={draggingPinnedId === row.id} />}
                         </span>
-                        <span className={`line-clamp-2 w-full text-center font-medium leading-tight text-[var(--foreground)] ${big ? 'text-sm' : 'text-xs'}`}>
-                          {row.name}
-                        </span>
+                        {/* Mã (A01…) một dòng nhỏ, tên bên dưới tối đa 2 dòng: tên dài không còn bị cắt như khi gộp chung. */}
+                        {(() => {
+                          const [, code, label] = /^([A-Z]\d+)\s+(.+)$/.exec(row.name) ?? [];
+                          return (
+                            <span className="flex w-full flex-col items-center gap-px">
+                              {code && <span className="text-[10px] font-semibold leading-none tracking-wide text-[var(--muted-foreground)]">{code}</span>}
+                              <span className={`line-clamp-2 w-full text-center font-medium leading-tight text-[var(--foreground)] ${big ? 'text-sm' : 'text-xs'}`}>
+                                {code ? label : row.name}
+                              </span>
+                            </span>
+                          );
+                        })()}
                       </button>
                       {count > 0 && (
                         <span className="pointer-events-none absolute right-1 top-1 rounded-full bg-[var(--secondary)] px-1 text-xs leading-4 text-[var(--muted-foreground)]">
@@ -465,6 +476,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div aria-hidden="true" className={`pin-gap ${settling ? 'is-settling' : ''}`}
                   style={{ width: insertIndex === pinnedRows.length && !(draggingPinnedId && pinnedRows[pinnedRows.length - 1]?.id === draggingPinnedId) ? PIN_TILE_WIDTH : 0 }} />
               )}
+              </div>
               {draggingPinnedId && (
                 <p className={`w-full px-2 pb-1 text-center text-xs ${dropActive ? 'text-[var(--muted-foreground)]' : 'text-[var(--red)]'}`}>
                   {dropActive ? t('nav.dragOutToUnpin') : t('nav.releaseToUnpin')}
