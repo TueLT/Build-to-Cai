@@ -1182,6 +1182,13 @@ export const vi = {
     expired: 'Hết hạn, chưa ai duyệt.',
     adminNote: 'Ghi chú của admin',
     changes: 'Nội dung thay đổi',
+    dismiss: 'Ẩn',
+    dismissHint: 'Ẩn yêu cầu này khỏi danh sách của bạn (admin vẫn thấy)',
+    restore: 'Bỏ ẩn',
+    showDismissed: 'Hiện {{count}} yêu cầu đã ẩn',
+    hideDismissed: 'Ẩn lại {{count}} yêu cầu đã ẩn',
+    allHidden: 'Không còn yêu cầu nào cần theo dõi.',
+    details: 'Xem chi tiết',
     empty: 'Bạn chưa gửi yêu cầu nào. Sửa một agent rồi bấm "Gửi yêu cầu duyệt"; yêu cầu và kết quả duyệt sẽ hiện ở đây.',
   },
   agentMemory: {

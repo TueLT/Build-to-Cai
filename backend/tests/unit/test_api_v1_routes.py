@@ -302,6 +302,8 @@ IMPLEMENTED = {
     ("delete", "/api/v1/admin/members/{member_id}"),
     ("get", "/api/v1/template-changes"),
     ("post", "/api/v1/template-changes"),
+    ("put", "/api/v1/template-changes/{proposal_id}/dismissal"),
+    ("delete", "/api/v1/template-changes/{proposal_id}/dismissal"),
     # Spec 009 phase E.
     ("get", "/api/v1/members"),
     ("get", "/api/v1/members/{member_id}"),

@@ -39,6 +39,7 @@ from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
 from persistence.schema import (
     decisions, execution_scopes, idempotency_keys, notifications, principals, proposals, runs,
+    template_change_dismissals,
 )
 from runtime_config import demo_features_allowed, positive_number
 from task_services.platform import Conflict, Denied, NotFound
@@ -461,6 +462,10 @@ class TemplateChangeServices:
             decided = {(row.proposal_id, row.revision): row for row in conn.execute(
                 select(decisions).where(decisions.c.org_id == org,
                                         decisions.c.proposal_id.in_([row.proposal_id for row in rows])))}
+            dismissed = set(conn.execute(
+                select(template_change_dismissals.c.proposal_id).where(
+                    template_change_dismissals.c.org_id == org, template_change_dismissals.c.principal_id == caller,
+                    template_change_dismissals.c.proposal_id.in_([row.proposal_id for row in rows]))).scalars())
         gates: dict[Gate, bool] = {}
         approvers_of: dict[Gate, list[dict[str, str]]] = {}
         items = []
@@ -494,10 +499,37 @@ class TemplateChangeServices:
                     "created_at": decision.created_at},
                 "result": _result(row.output, row.failure),
                 "can_decide": can_decide,
+                "dismissed": row.proposal_id in dismissed,
             })
             if len(items) >= LIST_LIMIT:
                 break
         return {"items": items, "can_propose": own_only or self.can_propose(caller)}
+
+    def set_dismissed(self, caller: str, proposal_id: str, dismissed: bool) -> None:
+        """Người gửi ẩn/bỏ ẩn yêu cầu đã xử lý khỏi danh sách của mình; idempotent. Yêu cầu đang mở (chờ duyệt, đang áp) không
+        ẩn được (409 `template_change_open`); yêu cầu của người khác như không tồn tại (404)."""
+        context = self.services.viewer(caller)
+        org = context.org_id
+        self.services.authorize(context, Action.TEMPLATE_PROPOSE, ResourceType.TEMPLATE, org,
+                                payload_digest=_digest({"operation": "template_change.dismiss"}))
+        with self.engine.begin() as conn:
+            row = conn.execute(
+                select(proposals.c.status, runs.c.status.label("run_status"), runs.c.output, runs.c.failure)
+                .select_from(proposals.join(runs, and_(runs.c.org_id == proposals.c.org_id,
+                                                       runs.c.run_id == proposals.c.run_id)))
+                .where(proposals.c.org_id == org, proposals.c.proposal_id == proposal_id,
+                       proposals.c.action == TEMPLATE_CHANGE_ACTION, runs.c.initiator_id == caller)
+                .order_by(proposals.c.created_seq.desc()).limit(1)).first()
+            if row is None:
+                raise NotFound(proposal_id)
+            if dismissed and _status(row.status, row.run_status, row.output, row.failure) in ("pending", "approved"):
+                raise ApiError(409, "template_change_open", "Yêu cầu đang xử lý, chưa ẩn được.")
+            key = {"org_id": org, "proposal_id": proposal_id, "principal_id": caller}
+            if dismissed:
+                conn.execute(pg_insert(template_change_dismissals).values(**key).on_conflict_do_nothing())
+            else:
+                conn.execute(template_change_dismissals.delete().where(
+                    *(template_change_dismissals.c[name] == value for name, value in key.items())))
 
     # --- Phiếu duyệt (route approval chung) ---
 

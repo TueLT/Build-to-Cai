@@ -157,6 +157,27 @@ def test_reject_closes_without_new_version(env):
         receipt["proposal_id"]) == 1
 
 
+def test_requester_can_dismiss_and_restore_a_finished_request(env):
+    client, services, _ = env
+    url = lambda proposal_id: f"{V1}/template-changes/{proposal_id}/dismissal"  # noqa: E731
+    receipt = submit_role_update(client, "Ẩn sau khi xử lý").json()
+    pid = receipt["proposal_id"]
+    # Đang chờ duyệt thì chưa ẩn được.
+    assert client.put(url(pid), headers=headers(DIRECTOR)).status_code == 409
+    assert decide(client, item(client, pid), "reject", comment="Giữ tên cũ").status_code == 202
+    apply(services)
+
+    # Người khác không ẩn được hộ (như không tồn tại); người gửi ẩn được, idempotent.
+    assert client.put(url(pid), headers=headers(ADMIN)).status_code in (403, 404)
+    assert client.put(url(pid), headers=headers(DIRECTOR)).status_code == 204
+    assert client.put(url(pid), headers=headers(DIRECTOR)).status_code == 204
+    # Cờ chỉ theo người gửi: admin vẫn thấy yêu cầu và không bị đánh dấu ẩn.
+    assert item(client, pid, DIRECTOR)["dismissed"] is True
+    assert item(client, pid)["dismissed"] is False
+    assert client.delete(url(pid), headers=headers(DIRECTOR)).status_code == 204
+    assert item(client, pid, DIRECTOR)["dismissed"] is False
+
+
 def test_template_changed_after_submit_fails_on_apply(env):
     client, services, _ = env
     receipt = submit_role_update(client, "Bản cũ").json()

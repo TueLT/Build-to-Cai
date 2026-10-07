@@ -1178,6 +1178,13 @@ export const en: Translations = {
     expired: 'Expired before anyone approved it.',
     adminNote: 'Admin note',
     changes: 'Changed fields',
+    dismiss: 'Hide',
+    dismissHint: 'Hide this request from your list (admins still see it)',
+    restore: 'Unhide',
+    showDismissed: 'Show {{count}} hidden requests',
+    hideDismissed: 'Hide the {{count}} hidden requests again',
+    allHidden: 'No requests left to follow.',
+    details: 'Show details',
     empty: 'You have not sent any requests yet. Edit an agent and click "Submit for approval"; requests and their review results show up here.',
   },
   agentMemory: {
