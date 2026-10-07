@@ -14,7 +14,7 @@ import { Spinner, WaitClock } from './InlineAgentThread';
 import { PlanProgress, runTreeKey, useRunPlan } from './PlanCard';
 import { inWindow, type ActivitySpan, type ActivityWindow } from './conversationTimeline';
 import {
-  activityPhrase, capitalize, doneSummary, formatMinutes, isPlainTally, lowerFirst, tallyActions,
+  activityPhrase, capitalize, doingPhrase, doneSummary, formatMinutes, isPlainTally, lowerFirst, tallyActions,
 } from './turnSummary';
 import { AgentAvatarBox } from './MessageRow';
 
@@ -209,7 +209,8 @@ export function ActivityBlock({
     // Đoạn đã kết thúc (đã hỏi người / có chỉ dẫn mới): lượt trò chuyện thì không có dòng.
     if (plain && !expanded) return null;
     tone = 'idle';
-    body = summary ? t('activity.workDetails') : join(t('activity.segmentEndedShort'), duration);
+    // Thời lượng chỉ ở tooltip, không trên dòng lượt (user bỏ 07/10).
+    body = summary ? t('activity.workDetails') : t('activity.segmentEndedShort');
     if (summary) title = join(summary, duration);
   } else if (humanWait) {
     tone = 'waiting';
@@ -220,7 +221,7 @@ export function ActivityBlock({
       : humanWait.wait_reason === 'access'
         ? (self ? t('activity.waitAccessShort') : t('activity.waitAccess', { name: agentName(humanWait.agent_ref), progress: '' }))
       : humanWait.wait_reason === 'paused' ? t('activity.paused', { progress: '' })
-      : t('activity.workingShort'), duration);
+      : t('activity.workingShort'));
   } else if (rootRun.status === 'queued') {
     tone = 'idle';
     body = t('activity.queuedShort');
@@ -228,12 +229,12 @@ export function ActivityBlock({
     // Mục B: lượt trò chuyện xong → chỉ còn tin của agent.
     if (plain && !expanded) return null;
     tone = 'answered';
-    body = summary ? t('activity.workDetails') : join(t('activity.answered'), duration);
+    body = summary ? t('activity.workDetails') : t('activity.answered');
     if (summary) title = join(summary, duration);
   } else if (rootRun.status === 'failed' || rootRun.status === 'cancelled') {
     tone = 'failed';
     body = join(capitalize(rootRun.status === 'failed' ? t('room.failed') : t('activity.cancelled', { progress: '' })),
-      lowerFirst(summary), duration);
+      lowerFirst(summary));
   } else {
     tone = 'working';
     working = true;
@@ -248,9 +249,10 @@ export function ActivityBlock({
     const step = planRun ? planStepLabel(plan, threads, deepestRunning(items, rootRun, runs)?.run_id, runs, t) : null;
     const doing = rootRun.status === 'waiting_children' && names
       ? (strip ? t('turn.waitingForShort', { names }) : t('turn.waitingFor', { names }))
-      : strip ? activityPhrase(running, t) : t('turn.doing', { activity: activityPhrase(running, t) });
+      // Dải "đang làm": "<agent> đang làm cho X · đọc dữ liệu" — không thêm "suy nghĩ" (user bỏ 07/10).
+      : strip ? doingPhrase(running, t) : t('turn.doing', { activity: activityPhrase(running, t) });
     body = providerWait ? join(step, notes.length ? humanize(notes[notes.length - 1].text ?? '').trim() : '')
-      : join(step, strip ? doing : capitalize(doing), duration);
+      : join(step, strip ? doing : capitalize(doing));
   }
 
   const lead = strip ? (
@@ -262,7 +264,7 @@ export function ActivityBlock({
           {strip.requesterName ? t('live.workingFor', { name: strip.requesterName }) : t('live.working')}
         </span>
       )}
-      <span aria-hidden="true">·</span>
+      {body && <span aria-hidden="true">·</span>}
     </>
   ) : null;
 

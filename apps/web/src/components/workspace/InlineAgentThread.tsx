@@ -1,26 +1,9 @@
-/**
- * Việc agent giao ở luồng chính (Spec 055 §3; phòng kiểu Slack — phản hồi vòng 2 của Project Lead, mục D/F).
- *
- * Mục D — giao việc là **một tin thường** của agent giao (không còn thẻ có viền), dưới nó là một hàng trả lời kiểu Slack:
- *
- *   [A1] A01 Quản lý đội xe · 07:30
- *        @A02 Tình trạng xe  Đánh giá tình trạng xe ca sáng KV01…   (brief luôn hiện đầy đủ)
- *        [A2] 10 bước · xong 07:33 · Xem luồng                       (xong)
- *        [A2] ◌ đang làm · đọc dữ liệu · Xem luồng                    (đang chạy — vòng quay chỉ khi agent đang làm)
- *        [A2] ◷ Đang chờ bạn trả lời · Xem luồng                      (chờ người — đồng hồ tĩnh)
- *        [A2] ✕ đã dừng · Xem luồng                                   (dừng / lỗi)
- *        ↳ 1 trao đổi tiếp · ✓ trả lời cuối 07:40
- *
- * Bản Slack tối giản (Project Lead đồng ý 05/10): không còn dòng sự kiện "Báo cáo xong" (mục F) ở luồng chính — trạng thái
- * của việc chỉ ở hàng trả lời.
- *
- * Bấm "Xem luồng" mở khung luồng bên phải (brief, các bước "⎿", điều hướng, kết quả của con).
- */
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Clock } from 'lucide';
 import type { AgentThreadSummary, RunView } from '../../api/client';
 import { useRunActivity } from '../../api/useRunActivity';
+import { Markdown } from '../common/Markdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { useHolderLabel } from './AgentThreads';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
@@ -31,7 +14,7 @@ import { formatDuration } from './runTree';
 import { ContinuesPreviousWork } from './ParentDialogue';
 import { AgentAvatarBox, formatClock } from './MessageRow';
 import { followUpState, type FollowUp } from './followUps';
-import { activityPhrase } from './turnSummary';
+import { doingPhrase } from './turnSummary';
 
 /** Run con đang chạy thật (không chờ người/provider): đọc dòng hoạt động để biết việc đang làm. */
 function isLive(thread: AgentThreadSummary, child: RunView | undefined): boolean {
@@ -80,7 +63,7 @@ export function TaskStatus({ thread, runs, viewer, variant = 'card' }: {
       ?? [...own].reverse().find((item) => item.status === 'running');
     // Việc đang làm bằng lời thường (không phải tên tool + args — mục E).
     const doing = child?.status === 'waiting_children' ? t('activity.childDelegating')
-      : running ? activityPhrase(running, t) : '';
+      : running ? doingPhrase(running, t) : '';
     icon = <Spinner />;
     body = variant === 'meta' ? join(t('room.working'), stepsLabel, doing) : join(t('room.running'), doing);
   } else if (thread.status === 'waiting_parent') {
@@ -174,10 +157,14 @@ export function DelegationMessage({ thread, text, runs, viewer, active = false, 
   return (
     <section aria-label={t('room.taskRegion', names)} data-testid="task-line" data-thread={thread.thread_id}
       className="msg-prose">
-      {/* Brief luôn hiện đầy đủ, không kẹp dòng / "Xem thêm" (user yêu cầu 06/10). */}
-      <p data-testid="task-head" className="whitespace-pre-wrap break-words text-[length:var(--chat-body)] leading-6 text-[var(--foreground)]">
-        <Mention refId={`agent:${thread.to_agent_ref}`} />{' '}{brief}
-      </p>
+      {/* Brief luôn hiện đầy đủ, không kẹp dòng / "Xem thêm" (user yêu cầu 06/10); markdown như câu trả lời (07/10) —
+          @agent đứng cùng dòng với câu đầu. */}
+      <div data-testid="task-head">
+        <Markdown className="text-[length:var(--chat-body)] leading-6 text-[var(--foreground)]"
+          leading={<><Mention refId={`agent:${thread.to_agent_ref}`} />{' '}</>}>
+          {brief}
+        </Markdown>
+      </div>
       <ContinuesPreviousWork thread={thread} />
       <button type="button" className="thread-reply" onClick={() => onOpen(thread)} aria-pressed={active}
         data-testid="task-reply" title={t('room.openThreadOf', names)}>

@@ -84,7 +84,6 @@ describe('i18n các màn chính', () => {
         <ConversationView {...conversationProps({ conversation: null })} />
       </WithDirectory>
     );
-    expect(screen.getByRole('heading', { name: 'No conversation yet' })).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Type your message')).toBeInTheDocument();
     expectNoVietnamese(container);
     expect(missing).not.toHaveBeenCalled();

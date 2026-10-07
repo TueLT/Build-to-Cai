@@ -90,7 +90,9 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
     await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));
     await settle();
     expect(window.location.pathname).toBe('/conversations/new');
-    expect(await screen.findByRole('heading', { name: 'Chưa có cuộc trò chuyện' })).toBeInTheDocument();
+    // Màn trống chỉ còn mascot (không chữ "Chưa có cuộc trò chuyện" — 07/10).
+    expect(await screen.findByRole('combobox')).toBeInTheDocument();
+    expect(screen.queryByText('Chưa có cuộc trò chuyện')).toBeNull();
     expect(screen.queryByText('Tin nhan cu cua hoi thoai A')).toBeNull();
     expect(await sendFirstMessage(stub)).toBe(ROOT);
   });

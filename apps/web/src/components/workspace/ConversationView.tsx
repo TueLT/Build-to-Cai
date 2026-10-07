@@ -387,6 +387,8 @@ function writeSeen(key: string, sequence: number): void {
 /** Một mục của luồng chính trước khi gom hàng: mục của dòng thời gian, tin đang gửi, chữ đang stream. */
 type StreamValue =
   | { kind: 'entry'; entry: TimelineEntry }
+  /** Dòng "đang làm" của lượt đang chạy, ngay sau mục mới nhất của request. */
+  | { kind: 'live'; turn: Extract<TimelineEntry, { kind: 'activity' }> }
   | { kind: 'outbox'; message: SentMessage }
   | { kind: 'draft'; runId: string; text: string };
 
@@ -574,25 +576,28 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     return true;
   }), [timeline, hiddenAcks]);
   /* Mục G: dòng lượt đã xong gắn vào tin cuối của agent gốc trong lượt (câu trả lời, câu hỏi, phiếu) — tin đó bị ẩn thì
-     dòng lượt đứng riêng. Dòng lượt đang chạy gắn ngay dưới tin mới nhất của người gửi trong request (user yêu cầu 06/10,
-     thay dải "đang làm" trên khung soạn); không có tin đó thì vẫn ở dải trên khung soạn. */
-  const { attachedTurns, liveUnder, liveTurns } = React.useMemo(() => {
+     dòng lượt đứng riêng. Dòng lượt đang chạy đi theo cuối lượt như Claude (user yêu cầu 07/10, thay "ngay dưới tin của
+     người gửi" của 06/10): đứng ngay sau mục mới nhất của request (tin người gửi, tin giao việc, câu tiến độ, thẻ kế
+     hoạch…), nên agent giao thêm việc thì dòng xuống theo; request chưa có mục nào thì vẫn ở dải trên khung soạn. */
+  const { attachedTurns, liveAfter, liveTurns } = React.useMemo(() => {
     const visible = new Set(entries.flatMap((entry) => (entry.kind === 'message' ? [entry.message.message_id] : [])));
     const attached = new Map<string, Extract<TimelineEntry, { kind: 'activity' }>>();
-    const under = new Map<string, Extract<TimelineEntry, { kind: 'activity' }>[]>();
+    const after = new Map<string, Extract<TimelineEntry, { kind: 'activity' }>[]>();
     const live: Extract<TimelineEntry, { kind: 'activity' }>[] = [];
-    const requesterMessage = new Map<string, string>();
+    const lastOfRequest = new Map<string, string>();
     for (const entry of entries) {
-      if (entry.kind === 'message' && entry.request && entry.message.author_ref === entry.request.requester_id) {
-        requesterMessage.set(entry.request.request_id, entry.message.message_id);
+      if ((entry.kind === 'message' || entry.kind === 'task' || entry.kind === 'plan') && entry.request) {
+        lastOfRequest.set(entry.request.request_id, entry.key);
       }
+    }
+    for (const entry of entries) {
       if (entry.kind !== 'activity') continue;
-      const anchor = entry.live ? requesterMessage.get(entry.request.request_id) : undefined;
-      if (anchor) under.set(anchor, [...(under.get(anchor) ?? []), entry]);
+      const anchor = entry.live ? lastOfRequest.get(entry.request.request_id) : undefined;
+      if (anchor) after.set(anchor, [...(after.get(anchor) ?? []), entry]);
       else if (entry.live) live.push(entry);
       else if (entry.attachTo && visible.has(entry.attachTo)) attached.set(entry.attachTo, entry);
     }
-    return { attachedTurns: attached, liveUnder: under, liveTurns: live };
+    return { attachedTurns: attached, liveAfter: after, liveTurns: live };
   }, [entries]);
   // Spec 055 §7: mốc "Đã tóm tắt N lượt trước" sau tin cuối đã được tóm.
   const summaries = useConversationSummaries(conversation?.conversation_id ?? null, currentPersona.id, history, requests);
@@ -776,8 +781,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     && (!isAgentDialogue(message) || message.kind === 'delegation')).length;
   // Chữ đang stream (Spec 021): mỗi đoạn mới chỉ cuộn tức thì, không smooth, để không chồng animation cuộn.
   const draftLength = answerDrafts.reduce((total, draft) => total + draft.text.length, 0);
+  /* Đang bám đáy thì tin mới kéo theo tức thì: cuộn smooth đuổi theo nội dung đang cao lên (ResizeObserver bên dưới cuộn
+     'auto' giữa chừng) làm màn hình khựng/nhảy (07/10). Smooth chỉ còn khi người dùng chủ động (gửi tin, "↓ N tin mới"). */
   useEffect(() => {
-    if (stickToBottom.current) scrollToBottom('smooth');
+    if (stickToBottom.current) scrollToBottom('auto');
   }, [history.length, outbox.length, scrollToBottom]);
   useEffect(() => {
     if (draftLength && stickToBottom.current) scrollToBottom('auto');
@@ -1188,6 +1195,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
    * đã xếp); đầu hàng là giờ của tin đầu hàng. Dòng lượt đang chạy ở dải trên khung soạn, dòng lượt đã xong gắn vào tin. */
   const streamItems: RowItem<StreamValue>[] = [];
   for (const entry of entries) {
+    pushEntry(entry);
+    for (const turn of liveAfter.get(entry.key) ?? []) {
+      // Dòng hệ thống (không đầu hàng) ngay sau mục mới nhất của lượt.
+      streamItems.push({ key: `live-${turn.key}`, author: null, time: entry.time, value: { kind: 'live', turn } });
+    }
+  }
+  function pushEntry(entry: TimelineEntry) {
     const value: StreamValue = { kind: 'entry', entry };
     if (entry.kind === 'message') {
       streamItems.push({ key: entry.key, author: entry.message.author_ref, time: entry.message.created_at,
@@ -1196,10 +1210,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       streamItems.push({ key: entry.key, author: entry.run.agent_ref, time: entry.time, sequence: entry.message?.sequence,
         value });
     } else if (entry.kind === 'activity') {
-      if (entry.live || (entry.attachTo && attachedTurns.get(entry.attachTo) === entry)) continue;
+      if (entry.live || (entry.attachTo && attachedTurns.get(entry.attachTo) === entry)) return;
       /* Bản Slack tối giản (Project Lead đồng ý 05/10): dòng lượt đứng riêng của đoạn đã qua ("⎿ Đã giao N việc…") lặp
          lại tin giao việc và hàng "N trả lời" — bỏ; các bước vẫn xem được ở bảng tiến độ và khung luồng. */
-      if (!entry.current) continue;
+      if (!entry.current) return;
       streamItems.push({ key: entry.key, author: entry.run.agent_ref, time: entry.time, value });
     } else if (entry.kind === 'task') {
       streamItems.push({ key: entry.key, author: entry.thread.from_agent_ref, time: entry.time,
@@ -1239,6 +1253,16 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         </MessageRow>
       );
     }
+    if (value.kind === 'live') {
+      const { turn } = value;
+      return (
+        <MessageRow key={item.key} as="div" author={null} head={false}>
+          <div id={`turn-${turn.key}`} data-testid="live-turn-inline">
+            {renderActivity(turn.run, turn.key, turn.window, true, turn.notes, turn.span, null, { strip: true })}
+          </div>
+        </MessageRow>
+      );
+    }
     if (value.kind === 'draft') {
       return (
         <MessageRow key={item.key} author={author} agent={agent} head={head} busy
@@ -1268,11 +1292,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             </div>
           )}
           {parts.body}
-          {liveUnder.get(entry.message.message_id)?.map((live) => (
-            <div key={live.key} id={`turn-${live.key}`} data-testid="live-under-message" className="mt-1">
-              {renderActivity(live.run, live.key, live.window, true, live.notes, live.span, null, { strip: true })}
-            </div>
-          ))}
         </MessageRow>
       );
     } else if (entry.kind === 'plan') {
@@ -1337,8 +1356,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         status: <TaskStatus thread={thread} runs={runs} viewer={currentPersona.id} />,
         onOpen: () => openTask(thread.thread_id) })),
   ];
-  /* Mục G: dải "đang làm" trên khung soạn (như "đang gõ…" của Slack) — chỉ cho lượt đang chạy không gắn được dưới tin
-     của người gửi (xem `liveUnder`): request vừa gửi chưa có tin, lượt nhắn tiếp trong luồng. Mỗi lượt một dòng ("A01
+  /* Mục G: dải "đang làm" trên khung soạn (như "đang gõ…" của Slack) — chỉ cho lượt đang chạy chưa có chỗ trong luồng
+     (xem `liveAfter`): request vừa gửi chưa có tin, lượt nhắn tiếp trong luồng. Mỗi lượt một dòng ("A01
      đang làm cho QX · chờ A02 · 2 phút"), tối đa 3 dòng + "và N việc khác"; bấm dòng mở các bước của lượt (hoặc luồng
      của lượt nhắn tiếp). Lượt xong thì dòng lượt về đúng chỗ trên câu trả lời. */
   const [stripAll, setStripAll] = useState(false);
@@ -1465,13 +1484,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       {/* Lớp phủ bảng tiến độ (bố cục hẹp) nằm trong vùng tin nhắn, không bao giờ che khung soạn tin. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={scrollRef} onScroll={handleScroll} className={`flex-1 overflow-y-auto bg-[var(--background)] ${isEmpty ? 'px-5 pb-5 pt-6 md:px-8' : 'py-3'}`}>
-        {/* Màn trống: lời chào nằm sát trên khung soạn; khung soạn và gợi ý ở giữa màn hình (xem vùng gợi ý bên dưới). */}
+        {/* Màn trống: mascot nằm sát trên khung soạn (không còn chữ "Chưa có cuộc trò chuyện" — user bỏ 07/10); khung soạn
+            và gợi ý ở giữa màn hình (xem vùng gợi ý bên dưới). */}
         {isEmpty && (
           <div className="flex min-h-full flex-col items-center justify-end text-center">
-            <div className="flex items-center gap-2.5">
-              <CaiMascot color={targetMascotColor} anim="wave" scale={3} className="flex-none" />
-              <h3 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">{t('conversation.emptyTitle')}</h3>
-            </div>
+            <CaiMascot color={targetMascotColor} anim="wave" scale={3} className="flex-none" />
           </div>
         )}
 

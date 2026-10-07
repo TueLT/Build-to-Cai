@@ -27,6 +27,18 @@ export type AnswerDrafts = Record<string, AnswerDraft>;
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
+/** Khung hình kế tiếp; không có `requestAnimationFrame` (môi trường không vẽ) thì sau ~16ms. */
+function nextFrame(callback: () => void): number {
+  return typeof requestAnimationFrame === 'function'
+    ? requestAnimationFrame(() => callback())
+    : window.setTimeout(callback, 16);
+}
+
+function cancelNextFrame(id: number): void {
+  if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id);
+  else window.clearTimeout(id);
+}
+
 /** Áp một delta; `snapshot` là history/run đang hiển thị lúc stream bắt đầu. */
 export function applyAnswerDelta(
   drafts: AnswerDrafts,
@@ -102,18 +114,44 @@ export function useAnswerDrafts(
   const snapshot = useRef({ history, runs });
   snapshot.current = { history, runs };
 
-  const onEvent = useCallback((event: AnswerDeltaEvent) => {
-    if (event.kind === 'reset') { setDrafts({}); return; }
-    if (!conversationId || event.delta.conversation_id !== conversationId) return;
+  /* Delta tới dồn dập (mỗi vài token một sự kiện SSE); mỗi lần cập nhật state là cả luồng chat render lại. Gom các delta
+     tới trong cùng một khung hình rồi áp một lần (lag khi agent đang viết, 07/10). */
+  const pending = useRef<AnswerDelta[]>([]);
+  const frame = useRef<number | null>(null);
+  const scheduled = useRef(false);
+  const flush = useCallback(() => {
+    scheduled.current = false;
+    frame.current = null;
+    const batch = pending.current;
+    pending.current = [];
+    if (!batch.length) return;
     const at = Date.now();
     setNow(at);
-    setDrafts(current => applyAnswerDelta(current, event.delta, snapshot.current, at));
-  }, [conversationId]);
+    setDrafts(current => batch.reduce((drafts, delta) => applyAnswerDelta(drafts, delta, snapshot.current, at), current));
+  }, []);
+  const cancelFrame = useCallback(() => {
+    if (frame.current !== null) cancelNextFrame(frame.current);
+    frame.current = null;
+    scheduled.current = false;
+    pending.current = [];
+  }, []);
+
+  const onEvent = useCallback((event: AnswerDeltaEvent) => {
+    if (event.kind === 'reset') { cancelFrame(); setDrafts({}); return; }
+    if (!conversationId || event.delta.conversation_id !== conversationId) return;
+    pending.current.push(event.delta);
+    if (scheduled.current) return;
+    scheduled.current = true;
+    const id = nextFrame(flush);
+    // Khung hình có thể chạy ngay (đồng bộ) — khi đó không còn gì để hủy.
+    if (scheduled.current) frame.current = id;
+  }, [conversationId, flush, cancelFrame]);
 
   useEffect(() => {
     setDrafts({});
-    return subscribeAnswerDeltas(onEvent);
-  }, [subscribeAnswerDeltas, onEvent]);
+    const unsubscribe = subscribeAnswerDeltas(onEvent);
+    return () => { unsubscribe(); cancelFrame(); };
+  }, [subscribeAnswerDeltas, onEvent, cancelFrame]);
 
   // Phần tạm đã kết thúc tự hết hạn: hẹn một lần render lại đúng lúc quá hạn.
   const pendingExpiry = Object.values(drafts).map(draft => draft.doneAt).filter((at): at is number => at !== null);

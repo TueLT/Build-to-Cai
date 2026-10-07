@@ -1549,7 +1549,6 @@ export const vi = {
     sendingStatus: 'Đang gửi...',
     log: 'Nội dung cuộc trò chuyện',
     outgoing: 'Tin nhắn đang gửi',
-    emptyTitle: 'Chưa có cuộc trò chuyện',
     targetAgent: 'Agent đích',
     chooseAgent: 'Chọn agent…',
     pinned: {
@@ -2102,12 +2101,7 @@ export const vi = {
     applied: 'Đã áp dụng',
     queued: 'Chờ · bắt đầu sau việc hiện tại',
     mentionList: 'Nhắc agent',
-    mentionHelp: 'Nhắc một agent để giao thẳng việc mới',
     mentionEmpty: 'Không có ai khớp “{{query}}”',
-    // Phản hồi #15: menu "@" chia nhóm agent / người.
-    mentionHelpRoom: 'Nhắc agent để giao việc, nhắc người để báo cho họ',
-    mentionAgents: 'Agent',
-    mentionPeople: 'Người',
     mentionLead: 'chính',
   },
   // Spec 057 §5: thẻ duyệt sự kiện Google Calendar cá nhân.
