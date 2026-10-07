@@ -1007,6 +1007,12 @@ sau ngày cuối có dữ liệu quan sát; dự báo/kế hoạch các ngày sa
   Không có relation mới trong DB (không cần `fleet:db:setup` lại); mô tả tham số `view` trong inputSchema giữ nguyên
   (digest manifest đã pin không đổi, không cần seed lại Template) — view ảo nêu ở mô tả tool, `describe` và từ điển dữ
   liệu. Mốc chỉ có ngày = hết ngày đó; mốc sau sim_now tính tại sim_now; `filters` áp lên trạng thái tại mốc.
+- Tool chỉ số (Spec 028, bổ sung 07/10/2026, Draft): `chi_so_san_sang_xe`, `xe_chua_san_sang` (miền `tinh_trang_xe`),
+  `chi_so_tram_sac` (`ha_tang_sac`), `chi_so_dap_ung_nhu_cau` (`nhu_cau_khu_vuc`) — JSON nhỏ vào context (không file), cùng
+  role miền, cùng transaction chỉ đọc và quy tắc mốc (`resolve_moment`, trạng thái tại mốc dùng chung truy vấn của
+  `vehicle_status_asof`), khai `data_version` như export. Định nghĩa trùng skill `chi-so-*`; tham số phạm vi `diem_id`
+  (danh sách mã) và `nhom_diem` (JSON nhóm → điểm, ví dụ khu vực); lỗi tham số `invalid_argument`. Chi tiết ở docstring
+  từng hàm trong server.
 - Server khởi động được khi chưa có DB (validate/seed Template chỉ cần `tools/list`); tool trả `database_unavailable`.
 
 ### Template, quan sát, test
