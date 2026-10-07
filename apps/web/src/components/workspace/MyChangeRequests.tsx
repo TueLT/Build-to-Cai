@@ -64,7 +64,11 @@ export function MyChangeRequests({ devUser, reloadKey }: { devUser: string; relo
   }, [open, reload]);
 
   if (list.error) return <ApiErrorBanner error={list.error} onRetry={list.reload} />;
-  if (!mine.length) return null;
+  if (!list.data) return null;
+  // Spec 058 §12: tab hiện cho mọi người có `template.propose`; chưa gửi lần nào thì nói cách gửi thay vì để trống.
+  if (!mine.length) {
+    return <section aria-label={t('myRequests.title')}><p className="text-xs text-[var(--muted-foreground)]">{t('myRequests.empty')}</p></section>;
+  }
   return (
     <section className="space-y-2" aria-label={t('myRequests.title')}>
       <ul className="space-y-2">
@@ -90,7 +94,7 @@ export function MyChangeRequests({ devUser, reloadKey }: { devUser: string; relo
                 </p>
               )}
               {(change.changes ?? []).length > 0 && (
-                <details><summary className="cursor-pointer">{t('myRequests.changes')}</summary><ChangesTable change={change} /></details>
+                <details><summary className="cursor-pointer">{t('myRequests.changes')}</summary><ChangesTable rows={change.changes ?? []} /></details>
               )}
             </li>
           );

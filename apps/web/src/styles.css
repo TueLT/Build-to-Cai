@@ -671,6 +671,11 @@ a:focus-visible,
   background: transparent;
 }
 .btn.ghost:hover { background: var(--secondary); }
+/* Nút bị khóa phải nhìn ra là khóa (trước đây trông y như nút bấm được). */
+.btn:disabled,
+.btn:disabled:hover { opacity: .45; cursor: not-allowed; }
+.btn:not(.primary):disabled:hover { background: var(--background); }
+.btn.ghost:disabled:hover { background: transparent; }
 
 .icon-button {
   display: inline-flex;

@@ -1,12 +1,13 @@
 import { compareAgentNames } from '../../lib/agentOrder';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Search } from 'lucide';
+import { CircleCheck, Plus, Search, X } from 'lucide';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiError, createTemplateChange, getAgentConfiguration, getAgentCreationOptions, listAgents, listTemplateChanges, saveAgentConfiguration, setAgentStatus,
   type AgentConfigurationView, type AgentCreationOptions, type AgentSummary, type TemplateChangeList, type TemplateChangeView,
   type CreateConfigurationRevisionCommand } from '../../api/client';
 import { MyChangeRequests, sentNotice } from './MyChangeRequests';
+import { ChangesTable, type FieldChange } from './TemplateChangesTab';
 import { AgentCreateForm } from './AgentCreateForm';
 import { AgentMemoryPanel } from './AgentMemoryPanel';
 import { agentCommand } from './agentCommand';
@@ -29,9 +30,8 @@ function ConfigurationError({ error, onRetry, saving = false }: { error: ApiErro
   return <ApiErrorBanner error={error} onRetry={onRetry} />;
 }
 
-export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved }: {
+export function AgentsView({ devUser, initialAgentId = null, onSaved }: {
   devUser: string;
-  onTryAgent: (id: string) => void;
   /** Agent được chọn sẵn (mở từ Inspector). */
   initialAgentId?: string | null;
   /** Sau khi lưu: cho phần còn lại của workspace đọc lại tên/danh sách agent. */
@@ -53,15 +53,16 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
   );
   // Tăng mỗi lần gửi yêu cầu để số và danh sách "Yêu cầu của tôi" đọc lại ngay.
   const [requestsVersion, setRequestsVersion] = useState(0);
-  // Spec 058 §12: tab "Yêu cầu của tôi" chỉ hiện khi caller có `template.propose` (GET /template-changes báo `can_propose`)
-  // và đã có yêu cầu nào; `mine` là số trên tab (panel tự đọc lại danh sách đầy đủ khi mở).
+  // Spec 058 §12: tab "Yêu cầu của tôi" hiện khi caller có `template.propose` (GET /template-changes báo `can_propose`),
+  // kể cả khi chưa gửi yêu cầu nào; `mine` là số trên tab (panel tự đọc lại danh sách đầy đủ khi mở).
   const proposals = useApiResource<{ canRequest: boolean; mine: number }>(
     (signal) => listTemplateChanges({ devUser, signal })
       .then(list => ({ canRequest: list.can_propose, mine: list.items.filter(change => change.requester_id === devUser).length }))
       .catch(() => ({ canRequest: false, mine: 0 })),
     [devUser, requestsVersion], undefined, `template-changes:can-propose:${devUser}`
   );
-  const myRequestCount = proposals.data?.canRequest ? proposals.data.mine : 0;
+  const canRequest = Boolean(proposals.data?.canRequest);
+  const myRequestCount = canRequest ? proposals.data?.mine ?? 0 : 0;
   const agents = listing.data ?? [];
   const { error, loading } = listing;
   const creationOptions = creation.data;
@@ -90,8 +91,8 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
   const showList = !error && !creating && agents.length > 0;
   const createButton = creationOptions && !creating && <button type="button" className={`btn primary ${showList ? 'small' : ''}`}
     onClick={() => { setCreating(true); setListNotice(''); }}><MorphIcon icon={Plus} size={14} />{t('agents.create')}</button>;
-  // Hai tab Agent / Yêu cầu của tôi; đang tạo agent hoặc chưa có yêu cầu nào thì không có tab, chỉ còn phần Agent.
-  const showTabs = myRequestCount > 0 && !creating;
+  // Hai tab Agent / Yêu cầu của tôi; không được gửi yêu cầu hoặc đang tạo agent thì không có tab, chỉ còn phần Agent.
+  const showTabs = canRequest && !creating;
   const activeTab = showTabs ? tab : 'agents';
   const query = search.trim().toLowerCase();
   const visibleAgents = agents.filter(a => `${a.name} ${a.role}`.toLowerCase().includes(query));
@@ -143,8 +144,9 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
           </nav> : <p className="px-1 text-xs text-[var(--muted-foreground)]">{t('agents.noMatch')}</p>}
         </aside>
         {selected && <AgentEditor key={`${devUser}:${selected}`} agentId={selected} devUser={devUser}
-          agents={agents} onDirtyChange={setDirty} onSaved={() => { reloadAll(); onSaved?.(); }} onTryAgent={onTryAgent}
-          requestsVersion={requestsVersion} onRequested={() => setRequestsVersion(v => v + 1)} />}
+          agents={agents} onDirtyChange={setDirty} onSaved={() => { reloadAll(); onSaved?.(); }}
+          requestsVersion={requestsVersion} onRequested={() => setRequestsVersion(v => v + 1)}
+          onShowRequests={showTabs ? () => setTab('requests') : undefined} />}
       </div>}
     </TabPanel>
     <Modal isOpen={pendingAgentId !== null} onClose={() => setPendingAgentId(null)} size="sm"
@@ -165,12 +167,29 @@ function waitingText(t: (key: string, options?: Record<string, unknown>) => stri
     : names ? t('agents.requestWaitingFor', { names }) : t('agents.requestWaiting');
 }
 
-function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyChange, onRequested, requestsVersion }: {
-  agentId: string; devUser: string; agents: AgentSummary[]; onDirtyChange: (dirty: boolean) => void; onSaved: () => void; onTryAgent: (id: string) => void;
+/** Trường cấu hình agent đã đổi trong form (cùng dạng `changes` của API, Spec 058 §11) để người gửi xem lại trước khi gửi.
+ * Tool/skill/agent được giao việc hiện theo tên; `budget` trải thành từng trần như phía API. */
+function draftChanges(before: CreateConfigurationRevisionCommand, after: CreateConfigurationRevisionCommand,
+  nameOf: Record<string, Map<string, string>>): FieldChange[] {
+  const flat = (command: CreateConfigurationRevisionCommand): Record<string, unknown> => {
+    const { expected_version: _version, budget, ...rest } = command;
+    return { ...rest, 'budget.max_model_steps': budget?.max_model_steps ?? null, 'budget.max_tokens': budget?.max_tokens ?? null };
+  };
+  const a = flat(before); const b = flat(after);
+  const named = (field: string, value: unknown) => Array.isArray(value) && nameOf[field]
+    ? value.map(id => nameOf[field].get(String(id)) ?? String(id)) : value;
+  return Object.keys(b).filter(field => JSON.stringify(a[field] ?? null) !== JSON.stringify(b[field] ?? null))
+    .map(field => ({ field, before: named(field, a[field]), after: named(field, b[field]) }));
+}
+
+function AgentEditor({ agentId, devUser, agents, onSaved, onDirtyChange, onRequested, requestsVersion, onShowRequests }: {
+  agentId: string; devUser: string; agents: AgentSummary[]; onDirtyChange: (dirty: boolean) => void; onSaved: () => void;
   /** Đã gửi một yêu cầu duyệt (thay cho lưu trực tiếp): danh sách "Yêu cầu của tôi" đọc lại. */
   onRequested: () => void;
   /** Tăng mỗi lần gửi yêu cầu: đọc lại danh sách để biết agent này còn yêu cầu đang chờ không. */
   requestsVersion: number;
+  /** Mở tab "Yêu cầu của tôi" (không có khi trang không hiện tab đó). */
+  onShowRequests?: () => void;
 }) {
   const { t } = useTranslation();
   // Cùng key với hồ sơ agent ở Inspector: quay lại trang hay đổi qua lại agent thì form hiện ngay từ bản đệm.
@@ -186,8 +205,17 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
   const [syncing, setSyncing] = useState(false);
   const locked = busy || syncing;
   const [notice, setNotice] = useState('');
-  // Lý do gửi kèm yêu cầu duyệt (chỉ dùng khi người sửa không lưu trực tiếp được).
+  // Spec 058: người không lưu trực tiếp được thì bấm gửi (hoặc tắt/bật) mở hộp xác nhận: xem lại thay đổi, ghi lý do (bắt buộc).
+  const [confirming, setConfirming] = useState<'configure' | 'status' | null>(null);
   const [reason, setReason] = useState('');
+  // Câu xác nhận đã gửi ở đầu form: giữ tới khi người dùng đóng hoặc gửi yêu cầu khác (form đã quay về cấu hình hiện hành).
+  const [sent, setSent] = useState('');
+  // "Quay lại sửa" rồi mở lại đúng loại yêu cầu thì giữ lý do đã gõ; đổi sang loại khác (sửa ↔ tắt/bật) thì bắt đầu trống.
+  const reasonFor = useRef<'configure' | 'status' | null>(null);
+  const openConfirm = (kind: 'configure' | 'status') => {
+    if (reasonFor.current !== kind) setReason('');
+    reasonFor.current = kind; setError(null); setConfirming(kind);
+  };
   const appliedRef = useRef(config.data ? JSON.stringify(config.data) : null);
   const live = useRef(true); const submitting = useRef(false);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -242,13 +270,6 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
     if (!view || view.template_version == null || submitting.current) return;
     submitting.current = true; setBusy(true); setError(null); setNotice('');
     try {
-      if (propose) {
-        const receipt = await createTemplateChange({ operation: 'agent.set_status', target: agentId,
-          body: { expected_template_version: view.template_version, disabled: !view.disabled } }, { devUser });
-        if (live.current) setNotice(sentNotice(t, receipt));
-        onRequested();
-        return;
-      }
       const result = await setAgentStatus(agentId, { expected_template_version: view.template_version,
         disabled: !view.disabled }, { devUser });
       if (!live.current) return;
@@ -258,18 +279,30 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
     } catch (cause) { if (live.current) setError(asError(cause)); }
     finally { submitting.current = false; if (live.current) setBusy(false); }
   }
+  /** Gửi yêu cầu đã xem lại trong hộp xác nhận (Spec 058): sửa cấu hình hoặc tắt/bật agent, kèm lý do. */
+  async function sendRequest() {
+    if (!draft || !view || !confirming || !reason.trim() || submitting.current) return;
+    if (confirming === 'status' && view.template_version == null) return;
+    submitting.current = true; setBusy(true); setError(null); setNotice(''); setSent('');
+    try {
+      const receipt = confirming === 'status'
+        ? await createTemplateChange({ operation: 'agent.set_status', target: agentId, summary: reason.trim(),
+          body: { expected_template_version: view.template_version, disabled: !view.disabled } }, { devUser })
+        : await createTemplateChange({ operation: 'agent.configure', target: agentId, summary: reason.trim(), body: draft }, { devUser });
+      onRequested();
+      if (!live.current) return;
+      // Thay đổi chỉ có hiệu lực khi admin duyệt: form về cấu hình hiện hành.
+      if (confirming === 'configure') setDraft(agentCommand(view));
+      const text = sentNotice(t, receipt);
+      setConfirming(null); setReason(''); setNotice(text); setSent(text);
+    } catch (cause) { if (live.current) setError(asError(cause)); }
+    finally { submitting.current = false; if (live.current) setBusy(false); }
+  }
   async function save(e: React.FormEvent) {
     e.preventDefault(); if (!draft || !view || submitting.current) return;
+    if (propose) { openConfirm('configure'); return; }
     submitting.current = true; setBusy(true); setError(null); setNotice('');
     try {
-      if (propose) {
-        const receipt = await createTemplateChange({ operation: 'agent.configure', target: agentId, summary: reason.trim(), body: draft }, { devUser });
-        onRequested();
-        if (!live.current) return;
-        // Thay đổi chỉ có hiệu lực khi admin duyệt: form về cấu hình hiện hành.
-        setDraft(agentCommand(view)); setReason(''); setNotice(sentNotice(t, receipt));
-        return;
-      }
       const result = await saveAgentConfiguration(agentId, draft, { devUser });
       if (!live.current) return;
       const next = { ...view, ...result, applied_revision: result.revision, pending_revision: null };
@@ -290,11 +323,32 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
   const skillOptions = view ? (view.skill_options?.length
     ? view.skill_options.map(skill => ({ id: skill.skill_id, name: skill.name, description: skill.description }))
     : view.skill_catalog.map(id => ({ id, name: id }))) : [];
+  const changes = confirming === 'configure' && draft && view ? draftChanges(agentCommand(view), draft, {
+    tool_ids: new Map(toolOptions.map(option => [option.id, option.name])),
+    skill_ids: new Map(skillOptions.map(option => [option.id, option.name])),
+    delegate_agent_ids: new Map(agents.map(agent => [agent.agent_id, agent.name])),
+  }) : [];
+  const statusLabel = (disabled: boolean) => disabled ? t('agents.statusDisabled') : t('agents.statusEnabled');
+  // Nút gửi bị khóa thì nói vì sao (tooltip). Chưa sửa gì thì không cần nói: nút khóa là đủ rõ.
+  const submitDisabled = !draft || locked || readOnly || Boolean(openRequest) || !dirty || !draft.instructions.trim() || !draft.name.trim();
+  const submitHint = !propose || !submitDisabled || !draft ? undefined : openRequest ? waitingText(t, openRequest)
+    : !dirty ? undefined : (!draft.instructions.trim() || !draft.name.trim()) ? t('agents.requiredMissing') : undefined;
+  // Trạng thái ở thanh dưới; người gửi yêu cầu chưa sửa gì thì không hiện gì (null).
+  const barStatus = notice ? <span className="font-medium text-[var(--foreground)]">{notice}</span>
+    : openRequest ? <span className="font-medium text-[var(--foreground)]">{waitingText(t, openRequest)}</span>
+    : readOnly ? t('agents.readOnly')
+    : propose ? (dirty ? t('agents.unsent') : null)
+    : (dirty ? t('agents.unsaved') : t('agents.upToDate'));
   // Cột sửa tối đa 768px để dòng chữ trong ô nhập và thông báo không kéo quá dài trên màn rộng.
   return <div className="min-w-0 max-w-3xl space-y-3">
     {config.loading && !view && <ApiLoading label={t('agents.loadingConfig')} />}
-    {error && <ConfigurationError error={error} saving={actionError !== null} onRetry={() => { setError(null); config.reload(); }} />}
-    {notice && <p role="status" className="text-xs">{notice}</p>}
+    {error && !confirming && <ConfigurationError error={error} saving={actionError !== null} onRetry={() => { setError(null); config.reload(); }} />}
+    {sent ? <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--green)]/40 bg-[var(--green-soft)] p-3 text-xs">
+      <MorphIcon icon={CircleCheck} size={16} className="shrink-0 text-[var(--green)]" />
+      <span className="min-w-0 flex-1 font-medium">{sent}</span>
+      {onShowRequests && <button type="button" className="btn small" onClick={onShowRequests}>{t('agents.viewRequests')}</button>}
+      <button type="button" className="btn ghost small" aria-label={t('common.close')} onClick={() => setSent('')}><MorphIcon icon={X} size={14} /></button>
+    </div> : notice && <p role="status" className="text-xs">{notice}</p>}
     {draft && view && <form id="agent-config-form" onSubmit={save} className="space-y-4" aria-label={t('agents.editForm')}>
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex min-w-0 items-center gap-2">
@@ -302,13 +356,14 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
           {view.disabled && <span className="badge amber">{t('agents.disabledBadge')}</span>}
         </div>
         <div className="flex flex-wrap gap-2">
-          <button className="btn" type="button" disabled={locked || dirty || view.disabled} onClick={() => onTryAgent(agentId)}>{t('agents.tryChat')}</button>
-          <button className="btn" type="button" disabled={locked || readOnly || dirty || view.template_version == null || Boolean(openRequest)}
-            onClick={() => void toggleStatus()}>{view.disabled ? t('agents.enable') : t('agents.disable')}</button>
+          <span title={propose && openRequest ? waitingText(t, openRequest) : undefined}>
+            <button className="btn" type="button" disabled={locked || readOnly || dirty || view.template_version == null || Boolean(openRequest)}
+              onClick={() => { if (propose) openConfirm('status'); else void toggleStatus(); }}>
+              {view.disabled ? t('agents.enable') : t('agents.disable')}</button>
+          </span>
         </div>
       </div>
       {view.disabled && <p className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-xs">{t('agents.disabledNotice')}</p>}
-      {propose && <p className="text-xs text-[var(--muted-foreground)]">{t('agents.proposeOnly')}</p>}
       {readOnly && <p role="note" className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-xs">{t('agents.readOnlyNotice')}</p>}
       <fieldset disabled={locked || readOnly} className="space-y-8">
         <section className={sectionClass} aria-label={t('agents.sectionProfile')}>
@@ -368,10 +423,6 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
             </div>;
           })}
         </section>}
-        {propose && <label className={fieldClass}>{t('agents.requestReason')}
-          <textarea className={inputClass} rows={3} maxLength={2000} placeholder={t('agents.requestReasonPlaceholder')}
-            value={reason} onChange={e => setReason(e.target.value)} />
-        </label>}
       </fieldset>
     </form>}
     {/* Memory bền của agent (F16): đặt trước thanh Lưu. Panel có <form> riêng nên phải nằm ngoài form cấu
@@ -380,13 +431,39 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onTryAgent, onDirtyCha
     {view && <AgentMemoryPanel agentId={agentId} devUser={devUser} heading={t('agents.memory')} />}
     {draft && view && <StickyActionBar highlight={dirty}>
       <span className="mr-auto flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
-        <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dirty ? 'bg-[var(--amber)]' : 'bg-[var(--green)]'}`} />
-        {notice ? <span className="font-medium text-[var(--foreground)]">{notice}</span> : openRequest ? <span className="font-medium text-[var(--foreground)]">{waitingText(t, openRequest)}</span> : readOnly ? t('agents.readOnly') : propose ? (dirty ? t('agents.unsent') : t('agents.nothingToSend')) : (dirty ? t('agents.unsaved') : t('agents.upToDate'))}
+        {barStatus && <>
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dirty ? 'bg-[var(--amber)]' : 'bg-[var(--green)]'}`} />
+          {barStatus}
+        </>}
       </span>
-      <button className="btn ghost" type="button" disabled={locked || readOnly || !dirty} onClick={() => { setDraft(agentCommand(view)); setError(null); }}>{t('agents.discard')}</button>
-      <button className="btn primary" form="agent-config-form" type="submit" disabled={locked || readOnly || Boolean(openRequest) || !dirty || !draft.instructions.trim() || !draft.name.trim()}>
-        {propose ? (busy ? t('agents.submitting') : t('agents.submitRequest')) : (busy ? t('agents.saving') : t('agents.save'))}
-      </button>
+      <button className="btn ghost" type="button" disabled={locked || readOnly || !dirty} onClick={() => { setDraft(agentCommand(view)); setError(null); setReason(''); }}>{t('agents.discard')}</button>
+      <span title={submitHint}>
+        <button className="btn primary" form="agent-config-form" type="submit" disabled={submitDisabled}>
+          {propose ? t('agents.submitRequest') : (busy ? t('agents.saving') : t('agents.save'))}
+        </button>
+      </span>
     </StickyActionBar>}
+    {view && <Modal isOpen={confirming !== null} onClose={() => { if (!busy) { setConfirming(null); setError(null); } }} size="lg"
+      title={confirming === 'status'
+        ? t(view.disabled ? 'agents.confirmEnableTitle' : 'agents.confirmDisableTitle', { name: view.name })
+        : t('agents.confirmTitle', { name: view.name })}
+      footer={<>
+        <button type="button" className="btn ghost" disabled={busy} onClick={() => { setConfirming(null); setError(null); }}>
+          {confirming === 'status' ? t('agents.cancel') : t('agents.confirmBack')}</button>
+        <button type="button" className="btn primary" disabled={busy || !reason.trim()} onClick={() => void sendRequest()}>
+          {busy ? t('agents.submitting') : t('agents.confirmSend')}</button>
+      </>}>
+      <div className="space-y-3 text-xs">
+        <p className="text-[var(--muted-foreground)]">{t('agents.confirmIntro')}</p>
+        <ChangesTable rows={confirming === 'status'
+          ? [{ field: 'status', before: statusLabel(Boolean(view.disabled)), after: statusLabel(!view.disabled) }] : changes} />
+        <label className={fieldClass}>{t('agents.requestReason')}
+          <textarea className={inputClass} rows={3} maxLength={2000} autoFocus placeholder={t('agents.requestReasonPlaceholder')}
+            value={reason} onChange={e => setReason(e.target.value)} />
+        </label>
+        {!reason.trim() && <p className="text-[var(--muted-foreground)]">{t('agents.requestReasonRequired')}</p>}
+        {actionError && <ConfigurationError error={actionError} saving onRetry={() => setError(null)} />}
+      </div>
+    </Modal>}
   </div>;
 }

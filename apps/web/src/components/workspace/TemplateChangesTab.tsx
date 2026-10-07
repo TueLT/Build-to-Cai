@@ -118,10 +118,11 @@ function TextDiff({ before, after }: { before: string; after: string }) {
 
 const isLongText = (value: unknown): value is string => typeof value === 'string' && (value.length > 160 || value.includes('\n'));
 
-/** Bảng trước/sau của các trường agent bị đổi (Spec 058 §11), lấy từ lúc gửi yêu cầu. */
-export function ChangesTable({ change }: { change: TemplateChangeView }) {
+export type FieldChange = NonNullable<TemplateChangeView['changes']>[number];
+
+/** Bảng trước/sau của các trường agent bị đổi (Spec 058 §11): lấy từ lúc gửi yêu cầu, hoặc từ form khi người gửi xem lại trước khi gửi. */
+export function ChangesTable({ rows }: { rows: FieldChange[] }) {
   const { t, i18n } = useTranslation();
-  const rows = change.changes ?? [];
   if (!rows.length) return null;
   const label = (field: string) => i18n.exists(`admin.changes.fields.${field}`) ? t(`admin.changes.fields.${field}`) : field;
   return (
@@ -253,7 +254,7 @@ function ChangeCard({ devUser, change, onDecided }: { devUser: string; change: T
           ? <p className="whitespace-pre-wrap break-words font-medium">{change.summary}</p>
           : <p className="italic text-[var(--muted-foreground)]">{t('admin.changes.noReason')}</p>}
       </div>
-      <ChangesTable change={change} />
+      <ChangesTable rows={change.changes ?? []} />
       {!(change.changes ?? []).length && (
         <details className="rounded-[var(--radius-md)] border border-[var(--border)] p-2">
           <summary className="cursor-pointer font-medium">{t('admin.changes.rawBody')}</summary>

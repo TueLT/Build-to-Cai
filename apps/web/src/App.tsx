@@ -845,7 +845,6 @@ function WorkspaceApp({
                     devUser={devUser}
                     initialAgentId={agentToConfigure}
                     onSaved={directory.reload}
-                    onTryAgent={(id) => void startAgentConversation(id)}
                   />
                 }
               />

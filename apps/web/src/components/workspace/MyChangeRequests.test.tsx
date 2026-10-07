@@ -57,10 +57,11 @@ describe('MyChangeRequests', () => {
     expect(item('Sửa cấu hình agent tcr_bad').getByText(/áp thất bại: Template đã thay đổi/)).toBeInTheDocument();
   });
 
-  it('không có yêu cầu nào của mình thì không hiện mục', async () => {
-    const stub = stubFetch((url) => url.includes('/api/v1/template-changes') ? jsonResponse({ can_propose: true, items: [change('tcr_x', { requester_id: 'other' })] }) : undefined);
+  it('không có yêu cầu nào của mình thì nói cách gửi, không liệt kê yêu cầu của người khác', async () => {
+    stubFetch((url) => url.includes('/api/v1/template-changes') ? jsonResponse({ can_propose: true, items: [change('tcr_x', { requester_id: 'other' })] }) : undefined);
     render(<MyChangeRequests devUser={ME} reloadKey={0} />);
-    await waitFor(() => expect(stub.callsTo('/api/v1/template-changes')).toHaveLength(1));
-    expect(screen.queryByRole('region', { name: 'Yêu cầu của tôi' })).not.toBeInTheDocument();
+    const section = await screen.findByRole('region', { name: 'Yêu cầu của tôi' });
+    expect(section).toHaveTextContent(/Bạn chưa gửi yêu cầu nào/);
+    expect(within(section).queryByRole('listitem')).not.toBeInTheDocument();
   });
 });
