@@ -22,13 +22,15 @@ export interface PinnedAgents {
   saving: boolean;
   error: ApiError | null;
   togglePin: (agentId: string) => Promise<void>;
+  /** Ghim `agentId` (hoặc dời nếu đã ghim) vào vị trí `index` trong danh sách ghim; vượt trần thì bỏ qua. */
+  pinAt: (agentId: string, index: number) => Promise<void>;
   isPinned: (agentId: string) => boolean;
 }
 
 /** Ngoài provider (test component lẻ): không có ghim, bấm ghim không làm gì. */
 const NO_PINS: PinnedAgents = {
   pins: [], maxPins: DEFAULT_MAX_PINS, isFull: false, saving: false, error: null,
-  togglePin: async () => {}, isPinned: () => false,
+  togglePin: async () => {}, pinAt: async () => {}, isPinned: () => false,
 };
 
 export const PinnedAgentsContext = createContext<PinnedAgents>(NO_PINS);
@@ -56,9 +58,7 @@ export function usePinnedAgentsState(devUser: string): PinnedAgents {
   pinsRef.current = pins;
   const queue = useRef<Promise<void>>(Promise.resolve());
 
-  const togglePin = useCallback((agentId: string) => {
-    const current = pinsRef.current;
-    const next = current.includes(agentId) ? current.filter((id) => id !== agentId) : [...current, agentId];
+  const commit = useCallback((next: string[]) => {
     if (next.length > maxPins) return Promise.resolve();
     const call = ++latest.current;
     pinsRef.current = next;
@@ -84,8 +84,19 @@ export function usePinnedAgentsState(devUser: string): PinnedAgents {
     return queue.current;
   }, [maxPins, devUser, reload]);
 
+  const togglePin = useCallback((agentId: string) => {
+    const current = pinsRef.current;
+    return commit(current.includes(agentId) ? current.filter((id) => id !== agentId) : [...current, agentId]);
+  }, [commit]);
+
+  const pinAt = useCallback((agentId: string, index: number) => {
+    const rest = pinsRef.current.filter((id) => id !== agentId);
+    rest.splice(Math.max(0, Math.min(index, rest.length)), 0, agentId);
+    return commit(rest);
+  }, [commit]);
+
   return useMemo(() => ({
-    pins, maxPins, isFull: pins.length >= maxPins, saving, error, togglePin,
+    pins, maxPins, isFull: pins.length >= maxPins, saving, error, togglePin, pinAt,
     isPinned: (agentId: string) => pins.includes(agentId),
-  }), [pins, maxPins, saving, error, togglePin]);
+  }), [pins, maxPins, saving, error, togglePin, pinAt]);
 }
