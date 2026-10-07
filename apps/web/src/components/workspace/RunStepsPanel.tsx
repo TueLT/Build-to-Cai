@@ -144,8 +144,7 @@ export function RunSidePanel({ rootRun, runs, messageByRunId, threads = [], view
             </div>
           </div>
           {sources.length ? (
-            <div>
-              <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{t('conversation.sidePanel.sources')}</div>
+            <SourceList title={t('conversation.sidePanel.sources')} count={sources.length}>
               <ul className="space-y-1">
                 {sources.map((source) => (
                   <li key={source.source_id} className="flex items-start gap-2 text-xs">
@@ -159,7 +158,7 @@ export function RunSidePanel({ rootRun, runs, messageByRunId, threads = [], view
                   </li>
                 ))}
               </ul>
-            </div>
+            </SourceList>
           ) : (
             <EmptyHint icon={Link} text={t('conversation.sidePanel.sourcesEmpty')} />
           )}
@@ -190,6 +189,28 @@ function Section({ title, meta, last, children }: { title: string; meta?: string
         </div>
       </div>
     </section>
+  );
+}
+
+/** Danh sách nguồn tham chiếu thường dài: mặc định thu gọn, tiêu đề kèm số nguồn để bấm mở. */
+function SourceList({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="mb-1.5 flex w-full items-center gap-1.5 text-left text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+      >
+        {title}
+        <span className="font-normal normal-case">{count}</span>
+        <MorphIcon icon={ChevronDown} size={12} className={`transition-transform ${open ? '' : '-rotate-90'}`} />
+      </button>
+      <div className={`grid transition-[grid-template-rows] duration-200 ease-out ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`} inert={!open}>
+        <div className="min-h-0 overflow-hidden">{children}</div>
+      </div>
+    </div>
   );
 }
 

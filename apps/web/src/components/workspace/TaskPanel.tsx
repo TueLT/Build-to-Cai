@@ -227,9 +227,10 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
 
         <section aria-label={t('taskPanel.brief')}
           className="mx-4 mt-2.5 rounded-lg bg-[var(--msg-hover)] px-3 py-2 text-[length:var(--chat-small)] text-[var(--muted-foreground)]">
-          <p data-testid="task-brief" className="whitespace-pre-wrap break-words">
-            {thread.objective}
-          </p>
+          {/* Brief do agent viết theo markdown (mục tiêu + gạch đầu dòng — 07/10). */}
+          <div data-testid="task-brief">
+            <Markdown>{thread.objective}</Markdown>
+          </div>
         </section>
 
         <div className="mt-2 flex flex-col gap-1">

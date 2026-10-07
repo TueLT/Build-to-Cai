@@ -2,7 +2,7 @@
 chỉ đọc view `api_*` — dữ liệu động (log, snapshot, phiên, lệnh, KPI, summary, kế hoạch). Danh mục ổn định (điểm, lịch
 ngày, xe, trạm, cổng, quy tắc…) là Google Sheet trên Drive của org, không qua server này.
 
-Mỗi miền có hai tool, mỗi tool kết nối DB bằng **user đăng nhập của role miền đó** (cô lập do PostgreSQL bảo đảm, không
+Mỗi miền có hai tool (cộng tool chỉ số, xem dưới), mỗi tool kết nối DB bằng **user đăng nhập của role miền đó** (cô lập do PostgreSQL bảo đảm, không
 chỉ do prompt hay code server):
 
 | Miền | Role PostgreSQL | View |
@@ -25,10 +25,14 @@ chỉ do prompt hay code server):
   xe một dòng = lần đổi trạng thái gần nhất ≤ mốc trên **toàn lịch sử** `vehicle_status_log` (view nguồn vẫn áp
   available_at ≤ sim_now và quyền role miền). Tránh dựng trạng thái từ log trong một khung ngắn (mất xe đổi trạng thái
   lần cuối trước khung). `filters` áp lên trạng thái tại mốc.
+- Tool chỉ số (Spec 028, bổ sung 07/10/2026): `chi_so_san_sang_xe`, `xe_chua_san_sang` (A02), `chi_so_tram_sac` (A03),
+  `chi_so_dap_ung_nhu_cau` (A04) — một lời gọi trả JSON nhỏ (tử số, mẫu số, công thức, mốc, `sim_now`, `data_as_of`) cho
+  chỉ số hay hỏi, định nghĩa trùng skill `chi-so-*` của Template; chạy bằng role của miền như describe/export. Câu hỏi
+  khác vẫn export + sandbox.
 - Thời gian: giờ Việt Nam. Timestamp trong CSV dạng ISO `YYYY-MM-DDTHH:MM:SS+07:00`.
 - Lỗi đầu vào/DB → `isError` với `{"error": {"code", "message"}}` (mã: `unknown_view`, `time_window_required`,
-  `invalid_time`, `invalid_filters`, `unknown_column`, `permission_denied`, `database_unavailable`, `query_timeout`,
-  `query_failed`). `unknown_view` liệt kê view hợp lệ của miền, `unknown_column` liệt kê cột hợp lệ của view để model
+  `invalid_time`, `invalid_filters`, `invalid_argument`, `unknown_column`, `permission_denied`, `database_unavailable`,
+  `query_timeout`, `query_failed`). `unknown_view` liệt kê view hợp lệ của miền, `unknown_column` liệt kê cột hợp lệ của view để model
   tự sửa.
 - Xác thực: mọi request phải có `Authorization: Bearer <CAI_FLEET_DB_MCP_SHARED_TOKEN>`; chỉ lắng nghe loopback.
 - Kết nối DB: `CAI_FLEET_DB_URL_A02|A03|A04|A05` từ môi trường, không có thì từ file credentials do
@@ -48,11 +52,13 @@ import csv
 import hmac
 import io
 import json
+import math
 import os
 import re
 import sys
 import threading
 import time
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
@@ -526,6 +532,29 @@ def _key_scan(spec: AsOfSpec, source: ViewSpec) -> sql.Composable:
     ).format(key=key, src=_identifier(source))
 
 
+def _latest_row(spec: AsOfSpec, source: ViewSpec, exclusive: bool) -> sql.Composable:
+    """Truy vấn con LATERAL: dòng mới nhất của khóa `k.id` có cột thời gian ≤ mốc (`<` khi mốc chỉ có ngày); tham số
+    `%s` = mốc."""
+    time_col = sql.Identifier("s", source.time_column)
+    return sql.SQL(
+        "SELECT s.* FROM {src} AS s WHERE {key} = k.id AND {time} " + ("<" if exclusive else "<=")
+        + " %s ORDER BY {time} DESC, {tie} DESC LIMIT 1").format(
+        src=_identifier(source), key=sql.Identifier("s", spec.key), time=time_col,
+        tie=sql.Identifier("s", spec.tiebreak))
+
+
+def resolve_moment(moment: Moment | None, clock: Clock) -> tuple[datetime, bool, list[str]]:
+    """Mốc → (thời điểm, exclusive, ghi chú). Trống = sim_now; chỉ có ngày = hết ngày đó (exclusive, như time_to của view
+    thường); sau sim_now → tính tại sim_now (sau đó chưa có dữ liệu)."""
+    if moment is None:
+        return clock.sim_now, False, []
+    requested = moment.value + timedelta(days=1) if moment.date_only else moment.value
+    if requested > clock.sim_now:
+        return clock.sim_now, False, [
+            f"Mốc {iso(requested)} sau sim_now: trạng thái tính tại sim_now ({iso(clock.sim_now)})."]
+    return requested, moment.date_only, []
+
+
 def describe(db: Database, domain: Domain, view: str = "") -> dict[str, Any]:
     wanted = view.strip()
     as_of = resolve_as_of(domain, wanted) if wanted else None
@@ -742,25 +771,16 @@ def export_as_of(db: Database, domain: Domain, spec: AsOfSpec, time_from: str = 
             with conn.transaction():
                 _session(conn)
                 clock = read_clock(conn)
-                # Mốc chỉ có ngày = hết ngày đó (như time_to của view thường); không vượt sim_now (sau đó chưa có gì).
-                requested = moment.value + timedelta(days=1) if moment.date_only else moment.value
-                exclusive = moment.date_only
-                if requested > clock.sim_now:
-                    notes.append(f"Mốc {iso(requested)} sau sim_now: trạng thái tính tại sim_now ({iso(clock.sim_now)}).")
-                    requested, exclusive = clock.sim_now, False
+                requested, exclusive, clamp_notes = resolve_moment(moment, clock)
+                notes += clamp_notes
                 available = {column.name: column for column in view_columns(conn, source)}
                 chosen = _chosen_columns(spec.short, available, columns)
                 filter_sql, filter_params = filter_conditions(wanted_filters, available, spec.short)
-                time_col = sql.Identifier("s", source.time_column)
-                latest_row = sql.SQL(
-                    "SELECT s.* FROM {src} AS s WHERE {key} = k.id AND {time} " + ("<" if exclusive else "<=")
-                    + " %s ORDER BY {time} DESC, {tie} DESC LIMIT 1").format(
-                    src=_identifier(source), key=sql.Identifier("s", spec.key), time=time_col,
-                    tie=sql.Identifier("s", spec.tiebreak))
                 where = [sql.SQL("k.id IS NOT NULL")] + filter_sql
                 query = sql.SQL("{} SELECT {} FROM k CROSS JOIN LATERAL ({}) AS v WHERE {} ORDER BY {} LIMIT {}").format(
-                    _key_scan(spec, source), sql.SQL(", ").join(_text_expr(column) for column in chosen), latest_row,
-                    sql.SQL(" AND ").join(where), sql.Identifier("v", spec.key), sql.Literal(row_limit + 1))
+                    _key_scan(spec, source), sql.SQL(", ").join(_text_expr(column) for column in chosen),
+                    _latest_row(spec, source, exclusive), sql.SQL(" AND ").join(where), sql.Identifier("v", spec.key),
+                    sql.Literal(row_limit + 1))
                 # Spec 052 A1: mốc đã áp (sau khi kẹp theo sim_now) ở mọi dòng.
                 result = _stream_csv(conn, query, [requested] + filter_params, chosen, row_limit=row_limit,
                                      max_bytes=max_bytes, time_column=source.time_column, cutoff=iso(clock.sim_now),
@@ -777,6 +797,603 @@ def export_as_of(db: Database, domain: Domain, spec: AsOfSpec, time_from: str = 
             "time_filter": applied, "filters": wanted_filters or None, "release": AS_OF_RELEASE,
             "quality_flag": quality, "limitations": limitations + notes, "dataset": clock.dataset}
     return Export(result.text, meta, clock.data_version())
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Tool chỉ số (Spec 028, bổ sung 07/10/2026)
+# ---------------------------------------------------------------------------------------------------------------------
+# Một lời gọi trả đúng chỉ số hay hỏi (JSON nhỏ vào context) thay cho describe → export → pandas trong sandbox. Định nghĩa
+# trùng skill chi-so-* của Template; mỗi tool chạy bằng role PostgreSQL của miền (cô lập như export) và chỉ đọc view api_*
+# (quy tắc nhả dữ liệu theo sim_now do PostgreSQL áp). Câu hỏi ngoài các chỉ số này vẫn dùng export + sandbox.
+READY_STATUSES = ("SAN_SANG", "DANG_CHAY", "DANG_SAC")
+# Ca: giờ bắt đầu/kết thúc tính từ 0:00 của ngày ca (ca đêm thuộc ngày bắt đầu ca, kết thúc 06:00 hôm sau).
+SHIFTS = {"sang": (6, 14), "chieu": (14, 22), "dem": (22, 30)}
+MAX_GROUPS = 20
+AUTO_DETAIL = 30            # tổng số xe ≤ ngưỡng này → luôn kèm chi tiết từng xe
+MAX_VEHICLE_DETAIL = 60     # trần chi tiết từng xe trong một kết quả
+PORT_LOOKBACK = timedelta(days=30)   # cổng ↔ trạm suy từ phiên sạc trong khoảng này trước mốc
+QUEUE_LOOKBACK = timedelta(hours=24)  # phiên đến trước mốc quá khoảng này không tính là đang chờ/đang sạc
+CONGESTED_FILL = 90.0
+ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
+SKIP_VALUES = {"khong", "không", "none", "-"}
+
+READINESS_DEFINITION = {
+    "san_sang": list(READY_STATUSES),
+    "ty_le_san_sang": "so_xe_san_sang / tong_xe × 100, làm tròn 2 chữ số; mọi trạng thái khác (gồm CHO_SAC) là chưa "
+                      "sẵn sàng",
+    "tong_xe": "mọi xe của phạm vi có trạng thái tại mốc = lần đổi trạng thái gần nhất ≤ mốc trên toàn lịch sử "
+               "vehicle_status_log (đã biết tới sim_now); phạm vi theo diem_id của dòng đó; xe chưa có dòng nào ≤ mốc "
+               "không có trong tong_xe",
+    "phan_ra_chua_san_sang": "theo (trang_thai, trang_thai_con); ty_trong = so_xe / so_xe_chua_san_sang × 100, 1 chữ số "
+                             "(làm tròn theo phần dư lớn nhất để tổng đúng 100)",
+}
+
+
+@dataclass
+class Metric:
+    payload: dict[str, Any]
+    data_version: str | None = None
+
+
+def parse_ids(raw: Any, field: str) -> list[str]:
+    """Danh sách mã (điểm, trạm, trạng thái…): chuỗi cách nhau dấu phẩy/khoảng trắng, mảng JSON hoặc list."""
+    if raw is None:
+        return []
+    items: Any = raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return []
+        if text.startswith("["):
+            try:
+                items = json.loads(text)
+            except json.JSONDecodeError:
+                raise ToolError("invalid_argument", f"{field}: mảng JSON không hợp lệ") from None
+        else:
+            items = re.split(r"[,;\s]+", text)
+    if not isinstance(items, list):
+        raise ToolError("invalid_argument", f"{field}: cần danh sách mã cách nhau dấu phẩy")
+    values = [str(item).strip() for item in items if str(item).strip()]
+    bad = [value for value in values if not ID_PATTERN.match(value)]
+    if bad:
+        raise ToolError("invalid_argument", f"{field}: mã không hợp lệ {', '.join(bad[:5])}")
+    if len(values) > MAX_FILTER_VALUES:
+        raise ToolError("invalid_argument", f"{field}: tối đa {MAX_FILTER_VALUES} mã")
+    return list(dict.fromkeys(values))
+
+
+def parse_groups(raw: Any, field: str = "nhom_diem") -> dict[str, list[str]]:
+    """Nhóm điểm (ví dụ khu vực): object JSON `{"<tên nhóm>": [mã điểm, …] | "mã,mã"}`."""
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return {}
+    data: Any = raw
+    if isinstance(raw, str):
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            raise ToolError("invalid_argument", f"{field}: không phải JSON hợp lệ") from None
+    if not isinstance(data, dict) or not data:
+        raise ToolError("invalid_argument", f'{field}: cần object JSON {{"<tên nhóm>": ["<mã điểm>", ...]}}')
+    if len(data) > MAX_GROUPS:
+        raise ToolError("invalid_argument", f"{field}: tối đa {MAX_GROUPS} nhóm")
+    groups: dict[str, list[str]] = {}
+    for name, ids in data.items():
+        label = str(name).strip()
+        if not label or len(label) > 60:
+            raise ToolError("invalid_argument", f"{field}: tên nhóm 1–60 ký tự")
+        values = parse_ids(ids if isinstance(ids, (str, list)) else 0, f"{field}.{label}")
+        if not values:
+            raise ToolError("invalid_argument", f"{field}.{label}: nhóm không có mã nào")
+        groups[label] = values
+    return groups
+
+
+def parse_day(text: str, field: str) -> date | None:
+    moment = parse_moment(text, field)
+    return moment.value.astimezone(VN).date() if moment else None
+
+
+def _fetch(conn: psycopg.Connection, query: Any, params: Any = ()) -> list[dict[str, Any]]:
+    cur = conn.execute(query, params)
+    names = [column.name for column in cur.description]
+    return [dict(zip(names, row)) for row in cur.fetchall()]
+
+
+def _metric(db: Database, domain: Domain, tool: str,
+            compute: Callable[[psycopg.Connection, Clock], tuple[dict[str, Any], list[str]]]) -> Metric:
+    """Một transaction chỉ đọc bằng role của miền; `compute` trả (thân kết quả, ghi chú hạn chế)."""
+    with db.connect(domain) as conn:
+        try:
+            with conn.transaction():
+                _session(conn)
+                clock = read_clock(conn)
+                body, notes = compute(conn, clock)
+        except psycopg.Error as error:
+            raise _db_error(error) from None
+    quality, limitations = clock.quality()
+    payload = {"connector": "fleet-db", "domain": domain.key, "tool": tool, **clock.meta(), **body,
+               "quality_flag": quality, "limitations": limitations + notes, "dataset": clock.dataset}
+    return Metric(payload, clock.data_version())
+
+
+def _moment_info(at: datetime, exclusive: bool) -> dict[str, Any]:
+    return {"as_of": iso(at), **({"as_of_exclusive": True} if exclusive else {})}
+
+
+def _latest(values: Any) -> str | None:
+    present = [value for value in values if value is not None]
+    return iso(max(present)) if present else None
+
+
+def _span(values: Any) -> dict[str, str] | None:
+    present = [value for value in values if value is not None]
+    return {"som_nhat": iso(min(present)), "muon_nhat": iso(max(present))} if present else None
+
+
+def _shares(counts: list[int]) -> list[float]:
+    """Tỷ trọng % một chữ số thập phân, làm tròn theo phần dư lớn nhất để tổng đúng 100,0."""
+    total = sum(counts)
+    if not total:
+        return [0.0 for _ in counts]
+    units = [count * 1000 / total for count in counts]
+    floors = [int(unit) for unit in units]
+    for index in sorted(range(len(counts)), key=lambda i: units[i] - floors[i], reverse=True)[:1000 - sum(floors)]:
+        floors[index] += 1
+    return [value / 10 for value in floors]
+
+
+# --- A02: trạng thái xe tại mốc -------------------------------------------------------------------------------------
+def state_rows(conn: psycopg.Connection, domain: Domain, at: datetime, exclusive: bool) -> list[dict[str, Any]]:
+    """Trạng thái mỗi xe tại mốc (cùng truy vấn với view ảo vehicle_status_asof)."""
+    spec = domain.as_of_views[0]
+    source = resolve_view(domain, spec.source)
+    query = sql.SQL("{} SELECT v.* FROM k CROSS JOIN LATERAL ({}) AS v WHERE k.id IS NOT NULL ORDER BY {}").format(
+        _key_scan(spec, source), _latest_row(spec, source, exclusive), sql.Identifier("v", spec.key))
+    return _fetch(conn, query, [at])
+
+
+def _in_scope(rows: list[dict[str, Any]], points: list[str]) -> list[dict[str, Any]]:
+    return [row for row in rows if row["diem_id"] in points] if points else rows
+
+
+def readiness(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Tỷ lệ sẵn sàng + phân rã xe chưa sẵn sàng (skill chi-so-tinh-trang-xe, định nghĩa 2–4)."""
+    total = len(rows)
+    ready = sum(1 for row in rows if row["trang_thai"] in READY_STATUSES)
+    counts = Counter((row["trang_thai"], row["trang_thai_con"]) for row in rows
+                     if row["trang_thai"] not in READY_STATUSES)
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0][0], item[0][1] or ""))
+    shares = _shares([count for _, count in ordered])
+    return {"tong_xe": total, "so_xe_san_sang": ready, "so_xe_chua_san_sang": total - ready,
+            "ty_le_san_sang": round(100 * ready / total, 2) if total else None,
+            "phan_ra_chua_san_sang": [{"trang_thai": status, "trang_thai_con": sub, "so_xe": count, "ty_trong": share}
+                                      for ((status, sub), count), share in zip(ordered, shares)]}
+
+
+def readiness_change(now: dict[str, Any], before: dict[str, Any]) -> dict[str, Any]:
+    def by_group(metric: dict[str, Any]) -> dict[tuple[str, str | None], int]:
+        return {(item["trang_thai"], item["trang_thai_con"]): item["so_xe"] for item in metric["phan_ra_chua_san_sang"]}
+
+    current, previous = by_group(now), by_group(before)
+    keys = sorted(set(current) | set(previous),
+                  key=lambda key: (-(current.get(key, 0) - previous.get(key, 0)), key[0], key[1] or ""))
+    rate = (round(now["ty_le_san_sang"] - before["ty_le_san_sang"], 2)
+            if now["ty_le_san_sang"] is not None and before["ty_le_san_sang"] is not None else None)
+    return {"so_xe_san_sang": now["so_xe_san_sang"] - before["so_xe_san_sang"],
+            "so_xe_chua_san_sang": now["so_xe_chua_san_sang"] - before["so_xe_chua_san_sang"],
+            "ty_le_san_sang_diem_phan_tram": rate,
+            "theo_nhom": [{"trang_thai": status, "trang_thai_con": sub, "moc": current.get((status, sub), 0),
+                           "moc_so_sanh": previous.get((status, sub), 0),
+                           "chenh": current.get((status, sub), 0) - previous.get((status, sub), 0)}
+                          for status, sub in keys]}
+
+
+def chi_so_san_sang_xe(db: Database, moc: str = "", moc_so_sanh: str = "", diem_id: Any = "", nhom_diem: Any = "",
+                       theo_diem: bool = False) -> Metric:
+    domain = DOMAINS["tinh_trang_xe"]
+    moment = parse_moment(moc, "moc")
+    compare_text = (moc_so_sanh or "").strip()
+    skip_compare = compare_text.lower() in SKIP_VALUES
+    compare = None if skip_compare else parse_moment(compare_text, "moc_so_sanh")
+    points, groups = parse_ids(diem_id, "diem_id"), parse_groups(nhom_diem)
+
+    def compute(conn: psycopg.Connection, clock: Clock) -> tuple[dict[str, Any], list[str]]:
+        at, exclusive, notes = resolve_moment(moment, clock)
+        all_now = state_rows(conn, domain, at, exclusive)
+        now_rows = _in_scope(all_now, points)
+        main = readiness(now_rows)
+        body: dict[str, Any] = {"data_as_of": _latest(row["ts"] for row in all_now),
+                                "dinh_nghia": READINESS_DEFINITION,
+                                "pham_vi": {"diem_id": points or None},
+                                "moc": {**_moment_info(at, exclusive), **main}}
+        all_before: list[dict[str, Any]] = []
+        if not skip_compare:
+            if compare is None:
+                before_at, before_exclusive = at - timedelta(days=1), exclusive
+            else:
+                before_at, before_exclusive, more = resolve_moment(compare, clock)
+                notes += more
+            all_before = state_rows(conn, domain, before_at, before_exclusive)
+            before = readiness(_in_scope(all_before, points))
+            body["moc_so_sanh"] = {**_moment_info(before_at, before_exclusive), **before}
+            body["chenh_lech"] = readiness_change(main, before)
+        if groups:
+            body["nhom"] = [{"ten": name, "diem_id": ids, "moc": readiness(_in_scope(all_now, ids)),
+                             **({"moc_so_sanh": readiness(_in_scope(all_before, ids))} if not skip_compare else {})}
+                            for name, ids in groups.items()]
+        if theo_diem:
+            table = []
+            for point in sorted({row["diem_id"] for row in now_rows}):
+                metric = readiness(_in_scope(now_rows, [point]))
+                entry = {"diem_id": point, "tong_xe": metric["tong_xe"], "so_xe_san_sang": metric["so_xe_san_sang"],
+                         "ty_le_san_sang": metric["ty_le_san_sang"],
+                         "chua_san_sang": {f"{item['trang_thai']}/{item['trang_thai_con'] or '-'}": item["so_xe"]
+                                           for item in metric["phan_ra_chua_san_sang"]}}
+                if not skip_compare:
+                    entry["ty_le_san_sang_moc_so_sanh"] = readiness(_in_scope(all_before, [point]))["ty_le_san_sang"]
+                table.append(entry)
+            body["theo_diem"] = table
+        if not now_rows:
+            notes.append("Không có xe nào của phạm vi tại mốc: kiểm lại mã điểm (diem_id).")
+        return body, notes
+
+    return _metric(db, domain, "chi_so_san_sang_xe", compute)
+
+
+_OPEN_ORDERS = (
+    "SELECT DISTINCT ON (vehicle_id) vehicle_id, wo_id, loai, xuong_id, ts_vao, trang_thai_con, ma_phu_tung, "
+    "ts_du_kien_xong, cap_nhat_luc FROM api_tinh_trang_xe.lenh_sua_chua WHERE vehicle_id = ANY(%s) AND ts_vao <= %s "
+    "AND (ts_hoan_thanh IS NULL OR ts_hoan_thanh > %s) ORDER BY vehicle_id, ts_vao DESC, cap_nhat_luc DESC")
+_PARTS = ("SELECT ma_phu_tung, ten, ton_kho, muc_toi_thieu, lead_time_ngay, cap_nhat_luc "
+          "FROM api_tinh_trang_xe.ton_kho_phu_tung WHERE ma_phu_tung = ANY(%s)")
+_PENDING_HANDOVERS = (
+    "SELECT DISTINCT ON (vehicle_id) vehicle_id, handover_id, loai, diem_id, ts_du_kien "
+    "FROM api_tinh_trang_xe.bien_ban_giao_nhan WHERE vehicle_id = ANY(%s) AND ts_thuc_te IS NULL "
+    "ORDER BY vehicle_id, ts_du_kien")
+NOT_READY_DEFINITION = {
+    "chua_san_sang": f"trạng thái tại mốc ngoài {', '.join(READY_STATUSES)} (như chi_so_san_sang_xe)",
+    "tu": "lúc bắt đầu trạng thái đang có tại mốc (ts của lần đổi trạng thái gần nhất ≤ mốc)",
+    "lenh_sua_chua": "lệnh đang mở tại mốc (ts_vao ≤ mốc, chưa hoàn thành tại mốc) của xe; nội dung là phiên bản mới nhất "
+                     "đã biết tới sim_now (cap_nhat_luc)",
+    "du_kien_co_hang_uoc_tinh": "ngày của cap_nhat_luc + lead_time_ngay (phiên bản tồn kho mới nhất) khi ton_kho ≤ 0; "
+                                "ước tính, không phải lịch hàng về",
+    "giao_nhan_chua_xong": "biên bản giao/nhận đã tới ts_du_kien nhưng chưa có ts_thuc_te tới sim_now",
+}
+
+
+def _part(code: str, count: int, part: dict[str, Any] | None) -> dict[str, Any]:
+    if part is None:
+        return {"ma_phu_tung": code, "so_xe": count, "ton_kho": None, "ghi_chu": "không có trong ton_kho_phu_tung"}
+    entry = {"ma_phu_tung": code, "ten": part["ten"], "so_xe": count, "ton_kho": part["ton_kho"],
+             "muc_toi_thieu": part["muc_toi_thieu"], "lead_time_ngay": part["lead_time_ngay"],
+             "cap_nhat_luc": iso(part["cap_nhat_luc"])}
+    if part["ton_kho"] is not None and part["ton_kho"] <= 0 and part["lead_time_ngay"] and part["cap_nhat_luc"]:
+        arrival = part["cap_nhat_luc"].astimezone(VN) + timedelta(days=int(part["lead_time_ngay"]))
+        entry["du_kien_co_hang_uoc_tinh"] = arrival.date().isoformat()
+    return entry
+
+
+def xe_chua_san_sang(db: Database, moc: str = "", trang_thai: Any = "", trang_thai_con: Any = "", diem_id: Any = "",
+                     chi_tiet: bool = False) -> Metric:
+    domain = DOMAINS["tinh_trang_xe"]
+    moment = parse_moment(moc, "moc")
+    statuses, subs = parse_ids(trang_thai, "trang_thai"), parse_ids(trang_thai_con, "trang_thai_con")
+    points = parse_ids(diem_id, "diem_id")
+
+    def compute(conn: psycopg.Connection, clock: Clock) -> tuple[dict[str, Any], list[str]]:
+        at, exclusive, notes = resolve_moment(moment, clock)
+        rows = [row for row in _in_scope(state_rows(conn, domain, at, exclusive), points)
+                if row["trang_thai"] not in READY_STATUSES
+                and (not statuses or row["trang_thai"] in statuses)
+                and (not subs or (row["trang_thai_con"] or "") in subs)]
+        vehicles = [row["vehicle_id"] for row in rows]
+        orders = {row["vehicle_id"]: row for row in _fetch(conn, _OPEN_ORDERS, [vehicles, at, at])} if vehicles else {}
+        codes = sorted({order["ma_phu_tung"] for order in orders.values() if order["ma_phu_tung"]})
+        parts = {row["ma_phu_tung"]: row for row in _fetch(conn, _PARTS, [codes])} if codes else {}
+        handovers = ({row["vehicle_id"]: row for row in _fetch(conn, _PENDING_HANDOVERS, [vehicles])}
+                     if vehicles else {})
+        detail = chi_tiet or len(rows) <= AUTO_DETAIL
+        if detail and len(rows) > MAX_VEHICLE_DETAIL:
+            notes.append(f"Chi tiết từng xe chỉ cho {MAX_VEHICLE_DETAIL} xe đầu (theo nhóm); thu hẹp bằng trang_thai, "
+                         "trang_thai_con hoặc diem_id để xem đủ.")
+        grouped: dict[tuple[str, str | None], list[dict[str, Any]]] = defaultdict(list)
+        for row in rows:
+            grouped[(row["trang_thai"], row["trang_thai_con"])].append(row)
+        detailed = 0
+        result = []
+        for (status, sub), members in sorted(grouped.items(),
+                                             key=lambda item: (-len(item[1]), item[0][0], item[0][1] or "")):
+            ids = [row["vehicle_id"] for row in members]
+            entry: dict[str, Any] = {"trang_thai": status, "trang_thai_con": sub, "so_xe": len(members),
+                                     "tu": _span(row["ts"] for row in members),
+                                     "theo_diem": dict(sorted(Counter(row["diem_id"] for row in members).items()))}
+            own_orders = [orders[vehicle] for vehicle in ids if vehicle in orders]
+            if own_orders:
+                entry["lenh_sua_chua"] = {
+                    "so_xe_co_lenh": len(own_orders),
+                    "trang_thai_lenh": dict(Counter(order["trang_thai_con"] for order in own_orders)),
+                    "du_kien_xong": _span(order["ts_du_kien_xong"] for order in own_orders),
+                    "theo_xuong": dict(sorted(Counter(order["xuong_id"] for order in own_orders).items()))}
+            used = Counter(order["ma_phu_tung"] for order in own_orders if order["ma_phu_tung"])
+            if used:
+                entry["phu_tung"] = [_part(code, count, parts.get(code)) for code, count in used.most_common()]
+            pending = [handovers[vehicle] for vehicle in ids if vehicle in handovers]
+            if pending:
+                entry["giao_nhan_chua_xong"] = {"so_xe": len(pending),
+                                                "ts_du_kien": _span(item["ts_du_kien"] for item in pending)}
+            if detail and detailed < MAX_VEHICLE_DETAIL:
+                cars = []
+                for row in members[:MAX_VEHICLE_DETAIL - detailed]:
+                    order, handover = orders.get(row["vehicle_id"]), handovers.get(row["vehicle_id"])
+                    car = {"vehicle_id": row["vehicle_id"], "diem_id": row["diem_id"], "tu": iso(row["ts"]),
+                           "wo_id": order and order["wo_id"], "xuong_id": order and order["xuong_id"],
+                           "ma_phu_tung": order and order["ma_phu_tung"],
+                           "du_kien_xong": order and iso(order["ts_du_kien_xong"]),
+                           "giao_nhan_du_kien": handover and iso(handover["ts_du_kien"])}
+                    cars.append({key: value for key, value in car.items() if value is not None})
+                detailed += len(cars)
+                entry["chi_tiet_xe"] = cars
+                if len(cars) < len(ids):
+                    entry["xe"] = ids
+            else:
+                entry["xe"] = ids
+            result.append(entry)
+        stamps = [row["ts"] for row in rows] + [order["cap_nhat_luc"] for order in orders.values()] + [
+            part["cap_nhat_luc"] for part in parts.values()]
+        body = {"data_as_of": _latest(stamps), "dinh_nghia": NOT_READY_DEFINITION,
+                "pham_vi": {"diem_id": points or None, "trang_thai": statuses or None,
+                            "trang_thai_con": subs or None},
+                "moc": _moment_info(at, exclusive), "tong_xe_chua_san_sang": len(rows), "nhom": result}
+        return body, notes
+
+    return _metric(db, domain, "xe_chua_san_sang", compute)
+
+
+# --- A03: trạm và cổng sạc -------------------------------------------------------------------------------------------
+def _p90(values: list[float]) -> float | None:
+    """P90 nearest-rank (skill chi-so-ha-tang-sac)."""
+    ordered = sorted(values)
+    return round(ordered[math.ceil(0.9 * len(ordered)) - 1], 1) if ordered else None
+
+
+def _mean(values: list[float]) -> float | None:
+    return round(sum(values) / len(values), 1) if values else None
+
+
+def _minutes(delta: timedelta) -> float:
+    return delta.total_seconds() / 60
+
+
+def chi_so_tram_sac(db: Database, moc: str = "", tu: str = "", station_id: Any = "") -> Metric:
+    domain = DOMAINS["ha_tang_sac"]
+    moment, start_moment = parse_moment(moc, "moc"), parse_moment(tu, "tu")
+    stations = parse_ids(station_id, "station_id")
+
+    def compute(conn: psycopg.Connection, clock: Clock) -> tuple[dict[str, Any], list[str]]:
+        at, exclusive, notes = resolve_moment(moment, clock)
+
+        def by(value: datetime | None) -> bool:
+            return value is not None and (value < at if exclusive else value <= at)
+
+        last = at - timedelta(microseconds=1) if exclusive else at
+        start = start_moment.value if start_moment else datetime.combine(last.astimezone(VN).date(),
+                                                                          datetime.min.time(), VN)
+        if start > at:
+            raise ToolError("invalid_time", "tu phải trước moc")
+        op = "<" if exclusive else "<="
+        port_map = _fetch(conn, "SELECT DISTINCT station_id, port_id FROM api_ha_tang_sac.phien_sac "
+                                f"WHERE ts_den > %s AND ts_den {op} %s", [at - PORT_LOOKBACK, at])
+        status = {row["port_id"]: row for row in _fetch(
+            conn, "SELECT DISTINCT ON (port_id) port_id, ts, trang_thai FROM api_ha_tang_sac.cong_sac_status_log "
+                  f"WHERE ts {op} %s ORDER BY port_id, ts DESC", [at])}
+        sessions = _fetch(conn, "SELECT station_id, port_id, ts_den, ts_bat_dau, ts_ket_thuc "
+                                f"FROM api_ha_tang_sac.phien_sac WHERE ts_den > %s AND ts_den {op} %s",
+                          [min(start, at - QUEUE_LOOKBACK), at])
+        hours = _fetch(conn, "SELECT station_id, ngay, gio, ty_le_lap_day, so_xe_cho FROM "
+                             "api_ha_tang_sac.summary_tram_theo_gio WHERE ngay >= %s AND ngay <= %s",
+                       [start.astimezone(VN).date(), last.astimezone(VN).date()])
+        ports: dict[str, set[str]] = defaultdict(set)
+        for row in port_map:
+            ports[row["station_id"]].add(row["port_id"])
+        unmapped = sorted(set(status) - {port for members in ports.values() for port in members})
+        if unmapped:
+            notes.append(f"Cổng có nhật ký tình trạng nhưng không có phiên sạc trong {PORT_LOOKBACK.days} ngày trước "
+                         f"mốc (không xác định trạm): {', '.join(unmapped)}.")
+        wanted = stations or sorted(set(ports) | {row["station_id"] for row in sessions})
+        missing = [station for station in wanted if station not in ports]
+        if missing:
+            notes.append(f"Trạm không có phiên sạc nào trong {PORT_LOOKBACK.days} ngày trước mốc (không suy được cổng): "
+                         f"{', '.join(missing)}.")
+        table = []
+        for station in wanted:
+            own_ports = sorted(ports.get(station, set()))
+            faulty = [{"port_id": port, "tu": iso(status[port]["ts"])} for port in own_ports
+                      if port in status and status[port]["trang_thai"] == "loi"]
+            working = len(own_ports) - len(faulty)
+            own = [row for row in sessions if row["station_id"] == station]
+            charging = [row for row in own if by(row["ts_bat_dau"]) and not by(row["ts_ket_thuc"])]
+            queue = [row for row in own if by(row["ts_den"]) and not by(row["ts_bat_dau"])
+                     and row["ts_den"] > at - QUEUE_LOOKBACK]
+            waits_now = [_minutes(at - row["ts_den"]) for row in queue]
+            started = [row for row in own if by(row["ts_bat_dau"]) and row["ts_bat_dau"] >= start]
+            waits = [_minutes(row["ts_bat_dau"] - row["ts_den"]) for row in started]
+            usage = round(100 * len(charging) / working, 1) if working else None
+            congested = bool(queue) and (len(queue) >= working or (usage or 0) >= CONGESTED_FILL)
+            in_window = []
+            for row in hours:
+                begin = datetime.combine(row["ngay"], datetime.min.time(), VN) + timedelta(hours=row["gio"])
+                if row["station_id"] == station and begin >= start and begin + timedelta(hours=1) <= at:
+                    in_window.append((begin, row))
+            fills = [float(row["ty_le_lap_day"]) for _, row in in_window if row["ty_le_lap_day"] is not None]
+            table.append({
+                "station_id": station,
+                "cong": {"tong": len(own_ports), "hoat_dong": working, "loi": len(faulty), "cong_loi": faulty},
+                "tai_moc": {"dang_sac": len(charging), "dang_cho": len(queue), "ty_le_su_dung": usage,
+                            "cho_tb_phut": _mean(waits_now), "cho_lau_nhat_phut": round(max(waits_now), 1)
+                            if waits_now else None, "nghen": congested},
+                "trong_khung": {
+                    "so_phien_den": sum(1 for row in own if by(row["ts_den"]) and row["ts_den"] >= start),
+                    "so_phien_bat_dau_sac": len(started), "cho_tb_phut": _mean(waits), "cho_p90_phut": _p90(waits),
+                    "gio_tong_hop": len(in_window), "lap_day_tb": _mean(fills), "lap_day_max": max(fills) if fills else None,
+                    "so_xe_cho_max": max((row["so_xe_cho"] for _, row in in_window if row["so_xe_cho"] is not None),
+                                         default=None),
+                    "gio_nghen": [iso(begin) for begin, row in sorted(in_window, key=lambda item: item[0])
+                                  if (row["ty_le_lap_day"] or 0) >= CONGESTED_FILL and (row["so_xe_cho"] or 0) > 0]},
+            })
+        table.sort(key=lambda item: (not item["tai_moc"]["nghen"], -item["tai_moc"]["dang_cho"], -item["cong"]["loi"],
+                                     -(item["tai_moc"]["ty_le_su_dung"] or 0), item["station_id"]))
+        stamps = [row["ts"] for row in status.values()] + [row["ts_den"] for row in sessions if by(row["ts_den"])]
+        body = {
+            "data_as_of": _latest(stamps),
+            "dinh_nghia": {
+                "cong": f"cổng ↔ trạm suy từ phiên sạc {PORT_LOOKBACK.days} ngày trước mốc (danh mục cổng chính thức là "
+                        "Sheet cổng sạc trên Drive); tình trạng cổng tại mốc = dòng cong_sac_status_log gần nhất ≤ mốc, "
+                        "chưa có dòng = hoạt động; cổng loi không tính vào năng lực",
+                "dang_sac": "phiên đã bắt đầu sạc ≤ mốc, chưa kết thúc tại mốc",
+                "dang_cho": f"phiên đã đến trạm ≤ mốc (trong {int(QUEUE_LOOKBACK.total_seconds() // 3600)} giờ trước "
+                            "mốc), chưa bắt đầu sạc tại mốc; cho_tb_phut/cho_lau_nhat_phut = mốc − ts_den",
+                "ty_le_su_dung": "dang_sac / cong.hoat_dong × 100",
+                "nghen": f"có xe đang chờ và (số xe chờ ≥ số cổng hoạt động hoặc ty_le_su_dung ≥ "
+                         f"{CONGESTED_FILL:g})",
+                "trong_khung": "khung [tu, moc]: phut_cho = ts_bat_dau − ts_den của phiên bắt đầu sạc trong khung "
+                               "(trung bình, P90 nearest-rank); lap_day/so_xe_cho/gio_nghen từ summary_tram_theo_gio các "
+                               f"giờ đã kết thúc trong khung (giờ nghẽn = lấp đầy ≥ {CONGESTED_FILL:g}% và so_xe_cho > 0)",
+            },
+            "pham_vi": {"station_id": stations or None},
+            "moc": _moment_info(at, exclusive), "khung": {"tu": iso(start), "den": iso(at)},
+            "tong": {"so_tram": len(table), "cong_tong": sum(item["cong"]["tong"] for item in table),
+                     "cong_loi": sum(item["cong"]["loi"] for item in table),
+                     "dang_sac": sum(item["tai_moc"]["dang_sac"] for item in table),
+                     "dang_cho": sum(item["tai_moc"]["dang_cho"] for item in table),
+                     "tram_nghen": [item["station_id"] for item in table if item["tai_moc"]["nghen"]]},
+            "tram": table,
+        }
+        return body, notes
+
+    return _metric(db, domain, "chi_so_tram_sac", compute)
+
+
+# --- A04: cung–cầu theo ca -------------------------------------------------------------------------------------------
+def _shift_of(day: date, row_day: date, hour: int) -> str | None:
+    if row_day == day:
+        return next((name for name, (begin, end) in SHIFTS.items() if begin <= hour < min(end, 24)), None)
+    if row_day == day + timedelta(days=1) and hour < SHIFTS["dem"][1] - 24:
+        return "dem"
+    return None
+
+
+def chi_so_dap_ung_nhu_cau(db: Database, ngay: str = "", ca: Any = "", diem_id: Any = "", nhom_diem: Any = "",
+                           he_so: float = 0, theo_diem: bool = False) -> Metric:
+    domain = DOMAINS["nhu_cau_khu_vuc"]
+    wanted_day = parse_day(ngay, "ngay")
+    shifts = parse_ids(ca, "ca") or list(SHIFTS)
+    unknown = [name for name in shifts if name not in SHIFTS]
+    if unknown:
+        raise ToolError("invalid_argument", f"ca không hợp lệ: {', '.join(unknown)}; ca hợp lệ: {', '.join(SHIFTS)}")
+    points, groups = parse_ids(diem_id, "diem_id"), parse_groups(nhom_diem)
+    if he_so and not 0 < he_so <= 5:
+        raise ToolError("invalid_argument", "he_so phải trong (0, 5]")
+
+    def compute(conn: psycopg.Connection, clock: Clock) -> tuple[dict[str, Any], list[str]]:
+        notes: list[str] = []
+        day = wanted_day or clock.sim_now.astimezone(VN).date()
+        summary = {(row["diem_id"], row["ca"]): row for row in _fetch(
+            conn, "SELECT diem_id, ca, so_xe_can, so_chuyen, so_yeu_cau_that_bai FROM "
+                  "api_nhu_cau_khu_vuc.summary_cung_cau_ngay WHERE ngay = %s", [day])}
+        drivers = {(row["diem_id"], row["ca"]): row for row in _fetch(
+            conn, "SELECT diem_id, ca, sum(so_tai_xe_dang_ky) AS dang_ky, sum(so_tai_xe_thuc_te) AS thuc_te, "
+                  "count(so_tai_xe_thuc_te) AS co_thuc_te, count(*) AS dong FROM api_nhu_cau_khu_vuc.tai_xe_san_sang "
+                  "WHERE ngay = %s GROUP BY diem_id, ca", [day])}
+        plan = {(row["diem_id"], row["ca"]): row for row in _fetch(
+            conn, "SELECT diem_id, ca, sum(so_xe_muc_tieu) AS muc_tieu, sum(so_xe_toi_thieu) AS toi_thieu FROM "
+                  "api_nhu_cau_khu_vuc.ke_hoach_phan_bo GROUP BY diem_id, ca")}
+        hourly: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        for row in _fetch(conn, "SELECT diem_id, ngay, gio, sum(so_chuyen_du_bao) AS du_bao, "
+                                "sum(so_chuyen_thuc_te) AS thuc_te, sum(so_yeu_cau_that_bai) AS that_bai, "
+                                "count(so_chuyen_thuc_te) AS co_thuc_te FROM api_nhu_cau_khu_vuc.nhu_cau_theo_gio "
+                                "WHERE ngay >= %s AND ngay <= %s GROUP BY diem_id, ngay, gio",
+                          [day, day + timedelta(days=1)]):
+            shift = _shift_of(day, row["ngay"], row["gio"])
+            if shift:
+                hourly[(row["diem_id"], shift)].append(row)
+        known_points = sorted({point for point, _ in summary} | {point for point, _ in hourly})
+        missing = [point for point in points if point not in known_points]
+        if missing:
+            notes.append(f"Không có dữ liệu cho điểm: {', '.join(missing)}.")
+        scope = [point for point in known_points if not points or point in points]
+
+        def shift_status(name: str) -> str:
+            begin = datetime.combine(day, datetime.min.time(), VN) + timedelta(hours=SHIFTS[name][0])
+            end = datetime.combine(day, datetime.min.time(), VN) + timedelta(hours=SHIFTS[name][1])
+            return "da_ket_thuc" if clock.sim_now >= end else ("dang_dien_ra" if clock.sim_now >= begin else
+                                                                "chua_bat_dau")
+
+        def metrics(name: str, members: list[str], full: bool) -> dict[str, Any]:
+            rows = [summary[(point, name)] for point in members if (point, name) in summary]
+            hours = [row for point in members for row in hourly.get((point, name), [])]
+            known = [row for row in hours if row["co_thuc_te"]]
+            served = sum(int(row["thuc_te"] or 0) for row in known)
+            failed = sum(int(row["that_bai"] or 0) for row in known)
+            need = sum(int(row["so_xe_can"] or 0) for row in rows)
+            driver_rows = [drivers[(point, name)] for point in members if (point, name) in drivers]
+            actual_known = driver_rows and all(row["co_thuc_te"] == row["dong"] for row in driver_rows)
+            entry: dict[str, Any] = {"ca": name, "so_xe_can": need}
+            if he_so:
+                entry["so_xe_can_dieu_chinh"] = sum(math.ceil(int(row["so_xe_can"] or 0) * he_so) for row in rows)
+            entry.update({
+                "tai_xe_dang_ky": sum(int(row["dang_ky"] or 0) for row in driver_rows),
+                "tai_xe_thuc_te": sum(int(row["thuc_te"] or 0) for row in driver_rows) if actual_known else None,
+                "chuyen_thuc_te": served, "yeu_cau_that_bai": failed,
+                "ty_le_dap_ung": round(100 * served / (served + failed), 1) if served + failed else None})
+            if full:
+                hours_known = len({(row["ngay"], row["gio"]) for row in known})
+                plans = [plan[(point, name)] for point in members if (point, name) in plan]
+                entry.update({
+                    "trang_thai_ca": shift_status(name),
+                    "so_xe_muc_tieu": sum(int(row["muc_tieu"] or 0) for row in plans),
+                    "so_xe_toi_thieu": sum(int(row["toi_thieu"] or 0) for row in plans),
+                    "chuyen_du_bao": round(sum(float(row["du_bao"] or 0) for row in hours), 1),
+                    "gio_da_co_thuc_te": hours_known, "gio_cua_ca": SHIFTS[name][1] - SHIFTS[name][0]})
+                ended = [row for row in rows if row["so_chuyen"] is not None]
+                if rows and len(ended) == len(rows):
+                    trips = sum(int(row["so_chuyen"]) for row in ended)
+                    lost = sum(int(row["so_yeu_cau_that_bai"] or 0) for row in ended)
+                    entry.update({"chuyen_summary": trips, "yeu_cau_that_bai_summary": lost,
+                                  "ty_le_dap_ung_summary": round(100 * trips / (trips + lost), 1) if trips + lost
+                                  else None})
+            return entry
+
+        body: dict[str, Any] = {
+            "data_as_of": _latest(datetime.combine(row["ngay"], datetime.min.time(), VN) + timedelta(hours=row["gio"] + 1)
+                                  for rows in hourly.values() for row in rows if row["co_thuc_te"]),
+            "dinh_nghia": {
+                "ca": "sang 06–14, chieu 14–22, dem 22–06 hôm sau (ca đêm thuộc ngày bắt đầu ca)",
+                "ty_le_dap_ung": "Σ chuyen_thuc_te / Σ (chuyen_thuc_te + yeu_cau_that_bai) × 100 (1 chữ số), chỉ trên giờ "
+                                 "đã có số thực tế (gio_da_co_thuc_te / gio_cua_ca); nhóm tính lại từ tử số, mẫu số",
+                "ty_le_dap_ung_summary": "cùng công thức trên so_chuyen, so_yeu_cau_that_bai của summary_cung_cau_ngay, chỉ "
+                                         "khi ca đã kết thúc (đối chiếu; khác số theo giờ thì nêu cả hai)",
+                "so_xe_can": "Σ so_xe_can của summary_cung_cau_ngay (số có sẵn từ dự báo)",
+                "so_xe_can_dieu_chinh": "Σ ceil(so_xe_can × he_so) theo điểm; he_so do người gọi đưa (giả định)",
+                "so_xe_muc_tieu_toi_thieu": "ke_hoach_phan_bo",
+                "tai_xe": "tai_xe_san_sang: đăng ký luôn có; thực tế chỉ khi ca đã kết thúc (null = chưa biết)",
+                "ngoai_mien": "xe sẵn sàng/trạng thái xe thuộc miền tình trạng xe, không có trong tool này",
+            },
+            "ngay": day.isoformat(), "pham_vi": {"diem_id": points or None, "so_diem": len(scope)},
+            **({"he_so": he_so} if he_so else {}),
+            "ca": [metrics(name, scope, True) for name in shifts],
+        }
+        if groups:
+            body["nhom"] = [{"ten": name, "diem_id": ids, "ca": [metrics(shift, ids, False) for shift in shifts]}
+                            for name, ids in groups.items()]
+        if theo_diem:
+            body["theo_diem"] = [{"diem_id": point, "ca": [metrics(shift, [point], False) for shift in shifts]}
+                                 for point in scope]
+        if any(entry["trang_thai_ca"] != "da_ket_thuc" for entry in body["ca"]):
+            notes.append("Có ca chưa kết thúc: chuyến/thất bại chỉ gồm giờ đã kết thúc (gio_da_co_thuc_te); "
+                         "tai_xe_thuc_te null = chưa biết, không phải 0.")
+        return body, notes
+
+    return _metric(db, domain, "chi_so_dap_ung_nhu_cau", compute)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -867,8 +1484,102 @@ def build_server(db: Database, *, max_bytes: int = DEFAULT_MAX_FILE_BYTES, log: 
 
     for domain in DOMAINS.values():
         add_domain(domain)
+    _add_metric_tools(server, db, run)
     _flatten_schemas(server)
     return server
+
+
+def _metric_result(metric: Metric) -> CallToolResult:
+    text = json.dumps(metric.payload, ensure_ascii=False, separators=(",", ":"), default=str)
+    return CallToolResult(content=[TextContent(type="text", text=text)],
+                          **({"_meta": {DATA_VERSION_META_KEY: metric.data_version}} if metric.data_version else {}))
+
+
+MOMENT_HELP = "Mốc (giờ VN): YYYY-MM-DD HH:MM; chỉ có ngày = hết ngày đó; trống = sim_now"
+POINTS_HELP = "Tùy chọn: mã điểm cách nhau dấu phẩy (phạm vi); trống = mọi điểm"
+GROUPS_HELP = ('Tùy chọn, chuỗi JSON nhóm → mã điểm, ví dụ {"<tên khu vực>": ["<mã điểm>", ...]}: thêm chỉ số theo '
+               "từng nhóm (tính lại từ tử số, mẫu số)")
+METRIC_NOTE = (" Một lời gọi trả JSON nhỏ (tử số, mẫu số, công thức, mốc, sim_now, data_as_of) — dùng thay export + "
+               "code_sandbox khi câu hỏi là chỉ số này; câu hỏi khác vẫn export.")
+
+
+def _add_metric_tools(server: MCPServer, db: Database,
+                      run: Callable[[str, dict[str, Any], Callable[[], CallToolResult]], CallToolResult]) -> None:
+    """Tool chỉ số (Spec 028, bổ sung 07/10/2026): mỗi tool thuộc một miền, chạy bằng role của miền đó."""
+    a02, a03, a04 = (DOMAINS[key].agent for key in ("tinh_trang_xe", "ha_tang_sac", "nhu_cau_khu_vuc"))
+
+    def san_sang(
+        moc: Annotated[str, Field(max_length=40, description=MOMENT_HELP)] = "",
+        moc_so_sanh: Annotated[str, Field(max_length=40, description=(
+            "Mốc so sánh (giờ VN); trống = moc − 1 ngày (cùng giờ hôm trước); 'khong' = không so sánh"))] = "",
+        diem_id: Annotated[str, Field(max_length=2000, description=POINTS_HELP)] = "",
+        nhom_diem: Annotated[str, Field(max_length=4000, description=GROUPS_HELP)] = "",
+        theo_diem: Annotated[bool, Field(description="true = thêm bảng theo từng điểm")] = False,
+    ) -> CallToolResult:
+        args = {"moc": moc, "moc_so_sanh": moc_so_sanh, "diem_id": diem_id, "nhom_diem": nhom_diem,
+                "theo_diem": theo_diem}
+        return run("chi_so_san_sang_xe", args, lambda: _metric_result(
+            chi_so_san_sang_xe(db, moc, moc_so_sanh, diem_id, nhom_diem, theo_diem)))
+
+    def chua_san_sang(
+        moc: Annotated[str, Field(max_length=40, description=MOMENT_HELP)] = "",
+        trang_thai: Annotated[str, Field(max_length=200, description=(
+            "Tùy chọn: trạng thái cách nhau dấu phẩy (ví dụ SUA_CHUA); trống = mọi trạng thái chưa sẵn sàng"))] = "",
+        trang_thai_con: Annotated[str, Field(max_length=200, description=(
+            "Tùy chọn: trạng thái con cách nhau dấu phẩy (giá trị của từ điển dữ liệu)"))] = "",
+        diem_id: Annotated[str, Field(max_length=2000, description=POINTS_HELP)] = "",
+        chi_tiet: Annotated[bool, Field(description=(
+            f"true = kèm chi tiết từng xe (tối đa {MAX_VEHICLE_DETAIL}); tự bật khi ≤ {AUTO_DETAIL} xe"))] = False,
+    ) -> CallToolResult:
+        args = {"moc": moc, "trang_thai": trang_thai, "trang_thai_con": trang_thai_con, "diem_id": diem_id,
+                "chi_tiet": chi_tiet}
+        return run("xe_chua_san_sang", args, lambda: _metric_result(
+            xe_chua_san_sang(db, moc, trang_thai, trang_thai_con, diem_id, chi_tiet)))
+
+    def tram_sac(
+        moc: Annotated[str, Field(max_length=40, description=MOMENT_HELP)] = "",
+        tu: Annotated[str, Field(max_length=40, description=(
+            "Đầu khung (giờ VN) cho chỉ số trong khung [tu, moc]; trống = 00:00 ngày của moc"))] = "",
+        station_id: Annotated[str, Field(max_length=500, description=(
+            "Tùy chọn: mã trạm cách nhau dấu phẩy; trống = mọi trạm"))] = "",
+    ) -> CallToolResult:
+        args = {"moc": moc, "tu": tu, "station_id": station_id}
+        return run("chi_so_tram_sac", args, lambda: _metric_result(chi_so_tram_sac(db, moc, tu, station_id)))
+
+    def dap_ung(
+        ngay: Annotated[str, Field(max_length=40, description="Ngày ca (YYYY-MM-DD, giờ VN); trống = ngày của sim_now")] = "",
+        ca: Annotated[str, Field(max_length=40, description="Tùy chọn: sang, chieu, dem (cách nhau dấu phẩy); trống = cả ba")] = "",
+        diem_id: Annotated[str, Field(max_length=2000, description=POINTS_HELP)] = "",
+        nhom_diem: Annotated[str, Field(max_length=4000, description=GROUPS_HELP)] = "",
+        he_so: Annotated[float, Field(ge=0, le=5, description=(
+            "Tùy chọn: hệ số nhu cầu (Sheet hệ số trên Drive) để tính so_xe_can_dieu_chinh; 0 = không áp"))] = 0,
+        theo_diem: Annotated[bool, Field(description="true = thêm bảng theo từng điểm")] = False,
+    ) -> CallToolResult:
+        args = {"ngay": ngay, "ca": ca, "diem_id": diem_id, "nhom_diem": nhom_diem, "he_so": he_so,
+                "theo_diem": theo_diem}
+        return run("chi_so_dap_ung_nhu_cau", args, lambda: _metric_result(
+            chi_so_dap_ung_nhu_cau(db, ngay, ca, diem_id, nhom_diem, he_so, theo_diem)))
+
+    server.tool(name="chi_so_san_sang_xe", description=(
+        f"{a02}. Tool chỉ số: tỷ lệ sẵn sàng (SAN_SANG, DANG_CHAY, DANG_SAC / mọi xe) và phân rã xe chưa sẵn sàng theo "
+        f"(trang_thai, trang_thai_con) tổng 100% tại một mốc, so với mốc so sánh (mặc định cùng giờ hôm trước) kèm chênh "
+        f"lệch theo nhóm; theo phạm vi điểm, nhóm điểm (khu vực) hoặc từng điểm.{METRIC_NOTE}"),
+        annotations=READ_ONLY)(san_sang)
+    server.tool(name="xe_chua_san_sang", description=(
+        f"{a02}. Tool chỉ số: các xe chưa sẵn sàng tại một mốc theo nhóm (trang_thai, trang_thai_con): mã xe, từ khi "
+        f"nào, theo điểm; lệnh sửa chữa đang mở (xưởng, dự kiến xong), phụ tùng đang chờ (tồn kho, lead time, ngày có "
+        f"hàng ước tính), biên bản giao nhận chưa xong.{METRIC_NOTE}"),
+        annotations=READ_ONLY)(chua_san_sang)
+    server.tool(name="chi_so_tram_sac", description=(
+        f"{a03}. Tool chỉ số: theo trạm tại một mốc — cổng tổng/hoạt động/lỗi (từ khi nào), xe đang sạc, xe đang chờ, "
+        f"thời gian chờ, tỷ lệ sử dụng, nghẽn; trong khung [tu, moc] — phiên đến/bắt đầu, chờ TB và P90, lấp đầy, giờ "
+        f"nghẽn. Trạm nghẽn/xếp hàng đứng trước.{METRIC_NOTE}"),
+        annotations=READ_ONLY)(tram_sac)
+    server.tool(name="chi_so_dap_ung_nhu_cau", description=(
+        f"{a04}. Tool chỉ số: cung–cầu theo ca của một ngày — số xe cần (và điều chỉnh theo hệ số nếu đưa), số xe mục "
+        f"tiêu/tối thiểu, tài xế đăng ký/thực tế, chuyến, yêu cầu thất bại, tỷ lệ đáp ứng (chỉ giờ đã kết thúc); theo "
+        f"phạm vi điểm, nhóm điểm (khu vực) hoặc từng điểm.{METRIC_NOTE}"),
+        annotations=READ_ONLY)(dap_ung)
 
 
 def _flatten_schemas(server: MCPServer) -> None:

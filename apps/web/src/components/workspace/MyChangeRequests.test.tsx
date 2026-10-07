@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { MyChangeRequests, sentNotice } from './MyChangeRequests';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
 
@@ -28,11 +28,6 @@ describe('sentNotice', () => {
 });
 
 describe('MyChangeRequests', () => {
-  beforeEach(() => {
-    window.localStorage.removeItem('cai:my-requests:collapsed');
-    window.localStorage.removeItem(`cai:my-requests:seen:${ME}`);
-  });
-
   it('hiện yêu cầu của chính mình với trạng thái: chờ ai duyệt, đã áp, bị từ chối kèm ghi chú, áp thất bại', async () => {
     stubFetch((url) => url.includes('/api/v1/template-changes') ? jsonResponse({ can_propose: true, items: [
       change('tcr_wait'),
@@ -65,25 +60,12 @@ describe('MyChangeRequests', () => {
     expect(item('Sửa cấu hình agent tcr_bad').getByText(/áp thất bại: Template đã thay đổi/)).toBeInTheDocument();
   });
 
-  it('không có yêu cầu nào của mình thì không hiện mục', async () => {
-    const stub = stubFetch((url) => url.includes('/api/v1/template-changes') ? jsonResponse({ can_propose: true, items: [change('tcr_x', { requester_id: 'other' })] }) : undefined);
+  it('không có yêu cầu nào của mình thì nói cách gửi, không liệt kê yêu cầu của người khác', async () => {
+    stubFetch((url) => url.includes('/api/v1/template-changes') ? jsonResponse({ can_propose: true, items: [change('tcr_x', { requester_id: 'other' })] }) : undefined);
     render(<MyChangeRequests devUser={ME} reloadKey={0} />);
-    await waitFor(() => expect(stub.callsTo('/api/v1/template-changes')).toHaveLength(1));
-    expect(screen.queryByRole('region', { name: 'Yêu cầu của tôi' })).not.toBeInTheDocument();
-  });
-
-  it('thu gọn cả khối, mặc định gọn khi không còn yêu cầu đang chờ và nhớ lựa chọn', async () => {
-    stubFetch((url) => url.includes('/api/v1/template-changes') ? jsonResponse({ can_propose: true, items: [
-      change('tcr_ok', { status: 'applied', result: { template_version: 7, code: null, message: null } }),
-    ] }) : undefined);
-    render(<MyChangeRequests devUser={ME} reloadKey={0} />);
-    const toggle = await screen.findByRole('button', { name: 'Mở danh sách yêu cầu' });
-    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
-    fireEvent.click(toggle);
-    expect(screen.getAllByRole('listitem')).toHaveLength(1);
-    expect(window.localStorage.getItem('cai:my-requests:collapsed')).toBe('0');
-    fireEvent.click(screen.getByRole('button', { name: 'Thu gọn danh sách yêu cầu' }));
-    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+    const section = await screen.findByRole('region', { name: 'Yêu cầu của tôi' });
+    expect(section).toHaveTextContent(/Bạn chưa gửi yêu cầu nào/);
+    expect(within(section).queryByRole('listitem')).not.toBeInTheDocument();
   });
 
   it('ẩn yêu cầu đã xử lý khỏi danh sách, xem lại và bỏ ẩn; yêu cầu đang chờ không có nút ẩn', async () => {
@@ -104,16 +86,5 @@ describe('MyChangeRequests', () => {
     const back = (await screen.findByText('Sửa cấu hình agent tcr_no')).closest('li') as HTMLElement;
     fireEvent.click(within(back).getByRole('button', { name: 'Bỏ ẩn' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: /yêu cầu đã ẩn/ })).not.toBeInTheDocument());
-  });
-
-  it('hiện chấm đỏ khi có kết quả mới sau lần xem cuối và tắt khi mở khối', async () => {
-    window.localStorage.setItem(`cai:my-requests:seen:${ME}`, '2026-10-06T07:00:00Z');
-    stubFetch((url) => url.includes('/api/v1/template-changes') ? jsonResponse({ can_propose: true, items: [
-      change('tcr_no', { status: 'rejected', updated_at: '2026-10-06T09:00:00Z' }),
-    ] }) : undefined);
-    render(<MyChangeRequests devUser={ME} reloadKey={0} />);
-    expect(await screen.findByTestId('my-requests-new')).toHaveTextContent('1');
-    fireEvent.click(screen.getByRole('button', { name: /danh sách yêu cầu/ }));
-    await waitFor(() => expect(screen.queryByTestId('my-requests-new')).not.toBeInTheDocument());
   });
 });

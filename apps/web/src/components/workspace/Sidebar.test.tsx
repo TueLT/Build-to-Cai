@@ -272,7 +272,7 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
     fireEvent.dragStart(row, { dataTransfer });
     const zone = screen.getByRole('group', { name: 'Agent đã ghim' });
     // Trạng thái kéo được đặt sau dragstart (không đổi DOM trong chính dragstart).
-    await waitFor(() => expect(zone).toHaveClass('p-1.5'));
+    await waitFor(() => expect(zone).toHaveClass('outline-dashed'));
     fireEvent.dragOver(zone, { dataTransfer, clientX: 0, clientY: 0 });
     fireEvent.drop(zone, { dataTransfer, clientX: 0, clientY: 0 });
     fireEvent.dragEnd(row, { dataTransfer });

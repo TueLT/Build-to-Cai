@@ -43,30 +43,11 @@ function detail(t: (key: string, options?: Record<string, unknown>) => string, c
   }
 }
 
-const COLLAPSE_KEY = 'cai:my-requests:collapsed';
-function readCollapsed(): boolean | null {
-  try {
-    const stored = window.localStorage.getItem(COLLAPSE_KEY);
-    return stored === null ? null : stored === '1';
-  } catch { return null; }
-}
-function writeCollapsed(collapsed: boolean): void {
-  try { window.localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0'); } catch { /* storage bị chặn: chỉ đổi trong phiên này */ }
-}
-
-const seenKey = (devUser: string) => `cai:my-requests:seen:${devUser}`;
-function readSeen(devUser: string): string | null {
-  try { return window.localStorage.getItem(seenKey(devUser)); } catch { return null; }
-}
-function writeSeen(devUser: string, at: string): void {
-  try { window.localStorage.setItem(seenKey(devUser), at); } catch { /* storage bị chặn: chấm đỏ hiện lại lần sau */ }
-}
-
 /**
  * Yêu cầu sửa Template do chính người dùng gửi, kèm trạng thái (Spec 058 §12): người gửi không có `admin.view` nên không
  * vào được tab duyệt, đây là chỗ duy nhất họ thấy yêu cầu đang chờ ai, đã duyệt hay bị từ chối kèm ghi chú.
- * Tự đọc lại định kỳ khi còn yêu cầu đang mở. Khối thu gọn được (mặc định mở khi còn yêu cầu đang chờ, gọn khi đã xong hết);
- * yêu cầu đã áp/hết hạn hiện một dòng (bấm để mở chi tiết), và ẩn được khỏi danh sách (chỉ phía người gửi, admin vẫn thấy).
+ * Tự đọc lại định kỳ khi còn yêu cầu đang mở. Nằm trong tab "Yêu cầu của tôi" của màn Agent; yêu cầu đã áp/hết hạn hiện một
+ * dòng (bấm để mở chi tiết), và ẩn được khỏi danh sách (chỉ phía người gửi, admin vẫn thấy).
  */
 export function MyChangeRequests({ devUser, reloadKey }: { devUser: string; reloadKey: number }) {
   const { t } = useTranslation();
@@ -74,8 +55,6 @@ export function MyChangeRequests({ devUser, reloadKey }: { devUser: string; relo
   const refDisplay = useRefDisplay();
   const list = useApiResource((signal) => listTemplateChanges({ devUser, signal }), [devUser, reloadKey],
     undefined, `template-changes:mine:${devUser}`);
-  const [pref, setPref] = useState<boolean | null>(readCollapsed);
-  const [seen, setSeen] = useState<string | null>(() => readSeen(devUser));
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [showHidden, setShowHidden] = useState(false);
   const [actionError, setActionError] = useState<ApiError | null>(null);
@@ -88,31 +67,15 @@ export function MyChangeRequests({ devUser, reloadKey }: { devUser: string; relo
     return () => window.clearInterval(timer);
   }, [open, reload]);
 
-  // Kết quả mới (đã xử lý sau lần cuối người dùng mở khối) hiện chấm đỏ; mở khối là đã xem. Lần đầu chưa có mốc thì lấy
-  // mốc hiện tại để không báo ticket cũ.
-  const stamp = (value: string) => Date.parse(value);
-  const finished = mine.filter((change) => !OPEN.includes(change.status) && !change.dismissed);
-  const latestFinished = finished.reduce<string | null>((latest, change) =>
-    latest === null || stamp(change.updated_at) > stamp(latest) ? change.updated_at : latest, null);
-  const unseenCount = seen === null ? 0 : finished.filter((change) => stamp(change.updated_at) > stamp(seen)).length;
-  const blockOpen = (pref ?? !mine.some((change) => OPEN.includes(change.status) && !change.dismissed)) === false;
-  useEffect(() => {
-    if (!latestFinished) return;
-    if (seen === null || (blockOpen && stamp(latestFinished) > stamp(seen))) {
-      writeSeen(devUser, latestFinished);
-      setSeen(latestFinished);
-    }
-  }, [devUser, latestFinished, seen, blockOpen]);
-
   if (list.error) return <ApiErrorBanner error={list.error} onRetry={list.reload} />;
-  if (!mine.length) return null;
+  if (!list.data) return null;
+  // Spec 058 §12: tab hiện cho mọi người có `template.propose`; chưa gửi lần nào thì nói cách gửi thay vì để trống.
+  if (!mine.length) {
+    return <section aria-label={t('myRequests.title')}><p className="text-xs text-[var(--muted-foreground)]">{t('myRequests.empty')}</p></section>;
+  }
 
   const hidden = mine.filter((change) => change.dismissed);
   const shown = mine.filter((change) => !change.dismissed || showHidden);
-  const openCount = mine.filter((change) => OPEN.includes(change.status) && !change.dismissed).length;
-  // Chưa chọn thì tự quyết: còn yêu cầu đang chờ thì mở để thấy kết quả, xong hết thì gọn.
-  const collapsed = pref ?? openCount === 0;
-  const toggle = () => { writeCollapsed(!collapsed); setPref(!collapsed); };
   const toggleOne = (id: string) => setExpanded((prev) => {
     const next = new Set(prev);
     if (!next.delete(id)) next.add(id);
@@ -128,27 +91,8 @@ export function MyChangeRequests({ devUser, reloadKey }: { devUser: string; relo
 
   return (
     <section className="space-y-2" aria-label={t('myRequests.title')}>
-      <div className="flex items-center justify-between gap-2">
-        <button type="button" onClick={toggle} aria-expanded={!collapsed}
-          aria-label={collapsed ? t('myRequests.expand') : t('myRequests.collapse')}
-          className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold uppercase tracking-wide ${
-            unseenCount > 0 ? 'border-[var(--red)] bg-[var(--red-soft)] text-[var(--red)]'
-              : openCount > 0 ? 'border-[var(--amber)] bg-[var(--amber-soft)] text-[var(--foreground)]'
-                : 'border-[var(--border)] text-[var(--muted-foreground)]'}`}>
-          <MorphIcon icon={collapsed ? ChevronRight : ChevronDown} size={14} />
-          <span>{t('myRequests.title')} <span className="font-normal">({mine.length - hidden.length})</span></span>
-          {unseenCount > 0 && (
-            <span data-testid="my-requests-new" aria-label={t('myRequests.newResults', { count: unseenCount })}
-              className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--red)] px-1.5 text-[11px] font-bold leading-none text-white">
-              {unseenCount}
-            </span>
-          )}
-          {openCount > 0 && <span className="badge amber normal-case">{t('myRequests.open', { count: openCount })}</span>}
-        </button>
-        {!collapsed && <button type="button" className="btn ghost small" onClick={list.reload}>{t('myRequests.refresh')}</button>}
-      </div>
       {actionError && <ApiErrorBanner error={actionError} onRetry={() => setActionError(null)} />}
-      {!collapsed && (
+      {(
         <>
           {!shown.length && <p className="text-xs text-[var(--muted-foreground)]">{t('myRequests.allHidden')}</p>}
           <ul className="max-h-72 space-y-2 overflow-y-auto">
@@ -195,7 +139,7 @@ export function MyChangeRequests({ devUser, reloadKey }: { devUser: string; relo
                         </p>
                       )}
                       {(change.changes ?? []).length > 0 && (
-                        <details><summary className="cursor-pointer">{t('myRequests.changes')}</summary><ChangesTable change={change} /></details>
+                        <details><summary className="cursor-pointer">{t('myRequests.changes')}</summary><ChangesTable rows={change.changes ?? []} /></details>
                       )}
                     </>
                   )}

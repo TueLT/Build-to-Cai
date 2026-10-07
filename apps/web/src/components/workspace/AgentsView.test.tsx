@@ -30,7 +30,7 @@ describe('AgentsView', () => {
       return undefined;
     });
     const onSaved = vi.fn();
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={onSaved} />);
+    render(<AgentsView devUser={MANAGER} onSaved={onSaved} />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Skill' }, { timeout: 3000 }));
     const skill = screen.getByRole('option', { name: /Rà soát tồn kho/ });
@@ -57,17 +57,93 @@ describe('AgentsView', () => {
       if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={vi.fn()} />);
-    expect(await screen.findByText(/Bạn không sửa trực tiếp được agent này/, undefined, { timeout: 3000 })).toBeInTheDocument();
-    expect(screen.getByText('Chưa có thay đổi nào để gửi')).toBeInTheDocument();
+    render(<AgentsView devUser={MANAGER} onSaved={vi.fn()} />);
+    // Không còn banner hướng dẫn và nút "Mở chat thử".
+    await screen.findByLabelText('Instructions', undefined, { timeout: 3000 });
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Bạn không sửa trực tiếp được agent này/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mở chat thử' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Chưa có thay đổi nào/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Đã lưu/)).not.toBeInTheDocument();
+    // Ô lý do không còn nằm cuối form: chỉ có trong hộp xác nhận.
+    expect(screen.queryByLabelText('Lý do')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Hướng dẫn mới' } });
+    fireEvent.change(screen.getByLabelText('Tên agent'), { target: { value: 'Phân tích mới' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' }));
+    // Bấm gửi chỉ mở hộp xác nhận: liệt kê đúng các trường đã đổi, chưa gọi API.
+    const dialog = await screen.findByRole('dialog', { name: 'Gửi yêu cầu sửa agent Phân tích mẫu' });
+    const table = within(dialog).getByRole('table');
+    expect(within(table).getAllByRole('rowheader').map(cell => cell.textContent)).toEqual(['Tên', 'Instructions']);
+    expect(stub.callsTo('/api/v1/template-changes').filter(call => call.method === 'POST')).toHaveLength(0);
+    // Lý do bắt buộc.
+    const send = within(dialog).getByRole('button', { name: 'Gửi yêu cầu' });
+    expect(send).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Lý do'), { target: { value: 'Cần ngắn gọn hơn' } });
+    fireEvent.click(send);
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã gửi yêu cầu cho admin duyệt');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const [request] = stub.callsTo('/api/v1/template-changes').filter(call => call.method === 'POST');
+    expect(request.body).toMatchObject({ operation: 'agent.configure', target: 'stock-analyst', summary: 'Cần ngắn gọn hơn',
+      body: { instructions: 'Hướng dẫn mới', name: 'Phân tích mới', expected_version: 0 } });
+    expect(stub.callsTo('/configuration-revisions')).toHaveLength(0);
+  });
+
+  it('Spec 058: hộp xác nhận "Quay lại sửa" không gửi và giữ nguyên thay đổi trong form', async () => {
+    const config = { ...CONFIG, can_configure: false, can_propose: true };
+    const stub = stubFetch((url) => {
+      if (url.includes('/api/v1/template-changes')) return jsonResponse({ items: [], can_propose: true });
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} />);
+    fireEvent.change(await screen.findByLabelText('Instructions', undefined, { timeout: 3000 }), { target: { value: 'Hướng dẫn mới' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Quay lại sửa' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Instructions')).toHaveValue('Hướng dẫn mới');
+    expect(stub.callsTo('/api/v1/template-changes').filter(call => call.method === 'POST')).toHaveLength(0);
+  });
+
+  it('Spec 058: tắt agent ở chế độ gửi yêu cầu cũng qua hộp xác nhận, kèm lý do', async () => {
+    const config = { ...CONFIG, can_configure: false, can_propose: true, disabled: false, template_version: 3 };
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/api/v1/template-changes') && init?.method === 'POST') {
+        return jsonResponse({ proposal_id: 'tcr_2', run_id: 'run_tcr_2', status: 'pending', title: 'Tắt agent stock-analyst' }, 201);
+      }
+      if (url.includes('/api/v1/template-changes')) return jsonResponse({ items: [], can_propose: true });
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Tắt agent' }, { timeout: 3000 }));
+    const dialog = await screen.findByRole('dialog', { name: 'Gửi yêu cầu tắt agent Phân tích mẫu' });
+    expect(within(dialog).getByRole('rowheader')).toHaveTextContent('Trạng thái');
+    expect(stub.callsTo('/api/v1/template-changes').filter(call => call.method === 'POST')).toHaveLength(0);
+    fireEvent.change(within(dialog).getByLabelText('Lý do'), { target: { value: 'Tạm dừng để rà soát' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Gửi yêu cầu' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã gửi yêu cầu cho admin duyệt');
     const [request] = stub.callsTo('/api/v1/template-changes').filter(call => call.method === 'POST');
-    expect(request.body).toMatchObject({ operation: 'agent.configure', target: 'stock-analyst',
-      body: { instructions: 'Hướng dẫn mới', expected_version: 0 } });
-    expect(stub.callsTo('/configuration-revisions')).toHaveLength(0);
+    expect(request.body).toMatchObject({ operation: 'agent.set_status', target: 'stock-analyst', summary: 'Tạm dừng để rà soát',
+      body: { expected_template_version: 3, disabled: true } });
+  });
+
+  it('Spec 058 §12: được gửi yêu cầu thì luôn có tab "Yêu cầu của tôi", chưa gửi lần nào thì nói cách gửi', async () => {
+    const config = { ...CONFIG, can_configure: false, can_propose: true };
+    stubFetch((url) => {
+      if (url.includes('/api/v1/template-changes')) return jsonResponse({ items: [], can_propose: true });
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} />);
+    fireEvent.click(await screen.findByRole('tab', { name: /Yêu cầu của tôi \(0\)/ }, { timeout: 3000 }));
+    expect(screen.getByRole('tab', { name: /Yêu cầu của tôi \(0\)/ })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText(/Bạn chưa gửi yêu cầu nào/)).toBeInTheDocument();
   });
 
   it('Spec 054 §8: chọn mức suy nghĩ của agent (trống = theo model trong catalog) và lưu reasoning_effort', async () => {
@@ -82,7 +158,7 @@ describe('AgentsView', () => {
       if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={vi.fn()} />);
+    render(<AgentsView devUser={MANAGER} onSaved={vi.fn()} />);
     // Thanh trượt ba mức (Thấp, Vừa, Cao): đang "Theo model" thì khóa; bỏ tích mới kéo được.
     const effort = await screen.findByRole('slider', { name: 'Mức suy nghĩ (reasoning effort)' }, { timeout: 3000 });
     expect(effort).toBeDisabled();
@@ -109,7 +185,7 @@ describe('AgentsView', () => {
       if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={vi.fn()} />);
+    render(<AgentsView devUser={MANAGER} onSaved={vi.fn()} />);
     const steps = await screen.findByRole('slider', { name: 'Số lượt gọi model tối đa' }, { timeout: 3000 });
     expect(steps).toBeDisabled();
     expect(steps).toHaveAttribute('max', '16');
@@ -147,17 +223,26 @@ describe('AgentsView', () => {
       if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    render(<AgentsView devUser={MANAGER} />);
     // Người dùng lưu qua trình sửa (không lưu trực tiếp được): có ô lý do, và câu xác nhận nêu rõ người duyệt.
     fireEvent.change(await screen.findByLabelText('Instructions', undefined, { timeout: 3000 }), { target: { value: 'Hướng dẫn mới' } });
-    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'Cần ngắn gọn hơn' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Lý do'), { target: { value: 'Cần ngắn gọn hơn' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Gửi yêu cầu' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã chuyển cho Quản trị org Green SM (user-fleet-admin) duyệt');
+    // Thông báo ở đầu form có nút mở danh sách yêu cầu (form đã về cấu hình hiện hành).
+    expect(within(screen.getByRole('status')).getByRole('button', { name: 'Xem yêu cầu của tôi' })).toBeInTheDocument();
     // Xác nhận cũng hiện ngay cạnh nút ở thanh dưới (người dùng bấm nút ở đó, đầu trang có thể nằm ngoài khung nhìn).
     expect(screen.getAllByText(/Đã chuyển cho Quản trị org Green SM/)).toHaveLength(2);
+    // Yêu cầu nằm ở tab riêng: tab xuất hiện kèm số yêu cầu, bấm vào mới thấy danh sách; bấm lại tab Agent thì trình sửa hiện lại, panel yêu cầu ẩn.
+    fireEvent.click(await screen.findByRole('tab', { name: /Yêu cầu của tôi \(1\)/ }, { timeout: 3000 }));
     const section = await screen.findByRole('region', { name: 'Yêu cầu của tôi' }, { timeout: 3000 });
     expect(within(section).getByText('Sửa cấu hình agent stock-analyst')).toBeInTheDocument();
     expect(within(section).getByText(/Đang chờ Quản trị org Green SM duyệt/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /^Agent/ }));
+    expect(screen.getByLabelText('Instructions')).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Yêu cầu của tôi' })).not.toBeInTheDocument();
   });
 
   it('Spec 058: agent còn yêu cầu đang chờ duyệt thì khóa nút gửi và nói rõ chờ ai; hết chờ thì gửi lại được', async () => {
@@ -177,7 +262,7 @@ describe('AgentsView', () => {
       if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    render(<AgentsView devUser={MANAGER} />);
     fireEvent.change(await screen.findByLabelText('Instructions', undefined, { timeout: 3000 }), { target: { value: 'Hướng dẫn mới' } });
     const submit = screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' });
     await waitFor(() => expect(submit).toBeDisabled());
@@ -193,7 +278,7 @@ describe('AgentsView', () => {
       if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    render(<AgentsView devUser={MANAGER} />);
     expect(await screen.findByText(/Bạn chỉ xem được agent này/, undefined, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.getByLabelText('Instructions')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Lưu và áp dụng' })).toBeDisabled();
@@ -208,10 +293,10 @@ describe('AgentsView', () => {
       if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    render(<AgentsView devUser={MANAGER} />);
     fireEvent.change(await screen.findByLabelText('Instructions', undefined, { timeout: 3000 }), { target: { value: 'Mới' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('cần agent.configure');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Bạn không có quyền lưu cấu hình agent này');
     expect(screen.queryByText(/cần agent\.read/)).not.toBeInTheDocument();
   });
 
@@ -223,7 +308,7 @@ describe('AgentsView', () => {
       if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    render(<AgentsView devUser={MANAGER} />);
     await screen.findByRole('heading', { name: 'Phân tích mẫu' }, { timeout: 3000 });
     expect(screen.queryByRole('button', { name: 'Gửi yêu cầu sửa agent' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Yêu cầu của tôi' })).not.toBeInTheDocument();
@@ -243,7 +328,7 @@ describe('AgentsView', () => {
       if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={vi.fn()} />);
+    render(<AgentsView devUser={MANAGER} onSaved={vi.fn()} />);
     const model = await screen.findByRole('button', { name: 'Model' }, { timeout: 3000 });
     expect(model).toHaveTextContent('gpt-5.6-luna');
     expect(model).not.toHaveTextContent('model-specialist');
@@ -263,7 +348,7 @@ describe('AgentsView', () => {
       if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
       return undefined;
     });
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    render(<AgentsView devUser={MANAGER} />);
     await screen.findByRole('form', { name: 'Sửa cấu hình agent' }, { timeout: 3000 });
     await waitFor(() => expect(screen.queryByTestId('agent-memory-no-access')).not.toBeInTheDocument());
     expect(screen.queryByRole('heading', { name: 'Memory' })).not.toBeInTheDocument();
@@ -282,7 +367,7 @@ describe('AgentsView', () => {
       if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={vi.fn()} />);
+    render(<AgentsView devUser={MANAGER} onSaved={vi.fn()} />);
     const shared = await screen.findByRole('region', { name: 'Quy ước chung của team' }, { timeout: 3000 });
     expect(shared).toHaveTextContent('Giờ Việt Nam (UTC+7).');
     expect(within(shared).queryByRole('textbox')).not.toBeInTheDocument();
@@ -309,7 +394,7 @@ describe('AgentsView', () => {
       if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    render(<AgentsView devUser={MANAGER} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Tools' }, { timeout: 3000 }));
     const tool = screen.getByRole('option', { name: /ticket_lookup/ });
     expect(screen.getByText('MCP — Tra ticket bàn dịch vụ')).toBeInTheDocument();
@@ -343,7 +428,7 @@ describe('AgentsView', () => {
       if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    render(<AgentsView devUser={MANAGER} />);
     expect(await screen.findByRole('region', { name: 'Phạm vi tài nguyên' }, { timeout: 3000 })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Đọc (folders)' }));
     fireEvent.click(screen.getByRole('option', { name: /env:GSM_DRIVE_QUY_DINH_CHUNG/ }));
@@ -367,7 +452,7 @@ describe('AgentsView', () => {
       if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    render(<AgentsView devUser={MANAGER} />);
     const instructions = await screen.findByDisplayValue('Dùng tool để đọc số liệu.', {}, { timeout: 3000 });
     expect(screen.queryByRole('region', { name: 'Phạm vi tài nguyên' })).not.toBeInTheDocument();
     fireEvent.change(instructions, { target: { value: 'Dùng tool.' } });
@@ -380,7 +465,7 @@ describe('AgentsView', () => {
   it('403 khi đọc cấu hình: nói rõ thiếu agent.read', async () => {
     stubFetch((url) => url.includes('/configuration') ? errorResponse(403, 'forbidden', 'Không đủ quyền')
       : url.includes('/api/v1/agents') ? jsonResponse({ items: [AGENT], next_cursor: null }) : undefined);
-    render(<AgentsView devUser="user-sample-no-role" onTryAgent={vi.fn()} />);
+    render(<AgentsView devUser="user-sample-no-role" />);
     expect(await screen.findByRole('alert')).toHaveTextContent('cần agent.read');
   });
 
@@ -388,7 +473,7 @@ describe('AgentsView', () => {
     stubFetch((url) => url.includes('/creation-options') ? errorResponse(403, 'forbidden', 'Không đủ quyền')
       : url.includes('/api/v1/agents/stock-analyst/configuration') ? jsonResponse(CONFIG)
       : url.includes('/api/v1/agents') ? jsonResponse({ items: [AGENT], next_cursor: null }) : undefined);
-    render(<AgentsView devUser="user-sample-reviewer-1" onTryAgent={vi.fn()} />);
+    render(<AgentsView devUser="user-sample-reviewer-1" />);
     await screen.findByRole('form', { name: 'Sửa cấu hình agent' });
     expect(screen.queryByRole('button', { name: 'Tạo agent' })).not.toBeInTheDocument();
   });
@@ -415,7 +500,7 @@ describe('AgentsView', () => {
       return undefined;
     });
     const onSaved = vi.fn();
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} onSaved={onSaved} />);
+    render(<AgentsView devUser={MANAGER} onSaved={onSaved} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Tạo agent' }));
     const form = screen.getByRole('form', { name: 'Tạo agent mới' });
     // Spec 048: quy ước chung của Template hiện chỉ đọc, không phải trường của body tạo agent.
@@ -452,9 +537,8 @@ describe('AgentsView', () => {
       if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
       return undefined;
     });
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    render(<AgentsView devUser={MANAGER} />);
     expect(await screen.findByText(/Agent đang tắt/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mở chat thử' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Bật lại agent' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã bật lại agent (Template v8).');
     const [status] = stub.callsTo('/status');
@@ -464,7 +548,7 @@ describe('AgentsView', () => {
   it('demo_configuration_only: báo môi trường không cho sửa cấu hình', async () => {
     stubFetch((url) => url.includes('/api/v1/agents')
       ? errorResponse(403, 'demo_configuration_only', 'Config editor chỉ bật ở local/test/demo') : undefined);
-    render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    render(<AgentsView devUser={MANAGER} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('chỉ bật ở local/test/demo');
   });
 });

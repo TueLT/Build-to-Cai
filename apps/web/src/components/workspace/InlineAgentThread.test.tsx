@@ -117,6 +117,21 @@ describe('DelegationMessage — brief dài', () => {
     expect(screen.getByTestId('task-line').querySelector('.task-card')).toBeNull();
     expect(screen.getByTestId('task-reply')).toHaveClass('thread-reply');
   });
+
+  it('07/10: brief là markdown như câu trả lời — "@A02 <câu mục tiêu>" cùng dòng, gạch đầu dòng thành danh sách', () => {
+    stubFetch(() => undefined);
+    const brief = 'Đánh giá tình trạng xe ca sáng KV01.\n\n- Mốc 06:00 và 06:10 ngày 29/09\n- Trả số xe sẵn sàng';
+    render(<WithDirectory><DelegationMessage thread={{ ...THREAD, status: 'done', with_state: 'done' }} text={brief} runs={{}}
+      viewer={MANAGER} onOpen={vi.fn()} /></WithDirectory>);
+    const head = screen.getByTestId('task-head');
+    const goal = within(head).getByText('Đánh giá tình trạng xe ca sáng KV01.');
+    // @agent và câu mục tiêu cùng một dòng (đoạn đầu inline ngay sau @agent).
+    expect(goal.tagName).toBe('P');
+    expect(goal.previousElementSibling?.textContent).toContain('@');
+    expect(within(head).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Mốc 06:00 và 06:10 ngày 29/09', 'Trả số xe sẵn sàng']);
+    expect(head).not.toHaveTextContent('- Mốc');
+  });
 });
 
 
