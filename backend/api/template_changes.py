@@ -8,7 +8,7 @@ người duyệt. Chỉ chạy ở `local`/`test`/`demo`.
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, Query, Response
 
 from api.deps import get_services
 from api.dev_identity import verified_user_id
@@ -42,3 +42,17 @@ def list_template_changes(caller: Caller, services: Services,
                           status: Annotated[TemplateChangeStatus | None, Query()] = None) -> TemplateChangeList:
     """Yêu cầu mới nhất trước (tối đa 100), lọc theo trạng thái; `can_decide` theo quyền ghi của từng thao tác."""
     return TemplateChangeList.model_validate(TemplateChangeServices(services).listing(caller, status))
+
+
+@router.put("/{proposal_id}/dismissal", status_code=204, responses=ERRORS)
+def dismiss_template_change(proposal_id: str, caller: Caller, services: Services) -> Response:
+    """Người gửi ẩn yêu cầu đã xử lý khỏi danh sách của mình (không xóa; admin vẫn thấy). 409 khi còn đang mở."""
+    TemplateChangeServices(services).set_dismissed(caller, proposal_id, True)
+    return Response(status_code=204)
+
+
+@router.delete("/{proposal_id}/dismissal", status_code=204, responses=ERRORS)
+def restore_template_change(proposal_id: str, caller: Caller, services: Services) -> Response:
+    """Bỏ ẩn yêu cầu đã ẩn."""
+    TemplateChangeServices(services).set_dismissed(caller, proposal_id, False)
+    return Response(status_code=204)

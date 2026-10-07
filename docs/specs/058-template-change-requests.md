@@ -217,6 +217,7 @@ Quyết định đã xác nhận với người yêu cầu task (06/10/2026):
 
 **Màn Agent**
 - Mục "Yêu cầu của tôi" (hiện khi người dùng có `template.propose`): các yêu cầu do chính họ gửi, mới nhất trước, mỗi mục có trạng thái, "Đang chờ <admin> duyệt" / "Đã duyệt và áp dụng (Template vN)" / "Bị <admin> từ chối" kèm ghi chú / "áp thất bại: <lý do>", lý do đã gửi và bảng trước/sau. Tự đọc lại mỗi 10 giây khi còn yêu cầu đang mở.
+- Thu gọn và ẩn (07/10/2026): khối "Yêu cầu của tôi" bấm tiêu đề để thu gọn/mở (nhớ trong localStorage; chưa chọn thì mở khi còn yêu cầu đang chờ, gọn khi đã xong hết). Yêu cầu đã áp/hết hạn hiện một dòng, đang chờ và bị từ chối/lỗi mở sẵn. Người gửi ẩn được yêu cầu đã xử lý bằng `PUT /template-changes/{proposal_id}/dismissal` (bỏ ẩn: `DELETE`, idempotent, cần `template.propose`; yêu cầu đang chờ/đang áp trả 409 `template_change_open`; yêu cầu của người khác 404). Cờ lưu ở bảng `template_change_dismissals` (migration 0056), chỉ ảnh hưởng hiển thị phía người gửi: `TemplateChangeView.dismissed`; proposal, decision, audit và tab admin không đổi.
 - Trình sửa agent khi người dùng không lưu trực tiếp được hiện ô "Lý do" và nút "Gửi yêu cầu duyệt".
 
 **Hạn chế**

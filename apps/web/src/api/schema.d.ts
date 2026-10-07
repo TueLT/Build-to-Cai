@@ -785,6 +785,18 @@ export interface paths {
      */
     post: operations["create_template_change"];
   };
+  "/api/v1/template-changes/{proposal_id}/dismissal": {
+    /**
+     * Dismiss Template Change
+     * @description Người gửi ẩn yêu cầu đã xử lý khỏi danh sách của mình (không xóa; admin vẫn thấy). 409 khi còn đang mở.
+     */
+    put: operations["dismiss_template_change"];
+    /**
+     * Restore Template Change
+     * @description Bỏ ẩn yêu cầu đã ẩn.
+     */
+    delete: operations["restore_template_change"];
+  };
   "/api/v1/templates/current": {
     /**
      * Get Current Template
@@ -5048,6 +5060,11 @@ export interface components {
        */
       created_at: string;
       decision?: components["schemas"]["TemplateChangeDecisionView"] | null;
+      /**
+       * Dismissed
+       * @default false
+       */
+      dismissed?: boolean;
       /** Expected Version */
       expected_version: number;
       /**
@@ -11965,6 +11982,118 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["TemplateChangeReceipt"];
         };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Dismiss Template Change
+   * @description Người gửi ẩn yêu cầu đã xử lý khỏi danh sách của mình (không xóa; admin vẫn thấy). 409 khi còn đang mở.
+   */
+  dismiss_template_change: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        proposal_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Restore Template Change
+   * @description Bỏ ẩn yêu cầu đã ẩn.
+   */
+  restore_template_change: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        proposal_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
       };
       /** @description Unauthorized */
       401: {

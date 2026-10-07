@@ -879,6 +879,11 @@ export type TemplateChangeReceipt = Schemas['TemplateChangeReceipt'];
 
 export const listTemplateChanges = (options: CallOptions & { status?: TemplateChangeStatus }) =>
   request<TemplateChangeList>('/template-changes', { ...options, query: { status: options.status } });
+/** Người gửi ẩn/bỏ ẩn yêu cầu đã xử lý khỏi "Yêu cầu của tôi" (Spec 058 §12); không xóa, admin vẫn thấy. */
+export const dismissTemplateChange = (proposalId: string, options: CallOptions) =>
+  request<void>(`/template-changes/${encodeURIComponent(proposalId)}/dismissal`, { ...options, method: 'PUT' });
+export const restoreTemplateChange = (proposalId: string, options: CallOptions) =>
+  request<void>(`/template-changes/${encodeURIComponent(proposalId)}/dismissal`, { ...options, method: 'DELETE' });
 export const createTemplateChange = (body: CreateTemplateChangeCommand, options: CallOptions) =>
   request<TemplateChangeReceipt>('/template-changes', { ...options, method: 'POST', body });
 
