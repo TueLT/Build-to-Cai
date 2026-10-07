@@ -1,12 +1,19 @@
 ---
 skill_id: chi-so-ha-tang-sac
-name: Chỉ số hạ tầng sạc (tính trong sandbox)
+name: Chỉ số hạ tầng sạc (tool chỉ số hoặc sandbox)
 description: >-
   Dùng khi cần năng lực trạm/cổng, cổng lỗi, lấp đầy, thời gian chờ, đỗ quá giờ, giờ nghẽn hoặc năng lực sạc kế hoạch
-  của trạm trong một khung giờ. Bản nháp để team AI tinh chỉnh: định nghĩa chỉ số + pandas mẫu trên file export của miền
-  hạ tầng sạc.
-required_tools: [export_ha_tang_sac, code_sandbox]
+  của trạm trong một khung giờ. Bản nháp để team AI tinh chỉnh: định nghĩa chỉ số, tool chỉ số của miền + pandas mẫu trên
+  file export của miền hạ tầng sạc.
+required_tools: [chi_so_tram_sac, export_ha_tang_sac, code_sandbox]
 ---
+
+**Tool chỉ số — gọi trước:** `chi_so_tram_sac(moc, tu, station_id)` trả theo trạm, tính theo Định nghĩa 1, 2, 4 bên
+dưới: tại mốc t — cổng tổng/hoạt động/lỗi (từ khi nào), xe đang sạc, xe đang chờ (đã đến, chưa bắt đầu sạc) và thời gian
+đã chờ, tỷ lệ sử dụng, nghẽn; trong khung [`tu`, t] (mặc định từ 00:00 ngày của t) — số phiên, chờ TB và P90, lấp đầy,
+giờ nghẽn; trạm nghẽn/xếp hàng đứng trước. Cổng ↔ trạm tool suy từ phiên sạc (Sheet cổng trên Drive là danh mục chính
+thức). Câu hỏi là các chỉ số này → dùng kết quả tool, cite kết quả tool, không export/sandbox để tính lại. Câu hỏi tool
+không trả lời được (đỗ quá giờ, năng lực sạc kế hoạch các ngày tới, phép tính khác) → export và code_sandbox như dưới.
 
 **Dữ liệu cần export** (khung giờ được giao, giờ VN; khung vượt `sim_now` thì phần sau `sim_now` chưa có):
 
@@ -71,4 +78,5 @@ print(sm[(sm.ty_le_lap_day >= 90) & (sm.so_xe_cho > 0)][["station_id", "ngay", "
 
 **Báo cáo**: theo trạm — cổng lỗi, xe đang xếp hàng, chờ TB và P90 (kèm số phiên), đỗ quá giờ, giờ nghẽn; công thức;
 `sim_now` và `data_as_of` của từng file; `truncated` nếu có. Không suy luận về mức pin hay nhu cầu. Khi có chạy code thì cite lần chạy
-(`sandbox:`) và kết quả export. Đây là phân tích thăm dò; thiếu dữ liệu thì không coi là số chính thức.
+(`sandbox:`) và kết quả export; dùng tool chỉ số thì cite kết quả tool. Đây là phân tích thăm dò; thiếu dữ liệu thì
+không coi là số chính thức.

@@ -1,12 +1,16 @@
 ---
 skill_id: chi-so-tinh-trang-xe
-name: Chỉ số tình trạng xe (tính trong sandbox)
+name: Chỉ số tình trạng xe (tool chỉ số hoặc sandbox)
 description: >-
   Dùng khi cần tỷ lệ sẵn sàng, phân rã nguyên nhân xe chưa sẵn sàng, khóa pháp lý, bảo dưỡng đến hạn hoặc pin của một
   phạm vi tại một mốc. Bản nháp để team AI tinh chỉnh: định nghĩa chỉ số + pandas mẫu trên file export của miền tình
   trạng xe.
-required_tools: [export_tinh_trang_xe, code_sandbox]
+required_tools: [chi_so_san_sang_xe, xe_chua_san_sang, export_tinh_trang_xe, code_sandbox]
 ---
+
+**Tool chỉ số — gọi trước:** `chi_so_san_sang_xe` (tỷ lệ sẵn sàng, phân rã, so sánh mốc, theo điểm/`nhom_diem`),
+`xe_chua_san_sang` (xe chưa sẵn sàng theo nhóm, lệnh sửa chữa, phụ tùng chờ, giao nhận) — theo Định nghĩa 1–5. Câu hỏi
+là các chỉ số này → dùng kết quả tool (cite), không tính lại; câu hỏi khác → export và code_sandbox.
 
 **Dữ liệu cần export** (mốc t = mốc được giao, giờ VN; không có mốc thì dùng `sim_now` trong metadata và nói rõ):
 
@@ -18,8 +22,7 @@ required_tools: [export_tinh_trang_xe, code_sandbox]
 - So sánh hai mốc (ví dụ đầu ca hôm nay với đầu ca hôm trước): hai lần `vehicle_status_asof`, mỗi mốc một lần.
 - `vehicle_status_log` với `time_from`/`time_to` chỉ khi cần diễn biến trong khoảng (xe nào vào/ra trạng thái, lúc nào).
 - `lenh_sua_chua`, `bien_ban_giao_nhan`, `ton_kho_phu_tung` khi cần giải thích thêm xe đang sửa, chờ bàn giao, chờ phụ
-  tùng (mã phụ tùng, xưởng, dự kiến xong). Cột của các view này khác log: xem danh sách cột (describe) trước lần export
-  đầu tiên của từng view, không đoán tên cột. Phân rã nhóm sửa chữa không phụ thuộc các view này (xem Định nghĩa 4).
+  tùng (mã phụ tùng, xưởng, dự kiến xong). Phân rã nhóm sửa chữa không phụ thuộc các view này (xem Định nghĩa 4).
 - `maintenance_due` khi hỏi xe đến hạn bảo dưỡng/đăng kiểm. `vehicle_live_snapshot` khi cần pin/odo/độ tươi dữ liệu
   (khung ngắn).
 - Danh mục ổn định (Sheet trên Drive, không qua fleet-db): điểm ↔ khu vực (`raw__geo`), xe (`raw__vehicle_master`), hồ

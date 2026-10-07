@@ -1,0 +1,276 @@
+"""Tool chỉ số của fleet-db (Spec 028, bổ sung 07/10/2026) trên PostgreSQL thật, slice của bộ sinh (tests.fleet_support).
+
+Mỗi tool được đối chiếu với phép tính độc lập trên CSV của `export_<miền>` (cùng view, cùng mốc) và với bảng tính sẵn
+của bộ sinh (`kpi_snapshot`, `summary_*`) — số do tool tính từ dữ liệu, không cài sẵn. Thêm: tool chạy bằng role của
+miền (role miền khác → PostgreSQL từ chối), mốc sau sim_now kẹp về sim_now, số thực tế của giờ/ca chưa kết thúc không lộ,
+đồng hồ frozen khai data_version (tái dùng trong request).
+"""
+
+import csv
+import io
+import json
+import math
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from integrations.mcp_client import McpSettings, McpTarget, call_tool
+from tests.fleet_support import load_fleet_db_server, set_clock
+
+server_module = load_fleet_db_server()
+TOKEN = "test-fleet-db-metrics"
+VN = timezone(timedelta(hours=7))
+READY = {"SAN_SANG", "DANG_CHAY", "DANG_SAC"}
+FROZEN = "2026-09-29 06:10+07"  # như đồng hồ demo: ngay sau snapshot đầu ca sáng
+MOMENT, BEFORE = "2026-09-29T06:00:00+07:00", "2026-09-28T06:00:00+07:00"
+
+
+@pytest.fixture(scope="module")
+def fleet(fleet_test_db):
+    running = server_module.start_in_thread(token=TOKEN, urls=fleet_test_db["urls"])
+    set_clock(fleet_test_db["admin_url"], mode="frozen", at=FROZEN)
+    yield fleet_test_db, running
+    running.stop()
+
+
+@pytest.fixture(autouse=True)
+def frozen(fleet):
+    set_clock(fleet[0]["admin_url"], mode="frozen", at=FROZEN)
+
+
+def call(server, tool: str, **args):
+    target = McpTarget(url=server.url, origin=server.origin, host="127.0.0.1", port=server.port,
+                       headers={"Authorization": f"Bearer {TOKEN}"})
+    return call_tool(target, McpSettings.from_env(), tool, args)
+
+
+def metric(server, tool: str, **args) -> dict:
+    result = call(server, tool, **args)
+    assert not result.is_error, result.content[0].text
+    return json.loads(result.content[0].text)
+
+
+def export(server, tool: str, **args) -> list[dict]:
+    result = call(server, tool, **args)
+    assert not result.is_error, result.content[0].text
+    return list(csv.DictReader(io.StringIO(result.content[0].text)))
+
+
+def ts(text: str) -> datetime:
+    return datetime.fromisoformat(text)
+
+
+def readiness_from_export(rows: list[dict]) -> tuple[int, int, Counter]:
+    not_ready = Counter((row["trang_thai"], row["trang_thai_con"] or None) for row in rows
+                        if row["trang_thai"] not in READY)
+    return len(rows), sum(1 for row in rows if row["trang_thai"] in READY), not_ready
+
+
+def test_readiness_is_computed_from_state_as_of_and_matches_kpi_snapshot(fleet):
+    built, server = fleet
+    result = call(server, "chi_so_san_sang_xe", moc="2026-09-29 06:00",
+                  nhom_diem=json.dumps({"Nhóm A": ["D01", "D02", "D03", "D04"]}), theo_diem=True)
+    body = json.loads(result.content[0].text)
+    assert (body["sim_now"], body["clock_mode"], body["quality_flag"]) == ("2026-09-29T06:10:00+07:00", "frozen", "ok")
+    assert result.meta["data_version"].startswith("2026-09-29T06:10:00+07:00|")  # frozen → tái dùng được trong request
+    assert body["moc"]["as_of"] == MOMENT and body["moc_so_sanh"]["as_of"] == BEFORE  # mặc định cùng giờ hôm trước
+    for key, moment in (("moc", "2026-09-29 06:00"), ("moc_so_sanh", "2026-09-28 06:00")):
+        rows = export(server, "export_tinh_trang_xe", view="vehicle_status_asof", time_to=moment)
+        total, ready, not_ready = readiness_from_export(rows)
+        got = body[key]
+        assert (got["tong_xe"], got["so_xe_san_sang"], got["so_xe_chua_san_sang"]) == (total, ready, total - ready)
+        assert got["ty_le_san_sang"] == round(100 * ready / total, 2)
+        assert {(item["trang_thai"], item["trang_thai_con"]): item["so_xe"]
+                for item in got["phan_ra_chua_san_sang"]} == dict(not_ready)
+        assert round(sum(item["ty_trong"] for item in got["phan_ra_chua_san_sang"]), 1) == 100.0
+        assert [item["so_xe"] for item in got["phan_ra_chua_san_sang"]] == sorted(not_ready.values(), reverse=True)
+    change = body["chenh_lech"]
+    assert change["so_xe_chua_san_sang"] == body["moc"]["so_xe_chua_san_sang"] - body["moc_so_sanh"]["so_xe_chua_san_sang"]
+    assert sum(item["chenh"] for item in change["theo_nhom"]) == change["so_xe_chua_san_sang"]
+    assert body["data_as_of"] <= body["sim_now"]
+
+    # Nhóm điểm = phạm vi khu vực: khớp snapshot KPI tính sẵn của bộ sinh (cùng định nghĩa, nguồn độc lập).
+    (group,) = body["nhom"]
+    kpi = {row["kpi"]: float(row["gia_tri"]) for row in export(
+        server, "export_kpi", view="kpi_snapshot", time_from="2026-09-29 06:00", time_to="2026-09-29 06:00",
+        filters='{"pham_vi": "khu_vuc", "scope_id": "KV01"}')}
+    assert group["moc"]["so_xe_san_sang"] == kpi["so_xe_san_sang"]
+    assert group["moc"]["ty_le_san_sang"] == kpi["ty_le_san_sang"]
+    by_status = Counter()
+    for item in group["moc"]["phan_ra_chua_san_sang"]:
+        by_status[item["trang_thai"]] += item["so_xe"]
+    assert by_status["SUA_CHUA"] == kpi["so_xe_sua_chua"] and by_status["CHO_SAC"] == kpi["so_xe_cho_sac"]
+    assert by_status["KHOA_PHAP_LY"] == kpi["so_xe_khoa_phap_ly"]
+    points = {row["diem_id"]: row for row in body["theo_diem"]}
+    assert sum(row["tong_xe"] for row in points.values()) == body["moc"]["tong_xe"]
+    assert sum(points[p]["so_xe_san_sang"] for p in ("D01", "D02", "D03", "D04")) == group["moc"]["so_xe_san_sang"]
+
+    # Phạm vi diem_id thu hẹp mẫu số; mốc sau sim_now tính tại sim_now; 'khong' bỏ so sánh.
+    scoped = metric(server, "chi_so_san_sang_xe", moc="2026-09-29 06:00", diem_id="D01,D02", moc_so_sanh="khong")
+    assert scoped["moc"]["tong_xe"] == sum(points[p]["tong_xe"] for p in ("D01", "D02"))
+    assert "moc_so_sanh" not in scoped and "chenh_lech" not in scoped
+    late = metric(server, "chi_so_san_sang_xe", moc="2026-10-05 08:00", moc_so_sanh="khong")
+    assert late["moc"]["as_of"] == "2026-09-29T06:10:00+07:00" and any("sau sim_now" in note for note in late["limitations"])
+
+
+def test_not_ready_vehicles_follow_state_orders_parts_and_handovers(fleet):
+    _, server = fleet
+    body = metric(server, "xe_chua_san_sang", moc="2026-09-29 06:00")
+    state = export(server, "export_tinh_trang_xe", view="vehicle_status_asof", time_to="2026-09-29 06:00")
+    expected = defaultdict(set)
+    since = {}
+    for row in state:
+        if row["trang_thai"] not in READY:
+            expected[(row["trang_thai"], row["trang_thai_con"] or None)].add(row["vehicle_id"])
+            since[row["vehicle_id"]] = row["ts"]
+    groups = {(item["trang_thai"], item["trang_thai_con"]): item for item in body["nhom"]}
+    assert set(groups) == set(expected) and body["tong_xe_chua_san_sang"] == sum(map(len, expected.values()))
+    for key, item in groups.items():
+        ids = set(item.get("xe") or [car["vehicle_id"] for car in item["chi_tiet_xe"]])
+        assert ids == expected[key] and item["so_xe"] == len(ids) == sum(item["theo_diem"].values())
+        assert item["tu"] == {"som_nhat": min(since[v] for v in ids), "muon_nhat": max(since[v] for v in ids)}
+
+    # Lệnh sửa chữa đang mở tại mốc và tồn kho phụ tùng: khớp export của hai view đó.
+    orders = {}
+    for row in export(server, "export_tinh_trang_xe", view="lenh_sua_chua"):
+        open_at = ts(row["ts_vao"]) <= ts(MOMENT) and (not row["ts_hoan_thanh"] or ts(row["ts_hoan_thanh"]) > ts(MOMENT))
+        if open_at and row["vehicle_id"] in since:
+            current = orders.get(row["vehicle_id"])
+            if current is None or row["ts_vao"] > current["ts_vao"]:
+                orders[row["vehicle_id"]] = row
+    stock = {row["ma_phu_tung"]: row for row in export(server, "export_tinh_trang_xe", view="ton_kho_phu_tung")}
+    with_parts = [item for item in body["nhom"] if item.get("phu_tung")]
+    assert with_parts, "tình huống mốc có xe chờ phụ tùng"
+    for item in body["nhom"]:
+        ids = set(item.get("xe") or [car["vehicle_id"] for car in item["chi_tiet_xe"]])
+        own = [orders[v] for v in ids if v in orders]
+        assert item.get("lenh_sua_chua", {}).get("so_xe_co_lenh", 0) == len(own)
+        if own:
+            assert item["lenh_sua_chua"]["du_kien_xong"] == {"som_nhat": min(o["ts_du_kien_xong"] for o in own),
+                                                             "muon_nhat": max(o["ts_du_kien_xong"] for o in own)}
+        used = Counter(o["ma_phu_tung"] for o in own if o["ma_phu_tung"])
+        assert {p["ma_phu_tung"]: p["so_xe"] for p in item.get("phu_tung", [])} == dict(used)
+        for part in item.get("phu_tung", []):
+            source = stock[part["ma_phu_tung"]]
+            assert part["ton_kho"] == int(source["ton_kho"]) and part["lead_time_ngay"] == int(source["lead_time_ngay"])
+            if int(source["ton_kho"]) <= 0:
+                arrival = ts(source["cap_nhat_luc"]) + timedelta(days=int(source["lead_time_ngay"]))
+                assert part["du_kien_co_hang_uoc_tinh"] == arrival.date().isoformat()
+
+    # Lọc một nhóm (≤ 30 xe) → chi tiết từng xe; biên bản giao nhận chưa xong khớp export biên bản.
+    pending = {row["vehicle_id"]: row for row in export(server, "export_tinh_trang_xe", view="bien_ban_giao_nhan")
+               if not row["ts_thuc_te"]}
+    handover_group = next(key for key, item in groups.items() if item.get("giao_nhan_chua_xong"))
+    narrowed = metric(server, "xe_chua_san_sang", moc="2026-09-29 06:00", trang_thai=handover_group[0],
+                      trang_thai_con=handover_group[1] or "")
+    (only,) = narrowed["nhom"]
+    cars = {car["vehicle_id"]: car for car in only["chi_tiet_xe"]}
+    assert set(cars) == expected[handover_group] and "xe" not in only
+    for vehicle, car in cars.items():
+        assert car["tu"] == since[vehicle] and car.get("wo_id") == (orders[vehicle]["wo_id"] if vehicle in orders else None)
+        assert car.get("giao_nhan_du_kien") == (pending[vehicle]["ts_du_kien"] if vehicle in pending else None)
+
+
+def test_station_metric_matches_port_log_sessions_and_hourly_summary(fleet):
+    _, server = fleet
+    body = metric(server, "chi_so_tram_sac", moc="2026-09-29 06:00")
+    at = ts(MOMENT)
+    assert body["khung"] == {"tu": "2026-09-29T00:00:00+07:00", "den": MOMENT}
+    latest = {}
+    for row in export(server, "export_ha_tang_sac", view="cong_sac_status_log"):
+        if ts(row["ts"]) <= at and (row["port_id"] not in latest or row["ts"] >= latest[row["port_id"]]["ts"]):
+            latest[row["port_id"]] = row
+    sessions = export(server, "export_ha_tang_sac", view="phien_sac", time_from="2026-08-30 06:00",
+                      time_to="2026-09-29 06:00")
+    ports = defaultdict(set)
+    for row in sessions:
+        ports[row["station_id"]].add(row["port_id"])
+    recent = [row for row in sessions if ts(row["ts_den"]) > at - timedelta(hours=24)]
+    stations = {item["station_id"]: item for item in body["tram"]}
+    assert set(stations) == set(ports)
+    for station, item in stations.items():
+        faulty = sorted(p for p in ports[station] if p in latest and latest[p]["trang_thai"] == "loi")
+        assert [p["port_id"] for p in item["cong"]["cong_loi"]] == faulty
+        assert (item["cong"]["tong"], item["cong"]["hoat_dong"]) == (len(ports[station]), len(ports[station]) - len(faulty))
+        own = [row for row in recent if row["station_id"] == station]
+        queue = [row for row in own if not row["ts_bat_dau"] or ts(row["ts_bat_dau"]) > at]
+        charging = [row for row in own if row["ts_bat_dau"] and ts(row["ts_bat_dau"]) <= at
+                    and (not row["ts_ket_thuc"] or ts(row["ts_ket_thuc"]) > at)]
+        assert (item["tai_moc"]["dang_cho"], item["tai_moc"]["dang_sac"]) == (len(queue), len(charging))
+        if queue:
+            waits = [(at - ts(row["ts_den"])).total_seconds() / 60 for row in queue]
+            assert item["tai_moc"]["cho_tb_phut"] == round(sum(waits) / len(waits), 1)
+    # Trạm có cổng lỗi và hàng chờ dài nhất đứng đầu, được đánh dấu nghẽn; tổng = cộng các trạm.
+    first = body["tram"][0]
+    assert first["tai_moc"]["dang_cho"] == max(item["tai_moc"]["dang_cho"] for item in body["tram"]) > 0
+    assert first["tai_moc"]["nghen"] and first["station_id"] in body["tong"]["tram_nghen"]
+    assert body["tong"]["dang_cho"] == sum(item["tai_moc"]["dang_cho"] for item in body["tram"])
+    assert body["tong"]["cong_loi"] == sum(item["cong"]["loi"] for item in body["tram"]) > 0
+    # Giờ đã kết thúc trong khung: lấp đầy và giờ nghẽn từ summary_tram_theo_gio.
+    summary = [row for row in export(server, "export_ha_tang_sac", view="summary_tram_theo_gio",
+                                     time_from="2026-09-29", time_to="2026-09-29")
+               if row["station_id"] == first["station_id"] and int(row["gio"]) < 6]
+    window = first["trong_khung"]
+    assert window["gio_tong_hop"] == len(summary) == 6
+    assert window["lap_day_max"] == max(float(row["ty_le_lap_day"]) for row in summary)
+    assert len(window["gio_nghen"]) == sum(1 for row in summary if float(row["ty_le_lap_day"]) >= 90
+                                           and int(row["so_xe_cho"]) > 0)
+
+
+def test_demand_metric_matches_hourly_actuals_and_shift_summary(fleet):
+    _, server = fleet
+    body = metric(server, "chi_so_dap_ung_nhu_cau", ngay="2026-09-28", he_so=1.3,
+                  nhom_diem=json.dumps({"Nhóm A": ["D01", "D02"]}))
+    hourly = export(server, "export_nhu_cau_khu_vuc", view="nhu_cau_theo_gio", time_from="2026-09-28",
+                    time_to="2026-09-29")
+    supply = export(server, "export_nhu_cau_khu_vuc", view="summary_cung_cau_ngay", time_from="2026-09-28",
+                    time_to="2026-09-28")
+
+    def shift_of(row):
+        hour = int(row["gio"])
+        if row["ngay"] == "2026-09-28":
+            return "sang" if 6 <= hour < 14 else "chieu" if 14 <= hour < 22 else "dem" if hour >= 22 else None
+        return "dem" if hour < 6 else None
+
+    for entry in body["ca"]:
+        rows = [row for row in hourly if shift_of(row) == entry["ca"] and row["so_chuyen_thuc_te"]]
+        served = sum(int(row["so_chuyen_thuc_te"]) for row in rows)
+        failed = sum(int(row["so_yeu_cau_that_bai"]) for row in rows)
+        assert entry["trang_thai_ca"] == "da_ket_thuc" and entry["gio_da_co_thuc_te"] == entry["gio_cua_ca"] == 8
+        assert (entry["chuyen_thuc_te"], entry["yeu_cau_that_bai"]) == (served, failed)
+        assert entry["ty_le_dap_ung"] == round(100 * served / (served + failed), 1)
+        own = [row for row in supply if row["ca"] == entry["ca"]]
+        assert entry["so_xe_can"] == sum(int(row["so_xe_can"]) for row in own)
+        assert entry["so_xe_can_dieu_chinh"] == sum(math.ceil(int(row["so_xe_can"]) * 1.3) for row in own)
+        trips = sum(int(row["so_chuyen"]) for row in own)
+        lost = sum(int(row["so_yeu_cau_that_bai"]) for row in own)
+        assert entry["ty_le_dap_ung_summary"] == round(100 * trips / (trips + lost), 1)
+    (group,) = body["nhom"]
+    for entry in group["ca"]:
+        own = [row for row in supply if row["ca"] == entry["ca"] and row["diem_id"] in ("D01", "D02")]
+        assert entry["so_xe_can"] == sum(int(row["so_xe_can"]) for row in own)
+
+    # Ngày của sim_now (06:10): ca sáng đang diễn ra, giờ 6 chưa kết thúc → chưa có số thực tế, không coi là 0.
+    today = metric(server, "chi_so_dap_ung_nhu_cau", ca="sang")
+    (morning,) = today["ca"]
+    assert today["ngay"] == "2026-09-29" and morning["trang_thai_ca"] == "dang_dien_ra"
+    assert morning["gio_da_co_thuc_te"] == 0 and morning["ty_le_dap_ung"] is None and morning["tai_xe_thuc_te"] is None
+    assert "ty_le_dap_ung_summary" not in morning and today["limitations"]
+
+
+@pytest.mark.parametrize(("tool", "domain", "other"), [
+    ("chi_so_san_sang_xe", "tinh_trang_xe", "ha_tang_sac"),
+    ("xe_chua_san_sang", "tinh_trang_xe", "nhu_cau_khu_vuc"),
+    ("chi_so_tram_sac", "ha_tang_sac", "tinh_trang_xe"),
+    ("chi_so_dap_ung_nhu_cau", "nhu_cau_khu_vuc", "kpi"),
+])
+def test_metric_tools_read_only_their_domain_role(fleet, tool, domain, other):
+    """Tool chỉ số kết nối bằng role của miền mình: đặt URL role miền khác vào miền đó → PostgreSQL từ chối."""
+    built, _ = fleet
+    db = server_module.Database({domain: built["urls"][other]})
+    with pytest.raises(server_module.ToolError) as error:
+        getattr(server_module, tool)(db)
+    assert error.value.code == "permission_denied"
+    # Đúng role thì chạy được.
+    assert getattr(server_module, tool)(server_module.Database({domain: built["urls"][domain]})).payload["domain"] == domain
