@@ -194,14 +194,14 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
     expect(screen.getAllByTestId('turn-line').length).toBeGreaterThanOrEqual(2);
   });
 
-  it('mục G: dạng dải "đang làm" — "<agent> đang làm cho <người> · chờ <con> · N phút"', async () => {
+  it('mục G: dạng dải "đang làm" — "<agent> đang làm cho <người> · chờ <con>" (không thời lượng — 07/10)', async () => {
     stubFetch((url) => (url.includes('/runs/run-1/activity') ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: ITEMS })
       : url.includes('/runs/run-1/plan') ? jsonResponse({ ...PLAN, approved: null }) : undefined));
     vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(Date.UTC(2026, 9, 3, 8, 2, 30)) });
     try {
       block(RUNS, { strip: { requesterName: 'QX' }, span: { from: at(0), to: at(3) } });
       await waitFor(() => expect(screen.getByTestId('live-turn')).toHaveTextContent(
-        'Điều phối mẫuđang làm cho QX·chờ Phân tích mẫu · 2 phút'));
+        'Điều phối mẫuđang làm cho QX·chờ Phân tích mẫu'));
     } finally {
       vi.useRealTimers();
     }

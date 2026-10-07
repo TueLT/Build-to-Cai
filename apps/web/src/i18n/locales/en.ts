@@ -1466,13 +1466,11 @@ export const en: Translations = {
       template_change_decided: 'Template change request result',
       other: 'Notification',
     },
-    unread: 'unread',
-    markRead: 'Mark as read',
     empty: 'No notifications',
     emptyHint: 'The API returned no notifications for this identity',
     loading: 'Loading notifications…',
+    markAllRead: 'Mark all as read',
     viewAllTasks: 'View all tasks',
-    pendingApprovals: '{{count}} unread approval requests',
   },
   conversation: {
     approvalMode: {
@@ -1579,7 +1577,6 @@ export const en: Translations = {
     sendingStatus: 'Sending...',
     log: 'Conversation messages',
     outgoing: 'Message being sent',
-    emptyTitle: 'No conversation yet',
     targetAgent: 'Target agent',
     chooseAgent: 'Choose an agent…',
     pinned: {
@@ -2132,12 +2129,7 @@ export const en: Translations = {
     applied: 'Applied',
     queued: 'Waiting · starts after the current task',
     mentionList: 'Mention an agent',
-    mentionHelp: 'Mention one agent to hand it a new task directly',
     mentionEmpty: 'No one matches “{{query}}”',
-    // Feedback #15: the "@" menu groups agents and people.
-    mentionHelpRoom: 'Mention an agent to assign work, a person to notify them',
-    mentionAgents: 'Agents',
-    mentionPeople: 'People',
     mentionLead: 'lead',
   },
   // Spec 057 §5: approval card for personal Google Calendar events.

@@ -93,6 +93,9 @@
   --code-title: #91b6ff;
   --code-number: #e5bb62;
   --code-comment: oklch(.6 0 0);
+  /* Code trong dòng (`sim_now`) kiểu Claude: chữ đỏ hồng trên nền xám nhạt — riêng, không dùng --red (màu lỗi). */
+  --code-inline: #c7254e;
+  --code-inline-bg: oklch(.955 0 0);
 
   --node-width: 196px;
   --node-height: 86px;
@@ -131,6 +134,8 @@
   --code-bg: oklch(.11 0 0);
   --code-head: oklch(.17 0 0);
   --code-hover: oklch(.24 0 0);
+  --code-inline: #ff8fa3;
+  --code-inline-bg: oklch(.27 0 0);
 }
 
 body {
@@ -368,7 +373,8 @@ a:focus-visible,
   font-size: .86em;
   padding: .12em .4em;
   border-radius: 6px;
-  background: var(--secondary);
+  color: var(--code-inline);
+  background: var(--code-inline-bg);
 }
 .markdown pre code { font-size: inherit; }
 .markdown .hljs-keyword,

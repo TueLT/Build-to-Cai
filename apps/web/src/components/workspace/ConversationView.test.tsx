@@ -86,18 +86,28 @@ afterEach(() => vi.useRealTimers());
 /** SSE giả: giữ listener delta mà ConversationView đăng ký qua context. */
 function fakeStream() {
   const listeners = new Set<AnswerDeltaListener>();
+  // Phần tạm gom delta theo khung hình (useAnswerDrafts): `push` chạy luôn các khung hình đang chờ.
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  const runFrames = () => { for (const callback of frames.splice(0)) callback(performance.now()); };
   const value: WorkspaceStream = {
     revision: 0, status: 'live', retry: vi.fn(),
     subscribeAnswerDeltas: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     subscribeReasoningDeltas: () => () => {}, subscribeActivity: () => () => {}, subscribeTyping: () => () => {},
   };
-  const push = (delta: Partial<AnswerDelta> & Pick<AnswerDelta, 'seq' | 'delta'>) => act(() => {
+  type Delta = Partial<AnswerDelta> & Pick<AnswerDelta, 'seq' | 'delta'>;
+  const emit = (delta: Delta) => {
     for (const listener of listeners) listener({ kind: 'delta', delta: {
       conversation_id: 'conv-1', run_id: 'run-1', stream_id: 'stream-1', done: false, final: null, ...delta,
     } });
-  });
+  };
+  const push = (delta: Delta) => act(() => { emit(delta); runFrames(); });
+  /** Các delta tới trong cùng một khung hình (chưa vẽ). */
+  const pushInFrame = (...deltas: Delta[]) => act(() => { deltas.forEach(emit); });
+  const nextFrame = () => act(() => { runFrames(); });
   const reset = () => act(() => { for (const listener of listeners) listener({ kind: 'reset' }); });
-  return { value, push, reset };
+  return { value, push, pushInFrame, nextFrame, frames, reset };
 }
 
 function streamingView(initial: Partial<Props>) {
@@ -140,6 +150,16 @@ describe('ConversationView — stream câu trả lời thật (Spec 021)', () =>
     update({ ...RUNNING, history: [USER_MESSAGE, FINAL_MESSAGE], runs: { 'run-1': run({ status: 'succeeded', version: 2 }) } });
     expect(draft()).toBeNull();
     expect(agentText()).toBe(REPLY_TEXT);
+  });
+
+  it('07/10: delta tới trong cùng khung hình được gom, cập nhật luồng một lần ở khung hình kế tiếp', () => {
+    const { pushInFrame, nextFrame, frames } = streamingView(RUNNING);
+    pushInFrame({ seq: 0, delta: 'Ket ' }, { seq: 1, delta: 'qua ' }, { seq: 2, delta: 'tong hop' });
+    // Chưa tới khung hình: chưa vẽ lại, chỉ hẹn đúng một khung hình cho cả ba delta.
+    expect(draft()).toBeNull();
+    expect(frames).toHaveLength(1);
+    nextFrame();
+    expect(draft()?.textContent).toBe('Ket qua tong hop');
   });
 
   it('outcome không phải final (done, final=false): bỏ phần tạm', () => {
@@ -406,17 +426,41 @@ describe('ConversationView — hàng tin kiểu Slack (wireframe 04/10)', () => 
     expect(notice.compareDocumentPosition(laterMessage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('vừa gửi, chưa có run: không có ba chấm (user bỏ 06/10); có run thì dòng "đang làm" gắn ngay dưới tin của người gửi', () => {
+  it('vừa gửi, chưa có run: không có ba chấm (user bỏ 06/10); có run thì dòng "đang làm" đứng ngay sau tin của người gửi', () => {
     const { update } = view({ history: [USER_MESSAGE], requests: [{ ...REQUEST, run_id: null }] });
     expect(screen.queryByRole('status', { name: 'Agent đang suy nghĩ...' })).toBeNull();
     update(RUNNING);
-    // User yêu cầu 06/10: lượt đang chạy gắn dưới tin đã giao việc, không còn ở dải trên khung soạn; không có Điều hướng/Dừng.
+    // Lượt đang chạy nằm trong luồng (không ở dải trên khung soạn); không có Điều hướng/Dừng.
     expect(screen.queryByRole('region', { name: 'Việc đang làm' })).toBeNull();
     const own = screen.getByRole('article', { name: 'Tin nhắn từ Trưởng vận hành kho' });
-    const line = within(own).getByTestId('live-under-message');
-    expect(within(line).getByTestId('activity-summary')).toHaveTextContent(/^Điều phối mẫuđang làm·suy nghĩ · \d+ ngày$/);
+    const line = screen.getByTestId('live-turn-inline');
+    expect(own.contains(line)).toBe(false);
+    expect(own.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(line).getByTestId('activity-summary')).toHaveTextContent(/^Điều phối mẫuđang làm$/);
     expect(within(line).getByTestId('activity-summary').querySelector('.spin')).not.toBeNull();
     expect(within(line).queryByRole('button', { name: /Điều hướng|Dừng/ })).toBeNull();
+  });
+
+  it('07/10: dòng "đang làm" đi theo cuối lượt như Claude — agent giao việc thì dòng xuống dưới tin giao việc', () => {
+    stubFetch(() => undefined);
+    const at = (minute: number) => `2026-09-25T00:0${minute}:00Z`;
+    const working = {
+      thread_id: 'asg-1', conversation_id: 'conv-1', parent_thread_id: null, depth: 0, root_run_id: 'run-1',
+      request_id: 'req-1', parent_run_id: 'run-1', child_run_id: 'run-a', from_agent_ref: AGENT, to_agent_ref: 'stock-analyst',
+      objective_preview: 'Doc so lieu kho', status: 'working', wait_reason: null, message_count: 1, created_at: at(1),
+      updated_at: at(1), with_state: 'working', with_ref: null, result_preview: null,
+    } as NonNullable<Props['threads']>[number];
+    const delegation = message({ message_id: 'msg:run-1:delegation:asg-1', author_ref: AGENT, kind: 'delegation',
+      sequence: 2, run_id: 'run-1', thread_id: 'asg-1', addressed_to: ['agent:stock-analyst'], text: 'Doc so lieu kho',
+      created_at: at(1) });
+    view({ history: [{ ...USER_MESSAGE, created_at: at(0) }, delegation], requests: [REQUEST],
+      runs: { 'run-1': run({ status: 'waiting_children', child_refs: ['run-a'] }),
+        'run-a': run({ run_id: 'run-a', agent_ref: 'stock-analyst' }) },
+      threads: [working], onOpenThread: vi.fn() });
+    const line = screen.getByTestId('live-turn-inline');
+    const task = screen.getByTestId('task-line');
+    expect(task.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByTestId('live-turn-inline')).toHaveLength(1);
   });
 
   it('mục A: tin nhắc nhiều agent → mỗi agent một request; việc nào còn xếp hàng thì báo dưới tin', () => {
@@ -1304,7 +1348,7 @@ describe('Spec 054: dòng thời gian, câu tiến độ, câu trả lời đầ
     // Một dòng tóm tắt cho lượt đã xong (gộp cả "… đã xử lý xong"), không ghim đầu; câu tiến độ không đứng riêng.
     expect(screen.getAllByRole('region', { name: /^Hoạt động của / })).toHaveLength(1);
     expect(screen.queryByTestId('progress-note')).toBeNull();
-    expect(within(block).getByTestId('activity-title')).toHaveTextContent(/^Đã trả lời · 6 phút$/);
+    expect(within(block).getByTestId('activity-title')).toHaveTextContent(/^Đã trả lời$/);
     expect(screen.queryByText(/đã xử lý xong/)).toBeNull();
     expect(screen.queryByText(/đề xuất kế hoạch/)).toBeNull();
   });
@@ -1322,7 +1366,7 @@ describe('Spec 054: dòng thời gian, câu tiến độ, câu trả lời đầ
     expect(summary).toHaveAttribute('aria-expanded', 'false');
     expect(summary).toHaveAttribute('data-tone', 'working');
     // Việc đang làm của chính agent gốc bằng lời thường (không số bước), sống theo dòng hoạt động.
-    await waitFor(() => expect(summary).toHaveTextContent('Điều phối mẫuđang làm·đọc dữ liệu ·'));
+    await waitFor(() => expect(summary).toHaveTextContent(/^Điều phối mẫuđang làm·đọc dữ liệu$/));
     expect(summary).not.toHaveTextContent(/bước|fleet\.rows/);
     expect(screen.queryByText('Đang giao song song cho Phân tích mẫu.')).toBeNull();
     expect(screen.queryByTestId('progress-note')).toBeNull();
@@ -1404,16 +1448,16 @@ describe('Spec 054: dòng thời gian, câu tiến độ, câu trả lời đầ
       run_id: 'run-1', created_at: at(4), text: 'Đang làm lại theo chỉ dẫn.' });
     view({ history: [user, progress1, guidance, progress3], requests: [REQUEST], runs: { 'run-1': run() },
       threads: [thread('a', at(1), 'done'), thread('b', at(4), 'working')], onOpenThread: vi.fn() });
-    // Bản Slack tối giản: dòng lượt đứng riêng của đoạn đã kết thúc bỏ (lặp tin giao việc); đoạn đang chạy gắn ngay dưới
-    // chỉ dẫn mới nhất của người dùng (06/10), trên các việc giao sau đó. Mỗi việc là tin giao việc tại lúc giao.
+    // Bản Slack tối giản: dòng lượt đứng riêng của đoạn đã kết thúc bỏ (lặp tin giao việc). Đoạn đang chạy đi theo cuối
+    // lượt như Claude (07/10): sau việc giao mới nhất, không còn kẹt dưới chỉ dẫn. Mỗi việc là tin giao việc tại lúc giao.
     const blocks = screen.getAllByRole('region', { name: 'Hoạt động của Điều phối mẫu' });
     expect(blocks).toHaveLength(1);
     const [lineA, lineB] = screen.getAllByTestId('task-line');
     expect(lineA).toHaveTextContent('Viec a');
     expect(lineB).toHaveTextContent('Viec b');
-    expect(order(screen.getByText('Xin chao'), lineA, screen.getByText('Chi xem kho A thoi'), blocks[0], lineB))
+    expect(order(screen.getByText('Xin chao'), lineA, screen.getByText('Chi xem kho A thoi'), lineB, blocks[0]))
       .toBe(true);
-    expect(screen.getByText('Chi xem kho A thoi').closest('article')!.contains(blocks[0])).toBe(true);
+    expect(screen.getByText('Chi xem kho A thoi').closest('article')!.contains(blocks[0])).toBe(false);
     expect(screen.queryByText(/Đã giao 1 việc cho Phân tích mẫu/)).toBeNull();
   });
 });
@@ -1533,7 +1577,7 @@ describe('ConversationView — cho ai (Spec 055 §3)', () => {
     expect(answers()).toHaveLength(0);
   });
 
-  it('phản hồi #15: menu "@" — agent chính đầu tiên, rồi agent khác, rồi người; tiêu đề riêng; mô tả thay cho id', () => {
+  it('phản hồi #15: menu "@" — agent chính đầu tiên, rồi agent khác, rồi người; bản tối giản 07/10: chỉ avatar · tên', () => {
     view({ conversation: roomConversation, room: ROOM, agentOptions: [
       { agent_id: 'stock-analyst', name: 'Phân tích mẫu', description: 'Phân tích số liệu kho' },
       { agent_id: AGENT, name: 'Điều phối mẫu', description: 'Điều phối công việc' },
@@ -1543,13 +1587,16 @@ describe('ConversationView — cho ai (Spec 055 §3)', () => {
     const list = screen.getByRole('listbox', { name: 'Nhắc agent' });
     expect(within(list).getAllByRole('option').map((option) => option.getAttribute('data-ref'))).toEqual([
       `agent:${AGENT}`, 'agent:stock-analyst', `user:${MANAGER}`]);
-    expect(within(list).getByText('Agent')).toBeInTheDocument();
-    expect(within(list).getByText('Người')).toBeInTheDocument();
+    // Không dòng hướng dẫn, không tiêu đề nhóm "Agent"/"Người", không mô tả/vai trò, không nhãn "chính".
+    expect(within(list).queryByText('Agent')).toBeNull();
+    expect(within(list).queryByText('Người')).toBeNull();
     const lead = within(list).getAllByRole('option')[0];
-    expect(lead).toHaveTextContent('Điều phối mẫuchínhĐiều phối công việc');
+    expect(lead).toHaveTextContent(/^Điều phối mẫu$/);
     expect(lead).not.toHaveTextContent(AGENT);
-    expect(within(list).getAllByRole('option')[2]).toHaveTextContent('Trưởng vận hành khoQuản lý kho');
-    expect(screen.getByText('Nhắc agent để giao việc, nhắc người để báo cho họ')).toBeInTheDocument();
+    const person = within(list).getAllByRole('option')[2];
+    expect(person).toHaveTextContent('Trưởng vận hành kho');
+    expect(person).not.toHaveTextContent('Quản lý kho');
+    expect(screen.queryByText('Nhắc agent để giao việc, nhắc người để báo cho họ')).toBeNull();
   });
 
   it('phản hồi #3: thẻ giao việc đã duyệt hiện "Đang chờ <người> nhận" (đồng hồ tĩnh); câu "Đã chuyển việc…" trùng thì ẩn', () => {
@@ -1684,7 +1731,7 @@ describe('ConversationView — phòng vòng 2 (mục B, D, E, F, G)', () => {
     view({ conversation: roomConversation, room: ROOM, history: [], requests, runs, polling: true });
     const strip = screen.getByRole('region', { name: 'Việc đang làm' });
     expect(within(strip).getAllByTestId('live-turn')).toHaveLength(3);
-    expect(within(strip).getAllByTestId('live-turn')[1]).toHaveTextContent(`Điều phối mẫuđang làm cho ${OTHER}·suy nghĩ`);
+    expect(within(strip).getAllByTestId('live-turn')[1]).toHaveTextContent(new RegExp(`^Điều phối mẫuđang làm cho ${OTHER}$`));
     fireEvent.click(within(strip).getByRole('button', { name: 'và 1 việc khác' }));
     expect(within(strip).getAllByTestId('live-turn')).toHaveLength(4);
     // Dải nằm ngay trên khung soạn.
