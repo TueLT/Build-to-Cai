@@ -1167,7 +1167,6 @@ export const en: Translations = {
   },
   myRequests: {
     title: 'My requests',
-    refresh: 'Refresh',
     waiting: 'Waiting for an admin to approve.',
     waitingFor: 'Waiting for {{names}} to approve.',
     approved: 'Approved by {{by}}, being applied.',

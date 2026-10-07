@@ -15,6 +15,7 @@ import { ChipField, fieldClass, inputClass, ModelSelect, sectionClass, sectionHe
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
+import { TabPanel } from '../common/TabPanel';
 import { Modal } from '../common/Modal';
 
 
@@ -50,12 +51,17 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
     (signal) => getAgentCreationOptions({ devUser, signal }).catch(() => null),
     [devUser], undefined, `agents:creation-options:${devUser}`
   );
-  // Spec 058 §12: mục "Yêu cầu của tôi" chỉ hiện khi caller có `template.propose` (GET /template-changes báo `can_propose`).
-  const proposals = useApiResource<boolean>(
-    (signal) => listTemplateChanges({ devUser, signal }).then(list => list.can_propose).catch(() => false),
-    [devUser], undefined, `template-changes:can-propose:${devUser}`
+  // Tăng mỗi lần gửi yêu cầu để số và danh sách "Yêu cầu của tôi" đọc lại ngay.
+  const [requestsVersion, setRequestsVersion] = useState(0);
+  // Spec 058 §12: tab "Yêu cầu của tôi" chỉ hiện khi caller có `template.propose` (GET /template-changes báo `can_propose`)
+  // và đã có yêu cầu nào; `mine` là số trên tab (panel tự đọc lại danh sách đầy đủ khi mở).
+  const proposals = useApiResource<{ canRequest: boolean; mine: number }>(
+    (signal) => listTemplateChanges({ devUser, signal })
+      .then(list => ({ canRequest: list.can_propose, mine: list.items.filter(change => change.requester_id === devUser).length }))
+      .catch(() => ({ canRequest: false, mine: 0 })),
+    [devUser, requestsVersion], undefined, `template-changes:can-propose:${devUser}`
   );
-  const canRequest = proposals.data === true;
+  const myRequestCount = proposals.data?.canRequest ? proposals.data.mine : 0;
   const agents = listing.data ?? [];
   const { error, loading } = listing;
   const creationOptions = creation.data;
@@ -70,8 +76,7 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
   const [dirty, setDirty] = useState(false);
   const [pendingAgentId, setPendingAgentId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  // Tăng mỗi lần gửi yêu cầu để danh sách "Yêu cầu của tôi" đọc lại ngay.
-  const [requestsVersion, setRequestsVersion] = useState(0);
+  const [tab, setTab] = useState<'agents' | 'requests'>('agents');
   const [listNotice, setListNotice] = useState('');
   const goToAgent = (agentId: string) => {
     if (agentId === selected) return;
@@ -85,51 +90,63 @@ export function AgentsView({ devUser, onTryAgent, initialAgentId = null, onSaved
   const showList = !error && !creating && agents.length > 0;
   const createButton = creationOptions && !creating && <button type="button" className={`btn primary ${showList ? 'small' : ''}`}
     onClick={() => { setCreating(true); setListNotice(''); }}><MorphIcon icon={Plus} size={14} />{t('agents.create')}</button>;
+  // Hai tab Agent / Yêu cầu của tôi; đang tạo agent hoặc chưa có yêu cầu nào thì không có tab, chỉ còn phần Agent.
+  const showTabs = myRequestCount > 0 && !creating;
+  const activeTab = showTabs ? tab : 'agents';
   const query = search.trim().toLowerCase();
   const visibleAgents = agents.filter(a => `${a.name} ${a.role}`.toLowerCase().includes(query));
   return <section className="space-y-5" aria-label={t('agents.title')}>
     {/* Có danh sách thì nút Tạo nằm ở đầu cột trái; không có (rỗng/lỗi) thì hiện riêng một hàng. */}
     {!showList && createButton && <div className="flex justify-end">{createButton}</div>}
     {listNotice && <p role="status" className="text-xs">{listNotice}</p>}
-    {canRequest && !creating && <MyChangeRequests devUser={devUser} reloadKey={requestsVersion} />}
+    {showTabs && <div className="tabs" role="tablist" aria-label={t('agents.title')}>
+      {(['agents', 'requests'] as const).map(item => <button key={item} type="button" role="tab" aria-selected={activeTab === item}
+        className={`tab ${activeTab === item ? 'active' : ''}`} onClick={() => setTab(item)}>
+        {item === 'agents' ? t('agents.listHeading') : t('myRequests.title')}
+        {' '}<span className="font-normal">({item === 'agents' ? agents.length : myRequestCount})</span>
+      </button>)}
+    </div>}
+    {showTabs && <TabPanel active={activeTab === 'requests'}><MyChangeRequests devUser={devUser} reloadKey={requestsVersion} /></TabPanel>}
     {creating && creationOptions && <AgentCreateForm devUser={devUser} options={creationOptions}
       onCancel={() => setCreating(false)}
       onCreated={receipt => {
         setCreating(false); setSelected(receipt.agent_id); reloadAll(); onSaved?.();
         setListNotice(t('agents.created', { id: receipt.agent_id, version: receipt.template_version }));
       }} />}
-    {loading && <ApiLoading label={t('agents.loading')} />}
-    {error && <ApiErrorBanner error={error} onRetry={reloadAll} />}
-    {!loading && !error && !agents.length && <p>{t('agents.empty')}</p>}
-    {showList && <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
-      <aside className="min-w-0 space-y-3">
-        <div className="flex min-h-7 items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-            {t('agents.listHeading')} <span className="font-normal">({agents.length})</span>
-          </h2>
-          {createButton}
-        </div>
-        <div className="relative">
-          <MorphIcon icon={Search} size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]" />
-          <input id="agent-search" type="search" className={`${inputClass} pl-8`} aria-label={t('agents.search')}
-            placeholder={t('agents.searchPlaceholder')} value={search} onChange={e => setSearch(e.target.value)} />
-        </div>
-        {visibleAgents.length ? <nav aria-label={t('agents.listHeading')} className="space-y-1">
-          {visibleAgents.map(a =>
-            <button key={a.agent_id} type="button" aria-current={selected === a.agent_id ? 'page' : undefined}
-              className={`w-full min-w-0 rounded-lg px-3 py-2 text-left text-[13px] transition-colors ${selected === a.agent_id ? 'bg-[var(--blue-soft)] text-[var(--blue)]' : 'hover:bg-[var(--muted)]'}`}
-              onClick={() => goToAgent(a.agent_id)}>
-              <span className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate font-semibold">{a.name}</span>
-                {a.disabled && <span className="badge amber">{t('agents.disabledBadge')}</span>}
-              </span>
-            </button>)}
-        </nav> : <p className="px-1 text-xs text-[var(--muted-foreground)]">{t('agents.noMatch')}</p>}
-      </aside>
-      {selected && <AgentEditor key={`${devUser}:${selected}`} agentId={selected} devUser={devUser}
-        agents={agents} onDirtyChange={setDirty} onSaved={() => { reloadAll(); onSaved?.(); }} onTryAgent={onTryAgent}
-        requestsVersion={requestsVersion} onRequested={() => setRequestsVersion(v => v + 1)} />}
-    </div>}
+    <TabPanel active={activeTab === 'agents'}>
+      {loading && <ApiLoading label={t('agents.loading')} />}
+      {error && <ApiErrorBanner error={error} onRetry={reloadAll} />}
+      {!loading && !error && !agents.length && <p>{t('agents.empty')}</p>}
+      {showList && <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <aside className="min-w-0 space-y-3">
+          <div className="flex min-h-7 items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+              {t('agents.listHeading')} <span className="font-normal">({agents.length})</span>
+            </h2>
+            {createButton}
+          </div>
+          <div className="relative">
+            <MorphIcon icon={Search} size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]" />
+            <input id="agent-search" type="search" className={`${inputClass} pl-8`} aria-label={t('agents.search')}
+              placeholder={t('agents.searchPlaceholder')} value={search} onChange={e => setSearch(e.target.value)} />
+          </div>
+          {visibleAgents.length ? <nav aria-label={t('agents.listHeading')} className="space-y-1">
+            {visibleAgents.map(a =>
+              <button key={a.agent_id} type="button" aria-current={selected === a.agent_id ? 'page' : undefined}
+                className={`w-full min-w-0 rounded-lg px-3 py-2 text-left text-[13px] transition-colors ${selected === a.agent_id ? 'bg-[var(--blue-soft)] text-[var(--blue)]' : 'hover:bg-[var(--muted)]'}`}
+                onClick={() => goToAgent(a.agent_id)}>
+                <span className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate font-semibold">{a.name}</span>
+                  {a.disabled && <span className="badge amber">{t('agents.disabledBadge')}</span>}
+                </span>
+              </button>)}
+          </nav> : <p className="px-1 text-xs text-[var(--muted-foreground)]">{t('agents.noMatch')}</p>}
+        </aside>
+        {selected && <AgentEditor key={`${devUser}:${selected}`} agentId={selected} devUser={devUser}
+          agents={agents} onDirtyChange={setDirty} onSaved={() => { reloadAll(); onSaved?.(); }} onTryAgent={onTryAgent}
+          requestsVersion={requestsVersion} onRequested={() => setRequestsVersion(v => v + 1)} />}
+      </div>}
+    </TabPanel>
     <Modal isOpen={pendingAgentId !== null} onClose={() => setPendingAgentId(null)} size="sm"
       title={t('agents.discardTitle')}
       footer={<>

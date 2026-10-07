@@ -1171,7 +1171,6 @@ export const vi = {
   },
   myRequests: {
     title: 'Yêu cầu của tôi',
-    refresh: 'Làm mới',
     waiting: 'Đang chờ admin duyệt.',
     waitingFor: 'Đang chờ {{names}} duyệt.',
     approved: '{{by}} đã duyệt, đang áp dụng.',
