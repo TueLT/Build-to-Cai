@@ -184,6 +184,8 @@ describe('Role & quyền ở chế độ gửi yêu cầu', () => {
     const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
     fireEvent.click(within(within(table).getByText('reviewer').closest('tr')!).getByRole('button', { name: 'Sửa' }));
     fireEvent.change(await screen.findByLabelText('Chức danh'), { target: { value: 'Chuyên viên rà soát (mới)' } });
+    // Lý do bắt buộc khi gửi yêu cầu.
+    expect(screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Lý do (admin sẽ đọc)'), { target: { value: 'Đổi tên cho rõ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/template-changes').some((call) => call.method === 'POST')).toBe(true));
@@ -192,5 +194,22 @@ describe('Role & quyền ở chế độ gửi yêu cầu', () => {
       body: { title: 'Chuyên viên rà soát (mới)', expected_template_version: 2 } });
     expect(stub.callsTo('/api/v1/admin/roles/reviewer')).toHaveLength(0);
     expect(await screen.findByText(/Đã gửi yêu cầu, chờ admin duyệt/)).toBeInTheDocument();
+  });
+
+  it('xóa role khi chỉ gửi yêu cầu: nói rõ chỉ xóa sau khi duyệt, lý do bắt buộc và gửi kèm', async () => {
+    const stub = stubFetch(handler);
+    render(<WithDirectory><AdminView devUser={DIRECTOR} /></WithDirectory>);
+    fireEvent.click(screen.getByRole('tab', { name: 'Role & quyền' }));
+    const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
+    fireEvent.click(within(within(table).getByText('reviewer').closest('tr')!).getByRole('button', { name: 'Xóa' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/role chỉ bị xóa sau khi được duyệt/)).toBeInTheDocument();
+    const submit = within(dialog).getByRole('button', { name: 'Gửi yêu cầu duyệt' });
+    expect(submit).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Lý do (admin sẽ đọc)'), { target: { value: 'Role không còn dùng' } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(stub.callsTo('/api/v1/template-changes').some((call) => call.method === 'POST')).toBe(true));
+    const posted = stub.callsTo('/api/v1/template-changes').find((call) => call.method === 'POST')!;
+    expect(posted.body).toMatchObject({ operation: 'role.delete', target: 'reviewer', summary: 'Role không còn dùng' });
   });
 });

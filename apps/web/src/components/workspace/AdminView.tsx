@@ -676,7 +676,8 @@ function RoleFormModal({ devUser, creating, initial, roleOptions, templateVersio
       footer={(
         <>
           <button type="button" className="btn" onClick={onClose}>{t('admin.roles.cancel')}</button>
-          <button type="button" className="btn primary" disabled={busy || issues.length > 0} onClick={() => void save()}>
+          <button type="button" className="btn primary" disabled={busy || issues.length > 0 || (propose && !reason.trim())}
+            onClick={() => void save()}>
             {propose
               ? (busy ? t('admin.roles.submitting') : t('admin.roles.submit'))
               : (busy ? t('admin.roles.saving') : t('admin.roles.save'))}
@@ -739,6 +740,7 @@ function RoleFormModal({ devUser, creating, initial, roleOptions, templateVersio
             <textarea className={`${input} h-14 resize-y`} value={reason} onChange={(event) => setReason(event.target.value)} />
           </label>
         )}
+        {propose && !reason.trim() && <p className="text-[var(--muted-foreground)]">{t('admin.roles.reasonRequired')}</p>}
         {issues.length > 0 && (
           <ul className="space-y-0.5 text-xs text-[var(--amber)]" role="note">
             {issues.map((issue) => <li key={issue}>{issue}</li>)}
@@ -757,13 +759,14 @@ function RoleDeleteDialog({ devUser, role, templateVersion, propose, onClose, on
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
+  const [reason, setReason] = useState('');
   const remove = async () => {
     setBusy(true);
     setError(null);
     try {
       if (propose) {
         await createTemplateChange({
-          operation: 'role.delete', target: role.role_id, body: { expected_template_version: templateVersion },
+          operation: 'role.delete', target: role.role_id, body: { expected_template_version: templateVersion }, summary: reason.trim(),
         }, { devUser });
         onProposed();
         return;
@@ -781,14 +784,22 @@ function RoleDeleteDialog({ devUser, role, templateVersion, propose, onClose, on
       footer={(
         <>
           <button type="button" className="btn" onClick={onClose}>{t('admin.roles.cancel')}</button>
-          <button type="button" className="btn primary" disabled={busy} onClick={() => void remove()}>
+          <button type="button" className="btn primary" disabled={busy || (propose && !reason.trim())} onClick={() => void remove()}>
             {propose
               ? (busy ? t('admin.roles.submitting') : t('admin.roles.submit'))
               : (busy ? t('admin.roles.saving') : t('admin.roles.deleteConfirm'))}
           </button>
         </>
       )}>
-      <p className="text-sm">{t('admin.roles.deleteBody')}</p>
+      <p className="text-sm">{t(propose ? 'admin.roles.deleteProposeBody' : 'admin.roles.deleteBody')}</p>
+      {propose && (
+        <label className="mt-3 flex flex-col gap-1 text-xs">
+          {t('admin.roles.reason')}
+          <textarea className="h-14 w-full resize-y rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs"
+            value={reason} onChange={(event) => setReason(event.target.value)} />
+        </label>
+      )}
+      {propose && !reason.trim() && <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t('admin.roles.reasonRequired')}</p>}
       {error && <div className="mt-2"><ApiErrorBanner error={error} /></div>}
     </Modal>
   );

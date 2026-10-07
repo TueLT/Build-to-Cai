@@ -64,16 +64,14 @@ export function MyChangeRequests({ devUser, reloadKey }: { devUser: string; relo
   }, [open, reload]);
 
   if (list.error) return <ApiErrorBanner error={list.error} onRetry={list.reload} />;
-  if (!mine.length) return null;
+  if (!list.data) return null;
+  // Spec 058 §12: tab hiện cho mọi người có `template.propose`; chưa gửi lần nào thì nói cách gửi thay vì để trống.
+  if (!mine.length) {
+    return <section aria-label={t('myRequests.title')}><p className="text-xs text-[var(--muted-foreground)]">{t('myRequests.empty')}</p></section>;
+  }
   return (
     <section className="space-y-2" aria-label={t('myRequests.title')}>
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-          {t('myRequests.title')} <span className="font-normal">({mine.length})</span>
-        </h2>
-        <button type="button" className="btn ghost small" onClick={list.reload}>{t('myRequests.refresh')}</button>
-      </div>
-      <ul className="max-h-72 space-y-2 overflow-y-auto">
+      <ul className="space-y-2">
         {mine.map((change) => {
           const look = LOOK[change.status];
           const name = (ref: string) => refDisplay(ref).label;
@@ -96,7 +94,7 @@ export function MyChangeRequests({ devUser, reloadKey }: { devUser: string; relo
                 </p>
               )}
               {(change.changes ?? []).length > 0 && (
-                <details><summary className="cursor-pointer">{t('myRequests.changes')}</summary><ChangesTable change={change} /></details>
+                <details><summary className="cursor-pointer">{t('myRequests.changes')}</summary><ChangesTable rows={change.changes ?? []} /></details>
               )}
             </li>
           );

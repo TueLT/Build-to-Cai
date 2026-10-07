@@ -102,6 +102,7 @@ const components: Components = {
   ),
 };
 
+const remarkPlugins: React.ComponentProps<typeof ReactMarkdown>['remarkPlugins'] = [remarkGfm];
 const rehypePlugins: React.ComponentProps<typeof ReactMarkdown>['rehypePlugins'] = [rehypeCodeHighlight];
 
 /** "@<tên>" của người/agent được nhắc (`MentionToken`) thành phần tử `span[data-mention]` (ngoài code và link). */
@@ -128,14 +129,17 @@ export interface MarkdownMentions {
   render: (ref: string, text: string) => React.ReactNode;
 }
 
-/** `trailing`: phần tử nối ngay sau chữ cuối (con trỏ khi stream); đoạn văn cuối thành inline để nó nằm cùng dòng. */
-export function Markdown({ children, className = '', trailing, mentions }: {
-  children: string; className?: string; trailing?: React.ReactNode; mentions?: MarkdownMentions;
+/** `trailing`: phần tử nối ngay sau chữ cuối (con trỏ khi stream); đoạn văn cuối thành inline để nó nằm cùng dòng.
+ * `leading`: phần tử đứng trước chữ đầu (@agent của tin giao việc); đoạn văn đầu thành inline để nó nằm cùng dòng. */
+export function Markdown({ children, className = '', leading, trailing, mentions }: {
+  children: string; className?: string; leading?: React.ReactNode; trailing?: React.ReactNode; mentions?: MarkdownMentions;
 }) {
   const tokens = mentions?.tokens;
   const render = mentions?.render;
+  // Nơi dùng tạo mảng token mới mỗi lần render: so theo nội dung để không dựng lại plugin (và parse lại markdown).
+  const tokensKey = tokens?.length ? tokens.map((item) => `${item.ref}\u0000${item.token}`).join('\u0001') : '';
   const plugins = React.useMemo(() => (tokens?.length ? [...rehypePlugins!, rehypeMentions(tokens)] : rehypePlugins),
-    [tokens]);
+    [tokensKey]);
   const merged = React.useMemo<Components>(() => (render ? {
     ...components,
     span: ({ node, className: spanClass, children: content }) => {
@@ -144,11 +148,18 @@ export function Markdown({ children, className = '', trailing, mentions }: {
         : <span className={spanClass}>{content}</span>;
     },
   } : components), [render]);
+  /* Parse markdown (remark + GFM + tô màu code) tốn nhiều; luồng chat render lại mỗi khi có chữ stream mới, nên giữ nguyên
+     cây đã dựng khi chữ không đổi — React bỏ qua cả nhánh (lag khi agent đang viết, 07/10). */
+  const body = React.useMemo(() => (
+    <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={plugins} skipHtml components={merged}>
+      {children}
+    </ReactMarkdown>
+  ), [children, plugins, merged]);
   return (
-    <div className={`markdown min-w-0 break-words ${trailing ? '[&>p:nth-last-child(2)]:inline' : ''} ${className}`}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={plugins} skipHtml components={merged}>
-        {children}
-      </ReactMarkdown>
+    <div className={`markdown min-w-0 break-words ${trailing ? '[&>p:nth-last-child(2)]:inline' : ''} ${
+      leading ? '[&>p:nth-child(2)]:inline' : ''} ${className}`}>
+      {leading}
+      {body}
       {trailing}
     </div>
   );

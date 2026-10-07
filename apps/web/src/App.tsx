@@ -452,6 +452,22 @@ function WorkspaceApp({
     [devUser, notificationsResource]
   );
 
+  const handleMarkAllNotificationsRead = useCallback(
+    async () => {
+      setNotificationActionError(null);
+      try {
+        // Idempotent theo contract: mỗi thông báo chưa đọc một lời gọi, không có endpoint hàng loạt.
+        await Promise.all(notifications.filter((item) => !item.read_at)
+          .map((item) => markNotificationRead(item.notification_id, { devUser })));
+      } catch (cause) {
+        setNotificationActionError(toApiError(cause));
+      } finally {
+        notificationsResource.reload();
+      }
+    },
+    [devUser, notifications, notificationsResource]
+  );
+
   // Chỉ tải + mở hội thoại theo id; điều hướng URL do goToConversation/effect đồng bộ bên dưới lo.
   const openConversationById = useCallback(async (id: string) => {
     setNotificationActionError(null);
@@ -671,8 +687,8 @@ function WorkspaceApp({
           // hiện ở vùng nội dung, không được che thông báo của danh tính hiện tại.
           notificationsError={notificationsResource.error}
           onReloadNotifications={notificationsResource.reload}
-          onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
           onOpenNotificationTarget={handleOpenNotificationTarget}
+          onMarkAllNotificationsRead={() => void handleMarkAllNotificationsRead()}
           onViewAllTasks={openAllTasks}
         />
 
@@ -829,7 +845,6 @@ function WorkspaceApp({
                     devUser={devUser}
                     initialAgentId={agentToConfigure}
                     onSaved={directory.reload}
-                    onTryAgent={(id) => void startAgentConversation(id)}
                   />
                 }
               />
