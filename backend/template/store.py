@@ -70,6 +70,10 @@ class StoredTemplate:
     template: Template
 
 
+def _agent_supervisors(profiles: tuple[MemberProfile, ...]) -> dict[str, str | None]:
+    return {p.principal_id: p.supervisor_principal_id for p in profiles if p.kind == "agent"}
+
+
 def routine_id_for(org_id: str, trigger_id: str) -> str:
     return f"{ROUTINE_ID_PREFIX}{org_id}__{trigger_id}"
 
@@ -79,7 +83,7 @@ def lock_org(conn: Connection, org_id: str) -> None:
     conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"template:{org_id}"})
 
 
-def _insert_version(conn: Connection, template: Template, *, created_by: str) -> tuple[int, str]:
+def _insert_version(conn: Connection, template: Template, *, created_by: str, note: str | None = None) -> tuple[int, str]:
     org_id = template.org_id
     content = template_content(template)
     digest = content_digest(content)
@@ -88,7 +92,7 @@ def _insert_version(conn: Connection, template: Template, *, created_by: str) ->
     ).scalar_one() or 0) + 1
     conn.execute(insert(template_versions).values(
         org_id=org_id, version=version, template_id=template.template_id,
-        content=content, digest=digest, created_by=created_by,
+        content=content, digest=digest, created_by=created_by, change_note=note,
     ))
     conn.execute(
         pg_insert(template_current).values(org_id=org_id, version=version)
@@ -127,27 +131,31 @@ class TemplateStore:
             version, digest = _insert_version(conn, template, created_by=created_by)
             for profile in profiles:
                 self._ensure_principal(conn, org_id, profile)
-            # Profile tham chiếu principal khác (reports_to/supervisor) nên ghi sau khi đủ principal.
-            if profiles:
-                conn.execute(insert(member_profiles), [
-                    {
-                        "org_id": org_id, "template_version": version, "principal_id": p.principal_id,
-                        "position": p.position, "responsibilities": p.responsibilities,
-                        "reports_to_principal_id": p.reports_to_principal_id,
-                        "supervisor_principal_id": p.supervisor_principal_id, "availability": p.availability,
-                    }
-                    for p in profiles
-                ])
-            memberships = [
-                {"org_id": org_id, "template_version": version, "principal_id": p.principal_id, "role_id": role_id}
-                for p in profiles for role_id in p.role_ids
-            ]
-            if memberships:
-                conn.execute(insert(role_memberships), memberships)
+            self._write_profiles(conn, org_id, version, profiles)
             if current is not None:
                 self._disable_dropped_agents(conn, org_id, current, {agent.member_id for agent in template.agents})
-            self._sync_routines(conn, template, profiles)
+            self._sync_routines(conn, template, _agent_supervisors(profiles))
         return SeedResult(org_id, template.template_id, version, digest, len(profiles))
+
+    @staticmethod
+    def _write_profiles(conn, org_id: str, version: int, profiles: tuple[MemberProfile, ...]) -> None:
+        # Profile tham chiếu principal khác (reports_to/supervisor) nên ghi sau khi đủ principal.
+        if profiles:
+            conn.execute(insert(member_profiles), [
+                {
+                    "org_id": org_id, "template_version": version, "principal_id": p.principal_id,
+                    "position": p.position, "responsibilities": p.responsibilities,
+                    "reports_to_principal_id": p.reports_to_principal_id,
+                    "supervisor_principal_id": p.supervisor_principal_id, "availability": p.availability,
+                }
+                for p in profiles
+            ])
+        memberships = [
+            {"org_id": org_id, "template_version": version, "principal_id": p.principal_id, "role_id": role_id}
+            for p in profiles for role_id in p.role_ids
+        ]
+        if memberships:
+            conn.execute(insert(role_memberships), memberships)
 
     @staticmethod
     def _ensure_principal(conn, org_id: str, profile: MemberProfile) -> None:
@@ -195,12 +203,11 @@ class TemplateStore:
             )
 
     @staticmethod
-    def _sync_routines(conn, template: Template, profiles: tuple[MemberProfile, ...]) -> None:
+    def _sync_routines(conn, template: Template, supervisors: dict[str, str | None]) -> None:
         """Trigger → routine; creator là người giám sát agent đích (quyền creator kiểm lúc chạy)."""
         from task_services.routines import next_daily
 
         org_id = template.org_id
-        supervisors = {p.principal_id: p.supervisor_principal_id for p in profiles if p.kind == "agent"}
         existing = {
             row["routine_id"]: row
             for row in conn.execute(
@@ -259,7 +266,7 @@ class TemplateStore:
 
     @staticmethod
     def append_edited_version(conn: Connection, template: Template, *, base_version: int, created_by: str,
-                              added_agents: dict[str, str] | None = None) -> TemplatePin:
+                              added_agents: dict[str, str] | None = None, note: str | None = None) -> TemplatePin:
         """Version mới từ config editor; caller đã `lock_org` và validate Template trong cùng transaction.
 
         Member và role giữ như version gốc (sửa agent không đổi người); profile agent lấy lại vị trí,
@@ -269,7 +276,7 @@ class TemplateStore:
         đã tạo principal agent; ở đây chỉ thêm profile theo nội dung Template mới.
         """
         org_id = template.org_id
-        version, digest = _insert_version(conn, template, created_by=created_by)
+        version, digest = _insert_version(conn, template, created_by=created_by, note=note)
         agents = {agent.member_id: agent for agent in template.agents}
         for member_id, supervisor in (added_agents or {}).items():
             agent = agents[member_id]
@@ -306,6 +313,40 @@ class TemplateStore:
                 .values(display_name=agent.display_name, version=principals.c.version + 1)
             )
         return TemplatePin(org_id=org_id, version=version, digest=digest)
+
+    @classmethod
+    def append_people_version(cls, conn: Connection, template: Template, profiles: tuple[MemberProfile, ...], *,
+                              created_by: str, note: str | None = None) -> TemplatePin:
+        """Version mới khi admin đổi người hoặc nội dung Template kèm hồ sơ người (Spec 061).
+
+        `profiles` là hồ sơ đầy đủ của mọi member (người và agent) cho version mới, đã validate bằng `bind_people`;
+        caller đã `lock_org`. Principal người được tạo/đồng bộ tên; principal agent giữ nguyên (không bật lại agent
+        đã tắt). Routine sinh từ trigger được đồng bộ lại vì người giám sát có thể đổi.
+        """
+        org_id = template.org_id
+        version, digest = _insert_version(conn, template, created_by=created_by, note=note)
+        for profile in profiles:
+            if profile.kind == "user":
+                cls._ensure_principal(conn, org_id, profile)
+        cls._write_profiles(conn, org_id, version, profiles)
+        for agent in template.agents:
+            conn.execute(
+                update(principals)
+                .where(principals.c.org_id == org_id, principals.c.principal_id == agent.member_id,
+                       principals.c.display_name != agent.display_name)
+                .values(display_name=agent.display_name, version=principals.c.version + 1)
+            )
+        cls._sync_routines(conn, template, _agent_supervisors(profiles))
+        return TemplatePin(org_id=org_id, version=version, digest=digest)
+
+    @classmethod
+    def sync_routines_for_version(cls, conn: Connection, template: Template, version: int) -> None:
+        """Đồng bộ routine từ `triggers` của version vừa ghi bằng người giám sát lưu trong DB (Spec 061 §2)."""
+        rows = conn.execute(select(member_profiles.c.principal_id, member_profiles.c.supervisor_principal_id).where(
+            member_profiles.c.org_id == template.org_id, member_profiles.c.template_version == version)).all()
+        agent_ids = {agent.member_id for agent in template.agents}
+        cls._sync_routines(conn, template, {row.principal_id: row.supervisor_principal_id for row in rows
+                                            if row.principal_id in agent_ids})
 
     def current(self, org_id: str) -> StoredTemplate:
         with self._engine.connect() as conn:

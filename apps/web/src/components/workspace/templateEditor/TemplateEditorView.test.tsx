@@ -1,0 +1,408 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { errorResponse, jsonResponse, stubFetch } from '../../../test/apiStub';
+import { changeLanguage } from '../../../i18n';
+import { TemplateEditorView } from './TemplateEditorView';
+import { modelFrom, patchOf, changeList, validate, stableEqual, type ApiContent } from './docs';
+
+/** Dữ liệu tổng hợp theo contract `/api/v1/admin/template-config` (Spec 061); không phải dữ liệu thật. */
+const ADMIN = 'user-sample-admin';
+
+const agent = (id: string, overrides: Record<string, unknown> = {}) => ({
+  member_id: id, display_name: `Agent ${id}`, position: 'Specialist', responsibilities: '', supervisor_role: 'ops-manager',
+  reports_to: null, model_ref: 'model-specialist', delegates: [], tools: [], corpora: [], effects: [], skills: [],
+  instructions: `Hướng dẫn của ${id}`, disabled: false, ...overrides,
+});
+
+function content(): ApiContent {
+  return {
+    name: 'Template mẫu', description: 'Mô tả', shared_instructions: '# Quy ước\n',
+    agents: [agent('stock-analyst', { tools: ['read_metrics'] }), agent('policy-reader')],
+    skills: [{ skill_id: 'stock-review', name: 'Rà soát tồn kho', description: 'Dùng khi rà soát', required_tools: [], instructions: 'Các bước…' }],
+    corpora: [{ corpus_id: 'stock-policy', description: 'Quy định tồn kho', source: { connector: 'fixture_file', params: { path: 'stock-policy.md', recursive: true } },
+      strategy: 'full_context', max_tokens: 20000, readers: ['ops-manager'], requires_approval: false }],
+    tools: [
+      { tool_id: 'read_metrics', description: 'Đọc số liệu', connector: 'fixture_file', params: { path: 'stock-metrics.json' } },
+      { tool_id: 'ticket_lookup', description: 'Tra ticket', connector: 'mcp', params: { server_ref: 'directory:servicedesk', remote_tool: 'lookup' } },
+    ],
+    effects: [{ effect_type: 'flag_risk', requires_approval: true, description: 'Báo rủi ro', recipient_role: 'ops-manager',
+      payload_schema: { type: 'object', properties: { title: { type: 'string' }, summary: { type: 'string' } }, required: ['title', 'summary'] } }],
+    roles: [
+      { role_id: 'ops-manager', title: 'Trưởng vận hành', responsibilities: '', reports_to: null, permissions: [{ action: 'agent.read', resource: 'agent:stock-analyst' }] },
+      { role_id: 'org-admin', title: 'Quản trị org', responsibilities: '', reports_to: null, permissions: [{ action: 'role.manage', resource: 'org:org-sample' }] },
+    ],
+    rooms: [], triggers: [{ trigger_id: 'daily', kind: 'routine', schedule: '07:30', timezone: 'Asia/Ho_Chi_Minh', target: 'stock-analyst', task_content: 'Rà soát' }],
+    rules: { investigate_gate: false, interactions: [], evidence: [], approval_rules: [] },
+    people: {
+      people: [
+        { principal_id: ADMIN, display_name: 'Quản trị org mẫu', org_id: 'org-sample', role_ids: ['org-admin'], reports_to: null, availability: 'available', position: 'Quản trị', responsibilities: '' },
+        { principal_id: 'user-sample-manager', display_name: 'Trưởng vận hành kho', org_id: 'org-sample', role_ids: ['ops-manager'], reports_to: null, availability: 'available', position: 'Trưởng vận hành', responsibilities: '' },
+      ],
+      supervisors: [{ org_id: 'org-sample', agent: 'stock-analyst', principal_id: 'user-sample-manager' }],
+    },
+  };
+}
+
+function view(version: number, data: ApiContent) {
+  return {
+    org_id: 'org-sample', template_id: '_sample', template_version: version, digest: `d${version}`, content: data,
+    options: { model_refs: ['model-specialist', 'model-coordinator'], builtin_tools: ['read_metrics', 'retrieve_evidence'],
+      roles: data.roles.map((r) => ({ role_id: r.role_id, title: r.title })) },
+  };
+}
+
+/** Server giả: GET trả bản hiện tại, PUT áp các mục gửi lên và tăng version. */
+const CREATION_OPTIONS = {
+  template_version: 2, default_model_ref: 'model-specialist', model_catalog: ['model-specialist'], model_labels: {},
+  supervisor_roles: ['ops-manager'], corpus_options: [], delegate_options: [], effect_options: [], parent_options: [],
+  skill_options: [], tool_options: [], shared_instructions: '',
+};
+
+function server(options: { putError?: Response } = {}) {
+  const v1 = { ...content(), description: 'Mô tả của v1' };
+  const state = { version: 2, data: content(), history: { 1: v1 } as Record<number, ApiContent> };
+  const stub = stubFetch((url, init) => {
+    if (url.includes('/api/v1/agents/creation-options')) return jsonResponse(CREATION_OPTIONS);
+    if (url.includes('/api/v1/agents/') && url.endsWith('/status')) {
+      return jsonResponse({ agent_id: 'policy-reader', template_version: state.version + 1, disabled: true, revision: 1 });
+    }
+    if (url.includes('/api/v1/admin/template-versions')) {
+      return jsonResponse({ items: [
+        { version: 2, template_id: '_sample', digest: 'd2', created_by: ADMIN, created_at: '2026-10-05T08:00:00Z', current: true, note: 'Đổi mô tả cho rõ' },
+        { version: 1, template_id: '_sample', digest: 'd1', created_by: 'template-cli', created_at: '2026-10-01T08:00:00Z', current: false, note: null },
+      ], next_cursor: null });
+    }
+    if (!url.includes('/api/v1/admin/template-config')) return undefined;
+    const requested = Number(new URL(url, 'http://test').searchParams.get('version') || 0);
+    if (requested && init?.method !== 'PUT') {
+      const old = state.history[requested];
+      return old ? jsonResponse(view(requested, old)) : errorResponse(404, 'not_found', 'Không tìm thấy version.');
+    }
+    if (init?.method === 'PUT') {
+      if (options.putError) return options.putError;
+      const { expected_template_version: _e, note: _n, ...sections } = JSON.parse(String(init.body)) as Record<string, unknown>;
+      state.data = { ...state.data, ...sections } as ApiContent;
+      state.version += 1;
+      return jsonResponse({ template_version: state.version, digest: `d${state.version}`, changed_sections: Object.keys(sections) });
+    }
+    return jsonResponse(view(state.version, state.data));
+  });
+  return { stub, state };
+}
+
+const nav = () => screen.getByRole('navigation', { name: 'Các mục cấu hình' });
+const goto = async (name: RegExp | string) => fireEvent.click(await within(await screen.findByRole('navigation', { name: 'Các mục cấu hình' })).findByRole('button', { name }));
+const editor = (title: string) => screen.getByRole('region', { name: title });
+const saveButton = () => screen.getByRole('button', { name: /^Lưu thành v/ });
+
+describe('TemplateEditorView', () => {
+  it('bố cục 3 cột như mock: cột trái theo nhóm, giữa là biểu mẫu, phải là thay đổi chưa lưu', async () => {
+    server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    expect(await screen.findByText('v2 đang áp dụng')).toBeInTheDocument();
+    expect(screen.queryByText(/so với v2/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /v2 đang áp dụng/ })).toBeInTheDocument();
+    const left = nav();
+    for (const group of ['Template', 'Người dùng', 'Agent', 'Tri thức và công cụ', 'Hành động và quyền', 'Phòng, quy tắc, lịch', 'Kỹ năng']) {
+      expect(within(left).getByText(group)).toBeInTheDocument();
+    }
+    for (const item of ['Thông tin Template', 'Quy ước chung (AGENTS.md)', 'Người dùng và người giám sát', 'Agent stock-analyst', 'Kho tri thức', 'Công cụ', 'Hành động cần duyệt', 'Vai trò và quyền', 'Phòng chat', 'Quy tắc hội thoại', 'Lịch chạy tự động', 'Rà soát tồn kho']) {
+      expect(within(left).getByRole('button', { name: item })).toBeInTheDocument();
+    }
+    expect(within(left).getByRole('button', { name: 'Thông tin Template' })).toHaveAttribute('aria-current', 'true');
+    const right = screen.getByRole('complementary', { name: 'Thay đổi chưa lưu' });
+    expect(within(right).getByText('Chưa có thay đổi. Sửa một trường ở giữa màn hình để bắt đầu.')).toBeInTheDocument();
+    expect(within(right).getByLabelText('Ghi chú thay đổi (bắt buộc)')).toBeInTheDocument();
+    expect(within(right).getByText('Chưa có thay đổi để lưu.')).toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+    expect(screen.getByRole('tab', { name: 'Biểu mẫu' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('sửa một trường: hiện thay đổi trước/sau ở cột phải, cần ghi chú mới lưu được, lưu gửi đúng mục đã đổi kèm ghi chú', async () => {
+    const { stub } = server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    await goto('Agent stock-analyst');
+    fireEvent.change(within(editor('Agent stock-analyst')).getByLabelText('Hướng dẫn (instructions)'), { target: { value: 'Hướng dẫn mới' } });
+    const right = screen.getByRole('complementary', { name: 'Thay đổi chưa lưu' });
+    expect(within(right).getByText('Agent stock-analyst')).toBeInTheDocument();
+    expect(within(right).getByText('Hướng dẫn')).toBeInTheDocument();
+    expect(within(right).getByText('Hướng dẫn mới')).toBeInTheDocument();
+    expect(screen.getByText('1 thay đổi chưa lưu', { selector: '.tp-status' })).toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+    expect(within(right).getByText('Nhập ghi chú thay đổi để lưu.')).toBeInTheDocument();
+    fireEvent.change(within(right).getByLabelText('Ghi chú thay đổi (bắt buộc)'), { target: { value: 'Làm rõ hướng dẫn' } });
+    expect(saveButton()).toBeEnabled();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(screen.getByText('v3 đang áp dụng')).toBeInTheDocument());
+    const put = stub.calls.find((call) => call.method === 'PUT')!;
+    expect(Object.keys(put.body as object).sort()).toEqual(['agents', 'expected_template_version', 'note']);
+    expect((put.body as { expected_template_version: number; note: string })).toMatchObject({ expected_template_version: 2, note: 'Làm rõ hướng dẫn' });
+    expect(put.headers['Idempotency-Key']).toBeTruthy();
+    expect(screen.getByText(/Làm rõ hướng dẫn/, { selector: 'li' })).toBeInTheDocument();
+    expect(screen.getByText('Đã lưu thành v3.')).toBeInTheDocument();
+    expect(screen.getByText('Đã lưu trong phiên này')).toBeInTheDocument();
+  });
+
+  it('dropdown tích chọn: tích nhiều mục liên tiếp (không đóng sau mỗi lần tích), chip hiện đủ', async () => {
+    server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    await goto('Agent policy-reader');
+    const form = within(editor('Agent policy-reader'));
+    fireEvent.click(form.getByRole('button', { name: 'Chọn Công cụ (tools)' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'read_metrics' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'ticket_lookup' }));
+    expect(screen.getByRole('checkbox', { name: 'read_metrics' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'ticket_lookup' })).toBeChecked();
+    const chips = form.getByRole('list', { name: 'Công cụ (tools) đã chọn' });
+    expect(within(chips).getByText('read_metrics')).toBeInTheDocument();
+    expect(within(chips).getByText('ticket_lookup')).toBeInTheDocument();
+    fireEvent.click(within(chips).getByRole('button', { name: 'Bỏ read_metrics' }));
+    expect(within(chips).queryByText('read_metrics')).not.toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('checkbox', { name: 'ticket_lookup' })).not.toBeInTheDocument();
+  });
+
+  it('chú thích hiện qua ⓘ (hover/focus), không phải đoạn chữ hiện sẵn dưới ô', async () => {
+    server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    await goto('Agent stock-analyst');
+    const hint = within(editor('Agent stock-analyst')).getByRole('button', { name: 'Giải thích: Vai trò giám sát' });
+    const card = document.getElementById(hint.getAttribute('aria-describedby')!)!;
+    expect(card).toHaveAttribute('role', 'tooltip');
+    expect(card).toHaveTextContent('Người giám sát agent này phải giữ đúng vai trò này.');
+    expect(hint.closest('.hint-wrap')).not.toHaveClass('open');
+    fireEvent.click(hint);
+    expect(hint.closest('.hint-wrap')).toHaveClass('open');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(hint.closest('.hint-wrap')).not.toHaveClass('open');
+  });
+
+  it('thêm mục mới (kho tri thức): mã sửa được, mục có nhãn Đã đổi; lỗi nằm ở cột phải và chặn lưu', async () => {
+    const { stub } = server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    await goto('Kho tri thức');
+    fireEvent.click(await screen.findByRole('button', { name: 'Thêm corpus' }));
+    const form = within(editor('Kho tri thức'));
+    const id = form.getAllByLabelText('Mã corpus').find((el) => (el as HTMLInputElement).value === 'corpus-moi-1') as HTMLInputElement;
+    expect(id).not.toHaveAttribute('readonly');
+    const right = screen.getByRole('complementary', { name: 'Thay đổi chưa lưu' });
+    expect(within(right).getByText('Cần sửa trước khi lưu (1)')).toBeInTheDocument();
+    expect(within(right).getByText('Cần mô tả.')).toBeInTheDocument();
+    fireEvent.change(within(right).getByLabelText('Ghi chú thay đổi (bắt buộc)'), { target: { value: 'Thêm kho mới' } });
+    expect(saveButton()).toBeDisabled();
+    expect(within(right).getByText('Còn 1 lỗi cần sửa trước khi lưu.')).toBeInTheDocument();
+    const description = form.getAllByLabelText('Mô tả').find((el) => (el as HTMLTextAreaElement).value === '') as HTMLTextAreaElement;
+    fireEvent.change(description, { target: { value: 'Kho mới' } });
+    expect(saveButton()).toBeEnabled();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(screen.getByText('v3 đang áp dụng')).toBeInTheDocument());
+    const sent = (stub.calls.find((call) => call.method === 'PUT')!.body as { corpora: { corpus_id: string }[] }).corpora;
+    expect(sent.map((c) => c.corpus_id)).toEqual(['stock-policy', 'corpus-moi-1']);
+  });
+
+  it('Vai trò và Người dùng sửa cùng một lần lưu; người giám sát chọn theo từng agent', async () => {
+    const { stub } = server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    await goto('Vai trò và quyền');
+    fireEvent.click(await screen.findByRole('button', { name: 'Thêm vai trò' }));
+    await goto('Người dùng và người giám sát');
+    fireEvent.click(await screen.findByRole('button', { name: 'Thêm người dùng' }));
+    const people = within(editor('Người dùng và người giám sát'));
+    const supervisor = people.getByLabelText('Agent stock-analyst') as HTMLSelectElement;
+    expect(supervisor.value).toBe('user-sample-manager');
+    fireEvent.change(supervisor, { target: { value: '' } });
+    const right = screen.getByRole('complementary', { name: 'Thay đổi chưa lưu' });
+    fireEvent.change(within(right).getByLabelText('Ghi chú thay đổi (bắt buộc)'), { target: { value: 'Thêm vai trò và người' } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(screen.getByText('v3 đang áp dụng')).toBeInTheDocument());
+    const body = stub.calls.find((call) => call.method === 'PUT')!.body as { roles: { role_id: string }[]; people: { people: { principal_id: string }[]; supervisors: unknown[] } };
+    expect(body.roles.map((r) => r.role_id)).toEqual(['ops-manager', 'org-admin', 'vai-tro-moi-1']);
+    expect(body.people.people.map((p) => p.principal_id)).toContain('user-moi-1');
+    expect(body.people.supervisors).toEqual([]);
+  });
+
+  it('tab YAML hiện nội dung file nháp và cho chép', async () => {
+    server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    await goto('Agent stock-analyst');
+    fireEvent.click(screen.getByRole('tab', { name: 'YAML (nâng cao)' }));
+    const pre = screen.getByLabelText('Nội dung file');
+    expect(pre.textContent).toContain('member_id: stock-analyst');
+    expect(pre.textContent).toContain('model_ref: model-specialist');
+    expect(screen.getByText('templates/_sample/agents/stock-analyst.yaml')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Chép nội dung/ })).toBeInTheDocument();
+    await goto('Rà soát tồn kho');
+    fireEvent.click(screen.getByRole('tab', { name: 'YAML (nâng cao)' }));
+    expect(screen.getByLabelText('Nội dung file').textContent).toMatch(/^---\nskill_id: stock-review/);
+  });
+
+  it('Hủy thay đổi qua bước xác nhận trả về bản trên server', async () => {
+    server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    fireEvent.change(await within(await screen.findByRole('region', { name: 'Thông tin Template' })).findByLabelText('Tên hiển thị'), { target: { value: 'Tên mới' } });
+    expect(screen.getAllByText('Tên mới').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy thay đổi' }));
+    expect(screen.getByText('Hủy 1 thay đổi chưa lưu? Không hoàn tác được.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy thay đổi' }));
+    expect(within(editor('Thông tin Template')).getByLabelText('Tên hiển thị')).toHaveValue('Template mẫu');
+    expect(screen.queryByText(/so với v2/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /v2 đang áp dụng/ })).toBeInTheDocument();
+  });
+
+  it('server báo version đã đổi (409): hiện lý do và cho tải bản mới nhất', async () => {
+    server({ putError: errorResponse(409, 'conflict', 'Template đã có version mới. Tải lại trước khi lưu để tránh ghi đè.') });
+    render(<TemplateEditorView devUser={ADMIN} />);
+    fireEvent.change(await within(await screen.findByRole('region', { name: 'Thông tin Template' })).findByLabelText('Mô tả'), { target: { value: 'Mô tả khác' } });
+    fireEvent.change(screen.getByLabelText('Ghi chú thay đổi (bắt buộc)'), { target: { value: 'Đổi mô tả' } });
+    fireEvent.click(saveButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Template đã có version mới');
+    fireEvent.click(screen.getByRole('button', { name: 'Tải bản mới nhất (bỏ thay đổi của tôi)' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /v2 đang áp dụng/ })).toBeInTheDocument());
+  });
+
+  it('người không có role.manage (403) thấy thông báo thiếu quyền, không có biểu mẫu', async () => {
+    stubFetch(() => errorResponse(403, 'forbidden', 'Không đủ quyền (viewer_denied).'));
+    render(<TemplateEditorView devUser="user-sample-manager" />);
+    expect(await screen.findByText('Bạn không có quyền sửa cấu hình Template')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Lưu thành v/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('docs', () => {
+  const meta = { templateId: '_sample', orgId: 'org-sample', modelRefs: ['model-specialist'], builtinTools: ['read_metrics'] };
+
+  it('modelFrom/patchOf: chỉ các mục đã đổi, kể cả khi sửa kỹ năng (front matter + thân)', () => {
+    const c = content();
+    const model = modelFrom(c, meta);
+    const draft = structuredClone(model.docs);
+    expect(Object.keys(patchOf(model, model.docs, draft))).toEqual([]);
+    draft['skill:stock-review'].body = 'Thân mới';
+    draft.template.description = 'Mô tả mới';
+    draft.people.supervisors = [];
+    expect(Object.keys(patchOf(model, model.docs, draft)).sort()).toEqual(['description', 'people', 'skills']);
+    expect((patchOf(model, model.docs, draft).skills as { instructions: string }[])[0].instructions).toBe('Thân mới');
+  });
+
+  it('changeList nêu từng trường đổi kèm đường dẫn; validate bắt lỗi tham chiếu và mã sai', () => {
+    const model = modelFrom(content(), meta);
+    const draft = structuredClone(model.docs);
+    draft['agent:stock-analyst'].tools = ['khong-co'];
+    draft.corpora.corpora.push({ corpus_id: 'Sai Ma', description: '', source: { connector: 'x', params: {} }, strategy: 'full_context', max_tokens: 1, readers: [] });
+    const changes = changeList(Object.keys(draft), model.docs, draft);
+    expect(changes.find((c) => c.e === 'agent:stock-analyst')?.p).toBe('tools.0');
+    const messages = validate(model, model.docs, draft, ['agent.read', 'role.manage']).list.map((i) => i.msg);
+    expect(messages).toContain('Không có công cụ “khong-co”.');
+    expect(messages).toContain('Mã chỉ gồm chữ thường, số và gạch ngang (không dấu cách).');
+    expect(messages).toContain('Cần mô tả.');
+  });
+
+  it('stableEqual coi khóa thiếu như null và không phụ thuộc thứ tự khóa', () => {
+    expect(stableEqual({ a: 1, b: { c: 2 } }, { b: { c: 2 }, a: 1 })).toBe(true);
+    expect(stableEqual({ a: 1, x: null }, { a: 1 })).toBe(true);
+    expect(stableEqual({ a: [1, 2] }, { a: [2, 1] })).toBe(false);
+  });
+});
+
+describe('TemplateEditorView — tiếng Anh', () => {
+  afterEach(async () => { await changeLanguage('vi'); });
+
+  it('đổi ngôn ngữ app sang English thì nhãn, nút và thông báo của màn hiển thị tiếng Anh', async () => {
+    server();
+    await changeLanguage('en');
+    render(<TemplateEditorView devUser={ADMIN} />);
+    expect(await screen.findByText('v2 in use')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Template info' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Shared rules (AGENTS.md)' })).toBeInTheDocument();
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    expect(screen.getByText('Change note (required)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save as v3' })).toBeDisabled();
+    expect(screen.queryByText(/from v2/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /v2 in use/ })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Form' })).toBeInTheDocument();
+    expect(screen.queryByText('Thông tin Template')).not.toBeInTheDocument();
+  });
+
+  it('lỗi kiểm tra và nhãn có biến hiển thị đúng tiếng Anh', async () => {
+    server();
+    await changeLanguage('en');
+    render(<TemplateEditorView devUser={ADMIN} />);
+    fireEvent.click(within(await screen.findByRole('navigation', { name: 'Configuration sections' })).getByRole('button', { name: 'Knowledge sources' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add knowledge source' }));
+    const right = screen.getByRole('complementary', { name: 'Unsaved changes' });
+    expect(within(right).getByText('Fix before saving (1)')).toBeInTheDocument();
+    expect(within(right).getByText('Description is required.')).toBeInTheDocument();
+  });
+});
+
+describe('TemplateEditorView — lịch sử version', () => {
+  it('bấm nhãn version mở dropdown: từng version có số, người lưu, ghi chú; version chưa có ghi chú hiện chữ rõ ràng', async () => {
+    server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    fireEvent.click(await screen.findByRole('button', { name: /v2 đang áp dụng/ }));
+    const list = await screen.findByRole('list', { name: 'Lịch sử version' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByText('v2')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('hiện tại')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('Đổi mô tả cho rõ')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('(không có ghi chú)')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('list', { name: 'Lịch sử version' })).not.toBeInTheDocument();
+  });
+});
+
+describe('TemplateEditorView — nạp version cũ', () => {
+  it('bấm một version cũ thì nội dung của nó vào bản nháp, cột phải liệt kê thay đổi, lưu tạo version mới', async () => {
+    const { stub } = server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    fireEvent.click(await screen.findByRole('button', { name: /v2 đang áp dụng/ }));
+    const row = await screen.findByRole('button', { name: 'Nạp nội dung v1' });
+    fireEvent.click(row);
+    await waitFor(() => expect(within(editor('Thông tin Template')).queryByLabelText('Mô tả')).toHaveValue('Mô tả của v1'));
+    expect(document.querySelector('.tp-restore-note')).toHaveTextContent('Đang xem nội dung v1 trong bản nháp');
+    const right = screen.getByRole('complementary', { name: 'Thay đổi chưa lưu' });
+    expect(within(right).getByText('Mô tả của v1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu thành v/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /v3 đang áp dụng/ })).toBeInTheDocument());
+    const put = stub.calls.find((call) => call.method === 'PUT')!.body as { description: string; note: string };
+    expect(put.description).toBe('Mô tả của v1');
+    expect(stub.calls.some((call) => call.url.includes('version=1'))).toBe(true);
+  });
+
+  it('bản hiện hành trong danh sách không bấm được', async () => {
+    server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    fireEvent.click(await screen.findByRole('button', { name: /v2 đang áp dụng/ }));
+    expect(await screen.findByRole('button', { name: 'Nạp nội dung v2' })).toBeDisabled();
+  });
+});
+
+describe('TemplateEditorView — thêm và tắt agent', () => {
+  it('tắt agent: xác nhận rồi gọi POST /agents/{id}/status với version đang xem', async () => {
+    const { stub } = server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    await goto('Agent policy-reader');
+    fireEvent.click(await screen.findByRole('button', { name: 'Tắt agent' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận tắt' }));
+    await waitFor(() => expect(stub.calls.some((call) => call.url.endsWith('/api/v1/agents/policy-reader/status'))).toBe(true));
+    const call = stub.calls.find((c) => c.url.endsWith('/status'))!;
+    expect(call.method).toBe('POST');
+    expect(call.body).toEqual({ expected_template_version: 2, disabled: true });
+  });
+
+  it('thêm agent: mở form tạo từ tùy chọn của server; khi có thay đổi chưa lưu thì nút bị khóa', async () => {
+    server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Thêm agent/ }));
+    expect(await screen.findByRole('dialog', { name: 'Thêm agent' })).toBeInTheDocument();
+  });
+
+  it('có thay đổi chưa lưu thì không thêm/tắt agent được', async () => {
+    server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    await goto('Agent policy-reader');
+    fireEvent.change(await within(editor('Agent policy-reader')).findByLabelText('Hướng dẫn (instructions)'), { target: { value: 'Sửa hướng dẫn' } });
+    expect(screen.getByRole('button', { name: /Thêm agent/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Tắt agent' })).toBeDisabled();
+  });
+});

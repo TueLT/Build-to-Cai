@@ -14,6 +14,8 @@ import { HumanResult, HumanTaskActions } from './HumanTaskActions';
 import { Disclosure } from '../common/Disclosure';
 import { AssigneeKindBadge } from './TasksView';
 import { RegistryAgentProfile } from './RegistryAgentProfile';
+import { MemberFormDialog, useMemberAdmin } from './MemberAdminParts';
+import { useDirectory } from '../../api/useDirectory';
 
 interface InspectorProps {
   devUser: string;
@@ -167,6 +169,10 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
   const view = member.data?.member_id === memberId ? member.data : null;
   const memberTasks = allTasks.filter((task) => task.assignee_ref === memberId);
   const display = refDisplay(memberId);
+  // Spec 061: admin (có role.manage) sửa người/agent ngay trong hồ sơ; lưu thành Template version mới như màn Thành viên.
+  const admin = useMemberAdmin(devUser);
+  const directory = useDirectory();
+  const [editing, setEditing] = useState(false);
 
   const refButton = (ref: string | null | undefined) => ref
     ? <button type="button" className="max-w-full hover:underline" onClick={() => onSelectMember(ref)}><RefName refId={ref} /></button>
@@ -182,6 +188,9 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
           <h2 className="text-base font-semibold leading-tight truncate">{view?.display_name ?? display.label}</h2>
           <p className="text-xs text-[var(--muted-foreground)] truncate">{view?.position ?? memberId}</p>
         </div>
+        {admin.canManage && view ? (
+          <button type="button" className="btn flex-none" onClick={() => setEditing(true)}>{t('members.admin.edit')}</button>
+        ) : null}
       </div>
 
       <div className="tabs mb-4" role="tablist">
@@ -283,6 +292,10 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
       <TabPanel active={tab === 'routines'}>
         <RoutinePanel devUser={devUser} onOpenConversation={onOpenConversation} />
       </TabPanel>
+      {editing && view ? (
+        <MemberFormDialog devUser={devUser} admin={admin} members={directory.members} member={view}
+          onClose={() => setEditing(false)} onSaved={() => { setEditing(false); admin.reload(); directory.reload(); member.reload(); }} />
+      ) : null}
     </aside>
   );
 }

@@ -47,6 +47,7 @@ import { TasksView, type TaskScope } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { MembersView } from './components/workspace/MembersView';
 import { AdminView, useAdminAccess } from './components/workspace/AdminView';
+import { TemplateEditorView } from './components/workspace/templateEditor/TemplateEditorView';
 import { SettingsView } from './components/workspace/SettingsView';
 import { TelegramLinkPanel } from './components/workspace/TelegramLinkPanel';
 import { Inspector } from './components/workspace/Inspector';
@@ -66,7 +67,7 @@ const SIDEBAR_MIN_WIDTH = 264;
 const SIDEBAR_COLLAPSED_KEY = 'cai.sidebar.collapsed';
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'settings', 'telegram'];
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'template', 'settings', 'telegram'];
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
 // Spec 055: agent hỏi thành viên phòng (`room.question`), người được @ trong phòng (`room.mention`).
@@ -87,6 +88,7 @@ function navPageFromPath(pathname: string): NavPage {
   if (pathname.startsWith('/agents')) return 'agents';
   if (pathname.startsWith('/members')) return 'members';
   if (pathname.startsWith('/admin')) return 'admin';
+  if (pathname.startsWith('/template')) return 'template';
   // Trang Kết nối nằm trong Cài đặt; `/connections` (URL quay về của OAuth connector) chuyển sang `/settings/connectors`.
   if (pathname.startsWith('/settings') || pathname.startsWith('/connections')) return 'settings';
   if (pathname.startsWith('/telegram')) return 'telegram';
@@ -680,7 +682,7 @@ function WorkspaceApp({
             // isolate: z-index trong nội dung trang (vd. nút bảng tiến độ z-30 của hội thoại) chỉ xếp lớp trong <main>,
             // không đè lên topbar (popover thông báo) hay Inspector. Modal dùng portal ra body nên không bị nhốt.
             className={`isolate flex-1 ${
-              currentPage === 'workspace'
+              currentPage === 'workspace' || currentPage === 'template'
                 ? 'overflow-hidden p-0 h-[calc(100vh-var(--topbar-height))] relative'
                 : currentPage === 'conversation'
                   ? 'overflow-hidden px-6 pt-3 pb-0 md:px-8'
@@ -840,6 +842,8 @@ function WorkspaceApp({
               />
 
               <Route path="/admin" element={<AdminRoute devUser={devUser} />} />
+
+              <Route path="/template" element={<TemplateEditorView devUser={devUser} />} />
 
               <Route path="/connections" element={<ConnectionsRedirect />} />
 

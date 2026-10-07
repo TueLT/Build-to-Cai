@@ -136,8 +136,11 @@ template_versions = Table(
     Column("content", JSONB(), nullable=False),
     Column("digest", Text, nullable=False),
     Column("created_by", Text, nullable=False),
+    # Spec 061 (migration 0055): lý do admin nhập khi lưu từ màn Template; không thuộc nội dung nên không đổi digest.
+    Column("change_note", Text),
     _created(),
     CheckConstraint("version >= 1", name="version_positive"),
+    CheckConstraint("change_note IS NULL OR char_length(change_note) <= 500", name="change_note_length"),
 )
 template_current = Table(
     "template_current", metadata,
