@@ -66,12 +66,12 @@ describe('i18n các màn chính', () => {
       if (url.includes('/agents')) return jsonResponse({ items: [agent], next_cursor: null });
       return undefined;
     });
-    const { container } = render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    const { container } = render(<AgentsView devUser={MANAGER} />);
     await screen.findByRole('form', { name: 'Edit agent configuration' });
     for (const label of ['Agent name', 'Expertise', 'Description', 'Delegates to']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
-    for (const name of ['Save and apply', 'Discard changes', 'Open test chat', 'Disable agent']) {
+    for (const name of ['Save and apply', 'Discard changes', 'Disable agent']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     }
     expectNoVietnamese(container);
