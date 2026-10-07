@@ -367,7 +367,9 @@ def test_each_turn_input_starts_with_previous_turn_input_byte_identical(protocol
     calls, values = _append_only_run(protocol)
     assert len(calls) == 4
     # Spec 048: quy ước chung đứng đầu instructions (trước instructions riêng của agent) ở mọi lượt — byte giống nhau.
-    assert all(call["instructions"].startswith("Quy ước chung của team") for call in calls)
+    from harness.runtime.guardrails import PLATFORM_GUARDRAILS
+    assert all(call["instructions"].startswith(PLATFORM_GUARDRAILS) for call in calls)
+    assert all(call["instructions"][len(PLATFORM_GUARDRAILS):].startswith("Quy ước chung của team") for call in calls)
     assert calls[0]["instructions"].index("FIXTURE quy ước chung") < calls[0]["instructions"].index("FIXTURE agent")
     dump = lambda items: json.dumps(items, ensure_ascii=False)  # noqa: E731
     for before, after in zip(calls, calls[1:]):
