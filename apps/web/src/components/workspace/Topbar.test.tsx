@@ -17,14 +17,14 @@ const NOTIFICATIONS = [
   notification('something.new'),
 ];
 
-function renderTopbar(onOpen = vi.fn(), onMarkRead = vi.fn()) {
+function renderTopbar(onOpen = vi.fn()) {
   render(
     <Topbar currentPage="tasks" theme="light" onToggleTheme={vi.fn()} onToggleSidebar={vi.fn()} isInspectorOpen={false}
       onToggleInspector={vi.fn()} notifications={NOTIFICATIONS} notificationsLoading={false} notificationsError={null}
-      onReloadNotifications={vi.fn()} onMarkNotificationRead={onMarkRead} onOpenNotificationTarget={onOpen} />
+      onReloadNotifications={vi.fn()} onOpenNotificationTarget={onOpen} />
   );
   fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
-  return { onOpen, onMarkRead };
+  return { onOpen };
 }
 
 describe('Topbar notifications', () => {
@@ -38,8 +38,6 @@ describe('Topbar notifications', () => {
     expect(label('request.failed')).toHaveTextContent('Yêu cầu không hoàn tất');
     expect(label('approval.requested')).toHaveTextContent('Yêu cầu phê duyệt');
     expect(label('something.new')).toHaveTextContent('Thông báo');
-    expect(within(panel).getByText('5 chưa đọc')).toBeInTheDocument();
-    expect(within(panel).getByText('1 yêu cầu phê duyệt chưa đọc')).toBeInTheDocument();
     expect(notificationKindKey('request.failed')).toBe('notifications.kinds.request_failed');
   });
 
@@ -49,7 +47,7 @@ describe('Topbar notifications', () => {
     render(
       <Topbar currentPage="tasks" theme="light" onToggleTheme={vi.fn()} onToggleSidebar={vi.fn()} isInspectorOpen={false}
         onToggleInspector={vi.fn()} notifications={items} notificationsLoading={false} notificationsError={null}
-        onReloadNotifications={vi.fn()} onMarkNotificationRead={vi.fn()} onOpenNotificationTarget={vi.fn()} />
+        onReloadNotifications={vi.fn()} onOpenNotificationTarget={vi.fn()} />
     );
     fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
     const rows = within(screen.getByRole('dialog', { name: 'Thông báo' })).getAllByRole('button').filter((item) => item.hasAttribute('data-kind'));
@@ -67,14 +65,34 @@ describe('Topbar notifications', () => {
     expect(within(panel).queryByRole('button', { name: 'Tải lại' })).toBeNull();
   });
 
-  it('bấm notification mở đích; đánh dấu đã đọc không mở đích', () => {
-    const { onOpen, onMarkRead } = renderTopbar();
+  it('bấm notification mở đích; header không đếm chưa đọc, dòng không có nút đánh dấu đã đọc riêng', () => {
+    const { onOpen } = renderTopbar();
     const panel = screen.getByRole('dialog', { name: 'Thông báo' });
+    expect(within(panel).queryByText(/chưa đọc/)).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Đánh dấu đã đọc' })).toBeNull();
     const failed = within(panel).getAllByRole('button').find((item) => item.getAttribute('data-kind') === 'request.failed')!;
-    fireEvent.click(within(failed).getByRole('button', { name: 'Đánh dấu đã đọc' }));
-    expect(onMarkRead).toHaveBeenCalledWith('ntf-request.failed');
-    expect(onOpen).not.toHaveBeenCalled();
     fireEvent.click(failed);
     expect(onOpen).toHaveBeenCalledWith(NOTIFICATIONS[3]);
+  });
+
+  it('footer: "Đọc tất cả" bên trái, "Xem tất cả công việc" bên phải; ẩn "Đọc tất cả" khi không còn chưa đọc', () => {
+    const onMarkAll = vi.fn();
+    const props = { currentPage: 'tasks' as const, theme: 'light' as const, onToggleTheme: vi.fn(), onToggleSidebar: vi.fn(),
+      isInspectorOpen: false, onToggleInspector: vi.fn(), notificationsLoading: false, notificationsError: null,
+      onReloadNotifications: vi.fn(), onOpenNotificationTarget: vi.fn(), onMarkAllNotificationsRead: onMarkAll,
+      onViewAllTasks: vi.fn() };
+    const { unmount } = render(<Topbar {...props} notifications={NOTIFICATIONS} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
+    const panel = screen.getByRole('dialog', { name: 'Thông báo' });
+    const markAll = within(panel).getByRole('button', { name: 'Đọc tất cả' });
+    const viewAll = within(panel).getByRole('button', { name: /Xem tất cả công việc/ });
+    expect(markAll.compareDocumentPosition(viewAll) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(markAll);
+    expect(onMarkAll).toHaveBeenCalledTimes(1);
+    unmount();
+
+    render(<Topbar {...props} notifications={[notification('routine.alert', { read_at: new Date().toISOString() })]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
+    expect(within(screen.getByRole('dialog', { name: 'Thông báo' })).queryByRole('button', { name: 'Đọc tất cả' })).toBeNull();
   });
 });

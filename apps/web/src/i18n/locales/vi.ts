@@ -1435,13 +1435,11 @@ export const vi = {
       template_change_decided: 'Kết quả yêu cầu sửa Template',
       other: 'Thông báo',
     },
-    unread: 'chưa đọc',
-    markRead: 'Đánh dấu đã đọc',
     empty: 'Không có thông báo',
     emptyHint: 'API chưa trả thông báo nào cho danh tính hiện tại',
     loading: 'Đang tải thông báo…',
+    markAllRead: 'Đọc tất cả',
     viewAllTasks: 'Xem tất cả công việc',
-    pendingApprovals: '{{count}} yêu cầu phê duyệt chưa đọc',
   },
   conversation: {
     // Spec 054 §1: chip chế độ duyệt cạnh ô nhập.

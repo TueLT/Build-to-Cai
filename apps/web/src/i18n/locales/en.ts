@@ -1430,13 +1430,11 @@ export const en: Translations = {
       template_change_decided: 'Template change request result',
       other: 'Notification',
     },
-    unread: 'unread',
-    markRead: 'Mark as read',
     empty: 'No notifications',
     emptyHint: 'The API returned no notifications for this identity',
     loading: 'Loading notifications…',
+    markAllRead: 'Mark all as read',
     viewAllTasks: 'View all tasks',
-    pendingApprovals: '{{count}} unread approval requests',
   },
   conversation: {
     approvalMode: {
