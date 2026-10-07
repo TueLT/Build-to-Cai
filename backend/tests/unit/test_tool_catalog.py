@@ -18,18 +18,19 @@ from template.policy import agent_read_resources
 
 
 def test_builtin_definitions_are_source_of_tool_ids():
-    # `code_sandbox` (Spec 024) là built-in không qua outcome: provider chạy code ngay trong lượt model.
-    # `read_file` (Spec 026) đi qua `tool_request` như read_metrics/retrieve_evidence; `memory` (Spec 054) và
-    # `find_meeting_time` (Spec 057) cũng vậy.
+    # `code_sandbox` (Spec 024 hosted, Spec 031 §2 docker) là built-in qua `tool_request` ở backend docker; backend
+    # hosted code đi trong lượt model. `read_file` (Spec 026), `workspace_files` (Spec 031 §1), `memory` (Spec 054) và
+    # `find_meeting_time` (Spec 057) cũng qua `tool_request`.
     assert TOOL_IDS == ("code_sandbox", "find_meeting_time", "memory", "read_file", "read_metrics", "retrieve_evidence",
-                        "template_change")
+                        "template_change", "workspace_files")
     assert tuple(sorted(BUILTIN_TOOL_DEFINITIONS)) == TOOL_IDS
     assert all(tool_id == d.tool_id for tool_id, d in BUILTIN_TOOL_DEFINITIONS.items())
 
 
 def test_tool_ids_match_template_and_runtime_contract():
     # tool_request chỉ nhận built-in; Template nhận thêm tool connector (Spec 012), tool_call thì ngược lại.
-    request_tools = tuple(tool_id for tool_id in TOOL_IDS if tool_id != SANDBOX_TOOL_ID)
+    # `code_sandbox` backend docker (Spec 031 §2) cũng qua `tool_request` (backend hosted đi trong lượt model).
+    request_tools = TOOL_IDS
     assert frozenset(get_args(ToolRequestOutcome.model_fields["tool"].annotation)) == frozenset(request_tools)
     assert BUILTIN_TOOL_IDS == frozenset(request_tools)
     for tool_id in (*TOOL_IDS, "ticket_lookup"):
@@ -78,10 +79,12 @@ def test_builtin_required_actions_match_binding_grants():
     # Built-in gọi trực tiếp đều tier R, trừ `memory` (Spec 054): ghi nhưng chỉ vào kho riêng của chính agent
     # (W, ghi nội bộ) — vẫn gọi trực tiếp như tool đọc, không qua effect.
     # `template_change` (Spec 058 §8) cũng W: chỉ tạo một yêu cầu chờ admin duyệt, không đổi Template.
+    # `workspace_files` (Spec 031 §1) W: ghi nội bộ vào workspace của chính cây run.
     assert all(d.risk_tier is ToolRiskTier.R for tool_id, d in BUILTIN_TOOL_DEFINITIONS.items()
-               if tool_id not in {"memory", "template_change"})
+               if tool_id not in {"memory", "template_change", "workspace_files"})
     assert BUILTIN_TOOL_DEFINITIONS["memory"].risk_tier is ToolRiskTier.W
     assert BUILTIN_TOOL_DEFINITIONS["template_change"].risk_tier is ToolRiskTier.W
+    assert BUILTIN_TOOL_DEFINITIONS["workspace_files"].risk_tier is ToolRiskTier.W
 
 
 def test_definition_requires_object_json_schema():

@@ -26,9 +26,10 @@ class SourceRef(_Model):
     # "google" thêm theo ADR 008 (Project Lead duyệt 21/09): Google thay SharePoint làm demo source.
     # "mcp": kết quả một lần gọi tool connector MCP (Spec 012 §4.6), dữ liệu không tin cậy.
     # "sandbox": một lần chạy code trong sandbox của model (Spec 024 §4), phân tích thăm dò trên file của run.
+    # "workspace": một lời gọi `workspace_files` (Spec 031 §1) trên file của cây run.
     # "file": file người dùng tải lên hội thoại (Spec 026), `file:<file_id>`; dữ liệu người dùng cung cấp.
     # "memory": một revision của kho memory của agent (F16), `memory:<path>@<revision>`; agent tự ghi.
-    provider: Literal["sharepoint", "google", "fixture", "mcp", "sandbox", "file", "memory"]
+    provider: Literal["sharepoint", "google", "fixture", "mcp", "sandbox", "workspace", "file", "memory"]
     locator: str | dict[str, str]
     source_version: str
     content_hash: str
@@ -517,9 +518,60 @@ class TemplateChangeQuery(_Model):
     disabled: bool | None = Field(default=None, description="agent.set_status: true = tắt, false = bật")
 
 
+class SandboxQuery(_Model):
+    """`code_sandbox` backend docker (Spec 031 §2): code Python chạy trong container không mạng của cây run.
+
+    Khác backend hosted (Spec 024 — code đi trong lượt model của provider), backend docker chạy code như tool call
+    thường: platform là bên chạy, gate quyền + audit trước khi chạy, output/file về như tool khác.
+    """
+
+    code: str = Field(min_length=1, max_length=100_000,
+                      description="Code Python (stdout/stderr quay về; file ghi vào /work thành file của run)")
+
+
+class WorkspaceQuery(_Model):
+    """`workspace_files` (Spec 031 §1): thao tác file trong workspace của cây run.
+
+    Chỉ tên file phẳng (không nhận đường dẫn — workspace của container là ảnh phẳng của `run_files`); `list` liệt kê
+    file run được phép thấy, `read` đọc đoạn text, `write` tạo file mới của run (không xóa/sửa: file là ledger bất
+    biến, viết lại cùng tên tạo phiên mới).
+    """
+
+    op: Literal["list", "read", "write"]
+    name: str | None = Field(default=None, min_length=1, max_length=120,
+                             description="Tên file trong workspace (read/write); không chứa dấu / \\ hay ..")
+    file_id: str | None = Field(default=None, min_length=3, max_length=40,
+                                description="read theo `file_id` (`rf_…`) thay cho name")
+    content: str | None = Field(default=None, max_length=2_000_000, description="write: nội dung text của file")
+    offset: int | None = Field(default=None, ge=0, description="read: ký tự bắt đầu (mặc định 0)")
+    limit: int | None = Field(default=None, ge=1, description="read: số ký tự tối đa (mặc định trần của tool)")
+
+    @model_validator(mode="after")
+    def _op_matches_fields(self) -> "WorkspaceQuery":
+        if self.op == "list":
+            fields = [self.name, self.file_id, self.content]
+            if any(fields):
+                raise ValueError("list không điền name/file_id/content")
+            return self
+        if any(ch in (self.name or "") for ch in ("/", "\\", "\x00")) or ".." in (self.name or ""):
+            raise ValueError("name chỉ là tên file phẳng, không nhận đường dẫn")
+        if self.op == "read":
+            if not (self.name or self.file_id) or (self.name and self.file_id):
+                raise ValueError("read cần đúng một trong name hoặc file_id")
+            if self.content is not None:
+                raise ValueError("read không điền content")
+            return self
+        if not self.name or self.content is None:
+            raise ValueError("write cần name và content")
+        if self.file_id is not None:
+            raise ValueError("write không điền file_id")
+        return self
+
+
 class ToolRequestOutcome(_Model):
     outcome_kind: Literal["tool_request"] = "tool_request"
-    tool: Literal["read_file", "read_metrics", "retrieve_evidence", "memory", "find_meeting_time", "template_change"]
+    tool: Literal["read_file", "read_metrics", "retrieve_evidence", "memory", "find_meeting_time", "template_change",
+                  "code_sandbox", "workspace_files"]
     metric_query: MetricQuery | None = None
     knowledge_query: KnowledgeQuery | None = None
     # Spec 026: `read_file` đọc một đoạn văn bản của file hội thoại được đưa cho run.
@@ -530,15 +582,21 @@ class ToolRequestOutcome(_Model):
     meeting_query: MeetingQuery | None = None
     # Spec 058 §8: `template_change` tạo yêu cầu sửa Template cho admin duyệt.
     template_change_query: TemplateChangeQuery | None = None
+    # Spec 031 §2: `code_sandbox` backend docker chạy code trong container của cây run.
+    sandbox_query: SandboxQuery | None = None
+    # Spec 031 §1: `workspace_files` thao tác file trong workspace của cây run.
+    workspace_query: WorkspaceQuery | None = None
 
     @model_validator(mode="after")
     def _query_matches_tool(self) -> "ToolRequestOutcome":
         queries = {"read_metrics": self.metric_query, "retrieve_evidence": self.knowledge_query,
                    "read_file": self.file_query, "memory": self.memory_query,
-                   "find_meeting_time": self.meeting_query, "template_change": self.template_change_query}
+                   "find_meeting_time": self.meeting_query, "template_change": self.template_change_query,
+                   "code_sandbox": self.sandbox_query, "workspace_files": self.workspace_query}
         names = {"read_metrics": "metric_query", "retrieve_evidence": "knowledge_query", "read_file": "file_query",
                  "memory": "memory_query", "find_meeting_time": "meeting_query",
-                 "template_change": "template_change_query"}
+                 "template_change": "template_change_query", "code_sandbox": "sandbox_query",
+                 "workspace_files": "workspace_query"}
         if queries[self.tool] is None or any(query for tool, query in queries.items() if tool != self.tool):
             raise ValueError(f"{self.tool} cần đúng {names[self.tool]}")
         return self
@@ -547,15 +605,15 @@ class ToolRequestOutcome(_Model):
 # ID tool trong cAI (ADR 011 D9): built-in hoặc tool connector khai trong `tools.yaml` của Template.
 ToolIdRef = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 BUILTIN_TOOL_IDS = frozenset({"read_metrics", "retrieve_evidence", "read_file", "memory", "find_meeting_time",
-                              "template_change"})
+                              "template_change", "code_sandbox", "workspace_files"})
 # Tool built-in đọc file văn bản người dùng tải lên hội thoại (Spec 026 §2): đi qua `tool_request`, kết quả là
 # `ToolCallResult` với `tool_id` này (nguồn `file:<file_id>`).
 READ_FILE_TOOL_ID = "read_file"
 # File đính kèm được đưa vào context lượt model: mỗi file là một `ToolCallResult` với `tool_id` này (evidence
 # `file:<file_id>` chỉ mang mô tả file) để model cite được file mà không cần đọc (Spec 026 §2).
 ATTACHMENT_TOOL_ID = "attachment"
-# Tool built-in sandbox chạy code (Spec 024): model gọi qua tool hosted của provider trong chính lượt model,
-# không qua outcome nào; mỗi lần chạy thành một `ToolCallResult` với `tool_id` này.
+# Tool built-in sandbox chạy code: backend hosted (Spec 024) model gọi qua tool hosted của provider trong lượt model;
+# backend docker (Spec 031 §2) model gọi qua `tool_request` với `sandbox_query` — đều không qua `tool_call`.
 SANDBOX_TOOL_ID = "code_sandbox"
 
 

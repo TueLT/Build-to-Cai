@@ -20,6 +20,7 @@ from harness.runtime.types import (
     TemplateChangeQuery,
     ToolCallOutcome,
     ToolCallResult,
+    WorkspaceQuery,
 )
 
 
@@ -132,6 +133,29 @@ class TemplateChangePort(Protocol):
     đổi không hợp lệ, requester tự sửa được) → `status=error` kèm thông điệp cho model báo lại requester."""
 
     def propose(self, query: TemplateChangeQuery, *, run_id: str, scope_ref: str, call_id: str) -> ToolCallResult: ...
+
+
+class SandboxExecPort(Protocol):
+    """Built-in `code_sandbox` backend docker (Spec 031 §2): chạy code Python trong container không mạng của cây run.
+
+    Platform là bên chạy: file của run được phép thấy được materialize vào `/work`, code chạy với trần
+    CPU/RAM/thời gian, file sinh ra thành file của run, mỗi lần chạy là một nguồn `sandbox:<call_id>` có audit trước
+    khi trả kết quả. Lỗi chạy code → `status=error` (model sửa); mất quyền đọc nguồn của file → `status=denied`.
+    """
+
+    def run(self, code: str, *, run_id: str, agent_id: str, scope_ref: str, call_id: str) -> ToolCallResult: ...
+
+
+class WorkspacePort(Protocol):
+    """Built-in `workspace_files` (Spec 031 §1): list/read/write file trong workspace của cây run.
+
+    Ranh giới là file của cây run trong `run_files` (mỗi file còn `source.read` trên nguồn tạo ra — requester ∩ agent
+    ∩ task, có audit); `write` tạo file mới của run (trần số file/byte của Spec 024), không có op xóa/sửa. Lỗi
+    (file không có/không phải text, vượt trần) → `status=error`; mất quyền → `status=denied`.
+    """
+
+    def run(self, query: "WorkspaceQuery", *, run_id: str, agent_id: str, scope_ref: str,
+            call_id: str) -> ToolCallResult: ...
 
 
 class TreeBudgetPort(Protocol):

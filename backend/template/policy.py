@@ -164,7 +164,8 @@ def agent_tool_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> 
     `read_metrics` → `source.read`; tool connector → `tool.execute` (gọi) + `source.read` (đọc kết quả).
     `retrieve_evidence` không có quyền riêng: quyền nằm ở từng corpus. `code_sandbox` (Spec 024) → `source.read` trên
     `code_sandbox` (đọc kết quả chạy code, nguồn `sandbox:<call_id>`). `memory` (F16) → `source.read` trên
-    `memory` (đọc nội dung kho `/memories`, nguồn `memory:<path>@<revision>`). `effects` (effect của Template): tool ghi
+    `memory` (đọc nội dung kho `/memories`, nguồn `memory:<path>@<revision>`). `workspace_files` (Spec 031 §1) →
+    `source.read` trên `workspace_files`. `effects` (effect của Template): tool ghi
     của effect `kind: tool` agent khai cũng cần `tool.execute` + `source.read` (Spec 022).
     """
     uses: set[tuple[Action, str]] = set()
@@ -174,6 +175,9 @@ def agent_tool_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> 
         uses.add((Action.SOURCE_READ, "code_sandbox"))
     if "memory" in agent.tools:
         uses.add((Action.SOURCE_READ, "memory"))
+    if "workspace_files" in agent.tools:
+        # Spec 031 §1: đọc kết quả workspace (nguồn `workspace:<call_id>` và file của run đã có nguồn riêng).
+        uses.add((Action.SOURCE_READ, "workspace_files"))
     if "find_meeting_time" in agent.tools:
         uses.add((Action.SOURCE_READ, "find_meeting_time"))
     for tool_id in [*agent.tools, *effect_tools(agent, effects)]:

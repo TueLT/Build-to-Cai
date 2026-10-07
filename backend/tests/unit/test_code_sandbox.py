@@ -66,15 +66,20 @@ def test_settings_default_off_outside_local_and_on_in_local(monkeypatch):
     assert (settings.backend, settings.enabled, settings.retention_hours) == ("off", False, 0)
     assert (settings.max_file_bytes, settings.max_files_per_run) == (5_000_000, 20)
     monkeypatch.setenv("CAI_ENV", "local")
-    assert sandbox_settings().backend == "openai_code_interpreter"
+    # Spec 031 §2: local mặc định backend docker (sandbox tự host trên cùng server).
+    settings = sandbox_settings()
+    assert (settings.backend, settings.enabled, settings.exec_mode) == ("docker", True, True)
+    assert (settings.image, settings.cpu, settings.memory_mb) == ("cai-sandbox-python:latest", 1.0, 1024)
+    assert (settings.exec_timeout_seconds, settings.max_output_chars) == (120, 20_000)
     monkeypatch.setenv("CAI_ENV", "production")
     assert sandbox_settings().backend == "off"
     monkeypatch.setenv("CAI_SANDBOX_BACKEND", "openai_code_interpreter")
-    assert sandbox_settings().enabled
+    assert sandbox_settings().enabled and not sandbox_settings().exec_mode
+    monkeypatch.setenv("CAI_SANDBOX_BACKEND", "docker")
+    assert sandbox_settings().exec_mode
 
 
 @pytest.mark.parametrize("name,value", [
-    ("CAI_SANDBOX_BACKEND", "docker"),
     ("CAI_SANDBOX_MAX_FILE_BYTES", "0"),
     ("CAI_SANDBOX_MAX_FILE_BYTES", str(MAX_FILE_BYTES_CEILING + 1)),
     ("CAI_SANDBOX_MAX_FILES_PER_RUN", "101"),
@@ -82,6 +87,13 @@ def test_settings_default_off_outside_local_and_on_in_local(monkeypatch):
     ("CAI_SANDBOX_FILE_RETENTION_HOURS", "-1"),
     ("CAI_SANDBOX_FILE_RETENTION_HOURS", str(MAX_RETENTION_HOURS + 1)),
     ("CAI_SANDBOX_FILE_RETENTION_HOURS", "1.5"),
+    ("CAI_SANDBOX_CPU", "0"),
+    ("CAI_SANDBOX_CPU", "9"),
+    ("CAI_SANDBOX_MEMORY_MB", "0"),
+    ("CAI_SANDBOX_EXEC_TIMEOUT_SECONDS", "0"),
+    ("CAI_SANDBOX_EXEC_TIMEOUT_SECONDS", "601"),
+    ("CAI_SANDBOX_MAX_OUTPUT_CHARS", "0"),
+    ("CAI_SANDBOX_IMAGE", "bad image name"),
 ])
 def test_settings_reject_invalid_values_without_echo(monkeypatch, name, value):
     monkeypatch.setenv(name, value)
@@ -112,8 +124,8 @@ def _issues(error: TemplateError) -> str:
 
 def test_sample_template_validates_with_sandbox_on(template):
     assert {tool.tool_id: tool.result for tool in template.tools} == {
-        "code_sandbox": "context", "ticket_export": "file", "ticket_lookup": "context"}
-    assert all("code_sandbox" in agent.tools for agent in template.agents)
+        "code_sandbox": "context", "workspace_files": "context", "ticket_export": "file", "ticket_lookup": "context"}
+    assert all("code_sandbox" in agent.tools and "workspace_files" in agent.tools for agent in template.agents)
 
 
 def test_off_backend_rejects_template_binding_code_sandbox(template, monkeypatch):
@@ -121,10 +133,16 @@ def test_off_backend_rejects_template_binding_code_sandbox(template, monkeypatch
     with pytest.raises(TemplateError) as error:
         check_template(template)
     text = _issues(error.value)
-    assert "agents/data-lead.yaml: tools[1]" in text and "hiện là off" in text
-    # Không agent nào bind code_sandbox → Template vẫn seed được khi tắt (binding trong tools.yaml chỉ là catalog).
-    without = _variant(template, lambda c: [a.update(tools=[t for t in a["tools"] if t != "code_sandbox"])
-                                            for a in c["agents"]])
+    # Cả `code_sandbox` và `workspace_files` (Spec 031 §1) đều cần sandbox được bật.
+    assert "tools[1]" in text and "hiện là off" in text
+    assert "workspace_files cần sandbox được bật" in text
+    # Không agent nào bind tool cần sandbox → Template vẫn seed được khi tắt (binding trong tools.yaml chỉ là catalog).
+    def drop_sandbox_tools(agent):
+        agent.update(tools=[t for t in agent["tools"] if t not in {"code_sandbox", "workspace_files"}])
+        agent.update(skills=[s for s in agent.get("skills", [])
+                             if s not in {"sandbox-data-analysis", "workspace-files"}])
+
+    without = _variant(template, lambda c: [drop_sandbox_tools(a) for a in c["agents"]])
     assert check_template(without) is without
 
 
@@ -136,7 +154,8 @@ def test_code_sandbox_only_for_openai_models(template, tmp_path):
     with pytest.raises(TemplateError) as error:
         check_template(template, models_file=models_file)
     text = _issues(error.value)
-    assert "agents/data-lead.yaml: tools[1]: code_sandbox chỉ bind được cho agent dùng model provider openai" in text
+    assert "agents/data-lead.yaml: tools[1]: code_sandbox backend hosted chỉ bind được cho agent dùng model provider " \
+           "openai" in text
     assert "ticket-analyst" not in text  # model-specialist vẫn là openai
 
 
@@ -158,7 +177,7 @@ def test_result_file_only_for_read_connector_tools(template):
                                             "risk_tier": "W"}})
     with pytest.raises(TemplateError) as error:
         check_template(_variant(template, write_tool))
-    assert "tools[3].result: result: file chỉ dùng cho tool connector mcp đọc" in _issues(error.value)
+    assert "tools[4].result: result: file chỉ dùng cho tool connector mcp đọc" in _issues(error.value)
 
 
 def test_code_sandbox_binding_has_no_connector_and_result_default_keeps_digest(template):

@@ -2820,3 +2820,63 @@ agent điều phối giao việc đặt họp), `test_migrations.py::test_0053�
 - Không đồng bộ: người được mời thấy lời mời qua email Google, cAI không đọc lịch của họ ngoài khối bận.
 - Login CSRF chặn bằng cookie state; mutation dùng cookie dựa vào `SameSite=Lax` + header `Idempotency-Key`/JSON (chưa có
   CSRF token riêng).
+
+## 53. Backend docker cho `code_sandbox` và tool `workspace_files` (Spec 031 §1–§2)
+
+Cấu hình ở `harness/runtime/sandbox/config.py`; tài liệu nền: [Spec 031](../specs/031-self-hosted-sandbox-and-browser.md),
+[ADR 013](../decisions/013-self-hosted-sandbox-and-browser.md). Browser (§4 của Spec 031) **chưa** triển khai.
+
+### Backend `docker` — code chạy như tool call thường
+
+- `CAI_SANDBOX_BACKEND=docker|openai_code_interpreter|off`; không đặt: `docker` ở `CAI_ENV=local`, `off` ở môi trường
+  khác. Backend hosted (Spec 024, §24) giữ nguyên: `sandbox_runtime` trả None khi `exec_mode` để model port không gắn
+  tool hosted `code_interpreter`.
+- Mỗi lời gọi là một `tool_request` `code_sandbox` với `sandbox_query {code}` (`types.SandboxQuery`), dispatch trong
+  `graphs._run_tool` qua port `sandbox_exec` (`SandboxExecPort`) — khác backend hosted (code đi trong lượt model của
+  provider). Không bind → trả model sửa như tool built-in khác; `GRAPH_VERSION` không đổi.
+- `harness/runtime/sandbox/docker_backend.DockerExecBackend` (gọi Docker CLI qua subprocess, không thêm dependency):
+  một container mỗi cây run (`cai-sbx-<root_run_id>`), `--network none`, `--read-only` (chỉ `/work` volume và `/tmp`
+  tmpfs `noexec`), `--user` theo uid:gid của worker (root → 10001), trần `--cpus`/`--memory`/`--pids-limit 128`.
+  Container chết, hoặc label `cai.workspace` lệch đường dẫn workspace hiện tại (đổi cấu hình, tmp bị xóa) → xóa và tạo
+  lại. Daemon lỗi/thiếu image → `SandboxUnavailable` → kết quả `status=error` có cấu trúc (`unavailable`) cho model,
+  run không sập; daemon chỉ được kiểm khi dùng lần đầu.
+- Mỗi lần chạy: code ghi vào `<workspace>/<root_run_id>/.cai-exec/<call_id>.py`, `docker exec python3`, trần
+  `CAI_SANDBOX_EXEC_TIMEOUT_SECONDS` — quá thời gian → hủy container, lần chạy `status=timeout`. Output ghép
+  stdout/stderr, cắt ở `CAI_SANDBOX_MAX_OUTPUT_CHARS`. Exit code 125/126/127 kèm dấu hiệu daemon → coi là lỗi hạ tầng
+  (không phải lỗi code).
+- Workspace `<CAI_SANDBOX_WORKSPACE_DIR>/<root_run_id>` (mặc định `var/sandbox-workspace`): file của run được phép thấy
+  (cùng luật `source.read` từng nguồn với backend hosted) được materialize vào gốc `/work` (idempotent theo digest, tên
+  bỏ dấu ASCII, trùng tên thêm hậu tố digest); sau khi chạy, file mới/sửa trong workspace (trừ `.cai-exec` và file đầu
+  vào theo digest) được harvest thành `run_files` (`origin=sandbox`, `container_file_id` = `<đường dẫn>:<digest16>`,
+  trong trần số file/byte của Spec 024). Workspace là cache dựng lại được từ DB nên xóa khi cây run xong là an toàn.
+- Audit và bằng chứng đi cùng đường Spec 024: `SandboxExecRuntime.run` (`harness/runtime/sandbox/exec_runtime.py`)
+  gọi `record_execution` (dòng `sandbox_executions` + audit `sandbox.exec`, cùng transaction) với evidence
+  `sandbox:<call_id>` dựng bằng `execution_result` — cùng hình dạng với backend hosted.
+- Dọn dẹp: `SandboxCleaner` chạy với vỏ `_DockerCleanerBackend` — xóa container kèm `shutil.rmtree` workspace của cây
+  (`cai-sbx-<root>`); image build bằng `npm run sandbox:build` (`infra/sandbox/Dockerfile`: Python 3.12-slim +
+  pandas/numpy/openpyxl/matplotlib, user 10001).
+
+### Built-in `workspace_files` — file/folder của workspace
+
+- `WorkspaceQuery` (`op: list|read|write`, `name`/`file_id`/`content`/`offset`/`limit`; validator chặn `/`, `\`,
+  `..` — chỉ tên file phẳng). Dispatch trong `graphs._run_tool` qua port `workspace`
+  (`harness/runtime/workspace.WorkspaceFilesTool`), cùng `SandboxStore` (`persistence.sandbox.PgSandboxStore`).
+- `list`: file run được phép thấy (mỗi file còn `source.read` trên nguồn tạo ra, requester ∩ agent ∩ task, có audit);
+  `read`: đoạn text theo ký tự (trần `CAI_MCP_MAX_OUTPUT_CHARS`, `MAX_READ_BYTES` 2 MB — bảng/nhị phân lớn dùng
+  `code_sandbox`), evidence trỏ về nguồn gốc của file; `write`: tạo **file mới** của run qua
+  `store_tool_result(name=…)` (`origin=tool_call`, đếm vào trần số file/byte; `name` là tham số mới, tùy chọn).
+  Không có op xóa/sửa — file của run là ledger bất biến.
+- Định nghĩa tool (`agents/tool_catalog.py`): risk tier **W** (ghi nội bộ vào workspace của chính run, gọi trực tiếp
+  như `memory`, không qua effect); `required_actions` = `source.read` trên `workspace_files`
+  (`template/policy.agent_tool_resources`). Validator: bind `workspace_files` khi `CAI_SANDBOX_BACKEND=off` → từ chối
+  lúc seed/lưu. Provider nguồn mới `"workspace"` trong `SourceRef` (nhãn = tên file, `source_kind` = `document`).
+- Template `_sample_sandbox` thêm binding `workspace_files`, skills `sandbox-data-analysis` và `workspace-files`
+  (`skills/*.md`, `required_tools` khớp binding) cho cả hai agent.
+
+### Hạn chế đã biết
+
+- Cho phép code chạy trong Docker thường: production nên gVisor/microVM (`docs/deployment/vm_requirements.md`).
+- Workspace chmod 0777/file 0666 (user container khác uid worker): ranh giới an toàn là container (không mạng, rootfs
+  read-only, không mount socket/secret), không phải quyền file host.
+- Backend hosted khi `CAI_SANDBOX_BACKEND=openai_code_interpreter` vẫn ràng buộc provider model OpenAI; backend docker
+  không ràng buộc (platform là bên chạy).

@@ -22,7 +22,7 @@ from typing import Any
 
 from harness.runtime.activity import truncate
 from harness.runtime.messages import platform_message
-from harness.runtime.types import DEBATE_KEY_PREFIX
+from harness.runtime.types import DEBATE_KEY_PREFIX, SANDBOX_TOOL_ID
 
 PROGRESS_NOTE_CHARS = 160
 ACTIVITY_LABEL_CHARS = 80
@@ -151,6 +151,13 @@ def tool_activity_label(outcome: Mapping[str, Any]) -> str:
         query = outcome.get("file_query") or {}
         detail = query.get("file_id") or ""
         return truncate(platform_message("progress.tool_file", detail=_arg_text(detail)).strip(), ACTIVITY_LABEL_CHARS)
+    if tool == SANDBOX_TOOL_ID:
+        return truncate(platform_message("progress.tool_sandbox").strip(), ACTIVITY_LABEL_CHARS)
+    if tool == "workspace_files":
+        query = outcome.get("workspace_query") or {}
+        detail = query.get("name") or query.get("op") or ""
+        return truncate(platform_message("progress.tool_workspace", detail=_arg_text(detail)).strip(),
+                        ACTIVITY_LABEL_CHARS)
     query = outcome.get("knowledge_query") or {}
     detail = query.get("query") or ", ".join(query.get("section_refs") or []) or ""
     return truncate(platform_message("progress.tool_knowledge", detail=truncate(_arg_text(detail), _ARG_CHARS)).strip(),

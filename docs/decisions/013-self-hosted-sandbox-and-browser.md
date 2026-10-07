@@ -1,6 +1,7 @@
 # ADR 013 — Sandbox tự host và browser cho agent (nới ADR 009 về computer use)
 
 - Trạng thái: **Proposed** — Project Lead yêu cầu 30/09/2026 ("sandbox + computer use"); tech stack giao team DevOps nghiên cứu ([`vm_requirements.md`](../deployment/vm_requirements.md)), chưa implement. Ba điểm D2, D4, D5 là **mặc định do Claude chọn khi Project Lead chưa trả lời**, cần Project Lead review khi mở PR.
+- **Cập nhật 06/10/2026:** hướng làm việc đã chốt với người yêu cầu — mở lại Spec 031 **bỏ §3 `run_metric`** (giảm phạm vi diff); browser **gồm cả tương tác** (click/nhập) nhưng tool tương tác tier W/X chỉ chạy qua **effect có con người duyệt** theo [Spec 022](../specs/022-mcp-write-tools-and-connector-limits.md) (đúng D9). Phần §1 workspace + §2 backend `docker` đã triển khai trên nhánh `feat/vm-like-skills` (Docker thường, cùng server, không cần VM riêng); §4 browser chưa làm. D2 (hai backend) thực tế đã thành hình như Spec mô tả; D5 (browser chỉ đọc pha 1) **được nới** theo hướng trên — chờ Project Lead review khi mở PR. D4 (`run_metric`) hoãn theo phần bỏ của Spec.
 - Decision owner: Project Lead
 - Spec liên quan: [Spec 031](../specs/031-self-hosted-sandbox-and-browser.md); [Spec 024](../specs/024-agent-code-sandbox.md); [Spec 022](../specs/022-mcp-write-tools-and-connector-limits.md); [ADR 009](009-platform-first-scope-reset.md); [ADR 011](011-tool-platform-and-connector-framework.md)
 

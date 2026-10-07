@@ -223,14 +223,15 @@ class PgRunFiles:
                        origin=origin, tool_id=tool_id, args=args, meta=meta)
 
     def store_tool_result(self, *, run_id: str, agent_id: str, tool_id: str, call_id: str, source_id: str,
-                          content: bytes, args: dict[str, Any] | None = None,
-                          meta: dict[str, Any] | None = None) -> RunFile:
-        """Kết quả tool `result: file` (Spec 024 §2): tên file theo tool + đuôi theo nội dung (csv/json/txt). Spec 052:
+                          content: bytes, args: dict[str, Any] | None = None, meta: dict[str, Any] | None = None,
+                          name: str | None = None) -> RunFile:
+        """Kết quả tool `result: file` (Spec 024 §2): tên file theo tool + đuôi theo nội dung (csv/json/txt); `name`
+        (Spec 031 §1, `workspace_files` op=write) đặt tên do agent chọn, vẫn hạ về tên an toàn. Spec 052:
         dòng file mang args + meta của lời gọi, kèm `<tên>.meta.json` (không tính trần số file)."""
         with self._engine.begin() as conn:
             stored = self._insert(conn, run_id=run_id, agent_id=agent_id, origin="tool_call",
                                   origin_source_id=source_id, tool_id=tool_id, call_id=call_id,
-                                  name=tool_id.replace("_", "-"), content=content, args=args or {}, meta=meta)
+                                  name=name or tool_id.replace("_", "-"), content=content, args=args or {}, meta=meta)
             sidecar = json.dumps({"file": stored.name, "tool": tool_id, "args": args or {}, "meta": meta,
                                   "source_id": source_id}, ensure_ascii=False, indent=2, default=str).encode("utf-8")
             root = self._root(conn, run_id)

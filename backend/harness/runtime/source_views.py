@@ -429,7 +429,7 @@ def fill_view_defaults(refs: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
             continue
         provider = ref.get("provider")
         kind = ("calculation" if provider == "sandbox" else "data" if provider == "mcp"
-                else "document" if provider in {"file", "memory"} else None)
+                else "document" if provider in {"file", "memory", "workspace"} else None)
         derived = [item for item in _calc_inputs(ref, known) if item != ref.get("source_id")] if provider == "sandbox" else []
         out.append({**ref, "title": None, "source_kind": kind, "derived_from": derived})
     return out

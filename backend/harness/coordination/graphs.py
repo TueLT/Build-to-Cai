@@ -65,8 +65,8 @@ from harness.runtime.transcript import transcript_capture
 from harness.runtime.ports import (
     ConnectorToolPort, ContextKnowledgePort, EffectPort, FileReadPort, KnowledgePort, MeetingPort, MemberQuestionPort,
     MemoryPort,
-    MetricsPort, ModelPort, PausePort, RetrievalApprovalPort, RunSteeringPort, TemplateChangePort, ToolDrift,
-    TreeBudgetPort,
+    MetricsPort, ModelPort, PausePort, RetrievalApprovalPort, RunSteeringPort, SandboxExecPort, TemplateChangePort,
+    ToolDrift, TreeBudgetPort, WorkspacePort,
 )
 from harness.runtime.step_approval import (
     action_key, build_step_proposal, decision_feedback, is_rejected, step_wait,
@@ -1099,6 +1099,8 @@ def build_agent_graph(
     memory: MemoryPort | None = None,
     meeting: MeetingPort | None = None,
     template_change: TemplateChangePort | None = None,
+    sandbox_exec: SandboxExecPort | None = None,
+    workspace: WorkspacePort | None = None,
     context_policy: ContextPolicy | None = None,
     cached_input_weight: float = 1.0,
     planning: PlanPolicy | None = None,
@@ -1145,6 +1147,11 @@ def build_agent_graph(
       bind tool đó. Kết quả vào `tool_results`.
     - `template_change` (Spec 058 §8): built-in `template_change` gửi yêu cầu sửa Template cho admin duyệt thay requester
       (không áp thay đổi); None = agent không bind tool đó. Kết quả vào `tool_results`.
+    - `sandbox_exec` (Spec 031 §2): built-in `code_sandbox` backend docker — code chạy trong container không mạng của
+      cây run như tool call thường; None = agent không bind tool đó (hoặc backend hosted, code đi trong lượt model theo
+      Spec 024, không qua `tool_request`). Kết quả vào `tool_results`.
+    - `workspace` (Spec 031 §1): built-in `workspace_files` — list/read/write file trong workspace của cây run (trên
+      `run_files`, không nhận đường dẫn ngoài); None = agent không bind tool đó. Kết quả vào `tool_results`.
     - `context_policy` (Spec 041): context gọn — kết quả con cô đọng, kết quả tool cũ đã dùng thành dòng tóm tắt. None
       = context đủ như trước. `cached_input_weight`: trọng số token vào đã cache khi tính ngân sách (Spec 041 §4).
     - `planning` (Spec 042): chế độ kế hoạch của agent (Template `planning` + delegate của agent). Outcome
@@ -1216,7 +1223,8 @@ def build_agent_graph(
     def builtin_tools() -> list[str]:
         return [name for name, port in (("read_metrics", metrics), ("retrieve_evidence", knowledge),
                                         ("read_file", files), ("memory", memory),
-                                        ("find_meeting_time", meeting), ("template_change", template_change))
+                                        ("find_meeting_time", meeting), ("template_change", template_change),
+                                        ("code_sandbox", sandbox_exec), ("workspace_files", workspace))
                 if port is not None]
 
     def connector_tools(agent_id: str) -> list[str]:
@@ -1689,7 +1697,8 @@ def build_agent_graph(
         logger.error("run %s agent %s: tool %s raise %s; trả kết quả lỗi cho model", state["run_id"], state["agent_id"],
                      tool, type(exc).__name__, exc_info=exc)
         message = platform_message("tool.internal_error", tool=tool, error=type(exc).__name__)
-        if connector or tool in {READ_FILE_TOOL_ID, "find_meeting_time", "template_change"}:
+        if connector or tool in {READ_FILE_TOOL_ID, "find_meeting_time", "template_change", "code_sandbox",
+                                 "workspace_files"}:
             field = "tool_results"
             result: Any = ToolCallResult(tool_id=tool, call_id=uuid.uuid4().hex, status="error",
                                          error=ToolCallError(code="internal_error", message=message),
@@ -1742,6 +1751,21 @@ def build_agent_graph(
                     return tool_unavailable(state, "template_change", "agent không được bind template_change")
                 result = template_change.propose(request.template_change_query, run_id=state["run_id"],
                                                  scope_ref=state["scope_ref"], call_id=uuid.uuid4().hex)
+                field = "tool_results"
+            elif request.tool == "code_sandbox":
+                if sandbox_exec is None:
+                    return tool_unavailable(state, "code_sandbox",
+                                            "agent không được bind code_sandbox (hoặc sandbox chạy hosted, không qua "
+                                            "tool_request)")
+                result = sandbox_exec.run(request.sandbox_query.code, run_id=state["run_id"],
+                                          agent_id=state["agent_id"], scope_ref=state["scope_ref"],
+                                          call_id=uuid.uuid4().hex)
+                field = "tool_results"
+            elif request.tool == "workspace_files":
+                if workspace is None:
+                    return tool_unavailable(state, "workspace_files", "agent không được bind workspace_files")
+                result = workspace.run(request.workspace_query, run_id=state["run_id"], agent_id=state["agent_id"],
+                                       scope_ref=state["scope_ref"], call_id=uuid.uuid4().hex)
                 field = "tool_results"
             elif request.tool == "read_metrics":
                 if metrics is None:

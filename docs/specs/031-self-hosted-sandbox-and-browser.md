@@ -1,7 +1,6 @@
 # SPEC 031 — Sandbox tự host (Docker), `run_metric` và browser chỉ đọc
 
-- Trạng thái: **Tạm dừng — chờ DevOps chọn tech stack** (Project Lead 30/09/2026). Đây là yêu cầu chức năng; DevOps nghiên cứu hạ tầng theo [`vm_requirements.md`](../deployment/vm_requirements.md). Chưa implement. Mặc định D2/D4/D5 của [ADR 013](../decisions/013-self-hosted-sandbox-and-browser.md) chờ Project Lead review.
-- Nhánh: chưa tạo.
+- Trạng thái: **Triển khai một phần** trên nhánh `feat/vm-like-skills` (06/10/2026): §1 workspace + §2 backend `docker` + built-in `workspace_files` đã làm (doc `platform-core.md §53`); **§3 `run_metric` bị bỏ** theo yêu cầu 06/10 (giảm phạm vi); **§4 browser chưa triển khai** — khi làm sẽ gồm cả tương tác (click/nhập) qua effect có người duyệt theo [Spec 022](022-mcp-write-tools-and-connector-limits.md), không còn giới hạn "chỉ đọc" của bản đầu (xem [ADR 013 — cập nhật 06/10](../decisions/013-self-hosted-sandbox-and-browser.md), chờ Project Lead review khi mở PR). Stack thực tế: Docker thường trên cùng server (không cần VM riêng), daemon kiểm khi dùng.
 - Quyết định nền: ADR 013, [Spec 024](024-agent-code-sandbox.md) (`code_sandbox`, `run_files`, `SandboxBackend`, audit `sandbox.exec`), [Spec 025](025-run-activity-timeline.md) (dòng hoạt động), [Spec 016](016-google-workspace-mcp-and-connector-directory.md) (danh mục connector), [Spec 022](022-mcp-write-tools-and-connector-limits.md).
 
 ## Mục tiêu
