@@ -155,9 +155,14 @@ describe('AgentsView', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Đã chuyển cho Quản trị org Green SM (user-fleet-admin) duyệt');
     // Xác nhận cũng hiện ngay cạnh nút ở thanh dưới (người dùng bấm nút ở đó, đầu trang có thể nằm ngoài khung nhìn).
     expect(screen.getAllByText(/Đã chuyển cho Quản trị org Green SM/)).toHaveLength(2);
+    // Yêu cầu nằm ở tab riêng: tab xuất hiện kèm số yêu cầu, bấm vào mới thấy danh sách; bấm lại tab Agent thì trình sửa hiện lại, panel yêu cầu ẩn.
+    fireEvent.click(await screen.findByRole('tab', { name: /Yêu cầu của tôi \(1\)/ }, { timeout: 3000 }));
     const section = await screen.findByRole('region', { name: 'Yêu cầu của tôi' }, { timeout: 3000 });
     expect(within(section).getByText('Sửa cấu hình agent stock-analyst')).toBeInTheDocument();
     expect(within(section).getByText(/Đang chờ Quản trị org Green SM duyệt/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /^Agent/ }));
+    expect(screen.getByLabelText('Instructions')).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Yêu cầu của tôi' })).not.toBeInTheDocument();
   });
 
   it('Spec 058: agent còn yêu cầu đang chờ duyệt thì khóa nút gửi và nói rõ chờ ai; hết chờ thì gửi lại được', async () => {

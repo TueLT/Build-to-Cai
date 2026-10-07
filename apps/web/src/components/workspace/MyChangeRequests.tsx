@@ -67,13 +67,7 @@ export function MyChangeRequests({ devUser, reloadKey }: { devUser: string; relo
   if (!mine.length) return null;
   return (
     <section className="space-y-2" aria-label={t('myRequests.title')}>
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-          {t('myRequests.title')} <span className="font-normal">({mine.length})</span>
-        </h2>
-        <button type="button" className="btn ghost small" onClick={list.reload}>{t('myRequests.refresh')}</button>
-      </div>
-      <ul className="max-h-72 space-y-2 overflow-y-auto">
+      <ul className="space-y-2">
         {mine.map((change) => {
           const look = LOOK[change.status];
           const name = (ref: string) => refDisplay(ref).label;
