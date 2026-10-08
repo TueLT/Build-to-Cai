@@ -552,7 +552,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           options={Object.values(personas).map((p) => ({
             value: p.id as PersonaId,
             label: p.full,
-            sublabel: `${p.id} · ${p.org}`,
             icon: (
               <div className="w-6 h-6 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-xs flex-none">
                 {p.initials}

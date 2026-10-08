@@ -163,6 +163,7 @@ export function Dropdown<T extends string = string>({
               <li
                 key={String(option.value)}
                 role="option"
+                data-value={option.value}
                 aria-selected={isSelected}
                 aria-disabled={option.disabled}
                 onClick={() => activateOption(option)}
