@@ -14,6 +14,7 @@ Credential chỉ nằm trong client OpenAI của worker; không đi vào contain
 
 import posixpath
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from harness.runtime.sandbox import ProducedFile, RunFile, SandboxExecution, SandboxHandle
@@ -26,6 +27,12 @@ FILE_EXPIRY_SECONDS = 30 * 24 * 3600
 DEAD_STATUSES = frozenset({"expired", "deleted"})
 # URL ảnh output có thể là data URL rất dài; chỉ giữ URL ngắn (tham chiếu), ảnh không hiển thị ở UI (ngoài phạm vi).
 MAX_OUTPUT_URL_CHARS = 500
+# Số lời gọi Files API chạy song song khi upload file của run (upload không đụng container).
+MAX_PARALLEL_CALLS = 8
+# Gắn file vào container đang sống phải tuần tự (OpenAI trả 409 `container_modified_concurrently` khi gắn song song),
+# mỗi file một lời gọi. Nhiều file mới hơn mức này (ví dụ agent điều phối resume sau agent con) → tạo container mới gắn
+# sẵn mọi file trong một lời gọi; container cũ được thay (dọn sau), biến trong bộ nhớ của lượt trước không giữ.
+MAX_LIVE_ATTACH = 3
 
 
 def _status_code(error: Exception) -> int | None:
@@ -34,6 +41,16 @@ def _status_code(error: Exception) -> int | None:
 
 def _not_found(error: Exception) -> bool:
     return _status_code(error) == 404
+
+
+def _parallel(call: Callable[[Any], Any], items: Sequence[Any]) -> list[Any]:
+    """Gọi `call` cho từng item song song (client OpenAI dùng chung được giữa các thread); lỗi đầu tiên raise như gọi
+    tuần tự, lượt được thử lại theo Spec 051. Chỉ dùng cho lời gọi độc lập nhau (upload file), không cho thao tác trên
+    cùng một container."""
+    if len(items) <= 1:
+        return [call(item) for item in items]
+    with ThreadPoolExecutor(max_workers=min(MAX_PARALLEL_CALLS, len(items))) as pool:
+        return list(pool.map(call, items))
 
 
 class OpenAICodeInterpreterBackend:
@@ -58,25 +75,31 @@ class OpenAICodeInterpreterBackend:
                 handle: SandboxHandle | None, fresh: bool = False) -> tuple[SandboxHandle, dict[str, str]]:
         uploaded: dict[str, str] = {}
 
+        def upload(item: RunFile) -> tuple[str, str]:
+            created = self._client.files.create(
+                file=(item.name, content(item.file_id), item.mime_type), purpose="user_data",
+                expires_after={"anchor": "created_at", "seconds": FILE_EXPIRY_SECONDS})
+            return item.file_id, created.id
+
+        def ensure_remote(items: Sequence[RunFile]) -> None:
+            # Mỗi file một lời gọi HTTP: gọi song song (A01 nhận lại hàng chục file export của agent con khi resume).
+            missing = [item for item in items if not item.remote_file_id and item.file_id not in uploaded]
+            uploaded.update(_parallel(upload, missing))
+
         def remote(item: RunFile) -> str:
-            if item.remote_file_id:
-                return item.remote_file_id
-            if item.file_id not in uploaded:
-                created = self._client.files.create(
-                    file=(item.name, content(item.file_id), item.mime_type), purpose="user_data",
-                    expires_after={"anchor": "created_at", "seconds": FILE_EXPIRY_SECONDS})
-                uploaded[item.file_id] = created.id
-            return uploaded[item.file_id]
+            return item.remote_file_id or uploaded[item.file_id]
 
         wanted = {item.file_id for item in files}
-        if handle is not None and not fresh and set(handle.attached) <= wanted and self._alive(handle.container_id):
+        new = [item for item in files if handle is None or item.file_id not in handle.attached]
+        if (handle is not None and not fresh and set(handle.attached) <= wanted and len(new) <= MAX_LIVE_ATTACH
+                and self._alive(handle.container_id)):
             attached = dict(handle.attached)
-            for item in files:
-                if item.file_id not in attached:
-                    remote_id = remote(item)
-                    self._client.containers.files.create(handle.container_id, file_id=remote_id)
-                    attached[item.file_id] = remote_id
+            ensure_remote(new)
+            for item in new:
+                self._client.containers.files.create(handle.container_id, file_id=remote(item))
+                attached[item.file_id] = remote(item)
             return SandboxHandle(container_id=handle.container_id, attached=attached, created=False), uploaded
+        ensure_remote(files)
         attached = {item.file_id: remote(item) for item in files}
         container = self._client.containers.create(
             name=f"cai-{run_id}"[:64], file_ids=list(attached.values()),

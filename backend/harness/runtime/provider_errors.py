@@ -377,7 +377,7 @@ def run_attempts(attempt: Callable[[int], T], policy: TransientPolicy, turn: Pro
             turn.errors.append(error.describe())
             delay = policy.delay(number, error.retry_after)
             last = number >= policy.max_attempts or delay > policy.remaining(turn)
-            _trace(trace, f"{what}.attempt", {"attempt": number, "status": error.status, "code": error.code,
+            trace_step(trace, f"{what}.attempt", {"attempt": number, "status": error.status, "code": error.code,
                                               "error": error.kind, "retry_after": error.retry_after},
                    {"retry": not last, "wait_seconds": 0 if last else round(delay, 3)})
             if last:
@@ -391,7 +391,7 @@ def run_attempts(attempt: Callable[[int], T], policy: TransientPolicy, turn: Pro
                 before_retry(error)
 
 
-def _trace(trace: TraceStep | None, name: str, inputs: Mapping[str, Any], outputs: Mapping[str, Any]) -> None:
+def trace_step(trace: TraceStep | None, name: str, inputs: Mapping[str, Any], outputs: Mapping[str, Any]) -> None:
     if trace is None:
         return
     try:

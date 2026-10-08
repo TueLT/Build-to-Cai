@@ -49,7 +49,7 @@ from harness.runtime.budget import report_usage
 from harness.runtime.planning import approval_mode_rule, plan_approval_text
 from harness.runtime.provider_errors import (
     PauseRequested, ProviderSignal, ProviderUnavailable, TraceStep, TransientPolicy, TurnInterrupted,
-    classify, current_turn, run_attempts,
+    classify, current_turn, run_attempts, trace_step,
 )
 from harness.runtime.rate_limit import RateLimiter, limited_call, measured_usage, request_tokens
 from harness.runtime.sandbox import SANDBOX_TOOL_ID, publish_results
@@ -540,6 +540,9 @@ class OpenAIModelPort:
                 logger.warning("run %s agent %s: không chuẩn bị được sandbox (%s)", context.run_id, context.agent_id,
                                type(exc).__name__, exc_info=True)
                 return FailureOutcome(code="sandbox_unavailable", message=classify(exc).describe())
+            # Chuẩn bị container (gắn file của cây run) không phải lời gọi model: ghi span để thấy thời gian này.
+            trace_step(self._trace, "sandbox:prepare", {"run_id": context.run_id, "agent_id": context.agent_id},
+                       turn.prepare_stats)
         catalog = None
         if native:
             from harness.runtime import native_protocol as nativep
