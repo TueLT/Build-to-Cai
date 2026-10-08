@@ -29,7 +29,7 @@ import { useRefDisplay } from './identityDisplay';
 import { stripCitations } from './displayText';
 import { MorphIcon } from '../common/MorphIcon';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
-import { Check, CircleDashed, CircleX, Clock, LoaderCircle, TriangleAlert } from 'lucide';
+import { Check, ChevronRight, CircleDashed, CircleX, Clock, LoaderCircle, TriangleAlert } from 'lucide';
 import type { AgentThreadSummary } from '../../api/client';
 import { PlanStepCards, type StepCardSpec } from './StepCards';
 
@@ -544,8 +544,12 @@ function stepCardsOf(plan: PlanView, version: PlanVersionView, changes: Changes 
   }));
 }
 
-/** Tiến độ theo kế hoạch đã duyệt (bảng bên phải): mỗi bước một dòng có số thứ tự, tên, agent, trạng thái. */
-export function PlanProgress({ plan }: { plan: PlanView }) {
+/**
+ * Tiến độ theo kế hoạch đã duyệt (bảng bên phải): mỗi bước một dòng có số thứ tự, tên, agent, trạng thái.
+ * Có `onOpenThread` thì bước đã có luồng (`thread_ids`) thành nút mở luồng đầu tiên của bước; bước chưa có luồng giữ
+ * dòng thường.
+ */
+export function PlanProgress({ plan, onOpenThread }: { plan: PlanView; onOpenThread?: (threadId: string) => void }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   const nameOf = (ref: string) => refDisplay(ref).label;
@@ -557,9 +561,9 @@ export function PlanProgress({ plan }: { plan: PlanView }) {
       <ol className="space-y-1.5" aria-label={t('plan.progressLabel')}>
         {version.steps.map((step) => {
           const status = step.status ?? 'pending';
-          return (
-            <li key={step.step_id} className="flex items-start gap-2" data-testid="plan-progress-step"
-              aria-current={status === 'in_progress' ? 'step' : undefined}>
+          const threadId = onOpenThread ? step.thread_ids?.[0] : undefined;
+          const body = (
+            <>
               <span className={`mt-0.5 flex h-[17px] w-[17px] flex-none items-center justify-center rounded-full text-[9px] font-semibold ${STEP_CLASS[status]}`}>
                 {status === 'done' ? <MorphIcon icon={Check} size={9} /> : step.number}
               </span>
@@ -570,6 +574,19 @@ export function PlanProgress({ plan }: { plan: PlanView }) {
                   <StepStatusBadge status={status} />
                 </div>
               </div>
+            </>
+          );
+          return (
+            <li key={step.step_id} className={threadId ? '' : 'flex items-start gap-2'} data-testid="plan-progress-step"
+              aria-current={status === 'in_progress' ? 'step' : undefined}>
+              {threadId ? (
+                <button type="button" data-testid="plan-progress-step-open" onClick={() => onOpenThread!(threadId)}
+                  aria-label={`${t('plan.openStepThread', { number: step.number })}: ${stripCitations(step.title)}`}
+                  className="-mx-1.5 flex w-[calc(100%+0.75rem)] items-start gap-2 rounded-md px-1.5 py-1 text-left hover:bg-[var(--secondary)]">
+                  {body}
+                  <MorphIcon icon={ChevronRight} size={14} className="mt-0.5 flex-none text-[var(--muted-foreground)]" />
+                </button>
+              ) : body}
             </li>
           );
         })}

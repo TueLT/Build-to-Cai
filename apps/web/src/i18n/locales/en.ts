@@ -1918,6 +1918,7 @@ export const en: Translations = {
       region: 'Progress, outputs and context',
       show: 'Show progress panel',
       hide: 'Hide progress panel',
+      close: 'Close progress panel',
       progress: 'Progress',
       stepsLabel: 'Request processing steps',
       stageAccepted: 'Request received',
@@ -2095,6 +2096,7 @@ export const en: Translations = {
     autoApplied: 'Revision {{revision}} only changed wording, so it was applied without re-approval.',
     progressMeta: '{{done}}/{{total}} steps',
     progressLabel: 'Plan steps',
+    openStepThread: 'Open thread of step {{number}}',
     noPlanYet: 'The plan has not been approved yet.',
     handoffStep: 'Step {{number}}: {{title}}',
     head: 'Plan:',
@@ -2344,6 +2346,9 @@ export const en: Translations = {
     log: 'Task activity',
     // Feedback #2: the title is the agent doing the work.
     title: 'Thread · {{name}}',
+    // Thread opened from the Progress panel: button back to Progress in the same pane.
+    backToProgress: 'Progress',
+    backToProgressLabel: 'Back to Progress',
     steerTag: 'steering',
     steerPlaceholder: 'Steer {{name}}…',
     steerHint: 'The agent picks this up at its next step',

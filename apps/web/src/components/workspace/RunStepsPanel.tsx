@@ -76,6 +76,9 @@ function fileIcon(name: string) {
  *
  * Spec 042: run gốc có kế hoạch đã duyệt → Progress là các bước của kế hoạch (tên, agent, trạng thái); không có kế
  * hoạch (hoặc chưa duyệt) → các giai đoạn như cũ (nhận việc → từng run con → kết luận).
+ *
+ * Có kế hoạch đã duyệt thì bấm bước để mở luồng, nên Outputs bỏ dòng kết quả con (trùng nội dung luồng) và chỉ còn
+ * file. Dạng giai đoạn chưa nối thẳng tới luồng nên vẫn giữ dòng kết quả con làm lối mở luồng.
  */
 export function RunSidePanel({ rootRun, runs, messageByRunId, threads = [], viewer = '', onOpenThread }: {
   rootRun: RunView;
@@ -84,7 +87,7 @@ export function RunSidePanel({ rootRun, runs, messageByRunId, threads = [], view
   /** Spec 037 Q37.4: trao đổi giữa agent của yêu cầu — mỗi kết quả con một dòng trỏ tới trao đổi, không chép toàn văn. */
   threads?: AgentThreadSummary[];
   viewer?: string;
-  onOpenThread?: (conversationId: string, threadId: string) => void;
+  onOpenThread?: (threadId: string) => void;
 }) {
   const steps = collectRuns(rootRun, runs);
   const outputs = steps.flatMap((run) => run.output_refs.map((ref) => ({ ref, run })));
@@ -98,20 +101,24 @@ export function RunSidePanel({ rootRun, runs, messageByRunId, threads = [], view
   const { stages, activeStep } = buildStages(rootRun, runs, messageByRunId, nameOf, t);
   const { plan } = useRunPlan(rootRun, viewer, runTreeKey(rootRun, runs));
   const planMeta = plan ? planProgressMeta(plan) : null;
+  const approvedPlan = !!plan?.approved;
 
   return (
     <div>
       <Section title={t('conversation.sidePanel.progress')}
         meta={plan && planMeta ? t('plan.progressMeta', planMeta) : `${Math.min(activeStep, stages.length)}/${stages.length}`}>
-        {plan && plan.approved ? (
-          <PlanProgress plan={plan} />
+        {plan && approvedPlan ? (
+          <PlanProgress plan={plan} onOpenThread={onOpenThread} />
         ) : (
           <Steps steps={stages} activeStep={activeStep} ariaLabel={t('conversation.sidePanel.stepsLabel')} hideLabels />
         )}
       </Section>
 
       <Section title={t('conversation.sidePanel.outputs')}>
-        <ChildResultRows threads={threads} viewer={viewer} onOpenThread={onOpenThread} />
+        {!approvedPlan && (
+          <ChildResultRows threads={threads} viewer={viewer}
+            onOpenThread={onOpenThread ? (_conversationId, threadId) => onOpenThread(threadId) : undefined} />
+        )}
         {outputs.length ? (
           <ul className="space-y-1">
             {outputs.map(({ ref, run }) => (
