@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError, getMember, TaskView } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
 import { TabPanel } from '../common/TabPanel';
 import { X, Settings, MessageSquare } from 'lucide';
@@ -88,7 +89,7 @@ function TaskInspector({ task, devUser, loading, error, onReload, onChanged, onO
             <AssigneeKindBadge kind={task.assignee_kind} />
           </div>
         </div>
-        {loading && <ApiLoading label={t('inspector.loadingTask')} />}
+        {loading && <LoadingRegion loading label={t('inspector.loadingTask')} />}
         {error && <ApiErrorBanner error={error} onRetry={onReload} />}
 
         {task.human_result && <HumanResult result={task.human_result} />}
@@ -204,7 +205,7 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
 
       <TabPanel active={tab === 'profile'}>
         <div className="space-y-4 text-xs">
-          {member.loading && <ApiLoading label={t('inspector.loading')} />}
+          {member.loading && <LoadingRegion loading label={t('inspector.loading')} />}
           {member.error && <ApiErrorBanner error={member.error} onRetry={member.reload} />}
           {view && (
             <>

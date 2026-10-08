@@ -1,9 +1,12 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import '../i18n';
 import { clearApiResourceCache } from '../api/useApiResource';
 import { clearFinishedActivityCache } from '../components/workspace/liveStatus';
+
+// Chạy cả suite song song thì máy chậm hơn chạy riêng file; `findBy`/`waitFor` mặc định 1s hay hết giờ ở App.test.tsx.
+configure({ asyncUtilTimeout: 3000 });
 
 // JSDOM không triển khai scrolling; browser thật có API này.
 Element.prototype.scrollIntoView = vi.fn();

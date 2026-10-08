@@ -213,3 +213,17 @@ describe('Role & quyền ở chế độ gửi yêu cầu', () => {
     expect(posted.body).toMatchObject({ operation: 'role.delete', target: 'reviewer', summary: 'Role không còn dùng' });
   });
 });
+
+describe('TemplateChangesTab — đang tải', () => {
+  it('đang tải: skeleton thẻ yêu cầu trong vùng aria-busy; tải xong thì thay bằng thẻ thật', async () => {
+    stubFetch(handler);
+    const { container } = render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
+    const busy = container.querySelector('[aria-busy="true"]')!;
+    expect(busy).not.toBeNull();
+    expect(busy.querySelectorAll('.skeleton').length).toBeGreaterThan(0);
+    expect(within(busy as HTMLElement).queryByRole('status')).toBeNull();
+    expect(await screen.findAllByRole('article')).toHaveLength(2);
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(container.querySelector('.skeleton')).toBeNull();
+  });
+});

@@ -9,7 +9,7 @@ import {
 } from '../../api/client';
 import { useAgentHierarchy } from '../../api/useAgentHierarchy';
 import { useDirectory } from '../../api/useDirectory';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { ChatComposer } from '../common/ChatComposer';
 import { Dropdown } from '../common/Dropdown';
 import { LoadingRegion, SkeletonList } from '../common/Loading';
@@ -181,7 +181,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
               {activeTab === 'action' ? (
                 <div role="tabpanel" aria-label={t('workspace.tabAction')} className="tab-panel">
                   {notificationsError && <ApiErrorBanner error={notificationsError} onRetry={onReloadNotifications} />}
-                  {notificationsLoading && <ApiLoading label={t('workspace.notificationsLoading')} />}
+                  {notificationsLoading && <LoadingRegion loading label={t('workspace.notificationsLoading')}
+                    skeleton={<SkeletonList rows={3} lines={2} className="divide-y divide-[var(--border)]" rowClassName="py-2.5" />} />}
                   {!notificationsLoading && !notificationsError && actionCount === 0 && (
                     <Empty>{t('workspace.noActionItems')}</Empty>
                   )}
@@ -414,7 +415,7 @@ function HierarchySection({ devUser, tasks, theme, selectedAgentId, onSelectAgen
       </div>
       {open && (
         <>
-          {loading && !agents.length && <ApiLoading label={t('workspace.hierarchy.loading')} />}
+          {loading && !agents.length && <LoadingRegion loading label={t('workspace.hierarchy.loading')} />}
           {error && <ApiErrorBanner error={error} onRetry={reload} />}
           {!error && !(loading && !agents.length) && (
             <>

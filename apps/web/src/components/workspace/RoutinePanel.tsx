@@ -4,7 +4,8 @@ import { ApiError, POLL_INTERVAL_MS, createRoutine, listRoutines, triggerRoutine
 import { defaultTargetAgent, useDirectory } from '../../api/useDirectory';
 import { useApiResource } from '../../api/useApiResource';
 import { useTranslation } from 'react-i18next';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion } from '../common/Loading';
 import { formatDateTime } from '../../lib/locale';
 
 const emptyDraft = (agentId: string): CreateRoutineCommand => ({ agent_id: agentId, task_content: '', schedule: '09:00', timezone: 'Asia/Ho_Chi_Minh', enabled: false });
@@ -50,7 +51,7 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
       <button type="button" className="btn ghost text-xs" onClick={reload} disabled={busy}>{t('common.reload')}</button>
     </div>
     <p className="text-[var(--muted-foreground)]">{t('routinePanel.intro')}</p>
-    {resource.loading && <ApiLoading label={t('routinePanel.loading')} />}
+    {resource.loading && <LoadingRegion loading label={t('routinePanel.loading')} />}
     {(error || resource.error) && <ApiErrorBanner error={(error || resource.error)!} onRetry={reload} />}
     {notice && <p role="status" className="text-[var(--foreground)]">{notice}</p>}
     {!resource.error && resource.data?.items.length === 0 && <p>{t('routinePanel.empty')}</p>}
