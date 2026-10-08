@@ -20,6 +20,8 @@ export interface DropdownProps<T = string> {
   placeholder?: string;
   disabled?: boolean;
   size?: 'sm' | 'md' | 'lg';
+  /** `ghost`: nút trigger không viền/nền, chỉ có nền khi rê chuột (thanh trên cùng). Mặc định `outline`. */
+  variant?: 'outline' | 'ghost';
   align?: 'left' | 'right';
   placement?: 'top' | 'bottom';
   showCheckmark?: boolean;
@@ -43,6 +45,7 @@ export function Dropdown<T extends string = string>({
   placeholder,
   disabled = false,
   size = 'md',
+  variant = 'outline',
   align = 'left',
   placement = 'bottom',
   showCheckmark = false,
@@ -114,7 +117,9 @@ export function Dropdown<T extends string = string>({
           aria-expanded={isOpen}
           aria-controls={listboxId}
           aria-label={ariaLabel || (typeof selectedOption?.label === 'string' ? selectedOption.label : placeholderText)}
-          className={`flex items-center justify-between rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--connector)] transition-colors focus:outline-none focus:ring-1 focus:ring-[var(--ring)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${sizeClasses} ${
+          className={`flex items-center justify-between rounded-[var(--radius-md)] text-[var(--foreground)] transition-colors focus:outline-none ${
+            variant === 'ghost' ? 'hover:bg-[var(--secondary)]' : 'border border-[var(--border)] bg-[var(--background)] hover:border-[var(--connector)]'
+          }  focus:ring-1 focus:ring-[var(--ring)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${sizeClasses} ${
             width === 'full' ? 'w-full' : ''
           }`}
         >

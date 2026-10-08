@@ -177,7 +177,7 @@ a:focus-visible,
   --chat-title: 16px;
   --prose-max: 680px;
   --wide-max: 900px;
-  /* Nền xám rất nhạt: hàng tin khi rê chuột, khối phụ (brief trong khung luồng). */
+  /* Nền xám rất nhạt cho khối phụ (brief trong khung luồng). Hàng tin không tô nền khi rê chuột (user bỏ 08/10). */
   --msg-hover: oklch(.975 0 0);
 }
 [data-theme="dark"] {
@@ -194,8 +194,6 @@ a:focus-visible,
   padding: 2px 20px;
   transition: background-color .12s ease;
 }
-/* Rê chuột vào một tin: nền nhạt để thấy ranh giới từng tin (user yêu cầu 06/10, thay quyết định "không tô nền" 05/10). */
-.msg-row:hover { background: var(--msg-hover); }
 .msg-row.msg-head-row { padding-top: 20px; }
 /* Các tin giao việc liền nhau của cùng agent (A01 → @A02, @A03…): giãn thêm để từng việc tách bạch (user yêu cầu 06/10). */
 .msg-row:not(.msg-head-row):has(> .msg-body > [data-testid="task-line"]) { padding-top: 16px; }
@@ -315,6 +313,14 @@ a:focus-visible,
    ngang. Chữ của tin vẫn giới hạn --prose-max để dễ đọc. */
 .chat-wide .chat-column { max-width: none; margin-inline: 0; }
 .chat-wide .composer-column { max-width: none; }
+/* Luồng tin: mép trên/dưới mờ dần như Claude desktop để tin trượt dưới thanh trên cùng hay khung soạn không bị cắt cứng.
+   Độ cao mỗi mép do ConversationView đặt qua --fade-top/--fade-bottom (0 = không mờ, ở đỉnh/đáy luồng). */
+.chat-fade {
+  --fade-top: 0px;
+  --fade-bottom: 0px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
+}
 /* Nút "+" của thanh công cụ ô soạn. */
 .composer-tool {
   display: flex;
@@ -514,9 +520,11 @@ a:focus-visible,
    dưới kích thước nội dung, nên thiếu dòng này thì "text-overflow: ellipsis" trên <strong> vô hiệu. */
 .breadcrumb {
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   overflow: hidden;
 }
+/* Mọi nút trong thanh trên cùng cùng cao 32px (nút vuông, VI, nút thanh phòng, bộ lọc). */
+.topbar .icon-button { width: 32px; height: 32px; }
 
 /* Lớp phủ tối dùng chung cho drawer sidebar và Inspector khi chúng nổi trên nội dung ở mobile.
    Ẩn theo mặc định: chỉ 2 drawer đó bật lại ở khối @media bên dưới, không lộ ra trên desktop. */

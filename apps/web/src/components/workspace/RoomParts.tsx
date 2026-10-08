@@ -75,14 +75,12 @@ export function SidebarRooms({ rooms, activeConversationId, onOpenRoom }: {
 }
 
 /** Popover nhỏ của thanh phòng: nút mở/đóng, Esc hoặc bấm ra ngoài thì đóng (focus về nút). */
-function BarPopover({ label, trigger, testId, children, buttonClassName = '', bordered = true }: {
+function BarPopover({ label, trigger, testId, children, buttonClassName = '' }: {
   label: string;
   trigger: React.ReactNode;
   testId?: string;
   children: (close: () => void) => React.ReactNode;
   buttonClassName?: string;
-  /** Mặc định nút có viền; `false` thì nút trơn, chỉ có nền khi rê chuột. */
-  bordered?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
@@ -105,7 +103,7 @@ function BarPopover({ label, trigger, testId, children, buttonClassName = '', bo
     <div ref={ref} className="relative flex-none">
       <button ref={buttonRef} type="button" data-testid={testId} aria-expanded={open} aria-controls={open ? panelId : undefined}
         aria-label={label} title={label} onClick={() => setOpen(!open)}
-        className={`flex h-8 items-center gap-1.5 rounded-lg ${bordered ? 'border border-[var(--border)] bg-[var(--background)]' : ''} px-2 text-[length:var(--chat-small)] font-semibold text-[var(--foreground)] hover:bg-[var(--secondary)] ${buttonClassName}`}>
+        className={`flex h-8 items-center gap-1.5 rounded-lg px-2 text-[length:var(--chat-small)] font-semibold text-[var(--foreground)] hover:bg-[var(--secondary)] ${buttonClassName}`}>
         {trigger}
       </button>
       {open && (
@@ -119,7 +117,7 @@ function BarPopover({ label, trigger, testId, children, buttonClassName = '', bo
 }
 
 /** Đường kính avatar trong nhóm ảnh thành viên của thanh phòng (px). */
-const AVATAR_PILE_SIZE = 24;
+const AVATAR_PILE_SIZE = 26;
 
 /** Một việc đang chạy trong phòng (lượt của agent gốc hoặc việc agent giao) cho danh sách "Việc đang chạy". */
 export interface RunningTask {
@@ -162,7 +160,7 @@ export function RoomBar({ room, viewer, running, children }: {
   return (
     <MentionColorProvider hueOf={hueOf}>
     <div data-testid="room-header" className="flex min-w-0 items-center justify-end gap-2">
-      <BarPopover testId="room-members" bordered={false} label={t('rooms.membersCount', { count: total })} trigger={(
+      <BarPopover testId="room-members" label={t('rooms.membersCount', { count: total })} trigger={(
         <>
           <span className="hidden sm:flex" aria-hidden="true">
             <AvatarGroup items={pile} max={4} size={AVATAR_PILE_SIZE} />

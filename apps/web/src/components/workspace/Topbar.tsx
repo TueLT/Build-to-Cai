@@ -329,7 +329,7 @@ export const Topbar: React.FC<TopbarProps> = ({
         <button
           type="button"
           onClick={toggleLanguage}
-          className="flex items-center justify-center h-8 px-2.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-[var(--foreground)] transition-colors text-xs font-semibold cursor-pointer shadow-sm min-w-[36px]"
+          className="flex items-center justify-center h-8 px-2.5 rounded-[var(--radius-md)] hover:bg-[var(--secondary)] text-[var(--foreground)] transition-colors text-xs font-semibold cursor-pointer min-w-[32px]"
           title={t('common.switchLanguage')}
           aria-label={t('common.language', 'Language')}
         >

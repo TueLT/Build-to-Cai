@@ -40,7 +40,7 @@ export const AvatarGroup: React.FC<AvatarGroupProps> = ({ items, max = 4, size =
   const limit = Math.max(max, 2);
   const overflow = items.length > limit ? items.length - (limit - 1) : 0;
   const shown = overflow > 0 ? items.slice(0, limit - 1) : items;
-  const overlap = Math.round(size / 4);
+  const overlap = Math.round(size / 6);
   const ring = 'rounded-full shadow-[0_0_0_2px_var(--background)]';
   return (
     <span className={`inline-flex items-center ${className}`}>
@@ -53,7 +53,7 @@ export const AvatarGroup: React.FC<AvatarGroupProps> = ({ items, max = 4, size =
       ))}
       {overflow > 0 && (
         <span data-testid="avatar-group-overflow"
-          className={`inline-flex flex-none select-none items-center justify-center bg-[var(--secondary)] text-[11px] font-semibold text-[var(--muted-foreground)] ${ring}`}
+          className={`inline-flex flex-none select-none items-center justify-center bg-[var(--border)] text-[11px] font-semibold text-[var(--foreground)] ${ring}`}
           style={{ width: size, height: size, marginLeft: -overlap, zIndex: 0 }}>
           +{overflow}
         </span>
