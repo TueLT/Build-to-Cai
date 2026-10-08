@@ -4,7 +4,7 @@ import { Hash, Lock, Share2 } from 'lucide';
 import type { ConversationView, Message, RoomView } from '../../api/client';
 import { AvatarGroup } from '../common/AvatarGroup';
 import { MorphIcon } from '../common/MorphIcon';
-import { useRefDescription, useRefDisplay } from './identityDisplay';
+import { useRefDisplay } from './identityDisplay';
 import { AgentAvatarBox, PersonAvatar } from './MessageRow';
 import { MentionColorProvider, usePersonHue } from './Mentions';
 
@@ -75,12 +75,14 @@ export function SidebarRooms({ rooms, activeConversationId, onOpenRoom }: {
 }
 
 /** Popover nhỏ của thanh phòng: nút mở/đóng, Esc hoặc bấm ra ngoài thì đóng (focus về nút). */
-function BarPopover({ label, trigger, testId, children, buttonClassName = '' }: {
+function BarPopover({ label, trigger, testId, children, buttonClassName = '', align = 'right' }: {
   label: string;
   trigger: React.ReactNode;
   testId?: string;
   children: (close: () => void) => React.ReactNode;
   buttonClassName?: string;
+  /** Mép của bảng thẳng hàng với nút: `left` cho nút nằm sát sidebar (bảng rộng 340px, canh phải sẽ tràn sang sidebar). */
+  align?: 'left' | 'right';
 }) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
@@ -108,7 +110,7 @@ function BarPopover({ label, trigger, testId, children, buttonClassName = '' }: 
       </button>
       {open && (
         <div id={panelId} role="dialog" aria-label={label}
-          className="absolute right-0 top-full z-40 mt-1.5 max-h-[70vh] w-[min(340px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-lg">
+          className={`absolute ${align === 'left' ? 'left-0' : 'right-0'} top-full z-40 mt-1.5 max-h-[70vh] w-[min(340px,calc(100vw-2rem))] overflow-y-auto rounded-xl bg-[var(--card)] p-2 shadow-lg`}>
           {children(() => setOpen(false))}
         </div>
       )}
@@ -141,7 +143,6 @@ export function RoomBar({ room, viewer, running, children }: {
 }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
-  const describe = useRefDescription();
   const agents = [room.lead_agent_id, ...room.agent_ids.filter((id) => id !== room.lead_agent_id)];
   const total = room.members.length + agents.length;
   // Thứ tự cố định: người theo thứ tự thành viên phòng, rồi agent (agent chính đứng đầu); AvatarGroup lo "+N".
@@ -160,12 +161,13 @@ export function RoomBar({ room, viewer, running, children }: {
   return (
     <MentionColorProvider hueOf={hueOf}>
     <div data-testid="room-header" className="flex min-w-0 items-center justify-end gap-2">
-      <BarPopover testId="room-members" label={t('rooms.membersCount', { count: total })} trigger={(
+      <BarPopover testId="room-members" align="left" label={t('rooms.membersCount', { count: total })} trigger={(
         <>
           <span className="hidden sm:flex" aria-hidden="true">
             <AvatarGroup items={pile} max={4} size={AVATAR_PILE_SIZE} />
           </span>
-          <span>{total}</span>
+          {/* Dưới `sm` nhóm ảnh ẩn: giữ số để nút không trống. */}
+          <span className="sm:hidden">{total}</span>
         </>
       )}>
         {() => (
@@ -183,11 +185,6 @@ export function RoomBar({ room, viewer, running, children }: {
                       <span className="truncate font-semibold text-[var(--foreground)]">
                         {member.principal_id === viewer ? t('rooms.you', { name: member.display_name }) : member.display_name}
                       </span>
-                      {(member.position || describe(member.principal_id)) && (
-                        <span className="truncate text-[length:var(--chat-meta)] text-[var(--muted-foreground)]">
-                          {member.position || describe(member.principal_id)}
-                        </span>
-                      )}
                     </span>
                   </li>
                 ))}
@@ -208,11 +205,6 @@ export function RoomBar({ room, viewer, running, children }: {
                         <span className="truncate">{refDisplay(agentId).label}</span>
                         {agentId === room.lead_agent_id && <span className="agent-badge">{t('steer.mentionLead')}</span>}
                       </span>
-                      {describe(agentId) && (
-                        <span className="line-clamp-2 text-[length:var(--chat-meta)] text-[var(--muted-foreground)]">
-                          {describe(agentId)}
-                        </span>
-                      )}
                     </span>
                   </li>
                 ))}
