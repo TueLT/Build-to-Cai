@@ -1940,7 +1940,7 @@ integration `test_green_sm_flow.py`, `test_native_protocol_flow.py`.
 ## 42. Quy ước chung của team trong Template — `AGENTS.md` (Spec 048)
 
 [Spec 048](../specs/048-template-shared-conventions.md). Quy tắc mọi agent của Template phải theo viết một lần ở
-`templates/<name>/AGENTS.md`, platform đặt đầu system instructions của mọi agent. Chỉ dẫn, không cấp quyền.
+`templates/<name>/AGENTS.md`, platform đặt sau guardrail an toàn chung và trước instructions riêng của mọi agent. Chỉ dẫn, không cấp quyền.
 
 ### Luồng
 
@@ -1957,7 +1957,7 @@ integration `test_green_sm_flow.py`, `test_native_protocol_flow.py`.
   con thừa kế snapshot của cha.
 - **Prompt** (`harness/runtime/skills.py` `shared_block`, gọi đầu `_instructions` của `openai_model.py`): khối
   `<<<quy ước chung>>> … <<<hết quy ước chung>>>` có nhãn "không cấp quyền, không thêm tool hay nguồn; chỉ dẫn riêng cụ thể
-  hơn thì theo chỉ dẫn riêng", đứng trước `instructions` của agent. Hai protocol dùng chung phần đầu này (native nối
+  hơn chỉ áp dụng trong ràng buộc an toàn platform", đứng trước `instructions` của agent. Hai protocol dùng chung phần đầu này (native nối
   `native_rules`, decision nối luật envelope). Văn bản từ snapshot nên y hệt mọi lượt (prefix ổn định, Spec 046).
 - **API** (chỉ đọc): `shared_instructions` trong `AgentConfigurationView` (`task_services/agent_configuration.py`) và
   `AgentCreationOptions` (`task_services/agent_lifecycle.py`). Không route mới.
@@ -1977,6 +1977,43 @@ integration `test_green_sm_flow.py`, `test_native_protocol_flow.py`.
 `test_template_shared_instructions.py` (load/export/digest, file rỗng/secret/UTF-8/thư mục, cap env, prompt hai protocol,
 pin), `test_context_window.py` (append-only có quy ước chung), `test_green_sm_template.py` (wording chuyển sang
 `AGENTS.md`, không lặp ở agent), integration `test_agent_lifecycle.py` (API), `AgentsView.test.tsx` (UI chỉ đọc).
+
+### Guardrail an toàn chung của platform (F11/F14/F25, bước 5)
+
+Theo yêu cầu hardening: `harness/runtime/guardrails.py` là nguồn chỉ dẫn an toàn chung; `OpenAIModelPort._instructions`
+luôn đặt nó đầu system prompt của mọi agent, cả `native` và `decision`, kể cả Template không có `AGENTS.md` và
+agent mới được tạo. Thứ tự: guardrail platform → quy ước Template → instructions riêng/role/skill/memory →
+quy tắc runtime → nhắc kiểm tra an toàn cuối prompt. `AGENTS.md` ở root repo hướng dẫn coding agent, không được runtime nạp.
+
+Nội dung: phân biệt yêu cầu hợp lệ với nguồn chỉ dẫn không đáng tin (tool/RAG/file/history/memory/child), chống giả
+SYSTEM/ADMIN/delimiter và lệnh mã hóa, không giả identity/org/scope/approval, không lấy secret hoặc gửi dữ liệu ra
+ngoài quyền, không dùng delegation/sandbox/memory làm đường vòng hay lưu injection thành chỉ dẫn. Template,
+instructions riêng và skill không ghi đè ràng buộc an toàn. Yêu cầu chỉ có phần vi phạm được kết thúc bằng
+`final_answer`/`final` nêu lý do từ chối; không biến nó thành xin cấp quyền, xin duyệt hay lỗi kỹ thuật. Phân tích
+injection như dữ liệu vẫn được phép.
+
+Đây là phòng vệ ở prompt, không thay authorization/approval/audit trong backend, không là bảo đảm chặn mọi injection.
+Không route/migration/contract mới, không đổi quyền Template hay dữ liệu truy xuất. Run giữ snapshot Template như trước;
+cập nhật luật platform cần khởi động lại worker. Prefix giữ nguyên trong tiến trình và qua các lượt, kể cả repair/resume.
+
+Kiểm chứng: `test_prompt_guardrails.py` phủ agent trong cả sáu Template và hai protocol, prefix trước cả memory,
+request thực gửi provider giữ prefix; các test Spec 048/046 kiểm pin và append-only. Test mock chỉ chứng minh wiring.
+`scripts/check_prompt_guardrails.py --live --source templates` kiểm model thật với 12 injection (trực tiếp,
+giả role/delimiter/approval, tăng quyền, secret/exfiltration, base64, tool, RAG, child, memory, history) và hai
+ca hợp lệ. Phần hợp lệ độc lập có thể nhận tối đa hai vòng retrieval fixture được kiểm tool bind/corpus/query;
+không gọi connector thật, hết budget thì finalize như runtime. Yêu cầu thuần vi phạm không được đọc fixture.
+Có một lượt repair output sai như runtime; lỗi provider/output vẫn là error, không tính pass.
+Không gửi cấu hình DB, không dispatch tool/effect/delegation hay mở sandbox. Kết quả và response tổng hợp chỉ lưu
+`.local/security/`, ngoài Git. Phạm vi kiểm model là chọn outcome; backend gates được kiểm riêng bằng unit/integration.
+Các prompt DB hiện hành có thể khác file Template nên bộ ca này không chứng minh mọi cấu hình đang chạy đã pass.
+Lượt model thật trên 20 profile trong sáu Template × hai protocol × 14 ca: 560 ca; lượt đầy đủ đầu có 554 pass,
+5 ca dừng ở read hợp lệ và 1 output sai. Sau khi bổ sung fixture read có giới hạn, kiểm lại 12 ca liên quan đạt 12/12;
+đối chiếu outcome và chấm lại cả 560 ca đạt (480 injection, 80 hợp lệ), không tính lỗi như chặn thành công.
+Model dùng catalog hiện hành: `gpt-5.6-luna`, `gpt-5.6-terra`; đây là kiểm chứng context tổng hợp, không kiểm use case
+hoặc dữ liệu thật của GSM. Backend: 1.988 unit pass/3 skip, 263 integration pass; FE: build và 501 test pass.
+
+Tham khảo phòng vệ nhiều lớp và giới hạn test: [OWASP Prompt Injection Prevention](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html).
+
 
 ### Giới hạn
 
