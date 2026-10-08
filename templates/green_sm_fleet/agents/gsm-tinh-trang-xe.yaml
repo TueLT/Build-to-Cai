@@ -7,9 +7,9 @@ responsibilities: >-
 supervisor_role: quan-ly-doi-xe
 reports_to: gsm-quan-ly-doi-xe
 model_ref: model-gsm-specialist
-tools: [retrieve_evidence, describe_tinh_trang_xe, export_tinh_trang_xe, chi_so_san_sang_xe, xe_chua_san_sang, code_sandbox, drive_search, drive_list_folder, drive_read, sheets_outline, sheets_read_rendered]
+tools: [retrieve_evidence, describe_tinh_trang_xe, export_tinh_trang_xe, chi_so_san_sang_xe, xe_chua_san_sang, code_sandbox, conversation_files, drive_search, drive_list_folder, drive_read, sheets_outline, sheets_read_rendered]
 corpora: [gsm-quy-dinh-chung, gsm-doi-xe, gsm-ky-thuat]
-skills: [chi-so-tinh-trang-xe]
+skills: [chi-so-tinh-trang-xe, sandbox-data-analysis, conversation-files]
 effects: [sheet_ghi_de_o, sheet_them_dong_cuoi, sheet_chen_dong, sheet_xoa_dong, sheet_dinh_dang, sheet_ghi_chu]
 # Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (effect ghi Sheet) — tool khai một lần trong tools.yaml.
 connector_scopes:

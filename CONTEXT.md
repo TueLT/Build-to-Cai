@@ -26,8 +26,10 @@ Thư mục file dùng chung của một run tree bên trong sandbox container (`
 _Avoid_: workspace (trùng nghĩa với Workspace)
 
 **Conversation file**:
-File thuộc một conversation, do người tải lên hoặc agent chủ động lưu lại; các yêu cầu sau trong cùng conversation
-dùng lại được nếu người hỏi đọc được mọi nguồn của nó. Luôn ghi rõ gốc: người (ai) hay agent (agent nào, từ yêu cầu nào).
+File thuộc một conversation, do người tải lên hoặc agent chủ động lưu lại; thành viên của conversation đó dùng lại
+được ở các yêu cầu sau. File agent tạo theo câu trả lời sinh ra nó: câu trả lời còn "chỉ bạn thấy" thì chỉ người yêu
+cầu dùng được, đã chia sẻ với nhóm thì mọi thành viên dùng được. Luôn ghi rõ gốc: người (ai) hay agent (agent nào, từ
+yêu cầu nào).
 _Avoid_: attachment (chỉ là một loại), workspace file, shelf
 
 ### Cộng tác

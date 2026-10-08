@@ -16,6 +16,7 @@ const BUILT_IN: Record<string, ActionKind> = {
   retrieve_evidence: 'document',
   read_metrics: 'data',
   read_file: 'file',
+  conversation_files: 'file',
   memory: 'memory',
   code_sandbox: 'calc',
 };

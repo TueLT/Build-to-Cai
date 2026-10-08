@@ -2902,3 +2902,97 @@ người đã liên kết); FE `CalendarChainNotice.test.tsx`, `ConnectionsView.
 - Không đồng bộ: người được mời thấy lời mời qua email Google, cAI không đọc lịch của họ ngoài khối bận.
 - Login CSRF chặn bằng cookie state; mutation dùng cookie dựa vào `SameSite=Lax` + header `Idempotency-Key`/JSON (chưa có
   CSRF token riêng).
+
+## 53. Backend docker cho `code_sandbox` và file của hội thoại (Spec 031 §1–§2)
+
+Cấu hình ở `harness/runtime/sandbox/config.py`; tài liệu nền: [Spec 031](../specs/031-self-hosted-sandbox-and-browser.md),
+[ADR 013](../decisions/013-self-hosted-sandbox-and-browser.md), thuật ngữ ở [CONTEXT.md](../../CONTEXT.md). Áp quyết
+định review PR 132 của Project Lead (08/10/2026, Q1–Q20). Browser (§4) và `run_metric` (§3) không có.
+
+### Backend `docker` — code chạy như tool call thường
+
+- `CAI_SANDBOX_BACKEND=docker|openai_code_interpreter|off`; không đặt: `docker` ở `CAI_ENV=local`, `off` ở môi trường
+  khác (bản demo đặt tường minh). Backend hosted (Spec 024, §24) giữ nguyên: `sandbox_runtime` trả None khi `exec_mode`
+  để model port không gắn tool hosted `code_interpreter`.
+- Mỗi lời gọi là một `tool_request` `code_sandbox` với `sandbox_query {code}` (`types.SandboxQuery`), dispatch trong
+  `graphs._run_tool` qua port `sandbox_exec` (`SandboxExecPort`). `GRAPH_VERSION` không đổi.
+- `harness/runtime/sandbox/docker_backend.DockerExecBackend` (Docker CLI qua subprocess, không thêm dependency): **một
+  sandbox container cho mỗi run tree** (`cai-sbx-<root_run_id>`, mọi run trong cây dùng chung — Q1, rủi ro ghi ở ADR
+  013), `--network none`, `--read-only` (chỉ `/work` volume và `/tmp` tmpfs `noexec`), `--user` theo uid:gid của worker
+  (root → 10001), trần `--cpus`/`--memory`/`--pids-limit 128`; Docker thường, không gVisor (Q8). Container chết, hoặc
+  label `cai.workspace` lệch thư mục mount hiện tại → xóa và tạo lại. Daemon lỗi/thiếu image → `SandboxUnavailable` →
+  kết quả `status=error` (`unavailable`), run không sập, không chuyển sang OpenAI (Q7).
+- Mỗi lần chạy: code ghi vào `<run files area>/.cai-exec/<call_id>.py`, `docker exec python3`, trần
+  `CAI_SANDBOX_EXEC_TIMEOUT_SECONDS` — quá thời gian → hủy container, `status=timeout`. Output ghép stdout/stderr, cắt ở
+  `CAI_SANDBOX_MAX_OUTPUT_CHARS`. Exit code 125/126/127 kèm dấu hiệu daemon → lỗi hạ tầng.
+- **Run files area** `<CAI_SANDBOX_WORKSPACE_DIR>/<root_run_id>` (mặc định `var/sandbox-workspace`, gitignore; tên biến
+  env và label `cai.workspace` giữ nguyên): file run được phép thấy (luật `source.read` từng nguồn như backend hosted)
+  materialize vào gốc `/work` (idempotent theo digest, tên ASCII, trùng tên thêm hậu tố digest). Harvest sau khi chạy
+  bỏ `.cai-exec` và **mọi file đã thuộc cây run** — digest của mọi `run_files` trong cây (`PgSandboxStore.tree_digests`)
+  và `container_file_id` đã harvest ở bất kỳ run nào trong cây (`known_produced` tính theo cây) — Q14: không run nào lưu
+  lại file đầu vào/file của run khác thành file của mình. File mới thành `run_files` (`origin=sandbox`, trong trần số
+  file/byte của Spec 024).
+- Trace: `SandboxExecRuntime.run` ghi span `sandbox:prepare` (`duration_ms`, `files`, `container_created`, `backend`)
+  bằng `provider_errors.trace_step` (đồng bộ với span cùng tên của backend hosted, `SandboxTurn.prepare_stats`).
+- Audit và bằng chứng như Spec 024: `record_execution` (dòng `sandbox_executions` + audit `sandbox.exec`, cùng
+  transaction) với evidence `sandbox:<call_id>` dựng bằng `execution_result`.
+- Dọn (Q12, không warm pool): request xong (`Worker._after_turn` → `on_request_finished`) → `SandboxCleaner.clean_request`
+  xóa container và run files area của cây ngay (`_DockerCleanerBackend` → `cleanup_containers`, `shutil.rmtree`); run
+  gốc chưa kết thúc thì không làm gì. Job dọn định kỳ của leader (`run_once`, theo `CAI_SANDBOX_FILE_RETENTION_HOURS`)
+  vẫn chạy làm lưới an toàn khi worker chết giữa chừng. Image: `npm run sandbox:build` (`infra/sandbox/Dockerfile`: Python 3.12-slim + pandas/numpy/openpyxl/matplotlib + python-docx/python-pptx, user 10001).
+
+### File của hội thoại và built-in `conversation_files`
+
+- Lưu trong bảng `conversation_files` của Spec 026 (§26), migration 0057 thêm `origin` (`user`|`agent`), `agent_id`,
+  `source_run_id`, `sources` (JSONB) và kind `file` (file agent lưu không thuộc loại tải lên được). File agent lưu:
+  `uploader_ref` = requester của run (xóa được như file mình tải lên), audit `file.agent_saved` (không nội dung).
+  `persistence.sandbox.PgRunConversationFiles` là phía agent: liệt kê file của hội thoại chứa run (hội thoại của run gốc,
+  kèm tên người tải lên), **lấy** file vào run (`pull`: dòng `run_files` `origin = attachment`, nguồn `file:<file_id>` —
+  `persistence.conversation_files._offered` tính dòng này là file "được đưa cho run", nên luật `file:` của run, sandbox,
+  `attachments` trong context và `input_refs` cho run con dùng chung đường cũ), **lưu** file agent (`save`: trần byte
+  `CAI_SANDBOX_MAX_FILE_BYTES`, số file một run lưu ≤ `CAI_SANDBOX_MAX_FILES_PER_RUN`, `inspect_upload` cho loại tải lên
+  được, còn lại kind `file`).
+- Quyền (Q20, thay luật "đọc được mọi nguồn" của Q17): `PlatformServices._authorize_file_source` (mọi file hội thoại)
+  kiểm **membership** — `_is_conversation_member`: hội thoại riêng → người tạo, phòng → người đang giữ role của phòng
+  (trước đây chỉ người tạo nên run trong phòng không dùng được file tải lên) — rồi với file `origin = agent`
+  `_agent_file_visible`: câu trả lời cuối của run gốc của `source_run_id` (`msg:<root>:final`) có `visibility = room` (đã
+  chia sẻ với nhóm, hoặc tin thường) → mọi thành viên; còn `private`/chưa có → chỉ requester của run đó; deny
+  `answer_not_shared`. Sau đó `conversation.read` trên `_conversation_owner` (có audit), và với run: file phải được đưa
+  cho cây run như cũ. Một điểm kiểm cho mọi đường: tool, context, sandbox, history, API (`FileServices.list_files` ẩn file
+  không dùng được, `content` trả 403). File hội thoại khác không bao giờ được phục vụ (đối chiếu hội thoại của run).
+  `sources` lúc lưu (`citable_source_ids(state)` ∪ `PgRunConversationFiles.run_sources` ∪ nguồn của file được `keep`;
+  `file:` của file agent khác trải phẳng; bỏ nút `report:`) chỉ ghi gốc, không còn là cổng quyền.
+- Tool (`harness/runtime/conversation_files.ConversationFilesTool`, thay `workspace_files` của bản đầu PR — Q6/Q18):
+  `ConversationFilesQuery` (`op: list|read|write|keep`, `name`/`file_id`/`content`/`offset`/`limit`; validator chặn `/`,
+  `\`, `..`). Mỗi lệnh trước hết cần `source.read` trên `conversation_files` (grant sinh từ binding,
+  `template/policy.agent_tool_resources`); không có → `denied`.
+  - `list`: file của hội thoại (mới nhất trước, tối đa 30, gốc + "không khả dụng") và file của yêu cầu (`file_lines`).
+    Kết quả không có evidence (danh sách không phải nguồn).
+  - `read`: `rf_…`/tên → file của yêu cầu, evidence trỏ nguồn tạo ra file (provider theo nguồn: `file`/`sandbox`/`mcp`,
+    không thêm provider mới); `cf_…`/tên → file hội thoại: không đọc được → lỗi `not_allowed`, không lấy vào run; đọc
+    được → `pull` rồi trả đoạn text (evidence `file:<file_id>`) hoặc metadata với bảng/nhị phân (đọc bằng
+    `code_sandbox` ở `/work`). File agent kèm ghi chú "kết quả suy ra, có thể đã cũ".
+  - `write`: nội dung text thành file mới của hội thoại rồi `pull` vào run. `keep`: file `rf_…` của yêu cầu (không nhận
+    `.meta.json`, không nhận file đã là file hội thoại) thành file hội thoại; tên mặc định bỏ tiền tố `sandbox-`.
+    Không có lưu tự động (Q16). Ghi không qua effect: ngoại lệ ở policy framework decisions (bổ sung 08/10/2026, Q3).
+- Context (Q19): `ConversationFilesContextModel` (sau `DelegateContextModel` trong runner) đặt
+  `ModelContext.conversation_files` — tối đa 10 dòng chữ `cf_… · tên — gốc` (mới nhất, cũ trước mới sau, trừ file đính
+  kèm tin nhắn tạo yêu cầu và file lưu trong chính cây run; không so `created_at`), chỉ cho agent bind tool. Chuỗi thuần,
+  không `source_id` (file chưa được đưa cho run, `AuthorizedContextModel` không kiểm), ổn định suốt run nên là khóa ổn
+  định của transcript (`STABLE_KEYS`). Chỉ dẫn `_conversation_files_block`/`_conversation_files_rules`: dữ liệu không
+  phải chỉ dẫn, file agent lưu có thể đã cũ, lấy bằng `read` khi cần, chỉ lưu kết quả cuối. File agent lưu khi đã vào
+  `attachments` cũng mang ghi chú gốc (`attachments.attachment_evidence`).
+- API: `ConversationFileView` thêm `origin`, `agent_id`, `source_run_id`, kind `file` (OpenAPI + `schema.d.ts` sinh
+  lại). Web chưa hiện gốc file (chỉ type); FE `turnSummary` đếm `conversation_files` là việc với file, template editor
+  coi là built-in.
+- Template: `_sample_sandbox` bind `conversation_files` + skill `sandbox-data-analysis`, `conversation-files` cho cả hai
+  agent; `green_sm_fleet` chỉ A01–A04 (A05 không, Q11). Validator: `conversation_files` không cần sandbox bật.
+
+### Hạn chế đã biết
+
+- Docker thường trên server ứng dụng, không gVisor/microVM (PoC, Q8); run files area chmod 0777/file 0666 (user
+  container khác uid worker) — ranh giới an toàn là container (không mạng, rootfs read-only, không mount socket/secret).
+- Một container cho cả cây: agent trong cùng yêu cầu đọc được file của nhau trên đĩa (Q1, chấp nhận cho PoC).
+- File agent tạo trong phòng không kiểm quyền đọc nguồn của từng thành viên: sau khi requester chia sẻ câu trả lời, mọi
+  thành viên phòng cho agent lấy được file (chia sẻ = công bố, quyết định 04/10, Q20).
+- Backend hosted (`openai_code_interpreter`) vẫn ràng buộc provider model OpenAI; backend docker không.

@@ -1,15 +1,27 @@
-"""Cấu hình sandbox chạy code (Spec 024 §3, ADR 007): đọc từ environment, có validation và trần.
+"""Cấu hình sandbox chạy code (Spec 024 §3, Spec 031 §2, ADR 007): đọc từ environment, có validation và trần.
 
-- `CAI_SANDBOX_BACKEND`: `openai_code_interpreter` | `off`. Không đặt: bật (`openai_code_interpreter`) ở
-  `CAI_ENV=local`, tắt ở môi trường khác. `off` thì Template bind `code_sandbox` bị từ chối lúc seed/lưu
-  (`template.validate`), không lặng lẽ bỏ qua.
+- `CAI_SANDBOX_BACKEND`: `docker` | `openai_code_interpreter` | `off`. Không đặt: `docker` ở `CAI_ENV=local` (Spec 031
+  §2; Project Lead 08/10/2026 Q2 — docker là mặc định, hướng rời OpenAI Code Interpreter), `off` ở môi trường khác (bật
+  tường minh, ví dụ `CAI_SANDBOX_BACKEND=docker` cho bản demo). `openai_code_interpreter` vẫn chọn được. `off` thì
+  Template bind `code_sandbox` bị từ chối lúc seed/lưu (`template.validate`), không lặng lẽ bỏ qua. Docker không dùng
+  được/thiếu image → lỗi có cấu trúc cho run, không tự chuyển sang OpenAI (Q7).
 - `CAI_SANDBOX_MAX_FILE_BYTES`: trần byte của một file của run (kết quả tool `result: file`, file sandbox sinh ra).
 - `CAI_SANDBOX_MAX_FILES_PER_RUN`: số file tối đa **một run** (một agent trong cây) được tạo (R-03, 04/10/2026; trước đó
   tính cho cả cây). Cả cây run (một request) còn chặn ở `MAX_FILES_PER_TREE`, trần cứng của platform không đổi bằng env.
 - `CAI_SANDBOX_FILE_RETENTION_HOURS`: giữ file đã upload lên provider bao nhiêu giờ sau khi cây run kết thúc
   (0 = xóa ngay ở lượt dọn kế tiếp của worker).
 
-Giá trị sai thì API/worker/seed dừng với lỗi rõ ràng (không echo giá trị environment).
+Backend `docker` (Spec 031 §2) — code chạy trong container trên cùng server, không cần VM riêng:
+
+- `CAI_SANDBOX_WORKSPACE_DIR`: gốc của run files area theo cây run (`<gốc>/<root_run_id>`, mount vào `/work`; tên
+  biến giữ nguyên); thiếu thì dùng `var/sandbox-workspace` dưới thư mục làm việc (gitignore). Thư mục là cache dựng lại
+  được từ `run_files` (PostgreSQL) nên xóa khi run gốc kết thúc là an toàn (Q12); lần chạy sau materialize lại.
+- `CAI_SANDBOX_IMAGE`: image sandbox (`cai-sandbox-python`, build bằng `npm run sandbox:build`).
+- `CAI_SANDBOX_CPU` / `CAI_SANDBOX_MEMORY_MB` / `CAI_SANDBOX_EXEC_TIMEOUT_SECONDS` / `CAI_SANDBOX_MAX_OUTPUT_CHARS`:
+  trần cứng mỗi container/lần chạy. Container không mạng (`--network none`), rootfs read-only, chỉ `/work` ghi được.
+
+Giá trị sai thì API/worker/seed dừng với lỗi rõ ràng (không echo giá trị environment). Daemon Docker được kiểm khi dùng
+lần đầu (lỗi có cấu trúc cho run), không chặn khởi động worker không dùng sandbox.
 """
 
 import os
@@ -21,10 +33,17 @@ BACKEND_ENV = "CAI_SANDBOX_BACKEND"
 MAX_FILE_BYTES_ENV = "CAI_SANDBOX_MAX_FILE_BYTES"
 MAX_FILES_ENV = "CAI_SANDBOX_MAX_FILES_PER_RUN"
 RETENTION_ENV = "CAI_SANDBOX_FILE_RETENTION_HOURS"
+WORKSPACE_DIR_ENV = "CAI_SANDBOX_WORKSPACE_DIR"
+IMAGE_ENV = "CAI_SANDBOX_IMAGE"
+CPU_ENV = "CAI_SANDBOX_CPU"
+MEMORY_MB_ENV = "CAI_SANDBOX_MEMORY_MB"
+EXEC_TIMEOUT_ENV = "CAI_SANDBOX_EXEC_TIMEOUT_SECONDS"
+MAX_OUTPUT_ENV = "CAI_SANDBOX_MAX_OUTPUT_CHARS"
 
 OPENAI_CODE_INTERPRETER = "openai_code_interpreter"
+DOCKER = "docker"
 OFF = "off"
-BACKENDS = (OPENAI_CODE_INTERPRETER, OFF)
+BACKENDS = (OPENAI_CODE_INTERPRETER, DOCKER, OFF)
 
 # Đề xuất khởi điểm, chưa chốt (xem .env.example). Trần cứng của platform: Template/env không vượt được.
 DEFAULT_MAX_FILE_BYTES = 5_000_000
@@ -37,6 +56,22 @@ DEFAULT_RETENTION_HOURS = 0
 # File trên provider có hạn cứng 30 ngày (lưới an toàn khi job dọn lỗi), nên giữ lâu hơn không có nghĩa.
 MAX_RETENTION_HOURS = 720
 
+# Backend docker (Spec 031 §2): run files area mặc định dưới thư mục làm việc; trần tài nguyên mỗi container/lần chạy.
+DEFAULT_WORKSPACE_DIR = "var/sandbox-workspace"
+DEFAULT_IMAGE = "cai-sandbox-python:latest"
+DEFAULT_CPU = 1.0
+CPU_CEILING = 8.0
+DEFAULT_MEMORY_MB = 1024
+MEMORY_MB_CEILING = 32768
+DEFAULT_EXEC_TIMEOUT_SECONDS = 120
+EXEC_TIMEOUT_CEILING = 600
+DEFAULT_MAX_OUTPUT_CHARS = 20_000
+MAX_OUTPUT_CHARS_CEILING = 200_000
+# Kích thước tmpfs `/tmp` trong container (byte): rootfs read-only, code chỉ ghi được /work và /tmp này.
+TMPFS_TMP_BYTES = 64 * 1024 * 1024
+# Trần số process trong container: chặn fork bomb.
+PIDS_LIMIT = 128
+
 
 @dataclass(frozen=True)
 class SandboxSettings:
@@ -44,16 +79,28 @@ class SandboxSettings:
     max_file_bytes: int
     max_files_per_run: int
     retention_hours: int
+    workspace_dir: str = ""
+    image: str = DEFAULT_IMAGE
+    cpu: float = DEFAULT_CPU
+    memory_mb: int = DEFAULT_MEMORY_MB
+    exec_timeout_seconds: int = DEFAULT_EXEC_TIMEOUT_SECONDS
+    max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS
 
     @property
     def enabled(self) -> bool:
         return self.backend != OFF
 
+    @property
+    def exec_mode(self) -> bool:
+        """Backend `docker`: code chạy như tool call thường trên hạ tầng platform (Spec 031 §2)."""
+        return self.backend == DOCKER
+
 
 def sandbox_backend() -> str:
     raw = os.environ.get(BACKEND_ENV, "").strip()
     if not raw:
-        return OPENAI_CODE_INTERPRETER if deployment_environment() == "local" else OFF
+        # Spec 031 §2 (Q2): local mặc định docker (sandbox tự host); môi trường khác tắt trừ khi cấu hình tường minh.
+        return DOCKER if deployment_environment() == "local" else OFF
     if raw not in BACKENDS:
         raise ConfigurationError(f"{BACKEND_ENV} phải là một trong: {', '.join(BACKENDS)}")
     return raw
@@ -61,6 +108,13 @@ def sandbox_backend() -> str:
 
 def _bounded(name: str, default: int, ceiling: int) -> int:
     value = positive_number(name, integer=True, default=str(default))
+    if value > ceiling:
+        raise ConfigurationError(f"{name} không được vượt {ceiling}")
+    return value
+
+
+def _bounded_float(name: str, default: float, ceiling: float) -> float:
+    value = positive_number(name, default=str(default))
     if value > ceiling:
         raise ConfigurationError(f"{name} không được vượt {ceiling}")
     return value
@@ -77,10 +131,35 @@ def retention_hours() -> int:
     return value
 
 
+def _workspace_dir() -> str:
+    raw = os.environ.get(WORKSPACE_DIR_ENV, "").strip()
+    if not raw:
+        return DEFAULT_WORKSPACE_DIR
+    if "\x00" in raw:
+        raise ConfigurationError(f"{WORKSPACE_DIR_ENV} không hợp lệ")
+    return raw
+
+
+def _image() -> str:
+    raw = os.environ.get(IMAGE_ENV, "").strip()
+    if not raw:
+        return DEFAULT_IMAGE
+    allowed = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:/-")
+    if not set(raw) <= allowed or raw.startswith(("-", "/")):
+        raise ConfigurationError(f"{IMAGE_ENV} không hợp lệ")
+    return raw
+
+
 def sandbox_settings() -> SandboxSettings:
     return SandboxSettings(
         backend=sandbox_backend(),
         max_file_bytes=_bounded(MAX_FILE_BYTES_ENV, DEFAULT_MAX_FILE_BYTES, MAX_FILE_BYTES_CEILING),
         max_files_per_run=_bounded(MAX_FILES_ENV, DEFAULT_MAX_FILES, MAX_FILES_CEILING),
         retention_hours=retention_hours(),
+        workspace_dir=_workspace_dir(),
+        image=_image(),
+        cpu=_bounded_float(CPU_ENV, DEFAULT_CPU, CPU_CEILING),
+        memory_mb=_bounded(MEMORY_MB_ENV, DEFAULT_MEMORY_MB, MEMORY_MB_CEILING),
+        exec_timeout_seconds=_bounded(EXEC_TIMEOUT_ENV, DEFAULT_EXEC_TIMEOUT_SECONDS, EXEC_TIMEOUT_CEILING),
+        max_output_chars=_bounded(MAX_OUTPUT_ENV, DEFAULT_MAX_OUTPUT_CHARS, MAX_OUTPUT_CHARS_CEILING),
     )

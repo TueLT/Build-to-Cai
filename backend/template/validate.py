@@ -196,7 +196,8 @@ def _connector_issues(file: str, loc: tuple, connector: str, params: dict, usage
 
 
 SANDBOX_TOOL = "code_sandbox"
-# Provider model có sandbox chạy code (Spec 024: OpenAI Code Interpreter).
+# Provider model có sandbox chạy code (Spec 024: OpenAI Code Interpreter). Backend docker (Spec 031 §2) chạy trên
+# hạ tầng platform nên không ràng buộc provider model.
 SANDBOX_MODEL_PROVIDERS = frozenset({"openai"})
 
 
@@ -620,21 +621,26 @@ def destructive_hint(annotations: dict) -> bool:
 
 def _sandbox_issues(file: str, path: str, agent, model_providers: dict[str, str] | None,
                     sandbox_on: bool | None) -> list[Issue]:
-    """`code_sandbox` (Spec 024 §1, acceptance 1, 6): chỉ agent model OpenAI; deployment đang tắt sandbox thì từ chối
-    (không lặng lẽ bỏ tool)."""
+    """`code_sandbox` (Spec 024 §1, Spec 031 §2, acceptance 1, 6): backend hosted chỉ cho agent model OpenAI; backend
+    docker chạy trên hạ tầng platform nên không ràng buộc provider. Deployment tắt sandbox thì từ chối (không lặng lẽ
+    bỏ tool)."""
+    from harness.runtime.sandbox.config import DOCKER, sandbox_backend
+
     issues = []
+    try:
+        backend = sandbox_backend()
+    except ConfigurationError as exc:
+        return [Issue(file, path, f"{SANDBOX_TOOL}: {exc}")]
     provider = (model_providers or {}).get(agent.model_ref)
-    if model_providers is not None and provider is not None and provider not in SANDBOX_MODEL_PROVIDERS:
-        issues.append(Issue(file, path, f"{SANDBOX_TOOL} chỉ bind được cho agent dùng model provider openai "
-                                        f"(model_ref '{agent.model_ref}' là {provider})"))
+    if model_providers is not None and backend != DOCKER and provider is not None \
+            and provider not in SANDBOX_MODEL_PROVIDERS:
+        issues.append(Issue(file, path, f"{SANDBOX_TOOL} backend hosted chỉ bind được cho agent dùng model provider "
+                                        f"openai (model_ref '{agent.model_ref}' là {provider})"))
     if sandbox_on is None:
-        try:
-            sandbox_on = sandbox_enabled()
-        except ConfigurationError as exc:
-            return [*issues, Issue(file, path, f"{SANDBOX_TOOL}: {exc}")]
+        sandbox_on = backend != "off"
     if not sandbox_on:
         issues.append(Issue(file, path, f"{SANDBOX_TOOL} cần sandbox được bật ở deployment "
-                                        "(CAI_SANDBOX_BACKEND=openai_code_interpreter); hiện là off"))
+                                        "(CAI_SANDBOX_BACKEND=openai_code_interpreter|docker); hiện là off"))
     return issues
 
 

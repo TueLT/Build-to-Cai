@@ -1134,12 +1134,17 @@ run_steps = Table(
 
 # --- File tải lên hội thoại (Spec 026, migration 0026) ---
 
-CONVERSATION_FILE_KINDS = ("table", "text", "image")
+# `file` (migration 0057): file agent lưu không thuộc loại tải lên được (ví dụ `.docx` do code sinh ra).
+CONVERSATION_FILE_KINDS = ("table", "text", "image", "file")
+# Migration 0057 (Spec 031 §1): `user` = người tải lên (Spec 026); `agent` = agent chủ động lưu (`conversation_files`).
+CONVERSATION_FILE_ORIGINS = ("user", "agent")
 
-# File người dùng tải lên một hội thoại: thuộc hội thoại (dùng lại được trong chính hội thoại đó, không sang hội thoại
-# khác), giữ lâu dài; xóa mềm (`deleted_at`, `deleted_by`). `content` là nội dung khi lưu trong PostgreSQL
-# (`persistence.conversation_files.PgFileContentStore`); kho khác (object storage) sau này để NULL. `table_meta`: số
-# dòng/cột, tên cột, sheet và vài dòng đầu của bảng (CSV, XLSX).
+# File của một hội thoại: người dùng tải lên hoặc agent chủ động lưu. Thuộc hội thoại (dùng lại được trong chính hội
+# thoại đó, không sang hội thoại khác), giữ lâu dài; xóa mềm (`deleted_at`, `deleted_by`). `content` là nội dung khi lưu
+# trong PostgreSQL (`persistence.conversation_files.PgFileContentStore`); kho khác (object storage) sau này để NULL.
+# `table_meta`: số dòng/cột, tên cột, sheet và vài dòng đầu của bảng (CSV, XLSX). File agent (`origin = agent`): người
+# tải lên (`uploader_ref`) là requester của run đã lưu; `agent_id`, `source_run_id`, `sources` (nguồn run đã dùng) ghi
+# gốc. Ai dùng được: membership hội thoại; file agent còn theo câu trả lời của `source_run_id` đã chia sẻ chưa (Q20).
 conversation_files = Table(
     "conversation_files", metadata,
     Column("file_id", Text, primary_key=True),
@@ -1157,8 +1162,13 @@ conversation_files = Table(
     Column("deleted_at", TIMESTAMP(timezone=True)),
     Column("deleted_by", Text),
     _created_seq(),
+    Column("origin", Text, nullable=False, server_default=text("'user'")),
+    Column("agent_id", Text),
+    Column("source_run_id", Text),
+    Column("sources", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
     UniqueConstraint("org_id", "file_id"),
     CheckConstraint(_in("kind", CONVERSATION_FILE_KINDS), name="kind"),
+    CheckConstraint(_in("origin", CONVERSATION_FILE_ORIGINS), name="origin"),
     CheckConstraint("size_bytes >= 0", name="size_non_negative"),
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
     Index("ix_conversation_files_org_id_conversation_id_created_seq", "org_id", "conversation_id", "created_seq"),

@@ -65,7 +65,10 @@ from harness.runtime.planning import PlanPolicy
 from harness.runtime.provider_errors import TransientPolicy, model_client
 from harness.runtime.rate_limit import RateLimiter
 from harness.runtime.sandbox.config import SandboxSettings, sandbox_settings
+from harness.runtime.sandbox.docker_backend import DockerExecBackend
+from harness.runtime.sandbox.exec_runtime import SandboxExecRuntime
 from harness.runtime.sandbox.openai_backend import OpenAICodeInterpreterBackend
+from harness.runtime.conversation_files import ConversationFilesContextModel, ConversationFilesTool
 from harness.runtime.sandbox.runtime import SandboxRuntime
 from harness.runtime.scripted_model import ScriptError, ScriptedModelPort, load_model_script
 from harness.runtime.source_handles import SourceHandleModel
@@ -102,7 +105,7 @@ from persistence.model_settings import EnvDefaults, current_model_settings
 from persistence.model_rate_limits import PgModelRateLimiter
 from persistence.outbox import OutboxDispatcher
 from persistence.run_activity import PgRunActivity
-from persistence.sandbox import PgSandboxStore, SandboxCleaner, run_artifacts
+from persistence.sandbox import PgRunConversationFiles, PgSandboxStore, SandboxCleaner, run_artifacts
 from persistence.source_handles import PgSourceHandleStore
 from persistence.tool_memos import PgToolMemos, purge_finished_memos
 from persistence.tasks import PgInvestigationTaskSink
@@ -573,11 +576,12 @@ def sandbox_store(engine, config: SandboxSettings) -> PgSandboxStore:
 
 
 def sandbox_runtime(engine, guard, client, config: SandboxSettings, store: PgSandboxStore) -> SandboxRuntime | None:
-    """Sandbox của model OpenAI (Spec 024); None khi tắt (`off`) hoặc model scripted (không có client OpenAI).
+    """Sandbox hosted của model OpenAI (Spec 024); None khi tắt (`off`), backend docker (Spec 031 — code chạy như tool
+    call, không gắn tool hosted vào request) hoặc model scripted (không có client OpenAI).
 
     File vào container phải còn `source.read` hiện hành trên nguồn tạo ra file (requester ∩ agent ∩ task, có audit).
     """
-    if not config.enabled or client is None:
+    if not config.enabled or config.exec_mode or client is None:
         return None
 
     def permits(scope_ref: str, source_id: str) -> bool:
@@ -587,9 +591,49 @@ def sandbox_runtime(engine, guard, client, config: SandboxSettings, store: PgSan
                           max_file_bytes=config.max_file_bytes)
 
 
+def sandbox_exec_runtime(guard, config: SandboxSettings, store: PgSandboxStore,
+                         trace=None) -> SandboxExecRuntime | None:
+    """`code_sandbox` backend docker (Spec 031 §2): code chạy trong container trên cùng server như tool call thường.
+
+    File vào run files area phải còn `source.read` hiện hành (cùng luật với backend hosted); daemon Docker được kiểm khi
+    dùng lần đầu — lỗi là kết quả có cấu trúc cho run, không làm sập worker. `trace`: span `sandbox:prepare` (Q12).
+    """
+    if not config.exec_mode:
+        return None
+
+    def permits(scope_ref: str, source_id: str) -> bool:
+        return guard.permits(scope_ref, "source.read", "source", source_id)
+
+    backend = DockerExecBackend(image=config.image, workspace_root=config.workspace_dir, cpu=config.cpu,
+                                memory_mb=config.memory_mb, exec_timeout_seconds=config.exec_timeout_seconds,
+                                max_output_chars=config.max_output_chars)
+    return SandboxExecRuntime(backend, store, permits=permits, max_file_bytes=config.max_file_bytes, trace=trace)
+
+
+class _DockerCleanerBackend:
+    """Vỏ `cleanup(container_ids, remote_file_ids)` cho `SandboxCleaner` khi backend docker: container_id là tên
+    container `cai-sbx-<root_run_id>`; xóa container kèm run files area của cây (file vẫn nằm trong `run_files`)."""
+
+    name = "docker"
+
+    def __init__(self, backend: DockerExecBackend) -> None:
+        self._backend = backend
+
+    def cleanup(self, *, container_ids, remote_file_ids):
+        return self._backend.cleanup_containers(container_ids)
+
+
 def sandbox_cleaner(engine, config: SandboxSettings, client) -> SandboxCleaner | None:
-    """Job dọn container/file trên provider (Spec 024 §3); None khi sandbox tắt hoặc không có client OpenAI."""
-    if not config.enabled or client is None:
+    """Job dọn container/file (Spec 024 §3, Spec 031 §1); None khi sandbox tắt, backend docker thiếu daemon-info (docker
+    không cần client OpenAI) hoặc không có client OpenAI cho backend hosted."""
+    if not config.enabled:
+        return None
+    if config.exec_mode:
+        backend = DockerExecBackend(image=config.image, workspace_root=config.workspace_dir, cpu=config.cpu,
+                                    memory_mb=config.memory_mb, exec_timeout_seconds=config.exec_timeout_seconds,
+                                    max_output_chars=config.max_output_chars)
+        return SandboxCleaner(engine, _DockerCleanerBackend(backend), retention_hours=config.retention_hours)
+    if client is None:
         return None
     return SandboxCleaner(engine, OpenAICodeInterpreterBackend(client), retention_hours=config.retention_hours)
 
@@ -608,6 +652,39 @@ def file_reader(guard, attachments: PgRunAttachments) -> FileReader:
         return guard.permits(scope_ref, "source.read", "source", source_id)
 
     return FileReader(attachments, permits=permits, max_chars=McpSettings.from_env().max_output_chars)
+
+
+def conversation_files_port(engine, services, guard, store: PgSandboxStore,
+                            config: SandboxSettings) -> ConversationFilesTool:
+    """Built-in `conversation_files` (Spec 031 §1; Project Lead 08/10/2026 Q9, Q16–Q19): file của hội thoại và file của
+    yêu cầu. File của yêu cầu theo luật `source.read` từng nguồn như sandbox; file hội thoại dùng được khi requester ∩
+    agent ∩ task đọc được hội thoại theo membership + câu trả lời đã chia sẻ (Q20,
+    `PlatformServices.authorize_history_source`, có audit). Trần
+    ký tự mỗi lượt như output tool (`CAI_MCP_MAX_OUTPUT_CHARS`); trần byte/số file lưu theo `CAI_SANDBOX_*`.
+    """
+
+    def permits(scope_ref: str, source_id: str) -> bool:
+        return guard.permits(scope_ref, "source.read", "source", source_id)
+
+    def readable(scope_ref: str, file_id: str, conversation_id: str) -> bool:
+        with engine.connect() as conn:
+            row = conn.execute(select(runs.c.org_id, runs.c.run_id).where(
+                runs.c.execution_scope_ref == scope_ref)).first()
+        if row is None:
+            return False
+        context = services.resolver.resolve_run_context(row.org_id, row.run_id)
+        if context is None:
+            return False
+        try:
+            services.authorize_history_source(context, f"file:{file_id}", conversation_id=conversation_id)
+        except Denied:
+            return False
+        return True
+
+    files = PgRunConversationFiles(engine, max_file_bytes=config.max_file_bytes,
+                                   max_saved_per_run=config.max_files_per_run)
+    return ConversationFilesTool(store, files, permits=permits, readable=readable,
+                                 max_chars=McpSettings.from_env().max_output_chars)
 
 
 def tool_effect_caller(engine, guard):
@@ -699,6 +776,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     sandbox_config = settings.sandbox or sandbox_settings()
     run_files = sandbox_store(engine, sandbox_config)
     sandbox = sandbox_runtime(engine, guard, provider_client, sandbox_config, run_files)
+    # Spec 031 §2: backend docker — `code_sandbox` chạy như tool call thường; backend hosted thì None.
+    sandbox_exec_port = sandbox_exec_runtime(guard, sandbox_config, run_files, trace=tracer.record_step)
+    conversation_files_tool = conversation_files_port(engine, services, guard, run_files, sandbox_config)
     effect_catalog = PgEffectCatalog(engine, tool_permits=tool_effect_permits(engine, guard))
     approvals = PgApprovalStore(engine)
     previewer = tool_effect_previewer(engine, guard)
@@ -787,6 +867,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 max_output_tokens=snapshot.max_output_tokens, request_timeout_seconds=snapshot.model_timeout_seconds,
                 transient=transient, rate_limiter=rate_limiter, trace=tracer.record_step,
                 **({"sandbox": sandbox} if sandbox is not None else {}),
+                **({"sandbox_exec": True} if sandbox_exec_port is not None else {}),
                 **({"reasoning_summary": reasoning_mode} if reasoning_mode != "off" else {}),
                 attachment_content=attachments.content, **({"protocol": protocol} if protocol != "decision" else {}))
         # Spec 050: handle nguồn của hội thoại gán theo lô ngay trước port (context đã đủ, đã qua kiểm quyền).
@@ -803,7 +884,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         # Spec 058 §8: built-in template_change gửi yêu cầu sửa Template thay requester (cùng đường với màn hình).
         template_changes = TemplateChangeToolPort(services)
         model = ToolContextModel(model, tools.tool_options)
-        model = AttachmentContextModel(model, attachments, registry, sandbox_enabled=sandbox is not None,
+        model = AttachmentContextModel(model, attachments, registry,
+                                       sandbox_enabled=sandbox is not None or sandbox_exec_port is not None,
                                        preview_rows=preview_rows)
         # Agent bị tắt (Spec 014): theo snapshot đã pin hoặc đang tắt ở Template hiện hành → ẩn khỏi danh
         # sách delegate và không nhận assignment mới (fail closed); run đang chạy của chính agent vẫn xong.
@@ -811,6 +893,10 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             disabled = (frozenset(a.agent_id for a in registry.agents().values() if a.disabled)
                         | disabled_agent_ids(conn, snapshot.template.org_id))
         model = DelegateContextModel(model, registry, delegate_permits, disabled=disabled)
+        # Spec 031 §1 (Q19): file hội thoại từ yêu cầu trước (tên + gốc) cho agent bind `conversation_files`.
+        files_tool = conversation_files_tool.with_agent_names(
+            {agent_id: config.display_name for agent_id, config in registry.agents().items()})
+        model = ConversationFilesContextModel(model, files_tool, registry)
         # F16: chỉ mục memory của agent nạp một lần đầu run; agent không bind `memory` hoặc kho rỗng → không có khối.
         memory_agents = frozenset(agent.agent_id for agent in registry.agents().values()
                                   if "memory" in effective_tools(agent))
@@ -855,6 +941,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 memory=traced(memory_port) if "memory" in bound else None,
                 meeting=traced(meeting) if "find_meeting_time" in bound else None,
                 template_change=traced(template_changes) if "template_change" in bound else None,
+                sandbox_exec=traced(sandbox_exec_port) if sandbox_exec_port is not None and "code_sandbox" in bound
+                else None,
+                conversation_files=traced(files_tool) if "conversation_files" in bound else None,
                 pause=pause_gate, provider_backoff=provider_backoff, agent_names=agent_names, steering=steering,
                 member_questions=member_questions, access_question=explain_access, source_catalog=catalog),
                 metadata=trace_metadata)
@@ -946,10 +1035,14 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             raise MissingRunConfiguration(f"Run {run_id} thiếu agent trong snapshot")
         return coordinators[agent_id]
 
+    # Q12 (08/10/2026): backend docker xóa container + run files area của cây ngay khi request xong; job dọn định kỳ
+    # của leader vẫn là lưới an toàn khi worker chết giữa chừng.
+    tree_cleaner = sandbox_cleaner(engine, sandbox_config, None) if sandbox_config.exec_mode else None
     return Worker(engine, services=services, policies=policies,
         coordinator_for_agent=coordinator_for_agent, coordinator_for_run=coordinator_for_run,
         org_id=settings.org_id, lease_seconds=settings.lease_seconds, max_attempts=settings.max_attempts,
-        retry_backoff_seconds=settings.retry_backoff_seconds, compaction=compaction)
+        retry_backoff_seconds=settings.retry_backoff_seconds, compaction=compaction,
+        on_request_finished=tree_cleaner.clean_request if tree_cleaner is not None else None)
 
 
 def run_stage(name: str, step: Callable[[], Any], default: Any = None) -> Any:
@@ -980,8 +1073,12 @@ def main() -> None:
     dispatcher = OutboxDispatcher(engine)
     routines = RoutineServices(PlatformServices(engine, policies=policy_repository(engine)))
     cleaner = None
-    if settings.model_provider == "openai" and settings.sandbox is not None and settings.sandbox.enabled:
-        cleaner = sandbox_cleaner(engine, settings.sandbox, OpenAI(api_key=_required("OPENAI_API_KEY")))
+    sandbox_cfg = settings.sandbox
+    if sandbox_cfg is not None and sandbox_cfg.enabled and sandbox_cfg.exec_mode:
+        # Backend docker (Spec 031): không cần client OpenAI, chỉ dọn container + run files area trên máy.
+        cleaner = sandbox_cleaner(engine, sandbox_cfg, None)
+    elif settings.model_provider == "openai" and sandbox_cfg is not None and sandbox_cfg.enabled:
+        cleaner = sandbox_cleaner(engine, sandbox_cfg, OpenAI(api_key=_required("OPENAI_API_KEY")))
     last_cleanup = 0.0
     last_memo_purge = 0.0
     leader = WorkerLeader(engine)

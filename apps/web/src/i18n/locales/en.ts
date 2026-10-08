@@ -1929,6 +1929,8 @@ export const en: Translations = {
     loadFailed: 'Could not load the file list.',
     empty: 'This conversation has no files yet.',
     shape: '{{rows}} rows × {{columns}} columns',
+    originUser: 'Uploaded by {{person}} · {{time}}',
+    originAgent: 'Created by {{agent}} · {{time}}',
     attachAgain: 'Attach',
     attached: 'Selected',
     reattach: 'Attach {{name}} again',

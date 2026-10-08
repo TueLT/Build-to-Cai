@@ -49,12 +49,13 @@ TRANSCRIPT_VERSION = 2
 # Khóa của message ổn định, theo thứ tự (Spec 041 §3, Spec 050 §5: không còn `run_id` — model không dùng, và nó làm
 # prefix khác nhau giữa các run của cùng agent); field rỗng không gửi.
 STABLE_KEYS = ("agent_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members",
-               "debate_option", "sources", "history", "objective", "input_refs", "attachments")
+               "debate_option", "sources", "history", "objective", "input_refs", "attachments", "conversation_files")
 # Khóa ổn định dạng danh sách chỉ dài thêm trong run: phần thêm được nối, không dựng lại.
 APPEND_KEYS = frozenset({"sources", "history", "attachments"})
 # Khóa của lượt chỉ gửi khi đổi so với lần gửi trước.
 CHANGED_KEYS = ("planning", "proposal", "plan", "debate")
 _OMIT_EMPTY = frozenset({"members", "effects", "corpora", "tools", "delegates", "debate_option", "attachments",
+                         "conversation_files",
                          "knowledge_results", "input_refs", "sources"})
 # (field của ModelContext, khóa trong message) của kết quả mỗi item một kết quả.
 RESULT_FIELDS = (("metrics_results", "metrics_results"), ("knowledge_results", "retrieved_knowledge"),

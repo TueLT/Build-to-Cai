@@ -1935,6 +1935,8 @@ export const vi = {
     loadFailed: 'Không tải được danh sách file.',
     empty: 'Cuộc trò chuyện chưa có file nào.',
     shape: '{{rows}} dòng × {{columns}} cột',
+    originUser: 'Tải lên bởi {{person}} · {{time}}',
+    originAgent: '{{agent}} tạo · {{time}}',
     attachAgain: 'Đính kèm',
     attached: 'Đã chọn',
     reattach: 'Đính kèm lại {{name}}',

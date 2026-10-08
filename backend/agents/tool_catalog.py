@@ -16,7 +16,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from governance.auth.actions import ACTION_REGISTRY, Action, ResourceType
-from harness.runtime.types import FileQuery, KnowledgeQuery, MeetingQuery, MetricQuery, TemplateChangeQuery
+from harness.runtime.types import ConversationFilesQuery, FileQuery, KnowledgeQuery, MeetingQuery, MetricQuery, \
+    SandboxQuery, TemplateChangeQuery
 from memory.model import memory_tool_parameters
 
 
@@ -72,9 +73,10 @@ class ToolDefinition(BaseModel):
 # Tool built-in, khai đúng một lần. JSON Schema sinh từ model đối số của runtime nên không
 # lệch contract. `required_actions` khớp grant sinh từ binding (`template.policy`):
 # `read_metrics` → `source.read` trên source `read_metrics`; corpus → `knowledge.retrieve` +
-# `source.read` trên từng corpus được bind; `code_sandbox` (Spec 024) → `source.read` trên `code_sandbox` (kết quả
-# chạy code là nguồn `sandbox:<call_id>`). Model không truyền đối số cho `code_sandbox`: provider chạy code ngay
-# trong lượt model trên file của run. `read_file` (Spec 026) không có grant Template: quyền đọc nguồn `file:<file_id>`
+# `source.read` trên từng corpus được bind; `code_sandbox` (Spec 024, Spec 031 §2) → `source.read` trên
+# `code_sandbox` (kết quả chạy code là nguồn `sandbox:<call_id>`). Backend hosted (Spec 024) model không truyền đối số
+# (provider chạy code trong lượt model); backend docker (Spec 031) đối số là `sandbox_query` của `tool_request`.
+# `read_file` (Spec 026) không có grant Template: quyền đọc nguồn `file:<file_id>`
 # là quyền đọc hội thoại chứa file của requester + file được đưa cho run (kiểm ở `PlatformServices.authorize`).
 BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     "read_metrics": ToolDefinition(
@@ -112,7 +114,7 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         name="Sandbox chạy code",
         description="Chạy Python (pandas…) trong sandbox không mạng, không credential trên file của run để phân tích "
                     "thăm dò; mỗi lần chạy được audit và cite được như nguồn.",
-        parameters={"type": "object", "properties": {}, "additionalProperties": False},
+        parameters=SandboxQuery.model_json_schema(),
         risk_tier=ToolRiskTier.R,
         required_actions=(
             ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
@@ -134,6 +136,23 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         required_actions=(
             ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
                                   resource_id="memory"),
+        ),
+    ),
+    # Spec 031 §1 (Project Lead 08/10/2026 Q9, Q16–Q19): file của hội thoại (người tải lên / agent chủ động lưu, bền
+    # qua các yêu cầu của cùng hội thoại) và file của yêu cầu này. Ghi chỉ tạo file mới trong cAI (không ghi đè/xóa,
+    # không hệ thống ngoài) nên risk W gọi trực tiếp như `memory`, không qua effect (ngoại lệ ghi ở
+    # policy-framework-decisions.md, bổ sung 08/10/2026); mỗi lệnh qua `source.read` trên `conversation_files`.
+    "conversation_files": ToolDefinition(
+        tool_id="conversation_files",
+        name="File của hội thoại",
+        description="Liệt kê/đọc file của hội thoại (người dùng tải lên, agent đã lưu — có ghi gốc) và file của yêu cầu "
+                    "này; lưu file mới vào hội thoại (write: nội dung text; keep: giữ file code sinh ra) để các yêu "
+                    "cầu sau dùng lại. Không xóa/ghi đè. Bảng/nhị phân lớn đọc bằng code_sandbox.",
+        parameters=ConversationFilesQuery.model_json_schema(),
+        risk_tier=ToolRiskTier.W,
+        required_actions=(
+            ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
+                                  resource_id="conversation_files"),
         ),
     ),
     # Spec 057 §4: tìm giờ họp — platform hỏi khối bận (không tiêu đề/người/địa điểm) của requester và người được mời

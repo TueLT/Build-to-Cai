@@ -126,7 +126,8 @@ class ConversationPage(ContractModel):
     next_cursor: Cursor | None = None
 
 
-FileKind = Literal["table", "text", "image"]
+# `file` (Spec 031 §1, migration 0057): file agent lưu không thuộc loại tải lên được (ví dụ `.docx` do code sinh ra).
+FileKind = Literal["table", "text", "image", "file"]
 
 
 class MessageAttachment(ContractModel):
@@ -749,8 +750,9 @@ class FileTableMeta(ContractModel):
 
 
 class ConversationFileView(ContractModel):
-    """File tải lên hội thoại (Spec 026 §1). Nội dung tải qua `GET /files/{file_id}/content`; không có preview dòng dữ
-    liệu ở đây (preview chỉ đi vào context agent)."""
+    """File của hội thoại (Spec 026 §1): người tải lên hoặc agent lưu (Spec 031 §1, `origin = agent`: `agent_id` là agent
+    đã lưu, `source_run_id` là run tạo ra file, `uploader_ref` là requester của run đó). Nội dung tải qua
+    `GET /files/{file_id}/content`; không có preview dòng dữ liệu ở đây (preview chỉ đi vào context agent)."""
 
     file_id: OpaqueId
     conversation_id: OpaqueId
@@ -763,6 +765,9 @@ class ConversationFileView(ContractModel):
     table_meta: FileTableMeta | None = None
     created_at: UtcDatetime
     deleted_at: UtcDatetime | None = None
+    origin: Literal["user", "agent"] = "user"
+    agent_id: OpaqueId | None = None
+    source_run_id: OpaqueId | None = None
 
 
 class ConversationFilePage(ContractModel):
