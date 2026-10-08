@@ -11,6 +11,7 @@ from harness.runtime.skills import requested_skill
 from template.loader import load_template_dir, template_digest
 from template.model import Skill, Template
 from template.runtime import TemplateAgentRegistry
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
 MODELS = REPO / "configs" / "models.json"
@@ -20,7 +21,7 @@ EXTRA = Skill(skill_id="stock-recount", name="Kiểm đếm lại", description=
 
 
 def _template(*, extra: bool = False, bind_extra: bool = True, body: str | None = None) -> Template:
-    template = load_template_dir(REPO / "templates" / "_sample")
+    template = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     skills = list(template.skills)
     if body is not None:
         skills = [skill.model_copy(update={"instructions": body}) for skill in skills]

@@ -19,9 +19,10 @@ from template.loader import load_template_dir, template_digest
 from template.people import bind_people, load_people_file
 from template.policy import Member, TemplatePolicyDocument, build_template_policy
 from template.runtime import TemplateAgentRegistry
+from tests.template_fixtures import FIXTURE_PEOPLE, FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
-PEOPLE = REPO / "configs" / "environments" / "local" / "people.yaml"
+PEOPLE = FIXTURE_PEOPLE
 MODELS = REPO / "configs" / "models.json"
 DIGEST = "sha256:test-payload"
 
@@ -31,7 +32,7 @@ ORCH, ANALYST, READER = "sample-orchestrator", "stock-analyst", "policy-reader"
 
 
 def _loaded(name):
-    template = load_template_dir(REPO / "templates" / name)
+    template = load_template_dir(FIXTURE_TEMPLATES / name)
     profiles = bind_people(load_people_file(PEOPLE), template)
     members = [Member(p.principal_id, p.kind, p.role_ids, p.supervisor_principal_id) for p in profiles]
     return template, members

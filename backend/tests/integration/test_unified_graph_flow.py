@@ -20,11 +20,12 @@ from persistence.schema import assignments, runs
 from template.loader import load_template_dir
 from test_effect_routing import start_chat
 from test_template_platform import ANALYST, CONFIG, MANAGER, ORCH, ORG, READER, REPO, sample, seed  # noqa: F401
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 
 def analyst_delegates_template():
     """Template test mới: agent có tool đồng thời giao việc (không còn vai specialist/coordinator)."""
-    base = load_template_dir(REPO / "templates" / "_sample")
+    base = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     agents = [agent.model_copy(update={"delegates": (READER,)}) if agent.member_id == ANALYST else agent
               for agent in base.agents]
     return base.model_copy(update={"agents": tuple(agents)})

@@ -9,10 +9,11 @@ import yaml
 from template.errors import TemplateError
 from template.loader import export_template_dir, load_template_dir, template_digest
 from template.people import bind_people, load_people_file
+from tests.template_fixtures import FIXTURE_PEOPLE, FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
-TEMPLATES = REPO / "templates"
-PEOPLE = REPO / "configs" / "environments" / "local" / "people.yaml"
+TEMPLATES = FIXTURE_TEMPLATES
+PEOPLE = FIXTURE_PEOPLE
 SAMPLES = ("_sample", "_sample_b")
 SCENARIO_WORDS = ("gsm", "tài xế", "tai_xe", "driver", "nhân lực", "headline", "vnexpress",
                   "user-van-hanh", "user-nhan-luc", "agent-coordinator", "agent-headline")

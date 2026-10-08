@@ -21,7 +21,7 @@ mock data là giả định của team AI, dùng để so sánh khi quan sát; k
 | Sandbox chạy code (OpenAI Code Interpreter) | built-in `code_sandbox` (platform core §24) |
 | Công cụ quan sát | `tools/fleet_db/observe.py` (`npm run fleet:db:observe`) → `.local/observations/` (gitignored) |
 | Template | `templates/green_sm_fleet/` (agent, role, tool, corpus, skill, effect, trigger) |
-| Người mẫu (tổng hợp) | `configs/environments/local/people-green-sm.yaml` (org `org-green-sm`): `user-fleet-director` (giam-doc-van-hanh), `user-fleet-manager` (quan-ly-doi-xe), `user-fleet-admin` (mọi role: giam-doc-van-hanh, quan-ly-doi-xe, truong-xuong, org-admin — tài khoản demo kiểm thử mọi màn hình), `user-fleet-no-role`; chép vào `apps/web/src/api/identities.ts` cho màn đăng nhập |
+| Người mẫu (tổng hợp) | `configs/environments/local/people-green-sm.yaml` (org `org-green-sm`): `user-fleet-director` (giam-doc-van-hanh), `user-fleet-manager` (quan-ly-doi-xe), `user-fleet-admin` (mọi role: giam-doc-van-hanh, quan-ly-doi-xe, truong-xuong, org-admin — tài khoản demo kiểm thử mọi màn hình); chép vào `apps/web/src/api/identities.ts` cho màn đăng nhập |
 | Connector | mục `fleet-db` trong `configs/environments/local/mcp-directory.yaml` (cổng 8768, bearer `CAI_FLEET_DB_MCP_SHARED_TOKEN`, tier R, timeout 60 giây) |
 | Model | `configs/models.json`: `model-gsm-orchestrator` (A01, `gpt-5.6-terra`), `model-gsm-specialist` (A02–A04, `gpt-5.6-luna`), `model-gsm-notify` (A05, `gpt-5.6-luna`) — Project Lead chọn |
 

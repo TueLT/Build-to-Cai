@@ -27,7 +27,7 @@ corpus `outline` phải có `retrieve_evidence`, §43); connector phải có tro
 
 **Format 2 (Spec 015):** agent khai `delegates: [...]` trực tiếp; `tools`, `corpora`, `effects`, `skills`, `delegates` đều tùy chọn và kết hợp tự do (agent vừa gọi tool vừa giao việc vừa đề xuất effect được). Không còn `delegation: {role, delegates}`, luật "specialist không delegate", "tool connector chỉ ở specialist", "chỉ coordinator bind effect". `format_version: 1` bị loader từ chối bằng một lỗi rõ (`template.yaml: format_version: format_version 1 không còn được hỗ trợ…`); Template version format 1 còn trong DB (seed trước Spec 015) cũng không đọc được: reset DB rồi seed lại, không có đường chuyển tự động.
 
-Hai Template mẫu chỉ dùng cho dev/E2E, cố ý khác nhau:
+`templates/` chỉ chứa Template thật `green_sm_fleet`. Các Template mẫu là fixture test của platform, nằm ở `backend/tests/fixtures/templates/` (người tổng hợp ở `backend/tests/fixtures/people/people.yaml`; đường dẫn chung cho test: `backend/tests/template_fixtures.py`). Hai mẫu chính cố ý khác nhau:
 
 | | `_sample` (`org-sample`) | `_sample_b` (`org-sample-b`) |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ Hai Template mẫu chỉ dùng cho dev/E2E, cố ý khác nhau:
 | Skill | `stock-review` → `stock-analyst` (cần `read_metrics`) | `ticket-triage` → `triage-lead` (không cần tool) |
 | Approval rule (§12) | `assign_to_role` cho `reviewer` | corpus `service-handbook` `requires_approval: true` |
 
-Template test thứ ba `_sample_debate` (`org-sample-debate`) chỉ dùng cho tranh luận có điều phối (§20); không nằm trong `template:seed-samples`, E2E seed riêng (`tools/e2e/prepare_db.py`). Template test `_sample_sandbox` (`org-sample-sandbox`) chỉ dùng cho sandbox chạy code (§24); không nằm trong `template:seed-samples` và E2E.
+Template test thứ ba `_sample_debate` (`org-sample-debate`) chỉ dùng cho tranh luận có điều phối (§20); không nằm trong `template:seed-fixtures`, E2E seed riêng (`tools/e2e/prepare_db.py`). Template test `_sample_sandbox` (`org-sample-sandbox`) chỉ dùng cho sandbox chạy code (§24); không nằm trong `template:seed-fixtures` và E2E.
 
 ### Skill
 
@@ -54,7 +54,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 
 ### Vòng đời: seed, version, export
 
-- `npm run template:seed -- <dir> --org <org> [--people <file>] [--force-new-version | --skip-existing]` (`backend/template/cli.py`): validate, gắn người vào role theo people file, ghi **version mới bất biến** (`template_versions`, trigger chặn UPDATE/DELETE) và đặt `template_current`. Org đã có Template thì từ chối trừ khi `--force-new-version`; `--skip-existing` bỏ qua (exit 0). `npm run template:seed-samples` seed cả hai mẫu với `--skip-existing`.
+- `npm run template:seed -- <dir> --org <org> [--people <file>] [--force-new-version | --skip-existing]` (`backend/template/cli.py`): validate, gắn người vào role theo people file, ghi **version mới bất biến** (`template_versions`, trigger chặn UPDATE/DELETE) và đặt `template_current`. Org đã có Template thì từ chối trừ khi `--force-new-version`; `--skip-existing` bỏ qua (exit 0). `npm run template:seed-fixtures` seed hai Template fixture `_sample`, `_sample_b` với people file fixture và `--skip-existing`.
 - Sau lần seed đầu, **DB là nguồn sự thật**. `npm run template:export -- --org <org> <dir>` ghi version hiện hành ra thư mục rỗng; export rồi seed lại cho cùng digest (acceptance 5).
 - Seed đồng bộ phần runtime: principal agent của version mới `active`, agent bị bỏ thì `disabled`; mỗi trigger thành một routine (`routine_tpl_...`, creator = người giám sát agent đích), trigger bị bỏ thì routine tắt; mỗi corpus thành một row `corpora` của đúng version; `member_profiles` + `role_memberships` theo version.
 - **Config editor** (`GET/POST /agents/{id}/configuration...`): đọc đầy đủ cần `agent.read`, lưu cần `agent.configure` (khai trong `roles.yaml` cho admin; người giám sát chỉ có `agent.read` và gửi yêu cầu duyệt, Spec 058 §12). Skill chọn trong catalog `skills/` của Template. Mỗi lần lưu tạo Template version mới qua validator, member/role giữ như version gốc, có idempotency, kiểm tranh chấp version và audit `agent.configuration.applied`. Bảng `agent_config_bundles` của editor cũ không còn được dùng.
@@ -63,7 +63,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 ## 2. Member, people file, danh bạ
 
 - `principals` là danh tính; `member_profiles` (vị trí, trách nhiệm, `reports_to`, người giám sát, `availability`) và `role_memberships` theo từng Template version.
-- Người được gắn vào role bằng **people file** theo môi trường: local là `configs/environments/local/people.yaml` (người mẫu dùng chung, không kịch bản) và `configs/environments/local/people-green-sm.yaml` (riêng của org-green-sm — kịch bản đội xe có định danh riêng); môi trường thật dùng file ngoài git qua `--people` hoặc `CAI_PEOPLE_FILE`. Người giám sát agent là người duy nhất giữ `supervisor_role`; role có nhiều người thì phải chỉ định trong `supervisors` của people file, thiếu là lỗi (S3).
+- Người được gắn vào role bằng **people file** theo môi trường: local là `configs/environments/local/people-green-sm.yaml` (org-green-sm, Template thật); Template fixture test dùng `backend/tests/fixtures/people/people.yaml` (người mẫu không kịch bản); môi trường thật dùng file ngoài git qua `--people` hoặc `CAI_PEOPLE_FILE`. Người giám sát agent là người duy nhất giữ `supervisor_role`; role có nhiều người thì phải chỉ định trong `supervisors` của people file, thiếu là lỗi (S3).
 - `GET /members`, `GET /members/{id}`: trường danh bạ (tên, vị trí, trách nhiệm, role, tuyến báo cáo, người giám sát, khả dụng) cho mọi member của org; chi tiết agent (instructions, model, tools, corpora, effects, delegation) chỉ khi viewer có `agent.read`. `GET /templates/current`: role, agent, `investigate_gate`; corpus/effect/chi tiết agent lọc theo quyền.
 - Context Builder (`backend/harness/runtime/member_context.py`) chỉ đưa vào context profile danh bạ của requester (cũng là người duyệt), delegate, ứng viên người nhận effect và người agent được giao việc (`task_candidate`), theo Template version run đã pin. Instructions/model/tools của agent khác không bao giờ vào context.
 
@@ -123,13 +123,13 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 ```shell
 npm run db:up
 npm run db:migrate              # head 0022
-npm run template:seed-samples   # org-sample + org-sample-b
-npm run template:seed -- templates/_sample_debate --org org-sample-debate   # tùy chọn: tranh luận (§20)
+npm run template:seed-fixtures  # Template fixture test: org-sample + org-sample-b
+npm run template:seed -- backend/tests/fixtures/templates/_sample_debate --org org-sample-debate --people backend/tests/fixtures/people/people.yaml   # tùy chọn: tranh luận (§20)
 npm run mcp:google -- --fake    # tùy chọn: MCP server Google dữ liệu tổng hợp (§18), cổng 8766
 npm run google:ingest -- --org org-sample-b --corpus service-handbook   # corpus indexed của _sample_b
 npm run dev:api                 # terminal 1
 npm run dev:worker              # terminal 2
-npm run dev:web                 # terminal 3 (đăng nhập bằng người mẫu của people file)
+npm run dev:web                 # terminal 3 (màn đăng nhập chỉ có người GSM; người fixture: VITE_CAI_TEST_PERSONAS=1)
 ```
 
 Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orchestrator`, `user-b-desk-head` → `desk-orchestrator`); ví dụ đầy đủ trong [development.md](../development.md). DB local có dữ liệu trước Spec 009 thì reset, không backfill.
@@ -277,7 +277,7 @@ Migration 0018: `turn_requests.next_attempt_at`. Lượt lỗi (trong tiến tr�
 
 | Phần | Cài đặt | API |
 | --- | --- | --- |
-| Đăng nhập / persona | `api/identities.ts` chép tay người mẫu của `configs/environments/local/people.yaml` (kể cả `user-sample-no-role`, `user-b-no-role`), nhóm theo org; `identities.test.ts` đối chiếu với people file. Chép tay vì màn đăng nhập cần danh sách trước khi có danh tính để gọi API. Bỏ nút Google giả | — |
+| Đăng nhập / persona | `api/identities.ts` chép tay người mẫu của `configs/environments/local/people-green-sm.yaml` (danh sách sản phẩm, chỉ org-green-sm); `api/testPersonas.ts` chép tay người của Template fixture test (`backend/tests/fixtures/people/people.yaml`, kể cả `user-sample-no-role`, `user-b-no-role`), chỉ thêm vào khi `MODE=test` (Vitest) hoặc `VITE_CAI_TEST_PERSONAS=1` (E2E); nhóm theo org; `identities.test.ts` đối chiếu hai danh sách với hai people file. Chép tay vì màn đăng nhập cần danh sách trước khi có danh tính để gọi API. Bỏ nút Google giả | — |
 | Danh bạ dùng chung | `api/useDirectory.ts`: member (tên/avatar mọi `*_ref`) và agent đích; `GET /agents` bị 403 (production) thì lấy agent từ `GET /members?kind=agent` | `GET /members`, `GET /agents` |
 | Không gian làm việc `/` | Việc mở của tôi (được giao + tôi yêu cầu), phê duyệt đang chờ (notification `approval.requested` đọc lại `GET /approvals/{id}`, chỉ giữ `pending` chưa hết hạn), hội thoại gần đây | `/tasks`, `/notifications`, `/approvals/{id}`, `/conversations` |
 | Nhiệm vụ `/tasks` | Lọc *giao cho tôi / tôi yêu cầu / tất cả được xem* (phía FE, API chưa có tham số lọc), loại người nhận, trạng thái; cột Loại theo `assignee_kind`. Inspector: human task "Gửi kết quả" (assignee), "Hủy" (requester), kết quả đã ghi | `/tasks/{id}`, `/tasks/{id}/detail`, `/tasks/{id}/result`, `/tasks/{id}/cancel` |
@@ -757,10 +757,10 @@ Phiếu duyệt (`ApprovalPanel.tsx`): khối "Gọi tool ghi ra hệ thống ng
 - Binding tool MCP nhận `result: file` (mặc định `context`; không ghi khi là `context` nên digest Template cũ không đổi, `template/model.py` `ToolBinding.result`): kết quả tool lưu thành file của run, model chỉ thấy tóm tắt.
 - Validator (`template/validate.py`, acceptance 1, 6): `code_sandbox` chỉ bind cho agent có `model_ref` provider `openai` (`template/loader.load_model_providers`); `CAI_SANDBOX_BACKEND=off` mà có agent bind `code_sandbox` → lỗi `agents/<id>.yaml: tools[j]: code_sandbox cần sandbox được bật ở deployment …` lúc seed/lưu Template (không lặng lẽ bỏ tool; binding trong `tools.yaml` mà không agent nào dùng vẫn hợp lệ); `result: file` chỉ cho tool connector `mcp` đọc (R/RX) → lỗi `tools.yaml: tools[i].result`.
 - Policy (`template/policy.py`): agent bind `code_sandbox` → `source.read` trên `code_sandbox` (cho agent, và cho requester có `agent.execute` trên agent hoặc agent giao việc cho nó, bắc cầu) như tool khác. Nguồn `sandbox:<call_id>` quy về resource `code_sandbox` (`domain/sources.source_resource_id`).
-- Template test `templates/_sample_sandbox` (`org-sample-sandbox`, người tổng hợp `user-sandbox-owner`, `user-sandbox-lead-only`): `data-lead` (giao việc `ticket-analyst`) và `ticket-analyst`, cả hai có `ticket_export` (`result: file`, tool `export_tickets` của fixture MCP: 48 dòng CSV tổng hợp) và `code_sandbox`. Tách khỏi `_sample`/`_sample_b` vì seed Template bind `code_sandbox` bị từ chối khi sandbox tắt (mặc định ở `CAI_ENV=test`), nên thêm vào `_sample_b` sẽ làm hỏng mọi test/E2E đang seed `_sample_b`. Không nằm trong `template:seed-samples` và E2E; seed tay (cần fixture MCP server và sandbox bật):
+- Template test `backend/tests/fixtures/templates/_sample_sandbox` (`org-sample-sandbox`, người tổng hợp `user-sandbox-owner`, `user-sandbox-lead-only`): `data-lead` (giao việc `ticket-analyst`) và `ticket-analyst`, cả hai có `ticket_export` (`result: file`, tool `export_tickets` của fixture MCP: 48 dòng CSV tổng hợp) và `code_sandbox`. Tách khỏi `_sample`/`_sample_b` vì seed Template bind `code_sandbox` bị từ chối khi sandbox tắt (mặc định ở `CAI_ENV=test`), nên thêm vào `_sample_b` sẽ làm hỏng mọi test/E2E đang seed `_sample_b`. Không nằm trong `template:seed-samples` và E2E; seed tay (cần fixture MCP server và sandbox bật):
 
 ```bash
-CAI_SANDBOX_BACKEND=openai_code_interpreter npm run template:seed -- templates/_sample_sandbox --org org-sample-sandbox --people configs/environments/local/people.yaml
+CAI_SANDBOX_BACKEND=openai_code_interpreter npm run template:seed -- backend/tests/fixtures/templates/_sample_sandbox --org org-sample-sandbox --people backend/tests/fixtures/people/people.yaml
 ```
 
 ### File của run (`run_files`, migration 0024)
@@ -1970,7 +1970,7 @@ integration `test_green_sm_flow.py`, `test_native_protocol_flow.py`.
   từ tool/sandbox, `truncated`, thăm dò), describe/export/sandbox, ranh giới miền + câu từ chối, danh mục và phạm vi, tra
   quy định và Drive, sửa Sheet qua effect, ranh giới hành động. Instructions của 5 agent giảm từ 25 817 xuống 13 721 ký tự
   (`AGENTS.md` ≈ 4 100 ký tự); prompt mỗi agent dài hơn trước (xem Spec 048 §Thay đổi GSM).
-- `templates/_sample/AGENTS.md`: ví dụ ngắn; `_sample_b` không có file.
+- `backend/tests/fixtures/templates/_sample/AGENTS.md`: ví dụ ngắn; `_sample_b` không có file.
 
 ### Test
 

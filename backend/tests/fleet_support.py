@@ -34,6 +34,7 @@ FLEET_SERVER_DIR = REPO / "tools" / "mcp_fleet_db"
 FLEET_TOKEN_ENV = "CAI_FLEET_DB_MCP_SHARED_TOKEN"
 SANDBOX_ENV = "CAI_SANDBOX_BACKEND"
 FLEET_TEMPLATE = REPO / "templates" / "green_sm_fleet"
+FLEET_PEOPLE = REPO / "configs" / "environments" / "local" / "people-green-sm.yaml"
 FLEET_ENTRY = {"auth_ref": f"env:{FLEET_TOKEN_ENV}", "risk_tier": "R", "timeout_seconds": 60, "max_output_chars": 20000,
                # Spec 052: như danh mục local — tái dùng kết quả đọc trong một request khi server khai data_version.
                "reuse_tools": [f"{kind}_{domain}" for kind in ("describe", "export")

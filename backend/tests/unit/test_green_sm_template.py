@@ -33,7 +33,10 @@ MEETING = A01
 PERSONAL_READS = {"personal_calendar_list_events"}
 PERSONAL_WRITES = {"personal_calendar_create_event": "lich_hop_tao", "personal_calendar_update_event": "lich_hop_doi",
                    "personal_calendar_delete_event": "lich_hop_huy"}
-MANAGER, DIRECTOR, ADMIN, NO_ROLE = "user-fleet-manager", "user-fleet-director", "user-fleet-admin", "user-fleet-no-role"
+MANAGER, DIRECTOR, ADMIN = "user-fleet-manager", "user-fleet-director", "user-fleet-admin"
+# Người không có role chỉ dựng trong test (people file của org không còn tài khoản kiểm thử không role): kiểm
+# "không role → không có quyền" của Template thật mà không thêm người giả vào people-green-sm.yaml.
+NO_ROLE = "user-test-no-role"
 DRIVE_READS = ("drive_search", "drive_list_folder", "drive_read", "sheets_outline", "sheets_read_rendered")
 DRIVE_WRITES = {"sheets_update_values": "sheet_ghi_de_o", "sheets_append_values": "sheet_them_dong_cuoi",
                 "sheets_insert_rows": "sheet_chen_dong", "sheets_delete_rows": "sheet_xoa_dong",
@@ -324,7 +327,7 @@ def test_default_roles_d07(loaded):
     template = loaded[0]
     profiles = bind_people(load_people_file(FLEET_PEOPLE), template)
     assert {p.principal_id: p.role_ids for p in profiles if p.kind == "user"} == {
-        DIRECTOR: ("giam-doc-van-hanh",), MANAGER: ("quan-ly-doi-xe",), NO_ROLE: (),
+        DIRECTOR: ("giam-doc-van-hanh",), MANAGER: ("quan-ly-doi-xe",),
         "user-fleet-workshop": ("truong-xuong",),
         # Tài khoản demo giữ mọi role của Template để kiểm thử mọi màn hình (quyết định khi mở Spec 056).
         ADMIN: ("giam-doc-van-hanh", "quan-ly-doi-xe", "org-admin"),
@@ -337,7 +340,8 @@ def test_default_roles_d07(loaded):
         assert any(g.principal_id == principal and g.action is Action.AGENT_EXECUTE and g.resource_id == MEETING
                    for g in policy_grants(template, profiles))
     policy = build_template_policy(template, template_digest=template_digest(template), members=[
-        Member(p.principal_id, p.kind, p.role_ids, p.supervisor_principal_id) for p in profiles])
+        Member(p.principal_id, p.kind, p.role_ids, p.supervisor_principal_id) for p in profiles]
+        + [Member(NO_ROLE, "user", ())])
 
     def has(principal, action, resource):
         return any(g.principal_id == principal and g.action is action and g.resource_id == resource

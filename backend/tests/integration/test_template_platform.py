@@ -35,10 +35,11 @@ from template.policy import TemplatePolicyDocument
 from template.repository import policy_repository
 from template.runtime import TemplateAgentRegistry
 from template.store import TemplateStore, routine_id_for
+from tests.template_fixtures import FIXTURE_PEOPLE, FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
 CONFIG = REPO / "configs"
-PEOPLE = CONFIG / "environments" / "local" / "people.yaml"
+PEOPLE = FIXTURE_PEOPLE
 ORG = "org-sample"
 MANAGER, DIRECTOR, ADMIN = "user-sample-manager", "user-sample-director", "user-sample-admin"
 REVIEWER, NO_ROLE = "user-sample-reviewer-1", "user-sample-no-role"
@@ -48,7 +49,7 @@ ROUTINE = routine_id_for(ORG, "daily-stock-review")
 
 def seed(engine, template: Template | None = None):
     """Seed version mới của _sample (force nếu org đã có); trả version."""
-    template = template or load_template_dir(REPO / "templates" / "_sample")
+    template = template or load_template_dir(FIXTURE_TEMPLATES / "_sample")
     with engine.connect() as conn:
         seeded = conn.execute(select(template_current.c.version).where(template_current.c.org_id == ORG)).scalar_one_or_none()
     profiles = bind_people(load_people_file(PEOPLE), template)
@@ -76,7 +77,7 @@ def sample(engine, monkeypatch):
 
 
 def test_seed_syncs_agent_principals_and_routines(engine):
-    base = load_template_dir(REPO / "templates" / "_sample")
+    base = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     seed(engine, base)
     with engine.connect() as conn:
         routine = conn.execute(select(routines).where(routines.c.routine_id == ROUTINE)).mappings().one()

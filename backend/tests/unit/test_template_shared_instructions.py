@@ -16,9 +16,10 @@ from template.loader import export_template_dir, load_template_dir, template_con
 from template.model import Template
 from template.runtime import TemplateAgentRegistry
 from template.validate import SHARED_INSTRUCTIONS_MAX_ENV, estimate_tokens
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
-TEMPLATES = REPO / "templates"
+TEMPLATES = FIXTURE_TEMPLATES
 MODELS = REPO / "configs" / "models.json"
 ANALYST, ORCH = "stock-analyst", "sample-orchestrator"
 

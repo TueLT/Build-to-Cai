@@ -1,7 +1,6 @@
-# Người demo tổng hợp riêng của org-green-sm (Template green_sm_fleet — kịch bản đội xe, Spec 055).
-# Tách khỏi people.yaml để file người dùng chung cho các Template mẫu (_sample, _sample_b) không chứa
-# định danh kịch bản (test `test_samples_have_no_scenario_words` ràng buộc điều đó); seed org này phải
-# trỏ `--people` tới file này. Không chứa người thật.
+# Người demo tổng hợp của org-green-sm (Template green_sm_fleet — kịch bản đội xe, Spec 055): people file
+# local của sản phẩm (CAI_PEOPLE_FILE) và nguồn của danh sách người mẫu ở màn đăng nhập FE. Người của các
+# Template fixture test nằm ở backend/tests/fixtures/people/people.yaml. Không chứa người thật.
 # Người giám sát agent: role chỉ có một người thì tự gắn; có nhiều người thì khai trong supervisors (S3).
 people:
   - principal_id: user-fleet-director
@@ -35,14 +34,6 @@ people:
     role_ids: [giam-doc-van-hanh, quan-ly-doi-xe, org-admin]
     reports_to: null
     availability: available
-
-  - principal_id: user-fleet-no-role
-    display_name: Tài khoản kiểm thử không có role
-    org_id: org-green-sm
-    role_ids: []
-    reports_to: null
-    availability: available
-    position: Tài khoản kiểm thử không có role
 
   # Principal hệ thống của Telegram gateway (Spec 027, ADR 012 D9: một bot một org — bot phục vụ
   # Green SM chạy với danh tính này, đặt qua CAI_TELEGRAM_SERVICE_PRINCIPAL).

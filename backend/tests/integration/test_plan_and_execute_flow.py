@@ -22,6 +22,7 @@ from template.model import Planning
 from test_effect_routing import api, start_chat, worker_for  # noqa: F401  (fixture `api`)
 from test_template_platform import ANALYST, MANAGER, ORCH, READER, REPO, REVIEWER, seed as seed_sample
 from tests.db_support import set_approval_mode
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 ORG = "org-sample"
 
@@ -69,7 +70,7 @@ class PlanModel:
 
 
 def _template(planning: bool):
-    template = load_template_dir(REPO / "templates" / "_sample")
+    template = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     if not planning:
         return template
     agents = tuple(agent.model_copy(update={"planning": Planning(mode="required", min_steps=2)})

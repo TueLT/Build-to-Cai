@@ -40,10 +40,11 @@ from template.people import bind_people, load_people_file
 from template.repository import policy_repository
 from template.store import TemplateStore, routine_id_for
 from tests.db_support import org_plan_first
+from tests.template_fixtures import FIXTURE_PEOPLE, FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
 CONFIG = REPO / "configs"
-PEOPLE = CONFIG / "environments" / "local" / "people.yaml"
+PEOPLE = FIXTURE_PEOPLE
 
 
 @pytest.fixture(autouse=True)
@@ -70,7 +71,7 @@ class FakeEmbedder:
 
 
 def seed(engine, name: str) -> str:
-    template = load_template_dir(REPO / "templates" / name)
+    template = load_template_dir(FIXTURE_TEMPLATES / name)
     with engine.connect() as conn:
         seeded = conn.execute(select(template_current.c.version).where(
             template_current.c.org_id == template.org_id)).scalar_one_or_none()
@@ -176,7 +177,7 @@ def test_template_flow_through_actual_runner(name, engine, database_url, monkeyp
     monkeypatch.setenv("CAI_CONFIG_DIR", str(CONFIG))
     org = seed(engine, name)
     embedder = FakeEmbedder()
-    template = load_template_dir(REPO / "templates" / name)
+    template = load_template_dir(FIXTURE_TEMPLATES / name)
     for corpus in template.corpora:
         if corpus.strategy == "indexed":
             summary = ingest_corpus(engine, org_id=org, corpus_id=corpus.corpus_id, embedder=embedder)

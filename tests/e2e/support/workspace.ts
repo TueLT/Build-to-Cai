@@ -1,7 +1,7 @@
 import { expect, request, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 /**
- * Thao tác chung cho E2E Spec 011 §5. Người mẫu lấy từ configs/environments/local/people.yaml; backend
+ * Thao tác chung cho E2E Spec 011 §5. Người mẫu lấy từ people file fixture backend/tests/fixtures/people/people.yaml; backend
  * E2E chạy CAI_ENV=test với model scripted (tests/e2e/model-scripts), xem docs/development.md.
  */
 

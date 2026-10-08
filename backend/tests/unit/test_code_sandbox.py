@@ -41,9 +41,10 @@ from template.model import Template, ToolBinding
 from template.policy import agent_read_resources
 from template.runtime import TemplateAgentRegistry
 from tests.sandbox_support import FakeApiError, FakeOpenAI, FakeResponse, code_call, container_of, request_text
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
-SANDBOX_TEMPLATE = REPO / "templates" / "_sample_sandbox"
+SANDBOX_TEMPLATE = FIXTURE_TEMPLATES / "_sample_sandbox"
 LEAD, ANALYST = "data-lead", "ticket-analyst"
 CSV = b"ticket_id,category,resolution_hours\nTCK-1,mang,2.5\nTCK-2,wifi,4.0\nTCK-3,mang,1.5\n"
 
@@ -169,7 +170,7 @@ def test_code_sandbox_binding_has_no_connector_and_result_default_keeps_digest(t
     assert "result" not in ToolBinding(tool_id="ticket_lookup", connector="mcp").model_dump()
     assert ToolBinding(tool_id="t", connector="mcp", result="file").model_dump()["result"] == "file"
     # Template cũ (không khai result) giữ nguyên nội dung/digest.
-    sample_b = load_template_dir(REPO / "templates" / "_sample_b")
+    sample_b = load_template_dir(FIXTURE_TEMPLATES / "_sample_b")
     assert all("result" not in tool for tool in template_content(sample_b)["tools"])
 
 

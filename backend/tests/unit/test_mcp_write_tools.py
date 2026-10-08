@@ -30,9 +30,10 @@ from template.model import Effect, Template
 from template.policy import Member, build_template_policy
 from template.runtime import tool_views
 from tests.mcp_support import use_directory
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
-SAMPLE_B = REPO / "templates" / "_sample_b"
+SAMPLE_B = FIXTURE_TEMPLATES / "_sample_b"
 WRITE_TOOL, EFFECT, AGENT = "ticket_update_status", "update_ticket_status", "kb-researcher"
 SETTINGS = McpSettings(timeout_seconds=5, max_response_bytes=1_000_000, max_output_chars=8000)
 ARGS = {"ticket_id": "TCK-1002", "status": "closed"}

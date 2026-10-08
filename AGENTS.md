@@ -42,7 +42,7 @@ Project Lead đã reset scope. Hai nguồn hiện hành là [ADR 009](docs/decis
 
 - Cài đặt: `npm ci`, `uv sync --directory backend --locked`.
 - Kiểm tra: `npm run build`, `npm test`, `npm run test:api`, `npm run test:db` (integration, cần `npm run db:up`), `npm run test:e2e`.
-- DB cần migrate tới head (0015): `npm run db:migrate`. Seed hai Template mẫu `_sample` (org-sample) và `_sample_b` (org-sample-b) bằng `npm run template:seed-samples`; seed/export từng Template bằng `npm run template:seed -- <dir> --org <org>` và `npm run template:export -- --org <org> <dir>`. Org chưa có Template bị từ chối (`template_not_configured`); không còn `seed:demo`/cấu hình file.
+- DB cần migrate tới head (0015): `npm run db:migrate`. `templates/` chỉ chứa Template thật `green_sm_fleet` (org-green-sm, người demo ở `configs/environments/local/people-green-sm.yaml`, cũng là danh sách người mẫu ở màn đăng nhập FE); `npm run dev:all` tự seed nó. Các Template mẫu `_sample*` là fixture test ở `backend/tests/fixtures/templates/` (người ở `backend/tests/fixtures/people/people.yaml`), chỉ dùng cho pytest/E2E; cần thì seed `_sample` + `_sample_b` vào DB local bằng `npm run template:seed-fixtures`. Seed/export từng Template bằng `npm run template:seed -- <dir> --org <org>` và `npm run template:export -- --org <org> <dir>`. Org chưa có Template bị từ chối (`template_not_configured`); không còn `seed:demo`/cấu hình file.
 - E2E cần browser và cổng 8000/5173 còn trống; hiện còn dùng persona GSM cũ của FE. Worker chạy bằng `npm run dev:worker`; thiếu worker thì run không được xử lý. Xem thêm docs/development.md.
 
 **Báo cáo:**

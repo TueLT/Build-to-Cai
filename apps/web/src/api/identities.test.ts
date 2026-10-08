@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DEV_PERSONAS, SAMPLE_PEOPLE, initialsOf, isKnownPersona } from './identities';
+import { DEV_PERSONAS, PRODUCT_PEOPLE, SAMPLE_PEOPLE, TEST_PERSONAS_ENABLED, initialsOf, isKnownPersona } from './identities';
+import { TEST_PEOPLE } from './testPersonas';
 
 /** Đọc people file local bằng regex (không thêm parser YAML): mỗi người là một khối `- principal_id:`. */
 function peopleFromYaml(relativePath: string): { id: string; name: string; org: string; roles: string }[] {
@@ -18,26 +19,33 @@ function peopleFromYaml(relativePath: string): { id: string; name: string; org: 
   }));
 }
 
-/** Người mẫu nằm ở hai file: people.yaml dùng chung (không kịch bản) và people-green-sm.yaml riêng của fleet. */
-function peopleFromFiles() {
-  return [
-    ...peopleFromYaml('configs/environments/local/people.yaml'),
-    ...peopleFromYaml('configs/environments/local/people-green-sm.yaml'),
-  ];
-}
+const PRODUCT_FILE = 'configs/environments/local/people-green-sm.yaml';
+const FIXTURE_FILE = 'backend/tests/fixtures/people/people.yaml';
+const pick = (people: readonly { id: string; name: string; org: string }[]) => people.map(({ id, name, org }) => ({ id, name, org }));
 
 describe('api/identities', () => {
-  it('khớp người mẫu trong people.yaml và people-green-sm.yaml', () => {
-    const fromFile = peopleFromFiles();
+  it('danh sách sản phẩm khớp đúng people-green-sm.yaml, chỉ có org-green-sm', () => {
+    const fromFile = peopleFromYaml(PRODUCT_FILE);
     expect(fromFile.length).toBeGreaterThan(0);
-    expect(SAMPLE_PEOPLE.map(({ id, name, org }) => ({ id, name, org })))
-      .toEqual(fromFile.map(({ id, name, org }) => ({ id, name, org })));
+    expect(pick(PRODUCT_PEOPLE)).toEqual(pick(fromFile));
+    expect(new Set(PRODUCT_PEOPLE.map((person) => person.org))).toEqual(new Set(['org-green-sm']));
+    // Org của Template thật không còn tài khoản kiểm thử không role.
+    expect(fromFile.filter((person) => person.roles === '[]')).toEqual([]);
   });
 
-  it('có tài khoản không role của mỗi Template mẫu', () => {
-    const noRole = peopleFromFiles().filter((person) => person.roles === '[]').map((person) => person.id);
-    expect(noRole).toEqual(['user-sample-no-role', 'user-b-no-role', 'user-fleet-no-role']);
-    for (const id of noRole) expect(isKnownPersona(id)).toBe(true);
+  it('người của Template fixture test khớp people file fixture, có tài khoản không role', () => {
+    const fromFile = peopleFromYaml(FIXTURE_FILE);
+    expect(pick(TEST_PEOPLE)).toEqual(pick(fromFile));
+    const noRole = fromFile.filter((person) => person.roles === '[]').map((person) => person.id);
+    expect(noRole).toEqual(['user-sample-no-role', 'user-b-no-role']);
+    expect(TEST_PEOPLE.some((person) => person.org === 'org-green-sm')).toBe(false);
+  });
+
+  it('chỉ Vitest/E2E mới thêm người fixture vào danh sách đăng nhập', () => {
+    // Vitest chạy MODE=test; build sản phẩm (không VITE_CAI_TEST_PERSONAS) chỉ có PRODUCT_PEOPLE.
+    expect(TEST_PERSONAS_ENABLED).toBe(true);
+    expect(pick(SAMPLE_PEOPLE)).toEqual(pick([...PRODUCT_PEOPLE, ...TEST_PEOPLE]));
+    for (const id of ['user-sample-no-role', 'user-b-no-role', 'user-fleet-manager']) expect(isKnownPersona(id)).toBe(true);
   });
 
   it('không nhận danh tính ngoài danh sách', () => {

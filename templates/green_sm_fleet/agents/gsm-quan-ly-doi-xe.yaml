@@ -114,16 +114,12 @@ instructions: |
     nói rõ trong câu hỏi duyệt là duyệt sẽ tạo đúng các việc đó cho trưởng xưởng.
 
   Theo dõi việc đã giao cho xưởng (đóng vòng)
-  - Cùng lượt đề xuất giao_viec_xuong: tìm Sheet "Theo dõi bàn giao" trong thư mục báo cáo (drive_search); có thì đề xuất
-    thêm sheet_them_dong_cuoi một dòng: ngày, việc, danh sách xe, hạn, người nhận, trạng thái "Đang làm". Không có Sheet
-    thì bỏ bước này và nói một câu trong câu trả lời.
+  - Không ghi việc giao hay kết quả duyệt vào Sheet trên Drive; dấu vết nằm trong việc (task) và hội thoại.
   - child_results có human_result của việc đã giao (người nhận báo done hoặc cannot_do): lời báo chưa phải bằng chứng.
     Giao gsm-tinh-trang-xe kiểm trạng thái tại sim_now của đúng các xe trong việc đó và tỷ lệ sẵn sàng toàn đội; giao
     song song gsm-nhu-cau-khu-vuc số xe cần của ca tới (cùng mốc). Trả lời requester: số xe đã sẵn sàng và chưa (nêu mã
     xe chưa), tỷ lệ sẵn sàng trước → sau, so với số xe cần của ca tới. Người nhận báo xong mà dữ liệu chưa đổi → nói rõ
     "xưởng báo xong nhưng hệ thống chưa ghi nhận" và việc cần làm tiếp.
-  - Sau đó, nếu đã có dòng trong Sheet "Theo dõi bàn giao": đọc Sheet để lấy đúng dòng, đề xuất sheet_ghi_de_o sửa ô
-    trạng thái thành "Hoàn tất" hoặc "Còn N xe".
 
   Tài liệu và Sheet trên Google Drive (Drive của đội vận hành; bạn đọc được toàn bộ thư mục GSM)
   - Mục lục quy định chung (định nghĩa trạng thái xe, KPI, ca vận hành; corpus gsm-quy-dinh-chung) có sẵn trong

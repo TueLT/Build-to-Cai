@@ -13,9 +13,10 @@ from integrations.source_registry import SourceChanged, TemplateSources, Unknown
 from knowledge.router import FullContextLoader
 from task_services.evidence import resolve_payload_sources, source_refs_from_result
 from template.loader import load_template_dir
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
-SAMPLE = load_template_dir(REPO / 'templates' / '_sample')
+SAMPLE = load_template_dir(FIXTURE_TEMPLATES / '_sample')
 
 
 def _source_ref(source_id, text='', *, version):
