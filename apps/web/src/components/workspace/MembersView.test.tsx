@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { MembersView, orgChartNodes } from './MembersView';
-import { MANAGER, MEMBERS, REVIEWER, WithDirectory } from '../../test/fixtures';
+import { MANAGER, MEMBERS, REVIEWER, task, WithDirectory } from '../../test/fixtures';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 
 const TEMPLATE = {
@@ -29,30 +29,66 @@ function membersHandler(url: string) {
   return jsonResponse({ items, next_cursor: null });
 }
 
-function renderMembers(onSelectMember = vi.fn()) {
+function renderMembers(onSelectMember = vi.fn(), selectedMemberId: string | null = null) {
   render(<MemoryRouter><WithDirectory>
-    <MembersView devUser={MANAGER} selectedMemberId={null} onSelectMember={onSelectMember} />
+    <MembersView devUser={MANAGER} selectedMemberId={selectedMemberId} onSelectMember={onSelectMember} />
   </WithDirectory></MemoryRouter>);
   return onSelectMember;
 }
 
+/** Dòng danh bạ (nút) theo tên; sau tên là vị trí nên khớp theo đầu chuỗi. */
+const listItem = (name: string) => within(screen.getByRole('complementary', { name: 'Danh bạ' }))
+  .getByRole('button', { name: new RegExp(`^${name}`) });
+const profileOf = (name: string) => screen.getByRole('article', { name });
+
 describe('MembersView', () => {
-  it('Danh bạ: người + agent từ GET /members, lọc kind/role do API làm', async () => {
+  it('Danh bạ: người + agent từ GET /members, lọc kind do API làm, tìm theo tên', async () => {
     const stub = stubFetch(membersHandler);
     const onSelect = renderMembers();
     expect(await screen.findByText('Chuyên viên rà soát 2')).toBeInTheDocument();
     expect(screen.getByText('Điều phối mẫu')).toBeInTheDocument();
-    const unavailable = screen.getAllByRole('row').find((row) => row.textContent?.includes('rà soát 2'))!;
-    expect(within(unavailable).getByText('Không khả dụng')).toBeInTheDocument();
+    expect(within(listItem('Chuyên viên rà soát 2')).getByText('Không khả dụng')).toBeInTheDocument();
+    expect(screen.getByText(/Chọn một người hoặc agent/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Loại member' }));
-    fireEvent.click(await screen.findByRole('option', { name: /^Agent/ }));
-    await screen.findByText('Điều phối mẫu');
-    expect(screen.queryByText('Chuyên viên rà soát 2')).not.toBeInTheDocument();
+    // Tìm không phân biệt dấu.
+    const search = screen.getByRole('searchbox', { name: 'Tìm thành viên' });
+    fireEvent.change(search, { target: { value: 'ra soat 2' } });
+    expect(screen.queryByText('Điều phối mẫu')).not.toBeInTheDocument();
+    expect(screen.getByText('Chuyên viên rà soát 2')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: '' } });
+
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Loại member' })).getByRole('radio', { name: /^Agent/ }));
+    await waitFor(() => expect(screen.queryByText('Chuyên viên rà soát 2')).not.toBeInTheDocument());
+    expect(screen.getByText('Điều phối mẫu')).toBeInTheDocument();
     expect(stub.callsTo('/api/v1/members').some((call) => call.url.includes('kind=agent'))).toBe(true);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Điều phối mẫu' }));
+    fireEvent.click(listItem('Điều phối mẫu'));
     expect(onSelect).toHaveBeenCalledWith('sample-orchestrator');
+    expect(within(profileOf('Điều phối mẫu')).getByRole('heading', { name: 'Điều phối mẫu' })).toBeInTheDocument();
+  });
+
+  it('Hồ sơ: việc đang giao cho member, bấm để mở ở trang Công việc', async () => {
+    stubFetch(membersHandler);
+    const onOpenTask = vi.fn();
+    const mine = task({ task_id: 'task-1', objective: 'Rà soát mã hàng A', assignee_ref: REVIEWER });
+    render(<MemoryRouter><WithDirectory>
+      <MembersView devUser={MANAGER} selectedMemberId={REVIEWER} onSelectMember={vi.fn()}
+        tasks={[mine, task({ task_id: 'task-2', objective: 'Việc của người khác', assignee_ref: MANAGER })]} onOpenTask={onOpenTask} />
+    </WithDirectory></MemoryRouter>);
+    const profile = await screen.findByRole('article', { name: 'Chuyên viên rà soát 1' });
+    expect(within(profile).getByRole('heading', { name: 'Việc được giao · 1' })).toBeInTheDocument();
+    expect(within(profile).queryByText('Việc của người khác')).not.toBeInTheDocument();
+    fireEvent.click(within(profile).getByRole('button', { name: /Rà soát mã hàng A/ }));
+    expect(onOpenTask).toHaveBeenCalledWith(mine);
+  });
+
+  it('Hồ sơ: bấm cấp trên để chuyển sang hồ sơ người đó ngay trong trang', async () => {
+    stubFetch(membersHandler);
+    const onSelect = renderMembers(vi.fn(), REVIEWER);
+    const profile = await screen.findByRole('article', { name: 'Chuyên viên rà soát 1' });
+    fireEvent.click(within(profile).getByRole('button', { name: /Trưởng vận hành kho/ }));
+    expect(onSelect).toHaveBeenCalledWith(MANAGER);
+    expect(await screen.findByRole('article', { name: 'Trưởng vận hành kho' })).toBeInTheDocument();
   });
 
   it('Sơ đồ dùng reports_to thật; agent gốc gắn dưới người giám sát', () => {
@@ -83,10 +119,12 @@ describe('MembersView', () => {
     const effect = screen.getByRole('dialog', { name: 'assign_task' });
     expect(effect).toHaveTextContent('Role nhận: Chuyên viên rà soát');
     fireEvent.click(within(effect).getByRole('button', { name: /Đóng|Close/ }));
-    // Thẻ agent mở pop-up chi tiết; "Mở hồ sơ" chuyển sang Inspector của agent đó.
+    // Thẻ agent mở pop-up chi tiết; "Mở hồ sơ" chuyển sang hồ sơ của agent đó ở Danh bạ.
     fireEvent.click(within(screen.getByRole('region', { name: 'Agent' })).getByRole('button', { name: /Điều phối mẫu/ }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Điều phối mẫu' })).getByRole('button', { name: 'Mở hồ sơ' }));
     expect(onSelect).toHaveBeenCalledWith('sample-orchestrator');
+    expect(screen.getByRole('tab', { name: 'Danh bạ' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: 'Template' }));
     // Tool gộp theo loại connector: mỗi nhóm một thẻ, bấm mở pop-up. Pop-up MCP gộp tool theo connector mà
     // /templates/current trả, kể cả khi không đọc được danh mục connector (ở đây GET /connectors trả 404).
     const tools = screen.getByRole('region', { name: 'Tool' });
@@ -154,18 +192,19 @@ describe('MembersView — cột "Tài khoản Google" (Spec 057 Q10)', () => {
       return undefined;
     };
   }
-  const rowOf = (name: string) => screen.getAllByRole('row').find((row) => row.textContent?.includes(name))!;
-
-  it('hiện email + trạng thái; người không có role.manage chỉ xem', async () => {
+  it('hồ sơ hiện email + trạng thái; người không có role.manage chỉ xem', async () => {
     stubFetch(googleHandler(false));
-    renderMembers();
+    renderMembers(vi.fn(), MANAGER);
     await screen.findByText('manager@org-sample.example.test');
-    expect(screen.getByRole('columnheader', { name: 'Tài khoản Google' })).toBeInTheDocument();
-    expect(within(rowOf('Trưởng vận hành kho')).getByText('Đã liên kết')).toBeInTheDocument();
-    const reviewer = rowOf('Chuyên viên rà soát 1');
+    const manager = within(profileOf('Trưởng vận hành kho')).getByTestId('google-identity');
+    expect(manager).toHaveTextContent('Tài khoản Google');
+    expect(within(manager).getByText('Đã liên kết')).toBeInTheDocument();
+    fireEvent.click(listItem('Chuyên viên rà soát 1'));
+    const reviewer = within(profileOf('Chuyên viên rà soát 1')).getByTestId('google-identity');
     expect(within(reviewer).getByText('reviewer@org-sample.example.test')).toBeInTheDocument();
     expect(within(reviewer).getByText('Chưa đăng nhập lần nào')).toBeInTheDocument();
-    expect(within(rowOf('Chuyên viên rà soát 2')).getByTestId('google-identity')).toHaveTextContent('—');
+    fireEvent.click(listItem('Chuyên viên rà soát 2'));
+    expect(within(profileOf('Chuyên viên rà soát 2')).getByTestId('google-identity')).toHaveTextContent('Chưa gắn tài khoản Google');
     expect(screen.queryByRole('button', { name: /Sửa tài khoản Google/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Gỡ liên kết/ })).not.toBeInTheDocument();
   });
@@ -177,7 +216,7 @@ describe('MembersView — cột "Tài khoản Google" (Spec 057 Q10)', () => {
       if (conflict) { conflict = false; return errorResponse(409, 'google_email_taken', 'email đã dùng'); }
       return jsonResponse({ member_id: REVIEWER, google_email: 'reviewer2@org-sample.example.test', google_linked: false });
     }));
-    const onSelect = renderMembers();
+    const onSelect = renderMembers(vi.fn(), REVIEWER);
     fireEvent.click(await screen.findByRole('button', { name: 'Sửa tài khoản Google của Chuyên viên rà soát 1' }));
     expect(onSelect).not.toHaveBeenCalled();
     const dialog = screen.getByRole('dialog', { name: 'Tài khoản Google của Chuyên viên rà soát 1' });
@@ -210,7 +249,7 @@ describe('MembersView — cột "Tài khoản Google" (Spec 057 Q10)', () => {
       if (denied) { denied = false; return errorResponse(403, 'forbidden', 'thiếu role.manage'); }
       return new Response(null, { status: 204 });
     }));
-    renderMembers();
+    renderMembers(vi.fn(), MANAGER);
     fireEvent.click(await screen.findByRole('button', { name: 'Gỡ liên kết tài khoản Google của Trưởng vận hành kho' }));
     const dialog = screen.getByRole('dialog', { name: 'Gỡ liên kết tài khoản Google của Trưởng vận hành kho?' });
     expect(dialog).toHaveTextContent('manager@org-sample.example.test sẽ không đăng nhập cAI được nữa');
@@ -242,16 +281,16 @@ describe('MembersView — quản trị thành viên (Spec 061)', () => {
     };
   }
   const receipt = (id: string) => jsonResponse({ member_id: id, template_version: 4, digest: 'd4' });
-  const rowOf = (name: string) => screen.getAllByRole('row').find((row) => row.textContent?.includes(name))!;
   const memberReads = (stub: ReturnType<typeof stubFetch>) =>
     stub.calls.filter((call) => call.method === 'GET' && call.url.includes('/api/v1/members')).length;
 
   it('người không có role.manage không thấy nút thêm, sửa, gỡ', async () => {
     stubFetch(adminHandler(false));
-    renderMembers();
-    await screen.findByText('Chuyên viên rà soát 2');
+    renderMembers(vi.fn(), REVIEWER);
+    await screen.findByRole('article', { name: 'Chuyên viên rà soát 1' });
     expect(screen.queryByRole('button', { name: 'Thêm thành viên' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('columnheader', { name: 'Thao tác' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sửa Chuyên viên rà soát 1' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Gỡ Chuyên viên rà soát 1 khỏi org' })).not.toBeInTheDocument();
   });
 
   it('thêm thành viên: chọn nhiều role, gửi POST kèm version đang xem, rồi đọc lại danh bạ', async () => {
@@ -291,7 +330,7 @@ describe('MembersView — quản trị thành viên (Spec 061)', () => {
       if (conflict) { conflict = false; return errorResponse(409, 'conflict', 'Template đã có version mới. Tải lại trước khi lưu để tránh ghi đè.'); }
       return receipt(REVIEWER);
     }));
-    renderMembers();
+    renderMembers(vi.fn(), REVIEWER);
     fireEvent.click(await screen.findByRole('button', { name: 'Sửa Chuyên viên rà soát 1' }));
     const dialog = screen.getByRole('dialog', { name: 'Sửa Chuyên viên rà soát 1' });
     expect(within(dialog).queryByLabelText('Mã thành viên')).not.toBeInTheDocument();
@@ -308,7 +347,7 @@ describe('MembersView — quản trị thành viên (Spec 061)', () => {
 
   it('sửa agent: chỉ có agent cấp trên và người giám sát; PUT không gửi trường của người', async () => {
     const stub = stubFetch(adminHandler(true, (_url, init) => (init?.method === 'PUT' ? receipt(AGENT) : undefined)));
-    renderMembers();
+    renderMembers(vi.fn(), AGENT);
     fireEvent.click(await screen.findByRole('button', { name: 'Sửa Điều phối mẫu' }));
     const dialog = screen.getByRole('dialog', { name: 'Sửa Điều phối mẫu' });
     expect(within(dialog).queryByLabelText('Tên hiển thị')).not.toBeInTheDocument();
@@ -327,9 +366,10 @@ describe('MembersView — quản trị thành viên (Spec 061)', () => {
       if (blocked) { blocked = false; return errorResponse(409, 'conflict', 'Người này đang giám sát agent: x. Đổi người giám sát trước.'); }
       return receipt('user-sample-reviewer-2');
     }));
-    renderMembers();
-    await screen.findByText('Chuyên viên rà soát 2');
-    expect(within(rowOf('Điều phối mẫu')).queryByRole('button', { name: /^Gỡ / })).not.toBeInTheDocument();
+    renderMembers(vi.fn(), AGENT);
+    const agent = await screen.findByRole('article', { name: 'Điều phối mẫu' });
+    expect(within(agent).queryByRole('button', { name: /^Gỡ / })).not.toBeInTheDocument();
+    fireEvent.click(listItem('Chuyên viên rà soát 2'));
     fireEvent.click(screen.getByRole('button', { name: 'Gỡ Chuyên viên rà soát 2 khỏi org' }));
     const dialog = screen.getByRole('dialog', { name: 'Gỡ Chuyên viên rà soát 2 khỏi org?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Gỡ khỏi org' }));

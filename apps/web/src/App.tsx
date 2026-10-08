@@ -67,7 +67,8 @@ const SIDEBAR_MIN_WIDTH = 264;
 const SIDEBAR_COLLAPSED_KEY = 'cai.sidebar.collapsed';
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'template', 'settings', 'telegram'];
+// Trang Thành viên có hồ sơ ngay trong trang (Danh bạ: danh sách + hồ sơ), không cần Inspector.
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'members', 'admin', 'template', 'settings', 'telegram'];
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
 // Spec 055: agent hỏi thành viên phòng (`room.question`), người được @ trong phòng (`room.mention`).
@@ -852,7 +853,10 @@ function WorkspaceApp({
               <Route
                 path="/members"
                 element={
-                  <MembersView devUser={devUser} selectedMemberId={selectedMemberId} onSelectMember={handleSelectMember} />
+                  <MembersView devUser={devUser} selectedMemberId={selectedMemberId} onSelectMember={handleSelectMember}
+                    onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
+                    onConfigureAgent={(agentId) => { setAgentToConfigure(agentId); changePage('agents'); }}
+                    tasks={tasks} onOpenTask={(task) => { changePage('tasks'); handleSelectTask(task); }} />
                 }
               />
 

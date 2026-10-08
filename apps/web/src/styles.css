@@ -1066,7 +1066,7 @@ a:focus-visible,
 .canvas-scroll {
   overflow: auto;
   background: var(--sidebar);
-  padding: var(--s4) 0;
+  padding: var(--s4);
 }
 .tree {
   position: relative;

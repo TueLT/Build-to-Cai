@@ -210,8 +210,10 @@ export function MemberRemoveDialog({ devUser, admin, member, onClose, onDone }: 
  * Khung chỉnh sửa dưới sơ đồ tổ chức: chọn một nút thì đổi được "Báo cáo cho" (người: người khác; agent: agent cha) và
  * "Người giám sát" của agent. Mỗi lần lưu là một Template version mới.
  */
-export function ChartEditPanel({ devUser, admin, members, memberId, onSaved }: {
+export function ChartEditPanel({ devUser, admin, members, memberId, onSaved, embedded = false }: {
   devUser: string; admin: MemberAdmin; members: Map<string, MemberView>; memberId: string | null; onSaved: () => void;
+  /** Nằm trong khung của nút đang chọn (trang Thành viên): bỏ viền và tiêu đề riêng. */
+  embedded?: boolean;
 }) {
   const { t } = useTranslation();
   const member = memberId ? members.get(memberId) ?? null : null;
@@ -253,8 +255,8 @@ export function ChartEditPanel({ devUser, admin, members, memberId, onSaved }: {
   };
   return (
     <section aria-label={t('members.admin.chartEditTitle', { name: member.display_name })}
-      className="space-y-3 rounded-xl border border-[var(--border)] p-3">
-      <h3 className="text-sm font-semibold">{t('members.admin.chartEditTitle', { name: member.display_name })}</h3>
+      className={embedded ? 'space-y-3 border-t border-[var(--border)] pt-3' : 'space-y-3 rounded-xl border border-[var(--border)] p-3'}>
+      {!embedded && <h3 className="text-sm font-semibold">{t('members.admin.chartEditTitle', { name: member.display_name })}</h3>}
       <div className="grid gap-3 text-xs md:grid-cols-2">
         <div className={fieldClass}>
           <span className="block">{isAgent ? t('members.admin.parentAgent') : t('members.columns.reportsTo')}</span>
