@@ -34,6 +34,7 @@ from test_template_platform import (
     CONFIG, MANAGER, ORCH, PEOPLE, REVIEWER, TemplateFlowModel, seed as seed_sample,
 )
 from tests.db_support import org_plan_first
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
 ORG_B = "org-sample-b"
@@ -49,7 +50,7 @@ def _legacy_plan_first(engine):
 
 
 def seed_template(engine, name: str, org_id: str) -> int:
-    template = load_template_dir(REPO / "templates" / name)
+    template = load_template_dir(FIXTURE_TEMPLATES / name)
     with engine.connect() as conn:
         seeded = conn.execute(select(template_current.c.version).where(template_current.c.org_id == org_id)).scalar_one_or_none()
     profiles = bind_people(load_people_file(PEOPLE), template)

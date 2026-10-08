@@ -11,10 +11,11 @@ from template.cli import main
 from template.loader import load_template_dir
 from template.people import bind_people, load_people_file
 from template.store import PrincipalConflict, TemplateAlreadySeeded, TemplateStore
+from tests.template_fixtures import FIXTURE_PEOPLE, FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
-TEMPLATES = REPO / "templates"
-PEOPLE = REPO / "configs" / "environments" / "local" / "people.yaml"
+TEMPLATES = FIXTURE_TEMPLATES
+PEOPLE = FIXTURE_PEOPLE
 
 
 def _count(conn, table, org_id, version):

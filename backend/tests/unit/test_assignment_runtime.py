@@ -24,8 +24,9 @@ from harness.runtime.types import (
 )
 from template.interactions import decide_human_assignment, in_requester_chain
 from template.loader import load_template_dir
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
-TEMPLATES = Path(__file__).resolve().parents[3] / "templates"
+TEMPLATES = FIXTURE_TEMPLATES
 SAMPLE_B = load_template_dir(TEMPLATES / "_sample_b")
 ORG, REQUESTER, COORD = "org-test", "user-requester", "coord"
 

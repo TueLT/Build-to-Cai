@@ -35,6 +35,7 @@ from template.store import TemplateStore
 from tests.mcp_support import use_directory
 from test_effect_routing import ORG_B, REPO, seed_template, start_chat, worker_for
 from test_template_platform import CONFIG, MANAGER, NO_ROLE, ORCH, ORG, PEOPLE, TemplateFlowModel
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 ADMIN, ADMIN_B, DESK_HEAD = "user-sample-admin", "user-b-admin", "user-b-desk-head"
 V1 = "/api/v1/admin"
@@ -272,7 +273,7 @@ def test_audit_search_filters_and_pagination(dashboard):
 
 def test_template_versions_and_field_diff_without_values(dashboard, engine):
     client, _ = dashboard
-    template = load_template_dir(REPO / "templates" / "_sample")
+    template = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     changed_text = "Chỉ dẫn đã sửa cho diff (tổng hợp)."
     agents = tuple(agent.model_copy(update={"instructions": changed_text}) if agent.member_id == ORCH else agent
                    for agent in template.agents)

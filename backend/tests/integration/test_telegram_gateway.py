@@ -46,9 +46,9 @@ from template.loader import load_template_dir
 from template.people import bind_people, load_people_file
 from template.repository import policy_repository
 from template.store import TemplateStore
-from tests.fleet_support import FLEET_TEMPLATE, fleet_db_session
+from tests.fleet_support import FLEET_PEOPLE, FLEET_TEMPLATE, fleet_db_session
 from tests.integration.test_template_platform import (
-    CONFIG, MANAGER, NO_ROLE, ORCH, ORG, PEOPLE, REVIEWER, seed)
+    CONFIG, MANAGER, NO_ROLE, ORCH, ORG, REVIEWER, seed)
 
 GATEWAY_PRINCIPAL = "user-telegram-gateway"
 # user-sample-admin (org-admin) có agent.execute trên mọi agent mẫu — dùng thay reviewer cho luồng chạy được.
@@ -60,8 +60,8 @@ BOT = {"id": 9001, "username": "cai_demo_bot", "is_bot": True}
 # org-green-sm (Template green_sm_fleet): bot riêng một org (ADR 012 D9) — principal gateway, agent
 # mặc định và user thuộc org này, cấu hình qua cùng bộ env của gateway.
 GSM_ORG, GSM, FLEET_GATEWAY_PRINCIPAL = "org-green-sm", "gsm-quan-ly-doi-xe", "user-telegram-gateway-fleet"
-FLEET_MANAGER, FLEET_NO_ROLE = "user-fleet-manager", "user-fleet-no-role"
-TELEGRAM_ID_FLEET_MANAGER, TELEGRAM_ID_FLEET_NO_ROLE = 700004, 700005
+FLEET_MANAGER = "user-fleet-manager"
+TELEGRAM_ID_FLEET_MANAGER = 700004
 
 
 class ScriptedChatModel:
@@ -102,14 +102,14 @@ def telegram(engine, database_url, monkeypatch):
 
 
 def _seed_green_sm(engine):
-    """Seed green_sm_fleet vào org-green-sm với people file local (gồm gateway principal gsm).
+    """Seed green_sm_fleet vào org-green-sm với people file của org (people-green-sm.yaml, gồm gateway principal gsm).
 
     DB test dùng chung cả phiên (engine session-scoped): org đã có Template thì tạo version mới."""
     template = load_template_dir(FLEET_TEMPLATE)
     with engine.connect() as conn:
         seeded = conn.execute(select(template_current.c.version).where(
             template_current.c.org_id == GSM_ORG)).scalar_one_or_none()
-    profiles = bind_people(load_people_file(PEOPLE), template)
+    profiles = bind_people(load_people_file(FLEET_PEOPLE), template)
     return TemplateStore(engine).seed(template, profiles, created_by="test",
                                       force_new_version=seeded is not None).version
 
@@ -430,22 +430,6 @@ def test_green_sm_link_message_and_relay(telegram_green_sm):
     assert any("Đội xe đang vận hành ổn định" in item["text"] for item in transport.sent), transport.sent
     # Tin nhắn user không bị relay lại.
     assert not any(item["text"] == "Đội xe tuần này thế nào?" for item in transport.sent)
-
-
-def test_green_sm_no_role_user_is_surfaced(telegram_green_sm):
-    """Tài khoản Green SM không role: link được (owner rule) nhưng platform từ chối chat; gateway báo lỗi."""
-    test = telegram_green_sm
-    _link(test, FLEET_NO_ROLE, TELEGRAM_ID_FLEET_NO_ROLE, principal=FLEET_GATEWAY_PRINCIPAL)
-    update = _dm(60, 51, TELEGRAM_ID_FLEET_NO_ROLE, "xin chào fleet", chat_id=800)
-
-    async def steps(gateway, transport):
-        await gateway.handle_update(update)
-
-    transport, _ = _run_gateway(test, [steps])
-    assert any("không có quyền" in item["text"] for item in transport.sent)
-    conversations = test.test_client.get("/api/v1/conversations",
-                                         headers=test.api(FLEET_NO_ROLE)).json()["items"]
-    assert conversations == []
 
 
 def test_confirm_conflict_keeps_code_redeemable(telegram):

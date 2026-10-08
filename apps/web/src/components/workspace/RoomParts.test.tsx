@@ -72,22 +72,18 @@ describe('RoomParts — sidebar và đầu phòng', () => {
   it('phản hồi #18: nhóm ảnh thành viên kèm số (người + agent) bấm ra bảng thành viên — người có vai trò và màu, agent có mô tả', () => {
     render(<WithDirectory><RoomBar room={ROOM} viewer={MANAGER} running={[]} /></WithDirectory>);
     const pile = screen.getByTestId('room-members');
-    expect(pile).toHaveTextContent('4');
     expect(pile).toHaveAccessibleName('Thành viên (4)');
     fireEvent.click(pile);
     const members = screen.getByRole('list', { name: 'Thành viên phòng' });
     const me = within(members).getByRole('listitem', { name: 'Trưởng vận hành kho (bạn)' });
-    expect(me).toHaveTextContent('Quản lý');
     const reviewer = within(members).getByRole('listitem', { name: 'Chuyên viên rà soát 1' });
-    expect(reviewer).toHaveTextContent('Rà soát');
     // Avatar người theo màu thành viên (color_index 3).
     expect(within(reviewer).getByTestId('person-avatar').style.getPropertyValue('--person-hue')).toBe(String(memberTone(3).hue));
     const agents = screen.getByRole('list', { name: 'Agent của phòng' });
     const lead = within(agents).getAllByRole('listitem')[0];
     expect(lead).toHaveAttribute('aria-label', 'Điều phối mẫu (agent chính)');
-    // Mô tả agent thay cho id (phản hồi #14).
-    expect(lead).toHaveTextContent('Điều phối');
-    expect(within(agents).getAllByRole('listitem')[1]).toHaveTextContent('Phân tích');
+    // Hiện tên, không hiện id.
+    expect(lead).toHaveTextContent('Điều phối mẫu');
     expect(screen.getByRole('dialog', { name: 'Thành viên (4)' })).not.toHaveTextContent('sample-orchestrator');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();

@@ -16,6 +16,7 @@ from template.connectors import McpParams
 from template.loader import load_template_dir
 from template.model import Template
 from tests.mcp_support import GOOGLE_TOKEN_ENV, use_directory
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 TOOL = "ticket_lookup"
 AGENT = "kb-researcher"
@@ -25,7 +26,7 @@ REPO = Path(__file__).resolve().parents[3]
 
 @pytest.fixture(scope="module")
 def sample() -> Template:
-    return load_template_dir(REPO / "templates" / "_sample_b")
+    return load_template_dir(FIXTURE_TEMPLATES / "_sample_b")
 
 
 class Audit:

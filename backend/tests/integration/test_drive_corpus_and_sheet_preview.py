@@ -39,6 +39,7 @@ from template.loader import load_template_dir
 from template.people import bind_people, load_people_file
 from template.repository import current_pin, load_template
 from template.store import TemplateStore
+from tests.template_fixtures import FIXTURE_TEMPLATES
 from test_effect_routing import (  # noqa: F401  (fixture `api`)
     DESK_HEAD, KB_RESEARCHER, ORG_B, PEOPLE, REPO, api, approve, seed_template, start_chat, worker_for,
 )
@@ -95,7 +96,7 @@ def agent_scopes_yaml(write: bool) -> str:
 
 def drive_template(tmp_path, *, agent_scopes: bool = False, write_scope: bool = True, indexed: bool = False):
     directory = tmp_path / "_sample_b_drive"
-    shutil.copytree(REPO / "templates" / "_sample_b", directory)
+    shutil.copytree(FIXTURE_TEMPLATES / "_sample_b", directory)
     tools_yaml = TOOLS_YAML.replace(f', allowed_folders: ["env:{FOLDER_ENV}"]', "") if agent_scopes else TOOLS_YAML
     corpus_yaml = (CORPUS_YAML.replace("strategy: full_context\n    max_tokens: 4000",
                                        "strategy: indexed\n    top_k: 3\n    min_similarity: 0.1")

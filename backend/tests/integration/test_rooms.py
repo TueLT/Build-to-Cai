@@ -30,6 +30,7 @@ from template.model import Template
 from template.people import MemberProfile
 from template.repository import policy_repository
 from template.store import TemplateStore
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
 CONFIG = REPO / "configs"
@@ -47,7 +48,7 @@ POLICY_SOURCE = {"source_id": "stock-policy", "connection_ref": "fixture", "prov
 def room_template() -> Template:
     """`_sample` đổi sang org/agent riêng + một phòng (quản lý, quản trị, chuyên viên rà soát). Corpus `stock-policy`
     chỉ quản lý và quản trị đọc được: chuyên viên rà soát là thành viên phòng không đọc được nguồn đó."""
-    raw = json.dumps(load_template_dir(REPO / "templates" / "_sample").model_dump(mode="json"), ensure_ascii=False)
+    raw = json.dumps(load_template_dir(FIXTURE_TEMPLATES / "_sample").model_dump(mode="json"), ensure_ascii=False)
     for old, new in (("org-sample", ORG), ("sample-orchestrator", LEAD), ("stock-analyst", ANALYST),
                      ("policy-reader", READER)):
         raw = raw.replace(old, new)

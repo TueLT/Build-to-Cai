@@ -19,6 +19,8 @@ interface HierarchyTreeProps {
   selectedId: string | null;
   onSelect: (id: string) => void;
   ariaLabel?: string;
+  /** Avatar riêng cho nút (vd avatar người/mascot agent giống danh bạ); không có thì dùng chữ đầu tên. */
+  renderAvatar?: (node: HierarchyNode) => React.ReactNode;
 }
 
 const NODE_W = 196;
@@ -83,7 +85,7 @@ function computeLayout(nodes: HierarchyNode[], collapsed: Set<string>): LayoutRe
 }
 
 /** Sơ đồ tổ chức theo tuyến báo cáo; nhánh thu gọn/mở rộng được. */
-export const HierarchyTree: React.FC<HierarchyTreeProps> = ({ nodes, selectedId, onSelect, ariaLabel }) => {
+export const HierarchyTree: React.FC<HierarchyTreeProps> = ({ nodes, selectedId, onSelect, ariaLabel, renderAvatar }) => {
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
@@ -159,9 +161,11 @@ export const HierarchyTree: React.FC<HierarchyTreeProps> = ({ nodes, selectedId,
                     aria-pressed={selectedId === node.id}
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs ${avatarBg}`}>
-                        {node.name.slice(0, 2).toUpperCase()}
-                      </div>
+                      {renderAvatar ? renderAvatar(node) : (
+                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs ${avatarBg}`}>
+                          {node.name.slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
                       <div className="text-left min-w-0">
                         <strong className="block text-xs font-semibold leading-tight truncate">{node.name}</strong>
                         <span className="text-xs text-[var(--muted-foreground)] truncate block leading-tight">

@@ -21,9 +21,10 @@ from harness.runtime.types import FinalOutcome, HumanRequestOutcome, MemberCard,
 from template.errors import TemplateError
 from template.loader import export_template_dir, load_template_dir, template_digest
 from task_services.rooms import member_color, room_conversation_id
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
-TEMPLATES = REPO / "templates"
+TEMPLATES = FIXTURE_TEMPLATES
 ROOM = {"id": "phong-kho", "name": "Phòng kho", "roles": ["ops-manager", "reviewer"],
         "agents": ["sample-orchestrator", "stock-analyst", "policy-reader"], "lead": "sample-orchestrator"}
 

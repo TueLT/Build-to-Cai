@@ -469,8 +469,9 @@ describe('ConnectionsView — tài khoản cá nhân (Spec 032)', () => {
       ? jsonResponse({ ...myWith({ status: 'not_connected', email: null }), expected_email: MY_EMAIL })
       : handler(requested, init));
     render(<ConnectionsView devUser={ADMIN} navigateExternal={vi.fn()} />);
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      `Bạn đã chọn tài khoản Google khác với tài khoản đăng nhập (${MY_EMAIL}). Hãy chọn đúng tài khoản.`);
+    // Spinner tải danh mục cũng là role="status": tìm đúng thông báo trong các status.
+    const mismatch = `Bạn đã chọn tài khoản Google khác với tài khoản đăng nhập (${MY_EMAIL}). Hãy chọn đúng tài khoản.`;
+    await waitFor(() => expect(screen.getAllByRole('status').map((el) => el.textContent)).toContain(mismatch));
     expect(window.location.search).toBe('');
     fireEvent.click(await screen.findByRole('button', { name: 'Kết nối' }));
     expect(await screen.findByRole('dialog')).toHaveTextContent(`chọn tài khoản ${MY_EMAIL}`);

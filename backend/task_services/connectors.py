@@ -20,7 +20,7 @@
   `effects.yaml`) trên mục `allow_write: true`. Danh mục hiển thị `allow_write` và giới hạn đang áp (Spec 022 §3).
 
 Binding thuộc một connector khi `server_ref` là `directory:<id>` hoặc manifest đã pin có origin trùng
-origin của mục danh mục (binding `env:` viết tay trong Template, ví dụ `_sample_b`).
+origin của mục danh mục (binding `env:` viết tay trong Template, ví dụ Template fixture test `_sample_b`).
 
 Kết nối tài khoản của org (Spec 018, mục danh mục `org_oauth: true`, giao thức `integrations.mcp_account`):
 

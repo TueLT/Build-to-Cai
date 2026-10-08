@@ -13,8 +13,9 @@ import { AgentMemoryPanel } from './AgentMemoryPanel';
 import { agentCommand } from './agentCommand';
 import { ReasoningEffortField, RunLimitsSection } from './AgentTuningFields';
 import { ChipField, fieldClass, inputClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption } from './AgentFormParts';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
+import { LoadingRegion, Skeleton, SkeletonList } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
 import { TabPanel } from '../common/TabPanel';
 import { Modal } from '../common/Modal';
@@ -115,7 +116,12 @@ export function AgentsView({ devUser, initialAgentId = null, onSaved }: {
         setListNotice(t('agents.created', { id: receipt.agent_id, version: receipt.template_version }));
       }} />}
     <TabPanel active={activeTab === 'agents'}>
-      {loading && <ApiLoading label={t('agents.loading')} />}
+      {loading && <LoadingRegion loading label={t('agents.loading')}
+        skeleton={<div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]"><div className="space-y-3">
+          <div className="flex min-h-7 items-center"><Skeleton className="h-3 w-24" /></div>
+          <Skeleton className="h-[34px] w-full rounded-lg" />
+          <SkeletonList rows={5} />
+        </div></div>} />}
       {error && <ApiErrorBanner error={error} onRetry={reloadAll} />}
       {!loading && !error && !agents.length && <p>{t('agents.empty')}</p>}
       {showList && <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
@@ -341,7 +347,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onDirtyChange, onReque
     : (dirty ? t('agents.unsaved') : t('agents.upToDate'));
   // Cột sửa tối đa 768px để dòng chữ trong ô nhập và thông báo không kéo quá dài trên màn rộng.
   return <div className="min-w-0 max-w-3xl space-y-3">
-    {config.loading && !view && <ApiLoading label={t('agents.loadingConfig')} />}
+    {config.loading && !view && <LoadingRegion loading label={t('agents.loadingConfig')} />}
     {error && !confirming && <ConfigurationError error={error} saving={actionError !== null} onRetry={() => { setError(null); config.reload(); }} />}
     {sent ? <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--green)]/40 bg-[var(--green-soft)] p-3 text-xs">
       <MorphIcon icon={CircleCheck} size={16} className="shrink-0 text-[var(--green)]" />

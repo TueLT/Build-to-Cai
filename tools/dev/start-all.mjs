@@ -1,8 +1,8 @@
 // Chạy cả platform local bằng một lệnh: `npm run dev:all`.
 //
 // Khởi động theo thứ tự các script có sẵn trong package.json:
-//   1. `mcp:fixture` (cổng 8765): fixture MCP server; `_sample_b` bind tool MCP nên API/worker cần nó.
-//      Bỏ qua bằng `--no-mcp` khi không dùng Template có tool MCP.
+//   1. `mcp:fixture` (cổng 8765): fixture MCP server (mục `servicedesk` của danh mục local); chỉ Template fixture test
+//      `_sample_b` (backend/tests/fixtures) bind tool của nó. Bỏ qua bằng `--no-mcp` khi không dùng Template đó.
 //   2. `mcp:google` (cổng 8766): MCP server Google Drive/Sheets (Spec 016, Spec 018). Cần token chia sẻ
 //      `CAI_GOOGLE_MCP_SHARED_TOKEN` (shell, file env của server, hoặc `.env` của cAI — cùng giá trị API dùng qua
 //      `auth_ref` của danh mục) và một chế độ: OAuth (`CAI_GOOGLE_MCP_CLIENT_ID`), service account
@@ -32,7 +32,7 @@
 //      `CAI_ENV=local`: `templates/green_sm_fleet=org-green-sm`; `off` để tắt) — chỉ khi file Template đổi so với lần
 //      dev:all seed trước (ghi trong `.local/dev/seeded.json`). Org chưa có Template → seed lần đầu; đã có → version mới
 //      (`--force-new-version`). DB là nguồn sự thật (ADR 009): sửa trên UI được giữ tới khi file Template đổi. Bỏ bằng
-//      `--no-seed`. File người dùng: `CAI_PEOPLE_FILE` hoặc `configs/environments/local/people.yaml`.
+//      `--no-seed`. File người dùng: `CAI_PEOPLE_FILE` hoặc `configs/environments/local/people-green-sm.yaml`.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -335,7 +335,7 @@ async function seedChangedTemplates() {
   const statePath = join(stateDir, 'seeded.json');
   const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : {};
   const people = (process.env.CAI_PEOPLE_FILE ?? '').trim() || (caiEnv.CAI_PEOPLE_FILE ?? '').trim()
-    || 'configs/environments/local/people.yaml';
+    || 'configs/environments/local/people-green-sm.yaml';
   for (const { dir, org } of seedTargets()) {
     const key = `${dir}=${org}`;
     const digest = dirDigest(resolve(repoRoot, dir));

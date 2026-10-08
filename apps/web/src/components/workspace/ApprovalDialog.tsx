@@ -18,7 +18,8 @@ import {
   type EffectPayload,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
 import { ArrowRight, X } from 'lucide';
 import { useRefDisplay } from './identityDisplay';
@@ -260,7 +261,7 @@ export function ApprovalDialog({ proposalId, devUser, proposerRef, onClose, onDe
           </button>
         </div>
 
-        {!view && approval.loading && <ApiLoading label={t('approvalDialog.loading')} />}
+        {!view && approval.loading && <LoadingRegion loading label={t('approvalDialog.loading')} />}
         {!view && approval.error && <ApiErrorBanner error={approval.error} onRetry={approval.reload} />}
 
         {view && (

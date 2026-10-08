@@ -23,6 +23,7 @@ from template.loader import load_template_dir
 from test_template_platform import (  # noqa: F401
     ANALYST, CONFIG, DIRECTOR, MANAGER, NO_ROLE, ORCH, ORG, REPO, sample, seed,
 )
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 GUIDANCE = "Đừng dùng sheet; xem bảng dữ liệu kho-b (tổng hợp)"
 
@@ -308,7 +309,7 @@ def test_direct_mention_targets_the_agent_and_needs_agent_execute(sample, engine
     assert (missing.status_code, missing.json()["code"]) == (422, "target_agent_required")
 
     # Template biến thể: ops-manager không còn agent.execute trên stock-analyst → giao thẳng bị 403.
-    base = load_template_dir(REPO / "templates" / "_sample")
+    base = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     roles = tuple(role.model_copy(update={"permissions": tuple(
         item for item in role.permissions if not (item.action == "agent.execute" and str(item.resource).endswith(ANALYST)))})
         if role.role_id == "ops-manager" else role for role in base.roles)

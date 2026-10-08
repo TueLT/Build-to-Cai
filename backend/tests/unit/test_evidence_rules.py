@@ -20,8 +20,9 @@ from harness.runtime.types import (
 )
 from template.effects import effect_spec, evidence_rules_for
 from template.loader import load_template_dir
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
-TEMPLATES = Path(__file__).resolve().parents[3] / "templates"
+TEMPLATES = FIXTURE_TEMPLATES
 SAMPLE = load_template_dir(TEMPLATES / "_sample")
 SAMPLE_B = load_template_dir(TEMPLATES / "_sample_b")
 NOW = datetime(2026, 9, 24, tzinfo=timezone.utc)

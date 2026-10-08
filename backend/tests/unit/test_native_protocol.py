@@ -35,6 +35,7 @@ from runtime_config import ConfigurationError, model_protocol
 from template.loader import load_template_dir, template_digest
 from template.runtime import TemplateAgentRegistry
 from tests.sandbox_support import FakeOpenAI, container_of, function_call, native_context, native_response
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
 ORCH, ANALYST = "sample-orchestrator", "stock-analyst"
@@ -353,7 +354,7 @@ def test_invalid_responses_are_rejected_with_a_repair_message(calls, message):
 
 @pytest.fixture
 def registry():
-    template = load_template_dir(REPO / "templates" / "_sample")
+    template = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     pin = TemplatePin(org_id=template.org_id, version=1, digest=template_digest(template))
     return TemplateAgentRegistry(template, pin, REPO / "configs" / "models.json", revisions={},
                                  active_agent_ids={agent.member_id for agent in template.agents})

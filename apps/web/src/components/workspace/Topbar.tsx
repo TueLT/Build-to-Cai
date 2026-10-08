@@ -2,7 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavPage } from '../../types/cai-workspace';
 import { ApiError, NotificationView } from '../../api/client';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
 import {
   Sun,
@@ -236,7 +237,8 @@ export const Topbar: React.FC<TopbarProps> = ({
                     <ApiErrorBanner error={notificationsError} onRetry={onReloadNotifications} />
                   </div>
                 )}
-                {notificationsLoading && <ApiLoading label={t('notifications.loading')} />}
+                {notificationsLoading && <LoadingRegion loading label={t('notifications.loading')}
+                  skeleton={<SkeletonList rows={3} lines={2} className="divide-y divide-[var(--border)]" rowClassName="py-2.5 pl-6 pr-4" />} />}
                 {!notificationsLoading && !notificationsError && notifications.length > 0 &&
                   [...notifications].sort((a, b) => b.sequence - a.sequence).map((item) => (
                     <div
@@ -329,7 +331,7 @@ export const Topbar: React.FC<TopbarProps> = ({
         <button
           type="button"
           onClick={toggleLanguage}
-          className="flex items-center justify-center h-8 px-2.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-[var(--foreground)] transition-colors text-xs font-semibold cursor-pointer shadow-sm min-w-[36px]"
+          className="flex items-center justify-center h-8 px-2.5 rounded-[var(--radius-md)] hover:bg-[var(--secondary)] text-[var(--foreground)] transition-colors text-xs font-semibold cursor-pointer min-w-[32px]"
           title={t('common.switchLanguage')}
           aria-label={t('common.language', 'Language')}
         >

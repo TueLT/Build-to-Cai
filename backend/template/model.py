@@ -24,7 +24,7 @@ FORMAT_VERSION = 2
 # ID trong Template: chữ thường, số, gạch ngang (kiểu slug). tool_id có gạch dưới (built-in hoặc tool
 # connector, ADR 011 D2); không trùng dạng với slug nên `tool:`/`corpus:` không lẫn nhau.
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")]
-# template_id cho phép gạch dưới đầu để khớp thư mục `_sample`, `_sample_b`.
+# template_id cho phép gạch dưới đầu để khớp thư mục Template fixture test `_sample`, `_sample_b`.
 TemplateId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_][a-z0-9_-]{0,62}$")]
 EffectType = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 ToolId = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]

@@ -29,6 +29,7 @@ from template.store import TemplateStore
 from tests.sandbox_support import FakeOpenAI, FakeResponse, code_call, container_of, request_context
 from test_effect_routing import REPO, api, worker_for  # noqa: F401  (fixture `api`)
 from test_template_platform import PEOPLE
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 ORG = "org-sample-sandbox"
 OWNER = "user-sandbox-owner"
@@ -53,7 +54,7 @@ def report(statement: str, refs: list[str]) -> dict:
 
 def seed_variant(engine) -> None:
     """`_sample_sandbox` + `source` của hai tool (Template khai tiêu đề/loại) + corpus quy định cho agent phân tích."""
-    template = load_template_dir(REPO / "templates" / "_sample_sandbox")
+    template = load_template_dir(FIXTURE_TEMPLATES / "_sample_sandbox")
     displays = {"ticket_export": ToolSourceDisplay(title="Sổ ticket"),
                 "ticket_lookup": ToolSourceDisplay(kind="lookup", title="Tra ticket", scope_args=("ticket_id",))}
     tools = tuple(tool.model_copy(update={"source": displays[tool.tool_id]}) if tool.tool_id in displays else tool

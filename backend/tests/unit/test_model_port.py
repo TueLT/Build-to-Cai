@@ -16,6 +16,7 @@ from harness.runtime.openai_model import OpenAIModelPort, _Decision
 from harness.runtime.types import ModelContext
 from template.loader import load_template_dir, template_digest
 from template.runtime import TemplateAgentRegistry
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
 ORCH, ANALYST, READER = "sample-orchestrator", "stock-analyst", "policy-reader"
@@ -24,7 +25,7 @@ CONTEXT = ModelContext(run_id="run-1", agent_id=ORCH, phase="act", objective="ph
 
 @pytest.fixture
 def registry():
-    template = load_template_dir(REPO / "templates" / "_sample")
+    template = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     pin = TemplatePin(org_id=template.org_id, version=1, digest=template_digest(template))
     return TemplateAgentRegistry(template, pin, REPO / "configs" / "models.json", revisions={},
                                  active_agent_ids={agent.member_id for agent in template.agents})
@@ -293,7 +294,7 @@ def _effort_registry(tmp_path, effort):
     source = (REPO / "configs" / "models.json").read_text(encoding="utf-8")
     models.write_text(source.replace('"model": "gpt-5.6-luna",', f'"model": "gpt-5.6-luna", "reasoning_effort": '
                                      f'{json.dumps(effort)},', 1), encoding="utf-8")
-    template = load_template_dir(REPO / "templates" / "_sample")
+    template = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     pin = TemplatePin(org_id=template.org_id, version=1, digest=template_digest(template))
     return TemplateAgentRegistry(template, pin, models, revisions={},
                                  active_agent_ids={agent.member_id for agent in template.agents})
@@ -345,7 +346,7 @@ def test_reasoning_effort_is_validated_and_absent_by_default(tmp_path, registry)
 
 
 def _agent_effort_registry(models_file: Path, effort: str | None):
-    template = load_template_dir(REPO / "templates" / "_sample")
+    template = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     agents = tuple(agent.model_copy(update={"reasoning_effort": effort}) if agent.member_id == ORCH else agent
                    for agent in template.agents)
     template = template.model_copy(update={"agents": agents})
@@ -379,7 +380,7 @@ def test_agent_reasoning_effort_without_catalog_value_and_absent_keeps_digest():
 def test_template_agent_reasoning_effort_is_validated():
     from pydantic import ValidationError
 
-    template = load_template_dir(REPO / "templates" / "_sample")
+    template = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     member = next(agent for agent in template.agents if agent.member_id == ORCH)
     with pytest.raises(ValidationError):
         type(member).model_validate(member.model_dump() | {"reasoning_effort": "extreme"})

@@ -17,6 +17,7 @@ import {
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { LoadingRegion } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
 import { X, ShieldCheck } from 'lucide';
 import { Disclosure } from '../common/Disclosure';
@@ -490,7 +491,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
 
         {!view && (
           <div className="p-5 text-xs">
-            {approval.loading && <ApiLoading label={t('approval.panel.loading')} />}
+            {approval.loading && <LoadingRegion loading label={t('approval.panel.loading')} />}
             {approval.error && <ApiErrorBanner error={approval.error} onRetry={approval.reload} />}
           </div>
         )}

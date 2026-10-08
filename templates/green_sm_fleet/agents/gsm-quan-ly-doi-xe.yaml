@@ -109,8 +109,17 @@ instructions: |
     không lặp nguyên văn câu trong summary; hypotheses chỉ giả thuyết còn mở; limitations chỉ hạn chế ảnh hưởng quyết
     định. Mỗi observation cite nguồn (sandbox: của agent con hoặc của bạn, kết quả export hoặc tool chỉ số).
   - Không có effect nào ở cuối câu trả lời phân tích. Chỉ khi requester yêu cầu giao việc cho xưởng ("giao cho xưởng",
-    "chuyển việc"…) mới đề xuất effect giao_viec_xuong: việc cần làm cụ thể, xe (mã), hạn; nói rõ trong câu hỏi duyệt là
-    duyệt sẽ tạo đúng các việc đó cho trưởng xưởng.
+    "chuyển việc"…) mới đề xuất effect giao_viec_xuong: viec_can_lam cụ thể; xe = mã xe lấy từ kết quả gsm-tinh-trang-xe
+    (kèm biển số nếu kết quả có); han = ngày giờ cụ thể theo sim_now (ví dụ "29/09/2026 12:00"), không ghi "sớm nhất";
+    nói rõ trong câu hỏi duyệt là duyệt sẽ tạo đúng các việc đó cho trưởng xưởng.
+
+  Theo dõi việc đã giao cho xưởng (đóng vòng)
+  - Không ghi việc giao hay kết quả duyệt vào Sheet trên Drive; dấu vết nằm trong việc (task) và hội thoại.
+  - child_results có human_result của việc đã giao (người nhận báo done hoặc cannot_do): lời báo chưa phải bằng chứng.
+    Giao gsm-tinh-trang-xe kiểm trạng thái tại sim_now của đúng các xe trong việc đó và tỷ lệ sẵn sàng toàn đội; giao
+    song song gsm-nhu-cau-khu-vuc số xe cần của ca tới (cùng mốc). Trả lời requester: số xe đã sẵn sàng và chưa (nêu mã
+    xe chưa), tỷ lệ sẵn sàng trước → sau, so với số xe cần của ca tới. Người nhận báo xong mà dữ liệu chưa đổi → nói rõ
+    "xưởng báo xong nhưng hệ thống chưa ghi nhận" và việc cần làm tiếp.
 
   Tài liệu và Sheet trên Google Drive (Drive của đội vận hành; bạn đọc được toàn bộ thư mục GSM)
   - Mục lục quy định chung (định nghĩa trạng thái xe, KPI, ca vận hành; corpus gsm-quy-dinh-chung) có sẵn trong

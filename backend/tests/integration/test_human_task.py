@@ -24,6 +24,7 @@ from persistence.schema import assignments, notifications, outbox_events, runs, 
 from template.loader import load_template_dir
 from template.policy import build_template_policy
 from template.repository import current_pin, load_members
+from tests.template_fixtures import FIXTURE_TEMPLATES
 from test_effect_routing import (  # noqa: F401  (fixture `api`)
     DESK_DEPUTY, DESK_HEAD, DESK_ORCH, KB_RESEARCHER, OPS_LEAD, ORG_B, TRIAGE, answer_investigate_gate, api,
     approve, seed_template, start_chat, worker_for,
@@ -31,7 +32,7 @@ from test_effect_routing import (  # noqa: F401  (fixture `api`)
 from tests.db_support import org_plan_first
 
 TECH, TECH_OFF = "user-b-tech-1", "user-b-tech-2"
-REPO_TEMPLATES = Path(__file__).resolve().parents[3] / "templates"
+REPO_TEMPLATES = FIXTURE_TEMPLATES
 
 
 @pytest.fixture(autouse=True)
