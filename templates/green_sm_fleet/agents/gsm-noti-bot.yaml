@@ -7,9 +7,9 @@ responsibilities: >-
 supervisor_role: quan-ly-doi-xe
 reports_to: null
 model_ref: model-gsm-notify
-tools: [describe_kpi, export_kpi, code_sandbox, workspace_files, drive_search, drive_list_folder, drive_read, sheets_outline, sheets_read_rendered]
+tools: [describe_kpi, export_kpi, code_sandbox, drive_search, drive_list_folder, drive_read, sheets_outline, sheets_read_rendered]
 corpora: [gsm-canh-bao]
-skills: [danh-gia-canh-bao, sandbox-data-analysis, workspace-files]
+skills: [danh-gia-canh-bao]
 effects: [canh_bao_doi_xe]
 # Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (effect ghi Sheet) — tool khai một lần trong tools.yaml.
 connector_scopes:

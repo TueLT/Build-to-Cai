@@ -432,10 +432,17 @@ class PlatformServices:
         row = files.get(context.org_id, file_id)
         if row is None or row["deleted_at"] is not None:
             raise deny("file_unavailable")
-        owner = files.conversation_owner(context.org_id, row["conversation_id"])
-        if owner is None or owner != context.initiator_user_id:
+        try:
+            conversation = self._conversation(context.org_id, row["conversation_id"])
+        except NotFound:
+            raise deny("file_unavailable") from None
+        principal = context.initiator_user_id
+        if not self._is_conversation_member(context.org_id, principal, conversation):
             raise deny("conversation_not_member")
-        requester = self.viewer(context.initiator_user_id) if context.is_agent_execution else context
+        if row.get("origin") == "agent" and not self._agent_file_visible(context.org_id, principal, row):
+            raise deny("answer_not_shared")
+        requester = self.viewer(principal) if context.is_agent_execution else context
+        owner = self._conversation_owner(principal, conversation)
         if conversation_id is not None:
             if row["conversation_id"] != conversation_id:
                 raise deny("file_not_in_conversation")
@@ -447,6 +454,32 @@ class PlatformServices:
             if file_id not in offered:
                 raise deny("file_not_offered")
         return decision
+
+    def _is_conversation_member(self, org_id: str, principal_id: str, conversation: dict[str, Any]) -> bool:
+        """Membership của hội thoại chứa file (Project Lead 08/10/2026 Q20): riêng → chỉ người tạo; phòng (Spec 055) →
+        người đang giữ một role của phòng."""
+        from task_services.rooms import is_room, room_member_ids
+
+        if not is_room(conversation):
+            return conversation["created_by"] == principal_id
+        with self._engine.connect() as conn:
+            return principal_id in room_member_ids(conn, org_id, conversation["room_id"])
+
+    def _agent_file_visible(self, org_id: str, principal_id: str, row: dict[str, Any]) -> bool:
+        """File agent lưu (Spec 031 §1, Q20) theo độ hiển thị của câu trả lời của yêu cầu đã tạo ra nó: câu trả lời cuối
+        của run gốc còn "Chỉ bạn thấy" (`visibility = private`) hoặc chưa có → chỉ requester; đã chia sẻ với nhóm
+        (`room`, chia sẻ = công bố, 04/10) → mọi thành viên hội thoại."""
+        from persistence.message_kinds import final_message_id
+        from persistence.sandbox import _ROOT_OF
+
+        with self._engine.connect() as conn:
+            root = conn.execute(_ROOT_OF, {"run_id": row.get("source_run_id") or ""}).first()
+            if root is None:
+                return False
+            initiator = conn.execute(select(runs.c.initiator_id).where(runs.c.run_id == root.run_id)).scalar()
+            visibility = conn.execute(select(messages.c.visibility).where(
+                messages.c.org_id == org_id, messages.c.message_id == final_message_id(root.run_id))).scalar()
+        return visibility == "room" or principal_id == initiator
 
     @staticmethod
     def _enforce(decision: Decision, *, approval_handled: bool) -> Decision:

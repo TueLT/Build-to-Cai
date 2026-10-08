@@ -9,6 +9,8 @@ Luồng PostgreSQL đầy đủ: `tests/integration/test_code_sandbox_flow.py`.
 
 import hashlib
 import json
+import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -124,8 +126,8 @@ def _issues(error: TemplateError) -> str:
 
 def test_sample_template_validates_with_sandbox_on(template):
     assert {tool.tool_id: tool.result for tool in template.tools} == {
-        "code_sandbox": "context", "workspace_files": "context", "ticket_export": "file", "ticket_lookup": "context"}
-    assert all("code_sandbox" in agent.tools and "workspace_files" in agent.tools for agent in template.agents)
+        "code_sandbox": "context", "conversation_files": "context", "ticket_export": "file", "ticket_lookup": "context"}
+    assert all("code_sandbox" in agent.tools and "conversation_files" in agent.tools for agent in template.agents)
 
 
 def test_off_backend_rejects_template_binding_code_sandbox(template, monkeypatch):
@@ -133,14 +135,14 @@ def test_off_backend_rejects_template_binding_code_sandbox(template, monkeypatch
     with pytest.raises(TemplateError) as error:
         check_template(template)
     text = _issues(error.value)
-    # Cả `code_sandbox` và `workspace_files` (Spec 031 §1) đều cần sandbox được bật.
     assert "tools[1]" in text and "hiện là off" in text
-    assert "workspace_files cần sandbox được bật" in text
-    # Không agent nào bind tool cần sandbox → Template vẫn seed được khi tắt (binding trong tools.yaml chỉ là catalog).
+    # `conversation_files` (Spec 031 §1) không cần sandbox: file hội thoại là lưu trữ của platform.
+    assert "conversation_files" not in text
+    # Không agent nào bind code_sandbox → Template vẫn seed được khi tắt (binding trong tools.yaml chỉ là catalog); skill
+    # cần code_sandbox bỏ theo.
     def drop_sandbox_tools(agent):
-        agent.update(tools=[t for t in agent["tools"] if t not in {"code_sandbox", "workspace_files"}])
-        agent.update(skills=[s for s in agent.get("skills", [])
-                             if s not in {"sandbox-data-analysis", "workspace-files"}])
+        agent.update(tools=[t for t in agent["tools"] if t != "code_sandbox"])
+        agent.update(skills=[s for s in agent.get("skills", []) if s != "sandbox-data-analysis"])
 
     without = _variant(template, lambda c: [drop_sandbox_tools(a) for a in c["agents"]])
     assert check_template(without) is without
@@ -258,6 +260,62 @@ def test_backend_reuses_live_container_attaches_new_files_and_recreates_when_exp
     # File không còn được phép (không có trong `files`) → không dùng lại container đang gắn file đó.
     fourth, _ = backend.prepare(root_run_id="root", run_id="run-1", files=[b], content=lambda _: CSV, handle=third)
     assert fourth.created and client.container_file_names(fourth.container_id) == {"rf_b.csv"}
+
+
+class _Concurrency:
+    """Bọc một hàm của client giả: đếm số lời gọi chạy cùng lúc (đỉnh) để kiểm song song/tuần tự."""
+
+    def __init__(self, call):
+        self._call, self._lock, self._in_flight, self.peak, self.calls = call, threading.Lock(), 0, 0, 0
+
+    def __call__(self, *args, **kwargs):
+        with self._lock:
+            self._in_flight += 1
+            self.calls += 1
+            self.peak = max(self.peak, self._in_flight)
+        time.sleep(0.02)
+        try:
+            return self._call(*args, **kwargs)
+        finally:
+            with self._lock:
+                self._in_flight -= 1
+
+
+def test_backend_uploads_in_parallel_and_never_attaches_concurrently():
+    # Agent điều phối resume sau agent con: nhiều file export mới. Upload song song; gắn vào container đang sống thì
+    # OpenAI trả 409 `container_modified_concurrently` nếu song song → nhiều file mới thì tạo container mới một lời gọi.
+    client = FakeOpenAI()
+    backend = OpenAICodeInterpreterBackend(client)
+    first, _ = backend.prepare(root_run_id="root", run_id="run-1", files=[], content=lambda _: CSV, handle=None)
+    uploads = client.files.create = _Concurrency(client.files.create)
+    attaches = client.containers.files.create = _Concurrency(client.containers.files.create)
+    files = [run_file(f"rf_{n}") for n in range(12)]
+    second, uploaded = backend.prepare(root_run_id="root", run_id="run-1", files=files, content=lambda _: CSV,
+                                       handle=first)
+    assert set(uploaded) == {f"rf_{n}" for n in range(12)} and second.attached == uploaded
+    assert uploads.peak > 1  # upload không gọi tuần tự từng file
+    assert second.created and second.container_id != first.container_id and attaches.calls == 0
+    assert client.container_file_names(second.container_id) == {f"rf_{n}.csv" for n in range(12)}
+    # Ít file mới: gắn vào container đang sống, từng file một.
+    kept = [run_file(f"rf_{n}", remote=uploaded[f"rf_{n}"]) for n in range(12)]
+    third, _ = backend.prepare(root_run_id="root", run_id="run-1", files=kept + [run_file("rf_x"), run_file("rf_y")],
+                               content=lambda _: CSV, handle=second)
+    assert third.container_id == second.container_id and not third.created
+    assert attaches.calls == 2 and attaches.peak == 1
+
+
+def test_runtime_open_reports_prepare_stats():
+    client = FakeOpenAI()
+    store = MemoryStore([run_file("rf_a")])
+    runtime = runtime_for(store, client)
+    turn = runtime.open(run_id="run-1", agent_id=ANALYST, scope_ref="scope")
+    assert turn.prepare_stats["container_created"] and turn.prepare_stats["files"] == 1
+    assert turn.prepare_stats["attached_now"] == 1 and turn.prepare_stats["duration_ms"] >= 0
+    store.files["rf_b"] = run_file("rf_b")
+    store.contents["rf_b"] = CSV
+    turn = runtime.open(run_id="run-1", agent_id=ANALYST, scope_ref="scope")
+    assert not turn.prepare_stats["container_created"]
+    assert turn.prepare_stats["files"] == 2 and turn.prepare_stats["attached_now"] == 1
 
 
 def test_backend_collects_calls_outputs_and_produced_files():
@@ -457,6 +515,20 @@ def test_model_port_adds_hosted_tool_include_and_file_list_and_resolves_turn_ref
     assert outcome.report.source_refs == ["sandbox:ci_read"]
     assert [result.call_id for result in executed] == ["ci_read", "ci_mean"]
     assert len(store.executions) == 2
+
+
+def test_model_port_traces_sandbox_prepare(registry):
+    client = FakeOpenAI()
+    client.responses.handler = lambda request: FakeResponse(output_parsed=decision())
+    steps = []
+    port = OpenAIModelPort(client, registry, max_output_tokens=1000, request_timeout_seconds=30,
+                           sandbox=runtime_for(MemoryStore([run_file("rf_a")]), client),
+                           trace=lambda name, inputs, outputs: steps.append((name, dict(inputs), dict(outputs))))
+    port.decide(CONTEXT)
+    ((name, inputs, outputs),) = [step for step in steps if step[0] == "sandbox:prepare"]
+    assert inputs == {"run_id": "run-1", "agent_id": ANALYST}
+    assert outputs["files"] == 1 and outputs["attached_now"] == 1 and outputs["container_created"]
+    assert "duration_ms" in outputs
 
 
 def test_model_port_without_code_sandbox_binding_sends_no_hosted_tool(registry, template):

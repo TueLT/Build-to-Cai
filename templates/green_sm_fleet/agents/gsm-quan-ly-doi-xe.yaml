@@ -9,10 +9,10 @@ supervisor_role: quan-ly-doi-xe
 reports_to: null
 model_ref: model-gsm-orchestrator
 delegates: [gsm-tinh-trang-xe, gsm-ha-tang-sac, gsm-nhu-cau-khu-vuc]
-tools: [retrieve_evidence, code_sandbox, workspace_files, drive_search, drive_list_folder, drive_read, sheets_outline, sheets_read_rendered,
+tools: [retrieve_evidence, code_sandbox, conversation_files, drive_search, drive_list_folder, drive_read, sheets_outline, sheets_read_rendered,
         find_meeting_time, personal_calendar_list_events]
 corpora: [gsm-quy-dinh-chung, gsm-ke-hoach]
-skills: [phan-tich-nguyen-nhan, lap-lich-bao-duong, sandbox-data-analysis, workspace-files]
+skills: [phan-tich-nguyen-nhan, lap-lich-bao-duong, sandbox-data-analysis, conversation-files]
 effects: [giao_viec_xuong, sheet_ghi_de_o, sheet_them_dong_cuoi, sheet_chen_dong, sheet_xoa_dong, sheet_dinh_dang, sheet_ghi_chu,
           lich_hop_tao, lich_hop_doi, lich_hop_huy]
 # Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (effect ghi Sheet) — tool khai một lần trong tools.yaml.

@@ -2,7 +2,7 @@
 
 - Trạng thái: **Đầu vào nghiên cứu.** Team DevOps chọn tech stack và cách dựng; tài liệu này chỉ nêu yêu cầu, ràng buộc và các lựa chọn đã biết. Chưa có quyết định kỹ thuật nào ở đây là bắt buộc.
 - Bối cảnh: [ADR 013](../decisions/013-self-hosted-sandbox-and-browser.md) (nới ADR 009 cho browser, không cho desktop), [Spec 031](../specs/031-self-hosted-sandbox-and-browser.md) (yêu cầu chức năng), [Spec 024](../specs/024-agent-code-sandbox.md) (sandbox hiện dùng OpenAI Code Interpreter).
-- **Cập nhật 06/10/2026:** hai câu đầu của §6 đã có đáp án thực tế — sandbox code chạy **chung máy với platform, bằng Docker thường** (nhánh `feat/vm-like-skills`: `--network none`, rootfs read-only, trần CPU/RAM/PID; gVisor/microVM vẫn là khuyến nghị cho production). Browser (pha sau) dự kiến **Playwright trong container, allowlist domain ở lớp ứng dụng**; chặn egress network-level và tăng cường cô lập cho production vẫn cần DevOps chốt.
+- **Cập nhật 08/10/2026 (Project Lead review PR 132):** final demo (PoC, có deploy) chạy sandbox code **chung máy với platform, bằng Docker thường, không gVisor** (`--network none`, rootfs read-only, trần CPU/RAM/PID; một container mỗi yêu cầu, xóa khi yêu cầu xong, không warm pool). gVisor/microVM và browser vẫn là việc của production/pha sau, chưa chốt.
 - Mọi con số dưới đây là **ước lượng**, cần DevOps đo lại.
 
 ## 1. Cần gì

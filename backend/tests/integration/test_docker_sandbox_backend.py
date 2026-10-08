@@ -17,11 +17,15 @@ from harness.runtime.sandbox.docker_backend import CONTAINER_PREFIX, DockerExecB
 from harness.runtime.sandbox.exec_runtime import SandboxExecRuntime
 
 IMAGE = "cai-sandbox-python:latest"
+# Cây run test đã tạo trong phiên: fixture chỉ dọn container của chính test (không đụng sandbox của dev stack đang chạy).
+CREATED: set[str] = set()
 
 
 def fresh_id() -> str:
     """Run id độc nhất mỗi lần chạy test: không đụng container/workspace của phiên trước."""
-    return f"t{uuid.uuid4().hex[:12]}"
+    root = f"t{uuid.uuid4().hex[:12]}"
+    CREATED.add(root)
+    return root
 
 
 def _docker_ok() -> bool:
@@ -51,12 +55,13 @@ def make_backend(tmp_path, *, exec_timeout_seconds: int = 60) -> DockerExecBacke
 
 @pytest.fixture(autouse=True)
 def _cleanup_sandbox_containers():
-    """Dọn container sandbox của test (test tạo container ngoài DB nên job dọn của worker không thấy)."""
+    """Dọn container sandbox của chính test (test tạo container ngoài DB nên job dọn của worker không thấy); chỉ theo
+    tên `cai-sbx-<cây run test>` — không xóa container sandbox khác trên máy."""
     yield
-    ids = subprocess.run(["docker", "ps", "-aq", "--filter", "label=cai.sandbox=1"],  # noqa: S603, S607
-                         capture_output=True, timeout=30).stdout.decode().split()
-    if ids:
-        subprocess.run(["docker", "rm", "-f", *ids], capture_output=True, timeout=60)  # noqa: S603, S607
+    names = [f"{CONTAINER_PREFIX}{root}" for root in sorted(CREATED)]
+    if names:
+        subprocess.run(["docker", "rm", "-f", *names], capture_output=True, timeout=60)  # noqa: S603, S607
+    CREATED.clear()
 
 
 def run_file(name: str, content: bytes, *, file_id: str = "rf_1"):
@@ -73,9 +78,10 @@ class FakeStore:
         self._files = list(files)
         self.saved: list = []
         self.executions: list = []
+        self.root = fresh_id()
 
     def root_run_id(self, run_id):
-        return "run_root"
+        return self.root
 
     def visible_files(self, run_id):
         return list(self._files)
@@ -90,6 +96,9 @@ class FakeStore:
         pass
 
     def known_produced(self, run_id):
+        return set()
+
+    def tree_digests(self, run_id):
         return set()
 
     def produced_budget(self, run_id):

@@ -6,6 +6,7 @@ from typing import Protocol
 
 from harness.runtime.budget import TreeLimits, TreeUsage
 from harness.runtime.types import (
+    ConversationFilesQuery,
     EffectReceipt,
     EffectRequest,
     FileQuery,
@@ -20,7 +21,6 @@ from harness.runtime.types import (
     TemplateChangeQuery,
     ToolCallOutcome,
     ToolCallResult,
-    WorkspaceQuery,
 )
 
 
@@ -146,16 +146,16 @@ class SandboxExecPort(Protocol):
     def run(self, code: str, *, run_id: str, agent_id: str, scope_ref: str, call_id: str) -> ToolCallResult: ...
 
 
-class WorkspacePort(Protocol):
-    """Built-in `workspace_files` (Spec 031 §1): list/read/write file trong workspace của cây run.
+class ConversationFilesPort(Protocol):
+    """Built-in `conversation_files` (Spec 031 §1): file của hội thoại và file của yêu cầu.
 
-    Ranh giới là file của cây run trong `run_files` (mỗi file còn `source.read` trên nguồn tạo ra — requester ∩ agent
-    ∩ task, có audit); `write` tạo file mới của run (trần số file/byte của Spec 024), không có op xóa/sửa. Lỗi
-    (file không có/không phải text, vượt trần) → `status=error`; mất quyền → `status=denied`.
+    `list`/`read` file của yêu cầu (mỗi file còn `source.read` trên nguồn tạo ra — requester ∩ agent ∩ task, có audit)
+    và file của hội thoại (membership hội thoại + câu trả lời tạo ra file đã chia sẻ, Q20); `write`/`keep` lưu file mới
+    vào hội thoại kèm `sources` — nguồn trong state của run (evidence của run và cây con, nguồn history), ghi làm gốc. Lỗi → `status=error`; agent không còn quyền dùng tool → `status=denied`.
     """
 
-    def run(self, query: "WorkspaceQuery", *, run_id: str, agent_id: str, scope_ref: str,
-            call_id: str) -> ToolCallResult: ...
+    def run(self, query: "ConversationFilesQuery", *, run_id: str, agent_id: str, scope_ref: str, call_id: str,
+            sources: Sequence[str] = ()) -> ToolCallResult: ...
 
 
 class TreeBudgetPort(Protocol):

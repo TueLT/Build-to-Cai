@@ -134,10 +134,6 @@ def source_label(ref: Mapping[str, Any], *, tool: tuple[str, Mapping[str, Any] |
         return call_label(tool_id, None)
     if provider == "memory":  # F16: nhãn là path trong kho memory (bỏ tiền tố `memory:` và `@revision`)
         return _cut(str(ref.get("source_id", "")).removeprefix("memory:"), LABEL_MAX_CHARS)
-    if provider == "workspace":  # Spec 031 §1: nhãn là tên file trong workspace của cây run
-        locator = str(ref.get("locator", ""))
-        name = locator.removeprefix("workspace://").split("?")[0] if locator else ""
-        return _cut(" ".join(name.split()), LABEL_MAX_CHARS) or _cut(str(ref.get("source_id", "")), LABEL_MAX_CHARS)
     if provider == "file" and name:
         return _cut(" ".join(name.split()), LABEL_MAX_CHARS)
     suffix = f" ({provider})"

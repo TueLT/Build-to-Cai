@@ -1,11 +1,13 @@
 """Backend sandbox `docker` (Spec 031 §2): code chạy trong container trên cùng server, platform là bên chạy.
 
-- Một container mỗi cây run (`cai-sbx-<root_run_id>`): `--network none`, rootfs read-only (chỉ `/work` ghi được qua
-  volume và `/tmp` tmpfs), user non-root, trần CPU/RAM/PID. Container chết hoặc bị hủy (timeout) → tạo lại ở lần chạy
-  sau; state trong container không phải bộ nhớ của run — file bền ở workspace và `run_files` (PostgreSQL).
-- Workspace `<CAI_SANDBOX_WORKSPACE_DIR>/<root_run_id>`: file của run được materialize vào gốc `/work` trước khi chạy
-  (idempotent theo digest), file code sinh ra được quét từ workspace sau khi chạy (trừ thư mục `.cai-exec` và file
-  đầu vào đã biết).
+- Một sandbox container mỗi **cây run** (`cai-sbx-<root_run_id>`, Project Lead 08/10/2026 Q1 — mọi run trong cây dùng
+  chung, rủi ro đọc chéo file giữa các agent của cùng một yêu cầu được chấp nhận cho PoC): `--network none`, rootfs
+  read-only (chỉ `/work` ghi được qua volume và `/tmp` tmpfs), user non-root, trần CPU/RAM/PID. Container chết hoặc bị
+  hủy (timeout) → tạo lại ở lần chạy sau; state trong container không phải bộ nhớ của run — file bền nằm trong platform
+  (`run_files`, `conversation_files` — PostgreSQL).
+- Run files area `<CAI_SANDBOX_WORKSPACE_DIR>/<root_run_id>` (mount vào `/work`): file của run được materialize vào gốc
+  `/work` trước khi chạy (idempotent theo digest), file code sinh ra được quét sau khi chạy (trừ thư mục `.cai-exec` và
+  mọi file đã thuộc cây run — Q14). Xóa cùng container khi run gốc kết thúc (Q12).
 - Mỗi lần chạy: ghi code vào `.cai-exec/<call_id>.py` rồi `docker exec` python3. Quá thời gian → hủy container (giải
   phóng CPU/RAM), lần chạy sau tạo container mới.
 - Daemon Docker không dùng được/thiếu image → `SandboxUnavailable` (lỗi có cấu trúc, caller trả kết quả lỗi cho model),
@@ -23,7 +25,7 @@ from pathlib import Path
 
 from harness.runtime.sandbox import ProducedFile, SandboxExecution
 
-# Thư mục ẩn trong workspace: file code của các lần chạy (không quét khi harvest).
+# Thư mục ẩn trong run files area: file code của các lần chạy (không quét khi harvest).
 EXEC_DIR = ".cai-exec"
 CONTAINER_PREFIX = "cai-sbx-"
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -37,7 +39,7 @@ class SandboxUnavailable(Exception):
 
 
 def safe_name(name: str) -> str:
-    """Tên file ASCII an toàn cho workspace (bỏ dấu, ký tự lạ → `-`), không ra khỏi thư mục."""
+    """Tên file ASCII an toàn cho run files area (bỏ dấu, ký tự lạ → `-`), không ra khỏi thư mục."""
     folded = unicodedata.normalize("NFKD", name.replace("đ", "d").replace("Đ", "D"))
     cleaned = _SAFE.sub("-", "".join(char for char in folded if not unicodedata.combining(char))).strip("-.")
     return (cleaned or "file")[:120]
@@ -80,15 +82,15 @@ class DockerExecBackend:
         else:
             self._user = "10001:10001"
 
-    # --- Workspace ---
+    # --- Run files area ---
 
     def container_name(self, root_run_id: str) -> str:
         return f"{CONTAINER_PREFIX}{root_run_id}"[:127]
 
     def workspace(self, root_run_id: str) -> Path:
-        """Thư mục `/work` của cây run; volume của container trỏ đúng đây nên code chỉ ghi được trong này.
+        """Run files area (`/work`) của cây run; volume của container trỏ đúng đây nên code chỉ ghi được trong này.
 
-        Quyền mở cho user của container (khác uid với worker): thư mục 0777, file 0666 — workspace là scratch của mã
+        Quyền mở cho user của container (khác uid với worker): thư mục 0777, file 0666 — đây là scratch của mã
         không tin cậy, ranh giới an toàn là container (không mạng, rootfs read-only), không phải quyền file host.
         """
         path = self._workspace_root / root_run_id
@@ -100,7 +102,7 @@ class DockerExecBackend:
         return path
 
     def sync_files(self, root_run_id: str, files, content: Callable[[str], bytes]) -> dict[str, str]:
-        """Materialize file của run vào workspace (idempotent: cùng digest thì không ghi lại). Trả `file_id` → tên
+        """Materialize file của run vào run files area (idempotent: cùng digest thì không ghi lại). Trả `file_id` → tên
         trong `/work` để chú thích cho model và loại khỏi harvest."""
         ws = self.workspace(root_run_id)
         used: dict[str, str] = {}
@@ -144,8 +146,12 @@ class DockerExecBackend:
         return value if value not in ("", "<no value>") else None
 
     def ensure_container(self, root_run_id: str) -> str:
-        """Container đang chạy của cây run → dùng lại; chết, lệch workspace (đổi cấu hình, tmp đã xóa) → tạo lại.
+        """Container đang chạy của cây run → dùng lại; chết, lệch thư mục mount (đổi cấu hình, tmp đã xóa) → tạo lại.
         Trả tên container."""
+        return self.prepare_container(root_run_id)[0]
+
+    def prepare_container(self, root_run_id: str) -> tuple[str, bool]:
+        """Như `ensure_container`, kèm cờ container vừa được tạo (span `sandbox:prepare`, Q12)."""
         name = self.container_name(root_run_id)
         ws = str(self.workspace(root_run_id).resolve())
         state = self._container_state(name)
@@ -173,16 +179,17 @@ class DockerExecBackend:
                 if _in_daemon_error(stderr):
                     raise SandboxUnavailable("daemon Docker không dùng được")
                 raise SandboxUnavailable("không tạo được container sandbox")
-        return name
+            return name, True
+        return name, False
 
     def kill_container(self, name: str) -> None:
-        """Hủy container (timeout hoặc dọn): lần chạy sau tạo container mới, workspace giữ nguyên."""
+        """Hủy container (timeout hoặc dọn): lần chạy sau tạo container mới, run files area giữ nguyên."""
         self._run(["rm", "-f", name], timeout=60)
 
     # --- Chạy code ---
 
     def exec(self, root_run_id: str, call_id: str, code: str) -> SandboxExecution:
-        """Một lần chạy: ghi code vào workspace, `docker exec` python3, trần thời gian + trần ký tự output."""
+        """Một lần chạy: ghi code vào run files area, `docker exec` python3, trần thời gian + trần ký tự output."""
         container = self.ensure_container(root_run_id)
         name = f"{call_id}.py"
         target = self.workspace(root_run_id) / EXEC_DIR / name
@@ -197,7 +204,7 @@ class DockerExecBackend:
             proc = self._run(["exec", "-w", "/work", container, "python3", f"/work/{EXEC_DIR}/{name}"],
                              timeout=self._exec_timeout)
         except subprocess.TimeoutExpired:
-            # Trần thời gian cứng: hủy container để không treo tài nguyên; workspace giữ lại output đã ghi kịp.
+            # Trần thời gian cứng: hủy container để không treo tài nguyên; run files area giữ output đã ghi kịp.
             self.kill_container(container)
             return SandboxExecution(call_id=call_id, container_id=container, code=code, outputs=(
                 {"type": "logs", "logs": f"code vượt {self._exec_timeout}s, bị hủy"},), status="timeout")
@@ -217,7 +224,8 @@ class DockerExecBackend:
 
     def harvest(self, root_run_id: str, *, skip_digests: set[str], known: set[str], max_bytes: int,
                 limit: int) -> list[ProducedFile]:
-        """File mới/sửa trong workspace (trừ `.cai-exec` và file đầu vào): `(đường dẫn tương đối):<digest16>` là
+        """File mới/sửa trong run files area (trừ `.cai-exec` và file có digest trong `skip_digests` — mọi file đã thuộc
+        cây run, Q14): `(đường dẫn tương đối):<digest16>` là
         `container_file_id`, harvest lần sau bỏ qua. Quá `max_bytes` hoặc hết `limit` thì bỏ."""
         ws = self.workspace(root_run_id)
         out: list[ProducedFile] = []
@@ -239,7 +247,8 @@ class DockerExecBackend:
     # --- Dọn ---
 
     def cleanup_containers(self, container_ids) -> list[tuple[str, str]]:
-        """Xóa container theo tên và workspace của cây tương ứng (`cai-sbx-<root_run_id>`). Mục không còn coi như xong."""
+        """Xóa container theo tên và run files area của cây tương ứng (`cai-sbx-<root_run_id>`). Mục không còn coi như
+        xong."""
         failures: list[tuple[str, str]] = []
         for name in container_ids:
             root = name.removeprefix(CONTAINER_PREFIX) if name.startswith(CONTAINER_PREFIX) else None

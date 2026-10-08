@@ -47,21 +47,22 @@ def drive(agent_id: str) -> set[str]:
 
 
 FLEET_TOOLS = {
-    A01: {"code_sandbox", "workspace_files"},
+    A01: {"code_sandbox", "conversation_files"},
     # Spec 035: danh mục ổn định (geo, calendar…) là Sheet trên Drive — không còn miền `shared` của fleet-db.
-    A02: {"describe_tinh_trang_xe", "export_tinh_trang_xe", "code_sandbox", "workspace_files"},
-    A03: {"describe_ha_tang_sac", "export_ha_tang_sac", "code_sandbox", "workspace_files"},
-    A04: {"describe_nhu_cau_khu_vuc", "export_nhu_cau_khu_vuc", "code_sandbox", "workspace_files"},
-    A05: {"describe_kpi", "export_kpi", "code_sandbox", "workspace_files"},
+    A02: {"describe_tinh_trang_xe", "export_tinh_trang_xe", "code_sandbox", "conversation_files"},
+    A03: {"describe_ha_tang_sac", "export_ha_tang_sac", "code_sandbox", "conversation_files"},
+    A04: {"describe_nhu_cau_khu_vuc", "export_nhu_cau_khu_vuc", "code_sandbox", "conversation_files"},
+    # Project Lead 08/10/2026 (Q11): A05 không bind conversation_files và skill nền tảng.
+    A05: {"describe_kpi", "export_kpi", "code_sandbox"},
 }
 # Spec 028 (bổ sung 07/10/2026): tool chỉ số của fleet-db, mỗi tool chỉ bind cho agent sở hữu miền (A05 không có).
 METRIC_TOOLS = {A02: {"chi_so_san_sang_xe", "xe_chua_san_sang"}, A03: {"chi_so_tram_sac"},
                 A04: {"chi_so_dap_ung_nhu_cau"}}
 for _agent_id, _metric_tools in METRIC_TOOLS.items():
     FLEET_TOOLS[_agent_id] |= _metric_tools
-BUILTIN = {"code_sandbox", "workspace_files", "retrieve_evidence"}
-# Spec 031 §1 (06/10/2026): workspace_files — list/read/write file của cây run, bind cùng code_sandbox.
-WS_SKILLS = ("sandbox-data-analysis", "workspace-files")
+BUILTIN = {"code_sandbox", "conversation_files", "retrieve_evidence"}
+# Spec 031 §1: conversation_files + 2 skill nền tảng chỉ ở A01–A04 (Q11, 08/10/2026).
+WS_SKILLS = ("sandbox-data-analysis", "conversation-files")
 # Agent có corpus `indexed` bind built-in retrieve_evidence; A05 chỉ có corpus full_context nên không bind.
 RETRIEVERS = (A01, A02, A03, A04)
 TOOLS = {agent_id: tools | drive(agent_id) | ({"retrieve_evidence"} if agent_id in RETRIEVERS else set())
@@ -236,7 +237,7 @@ def test_google_tools_are_declared_once_without_per_agent_copies(loaded):
     assert {t.tool_id for t in google} == set(DRIVE_READS) | WRITE_TOOLS
     assert not any("allowed_folders" in t.params for t in template.tools)
     # trước Spec 039: 58 binding, 26 effect; +retrieve_evidence; Spec 057: +5 binding lịch họp, +3 effect lich_hop_*;
-    # Spec 028 bổ sung 07/10/2026: +4 tool chỉ số; Spec 031 §1 (06/10/2026): +1 workspace_files.
+    # Spec 028 bổ sung 07/10/2026: +4 tool chỉ số; Spec 031 §1: +1 conversation_files.
     assert (len(template.tools), len(template.effects)) == (27 + len(set().union(*METRIC_TOOLS.values())), 11)
     ids = [t.tool_id for t in template.tools] + [e.effect_type for e in template.effects]
     ids += [ref for agent in template.agents for ref in (*agent.tools, *agent.effects)]
@@ -312,11 +313,11 @@ def test_effects_skills_and_shift_start_triggers(loaded):
     assert all(by_type[effect].always_ask_human for effect in PERSONAL_WRITES.values())
     assert {effect: by_type[effect].attendee_field for effect in PERSONAL_WRITES.values()} == {
         "lich_hop_tao": "attendees", "lich_hop_doi": "attendees", "lich_hop_huy": None}
-    # Spec 031 §1: 2 skill nền tảng sandbox/workspace đi cùng code_sandbox/workspace_files ở mọi agent.
+    # Spec 031 §1: 2 skill nền tảng sandbox/file hội thoại đi cùng conversation_files ở A01–A04 (không A05, Q11).
     assert set(members[A01].skills) == {"phan-tich-nguyen-nhan", "lap-lich-bao-duong", *WS_SKILLS}
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
         A02: ("chi-so-tinh-trang-xe", *WS_SKILLS), A03: ("chi-so-ha-tang-sac", *WS_SKILLS),
-        A04: ("chi-so-nhu-cau", *WS_SKILLS), A05: ("danh-gia-canh-bao", *WS_SKILLS)}
+        A04: ("chi-so-nhu-cau", *WS_SKILLS), A05: ("danh-gia-canh-bao",)}
     # Trigger A05 5 phút sau job KPI (06:00/14:00/22:00).
     assert sorted((t.schedule, t.target, t.timezone) for t in template.triggers) == [
         ("06:05", A05, "Asia/Ho_Chi_Minh"), ("14:05", A05, "Asia/Ho_Chi_Minh"), ("22:05", A05, "Asia/Ho_Chi_Minh")]

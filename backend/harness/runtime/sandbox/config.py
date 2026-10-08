@@ -1,9 +1,10 @@
 """Cấu hình sandbox chạy code (Spec 024 §3, Spec 031 §2, ADR 007): đọc từ environment, có validation và trần.
 
-- `CAI_SANDBOX_BACKEND`: `openai_code_interpreter` | `docker` | `off`. Không đặt: `docker` ở `CAI_ENV=local`
-  (Spec 031 §2: sandbox tự host là đường mặc định ở local), `openai_code_interpreter` ở môi trường khác, `off` ở nơi
-  không chạy sandbox. `off` thì Template bind `code_sandbox` bị từ chối lúc seed/lưu (`template.validate`), không lặng lẽ
-  bỏ qua.
+- `CAI_SANDBOX_BACKEND`: `docker` | `openai_code_interpreter` | `off`. Không đặt: `docker` ở `CAI_ENV=local` (Spec 031
+  §2; Project Lead 08/10/2026 Q2 — docker là mặc định, hướng rời OpenAI Code Interpreter), `off` ở môi trường khác (bật
+  tường minh, ví dụ `CAI_SANDBOX_BACKEND=docker` cho bản demo). `openai_code_interpreter` vẫn chọn được. `off` thì
+  Template bind `code_sandbox` bị từ chối lúc seed/lưu (`template.validate`), không lặng lẽ bỏ qua. Docker không dùng
+  được/thiếu image → lỗi có cấu trúc cho run, không tự chuyển sang OpenAI (Q7).
 - `CAI_SANDBOX_MAX_FILE_BYTES`: trần byte của một file của run (kết quả tool `result: file`, file sandbox sinh ra).
 - `CAI_SANDBOX_MAX_FILES_PER_RUN`: số file tối đa **một run** (một agent trong cây) được tạo (R-03, 04/10/2026; trước đó
   tính cho cả cây). Cả cây run (một request) còn chặn ở `MAX_FILES_PER_TREE`, trần cứng của platform không đổi bằng env.
@@ -12,9 +13,9 @@
 
 Backend `docker` (Spec 031 §2) — code chạy trong container trên cùng server, không cần VM riêng:
 
-- `CAI_SANDBOX_WORKSPACE_DIR`: gốc workspace theo cây run (`<gốc>/<root_run_id>`); thiếu thì dùng
-  `var/sandbox-workspace` dưới thư mục làm việc. Workspace là cache dựng lại được từ `run_files` (PostgreSQL) nên xóa
-  khi cây run xong là an toàn; lần chạy sau materialize lại.
+- `CAI_SANDBOX_WORKSPACE_DIR`: gốc của run files area theo cây run (`<gốc>/<root_run_id>`, mount vào `/work`; tên
+  biến giữ nguyên); thiếu thì dùng `var/sandbox-workspace` dưới thư mục làm việc (gitignore). Thư mục là cache dựng lại
+  được từ `run_files` (PostgreSQL) nên xóa khi run gốc kết thúc là an toàn (Q12); lần chạy sau materialize lại.
 - `CAI_SANDBOX_IMAGE`: image sandbox (`cai-sandbox-python`, build bằng `npm run sandbox:build`).
 - `CAI_SANDBOX_CPU` / `CAI_SANDBOX_MEMORY_MB` / `CAI_SANDBOX_EXEC_TIMEOUT_SECONDS` / `CAI_SANDBOX_MAX_OUTPUT_CHARS`:
   trần cứng mỗi container/lần chạy. Container không mạng (`--network none`), rootfs read-only, chỉ `/work` ghi được.
@@ -55,7 +56,7 @@ DEFAULT_RETENTION_HOURS = 0
 # File trên provider có hạn cứng 30 ngày (lưới an toàn khi job dọn lỗi), nên giữ lâu hơn không có nghĩa.
 MAX_RETENTION_HOURS = 720
 
-# Backend docker (Spec 031 §2): workspace mặc định dưới thư mục làm việc; trần tài nguyên mỗi container/lần chạy.
+# Backend docker (Spec 031 §2): run files area mặc định dưới thư mục làm việc; trần tài nguyên mỗi container/lần chạy.
 DEFAULT_WORKSPACE_DIR = "var/sandbox-workspace"
 DEFAULT_IMAGE = "cai-sandbox-python:latest"
 DEFAULT_CPU = 1.0
@@ -98,7 +99,7 @@ class SandboxSettings:
 def sandbox_backend() -> str:
     raw = os.environ.get(BACKEND_ENV, "").strip()
     if not raw:
-        # Spec 031 §2: local mặc định docker (sandbox tự host); môi trường khác tắt trừ khi cấu hình tường minh.
+        # Spec 031 §2 (Q2): local mặc định docker (sandbox tự host); môi trường khác tắt trừ khi cấu hình tường minh.
         return DOCKER if deployment_environment() == "local" else OFF
     if raw not in BACKENDS:
         raise ConfigurationError(f"{BACKEND_ENV} phải là một trong: {', '.join(BACKENDS)}")

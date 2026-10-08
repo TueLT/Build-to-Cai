@@ -196,7 +196,6 @@ def _connector_issues(file: str, loc: tuple, connector: str, params: dict, usage
 
 
 SANDBOX_TOOL = "code_sandbox"
-WORKSPACE_TOOL = "workspace_files"
 # Provider model có sandbox chạy code (Spec 024: OpenAI Code Interpreter). Backend docker (Spec 031 §2) chạy trên
 # hạ tầng platform nên không ràng buộc provider model.
 SANDBOX_MODEL_PROVIDERS = frozenset({"openai"})
@@ -327,13 +326,6 @@ def validate_template(
                         sandbox_on = sandbox_enabled()
                     except ConfigurationError:
                         sandbox_on = False  # cấu hình sai đã báo trong _sandbox_issues
-            elif tool == WORKSPACE_TOOL:
-                issues += _workspace_issues(file, f"tools[{j}]", sandbox_on)
-                if sandbox_on is None:
-                    try:
-                        sandbox_on = sandbox_enabled()
-                    except ConfigurationError:
-                        sandbox_on = False  # cấu hình sai đã báo trong _workspace_issues
         for j, corpus in enumerate(agent.corpora):
             if corpus not in corpus_ids:
                 issues.append(Issue(file, f"corpora[{j}]", f"corpus '{corpus}' không tồn tại"))
@@ -650,18 +642,6 @@ def _sandbox_issues(file: str, path: str, agent, model_providers: dict[str, str]
         issues.append(Issue(file, path, f"{SANDBOX_TOOL} cần sandbox được bật ở deployment "
                                         "(CAI_SANDBOX_BACKEND=openai_code_interpreter|docker); hiện là off"))
     return issues
-
-
-def _workspace_issues(file: str, path: str, sandbox_on: bool | None) -> list[Issue]:
-    """`workspace_files` (Spec 031 §1): cần sandbox được bật (workspace theo cây run đi cùng sandbox)."""
-    if sandbox_on is None:
-        try:
-            sandbox_on = sandbox_enabled()
-        except ConfigurationError as exc:
-            return [Issue(file, path, f"{WORKSPACE_TOOL}: {exc}")]
-    if sandbox_on:
-        return []
-    return [Issue(file, path, f"{WORKSPACE_TOOL} cần sandbox được bật ở deployment (CAI_SANDBOX_BACKEND); hiện là off")]
 
 
 def _budget_issues(file: str, budget, ceilings: tuple[int, int]) -> list[Issue]:

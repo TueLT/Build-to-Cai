@@ -338,7 +338,7 @@ tố) chỉ vì thư mục khác nhau: khai tool một lần, effect ghi một l
 - Tool W/X **không** gắn vào `tools` của agent: agent chỉ dùng qua effect `kind: tool` (§4.8), nên mỗi lần ghi đều cần con người duyệt đúng đối số.
 - Annotation của server không cấp hay hạ tier; tool ghi được phép tự khai `destructiveHint`.
 
-**e) Sandbox chạy code — `code_sandbox` (Spec 024):** agent chạy Python (pandas…) trong sandbox không mạng, không credential (OpenAI Code Interpreter) để lọc/tính trên **file của run** — ngoài những gì tool có sẵn trả lời được.
+**e) Sandbox chạy code — `code_sandbox` (Spec 024, Spec 031 §2):** agent chạy Python (pandas…) trong sandbox không mạng, không credential để lọc/tính trên **file của run** — ngoài những gì tool có sẵn trả lời được. Backend theo deployment: `docker` (mặc định ở local — container của platform, file ở `/work`) hoặc `openai_code_interpreter`.
 
 ```yaml
 tools:
@@ -377,12 +377,13 @@ Tiêu đề ví dụ: "Trạng thái xe · KV02 · 06:00 29/09/2026" (mốc lấ
 cách hiện cố định (`code_sandbox` = phép tính, corpus = tài liệu, `read_file`, `memory`) nên không khai `source`.
 
 - **Dữ liệu vào sandbox chỉ là file của run.** Tool khai `result: file` lưu kết quả đầy đủ thành file (không cắt theo trần ký tự của tool, có trần byte riêng `CAI_SANDBOX_MAX_FILE_BYTES`); model chỉ thấy tóm tắt (tên, loại, số dòng, cột, `file_id`) rồi đọc file trong sandbox. Google: dùng `sheets_export` (CSV đầy đủ của một sheet) với `result: file`, thay cho `sheets_read` (tối đa 500 ô). `result: file` chỉ cho tool MCP đọc (R/RX).
-- **Agent nào có sandbox** do `tools` của agent quyết định; không agent nào có mặc định. Chỉ agent dùng model OpenAI (`model_ref` có provider `openai`).
+- **Agent nào có sandbox** do `tools` của agent quyết định; không agent nào có mặc định. Backend `openai_code_interpreter` chỉ cho agent dùng model OpenAI (`model_ref` có provider `openai`); backend `docker` không ràng buộc model.
 - **File agent thấy:** file do chính run của agent tạo, và file của agent con đã trả kết quả về. Agent con **không** thấy file của cha hay của agent anh em. Mỗi lượt platform kiểm lại quyền đọc nguồn tạo ra file (requester ∩ agent ∩ task): mất quyền thì file không vào sandbox. Vì vậy vẫn giữ nguyên tắc cô lập: agent sở hữu bảng nào thì khai tool xuất bảng đó (`result: file`) cho chính agent đó.
 - **Chỉ số chính thức vẫn đi qua tool tất định** (ví dụ tool của MCP server nghiệp vụ). Kết quả sandbox là **phân tích thăm dò**: viết rõ điều đó trong instructions ("chỉ số chính thức lấy từ tool X; tính thêm trong sandbox là thăm dò").
 - Mỗi lần chạy code được audit (code, output, file đã dùng) và là một nguồn `sandbox:<call_id>` cite được; evidence rule khai `tool: code_sandbox` được.
 - Deployment tắt sandbox (`CAI_SANDBOX_BACKEND=off`, mặc định ngoài `CAI_ENV=local`) thì Template có agent gắn `code_sandbox` **bị từ chối lúc seed** — hỏi người vận hành trước khi dùng.
 - Ví dụ đầy đủ: `templates/_sample_sandbox` (Template test).
+- **Giữ file cho các yêu cầu sau — `conversation_files` (Spec 031 §1):** file của run hết hiệu lực khi yêu cầu xong. Agent bind built-in `conversation_files` (không connector, không params, không cần sandbox) liệt kê/đọc file của hội thoại (người dùng tải lên, agent đã lưu — có ghi gốc) và **chủ động** lưu kết quả cuối thành file của hội thoại (`write` nội dung text, `keep` file `rf_…` code sinh ra). Không có lưu tự động; yêu cầu sau chỉ dùng được file khi người hỏi đọc được mọi nguồn của nó. Skill mẫu: `skills/conversation-files.md` trong `templates/_sample_sandbox`.
 
 **f) File người dùng đính kèm — `read_file` (Spec 026):** người dùng đính kèm file vào tin nhắn (CSV, XLSX, TXT, MD, JSON, PNG, JPG; tối đa 20 MB/file mặc định). Agent nhận tin **luôn** thấy danh sách file (tên, loại, kích thước; bảng có số dòng/cột + tên cột), không cần khai gì; nội dung không tự vào context. Cách agent dùng nội dung tùy loại file và tool của agent:
 

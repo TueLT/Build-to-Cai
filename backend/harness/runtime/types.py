@@ -26,10 +26,9 @@ class SourceRef(_Model):
     # "google" thêm theo ADR 008 (Project Lead duyệt 21/09): Google thay SharePoint làm demo source.
     # "mcp": kết quả một lần gọi tool connector MCP (Spec 012 §4.6), dữ liệu không tin cậy.
     # "sandbox": một lần chạy code trong sandbox của model (Spec 024 §4), phân tích thăm dò trên file của run.
-    # "workspace": một lời gọi `workspace_files` (Spec 031 §1) trên file của cây run.
     # "file": file người dùng tải lên hội thoại (Spec 026), `file:<file_id>`; dữ liệu người dùng cung cấp.
     # "memory": một revision của kho memory của agent (F16), `memory:<path>@<revision>`; agent tự ghi.
-    provider: Literal["sharepoint", "google", "fixture", "mcp", "sandbox", "workspace", "file", "memory"]
+    provider: Literal["sharepoint", "google", "fixture", "mcp", "sandbox", "file", "memory"]
     locator: str | dict[str, str]
     source_version: str
     content_hash: str
@@ -529,28 +528,31 @@ class SandboxQuery(_Model):
                       description="Code Python (stdout/stderr quay về; file ghi vào /work thành file của run)")
 
 
-class WorkspaceQuery(_Model):
-    """`workspace_files` (Spec 031 §1): thao tác file trong workspace của cây run.
+class ConversationFilesQuery(_Model):
+    """`conversation_files` (Spec 031 §1; Project Lead 08/10/2026 Q9, Q16–Q19): file của hội thoại và file của yêu cầu.
 
-    Chỉ tên file phẳng (không nhận đường dẫn — workspace của container là ảnh phẳng của `run_files`); `list` liệt kê
-    file run được phép thấy, `read` đọc đoạn text, `write` tạo file mới của run (không xóa/sửa: file là ledger bất
-    biến, viết lại cùng tên tạo phiên mới).
+    - `list`: file của hội thoại (người tải lên, agent đã lưu — kèm gốc) và file của yêu cầu này trong run files area.
+    - `read`: đoạn text theo `file_id` (`rf_…` file của yêu cầu, `cf_…` file hội thoại) hoặc `name`. Đọc file hội thoại
+      thì platform chép nó vào run files area (`/work`) để `code_sandbox` dùng được.
+    - `write`: lưu nội dung text thành **file mới của hội thoại** (yêu cầu sau dùng lại được); không ghi đè, không xóa.
+    - `keep`: giữ một file của yêu cầu (`rf_…`, ví dụ file code sinh ra) thành file mới của hội thoại; `name` tùy chọn.
+    Chỉ tên file phẳng, không nhận đường dẫn.
     """
 
-    op: Literal["list", "read", "write"]
+    op: Literal["list", "read", "write", "keep"]
     name: str | None = Field(default=None, min_length=1, max_length=120,
-                             description="Tên file trong workspace (read/write); không chứa dấu / \\ hay ..")
+                             description="read: tên file; write: tên file mới; keep: tên mới (tùy chọn). Không chứa "
+                                         "/ \\ hay ..")
     file_id: str | None = Field(default=None, min_length=3, max_length=40,
-                                description="read theo `file_id` (`rf_…`) thay cho name")
+                                description="read: `rf_…` (file của yêu cầu) hoặc `cf_…` (file hội thoại); keep: `rf_…`")
     content: str | None = Field(default=None, max_length=2_000_000, description="write: nội dung text của file")
     offset: int | None = Field(default=None, ge=0, description="read: ký tự bắt đầu (mặc định 0)")
     limit: int | None = Field(default=None, ge=1, description="read: số ký tự tối đa (mặc định trần của tool)")
 
     @model_validator(mode="after")
-    def _op_matches_fields(self) -> "WorkspaceQuery":
+    def _op_matches_fields(self) -> "ConversationFilesQuery":
         if self.op == "list":
-            fields = [self.name, self.file_id, self.content]
-            if any(fields):
+            if any([self.name, self.file_id, self.content]):
                 raise ValueError("list không điền name/file_id/content")
             return self
         if any(ch in (self.name or "") for ch in ("/", "\\", "\x00")) or ".." in (self.name or ""):
@@ -560,6 +562,12 @@ class WorkspaceQuery(_Model):
                 raise ValueError("read cần đúng một trong name hoặc file_id")
             if self.content is not None:
                 raise ValueError("read không điền content")
+            return self
+        if self.op == "keep":
+            if not self.file_id or not self.file_id.removeprefix("file:").startswith("rf_"):
+                raise ValueError("keep cần file_id của file trong yêu cầu này (rf_…)")
+            if self.content is not None:
+                raise ValueError("keep không điền content")
             return self
         if not self.name or self.content is None:
             raise ValueError("write cần name và content")
@@ -571,7 +579,7 @@ class WorkspaceQuery(_Model):
 class ToolRequestOutcome(_Model):
     outcome_kind: Literal["tool_request"] = "tool_request"
     tool: Literal["read_file", "read_metrics", "retrieve_evidence", "memory", "find_meeting_time", "template_change",
-                  "code_sandbox", "workspace_files"]
+                  "code_sandbox", "conversation_files"]
     metric_query: MetricQuery | None = None
     knowledge_query: KnowledgeQuery | None = None
     # Spec 026: `read_file` đọc một đoạn văn bản của file hội thoại được đưa cho run.
@@ -584,19 +592,20 @@ class ToolRequestOutcome(_Model):
     template_change_query: TemplateChangeQuery | None = None
     # Spec 031 §2: `code_sandbox` backend docker chạy code trong container của cây run.
     sandbox_query: SandboxQuery | None = None
-    # Spec 031 §1: `workspace_files` thao tác file trong workspace của cây run.
-    workspace_query: WorkspaceQuery | None = None
+    # Spec 031 §1: `conversation_files` — file của hội thoại và của yêu cầu này.
+    conversation_files_query: ConversationFilesQuery | None = None
 
     @model_validator(mode="after")
     def _query_matches_tool(self) -> "ToolRequestOutcome":
         queries = {"read_metrics": self.metric_query, "retrieve_evidence": self.knowledge_query,
                    "read_file": self.file_query, "memory": self.memory_query,
                    "find_meeting_time": self.meeting_query, "template_change": self.template_change_query,
-                   "code_sandbox": self.sandbox_query, "workspace_files": self.workspace_query}
+                   "code_sandbox": self.sandbox_query,
+                   "conversation_files": self.conversation_files_query}
         names = {"read_metrics": "metric_query", "retrieve_evidence": "knowledge_query", "read_file": "file_query",
                  "memory": "memory_query", "find_meeting_time": "meeting_query",
                  "template_change": "template_change_query", "code_sandbox": "sandbox_query",
-                 "workspace_files": "workspace_query"}
+                 "conversation_files": "conversation_files_query"}
         if queries[self.tool] is None or any(query for tool, query in queries.items() if tool != self.tool):
             raise ValueError(f"{self.tool} cần đúng {names[self.tool]}")
         return self
@@ -605,7 +614,7 @@ class ToolRequestOutcome(_Model):
 # ID tool trong cAI (ADR 011 D9): built-in hoặc tool connector khai trong `tools.yaml` của Template.
 ToolIdRef = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 BUILTIN_TOOL_IDS = frozenset({"read_metrics", "retrieve_evidence", "read_file", "memory", "find_meeting_time",
-                              "template_change", "code_sandbox", "workspace_files"})
+                              "template_change", "code_sandbox", "conversation_files"})
 # Tool built-in đọc file văn bản người dùng tải lên hội thoại (Spec 026 §2): đi qua `tool_request`, kết quả là
 # `ToolCallResult` với `tool_id` này (nguồn `file:<file_id>`).
 READ_FILE_TOOL_ID = "read_file"
@@ -1230,7 +1239,7 @@ class AttachmentFile(_Model):
     file_id: str
     source_id: str
     name: str
-    kind: Literal["table", "text", "image"]
+    kind: Literal["table", "text", "image", "file"]
     mime_type: str
     size_bytes: int
     row_count: int | None = None
@@ -1288,6 +1297,10 @@ class ModelContext(_Model):
     debate: DebateState | None = None
     # Spec 026: file hội thoại được đưa cho run (đính kèm tin nhắn/reply, hoặc `input_refs` của assignment).
     attachments: list[AttachmentFile] = []
+    # Spec 031 §1 (Q19, 08/10/2026): tối đa 10 file hội thoại có từ trước yêu cầu này (chưa đưa cho run), mỗi file một
+    # dòng chữ: id, tên, gốc (người tải lên / agent lưu, từ yêu cầu nào), "không khả dụng" khi thiếu quyền nguồn. Chỉ agent
+    # bind `conversation_files`; chuỗi thuần (không mang source_id: file chưa được đưa cho run, lấy bằng tool khi cần).
+    conversation_files: list[str] = []
     # Spec 036: dòng ngân sách còn lại (lượt model, token, thời gian) do platform sinh cho lượt này; None = không có
     # budget nào được cấu hình (test).
     budget: str | None = None

@@ -196,8 +196,8 @@ def tool_args_preview(outcome: dict[str, Any]) -> tuple[str, str]:
         args = outcome.get("file_query") or {}
     elif tool == "code_sandbox":
         args = {"code_chars": len(str((outcome.get("sandbox_query") or {}).get("code") or ""))}
-    elif tool == "workspace_files":
-        query = outcome.get("workspace_query") or {}
+    elif tool == "conversation_files":
+        query = outcome.get("conversation_files_query") or {}
         args = {key: query[key] for key in ("op", "name", "file_id") if query.get(key)}
     elif tool == "find_meeting_time":
         args = outcome.get("meeting_query") or {}

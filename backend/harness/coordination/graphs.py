@@ -66,7 +66,7 @@ from harness.runtime.ports import (
     ConnectorToolPort, ContextKnowledgePort, EffectPort, FileReadPort, KnowledgePort, MeetingPort, MemberQuestionPort,
     MemoryPort,
     MetricsPort, ModelPort, PausePort, RetrievalApprovalPort, RunSteeringPort, SandboxExecPort, TemplateChangePort,
-    ToolDrift, TreeBudgetPort, WorkspacePort,
+    ToolDrift, TreeBudgetPort, ConversationFilesPort,
 )
 from harness.runtime.step_approval import (
     action_key, build_step_proposal, decision_feedback, is_rejected, step_wait,
@@ -1100,7 +1100,7 @@ def build_agent_graph(
     meeting: MeetingPort | None = None,
     template_change: TemplateChangePort | None = None,
     sandbox_exec: SandboxExecPort | None = None,
-    workspace: WorkspacePort | None = None,
+    conversation_files: ConversationFilesPort | None = None,
     context_policy: ContextPolicy | None = None,
     cached_input_weight: float = 1.0,
     planning: PlanPolicy | None = None,
@@ -1150,8 +1150,9 @@ def build_agent_graph(
     - `sandbox_exec` (Spec 031 §2): built-in `code_sandbox` backend docker — code chạy trong container không mạng của
       cây run như tool call thường; None = agent không bind tool đó (hoặc backend hosted, code đi trong lượt model theo
       Spec 024, không qua `tool_request`). Kết quả vào `tool_results`.
-    - `workspace` (Spec 031 §1): built-in `workspace_files` — list/read/write file trong workspace của cây run (trên
-      `run_files`, không nhận đường dẫn ngoài); None = agent không bind tool đó. Kết quả vào `tool_results`.
+    - `conversation_files` (Spec 031 §1): built-in `conversation_files` — file của hội thoại (bền qua các yêu cầu) và
+      file của yêu cầu; `write`/`keep` lưu file mới vào hội thoại kèm nguồn run đã dùng (`citable_source_ids`, ghi gốc).
+      None = agent không bind tool đó. Kết quả vào `tool_results`.
     - `context_policy` (Spec 041): context gọn — kết quả con cô đọng, kết quả tool cũ đã dùng thành dòng tóm tắt. None
       = context đủ như trước. `cached_input_weight`: trọng số token vào đã cache khi tính ngân sách (Spec 041 §4).
     - `planning` (Spec 042): chế độ kế hoạch của agent (Template `planning` + delegate của agent). Outcome
@@ -1224,7 +1225,7 @@ def build_agent_graph(
         return [name for name, port in (("read_metrics", metrics), ("retrieve_evidence", knowledge),
                                         ("read_file", files), ("memory", memory),
                                         ("find_meeting_time", meeting), ("template_change", template_change),
-                                        ("code_sandbox", sandbox_exec), ("workspace_files", workspace))
+                                        ("code_sandbox", sandbox_exec), ("conversation_files", conversation_files))
                 if port is not None]
 
     def connector_tools(agent_id: str) -> list[str]:
@@ -1698,7 +1699,7 @@ def build_agent_graph(
                      tool, type(exc).__name__, exc_info=exc)
         message = platform_message("tool.internal_error", tool=tool, error=type(exc).__name__)
         if connector or tool in {READ_FILE_TOOL_ID, "find_meeting_time", "template_change", "code_sandbox",
-                                 "workspace_files"}:
+                                 "conversation_files"}:
             field = "tool_results"
             result: Any = ToolCallResult(tool_id=tool, call_id=uuid.uuid4().hex, status="error",
                                          error=ToolCallError(code="internal_error", message=message),
@@ -1761,11 +1762,14 @@ def build_agent_graph(
                                           agent_id=state["agent_id"], scope_ref=state["scope_ref"],
                                           call_id=uuid.uuid4().hex)
                 field = "tool_results"
-            elif request.tool == "workspace_files":
-                if workspace is None:
-                    return tool_unavailable(state, "workspace_files", "agent không được bind workspace_files")
-                result = workspace.run(request.workspace_query, run_id=state["run_id"], agent_id=state["agent_id"],
-                                       scope_ref=state["scope_ref"], call_id=uuid.uuid4().hex)
+            elif request.tool == "conversation_files":
+                if conversation_files is None:
+                    return tool_unavailable(state, "conversation_files", "agent không được bind conversation_files")
+                # Spec 031 §1: file lưu vào hội thoại ghi nguồn run đã dùng (cây run + history) làm gốc của file.
+                result = conversation_files.run(request.conversation_files_query, run_id=state["run_id"],
+                                                agent_id=state["agent_id"], scope_ref=state["scope_ref"],
+                                                call_id=uuid.uuid4().hex,
+                                                sources=sorted(citable_source_ids(state)))
                 field = "tool_results"
             elif request.tool == "read_metrics":
                 if metrics is None:

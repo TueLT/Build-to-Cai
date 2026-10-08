@@ -1,7 +1,7 @@
 # ADR 013 — Sandbox tự host và browser cho agent (nới ADR 009 về computer use)
 
 - Trạng thái: **Proposed** — Project Lead yêu cầu 30/09/2026 ("sandbox + computer use"); tech stack giao team DevOps nghiên cứu ([`vm_requirements.md`](../deployment/vm_requirements.md)), chưa implement. Ba điểm D2, D4, D5 là **mặc định do Claude chọn khi Project Lead chưa trả lời**, cần Project Lead review khi mở PR.
-- **Cập nhật 06/10/2026:** hướng làm việc đã chốt với người yêu cầu — mở lại Spec 031 **bỏ §3 `run_metric`** (giảm phạm vi diff); browser **gồm cả tương tác** (click/nhập) nhưng tool tương tác tier W/X chỉ chạy qua **effect có con người duyệt** theo [Spec 022](../specs/022-mcp-write-tools-and-connector-limits.md) (đúng D9). Phần §1 workspace + §2 backend `docker` đã triển khai trên nhánh `feat/vm-like-skills` (Docker thường, cùng server, không cần VM riêng); §4 browser chưa làm. D2 (hai backend) thực tế đã thành hình như Spec mô tả; D5 (browser chỉ đọc pha 1) **được nới** theo hướng trên — chờ Project Lead review khi mở PR. D4 (`run_metric`) hoãn theo phần bỏ của Spec.
+- **Cập nhật 08/10/2026 (Project Lead review PR 132):** Spec 031 §1–§2 đã triển khai (backend `docker`, run files area, file của hội thoại); §3 `run_metric` bỏ; §4 browser ngoài phạm vi PR này — D5 giữ nguyên như dưới.
 - Decision owner: Project Lead
 - Spec liên quan: [Spec 031](../specs/031-self-hosted-sandbox-and-browser.md); [Spec 024](../specs/024-agent-code-sandbox.md); [Spec 022](../specs/022-mcp-write-tools-and-connector-limits.md); [ADR 009](009-platform-first-scope-reset.md); [ADR 011](011-tool-platform-and-connector-framework.md)
 
@@ -22,6 +22,12 @@
 - **D7 — Browser và code tách container, chung workspace:** browser có mạng theo allowlist; code không mạng. File browser tải về nằm trong workspace để code đọc.
 - **D8 — Danh tính khi đăng nhập web:** tài khoản dịch vụ theo org lưu trong secret của deployment; không dùng mật khẩu/phiên của người dùng.
 - **D9 — Nội dung trang web là dữ liệu, không phải chỉ dẫn** (chống prompt injection): prompt platform nhắc rõ; hành động có tác động luôn qua duyệt.
+
+## Một sandbox container cho mỗi run tree (Project Lead 08/10/2026)
+
+- Mọi run trong một run tree (một tin nhắn/yêu cầu và các run con) dùng chung một sandbox container và một run files area (`/work`); container và thư mục xóa khi run gốc kết thúc.
+- Lý do: final demo là PoC — đơn giản và nhanh (mỗi yêu cầu tạo container một lần, file con trả về cha không phải chép lại).
+- Rủi ro chấp nhận: các agent trong cùng một yêu cầu đọc được file của nhau trên đĩa của container (`source.read` chỉ chặn ở bước đưa file vào và ở kết quả); không chia sẻ giữa các yêu cầu hay hội thoại.
 
 ## Hệ quả
 

@@ -230,9 +230,11 @@ def test_safe_name_blocks_traversal():
 class FakeStore:
     """`SandboxStore` tối giản: file cài sẵn, container nhớ trong bộ nhớ, đếm lần gọi để test audit."""
 
-    def __init__(self, files, *, budget=10) -> None:
+    def __init__(self, files, *, budget=10, tree_digests=(), known=()) -> None:
         self._files = list(files)
         self._budget = budget
+        self._tree_digests = set(tree_digests)
+        self._known = set(known)
         self.saved: list = []
         self.executions: list = []
         self.containers: list = []
@@ -253,7 +255,10 @@ class FakeStore:
         self.containers.append((run_id, handle.container_id, backend, replaced))
 
     def known_produced(self, run_id):
-        return set()
+        return set(self._known)
+
+    def tree_digests(self, run_id):
+        return set(self._tree_digests)
 
     def produced_budget(self, run_id):
         return self._budget
@@ -266,9 +271,9 @@ class FakeStore:
         self.executions.append(kwargs)
 
 
-def make_runtime(tmp_path, store, runner, *, permits=lambda scope, source: True):
+def make_runtime(tmp_path, store, runner, *, permits=lambda scope, source: True, trace=None):
     backend = make_backend(tmp_path, runner)
-    return SandboxExecRuntime(backend, store, permits=permits, max_file_bytes=1000)
+    return SandboxExecRuntime(backend, store, permits=permits, max_file_bytes=1000, trace=trace)
 
 
 def test_runtime_runs_and_records_audit_with_produced_files(tmp_path):
@@ -336,3 +341,41 @@ def test_runtime_harvests_new_file_into_run_files(tmp_path):
     assert result.status == "ok"
     assert [item.name for item in store.saved] == ["result.csv"]
     assert store.executions[0]["produced"]
+
+
+def test_runtime_never_harvests_files_of_other_runs_in_tree(tmp_path):
+    """Q14 (08/10/2026): `/work` dùng chung cho cả cây run — file đầu vào đã materialize cho run khác và file run khác đã
+    tạo không thành file mới của run này; chỉ file code của lần chạy này tạo ra mới được lưu."""
+    runner = FakeRunner(exec_stdout=b"")
+    sibling_input = b"input of sibling"
+    sibling_output = b"made by sibling"
+    store = FakeStore([], budget=10, tree_digests={hashlib.sha256(sibling_input).hexdigest()},
+                      known={f"sibling-out.csv:{hashlib.sha256(sibling_output).hexdigest()[:16]}"})
+    runtime = make_runtime(tmp_path, store, runner)
+    ws = tmp_path / "ws" / "run_root"
+    ws.mkdir(parents=True)
+    (ws / "sibling-input.csv").write_bytes(sibling_input)  # run anh em đã materialize (không thuộc file của run này)
+    (ws / "sibling-out.csv").write_bytes(sibling_output)  # run anh em đã harvest (container_file_id đã biết)
+    original_exec = runtime._backend.exec
+
+    def exec_with_output(root_run_id, call_id, code):
+        (ws / "mine.csv").write_bytes(b"mine")
+        return original_exec(root_run_id, call_id, code)
+
+    runtime._backend.exec = exec_with_output
+    runtime.run("print(1)", run_id="run_child", agent_id="agent_a", scope_ref="scope", call_id="call1")
+    assert [item.name for item in store.saved] == ["mine.csv"]
+
+
+def test_runtime_traces_prepare_with_container_created(tmp_path):
+    """Q12: span `sandbox:prepare` (thời gian chuẩn bị, số file, container mới hay dùng lại) như backend hosted."""
+    steps: list = []
+    runner = FakeRunner(exec_stdout=b"ok")
+    store = FakeStore([run_file("data.csv", b"data")])
+    runtime = make_runtime(tmp_path, store, runner, trace=lambda name, inputs, outputs: steps.append(
+        (name, dict(inputs), dict(outputs))))
+    runtime.run("print(1)", run_id="run_child", agent_id="agent_a", scope_ref="scope", call_id="call1")
+    name, inputs, outputs = steps[0]
+    assert name == "sandbox:prepare" and inputs == {"run_id": "run_child", "agent_id": "agent_a"}
+    assert outputs["container_created"] is True and outputs["files"] == 1 and outputs["duration_ms"] >= 0
+    assert outputs["backend"] == "docker"

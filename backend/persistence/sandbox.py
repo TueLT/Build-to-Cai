@@ -19,7 +19,13 @@
   `CAI_UPLOAD_MAX_BYTES` lúc tải lên).
 - `SandboxCleaner`: job dọn của worker. Cây run kết thúc (run gốc succeeded/failed/cancelled) quá
   `CAI_SANDBOX_FILE_RETENTION_HOURS` → xóa container và file đã upload trên provider; container bị thay (`retired`)
-  xóa ngay. Lỗi dọn ghi audit `sandbox.cleanup_failed` và thử lại ở lượt sau.
+  xóa ngay. Lỗi dọn ghi audit `sandbox.cleanup_failed` và thử lại ở lượt sau. Backend docker còn dọn ngay khi request
+  xong (`clean_request`, Q12 08/10/2026); job định kỳ là lưới an toàn.
+- `PgRunConversationFiles` (Spec 031 §1, Project Lead 08/10/2026 Q9/Q16–Q19): phía agent của file hội thoại — liệt kê
+  file của hội thoại chứa run, **lấy** một file vào run (chép thành dòng `run_files` `origin = attachment`, nên file nằm
+  trong `/work` và được tính là "được đưa cho run"), và **lưu** file agent chủ động giữ lại (`origin = agent` trong
+  `conversation_files`, kèm agent, run và nguồn run đã dùng làm gốc). Không có lưu tự động: file export, `.meta.json`, file
+  code sinh ra chỉ thành file hội thoại khi agent gọi `write`/`keep`.
 """
 
 import hashlib
@@ -40,8 +46,10 @@ from harness.runtime.sandbox import (
 )
 from harness.runtime.sandbox.config import MAX_FILES_PER_TREE
 from persistence.audit import append_audit
-from persistence.conversation_files import PgFileContentStore, file_rows, visible_file_ids
-from persistence.schema import assignments, run_files, runs, sandbox_containers, sandbox_executions
+from persistence.conversation_files import META_COLUMNS, PgFileContentStore, file_rows, visible_file_ids
+from persistence.schema import (
+    assignments, conversation_files, run_files, runs, sandbox_containers, sandbox_executions,
+)
 
 logger = logging.getLogger("cai.sandbox")
 
@@ -60,6 +68,19 @@ _ROOT_OF = text(
         WHERE c.depth < 64
     )
     SELECT run_id, org_id FROM chain WHERE parent_run_id IS NULL
+    """
+)
+# Mọi run của cây (kể cả đang chạy).
+_TREE_RUNS = text(
+    """
+    WITH RECURSIVE tree AS (
+        SELECT run_id, org_id, 0 AS depth FROM runs WHERE run_id = :run_id
+        UNION ALL
+        SELECT r.run_id, r.org_id, t.depth + 1
+        FROM runs r JOIN tree t ON r.parent_run_id = t.run_id AND r.org_id = t.org_id
+        WHERE t.depth < 64
+    )
+    SELECT run_id FROM tree
     """
 )
 # Run và các run con/cháu đã kết thúc (kết quả đã giao về cha): file của các run này là file run thấy được.
@@ -223,15 +244,14 @@ class PgRunFiles:
                        origin=origin, tool_id=tool_id, args=args, meta=meta)
 
     def store_tool_result(self, *, run_id: str, agent_id: str, tool_id: str, call_id: str, source_id: str,
-                          content: bytes, args: dict[str, Any] | None = None, meta: dict[str, Any] | None = None,
-                          name: str | None = None) -> RunFile:
-        """Kết quả tool `result: file` (Spec 024 §2): tên file theo tool + đuôi theo nội dung (csv/json/txt); `name`
-        (Spec 031 §1, `workspace_files` op=write) đặt tên do agent chọn, vẫn hạ về tên an toàn. Spec 052:
+                          content: bytes, args: dict[str, Any] | None = None,
+                          meta: dict[str, Any] | None = None) -> RunFile:
+        """Kết quả tool `result: file` (Spec 024 §2): tên file theo tool + đuôi theo nội dung (csv/json/txt). Spec 052:
         dòng file mang args + meta của lời gọi, kèm `<tên>.meta.json` (không tính trần số file)."""
         with self._engine.begin() as conn:
             stored = self._insert(conn, run_id=run_id, agent_id=agent_id, origin="tool_call",
                                   origin_source_id=source_id, tool_id=tool_id, call_id=call_id,
-                                  name=name or tool_id.replace("_", "-"), content=content, args=args or {}, meta=meta)
+                                  name=tool_id.replace("_", "-"), content=content, args=args or {}, meta=meta)
             sidecar = json.dumps({"file": stored.name, "tool": tool_id, "args": args or {}, "meta": meta,
                                   "source_id": source_id}, ensure_ascii=False, indent=2, default=str).encode("utf-8")
             root = self._root(conn, run_id)
@@ -282,6 +302,26 @@ class PgRunFiles:
                        args=original.args, meta=original.meta)
 
 
+def _insert_attachment(conn, root: Any, *, run_id: str, agent_id: str, row: dict[str, Any]) -> RunFile:
+    """Chép một file hội thoại thành file của run (`origin = attachment`, nguồn `file:<file_id>`, `call_id` = file_id);
+    không tính trần số file của run (đã qua trần lúc tải lên/lưu)."""
+    meta = row["table_meta"] or {}
+    file_id = f"rf_{uuid.uuid4().hex}"
+    source_id = file_source_id(row["file_id"])
+    name = _ascii_name(row["name"])
+    columns = list(meta.get("columns") or [])
+    conn.execute(insert(run_files).values(
+        file_id=file_id, org_id=root.org_id, root_run_id=root.run_id, run_id=run_id,
+        agent_id=agent_id, origin="attachment", origin_source_id=source_id,
+        tool_id="attachment", call_id=row["file_id"], name=name,
+        mime_type=row["mime_type"], size_bytes=row["size_bytes"], digest=row["sha256"],
+        row_count=meta.get("row_count"), columns=columns,
+        content=PgFileContentStore().read(conn, file_id=row["file_id"])))
+    return RunFile(file_id=file_id, run_id=run_id, name=name, mime_type=row["mime_type"],
+                   size_bytes=int(row["size_bytes"]), digest=row["sha256"], origin_source_id=source_id,
+                   row_count=meta.get("row_count"), columns=tuple(columns), origin="attachment", tool_id="attachment")
+
+
 class PgSandboxStore(PgRunFiles):
     """`SandboxStore` trên PostgreSQL (Spec 024 §2–§4)."""
 
@@ -299,16 +339,8 @@ class PgSandboxStore(PgRunFiles):
             if not missing:
                 return
             agent_id = conn.execute(select(runs.c.agent_id).where(runs.c.run_id == run_id)).scalar_one()
-            store = PgFileContentStore()
             for row in file_rows(conn, root.org_id, missing):
-                meta = row["table_meta"] or {}
-                conn.execute(insert(run_files).values(
-                    file_id=f"rf_{uuid.uuid4().hex}", org_id=root.org_id, root_run_id=root.run_id, run_id=run_id,
-                    agent_id=agent_id, origin="attachment", origin_source_id=file_source_id(row["file_id"]),
-                    tool_id="attachment", call_id=row["file_id"], name=_ascii_name(row["name"]),
-                    mime_type=row["mime_type"], size_bytes=row["size_bytes"], digest=row["sha256"],
-                    row_count=meta.get("row_count"), columns=list(meta.get("columns") or []),
-                    content=store.read(conn, file_id=row["file_id"])))
+                _insert_attachment(conn, root, run_id=run_id, agent_id=agent_id, row=row)
 
     def attach_passed_files(self, run_id: str) -> None:
         """R-03: file của cây run cha truyền qua `input_refs` của assignment (`rf_<id>`) → dòng `reused` của run con. Chỉ
@@ -387,9 +419,19 @@ class PgSandboxStore(PgRunFiles):
                     attached=dict(handle.attached), status="active", updated_at=func.now()))
 
     def known_produced(self, run_id: str) -> set[str]:
+        """`container_file_id` đã lưu trong **cả cây run** (Spec 031 §2, Q14 08/10/2026): backend docker dùng một thư mục
+        `/work` cho cả cây, nên file run khác đã harvest không được lưu lại thành file của run này."""
         with self._engine.connect() as conn:
+            root = self._root(conn, run_id).run_id
             return set(conn.execute(select(run_files.c.container_file_id).where(
-                run_files.c.run_id == run_id, run_files.c.container_file_id.is_not(None))).scalars())
+                run_files.c.root_run_id == root, run_files.c.container_file_id.is_not(None))).scalars())
+
+    def tree_digests(self, run_id: str) -> set[str]:
+        """Digest mọi file của cây run (file đầu vào đã materialize cho run bất kỳ trong cây, file các run đã tạo):
+        harvest của backend docker bỏ qua (Q14 08/10/2026) — file đã thuộc cây không thành file mới của run khác."""
+        with self._engine.connect() as conn:
+            root = self._root(conn, run_id).run_id
+            return set(conn.execute(select(run_files.c.digest).where(run_files.c.root_run_id == root)).scalars())
 
     def produced_budget(self, run_id: str) -> int:
         with self._engine.connect() as conn:
@@ -424,6 +466,186 @@ class PgSandboxStore(PgRunFiles):
                          agent_id=agent_id, reason_code=execution.status,
                          payload_digest=hashlib.sha256(execution.code.encode("utf-8")).hexdigest(),
                          call_id=execution.call_id, connector=backend, duration_ms=duration_ms)
+
+
+# Audit khi agent lưu file vào hội thoại (Spec 031 §1): không chứa nội dung, `payload_digest` = `sha256:<hex>`.
+AGENT_FILE_SAVED_EVENT = "file.agent_saved"
+# Nguồn không phải dữ liệu: nút "báo cáo của agent con" (Spec 050) — không lưu vào `sources` của file.
+_NOT_A_SOURCE = ("report:",)
+
+
+class PgRunConversationFiles:
+    """File của hội thoại chứa run, phía agent (Spec 031 §1; Project Lead 08/10/2026 Q9, Q16–Q19).
+
+    Hội thoại của run = hội thoại của run gốc. `max_file_bytes` (`CAI_SANDBOX_MAX_FILE_BYTES`) chặn byte của file agent
+    lưu; `max_saved_per_run` (`CAI_SANDBOX_MAX_FILES_PER_RUN`) chặn số file một run được lưu vào hội thoại. Quyền dùng
+    file (membership + câu trả lời đã chia sẻ, Q20) do caller kiểm qua `PlatformServices` trước khi lấy/đọc."""
+
+    def __init__(self, engine: Engine, *, max_file_bytes: int, max_saved_per_run: int) -> None:
+        self._engine = engine
+        self._max_file_bytes = max_file_bytes
+        self._max_saved = max_saved_per_run
+
+    def _root_row(self, conn, run_id: str) -> Any:
+        root = conn.execute(_ROOT_OF, {"run_id": run_id}).first()
+        if root is None:
+            return None
+        return conn.execute(select(runs.c.run_id, runs.c.org_id, runs.c.conversation_id, runs.c.initiator_id,
+                                   runs.c.created_at, runs.c.request_id).where(runs.c.run_id == root.run_id)).one()
+
+    def conversation(self, run_id: str) -> dict[str, Any] | None:
+        """`org_id`, `conversation_id`, `root_run_id`, `initiator_id`, `started_at` (run gốc) — None khi run không thuộc
+        hội thoại nào."""
+        with self._engine.connect() as conn:
+            root = self._root_row(conn, run_id)
+        if root is None or root.conversation_id is None:
+            return None
+        return {"org_id": root.org_id, "conversation_id": root.conversation_id, "root_run_id": root.run_id,
+                "initiator_id": root.initiator_id, "started_at": root.created_at}
+
+    def files(self, run_id: str) -> list[dict[str, Any]]:
+        """Metadata file chưa xóa của hội thoại (người tải lên + agent lưu), mới nhất trước, kèm `uploader_name`."""
+        from persistence.schema import principals
+
+        conversation = self.conversation(run_id)
+        if conversation is None:
+            return []
+        with self._engine.connect() as conn:
+            rows = [dict(row._mapping) for row in conn.execute(select(*META_COLUMNS).where(
+                conversation_files.c.org_id == conversation["org_id"],
+                conversation_files.c.conversation_id == conversation["conversation_id"],
+                conversation_files.c.deleted_at.is_(None)).order_by(conversation_files.c.created_seq.desc())).all()]
+            ids = sorted({row["uploader_ref"] for row in rows})
+            names = dict(conn.execute(select(principals.c.principal_id, principals.c.display_name).where(
+                principals.c.org_id == conversation["org_id"], principals.c.principal_id.in_(ids))).all()) if ids else {}
+        for row in rows:
+            row["uploader_name"] = names.get(row["uploader_ref"]) or row["uploader_ref"]
+        return rows
+
+    def offered(self, run_id: str) -> list[str]:
+        """File hội thoại đã được đưa cho run (đính kèm, `input_refs`, đã lấy)."""
+        with self._engine.connect() as conn:
+            return visible_file_ids(conn, run_id)
+
+    def tree_run_ids(self, run_id: str) -> set[str]:
+        """Mọi run của cây run chứa `run_id` (file agent lưu trong chính yêu cầu này không phải "file từ yêu cầu trước")."""
+        with self._engine.connect() as conn:
+            root = conn.execute(_ROOT_OF, {"run_id": run_id}).first()
+            if root is None:
+                return set()
+            return set(conn.execute(_TREE_RUNS, {"run_id": root.run_id}).scalars())
+
+    def request_attachments(self, run_id: str) -> set[str]:
+        """File đính kèm tin nhắn tạo request của cây run (đã có trong `attachments` của context, không liệt kê lại)."""
+        from persistence.schema import messages, turn_requests
+
+        with self._engine.connect() as conn:
+            root = self._root_row(conn, run_id)
+            if root is None or root.request_id is None:
+                return set()
+            refs = conn.execute(select(messages.c.attachment_refs).select_from(
+                turn_requests.join(messages, turn_requests.c.message_id == messages.c.message_id)).where(
+                turn_requests.c.org_id == root.org_id, turn_requests.c.request_id == root.request_id)).scalar()
+        return {item for item in refs or [] if isinstance(item, str)}
+
+    def content(self, file_id: str) -> bytes:
+        with self._engine.connect() as conn:
+            return PgFileContentStore().read(conn, file_id=file_id)
+
+    def pull(self, run_id: str, file_id: str) -> RunFile | None:
+        """Lấy file hội thoại vào run: dòng `run_files` `origin = attachment` (một lần mỗi run; gọi lại trả dòng cũ). None
+        = file không thuộc hội thoại của run hoặc đã xóa. Caller đã kiểm quyền."""
+        with self._engine.begin() as conn:
+            root = self._root_row(conn, run_id)
+            if root is None or root.conversation_id is None:
+                return None
+            rows = file_rows(conn, root.org_id, [file_id])
+            if not rows or rows[0]["conversation_id"] != root.conversation_id or rows[0]["deleted_at"] is not None:
+                return None
+            conn.execute(select(runs.c.run_id).where(runs.c.run_id == run_id).with_for_update())
+            existing = conn.execute(select(*_FILE_COLUMNS).where(
+                run_files.c.run_id == run_id, run_files.c.origin == "attachment",
+                run_files.c.call_id == file_id)).first()
+            if existing is not None:
+                return _run_file(existing)
+            agent_id = conn.execute(select(runs.c.agent_id).where(runs.c.run_id == run_id)).scalar_one()
+            return _insert_attachment(conn, root, run_id=run_id, agent_id=agent_id, row=rows[0])
+
+    def run_sources(self, run_id: str) -> list[str]:
+        """Nguồn của file run thấy (file của run + run con đã xong, nguồn tạo ra từng file) và file hội thoại được đưa
+        cho run — phần nguồn platform biết từ DB; caller nối thêm evidence trong state của run."""
+        with self._engine.connect() as conn:
+            visible = list(conn.execute(_VISIBLE_RUNS, {"run_id": run_id}).scalars())
+            sources = list(conn.execute(select(run_files.c.origin_source_id).where(
+                run_files.c.run_id.in_(visible)).distinct()).scalars())
+            sources += [file_source_id(item) for item in visible_file_ids(conn, run_id)]
+        return sources
+
+    def save(self, *, run_id: str, agent_id: str, name: str, content: bytes, sources: Sequence[str]) -> dict[str, Any]:
+        """Lưu file agent vào hội thoại của run (`origin = agent`) + audit `file.agent_saved`, một transaction. `sources`
+        trải phẳng: nguồn `file:` trỏ tới file agent khác được thay bằng nguồn của file đó. Vượt trần → `RunFileRejected`."""
+        import mimetypes
+
+        from domain.uploads import UploadRejected, inspect_upload, sanitize_name
+        from persistence.conversation_files import new_file_id
+
+        if not content:
+            raise RunFileRejected("invalid_args", "file rỗng, không lưu")
+        if len(content) > self._max_file_bytes:
+            raise RunFileRejected("response_too_large",
+                                  f"file {len(content)} byte vượt CAI_SANDBOX_MAX_FILE_BYTES={self._max_file_bytes}")
+        clean = sanitize_name(name)
+        try:
+            inspected = inspect_upload(clean, content)
+            mime, kind, meta = inspected.mime_type, inspected.kind, inspected.table_meta
+        except UploadRejected:
+            # Không thuộc loại tải lên được (vd .docx code sinh ra) hoặc nội dung không khớp đuôi: lưu như file thường.
+            mime, kind, meta = mimetypes.guess_type(clean)[0] or "application/octet-stream", "file", None
+        sha256 = hashlib.sha256(content).hexdigest()
+        with self._engine.begin() as conn:
+            root = self._root_row(conn, run_id)
+            if root is None or root.conversation_id is None:
+                raise RunFileRejected("not_allowed", "run không thuộc hội thoại nào: không có nơi lưu file")
+            conn.execute(select(runs.c.run_id).where(runs.c.run_id == run_id).with_for_update())
+            saved = conn.execute(select(func.count()).select_from(conversation_files).where(
+                conversation_files.c.source_run_id == run_id)).scalar_one()
+            if saved >= self._max_saved:
+                raise RunFileRejected("not_allowed", f"run này đã lưu {saved} file vào hội thoại, tối đa "
+                                                     f"CAI_SANDBOX_MAX_FILES_PER_RUN={self._max_saved}")
+            flat = _flatten_sources(conn, root.org_id, sources)
+            file_id = new_file_id()
+            conn.execute(insert(conversation_files).values(
+                file_id=file_id, org_id=root.org_id, conversation_id=root.conversation_id,
+                uploader_ref=root.initiator_id, name=clean, mime_type=mime, kind=kind, size_bytes=len(content),
+                sha256=sha256, content=content, table_meta=meta, origin="agent", agent_id=agent_id,
+                source_run_id=run_id, sources=flat))
+            append_audit(conn, org_id=root.org_id, actor_id=root.initiator_id, event=AGENT_FILE_SAVED_EVENT,
+                         resource_type="file", resource_id=file_id, decision="allow", run_id=run_id,
+                         agent_id=agent_id, reason_code=kind, payload_digest=f"sha256:{sha256}")
+            row = conn.execute(select(*META_COLUMNS).where(conversation_files.c.file_id == file_id)).one()
+        return dict(row._mapping)
+
+
+def _flatten_sources(conn, org_id: str, sources: Sequence[str]) -> list[str]:
+    """Nguồn của file agent: bỏ trùng/nút báo cáo; `file:` của file agent khác → nguồn của file đó (không lồng)."""
+    from domain.sources import parse_file_source_id
+
+    wanted = [item for item in dict.fromkeys(sources)
+              if isinstance(item, str) and item and not item.startswith(_NOT_A_SOURCE)]
+    ids = [file_id for item in wanted if (file_id := parse_file_source_id(item))]
+    agent_files: dict[str, list[str]] = {}
+    if ids:
+        agent_files = {row.file_id: list(row.sources or []) for row in conn.execute(select(
+            conversation_files.c.file_id, conversation_files.c.sources).where(
+            conversation_files.c.org_id == org_id, conversation_files.c.file_id.in_(ids),
+            conversation_files.c.origin == "agent")).all()}
+    out: list[str] = []
+    for item in wanted:
+        file_id = parse_file_source_id(item)
+        for source in agent_files.get(file_id, [item]) if file_id else [item]:
+            if source not in out:
+                out.append(source)
+    return out
 
 
 def run_artifacts(engine: Engine, run_id: str) -> list[dict[str, Any]]:
@@ -501,6 +723,23 @@ class SandboxCleaner:
                     run_files.c.remote_deleted_at.is_(None))).scalars())
             removed += self._clean(root.org_id, root.run_id, containers, files)
         return removed
+
+    def clean_request(self, request_id: str) -> int:
+        """Backend docker (Spec 031 §2, Q12 08/10/2026): cây run của request vừa kết thúc → xóa ngay container và thư mục
+        file của cây, không chờ lượt dọn định kỳ (lượt định kỳ vẫn là lưới an toàn khi worker chết giữa chừng). Run gốc
+        chưa kết thúc → không làm gì."""
+        with self._engine.connect() as conn:
+            root = conn.execute(select(runs.c.run_id, runs.c.org_id).where(
+                runs.c.request_id == request_id, runs.c.parent_run_id.is_(None),
+                runs.c.status.in_(TERMINAL_RUN_STATUSES))).first()
+            if root is None:
+                return 0
+            containers = list(conn.execute(select(sandbox_containers.c.container_id).where(
+                sandbox_containers.c.root_run_id == root.run_id,
+                sandbox_containers.c.status != "deleted")).scalars())
+        if not containers:
+            return 0
+        return self._clean(root.org_id, root.run_id, containers, [])
 
     def _clean(self, org_id: str, root_run_id: str, containers: list[str], files: list[str]) -> int:
         failures = dict(self._backend.cleanup(container_ids=containers, remote_file_ids=files))

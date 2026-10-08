@@ -20,8 +20,8 @@
 # - Tool Google đọc (RX) agent gọi trực tiếp; tool ghi Sheet (W/X) chỉ chạy qua effect `kind: tool` trong effects.yaml
 #   sau khi con người duyệt (thẻ duyệt có diff trước → sau theo ô, Spec 032 §3).
 # - Mỗi agent chỉ bind tool của miền mình (agents/*.yaml).
-# - code_sandbox/workspace_files cần CAI_SANDBOX_BACKEND bật (mặc định ở CAI_ENV=local: backend docker, không ràng buộc
-#   provider model; backend hosted openai_code_interpreter mới chỉ cho agent model OpenAI).
+# - code_sandbox cần CAI_SANDBOX_BACKEND bật (mặc định ở CAI_ENV=local: backend docker, không ràng buộc provider model;
+#   backend hosted openai_code_interpreter mới chỉ cho agent model OpenAI). conversation_files không cần sandbox.
 tools:
   # Built-in: tìm đoạn trích trong corpus `indexed` được bind cho agent (corpora.yaml, ADR 010) và đọc section corpus
   # `outline` theo mục lục (Spec 053); không khai connector.
@@ -31,9 +31,9 @@ tools:
   - tool_id: code_sandbox
     description: Chạy Python (pandas) không mạng trên file của run để tính chỉ số (phân tích thăm dò, cite sandbox:)
 
-  # Spec 031 §1: file/folder của workspace theo cây run — list/read/write trên file của run (không có op xóa).
-  - tool_id: workspace_files
-    description: Liệt kê, đọc (đoạn text) và ghi file mới trong workspace của cây run; mỗi lần ghi tạo phiên mới, không xóa/sửa file cũ
+  # Spec 031 §1: file của hội thoại (người tải lên / agent lưu, bền qua các yêu cầu) và file của yêu cầu này.
+  - tool_id: conversation_files
+    description: Liệt kê/đọc file của hội thoại và của yêu cầu; lưu kết quả cuối (write/keep) thành file mới của hội thoại cho các yêu cầu sau; không xóa/ghi đè
 
   # A02 TINH_TRANG_XE — role PostgreSQL fleet_tool_a02
   - tool_id: describe_tinh_trang_xe

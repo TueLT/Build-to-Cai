@@ -153,10 +153,10 @@ def tool_activity_label(outcome: Mapping[str, Any]) -> str:
         return truncate(platform_message("progress.tool_file", detail=_arg_text(detail)).strip(), ACTIVITY_LABEL_CHARS)
     if tool == SANDBOX_TOOL_ID:
         return truncate(platform_message("progress.tool_sandbox").strip(), ACTIVITY_LABEL_CHARS)
-    if tool == "workspace_files":
-        query = outcome.get("workspace_query") or {}
-        detail = query.get("name") or query.get("op") or ""
-        return truncate(platform_message("progress.tool_workspace", detail=_arg_text(detail)).strip(),
+    if tool == "conversation_files":
+        query = outcome.get("conversation_files_query") or {}
+        detail = query.get("name") or query.get("file_id") or query.get("op") or ""
+        return truncate(platform_message("progress.tool_conversation_files", detail=_arg_text(detail)).strip(),
                         ACTIVITY_LABEL_CHARS)
     query = outcome.get("knowledge_query") or {}
     detail = query.get("query") or ", ".join(query.get("section_refs") or []) or ""
