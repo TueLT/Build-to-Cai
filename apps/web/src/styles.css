@@ -104,18 +104,18 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --background: oklch(.145 0 0);
+  --background: oklch(.22 0 0);
   --foreground: oklch(.96 0 0);
-  --card: oklch(.18 0 0);
+  --card: oklch(.26 0 0);
   --primary: oklch(.93 0 0);
   --primary-foreground: oklch(.2 0 0);
-  --secondary: oklch(.23 0 0);
-  --muted: oklch(.23 0 0);
-  --muted-foreground: oklch(.73 0 0);
-  --border: oklch(.29 0 0);
-  --sidebar: oklch(.17 0 0);
-  --sidebar-accent: oklch(.27 0 0);
-  --input: oklch(.4 0 0);
+  --secondary: oklch(.30 0 0);
+  --muted: oklch(.30 0 0);
+  --muted-foreground: oklch(.78 0 0);
+  --border: oklch(.36 0 0);
+  --sidebar: oklch(.19 0 0);
+  --sidebar-accent: oklch(.32 0 0);
+  --input: oklch(.46 0 0);
   --blue: #91b6ff;
   --blue-soft: #222e44;
   --green: #7ed9aa;
@@ -127,15 +127,15 @@
   --red: #fda29b;
   --red-soft: #452623;
   --connector: #676b73;
-  --brand-chip: oklch(.23 0 0);
+  --brand-chip: oklch(.30 0 0);
   --ring: #91b6ff;
   --backdrop: rgb(0 0 0 / .6);
   --shadow-dialog: 0 24px 56px rgb(0 0 0 / .5);
-  --code-bg: oklch(.11 0 0);
-  --code-head: oklch(.17 0 0);
-  --code-hover: oklch(.24 0 0);
+  --code-bg: oklch(.17 0 0);
+  --code-head: oklch(.23 0 0);
+  --code-hover: oklch(.30 0 0);
   --code-inline: #ff8fa3;
-  --code-inline-bg: oklch(.27 0 0);
+  --code-inline-bg: oklch(.32 0 0);
 }
 
 body {
@@ -181,7 +181,7 @@ a:focus-visible,
   --msg-hover: oklch(.975 0 0);
 }
 [data-theme="dark"] {
-  --msg-hover: oklch(.185 0 0);
+  --msg-hover: oklch(.25 0 0);
 }
 .chat-stream { font-size: var(--chat-body); line-height: 1.6; }
 /* Một tin (hoặc một mục của nhóm tin cùng người): avatar 36px · nội dung. Hàng icon thao tác dưới nội dung chỉ hiện khi rê

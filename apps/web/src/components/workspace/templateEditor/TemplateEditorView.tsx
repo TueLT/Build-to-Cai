@@ -274,7 +274,9 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
   const groups: { title: string; ids: string[] }[] = [
     { title: 'Template', ids: ['template', 'agents-md'] },
     { title: tr('Người dùng'), ids: ['people'] },
-    { title: 'Agent', ids: model.agentIds.map((f) => `agent:${f}`) },
+    // Chỉ sắp thứ tự hiển thị theo tên (A01 → A05); thứ tự trong template.yaml giữ nguyên.
+    { title: 'Agent', ids: model.agentIds.map((f) => `agent:${f}`)
+      .sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true })) },
     { title: tr('Tri thức và công cụ'), ids: ['corpora', 'tools'] },
     { title: tr('Hành động và quyền'), ids: ['effects', 'roles'] },
     { title: tr('Phòng, quy tắc, lịch'), ids: ['rooms', 'rules', 'triggers'] },
