@@ -11,6 +11,7 @@ import {
 } from '../../api/client';
 import type { ComposerAttachment } from '../../api/useConversation';
 import { MorphIcon } from '../common/MorphIcon';
+import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { FileSpreadsheet, FileText, Image as ImageIcon, Trash2, X } from 'lucide';
 
 /**
@@ -218,7 +219,8 @@ export function ConversationFilesPanel({
         </button>
       </div>
       {error && <div role="alert" className="mb-2 text-xs text-[var(--red)]">{error}</div>}
-      {files === null && !error && <div className="text-xs text-[var(--muted-foreground)]">{t('files.loading')}</div>}
+      {files === null && !error && <LoadingRegion loading label={t('files.loading')}
+        skeleton={<SkeletonList rows={3} lines={2} rowClassName="px-2 py-1.5" />} />}
       {files?.length === 0 && <div className="text-xs text-[var(--muted-foreground)]">{t('files.empty')}</div>}
       <ul className="max-h-64 space-y-1 overflow-y-auto">
         {files?.map((file) => {

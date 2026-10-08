@@ -15,6 +15,7 @@ import { ReasoningEffortField, RunLimitsSection } from './AgentTuningFields';
 import { ChipField, fieldClass, inputClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption } from './AgentFormParts';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
+import { LoadingRegion, Skeleton, SkeletonList } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
 import { TabPanel } from '../common/TabPanel';
 import { Modal } from '../common/Modal';
@@ -115,7 +116,12 @@ export function AgentsView({ devUser, initialAgentId = null, onSaved }: {
         setListNotice(t('agents.created', { id: receipt.agent_id, version: receipt.template_version }));
       }} />}
     <TabPanel active={activeTab === 'agents'}>
-      {loading && <ApiLoading label={t('agents.loading')} />}
+      {loading && <LoadingRegion loading label={t('agents.loading')}
+        skeleton={<div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]"><div className="space-y-3">
+          <div className="flex min-h-7 items-center"><Skeleton className="h-3 w-24" /></div>
+          <Skeleton className="h-[34px] w-full rounded-lg" />
+          <SkeletonList rows={5} />
+        </div></div>} />}
       {error && <ApiErrorBanner error={error} onRetry={reloadAll} />}
       {!loading && !error && !agents.length && <p>{t('agents.empty')}</p>}
       {showList && <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
