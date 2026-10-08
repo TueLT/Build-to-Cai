@@ -318,3 +318,23 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
     expect(puts).toEqual([['policy-reader'], ['policy-reader', 'stock-analyst']]);
   });
 });
+
+describe('sidebar — danh sách hội thoại đang tải', () => {
+  it('đang tải: vùng aria-busy với skeleton dòng hội thoại; tải xong thì bỏ chỉ báo', () => {
+    const props = {
+      currentPage: 'workspace' as const, onSelectPage: vi.fn(), currentPersona: DEV_PERSONAS[USER], onSelectPersona: vi.fn(),
+      onLogout: vi.fn(), personas: DEV_PERSONAS, pendingTaskCount: 0, agents: [AGENT], conversationsError: null,
+      onReloadConversations: vi.fn(), onNewConversation: vi.fn(), onSelectConversation: vi.fn(), isMobileOpen: false, onCloseMobile: vi.fn(),
+    };
+    const { container, rerender } = render(<MemoryRouter><Sidebar {...props} conversations={[]} conversationsLoading /></MemoryRouter>);
+    const busy = container.querySelector('[aria-busy="true"]')!;
+    expect(busy).not.toBeNull();
+    expect(busy.querySelectorAll('.skeleton')).toHaveLength(4);
+    expect(within(busy as HTMLElement).getByText('Đang tải cuộc trò chuyện…')).toHaveClass('sr-only');
+
+    rerender(<MemoryRouter><Sidebar {...props} conversations={[conversation('conv-1', '2026-09-28T01:00:00Z', 'Tồn kho')]}
+      conversationsLoading={false} /></MemoryRouter>);
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(container.querySelector('.skeleton')).toBeNull();
+  });
+});

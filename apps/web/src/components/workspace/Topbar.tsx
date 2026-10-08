@@ -2,7 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavPage } from '../../types/cai-workspace';
 import { ApiError, NotificationView } from '../../api/client';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
 import {
   Sun,
@@ -236,7 +237,8 @@ export const Topbar: React.FC<TopbarProps> = ({
                     <ApiErrorBanner error={notificationsError} onRetry={onReloadNotifications} />
                   </div>
                 )}
-                {notificationsLoading && <ApiLoading label={t('notifications.loading')} />}
+                {notificationsLoading && <LoadingRegion loading label={t('notifications.loading')}
+                  skeleton={<SkeletonList rows={3} lines={2} className="divide-y divide-[var(--border)]" rowClassName="py-2.5 pl-6 pr-4" />} />}
                 {!notificationsLoading && !notificationsError && notifications.length > 0 &&
                   [...notifications].sort((a, b) => b.sequence - a.sequence).map((item) => (
                     <div

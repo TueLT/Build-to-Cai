@@ -19,7 +19,8 @@ import {
 } from '../../api/client';
 import { useApiResource, type ApiResource } from '../../api/useApiResource';
 import { useApprovalMode } from '../../api/useApprovalMode';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion } from '../common/Loading';
 import { Modal } from '../common/Modal';
 import { MorphIcon } from '../common/MorphIcon';
 import { inputClass } from './AgentFormParts';
@@ -164,7 +165,7 @@ function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
   const [unlinking, setUnlinking] = useState<MyConnectorView | null>(null);
   const data = resource.data;
   if (resource.error) return <ApiErrorBanner error={resource.error} onRetry={resource.reload} />;
-  if (resource.loading || !data) return <ApiLoading label={t('connections.loading')} />;
+  if (resource.loading || !data) return <LoadingRegion loading label={t('connections.loading')} />;
   return (
     <section className="space-y-3" aria-label={t('connections.my.title')}>
       <div className="space-y-0.5">
@@ -369,7 +370,7 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
   }, [autoConnectId, listing.data]);
 
   if (listing.error) return <ApiErrorBanner error={listing.error} onRetry={listing.reload} />;
-  if (listing.loading || !listing.data) return <ApiLoading label={t('connections.loading')} />;
+  if (listing.loading || !listing.data) return <LoadingRegion loading label={t('connections.loading')} />;
   const { items, template_version: version } = listing.data;
 
   const finished = (receipt: Pick<ConnectorReceipt, 'template_version'> & { account_unlinked?: boolean | null }, changed = true) => {
@@ -722,7 +723,7 @@ function ConnectDialog({ devUser, connector, onClose, onDone }: {
         <p className="text-xs mb-2">{t('connections.account.connectedAs', { email: connector.account.email })}</p>
       )}
       {preview.error ? <ApiErrorBanner error={preview.error} onRetry={preview.reload} /> : !preview.data ? (
-        <ApiLoading label={t('connections.previewLoading')} />
+        <LoadingRegion loading label={t('connections.previewLoading')} />
       ) : (
         <fieldset className="space-y-2">
           <legend className="text-xs text-[var(--muted-foreground)]">{t('connections.toolsLabel')}</legend>
