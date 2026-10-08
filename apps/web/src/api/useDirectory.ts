@@ -7,7 +7,7 @@
  */
 import { createContext, useContext, useMemo } from 'react';
 import {
-  ApiError, listAllAgents, listMembers, type MemberView,
+  ApiError, listAllAgents, listMembers, type AgentSummary, type MemberView,
 } from './client';
 import { assignAgentMascotColors } from '../lib/agentMascotColor';
 import { useApiResource } from './useApiResource';
@@ -16,6 +16,8 @@ export interface AgentOption {
   agent_id: string;
   name: string;
   description: string;
+  /** Màu mascot admin đã chọn trong Template; thiếu = tự gán. */
+  mascot_color?: AgentSummary['mascot_color'];
 }
 
 export interface Directory {
@@ -37,7 +39,7 @@ export const useDirectory = () => useContext(DirectoryContext);
 async function loadAgentOptions(devUser: string, signal: AbortSignal): Promise<AgentOption[]> {
   try {
     const page = await listAllAgents({ devUser, signal });
-    return page.items.map(({ agent_id, name, description }) => ({ agent_id, name, description }));
+    return page.items.map(({ agent_id, name, description, mascot_color }) => ({ agent_id, name, description, mascot_color }));
   } catch (cause) {
     if (!(cause instanceof ApiError) || cause.kind !== 'forbidden') throw cause;
     const page = await listMembers({ devUser, signal, kind: 'agent' });
@@ -88,7 +90,8 @@ export function useDirectoryResource(devUser: string): Directory {
   const { reload: reloadMembers } = members;
   const { reload: reloadAgents } = agents;
   // Gán màu mascot không trùng cho cả danh bạ trước khi các màn con render.
-  assignAgentMascotColors((agents.data ?? []).map((agent) => agent.agent_id));
+  assignAgentMascotColors((agents.data ?? []).map((agent) => agent.agent_id),
+    Object.fromEntries((agents.data ?? []).map((agent) => [agent.agent_id, agent.mascot_color])));
   return useMemo(() => ({
     members: memberMap,
     membersError: members.error,

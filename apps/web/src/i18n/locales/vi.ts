@@ -1262,6 +1262,16 @@ export const vi = {
     noDirectTools: 'Chưa gán tool trực tiếp.',
     noAgentTasks: 'Chưa có công việc nào bạn được xem giao cho agent này. Việc coordinator giao cho specialist là lượt chạy nội bộ, không tạo công việc.',
   },
+  mascot: {
+    title: 'Màu mascot',
+    hint: 'Mascot đại diện agent trong sidebar, hội thoại và sơ đồ. Để "Tự động" thì hệ thống tự chọn màu.',
+    auto: 'Tự động',
+    takenBy: '{{color}} — đã dùng cho {{agent}}',
+    colors: {
+      red: 'Đỏ', blue: 'Xanh lam', yellow: 'Vàng', green: 'Xanh lá', purple: 'Tím', orange: 'Cam', pink: 'Hồng',
+      teal: 'Xanh ngọc', sky: 'Xanh da trời', lime: 'Xanh chanh', indigo: 'Chàm', brown: 'Nâu',
+    },
+  },
   agents: {
     title: 'Agent',
     // Spec 054 §8: mức suy nghĩ riêng của agent.
@@ -1340,6 +1350,12 @@ export const vi = {
     parent: 'Gắn dưới agent cha',
     noParent: 'Không gắn dưới agent nào',
     none: 'Không có lựa chọn nào bạn được gắn.',
+    draftRestored: 'Đã khôi phục bản nháp chưa hoàn tất của bạn.',
+    draftAuto: 'Bản nháp tự lưu khi bạn nhập',
+    draftSavedAt: 'Đã lưu nháp lúc {{time}}',
+    draftSave: 'Lưu nháp',
+    draftDiscard: 'Bỏ nháp',
+    draftBadge: 'bản nháp',
     submitCreate: 'Tạo agent',
     creating: 'Đang tạo…',
     created: 'Đã tạo agent {{id}} (Template v{{version}}).',

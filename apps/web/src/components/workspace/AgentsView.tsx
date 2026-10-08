@@ -108,7 +108,7 @@ export function AgentsView({ devUser, initialAgentId = null, onSaved }: {
       </button>)}
     </div>}
     {showTabs && <TabPanel active={activeTab === 'requests'}><MyChangeRequests devUser={devUser} reloadKey={requestsVersion} /></TabPanel>}
-    {creating && creationOptions && <AgentCreateForm devUser={devUser} options={creationOptions}
+    {creating && creationOptions && <AgentCreateForm devUser={devUser} draftKey={`agents:${devUser}`} options={creationOptions}
       onCancel={() => setCreating(false)}
       onCreated={receipt => {
         setCreating(false); setSelected(receipt.agent_id); reloadAll(); onSaved?.();

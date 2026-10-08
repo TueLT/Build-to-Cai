@@ -171,7 +171,7 @@ export const LABELS: Record<string, string> = {
   text: 'Nội dung', body: 'Nội dung', mode: 'Chế độ', read: 'Thư mục được đọc', write: 'Thư mục được ghi', trigger_id: 'Mã lịch', tool_id: 'Mã công cụ',
   effect_type: 'Mã hành động', role_id: 'Mã vai trò', corpus_id: 'Mã corpus', tool: 'Công cụ ghi', interactions: 'Tương tác', evidence: 'Bằng chứng',
   principal_id: 'Mã người dùng', availability: 'Trạng thái', role_ids: 'Vai trò được gắn', agent: 'Agent', org_id: 'Tổ chức',
-  reasoning_effort: 'Mức suy nghĩ', max_model_steps: 'Số lượt gọi model tối đa', min_steps: 'Số bước tối thiểu cần kế hoạch', max_revisions: 'Số lần lập lại kế hoạch',
+  reasoning_effort: 'Mức suy nghĩ', mascot_color: 'Màu mascot', max_model_steps: 'Số lượt gọi model tối đa', min_steps: 'Số bước tối thiểu cần kế hoạch', max_revisions: 'Số lần lập lại kế hoạch',
   explore_before_plan: 'Được đọc trước khi kế hoạch được duyệt', max_rounds: 'Số vòng tối đa', stop: 'Điều kiện dừng', judge: 'Người phân xử', participants: 'Agent tham gia',
   always_ask_human: 'Luôn hỏi người duyệt', attendee_field: 'Tham số email người được mời', payload_schema: 'Cấu trúc nội dung', rule_id: 'Mã luật',
   assigner: 'Người giao', assignee: 'Người nhận', claim_type: 'Loại nhận định', on_missing: 'Khi thiếu bằng chứng', message: 'Thông báo', permissions: 'Quyền',

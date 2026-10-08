@@ -18,6 +18,7 @@ from api.schemas.common import (
     UtcDatetime,
     Version,
 )
+from template.model import MascotColor
 
 
 class AgentSummary(ContractModel):
@@ -29,6 +30,8 @@ class AgentSummary(ContractModel):
     pending_revision: Revision | None = None
     # Spec 014: agent bị tắt không nhận request/trigger mới.
     disabled: bool = False
+    # Màu mascot admin đã chọn (Template); None = giao diện tự gán từ agent_id.
+    mascot_color: MascotColor | None = None
 
 
 class AgentPage(ContractModel):
@@ -253,6 +256,7 @@ class CreateAgentCommand(CommandModel):
     delegates: list[OpaqueId] = Field(default_factory=list)
     effects: list[OpaqueId] = Field(default_factory=list)
     reports_to: OpaqueId | None = None
+    mascot_color: MascotColor | None = None
 
     @field_validator("display_name", "position", "instructions")
     @classmethod

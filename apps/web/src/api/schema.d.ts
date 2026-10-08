@@ -1606,6 +1606,8 @@ export interface components {
        * @default false
        */
       disabled?: boolean;
+      /** Mascot Color */
+      mascot_color?: ("red" | "blue" | "yellow" | "green" | "purple" | "orange" | "pink" | "teal" | "sky" | "lime" | "indigo" | "brown") | null;
       /** Name */
       name: string;
       /** Pending Revision */
@@ -2463,6 +2465,8 @@ export interface components {
       expected_template_version: number;
       /** Instructions */
       instructions: string;
+      /** Mascot Color */
+      mascot_color?: ("red" | "blue" | "yellow" | "green" | "purple" | "orange" | "pink" | "teal" | "sky" | "lime" | "indigo" | "brown") | null;
       /** Member Id */
       member_id: string;
       /** Model Ref */

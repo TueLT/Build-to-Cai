@@ -1,5 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState } from 'react';
+import { MascotColorPicker } from '../../common/MascotColorPicker';
+import { agentMascotColor } from '../../../lib/agentMascotColor';
+import type { CaiMascotColor } from '../../../lib/caiMascotSprite';
 import { tr } from './i18n';
 import { arr, getPath, LABELS, setPath, delPath, type Doc } from './docs';
 import {
@@ -74,6 +77,14 @@ export function AgentForm({ id }: { id: string }) {
       <Section title={tr('Nhận diện')}>
         <Grid2><Txt e={e} p="member_id" label={tr('Mã agent')} ro mono /><Txt e={e} p="display_name" label={tr('Tên hiển thị')} /></Grid2>
         <Txt e={e} p="position" label={tr('Vị trí')} />
+        <Field e={e} p="mascot_color" label={tr('Màu mascot')} help={tr('Mascot đại diện agent trong sidebar, hội thoại và sơ đồ. Để Tự động thì hệ thống tự chọn màu.')}>
+          <MascotColorPicker id={fid(e, 'mascot_color')} value={(a.mascot_color as CaiMascotColor | undefined) ?? null}
+            autoColor={agentMascotColor(id)}
+            taken={new Map(model.agentIds.filter((other) => other !== id).map((other): [CaiMascotColor, string] =>
+              [(draft[`agent:${other}`]?.mascot_color as CaiMascotColor | undefined) ?? agentMascotColor(other),
+                String(draft[`agent:${other}`]?.display_name || other)]))}
+            onChange={(color) => update(e, (doc) => (color ? setPath(doc, 'mascot_color', color) : delPath(doc, 'mascot_color')))} />
+        </Field>
         <Txt e={e} p="responsibilities" label={tr('Trách nhiệm')} multi rows={3} help={tr('Mô tả việc agent làm, để người dùng biết khi nào nên hỏi agent này.')} />
         {a.disabled ? <Callout kind="warn">{tr('Agent này đang tắt. Bật hoặc tắt agent ở màn Agents.')}</Callout> : null}
       </Section>
@@ -126,7 +137,7 @@ export function AgentForm({ id }: { id: string }) {
         ) : null}
       </Section>
       <Section title={tr('Hướng dẫn cho agent')}>
-        <Txt e={e} p="instructions" label={tr('Hướng dẫn (instructions)')} multi rows={16} help={tr('Prompt hệ thống của agent. Sửa có hiệu lực từ lượt chạy sau khi lưu phiên bản mới.')} />
+        <Txt e={e} p="instructions" label={tr('Hướng dẫn (instructions)')} multi rows={16} collapsible help={tr('Prompt hệ thống của agent. Sửa có hiệu lực từ lượt chạy sau khi lưu phiên bản mới.')} />
       </Section>
     </>
   );
