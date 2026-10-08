@@ -18,7 +18,8 @@ mock data là giả định của team AI, dùng để so sánh khi quan sát; k
 | --- | --- |
 | DB mock đội xe `fleet_mock` (dữ liệu động của bộ sinh v3 của team AI + đồng hồ mô phỏng của platform, Spec 035) | `tools/fleet_db/` — xem [README](../../../tools/fleet_db/README.md) |
 | MCP server `fleet-db` (describe/export theo miền, chỉ đọc, mỗi miền một role PostgreSQL) | `tools/mcp_fleet_db/server.py` |
-| Sandbox chạy code (OpenAI Code Interpreter) | built-in `code_sandbox` (platform core §24) |
+| Sandbox chạy code (backend `docker`, Spec 031 §2; trước đây OpenAI Code Interpreter) | built-in `code_sandbox` (platform core §24, §53) |
+| File/folder workspace theo cây run (Spec 031 §1) | built-in `workspace_files` (platform core §53) |
 | Công cụ quan sát | `tools/fleet_db/observe.py` (`npm run fleet:db:observe`) → `.local/observations/` (gitignored) |
 | Template | `templates/green_sm_fleet/` (agent, role, tool, corpus, skill, effect, trigger) |
 | Người mẫu (tổng hợp) | `configs/environments/local/people-green-sm.yaml` (org `org-green-sm`): `user-fleet-director` (giam-doc-van-hanh), `user-fleet-manager` (quan-ly-doi-xe), `user-fleet-admin` (mọi role: giam-doc-van-hanh, quan-ly-doi-xe, truong-xuong, org-admin — tài khoản demo kiểm thử mọi màn hình), `user-fleet-no-role`; chép vào `apps/web/src/api/identities.ts` cho màn đăng nhập |
@@ -31,11 +32,13 @@ Không có code riêng của kịch bản trong core: connector `mcp` + `result:
 
 | Agent | Tool | Corpus | Skill |
 | --- | --- | --- | --- |
-| A01 QUAN_LY_DOI_XE | `code_sandbox` (không có export), `retrieve_evidence`; tool Drive (xem mục Google Drive) | `gsm-quy-dinh-chung`, `gsm-ke-hoach`* | `phan-tich-nguyen-nhan`, `lap-lich-bao-duong` |
-| A02 TINH_TRANG_XE | `describe_/export_tinh_trang_xe`, `code_sandbox`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-doi-xe`*, `gsm-ky-thuat`* | `chi-so-tinh-trang-xe` |
-| A03 HA_TANG_SAC | `describe_/export_ha_tang_sac`, `code_sandbox`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-tram-sac`* | `chi-so-ha-tang-sac` |
-| A04 NHU_CAU_KHU_VUC | `describe_/export_nhu_cau_khu_vuc`, `code_sandbox`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-dieu-phoi`* | `chi-so-nhu-cau` |
-| A05 NOTI_BOT | `describe_kpi`, `export_kpi`, `code_sandbox`; tool Drive (chỉ đọc) | `gsm-canh-bao` | `danh-gia-canh-bao` |
+| A01 QUAN_LY_DOI_XE | `code_sandbox` (không có export), `workspace_files`, `retrieve_evidence`; tool Drive (xem mục Google Drive) | `gsm-quy-dinh-chung`, `gsm-ke-hoach`* | `phan-tich-nguyen-nhan`, `lap-lich-bao-duong`, `sandbox-data-analysis`*, `workspace-files`* |
+| A02 TINH_TRANG_XE | `describe_/export_tinh_trang_xe`, `code_sandbox`, `workspace_files`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-doi-xe`*, `gsm-ky-thuat`* | `chi-so-tinh-trang-xe`, `sandbox-data-analysis`*, `workspace-files`* |
+| A03 HA_TANG_SAC | `describe_/export_ha_tang_sac`, `code_sandbox`, `workspace_files`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-tram-sac`* | `chi-so-ha-tang-sac`, `sandbox-data-analysis`*, `workspace-files`* |
+| A04 NHU_CAU_KHU_VUC | `describe_/export_nhu_cau_khu_vuc`, `code_sandbox`, `workspace_files`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-dieu-phoi`* | `chi-so-nhu-cau`, `sandbox-data-analysis`*, `workspace-files`* |
+| A05 NOTI_BOT | `describe_kpi`, `export_kpi`, `code_sandbox`, `workspace_files`; tool Drive (chỉ đọc) | `gsm-canh-bao` | `danh-gia-canh-bao`, `sandbox-data-analysis`*, `workspace-files`* |
+
+(*) skill nền tảng chung về cách dùng sandbox/workspace (copy của `templates/_sample_sandbox/skills/`), không phải nghiệp vụ GSM.
 
 Spec 032/034: corpus là các Google Docs quy định của một thư mục phòng ban trên Drive (nguồn `workspace_drive`,
 `file_types: [document]`, nạp thành snapshot); từ điển dữ liệu theo miền trả kèm `describe_<miền>` của fleet-db
