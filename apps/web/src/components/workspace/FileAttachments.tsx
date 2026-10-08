@@ -11,6 +11,8 @@ import {
 } from '../../api/client';
 import type { ComposerAttachment } from '../../api/useConversation';
 import { MorphIcon } from '../common/MorphIcon';
+import { formatDateTime } from '../../lib/locale';
+import { useRefDisplay } from './identityDisplay';
 import { FileSpreadsheet, FileText, Image as ImageIcon, Trash2, X } from 'lucide';
 
 /**
@@ -178,7 +180,8 @@ export function ConversationFilesPanel({
   onAttach: (file: ConversationFileView) => void;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const refDisplay = useRefDisplay();
   const [files, setFiles] = useState<ConversationFileView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -228,6 +231,12 @@ export function ConversationFilesPanel({
               <MorphIcon icon={kindIcon(file.kind)} size={14} className="flex-none text-[var(--blue)]" />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium text-[var(--foreground)]" title={file.name}>{file.name}</div>
+                {/* Spec 031 §1 (Q18): gốc của file — người tải lên hay agent lưu, và lúc nào. */}
+                <div data-testid="file-origin" className="truncate text-xs text-[var(--muted-foreground)]">
+                  {file.origin === 'agent' && file.agent_id
+                    ? t('files.originAgent', { agent: refDisplay(file.agent_id).label, time: formatDateTime(file.created_at, i18n.language) })
+                    : t('files.originUser', { person: refDisplay(file.uploader_ref).label, time: formatDateTime(file.created_at, i18n.language) })}
+                </div>
                 <div className="text-xs text-[var(--muted-foreground)]">
                   {formatBytes(file.size_bytes)}
                   {file.table_meta ? ` · ${t('files.shape', { rows: file.table_meta.row_count, columns: file.table_meta.column_count })}` : ''}
