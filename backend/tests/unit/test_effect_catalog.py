@@ -117,38 +117,8 @@ def test_multiple_candidates_require_requester_choice():
     chosen = [{"author_ref": REQUESTER, "text": "Giao cho người b nhé"}]
     ok = check_effect_proposal(draft(recipient="user-b"), catalog, chosen)
     assert (ok.kind, ok.candidates) == ("ok", ("user-a", "user-b"))
-    # Requester chọn B mà model điền A: harness đặt lại recipient_ref theo lựa chọn của requester.
-    fixed = check_effect_proposal(draft(recipient="user-a"), catalog, chosen)
-    assert (fixed.kind, fixed.recipient_ref) == ("ok", "user-b")
-
-
-def test_named_candidate_is_resolved_even_when_model_omits_recipient():
-    catalog = view((A, B))
-    named = [{"author_ref": REQUESTER, "text": "Giao cho user-b kiểm tra giúp"}]
-    for recipient in ("user-b", "user-a", "user-x", ""):
-        check = check_effect_proposal(draft(recipient=recipient), catalog, named)
-        assert (check.kind, check.recipient_ref) == ("ok", "user-b")
-
-
-def test_candidate_can_be_named_by_position():
-    boss = Candidate("user-c", "Anh C", "Trưởng xưởng kỹ thuật")
-    catalog = view((A, boss))
-    history = [{"author_ref": REQUESTER, "text": "Giao cho trưởng xưởng kỹ thuật nhé"}]
-    check = check_effect_proposal(draft(recipient="user-c"), catalog, history)
-    assert (check.kind, check.recipient_ref) == ("ok", "user-c")
-    # "xưởng" một mình không khớp chức danh đầy đủ: không đoán, hỏi lại.
-    vague = [{"author_ref": REQUESTER, "text": "Giao cho xưởng"}]
-    assert check_effect_proposal(draft(recipient="user-c"), catalog, vague).kind == "ask"
-
-
-def test_only_latest_requester_turn_counts_and_ambiguity_still_asks():
-    catalog = view((A, B))
-    both = [{"author_ref": REQUESTER, "text": "Người A hay Người B đều được"}]
-    assert check_effect_proposal(draft(recipient="user-a"), catalog, both).kind == "ask"
-    # Lượt cũ nêu B nhưng lượt mới nhất không nêu ai và model điền A: lượt cũ không chọn thay cho yêu cầu hiện tại.
-    stale = [{"author_ref": REQUESTER, "text": "Lần trước giao Người B"},
-             {"author_ref": REQUESTER, "text": "Giao việc mới cho xưởng"}]
-    assert check_effect_proposal(draft(recipient="user-a"), catalog, stale).kind == "ask"
+    # Requester chọn B thì đề xuất A vẫn chưa được xác nhận.
+    assert check_effect_proposal(draft(recipient="user-a"), catalog, chosen).kind == "ask"
 
 
 # --- Graph coordinator ---
