@@ -22,7 +22,7 @@
 ## 2. Backend `docker`
 
 - `CAI_SANDBOX_BACKEND=docker|openai_code_interpreter|off`; `local` mặc định `docker`.
-- Image `cai-sandbox-python` (Dockerfile trong repo: Python 3.12, pandas, numpy, openpyxl, matplotlib; user không phải root; không có credential).
+- Image `cai-sandbox-python` (Dockerfile trong repo: Python 3.12, pandas, numpy, openpyxl, matplotlib, python-docx, python-pptx; user không phải root; không có credential).
 - Mỗi run dùng sandbox: một container sống theo cây run (reuse trong run, như kernel), `--network none`, giới hạn `CAI_SANDBOX_CPU`, `CAI_SANDBOX_MEMORY_MB`, `CAI_SANDBOX_EXEC_TIMEOUT_SECONDS`, `CAI_SANDBOX_MAX_OUTPUT_CHARS`; read-only root filesystem trừ `/work` và `/tmp`.
 - Model gọi `code_sandbox(code)` như tool thường (ToolCall): gate `tool.execute` → chạy → stdout/stderr/lỗi + file mới sinh (lưu `run_files` origin `sandbox`) → kết quả về model; audit `sandbox.exec` + `sandbox_executions` như Spec 024; nguồn `sandbox:<call_id>`; dòng hoạt động Spec 025 hiện như tool.
 - Interface `SandboxBackend` mở rộng hai kiểu: `hosted` (OpenAI, giữ nguyên) và `platform_exec` (docker).

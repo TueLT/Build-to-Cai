@@ -15,7 +15,7 @@ lấy từ tool được Template chỉ định — sandbox chỉ dùng cho **ph
 
 1. `workspace_files` với `op: list` để thấy file có sẵn trong workspace (đọc metadata qua `op: read` khi cần hiểu
    cấu trúc; bảng lớn không đọc nguyên văn — dùng code).
-2. Gọi `code_sandbox` với code Python (pandas, numpy, openpyxl, matplotlib có sẵn). File của run nằm ở `/work`, tên
+2. Gọi `code_sandbox` với code Python (pandas, numpy, openpyxl, matplotlib, python-docx, python-pptx có sẵn — có thể tạo file Word/PowerPoint). File của run nằm ở `/work`, tên
    như trong danh sách; đọc bằng đường dẫn `/work/<tên file>`.
 3. File trung gian/kết quả ghi vào `/work` — platform tự harvest thành file của run; lượt sau thấy trong danh sách.
    Không ghi ra chỗ khác: rootfs chỉ đọc được `/work` và `/tmp`.

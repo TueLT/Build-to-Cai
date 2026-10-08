@@ -2899,7 +2899,7 @@ Cấu hình ở `harness/runtime/sandbox/config.py`; tài liệu nền: [Spec 03
   `sandbox:<call_id>` dựng bằng `execution_result` — cùng hình dạng với backend hosted.
 - Dọn dẹp: `SandboxCleaner` chạy với vỏ `_DockerCleanerBackend` — xóa container kèm `shutil.rmtree` workspace của cây
   (`cai-sbx-<root>`); image build bằng `npm run sandbox:build` (`infra/sandbox/Dockerfile`: Python 3.12-slim +
-  pandas/numpy/openpyxl/matplotlib, user 10001).
+  pandas/numpy/openpyxl/matplotlib + python-docx/python-pptx, user 10001).
 
 ### Built-in `workspace_files` — file/folder của workspace
 
