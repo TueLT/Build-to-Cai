@@ -445,15 +445,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <span className="flex h-[42px] w-full items-end justify-center">
                           {row.color && <SidebarMascot color={row.color} size={big ? 'hero' : 'tile'} lifted={draggingPinnedId === row.id} />}
                         </span>
-                        {/* Mã (A01…) một dòng nhỏ, tên bên dưới tối đa 2 dòng: tên dài không còn bị cắt như khi gộp chung. */}
+                        {/* Chỉ hiện mã (A01…); tên đầy đủ nằm ở `title` khi rê chuột. Agent không có mã thì hiện tên (tối đa 2 dòng). */}
                         {(() => {
-                          const [, code, label] = /^([A-Z]\d+)\s+(.+)$/.exec(row.name) ?? [];
-                          return (
-                            <span className="flex w-full flex-col items-center gap-px">
-                              {code && <span className="text-[10px] font-semibold leading-none tracking-wide text-[var(--muted-foreground)]">{code}</span>}
-                              <span className={`line-clamp-2 w-full text-center font-medium leading-tight text-[var(--foreground)] ${big ? 'text-sm' : 'text-xs'}`}>
-                                {code ? label : row.name}
-                              </span>
+                          const [, code] = /^([A-Z]\d+)\s+(.+)$/.exec(row.name) ?? [];
+                          return code ? (
+                            <span className="text-[10px] font-semibold leading-none tracking-wide text-[var(--muted-foreground)]">{code}</span>
+                          ) : (
+                            <span className={`line-clamp-2 w-full text-center font-medium leading-tight text-[var(--foreground)] ${big ? 'text-sm' : 'text-xs'}`}>
+                              {row.name}
                             </span>
                           );
                         })()}
