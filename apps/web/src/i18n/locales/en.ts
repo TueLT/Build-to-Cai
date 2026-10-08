@@ -960,30 +960,20 @@ export const en: Translations = {
     },
     appearance: {
       title: 'Chat appearance',
-      intro: 'Choose how messages appear in a conversation. Applies immediately, on this browser only.',
+      intro: 'Applies immediately, on this browser only.',
       layouts: {
-        stream: {
-          label: 'Slack – centered',
-          description: 'Everyone\'s messages, yours included, are left-aligned and told apart by avatar and sender name. The conversation is a readable column in the middle of the screen.',
-        },
-        wide: {
-          label: 'Slack – left-aligned',
-          description: 'Like Slack: everyone\'s messages are left-aligned, and the conversation and composer span the full width from the left edge.',
-        },
-        split: {
-          label: 'Two-sided',
-          description: 'Your messages sit on the right and everyone else\'s on the left, so you can tell "me" from "others" at a glance. Like Messenger.',
-        },
+        stream: { label: 'Slack – centered' },
+        wide: { label: 'Slack – left-aligned' },
+        split: { label: 'Two-sided' },
       },
       preview: { me: 'You', other: 'Summary agent', hello: 'The weekly report is ready.', reply: 'Thanks, I will review it at 15:00.' },
       saved: 'Saved.',
     },
     approval: {
       title: 'Approval mode',
-      intro: 'Choose how agents work with you. Applies to your next request; running requests keep the mode they started with.',
       modes: {
-        auto: { label: 'Auto', description: 'Agents go ahead, plans apply immediately as a checklist, and agents state assumptions instead of asking back. Actions with side effects (assigning work, writing data) still wait for your approval.' },
-        plan_first: { label: 'Approve plan first', description: 'Agents present a plan and wait for your approval before assigning work; every action with side effects waits for you.' },
+        auto: { label: 'Auto', description: 'Agents go ahead; actions with side effects still wait for your approval.' },
+        plan_first: { label: 'Approve plan first', description: 'Agents present a plan and wait for your approval before acting.' },
       },
       orgDisabled: 'Your org admin turned off Auto mode; every request runs "Approve plan first".',
       saving: 'Saving…',
@@ -1121,7 +1111,6 @@ export const en: Translations = {
     },
     my: {
       title: 'Your Google account',
-      intro: 'Connect your own Google account so the agent runs with your credentials on personal connectors. Only you see this status; the token stays on the connector server, cAI never holds it.',
       empty: 'No personal connectors in the deployment directory yet.',
       tools: 'Enabled personal tools',
       linkedAccounts: 'Linked personal accounts',
