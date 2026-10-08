@@ -54,6 +54,7 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { taskStatusLabel, TERMINAL_RUN_STATUSES } from './apiLabels';
 import { formatPausedSince } from './pausedSince';
 import { MorphIcon } from '../common/MorphIcon';
+import { Skeleton } from '../common/Loading';
 import { ChatComposer } from '../common/ChatComposer';
 import { Markdown } from '../common/Markdown';
 import { CaiMascot } from '../common/CaiMascot';
@@ -1434,7 +1435,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   ) : null;
   const roomLoading = (
     <span role="status" data-testid="room-loading" className="flex min-w-0 items-center gap-2 text-[length:var(--chat-small)] font-normal text-[var(--muted-foreground)]">
-      <span aria-hidden="true" className="h-3 w-24 animate-pulse rounded bg-[var(--secondary)]" />
+      <Skeleton className="h-3 w-24" />
       <span className="sr-only">{t('chat.roomLoading')}</span>
     </span>
   );

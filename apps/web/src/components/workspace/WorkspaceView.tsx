@@ -12,6 +12,7 @@ import { useDirectory } from '../../api/useDirectory';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { ChatComposer } from '../common/ChatComposer';
 import { Dropdown } from '../common/Dropdown';
+import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
 import { AlertCircle, ArrowRight, Bell, ChevronDown, MessageSquare, Pause, Send } from 'lucide';
 import { MultiAgentArchitectureDiagram, agentMascotColor, type DiagramAgent } from './MultiAgentArchitectureDiagram';
@@ -259,7 +260,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                     </div>
                   </div>
                   {tasksError && <ApiErrorBanner error={tasksError} onRetry={onReloadTasks} />}
-                  {tasksLoading && <ApiLoading label={t('tasks.loading')} />}
+                  {tasksLoading && <LoadingRegion loading label={t('tasks.loading')}
+                    skeleton={<SkeletonList rows={3} className="divide-y divide-[var(--border)]" rowClassName="py-3" />} />}
                   {!tasksLoading && !tasksError && visibleTasks.length === 0 && (
                     <Empty>{scope !== 'all' ? t('workspace.noTasksFiltered') : t('workspace.noTasks')}</Empty>
                   )}
@@ -300,7 +302,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
           <aside className="min-w-0 space-y-5">
             <Card title={t('workspace.recentConversations')} icon={MessageSquare}>
               {conversations.length === 0 ? (conversationsLoading
-                ? <ApiLoading label={t('nav.loadingConversations')} />
+                ? <LoadingRegion loading label={t('nav.loadingConversations')}
+                    skeleton={<SkeletonList rows={3} lines={2} className="space-y-0.5" rowClassName="px-1.5 py-1.5" />} />
                 : <Empty>{t('workspace.noConversations')}</Empty>) : (
                 <ul className="space-y-0.5">
                   {conversations.slice(0, 5).map((item) => (

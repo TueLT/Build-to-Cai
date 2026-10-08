@@ -8,6 +8,7 @@ import {
   type TemplateConfigView,
 } from '../../../api/client';
 import { Modal } from '../../common/Modal';
+import { Spinner } from '../../common/Loading';
 import { AgentCreateForm } from '../AgentCreateForm';
 import { ROLE_ACTIONS } from '../AdminView';
 import {
@@ -251,7 +252,7 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
     else toast(tr('Trình duyệt chặn sao chép. Hãy chọn nội dung rồi bấm Ctrl+C.'));
   };
 
-  if (load.state === 'loading' && !ready) return <div className="tpl"><div className="editor"><div className="state" role="status">{tr('Đang đọc cấu hình Template…')}</div></div></div>;
+  if (load.state === 'loading' && !ready) return <div className="tpl"><div className="editor" aria-busy="true"><div className="state flex items-center gap-2" role="status"><Spinner />{tr('Đang đọc cấu hình Template…')}</div></div></div>;
   if (load.state === 'forbidden') {
     return (
       <div className="tpl"><div className="editor"><div className="state" role="alert">

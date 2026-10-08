@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError, TaskStatus, TaskView } from '../../api/client';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion, Skeleton, SkeletonTable } from '../common/Loading';
 import { Dropdown, DropdownOption } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { Search, Plus, Inbox, Bot, User, LayoutList, Columns } from 'lucide';
@@ -194,9 +195,10 @@ export const TasksView: React.FC<TasksViewProps> = ({
       </div>
 
       {error && <ApiErrorBanner error={error} onRetry={onReload} />}
-      {loading && <ApiLoading label={t('tasks.loading')} />}
 
-      {!loading && !error && viewMode === 'list' && (
+      {!error && <LoadingRegion loading={loading} label={t('tasks.loading')}
+        skeleton={viewMode === 'list' ? <SkeletonTable columns={5} /> : <BoardSkeleton />}>
+      {viewMode === 'list' && (
         <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-xs border-collapse">
@@ -243,7 +245,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
         </div>
       )}
 
-      {!loading && !error && viewMode === 'board' && (
+      {viewMode === 'board' && (
         <div className="flex gap-3 overflow-x-auto pb-2">
           {BOARD_COLUMNS.map((column) => {
             const columnTasks = filteredTasks.filter((task) =>
@@ -286,6 +288,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
           })}
         </div>
       )}
+      </LoadingRegion>}
 
       {hasMore && !loading && !error && (
         <div className="flex justify-center">
@@ -297,3 +300,24 @@ export const TasksView: React.FC<TasksViewProps> = ({
     </div>
   );
 };
+
+/** Skeleton của chế độ bảng: cùng số cột, độ rộng và khoảng cách với cột thật. */
+function BoardSkeleton() {
+  return (
+    <div aria-hidden="true" className="flex gap-3 overflow-x-hidden pb-2">
+      {BOARD_COLUMNS.map((column) => (
+        <div key={column.id} className="flex-none w-[260px] min-h-[220px]">
+          <div className="px-1 pb-3"><Skeleton className="h-3 w-20" /></div>
+          <div className="space-y-2.5 px-0.5">
+            {[0, 1].map((card) => (
+              <div key={card} className="rounded-lg bg-[var(--card)] p-3 space-y-3 shadow-sm">
+                <Skeleton className="h-3 w-3/4" />
+                <div className="flex items-center justify-between"><Skeleton className="h-3 w-3" /><Skeleton className="h-3 w-16" /></div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
