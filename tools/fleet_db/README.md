@@ -152,6 +152,10 @@ ghi theo giờ VN nên nạp kèm `+07:00`; cờ 0/1 (`checklist_dat`, `can_defe
 ## Connector `fleet-db`
 
 `npm run mcp:fleet-db` (cổng 8768, bearer `CAI_FLEET_DB_MCP_SHARED_TOKEN`, chỉ loopback; `dev:all` tự chạy khi có
-token). Tool theo miền: `describe_<miền>(view)` và `export_<miền>(view, time_from, time_to, filters, columns, limit)`
+token). Tool theo miền: `describe_<miền>(view)` và `export_<miền>(view, time_from, time_to, filters, columns, limit)`;
+tool chỉ số (Spec 028, bổ sung 07/10/2026, JSON nhỏ vào context): `chi_so_san_sang_xe(moc, moc_so_sanh, diem_id,
+nhom_diem, theo_diem)` và `xe_chua_san_sang(moc, trang_thai, trang_thai_con, diem_id, chi_tiet)` (miền tình trạng xe),
+`chi_so_tram_sac(moc, tu, station_id)` (hạ tầng sạc), `chi_so_dap_ung_nhu_cau(ngay, ca, diem_id, nhom_diem, he_so,
+theo_diem)` (nhu cầu khu vực)
 — chi tiết ở docstring của [server](../mcp_fleet_db/server.py), [Spec 035](../../docs/specs/035-fleet-db-generator-v3.md)
 và [platform core §27](../../docs/implementation/platform-core.md#27-db-mock-đội-xe-và-connector-fleet-db-spec-028).

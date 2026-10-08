@@ -10,7 +10,8 @@ import {
   type AgentMemoryFileView,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion } from '../common/Loading';
 import { sectionClass, sectionHeadingClass } from './AgentFormParts';
 
 /**
@@ -132,7 +133,7 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
   const section = (node: React.ReactNode) => heading
     ? <section className={sectionClass} aria-label={heading}><h3 className={sectionHeadingClass}>{heading}</h3>{node}</section>
     : node;
-  if (list.loading && !list.data) return heading ? null : <ApiLoading />;
+  if (list.loading && !list.data) return heading ? null : <LoadingRegion loading />;
   if (list.error) {
     if (heading && list.error.status === 403) return null;
     return list.error.status === 403 ? (
@@ -207,7 +208,7 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
               {t('agentMemory.delete')}
             </button>
           </div>
-          {loadingContent ? <ApiLoading /> : (
+          {loadingContent ? <LoadingRegion loading /> : (
             <textarea
               className="w-full h-48 p-2 rounded border border-[var(--border)] bg-transparent mono"
               value={draft ?? ''}

@@ -270,8 +270,10 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
     # Spec 057 (sửa 05/10): A01 đặt lịch họp — đọc lịch cá nhân của requester (tool connector) + find_meeting_time
     # (tool platform, không nằm trong danh sách tool connector).
     assert tools[A01] == DRIVE | {"personal_calendar_list_events"}
-    assert tools[A02] == {"describe_tinh_trang_xe", "export_tinh_trang_xe"} | DRIVE
-    assert tools[A03] == {"describe_ha_tang_sac", "export_ha_tang_sac"} | DRIVE
+    # Spec 028 (bổ sung 07/10/2026): agent chuyên môn có thêm tool chỉ số của miền mình.
+    assert tools[A02] == {"describe_tinh_trang_xe", "export_tinh_trang_xe", "chi_so_san_sang_xe",
+                          "xe_chua_san_sang"} | DRIVE
+    assert tools[A03] == {"describe_ha_tang_sac", "export_ha_tang_sac", "chi_so_tram_sac"} | DRIVE
     # Org chưa kết nối Google: corpus Drive pending, context ghi rõ chưa nạp; run vẫn chạy hết (Spec 032 §1). Chỉ corpus
     # full_context (quy định chung) nạp đầu run; quy định phòng ban là `indexed`: chỉ nằm trong danh sách corpus của
     # retrieve_evidence, mỗi agent đúng corpus của mình.

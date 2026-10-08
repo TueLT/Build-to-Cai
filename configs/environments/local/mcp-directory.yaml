@@ -73,7 +73,9 @@ connectors:
     # Spec 052: tái dùng kết quả trong một request (chỉ khi server khai data_version — đồng hồ frozen; accelerated/real
     # không khai nên luôn gọi thật). Tool chỉ đọc + idempotent của server.
     reuse_tools: [describe_tinh_trang_xe, export_tinh_trang_xe, describe_ha_tang_sac, export_ha_tang_sac,
-                  describe_nhu_cau_khu_vuc, export_nhu_cau_khu_vuc, describe_kpi, export_kpi]
+                  describe_nhu_cau_khu_vuc, export_nhu_cau_khu_vuc, describe_kpi, export_kpi,
+                  # Tool chỉ số (Spec 028, bổ sung 07/10/2026): chỉ đọc, idempotent, khai data_version như export.
+                  chi_so_san_sang_xe, xe_chua_san_sang, chi_so_tram_sac, chi_so_dap_ung_nhu_cau]
     # R-03: export hẹp hơn (ít cột hơn, lọc hẹp hơn, limit khác) cùng view + khung dùng lại file đã export trong request;
     # lọc/chọn cột của export áp trên dòng kết quả của view.
     reuse_cover_args: {columns: columns, filters: filters, limit: limit}

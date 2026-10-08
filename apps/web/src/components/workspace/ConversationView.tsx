@@ -54,6 +54,7 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { taskStatusLabel, TERMINAL_RUN_STATUSES } from './apiLabels';
 import { formatPausedSince } from './pausedSince';
 import { MorphIcon } from '../common/MorphIcon';
+import { Skeleton } from '../common/Loading';
 import { ChatComposer } from '../common/ChatComposer';
 import { Markdown } from '../common/Markdown';
 import { CaiMascot } from '../common/CaiMascot';
@@ -71,6 +72,7 @@ import { applyTarget, guidanceAgent, ownActiveRuns, type SteerTarget } from './s
 import {
   AlertCircle,
   ArrowDown,
+  ArrowUp,
   AtSign,
   BarChart3,
   CornerUpLeft,
@@ -84,7 +86,6 @@ import {
   Paperclip,
   Pause,
   Play,
-  Send,
   SquareSlash,
   Zap,
 } from 'lucide';
@@ -483,6 +484,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const stickToBottom = useRef(true);
   const lastScrollTop = useRef(0);
   const [atBottom, setAtBottom] = useState(true);
+  // Mép luồng tin mờ dần (như Claude desktop) ở phía còn nội dung bị cuộn khuất: trên khi đã cuộn khỏi đầu, dưới khi chưa tới đáy;
+  // ở đỉnh/đáy thì không mờ để tin đầu và tin cuối rõ.
+  const [scrolled, setScrolled] = useState(false);
   // Tin mới nhất lúc người dùng rời đáy (null = đang ở đáy).
   const [awaySequence, setAwaySequence] = useState<number | null>(null);
   const answerDrafts = useAnswerDrafts(conversation?.conversation_id ?? null, history, runs, currentPersona.id);
@@ -772,6 +776,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     else if (element.scrollTop < lastScrollTop.current) stickToBottom.current = false;
     lastScrollTop.current = element.scrollTop;
     setAtBottom(nearBottom);
+    setScrolled(element.scrollTop > 0);
     setAwaySequence((value) => (nearBottom ? null : value ?? latestSequence));
   };
   /* Nút "↓ N tin mới" (kiểu Slack): tin của người khác/agent tới sau lúc rời đáy — không tính câu tiến độ và trao đổi giữa
@@ -903,7 +908,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     for (const child of Array.from(element.children)) observer.observe(child);
     return () => observer.disconnect();
   }, [scrollToBottom, isEmpty]);
-  const targetAgent = agentOptions.find((agent) => agent.agent_id === (conversation?.target_agent_id ?? targetAgentId));
   const targetMascotColor = agentMascotColor(targetAgentId);
   const investigateGate = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').endsWith(':investigate');
   const debateJudgment = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').includes(':debate-judgment:');
@@ -1434,7 +1438,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   ) : null;
   const roomLoading = (
     <span role="status" data-testid="room-loading" className="flex min-w-0 items-center gap-2 text-[length:var(--chat-small)] font-normal text-[var(--muted-foreground)]">
-      <span aria-hidden="true" className="h-3 w-24 animate-pulse rounded bg-[var(--secondary)]" />
+      <Skeleton className="h-3 w-24" />
       <span className="sr-only">{t('chat.roomLoading')}</span>
     </span>
   );
@@ -1464,26 +1468,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             {roomBar}
           </div>
         )}>{roomBar ?? roomLoading}</TopbarPortal>
-      ) : !isEmpty && (
-        <div className="relative flex h-11 flex-none items-center border-b border-[var(--border)] bg-[var(--background)]">
-          {/* Hội thoại riêng như tin nhắn trực tiếp của Slack: đầu trang là agent đang nhắn cùng, thẳng cột với luồng tin.
-              Nút bảng tiến độ nổi ở góc phải khung chat (rơi vào hàng này); lề phải chừa chỗ để tên agent cắt "…" thay vì
-              bị nút đè lên khi cột hẹp. */}
-          <div className={`chat-column flex min-w-0 items-center gap-2 pl-5 ${progressToggle ? 'pr-14' : 'pr-5'}`}>
-            {targetAgent && (
-              <div data-testid="direct-header" className="flex min-w-0 items-center gap-2">
-                <AgentAvatarBox agentRef={targetAgent.agent_id} size={24} />
-                <span className="truncate text-[length:var(--chat-title)] font-bold text-[var(--foreground)]">{targetAgent.name}</span>
-                <span className="agent-badge">{t('chat.agentBadge')}</span>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      ) : null}
 
       {/* Lớp phủ bảng tiến độ (bố cục hẹp) nằm trong vùng tin nhắn, không bao giờ che khung soạn tin. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={scrollRef} onScroll={handleScroll} className={`flex-1 overflow-y-auto bg-[var(--background)] ${isEmpty ? 'px-5 pb-5 pt-6 md:px-8' : 'py-3'}`}>
+      <div ref={scrollRef} onScroll={handleScroll} className={`flex-1 overflow-y-auto bg-[var(--background)] ${isEmpty ? 'px-5 pb-5 pt-6 md:px-8' : 'chat-fade'}`}
+        style={isEmpty ? undefined : { '--fade-top': scrolled ? '36px' : '0px', '--fade-bottom': atBottom ? '0px' : '36px' } as React.CSSProperties}>
         {/* Màn trống: mascot nằm sát trên khung soạn (không còn chữ "Chưa có cuộc trò chuyện" — user bỏ 07/10); khung soạn
             và gợi ý ở giữa màn hình (xem vùng gợi ý bên dưới). */}
         {isEmpty && (
@@ -1649,6 +1639,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             : guidanceMode ? t('conversation.pause.guidancePlaceholder')
             // Phòng và chat riêng cùng một placeholder; tên phòng và gợi ý "@" vẫn có trong nhãn cho screen reader.
             : t('conversation.composerPlaceholder')}
+          // Gợi ý luân phiên chỉ ở chế độ nhập thường; đang trả lời/hướng dẫn thì placeholder theo ngữ cảnh đứng yên.
+          placeholderHints={inputWait || guidanceMode ? undefined : [
+            ...(mentionAgents.length > 0 ? [t('conversation.hintMention')] : []),
+            t('conversation.hintSlash'),
+          ]}
           // Một dòng: menu "+" gồm đính kèm, tệp của hội thoại, nhắc agent/người ("@"), chọn skill ("/").
           leading={composerMenuItems.length === 0 ? undefined : (
             <div ref={composerMenuRef} className="relative flex-none">
@@ -1699,9 +1694,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   disabled={!inputValue.trim() || sending || replyPending || uploading || pausing}
                   aria-label={sending ? t('conversation.sendingStatus') : inputWait ? t('conversation.replyToAgent')
                     : guidanceMode ? t('conversation.pause.sendGuidance') : t('conversation.send')}
-                  className="flex h-7 w-8 flex-none items-center justify-center rounded-md bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+                  aria-busy={sending || undefined}
+                  className="send-btn flex h-7 w-8 flex-none items-center justify-center rounded-md bg-[var(--foreground)] text-[var(--background)] hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
                 >
-                  <MorphIcon icon={Send} size={13} />
+                  <MorphIcon icon={ArrowUp} size={14} />
                 </button>
               )}
               {showPauseButton && (

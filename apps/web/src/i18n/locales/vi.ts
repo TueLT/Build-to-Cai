@@ -360,6 +360,7 @@ export const vi = {
     assignTo: 'Giao cho',
     assignTarget: 'Agent nhận việc',
     assignPlaceholder: 'Mô tả công việc cần giao',
+    hintSlash: 'Gõ / để chọn skill',
     sending: 'Đang gửi…',
     notification: {
       open: 'Mở',
@@ -1182,6 +1183,13 @@ export const vi = {
     expired: 'Hết hạn, chưa ai duyệt.',
     adminNote: 'Ghi chú của admin',
     changes: 'Nội dung thay đổi',
+    dismiss: 'Ẩn',
+    dismissHint: 'Ẩn yêu cầu này khỏi danh sách của bạn (admin vẫn thấy)',
+    restore: 'Bỏ ẩn',
+    showDismissed: 'Hiện {{count}} yêu cầu đã ẩn',
+    hideDismissed: 'Ẩn lại {{count}} yêu cầu đã ẩn',
+    allHidden: 'Không còn yêu cầu nào cần theo dõi.',
+    details: 'Xem chi tiết',
     empty: 'Bạn chưa gửi yêu cầu nào. Sửa một agent rồi bấm "Gửi yêu cầu duyệt"; yêu cầu và kết quả duyệt sẽ hiện ở đây.',
   },
   agentMemory: {
@@ -1532,6 +1540,8 @@ export const vi = {
     newBelow: '{{count}} tin mới',
     composerMention: 'Nhắc agent hoặc người',
     composerSlash: 'Chọn skill',
+    hintMention: 'Gõ @ để nhắc agent hoặc người',
+    hintSlash: 'Gõ / để chọn skill',
     replyToAgent: 'Trả lời agent',
     replyToQuestion: 'Trả lời câu hỏi của agent',
     ask: {

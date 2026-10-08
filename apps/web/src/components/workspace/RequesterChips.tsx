@@ -88,7 +88,7 @@ export function RequesterFilter({ palette, value, onChange }: {
   ];
   return (
     <span data-testid="requester-filter" className="inline-flex flex-none">
-      <Dropdown options={options} value={value} onChange={onChange} size="sm" align="right" aria-label={t('room.filter')}
+      <Dropdown options={options} value={value} onChange={onChange} size="md" variant="ghost" align="right" aria-label={t('room.filter')}
         placeholder={t('room.filter')} />
     </span>
   );

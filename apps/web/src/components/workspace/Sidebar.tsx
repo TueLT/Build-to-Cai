@@ -8,7 +8,8 @@ import { Dropdown } from '../common/Dropdown';
 import { CaiMascot } from '../common/CaiMascot';
 import type { CaiMascotAnim, CaiMascotColor } from '../../lib/caiMascotSprite';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { SidebarThreadList } from './AgentThreads';
 import { usePinnedAgents } from '../../api/usePinnedAgents';
 import type { ConversationView, ApiError, RoomView } from '../../api/client';
@@ -26,7 +27,31 @@ const MASCOT_ACTIONS: CaiMascotAnim[] = ['wave', 'jump', 'walk'];
  * Mascot agent trong sidebar: phần lớn thời gian đứng yên, thỉnh thoảng làm một hành động ngẫu nhiên
  * với nhịp riêng từng con, để nhiều agent không cùng chuyển động một lúc. Chỉ để trang trí.
  */
-const SidebarMascot: React.FC<{ color: CaiMascotColor; size?: 'row' | 'tile' }> = ({ color, size = 'row' }) => {
+/** Ảnh kéo chỉ gồm con mascot (bản sao canvas, phóng nhẹ + nghiêng + đổ bóng) để trông như đang cầm con vật lên, thay vì ảnh mờ của cả dòng. */
+function setMascotDragImage(event: React.DragEvent<HTMLElement>): void {
+  const source = event.currentTarget.querySelector('canvas');
+  if (!source || typeof event.dataTransfer.setDragImage !== 'function') return;
+  const holder = document.createElement('div');
+  holder.style.cssText = 'position:fixed;top:-200px;left:-200px;padding:14px;pointer-events:none;';
+  const copy = document.createElement('canvas');
+  copy.width = source.width;
+  copy.height = source.height;
+  copy.getContext('2d')?.drawImage(source, 0, 0);
+  const { width, height } = source.getBoundingClientRect();
+  copy.style.cssText = `width:${width}px;height:${height}px;display:block;image-rendering:pixelated;`
+    + 'transform:scale(1.35) rotate(-6deg);filter:drop-shadow(0 6px 5px rgba(0,0,0,.28));';
+  holder.appendChild(copy);
+  document.body.appendChild(holder);
+  event.dataTransfer.setDragImage(holder, 14 + width / 2, 14 + height / 2);
+  window.setTimeout(() => holder.remove(), 0);
+}
+
+/** Chiều rộng một ô ghim (cũng là độ rộng khe chèn); 3 ô vừa một hàng sidebar mặc định. */
+const PIN_TILE_WIDTH = '4.75rem';
+const MASCOT_BOX = { row: 'h-[21px] w-[30px]', tile: 'h-[28px] w-[40px]', hero: 'h-[42px] w-[60px]' } as const;
+const MASCOT_SCALE = { row: 3, tile: 4, hero: 6 } as const;
+
+const SidebarMascot: React.FC<{ color: CaiMascotColor; size?: 'row' | 'tile' | 'hero'; lifted?: boolean }> = ({ color, size = 'row', lifted = false }) => {
   const [anim, setAnim] = React.useState<CaiMascotAnim>('idle');
   const [flip, setFlip] = React.useState(() => Math.random() < 0.5);
 
@@ -45,15 +70,18 @@ const SidebarMascot: React.FC<{ color: CaiMascotColor; size?: 'row' | 'tile' }> 
   }, [anim]);
 
   return (
-    // Vẽ gấp đôi rồi hiển thị 1/2 để pixel vẫn đều trên màn hình retina: dòng 30×21px, thẻ agent ghim 40×28px.
-    <CaiMascot
-      color={color}
-      anim={anim}
-      flip={flip}
-      scale={size === 'tile' ? 4 : 3}
-      className={size === 'tile' ? 'h-[28px] w-[40px] flex-none' : 'h-[21px] w-[30px] flex-none'}
-      onAnimEnd={anim === 'jump' ? () => setAnim('idle') : undefined}
-    />
+    // Vẽ gấp đôi rồi hiển thị 1/2 để pixel vẫn đều trên màn hình retina: dòng 30×21px, thẻ agent ghim 40×28px, agent ghim
+    // duy nhất 60×42px. Bấm giữ thì con vật nhấc lên (`.mascot-grab`); đang kéo thì chỗ cũ chỉ còn bóng mờ của riêng nó.
+    <span className={`mascot-grab flex-none ${lifted ? 'is-lifted' : ''}`}>
+      <CaiMascot
+        color={color}
+        anim={anim}
+        flip={flip}
+        scale={MASCOT_SCALE[size]}
+        className={`${MASCOT_BOX[size]} flex-none`}
+        onAnimEnd={anim === 'jump' ? () => setAnim('idle') : undefined}
+      />
+    </span>
   );
 };
 
@@ -119,6 +147,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Kéo một thẻ đã ghim ra ngoài vùng ghim (thả ở đâu khác, kể cả xuống danh sách) thì bỏ ghim; thả lại trong vùng thì giữ.
   const [draggingPinnedId, setDraggingPinnedId] = React.useState<string | null>(null);
   const droppedInPinZone = React.useRef(false);
+  // Vị trí khe chèn (0..n) theo con trỏ khi kéo ngang vùng ghim; null = không có khe. `settling`: vừa thả, khe đóng ngay (không
+  // chạy transition) vì thẻ mới đã chiếm đúng chỗ khe. `landedId`: thẻ vừa ghim, chạy animation "đáp" xuống.
+  const [insertIndex, setInsertIndex] = React.useState<number | null>(null);
+  const [settling, setSettling] = React.useState(false);
+  const [landedId, setLandedId] = React.useState<string | null>(null);
+  const pinZoneRef = React.useRef<HTMLDivElement>(null);
+  const insertIndexAt = (clientX: number, clientY: number): number => {
+    const tiles = Array.from(pinZoneRef.current?.querySelectorAll<HTMLElement>('[data-pin-tile]') ?? []);
+    return tiles.filter((tile) => {
+      const rect = tile.getBoundingClientRect();
+      return clientY > rect.bottom || (clientY >= rect.top && clientX > rect.left + rect.width / 2);
+    }).length;
+  };
   // Hội thoại đang mở danh sách trao đổi giữa agent; hội thoại đang xem tự mở (trừ khi người dùng đã đóng).
   const [threadToggles, setThreadToggles] = React.useState<Record<string, boolean>>({});
   const threadsOpen = (id: string) => threadToggles[id] ?? id === activeConversationId;
@@ -154,6 +195,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const agentRows: AgentRow[] = agents.map((agent) => ({
     id: agent.agent_id, name: agent.name, isAgent: true, color: agentMascotColor(agent.agent_id),
   })).sort(compareAgentNames);
+  // Agent đứng đầu theo tên (A01, agent điều phối) luôn có mascot lớn hơn khi ghim.
+  const leadId = agentRows[0]?.id;
   const pinnedRows = pinned.pins.flatMap((id) => agentRows.filter((row) => row.id === id));
   const listRows: AgentRow[] = [...agentRows.filter((row) => !pinned.isPinned(row.id)),
     ...(otherConversations.length ? [{ id: '__other__', name: t('nav.otherConversations'), isAgent: false, color: undefined }] : [])];
@@ -296,13 +339,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           </div>
 
-          {isAgentsSectionOpen && conversationsLoading && <ApiLoading label={t('nav.loadingConversations')} />}
+          {/* Chưa có dòng agent nào: skeleton cao bằng dòng .nav-item (36px, cách 2px) giữ chỗ cho danh sách. Dòng agent đã
+              hiện (danh bạ về trước) thì hội thoại nằm thu gọn trong từng dòng, skeleton sẽ không khớp gì → chỉ spinner. */}
+          {isAgentsSectionOpen && conversationsLoading && <LoadingRegion loading label={t('nav.loadingConversations')}
+            skeleton={agentRows.length ? undefined
+              : <SkeletonList rows={4} className="space-y-0.5" rowClassName="flex min-h-9 items-center px-3 py-2" />} />}
           {isAgentsSectionOpen && conversationsError && (
             <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />
           )}
 
           {isAgentsSectionOpen && (pinnedRows.length > 0 || draggingAgentId || draggingPinnedId) && (
             <div
+              ref={pinZoneRef}
               role="group"
               aria-label={t('nav.pinnedAgents')}
               data-drop-active={dropActive || undefined}
@@ -311,90 +359,131 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 event.preventDefault();
                 event.dataTransfer.dropEffect = 'move';
                 setDropActive(true);
+                setInsertIndex(insertIndexAt(event.clientX, event.clientY));
               }}
               onDragLeave={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false);
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setDropActive(false); setInsertIndex(null); }
               }}
               onDrop={(event) => {
                 event.preventDefault();
+                const index = insertIndexAt(event.clientX, event.clientY);
+                setDropActive(false);
+                setInsertIndex(null);
+                setSettling(true);
                 if (draggingPinnedId) {
+                  // Dời thẻ đã ghim: bỏ nó khỏi vị trí cũ rồi chèn vào khe (các thẻ sau nó dồn lên một ô).
                   droppedInPinZone.current = true;
-                  setDropActive(false);
+                  const from = pinnedRows.findIndex((row) => row.id === draggingPinnedId);
+                  const to = from >= 0 && from < index ? index - 1 : index;
+                  if (from >= 0 && to !== from) void pinned.pinAt(draggingPinnedId, to);
                   return;
                 }
                 const id = draggingAgentId;
                 setDraggingAgentId(null);
-                setDropActive(false);
-                if (id && !pinned.isPinned(id)) void pinned.togglePin(id);
+                if (id && !pinned.isPinned(id)) {
+                  setLandedId(id);
+                  window.setTimeout(() => setLandedId((current) => (current === id ? null : current)), 500);
+                  void pinned.pinAt(id, index);
+                }
               }}
-              className={`mb-1 mt-1 grid grid-cols-3 gap-1 rounded-lg transition ${
-                draggingAgentId || draggingPinnedId ? 'p-1.5 outline-dashed outline-2 -outline-offset-2 outline-[var(--border)]' : ''} ${
+              className={`mb-1 mt-1 rounded-lg p-1.5 transition-colors ${
+                draggingAgentId || draggingPinnedId ? 'outline-dashed outline-2 -outline-offset-2 outline-[var(--border)]' : ''} ${
                 dropActive ? 'bg-[var(--blue-soft)]/50 outline-[var(--blue)]' : ''} ${
                 draggingPinnedId && !dropActive ? 'outline-[var(--red)]' : ''}`}
             >
               {pinnedRows.length === 0 && (
                 // Ô thả cao (~96px) để kéo lên không dễ trượt khỏi vùng thả.
-                <p className="col-span-3 flex min-h-24 flex-col items-center justify-center gap-1.5 px-2 text-center text-xs text-[var(--muted-foreground)]">
+                <p className="flex min-h-24 w-full flex-col items-center justify-center gap-1.5 px-2 text-center text-xs text-[var(--muted-foreground)]">
                   <MorphIcon icon={Pin} size={16} />
                   {t('nav.dropToPin')}
                 </p>
               )}
-              {pinnedRows.map((row) => {
+              {/* Ít hơn 4 thẻ thì không xuống dòng: thẻ co lại cho vừa hàng (kể cả khi có khe chèn); từ 4 thẻ mới xuống hàng. */}
+              <div className={`flex items-start justify-center ${pinnedRows.length >= 4 ? 'flex-wrap' : 'flex-nowrap'}`}>
+              {pinnedRows.map((row, position) => {
                 const open = openPinnedId === row.id;
                 const count = conversationsOf(row).length;
+                const big = pinnedRows.length === 1 || row.id === leadId;
+                // Khe chèn trước thẻ này; khe ngay trước/sau chính thẻ đang được dời thì bỏ (thả vào đó không đổi gì).
+                const fromIndex = draggingPinnedId ? pinnedRows.findIndex((r) => r.id === draggingPinnedId) : -1;
+                const gapOpen = insertIndex === position && !(fromIndex >= 0 && (position === fromIndex || position === fromIndex + 1));
                 return (
-                  <div key={row.id} className="group relative">
-                    <button
-                      type="button"
-                      aria-expanded={open}
-                      title={row.name}
-                      onClick={() => setOpenPinnedId(open ? null : row.id)}
-                      draggable
-                      onDragStart={(event) => {
-                        event.dataTransfer.setData('text/plain', row.id);
-                        event.dataTransfer.effectAllowed = 'move';
-                        droppedInPinZone.current = false;
-                        // Như kéo từ danh sách: không đổi DOM ngay trong dragstart (Chrome hủy thao tác kéo).
-                        const id = row.id;
-                        window.setTimeout(() => setDraggingPinnedId(id), 0);
-                      }}
-                      onDragEnd={() => {
-                        const keep = droppedInPinZone.current;
-                        droppedInPinZone.current = false;
-                        setDraggingPinnedId(null);
-                        setDropActive(false);
-                        if (keep) return;
-                        if (open) setOpenPinnedId(null);
-                        void pinned.togglePin(row.id);
-                      }}
-                      className={`flex w-full flex-col items-center gap-1 rounded-lg px-1 pb-1.5 pt-2.5 transition hover:bg-[var(--secondary)] ${
-                        open ? 'bg-[var(--sidebar-accent)]' : ''} ${draggingPinnedId === row.id ? 'opacity-40' : ''}`}
-                    >
-                      {row.color && <SidebarMascot color={row.color} size="tile" />}
-                      <span className="line-clamp-2 w-full text-center text-xs font-medium leading-tight text-[var(--foreground)]">
-                        {row.name}
-                      </span>
-                    </button>
-                    {count > 0 && (
-                      <span className="pointer-events-none absolute right-1 top-1 rounded-full bg-[var(--secondary)] px-1 text-xs leading-4 text-[var(--muted-foreground)]">
-                        {count}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      aria-pressed="true"
-                      aria-label={t('nav.unpinAgent', { name: row.name })}
-                      title={t('nav.unpinAgent', { name: row.name })}
-                      onClick={() => { if (open) setOpenPinnedId(null); void pinned.togglePin(row.id); }}
-                      className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-md bg-[var(--background)] text-[var(--blue)] opacity-0 shadow-sm transition hover:bg-[var(--secondary)] focus-visible:opacity-100 group-hover:opacity-100"
-                    >
-                      <MorphIcon icon={PinOff} size={11} />
-                    </button>
-                  </div>
+                  <React.Fragment key={row.id}>
+                    <div aria-hidden="true" className={`pin-gap ${settling ? 'is-settling' : ''}`} style={{ width: gapOpen ? PIN_TILE_WIDTH : 0 }} />
+                    <div data-pin-tile className={`group relative ${landedId === row.id ? 'pin-landed' : ''}`}
+                      style={{ width: PIN_TILE_WIDTH, flex: '0 1 auto', minWidth: 0 }}>
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        title={row.name}
+                        onClick={() => setOpenPinnedId(open ? null : row.id)}
+                        draggable
+                        onDragStart={(event) => {
+                          event.dataTransfer.setData('text/plain', row.id);
+                          event.dataTransfer.effectAllowed = 'move';
+                          setMascotDragImage(event);
+                          droppedInPinZone.current = false;
+                          setSettling(false);
+                          // Như kéo từ danh sách: không đổi DOM ngay trong dragstart (Chrome hủy thao tác kéo).
+                          const id = row.id;
+                          window.setTimeout(() => setDraggingPinnedId(id), 0);
+                        }}
+                        onDragEnd={() => {
+                          const keep = droppedInPinZone.current;
+                          droppedInPinZone.current = false;
+                          setDraggingPinnedId(null);
+                          setDropActive(false);
+                          setInsertIndex(null);
+                          if (keep) return;
+                          if (open) setOpenPinnedId(null);
+                          void pinned.togglePin(row.id);
+                        }}
+                        className={`flex w-full flex-col items-center gap-0.5 rounded-lg px-1 pb-1.5 pt-2.5 transition-colors hover:bg-[var(--secondary)] ${
+                          open ? 'bg-[var(--sidebar-accent)]' : ''}`}
+                      >
+                        {/* Khung cao bằng mascot lớn nhất, đáy thẳng hàng: chân các con đứng trên cùng một đường, tên bắt đầu cùng một dòng. */}
+                        <span className="flex h-[42px] w-full items-end justify-center">
+                          {row.color && <SidebarMascot color={row.color} size={big ? 'hero' : 'tile'} lifted={draggingPinnedId === row.id} />}
+                        </span>
+                        {/* Mã (A01…) một dòng nhỏ, tên bên dưới tối đa 2 dòng: tên dài không còn bị cắt như khi gộp chung. */}
+                        {(() => {
+                          const [, code, label] = /^([A-Z]\d+)\s+(.+)$/.exec(row.name) ?? [];
+                          return (
+                            <span className="flex w-full flex-col items-center gap-px">
+                              {code && <span className="text-[10px] font-semibold leading-none tracking-wide text-[var(--muted-foreground)]">{code}</span>}
+                              <span className={`line-clamp-2 w-full text-center font-medium leading-tight text-[var(--foreground)] ${big ? 'text-sm' : 'text-xs'}`}>
+                                {code ? label : row.name}
+                              </span>
+                            </span>
+                          );
+                        })()}
+                      </button>
+                      {count > 0 && (
+                        <span className="pointer-events-none absolute right-1 top-1 rounded-full bg-[var(--secondary)] px-1 text-xs leading-4 text-[var(--muted-foreground)]">
+                          {count}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        aria-pressed="true"
+                        aria-label={t('nav.unpinAgent', { name: row.name })}
+                        title={t('nav.unpinAgent', { name: row.name })}
+                        onClick={() => { if (open) setOpenPinnedId(null); void pinned.togglePin(row.id); }}
+                        className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-md bg-[var(--background)] text-[var(--blue)] opacity-0 shadow-sm transition hover:bg-[var(--secondary)] focus-visible:opacity-100 group-hover:opacity-100"
+                      >
+                        <MorphIcon icon={PinOff} size={11} />
+                      </button>
+                    </div>
+                  </React.Fragment>
                 );
               })}
+              {pinnedRows.length > 0 && (
+                <div aria-hidden="true" className={`pin-gap ${settling ? 'is-settling' : ''}`}
+                  style={{ width: insertIndex === pinnedRows.length && !(draggingPinnedId && pinnedRows[pinnedRows.length - 1]?.id === draggingPinnedId) ? PIN_TILE_WIDTH : 0 }} />
+              )}
+              </div>
               {draggingPinnedId && (
-                <p className={`col-span-3 px-2 pb-1 text-center text-xs ${dropActive ? 'text-[var(--muted-foreground)]' : 'text-[var(--red)]'}`}>
+                <p className={`w-full px-2 pb-1 text-center text-xs ${dropActive ? 'text-[var(--muted-foreground)]' : 'text-[var(--red)]'}`}>
                   {dropActive ? t('nav.dragOutToUnpin') : t('nav.releaseToUnpin')}
                 </p>
               )}
@@ -422,16 +511,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onDragStart={(event) => {
                     event.dataTransfer.setData('text/plain', agent.id);
                     event.dataTransfer.effectAllowed = 'move';
+                    setMascotDragImage(event);
                     // Hiện vùng thả sau dragstart: đổi DOM ngay trong dragstart thì Chrome hủy thao tác kéo
                     // (khi chưa có ghim, vùng thả chưa tồn tại và phải chèn vào).
                     const id = agent.id;
+                    setSettling(false);
                     window.setTimeout(() => setDraggingAgentId(id), 0);
                   }}
-                  onDragEnd={() => { setDraggingAgentId(null); setDropActive(false); }}
+                  onDragEnd={() => { setDraggingAgentId(null); setDropActive(false); setInsertIndex(null); }}
                 >
                   <MorphIcon icon={isOpen ? ChevronDown : ChevronRight} size={12} />
                   {agent.color ? (
-                    <SidebarMascot color={agent.color} />
+                    <SidebarMascot color={agent.color} lifted={draggingAgentId === agent.id} />
                   ) : (
                     <span className="avatar tiny purple">{agent.name.slice(0, 1)}</span>
                   )}
@@ -466,7 +557,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           options={Object.values(personas).map((p) => ({
             value: p.id as PersonaId,
             label: p.full,
-            sublabel: `${p.id} · ${p.org}`,
             icon: (
               <div className="w-6 h-6 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-xs flex-none">
                 {p.initials}

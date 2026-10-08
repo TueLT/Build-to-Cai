@@ -96,6 +96,8 @@ class TemplateChangeView(ContractModel):
     decision: TemplateChangeDecisionView | None = None
     result: TemplateChangeResultView | None = None
     can_decide: bool
+    # Viewer đã ẩn yêu cầu này khỏi "Yêu cầu của tôi" (chỉ ảnh hưởng hiển thị phía người gửi).
+    dismissed: bool = False
 
 
 class TemplateChangeList(ContractModel):

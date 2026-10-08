@@ -204,10 +204,12 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
     // Chưa ghim gì thì không có vùng ghim; bắt đầu kéo mới hiện vùng thả.
     expect(screen.queryByRole('group', { name: 'Agent đã ghim' })).not.toBeInTheDocument();
 
-    const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
+    const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: '', dropEffect: '' };
     const row = screen.getAllByRole('button', { expanded: false }).find((button) => button.textContent?.trim() === 'Đọc quy định kho')!;
     expect(row).toHaveAttribute('draggable', 'true');
     fireEvent.dragStart(row, { dataTransfer });
+    // Ảnh kéo chỉ là con mascot, không phải cả dòng.
+    expect(dataTransfer.setDragImage).toHaveBeenCalledTimes(1);
     // Vùng thả hiện sau dragstart (không đổi DOM trong chính dragstart).
     expect(screen.queryByRole('group', { name: 'Agent đã ghim' })).not.toBeInTheDocument();
     const zone = await screen.findByRole('group', { name: 'Agent đã ghim' });
@@ -239,6 +241,43 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
     fireEvent.dragEnd(tile, { dataTransfer });
     await waitFor(() => expect(pins).toEqual([]));
     await waitFor(() => expect(agentOrder()).toEqual(['Điều phối rà soát kho', 'Đọc quy định kho', 'Phân tích số liệu kho']));
+  });
+
+  it('thả agent vào vùng ghim theo vị trí con trỏ: chèn đúng chỗ và lưu thứ tự', async () => {
+    let pins: string[] = [];
+    const stub = stubFetch((url, init) => {
+      if (!url.includes('/agent-pins')) return undefined;
+      if (init?.method === 'PUT') pins = (JSON.parse(String(init.body)) as { agent_ids: string[] }).agent_ids;
+      return jsonResponse({ agent_ids: pins, max_pins: 5 });
+    });
+    render(
+      <MemoryRouter>
+        <PinsProvider>
+          <Sidebar
+            currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
+            onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={AGENTS} conversations={[]}
+            conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+            onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()}
+          />
+        </PinsProvider>
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(stub.callsTo('/agent-pins')).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Ghim Đọc quy định kho lên đầu' }));
+    await waitFor(() => expect(pins).toEqual(['policy-reader']));
+
+    // Con trỏ ở mép trái (jsdom: mọi rect bằng 0) → khe chèn trước thẻ đã ghim, agent mới đứng đầu.
+    const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: '', dropEffect: '' };
+    const row = screen.getAllByRole('button', { expanded: false }).find((button) => button.textContent?.trim() === 'Phân tích số liệu kho')!;
+    fireEvent.dragStart(row, { dataTransfer });
+    const zone = screen.getByRole('group', { name: 'Agent đã ghim' });
+    // Trạng thái kéo được đặt sau dragstart (không đổi DOM trong chính dragstart).
+    await waitFor(() => expect(zone).toHaveClass('outline-dashed'));
+    fireEvent.dragOver(zone, { dataTransfer, clientX: 0, clientY: 0 });
+    fireEvent.drop(zone, { dataTransfer, clientX: 0, clientY: 0 });
+    fireEvent.dragEnd(row, { dataTransfer });
+    await waitFor(() => expect(pins).toHaveLength(2));
+    expect(pins[1]).toBe('policy-reader');
   });
 
   it('bấm ghim liên tiếp: lưu nối tiếp theo đúng thứ tự, server giữ lần bấm cuối', async () => {
@@ -277,5 +316,33 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
     releaseFirst();
     await waitFor(() => expect(pins).toEqual(['policy-reader', 'stock-analyst']));
     expect(puts).toEqual([['policy-reader'], ['policy-reader', 'stock-analyst']]);
+  });
+});
+
+describe('sidebar — danh sách hội thoại đang tải', () => {
+  const props = {
+    currentPage: 'workspace' as const, onSelectPage: vi.fn(), currentPersona: DEV_PERSONAS[USER], onSelectPersona: vi.fn(),
+    onLogout: vi.fn(), personas: DEV_PERSONAS, pendingTaskCount: 0, conversationsError: null,
+    onReloadConversations: vi.fn(), onNewConversation: vi.fn(), onSelectConversation: vi.fn(), isMobileOpen: false, onCloseMobile: vi.fn(),
+  };
+
+  it('chưa có dòng agent: vùng aria-busy với skeleton giữ chỗ danh sách; tải xong thì bỏ chỉ báo', () => {
+    const { container, rerender } = render(<MemoryRouter><Sidebar {...props} agents={[]} conversations={[]} conversationsLoading /></MemoryRouter>);
+    const busy = container.querySelector('[aria-busy="true"]')!;
+    expect(busy).not.toBeNull();
+    expect(busy.querySelectorAll('.skeleton')).toHaveLength(4);
+    expect(within(busy as HTMLElement).getByText('Đang tải cuộc trò chuyện…')).toHaveClass('sr-only');
+
+    rerender(<MemoryRouter><Sidebar {...props} agents={[AGENT]} conversations={[conversation('conv-1', '2026-09-28T01:00:00Z', 'Tồn kho')]}
+      conversationsLoading={false} /></MemoryRouter>);
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(container.querySelector('.skeleton')).toBeNull();
+  });
+
+  it('dòng agent đã hiện: chỉ spinner role="status" (hội thoại nằm thu gọn trong dòng agent, skeleton không khớp)', () => {
+    const { container } = render(<MemoryRouter><Sidebar {...props} agents={[AGENT]} conversations={[]} conversationsLoading /></MemoryRouter>);
+    const busy = container.querySelector('[aria-busy="true"]')!;
+    expect(within(busy as HTMLElement).getByRole('status')).toHaveTextContent('Đang tải cuộc trò chuyện…');
+    expect(container.querySelector('.skeleton')).toBeNull();
   });
 });

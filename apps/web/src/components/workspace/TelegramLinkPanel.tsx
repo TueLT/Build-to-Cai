@@ -10,7 +10,8 @@ import {
   type LinkCodeView,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion } from '../common/Loading';
 
 /**
  * Trang "Telegram" (Spec 027): liên kết tài khoản Telegram với tài khoản platform bằng code một lần.
@@ -81,7 +82,7 @@ export function TelegramLinkPanel({ devUser }: TelegramLinkPanelProps) {
   };
 
   if (status.error) return <ApiErrorBanner error={status.error} onRetry={status.reload} />;
-  if (status.loading || !status.data) return <ApiLoading label={t('telegram.loading')} />;
+  if (status.loading || !status.data) return <LoadingRegion loading label={t('telegram.loading')} />;
   const items = status.data.items;
 
   return (

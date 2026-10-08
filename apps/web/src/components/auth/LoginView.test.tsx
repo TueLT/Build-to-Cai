@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { LoginView } from './LoginView';
+import { DEV_PERSONAS } from '../../api/identities';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 
 /** `GET /auth/config` (Spec 057 §1) theo từng kịch bản; route khác không được gọi. */
@@ -16,12 +17,15 @@ describe('LoginView', () => {
     const stub = stubConfig({ google_enabled: false, dev_identity_enabled: true });
     render(<LoginView onSuccess={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Chọn người dùng mẫu' }));
-    const options = within(screen.getByRole('listbox')).getAllByRole('option').map((option) => option.textContent ?? '');
+    const options = within(screen.getByRole('listbox')).getAllByRole('option');
+    const ids = options.map((option) => option.getAttribute('data-value')!);
+    expect(options.map((option) => option.textContent)).toEqual(ids.map((id) =>
+      `${DEV_PERSONAS[id].initials}${DEV_PERSONAS[id].full}`));
     // Xếp theo org: org xuất hiện theo đúng thứ tự người mẫu trong people file.
-    const orgOrder = [...new Set(options.map((text) => text.match(/(org-[\w-]+) · /)?.[1]))];
+    const orgOrder = [...new Set(ids.map((id) => DEV_PERSONAS[id].org))];
     expect(orgOrder).toEqual(['org-sample', 'org-sample-b', 'org-sample-debate', 'org-sample-sandbox', 'org-sample-files', 'org-green-sm']);
     for (const id of ['user-sample-no-role', 'user-b-no-role', 'user-b-tech-1', 'user-debate-owner', 'user-files-owner', 'user-fleet-manager']) {
-      expect(options.some((text) => text.endsWith(` · ${id}`))).toBe(true);
+      expect(ids).toContain(id);
     }
     expect(screen.queryByText(/Google/)).not.toBeInTheDocument();
     // Chỉ hỏi config; không gửi danh tính.
@@ -36,7 +40,7 @@ describe('LoginView', () => {
     const enter = await screen.findByRole('button', { name: 'Vào bằng người mẫu' });
     expect(enter).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Chọn người dùng mẫu' }));
-    fireEvent.click(screen.getByRole('option', { name: /· user-sample-no-role$/ }));
+    fireEvent.click(screen.getAllByRole('option').find((option) => option.getAttribute('data-value') === 'user-sample-no-role')!);
     fireEvent.click(enter);
     expect(onSuccess).toHaveBeenCalledWith('user-sample-no-role');
   });

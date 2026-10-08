@@ -1253,6 +1253,17 @@ google_identities = Table(
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
 )
 
+# Yêu cầu sửa Template người gửi đã ẩn khỏi "Yêu cầu của tôi" (Spec 058 §12, migration 0056): cờ hiển thị theo người gửi,
+# không đổi proposal/decision nên admin vẫn thấy đủ. Xóa dòng = bỏ ẩn.
+template_change_dismissals = Table(
+    "template_change_dismissals", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("proposal_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    _created(),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+
 SESSION_AUTH_METHODS = ("google",)
 
 # Phiên đăng nhập cookie `cai_session` (Q9): chỉ lưu HMAC của token (khóa `CAI_SESSION_SECRET`), không lưu token.

@@ -16,7 +16,8 @@ import {
 import { useApprovalMode } from '../../api/useApprovalMode';
 import { CHAT_LAYOUTS, setChatLayout, useChatLayout, type ChatLayout } from '../../lib/chatLayout';
 import { useApiResource, type ApiResource } from '../../api/useApiResource';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion } from '../common/Loading';
 import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { ConnectionsView } from './ConnectionsView';
@@ -115,7 +116,7 @@ export function SettingsView({ devUser }: { devUser: string }) {
         <Routes>
           {/* Có quyền Model thì vào thẳng mục đó; không thì vào Kết nối (luôn xem được phần của mình). Chờ probe
               trả về rồi mới chọn — chuyển hướng lúc đang probe sẽ đẩy cả người có quyền Model sang Kết nối. */}
-          <Route index element={canEditModel === null ? <ApiLoading label={t('settings.loading')} />
+          <Route index element={canEditModel === null ? <LoadingRegion loading label={t('settings.loading')} />
             : canEditModel ? <ModelSettingsPanel devUser={devUser} /> : <Navigate to="/settings/connectors" replace />} />
           <Route path="connectors" element={<ConnectionsView devUser={devUser} />} />
           <Route path="approval" element={<ApprovalModeSettings />} />
@@ -150,7 +151,7 @@ export function ModelSettingsPanel({ devUser }: { devUser: string }) {
 
   if (settings.error) return <ApiErrorBanner error={settings.error} onRetry={settings.reload} />;
   // Chỉ chờ lần tải đầu; tải lại sau khi lưu giữ form (và thông báo) trên màn hình.
-  if (!settings.data || !draft) return <ApiLoading label={t('settings.loading')} />;
+  if (!settings.data || !draft) return <LoadingRegion loading label={t('settings.loading')} />;
 
   const reload = () => {
     settings.reload();
@@ -380,7 +381,7 @@ function SettingsHistory({ view, history, onReuse }: {
     <section className={sectionClass} aria-label={t('settings.history.title')}>
       <h3 className={sectionHeadingClass}>{t('settings.history.title')}</h3>
       {history.error && <ApiErrorBanner error={history.error} onRetry={history.reload} />}
-      {!history.error && !history.data && <ApiLoading label={t('settings.history.loading')} />}
+      {!history.error && !history.data && <LoadingRegion loading label={t('settings.history.loading')} />}
       {history.data && history.data.items.length === 0 && (
         <p className="text-xs text-[var(--muted-foreground)]">{t('settings.history.empty')}</p>
       )}

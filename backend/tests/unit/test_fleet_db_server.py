@@ -15,6 +15,7 @@ import httpx2
 import pytest
 from mcp.types import CallToolResult, TextContent
 
+from domain.payload_schema import schema_issues
 from integrations.mcp_client import (
     REMOTE_MESSAGE_MAX_CHARS, McpSettings, McpTarget, call_tool, list_tools, remote_error_code, remote_error_message,
 )
@@ -38,13 +39,23 @@ def target(server, token="test-fleet-db-token") -> McpTarget:
                      headers={"Authorization": f"Bearer {token}"})
 
 
+METRIC_TOOLS = {"chi_so_san_sang_xe": "tinh_trang_xe", "xe_chua_san_sang": "tinh_trang_xe",
+                "chi_so_tram_sac": "ha_tang_sac", "chi_so_dap_ung_nhu_cau": "nhu_cau_khu_vuc"}
+
+
 def test_tools_are_per_domain_read_only_and_flat(server):
     tools = {tool.name: tool for tool in list_tools(target(server), McpSettings.from_env())}
-    assert set(tools) == {f"{kind}_{domain}" for kind in ("describe", "export") for domain in DOMAINS}
+    assert set(tools) == {f"{kind}_{domain}" for kind in ("describe", "export") for domain in DOMAINS} | set(METRIC_TOOLS)
     for tool in tools.values():
         assert tool.annotations.read_only_hint is True and tool.annotations.destructive_hint is False
         properties = tool.input_schema["properties"]
-        assert all(spec.get("type") in {"string", "integer"} and "default" not in spec for spec in properties.values())
+        assert all(spec.get("type") in {"string", "integer", "number", "boolean"} and "default" not in spec
+                   for spec in properties.values())
+        # inputSchema nằm trong tập con cAI nhận (pin lúc seed): không keyword ngoài tập con, không tham số bắt buộc mới.
+        assert not schema_issues(tool.input_schema), (tool.name, schema_issues(tool.input_schema))
+    for name, domain in METRIC_TOOLS.items():
+        assert tools[name].description.startswith(server_module.DOMAINS[domain].agent)
+        assert not tools[name].input_schema.get("required")
     export = tools["export_tinh_trang_xe"].input_schema
     assert export["required"] == ["view"]
     assert set(export["properties"]) == {"view", "time_from", "time_to", "filters", "columns", "limit"}
@@ -284,3 +295,78 @@ def test_csv_carries_applied_moment_columns_on_every_row():
                                        time_column=None, cutoff="",
                                        extra=[("time_from", "2026-09-28"), ("time_to", ""), ("vehicle_id", "x")])
     assert window.text.splitlines() == ["vehicle_id,trang_thai,time_from,time_to", "X1,san_sang,2026-09-28,"]
+
+
+# --- Tool chỉ số (Spec 028, bổ sung 07/10/2026) ---
+
+
+def test_metric_tools_check_arguments_before_db(server):
+    settings = McpSettings.from_env()
+
+    def code(tool, args):
+        result = call_tool(target(server), settings, tool, args)
+        assert result.is_error
+        return remote_error_code(result)
+
+    # Tham số sai → lỗi có cấu trúc trước khi chạm DB; tham số đúng nhưng chưa có URL DB → database_unavailable.
+    assert code("chi_so_san_sang_xe", {"moc": "29/09/2026"}) == "invalid_time"
+    assert code("chi_so_san_sang_xe", {"nhom_diem": "khu vực 1"}) == "invalid_argument"
+    assert code("chi_so_san_sang_xe", {"nhom_diem": '{"Nhóm": []}'}) == "invalid_argument"
+    assert code("xe_chua_san_sang", {"diem_id": "D01,'x'--"}) == "invalid_argument"
+    assert code("chi_so_dap_ung_nhu_cau", {"ca": "toi"}) == "invalid_argument"
+    assert code("chi_so_tram_sac", {"moc": "2026-13-01"}) == "invalid_time"
+    for tool in METRIC_TOOLS:
+        assert code(tool, {}) == "database_unavailable"
+
+
+def test_scope_arguments_parse_to_id_lists_and_groups():
+    ids, groups = server_module.parse_ids, server_module.parse_groups
+    assert ids("", "x") == [] and ids(None, "x") == []
+    assert ids("A1, B2;C3  A1", "x") == ["A1", "B2", "C3"]
+    assert ids('["A1", "B2"]', "x") == ["A1", "B2"]
+    assert groups('{"Nhóm 1": ["A1", "A2"], "Nhóm 2": "B1,B2"}') == {"Nhóm 1": ["A1", "A2"], "Nhóm 2": ["B1", "B2"]}
+    assert groups({"G": ["A1"]}) == {"G": ["A1"]} and groups("") == {}
+    for bad in ('["A1"]', '{"G": {"x": 1}}', '{"": ["A1"]}', "không phải json"):
+        with pytest.raises(server_module.ToolError) as error:
+            groups(bad)
+        assert error.value.code == "invalid_argument"
+    with pytest.raises(server_module.ToolError):
+        ids("A1,'B2'", "x")
+
+
+def test_readiness_follows_skill_definition_and_breakdown_sums_to_100():
+    """Skill chi-so-tinh-trang-xe: sẵn sàng = SAN_SANG, DANG_CHAY, DANG_SAC; CHO_SAC và mọi trạng thái khác là chưa sẵn
+    sàng; mẫu số = mọi xe; phân rã theo (trang_thai, trang_thai_con), tỷ trọng tổng đúng 100."""
+    def rows(*states):
+        return [{"vehicle_id": f"V{i}", "diem_id": "P1", "trang_thai": status, "trang_thai_con": sub,
+                 "ts": datetime(2026, 1, 1, tzinfo=VN)} for i, (status, sub) in enumerate(states)]
+
+    now = rows(("SAN_SANG", None), ("DANG_CHAY", None), ("DANG_SAC", None), ("CHO_SAC", "q"), ("SUA_CHUA", "a"),
+               ("SUA_CHUA", "a"), ("SUA_CHUA", "b"), ("LA", None))
+    metric = server_module.readiness(now)
+    assert (metric["tong_xe"], metric["so_xe_san_sang"], metric["so_xe_chua_san_sang"]) == (8, 3, 5)
+    assert metric["ty_le_san_sang"] == 37.5
+    breakdown = metric["phan_ra_chua_san_sang"]
+    assert breakdown[0] == {"trang_thai": "SUA_CHUA", "trang_thai_con": "a", "so_xe": 2, "ty_trong": 40.0}
+    assert {(item["trang_thai"], item["trang_thai_con"]) for item in breakdown} == {
+        ("SUA_CHUA", "a"), ("SUA_CHUA", "b"), ("CHO_SAC", "q"), ("LA", None)}
+    assert round(sum(item["ty_trong"] for item in breakdown), 1) == 100.0
+    # Làm tròn theo phần dư lớn nhất: 1/3 + 1/3 + 1/3 vẫn tổng 100,0.
+    assert sum(server_module._shares([1, 1, 1])) == 100.0 and server_module._shares([]) == []
+    assert server_module.readiness([])["ty_le_san_sang"] is None
+    before = server_module.readiness(rows(("SAN_SANG", None), ("SUA_CHUA", "a"), ("CHO_SAC", "q")))
+    change = server_module.readiness_change(metric, before)
+    assert change["so_xe_chua_san_sang"] == 3 and change["ty_le_san_sang_diem_phan_tram"] == round(37.5 - 33.33, 2)
+    assert {"trang_thai": "SUA_CHUA", "trang_thai_con": "a", "moc": 2, "moc_so_sanh": 1, "chenh": 1} in change["theo_nhom"]
+    assert [item["chenh"] for item in change["theo_nhom"]] == [1, 1, 1, 0]  # tăng nhiều nhất đứng trước
+    assert sum(item["chenh"] for item in change["theo_nhom"]) == change["so_xe_chua_san_sang"]
+
+
+def test_shift_hours_follow_the_dictionary():
+    day = date(2026, 9, 28)
+    shift = server_module._shift_of
+    assert [shift(day, day, hour) for hour in (5, 6, 13, 14, 21, 22, 23)] == [
+        None, "sang", "sang", "chieu", "chieu", "dem", "dem"]
+    nxt = day + timedelta(days=1)
+    assert [shift(day, nxt, hour) for hour in (0, 5, 6)] == ["dem", "dem", None]  # ca đêm kết thúc 06:00 hôm sau
+    assert server_module._p90([5.0, 1.0, 9.0, 3.0]) == 9.0 and server_module._p90([]) is None

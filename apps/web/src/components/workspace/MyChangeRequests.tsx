@@ -1,9 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '../../lib/locale';
-import { listTemplateChanges, type TemplateChangeReceipt, type TemplateChangeStatus, type TemplateChangeView } from '../../api/client';
+import { dismissTemplateChange, listTemplateChanges, restoreTemplateChange, type ApiError, type TemplateChangeReceipt, type TemplateChangeStatus, type TemplateChangeView } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
-import { CircleCheck, CircleX, Clock, TriangleAlert } from 'lucide';
+import { ChevronDown, ChevronRight, CircleCheck, CircleX, Clock, TriangleAlert } from 'lucide';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { MorphIcon } from '../common/MorphIcon';
 import { ChangesTable } from './TemplateChangesTab';
@@ -46,7 +46,8 @@ function detail(t: (key: string, options?: Record<string, unknown>) => string, c
 /**
  * Yêu cầu sửa Template do chính người dùng gửi, kèm trạng thái (Spec 058 §12): người gửi không có `admin.view` nên không
  * vào được tab duyệt, đây là chỗ duy nhất họ thấy yêu cầu đang chờ ai, đã duyệt hay bị từ chối kèm ghi chú.
- * Tự đọc lại định kỳ khi còn yêu cầu đang mở.
+ * Tự đọc lại định kỳ khi còn yêu cầu đang mở. Nằm trong tab "Yêu cầu của tôi" của màn Agent; yêu cầu đã áp/hết hạn hiện một
+ * dòng (bấm để mở chi tiết), và ẩn được khỏi danh sách (chỉ phía người gửi, admin vẫn thấy).
  */
 export function MyChangeRequests({ devUser, reloadKey }: { devUser: string; reloadKey: number }) {
   const { t } = useTranslation();
@@ -54,6 +55,9 @@ export function MyChangeRequests({ devUser, reloadKey }: { devUser: string; relo
   const refDisplay = useRefDisplay();
   const list = useApiResource((signal) => listTemplateChanges({ devUser, signal }), [devUser, reloadKey],
     undefined, `template-changes:mine:${devUser}`);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [showHidden, setShowHidden] = useState(false);
+  const [actionError, setActionError] = useState<ApiError | null>(null);
   const mine = (list.data?.items ?? []).filter((change) => change.requester_id === devUser);
   const open = mine.some((change) => OPEN.includes(change.status));
   const { reload } = list;
@@ -69,37 +73,87 @@ export function MyChangeRequests({ devUser, reloadKey }: { devUser: string; relo
   if (!mine.length) {
     return <section aria-label={t('myRequests.title')}><p className="text-xs text-[var(--muted-foreground)]">{t('myRequests.empty')}</p></section>;
   }
+
+  const hidden = mine.filter((change) => change.dismissed);
+  const shown = mine.filter((change) => !change.dismissed || showHidden);
+  const toggleOne = (id: string) => setExpanded((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+  const setDismissed = async (change: TemplateChangeView, dismissed: boolean) => {
+    setActionError(null);
+    try {
+      await (dismissed ? dismissTemplateChange : restoreTemplateChange)(change.proposal_id, { devUser });
+      reload();
+    } catch (error) { setActionError(error as ApiError); }
+  };
+
   return (
     <section className="space-y-2" aria-label={t('myRequests.title')}>
-      <ul className="space-y-2">
-        {mine.map((change) => {
-          const look = LOOK[change.status];
-          const name = (ref: string) => refDisplay(ref).label;
-          return (
-            <li key={change.proposal_id} data-status={change.status}
-              className={`space-y-1.5 rounded-[var(--radius-md)] border border-l-4 border-[var(--border)] p-3 text-xs ${look.card}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-sm">{humanize(change.title)}</span>
-                <span className={`badge ${TONE[change.status]}`}>{t(`admin.changes.status.${change.status}`)}</span>
-              </div>
-              <p className={`flex items-start gap-1.5 text-sm font-semibold ${look.text}`}>
-                <MorphIcon icon={look.icon} size={16} className="mt-0.5 shrink-0" />
-                <span>{detail(t, change, name)}</span>
-              </p>
-              <p className="text-[var(--muted-foreground)]">{formatDateTime(change.created_at)}</p>
-              {change.summary && <p><span className="font-semibold">{t('admin.changes.reasonLabel')}:</span> {change.summary}</p>}
-              {change.decision?.comment && (
-                <p className="rounded border border-[var(--border)] bg-[var(--background)] px-2 py-1.5">
-                  <span className="font-semibold">{t('myRequests.adminNote')}:</span> “{change.decision.comment}”
-                </p>
-              )}
-              {(change.changes ?? []).length > 0 && (
-                <details><summary className="cursor-pointer">{t('myRequests.changes')}</summary><ChangesTable rows={change.changes ?? []} /></details>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      {actionError && <ApiErrorBanner error={actionError} onRetry={() => setActionError(null)} />}
+      {(
+        <>
+          {!shown.length && <p className="text-xs text-[var(--muted-foreground)]">{t('myRequests.allHidden')}</p>}
+          <ul className="max-h-72 space-y-2 overflow-y-auto">
+            {shown.map((change) => {
+              const look = LOOK[change.status];
+              const name = (ref: string) => refDisplay(ref).label;
+              const finished = !OPEN.includes(change.status);
+              // Đang chờ và bị từ chối/lỗi (có ghi chú hoặc việc cần làm) mở sẵn; đã áp/hết hạn gọn một dòng. Bấm tiêu đề để đảo.
+              const attention = !finished || change.status === 'rejected' || change.status === 'failed';
+              const isOpen = attention !== expanded.has(change.proposal_id);
+              return (
+                <li key={change.proposal_id} data-status={change.status} data-dismissed={change.dismissed || undefined}
+                  className={`space-y-1.5 rounded-[var(--radius-md)] border border-l-4 border-[var(--border)] p-3 text-xs ${look.card} ${change.dismissed ? 'opacity-60' : ''}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {finished ? (
+                      <button type="button" onClick={() => toggleOne(change.proposal_id)} aria-expanded={isOpen}
+                        title={t('myRequests.details')} className="flex min-w-0 items-center gap-1.5 text-left">
+                        <MorphIcon icon={isOpen ? ChevronDown : ChevronRight} size={14} className="shrink-0" />
+                        <span className="truncate font-semibold text-sm">{humanize(change.title)}</span>
+                      </button>
+                    ) : <span className="font-semibold text-sm">{humanize(change.title)}</span>}
+                    <span className="flex items-center gap-2">
+                      <span className={`badge ${TONE[change.status]}`}>{t(`admin.changes.status.${change.status}`)}</span>
+                      {finished && (
+                        <button type="button" className="btn ghost small" title={t('myRequests.dismissHint')}
+                          onClick={() => setDismissed(change, !change.dismissed)}>
+                          {change.dismissed ? t('myRequests.restore') : t('myRequests.dismiss')}
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                  {!isOpen && <p className="text-[var(--muted-foreground)]">{formatDateTime(change.created_at)}</p>}
+                  {isOpen && (
+                    <>
+                      <p className={`flex items-start gap-1.5 text-sm font-semibold ${look.text}`}>
+                        <MorphIcon icon={look.icon} size={16} className="mt-0.5 shrink-0" />
+                        <span>{detail(t, change, name)}</span>
+                      </p>
+                      <p className="text-[var(--muted-foreground)]">{formatDateTime(change.created_at)}</p>
+                      {change.summary && <p><span className="font-semibold">{t('admin.changes.reasonLabel')}:</span> {change.summary}</p>}
+                      {change.decision?.comment && (
+                        <p className="rounded border border-[var(--border)] bg-[var(--background)] px-2 py-1.5">
+                          <span className="font-semibold">{t('myRequests.adminNote')}:</span> “{change.decision.comment}”
+                        </p>
+                      )}
+                      {(change.changes ?? []).length > 0 && (
+                        <details><summary className="cursor-pointer">{t('myRequests.changes')}</summary><ChangesTable rows={change.changes ?? []} /></details>
+                      )}
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {hidden.length > 0 && (
+            <button type="button" className="btn ghost small" onClick={() => setShowHidden((value) => !value)}>
+              {t(showHidden ? 'myRequests.hideDismissed' : 'myRequests.showDismissed', { count: hidden.length })}
+            </button>
+          )}
+        </>
+      )}
     </section>
   );
 }

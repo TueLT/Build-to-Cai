@@ -9,11 +9,12 @@ import {
 } from '../../api/client';
 import { useAgentHierarchy } from '../../api/useAgentHierarchy';
 import { useDirectory } from '../../api/useDirectory';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { ChatComposer } from '../common/ChatComposer';
 import { Dropdown } from '../common/Dropdown';
+import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
-import { AlertCircle, ArrowRight, Bell, ChevronDown, MessageSquare, Pause, Send } from 'lucide';
+import { AlertCircle, ArrowRight, ArrowUp, Bell, ChevronDown, MessageSquare, Pause } from 'lucide';
 import { MultiAgentArchitectureDiagram, agentMascotColor, type DiagramAgent } from './MultiAgentArchitectureDiagram';
 import { taskStatusLabel, TASK_STATUS_TONE } from './apiLabels';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
@@ -180,7 +181,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
               {activeTab === 'action' ? (
                 <div role="tabpanel" aria-label={t('workspace.tabAction')} className="tab-panel">
                   {notificationsError && <ApiErrorBanner error={notificationsError} onRetry={onReloadNotifications} />}
-                  {notificationsLoading && <ApiLoading label={t('workspace.notificationsLoading')} />}
+                  {notificationsLoading && <LoadingRegion loading label={t('workspace.notificationsLoading')}
+                    skeleton={<SkeletonList rows={3} lines={2} className="divide-y divide-[var(--border)]" rowClassName="py-2.5" />} />}
                   {!notificationsLoading && !notificationsError && actionCount === 0 && (
                     <Empty>{t('workspace.noActionItems')}</Empty>
                   )}
@@ -259,7 +261,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                     </div>
                   </div>
                   {tasksError && <ApiErrorBanner error={tasksError} onRetry={onReloadTasks} />}
-                  {tasksLoading && <ApiLoading label={t('tasks.loading')} />}
+                  {tasksLoading && <LoadingRegion loading label={t('tasks.loading')}
+                    skeleton={<SkeletonList rows={3} className="divide-y divide-[var(--border)]" rowClassName="py-3" />} />}
                   {!tasksLoading && !tasksError && visibleTasks.length === 0 && (
                     <Empty>{scope !== 'all' ? t('workspace.noTasksFiltered') : t('workspace.noTasks')}</Empty>
                   )}
@@ -300,7 +303,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
           <aside className="min-w-0 space-y-5">
             <Card title={t('workspace.recentConversations')} icon={MessageSquare}>
               {conversations.length === 0 ? (conversationsLoading
-                ? <ApiLoading label={t('nav.loadingConversations')} />
+                ? <LoadingRegion loading label={t('nav.loadingConversations')}
+                    skeleton={<SkeletonList rows={3} lines={2} className="space-y-0.5" rowClassName="px-1.5 py-1.5" />} />
                 : <Empty>{t('workspace.noConversations')}</Empty>) : (
                 <ul className="space-y-0.5">
                   {conversations.slice(0, 5).map((item) => (
@@ -353,15 +357,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
             popover={slash.menu}
             ariaLabel={t('workspace.composerLabel')}
             placeholder={t('workspace.assignPlaceholder')}
+            placeholderHints={[t('workspace.hintSlash')]}
             leading={<span className="flex h-7 w-7 flex-none items-center justify-center text-[var(--muted-foreground)]"><MorphIcon icon={MessageSquare} size={14} /></span>}
             trailing={
               <button
                 type="submit"
                 disabled={!prompt.trim() || sending}
                 aria-label={sending ? t('workspace.sending') : t('workspace.send')}
-                className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+                aria-busy={sending || undefined}
+                className="send-btn flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
               >
-                <MorphIcon icon={Send} size={13} />
+                <MorphIcon icon={ArrowUp} size={14} />
               </button>
             }
           />
@@ -411,7 +417,7 @@ function HierarchySection({ devUser, tasks, theme, selectedAgentId, onSelectAgen
       </div>
       {open && (
         <>
-          {loading && !agents.length && <ApiLoading label={t('workspace.hierarchy.loading')} />}
+          {loading && !agents.length && <LoadingRegion loading label={t('workspace.hierarchy.loading')} />}
           {error && <ApiErrorBanner error={error} onRetry={reload} />}
           {!error && !(loading && !agents.length) && (
             <>

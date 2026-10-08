@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, getSourceContent, type SourceContentView, type Message } from '../../api/client';
 import { useTranslation } from 'react-i18next';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion } from '../common/Loading';
 import { CodeOutput, CodeView } from '../common/CodeView';
 import { MorphIcon } from '../common/MorphIcon';
 import { ChevronDown, Link } from 'lucide';
@@ -150,7 +151,7 @@ export function SourceContent({ source, devUser, note }: {
   const columns = data ? [...new Set(data.rows.flatMap(row => Object.keys(row)))] : [];
   const machineSource = note === 'sandbox' || note === 'tool';
   return <section className="p-3 rounded-lg border border-[var(--border)] space-y-2" aria-label={t('sources.contentRegion', { id: source.source_id })}>
-    {loading && <ApiLoading label={t('sources.checking')} />}
+    {loading && <LoadingRegion loading label={t('sources.checking')} />}
     {error && <ApiErrorBanner error={error} onRetry={() => void load()} />}
     {data && <>
       {note && <p className="font-medium">{t(note === 'sandbox' ? 'sources.sandboxNote' : note === 'tool' ? 'sources.toolNote' : 'sources.syntheticNote')}</p>}
