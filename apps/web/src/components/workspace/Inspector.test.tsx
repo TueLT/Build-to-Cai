@@ -50,3 +50,36 @@ describe('Inspector hồ sơ member', () => {
     expect(screen.getByRole('button', { name: 'Mở cuộc trò chuyện' })).toBeInTheDocument();
   });
 });
+
+describe('Inspector — sửa người trong hồ sơ (Spec 061)', () => {
+  function withAdmin(canManage: boolean) {
+    stubFetch((url) => {
+      if (url.includes('/api/v1/admin/roles')) {
+        return canManage ? jsonResponse({ org_id: 'org-sample', template_version: 3, can_manage: true, roles: [] })
+          : jsonResponse({ org_id: 'org-sample', template_version: 3, can_manage: false, roles: [] });
+      }
+      if (url.includes(`/api/v1/members/${REVIEWER}`)) return jsonResponse(member({ member_id: REVIEWER, display_name: 'Chuyên viên rà soát 1', role_ids: ['reviewer'], reports_to: MANAGER }));
+      if (url.includes('/api/v1/routines')) return jsonResponse({ items: [], next_cursor: null });
+      return undefined;
+    });
+    render(
+      <WithDirectory>
+        <Inspector devUser={MANAGER} selectedMemberId={REVIEWER} selectedTask={null} taskDetail={null} taskDetailLoading={false}
+          taskDetailError={null} onReloadTaskDetail={vi.fn()} onTaskChanged={vi.fn()} onClose={vi.fn()} onSelectMember={vi.fn()}
+          onSelectTask={vi.fn()} onOpenConversation={vi.fn()} onStartAgentConversation={vi.fn()} onConfigureAgent={vi.fn()} allTasks={[]} />
+      </WithDirectory>
+    );
+  }
+
+  it('người có role.manage thấy nút Sửa và mở được hộp thoại sửa; người khác không thấy', async () => {
+    withAdmin(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa' }));
+    expect(screen.getByRole('dialog', { name: 'Sửa Chuyên viên rà soát 1' })).toBeInTheDocument();
+  });
+
+  it('không có role.manage: không có nút Sửa', async () => {
+    withAdmin(false);
+    await screen.findByText('Chuyên viên rà soát 1');
+    expect(screen.queryByRole('button', { name: 'Sửa' })).not.toBeInTheDocument();
+  });
+});

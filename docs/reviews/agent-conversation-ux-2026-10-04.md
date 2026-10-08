@@ -105,6 +105,9 @@ mâu thuẫn với quy tắc "không đưa nội dung dựa trên nguồn bị t
 tiết lộ câu trả lời dẫn xuất cho người không đọc được nguồn không (ghi audit "chia sẻ bởi <requester>"), hay bỏ nút Chia
 sẻ khi có thành viên thiếu quyền (chỉ còn "Giữ riêng" + gợi ý cấp quyền)?
 
+  *Cập nhật 06/10/2026 (issue #109):* đã cài phương án đầu — chia sẻ có xác nhận của requester, người thiếu quyền đọc được chữ
+  của câu trả lời (không kèm nguồn), có audit `message.share`. Xem Spec 055 §6; vẫn chờ Project Lead duyệt chính sách.
+
 **U-02 · Medium — Nguồn của tin gồm cả lời gọi thăm dò không được cite.** R4 có 43 nguồn, R5 47 (gồm `describe_*`,
 `drive_search`, `sheets_outline`). `_publish_message` gom mọi SourceRef trong kết quả con, không chỉ nguồn được cite.
 "Chi tiết & nguồn · 43 nguồn" khó đọc; nên chỉ giữ nguồn có trong `citations`/report (lineage đầy đủ vẫn ở run).

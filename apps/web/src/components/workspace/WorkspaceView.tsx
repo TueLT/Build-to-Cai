@@ -21,6 +21,7 @@ import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { agentStatus } from './RegistryAgentProfile';
 import { useAgentActivity } from '../../api/useAgentActivity';
 import { usePausedSinceLabel } from './pausedSince';
+import { notificationKindKey } from './Topbar';
 
 /**
  * Workspace "trung tâm điều hành" (khôi phục layout PR #55): công việc cần xử lý, sơ đồ agent theo
@@ -42,6 +43,8 @@ interface WorkspaceViewProps {
   onOpenNotificationTarget: (notification: NotificationView) => void;
   onMarkNotificationRead: (id: string) => void;
   conversations: ConversationView[];
+  /** Danh sách hội thoại đang tải lần đầu: widget "gần đây" hiện đang tải thay cho "Chưa có…". */
+  conversationsLoading?: boolean;
   onOpenConversation: (conversationId: string) => void;
   onSelectTask: (task: TaskView) => void;
   onViewAllTasks: () => void;
@@ -91,7 +94,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
   const {
     devUser, userName, tasks, tasksLoading, tasksError, onReloadTasks,
     notifications, notificationsLoading, notificationsError, onReloadNotifications,
-    onOpenNotificationTarget, onMarkNotificationRead, conversations, onOpenConversation,
+    onOpenNotificationTarget, onMarkNotificationRead, conversations, conversationsLoading = false, onOpenConversation,
     onSelectTask, onViewAllTasks, targetAgentId, onChangeTargetAgent, onAssignWork, sending, loadSkills,
     theme, selectedAgentId, onSelectAgent,
   } = props;
@@ -189,7 +192,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                           <div className="truncate text-[13px] font-medium text-[var(--foreground)]" title={item.title ?? undefined}>
                             {item.title ?? refDisplay(item.target_agent_id).label}
                           </div>
-                          <div className="text-[11px] font-medium text-[var(--amber)]">{pausedSince(item.paused_at!)}</div>
+                          <div className="text-xs font-medium text-[var(--amber)]">{pausedSince(item.paused_at!)}</div>
                         </div>
                         <button type="button" className="btn primary !h-7 text-xs" onClick={() => onOpenConversation(item.conversation_id)}>
                           {t('workspace.openChat')}
@@ -203,8 +206,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                           <MorphIcon icon={AlertCircle} size={16} className="flex-none text-[var(--amber)]" />
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-[13px] font-medium text-[var(--foreground)]" title={humanize(item.summary)}>{humanize(item.summary)}</div>
-                            <div className="text-[11px] text-[var(--muted-foreground)]">
-                              {key ? t(`workspace.notification.${key}.label`) : item.kind}
+                            <div className="text-xs text-[var(--muted-foreground)]">
+                              {t(key ? `workspace.notification.${key}.label` : notificationKindKey(item.kind))}
                             </div>
                           </div>
                           <button type="button" className="btn ghost !h-7 text-xs" onClick={() => onMarkNotificationRead(item.notification_id)}>
@@ -221,7 +224,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                         <span className="status waiting flex-none"><span className="dot" /></span>
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-[13px] font-medium text-[var(--foreground)]">{task.objective}</div>
-                          <div className="text-[11px] text-[var(--muted-foreground)]">
+                          <div className="text-xs text-[var(--muted-foreground)]">
                             {t('workspace.waitingTask')} · {refDisplay(task.assignee_ref).label}
                           </div>
                         </div>
@@ -244,7 +247,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                           type="button"
                           aria-pressed={scope === value}
                           onClick={() => setScope(value)}
-                          className={`rounded-full border px-2.5 py-0.5 text-[11px] transition ${
+                          className={`rounded-full border px-2.5 py-0.5 text-xs transition ${
                             scope === value
                               ? 'border-[var(--foreground)]/30 font-medium text-[var(--foreground)]'
                               : 'border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
@@ -269,7 +272,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                         </span>
                         <button type="button" onClick={() => onSelectTask(task)} className="min-w-0 flex-1 text-left">
                           <div className="truncate text-[13px] font-medium text-[var(--foreground)] hover:text-[var(--blue)]">{task.objective}</div>
-                          <div className="truncate text-[11px] text-[var(--muted-foreground)]">
+                          <div className="truncate text-xs text-[var(--muted-foreground)]">
                             {refDisplay(task.requester_ref).label} → {refDisplay(task.assignee_ref).label}
                             {task.conversation_id && pausedAtOf.has(task.conversation_id) && (
                               <span className="font-medium text-[var(--amber)]"> · {pausedSince(pausedAtOf.get(task.conversation_id)!)}</span>
@@ -296,7 +299,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
 
           <aside className="min-w-0 space-y-5">
             <Card title={t('workspace.recentConversations')} icon={MessageSquare}>
-              {conversations.length === 0 ? <Empty>{t('workspace.noConversations')}</Empty> : (
+              {conversations.length === 0 ? (conversationsLoading
+                ? <ApiLoading label={t('nav.loadingConversations')} />
+                : <Empty>{t('workspace.noConversations')}</Empty>) : (
                 <ul className="space-y-0.5">
                   {conversations.slice(0, 5).map((item) => (
                     <li key={item.conversation_id}>
@@ -310,7 +315,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                           {item.title ?? refDisplay(item.target_agent_id).label}
                         </span>
                         {item.title && (
-                          <span className="w-full truncate text-[11px] text-[var(--muted-foreground)]">
+                          <span className="w-full truncate text-xs text-[var(--muted-foreground)]">
                             {refDisplay(item.target_agent_id).label}
                           </span>
                         )}
@@ -387,13 +392,13 @@ function HierarchySection({ devUser, tasks, theme, selectedAgentId, onSelectAgen
     return !value;
   });
 
-  const diagramAgents: DiagramAgent[] = agents.map((agent, index) => ({
+  const diagramAgents: DiagramAgent[] = agents.map((agent) => ({
     id: agent.agent_id,
     name: agent.name,
     role: agent.description,
     parentId: parentOf[agent.agent_id] ?? null,
     status: agentStatus(agent.agent_id, activity, tasks),
-    color: agentMascotColor(index),
+    color: agentMascotColor(agent.agent_id),
   }));
 
   return (

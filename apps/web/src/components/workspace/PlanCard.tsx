@@ -82,7 +82,7 @@ export function StepStatusBadge({ status }: { status: StepStatus }) {
   const { t } = useTranslation();
   return (
     <span data-testid="plan-step-status"
-      className={`inline-flex flex-none items-center gap-1 rounded-full px-1.5 py-px text-[10px] font-medium ${STEP_CLASS[status]}`}>
+      className={`inline-flex flex-none items-center gap-1 rounded-full px-1.5 py-px text-xs font-medium ${STEP_CLASS[status]}`}>
       <MorphIcon icon={STEP_ICON[status]} size={10} />
       {t(`plan.stepStatus.${status}`)}
     </span>
@@ -101,7 +101,7 @@ function Steps({ version, owner, showStatus }: { version: PlanVersionView; owner
     <ol className="space-y-2" aria-label={t('plan.steps')}>
       {version.steps.map((step) => (
         <li key={step.step_id} className="flex gap-2.5" data-testid="plan-step">
-          <span className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-[var(--secondary)] text-[10px] font-semibold text-[var(--foreground)]">
+          <span className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-[var(--secondary)] text-xs font-semibold text-[var(--foreground)]">
             {step.number}
           </span>
           <div className="min-w-0 flex-1">
@@ -109,12 +109,12 @@ function Steps({ version, owner, showStatus }: { version: PlanVersionView; owner
               <span className="text-sm font-medium text-[var(--foreground)]">{stripCitations(step.title)}</span>
               {showStatus && <StepStatusBadge status={step.status ?? 'pending'} />}
             </div>
-            <div className="text-[11px] text-[var(--muted-foreground)]">
+            <div className="text-xs text-[var(--muted-foreground)]">
               {stepAgentLabel(step, owner, nameOf, t)}
               {(step.attempts ?? 0) > 1 ? ` · ${t('plan.attempts', { count: step.attempts })}` : ''}
             </div>
             {step.expected_output && (
-              <div className="text-[11px] text-[var(--muted-foreground)]">{t('plan.expected', { text: stripCitations(step.expected_output) })}</div>
+              <div className="text-xs text-[var(--muted-foreground)]">{t('plan.expected', { text: stripCitations(step.expected_output) })}</div>
             )}
           </div>
         </li>
@@ -145,7 +145,7 @@ function DiffNote({ version }: { version: PlanVersionView }) {
     diff.reordered ? t('plan.diff.reordered') : null,
   ].filter(Boolean);
   if (!parts.length) return null;
-  return <p className="text-[11px] text-[var(--amber)]" data-testid="plan-diff">{parts.join(' · ')}</p>;
+  return <p className="text-xs text-[var(--amber)]" data-testid="plan-diff">{parts.join(' · ')}</p>;
 }
 
 type EditStep = { step_id: string; title: string; agent_ref: string | null; expected_output: string };
@@ -308,21 +308,21 @@ export function PlanCard({ run, runs, devUser, onDecided }: {
       <header className="flex flex-wrap items-center gap-2">
         <MorphIcon icon={ListChecks} size={16} className="text-[var(--blue)]" />
         <h3 className="text-sm font-bold text-[var(--foreground)]">{t('plan.title')}</h3>
-        <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 text-[11px]" data-testid="plan-status">
+        <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 text-xs" data-testid="plan-status">
           {t(`plan.status.${plan.status}`)}
         </span>
-        <span className="text-[11px] text-[var(--muted-foreground)]">{t('plan.revision', { revision: version.revision })}</span>
+        <span className="text-xs text-[var(--muted-foreground)]">{t('plan.revision', { revision: version.revision })}</span>
       </header>
       <p className="mt-2 text-sm font-semibold text-[var(--foreground)]">{stripCitations(version.title)}</p>
       {version.scope && (
         <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{t('plan.scope')}: {stripCitations(version.scope)}</p>
       )}
       {plan.pending && plan.approved && (
-        <p className="mt-1 text-[11px] text-[var(--muted-foreground)]">{t('plan.revisionOf', { revision: plan.approved.revision })}</p>
+        <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t('plan.revisionOf', { revision: plan.approved.revision })}</p>
       )}
       {plan.pending && <div className="mt-1"><DiffNote version={plan.pending} /></div>}
       {!plan.pending && plan.approved?.approval === 'not_required' && (
-        <p className="mt-1 text-[11px] text-[var(--muted-foreground)]">{t('plan.autoApplied', { revision: plan.approved.revision })}</p>
+        <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t('plan.autoApplied', { revision: plan.approved.revision })}</p>
       )}
 
       {mode === 'edit' && plan.pending && pending ? (
@@ -340,7 +340,7 @@ export function PlanCard({ run, runs, devUser, onDecided }: {
 
       {canDecide && mode === 'view' && (
         <div role="group" aria-label={t('plan.title')} className="mt-4 flex flex-wrap gap-2 border-t border-[var(--border)] pt-3">
-          <p className="w-full text-[11px] text-[var(--muted-foreground)]">{t('plan.waitingYou')}</p>
+          <p className="w-full text-xs text-[var(--muted-foreground)]">{t('plan.waitingYou')}</p>
           <button type="button" className="btn primary !h-7 text-xs" disabled={busy} onClick={() => void decide('approve')}>
             {t('plan.approve')}
           </button>
@@ -367,7 +367,7 @@ export function PlanCard({ run, runs, devUser, onDecided }: {
             <textarea className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-2 text-sm" rows={2}
               value={reason} onChange={(event) => setReason(event.target.value)} />
           </label>
-          <p className="text-[11px] text-[var(--muted-foreground)]">{t('plan.rejectHint')}</p>
+          <p className="text-xs text-[var(--muted-foreground)]">{t('plan.rejectHint')}</p>
           {reasonError && <p role="alert" className="text-xs text-[var(--red)]">{t('plan.rejectReasonRequired')}</p>}
           <div className="flex gap-2">
             <button type="submit" className="btn primary !h-7 text-xs" disabled={busy}>{t('plan.sendReject')}</button>
@@ -376,12 +376,12 @@ export function PlanCard({ run, runs, devUser, onDecided }: {
         </form>
       )}
       {pending && !pending.can_decide && (
-        <p className="mt-3 text-[11px] text-[var(--muted-foreground)]">
+        <p className="mt-3 text-xs text-[var(--muted-foreground)]">
           {t('plan.waitingFor', { name: refDisplay(pending.approver_ref).label })}
         </p>
       )}
       {!plan.pending && lastDecision && (
-        <p className="mt-3 text-[11px] text-[var(--muted-foreground)]" data-testid="plan-decided-by">
+        <p className="mt-3 text-xs text-[var(--muted-foreground)]" data-testid="plan-decided-by">
           {t('plan.decidedBy', { choice: t(`plan.choice.${lastDecision.choice}`), name: refDisplay(lastDecision.actor_ref).label })}
           {lastDecision.edited ? t('plan.decidedEdited') : ''}
           {lastDecision.comment ? ` — ${lastDecision.comment}` : ''}
@@ -398,7 +398,7 @@ export function PlanProgress({ plan }: { plan: PlanView }) {
   const refDisplay = useRefDisplay();
   const nameOf = (ref: string) => refDisplay(ref).label;
   const version = plan.approved;
-  if (!version) return <p className="text-[11px] text-[var(--muted-foreground)]">{t('plan.noPlanYet')}</p>;
+  if (!version) return <p className="text-xs text-[var(--muted-foreground)]">{t('plan.noPlanYet')}</p>;
   return (
     <div>
       <p className="mb-2 text-xs font-semibold text-[var(--foreground)]">{stripCitations(version.title)}</p>
@@ -413,7 +413,7 @@ export function PlanProgress({ plan }: { plan: PlanView }) {
               </span>
               <div className="min-w-0 flex-1">
                 <div className="text-xs leading-4 text-[var(--foreground)]">{stripCitations(step.title)}</div>
-                <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--muted-foreground)]">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
                   <span>{stepAgentLabel(step, plan.agent_ref, nameOf, t)}</span>
                   <StepStatusBadge status={status} />
                 </div>

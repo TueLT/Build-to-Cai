@@ -1308,6 +1308,17 @@
             "title": "Digest",
             "type": "string"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "template_id": {
             "title": "Template Id",
             "type": "string"
@@ -3210,6 +3221,26 @@
         "title": "CancelTaskCommand",
         "type": "object"
       },
+      "ConfigRoleOption": {
+        "additionalProperties": false,
+        "properties": {
+          "role_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Role Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_id",
+          "title"
+        ],
+        "title": "ConfigRoleOption",
+        "type": "object"
+      },
       "ConfigurationApplyReceipt": {
         "additionalProperties": false,
         "description": "Accepted khác applied; approval theo framework chung khi policy yêu cầu.",
@@ -4875,6 +4906,86 @@
         "title": "CreateConversationCommand",
         "type": "object"
       },
+      "CreateMemberCommand": {
+        "additionalProperties": false,
+        "description": "Thêm người vào org; `member_id` là định danh toàn cục, bất biến.",
+        "properties": {
+          "availability": {
+            "default": "available",
+            "enum": [
+              "available",
+              "unavailable"
+            ],
+            "title": "Availability",
+            "type": "string"
+          },
+          "display_name": {
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "expected_template_version": {
+            "description": "Version caller đang thấy; lệch → 409",
+            "minimum": 1.0,
+            "title": "Expected Template Version",
+            "type": "integer"
+          },
+          "member_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Member Id",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "reports_to": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reports To"
+          },
+          "responsibilities": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Responsibilities"
+          },
+          "role_ids": {
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            },
+            "title": "Role Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "member_id",
+          "display_name",
+          "expected_template_version"
+        ],
+        "title": "CreateMemberCommand",
+        "type": "object"
+      },
       "CreateRoleCommand": {
         "additionalProperties": false,
         "description": "Tạo role mới; `role_id` là định danh vĩnh viễn (được member/interaction/effect tham chiếu).",
@@ -5585,6 +5696,34 @@
           "processing_status"
         ],
         "title": "DecisionReceipt",
+        "type": "object"
+      },
+      "DeleteAgentReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "digest": {
+            "description": "Digest của Template version mới vừa ghi",
+            "minLength": 1,
+            "title": "Digest",
+            "type": "string"
+          },
+          "template_version": {
+            "minimum": 1.0,
+            "title": "Template Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_id",
+          "template_version",
+          "digest"
+        ],
+        "title": "DeleteAgentReceipt",
         "type": "object"
       },
       "DisableConnectorCommand": {
@@ -6420,6 +6559,34 @@
         "title": "MemberView",
         "type": "object"
       },
+      "MemberWriteReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "description": "Digest của Template version mới vừa ghi",
+            "minLength": 1,
+            "title": "Digest",
+            "type": "string"
+          },
+          "member_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Member Id",
+            "type": "string"
+          },
+          "template_version": {
+            "minimum": 1.0,
+            "title": "Template Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "member_id",
+          "template_version",
+          "digest"
+        ],
+        "title": "MemberWriteReceipt",
+        "type": "object"
+      },
       "MemoryDeletedReceipt": {
         "additionalProperties": false,
         "properties": {
@@ -6775,6 +6942,18 @@
             "title": "Sequence",
             "type": "integer"
           },
+          "shared_by": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared By"
+          },
           "source_message_id": {
             "anyOf": [
               {
@@ -6793,6 +6972,11 @@
             },
             "title": "Source Refs",
             "type": "array"
+          },
+          "sources_withheld": {
+            "default": false,
+            "title": "Sources Withheld",
+            "type": "boolean"
           },
           "text": {
             "anyOf": [
@@ -7072,6 +7256,14 @@
             "minLength": 1,
             "title": "Conversation Id",
             "type": "string"
+          },
+          "disclosed_to": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Disclosed To",
+            "type": "array"
           },
           "message_id": {
             "minLength": 1,
@@ -7699,6 +7891,17 @@
       "MyConnectorsView": {
         "additionalProperties": false,
         "properties": {
+          "expected_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Email"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/MyConnectorView"
@@ -10214,6 +10417,214 @@
         "title": "SandboxOutputView",
         "type": "object"
       },
+      "SaveTemplateConfigCommand": {
+        "additionalProperties": false,
+        "description": "Mục vắng mặt = giữ nguyên; mục có mặt thay thế toàn bộ mục đó. Lệch `expected_template_version` → 409.",
+        "properties": {
+          "agents": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agents"
+          },
+          "corpora": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corpora"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "effects": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effects"
+          },
+          "expected_template_version": {
+            "description": "Version caller đang thấy; lệch → 409",
+            "minimum": 1.0,
+            "title": "Expected Template Version",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lý do thay đổi, hiện trong lịch sử version",
+            "title": "Note"
+          },
+          "people": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "People"
+          },
+          "roles": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roles"
+          },
+          "rooms": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rooms"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules"
+          },
+          "shared_instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared Instructions"
+          },
+          "skills": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skills"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tools"
+          },
+          "triggers": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triggers"
+          }
+        },
+        "required": [
+          "expected_template_version"
+        ],
+        "title": "SaveTemplateConfigCommand",
+        "type": "object"
+      },
       "SetAgentStatusCommand": {
         "additionalProperties": false,
         "properties": {
@@ -10250,6 +10661,34 @@
           "email"
         ],
         "title": "SetGoogleIdentityCommand",
+        "type": "object"
+      },
+      "SetTypingCommand": {
+        "additionalProperties": false,
+        "description": "Spec 060: báo đang nhập (`true`, FE gửi lại định kỳ khi còn gõ) hoặc thôi nhập (`false`).",
+        "properties": {
+          "typing": {
+            "title": "Typing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "typing"
+        ],
+        "title": "SetTypingCommand",
+        "type": "object"
+      },
+      "ShareMessageCommand": {
+        "additionalProperties": false,
+        "description": "Chia sẻ câu trả lời \"xem riêng\" với cả phòng (issue #109). Có thành viên không đọc được nguồn của câu trả lời thì\nrequester phải xác nhận (`acknowledge_disclosure = true`): họ sẽ đọc được chữ của câu trả lời, không kèm nguồn.",
+        "properties": {
+          "acknowledge_disclosure": {
+            "default": false,
+            "title": "Acknowledge Disclosure",
+            "type": "boolean"
+          }
+        },
+        "title": "ShareMessageCommand",
         "type": "object"
       },
       "SharePointLocator": {
@@ -11182,6 +11621,11 @@
               }
             ]
           },
+          "dismissed": {
+            "default": false,
+            "title": "Dismissed",
+            "type": "boolean"
+          },
           "expected_version": {
             "minimum": 0.0,
             "title": "Expected Version",
@@ -11313,6 +11757,220 @@
           "can_decide"
         ],
         "title": "TemplateChangeView",
+        "type": "object"
+      },
+      "TemplateConfigContent": {
+        "additionalProperties": false,
+        "description": "Nội dung sửa được của Template hiện hành (không gồm `eval/`, `fixtures/`, `tool_manifests`).\n\n`people` là `{people: [...], supervisors: [...]}` đúng hình dạng people file (Spec 009 §2) của org hiện tại: người,\nrole được gắn, tuyến báo cáo và người giám sát từng agent; lưu trong DB theo version chứ không nằm trong file Template.",
+        "properties": {
+          "agents": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "corpora": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Corpora",
+            "type": "array"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "effects": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "people": {
+            "additionalProperties": true,
+            "title": "People",
+            "type": "object"
+          },
+          "roles": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "rooms": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Rooms",
+            "type": "array"
+          },
+          "rules": {
+            "additionalProperties": true,
+            "title": "Rules",
+            "type": "object"
+          },
+          "shared_instructions": {
+            "title": "Shared Instructions",
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "tools": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
+          "triggers": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Triggers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "shared_instructions",
+          "agents",
+          "skills",
+          "corpora",
+          "tools",
+          "effects",
+          "roles",
+          "rooms",
+          "triggers",
+          "rules",
+          "people"
+        ],
+        "title": "TemplateConfigContent",
+        "type": "object"
+      },
+      "TemplateConfigOptions": {
+        "additionalProperties": false,
+        "description": "Giá trị chọn được cho các dropdown của form: model của catalog, tool built-in, role của Template.",
+        "properties": {
+          "builtin_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Builtin Tools",
+            "type": "array"
+          },
+          "model_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Model Refs",
+            "type": "array"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigRoleOption"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "model_refs",
+          "builtin_tools",
+          "roles"
+        ],
+        "title": "TemplateConfigOptions",
+        "type": "object"
+      },
+      "TemplateConfigReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "changed_sections": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Sections",
+            "type": "array"
+          },
+          "digest": {
+            "description": "Digest của Template version mới vừa ghi",
+            "minLength": 1,
+            "title": "Digest",
+            "type": "string"
+          },
+          "template_version": {
+            "minimum": 1.0,
+            "title": "Template Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "template_version",
+          "digest",
+          "changed_sections"
+        ],
+        "title": "TemplateConfigReceipt",
+        "type": "object"
+      },
+      "TemplateConfigView": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/TemplateConfigContent"
+          },
+          "digest": {
+            "minLength": 1,
+            "title": "Digest",
+            "type": "string"
+          },
+          "options": {
+            "$ref": "#/components/schemas/TemplateConfigOptions"
+          },
+          "org_id": {
+            "minLength": 1,
+            "title": "Org Id",
+            "type": "string"
+          },
+          "template_id": {
+            "minLength": 1,
+            "title": "Template Id",
+            "type": "string"
+          },
+          "template_version": {
+            "minimum": 1.0,
+            "title": "Template Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "org_id",
+          "template_id",
+          "template_version",
+          "digest",
+          "content",
+          "options"
+        ],
+        "title": "TemplateConfigView",
         "type": "object"
       },
       "TemplateCorpusView": {
@@ -11965,6 +12623,111 @@
           "agent_ids"
         ],
         "title": "UpdateAgentPinsCommand",
+        "type": "object"
+      },
+      "UpdateMemberCommand": {
+        "additionalProperties": false,
+        "description": "Chỉ các trường gửi lên được đổi. Người: tên, role, tuyến báo cáo, khả dụng, vị trí. Agent: `reports_to`\n(agent cha) và `supervisor_id` (người giám sát).",
+        "properties": {
+          "availability": {
+            "anyOf": [
+              {
+                "enum": [
+                  "available",
+                  "unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "expected_template_version": {
+            "description": "Version caller đang thấy; lệch → 409",
+            "minimum": 1.0,
+            "title": "Expected Template Version",
+            "type": "integer"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "reports_to": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reports To"
+          },
+          "responsibilities": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Responsibilities"
+          },
+          "role_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Ids"
+          },
+          "supervisor_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supervisor Id"
+          }
+        },
+        "required": [
+          "expected_template_version"
+        ],
+        "title": "UpdateMemberCommand",
         "type": "object"
       },
       "UpdateModelSettingsCommand": {
@@ -12937,6 +13700,388 @@
           }
         },
         "summary": "Get Admin Connectors",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/members": {
+      "post": {
+        "description": "Thêm người: Template version mới, audit `member.created`.",
+        "operationId": "create_member",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMemberCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberWriteReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Create Member",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/members/{member_id}": {
+      "delete": {
+        "description": "Gỡ người khỏi org (principal `disabled`): audit `member.deleted`; chặn khi còn ràng buộc.",
+        "operationId": "delete_member",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "member_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Member Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_template_version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Expected Template Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberWriteReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Delete Member",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "description": "Sửa người (tên, role, tuyến báo cáo, khả dụng) hoặc agent (agent cha, người giám sát): audit `member.updated`.",
+        "operationId": "update_member",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "member_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Member Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMemberCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberWriteReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Update Member",
         "tags": [
           "admin"
         ]
@@ -13936,6 +15081,373 @@
           }
         },
         "summary": "List Admin Runs",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/template-config": {
+      "get": {
+        "description": "Nội dung Template hiện hành (agents, skills, corpora, ...) + lựa chọn cho dropdown; cần `role.manage`.\n`version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới).",
+        "operationId": "get_template_config",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateConfigView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Template Config",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "description": "Thay các mục gửi lên: validate, ghi Template version mới, audit `template_config.saved`.",
+        "operationId": "save_template_config",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTemplateConfigCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateConfigReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Save Template Config",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/template-config/agents/{agent_id}": {
+      "delete": {
+        "description": "Xóa hẳn agent đã tắt và không còn tham chiếu: Template version mới, audit `agent.deleted`.",
+        "operationId": "delete_template_agent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_template_version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Expected Template Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteAgentReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Delete Template Agent",
         "tags": [
           "admin"
         ]
@@ -16149,9 +17661,104 @@
         ]
       }
     },
+    "/api/v1/auth/google/calendar-return": {
+      "get": {
+        "description": "Công khai (MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập): về `next`\n(đường dẫn tương đối của web; khác → `/`) kèm `calendar=connected` (đã kết nối), `skipped` (hủy/từ chối ở Google —\nvẫn vào cAI) hoặc `error` (+ `reason`, ví dụ `account_mismatch` khi chọn tài khoản Google khác tài khoản đăng\nnhập) và `connector`. Không đọc/ghi dữ liệu.",
+        "operationId": "finish_calendar_chain",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "next",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next"
+            }
+          },
+          {
+            "in": "query",
+            "name": "oauth",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Oauth"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            }
+          },
+          {
+            "in": "query",
+            "name": "connector",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 63,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Connector"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Chuyển trình duyệt (Location)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish Calendar Chain",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/google/callback": {
       "get": {
-        "description": "Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên\ncookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →\n`google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.",
+        "description": "Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên\ncookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →\n`google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.\n\nSửa 06/10/2026: đăng nhập thành công mà org đã bật tài khoản Google cá nhân và người này chưa kết nối (hoặc cần\nkết nối lại) → chuyển tới màn đồng ý Calendar của Google với cùng tài khoản (`login_hint`), quay về qua\n`/google/calendar-return`; không đủ điều kiện hoặc lỗi → về `next` như trước.",
         "operationId": "finish_google_signin",
         "parameters": [
           {
@@ -18785,6 +20392,129 @@
         ]
       }
     },
+    "/api/v1/conversations/{conversation_id}/typing": {
+      "post": {
+        "description": "Spec 060: chỉ báo \"đang nhập\" tới thành viên khác của hội thoại. Dữ liệu tạm (không lưu, không replay). Header\n`Idempotency-Key` theo quy ước mọi mutation nhưng không dùng để dedupe: gọi lại chỉ làm mới chỉ báo.",
+        "operationId": "set_typing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetTypingCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Set Typing",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
     "/api/v1/corpora": {
       "get": {
         "description": "Corpus của Template hiện hành kèm trạng thái nạp (Drive: `pending`/`ready`, snapshot, lỗi gần nhất).",
@@ -19955,7 +21685,7 @@
     },
     "/api/v1/messages/{message_id}/share": {
       "post": {
-        "description": "Requester chia sẻ câu trả lời đang \"xem riêng\" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia\nsẻ. Người không phải requester → 403 `message_not_requester`.",
+        "description": "Requester chia sẻ câu trả lời đang \"xem riêng\" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia\nsẻ. Người không phải requester → 403 `message_not_requester`. Có thành viên không đọc được nguồn: cần\n`acknowledge_disclosure = true` (thiếu → 409); họ đọc được chữ của câu trả lời, không kèm nguồn (issue #109, có audit).",
         "operationId": "share_message",
         "parameters": [
           {
@@ -19995,6 +21725,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ShareMessageCommand"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -24602,6 +26349,208 @@
           }
         },
         "summary": "Create Template Change",
+        "tags": [
+          "template-changes"
+        ]
+      }
+    },
+    "/api/v1/template-changes/{proposal_id}/dismissal": {
+      "delete": {
+        "description": "Bỏ ẩn yêu cầu đã ẩn.",
+        "operationId": "restore_template_change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Restore Template Change",
+        "tags": [
+          "template-changes"
+        ]
+      },
+      "put": {
+        "description": "Người gửi ẩn yêu cầu đã xử lý khỏi danh sách của mình (không xóa; admin vẫn thấy). 409 khi còn đang mở.",
+        "operationId": "dismiss_template_change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Dismiss Template Change",
         "tags": [
           "template-changes"
         ]

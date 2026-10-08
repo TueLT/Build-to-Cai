@@ -18,7 +18,24 @@ export interface CaiMascotProps {
   onAnimEnd?: () => void;
 }
 
-/** cAI mascot pixel-art, vẽ trực tiếp bằng canvas — xem apps/web/src/lib/caiMascotSprite.ts. */
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+
+/** Người dùng bật "giảm chuyển động" ở hệ điều hành: mascot đứng yên (chỉ để trang trí). */
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = React.useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION_QUERY).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia(REDUCED_MOTION_QUERY);
+    const update = () => setReduced(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  return reduced;
+}
+
+/** cAI mascot pixel-art, vẽ trực tiếp bằng canvas — xem apps/web/src/lib/caiMascotSprite.ts. Giảm chuyển động: vẽ một
+ * frame đứng yên, không chạy animation. */
 export const CaiMascot: React.FC<CaiMascotProps> = ({
   color = 'red',
   anim = 'idle',
@@ -30,11 +47,17 @@ export const CaiMascot: React.FC<CaiMascotProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const onAnimEndRef = useRef(onAnimEnd);
   onAnimEndRef.current = onAnimEnd;
+  const reducedMotion = usePrefersReducedMotion();
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
+    if (reducedMotion) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawCaiMascotFrame(ctx, color, 'idle', 0, 0, 0, scale, flip);
+      return;
+    }
 
     let frameIndex = 0;
     let elapsed = 0;
@@ -63,7 +86,7 @@ export const CaiMascot: React.FC<CaiMascotProps> = ({
       stopped = true;
       cancelAnimationFrame(raf);
     };
-  }, [color, anim, scale, flip]);
+  }, [color, anim, scale, flip, reducedMotion]);
 
   return (
     <canvas

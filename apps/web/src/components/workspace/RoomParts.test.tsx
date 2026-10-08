@@ -41,7 +41,7 @@ type Props = React.ComponentProps<typeof ConversationView>;
 
 function roomView(overrides: Partial<Props>, viewer = MANAGER) {
   const props: Props = {
-    conversation: roomConversation(ROOM, 'conv-room'), targetAgentId: AGENT, onChangeTargetAgent: vi.fn(),
+    conversation: roomConversation(ROOM, 'conv-room'), targetAgentId: AGENT,
     history: [], outbox: [], requests: [], runs: {}, sending: false, replyPending: false, error: null, polling: false,
     pollExhausted: false, onResumePolling: vi.fn(), onSendMessage: vi.fn(), onOpenApproval: vi.fn(), onReply: vi.fn(),
     currentPersona: DEV_PERSONAS[viewer], room: ROOM, onShareMessage: vi.fn(async () => {}), ...overrides,
@@ -104,6 +104,14 @@ describe('RoomParts — sidebar và đầu phòng', () => {
     expect(onOpen).toHaveBeenCalled();
     expect(screen.getByTestId('room-running')).toHaveAccessibleName('Việc đang chạy · 1');
   });
+
+  it('phòng chưa tải xong (chưa có `room`): header phòng đang tải, không rơi về header hội thoại riêng', () => {
+    roomView({ room: undefined, history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } });
+    expect(screen.queryByTestId('direct-header')).toBeNull();
+    expect(screen.getByTestId('room-loading')).toHaveTextContent('Đang tải phòng…');
+    expect(screen.getByRole('combobox', { name: 'Nhắn phòng — gõ @ để giao việc cho agent' }))
+      .toHaveAttribute('placeholder', 'Nhập tin nhắn của bạn');
+  });
 });
 
 describe('RoomParts — xem riêng trước (Q10.4)', () => {
@@ -111,7 +119,14 @@ describe('RoomParts — xem riêng trước (Q10.4)', () => {
     const onShare = vi.fn(async () => {});
     const own = message({ message_id: 'msg:run-1:final', visibility: 'private' });
     const { unmount } = render(<PrivateAnswerNote message={own} onShare={onShare} />);
+    // Chia sẻ cho người không đọc được nguồn là tiết lộ nội dung: hỏi xác nhận, hủy thì không gọi API.
     fireEvent.click(screen.getByRole('button', { name: 'Chia sẻ với nhóm' }));
+    expect(screen.getByTestId('private-answer')).toHaveTextContent('không đọc được nguồn của câu trả lời này');
+    expect(onShare).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+    expect(screen.getByRole('button', { name: 'Chia sẻ với nhóm' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Chia sẻ với nhóm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vẫn chia sẻ' }));
     await waitFor(() => expect(onShare).toHaveBeenCalledWith('msg:run-1:final'));
     fireEvent.click(screen.getByRole('button', { name: 'Giữ riêng' }));
     expect(screen.getByTestId('private-answer')).toHaveTextContent('Đã giữ riêng');
@@ -126,6 +141,16 @@ describe('RoomParts — xem riêng trước (Q10.4)', () => {
     // Không có thanh trên cùng (test): tên phòng đứng đầu khung chat.
     expect(screen.getByRole('heading', { name: 'Phòng vận hành kho' })).toBeInTheDocument();
     expect(screen.getByTestId('private-answer')).toBeInTheDocument();
+  });
+
+  it('sau khi chia sẻ: người thiếu quyền nguồn đọc được chữ, nguồn bị ẩn kèm dòng nói rõ ai chia sẻ', () => {
+    const shared = message({ message_id: 'msg:run-1:final', kind: 'result', text: 'FIXTURE đã chia sẻ', source_refs: [],
+      shared_by: MANAGER, sources_withheld: true });
+    roomView({ history: [USER_MESSAGE, shared], requests: [REQUEST] }, REVIEWER);
+    expect(screen.getByText('FIXTURE đã chia sẻ')).toBeInTheDocument();
+    expect(screen.getByTestId('shared-sources-withheld')).toHaveTextContent('đã chia sẻ câu trả lời này cho cả phòng');
+    expect(screen.queryByTestId('withheld-answer')).toBeNull();
+    expect(screen.queryByTestId('private-answer')).toBeNull();
   });
 
   it('người khác: dòng gọn, không chữ gốc, không nút', () => {

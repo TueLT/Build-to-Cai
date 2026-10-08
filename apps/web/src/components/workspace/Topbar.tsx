@@ -13,8 +13,6 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Bell,
-  CheckCircle2,
-  Clock,
   ArrowRight,
   X,
 } from 'lucide';
@@ -29,15 +27,16 @@ export function notificationKindKey(kind: string): string {
   return `notifications.kinds.${KNOWN_KINDS.includes(kind) ? kind.replace('.', '_') : 'other'}`;
 }
 
+/** Màu chữ của nhãn kind (không dùng badge nền); kind khác dùng màu chữ phụ. */
 const KIND_TONE: Record<string, string> = {
-  'request.failed': 'red',
-  'task.cancelled': 'red',
-  'approval.requested': 'amber',
-  'access.requested': 'amber',
-  'task.assigned': 'blue',
-  'routine.alert': 'green',
-  'room.question': 'amber',
-  'room.mention': 'blue',
+  'request.failed': 'text-[var(--red)]',
+  'task.cancelled': 'text-[var(--red)]',
+  'approval.requested': 'text-[var(--amber)]',
+  'access.requested': 'text-[var(--amber)]',
+  'task.assigned': 'text-[var(--blue)]',
+  'routine.alert': 'text-[var(--green)]',
+  'room.question': 'text-[var(--amber)]',
+  'room.mention': 'text-[var(--blue)]',
 };
 
 interface TopbarProps {
@@ -57,8 +56,9 @@ interface TopbarProps {
   notificationsLoading: boolean;
   notificationsError: ApiError | null;
   onReloadNotifications: () => void;
-  onMarkNotificationRead: (notificationId: string) => void;
   onOpenNotificationTarget: (notification: NotificationView) => void;
+  /** Đánh dấu đã đọc mọi thông báo chưa đọc; không truyền thì ẩn nút. */
+  onMarkAllNotificationsRead?: () => void;
   onViewAllTasks?: () => void;
   /** Tiêu đề thay cho tên trang (phòng đang mở: "# <tên phòng>"). */
   title?: string;
@@ -81,8 +81,8 @@ export const Topbar: React.FC<TopbarProps> = ({
   notificationsLoading,
   notificationsError,
   onReloadNotifications,
-  onMarkNotificationRead,
   onOpenNotificationTarget,
+  onMarkAllNotificationsRead,
   onViewAllTasks,
   title,
   slotRef,
@@ -155,7 +155,6 @@ export const Topbar: React.FC<TopbarProps> = ({
 
   // Đếm theo thông báo chưa đọc thật (read_at == null), không suy từ dữ liệu mô phỏng.
   const unreadCount = notifications.filter((item) => !item.read_at).length;
-  const pendingApprovalCount = notifications.filter((item) => item.kind === 'approval.requested' && !item.read_at).length;
 
   return (
     <header className="topbar">
@@ -217,19 +216,9 @@ export const Topbar: React.FC<TopbarProps> = ({
             >
               {/* Header */}
               <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border)] bg-[var(--card)]">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="whitespace-nowrap font-semibold text-sm text-[var(--foreground)]">
-                    {t('common.notifications', 'Thông báo')}
-                  </span>
-                  {unreadCount > 0 && (
-                    <span className="whitespace-nowrap text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] dark:bg-[var(--amber)]/20 border border-[var(--amber)]/30">
-                      {unreadCount} {t('notifications.unread')}
-                    </span>
-                  )}
-                  {pendingApprovalCount > 0 && (
-                    <span className="badge amber whitespace-nowrap text-[10px]">{t('notifications.pendingApprovals', { count: pendingApprovalCount })}</span>
-                  )}
-                </div>
+                <span className="whitespace-nowrap font-semibold text-sm text-[var(--foreground)]">
+                  {t('common.notifications', 'Thông báo')}
+                </span>
                 <button
                   type="button"
                   onClick={() => setIsNotificationsOpen(false)}
@@ -266,39 +255,18 @@ export const Topbar: React.FC<TopbarProps> = ({
                         onOpenNotificationTarget(item);
                         setIsNotificationsOpen(false);
                       }}
-                      className="p-3 hover:bg-[var(--secondary)]/60 cursor-pointer transition-colors flex items-start gap-3 text-left group"
+                      className="relative cursor-pointer py-2.5 pl-6 pr-4 text-left transition-colors hover:bg-[var(--secondary)]/60 group"
                     >
-                      <div className="mt-0.5 flex-none">
-                        <span
-                          className={`flex items-center justify-center w-7 h-7 rounded-lg ${
-                            item.read_at
-                              ? 'bg-[var(--green-soft)] dark:bg-[var(--green)]/20 text-[var(--green)]'
-                              : 'bg-[var(--amber-soft)] dark:bg-[var(--amber)]/20 text-[var(--amber)]'
-                          }`}
-                        >
-                          <MorphIcon icon={item.read_at ? CheckCircle2 : Clock} size={14} />
-                        </span>
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <div className="mb-0.5 text-xs font-semibold text-[var(--foreground)] group-hover:text-[var(--blue)] truncate">
-                          {humanize(item.summary)}
-                        </div>
-                        <p className="mb-1 flex items-center text-[11px] text-[var(--muted-foreground)]">
-                          <span className={`badge ${KIND_TONE[item.kind] ?? ''} text-[10px]`}>{t(notificationKindKey(item.kind))}</span>
-                        </p>
-                        {!item.read_at && (
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              onMarkNotificationRead(item.notification_id);
-                            }}
-                            className="text-[10px] font-medium text-[var(--blue)] hover:underline"
-                          >
-                            {t('notifications.markRead')}
-                          </button>
-                        )}
+                      {/* Chấm xanh = chưa đọc; đã đọc thì chữ nhạt đi, không cần icon trạng thái. */}
+                      {!item.read_at && <span aria-hidden className="absolute left-2.5 top-[15px] h-1.5 w-1.5 rounded-full bg-[var(--blue)]" />}
+                      <p className={`line-clamp-2 break-words text-xs leading-snug group-hover:text-[var(--blue)] ${
+                        item.read_at ? 'text-[var(--muted-foreground)]' : 'font-medium text-[var(--foreground)]'
+                      }`}>
+                        {humanize(item.summary)}
+                      </p>
+                      {/* Bấm thông báo là đánh dấu đã đọc (App.handleOpenNotificationTarget), không cần nút riêng. */}
+                      <div className={`mt-1 text-xs ${KIND_TONE[item.kind] ?? 'text-[var(--muted-foreground)]'}`}>
+                        {t(notificationKindKey(item.kind))}
                       </div>
                     </div>
                   ))}
@@ -308,27 +276,38 @@ export const Topbar: React.FC<TopbarProps> = ({
                     <p className="font-medium text-[var(--foreground)]">
                       {t('notifications.empty')}
                     </p>
-                    <p className="text-[11px] mt-1 text-[var(--muted-foreground)]">
+                    <p className="text-xs mt-1 text-[var(--muted-foreground)]">
                       {t('notifications.emptyHint')}
                     </p>
                   </div>
                 )}
               </div>
 
-              {/* Footer */}
-              {onViewAllTasks && (
-                <div className="p-2 border-t border-[var(--border)] bg-[var(--card)] flex items-center justify-between">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onViewAllTasks();
-                      setIsNotificationsOpen(false);
-                    }}
-                    className="w-full py-1.5 px-3 text-xs font-medium text-[var(--blue)] hover:bg-[var(--blue-soft)]/40 dark:hover:bg-[var(--blue)]/10 rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <span>{t('notifications.viewAllTasks')}</span>
-                    <MorphIcon icon={ArrowRight} size={12} />
-                  </button>
+              {/* Footer: Đọc tất cả (trái) · Xem tất cả công việc (phải) */}
+              {(onViewAllTasks || (onMarkAllNotificationsRead && unreadCount > 0)) && (
+                <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--card)] p-2">
+                  {onMarkAllNotificationsRead && unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={onMarkAllNotificationsRead}
+                      className="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+                    >
+                      {t('notifications.markAllRead')}
+                    </button>
+                  )}
+                  {onViewAllTasks && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onViewAllTasks();
+                        setIsNotificationsOpen(false);
+                      }}
+                      className="ml-auto flex cursor-pointer items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-[var(--blue)] transition-colors hover:bg-[var(--blue-soft)]/40 dark:hover:bg-[var(--blue)]/10"
+                    >
+                      <span>{t('notifications.viewAllTasks')}</span>
+                      <MorphIcon icon={ArrowRight} size={12} />
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -354,7 +333,7 @@ export const Topbar: React.FC<TopbarProps> = ({
           title={t('common.switchLanguage')}
           aria-label={t('common.language', 'Language')}
         >
-          <span className="text-[11px] font-bold tracking-wider uppercase">
+          <span className="text-xs font-bold tracking-wider uppercase">
             {isVi ? 'VI' : 'EN'}
           </span>
         </button>

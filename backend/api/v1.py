@@ -59,9 +59,11 @@ from api.schemas.commands import (
     DecisionCommand,
     PauseRequestCommand,
     PostMessageCommand,
+    SetTypingCommand,
     ResumeRequestCommand,
     RunGuidanceCommand,
     RunReplyCommand,
+    ShareMessageCommand,
     SubmitTaskResultCommand,
 )
 from api.schemas.common import Cursor, ErrorBody, OpaqueId, Revision, Sequence
@@ -235,6 +237,21 @@ def post_message(
         status="queued" if accepted.request_ids else "posted",
         correlation_id=accepted.correlation_id,
     )
+
+
+@router.post(
+    "/conversations/{conversation_id}/typing",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=_MUTATION_ERRORS,
+    tags=["conversations"],
+)
+def set_typing(
+    conversation_id: OpaqueId, body: SetTypingCommand, idempotency_key: IdempotencyKey, caller: Caller, services: Services
+) -> Response:
+    """Spec 060: chỉ báo "đang nhập" tới thành viên khác của hội thoại. Dữ liệu tạm (không lưu, không replay). Header
+    `Idempotency-Key` theo quy ước mọi mutation nhưng không dùng để dedupe: gọi lại chỉ làm mới chỉ báo."""
+    services.set_typing(caller, conversation_id=conversation_id, typing=body.typing)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(
@@ -802,11 +819,14 @@ def open_room(room_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller
 
 @router.post("/messages/{message_id}/share", response_model=MessageShareReceipt, responses=_MUTATION_ERRORS,
              tags=["rooms"])
-def share_message(message_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller,
-                  services: Services) -> MessageShareReceipt:
+def share_message(message_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller, services: Services,
+                  body: ShareMessageCommand | None = None) -> MessageShareReceipt:
     """Requester chia sẻ câu trả lời đang "xem riêng" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia
-    sẻ. Người không phải requester → 403 `message_not_requester`."""
-    return MessageShareReceipt.model_validate(RoomServices(services).share(caller, message_id))
+    sẻ. Người không phải requester → 403 `message_not_requester`. Có thành viên không đọc được nguồn: cần
+    `acknowledge_disclosure = true` (thiếu → 409); họ đọc được chữ của câu trả lời, không kèm nguồn (issue #109, có audit)."""
+    acknowledged = bool(body and body.acknowledge_disclosure)
+    return MessageShareReceipt.model_validate(
+        RoomServices(services).share(caller, message_id, acknowledge_disclosure=acknowledged))
 
 
 # --- Approvals / effect ---

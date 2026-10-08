@@ -32,13 +32,13 @@ Không có code riêng của kịch bản trong core: connector `mcp` + `result:
 
 | Agent | Tool | Corpus | Skill |
 | --- | --- | --- | --- |
-| A01 QUAN_LY_DOI_XE | `code_sandbox` (không có export), `workspace_files`, `retrieve_evidence`; tool Drive (xem mục Google Drive) | `gsm-quy-dinh-chung`, `gsm-ke-hoach`* | `phan-tich-nguyen-nhan`, `lap-lich-bao-duong`, `sandbox-data-analysis`*, `workspace-files`* |
-| A02 TINH_TRANG_XE | `describe_/export_tinh_trang_xe`, `code_sandbox`, `workspace_files`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-doi-xe`*, `gsm-ky-thuat`* | `chi-so-tinh-trang-xe`, `sandbox-data-analysis`*, `workspace-files`* |
-| A03 HA_TANG_SAC | `describe_/export_ha_tang_sac`, `code_sandbox`, `workspace_files`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-tram-sac`* | `chi-so-ha-tang-sac`, `sandbox-data-analysis`*, `workspace-files`* |
-| A04 NHU_CAU_KHU_VUC | `describe_/export_nhu_cau_khu_vuc`, `code_sandbox`, `workspace_files`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-dieu-phoi`* | `chi-so-nhu-cau`, `sandbox-data-analysis`*, `workspace-files`* |
-| A05 NOTI_BOT | `describe_kpi`, `export_kpi`, `code_sandbox`, `workspace_files`; tool Drive (chỉ đọc) | `gsm-canh-bao` | `danh-gia-canh-bao`, `sandbox-data-analysis`*, `workspace-files`* |
+| A01 QUAN_LY_DOI_XE | `code_sandbox` (không có export), `workspace_files`, `retrieve_evidence`; tool Drive (xem mục Google Drive) | `gsm-quy-dinh-chung`, `gsm-ke-hoach`* | `phan-tich-nguyen-nhan`, `lap-lich-bao-duong`, `sandbox-data-analysis`†, `workspace-files`† |
+| A02 TINH_TRANG_XE | `describe_/export_tinh_trang_xe`, tool chỉ số `chi_so_san_sang_xe`, `xe_chua_san_sang`, `code_sandbox`, `workspace_files`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-doi-xe`*, `gsm-ky-thuat`* | `chi-so-tinh-trang-xe`, `sandbox-data-analysis`†, `workspace-files`† |
+| A03 HA_TANG_SAC | `describe_/export_ha_tang_sac`, tool chỉ số `chi_so_tram_sac`, `code_sandbox`, `workspace_files`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-tram-sac`* | `chi-so-ha-tang-sac`, `sandbox-data-analysis`†, `workspace-files`† |
+| A04 NHU_CAU_KHU_VUC | `describe_/export_nhu_cau_khu_vuc`, tool chỉ số `chi_so_dap_ung_nhu_cau`, `code_sandbox`, `workspace_files`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-dieu-phoi`* | `chi-so-nhu-cau`, `sandbox-data-analysis`†, `workspace-files`† |
+| A05 NOTI_BOT | `describe_kpi`, `export_kpi`, `code_sandbox`, `workspace_files`; tool Drive (chỉ đọc) | `gsm-canh-bao` | `danh-gia-canh-bao`, `sandbox-data-analysis`†, `workspace-files`† |
 
-(*) skill nền tảng chung về cách dùng sandbox/workspace (copy của `templates/_sample_sandbox/skills/`), không phải nghiệp vụ GSM.
+(\*) corpus dạng mục lục. (†) skill nền tảng chung về cách dùng sandbox/workspace (copy của `templates/_sample_sandbox/skills/`), không phải nghiệp vụ GSM.
 
 Spec 032/034: corpus là các Google Docs quy định của một thư mục phòng ban trên Drive (nguồn `workspace_drive`,
 `file_types: [document]`, nạp thành snapshot); từ điển dữ liệu theo miền trả kèm `describe_<miền>` của fleet-db
@@ -58,6 +58,10 @@ retrieval eval để sau (ADR 010 §5).
 
 - `export_*` bind với `result: file`: CSV đầy đủ thành file của run, model chỉ thấy tóm tắt (file_id, tên, cột, số
   dòng) + `meta` (`sim_now`, `data_as_of`, `rows`, `truncated`, khung thời gian đã lọc, `quality_flag`).
+- Tool chỉ số (Spec 028, bổ sung 07/10/2026, Draft chờ Project Lead duyệt): một lời gọi trả JSON nhỏ vào context cho
+  chỉ số hay hỏi (tỷ lệ sẵn sàng + phân rã + so sánh mốc, xe chưa sẵn sàng kèm lệnh/phụ tùng/giao nhận, trạm sạc tại
+  mốc và trong khung, cung–cầu theo ca), định nghĩa trùng skill; agent gọi tool chỉ số trước, câu hỏi tool không trả lời
+  được thì export + sandbox như trên. Tool tính từ dữ liệu, không chứa kết quả mong đợi của kịch bản.
 - Cô lập theo agent do PostgreSQL bảo đảm: tool của miền nào kết nối bằng role miền đó (A02 không đọc được view của
   A03/A04, không role tool nào đọc `raw`).
 - Skill = định nghĩa chỉ số (thứ tự ưu tiên trạng thái, tỷ lệ sẵn sàng, phân rã nguyên nhân tổng 100%, tỷ lệ đáp ứng,
@@ -220,6 +224,8 @@ header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú) rồi `sheet
   model, role D07, prompt/skill không cài kịch bản.
 - `backend/tests/integration/test_fleet_db.py` (PostgreSQL, slice 21–29/09/2026): smoke 002, digest tất định, lệch schema,
   đồng hồ frozen/accelerated/real + trần dữ liệu, cô lập bằng role, describe/filters/trần dòng-byte.
+- `backend/tests/integration/test_fleet_db_metrics.py` (PostgreSQL, cùng slice): tool chỉ số khớp phép tính độc lập
+  trên export cùng view/mốc và bảng tính sẵn (`kpi_snapshot`, `summary_*`); role miền khác bị PostgreSQL từ chối.
 - `backend/tests/integration/test_green_sm_flow.py` (PostgreSQL + runner + fleet-db + client OpenAI giả): câu hỏi tỷ lệ
   sẵn sàng thấp tại mốc đóng băng A01 → A02/A03 → export → sandbox → báo cáo có công thức và cite; routine A05 → export →
   sandbox → effect → duyệt → task.

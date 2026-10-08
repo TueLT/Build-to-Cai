@@ -37,7 +37,8 @@ FLEET_TEMPLATE = REPO / "templates" / "green_sm_fleet"
 FLEET_ENTRY = {"auth_ref": f"env:{FLEET_TOKEN_ENV}", "risk_tier": "R", "timeout_seconds": 60, "max_output_chars": 20000,
                # Spec 052: như danh mục local — tái dùng kết quả đọc trong một request khi server khai data_version.
                "reuse_tools": [f"{kind}_{domain}" for kind in ("describe", "export")
-                               for domain in ("tinh_trang_xe", "ha_tang_sac", "nhu_cau_khu_vuc", "kpi")],
+                               for domain in ("tinh_trang_xe", "ha_tang_sac", "nhu_cau_khu_vuc", "kpi")]
+               + ["chi_so_san_sang_xe", "xe_chua_san_sang", "chi_so_tram_sac", "chi_so_dap_ung_nhu_cau"],
                # R-03: export hẹp hơn dùng lại file đã export trong request.
                "reuse_cover_args": {"columns": "columns", "filters": "filters", "limit": "limit"}}
 CONNECTOR_ID = "fleet-db"

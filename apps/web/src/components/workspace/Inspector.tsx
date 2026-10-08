@@ -14,6 +14,8 @@ import { HumanResult, HumanTaskActions } from './HumanTaskActions';
 import { Disclosure } from '../common/Disclosure';
 import { AssigneeKindBadge } from './TasksView';
 import { RegistryAgentProfile } from './RegistryAgentProfile';
+import { MemberFormDialog, useMemberAdmin } from './MemberAdminParts';
+import { useDirectory } from '../../api/useDirectory';
 
 interface InspectorProps {
   devUser: string;
@@ -60,7 +62,7 @@ function TaskInspector({ task, devUser, loading, error, onReload, onChanged, onO
   onOpenConversation: (id: string) => void; onClose: () => void; onSelectMember: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const personLabel = 'mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]';
+  const personLabel = 'mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]';
   // Bố cục: header (mở hội thoại gốc, đóng) · tiêu đề + trạng thái · kết quả đã ghi · người giao/nhận (nhãn trên,
   // tên dưới để tên dài đọc trọn trong 320px) · nội dung bàn giao · chi tiết kỹ thuật thu gọn (mã task, version) ·
   // form gửi kết quả · thanh "Hủy việc…" dính đáy (HumanTaskActions trả fragment để thanh đó là con của khối dưới).
@@ -146,7 +148,7 @@ function CopyButton({ value }: { value: string }) {
     }).catch(() => {});
   };
   return (
-    <button type="button" onClick={copy} className="flex-none text-[11px] font-medium text-[var(--blue)] hover:underline">
+    <button type="button" onClick={copy} className="flex-none text-xs font-medium text-[var(--blue)] hover:underline">
       {copied ? t('inspector.copied') : t('inspector.copy')}
     </button>
   );
@@ -167,6 +169,10 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
   const view = member.data?.member_id === memberId ? member.data : null;
   const memberTasks = allTasks.filter((task) => task.assignee_ref === memberId);
   const display = refDisplay(memberId);
+  // Spec 061: admin (có role.manage) sửa người/agent ngay trong hồ sơ; lưu thành Template version mới như màn Thành viên.
+  const admin = useMemberAdmin(devUser);
+  const directory = useDirectory();
+  const [editing, setEditing] = useState(false);
 
   const refButton = (ref: string | null | undefined) => ref
     ? <button type="button" className="max-w-full hover:underline" onClick={() => onSelectMember(ref)}><RefName refId={ref} /></button>
@@ -182,6 +188,9 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
           <h2 className="text-base font-semibold leading-tight truncate">{view?.display_name ?? display.label}</h2>
           <p className="text-xs text-[var(--muted-foreground)] truncate">{view?.position ?? memberId}</p>
         </div>
+        {admin.canManage && view ? (
+          <button type="button" className="btn flex-none" onClick={() => setEditing(true)}>{t('members.admin.edit')}</button>
+        ) : null}
       </div>
 
       <div className="tabs mb-4" role="tablist">
@@ -240,7 +249,7 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
                       <dt>{t('inspector.delegates')}</dt>
                       <dd className="space-y-1">{view.agent.delegate_ids.length ? view.agent.delegate_ids.map((id) => <div key={id}>{refButton(id)}</div>) : t('common.none')}</dd>
                       <dt>{t('inspector.instructions')}</dt>
-                      <dd><pre className="whitespace-pre-wrap break-words text-[11px] leading-5">{view.agent.instructions}</pre></dd>
+                      <dd><pre className="whitespace-pre-wrap break-words text-xs leading-5">{view.agent.instructions}</pre></dd>
                     </dl>
                   ) : (
                     <p className="text-[var(--muted-foreground)]">{t('inspector.noConfig')}</p>
@@ -283,6 +292,10 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
       <TabPanel active={tab === 'routines'}>
         <RoutinePanel devUser={devUser} onOpenConversation={onOpenConversation} />
       </TabPanel>
+      {editing && view ? (
+        <MemberFormDialog devUser={devUser} admin={admin} members={directory.members} member={view}
+          onClose={() => setEditing(false)} onSaved={() => { setEditing(false); admin.reload(); directory.reload(); member.reload(); }} />
+      ) : null}
     </aside>
   );
 }

@@ -46,6 +46,11 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/auth/google/callback"): "Google chuyển trình duyệt về; danh tính chỉ có sau khi xác minh ID token.",
     ("POST", "/api/v1/auth/logout"): ("Chỉ thu hồi phiên của cookie chính request gửi; có phiên hợp lệ → authorize "
                                       "identity.link trên chính mình (owner rule S2, có audit); không có → chỉ xóa cookie."),
+    # Spec 057 (sửa 06/10/2026): MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập.
+    # Bước bắt đầu đã authorize identity.link trên chính người đăng nhập (trong callback); route này chỉ đổi tham số
+    # kết quả thành `calendar=…` và chuyển về đường dẫn tương đối của web.
+    ("GET", "/api/v1/auth/google/calendar-return"): ("Chỉ chuyển trình duyệt về `next` (đường dẫn tương đối) kèm "
+                                                     "calendar=connected|skipped|error; không đọc/ghi dữ liệu."),
 }
 
 # Mã mong đợi khi gọi route công khai không tham số trong môi trường test (mặc định 200). Đăng nhập Google chưa cấu hình
@@ -53,6 +58,7 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
 PUBLIC_STATUS: dict[tuple[str, str], int] = {
     ("GET", "/api/v1/auth/google/start"): 404,
     ("GET", "/api/v1/auth/google/callback"): 404,
+    ("GET", "/api/v1/auth/google/calendar-return"): 302,
 }
 
 _CONFIGURATION = {
@@ -70,6 +76,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/conversations/{{conversation_id}}/messages", {"text": "Xin chào", "target_agent_id": "{agent_id}"}),
     ("GET", f"{V1}/conversations/{{conversation_id}}/messages"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/messages"),
+    # Spec 060: cùng điều kiện đọc hội thoại như GET messages (thành viên + conversation.read) nên người ngoài nhận 403.
+    ("POST", f"{V1}/conversations/{{conversation_id}}/typing"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/typing", {"typing": True}),
     ("GET", f"{V1}/conversations/{{conversation_id}}/requests"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/requests"),
     # Spec 037: trao đổi giữa agent — đọc như history hội thoại (thành viên + conversation.read); gửi tin luôn bị từ
@@ -233,12 +242,27 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/roles/{{role_id}}", {"title": "Role sửa", "expected_template_version": 1}),
     ("DELETE", f"{V1}/admin/roles/{{role_id}}"): Expectation(
         403, f"{V1}/admin/roles/{{role_id}}", params={"expected_template_version": 1}),
+    # --- Cấu hình Template + quản trị thành viên (Spec 061): đọc và ghi cần role.manage trên org; demo only ---
+    ("GET", f"{V1}/admin/template-config"): Expectation(403, f"{V1}/admin/template-config"),
+    ("PUT", f"{V1}/admin/template-config"): Expectation(
+        403, f"{V1}/admin/template-config", {"expected_template_version": 1, "name": "Template sửa"}),
+    ("DELETE", f"{V1}/admin/template-config/agents/{{agent_id}}"): Expectation(
+        403, f"{V1}/admin/template-config/agents/{{agent_id}}", params={"expected_template_version": 1}),
+    ("POST", f"{V1}/admin/members"): Expectation(
+        403, f"{V1}/admin/members",
+        {"member_id": "user-moi", "display_name": "Người mới", "expected_template_version": 1}),
+    ("PUT", f"{V1}/admin/members/{{member_id}}"): Expectation(
+        403, f"{V1}/admin/members/{{member_id}}", {"display_name": "Tên sửa", "expected_template_version": 1}),
+    ("DELETE", f"{V1}/admin/members/{{member_id}}"): Expectation(
+        403, f"{V1}/admin/members/{{member_id}}", params={"expected_template_version": 1}),
     # --- Yêu cầu sửa Template (Spec 058): gửi cần template.propose; danh sách cần admin.view hoặc template.propose ---
     ("GET", f"{V1}/template-changes"): Expectation(403, f"{V1}/template-changes"),
     ("POST", f"{V1}/template-changes"): Expectation(
         403, f"{V1}/template-changes",
         {"operation": "role.update", "target": "reviewer",
          "body": {"title": "Role sửa", "expected_template_version": 1}}),
+    ("PUT", f"{V1}/template-changes/{{proposal_id}}/dismissal"): Expectation(403, f"{V1}/template-changes/{{proposal_id}}/dismissal"),
+    ("DELETE", f"{V1}/template-changes/{{proposal_id}}/dismissal"): Expectation(403, f"{V1}/template-changes/{{proposal_id}}/dismissal"),
     # --- Trang Kết nối (Spec 016): cần connector.manage trên org của viewer; kiểm quyền trước khi tra danh mục ---
     ("GET", f"{V1}/connectors"): Expectation(403, f"{V1}/connectors"),
     ("GET", f"{V1}/connectors/{{connector_id}}/tools"): Expectation(403, f"{V1}/connectors/servicedesk/tools"),

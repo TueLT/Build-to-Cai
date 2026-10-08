@@ -121,7 +121,7 @@ export function RunSidePanel({ rootRun, runs, messageByRunId, threads = [], view
                 </span>
                 <div className="min-w-0">
                   <div className="truncate text-xs font-medium text-[var(--foreground)]" title={ref}>{ref}</div>
-                  <div className="truncate text-[10px] text-[var(--muted-foreground)]">{nameOf(run.agent_ref)}</div>
+                  <div className="truncate text-xs text-[var(--muted-foreground)]">{nameOf(run.agent_ref)}</div>
                 </div>
               </li>
             ))}
@@ -134,32 +134,31 @@ export function RunSidePanel({ rootRun, runs, messageByRunId, threads = [], view
       <Section title={t('conversation.sidePanel.context')} last>
         <div className="space-y-3">
           <div>
-            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{t('conversation.sidePanel.participants')}</div>
+            <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{t('conversation.sidePanel.participants')}</div>
             <div className="flex flex-wrap gap-1.5">
               {agents.map((agent) => (
-                <span key={agent} className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-1.5 py-0.5 text-[11px] text-[var(--foreground)]">
+                <span key={agent} className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-1.5 py-0.5 text-xs text-[var(--foreground)]">
                   <MorphIcon icon={Bot} size={11} className="text-[var(--muted-foreground)]" />{nameOf(agent)}
                 </span>
               ))}
             </div>
           </div>
           {sources.length ? (
-            <div>
-              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{t('conversation.sidePanel.sources')}</div>
+            <SourceList title={t('conversation.sidePanel.sources')} count={sources.length}>
               <ul className="space-y-1">
                 {sources.map((source) => (
-                  <li key={source.source_id} className="flex items-start gap-2 text-[11px]">
+                  <li key={source.source_id} className="flex items-start gap-2 text-xs">
                     <MorphIcon icon={Link} size={12} className="mt-0.5 flex-none text-[var(--muted-foreground)]" />
                     <div className="min-w-0">
                       <div className="break-all text-[var(--foreground)]">{source.source_id}</div>
-                      <div className="text-[10px] text-[var(--muted-foreground)]">
+                      <div className="text-xs text-[var(--muted-foreground)]">
                         {source.provider} · {source.source_version}{source.synthetic ? ` · ${t('conversation.sidePanel.synthetic')}` : ''}
                       </div>
                     </div>
                   </li>
                 ))}
               </ul>
-            </div>
+            </SourceList>
           ) : (
             <EmptyHint icon={Link} text={t('conversation.sidePanel.sourcesEmpty')} />
           )}
@@ -180,7 +179,7 @@ function Section({ title, meta, last, children }: { title: string; meta?: string
         className="flex w-full items-center gap-1.5 px-4 pb-2 pt-3.5 text-left text-sm font-semibold text-[var(--foreground)]"
       >
         {title}
-        {meta && <span className="text-[11px] font-normal text-[var(--muted-foreground)]">{meta}</span>}
+        {meta && <span className="text-xs font-normal text-[var(--muted-foreground)]">{meta}</span>}
         <MorphIcon icon={ChevronDown} size={14} className={`text-[var(--muted-foreground)] transition-transform ${open ? '' : '-rotate-90'}`} />
       </button>
       {/* grid-rows 0fr↔1fr để panel co giãn mượt theo mục đang mở; inert khi thu gọn. */}
@@ -193,13 +192,35 @@ function Section({ title, meta, last, children }: { title: string; meta?: string
   );
 }
 
+/** Danh sách nguồn tham chiếu thường dài: mặc định thu gọn, tiêu đề kèm số nguồn để bấm mở. */
+function SourceList({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="mb-1.5 flex w-full items-center gap-1.5 text-left text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+      >
+        {title}
+        <span className="font-normal normal-case">{count}</span>
+        <MorphIcon icon={ChevronDown} size={12} className={`transition-transform ${open ? '' : '-rotate-90'}`} />
+      </button>
+      <div className={`grid transition-[grid-template-rows] duration-200 ease-out ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`} inert={!open}>
+        <div className="min-h-0 overflow-hidden">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 function EmptyHint({ icon, text }: { icon: typeof FileText; text: string }) {
   return (
     <div>
       <span className="mb-2 flex h-10 w-14 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--muted-foreground)]">
         <MorphIcon icon={icon} size={18} />
       </span>
-      <p className="text-[11px] text-[var(--muted-foreground)]">{text}</p>
+      <p className="text-xs text-[var(--muted-foreground)]">{text}</p>
     </div>
   );
 }

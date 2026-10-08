@@ -11,7 +11,7 @@ from harness.runtime.answer_stream import FinalAnswerExtractor, answer_sink, cur
 from harness.runtime.openai_model import OpenAIModelPort
 from harness.runtime.scripted_model import ModelScript, ScriptedModelPort
 from harness.runtime.types import FinalOutcome, HumanRequestOutcome, ModelContext, Observation, Report
-from persistence.answer_stream import NOTIFY_PAYLOAD_LIMIT, PgAnswerSink, parse_delta, split_payloads
+from persistence.answer_stream import NOTIFY_PAYLOAD_LIMIT, PgAnswerSink, parse_delta, publish_typing, split_payloads
 from runtime_config import ConfigurationError, answer_streaming_enabled
 from test_model_port import CONTEXT, decision, registry  # noqa: F401  (fixture registry)
 
@@ -371,3 +371,23 @@ def test_sink_restart_drops_partial_text_and_continues_on_a_new_stream():
             for item in engine.notified] == [
         (True, 0, "phần tạm", False, None), (True, 1, "", True, False),
         (False, 0, "bản mới", False, None), (False, 1, "", True, True)]
+
+
+def test_typing_frame_is_validated_and_has_no_delta_fields():
+    base = {"frame": "conversation.typing", "org_id": "o", "conversation_id": "c", "user_id": "u", "typing": True}
+    assert parse_delta(json.dumps(base)) == base
+    assert parse_delta(json.dumps({**base, "typing": False}))["typing"] is False
+    for broken in ({**base, "typing": "yes"}, {**base, "user_id": ""}, {k: v for k, v in base.items() if k != "org_id"},
+                   {k: v for k, v in base.items() if k != "typing"}):
+        assert parse_delta(json.dumps(broken)) is None
+    frame = delta_frame(base)
+    assert frame is not None and frame.startswith("event: conversation.typing\n")
+    assert "id:" not in frame and "org_id" not in frame and '"user_id":"u"' in frame
+
+
+def test_publish_typing_notifies_on_the_shared_channel_and_swallows_failures():
+    engine = FakeEngine()
+    publish_typing(engine, org_id="o", conversation_id="c", user_id="u", typing=True)
+    assert engine.notified == [{"frame": "conversation.typing", "org_id": "o", "conversation_id": "c",
+                                "user_id": "u", "typing": True}]
+    publish_typing(FakeEngine(fail=True), org_id="o", conversation_id="c", user_id="u", typing=False)  # không raise

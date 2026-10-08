@@ -13,7 +13,7 @@ from integrations.google_signin import (
     SigninError, authorization_url, code_challenge, pkce_verifier, sha256_hex,
 )
 from runtime_config import ConfigurationError, google_signin_settings
-from task_services.auth import login_redirect, mask_email, safe_next, session_token_hash
+from task_services.auth import calendar_return, login_redirect, mask_email, safe_next, session_token_hash
 from tests.signin_support import CLIENT_ID, SIGNIN_ENV, FakeGoogle
 
 NONCE = "nonce-s057-unit"
@@ -132,6 +132,21 @@ def test_next_only_accepts_relative_web_paths():
                 "/" + "a" * 600, "/a\nb"):
         assert safe_next(bad) == "/"
     assert login_redirect("google_not_linked") == "/login?error=google_not_linked"
+
+
+def test_calendar_return_maps_link_result_onto_next():
+    """Sửa 06/10/2026: kết quả bước kết nối Calendar nối tiếp đăng nhập → `next` kèm `calendar=…`."""
+    personal = {"connector": "google-personal"}
+    assert calendar_return("/conversations", oauth="connected", reason=None, **personal) == \
+        "/conversations?calendar=connected&connector=google-personal"
+    assert calendar_return("/c?id=1#m", oauth="denied", reason=None, **personal) == \
+        "/c?id=1&calendar=skipped&connector=google-personal#m"
+    assert calendar_return("/", oauth="error", reason="account_mismatch", **personal) == \
+        "/?calendar=error&connector=google-personal&reason=account_mismatch"
+    # Không tin tham số lạ: next tuyệt đối → `/`, reason/connector sai dạng bị bỏ, oauth lạ → error.
+    assert calendar_return("https://evil.example.test", oauth="khac", reason="<x>", connector="../x") == \
+        "/?calendar=error"
+    assert calendar_return(None, oauth=None, reason=None, connector=None) == "/?calendar=error"
 
 
 def test_audit_keeps_only_masked_email_and_session_hash_needs_secret():

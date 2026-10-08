@@ -338,6 +338,13 @@ export function postMessage(
   });
 }
 
+/** Spec 060: báo đang (`true`) hoặc thôi (`false`) nhập tin; thành viên khác của hội thoại thấy chỉ báo qua stream. */
+export function setTyping(conversationId: string, typing: boolean, options: CallOptions): Promise<void> {
+  return request<void>(`/conversations/${encodeURIComponent(conversationId)}/typing`, {
+    ...options, method: 'POST', body: { typing },
+  });
+}
+
 export function listRequests(conversationId: string, options: CallOptions): Promise<RequestPage> {
   return listAllPages<RequestView>(`/conversations/${encodeURIComponent(conversationId)}/requests`, options);
 }
@@ -713,9 +720,11 @@ export type MessageShareReceipt = Schemas['MessageShareReceipt'];
 export const listRooms = (options: CallOptions) => request<Schemas['RoomPage']>('/rooms', options);
 export const openRoom = (roomId: string, options: CallOptions) =>
   request<RoomView>(`/rooms/${encodeURIComponent(roomId)}/open`, { ...options, method: 'POST' });
-/** Q10.4: requester chia sẻ câu trả lời đang "xem riêng" với cả phòng. */
+/** Q10.4: requester chia sẻ câu trả lời đang "xem riêng" với cả phòng. Chỉ gọi sau khi người dùng đã xác nhận: người
+ * không đọc được nguồn sẽ đọc được chữ của câu trả lời (issue #109). */
 export const shareMessage = (messageId: string, options: CallOptions) =>
-  request<MessageShareReceipt>(`/messages/${encodeURIComponent(messageId)}/share`, { ...options, method: 'POST' });
+  request<MessageShareReceipt>(`/messages/${encodeURIComponent(messageId)}/share`,
+    { ...options, method: 'POST', body: { acknowledge_disclosure: true } });
 
 // --- Tạo / tắt agent (Spec 014): options chỉ gồm thứ người dùng được gắn; 403 = không hiện nút tạo ---
 export type AgentCreationOptions = Schemas['AgentCreationOptions'];
@@ -835,6 +844,30 @@ export const deleteAdminRole = (roleId: string, expectedTemplateVersion: number,
     ...options, method: 'DELETE', query: { expected_template_version: expectedTemplateVersion },
   });
 
+// --- Cấu hình Template + quản trị thành viên (Spec 061): đọc và ghi cần role.manage, mỗi lưu = Template version mới ---
+
+export type TemplateConfigView = Schemas['TemplateConfigView'];
+export type SaveTemplateConfigCommand = Schemas['SaveTemplateConfigCommand'];
+export type TemplateConfigReceipt = Schemas['TemplateConfigReceipt'];
+export type CreateMemberCommand = Schemas['CreateMemberCommand'];
+export type UpdateMemberCommand = Schemas['UpdateMemberCommand'];
+export type MemberWriteReceipt = Schemas['MemberWriteReceipt'];
+
+/** Nội dung Template hiện hành (agents, skills, corpora, ...) + lựa chọn dropdown; 403 khi thiếu `role.manage`. */
+/** `version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới). */
+export const getTemplateConfig = ({ version, ...options }: CallOptions & { version?: number }) =>
+  request<TemplateConfigView>('/admin/template-config', { ...options, query: version ? { version } : undefined });
+export const saveTemplateConfig = (body: SaveTemplateConfigCommand, options: CallOptions) =>
+  request<TemplateConfigReceipt>('/admin/template-config', { ...options, method: 'PUT', body });
+export const createAdminMember = (body: CreateMemberCommand, options: CallOptions) =>
+  request<MemberWriteReceipt>('/admin/members', { ...options, method: 'POST', body });
+export const updateAdminMember = (memberId: string, body: UpdateMemberCommand, options: CallOptions) =>
+  request<MemberWriteReceipt>(`/admin/members/${encodeURIComponent(memberId)}`, { ...options, method: 'PUT', body });
+export const deleteAdminMember = (memberId: string, expectedTemplateVersion: number, options: CallOptions) =>
+  request<MemberWriteReceipt>(`/admin/members/${encodeURIComponent(memberId)}`, {
+    ...options, method: 'DELETE', query: { expected_template_version: expectedTemplateVersion },
+  });
+
 // --- Yêu cầu sửa Template (Spec 058): người không có quyền ghi gửi yêu cầu; admin duyệt qua route decision chung ---
 
 export type TemplateChangeView = Schemas['TemplateChangeView'];
@@ -846,6 +879,11 @@ export type TemplateChangeReceipt = Schemas['TemplateChangeReceipt'];
 
 export const listTemplateChanges = (options: CallOptions & { status?: TemplateChangeStatus }) =>
   request<TemplateChangeList>('/template-changes', { ...options, query: { status: options.status } });
+/** Người gửi ẩn/bỏ ẩn yêu cầu đã xử lý khỏi "Yêu cầu của tôi" (Spec 058 §12); không xóa, admin vẫn thấy. */
+export const dismissTemplateChange = (proposalId: string, options: CallOptions) =>
+  request<void>(`/template-changes/${encodeURIComponent(proposalId)}/dismissal`, { ...options, method: 'PUT' });
+export const restoreTemplateChange = (proposalId: string, options: CallOptions) =>
+  request<void>(`/template-changes/${encodeURIComponent(proposalId)}/dismissal`, { ...options, method: 'DELETE' });
 export const createTemplateChange = (body: CreateTemplateChangeCommand, options: CallOptions) =>
   request<TemplateChangeReceipt>('/template-changes', { ...options, method: 'POST', body });
 
@@ -875,6 +913,8 @@ export interface AuthMeView {
   org_id: string;
   display_name: string;
   auth_method: AuthMethod;
+  /** Email Google đã liên kết với người này (Spec 057 §2), null nếu chưa có. */
+  google_email: string | null;
 }
 
 /** URL bắt đầu đăng nhập Google (server 302 sang accounts.google.com); `next` chỉ là đường dẫn nội bộ của web. */
@@ -896,6 +936,7 @@ export async function getAuthMe(signal?: AbortSignal): Promise<AuthMeView> {
     org_id: raw.org_id ?? raw.org ?? '',
     display_name: raw.display_name || principal,
     auth_method: raw.auth_method === 'google' ? 'google' : 'dev',
+    google_email: raw.google_email ?? null,
   };
 }
 

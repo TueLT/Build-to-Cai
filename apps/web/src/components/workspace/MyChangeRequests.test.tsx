@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { MyChangeRequests, sentNotice } from './MyChangeRequests';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
@@ -45,16 +45,46 @@ describe('MyChangeRequests', () => {
     const item = (title: string) => within(within(section).getByText(title).closest('li') as HTMLElement);
     expect(item('Sửa cấu hình agent tcr_wait').getByText(/Đang chờ Quản trị org Green SM duyệt/)).toBeInTheDocument();
     expect(item('Sửa cấu hình agent tcr_wait').getByText('Chờ duyệt')).toBeInTheDocument();
+    // Yêu cầu đã áp chỉ một dòng; bấm tiêu đề mới mở chi tiết.
+    expect(item('Sửa cấu hình agent tcr_ok').queryByText(/Đã duyệt và áp dụng/)).not.toBeInTheDocument();
+    fireEvent.click(within(section).getByText('Sửa cấu hình agent tcr_ok'));
     expect(item('Sửa cấu hình agent tcr_ok').getByText(/Đã duyệt và áp dụng \(Template v7\)/)).toBeInTheDocument();
     expect(item('Sửa cấu hình agent tcr_no').getByText(/Bị user-fleet-admin từ chối/)).toBeInTheDocument();
     expect(item('Sửa cấu hình agent tcr_no').getByText(/Chưa đủ lý do/)).toBeInTheDocument();
+    // Kết quả nổi bật theo trạng thái (được duyệt / bị từ chối / lỗi / đang chờ), không chỉ một huy hiệu nhỏ.
+    const status = (title: string) => (within(section).getByText(title).closest('li') as HTMLElement).dataset.status;
+    expect([status('Sửa cấu hình agent tcr_wait'), status('Sửa cấu hình agent tcr_ok'),
+      status('Sửa cấu hình agent tcr_no'), status('Sửa cấu hình agent tcr_bad')]).toEqual(['pending', 'applied', 'rejected', 'failed']);
+    expect(within(section).getByText('Sửa cấu hình agent tcr_ok').closest('li')).toHaveClass('border-l-[var(--green)]');
+    expect(within(section).getByText('Sửa cấu hình agent tcr_no').closest('li')).toHaveClass('border-l-[var(--red)]');
     expect(item('Sửa cấu hình agent tcr_bad').getByText(/áp thất bại: Template đã thay đổi/)).toBeInTheDocument();
   });
 
-  it('không có yêu cầu nào của mình thì không hiện mục', async () => {
-    const stub = stubFetch((url) => url.includes('/api/v1/template-changes') ? jsonResponse({ can_propose: true, items: [change('tcr_x', { requester_id: 'other' })] }) : undefined);
+  it('không có yêu cầu nào của mình thì nói cách gửi, không liệt kê yêu cầu của người khác', async () => {
+    stubFetch((url) => url.includes('/api/v1/template-changes') ? jsonResponse({ can_propose: true, items: [change('tcr_x', { requester_id: 'other' })] }) : undefined);
     render(<MyChangeRequests devUser={ME} reloadKey={0} />);
-    await waitFor(() => expect(stub.callsTo('/api/v1/template-changes')).toHaveLength(1));
-    expect(screen.queryByRole('region', { name: 'Yêu cầu của tôi' })).not.toBeInTheDocument();
+    const section = await screen.findByRole('region', { name: 'Yêu cầu của tôi' });
+    expect(section).toHaveTextContent(/Bạn chưa gửi yêu cầu nào/);
+    expect(within(section).queryByRole('listitem')).not.toBeInTheDocument();
+  });
+
+  it('ẩn yêu cầu đã xử lý khỏi danh sách, xem lại và bỏ ẩn; yêu cầu đang chờ không có nút ẩn', async () => {
+    let dismissed = false;
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/dismissal')) { dismissed = init?.method === 'PUT'; return new Response(null, { status: 204 }); }
+      return url.includes('/api/v1/template-changes') ? jsonResponse({ can_propose: true, items: [
+        change('tcr_wait'), change('tcr_no', { status: 'rejected', dismissed }),
+      ] }) : undefined;
+    });
+    render(<MyChangeRequests devUser={ME} reloadKey={0} />);
+    const wait = (await screen.findByText('Sửa cấu hình agent tcr_wait')).closest('li') as HTMLElement;
+    expect(within(wait).queryByRole('button', { name: 'Ẩn' })).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByText('Sửa cấu hình agent tcr_no').closest('li') as HTMLElement).getByRole('button', { name: 'Ẩn' }));
+    await waitFor(() => expect(screen.queryByText('Sửa cấu hình agent tcr_no')).not.toBeInTheDocument());
+    expect(stub.callsTo('/template-changes/tcr_no/dismissal')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Hiện 1 yêu cầu đã ẩn' }));
+    const back = (await screen.findByText('Sửa cấu hình agent tcr_no')).closest('li') as HTMLElement;
+    fireEvent.click(within(back).getByRole('button', { name: 'Bỏ ẩn' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /yêu cầu đã ẩn/ })).not.toBeInTheDocument());
   });
 });

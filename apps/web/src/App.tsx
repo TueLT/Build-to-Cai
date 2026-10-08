@@ -32,6 +32,7 @@ import { PinnedAgentsContext, usePinnedAgentsState } from './api/usePinnedAgents
 import { ApprovalModeContext, useApprovalModeState } from './api/useApprovalMode';
 import { clearSession, loadSession, saveSession } from './auth/session';
 import { LoginView } from './components/auth/LoginView';
+import { CalendarChainNotice } from './components/auth/CalendarChainNotice';
 import { clearApiResourceCache, useApiResource } from './api/useApiResource';
 import { useTaskList } from './api/useTaskList';
 import { useConversation } from './api/useConversation';
@@ -46,6 +47,7 @@ import { TasksView, type TaskScope } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { MembersView } from './components/workspace/MembersView';
 import { AdminView, useAdminAccess } from './components/workspace/AdminView';
+import { TemplateEditorView } from './components/workspace/templateEditor/TemplateEditorView';
 import { SettingsView } from './components/workspace/SettingsView';
 import { TelegramLinkPanel } from './components/workspace/TelegramLinkPanel';
 import { Inspector } from './components/workspace/Inspector';
@@ -65,7 +67,7 @@ const SIDEBAR_MIN_WIDTH = 264;
 const SIDEBAR_COLLAPSED_KEY = 'cai.sidebar.collapsed';
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'settings', 'telegram'];
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'template', 'settings', 'telegram'];
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
 // Spec 055: agent hỏi thành viên phòng (`room.question`), người được @ trong phòng (`room.mention`).
@@ -86,6 +88,7 @@ function navPageFromPath(pathname: string): NavPage {
   if (pathname.startsWith('/agents')) return 'agents';
   if (pathname.startsWith('/members')) return 'members';
   if (pathname.startsWith('/admin')) return 'admin';
+  if (pathname.startsWith('/template')) return 'template';
   // Trang Kết nối nằm trong Cài đặt; `/connections` (URL quay về của OAuth connector) chuyển sang `/settings/connectors`.
   if (pathname.startsWith('/settings') || pathname.startsWith('/connections')) return 'settings';
   if (pathname.startsWith('/telegram')) return 'telegram';
@@ -209,6 +212,7 @@ function AppRoutes() {
               devUser={principal}
               persona={persona}
               authMethod={authMethod}
+              googleEmail={google?.google_email ?? null}
               setDevUser={handleSelectUser}
               onLogout={() => void handleLogout()}
             />
@@ -222,6 +226,7 @@ function WorkspaceApp({
   devUser,
   persona,
   authMethod,
+  googleEmail,
   setDevUser,
   onLogout,
 }: {
@@ -229,6 +234,8 @@ function WorkspaceApp({
   devUser: PersonaId;
   persona: Persona;
   authMethod: AuthMethod;
+  /** Email Google của phiên đăng nhập Google (null với người mẫu). */
+  googleEmail: string | null;
   setDevUser: (user: PersonaId) => void;
   onLogout: () => void;
 }) {
@@ -374,6 +381,11 @@ function WorkspaceApp({
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
   const currentRoom = conversation ? rooms.find((item) => item.conversation_id === conversation.conversation_id) : undefined;
+  // Tiêu đề thanh trên cùng ở trang hội thoại: tên phòng, hoặc tiêu đề hội thoại (Spec 020) / tên agent của chat riêng;
+  // chưa có gì thì về nhãn chung của trang.
+  const conversationAgentName = directory.agents.find((agent) =>
+    agent.agent_id === (conversation?.target_agent_id ?? targetAgentId))?.name;
+  const conversationTitle = currentRoom ? `# ${currentRoom.name}` : (conversation?.title || conversationAgentName || undefined);
 
   // Đổi trang thì tự đóng Inspector và drawer sidebar mobile.
   const changePage = useCallback((page: NavPage) => {
@@ -438,6 +450,22 @@ function WorkspaceApp({
       }
     },
     [devUser, notificationsResource]
+  );
+
+  const handleMarkAllNotificationsRead = useCallback(
+    async () => {
+      setNotificationActionError(null);
+      try {
+        // Idempotent theo contract: mỗi thông báo chưa đọc một lời gọi, không có endpoint hàng loạt.
+        await Promise.all(notifications.filter((item) => !item.read_at)
+          .map((item) => markNotificationRead(item.notification_id, { devUser })));
+      } catch (cause) {
+        setNotificationActionError(toApiError(cause));
+      } finally {
+        notificationsResource.reload();
+      }
+    },
+    [devUser, notifications, notificationsResource]
   );
 
   // Chỉ tải + mở hội thoại theo id; điều hướng URL do goToConversation/effect đồng bộ bên dưới lo.
@@ -605,6 +633,8 @@ function WorkspaceApp({
       style={{ '--sidebar-width': `${sidebarWidth.width}px` } as React.CSSProperties}
     >
       {stream.status === 'fallback' && <div role="status" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamFallback')} <button type="button" className="underline" onClick={stream.retry}>{t('common.reconnect')}</button></div>}
+      {/* Spec 057 (sửa 06/10/2026): kết quả bước kết nối Calendar nối tiếp đăng nhập Google. */}
+      <CalendarChainNotice devUser={devUser} googleEmail={googleEmail} />
       {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamDenied')} <button type="button" className="underline" onClick={stream.retry}>{t('common.retry')}</button></div>}
       <Sidebar
         currentPage={currentPage}
@@ -642,7 +672,7 @@ function WorkspaceApp({
       <div className="app-body">
         <Topbar
           currentPage={currentPage}
-          title={currentRoom ? `# ${currentRoom.name}` : undefined}
+          title={currentPage === 'conversation' ? conversationTitle : undefined}
           slotRef={setTopbarSlot}
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -657,8 +687,8 @@ function WorkspaceApp({
           // hiện ở vùng nội dung, không được che thông báo của danh tính hiện tại.
           notificationsError={notificationsResource.error}
           onReloadNotifications={notificationsResource.reload}
-          onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
           onOpenNotificationTarget={handleOpenNotificationTarget}
+          onMarkAllNotificationsRead={() => void handleMarkAllNotificationsRead()}
           onViewAllTasks={openAllTasks}
         />
 
@@ -668,7 +698,7 @@ function WorkspaceApp({
             // isolate: z-index trong nội dung trang (vd. nút bảng tiến độ z-30 của hội thoại) chỉ xếp lớp trong <main>,
             // không đè lên topbar (popover thông báo) hay Inspector. Modal dùng portal ra body nên không bị nhốt.
             className={`isolate flex-1 ${
-              currentPage === 'workspace'
+              currentPage === 'workspace' || currentPage === 'template'
                 ? 'overflow-hidden p-0 h-[calc(100vh-var(--topbar-height))] relative'
                 : currentPage === 'conversation'
                   ? 'overflow-hidden px-6 pt-3 pb-0 md:px-8'
@@ -704,6 +734,7 @@ function WorkspaceApp({
                     onOpenNotificationTarget={handleOpenNotificationTarget}
                     onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
                     conversations={conversationsResource.data?.items ?? []}
+                    conversationsLoading={conversationsResource.loading}
                     onOpenConversation={goToConversation}
                     onSelectTask={handleSelectTask}
                     onViewAllTasks={openAllTasks}
@@ -727,7 +758,6 @@ function WorkspaceApp({
                     replyPending={Boolean(chat.pendingWait)}
                     conversation={conversation}
                     targetAgentId={targetAgentId}
-                    onChangeTargetAgent={setTargetAgentId}
                     history={history}
                     outbox={outbox}
                     requests={requests}
@@ -815,7 +845,6 @@ function WorkspaceApp({
                     devUser={devUser}
                     initialAgentId={agentToConfigure}
                     onSaved={directory.reload}
-                    onTryAgent={(id) => void startAgentConversation(id)}
                   />
                 }
               />
@@ -828,6 +857,8 @@ function WorkspaceApp({
               />
 
               <Route path="/admin" element={<AdminRoute devUser={devUser} />} />
+
+              <Route path="/template" element={<TemplateEditorView devUser={devUser} />} />
 
               <Route path="/connections" element={<ConnectionsRedirect />} />
 

@@ -136,8 +136,11 @@ template_versions = Table(
     Column("content", JSONB(), nullable=False),
     Column("digest", Text, nullable=False),
     Column("created_by", Text, nullable=False),
+    # Spec 061 (migration 0055): lý do admin nhập khi lưu từ màn Template; không thuộc nội dung nên không đổi digest.
+    Column("change_note", Text),
     _created(),
     CheckConstraint("version >= 1", name="version_positive"),
+    CheckConstraint("change_note IS NULL OR char_length(change_note) <= 500", name="change_note_length"),
 )
 template_current = Table(
     "template_current", metadata,
@@ -287,6 +290,10 @@ messages.append_column(Column("addressed_to", JSONB(), nullable=False, server_de
 MESSAGE_VISIBILITIES = ("room", "private")
 messages.append_column(Column("visibility", Text, nullable=False, server_default=text("'room'")))
 messages.append_constraint(CheckConstraint(_in("visibility", MESSAGE_VISIBILITIES), name="visibility"))
+# Issue #109: người hỏi đã chia sẻ câu trả lời "xem riêng" cho cả phòng sau khi xác nhận có thành viên không đọc được nguồn.
+# Có `shared_by` thì người xem thiếu quyền nguồn vẫn đọc chữ của câu trả lời (nguồn, báo cáo, file vẫn ẩn theo quyền từng người).
+messages.append_column(Column("shared_by", Text))
+messages.append_column(Column("shared_at", TIMESTAMP(timezone=True)))
 
 # Intake dedupe (Spec 003 §2): cùng key + payload trả kết quả cũ, khác payload là conflict.
 idempotency_keys = Table(
@@ -1243,6 +1250,17 @@ google_identities = Table(
     UniqueConstraint("sub"),
     CheckConstraint("email = lower(email)", name="email_lowercase"),
     CheckConstraint("version >= 1", name="version_positive"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+
+# Yêu cầu sửa Template người gửi đã ẩn khỏi "Yêu cầu của tôi" (Spec 058 §12, migration 0056): cờ hiển thị theo người gửi,
+# không đổi proposal/decision nên admin vẫn thấy đủ. Xóa dòng = bỏ ẩn.
+template_change_dismissals = Table(
+    "template_change_dismissals", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("proposal_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    _created(),
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
 )
 

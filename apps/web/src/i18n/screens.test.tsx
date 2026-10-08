@@ -66,12 +66,12 @@ describe('i18n các màn chính', () => {
       if (url.includes('/agents')) return jsonResponse({ items: [agent], next_cursor: null });
       return undefined;
     });
-    const { container } = render(<AgentsView devUser={MANAGER} onTryAgent={vi.fn()} />);
+    const { container } = render(<AgentsView devUser={MANAGER} />);
     await screen.findByRole('form', { name: 'Edit agent configuration' });
     for (const label of ['Agent name', 'Expertise', 'Description', 'Delegates to']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
-    for (const name of ['Save and apply', 'Discard changes', 'Open test chat', 'Disable agent']) {
+    for (const name of ['Save and apply', 'Discard changes', 'Disable agent']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     }
     expectNoVietnamese(container);
@@ -84,7 +84,6 @@ describe('i18n các màn chính', () => {
         <ConversationView {...conversationProps({ conversation: null })} />
       </WithDirectory>
     );
-    expect(screen.getByRole('heading', { name: 'No conversation yet' })).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Type your message')).toBeInTheDocument();
     expectNoVietnamese(container);
     expect(missing).not.toHaveBeenCalled();
@@ -128,7 +127,7 @@ function run(overrides: Partial<RunView>): RunView {
 function conversationProps(overrides: Partial<React.ComponentProps<typeof ConversationView>>) {
   return {
     conversation: { conversation_id: 'conv-1', target_agent_id: AGENT, created_at: '2026-09-25T00:00:00Z', version: 1 },
-    targetAgentId: AGENT, onChangeTargetAgent: vi.fn(), history: [], outbox: [], requests: [], runs: {},
+    targetAgentId: AGENT, history: [], outbox: [], requests: [], runs: {},
     sending: false, replyPending: false, error: null, polling: false, pollExhausted: false,
     onResumePolling: vi.fn(), onSendMessage: vi.fn(), onOpenApproval: vi.fn(), onReply: vi.fn(),
     currentPersona: { ...DEV_PERSONAS[MANAGER], full: 'Sample manager' }, ...overrides,

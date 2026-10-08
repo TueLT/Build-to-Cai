@@ -113,6 +113,13 @@ export function activityPhrase(item: RunActivityItem | undefined, t: TFunction):
   return t(`turn.activity.${kind ?? 'thinking'}`);
 }
 
+/** Việc cụ thể đang làm ("đọc dữ liệu", "tra tài liệu"…); bước model ("suy nghĩ") thì rỗng — đứng sau "đang làm" chỉ
+ * lặp ý (user bỏ 07/10). */
+export function doingPhrase(item: RunActivityItem | undefined, t: TFunction): string {
+  const kind = item ? actionOf(item) : null;
+  return kind ? t(`turn.activity.${kind}`) : '';
+}
+
 /** Thời lượng theo phút cho người vận hành: "dưới 1 phút", "4 phút", "1 giờ 5 phút", "3 ngày". */
 export function formatMinutes(ms: number, t: TFunction): string {
   if (!Number.isFinite(ms) || ms < 0) return '';

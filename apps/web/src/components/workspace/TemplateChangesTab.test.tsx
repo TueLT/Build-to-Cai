@@ -58,13 +58,48 @@ describe('TemplateChangesTab', () => {
       ] });
     stubFetch((url) => url.includes('/api/v1/template-changes') ? jsonResponse({ can_propose: false, items: [agentChange] }) : undefined);
     render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
-    const card = await screen.findByRole('article', { name: 'Sửa cấu hình agent stock-analyst' });
+    const card = await screen.findByRole('article', { name: 'Sửa cấu hình agent Phân tích mẫu' });
     const table = within(card).getByRole('table', { name: 'Các trường thay đổi' });
     const row = (name: string) => within(within(table).getByRole('rowheader', { name }).closest('tr') as HTMLElement);
     expect(row('Mức suy nghĩ').getAllByRole('cell').map(cell => cell.textContent)).toEqual(['Theo model', 'Cao']);
     expect(row('Số lượt gọi model tối đa').getAllByRole('cell').map(cell => cell.textContent)).toEqual(['Trần chung', '8']);
     expect(row('Token tối đa (vào + ra)').getAllByRole('cell').map(cell => cell.textContent))
-      .toEqual([(400000).toLocaleString(), (200000).toLocaleString()]);
+      .toEqual(['400.000', '200.000']);
+  });
+
+  it('văn bản dài (instructions) hiện đầy đủ dòng bị xóa/thêm, không cắt ở 160 ký tự; xem được toàn bộ hoặc chỉ chỗ thay đổi', async () => {
+    const same = Array.from({ length: 10 }, (_, i) => `Quy tắc chung số ${i + 1}`);
+    const before = [...same, 'Trả lời đầy đủ, kèm công thức.'].join('\n');
+    const after = [...same, 'Trả lời ngắn gọn, chi tiết để trong thread.'].join('\n');
+    const agentChange = change('tcr_i', { title: 'Sửa cấu hình agent stock-analyst', operation: 'agent.configure', target: 'stock-analyst',
+      gate_action: 'agent.configure', summary: 'A01 trả lời dài quá', body: {},
+      changes: [{ field: 'instructions', before, after }] });
+    stubFetch((url) => url.includes('/api/v1/template-changes') ? jsonResponse({ can_propose: false, items: [agentChange] }) : undefined);
+    render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
+    const card = await screen.findByRole('article', { name: 'Sửa cấu hình agent Phân tích mẫu' });
+    expect(within(card).getByText('A01 trả lời dài quá')).toBeInTheDocument();
+    expect(within(card).getByText('Trả lời đầy đủ, kèm công thức.')).toBeInTheDocument();
+    expect(within(card).getByText('Trả lời ngắn gọn, chi tiết để trong thread.')).toBeInTheDocument();
+    // Mặc định hiện toàn bộ nội dung (cuộn được) kèm tổng số dòng thêm/xóa.
+    expect(within(card).getByText('Quy tắc chung số 1')).toBeInTheDocument();
+    expect(within(card).getByText('Quy tắc chung số 10')).toBeInTheDocument();
+    expect(within(card).getByText(/1 dòng thêm · 1 dòng xóa \(bản cũ 11 dòng\)/)).toBeInTheDocument();
+    // Chuyển sang chỉ chỗ thay đổi: dòng không đổi xa chỗ sửa được gập lại.
+    fireEvent.click(within(card).getByRole('button', { name: 'Chỉ xem chỗ thay đổi' }));
+    expect(within(card).queryByText('Quy tắc chung số 1')).not.toBeInTheDocument();
+    expect(within(card).getByText('Quy tắc chung số 10')).toBeInTheDocument();
+    expect(within(card).getByText('8 dòng không đổi')).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: 'Xem toàn bộ nội dung' }));
+    expect(within(card).getByText('Quy tắc chung số 1')).toBeInTheDocument();
+  });
+
+  it('không ghi lý do thì nói rõ; thao tác không có bảng trước/sau thì cho mở nội dung gửi (JSON)', async () => {
+    stubFetch((url) => url.includes('/api/v1/template-changes')
+      ? jsonResponse({ can_propose: false, items: [change('tcr_n', { summary: '' })] }) : undefined);
+    render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
+    const [card] = await screen.findAllByRole('article', { name: 'Sửa role reviewer' });
+    expect(within(card).getByText('Người gửi không ghi lý do')).toBeInTheDocument();
+    expect(within(card).getByText('Nội dung gửi (JSON)')).toBeInTheDocument();
   });
 
   it('hiện yêu cầu chờ duyệt, nội dung, lý do và lỗi áp; lọc mặc định "Chờ duyệt"', async () => {
@@ -72,8 +107,9 @@ describe('TemplateChangesTab', () => {
     render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
     const [pending] = await screen.findAllByRole('article', { name: 'Sửa role reviewer' });
     expect(within(pending).getByText('Chờ duyệt')).toBeInTheDocument();
-    // Thẻ không hiện khối lý do của người gửi và tab không có đoạn ghi chú dài ở đầu.
-    expect(within(pending).queryByText(/Đổi tên cho rõ/)).not.toBeInTheDocument();
+    // Admin cần thấy lý do người gửi để quyết định; tab không có đoạn ghi chú dài ở đầu.
+    expect(within(pending).getByText('Lý do của người gửi')).toBeInTheDocument();
+    expect(within(pending).getByText('Đổi tên cho rõ')).toBeInTheDocument();
     expect(screen.queryByText(/Thay đổi Template do người không có quyền ghi gửi lên/)).not.toBeInTheDocument();
     expect(screen.getByText('Áp thất bại (template_changed): Template đã có version mới.')).toBeInTheDocument();
     expect(stub.callsTo('/api/v1/template-changes')[0].url).toContain('status=pending');
@@ -94,14 +130,17 @@ describe('TemplateChangesTab', () => {
     render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
     // Thẻ không còn ô ghi chú sẵn: ghi chú chỉ xuất hiện khi bấm Từ chối.
     expect(await screen.findByRole('button', { name: 'Từ chối' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Lý do từ chối')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Lý do từ chối/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Từ chối' }));
     const dialog = await screen.findByRole('dialog');
     const confirm = within(dialog).getByRole('button', { name: 'Xác nhận từ chối' });
     expect(confirm).toBeDisabled();
     expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')).toHaveLength(0);
-    fireEvent.change(within(dialog).getByLabelText('Lý do từ chối'), { target: { value: 'Giữ tên cũ' } });
+    // Admin biết vì sao nút bị khóa: dòng nhắc nói lý do là bắt buộc, đổi sang nhắc nhẹ khi đã nhập.
+    expect(within(dialog).getByText('Cần nhập lý do để từ chối — người gửi sẽ đọc lý do này.')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText(/^Lý do từ chối/), { target: { value: 'Giữ tên cũ' } });
     expect(confirm).toBeEnabled();
+    expect(within(dialog).queryByText(/Cần nhập lý do để từ chối/)).not.toBeInTheDocument();
     fireEvent.click(confirm);
     await waitFor(() => expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')[0]?.body).toMatchObject({
       choice: 'reject', comment: 'Giữ tên cũ' }));
@@ -117,12 +156,13 @@ describe('TemplateChangesTab', () => {
       choice: 'approve', comment: null }));
   });
 
-  it('yêu cầu do agent gửi thay requester hiện "qua agent … trong hội thoại"', async () => {
+  it('yêu cầu do agent gửi thay requester hiện tên agent (không hiện id) ở mục "Gửi qua"', async () => {
     stubFetch((url, init) => url.includes('/api/v1/template-changes') && init?.method !== 'POST'
       ? jsonResponse({ can_propose: false, items: [change('tcr_7', { via_agent_id: 'sample-orchestrator' })] })
       : handler(url, init));
     render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
-    expect(await screen.findByText(/qua agent sample-orchestrator trong cuộc trò chuyện/)).toBeInTheDocument();
+    expect(await screen.findByText('agent Điều phối mẫu trong cuộc trò chuyện')).toBeInTheDocument();
+    expect(screen.queryByText(/sample-orchestrator/)).not.toBeInTheDocument();
   });
 
   it('người gửi thấy yêu cầu của mình nhưng không có nút duyệt', async () => {
@@ -144,6 +184,8 @@ describe('Role & quyền ở chế độ gửi yêu cầu', () => {
     const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
     fireEvent.click(within(within(table).getByText('reviewer').closest('tr')!).getByRole('button', { name: 'Sửa' }));
     fireEvent.change(await screen.findByLabelText('Chức danh'), { target: { value: 'Chuyên viên rà soát (mới)' } });
+    // Lý do bắt buộc khi gửi yêu cầu.
+    expect(screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Lý do (admin sẽ đọc)'), { target: { value: 'Đổi tên cho rõ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/template-changes').some((call) => call.method === 'POST')).toBe(true));
@@ -152,5 +194,22 @@ describe('Role & quyền ở chế độ gửi yêu cầu', () => {
       body: { title: 'Chuyên viên rà soát (mới)', expected_template_version: 2 } });
     expect(stub.callsTo('/api/v1/admin/roles/reviewer')).toHaveLength(0);
     expect(await screen.findByText(/Đã gửi yêu cầu, chờ admin duyệt/)).toBeInTheDocument();
+  });
+
+  it('xóa role khi chỉ gửi yêu cầu: nói rõ chỉ xóa sau khi duyệt, lý do bắt buộc và gửi kèm', async () => {
+    const stub = stubFetch(handler);
+    render(<WithDirectory><AdminView devUser={DIRECTOR} /></WithDirectory>);
+    fireEvent.click(screen.getByRole('tab', { name: 'Role & quyền' }));
+    const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
+    fireEvent.click(within(within(table).getByText('reviewer').closest('tr')!).getByRole('button', { name: 'Xóa' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/role chỉ bị xóa sau khi được duyệt/)).toBeInTheDocument();
+    const submit = within(dialog).getByRole('button', { name: 'Gửi yêu cầu duyệt' });
+    expect(submit).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Lý do (admin sẽ đọc)'), { target: { value: 'Role không còn dùng' } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(stub.callsTo('/api/v1/template-changes').some((call) => call.method === 'POST')).toBe(true));
+    const posted = stub.callsTo('/api/v1/template-changes').find((call) => call.method === 'POST')!;
+    expect(posted.body).toMatchObject({ operation: 'role.delete', target: 'reviewer', summary: 'Role không còn dùng' });
   });
 });

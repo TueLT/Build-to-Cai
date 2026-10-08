@@ -52,7 +52,7 @@
      .badge, .avatar, .brand, body/.workspace-composer input — xem danh sách đủ ở dưới). KHÔNG phải
      thang cỡ chữ của Tailwind: tên trùng (`--text-sm` vs class `text-sm`) nhưng giá trị px khác nhau,
      vì phần lớn UI (component mới trong components/workspace, components/common) dùng thẳng class
-     Tailwind mặc định hoặc arbitrary value (`text-xs`, `text-[11px]`…), không đọc các biến này. Chỉ
+     Tailwind mặc định hoặc arbitrary value (`text-xs`, `text-[13px]`…), không đọc các biến này. Chỉ
      sửa giá trị ở đây khi cố ý đổi cỡ chữ của đúng các class liệt kê bên dưới. */
   --text-xs: .6875rem;   /* .status, .badge, .avatar.tiny, .composer-hint */
   --text-sm: .75rem;     /* .btn, .nav-item, .avatar */
@@ -93,6 +93,9 @@
   --code-title: #91b6ff;
   --code-number: #e5bb62;
   --code-comment: oklch(.6 0 0);
+  /* Code trong dòng (`sim_now`) kiểu Claude: chữ đỏ hồng trên nền xám nhạt — riêng, không dùng --red (màu lỗi). */
+  --code-inline: #c7254e;
+  --code-inline-bg: oklch(.955 0 0);
 
   --node-width: 196px;
   --node-height: 86px;
@@ -131,6 +134,8 @@
   --code-bg: oklch(.11 0 0);
   --code-head: oklch(.17 0 0);
   --code-hover: oklch(.24 0 0);
+  --code-inline: #ff8fa3;
+  --code-inline-bg: oklch(.27 0 0);
 }
 
 body {
@@ -199,20 +204,9 @@ a:focus-visible,
 .msg-row.msg-own > .msg-avatar { display: none; }
 .msg-row.msg-own > .msg-body { display: flex; flex-direction: column; align-items: flex-end; }
 .msg-row.msg-own > .msg-body > .msg-actions { margin: 4px -6px 0 0; }
-/* Đầu hàng gọn: tên và giờ chữ nhỏ màu nhạt nằm ngay trên khung. */
-.msg-row [data-testid="message-head"] { font-size: var(--chat-meta); line-height: 18px; margin-bottom: 2px; }
-.msg-row [data-testid="message-head"] [data-testid="message-author"] { font-weight: 500; color: var(--muted-foreground); }
-/* Khung màu quanh nội dung tin (tin người và câu trả lời của agent), không viền, bo nhỏ; tin liền nhau xếp sát.
-   Dòng tiến độ, bước gọi tool, kế hoạch không có khung. Màu pha từ token nên tự đúng ở cả sáng/tối. */
-.msg-bubble {
-  width: fit-content;
-  max-width: min(100%, var(--prose-max));
-  padding: 6px 12px;
-  border-radius: 6px;
-  background: var(--secondary);
-}
-.msg-bubble.own { background: color-mix(in srgb, var(--blue) 13%, var(--background)); }
-.msg-bubble.agent { max-width: 100%; background: color-mix(in srgb, var(--purple) 8%, var(--background)); }
+/* Nội dung tin không có khung màu (user yêu cầu 06/10 giữ màu cũ, bỏ khung nền xanh/tím của PR #108): `.msg-bubble` chỉ
+   còn là lớp bọc để tin của mình dồn phải ở bố cục hai phía. */
+.msg-bubble { min-width: 0; max-width: 100%; }
 .msg-gutter-time {
   visibility: hidden;
   font-size: var(--chat-meta);
@@ -256,14 +250,11 @@ a:focus-visible,
 .msg-body .markdown > div { max-width: var(--wide-max); }
 .chat-stream .markdown { font-size: var(--chat-body); line-height: 1.65; }
 /* Phản hồi #8: luồng chính và khung luồng chỉ dùng 12/13/14/16px. Tiêu đề, bảng, code trong câu trả lời theo thang này;
-   chữ nhỏ hơn 12px của các thẻ dùng chung (kế hoạch, nguồn, bước…) nâng lên 12px, chữ 15px về 14px. */
+   chữ 15px về 14px. Chữ nhỏ nhất của các thẻ dùng chung (kế hoạch, nguồn, bước…) là `text-xs` (12px) ở mọi nơi. */
 .chat-stream .markdown h3 { font-size: var(--chat-title); }
 .chat-stream .markdown :is(h4, h5, h6) { font-size: var(--chat-body); }
 .chat-stream .markdown :is(table, pre) { font-size: var(--chat-small); }
 .chat-stream .markdown :not(pre) > code { font-size: var(--chat-small); }
-.chat-stream :is([class*="text-[9px]"], [class*="text-[10px]"], [class*="text-[11px]"], [class*="text-[12.5px]"]) {
-  font-size: var(--chat-meta);
-}
 .chat-stream [class*="text-[15px]"] { font-size: var(--chat-body); }
 /* Vạch ngày ("Hôm nay · 29/09") và vạch "Tin mới". */
 .day-divider {
@@ -382,7 +373,8 @@ a:focus-visible,
   font-size: .86em;
   padding: .12em .4em;
   border-radius: 6px;
-  background: var(--secondary);
+  color: var(--code-inline);
+  background: var(--code-inline-bg);
 }
 .markdown pre code { font-size: inherit; }
 .markdown .hljs-keyword,
@@ -679,6 +671,11 @@ a:focus-visible,
   background: transparent;
 }
 .btn.ghost:hover { background: var(--secondary); }
+/* Nút bị khóa phải nhìn ra là khóa (trước đây trông y như nút bấm được). */
+.btn:disabled,
+.btn:disabled:hover { opacity: .45; cursor: not-allowed; }
+.btn:not(.primary):disabled:hover { background: var(--background); }
+.btn.ghost:disabled:hover { background: transparent; }
 
 .icon-button {
   display: inline-flex;
@@ -766,7 +763,7 @@ a:focus-visible,
   font-weight: 600;
 }
 
-/* Sidebar — section header dùng chung cho "Group chats" và "Agents & conversations" */
+/* Sidebar — section header dùng chung cho "Group chats" và "Agent & cuộc trò chuyện" */
 .sidebar-section {
   display: flex;
   align-items: center;
@@ -845,14 +842,14 @@ a:focus-visible,
   font-weight: 600;
 }
 
-/* Hàng agent expand/collapse trong "Agents & conversations" */
+/* Hàng agent expand/collapse trong "Agent & cuộc trò chuyện" */
 .agent-toggle {
   gap: 8px;
 }
 .agent-toggle > .avatar {
   flex: 0 0 24px;
 }
-.agent-toggle > span:not(.avatar):not(.status):not(.agent-count) {
+.agent-toggle > span:not(.avatar):not(.status):not(.agent-count):not(.mascot-grab) {
   flex: 1;
   min-width: 0;
   text-align: left;
@@ -1253,4 +1250,57 @@ a:focus-visible,
   right: var(--s1);
   top: 50%;
   transform: translateY(-50%);
+}
+
+/* Chỉ báo "đang nhập" (Spec 060): ba chấm nhảy lệch pha. */
+.typing-dots { display: inline-flex; align-items: center; gap: 3px; height: 14px; }
+.typing-dots > span {
+  width: 5px; height: 5px; border-radius: 9999px; background: currentColor; opacity: 0.45;
+  animation: typing-bounce 1.2s infinite ease-in-out;
+}
+.typing-dots > span:nth-child(2) { animation-delay: 0.15s; }
+.typing-dots > span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes typing-bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .typing-dots > span { animation: none; opacity: 0.7; } }
+
+/* Con mascot "bị cầm lên" khi bấm giữ (trước khi bắt đầu kéo) và để lại bóng mờ khi đang kéo (Sidebar, kéo để ghim). */
+.mascot-grab {
+  display: inline-flex;
+  line-height: 0;
+  transform-origin: 50% 85%;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 180ms ease, opacity 200ms ease;
+}
+button:active > .mascot-grab {
+  transform: translateY(-3px) scale(1.22) rotate(-4deg);
+  filter: drop-shadow(0 4px 3px rgb(0 0 0 / 0.25));
+}
+.mascot-grab.is-lifted,
+button:active > .mascot-grab.is-lifted {
+  transform: scale(0.9);
+  filter: grayscale(1);
+  opacity: 0.25;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascot-grab { transition: none; }
+}
+
+/* Vùng ghim: khe chèn mở rộng mượt để các thẻ trượt nhường chỗ, thẻ mới "đáp" xuống đúng khe vừa mở. */
+.pin-gap {
+  flex: 0 0 auto;
+  overflow: hidden;
+  transition: width 220ms cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.pin-gap.is-settling { transition: none; }
+@keyframes pin-land {
+  0% { opacity: 0; transform: translateY(-18px) scale(0.6) rotate(-8deg); }
+  60% { opacity: 1; transform: translateY(2px) scale(1.08) rotate(2deg); }
+  100% { opacity: 1; transform: none; }
+}
+.pin-landed { animation: pin-land 380ms cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .pin-gap { transition: none; }
+  .pin-landed { animation: none; }
 }

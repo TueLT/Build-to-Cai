@@ -12,7 +12,7 @@ function SummaryBlock({ summary }: { summary: Summary }) {
   const refDisplay = useRefDisplay();
   return (
     <div className="space-y-2 text-sm leading-6 text-[var(--foreground)]">
-      <div className="text-[10px] font-bold uppercase tracking-wide text-[var(--blue)]">
+      <div className="text-xs font-bold uppercase tracking-wide text-[var(--blue)]">
         {summary.platform_generated ? t('debate.platformSummary') : t('debate.summary')}
       </div>
       {summary.agreed_points && summary.agreed_points.length > 0 && (
@@ -34,7 +34,7 @@ function SummaryBlock({ summary }: { summary: Summary }) {
                       <span className="font-medium text-[var(--foreground)]">{refDisplay(position.participant_id).label}</span>
                       {': '}{position.position}
                       {position.source_refs && position.source_refs.length > 0 && (
-                        <span className="ml-1 text-[11px]">[{position.source_refs.join(', ')}]</span>
+                        <span className="ml-1 text-xs">[{position.source_refs.join(', ')}]</span>
                       )}
                     </li>
                   ))}
@@ -81,7 +81,7 @@ function Rounds({ debate }: { debate: DebateView }) {
                       : argument.argument}
                 </div>
                 {argument.citations.length > 0 && (
-                  <div className="mt-1 text-[11px] text-[var(--muted-foreground)]">
+                  <div className="mt-1 text-xs text-[var(--muted-foreground)]">
                     {t('debate.citations')}: {argument.citations.map((citation) => `${citation.label} (${citation.source_id})`).join('; ')}
                   </div>
                 )}
@@ -89,7 +89,7 @@ function Rounds({ debate }: { debate: DebateView }) {
             ))}
           </ul>
           {round.assessment && (
-            <div className="mt-2 text-[11px] text-[var(--muted-foreground)]">
+            <div className="mt-2 text-xs text-[var(--muted-foreground)]">
               {round.assessment.consensus ? t('debate.consensusYes') : t('debate.consensusNo')}
               {round.assessment.open_points && round.assessment.open_points.length > 0 &&
                 ` · ${t('debate.openPoints', { points: round.assessment.open_points.join('; ') })}`}
@@ -149,16 +149,16 @@ export function DebatePanel({ run, devUser, busy = false, onJudge }: {
       <header className="flex flex-wrap items-center gap-2">
         <MorphIcon icon={Scale} size={16} className="text-[var(--blue)]" />
         <h3 className="text-sm font-bold text-[var(--foreground)]">{t('debate.title')}</h3>
-        <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 text-[11px]" data-testid="debate-status">
+        <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 text-xs" data-testid="debate-status">
           {t(`debate.status.${debate.status}`)}
         </span>
-        <span className="text-[11px] text-[var(--muted-foreground)]">
+        <span className="text-xs text-[var(--muted-foreground)]">
           {t('debate.rounds', { count: debate.rounds_completed, max: debate.max_rounds })}
         </span>
       </header>
       <p className="mt-2 text-sm font-medium text-[var(--foreground)]">{debate.question}</p>
       {debate.end_reason && (
-        <p className="mt-1 text-[11px] text-[var(--muted-foreground)]">{t(`debate.endReason.${debate.end_reason}`)}</p>
+        <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t(`debate.endReason.${debate.end_reason}`)}</p>
       )}
 
       <div className="mt-3">
@@ -205,7 +205,7 @@ export function DebatePanel({ run, devUser, busy = false, onJudge }: {
 
       {pending && (
         <div role="group" aria-label={t('debate.judgeGroup')} className="mt-4 space-y-2 border-t border-[var(--border)] pt-3">
-          <p className="text-[11px] text-[var(--muted-foreground)]">{t('debate.judgeHint')}</p>
+          <p className="text-xs text-[var(--muted-foreground)]">{t('debate.judgeHint')}</p>
           <div className="flex flex-wrap gap-2">
             {debate.participants.map((participant) => {
               const name = refDisplay(participant).label;
@@ -222,7 +222,7 @@ export function DebatePanel({ run, devUser, busy = false, onJudge }: {
             </button>
           </div>
           {!pending.more_round_allowed && (
-            <p className="text-[11px] text-[var(--muted-foreground)]">{t('debate.moreRoundUnavailable', { max: debate.max_rounds })}</p>
+            <p className="text-xs text-[var(--muted-foreground)]">{t('debate.moreRoundUnavailable', { max: debate.max_rounds })}</p>
           )}
           <form
             className="flex items-end gap-2"

@@ -1,6 +1,7 @@
 # SPEC 028 — Connector mock DB đội xe (Postgres, dữ liệu nhả theo thời gian) và Template Green SM dùng sandbox
 
 - Trạng thái: **Approved (thiết kế)** — 30/09/2026. Project Lead chọn: kéo dữ liệu (pull) qua tool; DB mock để cả team dựng và thử giống nhau; đồng hồ có chế độ thật, đóng băng và tua nhanh; chuyển Template Green SM từ 9 tool chỉ số sang **export dữ liệu + sandbox** (Spec 024); **bỏ** MCP server fleet cũ.
+- Bổ sung 07/10/2026 (tool chỉ số): **Draft, chờ Project Lead duyệt** — mục cuối "Tool chỉ số (bổ sung 07/10/2026)".
 - Nhánh: chưa tạo.
 - Tài liệu của team AI (tham khảo, không đưa nguyên vào repo nếu trùng số): "Spec 025 — Mock data Green SM Fleet trên PostgreSQL" (Draft), `001_schema.sql`, `002_smoke_test.sql`, `HUONG_DAN.md`, bộ sinh SQLite `generate_fleet_sqlite.py` (seed 250929, mốc 29/09/2026, D−395…D+92, 400 taxi, 12 điểm, 8 trạm, 60 cổng; bảng `derived` tính sẵn kèm thời điểm công bố).
 - Quyết định nền: [Spec 024](024-agent-code-sandbox.md) (sandbox, `result: file`), [Spec 016](016-google-workspace-mcp-and-connector-directory.md) (danh mục connector), spec v3 Green SM của team AI (cô lập dữ liệu theo agent), ADR 007.
@@ -91,3 +92,68 @@ Cài đặt chi tiết: [platform core §27](../implementation/platform-core.md#
 | `npm run test:e2e` (cổng 8431/5431/8432/8433, DB `cai_wt_fdb_e2e`) | 16 passed, 1 failed: `mcp-tool.spec.ts` chờ `ticket_lookup` riêng trong vùng "Tool" của tab Template, UI hiện gộp "MCP ticket_lookup, ticket_update_status" (thay đổi FE `71c10d8` trên main; Spec 028 không sửa `apps/` hay `tests/e2e`); chạy lại riêng file vẫn fail như vậy |
 
 **Smoke thật (một lần, OpenAI thật, bộ đủ, đồng hồ đóng băng 15/09/2026 06:00):** quản lý hỏi A01 vì sao tỷ lệ sẵn sàng đầu ca sáng ở Hà Đông thấp. Run gốc `succeeded` sau 278 giây, 22 lượt model cả cây: A01 giao A02 + A03 → 12 lần export (đều `ok`, không `truncated`), 16 lần chạy code → báo cáo có tử số/mẫu số/công thức (125/135 = 92,6%, phân rã 100% CHO_SAC), `sim_now`/`data_as_of`, giả thuyết nghẽn sạc ST08, giả thuyết đã loại, hạn chế; cite `sandbox:` và export. Dọn OpenAI (retention 0): xóa 16 file/container, không còn file nào trên provider. Phát hiện: (1) A01 tự liệt kê điểm của KV02 sai (D02–D05 thay vì D05–D08) vì không có dữ liệu geo; (2) lần giao đầu A02 gọi `read_file` (không bind) → run con `tool_not_available`, A01 giao lại; (3) A02 lọc `ho_so_phap_ly` theo mã xe không tồn tại (0 dòng) và tự nêu là hạn chế. Sau smoke đã thêm vào prompt: A01 giao mã khu vực, không tự liệt kê điểm; A02–A04 tra geo và chỉ đọc file trong sandbox — **chưa smoke lại**.
+
+## Tool chỉ số (bổ sung 07/10/2026)
+
+- Trạng thái: **Draft, chờ Project Lead duyệt.**
+- Đảo một phần quyết định 30/09/2026 (§4: bỏ 9 tool chỉ số, thay bằng export + sandbox): thêm lại một **số ít** tool chỉ số
+  vào connector `fleet-db` cho các chỉ số hay hỏi nhất. Export + `code_sandbox` **giữ nguyên** cho câu hỏi mở; không bỏ
+  tool nào.
+
+### Lý do (đo được)
+
+Trace câu hỏi demo "@A01 sao sáng nay nhiều xe nằm không chạy được thế?" mất 329 giây: A01 lập kế hoạch 25 giây → A02
+xác minh tiền đề 78 giây → A01 lập lại 18 giây → A02/A03/A04 song song 137 giây (mỗi agent 3–5 lượt model describe/export,
+rồi một lượt chạy pandas trong Code Interpreter 30–58 giây) → ~48 giây đính kèm file sandbox + 21 giây A01 tổng hợp. Phần
+chậm nhất là chuỗi describe → export → pandas lặp lại cho cùng vài chỉ số. Tool chỉ số thay chuỗi đó bằng một lời gọi
+(đo trên bộ đủ, đồng hồ đóng băng: 0,06–0,14 giây mỗi lời gọi, 2,6–4,6 nghìn ký tự). Mức giảm thời gian cả luồng **chưa
+đo với model thật**.
+
+### Chuẩn ngành (tra cứu 07/10/2026)
+
+- Anthropic, "Writing effective tools for agents" (https://www.anthropic.com/engineering/writing-tools-for-agents): tool
+  nên gộp nhiều thao tác rời thường được gọi nối tiếp ("Tools can consolidate functionality, handling potentially
+  multiple discrete operations (or API calls) under the hood") và chỉ trả thông tin tín hiệu cao, tiết kiệm token ("return
+  only high signal information back to agents"; mục "Optimizing tool responses for token efficiency").
+- Mẫu metrics/semantic layer, dbt Semantic Layer (https://docs.getdbt.com/docs/use-dbt-semantic-layer/dbt-sl): định nghĩa
+  chỉ số một lần ở tầng trung tâm, nơi dùng truy vấn chỉ số chứ không tự tính từ bảng thô ("By centralizing metric
+  definitions, data teams can ensure consistent self-service access to these metrics in downstream data tools and
+  applications").
+
+Áp vào đây: định nghĩa chỉ số nằm một lần ở server (trùng skill `chi-so-*`), agent gọi chỉ số; tính tự do trong sandbox
+vẫn có cho câu hỏi ngoài các chỉ số này.
+
+### Thiết kế
+
+| Tool | Miền / role | Agent | Trả về |
+| --- | --- | --- | --- |
+| `chi_so_san_sang_xe(moc, moc_so_sanh, diem_id, nhom_diem, theo_diem)` | `tinh_trang_xe` / a02 | A02 | tỷ lệ sẵn sàng, phân rã xe chưa sẵn sàng theo (`trang_thai`, `trang_thai_con`) tổng 100%, tại mốc và mốc so sánh (mặc định cùng giờ hôm trước), chênh lệch theo nhóm; theo nhóm điểm (khu vực) và từng điểm |
+| `xe_chua_san_sang(moc, trang_thai, trang_thai_con, diem_id, chi_tiet)` | `tinh_trang_xe` / a02 | A02 | xe chưa sẵn sàng theo nhóm: mã xe, từ khi nào, theo điểm; lệnh sửa chữa đang mở (xưởng, dự kiến xong); phụ tùng chờ (tồn kho, lead time, ngày có hàng ước tính = cập nhật tồn kho + lead time); biên bản giao nhận chưa xong |
+| `chi_so_tram_sac(moc, tu, station_id)` | `ha_tang_sac` / a03 | A03 | theo trạm tại mốc: cổng tổng/hoạt động/lỗi, xe đang sạc/đang chờ, thời gian chờ, tỷ lệ sử dụng, nghẽn; trong khung [tu, moc]: chờ TB/P90, lấp đầy, giờ nghẽn |
+| `chi_so_dap_ung_nhu_cau(ngay, ca, diem_id, nhom_diem, he_so, theo_diem)` | `nhu_cau_khu_vuc` / a04 | A04 | theo ca: số xe cần (và sau hệ số do agent đưa từ Sheet), mục tiêu/tối thiểu, tài xế đăng ký/thực tế, chuyến, thất bại, tỷ lệ đáp ứng (chỉ giờ đã kết thúc) + đối chiếu summary |
+
+- Kết quả JSON nhỏ vào context (không `result: file`), luôn có `sim_now`, `data_as_of`, mốc đã áp, `dinh_nghia` (công
+  thức), tử số/mẫu số, `quality_flag`, `limitations`; khai `data_version` (đồng hồ frozen) như export nên được tái dùng
+  trong một request (`reuse_tools` của mục danh mục).
+- Mỗi tool chạy bằng role PostgreSQL của miền, chỉ đọc view `api_*` (quy tắc nhả dữ liệu theo `sim_now` giữ nguyên); mốc
+  sau `sim_now` tính tại `sim_now`; trạng thái tại mốc dùng chung truy vấn của `vehicle_status_asof`.
+- Khu vực không có trong fleet-db (danh mục điểm ↔ khu vực là Sheet trên Drive): agent đưa `nhom_diem`.
+- Template: khai 4 tool trong `tools.yaml` (`risk_tier: R`, có `source` để cite), bind cho đúng agent sở hữu miền; skill
+  `chi-so-*` và instructions A02–A04: "có tool chỉ số phù hợp → gọi trước; câu hỏi tool không trả lời được → export +
+  `code_sandbox`". A01: số từ tool chỉ số là nguồn đủ, không giao lại chỉ vì không có file.
+- Không cài kết quả mong đợi của kịch bản vào tool/skill/prompt (eval README).
+
+### Acceptance
+
+1. Mỗi tool khớp phép tính độc lập trên export cùng view/mốc và bảng tính sẵn của bộ sinh (test integration).
+2. Role miền khác → PostgreSQL từ chối; tham số sai → lỗi có cấu trúc trước khi chạm DB.
+3. Template validate/seed được; mỗi tool chỉ bind cho agent sở hữu miền.
+4. Một lần quan sát với model thật (do Project Lead quyết định khi chạy) để đo thời gian luồng demo trước/sau.
+
+### Ghi nhận khi làm
+
+- Bộ sinh tính `summary_cung_cau_ngay` ca `dem` theo giờ 0–5 và 22–23 **cùng ngày**, trong khi từ điển dữ liệu và skill
+  định nghĩa ca đêm 22:00–06:00 hôm sau. Tool tính theo định nghĩa của từ điển và trả kèm số của summary để đối chiếu; số
+  chuyến ca đêm có thể lệch (ví dụ một điểm ngày 28/09: 26 theo giờ, 30 theo summary). Team AI cần chốt một định nghĩa.
+- Ngày kiểm định lại của xe hết đăng kiểm không có trong miền tình trạng xe tới `sim_now` (nằm ở Sheet hồ sơ pháp lý,
+  phiên bản tương lai); `xe_chua_san_sang` chỉ trả "từ khi nào".

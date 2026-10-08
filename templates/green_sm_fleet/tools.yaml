@@ -20,7 +20,8 @@
 # - Tool Google đọc (RX) agent gọi trực tiếp; tool ghi Sheet (W/X) chỉ chạy qua effect `kind: tool` trong effects.yaml
 #   sau khi con người duyệt (thẻ duyệt có diff trước → sau theo ô, Spec 032 §3).
 # - Mỗi agent chỉ bind tool của miền mình (agents/*.yaml).
-# - code_sandbox cần CAI_SANDBOX_BACKEND bật (mặc định ở CAI_ENV=local) và model OpenAI.
+# - code_sandbox/workspace_files cần CAI_SANDBOX_BACKEND bật (mặc định ở CAI_ENV=local: backend docker, không ràng buộc
+#   provider model; backend hosted openai_code_interpreter mới chỉ cho agent model OpenAI).
 tools:
   # Built-in: tìm đoạn trích trong corpus `indexed` được bind cho agent (corpora.yaml, ADR 010) và đọc section corpus
   # `outline` theo mục lục (Spec 053); không khai connector.
@@ -48,6 +49,20 @@ tools:
     params: {server_ref: "directory:fleet-db", remote_tool: export_tinh_trang_xe, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {title: "Tình trạng xe", name_arg: view, scope_args: [filters], value_titles: {vehicle_status_asof: "Trạng thái xe", vehicle_status_log: "Nhật ký trạng thái xe", vehicle_live_snapshot: "Vị trí và pin xe", bien_ban_giao_nhan: "Biên bản giao nhận xe", lenh_sua_chua: "Lệnh sửa chữa", ton_kho_phu_tung: "Tồn kho phụ tùng", maintenance_due: "Bảo dưỡng đến hạn"}}
 
+  # Tool chỉ số (Spec 028, bổ sung 07/10/2026): một lời gọi trả chỉ số hay hỏi (JSON nhỏ vào context, có tử số, mẫu số,
+  # công thức, mốc) thay cho export + sandbox; câu hỏi tool không trả lời được vẫn export + code_sandbox.
+  - tool_id: chi_so_san_sang_xe
+    description: A02 — tỷ lệ sẵn sàng và phân rã xe chưa sẵn sàng tại một mốc, so với mốc so sánh, theo điểm/nhóm điểm
+    connector: mcp
+    params: {server_ref: "directory:fleet-db", remote_tool: chi_so_san_sang_xe, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    source: {title: "Tỷ lệ sẵn sàng xe", scope_args: [diem_id]}
+
+  - tool_id: xe_chua_san_sang
+    description: A02 — danh sách xe chưa sẵn sàng tại một mốc theo nhóm trạng thái, kèm lệnh sửa chữa, phụ tùng chờ, giao nhận
+    connector: mcp
+    params: {server_ref: "directory:fleet-db", remote_tool: xe_chua_san_sang, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    source: {title: "Xe chưa sẵn sàng", scope_args: [trang_thai, trang_thai_con, diem_id]}
+
   # A03 HA_TANG_SAC — role fleet_tool_a03
   - tool_id: describe_ha_tang_sac
     description: A03 — danh mục view miền hạ tầng sạc (tình trạng cổng, phiên sạc, tổng hợp trạm theo giờ, kế hoạch năng lực sạc)
@@ -62,6 +77,12 @@ tools:
     params: {server_ref: "directory:fleet-db", remote_tool: export_ha_tang_sac, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {title: "Hạ tầng sạc", name_arg: view, scope_args: [filters], value_titles: {cong_sac_status_log: "Nhật ký trạng thái cổng sạc", phien_sac: "Phiên sạc", summary_tram_theo_gio: "Tổng hợp trạm sạc theo giờ", planning_capacity: "Kế hoạch năng lực sạc"}}
 
+  - tool_id: chi_so_tram_sac
+    description: A03 — theo trạm tại một mốc và trong khung giờ, cổng hoạt động/lỗi, xe đang sạc/đang chờ, thời gian chờ, lấp đầy, nghẽn
+    connector: mcp
+    params: {server_ref: "directory:fleet-db", remote_tool: chi_so_tram_sac, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    source: {title: "Chỉ số trạm sạc", scope_args: [station_id]}
+
   # A04 NHU_CAU_KHU_VUC — role fleet_tool_a04
   - tool_id: describe_nhu_cau_khu_vuc
     description: A04 — danh mục view miền nhu cầu khu vực (nhu cầu theo giờ, tài xế theo ca, kế hoạch phân bổ, cung–cầu theo ca)
@@ -75,6 +96,12 @@ tools:
     result: file
     params: {server_ref: "directory:fleet-db", remote_tool: export_nhu_cau_khu_vuc, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {title: "Nhu cầu khu vực", name_arg: view, scope_args: [filters], value_titles: {nhu_cau_theo_gio: "Nhu cầu theo giờ", tai_xe_san_sang: "Tài xế sẵn sàng theo ca", ke_hoach_phan_bo: "Kế hoạch phân bổ xe", summary_cung_cau_ngay: "Cung – cầu theo ca"}}
+
+  - tool_id: chi_so_dap_ung_nhu_cau
+    description: A04 — cung–cầu theo ca của một ngày (số xe cần, tài xế, chuyến, yêu cầu thất bại, tỷ lệ đáp ứng) theo điểm/nhóm điểm
+    connector: mcp
+    params: {server_ref: "directory:fleet-db", remote_tool: chi_so_dap_ung_nhu_cau, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    source: {title: "Đáp ứng nhu cầu", scope_args: [ngay, ca, diem_id]}
 
   # A05 NOTI_BOT — role fleet_tool_a05 (chỉ kpi_snapshot)
   - tool_id: describe_kpi

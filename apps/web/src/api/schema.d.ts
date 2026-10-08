@@ -33,6 +33,25 @@ export interface paths {
      */
     get: operations["get_admin_connectors"];
   };
+  "/api/v1/admin/members": {
+    /**
+     * Create Member
+     * @description Thêm người: Template version mới, audit `member.created`.
+     */
+    post: operations["create_member"];
+  };
+  "/api/v1/admin/members/{member_id}": {
+    /**
+     * Update Member
+     * @description Sửa người (tên, role, tuyến báo cáo, khả dụng) hoặc agent (agent cha, người giám sát): audit `member.updated`.
+     */
+    put: operations["update_member"];
+    /**
+     * Delete Member
+     * @description Gỡ người khỏi org (principal `disabled`): audit `member.deleted`; chặn khi còn ràng buộc.
+     */
+    delete: operations["delete_member"];
+  };
   "/api/v1/admin/overview": {
     /**
      * Get Admin Overview
@@ -79,6 +98,26 @@ export interface paths {
      * @description Run của org, mới nhất trước theo sequence; kèm `trace_id` và link trace nếu có cấu hình.
      */
     get: operations["list_admin_runs"];
+  };
+  "/api/v1/admin/template-config": {
+    /**
+     * Get Template Config
+     * @description Nội dung Template hiện hành (agents, skills, corpora, ...) + lựa chọn cho dropdown; cần `role.manage`.
+     * `version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới).
+     */
+    get: operations["get_template_config"];
+    /**
+     * Save Template Config
+     * @description Thay các mục gửi lên: validate, ghi Template version mới, audit `template_config.saved`.
+     */
+    put: operations["save_template_config"];
+  };
+  "/api/v1/admin/template-config/agents/{agent_id}": {
+    /**
+     * Delete Template Agent
+     * @description Xóa hẳn agent đã tắt và không còn tham chiếu: Template version mới, audit `agent.deleted`.
+     */
+    delete: operations["delete_template_agent"];
   };
   "/api/v1/admin/template-versions": {
     /**
@@ -206,12 +245,26 @@ export interface paths {
      */
     get: operations["get_auth_config"];
   };
+  "/api/v1/auth/google/calendar-return": {
+    /**
+     * Finish Calendar Chain
+     * @description Công khai (MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập): về `next`
+     * (đường dẫn tương đối của web; khác → `/`) kèm `calendar=connected` (đã kết nối), `skipped` (hủy/từ chối ở Google —
+     * vẫn vào cAI) hoặc `error` (+ `reason`, ví dụ `account_mismatch` khi chọn tài khoản Google khác tài khoản đăng
+     * nhập) và `connector`. Không đọc/ghi dữ liệu.
+     */
+    get: operations["finish_calendar_chain"];
+  };
   "/api/v1/auth/google/callback": {
     /**
      * Finish Google Signin
      * @description Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên
      * cookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →
      * `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.
+     *
+     * Sửa 06/10/2026: đăng nhập thành công mà org đã bật tài khoản Google cá nhân và người này chưa kết nối (hoặc cần
+     * kết nối lại) → chuyển tới màn đồng ý Calendar của Google với cùng tài khoản (`login_hint`), quay về qua
+     * `/google/calendar-return`; không đủ điều kiện hoặc lỗi → về `next` như trước.
      */
     get: operations["finish_google_signin"];
   };
@@ -373,6 +426,14 @@ export interface paths {
      */
     post: operations["post_agent_thread_message"];
   };
+  "/api/v1/conversations/{conversation_id}/typing": {
+    /**
+     * Set Typing
+     * @description Spec 060: chỉ báo "đang nhập" tới thành viên khác của hội thoại. Dữ liệu tạm (không lưu, không replay). Header
+     * `Idempotency-Key` theo quy ước mọi mutation nhưng không dùng để dedupe: gọi lại chỉ làm mới chỉ báo.
+     */
+    post: operations["set_typing"];
+  };
   "/api/v1/corpora": {
     /**
      * List Corpora
@@ -448,7 +509,8 @@ export interface paths {
     /**
      * Share Message
      * @description Requester chia sẻ câu trả lời đang "xem riêng" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia
-     * sẻ. Người không phải requester → 403 `message_not_requester`.
+     * sẻ. Người không phải requester → 403 `message_not_requester`. Có thành viên không đọc được nguồn: cần
+     * `acknowledge_disclosure = true` (thiếu → 409); họ đọc được chữ của câu trả lời, không kèm nguồn (issue #109, có audit).
      */
     post: operations["share_message"];
   };
@@ -722,6 +784,18 @@ export interface paths {
      * @description Gửi yêu cầu: proposal `template.change` chờ admin duyệt trên một run nền tảng; audit `template_change.requested`.
      */
     post: operations["create_template_change"];
+  };
+  "/api/v1/template-changes/{proposal_id}/dismissal": {
+    /**
+     * Dismiss Template Change
+     * @description Người gửi ẩn yêu cầu đã xử lý khỏi danh sách của mình (không xóa; admin vẫn thấy). 409 khi còn đang mở.
+     */
+    put: operations["dismiss_template_change"];
+    /**
+     * Restore Template Change
+     * @description Bỏ ẩn yêu cầu đã ẩn.
+     */
+    delete: operations["restore_template_change"];
   };
   "/api/v1/templates/current": {
     /**
@@ -1189,6 +1263,8 @@ export interface components {
       current: boolean;
       /** Digest */
       digest: string;
+      /** Note */
+      note?: string | null;
       /** Template Id */
       template_id: string;
       /** Version */
@@ -1861,6 +1937,13 @@ export interface components {
       /** Reason */
       reason?: string | null;
     };
+    /** ConfigRoleOption */
+    ConfigRoleOption: {
+      /** Role Id */
+      role_id: string;
+      /** Title */
+      title: string;
+    };
     /**
      * ConfigurationApplyReceipt
      * @description Accepted khác applied; approval theo framework chung khi policy yêu cầu.
@@ -2439,6 +2522,35 @@ export interface components {
       target_agent_id: string;
     };
     /**
+     * CreateMemberCommand
+     * @description Thêm người vào org; `member_id` là định danh toàn cục, bất biến.
+     */
+    CreateMemberCommand: {
+      /**
+       * Availability
+       * @default available
+       * @enum {string}
+       */
+      availability?: "available" | "unavailable";
+      /** Display Name */
+      display_name: string;
+      /**
+       * Expected Template Version
+       * @description Version caller đang thấy; lệch → 409
+       */
+      expected_template_version: number;
+      /** Member Id */
+      member_id: string;
+      /** Position */
+      position?: string | null;
+      /** Reports To */
+      reports_to?: string | null;
+      /** Responsibilities */
+      responsibilities?: string | null;
+      /** Role Ids */
+      role_ids?: string[];
+    };
+    /**
      * CreateRoleCommand
      * @description Tạo role mới; `role_id` là định danh vĩnh viễn (được member/interaction/effect tham chiếu).
      */
@@ -2732,6 +2844,18 @@ export interface components {
       proposal_id: string;
       /** Proposal Revision */
       proposal_revision: number;
+    };
+    /** DeleteAgentReceipt */
+    DeleteAgentReceipt: {
+      /** Agent Id */
+      agent_id: string;
+      /**
+       * Digest
+       * @description Digest của Template version mới vừa ghi
+       */
+      digest: string;
+      /** Template Version */
+      template_version: number;
     };
     /** DisableConnectorCommand */
     DisableConnectorCommand: {
@@ -3077,6 +3201,18 @@ export interface components {
       /** Supervisor Ref */
       supervisor_ref?: string | null;
     };
+    /** MemberWriteReceipt */
+    MemberWriteReceipt: {
+      /**
+       * Digest
+       * @description Digest của Template version mới vừa ghi
+       */
+      digest: string;
+      /** Member Id */
+      member_id: string;
+      /** Template Version */
+      template_version: number;
+    };
     /** MemoryDeletedReceipt */
     MemoryDeletedReceipt: {
       /** Agent Id */
@@ -3197,10 +3333,17 @@ export interface components {
       run_id?: string | null;
       /** Sequence */
       sequence: number;
+      /** Shared By */
+      shared_by?: string | null;
       /** Source Message Id */
       source_message_id?: string | null;
       /** Source Refs */
       source_refs: components["schemas"]["SourceRef"][];
+      /**
+       * Sources Withheld
+       * @default false
+       */
+      sources_withheld?: boolean;
       /** Text */
       text?: string | null;
       /** Thread Id */
@@ -3318,6 +3461,8 @@ export interface components {
     MessageShareReceipt: {
       /** Conversation Id */
       conversation_id: string;
+      /** Disclosed To */
+      disclosed_to?: string[];
       /** Message Id */
       message_id: string;
       /**
@@ -3543,6 +3688,8 @@ export interface components {
     };
     /** MyConnectorsView */
     MyConnectorsView: {
+      /** Expected Email */
+      expected_email?: string | null;
       /** Items */
       items: components["schemas"]["MyConnectorView"][];
       /** Subject */
@@ -4469,6 +4616,68 @@ export interface components {
        */
       type: "logs";
     };
+    /**
+     * SaveTemplateConfigCommand
+     * @description Mục vắng mặt = giữ nguyên; mục có mặt thay thế toàn bộ mục đó. Lệch `expected_template_version` → 409.
+     */
+    SaveTemplateConfigCommand: {
+      /** Agents */
+      agents?: {
+          [key: string]: unknown;
+        }[] | null;
+      /** Corpora */
+      corpora?: {
+          [key: string]: unknown;
+        }[] | null;
+      /** Description */
+      description?: string | null;
+      /** Effects */
+      effects?: {
+          [key: string]: unknown;
+        }[] | null;
+      /**
+       * Expected Template Version
+       * @description Version caller đang thấy; lệch → 409
+       */
+      expected_template_version: number;
+      /** Name */
+      name?: string | null;
+      /**
+       * Note
+       * @description Lý do thay đổi, hiện trong lịch sử version
+       */
+      note?: string | null;
+      /** People */
+      people?: {
+        [key: string]: unknown;
+      } | null;
+      /** Roles */
+      roles?: {
+          [key: string]: unknown;
+        }[] | null;
+      /** Rooms */
+      rooms?: {
+          [key: string]: unknown;
+        }[] | null;
+      /** Rules */
+      rules?: {
+        [key: string]: unknown;
+      } | null;
+      /** Shared Instructions */
+      shared_instructions?: string | null;
+      /** Skills */
+      skills?: {
+          [key: string]: unknown;
+        }[] | null;
+      /** Tools */
+      tools?: {
+          [key: string]: unknown;
+        }[] | null;
+      /** Triggers */
+      triggers?: {
+          [key: string]: unknown;
+        }[] | null;
+    };
     /** SetAgentStatusCommand */
     SetAgentStatusCommand: {
       /** Disabled */
@@ -4484,6 +4693,26 @@ export interface components {
     SetGoogleIdentityCommand: {
       /** Email */
       email: string;
+    };
+    /**
+     * SetTypingCommand
+     * @description Spec 060: báo đang nhập (`true`, FE gửi lại định kỳ khi còn gõ) hoặc thôi nhập (`false`).
+     */
+    SetTypingCommand: {
+      /** Typing */
+      typing: boolean;
+    };
+    /**
+     * ShareMessageCommand
+     * @description Chia sẻ câu trả lời "xem riêng" với cả phòng (issue #109). Có thành viên không đọc được nguồn của câu trả lời thì
+     * requester phải xác nhận (`acknowledge_disclosure = true`): họ sẽ đọc được chữ của câu trả lời, không kèm nguồn.
+     */
+    ShareMessageCommand: {
+      /**
+       * Acknowledge Disclosure
+       * @default false
+       */
+      acknowledge_disclosure?: boolean;
     };
     /**
      * SharePointLocator
@@ -4831,6 +5060,11 @@ export interface components {
        */
       created_at: string;
       decision?: components["schemas"]["TemplateChangeDecisionView"] | null;
+      /**
+       * Dismissed
+       * @default false
+       */
+      dismissed?: boolean;
       /** Expected Version */
       expected_version: number;
       /**
@@ -4874,6 +5108,98 @@ export interface components {
       updated_at: string;
       /** Via Agent Id */
       via_agent_id?: string | null;
+    };
+    /**
+     * TemplateConfigContent
+     * @description Nội dung sửa được của Template hiện hành (không gồm `eval/`, `fixtures/`, `tool_manifests`).
+     *
+     * `people` là `{people: [...], supervisors: [...]}` đúng hình dạng people file (Spec 009 §2) của org hiện tại: người,
+     * role được gắn, tuyến báo cáo và người giám sát từng agent; lưu trong DB theo version chứ không nằm trong file Template.
+     */
+    TemplateConfigContent: {
+      /** Agents */
+      agents: {
+          [key: string]: unknown;
+        }[];
+      /** Corpora */
+      corpora: {
+          [key: string]: unknown;
+        }[];
+      /** Description */
+      description: string;
+      /** Effects */
+      effects: {
+          [key: string]: unknown;
+        }[];
+      /** Name */
+      name: string;
+      /** People */
+      people: {
+        [key: string]: unknown;
+      };
+      /** Roles */
+      roles: {
+          [key: string]: unknown;
+        }[];
+      /** Rooms */
+      rooms: {
+          [key: string]: unknown;
+        }[];
+      /** Rules */
+      rules: {
+        [key: string]: unknown;
+      };
+      /** Shared Instructions */
+      shared_instructions: string;
+      /** Skills */
+      skills: {
+          [key: string]: unknown;
+        }[];
+      /** Tools */
+      tools: {
+          [key: string]: unknown;
+        }[];
+      /** Triggers */
+      triggers: {
+          [key: string]: unknown;
+        }[];
+    };
+    /**
+     * TemplateConfigOptions
+     * @description Giá trị chọn được cho các dropdown của form: model của catalog, tool built-in, role của Template.
+     */
+    TemplateConfigOptions: {
+      /** Builtin Tools */
+      builtin_tools: string[];
+      /** Model Refs */
+      model_refs: string[];
+      /** Roles */
+      roles: components["schemas"]["ConfigRoleOption"][];
+    };
+    /** TemplateConfigReceipt */
+    TemplateConfigReceipt: {
+      /** Changed Sections */
+      changed_sections: string[];
+      /**
+       * Digest
+       * @description Digest của Template version mới vừa ghi
+       */
+      digest: string;
+      /** Template Version */
+      template_version: number;
+    };
+    /** TemplateConfigView */
+    TemplateConfigView: {
+      content: components["schemas"]["TemplateConfigContent"];
+      /** Digest */
+      digest: string;
+      options: components["schemas"]["TemplateConfigOptions"];
+      /** Org Id */
+      org_id: string;
+      /** Template Id */
+      template_id: string;
+      /** Template Version */
+      template_version: number;
     };
     /** TemplateCorpusView */
     TemplateCorpusView: {
@@ -5114,6 +5440,32 @@ export interface components {
     UpdateAgentPinsCommand: {
       /** Agent Ids */
       agent_ids: string[];
+    };
+    /**
+     * UpdateMemberCommand
+     * @description Chỉ các trường gửi lên được đổi. Người: tên, role, tuyến báo cáo, khả dụng, vị trí. Agent: `reports_to`
+     * (agent cha) và `supervisor_id` (người giám sát).
+     */
+    UpdateMemberCommand: {
+      /** Availability */
+      availability?: ("available" | "unavailable") | null;
+      /** Display Name */
+      display_name?: string | null;
+      /**
+       * Expected Template Version
+       * @description Version caller đang thấy; lệch → 409
+       */
+      expected_template_version: number;
+      /** Position */
+      position?: string | null;
+      /** Reports To */
+      reports_to?: string | null;
+      /** Responsibilities */
+      responsibilities?: string | null;
+      /** Role Ids */
+      role_ids?: string[] | null;
+      /** Supervisor Id */
+      supervisor_id?: string | null;
     };
     /**
      * UpdateModelSettingsCommand
@@ -5435,6 +5787,193 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["AdminConnectorsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Member
+   * @description Thêm người: Template version mới, audit `member.created`.
+   */
+  create_member: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateMemberCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MemberWriteReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Member
+   * @description Sửa người (tên, role, tuyến báo cáo, khả dụng) hoặc agent (agent cha, người giám sát): audit `member.updated`.
+   */
+  update_member: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        member_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateMemberCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MemberWriteReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Delete Member
+   * @description Gỡ người khỏi org (principal `disabled`): audit `member.deleted`; chặn khi còn ràng buộc.
+   */
+  delete_member: {
+    parameters: {
+      query: {
+        expected_template_version: number;
+      };
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        member_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MemberWriteReceipt"];
         };
       };
       /** @description Unauthorized */
@@ -5864,6 +6403,188 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["AdminRunPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Template Config
+   * @description Nội dung Template hiện hành (agents, skills, corpora, ...) + lựa chọn cho dropdown; cần `role.manage`.
+   * `version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới).
+   */
+  get_template_config: {
+    parameters: {
+      query?: {
+        version?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TemplateConfigView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Save Template Config
+   * @description Thay các mục gửi lên: validate, ghi Template version mới, audit `template_config.saved`.
+   */
+  save_template_config: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SaveTemplateConfigCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TemplateConfigReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Delete Template Agent
+   * @description Xóa hẳn agent đã tắt và không còn tham chiếu: Template version mới, audit `agent.deleted`.
+   */
+  delete_template_agent: {
+    parameters: {
+      query: {
+        expected_template_version: number;
+      };
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        agent_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["DeleteAgentReceipt"];
         };
       };
       /** @description Unauthorized */
@@ -7002,10 +7723,43 @@ export interface operations {
     };
   };
   /**
+   * Finish Calendar Chain
+   * @description Công khai (MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập): về `next`
+   * (đường dẫn tương đối của web; khác → `/`) kèm `calendar=connected` (đã kết nối), `skipped` (hủy/từ chối ở Google —
+   * vẫn vào cAI) hoặc `error` (+ `reason`, ví dụ `account_mismatch` khi chọn tài khoản Google khác tài khoản đăng
+   * nhập) và `connector`. Không đọc/ghi dữ liệu.
+   */
+  finish_calendar_chain: {
+    parameters: {
+      query?: {
+        next?: string | null;
+        oauth?: string | null;
+        reason?: string | null;
+        connector?: string | null;
+      };
+    };
+    responses: {
+      /** @description Chuyển trình duyệt (Location). */
+      302: {
+        content: never;
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  /**
    * Finish Google Signin
    * @description Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên
    * cookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →
    * `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.
+   *
+   * Sửa 06/10/2026: đăng nhập thành công mà org đã bật tài khoản Google cá nhân và người này chưa kết nối (hoặc cần
+   * kết nối lại) → chuyển tới màn đồng ý Calendar của Google với cùng tài khoản (`login_hint`), quay về qua
+   * `/google/calendar-return`; không đủ điều kiện hoặc lỗi → về `next` như trước.
    */
   finish_google_signin: {
     parameters: {
@@ -8292,6 +9046,69 @@ export interface operations {
     };
   };
   /**
+   * Set Typing
+   * @description Spec 060: chỉ báo "đang nhập" tới thành viên khác của hội thoại. Dữ liệu tạm (không lưu, không replay). Header
+   * `Idempotency-Key` theo quy ước mọi mutation nhưng không dùng để dedupe: gọi lại chỉ làm mới chỉ báo.
+   */
+  set_typing: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetTypingCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * List Corpora
    * @description Corpus của Template hiện hành kèm trạng thái nạp (Drive: `pending`/`ready`, snapshot, lỗi gần nhất).
    */
@@ -8872,7 +9689,8 @@ export interface operations {
   /**
    * Share Message
    * @description Requester chia sẻ câu trả lời đang "xem riêng" với cả phòng (Q10.4); kiểm lại thành viên và quyền nguồn lúc chia
-   * sẻ. Người không phải requester → 403 `message_not_requester`.
+   * sẻ. Người không phải requester → 403 `message_not_requester`. Có thành viên không đọc được nguồn: cần
+   * `acknowledge_disclosure = true` (thiếu → 409); họ đọc được chữ của câu trả lời, không kèm nguồn (issue #109, có audit).
    */
   share_message: {
     parameters: {
@@ -8882,6 +9700,11 @@ export interface operations {
       };
       path: {
         message_id: string;
+      };
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["ShareMessageCommand"] | null;
       };
     };
     responses: {
@@ -11159,6 +11982,118 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["TemplateChangeReceipt"];
         };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Dismiss Template Change
+   * @description Người gửi ẩn yêu cầu đã xử lý khỏi danh sách của mình (không xóa; admin vẫn thấy). 409 khi còn đang mở.
+   */
+  dismiss_template_change: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        proposal_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Restore Template Change
+   * @description Bỏ ẩn yêu cầu đã ẩn.
+   */
+  restore_template_change: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        proposal_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
       };
       /** @description Unauthorized */
       401: {

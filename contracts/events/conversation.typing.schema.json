@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "description": "Frame tạm (Spec 060): `user_id` đang (`typing=true`) hoặc thôi (`false`) nhập tin trong conversation.\n\nKhông có `id`/cursor, không lưu outbox, không replay; chỉ tới thành viên khác của conversation (không gửi lại cho\nchính người nhập). FE tự hết hạn chỉ báo nếu không nhận được nhịp mới, vì frame có thể bị mất.",
+  "properties": {
+    "conversation_id": {
+      "minLength": 1,
+      "title": "Conversation Id",
+      "type": "string"
+    },
+    "typing": {
+      "title": "Typing",
+      "type": "boolean"
+    },
+    "user_id": {
+      "minLength": 1,
+      "title": "User Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "conversation_id",
+    "user_id",
+    "typing"
+  ],
+  "title": "ConversationTypingFrame",
+  "type": "object"
+}

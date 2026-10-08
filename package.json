@@ -18,6 +18,8 @@
     "dev:worker": "uv run --env-file ../.env --directory backend python -m harness.coordination.runner",
     "dev:telegram": "uv run --env-file ../.env --directory backend python -m gateways.telegram",
     "dev:clear-chats": "uv run --env-file ../.env --directory backend python -m scripts.clear_conversations",
+    "dev:reset-template": "uv run --env-file ../.env --directory backend python -m scripts.reset_template_tests",
+    "dev:reset-test": "npm run dev:clear-chats -- --org org-green-sm --yes && npm run dev:reset-template -- --org org-green-sm --base 15 --yes",
     "google:ingest": "uv run --env-file ../.env --directory backend python ../tools/google/ingest_demo_corpus.py",
     "knowledge:search": "uv run --env-file ../.env --directory backend python -m knowledge.search_cli",
     "template:seed": "uv run --env-file ../.env --directory backend python -m template.cli seed",

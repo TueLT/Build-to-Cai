@@ -9,6 +9,7 @@ import { createContext, useContext, useMemo } from 'react';
 import {
   ApiError, listAllAgents, listMembers, type MemberView,
 } from './client';
+import { assignAgentMascotColors } from '../lib/agentMascotColor';
 import { useApiResource } from './useApiResource';
 
 export interface AgentOption {
@@ -86,6 +87,8 @@ export function useDirectoryResource(devUser: string): Directory {
   );
   const { reload: reloadMembers } = members;
   const { reload: reloadAgents } = agents;
+  // Gán màu mascot không trùng cho cả danh bạ trước khi các màn con render.
+  assignAgentMascotColors((agents.data ?? []).map((agent) => agent.agent_id));
   return useMemo(() => ({
     members: memberMap,
     membersError: members.error,

@@ -84,13 +84,15 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
   it('nút "+" mở hội thoại mới trống với agent đích mặc định là đỉnh tuyến báo cáo', async () => {
     const stub = stubApi();
     await openConversationA();
-    const section = screen.getByRole('region', { name: 'Agents & conversations' });
+    const section = screen.getByRole('region', { name: 'Agent & cuộc trò chuyện' });
     fireEvent.click(within(section).getAllByRole('button', { name: 'Cuộc trò chuyện mới' })[0]);
 
     await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));
     await settle();
     expect(window.location.pathname).toBe('/conversations/new');
-    expect(await screen.findByRole('heading', { name: 'Chưa có cuộc trò chuyện' })).toBeInTheDocument();
+    // Màn trống chỉ còn mascot (không chữ "Chưa có cuộc trò chuyện" — 07/10).
+    expect(await screen.findByRole('combobox')).toBeInTheDocument();
+    expect(screen.queryByText('Chưa có cuộc trò chuyện')).toBeNull();
     expect(screen.queryByText('Tin nhan cu cua hoi thoai A')).toBeNull();
     expect(await sendFirstMessage(stub)).toBe(ROOT);
   });
@@ -98,8 +100,8 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
   it('mục "Hội thoại mới" dưới một agent mở hội thoại mới với đúng agent đó', async () => {
     const stub = stubApi();
     await openConversationA();
-    const section = screen.getByRole('region', { name: 'Agents & conversations' });
-    fireEvent.click(within(section).getByTitle('policy-reader'));
+    const section = screen.getByRole('region', { name: 'Agent & cuộc trò chuyện' });
+    fireEvent.click(within(section).getByTitle('Doc quy dinh mau'));
     const newButtons = within(section).getAllByRole('button', { name: 'Cuộc trò chuyện mới' });
     fireEvent.click(newButtons[newButtons.length - 1]);
 
@@ -226,6 +228,18 @@ describe('App — danh tính theo phiên Google hoặc người mẫu (Spec 057 
     const identified = stub.calls.filter((call) => !call.url.includes('/auth/'));
     expect(identified.length).toBeGreaterThan(0);
     expect(identified.filter((call) => 'X-Dev-User' in call.headers)).toEqual([]);
+  });
+
+  it('phiên Google quay về từ bước kết nối Calendar với tài khoản khác: báo kèm email đăng nhập (sửa 06/10/2026)', async () => {
+    window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    stubApi({ me: { ...GOOGLE_ME, google_email: 'nguoi-dung@example.test' } });
+    window.history.pushState({}, '', '/tasks?calendar=error&connector=google-personal&reason=account_mismatch');
+    render(<App />);
+    expect(await screen.findByText(
+      'Bạn đã chọn tài khoản Google khác với tài khoản đăng nhập (nguoi-dung@example.test). Hãy chọn đúng tài khoản.',
+    )).toBeInTheDocument();
+    await waitFor(() => expect(window.location.search).toBe(''));
+    expect(window.location.pathname).toBe('/tasks');
   });
 
   it('phiên Google: Đăng xuất gọi POST /auth/logout rồi về /login', async () => {

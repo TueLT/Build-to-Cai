@@ -216,7 +216,7 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
             />
           )}
           {limits && (
-            <p className="text-[11px] text-[var(--muted-foreground)]">
+            <p className="text-xs text-[var(--muted-foreground)]">
               {t('agentMemory.indexLimits', { path: limits.index_path, lines: limits.max_lines,
                 chars: limits.max_chars })}
             </p>

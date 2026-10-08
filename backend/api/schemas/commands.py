@@ -13,6 +13,12 @@ class CreateConversationCommand(CommandModel):
     context_ref: OpaqueId | None = None
 
 
+class SetTypingCommand(CommandModel):
+    """Spec 060: báo đang nhập (`true`, FE gửi lại định kỳ khi còn gõ) hoặc thôi nhập (`false`)."""
+
+    typing: bool
+
+
 class PostMessageCommand(CommandModel):
     """Không có client_message_id; dedupe bằng Idempotency-Key header."""
 
@@ -30,6 +36,13 @@ class PostMessageCommand(CommandModel):
     # `follow_up_not_found`; agent khác → 422 `follow_up_agent_mismatch`; việc chưa xong → 409 `follow_up_not_finished`;
     # người gửi không đọc được kết quả (tin "xem riêng" của người khác) → 403 `follow_up_not_readable`.
     follow_up_assignment_id: OpaqueId | None = None
+
+
+class ShareMessageCommand(CommandModel):
+    """Chia sẻ câu trả lời "xem riêng" với cả phòng (issue #109). Có thành viên không đọc được nguồn của câu trả lời thì
+    requester phải xác nhận (`acknowledge_disclosure = true`): họ sẽ đọc được chữ của câu trả lời, không kèm nguồn."""
+
+    acknowledge_disclosure: bool = False
 
 
 class CancelRequestCommand(CommandModel):

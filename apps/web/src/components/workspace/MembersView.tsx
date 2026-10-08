@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import {
   ApiError,
   deleteMemberGoogleIdentity,
-  getAdminRoles,
   getCurrentTemplate,
   listMembers,
   setMemberGoogleIdentity,
@@ -17,19 +16,10 @@ import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { Modal } from '../common/Modal';
 import { TabPanel } from '../common/TabPanel';
 import { inputClass } from './AgentFormParts';
+import { ChartEditPanel, MemberFormDialog, MemberRemoveDialog, useMemberAdmin } from './MemberAdminParts';
 import { HierarchyTree, type HierarchyNode } from './HierarchyTree';
 import { RefName } from './identityDisplay';
 import { TemplateCatalog } from './TemplateCatalog';
-
-/**
- * Ai được sửa liên kết tài khoản Google (Spec 057 Q3/Q10: `role.manage` trên org). Dò như tab Role config: hỏi
- * `GET /admin/roles` và đọc `can_manage`; 403 (không có `admin.view`) hay lỗi khác = chỉ xem.
- */
-function useRoleManageAccess(devUser: string): boolean {
-  const probe = useApiResource((signal) => getAdminRoles({ devUser, signal }).then((view) => view.can_manage),
-    [devUser], undefined, `role-manage:${devUser}`);
-  return probe.data === true;
-}
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -49,7 +39,7 @@ function GoogleIdentityCell({ member, canManage, onEdit, onUnlink }: {
   const { t } = useTranslation();
   if (member.kind !== 'user') return <span className="text-[var(--muted-foreground)]">—</span>;
   const email = member.google_email ?? null;
-  const action = 'text-[11px] text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-2 hover:text-[var(--foreground)]';
+  const action = 'text-xs text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-2 hover:text-[var(--foreground)]';
   return (
     <div className="space-y-1" onClick={(event) => event.stopPropagation()}>
       {email ? (
@@ -188,9 +178,13 @@ export function orgChartNodes(members: MemberView[], labels: { user: string; age
 function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersViewProps) {
   const { t } = useTranslation();
   const { members: all, reload: reloadDirectory } = useDirectory();
-  const canManageGoogle = useRoleManageAccess(devUser);
+  const admin = useMemberAdmin(devUser);
+  const canManageGoogle = admin.canManage;
   const [editing, setEditing] = useState<MemberView | null>(null);
   const [unlinking, setUnlinking] = useState<MemberView | null>(null);
+  // Spec 061: thêm/sửa/gỡ thành viên. `memberForm` = null (đóng), 'create' hoặc người/agent đang sửa.
+  const [memberForm, setMemberForm] = useState<MemberView | 'create' | null>(null);
+  const [removing, setRemoving] = useState<MemberView | null>(null);
   const [kind, setKind] = useState<KindFilter>('all');
   const [role, setRole] = useState('all');
   // Lọc kind/role do API làm (GET /members?kind=&role=).
@@ -213,13 +207,25 @@ function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersView
     page.reload();
     reloadDirectory();
   };
-  const th ='text-left font-semibold text-[11px] uppercase tracking-wider text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
+  const membersChanged = () => {
+    setMemberForm(null);
+    setRemoving(null);
+    admin.reload();
+    page.reload();
+    reloadDirectory();
+  };
+  const th ='text-left font-semibold text-xs uppercase tracking-wider text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2.5">
         <Dropdown<KindFilter> options={kindOptions} value={kind} onChange={setKind} showCheckmark aria-label={t('members.kindFilter')} />
         <Dropdown<string> options={roleOptions} value={role} onChange={setRole} showCheckmark aria-label={t('members.roleFilter')} />
+        {admin.canManage && (
+          <button type="button" className="btn primary ml-auto" onClick={() => setMemberForm('create')}>
+            {t('members.admin.add')}
+          </button>
+        )}
       </div>
       {page.error && <ApiErrorBanner error={page.error} onRetry={page.reload} />}
       {page.loading && <ApiLoading label={t('members.loading')} />}
@@ -235,7 +241,8 @@ function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersView
                   <th className={th}>{t('members.columns.roles')}</th>
                   <th className={th}>{t('members.columns.reportsTo')}</th>
                   <th className={th}>{t('members.columns.google')}</th>
-                  <th className={`${th} pr-4`}>{t('members.columns.availability')}</th>
+                  <th className={`${th} ${admin.canManage ? '' : 'pr-4'}`}>{t('members.columns.availability')}</th>
+                  {admin.canManage && <th className={`${th} pr-4`}>{t('members.admin.actions')}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -249,7 +256,7 @@ function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersView
                         onClick={(event) => { event.stopPropagation(); onSelectMember(member.member_id); }}>
                         {member.display_name}
                       </button>
-                      <div className="font-mono text-[10px] text-[var(--muted-foreground)]">{member.member_id}</div>
+                      <div className="font-mono text-xs text-[var(--muted-foreground)]">{member.member_id}</div>
                     </td>
                     <td className="py-2.5 px-3">
                       <span className={`badge ${member.kind === 'user' ? 'blue' : 'purple'}`}>{t(member.kind === 'user' ? 'common.user' : 'common.agent')}</span>
@@ -261,11 +268,27 @@ function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersView
                       <GoogleIdentityCell member={member} canManage={canManageGoogle}
                         onEdit={() => setEditing(member)} onUnlink={() => setUnlinking(member)} />
                     </td>
-                    <td className="py-2.5 pl-3 pr-4">
+                    <td className={`py-2.5 pl-3 ${admin.canManage ? '' : 'pr-4'}`}>
                       <span className={`badge ${member.availability === 'available' ? 'green' : ''}`}>
                         {t(member.availability === 'available' ? 'common.available' : 'common.unavailable')}
                       </span>
                     </td>
+                    {admin.canManage && (
+                      <td className="py-2.5 pl-3 pr-4" onClick={(event) => event.stopPropagation()}>
+                        <div className="flex flex-wrap gap-x-3">
+                          <button type="button" className="text-[11px] text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-2 hover:text-[var(--foreground)]"
+                            aria-label={t('members.admin.editLabel', { name: member.display_name })} onClick={() => setMemberForm(member)}>
+                            {t('members.admin.edit')}
+                          </button>
+                          {member.kind === 'user' && (
+                            <button type="button" className="text-[11px] text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-2 hover:text-[var(--red)]"
+                              aria-label={t('members.admin.removeLabel', { name: member.display_name })} onClick={() => setRemoving(member)}>
+                              {t('members.admin.remove')}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -280,13 +303,19 @@ function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersView
       {unlinking && (
         <GoogleIdentityUnlinkDialog devUser={devUser} member={unlinking} onClose={() => setUnlinking(null)} onDone={identityChanged} />
       )}
+      {memberForm && (
+        <MemberFormDialog devUser={devUser} admin={admin} members={all} member={memberForm === 'create' ? null : memberForm}
+          onClose={() => setMemberForm(null)} onSaved={membersChanged} />
+      )}
+      {removing && <MemberRemoveDialog devUser={devUser} admin={admin} member={removing} onClose={() => setRemoving(null)} onDone={membersChanged} />}
     </div>
   );
 }
 
-function ChartTab({ selectedMemberId, onSelectMember }: Omit<MembersViewProps, 'devUser'>) {
+function ChartTab({ devUser, selectedMemberId, onSelectMember }: MembersViewProps) {
   const { t } = useTranslation();
   const { members, membersError, reload } = useDirectory();
+  const admin = useMemberAdmin(devUser);
   const nodes = useMemo(() => orgChartNodes([...members.values()], {
     user: t('common.user'), agent: t('common.agent'), unavailable: t('common.unavailable'),
   }), [members, t]);
@@ -296,6 +325,9 @@ function ChartTab({ selectedMemberId, onSelectMember }: Omit<MembersViewProps, '
     <div className="space-y-2">
       <p className="text-xs text-[var(--muted-foreground)]">{t('members.chartNote')}</p>
       <HierarchyTree nodes={nodes} selectedId={selectedMemberId} onSelect={onSelectMember} ariaLabel={t('members.tabs.chart')} />
+      {admin.canManage && (
+        <ChartEditPanel devUser={devUser} admin={admin} members={members} memberId={selectedMemberId} onSaved={reload} />
+      )}
     </div>
   );
 }
@@ -331,7 +363,7 @@ export const MembersView: React.FC<MembersViewProps> = (props) => {
       </div>
       <TabPanel active={tab === 'directory'}><DirectoryTab {...props} /></TabPanel>
       <TabPanel active={tab === 'chart'}>
-        <ChartTab selectedMemberId={props.selectedMemberId} onSelectMember={props.onSelectMember} />
+        <ChartTab {...props} />
       </TabPanel>
       <TabPanel active={tab === 'template'}><TemplateTab devUser={props.devUser} onSelectMember={props.onSelectMember} /></TabPanel>
     </section>

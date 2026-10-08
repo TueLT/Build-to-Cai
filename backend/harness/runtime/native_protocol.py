@@ -101,7 +101,11 @@ class _RetrieveArgs(_Args):
 class _AssignmentArgs(_Args):
     delegation_key: str = Field(description="Khóa ngắn, không trùng trong lượt.")
     target_agent_id: str = Field(description="agent_id trong delegates hoặc principal_id của member task_candidate.")
-    objective: str = Field(description="Việc cần làm, đủ ngữ cảnh: bên nhận không thấy hội thoại của bạn.")
+    objective: str = Field(description="Việc cần làm, đủ ngữ cảnh: bên nhận không thấy hội thoại của bạn. Viết markdown "
+                                       "gọn để người đọc lướt được: dòng đầu là một câu mục tiêu; sau đó mỗi ý một gạch "
+                                       "đầu dòng ngắn (`- `) — phạm vi và mốc thời gian, cần trả về gì, giới hạn (vd. không "
+                                       "thực hiện). Tên trường, mã, tên tool/biến đặt trong `backtick`. Không dùng tiêu đề "
+                                       "(#) hay bảng.")
     input_refs: list[str] = Field(description="Ref được chuyển cho bên nhận: file:<file_id> của file đính kèm, hoặc "
                                               "file_id rf_… của artifact/file trong sandbox để bên nhận dùng lại thay vì "
                                               "export lại; có thể rỗng.")
