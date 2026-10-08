@@ -109,7 +109,7 @@ export function AgentsView({ devUser, initialAgentId = null, onSaved }: {
       </button>)}
     </div>}
     {showTabs && <TabPanel active={activeTab === 'requests'}><MyChangeRequests devUser={devUser} reloadKey={requestsVersion} /></TabPanel>}
-    {creating && creationOptions && <AgentCreateForm devUser={devUser} options={creationOptions}
+    {creating && creationOptions && <AgentCreateForm devUser={devUser} draftKey={`agents:${devUser}`} options={creationOptions}
       onCancel={() => setCreating(false)}
       onCreated={receipt => {
         setCreating(false); setSelected(receipt.agent_id); reloadAll(); onSaved?.();
@@ -167,6 +167,10 @@ export function AgentsView({ devUser, initialAgentId = null, onSaved }: {
 }
 
 /** Dòng trạng thái khi agent còn yêu cầu đang chờ: nói rõ chờ ai, để người gửi biết vì sao nút gửi bị khóa. */
+const REASON_KEYS = ['what', 'why', 'impact'] as const;
+type ReasonKey = typeof REASON_KEYS[number];
+const EMPTY_REASON: Record<ReasonKey, string> = { what: '', why: '', impact: '' };
+
 function waitingText(t: (key: string, options?: Record<string, unknown>) => string, change: TemplateChangeView): string {
   const names = (change.approvers ?? []).map(approver => approver.display_name).join(', ');
   return change.status === 'approved' ? t('agents.requestApplying')
@@ -213,13 +217,26 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onDirtyChange, onReque
   const [notice, setNotice] = useState('');
   // Spec 058: người không lưu trực tiếp được thì bấm gửi (hoặc tắt/bật) mở hộp xác nhận: xem lại thay đổi, ghi lý do (bắt buộc).
   const [confirming, setConfirming] = useState<'configure' | 'status' | null>(null);
-  const [reason, setReason] = useState('');
-  // Câu xác nhận đã gửi ở đầu form: giữ tới khi người dùng đóng hoặc gửi yêu cầu khác (form đã quay về cấu hình hiện hành).
+  // Lý do có hai cách nhập: 3 mục có hướng dẫn (mặc định) hoặc viết tự do cho người không rành. Cả hai ghép ra một chuỗi
+  // `reason`; ở dạng 3 mục thì phải đủ cả ba, thiếu mục nào thì rỗng.
+  const [reasonParts, setReasonParts] = useState<Record<ReasonKey, string>>(EMPTY_REASON);
+  const [reasonFree, setReasonFree] = useState('');
+  const [freeForm, setFreeForm] = useState(false);
+  const partsText = (parts: Record<ReasonKey, string>) => REASON_KEYS.filter(key => parts[key].trim())
+    .map(key => `${t(`agents.requestReasonGuide.${key}.label`)}: ${parts[key].trim()}`).join('\n');
+  const resetReason = () => { setReasonParts(EMPTY_REASON); setReasonFree(''); setFreeForm(false); };
+  // Đổi sang viết tự do: mang theo phần đã điền ở 3 mục để không mất công.
+  const switchReasonForm = () => {
+    if (!freeForm && !reasonFree.trim()) setReasonFree(partsText(reasonParts));
+    setFreeForm(value => !value);
+  };
+  const reason = freeForm ? reasonFree.trim()
+    : REASON_KEYS.every(key => reasonParts[key].trim()) ? partsText(reasonParts) : '';
   const [sent, setSent] = useState('');
   // "Quay lại sửa" rồi mở lại đúng loại yêu cầu thì giữ lý do đã gõ; đổi sang loại khác (sửa ↔ tắt/bật) thì bắt đầu trống.
   const reasonFor = useRef<'configure' | 'status' | null>(null);
   const openConfirm = (kind: 'configure' | 'status') => {
-    if (reasonFor.current !== kind) setReason('');
+    if (reasonFor.current !== kind) resetReason();
     reasonFor.current = kind; setError(null); setConfirming(kind);
   };
   const appliedRef = useRef(config.data ? JSON.stringify(config.data) : null);
@@ -300,7 +317,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onDirtyChange, onReque
       // Thay đổi chỉ có hiệu lực khi admin duyệt: form về cấu hình hiện hành.
       if (confirming === 'configure') setDraft(agentCommand(view));
       const text = sentNotice(t, receipt);
-      setConfirming(null); setReason(''); setNotice(text); setSent(text);
+      setConfirming(null); resetReason(); setNotice(text); setSent(text);
     } catch (cause) { if (live.current) setError(asError(cause)); }
     finally { submitting.current = false; if (live.current) setBusy(false); }
   }
@@ -442,7 +459,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onDirtyChange, onReque
           {barStatus}
         </>}
       </span>
-      <button className="btn ghost" type="button" disabled={locked || readOnly || !dirty} onClick={() => { setDraft(agentCommand(view)); setError(null); setReason(''); }}>{t('agents.discard')}</button>
+      <button className="btn ghost" type="button" disabled={locked || readOnly || !dirty} onClick={() => { setDraft(agentCommand(view)); setError(null); resetReason(); }}>{t('agents.discard')}</button>
       <span title={submitHint}>
         <button className="btn primary" form="agent-config-form" type="submit" disabled={submitDisabled}>
           {propose ? t('agents.submitRequest') : (busy ? t('agents.saving') : t('agents.save'))}
@@ -463,11 +480,39 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onDirtyChange, onReque
         <p className="text-[var(--muted-foreground)]">{t('agents.confirmIntro')}</p>
         <ChangesTable rows={confirming === 'status'
           ? [{ field: 'status', before: statusLabel(Boolean(view.disabled)), after: statusLabel(!view.disabled) }] : changes} />
-        <label className={fieldClass}>{t('agents.requestReason')}
-          <textarea className={inputClass} rows={3} maxLength={2000} autoFocus placeholder={t('agents.requestReasonPlaceholder')}
-            value={reason} onChange={e => setReason(e.target.value)} />
-        </label>
-        {!reason.trim() && <p className="text-[var(--muted-foreground)]">{t('agents.requestReasonRequired')}</p>}
+        <div className={fieldClass} role="group" aria-label={t('agents.requestReason')}>
+          <span>{t('agents.requestReason')}</span>
+          {/* Khung góp ý kiểu form đánh giá: mỗi mục một ô, nhãn đậm + gợi ý xám làm placeholder; phải điền đủ cả ba.
+              Người không rành đổi sang viết tự do bằng nút bên dưới. */}
+          <div className="space-y-3 rounded-lg bg-[var(--secondary)] p-3 focus-within:ring-2 focus-within:ring-[var(--ring)]">
+            {freeForm ? (
+              <div>
+                <label htmlFor="agent-request-reason-free" className="sr-only">{t('agents.requestReason')}</label>
+                <textarea id="agent-request-reason-free" rows={6} maxLength={2000} autoFocus
+                  className="block w-full resize-none border-0 bg-transparent p-0 text-sm leading-snug outline-none placeholder:text-[var(--muted-foreground)]"
+                  placeholder={t('agents.requestReasonFreeHint')}
+                  value={reasonFree} onChange={e => setReasonFree(e.target.value)} />
+              </div>
+            ) : REASON_KEYS.map((key, index) => (
+              <div key={key}>
+                <label htmlFor={`agent-request-reason-${key}`} className="block text-sm font-medium text-[var(--foreground)]">
+                  {t(`agents.requestReasonGuide.${key}.label`)}
+                </label>
+                <textarea id={`agent-request-reason-${key}`} rows={2} maxLength={700} autoFocus={index === 0}
+                  className="mt-1 block w-full resize-none border-0 bg-transparent p-0 text-sm leading-snug outline-none placeholder:text-[var(--muted-foreground)]"
+                  placeholder={t(`agents.requestReasonGuide.${key}.hint`)} value={reasonParts[key]}
+                  onChange={e => setReasonParts(parts => ({ ...parts, [key]: e.target.value }))} />
+              </div>
+            ))}
+            <p className="text-right text-sm text-[var(--muted-foreground)]">
+              {t('agents.requestReasonCount', { count: reason.length })}
+            </p>
+          </div>
+          <button type="button" className="self-start text-xs text-[var(--blue)] underline underline-offset-2" onClick={switchReasonForm}>
+            {t(freeForm ? 'agents.requestReasonUseGuided' : 'agents.requestReasonUseFree')}
+          </button>
+        </div>
+        {!reason.trim() && <p className="text-[var(--muted-foreground)]">{t(freeForm ? 'agents.requestReasonRequiredFree' : 'agents.requestReasonRequired')}</p>}
         {actionError && <ConfigurationError error={actionError} saving onRetry={() => setError(null)} />}
       </div>
     </Modal>}

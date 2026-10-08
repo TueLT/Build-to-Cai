@@ -17,6 +17,14 @@ const CONFIG = {
   ],
 };
 
+/** Điền đủ 3 mục của lý do; trả về chuỗi được ghép gửi cho admin. */
+function fillReason(dialog: HTMLElement, what: string, why = 'Lý do thử nghiệm', impact = 'Không ảnh hưởng ai') {
+  fireEvent.change(within(dialog).getByLabelText('Thay đổi gì'), { target: { value: what } });
+  fireEvent.change(within(dialog).getByLabelText('Vì sao cần đổi'), { target: { value: why } });
+  fireEvent.change(within(dialog).getByLabelText('Ảnh hưởng'), { target: { value: impact } });
+  return `Thay đổi gì: ${what}\nVì sao cần đổi: ${why}\nẢnh hưởng: ${impact}`;
+}
+
 describe('AgentsView', () => {
   it('chọn skill từ skill_options (tên + mô tả) và lưu skill_ids', async () => {
     const stub = stubFetch((url, init) => {
@@ -66,7 +74,7 @@ describe('AgentsView', () => {
     expect(screen.queryByText(/Chưa có thay đổi nào/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Đã lưu/)).not.toBeInTheDocument();
     // Ô lý do không còn nằm cuối form: chỉ có trong hộp xác nhận.
-    expect(screen.queryByLabelText('Lý do')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Thay đổi gì')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Hướng dẫn mới' } });
     fireEvent.change(screen.getByLabelText('Tên agent'), { target: { value: 'Phân tích mới' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' }));
@@ -78,12 +86,12 @@ describe('AgentsView', () => {
     // Lý do bắt buộc.
     const send = within(dialog).getByRole('button', { name: 'Gửi yêu cầu' });
     expect(send).toBeDisabled();
-    fireEvent.change(within(dialog).getByLabelText('Lý do'), { target: { value: 'Cần ngắn gọn hơn' } });
+    const reason = fillReason(dialog, 'Cần ngắn gọn hơn');
     fireEvent.click(send);
     expect(await screen.findByRole('status')).toHaveTextContent('Đã gửi yêu cầu cho admin duyệt');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     const [request] = stub.callsTo('/api/v1/template-changes').filter(call => call.method === 'POST');
-    expect(request.body).toMatchObject({ operation: 'agent.configure', target: 'stock-analyst', summary: 'Cần ngắn gọn hơn',
+    expect(request.body).toMatchObject({ operation: 'agent.configure', target: 'stock-analyst', summary: reason,
       body: { instructions: 'Hướng dẫn mới', name: 'Phân tích mới', expected_version: 0 } });
     expect(stub.callsTo('/configuration-revisions')).toHaveLength(0);
   });
@@ -123,11 +131,18 @@ describe('AgentsView', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Gửi yêu cầu tắt agent Phân tích mẫu' });
     expect(within(dialog).getByRole('rowheader')).toHaveTextContent('Trạng thái');
     expect(stub.callsTo('/api/v1/template-changes').filter(call => call.method === 'POST')).toHaveLength(0);
-    fireEvent.change(within(dialog).getByLabelText('Lý do'), { target: { value: 'Tạm dừng để rà soát' } });
+    // Người không rành: đổi sang viết tự do, phần đã điền ở 3 mục được mang theo.
+    fireEvent.change(within(dialog).getByLabelText('Thay đổi gì'), { target: { value: 'Tắt agent' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Không rõ điền thế nào? Viết tự do' }));
+    const free = within(dialog).getByRole('textbox');
+    expect(free).toHaveValue('Thay đổi gì: Tắt agent');
+    expect(within(dialog).getByRole('button', { name: 'Gửi yêu cầu' })).toBeEnabled();
+    const reason = 'Tạm dừng để rà soát';
+    fireEvent.change(free, { target: { value: reason } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Gửi yêu cầu' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã gửi yêu cầu cho admin duyệt');
     const [request] = stub.callsTo('/api/v1/template-changes').filter(call => call.method === 'POST');
-    expect(request.body).toMatchObject({ operation: 'agent.set_status', target: 'stock-analyst', summary: 'Tạm dừng để rà soát',
+    expect(request.body).toMatchObject({ operation: 'agent.set_status', target: 'stock-analyst', summary: reason,
       body: { expected_template_version: 3, disabled: true } });
   });
 
@@ -228,7 +243,7 @@ describe('AgentsView', () => {
     fireEvent.change(await screen.findByLabelText('Instructions', undefined, { timeout: 3000 }), { target: { value: 'Hướng dẫn mới' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' }));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText('Lý do'), { target: { value: 'Cần ngắn gọn hơn' } });
+    const reason = fillReason(dialog, 'Cần ngắn gọn hơn');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Gửi yêu cầu' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã chuyển cho Quản trị org Green SM (user-fleet-admin) duyệt');
     // Thông báo ở đầu form có nút mở danh sách yêu cầu (form đã về cấu hình hiện hành).

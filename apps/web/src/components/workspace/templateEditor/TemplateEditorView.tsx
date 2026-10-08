@@ -7,9 +7,12 @@ import {
   type AdminTemplateVersionView, type AgentCreationOptions, type AgentLifecycleReceipt, type SaveTemplateConfigCommand,
   type TemplateConfigView,
 } from '../../../api/client';
+import { CaiMascot } from '../../common/CaiMascot';
 import { Modal } from '../../common/Modal';
+import { agentMascotColor } from '../../../lib/agentMascotColor';
+import type { CaiMascotColor } from '../../../lib/caiMascotSprite';
 import { Spinner } from '../../common/Loading';
-import { AgentCreateForm } from '../AgentCreateForm';
+import { AgentCreateForm, hasAgentDraft } from '../AgentCreateForm';
 import { ROLE_ACTIONS } from '../AdminView';
 import {
   changeList, clone, isDirty, labelOf, modelFrom, patchOf, shown, validate, type ApiContent, type Docs, type Model,
@@ -54,6 +57,12 @@ type Load = { state: 'loading' } | { state: 'forbidden' } | { state: 'error'; er
  * file của Template theo nhóm, giữa là biểu mẫu (hoặc YAML), phải là thay đổi chưa lưu, ghi chú bắt buộc, nút lưu và lịch sử.
  * Mỗi lần lưu tạo một Template version mới; chỉ người có `role.manage` mở được (server trả 403 cho người khác).
  */
+/** Ô gõ tên agent để xác nhận (tắt/xóa): chặn dán, kéo thả chữ vào, cắt/chép và menu chuột phải — người dùng phải tự gõ từng ký tự. */
+const blockClipboard = (event: React.SyntheticEvent) => event.preventDefault();
+const noClipboardProps = {
+  onPaste: blockClipboard, onCopy: blockClipboard, onCut: blockClipboard, onDrop: blockClipboard, onContextMenu: blockClipboard,
+};
+
 export function TemplateEditorView({ devUser }: { devUser: string }) {
   const { i18n } = useTranslation();
   setTemplateEditorLang(i18n.language);
@@ -64,12 +73,17 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
   const [versionsError, setVersionsError] = useState(false);
   // Version cũ đang được nạp vào bản nháp (chưa lưu); lưu lại sẽ tạo version mới với nội dung đó.
   const [restoredFrom, setRestoredFrom] = useState<number | null>(null);
+  // Agent đã tạo mặc định bị khóa (chỉ xem) để admin không sửa nhầm; bấm "Chỉnh sửa agent" mới mở khóa, một agent một lúc.
+  const [editingAgent, setEditingAgent] = useState<string | null>(null);
   // Thêm/tắt agent (Spec 014): mỗi thao tác tạo Template version mới nên chỉ làm khi không có thay đổi chưa lưu.
   const [creationOptions, setCreationOptions] = useState<AgentCreationOptions | null>(null);
   const [creating, setCreating] = useState(false);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [lifecycleError, setLifecycleError] = useState<ApiError | null>(null);
   const [confirmDisable, setConfirmDisable] = useState(false);
+  const [confirmName, setConfirmName] = useState('');
+  // Xóa agent (bản mẫu, chưa có chức năng): 'confirm' = hỏi gõ tên, 'blocked' = báo tính năng đang tắt.
+  const [deleteStep, setDeleteStep] = useState<'confirm' | 'blocked' | null>(null);
   const versionsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!versionsOpen || versions !== null) return;
@@ -156,7 +170,17 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
     return tr(TITLES[id] || id);
   };
 
+  // Nhãn ở menu trái: bỏ phần chú thích trong ngoặc ở cuối tên skill, ví dụ "Chỉ số hạ tầng sạc (tính trong sandbox)" → "Chỉ số hạ tầng sạc".
+  // Tên đầy đủ vẫn nằm ở tiêu đề trang và tooltip.
+  const navLabel = (id: string) => {
+    const title = titleOf(id);
+    return id.startsWith('skill:') ? title.replace(/\s*\([^()]*\)\s*$/, '') || title : title;
+  };
+
   const select = (id: string) => {
+    setCreating(false); // form tạo agent tự lưu nháp nên rời đi không mất
+    // Rời agent đang mở khóa thì khóa lại, trừ khi còn thay đổi chưa lưu (khóa lại sẽ che mất chúng).
+    if (editingAgent && editingAgent !== id && !isDirty(base, draft, editingAgent)) setEditingAgent(null);
     setSel(id);
     setTab('form');
     setConfirm(false);
@@ -235,6 +259,7 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
       setNote('');
       setConfirm(false);
       setRestoredFrom(null);
+      setEditingAgent(null);
       setVersions(null);
       toast(tr('Đã lưu thành v{{v}}.', { v: receipt.template_version }));
       await fetchView();
@@ -244,7 +269,7 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
       setSaving(false);
     }
   };
-  const discard = () => { setDraft(clone(base)); setRestoredFrom(null); setNote(''); setConfirm(false); setSaveError(null); toast(tr('Đã hủy thay đổi chưa lưu.')); };
+  const discard = () => { setDraft(clone(base)); setRestoredFrom(null); setEditingAgent(null); setNote(''); setConfirm(false); setSaveError(null); toast(tr('Đã hủy thay đổi chưa lưu.')); };
 
   const copyYaml = () => {
     const text = yamlText(sel, draft);
@@ -275,7 +300,9 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
   const groups: { title: string; ids: string[] }[] = [
     { title: 'Template', ids: ['template', 'agents-md'] },
     { title: tr('Người dùng'), ids: ['people'] },
-    { title: 'Agent', ids: model.agentIds.map((f) => `agent:${f}`) },
+    // Chỉ sắp thứ tự hiển thị theo tên (A01 → A05); thứ tự trong template.yaml giữ nguyên.
+    { title: 'Agent', ids: model.agentIds.map((f) => `agent:${f}`)
+      .sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true })) },
     { title: tr('Tri thức và công cụ'), ids: ['corpora', 'tools'] },
     { title: tr('Hành động và quyền'), ids: ['effects', 'roles'] },
     { title: tr('Phòng, quy tắc, lịch'), ids: ['rooms', 'rules', 'triggers'] },
@@ -330,8 +357,8 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
                 {g.ids.map((id) => {
                   const bad = v.list.some((x) => x.e === id), dirty = isDirty(base, draft, id);
                   return (
-                    <button type="button" key={id} className="tp-nav-item" aria-current={sel === id ? 'true' : undefined} onClick={() => select(id)}>
-                      <span className="nav-label">{titleOf(id)}</span>
+                    <button type="button" key={id} className="tp-nav-item" title={titleOf(id)} aria-current={sel === id ? 'true' : undefined} onClick={() => select(id)}>
+                      <span className="nav-label">{navLabel(id)}</span>
                       {bad ? <><span className="tp-dot bad" aria-hidden="true" /><span className="sr">{tr('có lỗi')}</span></> : null}
                       {dirty ? <><span className="tp-dot" aria-hidden="true" /><span className="sr">{tr('có thay đổi')}</span></> : null}
                     </button>
@@ -340,13 +367,19 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
                 {g.title === 'Agent' ? (
                   <button type="button" className="tp-nav-item tp-nav-add" onClick={() => void openCreate()}
                     disabled={dirtyCount > 0} title={dirtyCount > 0 ? tr('Lưu hoặc hủy thay đổi trước khi thêm agent.') : undefined}>
-                    + {tr('Thêm agent')}
+                    + {tr('Thêm agent')}{hasAgentDraft(`${devUser}:${model.templateId}`) ? ` · ${tr('bản nháp')}` : ''}
                   </button>
                 ) : null}
               </div>
             ))}
           </nav>
 
+          {creating && creationOptions ? (
+            <div className="editor editor-form" ref={editorRef} role="region" aria-label={tr('Thêm agent')}>
+              <AgentCreateForm devUser={devUser} options={creationOptions} draftKey={`${devUser}:${model.templateId}`}
+                onCreated={(receipt) => void agentCreated(receipt)} onCancel={() => setCreating(false)} />
+            </div>
+          ) : (
           <div className="editor" ref={editorRef} role="region" aria-label={titleOf(sel)}>
             {restoredFrom !== null ? (
               <p className="callout info tp-restore-note" role="status">
@@ -354,24 +387,30 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
               </p>
             ) : null}
             <header className="ehead">
-              <h2>{titleOf(sel)}</h2>
-              <p className="file tp-mono">{fileOf(sel, model.templateId)}</p>
+              {/* Agent: mascot đại diện (cùng màu với sidebar/sơ đồ) đứng bên trái tên và đường dẫn file. */}
+              <div style={sel.startsWith('agent:') ? { display: 'flex', alignItems: 'center', gap: 14 } : undefined}>
+                {sel.startsWith('agent:') ? (
+                  <CaiMascot color={(draft[sel]?.mascot_color as CaiMascotColor | undefined) ?? agentMascotColor(sel.slice('agent:'.length))} scale={6}
+                    className="h-[42px] w-[60px] flex-none" />
+                ) : null}
+                <div style={{ minWidth: 0, display: 'grid', gap: 6 }}>
+                  <h2>{titleOf(sel)}</h2>
+                  <p className="file tp-mono">{fileOf(sel, model.templateId)}</p>
+                </div>
+              </div>
               {sel.startsWith('agent:') ? (
                 <div className="tp-lifecycle">
-                  <span className={`badge ${draft[sel]?.disabled ? '' : 'green'}`}>{draft[sel]?.disabled ? tr('Đang tắt') : tr('Đang hoạt động')}</span>
-                  {dirtyCount > 0 ? <span className="help">{tr('Lưu hoặc hủy thay đổi trước khi tắt/bật agent.')}</span> : null}
-                  {confirmDisable ? (
-                    <>
-                      <span>{tr('Tắt agent này? Agent sẽ không nhận việc mới; lịch sử được giữ.')}</span>
-                      <button type="button" className="tp-btn tp-btn-danger tp-btn-sm" disabled={lifecycleBusy} onClick={() => void toggleAgent()}>{tr('Xác nhận tắt')}</button>
-                      <button type="button" className="tp-btn tp-btn-sm" onClick={() => setConfirmDisable(false)}>{tr('Hủy')}</button>
-                    </>
-                  ) : draft[sel]?.disabled ? (
-                    <button type="button" className="tp-btn tp-btn-sm" disabled={dirtyCount > 0 || lifecycleBusy} onClick={() => void toggleAgent()}>{tr('Bật lại agent')}</button>
+                  <span className={`tp-pixel-badge ${draft[sel]?.disabled ? 'off' : 'ok'}`}>{draft[sel]?.disabled ? tr('Đang tắt') : tr('Đang hoạt động')}</span>
+                  {editingAgent === sel ? (
+                    <button type="button" className="tp-btn tp-btn-sm" disabled={isDirty(base, draft, sel)}
+                      title={isDirty(base, draft, sel) ? tr('Lưu hoặc hủy thay đổi trước khi khóa lại.') : undefined}
+                      onClick={() => setEditingAgent(null)}>{tr('Khóa lại')}</button>
                   ) : (
-                    <button type="button" className="tp-btn tp-btn-sm" disabled={dirtyCount > 0 || lifecycleBusy} onClick={() => setConfirmDisable(true)}>{tr('Tắt agent')}</button>
+                    <>
+                      <span className="tp-pixel-badge warn">{tr('Đang khóa')}</span>
+                      <button type="button" className="tp-btn tp-btn-sm tp-btn-primary" onClick={() => setEditingAgent(sel)}>{tr('Chỉnh sửa agent')}</button>
+                    </>
                   )}
-                  {lifecycleError ? <p className="err" role="alert">{lifecycleError.message}</p> : null}
                 </div>
               ) : null}
               <div className="tp-tabs" role="tablist" aria-label={tr('Chế độ xem')}>
@@ -389,10 +428,44 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
                     <pre className="code" tabIndex={0} id="yaml-pre" aria-label={tr('Nội dung file')}>{yamlText(sel, draft)}</pre>
                   </div>
                 </section>
+              ) : sel.startsWith('agent:') && editingAgent !== sel ? (
+                <>
+                  <p className="callout info" role="note">{tr('Agent đã tạo đang được khóa để tránh sửa nhầm. Bấm “Chỉnh sửa agent” để mở khóa.')}</p>
+                  <fieldset disabled aria-label={tr('Nội dung agent (đang khóa)')} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}><FormFor id={sel} /></fieldset>
+                </>
               ) : <FormFor id={sel} />}
+              {sel.startsWith('agent:') && tab === 'form' ? (
+                <section className="tp-danger" aria-label={tr('Vùng nguy hiểm')}>
+                  <h2>{tr('Vùng nguy hiểm')}</h2>
+                  <div className="tp-danger-box">
+                    <div className="tp-danger-row">
+                      <div>
+                        <strong>{draft[sel]?.disabled ? tr('Bật lại agent này') : tr('Tắt agent này')}</strong>
+                        <p>{draft[sel]?.disabled ? tr('Agent sẽ nhận việc mới trở lại.') : tr('Agent sẽ không nhận việc mới; lịch sử được giữ.')}
+                          {dirtyCount > 0 ? ` ${tr('Lưu hoặc hủy thay đổi trước khi tắt/bật agent.')}` : ''}</p>
+                      </div>
+                      {draft[sel]?.disabled ? (
+                        <button type="button" className="tp-btn" disabled={dirtyCount > 0 || lifecycleBusy} onClick={() => void toggleAgent()}>{tr('Bật lại agent')}</button>
+                      ) : (
+                        <button type="button" className="tp-btn tp-btn-danger" disabled={dirtyCount > 0 || lifecycleBusy}
+                          onClick={() => { setConfirmName(''); setLifecycleError(null); setConfirmDisable(true); }}>{tr('Tắt agent')}</button>
+                      )}
+                    </div>
+                    {lifecycleError && !confirmDisable ? <p className="err" role="alert">{lifecycleError.message}</p> : null}
+                    {/* Nút xóa chỉ là bản mẫu: hỏi gõ tên rồi báo tính năng đang bị hệ thống tắt, không gọi API, không xóa gì. */}
+                    <div className="tp-danger-row tp-danger-row-sep">
+                      <div>
+                        <strong>{tr('Xóa agent này')}</strong>
+                        <p>{tr('Xóa vĩnh viễn agent khỏi Template. Không thể hoàn tác.')}</p>
+                      </div>
+                      <button type="button" className="tp-btn tp-btn-danger" onClick={() => { setConfirmName(''); setDeleteStep('confirm'); }}>{tr('Xóa agent')}</button>
+                    </div>
+                  </div>
+                </section>
+              ) : null}
             </div>
           </div>
-
+          )}
           <aside className="changes" aria-label={tr('Thay đổi chưa lưu')}>
             <div className="chg-head"><h2>{tr('Thay đổi chưa lưu')}</h2><span className="count">{dirtyCount ? tr('{{n}} thay đổi', { n: dirtyCount }) : ''}</span></div>
             <div>
@@ -451,12 +524,60 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
             ) : null}
           </aside>
         </div>
+        {confirmDisable && sel.startsWith('agent:') ? (() => {
+          const agentName = String(draft[sel]?.display_name || sel.slice('agent:'.length));
+          const matches = confirmName === agentName;
+          return (
+            <Modal isOpen onClose={() => { if (!lifecycleBusy) setConfirmDisable(false); }} size="md" title={tr('Tắt agent {{name}}?', { name: agentName })}
+              footer={<>
+                <button type="button" className="btn ghost" disabled={lifecycleBusy} onClick={() => setConfirmDisable(false)}>{tr('Hủy')}</button>
+                <button type="button" className="btn primary" style={{ background: 'var(--red)', borderColor: 'var(--red)', color: '#fff' }}
+                  disabled={!matches || lifecycleBusy} onClick={() => void toggleAgent()}>{tr('Tôi hiểu, tắt agent này')}</button>
+              </>}>
+              <div className="space-y-3 text-sm">
+                <p>{tr('Agent sẽ không nhận request hay lịch chạy mới và bị ẩn khỏi danh sách giao việc. Lịch sử được giữ; bật lại được sau.')}</p>
+                <label className="block space-y-1">
+                  <span>{tr('Gõ đúng tên agent để xác nhận:')} <strong className="select-none" onCopy={blockClipboard} onCut={blockClipboard} onContextMenu={blockClipboard}>{agentName}</strong></span>
+                  <input className="w-full rounded-lg border border-[var(--input)] bg-[var(--background)] px-3 py-2 text-sm" autoFocus autoComplete="off" {...noClipboardProps}
+                    spellCheck={false} aria-label={tr('Tên agent để xác nhận')} value={confirmName} onChange={(ev) => setConfirmName(ev.target.value)} />
+                </label>
+                {lifecycleError ? <p role="alert" className="text-[var(--red)]">{lifecycleError.message}</p> : null}
+              </div>
+            </Modal>
+          );
+        })() : null}
+        {deleteStep && sel.startsWith('agent:') ? (() => {
+          const agentName = String(draft[sel]?.display_name || sel.slice('agent:'.length));
+          if (deleteStep === 'blocked') {
+            return (
+              <Modal isOpen onClose={() => setDeleteStep(null)} size="md" title={tr('Chưa thể xóa agent')}
+                footer={<button type="button" className="btn primary" autoFocus onClick={() => setDeleteStep(null)}>{tr('Đã hiểu')}</button>}>
+                <div className="space-y-2 text-sm" role="alert">
+                  <p>{tr('Tính năng xóa agent hiện đang bị hệ thống tắt.')}</p>
+                  <p className="text-[var(--muted-foreground)]">{tr('Không có gì bị xóa: agent {{name}} vẫn nguyên vẹn. Nếu cần ngừng dùng agent, hãy dùng “Tắt agent”.', { name: agentName })}</p>
+                </div>
+              </Modal>
+            );
+          }
+          return (
+            <Modal isOpen onClose={() => setDeleteStep(null)} size="md" title={tr('Xóa agent {{name}}?', { name: agentName })}
+              footer={<>
+                <button type="button" className="btn ghost" onClick={() => setDeleteStep(null)}>{tr('Hủy')}</button>
+                <button type="button" className="btn primary" style={{ background: 'var(--red)', borderColor: 'var(--red)', color: '#fff' }}
+                  disabled={confirmName !== agentName} onClick={() => setDeleteStep('blocked')}>{tr('Tôi hiểu, xóa agent này')}</button>
+              </>}>
+              <div className="space-y-3 text-sm">
+                <p>{tr('Agent sẽ bị xóa vĩnh viễn khỏi Template và không thể hoàn tác.')}</p>
+                <label className="block space-y-1">
+                  <span>{tr('Gõ đúng tên agent để xác nhận:')} <strong className="select-none" onCopy={blockClipboard} onCut={blockClipboard} onContextMenu={blockClipboard}>{agentName}</strong></span>
+                  <input className="w-full rounded-lg border border-[var(--input)] bg-[var(--background)] px-3 py-2 text-sm" autoFocus autoComplete="off" {...noClipboardProps}
+                    spellCheck={false} aria-label={tr('Tên agent để xác nhận')} value={confirmName} onChange={(ev) => setConfirmName(ev.target.value)} />
+                </label>
+              </div>
+            </Modal>
+          );
+        })() : null}
         <div className={`toast${toastShown ? ' show' : ''}`} role="status" aria-live="polite">{toastText}</div>
-        {creating && creationOptions ? (
-          <Modal isOpen onClose={() => setCreating(false)} size="lg" title={tr('Thêm agent')}>
-            <AgentCreateForm devUser={devUser} options={creationOptions} onCreated={(receipt) => void agentCreated(receipt)} onCancel={() => setCreating(false)} />
-          </Modal>
-        ) : null}
       </div>
     </Ctx.Provider>
   );

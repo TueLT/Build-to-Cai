@@ -39,6 +39,15 @@ def load_template(conn, org_id: str, version: int) -> Template:
     return template_from_content(content)
 
 
+def agent_mascot_colors(conn, org_id: str) -> dict[str, str]:
+    """Màu mascot admin đã chọn theo agent trong Template hiện hành; agent không khai thì không có trong kết quả."""
+    pin = current_pin(conn, org_id)
+    if pin is None:
+        return {}
+    return {agent.member_id: agent.mascot_color for agent in load_template(conn, org_id, pin.version).agents
+            if agent.mascot_color}
+
+
 def disabled_agent_ids(conn, org_id: str) -> frozenset[str]:
     """Agent bị tắt trong Template version hiện hành (Spec 014 §3); org chưa có Template → rỗng."""
     pin = current_pin(conn, org_id)

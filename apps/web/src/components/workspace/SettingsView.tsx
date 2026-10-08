@@ -13,6 +13,7 @@ import {
   type ApprovalMode,
   type ReasoningSummaryMode,
 } from '../../api/client';
+import { THEME_PREFERENCES, setThemePreference, useThemePreference } from '../../lib/theme';
 import { useApprovalMode } from '../../api/useApprovalMode';
 import { CHAT_LAYOUTS, setChatLayout, useChatLayout, type ChatLayout } from '../../lib/chatLayout';
 import { useApiResource, type ApiResource } from '../../api/useApiResource';
@@ -457,13 +458,40 @@ function LayoutPreview({ layout }: { layout: ChatLayout }) {
   );
 }
 
+/** Giao diện sáng/tối của riêng trình duyệt này (`lib/theme`): theo hệ thống, sáng hoặc tối. */
+function ThemeSettings() {
+  const { t } = useTranslation();
+  const preference = useThemePreference();
+  return (
+    <section className={sectionClass} aria-label={t('settings.theme.title')}>
+      <h3 className={sectionHeadingClass}>{t('settings.theme.title')}</h3>
+      <p className="text-xs text-[var(--muted-foreground)]">{t('settings.theme.intro')}</p>
+      <div role="radiogroup" aria-label={t('settings.theme.title')} className="space-y-2">
+        {THEME_PREFERENCES.map((value) => (
+          <label key={value} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm transition-colors ${
+            preference === value ? 'border-[var(--blue)] bg-[var(--blue-soft)]/40' : 'border-[var(--border)] hover:bg-[var(--secondary)]'}`}>
+            <input type="radio" name="theme" className="mt-0.5" value={value} checked={preference === value}
+              onChange={() => setThemePreference(value)} />
+            <span>
+              <span className="block font-medium">{t(`settings.theme.options.${value}.label`)}</span>
+              <span className="block text-xs text-[var(--muted-foreground)]">{t(`settings.theme.options.${value}.description`)}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /** Kiểu bố cục hội thoại của riêng trình duyệt này (`lib/chatLayout`): Slack cột giữa, Slack sát trái hoặc hai phía (Messenger). */
 export function ChatAppearanceSettings() {
   const { t } = useTranslation();
   const layout = useChatLayout();
   const [savedNotice, setSavedNotice] = useState(false);
   return (
-    <section className={`${sectionClass} max-w-2xl`} aria-label={t('settings.appearance.title')}>
+    <div className="max-w-2xl space-y-8">
+    <ThemeSettings />
+    <section className={sectionClass} aria-label={t('settings.appearance.title')}>
       <h3 className={sectionHeadingClass}>{t('settings.appearance.title')}</h3>
       <p className="text-xs text-[var(--muted-foreground)]">{t('settings.appearance.intro')}</p>
       <div role="radiogroup" aria-label={t('settings.appearance.title')} className="space-y-2">
@@ -484,6 +512,7 @@ export function ChatAppearanceSettings() {
       </div>
       <p role="status" className="text-xs text-[var(--muted-foreground)]">{savedNotice ? t('settings.appearance.saved') : ''}</p>
     </section>
+    </div>
   );
 }
 

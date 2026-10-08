@@ -1,6 +1,6 @@
 import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { setThemePreference, useResolvedTheme } from './lib/theme';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { NavPage, Persona, PersonaId } from './types/cai-workspace';
@@ -274,11 +274,7 @@ function WorkspaceApp({
       return !value;
     });
   };
-  // Đọc từ DOM thay vì hằng số: WorkspaceApp remount theo `key` nên state sẽ lệch khỏi
-  // data-theme mà toggleTheme đã ghi (đổi danh tính, đăng xuất rồi đăng nhập lại).
-  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
-    document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
-  );
+  const theme = useResolvedTheme();
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
   // Inspector cần mount trước rồi mới thêm class "open" ở khung hình sau (để CSS transition
@@ -545,33 +541,7 @@ function WorkspaceApp({
     [goToConversation, openTaskById, handleMarkNotificationRead, navigate, changePage]
   );
 
-  // Đổi theme cùng một khung hình: `.theme-switching` tắt transition để các phần tử có
-  // `transition: background/color` không đổi màu chậm hơn phần còn lại (gây cảm giác giật).
-  // Trình duyệt có View Transitions thì crossfade cả trang giữa ảnh cũ và mới.
-  const toggleTheme = () => {
-    const nextTheme = theme === 'light' ? 'dark' : 'light';
-    const root = document.documentElement;
-    const apply = () => {
-      root.classList.add('theme-switching');
-      flushSync(() => setTheme(nextTheme));
-      if (nextTheme === 'dark') {
-        root.setAttribute('data-theme', 'dark');
-        root.classList.add('dark');
-      } else {
-        root.removeAttribute('data-theme');
-        root.classList.remove('dark');
-      }
-      // Ép tính lại style khi transition còn tắt, rồi mới bật lại.
-      void window.getComputedStyle(root).backgroundColor;
-      window.setTimeout(() => root.classList.remove('theme-switching'), 0);
-    };
-    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (typeof document.startViewTransition === 'function' && !reduceMotion) {
-      document.startViewTransition(apply);
-    } else {
-      apply();
-    }
-  };
+  const toggleTheme = () => setThemePreference(theme === 'light' ? 'dark' : 'light');
 
   const handleSelectMember = useCallback((memberId: string) => {
     setSelectedMemberId(memberId);
