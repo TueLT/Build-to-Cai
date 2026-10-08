@@ -2,6 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Hash, Lock, Share2 } from 'lucide';
 import type { ConversationView, Message, RoomView } from '../../api/client';
+import { AvatarGroup } from '../common/AvatarGroup';
 import { MorphIcon } from '../common/MorphIcon';
 import { useRefDescription, useRefDisplay } from './identityDisplay';
 import { AgentAvatarBox, PersonAvatar } from './MessageRow';
@@ -102,7 +103,7 @@ function BarPopover({ label, trigger, testId, children, buttonClassName = '' }: 
     <div ref={ref} className="relative flex-none">
       <button ref={buttonRef} type="button" data-testid={testId} aria-expanded={open} aria-controls={open ? panelId : undefined}
         aria-label={label} title={label} onClick={() => setOpen(!open)}
-        className={`flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-[length:var(--chat-small)] font-semibold text-[var(--foreground)] hover:bg-[var(--secondary)] ${buttonClassName}`}>
+        className={`flex h-8 items-center gap-1.5 rounded-lg px-2 text-[length:var(--chat-small)] font-semibold text-[var(--foreground)] hover:bg-[var(--secondary)] ${buttonClassName}`}>
         {trigger}
       </button>
       {open && (
@@ -114,6 +115,9 @@ function BarPopover({ label, trigger, testId, children, buttonClassName = '' }: 
     </div>
   );
 }
+
+/** Đường kính avatar trong nhóm ảnh thành viên của thanh phòng (px). */
+const AVATAR_PILE_SIZE = 26;
 
 /** Một việc đang chạy trong phòng (lượt của agent gốc hoặc việc agent giao) cho danh sách "Việc đang chạy". */
 export interface RunningTask {
@@ -140,8 +144,13 @@ export function RoomBar({ room, viewer, running, children }: {
   const describe = useRefDescription();
   const agents = [room.lead_agent_id, ...room.agent_ids.filter((id) => id !== room.lead_agent_id)];
   const total = room.members.length + agents.length;
-  const pile = [...room.members.slice(0, 2).map((member) => ({ kind: 'person' as const, id: member.principal_id })),
-    ...agents.slice(0, 2).map((id) => ({ kind: 'agent' as const, id }))];
+  // Thứ tự cố định: người theo thứ tự thành viên phòng, rồi agent (agent chính đứng đầu); AvatarGroup lo "+N".
+  const pile = [
+    ...room.members.map((member) => ({ key: `person-${member.principal_id}`, label: member.display_name,
+      fallback: <PersonAvatar refId={member.principal_id} size={AVATAR_PILE_SIZE} /> })),
+    ...agents.map((id) => ({ key: `agent-${id}`, label: refDisplay(id).label,
+      fallback: <AgentAvatarBox agentRef={id} size={AVATAR_PILE_SIZE} /> })),
+  ];
   // Màu người theo `color_index` của thành viên phòng (cả khi thanh nằm ở thanh trên cùng, ngoài khung chat).
   const outerHue = usePersonHue();
   const hueOf = React.useCallback((ref: string) => {
@@ -154,11 +163,7 @@ export function RoomBar({ room, viewer, running, children }: {
       <BarPopover testId="room-members" label={t('rooms.membersCount', { count: total })} trigger={(
         <>
           <span className="hidden sm:flex" aria-hidden="true">
-            {pile.map((item, index) => (
-              <span key={`${item.kind}-${item.id}`} className={`rounded-md ring-2 ring-[var(--background)] ${index ? '-ml-1.5' : ''}`}>
-                {item.kind === 'person' ? <PersonAvatar refId={item.id} size={20} /> : <AgentAvatarBox agentRef={item.id} size={20} />}
-              </span>
-            ))}
+            <AvatarGroup items={pile} max={4} size={AVATAR_PILE_SIZE} />
           </span>
           <span>{total}</span>
         </>

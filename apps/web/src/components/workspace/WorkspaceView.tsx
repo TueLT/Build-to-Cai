@@ -14,7 +14,7 @@ import { ChatComposer } from '../common/ChatComposer';
 import { Dropdown } from '../common/Dropdown';
 import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
-import { AlertCircle, ArrowRight, Bell, ChevronDown, MessageSquare, Pause, Send } from 'lucide';
+import { AlertCircle, ArrowRight, ArrowUp, Bell, ChevronDown, MessageSquare, Pause } from 'lucide';
 import { MultiAgentArchitectureDiagram, agentMascotColor, type DiagramAgent } from './MultiAgentArchitectureDiagram';
 import { taskStatusLabel, TASK_STATUS_TONE } from './apiLabels';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
@@ -357,15 +357,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
             popover={slash.menu}
             ariaLabel={t('workspace.composerLabel')}
             placeholder={t('workspace.assignPlaceholder')}
+            placeholderHints={[t('workspace.hintSlash')]}
             leading={<span className="flex h-7 w-7 flex-none items-center justify-center text-[var(--muted-foreground)]"><MorphIcon icon={MessageSquare} size={14} /></span>}
             trailing={
               <button
                 type="submit"
                 disabled={!prompt.trim() || sending}
                 aria-label={sending ? t('workspace.sending') : t('workspace.send')}
-                className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+                aria-busy={sending || undefined}
+                className="send-btn flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
               >
-                <MorphIcon icon={Send} size={13} />
+                <MorphIcon icon={ArrowUp} size={14} />
               </button>
             }
           />
