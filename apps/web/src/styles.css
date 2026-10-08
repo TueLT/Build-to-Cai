@@ -329,6 +329,23 @@ a:focus-visible,
 }
 .composer-tool:hover:not(:disabled) { background: var(--secondary); color: var(--foreground); }
 .composer-tool:disabled { cursor: not-allowed; opacity: .35; }
+/* Nút gửi của ô soạn (ChatComposer): rỗng thì thu nhỏ, mờ và mũi tên quay sang trái; có chữ thì phóng lên mượt và
+   mũi tên quay lên; rê chuột đẩy mũi tên lên một chút; bấm thì lún; đang gửi (aria-busy) thì mũi tên hướng lên và
+   nhấp nháy. Hình dáng/màu do nơi dùng đặt. */
+.send-btn {
+  transition: transform 200ms var(--ease-out), opacity var(--transition), background var(--transition);
+}
+.send-btn:disabled { transform: scale(.88); }
+.send-btn:not(:disabled):active { transform: scale(.92); }
+.send-btn > * { transition: transform 240ms var(--ease-out); }
+.send-btn:disabled:not([aria-busy="true"]) > * { transform: rotate(-90deg); }
+.send-btn:not(:disabled):hover > * { transform: translateY(-1px); }
+.send-btn[aria-busy="true"] > * { animation: send-pulse 1s ease-in-out infinite; }
+@keyframes send-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  .send-btn, .send-btn > * { transition: none; }
+  .send-btn[aria-busy="true"] > * { animation: none; }
+}
 /* Mục G: dải "đang làm" ngay trên khung soạn (như "đang gõ…" của Slack); mở các bước thì cuộn trong dải. */
 .live-strip {
   display: flex;

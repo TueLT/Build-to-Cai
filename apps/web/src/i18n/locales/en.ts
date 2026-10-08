@@ -358,6 +358,7 @@ export const en: Translations = {
     assignTo: 'Assign to',
     assignTarget: 'Receiving agent',
     assignPlaceholder: 'Describe the work to assign',
+    hintSlash: 'Type / to choose a skill',
     sending: 'Sending…',
     notification: {
       open: 'Open',
@@ -1533,6 +1534,8 @@ export const en: Translations = {
     newBelow: '{{count}} new messages',
     composerMention: 'Mention an agent or person',
     composerSlash: 'Choose a skill',
+    hintMention: 'Type @ to mention an agent or person',
+    hintSlash: 'Type / to choose a skill',
     replyToAgent: 'Reply to agent',
     replyToQuestion: "Answer the agent's question",
     ask: {

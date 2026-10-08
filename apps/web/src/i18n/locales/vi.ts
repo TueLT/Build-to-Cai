@@ -360,6 +360,7 @@ export const vi = {
     assignTo: 'Giao cho',
     assignTarget: 'Agent nhận việc',
     assignPlaceholder: 'Mô tả công việc cần giao',
+    hintSlash: 'Gõ / để chọn skill',
     sending: 'Đang gửi…',
     notification: {
       open: 'Mở',
@@ -1539,6 +1540,8 @@ export const vi = {
     newBelow: '{{count}} tin mới',
     composerMention: 'Nhắc agent hoặc người',
     composerSlash: 'Chọn skill',
+    hintMention: 'Gõ @ để nhắc agent hoặc người',
+    hintSlash: 'Gõ / để chọn skill',
     replyToAgent: 'Trả lời agent',
     replyToQuestion: 'Trả lời câu hỏi của agent',
     ask: {

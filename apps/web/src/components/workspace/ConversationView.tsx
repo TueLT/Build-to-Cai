@@ -72,6 +72,7 @@ import { applyTarget, guidanceAgent, ownActiveRuns, type SteerTarget } from './s
 import {
   AlertCircle,
   ArrowDown,
+  ArrowUp,
   AtSign,
   BarChart3,
   CornerUpLeft,
@@ -85,7 +86,6 @@ import {
   Paperclip,
   Pause,
   Play,
-  Send,
   SquareSlash,
   Zap,
 } from 'lucide';
@@ -1650,6 +1650,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             : guidanceMode ? t('conversation.pause.guidancePlaceholder')
             // Phòng và chat riêng cùng một placeholder; tên phòng và gợi ý "@" vẫn có trong nhãn cho screen reader.
             : t('conversation.composerPlaceholder')}
+          // Gợi ý luân phiên chỉ ở chế độ nhập thường; đang trả lời/hướng dẫn thì placeholder theo ngữ cảnh đứng yên.
+          placeholderHints={inputWait || guidanceMode ? undefined : [
+            ...(mentionAgents.length > 0 ? [t('conversation.hintMention')] : []),
+            t('conversation.hintSlash'),
+          ]}
           // Một dòng: menu "+" gồm đính kèm, tệp của hội thoại, nhắc agent/người ("@"), chọn skill ("/").
           leading={composerMenuItems.length === 0 ? undefined : (
             <div ref={composerMenuRef} className="relative flex-none">
@@ -1700,9 +1705,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   disabled={!inputValue.trim() || sending || replyPending || uploading || pausing}
                   aria-label={sending ? t('conversation.sendingStatus') : inputWait ? t('conversation.replyToAgent')
                     : guidanceMode ? t('conversation.pause.sendGuidance') : t('conversation.send')}
-                  className="flex h-7 w-8 flex-none items-center justify-center rounded-md bg-[var(--foreground)] text-[var(--background)] transition hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+                  aria-busy={sending || undefined}
+                  className="send-btn flex h-7 w-8 flex-none items-center justify-center rounded-md bg-[var(--foreground)] text-[var(--background)] hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
                 >
-                  <MorphIcon icon={Send} size={13} />
+                  <MorphIcon icon={ArrowUp} size={14} />
                 </button>
               )}
               {showPauseButton && (
