@@ -327,7 +327,7 @@ def test_default_roles_d07(loaded):
         DIRECTOR: ("giam-doc-van-hanh",), MANAGER: ("quan-ly-doi-xe",), NO_ROLE: (),
         "user-fleet-workshop": ("truong-xuong",),
         # Tài khoản demo giữ mọi role của Template để kiểm thử mọi màn hình (quyết định khi mở Spec 056).
-        ADMIN: ("giam-doc-van-hanh", "quan-ly-doi-xe", "truong-xuong", "org-admin"),
+        ADMIN: ("giam-doc-van-hanh", "quan-ly-doi-xe", "org-admin"),
         # Principal hệ thống của Telegram gateway cho org này (Spec 027, một bot một org).
         "user-telegram-gateway-fleet": ("org-admin",)}
     assert {p.principal_id: p.supervisor_principal_id for p in profiles if p.kind == "agent"} == {

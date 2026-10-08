@@ -28,9 +28,11 @@ people:
   - principal_id: user-fleet-admin
     display_name: Quản trị org Green SM
     org_id: org-green-sm
-    # Tài khoản demo giữ mọi role của Template để kiểm thử mọi màn hình và flow (như org-admin của
-    # `_sample`); Template thật nên cấp hẹp hơn.
-    role_ids: [giam-doc-van-hanh, quan-ly-doi-xe, truong-xuong, org-admin]
+    # Tài khoản demo giữ gần như mọi role của Template để kiểm thử mọi màn hình và flow (như org-admin của
+    # `_sample`); Template thật nên cấp hẹp hơn. Không giữ truong-xuong: role nhận việc giao_viec_xuong và người được mời
+    # họp phải có đúng một người, nếu không A01 phải hỏi lại "giao cho ai" (issue #119); thử màn xưởng bằng
+    # user-fleet-workshop.
+    role_ids: [giam-doc-van-hanh, quan-ly-doi-xe, org-admin]
     reports_to: null
     availability: available
 
