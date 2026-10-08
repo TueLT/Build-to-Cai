@@ -56,7 +56,7 @@ def resolve_candidates(conn: Connection, org_id: str, role_id: str) -> list[Cand
     if pin is None:
         return []
     rows = conn.execute(
-        select(principals.c.principal_id, principals.c.display_name)
+        select(principals.c.principal_id, principals.c.display_name, member_profiles.c.position)
         .join(member_profiles, (member_profiles.c.principal_id == principals.c.principal_id)
               & (member_profiles.c.org_id == principals.c.org_id))
         .join(role_memberships, (role_memberships.c.principal_id == member_profiles.c.principal_id)
@@ -67,7 +67,8 @@ def resolve_candidates(conn: Connection, org_id: str, role_id: str) -> list[Cand
                role_memberships.c.role_id == role_id)
         .order_by(principals.c.principal_id)
     ).all()
-    return [Candidate(principal_id=row.principal_id, display_name=row.display_name) for row in rows]
+    return [Candidate(principal_id=row.principal_id, display_name=row.display_name, position=row.position or "")
+            for row in rows]
 
 
 def effect_spec(effect: Effect, template: Template | None = None) -> EffectSpec | None:
