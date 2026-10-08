@@ -9,10 +9,8 @@ version run đã pin và member hiện hành. Kết quả là một trong ba:
 - `ask`: không chọn được người nhận hợp lệ (0 ứng viên, hoặc từ 2 ứng viên mà requester chưa
   xác nhận người được chọn) — hỏi requester bằng wait `input`, không đoán.
 
-Từ 2 ứng viên: nếu lượt MỚI NHẤT của requester nêu đích danh (ID, tên hiển thị hoặc chức danh) đúng một ứng viên thì
-harness đặt `recipient_ref` theo người đó (không phụ thuộc model điền đúng); nêu nhiều người thì hỏi; không nêu ai thì
-chỉ nhận lựa chọn của model nếu một lượt của requester trong history đã nêu ID/tên của người đó. Người duyệt vẫn xác
-nhận lần cuối trong phê duyệt.
+"Requester đã xác nhận" nghĩa là một lượt trả lời của requester trong history nêu đúng ID hoặc
+tên hiển thị của ứng viên được chọn. Người duyệt vẫn xác nhận lần cuối trong phê duyệt.
 
 Effect `kind: tool` (Spec 022 §2): không có người nhận. `payload.fields` là đối số tool, validate theo
 `input_schema` đã pin (`payload_schema` của spec); `recipient_ref` luôn là `tool:<tool_id>` (harness đặt, không
@@ -38,8 +36,6 @@ from harness.runtime.types import EffectPayload, ProposalDraft
 class Candidate:
     principal_id: str
     display_name: str
-    # Chức danh trong profile (vd "Trưởng xưởng kỹ thuật"): requester hay gọi người nhận theo chức danh thay vì ID/tên.
-    position: str = ""
 
 
 @dataclass(frozen=True)
@@ -104,22 +100,6 @@ def _confirmed(candidate: Candidate, requester_id: str, history: Iterable[Mappin
     )
 
 
-def _mentions(candidate: Candidate, text: str) -> bool:
-    return any(name and name.casefold() in text for name in
-               (candidate.principal_id, candidate.display_name, candidate.position))
-
-
-def _named_by_requester(candidates: tuple[Candidate, ...], requester_id: str,
-                        history: Iterable[Mapping[str, Any]]) -> list[Candidate]:
-    """Ứng viên được nêu đích danh (ID, tên hiển thị hoặc chức danh) trong lượt MỚI NHẤT của requester.
-
-    Chỉ xét lượt cuối để lời nhắc ở lượt trước không bị coi là lựa chọn của yêu cầu hiện tại; lượt trả lời câu hỏi
-    "giao cho ai?" cũng là lượt cuối nên vẫn được nhận."""
-    last = next((str(m.get("text", "")).casefold() for m in reversed(list(history))
-                 if m.get("author_ref") == requester_id), "")
-    return [c for c in candidates if _mentions(c, last)]
-
-
 def check_effect_proposal(
     draft: ProposalDraft,
     view: EffectCatalogView | None,
@@ -144,16 +124,6 @@ def check_effect_proposal(
     if not candidates:
         return EffectCheck("ask", platform_message("effect.no_candidates", role=spec.recipient_role))
     listed = ", ".join(f"{c.display_name} ({c.principal_id})" for c in candidates)
-    if len(candidates) > 1:
-        history = list(history)
-        named = _named_by_requester(candidates, view.requester_id, history)
-        if len(named) == 1:
-            # Requester đã chỉ đích danh đúng một người: harness tự đặt recipient_ref, không phụ thuộc model điền đúng.
-            return EffectCheck("ok", candidates=ids, recipient_ref=named[0].principal_id)
-        if len(named) > 1:
-            # Lượt mới nhất nêu nhiều ứng viên: chưa chọn ai, không đoán.
-            return EffectCheck("ask", platform_message("effect.choose_recipient", role=spec.recipient_role,
-                                                       candidates=listed))
     if draft.recipient_ref not in ids:
         if len(candidates) == 1:
             return EffectCheck("repair", f"recipient_ref phải là ứng viên duy nhất {ids[0]} của role {spec.recipient_role}")
