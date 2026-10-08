@@ -35,9 +35,10 @@ from template.model import Template
 from template.policy import build_template_policy, Member
 from template.runtime import tool_views
 from tests.mcp_support import DIRECTORY_FILE_ENV, use_directory
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
-SAMPLE_B = REPO / "templates" / "_sample_b"
+SAMPLE_B = FIXTURE_TEMPLATES / "_sample_b"
 TOOL = "ticket_lookup"
 AGENT = "kb-researcher"
 SETTINGS = McpSettings(timeout_seconds=5, max_response_bytes=1_000_000, max_output_chars=8000)
@@ -119,7 +120,7 @@ def test_sample_b_discovers_and_pins_manifest_in_template_content(sample, mcp_fi
 
 
 def test_template_without_connector_tools_keeps_digest_shape():
-    plain = load_template_dir(REPO / "templates" / "_sample")
+    plain = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     assert plain.tool_manifests == () and "tool_manifests" not in template_content(plain)
 
 

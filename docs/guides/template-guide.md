@@ -1,6 +1,6 @@
 # Hướng dẫn cấu hình Template
 
-Dành cho team AI khi dựng một use case mới trên cAI. Áp dụng cho Template **format_version 2** (graph agent hợp nhất, Spec 015). Hai Template mẫu để tham khảo: `templates/_sample` (kho hàng) và `templates/_sample_b` (bàn dịch vụ); `templates/_sample_debate` là Template test của tranh luận có điều phối (Spec 019, §4.3a); `templates/_sample_sandbox` là Template test của sandbox chạy code (Spec 024, §4.4 mục e).
+Dành cho team AI khi dựng một use case mới trên cAI. Áp dụng cho Template **format_version 2** (graph agent hợp nhất, Spec 015). `templates/` chỉ chứa Template thật (`templates/green_sm_fleet`). Template mẫu để tham khảo là fixture test của platform, ở `backend/tests/fixtures/templates/`: `_sample` (kho hàng) và `_sample_b` (bàn dịch vụ); `_sample_debate` cho tranh luận có điều phối (Spec 019, §4.3a); `_sample_sandbox` cho sandbox chạy code (Spec 024, §4.4 mục e); `_sample_files` cho file đính kèm.
 
 ---
 
@@ -36,7 +36,7 @@ Hình dung như một sơ đồ tổ chức:
 
 | Bước | Làm gì | Lệnh (chạy từ root repo) |
 | --- | --- | --- |
-| 1 | Copy Template mẫu gần giống nhất | copy `templates/_sample` → `templates/<ten-use-case>` |
+| 1 | Copy Template mẫu gần giống nhất | copy `backend/tests/fixtures/templates/_sample` (hoặc `templates/green_sm_fleet`) → `templates/<ten-use-case>` |
 | 2 | Sửa `template.yaml` (id, org, tên) | — |
 | 3 | Khai role, agent, tool, corpus, rule… | xem §4 |
 | 4 | Kiểm tra (không ghi DB) | `npm run template:validate -- templates/<ten-use-case>` |
@@ -338,7 +338,7 @@ tố) chỉ vì thư mục khác nhau: khai tool một lần, effect ghi một l
 - Tool W/X **không** gắn vào `tools` của agent: agent chỉ dùng qua effect `kind: tool` (§4.8), nên mỗi lần ghi đều cần con người duyệt đúng đối số.
 - Annotation của server không cấp hay hạ tier; tool ghi được phép tự khai `destructiveHint`.
 
-**e) Sandbox chạy code — `code_sandbox` (Spec 024):** agent chạy Python (pandas…) trong sandbox không mạng, không credential (OpenAI Code Interpreter) để lọc/tính trên **file của run** — ngoài những gì tool có sẵn trả lời được.
+**e) Sandbox chạy code — `code_sandbox` (Spec 024, Spec 031 §2):** agent chạy Python (pandas…) trong sandbox không mạng, không credential để lọc/tính trên **file của run** — ngoài những gì tool có sẵn trả lời được. Backend theo deployment: `docker` (mặc định ở local — container của platform, file ở `/work`) hoặc `openai_code_interpreter`.
 
 ```yaml
 tools:
@@ -377,12 +377,13 @@ Tiêu đề ví dụ: "Trạng thái xe · KV02 · 06:00 29/09/2026" (mốc lấ
 cách hiện cố định (`code_sandbox` = phép tính, corpus = tài liệu, `read_file`, `memory`) nên không khai `source`.
 
 - **Dữ liệu vào sandbox chỉ là file của run.** Tool khai `result: file` lưu kết quả đầy đủ thành file (không cắt theo trần ký tự của tool, có trần byte riêng `CAI_SANDBOX_MAX_FILE_BYTES`); model chỉ thấy tóm tắt (tên, loại, số dòng, cột, `file_id`) rồi đọc file trong sandbox. Google: dùng `sheets_export` (CSV đầy đủ của một sheet) với `result: file`, thay cho `sheets_read` (tối đa 500 ô). `result: file` chỉ cho tool MCP đọc (R/RX).
-- **Agent nào có sandbox** do `tools` của agent quyết định; không agent nào có mặc định. Chỉ agent dùng model OpenAI (`model_ref` có provider `openai`).
+- **Agent nào có sandbox** do `tools` của agent quyết định; không agent nào có mặc định. Backend `openai_code_interpreter` chỉ cho agent dùng model OpenAI (`model_ref` có provider `openai`); backend `docker` không ràng buộc model.
 - **File agent thấy:** file do chính run của agent tạo, và file của agent con đã trả kết quả về. Agent con **không** thấy file của cha hay của agent anh em. Mỗi lượt platform kiểm lại quyền đọc nguồn tạo ra file (requester ∩ agent ∩ task): mất quyền thì file không vào sandbox. Vì vậy vẫn giữ nguyên tắc cô lập: agent sở hữu bảng nào thì khai tool xuất bảng đó (`result: file`) cho chính agent đó.
 - **Chỉ số chính thức vẫn đi qua tool tất định** (ví dụ tool của MCP server nghiệp vụ). Kết quả sandbox là **phân tích thăm dò**: viết rõ điều đó trong instructions ("chỉ số chính thức lấy từ tool X; tính thêm trong sandbox là thăm dò").
 - Mỗi lần chạy code được audit (code, output, file đã dùng) và là một nguồn `sandbox:<call_id>` cite được; evidence rule khai `tool: code_sandbox` được.
 - Deployment tắt sandbox (`CAI_SANDBOX_BACKEND=off`, mặc định ngoài `CAI_ENV=local`) thì Template có agent gắn `code_sandbox` **bị từ chối lúc seed** — hỏi người vận hành trước khi dùng.
-- Ví dụ đầy đủ: `templates/_sample_sandbox` (Template test).
+- Ví dụ đầy đủ: `backend/tests/fixtures/templates/_sample_sandbox` (Template fixture test).
+- **Giữ file cho các yêu cầu sau — `conversation_files` (Spec 031 §1):** file của run hết hiệu lực khi yêu cầu xong. Agent bind built-in `conversation_files` (không connector, không params, không cần sandbox) liệt kê/đọc file của hội thoại (người dùng tải lên, agent đã lưu — có ghi gốc) và **chủ động** lưu kết quả cuối thành file của hội thoại (`write` nội dung text, `keep` file `rf_…` code sinh ra). Không có lưu tự động; quyền theo thành viên hội thoại, file agent lưu theo câu trả lời sinh ra nó (câu trả lời còn "chỉ bạn thấy" thì chỉ người yêu cầu dùng được, đã chia sẻ với nhóm thì mọi thành viên). Skill mẫu: `skills/conversation-files.md` trong `backend/tests/fixtures/templates/_sample_sandbox`.
 
 **f) File người dùng đính kèm — `read_file` (Spec 026):** người dùng đính kèm file vào tin nhắn (CSV, XLSX, TXT, MD, JSON, PNG, JPG; tối đa 20 MB/file mặc định). Agent nhận tin **luôn** thấy danh sách file (tên, loại, kích thước; bảng có số dòng/cột + tên cột), không cần khai gì; nội dung không tự vào context. Cách agent dùng nội dung tùy loại file và tool của agent:
 
@@ -404,7 +405,7 @@ Rồi gắn cho agent cần đọc văn bản: `tools: [read_file]` (có thể c
 - **Giao việc:** agent con chỉ thấy file cha truyền trong `input_refs` của assignment dạng `file:<file_id>`; viết điều này vào instructions của agent điều phối nếu agent con cần file (ví dụ "bảng thì giao agent phân tích và truyền file qua input_refs").
 - **Quyền:** không khai grant gì cho file. Người gửi phải đọc được hội thoại; file thuộc hội thoại, dùng lại được trong chính hội thoại đó (đính kèm lại), không sang hội thoại khác. `read_file` là built-in như tool khác: dùng được khi requester có `agent.execute` trên agent có tool này.
 - `read_file` không khai `connector`/`params`; tool ID `attachment` là tên dành riêng của platform.
-- Ví dụ đầy đủ: `templates/_sample_files` (Template test).
+- Ví dụ đầy đủ: `backend/tests/fixtures/templates/_sample_files` (Template fixture test).
 
 **Không bao giờ** ghi secret vào Template. Giá trị nhạy cảm dùng `env:TEN_BIEN`.
 
@@ -517,7 +518,7 @@ lần ở `AGENTS.md` (Markdown thường, không front matter), thay vì chép 
 - Thứ chỉ một agent cần (miền dữ liệu, tool, thư mục đọc/ghi, quy trình điều phối) để ở `instructions` của agent đó; quy
   trình theo tác vụ để ở skill.
 - Màn tạo/sửa agent hiện quy ước chung **chỉ đọc**. Sửa = sửa file rồi seed version mới; run đang chạy giữ bản đã pin.
-- Ví dụ: `templates/_sample/AGENTS.md` (ngắn), `templates/green_sm_fleet/AGENTS.md` (quy ước dùng chung của 5 agent).
+- Ví dụ: `backend/tests/fixtures/templates/_sample/AGENTS.md` (ngắn), `templates/green_sm_fleet/AGENTS.md` (quy ước dùng chung của 5 agent).
 
 ### 4.7. `rules.yaml` — luật chơi
 
@@ -690,7 +691,7 @@ rooms:
 
 ## 6. Gắn người thật vào role (file people)
 
-Template không chứa người. File people (local: `configs/environments/local/people.yaml`, môi trường thật: file ngoài git qua `CAI_PEOPLE_FILE`) gắn người vào role lúc seed:
+Template không chứa người. File people (local: `configs/environments/local/people-green-sm.yaml`; Template fixture test: `backend/tests/fixtures/people/people.yaml` — ví dụ dưới lấy từ file này; môi trường thật: file ngoài git qua `CAI_PEOPLE_FILE`) gắn người vào role lúc seed:
 
 ```yaml
 people:

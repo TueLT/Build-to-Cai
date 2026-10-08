@@ -22,6 +22,7 @@ from test_template_platform import (  # noqa: F401
     ANALYST, CONFIG, DIRECTOR, MANAGER, NO_ROLE, ORCH, ORG, READER, REPO, REVIEWER, ROUTINE, current_version, sample,
     seed,
 )
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 ADMIN = "user-sample-admin"
 
@@ -83,7 +84,7 @@ def test_only_role_with_agent_create_sees_options_limited_to_what_it_holds(sampl
     # Gắn dưới cha cần agent.configure trên cha; người giám sát không tự có (Spec 058 §12) nên không có cha nào để chọn.
     assert data["parent_options"] == []
     # Spec 048: quy ước chung của Template (AGENTS.md) — agent mới cũng nhận; form chỉ hiển thị (không sửa).
-    shared = load_template_dir(REPO / "templates" / "_sample").shared_instructions
+    shared = load_template_dir(FIXTURE_TEMPLATES / "_sample").shared_instructions
     assert shared and data["shared_instructions"] == shared
     # org-admin mẫu có toàn quyền để kiểm thử, kể cả agent.create.
     assert client.get("/api/v1/agents/creation-options", headers=headers(ADMIN)).status_code == 200
@@ -140,7 +141,7 @@ def test_create_agent_new_version_audit_idempotency_and_conflict(sample, engine)
 def test_create_rejects_escalation_with_clear_reason(sample, engine):
     client, services, headers = sample
     # Template biến thể: reviewer cũng có agent.create nhưng không giữ quyền của ops-manager.
-    base = load_template_dir(REPO / "templates" / "_sample")
+    base = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     roles = tuple(role.model_copy(update={"permissions": (*role.permissions, Permission(
         action="agent.create", resource=f"org:{ORG}"))}) if role.role_id == "reviewer" else role for role in base.roles)
     seed(engine, base.model_copy(update={"roles": roles}))

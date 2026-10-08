@@ -23,7 +23,7 @@
     "google:ingest": "uv run --env-file ../.env --directory backend python ../tools/google/ingest_demo_corpus.py",
     "knowledge:search": "uv run --env-file ../.env --directory backend python -m knowledge.search_cli",
     "template:seed": "uv run --env-file ../.env --directory backend python -m template.cli seed",
-    "template:seed-samples": "npm run template:seed -- templates/_sample --org org-sample --people configs/environments/local/people.yaml --skip-existing && npm run template:seed -- templates/_sample_b --org org-sample-b --people configs/environments/local/people.yaml --skip-existing",
+    "template:seed-fixtures": "npm run template:seed -- backend/tests/fixtures/templates/_sample --org org-sample --people backend/tests/fixtures/people/people.yaml --skip-existing && npm run template:seed -- backend/tests/fixtures/templates/_sample_b --org org-sample-b --people backend/tests/fixtures/people/people.yaml --skip-existing",
     "mcp:fixture": "uv run --directory backend python ../tools/mcp_fixture/servicedesk_server.py --port 8765",
     "mcp:google": "uv run --directory backend python ../tools/mcp_google/server.py --port 8766",
     "mcp:fleet-db": "uv run --directory backend python ../tools/mcp_fleet_db/server.py --port 8768",
@@ -44,6 +44,7 @@
     "db:up": "docker compose -f infra/environments/local/compose.yaml up -d --wait",
     "db:down": "docker compose -f infra/environments/local/compose.yaml down",
     "db:migrate": "uv run --env-file ../.env --directory backend alembic upgrade head",
+    "sandbox:build": "docker build -t cai-sandbox-python:latest -f infra/sandbox/Dockerfile infra/sandbox",
     "test:db": "uv run --directory backend pytest tests/integration -n auto --dist loadfile",
     "test:e2e": "playwright test"
   },

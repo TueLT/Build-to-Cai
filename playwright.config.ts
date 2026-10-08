@@ -6,7 +6,8 @@ const apiPort = process.env.CAI_E2E_API_PORT ?? '8000';
 const webPort = process.env.CAI_E2E_WEB_PORT ?? '5173';
 
 // E2E Spec 011 §5: backend chạy CAI_ENV=test trên DB riêng (mặc định cai_e2e, dựng lại mỗi lần chạy),
-// seed `_sample`/`_sample_b`, model scripted (không gọi OpenAI). Chi tiết: docs/development.md.
+// seed Template fixture test `_sample`/`_sample_b`/`_sample_debate` (backend/tests/fixtures), model scripted (không gọi
+// OpenAI). Chi tiết: docs/development.md.
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: false,
@@ -30,8 +31,9 @@ export default defineConfig({
     {
       command: `${npm} run dev --workspace @cai/web -- --port ${webPort} --strictPort`,
       url: `http://127.0.0.1:${webPort}`,
-      // Vite proxy /api tới API E2E (vite.config.ts đọc CAI_API_PROXY).
-      env: { CAI_API_PROXY: `http://127.0.0.1:${apiPort}` },
+      // Vite proxy /api tới API E2E (vite.config.ts đọc CAI_API_PROXY). VITE_CAI_TEST_PERSONAS=1: màn đăng nhập có
+      // thêm người của Template fixture test (apps/web/src/api/testPersonas.ts); sản phẩm chỉ có người GSM.
+      env: { CAI_API_PROXY: `http://127.0.0.1:${apiPort}`, VITE_CAI_TEST_PERSONAS: '1' },
       reuseExistingServer: false,
       timeout: 60_000,
     },

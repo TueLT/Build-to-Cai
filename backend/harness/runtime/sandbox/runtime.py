@@ -17,8 +17,9 @@ Lỗi lưu audit/kết quả raise: lượt model thành lỗi thay vì đi ti�
 
 import hashlib
 import logging
+import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -53,7 +54,11 @@ class SandboxStore(Protocol):
     def save_container(self, *, run_id: str, handle: SandboxHandle, backend: str, replaced: str | None) -> None: ...
 
     def known_produced(self, run_id: str) -> set[str]:
-        """`container_file_id` của file sandbox run này đã lưu (không tải lại)."""
+        """`container_file_id` của file sandbox đã lưu trong cây run (không tải lại)."""
+        ...
+
+    def tree_digests(self, run_id: str) -> set[str]:
+        """Digest mọi file của cây run (backend docker: harvest bỏ qua — Spec 031 §2, Q14)."""
         ...
 
     def produced_budget(self, run_id: str) -> int:
@@ -126,6 +131,8 @@ class SandboxTurn:
     agent_id: str
     files: list[RunFile]
     handle: SandboxHandle
+    # Lần chuẩn bị container của lượt này (thời gian, số file gắn thêm/upload): ghi thành span cho trace.
+    prepare_stats: dict[str, Any] = field(default_factory=dict)
 
     @property
     def tools(self) -> list[dict[str, Any]]:
@@ -174,7 +181,13 @@ class SandboxRuntime:
         handle = self._store.active_container(run_id)
         # Container đang gắn file run không còn được phép thấy: không dùng lại (file đó không được vào lượt này).
         fresh = handle is not None and not set(handle.attached) <= {item.file_id for item in files}
-        return SandboxTurn(self, run_id, agent_id, files, self.prepare(run_id, files, handle, fresh=fresh))
+        started = time.monotonic()
+        prepared = self.prepare(run_id, files, handle, fresh=fresh)
+        reused = handle is not None and prepared.container_id == handle.container_id
+        stats = {"duration_ms": round((time.monotonic() - started) * 1000), "files": len(files),
+                 "attached_now": len(prepared.attached) - (len(handle.attached) if reused else 0),
+                 "container_created": not reused}
+        return SandboxTurn(self, run_id, agent_id, files, prepared, stats)
 
     def finish(self, turn: SandboxTurn, response: Any, duration_ms: int) -> list[ToolCallResult]:
         executions = self.backend.collect(response)

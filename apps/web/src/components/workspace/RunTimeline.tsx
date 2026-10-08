@@ -8,6 +8,7 @@ import { reasoningKey, useRunActivity, type ReasoningDrafts } from '../../api/us
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
 import { useRefDisplay } from './identityDisplay';
 import { MorphIcon } from '../common/MorphIcon';
+import { LoadingSpinner } from '../common/Loading';
 import { CodeOutput, CodeView } from '../common/CodeView';
 import { ChevronDown, ChevronRight } from 'lucide';
 import { isHumanWait, isProviderWait, ProviderDownStatus } from './ProviderStatus';
@@ -117,7 +118,7 @@ function SandboxCallDetail({ item, devUser }: { item: RunActivityItem; devUser: 
       .catch(() => { if (!controller.signal.aborted) setCall(null); });
     return () => controller.abort();
   }, [item.run_id, item.call_id, devUser]);
-  if (call === undefined) return <p className="text-xs text-[var(--muted-foreground)]">{t('timeline.codeLoading')}</p>;
+  if (call === undefined) return <LoadingSpinner label={t('timeline.codeLoading')} className="" />;
   if (call === null) return <p className="text-xs text-[var(--red)]">{t('timeline.codeError')}</p>;
   if (call.withheld) return <p className="text-xs text-[var(--muted-foreground)]">{t('sandbox.withheld')}</p>;
   const output = (call.outputs ?? []).map((part) => part.logs).join('\n');

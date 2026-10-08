@@ -5,8 +5,12 @@
 - `PgConversationFiles`: tạo (idempotent theo Idempotency-Key, audit `file.uploaded`), đọc metadata/nội dung, xóa mềm
   (audit `file.deleted`), kiểm `attachment_refs` thuộc đúng hội thoại, và **file một run được thấy**
   (`visible_file_ids`): run gốc thấy file đính kèm tin nhắn tạo request của nó; mọi run thấy file đính kèm reply gửi
-  cho chính nó; run con chỉ thấy file cha truyền qua `input_refs` (`file:<file_id>`) mà cha cũng thấy. File đã xóa
-  không còn được thấy.
+  cho chính nó; run con chỉ thấy file cha truyền qua `input_refs` (`file:<file_id>`) mà cha cũng thấy. Spec 031 §1
+  (bổ sung 08/10/2026): run còn thấy file hội thoại nó đã **chủ động lấy** bằng tool `conversation_files` (dòng
+  `run_files` `origin = attachment` của chính run — platform chỉ chép sau khi kiểm quyền mức hội thoại và nguồn của
+  file). File đã xóa không còn được thấy.
+- File agent lưu (`origin = agent`, migration 0057) nằm cùng bảng với file người tải lên; quyền đọc thêm điều kiện mọi
+  nguồn trong `sources` (kiểm ở `PlatformServices._authorize_file_source`).
 
 Audit không chứa nội dung: `resource_id` = `file_id`, `payload_digest` = `sha256:<hex>`, `reason_code` = loại file; tên
 và kích thước nằm ở dòng `conversation_files` cùng `file_id` (xóa mềm không xóa dòng).
@@ -21,7 +25,7 @@ from domain.sources import parse_file_source_id
 from domain.uploads import InspectedFile
 from persistence.audit import append_audit
 from persistence.schema import (
-    assignments, conversation_files, conversations, idempotency_keys, messages, runs, turn_requests,
+    assignments, conversation_files, conversations, idempotency_keys, messages, run_files, runs, turn_requests,
 )
 
 UPLOAD_OPERATION = "conversation.file.upload"
@@ -223,18 +227,22 @@ def _offered(conn: Connection, run_id: str, depth: int = 0) -> tuple[list[str], 
         return [], None, None
     replies = conn.execute(select(messages.c.attachment_refs).where(
         messages.c.org_id == run.org_id, messages.c.run_id == run_id).order_by(messages.c.sequence)).scalars().all()
+    # Spec 031 §1: file hội thoại run đã lấy bằng `conversation_files` (chép thành file của run sau khi kiểm quyền).
+    pulled = list(conn.execute(select(run_files.c.call_id).where(
+        run_files.c.run_id == run_id, run_files.c.origin == "attachment").order_by(
+        run_files.c.created_at, run_files.c.file_id)).scalars())
     if run.parent_run_id is None:
         request = []
         if run.request_id is not None:
             request = conn.execute(select(messages.c.attachment_refs).select_from(
                 turn_requests.join(messages, turn_requests.c.message_id == messages.c.message_id)).where(
                 turn_requests.c.org_id == run.org_id, turn_requests.c.request_id == run.request_id)).scalars().all()
-        return _refs([*request, *replies]), run.org_id, run.conversation_id
+        return _refs([*request, *replies, pulled]), run.org_id, run.conversation_id
     parent, org_id, conversation_id = _offered(conn, run.parent_run_id, depth + 1)
     passed = conn.execute(select(assignments.c.input_refs).where(
         assignments.c.child_run_id == run_id)).scalar()
     delegated = [item for item in _input_file_ids(passed) if item in parent]
-    return _refs([delegated, *replies]), org_id, conversation_id
+    return _refs([delegated, *replies, pulled]), org_id, conversation_id
 
 
 def visible_file_ids(conn: Connection, run_id: str) -> list[str]:

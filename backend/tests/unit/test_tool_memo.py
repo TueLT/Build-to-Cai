@@ -26,9 +26,10 @@ from persistence.tool_memos import Memo
 from template.errors import TemplateError
 from template.loader import load_template_dir
 from tests.mcp_support import use_directory
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
-SANDBOX_TEMPLATE = REPO / "templates" / "_sample_sandbox"
+SANDBOX_TEMPLATE = FIXTURE_TEMPLATES / "_sample_sandbox"
 ANALYST = "ticket-analyst"
 VERSION = "2026-09-29T06:10:00+07:00|abc"
 

@@ -14,7 +14,7 @@ import {
 const REASONING: Opt[] = [['minimal', 'Tối thiểu'], ['low', 'Thấp'], ['medium', 'Vừa'], ['high', 'Cao']];
 const STRATEGY: Opt[] = [['outline', 'Mục lục — đọc từng section khi cần'], ['indexed', 'Tìm đoạn — lấy đoạn liên quan nhất'], ['full_context', 'Nạp cả tài liệu — có trong mọi lượt']];
 const TZ: Opt[] = [['Asia/Ho_Chi_Minh', 'Asia/Ho_Chi_Minh (giờ Việt Nam)'], ['UTC', 'UTC']];
-const FIXED_SOURCE_TOOLS = ['retrieve_evidence', 'code_sandbox', 'read_file', 'memory', 'find_meeting_time', 'template_change'];
+const FIXED_SOURCE_TOOLS = ['retrieve_evidence', 'code_sandbox', 'read_file', 'memory', 'find_meeting_time', 'template_change', 'conversation_files'];
 
 const freeId = (stem: string, taken: string[]) => {
   let n = 1;

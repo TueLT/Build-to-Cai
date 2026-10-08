@@ -21,7 +21,8 @@ import {
 import { useApiResource } from '../../api/useApiResource';
 import { useRunActivity } from '../../api/useRunActivity';
 import { useStreamUpdates } from '../../api/useWorkspaceStream';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
 import { Markdown } from '../common/Markdown';
 import { ArrowLeft, CornerDownRight, Maximize2, Send, X } from 'lucide';
@@ -151,7 +152,8 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
       <section className={shell} aria-label={t('taskPanel.region')}>
         <header className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2">{closeButton}</header>
         <div className="p-3">
-          {resource.loading && <ApiLoading label={t('threads.loading')} />}
+          {resource.loading && <LoadingRegion loading label={t('threads.loading')}
+            skeleton={<SkeletonList rows={3} lines={2} className="space-y-3" rowClassName="py-1" />} />}
           {resource.error && <ApiErrorBanner error={resource.error} onRetry={resource.reload} />}
         </div>
       </section>

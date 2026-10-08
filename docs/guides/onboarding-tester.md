@@ -37,7 +37,7 @@ copy .env.example .env
 | `CAI_FLEET_DB_MCP_SHARED_TOKEN` | chuỗi ngẫu nhiên dài, ví dụ `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `CAI_GOOGLE_MCP_SHARED_TOKEN` | một chuỗi ngẫu nhiên khác |
 | `CAI_GOOGLE_MCP_FAKE` | `1` (Google giả, xem mục 7) |
-| `CAI_PEOPLE_FILE` | `configs/environments/local/people-green-sm.yaml` (file mặc định `people.yaml` không có người `user-fleet-*`) |
+| `CAI_PEOPLE_FILE` | `configs/environments/local/people-green-sm.yaml` (mặc định của `.env.example`; people file duy nhất của local) |
 | `LANGSMITH_PROJECT` | `cai-local-<tên>` để trace không lẫn với người khác; không dùng LangSmith thì để tracing tắt |
 
 Không commit `.env`.

@@ -21,9 +21,10 @@ from template.loader import load_template_dir, template_digest
 from template.model import Template
 from template.runtime import TemplateAgentRegistry, agent_config
 from template.validate import validate_template
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
-TEMPLATES = REPO / "templates"
+TEMPLATES = FIXTURE_TEMPLATES
 MODERATOR, A, B = "debate-moderator", "option-a-advocate", "option-b-advocate"
 
 

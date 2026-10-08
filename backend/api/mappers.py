@@ -194,7 +194,8 @@ def message_view(row: dict[str, Any]) -> Message:
 
 
 def conversation_file_view(row: dict[str, Any]) -> ConversationFileView:
-    """File hội thoại (Spec 026); `table_meta` bỏ preview dòng dữ liệu (chỉ để agent đọc)."""
+    """File hội thoại (Spec 026; file agent lưu — Spec 031 §1); `table_meta` bỏ preview dòng dữ liệu (chỉ để agent
+    đọc)."""
     meta = row.get("table_meta")
     table = None
     if meta:
@@ -202,7 +203,8 @@ def conversation_file_view(row: dict[str, Any]) -> ConversationFileView:
     return ConversationFileView(
         file_id=row["file_id"], conversation_id=row["conversation_id"], uploader_ref=row["uploader_ref"],
         name=row["name"], mime_type=row["mime_type"], kind=row["kind"], size_bytes=row["size_bytes"],
-        sha256=row["sha256"], table_meta=table, created_at=row["created_at"], deleted_at=row["deleted_at"])
+        sha256=row["sha256"], table_meta=table, created_at=row["created_at"], deleted_at=row["deleted_at"],
+        origin=row.get("origin") or "user", agent_id=row.get("agent_id"), source_run_id=row.get("source_run_id"))
 
 
 def request_view(row: dict[str, Any]) -> RequestView:

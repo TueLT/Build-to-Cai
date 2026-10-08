@@ -24,6 +24,7 @@ from template.loader import export_template_dir, load_template_dir, template_con
 from template.model import AgentMember, ConnectorScope, Effect, Template, ToolBinding, ToolManifest
 from template.validate import template_warnings
 from tests.mcp_support import GOOGLE_ENTRY, use_directory
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
 GOOGLE = "google-workspace"
@@ -291,13 +292,13 @@ def test_scope_issues_need_directory_support(monkeypatch, tmp_path):
 
 
 def test_content_without_scopes_keeps_digest_shape_and_round_trips(tmp_path):
-    sample = load_template_dir(REPO / "templates" / "_sample")
+    sample = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     assert all("connector_scopes" not in agent for agent in template_content(sample)["agents"])
     # Version cũ trong DB (không có field) đọc được, agent không có phạm vi.
     assert all(not agent.connector_scopes for agent in template_from_content(template_content(sample)).agents)
 
     directory = tmp_path / "src"
-    shutil.copytree(REPO / "templates" / "_sample", directory)
+    shutil.copytree(FIXTURE_TEMPLATES / "_sample", directory)
     agent_path = next((directory / "agents").glob("*.yaml"))
     agent_path.write_text(agent_path.read_text(encoding="utf-8") + (
         "connector_scopes:\n  google-workspace:\n    read: [\"env:T039_CHUNG\", raw-folder-id]\n"

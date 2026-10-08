@@ -1,6 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError, describeApiError } from '../../api/client';
+import { LoadingSpinner } from './Loading';
 
 /**
  * Hiển thị lỗi API thật cho người dùng: nói rõ 401/403/404/409/503 và giữ correlation_id để
@@ -40,13 +41,5 @@ export const ApiErrorBanner: React.FC<{ error: ApiError; onRetry?: () => void }>
   );
 };
 
-/** Trạng thái đang tải; luôn có text để người dùng biết UI chưa đứng hình. */
-export const ApiLoading: React.FC<{ label?: string }> = ({ label }) => {
-  const { t } = useTranslation();
-  return (
-    <p className="text-xs text-[var(--muted-foreground)] flex items-center gap-2 p-3">
-      <span className="w-2 h-2 rounded-full bg-[var(--amber)] animate-pulse" />
-      {label ?? t('common.loading')}
-    </p>
-  );
-};
+/** Trạng thái đang tải; luôn có text để người dùng biết UI chưa đứng hình. Xem common/Loading.tsx. */
+export const ApiLoading = LoadingSpinner;

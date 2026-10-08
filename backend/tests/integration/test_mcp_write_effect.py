@@ -29,6 +29,7 @@ from template.model import Template
 from template.people import bind_people, load_people_file
 from template.repository import policy_repository
 from template.store import TemplateStore
+from tests.template_fixtures import FIXTURE_TEMPLATES
 from test_effect_routing import (  # noqa: F401  (fixture `api`)
     DESK_HEAD, KB_RESEARCHER, OPS_LEAD, ORG_B, PEOPLE, REPO, api, approve, seed_template, start_chat, worker_for,
 )
@@ -290,7 +291,7 @@ def test_drift_fails_closed_without_calling(flow, engine, mcp_fixture_server, mo
 def seed_without_kb_execute(engine):
     """Version mới: desk-manager mất `agent.execute` trên kb-researcher và mọi agent giao việc (bắc cầu) tới nó —
     quyền dùng tool ghi sinh từ đó (Spec 016 §4)."""
-    content = load_template_dir(REPO / "templates" / "_sample_b").model_dump(mode="json")
+    content = load_template_dir(FIXTURE_TEMPLATES / "_sample_b").model_dump(mode="json")
     role = next(role for role in content["roles"] if role["role_id"] == "desk-manager")
     role["permissions"] = [p for p in role["permissions"] if p["action"] != "agent.execute"]
     template = Template.model_validate(content)

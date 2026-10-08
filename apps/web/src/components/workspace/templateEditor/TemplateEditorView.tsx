@@ -11,6 +11,7 @@ import { CaiMascot } from '../../common/CaiMascot';
 import { Modal } from '../../common/Modal';
 import { agentMascotColor } from '../../../lib/agentMascotColor';
 import type { CaiMascotColor } from '../../../lib/caiMascotSprite';
+import { Spinner } from '../../common/Loading';
 import { AgentCreateForm, hasAgentDraft } from '../AgentCreateForm';
 import { ROLE_ACTIONS } from '../AdminView';
 import {
@@ -276,7 +277,7 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
     else toast(tr('Trình duyệt chặn sao chép. Hãy chọn nội dung rồi bấm Ctrl+C.'));
   };
 
-  if (load.state === 'loading' && !ready) return <div className="tpl"><div className="editor"><div className="state" role="status">{tr('Đang đọc cấu hình Template…')}</div></div></div>;
+  if (load.state === 'loading' && !ready) return <div className="tpl"><div className="editor" aria-busy="true"><div className="state flex items-center gap-2" role="status"><Spinner />{tr('Đang đọc cấu hình Template…')}</div></div></div>;
   if (load.state === 'forbidden') {
     return (
       <div className="tpl"><div className="editor"><div className="state" role="alert">

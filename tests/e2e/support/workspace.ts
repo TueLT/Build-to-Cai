@@ -1,7 +1,7 @@
 import { expect, request, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 /**
- * Thao tác chung cho E2E Spec 011 §5. Người mẫu lấy từ configs/environments/local/people.yaml; backend
+ * Thao tác chung cho E2E Spec 011 §5. Người mẫu lấy từ people file fixture backend/tests/fixtures/people/people.yaml; backend
  * E2E chạy CAI_ENV=test với model scripted (tests/e2e/model-scripts), xem docs/development.md.
  */
 
@@ -11,7 +11,7 @@ export const API_URL = `http://127.0.0.1:${process.env.CAI_E2E_API_PORT ?? '8000
 export async function loginAs(page: Page, principalId: string): Promise<void> {
   await page.goto('/');
   await page.getByRole('button', { name: 'Chọn người dùng mẫu' }).click();
-  await page.getByRole('option', { name: new RegExp(`· ${principalId}$`) }).click();
+  await page.locator(`[role="option"][data-value="${principalId}"]`).click();
   await page.getByRole('button', { name: 'Vào bằng người mẫu' }).click();
   await expect(personaButton(page)).toBeVisible();
 }
@@ -23,7 +23,7 @@ export function personaButton(page: Page): Locator {
 /** Đổi persona bằng menu ở chân sidebar (không đăng xuất). */
 export async function switchPersona(page: Page, principalId: string, displayName: string): Promise<void> {
   await personaButton(page).click();
-  await page.getByRole('option', { name: new RegExp(principalId) }).click();
+  await page.locator(`[role="option"][data-value="${principalId}"]`).click();
   await expect(personaButton(page)).toContainText(displayName);
 }
 

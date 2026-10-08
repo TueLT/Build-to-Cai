@@ -6,12 +6,12 @@ Từ root: `npm run template:seed -- <dir> --org <org_id> [--people <file>] [--f
 server của binding `mcp` phải truy cập được.
 Seed xong thì thử nạp corpus nguồn Drive (`workspace_drive`, Spec 032) qua MCP server Google; chưa đọc được thì corpus
 `pending` (seed vẫn thành công), làm mới sau ở trang Kết nối.
-`npm run template:seed-samples` seed `_sample` + `_sample_b` với people file local, bỏ qua org đã
-có Template (`--skip-existing`: DB là nguồn sự thật, không ghi đè bản đã sửa qua editor).
+`npm run template:seed-fixtures` seed Template fixture test `_sample` + `_sample_b` (backend/tests/fixtures) với people
+file fixture, bỏ qua org đã có Template (`--skip-existing`: DB là nguồn sự thật, không ghi đè bản đã sửa qua editor).
 Trực tiếp: `uv run --directory backend python -m template.cli seed ...`.
 
 People file lấy từ `--people`, không có thì từ env CAI_PEOPLE_FILE (môi trường thật để file ngoài
-git); demo local là `configs/environments/local/people.yaml`. Đường dẫn tương đối tính theo thư mục
+git); demo local là `configs/environments/local/people-green-sm.yaml`. Đường dẫn tương đối tính theo thư mục
 gọi lệnh (npm đặt INIT_CWD vì `uv --directory` đổi cwd sang backend/).
 """
 

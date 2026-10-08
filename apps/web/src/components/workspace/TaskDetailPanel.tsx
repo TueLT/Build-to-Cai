@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { useStreamUpdates } from '../../api/useWorkspaceStream';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiError, getTaskDetail } from '../../api/client';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion } from '../common/Loading';
 import { Disclosure } from '../common/Disclosure';
 import { Markdown } from '../common/Markdown';
 import { MessageSources } from './MessageSources';
@@ -26,7 +27,7 @@ export function TaskEvidenceSection({ taskId, devUser }: { taskId: string; devUs
   const data = detail.loading || detail.error ? null : detail.data;
   const payload = data?.canonical_payload;
 
-  if (detail.loading) return <ApiLoading label={t('taskEvidence.loading')} />;
+  if (detail.loading) return <LoadingRegion loading label={t('taskEvidence.loading')} />;
   if (detail.error) return <TaskEvidenceError error={detail.error} onRetry={detail.reload} />;
   if (!data) return null;
 

@@ -24,6 +24,7 @@ from template.connectors import McpParams
 from template.loader import load_template_dir
 from template.people import bind_people, load_people_file
 from template.store import TemplateStore
+from tests.template_fixtures import FIXTURE_TEMPLATES
 from test_effect_routing import (  # noqa: F401  (fixture `api`)
     DESK_HEAD, KB_RESEARCHER, ORG_B, PEOPLE, REPO, api, approve, seed_template, start_chat, worker_for,
 )
@@ -56,7 +57,7 @@ GOOGLE_WRITE_EFFECT = """
 
 def google_write_template(tmp_path):
     directory = tmp_path / "_sample_b_google_write"
-    shutil.copytree(REPO / "templates" / "_sample_b", directory)
+    shutil.copytree(FIXTURE_TEMPLATES / "_sample_b", directory)
     with open(directory / "tools.yaml", "a", encoding="utf-8") as tools:
         tools.write(GOOGLE_WRITE_TOOL)
     with open(directory / "effects.yaml", "a", encoding="utf-8") as effects_file:

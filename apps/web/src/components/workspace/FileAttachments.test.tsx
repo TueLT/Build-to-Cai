@@ -80,6 +80,19 @@ describe('FileAttachments', () => {
     await waitFor(() => expect(stub.calls.filter((call) => call.method === 'DELETE')).toHaveLength(1));
   });
 
+  it('panel ghi gốc của file: người tải lên hay agent lưu (Spec 031 §1, Q18)', async () => {
+    const saved = { ...FILE, file_id: 'cf_7', name: 'bao-cao.docx', kind: 'file' as const, table_meta: null,
+      origin: 'agent' as const, agent_id: 'agent-bao-cao', source_run_id: 'run-1' };
+    stubFetch((url) => (url.includes('/conversations/conv-1/files') ? jsonResponse({ items: [FILE, saved] }) : undefined));
+    render(<ConversationFilesPanel conversationId="conv-1" devUser={OWNER} attachedIds={[]} onAttach={vi.fn()}
+      onClose={vi.fn()} />);
+    const dialog = await screen.findByRole('dialog', { name: 'File của cuộc trò chuyện' });
+    const origins = (await within(dialog).findAllByTestId('file-origin')).map((item) => item.textContent);
+    // Danh bạ chưa tải trong test: hiện ref (không bịa tên).
+    expect(origins[0]).toMatch(/^Tải lên bởi user-files-owner · /);
+    expect(origins[1]).toMatch(/^agent-bao-cao tạo · /);
+  });
+
   it('tiếng Anh', async () => {
     await changeLanguage('en');
     render(<ComposerAttachmentChips onRemove={vi.fn()} items={[{ localId: 'x', name: 'a.png', size: 1, status: 'error',

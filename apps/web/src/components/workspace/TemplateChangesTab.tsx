@@ -9,7 +9,8 @@ import {
   type TemplateChangeView,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion, Skeleton } from '../common/Loading';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { Modal } from '../common/Modal';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
@@ -286,6 +287,28 @@ function ChangeCard({ devUser, change, onDecided }: { devUser: string; change: T
   );
 }
 
+/** Khung thẻ yêu cầu lúc đang tải: tiêu đề + trạng thái, lưới 4 ô thông tin và dòng lý do như ChangeCard. */
+function ChangeCardSkeleton({ rows = 2 }: { rows?: number }) {
+  return (
+    <div aria-hidden="true" className="space-y-2">
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border)] p-4">
+          <div className="flex items-center justify-between gap-2">
+            <Skeleton className="h-4 w-2/5" />
+            <Skeleton className="h-5 w-16 rounded-full" />
+          </div>
+          <div className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
+            {Array.from({ length: 4 }, (_, cell) => (
+              <div key={cell} className="space-y-1.5"><Skeleton className="h-3 w-1/2" /><Skeleton className="h-3 w-4/5" /></div>
+            ))}
+          </div>
+          <div className="space-y-1.5"><Skeleton className="h-3 w-24" /><Skeleton className="h-3 w-3/5" /></div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Tab "Yêu cầu sửa Template" của `/admin/` (Spec 058 §6). */
 export function TemplateChangesTab({ devUser }: { devUser: string }) {
   const { t } = useTranslation();
@@ -308,7 +331,8 @@ export function TemplateChangesTab({ devUser }: { devUser: string }) {
       <Dropdown options={options} value={status} onChange={setStatus} showCheckmark aria-label={t('admin.changes.statusFilter')} />
       {decided && <p className="text-xs text-[var(--green)]" role="status">{t('admin.changes.decided')}</p>}
       {changes.error && <ApiErrorBanner error={changes.error} onRetry={changes.reload} />}
-      {!changes.error && (changes.loading || !changes.data) && <ApiLoading label={t('admin.loading')} />}
+      {!changes.error && (changes.loading || !changes.data) && <LoadingRegion loading label={t('admin.loading')}
+        skeleton={<ChangeCardSkeleton />} />}
       {changes.data && !changes.error && (
         changes.data.items.length === 0
           ? <p className="text-xs text-[var(--muted-foreground)]">{t('admin.changes.empty')}</p>

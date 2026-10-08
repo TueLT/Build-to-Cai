@@ -1027,13 +1027,10 @@ describe('ConversationView — cuộn và khung soạn', () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: 'smooth' });
   });
 
-  it('kiểu Slack: đầu hội thoại riêng là agent đích; menu "+" của ô soạn có "Nhắc agent hoặc người" và "Chọn skill"', () => {
+  it('hội thoại riêng không có hàng đầu trang riêng (tên agent ở thanh trên cùng); menu "+" của ô soạn có "Nhắc agent hoặc người" và "Chọn skill"', () => {
     const agents = [{ agent_id: AGENT, name: 'Điều phối mẫu', description: 'Điều phối việc kho' }];
     view({ ...RUNNING, agentOptions: agents });
-    const header = screen.getByTestId('direct-header');
-    // Chỉ tên + nhãn AGENT; mô tả agent không hiện trên header.
-    expect(header).toHaveTextContent('Điều phối mẫuAGENT');
-    expect(header).not.toHaveTextContent('Điều phối việc kho');
+    expect(screen.queryByTestId('direct-header')).toBeNull();
     const input = screen.getByRole('combobox') as HTMLTextAreaElement;
     const toolbar = screen.getByTestId('composer-dropzone');
     // "@" và "/" nằm trong menu "+", không thành nút riêng trên thanh công cụ.

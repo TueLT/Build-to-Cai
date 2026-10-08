@@ -1,9 +1,10 @@
-# Người demo tổng hợp cho môi trường local (Spec 009 §2, S7). Không chứa người thật.
-# Môi trường thật dùng file ngoài git, đường dẫn qua CAI_PEOPLE_FILE.
+# Người tổng hợp của các Template fixture test (backend/tests/fixtures/templates/_sample*, Spec 009 §2, S7).
+# Chỉ dùng cho pytest và E2E (tools/e2e); không phải people file của sản phẩm (local dùng
+# configs/environments/local/people-green-sm.yaml). Không chứa người thật.
 # principal_id là danh tính toàn cục (bảng principals), phải duy nhất qua mọi org.
 # Người giám sát agent: role chỉ có một người thì tự gắn; có nhiều người thì khai trong supervisors (S3).
 people:
-  # --- org-sample (templates/_sample) ---
+  # --- org-sample (backend/tests/fixtures/templates/_sample) ---
   - principal_id: user-sample-director
     display_name: Giám đốc khu vực
     org_id: org-sample
@@ -56,7 +57,7 @@ people:
     reports_to: null
     availability: available
 
-  # --- org-sample-b (templates/_sample_b) ---
+  # --- org-sample-b (backend/tests/fixtures/templates/_sample_b) ---
   - principal_id: user-b-desk-head
     display_name: Quản lý bàn dịch vụ chính
     org_id: org-sample-b
@@ -107,7 +108,7 @@ people:
     reports_to: null
     availability: available
 
-  # --- org-sample-debate (templates/_sample_debate, Spec 019) ---
+  # --- org-sample-debate (backend/tests/fixtures/templates/_sample_debate, Spec 019) ---
   - principal_id: user-debate-owner
     display_name: Người ra quyết định
     org_id: org-sample-debate
@@ -122,7 +123,7 @@ people:
     reports_to: user-debate-owner
     availability: available
 
-  # --- org-sample-sandbox (templates/_sample_sandbox, Spec 024) ---
+  # --- org-sample-sandbox (backend/tests/fixtures/templates/_sample_sandbox, Spec 024) ---
   - principal_id: user-sandbox-owner
     display_name: Người đặt câu hỏi phân tích
     org_id: org-sample-sandbox
@@ -137,7 +138,7 @@ people:
     reports_to: user-sandbox-owner
     availability: available
 
-  # --- org-sample-files (templates/_sample_files, Spec 026) ---
+  # --- org-sample-files (backend/tests/fixtures/templates/_sample_files, Spec 026) ---
   - principal_id: user-files-owner
     display_name: Người gửi file
     org_id: org-sample-files
@@ -159,8 +160,8 @@ people:
     reports_to: null
     availability: available
 
-  # Người của org-green-sm ở file riêng `people-green-sm.yaml` (kịch bản đội xe có định danh riêng,
-  # không dùng chung file mẫu để giữ people.yaml không kịch bản — xem test_samples_have_no_scenario_words).
+  # Người của org-green-sm ở `configs/environments/local/people-green-sm.yaml` (Template thật, kịch bản đội xe);
+  # file fixture này không chứa định danh kịch bản — xem test_samples_have_no_scenario_words.
 
 # desk-manager có hai người nên mỗi agent của org-sample-b phải chỉ định rõ người giám sát.
 supervisors:

@@ -33,7 +33,10 @@ MEETING = A01
 PERSONAL_READS = {"personal_calendar_list_events"}
 PERSONAL_WRITES = {"personal_calendar_create_event": "lich_hop_tao", "personal_calendar_update_event": "lich_hop_doi",
                    "personal_calendar_delete_event": "lich_hop_huy"}
-MANAGER, DIRECTOR, ADMIN, NO_ROLE = "user-fleet-manager", "user-fleet-director", "user-fleet-admin", "user-fleet-no-role"
+MANAGER, DIRECTOR, ADMIN = "user-fleet-manager", "user-fleet-director", "user-fleet-admin"
+# Người không có role chỉ dựng trong test (people file của org không còn tài khoản kiểm thử không role): kiểm
+# "không role → không có quyền" của Template thật mà không thêm người giả vào people-green-sm.yaml.
+NO_ROLE = "user-test-no-role"
 DRIVE_READS = ("drive_search", "drive_list_folder", "drive_read", "sheets_outline", "sheets_read_rendered")
 DRIVE_WRITES = {"sheets_update_values": "sheet_ghi_de_o", "sheets_append_values": "sheet_them_dong_cuoi",
                 "sheets_insert_rows": "sheet_chen_dong", "sheets_delete_rows": "sheet_xoa_dong",
@@ -47,11 +50,12 @@ def drive(agent_id: str) -> set[str]:
 
 
 FLEET_TOOLS = {
-    A01: {"code_sandbox"},
+    A01: {"code_sandbox", "conversation_files"},
     # Spec 035: danh mục ổn định (geo, calendar…) là Sheet trên Drive — không còn miền `shared` của fleet-db.
-    A02: {"describe_tinh_trang_xe", "export_tinh_trang_xe", "code_sandbox"},
-    A03: {"describe_ha_tang_sac", "export_ha_tang_sac", "code_sandbox"},
-    A04: {"describe_nhu_cau_khu_vuc", "export_nhu_cau_khu_vuc", "code_sandbox"},
+    A02: {"describe_tinh_trang_xe", "export_tinh_trang_xe", "code_sandbox", "conversation_files"},
+    A03: {"describe_ha_tang_sac", "export_ha_tang_sac", "code_sandbox", "conversation_files"},
+    A04: {"describe_nhu_cau_khu_vuc", "export_nhu_cau_khu_vuc", "code_sandbox", "conversation_files"},
+    # Project Lead 08/10/2026 (Q11): A05 không bind conversation_files và skill nền tảng.
     A05: {"describe_kpi", "export_kpi", "code_sandbox"},
 }
 # Spec 028 (bổ sung 07/10/2026): tool chỉ số của fleet-db, mỗi tool chỉ bind cho agent sở hữu miền (A05 không có).
@@ -59,7 +63,9 @@ METRIC_TOOLS = {A02: {"chi_so_san_sang_xe", "xe_chua_san_sang"}, A03: {"chi_so_t
                 A04: {"chi_so_dap_ung_nhu_cau"}}
 for _agent_id, _metric_tools in METRIC_TOOLS.items():
     FLEET_TOOLS[_agent_id] |= _metric_tools
-BUILTIN = {"code_sandbox", "retrieve_evidence"}
+BUILTIN = {"code_sandbox", "conversation_files", "retrieve_evidence"}
+# Spec 031 §1: conversation_files + 2 skill nền tảng chỉ ở A01–A04 (Q11, 08/10/2026).
+WS_SKILLS = ("sandbox-data-analysis", "conversation-files")
 # Agent có corpus `indexed` bind built-in retrieve_evidence; A05 chỉ có corpus full_context nên không bind.
 RETRIEVERS = (A01, A02, A03, A04)
 TOOLS = {agent_id: tools | drive(agent_id) | ({"retrieve_evidence"} if agent_id in RETRIEVERS else set())
@@ -234,8 +240,8 @@ def test_google_tools_are_declared_once_without_per_agent_copies(loaded):
     assert {t.tool_id for t in google} == set(DRIVE_READS) | WRITE_TOOLS
     assert not any("allowed_folders" in t.params for t in template.tools)
     # trước Spec 039: 58 binding, 26 effect; +retrieve_evidence; Spec 057: +5 binding lịch họp, +3 effect lich_hop_*;
-    # Spec 028 bổ sung 07/10/2026: +4 tool chỉ số.
-    assert (len(template.tools), len(template.effects)) == (26 + len(set().union(*METRIC_TOOLS.values())), 11)
+    # Spec 028 bổ sung 07/10/2026: +4 tool chỉ số; Spec 031 §1: +1 conversation_files.
+    assert (len(template.tools), len(template.effects)) == (27 + len(set().union(*METRIC_TOOLS.values())), 11)
     ids = [t.tool_id for t in template.tools] + [e.effect_type for e in template.effects]
     ids += [ref for agent in template.agents for ref in (*agent.tools, *agent.effects)]
     assert not [item for item in ids if re.search(r"_a0[1-5]$", item)]
@@ -310,10 +316,11 @@ def test_effects_skills_and_shift_start_triggers(loaded):
     assert all(by_type[effect].always_ask_human for effect in PERSONAL_WRITES.values())
     assert {effect: by_type[effect].attendee_field for effect in PERSONAL_WRITES.values()} == {
         "lich_hop_tao": "attendees", "lich_hop_doi": "attendees", "lich_hop_huy": None}
-    assert set(members[A01].skills) == {"phan-tich-nguyen-nhan", "lap-lich-bao-duong"}
+    # Spec 031 §1: 2 skill nền tảng sandbox/file hội thoại đi cùng conversation_files ở A01–A04 (không A05, Q11).
+    assert set(members[A01].skills) == {"phan-tich-nguyen-nhan", "lap-lich-bao-duong", *WS_SKILLS}
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
-        A02: ("chi-so-tinh-trang-xe",), A03: ("chi-so-ha-tang-sac",), A04: ("chi-so-nhu-cau",),
-        A05: ("danh-gia-canh-bao",)}
+        A02: ("chi-so-tinh-trang-xe", *WS_SKILLS), A03: ("chi-so-ha-tang-sac", *WS_SKILLS),
+        A04: ("chi-so-nhu-cau", *WS_SKILLS), A05: ("danh-gia-canh-bao",)}
     # Trigger A05 5 phút sau job KPI (06:00/14:00/22:00).
     assert sorted((t.schedule, t.target, t.timezone) for t in template.triggers) == [
         ("06:05", A05, "Asia/Ho_Chi_Minh"), ("14:05", A05, "Asia/Ho_Chi_Minh"), ("22:05", A05, "Asia/Ho_Chi_Minh")]
@@ -324,7 +331,7 @@ def test_default_roles_d07(loaded):
     template = loaded[0]
     profiles = bind_people(load_people_file(FLEET_PEOPLE), template)
     assert {p.principal_id: p.role_ids for p in profiles if p.kind == "user"} == {
-        DIRECTOR: ("giam-doc-van-hanh",), MANAGER: ("quan-ly-doi-xe",), NO_ROLE: (),
+        DIRECTOR: ("giam-doc-van-hanh",), MANAGER: ("quan-ly-doi-xe",),
         "user-fleet-workshop": ("truong-xuong",),
         # Tài khoản demo giữ mọi role của Template để kiểm thử mọi màn hình (quyết định khi mở Spec 056).
         ADMIN: ("giam-doc-van-hanh", "quan-ly-doi-xe", "org-admin"),
@@ -337,7 +344,8 @@ def test_default_roles_d07(loaded):
         assert any(g.principal_id == principal and g.action is Action.AGENT_EXECUTE and g.resource_id == MEETING
                    for g in policy_grants(template, profiles))
     policy = build_template_policy(template, template_digest=template_digest(template), members=[
-        Member(p.principal_id, p.kind, p.role_ids, p.supervisor_principal_id) for p in profiles])
+        Member(p.principal_id, p.kind, p.role_ids, p.supervisor_principal_id) for p in profiles]
+        + [Member(NO_ROLE, "user", ())])
 
     def has(principal, action, resource):
         return any(g.principal_id == principal and g.action is action and g.resource_id == resource

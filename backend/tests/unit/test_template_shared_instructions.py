@@ -10,15 +10,17 @@ import pytest
 
 from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry, TemplatePin
 from harness.runtime.openai_model import OpenAIModelPort
+from harness.runtime.guardrails import PLATFORM_GUARDRAILS
 from harness.runtime.types import ModelContext
 from template.errors import TemplateError
 from template.loader import export_template_dir, load_template_dir, template_content, template_digest
 from template.model import Template
 from template.runtime import TemplateAgentRegistry
 from template.validate import SHARED_INSTRUCTIONS_MAX_ENV, estimate_tokens
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
-TEMPLATES = REPO / "templates"
+TEMPLATES = FIXTURE_TEMPLATES
 MODELS = REPO / "configs" / "models.json"
 ANALYST, ORCH = "stock-analyst", "sample-orchestrator"
 
@@ -113,7 +115,8 @@ def test_shared_conventions_head_every_agent_prompt_and_grant_nothing(protocol):
     snapshot = _snapshot(template)
     for agent in template.agents:
         prompt = _prompt(snapshot, agent.member_id, protocol)
-        assert prompt.startswith("Quy ước chung của team")
+        assert prompt.startswith(PLATFORM_GUARDRAILS)
+        assert prompt[len(PLATFORM_GUARDRAILS):].startswith("Quy ước chung của team")
         assert "không cấp quyền" in prompt.split("<<<quy ước chung>>>")[0]
         assert prompt.index(template.shared_instructions) < prompt.index(agent.instructions)
         assert prompt.count("<<<quy ước chung>>>") == 1 and "<<<hết quy ước chung>>>" in prompt

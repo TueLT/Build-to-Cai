@@ -17,8 +17,9 @@ from knowledge.embedding import EmbeddingConfig
 from knowledge.indexed import CandidateLists, IndexNotReady, Passage
 from knowledge.router import FullContextLoader, KnowledgeRouter, bound_corpora
 from template.loader import load_template_dir
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
-TEMPLATES = Path(__file__).resolve().parents[3] / "templates"
+TEMPLATES = FIXTURE_TEMPLATES
 SAMPLE_B = load_template_dir(TEMPLATES / "_sample_b")
 KB, ORCH, TRIAGE = "kb-researcher", "desk-orchestrator", "triage-lead"
 HANDBOOK, GLOSSARY = "service-handbook", "service-glossary"

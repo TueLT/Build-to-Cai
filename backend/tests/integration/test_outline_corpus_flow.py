@@ -22,6 +22,7 @@ from template.loader import load_template_dir
 from template.people import bind_people, load_people_file
 from template.store import TemplateStore
 from test_effect_routing import api, start_chat, worker_for  # noqa: F401
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
 ORG = "org-outline-test"
@@ -37,7 +38,7 @@ def outline_template(tmp_path: Path, *, readers: list[str]) -> Path:
     """`_sample` → org và agent riêng (không đụng org-sample của test khác), corpus `outline`, agent đọc quy định có
     retrieve_evidence."""
     directory = tmp_path / "outline"
-    shutil.copytree(REPO / "templates" / "_sample", directory)
+    shutil.copytree(FIXTURE_TEMPLATES / "_sample", directory)
     for path in directory.rglob("*.yaml"):
         text = path.read_text(encoding="utf-8").replace("org-sample", ORG)
         for old, new in AGENT_IDS.items():

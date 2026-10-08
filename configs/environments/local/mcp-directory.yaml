@@ -13,7 +13,7 @@ connectors:
     description: Fixture MCP server tất định trong repo (tools/mcp_fixture), dữ liệu ticket tổng hợp; `npm run mcp:fixture`.
     url: http://127.0.0.1:8765/mcp
     risk_tier: R
-    # `_sample_b` bind tool ghi `update_ticket_status` (effect cần con người duyệt) của fixture này.
+    # Template fixture test `_sample_b` (backend/tests/fixtures) bind tool ghi `update_ticket_status` (effect cần con người duyệt) của fixture này.
     allow_write: true
 
   - connector_id: google-workspace

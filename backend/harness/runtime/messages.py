@@ -123,6 +123,8 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "progress.tool_metrics": "đọc số liệu {detail}",
     "progress.tool_file": "đọc file {detail}",
     "progress.tool_knowledge": "tra cứu tài liệu {detail}",
+    "progress.tool_sandbox": "chạy code trong sandbox",
+    "progress.tool_conversation_files": "xem/lưu file của hội thoại ({detail})",
     # Kế hoạch (Spec 042, plan & execute): câu chữ platform, không gắn use case.
     "plan.approval_title": "Kế hoạch của {agent}: {title}",
     "plan.question": "{agent} đề xuất kế hoạch: {title}",

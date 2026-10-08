@@ -1,7 +1,7 @@
 """People file theo môi trường: gắn người vào role của Template lúc chạy (Spec 009 §2, S3, S7).
 
-Template chỉ khai role; người (demo tổng hợp) nằm ở `configs/environments/local/people.yaml`,
-môi trường thật dùng file ngoài git. Một file có thể chứa nhiều org; seed chỉ lấy người của org
+Template chỉ khai role; người (demo tổng hợp) của local nằm ở `configs/environments/local/people-green-sm.yaml`
+(test: `backend/tests/fixtures/people/people.yaml`), môi trường thật dùng file ngoài git. Một file có thể chứa nhiều org; seed chỉ lấy người của org
 đang seed. `principal_id` là danh tính toàn cục (bảng `principals`), nên phải duy nhất trong file.
 
 Người giám sát agent (S3): nếu `supervisor_role` chỉ có một người thì người đó giám sát; nếu có

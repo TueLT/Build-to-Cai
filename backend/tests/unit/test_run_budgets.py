@@ -33,6 +33,7 @@ from template.model import AgentBudget as TemplateAgentBudget
 from template.runtime import agent_config
 from template.validate import validate_template
 from test_unified_graph import MemoryTreeBudget
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
 AGENT = "FIXTURE_agent"
@@ -378,7 +379,7 @@ def test_agent_budget_is_left_out_of_snapshot_when_not_declared():
 
 
 def debate_template_with(budget: dict):
-    template = load_template_dir(REPO / "templates" / "_sample_debate")
+    template = load_template_dir(FIXTURE_TEMPLATES / "_sample_debate")
     agent = template.agents[0]
     edited = type(agent).model_validate({**agent.model_dump(), "budget": budget})
     return template.model_copy(update={"agents": (edited, *template.agents[1:])}), edited
@@ -401,7 +402,7 @@ def test_template_budget_shape_is_checked():
         TemplateAgentBudget()
     with pytest.raises(ValueError):
         TemplateAgentBudget(max_model_steps=0)
-    agent = load_template_dir(REPO / "templates" / "_sample_debate").agents[0]
+    agent = load_template_dir(FIXTURE_TEMPLATES / "_sample_debate").agents[0]
     assert "budget" not in agent.model_dump()  # không khai: nội dung/digest Template cũ giữ nguyên
 
 
@@ -414,7 +415,7 @@ def test_openai_final_step_uses_final_only_schema_and_reports_usage():
     from template.loader import template_digest
     from template.runtime import TemplateAgentRegistry
 
-    template = load_template_dir(REPO / "templates" / "_sample")
+    template = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     registry = TemplateAgentRegistry(template, TemplatePin(org_id=template.org_id, version=1,
                                                            digest=template_digest(template)),
                                      REPO / "configs" / "models.json", revisions={},

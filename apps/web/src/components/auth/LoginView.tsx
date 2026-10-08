@@ -72,14 +72,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
   const [showPassword, setShowPassword] = useState(false);
   const [demoAccount, setDemoAccount] = useState<PersonaId | ''>('');
   const [error, setError] = useState<{ field: ErrorField; message: string } | null>(null);
-  // Giữ thứ tự nhóm theo org; org hiện ở dòng phụ vì Dropdown không có nhóm.
+  // Giữ thứ tự nhóm theo org; mỗi mục chỉ hiện avatar và tên người mẫu.
   const orgs = [...new Set(Object.values(DEV_PERSONAS).map(persona => persona.org))];
   const demoOptions = orgs.flatMap(org => Object.values(DEV_PERSONAS)
     .filter(persona => persona.org === org)
     .map(persona => ({
       value: persona.id,
       label: persona.full,
-      sublabel: `${persona.org} · ${persona.id}`,
       icon: (
         <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[var(--blue-soft)] text-xs font-semibold text-[var(--blue)]">
           {persona.initials}

@@ -5,6 +5,7 @@ import type { AgentThreadSummary, RunView } from '../../api/client';
 import { useRunActivity } from '../../api/useRunActivity';
 import { Markdown } from '../common/Markdown';
 import { MorphIcon } from '../common/MorphIcon';
+import { Spinner } from '../common/Loading';
 import { useHolderLabel } from './AgentThreads';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
 import { isProviderWait, ProviderDownStatus } from './ProviderStatus';
@@ -22,9 +23,7 @@ function isLive(thread: AgentThreadSummary, child: RunView | undefined): boolean
     && (!child || ['running', 'queued', 'waiting_children'].includes(child.status));
 }
 
-export function Spinner() {
-  return <span aria-hidden="true" className="spin" />;
-}
+export { Spinner };
 
 export function WaitClock() {
   return <MorphIcon icon={Clock} size={13} className="flex-none text-[var(--amber)]" />;

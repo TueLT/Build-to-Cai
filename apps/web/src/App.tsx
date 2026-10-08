@@ -67,7 +67,8 @@ const SIDEBAR_MIN_WIDTH = 264;
 const SIDEBAR_COLLAPSED_KEY = 'cai.sidebar.collapsed';
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'template', 'settings', 'telegram'];
+// Trang Thành viên có hồ sơ ngay trong trang (Danh bạ: danh sách + hồ sơ), không cần Inspector.
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'members', 'admin', 'template', 'settings', 'telegram'];
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
 // Spec 055: agent hỏi thành viên phòng (`room.question`), người được @ trong phòng (`room.mention`).
@@ -377,11 +378,11 @@ function WorkspaceApp({
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
   const currentRoom = conversation ? rooms.find((item) => item.conversation_id === conversation.conversation_id) : undefined;
-  // Tiêu đề thanh trên cùng ở trang hội thoại: tên phòng, hoặc tiêu đề hội thoại (Spec 020) / tên agent của chat riêng;
-  // chưa có gì thì về nhãn chung của trang.
+  // Tiêu đề thanh trên cùng ở trang hội thoại: tên phòng, hoặc tên agent của chat riêng (tiêu đề hội thoại, Spec 020, chỉ là
+  // đoạn đầu của nội dung chat nên nằm ở danh sách bên cạnh, không lên thanh trên); chưa có gì thì về nhãn chung của trang.
   const conversationAgentName = directory.agents.find((agent) =>
     agent.agent_id === (conversation?.target_agent_id ?? targetAgentId))?.name;
-  const conversationTitle = currentRoom ? `# ${currentRoom.name}` : (conversation?.title || conversationAgentName || undefined);
+  const conversationTitle = currentRoom ? `# ${currentRoom.name}` : (conversationAgentName || conversation?.title || undefined);
 
   // Đổi trang thì tự đóng Inspector và drawer sidebar mobile.
   const changePage = useCallback((page: NavPage) => {
@@ -822,7 +823,10 @@ function WorkspaceApp({
               <Route
                 path="/members"
                 element={
-                  <MembersView devUser={devUser} selectedMemberId={selectedMemberId} onSelectMember={handleSelectMember} />
+                  <MembersView devUser={devUser} selectedMemberId={selectedMemberId} onSelectMember={handleSelectMember}
+                    onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
+                    onConfigureAgent={(agentId) => { setAgentToConfigure(agentId); changePage('agents'); }}
+                    tasks={tasks} onOpenTask={(task) => { changePage('tasks'); handleSelectTask(task); }} />
                 }
               />
 

@@ -28,8 +28,9 @@ from runtime_config import ConfigurationError, RetrievalSettings, retrieval_sett
 from template.errors import TemplateError
 from template.loader import load_template_dir
 from template.model import Corpus
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
-TEMPLATES = Path(__file__).resolve().parents[3] / "templates"
+TEMPLATES = FIXTURE_TEMPLATES
 SAMPLE_B = load_template_dir(TEMPLATES / "_sample_b")
 KB, ORCH = "kb-researcher", "desk-orchestrator"
 HANDBOOK, GLOSSARY = "service-handbook", "service-glossary"
