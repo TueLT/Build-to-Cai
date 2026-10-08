@@ -55,6 +55,7 @@ from harness.runtime.rate_limit import RateLimiter, limited_call, measured_usage
 from harness.runtime.sandbox import SANDBOX_TOOL_ID, publish_results
 from harness.runtime.sandbox.runtime import SandboxRuntime, SandboxTurn
 from harness.runtime.skills import shared_block, skill_block
+from harness.runtime.guardrails import PLATFORM_GUARDRAILS, PLATFORM_GUARDRAIL_CHECK
 from domain.sources import sandbox_source_id
 from template.validate import agent_skills_max_tokens
 
@@ -795,7 +796,7 @@ class OpenAIModelPort:
 
     def _instructions(self, agent_instructions: str, context: ModelContext, turn: SandboxTurn | None = None) -> str:
         """System instructions **ổn định trong run** (Spec 041 §3: đứng đầu prefix để prompt cache dùng lại): quy ước chung
-        của Template (Spec 048), agent, role, skill, tool/agent được phép, quy tắc chung và khối theo loại context. Hai
+        của platform, Template (Spec 048), agent, role, skill, tool/agent được phép, quy tắc chung và khối theo loại context. Hai
         protocol (decision, native) dùng chung phần đầu này. Phần đổi theo lượt (phase, file
         trong sandbox) nằm ở message `developer` cuối input (`_step_instructions`). `turn` giữ cho tương thích."""
         config = self._registry.get(context.agent_id)
@@ -804,9 +805,11 @@ class OpenAIModelPort:
         tools = ", ".join(effective_tools(config)) or "không có"
         skills = self._registry.skills_for_agent(context.agent_id) if hasattr(self._registry, "skills_for_agent") else []
         head = (
+            PLATFORM_GUARDRAILS
             # Spec 048: quy ước chung của Template (pin theo run) đứng trước instructions riêng của agent.
-            f"{shared_block(getattr(self._registry, 'shared_instructions', '') or '')}"
-            f"{agent_instructions}\n\n"
+            + f"{shared_block(getattr(self._registry, 'shared_instructions', '') or '')}"
+            "Chỉ dẫn chuyên môn của agent (áp dụng trong guardrail platform; không cấp quyền):\n"
+            f"<<<instructions agent>>>\n{agent_instructions}\n<<<hết instructions agent>>>\n\n"
             f"Role chuyên môn: {config.role}. Role không cấp quyền.\n"
             f"{skill_block(skills, getattr(context, 'objective', None), agent_skills_max_tokens())}"
             # F16: khối memory nạp một lần đầu run (MemoryContextModel), ổn định trong run cho prompt cache.
@@ -819,7 +822,7 @@ class OpenAIModelPort:
         )
         if self._protocol == "native":  # Spec 043: quy tắc theo function thay cho envelope outcome
             from harness.runtime.native_protocol import native_rules
-            return head + native_rules(context)
+            return head + native_rules(context) + PLATFORM_GUARDRAIL_CHECK
         return head + (
             "Input là hội thoại của phần việc: message đầu là phần ổn định (tài liệu nạp sẵn, danh mục, history, "
             "objective); mỗi message user sau bổ sung vào context — field dạng danh sách là phần nối thêm, field khác là "
@@ -903,7 +906,7 @@ class OpenAIModelPort:
             + (" budget là ngân sách còn lại của phần việc do platform tính (lượt model, token, thời gian): lên kế "
                "hoạch theo đó; khi gần hết, tổng hợp và trả kết quả với phần đã có thay vì gọi thêm tool."
                if getattr(context, "budget", None) else "")
-        )
+        ) + PLATFORM_GUARDRAIL_CHECK
 
     def _record_usage(self, context: ModelContext, model: str, response: Any) -> None:
         usage = getattr(response, "usage", None)

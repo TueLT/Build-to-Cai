@@ -8,7 +8,8 @@ import { Dropdown } from '../common/Dropdown';
 import { CaiMascot } from '../common/CaiMascot';
 import type { CaiMascotAnim, CaiMascotColor } from '../../lib/caiMascotSprite';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { SidebarThreadList } from './AgentThreads';
 import { usePinnedAgents } from '../../api/usePinnedAgents';
 import type { ConversationView, ApiError, RoomView } from '../../api/client';
@@ -338,7 +339,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           </div>
 
-          {isAgentsSectionOpen && conversationsLoading && <ApiLoading label={t('nav.loadingConversations')} />}
+          {/* Chưa có dòng agent nào: skeleton cao bằng dòng .nav-item (36px, cách 2px) giữ chỗ cho danh sách. Dòng agent đã
+              hiện (danh bạ về trước) thì hội thoại nằm thu gọn trong từng dòng, skeleton sẽ không khớp gì → chỉ spinner. */}
+          {isAgentsSectionOpen && conversationsLoading && <LoadingRegion loading label={t('nav.loadingConversations')}
+            skeleton={agentRows.length ? undefined
+              : <SkeletonList rows={4} className="space-y-0.5" rowClassName="flex min-h-9 items-center px-3 py-2" />} />}
           {isAgentsSectionOpen && conversationsError && (
             <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />
           )}

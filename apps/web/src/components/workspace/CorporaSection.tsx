@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError, listCorpora, refreshCorpus, type CorpusRefreshReceipt, type CorpusView } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion } from '../common/Loading';
 
 /**
  * Khối "Corpus" trên trang Kết nối (Spec 032 §1): corpus của Template hiện hành kèm trạng thái nạp. Corpus nguồn Drive
@@ -24,7 +25,7 @@ export function CorporaSection({ devUser }: { devUser: string }) {
   const [error, setError] = useState<ApiError | null>(null);
 
   if (listing.error) return <ApiErrorBanner error={listing.error} onRetry={listing.reload} />;
-  if (listing.loading || !listing.data) return <ApiLoading label={t('connections.corpora.loading')} />;
+  if (listing.loading || !listing.data) return <LoadingRegion loading label={t('connections.corpora.loading')} />;
   const items = listing.data.corpora;
   if (items.length === 0) return null;
 

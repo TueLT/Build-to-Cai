@@ -2,6 +2,8 @@ import React from 'react';
 
 /** Ô soạn tự cao theo nội dung tới mức này (px), quá thì cuộn trong ô. */
 const MAX_HEIGHT_PX = 200;
+/** Thời gian mỗi gợi ý placeholder hiện trước khi đổi sang gợi ý kế (ms). */
+const HINT_INTERVAL_MS = 5000;
 
 export interface ChatComposerProps {
   value: string;
@@ -27,6 +29,8 @@ export interface ChatComposerProps {
   header?: React.ReactNode;
   /** Ref tới ô nhập, để nơi dùng focus sau khi điền sẵn nội dung. */
   inputRef?: React.Ref<HTMLTextAreaElement>;
+  /** Gợi ý phụ, luân phiên sau `placeholder` khi ô còn trống và chưa bị khoá; không truyền thì placeholder đứng yên. */
+  placeholderHints?: string[];
 }
 
 /**
@@ -51,6 +55,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   popover,
   header,
   inputRef,
+  placeholderHints,
 }) => {
   const ownRef = React.useRef<HTMLTextAreaElement | null>(null);
   const setRefs = React.useCallback((node: HTMLTextAreaElement | null) => {
@@ -80,7 +85,35 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     return () => observer.disconnect();
   }, [fitHeight]);
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+  // Placeholder luân phiên: [placeholder, ...hints]. Chỉ chạy khi ô trống và còn dùng được; có chữ/khoá thì về gợi ý đầu.
+  const hintKey = placeholderHints?.join('\u0001') ?? '';
+  const phrases = React.useMemo(
+    () => (placeholder && placeholderHints?.length ? [placeholder, ...placeholderHints] : null),
+    // hintKey đại diện cho nội dung mảng, tránh tính lại khi mảng đổi tham chiếu.
+    [placeholder, hintKey],
+  );
+  const [hintIndex, setHintIndex] = React.useState(0);
+  const rotating = !!phrases && value === '' && !disabled;
+  React.useEffect(() => {
+    if (!rotating || !phrases) { setHintIndex(0); return; }
+    const timer = window.setInterval(() => setHintIndex((index) => (index + 1) % phrases.length), HINT_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [rotating, phrases]);
+  const shownPlaceholder = rotating && phrases ? phrases[hintIndex % phrases.length] : placeholder;
+  // Đổi gợi ý thì chữ mới trượt lên và hiện dần (Web Animations trên ::placeholder; jsdom/trình duyệt cũ không có thì bỏ qua).
+  React.useEffect(() => {
+    const element = ownRef.current;
+    if (hintIndex === 0 || !element || typeof element.animate !== 'function') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    try {
+      element.animate(
+        [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 240, easing: 'ease-out', pseudoElement: '::placeholder' },
+      );
+    } catch { /* trình duyệt chưa hỗ trợ animate pseudo-element: đổi chữ không hiệu ứng */ }
+  }, [hintIndex]);
+
+  const handleKeyDown =(event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     onKeyDown?.(event);
     if (event.defaultPrevented || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
@@ -90,7 +123,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   return (
     <form onSubmit={onSubmit} className={`relative ${className}`}>
       {popover}
-      <div className="flex w-full flex-col rounded-2xl border border-[var(--border)] bg-[var(--background)] shadow-xs transition-[border-color,box-shadow] focus-within:border-[var(--ring)] focus-within:ring-2 focus-within:ring-[var(--ring)]/20">
+      <div className="flex w-full flex-col rounded-2xl border border-[var(--border)] bg-[var(--background)] shadow-xs">
         {header}
         <div className={`flex w-full items-end ${compact ? 'gap-1.5 p-1.5' : 'gap-2 py-2 pl-2 pr-2.5'}`}>
           {leading}
@@ -103,7 +136,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={handleKeyDown}
             aria-label={ariaLabel}
-            placeholder={placeholder}
+            placeholder={shownPlaceholder}
             disabled={disabled}
             autoFocus={autoFocus}
             className={`min-w-0 flex-1 resize-none border-0 bg-transparent text-[var(--foreground)] outline-none placeholder:truncate placeholder:text-[var(--muted-foreground)] disabled:cursor-not-allowed disabled:opacity-60 ${

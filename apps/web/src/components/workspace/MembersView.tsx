@@ -11,7 +11,7 @@ import {
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { useDirectory } from '../../api/useDirectory';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { LoadingRegion, SkeletonTable } from '../common/Loading';
 import { Modal } from '../common/Modal';
@@ -323,7 +323,7 @@ function ChartTab({ devUser, selectedMemberId, onSelectMember }: MembersViewProp
     user: t('common.user'), agent: t('common.agent'), unavailable: t('common.unavailable'),
   }), [members, t]);
   if (membersError) return <ApiErrorBanner error={membersError} onRetry={reload} />;
-  if (!nodes.length) return <ApiLoading label={t('members.loading')} />;
+  if (!nodes.length) return <LoadingRegion loading label={t('members.loading')} />;
   return (
     <div className="space-y-2">
       <p className="text-xs text-[var(--muted-foreground)]">{t('members.chartNote')}</p>
@@ -338,7 +338,7 @@ function ChartTab({ devUser, selectedMemberId, onSelectMember }: MembersViewProp
 function TemplateTab({ devUser, onSelectMember }: Pick<MembersViewProps, 'devUser' | 'onSelectMember'>) {
   const { t } = useTranslation();
   const template = useApiResource((signal) => getCurrentTemplate({ devUser, signal }), [devUser], undefined, `template:${devUser}`);
-  if (template.loading) return <ApiLoading label={t('members.template.loading')} />;
+  if (template.loading) return <LoadingRegion loading label={t('members.template.loading')} />;
   if (template.error) return <ApiErrorBanner error={template.error} onRetry={template.reload} />;
   const view: TemplateSummaryView | null = template.data;
   if (!view) return null;

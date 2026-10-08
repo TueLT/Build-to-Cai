@@ -96,3 +96,25 @@ describe('Topbar notifications', () => {
     expect(within(screen.getByRole('dialog', { name: 'Thông báo' })).queryByRole('button', { name: 'Đọc tất cả' })).toBeNull();
   });
 });
+
+describe('Topbar notifications — đang tải', () => {
+  it('đang tải: danh sách mang aria-busy và skeleton dòng thông báo; tải xong thì thay bằng thông báo thật', () => {
+    const props = {
+      currentPage: 'tasks' as const, theme: 'light' as const, onToggleTheme: vi.fn(), onToggleSidebar: vi.fn(),
+      isInspectorOpen: false, onToggleInspector: vi.fn(), notificationsError: null, onReloadNotifications: vi.fn(),
+      onOpenNotificationTarget: vi.fn(),
+    };
+    const { rerender } = render(<Topbar {...props} notifications={[]} notificationsLoading />);
+    fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
+    const panel = screen.getByRole('dialog', { name: 'Thông báo' });
+    const busy = panel.querySelector('[aria-busy="true"]')!;
+    expect(busy).not.toBeNull();
+    expect(busy.querySelectorAll('.skeleton').length).toBeGreaterThan(0);
+    expect(within(panel).queryByText('Chưa có thông báo')).toBeNull();
+
+    rerender(<Topbar {...props} notifications={NOTIFICATIONS} notificationsLoading={false} />);
+    expect(panel.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(panel.querySelector('.skeleton')).toBeNull();
+    expect(within(panel).getAllByRole('button').some((item) => item.getAttribute('data-kind') === 'task.assigned')).toBe(true);
+  });
+});
