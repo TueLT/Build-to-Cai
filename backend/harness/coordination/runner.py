@@ -18,6 +18,7 @@ import signal
 import threading
 import time
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -56,6 +57,7 @@ from harness.runtime.attachments import AttachmentContextModel, FileReader
 from harness.runtime.budget import TreeLimits
 from harness.runtime.context_window import ContextPolicy
 from harness.runtime.context_access import AuthorizedContextModel
+from harness.runtime.context_build import ContextBuildBoundary, ContextBuildModel
 from harness.runtime.corpus_context import CorpusContextModel
 from harness.runtime.delegate_context import DelegateContextModel
 from harness.runtime.member_context import MemberContextModel
@@ -329,17 +331,18 @@ class ChildScopes:
 
 
 class CurrentToolAccess:
-    """Adapter nguồn kiểm requester, agent và scope hiện hành trước khi trả dữ liệu."""
+    """Adapter nguồn kiểm requester, agent và scope hiện hành trước khi trả dữ liệu.
+
+    Trong lượt dựng context của worker (`ContextBuildModel`), run, run context và viewer đọc một lần mỗi lượt và mọi
+    kiểm tra vào cùng lô của lượt (`PlatformServices.authorization_step`); decision và audit như kiểm đơn."""
     def __init__(self, services):
         self.services = services
 
     def permits(self, scope_ref, action, resource_type, resource_id):
-        with self.services.engine.connect() as conn:
-            row = conn.execute(select(runs.c.org_id, runs.c.run_id).where(
-                runs.c.execution_scope_ref == scope_ref)).first()
+        row = self.services.memo_in_step(("run_of_scope", scope_ref), lambda: self.run_of_scope(scope_ref))
         if row is None:
             return False
-        context = self.services.resolver.resolve_run_context(row.org_id, row.run_id)
+        context = self.services.run_context(row.org_id, row.run_id)
         if context is None:
             return False
         try:
@@ -348,6 +351,11 @@ class CurrentToolAccess:
             return True
         except Denied:
             return False
+
+    def run_of_scope(self, scope_ref):
+        with self.services.engine.connect() as conn:
+            return conn.execute(select(runs.c.org_id, runs.c.run_id).where(
+                runs.c.execution_scope_ref == scope_ref)).first()
 
 
 def _value(item) -> str:
@@ -667,12 +675,11 @@ def conversation_files_port(engine, services, guard, store: PgSandboxStore,
         return guard.permits(scope_ref, "source.read", "source", source_id)
 
     def readable(scope_ref: str, file_id: str, conversation_id: str) -> bool:
-        with engine.connect() as conn:
-            row = conn.execute(select(runs.c.org_id, runs.c.run_id).where(
-                runs.c.execution_scope_ref == scope_ref)).first()
+        # Danh sách file trong context (`recent_lines`): run và run context đọc một lần mỗi lượt như `CurrentToolAccess`.
+        row = services.memo_in_step(("run_of_scope", scope_ref), lambda: guard.run_of_scope(scope_ref))
         if row is None:
             return False
-        context = services.resolver.resolve_run_context(row.org_id, row.run_id)
+        context = services.run_context(row.org_id, row.run_id)
         if context is None:
             return False
         try:
@@ -701,9 +708,13 @@ def tool_effect_caller(engine, guard):
 def tool_effect_permits(engine, guard):
     """Quyền dùng tool của effect tool trong run (requester ∩ agent ∩ scope hiện hành), cho catalog effect."""
 
-    def permits(run_id: str, tool_id: str) -> bool:
+    def scope_of(run_id: str) -> str | None:
         with engine.connect() as conn:
-            scope_ref = conn.execute(select(runs.c.execution_scope_ref).where(runs.c.run_id == run_id)).scalar()
+            return conn.execute(select(runs.c.execution_scope_ref).where(runs.c.run_id == run_id)).scalar()
+
+    def permits(run_id: str, tool_id: str) -> bool:
+        # Trong lượt dựng context: scope của run đọc một lần mỗi lượt (như run/viewer của `CurrentToolAccess`).
+        scope_ref = guard.services.memo_in_step(("scope_of_run", run_id), lambda: scope_of(run_id))
         return scope_ref is not None and guard.permits(scope_ref, "tool.execute", "tool", tool_id)             and guard.permits(scope_ref, "source.read", "source", tool_id)
 
     return permits
@@ -822,9 +833,12 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
 
     def delegate_permits(run_id: str, target_agent_id: str) -> bool:
         """Requester của run còn quyền chạy agent đích (`agent.execute`), như khi ghi assignment."""
-        with engine.connect() as conn:
-            org_id = conn.execute(select(runs.c.org_id).where(runs.c.run_id == run_id)).scalar()
-        context = services.resolver.resolve_run_context(org_id, run_id) if org_id else None
+        def org_of_run():
+            with engine.connect() as conn:
+                return conn.execute(select(runs.c.org_id).where(runs.c.run_id == run_id)).scalar()
+
+        org_id = services.memo_in_step(("org_of_run", run_id), org_of_run)
+        context = services.run_context(org_id, run_id) if org_id else None
         if context is None:
             return False
         try:
@@ -834,7 +848,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             return False
         return True
 
-    def family(snapshot: RuntimeSnapshot):
+    def family(snapshot: RuntimeSnapshot, *, run_id: str | None = None):
         # Graph code/adapter hiện hành; prompt, model, budget và topology lấy từ run bundle.
         # Nguồn từ binding của Template version đã pin, corpus full_context nạp đầu run, evidence
         # rule của Template. Snapshot không pin Template (run cũ) hoặc pin phiên bản graph khác
@@ -870,6 +884,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 **({"sandbox_exec": True} if sandbox_exec_port is not None else {}),
                 **({"reasoning_summary": reasoning_mode} if reasoning_mode != "off" else {}),
                 attachment_content=attachments.content, **({"protocol": protocol} if protocol != "decision" else {}))
+        # Ranh giới của bước dựng context: audit của mọi kiểm quyền trong lượt ghi một transaction rồi mới gọi port.
+        model = ContextBuildBoundary(model)
         # Spec 050: handle nguồn của hội thoại gán theo lô ngay trước port (context đã đủ, đã qua kiểm quyền).
         model = SourceHandleModel(model, PgSourceHandleStore(engine), trace=tracer.record_step)
         model = MemberContextModel(model, engine, registry, effect_catalog=effect_catalog)
@@ -917,6 +933,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         context_loader = sources.context_loader()
         investigate_gate = template.rules.investigate_gate
         model = AuthorizedContextModel(model, services)
+        # Một phạm vi kiểm quyền cho cả lượt dựng context (Spec 059 áp cho worker) + span `context:build` (Spec 038).
+        model = ContextBuildModel(model, services, trace=tracer.record_step)
         run_store = PgPinnedRunStore(engine, snapshot)
 
         def agent_graph(config):
@@ -941,9 +959,10 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 memory=traced(memory_port) if "memory" in bound else None,
                 meeting=traced(meeting) if "find_meeting_time" in bound else None,
                 template_change=traced(template_changes) if "template_change" in bound else None,
-                sandbox_exec=traced(sandbox_exec_port) if sandbox_exec_port is not None and "code_sandbox" in bound
-                else None,
-                conversation_files=traced(files_tool) if "conversation_files" in bound else None,
+                sandbox_exec=traced(sandbox_exec_port, tool_id="code_sandbox")
+                if sandbox_exec_port is not None and "code_sandbox" in bound else None,
+                conversation_files=traced(files_tool, tool_id="conversation_files")
+                if "conversation_files" in bound else None,
                 pause=pause_gate, provider_backoff=provider_backoff, agent_names=agent_names, steering=steering,
                 member_questions=member_questions, access_question=explain_access, source_catalog=catalog),
                 metadata=trace_metadata)
@@ -965,7 +984,16 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         # Sửa đổi Spec 050 (04/10/2026): tên đọc được của nguồn theo Template version run đã pin (+ tên mục danh mục
         # connector, tên file đính kèm hội thoại) cho danh sách nguồn của câu trả lời.
         catalog = source_catalog_for(engine, template, agent_names)
-        graphs = {agent_id: agent_graph(config) for agent_id, config in agents.items()}
+        # Spec 038: dựng + compile graph của mọi agent (mỗi lượt worker). Lượt tiếp tục run có sẵn (`run_id`): span
+        # `graph:build` dưới run; request mới (run chưa tồn tại): metadata `graph_build_ms` của run gốc.
+        building = time.perf_counter()
+        with tracer.run_step(run_id, "graph:build", {"agents": len(agents)}) if run_id else nullcontext({}) as built:
+            graphs = {agent_id: agent_graph(config) for agent_id, config in agents.items()}
+            build_ms = round((time.perf_counter() - building) * 1000)
+            built["duration_ms"] = build_ms
+        for graph in graphs.values():
+            if hasattr(type(graph), "note_build"):
+                graph.note_build(build_ms)
         delegates = {agent_id: tuple(config.delegate_agent_ids) for agent_id, config in agents.items()}
         recorder = PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl, preview=previewer)
         # Spec 054 §7: bộ duyệt tự động dùng chung recorder (bản xem trước tính một lần); token vào cây run của request.
@@ -1030,7 +1058,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         with engine.connect() as conn:
             snapshot = load_snapshot(conn, run_id)
             agent_id = conn.execute(select(runs.c.agent_id).where(runs.c.run_id == run_id)).scalar_one()
-        coordinators = family(snapshot)
+        coordinators = family(snapshot, run_id=run_id)
         if agent_id not in coordinators:
             raise MissingRunConfiguration(f"Run {run_id} thiếu agent trong snapshot")
         return coordinators[agent_id]

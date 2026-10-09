@@ -40,7 +40,7 @@ class AuthorizedContextModel:
                 runs.c.run_id == context.run_id)).one_or_none()
         if row is None or row.agent_id != context.agent_id:
             raise Denied("context_invalid")
-        execution = self.services.resolver.resolve_run_context(row.org_id, context.run_id)
+        execution = self.services.run_context(row.org_id, context.run_id)
         if execution is None or execution.execution_scope_ref != context.scope_ref:
             raise Denied("context_invalid")
         viewer = self.services.viewer(execution.initiator_user_id)

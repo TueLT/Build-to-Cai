@@ -720,3 +720,93 @@ def test_retrieval_rerank_and_ranking_spans_nest_under_the_tool_span():
     assert llm.parent_id == tool.id and ranking.parent_id == tool.id and ranking.run_type == "chain"
     assert ranking.outputs == {"candidates": [{"id": "kb/a", "rrf_rank": 1}]}
     assert [span.name for span in exporter.posts].count("retrieval.rank") == 1
+
+
+def test_context_build_span_precedes_the_model_span_under_the_same_parent():
+    """`context:build`: thời gian dựng context trước lời gọi provider (trước đây không thấy trong trace) — span anh em
+    ngay trước `openai.responses`, kèm số lần kiểm quyền/dòng audit/lần lấy policy của lượt."""
+    from contextlib import contextmanager
+
+    from harness.runtime.context_build import ContextBuildBoundary, ContextBuildModel
+    from harness.runtime.types import ModelContext
+
+    exporter = CollectingExporter()
+    tracer = Tracer(exporter=exporter, lineage=None, environment="test", background=False)
+    client = tracer.wrap_openai(SimpleNamespace(responses=_FakeResponses()))
+
+    class Step:
+        checks, policy_loads, audit_rows, closed = 5, 1, 3, 0
+
+        def close(self):  # như `_AuthorizationStep.close`: gọi lại không làm gì
+            Step.closed = 1
+
+    class Services:
+        @contextmanager
+        def authorization_step(self):
+            step = Step()
+            yield step
+            step.close()
+
+    class Port:
+        def decide(self, context):
+            assert Step.closed == 1  # audit của lượt đã ghi trước lời gọi provider
+            return client.responses.parse(model="m", input="{}")
+
+    class SlowLayer:
+        def __init__(self, model):
+            self.model = model
+
+        def decide(self, context):
+            time.sleep(0.02)
+            return self.model.decide(context)
+
+    model = ContextBuildModel(SlowLayer(ContextBuildBoundary(Port())), Services(), trace=tracer.record_step)
+    parent = _parent_span()
+    with use_span(parent):
+        model.decide(ModelContext(run_id="run_x", agent_id="a", phase="act", objective="o", scope_ref="s"))
+    tracer.export_pending()
+    build = next(span for span in exporter.posts if span.name == "context:build")
+    llm = next(span for span in exporter.posts if span.name == "openai.responses")
+    assert build.parent_id == llm.parent_id == parent.id and build.run_type == "chain"
+    assert build.start_time <= build.end_time <= llm.start_time and build.dotted_order < llm.dotted_order
+    assert build.outputs["duration_ms"] >= 15 and build.end_time - build.start_time >= timedelta(milliseconds=15)
+    assert {key: build.outputs[key] for key in ("authorization_checks", "audit_rows", "policy_loads", "reached_model")} \
+        == {"authorization_checks": 5, "audit_rows": 3, "policy_loads": 1, "reached_model": True}
+    assert build.inputs == {"run_id": "run_x", "agent_id": "a"} and Step.closed == 1
+
+
+def test_builtin_tool_ports_get_a_tool_span_with_child_steps():
+    """`code_sandbox` (backend docker) và `conversation_files`: `run` thành span `tool:<tool_id>`, bước bên trong
+    (`sandbox:exec`, `sandbox:harvest`) là con của nó; method khác và port không khai `tool_id` không có span."""
+    exporter = CollectingExporter()
+    tracer = Tracer(exporter=exporter, lineage=None, environment="test", background=False)
+
+    class Sandbox:
+        def run(self, code, *, run_id, agent_id, scope_ref, call_id):
+            tracer.record_step("sandbox:exec", {"call_id": call_id}, {"status": "completed", "exit_code": 0},
+                               started_at=datetime.now(timezone.utc) - timedelta(milliseconds=5))
+            tracer.record_step("sandbox:harvest", {"call_id": call_id}, {"files": 1, "bytes": 2})
+            return ToolCallResult(tool_id="code_sandbox", call_id=call_id, status="ok")
+
+        def allowed_files(self, run_id, scope_ref):
+            return []
+
+    class Memory:
+        def run(self, query, **kwargs):
+            return ToolCallResult(tool_id="memory", call_id="m1", status="ok")
+
+    sandbox = tracer.wrap_tool_port(Sandbox(), tool_id="code_sandbox")
+    parent = _parent_span()
+    with use_span(parent):
+        assert sandbox.allowed_files("r", "s") == []
+        sandbox.run("print(1)", run_id="r", agent_id="a", scope_ref="s", call_id="c1")
+        tracer.wrap_tool_port(Memory()).run({"command": "view"}, run_id="r")
+    tracer.export_pending()
+    tool = next(span for span in exporter.posts if span.name == "tool:code_sandbox")
+    assert tool.parent_id == parent.id and tool.run_type == "tool"
+    assert tool.inputs == {"tool_id": "code_sandbox", "args": "print(1)"} and tool.metadata["call_id"] == "c1"
+    steps = {span.name: span for span in exporter.posts if span.name.startswith("sandbox:")}
+    assert set(steps) == {"sandbox:exec", "sandbox:harvest"}
+    assert all(span.parent_id == tool.id for span in steps.values())
+    assert steps["sandbox:exec"].start_time == tool.start_time  # bắt đầu trước span cha → kẹp về span cha
+    assert sorted(span.name for span in exporter.posts) == ["sandbox:exec", "sandbox:harvest", "tool:code_sandbox"]

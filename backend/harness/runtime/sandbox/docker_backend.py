@@ -132,7 +132,8 @@ class DockerExecBackend:
     def _container_state(self, name: str) -> str | None:
         proc = self._run(["ps", "-a", "--filter", f"name=^{name}$", "--format", "{{.State}}"])
         if proc.returncode != 0:
-            raise SandboxUnavailable(_stderr(proc))
+            # Kèm returncode: worker chạy lâu từng gặp lỗi này với stderr rỗng (không chẩn đoán được).
+            raise SandboxUnavailable(_failure("docker ps", proc))
         states = proc.stdout.decode("utf-8", "replace").split()
         return states[0] if states else None
 
@@ -177,8 +178,8 @@ class DockerExecBackend:
                 if "unable to find image" in stderr.lower() or "no such image" in stderr.lower():
                     raise SandboxUnavailable(f"thiếu image sandbox ({self._image}); build bằng `npm run sandbox:build`")
                 if _in_daemon_error(stderr):
-                    raise SandboxUnavailable("daemon Docker không dùng được")
-                raise SandboxUnavailable("không tạo được container sandbox")
+                    raise SandboxUnavailable(f"daemon Docker không dùng được (returncode {proc.returncode})")
+                raise SandboxUnavailable(_failure("không tạo được container sandbox: docker run", proc))
             return name, True
         return name, False
 
@@ -188,9 +189,10 @@ class DockerExecBackend:
 
     # --- Chạy code ---
 
-    def exec(self, root_run_id: str, call_id: str, code: str) -> SandboxExecution:
-        """Một lần chạy: ghi code vào run files area, `docker exec` python3, trần thời gian + trần ký tự output."""
-        container = self.ensure_container(root_run_id)
+    def exec(self, root_run_id: str, call_id: str, code: str, *, container: str | None = None) -> SandboxExecution:
+        """Một lần chạy: ghi code vào run files area, `docker exec` python3, trần thời gian + trần ký tự output.
+        `container`: container caller vừa chuẩn bị (`prepare_container`) — không kiểm lại; None thì tự đảm bảo."""
+        container = container or self.ensure_container(root_run_id)
         name = f"{call_id}.py"
         target = self.workspace(root_run_id) / EXEC_DIR / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -212,13 +214,13 @@ class DockerExecBackend:
         stderr = proc.stderr.decode("utf-8", "replace")
         # 125/126/127 là mã lỗi của Docker CLI (daemon dừng, không gọi được lệnh); mã khác là exit code của code.
         if proc.returncode in (125, 126, 127) and _in_daemon_error(stderr):
-            raise SandboxUnavailable("daemon Docker lỗi giữa chừng")
+            raise SandboxUnavailable(f"daemon Docker lỗi giữa chừng (returncode {proc.returncode})")
         logs = stdout if not stderr else (f"{stdout}\n[stderr]\n{stderr}" if stdout else f"[stderr]\n{stderr}")
         if len(logs) > self._max_output_chars:
             logs = f"{logs[:self._max_output_chars]}\n[output cắt còn {self._max_output_chars} ký tự]"
         return SandboxExecution(call_id=call_id, container_id=container, code=code,
                                 outputs=({"type": "logs", "logs": logs},) if logs else (),
-                                status="completed" if proc.returncode == 0 else "failed")
+                                status="completed" if proc.returncode == 0 else "failed", exit_code=proc.returncode)
 
     # --- File sinh ra ---
 
@@ -263,3 +265,8 @@ class DockerExecBackend:
 
 def _stderr(proc: subprocess.CompletedProcess) -> str:
     return proc.stderr.decode("utf-8", "replace").strip()
+
+
+def _failure(command: str, proc: subprocess.CompletedProcess) -> str:
+    """Lỗi lệnh Docker CLI kèm returncode (stderr có thể rỗng)."""
+    return f"{command} lỗi (returncode {proc.returncode}): {_stderr(proc) or 'stderr rỗng'}"

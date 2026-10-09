@@ -177,22 +177,28 @@ class _AuthorizationBatch:
     ghi trong **một** transaction khi lô đóng — trước khi route trả dữ liệu, kể cả khi lô kết thúc bằng exception.
     """
 
-    def __init__(self, services: "PlatformServices", context: ExecutionContext) -> None:
+    def __init__(self, services: "PlatformServices", context: ExecutionContext,
+                 step: "_AuthorizationStep | None" = None) -> None:
         self.context = context
         self.services = services
+        self._step = step
         self._evaluator: PolicyEvaluator | None = None
         self._decisions: dict[tuple, Decision] = {}
         self._audited: set[tuple] = set()
-        self._rows: list[dict[str, Any]] = []
+        # Lô thuộc một lượt model (worker): dòng audit vào danh sách chung của lượt, ghi khi lượt đóng.
+        self._rows: list[dict[str, Any]] = step.rows if step is not None else []
         self.file_outcomes: dict[tuple, Decision | Denied] = {}
 
     def decide(self, action: Action, resource: ResourceRef, payload_digest: str | None) -> tuple[tuple, Decision]:
         """Decision (chưa audit) của resource; đánh giá lần đầu, lần sau dùng lại."""
         key = (action, resource.resource_type, resource.resource_id, payload_digest)
+        if self._step is not None:
+            self._step.checks += 1
         decision = self._decisions.get(key)
         if decision is None:
             if self._evaluator is None:
-                self._evaluator = self.services._evaluator(self.context.org_id)
+                self._evaluator = (self._step.evaluator(self.context.org_id) if self._step is not None
+                                   else self.services._evaluator(self.context.org_id))
             decision = self._evaluator.authorize(self.context, action, resource, payload_digest)
             self._decisions[key] = decision
         return key, decision
@@ -216,6 +222,73 @@ class _AuthorizationBatch:
 
 # Lô đang mở của luồng hiện tại; `authorize`/`authorize_any`/audit deny với đúng context của lô thì gộp vào lô.
 _ACTIVE_BATCH: ContextVar[_AuthorizationBatch | None] = ContextVar("authorization_batch", default=None)
+
+
+class _StepScopes:
+    """ScopeLookup của evaluator trong một lượt model: mỗi scope đọc DB một lần trong lượt (không giữ qua lượt)."""
+
+    def __init__(self, resolver: PgContextResolver, step: "_AuthorizationStep") -> None:
+        self._resolver = resolver
+        self._step = step
+
+    def resolve_scope(self, org_id: str, scope_ref: str):
+        return self._step.memo(("scope", org_id, scope_ref), lambda: self._resolver.resolve_scope(org_id, scope_ref))
+
+
+class _AuthorizationStep:
+    """Phạm vi kiểm quyền của **một lượt model** ở worker: bước dựng context trước lời gọi provider (Spec 059 áp cho
+    worker).
+
+    Trong phạm vi, `authorize`/`authorize_any`/`authorize_many`/audit deny của cùng `PlatformServices` vào lô theo
+    từng context (mỗi context một lô Spec 059: kiểm trùng đánh giá và audit một lần); policy/evaluator lấy một lần mỗi
+    org; run context, viewer và scope chỉ đọc DB một lần mỗi lượt (`memo`). Mọi dòng audit ghi trong **một**
+    transaction khi phạm vi đóng (`close`) — trước lời gọi provider, kể cả khi lượt dừng vì deny/exception. Không giữ
+    gì qua lượt: lượt sau đọc lại policy, nên thu hồi quyền có hiệu lực từ lượt kế tiếp.
+    """
+
+    def __init__(self, services: "PlatformServices") -> None:
+        self.services = services
+        self.open = True
+        self.rows: list[dict[str, Any]] = []
+        # Số liệu cho span `context:build` (Spec 038): lần kiểm, lần lấy policy, dòng audit đã ghi.
+        self.checks = 0
+        self.policy_loads = 0
+        self.audit_rows = 0
+        self._batches: dict[int, _AuthorizationBatch] = {}
+        self._evaluators: dict[str, PolicyEvaluator] = {}
+        self._memo: dict[tuple, Any] = {}
+
+    def batch(self, context: ExecutionContext) -> _AuthorizationBatch:
+        batch = self._batches.get(id(context))
+        if batch is None or batch.context is not context:
+            batch = self._batches[id(context)] = _AuthorizationBatch(self.services, context, step=self)
+        return batch
+
+    def evaluator(self, org_id: str) -> PolicyEvaluator:
+        evaluator = self._evaluators.get(org_id)
+        if evaluator is None:
+            self.policy_loads += 1
+            evaluator = self._evaluators[org_id] = PolicyEvaluator(
+                self.services._policies.current_policy(org_id), _StepScopes(self.services.resolver, self))
+        return evaluator
+
+    def memo(self, key: tuple, load: Any) -> Any:
+        """Giá trị đọc DB dùng lại trong lượt; `load` raise thì không lưu (lần sau đọc lại, audit lại như cũ)."""
+        if key not in self._memo:
+            self._memo[key] = load()
+        return self._memo[key]
+
+    def close(self) -> None:
+        """Ghi mọi dòng audit của lượt trong một transaction; gọi lại không làm gì."""
+        if not self.open:
+            return
+        self.open = False
+        rows, self.rows = self.rows, []
+        self.audit_rows = len(rows)
+        PgAuditSink(self.services.engine).record_rows(rows)
+
+
+_ACTIVE_STEP: ContextVar[_AuthorizationStep | None] = ContextVar("authorization_step", default=None)
 
 
 @dataclass(frozen=True)
@@ -267,6 +340,20 @@ class PlatformServices:
         return PolicyEvaluator(self._policies.current_policy(org_id), self.resolver)
 
     def viewer(self, verified_user_id: str) -> ExecutionContext:
+        return self.memo_in_step(("viewer", verified_user_id), lambda: self._resolve_viewer(verified_user_id))
+
+    def run_context(self, org_id: str, run_id: str) -> ExecutionContext | None:
+        """`resolver.resolve_run_context`; trong lượt model đọc một lần và trả lại cùng đối tượng, nên mọi kiểm quyền
+        của run trong lượt vào cùng lô."""
+        return self.memo_in_step(("run_context", org_id, run_id),
+                                 lambda: self.resolver.resolve_run_context(org_id, run_id))
+
+    def memo_in_step(self, key: tuple, load: Any) -> Any:
+        """Trong phạm vi kiểm quyền của một lượt model: đọc một lần, dùng lại trong lượt; ngoài phạm vi: gọi `load`."""
+        step = self._step()
+        return step.memo(key, load) if step is not None else load()
+
+    def _resolve_viewer(self, verified_user_id: str) -> ExecutionContext:
         try:
             org_id = self.resolver.org_of_user(verified_user_id)
         except UnknownPrincipal as exc:
@@ -346,7 +433,29 @@ class PlatformServices:
         active = _ACTIVE_BATCH.get()
         if active is not None and active.context is context and active.services is self:
             return active
-        return None
+        step = self._step()
+        return step.batch(context) if step is not None else None
+
+    def _step(self) -> _AuthorizationStep | None:
+        step = _ACTIVE_STEP.get()
+        return step if step is not None and step.open and step.services is self else None
+
+    @contextmanager
+    def authorization_step(self) -> Iterator[_AuthorizationStep]:
+        """Phạm vi kiểm quyền của một lượt model ở worker (`_AuthorizationStep`). Caller gọi `close()` ngay trước lời
+        gọi provider; thoát khối luôn đóng (ghi audit) nếu chưa đóng. Mở trong phạm vi đang mở thì dùng lại phạm vi
+        ngoài."""
+        active = self._step()
+        if active is not None:
+            yield active
+            return
+        step = _AuthorizationStep(self)
+        token = _ACTIVE_STEP.set(step)
+        try:
+            yield step
+        finally:
+            _ACTIVE_STEP.reset(token)
+            step.close()
 
     def authorize_many(
         self,

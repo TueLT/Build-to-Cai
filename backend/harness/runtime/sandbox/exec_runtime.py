@@ -10,7 +10,8 @@ Một lời gọi (`SandboxExecPort.run`, Spec 031):
    CPU/RAM/PID). Thời gian chuẩn bị (container + file) ghi thành span `sandbox:prepare` (Q12, như backend hosted).
 3. **Chạy.** Code chạy với trần thời gian; output về như tool; file mới trong `/work` thành file của run
    (`origin = sandbox`, trần số file/byte của Spec 024 giữ nguyên). File đã thuộc cây run (file đầu vào đã materialize
-   cho run bất kỳ, file run khác đã tạo) không bao giờ thành file của run này (Q14).
+   cho run bất kỳ, file run khác đã tạo) không bao giờ thành file của run này (Q14). Span `sandbox:exec` (trạng thái,
+   exit code, thời gian) và `sandbox:harvest` (số file, byte) nằm dưới span `tool:code_sandbox` (Spec 038).
 4. **Audit.** Mỗi lần chạy một dòng `sandbox_executions` + audit `sandbox.exec` trong cùng transaction, nguồn
    `sandbox:<call_id>` cite được — bằng chứng trước khi kết quả trả model.
 
@@ -19,6 +20,7 @@ backend khác (Q7).
 """
 
 import time
+from datetime import datetime, timezone
 
 from harness.runtime.provider_errors import TraceStep, trace_step
 from harness.runtime.sandbox import (
@@ -59,10 +61,19 @@ class SandboxExecRuntime:
             trace_step(self._trace, "sandbox:prepare", {"run_id": run_id, "agent_id": agent_id},
                        {"duration_ms": round((time.monotonic() - preparing) * 1000), "files": len(files),
                         "container_created": created, "backend": self._backend.name})
-            started = time.monotonic()
-            execution: SandboxExecution = self._backend.exec(root, call_id, code)
-            duration_ms = int((time.monotonic() - started) * 1000)
+            started, started_at = time.perf_counter(), datetime.now(timezone.utc)
+            # Container vừa chuẩn bị ở trên: không kiểm lại (`docker ps` + `inspect`) trước khi chạy.
+            execution: SandboxExecution = self._backend.exec(root, call_id, code, container=container)
+            duration_ms = int((time.perf_counter() - started) * 1000)
+            trace_step(self._trace, "sandbox:exec", {"run_id": run_id, "call_id": call_id},
+                       {"status": execution.status, "exit_code": execution.exit_code, "duration_ms": duration_ms,
+                        "output_chars": len(execution.output_text())}, started_at=started_at,
+                       error=None if execution.ok else f"sandbox status {execution.status}")
+            harvesting, harvest_at = time.perf_counter(), datetime.now(timezone.utc)
             produced = self._harvest(run_id, root, files, container, execution, agent_id)
+            trace_step(self._trace, "sandbox:harvest", {"run_id": run_id, "call_id": call_id},
+                       {"files": len(produced), "bytes": sum(item.size_bytes for item in produced),
+                        "duration_ms": round((time.perf_counter() - harvesting) * 1000)}, started_at=harvest_at)
         except SandboxUnavailable as unavailable:
             return ToolCallResult(
                 tool_id=SANDBOX_TOOL_ID, call_id=call_id, status="error",
