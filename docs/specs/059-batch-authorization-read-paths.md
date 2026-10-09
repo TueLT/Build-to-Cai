@@ -96,7 +96,7 @@ Bản cài đặt (chờ Project Lead review khi mở PR).
   (`list_for_conversation` và `get`), `list_tasks` (nguồn của task dùng `authorize_many`), `list_notifications` (task của
   notification đọc bằng một truy vấn rồi kiểm như `_read_task`: không có → bỏ, không audit; không phải
   requester/assignee → audit `task_not_member`; rồi `task.read` + `source.read`).
-- Đường ghi, worker, history cho model và chỗ khác giữ `authorize` đơn (không mở lô).
+- Đường ghi, worker, history cho model và chỗ khác giữ `authorize` đơn (không mở lô). Worker sau đó dùng lô cho lượt dựng context: mục "Áp cho worker" bên dưới.
 
 ### Lệch so với thiết kế
 
@@ -143,3 +143,47 @@ từ trước hoặc chập chờn: `test_telegram_gateway` (3 error), `test_gre
 `test_routine_followup_runner[_sample]`, `test_run_budgets_flow::test_tree_budget_child…` pass khi chạy lại riêng file
 (`test_run_budgets_flow` lần chạy lại thì `test_cached_input_tokens…` — lỗi đã biết — fail thay). FE không đổi nên không
 chạy `npm test`/build.
+
+## Áp cho worker: lượt dựng context
+
+Bổ sung sau bản cài đặt trên (phương án "lô theo lượt model"). Profile worker cho thấy khoảng 29% thời
+gian mỗi lượt model nằm **trước** lời gọi provider, gần hết là chờ PostgreSQL trong chuỗi Context Builder: mỗi lần
+`CurrentToolAccess.permits` (tool đọc, effect tool, corpus) đọc lại dòng `runs`, run context, viewer, lấy policy và ghi một
+transaction audit riêng (28–38 lần kiểm mỗi lượt). Trước đây worker không hưởng lô vì mỗi lần kiểm dựng một
+`ExecutionContext` mới.
+
+- **`PlatformServices.authorization_step()`** (phạm vi của một lượt model, `ContextVar`): trong phạm vi, `authorize`,
+  `authorize_any`, `authorize_many` và deny ngoài evaluator của cùng `PlatformServices` vào lô theo **từng context** (mỗi
+  context một lô như trên: kiểm trùng đánh giá và audit một lần); policy/evaluator lấy một lần mỗi org; scope của
+  evaluator đọc một lần mỗi lượt; `viewer()`, `run_context()` và `memo_in_step()` (dòng `runs` theo scope/run) đọc DB một
+  lần mỗi lượt và trả lại cùng đối tượng, nên mọi kiểm quyền của run trong lượt rơi vào cùng lô. Lỗi khi đọc không được
+  nhớ (lần sau đọc lại và audit lại như cũ, ví dụ danh tính không resolve được). Mọi dòng audit ghi **một** transaction
+  khi phạm vi đóng.
+- **Ranh giới:** `ContextBuildModel` (ngoài cùng chuỗi Context Builder) mở phạm vi; `ContextBuildBoundary` (ngay quanh
+  port model, trong `SourceHandleModel`) đóng phạm vi rồi mới gọi port, nên audit của lượt luôn ghi xong trước lời gọi
+  provider. Lượt dừng trước port (deny ở `AuthorizedContextModel` → chờ quyền, exception) vẫn đóng phạm vi khi thoát.
+- **Không đổi:** decision giữ nguyên; tập dòng audit giữ nguyên, trừ kiểm trùng hệt nhau trong cùng lượt chỉ audit một
+  lần (như lô của route). Không giữ gì qua lượt: lượt sau lấy lại policy, thu hồi quyền có hiệu lực từ lượt kế tiếp.
+  Kiểm lúc gọi tool (gateway, `read_file`, sandbox, `conversation_files`) và lời gọi bên trong port model nằm ngoài phạm
+  vi, ghi audit ngay như trước.
+- **Trace:** span `context:build` (Spec 038) cho mỗi lượt: thời gian dựng context, số lần kiểm, số dòng audit, số lần lấy
+  policy, thời gian ghi audit.
+
+**Đo** (DB test local, engine `pool_pre_ping=True` như worker, policy sinh từ Template `_sample`, chuỗi
+`AuthorizedContextModel` → tool (6 tool × `tool.execute` + `source.read`) → effect tool (6) → corpus (3 × 2); 20 lượt,
+sau một lượt làm nóng; "trước" = cùng chuỗi không có phạm vi lượt, đúng đường code cũ):
+
+| | Trước | Sau |
+| --- | --- | --- |
+| Thời gian dựng context / lượt | ≈ 1,05–1,11 s | ≈ 58–65 ms |
+| Lần kiểm quyền / lượt | 24 | 24 (18 khác nhau) |
+| Câu SQL / lượt | 250 | 12 |
+| Lần lấy connection / lượt | 178 | 9 |
+| Transaction audit (commit) / lượt | 24 | 1 |
+| Dòng audit / lượt | 24 | 18 |
+| Lần lấy policy / lượt | 24 | 1 |
+
+**Test:** `backend/tests/integration/test_batch_authorization.py` (phần "Lượt dựng context của worker"): cùng danh sách
+tool/effect/corpus và cùng tập dòng audit (so từng trường với kiểm đơn) cho allow/deny, policy lấy 1 lần, audit 1
+transaction và đã ghi trước lời gọi model, resolver đọc run context/viewer/scope 1 lần mỗi lượt, thu hồi grant giữa hai
+lượt có hiệu lực ở lượt sau, deny làm lượt dừng chờ quyền vẫn được audit, kiểm ngoài lượt vẫn ghi audit ngay.

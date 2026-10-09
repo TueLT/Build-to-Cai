@@ -124,6 +124,8 @@ class SandboxExecution:
     code: str
     outputs: tuple[dict[str, str], ...] = ()
     status: str = "completed"
+    # Backend docker: exit code của tiến trình code (span `sandbox:exec`); None khi provider không báo (hosted, timeout).
+    exit_code: int | None = None
 
     @property
     def ok(self) -> bool:

@@ -71,10 +71,14 @@ CAI_TRACE_URL_TEMPLATE=https://smith.langchain.com/o/<org-id>/projects/p/<projec
 
 ```
 <agent gốc> (chain; = trace)
+  ├─ graph:build (chain; lượt worker tiếp tục run có sẵn dựng lại graph)
   ├─ start | resume:approval | resume:reply | resume:children | resume   (mỗi lượt graph.invoke)
+  │    ├─ context:build (chain; dựng context trước lời gọi provider, mỗi lượt model)
   │    ├─ openai.responses (llm)
   │    │    └─ code_sandbox (tool)
   │    ├─ tool:<tool_id> (tool)
+  │    │    ├─ sandbox:prepare / sandbox:exec / sandbox:harvest (chain; `tool:code_sandbox` backend docker)
+  │    │    └─ retrieval.rank (chain; `tool:retrieve_evidence`)
   │    ├─ effect:<tool_id> (tool)
   │    └─ human.wait
   └─ delegation:<delegation_key> (chain)
@@ -88,11 +92,16 @@ CAI_TRACE_URL_TEMPLATE=https://smith.langchain.com/o/<org-id>/projects/p/<projec
 | `human.wait` | Lượt dừng chờ người: `wait_reason` (approval/input/access), `wait_id`, `wait_revision`, câu hỏi; output là proposal đang chờ duyệt (bao gồm duyệt một bước, Phase H). Thời gian chờ là khoảng giữa span lượt này và span `resume:*` kế tiếp |
 | `openai.responses` (llm) | Mỗi lời gọi Responses API (`parse` và `stream`), kể cả lần gọi lại khi model từ chối tham số `reasoning`. Input: `messages` (system = instructions, user = context JSON đã parse; ảnh đính kèm chỉ còn mime type), `model`, `reasoning`, tên tool hosted. Output: outcome đã parse, `status`, `reasoning_summary`, `usage_metadata` (`input_tokens`, `output_tokens`, `total_tokens`, `cache_read`, `reasoning`). Metadata `ls_provider=openai`, `ls_model_name`, `ls_max_tokens`, để LangSmith hiện token/cost |
 | `code_sandbox` (tool) | Mỗi `code_interpreter_call` trong response: code và log output, cắt theo `MAX_EXCERPT_CHARS` (8000) của sandbox; số ảnh; `call_id` |
-| `tool:<tool_id>` (tool) | Connector MCP (`call_tool`), `read_metrics`, `retrieve_evidence`, `read_file`. Input: tool_id + args (hoặc query). Output: kết quả **như harness đã có**, tức đã cắt theo `CAI_MCP_MAX_OUTPUT_CHARS`/trần của tool; `duration_ms`, `call_id`. Kết quả `denied` chỉ gửi `{"status": "denied"}` (như harness không lưu payload bị từ chối). Kết quả `error` có `error` |
+| `tool:<tool_id>` (tool) | Connector MCP (`call_tool`), `read_metrics`, `retrieve_evidence`, `read_file`, `code_sandbox` backend docker (Spec 031 §2) và `conversation_files` (`run` của port built-in, bọc bằng `wrap_tool_port(port, tool_id=…)`). Input: tool_id + args (hoặc query). Output: kết quả **như harness đã có**, tức đã cắt theo `CAI_MCP_MAX_OUTPUT_CHARS`/trần của tool; `duration_ms`, `call_id`. Kết quả `denied` chỉ gửi `{"status": "denied"}` (như harness không lưu payload bị từ chối). Kết quả `error` có `error` |
 | `effect:<tool_id>` (tool) | Tool ghi của effect đã duyệt (Spec 022): tool_id, args, effect_key, kết quả gate |
+| `context:build` (chain) | Mỗi lượt model: mọi Context Builder trước lời gọi provider (kiểm lại quyền của context, tool/corpus/effect/delegate/thành viên/file được phép, gán handle nguồn), là span anh em ngay trước `openai.responses`. Trước đây khoảng thời gian này không thấy trong trace. Output: `duration_ms`, `authorization_checks` (lần kiểm), `audit_rows` (dòng audit đã ghi), `policy_loads`, `audit_write_ms`, `reached_model` (false khi lượt dừng trước port, ví dụ chờ quyền). Phạm vi kiểm quyền của lượt: Spec 059 mục "Áp cho worker" |
+| `sandbox:exec` / `sandbox:harvest` (chain) | Con của `tool:code_sandbox` (backend docker). `sandbox:exec`: `status`, `exit_code`, `duration_ms`, `output_chars`; code lỗi/timeout có `error`. `sandbox:harvest`: số file và byte code sinh ra đã lưu thành file của run. Lỗi hạ tầng Docker (`SandboxUnavailable`) nằm trong kết quả lỗi của span tool, kèm `returncode` của Docker CLI (stderr có thể rỗng) |
+| `graph:build` (chain) | Lượt worker tiếp tục một run có sẵn (`coordinator_for_run`: duyệt, trả lời, kết quả con…) dựng lại graph + port của mọi agent trong Template đã pin: span dưới span run, input số agent, output `duration_ms`. Request mới dựng graph trước khi run tồn tại nên ghi thành metadata `graph_build_ms` của span run gốc |
 | `delegation:<key>` | Input: assignment_id, delegation_key, agent nhận, objective. Output: trạng thái và summary của run con |
 
 **Metadata** trên mọi span của một run: `cai_env`, `org_id`, `agent_ref`, `run_id`, `root_run_id`, `parent_run_id`, `conversation_id` và `thread_id` (cùng giá trị), `request_id` (của run gốc), `config_version`, `assignment_id`, `delegation_key`, `template_id`, `template_version`. Tag: `cai`, `env:<CAI_ENV>`, `agent:<agent_id>`.
+
+Span run gốc (lúc mở) có thêm `queue_wait_ms` (request chờ trong hàng: `claimed_at − created_at` của `turn_requests`, đọc cùng lineage) và `graph_build_ms` (dựng graph của lượt worker tạo run), như `approval_mode`.
 
 ## 4. Che dữ liệu
 
@@ -130,7 +139,8 @@ Che trước khi span vào hàng đợi (`observability/masking.py`), luôn áp 
 - `backend/observability/tracing.py` không phụ thuộc SDK: định nghĩa `Span`, `Tracer`/`NOOP_TRACER`, hàng đợi và các hook. Runner (`harness/coordination/runner.py`) bọc mỗi đối tượng một dòng:
   - graph đã compile (`wrap_graph`): span run/lượt/chờ người/giao việc;
   - client OpenAI của ModelPort (`wrap_openai`): span llm và sandbox;
-  - port tool (`wrap_tool_port`);
+  - port tool (`wrap_tool_port`; port built-in một tool khai `tool_id`);
+  - chuỗi Context Builder (`ContextBuildModel`/`ContextBuildBoundary`, `trace=tracer.record_step`): span `context:build`; bước có thời lượng ghi bằng `record_step(..., started_at=…)`;
   - lời gọi tool ghi của effect (`wrap_effect_call`).
 - Không sửa graph, orchestrator, ModelPort hay checkpoint. Coordinator vẫn gọi `invoke`/`get_state` như với graph gốc. Tracer tắt trả nguyên đối tượng.
 - **Không dùng tracing tự động của LangGraph** (`LANGSMITH_TRACING=true`), vì:
@@ -171,8 +181,10 @@ Che trước khi span vào hàng đợi (`observability/masking.py`), luôn áp 
   - che dữ liệu;
   - exporter LangSmith với `langsmith.Client` thật nhưng chặn mọi request HTTP (kiểm `hide_*` và anonymizer);
   - cô lập lỗi (exporter lỗi/chậm, lineage lỗi, masker lỗi, hàng đợi đầy);
-  - nhật ký fleet-db.
-- `backend/tests/integration/test_langsmith_tracing_flow.py`: runner thật (`build_worker(tracer=…)`) + PostgreSQL, cây K1 của `_sample`. Kiểm: một trace; run con dưới span giao việc; `PgTraceLineage` ở tracer mới cho cùng `dotted_order`; span `tool:read_metrics`; metadata Template/hội thoại.
+  - nhật ký fleet-db;
+  - `context:build` là span anh em ngay trước `openai.responses`, kèm số lần kiểm quyền/dòng audit; `tool:code_sandbox` với con `sandbox:exec`/`sandbox:harvest` (port built-in khai `tool_id`).
+- `backend/tests/unit/test_sandbox_exec.py`: `sandbox:exec` (exit code, trạng thái) và `sandbox:harvest`; container vừa chuẩn bị không kiểm lại; lỗi `docker ps` kèm `returncode` khi stderr rỗng.
+- `backend/tests/integration/test_langsmith_tracing_flow.py`: runner thật (`build_worker(tracer=…)`) + PostgreSQL, cây K1 của `_sample`. Kiểm: một trace; run con dưới span giao việc; `PgTraceLineage` ở tracer mới cho cùng `dotted_order`; span `tool:read_metrics`; metadata Template/hội thoại; `context:build` mỗi lượt model; `graph:build` khi dựng lại graph cho run có sẵn; `queue_wait_ms`/`graph_build_ms` của run gốc.
 - Test tracing của `test_admin_dashboard.py` (unit + integration) cập nhật theo §1–2.
 - Không test nào gọi LangSmith thật. Chưa kiểm với tài khoản LangSmith thật: Project Lead tự tạo key và đặt vào `.env`.
 

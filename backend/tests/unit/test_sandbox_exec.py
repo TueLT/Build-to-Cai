@@ -332,9 +332,9 @@ def test_runtime_harvests_new_file_into_run_files(tmp_path):
 
     original_exec = runtime._backend.exec
 
-    def exec_with_output(root_run_id, call_id, code):
+    def exec_with_output(root_run_id, call_id, code, **kwargs):
         (tmp_path / "ws" / root_run_id / "result.csv").write_bytes(b"s\n1\n")
-        return original_exec(root_run_id, call_id, code)
+        return original_exec(root_run_id, call_id, code, **kwargs)
 
     runtime._backend.exec = exec_with_output
     result = runtime.run("import pandas", run_id="run_child", agent_id="agent_a", scope_ref="scope", call_id="call1")
@@ -358,9 +358,9 @@ def test_runtime_never_harvests_files_of_other_runs_in_tree(tmp_path):
     (ws / "sibling-out.csv").write_bytes(sibling_output)  # run anh em đã harvest (container_file_id đã biết)
     original_exec = runtime._backend.exec
 
-    def exec_with_output(root_run_id, call_id, code):
+    def exec_with_output(root_run_id, call_id, code, **kwargs):
         (ws / "mine.csv").write_bytes(b"mine")
-        return original_exec(root_run_id, call_id, code)
+        return original_exec(root_run_id, call_id, code, **kwargs)
 
     runtime._backend.exec = exec_with_output
     runtime.run("print(1)", run_id="run_child", agent_id="agent_a", scope_ref="scope", call_id="call1")
@@ -372,10 +372,51 @@ def test_runtime_traces_prepare_with_container_created(tmp_path):
     steps: list = []
     runner = FakeRunner(exec_stdout=b"ok")
     store = FakeStore([run_file("data.csv", b"data")])
-    runtime = make_runtime(tmp_path, store, runner, trace=lambda name, inputs, outputs: steps.append(
+    runtime = make_runtime(tmp_path, store, runner, trace=lambda name, inputs, outputs, **extra: steps.append(
         (name, dict(inputs), dict(outputs))))
     runtime.run("print(1)", run_id="run_child", agent_id="agent_a", scope_ref="scope", call_id="call1")
     name, inputs, outputs = steps[0]
     assert name == "sandbox:prepare" and inputs == {"run_id": "run_child", "agent_id": "agent_a"}
     assert outputs["container_created"] is True and outputs["files"] == 1 and outputs["duration_ms"] >= 0
     assert outputs["backend"] == "docker"
+
+
+def test_runtime_traces_exec_and_harvest_without_rechecking_the_container(tmp_path):
+    """Spec 038: `sandbox:exec` (trạng thái, exit code, thời gian) và `sandbox:harvest` (số file, byte); container vừa
+    chuẩn bị không bị kiểm lại (`docker ps` một lần mỗi lần chạy)."""
+    steps: list = []
+    runner = FakeRunner(exec_stderr=b"Traceback", exec_returncode=1)
+    store = FakeStore([], budget=10)
+    runtime = make_runtime(tmp_path, store, runner, trace=lambda name, inputs, outputs, **extra: steps.append(
+        (name, dict(outputs), extra)))
+    original_exec = runtime._backend.exec
+
+    def exec_with_output(root_run_id, call_id, code, **kwargs):
+        (tmp_path / "ws" / root_run_id / "out.csv").write_bytes(b"a\n")
+        return original_exec(root_run_id, call_id, code, **kwargs)
+
+    runtime._backend.exec = exec_with_output
+    runtime.run("1/0", run_id="run_child", agent_id="agent_a", scope_ref="scope", call_id="call1")
+    assert [name for name, _, _ in steps] == ["sandbox:prepare", "sandbox:exec", "sandbox:harvest"]
+    _, executed, extra = steps[1]
+    assert executed["status"] == "failed" and executed["exit_code"] == 1 and executed["duration_ms"] >= 0
+    assert extra["error"] == "sandbox status failed" and "started_at" in extra
+    assert steps[2][1]["files"] == 1 and steps[2][1]["bytes"] == 2
+    assert sum(1 for args in runner.calls if args[0] == "ps") == 1
+
+
+def test_docker_ps_failure_reports_returncode_even_with_empty_stderr(tmp_path):
+    """Worker chạy lâu từng gặp `docker ps` lỗi với stderr rỗng: lỗi phải mang returncode để chẩn đoán được."""
+    runner = FakeRunner()
+    backend = make_backend(tmp_path, runner)
+
+    def ps_fails(args, *, timeout=None):
+        runner.calls.append(list(args))
+        return subprocess.CompletedProcess(args, 125 if args[0] == "ps" else 0, b"", b"")
+
+    backend._run = ps_fails
+    with pytest.raises(SandboxUnavailable, match=r"docker ps lỗi \(returncode 125\): stderr rỗng"):
+        backend.ensure_container("run_root")
+    result = SandboxExecRuntime(backend, FakeStore([]), permits=lambda scope, source: True, max_file_bytes=10).run(
+        "print(1)", run_id="run_child", agent_id="agent_a", scope_ref="scope", call_id="call1")
+    assert result.status == "error" and "returncode 125" in result.error.message

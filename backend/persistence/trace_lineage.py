@@ -2,7 +2,8 @@
 
 Chuỗi run gốc → … → run (theo `parent_run_id`), mỗi run kèm assignment đã tạo ra nó (`assignments.child_run_id`).
 Thời điểm tạo (`created_at`) và id là bất biến nên `Tracer` cache kết quả; mọi process tính ra cùng `dotted_order`.
-Chỉ đọc metadata (id, agent, conversation, request, thời điểm); không đọc nội dung run.
+Chỉ đọc metadata (id, agent, conversation, request, thời điểm); không đọc nội dung run. Run gốc kèm thời gian request
+chờ trong hàng (`turn_requests.claimed_at - created_at` của lượt claim gần nhất) cho metadata `queue_wait_ms`.
 """
 
 from sqlalchemy import Engine, text
@@ -22,8 +23,11 @@ _CHAIN_SQL = text(
         WHERE c.depth < 64
     )
     SELECT c.run_id, c.parent_run_id, c.org_id, c.agent_id, c.created_at, c.conversation_id, c.request_id,
-           c.config_version, a.assignment_id, a.created_at AS assignment_created_at, a.delegation_key
+           c.config_version, a.assignment_id, a.created_at AS assignment_created_at, a.delegation_key,
+           CASE WHEN c.parent_run_id IS NULL
+                THEN EXTRACT(EPOCH FROM (tr.claimed_at - tr.created_at)) * 1000 END AS queue_wait_ms
     FROM chain c LEFT JOIN assignments a ON a.child_run_id = c.run_id
+    LEFT JOIN turn_requests tr ON tr.request_id = c.request_id AND tr.org_id = c.org_id
     ORDER BY c.depth DESC
     """
 )
@@ -36,4 +40,5 @@ class PgTraceLineage:
     def chain(self, run_id: str) -> list[RunLineage]:
         with self._engine.connect() as conn:
             rows = conn.execute(_CHAIN_SQL, {"run_id": run_id}).mappings().all()
-        return [RunLineage(**dict(row)) for row in rows]
+        return [RunLineage(**{**dict(row), "queue_wait_ms": None if row["queue_wait_ms"] is None
+                              else round(float(row["queue_wait_ms"]))}) for row in rows]

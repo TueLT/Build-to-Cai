@@ -391,10 +391,13 @@ def run_attempts(attempt: Callable[[int], T], policy: TransientPolicy, turn: Pro
                 before_retry(error)
 
 
-def trace_step(trace: TraceStep | None, name: str, inputs: Mapping[str, Any], outputs: Mapping[str, Any]) -> None:
+def trace_step(trace: TraceStep | None, name: str, inputs: Mapping[str, Any], outputs: Mapping[str, Any], *,
+               started_at: datetime | None = None, error: str | None = None) -> None:
+    """`started_at`: bước có thời lượng (span bắt đầu từ thời điểm này thay vì lúc ghi); `error`: bước lỗi."""
     if trace is None:
         return
+    extra = {key: value for key, value in (("started_at", started_at), ("error", error)) if value is not None}
     try:
-        trace(name, inputs, outputs)
+        trace(name, inputs, outputs, **extra)
     except Exception:  # noqa: BLE001 — tracing không bao giờ làm hỏng lượt
         pass

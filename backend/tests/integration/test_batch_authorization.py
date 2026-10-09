@@ -3,7 +3,7 @@
 `authorize_many` (allow/deny/approval, chuẩn hóa nguồn, nguồn file, trùng id) và bốn đường đọc (messages, threads, tasks,
 notifications): kết quả giữ nguyên (redact, lọc, thứ tự), mỗi resource khác nhau đúng một dòng audit giống hệt
 `authorize` đơn, policy lấy ≤ 1 lần và audit ghi trong một transaction mỗi request; thu hồi quyền có hiệu lực ngay request
-sau. Policy viết tay trong thư mục tạm (owner rule S2 như policy sinh từ Template); org/ID riêng, dữ liệu tổng hợp.
+sau. Lượt dựng context của worker (`ContextBuildModel`): như trên cho mỗi lượt model, audit ghi trước lời gọi model. Policy viết tay trong thư mục tạm (owner rule S2 như policy sinh từ Template); org/ID riêng, dữ liệu tổng hợp.
 """
 
 import json
@@ -85,7 +85,7 @@ def env(engine, tmp_path, monkeypatch):
         calls.update(policy=0, audit_transactions=0)
 
     return dict(org=org, viewer=viewer, other=other, agent=agent, platform=platform, engine=engine,
-                conversation_id=conversation_id, write_policy=write_policy, calls=calls, reset=reset)
+                conversation_id=conversation_id, write_policy=write_policy, calls=calls, reset=reset, grants=grants)
 
 
 def add_file(env, *, deleted=False) -> str:
@@ -346,3 +346,199 @@ def test_threads_hide_unreadable_results_with_one_policy_load_and_transaction(en
         ("authorization:source.read", "source", "src-ok"): "allow",
         ("authorization:source.read", "source", "src-denied"): "deny",
     }
+
+
+# --- Lượt dựng context của worker: một phạm vi kiểm quyền mỗi lượt model ---
+
+STEP_TOOLS = ("tool-a", "tool-b", "tool-c")  # a: user + agent; b: chỉ user (agent bị từ chối); c: thu hồi giữa hai lượt
+STEP_CORPORA = ("corpus-ok", "corpus-denied")
+
+
+def step_env(env):
+    """Run của agent (scope sinh từ policy hiện hành) và chuỗi Context Builder như worker: tool (như
+    `McpGateway.tool_options`), effect tool (`tool_effect_permits`), corpus (`corpus_permitted`) qua `CurrentToolAccess`."""
+    from harness.coordination.runner import CurrentToolAccess, tool_effect_permits
+    from harness.runtime.context_access import AuthorizedContextModel
+    from harness.runtime.context_build import ContextBuildBoundary, ContextBuildModel
+    from harness.runtime.corpus_context import CorpusContextModel
+    from harness.runtime.tool_context import ToolContextModel
+    from harness.runtime.types import CorpusOption, FinalOutcome, ModelContext, ToolOption
+    from knowledge.router import corpus_permitted
+
+    platform, viewer, agent, org = env["platform"], env["viewer"], env["agent"], env["org"]
+
+    def grant(principal_type, principal, action, resource_type, resource_id):
+        env["grants"].append(dict(grant_id=f"g:{principal}:{action}:{resource_id}", principal_type=principal_type,
+                                  principal_id=principal, action=action, resource_type=resource_type,
+                                  resource_id=resource_id))
+
+    for tool in STEP_TOOLS:
+        principals = [("user", viewer)] + ([] if tool == "tool-b" else [("agent", agent)])
+        for principal_type, principal in principals:
+            grant(principal_type, principal, "tool.execute", "tool", tool)
+            grant(principal_type, principal, "source.read", "source", tool)
+    for principal_type, principal in [("user", viewer), ("agent", agent)]:
+        grant(principal_type, principal, "knowledge.retrieve", "knowledge", "corpus-ok")
+        grant(principal_type, principal, "source.read", "source", "corpus-ok")
+    env["write_policy"]()
+    scope = platform.prepare_execution_scope(org_id=org, requester_id=viewer, agent_id=agent)
+    run_id = f"run_{hex32()}"
+    with env["engine"].begin() as conn:
+        conn.execute(insert(runs).values(run_id=run_id, org_id=org, conversation_id=env["conversation_id"],
+                                         initiator_id=viewer, agent_id=agent, execution_scope_ref=scope,
+                                         objective="Việc (tổng hợp)", status="running"))
+
+    guard = CurrentToolAccess(platform)
+    effect_permits = tool_effect_permits(env["engine"], guard)
+
+    def tool_options(agent_id, scope_ref):
+        return [ToolOption(tool_id=tool, description=tool, input_schema={}, risk_tier="R") for tool in STEP_TOOLS
+                if guard.permits(scope_ref, "tool.execute", "tool", tool)
+                and guard.permits(scope_ref, "source.read", "source", tool)]
+
+    def corpus_options(agent_id, scope_ref):
+        return [CorpusOption(corpus_id=corpus, description=corpus) for corpus in STEP_CORPORA
+                if corpus_permitted(guard.permits, scope_ref, corpus)]
+
+    class EffectProbe:
+        """Như catalog effect (`MemberContextModel`): quyền dùng tool của effect tool, kiểm trùng với tool đọc."""
+
+        def __init__(self, model):
+            self.model = model
+            self.seen = []
+
+        def decide(self, context):
+            self.seen.append([tool for tool in STEP_TOOLS if effect_permits(context.run_id, tool)])
+            return self.model.decide(context)
+
+    class SpyModel:
+        """Port model: ghi lại context và dòng audit đã có trong DB lúc được gọi."""
+
+        def __init__(self):
+            self.calls = []
+            self.mark = 0
+
+        def decide(self, context):
+            self.calls.append(dict(tools=[item.tool_id for item in context.tools],
+                                   corpora=[item.corpus_id for item in context.corpora],
+                                   audit=audit_since(env, self.mark), calls=dict(env["calls"])))
+            return FinalOutcome(summary="ok")
+
+    spy = SpyModel()
+    probe = EffectProbe(CorpusContextModel(ContextBuildBoundary(spy), corpus_options))
+    traced = []
+    model = ContextBuildModel(
+        AuthorizedContextModel(ToolContextModel(probe, tool_options), platform), platform,
+        trace=lambda name, inputs, outputs, **extra: traced.append((name, dict(outputs), extra)))
+    context = ModelContext(run_id=run_id, agent_id=agent, phase="act", objective="Việc (tổng hợp)", scope_ref=scope)
+    return dict(model=model, spy=spy, probe=probe, traced=traced, context=context, run_id=run_id, scope=scope,
+                tool_options=tool_options, corpus_options=corpus_options, effect_permits=effect_permits)
+
+
+def count_resolver(env, monkeypatch):
+    """Đếm lần đọc DB của resolver (run context, viewer, org, scope)."""
+    counts = {}
+    resolver = env["platform"].resolver
+    for name in ("resolve_run_context", "resolve_viewer_context", "org_of_user", "resolve_scope"):
+        original = getattr(resolver, name)
+
+        def counted(*args, _name=name, _original=original):
+            counts[_name] = counts.get(_name, 0) + 1
+            return _original(*args)
+
+        monkeypatch.setattr(resolver, name, counted)
+    return counts
+
+
+def test_worker_context_build_batches_checks_per_model_step(env, monkeypatch):
+    step = step_env(env)
+    spy = step["spy"]
+
+    # Kiểm đơn như trước (ngoài phạm vi lượt): kết quả + dòng audit làm mốc so sánh.
+    env["reset"]()
+    mark = audit_mark(env)
+    expected_tools = [item.tool_id for item in step["tool_options"](env["agent"], step["scope"])]
+    expected_effects = [tool for tool in STEP_TOOLS if step["effect_permits"](step["run_id"], tool)]
+    expected_corpora = [item.corpus_id for item in step["corpus_options"](env["agent"], step["scope"])]
+    single_rows = audit_since(env, mark)
+    single_calls = dict(env["calls"])
+    assert expected_tools == ["tool-a", "tool-c"] and expected_effects == ["tool-a", "tool-c"]
+    assert expected_corpora == ["corpus-ok"]
+
+    # Một lượt model qua chuỗi Context Builder.
+    env["reset"]()
+    counts = count_resolver(env, monkeypatch)
+    mark = spy.mark = audit_mark(env)
+    assert step["model"].decide(step["context"]).outcome_kind == "final"
+    [call] = spy.calls
+    assert call["tools"] == expected_tools and call["corpora"] == expected_corpora
+    assert step["probe"].seen == [expected_effects]
+    # Policy lấy một lần, audit một transaction và đã ghi xong trước lời gọi model.
+    assert call["calls"] == env["calls"] == {"policy": 1, "audit_transactions": 1}
+    step_rows = audit_since(env, mark)
+    assert call["audit"] == step_rows
+    # Run context, viewer và scope đọc một lần mỗi lượt.
+    assert counts == {"resolve_run_context": 1, "org_of_user": 1, "resolve_viewer_context": 1, "resolve_scope": 1}
+
+    # Cùng tập dòng audit như kiểm đơn (kiểm trùng trong lượt — tool đọc và effect tool — audit một lần), cùng nội dung.
+    batch = keyed(step_rows)
+    single = {}
+    for row in single_rows:
+        single.setdefault((row["event"], row["resource_type"], row["resource_id"]), row)
+    assert single_calls["audit_transactions"] == single_calls["policy"] == len(single_rows) > len(step_rows)
+    assert set(batch) == set(single)
+    for key, row in batch.items():
+        assert {field: row[field] for field in COMPARED} == {field: single[key][field] for field in COMPARED}, key
+    assert batch[("authorization:tool.execute", "tool", "tool-b")]["reason_code"] == "agent_denied"
+    assert batch[("authorization:knowledge.retrieve", "knowledge", "corpus-denied")]["decision"] == "deny"
+
+    [(name, outputs, extra)] = step["traced"]
+    assert name == "context:build" and "started_at" in extra and "error" not in extra
+    assert outputs["reached_model"] is True and outputs["policy_loads"] == 1
+    assert outputs["audit_rows"] == len(step_rows) < outputs["authorization_checks"]
+
+    # Thu hồi giữa hai lượt: lượt sau đọc lại policy, tool bị thu hồi biến mất ngay.
+    env["grants"][:] = [item for item in env["grants"]
+                        if not (item["principal_id"] == env["agent"] and item["resource_id"] == "tool-c")]
+    env["write_policy"]()
+    env["reset"]()
+    mark = spy.mark = audit_mark(env)
+    step["model"].decide(step["context"])
+    assert spy.calls[-1]["tools"] == ["tool-a"] and step["probe"].seen[-1] == ["tool-a"]
+    assert env["calls"] == {"policy": 1, "audit_transactions": 1}
+    rows = keyed(audit_since(env, mark))
+    assert rows[("authorization:tool.execute", "tool", "tool-c")]["reason_code"] == "agent_denied"
+
+
+def test_worker_context_build_audits_denial_that_stops_the_step(env):
+    """Deny ở `AuthorizedContextModel` (lượt dừng chờ quyền, không gọi model) vẫn được audit khi phạm vi đóng."""
+    from harness.runtime.types import MetricsResult, MetricWindow
+    from integrations.file_source import file_source_ref
+
+    step = step_env(env)
+    ref = file_source_ref("src-denied", json.dumps({"x": 1}), version="v1")
+    context = step["context"].model_copy(update={"metrics_results": [MetricsResult(
+        status="ok", metric_id="metric", window=MetricWindow(start="2026-09-01", end="2026-09-02"), dimensions={},
+        unit="count", formula_ref="formula", source_refs=[ref], value=1)]})
+    env["reset"]()
+    mark = audit_mark(env)
+    outcome = step["model"].decide(context)
+    assert outcome.outcome_kind == "human_request" and outcome.wait_reason == "access"
+    assert step["spy"].calls == []
+    assert env["calls"] == {"policy": 1, "audit_transactions": 1}
+    [row] = audit_since(env, mark)
+    assert (row["event"], row["resource_id"], row["decision"]) == ("authorization:source.read", "src-denied", "deny")
+    [(name, outputs, _)] = step["traced"]
+    assert name == "context:build" and outputs["reached_model"] is False and outputs["audit_rows"] == 1
+
+
+def test_checks_outside_a_model_step_audit_immediately(env):
+    """Ngoài phạm vi lượt (tool lúc gọi): mỗi kiểm tra lấy policy và ghi audit ngay như trước."""
+    from harness.coordination.runner import CurrentToolAccess
+
+    step = step_env(env)
+    guard = CurrentToolAccess(env["platform"])
+    env["reset"]()
+    assert guard.permits(step["scope"], "tool.execute", "tool", "tool-a")
+    assert guard.permits(step["scope"], "tool.execute", "tool", "tool-a")
+    assert env["calls"] == {"policy": 2, "audit_transactions": 2}

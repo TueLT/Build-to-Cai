@@ -114,6 +114,8 @@ class RunLineage:
     assignment_id: str | None = None
     assignment_created_at: datetime | None = None
     delegation_key: str | None = None
+    # Run gốc: thời gian request chờ trong hàng tới lúc worker claim (ms); None ở run con/không có request.
+    queue_wait_ms: int | None = None
 
 
 class TraceLineagePort(Protocol):
@@ -247,13 +249,14 @@ class NoopTracer:
     def wrap_openai(self, client: Any) -> Any:
         return client
 
-    def wrap_tool_port(self, port: Any) -> Any:
+    def wrap_tool_port(self, port: Any, *, tool_id: str | None = None) -> Any:
         return port
 
     def wrap_effect_call(self, call: Callable[[Any], Any]) -> Callable[[Any], Any]:
         return call
 
-    def record_step(self, name: str, inputs: Mapping[str, Any], outputs: Mapping[str, Any]) -> None:
+    def record_step(self, name: str, inputs: Mapping[str, Any], outputs: Mapping[str, Any], *,
+                    started_at: datetime | None = None, error: str | None = None) -> None:
         return None
 
     @contextmanager
@@ -302,8 +305,10 @@ class Tracer:
     def wrap_openai(self, client: Any) -> Any:
         return TracedOpenAI(client, self)
 
-    def wrap_tool_port(self, port: Any) -> Any:
-        return port if port is None else TracedToolPort(port, self)
+    def wrap_tool_port(self, port: Any, *, tool_id: str | None = None) -> Any:
+        """`tool_id`: port built-in một tool có method `run` (`code_sandbox` backend docker, `conversation_files`) →
+        span `tool:<tool_id>`."""
+        return port if port is None else TracedToolPort(port, self, tool_id=tool_id)
 
     def wrap_effect_call(self, call: Callable[[Any], Any]) -> Callable[[Any], Any]:
         def traced(request: Any) -> Any:
@@ -321,10 +326,12 @@ class Tracer:
 
         return traced
 
-    def record_step(self, name: str, inputs: Mapping[str, Any], outputs: Mapping[str, Any]) -> None:
+    def record_step(self, name: str, inputs: Mapping[str, Any], outputs: Mapping[str, Any], *,
+                    started_at: datetime | None = None, error: str | None = None) -> None:
         """Một bước đã xong bên trong span hiện hành (ví dụ xếp hạng truy xuất dưới `tool:retrieve_evidence`): span con
-        `chain` mở và đóng ngay; ngoài một lượt run (không có span cha) thì bỏ qua."""
-        self.end(self.start_child(name, "chain", inputs=inputs), outputs=outputs)
+        `chain` mở và đóng ngay; ngoài một lượt run (không có span cha) thì bỏ qua. `started_at`: bước có thời lượng
+        (span bắt đầu từ lúc bước bắt đầu, ví dụ `context:build`, `sandbox:exec`); `error`: bước lỗi."""
+        self.end(self.start_child(name, "chain", inputs=inputs, started_at=started_at), outputs=outputs, error=error)
 
     @contextmanager
     def run_step(self, run_id: str, name: str, inputs: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
@@ -353,14 +360,16 @@ class Tracer:
             return default
 
     def start_child(self, name: str, run_type: RunType, *, inputs: Mapping[str, Any] | None = None,
-                    metadata: Mapping[str, Any] | None = None, parent: Span | None = None) -> Span | None:
-        """Span con của span hiện hành (hoặc `parent`); None khi không có span cha (ngoài một lượt run)."""
+                    metadata: Mapping[str, Any] | None = None, parent: Span | None = None,
+                    started_at: datetime | None = None) -> Span | None:
+        """Span con của span hiện hành (hoặc `parent`); None khi không có span cha (ngoài một lượt run).
+        `started_at`: thời điểm bắt đầu đã qua (mặc định: bây giờ)."""
 
         def start() -> Span | None:
             owner = parent or current_span()
             if owner is None:
                 return None
-            started = max(_now(), owner.start_time)
+            started = max(started_at or _now(), owner.start_time)
             span_id = uuid.uuid4()
             return Span(id=span_id, trace_id=owner.trace_id, parent_id=owner.id,
                         dotted_order=f"{owner.dotted_order}.{dotted_segment(started, span_id)}", name=name,
@@ -541,6 +550,12 @@ class TracedGraph:
         self._graph = graph
         self._tracer = tracer
         self._metadata = metadata
+        self._build_ms: int | None = None
+
+    def note_build(self, duration_ms: int) -> None:
+        """Thời gian dựng graph + port của lượt worker này (runner); run gốc bắt đầu bằng graph này ghi vào metadata
+        `graph_build_ms` (dựng trước khi run tồn tại nên không thành span con của run)."""
+        self._build_ms = duration_ms
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._graph, name)
@@ -576,7 +591,11 @@ class TracedGraph:
             objective = graph_input.get("objective") if isinstance(graph_input, Mapping) else None
             # Spec 054 §1: chế độ duyệt của request (pin theo request) vào metadata của trace run.
             mode = graph_input.get("approval_mode") if isinstance(graph_input, Mapping) else None
-            extra = {**self._metadata, "approval_mode": mode} if mode else self._metadata
+            extra = {**self._metadata, "approval_mode": mode} if mode else dict(self._metadata)
+            if position.lineage.parent_run_id is None:
+                # Độ trễ trước run gốc: chờ trong hàng (claim − tạo request) và dựng graph của lượt worker.
+                extra.update({key: value for key, value in (("queue_wait_ms", position.lineage.queue_wait_ms),
+                                                            ("graph_build_ms", self._build_ms)) if value is not None})
             self._tracer.open_run(position, objective=objective, extra=extra, inputs={
                 "objective": objective, "input_refs": graph_input.get("input_refs", []),
                 "history_turns": len(graph_input.get("history") or []), "is_root": bool(graph_input.get("is_root"))})
@@ -657,8 +676,11 @@ def _segment_input(graph_input: Any) -> tuple[str, dict[str, Any]]:
 # --- Port tool: span cho mỗi lời gọi (args + kết quả như harness đã cắt) ---
 
 
-def _describe_tool(method: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+def _describe_tool(method: str, args: tuple[Any, ...], kwargs: dict[str, Any],
+                   tool_id: str | None = None) -> tuple[str, dict[str, Any]]:
     first = args[0] if args else None
+    if method == "run" and tool_id:
+        return f"tool:{tool_id}", {"tool_id": tool_id, "args": jsonable(first)}
     if method == "call_tool":
         tool_id = str(getattr(first, "tool_id", "") or "")
         return f"tool:{tool_id}", {"tool_id": tool_id, "args": jsonable(getattr(first, "args", None))}
@@ -674,20 +696,24 @@ TOOL_METHODS = ("call_tool", "read_metrics", "retrieve_evidence", "read_file")
 
 
 class TracedToolPort:
-    """Bọc port tool (connector MCP, read_metrics, retrieve_evidence, read_file); method khác chuyển nguyên."""
+    """Bọc port tool (connector MCP, read_metrics, retrieve_evidence, read_file; `run` của port built-in một tool khi có
+    `tool_id`); method khác chuyển nguyên."""
 
-    def __init__(self, port: Any, tracer: Tracer) -> None:
+    def __init__(self, port: Any, tracer: Tracer, *, tool_id: str | None = None) -> None:
         self._port = port
         self._tracer = tracer
+        self._tool_id = tool_id
 
     def __getattr__(self, name: str) -> Any:
         attribute = getattr(self._port, name)
-        if name not in TOOL_METHODS or not callable(attribute):
+        traced_method = name in TOOL_METHODS or (name == "run" and self._tool_id is not None)
+        if not traced_method or not callable(attribute):
             return attribute
         tracer = self._tracer
+        tool_id = self._tool_id
 
         def traced(*args: Any, **kwargs: Any) -> Any:
-            described = tracer.safely("mô tả lời gọi tool", lambda: _describe_tool(name, args, kwargs))
+            described = tracer.safely("mô tả lời gọi tool", lambda: _describe_tool(name, args, kwargs, tool_id))
             span = None if described is None else tracer.start_child(described[0], "tool", inputs=described[1])
             started = time.monotonic()
             try:
