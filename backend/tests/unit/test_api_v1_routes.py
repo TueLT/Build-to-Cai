@@ -44,7 +44,13 @@ READ_ROUTES = [
     ("get", "/api/v1/conversations/{conversation_id}/summaries"),
     # Dashboard quản trị chỉ đọc (Spec 013).
     ("get", "/api/v1/admin/overview"),
+    ("get", "/api/v1/admin/agent-stats"),
+    ("get", "/api/v1/admin/run-metrics"),
+    ("get", "/api/v1/admin/llm-metrics"),
+    ("get", "/api/v1/admin/traces"),
+    ("get", "/api/v1/admin/feedback-metrics"),
     ("get", "/api/v1/admin/runs"),
+    ("get", "/api/v1/admin/runs/{run_id}/trace"),
     ("get", "/api/v1/admin/requests"),
     ("get", "/api/v1/admin/approvals"),
     ("get", "/api/v1/admin/connectors"),

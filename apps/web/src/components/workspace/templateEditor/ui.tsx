@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
-import { ROLE_ACTIONS } from '../AdminView';
+import { ROLE_ACTIONS } from '../roleActions';
 import { tr } from './i18n';
 import { arr, delPath, getPath, setPath, stableEqual, type Doc, type Docs, type Model, type Validation } from './docs';
 
@@ -299,6 +299,8 @@ export function Callout({ kind, children }: { kind: 'info' | 'warn'; children: R
 }
 
 export const Grid2 = ({ children }: { children: React.ReactNode }) => <div className="grid2">{children}</div>;
+/** Ba ô ngắn (mã, số, lựa chọn) trên một hàng; hẹp thì tự xuống hai rồi một hàng. */
+export const Grid3 = ({ children }: { children: React.ReactNode }) => <div className="grid3">{children}</div>;
 
 /** Chọn tài nguyên của một quyền: nhóm theo loại (agent, role, corpus, tool, org). */
 function ResSel({ e, p, label }: { e: string; p: string; label: string }) {

@@ -1,0 +1,54 @@
+/* Số liệu hoạt động trong màn Cấu hình Template (Spec 062): dải KPI đầu màn, số liệu agent, thẻ tác động. */
+.tpl .tp-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;padding:8px 0 0;background:transparent}
+.tpl .tp-kpi{display:flex;flex-direction:column;gap:1px;min-width:0;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:var(--raised)}
+.tpl .tp-topbar{padding:4px 0 2px}
+.tpl .tp-kpi-label{font-size:12px;color:var(--muted)}
+.tpl .tp-kpi-value{font-size:20px;line-height:1.2;font-weight:600;font-variant-numeric:tabular-nums}
+.tpl .tp-kpi-sub{font-size:12px;color:var(--muted)}
+.tpl .tp-kpi.warn .tp-kpi-value{color:var(--warn)}
+.tpl .tp-kpi.bad .tp-kpi-value{color:var(--bad)}
+.tpl .tp-statrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:8px;margin:12px 0 0}
+.tpl .tp-stat{margin:0;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.tpl .tp-stat dt{font-size:11px;color:var(--muted)}
+.tpl .tp-stat dd{margin:0;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
+.tpl .tp-impact{padding:12px 0 4px;color:var(--accent)}
+.tpl .tp-impact .help{color:var(--muted)}
+.tpl .tp-spark{margin-top:6px}
+.tpl .tp-spark-axis{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted);margin-top:2px}
+/* Ba cột là ba thẻ tách nhau (mục, form, thay đổi) như mock admin; chọn bằng `.layout >` để thắng rule đặt trong khung ở templateEditor.css. */
+.tpl .layout{gap:12px;padding:12px 0 0}
+.tpl .layout>.tp-nav,.tpl .layout>.editor,.tpl .layout>.changes{border:1px solid var(--line);border-radius:10px;background:var(--raised)}
+.tpl .layout>.tp-nav{padding:12px 10px}
+/* Cột mục bên trái đóng lại: form và cột thay đổi chiếm chỗ; nút đóng/mở nằm ở thanh trên cùng. */
+.tpl .tb-left{display:flex;align-items:center;gap:12px;min-width:0}
+.tpl .layout.nav-collapsed{grid-template-columns:minmax(0,1fr) 340px}
+@container tpl (max-width:1320px){.tpl .layout.nav-collapsed{grid-template-columns:minmax(0,1fr) 300px}}
+@container tpl (max-width:1020px){.tpl .layout.nav-collapsed{grid-template-columns:minmax(0,1fr)}.tpl .layout.nav-collapsed>.changes{grid-column:1}}
+
+/* ---- Gọn lại: dải số liệu thành hàng chip nằm trong thanh trên cùng, số liệu agent thành một dòng, tab Biểu mẫu/YAML cùng hàng tiêu đề ---- */
+.tpl .tp-topbar{gap:8px 14px;flex-wrap:wrap}
+.tpl .tp-topbar .tp-kpis{flex:1 1 360px;display:flex;flex-wrap:wrap;gap:6px 8px;padding:0;border:0;background:transparent;justify-content:flex-start;min-width:0}
+.tpl .tp-kpi{flex-direction:row;align-items:baseline;gap:6px;padding:3px 11px;border-radius:999px;background:var(--surface)}
+.tpl .tp-kpi-label{font-size:12px}
+.tpl .tp-kpi-value{font-size:14px;line-height:1.4}
+.tpl .tp-kpi-sub{display:none}
+.tpl .tp-statrow{display:flex;flex-wrap:wrap;gap:2px 20px;margin:8px 0 0}
+.tpl .tp-stat{display:flex;align-items:baseline;gap:6px;padding:0;border:0;background:none}
+.tpl .tp-stat dt{font-size:12px}
+.tpl .tp-stat dd{font-size:13px}
+.tpl .layout>.editor{padding:16px 24px 24px}
+.tpl .layout>.editor>*{max-width:none}
+.tpl .editor .ehead{grid-template-columns:minmax(0,1fr) auto;column-gap:16px}
+.tpl .editor .ehead>*{grid-column:1/-1}
+.tpl .editor .ehead>.tp-tabs{grid-column:2;grid-row:1;margin-top:0;align-self:start}
+.tpl .editor .ehead>h2{grid-column:1}
+.tpl .editor .sec{margin-top:20px}
+.tpl .changes .empty-box{padding:6px 0;border:0;text-align:left;font-size:12px}
+.tpl .layout>.changes{padding:16px}
+.tpl .changes .save-box{margin-top:12px;padding-top:12px}
+
+/* Ô ngắn xếp thành hàng nhiều cột thay vì mỗi ô một dòng dài: hai ô tự chia đôi, ba ô tự chia ba; hẹp thì tự xuống hàng. */
+.tpl .grid2{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.tpl .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:16px}
+.tpl .grid3>*{min-width:0}
+.tpl .grid2,.tpl .grid3{align-items:end}

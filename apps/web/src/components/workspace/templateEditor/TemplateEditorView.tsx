@@ -10,9 +10,11 @@ import {
 import { Modal } from '../../common/Modal';
 import { Spinner } from '../../common/Loading';
 import { AgentCreateForm } from '../AgentCreateForm';
-import { ROLE_ACTIONS } from '../AdminView';
+import { ROLE_ACTIONS } from '../roleActions';
+import { EMPTY_STAT, useAgentStats } from '../agentStats';
+import { AgentImpactCard, AgentStatRow, TemplateKpiStrip } from './TemplateStats';
 import {
-  changeList, clone, isDirty, labelOf, modelFrom, patchOf, shown, validate, type ApiContent, type Docs, type Model,
+  arr, changeList, clone, isDirty, labelOf, modelFrom, patchOf, shown, validate, type ApiContent, type Docs, type Model,
 } from './docs';
 import { FormFor } from './forms';
 import { Ctx, Svg, type EditorContext } from './ui';
@@ -58,6 +60,16 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
   const { i18n } = useTranslation();
   setTemplateEditorLang(i18n.language);
   const [load, setLoad] = useState<Load>({ state: 'loading' });
+  // Số liệu 24 giờ theo agent (Spec 062); người không có `admin.view` thì lỗi 403 và phần số liệu tự ẩn.
+  const agentStats = useAgentStats(devUser);
+  // Cột mục cấu hình bên trái đóng/mở được để form rộng hơn; nhớ lựa chọn trong trình duyệt (không có thì mặc định mở).
+  const [navOpen, setNavOpen] = useState(() => {
+    try { return window.localStorage.getItem('cai.template.navOpen') !== '0'; } catch { return true; }
+  });
+  const toggleNav = () => setNavOpen((open) => {
+    try { window.localStorage.setItem('cai.template.navOpen', open ? '0' : '1'); } catch { /* trình duyệt chặn lưu: bỏ qua */ }
+    return !open;
+  });
   // Lịch sử version (dropdown ở thanh trên): tải khi mở, làm mới sau mỗi lần lưu.
   const [versions, setVersions] = useState<AdminTemplateVersionView[] | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -291,7 +303,16 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
     <Ctx.Provider value={ctx}>
       <div className="tpl">
         <header className="tp-topbar">
-          <strong className="tb-title">{String(draft.template?.name || 'Template')}</strong>
+          <div className="tb-left">
+            <button type="button" className="tp-btn tp-btn-sm tp-nav-toggle" aria-expanded={navOpen} aria-controls="tp-nav" onClick={toggleNav}
+              aria-label={navOpen ? tr('Ẩn danh sách mục') : tr('Hiện danh sách mục')} title={navOpen ? tr('Ẩn danh sách mục') : tr('Hiện danh sách mục')}>
+              <span aria-hidden="true">{navOpen ? '«' : '»'}</span>
+            </button>
+            <strong className="tb-title">{String(draft.template?.name || 'Template')}</strong>
+          </div>
+          <TemplateKpiStrip version={version} locale={i18n.language}
+          counts={{ agents: model.agentIds.length, corpora: arr(draft.corpora, 'corpora').length, tools: arr(draft.tools, 'tools').length }}
+          stats={agentStats.loading || agentStats.failed ? null : Object.values(agentStats.byAgent)} />
           <div className="tb-right" aria-live="polite">
             {errCount || dirtyCount ? <span className={`tp-status ${statusClass}`}>{statusText}</span> : null}
             <div className="tp-versions" ref={versionsRef}>
@@ -322,8 +343,8 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
             </div>
           </div>
         </header>
-        <div className="layout">
-          <nav className="tp-nav" aria-label={tr('Các mục cấu hình')}>
+        <div className={`layout${navOpen ? '' : ' nav-collapsed'}`}>
+          {navOpen ? <nav className="tp-nav" id="tp-nav" aria-label={tr('Các mục cấu hình')}>
             {groups.map((g) => (
               <div className="nav-group" key={g.title}>
                 <p className="nav-group-title">{g.title}</p>
@@ -345,7 +366,7 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
                 ) : null}
               </div>
             ))}
-          </nav>
+          </nav> : null}
 
           <div className="editor" ref={editorRef} role="region" aria-label={titleOf(sel)}>
             {restoredFrom !== null ? (
@@ -373,6 +394,9 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
                   )}
                   {lifecycleError ? <p className="err" role="alert">{lifecycleError.message}</p> : null}
                 </div>
+              ) : null}
+              {sel.startsWith('agent:') && !agentStats.loading && !agentStats.failed ? (
+                <AgentStatRow locale={i18n.language} stat={agentStats.byAgent[sel.slice(6)] ?? EMPTY_STAT(sel.slice(6))} />
               ) : null}
               <div className="tp-tabs" role="tablist" aria-label={tr('Chế độ xem')}>
                 <button type="button" role="tab" className="tp-tab" id="tab-form" aria-selected={tab === 'form'} aria-controls="panel" onClick={() => setTab('form')}>{tr('Biểu mẫu')}</button>
@@ -443,6 +467,9 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
                 </div>
               ) : null}
             </div>
+            {sel.startsWith('agent:') && !agentStats.loading && !agentStats.failed ? (
+              <AgentImpactCard agentId={sel.slice(6)} stat={agentStats.byAgent[sel.slice(6)] ?? EMPTY_STAT(sel.slice(6))} />
+            ) : null}
             {history.length ? (
               <div>
                 <h3 className="hist-h">{tr('Đã lưu trong phiên này')}</h3>

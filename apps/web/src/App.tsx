@@ -47,7 +47,6 @@ import { TasksView, type TaskScope } from './components/workspace/TasksView';
 import { AgentsView } from './components/workspace/AgentsView';
 import { MembersView } from './components/workspace/MembersView';
 import { AdminView, useAdminAccess } from './components/workspace/AdminView';
-import { TemplateEditorView } from './components/workspace/templateEditor/TemplateEditorView';
 import { SettingsView } from './components/workspace/SettingsView';
 import { TelegramLinkPanel } from './components/workspace/TelegramLinkPanel';
 import { Inspector } from './components/workspace/Inspector';
@@ -663,7 +662,8 @@ function WorkspaceApp({
         showSettings
         activeThreadId={activeThreadId}
         onOpenThread={openThread}
-        rooms={rooms}
+        // Admin (có `admin.view`) không dùng phòng chat: ẩn mục "Phòng" ở thanh bên.
+        rooms={canViewAdmin ? [] : rooms}
         onOpenRoom={(room) => void openRoomConversation(room)}
         resizeHandle={<PanelResizeHandle side="left" panel={sidebarWidth} label={t('common.resizeSidebar')} />}
       />
@@ -706,7 +706,7 @@ function WorkspaceApp({
                   // không cuộn (cả trang cuộn thay), `position: sticky` bên trong (thanh lưu Agents) không dính.
                   // Agents bỏ padding đáy để thanh lưu dính sát đáy khung nhìn (StickyActionBar).
                   // Giữ chỗ thanh cuộn: nội dung tải xong dài ra thì không đẩy layout sang ngang.
-                  : `p-6 md:p-8 overflow-y-auto [scrollbar-gutter:stable] h-[calc(100vh-var(--topbar-height))] ${currentPage === 'agents' ? 'pb-0 md:pb-0' : ''}`
+                  : `p-6 md:p-8 overflow-y-auto [scrollbar-gutter:stable] h-[calc(100vh-var(--topbar-height))] ${currentPage === 'agents' ? 'pb-0 md:pb-0' : ''} ${currentPage === 'admin' ? 'pt-2 pb-4 md:pt-2 md:pb-4' : ''}`
             }`}
           >
             {notificationActionError && currentPage !== 'conversation' && (
@@ -858,7 +858,8 @@ function WorkspaceApp({
 
               <Route path="/admin" element={<AdminRoute devUser={devUser} />} />
 
-              <Route path="/template" element={<TemplateEditorView devUser={devUser} />} />
+              {/* Màn sửa Template nằm ở tab Template của Quản trị; giữ URL cũ chuyển hướng sang đó. */}
+              <Route path="/template" element={<Navigate to={pathForPage('admin')} state={{ adminTab: 'template' }} replace />} />
 
               <Route path="/connections" element={<ConnectionsRedirect />} />
 

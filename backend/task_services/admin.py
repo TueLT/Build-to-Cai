@@ -27,8 +27,20 @@ from integrations.mcp_client import McpCallError, allowed_origins, directory_ent
 from integrations.mcp_probe import ConnectorProbe, ProbeResult
 from persistence.audit import TOOL_CALL_EVENT
 from persistence.schema import audit_events, decisions, proposals, runs, template_current, template_versions, turn_requests
-from observability.ids import trace_id_for
-from runtime_config import ConfigurationError, trace_url, trace_url_template, tracing_enabled
+import logging
+import threading
+import time
+from statistics import median
+from collections.abc import Callable
+from dataclasses import asdict
+
+from observability.ids import run_span_id, trace_id_for, utc
+from observability.llm_reader import MAX_RUNS as MAX_LANGSMITH_RUNS
+from observability.llm_reader import TraceRead, aggregate_feedback, aggregate_llm, fetch_feedback_runs, fetch_llm_runs, fetch_root_traces
+from observability.trace_reader import TraceTree, fetch_trace_runs, normalize_trace
+from runtime_config import (
+    ConfigurationError, TracingSettings, trace_url, trace_url_template, tracing_enabled, tracing_settings,
+)
 from task_services.pagination import InvalidCursor, Page, decode_cursor, encode_cursor, resolve_limit
 from task_services.connectors import tool_users
 from task_services.platform import NotFound, PlatformServices
@@ -43,6 +55,22 @@ from template.validate import destructive_hint
 # hết hạn, lỗi tool call) tính theo thời điểm xảy ra. Run đang chạy/chờ và phê duyệt đang chờ đếm theo
 # trạng thái hiện tại, không lọc thời gian (quyết định Project Lead, platform-core §15).
 OVERVIEW_WINDOW = timedelta(hours=24)
+RANGE_HOURS = {"24h": 24, "7d": 168, "14d": 336}
+METRICS_MAX_SERIES = 8
+# Cache ngắn trong bộ nhớ cho số liệu đọc từ LangSmith (mỗi lần mở tab đỡ gọi lại hàng chục trang); không lưu ra đĩa.
+LANGSMITH_CACHE_SECONDS = 120
+LANGSMITH_METRICS_CACHE: dict[tuple, tuple[float, dict]] = {}
+# Bản cũ hơn LANGSMITH_CACHE_SECONDS nhưng chưa quá mức này vẫn được trả ngay trong lúc làm mới ở nền.
+LANGSMITH_STALE_SECONDS = 1800
+LANGSMITH_REFRESHING: set[tuple] = set()
+
+
+def spawn_background(work: Callable[[], None]) -> None:
+    """Chạy `work` ở thread nền (test thay bằng chạy đồng bộ)."""
+    threading.Thread(target=work, daemon=True, name="langsmith-refresh").start()
+
+# Trần số run đọc khi tính số liệu theo agent (mới nhất trước); vượt trần thì số liệu chỉ phản ánh phần mới nhất.
+AGENT_STATS_MAX_RUNS = 20_000
 WAITING_RUN_STATUSES = ("queued", "waiting_children", "waiting_human", "waiting_parent")
 # Action của proposal không phải effect của Template (cùng quy ước với `api.mappers`).
 STEP_ACTION = "step.approval"
@@ -53,6 +81,10 @@ TOOL_MANIFESTS_FILE = "(tool_manifests)"
 
 # Dùng chung cho mọi request của process: kết quả kiểm tra connector chỉ cache ngắn.
 DEFAULT_PROBE = ConnectorProbe()
+logger = logging.getLogger("cai.admin")
+# Số bước tối đa đi lên theo `parent_run_id` để tìm run gốc của cây (chặn vòng lặp do dữ liệu hỏng).
+MAX_RUN_DEPTH = 32
+TraceFetcher = Callable[[TracingSettings, str], list]
 
 
 def approval_kind(action: str) -> str:
@@ -73,10 +105,15 @@ class TimeRange:
 
 
 class AdminServices:
-    def __init__(self, services: PlatformServices, *, probe: ConnectorProbe | None = None) -> None:
+    def __init__(self, services: PlatformServices, *, probe: ConnectorProbe | None = None,
+                 trace_fetcher: TraceFetcher | None = None) -> None:
         self._services = services
         self._engine = services.engine
         self._probe = probe or DEFAULT_PROBE
+        self._trace_fetcher = trace_fetcher or fetch_trace_runs
+        self._llm_fetcher = fetch_llm_runs
+        self._traces_fetcher = fetch_root_traces
+        self._feedback_fetcher = fetch_feedback_runs
 
     # --- Quyền ---
 
@@ -123,10 +160,302 @@ class AdminServices:
             **tracing,
         }
 
+    # --- Số liệu theo thời gian cho tab Trace (Monitoring) ---
+
+    def run_metrics(self, verified_user_id: str, *, range_: str = "7d", group_by: str = "none") -> dict[str, Any]:
+        """Trace (run gốc) theo khoảng thời gian: số lượng thành công/lỗi, thời lượng p50/p99, và lời gọi tool từ audit.
+        `group_by=agent` tách mỗi agent một chuỗi (tối đa METRICS_MAX_SERIES agent đông nhất). Chỉ số đếm và thời lượng."""
+        context = self._admin(verified_user_id)
+        self._warm_langsmith(context.org_id)
+        hours = RANGE_HOURS[range_]
+        bucket_hours = 1 if hours <= 24 else 6 if hours <= 168 else 12
+        count = hours // bucket_hours
+        with self._engine.connect() as conn:
+            now = conn.execute(select(func.now())).scalar_one()
+            since = now - timedelta(hours=hours)
+            run_rows = conn.execute(
+                select(runs.c.agent_id, runs.c.status, runs.c.created_at, runs.c.updated_at)
+                .where(runs.c.org_id == context.org_id, runs.c.parent_run_id.is_(None), runs.c.created_at >= since)
+                .order_by(runs.c.created_seq.desc()).limit(AGENT_STATS_MAX_RUNS)).all()
+            tool_rows = conn.execute(
+                select(audit_events.c.agent_id, audit_events.c.reason_code, audit_events.c.created_at)
+                .where(audit_events.c.org_id == context.org_id, audit_events.c.event == TOOL_CALL_EVENT,
+                       audit_events.c.created_at >= since)
+                .order_by(audit_events.c.created_at.desc()).limit(AGENT_STATS_MAX_RUNS)).all()
+
+        def slot(moment: datetime) -> int | None:
+            index = int((moment - since).total_seconds() // (bucket_hours * 3600))
+            return index if 0 <= index < count else None
+
+        def key_of(agent_id: str | None) -> str:
+            return agent_id or "—" if group_by == "agent" else "all"
+
+        series: dict[str, dict[str, Any]] = {}
+
+        def bucket_of(key: str) -> dict[str, Any]:
+            return series.setdefault(key, {
+                "runs": [0] * count, "success": [0] * count, "error": [0] * count, "tool_calls": [0] * count,
+                "tool_errors": [0] * count, "durations": [[] for _ in range(count)]})
+
+        for row in run_rows:
+            index = slot(row.created_at)
+            if index is None:
+                continue
+            item = bucket_of(key_of(row.agent_id))
+            item["runs"][index] += 1
+            item["success"][index] += row.status == "succeeded"
+            item["error"][index] += row.status == "failed"
+            if row.status in ("succeeded", "failed", "cancelled"):
+                item["durations"][index].append(max(int((row.updated_at - row.created_at).total_seconds() * 1000), 0))
+        for row in tool_rows:
+            index = slot(row.created_at)
+            if index is None:
+                continue
+            item = bucket_of(key_of(row.agent_id))
+            item["tool_calls"][index] += 1
+            item["tool_errors"][index] += row.reason_code != "ok"
+
+        def percentile(values: list[int], q: float) -> int | None:
+            if not values:
+                return None
+            ordered = sorted(values)
+            return ordered[min(len(ordered) - 1, max(int(q * len(ordered) + 0.999999) - 1, 0))]
+
+        if not series:
+            bucket_of("all" if group_by == "none" else "—")
+        ranked = sorted(series.items(), key=lambda kv: -sum(kv[1]["runs"]))[:METRICS_MAX_SERIES]
+        return {
+            "window_start": since, "generated_at": now, "range": range_, "group_by": group_by, "bucket_hours": bucket_hours,
+            "buckets": [since + timedelta(hours=bucket_hours * index) for index in range(count)],
+            "series": [{"key": key, "runs": item["runs"], "success": item["success"], "error": item["error"],
+                        "p50_ms": [percentile(values, 0.5) for values in item["durations"]],
+                        "p99_ms": [percentile(values, 0.99) for values in item["durations"]],
+                        "tool_calls": item["tool_calls"], "tool_errors": item["tool_errors"]} for key, item in ranked],
+        }
+
+    # --- Lời gọi LLM, token, chi phí và điểm phản hồi: đọc từ LangSmith (Spec 062) ---
+
+    def _compute_langsmith(self, org_id: str, kind: str, range_: str, group_by: str) -> dict[str, Any]:
+        """Đọc LangSmith và gom số liệu (không kiểm quyền: nơi gọi đã kiểm). Chỉ kết quả `ok` mới được cache."""
+        if kind == "traces":
+            return self._compute_traces(org_id, range_)
+        aggregate, fetch = self._langsmith_ops(kind)
+        hours = RANGE_HOURS[range_]
+        bucket_hours = 1 if hours <= 24 else 6 if hours <= 168 else 12
+        count = hours // bucket_hours
+        with self._engine.connect() as conn:
+            now = conn.execute(select(func.now())).scalar_one()
+        since = now - timedelta(hours=hours)
+        view: dict[str, Any] = {
+            "state": "ok", "error_type": None, "truncated": False, "window_start": since, "generated_at": now, "range": range_,
+            "bucket_hours": bucket_hours, "buckets": [since + timedelta(hours=bucket_hours * index) for index in range(count)],
+            "series": []}
+        if kind == "llm":
+            view["group_by"] = group_by
+        empty = aggregate([], since, bucket_hours, count, group_by) if kind == "llm" else []
+        settings = tracing_settings()
+        if settings is None:
+            return {**view, "state": "tracing_off", "series": empty}
+        try:
+            started = time.monotonic()
+            read = fetch(settings, since, now)
+        except Exception as error:  # mạng/LangSmith: chỉ ghi tên loại lỗi, không lộ message (có thể chứa URL/key)
+            logger.warning("đọc số liệu LangSmith (%s) lỗi: %s", kind, type(error).__name__)
+            return {**view, "state": "unavailable", "error_type": type(error).__name__[:80], "series": empty}
+        logger.info("đọc %d run (%s) từ LangSmith trong %.1f giây", len(read.runs), kind, time.monotonic() - started)
+        view["truncated"] = read.truncated
+        view["series"] = aggregate(read.runs, since, bucket_hours, count, group_by)
+        LANGSMITH_METRICS_CACHE[(org_id, kind, range_, group_by)] = (time.monotonic(), view)
+        return view
+
+    def _compute_traces(self, org_id: str, range_: str) -> dict[str, Any]:
+        """Mọi trace gốc của project LangSmith trong khoảng thời gian; trace khớp run cAI của org được gắn agent/người yêu cầu."""
+        template = trace_url_template()
+        with self._engine.connect() as conn:
+            now = conn.execute(select(func.now())).scalar_one()
+        since = now - timedelta(hours=RANGE_HOURS[range_])
+        view: dict[str, Any] = {"state": "ok", "error_type": None, "truncated": False, "window_start": since,
+                                "generated_at": now, "range": range_, "total": 0, "matched": 0, "traces": []}
+        settings = tracing_settings()
+        if settings is None:
+            return {**view, "state": "tracing_off"}
+        started = time.monotonic()
+        try:
+            read = self._traces_fetcher(settings, since, now)
+        except Exception as error:  # chỉ ghi tên loại lỗi, không lộ message (có thể chứa URL/key)
+            logger.warning("đọc danh sách trace LangSmith lỗi: %s", type(error).__name__)
+            return {**view, "state": "unavailable", "error_type": type(error).__name__[:80]}
+        logger.info("đọc %d trace từ LangSmith trong %.1f giây", len(read.runs), time.monotonic() - started)
+        items = [item for item in read.runs if getattr(item, "id", None) is not None and isinstance(getattr(item, "start_time", None), datetime)]
+        candidates = ["run_" + str(item.id).replace("-", "") for item in items]
+        owned: dict[str, Any] = {}
+        with self._engine.connect() as conn:
+            for start in range(0, len(candidates), 1000):
+                for row in conn.execute(select(runs.c.run_id, runs.c.agent_id, runs.c.initiator_id, runs.c.status).where(
+                        runs.c.org_id == org_id, runs.c.run_id.in_(candidates[start:start + 1000]))):
+                    owned[row.run_id] = row
+        rows = []
+        for item, candidate in zip(items, candidates):
+            row = owned.get(candidate)
+            end = getattr(item, "end_time", None)
+            cost = getattr(item, "total_cost", None)
+            rows.append({
+                "trace_id": str(item.id), "run_id": row.run_id if row else None, "agent_id": row.agent_id if row else None,
+                "initiator_id": row.initiator_id if row else None, "run_status": row.status if row else None,
+                "name": str(getattr(item, "name", "") or "")[:200],
+                "state": "error" if getattr(item, "error", None) else "ok" if isinstance(end, datetime) else "running",
+                "started_at": item.start_time,
+                "duration_ms": max(int((utc(end) - utc(item.start_time)).total_seconds() * 1000), 0) if isinstance(end, datetime) else None,
+                "total_tokens": int(getattr(item, "total_tokens", 0) or 0),
+                "total_cost_usd": round(float(cost), 6) if cost is not None else None,
+                "trace_url": trace_url(str(item.id)) if template else None})
+        view.update(total=len(rows), matched=len(owned), truncated=read.truncated, traces=rows)
+        LANGSMITH_METRICS_CACHE[(org_id, "traces", range_, "none")] = (time.monotonic(), view)
+        return view
+
+    def traces(self, verified_user_id: str, *, range_: str = "7d") -> dict[str, Any]:
+        return self._langsmith_metrics(verified_user_id, "traces", range_, "none")
+
+    def _langsmith_ops(self, kind: str):
+        if kind == "llm":
+            return aggregate_llm, self._llm_fetcher
+        return (lambda raw, since, bucket_hours, count, _group=None: aggregate_feedback(raw, since, bucket_hours, count)), self._feedback_fetcher
+
+    def _refresh_in_background(self, org_id: str, kind: str, range_: str, group_by: str) -> None:
+        key = (org_id, kind, range_, group_by)
+        if key in LANGSMITH_REFRESHING:
+            return
+        LANGSMITH_REFRESHING.add(key)
+
+        def work() -> None:
+            try:
+                self._compute_langsmith(org_id, kind, range_, group_by)
+            finally:
+                LANGSMITH_REFRESHING.discard(key)
+        spawn_background(work)
+
+    def _langsmith_metrics(self, verified_user_id: str, kind: str, range_: str, group_by: str) -> dict[str, Any]:
+        """Số liệu từ LangSmith: còn tươi (dưới LANGSMITH_CACHE_SECONDS) thì trả ngay; cũ nhưng chưa quá LANGSMITH_STALE_SECONDS
+        thì trả bản cũ ngay và làm mới ở nền (người xem không phải chờ); chưa có gì thì đọc ngay."""
+        context = self._admin(verified_user_id)
+        hit = LANGSMITH_METRICS_CACHE.get((context.org_id, kind, range_, group_by))
+        if hit:
+            age = time.monotonic() - hit[0]
+            if age < LANGSMITH_CACHE_SECONDS:
+                return hit[1]
+            if age < LANGSMITH_STALE_SECONDS:
+                self._refresh_in_background(context.org_id, kind, range_, group_by)
+                return hit[1]
+        return self._compute_langsmith(context.org_id, kind, range_, group_by)
+
+    def _warm_langsmith(self, org_id: str) -> None:
+        """Làm nóng sẵn bản mặc định (7 ngày) ở nền khi người xem mở tab Trace, để lúc bấm sang Lời gọi LLM, Chi phí hay Điểm
+        phản hồi đã có số liệu. Không làm gì khi tracing tắt hoặc đã có bản trong cache."""
+        try:
+            if not tracing_enabled():
+                return
+        except ConfigurationError:
+            return
+        for kind, group_by in (("llm", "none"), ("feedback", "none")):
+            hit = LANGSMITH_METRICS_CACHE.get((org_id, kind, "7d", group_by))
+            if not hit or time.monotonic() - hit[0] >= LANGSMITH_CACHE_SECONDS:
+                self._refresh_in_background(org_id, kind, "7d", group_by)
+
+    @staticmethod
+    def _empty() -> list:
+        return []
+
+    def llm_metrics(self, verified_user_id: str, *, range_: str = "7d", group_by: str = "none") -> dict[str, Any]:
+        return self._langsmith_metrics(verified_user_id, "llm", range_, group_by)
+
+    def feedback_metrics(self, verified_user_id: str, *, range_: str = "7d") -> dict[str, Any]:
+        return self._langsmith_metrics(verified_user_id, "feedback", range_, "none")
+
+    # --- Số liệu theo agent (24 giờ) ---
+
+    def agent_stats(self, verified_user_id: str) -> dict[str, Any]:
+        """Số run, thành công/lỗi, thời lượng trung vị, phê duyệt đang chờ và số run theo giờ của từng agent trong org,
+        trong 24 giờ gần nhất theo lúc tạo run. Chỉ số đếm và thời lượng, không nội dung (Spec 062)."""
+        context = self._admin(verified_user_id)
+        org_id = context.org_id
+        with self._engine.connect() as conn:
+            now = conn.execute(select(func.now())).scalar_one()
+            since = now - OVERVIEW_WINDOW
+            rows = conn.execute(
+                select(runs.c.agent_id, runs.c.status, runs.c.created_at, runs.c.updated_at)
+                .where(runs.c.org_id == org_id, runs.c.created_at >= since)
+                .order_by(runs.c.created_seq.desc()).limit(AGENT_STATS_MAX_RUNS)).all()
+            waiting = dict(conn.execute(
+                select(runs.c.agent_id, func.count()).select_from(
+                    proposals.join(runs, and_(runs.c.org_id == proposals.c.org_id, runs.c.run_id == proposals.c.run_id)))
+                .where(proposals.c.org_id == org_id, proposals.c.status == "pending", proposals.c.expires_at > now)
+                .group_by(runs.c.agent_id)).all())
+        stats: dict[str, dict[str, Any]] = {}
+        org_hourly, org_failed = [0] * 24, [0] * 24
+        for row in rows:
+            item = stats.setdefault(row.agent_id, {"runs": 0, "succeeded": 0, "failed": 0, "durations": [],
+                                                   "hourly": [0] * 24})
+            item["runs"] += 1
+            item["succeeded"] += row.status == "succeeded"
+            item["failed"] += row.status == "failed"
+            if row.status == "succeeded":
+                item["durations"].append(max(int((row.updated_at - row.created_at).total_seconds() * 1000), 0))
+            hours_ago = int((now - row.created_at).total_seconds() // 3600)
+            slot = 23 - min(max(hours_ago, 0), 23)
+            item["hourly"][slot] += 1
+            org_hourly[slot] += 1
+            org_failed[slot] += row.status == "failed"
+        agents = []
+        for agent_id in sorted(set(stats) | set(waiting)):
+            item = stats.get(agent_id, {"runs": 0, "succeeded": 0, "failed": 0, "durations": [], "hourly": [0] * 24})
+            agents.append({
+                "agent_id": agent_id, "runs": item["runs"], "succeeded": item["succeeded"], "failed": item["failed"],
+                "waiting_approvals": int(waiting.get(agent_id, 0)),
+                "p50_duration_ms": int(median(item["durations"])) if item["durations"] else None,
+                "hourly": item["hourly"]})
+        return {"window_start": since, "generated_at": now, "hourly": org_hourly, "hourly_failed": org_failed,
+                "agents": agents}
+
+    # --- Trace của một run (Spec 062) ---
+
+    def run_trace(self, verified_user_id: str, run_id: str) -> dict[str, Any]:
+        """Cây bước của run đọc từ LangSmith, chỉ cấu trúc. Run phải thuộc org của viewer (khác org → NotFound).
+        Cây của run con là nhánh của nó trong trace của run gốc (Spec 038 §2)."""
+        context = self._admin(verified_user_id)
+        with self._engine.connect() as conn:
+            root_id, current = run_id, run_id
+            for _ in range(MAX_RUN_DEPTH):
+                row = conn.execute(select(runs.c.parent_run_id).where(
+                    runs.c.org_id == context.org_id, runs.c.run_id == current)).first()
+                if row is None:
+                    if current == run_id:
+                        raise NotFound("run")
+                    break
+                root_id = current
+                if not row.parent_run_id:
+                    break
+                current = row.parent_run_id
+        view = {"run_id": run_id, "trace_id": trace_id_for(root_id), "state": "ok", "total_ms": 0,
+                "total_tokens": 0, "truncated": False, "error_type": None, "spans": []}
+        settings = tracing_settings()
+        if settings is None:
+            return {**view, "state": "tracing_off"}
+        try:
+            raw = self._trace_fetcher(settings, trace_id_for(root_id))
+        except Exception as error:  # mạng/LangSmith: không lộ message (có thể chứa URL/key) ra response hay log
+            logger.warning("đọc trace lỗi: %s", type(error).__name__)
+            return {**view, "state": "unavailable", "error_type": type(error).__name__[:80]}
+        tree: TraceTree | None = normalize_trace(raw, str(run_span_id(run_id)))
+        if tree is None:
+            return {**view, "state": "not_found"}
+        return {**view, "total_ms": tree.total_ms, "total_tokens": tree.total_tokens, "truncated": tree.truncated,
+                "spans": [asdict(span) for span in tree.spans]}
+
     # --- Runs & hàng đợi ---
 
     def runs(self, verified_user_id: str, *, status: str | None = None, agent_id: str | None = None,
-             time_range: TimeRange = TimeRange(), cursor: str | None = None, limit: int | None = None) -> Page:
+             time_range: TimeRange = TimeRange(), root_only: bool = False, cursor: str | None = None,
+             limit: int | None = None) -> Page:
         context = self._admin(verified_user_id)
         template = trace_url_template()
         query = select(runs.c.run_id, runs.c.status, runs.c.wait_reason, runs.c.agent_id, runs.c.initiator_id,
@@ -136,6 +465,8 @@ class AdminServices:
             query = query.where(runs.c.status == status)
         if agent_id is not None:
             query = query.where(runs.c.agent_id == agent_id)
+        if root_only:
+            query = query.where(runs.c.parent_run_id.is_(None))
         query = time_range.apply(query, runs.c.created_at)
 
         def view(row) -> dict[str, Any]:

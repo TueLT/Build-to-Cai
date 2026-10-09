@@ -224,7 +224,13 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         404, f"{V1}/routines/{{routine_id}}/trigger", reason=HIDDEN),
     # --- Dashboard quản trị chỉ đọc (Spec 013): cần admin.view trên org của viewer ---
     ("GET", f"{V1}/admin/overview"): Expectation(403, f"{V1}/admin/overview"),
+    ("GET", f"{V1}/admin/agent-stats"): Expectation(403, f"{V1}/admin/agent-stats"),
+    ("GET", f"{V1}/admin/run-metrics"): Expectation(403, f"{V1}/admin/run-metrics"),
+    ("GET", f"{V1}/admin/llm-metrics"): Expectation(403, f"{V1}/admin/llm-metrics"),
+    ("GET", f"{V1}/admin/traces"): Expectation(403, f"{V1}/admin/traces"),
+    ("GET", f"{V1}/admin/feedback-metrics"): Expectation(403, f"{V1}/admin/feedback-metrics"),
     ("GET", f"{V1}/admin/runs"): Expectation(403, f"{V1}/admin/runs"),
+    ("GET", f"{V1}/admin/runs/{{run_id}}/trace"): Expectation(403, f"{V1}/admin/runs/{{run_id}}/trace"),
     ("GET", f"{V1}/admin/requests"): Expectation(403, f"{V1}/admin/requests"),
     ("GET", f"{V1}/admin/approvals"): Expectation(403, f"{V1}/admin/approvals"),
     ("GET", f"{V1}/admin/connectors"): Expectation(403, f"{V1}/admin/connectors"),

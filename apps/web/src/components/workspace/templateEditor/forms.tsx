@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { tr } from './i18n';
 import { arr, getPath, LABELS, setPath, delPath, type Doc } from './docs';
 import {
-  AddBtn, Callout, Checklist, Field, fid, FreeList, Grid2, Item, PermTable, SchemaBlock, Section, Sel, Sw, Svg, Txt, useEditor, type Opt,
+  AddBtn, Callout, Checklist, Field, fid, FreeList, Grid2, Grid3, Item, PermTable, SchemaBlock, Section, Sel, Sw, Svg, Txt, useEditor, type Opt,
 } from './ui';
 
 /** Form của từng file Template, port từ `formTemplate` … `formPeople` của mock `index.html`; dùng được cho mọi Template. */
@@ -45,10 +45,13 @@ export function TemplateForm() {
   return (
     <>
       <Section title={tr('Thông tin chung')}>
-        <Grid2><Txt e={e} p="template_id" label={tr('Mã Template')} ro mono /><Txt e={e} p="org_id" label={tr('Tổ chức áp dụng')} ro mono /></Grid2>
+        <Grid3>
+          <Txt e={e} p="template_id" label={tr('Mã Template')} ro mono />
+          <Txt e={e} p="org_id" label={tr('Tổ chức áp dụng')} ro mono />
+          <Txt e={e} p="format_version" label={tr('Phiên bản định dạng file')} ro mono help={tr('Cố định theo định dạng; không sửa tay.')} />
+        </Grid3>
         <Txt e={e} p="name" label={tr('Tên hiển thị')} help={tr('Hiển thị đầu trang và trong danh sách Template của tổ chức.')} />
         <Txt e={e} p="description" label={tr('Mô tả')} multi rows={3} />
-        <Txt e={e} p="format_version" label={tr('Phiên bản định dạng file')} ro mono help={tr('Cố định theo định dạng; không sửa tay.')} />
       </Section>
       <Section title={tr('Nguồn nội dung ngoài Template')}>
         <Callout kind="info">{tr('Template chỉ chứa cấu hình. Nội dung nằm ở nguồn bên ngoài (Drive, connector), nên không khai nội dung ở đây. Nguồn khai ở Kho tri thức, Công cụ và từng Agent.')}</Callout>
@@ -107,8 +110,11 @@ export function AgentForm({ id }: { id: string }) {
           help={tr('Bắt buộc: việc từ số bước tối thiểu trở lên phải có kế hoạch được người duyệt trước. Effect luôn cần duyệt dù chế độ này thế nào.')} />
         {a.planning ? (
           <>
-            <Sel e={e} p="planning.mode" label={tr('Chế độ')} opts={[['required', tr('Bắt buộc có kế hoạch')], ['optional', tr('Tùy agent')], ['off', tr('Tắt')]]} />
-            <Grid2><Txt e={e} p="planning.min_steps" label={tr('Số bước tối thiểu cần kế hoạch')} type="number" min={1} step={1} /><Txt e={e} p="planning.max_revisions" label={tr('Số lần được lập lại kế hoạch')} type="number" min={1} max={10} step={1} /></Grid2>
+            <Grid3>
+              <Sel e={e} p="planning.mode" label={tr('Chế độ')} opts={[['required', tr('Bắt buộc có kế hoạch')], ['optional', tr('Tùy agent')], ['off', tr('Tắt')]]} />
+              <Txt e={e} p="planning.min_steps" label={tr('Số bước tối thiểu cần kế hoạch')} type="number" min={1} step={1} />
+              <Txt e={e} p="planning.max_revisions" label={tr('Số lần được lập lại kế hoạch')} type="number" min={1} max={10} step={1} />
+            </Grid3>
             <Sw e={e} p="planning.explore_before_plan" label={tr('Được đọc dữ liệu trước khi kế hoạch được duyệt')} />
           </>
         ) : null}
@@ -117,11 +123,11 @@ export function AgentForm({ id }: { id: string }) {
         {a.interaction ? (
           <>
             <Checklist e={e} p="interaction.participants" label="Agent tham gia" opts={(a.delegates || []).map((x: string): Opt => [x, x])} empty={tr('Chọn trong danh sách agent được giao việc.')} />
-            <Grid2>
+            <Grid3>
               <Txt e={e} p="interaction.max_rounds" label={tr('Số vòng tối đa')} type="number" min={1} step={1} />
               <Sel e={e} p="interaction.stop" label={tr('Điều kiện dừng')} opts={[['consensus_or_max_rounds', tr('Khi đồng thuận hoặc hết vòng')], ['max_rounds', tr('Chỉ khi hết vòng')]]} />
-            </Grid2>
-            <Sel e={e} p="interaction.judge" label={tr('Người phân xử')} opts={[['requester', tr('Người yêu cầu')], ['moderator', tr('Agent điều phối')]]} />
+              <Sel e={e} p="interaction.judge" label={tr('Người phân xử')} opts={[['requester', tr('Người yêu cầu')], ['moderator', tr('Agent điều phối')]]} />
+            </Grid3>
           </>
         ) : null}
       </Section>
@@ -195,10 +201,12 @@ export function CorporaForm() {
         <Grid2><Txt e={e} p={`${p}.corpus_id`} label={tr('Mã corpus')} ro={!fresh} mono /><Txt e={e} p={`${p}.source.connector`} label={tr('Nguồn (connector)')} ro={!fresh} mono help={tr('Loại nguồn dữ liệu, ví dụ workspace_drive hoặc fixture_file.')} /></Grid2>
         <Txt e={e} p={`${p}.description`} label={tr('Mô tả')} multi rows={2} />
         <ParamsGrid e={e} base={`${p}.source.params`} title={tr('Tham số nguồn')} />
-        <Sel e={e} p={`${p}.strategy`} label={tr('Chiến lược truy xuất')} opts={STRATEGY} help={tr('Quyết định cách agent đọc tài liệu trong corpus này.')} />
-        {indexed
-          ? <Grid2><Txt e={e} p={`${p}.top_k`} label={tr('Số đoạn lấy về (top-k)')} type="number" min={1} max={50} step={1} /><Txt e={e} p={`${p}.min_similarity`} label={tr('Ngưỡng tương đồng')} type="number" min={0} max={1} step={0.05} help={tr('Từ 0 đến 1. Đoạn giống ít hơn mức này bị bỏ.')} /></Grid2>
-          : <Txt e={e} p={`${p}.max_tokens`} label={tr('Trần token của corpus')} type="number" min={1} step={100} help={tr('Vượt trần thì corpus báo lỗi và không được nạp; không tự cắt.')} />}
+        <Grid3>
+          <Sel e={e} p={`${p}.strategy`} label={tr('Chiến lược truy xuất')} opts={STRATEGY} help={tr('Quyết định cách agent đọc tài liệu trong corpus này.')} />
+          {indexed ? (
+            <><Txt e={e} p={`${p}.top_k`} label={tr('Số đoạn lấy về (top-k)')} type="number" min={1} max={50} step={1} /><Txt e={e} p={`${p}.min_similarity`} label={tr('Ngưỡng tương đồng')} type="number" min={0} max={1} step={0.05} help={tr('Từ 0 đến 1. Đoạn giống ít hơn mức này bị bỏ.')} /></>
+          ) : <Txt e={e} p={`${p}.max_tokens`} label={tr('Trần token của corpus')} type="number" min={1} step={100} help={tr('Vượt trần thì corpus báo lỗi và không được nạp; không tự cắt.')} />}
+        </Grid3>
         <Checklist e={e} p={`${p}.readers`} label={tr('Vai trò được đọc')} opts={L.roleOpts()} empty={tr('Chưa có vai trò nào được đọc corpus này.')} />
         {indexed ? <Sw e={e} p={`${p}.requires_approval`} label={tr('Mỗi lần truy xuất cần duyệt')} help={tr('Truy xuất kho này phải được người yêu cầu duyệt trước. Chỉ dùng cho truy xuất theo chỉ mục.')} /> : null}
       </Item>
@@ -290,17 +298,15 @@ export function EffectsForm() {
     const p = `${lp}.${i}`, isTool = f.kind === 'tool', fresh = isNew(e, lp, 'effect_type', f.effect_type);
     return (
       <Item key={i} e={e} lp={lp} i={i} title={f.effect_type || tr('(chưa có mã)')} sub={f.description || ''}>
-        <Grid2>
+        <Grid3>
           <Txt e={e} p={`${p}.effect_type`} label={tr('Mã hành động')} ro={!fresh} mono help={tr('Chữ thường, số, gạch dưới; không đổi được sau khi lưu.')} />
           <Field e={e} p={`${p}.kind`} label={tr('Kiểu hành động')} help={tr('Đề xuất: gửi task cho vai trò nhận. Ghi qua công cụ: chạy công cụ ghi đúng một lần sau khi được duyệt.')}>
             <select id={fid(e, `${p}.kind`)} value={isTool ? 'tool' : ''} onChange={(ev) => switchKind(i, ev.target.value === 'tool' ? 'tool' : 'task')}>
-              <option value="tr(">{tr('Đề xuất từ agent (mặc định)')}</option><option value=")tool">{tr('Ghi qua công cụ (tool)')}</option>
+              <option value="">{tr('Đề xuất từ agent (mặc định)')}</option><option value="tool">{tr('Ghi qua công cụ (tool)')}</option>
             </select>
           </Field>
-        </Grid2>
-        {isTool
-          ? <Sel e={e} p={`${p}.tool`} label={tr('Công cụ ghi')} opts={tools} help={tr('Công cụ ghi; chỉ chạy sau khi người duyệt.')} />
-          : <Sel e={e} p={`${p}.recipient_role`} label={tr('Người nhận đề xuất')} opts={roles} help={tr('Người giữ vai trò này nhận task.')} />}
+          {isTool ? <Sel e={e} p={`${p}.tool`} label={tr('Công cụ ghi')} opts={tools} help={tr('Công cụ ghi; chỉ chạy sau khi người duyệt.')} /> : <Sel e={e} p={`${p}.recipient_role`} label={tr('Người nhận đề xuất')} opts={roles} help={tr('Người giữ vai trò này nhận task.')} />}
+        </Grid3>
         <Grid2>
           <Sw e={e} p={`${p}.requires_approval`} label={tr('Cần con người duyệt')} locked help={tr('Platform luôn yêu cầu người duyệt effect; không tắt được.')} />
           <Sw e={e} p={`${p}.always_ask_human`} label={tr('Luôn hỏi người duyệt')} help={tr('Luôn cần người duyệt, kể cả khi bộ duyệt tự động đang bật.')} />

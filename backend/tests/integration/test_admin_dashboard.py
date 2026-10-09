@@ -61,6 +61,7 @@ def dashboard(engine, database_url):
         monkeypatch.setenv("CAI_CONFIG_DIR", str(CONFIG))
         monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
         monkeypatch.delenv("CAI_TRACE_URL_TEMPLATE", raising=False)
+        monkeypatch.setenv("CAI_TRACING_ENABLED", "false")  # không phụ thuộc .env của máy chạy test
         monkeypatch.setattr(runner, "OpenAIModelPort", TemplateFlowModel)
         TemplateFlowModel.contexts, TemplateFlowModel.instructions = [], []
         seed_template(engine, "_sample", ORG)
@@ -387,3 +388,271 @@ def test_connectors_recent_tool_calls_from_audit(dashboard, engine, monkeypatch)
 def test_unknown_identity_is_forbidden(dashboard):
     client, _ = dashboard
     assert get(client, "overview", "user-khong-ton-tai").status_code == 403
+
+
+# --- Trace của run (Spec 062): chỉ cấu trúc, đọc qua LangSmith (giả trong test) ---
+
+
+def _fake_runs(run_id):
+    """Span giả theo dạng của SDK LangSmith: có thể kèm inputs/outputs để chắc chắn route không trả ra."""
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    from observability.ids import run_span_id
+    base = datetime(2026, 10, 7, 9, 0, 0, tzinfo=timezone.utc)
+    root, model, tool = str(run_span_id(run_id)), str(uuid.uuid4()), str(uuid.uuid4())
+    return [
+        SimpleNamespace(id=root, parent_run_id=None, name="agent-x", run_type="chain", start_time=base,
+                        end_time=base + timedelta(seconds=5), error=None, total_tokens=None, inputs={"q": OBJECTIVE}),
+        SimpleNamespace(id=model, parent_run_id=root, name="openai.responses", run_type="llm",
+                        start_time=base, end_time=base + timedelta(seconds=2), error=None, total_tokens=1234,
+                        outputs={"text": "BÍ MẬT"}),
+        SimpleNamespace(id=tool, parent_run_id=root, name="tool:ticket_lookup", run_type="tool",
+                        start_time=base + timedelta(seconds=2), end_time=base + timedelta(seconds=5),
+                        error="TimeoutError: chờ quá 3000 ms và nội dung dài của model", total_tokens=None),
+    ]
+
+
+def trace_get(client, run_id, user=ADMIN):
+    return client.get(f"{V1}/runs/{run_id}/trace", headers=headers(user))
+
+
+@pytest.fixture
+def tracing_on(monkeypatch):
+    monkeypatch.setenv("CAI_TRACING_ENABLED", "true")
+    monkeypatch.setenv("LANGSMITH_API_KEY", "lsv2_pt_khong-co-that")
+
+
+def test_run_trace_off_when_tracing_disabled(dashboard, monkeypatch):
+    client, ids = dashboard
+    monkeypatch.setattr(admin_module, "fetch_trace_runs", lambda *_: pytest.fail("không được gọi LangSmith khi tắt"))
+    body = trace_get(client, ids["run_id"]).json()
+    assert body["state"] == "tracing_off" and body["spans"] == [] and body["trace_id"] == trace_id_for(ids["run_id"])
+
+
+def test_run_trace_returns_structure_only(dashboard, monkeypatch, tracing_on):
+    client, ids = dashboard
+    monkeypatch.setattr(admin_module, "fetch_trace_runs", lambda settings, trace_id: _fake_runs(ids["run_id"]))
+    response = trace_get(client, ids["run_id"])
+    body = response.json()
+    assert response.status_code == 200 and body["state"] == "ok" and body["total_ms"] == 5000
+    assert [(s["depth"], s["kind"], s["status"]) for s in body["spans"]] == [
+        (0, "agent", "ok"), (1, "model", "ok"), (1, "tool", "error")]
+    assert body["total_tokens"] == 1234 and body["spans"][1]["tokens"] == 1234
+    assert body["spans"][2]["error_code"] == "TimeoutError"  # chỉ phần đầu, không mang chữ dài của message
+    assert OBJECTIVE not in response.text and "BÍ MẬT" not in response.text and "inputs" not in response.text
+
+
+def test_run_trace_not_found_and_unavailable_states(dashboard, monkeypatch, tracing_on):
+    client, ids = dashboard
+    monkeypatch.setattr(admin_module, "fetch_trace_runs", lambda *_: [])
+    assert trace_get(client, ids["run_id"]).json()["state"] == "not_found"
+
+    def boom(*_):
+        raise RuntimeError("401 lsv2_pt_khong-co-that https://api.smith.langchain.com")
+    monkeypatch.setattr(admin_module, "fetch_trace_runs", boom)
+    response = trace_get(client, ids["run_id"])
+    assert response.status_code == 200 and response.json()["state"] == "unavailable"
+    assert response.json()["error_type"] == "RuntimeError"  # chỉ tên loại lỗi, để chẩn đoán
+    assert "lsv2_pt" not in response.text and "smith.langchain" not in response.text
+
+
+def test_run_trace_requires_admin_and_same_org(dashboard, monkeypatch, tracing_on):
+    client, ids = dashboard
+    monkeypatch.setattr(admin_module, "fetch_trace_runs", lambda *_: pytest.fail("không được gọi LangSmith"))
+    assert trace_get(client, ids["run_id"], MANAGER).status_code == 403
+    assert trace_get(client, ids["run_id"], ADMIN_B).status_code == 404  # run của org khác
+    assert trace_get(client, "run_khong-co", ADMIN).status_code == 404
+
+
+# --- Số liệu 24 giờ theo agent (Spec 062) ---
+
+
+def test_agent_stats_counts_only_numbers_for_own_org(dashboard):
+    client, ids = dashboard
+    body = get(client, "agent-stats").json()
+    assert body["agents"] and all(len(item["hourly"]) == 24 for item in body["agents"])
+    orch = next(item for item in body["agents"] if item["agent_id"] == ORCH)
+    assert orch["runs"] >= 1 and sum(orch["hourly"]) == orch["runs"]
+    assert orch["succeeded"] + orch["failed"] <= orch["runs"]
+    assert OBJECTIVE not in json.dumps(body)
+    assert len(body["hourly"]) == 24 and len(body["hourly_failed"]) == 24
+    assert sum(body["hourly"]) == sum(item["runs"] for item in body["agents"])
+    assert sum(body["hourly_failed"]) == sum(item["failed"] for item in body["agents"])
+    other = get(client, "agent-stats", ADMIN_B).json()
+    assert ORCH not in {item["agent_id"] for item in other["agents"]}
+
+
+@pytest.mark.parametrize("user", [MANAGER, NO_ROLE, DESK_HEAD])
+def test_agent_stats_forbidden_without_admin_view(dashboard, user):
+    client, _ = dashboard
+    assert get(client, "agent-stats", user).status_code == 403
+
+
+def test_runs_root_only_filter_drops_child_runs(dashboard):
+    client, _ = dashboard
+    everything = get(client, "runs", limit=100).json()["items"]
+    roots = get(client, "runs", root_only="true", limit=100).json()["items"]
+    assert roots and all(item["parent_run_id"] is None for item in roots)
+    assert {item["run_id"] for item in roots} == {item["run_id"] for item in everything if item["parent_run_id"] is None}
+
+
+# --- Số liệu theo thời gian của tab Trace (Spec 062) ---
+
+
+@pytest.mark.parametrize("range_,buckets", [("24h", 24), ("7d", 28), ("14d", 28)])
+def test_run_metrics_shape_per_range(dashboard, range_, buckets):
+    client, _ = dashboard
+    body = get(client, "run-metrics", range=range_).json()
+    assert len(body["buckets"]) == buckets and body["range"] == range_
+    series = body["series"][0]
+    for field in ("runs", "success", "error", "p50_ms", "p99_ms", "tool_calls", "tool_errors"):
+        assert len(series[field]) == buckets
+    assert all(series["success"][i] + series["error"][i] <= series["runs"][i] for i in range(buckets))
+    assert OBJECTIVE not in json.dumps(body)
+
+
+def test_run_metrics_group_by_agent_and_org_scope(dashboard):
+    client, _ = dashboard
+    grouped = get(client, "run-metrics", group_by="agent").json()
+    assert ORCH in {item["key"] for item in grouped["series"]} and "all" not in {item["key"] for item in grouped["series"]}
+    flat = get(client, "run-metrics").json()
+    assert sum(flat["series"][0]["runs"]) == sum(sum(item["runs"]) for item in grouped["series"])
+    other = get(client, "run-metrics", ADMIN_B, group_by="agent").json()
+    assert ORCH not in {item["key"] for item in other["series"]}
+
+
+def test_run_metrics_validates_params_and_permission(dashboard):
+    client, _ = dashboard
+    assert get(client, "run-metrics", range="1y").status_code == 422
+    assert get(client, "run-metrics", group_by="user").status_code == 422
+    assert get(client, "run-metrics", MANAGER).status_code == 403
+
+
+# --- Lời gọi LLM, token, chi phí và điểm phản hồi (đọc LangSmith, giả trong test) (Spec 062) ---
+
+
+def _fake_llm(since):
+    from datetime import timedelta
+    from types import SimpleNamespace
+    start = since + timedelta(hours=3, minutes=5)
+    return [SimpleNamespace(start_time=start, end_time=start + timedelta(seconds=2), error=None, prompt_tokens=120, completion_tokens=30,
+                            total_cost=0.0123, extra={"metadata": {"ls_model_name": "gpt-test"}, "inputs": OBJECTIVE})]
+
+
+@pytest.fixture
+def fresh_langsmith_cache(monkeypatch):
+    admin_module.LANGSMITH_METRICS_CACHE.clear()
+    admin_module.LANGSMITH_REFRESHING.clear()
+    monkeypatch.setattr(admin_module, "spawn_background", lambda work: work())  # làm mới ở nền chạy đồng bộ trong test
+    yield
+    admin_module.LANGSMITH_METRICS_CACHE.clear()
+    admin_module.LANGSMITH_REFRESHING.clear()
+
+
+def test_llm_metrics_off_when_tracing_disabled(dashboard, monkeypatch, fresh_langsmith_cache):
+    client, _ = dashboard
+    monkeypatch.setattr(admin_module, "fetch_llm_runs", lambda *_: pytest.fail("không được gọi LangSmith khi tắt"))
+    body = get(client, "llm-metrics").json()
+    assert body["state"] == "tracing_off" and len(body["buckets"]) == 28
+
+
+def test_llm_metrics_totals_group_by_model_and_no_content(dashboard, monkeypatch, tracing_on, fresh_langsmith_cache):
+    client, _ = dashboard
+    monkeypatch.setattr(admin_module, "fetch_llm_runs", lambda settings, since, until: admin_module.TraceRead(_fake_llm(since), False))
+    response = get(client, "llm-metrics", group_by="model")
+    body = response.json()
+    assert body["state"] == "ok" and [item["key"] for item in body["series"]] == ["gpt-test"]
+    series = body["series"][0]
+    assert sum(series["calls"]) == 1 and sum(series["prompt_tokens"]) == 120 and abs(sum(series["cost_usd"]) - 0.0123) < 1e-9
+    assert OBJECTIVE not in response.text and "inputs" not in response.text
+
+
+def test_llm_metrics_unavailable_hides_message_and_is_cached(dashboard, monkeypatch, tracing_on, fresh_langsmith_cache):
+    client, _ = dashboard
+    calls = []
+
+    def boom(*_):
+        calls.append(1)
+        raise RuntimeError("401 lsv2_pt_khong-co-that https://api.smith.langchain.com")
+    monkeypatch.setattr(admin_module, "fetch_llm_runs", boom)
+    response = get(client, "llm-metrics")
+    assert response.json()["state"] == "unavailable" and response.json()["error_type"] == "RuntimeError"
+    assert "lsv2_pt" not in response.text and "smith.langchain" not in response.text
+    # Lỗi không được cache: gọi lại thì thử lại.
+    get(client, "llm-metrics")
+    assert len(calls) == 2
+    monkeypatch.setattr(admin_module, "fetch_llm_runs", lambda settings, since, until: admin_module.TraceRead(_fake_llm(since), False))
+    get(client, "llm-metrics")
+    monkeypatch.setattr(admin_module, "fetch_llm_runs", lambda *_: pytest.fail("phải dùng cache"))
+    assert get(client, "llm-metrics").json()["state"] == "ok"
+
+
+def test_feedback_metrics_reads_scores_and_requires_admin(dashboard, monkeypatch, tracing_on, fresh_langsmith_cache):
+    from datetime import timedelta
+    from types import SimpleNamespace
+    client, _ = dashboard
+    monkeypatch.setattr(admin_module, "fetch_feedback_runs", lambda settings, since, until: admin_module.TraceRead([SimpleNamespace(
+        start_time=since + timedelta(hours=1), feedback_stats={"correct": {"n": 2, "avg": 0.5}})], False))
+    body = get(client, "feedback-metrics").json()
+    assert body["state"] == "ok" and body["series"][0]["key"] == "correct" and sum(body["series"][0]["count"]) == 2
+    assert get(client, "feedback-metrics", MANAGER).status_code == 403
+    assert get(client, "llm-metrics", MANAGER).status_code == 403
+
+
+def test_langsmith_metrics_stale_while_revalidate_and_warm_on_trace_tab(dashboard, monkeypatch, tracing_on, fresh_langsmith_cache):
+    client, _ = dashboard
+    calls = []
+
+    def fetch(settings, since, until):
+        calls.append(1)
+        return admin_module.TraceRead(_fake_llm(since), False)
+    monkeypatch.setattr(admin_module, "fetch_llm_runs", fetch)
+    monkeypatch.setattr(admin_module, "fetch_feedback_runs", lambda settings, since, until: admin_module.TraceRead([], False))
+    # Mở tab Trace (route số liệu từ DB) làm nóng bản mặc định ở nền: lúc bấm sang Lời gọi LLM đã có sẵn.
+    assert get(client, "run-metrics").status_code == 200
+    assert len(calls) == 1
+    assert get(client, "llm-metrics").json()["state"] == "ok" and len(calls) == 1
+    # Bản cũ (quá hạn tươi, chưa quá hạn cũ) vẫn được trả ngay và được làm mới ở nền.
+    key = next(iter(admin_module.LANGSMITH_METRICS_CACHE))
+    stamp, view = admin_module.LANGSMITH_METRICS_CACHE[key]
+    admin_module.LANGSMITH_METRICS_CACHE[key] = (stamp - admin_module.LANGSMITH_CACHE_SECONDS - 5, view)
+    assert get(client, "llm-metrics").json()["state"] == "ok"
+    assert len(calls) == 2
+
+
+
+def test_traces_list_all_from_langsmith_with_db_enrichment_and_no_content(dashboard, monkeypatch, tracing_on, fresh_langsmith_cache):
+    import uuid
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    client, info = dashboard
+    own = uuid.UUID(hex=info["run_id"].removeprefix("run_"))
+    stranger = uuid.uuid4()
+    calls = []
+
+    def fetch(settings, since, until):
+        calls.append((since, until))
+        start = datetime.now(timezone.utc) - timedelta(minutes=5)
+        return admin_module.TraceRead([
+            SimpleNamespace(id=own, name="orchestrator", start_time=start, end_time=start + timedelta(seconds=3), error=None,
+                            total_tokens=150, total_cost=0.0123, inputs={"q": OBJECTIVE}),
+            # Trace không thuộc run nào của org: vẫn hiện (lấy hết từ LangSmith) nhưng không có agent/run để mở chi tiết.
+            SimpleNamespace(id=stranger, name="other", start_time=start, end_time=None, error="boom", total_tokens=9, total_cost=None)], False)
+    monkeypatch.setattr(admin_module, "fetch_root_traces", fetch)
+    response = get(client, "traces")
+    body = response.json()
+    assert body["state"] == "ok" and body["total"] == 2 and body["matched"] == 1 and len(calls) == 1
+    by_id = {row["trace_id"]: row for row in body["traces"]}
+    mine, other = by_id[str(own)], by_id[str(stranger)]
+    assert mine["run_id"] == info["run_id"] and mine["agent_id"] and mine["state"] == "ok" and mine["duration_ms"] == 3000
+    assert mine["total_tokens"] == 150 and abs(mine["total_cost_usd"] - 0.0123) < 1e-9
+    assert other["run_id"] is None and other["agent_id"] is None and other["state"] == "error"
+    assert OBJECTIVE not in response.text and "inputs" not in response.text
+    assert get(client, "traces", MANAGER).status_code == 403
+
+
+def test_traces_list_off_and_unavailable(dashboard, monkeypatch, fresh_langsmith_cache):
+    client, _ = dashboard
+    monkeypatch.setattr(admin_module, "fetch_root_traces", lambda *_: pytest.fail("không được gọi LangSmith khi tắt"))
+    assert get(client, "traces").json()["state"] == "tracing_off"

@@ -63,6 +63,175 @@ class AdminRunPage(ContractModel):
     next_cursor: Cursor | None = None
 
 
+class AdminAgentStatView(ContractModel):
+    """Số liệu 24 giờ gần nhất của một agent (theo lúc tạo run). Chỉ đếm và thời lượng, không có nội dung."""
+
+    agent_id: OpaqueId
+    runs: int = Field(ge=0, description="Số run tạo trong 24 giờ")
+    succeeded: int = Field(ge=0)
+    failed: int = Field(ge=0)
+    waiting_approvals: int = Field(ge=0, description="Phê duyệt đang chờ của run thuộc agent này, tính theo hiện tại")
+    p50_duration_ms: int | None = Field(default=None, ge=0, description="Trung vị thời lượng của run đã thành công")
+    hourly: list[int] = Field(description="24 phần tử, từ 24 giờ trước tới giờ hiện tại: số run tạo mỗi giờ")
+
+
+class AdminAgentStatsView(ContractModel):
+    """Số liệu theo agent của org. Chỉ có agent có hoạt động trong cửa sổ hoặc có phê duyệt đang chờ."""
+
+    window_start: UtcDatetime
+    generated_at: UtcDatetime
+    hourly: list[int] = Field(description="24 phần tử, từ 24 giờ trước tới giờ hiện tại: số run tạo mỗi giờ của cả org")
+    hourly_failed: list[int] = Field(description="Như `hourly` nhưng chỉ run đã lỗi")
+    agents: list[AdminAgentStatView]
+
+
+MetricsRange = Literal["24h", "7d", "14d"]
+MetricsGroup = Literal["none", "agent"]
+
+
+class AdminMetricSeries(ContractModel):
+    """Một chuỗi theo thời gian (cả org, hoặc một agent khi nhóm theo agent). Mọi danh sách có đúng một phần tử mỗi khoảng."""
+
+    key: str = Field(max_length=256, description="`all` khi không nhóm; mã agent khi nhóm theo agent")
+    runs: list[int] = Field(description="Số trace (run gốc) tạo trong khoảng")
+    success: list[int] = Field(description="Trong đó đã thành công")
+    error: list[int] = Field(description="Trong đó đã lỗi")
+    p50_ms: list[int | None] = Field(description="Thời lượng trung vị của trace đã kết thúc; null khi không có")
+    p99_ms: list[int | None] = Field(description="Phân vị 99 của thời lượng; null khi không có")
+    tool_calls: list[int] = Field(description="Số lời gọi tool (audit) trong khoảng")
+    tool_errors: list[int] = Field(description="Trong đó không thành công")
+
+
+class AdminRunMetricsView(ContractModel):
+    """Số liệu theo thời gian cho tab Trace (kiểu Monitoring của LangSmith). Chỉ số đếm và thời lượng, không nội dung."""
+
+    window_start: UtcDatetime
+    generated_at: UtcDatetime
+    range: MetricsRange
+    group_by: MetricsGroup
+    bucket_hours: int = Field(ge=1, description="Độ dài mỗi khoảng, tính bằng giờ")
+    buckets: list[UtcDatetime] = Field(description="Thời điểm bắt đầu của từng khoảng")
+    series: list[AdminMetricSeries]
+
+
+LangSmithState = Literal["ok", "tracing_off", "unavailable"]
+LlmGroup = Literal["none", "model"]
+
+
+class AdminLlmSeries(ContractModel):
+    """Một chuỗi lời gọi model theo thời gian (cả org, hoặc một model khi nhóm theo model)."""
+
+    key: str = Field(max_length=256, description="`all` khi không nhóm; tên model khi nhóm theo model")
+    calls: list[int]
+    errors: list[int]
+    prompt_tokens: list[int]
+    completion_tokens: list[int]
+    cost_usd: list[float] = Field(description="Chi phí do LangSmith tính theo bảng giá model")
+    p50_ms: list[int | None]
+    p99_ms: list[int | None]
+
+
+class AdminTraceRowView(ContractModel):
+    """Một trace gốc đọc từ LangSmith. Nếu khớp một run cAI của org thì kèm run_id, agent, người yêu cầu (mở được chi tiết);
+    không khớp thì các trường đó rỗng. Chỉ số đo."""
+
+    trace_id: str = Field(max_length=64)
+    run_id: str | None = Field(default=None, max_length=80)
+    agent_id: str | None = Field(default=None, max_length=200)
+    initiator_id: str | None = Field(default=None, max_length=200)
+    run_status: RunStatus | None = None
+    name: str = Field(max_length=200)
+    state: Literal["ok", "error", "running"]
+    started_at: UtcDatetime
+    duration_ms: int | None = Field(default=None, ge=0)
+    total_tokens: int = Field(ge=0)
+    total_cost_usd: float | None = Field(default=None, ge=0)
+    trace_url: str | None = None
+
+
+class AdminTraceListView(ContractModel):
+    """Danh sách mọi trace gốc của project LangSmith trong khoảng thời gian (Spec 062)."""
+
+    state: LangSmithState
+    error_type: str | None = Field(default=None, max_length=80)
+    truncated: bool = False
+    window_start: UtcDatetime
+    generated_at: UtcDatetime
+    range: MetricsRange
+    total: int = Field(default=0, ge=0)  # số trace gốc LangSmith trả về trong khoảng thời gian
+    matched: int = Field(default=0, ge=0)  # trong đó số khớp một run cAI của org
+    traces: list[AdminTraceRowView]
+
+
+class AdminLlmMetricsView(ContractModel):
+    """Lời gọi model, token và chi phí theo thời gian, đọc từ LangSmith (Spec 062). Chỉ số đo, không nội dung."""
+
+    state: LangSmithState
+    error_type: str | None = Field(default=None, max_length=80)
+    truncated: bool = False
+    window_start: UtcDatetime
+    generated_at: UtcDatetime
+    range: MetricsRange
+    group_by: LlmGroup
+    bucket_hours: int = Field(ge=1)
+    buckets: list[UtcDatetime]
+    series: list[AdminLlmSeries]
+
+
+class AdminFeedbackSeries(ContractModel):
+    key: str = Field(max_length=256, description="Tên khóa phản hồi (feedback key) trên LangSmith")
+    count: list[int] = Field(description="Số lượt chấm trong khoảng")
+    avg: list[float | None] = Field(description="Điểm trung bình trong khoảng; null khi chưa có điểm")
+
+
+class AdminFeedbackMetricsView(ContractModel):
+    """Điểm phản hồi của trace theo thời gian, đọc từ LangSmith. Hệ thống cAI chưa tự tạo điểm; chỉ hiện điểm đã có ở đó."""
+
+    state: LangSmithState
+    error_type: str | None = Field(default=None, max_length=80)
+    truncated: bool = False
+    window_start: UtcDatetime
+    generated_at: UtcDatetime
+    range: MetricsRange
+    bucket_hours: int = Field(ge=1)
+    buckets: list[UtcDatetime]
+    series: list[AdminFeedbackSeries]
+
+
+TraceState = Literal["ok", "tracing_off", "not_found", "unavailable"]
+TraceSpanKind = Literal["agent", "model", "tool", "assignment", "wait", "step"]
+TraceSpanStatus = Literal["ok", "error", "running", "wait"]
+
+
+class AdminTraceSpanView(ContractModel):
+    """Một bước của run: chỉ cấu trúc (tên, loại, trạng thái, thời lượng, token, mã lỗi), không có input/output."""
+
+    span_id: str = Field(min_length=1, max_length=64)
+    parent_span_id: str | None = Field(default=None, max_length=64)
+    depth: int = Field(ge=0)
+    name: str = Field(max_length=120)
+    kind: TraceSpanKind
+    status: TraceSpanStatus
+    offset_ms: int = Field(ge=0, description="Lúc bắt đầu, tính từ đầu cây đang xem")
+    duration_ms: int = Field(ge=0)
+    tokens: int | None = Field(default=None, ge=0, description="Chỉ có ở bước model")
+    error_code: str | None = Field(default=None, max_length=80)
+
+
+class AdminRunTraceView(ContractModel):
+    """Cây bước của run (Spec 062). `state`: `ok` có cây; `tracing_off` tracing đang tắt; `not_found` chưa có trace
+    cho run này; `unavailable` không đọc được LangSmith (lỗi tạm thời, thử lại được)."""
+
+    run_id: OpaqueId
+    trace_id: OpaqueId
+    state: TraceState
+    total_ms: int = Field(default=0, ge=0)
+    total_tokens: int = Field(default=0, ge=0)
+    truncated: bool = False
+    error_type: str | None = Field(default=None, max_length=80, description="Chỉ khi `state` = `unavailable`: tên loại lỗi (không có nội dung lỗi) để chẩn đoán")
+    spans: list[AdminTraceSpanView] = Field(default_factory=list)
+
+
 class AdminRequestView(ContractModel):
     request_id: OpaqueId
     conversation_id: OpaqueId
