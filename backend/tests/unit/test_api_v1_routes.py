@@ -63,6 +63,9 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/template-config"),
     # Yêu cầu sửa Template (Spec 058): danh sách cần admin.view hoặc template.propose.
     ("get", "/api/v1/template-changes"),
+    # Spec 058: Ẩn/bỏ ẩn yêu cầu đã xử lý là idempotent, không cần Idempotency-Key.
+    ("put", "/api/v1/template-changes/{proposal_id}/dismissal"),
+    ("delete", "/api/v1/template-changes/{proposal_id}/dismissal"),
     ("get", "/api/v1/connectors/my"),
     ("post", "/api/v1/connectors/my/{connector_id}/account-link"),
     ("delete", "/api/v1/connectors/my/{connector_id}/account"),

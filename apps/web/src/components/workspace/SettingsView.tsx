@@ -13,10 +13,12 @@ import {
   type ApprovalMode,
   type ReasoningSummaryMode,
 } from '../../api/client';
+import { THEME_PREFERENCES, setThemePreference, useThemePreference } from '../../lib/theme';
 import { useApprovalMode } from '../../api/useApprovalMode';
 import { CHAT_LAYOUTS, setChatLayout, useChatLayout, type ChatLayout } from '../../lib/chatLayout';
 import { useApiResource, type ApiResource } from '../../api/useApiResource';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion } from '../common/Loading';
 import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { ConnectionsView } from './ConnectionsView';
@@ -115,7 +117,7 @@ export function SettingsView({ devUser }: { devUser: string }) {
         <Routes>
           {/* Có quyền Model thì vào thẳng mục đó; không thì vào Kết nối (luôn xem được phần của mình). Chờ probe
               trả về rồi mới chọn — chuyển hướng lúc đang probe sẽ đẩy cả người có quyền Model sang Kết nối. */}
-          <Route index element={canEditModel === null ? <ApiLoading label={t('settings.loading')} />
+          <Route index element={canEditModel === null ? <LoadingRegion loading label={t('settings.loading')} />
             : canEditModel ? <ModelSettingsPanel devUser={devUser} /> : <Navigate to="/settings/connectors" replace />} />
           <Route path="connectors" element={<ConnectionsView devUser={devUser} />} />
           <Route path="approval" element={<ApprovalModeSettings />} />
@@ -150,7 +152,7 @@ export function ModelSettingsPanel({ devUser }: { devUser: string }) {
 
   if (settings.error) return <ApiErrorBanner error={settings.error} onRetry={settings.reload} />;
   // Chỉ chờ lần tải đầu; tải lại sau khi lưu giữ form (và thông báo) trên màn hình.
-  if (!settings.data || !draft) return <ApiLoading label={t('settings.loading')} />;
+  if (!settings.data || !draft) return <LoadingRegion loading label={t('settings.loading')} />;
 
   const reload = () => {
     settings.reload();
@@ -380,7 +382,7 @@ function SettingsHistory({ view, history, onReuse }: {
     <section className={sectionClass} aria-label={t('settings.history.title')}>
       <h3 className={sectionHeadingClass}>{t('settings.history.title')}</h3>
       {history.error && <ApiErrorBanner error={history.error} onRetry={history.reload} />}
-      {!history.error && !history.data && <ApiLoading label={t('settings.history.loading')} />}
+      {!history.error && !history.data && <LoadingRegion loading label={t('settings.history.loading')} />}
       {history.data && history.data.items.length === 0 && (
         <p className="text-xs text-[var(--muted-foreground)]">{t('settings.history.empty')}</p>
       )}
@@ -456,13 +458,40 @@ function LayoutPreview({ layout }: { layout: ChatLayout }) {
   );
 }
 
+/** Giao diện sáng/tối của riêng trình duyệt này (`lib/theme`): theo hệ thống, sáng hoặc tối. */
+function ThemeSettings() {
+  const { t } = useTranslation();
+  const preference = useThemePreference();
+  return (
+    <section className={sectionClass} aria-label={t('settings.theme.title')}>
+      <h3 className={sectionHeadingClass}>{t('settings.theme.title')}</h3>
+      <p className="text-xs text-[var(--muted-foreground)]">{t('settings.theme.intro')}</p>
+      <div role="radiogroup" aria-label={t('settings.theme.title')} className="space-y-2">
+        {THEME_PREFERENCES.map((value) => (
+          <label key={value} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm transition-colors ${
+            preference === value ? 'border-[var(--blue)] bg-[var(--blue-soft)]/40' : 'border-[var(--border)] hover:bg-[var(--secondary)]'}`}>
+            <input type="radio" name="theme" className="mt-0.5" value={value} checked={preference === value}
+              onChange={() => setThemePreference(value)} />
+            <span>
+              <span className="block font-medium">{t(`settings.theme.options.${value}.label`)}</span>
+              <span className="block text-xs text-[var(--muted-foreground)]">{t(`settings.theme.options.${value}.description`)}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /** Kiểu bố cục hội thoại của riêng trình duyệt này (`lib/chatLayout`): Slack cột giữa, Slack sát trái hoặc hai phía (Messenger). */
 export function ChatAppearanceSettings() {
   const { t } = useTranslation();
   const layout = useChatLayout();
   const [savedNotice, setSavedNotice] = useState(false);
   return (
-    <section className={`${sectionClass} max-w-2xl`} aria-label={t('settings.appearance.title')}>
+    <div className="max-w-2xl space-y-8">
+    <ThemeSettings />
+    <section className={sectionClass} aria-label={t('settings.appearance.title')}>
       <h3 className={sectionHeadingClass}>{t('settings.appearance.title')}</h3>
       <p className="text-xs text-[var(--muted-foreground)]">{t('settings.appearance.intro')}</p>
       <div role="radiogroup" aria-label={t('settings.appearance.title')} className="space-y-2">
@@ -483,6 +512,7 @@ export function ChatAppearanceSettings() {
       </div>
       <p role="status" className="text-xs text-[var(--muted-foreground)]">{savedNotice ? t('settings.appearance.saved') : ''}</p>
     </section>
+    </div>
   );
 }
 

@@ -47,11 +47,11 @@ chỉ dẫn (không phải cơ chế quyền), nên ngắn; quy trình theo tác
    cùng luật với thân skill, cap `CAI_TEMPLATE_SHARED_INSTRUCTIONS_MAX_TOKENS` (đề xuất mặc định **2000**, ước lượng ~3 ký
    tự/token như cap skill). Văn bản này vào prompt của mọi agent ở mọi lượt nên giữ nhỏ như một skill. Khác skill, runtime
    không áp lại cap khi dựng prompt (hạ cap sau khi seed không cắt quy ước của version đã seed; seed/sửa sau đó mới bị chặn).
-4. **Dựng prompt:** khối quy ước chung đứng **đầu** system instructions của mọi agent trong Template, trước `instructions`
-   riêng của agent, cho cả hai protocol (`decision` và `native` dùng chung phần đầu `_instructions` của
+4. **Dựng prompt:** khối quy ước chung đứng **sau guardrail an toàn platform, trước instructions riêng** trong system
+   instructions của mọi agent trong Template, cho cả hai protocol (`decision` và `native` dùng chung phần đầu `_instructions` của
    `harness/runtime/openai_model.py`). Khối bọc `<<<quy ước chung>>> … <<<hết quy ước chung>>>` kèm nhãn: chỉ dẫn làm việc,
    **không cấp quyền**, không thêm tool hay nguồn, quyền vẫn do harness kiểm (như dòng "Role không cấp quyền" và nhãn skill);
-   chỉ dẫn riêng của agent cụ thể hơn thì theo chỉ dẫn riêng (như "closest wins" của AGENTS.md).
+   chỉ dẫn riêng của agent cụ thể hơn thì theo chỉ dẫn riêng trong ràng buộc an toàn platform; không được ghi đè guardrail.
 5. **Ổn định prefix (Spec 046):** văn bản lấy từ snapshot đã pin nên giống từng byte qua mọi lượt của run; test append-only
    của Spec 046 được mở rộng để kiểm instructions có khối này vẫn y hệt giữa các lượt (cả hai protocol).
 6. **Pin theo run:** `RuntimeSnapshot.shared_instructions` (chỉ ghi khi Template có quy ước chung → snapshot cũ giữ digest).
@@ -108,7 +108,7 @@ của A01; định dạng cảnh báo của A05.
 1. Template có `AGENTS.md`: load → `shared_instructions`; export ghi lại file; load(export) cùng digest. Không có file: nội
    dung/digest như trước.
 2. File rỗng, không UTF-8, là thư mục, chứa secret hoặc vượt cap → lỗi validate chỉ đúng `AGENTS.md`.
-3. Mọi agent (cả hai protocol): system instructions bắt đầu bằng khối quy ước chung, trước instructions riêng, có nhãn
+3. Mọi agent (cả hai protocol): sau guardrail an toàn platform là khối quy ước chung, trước instructions riêng, có nhãn
    không cấp quyền; instructions giống từng byte giữa các lượt của run (test Spec 046 mở rộng).
 4. Snapshot pin văn bản; Template version mới không đổi prompt của run đã pin; snapshot không có quy ước chung không có field.
 5. API configuration và creation-options trả `shared_instructions`; UI hiện chỉ đọc ở form tạo và sửa, không gửi khi lưu.

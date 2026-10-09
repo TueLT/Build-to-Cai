@@ -54,7 +54,11 @@ class SandboxStore(Protocol):
     def save_container(self, *, run_id: str, handle: SandboxHandle, backend: str, replaced: str | None) -> None: ...
 
     def known_produced(self, run_id: str) -> set[str]:
-        """`container_file_id` của file sandbox run này đã lưu (không tải lại)."""
+        """`container_file_id` của file sandbox đã lưu trong cây run (không tải lại)."""
+        ...
+
+    def tree_digests(self, run_id: str) -> set[str]:
+        """Digest mọi file của cây run (backend docker: harvest bỏ qua — Spec 031 §2, Q14)."""
         ...
 
     def produced_budget(self, run_id: str) -> int:

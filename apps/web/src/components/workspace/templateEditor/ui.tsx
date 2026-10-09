@@ -84,10 +84,13 @@ export function Field({ e, p, label, help, ro, children }: { e: string; p: strin
   );
 }
 
-interface TxtOpts { optional?: boolean; ro?: boolean; multi?: boolean; rows?: number; mono?: boolean; type?: string; min?: number; max?: number; step?: number; ph?: string; help?: string; list?: string }
+interface TxtOpts { optional?: boolean; ro?: boolean; multi?: boolean; rows?: number; mono?: boolean; type?: string; min?: number; max?: number; step?: number; ph?: string; help?: string; list?: string; collapsible?: boolean }
 
 export function Txt({ e, p, label, ...o }: { e: string; p: string; label: string } & TxtOpts) {
   const { draft, update, v } = useEditor();
+  // Ô dài có `collapsible`: mặc định thu gọn (cao vài dòng, không phải cuộn cả trang), bấm để xem toàn bộ.
+  const [expanded, setExpanded] = useState(false);
+  const collapsed = Boolean(o.collapsible) && !expanded;
   const raw = getPath(draft[e], p);
   const val = raw == null ? '' : String(raw);
   const invalid = v.map.has(`${e}|${p}`) || undefined;
@@ -102,8 +105,17 @@ export function Txt({ e, p, label, ...o }: { e: string; p: string; label: string
     <Field e={e} p={p} label={label} help={o.help} ro={o.ro}>
       {o.multi
         // Ô dài (từ 12 dòng) tự cao theo nội dung để đọc hết mà không cuộn trong ô; tối thiểu vẫn bằng số dòng khai.
-        ? <textarea rows={o.rows || 3} value={val} {...common} className={[common.className, (o.rows || 3) >= 12 ? 'grow' : ''].filter(Boolean).join(' ') || undefined}
-          style={(o.rows || 3) >= 12 ? { minHeight: `${(o.rows || 3) * 1.55}em` } : undefined} onChange={(ev) => write(ev.target.value)} />
+        ? <>
+          <textarea rows={collapsed ? 7 : (o.rows || 3)} value={val} {...common}
+            className={[common.className, !collapsed && (o.rows || 3) >= 12 ? 'grow' : ''].filter(Boolean).join(' ') || undefined}
+            style={!collapsed && (o.rows || 3) >= 12 ? { minHeight: `${(o.rows || 3) * 1.55}em` } : collapsed ? { maxHeight: '11.5em' } : undefined}
+            onChange={(ev) => write(ev.target.value)} />
+          {o.collapsible ? (
+            <button type="button" className="tp-btn tp-btn-sm" aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}>
+              {expanded ? tr('Thu gọn') : tr('Xem toàn bộ')}
+            </button>
+          ) : null}
+        </>
         : <input type={o.type || 'text'} value={val} list={o.list} min={o.min} max={o.max} step={o.step} {...common} onChange={(ev) => write(ev.target.value)} />}
     </Field>
   );

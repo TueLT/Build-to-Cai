@@ -2,9 +2,11 @@
 
 Quyền (mọi quyết định qua `PlatformServices.authorize`, có audit):
 
-- Tải lên: thành viên hội thoại + `conversation.read` **trước khi đọc body** (`check_upload`), rồi
-  `conversation.write` bind digest (tên + sha256) sau khi kiểm nội dung (như gửi tin nhắn).
-- Liệt kê, tải về: như đọc hội thoại (thành viên + `conversation.read`). File đã xóa → 410 `file_deleted`.
+- Tải lên: thành viên hội thoại (phòng: thành viên phòng) + `conversation.read` **trước khi đọc body** (`check_upload`),
+  rồi `conversation.write` bind digest (tên + sha256) sau khi kiểm nội dung (như gửi tin nhắn).
+- Liệt kê, tải về: như đọc hội thoại (thành viên + `conversation.read`; phòng: thành viên phòng). File đã xóa → 410
+  `file_deleted`. File agent lưu (`origin = agent`, Spec 031 §1, Q20): theo câu trả lời đã tạo ra nó — còn "Chỉ bạn thấy"
+  thì chỉ requester; đã chia sẻ với nhóm thì mọi thành viên. Không xem được thì không có trong danh sách, tải về 403.
 - Xóa: người tải lên (còn đọc được hội thoại) hoặc quản trị org (`admin.view` trên org). Xóa mềm, idempotent.
 - Đính kèm (`attachment_refs` của tin nhắn/reply): mỗi `file_id` phải thuộc **chính** hội thoại đó và chưa xóa; không
   thì 422 `attachment_invalid` (không phân biệt "không tồn tại" với "của hội thoại khác", để không lộ file người khác).
@@ -66,8 +68,11 @@ class FileServices:
     def check_upload(self, verified_user_id: str, conversation_id: str) -> UploadTicket:
         """Thành viên + `conversation.read`; gọi trước khi đọc body để người ngoài không đẩy được dữ liệu vào."""
         context, conversation = self._conversation(verified_user_id, conversation_id)
+        # Resource của `conversation.write`: hội thoại riêng → người tạo; phòng → chính thành viên (như gửi tin trong phòng,
+        # Spec 055) — trước Q20 (08/10/2026) phòng dùng `created_by` là principal hệ thống nên không ai tải lên được.
+        owner = self._services._conversation_owner(verified_user_id, conversation)
         return UploadTicket(user_id=verified_user_id, org_id=context.org_id, conversation_id=conversation_id,
-                            owner=conversation["created_by"], max_bytes=upload_max_bytes())
+                            owner=owner, max_bytes=upload_max_bytes())
 
     def upload(self, ticket: UploadTicket, *, filename: str | None, content: bytes,
                idempotency_key: str) -> dict[str, Any]:
@@ -94,7 +99,18 @@ class FileServices:
 
     def list_files(self, verified_user_id: str, conversation_id: str) -> list[dict[str, Any]]:
         context, _ = self._conversation(verified_user_id, conversation_id)
-        return self._files.list_files(context.org_id, conversation_id)
+        return [row for row in self._files.list_files(context.org_id, conversation_id)
+                if row.get("origin") != "agent" or self._agent_file_readable(context, row)]
+
+    def _agent_file_readable(self, context, row: dict[str, Any]) -> bool:
+        """File agent lưu: người xem được dùng theo membership + câu trả lời đã chia sẻ (có audit qua
+        `authorize_history_source`)."""
+        try:
+            self._services.authorize_history_source(context, f"file:{row['file_id']}",
+                                                    conversation_id=row["conversation_id"])
+        except Denied:
+            return False
+        return True
 
     def _file(self, verified_user_id: str, file_id: str) -> tuple[Any, dict[str, Any]]:
         context = self._services.viewer(verified_user_id)
@@ -108,6 +124,8 @@ class FileServices:
         self._services._read_conversation(context, verified_user_id, row["conversation_id"])
         if row["deleted_at"] is not None:
             raise ApiError(410, "file_deleted", "File đã bị xóa.")
+        if row.get("origin") == "agent":
+            self._services.authorize_history_source(context, f"file:{file_id}", conversation_id=row["conversation_id"])
         return row, self._files.content(context.org_id, file_id)
 
     # --- Xóa ---

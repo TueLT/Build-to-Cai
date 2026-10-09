@@ -10,13 +10,17 @@ function hashIndex(agentId: string): number {
 }
 
 let assigned = new Map<string, CaiMascotColor>();
+/** Màu admin đã chọn (lưu trong Template); thắng màu tự gán. */
+let chosen = new Map<string, CaiMascotColor>();
 
 /** Gán màu cho cả danh bạ: duyệt theo agent_id (không phụ thuộc thứ tự API), mỗi agent lấy màu băm của nó,
     trùng thì lấy màu trống kế tiếp. Chỉ khi hơn 5 agent mới buộc phải dùng lại màu. Gọi lại với cùng tập id cho cùng kết quả. */
-export function assignAgentMascotColors(agentIds: string[]): void {
+export function assignAgentMascotColors(agentIds: string[], chosenColors: Record<string, CaiMascotColor | null | undefined> = {}): void {
   const next = new Map<string, CaiMascotColor>();
   const used = new Set<number>();
-  for (const id of [...new Set(agentIds)].sort()) {
+  chosen = new Map(Object.entries(chosenColors).filter((entry): entry is [string, CaiMascotColor] => Boolean(entry[1])));
+  // Agent đã có màu do admin chọn không tham gia gán tự động.
+  for (const id of [...new Set(agentIds)].sort().filter((agentId) => !chosen.has(agentId))) {
     let index = hashIndex(id);
     if (used.size < AGENT_PALETTE.length) {
       while (used.has(index)) index = (index + 1) % AGENT_PALETTE.length;
@@ -28,5 +32,5 @@ export function assignAgentMascotColors(agentIds: string[]): void {
 }
 
 export function agentMascotColor(agentId: string): CaiMascotColor {
-  return assigned.get(agentId) ?? AGENT_PALETTE[hashIndex(agentId)];
+  return chosen.get(agentId) ?? assigned.get(agentId) ?? AGENT_PALETTE[hashIndex(agentId)];
 }

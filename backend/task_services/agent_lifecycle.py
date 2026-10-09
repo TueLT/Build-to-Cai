@@ -181,7 +181,8 @@ class AgentLifecycleServices:
                 responsibilities=body.responsibilities, supervisor_role=body.supervisor_role,
                 reports_to=body.reports_to, model_ref=body.model_ref or DEFAULT_MODEL_REF,
                 delegates=tuple(body.delegates), tools=tuple(body.tools), corpora=tuple(body.corpora),
-                effects=tuple(body.effects), skills=tuple(body.skills), instructions=body.instructions)
+                effects=tuple(body.effects), skills=tuple(body.skills), instructions=body.instructions,
+                mascot_color=body.mascot_color)
         except ValidationError as exc:
             raise ApiError(422, "invalid_configuration", str(exc)) from exc
         with self.engine.begin() as conn:

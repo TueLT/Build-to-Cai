@@ -24,7 +24,7 @@ FORMAT_VERSION = 2
 # ID trong Template: chữ thường, số, gạch ngang (kiểu slug). tool_id có gạch dưới (built-in hoặc tool
 # connector, ADR 011 D2); không trùng dạng với slug nên `tool:`/`corpus:` không lẫn nhau.
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")]
-# template_id cho phép gạch dưới đầu để khớp thư mục `_sample`, `_sample_b`.
+# template_id cho phép gạch dưới đầu để khớp thư mục Template fixture test `_sample`, `_sample_b`.
 TemplateId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_][a-z0-9_-]{0,62}$")]
 EffectType = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 ToolId = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
@@ -151,6 +151,12 @@ class ConnectorScope(_Model):
         return value
 
 
+# Màu mascot đại diện agent (chỉ để hiển thị; admin chọn khi tạo/sửa agent). Danh sách khớp `MASCOT_COLORS` của web
+# (`apps/web/src/lib/caiMascotSprite.ts`); không khai = giao diện tự gán màu từ `member_id`.
+MascotColor = Literal["red", "blue", "yellow", "green", "purple", "orange", "pink", "teal", "sky", "lime", "indigo",
+                      "brown"]
+
+
 class AgentMember(_Model):
     """Agent member: profile chung + instructions, model, tools và role giám sát là con người.
 
@@ -189,6 +195,8 @@ class AgentMember(_Model):
     # Spec 054 §8: mức suy nghĩ của agent (`reasoning.effort`), ghi đè giá trị của mục model catalog; không khai = theo
     # catalog. Model không nhận tham số thì port bỏ tham số như AB-19.
     reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
+    # Màu mascot do admin chọn; không khai = giao diện tự gán. Chỉ hiển thị, không ảnh hưởng runtime.
+    mascot_color: MascotColor | None = None
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
@@ -204,6 +212,8 @@ class AgentMember(_Model):
             value.pop("connector_scopes", None)
         if self.reasoning_effort is None:
             value.pop("reasoning_effort", None)
+        if self.mascot_color is None:
+            value.pop("mascot_color", None)
         return value
 
 

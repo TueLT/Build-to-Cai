@@ -17,10 +17,11 @@ from api.main import create_app
 from persistence.schema import audit_events, memory_file_revisions, memory_files
 from task_services.platform import PlatformServices
 from template.repository import policy_repository
+from tests.template_fixtures import FIXTURE_PEOPLE, FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
 CONFIG = REPO / "configs"
-PEOPLE = CONFIG / "environments" / "local" / "people.yaml"
+PEOPLE = FIXTURE_PEOPLE
 ORG = "org-sample"
 MANAGER, ADMIN, DIRECTOR, NO_ROLE = ("user-sample-manager", "user-sample-admin", "user-sample-director",
                                      "user-sample-no-role")
@@ -32,7 +33,7 @@ def seed(engine):
     from template.loader import load_template_dir
     from template.people import bind_people, load_people_file
     from template.store import TemplateStore
-    template = load_template_dir(REPO / "templates" / "_sample")
+    template = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     profiles = bind_people(load_people_file(PEOPLE), template)
     return TemplateStore(engine).seed(template, profiles, created_by="test", force_new_version=True).version
 

@@ -47,7 +47,7 @@ Không bật Google Chat API: build Chat app **bắt buộc** tài khoản Googl
 | --- | --- |
 | `<gmail-ingestion>@gmail.com` | **Tài khoản ingestion** — danh tính duy nhất đọc dữ liệu từ Google (ADR 008 §4). Không map sang principal cAI nào |
 | `<gmail-owner>@gmail.com` | Sở hữu thư mục Drive/Sheet, share read-only cho tài khoản ingestion (§6) |
-| (tùy chọn) tài khoản cho người demo | Chỉ cần khi thử Sign in with Google (T05). Người demo và role của họ nằm trong people file (`configs/environments/local/people.yaml` hoặc file ngoài git qua `CAI_PEOPLE_FILE`), không nằm trong runbook |
+| (tùy chọn) tài khoản cho người demo | Chỉ cần khi thử Sign in with Google (T05). Người demo và role của họ nằm trong people file (`configs/environments/local/people-green-sm.yaml` hoặc file ngoài git qua `CAI_PEOPLE_FILE`), không nằm trong runbook |
 
 Quyền đọc corpus/nguồn trong cAI **không** đến từ Google: policy sinh từ Template (`readers` của corpus, binding của agent) và từ người được gắn vào role (Spec 009 §4). Tài khoản Google chỉ quyết định tài khoản ingestion đọc được thư mục nào.
 
@@ -274,7 +274,7 @@ Không đưa email thật của bất kỳ tài khoản nào vào repo.
 
 ### 8.4 Ingest một corpus `indexed`
 
-Sau khi seed Template (`npm run template:seed-samples` hoặc `npm run template:seed -- <dir> --org <org>`), ingest từng corpus:
+Sau khi seed Template (`npm run template:seed -- <dir> --org <org>`; Template fixture test: `npm run template:seed-fixtures`), ingest từng corpus:
 
 ```bash
 npm run google:ingest -- --org <org_id> --corpus <corpus_id>

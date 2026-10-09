@@ -1,6 +1,6 @@
 # cAI — Nền tảng cộng tác đa agent
 
-> Giai đoạn platform (ADR 009): core chạy theo Template dữ liệu, có PostgreSQL, gọi model thật, policy/RBAC sinh từ Template và hai Template mẫu `_sample`/`_sample_b` cho dev/E2E. Chưa có vertical nghiệp vụ (GSM v1), SSO hay CD. Các lựa chọn đã xác nhận được phân biệt với đề xuất trong từng tài liệu.
+> Giai đoạn platform (ADR 009): core chạy theo Template dữ liệu, có PostgreSQL, gọi model thật, policy/RBAC sinh từ Template; `templates/` chỉ chứa Template thật `green_sm_fleet`, các Template mẫu `_sample*` là fixture test (`backend/tests/fixtures/templates/`). Chưa có vertical nghiệp vụ (GSM v1), SSO hay CD. Các lựa chọn đã xác nhận được phân biệt với đề xuất trong từng tài liệu.
 
 cAI giúp các nhóm trong doanh nghiệp giao việc cho AI agent, phối hợp giữa coordinator và specialist, sử dụng dữ liệu được phép truy cập, yêu cầu con người phê duyệt và theo dõi kết quả cùng nguồn dẫn chứng. Người dùng có thể trò chuyện với một agent hoặc giao một công việc cho nhóm agent.
 
@@ -78,7 +78,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-### 4. PostgreSQL local và Template mẫu
+### 4. PostgreSQL local và Template
 
 Cần Docker Desktop đang chạy.
 
@@ -86,11 +86,11 @@ Cần Docker Desktop đang chạy.
 copy .env.example .env         # rồi điền OPENAI_API_KEY
 npm run db:up                  # PostgreSQL + pgvector, cổng 5433
 npm run db:migrate             # tới head (0016)
-npm run template:seed-samples  # seed _sample (org-sample) và _sample_b (org-sample-b)
+# Template green_sm_fleet → org-green-sm: npm run dev:all tự seed (mục 5)
 npm run test:db                # test integration trên DB thật
 ```
 
-Chi tiết, ví dụ gọi API và ingest corpus: [hướng dẫn local](docs/development.md#quick-start-với-template-mẫu).
+Chi tiết, ví dụ gọi API và ingest corpus: [hướng dẫn local](docs/development.md#quick-start).
 
 ### 5. Chạy ứng dụng
 

@@ -24,6 +24,7 @@ from template.loader import load_template_dir
 from template.model import Template
 from template.people import bind_people, load_people_file
 from template.store import TemplateStore
+from tests.template_fixtures import FIXTURE_TEMPLATES
 from test_effect_routing import (  # noqa: F401  (fixture `api`)
     DESK_HEAD, KB_RESEARCHER, OPS_LEAD, ORG_B, PEOPLE, REPO, TRIAGE, answer_investigate_gate, api, seed_template,
     worker_for,
@@ -90,7 +91,7 @@ def seed_without_requester_execute(engine):
     Spec 016 §4: quyền dùng tool của requester sinh từ `agent.execute` trên agent bind tool (và agent giao
     việc cho nó); mất quyền đó giữa run thì gate `tool.execute` chặn (quyền đổi có hiệu lực ngay).
     """
-    content = load_template_dir(REPO / "templates" / "_sample_b").model_dump(mode="json")
+    content = load_template_dir(FIXTURE_TEMPLATES / "_sample_b").model_dump(mode="json")
     role = next(role for role in content["roles"] if role["role_id"] == "desk-manager")
     role["permissions"] = [p for p in role["permissions"] if not (
         p["action"] == "agent.execute" and p["resource"] in {f"agent:{TRIAGE}", f"agent:{KB_RESEARCHER}"})]
@@ -171,7 +172,7 @@ def test_requester_without_agent_execute_cannot_use_tool(flow, engine, mcp_fixtu
     đó, và không còn quyền đọc kết quả của tool (quyền sinh từ agent.execute), server không bị gọi.
     """
     client, headers, _ = flow
-    assert not any(p.action.value == "tool.execute" for role in load_template_dir(REPO / "templates" / "_sample_b").roles
+    assert not any(p.action.value == "tool.execute" for role in load_template_dir(FIXTURE_TEMPLATES / "_sample_b").roles
                    for p in role.permissions)
     seed_without_requester_execute(engine)
     before = len(mcp_fixture_server.requests)

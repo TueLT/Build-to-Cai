@@ -36,6 +36,17 @@ Project Lead chốt trong trao đổi Spec 016 ([Spec 016](../specs/016-google-w
 - Không nới kiểm bằng chứng: claim không nguồn vẫn không tới người dùng, chỉ phần còn lại có nguồn được trả.
 - Đã cài đặt trước khi ghi nhận: [platform core §38 — kết thúc mềm thay cho `failed`](../implementation/platform-core.md#kết-thúc-mềm-thay-cho-failed-ab-14).
 
+## Bổ sung 08/10/2026 — ghi chỉ tạo file mới trong cAI không cần duyệt (Q3)
+
+- Trạng thái: Accepted — Project Lead chốt khi review PR 132 (Spec 031 §1).
+- Ngoại lệ tường minh của quy tắc "ghi (tier W/X) chỉ chạy qua effect có con người duyệt" (Spec 022, ADR 011 D5): thao
+  tác ghi **chỉ tạo một file mới bên trong cAI** — không chạm hệ thống ngoài, không ghi đè, không xóa — được agent gọi
+  trực tiếp, không cần duyệt. Áp dụng hiện tại: built-in `conversation_files` op `write`/`keep` (lưu file vào hội thoại).
+- Ai dùng lại file theo membership của hội thoại; file agent tạo trong phòng chỉ tới tay thành viên khác sau khi requester
+  chia sẻ câu trả lời đã sinh ra nó (Q20, 08/10/2026). Mỗi lần lưu có audit (`file.agent_saved`) và trần byte/số file.
+- Ghi/sửa/xóa dữ liệu hệ thống ngoài, gửi nội dung ra ngoài, ghi đè hay xóa dữ liệu trong cAI vẫn cần approval như mục
+  "Mặc định đã đồng ý" dưới.
+
 ## Mặc định đã đồng ý — đầu vào cho policy sau này
 
 - Đọc/tìm kiếm dữ liệu đã có quyền, phân tích và tạo bản nháp: tự thực hiện.

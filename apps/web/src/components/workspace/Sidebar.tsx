@@ -8,7 +8,8 @@ import { Dropdown } from '../common/Dropdown';
 import { CaiMascot } from '../common/CaiMascot';
 import type { CaiMascotAnim, CaiMascotColor } from '../../lib/caiMascotSprite';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { SidebarThreadList } from './AgentThreads';
 import { usePinnedAgents } from '../../api/usePinnedAgents';
 import type { ConversationView, ApiError, RoomView } from '../../api/client';
@@ -177,9 +178,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'agents', label: t('nav.agents'), icon: <MorphIcon icon={Bot} size={16} /> },
     { id: 'members', label: t('nav.members'), icon: <MorphIcon icon={Users} size={16} /> },
     ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
-    ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
     // Telegram (Spec 027): self-service linking, mọi member đều thấy (403 được hiện lịch sự trong trang).
     { id: 'telegram', label: t('nav.telegram'), icon: <MorphIcon icon={Send} size={16} /> },
+    ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
   ];
   const agentIds = new Set(agents.map((agent) => agent.agent_id));
   const otherConversations = conversations.filter((c) => !agentIds.has(c.target_agent_id));
@@ -338,7 +339,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           </div>
 
-          {isAgentsSectionOpen && conversationsLoading && <ApiLoading label={t('nav.loadingConversations')} />}
+          {/* Chưa có dòng agent nào: skeleton cao bằng dòng .nav-item (36px, cách 2px) giữ chỗ cho danh sách. Dòng agent đã
+              hiện (danh bạ về trước) thì hội thoại nằm thu gọn trong từng dòng, skeleton sẽ không khớp gì → chỉ spinner. */}
+          {isAgentsSectionOpen && conversationsLoading && <LoadingRegion loading label={t('nav.loadingConversations')}
+            skeleton={agentRows.length ? undefined
+              : <SkeletonList rows={4} className="space-y-0.5" rowClassName="flex min-h-9 items-center px-3 py-2" />} />}
           {isAgentsSectionOpen && conversationsError && (
             <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />
           )}
@@ -440,15 +445,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <span className="flex h-[42px] w-full items-end justify-center">
                           {row.color && <SidebarMascot color={row.color} size={big ? 'hero' : 'tile'} lifted={draggingPinnedId === row.id} />}
                         </span>
-                        {/* Mã (A01…) một dòng nhỏ, tên bên dưới tối đa 2 dòng: tên dài không còn bị cắt như khi gộp chung. */}
+                        {/* Chỉ hiện mã (A01…); tên đầy đủ nằm ở `title` khi rê chuột. Agent không có mã thì hiện tên (tối đa 2 dòng). */}
                         {(() => {
-                          const [, code, label] = /^([A-Z]\d+)\s+(.+)$/.exec(row.name) ?? [];
-                          return (
-                            <span className="flex w-full flex-col items-center gap-px">
-                              {code && <span className="text-[10px] font-semibold leading-none tracking-wide text-[var(--muted-foreground)]">{code}</span>}
-                              <span className={`line-clamp-2 w-full text-center font-medium leading-tight text-[var(--foreground)] ${big ? 'text-sm' : 'text-xs'}`}>
-                                {code ? label : row.name}
-                              </span>
+                          const [, code] = /^([A-Z]\d+)\s+(.+)$/.exec(row.name) ?? [];
+                          return code ? (
+                            <span className="text-[10px] font-semibold leading-none tracking-wide text-[var(--muted-foreground)]">{code}</span>
+                          ) : (
+                            <span className={`line-clamp-2 w-full text-center font-medium leading-tight text-[var(--foreground)] ${big ? 'text-sm' : 'text-xs'}`}>
+                              {row.name}
                             </span>
                           );
                         })()}

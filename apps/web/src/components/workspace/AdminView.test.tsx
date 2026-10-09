@@ -677,3 +677,29 @@ describe('mục Quản trị trong sidebar', () => {
     expect(props.onSelectPage).toHaveBeenCalledWith('admin');
   });
 });
+
+describe('AdminView — trạng thái đang tải', () => {
+  it('Tổng quan chưa có hình dạng cố định: vùng aria-busy với spinner role="status", tải xong thì thay bằng nội dung', async () => {
+    stubFetch(adminHandler);
+    renderAdmin();
+    const busy = document.querySelector('[aria-busy="true"]')!;
+    expect(within(busy as HTMLElement).getByRole('status')).toHaveTextContent('Đang tải');
+    await screen.findByRole('region', { name: 'Lượt chạy' });
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
+  it('bảng Lượt chạy: skeleton giữ đúng số cột (7) trong vùng aria-busy, tải xong thì thay bằng bảng thật', async () => {
+    stubFetch(adminHandler);
+    renderAdmin();
+    openTab('Lượt chạy & hàng đợi');
+    const section = screen.getByRole('region', { name: 'Lượt chạy' });
+    const busy = section.querySelector('[aria-busy="true"]')!;
+    expect(busy).not.toBeNull();
+    expect(within(section).queryByRole('status')).toBeNull();
+    // Hàng tiêu đề + 5 hàng, mỗi hàng 7 ô.
+    expect(busy.querySelectorAll('.skeleton')).toHaveLength(7 * 6);
+    expect(await within(section).findByRole('table', { name: 'Lượt chạy' })).toBeInTheDocument();
+    expect(section.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(section.querySelector('.skeleton')).toBeNull();
+  });
+});

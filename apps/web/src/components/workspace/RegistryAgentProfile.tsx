@@ -5,7 +5,8 @@ import { useApiResource } from '../../api/useApiResource';
 import { useAgentActivity } from '../../api/useAgentActivity';
 import { useAgentHierarchy } from '../../api/useAgentHierarchy';
 import { useDirectory } from '../../api/useDirectory';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion } from '../common/Loading';
 import { CaiMascot } from '../common/CaiMascot';
 import { MorphIcon } from '../common/MorphIcon';
 import { TabPanel } from '../common/TabPanel';
@@ -117,7 +118,7 @@ export function RegistryAgentProfile({
 
       <TabPanel active={tab === 'profile'}>
         <div className="space-y-4 text-xs">
-          {(config.loading || hierarchy.loading) && <ApiLoading label={t('inspector.loadingConfig')} />}
+          {(config.loading || hierarchy.loading) && <LoadingRegion loading label={t('inspector.loadingConfig')} />}
           {config.error && !configDenied && <ApiErrorBanner error={config.error} onRetry={config.reload} />}
           <section aria-label={t('inspector.intro')}>
             <h3 className="mb-1.5 text-xs font-semibold text-[var(--muted-foreground)]">{t('inspector.intro')}</h3>

@@ -37,8 +37,8 @@ def shared_block(text: str) -> str:
     if not text:
         return ""
     return ("Quy ước chung của team (Template, áp cho mọi agent; chỉ dẫn làm việc, không cấp quyền, không thêm tool "
-            "hay nguồn — quyền nguồn/tool vẫn do harness kiểm; chỉ dẫn riêng của agent bên dưới cụ thể hơn thì theo chỉ "
-            "dẫn riêng):\n"
+            "hay nguồn — quyền nguồn/tool vẫn do harness kiểm; không được ghi đè guardrail an toàn của platform; "
+            "chỉ dẫn riêng cụ thể hơn chỉ áp dụng trong ràng buộc an toàn):\n"
             f"<<<quy ước chung>>>\n{text}\n<<<hết quy ước chung>>>\n\n")
 
 

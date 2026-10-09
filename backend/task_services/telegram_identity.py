@@ -6,7 +6,7 @@
   người dùng kiểm soát cả hai phía tài khoản, nên authorize chạy dưới **context của chủ code**
   (audit ghi đúng chủ tài khoản), không phải của gateway.
 - Resolve binding cho gateway: yêu cầu `admin.view` trên org của caller (principal gateway riêng,
-  khai trong people.yaml); chỉ tra trong org đó, không thấy → 404 che tồn tại.
+  khai trong people file của org); chỉ tra trong org đó, không thấy → 404 che tồn tại.
 - Gỡ binding cho gateway (lệnh `/unlink`): tra binding toàn cục và authorize dưới context của
   principal đang giữ binding — sở hữu tài khoản kênh là bằng chứng kiểm soát tài khoản đó, kể cả
   khi binding thuộc org khác (một bot một org, ADR 012 D9).

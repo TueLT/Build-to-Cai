@@ -2079,6 +2079,8 @@ export interface components {
        * @default false
        */
       disabled?: boolean;
+      /** Mascot Color */
+      mascot_color?: ("red" | "blue" | "yellow" | "green" | "purple" | "orange" | "pink" | "teal" | "sky" | "lime" | "indigo" | "brown") | null;
       /** Name */
       name: string;
       /** Pending Revision */
@@ -2698,10 +2700,13 @@ export interface components {
     };
     /**
      * ConversationFileView
-     * @description File tải lên hội thoại (Spec 026 §1). Nội dung tải qua `GET /files/{file_id}/content`; không có preview dòng dữ
-     * liệu ở đây (preview chỉ đi vào context agent).
+     * @description File của hội thoại (Spec 026 §1): người tải lên hoặc agent lưu (Spec 031 §1, `origin = agent`: `agent_id` là agent
+     * đã lưu, `source_run_id` là run tạo ra file, `uploader_ref` là requester của run đó). Nội dung tải qua
+     * `GET /files/{file_id}/content`; không có preview dòng dữ liệu ở đây (preview chỉ đi vào context agent).
      */
     ConversationFileView: {
+      /** Agent Id */
+      agent_id?: string | null;
       /** Conversation Id */
       conversation_id: string;
       /**
@@ -2717,15 +2722,23 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "table" | "text" | "image";
+      kind: "table" | "text" | "image" | "file";
       /** Mime Type */
       mime_type: string;
       /** Name */
       name: string;
+      /**
+       * Origin
+       * @default user
+       * @enum {string}
+       */
+      origin?: "user" | "agent";
       /** Sha256 */
       sha256: string;
       /** Size Bytes */
       size_bytes: number;
+      /** Source Run Id */
+      source_run_id?: string | null;
       table_meta?: components["schemas"]["FileTableMeta"] | null;
       /** Uploader Ref */
       uploader_ref: string;
@@ -2936,6 +2949,8 @@ export interface components {
       expected_template_version: number;
       /** Instructions */
       instructions: string;
+      /** Mascot Color */
+      mascot_color?: ("red" | "blue" | "yellow" | "green" | "purple" | "orange" | "pink" | "teal" | "sky" | "lime" | "indigo" | "brown") | null;
       /** Member Id */
       member_id: string;
       /** Model Ref */
@@ -3850,7 +3865,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "table" | "text" | "image";
+      kind: "table" | "text" | "image" | "file";
       /** Mime Type */
       mime_type: string;
       /** Name */

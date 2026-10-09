@@ -4,7 +4,7 @@ import { apiAs, composer, loginAs } from './support/workspace';
 const SUPERVISOR = 'user-sample-manager';
 const AGENT = 'stock-analyst';
 const SKILL = 'stock-review';
-const SKILL_NAME = 'Rà soát tồn kho theo kho';  // `name` của skill trong templates/_sample/skills/stock-review.md
+const SKILL_NAME = 'Rà soát tồn kho theo kho';  // `name` của skill trong backend/tests/fixtures/templates/_sample/skills/stock-review.md
 
 /**
  * Spec 011 §5 flow 3 (`_sample`): người giám sát thêm skill cho agent trong trang Tác tử → dùng

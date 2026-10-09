@@ -3208,6 +3208,31 @@
             "title": "Disabled",
             "type": "boolean"
           },
+          "mascot_color": {
+            "anyOf": [
+              {
+                "enum": [
+                  "red",
+                  "blue",
+                  "yellow",
+                  "green",
+                  "purple",
+                  "orange",
+                  "pink",
+                  "teal",
+                  "sky",
+                  "lime",
+                  "indigo",
+                  "brown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mascot Color"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -4942,8 +4967,20 @@
       },
       "ConversationFileView": {
         "additionalProperties": false,
-        "description": "File tải lên hội thoại (Spec 026 §1). Nội dung tải qua `GET /files/{file_id}/content`; không có preview dòng dữ\nliệu ở đây (preview chỉ đi vào context agent).",
+        "description": "File của hội thoại (Spec 026 §1): người tải lên hoặc agent lưu (Spec 031 §1, `origin = agent`: `agent_id` là agent\nđã lưu, `source_run_id` là run tạo ra file, `uploader_ref` là requester của run đó). Nội dung tải qua\n`GET /files/{file_id}/content`; không có preview dòng dữ liệu ở đây (preview chỉ đi vào context agent).",
         "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
           "conversation_id": {
             "minLength": 1,
             "title": "Conversation Id",
@@ -4975,7 +5012,8 @@
             "enum": [
               "table",
               "text",
-              "image"
+              "image",
+              "file"
             ],
             "title": "Kind",
             "type": "string"
@@ -4988,6 +5026,15 @@
             "title": "Name",
             "type": "string"
           },
+          "origin": {
+            "default": "user",
+            "enum": [
+              "user",
+              "agent"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
           "sha256": {
             "title": "Sha256",
             "type": "string"
@@ -4996,6 +5043,18 @@
             "minimum": 0.0,
             "title": "Size Bytes",
             "type": "integer"
+          },
+          "source_run_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Run Id"
           },
           "table_meta": {
             "anyOf": [
@@ -5638,6 +5697,31 @@
             "minLength": 1,
             "title": "Instructions",
             "type": "string"
+          },
+          "mascot_color": {
+            "anyOf": [
+              {
+                "enum": [
+                  "red",
+                  "blue",
+                  "yellow",
+                  "green",
+                  "purple",
+                  "orange",
+                  "pink",
+                  "teal",
+                  "sky",
+                  "lime",
+                  "indigo",
+                  "brown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mascot Color"
           },
           "member_id": {
             "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
@@ -7996,7 +8080,8 @@
             "enum": [
               "table",
               "text",
-              "image"
+              "image",
+              "file"
             ],
             "title": "Kind",
             "type": "string"

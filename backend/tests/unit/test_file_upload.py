@@ -27,9 +27,10 @@ from template.loader import check_template, load_template_dir, template_content,
 from template.model import Template, ToolBinding
 from template.runtime import TemplateAgentRegistry
 from tests.sandbox_support import FakeOpenAI, FakeResponse
+from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
-FILES_TEMPLATE = REPO / "templates" / "_sample_files"
+FILES_TEMPLATE = FIXTURE_TEMPLATES / "_sample_files"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
 CSV = b"kho,so_luong,ngay\nkho-a,10,2026-01-01\nkho-b,7,2026-01-02\nkho-a,3,2026-01-03\n"

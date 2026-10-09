@@ -1,9 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError, createAgent, type AgentCreationOptions, type AgentLifecycleReceipt,
   type CreateAgentCommand } from '../../api/client';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
+import { MascotColorPicker } from '../common/MascotColorPicker';
+import { agentMascotColor } from '../../lib/agentMascotColor';
+import { useDirectory } from '../../api/useDirectory';
+import type { CaiMascotColor } from '../../lib/caiMascotSprite';
 import { ChipField, fieldClass, inputClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption } from './AgentFormParts';
 
 const asError = (cause: unknown) => cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
@@ -15,22 +19,72 @@ function emptyDraft(options: AgentCreationOptions): CreateAgentCommand {
     expected_template_version: options.template_version, member_id: '', display_name: '', position: '',
     responsibilities: '', instructions: '', model_ref: options.default_model_ref,
     supervisor_role: options.supervisor_roles[0] ?? '', tools: [], corpora: [], skills: [], delegates: [],
-    effects: [], reports_to: null,
+    effects: [], reports_to: null, mascot_color: null,
   };
 }
+
+const DRAFT_PREFIX = 'cai-agent-draft:';
+const draftStorageKey = (draftKey: string) => `${DRAFT_PREFIX}${draftKey}`;
+
+/** Bản nháp tạo agent lưu theo trình duyệt (localStorage); đọc/ghi lỗi (storage bị chặn) thì coi như không có nháp. */
+function readDraft(draftKey: string): Partial<CreateAgentCommand> | null {
+  try {
+    const raw = window.localStorage.getItem(draftStorageKey(draftKey));
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch { return null; }
+}
+function writeDraft(draftKey: string, draft: CreateAgentCommand | null): void {
+  try {
+    if (draft) window.localStorage.setItem(draftStorageKey(draftKey), JSON.stringify(draft));
+    else window.localStorage.removeItem(draftStorageKey(draftKey));
+  } catch { /* storage bị chặn: chỉ không lưu được nháp */ }
+}
+export const hasAgentDraft = (draftKey: string): boolean => readDraft(draftKey) !== null;
 
 /**
  * Form tạo agent (Spec 014 §2, §4). Mọi lựa chọn lấy từ `GET /agents/creation-options`: API chỉ trả thứ người
  * dùng đang có quyền gắn, nên form không cho chọn gì vượt quyền; server vẫn kiểm lại và validate Template.
  */
-export function AgentCreateForm({ devUser, options, onCreated, onCancel }: {
+export function AgentCreateForm({ devUser, options, onCreated, onCancel, draftKey }: {
   devUser: string;
+  /** Có khoá thì form tự lưu nháp (localStorage) và khôi phục lần mở sau; thiếu thì không lưu nháp. */
+  draftKey?: string;
   options: AgentCreationOptions;
   onCreated: (receipt: AgentLifecycleReceipt) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<CreateAgentCommand>(() => emptyDraft(options));
+  // Màu mascot các agent hiện có (đã chọn hoặc tự gán) → tên agent: màu đó bị khóa để hai agent không giống nhau.
+  const { agents: existingAgents } = useDirectory();
+  const takenColors = new Map<CaiMascotColor, string>(
+    existingAgents.map((agent): [CaiMascotColor, string] => [agentMascotColor(agent.agent_id), agent.name]));
+  const restored = useRef(draftKey ? readDraft(draftKey) : null);
+  const [draft, setDraft] = useState<CreateAgentCommand>(() => ({
+    ...emptyDraft(options), ...restored.current, expected_template_version: options.template_version,
+  }));
+  const [draftSavedAt, setDraftSavedAt] = useState<Date | null>(null);
+  const saveDraft = () => {
+    if (!draftKey) return;
+    // Form còn trống thì không giữ nháp (tránh nút "có bản nháp" cho một nháp rỗng).
+    const blank = JSON.stringify({ ...draft, expected_template_version: 0 }) === JSON.stringify({ ...emptyDraft(options), expected_template_version: 0 });
+    writeDraft(draftKey, blank ? null : draft);
+    setDraftSavedAt(blank ? null : new Date());
+  };
+  // Tự lưu nháp sau mỗi lần sửa (chờ ngừng gõ ~0,6s) để chuyển sang xem mục khác không mất công; lần dựng đầu không ghi đè.
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) { firstRender.current = false; return; }
+    const timer = window.setTimeout(saveDraft, 600);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft]);
+  const discardDraft = () => {
+    if (draftKey) writeDraft(draftKey, null);
+    restored.current = null;
+    setDraftSavedAt(null);
+    setDraft(emptyDraft(options));
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const set = <K extends keyof CreateAgentCommand>(key: K, value: CreateAgentCommand[K]) =>
@@ -44,13 +98,17 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel }: {
     e.preventDefault(); if (busy) return;
     setBusy(true); setError(null);
     try {
-      onCreated(await createAgent({ ...draft, reports_to: draft.reports_to || null }, { devUser }));
+      const receipt = await createAgent({ ...draft, reports_to: draft.reports_to || null }, { devUser });
+      if (draftKey) writeDraft(draftKey, null);
+      onCreated(receipt);
     } catch (cause) { setError(asError(cause)); }
     finally { setBusy(false); }
   }
 
   return <form onSubmit={submit} className="space-y-4" aria-label={t('agents.createTitle')}>
     <h2 className="text-xl font-semibold leading-tight">{t('agents.createTitle')}</h2>
+    {restored.current && !draftSavedAt && <p className="rounded-lg border border-[var(--border)] bg-[var(--secondary)] p-3 text-xs">
+      {t('agents.draftRestored')}</p>}
     {error && <ApiErrorBanner error={error} />}
     <fieldset disabled={busy} className="space-y-8">
       <section className={sectionClass} aria-label={t('agents.sectionProfile')}>
@@ -69,6 +127,12 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel }: {
               onChange={v => set('supervisor_role', v)}
               options={options.supervisor_roles.map(role => ({ value: role, label: role }))} />
           </div>
+        </div>
+        <div className={fieldClass} role="group" aria-label={t('mascot.title')}>
+          <span className="block">{t('mascot.title')}</span>
+          <MascotColorPicker value={draft.mascot_color ?? null} onChange={color => set('mascot_color', color)}
+            autoColor={agentMascotColor(draft.member_id || 'new-agent')} taken={takenColors} />
+          <span className="block font-normal text-[var(--muted-foreground)]">{t('mascot.hint')}</span>
         </div>
         <label className={fieldClass}>{t('agents.responsibilities')}<textarea className={inputClass} rows={2}
           maxLength={4000} placeholder={t('agents.responsibilitiesPlaceholder')} value={draft.responsibilities ?? ''} onChange={e => set('responsibilities', e.target.value)} /></label>
@@ -111,7 +175,12 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel }: {
       </section>
     </fieldset>
     <StickyActionBar>
-      <button className="btn ghost ml-auto" type="button" disabled={busy} onClick={onCancel}>{t('agents.cancel')}</button>
+      {draftKey && <span aria-live="polite" className="mr-auto text-xs text-[var(--muted-foreground)]">
+        {draftSavedAt ? t('agents.draftSavedAt', { time: draftSavedAt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) })
+          : t('agents.draftAuto')}</span>}
+      {draftKey && <button className="btn ghost" type="button" disabled={busy} onClick={saveDraft}>{t('agents.draftSave')}</button>}
+      {draftKey && <button className="btn ghost" type="button" disabled={busy} onClick={discardDraft}>{t('agents.draftDiscard')}</button>}
+      <button className={`btn ghost ${draftKey ? '' : 'ml-auto'}`} type="button" disabled={busy} onClick={onCancel}>{t('agents.cancel')}</button>
       <button className="btn primary" type="submit" disabled={busy || !draft.supervisor_role}>
         {busy ? t('agents.creating') : t('agents.submitCreate')}</button>
     </StickyActionBar>

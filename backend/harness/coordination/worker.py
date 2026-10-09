@@ -154,6 +154,7 @@ class Worker:
         max_attempts: int = DEFAULT_MAX_ATTEMPTS,
         retry_backoff_seconds: tuple[float, ...] = DEFAULT_RETRY_BACKOFF_SECONDS,
         compaction: Any = None,
+        on_request_finished: Callable[[str], Any] | None = None,
     ) -> None:
         if lease_seconds <= 0 or max_attempts < 1:
             raise ValueError("lease_seconds phải dương và max_attempts >= 1")
@@ -174,6 +175,8 @@ class Worker:
         self._heartbeat_seconds = lease_seconds / 3
         # Spec 055 §7: tóm tắt hội thoại (`HistoryCompactor`); None = history theo trần cũ (Spec 050 §8).
         self._compaction = compaction
+        # Spec 031 §2 (Q12): dọn tài nguyên của cây run khi request xong (backend docker: container + run files area).
+        self._on_request_finished = on_request_finished
 
     # --- Vòng lặp chính ---
 
@@ -1116,7 +1119,13 @@ class Worker:
             return None
 
     def _after_turn(self, request_id: str) -> None:
-        """Lượt đã xong: xếp tóm tắt nền khi lượt kế tiếp vượt ngưỡng mềm. Lỗi chỉ log (lượt đã xong)."""
+        """Lượt đã xong: dọn tài nguyên của cây run (Spec 031 §2, Q12) và xếp tóm tắt nền khi lượt kế tiếp vượt ngưỡng
+        mềm. Lỗi chỉ log (lượt đã xong; job dọn định kỳ thử lại)."""
+        if self._on_request_finished is not None:
+            try:
+                self._on_request_finished(request_id)
+            except Exception:  # noqa: BLE001
+                logger.exception("request %s: không dọn được sandbox của cây run", request_id)
         if self._compaction is None:
             return
         try:

@@ -2,7 +2,7 @@ export type NavPage = 'workspace' | 'conversation' | 'tasks' | 'agents' | 'membe
 
 /**
  * Danh tính tạm của môi trường local: giá trị dùng làm header `X-Dev-User`.
- * Là principal thật của people file local (`configs/environments/local/people.yaml`), không phải persona UI.
+ * Là principal thật của people file (`configs/environments/local/people-green-sm.yaml`; test: `backend/tests/fixtures/people/people.yaml`), không phải persona UI.
  */
 export type PersonaId = string;
 

@@ -46,8 +46,9 @@ services:
 
   seed:
     <<: *backend
-    # Seed hai Template mẫu với người demo local; org đã có Template thì bỏ qua (DB là nguồn sự thật).
-    command: ["sh", "-c", "python -m template.cli seed /app/templates/_sample --org org-sample --people /app/configs/environments/local/people.yaml --skip-existing && python -m template.cli seed /app/templates/_sample_b --org org-sample-b --people /app/configs/environments/local/people.yaml --skip-existing"]
+    # Seed hai Template fixture test (backend/tests/fixtures, có trong image qua COPY backend/) với người tổng hợp của
+    # fixture; org đã có Template thì bỏ qua (DB là nguồn sự thật).
+    command: ["sh", "-c", "python -m template.cli seed /app/backend/tests/fixtures/templates/_sample --org org-sample --people /app/backend/tests/fixtures/people/people.yaml --skip-existing && python -m template.cli seed /app/backend/tests/fixtures/templates/_sample_b --org org-sample-b --people /app/backend/tests/fixtures/people/people.yaml --skip-existing"]
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -443,19 +443,87 @@ describe('TemplateEditorView — thêm và tắt agent', () => {
     const { stub } = server();
     render(<TemplateEditorView devUser={ADMIN} />);
     await goto('Agent policy-reader');
-    fireEvent.click(await screen.findByRole('button', { name: 'Tắt agent' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận tắt' }));
+    // Nút tắt nằm ở "Vùng nguy hiểm" cuối trang; bấm thì hiện hộp thoại bắt gõ đúng tên agent mới cho xác nhận.
+    const zone = await screen.findByRole('region', { name: 'Vùng nguy hiểm' });
+    fireEvent.click(within(zone).getByRole('button', { name: 'Tắt agent' }));
+    const dialog = await screen.findByRole('dialog');
+    const confirm = within(dialog).getByRole('button', { name: 'Tôi hiểu, tắt agent này' });
+    expect(confirm).toBeDisabled();
+    const name = within(dialog).getByText(/Agent policy-reader|policy-reader/, { selector: 'strong' }).textContent!;
+    const input = within(dialog).getByLabelText('Tên agent để xác nhận');
+    // Không cho dán/chép tên vào ô xác nhận: phải tự gõ.
+    expect(fireEvent.paste(input, { clipboardData: { getData: () => name } })).toBe(false);
+    expect(fireEvent.copy(within(dialog).getByText(name, { selector: 'strong' }))).toBe(false);
+    expect(input).toHaveValue('');
+    fireEvent.change(input, { target: { value: name.slice(0, -1) } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(input, { target: { value: name } });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
     await waitFor(() => expect(stub.calls.some((call) => call.url.endsWith('/api/v1/agents/policy-reader/status'))).toBe(true));
     const call = stub.calls.find((c) => c.url.endsWith('/status'))!;
     expect(call.method).toBe('POST');
     expect(call.body).toEqual({ expected_template_version: 2, disabled: true });
   });
 
+  it('xóa agent là nút mẫu: bắt gõ đúng tên, rồi báo tính năng đang bị tắt và không gọi API nào', async () => {
+    const { stub } = server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    await goto('Agent policy-reader');
+    const zone = await screen.findByRole('region', { name: 'Vùng nguy hiểm' });
+    const before = stub.calls.length;
+    fireEvent.click(within(zone).getByRole('button', { name: 'Xóa agent' }));
+    const dialog = await screen.findByRole('dialog');
+    const confirm = within(dialog).getByRole('button', { name: 'Tôi hiểu, xóa agent này' });
+    expect(confirm).toBeDisabled();
+    const name = within(dialog).getByText(/policy-reader/, { selector: 'strong' }).textContent!;
+    fireEvent.change(within(dialog).getByLabelText('Tên agent để xác nhận'), { target: { value: name } });
+    fireEvent.click(confirm);
+    expect(await screen.findByText('Tính năng xóa agent hiện đang bị hệ thống tắt.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Đã hiểu' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(stub.calls.length).toBe(before);
+  });
+
   it('thêm agent: mở form tạo từ tùy chọn của server; khi có thay đổi chưa lưu thì nút bị khóa', async () => {
     server();
     render(<TemplateEditorView devUser={ADMIN} />);
     fireEvent.click(await screen.findByRole('button', { name: /Thêm agent/ }));
-    expect(await screen.findByRole('dialog', { name: 'Thêm agent' })).toBeInTheDocument();
+    // Form mở ngay trong khung soạn (không phải hộp thoại) nên menu bên trái vẫn dùng được.
+    expect(await screen.findByRole('region', { name: 'Thêm agent' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('thêm agent: tự lưu nháp, chuyển sang mục khác rồi quay lại vẫn còn và nút báo có bản nháp', async () => {
+    window.localStorage.clear();
+    server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Thêm agent/ }));
+    const form = await screen.findByRole('region', { name: 'Thêm agent' });
+    fireEvent.change(within(form).getByLabelText('ID agent'), { target: { value: 'kho-moi' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Lưu nháp' }));
+    expect(within(form).getByText(/Đã lưu nháp lúc/)).toBeInTheDocument();
+    await goto('Agent policy-reader');
+    expect(screen.queryByRole('region', { name: 'Thêm agent' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Thêm agent · bản nháp/ }));
+    const again = await screen.findByRole('region', { name: 'Thêm agent' });
+    expect(within(again).getByLabelText('ID agent')).toHaveValue('kho-moi');
+    fireEvent.click(within(again).getByRole('button', { name: 'Bỏ nháp' }));
+    expect(within(again).getByLabelText('ID agent')).toHaveValue('');
+    window.localStorage.clear();
+  });
+
+  it('agent đã tạo mặc định bị khóa; "Chỉnh sửa agent" mở khóa, chưa lưu thì không khóa lại được', async () => {
+    server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    await goto('Agent policy-reader');
+    const field = await within(editor('Agent policy-reader')).findByLabelText('Hướng dẫn (instructions)');
+    expect(field).toBeDisabled();
+    expect(screen.getByText('Đang khóa')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Chỉnh sửa agent' }));
+    expect(within(editor('Agent policy-reader')).getByLabelText('Hướng dẫn (instructions)')).toBeEnabled();
+    fireEvent.change(within(editor('Agent policy-reader')).getByLabelText('Hướng dẫn (instructions)'), { target: { value: 'Sửa hướng dẫn' } });
+    expect(screen.getByRole('button', { name: 'Khóa lại' })).toBeDisabled();
   });
 
   it('có thay đổi chưa lưu thì không thêm/tắt agent được', async () => {
@@ -464,6 +532,6 @@ describe('TemplateEditorView — thêm và tắt agent', () => {
     await goto('Agent policy-reader');
     fireEvent.change(await within(editor('Agent policy-reader')).findByLabelText('Hướng dẫn (instructions)'), { target: { value: 'Sửa hướng dẫn' } });
     expect(screen.getByRole('button', { name: /Thêm agent/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Tắt agent' })).toBeDisabled();
+    expect(within(screen.getByRole('region', { name: 'Vùng nguy hiểm' })).getByRole('button', { name: 'Tắt agent' })).toBeDisabled();
   });
 });

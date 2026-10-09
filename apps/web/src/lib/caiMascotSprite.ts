@@ -1,4 +1,5 @@
-export type CaiMascotColor = 'red' | 'blue' | 'yellow' | 'green' | 'purple';
+export type CaiMascotColor = 'red' | 'blue' | 'yellow' | 'green' | 'purple'
+  | 'orange' | 'pink' | 'teal' | 'sky' | 'lime' | 'indigo' | 'brown';
 export type CaiMascotAnim = 'idle' | 'walk' | 'jump' | 'wave';
 
 interface CaiMascotColorSet {
@@ -48,7 +49,17 @@ export const MASCOT_COLORS: Record<CaiMascotColor, CaiMascotColorSet> = {
   yellow: { label: 'Vàng', B: '#f5c431', D: '#d9a51a', H: '#fbe07e', E: '#5a3f06', L: '#e0ab1c', A: '#f8d86a' },
   green: { label: 'Xanh lá', B: '#3fbf6a', D: '#2a9a50', H: '#84dca0', E: '#0f3d1e', L: '#2fa859', A: '#7bd598' },
   purple: { label: 'Tím', B: '#9a5ce6', D: '#7a3fc8', H: '#c29af2', E: '#2a1050', L: '#8447d6', A: '#b98bef' },
+  orange: { label: 'Cam', B: '#f58a2e', D: '#d96f16', H: '#fab57a', E: '#5a2a05', L: '#de7418', A: '#f7a561' },
+  pink: { label: 'Hồng', B: '#ec5fa5', D: '#cc4688', H: '#f496c6', E: '#561233', L: '#d44a8f', A: '#f283bb' },
+  teal: { label: 'Xanh ngọc', B: '#1fb5a8', D: '#139488', H: '#6fd6cd', E: '#06332f', L: '#17a094', A: '#5fd0c6' },
+  sky: { label: 'Xanh da trời', B: '#36b3f0', D: '#1d93cf', H: '#82d3f7', E: '#0c3350', L: '#2799d6', A: '#75c9f4' },
+  lime: { label: 'Xanh chanh', B: '#9bd13a', D: '#7fb022', H: '#c4e57e', E: '#2f4208', L: '#86b82a', A: '#b7de6c' },
+  indigo: { label: 'Chàm', B: '#5a5fe0', D: '#4146bd', H: '#9a9df0', E: '#151850', L: '#484cc8', A: '#8d90ec' },
+  brown: { label: 'Nâu', B: '#a9744f', D: '#8b5b3a', H: '#cfa583', E: '#35200f', L: '#94623f', A: '#c29470' },
 };
+
+/** Thứ tự màu trong bộ chọn (khớp `MascotColor` của backend). */
+export const MASCOT_COLOR_ORDER = Object.keys(MASCOT_COLORS) as CaiMascotColor[];
 
 export const MASCOT_ANIMS: Record<CaiMascotAnim, CaiMascotAnimDef> = {
   idle: {

@@ -27,7 +27,8 @@ import {
 import { useApiResource } from '../../api/useApiResource';
 import { useDirectory } from '../../api/useDirectory';
 import { useAgentStats } from './agentStats';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { LoadingRegion, SkeletonTable } from '../common/Loading';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { Modal } from '../common/Modal';
 import { TabPanel } from '../common/TabPanel';
@@ -151,10 +152,11 @@ function LoadMore({ hasMore, loadingMore, onLoadMore }: { hasMore: boolean; load
   );
 }
 
-function ListState({ loading, error, onRetry }: { loading: boolean; error: ApiError | null; onRetry: () => void }) {
+/** `columns`: số cột của bảng thật, để skeleton giữ đúng khung bảng trong lúc tải. */
+function ListState({ loading, error, onRetry, columns }: { loading: boolean; error: ApiError | null; onRetry: () => void; columns: number }) {
   const { t } = useTranslation();
   if (error) return <ApiErrorBanner error={error} onRetry={onRetry} />;
-  if (loading) return <ApiLoading label={t('admin.loading')} />;
+  if (loading) return <LoadingRegion loading label={t('admin.loading')} skeleton={<SkeletonTable columns={columns} />} />;
   return null;
 }
 
@@ -170,7 +172,7 @@ export function OverviewTab({ devUser }: AdminViewProps) {
   const { t } = useTranslation();
   const overview = useApiResource((signal) => getAdminOverview({ devUser, signal }), [devUser], undefined, `admin:overview:${devUser}`);
   if (overview.error) return <ApiErrorBanner error={overview.error} onRetry={overview.reload} />;
-  if (overview.loading || !overview.data) return <ApiLoading label={t('admin.loading')} />;
+  if (overview.loading || !overview.data) return <LoadingRegion loading label={t('admin.loading')} />;
   const data = overview.data;
   // Class đầy đủ (không ghép chuỗi) để Tailwind quét được.
   const blue = 'text-[var(--blue)]';
@@ -339,7 +341,7 @@ function RunsTab({ devUser }: AdminViewProps) {
         <p className="border-b border-[var(--border)] px-4 py-2 text-xs text-[var(--muted-foreground)]">
           {t('admin.runs.traceHint')}{overview.data && !overview.data.trace_links_enabled ? ` ${t('admin.runs.traceNotConfigured')}` : ''}
         </p>
-        <ListState loading={runs.loading} error={runs.error} onRetry={runs.reload} />
+        <ListState loading={runs.loading} error={runs.error} onRetry={runs.reload} columns={7} />
         {!runs.loading && !runs.error && (
           <Table bare label={t('admin.runs.title')} empty={runs.items.length === 0} headers={[
             t('admin.runs.columns.run'), t('admin.runs.columns.status'), t('admin.runs.columns.agent'),
@@ -379,7 +381,7 @@ function RunsTab({ devUser }: AdminViewProps) {
           <h2 className="mr-auto self-center text-sm font-semibold">{t('admin.queue.title')}</h2>
           <Dropdown options={requestOptions} value={requestStatus} onChange={setRequestStatus} showCheckmark aria-label={t('admin.queue.statusFilter')} />
         </header>
-        <ListState loading={requests.loading} error={requests.error} onRetry={requests.reload} />
+        <ListState loading={requests.loading} error={requests.error} onRetry={requests.reload} columns={9} />
         {!requests.loading && !requests.error && (
           <Table bare label={t('admin.queue.title')} empty={requests.items.length === 0} headers={[
             t('admin.queue.columns.request'), t('admin.queue.columns.status'), t('admin.queue.columns.agent'),
@@ -535,7 +537,7 @@ function ApprovalsTab({ devUser }: AdminViewProps) {
         <Dropdown options={kindOptions} value={kind} onChange={setKind} showCheckmark aria-label={t('admin.approvals.kindFilter')} />
         <Dropdown options={stateOptions} value={state} onChange={setState} showCheckmark aria-label={t('admin.approvals.stateFilter')} />
       </div>
-      <ListState loading={approvals.loading} error={approvals.error} onRetry={approvals.reload} />
+      <ListState loading={approvals.loading} error={approvals.error} onRetry={approvals.reload} columns={8} />
       {!approvals.loading && !approvals.error && (
         <Table label={t('admin.tabs.approvals')} empty={approvals.items.length === 0} headers={[
           t('admin.approvals.columns.proposal'), t('admin.approvals.columns.kind'), t('admin.approvals.columns.action'),
@@ -577,7 +579,7 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
   const { t } = useTranslation();
   const connectors = useApiResource((signal) => getAdminConnectors({ devUser, signal }), [devUser], undefined, `admin:connectors:${devUser}`);
   if (connectors.error) return <ApiErrorBanner error={connectors.error} onRetry={connectors.reload} />;
-  if (connectors.loading || !connectors.data) return <ApiLoading label={t('admin.loading')} />;
+  if (connectors.loading || !connectors.data) return <LoadingRegion loading label={t('admin.loading')} />;
   const { servers, tools, recent_calls: calls } = connectors.data;
   const c = (key: string) => t(`admin.connectors.columns.${key}`);
   return (
@@ -685,7 +687,7 @@ function AuditTab({ devUser }: AdminViewProps) {
         <RangeFilter value={range} onChange={setRange} />
         <button type="submit" className="btn">{t('admin.audit.search')}</button>
       </form>
-      <ListState loading={audit.loading} error={audit.error} onRetry={audit.reload} />
+      <ListState loading={audit.loading} error={audit.error} onRetry={audit.reload} columns={7} />
       {!audit.loading && !audit.error && (
         <Table label={t('admin.tabs.audit')} empty={audit.items.length === 0} headers={[
           t('admin.audit.columns.time'), t('admin.audit.columns.event'), t('admin.audit.columns.actor'), t('admin.audit.columns.agent'),
@@ -716,7 +718,7 @@ function TemplateDiff({ devUser, fromVersion, toVersion }: AdminViewProps & { fr
   const { t } = useTranslation();
   const diff = useApiResource((signal) => getAdminTemplateDiff(fromVersion, toVersion, { devUser, signal }), [devUser, fromVersion, toVersion], undefined, `admin:template-diff:${devUser}:${fromVersion}:${toVersion}`);
   if (diff.error) return <ApiErrorBanner error={diff.error} onRetry={diff.reload} />;
-  if (diff.loading || !diff.data) return <ApiLoading label={t('admin.loading')} />;
+  if (diff.loading || !diff.data) return <LoadingRegion loading label={t('admin.loading')} />;
   if (diff.data.files.length === 0) return <p className="text-xs text-[var(--muted-foreground)]">{t('admin.template.noChanges')}</p>;
   return (
     <ul className="space-y-2" aria-label={t('admin.template.diff')}>
@@ -758,7 +760,7 @@ function TemplateTab({ devUser }: AdminViewProps) {
     <div className="space-y-5">
       <section className="space-y-2" aria-label={t('admin.template.versions')}>
         <h2 className="text-sm font-semibold">{t('admin.template.versions')}</h2>
-        <ListState loading={versions.loading} error={versions.error} onRetry={versions.reload} />
+        <ListState loading={versions.loading} error={versions.error} onRetry={versions.reload} columns={4} />
         {!versions.loading && !versions.error && (
           <Table label={t('admin.template.versions')} empty={versions.items.length === 0} headers={[c('version'), c('digest'), c('createdBy'), c('createdAt')]}>
             {versions.items.map((item) => (
@@ -1021,7 +1023,7 @@ function RolesTab({ devUser }: AdminViewProps) {
   const [savedVersion, setSavedVersion] = useState<number | null>(null);
   const [proposed, setProposed] = useState(false);
   if (roles.error) return <ApiErrorBanner error={roles.error} onRetry={roles.reload} />;
-  if (roles.loading || !roles.data) return <ApiLoading label={t('admin.loading')} />;
+  if (roles.loading || !roles.data) return <LoadingRegion loading label={t('admin.loading')} />;
   const view = roles.data;
   const roleList = view.roles ?? [];
   const roleOptions: DropdownOption<string>[] = roleList.map((role) => ({

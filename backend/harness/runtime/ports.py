@@ -6,6 +6,7 @@ from typing import Protocol
 
 from harness.runtime.budget import TreeLimits, TreeUsage
 from harness.runtime.types import (
+    ConversationFilesQuery,
     EffectReceipt,
     EffectRequest,
     FileQuery,
@@ -132,6 +133,29 @@ class TemplateChangePort(Protocol):
     đổi không hợp lệ, requester tự sửa được) → `status=error` kèm thông điệp cho model báo lại requester."""
 
     def propose(self, query: TemplateChangeQuery, *, run_id: str, scope_ref: str, call_id: str) -> ToolCallResult: ...
+
+
+class SandboxExecPort(Protocol):
+    """Built-in `code_sandbox` backend docker (Spec 031 §2): chạy code Python trong container không mạng của cây run.
+
+    Platform là bên chạy: file của run được phép thấy được materialize vào `/work`, code chạy với trần
+    CPU/RAM/thời gian, file sinh ra thành file của run, mỗi lần chạy là một nguồn `sandbox:<call_id>` có audit trước
+    khi trả kết quả. Lỗi chạy code → `status=error` (model sửa); mất quyền đọc nguồn của file → `status=denied`.
+    """
+
+    def run(self, code: str, *, run_id: str, agent_id: str, scope_ref: str, call_id: str) -> ToolCallResult: ...
+
+
+class ConversationFilesPort(Protocol):
+    """Built-in `conversation_files` (Spec 031 §1): file của hội thoại và file của yêu cầu.
+
+    `list`/`read` file của yêu cầu (mỗi file còn `source.read` trên nguồn tạo ra — requester ∩ agent ∩ task, có audit)
+    và file của hội thoại (membership hội thoại + câu trả lời tạo ra file đã chia sẻ, Q20); `write`/`keep` lưu file mới
+    vào hội thoại kèm `sources` — nguồn trong state của run (evidence của run và cây con, nguồn history), ghi làm gốc. Lỗi → `status=error`; agent không còn quyền dùng tool → `status=denied`.
+    """
+
+    def run(self, query: "ConversationFilesQuery", *, run_id: str, agent_id: str, scope_ref: str, call_id: str,
+            sources: Sequence[str] = ()) -> ToolCallResult: ...
 
 
 class TreeBudgetPort(Protocol):

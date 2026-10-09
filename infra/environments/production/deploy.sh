@@ -105,9 +105,11 @@ echo "  Chạy database migration..."
 docker compose -f "$COMPOSE_FILE" --env-file .env exec api \
   sh -c "cd /app/backend && .venv/bin/alembic upgrade head"
 
-echo "  Seed hai Template mẫu (bỏ qua org đã có Template)..."
+# Template mẫu `_sample*` đã chuyển thành fixture test (backend/tests/fixtures/templates); templates/ chỉ còn green_sm_fleet.
+# Seed cần MCP server fleet-db/google mà Template bind truy cập được từ container api; lỗi chỉ cảnh báo.
+echo "  Seed Template green_sm_fleet (bỏ qua org đã có Template)..."
 docker compose -f "$COMPOSE_FILE" --env-file .env exec api \
-  sh -c "cd /app/backend && .venv/bin/python -m template.cli seed /app/templates/_sample --org org-sample --people /app/configs/environments/local/people.yaml --skip-existing && .venv/bin/python -m template.cli seed /app/templates/_sample_b --org org-sample-b --people /app/configs/environments/local/people.yaml --skip-existing" \
+  sh -c "cd /app/backend && .venv/bin/python -m template.cli seed /app/templates/green_sm_fleet --org org-green-sm --people /app/configs/environments/local/people-green-sm.yaml --skip-existing" \
   || echo "  ⚠️  seed Template lỗi — kiểm tra log trước khi dùng"
 
 echo "  ✓ Docker services đang chạy"

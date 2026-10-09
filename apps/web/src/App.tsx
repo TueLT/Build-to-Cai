@@ -1,6 +1,6 @@
 import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { setThemePreference, useResolvedTheme } from './lib/theme';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { NavPage, Persona, PersonaId } from './types/cai-workspace';
@@ -66,7 +66,8 @@ const SIDEBAR_MIN_WIDTH = 264;
 const SIDEBAR_COLLAPSED_KEY = 'cai.sidebar.collapsed';
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'admin', 'template', 'settings', 'telegram'];
+// Trang Thành viên có hồ sơ ngay trong trang (Danh bạ: danh sách + hồ sơ), không cần Inspector.
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'members', 'admin', 'template', 'settings', 'telegram'];
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
 // Spec 055: agent hỏi thành viên phòng (`room.question`), người được @ trong phòng (`room.mention`).
@@ -272,11 +273,7 @@ function WorkspaceApp({
       return !value;
     });
   };
-  // Đọc từ DOM thay vì hằng số: WorkspaceApp remount theo `key` nên state sẽ lệch khỏi
-  // data-theme mà toggleTheme đã ghi (đổi danh tính, đăng xuất rồi đăng nhập lại).
-  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
-    document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
-  );
+  const theme = useResolvedTheme();
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
   // Inspector cần mount trước rồi mới thêm class "open" ở khung hình sau (để CSS transition
@@ -380,11 +377,11 @@ function WorkspaceApp({
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
   const currentRoom = conversation ? rooms.find((item) => item.conversation_id === conversation.conversation_id) : undefined;
-  // Tiêu đề thanh trên cùng ở trang hội thoại: tên phòng, hoặc tiêu đề hội thoại (Spec 020) / tên agent của chat riêng;
-  // chưa có gì thì về nhãn chung của trang.
+  // Tiêu đề thanh trên cùng ở trang hội thoại: tên phòng, hoặc tên agent của chat riêng (tiêu đề hội thoại, Spec 020, chỉ là
+  // đoạn đầu của nội dung chat nên nằm ở danh sách bên cạnh, không lên thanh trên); chưa có gì thì về nhãn chung của trang.
   const conversationAgentName = directory.agents.find((agent) =>
     agent.agent_id === (conversation?.target_agent_id ?? targetAgentId))?.name;
-  const conversationTitle = currentRoom ? `# ${currentRoom.name}` : (conversation?.title || conversationAgentName || undefined);
+  const conversationTitle = currentRoom ? `# ${currentRoom.name}` : (conversationAgentName || conversation?.title || undefined);
 
   // Đổi trang thì tự đóng Inspector và drawer sidebar mobile.
   const changePage = useCallback((page: NavPage) => {
@@ -543,33 +540,7 @@ function WorkspaceApp({
     [goToConversation, openTaskById, handleMarkNotificationRead, navigate, changePage]
   );
 
-  // Đổi theme cùng một khung hình: `.theme-switching` tắt transition để các phần tử có
-  // `transition: background/color` không đổi màu chậm hơn phần còn lại (gây cảm giác giật).
-  // Trình duyệt có View Transitions thì crossfade cả trang giữa ảnh cũ và mới.
-  const toggleTheme = () => {
-    const nextTheme = theme === 'light' ? 'dark' : 'light';
-    const root = document.documentElement;
-    const apply = () => {
-      root.classList.add('theme-switching');
-      flushSync(() => setTheme(nextTheme));
-      if (nextTheme === 'dark') {
-        root.setAttribute('data-theme', 'dark');
-        root.classList.add('dark');
-      } else {
-        root.removeAttribute('data-theme');
-        root.classList.remove('dark');
-      }
-      // Ép tính lại style khi transition còn tắt, rồi mới bật lại.
-      void window.getComputedStyle(root).backgroundColor;
-      window.setTimeout(() => root.classList.remove('theme-switching'), 0);
-    };
-    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (typeof document.startViewTransition === 'function' && !reduceMotion) {
-      document.startViewTransition(apply);
-    } else {
-      apply();
-    }
-  };
+  const toggleTheme = () => setThemePreference(theme === 'light' ? 'dark' : 'light');
 
   const handleSelectMember = useCallback((memberId: string) => {
     setSelectedMemberId(memberId);
@@ -852,7 +823,10 @@ function WorkspaceApp({
               <Route
                 path="/members"
                 element={
-                  <MembersView devUser={devUser} selectedMemberId={selectedMemberId} onSelectMember={handleSelectMember} />
+                  <MembersView devUser={devUser} selectedMemberId={selectedMemberId} onSelectMember={handleSelectMember}
+                    onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
+                    onConfigureAgent={(agentId) => { setAgentToConfigure(agentId); changePage('agents'); }}
+                    tasks={tasks} onOpenTask={(task) => { changePage('tasks'); handleSelectTask(task); }} />
                 }
               />
 

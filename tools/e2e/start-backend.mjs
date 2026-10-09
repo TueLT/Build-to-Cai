@@ -1,14 +1,14 @@
 // Backend cho E2E (Spec 011 §5), do `webServer` của playwright.config.ts gọi khi chạy `npm run test:e2e`.
 //
 // 0. Chạy fixture MCP server tất định (tools/mcp_fixture, Spec 012 §6) trên loopback, cổng
-//    CAI_E2E_MCP_PORT (mặc định 8765): `_sample_b` bind tool MCP nên seed và run cần server này. Chạy MCP
+//    CAI_E2E_MCP_PORT (mặc định 8765): Template fixture `_sample_b` bind tool MCP nên seed và run cần server này. Chạy MCP
 //    server Google ở chế độ fake (tools/mcp_google, Spec 016, dữ liệu tổng hợp, không gọi Google) ở cổng
 //    CAI_E2E_GOOGLE_PORT (mặc định 8766). Danh mục connector của E2E ghi ra .local/e2e/mcp-directory.yaml.
 //    Server Google bắt buộc bearer token chia sẻ (Spec 018): mỗi lần chạy sinh một token ngẫu nhiên đặt vào
 //    CAI_GOOGLE_MCP_SHARED_TOKEN của server và API/worker; luồng OAuth giả đưa trình duyệt về trang Kết nối
 //    của web E2E (CAI_GOOGLE_MCP_RETURN_URL theo CAI_E2E_WEB_PORT).
-// 1. Dựng DB riêng (mặc định `cai_e2e` trên Postgres compose local): migrate head + seed `_sample`,
-//    `_sample_b` (tools/e2e/prepare_db.py).
+// 1. Dựng DB riêng (mặc định `cai_e2e` trên Postgres compose local): migrate head + seed Template fixture test
+//    `_sample`, `_sample_b`, `_sample_debate` từ backend/tests/fixtures (tools/e2e/prepare_db.py).
 // 2. Chạy API (uvicorn, cổng CAI_E2E_API_PORT, mặc định 8000) và worker với CAI_ENV=test, nhận diện tạm X-Dev-User và model
 //    scripted (tests/e2e/model-scripts) — không gọi OpenAI; OPENAI_API_KEY bị xóa khỏi môi trường con.
 // 3. Một tiến trình con dừng thì dừng cả hai; Playwright kết thúc cây tiến trình này sau khi test xong.
@@ -51,7 +51,8 @@ const env = {
   CAI_DATABASE_URL: process.env.CAI_E2E_DATABASE_URL ?? DEFAULT_DATABASE_URL,
   CAI_MODEL_PROVIDER: 'scripted',
   CAI_MODEL_SCRIPT: resolve(repoRoot, 'tests', 'e2e', 'model-scripts'),
-  CAI_PEOPLE_FILE: resolve(repoRoot, 'configs', 'environments', 'local', 'people.yaml'),
+  // People file của Template fixture test (người mẫu E2E đăng nhập; web E2E bật VITE_CAI_TEST_PERSONAS).
+  CAI_PEOPLE_FILE: resolve(repoRoot, 'backend', 'tests', 'fixtures', 'people', 'people.yaml'),
   CAI_ORG_ID: '',
   // Worker poll ngắn để test không chờ lâu; lease vẫn phải lớn hơn nhịp poll.
   CAI_WORKER_POLL_SECONDS: process.env.CAI_E2E_WORKER_POLL_SECONDS ?? '0.2',

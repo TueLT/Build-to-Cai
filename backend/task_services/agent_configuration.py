@@ -44,7 +44,7 @@ from template.errors import TemplateError
 from template.loader import check_template
 from integrations.tool_scopes import scoped_connectors
 from template.model import AgentMember, Template
-from template.repository import agent_revisions, current_pin, load_template
+from template.repository import agent_mascot_colors, agent_revisions, current_pin, load_template
 from template.runtime import agent_config
 from template.store import TemplateStore, lock_org
 from template.validate import agent_connectors
@@ -153,8 +153,11 @@ class AgentConfigurationServices:
     def list(self, caller, *, cursor=None, limit=None):
         context = self._context(caller)
         agents = self._registry(context.org_id).agents()
+        with self.engine.connect() as conn:
+            colors = agent_mascot_colors(conn, context.org_id)
         rows = [dict(agent_id=a.agent_id, name=a.display_name, description=a.description, role=a.role,
-            applied_revision=a.config_revision, pending_revision=None, disabled=a.disabled)
+            applied_revision=a.config_revision, pending_revision=None, disabled=a.disabled,
+            mascot_color=colors.get(a.agent_id))
             for a in sorted(agents.values(), key=lambda a: a.agent_id)]
         return paginate_authorized(rows, limit=limit, kind=f"agents:{context.org_id}", cursor=cursor,
             key_of=lambda row: {"agent_id": row["agent_id"]})

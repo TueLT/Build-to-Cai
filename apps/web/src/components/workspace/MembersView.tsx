@@ -1,25 +1,31 @@
-import React, { useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ArrowLeft, MessageSquare, Search, Settings, Users } from 'lucide';
 import {
   ApiError,
   deleteMemberGoogleIdentity,
   getCurrentTemplate,
+  getMember,
   listMembers,
   setMemberGoogleIdentity,
   type MemberView,
+  type TaskView,
   type TemplateSummaryView,
 } from '../../api/client';
+import { taskStatusLabel, TASK_STATUS_TONE } from './apiLabels';
 import { useApiResource } from '../../api/useApiResource';
 import { useDirectory } from '../../api/useDirectory';
-import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
-import { Dropdown, type DropdownOption } from '../common/Dropdown';
-import { LoadingRegion, SkeletonTable } from '../common/Loading';
+import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { Disclosure } from '../common/Disclosure';
+import { LoadingRegion, Skeleton, SkeletonList } from '../common/Loading';
 import { Modal } from '../common/Modal';
+import { MorphIcon } from '../common/MorphIcon';
 import { TabPanel } from '../common/TabPanel';
 import { inputClass } from './AgentFormParts';
-import { ChartEditPanel, MemberFormDialog, MemberRemoveDialog, useMemberAdmin } from './MemberAdminParts';
+import { ChartEditPanel, MemberFormDialog, MemberRemoveDialog, useMemberAdmin, type MemberAdmin } from './MemberAdminParts';
 import { HierarchyTree, type HierarchyNode } from './HierarchyTree';
-import { RefName } from './identityDisplay';
+import { useRefDisplay } from './identityDisplay';
+import { RowAvatar } from './MessageRow';
 import { TemplateCatalog } from './TemplateCatalog';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -31,42 +37,6 @@ function GoogleIdentityError({ error }: { error: ApiError }) {
     : error.kind === 'validation' ? 'invalid' : null;
   if (!known) return <ApiErrorBanner error={error} />;
   return <p role="alert" className="mt-2 text-xs text-[var(--red)]">{t(`members.google.errors.${known}`)}</p>;
-}
-
-/** Ô "Tài khoản Google": email + trạng thái; người có `role.manage` thấy nút sửa/gỡ. */
-function GoogleIdentityCell({ member, canManage, onEdit, onUnlink }: {
-  member: MemberView; canManage: boolean; onEdit: () => void; onUnlink: () => void;
-}) {
-  const { t } = useTranslation();
-  if (member.kind !== 'user') return <span className="text-[var(--muted-foreground)]">—</span>;
-  const email = member.google_email ?? null;
-  const action = 'text-xs text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-2 hover:text-[var(--foreground)]';
-  return (
-    <div className="space-y-1" onClick={(event) => event.stopPropagation()}>
-      {email ? (
-        <>
-          <div className="break-all">{email}</div>
-          <span className={`badge ${member.google_linked ? 'green' : 'amber'}`}>
-            {t(member.google_linked ? 'members.google.linked' : 'members.google.neverSignedIn')}
-          </span>
-        </>
-      ) : <span className="text-[var(--muted-foreground)]">—</span>}
-      {canManage && (
-        <div className="flex flex-wrap gap-x-3">
-          <button type="button" className={action} onClick={onEdit}
-            aria-label={t(email ? 'members.google.editLabel' : 'members.google.addLabel', { name: member.display_name })}>
-            {t(email ? 'members.google.edit' : 'members.google.add')}
-          </button>
-          {email && (
-            <button type="button" className={action} onClick={onUnlink}
-              aria-label={t('members.google.unlinkLabel', { name: member.display_name })}>
-              {t('members.google.unlink')}
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
 }
 
 function GoogleIdentityEditDialog({ devUser, member, onClose, onSaved }: {
@@ -157,6 +127,14 @@ interface MembersViewProps {
   devUser: string;
   selectedMemberId: string | null;
   onSelectMember: (memberId: string) => void;
+  /** Hồ sơ agent: mở hội thoại mới với agent. */
+  onStartAgentConversation?: (agentId: string) => void;
+  /** Hồ sơ agent: sang trang Agent với agent này được chọn. */
+  onConfigureAgent?: (agentId: string) => void;
+  /** Task App đã tải (GET /tasks); hồ sơ hiện việc đang giao cho member. */
+  tasks?: TaskView[];
+  /** Mở một task ở trang Công việc. */
+  onOpenTask?: (task: TaskView) => void;
 }
 
 /**
@@ -176,32 +154,380 @@ export function orgChartNodes(members: MemberView[], labels: { user: string; age
   }));
 }
 
-function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersViewProps) {
+/** Khớp ô tìm: tên, mã, vị trí, role; không phân biệt hoa thường và dấu tiếng Việt. */
+const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+function matchesQuery(member: MemberView, query: string): boolean {
+  if (!query) return true;
+  return fold([member.display_name, member.member_id, member.position, ...member.role_ids].join(' ')).includes(query);
+}
+
+/** Vị trí làm dòng phụ; trùng tên hiển thị (thường gặp ở Template mẫu) thì bỏ để không lặp chữ. */
+const subtitleOf = (member: MemberView) => (member.position && member.position !== member.display_name ? member.position : null);
+
+/** Một dòng danh bạ: avatar (người: chữ đầu tên; agent: mascot), tên, vị trí; người vắng có chấm xám. */
+function MemberRow({ member, selected, onSelect }: { member: MemberView; selected: boolean; onSelect: () => void }) {
+  const { t } = useTranslation();
+  const unavailable = member.availability === 'unavailable';
+  return (
+    <li>
+      <button type="button" onClick={onSelect} aria-current={selected ? 'true' : undefined}
+        className={`group flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
+          selected ? 'bg-[var(--blue-soft)]' : 'hover:bg-[var(--muted)]'}`}>
+        <span className={unavailable ? 'opacity-50' : undefined}>
+          <RowAvatar refId={member.member_id} agent={member.kind === 'agent'} size={32} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className={`block truncate text-[13px] font-semibold ${selected ? 'text-[var(--blue)]' : ''}`}>{member.display_name}</span>
+          {subtitleOf(member)
+            ? <span className="block truncate text-xs text-[var(--muted-foreground)]">{subtitleOf(member)}</span>
+            : <span className="mono block truncate text-[11px] text-[var(--muted-foreground)]">{member.member_id}</span>}
+        </span>
+        {unavailable && (
+          <span className="flex-none text-[11px] text-[var(--muted-foreground)]">{t('members.unavailableHint')}</span>
+        )}
+      </button>
+    </li>
+  );
+}
+
+function MemberGroup({ label, members, selectedId, onSelect }: {
+  label: string; members: MemberView[]; selectedId: string | null; onSelect: (id: string) => void;
+}) {
+  const headingId = useId();
+  if (!members.length) return null;
+  return (
+    <section aria-labelledby={headingId} className="space-y-0.5">
+      <h3 id={headingId} className="px-2.5 pb-1 text-xs font-semibold text-[var(--muted-foreground)]">
+        {label} <span className="font-normal tabular-nums">{members.length}</span>
+      </h3>
+      <ul className="space-y-0.5">
+        {members.map((member) => (
+          <MemberRow key={member.member_id} member={member} selected={selectedId === member.member_id}
+            onSelect={() => onSelect(member.member_id)} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Nút tên một member (cấp trên, cấp dưới…): bấm để mở hồ sơ người đó ngay trong trang. */
+function RefLink({ refId, onSelect }: { refId: string; onSelect: (id: string) => void }) {
+  const display = useRefDisplay()(refId);
+  return (
+    <button type="button" onClick={() => onSelect(refId)} title={refId}
+      className="inline-flex max-w-full items-center gap-1.5 rounded-md py-0.5 pr-1.5 text-left transition-colors hover:bg-[var(--muted)]">
+      <RowAvatar refId={refId} agent={display.kind === 'agent'} size={22} />
+      <span className="truncate">{display.label}</span>
+    </button>
+  );
+}
+
+function ProfileSection({ title, children }: { title: string; children: React.ReactNode }) {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId} className="space-y-3 border-t border-[var(--border)] pt-5">
+      <h3 id={headingId} className="text-[13px] font-semibold">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+const PROPERTY_LIST = 'grid grid-cols-[96px_minmax(0,1fr)] sm:grid-cols-[120px_minmax(0,1fr)] items-baseline gap-x-4 gap-y-3 text-[13px] [&_dt]:text-xs [&_dt]:text-[var(--muted-foreground)] [&_dd]:min-w-0';
+
+/** Cấu hình agent (model, tool, corpus…) từ GET /members/{id}; chỉ trả khi người xem có `agent.read`. */
+function AgentConfigSection({ devUser, memberId, onSelect }: { devUser: string; memberId: string; onSelect: (id: string) => void }) {
+  const { t } = useTranslation();
+  const resource = useApiResource(
+    (signal) => getMember(memberId, { devUser, signal }), [memberId, devUser], undefined, `member:${devUser}:${memberId}`
+  );
+  const config = resource.data?.member_id === memberId ? resource.data.agent ?? null : null;
+  const chips = (items: string[]) => items.length
+    ? <span className="flex flex-wrap gap-1">{items.map((item) => <span key={item} className="badge mono">{item}</span>)}</span>
+    : t('common.none');
+  return (
+    <ProfileSection title={t('members.profile.agentConfig')}>
+      {resource.error && <ApiErrorBanner error={resource.error} onRetry={resource.reload} />}
+      <LoadingRegion loading={resource.loading && !resource.data} label={t('inspector.loading')}
+        skeleton={<div className="space-y-2"><Skeleton className="h-3.5 w-1/2" /><Skeleton className="h-3.5 w-2/3" /></div>}>
+        {config ? (
+          <dl className={PROPERTY_LIST}>
+            <dt>{t('inspector.model')}</dt>
+            <dd className="mono text-xs">{config.model_ref}</dd>
+            <dt>{t('inspector.tools')}</dt>
+            <dd>{chips(config.tools)}</dd>
+            <dt>{t('inspector.corpora')}</dt>
+            <dd>{chips(config.corpora)}</dd>
+            <dt>{t('inspector.effects')}</dt>
+            <dd>{chips(config.effects)}</dd>
+            <dt>{t('inspector.delegates')}</dt>
+            <dd className="flex flex-wrap gap-x-2">
+              {config.delegate_ids.length ? config.delegate_ids.map((id) => <RefLink key={id} refId={id} onSelect={onSelect} />) : t('common.none')}
+            </dd>
+          </dl>
+        ) : !resource.error && <p className="text-xs text-[var(--muted-foreground)]">{t('inspector.noConfig')}</p>}
+        {config?.instructions && (
+          <div className="mt-3">
+            <Disclosure label={t('members.profile.instructions')}>
+              <pre className="whitespace-pre-wrap break-words text-xs leading-5">{config.instructions}</pre>
+            </Disclosure>
+          </div>
+        )}
+      </LoadingRegion>
+    </ProfileSection>
+  );
+}
+
+/** Tài khoản Google của người: email + trạng thái; người có `role.manage` thêm/sửa/gỡ. */
+function GoogleIdentitySection({ member, canManage, onEdit, onUnlink }: {
+  member: MemberView; canManage: boolean; onEdit: () => void; onUnlink: () => void;
+}) {
+  const { t } = useTranslation();
+  const email = member.google_email ?? null;
+  return (
+    <ProfileSection title={t('members.profile.signIn')}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="google-identity">
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="text-xs text-[var(--muted-foreground)]">{t('members.columns.google')}</p>
+          {email ? (
+            <p className="flex flex-wrap items-center gap-2 text-[13px]">
+              <span className="break-all">{email}</span>
+              <span className={`badge ${member.google_linked ? 'green' : 'amber'}`}>
+                {t(member.google_linked ? 'members.google.linked' : 'members.google.neverSignedIn')}
+              </span>
+            </p>
+          ) : <p className="text-[13px] text-[var(--muted-foreground)]">{t('members.profile.noGoogle')}</p>}
+        </div>
+        {canManage && (
+          <div className="flex flex-none gap-2">
+            <button type="button" className="btn small" onClick={onEdit}
+              aria-label={t(email ? 'members.google.editLabel' : 'members.google.addLabel', { name: member.display_name })}>
+              {t(email ? 'members.google.edit' : 'members.google.add')}
+            </button>
+            {email && (
+              <button type="button" className="btn small ghost" onClick={onUnlink}
+                aria-label={t('members.google.unlinkLabel', { name: member.display_name })}>
+                {t('members.google.unlink')}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </ProfileSection>
+  );
+}
+
+const TASK_PREVIEW = 5;
+
+/** Việc đang giao cho member (danh sách task App đã tải); bấm một việc mở nó ở trang Công việc. */
+function MemberTasksSection({ tasks, onOpenTask }: { tasks: TaskView[]; onOpenTask?: (task: TaskView) => void }) {
+  const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
+  const shown = tasks.slice(0, TASK_PREVIEW);
+  return (
+    <ProfileSection title={t('members.profile.tasks', { count: tasks.length })}>
+      {shown.length ? (
+        <ul className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
+          {shown.map((task) => (
+            <li key={task.task_id}>
+              <button type="button" disabled={!onOpenTask} onClick={() => onOpenTask?.(task)} title={task.task_id}
+                className="flex w-full items-start justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-[var(--muted)] disabled:cursor-default disabled:hover:bg-transparent">
+                <span className="min-w-0 space-y-0.5">
+                  <span className="block truncate text-[13px]">{task.objective}</span>
+                  <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+                    <span className="truncate">{t('members.profile.requestedBy', { name: refDisplay(task.requester_ref).label })}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="mono flex-none text-[11px]">{task.task_id.slice(-8)}</span>
+                  </span>
+                </span>
+                <span className={`status flex-none ${TASK_STATUS_TONE[task.status]}`}>
+                  <span className="dot" /><span>{taskStatusLabel(task.status)}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="text-[13px] text-[var(--muted-foreground)]">{t('inspector.noTasks')}</p>}
+      {tasks.length > shown.length && (
+        <p className="text-xs text-[var(--muted-foreground)]">{t('members.profile.moreTasks', { count: tasks.length - shown.length })}</p>
+      )}
+    </ProfileSection>
+  );
+}
+
+/** Hồ sơ đầy đủ của một member ngay trong trang (thay cho Inspector ở trang này). */
+function MemberProfile({ devUser, member, members, admin, tasks, onOpenTask, onSelect, onBack, onEdit, onRemove, onEditGoogle,
+  onUnlinkGoogle, onStartAgentConversation, onConfigureAgent }: {
+  devUser: string; member: MemberView; members: Map<string, MemberView>; admin: MemberAdmin;
+  tasks: TaskView[]; onOpenTask?: (task: TaskView) => void;
+  onSelect: (id: string) => void; onBack: () => void; onEdit: () => void; onRemove: () => void;
+  onEditGoogle: () => void; onUnlinkGoogle: () => void;
+  onStartAgentConversation?: (agentId: string) => void; onConfigureAgent?: (agentId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLElement>(null);
+  // Đổi hồ sơ khi đầu hồ sơ nằm ngoài khung nhìn (màn hẹp: hồ sơ thay chỗ danh sách; màn rộng: đã cuộn xuống
+  // hồ sơ trước) thì đưa đầu hồ sơ vào khung nhìn.
+  useEffect(() => {
+    const top = ref.current?.getBoundingClientRect().top;
+    if (top !== undefined && (top < 0 || window.matchMedia?.('(max-width: 1023px)').matches)) {
+      ref.current?.scrollIntoView?.({ block: 'start' });
+    }
+  }, []);
+  const isAgent = member.kind === 'agent';
+  const available = member.availability === 'available';
+  const all = [...members.values()];
+  const directReports = all.filter((item) => item.reports_to === member.member_id);
+  const supervised = isAgent ? [] : all.filter((item) => item.kind === 'agent' && item.supervisor_ref === member.member_id);
+  const refList = (refs: MemberView[]) => refs.length
+    ? <span className="flex flex-wrap gap-x-2 gap-y-1">{refs.map((item) => <RefLink key={item.member_id} refId={item.member_id} onSelect={onSelect} />)}</span>
+    : t('common.none');
+
+  return (
+    <article ref={ref} aria-label={member.display_name} className="min-w-0 max-w-[760px] scroll-mt-6 space-y-5">
+      <button type="button" onClick={onBack}
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] lg:hidden">
+        <MorphIcon icon={ArrowLeft} size={14} />
+        {t('members.profile.back')}
+      </button>
+
+      <header className="flex flex-wrap items-start gap-4">
+        <span className={available ? undefined : 'opacity-50'}>
+          <RowAvatar refId={member.member_id} agent={isAgent} size={52} />
+        </span>
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <h2 className="text-lg font-semibold leading-tight">{member.display_name}</h2>
+          {subtitleOf(member) && <p className="text-[13px] text-[var(--muted-foreground)]">{subtitleOf(member)}</p>}
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className={`badge ${isAgent ? 'purple' : 'blue'}`}>{t(isAgent ? 'common.agent' : 'common.user')}</span>
+            <span className={`status ${available ? 'done' : ''}`}>
+              <span className="dot" />
+              <span>{t(available ? 'common.available' : 'common.unavailable')}</span>
+            </span>
+            <span className="mono truncate text-[11px] text-[var(--muted-foreground)]">{member.member_id}</span>
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {isAgent && onStartAgentConversation && (
+            <button type="button" className="btn" onClick={() => onStartAgentConversation(member.member_id)}>
+              <MorphIcon icon={MessageSquare} size={14} />
+              {t('members.profile.chat')}
+            </button>
+          )}
+          {isAgent && onConfigureAgent && (
+            <button type="button" className="btn ghost" onClick={() => onConfigureAgent(member.member_id)}>
+              <MorphIcon icon={Settings} size={14} />
+              {t('members.profile.configure')}
+            </button>
+          )}
+          {admin.canManage && (
+            <button type="button" className="btn" onClick={onEdit}
+              aria-label={t('members.admin.editLabel', { name: member.display_name })}>
+              {t('members.admin.edit')}
+            </button>
+          )}
+          {admin.canManage && !isAgent && (
+            <button type="button" className="btn ghost text-[var(--red)]" onClick={onRemove}
+              aria-label={t('members.admin.removeLabel', { name: member.display_name })}>
+              {t('members.admin.remove')}
+            </button>
+          )}
+        </div>
+      </header>
+
+      <ProfileSection title={t('members.profile.work')}>
+        <dl className={PROPERTY_LIST}>
+          <dt>{t('inspector.responsibilities')}</dt>
+          <dd className="whitespace-pre-wrap leading-relaxed">{member.responsibilities || t('common.none')}</dd>
+          {/* Agent không giữ role (quyền theo người yêu cầu ∩ agent); chỉ hiện dòng Role khi có. */}
+          {(!isAgent || member.role_ids.length > 0) && (
+            <>
+              <dt>{t('members.columns.roles')}</dt>
+              <dd>
+                {member.role_ids.length
+                  ? <span className="flex flex-wrap gap-1">{member.role_ids.map((role) => <span key={role} className="badge mono">{role}</span>)}</span>
+                  : t('common.none')}
+              </dd>
+            </>
+          )}
+        </dl>
+      </ProfileSection>
+
+      <MemberTasksSection tasks={tasks.filter((task) => task.assignee_ref === member.member_id)} onOpenTask={onOpenTask} />
+
+      <ProfileSection title={t('members.profile.organization')}>
+        <dl className={PROPERTY_LIST}>
+          <dt>{isAgent ? t('members.admin.parentAgent') : t('members.columns.reportsTo')}</dt>
+          <dd>{member.reports_to ? <RefLink refId={member.reports_to} onSelect={onSelect} /> : t('common.none')}</dd>
+          {isAgent && (
+            <>
+              <dt>{t('inspector.supervisor')}</dt>
+              <dd>{member.supervisor_ref ? <RefLink refId={member.supervisor_ref} onSelect={onSelect} /> : t('common.none')}</dd>
+            </>
+          )}
+          <dt>{t('members.profile.directReports')}</dt>
+          <dd>{refList(directReports)}</dd>
+          {!isAgent && (
+            <>
+              <dt>{t('members.profile.supervises')}</dt>
+              <dd>{refList(supervised)}</dd>
+            </>
+          )}
+        </dl>
+      </ProfileSection>
+
+      {isAgent
+        ? <AgentConfigSection devUser={devUser} memberId={member.member_id} onSelect={onSelect} />
+        : <GoogleIdentitySection member={member} canManage={admin.canManage} onEdit={onEditGoogle} onUnlink={onUnlinkGoogle} />}
+    </article>
+  );
+}
+
+function ProfileEmpty() {
+  const { t } = useTranslation();
+  return (
+    <div className="flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-[var(--border)] p-8 text-center">
+      <MorphIcon icon={Users} size={20} className="text-[var(--muted-foreground)]" />
+      <p className="max-w-[34ch] text-[13px] leading-relaxed text-[var(--muted-foreground)]">{t('members.profile.empty')}</p>
+    </div>
+  );
+}
+
+interface DirectoryTabProps extends Omit<MembersViewProps, 'selectedMemberId' | 'onSelectMember'> {
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onClearSelection: () => void;
+}
+
+function DirectoryTab({ devUser, selectedId, onSelect, onClearSelection, onStartAgentConversation, onConfigureAgent, tasks,
+  onOpenTask }: DirectoryTabProps) {
   const { t } = useTranslation();
   const { members: all, reload: reloadDirectory } = useDirectory();
   const admin = useMemberAdmin(devUser);
-  const canManageGoogle = admin.canManage;
   const [editing, setEditing] = useState<MemberView | null>(null);
   const [unlinking, setUnlinking] = useState<MemberView | null>(null);
   // Spec 061: thêm/sửa/gỡ thành viên. `memberForm` = null (đóng), 'create' hoặc người/agent đang sửa.
   const [memberForm, setMemberForm] = useState<MemberView | 'create' | null>(null);
   const [removing, setRemoving] = useState<MemberView | null>(null);
   const [kind, setKind] = useState<KindFilter>('all');
-  const [role, setRole] = useState('all');
-  // Lọc kind/role do API làm (GET /members?kind=&role=).
+  const [search, setSearch] = useState('');
+  // Lọc kind do API làm (GET /members?kind=); ô tìm (khớp cả role) lọc tiếp trên trang đã tải.
   const page = useApiResource(
-    (signal) => listMembers({ devUser, signal, kind: kind === 'all' ? undefined : kind, role: role === 'all' ? undefined : role }),
-    [devUser, kind, role], undefined, `members:${devUser}:${kind}:${role}`
+    (signal) => listMembers({ devUser, signal, kind: kind === 'all' ? undefined : kind }),
+    [devUser, kind], undefined, `members:${devUser}:${kind}:all`
   );
-  const roles = useMemo(() => [...new Set([...all.values()].flatMap((member) => member.role_ids))].sort(), [all]);
-  const kindOptions: DropdownOption<KindFilter>[] = [
-    { value: 'all', label: t('common.all') },
-    { value: 'user', label: t('common.user') },
-    { value: 'agent', label: t('common.agent') },
-  ];
-  const roleOptions: DropdownOption<string>[] = [{ value: 'all', label: t('members.allRoles') },
-    ...roles.map((item) => ({ value: item, label: item }))];
-  const items = page.data?.items ?? [];
+  const everyone = useMemo(() => [...all.values()], [all]);
+  const counts = {
+    all: everyone.length,
+    user: everyone.filter((member) => member.kind === 'user').length,
+    agent: everyone.filter((member) => member.kind === 'agent').length,
+  };
+  const query = fold(search.trim());
+  const items = (page.data?.items ?? []).filter((member) => matchesQuery(member, query));
+  const people = items.filter((member) => member.kind === 'user');
+  const agents = items.filter((member) => member.kind === 'agent');
+  // Hồ sơ đọc từ trang đã lọc; người đang chọn bị lọc mất thì vẫn lấy từ danh bạ đầy đủ.
+  const selected = selectedId ? items.find((member) => member.member_id === selectedId) ?? all.get(selectedId) ?? null : null;
+
   const identityChanged = () => {
     setEditing(null);
     setUnlinking(null);
@@ -215,91 +541,65 @@ function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersView
     page.reload();
     reloadDirectory();
   };
-  const th ='text-left font-semibold text-xs uppercase tracking-wider text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <Dropdown<KindFilter> options={kindOptions} value={kind} onChange={setKind} showCheckmark aria-label={t('members.kindFilter')} />
-        <Dropdown<string> options={roleOptions} value={role} onChange={setRole} showCheckmark aria-label={t('members.roleFilter')} />
-        {admin.canManage && (
-          <button type="button" className="btn primary ml-auto" onClick={() => setMemberForm('create')}>
-            {t('members.admin.add')}
-          </button>
-        )}
-      </div>
-      {page.error && <ApiErrorBanner error={page.error} onRetry={page.reload} />}
-      {!page.error && (
-        <LoadingRegion loading={page.loading} label={t('members.loading')}
-          skeleton={<SkeletonTable columns={admin.canManage ? 8 : 7} />}>
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs border-collapse">
-              <thead>
-                <tr className="bg-[var(--sidebar)]">
-                  <th className={`${th} pl-4`}>{t('members.columns.name')}</th>
-                  <th className={th}>{t('members.columns.kind')}</th>
-                  <th className={th}>{t('members.columns.position')}</th>
-                  <th className={th}>{t('members.columns.roles')}</th>
-                  <th className={th}>{t('members.columns.reportsTo')}</th>
-                  <th className={th}>{t('members.columns.google')}</th>
-                  <th className={`${th} ${admin.canManage ? '' : 'pr-4'}`}>{t('members.columns.availability')}</th>
-                  {admin.canManage && <th className={`${th} pr-4`}>{t('members.admin.actions')}</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((member) => (
-                  <tr key={member.member_id} onClick={() => onSelectMember(member.member_id)}
-                    aria-selected={selectedMemberId === member.member_id}
-                    className={`border-b border-[var(--border)] last:border-b-0 hover:bg-[var(--secondary)]/60 cursor-pointer ${
-                      selectedMemberId === member.member_id ? 'bg-[var(--secondary)]/60' : ''}`}>
-                    <td className="py-2.5 pl-4 pr-3">
-                      <button type="button" className="text-left font-semibold hover:text-[var(--blue)]"
-                        onClick={(event) => { event.stopPropagation(); onSelectMember(member.member_id); }}>
-                        {member.display_name}
-                      </button>
-                      <div className="font-mono text-xs text-[var(--muted-foreground)]">{member.member_id}</div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span className={`badge ${member.kind === 'user' ? 'blue' : 'purple'}`}>{t(member.kind === 'user' ? 'common.user' : 'common.agent')}</span>
-                    </td>
-                    <td className="py-2.5 px-3">{member.position}</td>
-                    <td className="py-2.5 px-3"><span className="flex flex-wrap gap-1">{member.role_ids.map((item) => <span key={item} className="badge mono">{item}</span>)}</span></td>
-                    <td className="py-2.5 px-3 max-w-[180px]">{member.reports_to ? <RefName refId={member.reports_to} /> : t('common.none')}</td>
-                    <td className="py-2.5 px-3 max-w-[220px]" data-testid="google-identity">
-                      <GoogleIdentityCell member={member} canManage={canManageGoogle}
-                        onEdit={() => setEditing(member)} onUnlink={() => setUnlinking(member)} />
-                    </td>
-                    <td className={`py-2.5 pl-3 ${admin.canManage ? '' : 'pr-4'}`}>
-                      <span className={`badge ${member.availability === 'available' ? 'green' : ''}`}>
-                        {t(member.availability === 'available' ? 'common.available' : 'common.unavailable')}
-                      </span>
-                    </td>
-                    {admin.canManage && (
-                      <td className="py-2.5 pl-3 pr-4" onClick={(event) => event.stopPropagation()}>
-                        <div className="flex flex-wrap gap-x-3">
-                          <button type="button" className="text-[11px] text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-2 hover:text-[var(--foreground)]"
-                            aria-label={t('members.admin.editLabel', { name: member.display_name })} onClick={() => setMemberForm(member)}>
-                            {t('members.admin.edit')}
-                          </button>
-                          {member.kind === 'user' && (
-                            <button type="button" className="text-[11px] text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-2 hover:text-[var(--red)]"
-                              aria-label={t('members.admin.removeLabel', { name: member.display_name })} onClick={() => setRemoving(member)}>
-                              {t('members.admin.remove')}
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+    <div className="grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-8">
+      {/* Màn rộng: cột danh sách dính trên cùng, phần danh sách cuộn riêng để hồ sơ dài không kéo danh sách đi. */}
+      <aside aria-label={t('members.tabs.directory')}
+        className={`flex min-w-0 flex-col gap-3 lg:sticky lg:top-0 lg:max-h-[calc(100vh-var(--topbar-height)-4rem)] lg:self-start ${
+          selected ? 'max-lg:hidden' : ''}`}>
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <MorphIcon icon={Search} size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]" />
+            <input type="search" className={`${inputClass} pl-8`} aria-label={t('members.search')}
+              placeholder={t('members.searchPlaceholder')} value={search} onChange={(event) => setSearch(event.target.value)} />
           </div>
-          {items.length === 0 && <p className="p-6 text-center text-xs text-[var(--muted-foreground)]">{t('members.empty')}</p>}
+          {admin.canManage && (
+            <button type="button" className="btn primary flex-none" onClick={() => setMemberForm('create')}>
+              {t('members.admin.add')}
+            </button>
+          )}
         </div>
-        </LoadingRegion>
-      )}
+        <div role="radiogroup" aria-label={t('members.kindFilter')}
+          className="flex h-[var(--control-height)] items-center gap-0.5 self-start rounded-[var(--radius-md)] border border-[var(--border)] p-0.5">
+          {(['all', 'user', 'agent'] as const).map((item) => (
+            <button key={item} type="button" role="radio" aria-checked={kind === item} onClick={() => setKind(item)}
+              className={`h-full rounded-[calc(var(--radius-md)-2px)] px-2.5 text-xs font-medium transition-colors ${
+                kind === item ? 'bg-[var(--secondary)] text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}>
+              {t(item === 'all' ? 'common.all' : item === 'user' ? 'common.user' : 'common.agent')}
+              <span className="ml-1 tabular-nums text-[var(--muted-foreground)]">{counts[item]}</span>
+            </button>
+          ))}
+        </div>
+
+        {page.error && <ApiErrorBanner error={page.error} onRetry={page.reload} />}
+        {!page.error && (
+          <LoadingRegion loading={page.loading} label={t('members.loading')} className="-mx-1 px-1 lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
+            skeleton={<SkeletonList rows={6} lines={2} rowClassName="px-2.5 py-2" />}>
+            {items.length ? (
+              <div className="space-y-4">
+                <MemberGroup label={t('common.user')} members={people} selectedId={selectedId} onSelect={onSelect} />
+                <MemberGroup label={t('common.agent')} members={agents} selectedId={selectedId} onSelect={onSelect} />
+              </div>
+            ) : (
+              <p className="px-2.5 py-6 text-center text-xs text-[var(--muted-foreground)]">
+                {query ? t('members.noMatch', { query: search.trim() }) : t('members.empty')}
+              </p>
+            )}
+          </LoadingRegion>
+        )}
+      </aside>
+
+      <div className={`min-w-0 ${selected ? '' : 'max-lg:hidden'}`}>
+        {selected ? (
+          <MemberProfile key={selected.member_id} devUser={devUser} member={selected} members={all} admin={admin}
+            tasks={tasks ?? []} onOpenTask={onOpenTask} onSelect={onSelect} onBack={onClearSelection}
+            onEdit={() => setMemberForm(selected)} onRemove={() => setRemoving(selected)}
+            onEditGoogle={() => setEditing(selected)} onUnlinkGoogle={() => setUnlinking(selected)}
+            onStartAgentConversation={onStartAgentConversation} onConfigureAgent={onConfigureAgent} />
+        ) : <ProfileEmpty />}
+      </div>
+
       {editing && (
         <GoogleIdentityEditDialog devUser={devUser} member={editing} onClose={() => setEditing(null)} onSaved={identityChanged} />
       )}
@@ -310,12 +610,17 @@ function DirectoryTab({ devUser, onSelectMember, selectedMemberId }: MembersView
         <MemberFormDialog devUser={devUser} admin={admin} members={all} member={memberForm === 'create' ? null : memberForm}
           onClose={() => setMemberForm(null)} onSaved={membersChanged} />
       )}
-      {removing && <MemberRemoveDialog devUser={devUser} admin={admin} member={removing} onClose={() => setRemoving(null)} onDone={membersChanged} />}
+      {removing && (
+        <MemberRemoveDialog devUser={devUser} admin={admin} member={removing} onClose={() => setRemoving(null)}
+          onDone={() => { onClearSelection(); membersChanged(); }} />
+      )}
     </div>
   );
 }
 
-function ChartTab({ devUser, selectedMemberId, onSelectMember }: MembersViewProps) {
+function ChartTab({ devUser, selectedId, onSelect, onViewProfile }: {
+  devUser: string; selectedId: string | null; onSelect: (id: string) => void; onViewProfile: () => void;
+}) {
   const { t } = useTranslation();
   const { members, membersError, reload } = useDirectory();
   const admin = useMemberAdmin(devUser);
@@ -323,39 +628,65 @@ function ChartTab({ devUser, selectedMemberId, onSelectMember }: MembersViewProp
     user: t('common.user'), agent: t('common.agent'), unavailable: t('common.unavailable'),
   }), [members, t]);
   if (membersError) return <ApiErrorBanner error={membersError} onRetry={reload} />;
-  if (!nodes.length) return <ApiLoading label={t('members.loading')} />;
+  if (!nodes.length) return <LoadingRegion loading label={t('members.loading')} />;
+  const selected = selectedId ? members.get(selectedId) ?? null : null;
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <p className="text-xs text-[var(--muted-foreground)]">{t('members.chartNote')}</p>
-      <HierarchyTree nodes={nodes} selectedId={selectedMemberId} onSelect={onSelectMember} ariaLabel={t('members.tabs.chart')} />
-      {admin.canManage && (
-        <ChartEditPanel devUser={devUser} admin={admin} members={members} memberId={selectedMemberId} onSaved={reload} />
-      )}
+      <HierarchyTree nodes={nodes} selectedId={selectedId} onSelect={onSelect} ariaLabel={t('members.tabs.chart')}
+        renderAvatar={(node) => <RowAvatar refId={node.id} agent={node.kind === 'agent'} size={32} />} />
+      {/* Một khung cho nút đang chọn: ai, mở hồ sơ, và (admin) đổi tuyến báo cáo. */}
+      {selected ? (
+        <section aria-label={t('members.chartSelected')} className="space-y-3 rounded-xl border border-[var(--border)] p-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <RowAvatar refId={selected.member_id} agent={selected.kind === 'agent'} size={32} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-semibold">{selected.display_name}</p>
+              {subtitleOf(selected) && <p className="truncate text-xs text-[var(--muted-foreground)]">{subtitleOf(selected)}</p>}
+            </div>
+            <button type="button" className="btn small" onClick={onViewProfile}>{t('members.viewProfile')}</button>
+          </div>
+          {admin.canManage && (
+            <ChartEditPanel devUser={devUser} admin={admin} members={members} memberId={selectedId} onSaved={reload} embedded />
+          )}
+        </section>
+      ) : admin.canManage && <p className="text-xs text-[var(--muted-foreground)]">{t('members.admin.chartPick')}</p>}
     </div>
   );
 }
 
-function TemplateTab({ devUser, onSelectMember }: Pick<MembersViewProps, 'devUser' | 'onSelectMember'>) {
+function TemplateTab({ devUser, onSelectMember }: { devUser: string; onSelectMember: (id: string) => void }) {
   const { t } = useTranslation();
   const template = useApiResource((signal) => getCurrentTemplate({ devUser, signal }), [devUser], undefined, `template:${devUser}`);
-  if (template.loading) return <ApiLoading label={t('members.template.loading')} />;
+  if (template.loading) return <LoadingRegion loading label={t('members.template.loading')} />;
   if (template.error) return <ApiErrorBanner error={template.error} onRetry={template.reload} />;
   const view: TemplateSummaryView | null = template.data;
   if (!view) return null;
   return (
     <div className="space-y-8">
-      <h2 className="text-xl font-semibold leading-tight">{view.name}</h2>
+      <div className="space-y-1">
+        <h2 className="text-xl font-semibold leading-tight">{view.name}</h2>
+        {view.description && <p className="max-w-[72ch] text-[13px] text-[var(--muted-foreground)]">{view.description}</p>}
+      </div>
       <TemplateCatalog devUser={devUser} view={view} onSelectMember={onSelectMember} />
     </div>
   );
 }
 
-/** Trang Thành viên (Spec 011 §2.4): Danh bạ / Sơ đồ / Template, dữ liệu thật từ API. */
-export const MembersView: React.FC<MembersViewProps> = (props) => {
+/**
+ * Trang Thành viên (Spec 011 §2.4): Danh bạ (danh sách + hồ sơ trong trang) / Sơ đồ / Template, dữ liệu thật từ API.
+ * Trang này không mở Inspector: chọn member ở tab nào cũng mở hồ sơ ở Danh bạ; App vẫn được báo qua `onSelectMember`.
+ */
+export const MembersView: React.FC<MembersViewProps> = ({ devUser, selectedMemberId, onSelectMember, onStartAgentConversation,
+  onConfigureAgent, tasks, onOpenTask }) => {
   const { t } = useTranslation();
   const [tab, setTab] = useState<Tab>('directory');
+  const [selectedId, setSelectedId] = useState<string | null>(selectedMemberId);
+  useEffect(() => { setSelectedId(selectedMemberId); }, [selectedMemberId]);
+  const select = (id: string) => { setSelectedId(id); onSelectMember(id); };
+  const openProfile = (id: string) => { select(id); setTab('directory'); };
   return (
-    <section className="space-y-4" aria-label={t('members.title')}>
+    <section className="space-y-5" aria-label={t('members.title')}>
       <div className="tabs" role="tablist" aria-label={t('members.title')}>
         {(['directory', 'chart', 'template'] as const).map((item) => (
           <button key={item} type="button" role="tab" aria-selected={tab === item}
@@ -364,11 +695,14 @@ export const MembersView: React.FC<MembersViewProps> = (props) => {
           </button>
         ))}
       </div>
-      <TabPanel active={tab === 'directory'}><DirectoryTab {...props} /></TabPanel>
-      <TabPanel active={tab === 'chart'}>
-        <ChartTab {...props} />
+      <TabPanel active={tab === 'directory'}>
+        <DirectoryTab devUser={devUser} selectedId={selectedId} onSelect={select} onClearSelection={() => setSelectedId(null)}
+          onStartAgentConversation={onStartAgentConversation} onConfigureAgent={onConfigureAgent} tasks={tasks} onOpenTask={onOpenTask} />
       </TabPanel>
-      <TabPanel active={tab === 'template'}><TemplateTab devUser={props.devUser} onSelectMember={props.onSelectMember} /></TabPanel>
+      <TabPanel active={tab === 'chart'}>
+        <ChartTab devUser={devUser} selectedId={selectedId} onSelect={select} onViewProfile={() => setTab('directory')} />
+      </TabPanel>
+      <TabPanel active={tab === 'template'}><TemplateTab devUser={devUser} onSelectMember={openProfile} /></TabPanel>
     </section>
   );
 };
