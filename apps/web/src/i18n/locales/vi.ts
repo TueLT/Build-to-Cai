@@ -997,30 +997,20 @@ export const vi = {
     },
     appearance: {
       title: 'Giao diện chat',
-      intro: 'Chọn cách hiện tin nhắn trong cuộc trò chuyện. Áp dụng ngay và chỉ trên trình duyệt này.',
+      intro: 'Áp dụng ngay, chỉ trên trình duyệt này.',
       layouts: {
-        stream: {
-          label: 'Slack – cột giữa',
-          description: 'Tin của mọi người, kể cả bạn, đều căn trái, phân biệt bằng avatar và tên người gửi. Luồng tin là một cột vừa đọc nằm giữa màn hình.',
-        },
-        wide: {
-          label: 'Slack – sát trái',
-          description: 'Như Slack: tin của mọi người căn trái, luồng tin và ô soạn trải hết chiều ngang, bám mép trái màn hình.',
-        },
-        split: {
-          label: 'Hai phía',
-          description: 'Tin của bạn nằm bên phải, của người khác bên trái, để nhận ra ngay "mình" và "người khác". Giống Messenger.',
-        },
+        stream: { label: 'Slack – cột giữa' },
+        wide: { label: 'Slack – sát trái' },
+        split: { label: 'Hai phía' },
       },
       preview: { me: 'Bạn', other: 'Agent tổng hợp', hello: 'Báo cáo tuần đã sẵn sàng.', reply: 'Cảm ơn, mình xem lúc 15:00.' },
       saved: 'Đã lưu.',
     },
     approval: {
       title: 'Chế độ duyệt',
-      intro: 'Chọn cách agent làm việc với bạn. Áp dụng cho yêu cầu kế tiếp; yêu cầu đang chạy giữ chế độ lúc bắt đầu.',
       modes: {
-        auto: { label: 'Tự động', description: 'Agent làm luôn, kế hoạch áp dụng ngay thành checklist; agent nêu giả định thay vì hỏi lại. Việc có tác động (giao việc, ghi dữ liệu) vẫn chờ bạn duyệt.' },
-        plan_first: { label: 'Duyệt kế hoạch trước', description: 'Agent trình kế hoạch và chờ bạn duyệt trước khi giao việc; mọi việc có tác động chờ bạn duyệt.' },
+        auto: { label: 'Tự động', description: 'Agent làm ngay; việc có tác động vẫn chờ bạn duyệt.' },
+        plan_first: { label: 'Duyệt kế hoạch trước', description: 'Agent trình kế hoạch, chờ bạn duyệt rồi mới làm.' },
       },
       orgDisabled: 'Admin của org đã tắt chế độ Tự động; mọi yêu cầu chạy "Duyệt kế hoạch trước".',
       saving: 'Đang lưu…',
@@ -1159,7 +1149,6 @@ export const vi = {
     },
     my: {
       title: 'Tài khoản Google của bạn',
-      intro: 'Kết nối tài khoản Google cá nhân của chính bạn để agent chạy với quyền của bạn trên connector cá nhân. Chỉ bạn thấy trạng thái này; token nằm phía máy chủ connector, cAI không giữ.',
       empty: 'Chưa có connector cá nhân nào trong danh mục deployment.',
       tools: 'Tool cá nhân đã bật',
       linkedAccounts: 'Account cá nhân đã liên kết',
