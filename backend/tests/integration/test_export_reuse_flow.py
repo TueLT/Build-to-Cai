@@ -102,8 +102,11 @@ def fleet(tmp_path_factory, fleet_test_db):
 
 
 def seed_fleet(engine) -> None:
-    """Template green_sm_fleet thật (A01 `planning: off`)."""
+    """Template green_sm_fleet thật, A01 tắt kế hoạch (test về dùng lại file export, không về cổng kế hoạch Spec 042)."""
     template = load_template_dir(FLEET_TEMPLATE)
+    agents = tuple(agent.model_copy(update={"planning": None}) if agent.member_id == A01 else agent
+                   for agent in template.agents)
+    template = template.model_copy(update={"agents": agents})
     with engine.connect() as conn:
         seeded = conn.execute(select(template_current.c.version).where(
             template_current.c.org_id == ORG)).scalar_one_or_none()
