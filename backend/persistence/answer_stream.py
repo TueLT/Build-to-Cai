@@ -9,6 +9,8 @@ Lỗi ở đây không làm hỏng run hay stream: phần tạm bị bỏ, tin n
 
 Spec 025 dùng chung kênh cho delta tóm tắt suy nghĩ của từng bước model (`frame = run.reasoning_delta`, thêm
 `root_run_id`, `step_no`); bản đầy đủ lưu theo bước (`run_steps`). Payload không có `frame` là `message.delta`.
+Spec 062 §3: cùng kênh mang sự kiện tạm "Đang lập kế hoạch…" (`frame = plan.drafting`, `steps` = tên các bước đã sinh);
+kế hoạch thật tới qua `run.plan_updated`.
 """
 
 import asyncio
@@ -36,6 +38,8 @@ MESSAGE_DELTA_FRAME = "message.delta"
 REASONING_DELTA_FRAME = "run.reasoning_delta"
 # Chỉ báo "đang nhập" của người trong hội thoại (Spec 060): cùng kênh, cùng luật quyền, không id/replay.
 TYPING_FRAME = "conversation.typing"
+# Spec 062 §3: run gốc đang gọi `propose_plan`; `steps` là tên các bước đã sinh xong (có thể rỗng).
+PLAN_DRAFTING_FRAME = "plan.drafting"
 # Hàng đợi mỗi SSE stream: đầy thì bỏ delta (FE thấy hụt seq và chờ tin nhắn hoàn chỉnh).
 SUBSCRIBER_QUEUE_SIZE = 512
 
@@ -95,6 +99,21 @@ class PgAnswerSink:
         self._buffer.append(text_value)
         if self._clock() - self._last_flush >= self._flush_seconds:
             self._flush()
+
+    def plan_drafting(self, steps: list[str]) -> None:
+        """Spec 062 §3: model đang soạn kế hoạch — phát ngay (không gom nhịp) danh sách tên bước đã có. Tạm như delta:
+        lỗi chỉ log; payload quá giới hạn NOTIFY thì bớt bước cuối."""
+        payload = {"frame": PLAN_DRAFTING_FRAME, "org_id": self._base["org_id"],
+                   "conversation_id": self._base["conversation_id"], "run_id": self._base["run_id"],
+                   "steps": list(steps)}
+        while len(_json(payload).encode("utf-8")) > NOTIFY_PAYLOAD_LIMIT and payload["steps"]:
+            payload["steps"] = payload["steps"][:-1]
+        try:
+            with self._engine.begin() as conn:
+                conn.execute(text("SELECT pg_notify(:channel, :payload)"),
+                             {"channel": ANSWER_DELTA_CHANNEL, "payload": _json(payload)})
+        except Exception:
+            logger.warning("không gửi được plan.drafting của run %s", self._base["run_id"], exc_info=True)
 
     def restart(self) -> None:
         """Lần thử lỗi giữa stream (Spec 051 §2): bỏ phần đã phát (`done`, `final=false`), lần thử sau phát trên
@@ -181,6 +200,12 @@ def parse_delta(raw: str) -> dict[str, Any] | None:
             if not isinstance(item.get(key), str) or not item[key]:
                 return None
         return item if isinstance(item.get("typing"), bool) else None
+    if item.get("frame") == PLAN_DRAFTING_FRAME:
+        for key in ("org_id", "conversation_id", "run_id"):
+            if not isinstance(item.get(key), str) or not item[key]:
+                return None
+        steps = item.get("steps")
+        return item if isinstance(steps, list) and all(isinstance(step, str) for step in steps) else None
     for key in ("org_id", "conversation_id", "run_id", "stream_id"):
         if not isinstance(item.get(key), str) or not item[key]:
             return None

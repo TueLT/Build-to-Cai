@@ -22,7 +22,7 @@ from typing import Any
 
 from harness.runtime.activity import truncate
 from harness.runtime.messages import platform_message
-from harness.runtime.types import DEBATE_KEY_PREFIX, SANDBOX_TOOL_ID
+from harness.runtime.types import DEBATE_KEY_PREFIX, LOAD_SKILL_TOOL_ID, SANDBOX_TOOL_ID
 
 PROGRESS_NOTE_CHARS = 160
 ACTIVITY_LABEL_CHARS = 80
@@ -129,9 +129,9 @@ def _opaque_id(value: Any) -> bool:
     return isinstance(value, str) and " " not in value.strip() and bool(_OPAQUE_ID.fullmatch(value.strip()))
 
 
-def tool_activity_label(outcome: Mapping[str, Any]) -> str:
+def tool_activity_label(outcome: Mapping[str, Any], *, skill_names: Mapping[str, str] | None = None) -> str:
     """Nhãn của lời gọi tool cho dòng "{tên}: {việc đang làm}": tên tool (bỏ tiền tố connector) + phần chính của args.
-    Chỉ args model gửi, không có kết quả tool."""
+    Chỉ args model gửi, không có kết quả tool. `skill_names` (Spec 062 D24): tên đọc được của skill cho `load_skill`."""
     if outcome.get("outcome_kind") == "tool_call":
         tool_id = str(outcome.get("tool_id") or "")
         name = tool_id.rsplit(".", 1)[-1] or tool_id
@@ -153,6 +153,10 @@ def tool_activity_label(outcome: Mapping[str, Any]) -> str:
         return truncate(platform_message("progress.tool_file", detail=_arg_text(detail)).strip(), ACTIVITY_LABEL_CHARS)
     if tool == SANDBOX_TOOL_ID:
         return truncate(platform_message("progress.tool_sandbox").strip(), ACTIVITY_LABEL_CHARS)
+    if tool == LOAD_SKILL_TOOL_ID:
+        skill_id = str((outcome.get("skill_query") or {}).get("skill_id") or "")
+        name = (skill_names or {}).get(skill_id) or skill_id
+        return truncate(platform_message("progress.tool_skill", detail=_arg_text(name)).strip(), ACTIVITY_LABEL_CHARS)
     if tool == "conversation_files":
         query = outcome.get("conversation_files_query") or {}
         detail = query.get("name") or query.get("file_id") or query.get("op") or ""

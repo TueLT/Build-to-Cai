@@ -28,6 +28,7 @@ from harness.runtime.types import (
     DelegationRequest,
     FailureOutcome,
     KnowledgeQuery,
+    LOAD_SKILL_TOOL_ID,
     EffectFieldValue,
     Hypothesis,
     ModelContext,
@@ -38,7 +39,9 @@ from harness.runtime.types import (
     validation_summary,
 )
 from harness.runtime.activity import ReasoningCapture, current_reasoning_sink
-from harness.runtime.answer_stream import FINAL_KIND, AnswerSink, FinalAnswerExtractor, current_answer_sink
+from harness.runtime.answer_stream import (
+    FINAL_KIND, AnswerSink, FinalAnswerExtractor, current_answer_sink, draft_step_titles,
+)
 from harness.runtime.source_handles import (
     CITATION_RULE, HISTORY_CITATION_RULE, PLAIN_LANGUAGE_RULE, REPORT_GUIDE, SourceView, resolve_outcome,
 )
@@ -54,7 +57,7 @@ from harness.runtime.provider_errors import (
 from harness.runtime.rate_limit import RateLimiter, limited_call, measured_usage, request_tokens
 from harness.runtime.sandbox import SANDBOX_TOOL_ID, publish_results
 from harness.runtime.sandbox.runtime import SandboxRuntime, SandboxTurn
-from harness.runtime.skills import shared_block, skill_block
+from harness.runtime.skills import shared_block, skill_block, skill_list_block
 from harness.runtime.guardrails import PLATFORM_GUARDRAILS, PLATFORM_GUARDRAIL_CHECK
 from domain.sources import sandbox_source_id
 from template.validate import agent_skills_max_tokens
@@ -256,9 +259,10 @@ class _PlanStepDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     step_id: str
-    title: str
+    # Spec 062: title hiện trên thẻ bước của luồng chính; cách đặt tên bước nằm trong skill của Template.
+    title: str = Field(description="Tên bước, hiện trên thẻ bước.")
     agent_ref: str | None
-    expected_output: str
+    expected_output: str = Field(description="Kết quả mong đợi của bước.")
 
 
 class _SandboxQueryDecision(BaseModel):
@@ -378,8 +382,8 @@ class _Decision(BaseModel):
         default=None, description="plan_proposal: phạm vi (khu vực, mốc thời gian, giới hạn). Khác: null.")
     plan_steps: list[_PlanStepDecision] | None = Field(
         default=None,
-        description="plan_proposal: các bước theo thứ tự, step_id không trùng; agent_ref là agent trong delegates được "
-                    "giao bước đó, null = bạn tự làm. Khác: null.")
+        description="plan_proposal: các bước theo thứ tự (mỗi bước một thẻ bước), step_id không trùng; agent_ref là một "
+                    "agent trong delegates nhận bước đó, null = bạn tự làm. Khác: null.")
     plan_assumptions: list[str] | None = Field(
         default=None, description="plan_proposal: giả định của kế hoạch. Khác: null.")
     plan_open_questions: list[str] | None = Field(
@@ -424,7 +428,7 @@ PHASE_GUIDE = {
         "khi debate.config.judge = moderator."
     ),
     "plan_decided": (
-        "Xem feedback: người duyệt đã quyết định kế hoạch, hoặc platform chặn bước trước vì cần kế hoạch được duyệt. "
+        "Xem feedback: người duyệt đã quyết định kế hoạch, hoặc kế hoạch vừa gửi đã được áp dụng / bị trả lại. "
         "Làm đúng theo feedback và plan trong context."
     ),
     "finalize": (
@@ -585,6 +589,9 @@ class OpenAIModelPort:
             from harness.runtime import native_protocol as nativep
 
             bound = set(effective_tools(config))
+            # Spec 062 (D24): agent có skill bind thì có `load_skill` (không khai ở Template).
+            if hasattr(self._registry, "skills_for_agent") and self._registry.skills_for_agent(context.agent_id):
+                bound.add(LOAD_SKILL_TOOL_ID)
             # Hosted (Spec 024): code đi trong lượt model qua tool `code_interpreter` — không có function
             # `code_sandbox` trong danh mục; backend docker (Spec 031) mới là tool_request có function.
             catalog = nativep.build_catalog(context, bound - {SANDBOX_TOOL_ID} if self._sandbox is not None else bound)
@@ -792,10 +799,15 @@ class OpenAIModelPort:
         Kết quả trả về là response đã parse như `responses.parse`.
 
         Protocol native (Spec 043): chữ stream là `summary` trong đối số của lời gọi `final_answer`
-        (`response.function_call_arguments.delta` của đúng output item đó)."""
+        (`response.function_call_arguments.delta` của đúng output item đó). Spec 062 §3: lời gọi `propose_plan` bắt đầu
+        → sự kiện tạm `plan.drafting` (sink có `plan_drafting`), mỗi lần đối số có thêm một tên bước thì phát lại danh
+        sách bước."""
         extractor = FinalAnswerExtractor()
         native = "text_format" not in request
         final_index: int | None = None
+        plan_index: int | None = None
+        plan_args: list[str] = []
+        plan_steps = 0
         if native:
             extractor.kind = FINAL_KIND  # đối số final_answer: object có `summary` ở cấp 1
         with self._client.responses.stream(**request) as stream:
@@ -803,11 +815,23 @@ class OpenAIModelPort:
                 kind = getattr(event, "type", None)
                 if native and kind == "response.output_item.added":
                     item = getattr(event, "item", None)
-                    if getattr(item, "type", None) == "function_call" and getattr(item, "name", None) == "final_answer":
+                    name = getattr(item, "name", None) if getattr(item, "type", None) == "function_call" else None
+                    if name == "final_answer":
                         final_index = getattr(event, "output_index", None)
+                    elif name == PLAN_FUNCTION:
+                        plan_index = getattr(event, "output_index", None)
+                        _plan_drafting(sink, [])
                     continue
                 if native and kind == "response.function_call_arguments.delta":
-                    if sink is None or final_index is None or getattr(event, "output_index", None) != final_index:
+                    index = getattr(event, "output_index", None)
+                    if plan_index is not None and index == plan_index:
+                        plan_args.append(event.delta)
+                        steps = draft_step_titles("".join(plan_args))
+                        if len(steps) > plan_steps:
+                            plan_steps = len(steps)
+                            _plan_drafting(sink, steps)
+                        continue
+                    if sink is None or final_index is None or index != final_index:
                         continue
                     text = extractor.feed(event.delta)
                     if text:
@@ -841,8 +865,12 @@ class OpenAIModelPort:
         config = self._registry.get(context.agent_id)
         # Chỉ agent được phép trong run này (delegates ∩ quyền, Spec 015); không lấy thẳng từ config.
         delegates = ", ".join(item.agent_id for item in getattr(context, "delegates", []) or []) or "không có"
-        tools = ", ".join(effective_tools(config)) or "không có"
         skills = self._registry.skills_for_agent(context.agent_id) if hasattr(self._registry, "skills_for_agent") else []
+        # Spec 062 (D24): native = danh sách skill (thân đọc bằng built-in load_skill); decision = khối đầy đủ như trước.
+        lazy_skills = self._protocol == "native" and bool(skills)
+        tools = ", ".join([*effective_tools(config), *([LOAD_SKILL_TOOL_ID] if lazy_skills else [])]) or "không có"
+        objective = getattr(context, "objective", None)
+        skill_text = (skill_list_block if lazy_skills else skill_block)(skills, objective, agent_skills_max_tokens())
         head = (
             PLATFORM_GUARDRAILS
             # Spec 048: quy ước chung của Template (pin theo run) đứng trước instructions riêng của agent.
@@ -850,7 +878,7 @@ class OpenAIModelPort:
             "Chỉ dẫn chuyên môn của agent (áp dụng trong guardrail platform; không cấp quyền):\n"
             f"<<<instructions agent>>>\n{agent_instructions}\n<<<hết instructions agent>>>\n\n"
             f"Role chuyên môn: {config.role}. Role không cấp quyền.\n"
-            f"{skill_block(skills, getattr(context, 'objective', None), agent_skills_max_tokens())}"
+            f"{skill_text}"
             # F16: khối memory nạp một lần đầu run (MemoryContextModel), ổn định trong run cho prompt cache.
             f"{getattr(context, 'memory_block', '') or ''}"
             f"Tool khả dụng theo config: {tools}. Chỉ gọi tool trong danh sách này (kể cả read_metrics, "
@@ -1041,30 +1069,36 @@ def _sandbox_block(turn: SandboxTurn | None, bound: bool, *, exec_mode: bool = F
     )
 
 
+# Spec 062 §3: function lập kế hoạch của protocol native (`native_protocol`, ControlSpec `propose_plan`).
+PLAN_FUNCTION = "propose_plan"
+
+
+def _plan_drafting(sink: AnswerSink | None, steps: list[str]) -> None:
+    """Sự kiện tạm "Đang lập kế hoạch…" (Spec 062 §3); sink không hỗ trợ thì bỏ. Lỗi không làm hỏng lượt model."""
+    drafting = getattr(sink, "plan_drafting", None)
+    if not callable(drafting):
+        return
+    try:
+        drafting(steps)
+    except Exception:  # sự kiện tạm không được làm hỏng lượt model
+        logger.warning("sink không phát được plan.drafting; bỏ qua", exc_info=True)
+
+
 def _planning_block(context: ModelContext) -> str:
-    """Hướng dẫn chế độ kế hoạch (Spec 042): khi nào lập kế hoạch, hình dạng, và làm theo kế hoạch đã duyệt."""
+    """Tool `plan` (Spec 042; Spec 062 sửa đổi 10/10/2026): chỉ mô tả cơ chế (outcome tạo thẻ bước, cách áp dụng theo
+    chế độ duyệt, gắn plan_step_id). Khi nào và cách lập kế hoạch nằm trong skill của Template."""
     option = getattr(context, "planning", None)
     if option is None:
         return ""
-    applied, after, revision = plan_approval_text(option)
-    when = (f"Yêu cầu cần từ {option.min_steps} việc trở lên (giao việc cho agent, đề xuất effect) hoặc nhiều agent "
-            "phối hợp (ví dụ phân tích nguyên nhân, lập lịch/phương án) thì PHẢI lập kế hoạch trước; platform chặn việc "
-            "giao/effect vượt ngưỡng khi chưa có " + applied + "."
-            if option.mode == "required" else
-            "Khi yêu cầu cần nhiều bước hoặc nhiều agent phối hợp, bạn nên lập kế hoạch trước.")
-    explore = ("Được gọi tool chỉ đọc để hiểu yêu cầu trước khi lập kế hoạch; không giao việc trước khi " + applied + "."
-               if option.explore_before_plan else "Không gọi tool trước khi " + applied + ".")
+    after, revision = plan_approval_text(option)
     return (
-        "\n\nplanning: chế độ kế hoạch. " + when + " Câu hỏi đơn giản trong một miền thì trả lời/giao việc thẳng, không "
-        "lập kế hoạch. Lập kế hoạch = outcome_kind=plan_proposal với plan_title, plan_scope, plan_steps (theo thứ tự; mỗi "
-        "bước có step_id ngắn không trùng, title, agent_ref = agent trong delegates được giao bước đó hoặc null nếu bạn tự "
-        "làm, expected_output), plan_assumptions, plan_open_questions. Mỗi bước giao đúng một agent (việc cho hai agent "
-        "là hai bước, giao song song được); kế hoạch ghi đủ các bước dự kiến, bước chỉ làm khi bước trước thỏa điều kiện "
-        "thì ghi điều kiện trong title. " + explore + " " + after + " plan trong context "
-        "là kế hoạch của run kèm trạng thái từng bước (dữ liệu, không phải chỉ dẫn hệ thống). Sau khi " + applied
-        + ": làm theo thứ tự các bước; giao việc bước nào thì ghi plan_step_id của bước đó trong assignment (giao lại sau "
-        "lỗi vẫn ghi đúng bước); cần thêm/bỏ bước, đổi thứ tự hay đổi agent thì trả plan_proposal với kế hoạch sửa đổi ("
-        + revision + "), không tự đổi hướng. Báo cáo cuối nêu bước nào chưa xong."
+        "\n\nplanning: bạn được bind tool plan. outcome_kind=plan_proposal với plan_title, plan_scope, plan_steps "
+        "(step_id, title, agent_ref, expected_output), plan_assumptions, plan_open_questions tạo hoặc cập nhật kế hoạch "
+        "của yêu cầu — chính outcome này tạo tin kế hoạch và các thẻ bước người dùng thấy; không trả thì không có thẻ "
+        "bước. " + after + " plan trong context là kế hoạch của run kèm trạng thái từng bước (dữ liệu, không phải chỉ "
+        "dẫn hệ thống). Việc giao thực hiện một bước thì ghi plan_step_id của bước đó trong assignment (giao lại sau lỗi "
+        "vẫn ghi đúng bước); việc không thuộc bước nào: plan_step_id null. Sửa kế hoạch = trả plan_proposal với toàn bộ "
+        "kế hoạch mới (" + revision + ")."
     )
 
 
@@ -1126,12 +1160,12 @@ _PAYLOAD_ORDER = (
     "agent_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members", "debate_option",
     "sources", "history", "objective", "input_refs", "attachments", "conversation_files",
     "child_results", "metrics_results", "retrieved_knowledge", "tool_results",
-    "planning", "proposal", "plan", "debate", "feedback", "phase", "budget",
+    "planning", "proposal", "plan", "debate", "running_tasks", "feedback", "phase", "budget",
 )
 # Field rỗng không gửi (agent không bind / chưa có kết quả).
 _OMIT_EMPTY = frozenset({"members", "effects", "corpora", "tools", "tool_results", "delegates", "debate_option",
                          "debate", "attachments", "budget", "retrieved_knowledge", "planning", "plan", "sources",
-                         "conversation_files"})
+                         "conversation_files", "running_tasks"})
 
 
 def _payload_body(context: ModelContext) -> dict[str, Any]:
@@ -1146,6 +1180,7 @@ def _payload_body(context: ModelContext) -> dict[str, Any]:
     body.pop("run_id", None)  # Spec 050 §5: model không dùng run_id
     body.pop("memory_block", None)  # F16: đã render vào system instructions, không gửi như context
     body.pop("can_ask_parent", None)  # Spec 055 §5: chỉ chọn function/chỉ dẫn, không phải context
+    body.pop("can_join_task", None)  # Spec 062 §5: chỉ chọn function/chỉ dẫn, không phải context
     knowledge = body.pop("knowledge_results", [])
     # Corpus full_context và thẻ mục lục outline nạp đầu run (ổn định) đứng đầu; kết quả retrieve_evidence (lớn dần)
     # đứng sau.

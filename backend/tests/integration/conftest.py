@@ -19,6 +19,11 @@ from tests.db_support import alembic_config_for, derived_database_url, ensure_da
 
 LOCAL_COMPOSE_TEST_URL = "postgresql://cai:cai-local-only@127.0.0.1:5433/cai_test"
 
+# Spec 062 §4: mặc định của platform là 3 việc active mỗi requester; test integration giữ trần 1 (hàng chờ FIFO tất định
+# giữa các test dùng chung org mẫu). Test của việc song song tự đặt trần (`TurnQueue(max_active=…)` hoặc monkeypatch env
+# trước khi dựng worker).
+os.environ.setdefault("CAI_MAX_ACTIVE_REQUESTS_PER_REQUESTER", "1")
+
 
 @pytest.fixture(scope="session")
 def database_url() -> str:

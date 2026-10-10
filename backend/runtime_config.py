@@ -443,6 +443,21 @@ def _bounded_int(name: str, default: int, ceiling: int) -> int:
     return value
 
 
+# --- Nhiều việc song song mỗi requester (Spec 062 §4) ---
+
+MAX_ACTIVE_REQUESTS_ENV = "CAI_MAX_ACTIVE_REQUESTS_PER_REQUESTER"
+# Project Lead chốt 10/10/2026 (D9): 3 việc active mỗi requester mỗi hội thoại/phòng; 1 = hành vi cũ (một việc, còn lại
+# xếp hàng). Trần cứng 10.
+DEFAULT_MAX_ACTIVE_REQUESTS = 3
+MAX_ACTIVE_REQUESTS_CEILING = 10
+
+
+def max_active_requests_per_requester() -> int:
+    """`CAI_MAX_ACTIVE_REQUESTS_PER_REQUESTER` (mặc định 3, 1–10): số request active tối đa của một requester trong một
+    hội thoại/phòng; quá trần thì request mới xếp hàng."""
+    return _bounded_int(MAX_ACTIVE_REQUESTS_ENV, DEFAULT_MAX_ACTIVE_REQUESTS, MAX_ACTIVE_REQUESTS_CEILING)
+
+
 # --- Tải file lên hội thoại (Spec 026) ---
 
 UPLOAD_MAX_BYTES_ENV = "CAI_UPLOAD_MAX_BYTES"

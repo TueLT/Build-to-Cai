@@ -1,7 +1,7 @@
 ---
 skill_id: conversation-files
 name: File của hội thoại
-description: Quy trình list/read/write/keep file của hội thoại và file của yêu cầu bằng conversation_files; gốc file, quyền, khi nào lưu
+description: Dùng khi cần xem, đọc hoặc lưu file của hội thoại (người dùng tải lên, file từ yêu cầu trước) hay file của yêu cầu này bằng conversation_files; gốc file, quyền, khi nào lưu
 required_tools: [conversation_files]
 ---
 # File của hội thoại (Spec 031 §1)

@@ -66,7 +66,7 @@ def full_context(phase="act", **changes) -> ModelContext:
         effects=[EffectOption(effect_type="notify", recipient_role="r", payload_schema={})],
         debate_option=DebateOption(participants=["a", "b"], max_rounds=2, stop="max_rounds", judge="requester"),
         tools=[ToolOption(tool_id=TOOL, description="FIXTURE tra cứu", input_schema=TOOL_SCHEMA, risk_tier="R")],
-        planning=PlanningOption(mode="optional", min_steps=2, explore_before_plan=True, revisions_left=3),
+        planning=PlanningOption(revisions_left=3),
     )
     return ModelContext(**{**base, **changes})
 
@@ -252,7 +252,7 @@ def test_native_call_maps_to_the_same_outcome_as_decision(phase, decided, name, 
 
 
 # Spec 055 §5: trao đổi con ↔ cha chỉ có ở protocol native (envelope `_Decision` không đổi).
-NATIVE_ONLY_KINDS = {"ask_parent", "answer_child"}
+NATIVE_ONLY_KINDS = {"ask_parent", "answer_child", "join_task"}  # Spec 062 §5: join_task chỉ có ở protocol native
 
 
 def test_every_outcome_kind_has_a_function():
@@ -260,9 +260,23 @@ def test_every_outcome_kind_has_a_function():
     covered ={OUTCOME_ADAPTER.validate_python(_to_outcome(decision(**decided))).outcome_kind
                for _, decided, _, _ in TABLE}
     assert kinds - NATIVE_ONLY_KINDS == covered
-    functions = catalog(full_context(can_ask_parent=True)).functions
+    functions = catalog(full_context(can_ask_parent=True, can_join_task=True)).functions
     for kind in kinds - {"tool_request", "tool_call"}:
         assert any(item.control and item.outcome_kind == kind for item in functions), kind
+
+
+def test_join_task_function_only_in_root_runs_and_only_called_with_running_tasks():
+    """Spec 062 §5: `join_task` có trong danh mục của run gốc hội thoại (ổn định cả run — prompt cache), chỉ gọi được ở
+    lượt có `running_tasks`; chỉ dẫn nhắc running_tasks chỉ khi agent dùng được join_task."""
+    assert "join_task" not in [item.name for item in catalog().functions]
+    first = full_context(can_join_task=True, running_tasks=["#2 · Lập lịch ca sáng · đang làm"])
+    later = full_context(can_join_task=True)
+    cat = catalog(first)
+    assert "join_task" in [item.name for item in cat.functions]
+    assert "join_task" in cat.allowed(first) and "join_task" not in cat.allowed(later)
+    assert cat.tool_choice(first, [])["tools"] == catalog(later).tool_choice(later, [])["tools"]
+    assert cat.parse([call("join_task", {"task_number": 2})], first) == {"outcome_kind": "join_task", "task_number": 2}
+    assert "running_tasks" in native.native_rules(first) and "running_tasks" not in native.native_rules(full_context())
 
 
 def test_child_parent_dialogue_functions():
@@ -316,7 +330,7 @@ def test_new_outcome_kind_appears_as_function_automatically():
     assert cat.calls_for(outcome) == [("fixture_review", args)]
     with pytest.raises(native.NativeOutputError):  # điều khiển: phải đứng một mình
         cat.parse([call("fixture_review", args), call("read_metrics", METRIC_ARGS, "c2")], full_context())
-    # Spec 042: `plan_proposal` có function đăng ký riêng (`propose_plan`), chỉ khi agent có chế độ kế hoạch.
+    # Spec 042: `plan_proposal` có function đăng ký riêng (`propose_plan`), chỉ khi agent bind tool `plan` (Spec 062).
     assert "propose_plan" in catalog().by_name
     assert "propose_plan" not in catalog(full_context(planning=None)).by_name
 
@@ -499,6 +513,67 @@ def test_final_answer_summary_streams_from_function_arguments(registry):
     with answer_sink(sink):
         outcome = port(registry, client).decide(context)
     assert "".join(sink.parts) == "FIXTURE trả lời" and outcome.summary == "FIXTURE trả lời"
+
+
+def test_propose_plan_streams_plan_drafting_with_step_titles(registry):
+    """Spec 062 §3: lời gọi propose_plan bắt đầu → plan.drafting rỗng; mỗi tên bước sinh xong → danh sách bước mới."""
+    arguments = json.dumps({"title": "KH mẫu", "scope": "FIXTURE", "steps": [
+        {"step_id": "a", "title": "Kiểm tra xe", "agent_ref": None, "expected_output": "x"},
+        {"step_id": "b", "title": "Lập lịch", "agent_ref": None, "expected_output": "y"}],
+        "assumptions": [], "open_questions": []}, ensure_ascii=False)
+    final = native_response(function_call("final_answer", {"summary": "x", "report": None}, "c1"))
+    events = [SimpleNamespace(type="response.output_item.added", output_index=0,
+                              item=SimpleNamespace(type="function_call", name="propose_plan")),
+              *(SimpleNamespace(type="response.function_call_arguments.delta", output_index=0, delta=arguments[i:i + 5])
+                for i in range(0, len(arguments), 5))]
+
+    class Stream:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def __iter__(self):
+            return iter(events)
+
+        def get_final_response(self):
+            return final
+
+    class DraftSink(Sink):
+        def __init__(self):
+            super().__init__()
+            self.drafts = []
+
+        def plan_drafting(self, steps):
+            self.drafts.append(list(steps))
+
+    client = FakeOpenAI()
+    client.responses.stream = lambda **request: Stream()
+    sink = DraftSink()
+    context = ModelContext(run_id="run-1", agent_id=ANALYST, phase="act", objective="FIXTURE", scope_ref="s")
+    with answer_sink(sink):
+        port(registry, client).decide(context)
+    assert sink.drafts == [[], ["Kiểm tra xe"], ["Kiểm tra xe", "Lập lịch"]]
+    assert sink.parts == []  # đối số kế hoạch không phải chữ câu trả lời
+
+
+def test_plan_tool_rules_are_neutral_usage_policy_lives_in_the_skill():
+    """Spec 062 (sửa đổi 10/10/2026): core chỉ mô tả cơ chế của tool `plan` (lời gọi tạo thẻ bước, cách áp dụng theo
+    chế độ duyệt, plan_step_id); khi nào lập kế hoạch và cách đặt tên bước nằm trong skill của Template."""
+    from harness.runtime.native_protocol import _PlanArgs, _planning_rules
+    from harness.runtime.openai_model import _PlanStepDecision, _planning_block
+
+    for rules in (_planning_rules(full_context()), _planning_block(full_context())):
+        assert "thẻ bước" in rules and "plan_step_id" in rules and "chờ requester duyệt" in rules
+        for policy in ("~50 ký tự", "động từ", "PHẢI", "platform chặn", "Câu hỏi đơn giản", "nhiều agent"):
+            assert policy not in rules
+    auto = full_context(planning=PlanningOption(revisions_left=3, approval="auto"))
+    assert "áp dụng ngay" in _planning_rules(auto) and "áp dụng ngay" in _planning_block(auto)
+    assert _planning_rules(full_context(planning=None)) == "" and _planning_block(full_context(planning=None)) == ""
+    descriptions = [_PlanArgs.model_fields["steps"].description, _PlanStepDecision.model_fields["title"].description,
+                    catalog().by_name["propose_plan"].description]
+    assert all("~50" not in item and "động từ" not in item for item in descriptions)
 
 
 # --- Sandbox gắn suốt run ---

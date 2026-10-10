@@ -307,8 +307,35 @@ def test_0047_run_guidance_stop_requester_queue_upgrade_and_downgrade(engine, al
         command.upgrade(alembic_config, "head")
     with engine.connect() as conn:
         assert all(column(conn, table, name) for table, name in added)
-        assert index(conn, "uq_turn_requests_one_active_per_requester")
+        # Spec 062 §4 (0058) thay unique index một-request-active bằng index thường (trần kiểm ở claim).
+        assert index(conn, "ix_turn_requests_active_per_requester")
+        assert not index(conn, "uq_turn_requests_one_active_per_requester")
         assert not index(conn, "uq_turn_requests_one_active_per_conversation")
+
+
+def test_0058_parallel_requests_task_number_upgrade_and_downgrade(engine, alembic_config):
+    """Spec 062 §4 (0058): bỏ unique index một-request-active mỗi requester, thêm `turn_requests.task_number`; lên/xuống."""
+
+    def column(conn) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = 'turn_requests'"
+                                      " AND column_name = 'task_number'")).scalar_one())
+
+    def index(conn, name: str) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM pg_indexes WHERE indexname = :name"),
+                                 {"name": name}).scalar_one())
+
+    command.downgrade(alembic_config, "0057")
+    try:
+        with engine.connect() as conn:
+            assert not column(conn)
+            assert index(conn, "uq_turn_requests_one_active_per_requester")
+            assert not index(conn, "ix_turn_requests_active_per_requester")
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert column(conn)
+        assert index(conn, "ix_turn_requests_active_per_requester")
+        assert not index(conn, "uq_turn_requests_one_active_per_requester")
 
 
 def test_0048_child_parent_dialogue_upgrade_and_downgrade(engine, alembic_config):

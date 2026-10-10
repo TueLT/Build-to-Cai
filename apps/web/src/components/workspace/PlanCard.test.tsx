@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Message, PlanView, RunView } from '../../api/client';
+import type { AgentThreadSummary, Message, PlanStepView, PlanView, RunView } from '../../api/client';
 import { changeLanguage } from '../../i18n';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
 import { WithDirectory, directoryValue, member } from '../../test/fixtures';
@@ -78,14 +78,15 @@ describe('PlanCard', () => {
     expect(within(card).getByTestId('plan-status')).toHaveTextContent('Chờ duyệt');
     const steps = within(card).getAllByTestId('plan-step');
     expect(steps.map((item) => item.textContent)).toEqual([
-      expect.stringContaining('Đọc số liệuAgent A (mẫu)'),
-      expect.stringContaining('Đối chiếu quy địnhAgent B (mẫu)'),
+      expect.stringContaining('Đọc số liệu — Agent A (mẫu)'),
+      expect.stringContaining('Đối chiếu quy định — Agent B (mẫu)'),
       expect.stringContaining('Agent điều phối (mẫu) tự làm'),
     ]);
     expect(card).toHaveTextContent('Kết quả mong đợi: Bảng số liệu');
     expect(card).toHaveTextContent('Dữ liệu tổng hợp');
     expect(card).toHaveTextContent('Có so tuần trước?');
-    expect(within(card).queryAllByTestId('plan-step-status')).toHaveLength(0);  // chưa duyệt: chưa có trạng thái
+    // Spec 062 (AC 3): chưa duyệt thì không có thẻ bước.
+    expect(within(card).queryByTestId('plan-step-cards')).toBeNull();
     for (const name of ['Duyệt kế hoạch', 'Sửa kế hoạch', 'Từ chối kèm lý do']) {
       expect(within(card).getByRole('button', { name })).toBeEnabled();
     }
@@ -154,14 +155,146 @@ describe('PlanCard', () => {
     expect(card).toHaveTextContent('Chờ Người duyệt (mẫu) duyệt');
   });
 
-  it('kế hoạch đã duyệt: trạng thái từng bước, số lần giao, người duyệt (đã sửa), không còn thao tác', async () => {
+  it('kế hoạch đã duyệt: chữ không mang trạng thái; khối thẻ bước có trạng thái, số lần giao; ghi người duyệt (đã sửa)', async () => {
     renderCard(approvedPlan(['done', 'in_progress', 'pending']));
     const card = await screen.findByRole('region', { name: 'Kế hoạch: Rà soát mẫu' });
-    expect(within(card).getAllByTestId('plan-step-status').map((item) => item.textContent)).toEqual([
-      'Xong', 'Đang làm', 'Chưa làm']);
-    expect(card).toHaveTextContent('giao 2 lần');
+    expect(within(card).queryAllByTestId('plan-step-status')).toHaveLength(0);
+    const cards = within(card).getAllByTestId('step-card');
+    expect(cards.map((item) => item.getAttribute('data-status'))).toEqual(['done', 'in_progress', 'pending']);
+    expect(cards[0]).toHaveTextContent('Đọc số liệu');
+    expect(cards[0]).toHaveTextContent('@Agent A (mẫu)');
+    expect(cards[0]).toHaveTextContent('lần 2');
+    expect(cards[2]).toHaveTextContent('Agent điều phối (mẫu) tự làm');
     expect(within(card).getByTestId('plan-decided-by')).toHaveTextContent('Duyệt bởi Người duyệt (mẫu) (đã sửa)');
     expect(within(card).queryByRole('button')).toBeNull();
+  });
+
+  it('Spec 062: chế độ Tự động ghi "Đã áp dụng"; bản sửa đổi ghi "Đã sửa kế hoạch (bản n)" + khác biệt theo tên bước, bước bỏ gạch ngang', async () => {
+    const base = approvedPlan(['done', 'in_progress', 'pending']);
+    const approved = base.approved!;
+    renderCard({ ...base, decisions: [], approved: { ...approved, revision: 2, approval: 'auto', edited: false,
+      diff: { added: [], removed: ['s0'], reassigned: [], changed: [], reordered: false },
+      removed_steps: [{ step_id: 's0', number: 1, title: 'Hỏi lại kho', agent_ref: A, expected_output: '', status: 'pending',
+                        attempts: 0, thread_ids: [] }] } });
+    const card = await screen.findByRole('region', { name: 'Kế hoạch: Rà soát mẫu' });
+    expect(within(card).getByTestId('plan-head')).toHaveTextContent('Đã sửa kế hoạch (bản 2):');
+    expect(within(card).getByTestId('plan-diff')).toHaveTextContent('Bỏ bước: Hỏi lại kho');
+    expect(within(card).getByTestId('plan-applied')).toHaveTextContent('Đã áp dụng (chế độ Tự động)');
+    const removed = within(card).getAllByTestId('step-card').find((item) => item.getAttribute('data-status') === 'removed');
+    expect(removed).toHaveTextContent('Hỏi lại kho');
+    expect(within(removed!).getByTestId('step-card-title')).toHaveClass('line-through');
+  });
+
+  it('bấm thẻ bước đã giao mở luồng của lần giao gần nhất; bước chưa giao không bấm được', async () => {
+    const base = approvedPlan(['done', 'in_progress', 'pending']);
+    const approved = base.approved!;
+    const thread = (id: string, created: string) => ({
+      thread_id: id, conversation_id: 'conv-1', parent_thread_id: null, depth: 0, root_run_id: RUN.run_id, request_id: 'req-1',
+      parent_run_id: RUN.run_id, child_run_id: null, from_agent_ref: LEAD, to_agent_ref: A, objective_preview: 'brief',
+      status: 'done', wait_reason: null, message_count: 1, created_at: created, updated_at: created, with_state: 'done',
+      with_ref: null, result_preview: null }) as AgentThreadSummary;
+    const threads = [thread('asg-old', '2030-01-01T00:00:00Z'), thread('asg-new', '2030-01-01T00:05:00Z')];
+    stubFetch((url) => (url.includes('/runs/run-plan/plan') ? jsonResponse({ ...base, approved: { ...approved,
+      steps: approved.steps.map((step, index) => (index === 0 ? { ...step, thread_ids: ['asg-old', 'asg-new'] } : step)) } })
+      : undefined));
+    const onOpenThread = vi.fn();
+    render(<WithDirectory value={directory}>
+      <PlanCard run={RUN} runs={{ [RUN.run_id]: RUN }} devUser={OWNER} threads={threads} onOpenThread={onOpenThread} />
+    </WithDirectory>);
+    const cards = await screen.findAllByTestId('step-card');
+    expect(cards[0].tagName).toBe('BUTTON');
+    expect(cards[2].tagName).toBe('DIV');
+    fireEvent.click(cards[0]);
+    expect(onOpenThread).toHaveBeenCalledWith(expect.objectContaining({ thread_id: 'asg-new' }));
+  });
+});
+
+describe('PlanCard — bản sửa thêm vào, không ghi đè (Spec 062 D22–D23)', () => {
+  const DONE_RUN: RunView = { ...RUN, status: 'succeeded', wait_reason: null, wait_id: null, wait_revision: null,
+                              proposal_id: null };
+  const step = (step_id: string, title: string, agent_ref: string | null, extra: Partial<PlanStepView> = {}): PlanStepView =>
+    ({ step_id, number: 1, title, agent_ref, expected_output: '', status: 'pending', attempts: 0, thread_ids: [], ...extra });
+  const v1 = { revision: 1, title: 'Rà soát mẫu', scope: 'Kho mẫu', assumptions: ['Dữ liệu tổng hợp'], open_questions: [],
+    edited: false, approval: 'auto' as const, diff: null, removed_steps: [], created_at: '2030-01-01T00:01:00Z',
+    steps: [step('s1', 'Kiểm tra xe', A, { status: 'done' }), step('s2', 'Kiểm tra trạm', B, { status: 'done' }),
+      step('demand', 'Kiểm tra nhu cầu theo điểm', A, { status: 'done', thread_ids: ['asg-d'] }),
+      step('s4', 'Tổng hợp', null, { status: 'done' })] };
+  const v2 = { ...v1, revision: 2, created_at: '2030-01-01T00:05:00Z',
+    diff: { added: ['demand_night', 'demand_morning'], removed: ['demand'], reassigned: [], changed: ['s1', 's2'],
+            reordered: false },
+    steps: [step('s1', 'Kiểm tra xe ca sáng', A, { status: 'done' }),
+      step('s2', 'Kiểm tra trạm', B, { status: 'done', expected_output: 'Thêm cột giờ' }),
+      step('demand_night', 'Đối chiếu nhu cầu ca đêm', A), step('demand_morning', 'Đối chiếu nhu cầu ca sáng', A,
+        { status: 'done', thread_ids: ['asg-m'] }), step('s4', 'Tổng hợp', null, { status: 'done' })],
+    removed_steps: [step('demand', 'Kiểm tra nhu cầu theo điểm', A, { status: 'done', thread_ids: ['asg-d'] })] };
+  const view: PlanView = { ...approvedPlan(['done', 'done', 'done']), decisions: [], approved: v2, history: [v1] };
+  const thread = (id: string) => ({
+    thread_id: id, conversation_id: 'conv-1', parent_thread_id: null, depth: 0, root_run_id: RUN.run_id, request_id: 'req-1',
+    parent_run_id: RUN.run_id, child_run_id: null, from_agent_ref: LEAD, to_agent_ref: A, objective_preview: 'brief',
+    status: 'done', wait_reason: null, message_count: 2, created_at: '2030-01-01T00:02:00Z',
+    updated_at: '2030-01-01T00:03:00Z', with_state: 'done', with_ref: null, result_preview: null }) as AgentThreadSummary;
+
+  function renderBoth(onOpenThread = vi.fn()) {
+    stubFetch((url) => (url.includes('/runs/run-plan/plan') ? jsonResponse(view) : undefined));
+    render(<WithDirectory value={directory}>
+      {[1, 2].map((revision) => (
+        <PlanCard key={revision} run={DONE_RUN} runs={{ [RUN.run_id]: DONE_RUN }} devUser={OWNER} revision={revision}
+          threads={[thread('asg-d'), thread('asg-m')]} onOpenThread={onOpenThread} />
+      ))}
+    </WithDirectory>);
+    return onOpenThread;
+  }
+  const numberOf = (card: HTMLElement) => card.textContent?.match(/^\d+/)?.[0];
+
+  it('bản 1 giữ nguyên chỗ: đủ chữ + 4 thẻ sống, nhãn "đã sửa ở bản 2", bước bị bỏ gạch ngang tại thẻ của bản 1 (vẫn mở được luồng)', async () => {
+    const onOpenThread = renderBoth();
+    const [first] = await screen.findAllByTestId('plan-card');
+    expect(first).toHaveAttribute('data-revision', '1');
+    expect(within(first).getByTestId('plan-trace')).toHaveTextContent('Lập kế hoạch 4 bước');
+    expect(within(first).getByTestId('plan-revised-in')).toHaveTextContent('đã sửa ở bản 2');
+    expect(within(first).getAllByTestId('plan-step')).toHaveLength(4);
+    const cards = within(first).getAllByTestId('step-card');
+    expect(cards.map((card) => card.getAttribute('data-status'))).toEqual(['done', 'done', 'removed', 'done']);
+    expect(cards.map(numberOf)).toEqual(['1', '2', '3', '4']);
+    // Tên ở bản 1 (không ghi đè bằng tên ở bản 2); bước bị bỏ: gạch ngang + "Đã bỏ ở bản 2" + trạng thái thật.
+    expect(cards[0]).toHaveTextContent('Kiểm tra xe');
+    expect(cards[0]).not.toHaveTextContent('ca sáng');
+    expect(within(cards[2]).getByTestId('step-card-title')).toHaveClass('line-through');
+    expect(cards[2]).toHaveTextContent('Đã bỏ ở bản 2');
+    expect(cards[2]).toHaveTextContent(/xong/);
+    fireEvent.click(cards[2]);
+    expect(onOpenThread).toHaveBeenCalledWith(expect.objectContaining({ thread_id: 'asg-d' }));
+  });
+
+  it('bản 2 chỉ có phần đổi: thẻ mới số 5–6, bỏ / đổi tên (chỉ khi tên đổi) một dòng; bước không chạy sau khi xong là "Không thực hiện"', async () => {
+    renderBoth();
+    const second = (await screen.findAllByTestId('plan-card'))[1];
+    expect(second).toHaveAttribute('data-revision', '2');
+    expect(within(second).getByTestId('plan-trace')).toHaveTextContent('Sửa kế hoạch (bản 2)');
+    expect(within(second).queryByTestId('plan-revised-in')).toBeNull();
+    expect(within(second).getByTestId('plan-head')).toHaveTextContent('Đã sửa kế hoạch (bản 2):');
+    const diff = within(second).getByTestId('plan-diff');
+    expect(diff).toHaveTextContent('Bỏ bước: Kiểm tra nhu cầu theo điểm');
+    expect(diff).toHaveTextContent('Đổi tên: “Kiểm tra xe” → “Kiểm tra xe ca sáng”');
+    // D23: chỉ đổi kết quả mong đợi thì không liệt kê.
+    expect(diff).not.toHaveTextContent('Kiểm tra trạm');
+    expect(within(second).getAllByTestId('plan-step').map((item) => item.textContent)).toEqual([
+      expect.stringMatching(/^5\.Đối chiếu nhu cầu ca đêm/), expect.stringMatching(/^6\.Đối chiếu nhu cầu ca sáng/)]);
+    // Giả định không đổi: không lặp ở bản 2.
+    expect(second).not.toHaveTextContent('Dữ liệu tổng hợp');
+    const cards = within(second).getAllByTestId('step-card');
+    expect(cards.map(numberOf)).toEqual(['5', '6']);
+    expect(within(cards[0]).getByTestId('step-card-status')).toHaveTextContent(/^Không thực hiện$/);
+    // Không bước nào có hai thẻ.
+    const titles = screen.getAllByTestId('step-card-title').map((item) => item.textContent);
+    expect(new Set(titles).size).toBe(titles.length);
+  });
+
+  it('kế hoạch chưa có lịch sử bản: một mục như cũ; run chưa xong thì bước chưa giao vẫn "Chờ"', async () => {
+    renderCard({ ...approvedPlan(['done', 'in_progress', 'pending']) });
+    const card = await screen.findByRole('region', { name: 'Kế hoạch: Rà soát mẫu' });
+    expect(within(card).getByTestId('plan-trace')).toHaveTextContent('Lập kế hoạch 3 bước');
+    expect(within(card).getAllByTestId('step-card-status')[2]).toHaveTextContent('Chờ');
   });
 });
 

@@ -49,7 +49,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 
 - **File:** `skills/<skill_id>.md` = front matter YAML (`skill_id` trùng tên file, `name`, `description` = khi nào dùng, `required_tools`) + thân Markdown (`instructions`). Agent bind bằng `skills: [skill_id]`. Parse ở `backend/template/loader.py`, model `Skill` ở `backend/template/model.py`; skill nằm trong nội dung Template version (digest, export/seed lại).
 - **Validate** (`backend/template/validate.py`): skill tồn tại, không trùng, `required_tools` ⊆ tool của agent, thân không rỗng, quét secret, cap mỗi skill `CAI_TEMPLATE_SKILL_MAX_TOKENS` và tổng theo agent `CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS` (§8). Skill không agent nào bind được phép, không cảnh báo.
-- **Runtime** (`backend/harness/runtime/skills.py`, gọi từ `openai_model.py`): skill của agent vào system instructions mỗi lượt, bọc `<<<skill id>>>…<<<hết skill id>>>` kèm nhãn "hướng dẫn quy trình, không cấp quyền". Văn bản skill pin trong `RuntimeSnapshot.skills` nên run giữ skill của Template version đã pin. `/<skill_id>` ở đầu objective của run (run gốc: tin nhắn requester) mà skill được bind cho agent → skill đó lên đầu, prompt ghi là quy trình được yêu cầu; `/<id>` lạ hoặc không bind là chữ bình thường. Runtime áp lại trần tổng hiện hành, bỏ nguyên skill vượt trần và nêu tên trong prompt.
+- **Runtime** (`backend/harness/runtime/skills.py`, gọi từ `openai_model.py`): skill của agent vào system instructions mỗi lượt, bọc `<<<skill id>>>…<<<hết skill id>>>` kèm nhãn "hướng dẫn quy trình, không cấp quyền". Văn bản skill pin trong `RuntimeSnapshot.skills` nên run giữ skill của Template version đã pin. `/<skill_id>` ở đầu objective của run (run gốc: tin nhắn requester) mà skill được bind cho agent → skill đó lên đầu, prompt ghi là quy trình được yêu cầu; `/<id>` lạ hoặc không bind là chữ bình thường. Runtime áp lại trần tổng hiện hành, bỏ nguyên skill vượt trần và nêu tên trong prompt. Sửa đổi 10/10/2026 (Spec 062 D24): protocol native chỉ đưa danh sách skill (id, tên, khi nào dùng) vào prompt (`skill_list_block`); agent đọc thân bằng built-in `load_skill` (`SkillLoader`, chỉ skill bind cho agent trong snapshot đã pin; tự có khi agent bind skill); `/<skill_id>` nạp sẵn thân skill được yêu cầu + dòng hoạt động bước 0. Protocol decision giữ khối đầy đủ.
 - **Config editor:** chọn `skill_ids` trong catalog Template, validate cùng luật, tạo Template version mới. `GET /agents/{id}/configuration` trả `skill_ids`, `skill_catalog`, `skill_options` (id, tên, mô tả; không có thân).
 
 ### Vòng đời: seed, version, export
@@ -1544,25 +1544,34 @@ hỏi/phiếu duyệt của agent con và thẻ giao việc của agent gốc; b
 
 [Spec 042](../specs/042-plan-and-execute.md). Chuẩn ngành, quyết định và câu hỏi mở ở spec.
 
+> Sửa đổi 10/10/2026 ([Spec 062](../specs/062-plan-step-cards-parallel-tasks.md)): kế hoạch là built-in tool `plan`
+> (function `propose_plan`) + skill của Template; bỏ khối `planning:` và cổng kế hoạch (`gate_notice`, `plan_blocked`,
+> `min_steps`). Các mục dưới đã cập nhật theo code.
+
 ### Harness (`harness/runtime/planning.py`, `harness/coordination/graphs.py`)
 
 - Outcome `plan_proposal` (`PlanProposalOutcome`, nội dung `PlanContent`: tiêu đề, phạm vi, 1–12 bước
   `{step_id, title, agent_ref|null, expected_output}`, giả định, câu hỏi mở); `DelegationRequest.plan_step_id`.
-- `build_agent_graph(planning=PlanPolicy(config, delegates))` (runner: `plan_policy_for(config)` từ `AgentConfig.planning`
-  đã pin). Node mới: `record_plan` (kiểm agent của bước, revision mới của proposal `<run>:plan`; bản sửa đổi chỉ đổi câu
-  chữ áp dụng ngay) → `await_plan_decision` (interrupt wait `approval`, proposal `plan.approval`) → `approve_plan` (bản
-  người duyệt sửa nếu có; xác nhận cổng điều tra) / `rework_plan` (`revise`, giới hạn `max_revisions`) / `reject_plan`;
-  `plan_blocked` (cổng kế hoạch `gate_notice`; quá 2 lần nhắc → `plan_required`); `link_plan` (gắn bước, ghi lần giao
-  `attempts` với key lưu như `await_children`). Phase mới `plan_decided`; context có `planning` và `plan` (bản đã duyệt +
-  trạng thái từng bước theo `step_statuses`).
-- Không tăng `GRAPH_VERSION` (chỉ thêm node/field; agent không bật planning đi đường cũ).
+- `build_agent_graph(planning=PlanPolicy(delegates, max_revisions))` (runner: `plan_policy_for(config)` — agent của
+  snapshot đã pin bind built-in `plan`; snapshot pin trước sửa đổi còn khối `planning` cũ `required`/`optional` cũng được
+  để run đang dở chạy xong). Node: `record_plan` (kiểm agent của bước, revision mới của proposal `<run>:plan`; bản sửa đổi
+  chỉ đổi câu chữ áp dụng ngay; agent không bind tool → trả lại `plan.not_enabled`) → `await_plan_decision` (interrupt
+  wait `approval`, proposal `plan.approval`) → `approve_plan` (bản người duyệt sửa nếu có; xác nhận cổng điều tra) /
+  `rework_plan` (`revise`, trần `PLAN_MAX_REVISIONS` = 3) / `reject_plan`; `link_plan` (gắn bước khi khớp, ghi lần giao
+  `attempts` với key lưu như `await_children`; việc không khớp bước vẫn chạy, `plan_step_id` null). Không có cổng (node
+  `plan_blocked` và `gate_notice` đã bỏ). Phase `plan_decided`; context có `planning` (`revisions_left`, `approval`) và
+  `plan` (bản đã áp dụng + trạng thái từng bước theo `step_statuses`).
+- Chỉ dẫn của core (`native_protocol._planning_rules`, `openai_model._planning_block`, mô tả function/field) chỉ mô tả
+  cơ chế: lời gọi tool tạo tin kế hoạch và thẻ bước, cách áp dụng theo chế độ duyệt, `plan_step_id`. Khi nào lập kế
+  hoạch, một bước một agent, tên bước… nằm trong skill của Template (`green_sm_fleet/skills/lap-ke-hoach.md`).
+- Không tăng `GRAPH_VERSION` (thêm/bỏ node không phải điểm chờ; agent không bind `plan` đi đường cũ).
 
 ### Orchestrator, worker, model port
 
 - `Coordinator(plans=PgPlanStore)` lưu `PlanState` sau mỗi lượt graph; phiếu `plan.approval` không kèm report (như
   `step.approval`). Decision kèm bản sửa: `decisions.payload` → `_decided_waits` → `DecisionInput.plan`.
 - `_Decision`: `plan_proposal` + `plan_title`, `plan_scope`, `plan_steps`, `plan_assumptions`, `plan_open_questions`;
-  khối chỉ dẫn `planning` chỉ khi agent bật; `step_outcome(plan_proposal) = ask` (dòng hoạt động).
+  khối chỉ dẫn `planning` chỉ khi agent bind tool `plan`; `step_outcome(plan_proposal) = ask` (dòng hoạt động).
 
 ### Lưu trữ (migration 0035)
 
@@ -1576,8 +1585,10 @@ người duyệt sửa; audit `plan.edited` cùng transaction với decision).
   `ApprovalView.kind = plan`, `AgentThreadSummary.plan_step`.
 - Web: `PlanCard` (thẻ kế hoạch: duyệt / sửa / từ chối kèm lý do, chỉ xem sau quyết định), bảng Tiến độ theo bước
   (`PlanProgress`; không có kế hoạch giữ giai đoạn cũ), thẻ giao việc "Bước n", ApprovalPanel hiện phiếu `plan`.
-- Template: `planning` của agent ([template guide §4.3b](../guides/template-guide.md)); `green_sm_fleet` A01 `required`,
-  `min_steps: 2`.
+- Template: tool `plan` + skill lập kế hoạch ([template guide §4.3b](../guides/template-guide.md)); `green_sm_fleet` A01
+  bind `plan` + `lap-ke-hoach`. Khối `planning:` mới bị từ chối (`loader.retired_planning_issue`); Template version đã lưu
+  còn khối cũ thì bỏ qua khi đọc (`template_from_content`, digest giữ nguyên). `AgentConfig.planning` chỉ còn là field
+  legacy để snapshot cũ đọc được và khớp `config_version`.
 
 ### Test
 
@@ -1860,7 +1871,7 @@ tracing không đổi. Bảng function ↔ outcome, chuẩn ngành và câu hỏ
   `context.tools` (`strict_schema`; không được thì `strict: false` cho riêng tool đó; `strip_optional_nulls` trước gate),
   hành động điều khiển trong registry (`register_control`, `ControlSpec`) có trong context — `delegate` (có `plan_step_id`),
   `ask_requester`, `request_access`, `propose_effect`, `request_step_approval` (`delegate` hoặc null), `propose_plan` (khi
-  có `planning`, Spec 042), tranh luận, `final_answer`, `report_failure` — và function tự sinh cho outcome kind mới của
+  agent bind tool `plan`, Spec 042/062), tranh luận, `final_answer`, `report_failure` — và function tự sinh cho outcome kind mới của
   union `Outcome` (`derived_controls`).
 - `NativeCatalog.tool_choice`: `tools` = cả danh mục (+ `code_interpreter`), bước giới hạn bằng `tool_choice`
   (`required` / function bắt buộc / `allowed_tools`), `parallel_tool_calls: true` mọi bước (khóa cache).
@@ -2544,8 +2555,8 @@ Slice này **chưa có bộ duyệt tự động** (slice 3): ở `auto`, effect
 ### Kế hoạch ở `auto` (§2)
 
 - `record_plan` (`graphs.py`): `planning.plan_auto_applies(state)` → bản kế hoạch (cả bản sửa đổi đổi bước/agent) thành
-  `approved` với `approval: "auto"`, không proposal `plan.approval`, không wait; lượt kế tiếp nhận `plan.auto_applied`. Cổng
-  `required` (`gate_notice`) không đổi: vượt `min_steps` chưa có kế hoạch vẫn bị chặn. `plan_first` giữ nguyên Spec 042.
+  `approved` với `approval: "auto"`, không proposal `plan.approval`, không wait; lượt kế tiếp nhận `plan.auto_applied`. Không
+  có cổng (sửa đổi Spec 062, 10/10/2026). `plan_first` giữ nguyên Spec 042.
 - `PgPlanStore.save`: kế hoạch đổi (status, revision hoặc `approval`) → `version + 1`, audit `plan.auto_applied` (bản tự áp
   dụng) hoặc `plan.<status>` như cũ, và event `run.plan_updated {run_id, root_run_id, revision, status, approval}` (audience
   hội thoại của run gốc; quyền như `run.status_changed`). Runner phát outbox ngay sau khi lưu (`after_commit`).

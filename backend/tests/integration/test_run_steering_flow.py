@@ -9,12 +9,12 @@ import uuid
 from dataclasses import replace
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from harness.coordination import runner
 from harness.runtime.types import (
-    DelegateOutcome, DelegationRequest, FinalOutcome, HumanRequestOutcome, MetricQuery, Observation, Report,
-    ToolRequestOutcome,
+    DelegateOutcome, DelegationRequest, FinalOutcome, HumanRequestOutcome, JoinTaskOutcome, MetricQuery, Observation,
+    Report, ToolRequestOutcome,
 )
 from persistence.checkpoint import postgres_checkpointer
 from persistence.queue import TurnQueue
@@ -40,6 +40,8 @@ class SteerFlowModel:
     on_analyst_first_call = None
     analyst_asks = False
     orchestrator_asks = False
+    # Spec 062 §5: lượt đầu có running_tasks → gọi join_task với số này.
+    join_number: int | None = None
 
     def __init__(self, client, registry, **settings):
         self.registry = registry
@@ -48,6 +50,8 @@ class SteerFlowModel:
         cls = type(self)
         cls.contexts.append(c)
         if c.agent_id == ORCH:
+            if cls.join_number is not None and c.running_tasks:
+                return JoinTaskOutcome(task_number=cls.join_number)
             if cls.orchestrator_asks and not c.history:
                 return HumanRequestOutcome(wait_reason="input", question="Kho nào? (tổng hợp)")
             if not c.child_results:
@@ -87,6 +91,7 @@ def prepare(engine, monkeypatch):
     SteerFlowModel.on_analyst_first_call = None
     SteerFlowModel.analyst_asks = False
     SteerFlowModel.orchestrator_asks = False
+    SteerFlowModel.join_number = None
     monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
     monkeypatch.setattr(runner, "OpenAIModelPort", SteerFlowModel)
 
@@ -252,9 +257,91 @@ def test_stop_child_waiting_for_requester_is_closed_by_worker_and_root_stop_canc
     assert request.status == "cancelled"
 
 
+def post_more(client, headers, conversation_id, text, user=MANAGER):
+    posted = client.post(f"/api/v1/conversations/{conversation_id}/messages", headers=headers(user),
+                         json={"target_agent_id": ORCH, "text": text})
+    assert posted.status_code == 202, posted.text
+    return posted.json()["request_id"]
+
+
+def close_conversation(engine, conversation_id):
+    """Đóng việc còn dở của hội thoại để worker của test sau (cùng org mẫu) không nhận/resume nó."""
+    with engine.begin() as conn:
+        conn.execute(update(runs).where(runs.c.conversation_id == conversation_id,
+                                        runs.c.status.not_in(["succeeded", "failed", "cancelled"]))
+                     .values(status="cancelled"))
+        conn.execute(update(turn_requests).where(turn_requests.c.conversation_id == conversation_id,
+                                                 turn_requests.c.status.in_(["active", "queued"]))
+                     .values(status="cancelled", lease_expires_at=None))
+
+
+def test_join_task_turns_a_new_message_into_the_answer_of_a_running_task(sample, engine, database_url, monkeypatch):
+    """Spec 062 §5 (AC 9): việc #1 của QL đang hỏi QL; QL gửi tin mới cho cùng agent → lượt đầu thấy running_tasks, gọi
+    join_task(1) → tin thành câu trả lời đúng wait/revision của #1 (qua service reply, có audit), request mới kết thúc
+    không câu trả lời riêng, có dòng "→ Đã gửi vào #1 …"."""
+    client, services, headers = sample
+    prepare(engine, monkeypatch)
+    monkeypatch.setenv("CAI_MAX_ACTIVE_REQUESTS_PER_REQUESTER", "3")  # việc #2 chạy song song với #1
+    SteerFlowModel.orchestrator_asks = True
+    conversation_id, first_request = start(client, headers)
+    with postgres_checkpointer(database_url) as cp:
+        worker = runner.build_worker(engine, cp, settings_for())
+        waiting = worker.poll_once()
+        assert waiting.status == "waiting_human", waiting
+        SteerFlowModel.join_number = 1
+        second_request = post_more(client, headers, conversation_id, "@sample-orchestrator kho-a (tổng hợp)")
+        joined = worker.poll_once()
+    assert joined.status == "succeeded", joined
+    first_context = [c for c in SteerFlowModel.contexts if c.agent_id == ORCH][-1]
+    assert first_context.can_join_task and len(first_context.running_tasks) == 1
+    assert first_context.running_tasks[0].startswith("#1 · ") and "Kho nào?" in first_context.running_tasks[0]
+    with engine.connect() as conn:
+        requests_ = {row.request_id: row for row in conn.execute(select(turn_requests).where(
+            turn_requests.c.conversation_id == conversation_id))}
+        line = conn.execute(select(messages).where(messages.c.message_id == f"msg:{joined.run_id}:joined")).one()
+        final = conn.execute(select(messages.c.message_id).where(
+            messages.c.message_id == f"msg:{joined.run_id}:final")).first()
+        reply = conn.execute(select(messages).where(messages.c.run_id == waiting.run_id,
+                                                    messages.c.author_ref == MANAGER)).one()
+        audits = conn.execute(select(audit_events.c.event).where(
+            audit_events.c.org_id == ORG, audit_events.c.actor_id == MANAGER,
+            audit_events.c.event.like("authorization:%"))).scalars().all()
+    assert (requests_[first_request].task_number, requests_[second_request].task_number) == (1, 2)
+    assert requests_[second_request].status == "finished" and requests_[first_request].status == "active"
+    assert line.text.startswith("→ Đã gửi vào #1") and final is None
+    assert reply.text == "kho-a (tổng hợp)"  # bỏ @nhắc đầu tin
+    assert audits  # quyết định quyền của đường trả lời đi qua authorize (có audit)
+    view = client.get(f"/api/v1/conversations/{conversation_id}/messages", headers=headers()).json()["items"]
+    assert any(item["kind"] == "joined" for item in view)
+    requests_view = client.get(f"/api/v1/conversations/{conversation_id}/requests", headers=headers()).json()["items"]
+    assert {item["request_id"]: item["task_number"] for item in requests_view}[first_request] == 1
+    close_conversation(engine, conversation_id)
+
+
+def test_join_task_on_a_running_task_becomes_guidance(sample, engine, database_url, monkeypatch):
+    """Spec 062 §5: việc #1 đang làm (chờ việc con, không hỏi requester) → tin thành điều hướng của run gốc #1."""
+    client, services, headers = sample
+    prepare(engine, monkeypatch)
+    monkeypatch.setenv("CAI_MAX_ACTIVE_REQUESTS_PER_REQUESTER", "3")  # việc #2 chạy song song với #1
+    SteerFlowModel.analyst_asks = True
+    conversation_id, first_request = start(client, headers)
+    with postgres_checkpointer(database_url) as cp:
+        worker = runner.build_worker(engine, cp, settings_for())
+        root = worker.poll_once()
+        assert root.status == "waiting_children", root
+        SteerFlowModel.join_number = 1
+        post_more(client, headers, conversation_id, "ưu tiên kho-a (tổng hợp)")
+        joined = worker.poll_once()
+    assert joined.status == "succeeded", joined
+    with engine.connect() as conn:
+        guidance = conn.execute(select(messages).where(messages.c.message_id == f"msg:{root.run_id}:guidance:1")).one()
+    assert (guidance.author_ref, guidance.text) == (MANAGER, "ưu tiên kho-a (tổng hợp)")
+    close_conversation(engine, conversation_id)
+
+
 def test_requester_queue_runs_other_requesters_in_parallel(engine):
     org = f"org-s2-queue-{uuid.uuid4().hex[:8]}"
-    queue = TurnQueue(engine)
+    queue = TurnQueue(engine, max_active=1)  # trần 1 = hàng chờ theo requester của Spec 055 §4 (Spec 062 §4: env = 1)
     conversation_id = queue.create_conversation(org_id=org, created_by=MANAGER, target_agent_id=ORCH)
 
     def enqueue(requester):

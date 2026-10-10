@@ -1,9 +1,9 @@
 """Kế hoạch của run — plan & execute (Spec 042) qua runner thật + PostgreSQL + HTTP, Template `_sample`.
 
-sample-orchestrator bật `planning: required` đề xuất kế hoạch → run dừng ở wait approval (proposal `plan.approval`,
-notification, message ở hội thoại) → requester sửa rồi duyệt / yêu cầu lập lại / từ chối qua endpoint approval hiện có →
+sample-orchestrator bind tool `plan` (Spec 062 sửa đổi 10/10/2026) gọi tool → run dừng ở wait approval (proposal
+`plan.approval`, notification, message ở hội thoại) → requester sửa rồi duyệt / yêu cầu lập lại / từ chối qua endpoint approval hiện có →
 worker resume: giao việc theo kế hoạch đã duyệt, tiến độ theo bước (`GET /runs/{id}/plan`), thẻ giao việc trỏ bước.
-Agent không bật planning giữ nguyên hành vi.
+Agent không bind tool `plan` giữ nguyên hành vi.
 
 Model scripted, dữ liệu tổng hợp; không gọi model/network thật.
 """
@@ -18,7 +18,6 @@ from harness.runtime.types import (
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import assignments, audit_events, decisions, messages, run_plans
 from template.loader import load_template_dir
-from template.model import Planning
 from test_effect_routing import api, start_chat, worker_for  # noqa: F401  (fixture `api`)
 from test_template_platform import ANALYST, MANAGER, ORCH, READER, REPO, REVIEWER, seed as seed_sample
 from tests.db_support import set_approval_mode
@@ -39,7 +38,7 @@ def _plan() -> PlanProposalOutcome:
 
 
 class PlanModel:
-    """Orchestrator lập kế hoạch (khi có chế độ kế hoạch), rồi giao việc theo các bước của kế hoạch đã duyệt."""
+    """Orchestrator lập kế hoạch (khi bind tool `plan`), rồi giao việc theo các bước của kế hoạch đã duyệt."""
 
     contexts: list = []
 
@@ -70,10 +69,11 @@ class PlanModel:
 
 
 def _template(planning: bool):
+    """`planning` = sample-orchestrator bind built-in tool `plan` (Spec 062 sửa đổi 10/10/2026; `_sample` khai sẵn tool)."""
     template = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     if not planning:
         return template
-    agents = tuple(agent.model_copy(update={"planning": Planning(mode="required", min_steps=2)})
+    agents = tuple(agent.model_copy(update={"tools": (*agent.tools, "plan")})
                    if agent.member_id == ORCH else agent for agent in template.agents)
     return template.model_copy(update={"agents": agents})
 
@@ -170,7 +170,11 @@ def test_plan_edit_approve_then_execute_with_step_progress(flow, engine):
     threads = client.get(f"/api/v1/conversations/{_conversation_of(engine, run_id)}/threads",
                          headers=headers(MANAGER)).json()["items"]
     assert conversation["status"] == "succeeded"
-    assert threads[0]["plan_step"] == {"step_id": "so-lieu", "number": 1, "title": "Đọc số liệu đơn xuất trễ kho-a"}
+    assert threads[0]["plan_step"] == {"step_id": "so-lieu", "number": 1, "title": "Đọc số liệu đơn xuất trễ kho-a",
+                                       "removed": False}
+    assert approved["removed_steps"] == []  # Spec 062 (D6): bản duyệt đầu tiên chưa bỏ bước nào
+    # Spec 062 (D22): chưa có bản trước; bản người duyệt sửa giữ giờ của bản agent gửi.
+    assert done["history"] == [] and approved["created_at"]
     synthesized = [c for c in PlanModel.contexts if c.agent_id == ORCH][-1]
     assert synthesized.plan.edited and [s.status for s in synthesized.plan.steps] == ["done", "in_progress"]
     with engine.connect() as conn:

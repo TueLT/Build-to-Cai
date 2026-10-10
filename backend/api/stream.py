@@ -33,7 +33,8 @@ from runtime_config import ConfigurationError, answer_streaming_enabled, positiv
 from api.errors import unavailable
 from api.schemas.events import EPHEMERAL_FRAME_MODELS, EVENT_MODELS
 from persistence.answer_stream import (
-    MESSAGE_DELTA_FRAME, REASONING_DELTA_FRAME, TYPING_FRAME, AnswerDeltaHub, DeltaSubscription, answer_delta_hub,
+    MESSAGE_DELTA_FRAME, PLAN_DRAFTING_FRAME, REASONING_DELTA_FRAME, TYPING_FRAME, AnswerDeltaHub, DeltaSubscription,
+    answer_delta_hub,
 )
 from task_services.platform import Denied, PlatformServices
 from task_services.stream import StreamService, StreamStart
@@ -276,7 +277,9 @@ def open_stream(
     hub.ensure_started()
     return StreamingResponse(
         _frames(request, service, viewer_id, start, settings, hub,
-                frozenset({TYPING_FRAME}) | frozenset({MESSAGE_DELTA_FRAME} if streaming else set())
+                # Spec 062 §3: "Đang lập kế hoạch…" đi theo cờ stream câu trả lời (cùng sink của lượt model).
+                frozenset({TYPING_FRAME})
+                | frozenset({MESSAGE_DELTA_FRAME, PLAN_DRAFTING_FRAME} if streaming else set())
                 | frozenset({REASONING_DELTA_FRAME} if reasoning else set())),
         media_type=SSE_MEDIA_TYPE,
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},

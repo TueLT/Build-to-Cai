@@ -1,5 +1,5 @@
-# Tool của Template: hai nguồn (Spec 032), cộng built-in `retrieve_evidence` (corpus indexed, section corpus outline) và
-# `code_sandbox`.
+# Tool của Template: hai nguồn (Spec 032), cộng built-in `retrieve_evidence` (corpus indexed, section corpus outline),
+# `code_sandbox`, `plan` (kế hoạch / thẻ bước, Spec 062) và `conversation_files`.
 # 1. Connector `fleet-db` (tools/mcp_fleet_db, DB mock đội xe PostgreSQL `fleet_mock`, Spec 028; bộ sinh v3, Spec 035) —
 #    mô phỏng nền tảng ngoài stream dữ liệu GSM, chỉ dữ liệu động (log, snapshot, phiên, lệnh, KPI, summary, kế hoạch);
 #    tính số trong sandbox chạy code (Spec 024). Danh mục ổn định (điểm, lịch ngày, xe, trạm, cổng, quy tắc…) là Google
@@ -30,6 +30,10 @@ tools:
 
   - tool_id: code_sandbox
     description: Chạy Python (pandas) không mạng trên file của run để tính chỉ số (phân tích thăm dò, cite sandbox:)
+
+  # Spec 062 (sửa đổi 10/10/2026): kế hoạch / thẻ bước của yêu cầu; cách lập kế hoạch ở skill lap-ke-hoach.
+  - tool_id: plan
+    description: Tạo hoặc cập nhật kế hoạch và thẻ bước của yêu cầu nhiều bước (mỗi bước một thẻ người dùng thấy)
 
   # Spec 031 §1: file của hội thoại (người tải lên / agent lưu, bền qua các yêu cầu) và file của yêu cầu này.
   - tool_id: conversation_files

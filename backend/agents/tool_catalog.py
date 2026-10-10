@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from governance.auth.actions import ACTION_REGISTRY, Action, ResourceType
 from harness.runtime.types import ConversationFilesQuery, FileQuery, KnowledgeQuery, MeetingQuery, MetricQuery, \
-    SandboxQuery, TemplateChangeQuery
+    PlanContent, SandboxQuery, TemplateChangeQuery
 from memory.model import memory_tool_parameters
 
 
@@ -184,6 +184,19 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         required_actions=(
             ToolActionRequirement(action=Action.TEMPLATE_PROPOSE, resource_type=ResourceType.TEMPLATE),
         ),
+    ),
+    # Spec 062 (sửa đổi 10/10/2026): kế hoạch / thẻ bước của yêu cầu. Agent chỉ lập kế hoạch khi Template bind tool này;
+    # cách viết bước (khi nào lập, tên bước…) nằm trong skill của Template, không ở core. Chỉ ghi kế hoạch của chính run
+    # (state + `run_plans`), không đọc nguồn nên không có grant riêng: quyền = requester có `agent.execute` trên agent ∩
+    # agent bind tool. Áp dụng ngay hay chờ requester duyệt theo chế độ duyệt của requester (Spec 054).
+    "plan": ToolDefinition(
+        tool_id="plan",
+        name="Kế hoạch (thẻ bước)",
+        description="Tạo hoặc cập nhật kế hoạch / thẻ bước của yêu cầu này (tiêu đề, phạm vi, các bước theo thứ tự với "
+                    "agent nhận, kết quả mong đợi, giả định, câu hỏi mở); áp dụng ngay hoặc chờ requester duyệt theo "
+                    "chế độ duyệt của requester.",
+        parameters=PlanContent.model_json_schema(),
+        risk_tier=ToolRiskTier.W,
     ),
 }
 

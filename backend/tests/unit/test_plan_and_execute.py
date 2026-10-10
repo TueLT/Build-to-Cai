@@ -1,11 +1,12 @@
 """Kế hoạch của run — plan & execute (Spec 042) trên graph hợp nhất với port giả.
 
-- Agent bật `planning` đề xuất kế hoạch → run chờ con người duyệt (proposal `plan.approval`), chưa giao việc nào.
+- Agent bind tool `plan` (Spec 062 sửa đổi 10/10/2026) gọi tool → run chờ con người duyệt (proposal `plan.approval`),
+  chưa giao việc nào.
 - Duyệt / sửa rồi duyệt (bản sửa là bản được duyệt) / yêu cầu lập lại (có giới hạn) / từ chối.
-- Cổng kế hoạch: `required` chặn giao việc/effect từ ngưỡng `min_steps`; sau khi duyệt, việc giao phải gắn một bước.
+- Không có cổng: giao việc trước khi có kế hoạch hoặc ngoài kế hoạch vẫn chạy (không gắn bước, không có thẻ bước).
 - Kế hoạch đã duyệt vào context kèm trạng thái từng bước (lỗi → giao lại vẫn trong bước đó; kết quả một phần).
 - Bản sửa đổi giữa chừng: đổi bước/agent → duyệt lại; chỉ đổi câu chữ → áp dụng ngay.
-- Agent không bật planning giữ nguyên hành vi.
+- Agent không bind tool `plan` giữ nguyên hành vi, lời gọi kế hoạch bị trả lại.
 
 Mọi ID/nội dung là FIXTURE tổng hợp; port giả, không gọi DB/model thật.
 """
@@ -19,12 +20,11 @@ import test_harness_topology as topo
 from harness.coordination.graphs import build_agent_graph
 from harness.coordination.orchestrator import Coordinator
 from harness.runtime.planning import (
-    PlanPolicy, child_outcome, gate_notice, link_delegations, plan_diff, step_statuses, validate_plan,
+    PlanPolicy, child_outcome, link_delegations, plan_diff, step_statuses, validate_plan,
 )
 from harness.runtime.types import (
     PLAN_APPROVAL_ACTION, ChildResult, DecisionInput, DelegateOutcome, DelegationRequest, FinalOutcome,
-    HumanRequestOutcome, ModelContext, PartialResult, PlanAttempt, PlanContent, PlanningConfig, PlanProposalOutcome,
-    PlanStep, ToolRequestOutcome,
+    ModelContext, PartialResult, PlanAttempt, PlanContent, PlanProposalOutcome, PlanState, PlanStep, PlanVersion,
 )
 
 COORD, SP, KB = topo.COORDINATOR, topo.SHAREPOINT, topo.KB
@@ -65,16 +65,15 @@ def _both(_: ModelContext) -> DelegateOutcome:
     return _delegate(("metrics", SP, "s1"), ("knowledge", KB, "s2"))
 
 
-def make(script: dict, *, mode: str = "required", min_steps: int = 2, max_revisions: int = 3,
-         explore: bool = True, planning: bool = True, investigate_gate: bool = False):
+def make(script: dict, *, max_revisions: int = 3, planning: bool = True, investigate_gate: bool = False):
     journal: list[str] = []
     base = {(SP, "act"): topo.sharepoint_act, (KB, "act"): topo.kb_act}
     model = topo.FakeModel(journal, base | script)
     checkpointer = InMemorySaver()
     common = dict(model=model, checkpointer=checkpointer, effect=topo.FakeEffectPort(),
                   effect_catalog=topo.FIXTURE_CATALOG)
-    policy = PlanPolicy(PlanningConfig(mode=mode, min_steps=min_steps, max_revisions=max_revisions,
-                                       explore_before_plan=explore), delegates=(SP, KB)) if planning else None
+    # `planning` = agent bind tool `plan` (runner: `plan_policy_for`).
+    policy = PlanPolicy(delegates=(SP, KB), max_revisions=max_revisions) if planning else None
     graphs = {COORD: build_agent_graph(**common, planning=policy),
               SP: build_agent_graph(**common, metrics=topo.FakeMetricsPort()),
               KB: build_agent_graph(**common, knowledge=topo.FakeKnowledgePort())}
@@ -151,10 +150,12 @@ def test_link_delegations_explicit_auto_and_off_plan():
     plan = _plan()
     linked, unmatched = link_delegations(plan, [{"target_agent_id": SP, "plan_step_id": None, "delegation_key": "k"}])
     assert linked[0]["plan_step_id"] == "s1" and not unmatched
-    _, unmatched = link_delegations(plan, [{"target_agent_id": KB, "plan_step_id": "s1", "delegation_key": "k"}])
-    assert unmatched == [KB]  # bước s1 giao cho SP, không phải KB
-    _, unmatched = link_delegations(plan, [{"target_agent_id": COORD, "plan_step_id": "s3", "delegation_key": "k"}])
-    assert unmatched == [COORD]
+    # Không có cổng (Spec 062 sửa đổi 10/10): việc không khớp bước vẫn giữ trong danh sách, không gắn bước.
+    linked, unmatched = link_delegations(plan, [{"target_agent_id": KB, "plan_step_id": "s1", "delegation_key": "k"}])
+    assert unmatched == [KB] and linked == [{"target_agent_id": KB, "plan_step_id": None, "delegation_key": "k"}]
+    linked, unmatched = link_delegations(plan, [{"target_agent_id": COORD, "plan_step_id": "s3", "delegation_key": "k"},
+                                                {"target_agent_id": SP, "plan_step_id": None, "delegation_key": "m"}])
+    assert unmatched == [COORD] and [item["plan_step_id"] for item in linked] == [None, "s1"]
 
 
 def test_step_statuses_retry_partial_self_steps_and_failure():
@@ -190,24 +191,6 @@ def test_self_step_before_delegated_step_is_done_once_later_step_starts():
         "done", "in_progress"]
 
 
-def test_gate_notice_thresholds():
-    policy = PlanPolicy(PlanningConfig(mode="required", min_steps=2), delegates=(SP, KB))
-    one = _delegate(("m", SP, None)).model_dump(mode="json")
-    two = _both(None).model_dump(mode="json")
-    assert gate_notice(policy, {}, one) is None  # một việc giao: dưới ngưỡng, không cần kế hoạch
-    assert gate_notice(policy, {}, two) is not None
-    assert gate_notice(policy, {"child_results": {"a": {}}}, one) is not None  # việc thứ hai trong run
-    effect = HumanRequestOutcome(wait_reason="approval", proposal=topo.fixture_proposal()).model_dump(mode="json")
-    assert gate_notice(policy, {"child_results": {"a": {}}}, effect) is not None
-    tool = ToolRequestOutcome(tool="retrieve_evidence", knowledge_query={"query": "x"}).model_dump(mode="json")
-    assert gate_notice(policy, {}, tool) is None
-    strict = PlanPolicy(PlanningConfig(mode="required", explore_before_plan=False))
-    assert gate_notice(strict, {}, tool) is not None
-    optional = PlanPolicy(PlanningConfig(mode="optional"), delegates=(SP, KB))
-    assert gate_notice(optional, {}, two) is None
-    assert gate_notice(None, {}, two) is None
-
-
 # --- Luồng trên graph ---
 
 
@@ -233,7 +216,7 @@ def test_plan_waits_for_approval_before_any_delegation_then_executes_per_plan():
     assert run.output["question"].splitlines()[1:4] == [
         "Phạm vi: FIXTURE phạm vi", f"1. FIXTURE đọc số liệu — {SP}", f"2. FIXTURE tìm evidence — {KB}"]
     assert h.plans.saved[run.run_id]["status"] == "proposed"
-    assert seen[0].planning.mode == "required" and seen[0].plan is None
+    assert seen[0].planning.approval == "required" and seen[0].plan is None
 
     decided = decide(h, run.run_id, "approve")
     assert decided.status == "waiting_children"
@@ -308,24 +291,20 @@ def test_reject_stops_without_delegation():
     assert h.assignments.rows == {} and len(h.model.calls) == 1
 
 
-def test_required_mode_blocks_multi_delegation_until_plan():
+def test_delegation_without_plan_is_not_blocked():
+    """Spec 062 (sửa đổi 10/10/2026): không có cổng — agent bind `plan` mà giao nhiều việc không lập kế hoạch thì việc vẫn
+    chạy; không có kế hoạch, không có phiếu, không có thẻ bước."""
     def coordinator(ctx: ModelContext):
-        if ctx.phase == "plan_decided" and ctx.plan is None:
-            return _plan()  # sau khi bị chặn: lập kế hoạch
-        if ctx.plan is None:
-            return _both(ctx)
         if not ctx.child_results:
-            return _delegate(("metrics", SP, None), ("knowledge", KB, None))  # platform tự gắn bước
-        return FinalOutcome(summary="FIXTURE xong")
+            return _both(ctx)
+        return FinalOutcome(summary="FIXTURE xong không kế hoạch")
 
-    h = make({(COORD, "act"): coordinator, (COORD, "plan_decided"): coordinator})
+    h = make({(COORD, "act"): coordinator})
     run = start(h)
-    assert (run.status, run.wait_reason) == ("waiting_human", "approval") and h.assignments.rows == {}
-    blocked = h.model.calls[1]
-    assert blocked.phase == "plan_decided" and "kế hoạch" in blocked.feedback
-    decide(h, run.run_id, "approve")
-    assert [a["step_id"] for a in h.plans.saved[run.run_id]["attempts"]] == ["s1", "s2"]
+    assert run.status == "waiting_children" and h.proposals.recorded == []
+    assert {a.target_agent_id for a in h.assignments.rows.values()} == {SP, KB}
     assert finish_children(h, run.run_id).status == "succeeded"
+    assert run.run_id not in h.plans.saved
 
 
 def test_single_domain_request_needs_no_plan():
@@ -341,36 +320,33 @@ def test_single_domain_request_needs_no_plan():
     assert run.run_id not in h.plans.saved
 
 
-def test_agent_ignoring_plan_requirement_fails_after_notices():
-    h = make({(COORD, "act"): _both, (COORD, "plan_decided"): _both})
-    run = start(h)
-    assert run.status == "failed" and run.failure["code"] == "plan_required"
-    assert h.assignments.rows == {}
-
-
-def test_off_plan_delegation_after_approval_is_blocked_and_revision_needs_reapproval():
+def test_off_plan_delegation_after_approval_runs_without_step_and_revision_needs_reapproval():
     def coordinator(ctx: ModelContext):
         if ctx.plan is None:
             return _plan(steps=[PlanStep(step_id="s1", title="FIXTURE đọc số liệu", agent_ref=SP)])
-        if ctx.plan.status == "approved" and ctx.plan.revision == 1:
-            if "không khớp" in (ctx.feedback or ""):
-                return _plan(steps=[PlanStep(step_id="s1", title="FIXTURE đọc số liệu", agent_ref=SP),
-                                    PlanStep(step_id="s2", title="FIXTURE tìm evidence", agent_ref=KB)])
-            return _delegate(("knowledge", KB, None))  # KB không có bước trong kế hoạch
-        if not ctx.child_results:
-            return _delegate(("knowledge", KB, "s2"))
+        if ctx.plan.revision == 1 and not ctx.child_results:
+            return _delegate(("knowledge", KB, None))  # KB không có bước trong kế hoạch: vẫn chạy
+        if ctx.plan.revision == 1:
+            return _plan(steps=[PlanStep(step_id="s1", title="FIXTURE đọc số liệu", agent_ref=SP),
+                                PlanStep(step_id="s2", title="FIXTURE tìm evidence", agent_ref=KB)])
         return FinalOutcome(summary="FIXTURE xong")
 
-    h = make({(COORD, "act"): coordinator, (COORD, "plan_decided"): coordinator})
+    h = make({(COORD, "act"): coordinator, (COORD, "plan_decided"): coordinator, (COORD, "synthesize"): coordinator})
     run = start(h)
-    revised = decide(h, run.run_id, "approve")
-    # Giao ngoài kế hoạch bị chặn; agent đề xuất bản sửa đổi (thêm bước) → phải duyệt lại.
+    decided = decide(h, run.run_id, "approve")
+    assert decided.status == "waiting_children"
+    (assignment,) = h.assignments.rows.values()
+    assert assignment.target_agent_id == KB
+    assert h.plans.saved[run.run_id]["attempts"] == []  # không gắn bước nào: không có thẻ bước
+    revised = finish_children(h, run.run_id)
+    # Bản sửa đổi thêm bước → phải duyệt lại (chế độ Duyệt kế hoạch).
     assert (revised.status, revised.wait_reason, revised.wait_revision) == ("waiting_human", "approval", 2)
-    assert h.assignments.rows == {}
     payload = h.proposals.recorded[-1]["payload"]
     assert payload["revision_of"] == 1 and payload["diff"]["added"] == ["s2"]
-    assert decide(h, run.run_id, "approve").status == "waiting_children"
-    assert finish_children(h, run.run_id).status == "succeeded"
+    assert decide(h, run.run_id, "approve").status == "succeeded"
+    # Spec 062 (D22): bản 1 đã duyệt vẫn còn (history), bản 2 người duyệt là bản hiện hành.
+    saved = h.plans.saved[run.run_id]
+    assert [item["revision"] for item in saved["history"]] == [1] and saved["approved"]["revision"] == 2
 
 
 def test_wording_only_revision_applies_without_reapproval():
@@ -390,6 +366,7 @@ def test_wording_only_revision_applies_without_reapproval():
     assert done.status == "succeeded" and len(h.proposals.recorded) == 1
     approved = h.plans.saved[run.run_id]["approved"]
     assert (approved["revision"], approved["approval"], approved["title"]) == (2, "not_required", "FIXTURE tiêu đề rõ hơn")
+    assert [item["revision"] for item in h.plans.saved[run.run_id]["history"]] == [1]
 
 
 def test_approving_plan_counts_as_investigate_confirmation():
@@ -472,46 +449,75 @@ def test_stale_decision_revision_is_rejected():
         h.coordinator.decide(run.run_id, DecisionInput(choice="approve", proposal_revision=1))
 
 
-# --- Cấu hình Template (`planning`) ---
+# --- Tool `plan` thay khối `planning` (Spec 062 sửa đổi 10/10/2026) ---
 
 
-def test_template_planning_config_validation_and_runtime_mapping():
+def test_template_rejects_planning_block_and_runtime_has_no_planning():
     from agents.registry import AgentConfig
-    from template.model import AgentMember, Planning
+    from template.model import AgentMember
     from template.runtime import agent_config
 
-    with pytest.raises(ValueError):
-        Planning(mode="always")
-    with pytest.raises(ValueError):
-        Planning(mode="required", min_steps=0)
-    with pytest.raises(ValueError):
-        Planning(mode="required", min_steps=13)
-    with pytest.raises(ValueError):
-        Planning(mode="required", max_revisions=0)
     base = dict(member_id="fixture-lead", display_name="FIXTURE", position="FIXTURE", supervisor_role="fixture-role",
                 model_ref="fixture-model", instructions="FIXTURE", delegates=("fixture-a",))
-    plain = AgentMember(**base)
-    assert "planning" not in plain.model_dump(mode="json")  # không khai: nội dung/digest Template cũ không đổi
-    assert agent_config(plain, revision=1).planning is None
-    off = AgentMember(**base, planning=Planning(mode="off"))
-    assert agent_config(off, revision=1).planning is None  # off = không có chế độ kế hoạch
-    on = AgentMember(**base, planning=Planning(mode="required", min_steps=3, explore_before_plan=False))
-    config = agent_config(on, revision=1)
-    assert config.planning == PlanningConfig(mode="required", min_steps=3, explore_before_plan=False)
-    # Pin trong snapshot: field có mặt khi khai, vắng khi không khai (config_version của agent cũ không đổi).
-    dumped = config.model_dump(mode="json")
-    assert dumped["planning"]["mode"] == "required" and AgentConfig.model_validate(dumped).planning == config.planning
-    assert "planning" not in agent_config(plain, revision=1).model_dump(mode="json")
+    with pytest.raises(ValueError):
+        AgentMember(**base, planning={"mode": "required", "min_steps": 2})
+    config = agent_config(AgentMember(**base, tools=("plan",)), revision=1)
+    assert config.planning is None and "planning" not in config.model_dump(mode="json")
+    # Snapshot pin trước sửa đổi: khối `planning` cũ vẫn đọc được và giữ nguyên (config_version không đổi).
+    legacy = {**config.model_dump(mode="json"), "planning": {"mode": "required", "min_steps": 2}}
+    parsed = AgentConfig.model_validate(legacy)
+    assert parsed.model_dump(mode="json") == legacy
 
 
-def test_runner_policy_uses_agent_delegates():
+def test_runner_policy_follows_plan_tool_binding():
+    from agents.registry import AgentConfig
     from harness.coordination.runner import plan_policy_for
-    from template.model import AgentMember, Planning
+    from template.model import AgentMember
     from template.runtime import agent_config
 
     member = AgentMember(member_id="fixture-lead", display_name="FIXTURE", position="FIXTURE",
                          supervisor_role="fixture-role", model_ref="fixture-model", instructions="FIXTURE",
-                         delegates=("fixture-a", "fixture-b"), planning=Planning(mode="optional"))
+                         delegates=("fixture-a", "fixture-b"), tools=("plan",))
     policy = plan_policy_for(agent_config(member, revision=1))
     assert policy.allowed("fixture-lead") == ["fixture-lead", "fixture-a", "fixture-b"]
-    assert plan_policy_for(agent_config(member.model_copy(update={"planning": None}), revision=1)) is None
+    unbound = agent_config(member.model_copy(update={"tools": ()}), revision=1)
+    assert plan_policy_for(unbound) is None  # không bind tool `plan` → không lập kế hoạch được
+    legacy = AgentConfig.model_validate({**unbound.model_dump(mode="json"), "planning": {"mode": "required"}})
+    assert plan_policy_for(legacy) is not None  # run đang dở pin trước sửa đổi vẫn lập kế hoạch tới khi kết thúc
+    off = AgentConfig.model_validate({**unbound.model_dump(mode="json"), "planning": {"mode": "off"}})
+    assert plan_policy_for(off) is None
+
+
+def test_with_removed_keeps_dropped_steps_across_revisions():
+    """Spec 062 (D6): bản sửa đổi mang theo bước đã bỏ của các bản trước (thẻ gạch ngang); bước thêm lại thì ra khỏi."""
+    from harness.runtime.planning import with_removed
+    from harness.runtime.types import PlanVersion
+
+    def version(steps: list[PlanStep], revision: int) -> PlanVersion:
+        return PlanVersion(**_plan(steps=steps).model_dump(exclude={"outcome_kind"}), revision=revision)
+
+    first = version(_plan().steps, 1)
+    second = with_removed(version([first.steps[0], first.steps[2]], 2), first)
+    assert [step.step_id for step in second.removed_steps] == ["s2"]
+    third = with_removed(version([first.steps[2]], 3), second)
+    assert [step.step_id for step in third.removed_steps] == ["s2", "s1"]
+    back = with_removed(version([first.steps[1], first.steps[2]], 4), third)
+    assert [step.step_id for step in back.removed_steps] == ["s1"]
+    assert with_removed(first, None) is first
+
+
+def test_plan_view_history_takes_live_status_by_step_id():
+    """Spec 062 (D22): bản đã áp dụng trước giữ nội dung của chính bản đó; trạng thái/luồng theo bước cùng step_id."""
+    from task_services.plans import _history
+
+    old = PlanVersion(title="FIXTURE v1", revision=1, approval="auto", steps=[
+        PlanStep(step_id="s1", title="FIXTURE bước một", agent_ref=SP),
+        PlanStep(step_id="s2", title="FIXTURE bước hai", agent_ref=KB)])
+    plan = PlanState(plan_id="p", status="approved", history=[old], approved=PlanVersion(
+        title="FIXTURE v2", revision=2, approval="auto", steps=[PlanStep(step_id="s1", title="FIXTURE đổi tên", agent_ref=SP)]))
+    live = [{"step_id": "s1", "status": "done", "attempts": 1, "thread_ids": ["a1"]},
+            {"step_id": "s2", "status": "in_progress", "attempts": 1, "thread_ids": ["a2"]}]
+    (view,) = _history(plan, live)
+    assert view["revision"] == 1 and view["removed_steps"] == []
+    assert [(s["number"], s["title"], s["status"], s["thread_ids"]) for s in view["steps"]] == [
+        (1, "FIXTURE bước một", "done", ["a1"]), (2, "FIXTURE bước hai", "in_progress", ["a2"])]

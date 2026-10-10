@@ -88,7 +88,7 @@ describe('Sơ đồ phân cấp agent trên Workspace', () => {
       revision: 0, status: 'live', retry: vi.fn(), subscribeAnswerDeltas: () => () => {},
       subscribeReasoningDeltas: () => () => {},
       subscribeActivity: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-      subscribeTyping: () => () => {},
+      subscribeTyping: () => () => {}, subscribePlanDrafting: () => () => {},
     };
     render(
       <WorkspaceStreamContext.Provider value={stream}>

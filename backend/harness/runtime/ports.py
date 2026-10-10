@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
-from typing import Protocol
+from typing import Any, Protocol
 
 from harness.runtime.budget import TreeLimits, TreeUsage
 from harness.runtime.types import (
@@ -133,6 +133,24 @@ class TemplateChangePort(Protocol):
     đổi không hợp lệ, requester tự sửa được) → `status=error` kèm thông điệp cho model báo lại requester."""
 
     def propose(self, query: TemplateChangeQuery, *, run_id: str, scope_ref: str, call_id: str) -> ToolCallResult: ...
+
+
+class TaskJoinPort(Protocol):
+    """Spec 062 §5: việc đang chạy khác của chính requester với cùng agent gốc trong hội thoại (`running_tasks`), và
+    `join_task` — chuyển tin mở request của run gốc thành câu trả lời (việc đang hỏi requester) hoặc điều hướng của việc
+    #n, dưới danh tính requester (`request.reply`, cùng đường với `POST /runs/{id}/replies|guidance`).
+
+    - `running_tasks(run_id)`: mỗi việc một dòng "#n · tên việc · trạng thái"; rỗng khi run không phải run gốc của
+      request hội thoại hoặc không có việc nào.
+    - `problem(run_id, task_number)`: lý do không join được (đưa model sửa), None = được.
+    - `join(run_id, task_number)`: `{"number", "title", "mode": "reply"|"guidance", "request_id"}`; raise khi việc đã
+      kết thúc/đổi trạng thái hoặc bị từ chối quyền."""
+
+    def running_tasks(self, run_id: str) -> list[str]: ...
+
+    def problem(self, run_id: str, task_number: int) -> str | None: ...
+
+    def join(self, run_id: str, task_number: int) -> dict[str, Any]: ...
 
 
 class SandboxExecPort(Protocol):

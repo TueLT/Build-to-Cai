@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import insert, select, text, update
-from sqlalchemy.exc import IntegrityError
 
 from api.main import create_app
 from domain.canonical import content_digest
@@ -266,21 +265,41 @@ def test_room_message_starts_work_only_for_mentioned_agents(room, engine):
 
 
 def test_two_requesters_can_be_active_in_parallel(room, engine):
-    """Q9/Q22: một việc mỗi requester mỗi phòng, nhiều requester song song — index "active" theo requester (Spec 055 §4,
-    migration 0047)."""
+    """Q9/Q22: nhiều requester song song trong phòng; Spec 062 §4 (migration 0058): một requester cũng có nhiều việc active
+    (trần `CAI_MAX_ACTIVE_REQUESTS_PER_REQUESTER` kiểm ở claim, không còn unique index ở DB)."""
     with engine.connect() as conn:
         definition = conn.execute(text("SELECT indexdef FROM pg_indexes WHERE indexname = "
-                                       "'uq_turn_requests_one_active_per_requester'")).scalar_one_or_none() or ""
-    assert "requester_id" in definition
+                                       "'ix_turn_requests_active_per_requester'")).scalar_one_or_none() or ""
+    assert "requester_id" in definition and "UNIQUE" not in definition
     client, _ = room
     open_room(client)
-    ids = [post(client, user, "FIXTURE song song").json()["request_id"] for user in (MANAGER, ADMIN)]
+    ids = [post(client, user, "FIXTURE song song").json()["request_id"] for user in (MANAGER, ADMIN, MANAGER)]
     with engine.begin() as conn:
         conn.execute(update(turn_requests).where(turn_requests.c.request_id.in_(ids)).values(status="active"))
-    with pytest.raises(IntegrityError):
-        with engine.begin() as conn:
-            extra = post(client, MANAGER, "FIXTURE thêm").json()["request_id"]
-            conn.execute(update(turn_requests).where(turn_requests.c.request_id == extra).values(status="active"))
+        numbers = dict(conn.execute(select(turn_requests.c.request_id, turn_requests.c.task_number).where(
+            turn_requests.c.request_id.in_(ids))).all())
+    assert sorted(numbers.values()) == sorted(set(numbers.values())) and None not in numbers.values()
+    with engine.begin() as conn:
+        conn.execute(update(turn_requests).where(turn_requests.c.conversation_id == CONVERSATION,
+                                                 turn_requests.c.status.in_(["active", "queued"]))
+                     .values(status="cancelled"))
+
+
+def test_parallel_task_history_excludes_unfinished_task(room, engine):
+    """Spec 062 (D11, AC 7): việc B chạy song song với việc A của cùng requester — history của B không có tin của A khi A
+    chưa kết thúc; A kết thúc thì tin của A vào history của lượt sau."""
+    client, services = room
+    open_room(client)
+    first = post(client, MANAGER, "FIXTURE việc A lập lịch ca sáng").json()["request_id"]
+    second = post(client, MANAGER, "FIXTURE việc B xem trạm sạc").json()["request_id"]
+    with engine.begin() as conn:
+        conn.execute(update(turn_requests).where(turn_requests.c.request_id.in_([first, second])).values(status="active"))
+    texts = [item["text"] for item in services.history_for_request(MANAGER, request_id=second)]
+    assert not any("việc A" in text for text in texts), texts
+    finish(engine, first)
+    later = post(client, MANAGER, "FIXTURE việc C").json()["request_id"]
+    texts = [item["text"] for item in services.history_for_request(MANAGER, request_id=later)]
+    assert any("việc A" in text for text in texts) and not any("việc B" in text for text in texts), texts
     with engine.begin() as conn:
         conn.execute(update(turn_requests).where(turn_requests.c.conversation_id == CONVERSATION,
                                                  turn_requests.c.status.in_(["active", "queued"]))

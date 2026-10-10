@@ -17,6 +17,7 @@ thuộc class Python. Checkpoint resume theo tên node nên đổi graph phải 
 (`agents.snapshot`); run pin phiên bản cũ bị kết thúc với `graph_version_retired` (Spec 015 §3).
 """
 
+import json
 import logging
 import random
 import time
@@ -60,13 +61,14 @@ from harness.runtime.progress import (
     clean_note, fallback_note, finished_children, model_text_capture, reset_model_text, tool_activity_label,
 )
 from harness.runtime.sandbox import sandbox_results
+from harness.runtime.skills import SkillLoader, requested_skill
 from harness.runtime.source_views import SourceCatalog, build_source_views
 from harness.runtime.transcript import transcript_capture
 from harness.runtime.ports import (
     ConnectorToolPort, ContextKnowledgePort, EffectPort, FileReadPort, KnowledgePort, MeetingPort, MemberQuestionPort,
     MemoryPort,
-    MetricsPort, ModelPort, PausePort, RetrievalApprovalPort, RunSteeringPort, SandboxExecPort, TemplateChangePort,
-    ToolDrift, TreeBudgetPort, ConversationFilesPort,
+    MetricsPort, ModelPort, PausePort, RetrievalApprovalPort, RunSteeringPort, SandboxExecPort, TaskJoinPort,
+    TemplateChangePort, ToolDrift, TreeBudgetPort, ConversationFilesPort,
 )
 from harness.runtime.step_approval import (
     action_key, build_step_proposal, decision_feedback, is_rejected, step_wait,
@@ -74,8 +76,8 @@ from harness.runtime.step_approval import (
 from harness.runtime.provider_errors import provider_turn
 from harness.runtime.rate_limit import CHILD_PRIORITY, ROOT_PRIORITY
 from harness.runtime.planning import (
-    MAX_PLAN_NOTICES, PlanPolicy, build_plan_proposal, gate_notice, link_delegations, load_plan, plan_auto_applies,
-    plan_context, plan_diff, plan_id_for, plan_question, plan_wait, planning_option, validate_plan,
+    MAX_PLAN_NOTICES, PLAN_MAX_REVISIONS, PlanPolicy, build_plan_proposal, link_delegations, load_plan, plan_auto_applies,
+    plan_context, plan_diff, plan_id_for, plan_question, plan_wait, planning_option, validate_plan, with_removed,
 )
 from harness.runtime.types import (
     MODEL_OUTPUT_INVALID,
@@ -83,10 +85,12 @@ from harness.runtime.types import (
     PAUSE_REQUESTED,
     PROVIDER_BACKOFF,
     PROVIDER_UNAVAILABLE,
+    LOAD_SKILL_TOOL_ID,
     READ_FILE_TOOL_ID,
     SANDBOX_TOOL_ID,
     AskParentOutcome,
     ChildResult,
+    JoinTaskOutcome,
     DebateAssessment,
     DebateAssessmentOutcome,
     DebateConfig,
@@ -1042,8 +1046,8 @@ def _base_context(state: dict[str, Any],
              feedback: str | None = None, debate_config: DebateConfig | None = None,
              policy: ContextPolicy | None = None, plan_policy: PlanPolicy | None = None) -> ModelContext:
     """Context lượt model từ state. `policy` (Spec 041): kết quả tool cũ đã dùng thành dòng tóm tắt, kết quả con cô
-    đọng; state (evidence thô) không đổi. `plan_policy` (Spec 042): chế độ kế hoạch + kế hoạch của run kèm trạng thái
-    từng bước."""
+    đọng; state (evidence thô) không đổi. `plan_policy` (Spec 042): agent bind tool `plan` → `planning` + kế hoạch của
+    run kèm trạng thái từng bước."""
     view = view_state(state, policy, phase)
     proposal = state.get("proposal")
     debate = state.get("debate")
@@ -1101,6 +1105,7 @@ def build_agent_graph(
     template_change: TemplateChangePort | None = None,
     sandbox_exec: SandboxExecPort | None = None,
     conversation_files: ConversationFilesPort | None = None,
+    skills: SkillLoader | None = None,
     context_policy: ContextPolicy | None = None,
     cached_input_weight: float = 1.0,
     planning: PlanPolicy | None = None,
@@ -1111,6 +1116,7 @@ def build_agent_graph(
     member_questions: MemberQuestionPort | None = None,
     access_question: Callable[[list[str]], str | None] | None = None,
     source_catalog: SourceCatalog | None = None,
+    task_join: TaskJoinPort | None = None,
 ):
     """Một graph cho mọi agent; port tool/nguồn được inject theo binding của agent.
 
@@ -1153,12 +1159,15 @@ def build_agent_graph(
     - `conversation_files` (Spec 031 §1): built-in `conversation_files` — file của hội thoại (bền qua các yêu cầu) và
       file của yêu cầu; `write`/`keep` lưu file mới vào hội thoại kèm nguồn run đã dùng (`citable_source_ids`, ghi gốc).
       None = agent không bind tool đó. Kết quả vào `tool_results`.
+    - `skills` (Spec 062 D24): built-in `load_skill` — thân skill bind cho agent theo snapshot đã pin (prompt native chỉ
+      có danh sách skill). None = agent không bind skill nào. Kết quả vào `tool_results` (không evidence).
     - `context_policy` (Spec 041): context gọn — kết quả con cô đọng, kết quả tool cũ đã dùng thành dòng tóm tắt. None
       = context đủ như trước. `cached_input_weight`: trọng số token vào đã cache khi tính ngân sách (Spec 041 §4).
-    - `planning` (Spec 042): chế độ kế hoạch của agent (Template `planning` + delegate của agent). Outcome
-      `plan_proposal` → chờ con người duyệt / sửa / yêu cầu lập lại (proposal `plan.approval`); trước khi kế hoạch được
-      duyệt, cổng kế hoạch chặn giao việc/effect vượt ngưỡng; sau khi duyệt, mỗi việc giao phải gắn một bước. None =
-      agent không có chế độ kế hoạch (`plan_proposal` bị trả lại với thông báo).
+    - `planning` (Spec 042; Spec 062 sửa đổi 10/10/2026): agent được bind built-in tool `plan` (+ delegate của agent).
+      Outcome `plan_proposal` (lời gọi tool) tạo / cập nhật kế hoạch và thẻ bước: chế độ duyệt Tự động áp dụng ngay, Duyệt
+      kế hoạch chờ con người duyệt / sửa / yêu cầu lập lại (proposal `plan.approval`). Không có cổng: việc giao gắn bước
+      khi khớp, không khớp vẫn chạy (không có thẻ bước). None = agent không bind tool (`plan_proposal` bị trả lại với
+      thông báo).
     - `pause` (Spec 045): cờ tạm dừng của request. Điểm an toàn là đầu các node có lượt model (`act`, `synthesize`,
       `revise`, `repair`) và đầu `run_tool` (trước lời gọi tool): có cờ → interrupt `wait_reason = paused`; tiếp tục kèm chỉ
       dẫn → chỉ dẫn vào `history` của run, dừng ở `run_tool` thì bỏ lời gọi tool đã chọn để lượt model quyết định lại.
@@ -1178,6 +1187,9 @@ def build_agent_graph(
     - `source_catalog` (sửa đổi Spec 050, 04/10/2026): tên đọc được của tool/corpus/agent theo Template của run, để
       `complete` dựng nguồn cho người đọc (`output.source_views`: tiêu đề, loại, `derived_from`, báo cáo của agent con).
       None = chỉ tên agent (`agent_names`); tiêu đề dữ liệu/tài liệu None.
+    - `task_join` (Spec 062 §5): run gốc của request hội thoại — lượt đầu có `running_tasks` (việc khác của chính
+      requester với cùng agent đang chạy); `join_task(#n)` chuyển tin mở request vào việc đó (trả lời hoặc điều hướng) và
+      kết thúc run `succeeded` với dòng "→ Đã gửi vào #n …" (không câu trả lời riêng). None = không join.
     """
 
     catalog = source_catalog or SourceCatalog(agents=dict(agent_names or {}))
@@ -1201,15 +1213,23 @@ def build_agent_graph(
     def note_progress(state: AgentState, update: dict[str, Any], text: str | None) -> dict[str, Any]:
         """Spec 054 §3b: lượt có lời gọi tool/giao việc → đúng một câu tiến độ (chữ model viết; không có thì câu
         platform dựng từ sự kiện của lượt). Spec 055 §2 (Q16): run con cũng vậy — câu của nó là tin "con → @cha" trong
-        việc được giao (hiện trong phòng và khung việc). `progress_seen`: kết quả con đã được nhắc, để câu sau không lặp."""
+        việc được giao (hiện trong phòng và khung việc). `progress_seen`: kết quả con đã được nhắc, để câu sau không lặp.
+
+        Spec 062 (D19): run gốc chỉ ghi câu model viết — dòng vết của lượt (tool, đọc kỹ năng, giao việc, agent con xong)
+        đã nói điều câu platform dựng sẽ nói; lượt gọi tool `plan` có chữ của model thì chữ đó cũng là câu tiến độ (lý do
+        sửa kế hoạch đứng ngay trước bản sửa)."""
         outcome = update.get("last_outcome") or {}
+        root = state.get("is_root") is True
+        planned = root and outcome.get("outcome_kind") == "plan_proposal"
         if (activity is None or update.get("finishing")
-                or step_outcome(outcome) not in {"tool_call", "delegate"}):
+                or (step_outcome(outcome) not in {"tool_call", "delegate"} and not planned)):
             return update
         seen = list(state.get("progress_seen") or [])
         children = state.get("child_results") or {}
         fresh = finished_children(children, seen)
         note, source = clean_note(text), "model"
+        if note is None and (root or planned):
+            return update
         if note is None:
             note, source = fallback_note(outcome, [children[key] for key in fresh], display_name), "platform"
         if note is None:
@@ -1225,7 +1245,8 @@ def build_agent_graph(
         return [name for name, port in (("read_metrics", metrics), ("retrieve_evidence", knowledge),
                                         ("read_file", files), ("memory", memory),
                                         ("find_meeting_time", meeting), ("template_change", template_change),
-                                        ("code_sandbox", sandbox_exec), ("conversation_files", conversation_files))
+                                        ("code_sandbox", sandbox_exec), ("conversation_files", conversation_files),
+                                        (LOAD_SKILL_TOOL_ID, skills))
                 if port is not None]
 
     def connector_tools(agent_id: str) -> list[str]:
@@ -1255,6 +1276,14 @@ def build_agent_graph(
             return None
         if kind == "answer_child":  # chỉ trong lượt trả lời (`answer_problem`)
             return platform_message("ask_parent.not_answer_turn")
+        if kind == "join_task":  # Spec 062 §5: chỉ run gốc, việc #n phải là việc đang chạy của requester với agent này
+            if task_join is None or state.get("is_root") is not True:
+                return platform_message("join.not_available")
+            try:
+                return task_join.problem(state["run_id"], int(outcome.get("task_number") or 0))
+            except Exception:  # không kiểm được → làm như việc mới (fail closed)
+                logger.warning("run %s: không kiểm được join_task", state["run_id"], exc_info=True)
+                return platform_message("join.not_available")
         if kind == "human_request" and outcome.get("addressee"):
             # Spec 055 §6: `ask_member` — người được hỏi phải là thành viên phòng khác requester, trong trần số câu.
             if member_questions is None:
@@ -1287,8 +1316,18 @@ def build_agent_graph(
         return platform_message("action.read_needs_no_approval", tool=tool)
 
     def _context(state: dict[str, Any], phase: Any, feedback: str | None = None) -> ModelContext:
-        return _base_context(state, phase, feedback, debate_config=debate, policy=context_policy,
-                             plan_policy=planning)
+        context = _base_context(state, phase, feedback, debate_config=debate, policy=context_policy,
+                                plan_policy=planning)
+        if task_join is None or state.get("is_root") is not True:
+            return context
+        # Spec 062 §5: `join_task` ổn định trong run gốc (prompt cache); việc đang chạy chỉ ở lượt đầu.
+        running: list[str] = []
+        if phase == "act" and not state.get("model_steps"):
+            try:
+                running = list(task_join.running_tasks(state["run_id"]))
+            except Exception:  # không đọc được → làm như việc mới
+                logger.warning("run %s: không đọc được việc đang chạy của requester", state["run_id"], exc_info=True)
+        return context.model_copy(update={"can_join_task": True, "running_tasks": running})
 
     # --- Tạm dừng (Spec 045) ---
 
@@ -1482,12 +1521,29 @@ def build_agent_graph(
                                       limitations=[platform_message("context.load_failed", error=type(exc).__name__)])]
         return {"knowledge_results": [result.model_dump(mode="json") for result in loaded]}
 
+    def note_requested_skill(state: AgentState) -> None:
+        """Spec 062 (D24): skill được yêu cầu bằng `/<skill_id>` đã nạp sẵn trong prompt — vẫn là một dòng hoạt động
+        `load_skill` (bước 0, trước lượt model đầu) để người xem thấy skill nào được dùng. Idempotent theo khóa bước."""
+        if skills is None or activity is None or state.get("model_steps"):
+            return
+        names = skills.names(state["agent_id"])
+        skill_id = requested_skill(state.get("objective"))
+        if skill_id not in names:
+            return
+        base = {"run_id": state["run_id"], "agent_id": state["agent_id"], "step_no": 0, "tool_id": LOAD_SKILL_TOOL_ID}
+        label = platform_message("progress.tool_skill_requested", detail=names[skill_id])
+        safely(lambda: activity.tool_started(**base, args_preview=json.dumps({"skill_id": skill_id}),
+                                             activity_label=label), "tool_started")
+        safely(lambda: activity.tool_finished(**base, status="ok", quality_flag=None, business_status=None,
+                                              result_chars=None, duration_ms=0), "tool_finished")
+
     def act(state: AgentState) -> dict[str, Any]:
         plan_feedback = state.get("plan_feedback")
         step_feedback = state.get("step_feedback")
         feedback = "\n".join(item for item in (plan_feedback, step_feedback) if item) or None
         phase = "plan_decided" if plan_feedback else "step_decided" if step_feedback else "act"
         context = _context(state, phase, feedback)
+        note_requested_skill(state)
         return {"status": "running", "step_feedback": None, "plan_feedback": None, "access_retry": "act",
                 **step(state, context)}
 
@@ -1592,11 +1648,13 @@ def build_agent_graph(
         update = call_tool(state)
         merged = {**state, **update}
         total = dict(update)
+        index = 0
         while merged.get("pending_tool_calls") and not _batch_stops(update):
             following, *rest = merged["pending_tool_calls"]
             moved = {"last_outcome": following["call"], "native_call_ref": following["call_ref"],
                      "pending_tool_calls": rest or None}
-            update = call_tool({**merged, **moved})  # type: ignore[typeddict-item]
+            index += 1
+            update = call_tool({**merged, **moved}, index)  # type: ignore[typeddict-item]
             merged = {**merged, **moved, **update}
             total.update(moved)
             total.update(update)
@@ -1617,16 +1675,20 @@ def build_agent_graph(
                 return {**update, "native_calls": [*state.get("native_calls", []), record]}
         return update
 
-    def call_tool(state: AgentState) -> dict[str, Any]:
+    def call_tool(state: AgentState, index: int = 0) -> dict[str, Any]:
         """Gọi tool (built-in hoặc connector); Spec 025: báo `tool.call_started`/`tool.call_finished` quanh lời gọi
-        (args rút gọn, trạng thái, cờ chất lượng, số ký tự kết quả; không kèm nội dung kết quả)."""
+        (args rút gọn, trạng thái, cờ chất lượng, số ký tự kết quả; không kèm nội dung kết quả). `index`: vị trí của lời
+        gọi trong lô song song của cùng lượt model (Spec 062 D19: mỗi lời gọi một dòng hoạt động; lời gọi đầu giữ khóa
+        cũ)."""
         step_no = state.get("model_steps", 0)
         tool_id, preview = tool_args_preview(state["last_outcome"])
         if activity is None:
             return _record_native(state, note_new_results(state, _guard_repeats(state, _guarded_tool(state)),
                                                           step=step_no, args=preview, tool=tool_id))
-        base = {"run_id": state["run_id"], "agent_id": state["agent_id"], "step_no": step_no, "tool_id": tool_id}
-        label = tool_activity_label(state["last_outcome"])
+        base = {"run_id": state["run_id"], "agent_id": state["agent_id"], "step_no": step_no, "tool_id": tool_id,
+                **({"call_index": index} if index else {})}
+        label = tool_activity_label(state["last_outcome"], skill_names=skills.names(state["agent_id"])
+                                    if skills is not None and tool_id == LOAD_SKILL_TOOL_ID else None)
         safely(lambda: activity.tool_started(**base, args_preview=preview, activity_label=label), "tool_started")
         started = time.monotonic()
         update: dict[str, Any] = {}
@@ -1699,7 +1761,7 @@ def build_agent_graph(
                      tool, type(exc).__name__, exc_info=exc)
         message = platform_message("tool.internal_error", tool=tool, error=type(exc).__name__)
         if connector or tool in {READ_FILE_TOOL_ID, "find_meeting_time", "template_change", "code_sandbox",
-                                 "conversation_files"}:
+                                 "conversation_files", LOAD_SKILL_TOOL_ID}:
             field = "tool_results"
             result: Any = ToolCallResult(tool_id=tool, call_id=uuid.uuid4().hex, status="error",
                                          error=ToolCallError(code="internal_error", message=message),
@@ -1770,6 +1832,11 @@ def build_agent_graph(
                                                 agent_id=state["agent_id"], scope_ref=state["scope_ref"],
                                                 call_id=uuid.uuid4().hex,
                                                 sources=sorted(citable_source_ids(state)))
+                field = "tool_results"
+            elif request.tool == LOAD_SKILL_TOOL_ID:
+                if skills is None:
+                    return tool_unavailable(state, LOAD_SKILL_TOOL_ID, "agent không bind skill nào")
+                result = skills.run(request.skill_query, agent_id=state["agent_id"], call_id=uuid.uuid4().hex)
                 field = "tool_results"
             elif request.tool == "read_metrics":
                 if metrics is None:
@@ -2190,6 +2257,11 @@ def build_agent_graph(
 
     # --- Kế hoạch (Spec 042, plan & execute) ---
 
+    def superseded(plan: PlanState) -> list[PlanVersion]:
+        """Spec 062 (D22): bản đã áp dụng bị bản mới thay vẫn giữ (cũ trước mới sau) — mỗi bản một mục trong dòng thời
+        gian, bản sửa thêm vào chứ không ghi đè bản cũ."""
+        return [*plan.history, plan.approved] if plan.approved is not None else list(plan.history)
+
     def plan_notice(state: AgentState, notice: str, code: str) -> dict[str, Any]:
         """Trả thông báo cho lượt model kế tiếp (outcome bị chặn không được làm); quá `MAX_PLAN_NOTICES` lần → run
         dừng với `code`."""
@@ -2215,22 +2287,26 @@ def build_agent_graph(
         plan = load_plan(state) or PlanState(plan_id=plan_id_for(state["run_id"]), status="proposed")
         revision = plan.last_revision + 1
         diff = plan_diff(plan.approved, content) if plan.approved is not None else None
+        created = datetime.now(timezone.utc)  # Spec 062 (D22): mục của bản trong dòng thời gian đứng tại lúc gọi tool
         if plan_auto_applies(state):
             # Spec 054 §2: chế độ duyệt Tự động — kế hoạch (kể cả bản sửa đổi đổi bước/agent) áp dụng ngay, không
             # proposal/wait; luật gắn bước và trạng thái bước của Spec 042 giữ nguyên. Audit `plan.auto_applied` và event
             # `run.plan_updated` ghi ở `PgPlanStore` khi lưu kế hoạch sau lượt graph.
-            version = PlanVersion(**content.model_dump(), revision=revision, approval="auto", diff=diff)
+            version = with_removed(PlanVersion(**content.model_dump(), revision=revision, approval="auto", diff=diff,
+                                               created_at=created), plan.approved)
             updated = plan.model_copy(update={"approved": version, "pending": None, "status": "approved",
-                                              "last_revision": revision, "rejections": 0})
+                                              "last_revision": revision, "rejections": 0,
+                                              "history": superseded(plan)})
             return {"plan": updated.model_dump(mode="json"), "plan_notices": 0, "investigate_confirmed": True,
                     "plan_feedback": platform_message("plan.auto_applied", revision=str(revision))}
         if plan.approved is not None and not diff.structural:
-            version = PlanVersion(**content.model_dump(), revision=revision, approval="not_required", diff=diff)
+            version = with_removed(PlanVersion(**content.model_dump(), revision=revision, approval="not_required",
+                                               diff=diff, created_at=created), plan.approved)
             updated = plan.model_copy(update={"approved": version, "pending": None, "status": "approved",
-                                              "last_revision": revision})
+                                              "last_revision": revision, "history": superseded(plan)})
             return {"plan": updated.model_dump(mode="json"), "plan_notices": 0,
                     "plan_feedback": platform_message("plan.updated", revision=str(revision))}
-        version = PlanVersion(**content.model_dump(), revision=revision, diff=diff)
+        version = PlanVersion(**content.model_dump(), revision=revision, diff=diff, created_at=created)
         # revision_of (AB-20): bản sửa đổi của kế hoạch đã duyệt → bản đã duyệt; bản lập lại sau khi người duyệt yêu cầu
         # sửa bản đang chờ (chưa có bản duyệt) → bản vừa bị yêu cầu sửa.
         if plan.approved is not None:
@@ -2264,14 +2340,18 @@ def build_agent_graph(
         decision = DecisionInput.model_validate(state["plan_decision"])
         version = plan.pending
         if decision.plan is not None:
-            content, errors = validate_plan(decision.plan, agent_id=state["agent_id"],
-                                            allowed=planning.allowed(state["agent_id"]))
+            # Run pin snapshot nên `planning` còn nguyên khi chờ duyệt; thiếu (không xảy ra) thì theo agent của phiếu.
+            allowed = (planning.allowed(state["agent_id"]) if planning is not None
+                       else list(state["plan_proposal"]["payload"].get("allowed_agents", [])))
+            content, errors = validate_plan(decision.plan, agent_id=state["agent_id"], allowed=allowed)
             if errors:
                 return _failed("plan_edit_invalid", platform_message("plan.edit_invalid", errors="; ".join(errors)))
             diff = plan_diff(plan.approved, content) if plan.approved is not None else None
-            version = PlanVersion(**content.model_dump(), revision=version.revision, edited=True, diff=diff)
-        version = version.model_copy(update={"approval": "human"})
-        updated = plan.model_copy(update={"approved": version, "pending": None, "status": "approved", "rejections": 0})
+            version = PlanVersion(**content.model_dump(), revision=version.revision, edited=True, diff=diff,
+                                  created_at=version.created_at)
+        version = with_removed(version.model_copy(update={"approval": "human"}), plan.approved)
+        updated = plan.model_copy(update={"approved": version, "pending": None, "status": "approved", "rejections": 0,
+                                          "history": superseded(plan)})
         key = "plan.approved_edited" if version.edited else "plan.approved"
         return {"plan": updated.model_dump(mode="json"), "investigate_confirmed": True,
                 "plan_feedback": _with_comment(platform_message(key, revision=str(version.revision)), decision)}
@@ -2282,7 +2362,7 @@ def build_agent_graph(
         plan = load_plan(state)
         decision = DecisionInput.model_validate(state["plan_decision"])
         rejections = plan.rejections + 1
-        limit = planning.config.max_revisions
+        limit = planning.max_revisions if planning is not None else PLAN_MAX_REVISIONS
         if rejections > limit:
             if plan.approved is not None:
                 kept = plan.model_copy(update={"pending": None, "status": "approved", "rejections": rejections})
@@ -2308,15 +2388,10 @@ def build_agent_graph(
         return {"plan": rejected.model_dump(mode="json"), "status": "succeeded",
                 "result": {"summary": platform_message("plan.rejected"), "plan": "rejected"}}
 
-    def plan_blocked(state: AgentState) -> dict[str, Any]:
-        """Cổng kế hoạch chặn outcome (cần kế hoạch được duyệt / việc giao ngoài kế hoạch): outcome không được làm,
-        lượt model kế tiếp nhận thông báo."""
-        notice = gate_notice(planning, state, state["last_outcome"]) or platform_message("plan.required", min_steps="1")
-        return plan_notice(state, notice, "plan_required")
-
     def link_plan(state: AgentState) -> dict[str, Any]:
-        """Việc giao theo kế hoạch đã duyệt: gắn `plan_step_id` và ghi lần giao của từng bước (key lưu tính như
-        `await_children`, nên giao lại sau lỗi là lần mới của cùng bước)."""
+        """Việc giao khi đã có kế hoạch được áp dụng: gắn `plan_step_id` khi khớp một bước và ghi lần giao của bước đó
+        (key lưu tính như `await_children`, nên giao lại sau lỗi là lần mới của cùng bước). Việc không khớp bước nào vẫn
+        chạy với `plan_step_id` None (Spec 062 sửa đổi 10/10/2026: không có cổng, không có thẻ bước)."""
         plan = load_plan(state)
         outcome = DelegateOutcome.model_validate(state["last_outcome"])
         linked, _ = link_delegations(plan.approved, [item.model_dump(mode="json") for item in outcome.assignments],
@@ -2324,9 +2399,25 @@ def build_agent_graph(
         relinked = DelegateOutcome.model_validate({"assignments": linked})
         keys = delegate_round(relinked, state.get("child_results", {}))
         attempts = [*plan.attempts, *(PlanAttempt(step_id=item["plan_step_id"], delegation_key=item["delegation_key"],
-                                                  target_agent_id=item["target_agent_id"]) for item in keys)]
+                                                  target_agent_id=item["target_agent_id"]) for item in keys
+                                      if item.get("plan_step_id"))]
         return {"last_outcome": relinked.model_dump(mode="json"), "plan_notices": 0,
                 "plan": plan.model_copy(update={"attempts": attempts}).model_dump(mode="json")}
+
+    # --- Tin thuộc việc đang chạy của requester (Spec 062 §5) ---
+
+    def join_task(state: AgentState) -> dict[str, Any]:
+        """Chuyển tin mở request vào việc #n (trả lời hoặc điều hướng, dưới danh tính requester) rồi kết thúc run: kết
+        quả chỉ có dòng "→ Đã gửi vào #n …" (`joined_task`), không câu trả lời riêng. Việc vừa kết thúc/đổi trạng thái →
+        lượt model kế tiếp làm như việc mới."""
+        number = JoinTaskOutcome.model_validate(state["last_outcome"]).task_number
+        try:
+            joined = task_join.join(state["run_id"], number)
+        except Exception:
+            logger.warning("run %s: join_task #%s không thực hiện được", state["run_id"], number, exc_info=True)
+            return {"step_feedback": platform_message("join.failed", number=str(number))}
+        summary = platform_message("join.sent", number=str(joined["number"]), title=str(joined.get("title") or ""))
+        return {"status": "succeeded", "result": {"summary": summary.strip(), "joined_task": joined}}
 
     # --- Tranh luận có điều phối (Spec 019) ---
 
@@ -2580,8 +2671,6 @@ def build_agent_graph(
         kind = outcome["outcome_kind"]
         if kind == "plan_proposal":
             return "record_plan"
-        if planning is not None and gate_notice(planning, state, outcome) is not None:
-            return "plan_blocked"
         if kind == "delegate" and planning is not None and (load_plan(state) or _NO_PLAN).approved is not None:
             return "link_plan"
         if kind == "human_request":
@@ -2596,6 +2685,7 @@ def build_agent_graph(
             "step_approval": "prepare_step_approval",
             "final": "complete",
             "ask_parent": "prepare_ask_parent",
+            "join_task": "join_task",
         }.get(kind, "fail")
 
     def route_after_tool(state: AgentState) -> str:
@@ -2682,10 +2772,10 @@ def build_agent_graph(
         ("summarize_debate", summarize_debate), ("close_debate", close_debate),
         ("prepare_judgment", prepare_judgment), ("await_judgment", await_judgment),
         ("record_plan", record_plan), ("await_plan_decision", await_plan_decision), ("approve_plan", approve_plan),
-        ("rework_plan", rework_plan), ("reject_plan", reject_plan), ("plan_blocked", plan_blocked),
+        ("rework_plan", rework_plan), ("reject_plan", reject_plan),
         ("link_plan", link_plan),
         ("prepare_ask_parent", prepare_ask_parent), ("await_parent", await_parent), ("answer_turn", answer_turn),
-        ("deliver_answer", deliver_answer), ("relay_answer", relay_answer),
+        ("deliver_answer", deliver_answer), ("relay_answer", relay_answer), ("join_task", join_task),
     ]
     if context_loader is not None:
         nodes.insert(0, ("load_context", load_context))
@@ -2699,7 +2789,7 @@ def build_agent_graph(
 
     model_routes = ["run_tool", "prepare_input", "prepare_access", "record_proposal", "await_investigate",
                     "await_children", "prepare_step_approval", "complete", "fail", "start_debate", "record_plan",
-                    "plan_blocked", "link_plan", "prepare_ask_parent"]
+                    "link_plan", "prepare_ask_parent", "join_task"]
     for name in ("act", "synthesize", "revise", "repair", "apply_step"):
         builder.add_conditional_edges(name, route_outcome, model_routes)
     builder.add_conditional_edges("run_tool", route_after_tool, ["act", "prepare_access", "await_step_decision", END])
@@ -2717,6 +2807,8 @@ def build_agent_graph(
     builder.add_edge("deliver_answer", "await_children")
     builder.add_edge("relay_answer", "await_children")
     builder.add_edge("prepare_ask_parent", "await_parent")
+    builder.add_conditional_edges("join_task", lambda state: END if state.get("status") == "succeeded" else "act",
+                                  ["act", END])
     builder.add_edge("await_parent", "act")
     builder.add_conditional_edges(
         "await_investigate",
@@ -2745,7 +2837,7 @@ def build_agent_graph(
     builder.add_conditional_edges("await_step_decision", route_step_decision,
                                   ["await_step_decision", "apply_step", "note_step_decision"])
     builder.add_edge("note_step_decision", "act")
-    for name in ("record_plan", "approve_plan", "rework_plan", "reject_plan", "plan_blocked"):
+    for name in ("record_plan", "approve_plan", "rework_plan", "reject_plan"):
         builder.add_conditional_edges(name, route_after_plan, ["await_plan_decision", "act", END])
     builder.add_conditional_edges("await_plan_decision", route_plan_decision,
                                   ["await_plan_decision", "approve_plan", "rework_plan", "reject_plan"])

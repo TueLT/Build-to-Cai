@@ -316,6 +316,16 @@ class ConversationTypingFrame(ContractModel):
     typing: bool
 
 
+class PlanDraftingFrame(ContractModel):
+    """Frame tạm (Spec 062 §3): run gốc `run_id` đang soạn kế hoạch (`propose_plan` đang sinh); `steps` là tên các bước
+    đã sinh xong theo thứ tự (rỗng khi vừa bắt đầu). Như `message.delta`: không có `id`/cursor, không lưu, không replay;
+    mất frame thì web chờ kế hoạch thật (`run.plan_updated`)."""
+
+    conversation_id: OpaqueId
+    run_id: OpaqueId
+    steps: list[str] = []
+
+
 class RunReasoningDeltaFrame(ContractModel):
     """Frame tạm (Spec 025): đoạn tóm tắt suy nghĩ đang sinh của bước `step_no` của `run_id` (run gốc hoặc con).
 
@@ -369,6 +379,7 @@ EPHEMERAL_FRAME_MODELS: dict[str, type[ContractModel]] = {
     "message.delta": MessageDeltaFrame,
     "run.reasoning_delta": RunReasoningDeltaFrame,
     "conversation.typing": ConversationTypingFrame,
+    "plan.drafting": PlanDraftingFrame,
 }
 
 WireEvent = Annotated[

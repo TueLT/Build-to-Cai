@@ -1,7 +1,7 @@
 ---
 skill_id: sandbox-data-analysis
 name: Phân tích dữ liệu bằng sandbox
-description: Quy trình lọc/tính trên file của run bằng code_sandbox (backend docker), kèm guardrail và cách cite
+description: Dùng khi cần lọc/tính trên file của yêu cầu (file export, file đính kèm) bằng code_sandbox; quy trình, guardrail và cách cite
 required_tools: [code_sandbox, conversation_files]
 ---
 # Phân tích dữ liệu bằng sandbox (Spec 031 §2)

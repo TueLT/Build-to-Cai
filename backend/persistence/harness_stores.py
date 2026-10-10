@@ -151,7 +151,8 @@ class PgRunStore:
             elif output.get("effect") == "not_applied":
                 # Lý do (vd thiếu evidence) nằm trong limitation của report.
                 body = platform_message("effect.not_applied") if report else None
-            key = "final"
+            # Spec 062 §5: tin đã chuyển vào việc #n (`join_task`) — dòng "→ Đã gửi vào #n …", không phải câu trả lời.
+            key = "joined" if output.get("joined_task") else "final"
         elif row.status == "waiting_human" and row.wait_reason == "approval":
             proposal = row.proposal or {}
             payload = proposal.get("payload") or {}

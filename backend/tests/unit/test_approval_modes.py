@@ -1,7 +1,7 @@
 """Chế độ duyệt theo request (Spec 054 §1, §2; slice 2) trên graph hợp nhất với port giả.
 
-- `auto`: kế hoạch (và bản sửa đổi) tự áp dụng — không proposal `plan.approval`, không wait; bản ghi `approval: auto`;
-  Template `required` vẫn bắt có kế hoạch từ `min_steps`; cổng "có điều tra không?" bỏ qua; run con nhận cùng chế độ.
+- `auto`: kế hoạch (và bản sửa đổi) agent gửi bằng tool `plan` tự áp dụng — không proposal `plan.approval`, không wait;
+  bản ghi `approval: auto`; cổng "có điều tra không?" bỏ qua; run con nhận cùng chế độ.
 - `plan_first` (và state không có chế độ — checkpoint cũ): hành vi của Spec 042.
 - Chỉ dẫn platform theo chế độ: `auto` nêu giả định thay vì hỏi lại; câu chữ kế hoạch "áp dụng ngay" / "chờ duyệt".
 - Slice 2 chưa có bộ duyệt tự động: effect ở `auto` vẫn chờ requester.
@@ -21,7 +21,7 @@ from harness.runtime.native_protocol import _planning_rules
 from harness.runtime.openai_model import _planning_block
 from harness.runtime.planning import AUTO_MODE_RULE, PlanPolicy, approval_mode_rule
 from harness.runtime.types import (
-    PLAN_APPROVAL_ACTION, FinalOutcome, ModelContext, PlanningConfig, PlanningOption, PlanStep,
+    PLAN_APPROVAL_ACTION, FinalOutcome, ModelContext, PlanningOption, PlanStep,
 )
 
 
@@ -31,7 +31,8 @@ def make(script: dict, *, mode: str | None, planning: bool = True, investigate_g
     model = topo.FakeModel(journal, base | script)
     common = dict(model=model, checkpointer=InMemorySaver(), effect=topo.FakeEffectPort(),
                   effect_catalog=topo.FIXTURE_CATALOG)
-    policy = PlanPolicy(PlanningConfig(mode="required", min_steps=2), delegates=(SP, KB)) if planning else None
+    # `planning` = agent bind tool `plan` (Spec 062 sửa đổi 10/10/2026).
+    policy = PlanPolicy(delegates=(SP, KB)) if planning else None
     graphs = {COORD: build_agent_graph(**common, planning=policy),
               SP: build_agent_graph(**common, metrics=topo.FakeMetricsPort()),
               KB: build_agent_graph(**common, knowledge=topo.FakeKnowledgePort())}
@@ -61,29 +62,27 @@ def test_modes_and_default():
     assert APPROVAL_MODES == ("auto", "plan_first") and DEFAULT_APPROVAL_MODE == "auto"
 
 
-def test_auto_required_still_needs_plan_but_applies_it_without_proposal_or_wait():
+def test_auto_applies_plan_tool_call_without_proposal_or_wait():
     seen: list[ModelContext] = []
 
     def coordinator(ctx: ModelContext):
         seen.append(ctx)
-        if ctx.plan is None and ctx.phase == "plan_decided":
-            return _plan()  # bị chặn vì cần kế hoạch → lập kế hoạch
         if ctx.plan is None:
-            return _both(ctx)
+            return _plan()  # lời gọi tool `plan`
         if not ctx.child_results:
             return _both(ctx)
         return FinalOutcome(summary="FIXTURE xong theo kế hoạch")
 
     h = make({(COORD, "act"): coordinator, (COORD, "plan_decided"): coordinator}, mode="auto")
     run = start(h)
-    # Cổng `required` giữ (lượt đầu bị chặn), nhưng kế hoạch tự áp dụng: không proposal, việc được giao ngay.
-    assert "kế hoạch" in seen[1].feedback and seen[0].approval_mode == "auto"
+    # Kế hoạch tự áp dụng: không proposal, việc được giao ngay ở lượt sau.
+    assert seen[0].approval_mode == "auto" and seen[0].planning.approval == "auto"
     assert run.status == "waiting_children" and h.proposals.recorded == []
     saved = h.plans.saved[run.run_id]
     assert saved["status"] == "approved" and saved["pending"] is None
     assert (saved["approved"]["revision"], saved["approved"]["approval"]) == (1, "auto")
     assert [a["step_id"] for a in saved["attempts"]] == ["s1", "s2"]
-    applied = seen[2]
+    applied = seen[1]
     assert applied.phase == "plan_decided" and "áp dụng ngay" in applied.feedback
     assert applied.planning.approval == "auto" and applied.plan.status == "approved"
     assert finish_children(h, run.run_id).status == "succeeded"
@@ -109,6 +108,10 @@ def test_auto_structural_revision_applies_immediately():
     assert run.status == "waiting_children" and h.proposals.recorded == []
     approved = h.plans.saved[run.run_id]["approved"]
     assert (approved["revision"], approved["approval"], approved["diff"]["added"]) == (2, "auto", ["s2"])
+    # Spec 062 (D22): bản 1 giữ trong `history` (không bị ghi đè), mỗi bản có giờ gửi; bản sau không sớm hơn bản trước.
+    (first,) = h.plans.saved[run.run_id]["history"]
+    assert (first["revision"], [step["step_id"] for step in first["steps"]]) == (1, ["s1"])
+    assert first["created_at"] and approved["created_at"] and first["created_at"] <= approved["created_at"]
     assert finish_children(h, run.run_id).status == "succeeded"
 
 
@@ -155,8 +158,7 @@ def test_auto_effect_still_waits_for_requester_in_slice_2():
 def _context(mode: str | None, approval: str = "required") -> ModelContext:
     return ModelContext(run_id="FIXTURE_run", agent_id=COORD, phase="act", objective="FIXTURE", scope_ref="FIXTURE",
                         approval_mode=mode,
-                        planning=PlanningOption(mode="required", min_steps=2, explore_before_plan=True,
-                                                revisions_left=3, approval=approval))
+                        planning=PlanningOption(revisions_left=3, approval=approval))
 
 
 def test_platform_rule_states_assumptions_only_in_auto():
@@ -169,6 +171,5 @@ def test_platform_rule_states_assumptions_only_in_auto():
 def test_planning_text_follows_approval(rules):
     auto = rules(_context("auto", "auto"))
     required = rules(_context("plan_first"))
-    assert "áp dụng ngay" in auto and "Run dừng chờ người duyệt" not in auto
-    assert "Run dừng chờ người duyệt" in required and "phải duyệt lại" in required
-    assert "khi chưa có kế hoạch được duyệt" in required
+    assert "áp dụng ngay" in auto and "run dừng chờ requester duyệt" not in auto
+    assert "run dừng chờ requester duyệt" in required and "phải duyệt lại" in required

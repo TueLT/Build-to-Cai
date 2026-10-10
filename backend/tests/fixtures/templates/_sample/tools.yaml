@@ -10,3 +10,7 @@ tools:
   # áp thay đổi. Requester vẫn cần template.propose (roles.yaml).
   - tool_id: template_change
     description: Gửi yêu cầu sửa Template (role, cấu hình/bật-tắt agent) cho admin duyệt
+  # Kế hoạch / thẻ bước của yêu cầu (Spec 062 sửa đổi 10/10/2026): khai sẵn, chưa agent nào bind — admin bind cho agent
+  # (cùng skill có required_tools: [plan]) để agent lập kế hoạch.
+  - tool_id: plan
+    description: Tạo hoặc cập nhật kế hoạch và thẻ bước của yêu cầu nhiều bước

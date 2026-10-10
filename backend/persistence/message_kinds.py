@@ -39,14 +39,21 @@ def agent_ref(agent_id: str) -> str:
     return f"agent:{agent_id}"
 
 
+def joined_message_id(run_id: str) -> str:
+    """Spec 062 §5: tin mở request đã chuyển vào việc #n (`join_task`) — dòng "→ Đã gửi vào #n …" thay câu trả lời."""
+    return f"msg:{run_id}:joined"
+
+
 def published_message_kind(message_id: str, run_id: str | None) -> str:
     """`result` | `question` | `approval` | `progress` | `auto_approval` | `delegation` | `ask_parent` | `answer_child` |
-    `guidance`; còn lại (tin/reply của người, tin routine) là `message`."""
+    `guidance` | `joined`; còn lại (tin/reply của người, tin routine) là `message`."""
     if not run_id:
         return "message"
     prefix = f"msg:{run_id}:"
     if message_id == f"{prefix}final":
         return "result"
+    if message_id == f"{prefix}joined":
+        return "joined"
     for marker, kind in _RUN_KINDS:
         if message_id.startswith(f"{prefix}{marker}"):
             return kind

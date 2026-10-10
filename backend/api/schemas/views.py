@@ -144,8 +144,9 @@ class MessageAttachment(ContractModel):
 
 # Spec 055 §2: `delegation` (cha giao việc cho con), `ask_parent` (con hỏi cha), `answer_child` (cha trả lời con), `guidance`
 # (người điều hướng một agent đang chạy) là tin giữa agent/của việc — luôn có `thread_id`.
+# Spec 062 §5: `joined` — tin mở request đã được chuyển vào việc #n đang chạy (`join_task`); chữ là "→ Đã gửi vào #n …".
 MessageKind = Literal["message", "result", "question", "approval", "progress", "auto_approval", "delegation",
-                      "ask_parent", "answer_child", "guidance"]
+                      "ask_parent", "answer_child", "guidance", "joined"]
 
 
 class MessageObservationView(ContractModel):
@@ -272,6 +273,9 @@ class PlanStepRefView(ContractModel):
     step_id: str
     number: int = Field(ge=1)
     title: str
+    # Spec 062 (D6): bước đã bị bỏ ở bản sửa đổi sau (thẻ gạch ngang); khi đó `number` là thứ tự trong danh sách bước
+    # đã bỏ.
+    removed: bool = False
 
 
 class AgentThreadSummary(ContractModel):
@@ -418,6 +422,8 @@ class RequestView(ContractModel):
     # Hỏi tiếp trong việc đã xong của agent (migration 0052): assignment (= `thread_id`) mà request này tiếp nối; None = tin
     # thường.
     follow_up_assignment_id: OpaqueId | None = None
+    # Spec 062 §4: số việc `#n` trong hội thoại (request gốc từ tin người dùng); None = request tiếp nối, hệ thống, cũ.
+    task_number: int | None = Field(default=None, ge=1)
 
 
 class RequestPage(ContractModel):
@@ -693,6 +699,10 @@ class PlanVersionView(ContractModel):
     edited: bool = False
     approval: Literal["human", "not_required", "auto"] | None = None
     diff: PlanDiffView | None = None
+    # Spec 062 (D6): bước của các bản đã duyệt trước bị bỏ (thẻ bước gạch ngang); `number` là thứ tự trong danh sách này.
+    removed_steps: list[PlanStepView] = []
+    # Spec 062 (D22): lúc agent gửi bản này (lời gọi tool `plan`); None với kế hoạch ghi trước sửa đổi.
+    created_at: UtcDatetime | None = None
 
 
 class PlanDecisionView(ContractModel):
@@ -731,6 +741,9 @@ class PlanView(ContractModel):
     pending: PlanVersionView | None = None
     pending_decision: PendingPlanDecisionView | None = None
     decisions: list[PlanDecisionView] = []
+    # Spec 062 (D22): các bản đã áp dụng trước `approved`, cũ trước mới sau (mỗi bản một mục trong dòng thời gian; bản
+    # sửa không ghi đè bản cũ). Trạng thái/luồng của từng bước theo lần giao hiện tại của bước đó (cùng `step_id`).
+    history: list[PlanVersionView] = []
     updated_at: UtcDatetime
 
 

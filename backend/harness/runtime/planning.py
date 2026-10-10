@@ -1,11 +1,13 @@
 """Kế hoạch của run — plan & execute (Spec 042).
 
-Agent bật `planning` (Template) chia yêu cầu nhiều bước thành kế hoạch có thứ tự (bước, agent nhận, kết quả mong đợi,
-giả định, câu hỏi mở); con người duyệt / sửa / yêu cầu lập lại TRƯỚC khi có việc được giao hay effect được đề xuất;
-sau đó agent làm theo kế hoạch, mỗi việc giao gắn một bước, trạng thái từng bước suy ra từ việc giao + kết quả con.
+Spec 062 (sửa đổi 10/10/2026): kế hoạch là built-in tool `plan`. Agent được Template bind tool này tạo / cập nhật kế
+hoạch (bước, agent nhận, kết quả mong đợi, giả định, câu hỏi mở) bằng một lời gọi; chính lời gọi đó tạo tin kế hoạch và
+khối thẻ bước — platform không tự dựng bước từ việc giao. Cách viết kế hoạch (khi nào lập, tên bước…) nằm trong skill của
+Template. Platform chỉ lưu, đánh version, áp dụng hoặc chờ requester duyệt theo chế độ duyệt (Spec 054), không có cổng:
+việc giao không thuộc bước nào vẫn chạy. Việc giao gắn bước thì trạng thái từng bước suy ra từ việc giao + kết quả con.
 
 Hàm thuần trên state dict của graph và dữ liệu đã lưu; không đọc DB, không side effect. Graph (`graphs.py`) dùng cho
-cổng kế hoạch và context; Task Services dùng `step_statuses` để hiển thị tiến độ (cùng một luật).
+ghi kế hoạch và context; Task Services dùng `step_statuses` để hiển thị tiến độ (cùng một luật).
 """
 
 from collections.abc import Callable, Collection, Iterable, Mapping
@@ -14,13 +16,12 @@ from typing import Any, Literal
 
 from harness.runtime.messages import platform_message
 from harness.runtime.types import (
-    PLAN_APPROVAL_ACTION, ChildResult, DelegateOutcome, PlanApprovalPayload, PlanAttempt, PlanContent, PlanContext,
-    PlanDiff, PlanningConfig, PlanningOption, PlanState, PlanStep, PlanStepProgress, PlanStepStatus, PlanVersion,
-    Proposal,
+    PLAN_APPROVAL_ACTION, PLAN_MAX_REVISIONS, ChildResult, PlanApprovalPayload, PlanAttempt, PlanContent, PlanContext,
+    PlanDiff, PlanningOption, PlanState, PlanStep, PlanStepProgress, PlanStepStatus, PlanVersion, Proposal,
 )
 
-# Số lần platform nhắc (chặn một outcome vì cần kế hoạch / kế hoạch không hợp lệ) trước khi run dừng với
-# `plan_required`/`plan_invalid`: tránh vòng lặp vô hạn khi model không theo yêu cầu.
+# Số lần platform trả lại kế hoạch không hợp lệ (hoặc lời gọi khi agent không bind tool `plan`) trước khi run dừng với
+# `plan_invalid`/`plan_not_enabled`: tránh vòng lặp vô hạn khi model không sửa được.
 MAX_PLAN_NOTICES = 2
 
 # Kết quả một lần giao việc của một bước: `running` (chưa có kết quả), hoặc trạng thái kết quả.
@@ -28,12 +29,15 @@ AttemptOutcome = Literal["running", "succeeded", "partial", "failed"]
 TERMINAL_STEP = frozenset({"done", "partial", "failed"})
 
 
+PLAN_TOOL_ID = "plan"
+
+
 @dataclass(frozen=True)
 class PlanPolicy:
-    """Chế độ kế hoạch của một agent trong graph: cấu hình Template + delegate của agent (agent nhận hợp lệ của bước)."""
+    """Agent được bind tool `plan` trong graph: delegate của agent (agent nhận hợp lệ của bước) và số lần được lập lại."""
 
-    config: PlanningConfig
     delegates: tuple[str, ...] = ()
+    max_revisions: int = PLAN_MAX_REVISIONS
 
     def allowed(self, agent_id: str) -> list[str]:
         return [agent_id, *(item for item in self.delegates if item != agent_id)]
@@ -93,6 +97,17 @@ def plan_diff(old: PlanContent, new: PlanContent) -> PlanDiff:
     )
 
 
+def with_removed(version: PlanVersion, previous: PlanVersion | None) -> PlanVersion:
+    """Spec 062 (D6): bản mới được áp dụng mang theo các bước của bản đã duyệt trước bị bỏ (cộng dồn qua các bản), để
+    khối thẻ bước giữ thẻ gạch ngang cho bước bị bỏ."""
+    if previous is None:
+        return version
+    kept = {step.step_id for step in version.steps}
+    removed = [step for step in [*previous.removed_steps, *previous.steps] if step.step_id not in kept]
+    unique = list({step.step_id: step for step in removed}.values())
+    return version.model_copy(update={"removed_steps": unique})
+
+
 # --- Proposal và wait ---
 
 
@@ -143,69 +158,15 @@ def plan_wait(proposal: dict[str, Any], question: str) -> dict[str, Any]:
     return {"wait": "waiting_human", "wait_reason": "approval", "proposal": proposal, "question": question}
 
 
-# --- Cổng kế hoạch ---
-
-
-def units_used(state: Mapping[str, Any]) -> int:
-    """Đơn vị việc đã dùng trong run: mỗi assignment đã có kết quả + proposal effect (nếu đã đề xuất)."""
-    return len(state.get("child_results") or {}) + (1 if state.get("proposal") else 0)
-
-
-def _delegations(outcome: Mapping[str, Any]) -> list[dict[str, Any]] | None:
-    kind = outcome.get("outcome_kind")
-    if kind == "delegate":
-        return list(outcome.get("assignments") or [])
-    if kind == "step_approval" and (outcome.get("action") or {}).get("outcome_kind") == "delegate":
-        return list(outcome["action"].get("assignments") or [])
-    return None
-
-
-def _explores(outcome: Mapping[str, Any]) -> bool:
-    kind = outcome.get("outcome_kind")
-    if kind in {"tool_request", "tool_call"}:
-        return True
-    return kind == "step_approval" and (outcome.get("action") or {}).get("outcome_kind") in {"tool_request", "tool_call"}
-
-
-def gate_notice(policy: PlanPolicy | None, state: Mapping[str, Any], outcome: Mapping[str, Any]) -> str | None:
-    """Thông báo chặn outcome vì luật kế hoạch (None = được làm). Sàn của platform, agent không bỏ qua được:
-
-    - đã có kế hoạch được duyệt: mỗi việc giao phải khớp một bước (theo `plan_step_id`, hoặc agent nhận khớp đúng một
-      bước) — giao ngoài kế hoạch phải qua kế hoạch sửa đổi;
-    - `required` chưa có kế hoạch được duyệt: không mở tranh luận; việc giao + effect không vượt `min_steps - 1` đơn vị;
-      `explore_before_plan: false` thì không gọi tool.
-    """
-    if policy is None:
-        return None
-    plan = load_plan(state)
-    approved = plan.approved if plan is not None else None
-    delegations = _delegations(outcome)
-    if approved is not None:
-        if delegations is not None:
-            _, unmatched = link_delegations(approved, delegations, plan.attempts)
-            if unmatched:
-                return platform_message("plan.off_plan", agent=unmatched[0])
-        return None
-    config = policy.config
-    if config.mode != "required":
-        return None
-    kind = outcome.get("outcome_kind")
-    if kind == "open_debate":
-        return platform_message("plan.required_debate")
-    needed = len(delegations) if delegations is not None else (
-        1 if kind == "human_request" and outcome.get("wait_reason") == "approval" else 0)
-    if needed and units_used(state) + needed >= config.min_steps:
-        return platform_message("plan.required", min_steps=str(config.min_steps))
-    if not config.explore_before_plan and _explores(outcome):
-        return platform_message("plan.explore_not_allowed")
-    return None
+# --- Gắn việc giao với bước ---
 
 
 def link_delegations(plan: PlanContent, delegations: list[dict[str, Any]],
                      attempts: Iterable[PlanAttempt] = ()) -> tuple[list[dict[str, Any]], list[str]]:
     """Gắn mỗi việc giao với một bước: `plan_step_id` do model ghi (bước phải tồn tại và giao cho đúng agent), hoặc —
-    khi model không ghi — bước duy nhất của agent nhận chưa xong (ưu tiên bước chưa giao lần nào). Trả (delegation đã
-    gắn bước, agent nhận của các việc không gắn được)."""
+    khi model không ghi — bước duy nhất của agent nhận chưa xong (ưu tiên bước chưa giao lần nào). Không có cổng (Spec 062
+    sửa đổi 10/10/2026): việc không gắn được vẫn chạy, `plan_step_id` = None (không có thẻ bước). Trả (mọi delegation theo
+    thứ tự, agent nhận của các việc không gắn bước)."""
     by_id = {step.step_id: step for step in plan.steps}
     tried = {item.step_id for item in attempts}
     linked: list[dict[str, Any]] = []
@@ -218,6 +179,7 @@ def link_delegations(plan: PlanContent, delegations: list[dict[str, Any]],
             step = by_id.get(step_id)
             if step is None or step.agent_ref != target:
                 unmatched.append(str(target))
+                linked.append({**item, "plan_step_id": None})
                 continue
         else:
             candidates = [step.step_id for step in plan.steps if step.agent_ref == target and step.step_id not in taken]
@@ -225,6 +187,7 @@ def link_delegations(plan: PlanContent, delegations: list[dict[str, Any]],
             pick = fresh if fresh else candidates
             if len(pick) != 1:
                 unmatched.append(str(target))
+                linked.append({**item, "plan_step_id": None})
                 continue
             step_id = pick[0]
         taken.add(step_id)
@@ -320,9 +283,7 @@ def planning_option(policy: PlanPolicy | None, state: Mapping[str, Any]) -> Plan
         return None
     plan = load_plan(state)
     used = plan.rejections if plan is not None else 0
-    return PlanningOption(mode=policy.config.mode, min_steps=policy.config.min_steps,
-                          explore_before_plan=policy.config.explore_before_plan,
-                          revisions_left=max(0, policy.config.max_revisions - used),
+    return PlanningOption(revisions_left=max(0, policy.max_revisions - used),
                           approval="auto" if plan_auto_applies(state) else "required")
 
 
@@ -346,11 +307,11 @@ def approval_mode_rule(context: Any) -> str:
     return AUTO_MODE_RULE if getattr(context, "approval_mode", None) == "auto" else ""
 
 
-def plan_approval_text(option: Any) -> tuple[str, str, str]:
-    """Câu chữ theo cách kế hoạch được áp dụng (Spec 054 §2): (trước khi có kế hoạch, sau khi đề xuất, bản sửa đổi)."""
+def plan_approval_text(option: Any) -> tuple[str, str]:
+    """Câu chữ trung tính về cách kế hoạch được áp dụng (Spec 054 §2): (sau khi gọi tool, bản sửa đổi). Không phải luật
+    dùng tool — cách lập kế hoạch nằm trong skill của Template."""
     if getattr(option, "approval", "required") == "auto":
-        return ("kế hoạch được áp dụng", "Kế hoạch được áp dụng ngay (chế độ Tự động: không chờ duyệt, người dùng xem như "
-                "checklist); thiếu thông tin thì nêu giả định trong assumptions thay vì hỏi lại.",
-                "cũng được áp dụng ngay")
-    return ("kế hoạch được duyệt", "Thiếu thông tin làm đổi kế hoạch thì hỏi requester trước. Run dừng chờ người duyệt; "
-            "người duyệt có thể sửa (bản sửa là bản được duyệt) hoặc yêu cầu lập lại (xem feedback).", "phải duyệt lại")
+        return ("Chế độ duyệt Tự động của requester: kế hoạch được áp dụng ngay, không chờ duyệt.", "cũng được áp dụng ngay")
+    return ("Chế độ Duyệt kế hoạch của requester: run dừng chờ requester duyệt; người duyệt có thể sửa (bản sửa là bản "
+            "được áp dụng), yêu cầu lập lại hoặc từ chối (xem feedback).",
+            "đổi bước, thứ tự hay agent thì phải duyệt lại")

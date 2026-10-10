@@ -46,7 +46,7 @@ function content(): ApiContent {
 function view(version: number, data: ApiContent) {
   return {
     org_id: 'org-sample', template_id: '_sample', template_version: version, digest: `d${version}`, content: data,
-    options: { model_refs: ['model-specialist', 'model-coordinator'], builtin_tools: ['read_metrics', 'retrieve_evidence'],
+    options: { model_refs: ['model-specialist', 'model-coordinator'], builtin_tools: ['plan', 'read_metrics', 'retrieve_evidence'],
       roles: data.roles.map((r) => ({ role_id: r.role_id, title: r.title })) },
   };
 }
@@ -58,9 +58,9 @@ const CREATION_OPTIONS = {
   skill_options: [], tool_options: [], shared_instructions: '',
 };
 
-function server(options: { putError?: Response } = {}) {
+function server(options: { putError?: Response; data?: ApiContent } = {}) {
   const v1 = { ...content(), description: 'Mô tả của v1' };
-  const state = { version: 2, data: content(), history: { 1: v1 } as Record<number, ApiContent> };
+  const state = { version: 2, data: options.data ?? content(), history: { 1: v1 } as Record<number, ApiContent> };
   const stub = stubFetch((url, init) => {
     if (url.includes('/api/v1/agents/creation-options')) return jsonResponse(CREATION_OPTIONS);
     if (url.includes('/api/v1/agents/') && url.endsWith('/status')) {
@@ -265,6 +265,71 @@ describe('TemplateEditorView', () => {
     render(<TemplateEditorView devUser="user-sample-manager" />);
     expect(await screen.findByText('Bạn không có quyền sửa cấu hình Template')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Lưu thành v/ })).not.toBeInTheDocument();
+  });
+});
+
+/** Spec 062 (sửa đổi 10/10/2026): Template khai built-in `plan` + skill lập kế hoạch (`required_tools: [plan]`). */
+function planningContent(): ApiContent {
+  const c = content();
+  return {
+    ...c,
+    tools: [...c.tools, { tool_id: 'plan', description: 'Kế hoạch và thẻ bước' }],
+    skills: [...c.skills, { skill_id: 'lap-ke-hoach', name: 'Lập kế hoạch', description: 'Khi yêu cầu cần nhiều bước',
+      required_tools: ['plan'], instructions: 'Gọi tool plan trước lần giao việc đầu.' }],
+  };
+}
+
+describe('TemplateEditorView — lập kế hoạch là tool `plan` + skill (Spec 062 sửa đổi 10/10)', () => {
+  it('admin bind tool plan trong "Công cụ (tools)" của agent và gắn skill lập kế hoạch; thiếu tool thì báo lỗi, chặn lưu', async () => {
+    const { stub } = server({ data: planningContent() });
+    render(<TemplateEditorView devUser={ADMIN} />);
+    await goto('Agent policy-reader');
+    const form = within(editor('Agent policy-reader'));
+    // Không còn khối "Chế độ kế hoạch" (planning: mode/min_steps).
+    expect(form.queryByText('Chế độ kế hoạch')).not.toBeInTheDocument();
+    expect(form.queryByLabelText('Số bước tối thiểu cần kế hoạch')).not.toBeInTheDocument();
+    fireEvent.click(form.getByRole('button', { name: 'Chọn Kỹ năng (skills)' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'lap-ke-hoach' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    const right = screen.getByRole('complementary', { name: 'Thay đổi chưa lưu' });
+    expect(within(right).getByText('Kỹ năng “lap-ke-hoach” cần công cụ plan nhưng agent chưa chọn.')).toBeInTheDocument();
+    fireEvent.change(within(right).getByLabelText('Ghi chú thay đổi (bắt buộc)'), { target: { value: 'Bật lập kế hoạch' } });
+    expect(saveButton()).toBeDisabled();
+    fireEvent.click(form.getByRole('button', { name: 'Chọn Công cụ (tools)' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'plan' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(within(form.getByRole('list', { name: 'Công cụ (tools) đã chọn' })).getByText('plan')).toBeInTheDocument();
+    expect(saveButton()).toBeEnabled();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(screen.getByText('v3 đang áp dụng')).toBeInTheDocument());
+    const sent = stub.calls.find((call) => call.method === 'PUT')!.body as { agents: { member_id: string; tools: string[]; skills: string[] }[] };
+    const reader = sent.agents.find((a) => a.member_id === 'policy-reader')!;
+    expect(reader.tools).toEqual(['plan']);
+    expect(reader.skills).toEqual(['lap-ke-hoach']);
+    expect(Object.keys(reader)).not.toContain('planning');
+  });
+
+  it('admin sửa nội dung skill lập kế hoạch (tên, mô tả, thân, công cụ cần dùng); tool plan là built-in không khai nguồn', async () => {
+    const { stub } = server({ data: planningContent() });
+    render(<TemplateEditorView devUser={ADMIN} />);
+    await goto('Lập kế hoạch');
+    const form = within(editor('Lập kế hoạch'));
+    expect(within(form.getByRole('list', { name: 'Công cụ cần dùng đã chọn' })).getByText('plan')).toBeInTheDocument();
+    fireEvent.change(form.getByLabelText('Tên kỹ năng'), { target: { value: 'Lập kế hoạch và thẻ bước' } });
+    fireEvent.change(form.getByLabelText('Mô tả (agent dùng để chọn kỹ năng)'), { target: { value: 'Khi cần từ hai việc trở lên' } });
+    fireEvent.change(form.getByLabelText('Nội dung (markdown)'), { target: { value: 'Tên bước ≤ 50 ký tự, mở đầu bằng động từ.' } });
+    await goto('Công cụ');
+    const tools = within(editor('Công cụ'));
+    expect(tools.getAllByText('Công cụ có sẵn của platform, không khai connector. Chỉ có mô tả để agent biết khi nào dùng.').length)
+      .toBeGreaterThan(0);
+    const right = screen.getByRole('complementary', { name: 'Thay đổi chưa lưu' });
+    fireEvent.change(within(right).getByLabelText('Ghi chú thay đổi (bắt buộc)'), { target: { value: 'Sửa cách lập kế hoạch' } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(screen.getByText('v3 đang áp dụng')).toBeInTheDocument());
+    const sent = (stub.calls.find((call) => call.method === 'PUT')!.body as { skills: Record<string, unknown>[] }).skills;
+    expect(sent.find((skill) => skill.skill_id === 'lap-ke-hoach')).toEqual({
+      skill_id: 'lap-ke-hoach', name: 'Lập kế hoạch và thẻ bước', description: 'Khi cần từ hai việc trở lên',
+      required_tools: ['plan'], instructions: 'Tên bước ≤ 50 ký tự, mở đầu bằng động từ.' });
   });
 });
 

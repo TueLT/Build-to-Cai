@@ -234,40 +234,48 @@ interaction:
 
 **Quyền:** requester cần `agent.execute` trên moderator **và** mọi participant; participant nên chỉ bind nguồn của phía mình.
 
-### 4.3b. `planning` — lập kế hoạch rồi làm (Spec 042)
+### 4.3b. Lập kế hoạch — tool `plan` + skill (Spec 042; Spec 062 sửa đổi 10/10/2026)
 
-Khai trên agent điều phối khi muốn agent **trình kế hoạch cho người giao việc duyệt trước khi làm** (chia việc cho nhiều
-agent, nhiều bước). Agent không khai `planning` (hoặc `mode: off`) hoạt động như bình thường.
+Agent điều phối lập kế hoạch (chia việc cho nhiều agent, nhiều bước) khi Template **bind built-in tool `plan`** cho agent
+và một **skill hướng dẫn lập kế hoạch** (`required_tools: [plan]`). Không bind thì agent không lập kế hoạch được. Khối
+`planning:` cũ (`mode`, `min_steps`, …) đã bỏ: Template mới khai nó bị từ chối.
 
 ```yaml
-planning:
-  mode: required          # required | optional | off
-  min_steps: 2            # từ bao nhiêu việc (giao việc cho agent/người + đề xuất effect) thì phải có kế hoạch; 1..12
-  max_revisions: 3        # số lần người duyệt được yêu cầu lập lại kế hoạch; 1..10
-  explore_before_plan: true   # được gọi tool chỉ đọc để lập kế hoạch (mặc định có)
+# tools.yaml — built-in, không connector, không params
+  - tool_id: plan
+    description: Tạo hoặc cập nhật kế hoạch và thẻ bước của yêu cầu nhiều bước
+
+# agents/<agent>.yaml
+tools: [plan, ...]
+skills: [lap-ke-hoach, ...]
 ```
 
 **Cách chạy:**
 
-- Agent đề xuất kế hoạch: tiêu đề, phạm vi, các bước theo thứ tự (mỗi bước: agent trong `delegates` làm bước đó, hoặc
-  chính agent tự làm; kết quả mong đợi), giả định, câu hỏi mở. Run dừng; hội thoại hiện **thẻ kế hoạch**. Người giao việc
-  (requester) **duyệt**, **sửa rồi duyệt** (bản sửa là kế hoạch được duyệt) hoặc **từ chối kèm lý do** (agent lập lại,
-  tối đa `max_revisions` lần). Chưa có việc nào được giao trước khi duyệt.
-- `required`: platform chặn giao việc/effect từ đơn vị thứ `min_steps` khi chưa có kế hoạch được duyệt, và chặn mở tranh
-  luận. Dưới ngưỡng (ví dụ câu hỏi một miền, một lần giao việc) agent làm thẳng, không có thẻ kế hoạch. `optional`: agent
-  tự đề xuất khi thấy cần, không bị chặn.
-- Sau khi duyệt: mỗi việc giao phải thuộc một bước của kế hoạch (agent nhận đúng agent của bước); giao lại sau lỗi vẫn là
-  bước đó. Muốn thêm/bỏ bước hay đổi agent thì agent phải đề xuất kế hoạch sửa đổi và người giao việc duyệt lại; chỉ sửa
-  câu chữ thì áp dụng ngay.
-- Bảng Tiến độ hiện các bước của kế hoạch đã duyệt (chưa làm / đang làm / xong / một phần / lỗi); thẻ giao việc ghi "Bước n".
-- Viết `instructions` nói khi nào lập kế hoạch (loại yêu cầu nhiều bước của use case) và bước nào agent tự làm (đối chiếu,
-  tổng hợp, trình duyệt); không ghi kịch bản hay mã dữ liệu cụ thể. Duyệt kế hoạch không cấp quyền; nếu Template bật cổng
-  "có điều tra không?", duyệt kế hoạch cũng là xác nhận của cổng.
-- **Chế độ duyệt của người dùng (Spec 054):** `planning` chỉ quyết định agent **có lập kế hoạch không**; kế hoạch có chờ
-  duyệt hay không do người giao việc chọn. Chế độ **Tự động** (mặc định): kế hoạch (và bản sửa đổi) áp dụng ngay thành
-  checklist chỉ xem, không có thẻ chờ duyệt, cổng "có điều tra không?" bỏ qua; `required` vẫn bắt có kế hoạch từ
-  `min_steps`. Chế độ **Duyệt kế hoạch trước**: như mô tả ở trên. Template không ép được duyệt kế hoạch; admin org tắt được
-  chế độ Tự động ở trang Cài đặt. Routine luôn chạy Tự động.
+- Agent gọi tool `plan` (function `propose_plan`): tiêu đề, phạm vi, các bước theo thứ tự (mỗi bước: một agent trong
+  `delegates` làm bước đó, hoặc chính agent tự làm; kết quả mong đợi), giả định, câu hỏi mở. **Lời gọi tool tạo tin kế
+  hoạch và khối thẻ bước** — mỗi bước một thẻ; không gọi thì không có thẻ bước. Gọi lại với toàn bộ kế hoạch = bản sửa
+  đổi: bản sửa là **mục mới** trong luồng tại lúc gọi (chỉ phần đổi: bước thêm có thẻ mới, bỏ/đổi tên/đổi agent một
+  dòng); bản cũ giữ nguyên chỗ, bước bị bỏ gạch ngang ngay trong bản cũ (Spec 062 D22).
+- Áp dụng theo **chế độ duyệt của người giao việc (Spec 054)**: **Tự động** (mặc định) — áp dụng ngay như checklist;
+  **Duyệt kế hoạch** — run dừng, người giao việc **duyệt**, **sửa rồi duyệt** (bản sửa là bản được áp dụng) hoặc **từ
+  chối kèm lý do** (agent lập lại, tối đa 3 lần — trần chung của platform). Bản sửa đổi đổi bước/thứ tự/agent phải duyệt
+  lại; chỉ sửa câu chữ thì áp dụng ngay. Template không ép được duyệt kế hoạch; admin org tắt được chế độ Tự động ở trang
+  Cài đặt. Routine luôn chạy Tự động.
+- **Không có cổng:** platform không ép lập kế hoạch và không chặn việc giao ngoài kế hoạch. Việc giao gắn một bước
+  (`plan_step_id`, hoặc agent nhận khớp đúng một bước chưa xong) thì thẻ bước có trạng thái của việc đó; việc không gắn
+  bước vẫn chạy và chỉ hiện là một dòng trong lượt (không có thẻ).
+- **Khi nào lập kế hoạch và cách viết bước nằm trong skill** (admin sửa được ở màn Template, mục Kỹ năng): loại yêu cầu
+  cần kế hoạch, câu hỏi đơn giản trả lời thẳng, một bước một agent, tên bước ngắn mở đầu bằng động từ, điều kiện của
+  bước, khi nào sửa kế hoạch. `description` của skill nói rõ đọc skill **trước khi gọi `plan`** (agent đọc skill bằng
+  `load_skill` theo mô tả, §4.6). Ví dụ: `templates/green_sm_fleet/skills/lap-ke-hoach.md`. Không ghi kịch bản hay mã dữ liệu
+  cụ thể. Duyệt kế hoạch không cấp quyền; nếu Template bật cổng "có điều tra không?", duyệt kế hoạch cũng là xác nhận
+  của cổng (chế độ Tự động bỏ qua cổng đó).
+- **Quyền:** như mọi built-in — requester có `agent.execute` trên agent ∩ agent bind tool. `plan` không có grant riêng
+  (chỉ ghi kế hoạch của chính run).
+- Admin bật/tắt cho agent ở màn Template: mục agent → "Công cụ (tools)" chọn `plan`, "Kỹ năng (skills)" chọn skill lập
+  kế hoạch (lưu báo lỗi nếu skill cần `plan` mà agent chưa chọn). Template chưa khai `plan` trong `tools.yaml` thì cần
+  seed Template có khai (màn Template không thêm/bớt binding tool).
 
 ### 4.4. `tools.yaml` — tool
 
@@ -494,7 +502,15 @@ required_tools: [read_metrics]
 ```
 
 - Gắn skill vào agent bằng `skills: [...]`. Agent phải có đủ `required_tools`.
-- Người dùng gọi skill trong chat bằng `/<skill_id>`.
+- **Agent tự nạp skill khi cần (Spec 062 D24):** prompt của agent chỉ có danh sách skill — `skill_id`, `name` và
+  `description` — không có thân. Trước khi làm việc khớp mô tả, agent gọi built-in `load_skill(skill_id)` để đọc thân skill
+  (đọc từ cấu hình đã pin của run; chỉ skill bind cho chính agent). Không cần khai `load_skill` trong `tools.yaml` hay
+  `tools:` của agent: agent có skill là có `load_skill`. Người xem thấy dòng "✓ Đọc kỹ năng <tên>" trong luồng (agent con:
+  trong luồng của việc).
+- Vì vậy **`description` quyết định khi nào agent đọc skill**: viết rõ *khi nào dùng* (loại yêu cầu, thời điểm — ví dụ
+  "Đọc TRƯỚC khi gọi tool plan khi yêu cầu cần từ hai việc trở lên"), không chỉ tóm tắt nội dung.
+- Người dùng gọi skill trong chat bằng `/<skill_id>`: thân skill được nạp sẵn cho lượt đó (dòng "✓ Dùng kỹ năng <tên>
+  (được yêu cầu)").
 - Giới hạn: mỗi skill ~2.000 token, tổng skill của một agent ~6.000 token.
 
 ### 4.6a. `AGENTS.md` — quy ước chung của team (Spec 048)
@@ -744,7 +760,7 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 | skill thiếu tool | Gắn tool trong `required_tools` cho agent |
 | `interaction.participants`: cần ít nhất 2 / khai trùng / phải nằm trong delegates / moderator không tham gia | Khai ≥ 2 agent khác moderator, không trùng, đều có trong `delegates` của moderator |
 | `interaction.max_rounds` phải từ 1 tới `CAI_DEBATE_MAX_ROUNDS` | Giảm số vòng (trần mặc định 5) |
-| `planning.mode` / `min_steps` / `max_revisions` sai giá trị | `mode` là required, optional hoặc off; `min_steps` 1..12; `max_revisions` 1..10 |
+| `planning: khối planning đã bỏ (Spec 062)` | Xóa khối `planning`; bind tool `plan` + skill có `required_tools: [plan]` (§4.3b) |
 | `budget.max_model_steps` / `budget.max_tokens` vượt trần `CAI_RUN_MAX_MODEL_STEPS` / `CAI_RUN_MAX_TOKENS` | Hạ giá trị; budget của agent chỉ hạ được trần |
 | `budget` cần ít nhất một trong max_model_steps, max_tokens | Khai ít nhất một field hoặc bỏ khối `budget` |
 | giá trị giống secret | Chuyển sang `env:TEN_BIEN` |

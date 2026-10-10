@@ -30,7 +30,6 @@ from test_effect_routing import api, approve, worker_for  # noqa: F401  (fixture
 from template.store import TemplateStore
 from persistence.schema import template_current
 from template.loader import load_template_dir
-from template.model import Planning
 
 # Người của org-green-sm ở file riêng (kịch bản đội xe); people.yaml dùng chung chỉ chứa người mẫu không kịch bản.
 FLEET_PEOPLE = REPO / "configs" / "environments" / "local" / "people-green-sm.yaml"
@@ -93,7 +92,7 @@ class Script:
         own = {result["tool_id"] for result in context.get("tool_results", [])}
         if agent == A01:
             if not context.get("child_results") and not context.get("plan"):
-                # Spec 042: A01 bật `planning: required` — trình kế hoạch trước khi giao việc cho nhiều agent.
+                # Spec 042 / 062: A01 bind tool `plan` — trình kế hoạch (thẻ bước) trước khi giao việc cho nhiều agent.
                 return FakeResponse(output_parsed=decision(outcome_kind="plan_proposal", summary=None,
                     plan_title="Tìm nguyên nhân tỷ lệ sẵn sàng thấp (test)", plan_scope=f"Khu vực thử, mốc {FROZEN}",
                     plan_steps=[
@@ -166,12 +165,11 @@ def fleet(tmp_path_factory, fleet_test_db):
 
 
 def seed_fleet_plan_required(engine) -> int:
-    """Template GSM với A01 `planning: required, min_steps: 2` (giữ cố định cho test dù Template thật đổi cấu hình kế
-    hoạch): luồng kế hoạch Spec 042 trên nội dung GSM."""
+    """Template GSM với A01 bind tool `plan` + skill lap-ke-hoach (Spec 062 sửa đổi 10/10/2026; giữ cố định cho test dù
+    Template thật đổi cấu hình): luồng kế hoạch Spec 042 trên nội dung GSM."""
     template = load_template_dir(FLEET_TEMPLATE)
-    agents = tuple(agent.model_copy(update={"planning": Planning(mode="required", min_steps=2)})
-                   if agent.member_id == A01 else agent for agent in template.agents)
-    template = template.model_copy(update={"agents": agents})
+    agents = {agent.member_id: agent for agent in template.agents}
+    assert "plan" in agents[A01].tools and "lap-ke-hoach" in agents[A01].skills
     with engine.connect() as conn:
         seeded = conn.execute(select(template_current.c.version).where(template_current.c.org_id == ORG)).scalar_one_or_none()
     profiles = bind_people(load_people_file(FLEET_PEOPLE), template)

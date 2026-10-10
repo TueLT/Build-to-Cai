@@ -254,8 +254,8 @@ def test_decision_schema_documents_fields_per_outcome_kind():
 
 
 def test_plan_proposal_is_mapped_and_planning_block_only_when_enabled(registry):
-    """Spec 042: envelope `_Decision` mang kế hoạch (plan_title/plan_steps…); chỉ dẫn kế hoạch chỉ có khi agent bật
-    planning; delegation mang `plan_step_id`."""
+    """Spec 042: envelope `_Decision` mang kế hoạch (plan_title/plan_steps…); chỉ dẫn kế hoạch chỉ có khi agent bind
+    tool `plan` (Spec 062 sửa đổi 10/10/2026) và chỉ mô tả cơ chế; delegation mang `plan_step_id`."""
     from harness.runtime.types import PlanningOption
 
     steps = [{"step_id": "s1", "title": "Đọc số liệu", "agent_ref": ANALYST, "expected_output": "bảng số"},
@@ -263,18 +263,17 @@ def test_plan_proposal_is_mapped_and_planning_block_only_when_enabled(registry):
     responses = FakeResponses(decision(outcome_kind="plan_proposal", summary=None, plan_title="Rà soát",
                                        plan_scope="kho mẫu", plan_steps=steps, plan_assumptions=["tổng hợp"],
                                        plan_open_questions=[]))
-    planning = CONTEXT.model_copy(update={"planning": PlanningOption(mode="required", min_steps=2,
-                                                                    explore_before_plan=True, revisions_left=3)})
+    planning = CONTEXT.model_copy(update={"planning": PlanningOption(revisions_left=3)})
     result = port(registry, responses).decide(planning)
     assert (result.outcome_kind, result.title, result.scope) == ("plan_proposal", "Rà soát", "kho mẫu")
     assert [(step.step_id, step.agent_ref) for step in result.steps] == [("s1", ANALYST), ("s2", None)]
     instructions = responses.calls[0]["instructions"]
-    assert "plan_proposal" in instructions and "từ 2 việc trở lên" in instructions
+    assert "plan_proposal" in instructions and "thẻ bước" in instructions and "từ 2 việc trở lên" not in instructions
     assert '"planning"' in request_text(responses.calls[0])
 
     plain = FakeResponses(decision(outcome_kind="final"))
     port(registry, plain).decide(CONTEXT)
-    assert "planning: chế độ kế hoạch" not in plain.calls[0]["instructions"]
+    assert "planning: bạn được bind tool plan" not in plain.calls[0]["instructions"]
     assert '"planning"' not in request_text(plain.calls[0]) and '"plan"' not in request_text(plain.calls[0])
     # Kế hoạch trùng step_id: output sai contract → failure (graph cho model sửa một lần).
     dup = port(registry, FakeResponses(decision(outcome_kind="plan_proposal", summary=None, plan_title="x",

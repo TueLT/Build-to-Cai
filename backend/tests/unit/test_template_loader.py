@@ -53,7 +53,8 @@ def test_sample_shapes_differ_as_spec_table():
     a, b = (load_template_dir(TEMPLATES / name) for name in SAMPLES)
     assert [x.strategy for x in a.corpora] == ["full_context"]
     assert sorted(x.strategy for x in b.corpora) == ["full_context", "indexed"]
-    assert {t.tool_id for t in a.tools} == {"memory", "read_metrics", "template_change"} and a.triggers and not a.rules.investigate_gate
+    assert {t.tool_id for t in a.tools} == {"memory", "read_metrics", "template_change", "plan"}
+    assert a.triggers and not a.rules.investigate_gate
     assert not any(t.tool_id == "read_metrics" for t in b.tools) and not b.triggers and b.rules.investigate_gate
     assert a.effects[0].recipient_role == "reviewer" and b.effects[0].recipient_role == "ops-lead"
     nested = {x.member_id: x for x in b.agents}
@@ -251,6 +252,68 @@ def test_template_from_db_content_with_format_1_is_rejected():
     content = template_content(load_template_dir(TEMPLATES / "_sample")) | {"format_version": 1}
     with pytest.raises(TemplateError, match="reset DB rồi seed lại"):
         template_from_content(content)
+
+
+# --- Spec 062 (sửa đổi 10/10/2026): kế hoạch = built-in tool `plan` + skill, không còn khối `planning` ---
+
+PLAN_SKILL = (
+    "---\nskill_id: lap-ke-hoach\nname: Lập kế hoạch\ndescription: Khi yêu cầu cần nhiều bước\n"
+    "required_tools: [plan]\n---\n\nGọi tool plan trước lần giao việc đầu; mỗi bước một agent.\n")
+
+
+def _with_plan_tool(directory: Path, *, declare: bool = True, bind: bool = True, skill: bool = True) -> None:
+    # `_sample` khai sẵn `plan` trong tools.yaml (chưa agent nào bind).
+    if not declare:
+        edit(directory / "tools.yaml", lambda data: data.update(tools=[t for t in data["tools"] if t["tool_id"] != "plan"]))
+    if skill:
+        (directory / "skills" / "lap-ke-hoach.md").write_text(PLAN_SKILL, encoding="utf-8")
+    edit(directory / "agents/sample-orchestrator.yaml",
+         lambda data: data.update(tools=[*data["tools"], *(["plan"] if bind else [])],
+                                  skills=[*data.get("skills", []), *(["lap-ke-hoach"] if skill else [])]))
+
+
+def test_plan_tool_and_planning_skill_validate(tmp_path):
+    from harness.coordination.runner import plan_policy_for
+    from template.runtime import agent_config
+
+    directory = copy_sample(tmp_path, "_sample")
+    _with_plan_tool(directory)
+    template = load_template_dir(directory)
+    agent = {a.member_id: a for a in template.agents}["sample-orchestrator"]
+    assert "plan" in agent.tools and "lap-ke-hoach" in agent.skills
+    assert plan_policy_for(agent_config(agent, revision=1)) is not None
+    export_template_dir(template, tmp_path / "out")
+    assert template_digest(load_template_dir(tmp_path / "out")) == template_digest(template)
+
+
+def test_planning_skill_requires_plan_tool_bound_and_declared(tmp_path):
+    unbound = copy_sample(tmp_path / "unbound", "_sample")
+    _with_plan_tool(unbound, bind=False)
+    assert "skill 'lap-ke-hoach' cần tool plan nhưng agent chưa được bind" in errors(unbound)
+    undeclared = copy_sample(tmp_path / "undeclared", "_sample")
+    _with_plan_tool(undeclared, declare=False)
+    assert "tool 'plan' chưa được binding trong tools.yaml" in errors(undeclared)
+    connector = copy_sample(tmp_path / "connector", "_sample")
+    edit(connector / "tools.yaml", lambda data: data.update(tools=[
+        {**t, "connector": "mcp", "params": {"x": "y"}} if t["tool_id"] == "plan" else t for t in data["tools"]]))
+    assert "plan là tool của platform" in errors(connector)
+
+
+def test_planning_block_is_rejected_in_new_template_input(tmp_path):
+    directory = copy_sample(tmp_path, "_sample")
+    edit(directory / "agents/sample-orchestrator.yaml", _set(planning={"mode": "required", "min_steps": 2}))
+    assert "agents/sample-orchestrator.yaml: planning: khối planning đã bỏ (Spec 062)" in errors(directory)
+
+
+def test_template_from_db_content_ignores_legacy_planning():
+    """Template version lưu trước sửa đổi còn `planning` trong agent: đọc được (bỏ khối cũ), không crash."""
+    from template.loader import template_content, template_from_content
+    template = load_template_dir(TEMPLATES / "_sample")
+    content = template_content(template)
+    content["agents"] = [{**agent, "planning": {"mode": "required", "min_steps": 2}} for agent in content["agents"]]
+    loaded = template_from_content(content)
+    assert template_digest(loaded) == template_digest(template)
+    assert all("planning" in agent for agent in content["agents"])  # không sửa bản lưu
 
 
 def _chain(directory: Path, agents: list[str]) -> None:

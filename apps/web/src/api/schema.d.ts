@@ -3336,7 +3336,7 @@ export interface components {
        * @default message
        * @enum {string}
        */
-      kind?: "message" | "result" | "question" | "approval" | "progress" | "auto_approval" | "delegation" | "ask_parent" | "answer_child" | "guidance";
+      kind?: "message" | "result" | "question" | "approval" | "progress" | "auto_approval" | "delegation" | "ask_parent" | "answer_child" | "guidance" | "joined";
       /** Message Id */
       message_id: string;
       report?: components["schemas"]["MessageReportView"] | null;
@@ -3933,6 +3933,11 @@ export interface components {
     PlanStepRefView: {
       /** Number */
       number: number;
+      /**
+       * Removed
+       * @default false
+       */
+      removed?: boolean;
       /** Step Id */
       step_id: string;
       /** Title */
@@ -3989,6 +3994,8 @@ export interface components {
        * @default []
        */
       assumptions?: string[];
+      /** Created At */
+      created_at?: string | null;
       diff?: components["schemas"]["PlanDiffView"] | null;
       /**
        * Edited
@@ -4000,6 +4007,11 @@ export interface components {
        * @default []
        */
       open_questions?: string[];
+      /**
+       * Removed Steps
+       * @default []
+       */
+      removed_steps?: components["schemas"]["PlanStepView"][];
       /** Revision */
       revision: number;
       /**
@@ -4026,6 +4038,11 @@ export interface components {
        * @default []
        */
       decisions?: components["schemas"]["PlanDecisionView"][];
+      /**
+       * History
+       * @default []
+       */
+      history?: components["schemas"]["PlanVersionView"][];
       pending?: components["schemas"]["PlanVersionView"] | null;
       pending_decision?: components["schemas"]["PendingPlanDecisionView"] | null;
       /** Plan Id */
@@ -4160,6 +4177,8 @@ export interface components {
       summarizing?: boolean;
       /** Target Agent Id */
       target_agent_id: string;
+      /** Task Number */
+      task_number?: number | null;
       /** Version */
       version: number;
     };

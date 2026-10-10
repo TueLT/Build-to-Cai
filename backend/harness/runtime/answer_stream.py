@@ -6,11 +6,15 @@
   (member/corpus/tool/delegate/authorized context) không phải đổi chữ ký `decide(context)`.
 - `FinalAnswerExtractor`: đọc JSON structured output đang sinh dở, chỉ trả chữ của `summary` khi
   `outcome_kind` (đứng trước trong schema) là `final`.
+- `draft_step_titles` (Spec 062 §3): tên các bước đã sinh xong trong đối số `propose_plan` đang sinh dở; sink có
+  `plan_drafting(steps)` thì nhận danh sách này (sự kiện tạm `plan.drafting`, "Đang lập kế hoạch…").
 
 Chữ stream chỉ là bản tạm: kết quả thật vẫn là outcome đã parse + validate, và tin nhắn lưu DB luôn
 thay thế phần đang stream.
 """
 
+import json
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -50,6 +54,31 @@ def answer_sink(sink: AnswerSink | None) -> Iterator[None]:
 
 def current_answer_sink() -> AnswerSink | None:
     return _SINK.get()
+
+
+# Spec 062 §3: tối đa số bước của kế hoạch (PLAN_MAX_STEPS) và độ dài tên bước gửi trong sự kiện tạm.
+DRAFT_MAX_STEPS = 12
+DRAFT_TITLE_CHARS = 120
+_STEPS_KEY = re.compile(r'"steps"\s*:\s*\[')
+_TITLE = re.compile(r'"title"\s*:\s*"((?:[^"\\]|\\.)*)"')
+
+
+def draft_step_titles(partial: str) -> list[str]:
+    """Tên các bước đã sinh xong (chuỗi `title` đã đóng) trong mảng `steps` của đối số `propose_plan` đang sinh dở.
+    Chỉ để hiện tạm; chuỗi lỗi escape thì bỏ (kế hoạch thật vẫn tới khi lời gọi xong)."""
+    found = _STEPS_KEY.search(partial)
+    if found is None:
+        return []
+    titles: list[str] = []
+    for match in _TITLE.finditer(partial, found.end()):
+        try:
+            title = json.loads(f'"{match.group(1)}"')
+        except ValueError:
+            continue
+        titles.append(title.strip()[:DRAFT_TITLE_CHARS])
+        if len(titles) >= DRAFT_MAX_STEPS:
+            break
+    return [title for title in titles if title]
 
 
 _ESCAPES = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}

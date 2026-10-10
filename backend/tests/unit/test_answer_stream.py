@@ -321,6 +321,30 @@ def test_sink_discard_and_silent_cases():
     broken.finish(final=True)
 
 
+def test_plan_drafting_frame_goes_out_immediately_and_passes_parser_and_wire():
+    """Spec 062 §3: sink phát `plan.drafting` ngay (không gom nhịp); parser nhận, frame wire bỏ org_id."""
+    engine = FakeEngine()
+    sink = PgAnswerSink(engine, org_id="o", conversation_id="c", run_id="r", clock=lambda: 0.0)
+    sink.plan_drafting([])
+    sink.plan_drafting(["Kiểm tra xe", "Lập lịch"])
+    assert [item["steps"] for item in engine.notified] == [[], ["Kiểm tra xe", "Lập lịch"]]
+    item = parse_delta(json.dumps(engine.notified[-1], ensure_ascii=False))
+    assert item is not None and item["frame"] == "plan.drafting"
+    frame = delta_frame(item)
+    assert frame.startswith("event: plan.drafting") and '"org_id"' not in frame and "Lập lịch" in frame
+    assert parse_delta(json.dumps({**engine.notified[-1], "steps": "x"})) is None
+    PgAnswerSink(FakeEngine(fail=True), org_id="o", conversation_id="c", run_id="r").plan_drafting(["x"])  # không ném
+
+
+def test_draft_step_titles_reads_only_closed_titles_inside_steps():
+    from harness.runtime.answer_stream import draft_step_titles
+
+    partial = ('{"title":"Tiêu đề kế hoạch","scope":"s","steps":[{"step_id":"a","title":"Kiểm tra \\"xe\\"",'
+               '"agent_ref":null},{"step_id":"b","title":"Lập lị')
+    assert draft_step_titles(partial) == ['Kiểm tra "xe"']
+    assert draft_step_titles('{"title":"Chỉ có tiêu đề"') == []
+
+
 def test_parse_delta_rejects_malformed_payload_and_wire_frame_drops_org():
     good = {"org_id": "o", "conversation_id": "c", "run_id": "r", "stream_id": "s", "seq": 0, "delta": "x",
             "done": False}

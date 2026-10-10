@@ -71,7 +71,7 @@ from harness.runtime.skills import requested_skill
 from harness.runtime.source_handles import resolve_outcome
 from harness.runtime.transcript import begin_turn, check_transcript, finish_turn, publish_transcript, source_ids
 from harness.runtime.types import (
-    BUILTIN_TOOL_IDS, MODEL_OUTPUT_INVALID, OUTCOME_ADAPTER, FailureOutcome, ModelContext, ModelProtocol, Outcome,
+    BUILTIN_TOOL_IDS, LOAD_SKILL_TOOL_ID, MODEL_OUTPUT_INVALID, OUTCOME_ADAPTER, FailureOutcome, ModelContext, ModelProtocol, Outcome,
 )
 
 SCRIPTED_MODEL = "scripted"
@@ -193,7 +193,9 @@ class ScriptedModelPort:
         from harness.runtime import native_protocol as native
 
         getter = getattr(self._registry, "get", None)
-        bound = effective_tools(getter(context.agent_id)) if getter is not None else BUILTIN_TOOL_IDS
+        bound = set(effective_tools(getter(context.agent_id)) if getter is not None else BUILTIN_TOOL_IDS)
+        if self._skills(context.agent_id):  # Spec 062 (D24): như port OpenAI — agent có skill thì có load_skill
+            bound.add(LOAD_SKILL_TOOL_ID)
         catalog = native.build_catalog(context, bound)
         transcript = None
         if self._protocol == "native":

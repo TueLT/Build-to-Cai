@@ -106,12 +106,14 @@ cập nhật spec v3 theo quyết định này.
 - Corpus `quy_dinh_*`, `quy_tac_phap_ly` là bản chụp tài liệu Drive cũ (có ví dụ mã xe/trạm của seed cũ); team AI rà lại
   theo dữ liệu mới.
 
-- **A01 lập kế hoạch trước khi giao việc (Spec 042, `planning: required`, `min_steps: 2`).** Yêu cầu cần từ 2 việc trở
-  lên (giao cho A02–A04, trình phương án) thì A01 đề xuất kế hoạch (các bước, agent của từng bước, kết quả mong đợi, giả
-  định, câu hỏi mở); hội thoại hiện thẻ kế hoạch để quản lý duyệt, sửa rồi duyệt, hoặc từ chối kèm lý do. Chưa duyệt thì
-  không có việc nào được giao. Câu hỏi một miền (một lần giao việc) không có thẻ kế hoạch. Bảng Tiến độ hiện các bước
-  của kế hoạch đã duyệt; thẻ giao việc ghi bước. Khi quan sát, ghi lại: kế hoạch có đúng phạm vi/mốc đã xác nhận không,
-  A01 có đổi hướng qua kế hoạch sửa đổi hay tự giao ngoài kế hoạch (platform chặn), ngưỡng 2 có hợp lý không.
+- **A01 lập kế hoạch trước khi giao việc (Spec 042; Spec 062 sửa đổi 10/10/2026: tool `plan` + skill `lap-ke-hoach`).**
+  Yêu cầu cần từ 2 việc trở lên (giao cho A02–A04, trình phương án) thì A01 gọi tool `plan` (các bước, agent của từng
+  bước, kết quả mong đợi, giả định, câu hỏi mở) — lời gọi tạo tin kế hoạch và thẻ bước. Chế độ Tự động: áp dụng ngay;
+  chế độ Duyệt kế hoạch: quản lý duyệt, sửa rồi duyệt, hoặc từ chối kèm lý do, chưa duyệt thì A01 chờ. Câu hỏi một miền
+  (một lần giao việc) không có kế hoạch, không có thẻ. Platform không có cổng: khi nào lập và cách viết bước nằm trong
+  skill (admin sửa ở màn Template). Khi quan sát, ghi lại: A01 có lập kế hoạch cho yêu cầu nhiều bước không (không còn
+  bị ép), kế hoạch có đúng phạm vi/mốc đã xác nhận không, tên bước có ngắn và mở đầu bằng động từ không, A01 có đổi
+  hướng qua kế hoạch sửa đổi hay tự giao ngoài kế hoạch (việc ngoài kế hoạch chỉ là một dòng, không có thẻ).
 
 ## 5. Cách chạy local
 

@@ -2,7 +2,7 @@ import threading
 import uuid
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from persistence.queue import IdempotencyConflict, TurnQueue
 from persistence.schema import outbox_events, turn_requests
@@ -28,7 +28,8 @@ class OrgQueue:
 
 @pytest.fixture
 def queue(engine, org):
-    return OrgQueue(TurnQueue(engine), org)
+    # Trần 1 = hành vi một việc active mỗi requester (Spec 055 §4); Spec 062 §4 kiểm trần 3 ở test riêng.
+    return OrgQueue(TurnQueue(engine, max_active=1), org)
 
 
 def post(queue, conversation_id, key, body="xin chào", digest=None):
@@ -58,6 +59,68 @@ def test_fifo_and_one_active_request_per_conversation(queue):
 
     assert queue.finish(org_id=queue.org, request_id=first.request_id, expected_version=claimed.version)
     assert queue.claim_next().request_id == second.request_id
+
+
+def test_parallel_requests_up_to_cap_then_queue_with_task_numbers(engine, org):
+    """Spec 062 §4 (AC 6): một requester chạy tới 3 việc song song trong một hội thoại; việc thứ 4 xếp hàng; requester
+    khác không bị ảnh hưởng. Mỗi request gốc có số việc #n tăng dần; hỏi tiếp việc của agent con không có số."""
+    queue = OrgQueue(TurnQueue(engine, max_active=3), org)
+    conv = new_conversation(queue)
+    mine = [post(queue, conv, f"m{index}") for index in range(4)]
+    other = queue.enqueue(org_id=org, conversation_id=conv, requester_id="user-khac", idempotency_key="o1",
+                          payload_digest="d-o1", text_body="việc khác", target_agent_id="agent-1",
+                          correlation_id="c-o1")
+    follow = queue.enqueue(org_id=org, conversation_id=conv, requester_id="user-khac", idempotency_key="o2",
+                           payload_digest="d-o2", text_body="hỏi tiếp", target_agent_id="agent-1",
+                           correlation_id="c-o2", follow_up_assignment_id="asg-fixture")
+    claimed = []
+    while (item := queue.claim_next()) is not None:
+        claimed.append(item.request_id)
+    assert set(claimed) == {*(item.request_id for item in mine[:3]), other.request_id, follow.request_id}
+    with engine.connect() as conn:
+        rows = {row.request_id: row for row in conn.execute(select(turn_requests).where(turn_requests.c.org_id == org))}
+    assert rows[mine[3].request_id].status == "queued"
+    assert [rows[item.request_id].task_number for item in mine] == [1, 2, 3, 4]
+    assert rows[other.request_id].task_number == 5 and rows[follow.request_id].task_number is None
+    # Một việc kết thúc → việc thứ 4 lên active.
+    first = rows[mine[0].request_id]
+    assert queue.finish(org_id=org, request_id=first.request_id, expected_version=first.version)
+    assert queue.claim_next().request_id == mine[3].request_id
+    close_org(engine, org)
+
+
+def test_parallel_claims_never_exceed_cap(engine, org):
+    """Spec 062 §4: nhiều worker claim cùng lúc vẫn không vượt trần (khóa advisory theo requester)."""
+    queue = OrgQueue(TurnQueue(engine, max_active=2), org)
+    conv = new_conversation(queue)
+    for index in range(6):
+        post(queue, conv, f"p{index}")
+    barrier = threading.Barrier(6)
+    results: list[object] = []
+
+    def worker():
+        barrier.wait()
+        results.append(queue.claim_next())
+
+    threads = [threading.Thread(target=worker) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    with engine.connect() as conn:
+        active = conn.execute(select(func.count()).select_from(turn_requests).where(
+            turn_requests.c.org_id == org, turn_requests.c.status == "active")).scalar_one()
+    assert active == 2 and len([item for item in results if item is not None]) == 2
+    close_org(engine, org)
+
+
+def close_org(engine, org):
+    """Không để nhiều request active của một requester trong DB test: migration test hạ xuống dưới 0058 dựng lại unique
+    index một-request-active."""
+    with engine.begin() as conn:
+        conn.execute(update(turn_requests).where(turn_requests.c.org_id == org,
+                                                 turn_requests.c.status.in_(["active", "queued"]))
+                     .values(status="cancelled", lease_expires_at=None))
 
 
 def test_other_conversations_are_not_blocked(queue):

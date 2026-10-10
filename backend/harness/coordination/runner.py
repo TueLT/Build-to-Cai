@@ -63,7 +63,7 @@ from harness.runtime.delegate_context import DelegateContextModel
 from harness.runtime.member_context import MemberContextModel
 from harness.runtime.memory_context import MemoryContextModel
 from harness.runtime.openai_model import OpenAIModelPort
-from harness.runtime.planning import PlanPolicy
+from harness.runtime.planning import PLAN_TOOL_ID, PlanPolicy
 from harness.runtime.provider_errors import TransientPolicy, model_client
 from harness.runtime.rate_limit import RateLimiter
 from harness.runtime.sandbox.config import SandboxSettings, sandbox_settings
@@ -71,6 +71,8 @@ from harness.runtime.sandbox.docker_backend import DockerExecBackend
 from harness.runtime.sandbox.exec_runtime import SandboxExecRuntime
 from harness.runtime.sandbox.openai_backend import OpenAICodeInterpreterBackend
 from harness.runtime.conversation_files import ConversationFilesContextModel, ConversationFilesTool
+from harness.runtime.skills import SkillLoader
+from harness.runtime.types import LOAD_SKILL_TOOL_ID
 from harness.runtime.sandbox.runtime import SandboxRuntime
 from harness.runtime.scripted_model import ScriptError, ScriptedModelPort, load_model_script
 from harness.runtime.source_handles import SourceHandleModel
@@ -79,6 +81,7 @@ from integrations.google_drive import drive_loader_from_env
 from integrations.mcp_client import McpSettings
 from integrations.mcp_gateway import McpToolGateway
 from integrations.meeting_time import meeting_time_port
+from task_services.task_join import PgTaskJoin
 from task_services.template_changes import TemplateChangeToolPort
 from integrations.source_registry import TemplateSources
 from knowledge.embedding import OpenAIEmbedder, load_embedding_config
@@ -117,7 +120,7 @@ from task_services.routines import RoutineServices
 from task_services.rooms import PgMemberQuestions
 from template.effects import PgEffectCatalog, evidence_rules_for, template_version
 from template.repository import disabled_agent_ids, policy_repository
-from template.validate import debate_max_rounds
+from template.validate import agent_skills_max_tokens, debate_max_rounds
 
 logger = logging.getLogger("cai.worker")
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -407,12 +410,14 @@ def debate_config_for(config, ceiling: int):
 
 
 def plan_policy_for(config) -> PlanPolicy | None:
-    """Spec 042: chế độ kế hoạch của agent từ snapshot đã pin (Template `planning`); agent nhận hợp lệ của một bước là
-    chính agent hoặc delegate trong `delegates` (quyền vẫn kiểm khi ghi assignment)."""
-    planning = getattr(config, "planning", None)
-    if planning is None:
+    """Spec 042 / Spec 062 (sửa đổi 10/10/2026): agent lập kế hoạch được khi snapshot đã pin bind built-in tool `plan`;
+    agent nhận hợp lệ của một bước là chính agent hoặc delegate trong `delegates` (quyền vẫn kiểm khi ghi assignment).
+    Snapshot pin trước sửa đổi (khối `planning` cũ, không bind `plan`) giữ hành vi lập kế hoạch tới khi run kết thúc,
+    nhưng không còn cổng."""
+    legacy = getattr(config, "planning", None) or {}
+    if PLAN_TOOL_ID not in effective_tools(config) and legacy.get("mode") not in ("required", "optional"):
         return None
-    return PlanPolicy(config=planning, delegates=tuple(config.delegate_agent_ids))
+    return PlanPolicy(delegates=tuple(config.delegate_agent_ids))
 
 
 def make_embedder(settings: RunnerSettings, client):
@@ -805,6 +810,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     human_tasks = PgHumanAssignmentPort(services)
     # Spec 055 §6: câu hỏi `ask_member` cho thành viên phòng (thành viên, không phải requester, trần số câu mỗi request).
     member_questions = PgMemberQuestions(services)
+    # Spec 062 §5: việc đang chạy của requester và `join_task` (cùng service với route reply/guidance).
+    task_join = PgTaskJoin(services)
     debate_access = DebateSourceAccess(services, policies)
     debates = PgDebateStore(engine)
     # Spec 054: event `run.plan_updated` phát ngay sau khi lưu (như dòng hoạt động), không đợi hết lượt worker.
@@ -936,6 +943,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         # Một phạm vi kiểm quyền cho cả lượt dựng context (Spec 059 áp cho worker) + span `context:build` (Spec 038).
         model = ContextBuildModel(model, services, trace=tracer.record_step)
         run_store = PgPinnedRunStore(engine, snapshot)
+        skill_loader = SkillLoader(registry.skills_for_agent, agent_skills_max_tokens)
 
         def agent_graph(config):
             # Một graph cho mọi agent (Spec 015); port theo binding của agent. Router corpus vừa là
@@ -963,8 +971,12 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 if sandbox_exec_port is not None and "code_sandbox" in bound else None,
                 conversation_files=traced(files_tool, tool_id="conversation_files")
                 if "conversation_files" in bound else None,
+                # Spec 062 (D24): `load_skill` cho agent có skill bind (snapshot đã pin), không khai ở Template.
+                skills=traced(skill_loader, tool_id=LOAD_SKILL_TOOL_ID)
+                if registry.skills_for_agent(config.agent_id) else None,
                 pause=pause_gate, provider_backoff=provider_backoff, agent_names=agent_names, steering=steering,
-                member_questions=member_questions, access_question=explain_access, source_catalog=catalog),
+                member_questions=member_questions, access_question=explain_access, source_catalog=catalog,
+                task_join=task_join),
                 metadata=trace_metadata)
 
         def explain_access(refs: list[str]) -> str | None:

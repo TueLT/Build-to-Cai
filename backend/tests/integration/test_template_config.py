@@ -196,6 +196,40 @@ def test_invalid_reference_is_422_with_path(config_env):
     assert view(client)["template_version"] == base["template_version"]
 
 
+def test_admin_binds_plan_tool_and_planning_skill(config_env):
+    """Spec 062 (sửa đổi 10/10/2026): admin bật lập kế hoạch cho agent bằng màn Template — bind built-in `plan` (đã khai
+    trong tools.yaml) + thêm skill hướng dẫn lập kế hoạch (`required_tools: [plan]`); skill thiếu tool thì 422; khối
+    `planning` cũ bị từ chối."""
+    client, _ = config_env
+    base = view(client)
+    assert "plan" in base["options"]["builtin_tools"]
+    assert "plan" in {tool["tool_id"] for tool in base["content"]["tools"]}
+    skill = {"skill_id": "lap-ke-hoach", "name": "Lập kế hoạch", "description": "Khi yêu cầu cần nhiều bước",
+             "required_tools": ["plan"], "instructions": "Gọi tool plan trước lần giao việc đầu; mỗi bước một agent.\n"}
+    skills = [*copy.deepcopy(base["content"]["skills"]), skill]
+    agents = copy.deepcopy(base["content"]["agents"])
+    orchestrator = by_id(agents, "member_id", "sample-orchestrator")
+    orchestrator["skills"] = [*orchestrator.get("skills", []), "lap-ke-hoach"]
+    missing = save(client, base["template_version"], agents=agents, skills=skills)
+    assert missing.status_code == 422 and "cần tool plan nhưng agent chưa được bind" in missing.json()["message"]
+    legacy = copy.deepcopy(agents)
+    by_id(legacy, "member_id", "sample-orchestrator").update(planning={"mode": "required", "min_steps": 2},
+                                                             tools=[*orchestrator["tools"], "plan"])
+    rejected = save(client, base["template_version"], agents=legacy, skills=skills)
+    assert rejected.status_code == 422 and rejected.json()["code"] == "invalid_configuration"
+    orchestrator["tools"] = [*orchestrator["tools"], "plan"]
+    response = save(client, base["template_version"], agents=agents, skills=skills)
+    assert response.status_code == 200, response.text[:300]
+    after = view(client)
+    saved = by_id(after["content"]["agents"], "member_id", "sample-orchestrator")
+    assert "plan" in saved["tools"] and "lap-ke-hoach" in saved["skills"] and "planning" not in saved
+    assert by_id(after["content"]["skills"], "skill_id", "lap-ke-hoach")["required_tools"] == ["plan"]
+    # Trả lại như cũ cho các test sau (cùng module).
+    restored = save(client, after["template_version"], agents=base["content"]["agents"],
+                    skills=base["content"]["skills"])
+    assert restored.status_code == 200, restored.text[:300]
+
+
 def test_malformed_item_is_422(config_env):
     client, _ = config_env
     base = view(client)

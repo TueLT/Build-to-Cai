@@ -3,17 +3,14 @@ import { useTranslation } from 'react-i18next';
 import { Clock } from 'lucide';
 import type { AgentThreadSummary, RunView } from '../../api/client';
 import { useRunActivity } from '../../api/useRunActivity';
-import { Markdown } from '../common/Markdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { Spinner } from '../common/Loading';
 import { useHolderLabel } from './AgentThreads';
-import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
+import { useRefDisplay } from './identityDisplay';
 import { isProviderWait, ProviderDownStatus } from './ProviderStatus';
-import { Mention } from './Mentions';
 import { toolSteps, useSharedActivity } from './liveStatus';
 import { formatDuration } from './runTree';
-import { ContinuesPreviousWork } from './ParentDialogue';
-import { AgentAvatarBox, formatClock } from './MessageRow';
+import { formatClock } from './MessageRow';
 import { followUpState, type FollowUp } from './followUps';
 import { doingPhrase } from './turnSummary';
 
@@ -129,69 +126,5 @@ export function FollowUpStatus({ followUp, runs, viewer }: { followUp: FollowUp;
       {icon}
       <span className="min-w-0 truncate">{body}</span>
     </span>
-  );
-}
-
-/**
- * Mục D: tin giao việc của agent (nội dung của hàng tin — đầu hàng avatar · tên · giờ do `MessageRow` vẽ). `active`:
- * luồng đang mở bên phải. `followUps`: các lượt nhắn tiếp trong luồng — "↳ N trao đổi tiếp" + trạng thái lượt mới nhất.
- */
-export function DelegationMessage({ thread, text, runs, viewer, active = false, followUps = [], replies = 0, onOpen }: {
-  thread: AgentThreadSummary;
-  /** Chữ của tin giao việc; hội thoại cũ không có tin thì theo brief của assignment. */
-  text?: string | null;
-  /** Số tin trong luồng (không tính tin giao việc): "N trả lời" kiểu Slack; 0 thì chỉ "Xem luồng". */
-  replies?: number;
-  runs: Record<string, RunView>;
-  viewer: string;
-  active?: boolean;
-  followUps?: FollowUp[];
-  onOpen: (thread: AgentThreadSummary) => void;
-}) {
-  const { t } = useTranslation();
-  const refDisplay = useRefDisplay();
-  const humanize = useHumanizeRefs();
-  const names = { from: refDisplay(thread.from_agent_ref).label, to: refDisplay(thread.to_agent_ref).label };
-  const brief = humanize((text ?? '').trim() || thread.objective_preview);
-  return (
-    <section aria-label={t('room.taskRegion', names)} data-testid="task-line" data-thread={thread.thread_id}
-      className="msg-prose">
-      {/* Brief luôn hiện đầy đủ, không kẹp dòng / "Xem thêm" (user yêu cầu 06/10); markdown như câu trả lời (07/10) —
-          @agent đứng cùng dòng với câu đầu. */}
-      <div data-testid="task-head">
-        <Markdown className="text-[length:var(--chat-body)] leading-6 text-[var(--foreground)]"
-          leading={<><Mention refId={`agent:${thread.to_agent_ref}`} />{' '}</>}>
-          {brief}
-        </Markdown>
-      </div>
-      <ContinuesPreviousWork thread={thread} />
-      <button type="button" className="thread-reply" onClick={() => onOpen(thread)} aria-pressed={active}
-        data-testid="task-reply" title={t('room.openThreadOf', names)}>
-        <span className="flex min-w-0 max-w-full items-center gap-1.5">
-          <AgentAvatarBox agentRef={thread.to_agent_ref} size={20} />
-          {replies > 0 && (
-            <span data-testid="task-replies" className="flex-none font-semibold text-[var(--blue)]">
-              {t('room.replies', { count: replies })}
-            </span>
-          )}
-          <TaskStatus thread={thread} runs={runs} viewer={viewer} />
-          {replies === 0 && (
-            <>
-              <span aria-hidden="true" className="text-[var(--muted-foreground)]">·</span>
-              <span className="flex-none font-semibold text-[var(--blue)]">{t('room.viewThread')}</span>
-            </>
-          )}
-        </span>
-        {/* Lượt nhắn tiếp trong luồng: cùng hàng trả lời. */}
-        {followUps.length > 0 && (
-          <span data-testid="task-followups" className="flex min-w-0 max-w-full items-center gap-2 pl-1 text-[var(--muted-foreground)]">
-            <span aria-hidden="true" className="select-none font-mono">↳</span>
-            <span className="flex-none">{t('room.followUps', { count: followUps.length })}</span>
-            <span aria-hidden="true">·</span>
-            <FollowUpStatus followUp={followUps[followUps.length - 1]} runs={runs} viewer={viewer} />
-          </span>
-        )}
-      </button>
-    </section>
   );
 }

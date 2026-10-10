@@ -46,18 +46,16 @@ def coordinator_notes(activity: ProgressActivity) -> list[dict]:
 # --- Câu tiến độ qua graph ---
 
 
-def test_delegating_root_turn_without_model_text_gets_one_platform_note_children_too():
+def test_root_turn_without_model_text_has_no_platform_note_children_do():
     activity = ProgressActivity()
     h = topo.make_harness(activity=activity)
     root = topo.run_to_approval(h)
     assert (root.status, root.wait_reason) == ("waiting_human", "approval")
 
-    note, *children = notes(activity)
-    # Lượt giao việc của run gốc (bước 1) có một câu; lượt đề xuất effect không có câu tiến độ.
-    assert (note["run_id"], note["step_no"], note["source"]) == (root.run_id, 1, "platform")
-    assert note["text"] == f"Đang giao song song cho {topo.SHAREPOINT}, {topo.KB}."
-    assert len(note["text"]) <= PROGRESS_NOTE_CHARS
-    # Spec 055 §2 (Q16): lượt gọi tool của run con cũng có đúng một câu (platform dựng khi model không viết chữ).
+    # Spec 062 (D19): run gốc chỉ ghi câu model viết — dòng vết (giao việc, tool) đã nói điều câu platform dựng sẽ nói.
+    assert coordinator_notes(activity) == []
+    children = notes(activity)
+    # Spec 055 §2 (Q16): lượt gọi tool của run con có đúng một câu (platform dựng khi model không viết chữ).
     assert sorted((item["agent_id"], item["step_no"], item["source"], item["text"]) for item in children) == [
         (topo.KB, 1, "platform", "Đang tra cứu tài liệu FIXTURE query."),
         (topo.SHAREPOINT, 1, "platform", "Đang đọc số liệu FIXTURE_metric_a.")]
@@ -77,30 +75,16 @@ def test_model_text_wins_over_platform_note_and_is_cleaned():
     assert note["text"] == "Tiền đề cần kiểm. Đang giao hai chuyên viên song song."
 
 
-def test_next_round_note_names_finished_children_with_first_sentence_once():
-    def coordinator(ctx: ModelContext):
-        if not ctx.child_results:
-            return topo.plan_delegate(ctx)
-        if len(ctx.child_results) == 2:
-            return topo._kb_round("FIXTURE hỏi thêm định nghĩa")
-        return topo.synthesize_ok(ctx)
-
-    def kb(ctx: ModelContext):
-        return topo.FinalOutcome(summary=f"FIXTURE đã trả lời. Chi tiết dài phía sau cho {ctx.objective}")
-
-    activity = ProgressActivity()
-    h = topo.make_harness({(topo.COORDINATOR, "act"): coordinator, (topo.COORDINATOR, "synthesize"): coordinator,
-                           (topo.KB, "act"): kb, (topo.SHAREPOINT, "act"): lambda ctx: topo.FinalOutcome(
-                               summary="**FIXTURE số liệu giảm 15%.** Thêm chi tiết.")}, activity=activity)
-    topo.run_to_approval(h)
-    first, second = coordinator_notes(activity)
-    assert first["step_no"] == 1 and second["step_no"] == 2
-    assert second["text"].startswith(
-        f"{topo.SHAREPOINT} xong: FIXTURE số liệu giảm 15%. {topo.KB} xong: FIXTURE đã trả lời.")
-    assert "Đang giao" in second["text"] or second["text"].endswith("…")
-    assert len(second["text"]) <= PROGRESS_NOTE_CHARS
-    # Lượt cuối (đề xuất effect sau vòng 2) không có câu; con đã nhắc không được nhắc lại ở câu sau.
-    assert len(coordinator_notes(activity)) == 2
+def test_platform_note_names_finished_children_with_first_sentence():
+    """Câu platform dựng (run con giao tiếp việc) nêu con vừa xong kèm câu đầu kết quả, rồi việc của lượt."""
+    finished = [{"agent_id": topo.SHAREPOINT, "status": "succeeded",
+                 "summary": "**FIXTURE số liệu giảm 15%.** Thêm chi tiết."},
+                {"agent_id": topo.KB, "status": "succeeded", "summary": "FIXTURE đã trả lời. Chi tiết dài phía sau"}]
+    one = {"outcome_kind": "delegate", "assignments": [{"target_agent_id": topo.KB, "objective": "FIXTURE hỏi thêm"}]}
+    text = fallback_note(one, finished, name)
+    assert text.startswith("Chuyên viên số liệu xong: FIXTURE số liệu giảm 15%. Chuyên viên tài liệu xong: FIXTURE đã "
+                           "trả lời.")
+    assert "Đang giao" in text and len(text) <= PROGRESS_NOTE_CHARS
 
 
 def test_capture_resets_between_model_calls():

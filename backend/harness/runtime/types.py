@@ -296,22 +296,9 @@ def _clean_lines(items: list[str]) -> list[str]:
     return [item.strip() for item in items if item.strip()]
 
 
-class PlanningConfig(_Model):
-    """`planning` của agent trong Template (Spec 042 §4), pin trong snapshot của run; validator Template kiểm giới hạn.
-
-    - `mode`: `required` = yêu cầu nhiều bước phải có kế hoạch được duyệt trước khi giao việc/đề xuất effect (platform
-      chặn từ đơn vị việc thứ `min_steps`); `optional` = agent được đề xuất kế hoạch khi thấy cần, không bị chặn.
-      Không khai (hoặc `off` ở Template) = không có chế độ kế hoạch.
-    - `min_steps`: số đơn vị việc (assignment giao cho agent/người + proposal effect) tính từ đó trở lên thì cần kế
-      hoạch; dưới ngưỡng (câu hỏi một miền, một lần giao việc) agent làm thẳng, không có thẻ kế hoạch.
-    - `max_revisions`: số lần người duyệt được yêu cầu lập lại kế hoạch trước khi yêu cầu dừng.
-    - `explore_before_plan`: được gọi tool chỉ đọc (tool_request, tool_call R/RX, sandbox) để lập kế hoạch.
-    """
-
-    mode: Literal["required", "optional"]
-    min_steps: int = Field(default=2, ge=1, le=PLAN_MAX_STEPS)
-    max_revisions: int = Field(default=3, ge=1, le=10)
-    explore_before_plan: bool = True
+# Số lần người duyệt được yêu cầu lập lại kế hoạch trước khi yêu cầu dừng (trước sửa đổi 10/10/2026 của Spec 062 là
+# `planning.max_revisions` của Template; nay là trần chung của platform).
+PLAN_MAX_REVISIONS = 3
 
 
 class PlanStep(_Model):
@@ -444,8 +431,8 @@ class DelegationRequest(_Model):
     objective: str
     input_refs: list[str] = []
     allowed_scope_ref: str
-    # Spec 042: bước của kế hoạch đã duyệt mà việc giao này thực hiện; None = không theo kế hoạch (hoặc platform tự
-    # gắn khi agent nhận khớp đúng một bước chưa xong).
+    # Spec 042: bước của kế hoạch đã áp dụng mà việc giao này thực hiện; None = không thuộc bước nào (platform tự gắn khi
+    # agent nhận khớp đúng một bước chưa xong; không khớp thì việc vẫn chạy, không có thẻ bước — Spec 062 sửa đổi 10/10).
     plan_step_id: str | None = None
 
 
@@ -517,6 +504,14 @@ class TemplateChangeQuery(_Model):
     disabled: bool | None = Field(default=None, description="agent.set_status: true = tắt, false = bật")
 
 
+class SkillQuery(_Model):
+    """`load_skill` (Spec 062 D24): đọc thân một skill bind cho agent, theo snapshot đã pin của run (progressive
+    disclosure — prompt chỉ có danh sách skill)."""
+
+    skill_id: str = Field(min_length=1, max_length=63, pattern=r"^[a-z0-9][a-z0-9-]{0,62}$",
+                          description="skill_id trong danh sách skill của agent")
+
+
 class SandboxQuery(_Model):
     """`code_sandbox` backend docker (Spec 031 §2): code Python chạy trong container không mạng của cây run.
 
@@ -579,7 +574,7 @@ class ConversationFilesQuery(_Model):
 class ToolRequestOutcome(_Model):
     outcome_kind: Literal["tool_request"] = "tool_request"
     tool: Literal["read_file", "read_metrics", "retrieve_evidence", "memory", "find_meeting_time", "template_change",
-                  "code_sandbox", "conversation_files"]
+                  "code_sandbox", "conversation_files", "load_skill"]
     metric_query: MetricQuery | None = None
     knowledge_query: KnowledgeQuery | None = None
     # Spec 026: `read_file` đọc một đoạn văn bản của file hội thoại được đưa cho run.
@@ -594,6 +589,8 @@ class ToolRequestOutcome(_Model):
     sandbox_query: SandboxQuery | None = None
     # Spec 031 §1: `conversation_files` — file của hội thoại và của yêu cầu này.
     conversation_files_query: ConversationFilesQuery | None = None
+    # Spec 062 (D24): `load_skill` — thân skill của agent (snapshot đã pin), không phải tool của Template.
+    skill_query: SkillQuery | None = None
 
     @model_validator(mode="after")
     def _query_matches_tool(self) -> "ToolRequestOutcome":
@@ -601,11 +598,11 @@ class ToolRequestOutcome(_Model):
                    "read_file": self.file_query, "memory": self.memory_query,
                    "find_meeting_time": self.meeting_query, "template_change": self.template_change_query,
                    "code_sandbox": self.sandbox_query,
-                   "conversation_files": self.conversation_files_query}
+                   "conversation_files": self.conversation_files_query, "load_skill": self.skill_query}
         names = {"read_metrics": "metric_query", "retrieve_evidence": "knowledge_query", "read_file": "file_query",
                  "memory": "memory_query", "find_meeting_time": "meeting_query",
                  "template_change": "template_change_query", "code_sandbox": "sandbox_query",
-                 "conversation_files": "conversation_files_query"}
+                 "conversation_files": "conversation_files_query", "load_skill": "skill_query"}
         if queries[self.tool] is None or any(query for tool, query in queries.items() if tool != self.tool):
             raise ValueError(f"{self.tool} cần đúng {names[self.tool]}")
         return self
@@ -614,7 +611,10 @@ class ToolRequestOutcome(_Model):
 # ID tool trong cAI (ADR 011 D9): built-in hoặc tool connector khai trong `tools.yaml` của Template.
 ToolIdRef = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 BUILTIN_TOOL_IDS = frozenset({"read_metrics", "retrieve_evidence", "read_file", "memory", "find_meeting_time",
-                              "template_change", "code_sandbox", "conversation_files"})
+                              "template_change", "code_sandbox", "conversation_files", "load_skill"})
+# Spec 062 (D24): built-in của platform cho skill (progressive disclosure) — mọi agent có skill bind đều có, không khai
+# trong `tools.yaml` của Template (skill bind cho agent đã là binding); thân skill lấy từ snapshot đã pin của run.
+LOAD_SKILL_TOOL_ID = "load_skill"
 # Tool built-in đọc file văn bản người dùng tải lên hội thoại (Spec 026 §2): đi qua `tool_request`, kết quả là
 # `ToolCallResult` với `tool_id` này (nguồn `file:<file_id>`).
 READ_FILE_TOOL_ID = "read_file"
@@ -895,8 +895,9 @@ class DebateOption(_Model):
 
 
 class PlanProposalOutcome(PlanContent):
-    """Agent đề xuất kế hoạch (Spec 042): run dừng chờ người giao việc duyệt / sửa / yêu cầu lập lại trước khi giao việc
-    hay đề xuất effect. Đề xuất khi đã có kế hoạch được duyệt = bản sửa đổi (phải duyệt lại nếu đổi bước/agent)."""
+    """Agent gọi tool `plan` (Spec 042; Spec 062 sửa đổi 10/10/2026): tạo / cập nhật kế hoạch và thẻ bước của yêu cầu.
+    Chế độ duyệt Tự động: áp dụng ngay; Duyệt kế hoạch: run dừng chờ requester duyệt / sửa / yêu cầu lập lại. Gọi khi đã
+    có kế hoạch được áp dụng = bản sửa đổi (Duyệt kế hoạch: phải duyệt lại nếu đổi bước/agent)."""
 
     outcome_kind: Literal["plan_proposal"] = "plan_proposal"
 
@@ -910,6 +911,12 @@ class PlanVersion(PlanContent):
     edited: bool = False
     approval: Literal["human", "not_required", "auto"] | None = None
     diff: PlanDiff | None = None
+    # Spec 062 (D6): các bước của bản đã duyệt trước bị bỏ ở bản này hoặc bản trước nữa (thẻ bước gạch ngang); bước
+    # được thêm lại thì ra khỏi danh sách.
+    removed_steps: list[PlanStep] = []
+    # Spec 062 (D22): lúc agent gửi bản này (lời gọi tool `plan`) — mục của bản trong dòng thời gian hội thoại đứng tại
+    # đây; bản người duyệt sửa giữ giờ của bản đề xuất. None với kế hoạch ghi trước sửa đổi.
+    created_at: datetime | None = None
 
 
 class PlanAttempt(_Model):
@@ -932,6 +939,9 @@ class PlanState(_Model):
     last_revision: int = 0
     rejections: int = 0
     attempts: list[PlanAttempt] = []
+    # Spec 062 (D22): các bản đã áp dụng trước bản `approved` hiện hành, cũ trước mới sau — mỗi bản một mục trong dòng
+    # thời gian (bản sửa thêm vào, không ghi đè bản cũ). Rỗng với kế hoạch ghi trước sửa đổi.
+    history: list[PlanVersion] = []
 
 
 class PlanStepProgress(PlanStep):
@@ -954,11 +964,9 @@ class PlanContext(_Model):
 
 
 class PlanningOption(_Model):
-    """Chế độ kế hoạch của agent trong run (Template `planning`); dữ liệu tham khảo cho model."""
+    """Agent được bind tool `plan` (Spec 062, sửa đổi 10/10/2026); dữ liệu tham khảo cho model: số lần còn được lập lại
+    kế hoạch và cách kế hoạch được áp dụng."""
 
-    mode: Literal["required", "optional"]
-    min_steps: int
-    explore_before_plan: bool
     revisions_left: int
     # Spec 054 §2: `auto` = kế hoạch được áp dụng ngay (chế độ duyệt Tự động của request); `required` = chờ duyệt.
     approval: Literal["auto", "required"] = "required"
@@ -1003,10 +1011,19 @@ class NativeCallRecord(_Model):
     result: str
 
 
+class JoinTaskOutcome(_Model):
+    """Spec 062 §5: tin của requester thuộc một việc đang chạy của chính họ với cùng agent gốc (`running_tasks`) —
+    platform chuyển tin gốc thành câu trả lời (việc đang hỏi requester) hoặc điều hướng của việc #n, rồi kết thúc
+    request mới (không câu trả lời riêng). Chỉ run gốc; không cấp quyền."""
+
+    outcome_kind: Literal["join_task"] = "join_task"
+    task_number: int = Field(ge=1)
+
+
 Outcome = Annotated[
     Union[ToolRequestOutcome, ToolCallOutcome, DelegateOutcome, HumanRequestOutcome, StepApprovalOutcome,
           FinalOutcome, FailureOutcome, OpenDebateOutcome, DebateAssessmentOutcome, DebateSummaryOutcome,
-          PlanProposalOutcome, ToolBatchOutcome, AskParentOutcome, AnswerChildOutcome],
+          PlanProposalOutcome, ToolBatchOutcome, AskParentOutcome, AnswerChildOutcome, JoinTaskOutcome],
     Field(discriminator="outcome_kind"),
 ]
 OUTCOME_ADAPTER: TypeAdapter[Outcome] = TypeAdapter(Outcome)
@@ -1265,8 +1282,8 @@ class ModelContext(_Model):
     # Tranh luận (Spec 019): `debate_assess` = đánh giá đồng thuận sau một vòng; `debate_summarize` =
     # lập bản tổng hợp khi tranh luận kết thúc.
     # Spec 036: `finalize` = lượt cuối không tool (hết ngân sách, lặp lỗi tool, output sai): chỉ trả `final`.
-    # Spec 042: `plan_decided` = lượt ngay sau khi người duyệt quyết định kế hoạch, hoặc platform chặn một bước vì cần
-    # kế hoạch (`feedback` mang quyết định/thông báo).
+    # Spec 042: `plan_decided` = lượt ngay sau khi người duyệt quyết định kế hoạch, hoặc kế hoạch vừa ghi được áp dụng /
+    # bị trả lại vì không hợp lệ (`feedback` mang quyết định/thông báo).
     # Spec 055 §5: `answer_child` = lượt trả lời của agent cha khi một run con hỏi (`feedback` mang câu hỏi): chỉ trả lời
     # (`answer_child`) hoặc hỏi requester, không giao việc mới.
     phase: Literal["act", "synthesize", "revise", "repair", "step_decided", "debate_assess", "debate_summarize",
@@ -1304,7 +1321,8 @@ class ModelContext(_Model):
     # Spec 036: dòng ngân sách còn lại (lượt model, token, thời gian) do platform sinh cho lượt này; None = không có
     # budget nào được cấu hình (test).
     budget: str | None = None
-    # Spec 042: chế độ kế hoạch của agent (Template `planning`; None = không dùng) và kế hoạch hiện có của run.
+    # Spec 042 / Spec 062 (sửa đổi 10/10/2026): agent được bind tool `plan` (None = không lập kế hoạch được) và kế hoạch
+    # hiện có của run.
     planning: PlanningOption | None = None
     plan: PlanContext | None = None
     # Spec 054 §1: chế độ duyệt của request (None = không rõ, như `plan_first`). Chỉ để chọn chỉ dẫn platform (`auto`:
@@ -1326,3 +1344,8 @@ class ModelContext(_Model):
     # Spec 055 §5: run con (không phải bên tranh luận) được hỏi agent cha bằng `ask_parent`; ổn định trong run. Không gửi
     # như context.
     can_ask_parent: bool = False
+    # Spec 062 §5: run gốc của request trong hội thoại được gọi `join_task` (ổn định trong run, không gửi như context).
+    can_join_task: bool = False
+    # Spec 062 §5: lượt đầu của run gốc — việc khác của chính requester với cùng agent gốc còn đang chạy trong hội thoại,
+    # mỗi việc một dòng "#n · tên việc · trạng thái" (dữ liệu, không phải chỉ dẫn); rỗng ở lượt khác.
+    running_tasks: list[str] = []

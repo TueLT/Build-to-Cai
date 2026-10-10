@@ -1,20 +1,21 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AgentThreadSummary, Message, RunView, TaskView } from '../../api/client';
+import type { AgentThreadSummary, Message, RunActivityItem, RunView, TaskView } from '../../api/client';
 import { useRunActivity } from '../../api/useRunActivity';
+import { usePlanDraft } from '../../api/usePlanDraft';
 import { taskStatusLabel } from './apiLabels';
 import { useHumanizeRefs, useRefDescription, useRefDisplay } from './identityDisplay';
 import { useHolderLabel } from './AgentThreads';
 import { MorphIcon } from '../common/MorphIcon';
-import { AlertCircle, Check, ChevronDown, Clock, ShieldCheck, X } from 'lucide';
+import { AlertCircle, Check, Clock, ShieldCheck, X } from 'lucide';
 import { isHumanWait, isProviderWait, ProviderDownStatus } from './ProviderStatus';
 import { descendantRuns } from './runTree';
 import { deepestRunning, finishedActivity, planStepLabel, publishActivity, useSharedActivity } from './liveStatus';
 import { Spinner, WaitClock } from './InlineAgentThread';
-import { PlanProgress, runTreeKey, useRunPlan } from './PlanCard';
+import { runTreeKey, useRunPlan } from './PlanCard';
 import { inWindow, type ActivitySpan, type ActivityWindow } from './conversationTimeline';
 import {
-  activityPhrase, capitalize, doingPhrase, doneSummary, formatMinutes, isPlainTally, lowerFirst, tallyActions,
+  activityPhrase, capitalize, doingPhrase, doneSummary, lowerFirst, tallyActions,
 } from './turnSummary';
 import { AgentAvatarBox } from './MessageRow';
 
@@ -70,38 +71,26 @@ function TurnGlyph({ tone }: { tone: Tone }) {
 const CLOSED_TASK_STATUSES: TaskView['status'][] = ['completed', 'failed', 'cancelled'];
 const WORKING_THREAD_STATUSES = new Set(['working', 'waiting_parent']);
 
-/** Giờ hiện tại, cập nhật mỗi 30 giây khi `active` (thời lượng "2 phút" của lượt đang chạy). */
-function useNow(active: boolean): number {
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, [active]);
-  return now;
-}
-
 /**
- * Dòng lượt của agent gốc (kiểu Claude Code, phản hồi vòng 2 mục B/C/G). Dòng nói **bằng lời** việc lượt đã làm, dựng từ
- * dòng hoạt động của lượt (không còn "N bước"):
+ * Dòng lượt của agent gốc (kiểu Claude Code, phản hồi vòng 2 mục B/C/G):
  *
- *   ✓ Chi tiết công việc ›                                    (xong — gắn trên câu trả lời của lượt; câu "Đã giao 1 việc cho
- *                                                              A02 · tra 1 tài liệu · 4 phút" ở tooltip — user yêu cầu 06/10)
- *   ◌ Đang chờ A02 · 2 phút  /  ◌ đang đọc dữ liệu · 1 phút     (đang chạy — ở dải "đang làm" trên khung soạn)
+ *   ◌ Đang chờ A02 · 2 phút  /  ◌ Đang xem yêu cầu…  /  ◌ Đang lập kế hoạch… (+ các bước hiện dần)
  *
- * - Lượt "trò chuyện" (không dùng tool, không giao việc, không đề xuất/duyệt — vd "@A01 cảm ơn") đã xong: không có dòng
- *   lượt (trả về null), chỉ còn tin của agent.
- * - `strip`: dạng một dòng của dải "đang làm" trên khung soạn ("A01 đang làm cho QX · chờ A02 · 2 phút").
- * - Mặc định thu gọn; bấm mở ra từng câu tiến độ, các bước kế hoạch (Spec 042), việc đã xong giao cho người và `details`
- *   (bước của agent gốc, tranh luận, sandbox).
+ * Spec 062 (D19, D21 — 10/10/2026): việc của lượt là các dòng vết theo thời gian trong luồng chính (`TurnTrace`), nên
+ * dòng lượt **chỉ còn khi lượt đang chạy/đang chờ** (dòng "đang làm" cuối lượt, hoặc dải trên khung soạn) và khi lượt
+ * lỗi/bị hủy; lượt đã xong không có dòng — không còn "Chi tiết công việc" (bỏ khối mở ra: câu tiến độ, bước kế hoạch, việc
+ * đã xong giao cho người, chi tiết kỹ thuật). Lượt đã xong mà còn việc giao cho người chưa xong hoặc `actions` thì chỉ còn
+ * các mục đó.
+ * - `strip`: dạng một dòng của dải "đang làm" ("A01 đang làm cho QX · chờ A02 · 2 phút").
+ * - `traced`: dòng nằm trong luồng có vết của lượt — lời gọi tool đang chạy đã có dòng vết riêng, dòng lượt không lặp.
+ * - `items`: dòng hoạt động đã đọc sẵn (nguồn của vết); có thì không tự đọc.
  *
- * Mục cần người dùng hành động không bao giờ bị thu gọn: nút mở phiếu duyệt, việc giao cho người chưa xong và `actions`
- * (phân xử tranh luận, hủy yêu cầu đang chờ).
+ * Mục cần người dùng hành động luôn hiện: nút mở phiếu duyệt, việc giao cho người chưa xong và `actions` (phân xử tranh
+ * luận, hủy yêu cầu đang chờ).
  */
 export function ActivityBlock({
-  rootRun, runs, onOpenApproval, tasks = [], onOpenTask, threads = [], viewer, expanded, onToggle, details,
-  actions, current = true, notes = [], window, span, requester, endedAsking, strip, evidence = false,
+  rootRun, runs, onOpenApproval, tasks = [], onOpenTask, threads = [], viewer, actions, current = true, notes = [], window,
+  span, requester, endedAsking, strip, traced = false, items: provided,
 }: {
   rootRun: RunView;
   runs: Record<string, RunView>;
@@ -113,10 +102,6 @@ export function ActivityBlock({
   threads?: AgentThreadSummary[];
   /** Danh tính đang xem (để nói "chờ bạn…"). */
   viewer: string;
-  expanded: boolean;
-  onToggle: () => void;
-  /** Chi tiết kỹ thuật, chỉ hiện khi mở khối. */
-  details?: React.ReactNode;
   /** Mục cần người dùng hành động, luôn hiện. */
   actions?: React.ReactNode;
   /** Spec 054 §3c: false = lượt của đoạn đã kết thúc (tạm dừng rồi có chỉ dẫn mới / đã hỏi người). */
@@ -125,7 +110,7 @@ export function ActivityBlock({
   notes?: Message[];
   /** Khoảng thời gian của lượt: chỉ đếm việc trong khoảng này. */
   window?: ActivityWindow;
-  /** Tin đầu … mục mới nhất của lượt: thời lượng ở dòng lượt. */
+  /** Tin đầu … mục mới nhất của lượt (giữ cho nơi gọi; Spec 062 không còn thời lượng ở dòng lượt đã xong). */
   span?: ActivitySpan;
   /** Người yêu cầu của lượt: agent hỏi mà không ghi người được hỏi thì là người này. */
   requester?: string;
@@ -133,12 +118,12 @@ export function ActivityBlock({
   endedAsking?: string | null;
   /** Dải "đang làm" trên khung soạn: tên agent và người agent đang làm cho (phòng). */
   strip?: { requesterName?: string | null };
-  /** Bằng chứng ngoài dòng hoạt động rằng lượt đã làm việc (phiếu duyệt, mục tự duyệt, nguồn của câu trả lời…): không
-   * coi là lượt trò chuyện. */
-  evidence?: boolean;
+  /** Spec 062 (D19): dòng nằm trong luồng có vết của lượt — không lặp việc đang chạy đã có dòng vết. */
+  traced?: boolean;
+  /** Dòng hoạt động đã đọc sẵn của cây run (nguồn của vết, Spec 062); có thì không tự đọc. */
+  items?: RunActivityItem[];
 }) {
   const { t } = useTranslation();
-  const summaryId = React.useId();
   const refDisplay = useRefDisplay();
   const describe = useRefDescription();
   const humanize = useHumanizeRefs();
@@ -150,7 +135,6 @@ export function ActivityBlock({
   const treeIds = new Set([rootRun.run_id, ...descendants.map(({ run }) => run.run_id)]);
   const humanTasks = tasks.filter((task) => task.assignee_kind === 'user' && task.source_run_id && treeIds.has(task.source_run_id));
   const openTasks = humanTasks.filter((task) => !CLOSED_TASK_STATUSES.includes(task.status));
-  const closedTasks = humanTasks.filter((task) => CLOSED_TASK_STATUSES.includes(task.status));
   const tree = [rootRun, ...descendants.map(({ run }) => run)];
   const humanWait = tree.find(isHumanWait);
   // Spec 051: run chờ provider (không có run chờ người): dòng trạng thái hiện "API status: down" + giờ thử lại.
@@ -168,18 +152,23 @@ export function ActivityBlock({
   const cacheKey = `${viewer}:${rootRun.run_id}`;
   const shared = useSharedActivity(cacheKey);
   const [missingAtMount] = React.useState(() => shared === undefined);
-  const activity = useRunActivity(rootRun.run_id, viewer, live, live || ((terminal || !current) && missingAtMount));
-  const fetched = activity.view?.items;
+  // Đoạn đã kết thúc không có dòng (Spec 062 D21) nên không đọc.
+  const activity = useRunActivity(rootRun.run_id, viewer, live, !provided && current && (live || (terminal && missingAtMount)));
+  const fetched = provided ?? activity.view?.items;
   React.useEffect(() => {
+    // Dòng hoạt động đọc sẵn (`items`): nơi đọc tự lưu đệm/phát; ở đây chỉ phát bản tự đọc.
+    if (provided) return;
     if (terminal && fetched) finishedActivity.set(cacheKey, fetched);
     // Tin giao việc của lượt lấy "N bước" của agent con từ đây (không tự đọc lại cây).
     if (fetched) publishActivity(cacheKey, fetched);
-  }, [terminal, fetched, cacheKey]);
+  }, [terminal, fetched, cacheKey, provided]);
   const items = fetched ?? shared ?? (terminal ? finishedActivity.get(cacheKey) : undefined) ?? [];
   const planRun = live && rootRun.has_plan ? rootRun : undefined;
-  const { plan } = useRunPlan(current && rootRun.has_plan ? rootRun : undefined, viewer,
-    current && rootRun.has_plan ? runTreeKey(rootRun, runs) : '');
-  const now = useNow(current && !terminal);
+  // Kế hoạch chỉ dùng cho câu tóm tắt của lượt đang chạy ("bước n/N"); thẻ bước dưới tin kế hoạch đã có danh sách bước.
+  const { plan } = useRunPlan(current ? planRun : undefined, viewer, current && planRun ? runTreeKey(rootRun, runs) : '');
+  // Spec 062 §3: "Đang lập kế hoạch…" + các bước hiện dần (frame tạm) cho tới khi run có kế hoạch thật.
+  const draft = usePlanDraft(current && !terminal && !rootRun.has_plan ? rootRun.run_id : null);
+  const drafting = !!draft && !rootRun.has_plan;
 
   const own = items.filter((item) => item.run_id === rootRun.run_id && (!window || inWindow(item.started_at, window)));
   const tally = tallyActions(own);
@@ -190,11 +179,7 @@ export function ActivityBlock({
   }
   if (endedAsking) tally.asked = [endedAsking === viewer ? t('turn.you') : agentName(endedAsking)];
   const named = (ref: string) => (tally.asked.includes(ref) ? ref : agentName(ref));
-  const plain = isPlainTally(tally) && !evidence && humanTasks.length === 0 && !rootRun.has_sandbox
-    && !rootRun.has_plan && !rootRun.has_debate;
   const summary = doneSummary(tally, t, named);
-  const elapsed = span ? (current && !terminal ? now : Date.parse(span.to)) - Date.parse(span.from) : NaN;
-  const duration = elapsed >= 0 ? formatMinutes(elapsed, t) : '';
   const join = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' · ');
 
   /** "Đang chờ bạn trả lời" / "Đang chờ <tên> trả lời" (phản hồi #13). */
@@ -202,17 +187,10 @@ export function ActivityBlock({
     ? t('activity.waitingYouAnswer') : t('activity.waitingAnswer', { name: agentName(person) }));
   let tone: Tone;
   let body: string;
-  // Lượt đã xong / đoạn đã kết thúc: dòng ngắn "Chi tiết công việc", câu tóm tắt đầy đủ ở tooltip.
-  let title: string | undefined;
   let working = false;
-  if (!current) {
-    // Đoạn đã kết thúc (đã hỏi người / có chỉ dẫn mới): lượt trò chuyện thì không có dòng.
-    if (plain && !expanded) return null;
-    tone = 'idle';
-    // Thời lượng chỉ ở tooltip, không trên dòng lượt (user bỏ 07/10).
-    body = summary ? t('activity.workDetails') : t('activity.segmentEndedShort');
-    if (summary) title = join(summary, duration);
-  } else if (humanWait) {
+  // Spec 062 (D21): đoạn đã kết thúc (đã hỏi người / có chỉ dẫn mới) không có dòng — vết của đoạn đã ở luồng chính.
+  if (!current) return null;
+  if (humanWait) {
     tone = 'waiting';
     const self = humanWait.agent_ref === rootRun.agent_ref;
     body = join(waitingThread ? holderLabel(waitingThread)
@@ -226,11 +204,10 @@ export function ActivityBlock({
     tone = 'idle';
     body = t('activity.queuedShort');
   } else if (rootRun.status === 'succeeded') {
-    // Mục B: lượt trò chuyện xong → chỉ còn tin của agent.
-    if (plain && !expanded) return null;
+    // Spec 062 (D21): lượt đã xong không có dòng (không còn "Chi tiết công việc"); chỉ còn mục cần người hành động.
+    if (!openTasks.length && !actions) return null;
     tone = 'answered';
-    body = summary ? t('activity.workDetails') : t('activity.answered');
-    if (summary) title = join(summary, duration);
+    body = '';
   } else if (rootRun.status === 'failed' || rootRun.status === 'cancelled') {
     tone = 'failed';
     body = join(capitalize(rootRun.status === 'failed' ? t('room.failed') : t('activity.cancelled', { progress: '' })),
@@ -249,10 +226,17 @@ export function ActivityBlock({
     const step = planRun ? planStepLabel(plan, threads, deepestRunning(items, rootRun, runs)?.run_id, runs, t) : null;
     const doing = rootRun.status === 'waiting_children' && names
       ? (strip ? t('turn.waitingForShort', { names }) : t('turn.waitingFor', { names }))
+      // Spec 062 (D19): trong luồng có vết, tool đang chạy đã có dòng riêng — không lặp.
+      : traced ? ''
       // Dải "đang làm": "<agent> đang làm cho X · đọc dữ liệu" — không thêm "suy nghĩ" (user bỏ 07/10).
       : strip ? doingPhrase(running, t) : t('turn.doing', { activity: activityPhrase(running, t) });
+    // Spec 062 §3 (D3): run gốc chưa có hoạt động nào ngoài lượt model và chưa giao việc → "Đang xem yêu cầu…"; model
+    // bắt đầu gọi `propose_plan` → "Đang lập kế hoạch…".
+    const idle = rootRun.status === 'running' && !threads.length && !own.some((item) => item.kind !== 'model_step');
+    const phase = drafting ? t('stepCards.drafting')
+      : idle && !step && (traced || !doingPhrase(running, t)) ? t('stepCards.reviewing') : '';
     body = providerWait ? join(step, notes.length ? humanize(notes[notes.length - 1].text ?? '').trim() : '')
-      : join(step, strip ? doing : capitalize(doing));
+      : phase ? phase : join(step, strip ? doing : capitalize(doing));
   }
 
   const lead = strip ? (
@@ -307,42 +291,42 @@ export function ActivityBlock({
   return (
     <section aria-label={t('activity.region', { name })} className="text-[length:var(--chat-small)]"
       data-testid={strip ? 'live-turn' : 'turn-line'}>
-      <div className="-ml-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={onToggle}
-          data-testid="activity-summary"
-          data-tone={tone}
-          title={title}
-          // Câu tóm tắt cũng là mô tả của nút: screen reader đọc ổn định, không phụ thuộc `title`.
-          aria-describedby={title ? summaryId : undefined}
-          className="group flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)]"
-        >
-          {lead}
-          <TurnGlyph tone={tone} />
-          <span data-testid="activity-title" className="min-w-0 truncate">
-            {body && <span className={tone === 'waiting' && waitingThread?.with_ref === viewer
-              ? 'font-medium text-[var(--amber)]' : ''}>{body}</span>}
-          </span>
-          {current && providerWait && <ProviderDownStatus run={providerWait} className="flex-none" />}
-          <MorphIcon
-            icon={ChevronDown}
-            size={14}
-            className={`flex-none opacity-60 transition-transform group-hover:opacity-100 ${expanded ? '' : '-rotate-90'}`}
-          />
-        </button>
-        {title && <span id={summaryId} hidden>{title}</span>}
-        {current && approvalRun && (
-          <button
-            type="button"
-            onClick={() => onOpenApproval(approvalRun.proposal_id!)}
-            className="btn primary !h-7 flex-none !px-2.5 text-xs inline-flex items-center gap-1"
-          >
-            <MorphIcon icon={ShieldCheck} size={12} /> {t('activity.openApproval')}
-          </button>
-        )}
-      </div>
+      {body || lead ? (
+        <div className="-ml-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+          <div data-testid="activity-summary" data-tone={tone}
+            className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[var(--muted-foreground)]">
+            {lead}
+            <TurnGlyph tone={tone} />
+            <span data-testid="activity-title" className="min-w-0 truncate">
+              {body && <span className={tone === 'waiting' && waitingThread?.with_ref === viewer
+                ? 'font-medium text-[var(--amber)]' : ''}>{body}</span>}
+            </span>
+            {current && providerWait && <ProviderDownStatus run={providerWait} className="flex-none" />}
+          </div>
+          {current && approvalRun && (
+            <button
+              type="button"
+              onClick={() => onOpenApproval(approvalRun.proposal_id!)}
+              className="btn primary !h-7 flex-none !px-2.5 text-xs inline-flex items-center gap-1"
+            >
+              <MorphIcon icon={ShieldCheck} size={12} /> {t('activity.openApproval')}
+            </button>
+          )}
+        </div>
+      ) : null}
+
+      {/* Spec 062 §3: các bước của kế hoạch đang soạn hiện dần (tạm, thay bằng tin kế hoạch thật khi có). */}
+      {drafting && draft && draft.length > 0 && (
+        <ol data-testid="plan-drafting" aria-label={t('stepCards.drafting')}
+          className="ml-[7px] mt-1 space-y-0.5 border-l border-[var(--border)] pl-4 text-[var(--muted-foreground)]">
+          {draft.map((title, index) => (
+            <li key={`${index}-${title}`} className="flex gap-1.5">
+              <span className="flex-none">{index + 1}.</span>
+              <span className="min-w-0 truncate">{title}</span>
+            </li>
+          ))}
+        </ol>
+      )}
 
       {/* Việc giao cho người chưa xong: cần người hành động nên luôn hiện. */}
       {current && openTasks.length > 0 && (
@@ -350,32 +334,6 @@ export function ActivityBlock({
           {tasksHeading}
           {openTasks.map(taskRow)}
         </ul>
-      )}
-
-      {expanded && (
-        <div className="ml-[7px] mt-1 space-y-2.5 border-l border-[var(--border)] pb-1 pl-5">
-          {/* Mở bằng bàn phím cũng thấy câu tóm tắt (tooltip chỉ hiện khi rê chuột). */}
-          {title && <p data-testid="activity-summary-text" aria-hidden="true" className="text-[var(--muted-foreground)]">{title}</p>}
-          {notes.length > 0 && (
-            <ol data-testid="activity-notes" aria-label={t('activity.notes', { name })} className="space-y-1">
-              {notes.map((note) => (
-                <li key={note.message_id} id={`message-${note.message_id}`} data-testid="activity-note"
-                  className="flex gap-2 leading-5 text-[var(--muted-foreground)]">
-                  <span aria-hidden="true" className="flex-none select-none">⎿</span>
-                  <span className="min-w-0 break-words">{humanize(note.text ?? '')}</span>
-                </li>
-              ))}
-            </ol>
-          )}
-          {plan?.approved && <div data-testid="activity-plan"><PlanProgress plan={plan} /></div>}
-          {current && closedTasks.length > 0 && (
-            <ul className="space-y-0.5">
-              {tasksHeading}
-              {closedTasks.map(taskRow)}
-            </ul>
-          )}
-          {details}
-        </div>
       )}
 
       {current && actions && <div className="mt-2 space-y-2">{actions}</div>}

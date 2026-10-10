@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentThreadSummary, RunActivityItem, RunView } from '../../api/client';
 import { WithDirectory, MANAGER } from '../../test/fixtures';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
-import { DelegationMessage } from './InlineAgentThread';
+import { DelegationMessage } from './StepCards';
 import { formatClock } from './MessageRow';
 import { publishActivity } from './liveStatus';
 import { MEMBER_HUES, memberTone } from './RoomParts';
@@ -38,22 +38,24 @@ function card(thread: AgentThreadSummary, runs: Record<string, RunView>) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('DelegationMessage (phòng vòng 2, mục D)', () => {
-  it('đang chạy: "@A02 <brief>" rồi vòng quay "đang làm · <việc bằng lời thường>" · Xem luồng; bấm mở khung luồng', async () => {
+  it('Spec 062 (D5 sửa đổi 10/10): việc ngoài kế hoạch là một dòng, không thẻ — @agent + tên ngắn + "đang làm · …"', async () => {
     stubFetch((url) => (url.includes('/runs/run-1/activity') ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: [
       step({ step_id: 'run-a:tool:1', kind: 'tool_call', tool_id: 'drive.search', activity_label: 'tìm sheet đội xe' }),
       step({ step_id: 'run-a:tool:2', kind: 'tool_call', status: 'running', tool_id: 'fleet.rows',
         activity_label: 'đọc bảng dữ liệu đội xe', started_at: at(2), finished_at: null }),
     ] }) : undefined));
     const onOpen = card(THREAD, { 'run-a': run({}) });
-    const head = screen.getByTestId('task-head');
-    expect(within(head).getByTestId('mention')).toHaveTextContent('@Phân tích mẫu');
-    expect(head).toHaveTextContent('Tìm số xe có mặt sáng nay');
+    // Thẻ bước chỉ đến từ tool `plan`: việc giao ngoài kế hoạch không có thẻ.
+    expect(screen.queryByTestId('step-card')).toBeNull();
+    expect(screen.getByTestId('task-head')).toHaveTextContent('@Phân tích mẫu');
+    expect(screen.getByTestId('task-title')).toHaveTextContent('Tìm số xe có mặt sáng nay');
+    const cardEl = screen.getByTestId('task-reply');
+    expect(cardEl).toHaveTextContent('Xem luồng');
     // Mục E: việc đang làm bằng lời thường theo loại tool (không phải nhãn tool + args).
     await waitFor(() => expect(screen.getByTestId('task-status')).toHaveTextContent('đang làm · đọc dữ liệu'));
     expect(screen.getByTestId('task-status')).not.toHaveTextContent('fleet.rows');
     expect(screen.getByTestId('task-status').querySelector('.spin')).not.toBeNull();
-    expect(screen.getByTestId('task-line')).toHaveTextContent('Xem luồng');
-    fireEvent.click(screen.getByTestId('task-reply'));
+    fireEvent.click(cardEl);
     expect(onOpen).toHaveBeenCalledWith(THREAD);
   });
 
@@ -92,48 +94,35 @@ describe('DelegationMessage (phòng vòng 2, mục D)', () => {
     expect(screen.getByTestId('task-status')).toHaveTextContent('✕đã dừng');
   });
 
-  it('"@A02" là @nhắc theo màu avatar của agent (chữ màu mascot, sắc nhạt ở nền tối)', () => {
+  it('có trả lời trong luồng: "N trả lời" (không tính tin giao việc)', () => {
     stubFetch(() => undefined);
-    card({ ...THREAD, status: 'done', with_state: 'done', with_ref: null }, {});
-    const mention = within(screen.getByTestId('task-head')).getByTestId('mention');
-    expect(mention).toHaveTextContent('@Phân tích mẫu');
-    expect(mention).toHaveAttribute('data-mention', `agent:${CHILD}`);
-    expect(mention).toHaveClass('mention', 'mention-agent');
-    expect(mention.style.getPropertyValue('--mention')).toMatch(/^#/);
-    expect(mention.style.getPropertyValue('--mention-dark')).toMatch(/^#/);
+    card({ ...THREAD, status: 'done', with_state: 'done', with_ref: null, message_count: 3 }, {});
+    expect(screen.getByTestId('task-replies')).toHaveTextContent('2 trả lời');
   });
 });
 
-describe('DelegationMessage — brief dài', () => {
-  it('brief luôn hiện đầy đủ, không "Xem thêm"/"Thu gọn"; không có viền thẻ (hàng trả lời kiểu Slack)', () => {
+describe('DelegationMessage — brief ẩn ở luồng chính (Spec 062 D1)', () => {
+  it('brief dài: chỉ còn tên ngắn (câu đầu, ≤ 60 ký tự); phần còn lại chỉ ở khung luồng', () => {
     stubFetch(() => undefined);
-    const long = `${'Đánh giá tình trạng xe ca sáng KV01 lúc 06:00 và 06:10. '.repeat(4)}Báo lại số xe sẵn sàng.`;
+    const long = `${'Đánh giá tình trạng xe ca sáng KV01 lúc 06:00 và 06:10 cho toàn bộ khu vực trung tâm. '.repeat(2)}Báo lại số xe sẵn sàng.`;
     render(<WithDirectory><DelegationMessage thread={{ ...THREAD, status: 'done', with_state: 'done' }} text={long} runs={{}}
       viewer={MANAGER} onOpen={vi.fn()} /></WithDirectory>);
-    expect(screen.getByTestId('task-head')).not.toHaveClass('line-clamp-2');
-    expect(screen.getByTestId('task-head')).toHaveTextContent('Báo lại số xe sẵn sàng.');
-    expect(screen.queryByRole('button', { name: 'Xem thêm' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Thu gọn' })).toBeNull();
-    expect(screen.getByTestId('task-line').querySelector('.task-card')).toBeNull();
-    expect(screen.getByTestId('task-reply')).toHaveClass('thread-reply');
+    const title = screen.getByTestId('task-title').textContent ?? '';
+    expect(title.length).toBeLessThanOrEqual(60);
+    expect(title.startsWith('Đánh giá tình trạng xe ca sáng KV01')).toBe(true);
+    expect(screen.getByTestId('task-line')).not.toHaveTextContent('Báo lại số xe sẵn sàng');
   });
 
-  it('07/10: brief là markdown như câu trả lời — "@A02 <câu mục tiêu>" cùng dòng, gạch đầu dòng thành danh sách', () => {
+  it('brief markdown: chỉ câu mục tiêu, không gạch đầu dòng hay danh sách', () => {
     stubFetch(() => undefined);
-    const brief = 'Đánh giá tình trạng xe ca sáng KV01.\n\n- Mốc 06:00 và 06:10 ngày 29/09\n- Trả số xe sẵn sàng';
+    const brief = '**Đánh giá tình trạng xe ca sáng KV01.**\n\n- Mốc 06:00 và 06:10 ngày 29/09\n- Trả số xe sẵn sàng';
     render(<WithDirectory><DelegationMessage thread={{ ...THREAD, status: 'done', with_state: 'done' }} text={brief} runs={{}}
       viewer={MANAGER} onOpen={vi.fn()} /></WithDirectory>);
-    const head = screen.getByTestId('task-head');
-    const goal = within(head).getByText('Đánh giá tình trạng xe ca sáng KV01.');
-    // @agent và câu mục tiêu cùng một dòng (đoạn đầu inline ngay sau @agent).
-    expect(goal.tagName).toBe('P');
-    expect(goal.previousElementSibling?.textContent).toContain('@');
-    expect(within(head).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Mốc 06:00 và 06:10 ngày 29/09', 'Trả số xe sẵn sàng']);
-    expect(head).not.toHaveTextContent('- Mốc');
+    expect(screen.getByTestId('task-title')).toHaveTextContent('Đánh giá tình trạng xe ca sáng KV01');
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+    expect(screen.getByTestId('task-line')).not.toHaveTextContent('Mốc 06:00');
   });
 });
-
 
 describe('Màu người (phản hồi #7)', () => {
   it('không trùng màu agent: mọi sắc độ người cách ≥ 25° khỏi năm màu mascot (đỏ, vàng, xanh lá, xanh lam, tím)', () => {

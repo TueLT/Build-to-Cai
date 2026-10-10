@@ -9,12 +9,12 @@ import hashlib
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from domain.canonical import canonical_json
-from harness.runtime.types import DebateConfig, PlanningConfig
+from harness.runtime.types import DebateConfig
 
 
 class ModelBinding(BaseModel):
@@ -86,8 +86,10 @@ class AgentConfig(BaseModel):
     interaction: DebateConfig | None = None
     # Spec 036: budget một run riêng của agent (Template `budget`), chỉ hạ trần.
     budget: AgentBudget | None = None
-    # Spec 042: chế độ kế hoạch của agent (Template `planning`, trừ `off`), pin trong snapshot của run.
-    planning: PlanningConfig | None = None
+    # Legacy (Spec 042, trước sửa đổi 10/10/2026 của Spec 062): khối `planning` của snapshot đã pin trước đó, giữ nguyên
+    # để snapshot cũ còn đọc được và khớp version (không backfill); Template không còn sinh field này. Agent lập kế hoạch
+    # được khi bind built-in tool `plan` (`runner.plan_policy_for`).
+    planning: dict[str, Any] | None = None
     # Spec 054 §8: mức suy nghĩ riêng của agent (Template `reasoning_effort`), pin trong snapshot của run; ghi đè
     # `reasoning_effort` của mục catalog. None = theo catalog.
     reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None

@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentThreadSummary, RunActivityItem, RunView } from '../../api/client';
 import { WithDirectory, MANAGER, task } from '../../test/fixtures';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
 import { ActivityBlock } from './ActivityBlock';
+import { WorkspaceStreamContext, type PlanDraftingEvent } from '../../api/useWorkspaceStream';
 
 /** Spec 054 §3: dòng thu gọn = mục đang chạy sâu nhất; checklist mỗi agent con đang chạy một dòng. Dữ liệu tổng hợp. */
 const ROOT = 'sample-orchestrator';
@@ -50,14 +51,12 @@ const PLAN = {
 };
 
 function block(runs: Record<string, RunView>, extra: Partial<React.ComponentProps<typeof ActivityBlock>> = {}) {
-  const onToggle = vi.fn();
-  const utils = render(
+  return render(
     <WithDirectory>
-      <ActivityBlock rootRun={runs['run-1']} runs={runs} onOpenApproval={vi.fn()} viewer={MANAGER} expanded={false}
-        onToggle={onToggle} threads={[THREAD]} {...extra} />
+      <ActivityBlock rootRun={runs['run-1']} runs={runs} onOpenApproval={vi.fn()} viewer={MANAGER} threads={[THREAD]}
+        {...extra} />
     </WithDirectory>,
   );
-  return { ...utils, onToggle };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -74,7 +73,7 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
     expect(screen.getByTestId('activity-title')).not.toHaveTextContent('export_rows');
   });
 
-  it('đang chạy: "Đang <việc bằng lời thường>" (không số bước, không tên tool); mở ra thấy từng câu tiến độ', async () => {
+  it('đang chạy: "Đang <việc bằng lời thường>" (không số bước, không tên tool); không mở ra (Spec 062 D21)', async () => {
     const own = [
       item({ step_id: 'run-1:tool:1', run_id: 'run-1', kind: 'tool_call', tool_id: 'drive.search' }),
       item({ step_id: 'run-1:tool:2', run_id: 'run-1', kind: 'tool_call', status: 'running', tool_id: 'fleet.rows',
@@ -82,39 +81,21 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
     ];
     stubFetch((url) => (url.includes('/runs/run-1/activity')
       ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: own }) : undefined));
-    const note = (n: number, text: string) => ({ message_id: `msg:run-1:progress:${n}`, conversation_id: 'conv-1',
-      author_ref: ROOT, kind: 'progress', text, sequence: n, created_at: at(n), source_refs: [], run_id: 'run-1' }) as never;
     const running = { 'run-1': run({ status: 'running' }) };
-    const { rerender } = render(
-      <WithDirectory>
-        <ActivityBlock rootRun={running['run-1']} runs={running} onOpenApproval={vi.fn()} viewer={MANAGER}
-          expanded={false} onToggle={vi.fn()} notes={[note(1, 'Đang tìm sheet'), note(2, 'Đã thấy 3 xe')]} />
-      </WithDirectory>,
-    );
+    block(running, { threads: [] });
     await waitFor(() => expect(screen.getByTestId('activity-title')).toHaveTextContent(/^Đang đọc dữ liệu$/));
+    expect(screen.getByTestId('activity-summary')).not.toHaveAttribute('aria-expanded');
     expect(screen.queryByTestId('activity-note')).toBeNull();
-    rerender(
-      <WithDirectory>
-        <ActivityBlock rootRun={running['run-1']} runs={running} onOpenApproval={vi.fn()} viewer={MANAGER}
-          expanded onToggle={vi.fn()} notes={[note(1, 'Đang tìm sheet'), note(2, 'Đã thấy 3 xe')]} />
-      </WithDirectory>,
-    );
-    expect(screen.getAllByTestId('activity-note').map((node) => node.textContent)).toEqual(['⎿Đang tìm sheet', '⎿Đã thấy 3 xe']);
   });
 
-  it('mở ra: các bước kế hoạch có trạng thái; Spec 055: không còn liệt kê agent con (dòng việc riêng)', async () => {
-    stubFetch((url) => (url.includes('/runs/run-1/activity') ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: ITEMS })
-      : url.includes('/runs/run-1/plan') ? jsonResponse(PLAN) : undefined));
-    render(
-      <WithDirectory>
-        <ActivityBlock rootRun={RUNS['run-1']} runs={RUNS} onOpenApproval={vi.fn()} viewer={MANAGER} expanded
-          onToggle={vi.fn()} threads={[THREAD]} />
-      </WithDirectory>,
-    );
-    const plan = await screen.findByTestId('activity-plan');
-    expect(within(plan).getAllByTestId('plan-progress-step')).toHaveLength(4);
-    expect(screen.queryByTestId('running-child')).toBeNull();
-    expect(screen.queryByText('Xuất trạng thái cổng 04–06h')).toBeNull();
+  it('Spec 062 (D19): trong luồng có vết (`traced`) dòng lượt không lặp tool đang chạy; `items` đọc sẵn thì không tự đọc', () => {
+    const stub = stubFetch(() => undefined);
+    const own = [item({ step_id: 'run-1:tool:1', run_id: 'run-1', kind: 'tool_call', status: 'running', tool_id: 'fleet.rows',
+      finished_at: null })];
+    const running = { 'run-1': run({ status: 'running' }) };
+    block(running, { threads: [], traced: true, items: own, strip: {} });
+    expect(screen.getByTestId('live-turn')).toHaveTextContent(/^Điều phối mẫuđang làm$/);
+    expect(stub.callsTo('/activity')).toHaveLength(0);
   });
 
   it('chờ người: không đọc dòng hoạt động, dòng thu gọn nói chờ ai', () => {
@@ -139,59 +120,28 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
     expect(screen.getByTestId('activity-title')).toHaveTextContent('Đang chờ Chuyên viên rà soát 1 trả lời');
   });
 
-  it('khối của đoạn đã kết thúc: "Chi tiết công việc", câu tóm tắt việc đã làm ở tooltip, không nút hành động', () => {
-    stubFetch(() => undefined);
-    const { onToggle, unmount } = block(RUNS, { current: false });
-    // Dòng ngắn (user yêu cầu 06/10); câu "Đã giao …" (giao việc theo assignment của đoạn) ở tooltip.
-    expect(screen.getByTestId('activity-title')).toHaveTextContent(/^Chi tiết công việc$/);
-    expect(screen.getByTestId('activity-summary')).toHaveAttribute('title', 'Đã giao 1 việc cho Phân tích mẫu');
-    // Không chỉ nằm trong `title`: câu tóm tắt là mô tả của nút (aria-describedby) cho screen reader.
-    expect(screen.getByTestId('activity-summary')).toHaveAccessibleDescription('Đã giao 1 việc cho Phân tích mẫu');
-    expect(screen.queryByRole('button', { name: 'Mở yêu cầu duyệt' })).toBeNull();
-    fireEvent.click(screen.getByTestId('activity-summary'));
-    expect(onToggle).toHaveBeenCalled();
-    unmount();
-    // Đoạn kết thúc bằng câu hỏi người: "… · hỏi bạn".
-    block(RUNS, { current: false, endedAsking: MANAGER });
-    expect(screen.getByTestId('activity-summary')).toHaveAttribute('title', 'Đã giao 1 việc cho Phân tích mẫu · hỏi bạn');
-  });
-
-  it('mục C: lượt xong là "Chi tiết công việc"; tooltip nói việc đã làm bằng lời — giao việc, tra tài liệu, đọc dữ liệu, chạy phép tính · thời lượng', async () => {
+  it('Spec 062 (D21): đoạn đã kết thúc và lượt đã xong không có dòng lượt (không còn "Chi tiết công việc")', async () => {
     const own = [
       item({ step_id: 'run-1:delegation:a', run_id: 'run-1', kind: 'delegation', target_agent_ref: CHILD }),
       item({ step_id: 'run-1:tool:1', run_id: 'run-1', kind: 'tool_call', tool_id: 'retrieve_evidence' }),
-      item({ step_id: 'run-1:tool:2', run_id: 'run-1', kind: 'tool_call', tool_id: 'fleet_db.export_tinh_trang_xe' }),
-      item({ step_id: 'run-1:tool:3', run_id: 'run-1', kind: 'tool_call', tool_id: 'read_metrics' }),
-      item({ step_id: 'run-1:sandbox:1', run_id: 'run-1', kind: 'sandbox_exec', call_id: 'ci_1' }),
-      // Bước của agent con không tính vào lượt của agent gốc.
-      item({ step_id: 'run-a:tool:1', run_id: 'run-a', kind: 'tool_call', tool_id: 'retrieve_evidence', agent_ref: CHILD }),
     ];
-    stubFetch((url) => (url.includes('/runs/run-1/activity')
-      ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: own }) : undefined));
-    const done = { 'run-1': run({ status: 'succeeded' }) };
-    block(done, { threads: [], span: { from: at(0), to: new Date(Date.UTC(2026, 9, 3, 8, 4, 15)).toISOString() } });
-    await waitFor(() => expect(screen.getByTestId('activity-summary')).toHaveAttribute('title',
-      'Đã giao 1 việc cho Phân tích mẫu · tra 1 tài liệu · đọc dữ liệu 2 lần · chạy phép tính 1 lần · 4 phút'));
-    expect(screen.getByTestId('activity-title')).toHaveTextContent(/^Chi tiết công việc$/);
-    expect(screen.getByTestId('activity-summary')).toHaveAttribute('data-tone', 'answered');
-    // Không bao giờ nói số bước hay giới hạn bước.
-    expect(screen.getByTestId('activity-title')).not.toHaveTextContent(/bước/);
-  });
-
-  it('mục B: lượt trò chuyện xong (không tool, không giao việc, không đề xuất) → không có dòng lượt; mở "Xem các bước" thì vẫn có', async () => {
-    const own = [item({ step_id: 'run-1:step:1', run_id: 'run-1', kind: 'model_step', outcome_kind: 'final' })];
     const stub = stubFetch((url) => (url.includes('/runs/run-1/activity')
       ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: own }) : undefined));
+    const ended = block(RUNS, { current: false });
+    expect(ended.container.querySelector('[data-testid="turn-line"]')).toBeNull();
+    ended.unmount();
     const done = { 'run-1': run({ status: 'succeeded' }) };
-    const { container, unmount } = block(done, { threads: [] });
+    const { container } = block(done, { threads: [] });
     await waitFor(() => expect(stub.callsTo('/runs/run-1/activity')).toHaveLength(1));
     expect(container.querySelector('[data-testid="turn-line"]')).toBeNull();
-    unmount();
-    block(done, { threads: [], expanded: true });
-    expect(screen.getByTestId('turn-line')).toBeInTheDocument();
-    // Có bằng chứng ngoài dòng hoạt động (vd câu trả lời có nguồn, phiếu duyệt) → không phải trò chuyện.
-    block(done, { threads: [], evidence: true });
-    expect(screen.getAllByTestId('turn-line').length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/Chi tiết công việc/)).toBeNull();
+  });
+
+  it('lượt lỗi: dòng "✕ Lỗi · <việc đã làm>" (không mở ra)', () => {
+    stubFetch(() => undefined);
+    block({ 'run-1': run({ status: 'failed' }) });
+    expect(screen.getByTestId('activity-summary')).toHaveAttribute('data-tone', 'failed');
+    expect(screen.getByTestId('activity-title')).toHaveTextContent(/^Lỗi · đã giao 1 việc cho Phân tích mẫu$/);
   });
 
   it('mục G: dạng dải "đang làm" — "<agent> đang làm cho <người> · chờ <con>" (không thời lượng — 07/10)', async () => {
@@ -215,5 +165,36 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
     const row = screen.getByText(/Bàn giao 4 xe/);
     expect(row).toHaveTextContent('Đang chờ Chuyên viên rà soát 1 nhận · Bàn giao 4 xe');
     expect(row.closest('button')!.querySelector('.animate-spin, .spin')).toBeNull();
+  });
+});
+
+describe('Spec 062 §3 (D3): "Đang xem yêu cầu…" → "Đang lập kế hoạch…" + các bước hiện dần', () => {
+  it('chưa có hoạt động: "Đang xem yêu cầu…"; frame plan.drafting của đúng run → "Đang lập kế hoạch…" và các bước', async () => {
+    stubFetch(() => undefined);
+    const listeners = new Set<(event: PlanDraftingEvent) => void>();
+    const stream = { revision: 0, status: 'live' as const, retry: vi.fn(), subscribeAnswerDeltas: () => () => {},
+      subscribeReasoningDeltas: () => () => {}, subscribeActivity: () => () => {}, subscribeTyping: () => () => {},
+      subscribePlanDrafting: (listener: (event: PlanDraftingEvent) => void) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      } };
+    const fresh = { 'run-1': run({ status: 'running', has_plan: false }) };
+    render(
+      <WorkspaceStreamContext.Provider value={stream}>
+        <WithDirectory>
+          <ActivityBlock rootRun={fresh['run-1']} runs={fresh} onOpenApproval={vi.fn()} viewer={MANAGER} threads={[]} />
+        </WithDirectory>
+      </WorkspaceStreamContext.Provider>,
+    );
+    expect(screen.getByTestId('activity-title')).toHaveTextContent('Đang xem yêu cầu…');
+    const push = (runId: string, steps: string[]) => act(() => {
+      listeners.forEach((listener) => listener({ kind: 'drafting', frame: { conversation_id: 'c', run_id: runId, steps } }));
+    });
+    push('run-khac', ['Không phải run này']);
+    expect(screen.queryByTestId('plan-drafting')).toBeNull();
+    push('run-1', ['Kiểm tra xe', 'Lập lịch ca']);
+    expect(screen.getByTestId('activity-title')).toHaveTextContent('Đang lập kế hoạch…');
+    expect(within(screen.getByTestId('plan-drafting')).getAllByRole('listitem').map((li) => li.textContent))
+      .toEqual(['1.Kiểm tra xe', '2.Lập lịch ca']);
   });
 });

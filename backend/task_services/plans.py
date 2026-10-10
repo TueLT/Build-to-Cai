@@ -45,10 +45,44 @@ def _steps(version: PlanVersion, statuses=None, threads: dict[str, list[str]] | 
             for number, step in enumerate(items, start=1)]
 
 
-def _version(version: PlanVersion, steps: list[dict[str, Any]]) -> dict[str, Any]:
+def _version(version: PlanVersion, steps: list[dict[str, Any]],
+             removed: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     return {"revision": version.revision, "title": version.title, "scope": version.scope, "steps": steps,
             "assumptions": version.assumptions, "open_questions": version.open_questions, "edited": version.edited,
-            "approval": version.approval, "diff": version.diff.model_dump(mode="json") if version.diff else None}
+            "approval": version.approval, "diff": version.diff.model_dump(mode="json") if version.diff else None,
+            "removed_steps": removed or [], "created_at": version.created_at}
+
+
+def _history(plan: PlanState, current: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Spec 062 (D22): các bản đã áp dụng trước bản hiện hành; mỗi bước lấy trạng thái/luồng của bước cùng `step_id` ở
+    bản hiện hành hoặc danh sách bước đã bỏ (`current`), `number` là thứ tự trong chính bản đó."""
+    live = {step["step_id"]: step for step in current}
+    out = []
+    for version in plan.history:
+        steps = []
+        for number, step in enumerate(version.steps, start=1):
+            now = live.get(step.step_id, {})
+            steps.append({"step_id": step.step_id, "number": number, "title": step.title, "agent_ref": step.agent_ref,
+                          "expected_output": step.expected_output, "status": now.get("status", "pending"),
+                          "attempts": now.get("attempts", 0), "thread_ids": now.get("thread_ids", [])})
+        out.append({**_version(version, steps), "removed_steps": []})
+    return out
+
+
+def _removed(version: PlanVersion, attempts, outcome_of, threads: dict[str, list[str]]) -> list[dict[str, Any]]:
+    """Spec 062 (D6): bước đã bỏ — trạng thái theo lần giao gần nhất (nếu có), `number` là thứ tự trong danh sách bước
+    đã bỏ (không phải số bước của kế hoạch)."""
+    latest: dict[str, Any] = {}
+    counts: dict[str, int] = {}
+    for item in attempts:
+        latest[item.step_id] = item
+        counts[item.step_id] = counts.get(item.step_id, 0) + 1
+    statuses = {"running": "in_progress", "succeeded": "done", "partial": "partial", "failed": "failed"}
+    return [{"step_id": step.step_id, "number": number, "title": step.title, "agent_ref": step.agent_ref,
+             "expected_output": step.expected_output,
+             "status": statuses[outcome_of(latest[step.step_id].delegation_key)] if step.step_id in latest else "pending",
+             "attempts": counts.get(step.step_id, 0), "thread_ids": threads.get(step.step_id, [])}
+            for number, step in enumerate(version.removed_steps, start=1)]
 
 
 def approval_plan_view(payload: dict[str, Any]) -> dict[str, Any]:
@@ -67,11 +101,16 @@ def step_refs_for(conn, org_id: str, parent_run_ids) -> dict[tuple[str, str], di
     for run_id, plan in load_plans(conn, org_id, parent_run_ids).items():
         if plan.approved is None:
             continue
-        numbers = {step.step_id: (number, step.title) for number, step in enumerate(plan.approved.steps, start=1)}
+        numbers = {step.step_id: (number, step.title, False)
+                   for number, step in enumerate(plan.approved.steps, start=1)}
+        # Spec 062 (D6): việc giao của bước đã bỏ vẫn thuộc khối thẻ bước (thẻ gạch ngang).
+        for number, step in enumerate(plan.approved.removed_steps, start=1):
+            numbers.setdefault(step.step_id, (number, step.title, True))
         for attempt in plan.attempts:
             if attempt.step_id in numbers:
-                number, title = numbers[attempt.step_id]
-                refs[(run_id, attempt.delegation_key)] = {"step_id": attempt.step_id, "number": number, "title": title}
+                number, title, removed = numbers[attempt.step_id]
+                refs[(run_id, attempt.delegation_key)] = {"step_id": attempt.step_id, "number": number, "title": title,
+                                                          "removed": removed}
     return refs
 
 
@@ -126,7 +165,9 @@ class PlanServices:
             partial = bool((run.get("output") or {}).get("partial")) and run["status"] == "succeeded"
             statuses = step_statuses(plan.approved, plan.attempts, outcome_of, run_status=run["status"],
                                      partial=partial)
-            view["approved"] = _version(plan.approved, _steps(plan.approved, statuses, threads))
+            view["approved"] = _version(plan.approved, _steps(plan.approved, statuses, threads),
+                                        _removed(plan.approved, plan.attempts, outcome_of, threads))
+            view["history"] = _history(plan, [*view["approved"]["steps"], *view["approved"]["removed_steps"]])
         if plan.pending is not None:
             view["pending"] = _version(plan.pending, _steps(plan.pending))
         if pending_row is not None:

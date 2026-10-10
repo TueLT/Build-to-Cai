@@ -9,7 +9,7 @@ import type { TFunction } from 'i18next';
 import type { RunActivityItem } from '../../api/client';
 
 /** Loại việc của một bước, theo lời người vận hành hiểu được (không phải tên tool). */
-export type ActionKind = 'delegate' | 'document' | 'data' | 'file' | 'calc' | 'memory' | 'tool';
+export type ActionKind = 'delegate' | 'document' | 'data' | 'file' | 'calc' | 'memory' | 'skill' | 'tool';
 
 /** Tool có sẵn của platform (`backend/harness/runtime/activity.py`); tool connector (MCP) là đọc dữ liệu. */
 const BUILT_IN: Record<string, ActionKind> = {
@@ -19,6 +19,8 @@ const BUILT_IN: Record<string, ActionKind> = {
   conversation_files: 'file',
   memory: 'memory',
   code_sandbox: 'calc',
+  // Spec 062 (D24): đọc thân skill của agent.
+  load_skill: 'skill',
 };
 
 /** Loại việc của một mục dòng hoạt động; bước model (suy nghĩ) không phải việc → null. */
@@ -39,6 +41,7 @@ export interface ActionTally {
   file: number;
   calc: number;
   memory: number;
+  skill: number;
   tool: number;
   /** Đề xuất cần duyệt (bước model kết thúc bằng `effect`). */
   proposals: number;
@@ -47,7 +50,8 @@ export interface ActionTally {
 }
 
 export function emptyTally(): ActionTally {
-  return { delegations: 0, delegatedTo: [], document: 0, data: 0, file: 0, calc: 0, memory: 0, tool: 0, proposals: 0, asked: [] };
+  return { delegations: 0, delegatedTo: [], document: 0, data: 0, file: 0, calc: 0, memory: 0, skill: 0, tool: 0, proposals: 0,
+    asked: [] };
 }
 
 export function tallyActions(items: RunActivityItem[]): ActionTally {
@@ -72,7 +76,7 @@ export function tallyActions(items: RunActivityItem[]): ActionTally {
 
 /** Lượt "trò chuyện" (phản hồi B: "@A01 cảm ơn"): không dùng tool, không giao việc, không đề xuất. */
 export function isPlainTally(tally: ActionTally): boolean {
-  return tally.delegations + tally.document + tally.data + tally.file + tally.calc + tally.memory + tally.tool
+  return tally.delegations + tally.document + tally.data + tally.file + tally.calc + tally.memory + tally.skill + tally.tool
     + tally.proposals === 0;
 }
 
@@ -83,7 +87,7 @@ export function tallyParts(tally: ActionTally, t: TFunction, name: (ref: string)
   if (tally.delegations) {
     parts.push(t('turn.delegate', { count: tally.delegations, names: tally.delegatedTo.map(name).join(', ') }));
   }
-  for (const kind of ['document', 'data', 'file', 'calc', 'memory', 'tool'] as const) {
+  for (const kind of ['document', 'data', 'file', 'calc', 'memory', 'skill', 'tool'] as const) {
     if (tally[kind]) parts.push(t(`turn.${kind}`, { count: tally[kind] }));
   }
   if (tally.asked.length) parts.push(t('turn.ask', { names: tally.asked.map(name).join(', ') }));

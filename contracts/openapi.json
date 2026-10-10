@@ -6965,7 +6965,8 @@
               "delegation",
               "ask_parent",
               "answer_child",
-              "guidance"
+              "guidance",
+              "joined"
             ],
             "title": "Kind",
             "type": "string"
@@ -8528,6 +8529,11 @@
             "title": "Number",
             "type": "integer"
           },
+          "removed": {
+            "default": false,
+            "title": "Removed",
+            "type": "boolean"
+          },
           "step_id": {
             "title": "Step Id",
             "type": "string"
@@ -8643,6 +8649,18 @@
             "title": "Assumptions",
             "type": "array"
           },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
           "diff": {
             "anyOf": [
               {
@@ -8664,6 +8682,14 @@
               "type": "string"
             },
             "title": "Open Questions",
+            "type": "array"
+          },
+          "removed_steps": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlanStepView"
+            },
+            "title": "Removed Steps",
             "type": "array"
           },
           "revision": {
@@ -8721,6 +8747,14 @@
               "$ref": "#/components/schemas/PlanDecisionView"
             },
             "title": "Decisions",
+            "type": "array"
+          },
+          "history": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlanVersionView"
+            },
+            "title": "History",
             "type": "array"
           },
           "pending": {
@@ -9141,6 +9175,18 @@
             "minLength": 1,
             "title": "Target Agent Id",
             "type": "string"
+          },
+          "task_number": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Number"
           },
           "version": {
             "minimum": 0.0,

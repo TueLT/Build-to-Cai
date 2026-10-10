@@ -65,12 +65,9 @@ def test_effect_wait_is_the_answer_with_report_then_shows_decision(sample, engin
         assert processed.status == "waiting_human", processed
 
         items = messages(client, headers, conversation_id)
-        assert [(item["kind"], item["author_ref"]) for item in items] == [
-            ("message", MANAGER), ("progress", ORCH), ("approval", ORCH)]
-        progress, answer = items[1], items[2]
-        # Câu platform dựng (model giả không viết chữ): tên hiển thị, không agent_id, không nguồn.
-        assert progress["text"] == "Đang giao song song cho Phân tích số liệu kho, Đọc quy định kho."
-        assert progress["source_refs"] == [] and progress["report"] is None
+        # Spec 062 (D19): run gốc không có câu tiến độ platform dựng (model giả không viết chữ) — vết của lượt thay.
+        assert [(item["kind"], item["author_ref"]) for item in items] == [("message", MANAGER), ("approval", ORCH)]
+        answer = items[1]
         # Tin chờ duyệt = summary của đề xuất; observation/giới hạn ở report, không nối vào chữ.
         assert answer["text"] == "Kiểm tra đơn xuất trễ"
         assert answer["report"]["observations"][0]["statement"] == "Đơn xuất trễ ở kho-a tăng trong dữ liệu tổng hợp."
@@ -104,7 +101,7 @@ def test_effect_wait_is_the_answer_with_report_then_shows_decision(sample, engin
         assert done.status == "succeeded", done
     # Review UX 04/10 (#12): phiếu duyệt của run đã hiện quyết định → không thêm câu "Đã chuyển việc…" lặp lại.
     final = messages(client, headers, conversation_id)
-    assert [item["kind"] for item in final] == ["message", "progress", "approval"]
+    assert [item["kind"] for item in final] == ["message", "approval"]
     assert final[-1]["decision"]["choice"] == "approve"
     assert not any("Đã chuyển việc" in (item["text"] or "") for item in final)
 

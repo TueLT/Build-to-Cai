@@ -9,6 +9,10 @@ from agents.tool_catalog import BUILTIN_TOOL_DEFINITIONS
 
 # Dẫn xuất từ định nghĩa chuẩn (một nguồn sự thật, ADR 011); `template.model.ToolId` dùng tuple này.
 TOOL_IDS = tuple(sorted(BUILTIN_TOOL_DEFINITIONS))
+# Built-in mà lời gọi là hành động điều khiển của graph (function riêng của protocol native, outcome riêng của protocol
+# decision), không qua `tool_request`: `plan` (Spec 062 sửa đổi 10/10/2026, function `propose_plan` / outcome
+# `plan_proposal`).
+CONTROL_TOOL_IDS = frozenset({"plan"})
 
 
 def effective_tools(agent) -> tuple[str, ...]:

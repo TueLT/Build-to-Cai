@@ -14,7 +14,8 @@ import {
 const REASONING: Opt[] = [['minimal', 'Tối thiểu'], ['low', 'Thấp'], ['medium', 'Vừa'], ['high', 'Cao']];
 const STRATEGY: Opt[] = [['outline', 'Mục lục — đọc từng section khi cần'], ['indexed', 'Tìm đoạn — lấy đoạn liên quan nhất'], ['full_context', 'Nạp cả tài liệu — có trong mọi lượt']];
 const TZ: Opt[] = [['Asia/Ho_Chi_Minh', 'Asia/Ho_Chi_Minh (giờ Việt Nam)'], ['UTC', 'UTC']];
-const FIXED_SOURCE_TOOLS = ['retrieve_evidence', 'code_sandbox', 'read_file', 'memory', 'find_meeting_time', 'template_change', 'conversation_files'];
+// Built-in có cách hiện nguồn cố định (không khai `source`). `plan` (Spec 062 sửa đổi 10/10/2026): kế hoạch / thẻ bước.
+const FIXED_SOURCE_TOOLS = ['retrieve_evidence', 'code_sandbox', 'read_file', 'memory', 'find_meeting_time', 'template_change', 'conversation_files', 'plan'];
 
 const freeId = (stem: string, taken: string[]) => {
   let n = 1;
@@ -100,7 +101,7 @@ export function AgentForm({ id }: { id: string }) {
           <Sel e={e} p="model_ref" label={tr('Mô hình')} opts={models} help={tr('Mục trong danh mục mô hình của hệ thống.')} />
           <Sel e={e} p="reasoning_effort" label={tr('Mức suy nghĩ')} opts={REASONING} allowEmpty emptyNull emptyLabel="Theo model" help={tr('Model suy nghĩ nhiều hay ít trước khi trả lời. Để trống thì theo mặc định của model.')} />
         </Grid2>
-        <Checklist e={e} p="tools" label={tr('Công cụ (tools)')} opts={L.toolIds().map((t): Opt => [t, t])} empty={tr('Chưa bind công cụ nào.')} help={tr('Quyền gọi công cụ đi theo quyền chạy agent của người yêu cầu.')} />
+        <Checklist e={e} p="tools" label={tr('Công cụ (tools)')} opts={L.toolIds().map((t): Opt => [t, t])} empty={tr('Chưa bind công cụ nào.')} help={tr('Quyền gọi công cụ đi theo quyền chạy agent của người yêu cầu. Chọn plan (cùng một kỹ năng hướng dẫn lập kế hoạch) để agent lập kế hoạch và tạo thẻ bước.')} />
         <Checklist e={e} p="corpora" label={tr('Kho tri thức (corpora)')} opts={L.corpusIds().map((c): Opt => [c, c])} empty={tr('Chưa có kho tri thức nào.')} />
         <Checklist e={e} p="skills" label={tr('Kỹ năng (skills)')} opts={model.skillIds.map((s): Opt => [s, s])} empty={tr('Chưa có kỹ năng nào.')} help={tr('Kỹ năng là hướng dẫn quy trình, không cấp thêm quyền.')} />
         <Checklist e={e} p="effects" label={tr('Hành động cần duyệt (effects)')} opts={L.effectIds().map((x): Opt => [x, x])} empty={tr('Chưa có hành động nào.')} help={tr('Mọi hành động đều cần người duyệt trước khi chạy.')} />
@@ -111,18 +112,9 @@ export function AgentForm({ id }: { id: string }) {
           <FreeList e={e} p={`connector_scopes.${cid}.write`} label={tr('Thư mục được ghi')} ph="env:TEN_BIEN" empty={tr('Không được ghi tài nguyên nào.')} help={tr('Chỉ dùng qua hành động đã được người duyệt.')} />
         </Section>
       ))}
-      <Section title={tr('Giới hạn và kế hoạch')}>
+      <Section title={tr('Giới hạn và tranh luận')}>
         <Sw e={e} p="__budget" label={tr('Giới hạn một lượt chạy')} on={!!a.budget} onToggle={() => flag('budget', !a.budget, { max_model_steps: 20 })} help={tr('Chỉ hạ được trần chung của hệ thống, không nâng lên được.')} />
         {a.budget ? <Grid2><Txt e={e} p="budget.max_model_steps" label={tr('Số lượt gọi model tối đa')} type="number" min={1} step={1} /><Txt e={e} p="budget.max_tokens" label={tr('Số token tối đa')} type="number" min={1} step={1000} /></Grid2> : null}
-        <Sw e={e} p="__planning" label={tr('Chế độ kế hoạch')} on={!!a.planning} onToggle={() => flag('planning', !a.planning, { mode: 'optional', min_steps: 2, max_revisions: 3, explore_before_plan: true })}
-          help={tr('Bắt buộc: việc từ số bước tối thiểu trở lên phải có kế hoạch được người duyệt trước. Effect luôn cần duyệt dù chế độ này thế nào.')} />
-        {a.planning ? (
-          <>
-            <Sel e={e} p="planning.mode" label={tr('Chế độ')} opts={[['required', tr('Bắt buộc có kế hoạch')], ['optional', tr('Tùy agent')], ['off', tr('Tắt')]]} />
-            <Grid2><Txt e={e} p="planning.min_steps" label={tr('Số bước tối thiểu cần kế hoạch')} type="number" min={1} step={1} /><Txt e={e} p="planning.max_revisions" label={tr('Số lần được lập lại kế hoạch')} type="number" min={1} max={10} step={1} /></Grid2>
-            <Sw e={e} p="planning.explore_before_plan" label={tr('Được đọc dữ liệu trước khi kế hoạch được duyệt')} />
-          </>
-        ) : null}
         <Sw e={e} p="__debate" label={tr('Tranh luận nhiều vòng')} on={!!a.interaction} onToggle={() => flag('interaction', !a.interaction, { mode: 'debate', participants: (a.delegates || []).slice(0, 2), max_rounds: 3, stop: 'consensus_or_max_rounds', judge: 'requester' })}
           help={tr('Agent này điều phối một cuộc tranh luận nhiều vòng giữa các agent tham gia.')} />
         {a.interaction ? (

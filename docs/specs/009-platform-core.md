@@ -7,6 +7,10 @@
 - Người/ngày phê duyệt: Project Lead, 24/09/2026 (trong trao đổi)
 - Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Scope v1.0 §5 bước 4](../scope.md)
 
+> **Sửa đổi 10/10/2026 ([Spec 062](062-plan-step-cards-parallel-tasks.md) D24):** ở protocol native, prompt chỉ có danh
+> sách skill (id, tên, khi nào dùng); agent đọc thân skill bằng built-in `load_skill`. `/<skill_id>` vẫn nạp sẵn thân skill
+> được yêu cầu. Protocol decision giữ cách đưa cả thân skill vào system instructions như mục "Skill trong Template".
+
 > **Cách đọc.** "Đã chốt" là quyết định có trong ADR 009/010. "Đề xuất" là thiết kế của spec này, đã được duyệt cùng spec ngày 24/09/2026. Bản đồ decoupling (24/09) và baseline test đã hoàn tất; kết quả nằm trong §5, §9, §11 và mục Verification.
 
 ## Mục tiêu

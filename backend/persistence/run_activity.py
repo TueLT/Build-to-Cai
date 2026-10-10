@@ -70,8 +70,9 @@ def model_step_id(run_id: str, step_no: int) -> str:
     return f"{run_id}:step:{step_no}"
 
 
-def tool_step_id(run_id: str, step_no: int) -> str:
-    return f"{run_id}:tool:{step_no}"
+def tool_step_id(run_id: str, step_no: int, call_index: int = 0) -> str:
+    """Lời gọi đầu của lượt giữ khóa cũ; lời gọi song song sau đó (Spec 062 D19) thêm vị trí trong lô."""
+    return f"{run_id}:tool:{step_no}" if not call_index else f"{run_id}:tool:{step_no}:{call_index}"
 
 
 class PgRunActivity:
@@ -219,8 +220,8 @@ class PgRunActivity:
         self._write(run_id, write)
 
     def tool_started(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, args_preview: str,
-                     activity_label: str | None = None) -> None:
-        step_id = tool_step_id(run_id, step_no)
+                     activity_label: str | None = None, call_index: int = 0) -> None:
+        step_id = tool_step_id(run_id, step_no, call_index)
 
         def write(conn: Connection, meta: RunMeta) -> None:
             detail = {"tool_id": tool_id, "args_preview": args_preview, "activity_label": activity_label}
@@ -233,8 +234,8 @@ class PgRunActivity:
 
     def tool_finished(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, status: str,
                       quality_flag: str | None, business_status: str | None, result_chars: int | None,
-                      duration_ms: int) -> None:
-        step_id = tool_step_id(run_id, step_no)
+                      duration_ms: int, call_index: int = 0) -> None:
+        step_id = tool_step_id(run_id, step_no, call_index)
 
         def write(conn: Connection, meta: RunMeta) -> None:
             facts = {"quality_flag": quality_flag, "business_status": business_status, "result_chars": result_chars}

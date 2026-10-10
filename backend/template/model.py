@@ -15,7 +15,7 @@ from pydantic import (
 from agents.catalog import TOOL_IDS
 from domain.payload_schema import schema_issues
 from governance.auth.actions import Action
-from harness.runtime.types import PLAN_MAX_STEPS, KnowledgeResult, MetricsResult
+from harness.runtime.types import KnowledgeResult, MetricsResult
 from template.connectors import CONNECTOR_ID_PATTERN, MAX_SCOPE_REFS, SCOPE_REF_PATTERN
 
 # 2 = graph hợp nhất (Spec 015): agent khai `delegates` trực tiếp, không còn `delegation.role`.
@@ -96,22 +96,6 @@ class Interaction(_Model):
     judge: Literal["requester", "moderator"] = "requester"
 
 
-class Planning(_Model):
-    """Chế độ kế hoạch của agent (Spec 042, plan & execute). Chỉ là cấu hình; luật nằm ở platform.
-
-    - `mode`: `required` = yêu cầu cần từ `min_steps` đơn vị việc trở lên (giao việc cho agent/người, đề xuất effect)
-      phải có kế hoạch được con người duyệt trước (platform chặn); `optional` = agent được đề xuất kế hoạch khi thấy
-      cần; `off` (mặc định khi không khai) = không có chế độ kế hoạch.
-    - `max_revisions`: số lần người duyệt được yêu cầu lập lại kế hoạch.
-    - `explore_before_plan`: được gọi tool chỉ đọc trước khi kế hoạch được duyệt (mặc định có).
-    """
-
-    mode: Literal["required", "optional", "off"]
-    min_steps: int = Field(default=2, ge=1, le=PLAN_MAX_STEPS)
-    max_revisions: int = Field(default=3, ge=1, le=10)
-    explore_before_plan: bool = True
-
-
 class AgentBudget(_Model):
     """Budget một run riêng của agent (Spec 036): `max_model_steps` / `max_tokens` (token vào + ra). Chỉ hạ trần:
     giá trị hiệu lực = min(env, thiết lập org, giá trị này). Validator kiểm không vượt trần env để lỗi rõ ràng."""
@@ -187,8 +171,6 @@ class AgentMember(_Model):
     interaction: Interaction | None = None
     # Spec 036: budget một run riêng của agent (chỉ hạ trần env/org); không khai = dùng trần chung.
     budget: AgentBudget | None = None
-    # Spec 042: chế độ kế hoạch (plan & execute); không khai = `off`, agent hoạt động như trước.
-    planning: Planning | None = None
     # Spec 039: phạm vi tài nguyên theo connector (`connector_id` của danh mục → đọc/ghi). Tool khai một lần trong
     # tools.yaml; quyền theo tài nguyên gắn với agent, platform tính phạm vi hiệu lực mỗi lần gọi.
     connector_scopes: dict[ConnectorId, ConnectorScope] = Field(default_factory=dict)
@@ -206,8 +188,6 @@ class AgentMember(_Model):
             value.pop("interaction", None)
         if self.budget is None:
             value.pop("budget", None)
-        if self.planning is None:
-            value.pop("planning", None)
         if not self.connector_scopes:
             value.pop("connector_scopes", None)
         if self.reasoning_effort is None:
@@ -309,7 +289,7 @@ class ToolSourceDisplay(_Model):
 
 # Built-in có cách hiện nguồn cố định (sandbox = phép tính, corpus = tài liệu, file đính kèm, memory): không khai `source`.
 _FIXED_SOURCE_TOOLS = frozenset({"retrieve_evidence", "code_sandbox", "read_file", "memory", "find_meeting_time",
-                                 "template_change"})
+                                 "template_change", "plan"})
 # Spec 057 §4: `find_meeting_time` khai đúng một tham số — mục danh mục connector `user_oauth` (tài khoản Google cá nhân)
 # mà platform hỏi khối bận (`directory:<connector_id>`).
 MEETING_CONNECTOR_PARAM = "calendar_connector"
@@ -349,6 +329,8 @@ class ToolBinding(_Model):
             raise ValueError("read_file đọc file đính kèm hội thoại của platform, không khai connector/params")
         if self.tool_id == "template_change" and (self.connector is not None or self.params):
             raise ValueError("template_change là tool của platform (yêu cầu sửa Template), không khai connector/params")
+        if self.tool_id == "plan" and (self.connector is not None or self.params):
+            raise ValueError("plan là tool của platform (kế hoạch / thẻ bước của yêu cầu), không khai connector/params")
         if self.tool_id == "memory" and (self.connector is not None or self.params):
             raise ValueError("memory là kho của platform theo (org, agent), không khai connector/params")
         if self.tool_id == "find_meeting_time":

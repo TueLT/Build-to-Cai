@@ -384,8 +384,10 @@ def make_harness(
     activity: Any = None,
     pause: Any = None,
     steering: Any = None,
+    skills: Any = None,
 ):
-    """Store/checkpointer mặc định là bản in-memory; test integration truyền bản PostgreSQL."""
+    """Store/checkpointer mặc định là bản in-memory; test integration truyền bản PostgreSQL. `skills`: port `load_skill`
+    của agent điều phối (Spec 062 D24)."""
     journal: list[str] = []
     script = {
         (COORDINATOR, "act"): plan_delegate,
@@ -402,7 +404,7 @@ def make_harness(
                   tree_budget=tree_budget, evidence_rules=evidence_rules, max_model_steps=max_model_steps,
                   answer_stream=answer_stream, activity=activity, pause=pause, steering=steering)
     # Một builder cho mọi agent (Spec 015); port theo binding của từng agent.
-    coordinator_graph = build_agent_graph(**common)
+    coordinator_graph = build_agent_graph(**common, skills=skills)
     specialists = {
         SHAREPOINT: build_agent_graph(**common, metrics=FakeMetricsPort()),
         KB: build_agent_graph(**common, knowledge=FakeKnowledgePort()),

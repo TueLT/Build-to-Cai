@@ -18,10 +18,21 @@
  *   assignment). Tiến độ/kết quả của con, hỏi/đáp con ↔ cha, điều hướng chỉ nằm trong luồng của việc; trạng thái của việc
  *   (xong, không xong, dừng, chờ người) chỉ ở hàng "N trả lời" dưới tin giao việc (bản Slack tối giản, Project Lead đồng ý
  *   05/10 — bỏ dòng sự kiện mục F).
- * - Thẻ kế hoạch thay cho tin kế hoạch (bản mới nhất của mỗi run); bản cũ chỉ còn một dòng.
+ * - Thẻ kế hoạch thay cho tin kế hoạch (bản mới nhất của mỗi run); bản cũ chỉ còn một dòng. Spec 062 §2: việc giao theo
+ *   kế hoạch (`plan_step`) không có tin giao việc riêng — thẻ bước dưới tin kế hoạch thay nó (brief chỉ ở luồng, D1).
  * - `requester` (bộ lọc "Lọc theo người"): chỉ request của người đó và tin không thuộc request nào của người đó.
+ *
+ * Spec 062 (D19–D22, 10/10/2026) — **vết theo thời gian của lượt** (kiểu transcript Claude Code), khi có `extras`:
+ * - Mỗi việc của agent gốc là một mục tại lúc xảy ra: lời gọi tool / đọc kỹ năng / chạy code (`trace`, từ dòng hoạt động
+ *   của run gốc — không có suy nghĩ của model), câu tiến độ của agent gốc (tin `progress`, luôn đứng riêng, không gộp),
+ *   việc giao (`task` hoặc thẻ bước), agent con xong (`result`, lúc luồng của việc kết thúc), câu hỏi/phiếu, câu trả lời.
+ * - Kế hoạch: mỗi bản đã áp dụng (`PlanView.history` + `approved`) và bản đang chờ duyệt là **một mục riêng** tại lúc agent
+ *   gọi tool `plan` (`created_at`) — bản sửa thêm vào sau những gì đã xảy ra, không ghi đè bản cũ; tin phiếu kế hoạch đã
+ *   được bản đó thay thì ẩn. Kế hoạch chưa đọc được / ghi trước sửa đổi (không `created_at`): như cũ, một thẻ.
+ * - Dòng lượt (`activity`) chỉ còn hiện cho lượt đang chạy (dòng "đang làm" cuối lượt) và lượt lỗi/bị hủy; không còn
+ *   "Chi tiết công việc" (D21).
  */
-import type { AgentThreadSummary, Message, RequestView, RunView } from '../../api/client';
+import type { AgentThreadSummary, Message, PlanView, RequestView, RunActivityItem, RunView } from '../../api/client';
 import { descendantRuns } from './runTree';
 
 /** Khoảng thời gian của một đoạn hoạt động: `from` (bao gồm) … `until` (không gồm); null = không chặn. */
@@ -38,7 +49,14 @@ export interface ActivitySpan {
 
 export type TimelineEntry =
   | { kind: 'message'; key: string; time: string; message: Message; request?: RequestView; compactPlan?: boolean }
-  | { kind: 'plan'; key: string; time: string | null; run: RunView; message?: Message; request?: RequestView }
+  /** `revision` (Spec 062 D22): mục của một bản kế hoạch (bản đã áp dụng hoặc đang chờ duyệt); không có = bản mới nhất
+   * (kế hoạch chưa có lịch sử bản). */
+  | { kind: 'plan'; key: string; time: string | null; run: RunView; message?: Message; request?: RequestView;
+    revision?: number }
+  /** Spec 062 (D19): một việc của agent gốc trong dòng hoạt động (lời gọi tool, đọc kỹ năng, chạy code). */
+  | { kind: 'trace'; key: string; time: string; run: RunView; request: RequestView; item: RunActivityItem }
+  /** Spec 062 (D19): việc agent gốc giao đã kết thúc (agent con xong / không xong) — lúc luồng của việc kết thúc. */
+  | { kind: 'result'; key: string; time: string; thread: AgentThreadSummary; request: RequestView }
   /** `notes`: câu tiến độ của agent gốc trong đoạn. `endedAsking`: đoạn đã kết thúc bằng câu agent hỏi người này.
    * `live`: đoạn đang chạy (dải "đang làm" trên khung soạn). `attachTo`: tin của agent gốc mà dòng lượt gắn vào. */
   | { kind: 'activity'; key: string; time: string; run: RunView; request: RequestView; window: ActivityWindow;
@@ -47,6 +65,12 @@ export type TimelineEntry =
   | { kind: 'notices'; key: string; time: string | null; request: RequestView }
   /** Tin giao việc của agent gốc (mục D) — việc agent gốc giao, tại lúc giao. */
   | { kind: 'task'; key: string; time: string; thread: AgentThreadSummary; request: RequestView; message?: Message };
+
+/** Dữ liệu thêm cho vết của lượt (Spec 062 D19–D22), theo run gốc: dòng hoạt động và kế hoạch đã đọc. */
+export interface TimelineExtras {
+  activity?: Record<string, RunActivityItem[] | undefined>;
+  plans?: Record<string, PlanView | null | undefined>;
+}
 
 export interface ConversationTimeline {
   /** Theo đúng thời gian của từng mục. */
@@ -90,7 +114,7 @@ export function inWindow(time: string, window: ActivityWindow): boolean {
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
 export function buildConversationTimeline(history: Message[], requests: RequestView[], runs: Record<string, RunView>,
-  threads: AgentThreadSummary[] = [], requester?: string): ConversationTimeline {
+  threads: AgentThreadSummary[] = [], requester?: string, extras?: TimelineExtras): ConversationTimeline {
   const requestById = new Map(requests.map((request) => [request.request_id, request]));
   const runRequest = new Map<string, RequestView>();
   for (const request of requests) {
@@ -132,7 +156,7 @@ export function buildConversationTimeline(history: Message[], requests: RequestV
       continue;
     }
     const request = requestById.get(block.requestId!)!;
-    entries.push(...requestEntries(request, groups.get(request.request_id)!, runs, threads));
+    entries.push(...requestEntries(request, groups.get(request.request_id)!, runs, threads, extras));
   }
   const pending = requests.filter((request) => !groups.has(request.request_id)
     && (!requester || request.requester_id === requester));
@@ -195,22 +219,50 @@ function requestItems(request: RequestView, messages: Message[], top: Map<string
   return items;
 }
 
+/** Spec 062 (D22): các bản kế hoạch có mục riêng — bản đã áp dụng (cũ trước mới sau) và bản đang chờ duyệt. */
+export function planRevisions(plan: PlanView): { revision: number; created_at: string | null; pending: boolean }[] {
+  const applied = [...(plan.history ?? []), ...(plan.approved ? [plan.approved] : [])];
+  return [...applied.map((version) => ({ revision: version.revision, created_at: version.created_at ?? null, pending: false })),
+    ...(plan.pending ? [{ revision: plan.pending.revision, created_at: plan.pending.created_at ?? null, pending: true }] : [])];
+}
+
+/** Kế hoạch có giờ của từng bản (Spec 062 D22): dòng thời gian dựng mục theo bản; không có thì như cũ (một thẻ). */
+function revisioned(plan: PlanView | null | undefined): plan is PlanView {
+  return !!plan && !!(plan.approved?.created_at || plan.pending?.created_at);
+}
+
+const TRACE_KINDS = new Set(['tool_call', 'sandbox_exec']);
+const FINISHED_THREADS = new Set(['done', 'partial', 'failed']);
+
 function requestEntries(request: RequestView, messages: Message[], runs: Record<string, RunView>,
-  threads: AgentThreadSummary[]): TimelineEntry[] {
+  threads: AgentThreadSummary[], extras?: TimelineExtras): TimelineEntry[] {
   const root = request.run_id ? runs[request.run_id] : undefined;
+  const plan = root ? extras?.plans?.[root.run_id] : undefined;
+  const byRevision = revisioned(plan) && !!root?.has_plan;
   // Bản kế hoạch mới nhất của mỗi run là thẻ kế hoạch; bản cũ chỉ còn một dòng.
   const latestPlan = new Map<string, string>();
   for (const message of messages) if (isPlanMessage(message)) latestPlan.set(message.run_id!, message.message_id);
   // Việc cấp cao nhất của request (agent gốc giao); việc lồng chỉ ở khung luồng.
   const top = new Map(threads.filter((thread) => thread.request_id === request.request_id && !thread.parent_thread_id)
     .map((thread) => [thread.thread_id, thread]));
+  // Spec 062 §2: việc giao theo kế hoạch của run gốc — thẻ bước dưới tin kế hoạch thay tin giao việc.
+  const planTask = (item: Item) => item.kind === 'task' && !!item.thread.plan_step && !!root?.has_plan
+    && item.thread.parent_run_id === root.run_id;
 
-  const toEntry = (item: Item): TimelineEntry => {
+  // Spec 062 (D22): tin phiếu kế hoạch mà một mục bản kế hoạch thay (đã duyệt, hoặc bản đang chờ) thì ẩn.
+  const latestPending = plan?.pending && root ? latestPlan.get(root.run_id) : undefined;
+  const replacedPlanMessage = (message: Message) => byRevision && message.run_id === root!.run_id
+    && (message.decision?.choice === 'approve' || (!message.decision && message.message_id === latestPending));
+  const toEntry = (item: Item): TimelineEntry | null => {
     if (item.kind === 'task') {
       return { kind: 'task', key: `task-${item.thread.thread_id}`, time: item.time, thread: item.thread, request,
         message: item.message };
     }
     const { message } = item;
+    if (isPlanMessage(message) && replacedPlanMessage(message)) return null;
+    if (isPlanMessage(message) && byRevision && message.run_id === root!.run_id) {
+      return { kind: 'message', key: message.message_id, time: message.created_at, message, request, compactPlan: true };
+    }
     if (isPlanMessage(message) && runs[message.run_id!]?.has_plan) {
       if (latestPlan.get(message.run_id!) === message.message_id) {
         return { kind: 'plan', key: `plan-${message.message_id}`, time: message.created_at, run: runs[message.run_id!],
@@ -235,7 +287,7 @@ function requestEntries(request: RequestView, messages: Message[], runs: Record<
   });
 
   const entries: TimelineEntry[] = [];
-  let planShown = messages.some((message) => isPlanMessage(message) && message.run_id === root?.run_id);
+  let planShown = byRevision || messages.some((message) => isPlanMessage(message) && message.run_id === root?.run_id);
   // Đoạn trước không vẽ dòng lượt (không có trao đổi nào) thì khoảng của nó gộp vào dòng của đoạn sau.
   let carried: string | null | undefined;
   const live = !!root && !TERMINAL.has(root.status);
@@ -249,7 +301,7 @@ function requestEntries(request: RequestView, messages: Message[], runs: Record<
     const delegationNotes = new Set<string>();
     segment.forEach((item, position) => {
       const previous = segment[position - 1];
-      if (item.kind === 'task' && item.message && previous?.kind === 'message' && rootNote(previous)
+      if (item.kind === 'task' && item.message && !planTask(item) && previous?.kind === 'message' && rootNote(previous)
         && previous.message.run_id === item.thread.parent_run_id) {
         delegationNotes.add(previous.message.message_id);
       }
@@ -265,10 +317,20 @@ function requestEntries(request: RequestView, messages: Message[], runs: Record<
     const output = [...segment].reverse().find(rootOutput);
     const attachTo = output && output.kind === 'message' ? output.message.message_id : null;
     let anchorTime = segment[0].time;
+    let executing = false;
     segment.forEach((item) => {
-      // Câu tổng quan trước giao việc đứng riêng; các câu tiến độ khác chỉ thấy khi mở dòng lượt.
-      if (!(show && foldedNote(item))) entries.push(toEntry(item));
-      if (fromRequester(item) || item.kind !== 'message' || item.message.kind === 'progress') anchorTime = item.time;
+      if (planTask(item)) {
+        // Thẻ kế hoạch tự áp dụng đứng trước lúc bắt đầu thực hiện (lần giao việc đầu theo kế hoạch).
+        executing = true;
+        return;
+      }
+      // Spec 062 (D19): có vết của lượt (`extras`) thì mọi câu tiến độ đứng riêng tại lúc của nó; không có thì như cũ —
+      // câu tổng quan trước giao việc đứng riêng, các câu khác gộp vào dòng lượt.
+      const entry = extras || !(show && foldedNote(item)) ? toEntry(item) : null;
+      if (entry) entries.push(entry);
+      if (!executing && (fromRequester(item) || item.kind !== 'message' || item.message.kind === 'progress')) {
+        anchorTime = item.time;
+      }
     });
     if (!root || !show) return;
     if (!planShown && root.has_plan) {
@@ -279,6 +341,27 @@ function requestEntries(request: RequestView, messages: Message[], runs: Record<
     entries.push({ kind: 'activity', key: `activity-${root.run_id}-${index}`, time: span.to, run: root, request,
       window, current: last, notes, span, endedAsking, live: last && live, attachTo: last && live ? null : attachTo });
   });
+  // Mục theo giờ của chính nó (thêm sau các tin để cùng giờ thì đứng sau tin).
+  if (byRevision && root) {
+    // Spec 062 (D22): mỗi bản kế hoạch một mục tại lúc agent gọi tool `plan`; bản đang chờ không có giờ thì theo tin phiếu.
+    const pendingAt = latestPending ? messages.find((message) => message.message_id === latestPending)?.created_at : undefined;
+    for (const item of planRevisions(plan)) {
+      entries.push({ kind: 'plan', key: `plan-${root.run_id}-r${item.revision}${item.pending ? '-pending' : ''}`,
+        time: item.created_at ?? (item.pending ? pendingAt ?? null : null), run: root, request, revision: item.revision });
+    }
+  }
+  if (root && extras) {
+    // Spec 062 (D19): mỗi việc của agent gốc (tool, đọc kỹ năng, chạy code) một dòng tại lúc bắt đầu; không có suy nghĩ.
+    for (const item of extras.activity?.[root.run_id] ?? []) {
+      if (item.run_id !== root.run_id || !TRACE_KINDS.has(item.kind)) continue;
+      entries.push({ kind: 'trace', key: `trace-${item.step_id}`, time: item.started_at, run: root, request, item });
+    }
+    // Agent con xong (việc agent gốc giao): một dòng lúc luồng kết thúc.
+    for (const thread of top.values()) {
+      if (thread.parent_run_id !== root.run_id || !FINISHED_THREADS.has(thread.status)) continue;
+      entries.push({ kind: 'result', key: `result-${thread.thread_id}`, time: thread.updated_at, thread, request });
+    }
+  }
   const latest = entries.reduce<string | null>((max, entry) => {
     const at = entry.time ? Date.parse(entry.time) : NaN;
     return !Number.isNaN(at) && (!max || at > Date.parse(max)) ? entry.time : max;

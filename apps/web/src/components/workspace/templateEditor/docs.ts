@@ -171,8 +171,8 @@ export const LABELS: Record<string, string> = {
   text: 'Nội dung', body: 'Nội dung', mode: 'Chế độ', read: 'Thư mục được đọc', write: 'Thư mục được ghi', trigger_id: 'Mã lịch', tool_id: 'Mã công cụ',
   effect_type: 'Mã hành động', role_id: 'Mã vai trò', corpus_id: 'Mã corpus', tool: 'Công cụ ghi', interactions: 'Tương tác', evidence: 'Bằng chứng',
   principal_id: 'Mã người dùng', availability: 'Trạng thái', role_ids: 'Vai trò được gắn', agent: 'Agent', org_id: 'Tổ chức',
-  reasoning_effort: 'Mức suy nghĩ', mascot_color: 'Màu mascot', max_model_steps: 'Số lượt gọi model tối đa', min_steps: 'Số bước tối thiểu cần kế hoạch', max_revisions: 'Số lần lập lại kế hoạch',
-  explore_before_plan: 'Được đọc trước khi kế hoạch được duyệt', max_rounds: 'Số vòng tối đa', stop: 'Điều kiện dừng', judge: 'Người phân xử', participants: 'Agent tham gia',
+  reasoning_effort: 'Mức suy nghĩ', mascot_color: 'Màu mascot', max_model_steps: 'Số lượt gọi model tối đa',
+  max_rounds: 'Số vòng tối đa', stop: 'Điều kiện dừng', judge: 'Người phân xử', participants: 'Agent tham gia',
   always_ask_human: 'Luôn hỏi người duyệt', attendee_field: 'Tham số email người được mời', payload_schema: 'Cấu trúc nội dung', rule_id: 'Mã luật',
   assigner: 'Người giao', assignee: 'Người nhận', claim_type: 'Loại nhận định', on_missing: 'Khi thiếu bằng chứng', message: 'Thông báo', permissions: 'Quyền',
   approval_rules: 'Luật phải duyệt', skill_id: 'Mã kỹ năng', connector: 'Nguồn (connector)', source: 'Nguồn', params: 'Tham số', status: 'Trạng thái', scope_args: 'Tham số phạm vi',
@@ -232,6 +232,11 @@ export function validate(model: Model, base: Docs, d: Docs, actions: string[]): 
     refs(e, 'tools', a.tools, TL, tr('công cụ')); refs(e, 'corpora', a.corpora, CO, tr('kho tri thức')); refs(e, 'skills', a.skills, SK, tr('kỹ năng'));
     refs(e, 'effects', a.effects, EF, tr('hành động')); refs(e, 'delegates', a.delegates, AG, 'agent');
     if (a.interaction) refs(e, 'interaction.participants', a.interaction.participants, AG, 'agent');
+    // Kỹ năng bind cho agent cần đủ công cụ của nó (như `template.validate`), vd skill lập kế hoạch cần tool `plan`.
+    (a.skills || []).filter((sid: string) => SK.includes(sid)).forEach((sid: string) => {
+      const need = arr(d[`skill:${sid}`]?.front, 'required_tools').filter((tool: string) => !(a.tools || []).includes(tool));
+      if (need.length) bad(e, 'skills', tr('Kỹ năng “{{v}}” cần công cụ {{tools}} nhưng agent chưa chọn.', { v: sid, tools: need.join(', ') }));
+    });
     if (a.budget && !a.budget.max_model_steps && !a.budget.max_tokens) bad(e, 'budget', tr('Cần ít nhất một giới hạn, hoặc tắt giới hạn một lượt chạy.'));
   });
   const corp = arr(d.corpora, 'corpora');

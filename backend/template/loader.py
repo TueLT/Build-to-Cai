@@ -308,6 +308,10 @@ def load_template_dir(
         issues += read_issues
         if read_issues:
             continue
+        retired_planning = retired_planning_issue(data, label)
+        if retired_planning is not None:
+            issues.append(retired_planning)
+            continue
         agent, parse_issues = _parse(AgentMember, data, label)
         issues += parse_issues
         if agent is not None:
@@ -382,17 +386,36 @@ def retired_format_issue(data: Any) -> Issue | None:
     return None  # giá trị khác: để Pydantic báo lỗi theo field như mọi lỗi hình dạng
 
 
+def retired_planning_issue(data: Any, label: str) -> Issue | None:
+    """Spec 062 (sửa đổi 10/10/2026): khối `planning` của agent đã bỏ — Template mới khai nó thì báo cách chuyển."""
+    if not isinstance(data, dict) or "planning" not in data:
+        return None
+    return Issue(label, "planning", "khối planning đã bỏ (Spec 062): bind tool `plan` (khai trong tools.yaml, thêm vào "
+                                    "tools của agent) và skill hướng dẫn lập kế hoạch có required_tools: [plan]")
+
+
+def _without_legacy_planning(content: dict[str, Any]) -> dict[str, Any]:
+    """Template version lưu trước sửa đổi 10/10/2026 của Spec 062 có thể còn `planning` trong agent: bỏ khi đọc (không
+    sửa bản lưu, digest giữ nguyên). Agent đó không lập kế hoạch tới khi Template có version mới bind tool `plan`."""
+    agents = content.get("agents") if isinstance(content, dict) else None
+    if not isinstance(agents, list) or not any(isinstance(agent, dict) and "planning" in agent for agent in agents):
+        return content
+    return {**content, "agents": [{key: value for key, value in agent.items() if key != "planning"}
+                                  if isinstance(agent, dict) else agent for agent in agents]}
+
+
 def template_from_content(content: dict[str, Any]) -> Template:
     """Dựng lại Template từ DB; chỉ kiểm hình dạng (đã validate đầy đủ lúc seed).
 
-    Version lưu bằng format cũ (trước Spec 015) không đọc được: DB local cần reset rồi seed lại.
+    Version lưu bằng format cũ (trước Spec 015) không đọc được: DB local cần reset rồi seed lại. Khối `planning` cũ của
+    agent (trước Spec 062 sửa đổi 10/10/2026) bị bỏ qua khi đọc; Template mới khai nó thì bị từ chối.
     """
     retired = retired_format_issue(content)
     if retired is not None:
         raise TemplateError([Issue(retired.file, retired.path,
                                    f"{retired.message}. Template version trong DB được seed trước Spec 015: "
                                    "reset DB rồi seed lại Template")])
-    return Template.model_validate(content)
+    return Template.model_validate(_without_legacy_planning(content))
 
 
 def _dump(value: Any) -> str:

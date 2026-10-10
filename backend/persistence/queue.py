@@ -1,8 +1,11 @@
 """Turn request queue FIFO bền theo conversation (Spec 003 §1, ADR 004 D04, ADR 005).
 
-- Mỗi requester tối đa một request `active` trong một conversation (Spec 055 §4, migration 0047; trước đó một request
-  `active` mỗi conversation): claim chọn request đầu hàng của requester đó bằng `FOR UPDATE SKIP LOCKED`, partial unique
-  index là chốt chặn cuối ở DB. Request của requester khác trong cùng phòng chạy song song.
+- Mỗi requester tối đa `CAI_MAX_ACTIVE_REQUESTS_PER_REQUESTER` request `active` trong một conversation (Spec 062 §4,
+  migration 0058; Spec 055 §4/0047: một request; trước đó một request `active` mỗi conversation): claim chọn request đầu
+  hàng của requester đó bằng `FOR UPDATE SKIP LOCKED` khi requester còn dưới trần, rồi đếm lại dưới khóa advisory theo
+  (org, conversation, requester) — hai worker không cùng vượt trần. Request của requester khác chạy song song.
+- Số việc `#n` (Spec 062 §4): request tạo từ tin người dùng (không phải hỏi tiếp việc của agent con) nhận
+  `task_number` tăng dần theo conversation, gán trong transaction đã khóa conversation.
 - Intake idempotent theo (org, requester, operation, Idempotency-Key); cùng key khác digest là conflict.
 - Hủy chỉ áp dụng request `queued` và serialize với claim qua row lock.
 - Lease/attempt (B3/B5, migration 0017): mỗi lượt xử lý (claim hoặc resume) giữ lease trên request
@@ -29,6 +32,7 @@ from sqlalchemy.exc import IntegrityError
 from persistence.outbox import append_event
 from persistence.user_preferences import effective_approval_mode
 from persistence.schema import conversations, idempotency_keys, messages, turn_requests
+from runtime_config import max_active_requests_per_requester
 
 ENQUEUE_OPERATION = "conversation.message.post"
 CREATE_CONVERSATION_OPERATION = "conversation.create"
@@ -80,9 +84,19 @@ def _after(seconds: float):
     return func.now() + timedelta(seconds=seconds) if seconds > 0 else None
 
 
+# Khóa advisory của hàng chờ một requester trong một conversation (Spec 062 §4): claim đếm lại request active dưới khóa.
+_REQUESTER_LOCK = text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))")
+_ACTIVE_COUNT = text(
+    "SELECT count(*) FROM turn_requests WHERE org_id = :org_id AND conversation_id = :conversation_id "
+    "AND requester_id = :requester_id AND status = 'active'")
+
+
 class TurnQueue:
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, *, max_active: int | None = None) -> None:
+        """`max_active`: trần request active mỗi requester mỗi conversation; None = `CAI_MAX_ACTIVE_REQUESTS_PER_REQUESTER`
+        (đọc và kiểm khi tạo hàng chờ)."""
         self._engine = engine
+        self._max_active = max_active if max_active is not None else max_active_requests_per_requester()
 
     def create_conversation(
         self,
@@ -177,6 +191,11 @@ class TurnQueue:
             )
             message_id = _new_id("msg")
             request_ids = [_new_id("req") for _ in agents]
+            # Spec 062 §4: số việc `#n` cho request gốc từ tin người dùng; hỏi tiếp việc của agent con không có số.
+            task_number = None if follow_up_assignment_id else (conn.execute(
+                select(func.max(turn_requests.c.task_number)).where(
+                    turn_requests.c.org_id == org_id, turn_requests.c.conversation_id == conversation_id)
+            ).scalar() or 0) + 1
             conn.execute(
                 insert(messages).values(
                     message_id=message_id,
@@ -204,6 +223,7 @@ class TurnQueue:
                         target_agent_id=agent_id,
                         approval_mode=approval_mode,
                         follow_up_assignment_id=follow_up_assignment_id,
+                        task_number=task_number + offset if task_number is not None else None,
                     )
                 )
             result = EnqueueResult(request_ids[0] if request_ids else None, message_id, conversation_id,
@@ -247,8 +267,9 @@ class TurnQueue:
     def claim_next(
         self, *, org_id: str | None = None, lease_seconds: float = DEFAULT_LEASE_SECONDS
     ) -> ClaimedRequest | None:
-        """Claim request đầu hàng của một requester trong một conversation mà requester đó chưa có request active (Spec
-        055 §4: hàng chờ theo requester); lọc org nếu có.
+        """Claim request đầu hàng của một requester trong một conversation mà requester đó còn dưới trần request active
+        (Spec 062 §4; Spec 055 §4: hàng chờ theo requester); lọc org nếu có. Trần đếm lại dưới khóa advisory của
+        (org, conversation, requester) sau khi chọn: hai worker claim cùng lúc không cùng vượt trần.
 
         Giữa các conversation: request tạo trước claim trước theo `created_seq` (đơn điệu lúc
         insert), không theo `created_at` vì đồng hồ DB có thể lùi giữa hai connection (0016/0017).
@@ -256,14 +277,14 @@ class TurnQueue:
         """
         claim_sql = text(
             """
-            SELECT r.request_id FROM turn_requests r
+            SELECT r.request_id, r.org_id, r.conversation_id, r.requester_id FROM turn_requests r
             WHERE r.status = 'queued'
               AND (r.next_attempt_at IS NULL OR r.next_attempt_at <= now())
               AND (CAST(:org_id AS text) IS NULL OR r.org_id = :org_id)
-              AND NOT EXISTS (
-                  SELECT 1 FROM turn_requests a
+              AND (
+                  SELECT count(*) FROM turn_requests a
                   WHERE a.org_id = r.org_id AND a.conversation_id = r.conversation_id
-                    AND a.requester_id = r.requester_id AND a.status = 'active')
+                    AND a.requester_id = r.requester_id AND a.status = 'active') < :max_active
               AND r.enqueue_sequence = (
                   SELECT min(q.enqueue_sequence) FROM turn_requests q
                   WHERE q.org_id = r.org_id AND q.conversation_id = r.conversation_id
@@ -275,9 +296,15 @@ class TurnQueue:
         )
         try:
             with self._engine.begin() as conn:
-                picked = conn.execute(claim_sql, {"org_id": org_id}).scalar_one_or_none()
+                picked = conn.execute(claim_sql, {"org_id": org_id, "max_active": self._max_active}).first()
                 if picked is None:
                     return None
+                key = {"org_id": picked.org_id, "conversation_id": picked.conversation_id,
+                       "requester_id": picked.requester_id}
+                conn.execute(_REQUESTER_LOCK, {"key": "turn_requests:active:" + ":".join(key.values())})
+                if conn.execute(_ACTIVE_COUNT, key).scalar_one() >= self._max_active:
+                    return None  # worker khác vừa đưa request của requester này lên active: chờ lượt sau
+                picked = picked.request_id
                 row = conn.execute(
                     update(turn_requests)
                     .where(turn_requests.c.request_id == picked, turn_requests.c.status == "queued")
@@ -305,7 +332,7 @@ class TurnQueue:
                     correlation_id=row.request_id,
                 )
         except IntegrityError:
-            # Partial unique index chặn request active thứ hai của cùng requester trong cùng conversation.
+            # Chốt chặn còn lại ở DB (ví dụ DB chưa migrate 0058 vẫn có unique index một-request-active).
             return None
         return ClaimedRequest(
             request_id=row.request_id,

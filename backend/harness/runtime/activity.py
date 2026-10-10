@@ -128,14 +128,15 @@ class ActivityPort(Protocol):
                       duration_ms: int, reasoning_summary: str | None) -> None: ...
 
     def tool_started(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, args_preview: str,
-                     activity_label: str | None = None) -> None:
+                     activity_label: str | None = None, call_index: int = 0) -> None:
         """`activity_label` (Spec 054 §3): câu ngắn "đang làm gì" của lời gọi (≤ 80 ký tự) — chỉ để hiển thị, không vào
-        context/evidence; nay platform dựng từ tên tool + args, sau này model có thể tự viết."""
+        context/evidence; nay platform dựng từ tên tool + args, sau này model có thể tự viết. `call_index` (Spec 062
+        D19): vị trí lời gọi trong lô song song của lượt (graph chỉ truyền khi > 0); mỗi lời gọi một dòng."""
         ...
 
     def tool_finished(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, status: ToolStatus,
                       quality_flag: str | None, business_status: str | None, result_chars: int | None,
-                      duration_ms: int) -> None: ...
+                      duration_ms: int, call_index: int = 0) -> None: ...
 
     def sandbox_executed(self, *, run_id: str, agent_id: str, step_no: int, call_id: str, status: str) -> None: ...
 
@@ -201,6 +202,8 @@ def tool_args_preview(outcome: dict[str, Any]) -> tuple[str, str]:
         args = {key: query[key] for key in ("op", "name", "file_id") if query.get(key)}
     elif tool == "find_meeting_time":
         args = outcome.get("meeting_query") or {}
+    elif tool == "load_skill":
+        args = outcome.get("skill_query") or {}
     elif tool == "template_change":
         query = outcome.get("template_change_query") or {}
         args = {key: query[key] for key in ("operation", "target") if query.get(key)}

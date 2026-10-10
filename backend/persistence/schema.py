@@ -351,14 +351,18 @@ turn_requests.append_column(Column("auto_review_blocks", Integer, nullable=False
 turn_requests.append_column(Column("auto_review_consecutive_blocks", Integer, nullable=False, server_default=text("0")))
 # Hỏi tiếp trong việc đã xong của agent (migration 0052): assignment mà request này tiếp nối; NULL = tin thường.
 turn_requests.append_column(Column("follow_up_assignment_id", Text))
-# Bảo đảm ở mức DB: mỗi requester tối đa một top-level request active trong một conversation (Spec 003 §1; Spec 055 §4,
-# migration 0047: trước đó một request active mỗi conversation). Requester khác trong cùng phòng chạy song song.
+# Spec 062 §4 (migration 0058): số việc `#n` tăng dần theo hội thoại, gán cho request gốc tạo từ tin người dùng; NULL =
+# request tiếp nối việc của agent con, request hệ thống, request cũ.
+turn_requests.append_column(Column("task_number", Integer))
+turn_requests.append_constraint(CheckConstraint("task_number IS NULL OR task_number >= 1", name="task_number"))
+# Spec 062 §4 (migration 0058, thay unique index một-request-active của 0047): một requester tới
+# `CAI_MAX_ACTIVE_REQUESTS_PER_REQUESTER` request active trong một conversation — trần kiểm ở claim dưới khóa advisory
+# theo (org, conversation, requester); index này cho câu đếm.
 Index(
-    "uq_turn_requests_one_active_per_requester",
+    "ix_turn_requests_active_per_requester",
     turn_requests.c.org_id,
     turn_requests.c.conversation_id,
     turn_requests.c.requester_id,
-    unique=True,
     postgresql_where=text("status = 'active'"),
 )
 # Claim FIFO giữa các conversation theo `created_seq` (0017), không theo đồng hồ DB.

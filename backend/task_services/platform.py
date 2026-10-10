@@ -1417,8 +1417,12 @@ class PlatformServices:
                 item["summarizing"] = (item["status"] == "active" and item["run_id"] is None
                                        and item["target_agent_id"] in summarizing)
             # Spec 055 §4 (Q9/Q25): hàng chờ theo requester — request queued chờ request active của chính requester đó;
-            # vị trí đếm trong hàng của requester đó.
-            active = {row.requester_id: row for row in rows if row.status == "active"}
+            # vị trí đếm trong hàng của requester đó. Spec 062 §4: requester có nhiều request active (tới trần) → hàng
+            # chờ nói theo request active cũ nhất.
+            active: dict[str, Any] = {}
+            for row in rows:
+                if row.status == "active":
+                    active.setdefault(row.requester_id, row)
             views: dict[str, dict[str, Any]] = {}
             positions: dict[str, int] = {}
             for item in items:

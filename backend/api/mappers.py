@@ -225,6 +225,7 @@ def request_view(row: dict[str, Any]) -> RequestView:
         approval_mode=row.get("approval_mode"),
         summarizing=bool(row.get("summarizing")),
         follow_up_assignment_id=row.get("follow_up_assignment_id"),
+        task_number=row.get("task_number"),
     )
 
 

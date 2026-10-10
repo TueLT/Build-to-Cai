@@ -50,7 +50,8 @@ def drive(agent_id: str) -> set[str]:
 
 
 FLEET_TOOLS = {
-    A01: {"code_sandbox", "conversation_files"},
+    # Spec 062 (sửa đổi 10/10/2026): A01 lập kế hoạch bằng built-in `plan` (+ skill lap-ke-hoach).
+    A01: {"plan", "code_sandbox", "conversation_files"},
     # Spec 035: danh mục ổn định (geo, calendar…) là Sheet trên Drive — không còn miền `shared` của fleet-db.
     A02: {"describe_tinh_trang_xe", "export_tinh_trang_xe", "code_sandbox", "conversation_files"},
     A03: {"describe_ha_tang_sac", "export_ha_tang_sac", "code_sandbox", "conversation_files"},
@@ -63,7 +64,7 @@ METRIC_TOOLS = {A02: {"chi_so_san_sang_xe", "xe_chua_san_sang"}, A03: {"chi_so_t
                 A04: {"chi_so_dap_ung_nhu_cau"}}
 for _agent_id, _metric_tools in METRIC_TOOLS.items():
     FLEET_TOOLS[_agent_id] |= _metric_tools
-BUILTIN = {"code_sandbox", "conversation_files", "retrieve_evidence"}
+BUILTIN = {"plan", "code_sandbox", "conversation_files", "retrieve_evidence"}
 # Spec 031 §1: conversation_files + 2 skill nền tảng chỉ ở A01–A04 (Q11, 08/10/2026).
 WS_SKILLS = ("sandbox-data-analysis", "conversation-files")
 # Agent có corpus `indexed` bind built-in retrieve_evidence; A05 chỉ có corpus full_context nên không bind.
@@ -240,8 +241,8 @@ def test_google_tools_are_declared_once_without_per_agent_copies(loaded):
     assert {t.tool_id for t in google} == set(DRIVE_READS) | WRITE_TOOLS
     assert not any("allowed_folders" in t.params for t in template.tools)
     # trước Spec 039: 58 binding, 26 effect; +retrieve_evidence; Spec 057: +5 binding lịch họp, +3 effect lich_hop_*;
-    # Spec 028 bổ sung 07/10/2026: +4 tool chỉ số; Spec 031 §1: +1 conversation_files.
-    assert (len(template.tools), len(template.effects)) == (27 + len(set().union(*METRIC_TOOLS.values())), 11)
+    # Spec 028 bổ sung 07/10/2026: +4 tool chỉ số; Spec 031 §1: +1 conversation_files; Spec 062 (10/10/2026): +1 plan.
+    assert (len(template.tools), len(template.effects)) == (28 + len(set().union(*METRIC_TOOLS.values())), 11)
     ids = [t.tool_id for t in template.tools] + [e.effect_type for e in template.effects]
     ids += [ref for agent in template.agents for ref in (*agent.tools, *agent.effects)]
     assert not [item for item in ids if re.search(r"_a0[1-5]$", item)]
@@ -317,7 +318,8 @@ def test_effects_skills_and_shift_start_triggers(loaded):
     assert {effect: by_type[effect].attendee_field for effect in PERSONAL_WRITES.values()} == {
         "lich_hop_tao": "attendees", "lich_hop_doi": "attendees", "lich_hop_huy": None}
     # Spec 031 §1: 2 skill nền tảng sandbox/file hội thoại đi cùng conversation_files ở A01–A04 (không A05, Q11).
-    assert set(members[A01].skills) == {"phan-tich-nguyen-nhan", "lap-lich-bao-duong", *WS_SKILLS}
+    # Spec 062 (sửa đổi 10/10/2026): skill lap-ke-hoach đi cùng tool plan (chỉ A01).
+    assert set(members[A01].skills) == {"lap-ke-hoach", "phan-tich-nguyen-nhan", "lap-lich-bao-duong", *WS_SKILLS}
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
         A02: ("chi-so-tinh-trang-xe", *WS_SKILLS), A03: ("chi-so-ha-tang-sac", *WS_SKILLS),
         A04: ("chi-so-nhu-cau", *WS_SKILLS), A05: ("danh-gia-canh-bao",)}
@@ -392,15 +394,28 @@ def test_prompts_and_skills_do_not_script_scenarios(loaded):
 
 
 def test_a01_plans_multi_step_requests(loaded):
-    """A01 lập kế hoạch trước yêu cầu từ 2 việc trở lên (Spec 042 `required`); duyệt hay tự áp dụng theo chế độ duyệt của
-    người dùng (Spec 054). Agent chuyên môn và A05 không có chế độ kế hoạch."""
+    """Spec 062 (sửa đổi 10/10/2026): A01 lập kế hoạch bằng built-in tool `plan` + skill `lap-ke-hoach` (khi nào lập,
+    cách viết bước — admin sửa được); duyệt hay tự áp dụng theo chế độ duyệt của người dùng (Spec 054). Agent chuyên môn
+    và A05 không bind tool `plan`."""
+    from harness.coordination.runner import plan_policy_for
     from template.runtime import agent_config
 
-    agents = {agent.member_id: agent for agent in loaded[0].agents}
-    assert agents[A01].planning.mode == "required" and agents[A01].planning.min_steps == 2
-    assert all(agents[agent_id].planning is None for agent_id in (A02, A03, A04, A05))
-    assert agent_config(agents[A01], revision=1).planning.mode == "required"
-    assert "lập kế hoạch trước" in agents[A01].instructions
+    template = loaded[0]
+    agents = {agent.member_id: agent for agent in template.agents}
+    assert "plan" in {tool.tool_id for tool in template.tools}
+    assert "plan" in agents[A01].tools and "lap-ke-hoach" in agents[A01].skills
+    assert all("plan" not in agents[agent_id].tools for agent_id in (A02, A03, A04, A05))
+    assert plan_policy_for(agent_config(agents[A01], revision=1)) is not None
+    assert plan_policy_for(agent_config(agents[A02], revision=1)) is None
+    skill = {item.skill_id: item for item in template.skills}["lap-ke-hoach"]
+    assert skill.required_tools == ("plan",)
+    text = " ".join(skill.instructions.split())
+    # Luật chuyển từ core sang skill: khi nào lập, một bước một agent, tên bước, điều kiện, sửa kế hoạch.
+    for rule in ("hôm nay ngày mấy", "đúng một agent", "~50 ký tự", "động từ", "đủ các bước dự kiến",
+                 "điều kiện ngắn ở đầu tên bước", "gọi lại `plan`", "plan_step_id"):
+        assert rule in text
+    # Prompt A01 không lặp lại luật của skill.
+    assert "theo mục planning" not in agents[A01].instructions
 
 
 def test_prompts_follow_agent_behavior_review(loaded):

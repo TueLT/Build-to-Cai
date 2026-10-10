@@ -4,6 +4,7 @@ import { afterEach, vi } from 'vitest';
 import '../i18n';
 import { clearApiResourceCache } from '../api/useApiResource';
 import { clearFinishedActivityCache } from '../components/workspace/liveStatus';
+import { clearPlanReads } from '../components/workspace/PlanCard';
 
 // Chạy cả suite song song thì máy chậm hơn chạy riêng file; `findBy`/`waitFor` mặc định 1s hay hết giờ ở App.test.tsx.
 configure({ asyncUtilTimeout: 3000 });
@@ -21,4 +22,6 @@ afterEach(() => {
   clearApiResourceCache();
   // Dòng hoạt động đã xong của dòng tóm tắt (ActivityBlock) cũng đệm theo module.
   clearFinishedActivityCache();
+  // Spec 062: lần đọc kế hoạch dùng chung giữa các mục của một kế hoạch.
+  clearPlanReads();
 });

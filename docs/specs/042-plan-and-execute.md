@@ -1,5 +1,9 @@
 # SPEC 042 — Lập kế hoạch rồi làm (plan & execute): kế hoạch được duyệt trước, tiến độ theo bước
 
+> Bị thay một phần bởi [Spec 062](062-plan-step-cards-parallel-tasks.md) (sửa đổi 10/10/2026): khối `planning:` của
+> Template (`mode`, `min_steps`, `max_revisions`, `explore_before_plan`) và cổng kế hoạch (bắt lập kế hoạch, chặn việc giao
+> ngoài kế hoạch) đã bỏ — kế hoạch là built-in tool `plan` + skill của Template; cách hiện kế hoạch (tin chữ + thẻ bước).
+
 - Trạng thái: **Draft (đã cài đặt, chờ Project Lead duyệt)**.
 - Nhánh: chưa tạo.
 - Quyết định nền: [Spec 015](015-unified-agent-graph.md) (graph hợp nhất, delegation bền), [Spec 009 §6](009-platform-core.md)

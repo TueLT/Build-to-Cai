@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentThreadSummary, Message, RequestView, RunView } from '../../api/client';
-import { buildConversationTimeline, isPlanMessage, type TimelineEntry } from './conversationTimeline';
+import type { AgentThreadSummary, Message, PlanView, RequestView, RunActivityItem, RunView } from '../../api/client';
+import { buildConversationTimeline, isPlanMessage, planRevisions, type TimelineEntry } from './conversationTimeline';
 import { groupRows, localDay, type RowItem } from './messageRows';
 
 /** Spec 054 §3c: dòng thời gian theo thứ tự xảy ra. Dữ liệu tổng hợp. */
@@ -113,6 +113,25 @@ describe('buildConversationTimeline — phòng (Spec 055 §3)', () => {
     expect(activities(entries)[0].notes.map((note) => note.message_id)).toEqual(['tool-note']);
   });
 
+  it('Spec 062 §2: việc giao theo kế hoạch không có thẻ việc riêng (thẻ bước dưới tin kế hoạch); câu "Tôi sẽ nhờ…" gộp vào dòng lượt', () => {
+    const planned = { ...ROOT, has_plan: true } as RunView;
+    const step = (number: number) => ({ step_id: `s${number}`, number, title: `Bước ${number}` });
+    const history = [user,
+      message('overview-a', 3, { kind: 'progress', request_id: 'req-1' }),
+      { ...delegation('a', 4), created_at: at(4) },
+      message('overview-b', 6, { kind: 'progress', request_id: 'req-1' }),
+      delegation('b', 7),
+      message('overview-c', 8, { kind: 'progress', request_id: 'req-1' }),
+      delegation('c', 9)];
+    const { entries } = buildConversationTimeline(history, [REQUEST], { 'run-1': planned },
+      [thread('a', { plan_step: step(1) }), thread('b', { plan_step: step(2) }), thread('c')]);
+    // Kế hoạch tự áp dụng (không có tin): đứng trước lúc bắt đầu thực hiện; việc c (không theo kế hoạch) vẫn là thẻ việc.
+    expect(entries.map(label)).toEqual(['u1', 'plan', 'overview-c', 'task:c', 'activity', 'notices']);
+    expect(activities(entries)[0].notes.map((note) => note.message_id)).toEqual(['overview-a', 'overview-b']);
+    const plan = entries.find((entry) => entry.kind === 'plan')!;
+    expect(plan.time).toBe(at(3));  // sau câu tiến độ mới nhất trước lần giao việc đầu theo kế hoạch
+  });
+
   it('không dùng tiến độ của run khác làm câu tổng quan cho giao việc của agent gốc', () => {
     const history = [user, message('other-note', 2, { kind: 'progress', request_id: 'req-1', run_id: 'run-other' }),
       delegation('a', 3)];
@@ -194,6 +213,86 @@ describe('buildConversationTimeline — phòng vòng 2 (mục F, G)', () => {
     expect(turn.attachTo).toBeNull();
   });
 
+});
+
+describe('buildConversationTimeline — vết theo thời gian của lượt (Spec 062 D19–D22)', () => {
+  const thread = (id: string, extra: Partial<AgentThreadSummary> = {}) => ({
+    thread_id: id, conversation_id: 'c', parent_thread_id: null, depth: 0, root_run_id: 'run-1', request_id: 'req-1',
+    parent_run_id: 'run-1', child_run_id: `run-${id}`, from_agent_ref: AGENT, to_agent_ref: 'stock-analyst',
+    objective_preview: id, status: 'working', wait_reason: null, message_count: 1, created_at: at(3), updated_at: at(3),
+    with_state: 'working', with_ref: null, result_preview: null, requester_ref: USER, ...extra,
+  } as AgentThreadSummary);
+  const item = (id: string, minute: number, extra: Partial<RunActivityItem> = {}) => ({
+    step_id: id, run_id: 'run-1', agent_ref: AGENT, kind: 'tool_call', status: 'ok', step_no: 1, tool_id: 'retrieve_evidence',
+    activity_label: 'tra cứu tài liệu FIXTURE', reasoning_requested: false, started_at: at(minute), ...extra,
+  } as RunActivityItem);
+  const label = (entry: TimelineEntry) => entry.kind === 'message' ? entry.message.message_id
+    : entry.kind === 'task' ? `task:${entry.thread.thread_id}`
+    : entry.kind === 'trace' ? `trace:${entry.item.step_id}`
+    : entry.kind === 'result' ? `result:${entry.thread.thread_id}`
+    : entry.kind === 'plan' ? `plan:${entry.revision ?? '-'}` : entry.kind;
+  const user = message('u1', 1, { author_ref: USER, request_id: 'req-1', run_id: null });
+  const version = (revision: number, minute: number, steps: string[]) => ({
+    revision, title: 'FIXTURE', scope: '', assumptions: [], open_questions: [], edited: false, approval: 'auto' as const,
+    diff: null, removed_steps: [], created_at: at(minute),
+    steps: steps.map((id, index) => ({ step_id: id, number: index + 1, title: id, agent_ref: 'stock-analyst',
+      expected_output: '', status: 'pending' as const, attempts: 0, thread_ids: [] })) });
+  const plan = (extra: Partial<PlanView> = {}) => ({
+    run_id: 'run-1', agent_ref: AGENT, plan_id: 'run-1:plan', status: 'approved', pending: null, pending_decision: null,
+    decisions: [], updated_at: at(9), approved: version(2, 6, ['a', 'c']), history: [version(1, 2, ['a', 'b'])], ...extra,
+  } as PlanView);
+
+  it('mỗi việc của agent gốc một mục theo giờ; câu tiến độ đứng riêng; không có lượt model / việc của run con', () => {
+    const history = [user, message('msg:run-1:progress:1', 2, { kind: 'progress', request_id: 'req-1' }),
+      message('msg:run-1:progress:4', 4, { kind: 'progress', request_id: 'req-1' }),
+      message('msg:run-1:final', 7, { kind: 'result', request_id: 'req-1' })];
+    const activity = { 'run-1': [item('skill', 2, { tool_id: 'load_skill', activity_label: 'đọc kỹ năng FIXTURE' }),
+      item('step-1', 3, { kind: 'model_step', tool_id: null }), item('docs', 5),
+      item('child', 5, { run_id: 'run-2' }), item('code', 6, { kind: 'sandbox_exec', tool_id: null })] };
+    const { entries } = buildConversationTimeline(history, [REQUEST], { 'run-1': { ...ROOT, status: 'succeeded' } as RunView },
+      [], undefined, { activity });
+    expect(entries.map(label)).toEqual(['u1', 'msg:run-1:progress:1', 'trace:skill', 'msg:run-1:progress:4', 'trace:docs',
+      'trace:code', 'msg:run-1:final', 'activity', 'notices']);
+  });
+
+  it('bản sửa kế hoạch là mục mới tại lúc gọi tool; việc xảy ra giữa hai bản (con xong, câu lý do) đứng giữa; tin phiếu đã duyệt ẩn', () => {
+    const planned = { ...ROOT, status: 'succeeded', has_plan: true } as RunView;
+    const decided = { proposal_id: 'run-1:plan', proposal_revision: 1, choice: 'approve' as const, actor_ref: USER,
+      decided_at: at(2) };
+    const history = [user,
+      message('msg:run-1:proposal:run-1:plan:1', 2, { kind: 'approval', request_id: 'req-1', decision: decided }),
+      message('msg:run-1:progress:5', 5, { kind: 'progress', request_id: 'req-1', text: 'Mốc 06:00 là ranh giới ca.' }),
+      message('msg:run-1:final', 8, { kind: 'result', request_id: 'req-1' })];
+    const threads = [thread('a', { status: 'done', updated_at: at(4), plan_step: { step_id: 'a', number: 1, title: 'a' } })];
+    const { entries } = buildConversationTimeline(history, [REQUEST], { 'run-1': planned }, threads, undefined,
+      { activity: {}, plans: { 'run-1': plan() } });
+    expect(entries.map(label)).toEqual(['u1', 'plan:1', 'result:a', 'msg:run-1:progress:5', 'plan:2', 'msg:run-1:final',
+      'activity', 'notices']);
+  });
+
+  it('Duyệt kế hoạch: bản đang chờ là mục riêng tại tin phiếu mới nhất (tin phiếu đó ẩn); bản bị yêu cầu lập lại còn một dòng', () => {
+    const planned = { ...ROOT, status: 'waiting_human', has_plan: true } as RunView;
+    const revise = { proposal_id: 'run-1:plan', proposal_revision: 1, choice: 'revise' as const, actor_ref: USER,
+      decided_at: at(3) };
+    const history = [user,
+      message('msg:run-1:proposal:run-1:plan:1', 2, { kind: 'approval', request_id: 'req-1', decision: revise }),
+      message('msg:run-1:proposal:run-1:plan:2', 4, { kind: 'approval', request_id: 'req-1' })];
+    const pending = { ...version(2, 4, ['a']), approval: null };
+    const { entries } = buildConversationTimeline(history, [REQUEST], { 'run-1': planned }, [], undefined,
+      { plans: { 'run-1': plan({ status: 'proposed', approved: null, history: [], pending }) } });
+    const plans = entries.filter((entry) => entry.kind === 'plan');
+    expect(plans.map((entry) => [entry.revision, entry.time])).toEqual([[2, at(4)]]);
+    const compact = entries.flatMap((entry) => (entry.kind === 'message' && entry.compactPlan ? [entry.message.message_id] : []));
+    expect(compact).toEqual(['msg:run-1:proposal:run-1:plan:1']);
+    expect(entries.some((entry) => entry.kind === 'message'
+      && entry.message.message_id === 'msg:run-1:proposal:run-1:plan:2')).toBe(false);
+  });
+
+  it('planRevisions: bản đã áp dụng cũ trước mới sau, rồi bản đang chờ', () => {
+    expect(planRevisions(plan({ pending: { ...version(3, 9, ['a']), approval: null } })))
+      .toEqual([{ revision: 1, created_at: at(2), pending: false }, { revision: 2, created_at: at(6), pending: false },
+        { revision: 3, created_at: at(9), pending: true }]);
+  });
 });
 
 describe('groupRows — hàng tin kiểu Slack', () => {

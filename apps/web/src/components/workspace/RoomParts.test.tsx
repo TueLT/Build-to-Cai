@@ -167,6 +167,9 @@ describe('ConversationView — phòng: người được hỏi, phiếu duyệt'
   it('người được hỏi (không phải requester) trả lời được từ khung soạn', () => {
     const props = roomView({ history: [USER_MESSAGE, QUESTION], requests: [REQUEST], runs: { 'run-1': ASKING } }, REVIEWER);
     expect(screen.getByTestId('ask-card')).toHaveTextContent('Cần bạn trả lời');
+    // Spec 062 (D10): phòng — khung soạn không tự thành câu trả lời; bấm "Trả lời" ở câu hỏi mới trả lời.
+    expect(screen.queryByRole('combobox', { name: 'Trả lời câu hỏi của agent' })).toBeNull();
+    fireEvent.click(within(screen.getByTestId('ask-card')).getByRole('button', { name: 'Trả lời' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Trả lời câu hỏi của agent' }), { target: { value: 'Đã kiểm' } });
     fireEvent.click(screen.getByRole('button', { name: 'Trả lời agent' }));
     expect(props.onReply).toHaveBeenCalledWith(ASKING, 'Đã kiểm');
