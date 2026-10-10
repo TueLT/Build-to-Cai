@@ -54,10 +54,10 @@ file và `assert` khớp mốc được giao trước khi tính.
 
 ```python
 import glob, json, pandas as pd
-def meta(name): return json.load(open(glob.glob(f"/mnt/data/*{name}.meta.json")[0], encoding="utf-8"))
+def meta(name): return json.load(open(glob.glob(f"/work/*{name}.meta.json")[0], encoding="utf-8"))
 def f(name, moc=None):
     """Đọc file theo tên trong danh sách file; `moc` (ISO +07:00) → kiểm file đúng mốc được giao."""
-    df = pd.read_csv(glob.glob(f"/mnt/data/*{name}")[0])
+    df = pd.read_csv(glob.glob(f"/work/*{name}")[0])
     m = meta(name)
     print(name, m["args"], "as_of:", m["meta"].get("as_of"), "sim_now:", m["meta"].get("sim_now"))
     if moc is not None:

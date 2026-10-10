@@ -32,7 +32,7 @@ context, không phải file trong sandbox: chép các dòng quy tắc vào code.
 
 ```python
 import glob, pandas as pd
-k = pd.read_csv(glob.glob("/mnt/data/*<file kpi_snapshot>")[0]); k["ts"] = pd.to_datetime(k.ts, utc=True)
+k = pd.read_csv(glob.glob("/work/*<file kpi_snapshot>")[0]); k["ts"] = pd.to_datetime(k.ts, utc=True)
 t = k.ts.max()                          # hoặc pd.Timestamp("<mốc ISO +07:00>")
 # Chép từ Sheet quy tắc (dòng bat = 1): (rule_id, kpi, pham_vi, loai_dieu_kien, chieu, nguong, bien_do, muc_do, nhac_lai_sau_ca)
 R = [("<rule_id>", "<kpi>", "<pham_vi>", "<loai_dieu_kien>", "<chieu>", 0.0, None, "<muc_do>", 1)]

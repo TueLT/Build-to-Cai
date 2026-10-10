@@ -46,10 +46,10 @@ từng file và `assert` khớp khung được giao trước khi tính.
 
 ```python
 import glob, json, pandas as pd
-def meta(name): return json.load(open(glob.glob(f"/mnt/data/*{name}.meta.json")[0], encoding="utf-8"))
+def meta(name): return json.load(open(glob.glob(f"/work/*{name}.meta.json")[0], encoding="utf-8"))
 def f(name, khung=None):
     """Đọc file theo tên trong danh sách file; `khung` = (time_from, time_to) đã áp → kiểm file đúng khung được giao."""
-    df = pd.read_csv(glob.glob(f"/mnt/data/*{name}")[0])
+    df = pd.read_csv(glob.glob(f"/work/*{name}")[0])
     m = meta(name)
     print(name, m["args"], "time_filter:", m["meta"].get("time_filter"), "sim_now:", m["meta"].get("sim_now"))
     if khung is not None and {"time_from", "time_to"} <= set(df.columns):

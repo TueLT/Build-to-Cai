@@ -166,8 +166,8 @@ def fleet(tmp_path_factory, fleet_test_db):
 
 
 def seed_fleet_plan_required(engine) -> int:
-    """Template GSM với A01 `planning: required`: Template thật tắt duyệt kế hoạch (Project Lead 03/10/2026) nhưng luồng kế
-    hoạch Spec 042 trên nội dung GSM vẫn cần được kiểm."""
+    """Template GSM với A01 `planning: required, min_steps: 2` (giữ cố định cho test dù Template thật đổi cấu hình kế
+    hoạch): luồng kế hoạch Spec 042 trên nội dung GSM."""
     template = load_template_dir(FLEET_TEMPLATE)
     agents = tuple(agent.model_copy(update={"planning": Planning(mode="required", min_steps=2)})
                    if agent.member_id == A01 else agent for agent in template.agents)
