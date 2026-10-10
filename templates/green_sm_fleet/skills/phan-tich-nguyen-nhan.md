@@ -13,14 +13,16 @@ required_tools: []
    một mốc t cho mọi agent. "Hôm nay/sáng nay/ca này" = ngày của `sim_now` trong dữ liệu, không phải giờ hệ thống.
    Câu hỏi khẳng định KPI xấu đi: xác minh tiền đề (một lần giao việc cho agent sở hữu KPI, giá trị tại t và mốc so
    sánh) trước khi phân tích; tiền đề sai thì báo requester kèm số liệu thay vì phân tích nguyên nhân.
-2. Giao việc song song (objective nêu phạm vi, mốc t, chỉ số cần và yêu cầu trả tử số, mẫu số, công thức, `sim_now`,
-   `data_as_of`):
+2. Giao việc song song (objective viết bằng lời thường vì requester đọc được: phạm vi, mốc t, chỉ số cần và yêu cầu trả
+   tử số, mẫu số, công thức và mốc dữ liệu; không ghi tên trường kỹ thuật):
    - gsm-tinh-trang-xe: tỷ lệ sẵn sàng tại t và tại mốc so sánh (trạng thái tại mốc, theo skill chỉ số tình trạng
      xe), phân rã xe chưa sẵn sàng theo `trang_thai` và `trang_thai_con` (tổng 100%, nhóm sửa chữa tách theo trạng thái
      con), chênh lệch theo nhóm giữa hai mốc, khóa pháp lý, xe thiếu/trễ dữ liệu.
    - gsm-ha-tang-sac: trạm của khu vực, khung khoảng 2 giờ trước t: cổng hoạt động/lỗi, chờ TB và P90, giờ nghẽn.
-   - gsm-nhu-cau-khu-vuc (khi KPI là đáp ứng nhu cầu, hoặc sẵn sàng cao mà vẫn có yêu cầu thất bại): ca của t và ca
-     trước: tỷ lệ đáp ứng (tử số, mẫu số, số giờ đã có số thực tế), tài xế đăng ký/thực tế, xe cần sau hệ số.
+   - gsm-nhu-cau-khu-vuc (khi KPI là đáp ứng nhu cầu; khi số xe sẵn sàng giảm — để biết mức giảm có làm thiếu xe so
+     với số xe cần của ca hay không; hoặc sẵn sàng cao mà vẫn có yêu cầu thất bại): ca của t và ca trước: số xe cần sau
+     hệ số, tỷ lệ đáp ứng (tử số, mẫu số, số giờ đã có số thực tế), tài xế đăng ký/thực tế.
+   Khi đã xác minh tiền đề bằng gsm-tinh-trang-xe, giao gsm-ha-tang-sac và gsm-nhu-cau-khu-vuc trong cùng một lượt.
    Không gửi cho agent này dữ liệu hay kết luận của agent khác.
 3. Đối chiếu kết quả con:
    - Nguyên nhân chính là nhóm chiếm tỷ trọng lớn nhất trong phân rã (tổng 100%). Tỷ trọng không cộng thành 100% hoặc

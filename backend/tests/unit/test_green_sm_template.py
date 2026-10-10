@@ -391,16 +391,16 @@ def test_prompts_and_skills_do_not_script_scenarios(loaded):
         assert not re.search(r"(?<!so_xe_)cho_phu_tung", text) and "thiếu tài xế" not in text
 
 
-def test_a01_runs_without_plan_approval(loaded):
-    """Project Lead 03/10/2026: A01 tắt duyệt kế hoạch (`off`) tới khi có chế độ theo người dùng (Spec 054); agent
-    chuyên môn và A05 không có chế độ kế hoạch."""
+def test_a01_plans_multi_step_requests(loaded):
+    """A01 lập kế hoạch trước yêu cầu từ 2 việc trở lên (Spec 042 `required`); duyệt hay tự áp dụng theo chế độ duyệt của
+    người dùng (Spec 054). Agent chuyên môn và A05 không có chế độ kế hoạch."""
     from template.runtime import agent_config
 
     agents = {agent.member_id: agent for agent in loaded[0].agents}
-    assert agents[A01].planning.mode == "off"
+    assert agents[A01].planning.mode == "required" and agents[A01].planning.min_steps == 2
     assert all(agents[agent_id].planning is None for agent_id in (A02, A03, A04, A05))
-    assert agent_config(agents[A01], revision=1).planning is None  # `off` = không có chế độ kế hoạch lúc chạy
-    assert "không chờ duyệt kế hoạch" in agents[A01].instructions
+    assert agent_config(agents[A01], revision=1).planning.mode == "required"
+    assert "lập kế hoạch trước" in agents[A01].instructions
 
 
 def test_prompts_follow_agent_behavior_review(loaded):
