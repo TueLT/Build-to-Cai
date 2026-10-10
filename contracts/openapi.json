@@ -124,6 +124,118 @@
         "title": "Action",
         "type": "string"
       },
+      "AdminAgentStatView": {
+        "additionalProperties": false,
+        "description": "Số liệu 24 giờ gần nhất của một agent (theo lúc tạo run). Chỉ đếm và thời lượng, không có nội dung.",
+        "properties": {
+          "agent_id": {
+            "minLength": 1,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "failed": {
+            "minimum": 0.0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "hourly": {
+            "description": "24 phần tử, từ 24 giờ trước tới giờ hiện tại: số run tạo mỗi giờ",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Hourly",
+            "type": "array"
+          },
+          "p50_duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Trung vị thời lượng của run đã thành công",
+            "title": "P50 Duration Ms"
+          },
+          "runs": {
+            "description": "Số run tạo trong 24 giờ",
+            "minimum": 0.0,
+            "title": "Runs",
+            "type": "integer"
+          },
+          "succeeded": {
+            "minimum": 0.0,
+            "title": "Succeeded",
+            "type": "integer"
+          },
+          "waiting_approvals": {
+            "description": "Phê duyệt đang chờ của run thuộc agent này, tính theo hiện tại",
+            "minimum": 0.0,
+            "title": "Waiting Approvals",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_id",
+          "runs",
+          "succeeded",
+          "failed",
+          "waiting_approvals",
+          "hourly"
+        ],
+        "title": "AdminAgentStatView",
+        "type": "object"
+      },
+      "AdminAgentStatsView": {
+        "additionalProperties": false,
+        "description": "Số liệu theo agent của org. Chỉ có agent có hoạt động trong cửa sổ hoặc có phê duyệt đang chờ.",
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/AdminAgentStatView"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "hourly": {
+            "description": "24 phần tử, từ 24 giờ trước tới giờ hiện tại: số run tạo mỗi giờ của cả org",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Hourly",
+            "type": "array"
+          },
+          "hourly_failed": {
+            "description": "Như `hourly` nhưng chỉ run đã lỗi",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Hourly Failed",
+            "type": "array"
+          },
+          "window_start": {
+            "format": "date-time",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "window_start",
+          "generated_at",
+          "hourly",
+          "hourly_failed",
+          "agents"
+        ],
+        "title": "AdminAgentStatsView",
+        "type": "object"
+      },
       "AdminApprovalPage": {
         "additionalProperties": false,
         "properties": {
@@ -760,6 +872,129 @@
         "title": "AdminDecisionView",
         "type": "object"
       },
+      "AdminFeedbackMetricsView": {
+        "additionalProperties": false,
+        "description": "Điểm phản hồi của trace theo thời gian, đọc từ LangSmith. Hệ thống cAI chưa tự tạo điểm; chỉ hiện điểm đã có ở đó.",
+        "properties": {
+          "bucket_hours": {
+            "minimum": 1.0,
+            "title": "Bucket Hours",
+            "type": "integer"
+          },
+          "buckets": {
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "title": "Buckets",
+            "type": "array"
+          },
+          "error_type": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Type"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "range": {
+            "enum": [
+              "24h",
+              "7d",
+              "14d"
+            ],
+            "title": "Range",
+            "type": "string"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/AdminFeedbackSeries"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "tracing_off",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "window_start": {
+            "format": "date-time",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "window_start",
+          "generated_at",
+          "range",
+          "bucket_hours",
+          "buckets",
+          "series"
+        ],
+        "title": "AdminFeedbackMetricsView",
+        "type": "object"
+      },
+      "AdminFeedbackSeries": {
+        "additionalProperties": false,
+        "properties": {
+          "avg": {
+            "description": "Điểm trung bình trong khoảng; null khi chưa có điểm",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Avg",
+            "type": "array"
+          },
+          "count": {
+            "description": "Số lượt chấm trong khoảng",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Count",
+            "type": "array"
+          },
+          "key": {
+            "description": "Tên khóa phản hồi (feedback key) trên LangSmith",
+            "maxLength": 256,
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "count",
+          "avg"
+        ],
+        "title": "AdminFeedbackSeries",
+        "type": "object"
+      },
       "AdminFieldChange": {
         "additionalProperties": false,
         "description": "Đường dẫn trường (list theo ID phần tử nếu có) và loại thay đổi; không kèm giá trị.",
@@ -815,6 +1050,279 @@
           "fields"
         ],
         "title": "AdminFileChange",
+        "type": "object"
+      },
+      "AdminLlmMetricsView": {
+        "additionalProperties": false,
+        "description": "Lời gọi model, token và chi phí theo thời gian, đọc từ LangSmith (Spec 062). Chỉ số đo, không nội dung.",
+        "properties": {
+          "bucket_hours": {
+            "minimum": 1.0,
+            "title": "Bucket Hours",
+            "type": "integer"
+          },
+          "buckets": {
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "title": "Buckets",
+            "type": "array"
+          },
+          "error_type": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Type"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "group_by": {
+            "enum": [
+              "none",
+              "model"
+            ],
+            "title": "Group By",
+            "type": "string"
+          },
+          "range": {
+            "enum": [
+              "24h",
+              "7d",
+              "14d"
+            ],
+            "title": "Range",
+            "type": "string"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/AdminLlmSeries"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "tracing_off",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "window_start": {
+            "format": "date-time",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "window_start",
+          "generated_at",
+          "range",
+          "group_by",
+          "bucket_hours",
+          "buckets",
+          "series"
+        ],
+        "title": "AdminLlmMetricsView",
+        "type": "object"
+      },
+      "AdminLlmSeries": {
+        "additionalProperties": false,
+        "description": "Một chuỗi lời gọi model theo thời gian (cả org, hoặc một model khi nhóm theo model).",
+        "properties": {
+          "calls": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "completion_tokens": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Completion Tokens",
+            "type": "array"
+          },
+          "cost_usd": {
+            "description": "Chi phí do LangSmith tính theo bảng giá model",
+            "items": {
+              "type": "number"
+            },
+            "title": "Cost Usd",
+            "type": "array"
+          },
+          "errors": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "key": {
+            "description": "`all` khi không nhóm; tên model khi nhóm theo model",
+            "maxLength": 256,
+            "title": "Key",
+            "type": "string"
+          },
+          "p50_ms": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "P50 Ms",
+            "type": "array"
+          },
+          "p99_ms": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "P99 Ms",
+            "type": "array"
+          },
+          "prompt_tokens": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Prompt Tokens",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "calls",
+          "errors",
+          "prompt_tokens",
+          "completion_tokens",
+          "cost_usd",
+          "p50_ms",
+          "p99_ms"
+        ],
+        "title": "AdminLlmSeries",
+        "type": "object"
+      },
+      "AdminMetricSeries": {
+        "additionalProperties": false,
+        "description": "Một chuỗi theo thời gian (cả org, hoặc một agent khi nhóm theo agent). Mọi danh sách có đúng một phần tử mỗi khoảng.",
+        "properties": {
+          "error": {
+            "description": "Trong đó đã lỗi",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Error",
+            "type": "array"
+          },
+          "key": {
+            "description": "`all` khi không nhóm; mã agent khi nhóm theo agent",
+            "maxLength": 256,
+            "title": "Key",
+            "type": "string"
+          },
+          "p50_ms": {
+            "description": "Thời lượng trung vị của trace đã kết thúc; null khi không có",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "P50 Ms",
+            "type": "array"
+          },
+          "p99_ms": {
+            "description": "Phân vị 99 của thời lượng; null khi không có",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "P99 Ms",
+            "type": "array"
+          },
+          "runs": {
+            "description": "Số trace (run gốc) tạo trong khoảng",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "success": {
+            "description": "Trong đó đã thành công",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Success",
+            "type": "array"
+          },
+          "tool_calls": {
+            "description": "Số lời gọi tool (audit) trong khoảng",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Tool Calls",
+            "type": "array"
+          },
+          "tool_errors": {
+            "description": "Trong đó không thành công",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Tool Errors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "runs",
+          "success",
+          "error",
+          "p50_ms",
+          "p99_ms",
+          "tool_calls",
+          "tool_errors"
+        ],
+        "title": "AdminMetricSeries",
         "type": "object"
       },
       "AdminOverviewView": {
@@ -1068,6 +1576,72 @@
         "title": "AdminRequestView",
         "type": "object"
       },
+      "AdminRunMetricsView": {
+        "additionalProperties": false,
+        "description": "Số liệu theo thời gian cho tab Trace (kiểu Monitoring của LangSmith). Chỉ số đếm và thời lượng, không nội dung.",
+        "properties": {
+          "bucket_hours": {
+            "description": "Độ dài mỗi khoảng, tính bằng giờ",
+            "minimum": 1.0,
+            "title": "Bucket Hours",
+            "type": "integer"
+          },
+          "buckets": {
+            "description": "Thời điểm bắt đầu của từng khoảng",
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "title": "Buckets",
+            "type": "array"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "group_by": {
+            "enum": [
+              "none",
+              "agent"
+            ],
+            "title": "Group By",
+            "type": "string"
+          },
+          "range": {
+            "enum": [
+              "24h",
+              "7d",
+              "14d"
+            ],
+            "title": "Range",
+            "type": "string"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/AdminMetricSeries"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "window_start": {
+            "format": "date-time",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "window_start",
+          "generated_at",
+          "range",
+          "group_by",
+          "bucket_hours",
+          "buckets",
+          "series"
+        ],
+        "title": "AdminRunMetricsView",
+        "type": "object"
+      },
       "AdminRunPage": {
         "additionalProperties": false,
         "properties": {
@@ -1095,6 +1669,76 @@
           "items"
         ],
         "title": "AdminRunPage",
+        "type": "object"
+      },
+      "AdminRunTraceView": {
+        "additionalProperties": false,
+        "description": "Cây bước của run (Spec 062). `state`: `ok` có cây; `tracing_off` tracing đang tắt; `not_found` chưa có trace\ncho run này; `unavailable` không đọc được LangSmith (lỗi tạm thời, thử lại được).",
+        "properties": {
+          "error_type": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Chỉ khi `state` = `unavailable`: tên loại lỗi (không có nội dung lỗi) để chẩn đoán",
+            "title": "Error Type"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/AdminTraceSpanView"
+            },
+            "title": "Spans",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "tracing_off",
+              "not_found",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "total_ms": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Total Ms",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Total Tokens",
+            "type": "integer"
+          },
+          "trace_id": {
+            "minLength": 1,
+            "title": "Trace Id",
+            "type": "string"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "run_id",
+          "trace_id",
+          "state"
+        ],
+        "title": "AdminRunTraceView",
         "type": "object"
       },
       "AdminRunView": {
@@ -1449,6 +2093,313 @@
           "decision"
         ],
         "title": "AdminToolCallView",
+        "type": "object"
+      },
+      "AdminTraceListView": {
+        "additionalProperties": false,
+        "description": "Danh sách mọi trace gốc của project LangSmith trong khoảng thời gian (Spec 062).",
+        "properties": {
+          "error_type": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Type"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "matched": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Matched",
+            "type": "integer"
+          },
+          "range": {
+            "enum": [
+              "24h",
+              "7d",
+              "14d"
+            ],
+            "title": "Range",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "tracing_off",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "total": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "traces": {
+            "items": {
+              "$ref": "#/components/schemas/AdminTraceRowView"
+            },
+            "title": "Traces",
+            "type": "array"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "window_start": {
+            "format": "date-time",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "window_start",
+          "generated_at",
+          "range",
+          "traces"
+        ],
+        "title": "AdminTraceListView",
+        "type": "object"
+      },
+      "AdminTraceRowView": {
+        "additionalProperties": false,
+        "description": "Một trace gốc đọc từ LangSmith. Nếu khớp một run cAI của org thì kèm run_id, agent, người yêu cầu (mở được chi tiết);\nkhông khớp thì các trường đó rỗng. Chỉ số đo.",
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "initiator_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initiator Id"
+          },
+          "name": {
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "run_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "error",
+              "running"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "total_cost_usd": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cost Usd"
+          },
+          "total_tokens": {
+            "minimum": 0.0,
+            "title": "Total Tokens",
+            "type": "integer"
+          },
+          "trace_id": {
+            "maxLength": 64,
+            "title": "Trace Id",
+            "type": "string"
+          },
+          "trace_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Url"
+          }
+        },
+        "required": [
+          "trace_id",
+          "name",
+          "state",
+          "started_at",
+          "total_tokens"
+        ],
+        "title": "AdminTraceRowView",
+        "type": "object"
+      },
+      "AdminTraceSpanView": {
+        "additionalProperties": false,
+        "description": "Một bước của run: chỉ cấu trúc (tên, loại, trạng thái, thời lượng, token, mã lỗi), không có input/output.",
+        "properties": {
+          "depth": {
+            "minimum": 0.0,
+            "title": "Depth",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "minimum": 0.0,
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "kind": {
+            "enum": [
+              "agent",
+              "model",
+              "tool",
+              "assignment",
+              "wait",
+              "step"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "title": "Name",
+            "type": "string"
+          },
+          "offset_ms": {
+            "description": "Lúc bắt đầu, tính từ đầu cây đang xem",
+            "minimum": 0.0,
+            "title": "Offset Ms",
+            "type": "integer"
+          },
+          "parent_span_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Span Id"
+          },
+          "span_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Span Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "error",
+              "running",
+              "wait"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Chỉ có ở bước model",
+            "title": "Tokens"
+          }
+        },
+        "required": [
+          "span_id",
+          "depth",
+          "name",
+          "kind",
+          "status",
+          "offset_ms",
+          "duration_ms"
+        ],
+        "title": "AdminTraceSpanView",
         "type": "object"
       },
       "AgentActivityItem": {
@@ -13246,6 +14197,106 @@
         ]
       }
     },
+    "/api/v1/admin/agent-stats": {
+      "get": {
+        "description": "Số liệu 24 giờ của từng agent: số run, thành công/lỗi, thời lượng trung vị, phê duyệt đang chờ, số run theo giờ.",
+        "operationId": "get_admin_agent_stats",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAgentStatsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Admin Agent Stats",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/approvals": {
       "get": {
         "description": "Proposal theo revision: kind, trạng thái, người duyệt, thời điểm quyết định, hạn; không có payload.",
@@ -13785,6 +14836,250 @@
           }
         },
         "summary": "Get Admin Connectors",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/feedback-metrics": {
+      "get": {
+        "description": "Điểm phản hồi của trace theo thời gian, đọc từ LangSmith.",
+        "operationId": "get_admin_feedback_metrics",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "7d",
+              "enum": [
+                "24h",
+                "7d",
+                "14d"
+              ],
+              "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminFeedbackMetricsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Admin Feedback Metrics",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/llm-metrics": {
+      "get": {
+        "description": "Lời gọi model, token và chi phí theo thời gian, đọc từ LangSmith (tracing tắt hoặc lỗi thì `state` tương ứng).",
+        "operationId": "get_admin_llm_metrics",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "7d",
+              "enum": [
+                "24h",
+                "7d",
+                "14d"
+              ],
+              "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "default": "none",
+              "enum": [
+                "none",
+                "model"
+              ],
+              "title": "Group By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLlmMetricsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Admin Llm Metrics",
         "tags": [
           "admin"
         ]
@@ -14965,6 +16260,135 @@
         ]
       }
     },
+    "/api/v1/admin/run-metrics": {
+      "get": {
+        "description": "Trace theo thời gian cho tab Trace (kiểu Monitoring của LangSmith): thành công/lỗi, p50/p99, lời gọi tool.",
+        "operationId": "get_admin_run_metrics",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "7d",
+              "enum": [
+                "24h",
+                "7d",
+                "14d"
+              ],
+              "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "default": "none",
+              "enum": [
+                "none",
+                "agent"
+              ],
+              "title": "Group By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRunMetricsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Admin Run Metrics",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/runs": {
       "get": {
         "description": "Run của org, mới nhất trước theo sequence; kèm `trace_id` và link trace nếu có cấu hình.",
@@ -15040,6 +16464,18 @@
               ],
               "description": "Tới thời điểm (không bao gồm), theo lúc tạo",
               "title": "Until"
+            }
+          },
+          {
+            "description": "Chỉ run gốc của mỗi yêu cầu (bỏ run con do giao việc)",
+            "in": "query",
+            "name": "root_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Chỉ run gốc của mỗi yêu cầu (bỏ run con do giao việc)",
+              "title": "Root Only",
+              "type": "boolean"
             }
           },
           {
@@ -15166,6 +16602,117 @@
           }
         },
         "summary": "List Admin Runs",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/runs/{run_id}/trace": {
+      "get": {
+        "description": "Cây bước của run đọc từ LangSmith (Spec 062): chỉ cấu trúc (tên, loại, trạng thái, thời lượng, token, mã lỗi),\nkhông input/output. Tracing tắt hoặc chưa có trace → `state` tương ứng; LangSmith lỗi → `unavailable`.",
+        "operationId": "get_admin_run_trace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRunTraceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Admin Run Trace",
         "tags": [
           "admin"
         ]
@@ -15787,6 +17334,121 @@
           }
         },
         "summary": "Get Admin Template Diff",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/traces": {
+      "get": {
+        "description": "Danh sách trace gốc đọc từ LangSmith, chỉ trace của run thuộc org người xem (tracing tắt hoặc lỗi thì `state` tương ứng).",
+        "operationId": "get_admin_traces",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "7d",
+              "enum": [
+                "24h",
+                "7d",
+                "14d"
+              ],
+              "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTraceListView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Admin Traces",
         "tags": [
           "admin"
         ]

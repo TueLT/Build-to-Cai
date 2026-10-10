@@ -12,6 +12,13 @@ export interface paths {
      */
     get: operations["health_api_health_get"];
   };
+  "/api/v1/admin/agent-stats": {
+    /**
+     * Get Admin Agent Stats
+     * @description Số liệu 24 giờ của từng agent: số run, thành công/lỗi, thời lượng trung vị, phê duyệt đang chờ, số run theo giờ.
+     */
+    get: operations["get_admin_agent_stats"];
+  };
   "/api/v1/admin/approvals": {
     /**
      * List Admin Approvals
@@ -32,6 +39,20 @@ export interface paths {
      * @description MCP server (allowlist, truy cập được không), tool (tier, digest đã pin, drift, agent bind), lời gọi gần đây.
      */
     get: operations["get_admin_connectors"];
+  };
+  "/api/v1/admin/feedback-metrics": {
+    /**
+     * Get Admin Feedback Metrics
+     * @description Điểm phản hồi của trace theo thời gian, đọc từ LangSmith.
+     */
+    get: operations["get_admin_feedback_metrics"];
+  };
+  "/api/v1/admin/llm-metrics": {
+    /**
+     * Get Admin Llm Metrics
+     * @description Lời gọi model, token và chi phí theo thời gian, đọc từ LangSmith (tracing tắt hoặc lỗi thì `state` tương ứng).
+     */
+    get: operations["get_admin_llm_metrics"];
   };
   "/api/v1/admin/members": {
     /**
@@ -92,12 +113,27 @@ export interface paths {
      */
     delete: operations["delete_role"];
   };
+  "/api/v1/admin/run-metrics": {
+    /**
+     * Get Admin Run Metrics
+     * @description Trace theo thời gian cho tab Trace (kiểu Monitoring của LangSmith): thành công/lỗi, p50/p99, lời gọi tool.
+     */
+    get: operations["get_admin_run_metrics"];
+  };
   "/api/v1/admin/runs": {
     /**
      * List Admin Runs
      * @description Run của org, mới nhất trước theo sequence; kèm `trace_id` và link trace nếu có cấu hình.
      */
     get: operations["list_admin_runs"];
+  };
+  "/api/v1/admin/runs/{run_id}/trace": {
+    /**
+     * Get Admin Run Trace
+     * @description Cây bước của run đọc từ LangSmith (Spec 062): chỉ cấu trúc (tên, loại, trạng thái, thời lượng, token, mã lỗi),
+     * không input/output. Tracing tắt hoặc chưa có trace → `state` tương ứng; LangSmith lỗi → `unavailable`.
+     */
+    get: operations["get_admin_run_trace"];
   };
   "/api/v1/admin/template-config": {
     /**
@@ -132,6 +168,13 @@ export interface paths {
      * @description Diff hai version theo file/trường: chỉ đường dẫn và loại thay đổi, không kèm giá trị.
      */
     get: operations["get_admin_template_diff"];
+  };
+  "/api/v1/admin/traces": {
+    /**
+     * Get Admin Traces
+     * @description Danh sách trace gốc đọc từ LangSmith, chỉ trace của run thuộc org người xem (tracing tắt hoặc lỗi thì `state` tương ứng).
+     */
+    get: operations["get_admin_traces"];
   };
   "/api/v1/agent-activity": {
     /**
@@ -847,6 +890,66 @@ export interface components {
      * @enum {string}
      */
     Action: "conversation.read" | "conversation.create" | "conversation.write" | "agent.execute" | "agent.read" | "agent.configure" | "agent.create" | "routine.read" | "routine.configure" | "routine.trigger" | "request.read" | "request.cancel" | "request.reply" | "task.read" | "task.create" | "source.read" | "knowledge.retrieve" | "report.publish" | "approval.read" | "approval.decide" | "effect.read" | "notification.read" | "notification.create" | "notification.mark_read" | "tool.execute" | "admin.view" | "connector.manage" | "identity.read" | "identity.link" | "preference.read" | "preference.write" | "memory.read" | "memory.write" | "role.manage" | "template.propose";
+    /**
+     * AdminAgentStatView
+     * @description Số liệu 24 giờ gần nhất của một agent (theo lúc tạo run). Chỉ đếm và thời lượng, không có nội dung.
+     */
+    AdminAgentStatView: {
+      /** Agent Id */
+      agent_id: string;
+      /** Failed */
+      failed: number;
+      /**
+       * Hourly
+       * @description 24 phần tử, từ 24 giờ trước tới giờ hiện tại: số run tạo mỗi giờ
+       */
+      hourly: number[];
+      /**
+       * P50 Duration Ms
+       * @description Trung vị thời lượng của run đã thành công
+       */
+      p50_duration_ms?: number | null;
+      /**
+       * Runs
+       * @description Số run tạo trong 24 giờ
+       */
+      runs: number;
+      /** Succeeded */
+      succeeded: number;
+      /**
+       * Waiting Approvals
+       * @description Phê duyệt đang chờ của run thuộc agent này, tính theo hiện tại
+       */
+      waiting_approvals: number;
+    };
+    /**
+     * AdminAgentStatsView
+     * @description Số liệu theo agent của org. Chỉ có agent có hoạt động trong cửa sổ hoặc có phê duyệt đang chờ.
+     */
+    AdminAgentStatsView: {
+      /** Agents */
+      agents: components["schemas"]["AdminAgentStatView"][];
+      /**
+       * Generated At
+       * Format: date-time
+       */
+      generated_at: string;
+      /**
+       * Hourly
+       * @description 24 phần tử, từ 24 giờ trước tới giờ hiện tại: số run tạo mỗi giờ của cả org
+       */
+      hourly: number[];
+      /**
+       * Hourly Failed
+       * @description Như `hourly` nhưng chỉ run đã lỗi
+       */
+      hourly_failed: number[];
+      /**
+       * Window Start
+       * Format: date-time
+       */
+      window_start: string;
+    };
     /** AdminApprovalPage */
     AdminApprovalPage: {
       /** Items */
@@ -1056,6 +1159,63 @@ export interface components {
       decision_id: string;
     };
     /**
+     * AdminFeedbackMetricsView
+     * @description Điểm phản hồi của trace theo thời gian, đọc từ LangSmith. Hệ thống cAI chưa tự tạo điểm; chỉ hiện điểm đã có ở đó.
+     */
+    AdminFeedbackMetricsView: {
+      /** Bucket Hours */
+      bucket_hours: number;
+      /** Buckets */
+      buckets: string[];
+      /** Error Type */
+      error_type?: string | null;
+      /**
+       * Generated At
+       * Format: date-time
+       */
+      generated_at: string;
+      /**
+       * Range
+       * @enum {string}
+       */
+      range: "24h" | "7d" | "14d";
+      /** Series */
+      series: components["schemas"]["AdminFeedbackSeries"][];
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "ok" | "tracing_off" | "unavailable";
+      /**
+       * Truncated
+       * @default false
+       */
+      truncated?: boolean;
+      /**
+       * Window Start
+       * Format: date-time
+       */
+      window_start: string;
+    };
+    /** AdminFeedbackSeries */
+    AdminFeedbackSeries: {
+      /**
+       * Avg
+       * @description Điểm trung bình trong khoảng; null khi chưa có điểm
+       */
+      avg: (number | null)[];
+      /**
+       * Count
+       * @description Số lượt chấm trong khoảng
+       */
+      count: number[];
+      /**
+       * Key
+       * @description Tên khóa phản hồi (feedback key) trên LangSmith
+       */
+      key: string;
+    };
+    /**
      * AdminFieldChange
      * @description Đường dẫn trường (list theo ID phần tử nếu có) và loại thay đổi; không kèm giá trị.
      */
@@ -1079,6 +1239,124 @@ export interface components {
       fields: components["schemas"]["AdminFieldChange"][];
       /** File */
       file: string;
+    };
+    /**
+     * AdminLlmMetricsView
+     * @description Lời gọi model, token và chi phí theo thời gian, đọc từ LangSmith (Spec 062). Chỉ số đo, không nội dung.
+     */
+    AdminLlmMetricsView: {
+      /** Bucket Hours */
+      bucket_hours: number;
+      /** Buckets */
+      buckets: string[];
+      /** Error Type */
+      error_type?: string | null;
+      /**
+       * Generated At
+       * Format: date-time
+       */
+      generated_at: string;
+      /**
+       * Group By
+       * @enum {string}
+       */
+      group_by: "none" | "model";
+      /**
+       * Range
+       * @enum {string}
+       */
+      range: "24h" | "7d" | "14d";
+      /** Series */
+      series: components["schemas"]["AdminLlmSeries"][];
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "ok" | "tracing_off" | "unavailable";
+      /**
+       * Truncated
+       * @default false
+       */
+      truncated?: boolean;
+      /**
+       * Window Start
+       * Format: date-time
+       */
+      window_start: string;
+    };
+    /**
+     * AdminLlmSeries
+     * @description Một chuỗi lời gọi model theo thời gian (cả org, hoặc một model khi nhóm theo model).
+     */
+    AdminLlmSeries: {
+      /** Calls */
+      calls: number[];
+      /** Completion Tokens */
+      completion_tokens: number[];
+      /**
+       * Cost Usd
+       * @description Chi phí do LangSmith tính theo bảng giá model
+       */
+      cost_usd: number[];
+      /** Errors */
+      errors: number[];
+      /**
+       * Key
+       * @description `all` khi không nhóm; tên model khi nhóm theo model
+       */
+      key: string;
+      /** P50 Ms */
+      p50_ms: (number | null)[];
+      /** P99 Ms */
+      p99_ms: (number | null)[];
+      /** Prompt Tokens */
+      prompt_tokens: number[];
+    };
+    /**
+     * AdminMetricSeries
+     * @description Một chuỗi theo thời gian (cả org, hoặc một agent khi nhóm theo agent). Mọi danh sách có đúng một phần tử mỗi khoảng.
+     */
+    AdminMetricSeries: {
+      /**
+       * Error
+       * @description Trong đó đã lỗi
+       */
+      error: number[];
+      /**
+       * Key
+       * @description `all` khi không nhóm; mã agent khi nhóm theo agent
+       */
+      key: string;
+      /**
+       * P50 Ms
+       * @description Thời lượng trung vị của trace đã kết thúc; null khi không có
+       */
+      p50_ms: (number | null)[];
+      /**
+       * P99 Ms
+       * @description Phân vị 99 của thời lượng; null khi không có
+       */
+      p99_ms: (number | null)[];
+      /**
+       * Runs
+       * @description Số trace (run gốc) tạo trong khoảng
+       */
+      runs: number[];
+      /**
+       * Success
+       * @description Trong đó đã thành công
+       */
+      success: number[];
+      /**
+       * Tool Calls
+       * @description Số lời gọi tool (audit) trong khoảng
+       */
+      tool_calls: number[];
+      /**
+       * Tool Errors
+       * @description Trong đó không thành công
+       */
+      tool_errors: number[];
     };
     /**
      * AdminOverviewView
@@ -1188,12 +1466,88 @@ export interface components {
        */
       updated_at: string;
     };
+    /**
+     * AdminRunMetricsView
+     * @description Số liệu theo thời gian cho tab Trace (kiểu Monitoring của LangSmith). Chỉ số đếm và thời lượng, không nội dung.
+     */
+    AdminRunMetricsView: {
+      /**
+       * Bucket Hours
+       * @description Độ dài mỗi khoảng, tính bằng giờ
+       */
+      bucket_hours: number;
+      /**
+       * Buckets
+       * @description Thời điểm bắt đầu của từng khoảng
+       */
+      buckets: string[];
+      /**
+       * Generated At
+       * Format: date-time
+       */
+      generated_at: string;
+      /**
+       * Group By
+       * @enum {string}
+       */
+      group_by: "none" | "agent";
+      /**
+       * Range
+       * @enum {string}
+       */
+      range: "24h" | "7d" | "14d";
+      /** Series */
+      series: components["schemas"]["AdminMetricSeries"][];
+      /**
+       * Window Start
+       * Format: date-time
+       */
+      window_start: string;
+    };
     /** AdminRunPage */
     AdminRunPage: {
       /** Items */
       items: components["schemas"]["AdminRunView"][];
       /** Next Cursor */
       next_cursor?: string | null;
+    };
+    /**
+     * AdminRunTraceView
+     * @description Cây bước của run (Spec 062). `state`: `ok` có cây; `tracing_off` tracing đang tắt; `not_found` chưa có trace
+     * cho run này; `unavailable` không đọc được LangSmith (lỗi tạm thời, thử lại được).
+     */
+    AdminRunTraceView: {
+      /**
+       * Error Type
+       * @description Chỉ khi `state` = `unavailable`: tên loại lỗi (không có nội dung lỗi) để chẩn đoán
+       */
+      error_type?: string | null;
+      /** Run Id */
+      run_id: string;
+      /** Spans */
+      spans?: components["schemas"]["AdminTraceSpanView"][];
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "ok" | "tracing_off" | "not_found" | "unavailable";
+      /**
+       * Total Ms
+       * @default 0
+       */
+      total_ms?: number;
+      /**
+       * Total Tokens
+       * @default 0
+       */
+      total_tokens?: number;
+      /** Trace Id */
+      trace_id: string;
+      /**
+       * Truncated
+       * @default false
+       */
+      truncated?: boolean;
     };
     /** AdminRunView */
     AdminRunView: {
@@ -1303,6 +1657,125 @@ export interface components {
       target_origin?: string | null;
       /** Tool Id */
       tool_id: string;
+    };
+    /**
+     * AdminTraceListView
+     * @description Danh sách mọi trace gốc của project LangSmith trong khoảng thời gian (Spec 062).
+     */
+    AdminTraceListView: {
+      /** Error Type */
+      error_type?: string | null;
+      /**
+       * Generated At
+       * Format: date-time
+       */
+      generated_at: string;
+      /**
+       * Matched
+       * @default 0
+       */
+      matched?: number;
+      /**
+       * Range
+       * @enum {string}
+       */
+      range: "24h" | "7d" | "14d";
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "ok" | "tracing_off" | "unavailable";
+      /**
+       * Total
+       * @default 0
+       */
+      total?: number;
+      /** Traces */
+      traces: components["schemas"]["AdminTraceRowView"][];
+      /**
+       * Truncated
+       * @default false
+       */
+      truncated?: boolean;
+      /**
+       * Window Start
+       * Format: date-time
+       */
+      window_start: string;
+    };
+    /**
+     * AdminTraceRowView
+     * @description Một trace gốc đọc từ LangSmith. Nếu khớp một run cAI của org thì kèm run_id, agent, người yêu cầu (mở được chi tiết);
+     * không khớp thì các trường đó rỗng. Chỉ số đo.
+     */
+    AdminTraceRowView: {
+      /** Agent Id */
+      agent_id?: string | null;
+      /** Duration Ms */
+      duration_ms?: number | null;
+      /** Initiator Id */
+      initiator_id?: string | null;
+      /** Name */
+      name: string;
+      /** Run Id */
+      run_id?: string | null;
+      run_status?: components["schemas"]["RunStatus"] | null;
+      /**
+       * Started At
+       * Format: date-time
+       */
+      started_at: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "ok" | "error" | "running";
+      /** Total Cost Usd */
+      total_cost_usd?: number | null;
+      /** Total Tokens */
+      total_tokens: number;
+      /** Trace Id */
+      trace_id: string;
+      /** Trace Url */
+      trace_url?: string | null;
+    };
+    /**
+     * AdminTraceSpanView
+     * @description Một bước của run: chỉ cấu trúc (tên, loại, trạng thái, thời lượng, token, mã lỗi), không có input/output.
+     */
+    AdminTraceSpanView: {
+      /** Depth */
+      depth: number;
+      /** Duration Ms */
+      duration_ms: number;
+      /** Error Code */
+      error_code?: string | null;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "agent" | "model" | "tool" | "assignment" | "wait" | "step";
+      /** Name */
+      name: string;
+      /**
+       * Offset Ms
+       * @description Lúc bắt đầu, tính từ đầu cây đang xem
+       */
+      offset_ms: number;
+      /** Parent Span Id */
+      parent_span_id?: string | null;
+      /** Span Id */
+      span_id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "ok" | "error" | "running" | "wait";
+      /**
+       * Tokens
+       * @description Chỉ có ở bước model
+       */
+      tokens?: number | null;
     };
     /**
      * AgentActivityItem
@@ -5657,6 +6130,61 @@ export interface operations {
     };
   };
   /**
+   * Get Admin Agent Stats
+   * @description Số liệu 24 giờ của từng agent: số run, thành công/lỗi, thời lượng trung vị, phê duyệt đang chờ, số run theo giờ.
+   */
+  get_admin_agent_stats: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminAgentStatsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * List Admin Approvals
    * @description Proposal theo revision: kind, trạng thái, người duyệt, thời điểm quyết định, hạn; không có payload.
    */
@@ -5802,6 +6330,123 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["AdminConnectorsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Admin Feedback Metrics
+   * @description Điểm phản hồi của trace theo thời gian, đọc từ LangSmith.
+   */
+  get_admin_feedback_metrics: {
+    parameters: {
+      query?: {
+        range?: "24h" | "7d" | "14d";
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminFeedbackMetricsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Admin Llm Metrics
+   * @description Lời gọi model, token và chi phí theo thời gian, đọc từ LangSmith (tracing tắt hoặc lỗi thì `state` tương ứng).
+   */
+  get_admin_llm_metrics: {
+    parameters: {
+      query?: {
+        range?: "24h" | "7d" | "14d";
+        group_by?: "none" | "model";
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminLlmMetricsView"];
         };
       };
       /** @description Unauthorized */
@@ -6394,6 +7039,65 @@ export interface operations {
     };
   };
   /**
+   * Get Admin Run Metrics
+   * @description Trace theo thời gian cho tab Trace (kiểu Monitoring của LangSmith): thành công/lỗi, p50/p99, lời gọi tool.
+   */
+  get_admin_run_metrics: {
+    parameters: {
+      query?: {
+        range?: "24h" | "7d" | "14d";
+        group_by?: "none" | "agent";
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminRunMetricsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * List Admin Runs
    * @description Run của org, mới nhất trước theo sequence; kèm `trace_id` và link trace nếu có cấu hình.
    */
@@ -6406,6 +7110,8 @@ export interface operations {
         since?: string | null;
         /** @description Tới thời điểm (không bao gồm), theo lúc tạo */
         until?: string | null;
+        /** @description Chỉ run gốc của mỗi yêu cầu (bỏ run con do giao việc) */
+        root_only?: boolean;
         cursor?: string | null;
         limit?: number | null;
       };
@@ -6418,6 +7124,65 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["AdminRunPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Admin Run Trace
+   * @description Cây bước của run đọc từ LangSmith (Spec 062): chỉ cấu trúc (tên, loại, trạng thái, thời lượng, token, mã lỗi),
+   * không input/output. Tracing tắt hoặc chưa có trace → `state` tương ứng; LangSmith lỗi → `unavailable`.
+   */
+  get_admin_run_trace: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        run_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminRunTraceView"];
         };
       };
       /** @description Unauthorized */
@@ -6718,6 +7483,64 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["AdminTemplateDiffView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Admin Traces
+   * @description Danh sách trace gốc đọc từ LangSmith, chỉ trace của run thuộc org người xem (tracing tắt hoặc lỗi thì `state` tương ứng).
+   */
+  get_admin_traces: {
+    parameters: {
+      query?: {
+        range?: "24h" | "7d" | "14d";
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminTraceListView"];
         };
       };
       /** @description Unauthorized */

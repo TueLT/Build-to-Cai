@@ -26,7 +26,12 @@ const MESSAGE = {
   created_at: '2026-09-25T00:00:00Z', sequence: 1, source_refs: [], request_id: null, run_id: null,
 };
 
-function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown> } = {}) {
+const ROOM = {
+  room_id: 'phong-mau', name: 'Phong mau', lead_agent_id: ROOT, agent_ids: [ROOT], role_ids: [], conversation_id: 'conv-a',
+  members: [{ principal_id: MANAGER, display_name: 'Nguoi mau', position: 'Quan ly', color_index: 0 }],
+};
+
+function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown>; rooms?: unknown[]; admin?: boolean } = {}) {
   return stubFetch((url, init) => {
     const path = url.replace(/^.*\/api\/v1/, '').split('?')[0];
     // Spec 057: không có cookie phiên → 401 (luồng người mẫu như cũ).
@@ -47,7 +52,13 @@ function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown
     if (path === '/agents') return jsonResponse({ items: AGENTS, next_cursor: null });
     if (path === '/members') return jsonResponse({ items: MEMBERS, next_cursor: null });
     if (path === '/tasks' || path === '/notifications') return jsonResponse({ items: [], next_cursor: null });
-    if (path === '/rooms') return jsonResponse({ items: [], next_cursor: null });  // Spec 055: không có phòng
+    if (path === '/rooms') return jsonResponse({ items: options.rooms ?? [], next_cursor: null });  // Spec 055: mặc định không có phòng
+    if (path === '/admin/overview') {
+      return options.admin ? jsonResponse({ org_id: 'org-sample', window_start: '2026-09-25T00:00:00Z', generated_at: '2026-09-25T00:00:00Z',
+        runs_running: 0, runs_waiting: 0, runs_failed: 0, approvals_pending: 0, approvals_expired: 0, dead_letters: 0,
+        tool_call_errors: 0, tracing_enabled: false, trace_links_enabled: false })
+        : jsonResponse({ code: 'forbidden', message: 'viewer_denied' }, 403);
+    }
     return undefined;
   });
 }
@@ -109,6 +120,22 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
     await settle();
     expect(window.location.pathname).toBe('/conversations/new');
     expect(await sendFirstMessage(stub)).toBe('policy-reader');
+  });
+});
+
+describe('App — mục Phòng ở sidebar', () => {
+  it('người dùng thường thấy phòng mình là thành viên', async () => {
+    stubApi({ rooms: [ROOM] });
+    await openConversationA();
+    expect(await screen.findByTestId('sidebar-rooms')).toHaveTextContent('Phong mau');
+  });
+
+  it('admin (có admin.view) không thấy mục Phòng dù là thành viên', async () => {
+    const stub = stubApi({ rooms: [ROOM], admin: true });
+    await openConversationA();
+    await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
+    await settle();
+    expect(screen.queryByTestId('sidebar-rooms')).toBeNull();
   });
 });
 

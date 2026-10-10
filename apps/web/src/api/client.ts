@@ -791,6 +791,16 @@ export const deleteMyAccount = (id: string, options: CallOptions) =>
 export type AdminOverviewView = Schemas['AdminOverviewView'];
 export type AdminRunView = Schemas['AdminRunView'];
 export type AdminRunPage = Schemas['AdminRunPage'];
+export type AdminRunTraceView = Schemas['AdminRunTraceView'];
+export type AdminAgentStatsView = Schemas['AdminAgentStatsView'];
+export type AdminRunMetricsView = Schemas['AdminRunMetricsView'];
+export type AdminMetricSeries = Schemas['AdminMetricSeries'];
+export type AdminLlmMetricsView = Schemas['AdminLlmMetricsView'];
+export type AdminFeedbackMetricsView = Schemas['AdminFeedbackMetricsView'];
+export type AdminTraceListView = Schemas['AdminTraceListView'];
+export type AdminTraceRowView = Schemas['AdminTraceRowView'];
+export type AdminAgentStatView = Schemas['AdminAgentStatView'];
+export type AdminTraceSpanView = Schemas['AdminTraceSpanView'];
 export type AdminRequestView = Schemas['AdminRequestView'];
 export type AdminRequestPage = Schemas['AdminRequestPage'];
 export type AdminApprovalView = Schemas['AdminApprovalView'];
@@ -813,6 +823,23 @@ function adminList<T>(path: string, options: CallOptions & { query?: AdminQuery 
 /** Tổng quan 24 giờ; FE dùng 200/403 của route này để hiện/ẩn mục "Quản trị". */
 export const getAdminOverview = (options: CallOptions) => request<AdminOverviewView>('/admin/overview', options);
 export const listAdminRuns = (options: CallOptions & { query?: AdminQuery }) => adminList<AdminRunPage>('runs', options);
+/** Các bước của một run đọc từ LangSmith qua backend (Spec 062): chỉ cấu trúc, không input/output. */
+export const getAdminRunTrace = (runId: string, options: CallOptions) =>
+  request<AdminRunTraceView>(`/admin/runs/${encodeURIComponent(runId)}/trace`, options);
+/** Số liệu 24 giờ theo agent (số run, thành công/lỗi, thời lượng trung vị, phê duyệt chờ, số run theo giờ). */
+export const getAdminAgentStats = (options: CallOptions) => request<AdminAgentStatsView>('/admin/agent-stats', options);
+/** Trace theo thời gian cho tab Trace (kiểu Monitoring): thành công/lỗi, p50/p99, lời gọi tool; chỉ số đếm và thời lượng. */
+export const getAdminRunMetrics = (params: { range: '24h' | '7d' | '14d'; groupBy: 'none' | 'agent' }, options: CallOptions) =>
+  request<AdminRunMetricsView>('/admin/run-metrics', { ...options, query: { range: params.range, group_by: params.groupBy } });
+/** Lời gọi LLM, token và chi phí theo thời gian, backend đọc từ LangSmith (cache ngắn). */
+export const getAdminLlmMetrics = (params: { range: '24h' | '7d' | '14d'; groupBy: 'none' | 'model' }, options: CallOptions) =>
+  request<AdminLlmMetricsView>('/admin/llm-metrics', { ...options, query: { range: params.range, group_by: params.groupBy } });
+/** Điểm phản hồi của trace theo thời gian, đọc từ LangSmith. */
+export const getAdminFeedbackMetrics = (params: { range: '24h' | '7d' | '14d' }, options: CallOptions) =>
+  request<AdminFeedbackMetricsView>('/admin/feedback-metrics', { ...options, query: { range: params.range } });
+/** Danh sách trace gốc đọc từ LangSmith (chỉ trace của run thuộc org), cache ngắn ở backend. */
+export const getAdminTraces = (params: { range: '24h' | '7d' | '14d' }, options: CallOptions) =>
+  request<AdminTraceListView>('/admin/traces', { ...options, query: { range: params.range } });
 export const listAdminRequests = (options: CallOptions & { query?: AdminQuery }) => adminList<AdminRequestPage>('requests', options);
 export const listAdminApprovals = (options: CallOptions & { query?: AdminQuery }) => adminList<AdminApprovalPage>('approvals', options);
 export const getAdminConnectors = (options: CallOptions) => request<AdminConnectorsView>('/admin/connectors', options);
