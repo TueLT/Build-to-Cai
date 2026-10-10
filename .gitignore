@@ -25,12 +25,17 @@ NOTES-*.md
 # Dữ liệu và session local
 .local/
 # Run files area của sandbox docker (Spec 031 §2, `CAI_SANDBOX_WORKSPACE_DIR` mặc định, tương đối thư mục chạy worker)
-var/sandbox-workspace/
+**/var/sandbox-workspace/
 .codex/
 .claude/
 .zcode/
-# Bản vẽ, báo cáo đánh giá và cấu hình của skill thiết kế (impeccable)
+# Skill thiết kế impeccable (công cụ cá nhân, có binary) và bản vẽ, báo cáo đánh giá, cấu hình của nó
 .impeccable/
+.github/skills/impeccable/
+.github/agents/impeccable-*.agent.md
+.github/hooks/impeccable.json
+# Plan/todo của phiên AI agent (không đưa agent session log vào repo)
+/tasks/
 .DS_Store
 Thumbs.db
 
