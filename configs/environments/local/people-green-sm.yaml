@@ -52,3 +52,5 @@ supervisors:
   - {org_id: org-green-sm, agent: gsm-ha-tang-sac, principal_id: user-fleet-manager}
   - {org_id: org-green-sm, agent: gsm-nhu-cau-khu-vuc, principal_id: user-fleet-manager}
   - {org_id: org-green-sm, agent: gsm-noti-bot, principal_id: user-fleet-manager}
+  # Spec 065: trợ lý quản trị (supervisor_role org-admin có hai người: tài khoản demo admin và principal gateway Telegram).
+  - {org_id: org-green-sm, agent: gsm-admin-assistant, principal_id: user-fleet-admin}

@@ -10,7 +10,7 @@
         "wait_reason": "approval",
         "proposal": {
           "action": "update_ticket_status",
-          "recipient_ref": "tool:ticket_update_status",
+          "recipient_ref": "tool:update_desk_ticket",
           "payload": {
             "title": "Đóng ticket TCK-1002 (E2E)",
             "summary": "Ticket Wi-Fi phòng họp đã xử lý xong; đổi trạng thái sang closed (dữ liệu tổng hợp).",

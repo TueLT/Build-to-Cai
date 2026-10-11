@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminView } from './AdminView';
 import { TemplateChangesTab } from './TemplateChangesTab';
 import { WithDirectory } from '../../test/fixtures';
@@ -175,7 +175,14 @@ describe('TemplateChangesTab', () => {
   });
 });
 
+// Spec 065 §8: UI 058 tháo bằng cờ; các test này bật cờ để hành vi cũ vẫn được kiểm tới đợt xóa code.
+const flags = vi.hoisted(() => ({ templateChangeRequestsUi: false }));
+vi.mock('../../lib/features', () => ({ get TEMPLATE_CHANGE_REQUESTS_UI() { return flags.templateChangeRequestsUi; } }));
+
 describe('Role & quyền ở chế độ gửi yêu cầu', () => {
+  beforeEach(() => { flags.templateChangeRequestsUi = true; });
+  afterEach(() => { flags.templateChangeRequestsUi = false; });
+
   it('chỉ có can_propose: nút Sửa mở form, "Gửi yêu cầu duyệt" gọi POST /template-changes kèm lý do', async () => {
     const stub = stubFetch(handler);
     render(<WithDirectory><AdminView devUser={DIRECTOR} /></WithDirectory>);

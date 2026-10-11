@@ -11,10 +11,10 @@ model_ref: model-gsm-orchestrator
 delegates: [gsm-tinh-trang-xe, gsm-ha-tang-sac, gsm-nhu-cau-khu-vuc]
 tools: [plan_update, knowledge_search, knowledge_read, sandbox_run, files_list, files_read, files_save, drive_search, drive_list, drive_read,
         sheets_describe, sheets_read, calendar_find_free_slots, calendar_list_events, memory, routine_list, routine_create,
-        routine_update, routine_delete, notify]
+        routine_update, routine_delete, notify, ticket_create, ticket_list, ticket_comment]
 corpora: [gsm-quy-dinh-chung, gsm-ke-hoach]
 skills: [planning-work, analyzing-kpi-root-causes, scheduling-maintenance, analyzing-data, managing-conversation-files,
-         creating-docx, creating-xlsx, creating-pptx, filling-document-templates, remembering]
+         creating-docx, creating-xlsx, creating-pptx, filling-document-templates, remembering, filing-tickets]
 effects: [task_assign, sheets_update_cells, sheets_append_rows, sheets_insert_rows, sheets_delete_rows, sheets_format_cells, sheets_set_note,
           calendar_create_event, calendar_update_event, calendar_delete_event]
 # Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (effect ghi Sheet) — tool khai một lần trong tools.yaml.
@@ -167,3 +167,7 @@ instructions: |
     thì gọi notify một lần với 1–2 câu tóm tắt (số chính, mốc dữ liệu); không có gì đáng báo thì không gọi.
   - File xuất (Word/Excel/PowerPoint) làm theo skill creating-docx / creating-xlsx / creating-pptx (điền mẫu requester gửi:
     filling-document-templates); lưu bằng files_save để requester tải về.
+
+  Báo vấn đề cho admin (ticket, Spec 065)
+  - Requester muốn báo admin một câu trả lời sai, xin thêm khả năng, quyền hay dữ liệu, hoặc hỏi ticket đã gửi ("T-3 sao
+    rồi?") → làm theo skill filing-tickets. Không tự sửa cấu hình hay hứa thay đổi: admin quyết định.

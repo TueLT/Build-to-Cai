@@ -550,6 +550,91 @@ class TemplateChangeQuery(_Model):
     disabled: bool | None = Field(default=None, description="agent.set_status: true = tắt, false = bật")
 
 
+# --- Spec 065: ticket và trợ lý quản trị (PA) ---
+
+TicketTypeName = Literal["wrong_answer", "new_capability", "access", "data", "other"]
+TicketStatusName = Literal["open", "in_progress", "resolved", "rejected"]
+
+
+class TicketCreateArgs(_Model):
+    """`ticket_create`: tạo ticket thay requester (cần `ticket.create`). `preview=true` chỉ dựng bản nháp (kèm trích đoạn đúng
+    như sẽ lưu) để hiện cho requester xác nhận, không tạo ticket."""
+
+    title: str = Field(min_length=1, max_length=120, description="Tiêu đề ngắn (khoảng 80 ký tự)")
+    type: TicketTypeName = Field(description="wrong_answer | new_capability | access | data | other")
+    description: str = Field(min_length=1, max_length=8000,
+                             description="Chuyện gì xảy ra, ví dụ, mong đợi gì, vì sao quan trọng")
+    area: str | None = Field(default=None, max_length=80,
+                             description="agent:<id> | skill:<id> | role:<id> của Template, hoặc unknown; null = không rõ")
+    excerpt_from: str | None = Field(default=None, max_length=80,
+                                     description="previous = câu hỏi/câu trả lời ngay trước yêu cầu này; previous-2 = xa "
+                                                 "hơn; null = không trích (bắt buộc với wrong_answer)")
+    preview: bool | None = Field(default=None, description="true = chỉ dựng bản nháp, không tạo; null/false = tạo")
+
+
+class TicketListArgs(_Model):
+    """`ticket_list`: ticket requester xem được (người gửi: của mình; `ticket.manage`: mọi ticket của org)."""
+
+    status: TicketStatusName | None = Field(default=None, description="Lọc theo trạng thái; null = mọi trạng thái")
+    query: str | None = Field(default=None, max_length=200, description="Từ khóa hoặc số ticket (T-3); null = tất cả")
+
+
+class TicketReadArgs(_Model):
+    """`ticket_read`: ticket + trích đoạn + luồng bình luận."""
+
+    ticket: str = Field(min_length=1, max_length=20, description="Số ticket, dạng T-3")
+
+
+class TicketCommentArgs(_Model):
+    """`ticket_comment`: bình luận thay requester (hiện "qua <agent>")."""
+
+    ticket: str = Field(min_length=1, max_length=20, description="Số ticket, dạng T-3")
+    text: str = Field(min_length=1, max_length=8000, description="Nội dung bình luận")
+
+
+class TicketStatusArgs(_Model):
+    """`ticket_update_status`: đổi trạng thái thay requester (cần `ticket.manage`)."""
+
+    ticket: str = Field(min_length=1, max_length=20, description="Số ticket, dạng T-3")
+    status: TicketStatusName = Field(description="open | in_progress | resolved | rejected")
+
+
+TemplateSectionName = Literal["name", "description", "shared_instructions", "agents", "skills", "corpora", "tools",
+                              "effects", "roles", "rooms", "triggers", "rules", "people"]
+
+
+class TemplateReadArgs(_Model):
+    """`template_read`: một mục của Template hiện hành (cần `role.manage` như màn sửa Template, Spec 061)."""
+
+    section: TemplateSectionName = Field(description="Mục Template (shared_instructions = AGENTS.md)")
+    id: str | None = Field(default=None, max_length=63, description="ID mục con (agent, skill, role…); null = danh sách")
+
+
+class TraceReadArgs(_Model):
+    """`trace_read`: cây bước của một run — chỉ cấu trúc (tên bước, trạng thái, thời lượng, token, mã lỗi), cần `admin.view`."""
+
+    run: str = Field(min_length=1, max_length=128, description="run_id (vd source.run_id của ticket)")
+
+
+class TemplateChangeItem(_Model):
+    """Một thay đổi của `template_update`. Mục danh sách (agents, skills, roles…): `id` = ID mục con, `content` = JSON object
+    các field cần đổi (ghép vào mục hiện hành; mục mới thì đủ field), `remove=true` = xóa mục. name/description/
+    shared_instructions: `content` = văn bản mới. rules/people: `content` = JSON đầy đủ của mục."""
+
+    section: TemplateSectionName
+    id: str | None = Field(default=None, max_length=63)
+    content: str | None = Field(default=None, max_length=200_000)
+    remove: bool | None = None
+
+
+class TemplateUpdateArgs(_Model):
+    """`template_update`: đề xuất thay mục Template cho requester (admin) duyệt — luôn thẻ duyệt có diff."""
+
+    changes: list[TemplateChangeItem] = Field(min_length=1, max_length=20)
+    note: str = Field(min_length=1, max_length=400, description="Ghi chú của version (lý do thay đổi)")
+    ticket_ids: list[str] = Field(default=[], max_length=20, description="Ticket được xử lý (T-3…)")
+
+
 class SkillQuery(_Model):
     """`skill_load` (Spec 062 D24): đọc thân một skill bind cho agent, theo snapshot đã pin của run (progressive
     disclosure — prompt chỉ có danh sách skill)."""
@@ -689,6 +774,20 @@ ROUTINE_LIST_TOOL_ID = "routine_list"
 ROUTINE_WRITE_TOOL_IDS = frozenset({"routine_create", "routine_update", "routine_delete"})
 # Spec 063 §3 (C5): thông báo chuông cho requester / người tạo routine.
 NOTIFY_TOOL_ID = "notify"
+# Spec 065: ticket (A01 và trợ lý quản trị) + đọc Template / trace cho trợ lý quản trị; đọc/ghi qua `tool_request` với
+# `platform_query` (đối số theo `PLATFORM_QUERY_MODELS`). `template_update` là effect của platform (luôn người duyệt).
+TICKET_TOOL_IDS = frozenset({"ticket_create", "ticket_list", "ticket_read", "ticket_comment", "ticket_update_status"})
+TEMPLATE_READ_TOOL_ID = "template_read"
+TRACE_READ_TOOL_ID = "trace_read"
+PLATFORM_QUERY_TOOL_IDS = TICKET_TOOL_IDS | {TEMPLATE_READ_TOOL_ID, TRACE_READ_TOOL_ID}
+PLATFORM_QUERY_MODELS: dict[str, type[_Model]] = {
+    "ticket_create": TicketCreateArgs, "ticket_list": TicketListArgs, "ticket_read": TicketReadArgs,
+    "ticket_comment": TicketCommentArgs, "ticket_update_status": TicketStatusArgs,
+    TEMPLATE_READ_TOOL_ID: TemplateReadArgs, TRACE_READ_TOOL_ID: TraceReadArgs,
+}
+TEMPLATE_UPDATE_TOOL_ID = "template_update"
+# Effect của platform đề xuất bằng function riêng (không qua `propose_effect`): routine (Spec 063) và `template_update`.
+PLATFORM_EFFECT_TOOL_IDS = ROUTINE_WRITE_TOOL_IDS | {TEMPLATE_UPDATE_TOOL_ID}
 
 
 def files_tool_id(op: str) -> str:
@@ -701,7 +800,8 @@ class ToolRequestOutcome(_Model):
     outcome_kind: Literal["tool_request"] = "tool_request"
     tool: Literal["metrics_query", "knowledge_search", "knowledge_read", "memory", "calendar_find_free_slots",
                   "template_request_change", "sandbox_run", "files_list", "files_read", "files_save", "skill_load",
-                  "routine_list", "notify"]
+                  "routine_list", "notify", "ticket_create", "ticket_list", "ticket_read", "ticket_comment",
+                  "ticket_update_status", "template_read", "trace_read"]
     metric_query: MetricQuery | None = None
     # `knowledge_search` (query trên corpus indexed) và `knowledge_read` (section_refs của corpus outline).
     knowledge_query: KnowledgeQuery | None = None
@@ -721,6 +821,8 @@ class ToolRequestOutcome(_Model):
     # Spec 063 §3: `routine_list` (routine của requester) và `notify` (thông báo cho requester).
     routine_query: RoutineListQuery | None = None
     notify_query: NotifyQuery | None = None
+    # Spec 065: đối số của tool ticket / template_read / trace_read (validate theo `PLATFORM_QUERY_MODELS[tool]`).
+    platform_query: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _query_matches_tool(self) -> "ToolRequestOutcome":
@@ -729,7 +831,8 @@ class ToolRequestOutcome(_Model):
                  "calendar_find_free_slots": "meeting_query", "template_request_change": "template_change_query",
                  "sandbox_run": "sandbox_query", "files_list": "conversation_files_query",
                  "files_read": "conversation_files_query", "files_save": "conversation_files_query",
-                 "skill_load": "skill_query", "routine_list": "routine_query", "notify": "notify_query"}
+                 "skill_load": "skill_query", "routine_list": "routine_query", "notify": "notify_query",
+                 **{tool: "platform_query" for tool in PLATFORM_QUERY_TOOL_IDS}}
         filled = {name for name in set(names.values()) if getattr(self, name) is not None}
         if filled != {names[self.tool]}:
             raise ValueError(f"{self.tool} cần đúng {names[self.tool]}")
@@ -741,6 +844,8 @@ class ToolRequestOutcome(_Model):
         files = self.conversation_files_query
         if files is not None and files_tool_id(files.op) != self.tool:
             raise ValueError(f"{self.tool} không làm op {files.op}")
+        if self.tool in PLATFORM_QUERY_TOOL_IDS:
+            PLATFORM_QUERY_MODELS[self.tool].model_validate(self.platform_query)
         return self
 
 
@@ -748,7 +853,7 @@ class ToolRequestOutcome(_Model):
 ToolIdRef = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 BUILTIN_TOOL_IDS = frozenset({METRICS_TOOL_ID, *KNOWLEDGE_TOOL_IDS, MEMORY_TOOL_ID, MEETING_TOOL_ID,
                               TEMPLATE_CHANGE_TOOL_ID, "sandbox_run", *FILES_TOOL_IDS, "skill_load",
-                              ROUTINE_LIST_TOOL_ID, NOTIFY_TOOL_ID})
+                              ROUTINE_LIST_TOOL_ID, NOTIFY_TOOL_ID, *PLATFORM_QUERY_TOOL_IDS})
 # Spec 062 (D24): built-in của platform cho skill (progressive disclosure) — mọi agent có skill bind đều có, không khai
 # trong `tools.yaml` của Template (skill bind cho agent đã là binding); thân skill lấy từ snapshot đã pin của run.
 LOAD_SKILL_TOOL_ID = "skill_load"

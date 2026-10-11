@@ -364,7 +364,8 @@ class ToolSourceDisplay(_Model):
 _FIXED_SOURCE_TOOLS = frozenset({"knowledge_search", "knowledge_read", "sandbox_run", "files_list", "files_read",
                                  "files_save", "memory", "calendar_find_free_slots", "template_request_change",
                                  "plan_update", "routine_list", "routine_create", "routine_update", "routine_delete",
-                                 "notify"})
+                                 "notify", "ticket_create", "ticket_list", "ticket_read", "ticket_comment",
+                                 "ticket_update_status", "template_read", "trace_read", "template_update"})
 # Built-in không có connector/params: nguồn, sandbox, file, kế hoạch và yêu cầu sửa Template là của platform.
 _PLATFORM_TOOLS = {
     "knowledge_search": "lấy nguồn từ corpora.yaml", "knowledge_read": "lấy nguồn từ corpora.yaml",
@@ -376,6 +377,11 @@ _PLATFORM_TOOLS = {
     "routine_list": "là routine của platform", "routine_create": "là routine của platform",
     "routine_update": "là routine của platform", "routine_delete": "là routine của platform",
     "notify": "là thông báo của platform",
+    # Spec 065: ticket và công cụ của trợ lý quản trị.
+    "ticket_create": "là ticket của platform", "ticket_list": "là ticket của platform",
+    "ticket_read": "là ticket của platform", "ticket_comment": "là ticket của platform",
+    "ticket_update_status": "là ticket của platform", "template_read": "là Template của platform",
+    "trace_read": "là trace của platform", "template_update": "là Template của platform",
 }
 # Spec 063: tên built-in cũ → tên mới, chỉ để báo lỗi rõ khi nạp Template/cấu hình cũ (gợi ý, không phải alias).
 RENAMED_BUILTIN_TOOLS = {

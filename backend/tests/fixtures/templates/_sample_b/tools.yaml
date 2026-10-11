@@ -15,7 +15,7 @@ tools:
   # Tool ghi MCP (Spec 022): đổi trạng thái ticket trên fixture. Tier W nên không gọi trực tiếp được; agent chỉ dùng
   # qua effect `update_ticket_status` (effects.yaml) sau khi con người duyệt đúng payload. Binding trỏ mục danh mục
   # `servicedesk` (danh mục phải khai `allow_write: true`, nếu không seed/validate bị từ chối).
-  - tool_id: ticket_update_status
+  - tool_id: update_desk_ticket
     description: Đổi trạng thái một ticket bàn dịch vụ (tool ghi; chỉ chạy qua effect đã được duyệt)
     connector: mcp
     params:

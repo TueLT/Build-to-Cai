@@ -135,6 +135,14 @@ PLATFORM_MESSAGES: dict[str, str] = {
     # Spec 063 §3 (C4, C5).
     "progress.tool.routine_list": "xem lịch chạy định kỳ",
     "progress.tool.notify": "gửi thông báo cho requester",
+    # Spec 065: ticket và trợ lý quản trị.
+    "progress.tool.ticket_create": "tạo ticket {detail}",
+    "progress.tool.ticket_list": "xem danh sách ticket",
+    "progress.tool.ticket_read": "đọc ticket {detail}",
+    "progress.tool.ticket_comment": "bình luận ticket {detail}",
+    "progress.tool.ticket_update_status": "đổi trạng thái ticket {detail}",
+    "progress.tool.template_read": "đọc Template {detail}",
+    "progress.tool.trace_read": "đọc trace {detail}",
     "progress.tool_skill_requested": "dùng kỹ năng {detail} (được yêu cầu)",
     # Kế hoạch (Spec 042, plan & execute): câu chữ platform, không gắn use case.
     "plan.approval_title": "Kế hoạch của {agent}: {title}",

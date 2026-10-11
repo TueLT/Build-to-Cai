@@ -13,9 +13,9 @@ effects:
         priority: {type: string, enum: [thap, trung-binh, cao]}
 
   # Effect gọi tool ghi (Spec 022): payload.fields là đối số tool, validate theo input_schema đã pin của
-  # ticket_update_status; platform gọi tool đúng một lần sau khi requester duyệt và lưu receipt.
+  # update_desk_ticket; platform gọi tool đúng một lần sau khi requester duyệt và lưu receipt.
   - effect_type: update_ticket_status
     kind: tool
-    tool: ticket_update_status
+    tool: update_desk_ticket
     requires_approval: true
     description: Đổi trạng thái ticket trên bàn dịch vụ sau khi người duyệt đồng ý

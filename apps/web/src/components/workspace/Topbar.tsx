@@ -23,7 +23,9 @@ import { useHumanizeRefs } from './identityDisplay';
 /** Kind notification platform hiển thị (Spec 011 §3); kind lạ dùng nhãn chung. */
 // Spec 063 §3: `agent.message` (agent gọi `notify`), `routine.failed` (routine chạy lỗi).
 const KNOWN_KINDS = ['task.assigned', 'task.cancelled', 'routine.alert', 'routine.failed', 'request.failed', 'approval.requested',
-  'access.requested', 'room.question', 'room.mention', 'template_change.requested', 'template_change.decided', 'agent.message'];
+  'access.requested', 'room.question', 'room.mention', 'template_change.requested', 'template_change.decided', 'agent.message',
+  // Spec 065 §9: ticket mới (người xử lý) và bình luận/đổi trạng thái (phía bên kia).
+  'ticket.created', 'ticket.updated'];
 
 export function notificationKindKey(kind: string): string {
   return `notifications.kinds.${KNOWN_KINDS.includes(kind) ? kind.replace('.', '_') : 'other'}`;

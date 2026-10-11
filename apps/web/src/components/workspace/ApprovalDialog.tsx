@@ -25,6 +25,7 @@ import { ArrowRight, X } from 'lucide';
 import { useRefDisplay } from './identityDisplay';
 import { AgentRefAvatar } from './AgentAvatar';
 import { CalendarErrorNotice, MeetingEffectCard, calendarAction, calendarErrorCode } from './MeetingEffectCard';
+import { TemplateUpdateCard } from './TemplateUpdateCard';
 
 /** Số thay đổi hiện sẵn trước khi bấm "Xem cả N thay đổi". */
 const PREVIEW_ROWS = 3;
@@ -67,6 +68,9 @@ function WhatWillRun({ view }: { view: ApprovalView }) {
       </div>
     );
   }
+
+  // Spec 065 §7: trợ lý quản trị đề xuất sửa Template — diff trước → sau theo mục (luôn người duyệt).
+  if (view.template_update) return <TemplateUpdateCard update={view.template_update} />;
 
   // Spec 063 §3 (C4): routine của chính requester do agent đề xuất (effect của platform, đích `tool:routine_*`) — tiêu đề,
   // mô tả và các trường của lịch, không phải "chuyển cho" một người.

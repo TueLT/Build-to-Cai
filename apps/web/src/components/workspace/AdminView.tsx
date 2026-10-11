@@ -39,12 +39,15 @@ import { TraceExplorer, type TraceHead } from './TraceExplorer';
 import { LangSmithStates, RunMonitoring } from './RunMonitoring';
 import { ROLE_ACTIONS } from './roleActions';
 import { TemplateChangesTab } from './TemplateChangesTab';
+import { TEMPLATE_CHANGE_REQUESTS_UI } from '../../lib/features';
 import { TemplateEditorView } from './templateEditor/TemplateEditorView';
 import { Disclosure } from '../common/Disclosure';
 
 type Tab = 'overview' | 'runs' | 'trace' | 'approvals' | 'connectors' | 'roles' | 'changes' | 'audit' | 'template';
 // Thứ tự như mock admin: Tổng quan, Template (màn sửa), rồi các tab vận hành.
-const TABS: Tab[] = ['overview', 'template', 'runs', 'trace', 'approvals', 'connectors', 'roles', 'changes', 'audit'];
+// Spec 065 §8: tab "Yêu cầu sửa Template" (Spec 058) đã tháo — thay bằng trang Tickets.
+const TABS: Tab[] = ['overview', 'template', 'runs', 'trace', 'approvals', 'connectors', 'roles', 'changes', 'audit']
+  .filter((tab) => TEMPLATE_CHANGE_REQUESTS_UI || tab !== 'changes') as Tab[];
 type Range = 'all' | 'h1' | 'h24' | 'd7';
 const RANGE_MS: Record<Exclude<Range, 'all'>, number> = { h1: 3_600_000, h24: 86_400_000, d7: 604_800_000 };
 const RUN_STATUSES: RunStatus[] = ['queued', 'running', 'waiting_children', 'waiting_human', 'waiting_parent', 'succeeded', 'failed', 'cancelled'];
@@ -1030,7 +1033,7 @@ function RolesTab({ devUser }: AdminViewProps) {
     value: role.role_id, label: `${role.title} · ${role.role_id}`,
   }));
   // Spec 058: không có `role.manage` mà có `template.propose` → mọi thao tác thành yêu cầu gửi admin duyệt.
-  const propose = !view.can_manage && Boolean(view.can_propose);
+  const propose = TEMPLATE_CHANGE_REQUESTS_UI && !view.can_manage && Boolean(view.can_propose);
   const editable = view.can_manage || propose;
   const onSaved = (version: number) => {
     setEditing(null);
@@ -1118,7 +1121,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab }) => 
   const { t } = useTranslation();
   const [tab, setTab] = useState<Tab>(() => TABS.find((item) => item === initialTab) ?? 'overview');
   const overview = useApiResource((signal) => getAdminOverview({ devUser, signal }), [devUser], undefined, `admin:overview:${devUser}`);
-  const pendingChanges = useApiResource((signal) => listTemplateChanges({ devUser, signal, status: 'pending' }), [devUser]);
+  const pendingChanges = useApiResource<{ items?: unknown[] } | null>((signal) => TEMPLATE_CHANGE_REQUESTS_UI
+    ? listTemplateChanges({ devUser, signal, status: 'pending' }) : Promise.resolve(null), [devUser]);
   const tabCount: Partial<Record<Tab, number>> = {
     approvals: overview.data?.approvals_pending ?? 0,
     changes: pendingChanges.data?.items?.length ?? 0,
@@ -1152,7 +1156,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab }) => 
       <TabPanel active={tab === 'approvals'}><ApprovalsTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'connectors'}><ConnectorsTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'roles'}><RolesTab devUser={devUser} /></TabPanel>
-      <TabPanel active={tab === 'changes'}><TemplateChangesTab devUser={devUser} /></TabPanel>
+      {TEMPLATE_CHANGE_REQUESTS_UI && <TabPanel active={tab === 'changes'}><TemplateChangesTab devUser={devUser} /></TabPanel>}
       <TabPanel active={tab === 'audit'}><AuditTab devUser={devUser} /></TabPanel>
     </section>
   );

@@ -71,10 +71,18 @@ for _agent_id, _metric_tools in METRIC_TOOLS.items():
 # Spec 063 §3: memory hai kho ở A01–A04; routine + notify ở A01; notify ở A05 (routine đầu ca).
 PLATFORM_EXTRA = {A01: {"memory", "routine_list", "routine_create", "routine_update", "routine_delete", "notify"},
                   A02: {"memory"}, A03: {"memory"}, A04: {"memory"}, A05: {"notify"}}
+# Spec 065 §4: A01 gửi ticket thay requester (skill filing-tickets).
+TICKET_USER_TOOLS = {"ticket_create", "ticket_list", "ticket_comment"}
+PLATFORM_EXTRA[A01] |= TICKET_USER_TOOLS
 for _agent_id, _extra in PLATFORM_EXTRA.items():
     FLEET_TOOLS[_agent_id] |= _extra
+# Spec 065 §5: trợ lý quản trị (PA) — chỉ built-in ticket + đọc Template/trace + template_update; không tool dữ liệu.
+PA = "gsm-admin-assistant"
+PA_TOOLS = {"ticket_list", "ticket_read", "ticket_comment", "ticket_update_status", "template_read", "trace_read",
+            "template_update"}
 BUILTIN = {"plan_update", "sandbox_run", "files_list", "files_read", "files_save", "knowledge_search", "knowledge_read",
-           "memory", "routine_list", "routine_create", "routine_update", "routine_delete", "notify"}
+           "memory", "routine_list", "routine_create", "routine_update", "routine_delete", "notify",
+           *TICKET_USER_TOOLS, *PA_TOOLS}
 # Spec 031 §1: tool file hội thoại + 2 skill nền tảng chỉ ở A01–A04 (Q11, 08/10/2026).
 WS_SKILLS = ("analyzing-data", "managing-conversation-files")
 # Spec 063 §3: skill văn phòng (chạy trên sandbox_run, lưu bằng files_save) + skill ghi memory ở A01–A04.
@@ -85,6 +93,7 @@ RETRIEVERS = (A01, A02, A03, A04)
 TOOLS = {agent_id: tools | drive(agent_id) | ({"knowledge_search", "knowledge_read"} if agent_id in RETRIEVERS else set())
          for agent_id, tools in FLEET_TOOLS.items()}
 TOOLS[A01] |= {"calendar_find_free_slots"} | PERSONAL_READS
+TOOLS[PA] = set(PA_TOOLS)
 WRITE_TOOLS = set(DRIVE_WRITES)
 FLEET_MCP = set().union(*FLEET_TOOLS.values()) - BUILTIN
 PERSONAL_MCP = PERSONAL_READS | set(PERSONAL_WRITES)
@@ -261,7 +270,8 @@ def test_google_tools_are_declared_once_without_per_agent_copies(loaded):
     # trước Spec 039: 58 binding, 26 effect; +retrieve_evidence; Spec 057: +5 binding lịch họp, +3 effect lịch họp;
     # Spec 028 bổ sung 07/10/2026: +4 tool chỉ số; Spec 031 §1: +1 conversation_files; Spec 062 (10/10/2026): +1 plan;
     # Spec 063: retrieve_evidence → 2 tool knowledge, conversation_files → 3 tool files (+3); §3: memory, 4 routine, notify (+6).
-    assert (len(template.tools), len(template.effects)) == (37 + len(set().union(*METRIC_TOOLS.values())), 11)
+    # Spec 065: 5 tool ticket + template_read, trace_read, template_update (+8).
+    assert (len(template.tools), len(template.effects)) == (37 + len(set().union(*METRIC_TOOLS.values())) + 8, 11)
     ids = [t.tool_id for t in template.tools] + [e.effect_type for e in template.effects]
     ids += [ref for agent in template.agents for ref in (*agent.tools, *agent.effects)]
     assert not [item for item in ids if re.search(r"_a0[1-5]$", item)]
@@ -338,8 +348,10 @@ def test_effects_skills_and_shift_start_triggers(loaded):
         "calendar_create_event": "attendees", "calendar_update_event": "attendees", "calendar_delete_event": None}
     # Spec 031 §1: 2 skill nền tảng sandbox/file hội thoại đi cùng conversation_files ở A01–A04 (không A05, Q11).
     # Spec 062 (sửa đổi 10/10/2026): skill planning-work đi cùng tool plan_update (chỉ A01).
+    # Spec 065: A01 gửi ticket (filing-tickets); trợ lý quản trị xử lý ticket (handling-tickets).
     assert set(members[A01].skills) == {"planning-work", "analyzing-kpi-root-causes", "scheduling-maintenance", *WS_SKILLS,
-                                        *OFFICE_SKILLS}
+                                        *OFFICE_SKILLS, "filing-tickets"}
+    assert members[PA].skills == ("handling-tickets",) and not members[PA].effects
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
         A02: ("computing-vehicle-metrics", *WS_SKILLS, *OFFICE_SKILLS),
         A03: ("computing-charging-metrics", *WS_SKILLS, *OFFICE_SKILLS),
@@ -360,8 +372,9 @@ def test_default_roles_d07(loaded):
         ADMIN: ("giam-doc-van-hanh", "quan-ly-doi-xe", "org-admin"),
         # Principal hệ thống của Telegram gateway cho org này (Spec 027, một bot một org).
         "user-telegram-gateway-fleet": ("org-admin",)}
+    # Spec 065: trợ lý quản trị do tài khoản quản trị giám sát; agent đội xe do quản lý đội xe giám sát.
     assert {p.principal_id: p.supervisor_principal_id for p in profiles if p.kind == "agent"} == {
-        agent_id: MANAGER for agent_id in TOOLS}
+        agent_id: ADMIN if agent_id == PA else MANAGER for agent_id in TOOLS}
     # Spec 057 §6 + Q34: quản lý đội xe, trưởng xưởng, quản trị org chạy được A01 (đặt lịch họp).
     for principal in (MANAGER, "user-fleet-workshop", ADMIN):
         assert any(g.principal_id == principal and g.action is Action.AGENT_EXECUTE and g.resource_id == MEETING
@@ -374,18 +387,22 @@ def test_default_roles_d07(loaded):
         return any(g.principal_id == principal and g.action is action and g.resource_id == resource
                    for g in policy.grants)
 
-    for agent_id in TOOLS:
+    for agent_id in set(TOOLS) - {PA}:
         # Người giám sát đọc được nhưng không tự lưu cấu hình (Spec 058 §12): sửa qua yêu cầu gửi admin duyệt.
         assert has(MANAGER, Action.AGENT_EXECUTE, agent_id) and has(MANAGER, Action.AGENT_READ, agent_id)
         assert not has(MANAGER, Action.AGENT_CONFIGURE, agent_id)
         assert has(ADMIN, Action.AGENT_EXECUTE, agent_id) and has(ADMIN, Action.AGENT_CONFIGURE, agent_id)
         assert has(DIRECTOR, Action.AGENT_READ, agent_id) and not has(DIRECTOR, Action.AGENT_CONFIGURE, agent_id)
         assert not any(g.principal_id == NO_ROLE for g in policy.grants if g.resource_id == agent_id)
-    # Role không phải admin gửi yêu cầu sửa Template; admin lưu trực tiếp nên không khai template.propose.
+    # Spec 065 §2, §8: role không phải admin gửi ticket (ticket.create thay template.propose của Spec 058); chỉ org-admin
+    # xử lý ticket (ticket.manage) và chạy trợ lý quản trị.
     org = template.org_id
     for principal in (DIRECTOR, MANAGER, "user-fleet-workshop"):
-        assert has(principal, Action.TEMPLATE_PROPOSE, org)
-    assert not has(NO_ROLE, Action.TEMPLATE_PROPOSE, org)
+        assert has(principal, Action.TICKET_CREATE, org) and not has(principal, Action.TICKET_MANAGE, org)
+        assert not has(principal, Action.AGENT_EXECUTE, PA)
+    assert not any(g.action is Action.TEMPLATE_PROPOSE for g in policy.grants)
+    assert has(ADMIN, Action.TICKET_MANAGE, org) and has(ADMIN, Action.AGENT_EXECUTE, PA)
+    assert not any(g.principal_id == NO_ROLE and g.resource_id in {org, PA} for g in policy.grants)
     assert not has(DIRECTOR, Action.AGENT_EXECUTE, A05)  # A05 chạy theo routine của người giám sát
     assert has("user-fleet-workshop", Action.AGENT_EXECUTE, A01)
     assert has(MANAGER, Action.SOURCE_READ, "calendar_find_free_slots")

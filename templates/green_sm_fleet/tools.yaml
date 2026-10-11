@@ -62,6 +62,25 @@ tools:
     description: Đề xuất xóa lịch chạy định kỳ của requester; chỉ xóa sau khi requester duyệt
   - tool_id: notify
     description: Gửi thông báo chuông ngắn cho requester (run của routine - người tạo routine)
+  # Spec 065: ticket yêu cầu thay đổi (A01 phía người dùng; trợ lý quản trị phía admin) + công cụ của trợ lý quản trị.
+  # Quyền theo requester: ticket.create / ticket.manage (roles.yaml), template_read cần role.manage, trace_read cần
+  # admin.view; template_update luôn chờ requester duyệt thẻ diff (kể cả chế độ Tự động).
+  - tool_id: ticket_create
+    description: Tạo ticket gửi admin thay requester (xem bản nháp trước, tạo sau khi requester đồng ý)
+  - tool_id: ticket_list
+    description: Xem ticket (người gửi - của mình; admin - mọi ticket) với trạng thái và bình luận mới nhất
+  - tool_id: ticket_read
+    description: Đọc một ticket (mô tả, trích đoạn hội thoại, luồng bình luận)
+  - tool_id: ticket_comment
+    description: Bình luận ticket thay requester
+  - tool_id: ticket_update_status
+    description: Đổi trạng thái ticket thay requester (admin)
+  - tool_id: template_read
+    description: Đọc một mục của Template hiện hành (agents, skills, roles, AGENTS.md…)
+  - tool_id: trace_read
+    description: Đọc cây bước của một run (chỉ cấu trúc, không nội dung)
+  - tool_id: template_update
+    description: Đề xuất sửa Template theo mục kèm ticket được xử lý; chỉ áp sau khi admin duyệt thẻ diff
 
   # A02 TINH_TRANG_XE — role PostgreSQL fleet_tool_a02
   - tool_id: fleet_describe_vehicles

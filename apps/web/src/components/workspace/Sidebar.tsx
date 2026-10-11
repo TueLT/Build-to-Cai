@@ -16,7 +16,7 @@ import type { ConversationView, ApiError, RoomView } from '../../api/client';
 import { SidebarRooms } from './RoomParts';
 import {
   LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings, Send,
-  Pin, PinOff, Pause,
+  Pin, PinOff, Pause, Ticket,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
 
@@ -111,6 +111,8 @@ interface SidebarProps {
   showAdmin?: boolean;
   /** Hiện mục "Cài đặt": khi `GET /settings/model` (Spec 033) hoặc `GET /connectors` (Spec 016, connector.manage) trả 200. */
   showSettings?: boolean;
+  /** Hiện mục "Tickets" (Spec 065 §7): khi caller có `ticket.create` hoặc `ticket.manage` (`GET /tickets` báo). */
+  showTickets?: boolean;
   /** Tay kéo đổi độ rộng (desktop), đặt ở mép phải sidebar. */
   resizeHandle?: React.ReactNode;
   /** Spec 037: trao đổi giữa agent đang mở và mở một trao đổi (dưới hội thoại của nó). */
@@ -132,7 +134,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  isMobileOpen, collapsed = false, onCloseMobile, showAdmin = false, showSettings = false, resizeHandle,
+  isMobileOpen, collapsed = false, onCloseMobile, showAdmin = false, showSettings = false, showTickets = false, resizeHandle,
   activeThreadId = null, onOpenThread, rooms = [], onOpenRoom,
 }) => {
   const { t } = useTranslation();
@@ -177,6 +179,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'tasks', label: t('nav.tasks'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
     { id: 'agents', label: t('nav.agents'), icon: <MorphIcon icon={Bot} size={16} /> },
     { id: 'members', label: t('nav.members'), icon: <MorphIcon icon={Users} size={16} /> },
+    ...(showTickets ? [{ id: 'tickets' as NavPage, label: t('nav.tickets'), icon: <MorphIcon icon={Ticket} size={16} /> }] : []),
     ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
     // Telegram (Spec 027): self-service linking, mọi member đều thấy (403 được hiện lịch sự trong trang).
     { id: 'telegram', label: t('nav.telegram'), icon: <MorphIcon icon={Send} size={16} /> },

@@ -20,7 +20,9 @@ from sqlalchemy import Connection, Engine, select
 
 from harness.runtime.effects import Candidate, EffectCatalogView, EffectSpec
 from harness.runtime.routine_effects import routine_effect_spec
-from harness.runtime.types import ROUTINE_WRITE_TOOL_IDS
+from harness.runtime.template_update_effect import DESCRIPTION as TEMPLATE_UPDATE_DESCRIPTION
+from harness.runtime.template_update_effect import template_update_effect_spec
+from harness.runtime.types import PLATFORM_EFFECT_TOOL_IDS, ROUTINE_WRITE_TOOL_IDS, TEMPLATE_UPDATE_TOOL_ID
 from harness.runtime.evidence_rules import EvidenceRuleSpec, Requirement
 from persistence.google_identities import invitees as org_invitees
 from persistence.run_configs import MissingRunConfiguration, load_snapshot
@@ -101,9 +103,13 @@ def tool_of(template: Template, effect: Effect):
 
 def builtin_effect(template: Template, effect_type: str) -> Effect | None:
     """Spec 063 §3 (C4): effect của platform cho built-in `routine_create`/`routine_update`/`routine_delete` khi Template
-    bind tool đó (không khai trong `effects.yaml`): `kind: tool`, cần duyệt (người hoặc bộ duyệt tự động theo chế độ)."""
-    if effect_type not in ROUTINE_WRITE_TOOL_IDS or not any(tool.tool_id == effect_type for tool in template.tools):
+    bind tool đó (không khai trong `effects.yaml`): `kind: tool`, cần duyệt (người hoặc bộ duyệt tự động theo chế độ).
+    Spec 065 §6: `template_update` cũng vậy nhưng `always_ask_human` — luôn người duyệt, kể cả chế độ Tự động."""
+    if effect_type not in PLATFORM_EFFECT_TOOL_IDS or not any(tool.tool_id == effect_type for tool in template.tools):
         return None
+    if effect_type == TEMPLATE_UPDATE_TOOL_ID:
+        return Effect(effect_type=effect_type, kind="tool", tool=effect_type, requires_approval=True,
+                      always_ask_human=True, description=TEMPLATE_UPDATE_DESCRIPTION)
     return Effect(effect_type=effect_type, kind="tool", tool=effect_type, requires_approval=True,
                   description=routine_effect_spec(effect_type).description)
 
@@ -123,7 +129,7 @@ ToolPermits = Callable[[str, str], bool]
 
 
 def catalog_view(conn: Connection, run_id: str, agent_id: str,
-                 tool_permits: ToolPermits | None = None) -> EffectCatalogView:
+                 tool_permits: ToolPermits | None = None, engine: Engine | None = None) -> EffectCatalogView:
     try:
         template = pinned_template(conn, run_id)
     except MissingRunConfiguration:
@@ -135,12 +141,24 @@ def catalog_view(conn: Connection, run_id: str, agent_id: str,
     effects = {effect.effect_type: spec for effect in template.effects
                if effect.effect_type in bound and (spec := effect_spec(effect, template)) is not None}
     # Spec 063 §3 (C4): routine do agent đề xuất — có khi agent bind built-in; quyền kiểm lúc thực thi (service routine).
-    routine_tools = sorted(ROUTINE_WRITE_TOOL_IDS.intersection(agent.tools)) if agent is not None else []
-    effects |= {tool_id: routine_effect_spec(tool_id) for tool_id in routine_tools}
+    routine_tools = sorted(PLATFORM_EFFECT_TOOL_IDS.intersection(agent.tools)) if agent is not None else []
+    effects |= {tool_id: routine_effect_spec(tool_id) for tool_id in routine_tools if tool_id in ROUTINE_WRITE_TOOL_IDS}
+    if TEMPLATE_UPDATE_TOOL_ID in routine_tools:
+        # Spec 065 §6: dựng nội dung mới + `check_template` trên Template hiện hành của org lúc đề xuất (lỗi → model sửa).
+        org = template.org_id
+
+        def validate(fields, engine=engine):
+            if engine is None:
+                return None
+            from task_services.template_update import problem_of
+
+            return problem_of(engine, org, fields)
+
+        effects[TEMPLATE_UPDATE_TOOL_ID] = template_update_effect_spec(validate)
     # Effect tool: quyền dùng tool hiện hành của run (requester ∩ agent ∩ scope); không có port → fail closed.
     denied = frozenset(
         effect_type for effect_type, spec in effects.items()
-        if spec.kind == "tool" and effect_type not in ROUTINE_WRITE_TOOL_IDS
+        if spec.kind == "tool" and effect_type not in PLATFORM_EFFECT_TOOL_IDS
         and not (tool_permits is not None and tool_permits(run_id, spec.tool_id or ""))
     )
     # Spec 057 §5: email Google của người trong org (mời được), chỉ đọc khi agent có effect mời người.
@@ -168,7 +186,7 @@ class PgEffectCatalog:
 
     def view(self, run_id: str, agent_id: str) -> EffectCatalogView:
         with self._engine.connect() as conn:
-            return catalog_view(conn, run_id, agent_id, self._tool_permits)
+            return catalog_view(conn, run_id, agent_id, self._tool_permits, engine=self._engine)
 
 
 def recipient_eligible(conn: Connection, run_id: str, effect_type: str, recipient_ref: str) -> bool:

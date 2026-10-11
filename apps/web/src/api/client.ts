@@ -917,6 +917,28 @@ export const restoreTemplateChange = (proposalId: string, options: CallOptions) 
 export const createTemplateChange = (body: CreateTemplateChangeCommand, options: CallOptions) =>
   request<TemplateChangeReceipt>('/template-changes', { ...options, method: 'POST', body });
 
+// --- Ticket (Spec 065): người gửi thấy ticket của mình; `ticket.manage` thấy mọi ticket, đổi trạng thái ---
+
+export type TicketList = Schemas['TicketList'];
+export type TicketSummaryView = Schemas['TicketSummaryView'];
+export type TicketView = Schemas['TicketView'];
+export type TicketCommentView = Schemas['TicketCommentView'];
+export type TicketType = TicketView['type'];
+export type TicketStatus = TicketView['status'];
+export type CreateTicketCommand = Schemas['CreateTicketCommand'];
+export type TemplateUpdateView = Schemas['TemplateUpdateView'];
+
+export const listTickets = (options: CallOptions & { status?: TicketStatus; q?: string }) =>
+  request<TicketList>('/tickets', { ...options, query: { status: options.status, q: options.q || undefined } });
+export const getTicket = (number: number, options: CallOptions) =>
+  request<TicketView>(`/tickets/${number}`, options);
+export const createTicket = (body: CreateTicketCommand, options: CallOptions) =>
+  request<TicketView>('/tickets', { ...options, method: 'POST', body });
+export const commentTicket = (number: number, text: string, options: CallOptions) =>
+  request<TicketView>(`/tickets/${number}/comments`, { ...options, method: 'POST', body: { text } });
+export const setTicketStatus = (number: number, status: TicketStatus, options: CallOptions) =>
+  request<TicketView>(`/tickets/${number}/status`, { ...options, method: 'PUT', body: { status } });
+
 // --- Telegram gateway (Spec 027): linking self-service qua owner rule S2; 403 hiện lịch sự trong trang ---
 
 export type LinkCodeView = Schemas['LinkCodeView'];

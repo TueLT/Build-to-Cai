@@ -211,6 +211,10 @@ def tool_args_preview(outcome: dict[str, Any]) -> tuple[str, str]:
     elif tool == "template_request_change":
         query = outcome.get("template_change_query") or {}
         args = {key: query[key] for key in ("operation", "target") if query.get(key)}
+    elif outcome.get("platform_query") is not None:
+        # Spec 065: tool ticket / template_read / trace_read — bỏ nội dung dài (mô tả, bình luận) khỏi dòng hoạt động.
+        query = outcome.get("platform_query") or {}
+        args = {key: value for key, value in query.items() if key not in ("description", "text")}
     else:
         query = outcome.get("knowledge_query") or {}
         args = {key: query[key] for key in ("query", "corpus_refs", "section_refs") if query.get(key)}

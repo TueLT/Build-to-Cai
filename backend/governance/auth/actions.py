@@ -34,6 +34,8 @@ class ResourceType(StrEnum):
     ROLE = "role"
     # Yêu cầu sửa Template gửi admin duyệt (Spec 058): resource_id = org_id; Template khai `org:<org_id>`.
     TEMPLATE = "template"
+    # Ticket yêu cầu thay đổi của org (Spec 065): resource_id = org_id; Template khai `org:<org_id>`.
+    TICKET = "ticket"
 
 
 class ActionKind(StrEnum):
@@ -92,6 +94,10 @@ class Action(StrEnum):
     # Gửi yêu cầu sửa Template cho admin duyệt (Spec 058): người không có quyền ghi đề xuất thay đổi; thay đổi chỉ
     # được áp bằng quyền của admin sau khi duyệt. resource_id = org_id, Template khai `org:<org_id>`.
     TEMPLATE_PROPOSE = "template.propose"
+    # Ticket (Spec 065): `ticket.create` tạo ticket và xem/bình luận ticket của chính mình; `ticket.manage` xem mọi ticket
+    # của org, bình luận, đổi trạng thái. resource_id = org_id, Template khai `org:<org_id>`.
+    TICKET_CREATE = "ticket.create"
+    TICKET_MANAGE = "ticket.manage"
 
 
 @dataclass(frozen=True)
@@ -149,6 +155,10 @@ ACTION_REGISTRY: dict[Action, ActionSpec] = {
     Action.ROLE_MANAGE: ActionSpec(ResourceType.ROLE, _EFFECT),
     # Gửi yêu cầu sửa Template (Spec 058): action effect nên bind digest của nội dung yêu cầu.
     Action.TEMPLATE_PROPOSE: ActionSpec(ResourceType.TEMPLATE, _EFFECT),
+    # Ticket (Spec 065): không có nội dung nào được người duyệt trước (ticket chỉ là trao đổi, không đổi Template) nên
+    # không bind digest, như chạy agent; thay đổi Template của ticket vẫn qua `template_update` (luôn người duyệt).
+    Action.TICKET_CREATE: ActionSpec(ResourceType.TICKET, _EXECUTION),
+    Action.TICKET_MANAGE: ActionSpec(ResourceType.TICKET, _EXECUTION),
 }
 
 

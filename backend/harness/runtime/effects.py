@@ -23,7 +23,7 @@ email Google đã liên kết của người trong org (`EffectCatalogView.invit
 
 import json
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
@@ -50,6 +50,9 @@ class EffectSpec:
     risk_tier: str | None = None
     # Spec 057 §5: đối số chứa email người được mời (chuỗi JSON mảng email); None = effect không mời ai.
     attendee_field: str | None = None
+    # Spec 065 §6: kiểm thêm của effect platform (`template_update`: dựng nội dung mới + `check_template`) lúc đề xuất;
+    # trả câu lỗi để model sửa, None = hợp lệ. Không thuộc nội dung so sánh của spec.
+    validate: Callable[[dict[str, Any]], str | None] | None = field(default=None, compare=False, repr=False)
 
 
 def tool_recipient(tool_id: str) -> str:
@@ -168,6 +171,10 @@ def _check_tool_effect(draft: ProposalDraft, spec: EffectSpec, view: EffectCatal
     issues = validate_instance(spec.payload_schema, dict(draft.payload.fields))
     if issues:
         return EffectCheck("repair", "payload.fields (đối số tool) không hợp lệ theo input_schema: " + "; ".join(issues))
+    if spec.validate is not None:
+        problem = spec.validate(dict(draft.payload.fields))
+        if problem:
+            return EffectCheck("repair", f"{spec.effect_type}: {problem}")
     if spec.attendee_field is not None:
         outside = outside_org(draft.payload.fields.get(spec.attendee_field), view.invitees)
         if outside is None:

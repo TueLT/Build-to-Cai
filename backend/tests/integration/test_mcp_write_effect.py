@@ -35,7 +35,7 @@ from test_effect_routing import (  # noqa: F401  (fixture `api`)
 )
 from tests.mcp_support import DIRECTORY_FILE_ENV, use_directory
 
-EFFECT, TOOL = "update_ticket_status", "ticket_update_status"
+EFFECT, TOOL = "update_ticket_status", "update_desk_ticket"
 
 
 class WriteModel:

@@ -21,8 +21,8 @@ roles:
       - {action: agent.read, resource: agent:gsm-ha-tang-sac}
       - {action: agent.read, resource: agent:gsm-nhu-cau-khu-vuc}
       - {action: agent.read, resource: agent:gsm-noti-bot}
-      # Gửi yêu cầu sửa cấu hình agent cho admin duyệt (Spec 058 §12): người giám sát không tự lưu cấu hình.
-      - {action: template.propose, resource: org:org-green-sm}
+      # Spec 065: gửi ticket (vấn đề/nhu cầu) cho admin; admin quyết định thay đổi Template (thay template.propose của Spec 058).
+      - {action: ticket.create, resource: org:org-green-sm}
       - {action: task.read, resource: agent:gsm-quan-ly-doi-xe}
       - {action: task.read, resource: agent:gsm-noti-bot}
       - {action: task.create, resource: role:quan-ly-doi-xe}
@@ -37,8 +37,8 @@ roles:
     reports_to: giam-doc-van-hanh
     # Người giám sát mọi agent của Template: tự có agent.read; sửa cấu hình qua yêu cầu gửi admin duyệt (Spec 058 §12).
     permissions:
-      # Gửi yêu cầu sửa cấu hình agent cho admin duyệt (Spec 058 §12): người giám sát không tự lưu cấu hình.
-      - {action: template.propose, resource: org:org-green-sm}
+      # Spec 065: gửi ticket (vấn đề/nhu cầu) cho admin; admin quyết định thay đổi Template (thay template.propose của Spec 058).
+      - {action: ticket.create, resource: org:org-green-sm}
       - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
       - {action: agent.execute, resource: agent:gsm-tinh-trang-xe}
       - {action: agent.execute, resource: agent:gsm-ha-tang-sac}
@@ -64,8 +64,8 @@ roles:
       # Q34 (04/10) + Spec 057: chạy A01 — nhắn @A01 trong phòng và đặt lịch họp với đồng nghiệp (A01 làm trực tiếp).
       - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
       - {action: agent.read, resource: agent:gsm-quan-ly-doi-xe}
-      # Gửi yêu cầu sửa cấu hình agent cho admin duyệt (Spec 058 §12): người giám sát không tự lưu cấu hình.
-      - {action: template.propose, resource: org:org-green-sm}
+      # Spec 065: gửi ticket (vấn đề/nhu cầu) cho admin; admin quyết định thay đổi Template (thay template.propose của Spec 058).
+      - {action: ticket.create, resource: org:org-green-sm}
 
   - role_id: org-admin
     title: Quản trị org
@@ -77,6 +77,12 @@ roles:
       - {action: connector.manage, resource: org:org-green-sm}
       - {action: agent.create, resource: org:org-green-sm}
       - {action: role.manage, resource: org:org-green-sm}
+      # Spec 065: xử lý mọi ticket của org; chỉ role này chạy được trợ lý quản trị (gsm-admin-assistant).
+      - {action: ticket.manage, resource: org:org-green-sm}
+      - {action: agent.execute, resource: agent:gsm-admin-assistant}
+      - {action: agent.read, resource: agent:gsm-admin-assistant}
+      - {action: agent.configure, resource: agent:gsm-admin-assistant}
+      - {action: task.read, resource: agent:gsm-admin-assistant}
       - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
       - {action: agent.read, resource: agent:gsm-quan-ly-doi-xe}
       - {action: agent.configure, resource: agent:gsm-quan-ly-doi-xe}

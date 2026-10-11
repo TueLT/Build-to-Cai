@@ -182,6 +182,18 @@ _BUILTIN_DETAIL: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], Any]
     TEMPLATE_CHANGE_TOOL_ID: lambda outcome, _: "",
     "routine_list": lambda outcome, _: "",
     "notify": lambda outcome, _: "",
+    # Spec 065.
+    "ticket_create": lambda outcome, _: (outcome.get("platform_query") or {}).get("title") or "",
+    "ticket_list": lambda outcome, _: "",
+    "ticket_read": lambda outcome, _: (outcome.get("platform_query") or {}).get("ticket") or "",
+    "ticket_comment": lambda outcome, _: (outcome.get("platform_query") or {}).get("ticket") or "",
+    "ticket_update_status": lambda outcome, _: " → ".join(
+        str(value) for value in ((outcome.get("platform_query") or {}).get("ticket"),
+                                 (outcome.get("platform_query") or {}).get("status")) if value),
+    "template_read": lambda outcome, _: "/".join(
+        str(value) for value in ((outcome.get("platform_query") or {}).get("section"),
+                                 (outcome.get("platform_query") or {}).get("id")) if value),
+    "trace_read": lambda outcome, _: (outcome.get("platform_query") or {}).get("run") or "",
 }
 
 

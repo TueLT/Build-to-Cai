@@ -82,7 +82,8 @@ from template.model import BUILTIN_TOOLS, AgentMember, Effect, Template
 # 16: đổi tên built-in theo Spec 063 (resource của grant `source.read` theo tên mới: `metrics_query`, `sandbox_run`,
 #     `files_list`/`files_read`/`files_save` thay `conversation_files`, `calendar_find_free_slots`; `template.propose` theo
 #     `template_request_change`).
-DERIVATION_VERSION = 16
+# 17: resource `org:<org_id>` nhận `ticket.create` / `ticket.manage` (ticket yêu cầu thay đổi, Spec 065).
+DERIVATION_VERSION = 17
 
 
 @dataclass(frozen=True)

@@ -14,7 +14,8 @@ TOOL_IDS = tuple(sorted(BUILTIN_TOOL_DEFINITIONS))
 # decision), không qua `tool_request`: `plan_update` (Spec 062 sửa đổi 10/10/2026; tool id = tên function, Spec 063;
 # outcome `plan_proposal`).
 # Spec 063 §3 (C4): `routine_create`/`routine_update`/`routine_delete` là đề xuất effect của platform (requester duyệt).
-CONTROL_TOOL_IDS = frozenset({"plan_update", "routine_create", "routine_update", "routine_delete"})
+# Spec 065 §6: `template_update` cũng vậy (luôn người duyệt).
+CONTROL_TOOL_IDS = frozenset({"plan_update", "routine_create", "routine_update", "routine_delete", "template_update"})
 
 
 def effective_tools(agent) -> tuple[str, ...]:

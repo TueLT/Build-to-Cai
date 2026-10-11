@@ -855,6 +855,40 @@ export interface paths {
      */
     get: operations["get_current_template"];
   };
+  "/api/v1/tickets": {
+    /**
+     * List Tickets
+     * @description Ticket của caller (hoặc mọi ticket với `ticket.manage`), lọc theo trạng thái / từ khóa; kèm lựa chọn `area`.
+     */
+    get: operations["list_tickets"];
+    /**
+     * Create Ticket
+     * @description Tạo ticket (số `T-n` theo org); người có `ticket.manage` nhận chuông `ticket.created`; audit `ticket.created`.
+     */
+    post: operations["create_ticket"];
+  };
+  "/api/v1/tickets/{number}": {
+    /**
+     * Get Ticket
+     * @description Ticket + trích đoạn + luồng bình luận.
+     */
+    get: operations["get_ticket"];
+  };
+  "/api/v1/tickets/{number}/comments": {
+    /**
+     * Comment Ticket
+     * @description Bình luận; phía bên kia nhận chuông `ticket.updated`.
+     */
+    post: operations["comment_ticket"];
+  };
+  "/api/v1/tickets/{number}/status": {
+    /**
+     * Set Ticket Status
+     * @description Đổi trạng thái (cần `ticket.manage`): thêm dòng hệ thống, người gửi nhận chuông `ticket.updated`. Idempotent: đã ở
+     * trạng thái đó thì không đổi gì (không cần Idempotency-Key).
+     */
+    put: operations["set_ticket_status"];
+  };
 }
 
 export type webhooks = Record<string, never>;
@@ -897,7 +931,7 @@ export interface components {
      * Action
      * @enum {string}
      */
-    Action: "conversation.read" | "conversation.create" | "conversation.write" | "agent.execute" | "agent.read" | "agent.configure" | "agent.create" | "routine.read" | "routine.configure" | "routine.trigger" | "request.read" | "request.cancel" | "request.reply" | "task.read" | "task.create" | "source.read" | "knowledge.retrieve" | "report.publish" | "approval.read" | "approval.decide" | "effect.read" | "notification.read" | "notification.create" | "notification.mark_read" | "tool.execute" | "admin.view" | "connector.manage" | "identity.read" | "identity.link" | "preference.read" | "preference.write" | "memory.read" | "memory.write" | "role.manage" | "template.propose";
+    Action: "conversation.read" | "conversation.create" | "conversation.write" | "agent.execute" | "agent.read" | "agent.configure" | "agent.create" | "routine.read" | "routine.configure" | "routine.trigger" | "request.read" | "request.cancel" | "request.reply" | "task.read" | "task.create" | "source.read" | "knowledge.retrieve" | "report.publish" | "approval.read" | "approval.decide" | "effect.read" | "notification.read" | "notification.create" | "notification.mark_read" | "tool.execute" | "admin.view" | "connector.manage" | "identity.read" | "identity.link" | "preference.read" | "preference.write" | "memory.read" | "memory.write" | "role.manage" | "template.propose" | "ticket.create" | "ticket.manage";
     /**
      * AdminAgentStatView
      * @description Số liệu 24 giờ gần nhất của một agent (theo lúc tạo run). Chỉ đếm và thời lượng, không có nội dung.
@@ -2346,6 +2380,7 @@ export interface components {
       status: components["schemas"]["ProposalStatus"];
       step?: components["schemas"]["StepApprovalView"] | null;
       task_effect?: components["schemas"]["TaskEffectView"] | null;
+      template_update?: components["schemas"]["TemplateUpdateView"] | null;
       tool_effect?: components["schemas"]["ToolEffectView"] | null;
       /** Version */
       version: number;
@@ -3110,6 +3145,24 @@ export interface components {
       summary?: string;
       /** Target */
       target?: string | null;
+    };
+    /**
+     * CreateTicketCommand
+     * @description Tạo ticket từ trang Tickets (không có trích đoạn). `area` = `agent:<id>`, `skill:<id>`, `role:<id>` của Template hiện
+     * hành hoặc `unknown`; bỏ trống = không rõ.
+     */
+    CreateTicketCommand: {
+      /** Area */
+      area?: string | null;
+      /** Description */
+      description: string;
+      /** Title */
+      title: string;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "wrong_answer" | "new_capability" | "access" | "data" | "other";
     };
     /**
      * DebateArgumentView
@@ -5847,6 +5900,259 @@ export interface components {
       risk_tier: "R" | "RX" | "W" | "X";
       /** Tool Id */
       tool_id: string;
+    };
+    /**
+     * TemplateUpdateItemView
+     * @description Một mục bị đổi của `template_update` (Spec 065 §7): unified diff trên YAML của mục (trước → sau).
+     */
+    TemplateUpdateItemView: {
+      /**
+       * Change
+       * @enum {string}
+       */
+      change: "add" | "update" | "remove";
+      /** Diff */
+      diff: string;
+      /** Id */
+      id?: string | null;
+      /** Section */
+      section: string;
+    };
+    /**
+     * TemplateUpdateView
+     * @description Thẻ duyệt `template_update` (Spec 065 §6, §7): diff theo mục dựng lúc đề xuất trên Template `base_version`.
+     * `unavailable`: không dựng được (mã ở `code`, lý do ở `message`) — duyệt sẽ thất bại.
+     */
+    TemplateUpdateView: {
+      /** Base Version */
+      base_version?: number | null;
+      /** Code */
+      code?: string | null;
+      /**
+       * Items
+       * @default []
+       */
+      items?: components["schemas"]["TemplateUpdateItemView"][];
+      /** Message */
+      message?: string | null;
+      /**
+       * Note
+       * @default
+       */
+      note?: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "ok" | "unavailable";
+      /**
+       * Ticket Refs
+       * @default []
+       */
+      ticket_refs?: string[];
+    };
+    /** TicketAreaOption */
+    TicketAreaOption: {
+      /** Area */
+      area: string;
+      /** Label */
+      label: string;
+    };
+    /** TicketCommentCommand */
+    TicketCommentCommand: {
+      /** Text */
+      text: string;
+    };
+    /**
+     * TicketCommentView
+     * @description Một dòng trong luồng: bình luận (`comment`; `via_agent_id` khi agent viết thay người) hoặc dòng hệ thống (`status`,
+     * `resolution`).
+     */
+    TicketCommentView: {
+      /** Author Id */
+      author_id: string;
+      /** Author Name */
+      author_name: string;
+      /** Comment Id */
+      comment_id: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "comment" | "status" | "resolution";
+      /** Text */
+      text: string;
+      /** Via Agent Id */
+      via_agent_id?: string | null;
+      /** Via Agent Name */
+      via_agent_name?: string | null;
+    };
+    /** TicketExcerptTool */
+    TicketExcerptTool: {
+      /** Agent Id */
+      agent_id: string;
+      /** Tool Id */
+      tool_id: string;
+    };
+    /**
+     * TicketExcerptView
+     * @description Trích đoạn lưu lúc tạo (§3): câu hỏi, câu trả lời (mỗi phần đã cắt ≤ ~2.000 ký tự), tên tool đã chạy (không input/output).
+     */
+    TicketExcerptView: {
+      /** Answer */
+      answer?: string | null;
+      /**
+       * Question
+       * @default
+       */
+      question?: string;
+      /** Run Id */
+      run_id?: string | null;
+      /**
+       * Tools
+       * @default []
+       */
+      tools?: components["schemas"]["TicketExcerptTool"][];
+      /**
+       * Truncated
+       * @default false
+       */
+      truncated?: boolean;
+    };
+    /**
+     * TicketList
+     * @description Người gửi thấy ticket của mình; `ticket.manage` thấy mọi ticket của org (tối đa 100, cập nhật mới nhất trước).
+     */
+    TicketList: {
+      /**
+       * Area Options
+       * @default []
+       */
+      area_options?: components["schemas"]["TicketAreaOption"][];
+      /** Can Create */
+      can_create: boolean;
+      /** Can Manage */
+      can_manage: boolean;
+      /** Items */
+      items: components["schemas"]["TicketSummaryView"][];
+    };
+    /** TicketStatusCommand */
+    TicketStatusCommand: {
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "open" | "in_progress" | "resolved" | "rejected";
+    };
+    /** TicketSummaryView */
+    TicketSummaryView: {
+      /** Area */
+      area?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Created By */
+      created_by: string;
+      /** Created By Name */
+      created_by_name: string;
+      last_comment?: components["schemas"]["TicketCommentView"] | null;
+      /** Number */
+      number: number;
+      /** Ref */
+      ref: string;
+      /** Resolved Version */
+      resolved_version?: number | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "open" | "in_progress" | "resolved" | "rejected";
+      /** Ticket Id */
+      ticket_id: string;
+      /** Title */
+      title: string;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "wrong_answer" | "new_capability" | "access" | "data" | "other";
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /**
+     * TicketView
+     * @description Chi tiết: mô tả, trích đoạn, nguồn tham chiếu (`{conversation_id, run_id}`, không cấp quyền đọc), luồng bình luận.
+     */
+    TicketView: {
+      /** Area */
+      area?: string | null;
+      /**
+       * Can Comment
+       * @default true
+       */
+      can_comment?: boolean;
+      /**
+       * Can Manage
+       * @default false
+       */
+      can_manage?: boolean;
+      /**
+       * Comments
+       * @default []
+       */
+      comments?: components["schemas"]["TicketCommentView"][];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Created By */
+      created_by: string;
+      /** Created By Name */
+      created_by_name: string;
+      /** Description */
+      description: string;
+      excerpt?: components["schemas"]["TicketExcerptView"] | null;
+      last_comment?: components["schemas"]["TicketCommentView"] | null;
+      /** Number */
+      number: number;
+      /** Ref */
+      ref: string;
+      /** Resolved Version */
+      resolved_version?: number | null;
+      /** Source */
+      source?: {
+        [key: string]: unknown;
+      } | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "open" | "in_progress" | "resolved" | "rejected";
+      /** Ticket Id */
+      ticket_id: string;
+      /** Title */
+      title: string;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "wrong_answer" | "new_capability" | "access" | "data" | "other";
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
     };
     /**
      * ToolEffectView
@@ -13128,6 +13434,312 @@ export interface operations {
       };
       /** @description Not Implemented */
       501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Tickets
+   * @description Ticket của caller (hoặc mọi ticket với `ticket.manage`), lọc theo trạng thái / từ khóa; kèm lựa chọn `area`.
+   */
+  list_tickets: {
+    parameters: {
+      query?: {
+        status?: ("open" | "in_progress" | "resolved" | "rejected") | null;
+        q?: string | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TicketList"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Ticket
+   * @description Tạo ticket (số `T-n` theo org); người có `ticket.manage` nhận chuông `ticket.created`; audit `ticket.created`.
+   */
+  create_ticket: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateTicketCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["TicketView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Ticket
+   * @description Ticket + trích đoạn + luồng bình luận.
+   */
+  get_ticket: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        number: number;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TicketView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Comment Ticket
+   * @description Bình luận; phía bên kia nhận chuông `ticket.updated`.
+   */
+  comment_ticket: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        number: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TicketCommentCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["TicketView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Set Ticket Status
+   * @description Đổi trạng thái (cần `ticket.manage`): thêm dòng hệ thống, người gửi nhận chuông `ticket.updated`. Idempotent: đã ở
+   * trạng thái đó thì không đổi gì (không cần Idempotency-Key).
+   */
+  set_ticket_status: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        number: number;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TicketStatusCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TicketView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

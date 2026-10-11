@@ -76,6 +76,35 @@ describe('ApprovalDialog — phiếu duyệt tối giản trong hội thoại', 
     expect(runs).not.toHaveTextContent('Sẽ chuyển cho');
   });
 
+  it('Spec 065 §7: đề xuất template_update của trợ lý quản trị hiện diff trước → sau theo mục, ticket và ghi chú', async () => {
+    open({
+      ...VIEW, action: 'template_update', recipient_ref: 'tool:template_update', tool_effect: null,
+      canonical_payload: { title: 'Sửa Template: skills/planning-work', summary: 'T-3: Sửa giờ ca', fields: {} },
+      template_update: { status: 'ok', base_version: 12, note: 'Sửa giờ ca sáng', ticket_refs: ['T-3'], items: [
+        { section: 'skills', id: 'planning-work', change: 'update',
+          diff: ['--- skills/planning-work (trước)', '+++ skills/planning-work (sau)', '@@ -1,2 +1,2 @@',
+            ' instructions: |', '-  Ca sáng 9h', '+  Ca sáng 7h'].join('\n') },
+      ] },
+    });
+    const dialog = await screen.findByRole('dialog');
+    const card = within(dialog).getByTestId('template-update');
+    expect(card).toHaveTextContent('Template version mới từ v12');
+    expect(within(card).getByTestId('template-update-tickets')).toHaveTextContent('T-3');
+    expect(card).toHaveTextContent('Sửa giờ ca sáng');
+    expect(within(card).getByText('skills/planning-work')).toBeInTheDocument();
+    expect(within(card).getByText('-  Ca sáng 9h', { normalizer: (text) => text })).toBeInTheDocument();
+    expect(within(card).getByText('+  Ca sáng 7h', { normalizer: (text) => text })).toBeInTheDocument();
+    expect(card).not.toHaveTextContent('+++');
+    expect(within(dialog).getByRole('button', { name: 'Duyệt' })).toBeEnabled();
+  });
+
+  it('Spec 065: template_update không dựng được thì báo duyệt sẽ thất bại', async () => {
+    open({ ...VIEW, action: 'template_update', recipient_ref: 'tool:template_update', tool_effect: null,
+      template_update: { status: 'unavailable', code: 'invalid_change', message: 'skills/x không tồn tại.' } });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByTestId('template-update-unavailable')).toHaveTextContent('skills/x không tồn tại.');
+  });
+
   it('Duyệt gửi đúng revision + version, báo đã quyết định rồi đóng', async () => {
     const { stub, onClose, onDecided } = open();
     fireEvent.click(await screen.findByRole('button', { name: 'Duyệt' }));

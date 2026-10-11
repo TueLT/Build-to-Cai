@@ -27,6 +27,7 @@ import { stripCitations } from './displayText';
 import { useDirectory } from '../../api/useDirectory';
 import { MessageSources } from './MessageSources';
 import { CalendarErrorNotice, MeetingEffectCard, calendarAction, calendarErrorCode } from './MeetingEffectCard';
+import { TemplateUpdateCard } from './TemplateUpdateCard';
 import {
   effectStatusLabel,
   HANDOFF_STATUS_TONE,
@@ -510,6 +511,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
 
               {meeting && <MeetingEffectCard action={meeting} args={(payload.fields ?? {}) as Record<string, unknown>} />}
               {toolEffect && <ToolEffectDetails tool={toolEffect} args={payload.fields ?? {}} />}
+              {view.template_update && <TemplateUpdateCard update={view.template_update} />}
 
               {kind !== 'step' && payload.requested_followup && payload.requested_followup !== payload.summary && (
                 <div className="rounded-lg border border-[var(--amber)]/30 bg-[var(--amber-soft)] p-3">

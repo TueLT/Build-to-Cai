@@ -271,6 +271,13 @@ ROUTES: dict[tuple[str, str], Expectation] = {
          "body": {"title": "Role sửa", "expected_template_version": 1}}),
     ("PUT", f"{V1}/template-changes/{{proposal_id}}/dismissal"): Expectation(403, f"{V1}/template-changes/{{proposal_id}}/dismissal"),
     ("DELETE", f"{V1}/template-changes/{{proposal_id}}/dismissal"): Expectation(403, f"{V1}/template-changes/{{proposal_id}}/dismissal"),
+    # --- Ticket (Spec 065): ticket.create (của chính mình) hoặc ticket.manage (mọi ticket); kiểm quyền trước khi tra ticket ---
+    ("GET", f"{V1}/tickets"): Expectation(403, f"{V1}/tickets"),
+    ("POST", f"{V1}/tickets"): Expectation(
+        403, f"{V1}/tickets", {"title": "Ticket thử", "type": "other", "description": "Mô tả"}),
+    ("GET", f"{V1}/tickets/{{number}}"): Expectation(403, f"{V1}/tickets/1"),
+    ("POST", f"{V1}/tickets/{{number}}/comments"): Expectation(403, f"{V1}/tickets/1/comments", {"text": "Bình luận"}),
+    ("PUT", f"{V1}/tickets/{{number}}/status"): Expectation(403, f"{V1}/tickets/1/status", {"status": "in_progress"}),
     # --- Trang Kết nối (Spec 016): cần connector.manage trên org của viewer; kiểm quyền trước khi tra danh mục ---
     ("GET", f"{V1}/connectors"): Expectation(403, f"{V1}/connectors"),
     ("GET", f"{V1}/connectors/{{connector_id}}/tools"): Expectation(403, f"{V1}/connectors/servicedesk/tools"),

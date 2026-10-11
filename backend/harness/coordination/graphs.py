@@ -100,6 +100,7 @@ from harness.runtime.types import (
     TEMPLATE_CHANGE_TOOL_ID,
     ROUTINE_LIST_TOOL_ID,
     NOTIFY_TOOL_ID,
+    PLATFORM_QUERY_TOOL_IDS,
     FileQuery,
     AskParentOutcome,
     ChildResult,
@@ -1118,6 +1119,8 @@ def build_agent_graph(
     template_change: TemplateChangePort | None = None,
     routines: Any = None,
     notify: Any = None,
+    ticket_tools: Any = None,
+    ticket_tool_ids: Collection[str] | None = None,
     sandbox_exec: SandboxExecPort | None = None,
     conversation_files: ConversationFilesPort | None = None,
     knowledge_tools: Collection[str] | None = None,
@@ -1170,6 +1173,9 @@ def build_agent_graph(
       không bind tool đó. Kết quả vào `tool_results`.
     - `template_change` (Spec 058 §8): built-in `template_request_change` gửi yêu cầu sửa Template cho admin duyệt thay
       requester (không áp thay đổi); None = agent không bind tool đó. Kết quả vào `tool_results`.
+    - `ticket_tools` (Spec 065): built-in `ticket_create`/`ticket_list`/`ticket_read`/`ticket_comment`/
+      `ticket_update_status`, `template_read`, `trace_read` — một port, quyền của requester kiểm trong service;
+      `ticket_tool_ids` = các tool trong nhóm agent bind (None = cả nhóm khi có port). Kết quả vào `tool_results`.
     - `sandbox_exec` (Spec 031 §2): built-in `sandbox_run` backend docker — code chạy trong container không mạng của
       cây run như tool call thường; None = agent không bind tool đó (hoặc backend hosted, code đi trong lượt model theo
       Spec 024, không qua `tool_request`). Kết quả vào `tool_results`.
@@ -1263,6 +1269,8 @@ def build_agent_graph(
 
     knowledge_bound = KNOWLEDGE_TOOL_IDS if knowledge_tools is None else frozenset(knowledge_tools)
     files_bound = FILES_TOOL_IDS if files_tools is None else frozenset(files_tools)
+    ticket_bound = (frozenset() if ticket_tools is None else PLATFORM_QUERY_TOOL_IDS if ticket_tool_ids is None
+                    else frozenset(ticket_tool_ids))
 
     def builtin_tools() -> list[str]:
         def grouped(tool: str, port: Any, bound: frozenset[str]) -> Any:
@@ -1277,7 +1285,8 @@ def build_agent_graph(
             (FILES_SAVE_TOOL_ID, grouped(FILES_SAVE_TOOL_ID, conversation_files, files_bound)),
             (MEMORY_TOOL_ID, memory), (MEETING_TOOL_ID, meeting), (TEMPLATE_CHANGE_TOOL_ID, template_change),
             (SANDBOX_TOOL_ID, sandbox_exec), (LOAD_SKILL_TOOL_ID, skills), (ROUTINE_LIST_TOOL_ID, routines),
-            (NOTIFY_TOOL_ID, notify))
+            (NOTIFY_TOOL_ID, notify),
+            *((tool, ticket_tools if tool in ticket_bound else None) for tool in sorted(PLATFORM_QUERY_TOOL_IDS)))
                 if port is not None]
 
     def connector_tools(agent_id: str) -> list[str]:
@@ -1793,7 +1802,8 @@ def build_agent_graph(
                      tool, type(exc).__name__, exc_info=exc)
         message = platform_message("tool.internal_error", tool=tool, error=type(exc).__name__)
         if connector or tool in {*FILES_TOOL_IDS, MEMORY_TOOL_ID, MEETING_TOOL_ID, TEMPLATE_CHANGE_TOOL_ID,
-                                 SANDBOX_TOOL_ID, LOAD_SKILL_TOOL_ID, ROUTINE_LIST_TOOL_ID, NOTIFY_TOOL_ID}:
+                                 SANDBOX_TOOL_ID, LOAD_SKILL_TOOL_ID, ROUTINE_LIST_TOOL_ID, NOTIFY_TOOL_ID,
+                                 *PLATFORM_QUERY_TOOL_IDS}:
             field = "tool_results"
             result: Any = ToolCallResult(tool_id=tool, call_id=uuid.uuid4().hex, status="error",
                                          error=ToolCallError(code="internal_error", message=message),
@@ -1884,6 +1894,13 @@ def build_agent_graph(
                     return tool_unavailable(state, NOTIFY_TOOL_ID, f"agent không được bind {NOTIFY_TOOL_ID}")
                 result = notify.send(request.notify_query, run_id=state["run_id"], agent_id=state["agent_id"],
                                      scope_ref=state["scope_ref"], call_id=uuid.uuid4().hex)
+                field = "tool_results"
+            elif request.tool in PLATFORM_QUERY_TOOL_IDS:
+                # Spec 065: ticket / template_read / trace_read dưới danh tính requester (service kiểm quyền, có audit).
+                if ticket_tools is None or request.tool not in ticket_bound:
+                    return tool_unavailable(state, request.tool, f"agent không được bind {request.tool}")
+                result = ticket_tools.run(request, run_id=state["run_id"], agent_id=state["agent_id"],
+                                          scope_ref=state["scope_ref"], call_id=uuid.uuid4().hex)
                 field = "tool_results"
             elif request.tool == LOAD_SKILL_TOOL_ID:
                 if skills is None:

@@ -19,7 +19,10 @@ const TZ: Opt[] = [['Asia/Ho_Chi_Minh', 'Asia/Ho_Chi_Minh (giờ Việt Nam)'], 
 const FIXED_SOURCE_TOOLS = ['knowledge_search', 'knowledge_read', 'sandbox_run', 'files_list', 'files_read', 'files_save',
   'memory', 'calendar_find_free_slots', 'template_request_change', 'plan_update',
   // Spec 063 §3: routine và thông báo cho requester.
-  'routine_list', 'routine_create', 'routine_update', 'routine_delete', 'notify'];
+  'routine_list', 'routine_create', 'routine_update', 'routine_delete', 'notify',
+  // Spec 065: ticket và công cụ của trợ lý quản trị.
+  'ticket_create', 'ticket_list', 'ticket_read', 'ticket_comment', 'ticket_update_status', 'template_read', 'trace_read',
+  'template_update'];
 
 const freeId = (stem: string, taken: string[]) => {
   let n = 1;

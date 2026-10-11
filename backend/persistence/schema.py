@@ -1298,6 +1298,67 @@ template_change_dismissals = Table(
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
 )
 
+# --- Ticket yêu cầu thay đổi (Spec 065, migration 0063) ---
+
+TICKET_TYPES = ("wrong_answer", "new_capability", "access", "data", "other")
+TICKET_STATUSES = ("open", "in_progress", "resolved", "rejected")
+# `comment`: bình luận của người (có `via_agent_id` khi agent viết thay); `status`: dòng hệ thống khi đổi trạng thái;
+# `resolution`: dòng hệ thống khi `template_update` áp thành công ("Đã xử lý ở Template vN").
+TICKET_COMMENT_KINDS = ("comment", "status", "resolution")
+
+# Bộ đếm số ticket theo org: số `T-n` cấp bằng upsert tăng `last_number` trong transaction tạo ticket.
+ticket_counters = Table(
+    "ticket_counters", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("last_number", Integer, nullable=False),
+    CheckConstraint("last_number >= 1", name="last_number_positive"),
+)
+
+# Ticket: người dùng mô tả vấn đề/nhu cầu, admin quyết định thay đổi. `excerpt` = trích đoạn hội thoại người gửi chia sẻ lúc
+# tạo (câu hỏi, câu trả lời, tên tool đã chạy); `source` = {conversation_id, run_id} chỉ để tham chiếu (không cấp quyền đọc).
+tickets = Table(
+    "tickets", metadata,
+    Column("ticket_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("number", Integer, nullable=False),
+    Column("title", Text, nullable=False),
+    Column("type", Text, nullable=False),
+    Column("description", Text, nullable=False),
+    Column("area", Text),
+    Column("excerpt", JSONB()),
+    Column("source", JSONB()),
+    Column("status", Text, nullable=False, server_default=text("'open'")),
+    Column("created_by", Text, nullable=False),
+    Column("resolved_version", Integer),
+    _created(),
+    _updated(),
+    _version(),
+    UniqueConstraint("org_id", "ticket_id"),
+    UniqueConstraint("org_id", "number"),
+    CheckConstraint("number >= 1", name="number_positive"),
+    CheckConstraint(_in("type", TICKET_TYPES), name="type"),
+    CheckConstraint(_in("status", TICKET_STATUSES), name="status"),
+    _same_org_fk(["created_by"], "principals", ["principal_id"]),
+)
+
+# Luồng bình luận duy nhất giữa người gửi và người xử lý (kể cả dòng hệ thống đổi trạng thái / đã xử lý).
+ticket_comments = Table(
+    "ticket_comments", metadata,
+    Column("comment_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("ticket_id", Text, nullable=False),
+    Column("author_id", Text, nullable=False),
+    Column("via_agent_id", Text),
+    Column("kind", Text, nullable=False, server_default=text("'comment'")),
+    Column("text", Text, nullable=False),
+    _created(),
+    _created_seq(),
+    CheckConstraint(_in("kind", TICKET_COMMENT_KINDS), name="kind"),
+    _same_org_fk(["ticket_id"], "tickets", ["ticket_id"]),
+    _same_org_fk(["author_id"], "principals", ["principal_id"]),
+    Index("ix_ticket_comments_org_ticket_seq", "org_id", "ticket_id", "created_seq"),
+)
+
 SESSION_AUTH_METHODS = ("google",)
 
 # Phiên đăng nhập cookie `cai_session` (Q9): chỉ lưu HMAC của token (khóa `CAI_SESSION_SECRET`), không lưu token.

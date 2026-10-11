@@ -27,10 +27,14 @@ def test_builtin_definitions_are_source_of_tool_ids():
     # tool_request.
     # Spec 063 §3: `routine_list`/`notify` qua tool_request; `routine_create`/`routine_update`/`routine_delete` là đề xuất
     # effect của platform (hành động điều khiển, requester duyệt).
+    # Spec 065: ticket_* / template_read / trace_read qua tool_request; template_update là effect của platform (luôn người
+    # duyệt).
     assert TOOL_IDS == ("calendar_find_free_slots", "files_list", "files_read", "files_save", "knowledge_read",
                         "knowledge_search", "memory", "metrics_query", "notify", "plan_update", "routine_create",
-                        "routine_delete", "routine_list", "routine_update", "sandbox_run", "template_request_change")
-    assert CONTROL_TOOL_IDS == {"plan_update", "routine_create", "routine_update", "routine_delete"}
+                        "routine_delete", "routine_list", "routine_update", "sandbox_run", "template_read",
+                        "template_request_change", "template_update", "ticket_comment", "ticket_create", "ticket_list",
+                        "ticket_read", "ticket_update_status", "trace_read")
+    assert CONTROL_TOOL_IDS == {"plan_update", "routine_create", "routine_update", "routine_delete", "template_update"}
     assert tuple(sorted(BUILTIN_TOOL_DEFINITIONS)) == TOOL_IDS
     assert all(tool_id == d.tool_id for tool_id, d in BUILTIN_TOOL_DEFINITIONS.items())
 
@@ -97,11 +101,17 @@ def test_builtin_required_actions_match_binding_grants():
     # `plan_update` (Spec 062) W: chỉ ghi kế hoạch của chính run, không có grant riêng (quyền = agent.execute ∩ bind).
     # Spec 063 §3: `routine_create`/`routine_update`/`routine_delete` W (requester duyệt như effect); `notify` W (chỉ gửi
     # cho requester, có trần mỗi run). Không grant riêng: quyền = agent.execute ∩ bind ∩ quyền routine của requester.
+    # Spec 065: `ticket_create`/`ticket_comment`/`ticket_update_status` W (ghi ticket thay requester, quyền ticket của
+    # requester kiểm ở service), `template_update` W (luôn thẻ duyệt của người); không grant riêng.
+    ticket_writes = {"ticket_create", "ticket_comment", "ticket_update_status", "template_update"}
     assert all(d.risk_tier is ToolRiskTier.R for tool_id, d in BUILTIN_TOOL_DEFINITIONS.items()
                if tool_id not in {"memory", "template_request_change", "files_save", "plan_update", "routine_create",
-                                  "routine_update", "routine_delete", "notify"})
+                                  "routine_update", "routine_delete", "notify", *ticket_writes})
+    assert all(BUILTIN_TOOL_DEFINITIONS[tool].risk_tier is ToolRiskTier.W for tool in ticket_writes)
     assert all(BUILTIN_TOOL_DEFINITIONS[tool].required_actions == ()
-               for tool in ("routine_list", "routine_create", "routine_update", "routine_delete", "notify"))
+               for tool in ("routine_list", "routine_create", "routine_update", "routine_delete", "notify",
+                            "ticket_create", "ticket_list", "ticket_read", "ticket_comment", "ticket_update_status",
+                            "template_read", "trace_read", "template_update"))
     assert BUILTIN_TOOL_DEFINITIONS["plan_update"].risk_tier is ToolRiskTier.W
     assert BUILTIN_TOOL_DEFINITIONS["plan_update"].required_actions == ()
     assert BUILTIN_TOOL_DEFINITIONS["memory"].risk_tier is ToolRiskTier.W

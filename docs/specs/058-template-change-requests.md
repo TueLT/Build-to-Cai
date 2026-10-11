@@ -1,5 +1,8 @@
 # SPEC 058 — Yêu cầu sửa Template gửi admin duyệt
 
+> **Bị thay bởi [Spec 065](065-tickets-and-admin-assistant.md)** (ticket + trợ lý quản trị): UI của spec này đã tháo, Green SM
+> không còn `template.propose`/`template_request_change`; route, service, bảng và test giữ nguyên, code sẽ xóa ở đợt sau.
+
 > Tên tool đổi theo [Spec 063](063-tools-skills-naming-and-capabilities.md): built-in `template_change` → `template_request_change`.
 
 - Trạng thái: **Draft, chờ Project Lead duyệt**. Code đã implement kèm test trên nhánh `feat/template-change-tickets`, chỉ merge sau khi spec được duyệt. Spec này mở thêm một đường sửa Template ngoài quyết định "lưu trực tiếp, không qua draft/approval" của config editor và [Spec 056](056-role-config-tab.md) §3, và thuộc phạm vi Template (Scope §5).

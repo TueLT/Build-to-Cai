@@ -1,7 +1,7 @@
 import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { setThemePreference, useResolvedTheme } from './lib/theme';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { NavPage, Persona, PersonaId } from './types/cai-workspace';
 import {
@@ -49,6 +49,7 @@ import { MembersView } from './components/workspace/MembersView';
 import { AdminView, useAdminAccess } from './components/workspace/AdminView';
 import { SettingsView } from './components/workspace/SettingsView';
 import { TelegramLinkPanel } from './components/workspace/TelegramLinkPanel';
+import { TicketsView, ticketNumber, useTicketAccess } from './components/workspace/TicketsView';
 import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
@@ -67,7 +68,8 @@ const SIDEBAR_COLLAPSED_KEY = 'cai.sidebar.collapsed';
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
 // Trang Thành viên có hồ sơ ngay trong trang (Danh bạ: danh sách + hồ sơ), không cần Inspector.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'members', 'admin', 'template', 'settings', 'telegram'];
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'members', 'admin', 'template', 'settings', 'telegram',
+  'tickets'];
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
 // Spec 055: agent hỏi thành viên phòng (`room.question`), người được @ trong phòng (`room.mention`).
@@ -76,6 +78,8 @@ const CONVERSATION_KINDS = ['routine.alert', 'routine.failed', 'agent.message', 
   'room.question', 'room.mention'];
 // Notification trỏ tới task (target_ref = task_id).
 const TASK_KINDS = ['task.assigned', 'task.cancelled'];
+// Spec 065 §9: notification trỏ tới ticket (target_ref = `T-n`) → mở trang Tickets ở ticket đó.
+const TICKET_KINDS = ['ticket.created', 'ticket.updated'];
 
 /** Mỗi tab có URL riêng để F5/deep link không rơi về workspace (điều hướng client, không đổi API). */
 function pathForPage(page: NavPage): string {
@@ -94,6 +98,7 @@ function navPageFromPath(pathname: string): NavPage {
   // Trang Kết nối nằm trong Cài đặt; `/connections` (URL quay về của OAuth connector) chuyển sang `/settings/connectors`.
   if (pathname.startsWith('/settings') || pathname.startsWith('/connections')) return 'settings';
   if (pathname.startsWith('/telegram')) return 'telegram';
+  if (pathname.startsWith('/tickets')) return 'tickets';
   return 'workspace';
 }
 
@@ -101,6 +106,15 @@ function navPageFromPath(pathname: string): NavPage {
 function AdminRoute({ devUser }: { devUser: string }) {
   const state = useLocation().state as { adminTab?: string } | null;
   return <AdminView devUser={devUser} initialTab={state?.adminTab} />;
+}
+
+/** Trang Tickets (Spec 065 §7): `/tickets/:number` mở thẳng ticket đó (deep link từ thông báo). */
+function TicketsRoute({ devUser }: { devUser: string }) {
+  const { number } = useParams();
+  const navigate = useNavigate();
+  const selected = number && /^\d+$/.test(number) ? Number(number) : null;
+  return <TicketsView devUser={devUser} selected={selected}
+    onSelect={(next) => navigate(next == null ? '/tickets' : `/tickets/${next}`)} />;
 }
 
 /** `/connections` cũ (và URL quay về của OAuth connector, CAI_GOOGLE_MCP_RETURN_URL) → mục Kết nối trong Cài đặt, giữ query
@@ -336,6 +350,7 @@ function WorkspaceApp({
   const stream = useWorkspaceStream(devUser);
   // Mục "Quản trị" chỉ hiện khi API cho phép (Spec 013 §5): thử GET /admin/overview, 403 thì ẩn.
   const canViewAdmin = useAdminAccess(devUser);
+  const canUseTickets = useTicketAccess(devUser);
   // Mục "Cài đặt" hiện cho mọi member (Spec 032: phần "Tài khoản Google của bạn" ai cũng dùng được); từng mục
   // con tự probe quyền (403 thì ẩn): Model (Spec 033) và phần quản trị Kết nối (Spec 016 §5).
 
@@ -537,6 +552,10 @@ function WorkspaceApp({
         setActiveProposalId(notification.target_ref);
       } else if (TASK_KINDS.includes(notification.kind)) {
         void openTaskById(notification.target_ref);
+      } else if (TICKET_KINDS.includes(notification.kind)) {
+        const number = ticketNumber(notification.target_ref);
+        setIsInspectorOpen(false); setIsMobileSidebarOpen(false);
+        navigate(number == null ? '/tickets' : `/tickets/${number}`);
       }
     },
     [goToConversation, openTaskById, handleMarkNotificationRead, navigate, changePage]
@@ -633,6 +652,7 @@ function WorkspaceApp({
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         showAdmin={canViewAdmin}
         showSettings
+        showTickets={canUseTickets}
         activeThreadId={activeThreadId}
         onOpenThread={openThread}
         // Admin (có `admin.view`) không dùng phòng chat: ẩn mục "Phòng" ở thanh bên.
@@ -844,6 +864,9 @@ function WorkspaceApp({
               } />
 
               <Route path="/telegram" element={<TelegramLinkPanel devUser={devUser} />} />
+
+              <Route path="/tickets" element={<TicketsRoute devUser={devUser} />} />
+              <Route path="/tickets/:number" element={<TicketsRoute devUser={devUser} />} />
 
               <Route path="*" element={<Navigate to={WORKSPACE_PATH} replace />} />
             </Routes>

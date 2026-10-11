@@ -18,7 +18,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from governance.auth.actions import ACTION_REGISTRY, Action, ResourceType
 from harness.runtime.types import FilesListQuery, FilesReadQuery, FilesSaveQuery, KnowledgeReadQuery, \
     KnowledgeSearchQuery, MeetingQuery, MetricQuery, NotifyQuery, PlanContent, RoutineCreateArgs, RoutineDeleteArgs, \
-    RoutineListQuery, RoutineUpdateArgs, SandboxQuery, TemplateChangeQuery
+    RoutineListQuery, RoutineUpdateArgs, SandboxQuery, TemplateChangeQuery, TemplateReadArgs, TemplateUpdateArgs, \
+    TicketCommentArgs, TicketCreateArgs, TicketListArgs, TicketReadArgs, TicketStatusArgs, TraceReadArgs
 from memory.model import memory_tool_parameters
 
 
@@ -247,6 +248,49 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         description="Gửi một thông báo chuông ngắn cho requester (với run của routine: người tạo routine); không gửi được "
                     "cho người khác.",
         parameters=NotifyQuery.model_json_schema(), risk_tier=ToolRiskTier.W),
+    # Spec 065: ticket yêu cầu thay đổi. Không có grant riêng (như `notify`/routine): quyền = requester có `agent.execute` trên
+    # agent ∩ agent bind tool ∩ quyền ticket của requester (`ticket.create` / `ticket.manage`, kiểm qua service ticket dưới
+    # danh tính requester, có audit). Agent không bao giờ làm được điều requester không tự làm được ở trang Tickets.
+    "ticket_create": ToolDefinition(
+        tool_id="ticket_create", name="Tạo ticket",
+        description="Tạo ticket thay requester (tiêu đề, loại, mô tả, khu vực, trích đoạn hội thoại); preview=true chỉ dựng "
+                    "bản nháp để requester xác nhận.",
+        parameters=TicketCreateArgs.model_json_schema(), risk_tier=ToolRiskTier.W),
+    "ticket_list": ToolDefinition(
+        tool_id="ticket_list", name="Xem danh sách ticket",
+        description="Ticket requester xem được (người gửi: của mình; người xử lý: mọi ticket của org): số, tiêu đề, trạng "
+                    "thái, bình luận mới nhất.",
+        parameters=TicketListArgs.model_json_schema(), risk_tier=ToolRiskTier.R),
+    "ticket_read": ToolDefinition(
+        tool_id="ticket_read", name="Đọc ticket",
+        description="Một ticket requester xem được: mô tả, trích đoạn, nguồn, luồng bình luận.",
+        parameters=TicketReadArgs.model_json_schema(), risk_tier=ToolRiskTier.R),
+    "ticket_comment": ToolDefinition(
+        tool_id="ticket_comment", name="Bình luận ticket",
+        description="Bình luận trên ticket thay requester (hiện \"qua <agent>\"); phía bên kia nhận thông báo.",
+        parameters=TicketCommentArgs.model_json_schema(), risk_tier=ToolRiskTier.W),
+    "ticket_update_status": ToolDefinition(
+        tool_id="ticket_update_status", name="Đổi trạng thái ticket",
+        description="Đổi trạng thái ticket thay requester (cần ticket.manage); người gửi nhận thông báo.",
+        parameters=TicketStatusArgs.model_json_schema(), risk_tier=ToolRiskTier.W),
+    # Spec 065 §5: trợ lý quản trị đọc Template hiện hành (cùng quyền đọc của màn sửa Template, Spec 061: `role.manage`) và
+    # cây bước của run (Spec 062 admin trace view: chỉ cấu trúc, không input/output; `admin.view`).
+    "template_read": ToolDefinition(
+        tool_id="template_read", name="Đọc Template",
+        description="Đọc một mục của Template hiện hành (agents, skills, roles, AGENTS.md, triggers…); cần quyền sửa "
+                    "Template của requester.",
+        parameters=TemplateReadArgs.model_json_schema(), risk_tier=ToolRiskTier.R),
+    "trace_read": ToolDefinition(
+        tool_id="trace_read", name="Đọc trace của run",
+        description="Cây bước của một run: tên bước, trạng thái, thời lượng, token, mã lỗi — không có input/output; cần "
+                    "admin.view của requester.",
+        parameters=TraceReadArgs.model_json_schema(), risk_tier=ToolRiskTier.R),
+    # Spec 065 §6: đề xuất thay mục Template — effect của platform, LUÔN thẻ duyệt có diff cho requester (kể cả chế độ Tự
+    # động, không qua bộ duyệt tự động); áp bằng đúng service của `PUT /admin/template-config` dưới quyền requester.
+    "template_update": ToolDefinition(
+        tool_id="template_update", name="Sửa Template (cần duyệt)",
+        description="Đề xuất thay các mục Template (kèm ticket được xử lý); chỉ áp sau khi requester duyệt thẻ diff.",
+        parameters=TemplateUpdateArgs.model_json_schema(), risk_tier=ToolRiskTier.W),
 }
 
 

@@ -169,6 +169,14 @@ function openTab(name: string) {
 }
 
 describe('AdminView', () => {
+  it('Spec 065 §8: tab "Yêu cầu sửa Template" (Spec 058) đã tháo, không đọc /template-changes', async () => {
+    const stub = stubFetch(adminHandler);
+    renderAdmin();
+    expect(await screen.findByRole('tab', { name: 'Tổng quan' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Yêu cầu sửa Template/ })).not.toBeInTheDocument();
+    expect(stub.callsTo('/api/v1/template-changes')).toHaveLength(0);
+  });
+
   it('Tổng quan: chia 3 cột, mỗi chỉ số ghi rõ "hiện tại" hay "24 giờ gần nhất", tracing tắt, link trace có cấu hình', async () => {
     const stub = stubFetch(adminHandler);
     renderAdmin();

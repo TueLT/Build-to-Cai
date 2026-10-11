@@ -68,6 +68,11 @@ READ_ROUTES = [
     # Spec 058: Ẩn/bỏ ẩn yêu cầu đã xử lý là idempotent, không cần Idempotency-Key.
     ("put", "/api/v1/template-changes/{proposal_id}/dismissal"),
     ("delete", "/api/v1/template-changes/{proposal_id}/dismissal"),
+    # Ticket (Spec 065): đọc cần ticket.create (của mình) hoặc ticket.manage; đổi trạng thái là PUT idempotent (đã ở
+    # trạng thái đó thì không đổi gì), không cần Idempotency-Key.
+    ("get", "/api/v1/tickets"),
+    ("get", "/api/v1/tickets/{number}"),
+    ("put", "/api/v1/tickets/{number}/status"),
     ("get", "/api/v1/connectors/my"),
     ("post", "/api/v1/connectors/my/{connector_id}/account-link"),
     ("delete", "/api/v1/connectors/my/{connector_id}/account"),
@@ -236,6 +241,9 @@ MUTATIONS = [
     # Yêu cầu sửa Template (Spec 058): gửi yêu cầu cho admin duyệt.
     ("post", "/api/v1/template-changes", "/api/v1/template-changes",
      {"operation": "role.update", "target": "reviewer", "body": {"title": "Role sửa", "expected_template_version": 1}}),
+    # Ticket (Spec 065): tạo ticket và bình luận.
+    ("post", "/api/v1/tickets", "/api/v1/tickets", {"title": "Ticket thử", "type": "other", "description": "Mô tả"}),
+    ("post", "/api/v1/tickets/{number}/comments", "/api/v1/tickets/1/comments", {"text": "Bình luận"}),
     # Spec 057 §2: liên kết tài khoản Google của một người (`role.manage`).
     ("put", "/api/v1/members/{member_id}/google-identity", "/api/v1/members/m1/google-identity",
      {"email": "an@example.test"}),
@@ -316,6 +324,11 @@ IMPLEMENTED = {
     ("post", "/api/v1/template-changes"),
     ("put", "/api/v1/template-changes/{proposal_id}/dismissal"),
     ("delete", "/api/v1/template-changes/{proposal_id}/dismissal"),
+    ("get", "/api/v1/tickets"),
+    ("post", "/api/v1/tickets"),
+    ("get", "/api/v1/tickets/{number}"),
+    ("post", "/api/v1/tickets/{number}/comments"),
+    ("put", "/api/v1/tickets/{number}/status"),
     # Spec 009 phase E.
     ("get", "/api/v1/members"),
     ("get", "/api/v1/members/{member_id}"),
@@ -370,6 +383,8 @@ READ_REQUESTS = [
     ("/api/v1/files/{file_id}/content", "/api/v1/files/f1/content"),
     ("/api/v1/rooms", "/api/v1/rooms"),
     ("/api/v1/conversations/{conversation_id}/summaries", "/api/v1/conversations/c1/summaries"),
+    ("/api/v1/tickets", "/api/v1/tickets"),
+    ("/api/v1/tickets/{number}", "/api/v1/tickets/1"),
 ]
 
 PENDING_READS = [(template, path) for template, path in READ_REQUESTS if ("get", template) not in IMPLEMENTED]

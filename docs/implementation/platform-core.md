@@ -3129,3 +3129,48 @@ Built-in mới (`agents/tool_catalog.py`, không grant riêng): `routine_list` (
   lại từ thư mục).
 - Không có route `DELETE /routines/{id}`; xóa routine chỉ qua tool (xóa mềm).
 - Source id memory cũ (trước 0062) trỏ tới path đã chuyển vào `/memories/shared/`.
+
+## 57. Ticket yêu cầu thay đổi và trợ lý quản trị (Spec 065)
+
+[Spec 065](../specs/065-tickets-and-admin-assistant.md) (Draft, chờ duyệt; bare-bones để demo agent làm việc với ticket).
+Thay Spec 058: UI 058 tháo bằng cờ `apps/web/src/lib/features.ts` (`TEMPLATE_CHANGE_REQUESTS_UI = false`), route/service/
+bảng/test 058 giữ nguyên. Code:
+
+- **Dữ liệu.** Migration 0063: `ticket_counters` (số `T-n` theo org, upsert trong transaction tạo), `tickets`,
+  `ticket_comments` (`kind` = `comment` | `status` | `resolution`, `via_agent_id` khi agent viết thay).
+- **Service + route.** `task_services/tickets.py` (`TicketServices`: quyền qua `PlatformServices.authorize` trên
+  `ResourceType.TICKET`/`org_id`, không quyền ticket → 403, ticket của người khác → 404 + audit `ticket_not_owner`;
+  Idempotency-Key cho tạo/bình luận qua `idempotency_keys`; PUT trạng thái idempotent; thông báo `ticket.created` /
+  `ticket.updated` theo §9, bỏ principal hệ thống của gateway Telegram; `build_excerpt` dựng trích đoạn từ yêu cầu trước
+  của chính requester trong hội thoại). Route `api/tickets.py` (`/api/v1/tickets`, `/{number}`, `/{number}/comments`,
+  `/{number}/status`), schema `api/schemas/tickets.py`. Action `ticket.create` / `ticket.manage`
+  (`governance/auth/actions.py`, `template/validate.py` `ORG_SCOPED_ACTIONS`, `DERIVATION_VERSION` 17).
+- **Built-in.** `ticket_create`/`ticket_list`/`ticket_read`/`ticket_comment`/`ticket_update_status`/`template_read`/
+  `trace_read`: `tool_request` với `platform_query` (`harness/runtime/types.py` `PLATFORM_QUERY_MODELS`), một port
+  `task_services/ticket_tools.TicketToolPort` chạy dưới danh tính requester (graph `ticket_tools`, runner bind theo agent);
+  native function ở `native_protocol.BUILTIN_FUNCTIONS`. `trace_read` gọi `AdminServices.run_trace` (Spec 062, chỉ cấu trúc,
+  `admin.view`); `template_read` gọi `TemplateConfigServices.view` (`role.manage`).
+- **`template_update`.** Effect của platform như routine (Spec 063 §3): `harness/runtime/template_update_effect.py`
+  (đề xuất, payload scalar: `changes` là chuỗi JSON), `template/effects.builtin_effect` trả effect `always_ask_human` (bộ
+  duyệt tự động không xét), catalog kiểm nội dung lúc đề xuất (`EffectSpec.validate` → `task_services.template_update.problem_of`);
+  `runner.tool_effect_previewer` lưu diff theo mục vào `proposals.preview` → `ApprovalView.template_update`;
+  `runner.tool_effect_caller` → `ticket_tools.template_update_effect_caller` → `template_update.apply_update`
+  (`TemplateConfigServices.save` dưới danh tính requester; base version phải còn là version lúc đề xuất) rồi
+  `TicketServices.record_resolution`.
+- **FE.** `TicketsView.tsx` (trang `/tickets`, `/tickets/:number`; `useTicketAccess` cho mục điều hướng), `App.tsx`
+  (route + thông báo ticket), `Sidebar.tsx`, `Topbar.tsx` (kind mới), `TemplateUpdateCard.tsx` (thẻ diff trong
+  `ApprovalDialog`/`ApprovalPanel`), ẩn UI 058 ở `AgentsView.tsx`/`AdminView.tsx`.
+- **Green SM.** Agent `gsm-admin-assistant` (Admin assistant, chỉ `org-admin` chạy), skill `filing-tickets` (A01) và
+  `handling-tickets` (PA); `giam-doc-van-hanh`/`quan-ly-doi-xe`/`truong-xuong` có `ticket.create` thay `template.propose`,
+  `org-admin` có `ticket.manage`.
+- **Test.** `backend/tests/unit/test_tickets.py`, `backend/tests/integration/test_tickets.py` (model scripted),
+  `TicketsView.test.tsx`, `ApprovalDialog.test.tsx` (thẻ diff), `AdminView.test.tsx`/`AgentsView.test.tsx` (UI 058 ẩn).
+
+### Hạn chế
+
+- Xác nhận bản nháp ticket/bình luận/đổi trạng thái của agent dựa vào skill, không có cổng kỹ thuật (spec §4, §10).
+- `template_update` không áp khi Template đã có version mới từ lúc đề xuất (đề xuất lại); diff là unified diff trên YAML
+  của mục, không phải diff theo trường.
+- `trace_read` chỉ có dữ liệu khi tracing LangSmith bật (`CAI_TRACING_ENABLED`); tắt thì trả trạng thái.
+- Built-in giữ tên `ticket_*` của platform: Template không đặt tool connector trùng tên được (fixture `_sample_b` đổi
+  tool ghi bàn dịch vụ sang `update_desk_ticket`).

@@ -7,6 +7,7 @@ import { ApiError, createTemplateChange, getAgentConfiguration, getAgentCreation
   type AgentConfigurationView, type AgentCreationOptions, type AgentSummary, type TemplateChangeList, type TemplateChangeView,
   type CreateConfigurationRevisionCommand } from '../../api/client';
 import { MyChangeRequests, sentNotice } from './MyChangeRequests';
+import { TEMPLATE_CHANGE_REQUESTS_UI } from '../../lib/features';
 import { ChangesTable, type FieldChange } from './TemplateChangesTab';
 import { AgentCreateForm } from './AgentCreateForm';
 import { AgentMemoryPanel } from './AgentMemoryPanel';
@@ -56,8 +57,9 @@ export function AgentsView({ devUser, initialAgentId = null, onSaved }: {
   const [requestsVersion, setRequestsVersion] = useState(0);
   // Spec 058 §12: tab "Yêu cầu của tôi" hiện khi caller có `template.propose` (GET /template-changes báo `can_propose`),
   // kể cả khi chưa gửi yêu cầu nào; `mine` là số trên tab (panel tự đọc lại danh sách đầy đủ khi mở).
+  // Spec 065 §8: UI 058 đã tháo (cờ tắt) → không đọc, không có tab "Yêu cầu của tôi".
   const proposals = useApiResource<{ canRequest: boolean; mine: number }>(
-    (signal) => listTemplateChanges({ devUser, signal })
+    (signal) => !TEMPLATE_CHANGE_REQUESTS_UI ? Promise.resolve({ canRequest: false, mine: 0 }) : listTemplateChanges({ devUser, signal })
       .then(list => ({ canRequest: list.can_propose, mine: list.items.filter(change => change.requester_id === devUser).length }))
       .catch(() => ({ canRequest: false, mine: 0 })),
     [devUser, requestsVersion], undefined, `template-changes:can-propose:${devUser}`
@@ -265,9 +267,10 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onDirtyChange, onReque
     setDraft(old => old ? { ...old, [key]: value } : old); setNotice('');
   };
   // Spec 058: không có `agent.configure` mà có `template.propose` → lưu/tắt-bật thành yêu cầu gửi admin duyệt.
-  const propose = Boolean(view && !view.can_configure && view.can_propose);
+  // Spec 065 §8: UI 058 đã tháo — người không có `agent.configure` thấy trình sửa ở chế độ chỉ đọc (báo vấn đề bằng ticket).
+  const propose = TEMPLATE_CHANGE_REQUESTS_UI && Boolean(view && !view.can_configure && view.can_propose);
   // Không lưu trực tiếp được cũng không được gửi yêu cầu (thiếu `agent.configure` và `template.propose`): chỉ xem.
-  const readOnly = Boolean(view && view.can_configure === false && !view.can_propose);
+  const readOnly = Boolean(view && view.can_configure === false && !propose);
   // Yêu cầu của chính mình còn mở cho agent này (Spec 058): chặn gửi thêm cho tới khi admin duyệt/từ chối, tránh yêu cầu chồng nhau
   // (cái sau thất bại `template_changed` khi cái trước được áp). Chỉ đọc khi người dùng gửi yêu cầu thay vì lưu trực tiếp.
   const requests = useApiResource<TemplateChangeList | null>(

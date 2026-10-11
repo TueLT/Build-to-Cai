@@ -1006,6 +1006,28 @@ class AutoReviewView(ContractModel):
     reason: str
 
 
+class TemplateUpdateItemView(ContractModel):
+    """Một mục bị đổi của `template_update` (Spec 065 §7): unified diff trên YAML của mục (trước → sau)."""
+
+    section: str
+    id: str | None = None
+    change: Literal["add", "update", "remove"]
+    diff: str
+
+
+class TemplateUpdateView(ContractModel):
+    """Thẻ duyệt `template_update` (Spec 065 §6, §7): diff theo mục dựng lúc đề xuất trên Template `base_version`.
+    `unavailable`: không dựng được (mã ở `code`, lý do ở `message`) — duyệt sẽ thất bại."""
+
+    status: Literal["ok", "unavailable"]
+    base_version: int | None = None
+    note: str = ""
+    ticket_refs: list[str] = []
+    items: list[TemplateUpdateItemView] = []
+    code: str | None = None
+    message: str | None = None
+
+
 class ApprovalView(ContractModel):
     """Canonical payload đầy đủ là nội dung effect sẽ dùng, không phải summary.
 
@@ -1039,6 +1061,8 @@ class ApprovalView(ContractModel):
     task_effect: TaskEffectView | None = None
     # Spec 054 §7: phiếu đã qua bộ duyệt tự động (lý do chặn hiện cho requester); None = không qua bộ duyệt.
     auto_review: AutoReviewView | None = None
+    # Spec 065 §7: phiếu `template_update` — diff trước → sau theo mục; None với phiếu khác.
+    template_update: TemplateUpdateView | None = None
 
 
 class DecisionReceipt(ContractModel):

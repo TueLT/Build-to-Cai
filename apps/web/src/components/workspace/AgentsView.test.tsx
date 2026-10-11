@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentsView } from './AgentsView';
 import { MANAGER } from '../../test/fixtures';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
@@ -25,7 +25,29 @@ function fillReason(dialog: HTMLElement, what: string, why = 'Lý do thử nghi�
   return `Thay đổi gì: ${what}\nVì sao cần đổi: ${why}\nẢnh hưởng: ${impact}`;
 }
 
+// Spec 065 §8: UI của Spec 058 tháo bằng cờ; test của 058 bật cờ để hành vi cũ vẫn được kiểm tới đợt xóa code.
+const flags = vi.hoisted(() => ({ templateChangeRequestsUi: false }));
+vi.mock('../../lib/features', () => ({ get TEMPLATE_CHANGE_REQUESTS_UI() { return flags.templateChangeRequestsUi; } }));
+afterEach(() => { flags.templateChangeRequestsUi = false; });
+
 describe('AgentsView', () => {
+  it('Spec 065 §8: có template.propose nhưng UI 058 đã tháo → form chỉ xem, không tab "Yêu cầu của tôi", không gọi /template-changes', async () => {
+    const config = { ...CONFIG, can_configure: false, can_propose: true };
+    const stub = stubFetch((url) => {
+      if (url.includes('/api/v1/template-changes')) return jsonResponse({ items: [], can_propose: true });
+      if (url.includes('/api/v1/agents/stock-analyst/configuration')) return jsonResponse(config);
+      if (url.includes('/api/v1/agents')) return jsonResponse({ items: [AGENT], next_cursor: null });
+      if (url.includes('/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
+      return undefined;
+    });
+    render(<AgentsView devUser={MANAGER} />);
+    expect(await screen.findByText(/Bạn chỉ xem được agent này/, undefined, { timeout: 3000 })).toHaveTextContent('gửi ticket');
+    expect(screen.getByLabelText('Instructions')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Gửi yêu cầu duyệt' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Yêu cầu của tôi/ })).not.toBeInTheDocument();
+    expect(stub.callsTo('/api/v1/template-changes')).toHaveLength(0);
+  });
+
   it('chọn skill từ skill_options (tên + mô tả) và lưu skill_ids', async () => {
     const stub = stubFetch((url, init) => {
       if (url.includes('/configuration-revisions') && init?.method === 'POST') {
@@ -55,6 +77,7 @@ describe('AgentsView', () => {
   });
 
   it('Spec 058: không có agent.configure mà có template.propose → Lưu gửi yêu cầu duyệt, không ghi trực tiếp', async () => {
+    flags.templateChangeRequestsUi = true;
     const config = { ...CONFIG, can_configure: false, can_propose: true };
     const stub = stubFetch((url, init) => {
       if (url.includes('/api/v1/template-changes') && init?.method === 'POST') {
@@ -97,6 +120,7 @@ describe('AgentsView', () => {
   });
 
   it('Spec 058: hộp xác nhận "Quay lại sửa" không gửi và giữ nguyên thay đổi trong form', async () => {
+    flags.templateChangeRequestsUi = true;
     const config = { ...CONFIG, can_configure: false, can_propose: true };
     const stub = stubFetch((url) => {
       if (url.includes('/api/v1/template-changes')) return jsonResponse({ items: [], can_propose: true });
@@ -115,6 +139,7 @@ describe('AgentsView', () => {
   });
 
   it('Spec 058: tắt agent ở chế độ gửi yêu cầu cũng qua hộp xác nhận, kèm lý do', async () => {
+    flags.templateChangeRequestsUi = true;
     const config = { ...CONFIG, can_configure: false, can_propose: true, disabled: false, template_version: 3 };
     const stub = stubFetch((url, init) => {
       if (url.includes('/api/v1/template-changes') && init?.method === 'POST') {
@@ -147,6 +172,7 @@ describe('AgentsView', () => {
   });
 
   it('Spec 058 §12: được gửi yêu cầu thì luôn có tab "Yêu cầu của tôi", chưa gửi lần nào thì nói cách gửi', async () => {
+    flags.templateChangeRequestsUi = true;
     const config = { ...CONFIG, can_configure: false, can_propose: true };
     stubFetch((url) => {
       if (url.includes('/api/v1/template-changes')) return jsonResponse({ items: [], can_propose: true });
@@ -218,6 +244,7 @@ describe('AgentsView', () => {
   });
 
   it('Spec 058 §12: gửi yêu cầu xong nói rõ đã chuyển cho ai duyệt và hiện trạng thái trong "Yêu cầu của tôi"', async () => {
+    flags.templateChangeRequestsUi = true;
     const config = { ...CONFIG, can_configure: false, can_propose: true, reasoning_effort: null, budget: null,
       budget_ceilings: { max_model_steps: 16, max_tokens: 400000 } };
     const admin = { principal_id: 'user-fleet-admin', display_name: 'Quản trị org Green SM' };
@@ -261,6 +288,7 @@ describe('AgentsView', () => {
   });
 
   it('Spec 058: agent còn yêu cầu đang chờ duyệt thì khóa nút gửi và nói rõ chờ ai; hết chờ thì gửi lại được', async () => {
+    flags.templateChangeRequestsUi = true;
     const config = { ...CONFIG, can_configure: false, can_propose: true, reasoning_effort: null, budget: null,
       budget_ceilings: { max_model_steps: 16, max_tokens: 400000 } };
     const admin = { principal_id: 'user-fleet-admin', display_name: 'Quản trị org Green SM' };

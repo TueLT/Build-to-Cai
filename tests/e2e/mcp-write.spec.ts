@@ -18,7 +18,7 @@ test('tool ghi chạy qua effect sau khi con người duyệt đúng payload', a
   const tool = dialog.getByRole('region', { name: 'Gọi tool ghi ra hệ thống ngoài' });
   await expect(tool.getByTestId('tool-effect-tier')).toHaveText('W');
   await expect(tool).toContainText('servicedesk');
-  await expect(tool).toContainText('ticket_update_status');
+  await expect(tool).toContainText('update_desk_ticket');
   await expect(tool).toContainText('update_ticket_status');
   const args = tool.getByRole('table', { name: 'Đối số sẽ gửi' });
   await expect(args).toContainText('"TCK-1002"');
@@ -39,9 +39,9 @@ test('tool ghi chạy qua effect sau khi con người duyệt đúng payload', a
   // Audit `tool_call` của lời gọi ghi (dashboard quản trị): một lần, allow/ok; tool W kèm giới hạn đang áp.
   const admin = await apiAs('user-b-admin');
   const connectors = await (await admin.get('admin/connectors')).json();
-  const writes = connectors.recent_calls.filter((call: { tool_id: string }) => call.tool_id === 'ticket_update_status');
+  const writes = connectors.recent_calls.filter((call: { tool_id: string }) => call.tool_id === 'update_desk_ticket');
   expect(writes.map((call: { decision: string; result: string }) => [call.decision, call.result])).toEqual([['allow', 'ok']]);
-  const writeTool = connectors.tools.find((item: { tool_id: string }) => item.tool_id === 'ticket_update_status');
+  const writeTool = connectors.tools.find((item: { tool_id: string }) => item.tool_id === 'update_desk_ticket');
   expect(writeTool).toMatchObject({ risk_tier: 'W', allow_write: true, bound_agents: ['kb-researcher'] });
   expect(writeTool.limits).toMatchObject({ max_output_chars: 20000, custom: ['max_output_chars'] });
 

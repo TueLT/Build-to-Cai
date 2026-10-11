@@ -313,7 +313,17 @@ def approval_view(row: dict[str, Any]) -> ApprovalView:
         tool_effect=row.get("tool_effect"),
         task_effect=row.get("task_effect"),
         auto_review=_auto_review(row.get("auto_review")),
+        template_update=_template_update(row),
     )
+
+
+def _template_update(row: dict[str, Any]) -> dict[str, Any] | None:
+    """Spec 065 §7: preview của phiếu `template_update` (diff theo mục, version gốc) → view; None với phiếu khác."""
+    preview = row.get("preview")
+    if row.get("action") != "template_update" or not isinstance(preview, dict) or preview.get("kind") != "template_update":
+        return None
+    keys = ("status", "base_version", "note", "ticket_refs", "items", "code", "message")
+    return {key: preview[key] for key in keys if key in preview}
 
 
 def _auto_review(raw: Any) -> dict[str, Any] | None:

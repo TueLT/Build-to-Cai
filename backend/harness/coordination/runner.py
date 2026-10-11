@@ -74,8 +74,11 @@ from harness.runtime.conversation_files import ConversationFilesContextModel, Co
 from harness.runtime.skills import SkillLoader
 from persistence.blobs import default_blob_store
 from harness.runtime.sandbox.exec_runtime import SandboxExecRuntime, SkillSandbox
-from harness.runtime.types import NOTIFY_TOOL_ID, ROUTINE_LIST_TOOL_ID, ROUTINE_WRITE_TOOL_IDS
+from harness.runtime.types import (
+    NOTIFY_TOOL_ID, PLATFORM_QUERY_TOOL_IDS, ROUTINE_LIST_TOOL_ID, ROUTINE_WRITE_TOOL_IDS, TEMPLATE_UPDATE_TOOL_ID,
+)
 from task_services.agent_routines import NotifyToolPort, RoutineToolPort, routine_effect_caller
+from task_services.ticket_tools import TicketToolPort, template_update_effect_caller
 from harness.runtime.types import (
     FILES_READ_TOOL_ID, FILES_TOOL_IDS, KNOWLEDGE_TOOL_IDS, LOAD_SKILL_TOOL_ID, MEETING_TOOL_ID, METRICS_TOOL_ID,
     SANDBOX_TOOL_ID, TEMPLATE_CHANGE_TOOL_ID, files_tool_id,
@@ -533,6 +536,11 @@ def tool_effect_previewer(engine, guard):
     from template.effects import pinned_effect
 
     def preview(run, proposal: dict[str, Any]) -> dict[str, Any] | None:
+        if proposal.get("action") == TEMPLATE_UPDATE_TOOL_ID:
+            # Spec 065 §6: diff trước → sau theo mục + version gốc (thẻ duyệt của template_update).
+            from task_services.template_update import preview_for
+
+            return preview_for(engine, run.org_id, dict((proposal.get("payload") or {}).get("fields") or {}))
         with engine.connect() as conn:
             pinned = pinned_effect(conn, run.run_id, proposal.get("action", ""))
         if pinned is None or pinned[1].kind != "tool" or pinned[1].tool is None:
@@ -718,12 +726,16 @@ def conversation_files_port(engine, services, guard, store: PgSandboxStore,
 
 def tool_effect_caller(engine, guard, services=None):
     """Gọi tool ghi cho effect `kind: tool` đã duyệt (Spec 022) qua cùng gate `tool.execute` của Template đã pin.
-    Spec 063 §3 (C4): effect routine của platform (`routine_create`…) gọi service routine dưới danh tính requester."""
+    Spec 063 §3 (C4): effect routine của platform (`routine_create`…) gọi service routine dưới danh tính requester.
+    Spec 065 §6: `template_update` đã duyệt áp bằng service của `PUT /admin/template-config` dưới danh tính requester."""
     routine_call = routine_effect_caller(services) if services is not None else None
+    template_call = template_update_effect_caller(services) if services is not None else None
 
     def call(request: ToolEffectCall):
         if request.tool_id in ROUTINE_WRITE_TOOL_IDS and routine_call is not None:
             return routine_call(request)
+        if request.tool_id == TEMPLATE_UPDATE_TOOL_ID and template_call is not None:
+            return template_call(request)
         return tool_gateway(engine, request.template, guard).call_write_tool(
             request.tool_id, request.args, run_id=request.run_id, agent_id=request.agent_id,
             scope_ref=request.scope_ref, effect_key=request.effect_key)
@@ -929,6 +941,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         template_changes = TemplateChangeToolPort(services)
         routine_tools = RoutineToolPort(services)
         notify_port = NotifyToolPort(engine)
+        # Spec 065: ticket + đọc Template/trace của trợ lý quản trị (một port, quyền của requester kiểm trong service).
+        ticket_tools = TicketToolPort(services)
         model = ToolContextModel(model, tools.tool_options)
         model = AttachmentContextModel(model, attachments, registry,
                                        sandbox_enabled=sandbox is not None or sandbox_exec_port is not None,
@@ -1005,6 +1019,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 # Spec 063 §3 (C4, C5): routine của requester và thông báo chuông cho requester.
                 routines=traced(routine_tools, tool_id=ROUTINE_LIST_TOOL_ID) if ROUTINE_LIST_TOOL_ID in bound else None,
                 notify=notify_port if NOTIFY_TOOL_ID in bound else None,
+                ticket_tools=traced(ticket_tools, tool_id=lambda request: request.tool)
+                if PLATFORM_QUERY_TOOL_IDS.intersection(bound) else None,
+                ticket_tool_ids=PLATFORM_QUERY_TOOL_IDS.intersection(bound),
                 sandbox_exec=traced(skill_sandbox, tool_id=SANDBOX_TOOL_ID)
                 if skill_sandbox is not None and SANDBOX_TOOL_ID in bound else None,
                 # Span `tool:<files_list|files_read|files_save>` theo op của lời gọi (Spec 063).

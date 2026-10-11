@@ -126,7 +126,7 @@ roles:
 - Quyền với hội thoại, request, thông báo, approval của **chính mình**: platform tự có.
 - Quyền đọc corpus: sinh ra từ `readers` trong `corpora.yaml`.
 - Quyền dùng tool: sinh ra từ `agent.execute` trên agent có tool đó. **Không khai `tool.execute` trong `roles.yaml`** (validator từ chối).
-- `agent.read` cho role **giám sát** agent: tự có (xem `supervisor_role`). `agent.configure` **không** tự có (Spec 058 §12): khai trong `roles.yaml` cho role quản trị; role khác khai `template.propose` trên org để gửi yêu cầu sửa cho admin duyệt.
+- `agent.read` cho role **giám sát** agent: tự có (xem `supervisor_role`). `agent.configure` **không** tự có (Spec 058 §12): khai trong `roles.yaml` cho role quản trị; role khác báo vấn đề/nhu cầu bằng ticket (`ticket.create` trên org, Spec 065 — thay `template.propose` của Spec 058).
 
 Nguyên tắc: **chỉ cấp đủ dùng.** Không có quyền thì bị từ chối (fail closed).
 
@@ -296,7 +296,8 @@ Tool là cách agent **lấy dữ liệu chính xác** (số liệu, bản ghi, 
   `name` hiển thị tiếng Anh. Mô tả tool, mô tả và thân skill viết tiếng Việt.
 - **Built-in** (không connector, trừ `metrics_query`): `metrics_query`, `knowledge_search`, `knowledge_read`,
   `sandbox_run`, `files_list`, `files_read`, `files_save`, `memory`, `calendar_find_free_slots`,
-  `template_request_change`, `plan_update`; `skill_load` có sẵn khi agent có skill (không khai). Tên cũ
+  `template_request_change` (Spec 058, đã tháo), `plan_update`, `routine_*`, `notify`, `ticket_*`, `template_read`,
+  `trace_read`, `template_update` (Spec 065); `skill_load` có sẵn khi agent có skill (không khai). Tên cũ
   (`retrieve_evidence`, `code_sandbox`, `conversation_files`, `read_file`, `read_metrics`, `plan`, `find_meeting_time`,
   `template_change`) bị từ chối kèm tên mới.
 
@@ -714,6 +715,35 @@ Khai trong `tools.yaml` (chỉ `tool_id` + `description`, không connector) rồ
 - Routine chạy xong **không tự thông báo** nữa: agent gọi `notify` khi có điều requester cần biết (ghi rõ trong
   `task_content` của routine hoặc instructions/skill). Routine chạy lỗi vẫn tự thông báo người tạo (`routine.failed`).
 - Khi nào ghi memory và ghi gì nằm ở skill của Template (vd `remembering` của `green_sm_fleet`), không ở core.
+
+### 4.8b. Ticket và trợ lý quản trị (Spec 065)
+
+Người dùng báo **vấn đề/nhu cầu** bằng ticket (`T-n`); admin quyết định sửa gì. Quyền khai trong `roles.yaml` trên
+`org:<org_id>`: `ticket.create` (tạo, xem/bình luận ticket của chính mình) và `ticket.manage` (xem mọi ticket, bình luận,
+đổi trạng thái). Ticket chỉ hiện với người gửi và người có `ticket.manage`. Trang **Tickets** hiện với người có một trong
+hai quyền.
+
+Built-in (khai `tool_id` + `description` trong `tools.yaml`, rồi thêm vào `tools:` của agent; quyền = requester ∩ agent
+bind tool, không grant riêng):
+
+| Tool | Làm gì | Quyền của requester | Duyệt |
+|---|---|---|---|
+| `ticket_create` | Tạo ticket thay requester; `preview: true` chỉ dựng bản nháp (kèm trích đoạn đúng như sẽ lưu); `excerpt_from: previous` (hoặc `previous-2`…) trích câu hỏi/câu trả lời/tên tool của yêu cầu trước trong hội thoại | `ticket.create` | Requester đồng ý trong chat (skill) |
+| `ticket_list` | Ticket requester xem được + trạng thái + bình luận mới nhất | `ticket.create` / `ticket.manage` | — |
+| `ticket_read` | Một ticket: mô tả, trích đoạn, bình luận | như trên | — |
+| `ticket_comment` | Bình luận thay requester (hiện "qua <agent>") | như trên | Requester đồng ý trong chat (skill) |
+| `ticket_update_status` | Đổi trạng thái `open` → `in_progress` → `resolved` / `rejected` | `ticket.manage` | Requester đồng ý trong chat (skill) |
+| `template_read` | Một mục của Template hiện hành dạng YAML (agents, skills, roles, `shared_instructions` = AGENTS.md…) | `role.manage` | — |
+| `trace_read` | Cây bước của một run: tên, loại, trạng thái, thời lượng, token, mã lỗi — **không** input/output | `admin.view` | — |
+| `template_update` | Đề xuất thay mục Template (`changes` theo mục: mục danh sách gửi JSON chỉ các field cần đổi; `note`; `ticket_ids`) | như khi tự lưu ở màn Template: `role.manage` + `agent.configure` trên agent bị sửa | **Luôn** thẻ duyệt có diff cho requester, kể cả chế độ Tự động |
+
+- `template_update` dựng nội dung mới và kiểm như màn sửa Template lúc đề xuất (lỗi trả model sửa); duyệt xong worker áp
+  bằng đúng service của `PUT /admin/template-config` dưới quyền người duyệt (Template đổi version từ lúc đề xuất → không
+  áp, đề xuất lại). Version mới có ghi chú `T-3, T-5: <note>`; mỗi ticket trong `ticket_ids` được ghi `resolved_version` và
+  một dòng "Đã xử lý ở Template vN" (trạng thái vẫn do người đổi).
+- Trợ lý quản trị là **agent thường của Template** (Green SM: `gsm-admin-assistant`, chỉ `org-admin` có `agent.execute`);
+  core không có code riêng cho nó. Cách soạn bản nháp/xác nhận và cách xử lý ticket nằm ở skill của Template
+  (`filing-tickets`, `handling-tickets` của `green_sm_fleet`).
 
 ### 4.9. `triggers.yaml` — routine theo lịch
 

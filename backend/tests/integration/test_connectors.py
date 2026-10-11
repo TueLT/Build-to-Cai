@@ -185,8 +185,8 @@ def test_directory_listing_and_preview_are_admin_only(connectors, google_server)
     assert [entry["connector_id"] for entry in body["items"]] == ["servicedesk", GOOGLE]
     # servicedesk đã bind trong Template mẫu (binding env: cùng origin với mục danh mục) → đang bật.
     desk = item(body, "servicedesk")
-    # `_sample_b` còn bind tool ghi `ticket_update_status` (Spec 022) của mục này qua effect của kb-researcher.
-    assert desk["enabled"] is True and [t["tool_id"] for t in desk["tools"]] == ["ticket_lookup", "ticket_update_status"]
+    # `_sample_b` còn bind tool ghi `update_desk_ticket` (Spec 022) của mục này qua effect của kb-researcher.
+    assert desk["enabled"] is True and [t["tool_id"] for t in desk["tools"]] == ["ticket_lookup", "update_desk_ticket"]
     assert [(t["risk_tier"], t["bound_agents"], t["bound_effects"]) for t in desk["tools"]] == [
         ("R", [KB_RESEARCHER], []), ("W", [KB_RESEARCHER], ["update_ticket_status"])]
     assert desk["allow_write"] is True and item(body, GOOGLE)["allow_write"] is True  # Spec 023
