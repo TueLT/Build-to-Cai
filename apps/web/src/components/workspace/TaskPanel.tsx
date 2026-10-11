@@ -28,7 +28,7 @@ import { Markdown } from '../common/Markdown';
 import { ArrowLeft, CornerDownRight, Maximize2, Send, X } from 'lucide';
 import { MessageAttachments } from './FileAttachments';
 import { MessageSources } from './MessageSources';
-import { MessageDetails } from './MessageDetails';
+import { MessageDetails, SHOW_ANSWER_DETAILS } from './MessageDetails';
 import { SandboxPanel } from './SandboxPanel';
 import { markThreadSeen } from './AgentThreads';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
@@ -339,7 +339,7 @@ function FollowUpMessage({ message, devUser }: { message: Message; devUser: stri
           <p className="msg-prose whitespace-pre-wrap break-words text-[length:var(--chat-body)] leading-6 text-[var(--foreground)]">{text}</p>
         )}
         <MessageAttachments attachments={message.attachments} devUser={devUser} />
-        {isAgent && <MessageDetails report={message.report} sources={message.source_refs} devUser={devUser}
+        {SHOW_ANSWER_DETAILS && isAgent && <MessageDetails report={message.report} sources={message.source_refs} devUser={devUser}
           hiddenIds={message.child_source_ids ?? []} humanize={humanize} />}
       </div>
     </article>
@@ -558,9 +558,10 @@ export function ThreadItem({ item, fromRef, devUser, name, onOpenSubThread, onOp
             </Markdown>
           )}
           <MessageAttachments attachments={item.attachments} devUser={devUser} />
-          {/* Spec 054 §4: kết quả/phiếu có report → "Chi tiết & nguồn" (observation, giả thuyết, giới hạn, nguồn). */}
-          {item.report ? <MessageDetails report={item.report} sources={item.source_refs ?? []} devUser={devUser} />
-            : <MessageSources sources={item.source_refs ?? []} devUser={devUser} />}
+          {/* Spec 054 §4: kết quả/phiếu có report → "Chi tiết & nguồn" (observation, giả thuyết, giới hạn, nguồn). Tạm
+              tắt cùng nguồn rời: `SHOW_ANSWER_DETAILS`. */}
+          {SHOW_ANSWER_DETAILS && (item.report ? <MessageDetails report={item.report} sources={item.source_refs ?? []} devUser={devUser} />
+            : <MessageSources sources={item.source_refs ?? []} devUser={devUser} />)}
         </div>
       </article>
     );
@@ -606,8 +607,8 @@ export function ThreadItem({ item, fromRef, devUser, name, onOpenSubThread, onOp
       </div>
       {item.text && <div className="whitespace-pre-wrap break-words text-[length:var(--chat-body)] leading-6 text-[var(--foreground)]">{item.text}</div>}
       <MessageAttachments attachments={item.attachments} devUser={devUser} />
-      {item.report ? <MessageDetails report={item.report} sources={item.source_refs ?? []} devUser={devUser} />
-        : <MessageSources sources={item.source_refs ?? []} devUser={devUser} />}
+      {SHOW_ANSWER_DETAILS && (item.report ? <MessageDetails report={item.report} sources={item.source_refs ?? []} devUser={devUser} />
+        : <MessageSources sources={item.source_refs ?? []} devUser={devUser} />)}
     </article>
   );
 }

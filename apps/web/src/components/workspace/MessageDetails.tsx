@@ -38,6 +38,10 @@ function useNodeLabel(): (node: SourceNode) => string {
   };
 }
 
+// Mục "Dựa trên: …" (nguồn + observation/giả thuyết/giới hạn) dưới câu trả lời, ở hội thoại chính và ở panel việc/luồng:
+// tạm tắt (10/10–11/10). Bật lại bằng `true`; component và dữ liệu nguồn của message giữ nguyên.
+export const SHOW_ANSWER_DETAILS = false;
+
 export function MessageDetails({ report, sources, hiddenIds = [], devUser, humanize = (text) => text, resolveReport }: {
   report?: Report | null;
   sources: Message['source_refs'];

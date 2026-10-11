@@ -77,7 +77,7 @@ describe('AgentThreadView — khung việc toàn trang (Spec 055 §3)', () => {
     expect(onOpenConversation).toHaveBeenCalledWith('conv-1');
   });
 
-  it('Spec 040: lần chạy code của agent con và nguồn nó thu thập (chip) hiện trong khung việc', async () => {
+  it('Spec 040: lần chạy code của agent con hiện trong khung việc; chip nguồn đang tắt (SHOW_ANSWER_DETAILS)', async () => {
     const SOURCE = { source_id: 'kho-quy-dinh', connection_ref: 'workspace_drive', provider: 'google', locator: 'google-drive://kho-quy-dinh',
       source_version: 'v1', content_hash: 'h', citation_ref: 'kho-quy-dinh', synthetic: true, access_ref: 'kho-quy-dinh' };
     const view = { ...THREAD, items: [THREAD.items[0], item('result', CHILD, 'So lieu kho a on dinh', { source_refs: [SOURCE] })] };
@@ -96,7 +96,8 @@ describe('AgentThreadView — khung việc toàn trang (Spec 055 §3)', () => {
     const region = await screen.findByRole('region', { name: /Chạy code trong sandbox/ });
     expect(within(region).getByText('1 lần chạy')).toBeInTheDocument();
     const result = (await screen.findAllByTestId('thread-item'))[0];
-    fireEvent.click(within(result).getByRole('button', { name: '1 nguồn' }));
-    expect(within(result).getByText('Nguồn: kho-quy-dinh · Mô phỏng')).toBeInTheDocument();
+    expect(within(result).getByText('So lieu kho a on dinh')).toBeInTheDocument();
+    expect(within(result).queryByRole('button', { name: '1 nguồn' })).toBeNull();
+    expect(within(result).queryByText(/kho-quy-dinh/)).toBeNull();
   });
 });

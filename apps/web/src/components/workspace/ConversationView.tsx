@@ -27,7 +27,7 @@ import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
 import { TypingIndicator } from './TypingIndicator';
 import { useTypingPeers, useTypingReporter } from '../../api/useTyping';
 import { useAnswerDrafts } from '../../api/useAnswerDrafts';
-import { MessageDetails } from './MessageDetails';
+import { MessageDetails, SHOW_ANSWER_DETAILS } from './MessageDetails';
 import {
   buildConversationTimeline, inWindow, isAgentDialogue, isPlanMessage, threadsInWindow, type ActivitySpan, type ActivityWindow,
   type TimelineEntry,
@@ -96,10 +96,6 @@ import {
   SquareSlash,
   Zap,
 } from 'lucide';
-
-// Mục "Dựa trên: …" (nguồn + observation/giả thuyết/giới hạn, `MessageDetails`) dưới câu trả lời ở hội thoại chính: tạm
-// tắt (10/10). Bật lại bằng `true`; component và dữ liệu nguồn của message giữ nguyên.
-const SHOW_ANSWER_DETAILS = false;
 
 /** Bản sao của tập id đã đổi trạng thái mở/thu của `id`. */
 function toggled(current: ReadonlySet<string>, id: string): ReadonlySet<string> {
