@@ -8,32 +8,43 @@ import {
   deleteAdminRole,
   getAdminConnectors,
   getAdminOverview,
+  listTemplateChanges,
   getAdminRoles,
   getAdminTemplateDiff,
   listAdminApprovals,
   listAdminAudit,
   listAdminRequests,
+  getAdminTraces,
   listAdminRuns,
   listAdminTemplateVersions,
   updateAdminRole,
   type AdminQuery,
+  type AdminRunView,
   type RoleAction,
   type RoleView,
   type RunStatus,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { useDirectory } from '../../api/useDirectory';
+import { useAgentStats } from './agentStats';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { LoadingRegion, SkeletonTable } from '../common/Loading';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { Modal } from '../common/Modal';
 import { TabPanel } from '../common/TabPanel';
-import { RUN_STATUS_TONE, STATUS_TONE_BADGE_CLASS } from './apiLabels';
+import { RUN_STATUS_TONE, STATUS_TONE_BADGE_CLASS, type StatusTone } from './apiLabels';
 import { RefName } from './identityDisplay';
+import { AdminTraceDialog } from './AdminTraceDialog';
+import { TraceExplorer, type TraceHead } from './TraceExplorer';
+import { LangSmithStates, RunMonitoring } from './RunMonitoring';
+import { ROLE_ACTIONS } from './roleActions';
 import { TemplateChangesTab } from './TemplateChangesTab';
+import { TemplateEditorView } from './templateEditor/TemplateEditorView';
+import { Disclosure } from '../common/Disclosure';
 
-type Tab = 'overview' | 'runs' | 'approvals' | 'connectors' | 'roles' | 'changes' | 'audit' | 'template';
-const TABS: Tab[] = ['overview', 'runs', 'approvals', 'connectors', 'roles', 'changes', 'audit', 'template'];
+type Tab = 'overview' | 'runs' | 'trace' | 'approvals' | 'connectors' | 'roles' | 'changes' | 'audit' | 'template';
+// Thứ tự như mock admin: Tổng quan, Template (màn sửa), rồi các tab vận hành.
+const TABS: Tab[] = ['overview', 'template', 'runs', 'trace', 'approvals', 'connectors', 'roles', 'changes', 'audit'];
 type Range = 'all' | 'h1' | 'h24' | 'd7';
 const RANGE_MS: Record<Exclude<Range, 'all'>, number> = { h1: 3_600_000, h24: 86_400_000, d7: 604_800_000 };
 const RUN_STATUSES: RunStatus[] = ['queued', 'running', 'waiting_children', 'waiting_human', 'waiting_parent', 'succeeded', 'failed', 'cancelled'];
@@ -91,15 +102,15 @@ function formatTime(value: string | null | undefined): string {
   return value ? formatDateTime(value) : '—';
 }
 
-const TH = 'text-left font-semibold text-xs uppercase tracking-wider text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
-const TD = 'py-2 px-3 align-top';
+const TH = 'text-left font-medium text-[13px] whitespace-nowrap text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
+const TD = 'py-2.5 px-3 align-middle';
 
-function Table({ label, headers, children, empty }: { label: string; headers: string[]; children: React.ReactNode; empty: boolean }) {
+function Table({ label, headers, children, empty, bare = false }: { label: string; headers: string[]; children: React.ReactNode; empty: boolean; bare?: boolean }) {
   const { t } = useTranslation();
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden">
+    <div className={bare ? 'overflow-hidden' : 'rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden'}>
       <div className="overflow-x-auto">
-        <table className="w-full text-xs border-collapse" aria-label={label}>
+        <table className="w-full text-[13px] border-collapse" aria-label={label}>
           <thead>
             <tr className="bg-[var(--sidebar)]">{headers.map((header) => <th key={header} className={TH}>{header}</th>)}</tr>
           </thead>
@@ -113,6 +124,16 @@ function Table({ label, headers, children, empty }: { label: string; headers: st
 
 function Row({ children }: { children: React.ReactNode }) {
   return <tr className="border-b border-[var(--border)] last:border-b-0">{children}</tr>;
+}
+
+/** Mã dạng `run_<32 hex>` rất dài khó đọc trong bảng: hiện 8 ký tự đầu, mã đầy đủ ở tooltip và trong ngăn trace. */
+function shortId(value: string): string {
+  const match = /^([a-z]+)_([0-9a-f]{32})$/.exec(value);
+  return match ? `${match[1]}_${match[2].slice(0, 8)}…` : value;
+}
+
+function IdText({ value }: { value: string | null | undefined }) {
+  return value ? <span className="mono whitespace-nowrap" title={value}>{shortId(value)}</span> : <>—</>;
 }
 
 function Mono({ value }: { value: string | number | null | undefined }) {
@@ -147,7 +168,7 @@ function RangeFilter({ value, onChange }: { value: Range; onChange: (value: Rang
 
 // --- Tổng quan ---
 
-function OverviewTab({ devUser }: AdminViewProps) {
+export function OverviewTab({ devUser }: AdminViewProps) {
   const { t } = useTranslation();
   const overview = useApiResource((signal) => getAdminOverview({ devUser, signal }), [devUser], undefined, `admin:overview:${devUser}`);
   if (overview.error) return <ApiErrorBanner error={overview.error} onRetry={overview.reload} />;
@@ -157,42 +178,114 @@ function OverviewTab({ devUser }: AdminViewProps) {
   const blue = 'text-[var(--blue)]';
   const amber = 'text-[var(--amber)]';
   const red = 'text-[var(--red)]';
-  // Hiện tại: theo trạng thái, không lọc lúc tạo. Sự kiện: trong cửa sổ 24 giờ theo thời điểm xảy ra (platform-core §15).
-  const current: [string, number, string][] = [
-    ['runsRunning', data.runs_running, blue], ['runsWaiting', data.runs_waiting, amber],
-    ['approvalsPending', data.approvals_pending, amber],
+  // Mỗi cột là một nhóm chỉ số. `now` = theo trạng thái hiện tại, không lọc lúc tạo; `24h` = sự kiện trong cửa sổ 24 giờ
+  // theo thời điểm xảy ra (platform-core §15), nên mỗi dòng ghi rõ thuộc loại nào.
+  type Stat = [key: string, value: number, tone: string, scope: 'now' | '24h'];
+  const columns: { key: string; stats: Stat[]; system?: boolean }[] = [
+    { key: 'colRuns', stats: [['runsRunning', data.runs_running, blue, 'now'], ['runsWaiting', data.runs_waiting, amber, 'now'],
+      ['runsFailed', data.runs_failed, red, '24h']] },
+    { key: 'colApprovals', stats: [['approvalsPending', data.approvals_pending, amber, 'now'], ['approvalsExpired', data.approvals_expired, red, '24h'],
+      ['deadLetters', data.dead_letters, red, '24h']] },
+    { key: 'colSystem', stats: [['toolCallErrors', data.tool_call_errors, red, '24h']], system: true },
   ];
-  const events: [string, number, string][] = [
-    ['runsFailed', data.runs_failed, red], ['approvalsExpired', data.approvals_expired, red],
-    ['deadLetters', data.dead_letters, red], ['toolCallErrors', data.tool_call_errors, red],
-  ];
-  const group = (title: string, hint: string, stats: [string, number, string][]) => (
-    <section aria-label={title} className="space-y-2">
-      <div>
-        <h2 className="text-sm font-semibold">{title}</h2>
-        <p className="text-xs text-[var(--muted-foreground)]">{hint}</p>
-      </div>
-      <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
-        {stats.map(([key, value, tone]) => (
-          <section key={key} aria-label={t(`admin.overview.${key}`)} className="rounded-xl border border-[var(--border)] p-3 space-y-1">
-            <p className="text-xs uppercase tracking-wider text-[var(--muted-foreground)]">{t(`admin.overview.${key}`)}</p>
-            <p className={`text-2xl font-bold ${value > 0 ? tone : ''}`}>{value}</p>
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-[var(--muted-foreground)]">{t('admin.overview.scopeHint', { time: formatTime(data.window_start) })}</p>
+      <div className="grid gap-4 md:grid-cols-3">
+        {columns.map((column) => (
+          <section key={column.key} aria-label={t(`admin.overview.${column.key}`)} className="rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden">
+            <h2 className="border-b border-[var(--border)] bg-[var(--sidebar)] px-4 py-2.5 text-sm font-semibold">{t(`admin.overview.${column.key}`)}</h2>
+            <div className="divide-y divide-[var(--border)]">
+              {column.stats.map(([key, value, tone, scope]) => (
+                <section key={key} aria-label={t(`admin.overview.${key}`)} className="flex items-baseline justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="text-sm">{t(`admin.overview.${key}`)}</p>
+                    <p className="text-xs text-[var(--muted-foreground)]">{t(scope === 'now' ? 'admin.overview.scopeNow' : 'admin.overview.scopeWindow')}</p>
+                  </div>
+                  <p className={`text-2xl font-bold tabular-nums ${value > 0 ? tone : ''}`}>{value}</p>
+                </section>
+              ))}
+              {column.system && (
+                <dl className="space-y-2 px-4 py-3 text-xs">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-[var(--muted-foreground)]">{t('admin.overview.tracing')}</dt>
+                    <dd className="text-right">{t(data.tracing_enabled ? 'admin.overview.tracingOn' : 'admin.overview.tracingOff')}</dd>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-[var(--muted-foreground)]">{t('admin.overview.traceLinks')}</dt>
+                    <dd className="text-right">{t(data.trace_links_enabled ? 'admin.overview.traceLinksOn' : 'admin.overview.traceLinksOff')}</dd>
+                  </div>
+                </dl>
+              )}
+            </div>
           </section>
         ))}
       </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <RunsChartCard devUser={devUser} />
+        <TemplateCard devUser={devUser} />
+      </div>
+    </div>
+  );
+}
+
+/** Thẻ "Lượt chạy 24 giờ gần nhất": mỗi cột là một giờ, cột đỏ là giờ có run lỗi (số liệu từ `agent-stats`). */
+function RunsChartCard({ devUser }: AdminViewProps) {
+  const { t } = useTranslation();
+  const stats = useAgentStats(devUser);
+  const total = stats.hourly.reduce((sum, value) => sum + value, 0);
+  const failed = stats.hourlyFailed.reduce((sum, value) => sum + value, 0);
+  const peak = Math.max(...stats.hourly, 1);
+  return (
+    <section aria-label={t('admin.overview.chartTitle')} className="rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--sidebar)] px-4 py-2.5">
+        <h2 className="text-sm font-semibold">{t('admin.overview.chartTitle')}</h2>
+        {!stats.failed && !stats.loading ? (
+          <span className="ml-auto rounded-full border border-[var(--border)] px-2 py-0.5 text-xs text-[var(--muted-foreground)]">
+            {t('admin.overview.chartTotals', { total, failed })}
+          </span>
+        ) : null}
+      </div>
+      <div className="p-4">
+        {stats.failed ? <p className="text-xs text-[var(--muted-foreground)]">{t('admin.overview.chartUnavailable')}</p> : (
+          <>
+            <div className="flex h-24 items-end gap-[3px]" role="img" aria-label={t('admin.overview.chartLabel', { total, failed })}>
+              {stats.hourly.map((value, index) => (
+                <span key={index} className={`flex-1 rounded-t-sm ${stats.hourlyFailed[index] ? 'bg-[var(--red)]' : 'bg-[var(--blue)] opacity-75'}`}
+                  style={{ height: `${Math.max((value / peak) * 100, value ? 4 : 1)}%`, minWidth: 3 }}
+                  title={t('admin.overview.chartBar', { hour: index - 23, runs: value, failed: stats.hourlyFailed[index] })} />
+              ))}
+            </div>
+            <div className="mt-1 flex justify-between text-[11px] text-[var(--muted-foreground)]">
+              <span>{t('admin.overview.chartStart')}</span><span>{t('admin.overview.chart18')}</span><span>{t('admin.overview.chartMid')}</span><span>{t('admin.overview.chart6')}</span><span>{t('admin.overview.chartNow')}</span>
+            </div>
+          </>
+        )}
+      </div>
     </section>
   );
+}
+
+/** Thẻ "Template hiện hành": version đang áp dụng, số agent và số yêu cầu sửa đang chờ duyệt. */
+function TemplateCard({ devUser }: AdminViewProps) {
+  const { t } = useTranslation();
+  const { agents } = useDirectory();
+  const versions = useApiResource((signal) => listAdminTemplateVersions({ devUser, signal, query: { limit: 1 } }), [devUser]);
+  const pending = useApiResource((signal) => listTemplateChanges({ devUser, signal, status: 'pending' }), [devUser]);
+  const current = versions.data?.items.find((item) => item.current) ?? versions.data?.items[0];
+  const row = (label: string, value: React.ReactNode) => (
+    <div className="flex items-baseline justify-between gap-3"><dt className="text-[var(--muted-foreground)]">{label}</dt><dd className="text-right">{value}</dd></div>
+  );
   return (
-    <div className="space-y-4">
-      {group(t('admin.overview.current'), t('admin.overview.currentHint'), current)}
-      {group(t('admin.overview.events'), t('admin.overview.window', { time: formatTime(data.window_start) }), events)}
-      <dl className="text-xs grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
-        <dt className="text-[var(--muted-foreground)]">{t('admin.overview.tracing')}</dt>
-        <dd>{t(data.tracing_enabled ? 'admin.overview.tracingOn' : 'admin.overview.tracingOff')}</dd>
-        <dt className="text-[var(--muted-foreground)]">{t('admin.overview.traceLinks')}</dt>
-        <dd>{t(data.trace_links_enabled ? 'admin.overview.traceLinksOn' : 'admin.overview.traceLinksOff')}</dd>
+    <section aria-label={t('admin.overview.templateCard')} className="rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden">
+      <h2 className="border-b border-[var(--border)] bg-[var(--sidebar)] px-4 py-2.5 text-sm font-semibold">{t('admin.overview.templateCard')}</h2>
+      <dl className="space-y-2.5 p-4 text-xs">
+        {row(t('admin.overview.templateName'), current ? <span className="badge mono">{current.template_id} · v{current.version}</span> : '—')}
+        {row(t('admin.overview.templateSavedBy'), current ? `${current.created_by} · ${formatTime(current.created_at)}` : '—')}
+        {row(t('admin.overview.templateAgents'), <b className="mono">{agents.length}</b>)}
+        {row(t('admin.overview.templatePending'), pending.error ? '—' : <b className="mono">{pending.data?.items?.length ?? 0}</b>)}
       </dl>
-    </div>
+    </section>
   );
 }
 
@@ -205,6 +298,8 @@ function RunsTab({ devUser }: AdminViewProps) {
   const [agent, setAgent] = useState('all');
   const [range, setRange] = useState<Range>('all');
   const [requestStatus, setRequestStatus] = useState<'all' | (typeof REQUEST_STATUSES)[number]>('all');
+  const [traceRun, setTraceRun] = useState<AdminRunView | null>(null);
+  const overview = useApiResource((signal) => getAdminOverview({ devUser, signal }), [devUser], undefined, `admin:overview:${devUser}`);
   const runQuery = useMemo<AdminQuery>(() => ({
     status: status === 'all' ? undefined : status, agent_id: agent === 'all' ? undefined : agent, since: sinceOf(range),
   }), [status, agent, range]);
@@ -225,24 +320,41 @@ function RunsTab({ devUser }: AdminViewProps) {
   const requestOptions: DropdownOption<'all' | (typeof REQUEST_STATUSES)[number]>[] = [{ value: 'all', label: t('admin.all') },
     ...REQUEST_STATUSES.map((item) => ({ value: item, label: item === 'failed' ? `${item} · ${t('admin.queue.deadLetter')}` : item }))];
 
+  // Bố cục như mock: mỗi nhóm là một thẻ, tiêu đề và bộ lọc (có nhãn phía trên) nằm chung hàng đầu thẻ.
+  const labeled = (label: string, control: React.ReactNode) => (
+    <div className="flex flex-col gap-1 text-xs text-[var(--muted-foreground)]"><span>{label}</span>{control}</div>
+  );
+  const CARD = 'rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden';
+  const CARD_HEAD = 'flex flex-wrap items-end gap-3 border-b border-[var(--border)] px-4 py-3';
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <Dropdown<'all' | RunStatus> options={statusOptions} value={status} onChange={setStatus} showCheckmark aria-label={t('admin.runs.statusFilter')} />
-        <Dropdown<string> options={agentOptions} value={agent} onChange={setAgent} showCheckmark aria-label={t('admin.runs.agentFilter')} />
-        <RangeFilter value={range} onChange={setRange} />
-      </div>
-      <section className="space-y-2" aria-label={t('admin.runs.title')}>
-        <h2 className="text-sm font-semibold">{t('admin.runs.title')}</h2>
+      <section className={CARD} aria-label={t('admin.runs.title')}>
+        <header className={CARD_HEAD}>
+          <h2 className="mr-auto self-center text-sm font-semibold">{t('admin.runs.title')}</h2>
+          {labeled(t('admin.runs.statusFilter'),
+            <Dropdown<'all' | RunStatus> options={statusOptions} value={status} onChange={setStatus} showCheckmark aria-label={t('admin.runs.statusFilter')} />)}
+          {labeled(t('admin.runs.agentFilter'),
+            <Dropdown<string> options={agentOptions} value={agent} onChange={setAgent} showCheckmark aria-label={t('admin.runs.agentFilter')} />)}
+          {labeled(t('admin.range.label'), <RangeFilter value={range} onChange={setRange} />)}
+        </header>
+        <p className="border-b border-[var(--border)] px-4 py-2 text-xs text-[var(--muted-foreground)]">
+          {t('admin.runs.traceHint')}{overview.data && !overview.data.trace_links_enabled ? ` ${t('admin.runs.traceNotConfigured')}` : ''}
+        </p>
         <ListState loading={runs.loading} error={runs.error} onRetry={runs.reload} columns={7} />
         {!runs.loading && !runs.error && (
-          <Table label={t('admin.runs.title')} empty={runs.items.length === 0} headers={[
+          <Table bare label={t('admin.runs.title')} empty={runs.items.length === 0} headers={[
             t('admin.runs.columns.run'), t('admin.runs.columns.status'), t('admin.runs.columns.agent'),
             t('admin.runs.columns.initiator'), t('admin.runs.columns.failure'), t('admin.runs.columns.created'),
             t('admin.runs.columns.trace')]}>
             {runs.items.map((run) => (
-              <Row key={run.run_id}>
-                <td className={TD}><Mono value={run.run_id} />{run.parent_run_id && <div className="text-xs text-[var(--muted-foreground)]">↳ <Mono value={run.parent_run_id} /></div>}</td>
+              <tr key={run.run_id} className="cursor-pointer border-b border-[var(--border)] last:border-b-0 hover:bg-[var(--sidebar)]" onClick={() => setTraceRun(run)}>
+                <td className={TD}>
+                  <button type="button" className="underline decoration-dotted underline-offset-2 text-left hover:text-[var(--blue)]"
+                    aria-label={t('admin.runs.viewSteps', { id: run.run_id })} onClick={() => setTraceRun(run)}>
+                    <IdText value={run.run_id} />
+                  </button>{run.parent_run_id && <div className="text-xs text-[var(--muted-foreground)]">↳ <IdText value={run.parent_run_id} /></div>}
+                </td>
                 <td className={TD}>
                   <span className={`badge mono ${STATUS_TONE_BADGE_CLASS[RUN_STATUS_TONE[run.status]]}`}>{run.status}</span>
                   {run.wait_reason && <span className="ml-1 text-xs text-[var(--muted-foreground)]">{run.wait_reason}</span>}
@@ -253,31 +365,31 @@ function RunsTab({ devUser }: AdminViewProps) {
                 <td className={TD}>{formatTime(run.created_at)}</td>
                 <td className={TD}>
                   {run.trace_url ? (
-                    <a href={run.trace_url} target="_blank" rel="noopener noreferrer" className="underline hover:text-[var(--blue)]">
-                      {t('admin.runs.openTrace')}
+                    <a href={run.trace_url} target="_blank" rel="noopener noreferrer" className="underline hover:text-[var(--blue)]" onClick={(event) => event.stopPropagation()}>
+                      {t('admin.runs.openTrace')}<span aria-hidden="true"> ↗</span>
                     </a>
                   ) : '—'}
                 </td>
-              </Row>
+              </tr>
             ))}
           </Table>
         )}
-        {!runs.error && <LoadMore hasMore={runs.hasMore} loadingMore={runs.loadingMore} onLoadMore={() => void runs.loadMore()} />}
+        {!runs.error && <div className="border-t border-[var(--border)] empty:hidden"><LoadMore hasMore={runs.hasMore} loadingMore={runs.loadingMore} onLoadMore={() => void runs.loadMore()} /></div>}
       </section>
-      <section className="space-y-2" aria-label={t('admin.queue.title')}>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h2 className="text-sm font-semibold">{t('admin.queue.title')}</h2>
+      <section className={CARD} aria-label={t('admin.queue.title')}>
+        <header className={CARD_HEAD}>
+          <h2 className="mr-auto self-center text-sm font-semibold">{t('admin.queue.title')}</h2>
           <Dropdown options={requestOptions} value={requestStatus} onChange={setRequestStatus} showCheckmark aria-label={t('admin.queue.statusFilter')} />
-        </div>
+        </header>
         <ListState loading={requests.loading} error={requests.error} onRetry={requests.reload} columns={9} />
         {!requests.loading && !requests.error && (
-          <Table label={t('admin.queue.title')} empty={requests.items.length === 0} headers={[
+          <Table bare label={t('admin.queue.title')} empty={requests.items.length === 0} headers={[
             t('admin.queue.columns.request'), t('admin.queue.columns.status'), t('admin.queue.columns.agent'),
             t('admin.queue.columns.requester'), t('admin.queue.columns.attempts'), t('admin.queue.columns.lease'),
             t('admin.queue.columns.nextAttempt'), t('admin.queue.columns.failure'), t('admin.queue.columns.created')]}>
             {requests.items.map((item) => (
               <Row key={item.request_id}>
-                <td className={TD}><Mono value={item.request_id} /></td>
+                <td className={TD}><IdText value={item.request_id} /></td>
                 <td className={TD}><span className={`badge mono ${item.status === 'failed' ? 'red' : item.status === 'active' ? 'blue' : ''}`}>{item.status}</span></td>
                 <td className={TD}><Mono value={item.target_agent_id} /></td>
                 <td className={TD}><RefName refId={item.requester_id} /></td>
@@ -290,8 +402,113 @@ function RunsTab({ devUser }: AdminViewProps) {
             ))}
           </Table>
         )}
-        {!requests.error && <LoadMore hasMore={requests.hasMore} loadingMore={requests.loadingMore} onLoadMore={() => void requests.loadMore()} />}
+        {!requests.error && <div className="border-t border-[var(--border)] empty:hidden"><LoadMore hasMore={requests.hasMore} loadingMore={requests.loadingMore} onLoadMore={() => void requests.loadMore()} /></div>}
       </section>
+      {traceRun && <AdminTraceDialog devUser={devUser} run={traceRun} onClose={() => setTraceRun(null)} />}
+    </div>
+  );
+}
+
+// --- Trace (kiểu Langfuse, Spec 062) ---
+
+const TRACE_PAGE = 100;
+type TraceRange = '24h' | '7d' | '14d';
+type TraceState = 'ok' | 'error' | 'running';
+const TRACE_STATE_BADGE: Record<TraceState, StatusTone> = { ok: 'done', error: 'blocked', running: 'waiting' };
+
+/** Danh sách trace (đọc từ LangSmith qua backend) và màn chi tiết một trace: cây/dòng thời gian bên trái, chi tiết bước bên phải. */
+function TraceTab({ devUser }: AdminViewProps) {
+  const { t, i18n } = useTranslation();
+  const { agents } = useDirectory();
+  const [state, setState] = useState<'all' | TraceState>('all');
+  const [agent, setAgent] = useState('all');
+  const [range, setRange] = useState<TraceRange>('7d');
+  const [open, setOpen] = useState<TraceHead | null>(null);
+  const [shownCount, setShownCount] = useState(TRACE_PAGE);
+  const [view, setView] = useState<'overview' | 'list'>('overview');
+  const data = useApiResource((signal) => getAdminTraces({ range }, { devUser, signal }), [devUser, range], undefined, `admin:traces:${devUser}:${range}`);
+
+  if (open) return <TraceExplorer devUser={devUser} run={open} onBack={() => setOpen(null)} />;
+
+  const stateOptions: DropdownOption<'all' | TraceState>[] = [{ value: 'all', label: t('admin.all') },
+    ...(['ok', 'error', 'running'] as const).map((item) => ({ value: item, label: t(`traceTab.state.${item}`) }))];
+  const agentOptions: DropdownOption<string>[] = [{ value: 'all', label: t('admin.runs.allAgents') },
+    ...agents.map((item) => ({ value: item.agent_id, label: item.name, sublabel: item.agent_id }))];
+  const rangeOptions: DropdownOption<TraceRange>[] = (['24h', '7d', '14d'] as const).map((item) => ({ value: item, label: t(`traceTab.monitor.range.${item}`) }));
+  const labeled = (label: string, control: React.ReactNode) => (
+    <div className="flex flex-col gap-1 text-xs text-[var(--muted-foreground)]"><span>{label}</span>{control}</div>
+  );
+  const latency = (ms: number | null | undefined) => (ms == null ? '—' : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+
+  const switcher = (
+    <div role="tablist" aria-label={t('traceTab.views')} className="flex gap-5 border-b border-[var(--border)] text-sm">
+      {(['overview', 'list'] as const).map((item) => (
+        <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)}
+          className={`-mb-px border-b-2 px-0.5 pb-2 ${view === item ? 'border-[var(--blue)] text-[var(--blue)]' : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}>
+          {t(`traceTab.view_${item}`)}
+        </button>
+      ))}
+    </div>
+  );
+  if (view === 'overview') {
+    return <div className="space-y-4">{switcher}<RunMonitoring devUser={devUser} /></div>;
+  }
+
+  const filtered = (data.data?.traces ?? []).filter((row) => (state === 'all' || row.state === state) && (agent === 'all' || row.agent_id === agent));
+  const rows = filtered.slice(0, shownCount);
+  return (
+    <div className="space-y-4">
+    {switcher}
+    <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--background)]" aria-label={t('traceTab.title')}>
+      <header className="flex flex-wrap items-end gap-3 border-b border-[var(--border)] px-4 py-3">
+        <h2 className="mr-auto self-center text-sm font-semibold">{t('traceTab.title')}</h2>
+        {labeled(t('traceTab.stateFilter'), <Dropdown<'all' | TraceState> options={stateOptions} value={state} onChange={setState} showCheckmark aria-label={t('traceTab.stateFilter')} />)}
+        {labeled(t('admin.runs.agentFilter'), <Dropdown<string> options={agentOptions} value={agent} onChange={setAgent} showCheckmark aria-label={t('admin.runs.agentFilter')} />)}
+        {labeled(t('traceTab.monitor.timeRange'), <Dropdown<TraceRange> options={rangeOptions} value={range} onChange={setRange} showCheckmark aria-label={t('traceTab.monitor.timeRange')} />)}
+      </header>
+      <p className="border-b border-[var(--border)] px-4 py-2 text-xs text-[var(--muted-foreground)]">{t('traceTab.hint')}</p>
+      <div className="px-4 py-3 empty:hidden">
+        <LangSmithStates state={data.data?.state} errorType={data.data?.error_type} loading={data.loading} error={data.error} onRetry={data.reload}>
+          {() => (<div role="status" className="space-y-1 text-xs text-[var(--muted-foreground)]">
+            <p>{t('traceTab.counts', { total: data.data?.total ?? 0, matched: data.data?.matched ?? 0, shown: rows.length, filtered: filtered.length })}</p>
+            {data.data?.truncated ? <p className="text-[var(--amber)]">{t('traceTab.monitor.truncated')}</p> : null}
+          </div>)}
+        </LangSmithStates>
+      </div>
+      {data.data?.state === 'ok' && (
+        <Table bare label={t('traceTab.title')} empty={rows.length === 0} headers={[
+          t('traceTab.columns.time'), t('traceTab.columns.name'), t('traceTab.columns.user'), t('traceTab.columns.status'),
+          t('traceTab.columns.latency'), t('traceTab.columns.tokens'), t('traceTab.columns.cost'), t('traceTab.columns.id')]}>
+          {rows.map((row) => {
+            const head: TraceHead | null = row.run_id && row.agent_id && row.run_status
+              ? { run_id: row.run_id, agent_id: row.agent_id, initiator_id: row.initiator_id, created_at: row.started_at, status: row.run_status, trace_url: row.trace_url }
+              : null;
+            return (
+              <tr key={row.trace_id} className={`border-b border-[var(--border)] last:border-b-0 ${head ? 'cursor-pointer hover:bg-[var(--sidebar)]' : ''}`} onClick={head ? () => setOpen(head) : undefined}>
+                <td className={TD}>{formatTime(row.started_at)}</td>
+                <td className={TD}>
+                  {head ? (
+                    <button type="button" className="text-left underline decoration-dotted underline-offset-2 hover:text-[var(--blue)]"
+                      aria-label={t('traceTab.open', { id: head.run_id })} onClick={() => setOpen(head)}><Mono value={head.agent_id} /></button>
+                  ) : row.trace_url ? (
+                    <a href={row.trace_url} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-[var(--blue)]"
+                      aria-label={t('traceTab.openExternal', { name: row.name })}><Mono value={row.name || row.trace_id} /> ↗</a>
+                  ) : <Mono value={row.name || row.trace_id} />}
+                </td>
+                <td className={TD}>{row.initiator_id ? <RefName refId={row.initiator_id} /> : '—'}</td>
+                <td className={TD}><span className={`badge mono ${STATUS_TONE_BADGE_CLASS[TRACE_STATE_BADGE[row.state]]}`}>{t(`traceTab.state.${row.state}`)}</span></td>
+                <td className={`${TD} tabular-nums`}>{latency(row.duration_ms)}</td>
+                <td className={`${TD} tabular-nums`}>{row.total_tokens.toLocaleString(i18n.language)}</td>
+                <td className={`${TD} tabular-nums`}>{row.total_cost_usd == null ? '—' : `$${row.total_cost_usd.toLocaleString(i18n.language, { maximumFractionDigits: 4 })}`}</td>
+                <td className={TD}><IdText value={row.run_id ?? row.trace_id} /></td>
+              </tr>
+            );
+          })}
+        </Table>
+      )}
+      {data.data?.state === 'ok' && <div className="border-t border-[var(--border)] empty:hidden">
+        <LoadMore hasMore={filtered.length > rows.length} loadingMore={false} onLoadMore={() => setShownCount((count) => count + TRACE_PAGE)} /></div>}
+    </section>
     </div>
   );
 }
@@ -586,15 +803,6 @@ interface RoleDraft {
   permissions: RolePermissionDraft[];
 }
 
-/** Action khai được theo role, kèm tiền tố resource hợp lệ (ảnh của `template.validate`; server vẫn kiểm lại). */
-export const ROLE_ACTIONS: Record<string, string[]> = {
-  'agent.execute': ['agent'], 'agent.read': ['agent'], 'agent.configure': ['agent'],
-  'task.read': ['agent'], 'memory.read': ['agent'], 'memory.write': ['agent'],
-  'task.create': ['role'], 'notification.create': ['role'],
-  'knowledge.retrieve': ['corpus'], 'source.read': ['corpus', 'tool'],
-  'admin.view': ['org'], 'agent.create': ['org'], 'connector.manage': ['org'], 'role.manage': ['org'],
-  'template.propose': ['org'],
-};
 const RESOURCE_PATTERN = /^(self|(agent|corpus|role|tool|org):[a-z0-9][a-z0-9_-]{0,62})$/;
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
@@ -909,6 +1117,12 @@ function RolesTab({ devUser }: AdminViewProps) {
 export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab }) => {
   const { t } = useTranslation();
   const [tab, setTab] = useState<Tab>(() => TABS.find((item) => item === initialTab) ?? 'overview');
+  const overview = useApiResource((signal) => getAdminOverview({ devUser, signal }), [devUser], undefined, `admin:overview:${devUser}`);
+  const pendingChanges = useApiResource((signal) => listTemplateChanges({ devUser, signal, status: 'pending' }), [devUser]);
+  const tabCount: Partial<Record<Tab, number>> = {
+    approvals: overview.data?.approvals_pending ?? 0,
+    changes: pendingChanges.data?.items?.length ?? 0,
+  };
   return (
     <section className="space-y-4" aria-label={t('admin.title')}>
       {/* Màn hẹp: 8 tab rộng hơn màn hình, cuộn ngang trong hàng tab thay vì làm tràn cả trang. */}
@@ -916,20 +1130,30 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab }) => 
         <div className="tabs min-w-max" role="tablist" aria-label={t('admin.title')}>
           {TABS.map((item) => (
             <button key={item} type="button" role="tab" aria-selected={tab === item}
-              className={`tab ${tab === item ? 'active' : ''}`} onClick={() => setTab(item)}>
+              className={`tab !px-4 !py-2 !text-[14px] ${tab === item ? 'active' : ''}`} onClick={() => setTab(item)}>
               {t(`admin.tabs.${item}`)}
+              {tabCount[item] ? <span className="ml-1.5 rounded-full bg-[color-mix(in_srgb,var(--red)_14%,transparent)] px-1.5 text-[11px] font-medium text-[var(--red)]" aria-label={t('admin.tabCount', { n: tabCount[item] })}>{tabCount[item]}</span> : null}
             </button>
           ))}
         </div>
       </div>
       <TabPanel active={tab === 'overview'}><OverviewTab devUser={devUser} /></TabPanel>
+      <TabPanel active={tab === 'template'}>
+        <div className="space-y-3">
+          {/* Màn sửa Template (Spec 061/062): cần `role.manage`, server trả 403 cho người khác. Khung có chiều cao cố định vì editor tự cuộn. */}
+          <div className="h-[calc(100vh-var(--topbar-height)-116px)] min-h-[560px] overflow-hidden">
+            <TemplateEditorView devUser={devUser} />
+          </div>
+          <Disclosure label={t('admin.templateCompare')}><TemplateTab devUser={devUser} /></Disclosure>
+        </div>
+      </TabPanel>
       <TabPanel active={tab === 'runs'}><RunsTab devUser={devUser} /></TabPanel>
+      <TabPanel active={tab === 'trace'}><TraceTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'approvals'}><ApprovalsTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'connectors'}><ConnectorsTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'roles'}><RolesTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'changes'}><TemplateChangesTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'audit'}><AuditTab devUser={devUser} /></TabPanel>
-      <TabPanel active={tab === 'template'}><TemplateTab devUser={devUser} /></TabPanel>
     </section>
   );
 };

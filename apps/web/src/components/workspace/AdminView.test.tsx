@@ -64,8 +64,52 @@ function query(url: string) {
   return new URL(url, 'http://test').searchParams;
 }
 
+let llmFeedbackEmpty = false;
+
 function adminHandler(url: string, init?: RequestInit) {
   if (url.includes('/api/v1/admin/overview')) return jsonResponse(OVERVIEW);
+  if (url.includes('/api/v1/admin/llm-metrics') || url.includes('/api/v1/admin/feedback-metrics')) {
+    const params = new URL(url, 'http://test').searchParams;
+    const buckets = Array.from({ length: 28 }, (_, i) => new Date(Date.parse('2026-10-01T00:00:00Z') + i * 6 * 3600_000).toISOString());
+    const base = { state: 'ok', error_type: null, truncated: false, window_start: buckets[0], generated_at: T0, range: params.get('range') ?? '7d', bucket_hours: 6, buckets };
+    if (url.includes('feedback-metrics')) {
+      return jsonResponse({ ...base, series: llmFeedbackEmpty ? [] : [{ key: 'correctness', count: buckets.map((_, i) => (i === 3 ? 2 : 0)), avg: buckets.map((_, i) => (i === 3 ? 0.5 : null)) }] });
+    }
+    const make = (key: string) => ({ key, calls: buckets.map((_, i) => (i % 4 === 0 ? 5 : 0)), errors: buckets.map((_, i) => (i === 8 ? 1 : 0)),
+      prompt_tokens: buckets.map((_, i) => (i % 4 === 0 ? 1000 : 0)), completion_tokens: buckets.map((_, i) => (i % 4 === 0 ? 200 : 0)),
+      cost_usd: buckets.map((_, i) => (i % 4 === 0 ? 0.02 : 0)), p50_ms: buckets.map((_, i) => (i % 4 === 0 ? 1500 : null)), p99_ms: buckets.map((_, i) => (i % 4 === 0 ? 4000 : null)) });
+    return jsonResponse({ ...base, group_by: params.get('group_by') ?? 'none', series: params.get('group_by') === 'model' ? [make('gpt-a'), make('gpt-b')] : [make('all')] });
+  }
+  if (url.includes('/api/v1/admin/traces')) {
+    return jsonResponse({ state: 'ok', error_type: null, truncated: false, window_start: T0, generated_at: T0, range: '7d', total: 3, matched: 2, traces: [
+      { trace_id: 'tr-1', run_id: 'run-traced', agent_id: 'A01', initiator_id: 'u-1', run_status: 'succeeded', name: 'orchestrator', state: 'ok', started_at: T0,
+        duration_ms: 2500, total_tokens: 1500, total_cost_usd: 0.0123, trace_url: null },
+      { trace_id: 'tr-2', run_id: 'run-bad', agent_id: 'A02', initiator_id: null, run_status: 'failed', name: 'orchestrator', state: 'error', started_at: T0,
+        duration_ms: null, total_tokens: 0, total_cost_usd: null, trace_url: null },
+      { trace_id: 'tr-3', run_id: null, agent_id: null, initiator_id: null, run_status: null, name: 'langsmith-only', state: 'ok', started_at: T0,
+        duration_ms: 1000, total_tokens: 5, total_cost_usd: null, trace_url: 'https://smith.example/t/tr-3' }] });
+  }
+  if (url.includes('/api/v1/admin/run-metrics')) {
+    const grouped = new URL(url, 'http://test').searchParams.get('group_by') === 'agent';
+    const buckets = Array.from({ length: 28 }, (_, i) => new Date(Date.parse('2026-10-01T00:00:00Z') + i * 6 * 3600_000).toISOString());
+    const make = (key: string, scale: number) => ({
+      key, runs: buckets.map((_, i) => (i % 5 === 0 ? 4 * scale : 0)), success: buckets.map((_, i) => (i % 5 === 0 ? 3 * scale : 0)),
+      error: buckets.map((_, i) => (i === 10 ? scale : 0)), p50_ms: buckets.map((_, i) => (i % 5 === 0 ? 2000 : null)),
+      p99_ms: buckets.map((_, i) => (i % 5 === 0 ? 9000 : null)), tool_calls: buckets.map((_, i) => (i % 5 === 0 ? 7 * scale : 0)),
+      tool_errors: buckets.map((_, i) => (i === 10 ? scale : 0)),
+    });
+    return jsonResponse({ window_start: buckets[0], generated_at: T0, range: '7d', group_by: grouped ? 'agent' : 'none', bucket_hours: 6, buckets,
+      series: grouped ? [make('sample-orchestrator', 2), make('stock-analyst', 1)] : [make('all', 1)] });
+  }
+  if (url.includes('/api/v1/admin/agent-stats')) {
+    return jsonResponse({ window_start: T0, generated_at: T0, hourly: Array(24).fill(0).map((_, i) => (i === 23 ? 5 : i === 10 ? 3 : 0)),
+      hourly_failed: Array(24).fill(0).map((_, i) => (i === 10 ? 1 : 0)),
+      agents: [
+        { agent_id: 'sample-orchestrator', runs: 6, succeeded: 5, failed: 1, waiting_approvals: 2, p50_duration_ms: 4200, hourly: Array(24).fill(0).map((_, i) => (i === 23 ? 4 : i === 10 ? 2 : 0)) },
+        { agent_id: 'stock-analyst', runs: 2, succeeded: 2, failed: 0, waiting_approvals: 0, p50_duration_ms: 900, hourly: Array(24).fill(0).map((_, i) => (i === 23 ? 1 : i === 10 ? 1 : 0)) },
+      ] });
+  }
+  if (url.includes('/api/v1/template-changes')) return jsonResponse({ items: [{ proposal_id: 'p1' }, { proposal_id: 'p2' }] });
   if (url.includes('/api/v1/admin/runs')) {
     const params = query(url);
     if (params.get('cursor') === 'c-runs') return jsonResponse({ items: [run('run-older', { sequence: 5 })], next_cursor: null });
@@ -125,23 +169,45 @@ function openTab(name: string) {
 }
 
 describe('AdminView', () => {
-  it('Tổng quan: đang chạy/chờ theo trạng thái hiện tại, sự kiện trong 24 giờ, tracing tắt, link trace có cấu hình', async () => {
+  it('Tổng quan: chia 3 cột, mỗi chỉ số ghi rõ "hiện tại" hay "24 giờ gần nhất", tracing tắt, link trace có cấu hình', async () => {
     const stub = stubFetch(adminHandler);
     renderAdmin();
-    const current = await screen.findByRole('region', { name: 'Hiện tại' });
-    expect(within(current).getByRole('region', { name: 'Lượt chạy đang diễn ra' })).toHaveTextContent('2');
-    expect(within(current).getByRole('region', { name: 'Lượt chạy đang chờ' })).toHaveTextContent('3');
-    expect(within(current).getByRole('region', { name: 'Phê duyệt đang chờ' })).toBeInTheDocument();
-    expect(within(current).queryByRole('region', { name: 'Lượt chạy lỗi' })).not.toBeInTheDocument();
-    const events = screen.getByRole('region', { name: '24 giờ gần nhất' });
-    expect(within(events).getByRole('region', { name: 'Lượt chạy lỗi' })).toHaveTextContent('1');
-    expect(within(events).getByRole('region', { name: 'Phê duyệt hết hạn' })).toBeInTheDocument();
-    expect(within(events).getByRole('region', { name: 'Lỗi tool call' })).toHaveTextContent('5');
-    expect(within(events).getByRole('region', { name: 'Request dead letter' })).toHaveTextContent('1');
-    expect(within(events).queryByRole('region', { name: 'Lượt chạy đang diễn ra' })).not.toBeInTheDocument();
-    expect(screen.getByText('Tắt (không gửi dữ liệu ra ngoài)')).toBeInTheDocument();
-    expect(screen.getByText('Có (CAI_TRACE_URL_TEMPLATE)')).toBeInTheDocument();
+    const runsColumn = await screen.findByRole('region', { name: 'Lượt chạy' });
+    const running = within(runsColumn).getByRole('region', { name: 'Lượt chạy đang diễn ra' });
+    expect(running).toHaveTextContent('2');
+    expect(running).toHaveTextContent('Hiện tại');
+    expect(within(runsColumn).getByRole('region', { name: 'Lượt chạy đang chờ' })).toHaveTextContent('3');
+    const failed = within(runsColumn).getByRole('region', { name: 'Lượt chạy lỗi' });
+    expect(failed).toHaveTextContent('1');
+    expect(failed).toHaveTextContent('24 giờ gần nhất');
+    const approvalsColumn = screen.getByRole('region', { name: 'Phê duyệt & hàng đợi' });
+    expect(within(approvalsColumn).getByRole('region', { name: 'Phê duyệt đang chờ' })).toHaveTextContent('4');
+    expect(within(approvalsColumn).getByRole('region', { name: 'Phê duyệt hết hạn' })).toBeInTheDocument();
+    expect(within(approvalsColumn).getByRole('region', { name: 'Request dead letter' })).toHaveTextContent('1');
+    const systemColumn = screen.getByRole('region', { name: 'Tool & hệ thống' });
+    expect(within(systemColumn).getByRole('region', { name: 'Lỗi tool call' })).toHaveTextContent('5');
+    expect(within(systemColumn).getByText('Tắt (không gửi dữ liệu ra ngoài)')).toBeInTheDocument();
+    expect(within(systemColumn).getByText('Có (CAI_TRACE_URL_TEMPLATE)')).toBeInTheDocument();
+    expect(within(runsColumn).queryByRole('region', { name: 'Lỗi tool call' })).not.toBeInTheDocument();
     expect(stub.callsTo('/api/v1/admin/overview')[0].headers['X-Dev-User']).toBe(ADMIN);
+  });
+
+  it('Tổng quan như mock: biểu đồ lượt chạy 24 giờ (cột đỏ là giờ có lỗi) và thẻ Template hiện hành', async () => {
+    stubFetch(adminHandler);
+    renderAdmin();
+    const chart = await screen.findByRole('region', { name: 'Lượt chạy 24 giờ gần nhất' });
+    expect(await within(chart).findByText('tổng 8 · lỗi 1')).toBeInTheDocument();
+    expect(within(chart).getByRole('img', { name: /tổng 8, lỗi 1/ })).toBeInTheDocument();
+    const card = screen.getByRole('region', { name: 'Template hiện hành' });
+    expect(await within(card).findByText('_sample · v2')).toBeInTheDocument();
+    expect(within(card).getByText('Yêu cầu sửa chờ duyệt').closest('div')).toHaveTextContent('2');
+  });
+
+  it('Tổng quan: không có quyền đọc số liệu theo giờ thì ghi chú, các cột số liệu vẫn hiện', async () => {
+    stubFetch((url, init) => (url.includes('/admin/agent-stats') ? errorResponse(403, 'forbidden', 'viewer_denied') : adminHandler(url, init)));
+    renderAdmin();
+    expect(await screen.findByText('Không tải được số liệu theo giờ.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Lượt chạy' })).toBeInTheDocument();
   });
 
   it('403 hiện lỗi quyền, không có dữ liệu', async () => {
@@ -173,6 +239,257 @@ describe('AdminView', () => {
     fireEvent.click(await screen.findByRole('option', { name: /^failed/ }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/runs').some((call) => call.url.includes('status=failed'))).toBe(true));
     await waitFor(() => expect(screen.queryByText('run-traced')).not.toBeInTheDocument());
+  });
+
+  const TRACE = {
+    run_id: 'run-traced', trace_id: 'tr-1', state: 'ok', total_ms: 5000, total_tokens: 1234, truncated: false,
+    spans: [
+      { span_id: 's1', parent_span_id: null, depth: 0, name: 'A01 Quản lý đội xe', kind: 'agent', status: 'ok', offset_ms: 0, duration_ms: 5000, tokens: null, error_code: null },
+      { span_id: 's2', parent_span_id: 's1', depth: 1, name: 'openai.responses', kind: 'model', status: 'ok', offset_ms: 0, duration_ms: 2000, tokens: 1234, error_code: null },
+      { span_id: 's3', parent_span_id: 's1', depth: 1, name: 'tool:fleet_db.query', kind: 'tool', status: 'error', offset_ms: 2000, duration_ms: 3000, tokens: null, error_code: 'TimeoutError' },
+    ],
+  };
+
+  function traceHandler(body: unknown) {
+    return (url: string, init?: RequestInit) => (/\/runs\/[^/]+\/trace/.test(url) ? jsonResponse(body) : adminHandler(url, init));
+  }
+
+  it('Runs: bấm mã lượt chạy mở ngăn các bước (chỉ cấu trúc), có nút mở LangSmith khi có link', async () => {
+    const stub = stubFetch(traceHandler(TRACE));
+    renderAdmin();
+    openTab('Lượt chạy & hàng đợi');
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem các bước của lượt chạy run-traced' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('A01 Quản lý đội xe')).toBeInTheDocument();
+    expect(stub.callsTo('/api/v1/admin/runs/run-traced/trace')[0].headers['X-Dev-User']).toBe(ADMIN);
+    const tree = within(dialog).getByRole('tree', { name: 'Các bước của lượt chạy' });
+    expect(within(tree).getAllByRole('treeitem')).toHaveLength(3);
+    expect(within(tree).getByText('tool:fleet_db.query')).toBeInTheDocument();
+    expect(within(tree).getByText('TimeoutError')).toBeInTheDocument();
+    expect(within(dialog).getByText('1.234')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Chỉ hiện cấu trúc/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Mở trong LangSmith' })).toHaveAttribute('href', 'https://trace.example.test/r/run-traced');
+    fireEvent.click(within(dialog).getByRole('button', { name: /Đóng/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('Runs: bấm vào cả dòng mở ngăn các bước (có ô Trạng thái của run), Esc đóng ngăn', async () => {
+    stubFetch(traceHandler(TRACE));
+    renderAdmin();
+    openTab('Lượt chạy & hàng đợi');
+    const runs = await screen.findByRole('table', { name: 'Lượt chạy' });
+    fireEvent.click(within(runs).getByText('loop_budget_exceeded').closest('tr')!);
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('A01 Quản lý đội xe');
+    expect(within(dialog).getByText('Trạng thái')).toBeInTheDocument();
+    expect(within(dialog).getByText('failed')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('Ngăn trace: thu/mở nhánh, lọc theo loại và chỉ bước lỗi, bấm bước xem chi tiết', async () => {
+    const nested = { ...TRACE, spans: [
+      TRACE.spans[0],
+      { span_id: 'd1', parent_span_id: 's1', depth: 1, name: 'delegation:abc', kind: 'assignment', status: 'ok', offset_ms: 100, duration_ms: 4000, tokens: null, error_code: null },
+      { span_id: 'd2', parent_span_id: 'd1', depth: 2, name: 'A02 Tình trạng xe', kind: 'agent', status: 'ok', offset_ms: 200, duration_ms: 3000, tokens: null, error_code: null },
+      TRACE.spans[2],
+    ] };
+    stubFetch(traceHandler(nested));
+    renderAdmin();
+    openTab('Lượt chạy & hàng đợi');
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem các bước của lượt chạy run-traced' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('A02 Tình trạng xe');
+    expect(within(dialog).getAllByRole('treeitem')).toHaveLength(4);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Thu nhánh delegation:abc' }));
+    expect(within(dialog).queryByText('A02 Tình trạng xe')).not.toBeInTheDocument();
+    expect(within(dialog).getAllByRole('treeitem')).toHaveLength(3);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Mở hết' }));
+    expect(within(dialog).getByText('A02 Tình trạng xe')).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Chỉ bước lỗi' }));
+    const items = within(dialog).getAllByRole('treeitem').map((item) => item.textContent);
+    expect(items).toHaveLength(2);  // bước lỗi và bước cha của nó
+    expect(within(dialog).queryByText('A02 Tình trạng xe')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Chỉ bước lỗi' }));
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'tool' }));
+    expect(within(dialog).getAllByRole('treeitem').some((item) => item.textContent?.includes('tool:fleet_db.query'))).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'tool' }));
+
+    expect(within(dialog).getByText(/Bấm một bước để xem chi tiết/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Xem chi tiết bước tool:fleet_db.query' }));
+    const detail = within(dialog).getByRole('region', { name: 'Chi tiết bước' });
+    expect(detail).toHaveTextContent('TimeoutError');
+    expect(detail).toHaveTextContent('+2,0 s');
+    expect(detail).toHaveTextContent('A01 Quản lý đội xe');
+  });
+
+  it('Tab Trace mở vào Tổng quan kiểu LangSmith Monitoring: Trace Count, Trace Latency P50/P99, tỷ lệ lỗi; đổi khoảng thời gian và nhóm theo agent', async () => {
+    const stub = stubFetch(adminHandler);
+    renderAdmin();
+    openTab('Trace');
+    expect(await screen.findByRole('heading', { name: 'Trace' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Số trace' })).toHaveTextContent('Thành công');
+    expect(screen.getByRole('region', { name: 'Số trace' })).toHaveTextContent('Lỗi');
+    expect(screen.getByRole('region', { name: 'Độ trễ trace' })).toHaveTextContent('P99');
+    expect(screen.getByRole('region', { name: 'Tỷ lệ trace lỗi' })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Số trace' })).getByRole('img', { name: 'Số trace' })).toBeInTheDocument();
+    expect(stub.callsTo('/api/v1/admin/run-metrics')[0].url).toContain('range=7d');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Khoảng thời gian' }));
+    fireEvent.click(await screen.findByRole('option', { name: '24 giờ qua' }));
+    await waitFor(() => expect(stub.callsTo('/api/v1/admin/run-metrics').some((call) => call.url.includes('range=24h'))).toBe(true));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nhóm theo' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Agent' }));
+    await waitFor(() => expect(stub.callsTo('/api/v1/admin/run-metrics').some((call) => call.url.includes('group_by=agent'))).toBe(true));
+    expect(await within(screen.getByRole('region', { name: 'Số trace' })).findByText('Điều phối mẫu')).toBeInTheDocument();
+  });
+
+  it('Tab Trace: nhóm Công cụ và Agent lấy từ DB của cAI', async () => {
+    stubFetch(adminHandler);
+    renderAdmin();
+    openTab('Trace');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Công cụ' }));
+    expect(await screen.findByRole('region', { name: 'Số lời gọi công cụ' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Tỷ lệ lời gọi công cụ lỗi' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Agent' }));
+    expect(await screen.findByRole('region', { name: 'Số trace' })).toBeInTheDocument();
+  });
+
+  it('Tab Trace: Lời gọi LLM và Chi phí & Token đọc từ LangSmith (tổng token, chi phí, nhóm theo model)', async () => {
+    const stub = stubFetch(adminHandler);
+    renderAdmin();
+    openTab('Trace');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Lời gọi LLM' }));
+    expect(await screen.findByRole('region', { name: 'Số lời gọi LLM' })).toHaveTextContent('Thành công');
+    expect(screen.getByRole('region', { name: 'Độ trễ lời gọi LLM' })).toHaveTextContent('P99');
+    expect(screen.getByRole('region', { name: 'Tỷ lệ lời gọi LLM lỗi' })).toBeInTheDocument();
+    expect(stub.callsTo('/api/v1/admin/llm-metrics')[0].url).toContain('group_by=none');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Chi phí & Token' }));
+    expect(await screen.findByRole('region', { name: 'Token theo thời gian' })).toBeInTheDocument();
+    expect(screen.getByText('Tổng token').closest('div')).toHaveTextContent('8.400');  // 7 khoảng x (1000 + 200)
+    expect(screen.getByText('Tổng chi phí').closest('div')).toHaveTextContent('$0,14');
+    fireEvent.click(screen.getByRole('button', { name: 'Nhóm theo' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Model' }));
+    await waitFor(() => expect(stub.callsTo('/api/v1/admin/llm-metrics').some((call) => call.url.includes('group_by=model'))).toBe(true));
+    expect(await within(screen.getByRole('region', { name: 'Token theo thời gian' })).findByText('gpt-a')).toBeInTheDocument();
+  });
+
+  it('Tab Trace: Điểm phản hồi đọc từ LangSmith; chưa có điểm thì nói rõ; LangSmith lỗi hiện tên lỗi kèm gợi ý', async () => {
+    llmFeedbackEmpty = false;
+    stubFetch(adminHandler);
+    const { unmount } = render(<WithDirectory><AdminView devUser={ADMIN} /></WithDirectory>);
+    openTab('Trace');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Điểm phản hồi' }));
+    expect(await screen.findByRole('region', { name: 'Điểm phản hồi' })).toHaveTextContent('correctness');
+    expect(screen.getByRole('region', { name: 'Số lượt chấm' })).toBeInTheDocument();
+    unmount();
+
+    llmFeedbackEmpty = true;
+    stubFetch(adminHandler);
+    render(<WithDirectory><AdminView devUser={ADMIN} /></WithDirectory>);
+    openTab('Trace');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Điểm phản hồi' }));
+    expect(await screen.findByText(/Chưa có điểm phản hồi nào trong LangSmith/)).toBeInTheDocument();
+    llmFeedbackEmpty = false;
+  });
+
+  it('Tab Trace: LangSmith không đọc được thì báo tên lỗi kèm gợi ý và cho thử lại; tracing tắt thì nói tracing tắt', async () => {
+    stubFetch((url, init) => (url.includes('/admin/llm-metrics')
+      ? jsonResponse({ state: 'unavailable', error_type: 'LangSmithAuthError', truncated: false, window_start: T0, generated_at: T0, range: '7d', group_by: 'none', bucket_hours: 6, buckets: [], series: [] })
+      : adminHandler(url, init)));
+    renderAdmin();
+    openTab('Trace');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Lời gọi LLM' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('LangSmithAuthError');
+    expect(alert).toHaveTextContent('LANGSMITH_API_KEY');
+    expect(within(alert).getByRole('button', { name: 'Thử lại' })).toBeInTheDocument();
+  });
+
+  it('Tab Trace: danh sách chỉ run gốc, mở chi tiết kiểu Langfuse (cây/dòng thời gian, chọn bước), quay lại danh sách', async () => {
+    const stub = stubFetch(traceHandler(TRACE));
+    renderAdmin();
+    openTab('Trace');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Danh sách trace' }));
+    const list = await screen.findByRole('table', { name: 'Trace' });
+    expect(stub.callsTo('/api/v1/admin/traces').length).toBeGreaterThan(0);
+    expect(stub.callsTo('/api/v1/admin/runs').length).toBe(0);
+    expect(within(list).getByText('1.500')).toBeInTheDocument();
+    expect(within(list).getByRole('link', { name: 'Mở trace langsmith-only trên LangSmith' })).toHaveAttribute('href', 'https://smith.example/t/tr-3');
+    expect(screen.getByText(/Đọc 3 trace từ LangSmith, 2 khớp/)).toBeInTheDocument();
+    expect(within(list).getByText('$0,0123')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Trạng thái trace' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Lỗi' }));
+    expect(within(list).queryByRole('button', { name: 'Mở trace run-traced' })).not.toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: 'Mở trace run-bad' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Trạng thái trace' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Tất cả' }));
+    fireEvent.click(within(list).getByRole('button', { name: 'Mở trace run-traced' }));
+
+    const steps = await screen.findByRole('region', { name: 'Các bước' });
+    expect(await within(steps).findByText('A01 Quản lý đội xe')).toBeInTheDocument();
+    expect(screen.getByText('Chọn một bước ở bên trái để xem chi tiết.')).toBeInTheDocument();
+    expect(within(steps).getByRole('button', { name: 'Cây' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(within(steps).getByRole('button', { name: 'Dòng thời gian' }));
+    expect(within(steps).getByRole('button', { name: 'Dòng thời gian' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(within(steps).getByRole('button', { name: 'Xem chi tiết bước tool:fleet_db.query' }));
+    const preview = screen.getByRole('region', { name: 'Chi tiết' });
+    expect(within(preview).getAllByText('tool:fleet_db.query').length).toBeGreaterThan(0);
+    expect(within(preview).getByRole('region', { name: 'Chi tiết bước' })).toHaveTextContent('TimeoutError');
+    expect(within(preview).getByText(/không hiển thị ở đây/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Danh sách trace/ }));
+    expect(await screen.findByRole('table', { name: 'Trace' })).toBeInTheDocument();
+  });
+
+  it('Runs: run không có link trace → không có nút LangSmith, chỉ ghi chú', async () => {
+    stubFetch(traceHandler({ ...TRACE, run_id: 'run-plain' }));
+    renderAdmin();
+    openTab('Lượt chạy & hàng đợi');
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem các bước của lượt chạy run-plain' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('A01 Quản lý đội xe');
+    expect(within(dialog).queryByRole('link', { name: 'Mở trong LangSmith' })).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/Chưa cấu hình link trace/)).toBeInTheDocument();
+  });
+
+  it('Ngăn trace: tracing tắt, chưa có trace, LangSmith lỗi (thử lại)', async () => {
+    let body: unknown = { run_id: 'run-plain', trace_id: 't', state: 'tracing_off', total_ms: 0, total_tokens: 0, truncated: false, spans: [] };
+    const stub = stubFetch((url, init) => (url.includes('/trace') ? jsonResponse(body) : adminHandler(url, init)));
+    renderAdmin();
+    openTab('Lượt chạy & hàng đợi');
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem các bước của lượt chạy run-plain' }));
+    expect(await screen.findByText(/Tracing đang tắt nên chưa có trace/)).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Đóng/ }));
+
+    body = { run_id: 'run-plain', trace_id: 't', state: 'not_found', total_ms: 0, total_tokens: 0, truncated: false, spans: [] };
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem các bước của lượt chạy run-plain' }));
+    expect(await screen.findByText(/chưa có trace/)).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Đóng/ }));
+
+    body = { run_id: 'run-plain', trace_id: 't', state: 'unavailable', error_type: 'LangSmithAuthError', total_ms: 0, total_tokens: 0, truncated: false, spans: [] };
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem các bước của lượt chạy run-plain' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không đọc được trace từ LangSmith');
+    expect(screen.getByRole('alert')).toHaveTextContent('LangSmithAuthError');
+    expect(screen.getByRole('alert')).toHaveTextContent('LANGSMITH_API_KEY');
+    body = TRACE;
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(await screen.findByText('A01 Quản lý đội xe')).toBeInTheDocument();
+    expect(stub.callsTo('/api/v1/admin/runs/run-plain/trace').length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('Runs: chưa cấu hình link trace thì ghi chú vì sao cột Trace là —', async () => {
+    stubFetch((url, init) => (url.includes('/admin/overview') ? jsonResponse({ ...OVERVIEW, trace_links_enabled: false }) : adminHandler(url, init)));
+    renderAdmin();
+    openTab('Lượt chạy & hàng đợi');
+    expect(await screen.findByText(/Cột Trace chỉ có link khi đã cấu hình link trace/)).toBeInTheDocument();
   });
 
   it('Phê duyệt: loại, trạng thái (kể cả hết hạn), người quyết định', async () => {
@@ -230,10 +547,20 @@ describe('AdminView', () => {
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/audit').some((call) => call.url.includes('decision=deny'))).toBe(true));
   });
 
+  it('thứ tự tab như mock: Tổng quan, Template, rồi các tab vận hành; số phê duyệt chờ nằm trên tab Phê duyệt', async () => {
+    stubFetch(adminHandler);
+    renderAdmin();
+    const tabs = within(await screen.findByRole('tablist')).getAllByRole('tab').map((tab) => tab.textContent);
+    expect(tabs.slice(0, 3)).toEqual(['Tổng quan', 'Template', 'Lượt chạy & hàng đợi']);
+    expect(await screen.findByRole('tab', { name: /Phê duyệt/ })).toHaveTextContent('4');
+  });
+
   it('Template: danh sách version và diff theo file/trường, không có giá trị', async () => {
     const stub = stubFetch(adminHandler);
     renderAdmin();
     openTab('Template');
+    // Tab Template: màn sửa ở trên, bản so sánh version chỉ đọc nằm trong khối thu gọn bên dưới.
+    fireEvent.click(await screen.findByRole('button', { name: 'So sánh các version (chỉ đọc)' }));
     const versions = await screen.findByRole('table', { name: 'Version' });
     expect(within(versions).getByText('Hiện hành')).toBeInTheDocument();
     expect(versions).toHaveTextContent('agent-editor');
@@ -357,7 +684,7 @@ describe('AdminView — trạng thái đang tải', () => {
     renderAdmin();
     const busy = document.querySelector('[aria-busy="true"]')!;
     expect(within(busy as HTMLElement).getByRole('status')).toHaveTextContent('Đang tải');
-    await screen.findByRole('region', { name: 'Hiện tại' });
+    await screen.findByRole('region', { name: 'Lượt chạy' });
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
   });
 

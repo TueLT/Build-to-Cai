@@ -124,9 +124,6 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
 
   return (
     <div className="max-w-4xl space-y-4">
-      <header className="space-y-1">
-        <p className="text-sm text-[var(--muted-foreground)]">{t('connections.intro')}</p>
-      </header>
       {notice && (!notice.mismatch || my.data) && (
         <div role="status" className={`text-xs ${notice.tone === 'ok' ? 'text-[var(--green,inherit)]' : 'text-[var(--red,inherit)]'}`}>
           {notice.mismatch
@@ -168,10 +165,7 @@ function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
   if (resource.loading || !data) return <LoadingRegion loading label={t('connections.loading')} />;
   return (
     <section className="space-y-3" aria-label={t('connections.my.title')}>
-      <div className="space-y-0.5">
-        <h2 className="text-sm font-semibold">{t('connections.my.title')}</h2>
-        <p className="text-xs text-[var(--muted-foreground)]">{t('connections.my.intro')}</p>
-      </div>
+      <h2 className="text-sm font-semibold">{t('connections.my.title')}</h2>
       <FreebusyToggle />
       {data.items.length === 0 ? (
         <p className="text-sm text-[var(--muted-foreground)]">{t('connections.my.empty')}</p>
@@ -235,10 +229,7 @@ function MyConnectorCard({ item, onLink, onUnlink }: {
   return (
     <section className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-2" aria-label={item.name}>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="space-y-1">
-          <h3 className="text-sm font-semibold">{item.name}</h3>
-          <p className="text-xs text-[var(--muted-foreground)]">{item.description}</p>
-        </div>
+        <h3 className="text-sm font-semibold">{item.name}</h3>
         <div className="flex flex-wrap items-center gap-2">
           <span className={`badge ${item.enabled ? 'green' : ''}`}>{t(item.enabled ? 'connections.enabled' : 'connections.notEnabled')}</span>
           <span className="badge">{t('connections.riskTier', { tier: item.risk_tier })}</span>
@@ -402,6 +393,7 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
     <section className="space-y-5" aria-label={t('connections.listLabel')}>
       <div className="space-y-0.5">
         <h2 className="text-sm font-semibold">{t('connections.admin.title')}</h2>
+        <p className="text-xs text-[var(--muted-foreground)]">{t('connections.intro')}</p>
         <p className="text-xs text-[var(--muted-foreground)]">{t('connections.templateVersion', { version })}</p>
       </div>
       <header className="flex flex-wrap items-center gap-3">

@@ -58,10 +58,22 @@ const CREATION_OPTIONS = {
   skill_options: [], tool_options: [], shared_instructions: '',
 };
 
-function server(options: { putError?: Response; data?: ApiContent } = {}) {
+/** Số liệu 24 giờ theo agent (Spec 062); dữ liệu tổng hợp. */
+const STATS = {
+  window_start: '2026-10-07T08:00:00Z', generated_at: '2026-10-08T08:00:00Z',
+  agents: [
+    { agent_id: 'stock-analyst', runs: 10, succeeded: 8, failed: 1, waiting_approvals: 2, p50_duration_ms: 3100, hourly: Array(24).fill(0).map((_, i) => (i % 3 === 0 ? 1 : 0)) },
+    { agent_id: 'policy-reader', runs: 4, succeeded: 4, failed: 0, waiting_approvals: 1, p50_duration_ms: 900, hourly: Array(24).fill(0) },
+  ],
+};
+
+function server(options: { putError?: Response; data?: ApiContent; statsDenied?: boolean } = {}) {
   const v1 = { ...content(), description: 'Mô tả của v1' };
   const state = { version: 2, data: options.data ?? content(), history: { 1: v1 } as Record<number, ApiContent> };
   const stub = stubFetch((url, init) => {
+    if (url.includes('/api/v1/admin/agent-stats')) {
+      return options.statsDenied ? errorResponse(403, 'forbidden', 'Không đủ quyền (viewer_denied).') : jsonResponse(STATS);
+    }
     if (url.includes('/api/v1/agents/creation-options')) return jsonResponse(CREATION_OPTIONS);
     if (url.includes('/api/v1/agents/') && url.endsWith('/status')) {
       return jsonResponse({ agent_id: 'policy-reader', template_version: state.version + 1, disabled: true, revision: 1 });
@@ -96,6 +108,55 @@ const editor = (title: string) => screen.getByRole('region', { name: title });
 const saveButton = () => screen.getByRole('button', { name: /^Lưu thành v/ });
 
 describe('TemplateEditorView', () => {
+  it('dải số liệu đầu màn và số liệu 24 giờ của agent đang xem (cột phải có thẻ Tác động)', async () => {
+    server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    const strip = await screen.findByRole('region', { name: 'Tổng quan Template' });
+    expect(within(strip).getByText('v2')).toBeInTheDocument();
+    expect(await within(strip).findByText('Chạy 24h')).toBeInTheDocument();
+    expect(within(strip).getByText('14')).toBeInTheDocument();
+    expect(within(strip).getByText('Chờ duyệt').closest('.tp-kpi')).toHaveTextContent('3');
+    expect(within(strip).getByText('Lỗi 24h').closest('.tp-kpi')).toHaveTextContent('1');
+    fireEvent.click(within(nav()).getByRole('button', { name: 'Agent stock-analyst' }));
+    const row = await screen.findByLabelText('Số liệu 24 giờ của agent này');
+    expect(row).toHaveTextContent('10');
+    expect(row).toHaveTextContent('88,9%');
+    const right = screen.getByRole('complementary', { name: 'Thay đổi chưa lưu' });
+    expect(within(right).getByText('Tác động của stock-analyst')).toBeInTheDocument();
+    expect(within(right).getByRole('img', { name: 'Số lượt chạy theo giờ trong 24 giờ qua' })).toBeInTheDocument();
+  });
+
+  it('không có quyền xem số liệu (403) thì ẩn số liệu hoạt động, vẫn sửa được Template', async () => {
+    server({ statsDenied: true });
+    render(<TemplateEditorView devUser={ADMIN} />);
+    const strip = await screen.findByRole('region', { name: 'Tổng quan Template' });
+    expect(within(strip).getByText('v2')).toBeInTheDocument();
+    await waitFor(() => expect(within(strip).queryByText('Chạy 24h')).not.toBeInTheDocument());
+    fireEvent.click(within(nav()).getByRole('button', { name: 'Agent stock-analyst' }));
+    expect(screen.queryByLabelText('Số liệu 24 giờ của agent này')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tác động của stock-analyst')).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Biểu mẫu' })).toBeInTheDocument();
+  });
+
+  it('nút Ẩn/Hiện danh sách mục đóng mở cột bên trái và nhớ lựa chọn', async () => {
+    window.localStorage.removeItem('cai.template.navOpen');
+    server();
+    render(<TemplateEditorView devUser={ADMIN} />);
+    await screen.findByText('v2 đang áp dụng');
+    const toggle = screen.getByRole('button', { name: /Ẩn danh sách mục/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(nav()).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.queryByRole('navigation', { name: 'Các mục cấu hình' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Hiện danh sách mục/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(window.localStorage.getItem('cai.template.navOpen')).toBe('0');
+    // Form vẫn dùng được khi cột đóng.
+    expect(screen.getByRole('region', { name: 'Thông tin Template' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Hiện danh sách mục/ }));
+    expect(nav()).toBeInTheDocument();
+    expect(window.localStorage.getItem('cai.template.navOpen')).toBe('1');
+  });
+
   it('bố cục 3 cột như mock: cột trái theo nhóm, giữa là biểu mẫu, phải là thay đổi chưa lưu', async () => {
     server();
     render(<TemplateEditorView devUser={ADMIN} />);

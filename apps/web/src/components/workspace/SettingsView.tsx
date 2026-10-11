@@ -484,6 +484,12 @@ function ThemeSettings() {
 }
 
 /** Kiểu bố cục hội thoại của riêng trình duyệt này (`lib/chatLayout`): Slack cột giữa, Slack sát trái hoặc hai phía (Messenger). */
+/** Thẻ lựa chọn (radio) của Cài đặt: nền luôn là nền trang, chỉ viền đổi màu khi rê chuột và khi được chọn. */
+function choiceCardClass(selected: boolean) {
+  return `cursor-pointer rounded-lg border bg-[var(--background)] p-3 text-sm transition-colors ${
+    selected ? 'border-[var(--blue)]' : 'border-[var(--border)] hover:border-[var(--muted-foreground)]'}`;
+}
+
 export function ChatAppearanceSettings() {
   const { t } = useTranslation();
   const layout = useChatLayout();
@@ -496,15 +502,11 @@ export function ChatAppearanceSettings() {
       <p className="text-xs text-[var(--muted-foreground)]">{t('settings.appearance.intro')}</p>
       <div role="radiogroup" aria-label={t('settings.appearance.title')} className="space-y-2">
         {CHAT_LAYOUTS.map((value) => (
-          <label key={value} className={`block cursor-pointer space-y-3 rounded-lg border p-3 text-sm transition-colors ${
-            layout === value ? 'border-[var(--blue)] bg-[var(--blue-soft)]/40' : 'border-[var(--border)] hover:bg-[var(--secondary)]'}`}>
-            <span className="flex items-start gap-2">
-              <input type="radio" name="chat-layout" className="mt-0.5" value={value} checked={layout === value}
+          <label key={value} className={`${choiceCardClass(layout === value)} block space-y-3`}>
+            <span className="flex items-center gap-2">
+              <input type="radio" name="chat-layout" value={value} checked={layout === value}
                 onChange={() => { setChatLayout(value); setSavedNotice(true); }} />
-              <span>
-                <span className="block font-medium">{t(`settings.appearance.layouts.${value}.label`)}</span>
-                <span className="block text-xs text-[var(--muted-foreground)]">{t(`settings.appearance.layouts.${value}.description`)}</span>
-              </span>
+              <span className="font-medium">{t(`settings.appearance.layouts.${value}.label`)}</span>
             </span>
             <LayoutPreview layout={value} />
           </label>
@@ -529,7 +531,6 @@ export function ApprovalModeSettings() {
   return (
     <section className={`${sectionClass} max-w-2xl`} aria-label={t('settings.approval.title')}>
       <h3 className={sectionHeadingClass}>{t('settings.approval.title')}</h3>
-      <p className="text-xs text-[var(--muted-foreground)]">{t('settings.approval.intro')}</p>
       {approval.orgDisabled && (
         <p role="note" className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-xs">
           {t('settings.approval.orgDisabled')}
@@ -538,7 +539,7 @@ export function ApprovalModeSettings() {
       {approval.error && <ApiErrorBanner error={approval.error} />}
       <div role="radiogroup" aria-label={t('settings.approval.title')} className="space-y-2">
         {APPROVAL_MODES.map((mode) => (
-          <label key={mode} className="flex cursor-pointer items-start gap-2 rounded-lg border border-[var(--border)] p-3 text-sm">
+          <label key={mode} className={`${choiceCardClass(approval.mode === mode)} flex items-start gap-2`}>
             <input type="radio" name="approval-mode" className="mt-0.5" value={mode} checked={approval.mode === mode}
               disabled={approval.orgDisabled || approval.saving} onChange={() => void choose(mode)} />
             <span>

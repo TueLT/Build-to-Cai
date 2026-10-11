@@ -8,23 +8,31 @@ Mọi route kiểm `admin.view` trên org của viewer (403 khi thiếu) trướ
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query
 from pydantic import AwareDatetime
 
 from api.deps import get_services
 from api.dev_identity import verified_user_id
 from api.schemas.admin import (
+    AdminAgentStatsView,
+    AdminFeedbackMetricsView,
+    AdminLlmMetricsView, AdminTraceListView,
     AdminApprovalPage,
     AdminAuditPage,
     AdminConnectorsView,
     AdminOverviewView,
     AdminRequestPage,
+    AdminRunMetricsView,
     AdminRunPage,
+    AdminRunTraceView,
     AdminTemplateDiffView,
     AdminTemplateVersionPage,
     ApprovalKind,
     ApprovalState,
     AuditDecision,
+    LlmGroup,
+    MetricsGroup,
+    MetricsRange,
     RequestStatus,
 )
 from api.schemas.common import Cursor, ErrorBody
@@ -61,16 +69,57 @@ def get_admin_overview(caller: Caller, services: Services) -> AdminOverviewView:
     return AdminOverviewView.model_validate(AdminServices(services).overview(caller))
 
 
+@router.get("/run-metrics", response_model=AdminRunMetricsView, responses=READ_ERRORS)
+def get_admin_run_metrics(caller: Caller, services: Services, range: MetricsRange = "7d",
+                          group_by: MetricsGroup = "none") -> AdminRunMetricsView:
+    """Trace theo thời gian cho tab Trace (kiểu Monitoring của LangSmith): thành công/lỗi, p50/p99, lời gọi tool."""
+    return AdminRunMetricsView.model_validate(AdminServices(services).run_metrics(caller, range_=range, group_by=group_by))
+
+
+@router.get("/traces", response_model=AdminTraceListView, responses=READ_ERRORS)
+def get_admin_traces(caller: Caller, services: Services, range: MetricsRange = "7d") -> AdminTraceListView:
+    """Danh sách trace gốc đọc từ LangSmith, chỉ trace của run thuộc org người xem (tracing tắt hoặc lỗi thì `state` tương ứng)."""
+    return AdminTraceListView.model_validate(AdminServices(services).traces(caller, range_=range))
+
+
+@router.get("/llm-metrics", response_model=AdminLlmMetricsView, responses=READ_ERRORS)
+def get_admin_llm_metrics(caller: Caller, services: Services, range: MetricsRange = "7d",
+                          group_by: LlmGroup = "none") -> AdminLlmMetricsView:
+    """Lời gọi model, token và chi phí theo thời gian, đọc từ LangSmith (tracing tắt hoặc lỗi thì `state` tương ứng)."""
+    return AdminLlmMetricsView.model_validate(AdminServices(services).llm_metrics(caller, range_=range, group_by=group_by))
+
+
+@router.get("/feedback-metrics", response_model=AdminFeedbackMetricsView, responses=READ_ERRORS)
+def get_admin_feedback_metrics(caller: Caller, services: Services, range: MetricsRange = "7d") -> AdminFeedbackMetricsView:
+    """Điểm phản hồi của trace theo thời gian, đọc từ LangSmith."""
+    return AdminFeedbackMetricsView.model_validate(AdminServices(services).feedback_metrics(caller, range_=range))
+
+
+@router.get("/agent-stats", response_model=AdminAgentStatsView, responses=READ_ERRORS)
+def get_admin_agent_stats(caller: Caller, services: Services) -> AdminAgentStatsView:
+    """Số liệu 24 giờ của từng agent: số run, thành công/lỗi, thời lượng trung vị, phê duyệt đang chờ, số run theo giờ."""
+    return AdminAgentStatsView.model_validate(AdminServices(services).agent_stats(caller))
+
+
 @router.get("/runs", response_model=AdminRunPage, responses=READ_ERRORS)
 def list_admin_runs(
     caller: Caller, services: Services, status: Annotated[RunStatus | None, Query()] = None,
     agent_id: FilterId = None, since: Since = None, until: Until = None,
+    root_only: Annotated[bool, Query(description="Chỉ run gốc của mỗi yêu cầu (bỏ run con do giao việc)")] = False,
     cursor: PageCursor = None, limit: PageLimit = None,
 ) -> AdminRunPage:
     """Run của org, mới nhất trước theo sequence; kèm `trace_id` và link trace nếu có cấu hình."""
     page = AdminServices(services).runs(caller, status=status.value if status else None, agent_id=agent_id,
-                                        time_range=_range(since, until), cursor=cursor, limit=limit)
+                                        time_range=_range(since, until), root_only=root_only, cursor=cursor, limit=limit)
     return AdminRunPage.model_validate({"items": page.items, "next_cursor": page.next_cursor})
+
+
+@router.get("/runs/{run_id}/trace", response_model=AdminRunTraceView, responses=READ_ERRORS)
+def get_admin_run_trace(run_id: Annotated[str, Path(min_length=1, max_length=256)], caller: Caller,
+                        services: Services) -> AdminRunTraceView:
+    """Cây bước của run đọc từ LangSmith (Spec 062): chỉ cấu trúc (tên, loại, trạng thái, thời lượng, token, mã lỗi),
+    không input/output. Tracing tắt hoặc chưa có trace → `state` tương ứng; LangSmith lỗi → `unavailable`."""
+    return AdminRunTraceView.model_validate(AdminServices(services).run_trace(caller, run_id))
 
 
 @router.get("/requests", response_model=AdminRequestPage, responses=READ_ERRORS)
