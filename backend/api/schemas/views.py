@@ -144,7 +144,7 @@ class MessageAttachment(ContractModel):
 
 # Spec 055 §2: `delegation` (cha giao việc cho con), `ask_parent` (con hỏi cha), `answer_child` (cha trả lời con), `guidance`
 # (người điều hướng một agent đang chạy) là tin giữa agent/của việc — luôn có `thread_id`.
-# Spec 062 §5: `joined` — tin mở request đã được chuyển vào việc #n đang chạy (`join_task`); chữ là "→ Đã gửi vào #n …".
+# Spec 062 §5: `joined` — tin mở request đã được chuyển vào việc #n đang chạy (`task_join`); chữ là "→ Đã gửi vào #n …".
 MessageKind = Literal["message", "result", "question", "approval", "progress", "auto_approval", "delegation",
                       "ask_parent", "answer_child", "guidance", "joined"]
 
@@ -701,7 +701,7 @@ class PlanVersionView(ContractModel):
     diff: PlanDiffView | None = None
     # Spec 062 (D6): bước của các bản đã duyệt trước bị bỏ (thẻ bước gạch ngang); `number` là thứ tự trong danh sách này.
     removed_steps: list[PlanStepView] = []
-    # Spec 062 (D22): lúc agent gửi bản này (lời gọi tool `plan`); None với kế hoạch ghi trước sửa đổi.
+    # Spec 062 (D22): lúc agent gửi bản này (lời gọi tool `plan_update`); None với kế hoạch ghi trước sửa đổi.
     created_at: UtcDatetime | None = None
 
 

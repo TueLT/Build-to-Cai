@@ -11,6 +11,10 @@ Hai chỗ không đi được theo foreign key xuống (issue #110), gom riêng:
 - `notifications` (không có foreign key): xóa thông báo trỏ tới task/run/đề xuất/hội thoại bị xóa (`target_ref`).
 Với `--org` (không kèm `--rooms-only`), dọn luôn task và thông báo mồ côi do lần xóa trước (bản cũ của script) để lại.
 
+Sau khi xóa dòng (Spec 064): xóa blob nội dung file (`run_files`, `conversation_files` đã xóa) không còn dòng nào khác của
+org trỏ tới, và dọn sandbox mồ côi — thư mục run files area + container `cai-sbx-*` của cây run không còn trong DB (cả
+mồ côi do lần xóa trước để lại; chỉ container mount trong gốc run files area hiện hành của máy này).
+
 Giữ lại:
 - Dòng `conversations` (phòng vẫn mở được, hội thoại riêng vẫn ở thanh bên) — trừ khi `--drop-conversations` (chỉ xóa
   hội thoại riêng không thuộc routine; phòng luôn được giữ vì gắn với Template).
@@ -33,9 +37,10 @@ from collections.abc import Iterable
 
 from sqlalchemy import Connection, Table, and_, or_, select, text, tuple_, update
 
+from persistence.blobs import BlobGarbageCollector
 from persistence.db import create_engine_from_env
 from persistence.schema import metadata
-from runtime_config import deployment_environment
+from runtime_config import ConfigurationError, deployment_environment
 
 ALLOWED_ENVIRONMENTS = ("local", "test")
 # Lịch chạy của Template: không đi xuống qua foreign key (routine giữ hội thoại riêng của nó).
@@ -153,6 +158,36 @@ def _immutability_triggers(conn: Connection, table: str) -> list[str]:
         "WHERE c.relname = :table AND NOT t.tgisinternal AND (t.tgtype & 8) <> 0"), {"table": table}).scalars())
 
 
+def file_digests(selected: dict[str, Rows]) -> dict[str, set[str]]:
+    """org → digest blob của các dòng file sẽ xóa (`run_files.digest`, `conversation_files.sha256`)."""
+    out: dict[str, set[str]] = {}
+    for table, column in (("run_files", "digest"), ("conversation_files", "sha256")):
+        for row in selected.get(table, {}).values():
+            if row.get(column):
+                out.setdefault(row["org_id"], set()).add(row[column])
+    return out
+
+
+def clean_storage(engine, digests: dict[str, set[str]]) -> tuple[int, int]:
+    """Spec 064: (số blob đã xóa, số cây sandbox mồ côi đã dọn) sau khi dòng đã xóa và commit."""
+    collector = BlobGarbageCollector(engine)
+    blobs = sum(collector.collect(org_id, items) for org_id, items in sorted(digests.items()))
+    try:
+        from harness.runtime.sandbox.config import sandbox_settings
+        from harness.runtime.sandbox.docker_backend import DockerExecBackend
+        from persistence.sandbox import SandboxCleaner
+
+        config = sandbox_settings()
+        backend = DockerExecBackend(image=config.image, workspace_root=config.workspace_dir, cpu=config.cpu,
+                                    memory_mb=config.memory_mb, exec_timeout_seconds=config.exec_timeout_seconds,
+                                    max_output_chars=config.max_output_chars)
+        trees = SandboxCleaner(engine, backend, retention_hours=0).sweep_orphans()
+    except ConfigurationError as error:
+        print(f"  Bỏ qua dọn sandbox: {error}", file=sys.stderr)
+        trees = 0
+    return blobs, trees
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Xóa nội dung hội thoại/phòng để kiểm thử (chỉ local/test).")
     scope = parser.add_mutually_exclusive_group(required=True)
@@ -229,9 +264,14 @@ def main(argv: list[str] | None = None) -> int:
                 conn.execute(table.delete().where(_in(pk_cols, keys)))
                 for name in guards:
                     conn.execute(text(f'ALTER TABLE "{table.name}" ENABLE TRIGGER "{name}"'))
+        digests = file_digests(selected)
+        print(f"  kho file: tối đa {sum(len(items) for items in digests.values())} blob (blob còn dòng khác trỏ tới thì "
+              "giữ) + thư mục/container sandbox của cây run không còn trong DB")
         if not args.yes:
             conn.rollback()
     if args.yes:
+        blobs, trees = clean_storage(engine, digests)
+        print(f"  đã xóa {blobs} blob, dọn {trees} cây sandbox mồ côi")
         print("Xong. Tải lại trang web (F5).")
     return 0
 

@@ -1,6 +1,6 @@
 ---
-skill_id: phan-tich-nguyen-nhan
-name: Phân tích nguyên nhân KPI đội xe
+skill_id: analyzing-kpi-root-causes
+name: Analyzing KPI root causes
 description: >-
   Dùng khi quản lý hỏi vì sao một KPI (tỷ lệ sẵn sàng, số xe chờ sạc, tỷ lệ đáp ứng nhu cầu...) xấu đi ở một điểm/khu
   vực, thường sau cảnh báo đầu ca. Theo playbook câu hỏi chuẩn loại 1 (phan_tich_nguyen_nhan) của team AI; bản nháp
@@ -32,7 +32,7 @@ required_tools: []
    - Nguồn nào không giải thích được số liệu thì nêu là giả thuyết đã loại kèm lý do; nguồn thiếu dữ liệu hoặc
      `truncated` thì nêu phần chưa xác minh.
    - Kết quả các agent mâu thuẫn nhau hoặc với KPI trong cảnh báo → nêu mâu thuẫn và số liệu hai bên, không tự chọn.
-   - `code_sandbox` của bạn để cộng/so sánh các số con đã trả (ví dụ gộp nhiều điểm từ tử số, mẫu số) và để kiểm lại
+   - `sandbox_run` của bạn để cộng/so sánh các số con đã trả (ví dụ gộp nhiều điểm từ tử số, mẫu số) và để kiểm lại
      số của con trên file con đã export khi nghi ngờ (ngày/điểm lệch objective, số mâu thuẫn); ghi rõ chỗ kết quả kiểm
      lại khác số con báo.
 4. Báo cáo FleetAssessment: scope, mốc t, observed_metric (tử số, mẫu số, công thức, `sim_now`/`data_as_of`),

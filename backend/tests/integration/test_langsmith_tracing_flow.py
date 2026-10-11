@@ -2,7 +2,7 @@
 
 Exporter là bộ thu trong bộ nhớ (không gọi LangSmith); vị trí span đọc từ `runs`/`assignments` qua `PgTraceLineage`.
 Kiểm: một trace cho cả cây, run con nằm dưới span giao việc của cha, `dotted_order` tính lại ở tracer mới (process
-khác) trùng bản đã gửi, span tool `read_metrics` có args + kết quả, metadata Template/hội thoại, `context:build` mỗi
+khác) trùng bản đã gửi, span tool `metrics_query` có args + kết quả, metadata Template/hội thoại, `context:build` mỗi
 lượt model, `graph:build` khi dựng lại graph cho run có sẵn, `queue_wait_ms`/`graph_build_ms` của run gốc. Dữ liệu tổng
 hợp.
 """
@@ -85,7 +85,7 @@ def test_k1_tree_is_one_nested_trace_from_postgres_lineage(sample, engine, datab
         fresh = Tracer(exporter=Collecting(), lineage=lineage, environment="test", background=False)
         assert fresh.position(run.run_id).run.dotted_order == posted[0].dotted_order
 
-    metrics = next(span for span in spans if span.name == "tool:read_metrics")
+    metrics = next(span for span in spans if span.name == "tool:metrics_query")
     assert metrics.inputs["metric_query"]["metric_id"] == "don-xuat-tre"
     assert metrics.outputs["result"]["metric_id"] == "don-xuat-tre"
     segment = next(span for span in spans if span.id == metrics.parent_id)

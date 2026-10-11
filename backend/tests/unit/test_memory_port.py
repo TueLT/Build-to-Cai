@@ -1,6 +1,8 @@
 """F16: `MemoryToolPort` — gate quyền (`source.read` trên `memory`, có audit), evidence của revision,
 đủ contract `ToolCallResult` của graph. Dữ liệu tổng hợp."""
 
+from types import SimpleNamespace
+
 import pytest
 from sqlalchemy import create_engine
 
@@ -33,6 +35,8 @@ class Guard:
 
 
 ORG = "org-sample"
+# Spec 063 §3: run của scope = (org, requester); requester là chủ kho riêng /memories/user.
+RUN_ROW = SimpleNamespace(org_id="org-sample", initiator_id="user-a")
 AGENT = "sample-orchestrator"
 SCOPE = "scope-1"
 RUN = "run-1"
@@ -55,7 +59,7 @@ def port(engine):
 def test_run_requires_known_scope(engine, monkeypatch):
     import memory.port as port_module
 
-    monkeypatch.setattr(port_module, "_org_of_scope", lambda engine, scope_ref: None)
+    monkeypatch.setattr(port_module, "_run_of_scope", lambda engine, scope_ref: None)
     port = MemoryToolPort(engine, Guard())
     result = port.run(MemoryCommand.model_validate({"command": "view", "path": "/memories"}),
                       run_id=RUN, agent_id=AGENT, scope_ref=SCOPE, call_id="c1")
@@ -65,7 +69,7 @@ def test_run_requires_known_scope(engine, monkeypatch):
 def test_run_denied_when_guard_denies(engine, monkeypatch):
     import memory.port as port_module
 
-    monkeypatch.setattr(port_module, "_org_of_scope", lambda engine, scope_ref: ORG)
+    monkeypatch.setattr(port_module, "_run_of_scope", lambda engine, scope_ref: RUN_ROW)
     guard = Guard()
     guard.denied = True
     port = MemoryToolPort(engine, guard)
@@ -78,7 +82,7 @@ def test_run_denied_when_guard_denies(engine, monkeypatch):
 def test_view_returns_evidence_of_revision(engine, monkeypatch):
     import memory.port as port_module
 
-    monkeypatch.setattr(port_module, "_org_of_scope", lambda engine, scope_ref: ORG)
+    monkeypatch.setattr(port_module, "_run_of_scope", lambda engine, scope_ref: RUN_ROW)
     port = MemoryToolPort(engine, Guard())
     assert port.run(MemoryCommand.model_validate({"command": "create", "path": INDEX_PATH,
                                                   "file_text": "- mục lục"}),
@@ -102,9 +106,9 @@ def test_view_returns_evidence_of_revision(engine, monkeypatch):
 def test_command_error_is_structured_and_history_recorded(engine, monkeypatch):
     import memory.port as port_module
 
-    monkeypatch.setattr(port_module, "_org_of_scope", lambda engine, scope_ref: ORG)
+    monkeypatch.setattr(port_module, "_run_of_scope", lambda engine, scope_ref: RUN_ROW)
     port = MemoryToolPort(engine, Guard())
-    result = port.run(MemoryCommand.model_validate({"command": "view", "path": "/memories/gone.md"}),
+    result = port.run(MemoryCommand.model_validate({"command": "view", "path": "/memories/shared/gone.md"}),
                       run_id=RUN, agent_id=AGENT, scope_ref=SCOPE, call_id="c1")
     assert result.status == "error"
     assert "does not exist" in (result.error.message or "")
@@ -112,3 +116,18 @@ def test_command_error_is_structured_and_history_recorded(engine, monkeypatch):
     with engine.connect() as conn:
         rows = conn.execute(select(memory_file_revisions.c.operation)).all()
     assert rows == []  # lỗi lệnh không ghi revision
+
+
+def test_user_store_results_are_not_citable_evidence(engine, monkeypatch):
+    """Spec 063 §3 (C6): nội dung kho riêng của requester không thành nguồn cite (không lộ qua nguồn câu trả lời)."""
+    import memory.port as port_module
+
+    monkeypatch.setattr(port_module, "_run_of_scope", lambda engine, scope_ref: RUN_ROW)
+    port = MemoryToolPort(engine, Guard())
+    created = port.run(MemoryCommand.model_validate({"command": "create", "path": "/memories/user/so-thich.md",
+                                                     "file_text": "luôn gửi dạng bảng"}),
+                       run_id=RUN, agent_id=AGENT, scope_ref=SCOPE, call_id="c1")
+    assert created.status == "ok" and created.evidence == []
+    viewed = port.run(MemoryCommand.model_validate({"command": "view", "path": "/memories/user/so-thich.md"}),
+                      run_id=RUN, agent_id=AGENT, scope_ref=SCOPE, call_id="c2")
+    assert viewed.status == "ok" and viewed.evidence == [] and "luôn gửi dạng bảng" in viewed.limitations[0]

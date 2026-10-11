@@ -1,6 +1,6 @@
 /**
  * Kế hoạch đang soạn của một run gốc (Spec 062 §3): tên các bước từ frame tạm `plan.drafting`. Chỉ để hiện "Đang lập kế
- * hoạch…" và các bước hiện dần; null = không có bản nháp (chưa gọi `propose_plan`, mất kết nối, hoặc đã có kế hoạch
+ * hoạch…" và các bước hiện dần; null = không có bản nháp (chưa gọi `plan_update`, mất kết nối, hoặc đã có kế hoạch
  * thật — người gọi bỏ bản nháp khi run có kế hoạch).
  */
 import { useEffect, useState } from 'react';

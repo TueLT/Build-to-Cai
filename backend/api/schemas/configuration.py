@@ -294,6 +294,18 @@ class ConfigurationApplyReceipt(ContractModel):
     correlation_id: OpaqueId
 
 
+# Spec 063 §3 (C4): ngày chạy trong tuần theo ISO (1 = thứ Hai … 7 = Chủ nhật).
+Weekday = Annotated[int, Field(ge=1, le=7)]
+
+
+def normalize_weekdays(value: list[int] | None) -> list[int] | None:
+    """Ngày trong tuần: bỏ trùng, sắp tăng; rỗng hoặc đủ 7 ngày = mọi ngày (None)."""
+    if value is None:
+        return None
+    days = sorted(set(value))
+    return None if not days or len(days) == 7 else days
+
+
 class RoutineView(ContractModel):
     routine_id: OpaqueId
     creator_ref: OpaqueId
@@ -301,6 +313,8 @@ class RoutineView(ContractModel):
     task_content: str
     schedule: str
     timezone: str
+    # Spec 063 §3: null = mọi ngày.
+    weekdays: list[Weekday] | None = None
     enabled: bool
     version: Version
     last_occurrence_at: UtcDatetime | None = None
@@ -331,6 +345,11 @@ class RoutineFields(CommandModel):
     def validate_schedule(cls, value):
         return normalize_schedule(value) if value is not None else value
 
+    @field_validator("weekdays", check_fields=False)
+    @classmethod
+    def validate_weekdays(cls, value):
+        return normalize_weekdays(value)
+
     @field_validator("timezone", check_fields=False)
     @classmethod
     def validate_timezone(cls, value):
@@ -349,6 +368,8 @@ class CreateRoutineCommand(RoutineFields):
     task_content: str = Field(min_length=1)
     schedule: str = Field(min_length=1)
     timezone: str = Field(min_length=1)
+    # Spec 063 §3 (C4): ngày chạy trong tuần (1 = thứ Hai … 7 = Chủ nhật); bỏ trống/null = mọi ngày.
+    weekdays: list[Weekday] | None = None
     enabled: bool
 
 
@@ -360,6 +381,8 @@ class UpdateRoutineCommand(RoutineFields):
     task_content: str | None = Field(default=None, min_length=1)
     schedule: str | None = Field(default=None, min_length=1)
     timezone: str | None = Field(default=None, min_length=1)
+    # Spec 063 §3: gửi `[]` hoặc đủ 7 ngày = mọi ngày.
+    weekdays: list[Weekday] | None = None
     enabled: bool | None = None
 
     @model_validator(mode="after")
@@ -367,7 +390,7 @@ class UpdateRoutineCommand(RoutineFields):
         changed = self.model_fields_set - {"expected_version"}
         if not changed:
             raise ValueError("PATCH cần ít nhất một field thay đổi")
-        if any(getattr(self, name) is None for name in changed):
+        if any(getattr(self, name) is None for name in changed - {"weekdays"}):
             raise ValueError("PATCH không nhận null; bỏ field nếu không đổi")
         return self
 

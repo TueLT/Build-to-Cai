@@ -1,5 +1,5 @@
 tools:
-  - tool_id: read_metrics
+  - tool_id: metrics_query
     description: Số liệu tồn kho và đơn xuất theo kho, theo ngày (tổng hợp)
     connector: fixture_file
     params: {path: fixtures/stock-metrics.json}
@@ -8,9 +8,9 @@ tools:
     description: Memory bền của agent giữa các phần việc (chỉ mục MEMORY.md, ghi chú chủ đề)
   # Yêu cầu sửa Template (Spec 058 §8): agent gửi yêu cầu sửa role/cấu hình agent cho admin duyệt thay requester; không
   # áp thay đổi. Requester vẫn cần template.propose (roles.yaml).
-  - tool_id: template_change
+  - tool_id: template_request_change
     description: Gửi yêu cầu sửa Template (role, cấu hình/bật-tắt agent) cho admin duyệt
   # Kế hoạch / thẻ bước của yêu cầu (Spec 062 sửa đổi 10/10/2026): khai sẵn, chưa agent nào bind — admin bind cho agent
-  # (cùng skill có required_tools: [plan]) để agent lập kế hoạch.
-  - tool_id: plan
+  # (cùng skill có required_tools: [plan_update]) để agent lập kế hoạch.
+  - tool_id: plan_update
     description: Tạo hoặc cập nhật kế hoạch và thẻ bước của yêu cầu nhiều bước

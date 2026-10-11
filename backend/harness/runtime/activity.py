@@ -191,20 +191,24 @@ def tool_args_preview(outcome: dict[str, Any]) -> tuple[str, str]:
     if outcome.get("outcome_kind") == "tool_call":
         return str(outcome.get("tool_id") or ""), truncate(_json(outcome.get("args") or {}), TOOL_ARGS_PREVIEW_CHARS)
     tool = str(outcome.get("tool") or "")
-    if tool == "read_metrics":
+    if tool == "metrics_query":
         args: Any = outcome.get("metric_query") or {}
-    elif tool == "read_file":
-        args = outcome.get("file_query") or {}
-    elif tool == "code_sandbox":
+    elif tool == "sandbox_run":
         args = {"code_chars": len(str((outcome.get("sandbox_query") or {}).get("code") or ""))}
-    elif tool == "conversation_files":
+    elif tool in ("files_list", "files_read", "files_save"):
         query = outcome.get("conversation_files_query") or {}
-        args = {key: query[key] for key in ("op", "name", "file_id") if query.get(key)}
-    elif tool == "find_meeting_time":
+        args = {key: query[key] for key in ("name", "file_id", "offset") if query.get(key)}
+        if query.get("content") is not None:
+            args["content_chars"] = len(str(query["content"]))
+    elif tool == "calendar_find_free_slots":
         args = outcome.get("meeting_query") or {}
-    elif tool == "load_skill":
+    elif tool == "skill_load":
         args = outcome.get("skill_query") or {}
-    elif tool == "template_change":
+    elif tool == "notify":
+        args = outcome.get("notify_query") or {}
+    elif tool == "routine_list":
+        args = {}
+    elif tool == "template_request_change":
         query = outcome.get("template_change_query") or {}
         args = {key: query[key] for key in ("operation", "target") if query.get(key)}
     else:

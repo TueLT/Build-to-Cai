@@ -2,7 +2,7 @@
 MCP server Google chế độ fake của phiên test (Spec 032: tài liệu/Sheet trên Drive, Template chỉ chứa cấu hình).
 
 Kiểm cấu hình theo spec v3 §1.3, §7.2, mặc định D07 và Spec 028 §4: mỗi agent chỉ bind tool export/describe của miền
-mình và code_sandbox, A01 không có tool xuất dữ liệu, export dùng `result: file`, A01 chỉ giao
+mình và sandbox_run, A01 không có tool xuất dữ liệu, export dùng `result: file`, A01 chỉ giao
 việc cho A02–A04, cô lập corpus (từ điển dữ liệu theo miền), model theo vai trò, effect/trigger (06:05/14:05/22:05),
 quyền sinh ra từ role; prompt/skill không cài sẵn kịch bản hay kết luận (mã kịch bản, mã xe/điểm cụ thể). Server chạy
 không có DB (validate/discover chỉ cần tools/list).
@@ -28,19 +28,23 @@ FLEET_PEOPLE = REPO / "configs" / "environments" / "local" / "people-green-sm.ya
 A01, A02, A03, A04, A05 = ("gsm-quan-ly-doi-xe", "gsm-tinh-trang-xe", "gsm-ha-tang-sac", "gsm-nhu-cau-khu-vuc",
                            "gsm-noti-bot")
 # Spec 057 (sửa 05/10: bỏ agent "Lịch họp", A01 đặt lịch họp trực tiếp) — tài khoản Google cá nhân của requester
-# (connector google-personal) + find_meeting_time.
+# (connector google-personal) + calendar_find_free_slots.
 MEETING = A01
-PERSONAL_READS = {"personal_calendar_list_events"}
-PERSONAL_WRITES = {"personal_calendar_create_event": "lich_hop_tao", "personal_calendar_update_event": "lich_hop_doi",
-                   "personal_calendar_delete_event": "lich_hop_huy"}
+# Spec 063: tool_id `calendar_*` (tên ở server giữ họ `personal_calendar_*`); effect `kind: tool` mang đúng tool_id.
+PERSONAL_READS = {"calendar_list_events"}
+PERSONAL_WRITES = {"calendar_create_event": "calendar_create_event", "calendar_update_event": "calendar_update_event",
+                   "calendar_delete_event": "calendar_delete_event"}
+PERSONAL_REMOTE = {tool: f"personal_{tool}" for tool in (*PERSONAL_READS, *PERSONAL_WRITES)}
 MANAGER, DIRECTOR, ADMIN = "user-fleet-manager", "user-fleet-director", "user-fleet-admin"
 # Người không có role chỉ dựng trong test (people file của org không còn tài khoản kiểm thử không role): kiểm
 # "không role → không có quyền" của Template thật mà không thêm người giả vào people-green-sm.yaml.
 NO_ROLE = "user-test-no-role"
-DRIVE_READS = ("drive_search", "drive_list_folder", "drive_read", "sheets_outline", "sheets_read_rendered")
-DRIVE_WRITES = {"sheets_update_values": "sheet_ghi_de_o", "sheets_append_values": "sheet_them_dong_cuoi",
-                "sheets_insert_rows": "sheet_chen_dong", "sheets_delete_rows": "sheet_xoa_dong",
-                "sheets_format_range": "sheet_dinh_dang", "sheets_set_note": "sheet_ghi_chu"}
+# Spec 063: tool_id `sheets_read` (tên ở server giữ `sheets_read_rendered` vì server đã có `sheets_read` giá trị thô).
+DRIVE_READS = ("drive_search", "drive_list", "drive_read", "sheets_describe", "sheets_read")
+DRIVE_REMOTE = {"sheets_read": "sheets_read_rendered"}
+DRIVE_WRITES = {"sheets_update_cells": "sheets_update_cells", "sheets_append_rows": "sheets_append_rows",
+                "sheets_insert_rows": "sheets_insert_rows", "sheets_delete_rows": "sheets_delete_rows",
+                "sheets_format_cells": "sheets_format_cells", "sheets_set_note": "sheets_set_note"}
 WRITERS = (A01, A02, A03, A04)
 
 
@@ -50,32 +54,41 @@ def drive(agent_id: str) -> set[str]:
 
 
 FLEET_TOOLS = {
-    # Spec 062 (sửa đổi 10/10/2026): A01 lập kế hoạch bằng built-in `plan` (+ skill lap-ke-hoach).
-    A01: {"plan", "code_sandbox", "conversation_files"},
+    # Spec 062 (sửa đổi 10/10/2026): A01 lập kế hoạch bằng built-in `plan_update` (+ skill planning-work).
+    A01: {"plan_update", "sandbox_run", "files_list", "files_read", "files_save"},
     # Spec 035: danh mục ổn định (geo, calendar…) là Sheet trên Drive — không còn miền `shared` của fleet-db.
-    A02: {"describe_tinh_trang_xe", "export_tinh_trang_xe", "code_sandbox", "conversation_files"},
-    A03: {"describe_ha_tang_sac", "export_ha_tang_sac", "code_sandbox", "conversation_files"},
-    A04: {"describe_nhu_cau_khu_vuc", "export_nhu_cau_khu_vuc", "code_sandbox", "conversation_files"},
-    # Project Lead 08/10/2026 (Q11): A05 không bind conversation_files và skill nền tảng.
-    A05: {"describe_kpi", "export_kpi", "code_sandbox"},
+    A02: {"fleet_describe_vehicles", "fleet_export_vehicles", "sandbox_run", "files_list", "files_read", "files_save"},
+    A03: {"fleet_describe_charging", "fleet_export_charging", "sandbox_run", "files_list", "files_read", "files_save"},
+    A04: {"fleet_describe_demand", "fleet_export_demand", "sandbox_run", "files_list", "files_read", "files_save"},
+    # Project Lead 08/10/2026 (Q11): A05 không bind tool file hội thoại và skill nền tảng.
+    A05: {"fleet_describe_kpi", "fleet_export_kpi", "sandbox_run"},
 }
 # Spec 028 (bổ sung 07/10/2026): tool chỉ số của fleet-db, mỗi tool chỉ bind cho agent sở hữu miền (A05 không có).
-METRIC_TOOLS = {A02: {"chi_so_san_sang_xe", "xe_chua_san_sang"}, A03: {"chi_so_tram_sac"},
-                A04: {"chi_so_dap_ung_nhu_cau"}}
+METRIC_TOOLS = {A02: {"fleet_get_readiness", "fleet_list_unready_vehicles"}, A03: {"fleet_get_station_metrics"},
+                A04: {"fleet_get_demand_fulfillment"}}
 for _agent_id, _metric_tools in METRIC_TOOLS.items():
     FLEET_TOOLS[_agent_id] |= _metric_tools
-BUILTIN = {"plan", "code_sandbox", "conversation_files", "retrieve_evidence"}
-# Spec 031 §1: conversation_files + 2 skill nền tảng chỉ ở A01–A04 (Q11, 08/10/2026).
-WS_SKILLS = ("sandbox-data-analysis", "conversation-files")
-# Agent có corpus `indexed` bind built-in retrieve_evidence; A05 chỉ có corpus full_context nên không bind.
+# Spec 063 §3: memory hai kho ở A01–A04; routine + notify ở A01; notify ở A05 (routine đầu ca).
+PLATFORM_EXTRA = {A01: {"memory", "routine_list", "routine_create", "routine_update", "routine_delete", "notify"},
+                  A02: {"memory"}, A03: {"memory"}, A04: {"memory"}, A05: {"notify"}}
+for _agent_id, _extra in PLATFORM_EXTRA.items():
+    FLEET_TOOLS[_agent_id] |= _extra
+BUILTIN = {"plan_update", "sandbox_run", "files_list", "files_read", "files_save", "knowledge_search", "knowledge_read",
+           "memory", "routine_list", "routine_create", "routine_update", "routine_delete", "notify"}
+# Spec 031 §1: tool file hội thoại + 2 skill nền tảng chỉ ở A01–A04 (Q11, 08/10/2026).
+WS_SKILLS = ("analyzing-data", "managing-conversation-files")
+# Spec 063 §3: skill văn phòng (chạy trên sandbox_run, lưu bằng files_save) + skill ghi memory ở A01–A04.
+OFFICE_SKILLS = ("creating-docx", "creating-xlsx", "creating-pptx", "filling-document-templates", "remembering")
+# Agent có corpus `indexed` bind built-in knowledge_search, corpus `outline` bind knowledge_read (Spec 063 §2); A05 chỉ
+# có corpus full_context nên không bind.
 RETRIEVERS = (A01, A02, A03, A04)
-TOOLS = {agent_id: tools | drive(agent_id) | ({"retrieve_evidence"} if agent_id in RETRIEVERS else set())
+TOOLS = {agent_id: tools | drive(agent_id) | ({"knowledge_search", "knowledge_read"} if agent_id in RETRIEVERS else set())
          for agent_id, tools in FLEET_TOOLS.items()}
-TOOLS[A01] |= {"find_meeting_time"} | PERSONAL_READS
+TOOLS[A01] |= {"calendar_find_free_slots"} | PERSONAL_READS
 WRITE_TOOLS = set(DRIVE_WRITES)
 FLEET_MCP = set().union(*FLEET_TOOLS.values()) - BUILTIN
 PERSONAL_MCP = PERSONAL_READS | set(PERSONAL_WRITES)
-MCP_TOOLS = set().union(*TOOLS.values()) - BUILTIN - {"find_meeting_time"} | WRITE_TOOLS | set(PERSONAL_WRITES)
+MCP_TOOLS = set().union(*TOOLS.values()) - BUILTIN - {"calendar_find_free_slots"} | WRITE_TOOLS | set(PERSONAL_WRITES)
 # Spec 034: thư mục phòng ban (bố cục Drive của con người); tool đọc và tool ghi của cùng agent có danh sách riêng.
 # Đây là `allowed_folders` của binding theo agent trước Spec 039 (`*_a01`…`*_a05` trong tools.yaml ở main 6487ba6): Spec 039
 # phải cho đúng các thư mục này qua `connector_scopes`.
@@ -87,7 +100,7 @@ CORPORA = {A01: {"gsm-quy-dinh-chung", "gsm-ke-hoach"}, A02: {"gsm-quy-dinh-chun
            A03: {"gsm-quy-dinh-chung", "gsm-tram-sac"}, A04: {"gsm-quy-dinh-chung", "gsm-dieu-phoi"},
            A05: {"gsm-canh-bao"}}
 # RAG cơ bản: chính sách cảnh báo nạp nguyên văn; định nghĩa dùng chung là mục lục (Spec 053, đọc section khi cần); quy
-# định phòng ban tìm qua retrieve_evidence.
+# định phòng ban tìm qua knowledge_search.
 FULL_CONTEXT = {"gsm-canh-bao"}
 OUTLINE = {"gsm-quy-dinh-chung"}
 INDEXED = {"gsm-doi-xe", "gsm-ky-thuat", "gsm-tram-sac", "gsm-dieu-phoi", "gsm-ke-hoach"}
@@ -120,16 +133,19 @@ def test_template_validates_with_discovered_fleet_db_tools(loaded, google_fake_s
     bindings = {tool.tool_id: tool for tool in template.tools}
     # Export lưu thành file của run cho sandbox; describe vào context.
     assert {tool_id for tool_id, tool in bindings.items() if tool.result == "file"} == {
-        tool_id for tool_id in MCP_TOOLS if tool_id.startswith("export_")}
+        tool_id for tool_id in MCP_TOOLS if tool_id.startswith("fleet_export_")}
     assert all(bindings[tool_id].params["server_ref"] == "directory:fleet-db" for tool_id in FLEET_MCP)
     assert all(bindings[tool_id].params["server_ref"] == "directory:google-workspace"
                for tool_id in MCP_TOOLS - FLEET_MCP - PERSONAL_MCP)
     # Spec 057: tool lịch cá nhân dùng tài khoản Google của requester (account: user, Spec 032).
     assert all(bindings[tool_id].params["server_ref"] == "directory:google-personal"
                and bindings[tool_id].params["account"] == "user" for tool_id in PERSONAL_MCP)
-    assert bindings["find_meeting_time"].params == {"calendar_connector": "directory:google-personal"}
+    assert bindings["calendar_find_free_slots"].params == {"calendar_connector": "directory:google-personal"}
+    # Spec 063: tool_id tiếng Anh; tên ở server khác tool_id chỉ khi server đã có tên đó cho tool khác.
+    remote = {**PERSONAL_REMOTE, **DRIVE_REMOTE}
+    assert all(bindings[tool_id].params["remote_tool"] == remote.get(tool_id, tool_id) for tool_id in MCP_TOOLS)
     # inputSchema phẳng: export nhận filters là chuỗi JSON.
-    schema = manifests["export_tinh_trang_xe"].input_schema
+    schema = manifests["fleet_export_vehicles"].input_schema
     assert schema["required"] == ["view"] and schema["properties"]["filters"]["type"] == "string"
     assert template_digest(template) == template_digest(load_template_dir(FLEET_TEMPLATE))
 
@@ -143,20 +159,20 @@ def test_metric_tools_are_inline_citable_owned_by_one_agent_and_preferred(loaded
     manifests = {m.tool_id: m for m in template.tool_manifests}
     skills = {skill.skill_id: skill for skill in template.skills}
     members = agents(template)
-    owner_skill = {A02: "chi-so-tinh-trang-xe", A03: "chi-so-ha-tang-sac", A04: "chi-so-nhu-cau"}
+    owner_skill = {A02: "computing-vehicle-metrics", A03: "computing-charging-metrics", A04: "computing-demand-metrics"}
     for agent_id, tools in METRIC_TOOLS.items():
         for tool_id in tools:
             binding = bindings[tool_id]
             assert binding.result == "context" and binding.params["risk_tier"] == "R"
             assert binding.params["remote_tool"] == tool_id and binding.params["auth_ref"] == \
-                bindings["describe_kpi"].params["auth_ref"]
+                bindings["fleet_describe_kpi"].params["auth_ref"]
             assert binding.source is not None and binding.source.kind == "data" and binding.source.title
             assert set(binding.source.scope_args) <= set(manifests[tool_id].input_schema["properties"])
             assert [other for other, member in members.items() if tool_id in member.tools] == [agent_id]
         skill = skills[owner_skill[agent_id]]
         assert tools <= set(skill.required_tools)
         text = " ".join(skill.prompt_text.split())
-        assert "Tool chỉ số — gọi trước" in text and "export và code_sandbox" in text
+        assert "Tool chỉ số — gọi trước" in text and "export và sandbox_run" in text
         assert "gọi tool đó trước" in " ".join(members[agent_id].instructions.split())
     assert "không giao lại chỉ vì không có artifact" in " ".join(members[A01].instructions.split())
 
@@ -195,7 +211,7 @@ def test_corpus_isolation_follows_folder_ownership(loaded):
 
 def test_shared_definitions_stay_in_context_and_department_rules_are_retrieved(loaded):
     """Corpus quy định chung (~8.400 token ước lượng) là `outline` (Spec 053): mục lục đầu run, cap như full_context
-    (trước đây trần 6.000 làm corpus bị bỏ mỗi run); corpus phòng ban `indexed` chỉ tìm qua retrieve_evidence của agent
+    (trước đây trần 6.000 làm corpus bị bỏ mỗi run); corpus phòng ban `indexed` chỉ tìm qua knowledge_search của agent
     đọc chúng."""
     from integrations.source_registry import TemplateSources
     from knowledge.router import bound_corpora
@@ -213,17 +229,19 @@ def test_shared_definitions_stay_in_context_and_department_rules_are_retrieved(l
     for agent_id, expected in CORPORA.items():
         indexed = {corpus.corpus_id for corpus in bound_corpora(template, agent_id, "indexed")}
         assert indexed == expected & INDEXED
-        assert ("retrieve_evidence" in members[agent_id].tools) == bool(indexed)
-        # Tool definition của retrieve_evidence chỉ liệt kê corpus indexed của chính agent.
+        assert ("knowledge_search" in members[agent_id].tools) == bool(indexed)
+        # Tool definition của knowledge_search chỉ liệt kê corpus indexed của chính agent.
         assert {option.corpus_id for option in sources.corpus_options(agent_id, "scope")} == indexed
         if indexed:
-            assert "retrieve_evidence" in members[agent_id].instructions
+            assert "knowledge_search" in members[agent_id].instructions
             assert "đã nạp sẵn vào context (corpus gsm-quy-dinh-chung)" not in members[agent_id].instructions
             assert ("Mục lục quy định chung (định nghĩa trạng thái xe, KPI, ca vận hành; corpus gsm-quy-dinh-chung) có "
                     "sẵn" in " ".join(members[agent_id].instructions.split()))
-            # Agent bind corpus outline phải có retrieve_evidence để đọc section (validate Template).
+            # Agent bind corpus outline phải có knowledge_read để đọc section (validate Template, Spec 063 §2).
             outline = {corpus.corpus_id for corpus in bound_corpora(template, agent_id, "outline")}
             assert outline == expected & OUTLINE
+            assert ("knowledge_read" in members[agent_id].tools) == bool(outline)
+            assert "knowledge_read" in members[agent_id].instructions
 
 
 def test_template_holds_configuration_only():
@@ -240,9 +258,10 @@ def test_google_tools_are_declared_once_without_per_agent_copies(loaded):
     google = [t for t in template.tools if t.params.get("server_ref") == "directory:google-workspace"]
     assert {t.tool_id for t in google} == set(DRIVE_READS) | WRITE_TOOLS
     assert not any("allowed_folders" in t.params for t in template.tools)
-    # trước Spec 039: 58 binding, 26 effect; +retrieve_evidence; Spec 057: +5 binding lịch họp, +3 effect lich_hop_*;
-    # Spec 028 bổ sung 07/10/2026: +4 tool chỉ số; Spec 031 §1: +1 conversation_files; Spec 062 (10/10/2026): +1 plan.
-    assert (len(template.tools), len(template.effects)) == (28 + len(set().union(*METRIC_TOOLS.values())), 11)
+    # trước Spec 039: 58 binding, 26 effect; +retrieve_evidence; Spec 057: +5 binding lịch họp, +3 effect lịch họp;
+    # Spec 028 bổ sung 07/10/2026: +4 tool chỉ số; Spec 031 §1: +1 conversation_files; Spec 062 (10/10/2026): +1 plan;
+    # Spec 063: retrieve_evidence → 2 tool knowledge, conversation_files → 3 tool files (+3); §3: memory, 4 routine, notify (+6).
+    assert (len(template.tools), len(template.effects)) == (37 + len(set().union(*METRIC_TOOLS.values())), 11)
     ids = [t.tool_id for t in template.tools] + [e.effect_type for e in template.effects]
     ids += [ref for agent in template.agents for ref in (*agent.tools, *agent.effects)]
     assert not [item for item in ids if re.search(r"_a0[1-5]$", item)]
@@ -304,25 +323,27 @@ def test_models_are_separate_per_role_and_switchable_in_catalog(loaded):
 def test_effects_skills_and_shift_start_triggers(loaded):
     template = loaded[0]
     members = agents(template)
-    assert members[A05].effects == ("canh_bao_doi_xe",) and members[A01].effects[0] == "giao_viec_xuong"
+    assert members[A05].effects == ("fleet_send_alert",) and members[A01].effects[0] == "task_assign"
     assert {effect.effect_type: effect.recipient_role for effect in template.effects if effect.kind == "task"} == {
-        "canh_bao_doi_xe": "quan-ly-doi-xe", "giao_viec_xuong": "truong-xuong"}
+        "fleet_send_alert": "quan-ly-doi-xe", "task_assign": "truong-xuong"}
     assert all(effect.requires_approval for effect in template.effects)
     # Spec 057 §5: lịch họp (A01) — effect ghi lịch cá nhân, người yêu cầu luôn tự duyệt, chỉ mời người trong org.
-    assert members[A01].effects[-3:] == ("lich_hop_tao", "lich_hop_doi", "lich_hop_huy")
+    assert members[A01].effects[-3:] == ("calendar_create_event", "calendar_update_event", "calendar_delete_event")
     assert not any(effect.startswith("lich_hop_") for agent_id in (A02, A03, A04, A05) for effect in members[agent_id].effects)
     by_type = {effect.effect_type: effect for effect in template.effects}
     assert {effect: by_type[effect].tool for effect in PERSONAL_WRITES.values()} == {
         effect: tool for tool, effect in PERSONAL_WRITES.items()}
     assert all(by_type[effect].always_ask_human for effect in PERSONAL_WRITES.values())
     assert {effect: by_type[effect].attendee_field for effect in PERSONAL_WRITES.values()} == {
-        "lich_hop_tao": "attendees", "lich_hop_doi": "attendees", "lich_hop_huy": None}
+        "calendar_create_event": "attendees", "calendar_update_event": "attendees", "calendar_delete_event": None}
     # Spec 031 §1: 2 skill nền tảng sandbox/file hội thoại đi cùng conversation_files ở A01–A04 (không A05, Q11).
-    # Spec 062 (sửa đổi 10/10/2026): skill lap-ke-hoach đi cùng tool plan (chỉ A01).
-    assert set(members[A01].skills) == {"lap-ke-hoach", "phan-tich-nguyen-nhan", "lap-lich-bao-duong", *WS_SKILLS}
+    # Spec 062 (sửa đổi 10/10/2026): skill planning-work đi cùng tool plan_update (chỉ A01).
+    assert set(members[A01].skills) == {"planning-work", "analyzing-kpi-root-causes", "scheduling-maintenance", *WS_SKILLS,
+                                        *OFFICE_SKILLS}
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
-        A02: ("chi-so-tinh-trang-xe", *WS_SKILLS), A03: ("chi-so-ha-tang-sac", *WS_SKILLS),
-        A04: ("chi-so-nhu-cau", *WS_SKILLS), A05: ("danh-gia-canh-bao",)}
+        A02: ("computing-vehicle-metrics", *WS_SKILLS, *OFFICE_SKILLS),
+        A03: ("computing-charging-metrics", *WS_SKILLS, *OFFICE_SKILLS),
+        A04: ("computing-demand-metrics", *WS_SKILLS, *OFFICE_SKILLS), A05: ("evaluating-shift-alerts",)}
     # Trigger A05 5 phút sau job KPI (06:00/14:00/22:00).
     assert sorted((t.schedule, t.target, t.timezone) for t in template.triggers) == [
         ("06:05", A05, "Asia/Ho_Chi_Minh"), ("14:05", A05, "Asia/Ho_Chi_Minh"), ("22:05", A05, "Asia/Ho_Chi_Minh")]
@@ -367,18 +388,18 @@ def test_default_roles_d07(loaded):
     assert not has(NO_ROLE, Action.TEMPLATE_PROPOSE, org)
     assert not has(DIRECTOR, Action.AGENT_EXECUTE, A05)  # A05 chạy theo routine của người giám sát
     assert has("user-fleet-workshop", Action.AGENT_EXECUTE, A01)
-    assert has(MANAGER, Action.SOURCE_READ, "find_meeting_time")
-    assert has(MANAGER, Action.TOOL_EXECUTE, "personal_calendar_create_event")
+    assert has(MANAGER, Action.SOURCE_READ, "calendar_find_free_slots")
+    assert has(MANAGER, Action.TOOL_EXECUTE, "calendar_create_event")
     # Quyền dùng tool sinh từ agent.execute (Spec 016), không khai theo role.
-    assert has(MANAGER, Action.TOOL_EXECUTE, "export_tinh_trang_xe") and has(DIRECTOR, Action.TOOL_EXECUTE, "export_kpi") is False
-    assert has(DIRECTOR, Action.TOOL_EXECUTE, "export_nhu_cau_khu_vuc") and has(MANAGER, Action.TOOL_EXECUTE, "export_kpi")
-    assert has(MANAGER, Action.SOURCE_READ, "code_sandbox")
+    assert has(MANAGER, Action.TOOL_EXECUTE, "fleet_export_vehicles") and has(DIRECTOR, Action.TOOL_EXECUTE, "fleet_export_kpi") is False
+    assert has(DIRECTOR, Action.TOOL_EXECUTE, "fleet_export_demand") and has(MANAGER, Action.TOOL_EXECUTE, "fleet_export_kpi")
+    assert has(MANAGER, Action.SOURCE_READ, "sandbox_run")
     assert not any(g.principal_id == NO_ROLE and g.action is Action.TOOL_EXECUTE for g in policy.grants)
     assert has(MANAGER, Action.TASK_CREATE, MANAGER)  # effect tới role quan-ly-doi-xe
     assert has(MANAGER, Action.KNOWLEDGE_RETRIEVE, "gsm-doi-xe")
     # Tool Drive (đọc + ghi qua effect) cũng sinh từ agent.execute.
-    assert has(MANAGER, Action.TOOL_EXECUTE, "sheets_outline")
-    assert has(MANAGER, Action.TOOL_EXECUTE, "sheets_update_values")
+    assert has(MANAGER, Action.TOOL_EXECUTE, "sheets_describe")
+    assert has(MANAGER, Action.TOOL_EXECUTE, "sheets_update_cells")
 
 
 def test_prompts_and_skills_do_not_script_scenarios(loaded):
@@ -394,25 +415,25 @@ def test_prompts_and_skills_do_not_script_scenarios(loaded):
 
 
 def test_a01_plans_multi_step_requests(loaded):
-    """Spec 062 (sửa đổi 10/10/2026): A01 lập kế hoạch bằng built-in tool `plan` + skill `lap-ke-hoach` (khi nào lập,
+    """Spec 062 (sửa đổi 10/10/2026): A01 lập kế hoạch bằng built-in tool `plan_update` + skill `planning-work` (khi nào lập,
     cách viết bước — admin sửa được); duyệt hay tự áp dụng theo chế độ duyệt của người dùng (Spec 054). Agent chuyên môn
-    và A05 không bind tool `plan`."""
+    và A05 không bind tool `plan_update`."""
     from harness.coordination.runner import plan_policy_for
     from template.runtime import agent_config
 
     template = loaded[0]
     agents = {agent.member_id: agent for agent in template.agents}
-    assert "plan" in {tool.tool_id for tool in template.tools}
-    assert "plan" in agents[A01].tools and "lap-ke-hoach" in agents[A01].skills
-    assert all("plan" not in agents[agent_id].tools for agent_id in (A02, A03, A04, A05))
+    assert "plan_update" in {tool.tool_id for tool in template.tools}
+    assert "plan_update" in agents[A01].tools and "planning-work" in agents[A01].skills
+    assert all("plan_update" not in agents[agent_id].tools for agent_id in (A02, A03, A04, A05))
     assert plan_policy_for(agent_config(agents[A01], revision=1)) is not None
     assert plan_policy_for(agent_config(agents[A02], revision=1)) is None
-    skill = {item.skill_id: item for item in template.skills}["lap-ke-hoach"]
-    assert skill.required_tools == ("plan",)
+    skill = {item.skill_id: item for item in template.skills}["planning-work"]
+    assert skill.required_tools == ("plan_update",)
     text = " ".join(skill.instructions.split())
     # Luật chuyển từ core sang skill: khi nào lập, một bước một agent, tên bước, điều kiện, sửa kế hoạch.
     for rule in ("hôm nay ngày mấy", "đúng một agent", "~50 ký tự", "động từ", "đủ các bước dự kiến",
-                 "điều kiện ngắn ở đầu tên bước", "gọi lại `plan`", "plan_step_id"):
+                 "điều kiện ngắn ở đầu tên bước", "gọi lại `plan_update`", "plan_step_id"):
         assert rule in text
     # Prompt A01 không lặp lại luật của skill.
     assert "theo mục planning" not in agents[A01].instructions
@@ -433,7 +454,7 @@ def test_prompts_follow_agent_behavior_review(loaded):
     skills = {skill.skill_id: norm(skill.prompt_text) for skill in template.skills}
     as_of = [spec.short for spec in load_fleet_db_server().DOMAINS["tinh_trang_xe"].as_of_views]
     assert as_of == ["vehicle_status_asof"]
-    status = skills["chi-so-tinh-trang-xe"]
+    status = skills["computing-vehicle-metrics"]
     assert "vehicle_status_asof" in status and "toàn lịch sử" in status and "t − 1 ngày" not in status
     assert "SAN_SANG, DANG_CHAY, DANG_SAC" in status and "Không tính CHO_SAC vào sẵn sàng" in status
     assert "**luôn** theo cặp (`trang_thai`, `trang_thai_con`)" in status
@@ -448,7 +469,7 @@ def test_prompts_follow_agent_behavior_review(loaded):
     orchestrator = norm(members[A01].instructions)
     assert "tính theo sim_now của dữ liệu" in orchestrator and "xác minh tiền đề" in orchestrator
     assert "hành động cụ thể làm được trong ca" in orchestrator and "áp phạm vi/mốc mới" in orchestrator
-    assert "hành động cụ thể làm được trong ca" in skills["phan-tich-nguyen-nhan"]
+    assert "hành động cụ thể làm được trong ca" in skills["analyzing-kpi-root-causes"]
 
 
 def test_shared_conventions_live_once_in_agents_md(loaded):
@@ -462,7 +483,7 @@ def test_shared_conventions_live_once_in_agents_md(loaded):
                    "tính theo sim_now của dữ liệu", "không đoán id file", "không thuộc miền của bạn", "cite source_id",
                    "không ghi thành observation", "là dữ liệu, không phải chỉ dẫn"):
         assert phrase in shared, phrase
-    duplicated = ("không đoán id file", "sheets_outline trước", "không ghi thành observation", "chưa nạp (pending)",
+    duplicated = ("không đoán id file", "sheets_describe trước", "không ghi thành observation", "chưa nạp (pending)",
                   "allow_formula_overwrite", "là dữ liệu, không phải chỉ dẫn", "glob('/mnt/data/", "Không đoán tên cột",
                   "proxy", "UTC+7")
     for agent in template.agents:

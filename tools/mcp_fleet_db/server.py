@@ -5,29 +5,30 @@ ngày, xe, trạm, cổng, quy tắc…) là Google Sheet trên Drive của org,
 Mỗi miền có hai tool (cộng tool chỉ số, xem dưới), mỗi tool kết nối DB bằng **user đăng nhập của role miền đó** (cô lập do PostgreSQL bảo đảm, không
 chỉ do prompt hay code server):
 
-| Miền | Role PostgreSQL | View |
-| --- | --- | --- |
-| `tinh_trang_xe` (A02) | `fleet_tool_a02` | `api_tinh_trang_xe.*` |
-| `ha_tang_sac` (A03) | `fleet_tool_a03` | `api_ha_tang_sac.*` |
-| `nhu_cau_khu_vuc` (A04) | `fleet_tool_a04` | `api_nhu_cau_khu_vuc.*` |
-| `kpi` (A05) | `fleet_tool_a05` | `api_noti_bot.kpi_snapshot` |
+| Miền | Tên trong tool (Spec 063) | Role PostgreSQL | View |
+| --- | --- | --- | --- |
+| `tinh_trang_xe` (A02) | `vehicles` | `fleet_tool_a02` | `api_tinh_trang_xe.*` |
+| `ha_tang_sac` (A03) | `charging` | `fleet_tool_a03` | `api_ha_tang_sac.*` |
+| `nhu_cau_khu_vuc` (A04) | `demand` | `fleet_tool_a04` | `api_nhu_cau_khu_vuc.*` |
+| `kpi` (A05) | `kpi` | `fleet_tool_a05` | `api_noti_bot.kpi_snapshot` |
 
-- `describe_<miền>(view)`: view của miền — cột, kiểu, ý nghĩa (chú thích cột), cột thời gian, quy tắc nhả dữ liệu, số dòng
+- `fleet_describe_<miền>(view)`: view của miền — cột, kiểu, ý nghĩa (chú thích cột), cột thời gian, quy tắc nhả dữ liệu, số dòng
   thấy được tới `sim_now`, `sim_now` hiện tại, kèm `dictionary` = từ điển dữ liệu của miền (Markdown,
   `tools/fleet_db/dictionary/<miền>.md`, Spec 032 §4). Kết quả JSON vào context.
-- `export_<miền>(view, time_from, time_to, filters, columns, limit)`: xuất CSV (dùng với binding `result: file`).
+- `fleet_export_<miền>(view, time_from, time_to, filters, columns, limit)`: xuất CSV (dùng với binding `result: file`).
   `filters` là chuỗi JSON `{"cot": giá_trị | [giá_trị, …]}` (so sánh bằng / nằm trong, không SQL tự do). View lớn bắt buộc
   khung thời gian. Trần số dòng (`limit`, tối đa `MAX_ROWS`) và byte (`CAI_SANDBOX_MAX_FILE_BYTES`): vượt → cắt,
   `truncated: true` + gợi ý thu hẹp. Metadata (`sim_now`, `data_as_of`, `rows`, `truncated`, khung thời gian đã lọc…)
   đi trong `structuredContent`; cAI đưa vào tóm tắt file mà model thấy (`meta`).
 - View ảo "trạng thái tại mốc" (`AsOfSpec`, không phải relation trong DB nên không cần `fleet:db:setup` lại):
-  `vehicle_status_asof` của miền tình trạng xe — `export_tinh_trang_xe(view=vehicle_status_asof, time_to=<mốc>)` trả mỗi
+  `vehicle_status_asof` của miền tình trạng xe — `fleet_export_vehicles(view=vehicle_status_asof, time_to=<mốc>)` trả mỗi
   xe một dòng = lần đổi trạng thái gần nhất ≤ mốc trên **toàn lịch sử** `vehicle_status_log` (view nguồn vẫn áp
   available_at ≤ sim_now và quyền role miền). Tránh dựng trạng thái từ log trong một khung ngắn (mất xe đổi trạng thái
   lần cuối trước khung). `filters` áp lên trạng thái tại mốc.
-- Tool chỉ số (Spec 028, bổ sung 07/10/2026): `chi_so_san_sang_xe`, `xe_chua_san_sang` (A02), `chi_so_tram_sac` (A03),
-  `chi_so_dap_ung_nhu_cau` (A04) — một lời gọi trả JSON nhỏ (tử số, mẫu số, công thức, mốc, `sim_now`, `data_as_of`) cho
-  chỉ số hay hỏi, định nghĩa trùng skill `chi-so-*` của Template; chạy bằng role của miền như describe/export. Câu hỏi
+- Tool chỉ số (Spec 028, bổ sung 07/10/2026): `fleet_get_readiness`, `fleet_list_unready_vehicles` (A02),
+  `fleet_get_station_metrics` (A03), `fleet_get_demand_fulfillment` (A04) — một lời gọi trả JSON nhỏ (tử số, mẫu số,
+  công thức, mốc, `sim_now`, `data_as_of`) cho chỉ số hay hỏi, định nghĩa trùng skill `computing-*-metrics` của
+  Template; chạy bằng role của miền như describe/export. Câu hỏi
   khác vẫn export + sandbox.
 - Thời gian: giờ Việt Nam. Timestamp trong CSV dạng ISO `YYYY-MM-DDTHH:MM:SS+07:00`.
 - Lỗi đầu vào/DB → `isError` với `{"error": {"code", "message"}}` (mã: `unknown_view`, `time_window_required`,
@@ -74,7 +75,7 @@ from pydantic import Field
 from starlette.responses import JSONResponse
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-# Từ điển dữ liệu theo miền (Spec 032 §4): `describe_<miền>` trả kèm.
+# Từ điển dữ liệu theo miền (Spec 032 §4): `fleet_describe_<miền>` trả kèm.
 DICTIONARY_DIR = REPO_ROOT / "tools" / "fleet_db" / "dictionary"
 MCP_PATH = "/mcp"
 DEFAULT_PORT = 8768
@@ -137,6 +138,19 @@ class Domain:
     url_env: str
     views: tuple[ViewSpec, ...]
     as_of_views: tuple[AsOfSpec, ...] = ()
+
+
+# Spec 063: tên tool tiếng Anh theo quy ước `<namespace>_<verb>[_<object>]` (namespace `fleet`); khóa miền (`key`) giữ
+# nguyên vì là tên schema/role trong DB.
+TOOL_SLUGS = {"tinh_trang_xe": "vehicles", "ha_tang_sac": "charging", "nhu_cau_khu_vuc": "demand", "kpi": "kpi"}
+
+
+def describe_tool_name(domain: "Domain") -> str:
+    return f"fleet_describe_{TOOL_SLUGS[domain.key]}"
+
+
+def export_tool_name(domain: "Domain") -> str:
+    return f"fleet_export_{TOOL_SLUGS[domain.key]}"
 
 
 EVENT = "Chỉ dòng có available_at ≤ sim_now (sự kiện hệ thống đã biết; available_at > ts = dữ liệu trễ)."
@@ -595,9 +609,9 @@ def describe(db: Database, domain: Domain, view: str = "") -> dict[str, Any]:
             raise _db_error(error) from None
     quality, limitations = clock.quality()
     hint = None if detailed else (
-        f"Ý nghĩa từng cột: describe_{domain.key}(view=...) cho từng view trước lần export đầu tiên của view đó. Xuất "
-        f"dữ liệu: export_{domain.key}." + (
-            f" Trạng thái tại một mốc: export_{domain.key}(view={domain.as_of_views[0].short}, time_to=<mốc>)."
+        f"Ý nghĩa từng cột: {describe_tool_name(domain)}(view=...) cho từng view trước lần export đầu tiên của view "
+        f"đó. Xuất dữ liệu: {export_tool_name(domain)}." + (
+            f" Trạng thái tại một mốc: {export_tool_name(domain)}(view={domain.as_of_views[0].short}, time_to=<mốc>)."
             if domain.as_of_views else ""))
     dictionary = domain_dictionary(domain.key)
     return {"connector": "fleet-db", "domain": domain.key, **clock.meta(), "quality_flag": quality,
@@ -803,7 +817,7 @@ def export_as_of(db: Database, domain: Domain, spec: AsOfSpec, time_from: str = 
 # Tool chỉ số (Spec 028, bổ sung 07/10/2026)
 # ---------------------------------------------------------------------------------------------------------------------
 # Một lời gọi trả đúng chỉ số hay hỏi (JSON nhỏ vào context) thay cho describe → export → pandas trong sandbox. Định nghĩa
-# trùng skill chi-so-* của Template; mỗi tool chạy bằng role PostgreSQL của miền (cô lập như export) và chỉ đọc view api_*
+# trùng skill computing-*-metrics của Template; mỗi tool chạy bằng role PostgreSQL của miền (cô lập như export) và chỉ đọc view api_*
 # (quy tắc nhả dữ liệu theo sim_now do PostgreSQL áp). Câu hỏi ngoài các chỉ số này vẫn dùng export + sandbox.
 READY_STATUSES = ("SAN_SANG", "DANG_CHAY", "DANG_SAC")
 # Ca: giờ bắt đầu/kết thúc tính từ 0:00 của ngày ca (ca đêm thuộc ngày bắt đầu ca, kết thúc 06:00 hôm sau).
@@ -957,7 +971,7 @@ def _in_scope(rows: list[dict[str, Any]], points: list[str]) -> list[dict[str, A
 
 
 def readiness(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Tỷ lệ sẵn sàng + phân rã xe chưa sẵn sàng (skill chi-so-tinh-trang-xe, định nghĩa 2–4)."""
+    """Tỷ lệ sẵn sàng + phân rã xe chưa sẵn sàng (skill computing-vehicle-metrics, định nghĩa 2–4)."""
     total = len(rows)
     ready = sum(1 for row in rows if row["trang_thai"] in READY_STATUSES)
     counts = Counter((row["trang_thai"], row["trang_thai_con"]) for row in rows
@@ -988,8 +1002,8 @@ def readiness_change(now: dict[str, Any], before: dict[str, Any]) -> dict[str, A
                           for status, sub in keys]}
 
 
-def chi_so_san_sang_xe(db: Database, moc: str = "", moc_so_sanh: str = "", diem_id: Any = "", nhom_diem: Any = "",
-                       theo_diem: bool = False) -> Metric:
+def fleet_get_readiness(db: Database, moc: str = "", moc_so_sanh: str = "", diem_id: Any = "", nhom_diem: Any = "",
+                        theo_diem: bool = False) -> Metric:
     domain = DOMAINS["tinh_trang_xe"]
     moment = parse_moment(moc, "moc")
     compare_text = (moc_so_sanh or "").strip()
@@ -1037,7 +1051,7 @@ def chi_so_san_sang_xe(db: Database, moc: str = "", moc_so_sanh: str = "", diem_
             notes.append("Không có xe nào của phạm vi tại mốc: kiểm lại mã điểm (diem_id).")
         return body, notes
 
-    return _metric(db, domain, "chi_so_san_sang_xe", compute)
+    return _metric(db, domain, "fleet_get_readiness", compute)
 
 
 _OPEN_ORDERS = (
@@ -1051,7 +1065,7 @@ _PENDING_HANDOVERS = (
     "FROM api_tinh_trang_xe.bien_ban_giao_nhan WHERE vehicle_id = ANY(%s) AND ts_thuc_te IS NULL "
     "ORDER BY vehicle_id, ts_du_kien")
 NOT_READY_DEFINITION = {
-    "chua_san_sang": f"trạng thái tại mốc ngoài {', '.join(READY_STATUSES)} (như chi_so_san_sang_xe)",
+    "chua_san_sang": f"trạng thái tại mốc ngoài {', '.join(READY_STATUSES)} (như fleet_get_readiness)",
     "tu": "lúc bắt đầu trạng thái đang có tại mốc (ts của lần đổi trạng thái gần nhất ≤ mốc)",
     "lenh_sua_chua": "lệnh đang mở tại mốc (ts_vao ≤ mốc, chưa hoàn thành tại mốc) của xe; nội dung là phiên bản mới nhất "
                      "đã biết tới sim_now (cap_nhat_luc)",
@@ -1073,8 +1087,8 @@ def _part(code: str, count: int, part: dict[str, Any] | None) -> dict[str, Any]:
     return entry
 
 
-def xe_chua_san_sang(db: Database, moc: str = "", trang_thai: Any = "", trang_thai_con: Any = "", diem_id: Any = "",
-                     chi_tiet: bool = False) -> Metric:
+def fleet_list_unready_vehicles(db: Database, moc: str = "", trang_thai: Any = "", trang_thai_con: Any = "",
+                                diem_id: Any = "", chi_tiet: bool = False) -> Metric:
     domain = DOMAINS["tinh_trang_xe"]
     moment = parse_moment(moc, "moc")
     statuses, subs = parse_ids(trang_thai, "trang_thai"), parse_ids(trang_thai_con, "trang_thai_con")
@@ -1146,12 +1160,12 @@ def xe_chua_san_sang(db: Database, moc: str = "", trang_thai: Any = "", trang_th
                 "moc": _moment_info(at, exclusive), "tong_xe_chua_san_sang": len(rows), "nhom": result}
         return body, notes
 
-    return _metric(db, domain, "xe_chua_san_sang", compute)
+    return _metric(db, domain, "fleet_list_unready_vehicles", compute)
 
 
 # --- A03: trạm và cổng sạc -------------------------------------------------------------------------------------------
 def _p90(values: list[float]) -> float | None:
-    """P90 nearest-rank (skill chi-so-ha-tang-sac)."""
+    """P90 nearest-rank (skill computing-charging-metrics)."""
     ordered = sorted(values)
     return round(ordered[math.ceil(0.9 * len(ordered)) - 1], 1) if ordered else None
 
@@ -1164,7 +1178,7 @@ def _minutes(delta: timedelta) -> float:
     return delta.total_seconds() / 60
 
 
-def chi_so_tram_sac(db: Database, moc: str = "", tu: str = "", station_id: Any = "") -> Metric:
+def fleet_get_station_metrics(db: Database, moc: str = "", tu: str = "", station_id: Any = "") -> Metric:
     domain = DOMAINS["ha_tang_sac"]
     moment, start_moment = parse_moment(moc, "moc"), parse_moment(tu, "tu")
     stations = parse_ids(station_id, "station_id")
@@ -1270,7 +1284,7 @@ def chi_so_tram_sac(db: Database, moc: str = "", tu: str = "", station_id: Any =
         }
         return body, notes
 
-    return _metric(db, domain, "chi_so_tram_sac", compute)
+    return _metric(db, domain, "fleet_get_station_metrics", compute)
 
 
 # --- A04: cung–cầu theo ca -------------------------------------------------------------------------------------------
@@ -1282,8 +1296,8 @@ def _shift_of(day: date, row_day: date, hour: int) -> str | None:
     return None
 
 
-def chi_so_dap_ung_nhu_cau(db: Database, ngay: str = "", ca: Any = "", diem_id: Any = "", nhom_diem: Any = "",
-                           he_so: float = 0, theo_diem: bool = False) -> Metric:
+def fleet_get_demand_fulfillment(db: Database, ngay: str = "", ca: Any = "", diem_id: Any = "", nhom_diem: Any = "",
+                                 he_so: float = 0, theo_diem: bool = False) -> Metric:
     domain = DOMAINS["nhu_cau_khu_vuc"]
     wanted_day = parse_day(ngay, "ngay")
     shifts = parse_ids(ca, "ca") or list(SHIFTS)
@@ -1393,7 +1407,7 @@ def chi_so_dap_ung_nhu_cau(db: Database, ngay: str = "", ca: Any = "", diem_id: 
                          "tai_xe_thuc_te null = chưa biết, không phải 0.")
         return body, notes
 
-    return _metric(db, domain, "chi_so_dap_ung_nhu_cau", compute)
+    return _metric(db, domain, "fleet_get_demand_fulfillment", compute)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1442,7 +1456,7 @@ def build_server(db: Database, *, max_bytes: int = DEFAULT_MAX_FILE_BYTES, log: 
                 return CallToolResult(content=[TextContent(type="text", text=json.dumps(
                     payload, ensure_ascii=False, default=str))],
                     **({"_meta": {DATA_VERSION_META_KEY: version}} if version else {}))
-            return run(f"describe_{domain.key}", {"view": view}, call)
+            return run(describe_tool_name(domain), {"view": view}, call)
 
         def export_tool(
             view: Annotated[str, Field(min_length=1, max_length=80, description=f"View của miền: {views}")],
@@ -1467,15 +1481,15 @@ def build_server(db: Database, *, max_bytes: int = DEFAULT_MAX_FILE_BYTES, log: 
                                       structuredContent=result.meta,
                                       **({"_meta": {DATA_VERSION_META_KEY: result.data_version}}
                                          if result.data_version else {}))
-            return run(f"export_{domain.key}", args, call)
+            return run(export_tool_name(domain), args, call)
 
-        server.tool(name=f"describe_{domain.key}", description=(
+        server.tool(name=describe_tool_name(domain), description=(
             f"{domain.agent}. Danh mục dữ liệu miền {domain.key} trong DB mock đội xe: mỗi view có cột, kiểu, ý nghĩa, "
             f"cột thời gian, quy tắc nhả dữ liệu theo đồng hồ mô phỏng, số dòng thấy được tới sim_now; kèm sim_now hiện "
             f"tại và từ điển dữ liệu của miền (dictionary). Xem cột của từng view trước lần export đầu tiên của view đó "
             f"(không tham số: cột mọi view; view=...: ý nghĩa từng cột). View: {view_names(domain)}."),
             annotations=READ_ONLY)(describe_tool)
-        server.tool(name=f"export_{domain.key}", description=(
+        server.tool(name=export_tool_name(domain), description=(
             f"{domain.agent}. Xuất một view của miền {domain.key} dạng CSV (dùng với result: file để tính trong sandbox; "
             f"timestamp ISO giờ VN). Chỉ dữ liệu đã có tới sim_now. View bắt buộc time_from/time_to: {required}. "
             f"Kèm metadata: sim_now, data_as_of, rows, truncated (vượt trần dòng/byte → cắt, cần thu hẹp).{as_of_note} "
@@ -1500,7 +1514,7 @@ POINTS_HELP = "Tùy chọn: mã điểm cách nhau dấu phẩy (phạm vi); tr�
 GROUPS_HELP = ('Tùy chọn, chuỗi JSON nhóm → mã điểm, ví dụ {"<tên khu vực>": ["<mã điểm>", ...]}: thêm chỉ số theo '
                "từng nhóm (tính lại từ tử số, mẫu số)")
 METRIC_NOTE = (" Một lời gọi trả JSON nhỏ (tử số, mẫu số, công thức, mốc, sim_now, data_as_of) — dùng thay export + "
-               "code_sandbox khi câu hỏi là chỉ số này; câu hỏi khác vẫn export.")
+               "sandbox_run khi câu hỏi là chỉ số này; câu hỏi khác vẫn export.")
 
 
 def _add_metric_tools(server: MCPServer, db: Database,
@@ -1518,8 +1532,8 @@ def _add_metric_tools(server: MCPServer, db: Database,
     ) -> CallToolResult:
         args = {"moc": moc, "moc_so_sanh": moc_so_sanh, "diem_id": diem_id, "nhom_diem": nhom_diem,
                 "theo_diem": theo_diem}
-        return run("chi_so_san_sang_xe", args, lambda: _metric_result(
-            chi_so_san_sang_xe(db, moc, moc_so_sanh, diem_id, nhom_diem, theo_diem)))
+        return run("fleet_get_readiness", args, lambda: _metric_result(
+            fleet_get_readiness(db, moc, moc_so_sanh, diem_id, nhom_diem, theo_diem)))
 
     def chua_san_sang(
         moc: Annotated[str, Field(max_length=40, description=MOMENT_HELP)] = "",
@@ -1533,8 +1547,8 @@ def _add_metric_tools(server: MCPServer, db: Database,
     ) -> CallToolResult:
         args = {"moc": moc, "trang_thai": trang_thai, "trang_thai_con": trang_thai_con, "diem_id": diem_id,
                 "chi_tiet": chi_tiet}
-        return run("xe_chua_san_sang", args, lambda: _metric_result(
-            xe_chua_san_sang(db, moc, trang_thai, trang_thai_con, diem_id, chi_tiet)))
+        return run("fleet_list_unready_vehicles", args, lambda: _metric_result(
+            fleet_list_unready_vehicles(db, moc, trang_thai, trang_thai_con, diem_id, chi_tiet)))
 
     def tram_sac(
         moc: Annotated[str, Field(max_length=40, description=MOMENT_HELP)] = "",
@@ -1544,7 +1558,7 @@ def _add_metric_tools(server: MCPServer, db: Database,
             "Tùy chọn: mã trạm cách nhau dấu phẩy; trống = mọi trạm"))] = "",
     ) -> CallToolResult:
         args = {"moc": moc, "tu": tu, "station_id": station_id}
-        return run("chi_so_tram_sac", args, lambda: _metric_result(chi_so_tram_sac(db, moc, tu, station_id)))
+        return run("fleet_get_station_metrics", args, lambda: _metric_result(fleet_get_station_metrics(db, moc, tu, station_id)))
 
     def dap_ung(
         ngay: Annotated[str, Field(max_length=40, description="Ngày ca (YYYY-MM-DD, giờ VN); trống = ngày của sim_now")] = "",
@@ -1557,25 +1571,25 @@ def _add_metric_tools(server: MCPServer, db: Database,
     ) -> CallToolResult:
         args = {"ngay": ngay, "ca": ca, "diem_id": diem_id, "nhom_diem": nhom_diem, "he_so": he_so,
                 "theo_diem": theo_diem}
-        return run("chi_so_dap_ung_nhu_cau", args, lambda: _metric_result(
-            chi_so_dap_ung_nhu_cau(db, ngay, ca, diem_id, nhom_diem, he_so, theo_diem)))
+        return run("fleet_get_demand_fulfillment", args, lambda: _metric_result(
+            fleet_get_demand_fulfillment(db, ngay, ca, diem_id, nhom_diem, he_so, theo_diem)))
 
-    server.tool(name="chi_so_san_sang_xe", description=(
+    server.tool(name="fleet_get_readiness", description=(
         f"{a02}. Tool chỉ số: tỷ lệ sẵn sàng (SAN_SANG, DANG_CHAY, DANG_SAC / mọi xe) và phân rã xe chưa sẵn sàng theo "
         f"(trang_thai, trang_thai_con) tổng 100% tại một mốc, so với mốc so sánh (mặc định cùng giờ hôm trước) kèm chênh "
         f"lệch theo nhóm; theo phạm vi điểm, nhóm điểm (khu vực) hoặc từng điểm.{METRIC_NOTE}"),
         annotations=READ_ONLY)(san_sang)
-    server.tool(name="xe_chua_san_sang", description=(
+    server.tool(name="fleet_list_unready_vehicles", description=(
         f"{a02}. Tool chỉ số: các xe chưa sẵn sàng tại một mốc theo nhóm (trang_thai, trang_thai_con): mã xe, từ khi "
         f"nào, theo điểm; lệnh sửa chữa đang mở (xưởng, dự kiến xong), phụ tùng đang chờ (tồn kho, lead time, ngày có "
         f"hàng ước tính), biên bản giao nhận chưa xong.{METRIC_NOTE}"),
         annotations=READ_ONLY)(chua_san_sang)
-    server.tool(name="chi_so_tram_sac", description=(
+    server.tool(name="fleet_get_station_metrics", description=(
         f"{a03}. Tool chỉ số: theo trạm tại một mốc — cổng tổng/hoạt động/lỗi (từ khi nào), xe đang sạc, xe đang chờ, "
         f"thời gian chờ, tỷ lệ sử dụng, nghẽn; trong khung [tu, moc] — phiên đến/bắt đầu, chờ TB và P90, lấp đầy, giờ "
         f"nghẽn. Trạm nghẽn/xếp hàng đứng trước.{METRIC_NOTE}"),
         annotations=READ_ONLY)(tram_sac)
-    server.tool(name="chi_so_dap_ung_nhu_cau", description=(
+    server.tool(name="fleet_get_demand_fulfillment", description=(
         f"{a04}. Tool chỉ số: cung–cầu theo ca của một ngày — số xe cần (và điều chỉnh theo hệ số nếu đưa), số xe mục "
         f"tiêu/tối thiểu, tài xế đăng ký/thực tế, chuyến, yêu cầu thất bại, tỷ lệ đáp ứng (chỉ giờ đã kết thúc); theo "
         f"phạm vi điểm, nhóm điểm (khu vực) hoặc từng điểm.{METRIC_NOTE}"),

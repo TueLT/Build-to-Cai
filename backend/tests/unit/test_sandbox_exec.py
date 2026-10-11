@@ -1,4 +1,4 @@
-"""Backend `docker` của `code_sandbox` (Spec 031 §2): container không mạng, trần cứng, audit/file theo Spec 024.
+"""Backend `docker` của `sandbox_run` (Spec 031 §2): container không mạng, trần cứng, audit/file theo Spec 024.
 
 Chạy bằng runner giả (không cần daemon Docker); kịch bản hạ tầng thật là test integration (`tests/integration`,
 skip khi không có Docker).
@@ -77,18 +77,42 @@ def test_container_reused_when_running(tmp_path):
     runner = FakeRunner()
     backend = make_backend(tmp_path, runner)
     ws = str((tmp_path / "ws" / "run_root").resolve())
+    skills = str((tmp_path / "ws" / ".skills" / "run_root").resolve())
 
     def state_running(args, *, timeout=None):
         runner.calls.append(list(args))
         if args[0] == "ps":
             return subprocess.CompletedProcess(args, 0, b"running\n", b"")
         if args[:2] == ["container", "inspect"]:
-            return subprocess.CompletedProcess(args, 0, ws.encode() + b"\n", b"")
+            # Spec 063 §3: label `cai.skills` (thư mục skill mount chỉ đọc) cũng phải khớp.
+            value = skills if "cai.skills" in args[3] else ws
+            return subprocess.CompletedProcess(args, 0, value.encode() + b"\n", b"")
         return subprocess.CompletedProcess(args, 0, b"", b"")
 
     backend._run = state_running
     assert backend.ensure_container("run_root") == f"{CONTAINER_PREFIX}run_root"
     assert not runner.ran("run")
+
+
+def test_skill_files_mounted_read_only_and_synced(tmp_path):
+    """Spec 063 §3 (C1): scripts/assets của skill nằm ngoài run files area, mount chỉ đọc ở /work/skills."""
+    import hashlib
+
+    from agents.snapshot import PinnedSkillFile
+
+    runner = FakeRunner()
+    backend = make_backend(tmp_path, runner)
+    backend.ensure_container("run_root")
+    run_args = next(args for args in runner.calls if args[0] == "run")
+    mounts = [run_args[i + 1] for i, item in enumerate(run_args) if item == "-v"]
+    assert any(mount.endswith(":/work/skills:ro") for mount in mounts)
+    content = b"print('deck')\n"
+    item = PinnedSkillFile(path="scripts/deck.py", sha256=hashlib.sha256(content).hexdigest(), size=len(content))
+    written = backend.sync_skill_files("run_root", [("creating-pptx", item)], lambda digest: content)
+    assert written == ["/work/skills/creating-pptx/scripts/deck.py"]
+    assert (tmp_path / "ws" / ".skills" / "run_root" / "creating-pptx" / "scripts" / "deck.py").read_bytes() == content
+    # Không nằm trong run files area → không bị harvest thành file của run.
+    assert not backend.harvest("run_root", skip_digests=set(), known=set(), max_bytes=10_000, limit=10)
 
 
 def test_container_recreated_when_workspace_changed(tmp_path):

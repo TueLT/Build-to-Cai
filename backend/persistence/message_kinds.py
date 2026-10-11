@@ -40,7 +40,7 @@ def agent_ref(agent_id: str) -> str:
 
 
 def joined_message_id(run_id: str) -> str:
-    """Spec 062 §5: tin mở request đã chuyển vào việc #n (`join_task`) — dòng "→ Đã gửi vào #n …" thay câu trả lời."""
+    """Spec 062 §5: tin mở request đã chuyển vào việc #n (`task_join`) — dòng "→ Đã gửi vào #n …" thay câu trả lời."""
     return f"msg:{run_id}:joined"
 
 

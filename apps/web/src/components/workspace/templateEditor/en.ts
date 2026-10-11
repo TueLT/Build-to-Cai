@@ -188,7 +188,7 @@ export const EN: Record<string, string> = {
   "Quy ước chung của Template": "Template shared rules",
   "Quy ước chung không được để trống khi Template đã có.": "Shared rules cannot be empty once the Template has them.",
   "Quyết định cách agent đọc tài liệu trong corpus này.": "Decides how agents read the documents in this knowledge source.",
-  "Quyền gọi công cụ đi theo quyền chạy agent của người yêu cầu. Chọn plan (cùng một kỹ năng hướng dẫn lập kế hoạch) để agent lập kế hoạch và tạo thẻ bước.": "Permission to call tools follows the requester’s right to run the agent. Select plan (together with a skill that explains how to plan) to let the agent make a plan and create step cards.",
+  "Quyền gọi công cụ đi theo quyền chạy agent của người yêu cầu. Chọn plan_update (cùng một kỹ năng hướng dẫn lập kế hoạch) để agent lập kế hoạch và tạo thẻ bước.": "Permission to call tools follows the requester’s right to run the agent. Select plan_update (together with a skill that explains how to plan) to let the agent make a plan and create step cards.",
   "Số lượt gọi model tối đa": "Maximum model calls",
   "Số token tối đa": "Maximum tokens",
   "Số vòng tối đa": "Maximum rounds",
@@ -485,4 +485,9 @@ export const EN: Record<string, string> = {
   "Chạy 24h": "Runs 24h",
   "Lỗi 24h": "Errors 24h",
   "Chờ duyệt": "Pending",
+  "Tệp kèm của kỹ năng": "Skill files",
+  "Xem": "View",
+  "Không đọc được file.": "Could not read the file.",
+  "File nhị phân, không xem được dạng chữ.": "Binary file; it cannot be shown as text.",
+  "scripts/ và assets/ có sẵn (chỉ đọc) trong sandbox ở /work/skills/<mã kỹ năng>/. Sửa trong thư mục Template rồi seed lại.": "scripts/ and assets/ are available read-only in the sandbox at /work/skills/<skill id>/. Edit them in the Template folder and re-seed.",
 };

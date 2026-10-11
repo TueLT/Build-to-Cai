@@ -78,14 +78,14 @@ class Script:
                     {"delegation_key": "xe-xac-nhan", "target_agent_id": A02, "input_refs": [artifact["file_id"]],
                      "plan_step_id": None, "objective": f"{CONFIRM}: dùng file {artifact['name']}, không export lại"}]}))
             refs = sorted({item["source"] for child in children.values() for result in child["tool_results"]
-                           if result["tool_id"] == "code_sandbox" for item in result["evidence"]})
+                           if result["tool_id"] == "sandbox_run" for item in result["evidence"]})
             return native_response(self.call("final_answer", {"summary": "Đã xác nhận (test)", "report": report(
                 "Tỷ lệ sẵn sàng theo A02, đã xác nhận trên cùng file (test)", refs)}))
         if agent == A02:
             own = {result["tool_id"] for result in context.get("tool_results", [])}
-            if "export_tinh_trang_xe" not in own:
+            if "fleet_export_vehicles" not in own:
                 args = NARROW_ARGS if CONFIRM in context["objective"] else FIRST_ARGS
-                return native_response(self.call("export_tinh_trang_xe", args))
+                return native_response(self.call("fleet_export_vehicles", args))
             return native_response(
                 self.call("final_answer", {"summary": "Đã tính (test).", "report": report(
                     "Tỷ lệ sẵn sàng = sẵn sàng / tổng (test)", ["sandbox:turn-1"])}),
@@ -102,11 +102,11 @@ def fleet(tmp_path_factory, fleet_test_db):
 
 
 def seed_fleet(engine) -> None:
-    """Template green_sm_fleet thật, A01 không bind tool `plan` + skill lập kế hoạch (test về dùng lại file export, không
+    """Template green_sm_fleet thật, A01 không bind tool `plan_update` + skill lập kế hoạch (test về dùng lại file export, không
     về kế hoạch — Spec 062 sửa đổi 10/10/2026)."""
     template = load_template_dir(FLEET_TEMPLATE)
-    agents = tuple(agent.model_copy(update={"tools": tuple(t for t in agent.tools if t != "plan"),
-                                            "skills": tuple(s for s in agent.skills if s != "lap-ke-hoach")})
+    agents = tuple(agent.model_copy(update={"tools": tuple(t for t in agent.tools if t != "plan_update"),
+                                            "skills": tuple(s for s in agent.skills if s != "planning-work")})
                    if agent.member_id == A01 else agent for agent in template.agents)
     template = template.model_copy(update={"agents": agents})
     with engine.connect() as conn:
@@ -166,7 +166,7 @@ def test_confirmation_round_reuses_exported_file_passed_by_parent(api, engine, d
     assert by_run[children["xe-xac-nhan"]].reason_code == "ok_reused"
     assert by_run[children["xe-xac-nhan"]].call_id == by_run[children["xe"]].call_id
     calls = [json.loads(line) for line in call_log.read_text(encoding="utf-8").splitlines()[before:]]
-    assert [(item["tool"], item["status"]) for item in calls] == [("export_tinh_trang_xe", "ok")]
+    assert [(item["tool"], item["status"]) for item in calls] == [("fleet_export_vehicles", "ok")]
 
     # A02 vòng xác nhận thấy file được giao ngay lượt đầu (input_refs + sandbox), trước khi gọi tool nào.
     a02 = [request for agent, request in script.requests if agent == A02]
@@ -177,6 +177,6 @@ def test_confirmation_round_reuses_exported_file_passed_by_parent(api, engine, d
     # Kết quả export ở vòng xác nhận: file gốc kèm ghi chú lọc lại trong sandbox.
     confirm_last = [request for request in a02 if CONFIRM in request_context(request)["objective"]][-1]
     (result,) = [item for item in request_context(confirm_last)["tool_results"]
-                 if item["tool_id"] == "export_tinh_trang_xe"]
+                 if item["tool_id"] == "fleet_export_vehicles"]
     assert any("phủ lời gọi này" in note for note in result["limitations"])
     assert json.loads(result["evidence"][0]["excerpt"])["name"] == exported.name

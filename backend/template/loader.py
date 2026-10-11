@@ -5,7 +5,8 @@ templates/<template_id>/
   template.yaml  roles.yaml  agents/<member_id>.yaml
   corpora.yaml  tools.yaml  rules.yaml  triggers.yaml  effects.yaml   # tuỳ chọn
   rooms.yaml                                                          # tuỳ chọn: phòng (Spec 055 §1)
-  skills/<skill_id>.md                                                # tuỳ chọn: front matter YAML + thân
+  skills/<skill_id>/SKILL.md                                          # tuỳ chọn: front matter YAML + thân (Spec 063 §3)
+  skills/<skill_id>/references/…  scripts/…  assets/…                 # tuỳ chọn: file của skill
   AGENTS.md                                                           # tuỳ chọn: quy ước chung (Spec 048)
   fixtures/  eval/                                                    # tuỳ chọn, file text UTF-8
 ```
@@ -13,6 +14,11 @@ templates/<template_id>/
 Nội dung lưu DB là `model_dump(mode="json")` của Template đã validate (kể cả file fixture/eval,
 để export ghi lại đủ thư mục); digest là SHA-256 canonical JSON (`domain.canonical`). Export ghi
 lại đúng layout nên load(export(x)) cho cùng digest.
+
+Skill (Spec 063 §3, C1) là thư mục: `SKILL.md` + file text (`references/…`, `LICENSE.txt`…) vào nội dung Template;
+`scripts/`/`assets/` chỉ ghi manifest `{path, sha256, size}` vào nội dung — byte giữ kèm Template (`with_skill_blobs`) để
+lúc ghi version (`template.store`) đưa vào kho blob của org. Đọc vẫn nhận skill phẳng cũ `skills/<skill_id>.md` (chưa có
+file kèm); export luôn ghi dạng thư mục, file text/blob ghi lại đúng byte.
 
 Tool connector `mcp` (Spec 012 §3): load gọi discovery (`template.discovery`) để lấy manifest từ
 MCP server và ghi vào `tool_manifests` của nội dung; manifest không nằm trong file nào nên export
@@ -29,10 +35,14 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from domain.canonical import content_digest
 from template.errors import Issue, TemplateError, field_path, pydantic_issues
+import hashlib
+from collections.abc import Callable
+
 from template.model import (
-    FORMAT_VERSION, AgentMember, Corpus, Effect, Role, Room, Rules, Skill, Template, TemplateMeta, ToolBinding, Trigger,
+    FORMAT_VERSION, SKILL_ENTRY_FILE, AgentMember, Corpus, Effect, Role, Room, Rules, Skill, Template, TemplateMeta,
+    ToolBinding, Trigger, is_skill_blob_path,
 )
-from template.secret_scan import scan_data
+from template.secret_scan import scan_data, scan_text
 from template.validate import full_context_max_tokens, validate_template
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -135,7 +145,7 @@ def load_model_refs(models_file: Path | None = None) -> set[str]:
 
 
 def load_model_providers(models_file: Path | None = None) -> dict[str, str]:
-    """model_ref → provider trong catalog model (Spec 024: `code_sandbox` chỉ cho provider openai)."""
+    """model_ref → provider trong catalog model (Spec 024: `sandbox_run` chỉ cho provider openai)."""
     raw = json.loads((models_file or default_models_file()).read_text(encoding="utf-8"))
     return {name: str(entry.get("provider", "")) for name, entry in raw["models"].items() if isinstance(entry, dict)}
 
@@ -186,10 +196,16 @@ def _split_front_matter(text: str) -> tuple[str, str] | None:
     return None
 
 
-def _read_skill(path: Path, label: str) -> tuple[Skill | None, list[Issue]]:
+# File không đưa vào skill khi đọc thư mục (cache của Python, file ẩn).
+_SKILL_SKIP_DIRS = frozenset({"__pycache__"})
+_SKILL_SKIP_SUFFIXES = (".pyc", ".pyo")
+
+
+def _read_skill(path: Path, label: str, extra: dict[str, Any] | None = None) -> tuple[Skill | None, list[Issue]]:
     """Skill: front matter (skill_id, name, description, required_tools) + thân Markdown = instructions.
 
-    Secret trong skill do `validate_template` kiểm (áp cả cho Template đọc từ DB).
+    `extra`: `references`/`files` của thư mục skill (Spec 063 §3). Secret trong skill do `validate_template` kiểm (áp cả
+    cho Template đọc từ DB).
     """
     try:
         split = _split_front_matter(path.read_text(encoding="utf-8"))
@@ -206,10 +222,53 @@ def _read_skill(path: Path, label: str) -> tuple[Skill | None, list[Issue]]:
         return None, [Issue(label, "", "front matter phải là mapping YAML")]
     if "instructions" in data:
         return None, [Issue(label, "instructions", "instructions là phần thân file, không khai trong front matter")]
+    for key in ("references", "files"):
+        if key in data:
+            return None, [Issue(label, key, f"{key} là file trong thư mục skill, không khai trong front matter")]
     try:
-        return Skill.model_validate(data | {"instructions": body.strip()}), []
+        return Skill.model_validate(data | {"instructions": body.strip()} | (extra or {})), []
     except ValidationError as exc:
         return None, pydantic_issues(label, exc)
+
+
+def _read_skill_dir(directory: Path, label: str) -> tuple[Skill | None, dict[str, bytes], list[Issue]]:
+    """Thư mục skill (Spec 063 §3): `SKILL.md` + file kèm. File text (ngoài `scripts/`, `assets/`) đọc nguyên byte UTF-8
+    (không đổi xuống dòng) vào `references`; `scripts/`/`assets/` → manifest + byte (sha256 → byte). Bỏ file/thư mục ẩn,
+    `__pycache__`, `.pyc`. Trần kích thước do `validate_template` kiểm."""
+    entry = directory / SKILL_ENTRY_FILE
+    if not entry.is_file():
+        return None, {}, [Issue(label, "", f"thiếu {SKILL_ENTRY_FILE}")]
+    references: dict[str, str] = {}
+    files: list[dict[str, Any]] = []
+    blobs: dict[str, bytes] = {}
+    issues: list[Issue] = []
+    for path in sorted(directory.rglob("*")):
+        relative = path.relative_to(directory)
+        parts = relative.parts
+        if any(part.startswith(".") or part in _SKILL_SKIP_DIRS for part in parts) or path.is_dir():
+            continue
+        name = relative.as_posix()
+        if name == SKILL_ENTRY_FILE or name.endswith(_SKILL_SKIP_SUFFIXES):
+            continue
+        file_label = f"{label}/{name}"
+        content = path.read_bytes()
+        if is_skill_blob_path(name):
+            digest = hashlib.sha256(content).hexdigest()
+            files.append({"path": name, "sha256": digest, "size": len(content)})
+            blobs[digest] = content
+            try:
+                reason = scan_text(content.decode("utf-8"))
+            except UnicodeDecodeError:
+                reason = None  # nhị phân (ảnh, mẫu docx…): không quét chuỗi
+            if reason:
+                issues.append(Issue(file_label, "", reason))
+            continue
+        try:
+            references[name] = content.decode("utf-8")
+        except UnicodeDecodeError:
+            issues.append(Issue(file_label, "", "file ngoài scripts/, assets/ phải là text UTF-8"))
+    skill, skill_issues = _read_skill(entry, f"{label}/{SKILL_ENTRY_FILE}", {"references": references, "files": files})
+    return skill, blobs, issues + skill_issues
 
 
 def _read_shared_instructions(directory: Path) -> tuple[str, list[Issue]]:
@@ -254,10 +313,13 @@ def _check_layout(directory: Path) -> list[Issue]:
         if not skills_dir.is_dir():
             issues.append(Issue(SKILLS_DIR, "", "skills phải là thư mục"))
         else:
+            # Spec 063 §3: thư mục skills/<skill_id>/ (có SKILL.md); file phẳng skills/<skill_id>.md cũ vẫn đọc được.
             issues += [
-                Issue(f"{SKILLS_DIR}/{entry.name}", "", "chỉ nhận file skills/<skill_id>.md")
+                Issue(f"{SKILLS_DIR}/{entry.name}", "", "chỉ nhận thư mục skills/<skill_id>/ (có SKILL.md) hoặc file "
+                                                        "skills/<skill_id>.md")
                 for entry in sorted(skills_dir.iterdir())
                 if not entry.name.startswith(".") and not (entry.is_file() and entry.suffix == ".md")
+                and not entry.is_dir()
             ]
     return issues
 
@@ -319,14 +381,23 @@ def load_template_dir(
                 issues.append(Issue(label, "member_id", f"member_id '{agent.member_id}' phải trùng tên file '{path.stem}'"))
             agents.append(agent)
 
-    skills = []
-    for path in sorted((directory / SKILLS_DIR).glob("*.md")) if (directory / SKILLS_DIR).is_dir() else []:
+    skills, skill_blobs = [], {}
+    skills_root = directory / SKILLS_DIR
+    entries = sorted(entry for entry in skills_root.iterdir() if not entry.name.startswith(".")) \
+        if skills_root.is_dir() else []
+    for path in entries:
         label = f"{SKILLS_DIR}/{path.name}"
-        skill, skill_issues = _read_skill(path, label)
+        if path.is_dir():
+            skill, blobs, skill_issues = _read_skill_dir(path, label)
+            skill_blobs.update(blobs)
+            stem, label = path.name, f"{label}/{SKILL_ENTRY_FILE}"
+        else:
+            skill, skill_issues = _read_skill(path, label)
+            stem = path.stem
         issues += skill_issues
         if skill is not None:
-            if skill.skill_id != path.stem:
-                issues.append(Issue(label, "skill_id", f"skill_id '{skill.skill_id}' phải trùng tên file '{path.stem}'"))
+            if skill.skill_id != stem:
+                issues.append(Issue(label, "skill_id", f"skill_id '{skill.skill_id}' phải trùng tên thư mục/file '{stem}'"))
             skills.append(skill)
 
     shared_instructions, shared_issues = _read_shared_instructions(directory)
@@ -347,7 +418,8 @@ def load_template_dir(
         discovery_issues += scope_issues(template)
         if discovery_issues:
             raise TemplateError(discovery_issues)
-    return check_template(template, models_file=models_file, full_context_max=full_context_max)
+    template = check_template(template, models_file=models_file, full_context_max=full_context_max)
+    return template.with_skill_blobs(skill_blobs)
 
 
 def check_template(template: Template, *, models_file: Path | None = None, full_context_max: int | None = None) -> Template:
@@ -390,13 +462,13 @@ def retired_planning_issue(data: Any, label: str) -> Issue | None:
     """Spec 062 (sửa đổi 10/10/2026): khối `planning` của agent đã bỏ — Template mới khai nó thì báo cách chuyển."""
     if not isinstance(data, dict) or "planning" not in data:
         return None
-    return Issue(label, "planning", "khối planning đã bỏ (Spec 062): bind tool `plan` (khai trong tools.yaml, thêm vào "
+    return Issue(label, "planning", "khối planning đã bỏ (Spec 062): bind tool `plan_update` (khai trong tools.yaml, thêm vào "
                                     "tools của agent) và skill hướng dẫn lập kế hoạch có required_tools: [plan]")
 
 
 def _without_legacy_planning(content: dict[str, Any]) -> dict[str, Any]:
     """Template version lưu trước sửa đổi 10/10/2026 của Spec 062 có thể còn `planning` trong agent: bỏ khi đọc (không
-    sửa bản lưu, digest giữ nguyên). Agent đó không lập kế hoạch tới khi Template có version mới bind tool `plan`."""
+    sửa bản lưu, digest giữ nguyên). Agent đó không lập kế hoạch tới khi Template có version mới bind tool `plan_update`."""
     agents = content.get("agents") if isinstance(content, dict) else None
     if not isinstance(agents, list) or not any(isinstance(agent, dict) and "planning" in agent for agent in agents):
         return content
@@ -427,8 +499,13 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
-def export_template_dir(template: Template, directory: Path) -> list[Path]:
-    """Ghi Template ra thư mục rỗng hoặc chưa tồn tại (không trộn với file cũ)."""
+def export_template_dir(template: Template, directory: Path,
+                        blob: Callable[[str], bytes] | None = None) -> list[Path]:
+    """Ghi Template ra thư mục rỗng hoặc chưa tồn tại (không trộn với file cũ).
+
+    Spec 063 §3: skill ghi dạng thư mục; file text của skill và byte `scripts/`/`assets/` ghi lại đúng byte. Byte lấy từ
+    Template (loader đã đọc) hoặc `blob(sha256)` (kho blob của org, Template đọc từ DB); thiếu → `LookupError`.
+    """
     directory = Path(directory)
     if directory.exists() and any(directory.iterdir()):
         raise FileExistsError(f"Thư mục export phải rỗng: {directory}")
@@ -437,6 +514,12 @@ def export_template_dir(template: Template, directory: Path) -> list[Path]:
     def emit(relative: str, text: str) -> None:
         _write(directory / relative, text)
         written.append(directory / relative)
+
+    def emit_bytes(relative: str, content: bytes) -> None:
+        target = directory / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+        written.append(target)
 
     meta = {field: getattr(template, field) for field in TemplateMeta.model_fields}
     emit(TEMPLATE_FILE, _dump(TemplateMeta(**meta).model_dump(mode="json", exclude_defaults=True)))
@@ -448,8 +531,18 @@ def export_template_dir(template: Template, directory: Path) -> list[Path]:
     for agent in template.agents:
         emit(f"{AGENTS_DIR}/{agent.member_id}.yaml", _dump(agent.model_dump(mode="json", exclude_defaults=True)))
     for skill in template.skills:
-        header = skill.model_dump(mode="json", exclude={"instructions"})
-        emit(f"{SKILLS_DIR}/{skill.skill_id}.md", f"{FRONT_MATTER}\n{_dump(header)}{FRONT_MATTER}\n\n{skill.instructions}\n")
+        header = skill.model_dump(mode="json", exclude={"instructions", "references", "files"})
+        folder = f"{SKILLS_DIR}/{skill.skill_id}"
+        emit(f"{folder}/{SKILL_ENTRY_FILE}", f"{FRONT_MATTER}\n{_dump(header)}{FRONT_MATTER}\n\n{skill.instructions}\n")
+        for relative, text in sorted(skill.references.items()):
+            emit_bytes(f"{folder}/{relative}", text.encode("utf-8"))
+        for item in skill.files:
+            content = template.skill_blob(item.sha256)
+            if content is None:
+                if blob is None:
+                    raise LookupError(f"thiếu byte của {folder}/{item.path} (cần kho blob của org)")
+                content = blob(item.sha256)
+            emit_bytes(f"{folder}/{item.path}", content)
     if template.shared_instructions:
         emit(SHARED_INSTRUCTIONS_FILE, f"{template.shared_instructions}\n")
     for relative, text in sorted(template.files.items()):

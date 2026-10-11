@@ -4,7 +4,7 @@
 # trong tools.yaml; thư mục ghi theo `connector_scopes.google-workspace.write` của agent đề xuất, tách khỏi thư mục
 # đọc). Đối số tool = input_schema của tool; thẻ duyệt hiện diff trước → sau do server xem trước; ô công thức không bị ghi đè/xóa trừ khi đối số khai allow_formula_overwrite: true.
 effects:
-  - effect_type: canh_bao_doi_xe
+  - effect_type: fleet_send_alert
     recipient_role: quan-ly-doi-xe
     requires_approval: true
     description: A05 gửi cảnh báo KPI đầu ca (quy tắc cảnh báo đánh giá trong sandbox trên kpi_snapshot) tới quản lý phụ trách đội xe
@@ -20,7 +20,7 @@ effects:
         rule_ids: {type: string, maxLength: 200}
         pham_vi: {type: string, maxLength: 400}
 
-  - effect_type: giao_viec_xuong
+  - effect_type: task_assign
     recipient_role: truong-xuong
     requires_approval: true
     # Việc tạo cho người khác: quản lý luôn tự duyệt, không để bộ duyệt tự động quyết ở chế độ Tự động (issue #119).
@@ -42,32 +42,32 @@ effects:
   # Ghi Sheet (Spec 039): mỗi tool ghi một effect, dùng chung cho A01–A04. Thư mục được ghi theo
   # `connector_scopes.google-workspace.write` của agent đề xuất effect (A01: 07 › Phương án đã trình + 08. Báo cáo;
   # A02: 02, 03, 08; A03: 04, 08; A04: 05, 08); A05 không khai effect ghi.
-  - effect_type: sheet_ghi_de_o
+  - effect_type: sheets_update_cells
     kind: tool
-    tool: sheets_update_values
+    tool: sheets_update_cells
     requires_approval: true
     description: Ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép) trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
-  - effect_type: sheet_them_dong_cuoi
+  - effect_type: sheets_append_rows
     kind: tool
-    tool: sheets_append_values
+    tool: sheets_append_rows
     requires_approval: true
     description: Thêm dòng vào cuối bảng trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
-  - effect_type: sheet_chen_dong
+  - effect_type: sheets_insert_rows
     kind: tool
     tool: sheets_insert_rows
     requires_approval: true
     description: Chèn dòng (kế thừa định dạng dòng trên) trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
-  - effect_type: sheet_xoa_dong
+  - effect_type: sheets_delete_rows
     kind: tool
     tool: sheets_delete_rows
     requires_approval: true
     description: Xóa dòng (trả dữ liệu hoàn tác) trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
-  - effect_type: sheet_dinh_dang
+  - effect_type: sheets_format_cells
     kind: tool
-    tool: sheets_format_range
+    tool: sheets_format_cells
     requires_approval: true
     description: Đổi màu nền / đậm / định dạng số trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
-  - effect_type: sheet_ghi_chu
+  - effect_type: sheets_set_note
     kind: tool
     tool: sheets_set_note
     requires_approval: true
@@ -76,23 +76,23 @@ effects:
   # Lịch họp (Spec 057 §5): ghi lên Google Calendar của chính người yêu cầu (tài khoản cá nhân). Người yêu cầu luôn tự duyệt
   # (Q5, không để bộ duyệt tự động quyết); chỉ mời người trong org có email Google đã liên kết (`attendee_field`, platform
   # kiểm khi đề xuất và trước khi gọi → attendee_not_in_org); dời/hủy chỉ sự kiện do người yêu cầu tổ chức (not_organizer).
-  - effect_type: lich_hop_tao
+  - effect_type: calendar_create_event
     kind: tool
-    tool: personal_calendar_create_event
+    tool: calendar_create_event
     requires_approval: true
     always_ask_human: true
     attendee_field: attendees
     description: Tạo sự kiện họp trên lịch của người yêu cầu và mời đồng nghiệp trong org (link Google Meet, Google gửi lời mời)
-  - effect_type: lich_hop_doi
+  - effect_type: calendar_update_event
     kind: tool
-    tool: personal_calendar_update_event
+    tool: calendar_update_event
     requires_approval: true
     always_ask_human: true
     attendee_field: attendees
     description: Dời/sửa sự kiện họp do người yêu cầu tổ chức (Google gửi cập nhật cho người được mời)
-  - effect_type: lich_hop_huy
+  - effect_type: calendar_delete_event
     kind: tool
-    tool: personal_calendar_delete_event
+    tool: calendar_delete_event
     requires_approval: true
     always_ask_human: true
     description: Hủy sự kiện họp do người yêu cầu tổ chức (Google gửi thông báo hủy cho người được mời)

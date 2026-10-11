@@ -68,6 +68,24 @@ function WhatWillRun({ view }: { view: ApprovalView }) {
     );
   }
 
+  // Spec 063 §3 (C4): routine của chính requester do agent đề xuất (effect của platform, đích `tool:routine_*`) — tiêu đề,
+  // mô tả và các trường của lịch, không phải "chuyển cho" một người.
+  if (view.recipient_ref?.startsWith('tool:routine_')) {
+    const fields = Object.entries((payload.fields ?? {}) as Record<string, unknown>);
+    return (
+      <div className={box} data-testid="approval-runs">
+        <div className={head}><span>{t('approvalDialog.routine')}</span></div>
+        {payload.title && <div className="py-1.5 text-[13px] font-medium" data-testid="approval-routine-title">{payload.title}</div>}
+        {payload.summary && <p className={row}>{payload.summary}</p>}
+        {fields.map(([name, value]) => (
+          <div key={name} className={row}>
+            <span className="mono flex-none text-xs text-[var(--muted-foreground)]">{name}</span>
+            <span className="min-w-0 break-words text-xs">{typeof value === 'string' ? value : JSON.stringify(value)}</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
   const tool: ToolEffect | null = view.tool_effect ?? null;
   // Spec 057 §5: effect tạo/dời/hủy sự kiện Calendar cá nhân → thẻ cuộc họp thay cho bảng đối số.
   const meeting = calendarAction(tool);

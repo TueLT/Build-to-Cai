@@ -57,7 +57,7 @@ def editor(sample):
 def test_save_is_applied_durable_audited_and_idempotent(editor, engine):
     client, services, headers, url, get, body, save, revisions = editor
     before_version, before_revisions = current_version(engine), revisions()
-    payload = body(instructions="Chỉ dùng read_metrics; ghi rõ nguồn.")
+    payload = body(instructions="Chỉ dùng metrics_query; ghi rõ nguồn.")
     key = uuid.uuid4().hex
     first = save(payload, key)
     assert first.status_code == 201, first.text
@@ -65,7 +65,7 @@ def test_save_is_applied_durable_audited_and_idempotent(editor, engine):
     assert save(payload, key).json() == first.json()                                  # replay cùng key
     assert save(payload).status_code == 409                                           # version cũ
     assert save(payload | {"instructions": "Khác"}, key).status_code == 409           # cùng key, khác nội dung
-    assert get()["instructions"] == "Chỉ dùng read_metrics; ghi rõ nguồn."
+    assert get()["instructions"] == "Chỉ dùng metrics_query; ghi rõ nguồn."
     assert current_version(engine) == before_version + 1 and revisions() == before_revisions + 1
     other = AgentConfigurationServices(services, CONFIG)
     assert other.get(ADMIN, ANALYST)["version"] == first.json()["revision"]
@@ -142,7 +142,7 @@ def test_audit_failure_rolls_back_config(editor, engine, monkeypatch):
 
 def test_disabled_tool_never_executes(editor, engine, database_url, monkeypatch):
     client, services, headers, url, get, body, save, revisions = editor
-    # Skill stock-review cần read_metrics nên bỏ skill cùng lúc với tool.
+    # Skill stock-review cần metrics_query nên bỏ skill cùng lúc với tool.
     assert save(body(tool_ids=[], skill_ids=[])).status_code == 201
 
     class Model:
@@ -150,7 +150,7 @@ def test_disabled_tool_never_executes(editor, engine, database_url, monkeypatch)
             pass
 
         def decide(self, context):
-            return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+            return ToolRequestOutcome(tool="metrics_query", metric_query=MetricQuery(
                 metric_id="don-xuat-tre", window_start="2026-09-08", window_end="2026-09-10", dimensions={}))
 
     monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")

@@ -61,7 +61,7 @@ npm run dev:web      # Vite, http://127.0.0.1:5173
 npm run dev:telegram # Telegram bot (Spec 027): cần CAI_TELEGRAM_BOT_TOKEN + CAI_TELEGRAM_DEFAULT_AGENT_ID; chỉ local/test/demo
 ```
 
-Bot cho Green SM (Template `green_sm_fleet`, `org-green-sm`) là tiến trình riêng với token BotFather riêng — một bot một org (ADR 012 D9): seed Template trước (`npm run dev:all` hoặc lệnh seed tay ở trên), rồi đặt `CAI_TELEGRAM_BOT_TOKEN` (`.env.example` đã đặt `CAI_TELEGRAM_SERVICE_PRINCIPAL=user-telegram-gateway-fleet` + `CAI_TELEGRAM_DEFAULT_AGENT_ID=gsm-quan-ly-doi-xe`) và chạy `npm run dev:telegram`. Agent Green SM lấy dữ liệu động qua connector `fleet-db` (`mcp:fleet-db`, Spec 028/033) từ DB mock đội xe — dựng một lần bằng `npm run fleet:db:setup && npm run fleet:db:verify` (xem [tools/fleet_db/README.md](../tools/fleet_db/README.md)), đặt `CAI_FLEET_DB_MCP_SHARED_TOKEN` (`npm run dev:all` tự dâng server này khi có token); Template bind `code_sandbox` nên cần sandbox bật (mặc định ở `CAI_ENV=local`).
+Bot cho Green SM (Template `green_sm_fleet`, `org-green-sm`) là tiến trình riêng với token BotFather riêng — một bot một org (ADR 012 D9): seed Template trước (`npm run dev:all` hoặc lệnh seed tay ở trên), rồi đặt `CAI_TELEGRAM_BOT_TOKEN` (`.env.example` đã đặt `CAI_TELEGRAM_SERVICE_PRINCIPAL=user-telegram-gateway-fleet` + `CAI_TELEGRAM_DEFAULT_AGENT_ID=gsm-quan-ly-doi-xe`) và chạy `npm run dev:telegram`. Agent Green SM lấy dữ liệu động qua connector `fleet-db` (`mcp:fleet-db`, Spec 028/033) từ DB mock đội xe — dựng một lần bằng `npm run fleet:db:setup && npm run fleet:db:verify` (xem [tools/fleet_db/README.md](../tools/fleet_db/README.md)), đặt `CAI_FLEET_DB_MCP_SHARED_TOKEN` (`npm run dev:all` tự dâng server này khi có token); Template bind `sandbox_run` nên cần sandbox bật (mặc định ở `CAI_ENV=local`).
 
 Gọi thử bằng nhận diện tạm (`X-Dev-User`, xem mục dưới), ví dụ trưởng vận hành của Template fixture `_sample` (đã seed bằng `template:seed-fixtures`) chat với orchestrator:
 
@@ -183,7 +183,7 @@ Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000
 | `CAI_MCP_DIRECTORY_FILE` | `.local/e2e/mcp-directory.yaml` do script ghi: `servicedesk` (cổng MCP E2E) và `google-workspace` (cổng Google E2E, server fake `CAI_GOOGLE_MCP_AUTH=fake` với OAuth giả, `auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN` + `org_oauth: true`; token ngẫu nhiên mỗi lần chạy) |
 | Thông số vận hành khác | giá trị khởi điểm trong `.env.example`; `OPENAI_API_KEY` bị xóa khỏi môi trường API/worker |
 
-**Model scripted** (`backend/harness/runtime/scripted_model.py`) thay `OpenAIModelPort` ở seam ModelPort của runner, chỉ khi `CAI_MODEL_PROVIDER=scripted` **và** `CAI_ENV=test` (môi trường khác, thiếu hoặc sai kịch bản → worker từ chối khởi động). Kịch bản là JSON theo agent/phase (`tests/e2e/model-scripts/*.json`, nối theo tên file: `agent-lifecycle.json`, `google-sample-b.json`, `mcp-sample-b.json`, `sample-b.json`, `sample.json`): rule đầu tiên khớp `agent`, `phase`, `objective_contains` (objective chứa chuỗi), `when`/`unless` (field context khác rỗng/rỗng) trả outcome (kể cả `tool_call` gọi tool MCP); ứng viên effect, người nhận human task (`task_candidate`), source_id của `read_metrics` (`$metric_source_ids`) và của evidence tool MCP (`$tool_source_ids`) lấy từ context do harness dựng, không ghi cứng. Không rule nào khớp → run `failed` với `script_no_match`. Model scripted không có embedding: corpus `indexed` báo lỗi, nên kịch bản không truy xuất sổ tay của `_sample_b`.
+**Model scripted** (`backend/harness/runtime/scripted_model.py`) thay `OpenAIModelPort` ở seam ModelPort của runner, chỉ khi `CAI_MODEL_PROVIDER=scripted` **và** `CAI_ENV=test` (môi trường khác, thiếu hoặc sai kịch bản → worker từ chối khởi động). Kịch bản là JSON theo agent/phase (`tests/e2e/model-scripts/*.json`, nối theo tên file: `agent-lifecycle.json`, `google-sample-b.json`, `mcp-sample-b.json`, `sample-b.json`, `sample.json`): rule đầu tiên khớp `agent`, `phase`, `objective_contains` (objective chứa chuỗi), `when`/`unless` (field context khác rỗng/rỗng) trả outcome (kể cả `tool_call` gọi tool MCP); ứng viên effect, người nhận human task (`task_candidate`), source_id của `metrics_query` (`$metric_source_ids`) và của evidence tool MCP (`$tool_source_ids`) lấy từ context do harness dựng, không ghi cứng. Không rule nào khớp → run `failed` với `script_no_match`. Model scripted không có embedding: corpus `indexed` báo lỗi, nên kịch bản không truy xuất sổ tay của `_sample_b`.
 
 Spec: `login.spec.ts` (đăng nhập người mẫu, chuyển persona, người không role), `chat-approval-task.spec.ts` (flow 1), `agent-human-task.spec.ts` (flow 2), `configuration-skill.spec.ts` (flow 3; bỏ skill `stock-review` của `stock-analyst` qua API trước để bước UI là thêm skill), `agent-lifecycle.spec.ts` (Spec 014: ops-manager tạo agent → chat → tắt → chat bị từ chối `agent_disabled`), `mcp-tool.spec.ts` (Spec 012: triage-lead giao kb-researcher gọi tool MCP `ticket_lookup` qua gate, report cite kết quả, mở kết quả tool qua source viewer, tab Template liệt kê tool + risk tier), `connections.spec.ts` (Spec 016 + 018: org-admin kết nối Google qua OAuth giả của server fake → quay về trang Kết nối "đã kết nối với <email>" → bật tool → người giám sát gắn `drive_search` cho kb-researcher → chat → kết luận cite kết quả tool → ngắt kết nối, thu hồi tài khoản). Log API/worker ghi vào `.local/e2e/backend.log` (ngoài git). Nếu mạng không tải được Chromium nhưng máy đã có Microsoft Edge, trên PowerShell:
 
@@ -210,6 +210,32 @@ npm run db:down        # tắt; dữ liệu giữ trong volume cai-pgdata
 - Dữ liệu demo GSM cũ trong DB local không được backfill: DB local có dữ liệu trước Spec 009 thì reset (`npm run db:down`, xóa volume `cai-pgdata`, `npm run db:up`, migrate, seed lại). Run tạo trước khi pin Template version không chạy tiếp được (`missing_run_configuration`); tạo request mới.
 - Template version seed trước Spec 015 (`format_version: 1`, khối `delegation`) không đọc được nữa: reset DB như trên rồi seed lại. Run đang mở pin phiên bản graph cũ được worker kết thúc với `graph_version_retired`; tạo request mới ([platform core §16](implementation/platform-core.md#16-graph-agent-hợp-nhất-spec-015)).
 - `CAI_TEST_DATABASE_URL` đổi database test (chạy song song: thêm hậu tố `_gw0`, `_gw1`… theo worker xdist).
+
+## Kho file (Spec 064)
+
+Byte của file (tải lên, export của tool, file code sinh ra, file agent lưu) nằm ngoài PostgreSQL, trong `CAI_DATA_DIR`;
+PostgreSQL giữ metadata. Chi tiết: [Spec 064](specs/064-storage-refactor.md).
+
+- `CAI_DATA_DIR` không đặt → `backend/var/data` (thư mục làm việc của `dev:api`/`dev:worker`, gitignore). Bên trong:
+  `blobs/<org>/<sha[:2]>/<sha>` và `sandbox/<root_run_id>` (run files area của sandbox docker, trừ khi đặt
+  `CAI_SANDBOX_WORKSPACE_DIR`). API và worker phải dùng cùng thư mục. Compose (`docker-compose.container-local.yml`,
+  `infra/environments/production/compose.yaml`) mount named volume `cai-data` vào `/data` cho api + worker.
+- Sau khi kéo thay đổi này: `npm run db:migrate` (0059), rồi tùy chọn `npm run storage:migrate-blobs` để chuyển byte cũ
+  ra kho (`-- --dry-run` để đếm trước, `-- --vacuum` để trả dung lượng cho PostgreSQL — dừng `dev:all` trước). Chưa chạy
+  script thì dòng cũ vẫn đọc từ PostgreSQL. Thư mục cũ `backend/var/sandbox-workspace` không còn dùng (trừ khi `.env` đặt
+  `CAI_SANDBOX_WORKSPACE_DIR` tới đó): xóa tay được khi không còn container `cai-sbx-*` nào mount vào nó
+  (`docker ps -a --filter label=cai.sandbox=1`).
+- Backup = dump PostgreSQL **và** `CAI_DATA_DIR` (volume `cai-data`): thiếu kho thì file tải về trả 410
+  `file_content_missing`; thiếu dump thì blob thành mồ côi và bị GC xóa.
+- `npm run dev:clear-chats -- … --yes` xóa cả blob chỉ thuộc hội thoại đã xóa và thư mục/container sandbox của cây run đã
+  xóa. Worker (leader) còn dọn định kỳ blob mồ côi cũ hơn 1 giờ và sandbox của cây run không còn trong DB.
+- Test dùng thư mục tạm riêng mỗi process (`backend/tests/conftest.py` ghi đè `CAI_DATA_DIR`), không đụng `var/data`.
+- Spec 063 §3: `npm run db:migrate` tới 0062 (`template_blobs`, `routines.weekdays/deleted_at`, memory `owner_id` — path cũ
+  chuyển vào `/memories/shared/`). Seed lại Template (khởi động lại `dev:all` khi file Template đổi) để skill thành thư
+  mục và byte `scripts/`/`assets/` vào kho blob của org; backup kho blob giờ gồm cả file skill. File skill trong sandbox
+  docker nằm ở `<CAI_SANDBOX_WORKSPACE_DIR>/.skills/<root_run_id>/` (dọn cùng container). Test chạy script của skill văn
+  phòng trong image sandbox thật: `uv run --directory backend pytest tests/integration/test_office_skills_sandbox.py`
+  (tự bỏ qua khi không có Docker/image `cai-sandbox-python:latest`).
 
 ## Quyết định vận hành
 

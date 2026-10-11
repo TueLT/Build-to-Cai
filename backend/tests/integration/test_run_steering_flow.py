@@ -1,7 +1,7 @@
 """Điều hướng, Dừng, hàng đợi theo requester, giao thẳng (Spec 055 §4, slice 2) trên PostgreSQL + HTTP + runner thật.
 
 Template `_sample`: run gốc (`sample-orchestrator`) giao việc cho `stock-analyst`; người bấm Điều hướng/Dừng trong lượt
-model đầu của run con (lúc đó model đã chọn gọi `read_metrics`). Model scripted, dữ liệu tổng hợp của Template; không gọi
+model đầu của run con (lúc đó model đã chọn gọi `metrics_query`). Model scripted, dữ liệu tổng hợp của Template; không gọi
 model/network thật.
 """
 
@@ -33,14 +33,14 @@ def metric_ids(results):
 
 
 class SteerFlowModel:
-    """ORCH giao cho ANALYST; ANALYST gọi `read_metrics` rồi kết thúc. `on_analyst_first_call` chạy trong lượt model đầu
+    """ORCH giao cho ANALYST; ANALYST gọi `metrics_query` rồi kết thúc. `on_analyst_first_call` chạy trong lượt model đầu
     của ANALYST (người bấm khi model đang chạy). `analyst_asks`: ANALYST hỏi requester trước (run con chờ người)."""
 
     contexts: list = []
     on_analyst_first_call = None
     analyst_asks = False
     orchestrator_asks = False
-    # Spec 062 §5: lượt đầu có running_tasks → gọi join_task với số này.
+    # Spec 062 §5: lượt đầu có running_tasks → gọi task_join với số này.
     join_number: int | None = None
 
     def __init__(self, client, registry, **settings):
@@ -71,7 +71,7 @@ class SteerFlowModel:
             if cls.analyst_asks and not c.history:
                 return HumanRequestOutcome(wait_reason="input", question="Kho nào? (tổng hợp)")
             if not c.metrics_results:
-                return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+                return ToolRequestOutcome(tool="metrics_query", metric_query=MetricQuery(
                     metric_id="don-xuat-tre", window_start="2026-09-08", window_end="2026-09-10",
                     dimensions={"kho": ["kho-a"]}))
             sources = metric_ids(c.metrics_results)
@@ -277,7 +277,7 @@ def close_conversation(engine, conversation_id):
 
 def test_join_task_turns_a_new_message_into_the_answer_of_a_running_task(sample, engine, database_url, monkeypatch):
     """Spec 062 §5 (AC 9): việc #1 của QL đang hỏi QL; QL gửi tin mới cho cùng agent → lượt đầu thấy running_tasks, gọi
-    join_task(1) → tin thành câu trả lời đúng wait/revision của #1 (qua service reply, có audit), request mới kết thúc
+    task_join(1) → tin thành câu trả lời đúng wait/revision của #1 (qua service reply, có audit), request mới kết thúc
     không câu trả lời riêng, có dòng "→ Đã gửi vào #1 …"."""
     client, services, headers = sample
     prepare(engine, monkeypatch)

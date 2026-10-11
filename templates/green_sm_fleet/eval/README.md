@@ -18,8 +18,8 @@ mock data là giả định của team AI, dùng để so sánh khi quan sát; k
 | --- | --- |
 | DB mock đội xe `fleet_mock` (dữ liệu động của bộ sinh v3 của team AI + đồng hồ mô phỏng của platform, Spec 035) | `tools/fleet_db/` — xem [README](../../../tools/fleet_db/README.md) |
 | MCP server `fleet-db` (describe/export theo miền, chỉ đọc, mỗi miền một role PostgreSQL) | `tools/mcp_fleet_db/server.py` |
-| Sandbox chạy code (backend `docker`, Spec 031 §2; trước đây OpenAI Code Interpreter) | built-in `code_sandbox` (platform core §24, §53) |
-| File của hội thoại (người tải lên / agent lưu, dùng lại qua các yêu cầu) và file của yêu cầu (Spec 031 §1) | built-in `conversation_files` (platform core §53) |
+| Sandbox chạy code (backend `docker`, Spec 031 §2; trước đây OpenAI Code Interpreter) | built-in `sandbox_run` (platform core §24, §53) |
+| File của hội thoại (người tải lên / agent lưu, dùng lại qua các yêu cầu) và file của yêu cầu (Spec 031 §1) | built-in `files_list` / `files_read` / `files_save` (platform core §53, Spec 063) |
 | Công cụ quan sát | `tools/fleet_db/observe.py` (`npm run fleet:db:observe`) → `.local/observations/` (gitignored) |
 | Template | `templates/green_sm_fleet/` (agent, role, tool, corpus, skill, effect, trigger) |
 | Người mẫu (tổng hợp) | `configs/environments/local/people-green-sm.yaml` (org `org-green-sm`): `user-fleet-director` (giam-doc-van-hanh), `user-fleet-manager` (quan-ly-doi-xe), `user-fleet-admin` (mọi role: giam-doc-van-hanh, quan-ly-doi-xe, truong-xuong, org-admin — tài khoản demo kiểm thử mọi màn hình); chép vào `apps/web/src/api/identities.ts` cho màn đăng nhập |
@@ -32,31 +32,31 @@ Không có code riêng của kịch bản trong core: connector `mcp` + `result:
 
 | Agent | Tool | Corpus | Skill |
 | --- | --- | --- | --- |
-| A01 QUAN_LY_DOI_XE | `code_sandbox` (không có export), `conversation_files`, `retrieve_evidence`; tool Drive (xem mục Google Drive) | `gsm-quy-dinh-chung`, `gsm-ke-hoach`* | `phan-tich-nguyen-nhan`, `lap-lich-bao-duong`, `sandbox-data-analysis`†, `conversation-files`† |
-| A02 TINH_TRANG_XE | `describe_/export_tinh_trang_xe`, tool chỉ số `chi_so_san_sang_xe`, `xe_chua_san_sang`, `code_sandbox`, `conversation_files`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-doi-xe`*, `gsm-ky-thuat`* | `chi-so-tinh-trang-xe`, `sandbox-data-analysis`†, `conversation-files`† |
-| A03 HA_TANG_SAC | `describe_/export_ha_tang_sac`, tool chỉ số `chi_so_tram_sac`, `code_sandbox`, `conversation_files`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-tram-sac`* | `chi-so-ha-tang-sac`, `sandbox-data-analysis`†, `conversation-files`† |
-| A04 NHU_CAU_KHU_VUC | `describe_/export_nhu_cau_khu_vuc`, tool chỉ số `chi_so_dap_ung_nhu_cau`, `code_sandbox`, `conversation_files`, `retrieve_evidence`; tool Drive | `gsm-quy-dinh-chung`, `gsm-dieu-phoi`* | `chi-so-nhu-cau`, `sandbox-data-analysis`†, `conversation-files`† |
-| A05 NOTI_BOT | `describe_kpi`, `export_kpi`, `code_sandbox`; tool Drive (chỉ đọc) | `gsm-canh-bao` | `danh-gia-canh-bao` |
+| A01 QUAN_LY_DOI_XE | `sandbox_run` (không có export), `files_list`/`files_read`/`files_save`, `knowledge_search`, `knowledge_read`; tool Drive (xem mục Google Drive) | `gsm-quy-dinh-chung`, `gsm-ke-hoach`* | `analyzing-kpi-root-causes`, `scheduling-maintenance`, `analyzing-data`†, `managing-conversation-files`† |
+| A02 TINH_TRANG_XE | `fleet_describe_vehicles`/`fleet_export_vehicles`, tool chỉ số `fleet_get_readiness`, `fleet_list_unready_vehicles`, `sandbox_run`, `files_list`/`files_read`/`files_save`, `knowledge_search`, `knowledge_read`; tool Drive | `gsm-quy-dinh-chung`, `gsm-doi-xe`*, `gsm-ky-thuat`* | `computing-vehicle-metrics`, `analyzing-data`†, `managing-conversation-files`† |
+| A03 HA_TANG_SAC | `fleet_describe_charging`/`fleet_export_charging`, tool chỉ số `fleet_get_station_metrics`, `sandbox_run`, `files_list`/`files_read`/`files_save`, `knowledge_search`, `knowledge_read`; tool Drive | `gsm-quy-dinh-chung`, `gsm-tram-sac`* | `computing-charging-metrics`, `analyzing-data`†, `managing-conversation-files`† |
+| A04 NHU_CAU_KHU_VUC | `fleet_describe_demand`/`fleet_export_demand`, tool chỉ số `fleet_get_demand_fulfillment`, `sandbox_run`, `files_list`/`files_read`/`files_save`, `knowledge_search`, `knowledge_read`; tool Drive | `gsm-quy-dinh-chung`, `gsm-dieu-phoi`* | `computing-demand-metrics`, `analyzing-data`†, `managing-conversation-files`† |
+| A05 NOTI_BOT | `fleet_describe_kpi`, `fleet_export_kpi`, `sandbox_run`; tool Drive (chỉ đọc) | `gsm-canh-bao` | `evaluating-shift-alerts` |
 
 (\*) corpus dạng mục lục. (†) skill nền tảng chung về cách dùng sandbox/file hội thoại (chỉ A01–A04, Project Lead 08/10/2026) (copy của `templates/_sample_sandbox/skills/`), không phải nghiệp vụ GSM.
 
 Spec 032/034: corpus là các Google Docs quy định của một thư mục phòng ban trên Drive (nguồn `workspace_drive`,
-`file_types: [document]`, nạp thành snapshot); từ điển dữ liệu theo miền trả kèm `describe_<miền>` của fleet-db
+`file_types: [document]`, nạp thành snapshot); từ điển dữ liệu theo miền trả kèm `fleet_describe_<miền>` của fleet-db
 (`tools/fleet_db/dictionary/`). Tool Drive (Spec 039, khai một lần, mọi agent dùng chung): `drive_search`,
-`drive_list_folder`, `drive_read`, `sheets_outline`, `sheets_read_rendered`; thư mục mỗi agent được đọc/ghi khai ở
+`drive_list`, `drive_read`, `sheets_describe`, `sheets_read`; thư mục mỗi agent được đọc/ghi khai ở
 `connector_scopes.google-workspace.read|write` trong `agents/<id>.yaml`. A01–A04 sửa Sheet trong thư mục được ghi qua
-effect `sheet_*` dùng chung (con người duyệt, thẻ duyệt có diff). Thiết lập: mục "Google Drive" bên dưới.
+effect `sheets_*` dùng chung (con người duyệt, thẻ duyệt có diff). Thiết lập: mục "Google Drive" bên dưới.
 
-\* Corpus `indexed` (RAG cơ bản): không nạp vào context; agent tìm đoạn trích bằng `retrieve_evidence` (vector cosine,
+\* Corpus `indexed` (RAG cơ bản): không nạp vào context; agent tìm đoạn trích bằng `knowledge_search` (vector cosine,
 `top_k: 5`, `min_similarity: 0.3`) và cite source_id của corpus. `gsm-quy-dinh-chung` (định nghĩa trạng thái xe, KPI,
 ca; ~8.400 token ước lượng, trần 12.000) là `outline` (Spec 053): agent thấy mục lục section đầu run và đọc section cần
-bằng `retrieve_evidence` với `section_refs`; `gsm-canh-bao` (~600) vẫn `full_context`. Tài liệu coi là tĩnh: corpus
+bằng `knowledge_read` với `section_refs`; `gsm-canh-bao` (~600) vẫn `full_context`. Tài liệu coi là tĩnh: corpus
 indexed được ingest vào pgvector một lần — tự động khi seed (cần `OPENAI_API_KEY` và Google đã kết nối), hoặc chạy tay
 sau khi seed: `npm run google:ingest -- --org org-green-sm --corpus <corpus_id>` cho từng corpus (đọc snapshot đã nạp,
 không gọi lại Drive). Sửa Doc trên Drive thì làm mới corpus (mục 7 bên dưới) để nạp và ingest lại. Hybrid/rerank và
 retrieval eval để sau (ADR 010 §5).
 
-- `export_*` bind với `result: file`: CSV đầy đủ thành file của run, model chỉ thấy tóm tắt (file_id, tên, cột, số
+- `fleet_export_*` bind với `result: file`: CSV đầy đủ thành file của run, model chỉ thấy tóm tắt (file_id, tên, cột, số
   dòng) + `meta` (`sim_now`, `data_as_of`, `rows`, `truncated`, khung thời gian đã lọc, `quality_flag`).
 - Tool chỉ số (Spec 028, bổ sung 07/10/2026, Draft chờ Project Lead duyệt): một lời gọi trả JSON nhỏ vào context cho
   chỉ số hay hỏi (tỷ lệ sẵn sàng + phân rã + so sánh mốc, xe chưa sẵn sàng kèm lệnh/phụ tùng/giao nhận, trạm sạc tại
@@ -82,11 +82,11 @@ spec v3 **không còn đúng** với Template và cần team AI viết lại:
 | --- | --- | --- |
 | Nguyên tắc 5 (số liệu do tool tất định tính, model không tự tính) | 9 tool fleet tính chỉ số | Agent chuyên môn tự tính trong sandbox theo skill; số là **phân tích thăm dò** (nêu công thức, `sim_now`/`data_as_of`, cite `sandbox:`); chưa có tool tất định cho chỉ số chính thức |
 | Nguyên tắc 6 (contract JSON chuẩn giữa agent) | Contract §6 do tool sinh (`status`, `quality_flag`, `rule_version`…) | Agent trả báo cáo của platform (observation có `claim_type`, nguồn); `meta` của export thay cho `data_as_of`/`quality_flag` của contract |
-| §3 (9 tool: `get_*_snapshot`, `validate_plan_*`, `run_scenario`, `evaluate_alert_rules`) | MCP server fleet | `describe_*`/`export_*` theo miền + `code_sandbox`; vòng xác nhận và so sánh phương án là giao việc + sandbox (skill `lap-lich-bao-duong`); A05 đánh giá quy tắc trong sandbox (skill `danh-gia-canh-bao`) |
+| §3 (9 tool: `get_*_snapshot`, `validate_plan_*`, `run_scenario`, `evaluate_alert_rules`) | MCP server fleet | `fleet_describe_*`/`fleet_export_*` theo miền + `sandbox_run`; vòng xác nhận và so sánh phương án là giao việc + sandbox (skill `scheduling-maintenance`); A05 đánh giá quy tắc trong sandbox (skill `evaluating-shift-alerts`) |
 | §6 contract (`VehicleSnapshot`, `ScenarioComparison`…) | Tool trả | Không còn; nội dung tương ứng nằm trong skill (định nghĩa) và báo cáo của agent |
 
 Các phần còn giữ: vai trò 5 agent, quyền gọi (A01 → A02–A04, A05 độc lập), cô lập dữ liệu **giữa các agent chuyên môn**
-(A02, A03, A04 không đọc dữ liệu của nhau — nay bằng role PostgreSQL), effect `canh_bao_doi_xe`/`giao_viec_xuong` cần con
+(A02, A03, A04 không đọc dữ liệu của nhau — nay bằng role PostgreSQL), effect `fleet_send_alert`/`task_assign` cần con
 người duyệt, role D07.
 
 **Đổi so với spec v3 §1.2 (nguyên tắc 2–3), Project Lead quyết định 30/09/2026:** A01 **được** đọc kết quả và file dữ
@@ -95,7 +95,7 @@ cập nhật spec v3 theo quyết định này.
 
 ## 4. Điều cần biết khi quan sát
 
-- **A01 có `code_sandbox` nên sandbox của A01 có file export mà agent con đã tạo** (platform Spec 024 §2: file của
+- **A01 có `sandbox_run` nên sandbox của A01 có file export mà agent con đã tạo** (platform Spec 024 §2: file của
   run con trả về cha theo kết quả giao việc; test `test_green_sm_flow.py` kiểm hành vi này). Đây là chủ ý (Project Lead,
   30/09/2026): A01 dùng file này để kiểm lại số của agent con khi đáng ngờ.
 - Bộ sinh cài tình huống MVP lúc 29/09/2026 06:00 (giờ VN, END 06:00; mốc trước 28/09 06:00): xe sửa chữa/chờ phụ
@@ -106,8 +106,8 @@ cập nhật spec v3 theo quyết định này.
 - Corpus `quy_dinh_*`, `quy_tac_phap_ly` là bản chụp tài liệu Drive cũ (có ví dụ mã xe/trạm của seed cũ); team AI rà lại
   theo dữ liệu mới.
 
-- **A01 lập kế hoạch trước khi giao việc (Spec 042; Spec 062 sửa đổi 10/10/2026: tool `plan` + skill `lap-ke-hoach`).**
-  Yêu cầu cần từ 2 việc trở lên (giao cho A02–A04, trình phương án) thì A01 gọi tool `plan` (các bước, agent của từng
+- **A01 lập kế hoạch trước khi giao việc (Spec 042; Spec 062 sửa đổi 10/10/2026: tool `plan_update` + skill `planning-work`).**
+  Yêu cầu cần từ 2 việc trở lên (giao cho A02–A04, trình phương án) thì A01 gọi tool `plan_update` (các bước, agent của từng
   bước, kết quả mong đợi, giả định, câu hỏi mở) — lời gọi tạo tin kế hoạch và thẻ bước. Chế độ Tự động: áp dụng ngay;
   chế độ Duyệt kế hoạch: quản lý duyệt, sửa rồi duyệt, hoặc từ chối kèm lý do, chưa duyệt thì A01 chờ. Câu hỏi một miền
   (một lần giao việc) không có kế hoạch, không có thẻ. Platform không có cổng: khi nào lập và cách viết bước nằm trong
@@ -200,9 +200,9 @@ phép theo cha):
 | A04 | 01, 05 | 05, 08 | 01, 05 |
 | A05 | 06 | — | 06 |
 
-Sheet làm cho người đọc: agent gọi `sheets_outline` (khối bảng,
-header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú) rồi `sheets_read_rendered`. Sửa Sheet (A01–A04) chỉ qua effect
-`sheet_*` (thư mục ghi theo `write` của agent đề xuất) — người duyệt thấy diff trước → sau theo ô; ô công thức không bị ghi đè/xóa trừ khi đối số khai
+Sheet làm cho người đọc: agent gọi `sheets_describe` (khối bảng,
+header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú) rồi `sheets_read`. Sửa Sheet (A01–A04) chỉ qua effect
+`sheets_*` (thư mục ghi theo `write` của agent đề xuất) — người duyệt thấy diff trước → sau theo ô; ô công thức không bị ghi đè/xóa trừ khi đối số khai
 `allow_formula_overwrite: true`; kết quả ghi kèm dữ liệu hoàn tác.
 
 ## 6. Khoảng trống platform đã gặp (không sửa core; đi vòng trong Template)

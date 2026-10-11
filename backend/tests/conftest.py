@@ -48,6 +48,10 @@ SESSION_DIRECTORY = _DIRECTORY_DIR / "mcp-directory.yaml"
 SESSION_DIRECTORY.write_text(directory_yaml({"servicedesk": MCP_FIXTURE.url, "google-workspace": GOOGLE_FAKE.url}),
                              encoding="utf-8")
 os.environ[DIRECTORY_FILE_ENV] = str(SESSION_DIRECTORY)
+# Spec 064: kho file (blob + run files area mặc định của sandbox) của phiên test nằm trong thư mục tạm riêng mỗi process —
+# luôn ghi đè, không bao giờ dùng `var/data` của máy dev.
+_DATA_DIR = Path(tempfile.mkdtemp(prefix="cai-data-"))
+os.environ["CAI_DATA_DIR"] = str(_DATA_DIR)
 
 
 def pytest_xdist_auto_num_workers(config):
@@ -68,6 +72,7 @@ def pytest_unconfigure(config):
     MCP_FIXTURE.stop()
     GOOGLE_FAKE.stop()
     shutil.rmtree(_DIRECTORY_DIR, ignore_errors=True)
+    shutil.rmtree(_DATA_DIR, ignore_errors=True)
 
 
 @pytest.fixture(scope="session")

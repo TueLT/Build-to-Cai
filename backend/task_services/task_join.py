@@ -1,4 +1,4 @@
-"""Việc đang chạy của requester và `join_task` (Spec 062 §5).
+"""Việc đang chạy của requester và `task_join` (Spec 062 §5).
 
 - `running_tasks`: lượt đầu của run gốc thấy các việc khác của **chính requester** với **cùng agent gốc** còn `active`
   trong hội thoại (có số `#n`): số, tên việc (tiêu đề kế hoạch, chưa có thì dòng đầu tin yêu cầu), trạng thái và câu

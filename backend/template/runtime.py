@@ -121,6 +121,14 @@ class TemplateAgentRegistry(AgentRegistry):
         bound = {skill_id for agent in self.agents().values() for skill_id in agent.skill_ids}
         return {skill.skill_id: skill.prompt_text for skill in self.template.skills if skill.skill_id in bound}
 
+    def skill_folders(self) -> dict[str, dict]:
+        """Spec 063 §3: file kèm (text + manifest blob) của skill đang bind có file kèm; snapshot pin cùng thân skill."""
+        bound = {skill_id for agent in self.agents().values() for skill_id in agent.skill_ids}
+        return {skill.skill_id: {"references": dict(skill.references),
+                                 "files": [item.model_dump(mode="json") for item in skill.files]}
+                for skill in self.template.skills
+                if skill.skill_id in bound and (skill.references or skill.files)}
+
     @property
     def skill_catalog(self) -> list[dict[str, str]]:
         """Skill của Template (id, tên, khi nào dùng) để editor cho chọn; không kèm thân."""

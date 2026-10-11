@@ -1,5 +1,6 @@
-# Tool của Template: hai nguồn (Spec 032), cộng built-in `retrieve_evidence` (corpus indexed, section corpus outline),
-# `code_sandbox`, `plan` (kế hoạch / thẻ bước, Spec 062) và `conversation_files`.
+# Tool của Template: hai nguồn (Spec 032), cộng built-in `knowledge_search` (corpus indexed), `knowledge_read` (section
+# corpus outline), `sandbox_run`, `plan_update` (kế hoạch / thẻ bước, Spec 062) và `files_list` / `files_read` /
+# `files_save`. Tên tool theo quy ước Spec 063: `<namespace>_<verb>[_<object>]`, tiếng Anh; mô tả giữ tiếng Việt.
 # 1. Connector `fleet-db` (tools/mcp_fleet_db, DB mock đội xe PostgreSQL `fleet_mock`, Spec 028; bộ sinh v3, Spec 035) —
 #    mô phỏng nền tảng ngoài stream dữ liệu GSM, chỉ dữ liệu động (log, snapshot, phiên, lệnh, KPI, summary, kế hoạch);
 #    tính số trong sandbox chạy code (Spec 024). Danh mục ổn định (điểm, lịch ngày, xe, trạm, cổng, quy tắc…) là Google
@@ -13,112 +14,135 @@
 # Validate/seed discover manifest nên cả hai server phải đang chạy (`npm run mcp:fleet-db`, `npm run mcp:google`). Kết quả
 # tool là dữ liệu không tin cậy (P-A4).
 #
-# - Mỗi miền dữ liệu fleet-db có describe_<miền> (danh mục view + từ điển dữ liệu của miền, vào context) và
-#   export_<miền> (CSV, `result: file`: lưu thành file của run cho sandbox, model chỉ thấy tóm tắt + metadata
+# - Mỗi miền dữ liệu fleet-db (vehicles, charging, demand, kpi) có fleet_describe_<miền> (danh mục view + từ điển dữ
+#   liệu của miền, vào context) và fleet_export_<miền> (CSV, `result: file`: lưu thành file của run cho sandbox, model chỉ thấy tóm tắt + metadata
 #   sim_now/data_as_of/rows/truncated). Server kết nối DB bằng user của role miền đó, nên cô lập theo agent do PostgreSQL
 #   bảo đảm (A02 không đọc được view của A03…).
 # - Tool Google đọc (RX) agent gọi trực tiếp; tool ghi Sheet (W/X) chỉ chạy qua effect `kind: tool` trong effects.yaml
 #   sau khi con người duyệt (thẻ duyệt có diff trước → sau theo ô, Spec 032 §3).
 # - Mỗi agent chỉ bind tool của miền mình (agents/*.yaml).
-# - code_sandbox cần CAI_SANDBOX_BACKEND bật (mặc định ở CAI_ENV=local: backend docker, không ràng buộc provider model;
-#   backend hosted openai_code_interpreter mới chỉ cho agent model OpenAI). conversation_files không cần sandbox.
+# - sandbox_run cần CAI_SANDBOX_BACKEND bật (mặc định ở CAI_ENV=local: backend docker, không ràng buộc provider model;
+#   backend hosted openai_code_interpreter mới chỉ cho agent model OpenAI). files_* không cần sandbox.
 tools:
-  # Built-in: tìm đoạn trích trong corpus `indexed` được bind cho agent (corpora.yaml, ADR 010) và đọc section corpus
-  # `outline` theo mục lục (Spec 053); không khai connector.
-  - tool_id: retrieve_evidence
-    description: Tìm đoạn trích quy định phòng ban (corpus indexed của agent; query luôn là câu hỏi cụ thể, không để rỗng) hoặc đọc section quy định chung theo mục lục (section_refs) để trích dẫn
+  # Built-in (Spec 063 §2, tách từ retrieve_evidence): tìm đoạn trích trong corpus `indexed` được bind cho agent
+  # (corpora.yaml, ADR 010) / đọc section corpus `outline` theo mục lục (Spec 053); không khai connector.
+  - tool_id: knowledge_search
+    description: Tìm đoạn trích quy định phòng ban (corpus indexed của agent; query luôn là câu hỏi cụ thể, không để rỗng) để trích dẫn
+  - tool_id: knowledge_read
+    description: Đọc nguyên văn section quy định chung theo mục lục (section_refs) để trích dẫn
 
-  - tool_id: code_sandbox
+  - tool_id: sandbox_run
     description: Chạy Python (pandas) không mạng trên file của run để tính chỉ số (phân tích thăm dò, cite sandbox:)
 
-  # Spec 062 (sửa đổi 10/10/2026): kế hoạch / thẻ bước của yêu cầu; cách lập kế hoạch ở skill lap-ke-hoach.
-  - tool_id: plan
+  # Spec 062 (sửa đổi 10/10/2026): kế hoạch / thẻ bước của yêu cầu; cách lập kế hoạch ở skill planning-work.
+  - tool_id: plan_update
     description: Tạo hoặc cập nhật kế hoạch và thẻ bước của yêu cầu nhiều bước (mỗi bước một thẻ người dùng thấy)
 
-  # Spec 031 §1: file của hội thoại (người tải lên / agent lưu, bền qua các yêu cầu) và file của yêu cầu này.
-  - tool_id: conversation_files
-    description: Liệt kê/đọc file của hội thoại và của yêu cầu; lưu kết quả cuối (write/keep) thành file mới của hội thoại cho các yêu cầu sau; không xóa/ghi đè
+  # Spec 031 §1 (tách theo Spec 063 §2): file của hội thoại (người tải lên / agent lưu, bền qua các yêu cầu) và file của
+  # yêu cầu này; đọc và lưu là tool riêng.
+  - tool_id: files_list
+    description: Liệt kê file của hội thoại và của yêu cầu
+  - tool_id: files_read
+    description: Đọc file của hội thoại, của yêu cầu hoặc file đính kèm (theo file_id hoặc tên)
+  - tool_id: files_save
+    description: Lưu kết quả cuối thành file mới của hội thoại cho các yêu cầu sau (nội dung text hoặc file của yêu cầu); không xóa/ghi đè
+
+  # Spec 063 §3: memory hai kho — /memories/shared (kiến thức chung của agent) và /memories/user (riêng của requester); ghi
+  # gì/khi nào theo skill remembering.
+  - tool_id: memory
+    description: Memory bền của agent giữa các yêu cầu (kho chung của agent và kho riêng của requester)
+  # Spec 063 §3: lịch chạy định kỳ của chính requester (tạo/sửa/xóa chờ requester duyệt) và thông báo chuông cho requester.
+  - tool_id: routine_list
+    description: Xem lịch chạy định kỳ của requester
+  - tool_id: routine_create
+    description: Đề xuất tạo lịch chạy định kỳ cho requester (giờ, ngày trong tuần); chỉ tạo sau khi requester duyệt
+  - tool_id: routine_update
+    description: Đề xuất sửa lịch chạy định kỳ của requester; chỉ áp dụng sau khi requester duyệt
+  - tool_id: routine_delete
+    description: Đề xuất xóa lịch chạy định kỳ của requester; chỉ xóa sau khi requester duyệt
+  - tool_id: notify
+    description: Gửi thông báo chuông ngắn cho requester (run của routine - người tạo routine)
 
   # A02 TINH_TRANG_XE — role PostgreSQL fleet_tool_a02
-  - tool_id: describe_tinh_trang_xe
+  - tool_id: fleet_describe_vehicles
     description: A02 — danh mục view miền tình trạng xe (cột, ý nghĩa, cột thời gian, quy tắc nhả dữ liệu, số dòng, sim_now)
     connector: mcp
-    params: {server_ref: "directory:fleet-db", remote_tool: describe_tinh_trang_xe, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: fleet_describe_vehicles, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {kind: lookup, title: "Danh mục dữ liệu tình trạng xe"}
 
-  - tool_id: export_tinh_trang_xe
+  - tool_id: fleet_export_vehicles
     description: A02 — xuất một view miền tình trạng xe (trạng thái, telematics, giao nhận, sửa chữa, phụ tùng, bảo dưỡng đến hạn) dạng CSV
     connector: mcp
     result: file
-    params: {server_ref: "directory:fleet-db", remote_tool: export_tinh_trang_xe, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: fleet_export_vehicles, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {title: "Tình trạng xe", name_arg: view, scope_args: [filters], value_titles: {vehicle_status_asof: "Trạng thái xe", vehicle_status_log: "Nhật ký trạng thái xe", vehicle_live_snapshot: "Vị trí và pin xe", bien_ban_giao_nhan: "Biên bản giao nhận xe", lenh_sua_chua: "Lệnh sửa chữa", ton_kho_phu_tung: "Tồn kho phụ tùng", maintenance_due: "Bảo dưỡng đến hạn"}}
 
   # Tool chỉ số (Spec 028, bổ sung 07/10/2026): một lời gọi trả chỉ số hay hỏi (JSON nhỏ vào context, có tử số, mẫu số,
-  # công thức, mốc) thay cho export + sandbox; câu hỏi tool không trả lời được vẫn export + code_sandbox.
-  - tool_id: chi_so_san_sang_xe
+  # công thức, mốc) thay cho export + sandbox; câu hỏi tool không trả lời được vẫn export + sandbox_run.
+  - tool_id: fleet_get_readiness
     description: A02 — tỷ lệ sẵn sàng và phân rã xe chưa sẵn sàng tại một mốc, so với mốc so sánh, theo điểm/nhóm điểm
     connector: mcp
-    params: {server_ref: "directory:fleet-db", remote_tool: chi_so_san_sang_xe, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: fleet_get_readiness, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {title: "Tỷ lệ sẵn sàng xe", scope_args: [diem_id]}
 
-  - tool_id: xe_chua_san_sang
+  - tool_id: fleet_list_unready_vehicles
     description: A02 — danh sách xe chưa sẵn sàng tại một mốc theo nhóm trạng thái, kèm lệnh sửa chữa, phụ tùng chờ, giao nhận
     connector: mcp
-    params: {server_ref: "directory:fleet-db", remote_tool: xe_chua_san_sang, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: fleet_list_unready_vehicles, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {title: "Xe chưa sẵn sàng", scope_args: [trang_thai, trang_thai_con, diem_id]}
 
   # A03 HA_TANG_SAC — role fleet_tool_a03
-  - tool_id: describe_ha_tang_sac
+  - tool_id: fleet_describe_charging
     description: A03 — danh mục view miền hạ tầng sạc (tình trạng cổng, phiên sạc, tổng hợp trạm theo giờ, kế hoạch năng lực sạc)
     connector: mcp
-    params: {server_ref: "directory:fleet-db", remote_tool: describe_ha_tang_sac, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: fleet_describe_charging, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {kind: lookup, title: "Danh mục dữ liệu hạ tầng sạc"}
 
-  - tool_id: export_ha_tang_sac
+  - tool_id: fleet_export_charging
     description: A03 — xuất một view miền hạ tầng sạc dạng CSV (phía cung, không có mức pin)
     connector: mcp
     result: file
-    params: {server_ref: "directory:fleet-db", remote_tool: export_ha_tang_sac, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: fleet_export_charging, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {title: "Hạ tầng sạc", name_arg: view, scope_args: [filters], value_titles: {cong_sac_status_log: "Nhật ký trạng thái cổng sạc", phien_sac: "Phiên sạc", summary_tram_theo_gio: "Tổng hợp trạm sạc theo giờ", planning_capacity: "Kế hoạch năng lực sạc"}}
 
-  - tool_id: chi_so_tram_sac
+  - tool_id: fleet_get_station_metrics
     description: A03 — theo trạm tại một mốc và trong khung giờ, cổng hoạt động/lỗi, xe đang sạc/đang chờ, thời gian chờ, lấp đầy, nghẽn
     connector: mcp
-    params: {server_ref: "directory:fleet-db", remote_tool: chi_so_tram_sac, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: fleet_get_station_metrics, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {title: "Chỉ số trạm sạc", scope_args: [station_id]}
 
   # A04 NHU_CAU_KHU_VUC — role fleet_tool_a04
-  - tool_id: describe_nhu_cau_khu_vuc
+  - tool_id: fleet_describe_demand
     description: A04 — danh mục view miền nhu cầu khu vực (nhu cầu theo giờ, tài xế theo ca, kế hoạch phân bổ, cung–cầu theo ca)
     connector: mcp
-    params: {server_ref: "directory:fleet-db", remote_tool: describe_nhu_cau_khu_vuc, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: fleet_describe_demand, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {kind: lookup, title: "Danh mục dữ liệu nhu cầu khu vực"}
 
-  - tool_id: export_nhu_cau_khu_vuc
+  - tool_id: fleet_export_demand
     description: A04 — xuất một view miền nhu cầu khu vực dạng CSV (số tổng hợp, không có thông tin cá nhân)
     connector: mcp
     result: file
-    params: {server_ref: "directory:fleet-db", remote_tool: export_nhu_cau_khu_vuc, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: fleet_export_demand, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {title: "Nhu cầu khu vực", name_arg: view, scope_args: [filters], value_titles: {nhu_cau_theo_gio: "Nhu cầu theo giờ", tai_xe_san_sang: "Tài xế sẵn sàng theo ca", ke_hoach_phan_bo: "Kế hoạch phân bổ xe", summary_cung_cau_ngay: "Cung – cầu theo ca"}}
 
-  - tool_id: chi_so_dap_ung_nhu_cau
+  - tool_id: fleet_get_demand_fulfillment
     description: A04 — cung–cầu theo ca của một ngày (số xe cần, tài xế, chuyến, yêu cầu thất bại, tỷ lệ đáp ứng) theo điểm/nhóm điểm
     connector: mcp
-    params: {server_ref: "directory:fleet-db", remote_tool: chi_so_dap_ung_nhu_cau, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: fleet_get_demand_fulfillment, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {title: "Đáp ứng nhu cầu", scope_args: [ngay, ca, diem_id]}
 
   # A05 NOTI_BOT — role fleet_tool_a05 (chỉ kpi_snapshot)
-  - tool_id: describe_kpi
+  - tool_id: fleet_describe_kpi
     description: A05 — danh mục bảng KPI chung kpi_snapshot kèm từ điển dữ liệu (cột, phạm vi, lịch ghi)
     connector: mcp
-    params: {server_ref: "directory:fleet-db", remote_tool: describe_kpi, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: fleet_describe_kpi, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {kind: lookup, title: "Danh mục bảng KPI"}
 
-  - tool_id: export_kpi
+  - tool_id: fleet_export_kpi
     description: A05 — xuất bảng KPI chung kpi_snapshot (snapshot đầu ca; cấp điểm và khu vực) dạng CSV
     connector: mcp
     result: file
-    params: {server_ref: "directory:fleet-db", remote_tool: export_kpi, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    params: {server_ref: "directory:fleet-db", remote_tool: fleet_export_kpi, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {title: "KPI vận hành", name_arg: view, scope_args: [filters], value_titles: {kpi_snapshot: "KPI đầu ca"}}
 
   # Google Drive (Spec 039): mỗi tool khai một lần, không có phạm vi ở binding. Thư mục mỗi agent được đọc/ghi nằm ở
@@ -129,22 +153,23 @@ tools:
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_search, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
     source: {kind: lookup, title: "Tìm file trên Drive"}
-  - tool_id: drive_list_folder
+  - tool_id: drive_list
     description: Liệt kê file trong thư mục Drive agent được phép đọc
     connector: mcp
-    params: {server_ref: "directory:google-workspace", remote_tool: drive_list_folder, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
+    params: {server_ref: "directory:google-workspace", remote_tool: drive_list, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
     source: {kind: lookup, title: "Danh sách file trên Drive"}
   - tool_id: drive_read
     description: Đọc Google Docs / giá trị Sheets / file text trong thư mục agent được phép đọc
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_read, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
     source: {kind: document, title: "Tài liệu trên Drive"}
-  - tool_id: sheets_outline
+  - tool_id: sheets_describe
     description: Bố cục Sheet (tab, khối bảng, header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú)
     connector: mcp
-    params: {server_ref: "directory:google-workspace", remote_tool: sheets_outline, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
+    params: {server_ref: "directory:google-workspace", remote_tool: sheets_describe, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
     source: {kind: lookup, title: "Bố cục bảng tính trên Drive"}
-  - tool_id: sheets_read_rendered
+  # Spec 063: tool_id `sheets_read`; tên ở server giữ `sheets_read_rendered` vì server đã có `sheets_read` (giá trị ô thô).
+  - tool_id: sheets_read
     description: Đọc một vùng Sheet thành bảng HTML giữ bố cục (ô gộp, màu, ghi chú, công thức)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_read_rendered, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
@@ -152,14 +177,14 @@ tools:
 
   # Tool ghi Sheet (W/X): chỉ qua effect `kind: tool` trong effects.yaml sau khi con người duyệt; thư mục ghi theo
   # `connector_scopes.google-workspace.write` của agent đề xuất effect.
-  - tool_id: sheets_update_values
+  - tool_id: sheets_update_cells
     description: Ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép)
     connector: mcp
-    params: {server_ref: "directory:google-workspace", remote_tool: sheets_update_values, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X}
-  - tool_id: sheets_append_values
+    params: {server_ref: "directory:google-workspace", remote_tool: sheets_update_cells, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X}
+  - tool_id: sheets_append_rows
     description: Thêm dòng vào cuối bảng
     connector: mcp
-    params: {server_ref: "directory:google-workspace", remote_tool: sheets_append_values, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W}
+    params: {server_ref: "directory:google-workspace", remote_tool: sheets_append_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W}
   - tool_id: sheets_insert_rows
     description: Chèn dòng (kế thừa định dạng dòng trên)
     connector: mcp
@@ -168,10 +193,10 @@ tools:
     description: Xóa dòng (trả dữ liệu hoàn tác)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_delete_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X}
-  - tool_id: sheets_format_range
+  - tool_id: sheets_format_cells
     description: Đổi màu nền / đậm / định dạng số
     connector: mcp
-    params: {server_ref: "directory:google-workspace", remote_tool: sheets_format_range, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W}
+    params: {server_ref: "directory:google-workspace", remote_tool: sheets_format_cells, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W}
   - tool_id: sheets_set_note
     description: Đặt/xóa ghi chú ô
     connector: mcp
@@ -179,26 +204,28 @@ tools:
 
   # Lịch họp (Spec 057): tài khoản Google CÁ NHÂN của người yêu cầu (connector `google-personal`, Spec 032, `account: user`
   # — cAI gửi principal của requester, server dùng token của chính người đó; chưa kết nối → user_account_not_connected).
-  # Mỗi người tự kết nối ở Cài đặt › Kết nối › "Tài khoản Google của bạn". Ghi lịch chỉ qua effect lich_hop_* (duyệt).
-  # find_meeting_time là tool của platform: hỏi khối bận (không nội dung) của requester và người được mời đã cho phép
+  # Mỗi người tự kết nối ở Cài đặt › Kết nối › "Tài khoản Google của bạn". Ghi lịch chỉ qua effect calendar_*_event (duyệt).
+# Spec 063: tool_id `calendar_*`; tên ở server giữ họ `personal_calendar_*` (họ org `calendar_*` cùng server dùng tài
+# khoản của org, Spec 032).
+  # calendar_find_free_slots là tool của platform: hỏi khối bận (không nội dung) của requester và người được mời đã cho phép
   # qua mục danh mục `calendar_connector`, trả khung trống chung trong giờ làm việc của org.
-  - tool_id: find_meeting_time
+  - tool_id: calendar_find_free_slots
     description: Tìm khung giờ trống chung với đồng nghiệp trong org (chỉ khối bận, theo cho phép của từng người)
     params: {calendar_connector: "directory:google-personal"}
-  - tool_id: personal_calendar_list_events
+  - tool_id: calendar_list_events
     description: Xem sự kiện trên Google Calendar của chính người yêu cầu (tìm sự kiện cần dời/hủy)
     connector: mcp
     params: {server_ref: "directory:google-personal", remote_tool: personal_calendar_list_events, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX, account: user}
     source: {kind: lookup, title: "Lịch Google của người yêu cầu"}
-  - tool_id: personal_calendar_create_event
+  - tool_id: calendar_create_event
     description: Tạo sự kiện họp trên lịch chính của người yêu cầu (mời đồng nghiệp, link Meet, Google gửi lời mời)
     connector: mcp
     params: {server_ref: "directory:google-personal", remote_tool: personal_calendar_create_event, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W, account: user}
-  - tool_id: personal_calendar_update_event
+  - tool_id: calendar_update_event
     description: Dời/sửa sự kiện do người yêu cầu tổ chức (Google gửi cập nhật cho người được mời)
     connector: mcp
     params: {server_ref: "directory:google-personal", remote_tool: personal_calendar_update_event, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X, account: user}
-  - tool_id: personal_calendar_delete_event
+  - tool_id: calendar_delete_event
     description: Hủy sự kiện do người yêu cầu tổ chức (Google gửi thông báo hủy)
     connector: mcp
     params: {server_ref: "directory:google-personal", remote_tool: personal_calendar_delete_event, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X, account: user}

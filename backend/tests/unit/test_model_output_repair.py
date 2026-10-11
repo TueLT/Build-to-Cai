@@ -1,6 +1,6 @@
 """Output model sai contract outcome (`model_output_invalid`): model được sửa đúng một lần, tính vào budget.
 
-Model giả trả dict outcome thô giống output thật đã làm run con fail (tool_request read_metrics kèm
+Model giả trả dict outcome thô giống output thật đã làm run con fail (tool_request metrics_query kèm
 knowledge_query thừa). Mọi ID/nội dung là FIXTURE; không gọi model/DB thật.
 """
 
@@ -13,7 +13,7 @@ from harness.runtime.types import FinalOutcome, MetricsResult, MetricWindow
 
 INVALID = {
     "outcome_kind": "tool_request",
-    "tool": "read_metrics",
+    "tool": "metrics_query",
     "metric_query": {"metric_id": "FIXTURE_metric", "window_start": "2026-09-01", "window_end": "2026-09-07"},
     "knowledge_query": {"query": "", "corpus_refs": [], "filter_refs": []},
 }
@@ -52,9 +52,9 @@ def test_invalid_output_gets_one_repair_with_validation_error(caplog):
     assert values["model_steps"] == 2  # lượt sửa tính vào budget
     first, repair = model.contexts
     assert first.feedback is None
-    assert "read_metrics cần đúng metric_query" in repair.feedback and repair.phase == first.phase
+    assert "metrics_query cần đúng metric_query" in repair.feedback and repair.phase == first.phase
     # Worker log có đủ lỗi validate (field + lý do), không chỉ tiêu đề tagged-union.
-    assert any("tool_request: Value error, read_metrics cần đúng metric_query" in r.getMessage() for r in caplog.records)
+    assert any("tool_request: Value error, metrics_query cần đúng metric_query" in r.getMessage() for r in caplog.records)
 
 
 STILL_INVALID = {"outcome_kind": "human_request", "wait_reason": "input", "question": " "}

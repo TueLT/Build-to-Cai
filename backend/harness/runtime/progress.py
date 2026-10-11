@@ -22,7 +22,11 @@ from typing import Any
 
 from harness.runtime.activity import truncate
 from harness.runtime.messages import platform_message
-from harness.runtime.types import DEBATE_KEY_PREFIX, LOAD_SKILL_TOOL_ID, SANDBOX_TOOL_ID
+from harness.runtime.types import (
+    DEBATE_KEY_PREFIX, FILES_LIST_TOOL_ID, FILES_READ_TOOL_ID, FILES_SAVE_TOOL_ID, KNOWLEDGE_READ_TOOL_ID,
+    KNOWLEDGE_SEARCH_TOOL_ID, LOAD_SKILL_TOOL_ID, MEETING_TOOL_ID, MEMORY_TOOL_ID, METRICS_TOOL_ID, SANDBOX_TOOL_ID,
+    TEMPLATE_CHANGE_TOOL_ID,
+)
 
 PROGRESS_NOTE_CHARS = 160
 ACTIVITY_LABEL_CHARS = 80
@@ -125,13 +129,13 @@ _OPAQUE_ID = re.compile(r"[A-Za-z0-9_\-]{20,}[?#]?[A-Za-z0-9_\-=&]*")
 
 def _opaque_id(value: Any) -> bool:
     """Đối số chỉ là ID máy (vd ID file Drive dài, không khoảng trắng): người dùng không đọc được, không đưa vào nhãn
-    (retest 04/10: "gọi sheets_outline 1mvag9iJ…")."""
+    (retest 04/10: "gọi sheets_describe 1mvag9iJ…")."""
     return isinstance(value, str) and " " not in value.strip() and bool(_OPAQUE_ID.fullmatch(value.strip()))
 
 
 def tool_activity_label(outcome: Mapping[str, Any], *, skill_names: Mapping[str, str] | None = None) -> str:
     """Nhãn của lời gọi tool cho dòng "{tên}: {việc đang làm}": tên tool (bỏ tiền tố connector) + phần chính của args.
-    Chỉ args model gửi, không có kết quả tool. `skill_names` (Spec 062 D24): tên đọc được của skill cho `load_skill`."""
+    Chỉ args model gửi, không có kết quả tool. `skill_names` (Spec 062 D24): tên đọc được của skill cho `skill_load`."""
     if outcome.get("outcome_kind") == "tool_call":
         tool_id = str(outcome.get("tool_id") or "")
         name = tool_id.rsplit(".", 1)[-1] or tool_id
@@ -142,30 +146,43 @@ def tool_activity_label(outcome: Mapping[str, Any], *, skill_names: Mapping[str,
         return truncate(platform_message("progress.tool_connector", tool=name, detail=detail).strip(),
                         ACTIVITY_LABEL_CHARS)
     tool = str(outcome.get("tool") or "")
-    if tool == "read_metrics":
-        query = outcome.get("metric_query") or {}
-        detail = query.get("metric_id") or ""
-        return truncate(platform_message("progress.tool_metrics", detail=_arg_text(detail)).strip(),
-                        ACTIVITY_LABEL_CHARS)
-    if tool == "read_file":
-        query = outcome.get("file_query") or {}
-        detail = query.get("file_id") or ""
-        return truncate(platform_message("progress.tool_file", detail=_arg_text(detail)).strip(), ACTIVITY_LABEL_CHARS)
-    if tool == SANDBOX_TOOL_ID:
-        return truncate(platform_message("progress.tool_sandbox").strip(), ACTIVITY_LABEL_CHARS)
-    if tool == LOAD_SKILL_TOOL_ID:
-        skill_id = str((outcome.get("skill_query") or {}).get("skill_id") or "")
-        name = (skill_names or {}).get(skill_id) or skill_id
-        return truncate(platform_message("progress.tool_skill", detail=_arg_text(name)).strip(), ACTIVITY_LABEL_CHARS)
-    if tool == "conversation_files":
-        query = outcome.get("conversation_files_query") or {}
-        detail = query.get("name") or query.get("file_id") or query.get("op") or ""
-        return truncate(platform_message("progress.tool_conversation_files", detail=_arg_text(detail)).strip(),
-                        ACTIVITY_LABEL_CHARS)
-    query = outcome.get("knowledge_query") or {}
-    detail = query.get("query") or ", ".join(query.get("section_refs") or []) or ""
-    return truncate(platform_message("progress.tool_knowledge", detail=truncate(_arg_text(detail), _ARG_CHARS)).strip(),
+    if tool not in _BUILTIN_DETAIL:
+        tool = KNOWLEDGE_SEARCH_TOOL_ID
+    detail = _BUILTIN_DETAIL[tool](outcome, skill_names or {})
+    return truncate(platform_message(f"progress.tool.{tool}", detail=truncate(_arg_text(detail), _ARG_CHARS)).strip(),
                     ACTIVITY_LABEL_CHARS)
+
+
+def _files_detail(outcome: Mapping[str, Any], _names: Mapping[str, str]) -> Any:
+    query = outcome.get("conversation_files_query") or {}
+    return query.get("name") or query.get("file_id") or ""
+
+
+def _skill_detail(outcome: Mapping[str, Any], names: Mapping[str, str]) -> Any:
+    query = outcome.get("skill_query") or {}
+    skill_id = str(query.get("skill_id") or "")
+    name = names.get(skill_id) or skill_id
+    # Spec 063 §3: đọc một file kèm của skill → "tên skill · đường dẫn".
+    return f"{name} · {query['path']}" if query.get("path") else name
+
+
+# Phần args chính trong nhãn của từng tool built-in (khóa = tool_id = khóa nhãn `progress.tool.<tool_id>`, Spec 063).
+_BUILTIN_DETAIL: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], Any]] = {
+    METRICS_TOOL_ID: lambda outcome, _: (outcome.get("metric_query") or {}).get("metric_id") or "",
+    KNOWLEDGE_SEARCH_TOOL_ID: lambda outcome, _: (outcome.get("knowledge_query") or {}).get("query") or "",
+    KNOWLEDGE_READ_TOOL_ID: lambda outcome, _: ", ".join((outcome.get("knowledge_query") or {}).get("section_refs")
+                                                         or []),
+    FILES_LIST_TOOL_ID: lambda outcome, _: "",
+    FILES_READ_TOOL_ID: _files_detail,
+    FILES_SAVE_TOOL_ID: _files_detail,
+    SANDBOX_TOOL_ID: lambda outcome, _: "",
+    LOAD_SKILL_TOOL_ID: _skill_detail,
+    MEMORY_TOOL_ID: lambda outcome, _: (outcome.get("memory_query") or {}).get("path") or "",
+    MEETING_TOOL_ID: lambda outcome, _: "",
+    TEMPLATE_CHANGE_TOOL_ID: lambda outcome, _: "",
+    "routine_list": lambda outcome, _: "",
+    "notify": lambda outcome, _: "",
+}
 
 
 def _tool_calls(outcome: Mapping[str, Any]) -> list[Mapping[str, Any]]:

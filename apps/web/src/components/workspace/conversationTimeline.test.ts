@@ -223,7 +223,7 @@ describe('buildConversationTimeline — vết theo thời gian của lượt (Sp
     with_state: 'working', with_ref: null, result_preview: null, requester_ref: USER, ...extra,
   } as AgentThreadSummary);
   const item = (id: string, minute: number, extra: Partial<RunActivityItem> = {}) => ({
-    step_id: id, run_id: 'run-1', agent_ref: AGENT, kind: 'tool_call', status: 'ok', step_no: 1, tool_id: 'retrieve_evidence',
+    step_id: id, run_id: 'run-1', agent_ref: AGENT, kind: 'tool_call', status: 'ok', step_no: 1, tool_id: 'knowledge_search',
     activity_label: 'tra cứu tài liệu FIXTURE', reasoning_requested: false, started_at: at(minute), ...extra,
   } as RunActivityItem);
   const label = (entry: TimelineEntry) => entry.kind === 'message' ? entry.message.message_id
@@ -246,7 +246,7 @@ describe('buildConversationTimeline — vết theo thời gian của lượt (Sp
     const history = [user, message('msg:run-1:progress:1', 2, { kind: 'progress', request_id: 'req-1' }),
       message('msg:run-1:progress:4', 4, { kind: 'progress', request_id: 'req-1' }),
       message('msg:run-1:final', 7, { kind: 'result', request_id: 'req-1' })];
-    const activity = { 'run-1': [item('skill', 2, { tool_id: 'load_skill', activity_label: 'đọc kỹ năng FIXTURE' }),
+    const activity = { 'run-1': [item('skill', 2, { tool_id: 'skill_load', activity_label: 'đọc kỹ năng FIXTURE' }),
       item('step-1', 3, { kind: 'model_step', tool_id: null }), item('docs', 5),
       item('child', 5, { run_id: 'run-2' }), item('code', 6, { kind: 'sandbox_exec', tool_id: null })] };
     const { entries } = buildConversationTimeline(history, [REQUEST], { 'run-1': { ...ROOT, status: 'succeeded' } as RunView },

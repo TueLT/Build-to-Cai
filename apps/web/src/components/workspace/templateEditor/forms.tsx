@@ -4,6 +4,7 @@ import { MascotColorPicker } from '../../common/MascotColorPicker';
 import { agentMascotColor } from '../../../lib/agentMascotColor';
 import type { CaiMascotColor } from '../../../lib/caiMascotSprite';
 import { tr } from './i18n';
+import { getTemplateSkillFile } from '../../../api/client';
 import { arr, getPath, LABELS, setPath, delPath, type Doc } from './docs';
 import {
   AddBtn, Callout, Checklist, Field, fid, FreeList, Grid2, Grid3, Item, PermTable, SchemaBlock, Section, Sel, Sw, Svg, Txt, useEditor, type Opt,
@@ -14,8 +15,11 @@ import {
 const REASONING: Opt[] = [['minimal', 'Tối thiểu'], ['low', 'Thấp'], ['medium', 'Vừa'], ['high', 'Cao']];
 const STRATEGY: Opt[] = [['outline', 'Mục lục — đọc từng section khi cần'], ['indexed', 'Tìm đoạn — lấy đoạn liên quan nhất'], ['full_context', 'Nạp cả tài liệu — có trong mọi lượt']];
 const TZ: Opt[] = [['Asia/Ho_Chi_Minh', 'Asia/Ho_Chi_Minh (giờ Việt Nam)'], ['UTC', 'UTC']];
-// Built-in có cách hiện nguồn cố định (không khai `source`). `plan` (Spec 062 sửa đổi 10/10/2026): kế hoạch / thẻ bước.
-const FIXED_SOURCE_TOOLS = ['retrieve_evidence', 'code_sandbox', 'read_file', 'memory', 'find_meeting_time', 'template_change', 'conversation_files', 'plan'];
+// Built-in có cách hiện nguồn cố định (không khai `source`). `plan_update` (Spec 062 sửa đổi 10/10/2026): kế hoạch / thẻ bước.
+const FIXED_SOURCE_TOOLS = ['knowledge_search', 'knowledge_read', 'sandbox_run', 'files_list', 'files_read', 'files_save',
+  'memory', 'calendar_find_free_slots', 'template_request_change', 'plan_update',
+  // Spec 063 §3: routine và thông báo cho requester.
+  'routine_list', 'routine_create', 'routine_update', 'routine_delete', 'notify'];
 
 const freeId = (stem: string, taken: string[]) => {
   let n = 1;
@@ -104,7 +108,7 @@ export function AgentForm({ id }: { id: string }) {
           <Sel e={e} p="model_ref" label={tr('Mô hình')} opts={models} help={tr('Mục trong danh mục mô hình của hệ thống.')} />
           <Sel e={e} p="reasoning_effort" label={tr('Mức suy nghĩ')} opts={REASONING} allowEmpty emptyNull emptyLabel="Theo model" help={tr('Model suy nghĩ nhiều hay ít trước khi trả lời. Để trống thì theo mặc định của model.')} />
         </Grid2>
-        <Checklist e={e} p="tools" label={tr('Công cụ (tools)')} opts={L.toolIds().map((t): Opt => [t, t])} empty={tr('Chưa bind công cụ nào.')} help={tr('Quyền gọi công cụ đi theo quyền chạy agent của người yêu cầu. Chọn plan (cùng một kỹ năng hướng dẫn lập kế hoạch) để agent lập kế hoạch và tạo thẻ bước.')} />
+        <Checklist e={e} p="tools" label={tr('Công cụ (tools)')} opts={L.toolIds().map((t): Opt => [t, t])} empty={tr('Chưa bind công cụ nào.')} help={tr('Quyền gọi công cụ đi theo quyền chạy agent của người yêu cầu. Chọn plan_update (cùng một kỹ năng hướng dẫn lập kế hoạch) để agent lập kế hoạch và tạo thẻ bước.')} />
         <Checklist e={e} p="corpora" label={tr('Kho tri thức (corpora)')} opts={L.corpusIds().map((c): Opt => [c, c])} empty={tr('Chưa có kho tri thức nào.')} />
         <Checklist e={e} p="skills" label={tr('Kỹ năng (skills)')} opts={model.skillIds.map((s): Opt => [s, s])} empty={tr('Chưa có kỹ năng nào.')} help={tr('Kỹ năng là hướng dẫn quy trình, không cấp thêm quyền.')} />
         <Checklist e={e} p="effects" label={tr('Hành động cần duyệt (effects)')} opts={L.effectIds().map((x): Opt => [x, x])} empty={tr('Chưa có hành động nào.')} help={tr('Mọi hành động đều cần người duyệt trước khi chạy.')} />
@@ -152,7 +156,65 @@ export function SkillForm({ id }: { id: string }) {
       <Section title={tr('Nội dung kỹ năng')}>
         <Txt e={e} p="body" label={tr('Nội dung (markdown)')} multi rows={22} help={tr('Phần thân file sau khối đầu (frontmatter). Đây là hướng dẫn agent làm theo khi kỹ năng được gọi.')} />
       </Section>
+      <SkillFiles id={id} />
     </>
+  );
+}
+
+const sizeText = (size: number) => (size < 1024 ? `${size} B` : `${(size / 1024).toFixed(1)} KB`);
+
+/** Spec 063 §3 (C1): file kèm của skill — text (`references/…`) sửa tại chỗ; `scripts/`, `assets/` chỉ liệt kê (text xem được),
+ * đổi bằng seed lại thư mục Template. */
+function SkillFiles({ id }: { id: string }) {
+  const e = `skill:${id}`;
+  const { draft, update, devUser } = useEditor();
+  const references: Record<string, string> = draft[e]?.references ?? {};
+  const files: { path: string; sha256: string; size: number }[] = draft[e]?.files ?? [];
+  const [viewing, setViewing] = useState<{ path: string; text: string | null } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (!Object.keys(references).length && !files.length) return null;
+  const view = async (path: string) => {
+    setError(null);
+    try {
+      const file = await getTemplateSkillFile({ skill_id: id, path, devUser: devUser ?? '' });
+      setViewing({ path, text: file.text ?? null });
+    } catch {
+      setError(tr('Không đọc được file.'));
+    }
+  };
+  return (
+    <Section title={tr('Tệp kèm của kỹ năng')}>
+      {Object.entries(references).sort(([a], [b]) => a.localeCompare(b)).map(([path, text]) => (
+        <label key={path} className="block space-y-1" data-testid="skill-reference">
+          <span className="mono">{path}</span>
+          <textarea className="control w-full !h-auto min-h-32 mono" value={text}
+            onChange={(ev) => update(e, (doc) => ({ ...doc, references: { ...(doc.references ?? {}), [path]: ev.target.value } }))} />
+        </label>
+      ))}
+      {files.length > 0 && (
+        <div className="space-y-1" data-testid="skill-blob-files">
+          <p className="text-xs text-[var(--muted-foreground)]">{tr('scripts/ và assets/ có sẵn (chỉ đọc) trong sandbox ở /work/skills/<mã kỹ năng>/. Sửa trong thư mục Template rồi seed lại.')}</p>
+          <ul className="space-y-1">
+            {files.map((file) => (
+              <li key={file.path} className="flex items-center gap-2 text-xs">
+                <span className="mono flex-1 truncate">{file.path}</span>
+                <span className="text-[var(--muted-foreground)]">{sizeText(file.size)}</span>
+                <button type="button" className="btn ghost !h-6 text-xs" onClick={() => void view(file.path)}>{tr('Xem')}</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {error && <p role="alert" className="text-xs text-[var(--red)]">{error}</p>}
+      {viewing && (
+        <div className="space-y-1" data-testid="skill-file-view">
+          <p className="mono text-xs font-semibold">{viewing.path}</p>
+          {viewing.text === null
+            ? <p className="text-xs text-[var(--muted-foreground)]">{tr('File nhị phân, không xem được dạng chữ.')}</p>
+            : <pre className="max-h-80 overflow-auto rounded border border-[var(--border)] p-2 text-xs mono">{viewing.text}</pre>}
+        </div>
+      )}
+    </Section>
   );
 }
 
@@ -384,7 +446,7 @@ export function RulesForm() {
   const { draft } = useEditor();
   const L = useLists();
   const refs: Opt[] = [...L.roleIds().map((r): Opt => [`role:${r}`, `role:${r}`]), ...L.agentOpts().map((o): Opt => [`agent:${o[0]}`, `agent:${o[0]}`])];
-  const evidenceTools = [...new Set([...draft.tools?.tools?.map((t: Doc) => t.tool_id) ?? [], 'read_metrics', 'retrieve_evidence'])];
+  const evidenceTools = [...new Set([...draft.tools?.tools?.map((t: Doc) => t.tool_id) ?? [], 'metrics_query', 'knowledge_search', 'knowledge_read'])];
   const inter = arr(draft[e], 'interactions').map((r, i) => (
     <Item key={i} e={e} lp="interactions" i={i} title={r.rule_id || tr('(chưa có mã)')} sub={`${r.assigner} → ${r.assignee}`}>
       <Txt e={e} p={`interactions.${i}.rule_id`} label={tr('Mã luật')} mono />

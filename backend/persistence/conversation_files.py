@@ -1,7 +1,8 @@
-"""Lưu trữ PostgreSQL cho file tải lên hội thoại (Spec 026).
+"""Lưu trữ cho file tải lên hội thoại (Spec 026): metadata trong PostgreSQL, nội dung trong kho blob (Spec 064).
 
-- `FileContentStore`: interface lưu nội dung file; hiện chỉ có `PgFileContentStore` (cột `conversation_files.content`
-  BYTEA). Đổi sang object storage sau này chỉ thay lớp này, metadata và quyền giữ nguyên.
+- `ConversationFileContent`: nội dung file theo (org, `sha256`) trong kho blob (`persistence.blobs`); blob ghi **trước**
+  dòng metadata. Dòng cũ còn byte trong cột `conversation_files.content` (trước migration 0059, chưa chạy
+  `npm run storage:migrate-blobs`) vẫn đọc từ PostgreSQL. Ghi mới luôn để `content` NULL.
 - `PgConversationFiles`: tạo (idempotent theo Idempotency-Key, audit `file.uploaded`), đọc metadata/nội dung, xóa mềm
   (audit `file.deleted`), kiểm `attachment_refs` thuộc đúng hội thoại, và **file một run được thấy**
   (`visible_file_ids`): run gốc thấy file đính kèm tin nhắn tạo request của nó; mọi run thấy file đính kèm reply gửi
@@ -17,13 +18,14 @@ và kích thước nằm ở dòng `conversation_files` cùng `file_id` (xóa m�
 """
 
 import uuid
-from typing import Any, Protocol
+from typing import Any
 
 from sqlalchemy import Connection, Engine, insert, select, text, update
 
 from domain.sources import parse_file_source_id
 from domain.uploads import InspectedFile
 from persistence.audit import append_audit
+from persistence.blobs import BlobStore, default_blob_store
 from persistence.schema import (
     assignments, conversation_files, conversations, idempotency_keys, messages, run_files, runs, turn_requests,
 )
@@ -38,26 +40,44 @@ MAX_RUN_DEPTH = 64
 META_COLUMNS = tuple(column for column in conversation_files.c if column.name != "content")
 
 
-class FileContentStore(Protocol):
-    """Nơi giữ nội dung file; ghi trong cùng transaction với metadata."""
+class ConversationFileContent:
+    """Nội dung file hội thoại: blob (org, `sha256`) trong kho; dòng cũ còn `content` thì đọc từ PostgreSQL."""
 
-    def write(self, conn: Connection, *, file_id: str, content: bytes) -> None: ...
+    def __init__(self, blobs: BlobStore | None = None) -> None:
+        self._blobs = blobs
 
-    def read(self, conn: Connection, *, file_id: str) -> bytes: ...
+    @property
+    def blobs(self) -> BlobStore:
+        return self._blobs or default_blob_store()
 
+    def write(self, org_id: str, content: bytes) -> str:
+        """Ghi blob (trước khi chèn dòng metadata); trả sha256 hex."""
+        return self.blobs.put(org_id, content)
 
-class PgFileContentStore:
-    """Nội dung trong cột `conversation_files.content` (BYTEA)."""
-
-    def write(self, conn: Connection, *, file_id: str, content: bytes) -> None:
-        conn.execute(update(conversation_files).where(conversation_files.c.file_id == file_id).values(content=content))
+    def _row(self, conn: Connection, file_id: str) -> Any:
+        row = conn.execute(select(conversation_files.c.org_id, conversation_files.c.sha256,
+                                  conversation_files.c.content).where(
+            conversation_files.c.file_id == file_id)).one_or_none()
+        if row is None:
+            raise LookupError(file_id)
+        return row
 
     def read(self, conn: Connection, *, file_id: str) -> bytes:
-        value = conn.execute(select(conversation_files.c.content).where(
-            conversation_files.c.file_id == file_id)).scalar_one()
-        if value is None:
-            raise LookupError(f"file {file_id} không có nội dung trong PostgreSQL")
-        return bytes(value)
+        """Byte của file; blob mất (volume bị xóa) → `BlobNotFound`."""
+        row = self._row(conn, file_id)
+        if row.content is not None:
+            return bytes(row.content)
+        return self.blobs.get(row.org_id, row.sha256)
+
+    def ensure_blob(self, conn: Connection, *, file_id: str) -> tuple[str, str]:
+        """Blob của file có trong kho (dòng cũ còn byte trong DB thì chép sang; đã có thì làm mới mtime cho GC) — trước
+        khi một dòng khác (vd `run_files` đính kèm) trỏ tới cùng digest. Trả (org_id, sha256)."""
+        row = self._row(conn, file_id)
+        if not self.blobs.touch(row.org_id, row.sha256):
+            if row.content is None:
+                self.blobs.get(row.org_id, row.sha256)  # raise BlobNotFound
+            self.blobs.put(row.org_id, bytes(row.content))
+        return row.org_id, row.sha256
 
 
 class UploadIdempotencyConflict(Exception):
@@ -69,15 +89,18 @@ def new_file_id() -> str:
 
 
 class PgConversationFiles:
-    def __init__(self, engine: Engine, content: FileContentStore | None = None) -> None:
+    def __init__(self, engine: Engine, content: ConversationFileContent | None = None) -> None:
         self._engine = engine
-        self._content = content or PgFileContentStore()
+        self._content = content or ConversationFileContent()
 
     # --- Ghi ---
 
     def create(self, *, org_id: str, conversation_id: str, uploader: str, inspected: InspectedFile, content: bytes,
                sha256: str, idempotency_key: str, payload_digest: str) -> dict[str, Any]:
-        """Metadata + nội dung + idempotency key + audit `file.uploaded` trong một transaction."""
+        """Blob trước (Spec 064), rồi metadata + idempotency key + audit `file.uploaded` trong một transaction. Lần gọi
+        lặp cùng Idempotency-Key ghi lại cùng blob (cùng digest, không tốn chỗ)."""
+        if self._content.write(org_id, content) != sha256:
+            raise ValueError("sha256 không khớp nội dung file")
         with self._engine.begin() as conn:
             conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
                          {"key": f"{org_id}:{uploader}:{UPLOAD_OPERATION}:{idempotency_key}"})
@@ -94,7 +117,6 @@ class PgConversationFiles:
                 file_id=file_id, org_id=org_id, conversation_id=conversation_id, uploader_ref=uploader,
                 name=inspected.name, mime_type=inspected.mime_type, kind=inspected.kind, size_bytes=len(content),
                 sha256=sha256, table_meta=inspected.table_meta))
-            self._content.write(conn, file_id=file_id, content=content)
             conn.execute(insert(idempotency_keys).values(
                 org_id=org_id, requester_id=uploader, operation=UPLOAD_OPERATION, idempotency_key=idempotency_key,
                 payload_digest=payload_digest, result_ref={"file_id": file_id, "conversation_id": conversation_id}))
@@ -182,9 +204,9 @@ class PgConversationFiles:
 class PgRunAttachments:
     """`AttachmentStore` của harness (`harness.runtime.attachments`): file được đưa cho run + nội dung."""
 
-    def __init__(self, engine: Engine, content: FileContentStore | None = None) -> None:
+    def __init__(self, engine: Engine, content: ConversationFileContent | None = None) -> None:
         self._engine = engine
-        self._content = content or PgFileContentStore()
+        self._content = content or ConversationFileContent()
 
     def visible_files(self, run_id: str) -> list[dict[str, Any]]:
         with self._engine.connect() as conn:

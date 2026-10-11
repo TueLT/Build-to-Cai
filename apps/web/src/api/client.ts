@@ -884,6 +884,9 @@ export type MemberWriteReceipt = Schemas['MemberWriteReceipt'];
 /** `version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới). */
 export const getTemplateConfig = ({ version, ...options }: CallOptions & { version?: number }) =>
   request<TemplateConfigView>('/admin/template-config', { ...options, query: version ? { version } : undefined });
+/** Spec 063 §3: một file trong thư mục skill (text; scripts/assets đọc từ kho blob) để xem ở màn Template. */
+export const getTemplateSkillFile = ({ skill_id, path, version, ...options }: CallOptions & { skill_id: string; path: string; version?: number }) =>
+  request<Schemas['SkillFileView']>('/admin/template-config/skill-file', { ...options, query: { skill_id, path, ...(version ? { version } : {}) } });
 export const saveTemplateConfig = (body: SaveTemplateConfigCommand, options: CallOptions) =>
   request<TemplateConfigReceipt>('/admin/template-config', { ...options, method: 'PUT', body });
 export const createAdminMember = (body: CreateMemberCommand, options: CallOptions) =>

@@ -278,7 +278,7 @@ def run_scripted(rules):
 
 def test_handle_citation_resolves_to_source_id_and_text_is_clean():
     values = run_scripted([{"agent": "a", "phase": "act", "unless": ["metrics_results"],
-                            "calls": [{"name": "read_metrics", "arguments": METRIC_ARGS}]}, _final(["S2"])])
+                            "calls": [{"name": "metrics_query", "arguments": METRIC_ARGS}]}, _final(["S2"])])
     assert values["status"] == "succeeded"
     report = values["result"]["report"]
     assert report["source_refs"] == ["src-metric"] and report["observations"][0]["source_refs"] == ["src-metric"]
@@ -287,7 +287,7 @@ def test_handle_citation_resolves_to_source_id_and_text_is_clean():
 
 def test_history_only_or_unknown_handle_is_an_invalid_citation():
     values = run_scripted([{"agent": "a", "phase": "act", "unless": ["metrics_results"],
-                            "calls": [{"name": "read_metrics", "arguments": METRIC_ARGS}]},
+                            "calls": [{"name": "metrics_query", "arguments": METRIC_ARGS}]},
                            {**_final(["S1", "S77"]), "phase": "act"},
                            {**_final(["S2"]), "phase": "repair"}])
     assert values["status"] == "succeeded" and values["result"]["report"]["source_refs"] == ["src-metric"]

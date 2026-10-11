@@ -5,7 +5,8 @@ Quyền (mọi quyết định qua `PlatformServices.authorize`, có audit):
 - Tải lên: thành viên hội thoại (phòng: thành viên phòng) + `conversation.read` **trước khi đọc body** (`check_upload`),
   rồi `conversation.write` bind digest (tên + sha256) sau khi kiểm nội dung (như gửi tin nhắn).
 - Liệt kê, tải về: như đọc hội thoại (thành viên + `conversation.read`; phòng: thành viên phòng). File đã xóa → 410
-  `file_deleted`. File agent lưu (`origin = agent`, Spec 031 §1, Q20): theo câu trả lời đã tạo ra nó — còn "Chỉ bạn thấy"
+  `file_deleted`; nội dung không còn trong kho blob (volume mất/xóa tay, Spec 064) → 410 `file_content_missing`. File
+  agent lưu (`origin = agent`, Spec 031 §1, Q20): theo câu trả lời đã tạo ra nó — còn "Chỉ bạn thấy"
   thì chỉ requester; đã chia sẻ với nhóm thì mọi thành viên. Không xem được thì không có trong danh sách, tải về 403.
 - Xóa: người tải lên (còn đọc được hội thoại) hoặc quản trị org (`admin.view` trên org). Xóa mềm, idempotent.
 - Đính kèm (`attachment_refs` của tin nhắn/reply): mỗi `file_id` phải thuộc **chính** hội thoại đó và chưa xóa; không
@@ -20,6 +21,7 @@ from api.errors import ApiError
 from domain.canonical import proposal_content_digest
 from domain.uploads import InspectedFile, UploadRejected, inspect_upload
 from governance.auth.actions import Action, ResourceType
+from persistence.blobs import BlobNotFound
 from persistence.conversation_files import PgConversationFiles, UploadIdempotencyConflict
 from runtime_config import upload_max_bytes, upload_max_files_per_message
 from task_services.platform import Conflict, Denied, NotFound
@@ -126,7 +128,10 @@ class FileServices:
             raise ApiError(410, "file_deleted", "File đã bị xóa.")
         if row.get("origin") == "agent":
             self._services.authorize_history_source(context, f"file:{file_id}", conversation_id=row["conversation_id"])
-        return row, self._files.content(context.org_id, file_id)
+        try:
+            return row, self._files.content(context.org_id, file_id)
+        except BlobNotFound:
+            raise ApiError(410, "file_content_missing", "Nội dung file không còn trong kho.") from None
 
     # --- Xóa ---
 
@@ -168,4 +173,42 @@ def attachment_views(files: PgConversationFiles, org_id: str, rows: list[dict[st
             for item in row.get("attachment_refs") or [] if item in described]
 
 
-__all__ = ["Denied", "FileServices", "UploadTicket", "attachment_views", "too_large", "upload_error"]
+def saved_file_cards(engine, org_id: str, rows: list[dict[str, Any]]) -> None:
+    """Spec 063 §3 (C3): mọi file agent lưu bằng `files_save` trong một yêu cầu (cả agent con) hiện thành thẻ tải xuống dưới
+    **câu trả lời cuối** của yêu cầu đó (tin `msg:<run gốc>:final`), nối sau file đính kèm sẵn có của tin. Quyền đọc file
+    vẫn kiểm ở `GET /files/{file_id}/content`; tin riêng tư trong phòng đã bị ẩn trước bước này."""
+    from sqlalchemy import select
+
+    from persistence.conversation_files import META_COLUMNS
+    from persistence.schema import conversation_files, runs
+
+    finals = {row["run_id"]: row for row in rows
+              if row.get("run_id") and row.get("message_id") == f"msg:{row['run_id']}:final"
+              and not row.get("files_withheld")}
+    if not finals:
+        return
+    with engine.connect() as conn:
+        roots = set(conn.execute(select(runs.c.run_id).where(
+            runs.c.org_id == org_id, runs.c.run_id.in_(sorted(finals)), runs.c.parent_run_id.is_(None))).scalars())
+        if not roots:
+            return
+        tree = select(runs.c.run_id.label("run_id"), runs.c.run_id.label("root_id")).where(
+            runs.c.org_id == org_id, runs.c.run_id.in_(sorted(roots))).cte("tree", recursive=True)
+        tree = tree.union_all(select(runs.c.run_id, tree.c.root_id).where(
+            runs.c.org_id == org_id, runs.c.parent_run_id == tree.c.run_id))
+        found = conn.execute(select(*META_COLUMNS, tree.c.root_id).join(
+            tree, conversation_files.c.source_run_id == tree.c.run_id).where(
+            conversation_files.c.org_id == org_id, conversation_files.c.origin == "agent")
+            .order_by(conversation_files.c.created_seq)).mappings().all()
+    for item in found:
+        row = finals[item["root_id"]]
+        cards = list(row.get("attachments") or [])
+        if any(card["file_id"] == item["file_id"] for card in cards):
+            continue
+        cards.append({"file_id": item["file_id"], "name": item["name"], "mime_type": item["mime_type"],
+                      "kind": item["kind"], "size_bytes": item["size_bytes"], "deleted": item["deleted_at"] is not None})
+        row["attachments"] = cards
+
+
+__all__ = ["Denied", "FileServices", "UploadTicket", "attachment_views", "saved_file_cards", "too_large",
+           "upload_error"]

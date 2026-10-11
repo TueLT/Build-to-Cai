@@ -3,6 +3,6 @@ investigate_gate: false
 interactions: []
 # Evidence rule: KHÔNG khai (xem eval/README.md, mục "Khoảng trống platform"). Requirement của evidence rule là AND và áp
 # cho cả Template, nên không diễn đạt được "số liệu phải đến từ MỘT trong các nguồn" (A01 cite sandbox/export của A02–A04
-# hoặc lần chạy code của mình, A05 cite sandbox + export_kpi). Bất biến platform vẫn áp cho mọi run: mỗi observation phải
+# hoặc lần chạy code của mình, A05 cite sandbox + fleet_export_kpi). Bất biến platform vẫn áp cho mọi run: mỗi observation phải
 # cite source do tool/sandbox trả về thật trong cây run (harness/runtime/checks.py).
 evidence: []

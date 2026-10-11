@@ -41,7 +41,7 @@ function fileOf(id: string, templateId: string): string {
   if (id === 'agents-md') return `${root}AGENTS.md`;
   if (id === 'people') return tr('Người của tổ chức — lưu trong cơ sở dữ liệu theo từng phiên bản');
   if (id.startsWith('agent:')) return `${root}agents/${id.slice(6)}.yaml`;
-  if (id.startsWith('skill:')) return `${root}skills/${id.slice(6)}.md`;
+  if (id.startsWith('skill:')) return `${root}skills/${id.slice(6)}/SKILL.md`;
   return `${root}${id}.yaml`;
 }
 
@@ -320,7 +320,7 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
     { title: tr('Phòng, quy tắc, lịch'), ids: ['rooms', 'rules', 'triggers'] },
     ...(model.skillIds.length ? [{ title: tr('Kỹ năng'), ids: model.skillIds.map((f) => `skill:${f}`) }] : []),
   ];
-  const ctx: EditorContext = { model, base, draft, v, open, setOpen, forgetOpen, update, toast };
+  const ctx: EditorContext = { model, base, draft, v, open, setOpen, forgetOpen, update, toast, devUser };
   const statusClass = errCount ? 'bad' : dirtyCount ? 'warn' : 'ok';
   const statusText = errCount ? tr('{{n}} lỗi cần sửa', { n: errCount }) : dirtyCount ? tr('{{n}} thay đổi chưa lưu', { n: dirtyCount }) : tr('Không có thay đổi so với v{{v}}', { v: version });
   const grouped = new Map<string, typeof changes>();

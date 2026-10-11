@@ -21,8 +21,9 @@ import { changeLanguage } from '../../i18n';
 import { useHumanizeRefs } from './identityDisplay';
 
 /** Kind notification platform hiển thị (Spec 011 §3); kind lạ dùng nhãn chung. */
-const KNOWN_KINDS = ['task.assigned', 'task.cancelled', 'routine.alert', 'request.failed', 'approval.requested', 'access.requested',
-  'room.question', 'room.mention', 'template_change.requested', 'template_change.decided'];
+// Spec 063 §3: `agent.message` (agent gọi `notify`), `routine.failed` (routine chạy lỗi).
+const KNOWN_KINDS = ['task.assigned', 'task.cancelled', 'routine.alert', 'routine.failed', 'request.failed', 'approval.requested',
+  'access.requested', 'room.question', 'room.mention', 'template_change.requested', 'template_change.decided', 'agent.message'];
 
 export function notificationKindKey(kind: string): string {
   return `notifications.kinds.${KNOWN_KINDS.includes(kind) ? kind.replace('.', '_') : 'other'}`;
@@ -36,6 +37,8 @@ const KIND_TONE: Record<string, string> = {
   'access.requested': 'text-[var(--amber)]',
   'task.assigned': 'text-[var(--blue)]',
   'routine.alert': 'text-[var(--green)]',
+  'routine.failed': 'text-[var(--red)]',
+  'agent.message': 'text-[var(--blue)]',
   'room.question': 'text-[var(--amber)]',
   'room.mention': 'text-[var(--blue)]',
 };

@@ -39,13 +39,17 @@ def target(server, token="test-fleet-db-token") -> McpTarget:
                      headers={"Authorization": f"Bearer {token}"})
 
 
-METRIC_TOOLS = {"chi_so_san_sang_xe": "tinh_trang_xe", "xe_chua_san_sang": "tinh_trang_xe",
-                "chi_so_tram_sac": "ha_tang_sac", "chi_so_dap_ung_nhu_cau": "nhu_cau_khu_vuc"}
+METRIC_TOOLS = {"fleet_get_readiness": "tinh_trang_xe", "fleet_list_unready_vehicles": "tinh_trang_xe",
+                "fleet_get_station_metrics": "ha_tang_sac", "fleet_get_demand_fulfillment": "nhu_cau_khu_vuc"}
 
 
 def test_tools_are_per_domain_read_only_and_flat(server):
     tools = {tool.name: tool for tool in list_tools(target(server), McpSettings.from_env())}
-    assert set(tools) == {f"{kind}_{domain}" for kind in ("describe", "export") for domain in DOMAINS} | set(METRIC_TOOLS)
+    # Spec 063: `fleet_<verb>_<miền tiếng Anh>`; khóa miền (tên schema/role DB) giữ nguyên.
+    assert set(tools) == {f"fleet_{kind}_{server_module.TOOL_SLUGS[domain]}" for kind in ("describe", "export")
+                          for domain in DOMAINS} | set(METRIC_TOOLS)
+    assert server_module.TOOL_SLUGS == {"tinh_trang_xe": "vehicles", "ha_tang_sac": "charging",
+                                        "nhu_cau_khu_vuc": "demand", "kpi": "kpi"}
     for tool in tools.values():
         assert tool.annotations.read_only_hint is True and tool.annotations.destructive_hint is False
         properties = tool.input_schema["properties"]
@@ -56,10 +60,10 @@ def test_tools_are_per_domain_read_only_and_flat(server):
     for name, domain in METRIC_TOOLS.items():
         assert tools[name].description.startswith(server_module.DOMAINS[domain].agent)
         assert not tools[name].input_schema.get("required")
-    export = tools["export_tinh_trang_xe"].input_schema
+    export = tools["fleet_export_vehicles"].input_schema
     assert export["required"] == ["view"]
     assert set(export["properties"]) == {"view", "time_from", "time_to", "filters", "columns", "limit"}
-    assert "required" not in tools["describe_kpi"].input_schema or not tools["describe_kpi"].input_schema["required"]
+    assert "required" not in tools["fleet_describe_kpi"].input_schema or not tools["fleet_describe_kpi"].input_schema["required"]
 
 
 def test_bearer_required(server):
@@ -77,28 +81,28 @@ def test_errors_are_structured_and_arguments_checked_before_db(server):
         return remote_error_code(result)
 
     # Không có URL DB (chưa setup) → database_unavailable, server không chết.
-    assert code("export_nhu_cau_khu_vuc", {"view": "ke_hoach_phan_bo"}) == "database_unavailable"
-    assert code("describe_kpi", {}) == "database_unavailable"
+    assert code("fleet_export_demand", {"view": "ke_hoach_phan_bo"}) == "database_unavailable"
+    assert code("fleet_describe_kpi", {}) == "database_unavailable"
     # Kiểm tham số không cần DB.
-    assert code("export_tinh_trang_xe", {"view": "phien_sac"}) == "unknown_view"
-    assert code("export_tinh_trang_xe", {"view": "api_ha_tang_sac.phien_sac"}) == "unknown_view"
-    assert code("export_tinh_trang_xe", {"view": "vehicle_status_log"}) == "time_window_required"
-    assert code("export_tinh_trang_xe", {"view": "vehicle_status_log", "time_from": "2026-09-29"}) == \
+    assert code("fleet_export_vehicles", {"view": "phien_sac"}) == "unknown_view"
+    assert code("fleet_export_vehicles", {"view": "api_ha_tang_sac.phien_sac"}) == "unknown_view"
+    assert code("fleet_export_vehicles", {"view": "vehicle_status_log"}) == "time_window_required"
+    assert code("fleet_export_vehicles", {"view": "vehicle_status_log", "time_from": "2026-09-29"}) == \
         "time_window_required"
-    assert code("export_kpi", {"view": "kpi_snapshot", "time_from": "29/09/2026", "time_to": "2026-09-29"}) == \
+    assert code("fleet_export_kpi", {"view": "kpi_snapshot", "time_from": "29/09/2026", "time_to": "2026-09-29"}) == \
         "invalid_time"
-    assert code("export_kpi", {"view": "kpi_snapshot", "time_from": "2026-09-29", "time_to": "2026-09-28"}) == \
+    assert code("fleet_export_kpi", {"view": "kpi_snapshot", "time_from": "2026-09-29", "time_to": "2026-09-28"}) == \
         "invalid_time"
-    assert code("export_nhu_cau_khu_vuc", {"view": "ke_hoach_phan_bo", "filters": "diem_id=D01"}) == "invalid_filters"
-    assert code("export_nhu_cau_khu_vuc", {"view": "ke_hoach_phan_bo", "filters": '{"diem_id": {"$ne": 1}}'}) == \
+    assert code("fleet_export_demand", {"view": "ke_hoach_phan_bo", "filters": "diem_id=D01"}) == "invalid_filters"
+    assert code("fleet_export_demand", {"view": "ke_hoach_phan_bo", "filters": '{"diem_id": {"$ne": 1}}'}) == \
         "invalid_filters"
     # Danh mục ổn định (geo, calendar…) là Google Sheet trên Drive, không còn là view của fleet-db (Spec 035).
-    assert code("export_tinh_trang_xe", {"view": "vehicle_master"}) == "unknown_view"
+    assert code("fleet_export_vehicles", {"view": "vehicle_master"}) == "unknown_view"
     # View ảo trạng thái tại mốc: bắt buộc time_to (mốc), kiểm trước khi chạm DB.
-    assert code("export_tinh_trang_xe", {"view": "vehicle_status_asof", "time_from": "2026-09-28"}) == \
+    assert code("fleet_export_vehicles", {"view": "vehicle_status_asof", "time_from": "2026-09-28"}) == \
         "time_window_required"
     # Lỗi kèm lời giải thích để model tự sửa: view sai → liệt kê view hợp lệ (gồm view ảo).
-    result = call_tool(target(server), settings, "export_tinh_trang_xe", {"view": "vehicle_master"})
+    result = call_tool(target(server), settings, "fleet_export_vehicles", {"view": "vehicle_master"})
     message = remote_error_message(result)
     assert "vehicle_status_log" in message and "vehicle_status_asof" in message
 
@@ -309,12 +313,12 @@ def test_metric_tools_check_arguments_before_db(server):
         return remote_error_code(result)
 
     # Tham số sai → lỗi có cấu trúc trước khi chạm DB; tham số đúng nhưng chưa có URL DB → database_unavailable.
-    assert code("chi_so_san_sang_xe", {"moc": "29/09/2026"}) == "invalid_time"
-    assert code("chi_so_san_sang_xe", {"nhom_diem": "khu vực 1"}) == "invalid_argument"
-    assert code("chi_so_san_sang_xe", {"nhom_diem": '{"Nhóm": []}'}) == "invalid_argument"
-    assert code("xe_chua_san_sang", {"diem_id": "D01,'x'--"}) == "invalid_argument"
-    assert code("chi_so_dap_ung_nhu_cau", {"ca": "toi"}) == "invalid_argument"
-    assert code("chi_so_tram_sac", {"moc": "2026-13-01"}) == "invalid_time"
+    assert code("fleet_get_readiness", {"moc": "29/09/2026"}) == "invalid_time"
+    assert code("fleet_get_readiness", {"nhom_diem": "khu vực 1"}) == "invalid_argument"
+    assert code("fleet_get_readiness", {"nhom_diem": '{"Nhóm": []}'}) == "invalid_argument"
+    assert code("fleet_list_unready_vehicles", {"diem_id": "D01,'x'--"}) == "invalid_argument"
+    assert code("fleet_get_demand_fulfillment", {"ca": "toi"}) == "invalid_argument"
+    assert code("fleet_get_station_metrics", {"moc": "2026-13-01"}) == "invalid_time"
     for tool in METRIC_TOOLS:
         assert code(tool, {}) == "database_unavailable"
 
@@ -335,7 +339,7 @@ def test_scope_arguments_parse_to_id_lists_and_groups():
 
 
 def test_readiness_follows_skill_definition_and_breakdown_sums_to_100():
-    """Skill chi-so-tinh-trang-xe: sẵn sàng = SAN_SANG, DANG_CHAY, DANG_SAC; CHO_SAC và mọi trạng thái khác là chưa sẵn
+    """Skill computing-vehicle-metrics: sẵn sàng = SAN_SANG, DANG_CHAY, DANG_SAC; CHO_SAC và mọi trạng thái khác là chưa sẵn
     sàng; mẫu số = mọi xe; phân rã theo (trang_thai, trang_thai_con), tỷ trọng tổng đúng 100."""
     def rows(*states):
         return [{"vehicle_id": f"V{i}", "diem_id": "P1", "trang_thai": status, "trang_thai_con": sub,

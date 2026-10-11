@@ -127,8 +127,9 @@ def _issues(error: TemplateError) -> str:
 
 def test_sample_template_validates_with_sandbox_on(template):
     assert {tool.tool_id: tool.result for tool in template.tools} == {
-        "code_sandbox": "context", "conversation_files": "context", "ticket_export": "file", "ticket_lookup": "context"}
-    assert all("code_sandbox" in agent.tools and "conversation_files" in agent.tools for agent in template.agents)
+        "sandbox_run": "context", "files_list": "context", "files_read": "context", "files_save": "context",
+        "ticket_export": "file", "ticket_lookup": "context"}
+    assert all({"sandbox_run", "files_list", "files_read", "files_save"} <= set(agent.tools) for agent in template.agents)
 
 
 def test_off_backend_rejects_template_binding_code_sandbox(template, monkeypatch):
@@ -137,13 +138,13 @@ def test_off_backend_rejects_template_binding_code_sandbox(template, monkeypatch
         check_template(template)
     text = _issues(error.value)
     assert "tools[1]" in text and "hiện là off" in text
-    # `conversation_files` (Spec 031 §1) không cần sandbox: file hội thoại là lưu trữ của platform.
-    assert "conversation_files" not in text
-    # Không agent nào bind code_sandbox → Template vẫn seed được khi tắt (binding trong tools.yaml chỉ là catalog); skill
-    # cần code_sandbox bỏ theo.
+    # Tool file hội thoại (Spec 031 §1, Spec 063) không cần sandbox: file hội thoại là lưu trữ của platform.
+    assert "files_" not in text
+    # Không agent nào bind sandbox_run → Template vẫn seed được khi tắt (binding trong tools.yaml chỉ là catalog); skill
+    # cần sandbox_run bỏ theo.
     def drop_sandbox_tools(agent):
-        agent.update(tools=[t for t in agent["tools"] if t != "code_sandbox"])
-        agent.update(skills=[s for s in agent.get("skills", []) if s != "sandbox-data-analysis"])
+        agent.update(tools=[t for t in agent["tools"] if t != "sandbox_run"])
+        agent.update(skills=[s for s in agent.get("skills", []) if s != "analyzing-data"])
 
     without = _variant(template, lambda c: [drop_sandbox_tools(a) for a in c["agents"]])
     assert check_template(without) is without
@@ -157,7 +158,7 @@ def test_code_sandbox_only_for_openai_models(template, tmp_path):
     with pytest.raises(TemplateError) as error:
         check_template(template, models_file=models_file)
     text = _issues(error.value)
-    assert "agents/data-lead.yaml: tools[1]: code_sandbox backend hosted chỉ bind được cho agent dùng model provider " \
+    assert "agents/data-lead.yaml: tools[1]: sandbox_run backend hosted chỉ bind được cho agent dùng model provider " \
            "openai" in text
     assert "ticket-analyst" not in text  # model-specialist vẫn là openai
 
@@ -171,7 +172,7 @@ def test_result_file_only_for_read_connector_tools(template):
         return change
 
     with pytest.raises(TemplateError) as error:
-        check_template(_variant(template, mark("code_sandbox")))
+        check_template(_variant(template, mark("sandbox_run")))
     assert "tools.yaml: tools[0].result: result: file chỉ dùng cho tool connector mcp đọc" in _issues(error.value)
 
     def write_tool(content):
@@ -180,12 +181,12 @@ def test_result_file_only_for_read_connector_tools(template):
                                             "risk_tier": "W"}})
     with pytest.raises(TemplateError) as error:
         check_template(_variant(template, write_tool))
-    assert "tools[4].result: result: file chỉ dùng cho tool connector mcp đọc" in _issues(error.value)
+    assert "tools[6].result: result: file chỉ dùng cho tool connector mcp đọc" in _issues(error.value)
 
 
 def test_code_sandbox_binding_has_no_connector_and_result_default_keeps_digest(template):
     with pytest.raises(ValueError):
-        ToolBinding(tool_id="code_sandbox", connector="mcp", params={"server_ref": "env:X"})
+        ToolBinding(tool_id="sandbox_run", connector="mcp", params={"server_ref": "env:X"})
     assert "result" not in ToolBinding(tool_id="ticket_lookup", connector="mcp").model_dump()
     assert ToolBinding(tool_id="t", connector="mcp", result="file").model_dump()["result"] == "file"
     # Template cũ (không khai result) giữ nguyên nội dung/digest.
@@ -198,14 +199,14 @@ def test_code_sandbox_binding_has_no_connector_and_result_default_keeps_digest(t
 
 def test_code_sandbox_grant_and_source_ids(template):
     agent = next(a for a in template.agents if a.member_id == ANALYST)
-    assert (Action.SOURCE_READ, "code_sandbox") in agent_read_resources(agent)
-    definition = BUILTIN_TOOL_DEFINITIONS["code_sandbox"]
-    assert {(r.action, r.resource_id) for r in definition.required_actions} == {(Action.SOURCE_READ, "code_sandbox")}
+    assert (Action.SOURCE_READ, "sandbox_run") in agent_read_resources(agent)
+    definition = BUILTIN_TOOL_DEFINITIONS["sandbox_run"]
+    assert {(r.action, r.resource_id) for r in definition.required_actions} == {(Action.SOURCE_READ, "sandbox_run")}
     source = sandbox_source_id("ci_abc-123")
-    assert parse_sandbox_source_id(source) == "ci_abc-123" and source_resource_id(source) == "code_sandbox"
+    assert parse_sandbox_source_id(source) == "ci_abc-123" and source_resource_id(source) == "sandbox_run"
     assert parse_sandbox_source_id("sandbox:../x") is None and source_resource_id("sandbox:../x") == "sandbox:../x"
     with pytest.raises(ValueError):
-        ToolCallOutcome(tool_id="code_sandbox", args={})
+        ToolCallOutcome(tool_id="sandbox_run", args={})
 
 
 def test_describe_table_csv_json_text():
@@ -439,8 +440,8 @@ def test_runtime_finish_records_each_execution_and_saves_produced_files():
     response = FakeResponse(output_parsed=None, output=[code_call("ci_1", container, "df = 1", logs="ok"),
                                                         code_call("ci_2", container, "print(2)", logs="2")])
     results = turn.finish(response, 1234)
-    assert [(r.tool_id, r.call_id, r.status) for r in results] == [("code_sandbox", "ci_1", "ok"),
-                                                                    ("code_sandbox", "ci_2", "ok")]
+    assert [(r.tool_id, r.call_id, r.status) for r in results] == [("sandbox_run", "ci_1", "ok"),
+                                                                    ("sandbox_run", "ci_2", "ok")]
     assert [e["execution"].call_id for e in store.executions] == ["ci_1", "ci_2"]
     assert all(e["duration_ms"] == 1234 and [f.file_id for f in e["files"]] == ["rf_a"] for e in store.executions)
     assert [len(e["produced"]) for e in store.executions] == [0, 1]  # file gắn với lần chạy cuối của lượt
@@ -537,13 +538,13 @@ def test_model_port_without_code_sandbox_binding_sends_no_hosted_tool(registry, 
     client.responses.handler = lambda request: FakeResponse(output_parsed=decision())
     other = TemplateAgentRegistry(
         Template.model_validate({**template_content(template), "agents": [
-            {**a, "tools": [t for t in a["tools"] if t != "code_sandbox"]} for a in template_content(template)["agents"]]}),
+            {**a, "tools": [t for t in a["tools"] if t != "sandbox_run"]} for a in template_content(template)["agents"]]}),
         registry.template_pin, REPO / "configs" / "models.json", revisions={},
         active_agent_ids={LEAD, ANALYST})
     port = model_port(other, client, runtime_for(MemoryStore([]), client))
     assert isinstance(port.decide(CONTEXT), FinalOutcome)
     (request,) = client.responses.calls
-    assert "tools" not in request and "include" not in request and "code_sandbox:" not in request_text(request)
+    assert "tools" not in request and "include" not in request and "sandbox_run:" not in request_text(request)
 
 
 def test_model_port_reports_sandbox_disabled_when_runtime_missing(registry):
@@ -552,7 +553,7 @@ def test_model_port_reports_sandbox_disabled_when_runtime_missing(registry):
     port = model_port(registry, client, None)
     port.decide(CONTEXT)
     (request,) = client.responses.calls
-    assert "tools" not in request and "code_sandbox chưa bật" in request_text(request)
+    assert "tools" not in request and "sandbox_run chưa bật" in request_text(request)
 
 
 def test_model_port_recreates_expired_container_and_retries_once(registry):
@@ -614,7 +615,7 @@ def test_model_step_merges_sandbox_results_so_the_same_turn_can_cite_them():
     context = ModelContext(run_id="run-1", agent_id=ANALYST, phase="act", objective="x", scope_ref="s")
     update = _model_step(PublishingModel(), state, context, Budgets(run=RunLimits(steps=4)))
     assert update["model_steps"] == 1  # nhiều lần chạy code trong một lượt vẫn là một bước model
-    assert [item["tool_id"] for item in update["tool_results"]] == ["code_sandbox"]
+    assert [item["tool_id"] for item in update["tool_results"]] == ["sandbox_run"]
     assert "sandbox:ci_g" in known_source_ids({**state, **update})
 
 

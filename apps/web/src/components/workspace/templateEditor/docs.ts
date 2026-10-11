@@ -50,6 +50,9 @@ export function modelFrom(content: ApiContent, meta: { templateId: string; orgId
     docs[`skill:${skill.skill_id}`] = {
       front: { skill_id: skill.skill_id, name: skill.name, description: skill.description, required_tools: clone(skill.required_tools ?? []) },
       body: skill.instructions,
+      // Spec 063 §3: file text kèm (sửa được) và manifest scripts/assets (chỉ xem; đổi bằng seed lại).
+      references: clone(skill.references ?? {}),
+      files: clone(skill.files ?? []),
     };
   }
   return { docs, agentIds: content.agents.map((a) => a.member_id), skillIds: content.skills.map((s) => s.skill_id), ...meta };
@@ -61,8 +64,9 @@ export function contentFrom(model: Model, docs: Docs): ApiContent {
     name: docs.template.name, description: docs.template.description ?? '', shared_instructions: docs['agents-md'].text ?? '',
     agents: model.agentIds.map((id) => docs[`agent:${id}`]),
     skills: model.skillIds.map((id) => {
-      const { front, body } = docs[`skill:${id}`];
-      return { skill_id: front.skill_id, name: front.name, description: front.description, required_tools: front.required_tools ?? [], instructions: body };
+      const { front, body, references, files } = docs[`skill:${id}`];
+      return { skill_id: front.skill_id, name: front.name, description: front.description, required_tools: front.required_tools ?? [], instructions: body,
+        ...(references && Object.keys(references).length ? { references } : {}), ...(files?.length ? { files } : {}) };
     }),
     corpora: docs.corpora.corpora, tools: docs.tools.tools, effects: docs.effects.effects, roles: docs.roles.roles,
     rooms: docs.rooms.rooms, triggers: docs.triggers.triggers, rules: docs.rules, people: docs.people as ApiContent['people'],
@@ -232,7 +236,7 @@ export function validate(model: Model, base: Docs, d: Docs, actions: string[]): 
     refs(e, 'tools', a.tools, TL, tr('công cụ')); refs(e, 'corpora', a.corpora, CO, tr('kho tri thức')); refs(e, 'skills', a.skills, SK, tr('kỹ năng'));
     refs(e, 'effects', a.effects, EF, tr('hành động')); refs(e, 'delegates', a.delegates, AG, 'agent');
     if (a.interaction) refs(e, 'interaction.participants', a.interaction.participants, AG, 'agent');
-    // Kỹ năng bind cho agent cần đủ công cụ của nó (như `template.validate`), vd skill lập kế hoạch cần tool `plan`.
+    // Kỹ năng bind cho agent cần đủ công cụ của nó (như `template.validate`), vd skill lập kế hoạch cần tool `plan_update`.
     (a.skills || []).filter((sid: string) => SK.includes(sid)).forEach((sid: string) => {
       const need = arr(d[`skill:${sid}`]?.front, 'required_tools').filter((tool: string) => !(a.tools || []).includes(tool));
       if (need.length) bad(e, 'skills', tr('Kỹ năng “{{v}}” cần công cụ {{tools}} nhưng agent chưa chọn.', { v: sid, tools: need.join(', ') }));

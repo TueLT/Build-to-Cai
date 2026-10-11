@@ -1,5 +1,7 @@
 # SPEC 039 — Danh mục tool khai một lần, phạm vi tài nguyên theo agent
 
+> Tên tool đổi theo [Spec 063](063-tools-skills-naming-and-capabilities.md): effect `sheet_*` → tên tool ghi (`sheets_update_cells`…), `drive_list_folder` → `drive_list`, `sheets_outline` → `sheets_describe`.
+
 - Trạng thái: **Draft (đã hiện thực, chờ Project Lead duyệt)**.
 - Nhánh: chưa tạo.
 - Sửa [Spec 032](032-green-sm-google-drive.md) §2 (giới hạn thư mục khai ở binding) và [Spec 034](034-green-sm-human-drive-layout.md)

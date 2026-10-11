@@ -252,7 +252,7 @@ def openai_reranker(client: Any, settings: RetrievalSettings,
 
 # --- Pipeline ---
 
-# (tên bước, inputs, outputs) → ghi một span con của span hiện hành (tool `retrieve_evidence`); None = không trace.
+# (tên bước, inputs, outputs) → ghi một span con của span hiện hành (tool `knowledge_search`); None = không trace.
 TraceStep = Callable[[str, Mapping[str, Any], Mapping[str, Any]], None]
 
 

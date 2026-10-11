@@ -76,7 +76,7 @@ class ConnectorToolPort(Protocol):
 class RetrievalApprovalPort(Protocol):
     """Luật duyệt truy xuất của Template (Phase H): corpus cần duyệt mà truy vấn này sẽ chạm tới.
 
-    Tính cùng tập corpus đích với `retrieve_evidence` (corpus_refs tường minh, hoặc mọi corpus
+    Tính cùng tập corpus đích với `knowledge_search`/`knowledge_read` (corpus_refs tường minh, hoặc mọi corpus
     được bind và được phép khi để trống) nhưng không truy xuất gì.
     """
 
@@ -105,8 +105,11 @@ class EffectPort(Protocol):
 
 
 class FileReadPort(Protocol):
-    """Built-in `read_file` (Spec 026): đoạn văn bản của file hội thoại được đưa cho run. File không được đưa/đã xóa/
-    không phải văn bản → kết quả `status=error`; requester mất quyền đọc hội thoại → `status=denied` (run chờ quyền)."""
+    """Phần đọc file đính kèm của built-in `files_read` (Spec 026; thay `read_file`, Spec 063): đoạn văn bản của file
+    được đưa cho run. File không được đưa/đã xóa/không phải văn bản → kết quả `status=error`; requester mất quyền đọc
+    hội thoại → `status=denied` (run chờ quyền). `serves`: file là file văn bản được đưa cho run (đọc qua port này)."""
+
+    def serves(self, run_id: str, file_id: str) -> bool: ...
 
     def read_file(self, query: FileQuery, *, run_id: str, scope_ref: str, call_id: str) -> ToolCallResult: ...
 
@@ -120,7 +123,7 @@ class MemoryPort(Protocol):
 
 
 class MeetingPort(Protocol):
-    """Built-in `find_meeting_time` (Spec 057 §4): khung giờ trống chung với đồng nghiệp. Lỗi (người được mời không
+    """Built-in `calendar_find_free_slots` (Spec 057 §4): khung giờ trống chung với đồng nghiệp. Lỗi (người được mời không
     hợp lệ, server lịch không truy cập được…) → kết quả `status=error`/cờ trong kết quả, run không chết; mất quyền →
     `status=denied` (run chờ quyền)."""
 
@@ -128,7 +131,7 @@ class MeetingPort(Protocol):
 
 
 class TemplateChangePort(Protocol):
-    """Built-in `template_change` (Spec 058 §8): tạo yêu cầu sửa Template cho admin duyệt, dưới danh tính requester
+    """Built-in `template_request_change` (Spec 058 §8): tạo yêu cầu sửa Template cho admin duyệt, dưới danh tính requester
     (requester có `template.propose` ∩ agent bind tool). Không áp thay đổi. Lỗi (thiếu quyền, đối tượng không có, thay
     đổi không hợp lệ, requester tự sửa được) → `status=error` kèm thông điệp cho model báo lại requester."""
 
@@ -137,7 +140,7 @@ class TemplateChangePort(Protocol):
 
 class TaskJoinPort(Protocol):
     """Spec 062 §5: việc đang chạy khác của chính requester với cùng agent gốc trong hội thoại (`running_tasks`), và
-    `join_task` — chuyển tin mở request của run gốc thành câu trả lời (việc đang hỏi requester) hoặc điều hướng của việc
+    `task_join` — chuyển tin mở request của run gốc thành câu trả lời (việc đang hỏi requester) hoặc điều hướng của việc
     #n, dưới danh tính requester (`request.reply`, cùng đường với `POST /runs/{id}/replies|guidance`).
 
     - `running_tasks(run_id)`: mỗi việc một dòng "#n · tên việc · trạng thái"; rỗng khi run không phải run gốc của
@@ -154,7 +157,7 @@ class TaskJoinPort(Protocol):
 
 
 class SandboxExecPort(Protocol):
-    """Built-in `code_sandbox` backend docker (Spec 031 §2): chạy code Python trong container không mạng của cây run.
+    """Built-in `sandbox_run` backend docker (Spec 031 §2): chạy code Python trong container không mạng của cây run.
 
     Platform là bên chạy: file của run được phép thấy được materialize vào `/work`, code chạy với trần
     CPU/RAM/thời gian, file sinh ra thành file của run, mỗi lần chạy là một nguồn `sandbox:<call_id>` có audit trước
@@ -165,7 +168,8 @@ class SandboxExecPort(Protocol):
 
 
 class ConversationFilesPort(Protocol):
-    """Built-in `conversation_files` (Spec 031 §1): file của hội thoại và file của yêu cầu.
+    """Built-in `files_list` / `files_read` / `files_save` (Spec 031 §1, tách theo Spec 063; `op` của query theo tool): file
+    của hội thoại và file của yêu cầu.
 
     `list`/`read` file của yêu cầu (mỗi file còn `source.read` trên nguồn tạo ra — requester ∩ agent ∩ task, có audit)
     và file của hội thoại (membership hội thoại + câu trả lời tạo ra file đã chia sẻ, Q20); `write`/`keep` lưu file mới

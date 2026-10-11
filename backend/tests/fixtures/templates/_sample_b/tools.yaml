@@ -1,5 +1,5 @@
 tools:
-  - tool_id: retrieve_evidence
+  - tool_id: knowledge_search
     description: Tìm đoạn trích trong corpus được bind cho agent
 
   # Tool connector MCP (Spec 012): tra ticket trên bàn dịch vụ tổng hợp (fixture MCP server trong

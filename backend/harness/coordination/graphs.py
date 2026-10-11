@@ -25,7 +25,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from functools import partial
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, Literal, TypedDict
 
 from langgraph.config import get_config
@@ -85,9 +85,22 @@ from harness.runtime.types import (
     PAUSE_REQUESTED,
     PROVIDER_BACKOFF,
     PROVIDER_UNAVAILABLE,
+    FILES_LIST_TOOL_ID,
+    FILES_READ_TOOL_ID,
+    FILES_SAVE_TOOL_ID,
+    FILES_TOOL_IDS,
+    KNOWLEDGE_READ_TOOL_ID,
+    KNOWLEDGE_SEARCH_TOOL_ID,
+    KNOWLEDGE_TOOL_IDS,
     LOAD_SKILL_TOOL_ID,
-    READ_FILE_TOOL_ID,
+    MEETING_TOOL_ID,
+    MEMORY_TOOL_ID,
+    METRICS_TOOL_ID,
     SANDBOX_TOOL_ID,
+    TEMPLATE_CHANGE_TOOL_ID,
+    ROUTINE_LIST_TOOL_ID,
+    NOTIFY_TOOL_ID,
+    FileQuery,
     AskParentOutcome,
     ChildResult,
     JoinTaskOutcome,
@@ -183,7 +196,7 @@ def denied_refs(request: ToolRequestOutcome) -> list[str]:
     """Corpus của lần truy xuất bị từ chối (review UX 04/10 #4): `corpus_refs` hoặc corpus của `section_refs`
     (`<corpus>#<n>`, Spec 053). Truy xuất không nêu corpus → [] (câu chờ quyền chung)."""
     query = request.knowledge_query
-    if request.tool != "retrieve_evidence" or query is None:
+    if request.tool not in KNOWLEDGE_TOOL_IDS or query is None:
         return []
     corpora = [*query.corpus_refs, *(ref.rpartition("#")[0] for ref in query.section_refs or [])]
     return [f"knowledge:{corpus}" for corpus in dict.fromkeys(corpus for corpus in corpora if corpus)]
@@ -1046,7 +1059,7 @@ def _base_context(state: dict[str, Any],
              feedback: str | None = None, debate_config: DebateConfig | None = None,
              policy: ContextPolicy | None = None, plan_policy: PlanPolicy | None = None) -> ModelContext:
     """Context lượt model từ state. `policy` (Spec 041): kết quả tool cũ đã dùng thành dòng tóm tắt, kết quả con cô
-    đọng; state (evidence thô) không đổi. `plan_policy` (Spec 042): agent bind tool `plan` → `planning` + kế hoạch của
+    đọng; state (evidence thô) không đổi. `plan_policy` (Spec 042): agent bind tool `plan_update` → `planning` + kế hoạch của
     run kèm trạng thái từng bước."""
     view = view_state(state, policy, phase)
     proposal = state.get("proposal")
@@ -1103,8 +1116,12 @@ def build_agent_graph(
     memory: MemoryPort | None = None,
     meeting: MeetingPort | None = None,
     template_change: TemplateChangePort | None = None,
+    routines: Any = None,
+    notify: Any = None,
     sandbox_exec: SandboxExecPort | None = None,
     conversation_files: ConversationFilesPort | None = None,
+    knowledge_tools: Collection[str] | None = None,
+    files_tools: Collection[str] | None = None,
     skills: SkillLoader | None = None,
     context_policy: ContextPolicy | None = None,
     cached_input_weight: float = 1.0,
@@ -1144,26 +1161,29 @@ def build_agent_graph(
       final; run con không stream. None = tắt.
     - `activity` (Spec 025): dòng hoạt động của run (bước model, lời gọi tool, lần chạy sandbox; tóm tắt suy nghĩ
       của từng bước). None = không ghi. Lỗi ghi không chặn run.
-    - `files` (Spec 026): built-in `read_file` đọc văn bản của file hội thoại được đưa cho run; None = agent không
-      bind `read_file` (outcome gọi tool đó bị trả lại model sửa như trên). Kết quả vào `tool_results`.
+    - `files` (Spec 026; Spec 063: phần đọc file đính kèm của `files_read`, thay `read_file`): đọc văn bản của file đính
+      kèm được đưa cho run; None = agent không bind `files_read`. Kết quả vào `tool_results`.
     - `memory` (F16): built-in `memory` chạy sáu lệnh trên kho `/memories` của (org, agent); None = agent không
       bind `memory`. Kết quả (kèm evidence của revision) vào `tool_results`; lỗi lệnh là kết quả có cấu trúc, run
       không chết.
-    - `meeting` (Spec 057 §4): built-in `find_meeting_time` (khung giờ trống chung với đồng nghiệp); None = agent không
-      bind tool đó. Kết quả vào `tool_results`.
-    - `template_change` (Spec 058 §8): built-in `template_change` gửi yêu cầu sửa Template cho admin duyệt thay requester
-      (không áp thay đổi); None = agent không bind tool đó. Kết quả vào `tool_results`.
-    - `sandbox_exec` (Spec 031 §2): built-in `code_sandbox` backend docker — code chạy trong container không mạng của
+    - `meeting` (Spec 057 §4): built-in `calendar_find_free_slots` (khung giờ trống chung với đồng nghiệp); None = agent
+      không bind tool đó. Kết quả vào `tool_results`.
+    - `template_change` (Spec 058 §8): built-in `template_request_change` gửi yêu cầu sửa Template cho admin duyệt thay
+      requester (không áp thay đổi); None = agent không bind tool đó. Kết quả vào `tool_results`.
+    - `sandbox_exec` (Spec 031 §2): built-in `sandbox_run` backend docker — code chạy trong container không mạng của
       cây run như tool call thường; None = agent không bind tool đó (hoặc backend hosted, code đi trong lượt model theo
       Spec 024, không qua `tool_request`). Kết quả vào `tool_results`.
-    - `conversation_files` (Spec 031 §1): built-in `conversation_files` — file của hội thoại (bền qua các yêu cầu) và
-      file của yêu cầu; `write`/`keep` lưu file mới vào hội thoại kèm nguồn run đã dùng (`citable_source_ids`, ghi gốc).
-      None = agent không bind tool đó. Kết quả vào `tool_results`.
-    - `skills` (Spec 062 D24): built-in `load_skill` — thân skill bind cho agent theo snapshot đã pin (prompt native chỉ
+    - `conversation_files` (Spec 031 §1, tách theo Spec 063): built-in `files_list` / `files_read` / `files_save` — file
+      của hội thoại (bền qua các yêu cầu) và file của yêu cầu; `files_save` lưu file mới vào hội thoại kèm nguồn run đã
+      dùng (`citable_source_ids`, ghi gốc). None = agent không bind tool file nào. Kết quả vào `tool_results`.
+    - `knowledge_tools` / `files_tools` (Spec 063): tool built-in agent bind trong nhóm dùng chung port `knowledge` /
+      `conversation_files` (`knowledge_search`/`knowledge_read`; `files_list`/`files_read`/`files_save`). None = cả
+      nhóm khi có port.
+    - `skills` (Spec 062 D24): built-in `skill_load` — thân skill bind cho agent theo snapshot đã pin (prompt native chỉ
       có danh sách skill). None = agent không bind skill nào. Kết quả vào `tool_results` (không evidence).
     - `context_policy` (Spec 041): context gọn — kết quả con cô đọng, kết quả tool cũ đã dùng thành dòng tóm tắt. None
       = context đủ như trước. `cached_input_weight`: trọng số token vào đã cache khi tính ngân sách (Spec 041 §4).
-    - `planning` (Spec 042; Spec 062 sửa đổi 10/10/2026): agent được bind built-in tool `plan` (+ delegate của agent).
+    - `planning` (Spec 042; Spec 062 sửa đổi 10/10/2026): agent được bind built-in tool `plan_update` (+ delegate của agent).
       Outcome `plan_proposal` (lời gọi tool) tạo / cập nhật kế hoạch và thẻ bước: chế độ duyệt Tự động áp dụng ngay, Duyệt
       kế hoạch chờ con người duyệt / sửa / yêu cầu lập lại (proposal `plan.approval`). Không có cổng: việc giao gắn bước
       khi khớp, không khớp vẫn chạy (không có thẻ bước). None = agent không bind tool (`plan_proposal` bị trả lại với
@@ -1188,7 +1208,7 @@ def build_agent_graph(
       `complete` dựng nguồn cho người đọc (`output.source_views`: tiêu đề, loại, `derived_from`, báo cáo của agent con).
       None = chỉ tên agent (`agent_names`); tiêu đề dữ liệu/tài liệu None.
     - `task_join` (Spec 062 §5): run gốc của request hội thoại — lượt đầu có `running_tasks` (việc khác của chính
-      requester với cùng agent đang chạy); `join_task(#n)` chuyển tin mở request vào việc đó (trả lời hoặc điều hướng) và
+      requester với cùng agent đang chạy); `task_join(#n)` chuyển tin mở request vào việc đó (trả lời hoặc điều hướng) và
       kết thúc run `succeeded` với dòng "→ Đã gửi vào #n …" (không câu trả lời riêng). None = không join.
     """
 
@@ -1216,7 +1236,7 @@ def build_agent_graph(
         việc được giao (hiện trong phòng và khung việc). `progress_seen`: kết quả con đã được nhắc, để câu sau không lặp.
 
         Spec 062 (D19): run gốc chỉ ghi câu model viết — dòng vết của lượt (tool, đọc kỹ năng, giao việc, agent con xong)
-        đã nói điều câu platform dựng sẽ nói; lượt gọi tool `plan` có chữ của model thì chữ đó cũng là câu tiến độ (lý do
+        đã nói điều câu platform dựng sẽ nói; lượt gọi tool `plan_update` có chữ của model thì chữ đó cũng là câu tiến độ (lý do
         sửa kế hoạch đứng ngay trước bản sửa)."""
         outcome = update.get("last_outcome") or {}
         root = state.get("is_root") is True
@@ -1241,12 +1261,23 @@ def build_agent_graph(
 
     # --- Hành động model chọn có dùng được không (AB-04, AB-21) ---
 
+    knowledge_bound = KNOWLEDGE_TOOL_IDS if knowledge_tools is None else frozenset(knowledge_tools)
+    files_bound = FILES_TOOL_IDS if files_tools is None else frozenset(files_tools)
+
     def builtin_tools() -> list[str]:
-        return [name for name, port in (("read_metrics", metrics), ("retrieve_evidence", knowledge),
-                                        ("read_file", files), ("memory", memory),
-                                        ("find_meeting_time", meeting), ("template_change", template_change),
-                                        ("code_sandbox", sandbox_exec), ("conversation_files", conversation_files),
-                                        (LOAD_SKILL_TOOL_ID, skills))
+        def grouped(tool: str, port: Any, bound: frozenset[str]) -> Any:
+            return port if tool in bound else None
+
+        return [name for name, port in (
+            (METRICS_TOOL_ID, metrics),
+            (KNOWLEDGE_SEARCH_TOOL_ID, grouped(KNOWLEDGE_SEARCH_TOOL_ID, knowledge, knowledge_bound)),
+            (KNOWLEDGE_READ_TOOL_ID, grouped(KNOWLEDGE_READ_TOOL_ID, knowledge, knowledge_bound)),
+            (FILES_LIST_TOOL_ID, grouped(FILES_LIST_TOOL_ID, conversation_files, files_bound)),
+            (FILES_READ_TOOL_ID, grouped(FILES_READ_TOOL_ID, conversation_files or files, files_bound)),
+            (FILES_SAVE_TOOL_ID, grouped(FILES_SAVE_TOOL_ID, conversation_files, files_bound)),
+            (MEMORY_TOOL_ID, memory), (MEETING_TOOL_ID, meeting), (TEMPLATE_CHANGE_TOOL_ID, template_change),
+            (SANDBOX_TOOL_ID, sandbox_exec), (LOAD_SKILL_TOOL_ID, skills), (ROUTINE_LIST_TOOL_ID, routines),
+            (NOTIFY_TOOL_ID, notify))
                 if port is not None]
 
     def connector_tools(agent_id: str) -> list[str]:
@@ -1276,13 +1307,13 @@ def build_agent_graph(
             return None
         if kind == "answer_child":  # chỉ trong lượt trả lời (`answer_problem`)
             return platform_message("ask_parent.not_answer_turn")
-        if kind == "join_task":  # Spec 062 §5: chỉ run gốc, việc #n phải là việc đang chạy của requester với agent này
+        if kind == "task_join":  # Spec 062 §5: chỉ run gốc, việc #n phải là việc đang chạy của requester với agent này
             if task_join is None or state.get("is_root") is not True:
                 return platform_message("join.not_available")
             try:
                 return task_join.problem(state["run_id"], int(outcome.get("task_number") or 0))
             except Exception:  # không kiểm được → làm như việc mới (fail closed)
-                logger.warning("run %s: không kiểm được join_task", state["run_id"], exc_info=True)
+                logger.warning("run %s: không kiểm được task_join", state["run_id"], exc_info=True)
                 return platform_message("join.not_available")
         if kind == "human_request" and outcome.get("addressee"):
             # Spec 055 §6: `ask_member` — người được hỏi phải là thành viên phòng khác requester, trong trần số câu.
@@ -1320,7 +1351,7 @@ def build_agent_graph(
                                 plan_policy=planning)
         if task_join is None or state.get("is_root") is not True:
             return context
-        # Spec 062 §5: `join_task` ổn định trong run gốc (prompt cache); việc đang chạy chỉ ở lượt đầu.
+        # Spec 062 §5: `task_join` ổn định trong run gốc (prompt cache); việc đang chạy chỉ ở lượt đầu.
         running: list[str] = []
         if phase == "act" and not state.get("model_steps"):
             try:
@@ -1523,7 +1554,7 @@ def build_agent_graph(
 
     def note_requested_skill(state: AgentState) -> None:
         """Spec 062 (D24): skill được yêu cầu bằng `/<skill_id>` đã nạp sẵn trong prompt — vẫn là một dòng hoạt động
-        `load_skill` (bước 0, trước lượt model đầu) để người xem thấy skill nào được dùng. Idempotent theo khóa bước."""
+        `skill_load` (bước 0, trước lượt model đầu) để người xem thấy skill nào được dùng. Idempotent theo khóa bước."""
         if skills is None or activity is None or state.get("model_steps"):
             return
         names = skills.names(state["agent_id"])
@@ -1567,7 +1598,7 @@ def build_agent_graph(
 
     def request_retrieval_approval(state: AgentState, request: ToolRequestOutcome) -> dict[str, Any] | None:
         """Luật Template: corpus cần duyệt mà truy vấn chạm tới. None = không cần dừng."""
-        if retrieval_approvals is None or request.tool != "retrieve_evidence":
+        if retrieval_approvals is None or request.tool not in KNOWLEDGE_TOOL_IDS:
             return None
         sensitive = retrieval_approvals.approval_targets(request.knowledge_query, scope_ref=state["scope_ref"])
         blocked = [corpus for corpus in sensitive if corpus in state.get("rejected_corpora", [])]
@@ -1612,7 +1643,7 @@ def build_agent_graph(
         return update
 
     def record_side_tokens(state: AgentState, usage) -> dict[str, Any]:
-        """Token model gọi trong tool (rerank của retrieve_evidence, ADR 010 sửa đổi 01/10) tính vào ngân sách run/cây và
+        """Token model gọi trong tool (rerank của knowledge_search, ADR 010 sửa đổi 01/10) tính vào ngân sách run/cây và
         sổ `run_usage` như một lượt model, nhưng không tính là một bước."""
         if not usage.total:
             return {}
@@ -1742,7 +1773,8 @@ def build_agent_graph(
 
     def _guarded_tool(state: AgentState) -> dict[str, Any]:
         """Ranh giới tool (R-02, review 03/10/2026): exception ngoài dự kiến của một lời gọi tool (connector/MCP, file
-        sandbox của connector, `retrieve_evidence`, `read_metrics`, `read_file`, luật duyệt corpus) thành kết quả lỗi model
+        sandbox của connector, `knowledge_search`/`knowledge_read`, `metrics_query`, `files_read`, luật duyệt corpus) thành
+        kết quả lỗi model
         thấy ở lượt sau, đếm như mọi lỗi tool (loop guard Spec 036 §5), thay vì làm sập run — và run cha đang chạy run con
         này trong lượt của nó. Exception điều khiển luồng lan nguyên (`_reraise_control_flow`)."""
         try:
@@ -1760,13 +1792,13 @@ def build_agent_graph(
         logger.error("run %s agent %s: tool %s raise %s; trả kết quả lỗi cho model", state["run_id"], state["agent_id"],
                      tool, type(exc).__name__, exc_info=exc)
         message = platform_message("tool.internal_error", tool=tool, error=type(exc).__name__)
-        if connector or tool in {READ_FILE_TOOL_ID, "find_meeting_time", "template_change", "code_sandbox",
-                                 "conversation_files", LOAD_SKILL_TOOL_ID}:
+        if connector or tool in {*FILES_TOOL_IDS, MEMORY_TOOL_ID, MEETING_TOOL_ID, TEMPLATE_CHANGE_TOOL_ID,
+                                 SANDBOX_TOOL_ID, LOAD_SKILL_TOOL_ID, ROUTINE_LIST_TOOL_ID, NOTIFY_TOOL_ID}:
             field = "tool_results"
             result: Any = ToolCallResult(tool_id=tool, call_id=uuid.uuid4().hex, status="error",
                                          error=ToolCallError(code="internal_error", message=message),
                                          args=dict(outcome.get("args") or {}) if connector else None)
-        elif tool == "read_metrics":
+        elif tool == METRICS_TOOL_ID:
             field = "metrics_results"
             query = MetricQuery.model_validate(outcome["metric_query"])
             result = MetricsResult(status="error", metric_id=query.metric_id,
@@ -1791,61 +1823,81 @@ def build_agent_graph(
             gated = request_retrieval_approval(state, request)
             if gated is not None:
                 return gated
-            if request.tool == "read_file":
-                if files is None:
-                    return tool_unavailable(state, "read_file", "agent không được bind read_file")
-                result = files.read_file(request.file_query, run_id=state["run_id"], scope_ref=state["scope_ref"],
-                                         call_id=uuid.uuid4().hex)
-                field = "tool_results"
-            elif request.tool == "memory":
+            if request.tool == "memory":
                 if memory is None:
                     return tool_unavailable(state, "memory", "agent không được bind memory")
                 result = memory.run(request.memory_query, run_id=state["run_id"], agent_id=state["agent_id"],
                                     scope_ref=state["scope_ref"], call_id=uuid.uuid4().hex)
                 field = "tool_results"
-            elif request.tool == "find_meeting_time":
+            elif request.tool == MEETING_TOOL_ID:
                 if meeting is None:
-                    return tool_unavailable(state, "find_meeting_time", "agent không được bind find_meeting_time")
+                    return tool_unavailable(state, MEETING_TOOL_ID, f"agent không được bind {MEETING_TOOL_ID}")
                 result = meeting.find(request.meeting_query, run_id=state["run_id"], scope_ref=state["scope_ref"],
                                       call_id=uuid.uuid4().hex)
                 field = "tool_results"
-            elif request.tool == "template_change":
+            elif request.tool == TEMPLATE_CHANGE_TOOL_ID:
                 if template_change is None:
-                    return tool_unavailable(state, "template_change", "agent không được bind template_change")
+                    return tool_unavailable(state, TEMPLATE_CHANGE_TOOL_ID,
+                                            f"agent không được bind {TEMPLATE_CHANGE_TOOL_ID}")
                 result = template_change.propose(request.template_change_query, run_id=state["run_id"],
                                                  scope_ref=state["scope_ref"], call_id=uuid.uuid4().hex)
                 field = "tool_results"
-            elif request.tool == "code_sandbox":
+            elif request.tool == SANDBOX_TOOL_ID:
                 if sandbox_exec is None:
-                    return tool_unavailable(state, "code_sandbox",
-                                            "agent không được bind code_sandbox (hoặc sandbox chạy hosted, không qua "
+                    return tool_unavailable(state, SANDBOX_TOOL_ID,
+                                            "agent không được bind sandbox_run (hoặc sandbox chạy hosted, không qua "
                                             "tool_request)")
                 result = sandbox_exec.run(request.sandbox_query.code, run_id=state["run_id"],
                                           agent_id=state["agent_id"], scope_ref=state["scope_ref"],
                                           call_id=uuid.uuid4().hex)
                 field = "tool_results"
-            elif request.tool == "conversation_files":
-                if conversation_files is None:
-                    return tool_unavailable(state, "conversation_files", "agent không được bind conversation_files")
-                # Spec 031 §1: file lưu vào hội thoại ghi nguồn run đã dùng (cây run + history) làm gốc của file.
-                result = conversation_files.run(request.conversation_files_query, run_id=state["run_id"],
-                                                agent_id=state["agent_id"], scope_ref=state["scope_ref"],
-                                                call_id=uuid.uuid4().hex,
-                                                sources=sorted(citable_source_ids(state)))
+            elif request.tool in FILES_TOOL_IDS:
+                query = request.conversation_files_query
+                if request.tool not in builtin_tools():
+                    return tool_unavailable(state, request.tool, f"agent không được bind {request.tool}")
+                if (request.tool == FILES_READ_TOOL_ID and files is not None and query.file_id
+                        and files.serves(state["run_id"], query.file_id)):
+                    # Spec 063 (thay `read_file`, Spec 026): file văn bản đính kèm được đưa cho run đọc theo đoạn ký
+                    # tự, quyền theo nguồn `file:<file_id>`.
+                    result = files.read_file(FileQuery(file_id=query.file_id, offset=query.offset or 0,
+                                                       limit=query.limit),
+                                             run_id=state["run_id"], scope_ref=state["scope_ref"],
+                                             call_id=uuid.uuid4().hex)
+                elif conversation_files is None:
+                    return tool_unavailable(state, request.tool, f"agent không được bind {request.tool}")
+                else:
+                    # Spec 031 §1: file lưu vào hội thoại ghi nguồn run đã dùng (cây run + history) làm gốc của file.
+                    result = conversation_files.run(query, run_id=state["run_id"], agent_id=state["agent_id"],
+                                                    scope_ref=state["scope_ref"], call_id=uuid.uuid4().hex,
+                                                    sources=sorted(citable_source_ids(state)))
+                field = "tool_results"
+            elif request.tool == ROUTINE_LIST_TOOL_ID:
+                # Spec 063 §3 (C4): routine của chính requester.
+                if routines is None:
+                    return tool_unavailable(state, ROUTINE_LIST_TOOL_ID, f"agent không được bind {ROUTINE_LIST_TOOL_ID}")
+                result = routines.run(request.routine_query, run_id=state["run_id"], scope_ref=state["scope_ref"],
+                                      call_id=uuid.uuid4().hex)
+                field = "tool_results"
+            elif request.tool == NOTIFY_TOOL_ID:
+                # Spec 063 §3 (C5): thông báo chuông cho requester của run (không người nhận nào khác).
+                if notify is None:
+                    return tool_unavailable(state, NOTIFY_TOOL_ID, f"agent không được bind {NOTIFY_TOOL_ID}")
+                result = notify.send(request.notify_query, run_id=state["run_id"], agent_id=state["agent_id"],
+                                     scope_ref=state["scope_ref"], call_id=uuid.uuid4().hex)
                 field = "tool_results"
             elif request.tool == LOAD_SKILL_TOOL_ID:
                 if skills is None:
                     return tool_unavailable(state, LOAD_SKILL_TOOL_ID, "agent không bind skill nào")
                 result = skills.run(request.skill_query, agent_id=state["agent_id"], call_id=uuid.uuid4().hex)
                 field = "tool_results"
-            elif request.tool == "read_metrics":
+            elif request.tool == METRICS_TOOL_ID:
                 if metrics is None:
-                    return tool_unavailable(state, "read_metrics", "agent không được bind read_metrics")
+                    return tool_unavailable(state, METRICS_TOOL_ID, f"agent không được bind {METRICS_TOOL_ID}")
                 result = metrics.read_metrics(request.metric_query, scope_ref=state["scope_ref"])
                 field = "metrics_results"
             else:
-                if knowledge is None:
-                    return tool_unavailable(state, "retrieve_evidence", "agent không được bind retrieve_evidence")
+                if request.tool not in builtin_tools():
+                    return tool_unavailable(state, request.tool, f"agent không được bind {request.tool}")
                 # Spec 053: đọc section corpus outline đối chiếu với thẻ mục lục đã nạp đầu run (phiên bản tài liệu).
                 outlines = ({"outlines": [KnowledgeResult.model_validate(item)
                                           for item in state.get("knowledge_results", [])
@@ -2219,7 +2271,7 @@ def build_agent_graph(
         outcome = StepApprovalOutcome.model_validate(state["last_outcome"])
         corpora: list[str] = []
         if (retrieval_approvals is not None and isinstance(outcome.action, ToolRequestOutcome)
-                and outcome.action.tool == "retrieve_evidence"):
+                and outcome.action.tool in KNOWLEDGE_TOOL_IDS):
             # Bước xin duyệt có truy xuất corpus cần duyệt: ghi rõ corpus để người duyệt thấy;
             # duyệt bước này cũng là duyệt truy xuất các corpus đó trong run.
             corpora = [corpus for corpus in retrieval_approvals.approval_targets(
@@ -2406,7 +2458,7 @@ def build_agent_graph(
 
     # --- Tin thuộc việc đang chạy của requester (Spec 062 §5) ---
 
-    def join_task(state: AgentState) -> dict[str, Any]:
+    def join_running_task(state: AgentState) -> dict[str, Any]:
         """Chuyển tin mở request vào việc #n (trả lời hoặc điều hướng, dưới danh tính requester) rồi kết thúc run: kết
         quả chỉ có dòng "→ Đã gửi vào #n …" (`joined_task`), không câu trả lời riêng. Việc vừa kết thúc/đổi trạng thái →
         lượt model kế tiếp làm như việc mới."""
@@ -2414,7 +2466,7 @@ def build_agent_graph(
         try:
             joined = task_join.join(state["run_id"], number)
         except Exception:
-            logger.warning("run %s: join_task #%s không thực hiện được", state["run_id"], number, exc_info=True)
+            logger.warning("run %s: task_join #%s không thực hiện được", state["run_id"], number, exc_info=True)
             return {"step_feedback": platform_message("join.failed", number=str(number))}
         summary = platform_message("join.sent", number=str(joined["number"]), title=str(joined.get("title") or ""))
         return {"status": "succeeded", "result": {"summary": summary.strip(), "joined_task": joined}}
@@ -2685,7 +2737,7 @@ def build_agent_graph(
             "step_approval": "prepare_step_approval",
             "final": "complete",
             "ask_parent": "prepare_ask_parent",
-            "join_task": "join_task",
+            "task_join": "task_join",
         }.get(kind, "fail")
 
     def route_after_tool(state: AgentState) -> str:
@@ -2775,7 +2827,7 @@ def build_agent_graph(
         ("rework_plan", rework_plan), ("reject_plan", reject_plan),
         ("link_plan", link_plan),
         ("prepare_ask_parent", prepare_ask_parent), ("await_parent", await_parent), ("answer_turn", answer_turn),
-        ("deliver_answer", deliver_answer), ("relay_answer", relay_answer), ("join_task", join_task),
+        ("deliver_answer", deliver_answer), ("relay_answer", relay_answer), ("task_join", join_running_task),
     ]
     if context_loader is not None:
         nodes.insert(0, ("load_context", load_context))
@@ -2789,7 +2841,7 @@ def build_agent_graph(
 
     model_routes = ["run_tool", "prepare_input", "prepare_access", "record_proposal", "await_investigate",
                     "await_children", "prepare_step_approval", "complete", "fail", "start_debate", "record_plan",
-                    "link_plan", "prepare_ask_parent", "join_task"]
+                    "link_plan", "prepare_ask_parent", "task_join"]
     for name in ("act", "synthesize", "revise", "repair", "apply_step"):
         builder.add_conditional_edges(name, route_outcome, model_routes)
     builder.add_conditional_edges("run_tool", route_after_tool, ["act", "prepare_access", "await_step_decision", END])
@@ -2807,7 +2859,7 @@ def build_agent_graph(
     builder.add_edge("deliver_answer", "await_children")
     builder.add_edge("relay_answer", "await_children")
     builder.add_edge("prepare_ask_parent", "await_parent")
-    builder.add_conditional_edges("join_task", lambda state: END if state.get("status") == "succeeded" else "act",
+    builder.add_conditional_edges("task_join", lambda state: END if state.get("status") == "succeeded" else "act",
                                   ["act", END])
     builder.add_edge("await_parent", "act")
     builder.add_conditional_edges(

@@ -54,7 +54,7 @@ const ROLES = {
     { role_id: 'org-admin', title: 'Quản trị org', responsibilities: 'Toàn quyền để kiểm thử', reports_to: null,
       permissions: [{ action: 'admin.view', resource: 'org:org-sample' }, { action: 'role.manage', resource: 'org:org-sample' }] },
     { role_id: 'reviewer', title: 'Chuyên viên rà soát', responsibilities: '', reports_to: 'ops-manager',
-      permissions: [{ action: 'source.read', resource: 'tool:read_metrics' }] },
+      permissions: [{ action: 'source.read', resource: 'tool:metrics_query' }] },
   ],
 };
 
@@ -579,7 +579,7 @@ describe('AdminView', () => {
     expect(within(table).getByText('org-admin')).toBeInTheDocument();
     expect(within(table).getByText('reviewer')).toBeInTheDocument();
     expect(within(table).getByText('role.manage → org:org-sample')).toBeInTheDocument();
-    expect(within(table).getByText('source.read → tool:read_metrics')).toBeInTheDocument();
+    expect(within(table).getByText('source.read → tool:metrics_query')).toBeInTheDocument();
     expect(within(table).getByText('ops-manager')).toBeInTheDocument(); // reports_to của reviewer
     expect(screen.getByText('Bạn có quyền quản trị role (role.manage): tạo, sửa, xóa role và quyền của role.'))
       .toBeInTheDocument();
@@ -615,7 +615,7 @@ describe('AdminView', () => {
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/roles/reviewer').some((call) => call.method === 'PUT')).toBe(true));
     const put = stub.callsTo('/api/v1/admin/roles/reviewer').find((call) => call.method === 'PUT')!;
     expect(put.body).toMatchObject({ title: 'Chuyên viên rà soát (sửa)', expected_template_version: 2,
-      permissions: [{ action: 'source.read', resource: 'tool:read_metrics' }] });
+      permissions: [{ action: 'source.read', resource: 'tool:metrics_query' }] });
   });
 
   it('Role & quyền: xóa role qua hộp thoại xác nhận — DELETE kèm expected_template_version', async () => {

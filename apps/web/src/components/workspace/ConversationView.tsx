@@ -1083,7 +1083,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     const rawText = message.text ?? t('conversation.attachment');
     const messageText = fromAgent ? humanize(rawText) : rawText;
     if (message.kind === 'joined') {
-      // Spec 062 §5: tin của requester đã chuyển vào việc #n đang chạy (`join_task`) — dòng mờ, không phải câu trả lời.
+      // Spec 062 §5: tin của requester đã chuyển vào việc #n đang chạy (`task_join`) — dòng mờ, không phải câu trả lời.
       return { label, body: (
         <p data-testid="joined-note" className="msg-prose text-[length:var(--chat-small)] text-[var(--muted-foreground)]">
           {messageText}
@@ -1291,7 +1291,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           <Markdown className={AGENT_TEXT} mentions={markdownMentions(message.addressed_to)}>{messageText}</Markdown>
         </div>
         <SharedAnswerNote message={message} />
-        <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
+        {/* Spec 063 §3 (C3): file agent (cả agent con) lưu trong yêu cầu → thẻ tải xuống dưới câu trả lời cuối. */}
+        <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} downloadCard />
         {/* Mục H: "Dựa trên: …" — cây nguồn hai tầng, cách tính, báo cáo của agent con; observation/giả thuyết/giới hạn
             trong cùng mục. Spec 040: nguồn agent con thu thập nằm dưới báo cáo của con / trong luồng. Tạm tắt:
             `SHOW_ANSWER_DETAILS`. */}

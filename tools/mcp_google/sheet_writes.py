@@ -208,10 +208,10 @@ def plan_update_values(source: Any, spreadsheet_id: str, range_: str, values: st
     def apply() -> dict[str, Any]:
         result = source.update_values(meta["file_id"], effective, rows)
         return {**_base(meta), "range": effective, **result, "previous_values": previous,
-                "restore_hint": "gọi sheets_update_values với range này, values = previous_values và "
+                "restore_hint": "gọi sheets_update_cells với range này, values = previous_values và "
                                 "allow_formula_overwrite: true để khôi phục"}
 
-    return WritePlan("sheets_update_values", meta, title, f"Ghi đè {len(changes)} ô có thay đổi trong {effective}",
+    return WritePlan("sheets_update_cells", meta, title, f"Ghi đè {len(changes)} ô có thay đổi trong {effective}",
                      apply, changes, warnings, blocked, effective)
 
 
@@ -239,7 +239,7 @@ def plan_append_values(source: Any, spreadsheet_id: str, range_: str, values: st
     def apply() -> dict[str, Any]:
         return {**_base(meta), "range": range_, **source.append_values(meta["file_id"], range_, rows)}
 
-    return WritePlan("sheets_append_values", meta, title,
+    return WritePlan("sheets_append_rows", meta, title,
                      f"Thêm {len(rows)} dòng vào cuối bảng {range_} (dự kiến từ dòng {first + 1})", apply, changes,
                      warnings, None, range_)
 
@@ -329,7 +329,7 @@ def plan_delete_rows(source: Any, spreadsheet_id: str, sheet: str, start_row: in
                     "spreadsheet_id": meta["file_id"], "sheet": view["title"], "before_row": start_row, "count": count,
                     "values": json.dumps(restore_values, ensure_ascii=False) if width else ""},
                     "note": "Chèn lại giá trị (công thức ghi lại dạng chuỗi RAW); ghi chú/định dạng khôi phục bằng "
-                            "sheets_set_note / sheets_format_range theo previous_notes / previous_formats."}}
+                            "sheets_set_note / sheets_format_cells theo previous_notes / previous_formats."}}
 
     return WritePlan("sheets_delete_rows", meta, view["title"],
                      f"Xóa {count} dòng ({start_row}–{start_row + count - 1}) của sheet '{view['title']}'", apply,
@@ -387,9 +387,9 @@ def plan_format_range(source: Any, spreadsheet_id: str, range_: str, background:
         result = source.format_range(meta["file_id"], view, (r0, r1, c0, c1), background=new_background,
                                      bold=new_bold, number_format=new_format)
         return {**_base(meta), "sheet": view["title"], "range": target, **result, "previous_formats": previous,
-                "undo": "gọi sheets_format_range theo từng ô của previous_formats để khôi phục"}
+                "undo": "gọi sheets_format_cells theo từng ô của previous_formats để khôi phục"}
 
-    return WritePlan("sheets_format_range", meta, view["title"], f"Đổi định dạng {len(changes)} ô trong {target}",
+    return WritePlan("sheets_format_cells", meta, view["title"], f"Đổi định dạng {len(changes)} ô trong {target}",
                      apply, changes, [], None, target)
 
 
@@ -437,26 +437,26 @@ def plan_set_note(source: Any, spreadsheet_id: str, cell: str, note: str) -> Wri
 
 # Đối số của từng tool trong `sheets_preview_write` (tên → (kiểu, bắt buộc)).
 PREVIEW_ARGS: dict[str, dict[str, tuple[type, bool]]] = {
-    "sheets_update_values": {"spreadsheet_id": (str, True), "range": (str, True), "values": (str, True),
+    "sheets_update_cells": {"spreadsheet_id": (str, True), "range": (str, True), "values": (str, True),
                              "allow_formula_overwrite": (bool, False)},
-    "sheets_append_values": {"spreadsheet_id": (str, True), "range": (str, True), "values": (str, True)},
+    "sheets_append_rows": {"spreadsheet_id": (str, True), "range": (str, True), "values": (str, True)},
     "sheets_insert_rows": {"spreadsheet_id": (str, True), "sheet": (str, True), "before_row": (int, True),
                            "count": (int, True), "values": (str, False), "column": (str, False)},
     "sheets_delete_rows": {"spreadsheet_id": (str, True), "sheet": (str, True), "start_row": (int, True),
                            "count": (int, True), "allow_formula_overwrite": (bool, False)},
-    "sheets_format_range": {"spreadsheet_id": (str, True), "range": (str, True), "background": (str, False),
+    "sheets_format_cells": {"spreadsheet_id": (str, True), "range": (str, True), "background": (str, False),
                             "bold": (str, False), "number_format": (str, False)},
     "sheets_set_note": {"spreadsheet_id": (str, True), "cell": (str, True), "note": (str, True)},
 }
 PLANNERS: dict[str, Callable[..., WritePlan]] = {
-    "sheets_update_values": lambda source, a: plan_update_values(
+    "sheets_update_cells": lambda source, a: plan_update_values(
         source, a["spreadsheet_id"], a["range"], a["values"], a.get("allow_formula_overwrite", False)),
-    "sheets_append_values": lambda source, a: plan_append_values(source, a["spreadsheet_id"], a["range"], a["values"]),
+    "sheets_append_rows": lambda source, a: plan_append_values(source, a["spreadsheet_id"], a["range"], a["values"]),
     "sheets_insert_rows": lambda source, a: plan_insert_rows(
         source, a["spreadsheet_id"], a["sheet"], a["before_row"], a["count"], a.get("values", ""), a.get("column", "A")),
     "sheets_delete_rows": lambda source, a: plan_delete_rows(
         source, a["spreadsheet_id"], a["sheet"], a["start_row"], a["count"], a.get("allow_formula_overwrite", False)),
-    "sheets_format_range": lambda source, a: plan_format_range(
+    "sheets_format_cells": lambda source, a: plan_format_range(
         source, a["spreadsheet_id"], a["range"], a.get("background", ""), a.get("bold", "keep"),
         a.get("number_format", "")),
     "sheets_set_note": lambda source, a: plan_set_note(source, a["spreadsheet_id"], a["cell"], a["note"]),

@@ -72,7 +72,14 @@ from harness.runtime.sandbox.exec_runtime import SandboxExecRuntime
 from harness.runtime.sandbox.openai_backend import OpenAICodeInterpreterBackend
 from harness.runtime.conversation_files import ConversationFilesContextModel, ConversationFilesTool
 from harness.runtime.skills import SkillLoader
-from harness.runtime.types import LOAD_SKILL_TOOL_ID
+from persistence.blobs import default_blob_store
+from harness.runtime.sandbox.exec_runtime import SandboxExecRuntime, SkillSandbox
+from harness.runtime.types import NOTIFY_TOOL_ID, ROUTINE_LIST_TOOL_ID, ROUTINE_WRITE_TOOL_IDS
+from task_services.agent_routines import NotifyToolPort, RoutineToolPort, routine_effect_caller
+from harness.runtime.types import (
+    FILES_READ_TOOL_ID, FILES_TOOL_IDS, KNOWLEDGE_TOOL_IDS, LOAD_SKILL_TOOL_ID, MEETING_TOOL_ID, METRICS_TOOL_ID,
+    SANDBOX_TOOL_ID, TEMPLATE_CHANGE_TOOL_ID, files_tool_id,
+)
 from harness.runtime.sandbox.runtime import SandboxRuntime
 from harness.runtime.scripted_model import ScriptError, ScriptedModelPort, load_model_script
 from harness.runtime.source_handles import SourceHandleModel
@@ -95,6 +102,7 @@ from persistence.answer_stream import PgAnswerStream
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
 from persistence.auto_approvals import PgAutoApprover
 from persistence.audit import PgToolCallAudit
+from persistence.blobs import BlobGarbageCollector
 from persistence.checkpoint import postgres_checkpointer
 from persistence.conversation_files import PgRunAttachments
 from persistence.debates import PgDebateStore
@@ -410,9 +418,9 @@ def debate_config_for(config, ceiling: int):
 
 
 def plan_policy_for(config) -> PlanPolicy | None:
-    """Spec 042 / Spec 062 (sửa đổi 10/10/2026): agent lập kế hoạch được khi snapshot đã pin bind built-in tool `plan`;
+    """Spec 042 / Spec 062 (sửa đổi 10/10/2026): agent lập kế hoạch được khi snapshot đã pin bind built-in tool `plan_update`;
     agent nhận hợp lệ của một bước là chính agent hoặc delegate trong `delegates` (quyền vẫn kiểm khi ghi assignment).
-    Snapshot pin trước sửa đổi (khối `planning` cũ, không bind `plan`) giữ hành vi lập kế hoạch tới khi run kết thúc,
+    Snapshot pin trước sửa đổi (khối `planning` cũ, không bind `plan_update`) giữ hành vi lập kế hoạch tới khi run kết thúc,
     nhưng không còn cổng."""
     legacy = getattr(config, "planning", None) or {}
     if PLAN_TOOL_ID not in effective_tools(config) and legacy.get("mode") not in ("required", "optional"):
@@ -448,7 +456,7 @@ def template_sources(engine, template, guard, embedder, corpus_pins: dict[str, s
 def retrieval_pipeline(config: RetrievalSettings, client, tracer: AnyTracer,
                        rate_limiter: RateLimiter | None = None) -> RetrievalPipeline:
     """Truy xuất corpus indexed (ADR 010, sửa đổi 01/10/2026): rerank dùng client OpenAI của worker (span `llm` dưới span
-    tool `retrieve_evidence`) và đặt chỗ trong bucket TPM dùng chung (R-05); model scripted không có client → không rerank
+    tool `knowledge_search`) và đặt chỗ trong bucket TPM dùng chung (R-05); model scripted không có client → không rerank
     (thứ tự RRF)."""
     reranker = None if client is None else openai_reranker(client, config, wrap=tracer.wrap_openai,
                                                            limiter=rate_limiter)
@@ -606,7 +614,7 @@ def sandbox_runtime(engine, guard, client, config: SandboxSettings, store: PgSan
 
 def sandbox_exec_runtime(guard, config: SandboxSettings, store: PgSandboxStore,
                          trace=None) -> SandboxExecRuntime | None:
-    """`code_sandbox` backend docker (Spec 031 §2): code chạy trong container trên cùng server như tool call thường.
+    """`sandbox_run` backend docker (Spec 031 §2): code chạy trong container trên cùng server như tool call thường.
 
     File vào run files area phải còn `source.read` hiện hành (cùng luật với backend hosted); daemon Docker được kiểm khi
     dùng lần đầu — lỗi là kết quả có cấu trúc cho run, không làm sập worker. `trace`: span `sandbox:prepare` (Q12).
@@ -635,6 +643,13 @@ class _DockerCleanerBackend:
     def cleanup(self, *, container_ids, remote_file_ids):
         return self._backend.cleanup_containers(container_ids)
 
+    def sandbox_roots(self) -> set[str]:
+        """Spec 064: cây run đang có thư mục/container trên máy (job dọn mồ côi)."""
+        return self._backend.sandbox_roots()
+
+    def remove_roots(self, root_run_ids):
+        return self._backend.remove_roots(root_run_ids)
+
 
 def sandbox_cleaner(engine, config: SandboxSettings, client) -> SandboxCleaner | None:
     """Job dọn container/file (Spec 024 §3, Spec 031 §1); None khi sandbox tắt, backend docker thiếu daemon-info (docker
@@ -658,8 +673,9 @@ MEMO_PURGE_INTERVAL_SECONDS = 60
 
 
 def file_reader(guard, attachments: PgRunAttachments) -> FileReader:
-    """Built-in `read_file` (Spec 026): trần ký tự mỗi lượt như output tool (`CAI_MCP_MAX_OUTPUT_CHARS`); quyền đọc
-    nguồn `file:<file_id>` kiểm lại qua `PlatformServices.authorize` (requester còn đọc được hội thoại)."""
+    """Phần đọc file đính kèm của built-in `files_read` (Spec 026; thay `read_file`, Spec 063): trần ký tự mỗi lượt như
+    output tool (`CAI_MCP_MAX_OUTPUT_CHARS`); quyền đọc nguồn `file:<file_id>` kiểm lại qua `PlatformServices.authorize`
+    (requester còn đọc được hội thoại)."""
 
     def permits(scope_ref: str, source_id: str) -> bool:
         return guard.permits(scope_ref, "source.read", "source", source_id)
@@ -669,8 +685,9 @@ def file_reader(guard, attachments: PgRunAttachments) -> FileReader:
 
 def conversation_files_port(engine, services, guard, store: PgSandboxStore,
                             config: SandboxSettings) -> ConversationFilesTool:
-    """Built-in `conversation_files` (Spec 031 §1; Project Lead 08/10/2026 Q9, Q16–Q19): file của hội thoại và file của
-    yêu cầu. File của yêu cầu theo luật `source.read` từng nguồn như sandbox; file hội thoại dùng được khi requester ∩
+    """Built-in `files_list`/`files_read`/`files_save` (Spec 031 §1, tách theo Spec 063; Project Lead 08/10/2026 Q9,
+    Q16–Q19): file của hội thoại và file của yêu cầu. File của yêu cầu theo luật `source.read` từng nguồn như
+    sandbox; file hội thoại dùng được khi requester ∩
     agent ∩ task đọc được hội thoại theo membership + câu trả lời đã chia sẻ (Q20,
     `PlatformServices.authorize_history_source`, có audit). Trần
     ký tự mỗi lượt như output tool (`CAI_MCP_MAX_OUTPUT_CHARS`); trần byte/số file lưu theo `CAI_SANDBOX_*`.
@@ -699,10 +716,14 @@ def conversation_files_port(engine, services, guard, store: PgSandboxStore,
                                  max_chars=McpSettings.from_env().max_output_chars)
 
 
-def tool_effect_caller(engine, guard):
-    """Gọi tool ghi cho effect `kind: tool` đã duyệt (Spec 022) qua cùng gate `tool.execute` của Template đã pin."""
+def tool_effect_caller(engine, guard, services=None):
+    """Gọi tool ghi cho effect `kind: tool` đã duyệt (Spec 022) qua cùng gate `tool.execute` của Template đã pin.
+    Spec 063 §3 (C4): effect routine của platform (`routine_create`…) gọi service routine dưới danh tính requester."""
+    routine_call = routine_effect_caller(services) if services is not None else None
 
     def call(request: ToolEffectCall):
+        if request.tool_id in ROUTINE_WRITE_TOOL_IDS and routine_call is not None:
+            return routine_call(request)
         return tool_gateway(engine, request.template, guard).call_write_tool(
             request.tool_id, request.args, run_id=request.run_id, agent_id=request.agent_id,
             scope_ref=request.scope_ref, effect_key=request.effect_key)
@@ -788,11 +809,11 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     rate_limiter = PgModelRateLimiter(engine, limits=retry.tpm_limits)
     retrieval = retrieval_pipeline(settings.retrieval or retrieval_settings(), provider_client, tracer, rate_limiter)
     effect = PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies),
-                          tool_calls=tracer.wrap_effect_call(tool_effect_caller(engine, guard)))
+                          tool_calls=tracer.wrap_effect_call(tool_effect_caller(engine, guard, services)))
     sandbox_config = settings.sandbox or sandbox_settings()
     run_files = sandbox_store(engine, sandbox_config)
     sandbox = sandbox_runtime(engine, guard, provider_client, sandbox_config, run_files)
-    # Spec 031 §2: backend docker — `code_sandbox` chạy như tool call thường; backend hosted thì None.
+    # Spec 031 §2: backend docker — `sandbox_run` chạy như tool call thường; backend hosted thì None.
     sandbox_exec_port = sandbox_exec_runtime(guard, sandbox_config, run_files, trace=tracer.record_step)
     conversation_files_tool = conversation_files_port(engine, services, guard, run_files, sandbox_config)
     effect_catalog = PgEffectCatalog(engine, tool_permits=tool_effect_permits(engine, guard))
@@ -810,7 +831,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     human_tasks = PgHumanAssignmentPort(services)
     # Spec 055 §6: câu hỏi `ask_member` cho thành viên phòng (thành viên, không phải requester, trần số câu mỗi request).
     member_questions = PgMemberQuestions(services)
-    # Spec 062 §5: việc đang chạy của requester và `join_task` (cùng service với route reply/guidance).
+    # Spec 062 §5: việc đang chạy của requester và `task_join` (cùng service với route reply/guidance).
     task_join = PgTaskJoin(services)
     debate_access = DebateSourceAccess(services, policies)
     debates = PgDebateStore(engine)
@@ -829,7 +850,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                                    child_evidence_chars=settings.context_child_evidence_chars,
                                    clear_trigger_chars=settings.context_clear_trigger_chars)
     env_reasoning_mode = settings.reasoning_summary or reasoning_summary_mode()
-    # Spec 026: file người dùng đính kèm hội thoại (context, ảnh vào request model, read_file, sandbox).
+    # Spec 026: file người dùng đính kèm hội thoại (context, ảnh vào request model, files_read, sandbox).
     attachments = PgRunAttachments(engine)
     preview_rows = upload_table_preview_rows()
     reader = file_reader(guard, attachments)
@@ -902,10 +923,12 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                                    retrieval=retrieval)
         model = CorpusContextModel(model, sources.corpus_options)
         tools = tool_gateway(engine, template, guard, files=run_files)
-        # Spec 057 §4: built-in find_meeting_time theo binding của Template version đã pin (mục danh mục Google cá nhân).
+        # Spec 057 §4: built-in calendar_find_free_slots theo binding của Template version đã pin (mục danh mục Google cá nhân).
         meeting = meeting_time_port(engine, guard, template)
-        # Spec 058 §8: built-in template_change gửi yêu cầu sửa Template thay requester (cùng đường với màn hình).
+        # Spec 058 §8: built-in template_request_change gửi yêu cầu sửa Template thay requester (cùng đường với màn hình).
         template_changes = TemplateChangeToolPort(services)
+        routine_tools = RoutineToolPort(services)
+        notify_port = NotifyToolPort(engine)
         model = ToolContextModel(model, tools.tool_options)
         model = AttachmentContextModel(model, attachments, registry,
                                        sandbox_enabled=sandbox is not None or sandbox_exec_port is not None,
@@ -916,7 +939,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             disabled = (frozenset(a.agent_id for a in registry.agents().values() if a.disabled)
                         | disabled_agent_ids(conn, snapshot.template.org_id))
         model = DelegateContextModel(model, registry, delegate_permits, disabled=disabled)
-        # Spec 031 §1 (Q19): file hội thoại từ yêu cầu trước (tên + gốc) cho agent bind `conversation_files`.
+        # Spec 031 §1 (Q19): file hội thoại từ yêu cầu trước (tên + gốc) cho agent bind tool file (Spec 063).
         files_tool = conversation_files_tool.with_agent_names(
             {agent_id: config.display_name for agent_id, config in registry.agents().items()})
         model = ConversationFilesContextModel(model, files_tool, registry)
@@ -928,12 +951,14 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             if agent_id not in memory_agents:
                 return ""
             with engine.connect() as conn:
-                org_row = conn.execute(select(runs.c.org_id)
+                org_row = conn.execute(select(runs.c.org_id, runs.c.initiator_id)
                                        .where(runs.c.execution_scope_ref == scope_ref)).first()
             if org_row is None:
                 return ""
+            # Spec 063 §3 (C6): chỉ mục kho chung của agent + kho riêng của requester (run con: requester của run gốc).
             index = memory_service.index_content(engine, org_row.org_id, agent_id)
-            return memory_prompt_block(index, memory_settings) if index else ""
+            user_index = memory_service.index_content(engine, org_row.org_id, agent_id, org_row.initiator_id)
+            return memory_prompt_block(index, memory_settings, user_index)
 
         model = MemoryContextModel(model, memory_index_for)
         evidence_rules = evidence_rules_for(template)
@@ -943,7 +968,14 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         # Một phạm vi kiểm quyền cho cả lượt dựng context (Spec 059 áp cho worker) + span `context:build` (Spec 038).
         model = ContextBuildModel(model, services, trace=tracer.record_step)
         run_store = PgPinnedRunStore(engine, snapshot)
-        skill_loader = SkillLoader(registry.skills_for_agent, agent_skills_max_tokens)
+        # Spec 063 §3 (C1): file kèm của skill theo snapshot đã pin; byte scripts/assets trong kho blob của org của run.
+        skill_org = snapshot.template.org_id
+        skill_loader = SkillLoader(registry.skills_for_agent, agent_skills_max_tokens, folder=registry.skill_folder,
+                                   blob=lambda digest: default_blob_store().get(skill_org, digest))
+        # Spec 063 §3: sandbox_run (docker) mount chỉ đọc scripts/assets của skill bind cho agent ở /work/skills/<id>/.
+        skill_sandbox = (SkillSandbox(sandbox_exec_port, registry.skill_blob_files,
+                                      lambda digest: default_blob_store().get(skill_org, digest))
+                         if isinstance(sandbox_exec_port, SandboxExecRuntime) else sandbox_exec_port)
 
         def agent_graph(config):
             # Một graph cho mọi agent (Spec 015); port theo binding của agent. Router corpus vừa là
@@ -951,27 +983,35 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             bound = effective_tools(config)
             # Spec 038: port tool bọc span tracing (tracer tắt trả nguyên port).
             traced = tracer.wrap_tool_port
-            knowledge = traced(sources.knowledge_port(config.agent_id)) if "retrieve_evidence" in bound else None
+            # Spec 063 §2: `knowledge_search` và `knowledge_read` dùng chung router corpus của agent.
+            knowledge_tools = KNOWLEDGE_TOOL_IDS.intersection(bound)
+            files_tools = FILES_TOOL_IDS.intersection(bound)
+            knowledge = traced(sources.knowledge_port(config.agent_id)) if knowledge_tools else None
             agent_steps, agent_tokens = agent_run_limits(config, steps, run_tokens)
             return tracer.wrap_graph(build_agent_graph(
                 model=model, checkpointer=checkpointer, effect=effect, effect_catalog=effect_catalog,
                 evidence_rules=evidence_rules, context_loader=context_loader, max_model_steps=agent_steps,
                 max_tokens=agent_tokens,
-                metrics=traced(sources.metrics_port()) if "read_metrics" in bound else None,
+                metrics=traced(sources.metrics_port()) if METRICS_TOOL_ID in bound else None,
                 knowledge=knowledge, retrieval_approvals=knowledge,
                 tools=traced(tools) if tools.bound_tools(config.agent_id) else None, tree_budget=tree_budget,
                 debate=debate_config_for(config, debate_ceiling), debate_access=debate_access,
                 answer_stream=answer_stream, activity=activity,
-                files=traced(reader) if "read_file" in bound else None, context_policy=context_policy,
+                files=traced(reader) if FILES_READ_TOOL_ID in bound else None, context_policy=context_policy,
                 cached_input_weight=settings.cached_input_weight, planning=plan_policy_for(config),
                 memory=traced(memory_port) if "memory" in bound else None,
-                meeting=traced(meeting) if "find_meeting_time" in bound else None,
-                template_change=traced(template_changes) if "template_change" in bound else None,
-                sandbox_exec=traced(sandbox_exec_port, tool_id="code_sandbox")
-                if sandbox_exec_port is not None and "code_sandbox" in bound else None,
-                conversation_files=traced(files_tool, tool_id="conversation_files")
-                if "conversation_files" in bound else None,
-                # Spec 062 (D24): `load_skill` cho agent có skill bind (snapshot đã pin), không khai ở Template.
+                meeting=traced(meeting) if MEETING_TOOL_ID in bound else None,
+                template_change=traced(template_changes) if TEMPLATE_CHANGE_TOOL_ID in bound else None,
+                # Spec 063 §3 (C4, C5): routine của requester và thông báo chuông cho requester.
+                routines=traced(routine_tools, tool_id=ROUTINE_LIST_TOOL_ID) if ROUTINE_LIST_TOOL_ID in bound else None,
+                notify=notify_port if NOTIFY_TOOL_ID in bound else None,
+                sandbox_exec=traced(skill_sandbox, tool_id=SANDBOX_TOOL_ID)
+                if skill_sandbox is not None and SANDBOX_TOOL_ID in bound else None,
+                # Span `tool:<files_list|files_read|files_save>` theo op của lời gọi (Spec 063).
+                conversation_files=traced(files_tool, tool_id=lambda query: files_tool_id(query.op))
+                if files_tools else None,
+                knowledge_tools=knowledge_tools, files_tools=files_tools,
+                # Spec 062 (D24): `skill_load` cho agent có skill bind (snapshot đã pin), không khai ở Template.
                 skills=traced(skill_loader, tool_id=LOAD_SKILL_TOOL_ID)
                 if registry.skills_for_agent(config.agent_id) else None,
                 pause=pause_gate, provider_backoff=provider_backoff, agent_names=agent_names, steering=steering,
@@ -1119,6 +1159,7 @@ def main() -> None:
         cleaner = sandbox_cleaner(engine, sandbox_cfg, None)
     elif settings.model_provider == "openai" and sandbox_cfg is not None and sandbox_cfg.enabled:
         cleaner = sandbox_cleaner(engine, sandbox_cfg, OpenAI(api_key=_required("OPENAI_API_KEY")))
+    blob_gc = BlobGarbageCollector(engine)
     last_cleanup = 0.0
     last_memo_purge = 0.0
     leader = WorkerLeader(engine)
@@ -1140,12 +1181,16 @@ def main() -> None:
         while not stopping:
             # Spec 029 §1: việc định kỳ không có khóa hàng riêng chỉ chạy ở leader (một process giữ advisory lock).
             leading = run_stage("leader lock", leader.is_leader, False)
-            if (leading and cleaner is not None
-                    and time.monotonic() - last_cleanup >= SANDBOX_CLEANUP_INTERVAL_SECONDS):
+            if leading and time.monotonic() - last_cleanup >= SANDBOX_CLEANUP_INTERVAL_SECONDS:
                 last_cleanup = time.monotonic()
-                removed = run_stage("sandbox cleanup", cleaner.run_once, 0)
+                if cleaner is not None:
+                    removed = run_stage("sandbox cleanup", cleaner.run_once, 0)
+                    if removed:
+                        logger.info("dọn sandbox: đã xóa %s container/file trên provider", removed)
+                # Spec 064: blob mồ côi (không dòng nào trỏ tới, cũ hơn thời gian chờ) — cùng nhịp với dọn sandbox.
+                removed = run_stage("blob gc", blob_gc.run_once, 0)
                 if removed:
-                    logger.info("dọn sandbox: đã xóa %s container/file trên provider", removed)
+                    logger.info("dọn kho file: đã xóa %s blob mồ côi", removed)
             if leading and time.monotonic() - last_memo_purge >= MEMO_PURGE_INTERVAL_SECONDS:
                 last_memo_purge = time.monotonic()
                 run_stage("purge tool memos", lambda: purge_finished_memos(engine), 0)

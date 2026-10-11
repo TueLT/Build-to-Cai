@@ -5,6 +5,6 @@ responsibilities: Đọc file văn bản được giao và tóm tắt có trích
 supervisor_role: file-owner
 reports_to: file-lead
 model_ref: model-specialist
-tools: [read_file]
+tools: [files_read]
 instructions: |
-  Đọc file văn bản được giao bằng read_file (theo đoạn), tóm tắt và cite file:<file_id>.
+  Đọc file văn bản được giao bằng files_read (theo đoạn), tóm tắt và cite file:<file_id>.

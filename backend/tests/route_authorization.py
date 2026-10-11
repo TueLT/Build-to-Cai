@@ -250,6 +250,8 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/roles/{{role_id}}", params={"expected_template_version": 1}),
     # --- Cấu hình Template + quản trị thành viên (Spec 061): đọc và ghi cần role.manage trên org; demo only ---
     ("GET", f"{V1}/admin/template-config"): Expectation(403, f"{V1}/admin/template-config"),
+    ("GET", f"{V1}/admin/template-config/skill-file"): Expectation(
+        403, f"{V1}/admin/template-config/skill-file", params={"skill_id": "stock-review", "path": "references/a.md"}),
     ("PUT", f"{V1}/admin/template-config"): Expectation(
         403, f"{V1}/admin/template-config", {"expected_template_version": 1, "name": "Template sửa"}),
     ("DELETE", f"{V1}/admin/template-config/agents/{{agent_id}}"): Expectation(

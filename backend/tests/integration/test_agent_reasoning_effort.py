@@ -64,7 +64,7 @@ def test_editor_sets_effort_with_version_audit_and_runs_keep_pinned_value(sample
     assert pinned == "high"
 
     # Không gửi field = giữ giá trị; null = theo catalog.
-    kept = _post(client, headers, _save(client, headers, ANALYST, instructions="Chỉ dùng read_metrics (tổng hợp)."))
+    kept = _post(client, headers, _save(client, headers, ANALYST, instructions="Chỉ dùng metrics_query (tổng hợp)."))
     assert kept.status_code == 201 and kept.json()["reasoning_effort"] == "high"
     cleared = _post(client, headers, _save(client, headers, ANALYST, reasoning_effort=None))
     assert cleared.status_code == 201 and cleared.json()["reasoning_effort"] is None

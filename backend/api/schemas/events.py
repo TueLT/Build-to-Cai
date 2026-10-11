@@ -317,7 +317,7 @@ class ConversationTypingFrame(ContractModel):
 
 
 class PlanDraftingFrame(ContractModel):
-    """Frame tạm (Spec 062 §3): run gốc `run_id` đang soạn kế hoạch (`propose_plan` đang sinh); `steps` là tên các bước
+    """Frame tạm (Spec 062 §3): run gốc `run_id` đang soạn kế hoạch (`plan_update` đang sinh); `steps` là tên các bước
     đã sinh xong theo thứ tự (rỗng khi vừa bắt đầu). Như `message.delta`: không có `id`/cursor, không lưu, không replay;
     mất frame thì web chờ kế hoạch thật (`run.plan_updated`)."""
 

@@ -37,7 +37,7 @@ def unavailable():
 
 
 class FlakyFlowModel:
-    """ORCH giao cho ANALYST; ANALYST gọi `read_metrics` rồi kết thúc. Số lượt lỗi tạm thời theo kịch bản:
+    """ORCH giao cho ANALYST; ANALYST gọi `metrics_query` rồi kết thúc. Số lượt lỗi tạm thời theo kịch bản:
     `analyst_failures` (sau khi đã có kết quả tool), `root_first_failures` (lượt đầu của run gốc, chưa có gì),
     `root_synth_failures` (lượt tổng hợp của run gốc, các con đã xong — kiểu S8), `finalize_fails`."""
 
@@ -74,7 +74,7 @@ class FlakyFlowModel:
                 source_refs=branch.citations)], source_refs=branch.citations))
         if c.agent_id == ANALYST:
             if not c.metrics_results:
-                return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+                return ToolRequestOutcome(tool="metrics_query", metric_query=MetricQuery(
                     metric_id="don-xuat-tre", window_start="2026-09-08", window_end="2026-09-10",
                     dimensions={"kho": ["kho-a"]}))
             if cls.analyst_failures:

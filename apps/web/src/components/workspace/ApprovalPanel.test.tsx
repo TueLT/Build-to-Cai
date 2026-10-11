@@ -63,7 +63,7 @@ describe('ApprovalPanel', () => {
         scope: 'Kho A, tuần này [51c3c6cba2364ac6b28efde5864f464c:0]',
         steps: [{ step_id: 's1', number: 1, title: 'Đọc số liệu [mau-ke-hoach/1o4mAbCdEf#**4\\. Nguyên tắc chung**]',
                   agent_ref: null, expected_output: 'Bảng số liệu' }],
-        assumptions: ['Dữ liệu tổng hợp [51c3c6cba2364ac6b28efde5864f464c:1, mcp:export_kpi:0123456789abcdef0123456789abcdef]'],
+        assumptions: ['Dữ liệu tổng hợp [51c3c6cba2364ac6b28efde5864f464c:1, mcp:fleet_export_kpi:0123456789abcdef0123456789abcdef]'],
         open_questions: ['Có so tuần trước?'],
       },
     }));
@@ -142,11 +142,11 @@ describe('ApprovalPanel', () => {
 
   it('effect ghi Sheet: thẻ duyệt hiện diff trước → sau, ô công thức và lý do máy chủ sẽ từ chối (Spec 032)', async () => {
     const view = approval({
-      proposal_id: 'run-10:proposal', action: 'sheet_ghi_de_o', recipient_ref: 'tool:sheets_update_values',
+      proposal_id: 'run-10:proposal', action: 'sheets_update_cells', recipient_ref: 'tool:sheets_update_cells',
       canonical_payload: { title: 'Sửa kế hoạch', summary: 'Cập nhật số xe bảo dưỡng',
         fields: { spreadsheet_id: 'sheet-1', range: "'Tuần 40'!D4:E4", values: '[[4, 16]]' } },
-      tool_effect: { tool_id: 'sheets_update_values', connector: 'mcp', connector_id: 'google-workspace',
-        remote_tool: 'sheets_update_values', risk_tier: 'X', server_origin: 'http://127.0.0.1:8766',
+      tool_effect: { tool_id: 'sheets_update_cells', connector: 'mcp', connector_id: 'google-workspace',
+        remote_tool: 'sheets_update_cells', risk_tier: 'X', server_origin: 'http://127.0.0.1:8766',
         input_schema: { type: 'object' },
         preview: { status: 'ok', summary: 'Ghi đè 2 ô có thay đổi', target: "'Tuần 40'!D4:E4", name: 'Kế hoạch (tổng hợp)',
           sheet: 'Tuần 40', changes: [
@@ -171,7 +171,7 @@ describe('ApprovalPanel', () => {
 
   it('không lấy được bản xem trước: báo rõ, vẫn hiện đối số', async () => {
     renderPanel(approval({
-      proposal_id: 'run-11:proposal', action: 'sheet_ghi_chu', recipient_ref: 'tool:sheets_set_note',
+      proposal_id: 'run-11:proposal', action: 'sheets_set_note', recipient_ref: 'tool:sheets_set_note',
       canonical_payload: { title: 'Ghi chú', summary: 'Ghi chú ô', fields: { cell: 'A1', note: 'x' } },
       tool_effect: { tool_id: 'sheets_set_note', connector: 'mcp', connector_id: 'google-workspace',
         remote_tool: 'sheets_set_note', risk_tier: 'W', server_origin: 'http://127.0.0.1:8766',

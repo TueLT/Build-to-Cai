@@ -6,7 +6,7 @@
   (member/corpus/tool/delegate/authorized context) không phải đổi chữ ký `decide(context)`.
 - `FinalAnswerExtractor`: đọc JSON structured output đang sinh dở, chỉ trả chữ của `summary` khi
   `outcome_kind` (đứng trước trong schema) là `final`.
-- `draft_step_titles` (Spec 062 §3): tên các bước đã sinh xong trong đối số `propose_plan` đang sinh dở; sink có
+- `draft_step_titles` (Spec 062 §3): tên các bước đã sinh xong trong đối số `plan_update` đang sinh dở; sink có
   `plan_drafting(steps)` thì nhận danh sách này (sự kiện tạm `plan.drafting`, "Đang lập kế hoạch…").
 
 Chữ stream chỉ là bản tạm: kết quả thật vẫn là outcome đã parse + validate, và tin nhắn lưu DB luôn
@@ -64,7 +64,7 @@ _TITLE = re.compile(r'"title"\s*:\s*"((?:[^"\\]|\\.)*)"')
 
 
 def draft_step_titles(partial: str) -> list[str]:
-    """Tên các bước đã sinh xong (chuỗi `title` đã đóng) trong mảng `steps` của đối số `propose_plan` đang sinh dở.
+    """Tên các bước đã sinh xong (chuỗi `title` đã đóng) trong mảng `steps` của đối số `plan_update` đang sinh dở.
     Chỉ để hiện tạm; chuỗi lỗi escape thì bỏ (kế hoạch thật vẫn tới khi lời gọi xong)."""
     found = _STEPS_KEY.search(partial)
     if found is None:

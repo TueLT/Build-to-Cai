@@ -21,6 +21,7 @@ from sqlalchemy import select, update
 from harness.coordination import runner
 from harness.runtime.openai_model import _Decision
 from harness.runtime.types import DelegationRequest
+from persistence.blobs import default_blob_store
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import audit_events, conversation_files, run_files, turn_requests
 from tests.sandbox_support import (
@@ -134,7 +135,9 @@ def test_upload_list_download_delete_with_permissions_and_audit(files_api, engin
     assert sorted((item["event"], item["actor_id"]) for item in events) == [("file.deleted", ADMIN),
                                                                            ("file.uploaded", OWNER)]
     assert all(item["payload_digest"] == f"sha256:{row['sha256']}" for item in events)
-    assert row["deleted_by"] == ADMIN and row["content"] is not None  # xóa mềm, nội dung giữ lại
+    # Xóa mềm, nội dung giữ lại (Spec 064: trong kho blob, `content` NULL).
+    assert row["deleted_by"] == ADMIN and row["content"] is None
+    assert default_blob_store().get(ORG, row["sha256"]) == CSV
 
 
 def test_attachment_refs_must_belong_to_the_same_conversation(files_api, monkeypatch):
@@ -171,11 +174,12 @@ class Script:
         self.requests.append((agent, request))
         results = context.get("tool_results", [])
         if agent == LEAD:
-            reads = [r for r in results if r["tool_id"] == "read_file"]
+            reads = [r for r in results if r["tool_id"] == "files_read"]
             if not reads:
+                # Spec 063: `files_read` thay `read_file` cho file đính kèm.
                 return FakeResponse(output_parsed=decision(
-                    outcome_kind="tool_request", tool="read_file", summary=None,
-                    file_query={"file_id": self.files["notes"], "offset": None, "limit": 100}))
+                    outcome_kind="tool_request", tool="files_read", summary=None,
+                    conversation_files_query={"file_id": self.files["notes"], "limit": 100}))
             if not context.get("child_results"):
                 return FakeResponse(output_parsed=decision(outcome_kind="delegate", summary=None, delegations=[
                     DelegationRequest(delegation_key="tinh", target_agent_id=ANALYST, allowed_scope_ref="x",
@@ -237,9 +241,9 @@ def test_agents_use_attachments_by_kind_and_children_see_only_passed_files(files
     assert attachments[ids["csv"]]["row_count"] == 3 and attachments[ids["csv"]]["columns"] == ["kho", "so_luong"]
     assert len(request_images(first)) == 1 and request_images(first)[0].startswith("data:image/png;base64,")
     assert NOTES.decode()[:60] not in json.dumps(request_context(first), ensure_ascii=False)
-    # read_file: đoạn đầu 100 ký tự, cite `file:<file_id>`.
+    # files_read (file đính kèm): đoạn đầu 100 ký tự, cite `file:<file_id>`.
     second = request_context(by_agent[LEAD][1])
-    (read,) = [r for r in second["tool_results"] if r["tool_id"] == "read_file"]
+    (read,) = [r for r in second["tool_results"] if r["tool_id"] == "files_read"]
     assert read["evidence"][0]["excerpt"] == NOTES.decode()[:100] and read["truncated"]
     # Spec 050: view dùng handle; chú giải của nguồn file là tên file (cùng handle với `source` của attachment).
     handle = read["evidence"][0]["source"]

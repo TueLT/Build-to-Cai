@@ -1,5 +1,7 @@
 # SPEC 028 — Connector mock DB đội xe (Postgres, dữ liệu nhả theo thời gian) và Template Green SM dùng sandbox
 
+> Tên tool đổi theo [Spec 063](063-tools-skills-naming-and-capabilities.md): tool fleet-db → `fleet_<verb>_<miền>` (vd `export_tinh_trang_xe` → `fleet_export_vehicles`, `chi_so_san_sang_xe` → `fleet_get_readiness`); skill `chi-so-*` → `computing-*-metrics`.
+
 - Trạng thái: **Approved (thiết kế)** — 30/09/2026. Project Lead chọn: kéo dữ liệu (pull) qua tool; DB mock để cả team dựng và thử giống nhau; đồng hồ có chế độ thật, đóng băng và tua nhanh; chuyển Template Green SM từ 9 tool chỉ số sang **export dữ liệu + sandbox** (Spec 024); **bỏ** MCP server fleet cũ.
 - Bổ sung 07/10/2026 (tool chỉ số): **Draft, chờ Project Lead duyệt** — mục cuối "Tool chỉ số (bổ sung 07/10/2026)".
 - Nhánh: chưa tạo.

@@ -117,7 +117,7 @@ def _seed_green_sm(engine):
 @pytest.fixture(scope="module")
 def fleet_mcp(tmp_path_factory):
     """MCP server fleet-db thật (không cần DB: chỉ tools/list) + danh mục connector có mục `fleet-db`: loader kết nối
-    server để pin manifest khi load Template (bật sandbox vì Template bind code_sandbox). Test telegram không gọi tool."""
+    server để pin manifest khi load Template (bật sandbox vì Template bind sandbox_run). Test telegram không gọi tool."""
     with fleet_db_session(tmp_path_factory.mktemp("gsm-telegram")) as server:
         yield server
 

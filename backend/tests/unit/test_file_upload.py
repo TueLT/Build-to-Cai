@@ -1,5 +1,6 @@
-"""File tải lên hội thoại (Spec 026): kiểm loại theo nội dung, metadata bảng, cấu hình, validator `read_file`, Context
-Builder file đính kèm, built-in `read_file`, ảnh vào request model, kịch bản model scripted. Dữ liệu tổng hợp, không gọi
+"""File tải lên hội thoại (Spec 026): kiểm loại theo nội dung, metadata bảng, cấu hình, validator `files_read`, Context
+Builder file đính kèm, phần đọc file đính kèm của built-in `files_read` (thay `read_file`, Spec 063), ảnh vào request
+model, kịch bản model scripted. Dữ liệu tổng hợp, không gọi
 OpenAI (client giả trong bộ nhớ)."""
 
 import io
@@ -17,7 +18,7 @@ from harness.runtime.attachments import AttachmentContextModel, FileReader
 from harness.runtime.openai_model import OpenAIModelPort, _Decision, _to_outcome
 from harness.runtime.scripted_model import ModelScript, ScriptedModelPort
 from harness.runtime.types import (
-    FileQuery, FinalOutcome, ModelContext, ToolCallOutcome, ToolRequestOutcome,
+    ConversationFilesQuery, FileQuery, FinalOutcome, ModelContext, ToolCallOutcome, ToolRequestOutcome,
 )
 from runtime_config import (
     ConfigurationError, upload_max_bytes, upload_max_files_per_message, upload_table_preview_rows,
@@ -169,7 +170,7 @@ def test_file_source_ids():
     assert parse_file_source_id("file:../etc") is None and parse_file_source_id("cf_" + "a" * 32) is None
 
 
-# --- Validator binding `read_file` ---
+# --- Validator binding `files_read` (Spec 063: thay `read_file`) ---
 
 
 @pytest.fixture
@@ -182,33 +183,39 @@ def test_sample_files_template_validates(template):
     check_template(template)
 
 
-def test_read_file_binding_has_no_connector_and_attachment_is_reserved():
-    with pytest.raises(ValueError, match="read_file"):
-        ToolBinding(tool_id="read_file", connector="mcp", params={"server_ref": "env:X"})
+def test_files_read_binding_has_no_connector_and_attachment_is_reserved():
+    with pytest.raises(ValueError, match="files_read"):
+        ToolBinding(tool_id="files_read", connector="mcp", params={"server_ref": "env:X"})
     with pytest.raises(ValueError, match="dành riêng"):
         ToolBinding(tool_id="attachment", connector="mcp", params={"server_ref": "env:X"})
-    assert ToolBinding(tool_id="read_file").connector is None
+    assert ToolBinding(tool_id="files_read").connector is None
+    # Spec 063: tên cũ báo rõ tên mới (gợi ý, không phải alias).
+    with pytest.raises(ValueError, match="`read_file` đổi tên thành `files_read` \\(Spec 063\\)"):
+        ToolBinding(tool_id="read_file")
 
 
-def test_agent_using_read_file_needs_binding(template):
+def test_agent_using_files_read_needs_binding(template):
     content = template_content(template)
-    content["tools"] = [tool for tool in content["tools"] if tool["tool_id"] != "read_file"]
-    with pytest.raises(TemplateError, match="read_file"):
+    content["tools"] = [tool for tool in content["tools"] if tool["tool_id"] != "files_read"]
+    with pytest.raises(TemplateError, match="files_read"):
         check_template(Template.model_validate(content))
 
 
-def test_read_file_goes_through_tool_request_not_tool_call():
+def test_files_read_goes_through_tool_request_not_tool_call():
     with pytest.raises(ValueError):
-        ToolCallOutcome(tool_id="read_file", args={"file_id": "x"})
+        ToolCallOutcome(tool_id="files_read", args={"file_id": "x"})
     with pytest.raises(ValueError):
         ToolCallOutcome(tool_id="attachment", args={})
-    with pytest.raises(ValueError, match="file_query"):
-        ToolRequestOutcome(tool="read_file")
-    request = ToolRequestOutcome(tool="read_file", file_query=FileQuery(file_id="cf_1", offset=5))
-    assert request.file_query.limit is None
+    with pytest.raises(ValueError, match="conversation_files_query"):
+        ToolRequestOutcome(tool="files_read")
+    request = ToolRequestOutcome(tool="files_read",
+                                 conversation_files_query=ConversationFilesQuery(op="read", file_id="cf_1", offset=5))
+    assert request.conversation_files_query.limit is None
+    with pytest.raises(ValueError, match="files_read không làm op list"):
+        ToolRequestOutcome(tool="files_read", conversation_files_query=ConversationFilesQuery(op="list"))
 
 
-# --- Context Builder + read_file + ảnh (không DB) ---
+# --- Context Builder + files_read (file đính kèm) + ảnh (không DB) ---
 
 
 FILE_TEXT = "cf_" + "1" * 32
@@ -271,7 +278,7 @@ def test_context_lists_metadata_preview_only_without_sandbox_and_publishes_citab
     assert (table.row_count, table.column_count, table.columns) == (3, 3, ["kho", "so_luong", "ngay"])
     assert table.preview_rows == [["kho-a", "10", "2026-01-01"], ["kho-b", "7", "2026-01-02"]]
     assert not table.in_sandbox and "Không có sandbox" in table.notes[0]
-    assert not by_id[FILE_TEXT].readable and by_id[FILE_TEXT].notes  # không bind read_file
+    assert not by_id[FILE_TEXT].readable and by_id[FILE_TEXT].notes  # không bind files_read
     assert by_id[FILE_IMAGE].image_attached
     assert TEXT not in seen.model_dump_json()  # nội dung văn bản không tự vào context
     # Mỗi file là nguồn cite được `file:<file_id>`, gộp vào tool_results một lần.
@@ -296,11 +303,14 @@ def test_agent_with_sandbox_sees_no_preview(registry):
     assert not table.in_sandbox and table.preview_rows  # sandbox tắt ở deployment: preview
 
 
-def test_read_file_reads_chunks_and_rejects_other_files():
+def test_files_read_reads_attachment_chunks_and_rejects_other_files():
     store = MemoryAttachments(ROWS)
     reader = FileReader(store, permits=lambda scope, source: True, max_chars=100)
+    # Spec 063: `files_read` đọc qua đây chỉ file văn bản được đưa cho run; file khác đi qua tool file hội thoại.
+    assert reader.serves("run-1", FILE_TEXT) and reader.serves("run-1", f"file:{FILE_TEXT}")
+    assert not reader.serves("run-1", FILE_TABLE) and not reader.serves("run-1", "rf_1")
     first = reader.read_file(FileQuery(file_id=FILE_TEXT), run_id="run-1", scope_ref="s", call_id="c1")
-    assert first.status == "ok" and first.truncated
+    assert first.status == "ok" and first.truncated and first.tool_id == "files_read"
     assert first.evidence[0].excerpt == TEXT[:100]
     assert first.evidence[0].source_ref.source_id == file_source_id(FILE_TEXT)
     assert first.evidence[0].passage_locator == "chars:0-100"
@@ -356,11 +366,12 @@ def test_model_without_image_input_gets_metadata_and_limitation(registry, tmp_pa
     assert not image.image_attached and "không nhận ảnh" in image.notes[0]
 
 
-def test_decision_maps_read_file_request():
-    outcome = _to_outcome(decision(outcome_kind="tool_request", tool="read_file", summary=None,
-                                   file_query={"file_id": FILE_TEXT, "offset": None, "limit": 50}))
-    assert outcome["file_query"] == {"file_id": FILE_TEXT, "limit": 50}
-    assert ToolRequestOutcome.model_validate(outcome).file_query.offset == 0
+def test_decision_maps_files_read_request():
+    outcome = _to_outcome(decision(outcome_kind="tool_request", tool="files_read", summary=None,
+                                   conversation_files_query={"op": None, "file_id": FILE_TEXT, "offset": None,
+                                                             "limit": 50, "name": None, "content": None}))
+    assert outcome["conversation_files_query"] == {"op": "read", "file_id": FILE_TEXT, "limit": 50}
+    assert ToolRequestOutcome.model_validate(outcome).conversation_files_query.offset is None
 
 
 def test_scripted_model_placeholders_for_attachments(registry):

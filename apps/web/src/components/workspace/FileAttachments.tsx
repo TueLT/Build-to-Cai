@@ -124,10 +124,11 @@ function ImageThumbnail({ attachment, devUser }: { attachment: MessageAttachment
   return <img src={url} alt={attachment.name} className="h-20 max-w-[10rem] rounded-lg border border-[var(--border)] object-cover" />;
 }
 
-/** File đính kèm của một tin nhắn: ảnh hiện thumbnail, file khác bấm để tải về; file đã xóa ghi "file đã xóa". */
+/** File đính kèm của một tin nhắn: ảnh hiện thumbnail, file khác bấm để tải về; file đã xóa ghi "file đã xóa".
+ * `downloadCard` (Spec 063 §3, C3): thẻ "📄 tên · cỡ · Tải xuống" dưới câu trả lời cuối của agent (file agent đã lưu). */
 export function MessageAttachments({
-  attachments, devUser, align = 'start',
-}: { attachments?: MessageAttachment[] | null; devUser: string; align?: 'start' | 'end' }) {
+  attachments, devUser, align = 'start', downloadCard = false,
+}: { attachments?: MessageAttachment[] | null; devUser: string; align?: 'start' | 'end'; downloadCard?: boolean }) {
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
   if (!attachments?.length) return null;
@@ -150,7 +151,7 @@ export function MessageAttachments({
                 <span className="line-through">{item.name}</span>
                 <span>· {t('files.deleted')}</span>
               </span>
-            ) : item.kind === 'image' ? (
+            ) : item.kind === 'image' && !downloadCard ? (
               <button type="button" onClick={() => void download(item)} aria-label={t('files.download', { name: item.name })}>
                 <ImageThumbnail attachment={item} devUser={devUser} />
               </button>
@@ -161,6 +162,11 @@ export function MessageAttachments({
                 <MorphIcon icon={kindIcon(item.kind)} size={14} className="text-[var(--blue)]" />
                 <span className="max-w-[14rem] truncate">{item.name}</span>
                 <span className="text-xs text-[var(--muted-foreground)]">{formatBytes(item.size_bytes)}</span>
+                {downloadCard && (
+                  <span data-testid="download-card-action" className="text-xs font-medium text-[var(--blue)]">
+                    · {t('files.downloadAction')}
+                  </span>
+                )}
               </button>
             )}
           </li>

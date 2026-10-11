@@ -1,9 +1,9 @@
-"""Spec 062 §5: `join_task` trên graph hợp nhất với port giả.
+"""Spec 062 §5: `task_join` trên graph hợp nhất với port giả.
 
-- Run gốc lượt đầu thấy `running_tasks`; gọi `join_task(#n)` → port chuyển tin vào việc #n, run `succeeded` với dòng
+- Run gốc lượt đầu thấy `running_tasks`; gọi `task_join(#n)` → port chuyển tin vào việc #n, run `succeeded` với dòng
   "→ Đã gửi vào #n …" (`joined_task`), không câu trả lời riêng.
 - Số việc không hợp lệ → trả model sửa (làm như việc mới). Lượt sau không còn `running_tasks`.
-- Run con không có `join_task`.
+- Run con không có `task_join`.
 
 Mọi ID/nội dung là FIXTURE tổng hợp; port giả, không gọi DB/model thật.
 """

@@ -1,8 +1,8 @@
-"""Built-in `find_meeting_time` (Spec 057 §4, Q6, Q11, Q12, Q14): khung giờ trống chung để họp với đồng nghiệp.
+"""Built-in `calendar_find_free_slots` (Spec 057 §4, Q6, Q11, Q12, Q14): khung giờ trống chung để họp với đồng nghiệp.
 
 Mỗi lần gọi (run của requester, scope của run):
 
-1. `source.read` trên `find_meeting_time` (grant sinh từ binding của agent, requester ∩ agent ∩ scope) — không có →
+1. `source.read` trên `calendar_find_free_slots` (grant sinh từ binding của agent, requester ∩ agent ∩ scope) — không có →
    `denied` (run chờ quyền).
 2. Người được mời phải là người (principal user active) của org và có email Google đã liên kết (Q12); không thì nằm trong
    `not_invitable` kèm lý do, run không lỗi.
@@ -16,7 +16,7 @@ Mỗi lần gọi (run của requester, scope của run):
    availability_known}`. **Không** trả khối bận của ai (tránh lộ lịch từng người qua model).
 5. Audit `calendar.freebusy_checked` (requester, số subject; không có thời gian bận).
 
-Kết quả là `ToolCallResult` (`tool_id = find_meeting_time`), nội dung JSON trong `limitations` (như lệnh không có file
+Kết quả là `ToolCallResult` (`tool_id = calendar_find_free_slots`), nội dung JSON trong `limitations` (như lệnh không có file
 của `memory`); lỗi đối số → `status=error` để model sửa.
 """
 
@@ -40,7 +40,7 @@ from persistence.user_preferences import freebusy_sharing
 from runtime_config import ConfigurationError, MeetingSettings, clock_minutes, meeting_settings
 from template.model import MEETING_CONNECTOR_PARAM, Template
 
-TOOL_ID = "find_meeting_time"
+TOOL_ID = "calendar_find_free_slots"
 MAX_SLOTS = 5
 DEFAULT_WORKDAYS = 5
 MAX_WINDOW_DAYS = 14
@@ -157,7 +157,7 @@ def _clock(name: str, value: str | None) -> int | None:
 
 class MeetingTimePort:
     """`MeetingPort` của graph; một instance dùng chung các run. `template` = Template version run đã pin (binding
-    `find_meeting_time` khai mục danh mục `calendar_connector`)."""
+    `calendar_find_free_slots` khai mục danh mục `calendar_connector`)."""
 
     def __init__(self, engine, guard, template: Template, *, settings: Callable[[], MeetingSettings] = meeting_settings,
                  now: Callable[[], datetime] | None = None,
@@ -205,7 +205,7 @@ class MeetingTimePort:
             return failed("invalid_args", str(exc))
         entry = self._entry()
         if entry is None:
-            return failed("config_error", "binding find_meeting_time không trỏ tới mục danh mục user_oauth (Google cá "
+            return failed("config_error", "binding calendar_find_free_slots không trỏ tới mục danh mục user_oauth (Google cá "
                                           "nhân) của deployment")
         org, requester = run.org_id, run.initiator_id
         wanted = [item for item in dict.fromkeys(query.attendee_ids) if item != requester]
@@ -266,5 +266,5 @@ class MeetingTimePort:
 
 
 def meeting_time_port(engine, guard, template: Template) -> MeetingTimePort:
-    """Adapter dựng theo Template version của run (binding `find_meeting_time`)."""
+    """Adapter dựng theo Template version của run (binding `calendar_find_free_slots`)."""
     return MeetingTimePort(engine, guard, template)

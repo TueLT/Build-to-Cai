@@ -53,7 +53,7 @@ def test_rules_match_by_agent_phase_and_context_fields(tmp_path):
     ])
     write_script(tmp_path, "b.json", [
         {"agent": "leaf", "unless": ["metrics_results"], "outcome": {
-            "outcome_kind": "tool_request", "tool": "read_metrics", "metric_query": {
+            "outcome_kind": "tool_request", "tool": "metrics_query", "metric_query": {
                 "metric_id": "m", "window_start": "2026-09-01", "window_end": "2026-09-02", "dimensions": {}}}},
         {"agent": "leaf", "outcome": {"outcome_kind": "final",
                                       "summary": "skill={requested_skill}; gán={bound_skills}; v{template_version}; {x}"}},

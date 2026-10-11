@@ -1,6 +1,6 @@
 """Chế độ duyệt theo request (Spec 054 §1, §2; slice 2) trên graph hợp nhất với port giả.
 
-- `auto`: kế hoạch (và bản sửa đổi) agent gửi bằng tool `plan` tự áp dụng — không proposal `plan.approval`, không wait;
+- `auto`: kế hoạch (và bản sửa đổi) agent gửi bằng tool `plan_update` tự áp dụng — không proposal `plan.approval`, không wait;
   bản ghi `approval: auto`; cổng "có điều tra không?" bỏ qua; run con nhận cùng chế độ.
 - `plan_first` (và state không có chế độ — checkpoint cũ): hành vi của Spec 042.
 - Chỉ dẫn platform theo chế độ: `auto` nêu giả định thay vì hỏi lại; câu chữ kế hoạch "áp dụng ngay" / "chờ duyệt".
@@ -31,7 +31,7 @@ def make(script: dict, *, mode: str | None, planning: bool = True, investigate_g
     model = topo.FakeModel(journal, base | script)
     common = dict(model=model, checkpointer=InMemorySaver(), effect=topo.FakeEffectPort(),
                   effect_catalog=topo.FIXTURE_CATALOG)
-    # `planning` = agent bind tool `plan` (Spec 062 sửa đổi 10/10/2026).
+    # `planning` = agent bind tool `plan_update` (Spec 062 sửa đổi 10/10/2026).
     policy = PlanPolicy(delegates=(SP, KB)) if planning else None
     graphs = {COORD: build_agent_graph(**common, planning=policy),
               SP: build_agent_graph(**common, metrics=topo.FakeMetricsPort()),
@@ -68,7 +68,7 @@ def test_auto_applies_plan_tool_call_without_proposal_or_wait():
     def coordinator(ctx: ModelContext):
         seen.append(ctx)
         if ctx.plan is None:
-            return _plan()  # lời gọi tool `plan`
+            return _plan()  # lời gọi tool `plan_update`
         if not ctx.child_results:
             return _both(ctx)
         return FinalOutcome(summary="FIXTURE xong theo kế hoạch")

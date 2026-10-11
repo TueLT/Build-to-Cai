@@ -1,5 +1,7 @@
 # SPEC 024 — Sandbox chạy code cho agent (OpenAI Code Interpreter)
 
+> Tên tool đổi theo [Spec 063](063-tools-skills-naming-and-capabilities.md): `code_sandbox` → `sandbox_run`.
+
 - Trạng thái: **Approved (thiết kế)** — 29/09/2026. Project Lead đã chọn (29/09/2026): agent có sandbox; **OpenAI Code Interpreter là sandbox chính**; dữ liệu vào sandbox chỉ là dữ liệu run đã được phép thấy; không làm metric chạy code của Template (`run_metric`).
 - Nhánh: chưa tạo
 - Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md) (bỏ Shared VM / computer use), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md) (số liệu qua tool), [ADR 011](../decisions/011-tool-platform-and-connector-framework.md), [Spec 015](015-unified-agent-graph.md), [Spec 016](016-google-workspace-mcp-and-connector-directory.md), [Spec 022](022-mcp-write-tools-and-connector-limits.md)

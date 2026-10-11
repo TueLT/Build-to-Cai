@@ -1,5 +1,7 @@
 # SPEC 057 — Đăng nhập bằng Google và đặt lịch họp qua Google Calendar cá nhân
 
+> Tên tool đổi theo [Spec 063](063-tools-skills-naming-and-capabilities.md): `find_meeting_time` → `calendar_find_free_slots`, tool_id `personal_calendar_*` → `calendar_*`, effect `lich_hop_tao|doi|huy` → `calendar_create|update|delete_event`.
+
 - Trạng thái: **Approved (thiết kế)** — Project Lead chốt qua trao đổi 05/10/2026 (grilling Q1–Q14, mục Quyết định);
   văn bản chờ Project Lead review khi mở PR.
 - Issue/PR: bổ sung khi mở PR

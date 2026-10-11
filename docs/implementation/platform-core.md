@@ -14,7 +14,7 @@ templates/<template_id>/
   roles.yaml           # role con người + quyền theo role
   agents/<agent>.yaml  # agent member (tên file = member_id)
   corpora.yaml         # corpus: nguồn, chiến lược, mô tả, cap/top_k, readers
-  tools.yaml           # binding tool built-in (read_metrics, retrieve_evidence) → connector + tham số
+  tools.yaml           # binding tool built-in (metrics_query, knowledge_search…; tên theo Spec 063, §54) và tool connector
   rules.yaml           # investigate_gate, interaction rule, evidence rule, approval rule (assign_to_role)
   triggers.yaml        # routine theo lịch (tùy chọn)
   effects.yaml         # loại effect: gửi task/notification tới một role
@@ -23,7 +23,7 @@ templates/<template_id>/
 ```
 
 YAML, validate bằng Pydantic (`backend/template/model.py`) rồi kiểm chéo (`backend/template/validate.py`). Mỗi lỗi báo dạng `<file>: <đường dẫn trường>: <message>` và loader gom mọi lỗi, không tự sửa. Luật chính: ID duy nhất; mọi tham chiếu (delegate, supervisor_role, reports_to, corpus, tool, role trong rule/effect, target của trigger) phải tồn tại; tuyến báo cáo và delegation không có vòng; chuỗi delegate không sâu quá `CAI_DELEGATION_MAX_DEPTH` cạnh (mặc định 3, Spec 015); agent không tự delegate và không khai trùng delegate; con người không báo cáo cho agent; mỗi agent có `supervisor_role` là role của con người; skill của agent phải tồn tại và agent có đủ `required_tools`; `full_context`/`outline` không vượt `max_tokens` và trần platform `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS` (agent bind
-corpus `outline` phải có `retrieve_evidence`, §43); connector phải có trong connector library (`backend/template/connectors.py`: `fixture_file`, `google_drive`, `google_sheets`) với tham số hợp lệ; không có giá trị giống secret — tham chiếu môi trường dùng `env:NAME`.
+corpus `outline` phải có `knowledge_read`, §43); connector phải có trong connector library (`backend/template/connectors.py`: `fixture_file`, `google_drive`, `google_sheets`) với tham số hợp lệ; không có giá trị giống secret — tham chiếu môi trường dùng `env:NAME`.
 
 **Format 2 (Spec 015):** agent khai `delegates: [...]` trực tiếp; `tools`, `corpora`, `effects`, `skills`, `delegates` đều tùy chọn và kết hợp tự do (agent vừa gọi tool vừa giao việc vừa đề xuất effect được). Không còn `delegation: {role, delegates}`, luật "specialist không delegate", "tool connector chỉ ở specialist", "chỉ coordinator bind effect". `format_version: 1` bị loader từ chối bằng một lỗi rõ (`template.yaml: format_version: format_version 1 không còn được hỗ trợ…`); Template version format 1 còn trong DB (seed trước Spec 015) cũng không đọc được: reset DB rồi seed lại, không có đường chuyển tự động.
 
@@ -34,11 +34,11 @@ corpus `outline` phải có `retrieve_evidence`, §43); connector phải có tro
 | Agent | orchestrator giao 2 agent có tool | orchestrator → agent dẫn nhóm → agent tra cứu (lồng 2 cấp) |
 | Effect | `assign_task` → role `reviewer` | `request_follow_up` → role `ops-lead` |
 | Knowledge | 1 corpus `full_context` | 1 `indexed` + 1 `full_context` |
-| Số liệu | `read_metrics` từ `fixtures/stock-metrics.json` | không có |
+| Số liệu | `metrics_query` từ `fixtures/stock-metrics.json` | không có |
 | Trigger / cổng | routine hằng ngày 07:30 | cổng "có điều tra không?" |
 | Human task | không | `triage-lead` giao kỹ thuật viên (`field-tech`) |
-| Evidence rule | số liệu phải từ `read_metrics` status ok | giả thuyết phải cite corpus |
-| Skill | `stock-review` → `stock-analyst` (cần `read_metrics`) | `ticket-triage` → `triage-lead` (không cần tool) |
+| Evidence rule | số liệu phải từ `metrics_query` status ok | giả thuyết phải cite corpus |
+| Skill | `stock-review` → `stock-analyst` (cần `metrics_query`) | `ticket-triage` → `triage-lead` (không cần tool) |
 | Approval rule (§12) | `assign_to_role` cho `reviewer` | corpus `service-handbook` `requires_approval: true` |
 
 Template test thứ ba `_sample_debate` (`org-sample-debate`) chỉ dùng cho tranh luận có điều phối (§20); không nằm trong `template:seed-fixtures`, E2E seed riêng (`tools/e2e/prepare_db.py`). Template test `_sample_sandbox` (`org-sample-sandbox`) chỉ dùng cho sandbox chạy code (§24); không nằm trong `template:seed-fixtures` và E2E.
@@ -49,7 +49,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 
 - **File:** `skills/<skill_id>.md` = front matter YAML (`skill_id` trùng tên file, `name`, `description` = khi nào dùng, `required_tools`) + thân Markdown (`instructions`). Agent bind bằng `skills: [skill_id]`. Parse ở `backend/template/loader.py`, model `Skill` ở `backend/template/model.py`; skill nằm trong nội dung Template version (digest, export/seed lại).
 - **Validate** (`backend/template/validate.py`): skill tồn tại, không trùng, `required_tools` ⊆ tool của agent, thân không rỗng, quét secret, cap mỗi skill `CAI_TEMPLATE_SKILL_MAX_TOKENS` và tổng theo agent `CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS` (§8). Skill không agent nào bind được phép, không cảnh báo.
-- **Runtime** (`backend/harness/runtime/skills.py`, gọi từ `openai_model.py`): skill của agent vào system instructions mỗi lượt, bọc `<<<skill id>>>…<<<hết skill id>>>` kèm nhãn "hướng dẫn quy trình, không cấp quyền". Văn bản skill pin trong `RuntimeSnapshot.skills` nên run giữ skill của Template version đã pin. `/<skill_id>` ở đầu objective của run (run gốc: tin nhắn requester) mà skill được bind cho agent → skill đó lên đầu, prompt ghi là quy trình được yêu cầu; `/<id>` lạ hoặc không bind là chữ bình thường. Runtime áp lại trần tổng hiện hành, bỏ nguyên skill vượt trần và nêu tên trong prompt. Sửa đổi 10/10/2026 (Spec 062 D24): protocol native chỉ đưa danh sách skill (id, tên, khi nào dùng) vào prompt (`skill_list_block`); agent đọc thân bằng built-in `load_skill` (`SkillLoader`, chỉ skill bind cho agent trong snapshot đã pin; tự có khi agent bind skill); `/<skill_id>` nạp sẵn thân skill được yêu cầu + dòng hoạt động bước 0. Protocol decision giữ khối đầy đủ.
+- **Runtime** (`backend/harness/runtime/skills.py`, gọi từ `openai_model.py`): skill của agent vào system instructions mỗi lượt, bọc `<<<skill id>>>…<<<hết skill id>>>` kèm nhãn "hướng dẫn quy trình, không cấp quyền". Văn bản skill pin trong `RuntimeSnapshot.skills` nên run giữ skill của Template version đã pin. `/<skill_id>` ở đầu objective của run (run gốc: tin nhắn requester) mà skill được bind cho agent → skill đó lên đầu, prompt ghi là quy trình được yêu cầu; `/<id>` lạ hoặc không bind là chữ bình thường. Runtime áp lại trần tổng hiện hành, bỏ nguyên skill vượt trần và nêu tên trong prompt. Sửa đổi 10/10/2026 (Spec 062 D24): protocol native chỉ đưa danh sách skill (id, tên, khi nào dùng) vào prompt (`skill_list_block`); agent đọc thân bằng built-in `skill_load` (`SkillLoader`, chỉ skill bind cho agent trong snapshot đã pin; tự có khi agent bind skill); `/<skill_id>` nạp sẵn thân skill được yêu cầu + dòng hoạt động bước 0. Protocol decision giữ khối đầy đủ.
 - **Config editor:** chọn `skill_ids` trong catalog Template, validate cùng luật, tạo Template version mới. `GET /agents/{id}/configuration` trả `skill_ids`, `skill_catalog`, `skill_options` (id, tên, mô tả; không có thân).
 
 ### Vòng đời: seed, version, export
@@ -74,10 +74,10 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 | Nguồn | Grant sinh ra |
 | --- | --- |
 | `roles.yaml` permission | Mở rộng thành grant cho từng principal giữ role. Resource `self` → chính principal; `role:<id>` → từng member giữ role; `agent:`/`corpus:`/`tool:` → ID. `tool:` chỉ nhận `source.read` (đọc kết quả tool được trích, ví dụ người nhận task); `tool.execute` theo role bị từ chối lúc validate (Spec 016). |
-| Quyền dùng tool (Spec 016 §4, §18) | Member có `agent.execute` trên agent A (từ `roles.yaml`) được dùng mọi tool bind cho A và cho mọi delegate của A (bắc cầu): `read_metrics` → `source.read`; tool connector → `tool.execute` + `source.read` trên `<tool_id>` (grant `agent_tool:<A>`). Không còn grant tool theo role phía requester. Corpus giữ `readers` (ADR 010). |
+| Quyền dùng tool (Spec 016 §4, §18) | Member có `agent.execute` trên agent A (từ `roles.yaml`) được dùng mọi tool bind cho A và cho mọi delegate của A (bắc cầu): `metrics_query` → `source.read`; tool connector → `tool.execute` + `source.read` trên `<tool_id>` (grant `agent_tool:<A>`). Không còn grant tool theo role phía requester. Corpus giữ `readers` (ADR 010). |
 | Owner rule (S2) | Mọi user member đọc/xử lý item của chính mình: conversation, request, notification, routine, approval mình duyệt, trạng thái effect của run mình khởi tạo, task giao cho mình hoặc do mình yêu cầu (`backend/governance/auth/owner.py`). |
 | `readers` của corpus | Member giữ role reader có `knowledge.retrieve` + `source.read` trên corpus. |
-| Binding của agent | Tool `read_metrics` → `source.read` trên `read_metrics`; tool connector (MCP, §14) → `tool.execute` + `source.read` trên `<tool_id>`; corpus được bind → `knowledge.retrieve` + `source.read`; agent có `delegates` kế thừa quyền đọc (và `tool.execute`, chỉ để scope con không bị chặn: gate `tool.execute` kiểm binding của chính agent trước quyền) của mọi delegate (bắc cầu). |
+| Binding của agent | Tool `metrics_query` → `source.read` trên `metrics_query`; tool connector (MCP, §14) → `tool.execute` + `source.read` trên `<tool_id>`; corpus được bind → `knowledge.retrieve` + `source.read`; agent có `delegates` kế thừa quyền đọc (và `tool.execute`, chỉ để scope con không bị chặn: gate `tool.execute` kiểm binding của chính agent trước quyền) của mọi delegate (bắc cầu). |
 | Effect agent bind | `task.create` + `notification.create` tới từng member giữ `recipient_role`. |
 | Interaction rule `agent:X → role:R` | X có `task.create` (+ `notification.create`) tới member giữ R; agent có `delegates` kế thừa quyền này của delegate, nhưng **admission human task vẫn đòi interaction rule của chính agent giao việc** (`backend/template/interactions.py`). |
 | Người giám sát | `agent.read` trên agent mình giám sát (không tự có `agent.configure`, Spec 058 §12). |
@@ -95,13 +95,13 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 - Sau khi con người duyệt, `PgEffectPort` áp dụng trong một transaction, idempotent theo `effect_key`: 3 gate (binding của approval, caller, recipient) → task cho người nhận + notification `task.assigned` + receipt + event `effect.status_changed`. Gate recipient còn kiểm người nhận vẫn giữ role và vẫn khả dụng lúc thực thi; run không pin Template thì gate từ chối. Người nhận hoặc caller thiếu quyền đọc nguồn được trích → `waiting_access`, không tạo task một phần.
 - Kết quả run chỉ mang key trung tính (`effect: applied | not_applied`, `reason`); câu chữ lấy từ catalog thông báo platform (`backend/harness/runtime/messages.py`).
 - Review UX 04/10 (#12): run đã có thẻ cho effect trong hội thoại (tin chờ duyệt `msg:<run>:proposal:…` hiện quyết định, hoặc mục "Đã tự duyệt" `msg:<run>:auto_approval:…`) thì không đăng thêm câu `effect.applied` ("Đã chuyển việc…"); câu này chỉ còn khi run không có thẻ nào (`harness_stores._has_effect_card`). Thông báo routine vẫn gửi.
-- Chờ quyền (review UX 04/10 #4, U-03): câu chờ quyền nêu nguồn thiếu bằng tên đọc được (corpus/tool theo mệnh đề đầu của `description`, agent theo `display_name`; không in ID) và role cấp được (role có `connector.manage` trong Template version đã pin; không có thì "quản trị viên của tổ chức") — `harness/runtime/access_needs.py`, catalog `access.*`. Ref lấy từ `Denied.resource` (`PlatformServices.authorize` gán `<loại>:<id>`), corpus của `retrieve_evidence` bị từ chối, tool connector bị từ chối, agent khi giao việc bị từ chối, hoặc `HumanRequestOutcome.access_refs` (kiểm context của platform). Không đổi được ref nào thành tên (model tự gọi `request_access`, `read_metrics`, tệp, effect `waiting_access`) → câu chung như cũ. Cùng request đã có tin chờ quyền cùng chữ (run con giao lại, chờ lại sau khi trả lời mà quyền chưa đổi) → không đăng tin/thông báo `access.requested` thứ hai (`_repeated_access_wait`); run vẫn chờ.
+- Chờ quyền (review UX 04/10 #4, U-03): câu chờ quyền nêu nguồn thiếu bằng tên đọc được (corpus/tool theo mệnh đề đầu của `description`, agent theo `display_name`; không in ID) và role cấp được (role có `connector.manage` trong Template version đã pin; không có thì "quản trị viên của tổ chức") — `harness/runtime/access_needs.py`, catalog `access.*`. Ref lấy từ `Denied.resource` (`PlatformServices.authorize` gán `<loại>:<id>`), corpus của `knowledge_search` bị từ chối, tool connector bị từ chối, agent khi giao việc bị từ chối, hoặc `HumanRequestOutcome.access_refs` (kiểm context của platform). Không đổi được ref nào thành tên (model tự gọi `request_access`, `metrics_query`, tệp, effect `waiting_access`) → câu chung như cũ. Cùng request đã có tin chờ quyền cùng chữ (run con giao lại, chờ lại sau khi trả lời mà quyền chưa đổi) → không đăng tin/thông báo `access.requested` thứ hai (`_repeated_access_wait`); run vẫn chờ.
 
 ## 5. Nguồn dữ liệu, corpus và evidence
 
-- **Source registry** (`backend/integrations/source_registry.py`) dựng từ binding của Template version run đã pin: `read_metrics` → file source (`fixtures/*.json` của Template) hoặc Google Sheets; corpus → router theo chiến lược, nguồn `fixture_file` hoặc Google Drive. `GET /sources/{id}` chỉ tra ID có trong binding (không nhận đường dẫn), hash lệch nội dung hiện tại → 409. Thiếu biến `env:` hoặc credential → kết quả `status: error` có cấu trúc, không fallback.
+- **Source registry** (`backend/integrations/source_registry.py`) dựng từ binding của Template version run đã pin: `metrics_query` → file source (`fixtures/*.json` của Template) hoặc Google Sheets; corpus → router theo chiến lược, nguồn `fixture_file` hoặc Google Drive. `GET /sources/{id}` chỉ tra ID có trong binding (không nhận đường dẫn), hash lệch nội dung hiện tại → 409. Thiếu biến `env:` hoặc credential → kết quả `status: error` có cấu trúc, không fallback.
 - Số liệu: `MetricQuery.dimensions` là dict chiều → giá trị do nguồn khai (không có chiều cố định); giá trị tính xác định từ dòng nguồn.
-- **Corpus** (ADR 010): `full_context` nạp nguyên văn vào context đầu run (không qua tool, cite như kết quả trong run; vượt cap là lỗi); `indexed` truy xuất qua `retrieve_evidence` — hybrid vector + từ khóa, RRF, rerank LLM (§37), giữ `top_k` của corpus; `min_similarity` lọc danh sách vector; `outline` (Spec 053, §43) nạp mục lục section đầu run, model đọc nguyên văn section bằng `retrieve_evidence(section_refs)`. Model chỉ thấy corpus được bind **và** được phép trong run (kèm mô tả); router kiểm lại quyền mỗi lần truy xuất.
+- **Corpus** (ADR 010): `full_context` nạp nguyên văn vào context đầu run (không qua tool, cite như kết quả trong run; vượt cap là lỗi); `indexed` truy xuất qua `knowledge_search` — hybrid vector + từ khóa, RRF, rerank LLM (§37), giữ `top_k` của corpus; `min_similarity` lọc danh sách vector; `outline` (Spec 053, §43) nạp mục lục section đầu run, model đọc nguyên văn section bằng `knowledge_search(section_refs)`. Model chỉ thấy corpus được bind **và** được phép trong run (kèm mô tả); router kiểm lại quyền mỗi lần truy xuất.
 - **Ingest** corpus `indexed`: `npm run google:ingest -- --org <org> --corpus <corpus>` đọc cấu hình từ DB, chunk theo heading (tiền tố tiêu đề + đường dẫn heading, locator duy nhất; tên heading bỏ markup `**`/`__`/escape của bản export Google Docs), embed bằng model pin trong `configs/models.json`, ghi generation mới cho `(org, corpus)` trong một transaction; lỗi thì giữ generation cũ.
 - **Evidence rule** (`rules.yaml` → `backend/harness/runtime/evidence_rules.py`): khai loại claim (`metric`, `observation`, `hypothesis`) phải cite source do tool nào trả về với status nào **trong chính run**; `on_missing: block` chặn trước phê duyệt (trả model sửa 1 lần, còn vi phạm thì đóng run, không tạo proposal), `add_limitation` thêm câu cảnh báo vào payload/report. Report cuối/routine alert: sau một lần sửa, `block` hạ thành limitation. Bất biến platform (mọi observation phải cite nguồn trả về thật, `backend/harness/runtime/checks.py`) áp cho mọi run. Core không còn luật evidence theo kịch bản.
 
@@ -186,7 +186,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 - Người duyệt luôn là người khởi tạo run; chưa duyệt theo role.
 - Approval rule chỉ có hai loại (§12); corpus `full_context` chưa khai được `requires_approval`. Proposal hết hạn xem §12.
 - `receipts` bắt buộc task + notification: effect chỉ là "giao task/thông báo tới role"; ghi ra hệ thống ngoài thuộc integrations.
-- Tool: hai built-in (`read_metrics`, `retrieve_evidence`) và tool connector `mcp` chỉ đọc (§14, Spec 012), gồm Google Drive/Sheets qua MCP server trong repo (§18, Spec 016); tool MCP ghi chỉ qua effect `kind: tool` đã duyệt (§22, §23); chưa có OpenAPI, OAuth/OBO theo người dùng. Skill chỉ là hướng dẫn trong prompt: chưa có lifecycle draft/review riêng, chưa có skill synthesis (F18), chưa có eval skill.
+- Tool: hai built-in (`metrics_query`, `knowledge_search`) và tool connector `mcp` chỉ đọc (§14, Spec 012), gồm Google Drive/Sheets qua MCP server trong repo (§18, Spec 016); tool MCP ghi chỉ qua effect `kind: tool` đã duyệt (§22, §23); chưa có OpenAPI, OAuth/OBO theo người dùng. Skill chỉ là hướng dẫn trong prompt: chưa có lifecycle draft/review riêng, chưa có skill synthesis (F18), chưa có eval skill.
 - Credential Google một bộ cho mỗi deployment (O2); chưa có sync incremental, hybrid search/rerank, kiểm ACL nguồn.
 - Human task không tự timeout; khi run cha dừng chỉ task do chính run đó giao bị hủy.
 - Contract còn giữ enum `SourceProvider.sharepoint` và `SharePointLocator` (không còn adapter); dọn khi FE nối lại contract.
@@ -196,7 +196,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 
 - **Một đường kiểm quyền có audit:** API, routine (API lẫn scheduler) và worker đều gọi `PlatformServices.authorize`; mỗi decision (allow/deny) ghi một dòng `audit_events` (`authorization:<action>`). Không còn nơi gọi evaluator trần ngoài effect gate (`AuditedAuthorizer`, cũng ghi audit trong transaction của effect). Deny ở tầng membership (không phải chủ/thành viên record) ghi audit `authorization:membership` (reason ví dụ `conversation_not_member`, `task_not_assignee`, `notification_not_recipient`, `routine_not_creator`) và danh tính không resolve được ghi `authorization:identity` (`principal_unknown`, org `_unknown` khi không biết org). Chỉ ghi ID do caller gửi + lý do, không ghi nội dung record. HTTP giữ nguyên 403/404. Bộ lọc event theo conversation của SSE không audit (viewer không truy cập record).
 - **Kiểm theo lô cho màn đọc ([Spec 059](../specs/059-batch-authorization-read-paths.md)):** `GET …/messages`, `…/threads` (danh sách và chi tiết), `/tasks`, `/notifications` chạy trong `PlatformServices.authorization_batch(context)`: mọi `authorize`/`authorize_any`/`authorize_many` và deny membership/nguồn file của **đúng** context đó dùng một evaluator (policy lấy một lần), mỗi resource khác nhau đánh giá và audit đúng một dòng (nội dung như `authorize` đơn), mọi dòng ghi một `insert` nhiều dòng trong một transaction khi lô đóng — trước khi route trả dữ liệu, cả khi deny/exception. `authorize_many(context, action, resource_type, ids)` trả `id → Decision | Denied` (không raise; `permitted()` = allow và không cần duyệt). Không cache decision giữa request (thu hồi quyền có hiệu lực ngay request sau). Đường ghi và chỗ khác vẫn `authorize` đơn (ngoài lô = ghi audit ngay như trước). `TemplatePolicyRepository.current_policy` giữ nguyên (không có tín hiệu rẻ cho thay đổi member).
-- **Lượt dựng context của worker dùng lô (Spec 059, mục "Áp cho worker"):** `ContextBuildModel` (ngoài cùng chuỗi Context Builder, `harness/runtime/context_build.py`) mở `PlatformServices.authorization_step()` cho mỗi lượt model; `ContextBuildBoundary` (ngay quanh port model) đóng phạm vi trước lời gọi provider. Trong phạm vi: mỗi context một lô Spec 059 (kiểm trùng — ví dụ quyền tool của danh sách tool và của catalog effect — đánh giá và audit một lần), policy lấy một lần mỗi org, run context/viewer/scope và dòng `runs` đọc một lần mỗi lượt (`run_context`, `memo_in_step`; `CurrentToolAccess`, `tool_effect_permits`, `delegate_permits`, `AuthorizedContextModel` dùng chung), mọi dòng audit ghi một transaction khi phạm vi đóng — trước lời gọi provider, cả khi lượt dừng vì deny/exception. Không giữ gì qua lượt (thu hồi quyền có hiệu lực từ lượt kế tiếp). Kiểm lúc gọi tool (gateway, `read_file`, sandbox…) nằm ngoài phạm vi nên vẫn ghi audit ngay như trước.
+- **Lượt dựng context của worker dùng lô (Spec 059, mục "Áp cho worker"):** `ContextBuildModel` (ngoài cùng chuỗi Context Builder, `harness/runtime/context_build.py`) mở `PlatformServices.authorization_step()` cho mỗi lượt model; `ContextBuildBoundary` (ngay quanh port model) đóng phạm vi trước lời gọi provider. Trong phạm vi: mỗi context một lô Spec 059 (kiểm trùng — ví dụ quyền tool của danh sách tool và của catalog effect — đánh giá và audit một lần), policy lấy một lần mỗi org, run context/viewer/scope và dòng `runs` đọc một lần mỗi lượt (`run_context`, `memo_in_step`; `CurrentToolAccess`, `tool_effect_permits`, `delegate_permits`, `AuthorizedContextModel` dùng chung), mọi dòng audit ghi một transaction khi phạm vi đóng — trước lời gọi provider, cả khi lượt dừng vì deny/exception. Không giữ gì qua lượt (thu hồi quyền có hiệu lực từ lượt kế tiếp). Kiểm lúc gọi tool (gateway, `files_read`, sandbox…) nằm ngoài phạm vi nên vẫn ghi audit ngay như trước.
 - **Grant cho cancel/notification:** `POST /requests/{id}/cancel` cần `request.cancel` (bind digest request + version); `GET /notifications` cần `notification.read`; `POST /notifications/{id}/read` cần `notification.mark_read` (bind digest notification). Chủ item có sẵn qua owner rule (S2); người khác bị chặn ở membership (cancel 403, notification 404 để che sự tồn tại).
 - **Approval rule:** evaluator trả `approval: required` khi policy có approval rule khớp. `authorize` ném `ApprovalRequired` (403 `approval_required`, audit ghi `allow` với reason `approval_required`) trừ khi caller có luồng duyệt và khai `approval_handled=True`. Hiện chỉ admission human task có luồng duyệt: approval rule trên `task.create` đưa assignment vào `pending_approval` (proposal duyệt giao việc) như interaction rule `requires_approval`. Routine, worker (`agent.execute`, `routine.trigger`) và mọi route khác fail closed. Effect gate lúc thực thi không xét lại approval rule vì effect đã được con người duyệt.
 - **`CAI_ENV` bắt buộc:** xem §8 và [development](../development.md).
@@ -238,7 +238,7 @@ Validate (`backend/template/model.py`, `validate.py`, lỗi dạng `<file>: <tr�
 
 | Loại | Thực thi | Hành vi |
 | --- | --- | --- |
-| Corpus nhạy cảm | Runtime, theo Template version run đã pin: `KnowledgeRouter.approval_targets` (`backend/knowledge/router.py`) + node `run_tool` của graph hợp nhất (mọi agent bind `retrieve_evidence`, Spec 015) | Trước khi truy xuất, nếu truy vấn chạm corpus cần duyệt chưa được duyệt trong run (corpus_refs tường minh, hoặc mọi corpus được bind và được phép khi để trống) → run dừng ở wait `approval`, proposal `step.approval` (`origin: approval_rule`, `corpus_refs`, hành động truy xuất). Duyệt → truy xuất đúng hành động đó; corpus giữ trạng thái đã duyệt tới hết run. Từ chối/yêu cầu sửa → không truy xuất, agent nhận quyết định; truy xuất khác chạm corpus đó trong run bị chặn mà không hỏi lại. Router cũng không truy xuất corpus cần duyệt ngoài `approved_corpora` (fail closed nếu graph bỏ sót). |
+| Corpus nhạy cảm | Runtime, theo Template version run đã pin: `KnowledgeRouter.approval_targets` (`backend/knowledge/router.py`) + node `run_tool` của graph hợp nhất (mọi agent bind `knowledge_search`, Spec 015) | Trước khi truy xuất, nếu truy vấn chạm corpus cần duyệt chưa được duyệt trong run (corpus_refs tường minh, hoặc mọi corpus được bind và được phép khi để trống) → run dừng ở wait `approval`, proposal `step.approval` (`origin: approval_rule`, `corpus_refs`, hành động truy xuất). Duyệt → truy xuất đúng hành động đó; corpus giữ trạng thái đã duyệt tới hết run. Từ chối/yêu cầu sửa → không truy xuất, agent nhận quyết định; truy xuất khác chạm corpus đó trong run bị chặn mà không hỏi lại. Router cũng không truy xuất corpus cần duyệt ngoài `approved_corpora` (fail closed nếu graph bỏ sót). |
 | Giao việc cho role | Policy: `build_template_policy` sinh approval rule `task.create` cho từng member giữ role | Admission human task (`PgHumanAssignmentPort`) nhận `approval: required` → assignment `pending_approval` + proposal duyệt giao việc (`assignment.human_task`), kể cả người nhận trong chuỗi của requester. Effect vốn luôn cần duyệt nên rule không đổi luồng effect; effect gate không xét lại approval rule. |
 
 Chọn runtime cho corpus vì mọi kiểm quyền đọc nguồn (`AuthorizedContextModel`, danh sách corpus, source viewer) dùng `authorize` không có luồng duyệt: đưa rule vào policy trên `knowledge.retrieve` sẽ biến corpus thành "không được phép" ở các đường đó.
@@ -462,7 +462,7 @@ API/SSE không thêm route hay event. Trường `delegation_role` bị bỏ kh�
 
 ### Tạo agent (không tăng quyền)
 
-- Người tạo chỉ gắn được thứ mình có; thiếu → 403 với lý do trong message: `supervisor_role_not_held:<role>`, `tool_not_held:<tool>` (Spec 016 Q9e'': người tạo có `agent.execute` trên ít nhất một agent đang bật có tool đó trong `tools`, áp cho `read_metrics` và tool connector; tool chưa agent nào có — ví dụ vừa bật ở trang Kết nối — chỉ gắn được qua editor agent; `retrieve_evidence` chỉ khi gắn kèm ít nhất một corpus `indexed` người tạo có `knowledge.retrieve`), `corpus_not_held:<corpus>` (`knowledge.retrieve`), `delegate_not_held:<agent>` (`agent.execute`), `effect_not_held:<effect>` (`task.create` + `notification.create` tới **mọi** member đang giữ role nhận, và role có ít nhất một member; approval rule như `assign_to_role` không tính là thiếu quyền vì vẫn áp khi giao việc thật), `parent_not_configurable:<agent>` (`reports_to` cần `agent.configure` trên cha). ID không có trong Template để validator báo 422.
+- Người tạo chỉ gắn được thứ mình có; thiếu → 403 với lý do trong message: `supervisor_role_not_held:<role>`, `tool_not_held:<tool>` (Spec 016 Q9e'': người tạo có `agent.execute` trên ít nhất một agent đang bật có tool đó trong `tools`, áp cho `metrics_query` và tool connector; tool chưa agent nào có — ví dụ vừa bật ở trang Kết nối — chỉ gắn được qua editor agent; `knowledge_search` chỉ khi gắn kèm ít nhất một corpus `indexed` người tạo có `knowledge.retrieve`), `corpus_not_held:<corpus>` (`knowledge.retrieve`), `delegate_not_held:<agent>` (`agent.execute`), `effect_not_held:<effect>` (`task.create` + `notification.create` tới **mọi** member đang giữ role nhận, và role có ít nhất một member; approval rule như `assign_to_role` không tính là thiếu quyền vì vẫn áp khi giao việc thật), `parent_not_configurable:<agent>` (`reports_to` cần `agent.configure` trên cha). ID không có trong Template để validator báo 422.
 - Version mới: agent mới (principal agent `active`, profile với người giám sát = người tạo, `reports_to` như body), `agent.execute` trên agent mới thêm vào `supervisor_role` (ngoại lệ có chủ ý của Q3a), `reports_to` = X thì agent mới được thêm vào `delegates` của X. Member/role giữ như version gốc. Audit `agent.created`.
 
 ### Tắt / bật
@@ -520,8 +520,8 @@ Gắn tool vào agent: editor agent hiện có (`tool_options` liệt kê mọi 
 
 ### Quyền dùng tool (Q9e, Q9e')
 
-- Bỏ grant tool theo role phía requester: requester dùng được tool T trong run khi có `agent.execute` trên agent của run gốc và T bind cho agent gọi nó trong chuỗi delegate (grant `agent_tool:<agent>` sinh từ `agent.execute`, §3). Gate `tool.execute` vẫn chạy mỗi lần gọi: binding của chính agent, requester ∩ agent ∩ scope, egress, drift, audit `tool_call` (§14). Áp cho mọi tool, kể cả `read_metrics`; corpus giữ `readers` / `knowledge.retrieve`.
-- `roles.yaml` khai `tool.execute` → lỗi validate; `source.read` trên `tool:<id>` vẫn khai được để đọc kết quả được trích (Template mẫu giữ cho `reviewer` của `_sample`, người nhận task có số liệu `read_metrics`). `_sample`/`_sample_b` bỏ grant tool của `ops-manager`/`desk-manager`.
+- Bỏ grant tool theo role phía requester: requester dùng được tool T trong run khi có `agent.execute` trên agent của run gốc và T bind cho agent gọi nó trong chuỗi delegate (grant `agent_tool:<agent>` sinh từ `agent.execute`, §3). Gate `tool.execute` vẫn chạy mỗi lần gọi: binding của chính agent, requester ∩ agent ∩ scope, egress, drift, audit `tool_call` (§14). Áp cho mọi tool, kể cả `metrics_query`; corpus giữ `readers` / `knowledge.retrieve`.
+- `roles.yaml` khai `tool.execute` → lỗi validate; `source.read` trên `tool:<id>` vẫn khai được để đọc kết quả được trích (Template mẫu giữ cho `reviewer` của `_sample`, người nhận task có số liệu `metrics_query`). `_sample`/`_sample_b` bỏ grant tool của `ops-manager`/`desk-manager`.
 - Hệ quả cần biết: người giám sát gắn tool cho agent qua editor là cho mọi người chạy được agent đó (hoặc agent giao việc cho nó) dùng tool; service account Google thấy gì thì những người đó thấy nấy.
 
 ### FE
@@ -582,8 +582,8 @@ Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `G
 | 5 | **Race unique composite:** insert `effects` dùng `ON CONFLICT DO NOTHING` không chỉ định target, vì `effect_key` vừa là PK vừa nằm trong unique `(org_id, effect_key)`; conflict qua arbiter nào cũng đi vào nhánh đọc effect đã commit, không `IntegrityError` | `persistence/effect.py` | `test_approvals_and_effect::test_concurrent_effect_inserts_all_get_the_committed_receipt` |
 | 6 | **Lượt bị gián đoạn resume cùng run (C-1, audit 01/10/2026).** Lượt lỗi hoặc worker chết khi cây còn run `running`/dispatch dở: `_recover_locked` không đóng cây, không tạo run mới; request giữ slot, nhả lease, giữ attempts, chờ backoff. Bước "resume interrupted" (đầu các bước resume của `runner.py`) tìm request `active` không ai giữ lease mà cây còn phần dở, mở lượt dưới lease (`_in_pass`) và chạy tiếp: run `running` sâu nhất trước bằng `retry_from_checkpoint` (cùng run_id/thread; chưa có checkpoint thì chạy từ state đầu vào — run gốc: objective + history hội thoại, run con: assignment), rồi run con chưa kịp tạo (`resume_dispatch`, dùng `child_run_id` đã ghi), rồi assignment `pending_dispatch`. **Run con crash:** chính run con resume từ checkpoint, run cha giữ `waiting_children`; con xong thì giao kết quả và đánh thức cha như đường thường. Effect tool bị cắt giữa lời gọi: chạy lại `apply_effect` cùng `effect_key` thấy `executing` → `unconfirmed` (`effect_outcome_unconfirmed`), run `failed`, không gọi lại tool, không đề xuất lại; người duyệt thấy effect `unconfirmed` để đối soát. Run bị đóng mà không resume (dead letter, proposal hết hạn, graph ngừng dùng, thiếu cấu hình, hủy request) → `mark_interrupted_effects` đổi effect `executing` thành `unconfirmed`. Reply/decision/kết quả con đã giao cho graph nằm trong checkpoint (LangGraph lưu resume value cùng pending write); chưa kịp giao thì graph dừng lại đúng wait cũ (cùng wait_id/proposal) và reply/decision đã ghi resume lại — không mất input, không hỏi lại, không đăng output trùng. Lỗi lặp lại → backoff, dead letter sau `CAI_WORKER_MAX_ATTEMPTS` trên cùng run. Run không resume được vì cấu hình (thiếu snapshot, `GRAPH_VERSION` đã ngừng) giữ đường thất bại cũ. Lỗi model ở lượt resume sau reply/kết quả con/tạm dừng (`fail_on_error`; exception của tool thành kết quả lỗi, mục 9): run `execution_failed` ngay, kể cả trong lượt worker — Project Lead 02/10/2026 (Q5) bỏ retry + dead letter của Spec 044 §3 mục 8 cho trường hợp này; riêng `LeaseLost` (hoặc fence đã mất) vẫn lan ra để bỏ lượt, worker chết vẫn resume từ checkpoint như trên. Cơ sở: [LangGraph durable execution](https://docs.langchain.com/oss/python/langgraph/durable-execution) — resume từ checkpoint cuối, side effect không lặp lại khi resume | `Worker._recover_locked`, `Worker.resume_interrupted_runs`, `Coordinator.retry_from_checkpoint`/`resume_dispatch`, `run_tree.interrupted_step`, `effect.mark_interrupted_effects` | `test_worker_crash_resume.py` (crash giữa lời gọi ghi đã duyệt; lượt lỗi trước side effect; dead letter; reply trước crash), `test_worker_hardening` (reclaim, con crash, backoff, dead letter) |
 | 7 | **Key delegate theo lượt (D-1).** `delegation_key` do model đặt có thể trùng key của lượt delegate trước trong cùng run; trước đây assignment idempotent theo key trả lại assignment cũ và cha nhận kết quả vòng trước. Nay `await_children` dựng key lưu theo lượt (`delegate_round`): key mới giữ nguyên, key đã có kết quả trong run thành `<key>#<n>` (n nhỏ nhất từ 2 chưa dùng); tất định theo state tại node chờ nên ghi lại cùng lượt (retry sau wait access, resume sau crash) cho đúng key cũ và vẫn idempotent; `expected` của `await_children` dùng cùng key nên cha nhận đúng kết quả lượt mới. Chọn cách platform dựng key thay vì trả lỗi cho model sửa: không tốn lượt model, không phụ thuộc model sửa đúng, key model thấy vẫn đọc được (`ask#2`), không đổi node/edge nên không tăng `GRAPH_VERSION` và run đang dở giữ key cũ. Chốt chặn: cùng key mà khác người nhận/objective/input → `DelegationKeyConflict`, run `failed` với `delegation_key_conflict` (Spec 003 §2). Key vòng tranh luận (`debate:`) không đi qua đây | `graphs.delegate_round`, `Coordinator._create_assignment` | `test_harness_topology::test_second_delegate_round_with_reused_key_creates_new_child_and_parent_gets_new_result`, `::test_rerecording_the_same_delegate_round_stays_idempotent`, `::test_delegate_round_keeps_new_keys_and_renames_only_reused_ones`, `::test_same_key_different_payload_is_a_conflict_not_a_silent_reuse`, `test_harness_recovery::test_reused_delegation_key_on_postgres_creates_a_new_child_per_round` |
-| 8 | **Nguồn `file:` trong history (B-1).** `AuthorizedContextModel` kiểm nguồn của message history bằng `PlatformServices.authorize_history_source`: `file:` ở mức hội thoại (file thuộc hội thoại của run, chưa xóa, requester là chủ + `conversation.read`, có audit), không đòi `visible_in_tree`. Message history có nguồn bị deny được thay bằng ghi chú `history.source_unavailable` thay vì làm run chờ quyền. Nội dung của chính run (đính kèm, `read_file`, sandbox, evidence tool, kết quả con) giữ luật cây run | `context_access.py`, `PlatformServices.authorize_history_source` | `test_history_file_sources.py` |
-| 9 | **Ranh giới lỗi của tool (R-02, review 03/10/2026).** Exception ngoài dự kiến của một lời gọi tool (connector/MCP gồm lưu file sandbox của `result: file`, `retrieve_evidence`, `read_metrics`, `read_file`, luật duyệt corpus) thành kết quả lỗi đúng field (`ToolCallResult` `error.code = internal_error`, `KnowledgeResult`/`MetricsResult` `status = error` + limitation) với câu `tool.internal_error` (tên tool + loại exception; không stack trace, không nội dung lỗi); traceback chỉ ở log server. Kết quả này đếm như mọi lỗi tool (loop guard Spec 036 §5). Nạp tài liệu nền lỗi → một kết quả `full_context` lỗi, run chạy tiếp. Không bao giờ nuốt: `LeaseLost` (và mọi exception khi fence của lượt đã mất), `TurnInterrupted` (raise lại exception gốc), `PauseRequested`, `GraphBubbleUp` của LangGraph (interrupt/command), `Denied` (chờ quyền), `ToolDrift` (run `failed`); hủy/thoát tiến trình là `BaseException` nên không bị bắt. Sandbox chạy trong lượt model đã thành failure có cấu trúc ở model port từ trước (không đổi). **Run con crash:** run con chạy trong lượt của cha (`_start_child`, và `retry_from_checkpoint` của run con) raise ngoài tool → run con `failed` `child_crashed`, kết quả tool/con trong checkpoint đi kèm kết quả lỗi về cha, cha làm tiếp với các con khác (trước: cả request retry rồi dead letter). Chờ provider (Spec 051) là interrupt, không đổi. **Dead letter có phần đã xong:** hết `CAI_WORKER_MAX_ATTEMPTS` mà run gốc đã có kết quả con `succeeded` (hoặc report của chính run) → run con dở `failed` `attempts_exhausted`, run gốc `succeeded` với câu trả lời do platform lập (`request.partial_after_failures` + summary từng nhánh xong + nhánh chưa xong; nguồn của kết quả con đi kèm tin), request `finished`, audit `worker.request_partial`, không notification `request.failed`; không có gì dùng được thì dead letter như cũ | `graphs._guarded_tool`/`_reraise_control_flow`, `Coordinator._start_child`/`partial_answer`, `Worker._dead_letter_locked` | `test_tool_error_boundary.py`, `test_tool_error_boundary_flow.py` |
+| 8 | **Nguồn `file:` trong history (B-1).** `AuthorizedContextModel` kiểm nguồn của message history bằng `PlatformServices.authorize_history_source`: `file:` ở mức hội thoại (file thuộc hội thoại của run, chưa xóa, requester là chủ + `conversation.read`, có audit), không đòi `visible_in_tree`. Message history có nguồn bị deny được thay bằng ghi chú `history.source_unavailable` thay vì làm run chờ quyền. Nội dung của chính run (đính kèm, `files_read`, sandbox, evidence tool, kết quả con) giữ luật cây run | `context_access.py`, `PlatformServices.authorize_history_source` | `test_history_file_sources.py` |
+| 9 | **Ranh giới lỗi của tool (R-02, review 03/10/2026).** Exception ngoài dự kiến của một lời gọi tool (connector/MCP gồm lưu file sandbox của `result: file`, `knowledge_search`, `metrics_query`, `files_read`, luật duyệt corpus) thành kết quả lỗi đúng field (`ToolCallResult` `error.code = internal_error`, `KnowledgeResult`/`MetricsResult` `status = error` + limitation) với câu `tool.internal_error` (tên tool + loại exception; không stack trace, không nội dung lỗi); traceback chỉ ở log server. Kết quả này đếm như mọi lỗi tool (loop guard Spec 036 §5). Nạp tài liệu nền lỗi → một kết quả `full_context` lỗi, run chạy tiếp. Không bao giờ nuốt: `LeaseLost` (và mọi exception khi fence của lượt đã mất), `TurnInterrupted` (raise lại exception gốc), `PauseRequested`, `GraphBubbleUp` của LangGraph (interrupt/command), `Denied` (chờ quyền), `ToolDrift` (run `failed`); hủy/thoát tiến trình là `BaseException` nên không bị bắt. Sandbox chạy trong lượt model đã thành failure có cấu trúc ở model port từ trước (không đổi). **Run con crash:** run con chạy trong lượt của cha (`_start_child`, và `retry_from_checkpoint` của run con) raise ngoài tool → run con `failed` `child_crashed`, kết quả tool/con trong checkpoint đi kèm kết quả lỗi về cha, cha làm tiếp với các con khác (trước: cả request retry rồi dead letter). Chờ provider (Spec 051) là interrupt, không đổi. **Dead letter có phần đã xong:** hết `CAI_WORKER_MAX_ATTEMPTS` mà run gốc đã có kết quả con `succeeded` (hoặc report của chính run) → run con dở `failed` `attempts_exhausted`, run gốc `succeeded` với câu trả lời do platform lập (`request.partial_after_failures` + summary từng nhánh xong + nhánh chưa xong; nguồn của kết quả con đi kèm tin), request `finished`, audit `worker.request_partial`, không notification `request.failed`; không có gì dùng được thì dead letter như cũ | `graphs._guarded_tool`/`_reraise_control_flow`, `Coordinator._start_child`/`partial_answer`, `Worker._dead_letter_locked` | `test_tool_error_boundary.py`, `test_tool_error_boundary_flow.py` |
 
 ### Giới hạn
 
@@ -718,8 +718,8 @@ Phiếu duyệt (`ApprovalPanel.tsx`): khối "Gọi tool ghi ra hệ thống ng
 
 | Tool | Annotation | Ghi chú |
 | --- | --- | --- |
-| `sheets_append_values(spreadsheet_id, range, values)` | `readOnlyHint: false` | `values.append` `RAW` + `INSERT_ROWS`; ≤ 100 dòng, ≤ 1000 ô |
-| `sheets_update_values(spreadsheet_id, range, values)` | `readOnlyHint: false`, `destructiveHint: true` | Range có ô cụ thể hoặc ô neo (`bounded_range`), ≤ 200 ô; đọc range (`FORMULA`) ngay trước khi ghi → `previous_values` đủ kích thước + `restore_hint` |
+| `sheets_append_rows(spreadsheet_id, range, values)` | `readOnlyHint: false` | `values.append` `RAW` + `INSERT_ROWS`; ≤ 100 dòng, ≤ 1000 ô |
+| `sheets_update_cells(spreadsheet_id, range, values)` | `readOnlyHint: false`, `destructiveHint: true` | Range có ô cụ thể hoặc ô neo (`bounded_range`), ≤ 200 ô; đọc range (`FORMULA`) ngay trước khi ghi → `previous_values` đủ kích thước + `restore_hint` |
 | `drive_create_file(name, folder_id, content, kind)` | `readOnlyHint: false` | Multipart `files.create`; `document` (text → Docs), `spreadsheet` (JSON → CSV → Sheets), `text`; `folder_id` rỗng = My Drive |
 
 - `values`/`content` của spreadsheet là chuỗi JSON mảng hai chiều (`parse_grid`: ô scalar/null, ≤ 1000 ký tự) vì `inputSchema` và payload effect chỉ nhận scalar; tham số tùy chọn không dùng được (sinh `default`).
@@ -738,27 +738,27 @@ Phiếu duyệt (`ApprovalPanel.tsx`): khối "Gọi tool ghi ra hệ thống ng
 
 ### Test
 
-`tests/unit/test_mcp_google_write.py` (fake qua MCP + egress guard: append/update/create, `previous_values` khôi phục, `RAW`, đối số sai/vượt trần, range không giới hạn, `permission_denied`, `folder_not_accessible`, idempotency theo org + conflict, kết nối chỉ đọc/bản ghi Spec 018 → `insufficient_scope` nhưng đọc được, kết nối lại; `WriteLedger` hết hạn/giới hạn; backend thật với HTTP giả: URL/method/body `RAW`, multipart `parents`, map lỗi; `exchange` giữ scope ghi tùy chọn), cập nhật `test_mcp_google.py` (6 tool, annotation; scope service account), `test_mcp_google_oauth.py` (scope URL, `write_access`), `tests/integration/test_google_write_effect.py` (PostgreSQL + HTTP + runner + fake: đề xuất → phiếu duyệt `google-workspace`/`sheets_append_values`/W → gọi một lần → receipt → agent nhận kết quả → gọi lại cùng effect_key `replayed`; kết nối chỉ đọc → effect `failed` `tool_error` (mã `insufficient_scope` trong thông điệp), không ghi, trang Kết nối `write_access: false`, đọc vẫn chạy), `test_connectors.py` (Google `allow_write`, xem trước có tool ghi không bind được, `write_access` trong account), `ConnectionsView.test.tsx` (nhắc kết nối lại để ghi, tool ghi bị khóa), E2E `connections.spec.ts` (tool ghi bị khóa trong hộp thoại xem trước).
+`tests/unit/test_mcp_google_write.py` (fake qua MCP + egress guard: append/update/create, `previous_values` khôi phục, `RAW`, đối số sai/vượt trần, range không giới hạn, `permission_denied`, `folder_not_accessible`, idempotency theo org + conflict, kết nối chỉ đọc/bản ghi Spec 018 → `insufficient_scope` nhưng đọc được, kết nối lại; `WriteLedger` hết hạn/giới hạn; backend thật với HTTP giả: URL/method/body `RAW`, multipart `parents`, map lỗi; `exchange` giữ scope ghi tùy chọn), cập nhật `test_mcp_google.py` (6 tool, annotation; scope service account), `test_mcp_google_oauth.py` (scope URL, `write_access`), `tests/integration/test_google_write_effect.py` (PostgreSQL + HTTP + runner + fake: đề xuất → phiếu duyệt `google-workspace`/`sheets_append_rows`/W → gọi một lần → receipt → agent nhận kết quả → gọi lại cùng effect_key `replayed`; kết nối chỉ đọc → effect `failed` `tool_error` (mã `insufficient_scope` trong thông điệp), không ghi, trang Kết nối `write_access: false`, đọc vẫn chạy), `test_connectors.py` (Google `allow_write`, xem trước có tool ghi không bind được, `write_access` trong account), `ConnectionsView.test.tsx` (nhắc kết nối lại để ghi, tool ghi bị khóa), E2E `connections.spec.ts` (tool ghi bị khóa trong hộp thoại xem trước).
 
 ### Giới hạn
 
 - Chưa chạy với Google thật; hành vi `drive.file` với thư mục có sẵn suy từ tài liệu Google + báo lỗi cộng đồng, chưa kiểm.
 - Sổ khóa chống trùng trong bộ nhớ: mất khi server khởi động lại; nhiều process server không chia sẻ sổ.
 - Không có Picker nên `drive_create_file` ở chế độ OAuth chỉ tạo được ở My Drive hoặc thư mục app thấy được.
-- `previous_values` của `sheets_update_values` chỉ nằm trong kết quả tool (receipt giữ digest); khôi phục là một effect mới do con người duyệt.
+- `previous_values` của `sheets_update_cells` chỉ nằm trong kết quả tool (receipt giữ digest); khôi phục là một effect mới do con người duyệt.
 - `_sample_b` không bind tool ghi Google; ví dụ nằm trong test tích hợp và hướng dẫn Template.
 
 ## 24. Sandbox chạy code cho agent (Spec 024)
 
-[Spec 024](../specs/024-agent-code-sandbox.md). Agent được Template bind tool built-in `code_sandbox` chạy Python (pandas…) trong **OpenAI Code Interpreter** trên file của run mà run được phép thấy. Model gọi code ngay trong lượt model (tool hosted); platform không tự chạy code, nên không có metric chạy code của Template (`run_metric`). Sandbox không phải Shared VM/computer use (ghi chú ADR 009): không desktop, không phiên người dùng, không mạng, không credential, vòng đời theo cây run.
+[Spec 024](../specs/024-agent-code-sandbox.md). Agent được Template bind tool built-in `sandbox_run` chạy Python (pandas…) trong **OpenAI Code Interpreter** trên file của run mà run được phép thấy. Model gọi code ngay trong lượt model (tool hosted); platform không tự chạy code, nên không có metric chạy code của Template (`run_metric`). Sandbox không phải Shared VM/computer use (ghi chú ADR 009): không desktop, không phiên người dùng, không mạng, không credential, vòng đời theo cây run.
 
 ### Template
 
-- `tools.yaml`: `- tool_id: code_sandbox` (built-in, không connector/params; `agents/tool_catalog.py`, risk tier R, `required_actions` = `source.read` trên `code_sandbox`). Agent nào có sandbox do `tools` của agent quyết định; không agent nào có mặc định.
+- `tools.yaml`: `- tool_id: sandbox_run` (built-in, không connector/params; `agents/tool_catalog.py`, risk tier R, `required_actions` = `source.read` trên `sandbox_run`). Agent nào có sandbox do `tools` của agent quyết định; không agent nào có mặc định.
 - Binding tool MCP nhận `result: file` (mặc định `context`; không ghi khi là `context` nên digest Template cũ không đổi, `template/model.py` `ToolBinding.result`): kết quả tool lưu thành file của run, model chỉ thấy tóm tắt.
-- Validator (`template/validate.py`, acceptance 1, 6): `code_sandbox` chỉ bind cho agent có `model_ref` provider `openai` (`template/loader.load_model_providers`); `CAI_SANDBOX_BACKEND=off` mà có agent bind `code_sandbox` → lỗi `agents/<id>.yaml: tools[j]: code_sandbox cần sandbox được bật ở deployment …` lúc seed/lưu Template (không lặng lẽ bỏ tool; binding trong `tools.yaml` mà không agent nào dùng vẫn hợp lệ); `result: file` chỉ cho tool connector `mcp` đọc (R/RX) → lỗi `tools.yaml: tools[i].result`.
-- Policy (`template/policy.py`): agent bind `code_sandbox` → `source.read` trên `code_sandbox` (cho agent, và cho requester có `agent.execute` trên agent hoặc agent giao việc cho nó, bắc cầu) như tool khác. Nguồn `sandbox:<call_id>` quy về resource `code_sandbox` (`domain/sources.source_resource_id`).
-- Template test `backend/tests/fixtures/templates/_sample_sandbox` (`org-sample-sandbox`, người tổng hợp `user-sandbox-owner`, `user-sandbox-lead-only`): `data-lead` (giao việc `ticket-analyst`) và `ticket-analyst`, cả hai có `ticket_export` (`result: file`, tool `export_tickets` của fixture MCP: 48 dòng CSV tổng hợp) và `code_sandbox`. Tách khỏi `_sample`/`_sample_b` vì seed Template bind `code_sandbox` bị từ chối khi sandbox tắt (mặc định ở `CAI_ENV=test`), nên thêm vào `_sample_b` sẽ làm hỏng mọi test/E2E đang seed `_sample_b`. Không nằm trong `template:seed-samples` và E2E; seed tay (cần fixture MCP server và sandbox bật):
+- Validator (`template/validate.py`, acceptance 1, 6): `sandbox_run` chỉ bind cho agent có `model_ref` provider `openai` (`template/loader.load_model_providers`); `CAI_SANDBOX_BACKEND=off` mà có agent bind `sandbox_run` → lỗi `agents/<id>.yaml: tools[j]: sandbox_run cần sandbox được bật ở deployment …` lúc seed/lưu Template (không lặng lẽ bỏ tool; binding trong `tools.yaml` mà không agent nào dùng vẫn hợp lệ); `result: file` chỉ cho tool connector `mcp` đọc (R/RX) → lỗi `tools.yaml: tools[i].result`.
+- Policy (`template/policy.py`): agent bind `sandbox_run` → `source.read` trên `sandbox_run` (cho agent, và cho requester có `agent.execute` trên agent hoặc agent giao việc cho nó, bắc cầu) như tool khác. Nguồn `sandbox:<call_id>` quy về resource `sandbox_run` (`domain/sources.source_resource_id`).
+- Template test `backend/tests/fixtures/templates/_sample_sandbox` (`org-sample-sandbox`, người tổng hợp `user-sandbox-owner`, `user-sandbox-lead-only`): `data-lead` (giao việc `ticket-analyst`) và `ticket-analyst`, cả hai có `ticket_export` (`result: file`, tool `export_tickets` của fixture MCP: 48 dòng CSV tổng hợp) và `sandbox_run`. Tách khỏi `_sample`/`_sample_b` vì seed Template bind `sandbox_run` bị từ chối khi sandbox tắt (mặc định ở `CAI_ENV=test`), nên thêm vào `_sample_b` sẽ làm hỏng mọi test/E2E đang seed `_sample_b`. Không nằm trong `template:seed-samples` và E2E; seed tay (cần fixture MCP server và sandbox bật):
 
 ```bash
 CAI_SANDBOX_BACKEND=openai_code_interpreter npm run template:seed -- backend/tests/fixtures/templates/_sample_sandbox --org org-sample-sandbox --people backend/tests/fixtures/people/people.yaml
@@ -775,13 +775,13 @@ CAI_SANDBOX_BACKEND=openai_code_interpreter npm run template:seed -- backend/tes
 
 | Bước | Nơi | Ghi chú |
 | --- | --- | --- |
-| Chuẩn bị | `harness/runtime/sandbox/runtime.py` `SandboxRuntime.open` | Mỗi lượt model của agent có `code_sandbox`. File được phép → container của run: dùng lại container `active` nếu còn sống và chỉ gắn file vẫn được phép; file mới upload (Files API, `purpose=user_data`, hạn cứng 30 ngày) rồi gắn thêm. Container gắn file run không còn được phép thấy → container cũ `retired`, tạo container mới |
+| Chuẩn bị | `harness/runtime/sandbox/runtime.py` `SandboxRuntime.open` | Mỗi lượt model của agent có `sandbox_run`. File được phép → container của run: dùng lại container `active` nếu còn sống và chỉ gắn file vẫn được phép; file mới upload (Files API, `purpose=user_data`, hạn cứng 30 ngày) rồi gắn thêm. Container gắn file run không còn được phép thấy → container cũ `retired`, tạo container mới |
 | Container | `harness/runtime/sandbox/openai_backend.py` | `containers.create(file_ids, expires_after last_active_at 20 phút, network_policy disabled)`. Hết hạn (`retrieve` → `expired`/404) → tạo lại và gắn lại file đã upload, không upload lại (acceptance 5) |
 | Request | `harness/runtime/openai_model.py` | Thêm `tools=[{"type": "code_interpreter", "container": <id>}]` và `include=["code_interpreter_call.outputs"]`. Prompt thêm danh sách file (tên, file_id, mime, số dòng, cột; file nằm trong `/mnt/data` và provider thêm tiền tố vào tên, nên prompt hướng dẫn tìm bằng `glob('/mnt/data/*<tên>')`) và "số liệu tính trong sandbox là phân tích thăm dò; chỉ số chính thức lấy từ tool được chỉ định". Request lỗi vì container hết hạn giữa chừng (`container_gone`) → tạo lại, gọi lại đúng một lần. Nhiều lần chạy code trong một lượt vẫn là **một** bước model (budget Spec 015) |
-| Sau response | `SandboxRuntime.finish`, `persistence/sandbox.PgSandboxStore.record_execution` | Mỗi `code_interpreter_call` → dòng `sandbox_executions` (code đầy đủ, output log, file đã gắn: id, tên, digest, nguồn; file sinh ra; trạng thái; thời lượng của cả lượt model) + audit `sandbox.exec` (`resource_id=code_sandbox`, `call_id`, `connector=openai_code_interpreter`, `payload_digest` = sha256 code, `reason_code` = trạng thái) trong cùng transaction. Lỗi ghi → outcome `failure` `sandbox_record_failed` (không đi tiếp khi thiếu audit). File code sinh ra (file trong container có `source=assistant`) tải về thành `run_files` (`origin=sandbox`, gắn với lần chạy cuối của lượt), trong trần file/số file |
-| Kết quả | `publish_results` → `graphs._model_step` | Mỗi lần chạy thành `ToolCallResult` (`tool_id=code_sandbox`, `call_id` của provider, evidence `sandbox:<call_id>`, locator `sandbox://<call_id>?inputs=<nguồn file đầu vào>`, excerpt code + output ≤ 8000 ký tự, ghi chú "phân tích thăm dò"); lần chạy lỗi là `status=error`. Graph gộp vào `tool_results` cùng update với outcome nên outcome của chính lượt đó cite được; evidence rule `tool: code_sandbox` áp như tool khác; kết quả trả cha qua `ChildResult.tool_results`. Node graph không đổi nên `GRAPH_VERSION` giữ 3 |
+| Sau response | `SandboxRuntime.finish`, `persistence/sandbox.PgSandboxStore.record_execution` | Mỗi `code_interpreter_call` → dòng `sandbox_executions` (code đầy đủ, output log, file đã gắn: id, tên, digest, nguồn; file sinh ra; trạng thái; thời lượng của cả lượt model) + audit `sandbox.exec` (`resource_id=sandbox_run`, `call_id`, `connector=openai_code_interpreter`, `payload_digest` = sha256 code, `reason_code` = trạng thái) trong cùng transaction. Lỗi ghi → outcome `failure` `sandbox_record_failed` (không đi tiếp khi thiếu audit). File code sinh ra (file trong container có `source=assistant`) tải về thành `run_files` (`origin=sandbox`, gắn với lần chạy cuối của lượt), trong trần file/số file |
+| Kết quả | `publish_results` → `graphs._model_step` | Mỗi lần chạy thành `ToolCallResult` (`tool_id=sandbox_run`, `call_id` của provider, evidence `sandbox:<call_id>`, locator `sandbox://<call_id>?inputs=<nguồn file đầu vào>`, excerpt code + output ≤ 8000 ký tự, ghi chú "phân tích thăm dò"); lần chạy lỗi là `status=error`. Graph gộp vào `tool_results` cùng update với outcome nên outcome của chính lượt đó cite được; evidence rule `tool: sandbox_run` áp như tool khác; kết quả trả cha qua `ChildResult.tool_results`. Node graph không đổi nên `GRAPH_VERSION` giữ 3 |
 | Cite | `openai_model._resolve_turn_refs` | Model chưa biết `call_id` trong lượt đang chạy: cite lần chạy thứ n của lượt bằng `sandbox:turn-<n>`, port quy đổi sang `sandbox:<call_id>` trước khi validate outcome. Lượt sau cite ID thật trong `tool_results` |
-| Kiểm lại quyền | `harness/runtime/context_access.py` | Mỗi lượt model: `source.read` trên `sandbox:<call_id>` (→ `code_sandbox`) và trên từng nguồn đầu vào ghi trong locator |
+| Kiểm lại quyền | `harness/runtime/context_access.py` | Mỗi lượt model: `source.read` trên `sandbox:<call_id>` (→ `sandbox_run`) và trên từng nguồn đầu vào ghi trong locator |
 
 - Một container cho **mỗi run dùng sandbox** trong cây, không phải một container cho cả cây như Spec 024 §3 viết: container thấy mọi file đã gắn, nên dùng chung cho cả cây sẽ cho run con/anh em thấy file của nhau, trái §2 và acceptance 4. Vòng đời, retention và dọn vẫn tính theo cây run.
 - Không cần con người duyệt trước khi upload (Q3): quyền đã kiểm ở tool tạo file và kiểm lại mỗi lượt.
@@ -799,7 +799,7 @@ CAI_SANDBOX_BACKEND=openai_code_interpreter npm run template:seed -- backend/tes
 | `CAI_SANDBOX_MAX_FILES_PER_RUN` | 20 | Số file tối đa **một run** (một agent trong cây) được tạo (file tool + file sandbox sinh ra); trần cứng 100. Cả cây run (một request) tối đa `MAX_FILES_PER_TREE` = 100 (trần cứng của platform, không có env). Không tính file đính kèm, `.meta.json` và dòng file tái dùng (Spec 052, R-03, §46) |
 | `CAI_SANDBOX_FILE_RETENTION_HOURS` | 0 | 0 = xóa ở lượt dọn kế tiếp sau khi cây run kết thúc; tối đa 720 (hạn cứng 30 ngày phía Files API) |
 
-Giá trị sai → worker dừng khởi động; seed/lưu Template bind `code_sandbox` báo lỗi cấu hình. Giá trị khởi điểm là đề xuất, chưa chốt.
+Giá trị sai → worker dừng khởi động; seed/lưu Template bind `sandbox_run` báo lỗi cấu hình. Giá trị khởi điểm là đề xuất, chưa chốt.
 
 ### API, FE
 
@@ -829,7 +829,7 @@ Người xem run thấy từng bước khi run đang chạy (bước model, giao
 
 ### Harness (`harness/runtime/activity.py`)
 
-- `ActivityPort` (inject vào `build_agent_graph(activity=…)` và `Coordinator(activity=…)`): `step_started`/`step_finished` quanh mỗi lần gọi model (`step_no` = lượt model thứ n của run, kể cả lượt sửa output/lượt gọi lại sau từ chối), `tool_started`/`tool_finished` quanh node `run_tool` (built-in `read_metrics`/`retrieve_evidence` và tool connector), `sandbox_executed` cho mỗi lần chạy code của lượt (Spec 024), `delegation_dispatched` khi orchestrator tạo child run. Mọi lời gọi qua `safely`: lỗi ghi chỉ log, không làm hỏng run.
+- `ActivityPort` (inject vào `build_agent_graph(activity=…)` và `Coordinator(activity=…)`): `step_started`/`step_finished` quanh mỗi lần gọi model (`step_no` = lượt model thứ n của run, kể cả lượt sửa output/lượt gọi lại sau từ chối), `tool_started`/`tool_finished` quanh node `run_tool` (built-in `metrics_query`/`knowledge_search` và tool connector), `sandbox_executed` cho mỗi lần chạy code của lượt (Spec 024), `delegation_dispatched` khi orchestrator tạo child run. Mọi lời gọi qua `safely`: lỗi ghi chỉ log, không làm hỏng run.
 - `outcome_kind` gọn: `tool_call` (tool_request/tool_call), `delegate` (kể cả open_debate), `ask` (human_request input/access, step_approval), `effect` (human_request approval), `final` (kể cả debate_assessment/summary), `failed`.
 - Tool: args rút gọn tối đa 200 ký tự (`TOOL_ARGS_PREVIEW_CHARS`; knowledge chỉ `query` + `corpus_refs`), không mang kết quả; chỉ số ký tự kết quả, `quality_flag`/`status` nghiệp vụ đọc từ đầu payload tool nếu có (khác `ok`/`OK` → `warning`), `denied` (chờ quyền hoặc corpus đã bị từ chối), `waiting` (corpus cần duyệt).
 - `ReasoningCapture` (contextvar `reasoning_sink`, như sink câu trả lời Spec 021): model port đẩy delta (`emit`) và bản đầy đủ (`complete`); `summary()` ưu tiên bản đầy đủ, cắt theo `CAI_REASONING_SUMMARY_MAX_CHARS`. Tóm tắt chỉ đi ra port hoạt động: không vào outcome/state/checkpoint nên không vào context lượt sau, không phải nguồn/evidence.
@@ -874,12 +874,12 @@ Người xem run thấy từng bước khi run đang chạy (bước model, giao
 
 ## 26. Tải file lên hội thoại (Spec 026)
 
-[Spec 026](../specs/026-file-upload.md). Người dùng đính kèm file (CSV, XLSX, TXT, MD, JSON, PNG, JPG) vào tin nhắn/reply; file thuộc hội thoại, giữ lâu dài, đính kèm lại được trong chính hội thoại đó; agent nhận tin dùng file theo loại: bảng → sandbox (Spec 024), văn bản → `read_file`, ảnh → input ảnh của model.
+[Spec 026](../specs/026-file-upload.md). Người dùng đính kèm file (CSV, XLSX, TXT, MD, JSON, PNG, JPG) vào tin nhắn/reply; file thuộc hội thoại, giữ lâu dài, đính kèm lại được trong chính hội thoại đó; agent nhận tin dùng file theo loại: bảng → sandbox (Spec 024), văn bản → `files_read`, ảnh → input ảnh của model.
 
 ### Lưu trữ (migration 0026, `persistence/conversation_files.py`)
 
 - Bảng `conversation_files`: `file_id` (`cf_<uuid hex>`), org, hội thoại, `uploader_ref`, `name` (đã làm sạch: bỏ đường dẫn, ký tự điều khiển, NFC, ≤ 200 ký tự), `mime_type`, `kind` (`table`/`text`/`image`), `size_bytes`, `sha256`, `content` (BYTEA), `table_meta` (số dòng không tính tiêu đề, số cột, tên cột, sheet, ≤ 20 dòng đầu), `created_at`, `deleted_at`/`deleted_by` (xóa mềm; nội dung giữ lại). `messages.attachment_refs` (JSONB, mặc định `[]`).
-- Nội dung đi qua interface `FileContentStore` (`write`/`read` trong transaction của metadata); hiện chỉ có `PgFileContentStore` (cột `content`). Đổi sang object storage chỉ thay lớp này.
+- Nội dung đi qua `ConversationFileContent` (kho blob theo org + sha256, ghi trước dòng metadata — Spec 064, §55); dòng cũ còn byte trong cột `content` vẫn đọc từ PostgreSQL. Đổi sang object storage chỉ thay `BlobStore`.
 - Kiểm loại (`domain/uploads.py`): đuôi **và** nội dung thật — PNG/JPG theo magic bytes; XLSX là zip có `[Content_Types].xml` + `xl/workbook.xml`, trần giải nén 200 MB / 10000 mục, XML có DOCTYPE/ENTITY bị từ chối, đọc bằng `zipfile` + ElementTree (không thêm dependency); CSV/TXT/MD/JSON là UTF-8 hợp lệ (bỏ BOM, không có NUL), JSON parse được, CSV có ít nhất dòng tiêu đề. XLSX: metadata lấy sheet đầu (dòng đầu là tiêu đề), `sheets` liệt kê mọi sheet.
 
 ### API (`api/v1.py`, `task_services/files.py`)
@@ -908,10 +908,10 @@ Người xem run thấy từng bước khi run đang chạy (bước model, giao
 | Phần | Nơi | Ghi chú |
 | --- | --- | --- |
 | Context | `harness/runtime/attachments.AttachmentContextModel` (trong `AuthorizedContextModel`, sau `ToolContextModel`) | Mỗi lượt: `ModelContext.attachments` (tên, loại, mime, kích thước, số dòng/cột, cột, sheet; `preview_rows` = `CAI_UPLOAD_TABLE_PREVIEW_ROWS` dòng đầu chỉ khi agent không có sandbox bật; `in_sandbox`, `readable`, `image_attached`, `notes` hạn chế). Nội dung không vào context. Mỗi file còn là `ToolCallResult` `tool_id = attachment` (evidence `file:<file_id>` chỉ có mô tả) gộp vào `tool_results` qua `publish_results` (cùng bucket với sandbox, bỏ trùng theo tool_id + call_id) để cite được ngay lượt đó và trả cha qua `ChildResult.tool_results` |
-| `read_file` | `FileReader`, `graphs._run_tool` (outcome `tool_request` `tool=read_file`, `file_query {file_id, offset, limit}`) | Chỉ file văn bản được đưa cho run; đoạn theo ký tự, trần mỗi lượt = `CAI_MCP_MAX_OUTPUT_CHARS`; kết quả `tool_id = read_file`, evidence `file:<file_id>` (`passage_locator = chars:<a>-<b>`, `content_hash` = sha256 cả file), ghi chú offset tiếp theo khi còn nội dung. Không được đưa/đã xóa/không phải văn bản → `status=error`; requester mất quyền đọc hội thoại → `denied` (run chờ quyền). Dòng hoạt động (Spec 025) hiện như tool khác (args rút gọn) |
+| `files_read` (thay `files_read`, Spec 063) | `FileReader` (`serves` + `files_read`), `graphs._run_tool` (outcome `tool_request` `tool=files_read`, `conversation_files_query {op: read, file_id, offset, limit}`; file văn bản được đưa cho run đi qua `FileReader`, file khác qua `ConversationFilesTool`) | Chỉ file văn bản được đưa cho run; đoạn theo ký tự, trần mỗi lượt = `CAI_MCP_MAX_OUTPUT_CHARS`; kết quả `tool_id = files_read`, evidence `file:<file_id>` (`passage_locator = chars:<a>-<b>`, `content_hash` = sha256 cả file), ghi chú offset tiếp theo khi còn nội dung. Không được đưa/đã xóa/không phải văn bản → `status=error`; requester mất quyền đọc hội thoại → `denied` (run chờ quyền). Dòng hoạt động (Spec 025) hiện như tool khác (args rút gọn) |
 | Ảnh | `OpenAIModelPort(attachment_content=…)` | Ảnh `image_attached` gửi kèm **mỗi lượt** của run được đưa file: `input` thành một message `user` gồm `input_text` (context JSON) + `input_image` (data URL). Tổng ≤ 20 MB ảnh mỗi lượt. `configs/models.json` khai `"image_input": false` cho model không nhận ảnh → chỉ metadata + ghi chú (không khai: nhận ảnh) |
-| Sandbox | `persistence/sandbox.PgSandboxStore.attach_conversation_files` (gọi trong `visible_files`) | File được đưa cho run chép một lần thành `run_files` `origin = attachment`, `origin_source_id = file:<file_id>`, `call_id = file_id`, tên ASCII (bỏ dấu); rồi vào container như file run khác (kiểm `source.read` trên `file:` mỗi lượt). Không áp `CAI_SANDBOX_MAX_FILE_BYTES`, không tính vào `CAI_SANDBOX_MAX_FILES_PER_RUN`. Mọi loại file vào sandbox nếu agent có `code_sandbox`. Lần chạy code dùng file này hiện tên file trong `sandbox-executions` và dòng hoạt động |
-| Validator | `template/model.ToolBinding`, `agents/tool_catalog` | `read_file` built-in (tier R, không grant Template), không connector/params; agent khai `read_file` cần binding trong `tools.yaml`; `attachment` là tool ID dành riêng |
+| Sandbox | `persistence/sandbox.PgSandboxStore.attach_conversation_files` (gọi trong `visible_files`) | File được đưa cho run chép một lần thành `run_files` `origin = attachment`, `origin_source_id = file:<file_id>`, `call_id = file_id`, tên ASCII (bỏ dấu); rồi vào container như file run khác (kiểm `source.read` trên `file:` mỗi lượt). Không áp `CAI_SANDBOX_MAX_FILE_BYTES`, không tính vào `CAI_SANDBOX_MAX_FILES_PER_RUN`. Mọi loại file vào sandbox nếu agent có `sandbox_run`. Lần chạy code dùng file này hiện tên file trong `sandbox-executions` và dòng hoạt động |
+| Validator | `template/model.ToolBinding`, `agents/tool_catalog` | `files_read` built-in (tier R, không grant Template), không connector/params; agent khai `files_read` cần binding trong `tools.yaml`; `attachment` là tool ID dành riêng |
 | Scripted (E2E) | `harness/runtime/scripted_model.py` | Field `attachments` cho `when`/`unless`; `{attachments}`; `$attachment_source_ids` |
 
 ### Web
@@ -931,7 +931,7 @@ Giá trị sai → route trả 503 `dependency_unavailable` (API) / worker dừn
 
 ### Test
 
-`tests/unit/test_file_upload.py` (loại, giả đuôi, nội dung hỏng, XLSX zip/DOCTYPE, metadata bảng, tên file, cấu hình, nguồn `file:`, validator `read_file`/`attachment`, Context Builder: metadata/preview/sandbox/ảnh/nguồn cite được, `read_file` theo đoạn, ảnh vào request, model không nhận ảnh, scripted), `tests/integration/test_file_upload_flow.py` (PostgreSQL + HTTP + runner, client OpenAI giả: quyền tải lên/liệt kê/tải về/xóa + audit + 410; `attachment_refs` khác hội thoại/đã xóa/quá số; điều phối → `read_file` + ảnh → giao agent sandbox (CSV trong container) và agent không tool (preview), con chỉ thấy file được truyền, file hội thoại khác không lọt; source viewer; dùng lại file ở tin sau; reply kèm file tới run đang chờ), route coverage. Web: `FileAttachments.test.tsx`, `useConversationAttachments.test.ts`, `ConversationView.test.tsx`. E2E `tests/e2e/file-upload.spec.ts` (script `model-scripts/file-upload.json`). Template test `templates/_sample_files` (`org-sample-files`; người tổng hợp `user-files-owner`, `user-files-other`, `user-files-admin`); seed tay cần `CAI_SANDBOX_BACKEND=openai_code_interpreter`.
+`tests/unit/test_file_upload.py` (loại, giả đuôi, nội dung hỏng, XLSX zip/DOCTYPE, metadata bảng, tên file, cấu hình, nguồn `file:`, validator `files_read`/`attachment`, Context Builder: metadata/preview/sandbox/ảnh/nguồn cite được, `files_read` theo đoạn, ảnh vào request, model không nhận ảnh, scripted), `tests/integration/test_file_upload_flow.py` (PostgreSQL + HTTP + runner, client OpenAI giả: quyền tải lên/liệt kê/tải về/xóa + audit + 410; `attachment_refs` khác hội thoại/đã xóa/quá số; điều phối → `files_read` + ảnh → giao agent sandbox (CSV trong container) và agent không tool (preview), con chỉ thấy file được truyền, file hội thoại khác không lọt; source viewer; dùng lại file ở tin sau; reply kèm file tới run đang chờ), route coverage. Web: `FileAttachments.test.tsx`, `useConversationAttachments.test.ts`, `ConversationView.test.tsx`. E2E `tests/e2e/file-upload.spec.ts` (script `model-scripts/file-upload.json`). Template test `templates/_sample_files` (`org-sample-files`; người tổng hợp `user-files-owner`, `user-files-other`, `user-files-admin`); seed tay cần `CAI_SANDBOX_BACKEND=openai_code_interpreter`.
 
 ### Giới hạn
 
@@ -1002,14 +1002,14 @@ sau ngày cuối có dữ liệu quan sát; dự báo/kế hoạch các ngày sa
   `invalid_time`, `invalid_filters`, `unknown_column`, `permission_denied`, `database_unavailable`, `query_timeout`,
   `query_failed`. `unknown_view` kèm danh sách view hợp lệ của miền, `unknown_column` kèm danh sách cột hợp lệ của view
   (model thấy qua `limitations` của kết quả lỗi, xem gateway §6).
-- View ảo trạng thái tại mốc (review hành vi agent 01/10/2026, AB-03): `export_tinh_trang_xe(view=vehicle_status_asof,
+- View ảo trạng thái tại mốc (review hành vi agent 01/10/2026, AB-03): `fleet_export_vehicles(view=vehicle_status_asof,
   time_to=<mốc>)` → mỗi xe một dòng = lần đổi trạng thái gần nhất ≤ mốc trên toàn lịch sử `vehicle_status_log` (truy vấn
   chạy trên view `api_*` nên vẫn áp available_at ≤ sim_now và role miền; quét khóa nhảy theo index, ~0,1 s trên bộ đủ).
   Không có relation mới trong DB (không cần `fleet:db:setup` lại); mô tả tham số `view` trong inputSchema giữ nguyên
   (digest manifest đã pin không đổi, không cần seed lại Template) — view ảo nêu ở mô tả tool, `describe` và từ điển dữ
   liệu. Mốc chỉ có ngày = hết ngày đó; mốc sau sim_now tính tại sim_now; `filters` áp lên trạng thái tại mốc.
-- Tool chỉ số (Spec 028, bổ sung 07/10/2026, Draft): `chi_so_san_sang_xe`, `xe_chua_san_sang` (miền `tinh_trang_xe`),
-  `chi_so_tram_sac` (`ha_tang_sac`), `chi_so_dap_ung_nhu_cau` (`nhu_cau_khu_vuc`) — JSON nhỏ vào context (không file), cùng
+- Tool chỉ số (Spec 028, bổ sung 07/10/2026, Draft): `fleet_get_readiness`, `fleet_list_unready_vehicles` (miền `tinh_trang_xe`),
+  `fleet_get_station_metrics` (`ha_tang_sac`), `fleet_get_demand_fulfillment` (`nhu_cau_khu_vuc`) — JSON nhỏ vào context (không file), cùng
   role miền, cùng transaction chỉ đọc và quy tắc mốc (`resolve_moment`, trạng thái tại mốc dùng chung truy vấn của
   `vehicle_status_asof`), khai `data_version` như export. Định nghĩa trùng skill `chi-so-*`; tham số phạm vi `diem_id`
   (danh sách mã) và `nhom_diem` (JSON nhóm → điểm, ví dụ khu vực); lỗi tham số `invalid_argument`. Chi tiết ở docstring
@@ -1033,7 +1033,7 @@ sau ngày cuối có dữ liệu quan sát; dự báo/kế hoạch các ngày sa
 - Routine A05 theo giờ thật; tua nhanh thì kích A05 bằng tay.
 - Danh mục ổn định trên Drive không nhả theo đồng hồ (kể cả `raw__ho_so_phap_ly` có `available_at`) và đọc vào context,
   không thành file trong sandbox.
-- Sandbox của A01 thấy file export của agent con (quy tắc §24); Spec 028 giữ `code_sandbox` cho A01.
+- Sandbox của A01 thấy file export của agent con (quy tắc §24); Spec 028 giữ `sandbox_run` cho A01.
 - Chỉ số tính trong sandbox là phân tích thăm dò (không có tool tất định cho chỉ số chính thức).
 
 ## 28. Nhiều worker song song, hàng chờ, hủy request đang chờ, trả lời qua khung soạn (Spec 029, Spec 030)
@@ -1109,10 +1109,10 @@ Template `green_sm_fleet` bỏ `fixtures/`.
 - Connector corpus mới (`template/connectors.py` `WorkspaceDriveParams`): `server_ref: directory:<id>` (bearer = `auth_ref`
   của mục danh mục), `folder_id` **hoặc** `file_ids` (id hoặc `env:NAME`), `recursive` (chỉ với `folder_id`), `file_types`
   (Spec 034, tùy chọn, chỉ với `folder_id`: tập con của `document | spreadsheet | text`, không trùng; loader lọc danh sách
-  `drive_list_folder` theo loại trước khi `drive_export_text`, file bị lọc không ghi vào `skipped`, loại không hỗ trợ vẫn
+  `drive_list` theo loại trước khi `drive_export_text`, file bị lọc không ghi vào `skipped`, loại không hỗ trợ vẫn
   ghi `unsupported_file_type`; không khai = hành vi cũ, nguồn/snapshot của corpus cũ không đổi). `google_drive` cũ (ADR 008,
   refresh token `CAI_GOOGLE_INGESTION_*`) giữ nguyên, ghi là cách cũ.
-- Nạp (`knowledge/drive_corpus.py` `WorkspaceDriveLoader`): `drive_list_folder` + `drive_export_text` qua `mcp_client` (egress
+- Nạp (`knowledge/drive_corpus.py` `WorkspaceDriveLoader`): `drive_list` + `drive_export_text` qua `mcp_client` (egress
   guard, header org, header thư mục = thư mục/file của corpus). Docs → Markdown (fallback text), Sheets → bảng Markdown theo
   sheet (hàng ẩn đánh dấu), `text/*` → nguyên văn; loại khác bỏ qua kèm ghi chú; tối đa 100 file/corpus. Lỗi khác (chưa kết
   nối, biến chưa đặt, thư mục trống…) làm lần nạp thất bại trọn vẹn với mã (`google_not_connected`, `config_error`, `empty`…).
@@ -1145,17 +1145,17 @@ Template `green_sm_fleet` bỏ `fixtures/`.
 
 ### Sheet "làm cho người đọc" (§3)
 
-- Tool đọc mới: `sheets_outline` (tab, vùng đã dùng, khối bảng, vùng gộp, hàng/cột ẩn, số ô màu/ghi chú/công thức),
+- Tool đọc mới: `sheets_describe` (tab, vùng đã dùng, khối bảng, vùng gộp, hàng/cột ẩn, số ô màu/ghi chú/công thức),
   `sheets_read_rendered` (HTML: `rowspan/colspan`, `<th>` cho dòng tiêu đề/header, style đậm/nghiêng/màu, `data-formula`,
-  `data-note`/`title`, `data-hidden`, `data-a1`, giá trị hiển thị; ≤ 2000 ô, `truncated`), `drive_list_folder`,
+  `data-note`/`title`, `data-hidden`, `data-a1`, giá trị hiển thị; ≤ 2000 ô, `truncated`), `drive_list`,
   `drive_export_text`. Lưới đọc bằng `spreadsheets.get` + `includeGridData` (`google_backend.grid_from_api`).
 - Heuristic khối bảng (`sheet_layout.py`): tách theo hàng trống rồi cột trống; dòng tiêu đề = một ô gộp ngang ở đầu khối;
   header = các dòng chữ liền sau có định dạng nổi (đậm/nền) hoặc bị ô gộp dọc phủ (dòng chữ không định dạng đầu tiên vẫn là
   header khi dòng sau có số/công thức), kéo tới hết ô gộp dọc bắt đầu trong header, ≤ 4 dòng; tên cột ghép các dòng header
   (`Số xe / Sẵn sàng`); dòng tổng = công thức SUM/SUBTOTAL… hoặc ô đầu "Tổng"/"Total".
 - Tool ghi mới: `sheets_insert_rows` (W, kế thừa định dạng dòng trên, `undo` = xóa lại), `sheets_delete_rows` (X, trả
-  `deleted_rows`, `previous_notes`, `previous_formats`, `undo`), `sheets_format_range` (W, nền/đậm/định dạng số,
-  `previous_formats`), `sheets_set_note` (W, `previous_note`, `undo`). `sheets_update_values` thêm `allow_formula_overwrite`
+  `deleted_rows`, `previous_notes`, `previous_formats`, `undo`), `sheets_format_cells` (W, nền/đậm/định dạng số,
+  `previous_formats`), `sheets_set_note` (W, `previous_note`, `undo`). `sheets_update_cells` thêm `allow_formula_overwrite`
   (tùy chọn; schema bỏ `default` như fleet-db) nên **`inputSchema` đổi**: manifest đã pin trước Spec 032 báo drift, cần seed
   lại. Ô công thức: ghi đè/xóa bị từ chối `formula_protected` trừ khi `allow_formula_overwrite: true`.
 - Diff trên thẻ duyệt: mục danh mục khai `preview_tool: sheets_preview_write` (tool **chỉ đọc**; đối số `{tool, args}`). Khi
@@ -1172,7 +1172,7 @@ Template `green_sm_fleet` bỏ `fixtures/`.
   `preview_tool` cho `google-workspace`.
 - Template: tool Google đọc theo agent (`drive_search_`, `drive_list_folder_`, `drive_read_`, `sheets_outline_`,
   `sheets_read_rendered_` + `a01`…`a05`) có `allowed_folders`, tool ghi Sheet + effect `sheet_*_<agent>` cho A01–A04; A05
-  thêm `describe_kpi`. Thiết lập: `templates/green_sm_fleet/eval/README.md` (mục Google Drive), biến trong `.env.example`.
+  thêm `fleet_describe_kpi`. Thiết lập: `templates/green_sm_fleet/eval/README.md` (mục Google Drive), biến trong `.env.example`.
   **Đã thay ở Spec 039 (§32):** tool Google và effect ghi khai một lần, thư mục theo `connector_scopes` của agent.
 - [Spec 034](../specs/034-green-sm-human-drive-layout.md) thay bố cục thư mục theo agent/miền bằng bố cục phòng ban của
   con người: 7 corpus `workspace_drive` = Doc của từng thư mục phòng ban (`env:GSM_DRIVE_<PHÒNG BAN>`,
@@ -1288,13 +1288,13 @@ web `RunTimeline.test.tsx`, `SettingsView.test.tsx`.
 | `observability/factory.py` | `tracer_from_env(engine)`: tắt → `NOOP_TRACER` (không import SDK) |
 | `persistence/trace_lineage.py` | `PgTraceLineage.chain(run_id)`: CTE đệ quy chỉ đọc `runs` + `assignments` (id, agent, conversation, request, `created_at`) |
 
-`runner.build_worker(..., tracer=NOOP_TRACER)`: bọc graph của mỗi agent, client OpenAI của `OpenAIModelPort`, port `tools`/`read_metrics`/`retrieve_evidence`/`read_file`, `tool_calls` của `PgEffectPort`. `runner.main` dựng tracer bằng `tracer_from_env` và `shutdown()` (flush ≤ 5 s) khi dừng. Không sửa graph/orchestrator/ModelPort.
+`runner.build_worker(..., tracer=NOOP_TRACER)`: bọc graph của mỗi agent, client OpenAI của `OpenAIModelPort`, port `tools`/`metrics_query`/`knowledge_search`/`files_read`, `tool_calls` của `PgEffectPort`. `runner.main` dựng tracer bằng `tracer_from_env` và `shutdown()` (flush ≤ 5 s) khi dừng. Không sửa graph/orchestrator/ModelPort.
 
 ### Trace
 
 - Một trace mỗi cây run; span run gốc có id = trace id = `trace_id_for(root_run_id)`.
 - Span run và span `delegation:<key>` có id và `dotted_order` tất định, tính từ `created_at` của run/assignment. Nhờ vậy process nào cũng post (khi run bắt đầu) và patch (khi run kết thúc) đúng span, kể cả khi run con resume ở worker khác sau khi người duyệt.
-- Mỗi `graph.invoke` là một span lượt (`start`, `resume:approval|reply|children`, `resume`); bên trong có `openai.responses` (llm, token usage, tóm tắt suy nghĩ) → `code_sandbox`, `tool:<id>`, `effect:<id>`, `human.wait`.
+- Mỗi `graph.invoke` là một span lượt (`start`, `resume:approval|reply|children`, `resume`); bên trong có `openai.responses` (llm, token usage, tóm tắt suy nghĩ) → `sandbox_run`, `tool:<id>`, `effect:<id>`, `human.wait`.
 - Metadata: `org_id`, `agent_ref`, `template_id`/`template_version`, `config_version`, `conversation_id` = `thread_id`, `request_id`, `cai_env`, `run_id`/`root_run_id`/`parent_run_id`.
 
 ### Cô lập lỗi, dữ liệu
@@ -1378,7 +1378,7 @@ Sau cổng quyền `tool.execute` + `source.read` (requester ∩ agent ∩ scope
 
 ### Template `green_sm_fleet`
 
-58 binding → 20 (`code_sandbox`, 8 fleet-db, 5 tool Google đọc, 6 tool ghi Sheet), 26 effect → 8 (2 effect task + 6
+58 binding → 20 (`sandbox_run`, 8 fleet-db, 5 tool Google đọc, 6 tool ghi Sheet), 26 effect → 8 (2 effect task + 6
 `sheet_*` dùng chung). `connector_scopes.google-workspace` của A01–A05 tái tạo đúng thư mục đọc/ghi của Spec 034 (test so
 với bảng cũ). fleet-db giữ tool theo miền (ranh giới dữ liệu do role PostgreSQL).
 
@@ -1491,7 +1491,7 @@ route-coverage; web `Sidebar.test.tsx`, `AgentThreadView.test.tsx`, `Conversatio
   khác (evidence thô) giữ như trước nên `assignments.result` và lineage nguồn không đổi.
 - `OpenAIModelPort`: instructions chỉ phần ổn định trong run; `_step_instructions` (phase + chỉ dẫn, khối sandbox) là
   message `developer` cuối input; input = `[user: context JSON (+ ảnh), developer: bước]`; `_PAYLOAD_ORDER` xếp key ổn định
-  trước, động sau; corpus nạp sẵn ở `knowledge_results`, kết quả `retrieve_evidence` ở `retrieved_knowledge`;
+  trước, động sau; corpus nạp sẵn ở `knowledge_results`, kết quả `knowledge_search` ở `retrieved_knowledge`;
   `context_breakdown` đếm ký tự theo thành phần. Usage đọc `input_tokens_details.cached_tokens`.
 - `RunnerSettings`: `cached_input_weight`, `context_keep_tool_results`, `context_clear_trigger_chars`,
   `context_child_evidence_chars` (`runtime_config.cached_input_weight`, `context_policy_from_env`); `PgRunActivity` tính
@@ -1506,7 +1506,7 @@ có thể thuộc nhánh sửa finding High; gộp sau 0032 thì đổi `down_re
 ### Template
 
 `green_sm_fleet`: A02–A04 dùng mã phạm vi đã xác nhận trong objective, chỉ tra Sheet danh mục khi thiếu mã/trường; skill
-`chi-so-*` và `lap-lich-bao-duong` theo đó. Hướng dẫn: [template guide §9](../guides/template-guide.md).
+`chi-so-*` và `scheduling-maintenance` theo đó. Hướng dẫn: [template guide §9](../guides/template-guide.md).
 
 ### Test
 
@@ -1544,8 +1544,8 @@ hỏi/phiếu duyệt của agent con và thẻ giao việc của agent gốc; b
 
 [Spec 042](../specs/042-plan-and-execute.md). Chuẩn ngành, quyết định và câu hỏi mở ở spec.
 
-> Sửa đổi 10/10/2026 ([Spec 062](../specs/062-plan-step-cards-parallel-tasks.md)): kế hoạch là built-in tool `plan`
-> (function `propose_plan`) + skill của Template; bỏ khối `planning:` và cổng kế hoạch (`gate_notice`, `plan_blocked`,
+> Sửa đổi 10/10/2026 ([Spec 062](../specs/062-plan-step-cards-parallel-tasks.md)): kế hoạch là built-in tool `plan_update`
+> (function `plan_update`) + skill của Template; bỏ khối `planning:` và cổng kế hoạch (`gate_notice`, `plan_blocked`,
 > `min_steps`). Các mục dưới đã cập nhật theo code.
 
 ### Harness (`harness/runtime/planning.py`, `harness/coordination/graphs.py`)
@@ -1553,7 +1553,7 @@ hỏi/phiếu duyệt của agent con và thẻ giao việc của agent gốc; b
 - Outcome `plan_proposal` (`PlanProposalOutcome`, nội dung `PlanContent`: tiêu đề, phạm vi, 1–12 bước
   `{step_id, title, agent_ref|null, expected_output}`, giả định, câu hỏi mở); `DelegationRequest.plan_step_id`.
 - `build_agent_graph(planning=PlanPolicy(delegates, max_revisions))` (runner: `plan_policy_for(config)` — agent của
-  snapshot đã pin bind built-in `plan`; snapshot pin trước sửa đổi còn khối `planning` cũ `required`/`optional` cũng được
+  snapshot đã pin bind built-in `plan_update`; snapshot pin trước sửa đổi còn khối `planning` cũ `required`/`optional` cũng được
   để run đang dở chạy xong). Node: `record_plan` (kiểm agent của bước, revision mới của proposal `<run>:plan`; bản sửa đổi
   chỉ đổi câu chữ áp dụng ngay; agent không bind tool → trả lại `plan.not_enabled`) → `await_plan_decision` (interrupt
   wait `approval`, proposal `plan.approval`) → `approve_plan` (bản người duyệt sửa nếu có; xác nhận cổng điều tra) /
@@ -1563,15 +1563,15 @@ hỏi/phiếu duyệt của agent con và thẻ giao việc của agent gốc; b
   `plan` (bản đã áp dụng + trạng thái từng bước theo `step_statuses`).
 - Chỉ dẫn của core (`native_protocol._planning_rules`, `openai_model._planning_block`, mô tả function/field) chỉ mô tả
   cơ chế: lời gọi tool tạo tin kế hoạch và thẻ bước, cách áp dụng theo chế độ duyệt, `plan_step_id`. Khi nào lập kế
-  hoạch, một bước một agent, tên bước… nằm trong skill của Template (`green_sm_fleet/skills/lap-ke-hoach.md`).
-- Không tăng `GRAPH_VERSION` (thêm/bỏ node không phải điểm chờ; agent không bind `plan` đi đường cũ).
+  hoạch, một bước một agent, tên bước… nằm trong skill của Template (`green_sm_fleet/skills/planning-work.md`).
+- Không tăng `GRAPH_VERSION` (thêm/bỏ node không phải điểm chờ; agent không bind `plan_update` đi đường cũ).
 
 ### Orchestrator, worker, model port
 
 - `Coordinator(plans=PgPlanStore)` lưu `PlanState` sau mỗi lượt graph; phiếu `plan.approval` không kèm report (như
   `step.approval`). Decision kèm bản sửa: `decisions.payload` → `_decided_waits` → `DecisionInput.plan`.
 - `_Decision`: `plan_proposal` + `plan_title`, `plan_scope`, `plan_steps`, `plan_assumptions`, `plan_open_questions`;
-  khối chỉ dẫn `planning` chỉ khi agent bind tool `plan`; `step_outcome(plan_proposal) = ask` (dòng hoạt động).
+  khối chỉ dẫn `planning` chỉ khi agent bind tool `plan_update`; `step_outcome(plan_proposal) = ask` (dòng hoạt động).
 
 ### Lưu trữ (migration 0035)
 
@@ -1585,8 +1585,8 @@ người duyệt sửa; audit `plan.edited` cùng transaction với decision).
   `ApprovalView.kind = plan`, `AgentThreadSummary.plan_step`.
 - Web: `PlanCard` (thẻ kế hoạch: duyệt / sửa / từ chối kèm lý do, chỉ xem sau quyết định), bảng Tiến độ theo bước
   (`PlanProgress`; không có kế hoạch giữ giai đoạn cũ), thẻ giao việc "Bước n", ApprovalPanel hiện phiếu `plan`.
-- Template: tool `plan` + skill lập kế hoạch ([template guide §4.3b](../guides/template-guide.md)); `green_sm_fleet` A01
-  bind `plan` + `lap-ke-hoach`. Khối `planning:` mới bị từ chối (`loader.retired_planning_issue`); Template version đã lưu
+- Template: tool `plan_update` + skill lập kế hoạch ([template guide §4.3b](../guides/template-guide.md)); `green_sm_fleet` A01
+  bind `plan_update` + `planning-work`. Khối `planning:` mới bị từ chối (`loader.retired_planning_issue`); Template version đã lưu
   còn khối cũ thì bỏ qua khi đọc (`template_from_content`, digest giữ nguyên). `AgentConfig.planning` chỉ còn là field
   legacy để snapshot cũ đọc được và khớp `config_version`.
 
@@ -1653,13 +1653,13 @@ scripted (E2E) không có client OpenAI → không rerank.
 
 ### Trace và usage
 
-- Span `tool:retrieve_evidence` là span hiện hành trong lời gọi (`TracedToolPort`), nên lời gọi rerank thành span con
+- Span `tool:knowledge_search` là span hiện hành trong lời gọi (`TracedToolPort`), nên lời gọi rerank thành span con
   `openai.responses` (llm: model, input, token) và router ghi span con `retrieval.rank` (chain: lexeme, thông số; mỗi
   ứng viên: hạng/similarity vector, hạng/điểm từ khóa, hạng/điểm RRF, điểm rerank; danh sách giữ lại; token rerank).
   Đi qua masking và `CAI_TRACING_HIDE_*` như mọi span. Tracing tắt: không làm gì.
 - Token rerank: log `rerank <model>: n passage, token vào/ra, ms` và trace; `report_usage` được gọi nhưng node tool của
   graph chưa mở `usage_capture`, nên **chưa cộng vào `run_usage`/ngân sách cây** (cần sửa nhỏ ở node `run_tool` của
-  `harness/coordination/graphs.py`: bọc `retrieve_evidence` bằng `usage_capture()` rồi `record_tokens` như lượt model).
+  `harness/coordination/graphs.py`: bọc `knowledge_search` bằng `usage_capture()` rồi `record_tokens` như lượt model).
 
 ### Thử từ dòng lệnh (chỉ đọc)
 
@@ -1667,7 +1667,7 @@ scripted (E2E) không có client OpenAI → không rerank.
 npm run knowledge:search -- --org <org> --corpus <corpus_id> --q "<câu hỏi>" [--mode vector|fts|hybrid|rerank] [--top-k N] [--all] [--json]
 ```
 
-`knowledge/search_cli.py`: cùng đường đi với `retrieve_evidence` (router + `top_k`/`min_similarity` của corpus trong
+`knowledge/search_cli.py`: cùng đường đi với `knowledge_search` (router + `top_k`/`min_similarity` của corpus trong
 Template hiện hành); in passage giữ lại với hạng/điểm từng bước, `--all` in cả ứng viên bị loại. Mặc định `--mode` theo env
 worker; `fts` không cần embed. Công cụ operator: không qua phân quyền run, coi corpus cần duyệt là đã duyệt, không ghi DB,
 không gửi trace.
@@ -1695,7 +1695,7 @@ Finding ở [review 01/10/2026](../reviews/agent-behavior-test-2026-10-01.md). K
 
 - Prompt (`openai_model._instructions`): `step_approval` chỉ cho bước thay đổi dữ liệu/hệ thống, không đảo ngược được hoặc
   vượt phạm vi; không xin duyệt bước chỉ đọc; chưa rõ yêu cầu thì hỏi requester. "Tool khả dụng" nói rõ chỉ gọi tool trong
-  danh sách, kể cả `read_metrics`/`retrieve_evidence`/`read_file` có trong schema output (schema dùng chung mọi agent).
+  danh sách, kể cả `metrics_query`/`knowledge_search`/`files_read` có trong schema output (schema dùng chung mọi agent).
 - Graph (`build_agent_graph.action_problem`, áp sau mỗi lượt model qua `_guarded_model_step(check=…)`): `tool_request` tool
   built-in không bind, `tool_call` khi agent không bind tool connector nào, `step_approval` mà hành động là gọi tool (tool gọi
   trực tiếp đều chỉ đọc; không bind → kèm danh sách tool khả dụng) → failure nội bộ `action_not_available`, đi đường sửa như
@@ -1870,8 +1870,8 @@ tracing không đổi. Bảng function ↔ outcome, chuẩn ngành và câu hỏ
 - `build_catalog(context, effective_tools)` → `NativeCatalog`: built-in được bind, một function mỗi tool connector trong
   `context.tools` (`strict_schema`; không được thì `strict: false` cho riêng tool đó; `strip_optional_nulls` trước gate),
   hành động điều khiển trong registry (`register_control`, `ControlSpec`) có trong context — `delegate` (có `plan_step_id`),
-  `ask_requester`, `request_access`, `propose_effect`, `request_step_approval` (`delegate` hoặc null), `propose_plan` (khi
-  agent bind tool `plan`, Spec 042/062), tranh luận, `final_answer`, `report_failure` — và function tự sinh cho outcome kind mới của
+  `ask_requester`, `request_access`, `propose_effect`, `request_step_approval` (`delegate` hoặc null), `plan_update` (khi
+  agent bind tool `plan_update`, Spec 042/062), tranh luận, `final_answer`, `report_failure` — và function tự sinh cho outcome kind mới của
   union `Outcome` (`derived_controls`).
 - `NativeCatalog.tool_choice`: `tools` = cả danh mục (+ `code_interpreter`), bước giới hạn bằng `tool_choice`
   (`required` / function bắt buộc / `allowed_tools`), `parallel_tool_calls: true` mọi bước (khóa cache).
@@ -1884,7 +1884,7 @@ tracing không đổi. Bảng function ↔ outcome, chuẩn ngành và câu hỏ
 
 - `OpenAIModelPort(protocol=…)`: native không `text_format`; `responses.create`, hoặc stream đọc `function_call_arguments.delta`
   của `final_answer`; `_execute` dùng chung (gọi provider, tạo lại container một lần — chỉ thay tool hosted, usage, tóm tắt
-  suy nghĩ, lần chạy sandbox). `code_interpreter` gắn mọi lượt (trừ `finalize`) khi agent bind `code_sandbox`; protocol
+  suy nghĩ, lần chạy sandbox). `code_interpreter` gắn mọi lượt (trừ `finalize`) khi agent bind `sandbox_run`; protocol
   decision giữ "chỉ khi có file".
 - `types.py`: `ModelProtocol`, `MAX_PARALLEL_TOOL_CALLS`, `ToolBatchOutcome` (`tool_batch`, trong union `Outcome`),
   `NativeCallRecord` (`call_id`, `result`), `ModelContext.native_calls`.
@@ -2036,7 +2036,7 @@ Tham khảo phòng vệ nhiều lớp và giới hạn test: [OWASP Prompt Injec
 ## 43. Corpus dạng mục lục `outline` (Spec 053)
 
 [Spec 053](../specs/053-outline-corpus-strategy.md). Chiến lược thứ ba của corpus: agent thấy **mục lục** của corpus ngay đầu
-run và chỉ trả token cho section đọc qua `retrieve_evidence(section_refs)`. Không embed, không tìm, không rerank; corpus
+run và chỉ trả token cho section đọc qua `knowledge_read(section_refs)`. Không embed, không tìm, không rerank; corpus
 `outline` không ingest/index.
 
 ### Template
@@ -2044,11 +2044,12 @@ run và chỉ trả token cho section đọc qua `retrieve_evidence(section_refs
 - `Corpus.strategy` nhận `outline` (`template/model.py`): cần `max_tokens` (trần cỡ tài liệu, cùng mức tối đa platform
   `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS` như `full_context`); `top_k`/`min_similarity`/`requires_approval` là lỗi.
 - `template/validate.py`: cap như `full_context` (file `fixture_file` vượt cap là lỗi validate); agent bind corpus `outline`
-  mà thiếu tool `retrieve_evidence` là lỗi (`agents/<id>.yaml: corpora[j]: corpus outline '<id>' cần tool retrieve_evidence
+  mà thiếu tool `knowledge_read` là lỗi (`agents/<id>.yaml: corpora[j]: corpus outline '<id>' cần tool knowledge_read
   để đọc section`) — không có tool thì agent chỉ thấy mục lục mà không đọc được nội dung.
 - Registry `corpora` (DB): migration 0039 mở ràng buộc `ck_corpora_strategy` cho `outline`. Seed Template có corpus
   `outline` cần DB đã migrate tới 0039.
-- Tạo agent (Spec 014): `retrieve_evidence` gắn được khi người tạo có corpus `indexed` **hoặc** `outline`.
+- Tạo agent (Spec 014): `knowledge_search` gắn được khi người tạo có corpus `indexed`, `knowledge_read` khi có corpus
+  `outline` (Spec 063).
 
 ### Thẻ mục lục (`knowledge/router.py` `FullContextLoader.outline_card`)
 
@@ -2076,7 +2077,7 @@ run và chỉ trả token cho section đọc qua `retrieve_evidence(section_refs
   liệu đổi so với thẻ → tìm lại theo (tiêu đề tài liệu, locator) của mục trong thẻ, kèm limitation "đã đổi so với mục lục
   đầu run"; không còn → `error`. Không dựng lại thẻ giữa run.
 - Evidence cùng định dạng `full_context` (`evidence_id`, `passage_locator`, `excerpt` = tiêu đề + đường dẫn heading + thân
-  section, `source_ref` cấp corpus): cite và qua luật evidence như kết quả `retrieve_evidence` khác. Kết quả có
+  section, `source_ref` cấp corpus): cite và qua luật evidence như kết quả `knowledge_search` khác. Kết quả có
   `strategy="outline"`, không có `outline`.
 - `TemplateSources.knowledge_port` truyền `outline_corpora`, `documents_for`, `platform_max_tokens`; `context_refs` gồm
   corpus `outline` (lineage khi agent đề xuất cite section tự đọc).
@@ -2090,8 +2091,9 @@ run và chỉ trả token cho section đọc qua `retrieve_evidence(section_refs
   Decision protocol: `_payload_body` tách tương tự.
 - `context_window`: thẻ không bị lược; `condense_child` bỏ thẻ của run con (section con đã đọc đi theo kết quả tool).
 - Chỉ dẫn: native (`native_rules`) và decision (`_instructions`) thêm câu "knowledge_results có strategy=outline là MỤC LỤC
-  … gọi retrieve_evidence với section_refs … không suy ra nội dung từ tên section" khi context có thẻ outline
-  (`has_outline`, ổn định trong run). Function `retrieve_evidence` (strict) thêm tham số bắt buộc `section_refs` (rỗng =
+  … gọi knowledge_read với section_refs … không suy ra nội dung từ tên section" khi context có thẻ outline
+  (`has_outline`, ổn định trong run). Spec 063: function riêng `knowledge_read(section_refs)` (strict; trước đây là tham số
+  `section_refs` của `knowledge_search`, rỗng =
   tìm theo query); mô tả function đổi một lần cho mọi agent.
 - Hoạt động run: args rút gọn hiện `section_refs`.
 
@@ -2187,7 +2189,7 @@ thì kết thúc mềm nếu đã có gì. Q5 (Spec 044 §3 mục 8) không đ�
   output tham chiếu chỉ tính vài chục ký tự mà provider tính đủ → nhiều run con song song đặt chỗ thiếu, provider trả 429
   dù bucket còn chỗ.
 - Lời gọi phụ dùng Responses API cùng khóa đặt chỗ cùng bucket (`rate_limit.limited_call`) và dùng client có hook header:
-  rerank của `retrieve_evidence` (chờ tối đa `CAI_RERANK_TIMEOUT_SECONDS`, quá thì thứ tự RRF), bộ duyệt tự động (quá
+  rerank của `knowledge_search` (chờ tối đa `CAI_RERANK_TIMEOUT_SECONDS`, quá thì thứ tự RRF), bộ duyệt tự động (quá
   thời gian chờ → không có kết luận, effect về người duyệt), bộ tóm tắt hội thoại (retry Spec 051). Embedding không qua
   bucket: OpenAI giới hạn TPM theo từng model, model embedding có hạn mức riêng.
 - Log debug `cai.rate_limit`: mỗi lần cấp chỗ (mức trước/sau, nhu cầu người chờ phía trước), lời gọi dùng thật vượt phần
@@ -2377,7 +2379,7 @@ sửa liệt kê handle), `test_context_window.py`, `test_native_protocol.py`, `
 
 ### C. Template `green_sm_fleet`
 
-- Skill `chi-so-tinh-trang-xe`, `chi-so-ha-tang-sac`, `chi-so-nhu-cau`: chọn file theo lời gọi/`.meta.json`/cột mốc, pandas mẫu
+- Skill `computing-vehicle-metrics`, `computing-charging-metrics`, `computing-demand-metrics`: chọn file theo lời gọi/`.meta.json`/cột mốc, pandas mẫu
   đọc `.meta.json`, in mốc/khung của từng file và `assert` khớp mốc được giao trước khi tính.
 - A01 (`agents/gsm-quan-ly-doi-xe.yaml`): nghi số của con thì kiểm trên artifact trong sandbox; chỉ giao lại khi thiếu/không
   đủ artifact và nói rõ thiếu gì.
@@ -2756,7 +2758,7 @@ hiệu lực ngay), `tests/unit/test_api_v1_routes.py`, `tests/route_authorizati
   (`history_for_request`, `_work_history`, `history_turns`), chia sẻ tin; `rooms.unreadable_members` bỏ id `report:`.
   `message_sources.cited_source_ids` bỏ khóa `source_views` (giữ `child_source_ids` như Spec 040).
 - Template: `ToolBinding.source` (`ToolSourceDisplay`: `kind`, `title`, `name_arg`, `value_titles`, `scope_args`), không
-  ghi khi None (digest Template cũ không đổi); cấm trên `retrieve_evidence`/`code_sandbox`/`read_file`/`memory`. GSM:
+  ghi khi None (digest Template cũ không đổi); cấm trên `knowledge_search`/`sandbox_run`/`files_read`/`memory`. GSM:
   `templates/green_sm_fleet/tools.yaml`.
 
 ### Test
@@ -2858,11 +2860,11 @@ phương án A (Spec 057 "Sửa đổi 06/10/2026"):
 - Inputschema của tool lịch đổi (thêm `add_meet_link`): Template đã bật tool lịch trước đó cần bật lại/seed lại
   (drift manifest).
 
-### Tool platform `find_meeting_time` (`integrations/meeting_time.py`)
+### Tool platform `calendar_find_free_slots` (`integrations/meeting_time.py`)
 
 - Built-in mới (như `memory`): `agents/tool_catalog.py`, `ToolRequestOutcome.meeting_query` (`MeetingQuery`), function
   native + decision protocol, graph (`meeting` port), runner. Binding Template: `params: {calendar_connector:
-  "directory:<mục user_oauth>"}`, không connector. Grant `source.read` trên `find_meeting_time` (DERIVATION_VERSION 13).
+  "directory:<mục user_oauth>"}`, không connector. Grant `source.read` trên `calendar_find_free_slots` (DERIVATION_VERSION 13).
 - Mỗi lời gọi: `source.read` qua scope của run → người được mời phải là user active của org có email Google (`not_invitable`
   kèm lý do) → subject = requester + người đã bật chia sẻ và đã kết nối (`/admin/oauth/subjects`) → `/admin/calendar/
   freebusy` → tối đa 5 khung trống chung, lưới 30 phút, trong giờ làm việc (`CAI_MEETING_*`, mặc định Asia/Ho_Chi_Minh
@@ -2880,8 +2882,8 @@ phương án A (Spec 057 "Sửa đổi 06/10/2026"):
 
 ### Template `green_sm_fleet`
 
-- A01 (`gsm-quan-ly-doi-xe`) đặt lịch họp trực tiếp (05/10/2026 bỏ agent riêng "Lịch họp"): `find_meeting_time`,
-  `personal_calendar_list_events`, effect `lich_hop_tao|doi|huy` (`always_ask_human`, `attendee_field: attendees` cho
+- A01 (`gsm-quan-ly-doi-xe`) đặt lịch họp trực tiếp (05/10/2026 bỏ agent riêng "Lịch họp"): `calendar_find_free_slots`,
+  `personal_calendar_list_events`, effect `calendar_create_event|doi|huy` (`always_ask_human`, `attendee_field: attendees` cho
   tạo/dời); chỉ dẫn mục "Lịch họp" dùng giờ thật, không sim_now. Tool `personal_calendar_*` khai sẵn trong `tools.yaml`
   (`directory:google-personal`, `account: user`) nên connector `google-personal` hiện là đã bật sau khi seed; mỗi người
   tự kết nối tài khoản. `agent.execute` trên A01 cho `quan-ly-doi-xe`, `truong-xuong` (Q34), `org-admin` (giám đốc
@@ -2910,12 +2912,12 @@ người đã liên kết); FE `CalendarChainNotice.test.tsx`, `ConnectionsView.
 ### Giới hạn
 
 - Chưa chạy với Google thật (cần client đăng nhập + tài khoản demo); runbook §11 chưa kiểm chứng.
-- `find_meeting_time` lưới 30 phút, không xét múi giờ riêng từng người, không lịch phòng/tài nguyên, không sự kiện lặp.
+- `calendar_find_free_slots` lưới 30 phút, không xét múi giờ riêng từng người, không lịch phòng/tài nguyên, không sự kiện lặp.
 - Không đồng bộ: người được mời thấy lời mời qua email Google, cAI không đọc lịch của họ ngoài khối bận.
 - Login CSRF chặn bằng cookie state; mutation dùng cookie dựa vào `SameSite=Lax` + header `Idempotency-Key`/JSON (chưa có
   CSRF token riêng).
 
-## 53. Backend docker cho `code_sandbox` và file của hội thoại (Spec 031 §1–§2)
+## 53. Backend docker cho `sandbox_run` và file của hội thoại (Spec 031 §1–§2)
 
 Cấu hình ở `harness/runtime/sandbox/config.py`; tài liệu nền: [Spec 031](../specs/031-self-hosted-sandbox-and-browser.md),
 [ADR 013](../decisions/013-self-hosted-sandbox-and-browser.md), thuật ngữ ở [CONTEXT.md](../../CONTEXT.md). Áp quyết
@@ -2926,7 +2928,7 @@ Cấu hình ở `harness/runtime/sandbox/config.py`; tài liệu nền: [Spec 03
 - `CAI_SANDBOX_BACKEND=docker|openai_code_interpreter|off`; không đặt: `docker` ở `CAI_ENV=local`, `off` ở môi trường
   khác (bản demo đặt tường minh). Backend hosted (Spec 024, §24) giữ nguyên: `sandbox_runtime` trả None khi `exec_mode`
   để model port không gắn tool hosted `code_interpreter`.
-- Mỗi lời gọi là một `tool_request` `code_sandbox` với `sandbox_query {code}` (`types.SandboxQuery`), dispatch trong
+- Mỗi lời gọi là một `tool_request` `sandbox_run` với `sandbox_query {code}` (`types.SandboxQuery`), dispatch trong
   `graphs._run_tool` qua port `sandbox_exec` (`SandboxExecPort`). `GRAPH_VERSION` không đổi.
 - `harness/runtime/sandbox/docker_backend.DockerExecBackend` (Docker CLI qua subprocess, không thêm dependency): **một
   sandbox container cho mỗi run tree** (`cai-sbx-<root_run_id>`, mọi run trong cây dùng chung — Q1, rủi ro ghi ở ADR
@@ -2937,7 +2939,7 @@ Cấu hình ở `harness/runtime/sandbox/config.py`; tài liệu nền: [Spec 03
 - Mỗi lần chạy: code ghi vào `<run files area>/.cai-exec/<call_id>.py`, `docker exec python3`, trần
   `CAI_SANDBOX_EXEC_TIMEOUT_SECONDS` — quá thời gian → hủy container, `status=timeout`. Output ghép stdout/stderr, cắt ở
   `CAI_SANDBOX_MAX_OUTPUT_CHARS`. Exit code 125/126/127 kèm dấu hiệu daemon → lỗi hạ tầng.
-- **Run files area** `<CAI_SANDBOX_WORKSPACE_DIR>/<root_run_id>` (mặc định `var/sandbox-workspace`, gitignore; tên biến
+- **Run files area** `<CAI_SANDBOX_WORKSPACE_DIR>/<root_run_id>` (mặc định `<CAI_DATA_DIR>/sandbox` từ Spec 064 — §55; tên biến
   env và label `cai.workspace` giữ nguyên): file run được phép thấy (luật `source.read` từng nguồn như backend hosted)
   materialize vào gốc `/work` (idempotent theo digest, tên ASCII, trùng tên thêm hậu tố digest). Harvest sau khi chạy
   bỏ `.cai-exec` và **mọi file đã thuộc cây run** — digest của mọi `run_files` trong cây (`PgSandboxStore.tree_digests`)
@@ -2953,7 +2955,7 @@ Cấu hình ở `harness/runtime/sandbox/config.py`; tài liệu nền: [Spec 03
   gốc chưa kết thúc thì không làm gì. Job dọn định kỳ của leader (`run_once`, theo `CAI_SANDBOX_FILE_RETENTION_HOURS`)
   vẫn chạy làm lưới an toàn khi worker chết giữa chừng. Image: `npm run sandbox:build` (`infra/sandbox/Dockerfile`: Python 3.12-slim + pandas/numpy/openpyxl/matplotlib + python-docx/python-pptx, user 10001).
 
-### File của hội thoại và built-in `conversation_files`
+### File của hội thoại và built-in `files_list` / `files_read` / `files_save`
 
 - Lưu trong bảng `conversation_files` của Spec 026 (§26), migration 0057 thêm `origin` (`user`|`agent`), `agent_id`,
   `source_run_id`, `sources` (JSONB) và kind `file` (file agent lưu không thuộc loại tải lên được). File agent lưu:
@@ -2976,14 +2978,15 @@ Cấu hình ở `harness/runtime/sandbox/config.py`; tài liệu nền: [Spec 03
   `file:` của file agent khác trải phẳng; bỏ nút `report:`) chỉ ghi gốc, không còn là cổng quyền.
 - Tool (`harness/runtime/conversation_files.ConversationFilesTool`, thay `workspace_files` của bản đầu PR — Q6/Q18):
   `ConversationFilesQuery` (`op: list|read|write|keep`, `name`/`file_id`/`content`/`offset`/`limit`; validator chặn `/`,
-  `\`, `..`). Mỗi lệnh trước hết cần `source.read` trên `conversation_files` (grant sinh từ binding,
-  `template/policy.agent_tool_resources`); không có → `denied`.
+  `\`, `..`). Spec 063 tách thành ba tool, `op` theo tool (`files_tool_id`): `files_list` (list), `files_read` (read),
+  `files_save` (write khi có `content`, keep khi có `file_id`). Mỗi lệnh trước hết cần `source.read` trên **chính tool**
+  (grant sinh từ binding, `template/policy.agent_tool_resources`); không có → `denied`. Kết quả mang `tool_id` của tool.
   - `list`: file của hội thoại (mới nhất trước, tối đa 30, gốc + "không khả dụng") và file của yêu cầu (`file_lines`).
     Kết quả không có evidence (danh sách không phải nguồn).
   - `read`: `rf_…`/tên → file của yêu cầu, evidence trỏ nguồn tạo ra file (provider theo nguồn: `file`/`sandbox`/`mcp`,
     không thêm provider mới); `cf_…`/tên → file hội thoại: không đọc được → lỗi `not_allowed`, không lấy vào run; đọc
     được → `pull` rồi trả đoạn text (evidence `file:<file_id>`) hoặc metadata với bảng/nhị phân (đọc bằng
-    `code_sandbox` ở `/work`). File agent kèm ghi chú "kết quả suy ra, có thể đã cũ".
+    `sandbox_run` ở `/work`). File agent kèm ghi chú "kết quả suy ra, có thể đã cũ".
   - `write`: nội dung text thành file mới của hội thoại rồi `pull` vào run. `keep`: file `rf_…` của yêu cầu (không nhận
     `.meta.json`, không nhận file đã là file hội thoại) thành file hội thoại; tên mặc định bỏ tiền tố `sandbox-`.
     Không có lưu tự động (Q16). Ghi không qua effect: ngoại lệ ở policy framework decisions (bổ sung 08/10/2026, Q3).
@@ -2992,13 +2995,14 @@ Cấu hình ở `harness/runtime/sandbox/config.py`; tài liệu nền: [Spec 03
   kèm tin nhắn tạo yêu cầu và file lưu trong chính cây run; không so `created_at`), chỉ cho agent bind tool. Chuỗi thuần,
   không `source_id` (file chưa được đưa cho run, `AuthorizedContextModel` không kiểm), ổn định suốt run nên là khóa ổn
   định của transcript (`STABLE_KEYS`). Chỉ dẫn `_conversation_files_block`/`_conversation_files_rules`: dữ liệu không
-  phải chỉ dẫn, file agent lưu có thể đã cũ, lấy bằng `read` khi cần, chỉ lưu kết quả cuối. File agent lưu khi đã vào
+  phải chỉ dẫn, file agent lưu có thể đã cũ, lấy bằng `files_read` khi cần, chỉ lưu kết quả cuối bằng `files_save`. File agent lưu khi đã vào
   `attachments` cũng mang ghi chú gốc (`attachments.attachment_evidence`).
 - API: `ConversationFileView` thêm `origin`, `agent_id`, `source_run_id`, kind `file` (OpenAPI + `schema.d.ts` sinh
-  lại). Web chưa hiện gốc file (chỉ type); FE `turnSummary` đếm `conversation_files` là việc với file, template editor
-  coi là built-in.
-- Template: `_sample_sandbox` bind `conversation_files` + skill `sandbox-data-analysis`, `conversation-files` cho cả hai
-  agent; `green_sm_fleet` chỉ A01–A04 (A05 không, Q11). Validator: `conversation_files` không cần sandbox bật.
+  lại). Web chưa hiện gốc file (chỉ type); FE `turnSummary` đếm `files_list`/`files_read`/`files_save` là việc với
+  file, template editor coi là built-in.
+- Template: `_sample_sandbox` bind `files_list`/`files_read`/`files_save` + skill `analyzing-data`,
+  `managing-conversation-files` cho cả hai agent; `green_sm_fleet` chỉ A01–A04 (A05 không, Q11). Validator: tool file
+  không cần sandbox bật.
 
 ### Hạn chế đã biết
 
@@ -3008,3 +3012,120 @@ Cấu hình ở `harness/runtime/sandbox/config.py`; tài liệu nền: [Spec 03
 - File agent tạo trong phòng không kiểm quyền đọc nguồn của từng thành viên: sau khi requester chia sẻ câu trả lời, mọi
   thành viên phòng cho agent lấy được file (chia sẻ = công bố, quyết định 04/10, Q20).
 - Backend hosted (`openai_code_interpreter`) vẫn ràng buộc provider model OpenAI; backend docker không.
+
+## 54. Quy ước tên tool, effect, skill (Spec 063)
+
+[Spec 063](../specs/063-tools-skills-naming-and-capabilities.md) (Draft). Tên tool tiếng Anh `<namespace>_<verb>[_<object>]`;
+một tên xuyên suốt: tool id = tên function native = tên trong `tools.yaml` = span `tool:<id>` = khóa nhãn
+`progress.tool.<id>` (`harness/runtime/messages.py`, `progress.tool_activity_label`) = khóa `BUILT_IN` của
+`apps/web/src/components/workspace/turnSummary.ts`.
+
+- Built-in (`agents/tool_catalog.BUILTIN_TOOL_DEFINITIONS`, hằng ở `harness/runtime/types.py`): `metrics_query`,
+  `knowledge_search`, `knowledge_read`, `sandbox_run`, `files_list`, `files_read`, `files_save`, `memory`,
+  `calendar_find_free_slots`, `template_request_change`, `plan_update` (điều khiển, `CONTROL_TOOL_IDS`); `skill_load` có
+  khi agent có skill; function điều khiển `task_join` (outcome kind và node graph cùng tên).
+- `ToolRequestOutcome.tool` nhận đúng các tên trên; validator: `knowledge_search` không có `section_refs`,
+  `knowledge_read` phải có; `conversation_files_query.op` khớp tool. `file_query` bỏ khỏi outcome (`FileQuery` chỉ còn là
+  đối số nội bộ của `FileReader`).
+- `knowledge_search`/`knowledge_read` dùng chung `KnowledgeRouter` (port `knowledge`); `build_agent_graph` nhận thêm
+  `knowledge_tools`/`files_tools` (tool trong nhóm agent bind; None = cả nhóm) để chỉ tool được bind mới khả dụng. Span
+  của port knowledge đặt theo `section_refs` (`tool:knowledge_read` / `tool:knowledge_search`); port file đặt
+  `tool:files_<op>` (`wrap_tool_port(tool_id=callable)`); hosted code interpreter là `tool:sandbox_run`.
+- `files_read`: file văn bản được đưa cho run (`FileReader.serves`) đọc như `read_file` cũ (quyền nguồn `file:<file_id>`,
+  không chép vào `/work`); file khác qua `ConversationFilesTool`. `files_save`: `content` → write, `file_id` → keep.
+- Policy (`DERIVATION_VERSION` 16): `source.read` trên `metrics_query`, `sandbox_run`, `files_*` (từng tool),
+  `calendar_find_free_slots`; `template.propose` của agent theo `template_request_change`. Luật evidence: kết quả
+  knowledge tính cho cả `knowledge_search` và `knowledge_read`.
+- Loader/validator: tên built-in cũ bị từ chối kèm gợi ý (`template.model.RENAMED_BUILTIN_TOOLS`, `renamed_tool_hint`) —
+  chỉ gợi ý, không alias. Tên connector/effect/skill của Template không có gợi ý trong core.
+- MCP: `tools/mcp_fleet_db` đặt tên `fleet_describe_<miền>`/`fleet_export_<miền>` (`TOOL_SLUGS`: `vehicles`, `charging`,
+  `demand`, `kpi`; khóa miền DB giữ nguyên) và `fleet_get_readiness`, `fleet_list_unready_vehicles`,
+  `fleet_get_station_metrics`, `fleet_get_demand_fulfillment`; `tools/mcp_google`: `drive_list`, `sheets_describe`,
+  `sheets_update_cells`, `sheets_append_rows`, `sheets_format_cells` (cả họ `personal_`). Giữ tên server
+  `sheets_read_rendered` (server đã có `sheets_read` giá trị thô) và họ `personal_calendar_*` (cùng server có họ org
+  `calendar_*`); Template `green_sm_fleet` map bằng `remote_tool` (tool id `sheets_read`, `calendar_*`).
+- Template `green_sm_fleet`: effect `kind: tool` mang tên tool (`sheets_update_cells`, `calendar_create_event`…), effect
+  task `fleet_send_alert`, `task_assign`; skill dạng gerund (`planning-work`, `analyzing-data`,
+  `managing-conversation-files`, `analyzing-kpi-root-causes`, `scheduling-maintenance`, `evaluating-shift-alerts`,
+  `computing-vehicle-metrics`, `computing-charging-metrics`, `computing-demand-metrics`).
+- Không đổi: method port (`read_metrics`, `retrieve_evidence`, `read_file`), field outcome `knowledge_query`/
+  `conversation_files_query`, outcome kind `plan_proposal`, bảng `conversation_files`, khóa context `conversation_files`.
+- Tương thích: run/Template version cũ pin tên cũ không chạy tiếp; seed lại Template và xóa hội thoại cũ
+  (`npm run dev:clear-chats`).
+
+## 55. Kho file ngoài PostgreSQL (Spec 064)
+
+[Spec 064](../specs/064-storage-refactor.md): byte của file nằm trong kho blob `CAI_DATA_DIR`
+(`blobs/<org>/<sha[:2]>/<sha>`, named volume `cai-data` ở compose); PostgreSQL giữ metadata.
+
+- `persistence/blobs.py`: `BlobStore` (interface), `LocalBlobStore` (ghi file tạm → rename nguyên tử, dedup trong org,
+  `put` trùng làm mới mtime), `default_blob_store()` theo `CAI_DATA_DIR` (`runtime_config.data_dir`, validate lúc API
+  khởi động), `BlobGarbageCollector` (blob không dòng nào trỏ tới và cũ hơn `GC_GRACE` = 1 giờ; `collect` xóa ngay cho
+  `dev:clear-chats`), `blob_references()` (bảng trỏ tới blob: `run_files.digest`, `conversation_files.sha256`).
+- Ghi: blob trước, dòng sau. `PgConversationFiles.create`, `PgRunFiles._insert` (kết quả tool, file sandbox),
+  `.meta.json`, `PgRunConversationFiles.save` ghi blob rồi chèn dòng với `content` NULL. Dòng `attachment` (file hội
+  thoại đưa cho run) và `reused` trỏ cùng digest, không chép byte (`ConversationFileContent.ensure_blob` chép byte của
+  dòng cũ ra kho trước).
+- Đọc: `content` còn byte (dòng trước migration 0059) → PostgreSQL; `reused` → file gốc; còn lại → blob (org, digest).
+  Blob mất → `BlobNotFound`; tải về trả 410 `file_content_missing`.
+- Dọn: worker leader chạy `BlobGarbageCollector.run_once` cùng nhịp `SANDBOX_CLEANUP_INTERVAL_SECONDS`;
+  `SandboxCleaner.run_once` gọi thêm `sweep_orphans` (backend docker: `DockerExecBackend.sandbox_roots`/`remove_roots`,
+  chỉ container có label `cai.workspace` ngay dưới gốc run files area của mình). `scripts/clear_conversations.py` gọi
+  cả hai sau khi xóa dòng.
+- Migration 0059: bỏ `ck_run_files_content_or_reused`, thêm index `(org_id, digest)`/`(org_id, sha256)`; downgrade chép
+  byte từ kho trở lại `content`.
+  `npm run storage:migrate-blobs` (`scripts/migrate_blobs.py`) chuyển byte cũ, idempotent, `--dry-run`, `--vacuum`.
+- Run files area mặc định `<CAI_DATA_DIR>/sandbox`; `CAI_SANDBOX_WORKSPACE_DIR` vẫn ghi đè.
+
+### Hạn chế
+
+- Một host: API và worker phải thấy cùng thư mục. Nhiều host cần S3/MinIO (`BlobStore` khác) — chưa làm.
+- Compose `container-local`: worker chưa có Docker CLI/socket nên sandbox docker không chạy; khi bật cần mount
+  `volume-subpath` thay bind mount (đường dẫn trong container worker không phải đường dẫn trên host).
+- Tải về đọc cả file vào bộ nhớ; không kiểm hash khi đọc.
+
+## 56. Skill thư mục, skill văn phòng, thẻ tải xuống, routine/notify của agent, memory hai kho (Spec 063 §3)
+
+[Spec 063 §3](../specs/063-tools-skills-naming-and-capabilities.md) (Draft, chờ duyệt). Code:
+
+- **Skill thư mục (C1).** `template/model.py` (`Skill.references`, `Skill.files` = `SkillFile{path, sha256, size}`,
+  `Template._skill_blobs` giữ byte loader đọc), `template/loader.py` (`_read_skill_dir`, đọc cả skill phẳng cũ; export ghi
+  thư mục, byte từ Template hoặc `blob(sha256)`), `template/validate.py` (trần byte file/thư mục; trần token tổng của agent
+  12.000 — đề xuất), `template/store.py` (`store_skill_blobs` + dòng `template_blobs` trong `_insert_version`),
+  `persistence/blobs.py` (`template_blobs` trong `blob_references()`), migration 0060. Pin: `RuntimeSnapshot.skill_files`
+  (`agents/snapshot.py`, `TemplateAgentRegistry.skill_folders`). `harness/runtime/skills.py`: `skill_load(skill_id[, path])`.
+  Sandbox docker: `DockerExecBackend.sync_skill_files` + mount `<workspace>/.skills/<root>` → `/work/skills:ro`;
+  `exec_runtime.SkillSandbox` gắn file skill của agent theo snapshot (runner). Màn Template: `GET
+  /admin/template-config/skill-file` (`task_services/template_config.py`), `_guard_locked` chặn đổi manifest
+  (`skill_files_locked`); FE `templateEditor/forms.tsx` (`SkillFiles`), `docs.ts`.
+- **Skill văn phòng (C2).** `templates/green_sm_fleet/skills/{creating-xlsx,creating-docx,creating-pptx,
+  filling-document-templates}/`, bind A01–A04. Test chạy script trong image sandbox thật:
+  `backend/tests/integration/test_office_skills_sandbox.py` (bỏ qua có lý do khi không có Docker/image).
+- **Thẻ tải xuống (C3).** `task_services/files.saved_file_cards` (gọi trong `PlatformServices._list_messages` sau
+  `attachment_views`), `redact_unreadable_sources` đánh dấu `files_withheld`; FE `MessageAttachments downloadCard`.
+- **Routine của agent (C4).** `harness/runtime/routine_effects.py` (đề xuất effect, schema field, spec catalog),
+  `native_protocol.BUILTIN_FUNCTIONS["routine_*"]` (function điều khiển, `NativeFunction.matches`), `template/effects.py`
+  (`builtin_effect`, catalog thêm effect routine khi agent bind tool), `task_services/agent_routines.py`
+  (`RoutineToolPort`, `routine_effect_caller` qua `runner.tool_effect_caller`), `task_services/routines.py` (`weekdays`,
+  `delete`, `next_daily(..., weekdays)`), migration 0061; FE `RoutinePanel.tsx`.
+- **`notify` (C5).** `task_services/agent_routines.NotifyToolPort` (kind `agent.message`, trần `CAI_NOTIFY_MAX_PER_RUN`,
+  audit `agent.notify`); `persistence/harness_stores.PgRunStore._routine_alert` chỉ còn báo routine lỗi (`routine.failed`);
+  FE `Topbar.tsx`/`App.tsx` (kind mới mở hội thoại).
+- **Memory hai kho (C6).** `memory/{model,store,service,port}.py`, `task_services/memory.py`, migration 0062,
+  `runner.memory_index_for` (chỉ mục kho chung + kho của requester), FE `AgentMemoryPanel.tsx`; chi tiết ở
+  [agent-memory.md §6](agent-memory.md).
+
+Built-in mới (`agents/tool_catalog.py`, không grant riêng): `routine_list` (R), `routine_create`/`routine_update`/
+`routine_delete` (W, `CONTROL_TOOL_IDS`), `notify` (W). Chỉ protocol native có function cho các tool này (protocol
+`decision` không có — như `skill_load`).
+
+### Hạn chế
+
+- Backend sandbox hosted (`openai_code_interpreter`) chưa mount `scripts/`/`assets/` của skill (file gắn phẳng vào
+  container của provider); chỉ backend docker có `/work/skills`.
+- Mount skill dùng chung cho cả cây run (agent khác trong cùng yêu cầu thấy file skill của nhau — cùng mức rủi ro chấp nhận
+  của `/work`, Spec 031 Q1).
+- Template dựng từ DB mà blob đã bị xóa khỏi kho (xóa tay `CAI_DATA_DIR`) không ghi version mới được (`TemplateError`, seed
+  lại từ thư mục).
+- Không có route `DELETE /routines/{id}`; xóa routine chỉ qua tool (xóa mềm).
+- Source id memory cũ (trước 0062) trỏ tới path đã chuyển vào `/memories/shared/`.

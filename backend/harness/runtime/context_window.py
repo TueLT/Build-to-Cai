@@ -176,7 +176,7 @@ def _clearable(field: str, result: Mapping[str, Any]) -> bool:
 
 def _stub(field: str, result: dict[str, Any], note: Mapping[str, Any] | None) -> dict[str, Any]:
     chars = sum(len(item.get("excerpt", "")) for item in result["evidence"])
-    tool = result.get("tool_id") or (note or {}).get("tool") or "retrieve_evidence"
+    tool = result.get("tool_id") or (note or {}).get("tool") or "knowledge_search"
     args = (note or {}).get("args")
     step = (note or {}).get("step")
     text = platform_message("context.cleared_result", tool=tool, args=f" {args}" if args else "", chars=str(chars),

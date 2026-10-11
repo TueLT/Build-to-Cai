@@ -1,5 +1,7 @@
 # SPEC 023 — Tool ghi Google Workspace (Sheets, Drive) qua effect
 
+> Tên tool đổi theo [Spec 063](063-tools-skills-naming-and-capabilities.md): `sheets_update_values` → `sheets_update_cells`, `sheets_append_values` → `sheets_append_rows`, `sheets_format_range` → `sheets_format_cells`.
+
 - Trạng thái: **Approved (thiết kế)** — Project Lead yêu cầu 29/09/2026. Văn bản chờ Project Lead review khi mở PR.
 - Nhánh: chưa tạo
 - Thực hiện: đã code trong worktree (chưa commit, chờ review), xây trên phần Spec 022 chưa commit cùng worktree; chi tiết [platform core §23](../implementation/platform-core.md#23-tool-ghi-google-workspace-spec-023). Không có migration, route hay node graph mới.

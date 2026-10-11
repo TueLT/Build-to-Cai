@@ -1,7 +1,7 @@
 tools:
   # Đọc file văn bản người dùng đính kèm hội thoại (Spec 026): built-in, không connector/params.
-  - tool_id: read_file
+  - tool_id: files_read
     description: Đọc theo đoạn file văn bản (TXT, MD, JSON) người dùng đính kèm
   # Sandbox chạy code (Spec 024): file bảng đính kèm được đưa vào container của agent có tool này.
-  - tool_id: code_sandbox
+  - tool_id: sandbox_run
     description: Chạy Python (pandas) không mạng trên file bảng đính kèm (phân tích thăm dò)

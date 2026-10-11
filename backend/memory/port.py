@@ -1,6 +1,6 @@
 """Port tool built-in `memory` (F16): gate quyền + gọi `MemoryService`, trả `ToolCallResult`.
 
-Thứ tự mỗi lần gọi (như FileReader của `read_file`): resolve org của run theo `scope_ref` → kiểm
+Thứ tự mỗi lần gọi (như FileReader của `files_read`): resolve org của run theo `scope_ref` → kiểm
 `source.read` trên resource `memory` qua `PlatformServices.authorize` (requester ∩ agent ∩ scope, có
 audit — grant sinh từ binding `memory` của agent trong Template) → chạy lệnh. Deny → `status="denied"`
 (graph chuyển run sang chờ quyền); lỗi nghiệp vụ (path sai, thiếu file, vượt trần) → `status="error"`
@@ -8,6 +8,10 @@ kèm thông điệp cho model sửa.
 
 Lệnh đọc/ghi nội dung file đều kèm evidence của revision vừa thấy/ghi (nguồn `memory:<path>@<revision>`)
 nên model cite được; lệnh không có file (listing, delete, rename) trả văn bản qua `limitations`.
+
+Spec 063 §3 (C6): requester của run (`runs.initiator_id`; run con giữ initiator của run gốc, run của routine là người tạo
+routine) là chủ kho riêng `/memories/user/…`. Nội dung kho riêng **không** thành evidence/nguồn cite (không lộ qua nguồn
+của câu trả lời, kể cả trong phòng): trả qua `limitations` như văn bản.
 """
 
 import hashlib
@@ -24,11 +28,11 @@ from persistence.schema import runs
 _TOOL_ERROR_CODES = {"tool_error"}
 
 
-def _org_of_scope(engine, scope_ref: str) -> str | None:
-    """Org của run theo `execution_scope_ref`; None khi scope không trỏ tới run nào (fail closed)."""
+def _run_of_scope(engine, scope_ref: str):
+    """(org, requester) của run theo `execution_scope_ref`; None khi scope không trỏ tới run nào (fail closed)."""
     with engine.connect() as conn:
-        row = conn.execute(select(runs.c.org_id).where(runs.c.execution_scope_ref == scope_ref)).first()
-    return row.org_id if row else None
+        return conn.execute(select(runs.c.org_id, runs.c.initiator_id)
+                            .where(runs.c.execution_scope_ref == scope_ref)).first()
 
 
 class MemoryToolPort:
@@ -52,17 +56,21 @@ class MemoryToolPort:
         def denied() -> ToolCallResult:
             return result("denied")
 
-        org_id = _org_of_scope(self._engine, scope_ref)
-        if org_id is None:
+        run = _run_of_scope(self._engine, scope_ref)
+        if run is None:
             return denied()
+        org_id = run.org_id
         if not self._guard.permits(scope_ref, "source.read", "source", MEMORY_TOOL_ID):
             return denied()
-        outcome = self._service.execute(self._engine, org_id, agent_id, command, run_id=run_id)
+        outcome = self._service.execute(self._engine, org_id, agent_id, command, run_id=run_id,
+                                        principal_id=run.initiator_id)
         if outcome.is_error:
             code = "tool_error" if outcome.code in _TOOL_ERROR_CODES else "invalid_args"
             return result("error", error=ToolCallError(code=code, message=outcome.text))
         evidence: list[Evidence] = []
         truncated = False
+        if outcome.owner:  # kho riêng của requester: văn bản, không phải nguồn cite
+            return result("ok", limitations=[outcome.text])
         if outcome.content is not None and outcome.path and outcome.revision:
             excerpt, truncated = outcome.content, False
             if len(excerpt) > self._settings.view_max_chars:

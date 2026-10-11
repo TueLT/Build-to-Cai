@@ -1,8 +1,8 @@
 <!-- Từ điển dữ liệu miền nhu cầu khu vực (A04) của DB mock đội xe fleet_mock (Spec 028, bộ sinh v3 — Spec 035), soạn
 từ tools/fleet_db/schema/001_schema.sql và quy tắc nhả dữ liệu ở 011_platform_access.sql. Dữ liệu tổng hợp. Bản nháp để
-team AI tinh chỉnh; tool describe_nhu_cau_khu_vuc trả cùng thông tin từ DB lúc chạy. -->
+team AI tinh chỉnh; tool fleet_describe_demand trả cùng thông tin từ DB lúc chạy. -->
 
-# Từ điển dữ liệu — miền nhu cầu khu vực (tool export_nhu_cau_khu_vuc)
+# Từ điển dữ liệu — miền nhu cầu khu vực (tool fleet_export_demand)
 
 Quy ước chung: ngày/giờ/ca theo giờ Việt Nam; ca sang 06–14, chieu 14–22, dem 22–06 hôm sau (ca đêm thuộc ngày bắt đầu
 ca). Ô trống = chưa biết (không phải 0). Dữ liệu tài xế chỉ là số tổng, không có thông tin cá nhân. Ngày tương lai (so với

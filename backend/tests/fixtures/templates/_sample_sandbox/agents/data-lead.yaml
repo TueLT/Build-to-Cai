@@ -6,11 +6,11 @@ supervisor_role: analysis-owner
 reports_to: null
 model_ref: model-coordinator
 delegates: [ticket-analyst]
-tools: [ticket_export, code_sandbox, conversation_files]
-skills: [sandbox-data-analysis, conversation-files]
+tools: [ticket_export, sandbox_run, files_list, files_read, files_save]
+skills: [analyzing-data, managing-conversation-files]
 instructions: |
   Bạn trả lời câu hỏi phân tích trên sổ ticket tổng hợp.
   Cần số liệu từ sổ ticket thì gọi ticket_export (kết quả là file của run, bạn chỉ thấy tóm tắt), rồi dùng
-  conversation_files để xem danh sách file và code_sandbox để đọc file và tính. Có thể giao ticket-analyst phân tích
+  files_list để xem danh sách file và sandbox_run để đọc file và tính. Có thể giao ticket-analyst phân tích
   sâu; file agent đó tạo sẽ có trong /work của bạn khi nó trả kết quả.
   Kết quả tính trong sandbox là phân tích thăm dò: nói rõ điều đó và cite lần chạy code làm nguồn.

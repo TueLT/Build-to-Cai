@@ -41,7 +41,7 @@ class StepModel:
         if c.agent_id == ANALYST:
             if c.metrics_results:
                 return FinalOutcome(summary="Đã đọc số liệu tổng hợp")
-            return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+            return ToolRequestOutcome(tool="metrics_query", metric_query=MetricQuery(
                 metric_id="don-xuat-tre", window_start="2026-09-08", window_end="2026-09-10", dimensions={"kho": ["kho-a"]}))
         if c.phase == "act":
             return StepApprovalOutcome(description="Giao stock-analyst đọc đơn xuất trễ mọi kho",

@@ -56,7 +56,9 @@ def _admin_view(evaluator, user, org, resource_org=None):
 def test_admin_view_is_a_read_action_on_admin_resource():
     spec = ACTION_REGISTRY[Action.ADMIN_VIEW]
     assert (spec.resource_type, spec.kind) == (ResourceType.ADMIN, ActionKind.READ)
-    assert DERIVATION_VERSION == 15  # 14: org:<org_id> nhận template.propose (Spec 058); 15: người giám sát không tự có agent.configure (§12)
+    # 14: org:<org_id> nhận template.propose (Spec 058); 15: người giám sát không tự có agent.configure (§12);
+    # 16: tên built-in theo Spec 063.
+    assert DERIVATION_VERSION == 16
 
 
 # `user-sample-director` (area-director) có `admin.view` để gửi yêu cầu sửa Template (Spec 058).
@@ -95,7 +97,7 @@ def test_admin_view_does_not_grant_content_reads(tmp_path):
     context = ExecutionContext(context_id="ctx", org_id=ORG, initiator_user_id="user-sample-admin")
     for action, resource_type, resource_id in (
         (Action.AGENT_READ, ResourceType.AGENT, "sample-orchestrator"),
-        (Action.SOURCE_READ, ResourceType.SOURCE, "read_metrics"),
+        (Action.SOURCE_READ, ResourceType.SOURCE, "metrics_query"),
         (Action.TASK_READ, ResourceType.TASK, "user-sample-reviewer-1"),
     ):
         resource = ResourceRef(org_id=ORG, resource_type=resource_type, resource_id=resource_id)

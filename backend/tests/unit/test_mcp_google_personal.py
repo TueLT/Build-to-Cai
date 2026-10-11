@@ -149,16 +149,16 @@ def test_write_to_reader_calendar_denied(google_fake_server):
 
 def test_personal_sheets_write_isolated_and_idempotency_per_subject(google_fake_server):
     key = "effect-key-1"
-    error, first = call("personal_sheets_append_values", {
+    error, first = call("personal_sheets_append_rows", {
         "spreadsheet_id": "fake-sheet-nhat-ky-xu-ly", "range": "Nhật ký!A:C", "values": '[["A1", "x", ""]]'},
         subject=USER_A, meta={"cai/idempotency_key": key})
     assert not error and first.get("replayed") is not True
     # Cùng account + cùng key + cùng args → replay; account khác + cùng key → ghi bình thường (slot phân biệt subject).
-    _, replay = call("personal_sheets_append_values", {
+    _, replay = call("personal_sheets_append_rows", {
         "spreadsheet_id": "fake-sheet-nhat-ky-xu-ly", "range": "Nhật ký!A:C", "values": '[["A1", "x", ""]]'},
         subject=USER_A, meta={"cai/idempotency_key": key})
     assert replay.get("replayed") is True
-    error, other = call("personal_sheets_append_values", {
+    error, other = call("personal_sheets_append_rows", {
         "spreadsheet_id": "fake-sheet-nhat-ky-xu-ly", "range": "Nhật ký!A:C", "values": '[["B2", "y", ""]]'},
         subject=USER_B, meta={"cai/idempotency_key": key})
     assert not error and other.get("replayed") is not True

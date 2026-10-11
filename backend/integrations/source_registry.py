@@ -4,7 +4,7 @@ Mọi nguồn dữ liệu của run (số liệu, corpus, source viewer) đi qua
 
 | Resource policy       | Source ID     | Binding                                   | Adapter                     |
 | --------------------- | ------------- | ----------------------------------------- | --------------------------- |
-| `tool:read_metrics`   | `read_metrics`| `tools.yaml` (fixture_file/google_sheets) | file source / Google Sheets |
+| `tool:metrics_query`  | `metrics_query`| `tools.yaml` (fixture_file/google_sheets) | file source / Google Sheets |
 | `corpus:<corpus_id>`  | `<corpus_id>` | `corpora.yaml` (fixture_file/workspace_drive/google_drive) | router theo chiến lược |
 
 Corpus `workspace_drive` (Spec 032) đọc snapshot trong DB (`knowledge.drive_corpus`): trong run là snapshot run đã
@@ -33,7 +33,7 @@ from template.connectors import GoogleSheetsParams
 from template.model import Corpus, Template, ToolBinding
 from template.validate import full_context_max_tokens
 
-METRICS_TOOL = "read_metrics"
+METRICS_TOOL = "metrics_query"
 
 
 class UnknownSource(LookupError):
@@ -80,7 +80,7 @@ class TemplateSources:
         self._corpora = {corpus.corpus_id: corpus for corpus in template.corpora}
         self._tools = {tool.tool_id: tool for tool in template.tools}
 
-    # --- Tool read_metrics ---
+    # --- Tool metrics_query ---
 
     def metrics_port(self, access_check: AccessCheck | None = None):
         binding = self._tools.get(METRICS_TOOL)
@@ -107,7 +107,7 @@ class TemplateSources:
                 credentials, sheet_id=str(resolve_param(params.spreadsheet_ref)), range_name=params.range or "Sheet1",
                 source_id=METRICS_TOOL, version=str(manifest.get("version", "unversioned")),
                 definitions=manifest["definitions"], dimension_columns=params.dimension_columns, access_check=check)
-        raise SourceUnavailable(f"connector '{binding.connector}' không dùng được cho read_metrics")
+        raise SourceUnavailable(f"connector '{binding.connector}' không dùng được cho metrics_query")
 
     # --- Knowledge ---
 
@@ -143,9 +143,9 @@ class TemplateSources:
                                  platform_max_tokens=full_context_max_tokens(), access_check=self._access_check)
 
     def corpus_options(self, agent_id: str, scope_ref: str) -> list[CorpusOption]:
-        """Phần tool definition của retrieve_evidence: corpus indexed được bind và được phép."""
+        """Phần tool definition của knowledge_search: corpus indexed được bind và được phép."""
         agent = next((member for member in self.template.agents if member.member_id == agent_id), None)
-        if agent is None or "retrieve_evidence" not in agent.tools:
+        if agent is None or "knowledge_search" not in agent.tools:
             return []
         return [CorpusOption(corpus_id=corpus.corpus_id, description=corpus.description,
                              requires_approval=corpus.requires_approval)

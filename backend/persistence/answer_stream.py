@@ -38,7 +38,7 @@ MESSAGE_DELTA_FRAME = "message.delta"
 REASONING_DELTA_FRAME = "run.reasoning_delta"
 # Chỉ báo "đang nhập" của người trong hội thoại (Spec 060): cùng kênh, cùng luật quyền, không id/replay.
 TYPING_FRAME = "conversation.typing"
-# Spec 062 §3: run gốc đang gọi `propose_plan`; `steps` là tên các bước đã sinh xong (có thể rỗng).
+# Spec 062 §3: run gốc đang gọi `plan_update`; `steps` là tên các bước đã sinh xong (có thể rỗng).
 PLAN_DRAFTING_FRAME = "plan.drafting"
 # Hàng đợi mỗi SSE stream: đầy thì bỏ delta (FE thấy hụt seq và chờ tin nhắn hoàn chỉnh).
 SUBSCRIBER_QUEUE_SIZE = 512

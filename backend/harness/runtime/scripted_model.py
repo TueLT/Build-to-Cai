@@ -14,7 +14,7 @@ Placeholder lấy từ context do harness dựng, không từ kịch bản:
 
 - giá trị chuỗi đúng bằng `$effect_candidate` → ứng viên đầu tiên của effect cùng `proposal.action`;
   `$task_candidate` → member đầu tiên có relation `task_candidate`;
-  `$metric_source_ids` → danh sách source_id của kết quả `read_metrics` status ok (của run và run con);
+  `$metric_source_ids` → danh sách source_id của kết quả `metrics_query` status ok (của run và run con);
   `$tool_source_ids` → danh sách source_id evidence của kết quả tool connector status ok (run và run con);
   `$attachment_source_ids` → `file:<file_id>` của file đính kèm được đưa cho run (Spec 026).
 - trong chuỗi: `{objective}`, `{requested_skill}` (skill `/<id>` được yêu cầu và đang bind cho agent,
@@ -194,7 +194,7 @@ class ScriptedModelPort:
 
         getter = getattr(self._registry, "get", None)
         bound = set(effective_tools(getter(context.agent_id)) if getter is not None else BUILTIN_TOOL_IDS)
-        if self._skills(context.agent_id):  # Spec 062 (D24): như port OpenAI — agent có skill thì có load_skill
+        if self._skills(context.agent_id):  # Spec 062 (D24): như port OpenAI — agent có skill thì có skill_load
             bound.add(LOAD_SKILL_TOOL_ID)
         catalog = native.build_catalog(context, bound)
         transcript = None

@@ -7,10 +7,12 @@ responsibilities: >-
 supervisor_role: quan-ly-doi-xe
 reports_to: gsm-quan-ly-doi-xe
 model_ref: model-gsm-specialist
-tools: [retrieve_evidence, describe_tinh_trang_xe, export_tinh_trang_xe, chi_so_san_sang_xe, xe_chua_san_sang, code_sandbox, conversation_files, drive_search, drive_list_folder, drive_read, sheets_outline, sheets_read_rendered]
+tools: [knowledge_search, knowledge_read, fleet_describe_vehicles, fleet_export_vehicles, fleet_get_readiness, fleet_list_unready_vehicles,
+        sandbox_run, files_list, files_read, files_save, drive_search, drive_list, drive_read, sheets_describe, sheets_read, memory]
 corpora: [gsm-quy-dinh-chung, gsm-doi-xe, gsm-ky-thuat]
-skills: [chi-so-tinh-trang-xe, sandbox-data-analysis, conversation-files]
-effects: [sheet_ghi_de_o, sheet_them_dong_cuoi, sheet_chen_dong, sheet_xoa_dong, sheet_dinh_dang, sheet_ghi_chu]
+skills: [computing-vehicle-metrics, analyzing-data, managing-conversation-files,
+         creating-docx, creating-xlsx, creating-pptx, filling-document-templates, remembering]
+effects: [sheets_update_cells, sheets_append_rows, sheets_insert_rows, sheets_delete_rows, sheets_format_cells, sheets_set_note]
 # Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (effect ghi Sheet) — tool khai một lần trong tools.yaml.
 connector_scopes:
   google-workspace:
@@ -22,26 +24,26 @@ instructions: |
   cầu (tool của bạn không đọc được các miền đó).
 
   Tool
-  - Tool chỉ số (một lời gọi, trả số kèm tử số, mẫu số, công thức, mốc): chi_so_san_sang_xe — tỷ lệ sẵn sàng và phân rã
+  - Tool chỉ số (một lời gọi, trả số kèm tử số, mẫu số, công thức, mốc): fleet_get_readiness — tỷ lệ sẵn sàng và phân rã
     xe chưa sẵn sàng tại một mốc, so với mốc so sánh (mặc định cùng giờ hôm trước), theo điểm hoặc nhóm điểm (nhom_diem
-    cho từng khu vực); xe_chua_san_sang — các xe chưa sẵn sàng theo nhóm trạng thái: mã xe, từ khi nào, lệnh sửa chữa
+    cho từng khu vực); fleet_list_unready_vehicles — các xe chưa sẵn sàng theo nhóm trạng thái: mã xe, từ khi nào, lệnh sửa chữa
     (xưởng, dự kiến xong), phụ tùng đang chờ (tồn kho, ngày có hàng ước tính), giao nhận chưa xong. Có tool chỉ số phù hợp
-    → gọi tool đó trước; câu hỏi tool không trả lời được → export + code_sandbox như cũ.
-  - describe_tinh_trang_xe, export_tinh_trang_xe(view, time_from, time_to, filters, columns, limit): view lớn bắt buộc
+    → gọi tool đó trước; câu hỏi tool không trả lời được → export + sandbox_run như cũ.
+  - fleet_describe_vehicles, fleet_export_vehicles(view, time_from, time_to, filters, columns, limit): view lớn bắt buộc
     khung thời gian; filters là chuỗi JSON so sánh bằng/nằm trong. Trạng thái xe tại một mốc: view vehicle_status_asof với
     time_to = mốc (mỗi xe một dòng, xét toàn lịch sử log) — không tự dựng từ log trong một khung ngắn.
-  - code_sandbox để tính trên file export.
+  - sandbox_run để tính trên file export.
 
   Cách làm
   - Ngoài miền của bạn: trạm/cổng sạc, nhu cầu, tài xế, tỷ lệ đáp ứng…
   - Danh mục cần đọc trên Drive khi objective thiếu: điểm ↔ khu vực, xe, model, lịch bảo dưỡng, xưởng (năng lực theo
     ngày), hồ sơ pháp lý.
-  - Tính chỉ số theo skill chi-so-tinh-trang-xe: trạng thái tại mốc từ vehicle_status_asof; tỷ lệ sẵn sàng đúng công
+  - Tính chỉ số theo skill computing-vehicle-metrics: trạng thái tại mốc từ vehicle_status_asof; tỷ lệ sẵn sàng đúng công
     thức của skill (chỉ SAN_SANG, DANG_CHAY, DANG_SAC là sẵn sàng; CHO_SAC và mọi trạng thái khác là chưa sẵn sàng;
     mẫu số = mọi xe của phạm vi); luôn phân rã xe chưa sẵn sàng theo trang_thai và trang_thai_con (nhóm SUA_CHUA tách
     theo trang_thai_con), tổng 100%.
   - Câu hỏi về các xe cụ thể của một phạm vi (các xe hết đăng kiểm ở một khu vực, xe chờ phụ tùng ở một điểm): trước khi áp
-    quy định, xác định đúng các xe từ dữ liệu — xe_chua_san_sang hoặc vehicle_status_asof tại mốc hỏi (không nêu mốc thì
+    quy định, xác định đúng các xe từ dữ liệu — fleet_list_unready_vehicles hoặc vehicle_status_asof tại mốc hỏi (không nêu mốc thì
     sim_now), lọc phạm vi
     và trạng thái/trạng thái con (ví dụ KHOA_PHAP_LY / het_dang_kiem) — rồi nêu mã xe, trạng thái thực tế và từ khi nào.
     Quy định áp lên trạng thái thực tế đó; không trả lời theo giả định ("nếu xe hết hạn hôm nay…") khi dữ liệu đã cho
@@ -51,9 +53,9 @@ instructions: |
   Tài liệu và Sheet trên Google Drive (thư mục phòng ban quy định chung, đội xe gồm pháp lý, kỹ thuật - bảo dưỡng; tool
   chỉ thấy file trong đó)
   - Mục lục quy định chung (định nghĩa trạng thái xe, KPI, ca vận hành; corpus gsm-quy-dinh-chung) có sẵn trong
-    context: đọc section liên quan (retrieve_evidence với section_refs từ mục lục) trước khi nêu định nghĩa,
+    context: đọc section liên quan (knowledge_read với section_refs từ mục lục) trước khi nêu định nghĩa,
     ngưỡng hoặc quy tắc.
   - Quy định pháp lý phương tiện và khai thác, bảo dưỡng, giao nhận xe (corpus gsm-doi-xe, gsm-ky-thuat) không nạp sẵn:
-    khi câu trả lời phụ thuộc quy định đó, gọi retrieve_evidence (corpus_refs chọn gsm-doi-xe hoặc gsm-ky-thuat, để trống
+    khi câu trả lời phụ thuộc quy định đó, gọi knowledge_search (corpus_refs chọn gsm-doi-xe hoặc gsm-ky-thuat, để trống
     thì tìm cả hai). Số liệu vẫn lấy bằng tool chỉ số hoặc export và sandbox, không lấy từ tài liệu.
-  - Thư mục ghi (effect sheet_*): đội xe, kỹ thuật - bảo dưỡng và báo cáo; không sửa quy định chung.
+  - Thư mục ghi (effect sheets_*): đội xe, kỹ thuật - bảo dưỡng và báo cáo; không sửa quy định chung.

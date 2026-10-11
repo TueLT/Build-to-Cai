@@ -512,7 +512,7 @@ class PlatformServices:
 
         Nguồn `file:` kiểm ở mức hội thoại: file thuộc chính hội thoại của run, chưa bị xóa, requester là chủ hội thoại
         và còn `conversation.read` (có audit). Không đòi file được đưa cho cây run hiện tại (`visible_in_tree`): file đã
-        đính kèm trong hội thoại vẫn đọc được ở các lượt sau. File dùng làm input sống của run (đính kèm, `read_file`,
+        đính kèm trong hội thoại vẫn đọc được ở các lượt sau. File dùng làm input sống của run (đính kèm, `files_read`,
         sandbox, evidence tool) vẫn theo luật cây run qua `authorize`. Nguồn khác: như `authorize`."""
         file_id = parse_file_source_id(source_id)
         if file_id is None:
@@ -796,8 +796,10 @@ class PlatformServices:
             mark_child_sources(conn, context.org_id, rows)
             # Spec 054 §7: chi tiết có cấu trúc của mục "Đã tự duyệt".
             attach_auto_approvals(conn, context.org_id, rows)
-        from task_services.files import FileServices, attachment_views
+        from task_services.files import FileServices, attachment_views, saved_file_cards
         attachment_views(FileServices(self).files, context.org_id, rows)
+        # Spec 063 §3 (C3): file agent lưu trong yêu cầu → thẻ tải xuống dưới câu trả lời cuối.
+        saved_file_cards(self._engine, context.org_id, rows)
         return paginate(
             rows,
             limit=limit,
@@ -899,6 +901,7 @@ class PlatformServices:
                     row["source_refs"] = []
                     row["report"] = None
                     row["sources_withheld"] = True
+                    row["files_withheld"] = True  # Spec 063 §3: không thêm thẻ file agent lưu
                     if "attachment_refs" in row:
                         row["attachment_refs"] = []
                     continue
@@ -907,6 +910,7 @@ class PlatformServices:
                 row["content_ref"] = None
                 row["source_refs"] = []
                 row["report"] = None  # Spec 054 §4: chi tiết của câu trả lời cũng dựa trên nguồn đó
+                row["files_withheld"] = True
                 if "attachment_refs" in row:
                     row["attachment_refs"] = []
 

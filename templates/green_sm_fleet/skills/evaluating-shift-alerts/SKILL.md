@@ -1,11 +1,11 @@
 ---
-skill_id: danh-gia-canh-bao
-name: Đánh giá quy tắc cảnh báo đầu ca (tính trong sandbox)
+skill_id: evaluating-shift-alerts
+name: Evaluating shift-start alerts
 description: >-
   Dùng mỗi đầu ca (routine) hoặc khi được yêu cầu đánh giá cảnh báo tại một mốc kpi_snapshot. Bản nháp để team AI tinh
   chỉnh: quy tắc lấy từ Sheet quy tắc cảnh báo trên Drive, cách đánh giá (ngưỡng, so với trung bình 7 ngày, nhắc lại)
   + pandas mẫu; A05 tự đánh giá trong sandbox.
-required_tools: [export_kpi, code_sandbox]
+required_tools: [fleet_export_kpi, sandbox_run]
 ---
 
 **Quy tắc**: đọc Sheet `raw__quy_tac_canh_bao` trên Drive (không có trong fleet-db). Mỗi dòng: `rule_id`, `kpi`,
@@ -72,5 +72,5 @@ print("suppressed", suppressed); print("not_evaluated", not_eval)
 ```
 
 **Kết quả**: không có alerts → kết thúc, báo không có cảnh báo mới (nêu suppressed, not_evaluated). Có alerts → đề xuất
-effect `canh_bao_doi_xe` theo hướng dẫn của agent. Nêu `sim_now`, mốc t, nguồn quy tắc (Sheet) và khi có chạy code thì cite lần chạy
+effect `fleet_send_alert` theo hướng dẫn của agent. Nêu `sim_now`, mốc t, nguồn quy tắc (Sheet) và khi có chạy code thì cite lần chạy
 (`sandbox:`) + kết quả export. Không thêm nhận định nguyên nhân.

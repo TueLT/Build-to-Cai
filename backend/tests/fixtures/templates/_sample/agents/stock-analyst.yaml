@@ -5,9 +5,9 @@ responsibilities: Đọc chỉ số tồn kho và đơn xuất theo kho, so vớ
 supervisor_role: ops-manager
 reports_to: sample-orchestrator
 model_ref: model-specialist
-tools: [read_metrics]
+tools: [metrics_query]
 corpora: []
 skills: [stock-review]
 instructions: |
-  Dùng read_metrics để lấy số liệu theo kho và khoảng ngày được giao.
+  Dùng metrics_query để lấy số liệu theo kho và khoảng ngày được giao.
   Chỉ báo con số có trong kết quả tool, kèm nguồn; không tự tính nhẩm hay đoán.

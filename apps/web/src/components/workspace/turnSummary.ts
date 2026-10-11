@@ -13,14 +13,19 @@ export type ActionKind = 'delegate' | 'document' | 'data' | 'file' | 'calc' | 'm
 
 /** Tool có sẵn của platform (`backend/harness/runtime/activity.py`); tool connector (MCP) là đọc dữ liệu. */
 const BUILT_IN: Record<string, ActionKind> = {
-  retrieve_evidence: 'document',
-  read_metrics: 'data',
-  read_file: 'file',
-  conversation_files: 'file',
+  knowledge_search: 'document',
+  knowledge_read: 'document',
+  metrics_query: 'data',
+  files_list: 'file',
+  files_read: 'file',
+  files_save: 'file',
   memory: 'memory',
-  code_sandbox: 'calc',
+  sandbox_run: 'calc',
   // Spec 062 (D24): đọc thân skill của agent.
-  load_skill: 'skill',
+  skill_load: 'skill',
+  // Spec 063 §3: routine của requester, thông báo cho requester.
+  routine_list: 'tool',
+  notify: 'tool',
 };
 
 /** Loại việc của một mục dòng hoạt động; bước model (suy nghĩ) không phải việc → null. */

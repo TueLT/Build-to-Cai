@@ -108,7 +108,7 @@ def test_fallback_note_for_one_delegation_and_tools():
         {"target_agent_id": topo.KB, "objective": "FIXTURE xác minh tiền đề  \n tỷ lệ sẵn sàng 06:00"}]}
     assert fallback_note(one, [], name) == "Đang giao Chuyên viên tài liệu: FIXTURE xác minh tiền đề tỷ lệ sẵn sàng 06:00"
     batch = {"outcome_kind": "tool_batch", "calls": [
-        {"outcome_kind": "tool_request", "tool": "read_metrics", "metric_query": {"metric_id": "FIXTURE_metric_a"}},
+        {"outcome_kind": "tool_request", "tool": "metrics_query", "metric_query": {"metric_id": "FIXTURE_metric_a"}},
         {"outcome_kind": "tool_call", "tool_id": "fixture-db.export_rows", "args": {"window": "04-06", "area": "A"}}]}
     assert fallback_note(batch, [], name) == "Đang đọc số liệu FIXTURE_metric_a; gọi export_rows 04-06 · A."
     failed = [{"agent_id": topo.KB, "status": "failed"}]
@@ -118,7 +118,7 @@ def test_fallback_note_for_one_delegation_and_tools():
 
 def test_tool_activity_label_is_short_and_has_no_result():
     long_args = {"query": "FIXTURE " * 40}
-    label = tool_activity_label({"outcome_kind": "tool_request", "tool": "retrieve_evidence",
+    label = tool_activity_label({"outcome_kind": "tool_request", "tool": "knowledge_search",
                                  "knowledge_query": long_args})
     assert label.startswith("tra cứu tài liệu FIXTURE") and len(label) <= ACTIVITY_LABEL_CHARS
     assert tool_activity_label({"outcome_kind": "tool_call", "tool_id": "fixture.list", "args": {}}) == "gọi list"
@@ -225,9 +225,9 @@ def test_tool_activity_label_hides_opaque_ids():
     """Retest 04/10: ID máy (vd ID file Drive) không hiện trong dòng trạng thái; đối số đọc được vẫn hiện."""
     from harness.runtime.progress import tool_activity_label
 
-    drive = tool_activity_label({"outcome_kind": "tool_call", "tool_id": "google.sheets_outline",
+    drive = tool_activity_label({"outcome_kind": "tool_call", "tool_id": "google.sheets_describe",
                                  "args": {"file_id": "1mvag9iJSDa1rbKVoojC_z2VT5r24vSu4H_v-DV1g?sk"}})
-    assert "1mvag9" not in drive and "sheets_outline" in drive
+    assert "1mvag9" not in drive and "sheets_describe" in drive
     search = tool_activity_label({"outcome_kind": "tool_call", "tool_id": "google.drive_search",
                                   "args": {"query": "FIXTURE danh mục điểm"}})
     assert "FIXTURE danh mục điểm" in search

@@ -71,7 +71,7 @@ def full_context(phase="act", **changes) -> ModelContext:
     return ModelContext(**{**base, **changes})
 
 
-BOUND = {"read_metrics", "retrieve_evidence", "read_file"}
+BOUND = {"metrics_query", "knowledge_search", "knowledge_read", "files_read"}
 
 
 def catalog(context=None, bound=BOUND, models=None):
@@ -87,12 +87,12 @@ def call(name, args, call_id="call_1"):
 
 def test_catalog_has_only_bound_builtins_connector_tools_and_available_controls():
     bare = ModelContext(run_id="r", agent_id="a", phase="act", objective="o", scope_ref="s")
-    names = [item.name for item in native.build_catalog(bare, {"read_metrics"}).functions]
-    assert names == ["read_metrics", "ask_requester", "request_access", "request_step_approval", "final_answer",
+    names = [item.name for item in native.build_catalog(bare, {"metrics_query"}).functions]
+    assert names == ["metrics_query", "ask_requester", "request_access", "request_step_approval", "final_answer",
                      "report_failure"]  # không delegate/effect/tranh luận khi context không có
     full = [item.name for item in catalog().functions]
-    assert full[:4] == ["read_metrics", "retrieve_evidence", "read_file", TOOL]
-    assert {"delegate", "propose_effect", "open_debate", "assess_debate", "summarize_debate", "propose_plan"} <= set(full)
+    assert full[:5] == ["metrics_query", "knowledge_search", "knowledge_read", "files_read", TOOL]
+    assert {"delegate", "propose_effect", "open_debate", "assess_debate", "summarize_debate", "plan_update"} <= set(full)
     assert len(full) < 20  # hướng dẫn OpenAI: < 20 function mỗi lượt
 
 
@@ -180,18 +180,19 @@ ASSIGNMENT = {"delegation_key": "k1", "target_agent_id": "child-agent", "objecti
 PLAN_STEPS = [{"step_id": "s1", "title": "FIXTURE đọc", "agent_ref": None, "expected_output": "số liệu"},
               {"step_id": "s2", "title": "FIXTURE giao", "agent_ref": "child-agent", "expected_output": "báo cáo"}]
 TABLE = [
-    ("act", dict(outcome_kind="tool_request", tool="read_metrics", metric_query=METRIC_ARGS),
-     "read_metrics", METRIC_ARGS),
-    ("act", dict(outcome_kind="tool_request", tool="retrieve_evidence",
+    ("act", dict(outcome_kind="tool_request", tool="metrics_query", metric_query=METRIC_ARGS),
+     "metrics_query", METRIC_ARGS),
+    ("act", dict(outcome_kind="tool_request", tool="knowledge_search",
                  knowledge_query={"query": "FIXTURE", "corpus_refs": ["c1"], "filter_refs": []}),
-     "retrieve_evidence", {"query": "FIXTURE", "corpus_refs": ["c1"], "filter_refs": [], "section_refs": []}),
-    # Spec 053: đọc section corpus outline — query rỗng, section_refs từ mục lục.
-    ("act", dict(outcome_kind="tool_request", tool="retrieve_evidence",
+     "knowledge_search", {"query": "FIXTURE", "corpus_refs": ["c1"], "filter_refs": []}),
+    # Spec 053 / Spec 063 §2: đọc section corpus outline — section_refs từ mục lục.
+    ("act", dict(outcome_kind="tool_request", tool="knowledge_read",
                  knowledge_query={"query": "", "corpus_refs": [], "filter_refs": [], "section_refs": ["c1#2"]}),
-     "retrieve_evidence", {"query": "", "corpus_refs": [], "filter_refs": [], "section_refs": ["c1#2"]}),
-    ("act", dict(outcome_kind="tool_request", tool="read_file",
-                 file_query={"file_id": "f1", "offset": None, "limit": 200}),
-     "read_file", {"file_id": "f1", "offset": None, "limit": 200}),
+     "knowledge_read", {"section_refs": ["c1#2"]}),
+    # Spec 063 §2: `files_read` thay `read_file` (file đính kèm) và op read của `conversation_files`.
+    ("act", dict(outcome_kind="tool_request", tool="files_read",
+                 conversation_files_query={"op": "read", "file_id": "f1", "limit": 200}),
+     "files_read", {"file_id": "f1", "name": None, "offset": None, "limit": 200}),
     ("act", dict(outcome_kind="tool_call", tool_id=TOOL, tool_args_json=json.dumps({"view": "b", "limit": 5})),
      TOOL, {"view": "b", "limit": 5, "filters": None}),
     ("act", dict(outcome_kind="delegate", delegations=[{**ASSIGNMENT, "allowed_scope_ref": "x"}]),
@@ -209,7 +210,7 @@ TABLE = [
      "request_step_approval", {"description": "FIXTURE", "reason": "FIXTURE", "delegate": None}),
     ("act", dict(outcome_kind="plan_proposal", plan_title="FIXTURE kế hoạch", plan_scope="FIXTURE phạm vi",
                  plan_steps=PLAN_STEPS, plan_assumptions=["a"], plan_open_questions=[]),
-     "propose_plan", {"title": "FIXTURE kế hoạch", "scope": "FIXTURE phạm vi", "steps": PLAN_STEPS,
+     "plan_update", {"title": "FIXTURE kế hoạch", "scope": "FIXTURE phạm vi", "steps": PLAN_STEPS,
                       "assumptions": ["a"], "open_questions": []}),
     ("act", dict(outcome_kind="final", summary="FIXTURE xong", report=REPORT),
      "final_answer", {"summary": "FIXTURE xong", "report": REPORT}),
@@ -252,7 +253,7 @@ def test_native_call_maps_to_the_same_outcome_as_decision(phase, decided, name, 
 
 
 # Spec 055 §5: trao đổi con ↔ cha chỉ có ở protocol native (envelope `_Decision` không đổi).
-NATIVE_ONLY_KINDS = {"ask_parent", "answer_child", "join_task"}  # Spec 062 §5: join_task chỉ có ở protocol native
+NATIVE_ONLY_KINDS = {"ask_parent", "answer_child", "task_join"}  # Spec 062 §5: task_join chỉ có ở protocol native
 
 
 def test_every_outcome_kind_has_a_function():
@@ -266,16 +267,16 @@ def test_every_outcome_kind_has_a_function():
 
 
 def test_join_task_function_only_in_root_runs_and_only_called_with_running_tasks():
-    """Spec 062 §5: `join_task` có trong danh mục của run gốc hội thoại (ổn định cả run — prompt cache), chỉ gọi được ở
-    lượt có `running_tasks`; chỉ dẫn nhắc running_tasks chỉ khi agent dùng được join_task."""
-    assert "join_task" not in [item.name for item in catalog().functions]
+    """Spec 062 §5: `task_join` có trong danh mục của run gốc hội thoại (ổn định cả run — prompt cache), chỉ gọi được ở
+    lượt có `running_tasks`; chỉ dẫn nhắc running_tasks chỉ khi agent dùng được task_join."""
+    assert "task_join" not in [item.name for item in catalog().functions]
     first = full_context(can_join_task=True, running_tasks=["#2 · Lập lịch ca sáng · đang làm"])
     later = full_context(can_join_task=True)
     cat = catalog(first)
-    assert "join_task" in [item.name for item in cat.functions]
-    assert "join_task" in cat.allowed(first) and "join_task" not in cat.allowed(later)
+    assert "task_join" in [item.name for item in cat.functions]
+    assert "task_join" in cat.allowed(first) and "task_join" not in cat.allowed(later)
     assert cat.tool_choice(first, [])["tools"] == catalog(later).tool_choice(later, [])["tools"]
-    assert cat.parse([call("join_task", {"task_number": 2})], first) == {"outcome_kind": "join_task", "task_number": 2}
+    assert cat.parse([call("task_join", {"task_number": 2})], first) == {"outcome_kind": "task_join", "task_number": 2}
     assert "running_tasks" in native.native_rules(first) and "running_tasks" not in native.native_rules(full_context())
 
 
@@ -329,10 +330,10 @@ def test_new_outcome_kind_appears_as_function_automatically():
     assert outcome == {**args, "outcome_kind": "fixture_review"}
     assert cat.calls_for(outcome) == [("fixture_review", args)]
     with pytest.raises(native.NativeOutputError):  # điều khiển: phải đứng một mình
-        cat.parse([call("fixture_review", args), call("read_metrics", METRIC_ARGS, "c2")], full_context())
-    # Spec 042: `plan_proposal` có function đăng ký riêng (`propose_plan`), chỉ khi agent bind tool `plan` (Spec 062).
-    assert "propose_plan" in catalog().by_name
-    assert "propose_plan" not in catalog(full_context(planning=None)).by_name
+        cat.parse([call("fixture_review", args), call("metrics_query", METRIC_ARGS, "c2")], full_context())
+    # Spec 042: `plan_proposal` có function đăng ký riêng (`plan_update`), chỉ khi agent bind tool `plan_update` (Spec 062).
+    assert "plan_update" in catalog().by_name
+    assert "plan_update" not in catalog(full_context(planning=None)).by_name
 
 
 # --- Luật một response ---
@@ -340,7 +341,7 @@ def test_new_outcome_kind_appears_as_function_automatically():
 
 def test_parallel_tool_calls_become_one_batch_with_call_refs():
     context = full_context()
-    batch = catalog(context).parse([call("read_metrics", METRIC_ARGS, "c1"),
+    batch = catalog(context).parse([call("metrics_query", METRIC_ARGS, "c1"),
                                     call(TOOL, {"view": "a", "limit": None, "filters": None}, "c2")], context)
     parsed = OUTCOME_ADAPTER.validate_python(batch)
     assert isinstance(parsed, ToolBatchOutcome) and parsed.call_refs == ["c1", "c2"]
@@ -349,13 +350,13 @@ def test_parallel_tool_calls_become_one_batch_with_call_refs():
 
 @pytest.mark.parametrize("calls,message", [
     ([], "không có lời gọi function"),
-    ([("final_answer", {"summary": "x", "report": None}), ("read_metrics", METRIC_ARGS)], "DUY NHẤT"),
+    ([("final_answer", {"summary": "x", "report": None}), ("metrics_query", METRIC_ARGS)], "DUY NHẤT"),
     ([("ask_requester", {"question": "?"}), ("final_answer", {"summary": "x", "report": None})], "DUY NHẤT"),
     ([("khong_co", {})], "không có hoặc không được gọi"),
     ([("assess_debate", {"consensus": True, "agreed_points": [], "open_points": []})], "không được gọi ở bước act"),
-    ([("read_metrics", METRIC_ARGS)] * (MAX_PARALLEL_TOOL_CALLS + 1), f"Tối đa {MAX_PARALLEL_TOOL_CALLS}"),
+    ([("metrics_query", METRIC_ARGS)] * (MAX_PARALLEL_TOOL_CALLS + 1), f"Tối đa {MAX_PARALLEL_TOOL_CALLS}"),
     ([("report_failure", {"category": "capability_missing", "blocker": "  "})], "trở ngại cụ thể"),
-    ([("read_metrics", {"metric_id": "x"})], "read_metrics:"),
+    ([("metrics_query", {"metric_id": "x"})], "metrics_query:"),
 ])
 def test_invalid_responses_are_rejected_with_a_repair_message(calls, message):
     context = full_context()
@@ -406,8 +407,8 @@ def test_request_has_functions_not_the_decision_schema(registry):
     (request,) = client.responses.calls
     assert "text_format" not in request and request["tool_choice"] == "required"
     assert request["parallel_tool_calls"] is True
-    assert [tool["name"] for tool in request["tools"]][:1] == ["read_metrics"]  # chỉ built-in được bind
-    assert "retrieve_evidence" not in [tool["name"] for tool in request["tools"]]
+    assert [tool["name"] for tool in request["tools"]][:1] == ["metrics_query"]  # chỉ built-in được bind
+    assert "knowledge_search" not in [tool["name"] for tool in request["tools"]]
     assert "outcome_kind" not in request["instructions"] and "final_answer" in request["instructions"]
     assert request["input"][-1]["role"] == "developer"
 
@@ -416,7 +417,7 @@ def test_function_call_outputs_pair_with_call_ids_in_the_appended_input(registry
     """Spec 046: lượt sau nối `function_call_output` đúng `call_id` ngay sau lời gọi của lượt trước; kết quả đã ghép
     không lặp ở message khác; kết quả không đến từ lời gọi (file đính kèm) là message riêng."""
     client = FakeOpenAI()
-    responses = iter([native_response(function_call("read_metrics", METRIC_ARGS, "call_metric")),
+    responses = iter([native_response(function_call("metrics_query", METRIC_ARGS, "call_metric")),
                       native_response(function_call("final_answer", {"summary": "FIXTURE", "report": None}, "c9"))])
     client.responses.handler = lambda request: next(responses)
     context = ModelContext(run_id="run-1", agent_id=ANALYST, phase="act", objective="FIXTURE", scope_ref="s")
@@ -438,7 +439,7 @@ def test_function_call_outputs_pair_with_call_ids_in_the_appended_input(registry
     kinds = [item.get("type") or item["role"] for item in added]
     assert kinds == ["function_call", "function_call_output", "user", "user", "developer"]
     call_item, output_item = added[0], added[1]
-    assert call_item["call_id"] == output_item["call_id"] == "call_metric" and call_item["name"] == "read_metrics"
+    assert call_item["call_id"] == output_item["call_id"] == "call_metric" and call_item["name"] == "metrics_query"
     # Spec 050: nguồn là handle; dòng chú giải đi cùng kết quả đầu tiên chứa nguồn đó.
     output = json.loads(output_item["output"])
     (handle,) = output["source_refs"]
@@ -454,7 +455,7 @@ def test_function_call_outputs_pair_with_call_ids_in_the_appended_input(registry
 def test_mixed_control_and_tool_calls_is_invalid_output(registry):
     client = FakeOpenAI()
     client.responses.handler = lambda request: native_response(
-        function_call("read_metrics", METRIC_ARGS, "c1"),
+        function_call("metrics_query", METRIC_ARGS, "c1"),
         function_call("final_answer", {"summary": "x", "report": None}, "c2"))
     context = ModelContext(run_id="run-1", agent_id=ANALYST, phase="act", objective="FIXTURE", scope_ref="s")
     outcome = port(registry, client).decide(context)
@@ -466,7 +467,7 @@ def test_parallel_calls_from_the_provider_become_a_batch(registry):
     client = FakeOpenAI()
     second = {**METRIC_ARGS, "dimensions": [{"name": "kho", "values": ["kho-b"]}]}
     client.responses.handler = lambda request: native_response(
-        function_call("read_metrics", METRIC_ARGS, "c1"), function_call("read_metrics", second, "c2"))
+        function_call("metrics_query", METRIC_ARGS, "c1"), function_call("metrics_query", second, "c2"))
     context = ModelContext(run_id="run-1", agent_id=ANALYST, phase="act", objective="FIXTURE", scope_ref="s")
     outcome = port(registry, client).decide(context)
     assert isinstance(outcome, ToolBatchOutcome) and outcome.call_refs == ["c1", "c2"]
@@ -516,14 +517,14 @@ def test_final_answer_summary_streams_from_function_arguments(registry):
 
 
 def test_propose_plan_streams_plan_drafting_with_step_titles(registry):
-    """Spec 062 §3: lời gọi propose_plan bắt đầu → plan.drafting rỗng; mỗi tên bước sinh xong → danh sách bước mới."""
+    """Spec 062 §3: lời gọi plan_update bắt đầu → plan.drafting rỗng; mỗi tên bước sinh xong → danh sách bước mới."""
     arguments = json.dumps({"title": "KH mẫu", "scope": "FIXTURE", "steps": [
         {"step_id": "a", "title": "Kiểm tra xe", "agent_ref": None, "expected_output": "x"},
         {"step_id": "b", "title": "Lập lịch", "agent_ref": None, "expected_output": "y"}],
         "assumptions": [], "open_questions": []}, ensure_ascii=False)
     final = native_response(function_call("final_answer", {"summary": "x", "report": None}, "c1"))
     events = [SimpleNamespace(type="response.output_item.added", output_index=0,
-                              item=SimpleNamespace(type="function_call", name="propose_plan")),
+                              item=SimpleNamespace(type="function_call", name="plan_update")),
               *(SimpleNamespace(type="response.function_call_arguments.delta", output_index=0, delta=arguments[i:i + 5])
                 for i in range(0, len(arguments), 5))]
 
@@ -559,7 +560,7 @@ def test_propose_plan_streams_plan_drafting_with_step_titles(registry):
 
 
 def test_plan_tool_rules_are_neutral_usage_policy_lives_in_the_skill():
-    """Spec 062 (sửa đổi 10/10/2026): core chỉ mô tả cơ chế của tool `plan` (lời gọi tạo thẻ bước, cách áp dụng theo
+    """Spec 062 (sửa đổi 10/10/2026): core chỉ mô tả cơ chế của tool `plan_update` (lời gọi tạo thẻ bước, cách áp dụng theo
     chế độ duyệt, plan_step_id); khi nào lập kế hoạch và cách đặt tên bước nằm trong skill của Template."""
     from harness.runtime.native_protocol import _PlanArgs, _planning_rules
     from harness.runtime.openai_model import _PlanStepDecision, _planning_block
@@ -572,7 +573,7 @@ def test_plan_tool_rules_are_neutral_usage_policy_lives_in_the_skill():
     assert "áp dụng ngay" in _planning_rules(auto) and "áp dụng ngay" in _planning_block(auto)
     assert _planning_rules(full_context(planning=None)) == "" and _planning_block(full_context(planning=None)) == ""
     descriptions = [_PlanArgs.model_fields["steps"].description, _PlanStepDecision.model_fields["title"].description,
-                    catalog().by_name["propose_plan"].description]
+                    catalog().by_name["plan_update"].description]
     assert all("~50" not in item and "động từ" not in item for item in descriptions)
 
 
@@ -644,7 +645,7 @@ class BatchModel:
         if not context.native_calls:
             return ToolBatchOutcome(calls=[
                 ToolCallOutcome(tool_id=TOOL, args={"view": "a"}), ToolCallOutcome(tool_id=TOOL, args={"view": "b"}),
-                ToolRequestOutcome(tool="read_metrics", metric_query={
+                ToolRequestOutcome(tool="metrics_query", metric_query={
                     "metric_id": "don-xuat-tre", "window_start": "2026-09-08", "window_end": "2026-09-10"})],
                 call_refs=["c1", "c2", "c3"])
         return FinalOutcome(summary="FIXTURE xong")
@@ -689,7 +690,7 @@ def test_access_wait_mid_batch_retries_that_call_then_continues():
 def test_mixed_response_is_repaired_once_through_the_graph(registry):
     client = FakeOpenAI()
     responses = iter([
-        native_response(function_call("read_metrics", METRIC_ARGS, "c1"),
+        native_response(function_call("metrics_query", METRIC_ARGS, "c1"),
                         function_call("final_answer", {"summary": "x", "report": None}, "c2")),
         native_response(function_call("final_answer", {"summary": "FIXTURE xong", "report": None}, "c3")),
     ])
@@ -739,19 +740,19 @@ def scripted(rules, protocol="native"):
 
 def test_scripted_native_supports_calls_and_translates_outcome_rules():
     context = ModelContext(run_id="r", agent_id="a", phase="act", objective="o", scope_ref="s")
-    two = scripted([{"agent": "a", "calls": [{"name": "read_metrics", "arguments": METRIC_ARGS},
-                                             {"name": "read_file", "arguments": {"file_id": "f", "offset": None,
-                                                                                 "limit": None}}]}])
+    two = scripted([{"agent": "a", "calls": [{"name": "metrics_query", "arguments": METRIC_ARGS},
+                                             {"name": "files_read", "arguments": {"file_id": "f", "name": None,
+                                                                                  "offset": None, "limit": None}}]}])
     batch = two.decide(context)
     assert isinstance(batch, ToolBatchOutcome) and len(set(batch.call_refs)) == 2
-    assert batch.calls[1].file_query.file_id == "f"
+    assert batch.calls[1].conversation_files_query.file_id == "f"
     final = scripted([{"agent": "a", "outcome": {"outcome_kind": "final", "summary": "FIXTURE"}}]).decide(context)
     assert final == FinalOutcome(summary="FIXTURE")
-    mixed = scripted([{"agent": "a", "calls": [{"name": "read_metrics", "arguments": METRIC_ARGS},
+    mixed = scripted([{"agent": "a", "calls": [{"name": "metrics_query", "arguments": METRIC_ARGS},
                                                {"name": "final_answer", "arguments": {"summary": "x",
                                                                                       "report": None}}]}])
     assert mixed.decide(context).code == MODEL_OUTPUT_INVALID
-    one = scripted([{"agent": "a", "calls": [{"name": "read_metrics", "arguments": METRIC_ARGS}]}], "decision")
+    one = scripted([{"agent": "a", "calls": [{"name": "metrics_query", "arguments": METRIC_ARGS}]}], "decision")
     assert isinstance(one.decide(context), ToolRequestOutcome)  # protocol decision nhận rule `calls` một lời gọi
     with pytest.raises(ValueError):
         ModelScript.model_validate({"rules": [{"agent": "a"}]})
@@ -761,15 +762,15 @@ def test_scripted_native_supports_calls_and_translates_outcome_rules():
 
 
 def test_trace_shows_function_calls_and_outputs():
-    request = {"model": "m", "instructions": "i", "tools": [{"type": "function", "name": "read_metrics"},
+    request = {"model": "m", "instructions": "i", "tools": [{"type": "function", "name": "metrics_query"},
                                                             {"type": "code_interpreter"}],
                "input": [{"role": "user", "content": [{"type": "input_text", "text": "{\"a\": 1}"}]},
-                         {"type": "function_call", "call_id": "c1", "name": "read_metrics", "arguments": "{}"},
+                         {"type": "function_call", "call_id": "c1", "name": "metrics_query", "arguments": "{}"},
                          {"type": "function_call_output", "call_id": "c1", "output": "{\"status\": \"ok\"}"}]}
     inputs = _model_inputs(request)
-    assert inputs["tools"] == ["function:read_metrics", "code_interpreter"]
+    assert inputs["tools"] == ["function:metrics_query", "code_interpreter"]
     assert inputs["messages"][1]["content"][1:] == [
-        {"function_call": "read_metrics", "call_id": "c1", "arguments": {}},
+        {"function_call": "metrics_query", "call_id": "c1", "arguments": {}},
         {"function_call_output": "c1", "output": {"status": "ok"}}]
     response = native_response(function_call("final_answer", {"summary": "x", "report": None}, "c2"))
     response.status = "completed"

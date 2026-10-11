@@ -20,7 +20,7 @@ server = load_google_server()
 backend_module = server.sys.modules["google_backend"]
 oauth_module = server.sys.modules["oauth"]
 SETTINGS = McpSettings(timeout_seconds=10, max_response_bytes=1_000_000, max_output_chars=8000)
-PARAMS = McpParams(server_ref="directory:google-workspace", remote_tool="sheets_append_values", risk_tier="W",
+PARAMS = McpParams(server_ref="directory:google-workspace", remote_tool="sheets_append_rows", risk_tier="W",
                    auth_ref=f"env:{GOOGLE_TOKEN_ENV}")
 ORG = "org-google-write"
 SHEET = "fake-sheet-nhat-ky-xu-ly"
@@ -45,7 +45,7 @@ def call(tool, args, *, key=None, org=ORG):
 
 
 def append(values=ROW, *, key=None, sheet=SHEET, org=ORG):
-    return call("sheets_append_values", {"spreadsheet_id": sheet, "range": "Nhật ký!A:C",
+    return call("sheets_append_rows", {"spreadsheet_id": sheet, "range": "Nhật ký!A:C",
                                          "values": json.dumps(values, ensure_ascii=False)}, key=key, org=org)
 
 
@@ -86,17 +86,17 @@ def test_formula_like_value_is_written_as_text(fresh):
 
 def test_update_overwrites_bounded_range_and_returns_previous_values_to_restore(fresh):
     before = rows()
-    error, body = call("sheets_update_values", {"spreadsheet_id": SHEET, "range": "Nhật ký!B2",
+    error, body = call("sheets_update_cells", {"spreadsheet_id": SHEET, "range": "Nhật ký!B2",
                                                 "values": json.dumps([["dong_ticket", "Ghi chú mới"]])}, key="k-up")
     assert not error, body
     assert body["range"] == "Nhật ký!B2:C2" and body["previous_values"] == [["kiem_tra", "Đã kiểm tra IP tĩnh (tổng hợp)"]]
     assert rows()[1] == ["TCK-1001", "dong_ticket", "Ghi chú mới"] and "restore_hint" in body
     # Khôi phục bằng previous_values (con người, qua một effect khác).
-    error, _ = call("sheets_update_values", {"spreadsheet_id": SHEET, "range": body["range"],
+    error, _ = call("sheets_update_cells", {"spreadsheet_id": SHEET, "range": body["range"],
                                              "values": json.dumps(body["previous_values"], ensure_ascii=False)})
     assert not error and rows() == before
     # Ô trống trong range cũ được trả về rỗng (khôi phục ghi cả ô trống).
-    error, empty = call("sheets_update_values", {"spreadsheet_id": SHEET, "range": "Nhật ký!D1:E2",
+    error, empty = call("sheets_update_cells", {"spreadsheet_id": SHEET, "range": "Nhật ký!D1:E2",
                                                  "values": json.dumps([["a"]])})
     assert not error and empty["previous_values"] == [["", ""], ["", ""]]
 
@@ -109,7 +109,7 @@ def test_update_overwrites_bounded_range_and_returns_previous_values_to_restore(
     ("Nhật ký!C3:A1", [["x"]], "ô cuối"),
 ])
 def test_update_rejects_unbounded_or_oversized_ranges_without_writing(fresh, a1, values, message):
-    error, body = call("sheets_update_values", {"spreadsheet_id": SHEET, "range": a1, "values": json.dumps(values)})
+    error, body = call("sheets_update_cells", {"spreadsheet_id": SHEET, "range": a1, "values": json.dumps(values)})
     assert error and body["error"]["code"] == "invalid_argument" and message in body["error"]["message"]
     assert fresh.write_count() == 0
 
@@ -123,7 +123,7 @@ def test_update_rejects_unbounded_or_oversized_ranges_without_writing(fresh, a1,
     (json.dumps([["x" * 1001]]), "dài hơn 1000"),
 ])
 def test_append_rejects_invalid_values_without_writing(fresh, values, message):
-    error, body = call("sheets_append_values", {"spreadsheet_id": SHEET, "range": "Nhật ký", "values": values})
+    error, body = call("sheets_append_rows", {"spreadsheet_id": SHEET, "range": "Nhật ký", "values": values})
     assert error and body["error"]["code"] == "invalid_argument" and message in body["error"]["message"]
     assert fresh.write_count() == 0
 

@@ -14,7 +14,7 @@ backend; không gọi Google/OpenAI.
    phạm vi đọc/ghi của agent; agent không có phạm vi ghi → bị từ chối trước khi gọi (`scope_denied`), có audit.
 5. Corpus Drive `indexed` (RAG cơ bản, tài liệu tĩnh): làm mới nạp snapshot rồi ingest vào pgvector (embedder giả);
    lệnh ingest một lần (`npm run google:ingest`) đọc snapshot đã nạp, không gọi lại Drive; corpus không nạp đầu run mà
-   chỉ nằm trong danh sách corpus của retrieve_evidence.
+   chỉ nằm trong danh sách corpus của knowledge_search.
 """
 
 import json
@@ -74,7 +74,7 @@ TOOLS_YAML = f"""
   - tool_id: {WRITE_TOOL}
     description: Ghi đè ô Sheet kế hoạch (tool ghi; chỉ qua effect đã duyệt)
     connector: mcp
-    params: {{server_ref: "directory:google-workspace", remote_tool: sheets_update_values,
+    params: {{server_ref: "directory:google-workspace", remote_tool: sheets_update_cells,
              auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X, allowed_folders: ["env:{FOLDER_ENV}"]}}
 """
 EFFECT_YAML = f"""
@@ -106,7 +106,7 @@ def drive_template(tmp_path, *, agent_scopes: bool = False, write_scope: bool = 
             handle.write(extra)
     agent = directory / "agents" / "kb-researcher.yaml"
     text = agent.read_text(encoding="utf-8")
-    for old, new in (("tools: [retrieve_evidence, ticket_lookup]", f"tools: [retrieve_evidence, ticket_lookup, {READ_TOOL}]"),
+    for old, new in (("tools: [knowledge_search, ticket_lookup]", f"tools: [knowledge_search, ticket_lookup, {READ_TOOL}]"),
                      ("corpora: [service-handbook, service-glossary]", f"corpora: [service-handbook, service-glossary, {CORPUS}]"),
                      ("effects: [update_ticket_status]", f"effects: [update_ticket_status, {EFFECT}]")):
         assert old in text
@@ -282,7 +282,7 @@ def test_indexed_drive_corpus_ingests_once_and_is_retrieved_not_preloaded(flow, 
     assert found.evidence[0].source_ref.source_id == CORPUS and "60%" in found.evidence[0].excerpt
     assert found.evidence[0].passage_locator == "Quy định khai thác xe (tổng hợp) > Mức pin khi vào ca"
 
-    # Run: corpus indexed không nạp đầu run; model thấy nó trong danh sách corpus của retrieve_evidence.
+    # Run: corpus indexed không nạp đầu run; model thấy nó trong danh sách corpus của knowledge_search.
     _, context = chat(client, headers, worker)
     assert all(result.corpus_refs != [CORPUS] for result in context.knowledge_results)
     assert CORPUS in {option.corpus_id for option in context.corpora}

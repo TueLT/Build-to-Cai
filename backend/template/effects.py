@@ -19,6 +19,8 @@ from collections.abc import Callable
 from sqlalchemy import Connection, Engine, select
 
 from harness.runtime.effects import Candidate, EffectCatalogView, EffectSpec
+from harness.runtime.routine_effects import routine_effect_spec
+from harness.runtime.types import ROUTINE_WRITE_TOOL_IDS
 from harness.runtime.evidence_rules import EvidenceRuleSpec, Requirement
 from persistence.google_identities import invitees as org_invitees
 from persistence.run_configs import MissingRunConfiguration, load_snapshot
@@ -97,13 +99,23 @@ def tool_of(template: Template, effect: Effect):
     return (params, manifest) if params.writes else None
 
 
+def builtin_effect(template: Template, effect_type: str) -> Effect | None:
+    """Spec 063 §3 (C4): effect của platform cho built-in `routine_create`/`routine_update`/`routine_delete` khi Template
+    bind tool đó (không khai trong `effects.yaml`): `kind: tool`, cần duyệt (người hoặc bộ duyệt tự động theo chế độ)."""
+    if effect_type not in ROUTINE_WRITE_TOOL_IDS or not any(tool.tool_id == effect_type for tool in template.tools):
+        return None
+    return Effect(effect_type=effect_type, kind="tool", tool=effect_type, requires_approval=True,
+                  description=routine_effect_spec(effect_type).description)
+
+
 def pinned_effect(conn: Connection, run_id: str, effect_type: str) -> tuple[Template, Effect] | None:
     """(Template đã pin, định nghĩa effect) của run; None khi run không pin Template hoặc effect không có."""
     try:
         template = pinned_template(conn, run_id)
     except MissingRunConfiguration:
         return None
-    effect = next((item for item in template.effects if item.effect_type == effect_type), None)
+    effect = (next((item for item in template.effects if item.effect_type == effect_type), None)
+              or builtin_effect(template, effect_type))
     return (template, effect) if effect is not None else None
 
 
@@ -122,17 +134,21 @@ def catalog_view(conn: Connection, run_id: str, agent_id: str,
     bound = set(agent.effects) if agent is not None else set()
     effects = {effect.effect_type: spec for effect in template.effects
                if effect.effect_type in bound and (spec := effect_spec(effect, template)) is not None}
+    # Spec 063 §3 (C4): routine do agent đề xuất — có khi agent bind built-in; quyền kiểm lúc thực thi (service routine).
+    routine_tools = sorted(ROUTINE_WRITE_TOOL_IDS.intersection(agent.tools)) if agent is not None else []
+    effects |= {tool_id: routine_effect_spec(tool_id) for tool_id in routine_tools}
     # Effect tool: quyền dùng tool hiện hành của run (requester ∩ agent ∩ scope); không có port → fail closed.
     denied = frozenset(
         effect_type for effect_type, spec in effects.items()
-        if spec.kind == "tool" and not (tool_permits is not None and tool_permits(run_id, spec.tool_id or ""))
+        if spec.kind == "tool" and effect_type not in ROUTINE_WRITE_TOOL_IDS
+        and not (tool_permits is not None and tool_permits(run_id, spec.tool_id or ""))
     )
     # Spec 057 §5: email Google của người trong org (mời được), chỉ đọc khi agent có effect mời người.
     invitees = (frozenset(org_invitees(conn, template.org_id))
                 if any(spec.attendee_field for spec in effects.values()) else None)
     return EffectCatalogView(
         requester_id=requester_id,
-        known_effect_types=frozenset(effect.effect_type for effect in template.effects),
+        known_effect_types=frozenset(effect.effect_type for effect in template.effects) | frozenset(routine_tools),
         effects=effects,
         invitees=invitees,
         candidates={

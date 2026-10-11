@@ -5,7 +5,7 @@ skill lấy từ snapshot đã pin của run (`SnapshotAgentRegistry.skills_for_
 giữa chừng không đổi run đang chạy.
 
 Protocol native (Spec 062 D24, progressive disclosure như Agent Skills): prompt chỉ có **danh sách** skill (id, tên,
-khi nào dùng — `skill_list_block`); agent gọi built-in `load_skill(skill_id)` để đọc thân skill (`SkillLoader`), kết
+khi nào dùng — `skill_list_block`); agent gọi built-in `skill_load(skill_id)` để đọc thân skill (`SkillLoader`), kết
 quả là function output nên danh sách tool/instructions ổn định cho prompt cache (Spec 046). Protocol decision giữ khối
 đầy đủ (`skill_block`) vì không có function.
 
@@ -13,6 +13,10 @@ quả là function output nên danh sách tool/instructions ổn định cho pro
 objective do coordinator giao) đánh dấu skill được yêu cầu cho lượt đó nếu skill được bind cho
 agent: thân skill có sẵn ngay trong prompt (native: sau danh sách) và prompt ghi rõ đây là quy trình được yêu cầu.
 `/<id>` không khớp skill nào của agent là chữ bình thường, không báo lỗi; objective không bị sửa.
+
+Spec 063 §3 (C1): skill dạng thư mục — `skill_load(skill_id)` trả thân SKILL.md **kèm danh sách file kèm** (đường dẫn,
+kích thước); `skill_load(skill_id, path)` trả một file text (`references/…`, hoặc `scripts/…` đọc từ kho blob). File kèm lấy
+từ snapshot đã pin (`PinnedSkillFolder`); byte `scripts/`/`assets/` theo sha256 trong kho blob của org.
 
 Tổng kích thước skill đã được validate khi load/sửa Template; ở đây vẫn áp lại trần hiện hành
 `CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS` (trần có thể bị hạ sau khi seed): skill vượt trần bị bỏ
@@ -22,6 +26,7 @@ nguyên cái, không cắt giữa chừng, và prompt nêu tên skill bị bỏ.
 import re
 import uuid
 from collections.abc import Callable, Sequence
+from typing import Any
 
 from harness.runtime.types import LOAD_SKILL_TOOL_ID, SkillQuery, ToolCallError, ToolCallResult
 from template.validate import estimate_tokens
@@ -74,7 +79,7 @@ def skill_block(skills: Sequence[tuple[str, str]], objective: str | None, max_to
     return "\n".join(lines) + "\n"
 
 
-# --- Spec 062 (D24): danh sách skill + load_skill ---
+# --- Spec 062 (D24): danh sách skill + skill_load ---
 
 
 def skill_parts(text: str) -> tuple[str, str, str]:
@@ -94,7 +99,7 @@ def skill_names(skills: Sequence[tuple[str, str]]) -> dict[str, str]:
 
 def skill_list_block(skills: Sequence[tuple[str, str]], objective: str | None, max_tokens: int) -> str:
     """Khối skill của protocol native: danh sách skill (id, tên, khi nào dùng) — giống nhau ở mọi run của agent nên nằm
-    trong prefix của prompt cache; thân đọc bằng `load_skill`. Skill được yêu cầu bằng `/<skill_id>` có thân ngay sau
+    trong prefix của prompt cache; thân đọc bằng `skill_load`. Skill được yêu cầu bằng `/<skill_id>` có thân ngay sau
     danh sách (vẫn theo trần kích thước). Chuỗi rỗng khi agent không bind skill."""
     if not skills:
         return ""
@@ -118,8 +123,33 @@ def skill_list_block(skills: Sequence[tuple[str, str]], objective: str | None, m
     return "\n".join(lines) + "\n"
 
 
+# Spec 063 §3: trần ký tự một file kèm trả về cho model (phần sau bị cắt, kèm ghi chú).
+SKILL_FILE_READ_MAX_CHARS = 60_000
+SANDBOX_SKILLS_DIR = "/work/skills"
+
+
+def _size_text(size: int) -> str:
+    return f"{size} B" if size < 1024 else f"{size / 1024:.1f} KB"
+
+
+def skill_files_listing(skill_id: str, folder: Any) -> str:
+    """Danh sách file kèm của skill cho kết quả `skill_load` (rỗng khi không có)."""
+    if folder is None:
+        return ""
+    items = sorted([(path, len(text.encode())) for path, text in folder.references.items()]
+                   + [(item.path, item.size) for item in folder.files])
+    if not items:
+        return ""
+    lines = [f"Tệp kèm của skill (đọc khi cần bằng {LOAD_SKILL_TOOL_ID}(skill_id, path)):"]
+    lines += [f"- {path} ({_size_text(size)})" for path, size in items]
+    if folder.files:
+        lines.append(f"Khi chạy sandbox_run, scripts/ và assets/ của skill có sẵn (chỉ đọc) ở "
+                     f"{SANDBOX_SKILLS_DIR}/{skill_id}/ — import từ đó, không chép đè.")
+    return "\n".join(lines)
+
+
 class SkillLoader:
-    """Built-in `load_skill` (Spec 062 D24): thân skill bind cho agent, chỉ từ snapshot đã pin của run.
+    """Built-in `skill_load` (Spec 062 D24): thân skill bind cho agent, chỉ từ snapshot đã pin của run.
 
     Không đọc nguồn nào ngoài cấu hình của chính agent (như văn bản skill trước đây nằm trong prompt), nên không có grant
     riêng: quyền = requester có `agent.execute` trên agent của run (kiểm và audit mỗi lượt dựng context) ∩ skill bind cho
@@ -127,15 +157,19 @@ class SkillLoader:
     evidence (không phải nguồn để cite, không bị lược khỏi context); thân skill nằm ở `limitations`."""
 
     def __init__(self, skills_for_agent: Callable[[str], Sequence[tuple[str, str]]],
-                 max_tokens: Callable[[], int]) -> None:
+                 max_tokens: Callable[[], int], *, folder: Callable[[str], Any] | None = None,
+                 blob: Callable[[str], bytes] | None = None) -> None:
         self._skills_for_agent = skills_for_agent
         self._max_tokens = max_tokens
+        # Spec 063 §3: file kèm đã pin của skill (`PinnedSkillFolder`) và byte blob theo sha256 (kho của org của run).
+        self._folder = folder or (lambda skill_id: None)
+        self._blob = blob
 
     def names(self, agent_id: str) -> dict[str, str]:
         return skill_names(self._skills_for_agent(agent_id))
 
     def run(self, query: SkillQuery, *, agent_id: str, call_id: str | None = None) -> ToolCallResult:
-        """`run` như port built-in một tool khác (span tracing `tool:load_skill`)."""
+        """`run` như port built-in một tool khác (span tracing `tool:skill_load`)."""
         skill_id = query.skill_id
         call_id = call_id or uuid.uuid4().hex
         skills = dict(self._skills_for_agent(agent_id))
@@ -144,10 +178,42 @@ class SkillLoader:
             available = ", ".join(skills) or "không có"
             return ToolCallResult(tool_id=LOAD_SKILL_TOOL_ID, call_id=call_id, status="error", error=ToolCallError(
                 code="not_allowed", message=f"Skill '{skill_id}' không bind cho agent này. Skill có: {available}."))
+        folder = self._folder(skill_id)
+        if query.path:
+            return self._read_file(skill_id, query.path, folder, call_id)
         if estimate_tokens(text) > self._max_tokens():
             return ToolCallResult(tool_id=LOAD_SKILL_TOOL_ID, call_id=call_id, status="error", error=ToolCallError(
                 code="response_too_large", message=f"Skill '{skill_id}' vượt giới hạn kích thước skill hiện hành."))
         name, _, body = skill_parts(text)
         label = f"{skill_id} — {name}" if name else skill_id
+        listing = skill_files_listing(skill_id, folder)
         return ToolCallResult(tool_id=LOAD_SKILL_TOOL_ID, call_id=call_id, status="ok",
-                              limitations=[f"<<<skill {label}>>>\n{body}\n<<<hết skill {skill_id}>>>"])
+                              limitations=[f"<<<skill {label}>>>\n{body}\n<<<hết skill {skill_id}>>>"
+                                           + (f"\n{listing}" if listing else "")])
+
+    def _read_file(self, skill_id: str, path: str, folder: Any, call_id: str) -> ToolCallResult:
+        """Một file kèm của skill: text đã pin (`references/…`) hoặc byte `scripts/`/`assets/` từ kho blob."""
+        def error(code: str, message: str) -> ToolCallResult:
+            return ToolCallResult(tool_id=LOAD_SKILL_TOOL_ID, call_id=call_id, status="error",
+                                  error=ToolCallError(code=code, message=message))
+
+        path = path.strip().lstrip("/")
+        text = folder.references.get(path) if folder is not None else None
+        if text is None:
+            entry = next((item for item in (folder.files if folder is not None else ()) if item.path == path), None)
+            if entry is None:
+                listing = skill_files_listing(skill_id, folder) or "Skill này không có file kèm."
+                return error("invalid_args", f"Skill '{skill_id}' không có file '{path}'. {listing}")
+            if self._blob is None:
+                return error("unavailable", f"Không đọc được '{path}' lúc này (kho file không dùng được).")
+            try:
+                text = self._blob(entry.sha256).decode("utf-8")
+            except UnicodeDecodeError:
+                return error("invalid_args", f"'{path}' là file nhị phân: không đọc dạng text; dùng trong sandbox_run "
+                                             f"ở {SANDBOX_SKILLS_DIR}/{skill_id}/{path}.")
+            except LookupError:
+                return error("unavailable", f"Không tìm thấy nội dung '{path}' trong kho file.")
+        cut = text[:SKILL_FILE_READ_MAX_CHARS]
+        note = f"\n[đã cắt ở {SKILL_FILE_READ_MAX_CHARS} ký tự / {len(text)}]" if len(text) > len(cut) else ""
+        return ToolCallResult(tool_id=LOAD_SKILL_TOOL_ID, call_id=call_id, status="ok", truncated=bool(note),
+                              limitations=[f"<<<tệp {skill_id}/{path}>>>\n{cut}{note}\n<<<hết tệp {skill_id}/{path}>>>"])

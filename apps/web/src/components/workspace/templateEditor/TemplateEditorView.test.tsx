@@ -17,12 +17,12 @@ const agent = (id: string, overrides: Record<string, unknown> = {}) => ({
 function content(): ApiContent {
   return {
     name: 'Template mẫu', description: 'Mô tả', shared_instructions: '# Quy ước\n',
-    agents: [agent('stock-analyst', { tools: ['read_metrics'] }), agent('policy-reader')],
+    agents: [agent('stock-analyst', { tools: ['metrics_query'] }), agent('policy-reader')],
     skills: [{ skill_id: 'stock-review', name: 'Rà soát tồn kho', description: 'Dùng khi rà soát', required_tools: [], instructions: 'Các bước…' }],
     corpora: [{ corpus_id: 'stock-policy', description: 'Quy định tồn kho', source: { connector: 'fixture_file', params: { path: 'stock-policy.md', recursive: true } },
       strategy: 'full_context', max_tokens: 20000, readers: ['ops-manager'], requires_approval: false }],
     tools: [
-      { tool_id: 'read_metrics', description: 'Đọc số liệu', connector: 'fixture_file', params: { path: 'stock-metrics.json' } },
+      { tool_id: 'metrics_query', description: 'Đọc số liệu', connector: 'fixture_file', params: { path: 'stock-metrics.json' } },
       { tool_id: 'ticket_lookup', description: 'Tra ticket', connector: 'mcp', params: { server_ref: 'directory:servicedesk', remote_tool: 'lookup' } },
     ],
     effects: [{ effect_type: 'flag_risk', requires_approval: true, description: 'Báo rủi ro', recipient_role: 'ops-manager',
@@ -46,7 +46,7 @@ function content(): ApiContent {
 function view(version: number, data: ApiContent) {
   return {
     org_id: 'org-sample', template_id: '_sample', template_version: version, digest: `d${version}`, content: data,
-    options: { model_refs: ['model-specialist', 'model-coordinator'], builtin_tools: ['plan', 'read_metrics', 'retrieve_evidence'],
+    options: { model_refs: ['model-specialist', 'model-coordinator'], builtin_tools: ['plan_update', 'metrics_query', 'knowledge_search'],
       roles: data.roles.map((r) => ({ role_id: r.role_id, title: r.title })) },
   };
 }
@@ -210,15 +210,15 @@ describe('TemplateEditorView', () => {
     await goto('Agent policy-reader');
     const form = within(editor('Agent policy-reader'));
     fireEvent.click(form.getByRole('button', { name: 'Chọn Công cụ (tools)' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'read_metrics' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'metrics_query' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'ticket_lookup' }));
-    expect(screen.getByRole('checkbox', { name: 'read_metrics' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'metrics_query' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'ticket_lookup' })).toBeChecked();
     const chips = form.getByRole('list', { name: 'Công cụ (tools) đã chọn' });
-    expect(within(chips).getByText('read_metrics')).toBeInTheDocument();
+    expect(within(chips).getByText('metrics_query')).toBeInTheDocument();
     expect(within(chips).getByText('ticket_lookup')).toBeInTheDocument();
-    fireEvent.click(within(chips).getByRole('button', { name: 'Bỏ read_metrics' }));
-    expect(within(chips).queryByText('read_metrics')).not.toBeInTheDocument();
+    fireEvent.click(within(chips).getByRole('button', { name: 'Bỏ metrics_query' }));
+    expect(within(chips).queryByText('metrics_query')).not.toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('checkbox', { name: 'ticket_lookup' })).not.toBeInTheDocument();
   });
@@ -329,19 +329,19 @@ describe('TemplateEditorView', () => {
   });
 });
 
-/** Spec 062 (sửa đổi 10/10/2026): Template khai built-in `plan` + skill lập kế hoạch (`required_tools: [plan]`). */
+/** Spec 062 (sửa đổi 10/10/2026): Template khai built-in `plan_update` + skill lập kế hoạch (`required_tools: [plan_update]`). */
 function planningContent(): ApiContent {
   const c = content();
   return {
     ...c,
-    tools: [...c.tools, { tool_id: 'plan', description: 'Kế hoạch và thẻ bước' }],
-    skills: [...c.skills, { skill_id: 'lap-ke-hoach', name: 'Lập kế hoạch', description: 'Khi yêu cầu cần nhiều bước',
-      required_tools: ['plan'], instructions: 'Gọi tool plan trước lần giao việc đầu.' }],
+    tools: [...c.tools, { tool_id: 'plan_update', description: 'Kế hoạch và thẻ bước' }],
+    skills: [...c.skills, { skill_id: 'planning-work', name: 'Lập kế hoạch', description: 'Khi yêu cầu cần nhiều bước',
+      required_tools: ['plan_update'], instructions: 'Gọi tool plan_update trước lần giao việc đầu.' }],
   };
 }
 
-describe('TemplateEditorView — lập kế hoạch là tool `plan` + skill (Spec 062 sửa đổi 10/10)', () => {
-  it('admin bind tool plan trong "Công cụ (tools)" của agent và gắn skill lập kế hoạch; thiếu tool thì báo lỗi, chặn lưu', async () => {
+describe('TemplateEditorView — lập kế hoạch là tool `plan_update` + skill (Spec 062 sửa đổi 10/10)', () => {
+  it('admin bind tool plan_update trong "Công cụ (tools)" của agent và gắn skill lập kế hoạch; thiếu tool thì báo lỗi, chặn lưu', async () => {
     const { stub } = server({ data: planningContent() });
     render(<TemplateEditorView devUser={ADMIN} />);
     await goto('Agent policy-reader');
@@ -350,32 +350,32 @@ describe('TemplateEditorView — lập kế hoạch là tool `plan` + skill (Spe
     expect(form.queryByText('Chế độ kế hoạch')).not.toBeInTheDocument();
     expect(form.queryByLabelText('Số bước tối thiểu cần kế hoạch')).not.toBeInTheDocument();
     fireEvent.click(form.getByRole('button', { name: 'Chọn Kỹ năng (skills)' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'lap-ke-hoach' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'planning-work' }));
     fireEvent.keyDown(document, { key: 'Escape' });
     const right = screen.getByRole('complementary', { name: 'Thay đổi chưa lưu' });
-    expect(within(right).getByText('Kỹ năng “lap-ke-hoach” cần công cụ plan nhưng agent chưa chọn.')).toBeInTheDocument();
+    expect(within(right).getByText('Kỹ năng “planning-work” cần công cụ plan_update nhưng agent chưa chọn.')).toBeInTheDocument();
     fireEvent.change(within(right).getByLabelText('Ghi chú thay đổi (bắt buộc)'), { target: { value: 'Bật lập kế hoạch' } });
     expect(saveButton()).toBeDisabled();
     fireEvent.click(form.getByRole('button', { name: 'Chọn Công cụ (tools)' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'plan' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'plan_update' }));
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(within(form.getByRole('list', { name: 'Công cụ (tools) đã chọn' })).getByText('plan')).toBeInTheDocument();
+    expect(within(form.getByRole('list', { name: 'Công cụ (tools) đã chọn' })).getByText('plan_update')).toBeInTheDocument();
     expect(saveButton()).toBeEnabled();
     fireEvent.click(saveButton());
     await waitFor(() => expect(screen.getByText('v3 đang áp dụng')).toBeInTheDocument());
     const sent = stub.calls.find((call) => call.method === 'PUT')!.body as { agents: { member_id: string; tools: string[]; skills: string[] }[] };
     const reader = sent.agents.find((a) => a.member_id === 'policy-reader')!;
-    expect(reader.tools).toEqual(['plan']);
-    expect(reader.skills).toEqual(['lap-ke-hoach']);
+    expect(reader.tools).toEqual(['plan_update']);
+    expect(reader.skills).toEqual(['planning-work']);
     expect(Object.keys(reader)).not.toContain('planning');
   });
 
-  it('admin sửa nội dung skill lập kế hoạch (tên, mô tả, thân, công cụ cần dùng); tool plan là built-in không khai nguồn', async () => {
+  it('admin sửa nội dung skill lập kế hoạch (tên, mô tả, thân, công cụ cần dùng); tool plan_update là built-in không khai nguồn', async () => {
     const { stub } = server({ data: planningContent() });
     render(<TemplateEditorView devUser={ADMIN} />);
     await goto('Lập kế hoạch');
     const form = within(editor('Lập kế hoạch'));
-    expect(within(form.getByRole('list', { name: 'Công cụ cần dùng đã chọn' })).getByText('plan')).toBeInTheDocument();
+    expect(within(form.getByRole('list', { name: 'Công cụ cần dùng đã chọn' })).getByText('plan_update')).toBeInTheDocument();
     fireEvent.change(form.getByLabelText('Tên kỹ năng'), { target: { value: 'Lập kế hoạch và thẻ bước' } });
     fireEvent.change(form.getByLabelText('Mô tả (agent dùng để chọn kỹ năng)'), { target: { value: 'Khi cần từ hai việc trở lên' } });
     fireEvent.change(form.getByLabelText('Nội dung (markdown)'), { target: { value: 'Tên bước ≤ 50 ký tự, mở đầu bằng động từ.' } });
@@ -388,14 +388,14 @@ describe('TemplateEditorView — lập kế hoạch là tool `plan` + skill (Spe
     fireEvent.click(saveButton());
     await waitFor(() => expect(screen.getByText('v3 đang áp dụng')).toBeInTheDocument());
     const sent = (stub.calls.find((call) => call.method === 'PUT')!.body as { skills: Record<string, unknown>[] }).skills;
-    expect(sent.find((skill) => skill.skill_id === 'lap-ke-hoach')).toEqual({
-      skill_id: 'lap-ke-hoach', name: 'Lập kế hoạch và thẻ bước', description: 'Khi cần từ hai việc trở lên',
-      required_tools: ['plan'], instructions: 'Tên bước ≤ 50 ký tự, mở đầu bằng động từ.' });
+    expect(sent.find((skill) => skill.skill_id === 'planning-work')).toEqual({
+      skill_id: 'planning-work', name: 'Lập kế hoạch và thẻ bước', description: 'Khi cần từ hai việc trở lên',
+      required_tools: ['plan_update'], instructions: 'Tên bước ≤ 50 ký tự, mở đầu bằng động từ.' });
   });
 });
 
 describe('docs', () => {
-  const meta = { templateId: '_sample', orgId: 'org-sample', modelRefs: ['model-specialist'], builtinTools: ['read_metrics'] };
+  const meta = { templateId: '_sample', orgId: 'org-sample', modelRefs: ['model-specialist'], builtinTools: ['metrics_query'] };
 
   it('modelFrom/patchOf: chỉ các mục đã đổi, kể cả khi sửa kỹ năng (front matter + thân)', () => {
     const c = content();

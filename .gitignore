@@ -24,8 +24,10 @@ NOTES-*.md
 
 # Dữ liệu và session local
 .local/
-# Run files area của sandbox docker (Spec 031 §2, `CAI_SANDBOX_WORKSPACE_DIR` mặc định, tương đối thư mục chạy worker)
+# Run files area của sandbox docker (Spec 031 §2, `CAI_SANDBOX_WORKSPACE_DIR` mặc định cũ, tương đối thư mục chạy worker)
 **/var/sandbox-workspace/
+# Kho file của platform (Spec 064, `CAI_DATA_DIR` mặc định): blob nội dung file + run files area của sandbox
+**/var/data/
 .codex/
 .claude/
 .zcode/

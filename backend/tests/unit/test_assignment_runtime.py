@@ -393,7 +393,7 @@ def test_investigate_gate_only_applies_to_root_runs():
 
 
 def looping_tool(context):
-    return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+    return ToolRequestOutcome(tool="metrics_query", metric_query=MetricQuery(
         metric_id="m", window_start="2026-09-01", window_end="2026-09-07"))
 
 

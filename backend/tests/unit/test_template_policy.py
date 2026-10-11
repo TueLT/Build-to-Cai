@@ -77,7 +77,7 @@ def test_role_permissions_expand_to_each_member_holding_the_role():
         # `self` → chính principal.
         assert _has(policy, reviewer, Action.TASK_READ, reviewer)
     assert not _has(policy, REVIEWER_1, Action.TASK_READ, REVIEWER_2)
-    assert _has(policy, MANAGER, Action.SOURCE_READ, "read_metrics")
+    assert _has(policy, MANAGER, Action.SOURCE_READ, "metrics_query")
     assert _has(policy, MANAGER, Action.KNOWLEDGE_RETRIEVE, "stock-policy")
     assert _has(policy, DIRECTOR, Action.AGENT_READ, ORCH)
     assert not any(g.principal_id == NO_ROLE and not g.grant_id.startswith("platform:owner") for g in policy.grants)
@@ -95,14 +95,14 @@ def test_person_without_role_is_denied_but_role_member_allowed():
 def test_agent_grants_derive_from_bindings_delegation_and_effects():
     policy = _policy()
     agent_grants = {(g.principal_id, g.action, g.resource_id) for g in policy.grants if g.principal_type == "agent"}
-    assert (ANALYST, Action.SOURCE_READ, "read_metrics") in agent_grants
+    assert (ANALYST, Action.SOURCE_READ, "metrics_query") in agent_grants
     assert (READER, Action.KNOWLEDGE_RETRIEVE, "stock-policy") in agent_grants
     assert (READER, Action.SOURCE_READ, "stock-policy") in agent_grants
     # Specialist chỉ đọc đúng binding của mình.
     assert (ANALYST, Action.KNOWLEDGE_RETRIEVE, "stock-policy") not in agent_grants
-    assert (READER, Action.SOURCE_READ, "read_metrics") not in agent_grants
+    assert (READER, Action.SOURCE_READ, "metrics_query") not in agent_grants
     # Coordinator kế thừa quyền đọc của delegate và được giao việc cho recipient_role của effect.
-    for resource in [(Action.SOURCE_READ, "read_metrics"), (Action.KNOWLEDGE_RETRIEVE, "stock-policy")]:
+    for resource in [(Action.SOURCE_READ, "metrics_query"), (Action.KNOWLEDGE_RETRIEVE, "stock-policy")]:
         assert (ORCH, *resource) in agent_grants
     assert (ORCH, Action.TASK_CREATE, REVIEWER_1) in agent_grants
     assert (ORCH, Action.NOTIFICATION_CREATE, REVIEWER_1) in agent_grants
@@ -188,7 +188,7 @@ def test_requester_and_agent_intersection_and_delegation_narrowing():
     policy = _policy()
     root_entries = derive_scope_entries(policy, requester_id=MANAGER, agent_id=ORCH)
     pairs = {(e.action, e.resource_id) for e in root_entries}
-    assert (Action.SOURCE_READ, "read_metrics") in pairs and (Action.TASK_CREATE, REVIEWER_1) in pairs
+    assert (Action.SOURCE_READ, "metrics_query") in pairs and (Action.TASK_CREATE, REVIEWER_1) in pairs
     # Reviewer không có quyền giao việc nên scope của reviewer ∩ orchestrator không có quyền đó; reviewer là
     # reader của stock-policy (corpora.yaml `readers`, phase E) nên có quyền truy xuất corpus.
     reviewer_pairs = {(e.action, e.resource_id) for e in derive_scope_entries(policy, requester_id=REVIEWER_1, agent_id=ORCH)}
@@ -202,13 +202,13 @@ def test_requester_and_agent_intersection_and_delegation_narrowing():
                           agent_id=ORCH, entries=frozenset(root_entries))
     child_entries = narrow_scope_entries(root, policy, agent_id=ANALYST)
     assert set(child_entries) <= set(root_entries)
-    assert {(e.action, e.resource_id) for e in child_entries} == {(Action.SOURCE_READ, "read_metrics")}
+    assert {(e.action, e.resource_id) for e in child_entries} == {(Action.SOURCE_READ, "metrics_query")}
     child = ExecutionScope(scope_ref="scope-child", org_id="org-sample", initiator_user_id=MANAGER, agent_id=ANALYST,
                            parent_scope_ref="scope-root", entries=frozenset(child_entries))
     scopes = _Scopes(root, child)
     context = ExecutionContext(context_id="ctx", org_id="org-sample", initiator_user_id=MANAGER, actor_agent_id=ANALYST,
                                actor_chain=(ORCH, ANALYST), run_id="run-child", execution_scope_ref="scope-child")
-    assert _allows(policy, context, Action.SOURCE_READ, ResourceType.SOURCE, "read_metrics", scopes=scopes).allowed
+    assert _allows(policy, context, Action.SOURCE_READ, ResourceType.SOURCE, "metrics_query", scopes=scopes).allowed
     # Specialist không vượt binding dù requester và coordinator có quyền.
     denied = _allows(policy, context, Action.KNOWLEDGE_RETRIEVE, ResourceType.KNOWLEDGE, "stock-policy", scopes=scopes)
     assert denied.reason_code is ReasonCode.AGENT_DENIED
@@ -247,10 +247,10 @@ def test_template_agents_map_to_runtime_config_and_snapshot_pins_version():
         agent_id=ANALYST, display_name="Phân tích số liệu kho", role="Specialist số liệu tồn kho",
         description="Đọc chỉ số tồn kho và đơn xuất theo kho, so với tuần trước",
         model_ref="model-specialist", delegate_agent_ids=(), instructions=agents[ANALYST].instructions,
-        tool_ids=("read_metrics",), skill_ids=("stock-review",), config_revision=2, reports_to_agent_id=ORCH,
+        tool_ids=("metrics_query",), skill_ids=("stock-review",), config_revision=2, reports_to_agent_id=ORCH,
         corpus_ids=())
     assert agents[ORCH].delegate_agent_ids == (ANALYST, READER) and agents[READER].corpus_ids == ("stock-policy",)
-    assert registry.tool_catalog == ["read_metrics", "memory", "template_change", "plan"]
+    assert registry.tool_catalog == ["metrics_query", "memory", "template_request_change", "plan_update"]
 
     snapshot = RuntimeSnapshot.capture(registry, max_output_tokens=100, model_timeout_seconds=5)
     assert snapshot.template == pin

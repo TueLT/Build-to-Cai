@@ -34,6 +34,10 @@ services:
       # Đặt tường minh, không lấy từ .env: production không bao giờ chạy như local (không nhận diện
       # tạm X-Dev-User; API từ chối khởi động nếu .env còn CAI_DEV_IDENTITY=1).
       CAI_ENV: production
+      # Spec 064: byte của file trên named volume `cai-data` (chung với worker). Backup = dump PostgreSQL + volume này.
+      CAI_DATA_DIR: /data
+    volumes:
+      - cai-data:/data
     ports:
       - "127.0.0.1:8000:8000"    # Nginx proxy trên host trỏ vào đây
     depends_on:
@@ -51,6 +55,9 @@ services:
     environment:
       CAI_DATABASE_URL: postgresql://cai:${CAI_DB_PASSWORD}@postgres:5432/cai
       CAI_ENV: production
+      CAI_DATA_DIR: /data
+    volumes:
+      - cai-data:/data
     command: ["python", "-m", "harness.coordination.runner"]
     depends_on:
       postgres:
@@ -60,6 +67,7 @@ services:
 
 volumes:
   cai-pgdata:
+  cai-data:
 
 networks:
   cai-internal:

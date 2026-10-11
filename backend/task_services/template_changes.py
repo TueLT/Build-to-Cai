@@ -668,7 +668,7 @@ def _json_safe(value: Any) -> Any:
     return json.loads(json.dumps(value, default=str))
 
 
-# --- Built-in `template_change`: agent gửi yêu cầu thay requester (Spec 058 §8) ---
+# --- Built-in `template_request_change`: agent gửi yêu cầu thay requester (Spec 058 §8) ---
 
 
 class ChangeError(ValueError):
@@ -707,7 +707,7 @@ class TemplateChangeToolPort:
     """`TemplateChangePort` của graph (Spec 058 §8): agent mô tả phần thay đổi, platform ghép vào role/agent của Template
     hiện hành rồi gửi yêu cầu dưới danh tính requester, cùng đường với yêu cầu gửi từ màn hình. Không áp thay đổi."""
 
-    TOOL_ID = "template_change"
+    TOOL_ID = "template_request_change"
 
     def __init__(self, services, *, config_dir=None) -> None:
         self.services = services
@@ -754,7 +754,7 @@ class TemplateChangeToolPort:
         digest = _digest({"operation": query.operation, "target": target, "body": normalized,
                           "summary": query.summary})
         try:
-            # requester ∩ agent ∩ scope của run, có audit; agent có `template.propose` nhờ bind `template_change`.
+            # requester ∩ agent ∩ scope của run, có audit; agent có `template.propose` nhờ bind `template_request_change`.
             self.services.authorize(context, Action.TEMPLATE_PROPOSE, ResourceType.TEMPLATE, org, payload_digest=digest)
         except Denied:
             return result("error", code="not_allowed",

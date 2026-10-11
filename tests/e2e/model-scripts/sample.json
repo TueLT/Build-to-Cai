@@ -22,7 +22,7 @@
         "wait_reason": "approval",
         "report": {
           "observations": [
-            {"statement": "Đơn xuất trễ ở kho-a có trong kết quả read_metrics tổng hợp.", "claim_type": "metric",
+            {"statement": "Đơn xuất trễ ở kho-a có trong kết quả metrics_query tổng hợp.", "claim_type": "metric",
              "metric_id": "don-xuat-tre", "source_refs": "$metric_source_ids"}
           ],
           "limitations": ["Dữ liệu tổng hợp cho E2E."],
@@ -35,7 +35,7 @@
             "title": "Rà soát đơn xuất trễ kho-a (E2E)",
             "summary": "Kiểm tra thực tế các đơn xuất trễ ở kho-a.",
             "observations": [
-              {"statement": "Đơn xuất trễ ở kho-a có trong kết quả read_metrics tổng hợp.", "claim_type": "metric",
+              {"statement": "Đơn xuất trễ ở kho-a có trong kết quả metrics_query tổng hợp.", "claim_type": "metric",
                "metric_id": "don-xuat-tre", "source_refs": "$metric_source_ids"}
             ],
             "requested_followup": "Kiểm tra thực tế tại kho-a",
@@ -50,7 +50,7 @@
       "unless": ["metrics_results"],
       "outcome": {
         "outcome_kind": "tool_request",
-        "tool": "read_metrics",
+        "tool": "metrics_query",
         "metric_query": {"metric_id": "don-xuat-tre", "window_start": "2026-09-08", "window_end": "2026-09-10",
                          "dimensions": {"kho": ["kho-a"]}}
       }
@@ -60,7 +60,7 @@
       "when": ["metrics_results"],
       "outcome": {
         "outcome_kind": "final",
-        "summary": "Đã đọc số liệu đơn xuất trễ kho-a bằng read_metrics. Skill được yêu cầu: {requested_skill}. Skill đang gán: {bound_skills}. Template v{template_version}."
+        "summary": "Đã đọc số liệu đơn xuất trễ kho-a bằng metrics_query. Skill được yêu cầu: {requested_skill}. Skill đang gán: {bound_skills}. Template v{template_version}."
       }
     },
     {

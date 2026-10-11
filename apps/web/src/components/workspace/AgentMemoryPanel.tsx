@@ -22,6 +22,9 @@ import { sectionClass, sectionHeadingClass } from './AgentFormParts';
  *
  * Quyền do Template role khai: `memory.read` để xem, `memory.write` để tạo/sửa/xóa — thiếu (403) thì
  * hiện thông báo lịch sự, không chặn các tab khác của hồ sơ.
+ *
+ * Spec 063 §3 (C6): hai kho — `/memories/shared/…` (chung, theo quyền trên) và `/memories/user/…` (của riêng người đang
+ * xem với agent này, chỉ cần dùng được agent; không ai xem được kho riêng của người khác). Danh sách chia hai nhóm.
  */
 
 function formatBytes(size: number): string {
@@ -33,12 +36,18 @@ function toApiError(cause: unknown): ApiError {
   return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 }
 
-/** Chuẩn hóa path người nhập: thiếu tiền tố thì tự thêm `/memories/`; rỗng trả null. */
-function toMemoryPath(raw: string): string | null {
+const USER_ROOT = '/memories/user';
+
+/** Chuẩn hóa path người nhập: thiếu tiền tố thì tự thêm `/memories/shared/` (`user/…` → kho riêng); rỗng trả null. */
+export function toMemoryPath(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  return trimmed.startsWith('/') ? trimmed : `/memories/${trimmed}`;
+  if (trimmed.startsWith('/')) return trimmed;
+  if (trimmed.startsWith('user/') || trimmed.startsWith('shared/')) return `/memories/${trimmed}`;
+  return `/memories/shared/${trimmed}`;
 }
+
+const isUserFile = (path?: string | null) => typeof path === 'string' && (path === USER_ROOT || path.startsWith(`${USER_ROOT}/`));
 
 /**
  * Kho memory của agent. Có `heading` thì panel tự dựng mục có tiêu đề và **ẩn cả mục** khi người xem không có `memory.read`
@@ -174,9 +183,16 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
       </form>
       {files.length === 0 ? (
         <p className="text-[var(--muted-foreground)]" data-testid="agent-memory-empty">{t('agentMemory.empty')}</p>
-      ) : (
+      ) : ([false, true] as const).map((own) => {
+        const group = files.filter((file) => isUserFile(file.path) === own);
+        if (!group.length) return null;
+        return (
+        <div key={own ? 'user' : 'shared'} className="space-y-1">
+        <p className="font-semibold text-[var(--muted-foreground)]" data-testid={own ? 'agent-memory-user' : 'agent-memory-shared'}>
+          {t(own ? 'agentMemory.userGroup' : 'agentMemory.sharedGroup')}
+        </p>
         <ul className="space-y-1" aria-label={t('agentMemory.listLabel')} data-testid="agent-memory-files">
-          {files.map((file) => (
+          {group.map((file) => (
             <li key={file.path}>
               <button
                 type="button"
@@ -193,7 +209,9 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
             </li>
           ))}
         </ul>
-      )}
+        </div>
+        );
+      })}
       {selected && (
         <div className="space-y-2" data-testid="agent-memory-editor">
           <div className="flex items-center gap-2">

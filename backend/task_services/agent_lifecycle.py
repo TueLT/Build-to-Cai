@@ -5,9 +5,10 @@ Mọi thay đổi đi qua validator Template, tạo Template version mới (memb
 (`agent_configuration.py`). Chỉ chạy ở `local`/`test`/`demo`; `production` → `demo_configuration_only`.
 
 **Không tăng quyền (Q4, Q5'; tool theo Spec 016 Q9e''):** người tạo chỉ gắn được thứ mình đang có — tool
-T khi người tạo có `agent.execute` trên ít nhất một agent đang bật có T trong `tools` (áp cho `read_metrics`
-và tool connector; chỉ `connector.manage` đưa tool mới vào org); `retrieve_evidence` chỉ gắn được cùng ít
-nhất một corpus `indexed` mà người tạo có `knowledge.retrieve`; corpus (`knowledge.retrieve`), delegate X
+T khi người tạo có `agent.execute` trên ít nhất một agent đang bật có T trong `tools` (áp cho `metrics_query`
+và tool connector; chỉ `connector.manage` đưa tool mới vào org); `knowledge_search` chỉ gắn được cùng ít
+nhất một corpus `indexed`, `knowledge_read` cùng ít nhất một corpus `outline` mà người tạo có `knowledge.retrieve`;
+corpus (`knowledge.retrieve`), delegate X
 (`agent.execute` trên X), effect E (`task.create` + `notification.create` tới mọi member đang giữ role nhận
 của E, và role đó có ít nhất một member), agent cha qua `reports_to` (`agent.configure` trên cha; agent
 mới được thêm vào `delegates` của cha).
@@ -42,6 +43,11 @@ from template.runtime import tool_views
 from template.store import TemplateStore, lock_org
 
 DEFAULT_MODEL_REF = "model-specialist"
+
+
+# Spec 053 / Spec 063 §2: chiến lược corpus mà tool knowledge cần (`knowledge_search` tìm corpus indexed,
+# `knowledge_read` đọc section corpus outline).
+_KNOWLEDGE_STRATEGY = {"knowledge_search": "indexed", "knowledge_read": "outline"}
 
 
 class AgentLifecycleServices:
@@ -103,12 +109,12 @@ class AgentLifecycleServices:
         usable = {tool for a in template.agents if a.member_id in delegates and not a.disabled for tool in a.tools}
         tools = set()
         for binding in template.tools:
-            if binding.tool_id == "retrieve_evidence":
-                # retrieve_evidence tìm corpus `indexed` và đọc section corpus `outline` (Spec 053).
-                ok = any(c.strategy in ("indexed", "outline") for c in corpora.values())
+            if binding.tool_id in _KNOWLEDGE_STRATEGY:
+                # knowledge_search tìm corpus `indexed`, knowledge_read đọc section corpus `outline` (Spec 053, 063).
+                ok = any(c.strategy == _KNOWLEDGE_STRATEGY[binding.tool_id] for c in corpora.values())
             else:
                 ok = binding.tool_id in usable
-            if ok and binding.tool_id == "template_change":
+            if ok and binding.tool_id == "template_request_change":
                 # Spec 058 §8: agent mới gửi yêu cầu sửa Template thay requester → người tạo phải tự có
                 # `template.propose` (grant của agent không lan sang người chạy agent).
                 ok = allowed(Action.TEMPLATE_PROPOSE, ResourceType.TEMPLATE, template.org_id)
@@ -221,10 +227,11 @@ class AgentLifecycleServices:
         for corpus in body.corpora:
             if corpus in corpus_ids and corpus not in grant["corpora"]:
                 raise Denied(f"corpus_not_held:{corpus}")
-        if "retrieve_evidence" in body.tools and not any(
-                grant["corpora"].get(c) is not None and grant["corpora"][c].strategy in ("indexed", "outline")
-                for c in body.corpora):
-            raise Denied("tool_not_held:retrieve_evidence")
+        for tool, strategy in _KNOWLEDGE_STRATEGY.items():
+            if tool in body.tools and not any(
+                    grant["corpora"].get(c) is not None and grant["corpora"][c].strategy == strategy
+                    for c in body.corpora):
+                raise Denied(f"tool_not_held:{tool}")
         agent_ids = {a.member_id for a in template.agents}
         for target in body.delegates:
             if target in agent_ids and target not in grant["delegates"]:

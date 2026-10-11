@@ -26,7 +26,7 @@ ORG = "org-sample"
 MANAGER, ADMIN, DIRECTOR, NO_ROLE = ("user-sample-manager", "user-sample-admin", "user-sample-director",
                                      "user-sample-no-role")
 ORCH = "sample-orchestrator"
-INDEX = "/memories/MEMORY.md"
+INDEX = "/memories/shared/MEMORY.md"  # Spec 063 §3: kho chung của agent
 
 
 def seed(engine):
@@ -75,8 +75,10 @@ def test_admin_creates_index_manager_reads_and_writes_denied_without_grant(memor
     updated = client.put(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(MANAGER),
                          json={"path": INDEX, "content": "- bản sửa của manager"})
     assert updated.status_code == 200 and updated.json()["revision"] == created.json()["revision"] + 1
-    # Director (area-director: chỉ agent.read) thiếu cả hai action → 403, không lộ dữ liệu.
-    assert client.get(f"/api/v1/agents/{ORCH}/memory", headers=headers(DIRECTOR)).status_code == 403
+    # Director (area-director) thiếu memory.read/write → không thấy kho chung. Spec 063 §3: director dùng được agent
+    # (agent.execute) nên danh sách chỉ gồm kho riêng của chính mình (đang rỗng) — không lộ file kho chung.
+    director = client.get(f"/api/v1/agents/{ORCH}/memory", headers=headers(DIRECTOR))
+    assert director.status_code == 200 and director.json()["items"] == []
     assert client.put(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(DIRECTOR),
                       json={"path": INDEX, "content": "x"}).status_code == 403
     assert client.get(f"/api/v1/agents/{ORCH}/memory/content", headers=headers(NO_ROLE),

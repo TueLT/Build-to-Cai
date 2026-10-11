@@ -5,6 +5,6 @@ responsibilities: Tính toán thăm dò trên file bảng đính kèm trong sand
 supervisor_role: file-owner
 reports_to: file-lead
 model_ref: model-specialist
-tools: [code_sandbox]
+tools: [sandbox_run]
 instructions: |
   File bảng được giao có sẵn trong sandbox; dùng pandas để lọc/tính, cite lần chạy code và file:<file_id>.

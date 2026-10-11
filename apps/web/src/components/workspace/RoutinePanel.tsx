@@ -8,7 +8,16 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { LoadingRegion } from '../common/Loading';
 import { formatDateTime } from '../../lib/locale';
 
-const emptyDraft = (agentId: string): CreateRoutineCommand => ({ agent_id: agentId, task_content: '', schedule: '09:00', timezone: 'Asia/Ho_Chi_Minh', enabled: false });
+const emptyDraft = (agentId: string): CreateRoutineCommand => ({ agent_id: agentId, task_content: '', schedule: '09:00', timezone: 'Asia/Ho_Chi_Minh', weekdays: null, enabled: false });
+/** Spec 063 §3 (C4): ngày trong tuần theo ISO (1 = thứ Hai … 7 = Chủ nhật); rỗng/null = mọi ngày. */
+const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
+
+export function toggleWeekday(current: number[] | null | undefined, day: number): number[] | null {
+  const set = new Set(current ?? []);
+  if (set.has(day)) set.delete(day); else set.add(day);
+  const days = [...set].sort((a, b) => a - b);
+  return days.length === 0 || days.length === 7 ? null : days;
+}
 
 export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string; onOpenConversation: (id: string) => void }) {
   const { t, i18n } = useTranslation();
@@ -29,7 +38,7 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
   const reload = () => { setError(null); setEditing(undefined); resource.reload(); };
   const edit = (routine: RoutineView | null) => {
     setEditing(routine); setError(null); setNotice('');
-    setDraft(routine ? { agent_id: routine.agent_id, task_content: routine.task_content, schedule: routine.schedule, timezone: routine.timezone, enabled: routine.enabled } : emptyDraft(defaultTargetAgent(agents, members)));
+    setDraft(routine ? { agent_id: routine.agent_id, task_content: routine.task_content, schedule: routine.schedule, timezone: routine.timezone, weekdays: routine.weekdays ?? null, enabled: routine.enabled } : emptyDraft(defaultTargetAgent(agents, members)));
   };
   async function mutate(action: () => Promise<unknown>, message: string) {
     if (submitting.current) return;
@@ -61,7 +70,9 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
         <span className={`badge ${routine.enabled ? 'green' : ''} shrink-0`}>{t(routine.enabled ? 'routinePanel.enabled' : 'routinePanel.disabled')}</span>
       </div>
       <p className="break-words">{agentLabel(routine.agent_id)}</p>
-      <p>{t('routinePanel.daily', { time: routine.schedule, timezone: routine.timezone })}</p>
+      <p>{routine.weekdays?.length
+        ? t('routinePanel.weekly', { time: routine.schedule, timezone: routine.timezone, days: routine.weekdays.map(day => t(`routinePanel.weekday${day}`)).join(', ') })
+        : t('routinePanel.daily', { time: routine.schedule, timezone: routine.timezone })}</p>
       <p className="text-[var(--muted-foreground)]">{t('routinePanel.next', { time: timeLabel(routine.next_scheduled_at) })}<br />{t('routinePanel.last', { time: timeLabel(routine.last_occurrence_at) })}{routine.last_occurrence_status ? ` · ${occurrenceLabel(routine.last_occurrence_status)}` : ''}</p>
       <div className="flex gap-2 flex-wrap">
         <button type="button" className="btn ghost text-xs" disabled={busy} onClick={() => edit(routine)} aria-label={t('routinePanel.editLabel', { name: routine.task_content })}>{t('routinePanel.edit')}</button>
@@ -81,6 +92,10 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
           <label className="block space-y-1"><span>{t('routinePanel.agent')}</span><select className="control w-full" value={draft.agent_id} onChange={event => setDraft({ ...draft, agent_id: event.target.value })}>{!agents.some(agent => agent.agent_id === draft.agent_id) && <option value={draft.agent_id}>{draft.agent_id || '—'}</option>}{agents.map(agent => <option key={agent.agent_id} value={agent.agent_id}>{agent.name}</option>)}</select></label>
           <label className="block space-y-1"><span>{t('routinePanel.content')}</span><textarea className="control w-full !h-auto min-h-20" required value={draft.task_content} onChange={event => setDraft({ ...draft, task_content: event.target.value })} /></label>
           <label className="block space-y-1"><span>{t('routinePanel.schedule')}</span><input className="control w-full" type="time" required value={draft.schedule} onChange={event => setDraft({ ...draft, schedule: event.target.value })} /></label>
+          <fieldset className="space-y-1" data-testid="routine-weekdays"><legend>{t('routinePanel.weekdays')}</legend>
+            <div className="flex flex-wrap gap-2">{WEEKDAYS.map(day => <label key={day} className="flex items-center gap-1"><input type="checkbox" checked={(draft.weekdays ?? []).includes(day)} onChange={() => setDraft({ ...draft, weekdays: toggleWeekday(draft.weekdays, day) })} aria-label={t(`routinePanel.weekday${day}`)} />{t(`routinePanel.weekday${day}`)}</label>)}</div>
+            <span className="text-[var(--muted-foreground)]">{t('routinePanel.weekdaysHint')}</span>
+          </fieldset>
           <label className="block space-y-1"><span>{t('routinePanel.timezone')}</span><input className="control w-full" required value={draft.timezone} onChange={event => setDraft({ ...draft, timezone: event.target.value })} placeholder="Asia/Ho_Chi_Minh" /></label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} onChange={event => setDraft({ ...draft, enabled: event.target.checked })} /> {t('routinePanel.enable')}</label>
           <div className="flex gap-2"><button className="btn primary text-xs" type="submit">{busy ? t('routinePanel.saving') : t('routinePanel.save')}</button><button className="btn ghost text-xs" type="button" onClick={() => setEditing(undefined)}>{t('routinePanel.cancel')}</button></div>

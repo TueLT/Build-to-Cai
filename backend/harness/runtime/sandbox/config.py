@@ -14,8 +14,9 @@
 Backend `docker` (Spec 031 §2) — code chạy trong container trên cùng server, không cần VM riêng:
 
 - `CAI_SANDBOX_WORKSPACE_DIR`: gốc của run files area theo cây run (`<gốc>/<root_run_id>`, mount vào `/work`; tên
-  biến giữ nguyên); thiếu thì dùng `var/sandbox-workspace` dưới thư mục làm việc (gitignore). Thư mục là cache dựng lại
-  được từ `run_files` (PostgreSQL) nên xóa khi run gốc kết thúc là an toàn (Q12); lần chạy sau materialize lại.
+  biến giữ nguyên); thiếu thì dùng `<CAI_DATA_DIR>/sandbox` (Spec 064; mặc định `var/data/sandbox` dưới thư mục làm
+  việc, gitignore). Thư mục là cache dựng lại được từ `run_files` + kho blob nên xóa khi run gốc kết thúc là an toàn
+  (Q12); lần chạy sau materialize lại.
 - `CAI_SANDBOX_IMAGE`: image sandbox (`cai-sandbox-python`, build bằng `npm run sandbox:build`).
 - `CAI_SANDBOX_CPU` / `CAI_SANDBOX_MEMORY_MB` / `CAI_SANDBOX_EXEC_TIMEOUT_SECONDS` / `CAI_SANDBOX_MAX_OUTPUT_CHARS`:
   trần cứng mỗi container/lần chạy. Container không mạng (`--network none`), rootfs read-only, chỉ `/work` ghi được.
@@ -27,7 +28,7 @@ lần đầu (lỗi có cấu trúc cho run), không chặn khởi động worke
 import os
 from dataclasses import dataclass
 
-from runtime_config import ConfigurationError, deployment_environment, positive_number
+from runtime_config import ConfigurationError, deployment_environment, positive_number, sandbox_data_dir
 
 BACKEND_ENV = "CAI_SANDBOX_BACKEND"
 MAX_FILE_BYTES_ENV = "CAI_SANDBOX_MAX_FILE_BYTES"
@@ -56,8 +57,8 @@ DEFAULT_RETENTION_HOURS = 0
 # File trên provider có hạn cứng 30 ngày (lưới an toàn khi job dọn lỗi), nên giữ lâu hơn không có nghĩa.
 MAX_RETENTION_HOURS = 720
 
-# Backend docker (Spec 031 §2): run files area mặc định dưới thư mục làm việc; trần tài nguyên mỗi container/lần chạy.
-DEFAULT_WORKSPACE_DIR = "var/sandbox-workspace"
+# Backend docker (Spec 031 §2): run files area mặc định `<CAI_DATA_DIR>/sandbox` (Spec 064, `sandbox_data_dir`); trần
+# tài nguyên mỗi container/lần chạy.
 DEFAULT_IMAGE = "cai-sandbox-python:latest"
 DEFAULT_CPU = 1.0
 CPU_CEILING = 8.0
@@ -134,7 +135,7 @@ def retention_hours() -> int:
 def _workspace_dir() -> str:
     raw = os.environ.get(WORKSPACE_DIR_ENV, "").strip()
     if not raw:
-        return DEFAULT_WORKSPACE_DIR
+        return sandbox_data_dir()
     if "\x00" in raw:
         raise ConfigurationError(f"{WORKSPACE_DIR_ENV} không hợp lệ")
     return raw

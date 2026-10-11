@@ -9,7 +9,7 @@
 ```
 
 Tên chiều lấy từ chính các dòng, không cố định theo một kịch bản. `source_id` là ID resource của
-binding (`read_metrics`, khớp policy `tool:read_metrics`), không lấy từ nội dung file. Hash nội
+binding (`metrics_query`, khớp policy `tool:metrics_query`), không lấy từ nội dung file. Hash nội
 dung là SHA-256 của file nên source viewer so được đúng phiên bản đã dẫn.
 """
 

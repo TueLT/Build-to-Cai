@@ -1,6 +1,6 @@
 """Trao đổi giữa agent (Spec 037) trên PostgreSQL + HTTP + runner thật, Template `_sample` biến thể K1.
 
-Cây K1: điều phối giao `stock-analyst` (gọi `read_metrics` rồi giao tiếp `policy-reader`), tổng hợp, trả lời. Kiểm:
+Cây K1: điều phối giao `stock-analyst` (gọi `metrics_query` rồi giao tiếp `policy-reader`), tổng hợp, trả lời. Kiểm:
 mỗi delegation một trao đổi (lồng nhau), kết quả cuối của run con thuộc trao đổi, câu hỏi và phiếu duyệt của run con
 vẫn ở hội thoại chính có gắn trao đổi, trả lời resume đúng run con, con người không gửi được vào trao đổi, quyền đọc,
 history của model không đổi, và backfill của migration 0031. Spec 055 §2: phòng (`GET …/messages`) trả cả tin giữa agent

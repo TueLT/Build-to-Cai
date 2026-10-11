@@ -331,7 +331,7 @@ def revise_with_feedback(ctx: ModelContext):
 def sharepoint_act(ctx: ModelContext):
     if not ctx.metrics_results:
         return ToolRequestOutcome(
-            tool="read_metrics",
+            tool="metrics_query",
             metric_query=MetricQuery(
                 metric_id="FIXTURE_metric_a",
                 window_start=date(2000, 1, 1),
@@ -345,7 +345,7 @@ def sharepoint_act(ctx: ModelContext):
 def kb_act(ctx: ModelContext):
     if not ctx.knowledge_results:
         return ToolRequestOutcome(
-            tool="retrieve_evidence",
+            tool="knowledge_search",
             knowledge_query=KnowledgeQuery(query="FIXTURE query", corpus_refs=["FIXTURE_corpus"]),
         )
     return FinalOutcome(summary="FIXTURE kb done")
@@ -386,7 +386,7 @@ def make_harness(
     steering: Any = None,
     skills: Any = None,
 ):
-    """Store/checkpointer mặc định là bản in-memory; test integration truyền bản PostgreSQL. `skills`: port `load_skill`
+    """Store/checkpointer mặc định là bản in-memory; test integration truyền bản PostgreSQL. `skills`: port `skill_load`
     của agent điều phối (Spec 062 D24)."""
     journal: list[str] = []
     script = {

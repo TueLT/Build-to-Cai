@@ -45,6 +45,7 @@
     "db:down": "docker compose -f infra/environments/local/compose.yaml down",
     "db:migrate": "uv run --env-file ../.env --directory backend alembic upgrade head",
     "sandbox:build": "docker build -t cai-sandbox-python:latest -f infra/sandbox/Dockerfile infra/sandbox",
+    "storage:migrate-blobs": "uv run --env-file ../.env --directory backend python -m scripts.migrate_blobs",
     "test:db": "uv run --directory backend pytest tests/integration -n auto --dist loadfile",
     "test:e2e": "playwright test"
   },

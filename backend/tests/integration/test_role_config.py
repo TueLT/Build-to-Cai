@@ -187,7 +187,7 @@ def test_duplicate_role_id_and_agent_namespace(roles_env):
 def test_tool_execute_by_role_is_rejected(roles_env):
     client, _, _ = roles_env
     body = {"role_id": "role-tool", "title": "Role tool",
-            "permissions": [{"action": "tool.execute", "resource": "tool:read_metrics"}],
+            "permissions": [{"action": "tool.execute", "resource": "tool:metrics_query"}],
             "expected_template_version": current_version(client)}
     response = client.post(V1, json=body, headers=headers(ADMIN))
     assert response.status_code == 422 and "tool.execute không khai theo role" in response.json()["message"]

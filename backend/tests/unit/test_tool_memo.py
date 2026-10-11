@@ -191,7 +191,7 @@ def test_directory_switch_is_per_tool_and_validated():
 
     base = {"connector_id": "fleet-db", "name": "x", "url": "http://127.0.0.1:1/mcp"}
     assert DirectoryEntry(**base).reuse_tools == ()
-    assert DirectoryEntry(**base, reuse_tools=["export_kpi"]).reuse_tools == ("export_kpi",)
+    assert DirectoryEntry(**base, reuse_tools=["fleet_export_kpi"]).reuse_tools == ("fleet_export_kpi",)
     with pytest.raises(ValueError):
         DirectoryEntry(**base, reuse_tools=["không hợp lệ"])
 
@@ -318,14 +318,14 @@ def test_template_cannot_declare_reuse(tmp_path):
 def test_file_list_shows_call_args_and_meta_and_hides_sidecars():
     files = [RunFile(file_id="rf_1", run_id="r", name="export-tinh-trang-xe-1a2b3c4d.csv", mime_type="text/csv",
                      size_bytes=10, digest="d", origin_source_id="mcp:x:1", row_count=100, columns=("vehicle_id", "as_of"),
-                     tool_id="export_tinh_trang_xe", args={"view": "vehicle_status_asof", "time_to": "2026-09-28 06:00"},
+                     tool_id="fleet_export_vehicles", args={"view": "vehicle_status_asof", "time_to": "2026-09-28 06:00"},
                      meta={"as_of": "2026-09-28T06:00:00+07:00", "rows": 100, "dataset": {"digest": "a" * 64},
                            "limitations": ["x"]}),
              RunFile(file_id="rf_2", run_id="r", name="export-tinh-trang-xe-1a2b3c4d.csv.meta.json",
                      mime_type="application/json", size_bytes=10, digest="d", origin_source_id="mcp:x:1",
                      origin="meta")]
     (line,) = file_lines(files)
-    assert "lời gọi: export_tinh_trang_xe(time_to=2026-09-28 06:00, view=vehicle_status_asof)" in line
+    assert "lời gọi: fleet_export_vehicles(time_to=2026-09-28 06:00, view=vehicle_status_asof)" in line
     assert "meta: as_of=2026-09-28T06:00:00+07:00, rows=100" in line and "a" * 64 not in line
     block = native_sandbox_block(type("Turn", (), {"files": files})(), True)
     assert ".meta.json" in block and "KHÔNG theo thứ tự glob" in block
@@ -340,15 +340,15 @@ def _ref(source_id):
 
 
 def test_child_artifacts_replace_uncited_stubs_and_are_citable_by_handle():
-    source = "mcp:export_tinh_trang_xe:c1"
+    source = "mcp:fleet_export_vehicles:c1"
     child = ChildResult(
         assignment_id="as-1", delegation_key="k", child_run_id="rc", agent_id="a02", status="succeeded",
         summary="FIXTURE", citations=[],
-        tool_results=[ToolCallResult(tool_id="export_tinh_trang_xe", call_id="c1", status="ok",
+        tool_results=[ToolCallResult(tool_id="fleet_export_vehicles", call_id="c1", status="ok",
                                      args={"view": "vehicle_status_asof", "time_to": "2026-09-28 06:00"},
                                      evidence=[Evidence(evidence_id="c1:0", source_ref=_ref(source), passage_locator="p",
                                                         excerpt="tóm tắt file", retrieved_at="2026-09-29T00:00:00Z")])],
-        artifacts=[ArtifactRef(file_id="rf_1", name="export.csv", tool_id="export_tinh_trang_xe",
+        artifacts=[ArtifactRef(file_id="rf_1", name="export.csv", tool_id="fleet_export_vehicles",
                                args={"view": "vehicle_status_asof", "time_to": "2026-09-28 06:00"},
                                meta={"as_of": "2026-09-28T06:00:00+07:00"}, row_count=100, source_id=source)])
     view = condense_child(child, 500)
@@ -361,7 +361,7 @@ def test_child_artifacts_replace_uncited_stubs_and_are_citable_by_handle():
     artifact = item["child_results"]["as-1"]["artifacts"][0]
     assert artifact["source"] == "S1" and artifact["args"]["time_to"] == "2026-09-28 06:00"
     assert item["child_results"]["as-1"]["uncited_sources"] == ["S1"]
-    assert item["sources"] == ["S1: export_tinh_trang_xe(time_to=2026-09-28 06:00, view=vehicle_status_asof)"]
+    assert item["sources"] == ["S1: fleet_export_vehicles(time_to=2026-09-28 06:00, view=vehicle_status_asof)"]
 
 
 def test_instructions_carry_soft_report_guideline_without_truncation():

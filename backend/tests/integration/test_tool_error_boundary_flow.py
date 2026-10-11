@@ -1,6 +1,6 @@
 """R-02 (review 03/10/2026) trên PostgreSQL + HTTP + runner thật: exception của tool/run con không làm sập cả cây run.
 
-Template `_sample`: run gốc giao song song cho `stock-analyst` (`read_metrics`) và `policy-reader`. Model giả theo kịch
+Template `_sample`: run gốc giao song song cho `stock-analyst` (`metrics_query`) và `policy-reader`. Model giả theo kịch
 bản (dữ liệu tổng hợp, không gọi model/network thật); lỗi tool/graph con/lượt dispatch được giả lập bằng monkeypatch.
 
 - Nguồn số liệu raise → `stock-analyst` thấy kết quả lỗi và kết thúc; graph của `policy-reader` raise → run con `failed`
@@ -27,7 +27,7 @@ SECRET = "FIXTURE-secret-https://internal.example/token"
 
 
 class BoundaryModel:
-    """ORCH giao cho ANALYST và READER rồi tổng hợp trạng thái các nhánh; ANALYST gọi `read_metrics` một lần rồi kết
+    """ORCH giao cho ANALYST và READER rồi tổng hợp trạng thái các nhánh; ANALYST gọi `metrics_query` một lần rồi kết
     thúc theo kết quả đã thấy; READER raise khi `reader_crashes`."""
 
     contexts: list = []
@@ -52,7 +52,7 @@ class BoundaryModel:
             return FinalOutcome(summary="Đã tổng hợp: " + ", ".join(states))
         if c.agent_id == ANALYST:
             if not c.metrics_results:
-                return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+                return ToolRequestOutcome(tool="metrics_query", metric_query=MetricQuery(
                     metric_id="don-xuat-tre", window_start="2026-09-08", window_end="2026-09-10",
                     dimensions={"kho": ["kho-a"]}))
             return FinalOutcome(summary=f"Số liệu kho: {c.metrics_results[-1].status}")

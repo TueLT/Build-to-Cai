@@ -1,20 +1,20 @@
 ---
-skill_id: chi-so-nhu-cau
-name: Chỉ số cung–cầu khu vực (tool chỉ số hoặc sandbox)
+skill_id: computing-demand-metrics
+name: Computing demand metrics
 description: >-
   Dùng khi cần tỷ lệ đáp ứng nhu cầu, yêu cầu thất bại, số xe cần hoặc tài xế đăng ký/thực tế theo điểm × ca, kể cả các
   ngày dự báo. Bản nháp để team AI tinh chỉnh: định nghĩa chỉ số, tool chỉ số của miền + pandas mẫu trên file export của
   miền nhu cầu khu vực.
-required_tools: [chi_so_dap_ung_nhu_cau, export_nhu_cau_khu_vuc, code_sandbox]
+required_tools: [fleet_get_demand_fulfillment, fleet_export_demand, sandbox_run]
 ---
 
-**Tool chỉ số — gọi trước:** `chi_so_dap_ung_nhu_cau(ngay, ca, diem_id, nhom_diem, he_so, theo_diem)` trả theo ca của
+**Tool chỉ số — gọi trước:** `fleet_get_demand_fulfillment(ngay, ca, diem_id, nhom_diem, he_so, theo_diem)` trả theo ca của
 một ngày, tính theo Định nghĩa 1–3 bên dưới: số xe cần (`he_so` lấy từ Sheet hệ số nhu cầu → số xe cần sau hệ số, nêu là
 giả định), số xe mục tiêu/tối thiểu, tài xế đăng ký/thực tế, chuyến, yêu cầu thất bại, tỷ lệ đáp ứng (tử số, mẫu số, số
 giờ đã có / số giờ của ca), đối chiếu `summary_cung_cau_ngay` khi ca đã kết thúc; `nhom_diem` = khu vực → danh sách điểm
 để có số theo từng khu vực trong cùng lời gọi. Câu hỏi là các chỉ số này → dùng kết quả tool, cite kết quả tool, không
 export/sandbox để tính lại. Câu hỏi tool không trả lời được (theo từng giờ, nhiều ngày, so sánh dự báo với thực tế…) →
-export và code_sandbox như dưới.
+export và sandbox_run như dưới.
 
 **Dữ liệu cần export** (khung ngày được giao, giờ VN):
 

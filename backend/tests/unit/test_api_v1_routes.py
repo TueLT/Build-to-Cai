@@ -61,6 +61,8 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/roles"),
     # Cấu hình Template (Spec 061): đọc cần role.manage.
     ("get", "/api/v1/admin/template-config"),
+    # Spec 063 §3: một file của thư mục skill (cùng quyền đọc cấu hình).
+    ("get", "/api/v1/admin/template-config/skill-file"),
     # Yêu cầu sửa Template (Spec 058): danh sách cần admin.view hoặc template.propose.
     ("get", "/api/v1/template-changes"),
     # Spec 058: Ẩn/bỏ ẩn yêu cầu đã xử lý là idempotent, không cần Idempotency-Key.
@@ -304,6 +306,7 @@ IMPLEMENTED = {
     ("put", "/api/v1/admin/roles/{role_id}"),
     ("delete", "/api/v1/admin/roles/{role_id}"),
     ("get", "/api/v1/admin/template-config"),
+    ("get", "/api/v1/admin/template-config/skill-file"),
     ("put", "/api/v1/admin/template-config"),
     ("delete", "/api/v1/admin/template-config/agents/{agent_id}"),
     ("post", "/api/v1/admin/members"),

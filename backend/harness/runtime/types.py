@@ -86,8 +86,9 @@ class KnowledgeQuery(_Model):
 
 
 class FileQuery(_Model):
-    """Đọc một đoạn văn bản của file hội thoại (Spec 026 §2, built-in `read_file`): `offset`/`limit` tính theo ký tự;
-    `limit` bỏ trống = trần ký tự mỗi lượt (như output tool)."""
+    """Đọc một đoạn văn bản của file đính kèm được đưa cho run (Spec 026 §2; Spec 063: phần đọc file đính kèm của
+    built-in `files_read`, thay `read_file`): `offset`/`limit` tính theo ký tự; `limit` bỏ trống = trần ký tự mỗi lượt
+    (như output tool)."""
 
     file_id: str = Field(min_length=1, max_length=64)
     offset: int = Field(default=0, ge=0)
@@ -140,7 +141,7 @@ class ToolCallResult(_Model):
 
 
 class OutlineEntry(_Model):
-    """Một mục của thẻ mục lục corpus `outline` (Spec 053 §2): section đọc được bằng `retrieve_evidence(section_refs)`."""
+    """Một mục của thẻ mục lục corpus `outline` (Spec 053 §2): section đọc được bằng `knowledge_read(section_refs)`."""
 
     section_ref: str
     document: str
@@ -151,8 +152,8 @@ class OutlineEntry(_Model):
 class KnowledgeResult(_Model):
     # Provenance của retrieval; adapter ghi, model không tự khai capability.
     corpus_refs: list[str] = []
-    # Chiến lược phục vụ (ADR 010 §1): `full_context` nạp đầu run, `indexed` qua retrieve_evidence, `outline` (Spec 053)
-    # = thẻ mục lục nạp đầu run (có `outline`) hoặc section đọc qua `retrieve_evidence(section_refs)` (không có `outline`).
+    # Chiến lược phục vụ (ADR 010 §1): `full_context` nạp đầu run, `indexed` qua knowledge_search, `outline` (Spec 053)
+    # = thẻ mục lục nạp đầu run (có `outline`) hoặc section đọc qua `knowledge_read(section_refs)` (không có `outline`).
     # None khi adapter không gắn chiến lược (ví dụ port giả trong test).
     strategy: Literal["full_context", "indexed", "outline"] | None = None
     status: Literal["ok", "no_evidence", "denied", "error"]
@@ -178,7 +179,7 @@ def has_outline(context: "ModelContext") -> bool:
 
 def preloaded_knowledge(result: Mapping[str, Any]) -> bool:
     """Kết quả knowledge nạp đầu run (corpus `full_context`, thẻ mục lục `outline`): nằm ở message ổn định, không bị
-    lược; khác kết quả `retrieve_evidence` (lớn dần theo lượt)."""
+    lược; khác kết quả `knowledge_search`/`knowledge_read` (lớn dần theo lượt)."""
     strategy = result.get("strategy")
     return strategy == "full_context" or (strategy == "outline" and result.get("outline") is not None)
 
@@ -437,7 +438,7 @@ class DelegationRequest(_Model):
 
 
 class MeetingQuery(_Model):
-    """Đối số built-in `find_meeting_time` (Spec 057 §4): tìm khung giờ trống chung để họp với đồng nghiệp trong org.
+    """Đối số built-in `calendar_find_free_slots` (Spec 057 §4): tìm khung giờ trống chung để họp với đồng nghiệp trong org.
 
     Platform chỉ trả khung trống + cờ ai đã biết lịch; không bao giờ trả khối bận của từng người."""
 
@@ -471,8 +472,53 @@ TemplateChangeOperationName = Literal["role.create", "role.update", "role.delete
                                       "agent.set_status"]
 
 
+# --- Spec 063 §3 (C4, C5): routine và thông báo của agent ---
+
+_HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class RoutineListQuery(_Model):
+    """`routine_list`: routine của chính requester (không đối số)."""
+
+
+class RoutineCreateArgs(_Model):
+    """Đối số `routine_create` (cần requester duyệt): lịch chạy hằng ngày `HH:MM` theo timezone, lọc theo ngày trong tuần."""
+
+    task_content: str = Field(min_length=1, max_length=4000, description="Việc agent làm mỗi lần chạy (như một tin nhắn)")
+    schedule: str = Field(pattern=_HHMM, description="Giờ chạy HH:MM (24 giờ)")
+    timezone: str = Field(min_length=1, max_length=64, description="IANA timezone, vd Asia/Ho_Chi_Minh")
+    weekdays: list[int] | None = Field(default=None, description="Ngày trong tuần (1 = thứ Hai … 7 = Chủ nhật); null/rỗng "
+                                                                 "= mọi ngày")
+    agent_id: str | None = Field(default=None, max_length=63, description="Agent chạy routine; null = chính agent này")
+    enabled: bool | None = Field(default=None, description="Bật ngay; null = bật")
+
+
+class RoutineUpdateArgs(_Model):
+    """Đối số `routine_update` (cần requester duyệt): chỉ field khác null được đổi."""
+
+    routine_id: str = Field(min_length=1, max_length=128)
+    task_content: str | None = Field(default=None, min_length=1, max_length=4000)
+    schedule: str | None = Field(default=None, pattern=_HHMM)
+    timezone: str | None = Field(default=None, min_length=1, max_length=64)
+    weekdays: list[int] | None = Field(default=None, description="[] = mọi ngày; null = giữ nguyên")
+    agent_id: str | None = Field(default=None, max_length=63)
+    enabled: bool | None = None
+
+
+class RoutineDeleteArgs(_Model):
+    """Đối số `routine_delete` (cần requester duyệt)."""
+
+    routine_id: str = Field(min_length=1, max_length=128)
+
+
+class NotifyQuery(_Model):
+    """`notify`: thông báo chuông cho requester của run (hoặc người tạo routine với run của routine)."""
+
+    message: str = Field(min_length=1, max_length=1000, description="Nội dung ngắn của thông báo")
+
+
 class TemplateChangeQuery(_Model):
-    """Đối số built-in `template_change` (Spec 058 §8): agent tạo **yêu cầu** sửa Template cho admin duyệt thay
+    """Đối số built-in `template_request_change` (Spec 058 §8): agent tạo **yêu cầu** sửa Template cho admin duyệt thay
     requester. Chỉ mô tả phần thay đổi; platform ghép vào bản hiện hành của role/agent rồi gửi yêu cầu dưới danh tính
     requester. Agent không bao giờ áp thay đổi: admin duyệt ở /admin/ (như phiếu duyệt thường), worker áp bằng quyền
     admin. Field null = không đổi."""
@@ -505,15 +551,19 @@ class TemplateChangeQuery(_Model):
 
 
 class SkillQuery(_Model):
-    """`load_skill` (Spec 062 D24): đọc thân một skill bind cho agent, theo snapshot đã pin của run (progressive
+    """`skill_load` (Spec 062 D24): đọc thân một skill bind cho agent, theo snapshot đã pin của run (progressive
     disclosure — prompt chỉ có danh sách skill)."""
 
     skill_id: str = Field(min_length=1, max_length=63, pattern=r"^[a-z0-9][a-z0-9-]{0,62}$",
                           description="skill_id trong danh sách skill của agent")
+    # Spec 063 §3 (C1): một file kèm của skill (vd `references/x.md`, `scripts/deck.py`); None = thân SKILL.md + danh sách
+    # file kèm.
+    path: str | None = Field(default=None, min_length=1, max_length=300,
+                             description="Đường dẫn file trong thư mục skill (từ danh sách file kèm); bỏ trống = SKILL.md")
 
 
 class SandboxQuery(_Model):
-    """`code_sandbox` backend docker (Spec 031 §2): code Python chạy trong container không mạng của cây run.
+    """`sandbox_run` backend docker (Spec 031 §2): code Python chạy trong container không mạng của cây run.
 
     Khác backend hosted (Spec 024 — code đi trong lượt model của provider), backend docker chạy code như tool call
     thường: platform là bên chạy, gate quyền + audit trước khi chạy, output/file về như tool khác.
@@ -524,13 +574,16 @@ class SandboxQuery(_Model):
 
 
 class ConversationFilesQuery(_Model):
-    """`conversation_files` (Spec 031 §1; Project Lead 08/10/2026 Q9, Q16–Q19): file của hội thoại và file của yêu cầu.
+    """Đối số chung của `files_list` / `files_read` / `files_save` (Spec 031 §1, tách theo Spec 063; Project Lead
+    08/10/2026 Q9, Q16–Q19): file của hội thoại và file của yêu cầu. `op` do tool quyết định.
 
-    - `list`: file của hội thoại (người tải lên, agent đã lưu — kèm gốc) và file của yêu cầu này trong run files area.
-    - `read`: đoạn text theo `file_id` (`rf_…` file của yêu cầu, `cf_…` file hội thoại) hoặc `name`. Đọc file hội thoại
-      thì platform chép nó vào run files area (`/work`) để `code_sandbox` dùng được.
-    - `write`: lưu nội dung text thành **file mới của hội thoại** (yêu cầu sau dùng lại được); không ghi đè, không xóa.
-    - `keep`: giữ một file của yêu cầu (`rf_…`, ví dụ file code sinh ra) thành file mới của hội thoại; `name` tùy chọn.
+    - `list` (`files_list`): file của hội thoại (người tải lên, agent đã lưu — kèm gốc) và file của yêu cầu này trong run files area.
+    - `read` (`files_read`): đoạn text theo `file_id` (`rf_…` file của yêu cầu, `cf_…` file hội thoại) hoặc `name`. Đọc file hội thoại
+      thì platform chép nó vào run files area (`/work`) để `sandbox_run` dùng được.
+    - `write` (`files_save` có `content`): lưu nội dung text thành **file mới của hội thoại** (yêu cầu sau dùng lại
+      được); không ghi đè, không xóa.
+    - `keep` (`files_save` có `file_id`): giữ một file của yêu cầu (`rf_…`, ví dụ file code sinh ra) thành file mới
+      của hội thoại; `name` tùy chọn.
     Chỉ tên file phẳng, không nhận đường dẫn.
     """
 
@@ -538,8 +591,10 @@ class ConversationFilesQuery(_Model):
     name: str | None = Field(default=None, min_length=1, max_length=120,
                              description="read: tên file; write: tên file mới; keep: tên mới (tùy chọn). Không chứa "
                                          "/ \\ hay ..")
-    file_id: str | None = Field(default=None, min_length=3, max_length=40,
-                                description="read: `rf_…` (file của yêu cầu) hoặc `cf_…` (file hội thoại); keep: `rf_…`")
+    # Spec 063: trần như `FileQuery` cũ của `read_file` (file đính kèm cũng đọc qua `files_read`, có thể kèm `file:`).
+    file_id: str | None = Field(default=None, min_length=1, max_length=64,
+                                description="read: `rf_…` (file của yêu cầu) hoặc `cf_…` (file hội thoại, file đính kèm); "
+                                            "keep: `rf_…`")
     content: str | None = Field(default=None, max_length=2_000_000, description="write: nội dung text của file")
     offset: int | None = Field(default=None, ge=0, description="read: ký tự bắt đầu (mặc định 0)")
     limit: int | None = Field(default=None, ge=1, description="read: số ký tự tối đa (mặc định trần của tool)")
@@ -571,59 +626,139 @@ class ConversationFilesQuery(_Model):
         return self
 
 
+class KnowledgeSearchQuery(_Model):
+    """Đối số `knowledge_search` (Spec 063 §2, tách từ `retrieve_evidence`): tìm đoạn trích theo câu truy vấn trên corpus
+    `indexed` được bind và được phép. Runtime chạy bằng `KnowledgeQuery` (không có section_refs)."""
+
+    query: str = Field(description="Câu truy vấn cụ thể")
+    corpus_refs: list[str] = Field(default=[], description="corpus_id trong corpora; rỗng = mọi corpus được phép")
+    filter_refs: list[str] = Field(default=[], description="Bộ lọc của corpus (thường rỗng)")
+
+
+class KnowledgeReadQuery(_Model):
+    """Đối số `knowledge_read` (Spec 063 §2, tách từ `retrieve_evidence(section_refs)`, Spec 053): đọc nguyên văn section
+    của corpus `outline` theo `section_ref` trong thẻ mục lục (`<corpus_id>#<n>`)."""
+
+    section_refs: list[str] = Field(min_length=1, description="section_ref lấy từ mục lục corpus outline")
+
+
+class FilesListQuery(_Model):
+    """Đối số `files_list` (Spec 063 §2, op `list` cũ của `conversation_files`): không có đối số."""
+
+
+class FilesReadQuery(_Model):
+    """Đối số `files_read` (Spec 063 §2): op `read` cũ của `conversation_files` + đọc file đính kèm được đưa cho run
+    (thay `read_file`, Spec 026). Đúng một trong `file_id` hoặc `name`."""
+
+    file_id: str | None = Field(default=None, min_length=1, max_length=64,
+                                description="rf_… (file của yêu cầu), cf_… (file hội thoại hoặc file đính kèm)")
+    name: str | None = Field(default=None, min_length=1, max_length=120, description="Tên file (khi không có file_id)")
+    offset: int | None = Field(default=None, ge=0, description="Ký tự bắt đầu (mặc định 0)")
+    limit: int | None = Field(default=None, ge=1, description="Số ký tự tối đa (mặc định trần của tool)")
+
+
+class FilesSaveQuery(_Model):
+    """Đối số `files_save` (Spec 063 §2): op `write` (có `content`) hoặc `keep` (có `file_id` rf_…) cũ của
+    `conversation_files` — luôn tạo file mới của hội thoại, không ghi đè/xóa."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=120,
+                             description="Tên file mới (bắt buộc khi lưu content; tùy chọn khi giữ file_id)")
+    content: str | None = Field(default=None, max_length=2_000_000, description="Nội dung text của file mới")
+    file_id: str | None = Field(default=None, min_length=1, max_length=64,
+                                description="rf_… của file trong yêu cầu này cần giữ thành file hội thoại")
+
+
+# Spec 063: tên tool built-in theo quy ước `<namespace>_<verb>[_<object>]` (namespace = dịch vụ hoặc tài nguyên). Một tên
+# xuyên suốt: tool_id = tên function model thấy = tên trong `tools.yaml` = span `tool:<id>` = khóa nhãn hoạt động.
+METRICS_TOOL_ID = "metrics_query"
+# Spec 063 §2: tách `retrieve_evidence` — tìm theo query trên corpus `indexed` / đọc section theo mục lục corpus `outline`.
+KNOWLEDGE_SEARCH_TOOL_ID = "knowledge_search"
+KNOWLEDGE_READ_TOOL_ID = "knowledge_read"
+KNOWLEDGE_TOOL_IDS = frozenset({KNOWLEDGE_SEARCH_TOOL_ID, KNOWLEDGE_READ_TOOL_ID})
+# Spec 063 §2: tách `conversation_files` theo thao tác (đọc và ghi là tool riêng); `files_read` thay cả `read_file`.
+FILES_LIST_TOOL_ID = "files_list"
+FILES_READ_TOOL_ID = "files_read"
+FILES_SAVE_TOOL_ID = "files_save"
+FILES_TOOL_IDS = frozenset({FILES_LIST_TOOL_ID, FILES_READ_TOOL_ID, FILES_SAVE_TOOL_ID})
+MEMORY_TOOL_ID = "memory"
+MEETING_TOOL_ID = "calendar_find_free_slots"
+TEMPLATE_CHANGE_TOOL_ID = "template_request_change"
+# Spec 063 §3 (C4): routine của requester. Đọc qua `tool_request`; tạo/sửa/xóa là effect của platform (requester duyệt như
+# effect, chế độ Tự động qua bộ duyệt tự động — ADR 014).
+ROUTINE_LIST_TOOL_ID = "routine_list"
+ROUTINE_WRITE_TOOL_IDS = frozenset({"routine_create", "routine_update", "routine_delete"})
+# Spec 063 §3 (C5): thông báo chuông cho requester / người tạo routine.
+NOTIFY_TOOL_ID = "notify"
+
+
+def files_tool_id(op: str) -> str:
+    """Tool file của một `op` (`ConversationFilesQuery.op`): list → files_list, read → files_read, write/keep →
+    files_save."""
+    return {"list": FILES_LIST_TOOL_ID, "read": FILES_READ_TOOL_ID}.get(op, FILES_SAVE_TOOL_ID)
+
+
 class ToolRequestOutcome(_Model):
     outcome_kind: Literal["tool_request"] = "tool_request"
-    tool: Literal["read_file", "read_metrics", "retrieve_evidence", "memory", "find_meeting_time", "template_change",
-                  "code_sandbox", "conversation_files", "load_skill"]
+    tool: Literal["metrics_query", "knowledge_search", "knowledge_read", "memory", "calendar_find_free_slots",
+                  "template_request_change", "sandbox_run", "files_list", "files_read", "files_save", "skill_load",
+                  "routine_list", "notify"]
     metric_query: MetricQuery | None = None
+    # `knowledge_search` (query trên corpus indexed) và `knowledge_read` (section_refs của corpus outline).
     knowledge_query: KnowledgeQuery | None = None
-    # Spec 026: `read_file` đọc một đoạn văn bản của file hội thoại được đưa cho run.
-    file_query: FileQuery | None = None
     # F16: `memory` chạy một lệnh trên kho `/memories` của agent.
     memory_query: MemoryCommand | None = None
-    # Spec 057 §4: `find_meeting_time` tìm khung giờ trống chung với đồng nghiệp.
+    # Spec 057 §4: `calendar_find_free_slots` tìm khung giờ trống chung với đồng nghiệp.
     meeting_query: MeetingQuery | None = None
-    # Spec 058 §8: `template_change` tạo yêu cầu sửa Template cho admin duyệt.
+    # Spec 058 §8: `template_request_change` tạo yêu cầu sửa Template cho admin duyệt.
     template_change_query: TemplateChangeQuery | None = None
-    # Spec 031 §2: `code_sandbox` backend docker chạy code trong container của cây run.
+    # Spec 031 §2: `sandbox_run` backend docker chạy code trong container của cây run.
     sandbox_query: SandboxQuery | None = None
-    # Spec 031 §1: `conversation_files` — file của hội thoại và của yêu cầu này.
+    # Spec 031 §1 / Spec 063: `files_list` / `files_read` / `files_save` — file của hội thoại và của yêu cầu này; `op` khớp
+    # tool. `files_read` còn đọc file đính kèm được đưa cho run (thay `read_file`, Spec 026).
     conversation_files_query: ConversationFilesQuery | None = None
-    # Spec 062 (D24): `load_skill` — thân skill của agent (snapshot đã pin), không phải tool của Template.
+    # Spec 062 (D24): `skill_load` — thân skill của agent (snapshot đã pin), không phải tool của Template.
     skill_query: SkillQuery | None = None
+    # Spec 063 §3: `routine_list` (routine của requester) và `notify` (thông báo cho requester).
+    routine_query: RoutineListQuery | None = None
+    notify_query: NotifyQuery | None = None
 
     @model_validator(mode="after")
     def _query_matches_tool(self) -> "ToolRequestOutcome":
-        queries = {"read_metrics": self.metric_query, "retrieve_evidence": self.knowledge_query,
-                   "read_file": self.file_query, "memory": self.memory_query,
-                   "find_meeting_time": self.meeting_query, "template_change": self.template_change_query,
-                   "code_sandbox": self.sandbox_query,
-                   "conversation_files": self.conversation_files_query, "load_skill": self.skill_query}
-        names = {"read_metrics": "metric_query", "retrieve_evidence": "knowledge_query", "read_file": "file_query",
-                 "memory": "memory_query", "find_meeting_time": "meeting_query",
-                 "template_change": "template_change_query", "code_sandbox": "sandbox_query",
-                 "conversation_files": "conversation_files_query", "load_skill": "skill_query"}
-        if queries[self.tool] is None or any(query for tool, query in queries.items() if tool != self.tool):
+        names = {"metrics_query": "metric_query", "knowledge_search": "knowledge_query",
+                 "knowledge_read": "knowledge_query", "memory": "memory_query",
+                 "calendar_find_free_slots": "meeting_query", "template_request_change": "template_change_query",
+                 "sandbox_run": "sandbox_query", "files_list": "conversation_files_query",
+                 "files_read": "conversation_files_query", "files_save": "conversation_files_query",
+                 "skill_load": "skill_query", "routine_list": "routine_query", "notify": "notify_query"}
+        filled = {name for name in set(names.values()) if getattr(self, name) is not None}
+        if filled != {names[self.tool]}:
             raise ValueError(f"{self.tool} cần đúng {names[self.tool]}")
+        knowledge = self.knowledge_query
+        if self.tool == KNOWLEDGE_SEARCH_TOOL_ID and knowledge.section_refs:
+            raise ValueError("knowledge_search tìm theo query; đọc section theo mục lục bằng knowledge_read")
+        if self.tool == KNOWLEDGE_READ_TOOL_ID and not knowledge.section_refs:
+            raise ValueError("knowledge_read cần section_refs lấy từ mục lục corpus outline")
+        files = self.conversation_files_query
+        if files is not None and files_tool_id(files.op) != self.tool:
+            raise ValueError(f"{self.tool} không làm op {files.op}")
         return self
 
 
 # ID tool trong cAI (ADR 011 D9): built-in hoặc tool connector khai trong `tools.yaml` của Template.
 ToolIdRef = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
-BUILTIN_TOOL_IDS = frozenset({"read_metrics", "retrieve_evidence", "read_file", "memory", "find_meeting_time",
-                              "template_change", "code_sandbox", "conversation_files", "load_skill"})
+BUILTIN_TOOL_IDS = frozenset({METRICS_TOOL_ID, *KNOWLEDGE_TOOL_IDS, MEMORY_TOOL_ID, MEETING_TOOL_ID,
+                              TEMPLATE_CHANGE_TOOL_ID, "sandbox_run", *FILES_TOOL_IDS, "skill_load",
+                              ROUTINE_LIST_TOOL_ID, NOTIFY_TOOL_ID})
 # Spec 062 (D24): built-in của platform cho skill (progressive disclosure) — mọi agent có skill bind đều có, không khai
 # trong `tools.yaml` của Template (skill bind cho agent đã là binding); thân skill lấy từ snapshot đã pin của run.
-LOAD_SKILL_TOOL_ID = "load_skill"
-# Tool built-in đọc file văn bản người dùng tải lên hội thoại (Spec 026 §2): đi qua `tool_request`, kết quả là
-# `ToolCallResult` với `tool_id` này (nguồn `file:<file_id>`).
-READ_FILE_TOOL_ID = "read_file"
+LOAD_SKILL_TOOL_ID = "skill_load"
 # File đính kèm được đưa vào context lượt model: mỗi file là một `ToolCallResult` với `tool_id` này (evidence
-# `file:<file_id>` chỉ mang mô tả file) để model cite được file mà không cần đọc (Spec 026 §2).
+# `file:<file_id>` chỉ mang mô tả file) để model cite được file mà không cần đọc (Spec 026 §2). Văn bản đọc bằng
+# `files_read` (kết quả `tool_id = files_read`, nguồn `file:<file_id>`).
 ATTACHMENT_TOOL_ID = "attachment"
 # Tool built-in sandbox chạy code: backend hosted (Spec 024) model gọi qua tool hosted của provider trong lượt model;
 # backend docker (Spec 031 §2) model gọi qua `tool_request` với `sandbox_query` — đều không qua `tool_call`.
-SANDBOX_TOOL_ID = "code_sandbox"
+SANDBOX_TOOL_ID = "sandbox_run"
 
 
 class ToolCallOutcome(_Model):
@@ -644,7 +779,7 @@ class ToolCallOutcome(_Model):
         if self.tool_id == SANDBOX_TOOL_ID:
             raise ValueError(f"{SANDBOX_TOOL_ID} chạy code ngay trong lượt model (code interpreter), không qua tool_call")
         if self.tool_id == ATTACHMENT_TOOL_ID:
-            raise ValueError("file đính kèm đã nằm trong context (attachments); đọc văn bản bằng tool_request read_file")
+            raise ValueError("file đính kèm đã nằm trong context (attachments); đọc văn bản bằng tool_request files_read")
         return self
 
 
@@ -895,7 +1030,7 @@ class DebateOption(_Model):
 
 
 class PlanProposalOutcome(PlanContent):
-    """Agent gọi tool `plan` (Spec 042; Spec 062 sửa đổi 10/10/2026): tạo / cập nhật kế hoạch và thẻ bước của yêu cầu.
+    """Agent gọi tool `plan_update` (Spec 042; Spec 062 sửa đổi 10/10/2026): tạo / cập nhật kế hoạch và thẻ bước của yêu cầu.
     Chế độ duyệt Tự động: áp dụng ngay; Duyệt kế hoạch: run dừng chờ requester duyệt / sửa / yêu cầu lập lại. Gọi khi đã
     có kế hoạch được áp dụng = bản sửa đổi (Duyệt kế hoạch: phải duyệt lại nếu đổi bước/agent)."""
 
@@ -914,7 +1049,7 @@ class PlanVersion(PlanContent):
     # Spec 062 (D6): các bước của bản đã duyệt trước bị bỏ ở bản này hoặc bản trước nữa (thẻ bước gạch ngang); bước
     # được thêm lại thì ra khỏi danh sách.
     removed_steps: list[PlanStep] = []
-    # Spec 062 (D22): lúc agent gửi bản này (lời gọi tool `plan`) — mục của bản trong dòng thời gian hội thoại đứng tại
+    # Spec 062 (D22): lúc agent gửi bản này (lời gọi tool `plan_update`) — mục của bản trong dòng thời gian hội thoại đứng tại
     # đây; bản người duyệt sửa giữ giờ của bản đề xuất. None với kế hoạch ghi trước sửa đổi.
     created_at: datetime | None = None
 
@@ -964,7 +1099,7 @@ class PlanContext(_Model):
 
 
 class PlanningOption(_Model):
-    """Agent được bind tool `plan` (Spec 062, sửa đổi 10/10/2026); dữ liệu tham khảo cho model: số lần còn được lập lại
+    """Agent được bind tool `plan_update` (Spec 062, sửa đổi 10/10/2026); dữ liệu tham khảo cho model: số lần còn được lập lại
     kế hoạch và cách kế hoạch được áp dụng."""
 
     revisions_left: int
@@ -1016,7 +1151,7 @@ class JoinTaskOutcome(_Model):
     platform chuyển tin gốc thành câu trả lời (việc đang hỏi requester) hoặc điều hướng của việc #n, rồi kết thúc
     request mới (không câu trả lời riêng). Chỉ run gốc; không cấp quyền."""
 
-    outcome_kind: Literal["join_task"] = "join_task"
+    outcome_kind: Literal["task_join"] = "task_join"
     task_number: int = Field(ge=1)
 
 
@@ -1180,7 +1315,7 @@ class MemberCard(_Model):
     reports_to: str | None = None
     availability: Literal["available", "unavailable"]
     # `room_member` (Spec 055 §6): thành viên khác của phòng chứa run, hỏi được bằng `ask_member`.
-    # `invitee` (Spec 057 §4): người trong org mời họp được (agent bind `find_meeting_time`).
+    # `invitee` (Spec 057 §4): người trong org mời họp được (agent bind `calendar_find_free_slots`).
     relations: list[Literal["requester", "approver", "delegate", "effect_candidate", "task_candidate", "room_member",
                             "invitee"]]
 
@@ -1205,7 +1340,7 @@ class EffectOption(_Model):
 
 
 class CorpusOption(_Model):
-    """Corpus `retrieve_evidence` được dùng trong run: bind cho agent và được phép (ADR 010 §12).
+    """Corpus `knowledge_search`/`knowledge_read` được dùng trong run: bind cho agent và được phép (ADR 010 §12).
 
     Chỉ gồm corpus `indexed`; corpus `full_context` và thẻ mục lục `outline` đã nằm trong `knowledge_results` từ đầu run.
     Dữ liệu tham khảo, không cấp quyền: router vẫn kiểm lại lúc truy xuất.
@@ -1248,8 +1383,8 @@ class AttachmentFile(_Model):
     phải chỉ dẫn.
 
     - Bảng: `row_count`/`column_count`/`columns`/`sheets`; `preview_rows` (vài dòng đầu) chỉ khi agent không có sandbox.
-    - `in_sandbox`: file có trong sandbox của agent (Spec 024). `readable`: đọc được bằng `read_file` (văn bản, agent
-      bind `read_file`). `image_attached`: ảnh được gửi kèm request model lượt này.
+    - `in_sandbox`: file có trong sandbox của agent (Spec 024). `readable`: đọc được bằng `files_read` (văn bản, agent
+      bind `files_read`). `image_attached`: ảnh được gửi kèm request model lượt này.
     - `source_id` = `file:<file_id>`: cite như nguồn.
     """
 
@@ -1301,7 +1436,7 @@ class ModelContext(_Model):
     members: list[MemberCard] = []
     # Chỉ org dùng Template và agent có effect được bind (Spec 009 §5).
     effects: list[EffectOption] = []
-    # Chỉ org dùng Template và agent có retrieve_evidence (Spec 009 §7).
+    # Chỉ org dùng Template và agent có knowledge_search/knowledge_read (Spec 009 §7).
     corpora: list[CorpusOption] = []
     # Tool connector được bind cho agent (Spec 012) và kết quả gọi tool trong run.
     tools: list[ToolOption] = []
@@ -1316,12 +1451,13 @@ class ModelContext(_Model):
     attachments: list[AttachmentFile] = []
     # Spec 031 §1 (Q19, 08/10/2026): tối đa 10 file hội thoại có từ trước yêu cầu này (chưa đưa cho run), mỗi file một
     # dòng chữ: id, tên, gốc (người tải lên / agent lưu, từ yêu cầu nào), "không khả dụng" khi thiếu quyền nguồn. Chỉ agent
-    # bind `conversation_files`; chuỗi thuần (không mang source_id: file chưa được đưa cho run, lấy bằng tool khi cần).
+    # bind `files_list`/`files_read`/`files_save`; chuỗi thuần (không mang source_id: file chưa được đưa cho run, lấy
+    # bằng tool khi cần).
     conversation_files: list[str] = []
     # Spec 036: dòng ngân sách còn lại (lượt model, token, thời gian) do platform sinh cho lượt này; None = không có
     # budget nào được cấu hình (test).
     budget: str | None = None
-    # Spec 042 / Spec 062 (sửa đổi 10/10/2026): agent được bind tool `plan` (None = không lập kế hoạch được) và kế hoạch
+    # Spec 042 / Spec 062 (sửa đổi 10/10/2026): agent được bind tool `plan_update` (None = không lập kế hoạch được) và kế hoạch
     # hiện có của run.
     planning: PlanningOption | None = None
     plan: PlanContext | None = None
@@ -1344,7 +1480,7 @@ class ModelContext(_Model):
     # Spec 055 §5: run con (không phải bên tranh luận) được hỏi agent cha bằng `ask_parent`; ổn định trong run. Không gửi
     # như context.
     can_ask_parent: bool = False
-    # Spec 062 §5: run gốc của request trong hội thoại được gọi `join_task` (ổn định trong run, không gửi như context).
+    # Spec 062 §5: run gốc của request trong hội thoại được gọi `task_join` (ổn định trong run, không gửi như context).
     can_join_task: bool = False
     # Spec 062 §5: lượt đầu của run gốc — việc khác của chính requester với cùng agent gốc còn đang chạy trong hội thoại,
     # mỗi việc một dòng "#n · tên việc · trạng thái" (dữ liệu, không phải chỉ dẫn); rỗng ở lượt khác.

@@ -1,7 +1,7 @@
 """Evidence rule engine (ADR 010 §6, Spec 009 §7).
 
 Template khai trong `rules.yaml` loại claim bắt buộc có evidence, ví dụ "mọi số liệu phải đến từ
-`read_metrics` status ok trong run này" hay "mọi giả thuyết phải cite passage KB". Core không có
+`metrics_query` status ok trong run này" hay "mọi giả thuyết phải cite passage KB". Core không có
 luật evidence theo kịch bản: chỉ luật đã khai được áp dụng. Bất biến platform (observation phải
 cite nguồn trả về thật, `harness.runtime.checks`) vẫn áp cho mọi run.
 
@@ -10,14 +10,15 @@ cite nguồn trả về thật, `harness.runtime.checks`) vẫn áp cho mọi ru
   phải thỏa mọi requirement của rule.
 - `on_missing: block` → chặn trước phê duyệt; `add_limitation` → thêm `message` vào limitations
   để người duyệt thấy.
-- Kết quả knowledge của mọi chiến lược (`indexed` qua tool, `full_context` nạp đầu run) tính là
-  kết quả của `retrieve_evidence`: agent không biết chiến lược nằm sau corpus (ADR 010 §2).
+- Kết quả knowledge của mọi chiến lược (`indexed`/`outline` qua tool, `full_context` nạp đầu run) tính là
+  kết quả của cả `knowledge_search` và `knowledge_read` (Spec 063 §2): agent không biết chiến lược nằm sau corpus
+  (ADR 010 §2).
 - Kết quả tool connector (Spec 012) tính theo đúng `tool_id` của nó (`tool: <tool_id>`, status
   `ok`/`error`).
 - Loại claim: `observation` = mọi observation; `hypothesis` = mọi giả thuyết + observation model
   khai `claim_type = hypothesis`; `metric` = observation model khai `claim_type = metric`, có
   `metric_id`/`formula_ref`, **hoặc** có giá trị số trong câu mà không cite nguồn số liệu nào
-  (`read_metrics`) trả về trong run — số không có nguồn số liệu không được né luật bằng cách khai
+  (`metrics_query`) trả về trong run — số không có nguồn số liệu không được né luật bằng cách khai
   loại khác.
 - Áp dụng cho mọi output: proposal (block chặn trước phê duyệt) và report cuối/routine alert
   (không có gì để chặn: sau một lần sửa, `block` hạ thành `add_limitation`, xem `degrade_block`).
@@ -82,9 +83,10 @@ def returned_sources(
         knowledge += child.knowledge_results
         tools += child.tool_results
     for result in metrics:
-        returned.setdefault(("read_metrics", result.status), set()).update(_metrics_sources(result))
+        returned.setdefault(("metrics_query", result.status), set()).update(_metrics_sources(result))
     for result in knowledge:
-        returned.setdefault(("retrieve_evidence", result.status), set()).update(_knowledge_sources(result))
+        for tool in ("knowledge_search", "knowledge_read"):
+            returned.setdefault((tool, result.status), set()).update(_knowledge_sources(result))
     for result in tools:
         returned.setdefault((result.tool_id, result.status), set()).update(
             item.source_ref.source_id for item in result.evidence)
@@ -92,7 +94,7 @@ def returned_sources(
 
 
 def _metric_sources(returned: dict[tuple[str, str], set[str]]) -> set[str]:
-    return set().union(*(ids for (tool, _), ids in returned.items() if tool == "read_metrics"))
+    return set().union(*(ids for (tool, _), ids in returned.items() if tool == "metrics_query"))
 
 
 def is_metric_claim(item: Observation, metric_sources: set[str]) -> bool:

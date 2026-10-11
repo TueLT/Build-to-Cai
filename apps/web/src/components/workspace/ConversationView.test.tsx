@@ -551,7 +551,7 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     view({ history: flow, requests: [REQUEST], runs: doneRuns, threads: [doneThread], onOpenThread: vi.fn() });
     const line = screen.getByTestId('task-line');
     // Spec 062 (D1, D5 sửa đổi 10/10): việc không gắn bước kế hoạch là một dòng "→ @agent tên ngắn" (không thẻ — thẻ chỉ
-    // đến từ tool `plan`), không brief.
+    // đến từ tool `plan_update`), không brief.
     expect(within(line).queryByTestId('step-card')).toBeNull();
     expect(within(line).getByTestId('task-head')).toHaveTextContent('@sample-analyst');
     expect(within(line).getByTestId('task-title')).toHaveTextContent('Doc so lieu kho');
@@ -778,7 +778,7 @@ describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
   const corpus = (id: string) => ({ source_id: id, connection_ref: 'workspace_drive', provider: 'google' as const,
     locator: `google-drive://${id}`, source_version: 'v1', content_hash: id, citation_ref: id, synthetic: true, access_ref: id });
   const ROOT_CITED = tool('export_kho', 1);
-  const CHILD_ONLY = [tool('drive_search', 2), tool('sheets_outline', 3), corpus('kho-quy-dinh')];
+  const CHILD_ONLY = [tool('drive_search', 2), tool('sheets_describe', 3), corpus('kho-quy-dinh')];
   const root = run({ status: 'succeeded', child_refs: ['run-child'] });
   const child = run({ run_id: 'run-child', agent_ref: CHILD, status: 'succeeded', has_sandbox: true, child_refs: ['run-grand'] });
   const grand = run({ run_id: 'run-grand', agent_ref: GRANDCHILD, status: 'succeeded' });
@@ -802,7 +802,7 @@ describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
     expect(screen.queryByRole('group', { name: 'Chi tiết và nguồn của câu trả lời' })).toBeNull();
     expect(screen.queryByTestId('details-toggle')).toBeNull();
     expect(screen.queryByText(/Dựa trên:/)).toBeNull();
-    expect(document.body).not.toHaveTextContent(/mcp:|drive_search|sheets_outline|kho-quy-dinh/);
+    expect(document.body).not.toHaveTextContent(/mcp:|drive_search|sheets_describe|kho-quy-dinh/);
   });
 
   it('sandbox của agent con không hiện ở hội thoại chính (không gọi API); chỉ có dòng việc cho agent con trực tiếp', () => {
@@ -1383,7 +1383,7 @@ describe('Spec 054: dòng thời gian, câu tiến độ, câu trả lời đầ
 
   it('Spec 062 (D19): dòng vết xong tại chỗ khi lời gọi xong — không dời xuống cuối, không thu gọn khi lượt kết thúc', async () => {
     const item = (status: 'ok' | 'running') => ({ step_id: 'run-1:tool:1', run_id: 'run-1', agent_ref: AGENT,
-      kind: 'tool_call', status, step_no: 1, tool_id: 'load_skill', activity_label: 'đọc kỹ năng Lập kế hoạch',
+      kind: 'tool_call', status, step_no: 1, tool_id: 'skill_load', activity_label: 'đọc kỹ năng Lập kế hoạch',
       outcome_kind: null, reasoning_requested: false, reasoning_summary: null, started_at: at(1),
       finished_at: status === 'ok' ? at(2) : null });
     let current: 'ok' | 'running' = 'running';
@@ -1425,7 +1425,7 @@ describe('Spec 054: dòng thời gian, câu tiến độ, câu trả lời đầ
     stubFetch((url) => (url.includes('/runs/run-1/plan') ? jsonResponse({ ...PLAN_VIEW, approved: v2, history: [v1] })
       : url.includes('/runs/run-1/activity') ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: [
         { step_id: 'run-1:tool:0', run_id: 'run-1', agent_ref: AGENT, kind: 'tool_call', status: 'ok', step_no: 0,
-          tool_id: 'load_skill', activity_label: 'đọc kỹ năng Lập kế hoạch', reasoning_requested: false,
+          tool_id: 'skill_load', activity_label: 'đọc kỹ năng Lập kế hoạch', reasoning_requested: false,
           started_at: at(1), finished_at: at(1) }] }) : undefined));
     const done = { thread_id: 'asg-a', conversation_id: 'conv-1', parent_thread_id: null, depth: 0, root_run_id: 'run-1',
       request_id: 'req-1', parent_run_id: 'run-1', child_run_id: 'run-a', from_agent_ref: AGENT, to_agent_ref: 'stock-analyst',
@@ -1820,7 +1820,7 @@ describe('ConversationView — phòng vòng 2 (mục B, D, E, F, G)', () => {
         step('t1', 'tool_call', 2, { tool_id: 'fleet_db.vehicle_status_asof', activity_label: 'vehicle_status_asof · 200000' }),
         step('t2', 'tool_call', 3, { tool_id: 'fleet_db.vehicle_status_asof' }),
         step('s1', 'sandbox_exec', 4, { call_id: 'ci_1' }),
-        step('t3', 'tool_call', 12, { tool_id: 'retrieve_evidence' }),
+        step('t3', 'tool_call', 12, { tool_id: 'knowledge_search' }),
         step('s2', 'sandbox_exec', 13, { call_id: 'ci_2' }),
       ] });
       if (url.includes('/runs/run-a/sandbox-executions')) return jsonResponse({ run_id: 'run-a', items: ['ci_1', 'ci_2'].map((id) => ({
@@ -1919,7 +1919,7 @@ describe('Spec 062 §5–6: #n, thẻ việc ghim, phòng không tự trả lờ
     expect(composer()).toHaveValue('#1 ');
   });
 
-  it('dòng "→ Đã gửi vào #n …" (join_task) là dòng mờ, không phải câu trả lời của agent', () => {
+  it('dòng "→ Đã gửi vào #n …" (task_join) là dòng mờ, không phải câu trả lời của agent', () => {
     const joined = message({ message_id: 'msg:run-7:joined', author_ref: AGENT, kind: 'joined', run_id: 'run-7',
       request_id: 'req-7', sequence: 2, text: '→ Đã gửi vào #2 Lập lịch ca sáng' });
     view({ history: [opening(7, '@sample-orchestrator ưu tiên ca sáng'), joined],

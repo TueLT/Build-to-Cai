@@ -7,7 +7,7 @@ describe('stripCitations', () => {
     expect(stripCitations('Phạm vi kho A [51c3c6cba2364ac6b28efde5864f464c:0].')).toBe('Phạm vi kho A.');
     expect(stripCitations('Theo quy trình [mau-ke-hoach/1o4mAbCdEf#**4\\. Nguyên tắc chung**] và số liệu'))
       .toBe('Theo quy trình và số liệu');
-    expect(stripCitations('Hai nguồn [51c3c6cba2364ac6b28efde5864f464c:1, mcp:export_kpi:0123456789abcdef0123456789abcdef]'))
+    expect(stripCitations('Hai nguồn [51c3c6cba2364ac6b28efde5864f464c:1, mcp:fleet_export_kpi:0123456789abcdef0123456789abcdef]'))
       .toBe('Hai nguồn');
     expect(stripCitations('Tính lại [sandbox:call_1]; đối chiếu [file:rf_123]')).toBe('Tính lại; đối chiếu');
   });

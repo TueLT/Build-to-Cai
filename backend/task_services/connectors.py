@@ -636,7 +636,7 @@ def _in_family(entry: DirectoryEntry, tool_name: str) -> bool:
 def _unbindable_reason(tool: Any, template: Template) -> str | None:
     """Lý do (mã ổn định) một tool của server không bind được; None = bind được.
 
-    Tool server tự khai `readOnlyHint: false` (tool ghi, ví dụ `sheets_append_values` của Google, Spec 023) không bật
+    Tool server tự khai `readOnlyHint: false` (tool ghi, ví dụ `sheets_append_rows` của Google, Spec 023) không bật
     được thành tool đọc gọi trực tiếp: `write_tool` — khai trong Template qua effect `kind: tool` (Spec 022).
     """
     tool_id = tool_id_for(tool.name)

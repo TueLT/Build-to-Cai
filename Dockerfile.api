@@ -11,7 +11,8 @@ RUN uv sync --locked --no-dev
 COPY backend/ ./
 COPY configs/ /app/configs/
 COPY templates/ /app/templates/
-RUN useradd --uid 10001 --create-home cai
+# Spec 064: `/data` là điểm mount của named volume `cai-data` (CAI_DATA_DIR=/data); tạo sẵn để volume mới thuộc user cai.
+RUN useradd --uid 10001 --create-home cai && mkdir -p /data && chown cai:cai /data
 USER cai
 EXPOSE 8000
 CMD ["uvicorn", "--factory", "api.main:create_app", "--host", "0.0.0.0", "--port", "8000"]

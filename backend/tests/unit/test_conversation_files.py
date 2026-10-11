@@ -1,9 +1,10 @@
-"""Built-in `conversation_files` (Spec 031 §1; Project Lead 08/10/2026 Q9, Q16–Q20).
+"""Built-in `files_list` / `files_read` / `files_save` (Spec 031 §1, tách theo Spec 063; Project Lead 08/10/2026 Q9,
+Q16–Q20).
 
 Store giả theo protocol (PostgreSQL thật là test integration `test_conversation_files_store.py`); trọng tâm: ranh giới file
 của yêu cầu (`source.read` từng file), file hội thoại chỉ dùng được khi được phép (membership + câu trả lời đã chia sẻ,
 Q20; không khả dụng thì không có nội dung, không lấy vào run), gốc file (người/agent), lưu chỉ khi agent gọi
-`write`/`keep`, không nhận đường dẫn.
+`files_save` (op `write`/`keep`), không nhận đường dẫn; tool_id của kết quả và quyền dùng tool theo op.
 """
 
 import hashlib
@@ -13,7 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from harness.runtime.conversation_files import (
-    CONVERSATION_FILES_TOOL_ID, ConversationFilesContextModel, ConversationFilesTool, origin_tag,
+    ConversationFilesContextModel, ConversationFilesTool, origin_tag,
 )
 from harness.runtime.sandbox import RunFile
 from harness.runtime.types import ConversationFilesQuery, ModelContext, SandboxQuery, ToolRequestOutcome
@@ -35,7 +36,7 @@ def conv_row(file_id: str, name: str, *, origin: str = "user", kind: str = "text
             "sha256": hashlib.sha256(file_id.encode()).hexdigest(), "table_meta": None,
             "created_at": created or START - timedelta(days=1), "deleted_at": None, "origin": origin,
             "agent_id": agent_id, "source_run_id": "run_old" if origin == "agent" else None,
-            "sources": ["mcp:export_tinh_trang_xe:c9"] if origin == "agent" else []}
+            "sources": ["mcp:fleet_export_vehicles:c9"] if origin == "agent" else []}
 
 
 class FakeStore:
@@ -139,17 +140,26 @@ def test_query_rejects_paths_and_mismatched_fields(payload):
 
 def test_query_valid_shapes_and_outcome():
     assert ConversationFilesQuery.model_validate({"op": "keep", "file_id": "file:rf_1", "name": "bao-cao.docx"})
-    outcome = ToolRequestOutcome.model_validate({"outcome_kind": "tool_request", "tool": "conversation_files",
+    outcome = ToolRequestOutcome.model_validate({"outcome_kind": "tool_request", "tool": "files_list",
                                                  "conversation_files_query": {"op": "list"}})
     assert outcome.conversation_files_query.op == "list"
     with pytest.raises(ValidationError):
-        ToolRequestOutcome.model_validate({"outcome_kind": "tool_request", "tool": "conversation_files",
+        ToolRequestOutcome.model_validate({"outcome_kind": "tool_request", "tool": "files_list",
                                            "sandbox_query": SandboxQuery(code="print(1)")})
+    # Spec 063 §2: op phải khớp tool (đọc và ghi là tool riêng).
+    for tool, op in (("files_list", "read"), ("files_read", "keep"), ("files_save", "list")):
+        query = {"op": op, **({"name": "a.txt"} if op == "read" else {"file_id": "rf_1"} if op == "keep" else {})}
+        with pytest.raises(ValidationError, match=f"{tool} không làm op {op}"):
+            ToolRequestOutcome.model_validate({"outcome_kind": "tool_request", "tool": tool,
+                                               "conversation_files_query": query})
 
 
 def test_tool_denied_without_binding_grant():
-    tool, _ = make_tool(permits=lambda scope, source: source != CONVERSATION_FILES_TOOL_ID)
+    tool, _ = make_tool(permits=lambda scope, source: source != "files_list")
     assert run(tool, op="list").status == "denied"
+    # Quyền dùng tool theo từng tool: thiếu grant `files_list` không chặn `files_save`.
+    saved = run(tool, op="write", name="a.txt", content="x")
+    assert saved.status == "ok" and saved.tool_id == "files_save"
 
 
 # --- Gốc file (Q18) ---
@@ -175,6 +185,7 @@ def test_list_shows_conversation_files_with_origin_and_unavailable_and_permitted
     result = run(tool, op="list")
     text = result.limitations[0]
     assert result.status == "ok" and not result.evidence  # danh sách không phải nguồn
+    assert result.tool_id == "files_list"  # Spec 063: tool_id theo op
     assert "cf_u · lich-xuong.xlsx — tải lên bởi Trưởng xưởng" in text
     assert "cf_a · bao-cao-xe.docx — agent A01 Quản lý đội xe, từ yêu cầu" in text and "không khả dụng" in text
     assert "so-lieu.csv" in text and "secret.csv" not in text
@@ -187,7 +198,7 @@ def test_read_run_file_by_name_chunks_and_cites_original_source():
     file = run_file("báo cáo.txt", b"x" * 1500, file_id="rf_1", source="sandbox:call9", origin="sandbox")
     tool, _ = make_tool([file], content=b"x" * 1500)
     result = run(tool, op="read", name="bao-cao.txt", offset=1400)
-    assert result.status == "ok" and result.truncated is False
+    assert result.status == "ok" and result.truncated is False and result.tool_id == "files_read"
     assert len(result.evidence[0].excerpt) == 100
     ref = result.evidence[0].source_ref
     assert (ref.source_id, ref.provider) == ("sandbox:call9", "sandbox")  # không thêm provider mới
@@ -224,7 +235,7 @@ def test_read_binary_conversation_file_returns_metadata_only():
     result = run(tool, op="read", name="lich.xlsx")
     assert result.status == "ok" and conv.pulled == ["cf_x"]
     assert result.evidence[0].passage_locator == "metadata"
-    assert any("code_sandbox" in item for item in result.limitations)
+    assert any("sandbox_run" in item for item in result.limitations)
 
 
 def test_read_missing_file_is_structured_error():
@@ -316,7 +327,7 @@ def test_context_model_only_for_agents_bound_to_tool(monkeypatch):
     monkeypatch.setattr(module, "effective_tools", lambda config: list(config.tools))
     tool, _ = make_tool(rows=[conv_row("cf_u", "lich.txt")])
     context = ModelContext(run_id="run_child", agent_id="a", phase="act", objective="x", scope_ref="scope")
-    bound = ConversationFilesContextModel(_Echo(), tool, _Registry(["conversation_files"])).decide(context)
+    bound = ConversationFilesContextModel(_Echo(), tool, _Registry(["files_read"])).decide(context)
     assert bound.conversation_files and bound.conversation_files[0].startswith("cf_u · lich.txt")
-    unbound = ConversationFilesContextModel(_Echo(), tool, _Registry(["code_sandbox"])).decide(context)
+    unbound = ConversationFilesContextModel(_Echo(), tool, _Registry(["sandbox_run"])).decide(context)
     assert unbound.conversation_files == []

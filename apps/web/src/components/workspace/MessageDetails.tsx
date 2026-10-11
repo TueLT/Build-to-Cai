@@ -20,7 +20,7 @@ type Report = NonNullable<Message['report']>;
 /** Báo cáo của agent con (`agent_report`): giờ báo cáo và mở luồng của việc. */
 export type ReportResolver = (ref: SourceRefExt) => { time?: string | null; onOpen?: () => void } | undefined;
 
-/** Tên tool connector cũ đọc được: "export_tinh_trang_xe" → "export tinh trang xe". */
+/** Tên tool connector cũ đọc được: "fleet_export_vehicles" → "fleet export vehicles". */
 function toolLabel(tool: string): string {
   return tool.split('.').pop()!.replace(/[_-]+/g, ' ').trim();
 }

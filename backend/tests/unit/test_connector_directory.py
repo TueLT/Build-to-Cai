@@ -133,7 +133,7 @@ def test_only_org_admin_gets_connector_manage(tmp_path, name, org, admin, others
     # connector.manage không cho dùng tool hay đọc kết quả tool.
     context = ExecutionContext(context_id="ctx", org_id=org, initiator_user_id=admin)
     for action, rtype, rid in ((Action.TOOL_EXECUTE, ResourceType.TOOL, "ticket_lookup"),
-                               (Action.SOURCE_READ, ResourceType.SOURCE, "read_metrics")):
+                               (Action.SOURCE_READ, ResourceType.SOURCE, "metrics_query")):
         resource = ResourceRef(org_id=org, resource_type=rtype, resource_id=rid)
         assert evaluator.authorize(context, action, resource).authorization is Authorization.DENY
 
@@ -212,12 +212,12 @@ def test_requester_tool_use_follows_agent_execute():
 def test_builtin_read_metrics_also_follows_agent_execute():
     policy = _policy("_sample")
     decision = _tool_decision(policy, ORG, "user-sample-manager", "stock-analyst", Action.SOURCE_READ,
-                              ResourceType.SOURCE, "read_metrics")
+                              ResourceType.SOURCE, "metrics_query")
     assert decision.authorization is Authorization.ALLOW
-    # Không có agent.execute trên agent nào bind/delegate read_metrics → không dùng được (Spec 058: area-director nay
+    # Không có agent.execute trên agent nào bind/delegate metrics_query → không dùng được (Spec 058: area-director nay
     # chạy được sample-orchestrator nên không còn là ví dụ này).
     no_role = _tool_decision(policy, ORG, "user-sample-no-role", "stock-analyst", Action.SOURCE_READ,
-                             ResourceType.SOURCE, "read_metrics")
+                             ResourceType.SOURCE, "metrics_query")
     assert no_role.authorization is Authorization.DENY
     # Corpus giữ readers (ADR 010): agent.execute không tự cấp knowledge.retrieve.
     assert not any(g.principal_id == "user-sample-manager" and g.grant_id.startswith("agent_tool:")

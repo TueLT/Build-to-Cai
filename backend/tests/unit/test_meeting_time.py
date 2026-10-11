@@ -82,10 +82,10 @@ def test_slots_skip_weekends_and_honor_earliest_latest():
 
 
 def test_tool_request_carries_meeting_query():
-    outcome = ToolRequestOutcome(tool="find_meeting_time", meeting_query=query())
+    outcome = ToolRequestOutcome(tool="calendar_find_free_slots", meeting_query=query())
     assert outcome.meeting_query.duration_minutes == 30
     with pytest.raises(ValueError):
-        ToolRequestOutcome(tool="find_meeting_time")
+        ToolRequestOutcome(tool="calendar_find_free_slots")
     with pytest.raises(ValueError):
         MeetingQuery(attendee_ids=[], duration_minutes=30)
     with pytest.raises(ValueError):

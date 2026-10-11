@@ -1,9 +1,9 @@
-"""Spec 062 (D24): skill nạp theo nhu cầu bằng built-in `load_skill` (progressive disclosure). Dữ liệu FIXTURE tổng hợp.
+"""Spec 062 (D24): skill nạp theo nhu cầu bằng built-in `skill_load` (progressive disclosure). Dữ liệu FIXTURE tổng hợp.
 
 - Protocol native: prompt chỉ có danh sách skill (id, tên, khi nào dùng), không có thân; `/<skill_id>` vẫn nạp sẵn thân
   skill được yêu cầu. Protocol decision giữ khối đầy đủ (test_template_skills).
-- `load_skill` chỉ đọc skill bind cho agent trong snapshot đã pin; skill không bind → lỗi có cấu trúc.
-- Graph: lời gọi `load_skill` là một lời gọi tool như built-in khác (dòng hoạt động "đọc kỹ năng <tên>", kết quả vào
+- `skill_load` chỉ đọc skill bind cho agent trong snapshot đã pin; skill không bind → lỗi có cấu trúc.
+- Graph: lời gọi `skill_load` là một lời gọi tool như built-in khác (dòng hoạt động "đọc kỹ năng <tên>", kết quả vào
   `tool_results`); skill được yêu cầu bằng `/<skill_id>` có dòng hoạt động "dùng kỹ năng … (được yêu cầu)" ở bước 0.
 """
 
@@ -19,7 +19,7 @@ from test_template_skills import ANALYST, ORCH, _snapshot, _template
 from agents.snapshot import SnapshotAgentRegistry
 
 PLAN_TEXT = "Lập kế hoạch FIXTURE\nKhi dùng: Trước khi giao việc nhiều bước\n\nGhi đủ các bước FIXTURE."
-SKILLS = {topo.COORDINATOR: [("lap-ke-hoach", PLAN_TEXT)]}
+SKILLS = {topo.COORDINATOR: [("planning-work", PLAN_TEXT)]}
 
 
 def loader(skills=None, cap: int = 10_000) -> SkillLoader:
@@ -41,15 +41,15 @@ def test_native_prompt_lists_skills_without_bodies():
     text = native_prompt()
     assert "- stock-review: Rà soát tồn kho theo kho — khi dùng: Dùng khi được giao rà soát" in text
     assert "- stock-recount: Kiểm đếm lại — khi dùng: Khi số liệu hai kỳ lệch lớn" in text
-    # Thân skill không nằm trong prompt: model đọc bằng load_skill.
-    assert "Gọi read_metrics cho tồn kho" not in text and "Đọc lại số liệu từng ngày" not in text
-    assert "<<<skill" not in text and "load_skill(skill_id)" in text
-    assert "Tool khả dụng theo config:" in text and "load_skill" in text.split("Tool khả dụng theo config:")[1]
+    # Thân skill không nằm trong prompt: model đọc bằng skill_load.
+    assert "Gọi metrics_query cho tồn kho" not in text and "Đọc lại số liệu từng ngày" not in text
+    assert "<<<skill" not in text and "skill_load(skill_id)" in text
+    assert "Tool khả dụng theo config:" in text and "skill_load" in text.split("Tool khả dụng theo config:")[1]
     # Danh sách giống nhau ở mọi run của agent (prefix cho prompt cache).
     assert text == native_prompt(objective="Việc khác hoàn toàn")
-    # Agent không bind skill: không có khối skill, không có load_skill.
+    # Agent không bind skill: không có khối skill, không có skill_load.
     other = native_prompt(agent_id=ORCH)
-    assert "Skill của agent" not in other and "load_skill(skill_id)" not in other
+    assert "Skill của agent" not in other and "skill_load(skill_id)" not in other
 
 
 def test_native_requested_skill_body_is_preloaded_after_the_list():
@@ -58,7 +58,7 @@ def test_native_requested_skill_body_is_preloaded_after_the_list():
     assert "<<<skill stock-recount>>>\nĐọc lại số liệu từng ngày trước khi kết luận.\n<<<hết skill stock-recount>>>" in text
     # Danh sách vẫn đứng trước, đúng thứ tự bind; skill không được yêu cầu vẫn chỉ có tên.
     assert text.index("- stock-review:") < text.index("- stock-recount:") < text.index("<<<skill stock-recount>>>")
-    assert "Gọi read_metrics cho tồn kho" not in text
+    assert "Gọi metrics_query cho tồn kho" not in text
     # Không bind / không ở đầu tin: chữ bình thường.
     assert "Requester yêu cầu skill" not in native_prompt(objective="/ghost kho HN")
 
@@ -76,37 +76,37 @@ def test_skill_parts_and_list_block_fallbacks():
 def test_load_skill_function_maps_to_tool_request():
     catalog = native.build_catalog(ModelContext(run_id="r", agent_id="a", phase="act", objective="o", scope_ref="s"),
                                    {LOAD_SKILL_TOOL_ID})
-    assert "load_skill" in [item.name for item in catalog.functions]
-    outcome = catalog.parse([native.FunctionCall(name="load_skill", arguments='{"skill_id": "lap-ke-hoach"}',
+    assert "skill_load" in [item.name for item in catalog.functions]
+    outcome = catalog.parse([native.FunctionCall(name="skill_load", arguments='{"skill_id": "planning-work"}',
                                                  call_id="c1")],
                             ModelContext(run_id="r", agent_id="a", phase="act", objective="o", scope_ref="s"))
     (call,) = outcome["calls"]  # tool lấy dữ liệu: lô (gọi được cùng lượt với tool đọc khác)
-    assert ToolRequestOutcome.model_validate(call).skill_query == SkillQuery(skill_id="lap-ke-hoach")
+    assert ToolRequestOutcome.model_validate(call).skill_query == SkillQuery(skill_id="planning-work")
     # Không bind skill: không có function.
     bare = native.build_catalog(ModelContext(run_id="r", agent_id="a", phase="act", objective="o", scope_ref="s"), set())
-    assert "load_skill" not in [item.name for item in bare.functions]
+    assert "skill_load" not in [item.name for item in bare.functions]
 
 
 def test_loader_returns_bound_body_and_refuses_unbound():
     port = loader()
-    ok = port.run(SkillQuery(skill_id="lap-ke-hoach"), agent_id=topo.COORDINATOR, call_id="c1")
+    ok = port.run(SkillQuery(skill_id="planning-work"), agent_id=topo.COORDINATOR, call_id="c1")
     assert ok.status == "ok" and ok.evidence == []  # không phải nguồn để cite, không bị lược khỏi context
-    assert ok.limitations == ["<<<skill lap-ke-hoach — Lập kế hoạch FIXTURE>>>\nGhi đủ các bước FIXTURE.\n"
-                              "<<<hết skill lap-ke-hoach>>>"]
+    assert ok.limitations == ["<<<skill planning-work — Lập kế hoạch FIXTURE>>>\nGhi đủ các bước FIXTURE.\n"
+                              "<<<hết skill planning-work>>>"]
     # Skill của agent khác / không có: lỗi có cấu trúc, không đọc skill của agent khác.
-    other = port.run(SkillQuery(skill_id="lap-ke-hoach"), agent_id=topo.KB, call_id="c2")
+    other = port.run(SkillQuery(skill_id="planning-work"), agent_id=topo.KB, call_id="c2")
     assert other.status == "error" and other.error.code == "not_allowed" and other.limitations == []
     ghost = port.run(SkillQuery(skill_id="ghost"), agent_id=topo.COORDINATOR, call_id="c3")
-    assert ghost.error.code == "not_allowed" and "lap-ke-hoach" in ghost.error.message
+    assert ghost.error.code == "not_allowed" and "planning-work" in ghost.error.message
     # Trần kích thước hiện hành bị hạ sau khi seed: không trả thân.
-    assert loader(cap=1).run(SkillQuery(skill_id="lap-ke-hoach"), agent_id=topo.COORDINATOR).status == "error"
-    assert port.names(topo.COORDINATOR) == {"lap-ke-hoach": "Lập kế hoạch FIXTURE"}
+    assert loader(cap=1).run(SkillQuery(skill_id="planning-work"), agent_id=topo.COORDINATOR).status == "error"
+    assert port.names(topo.COORDINATOR) == {"planning-work": "Lập kế hoạch FIXTURE"}
 
 
 def test_activity_label_uses_skill_name():
-    outcome = {"outcome_kind": "tool_request", "tool": LOAD_SKILL_TOOL_ID, "skill_query": {"skill_id": "lap-ke-hoach"}}
-    assert tool_activity_label(outcome, skill_names={"lap-ke-hoach": "Lập kế hoạch"}) == "đọc kỹ năng Lập kế hoạch"
-    assert tool_activity_label(outcome) == "đọc kỹ năng lap-ke-hoach"
+    outcome = {"outcome_kind": "tool_request", "tool": LOAD_SKILL_TOOL_ID, "skill_query": {"skill_id": "planning-work"}}
+    assert tool_activity_label(outcome, skill_names={"planning-work": "Lập kế hoạch"}) == "đọc kỹ năng Lập kế hoạch"
+    assert tool_activity_label(outcome) == "đọc kỹ năng planning-work"
 
 
 # --- Graph ---
@@ -118,7 +118,7 @@ def test_graph_runs_load_skill_as_builtin_tool_with_activity_line():
     def act(ctx: ModelContext):
         seen.append(ctx)
         if not ctx.tool_results:
-            return ToolRequestOutcome(tool="load_skill", skill_query=SkillQuery(skill_id="lap-ke-hoach"))
+            return ToolRequestOutcome(tool="skill_load", skill_query=SkillQuery(skill_id="planning-work"))
         return topo.plan_delegate(ctx)
 
     activity = RecordingActivity()
@@ -141,20 +141,20 @@ def test_graph_without_skills_returns_tool_unavailable():
     def act(ctx: ModelContext):
         seen.append(ctx)
         if len(seen) == 1:
-            return ToolRequestOutcome(tool="load_skill", skill_query=SkillQuery(skill_id="lap-ke-hoach"))
+            return ToolRequestOutcome(tool="skill_load", skill_query=SkillQuery(skill_id="planning-work"))
         return topo.plan_delegate(ctx)
 
     h = topo.make_harness({(topo.COORDINATOR, "act"): act})
     topo.run_to_approval(h)
     # Không bind skill: hành động bị trả lại model kèm tool khả dụng, không chạy.
-    assert "load_skill" in (seen[1].feedback or "") and not seen[1].tool_results
+    assert "skill_load" in (seen[1].feedback or "") and not seen[1].tool_results
 
 
 def test_requested_skill_is_one_activity_line_at_step_zero():
     activity = RecordingActivity()
     h = topo.make_harness(activity=activity, skills=loader())
     root = h.coordinator.start_run(org_id=topo.ORG, initiator_id=topo.FIXTURE_INITIATOR,
-                                   objective="/lap-ke-hoach FIXTURE điều tra", scope_ref="FIXTURE_scope",
+                                   objective="/planning-work FIXTURE điều tra", scope_ref="FIXTURE_scope",
                                    input_refs=["FIXTURE_alert"], task_id="FIXTURE_task")
     h.coordinator.dispatch_pending(root.run_id)
     started = [item for item in activity.of("tool.call_started") if item["run_id"] == root.run_id]
@@ -175,8 +175,8 @@ def test_parallel_calls_of_one_turn_are_separate_activity_lines():
     def act(ctx: ModelContext):
         if not ctx.tool_results:
             return ToolBatchOutcome(calls=[
-                ToolRequestOutcome(tool="load_skill", skill_query=SkillQuery(skill_id="lap-ke-hoach")),
-                ToolRequestOutcome(tool="load_skill", skill_query=SkillQuery(skill_id="ghost"))],
+                ToolRequestOutcome(tool="skill_load", skill_query=SkillQuery(skill_id="planning-work")),
+                ToolRequestOutcome(tool="skill_load", skill_query=SkillQuery(skill_id="ghost"))],
                 call_refs=["c1", "c2"])
         return topo.plan_delegate(ctx)
 

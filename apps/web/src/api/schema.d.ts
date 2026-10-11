@@ -155,6 +155,14 @@ export interface paths {
      */
     delete: operations["delete_template_agent"];
   };
+  "/api/v1/admin/template-config/skill-file": {
+    /**
+     * Get Template Skill File
+     * @description Spec 063 §3: nội dung một file trong thư mục skill (text; `scripts/`, `assets/` đọc từ kho blob) để xem ở màn
+     * Template; cần `role.manage` như đọc cấu hình.
+     */
+    get: operations["get_template_skill_file"];
+  };
   "/api/v1/admin/template-versions": {
     /**
      * List Admin Template Versions
@@ -3077,6 +3085,8 @@ export interface components {
       task_content: string;
       /** Timezone */
       timezone: string;
+      /** Weekdays */
+      weekdays?: number[] | null;
     };
     /**
      * CreateTemplateChangeCommand
@@ -4850,6 +4860,8 @@ export interface components {
       timezone: string;
       /** Version */
       version: number;
+      /** Weekdays */
+      weekdays?: number[] | null;
     };
     /**
      * RunActivityItemView
@@ -5232,6 +5244,26 @@ export interface components {
       item_id: string;
       /** Site Id */
       site_id: string;
+    };
+    /**
+     * SkillFileView
+     * @description Một file trong thư mục skill (Spec 063 §3): `text` = nội dung khi là text UTF-8 (file `references/…` sửa được trong
+     * `content.skills[].references`; `scripts/`, `assets/` chỉ xem), None khi là file nhị phân.
+     */
+    SkillFileView: {
+      /** Path */
+      path: string;
+      /** Size */
+      size: number;
+      /** Skill Id */
+      skill_id: string;
+      /** Text */
+      text?: string | null;
+      /**
+       * Truncated
+       * @default false
+       */
+      truncated?: boolean;
     };
     /**
      * SkillOption
@@ -6052,6 +6084,8 @@ export interface components {
       task_content?: string | null;
       /** Timezone */
       timezone?: string | null;
+      /** Weekdays */
+      weekdays?: number[] | null;
     };
     /**
      * UpdateUserPreferencesCommand
@@ -7384,6 +7418,67 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["DeleteAgentReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Template Skill File
+   * @description Spec 063 §3: nội dung một file trong thư mục skill (text; `scripts/`, `assets/` đọc từ kho blob) để xem ở màn
+   * Template; cần `role.manage` như đọc cấu hình.
+   */
+  get_template_skill_file: {
+    parameters: {
+      query: {
+        skill_id: string;
+        path: string;
+        version?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SkillFileView"];
         };
       };
       /** @description Unauthorized */

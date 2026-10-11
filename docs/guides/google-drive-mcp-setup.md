@@ -117,8 +117,8 @@ Hết hạn 7 ngày (Testing) hoặc bị thu hồi ở <https://myaccount.googl
 
 | Tool | Tier nên bind | Làm gì | Trần |
 | --- | --- | --- | --- |
-| `sheets_append_values(spreadsheet_id, range, values)` | `W` | Thêm dòng vào cuối bảng | 100 dòng, 1000 ô |
-| `sheets_update_values(spreadsheet_id, range, values)` | `X` (server khai `destructiveHint`) | Ghi đè ô trong range có ô cụ thể (`Sheet1!B2:D5` hoặc ô neo `Sheet1!B2`); kết quả có `previous_values` (giá trị/công thức cũ của cả range) để khôi phục | 200 ô |
+| `sheets_append_rows(spreadsheet_id, range, values)` | `W` | Thêm dòng vào cuối bảng | 100 dòng, 1000 ô |
+| `sheets_update_cells(spreadsheet_id, range, values)` | `X` (server khai `destructiveHint`) | Ghi đè ô trong range có ô cụ thể (`Sheet1!B2:D5` hoặc ô neo `Sheet1!B2`); kết quả có `previous_values` (giá trị/công thức cũ của cả range) để khôi phục | 200 ô |
 | `drive_create_file(name, folder_id, content, kind)` | `W` | Tạo Google Docs (`document`, content là text), Google Sheets (`spreadsheet`, content là JSON mảng hai chiều) hoặc file text (`text`); `folder_id` rỗng = My Drive | 20000 ký tự |
 
 - `values` là **chuỗi JSON** mảng hai chiều, ví dụ `[["TCK-1002", "dong_ticket"]]` (cAI chỉ nhận đối số scalar); ô là string/number/boolean/null, tối đa 1000 ký tự. Giá trị ghi `RAW`: chuỗi bắt đầu bằng `=` không thành công thức.

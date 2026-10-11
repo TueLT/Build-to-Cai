@@ -43,12 +43,12 @@ NO_ROLE_B = "user-b-no-role"
 GOOGLE = "google-workspace"
 # Tool đọc của server (Spec 016/024 + Spec 032: liệt kê thư mục, toàn văn, bố cục Sheet, xem trước tool ghi, Calendar),
 # theo tên. Họ `personal_*` (Spec 032) thuộc mục `user_oauth` nên không có trong xem trước của mục org.
-GOOGLE_TOOLS = ["calendar_list_calendars", "calendar_list_events", "drive_export_text", "drive_list_folder", "drive_read",
-                "drive_search", "sheets_export", "sheets_outline", "sheets_preview_write", "sheets_read",
+GOOGLE_TOOLS = ["calendar_list_calendars", "calendar_list_events", "drive_export_text", "drive_list", "drive_read",
+                "drive_search", "sheets_describe", "sheets_export", "sheets_preview_write", "sheets_read",
                 "sheets_read_rendered"]
-GOOGLE_WRITE_TOOLS = {"drive_create_file": "write_tool", "sheets_append_values": "write_tool",
-                      "sheets_update_values": "destructive_hint", "sheets_insert_rows": "write_tool",
-                      "sheets_delete_rows": "destructive_hint", "sheets_format_range": "write_tool",
+GOOGLE_WRITE_TOOLS = {"drive_create_file": "write_tool", "sheets_append_rows": "write_tool",
+                      "sheets_update_cells": "destructive_hint", "sheets_insert_rows": "write_tool",
+                      "sheets_delete_rows": "destructive_hint", "sheets_format_cells": "write_tool",
                       "sheets_set_note": "write_tool", "calendar_create_event": "write_tool",
                       "calendar_update_event": "destructive_hint", "calendar_delete_event": "destructive_hint"}
 

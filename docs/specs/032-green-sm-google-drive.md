@@ -1,5 +1,7 @@
 # SPEC 032 — Template đọc/ghi Google Drive qua kết nối của org; Template chỉ chứa cấu hình
 
+> Tên tool đổi theo [Spec 063](063-tools-skills-naming-and-capabilities.md): `drive_list_folder` → `drive_list`, `sheets_outline` → `sheets_describe`, tool_id `sheets_read_rendered` → `sheets_read`; effect `sheet_*` → tên tool ghi (`sheets_update_cells`…).
+
 - Trạng thái: **Approved (thiết kế)** — 30/09/2026. Project Lead chọn:
   - Template Green SM đọc **hai nguồn**: (1) DB mock `fleet_mock` qua connector `fleet-db` (mô phỏng nền tảng ngoài stream dữ liệu GSM thời gian thực — Spec 028); (2) **Google Drive** (Docs + Sheets) qua kết nối Google của org.
   - **Template không chứa nội dung/dữ liệu** (bỏ `fixtures/`); chỉ còn cấu hình (agent, role, tool, effect, trigger, skill, khai báo nguồn corpus).

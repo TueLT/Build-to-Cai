@@ -1,8 +1,8 @@
 """Corpus `outline` (Spec 053) trên PostgreSQL + HTTP + runner thật: thẻ mục lục nạp đầu run, đọc section qua
-`retrieve_evidence(section_refs)` với kiểm quyền của platform (requester ∩ agent), cite section đã đọc.
+`knowledge_read(section_refs)` (Spec 063) với kiểm quyền của platform (requester ∩ agent), cite section đã đọc.
 
 Template là bản sao `_sample` (tổng hợp) đổi sang org riêng, corpus quy định kho là `outline`, agent đọc quy định bind
-`retrieve_evidence`. Model giả lập; không gọi model/network thật.
+`knowledge_read`. Model giả lập; không gọi model/network thật.
 """
 
 import shutil
@@ -36,7 +36,7 @@ LATE_SECTION = "2. Đơn xuất trễ"
 
 def outline_template(tmp_path: Path, *, readers: list[str]) -> Path:
     """`_sample` → org và agent riêng (không đụng org-sample của test khác), corpus `outline`, agent đọc quy định có
-    retrieve_evidence."""
+    knowledge_read."""
     directory = tmp_path / "outline"
     shutil.copytree(FIXTURE_TEMPLATES / "_sample", directory)
     for path in directory.rglob("*.yaml"):
@@ -54,8 +54,8 @@ def outline_template(tmp_path: Path, *, readers: list[str]) -> Path:
 
     edit(directory / "corpora.yaml", lambda data: data["corpora"][0].update(strategy="outline", readers=readers))
     edit(directory / "tools.yaml", lambda data: data["tools"].append(
-        {"tool_id": "retrieve_evidence", "description": "Đọc section quy định kho theo mục lục"}))
-    edit(directory / "agents" / f"{READER}.yaml", lambda data: data.update(tools=["retrieve_evidence"]))
+        {"tool_id": "knowledge_read", "description": "Đọc section quy định kho theo mục lục"}))
+    edit(directory / "agents" / f"{READER}.yaml", lambda data: data.update(tools=["knowledge_read"]))
     people = tmp_path / "people.yaml"
     people.write_text(yaml.safe_dump({"people": [
         {"principal_id": MANAGER, "display_name": "Trưởng vận hành (test outline)", "org_id": ORG,
@@ -87,7 +87,7 @@ class OutlineModel:
             # Không có thẻ (không được phép) thì model đoán ref: platform vẫn kiểm quyền và từ chối.
             ref = next((e.section_ref for r in cards for e in r.outline or [] if e.path == LATE_SECTION),
                        f"{CORPUS}#3")
-            return ToolRequestOutcome(tool="retrieve_evidence",
+            return ToolRequestOutcome(tool="knowledge_read",
                                       knowledge_query=KnowledgeQuery(query="", section_refs=[ref]))
         # Câu không có chữ số: câu có số mà không cite nguồn số liệu bị coi là claim metric (luật evidence của _sample).
         observation = Observation(statement="Đơn xuất trễ là đơn chưa rời kho đúng hạn kể từ lúc xác nhận.",

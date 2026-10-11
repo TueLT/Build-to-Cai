@@ -1,7 +1,7 @@
 /**
  * Thẻ bước (Spec 062 §2, D1/D2/D5/D6/D7; sửa đổi 10/10/2026).
  *
- * Thẻ bước **chỉ do agent tạo bằng tool `plan`**: mỗi bước trong lời gọi tool (bản đã áp dụng, `PlanView.approved`) là
+ * Thẻ bước **chỉ do agent tạo bằng tool `plan_update`**: mỗi bước trong lời gọi tool (bản đã áp dụng, `PlanView.approved`) là
  * một thẻ; web không tự dựng thẻ từ việc giao hay heuristic nào khác.
  *
  * - `PlanStepCards`: khối thẻ bước của kế hoạch đã áp dụng, ngay dưới tin kế hoạch của agent gốc (`PlanCard`) — mỗi bước
@@ -196,7 +196,7 @@ export function PlanStepCards({ plan, runs, viewer, threads, activeThreadId, onO
 
 /**
  * Mục D + Spec 062 (D1, D5 sửa đổi 10/10/2026): việc agent gốc giao không gắn bước nào của kế hoạch — không có thẻ (thẻ
- * chỉ đến từ tool `plan`). Một dòng chữ "→ @agent <tên ngắn>" (câu đầu của brief, ≤ 60 ký tự; brief đầy đủ chỉ ở khung
+ * chỉ đến từ tool `plan_update`). Một dòng chữ "→ @agent <tên ngắn>" (câu đầu của brief, ≤ 60 ký tự; brief đầy đủ chỉ ở khung
  * luồng) + hàng "Xem luồng" kiểu Slack: trạng thái sống, "N trả lời", lượt nhắn tiếp. `active`: luồng đang mở bên phải.
  */
 export function DelegationMessage({ thread, text, replies, runs, viewer, active = false, followUps = [], onOpen }: {

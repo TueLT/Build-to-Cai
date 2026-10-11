@@ -1,6 +1,6 @@
 """Graph hợp nhất (Spec 015) trên PostgreSQL + HTTP + runner thật, với Template test mới.
 
-Template test = `_sample` nhưng `stock-analyst` vừa có tool `read_metrics` vừa được giao việc cho
+Template test = `_sample` nhưng `stock-analyst` vừa có tool `metrics_query` vừa được giao việc cho
 `policy-reader` (acceptance 2). Budget cây (acceptance 8) nay kết thúc mềm với kết quả một phần: xem
 `test_run_budgets_flow.py` (Spec 036). Model scripted,
 dữ liệu tổng hợp của Template; không gọi model/network thật.
@@ -59,7 +59,7 @@ class UnifiedFlowModel:
                                                                      source_refs=branch.citations))
         if c.agent_id == ANALYST:
             if not c.metrics_results:
-                return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+                return ToolRequestOutcome(tool="metrics_query", metric_query=MetricQuery(
                     metric_id="don-xuat-tre", window_start="2026-09-08", window_end="2026-09-10",
                     dimensions={"kho": ["kho-a"]}))
             if not c.child_results:
@@ -134,7 +134,7 @@ def test_agent_calls_tool_and_delegates_in_same_run_with_narrowed_scope(sample, 
                          for e in services.resolver.resolve_scope(ORG, row.execution_scope_ref).entries}
     analyst_scope, reader_scope = scope(analyst), scope(reader)
     assert reader_scope <= analyst_scope
-    assert ("source.read", "read_metrics") in analyst_scope and ("source.read", "read_metrics") not in reader_scope
+    assert ("source.read", "metrics_query") in analyst_scope and ("source.read", "metrics_query") not in reader_scope
 
 
 def test_tree_budget_setting_is_validated(monkeypatch):

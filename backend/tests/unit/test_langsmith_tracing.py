@@ -351,7 +351,7 @@ def test_run_tree_is_one_trace_nested_across_processes_and_human_wait():
     assert root_closed.outputs["status"] == "succeeded" and root_closed.end_time is not None
 
     # Lời gọi tool của run cháu: args + kết quả.
-    metrics = next(span for span in spans if span.name == "tool:read_metrics")
+    metrics = next(span for span in spans if span.name == "tool:metrics_query")
     assert metrics.run_type == "tool" and metrics.inputs["metric_query"]
     assert metrics.outputs["result"]["status"] == "ok"
     assert index[index[metrics.parent_id][0].parent_id][0].name == topo.SHAREPOINT
@@ -465,7 +465,7 @@ def test_model_span_has_model_usage_reasoning_and_sandbox_child(mode):
     assert llm.outputs["usage_metadata"] == {"input_tokens": 120, "output_tokens": 30, "total_tokens": 150,
                                              "input_token_details": {"cache_read": 20},
                                              "output_token_details": {"reasoning": 12}}
-    sandbox = next(span for span in exporter.posts if span.name == "code_sandbox")
+    sandbox = next(span for span in exporter.posts if span.name == "tool:sandbox_run")
     assert sandbox.parent_id == llm.id and sandbox.inputs["code"].startswith("import pandas")
     assert sandbox.outputs == {"status": "completed", "logs": "1", "images": 0}
 
@@ -697,8 +697,44 @@ def test_fleet_db_call_log_turns_off_when_tracing_is_on(monkeypatch, tmp_path):
     assert server.call_log_from_env().path is None
 
 
+def test_split_builtin_tools_name_their_span_by_the_tool_the_model_called():
+    """Spec 063: một tên xuyên suốt — port dùng chung của `files_*` đặt tên span theo op của lời gọi; port knowledge đặt
+    `tool:knowledge_read` khi đọc section, `tool:knowledge_search` khi tìm; port metrics là `tool:metrics_query`."""
+    from harness.runtime.types import ConversationFilesQuery, MetricQuery, MetricsResult, MetricWindow, files_tool_id
+
+    exporter = CollectingExporter()
+    tracer = Tracer(exporter=exporter, lineage=None, environment="test", background=False)
+
+    class Files:
+        def run(self, query, **kwargs):
+            return ToolCallResult(tool_id=files_tool_id(query.op), call_id="f1", status="ok")
+
+    class Router:
+        def retrieve_evidence(self, query, *, scope_ref, approved_corpora=frozenset(), **kwargs):
+            return KnowledgeResult(status="ok", query_id="q1", strategy="outline")
+
+    class Metrics:
+        def read_metrics(self, query, *, scope_ref):
+            return MetricsResult(status="no_data", metric_id=query.metric_id,
+                                 window=MetricWindow(start=query.window_start, end=query.window_end), unit="u",
+                                 formula_ref="f")
+
+    files = tracer.wrap_tool_port(Files(), tool_id=lambda query: files_tool_id(query.op))
+    with use_span(_parent_span()):
+        files.run(ConversationFilesQuery(op="write", name="a.txt", content="x"), run_id="r")
+        files.run(ConversationFilesQuery(op="list"), run_id="r")
+        tracer.wrap_tool_port(Router()).retrieve_evidence(KnowledgeQuery(query="", section_refs=["c#1"]), scope_ref="s")
+        tracer.wrap_tool_port(Router()).retrieve_evidence(KnowledgeQuery(query="q"), scope_ref="s")
+        tracer.wrap_tool_port(Metrics()).read_metrics(MetricQuery(metric_id="m", window_start="2026-01-01",
+                                                                   window_end="2026-01-02"), scope_ref="s")
+    tracer.export_pending()
+    names = sorted(span.name for span in exporter.posts if span.name.startswith("tool:"))
+    assert names == ["tool:files_list", "tool:files_save", "tool:knowledge_read", "tool:knowledge_search",
+                     "tool:metrics_query"]
+
+
 def test_retrieval_rerank_and_ranking_spans_nest_under_the_tool_span():
-    """retrieve_evidence: lời gọi rerank (llm) và bước xếp hạng (chain) là con của span `tool:retrieve_evidence`."""
+    """knowledge_search: lời gọi rerank (llm) và bước xếp hạng (chain) là con của span `tool:knowledge_search`."""
     exporter = CollectingExporter()
     tracer = Tracer(exporter=exporter, lineage=None, environment="test", background=False)
     client = tracer.wrap_openai(SimpleNamespace(responses=_FakeResponses()))
@@ -714,7 +750,7 @@ def test_retrieval_rerank_and_ranking_spans_nest_under_the_tool_span():
     NOOP_TRACER.record_step("retrieval.rank", {}, {})  # tracing tắt: không làm gì
     tracer.record_step("retrieval.rank", {}, {})  # ngoài một lượt run: không có span cha → bỏ qua
     tracer.export_pending()
-    tool = next(span for span in exporter.posts if span.name == "tool:retrieve_evidence")
+    tool = next(span for span in exporter.posts if span.name == "tool:knowledge_search")
     llm = next(span for span in exporter.posts if span.name == "openai.responses")
     ranking = next(span for span in exporter.posts if span.name == "retrieval.rank")
     assert llm.parent_id == tool.id and ranking.parent_id == tool.id and ranking.run_type == "chain"
@@ -776,7 +812,7 @@ def test_context_build_span_precedes_the_model_span_under_the_same_parent():
 
 
 def test_builtin_tool_ports_get_a_tool_span_with_child_steps():
-    """`code_sandbox` (backend docker) và `conversation_files`: `run` thành span `tool:<tool_id>`, bước bên trong
+    """`sandbox_run` (backend docker) và tool file hội thoại: `run` thành span `tool:<tool_id>`, bước bên trong
     (`sandbox:exec`, `sandbox:harvest`) là con của nó; method khác và port không khai `tool_id` không có span."""
     exporter = CollectingExporter()
     tracer = Tracer(exporter=exporter, lineage=None, environment="test", background=False)
@@ -786,7 +822,7 @@ def test_builtin_tool_ports_get_a_tool_span_with_child_steps():
             tracer.record_step("sandbox:exec", {"call_id": call_id}, {"status": "completed", "exit_code": 0},
                                started_at=datetime.now(timezone.utc) - timedelta(milliseconds=5))
             tracer.record_step("sandbox:harvest", {"call_id": call_id}, {"files": 1, "bytes": 2})
-            return ToolCallResult(tool_id="code_sandbox", call_id=call_id, status="ok")
+            return ToolCallResult(tool_id="sandbox_run", call_id=call_id, status="ok")
 
         def allowed_files(self, run_id, scope_ref):
             return []
@@ -795,18 +831,18 @@ def test_builtin_tool_ports_get_a_tool_span_with_child_steps():
         def run(self, query, **kwargs):
             return ToolCallResult(tool_id="memory", call_id="m1", status="ok")
 
-    sandbox = tracer.wrap_tool_port(Sandbox(), tool_id="code_sandbox")
+    sandbox = tracer.wrap_tool_port(Sandbox(), tool_id="sandbox_run")
     parent = _parent_span()
     with use_span(parent):
         assert sandbox.allowed_files("r", "s") == []
         sandbox.run("print(1)", run_id="r", agent_id="a", scope_ref="s", call_id="c1")
         tracer.wrap_tool_port(Memory()).run({"command": "view"}, run_id="r")
     tracer.export_pending()
-    tool = next(span for span in exporter.posts if span.name == "tool:code_sandbox")
+    tool = next(span for span in exporter.posts if span.name == "tool:sandbox_run")
     assert tool.parent_id == parent.id and tool.run_type == "tool"
-    assert tool.inputs == {"tool_id": "code_sandbox", "args": "print(1)"} and tool.metadata["call_id"] == "c1"
+    assert tool.inputs == {"tool_id": "sandbox_run", "args": "print(1)"} and tool.metadata["call_id"] == "c1"
     steps = {span.name: span for span in exporter.posts if span.name.startswith("sandbox:")}
     assert set(steps) == {"sandbox:exec", "sandbox:harvest"}
     assert all(span.parent_id == tool.id for span in steps.values())
     assert steps["sandbox:exec"].start_time == tool.start_time  # bắt đầu trước span cha → kẹp về span cha
-    assert sorted(span.name for span in exporter.posts) == ["sandbox:exec", "sandbox:harvest", "tool:code_sandbox"]
+    assert sorted(span.name for span in exporter.posts) == ["sandbox:exec", "sandbox:harvest", "tool:sandbox_run"]

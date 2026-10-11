@@ -1,5 +1,7 @@
 # SPEC 032 — Google OAuth theo từng người dùng (OBO) và tool Google Calendar
 
+> Tên tool đổi theo [Spec 063](063-tools-skills-naming-and-capabilities.md): tool_id `personal_calendar_*` → `calendar_*` (tên ở server giữ `personal_calendar_*`).
+
 - Trạng thái: **Proposed** — chờ Project Lead review. Thiết kế đã thống nhất với người thực hiện trong trao đổi 30/09/2026 (grilling Q1–Q8); **chưa phải quyết định đã duyệt**.
 - Nhánh: `f032/per-user-google-oauth`
 - Quyết định nền bị ảnh hưởng: **đảo một phần [ADR 011](../decisions/011-tool-platform-and-connector-framework.md) D3** — "credential một bộ env mỗi deployment, OBO hoãn tới khi có SSO" — và **mở mục "OAuth theo từng người dùng"** mà [Spec 016](016-google-workspace-mcp-and-connector-directory.md) ghi ngoài phạm vi. Việc đảo quyết định cần Project Lead phê duyệt; đến khi được duyệt, mọi nội dung trong spec này là đề xuất.

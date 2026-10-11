@@ -3,7 +3,7 @@ import { loginAs, startConversation } from './support/workspace';
 
 /**
  * Spec 025: dòng hoạt động của run. Model scripted (tests/e2e/model-scripts/run-activity.json) phát tóm tắt suy nghĩ
- * giả từng từ cách nhau 450 ms ở lượt đầu của điều phối, rồi giao việc cho chuyên viên phân tích (read_metrics) và trả
+ * giả từng từ cách nhau 450 ms ở lượt đầu của điều phối, rồi giao việc cho chuyên viên phân tích (metrics_query) và trả
  * lời. Backend E2E để `CAI_REASONING_SUMMARY` mặc định (`auto` ở CAI_ENV=test). Dữ liệu tổng hợp của Template `_sample`.
  */
 const THOUGHT = 'Tóm tắt suy nghĩ E2E: cần số liệu đơn xuất trễ kho-a trước, nên giao cho chuyên viên phân tích số liệu rồi mới tổng hợp câu trả lời.';
@@ -54,7 +54,7 @@ test('dòng hoạt động hiện từng bước khi đang chạy, mở được
   const child = page.getByRole('region', { name: 'Tiến trình của Phân tích số liệu kho' });
   await child.getByTestId('timeline-summary').click();
   const tool = child.getByTestId('timeline-tool');
-  await expect(tool).toContainText('read_metrics');
+  await expect(tool).toContainText('metrics_query');
   await expect(tool).toContainText('"metric_id":"don-xuat-tre"');
   await expect(tool.getByRole('img', { name: 'Xong' })).toBeVisible();
 });

@@ -23,8 +23,8 @@ from api.template_config import config_router as template_config_router
 from api.template_config import members_router as member_admin_router
 from api.telegram import router as telegram_router
 from runtime_config import (
-    answer_streaming_enabled, apply_tracing_policy, deployment_environment, google_signin_settings, meeting_settings,
-    provider_retry_settings,
+    answer_streaming_enabled, apply_tracing_policy, data_dir, deployment_environment, google_signin_settings,
+    meeting_settings, provider_retry_settings,
 )
 
 
@@ -69,4 +69,6 @@ def create_app() -> FastAPI:
     # Spec 057: cấu hình đăng nhập Google (đặt đủ mà sai → từ chối khởi động) và giờ làm việc khi tìm giờ họp.
     google_signin_settings()
     meeting_settings()
+    # Spec 064: gốc kho file (`CAI_DATA_DIR`) sai thì từ chối khởi động.
+    data_dir()
     return build_app()

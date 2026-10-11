@@ -74,6 +74,43 @@ class TemplateConfigServices:
             },
         }
 
+    def skill_file(self, caller: str, skill_id: str, path: str, version: int | None = None) -> dict[str, Any]:
+        """Spec 063 §3: một file của thư mục skill (version hiện hành hoặc `version`): text của `references/…`, hoặc byte
+        `scripts/`/`assets/` từ kho blob (text UTF-8 thì trả chữ, nhị phân thì `text = None`)."""
+        from sqlalchemy.exc import NoResultFound
+
+        from persistence.blobs import BlobNotFound, default_blob_store
+        from template.repository import load_template
+
+        context = self._manage(caller, writes.digest_of({"operation": "template_config.read"}))
+        org = context.org_id
+        with self.engine.connect() as conn:
+            pin = current_pin(conn, org)
+            if pin is None:
+                raise TemplateNotConfigured(org)
+            try:
+                template = load_template(conn, org, version or pin.version)
+            except NoResultFound as exc:
+                raise NotFound(f"template_version:{version}") from exc
+        skill = next((item for item in template.skills if item.skill_id == skill_id), None)
+        if skill is None:
+            raise NotFound(f"skill:{skill_id}")
+        if path in skill.references:
+            text = skill.references[path]
+            return {"skill_id": skill_id, "path": path, "size": len(text.encode()), **_cut_text(text)}
+        entry = next((item for item in skill.files if item.path == path), None)
+        if entry is None:
+            raise NotFound(f"skill_file:{skill_id}/{path}")
+        try:
+            content = default_blob_store().get(org, entry.sha256)
+        except BlobNotFound as exc:
+            raise NotFound(f"skill_file:{skill_id}/{path}") from exc
+        try:
+            text = content.decode("utf-8")
+        except UnicodeDecodeError:
+            return {"skill_id": skill_id, "path": path, "size": entry.size, "text": None, "truncated": False}
+        return {"skill_id": skill_id, "path": path, "size": entry.size, **_cut_text(text)}
+
     # --- Ghi ---
 
     def save(self, caller: str, body, idempotency_key: str) -> dict[str, Any]:
@@ -183,6 +220,14 @@ class TemplateConfigServices:
 
 # --- Helper ---
 
+# Spec 063 §3: trần ký tự trả về khi xem một file của skill ở màn Template.
+SKILL_FILE_VIEW_MAX_CHARS = 200_000
+
+
+def _cut_text(text: str) -> dict[str, Any]:
+    return {"text": text[:SKILL_FILE_VIEW_MAX_CHARS], "truncated": len(text) > SKILL_FILE_VIEW_MAX_CHARS}
+
+
 
 def content_of(template: Template) -> dict[str, Any]:
     """Nội dung sửa được của Template, đúng hình dạng file YAML (`template.model`), dạng JSON (chưa gồm `people`)."""
@@ -281,6 +326,14 @@ def _guard_locked(base: Template, updated: Template) -> None:
     if base_tools != new_tools or len(updated.tools) != len(base.tools):
         raise ApiError(422, "tool_binding_locked",
                        "Không thêm/bớt tool hay đổi kết nối của tool ở đây. Dùng tab Kết nối (MCP) để quản lý kết nối.")
+    # Spec 063 §3 (C1): `scripts/`/`assets/` của skill nằm trong kho blob, chỉ đổi bằng seed lại từ thư mục Template; ở
+    # đây sửa được SKILL.md và file text (`references/…`).
+    base_files = {skill.skill_id: skill.files for skill in base.skills}
+    for skill in updated.skills:
+        if skill.files != base_files.get(skill.skill_id, ()):
+            raise ApiError(422, "skill_files_locked",
+                           f"Không đổi file scripts/, assets/ của skill '{skill.skill_id}' ở đây: sửa trong thư mục "
+                           "Template rồi seed lại.")
 
 
 def _changed_agent_ids(base: Template, updated: Template) -> list[str]:

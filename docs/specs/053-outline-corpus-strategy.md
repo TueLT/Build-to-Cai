@@ -1,5 +1,7 @@
 # SPEC 053 — Corpus dạng mục lục (`outline`): thẻ tham chiếu luôn trong context, đọc section khi cần
 
+> Tên tool đổi theo [Spec 063](063-tools-skills-naming-and-capabilities.md): `retrieve_evidence(section_refs)` → `knowledge_read`, tìm theo query → `knowledge_search`.
+
 - Trạng thái: **Implemented — cài đặt theo yêu cầu Project Lead ngày 03/10/2026 (mọi câu hỏi mở đã chốt); chưa đo live
   (LangSmith, kịch bản GSM).**
 - Issue/PR: chưa có.

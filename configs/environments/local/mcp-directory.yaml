@@ -27,7 +27,7 @@ connectors:
     auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN
     org_oauth: true
     risk_tier: RX
-    # Spec 023: Template được bind tool ghi (sheets_append_values W, sheets_update_values X, drive_create_file W) qua
+    # Spec 023: Template được bind tool ghi (sheets_append_rows W, sheets_update_cells X, drive_create_file W) qua
     # effect `kind: tool`; trang Kết nối vẫn chỉ bật tool đọc.
     allow_write: true
     # Spec 032: tool chỉ đọc trả bản xem trước (diff theo ô) của tool ghi Sheets, hiện trên thẻ duyệt.
@@ -68,14 +68,14 @@ connectors:
     risk_tier: R
     # Export lớn (vài MB CSV) cần hơn mặc định 20 giây; server tự cắt truy vấn sau 25 giây.
     timeout_seconds: 60
-    # Spec 032 §4: describe_<miền> trả kèm từ điển dữ liệu của miền (vài nghìn ký tự).
+    # Spec 032 §4: fleet_describe_<miền> trả kèm từ điển dữ liệu của miền (vài nghìn ký tự).
     max_output_chars: 20000
     # Spec 052: tái dùng kết quả trong một request (chỉ khi server khai data_version — đồng hồ frozen; accelerated/real
     # không khai nên luôn gọi thật). Tool chỉ đọc + idempotent của server.
-    reuse_tools: [describe_tinh_trang_xe, export_tinh_trang_xe, describe_ha_tang_sac, export_ha_tang_sac,
-                  describe_nhu_cau_khu_vuc, export_nhu_cau_khu_vuc, describe_kpi, export_kpi,
+    reuse_tools: [fleet_describe_vehicles, fleet_export_vehicles, fleet_describe_charging, fleet_export_charging,
+                  fleet_describe_demand, fleet_export_demand, fleet_describe_kpi, fleet_export_kpi,
                   # Tool chỉ số (Spec 028, bổ sung 07/10/2026): chỉ đọc, idempotent, khai data_version như export.
-                  chi_so_san_sang_xe, xe_chua_san_sang, chi_so_tram_sac, chi_so_dap_ung_nhu_cau]
+                  fleet_get_readiness, fleet_list_unready_vehicles, fleet_get_station_metrics, fleet_get_demand_fulfillment]
     # R-03: export hẹp hơn (ít cột hơn, lọc hẹp hơn, limit khác) cùng view + khung dùng lại file đã export trong request;
     # lọc/chọn cột của export áp trên dòng kết quả của view.
     reuse_cover_args: {columns: columns, filters: filters, limit: limit}

@@ -32,7 +32,7 @@ const LIST = {
 const ROLES = {
   org_id: 'org-sample', template_version: 2, can_manage: false, can_propose: true,
   roles: [{ role_id: 'reviewer', title: 'Chuyên viên rà soát', responsibilities: '', reports_to: null,
-    permissions: [{ action: 'source.read', resource: 'tool:read_metrics' }] }],
+    permissions: [{ action: 'source.read', resource: 'tool:metrics_query' }] }],
 };
 
 function handler(url: string, init?: RequestInit) {

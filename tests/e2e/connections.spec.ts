@@ -47,12 +47,12 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText(`Đã kết nối với ${FAKE_EMAIL}`);
   // `exact`: tên tool trùng tiền tố (sheets_read / sheets_read_rendered, Spec 032).
-  for (const tool of ['drive_search', 'drive_read', 'sheets_read', 'sheets_outline', 'sheets_read_rendered']) {
+  for (const tool of ['drive_search', 'drive_read', 'sheets_read', 'sheets_describe', 'sheets_read_rendered']) {
     await expect(dialog.getByRole('checkbox', { name: tool, exact: true })).toBeChecked();
   }
   // Spec 023/032: tool ghi của server không bật được thành tool gọi trực tiếp (chỉ dùng qua effect khai trong Template).
-  for (const tool of ['sheets_append_values', 'drive_create_file', 'sheets_update_values', 'sheets_insert_rows',
-    'sheets_delete_rows', 'sheets_format_range', 'sheets_set_note']) {
+  for (const tool of ['sheets_append_rows', 'drive_create_file', 'sheets_update_cells', 'sheets_insert_rows',
+    'sheets_delete_rows', 'sheets_format_cells', 'sheets_set_note']) {
     await expect(dialog.getByRole('checkbox', { name: tool, exact: true })).toBeDisabled();
   }
   await expect(dialog).toContainText('tool ghi: chỉ dùng qua effect khai trong Template');

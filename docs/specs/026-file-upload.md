@@ -1,5 +1,7 @@
 # SPEC 026 — Tải file lên hội thoại
 
+> Tên tool đổi theo [Spec 063](063-tools-skills-naming-and-capabilities.md): `read_file` → `files_read`.
+
 - Trạng thái: **Approved (thiết kế)** — 29/09/2026. Project Lead chọn: lưu nội dung trong Postgres; nhận CSV, XLSX, TXT, MD, JSON, PNG, JPG; tối đa 20 MB/file; file thuộc hội thoại, giữ lâu dài, dùng lại trong cùng hội thoại, không chia sẻ sang hội thoại khác.
 - Nhánh: chưa tạo. Làm **sau Spec 024** (dùng `run_files`/sandbox) và **sau Spec 025** (cùng sửa khung chat trên web).
 - Quyết định nền: [Spec 024](024-agent-code-sandbox.md) (sandbox, file của run), [Spec 015](015-unified-agent-graph.md) (giao việc, `input_refs`), ADR 007 (config), quy tắc quyền run = requester ∩ agent ∩ task.

@@ -58,7 +58,7 @@ def test_role_manage_does_not_grant_content_reads(tmp_path):
     context = ExecutionContext(context_id="ctx", org_id=ORG, initiator_user_id="user-sample-admin")
     for action, resource_type, resource_id in (
         (Action.AGENT_READ, ResourceType.AGENT, "sample-orchestrator"),
-        (Action.SOURCE_READ, ResourceType.SOURCE, "read_metrics"),
+        (Action.SOURCE_READ, ResourceType.SOURCE, "metrics_query"),
         (Action.ADMIN_VIEW, ResourceType.ADMIN, ORG),
         (Action.CONNECTOR_MANAGE, ResourceType.CONNECTOR, ORG),
     ):
@@ -123,7 +123,7 @@ def test_update_rejects_tool_execute_by_role():
 
     template, _ = _sample_template()
     body = UpdateRoleCommand.model_validate({
-        "title": "Reviewer", "permissions": [{"action": "tool.execute", "resource": "tool:read_metrics"}],
+        "title": "Reviewer", "permissions": [{"action": "tool.execute", "resource": "tool:metrics_query"}],
         "expected_template_version": 1,
     })
     roles = [_role_model("reviewer", body) if role.role_id == "reviewer" else role for role in template.roles]

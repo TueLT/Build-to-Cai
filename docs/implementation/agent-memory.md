@@ -12,7 +12,7 @@ Project Lead xác nhận lại**; doc này mô tả code đã có, không phải
 | Claude | cAI |
 |---|---|
 | Thư mục `/memories` client-side per project | Bảng `memory_files` + `memory_file_revisions` per (org_id, agent_id, path), migration 0051 |
-| Tool `memory` (view/create/str_replace/insert/delete/rename) | Built-in `memory` trong `BUILTIN_TOOL_DEFINITIONS` (`backend/agents/tool_catalog.py`), đi qua `tool_request` như `read_file` |
+| Tool `memory` (view/create/str_replace/insert/delete/rename) | Built-in `memory` trong `BUILTIN_TOOL_DEFINITIONS` (`backend/agents/tool_catalog.py`), đi qua `tool_request` như `files_read` |
 | Handler phía client | `backend/memory/` — `model.py` (lệnh + quy tắc path + trần), `store.py` (DB), `service.py` (ngữ nghĩa lệnh), `port.py` (gate quyền cho graph) |
 | `MEMORY.md` 200 dòng / 25KB nạp đầu session; ghi vượt limit → lỗi ép viết lại | `INDEX_PATH` nạp qua `MemoryContextModel` vào system instructions (ổn định trong run, Spec 046); ghi vượt trần → lệnh vẫn thành công, kết quả là lỗi kèm yêu cầu viết lại (test `test_index_over_limit_write_still_lands_but_returns_error`) |
 | Protocol "view memory trước, giả định context bị reset" | `memory_prompt_block` (`backend/memory/service.py`), render kèm chỉ mục |
@@ -73,3 +73,34 @@ không nằm trong run snapshot; graph không thêm node nên không đổi `GRA
 - FE: `npm run build`, `npm test` (gồm `AgentMemoryPanel.test.tsx`: tạo file mới, path đã có chỉ mở, xóa,
   403).
 - Chưa chạy: `npm run test:e2e` (máy dev chưa cài browser Playwright).
+
+## 6. Hai kho: chung của agent và riêng của requester (Spec 063 §3, C6)
+
+Thay đổi so với các mục trên (mục trên mô tả bản F16 gốc):
+
+| | Kho chung `/memories/shared/…` | Kho riêng `/memories/user/…` |
+|---|---|---|
+| Nội dung | Kiến thức làm việc của agent (ai dùng agent cũng thấy) | Sở thích của requester hiện tại |
+| Cột `owner_id` | `''` | `principal_id` của requester |
+| Trong run | Như cũ; evidence `memory:<path>@<revision>` cite được | Owner = `runs.initiator_id` (run con giữ requester của run gốc; run của routine = người tạo routine). Kết quả **không** thành evidence/nguồn (trả qua `limitations`) để không lộ qua nguồn của câu trả lời, kể cả trong phòng |
+| Chỉ mục nạp đầu run | `/memories/shared/MEMORY.md` | `/memories/user/MEMORY.md` của requester |
+| Người xem (API/FE) | `memory.read`/`memory.write` trên agent như cũ | Chỉ chính người đó, cần `agent.execute` trên agent; admin cũng không xem được kho riêng của người khác |
+
+- Migration 0062: thêm `owner_id` (khóa chính gồm `owner_id`), mọi path cũ `/memories/<x>` → `/memories/shared/<x>`
+  (cả lịch sử revision). Downgrade xóa kho riêng rồi trả path về như cũ.
+- Path ngoài hai kho bị từ chối; `view /memories` liệt kê cả hai kho (kho riêng chỉ của requester); không đổi tên/chuyển
+  file giữa hai kho; gốc `/memories`, `/memories/shared`, `/memories/user` không xóa/đổi tên được; trần tổng áp riêng từng kho.
+- `memory_prompt_block` chỉ còn một dòng trung tính (có memory, hai kho, chỉ mục dưới đây, dùng tool `memory`, có skill
+  hướng dẫn ghi memory thì đọc trước) + chỉ mục hai kho + trần. Quy tắc "khi nào ghi, ghi gì" chuyển ra skill của Template
+  (`templates/green_sm_fleet/skills/remembering/SKILL.md`): kho chung = đặc điểm dữ liệu dễ sai, cách làm đã đúng, lỗi lặp
+  lại; kho riêng = sở thích requester đã nói/lặp lại; không ghi số liệu thay đổi hằng ngày, dữ liệu cá nhân, nội dung file,
+  tiến độ yêu cầu đang làm. Khối memory hiện có cả khi hai chỉ mục rỗng (agent bind `memory` biết hai kho).
+- Tab Memory (`AgentMemoryPanel.tsx`): hai nhóm "Chung" / "Của riêng bạn"; path nhập thiếu tiền tố → `/memories/shared/…`,
+  `user/…` → kho riêng.
+- Green SM: `memory` bind cho A01–A04 cùng skill `remembering`.
+- Kiểm chứng: `tests/unit/test_memory.py` (tách kho theo principal, path ngoài hai kho, đổi tên chéo kho, khối prompt),
+  `tests/unit/test_memory_port.py` (kho riêng không thành evidence), `tests/integration/test_agent_routines_notify_memory.py`
+  (API: người khác và admin nhận 404, danh sách không lộ; trong run: agent làm việc cho người khác không đọc được),
+  `tests/integration/test_migrations.py` (0062 lên/xuống).
+- Hạn chế: source id `memory:<path>@<revision>` cũ trong tin nhắn trước 0062 trỏ tới path đã đổi (`/memories/shared/…`);
+  nguồn cũ có thể không mở lại được.

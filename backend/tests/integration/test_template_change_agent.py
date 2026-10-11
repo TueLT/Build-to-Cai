@@ -1,9 +1,9 @@
 """Agent gửi yêu cầu sửa Template thay requester (Spec 058 §8) trên PostgreSQL + HTTP + runner thật.
 
-`_sample`: `sample-orchestrator` bind built-in `template_change`; `user-sample-director` (area-director) có
+`_sample`: `sample-orchestrator` bind built-in `template_request_change`; `user-sample-director` (area-director) có
 `agent.execute` trên agent đó + `template.propose`, không có quyền ghi. Kiểm:
 
-- requester nhờ agent trong chat → agent gọi `template_change` với phần thay đổi → yêu cầu `template.change` chờ admin
+- requester nhờ agent trong chat → agent gọi `template_request_change` với phần thay đổi → yêu cầu `template.change` chờ admin
   duyệt (ghép vào bản hiện hành: quyền thêm/gỡ), có nguồn "qua agent"; agent trả lời, run xong, hội thoại không bị khóa;
 - admin duyệt qua route chung → worker áp bằng quyền admin;
 - requester thiếu `template.propose` (manager) → tool lỗi `not_allowed`, không có yêu cầu;
@@ -32,7 +32,7 @@ NEW_PERMISSION = PermissionChange(action="agent.read", resource="agent:stock-ana
 
 
 class TemplateChangeModel:
-    """Lượt 1: gọi `template_change` (sửa role reviewer: đổi chức danh + thêm quyền); lượt 2: báo kết quả tool."""
+    """Lượt 1: gọi `template_request_change` (sửa role reviewer: đổi chức danh + thêm quyền); lượt 2: báo kết quả tool."""
 
     query = TemplateChangeQuery(operation="role.update", target="reviewer", title="Chuyên viên rà soát (qua agent)",
                                 add_permissions=[NEW_PERMISSION], summary="Người dùng nhờ đổi chức danh reviewer")
@@ -42,9 +42,9 @@ class TemplateChangeModel:
         pass
 
     def decide(self, c):
-        mine = [r for r in c.tool_results if r.tool_id == "template_change"]
+        mine = [r for r in c.tool_results if r.tool_id == "template_request_change"]
         if not mine:
-            return ToolRequestOutcome(tool="template_change", template_change_query=type(self).query)
+            return ToolRequestOutcome(tool="template_request_change", template_change_query=type(self).query)
         result = mine[-1]
         type(self).results.append(result)
         detail = result.error.code if result.error else json.loads(result.limitations[0])["proposal_id"]

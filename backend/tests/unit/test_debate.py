@@ -61,7 +61,7 @@ def participant(source: SourceRef, *, ghost: bool = False):
     """Vòng nào cũng truy xuất nguồn của mình rồi trả lập luận cite nguồn đó (summary = lập luận)."""
     def act(ctx: ModelContext):
         if not ctx.knowledge_results:
-            return ToolRequestOutcome(tool="retrieve_evidence", knowledge_query=KnowledgeQuery(query="FIXTURE"))
+            return ToolRequestOutcome(tool="knowledge_search", knowledge_query=KnowledgeQuery(query="FIXTURE"))
         cited = "FIXTURE_nguon_khong_co" if ghost else source.source_id
         return FinalOutcome(summary=f"{ctx.agent_id} lập luận vòng {round_of(ctx)}", report=Report(
             observations=[Observation(statement="FIXTURE quan sát", claim_type="observation", source_refs=[cited])],

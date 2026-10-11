@@ -1,8 +1,8 @@
 ---
-skill_id: conversation-files
-name: File của hội thoại
-description: Quy trình list/read/write/keep file của hội thoại và file của yêu cầu bằng conversation_files; gốc file, quyền, khi nào lưu
-required_tools: [conversation_files]
+skill_id: managing-conversation-files
+name: Managing conversation files
+description: Quy trình liệt kê/đọc/lưu file của hội thoại và file của yêu cầu bằng files_list / files_read / files_save; gốc file, quyền, khi nào lưu
+required_tools: [files_list, files_read, files_save]
 ---
 # File của hội thoại (Spec 031 §1)
 
@@ -13,15 +13,14 @@ required_tools: [conversation_files]
 - **File của hội thoại** (`cf_…`): file người dùng tải lên và file agent đã **chủ động** lưu. Các yêu cầu sau trong cùng
   hội thoại dùng lại được. Mỗi file ghi gốc: `tải lên bởi <người>, <ngày>` hoặc `agent <tên>, từ yêu cầu <ngày giờ>`.
 
-## Bốn thao tác
+## Ba tool
 
-- `op: list` — làm trước khi động vào file: file hội thoại (gốc, khả dụng hay không) và file của yêu cầu.
-- `op: read` — đọc theo đoạn (`offset`/`limit` ký tự), theo `file_id` (`rf_…`/`cf_…`) hoặc `name`; đọc tiếp bằng
-  `offset`. Đọc file hội thoại thì file được đặt vào `/work` để `code_sandbox` dùng. Bảng/nhị phân chỉ trả metadata —
-  đọc/lọc bằng `code_sandbox`.
-- `op: write` — lưu nội dung text thành **file mới của hội thoại** (tên phẳng, không đường dẫn).
-- `op: keep` — giữ một file của yêu cầu (`file_id: rf_…`, ví dụ báo cáo code vừa sinh ra) thành file hội thoại; `name`
-  tùy chọn.
+- `files_list` — làm trước khi động vào file: file hội thoại (gốc, khả dụng hay không) và file của yêu cầu.
+- `files_read` — đọc theo đoạn (`offset`/`limit` ký tự), theo `file_id` (`rf_…`/`cf_…`, kể cả file đính kèm) hoặc
+  `name`; đọc tiếp bằng `offset`. Đọc file hội thoại thì file được đặt vào `/work` để `sandbox_run` dùng. Bảng/nhị phân
+  chỉ trả metadata — đọc/lọc bằng `sandbox_run`.
+- `files_save` — lưu **file mới của hội thoại**: `content` (nội dung text, cần `name` phẳng, không đường dẫn) hoặc
+  `file_id: rf_…` (giữ một file của yêu cầu, ví dụ báo cáo code vừa sinh ra; `name` tùy chọn).
 
 Không có xóa hay ghi đè: lưu lại cùng tên tạo file mới; cần "sửa" thì lưu file mới có hậu tố rõ nghĩa (`-v2`).
 
@@ -41,5 +40,5 @@ Không có xóa hay ghi đè: lưu lại cùng tên tạo file mới; cần "s�
 
 ## Khi giao việc
 
-Cho run con thấy file bằng `input_refs` dạng `file:<file_id>` — file hội thoại phải được lấy vào yêu cầu (op `read`)
+Cho run con thấy file bằng `input_refs` dạng `file:<file_id>` — file hội thoại phải được lấy vào yêu cầu (`files_read`)
 trước; chỉ truyền file con thực sự cần.

@@ -1,13 +1,13 @@
 """Quy ước ID nguồn của evidence (Spec 012 §4.6).
 
-Nguồn Template (`read_metrics`, corpus) dùng chính ID binding làm `source_id`, và quyền `source.read`
+Nguồn Template (`metrics_query`, corpus) dùng chính ID binding làm `source_id`, và quyền `source.read`
 kiểm trên đúng ID đó. Kết quả tool connector (MCP) là nguồn theo **từng lần gọi**:
 `source_id = mcp:<tool_id>:<call_id>`, để citation và source viewer trỏ đúng nội dung đã trả về. Quyền đọc
 kết quả vẫn kiểm trên nguồn của tool (`source.read` trên `<tool_id>`, grant `tool:<tool_id>`), nên mọi
 chỗ kiểm `source.read` quy đổi ID bằng `source_resource_id` trước khi authorize.
 
 Lần chạy code trong sandbox (Spec 024 §4) cũng là nguồn theo từng lần gọi: `source_id = sandbox:<call_id>`
-(`call_id` do provider cấp). Quyền đọc kiểm trên tool built-in `code_sandbox` (`source.read` trên `code_sandbox`, sinh
+(`call_id` do provider cấp). Quyền đọc kiểm trên tool built-in `sandbox_run` (`source.read` trên `sandbox_run`, sinh
 từ binding như tool khác); đầu vào của lần chạy (file của run) được kiểm thêm ở Context Builder.
 
 File người dùng tải lên hội thoại (Spec 026) là nguồn `file:<file_id>`. Quyền đọc **không** đi qua grant của Template:
@@ -16,7 +16,7 @@ tin nhắn/reply của run, hoặc truyền qua `input_refs` của assignment). 
 
 Memory của agent (persistent memory, F16) là nguồn theo từng **bản ghi**: `source_id =
 memory:<path>@<revision>` (vd `memory:/memories/MEMORY.md@3`). Quyền đọc kiểm trên tool built-in `memory`
-(`source.read` trên `memory`, sinh từ binding như `code_sandbox`); nội dung do agent tự ghi, không phải dữ liệu
+(`source.read` trên `memory`, sinh từ binding như `sandbox_run`); nội dung do agent tự ghi, không phải dữ liệu
 nguồn thật của org.
 
 Tool ID chỉ gồm chữ thường/số/gạch dưới và corpus ID là slug, nên tiền tố `mcp:`/`sandbox:`/`file:`/`memory:` không
@@ -28,7 +28,7 @@ import re
 MCP_SOURCE_PREFIX = "mcp:"
 _MCP_SOURCE = re.compile(r"^mcp:([a-z][a-z0-9_]{0,62}):([0-9a-f]{32})$")
 SANDBOX_SOURCE_PREFIX = "sandbox:"
-SANDBOX_TOOL_ID = "code_sandbox"
+SANDBOX_TOOL_ID = "sandbox_run"
 # `call_id` của provider (OpenAI: `ci_...`); giới hạn ký tự để ID dùng được trong path URL.
 _SANDBOX_SOURCE = re.compile(r"^sandbox:([A-Za-z0-9_-]{1,128})$")
 

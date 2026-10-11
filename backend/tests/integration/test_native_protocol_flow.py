@@ -44,7 +44,7 @@ def plan(context: dict) -> tuple[str, dict]:
             {"delegation_key": "policy", "target_agent_id": READER, "objective": OBJECTIVE, "input_refs": [],
              "plan_step_id": None}]}
     if agent == ANALYST and not context.get("metrics_results"):
-        return "read_metrics", METRIC
+        return "metrics_query", METRIC
     if agent == ANALYST:
         # Spec 050: model thấy handle nguồn và cite bằng handle; port quy đổi về source_id trước khi kiểm.
         refs = sorted({ref for result in context["metrics_results"] for ref in result["source_refs"]})
@@ -66,8 +66,8 @@ def as_decision(name: str, args: dict) -> _Decision:
     if name == "delegate":
         body.update(outcome_kind="delegate", delegations=[{**item, "allowed_scope_ref": "ignored"}
                                                           for item in args["assignments"]])
-    elif name == "read_metrics":
-        body.update(outcome_kind="tool_request", tool="read_metrics", metric_query=args)
+    elif name == "metrics_query":
+        body.update(outcome_kind="tool_request", tool="metrics_query", metric_query=args)
     elif name == "final_answer":
         body.update(outcome_kind="final", **args)
     else:
@@ -153,23 +153,23 @@ def test_delegated_tree_with_tools_and_approval_matches_decision_mode(sample, en
         assert natived[key] == decided[key], key
     assert stable(natived["output"]) == stable(decided["output"])
     assert natived["proposal"]["recipient_ref"] == REVIEWER and natived["effect"] == ("succeeded", "assign_task", True)
-    assert ("stock-analyst", "succeeded", "Đã đọc số liệu tổng hợp", ["read_metrics"]) in natived["children"]
+    assert ("stock-analyst", "succeeded", "Đã đọc số liệu tổng hợp", ["metrics_query"]) in natived["children"]
     # Protocol pin theo run: snapshot của run native ghi `model_protocol`; run decision không ghi (digest như cũ).
     assert natived["snapshot"]["model_protocol"] == "native" and "model_protocol" not in decided["snapshot"]
 
-    # Request native: function thay schema `_Decision`; kết quả read_metrics trả lại bằng function_call_output.
+    # Request native: function thay schema `_Decision`; kết quả metrics_query trả lại bằng function_call_output.
     requests = natived["script"].requests
     analyst_last = [request for agent, request in requests if agent == ANALYST][-1]
     pairs = [(item["type"], item["call_id"]) for item in analyst_last["input"] if item.get("type")]
     assert [kind for kind, _ in pairs] == ["function_call", "function_call_output"]
-    assert pairs[0][1] == pairs[1][1]  # cùng call_id provider đã cấp cho lời gọi read_metrics
+    assert pairs[0][1] == pairs[1][1]  # cùng call_id provider đã cấp cho lời gọi metrics_query
     output = next(json.loads(item["output"]) for item in analyst_last["input"]
                   if item.get("type") == "function_call_output")
     (handle,) = output["source_refs"]
-    assert output["sources"][0].startswith(f"{handle}: read_metrics")
+    assert output["sources"][0].startswith(f"{handle}: metrics_query")
     orch_first = [request for agent, request in requests if agent == ORCH][0]
     names = [tool.get("name") for tool in orch_first["tools"]]
-    assert "delegate" in names and "propose_effect" in names and "read_metrics" not in names  # ORCH không bind tool
+    assert "delegate" in names and "propose_effect" in names and "metrics_query" not in names  # ORCH không bind tool
     assert all(tool["strict"] for tool in orch_first["tools"])
     reader_first = [request for agent, request in requests if agent == READER][0]
     assert "delegate" not in [tool.get("name") for tool in reader_first["tools"]]  # không có delegates

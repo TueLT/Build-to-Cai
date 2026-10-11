@@ -1,6 +1,7 @@
 """Kế hoạch của run — plan & execute (Spec 042).
 
-Spec 062 (sửa đổi 10/10/2026): kế hoạch là built-in tool `plan`. Agent được Template bind tool này tạo / cập nhật kế
+Spec 062 (sửa đổi 10/10/2026): kế hoạch là built-in tool `plan_update` (tên theo Spec 063; tool id = tên function).
+Agent được Template bind tool này tạo / cập nhật kế
 hoạch (bước, agent nhận, kết quả mong đợi, giả định, câu hỏi mở) bằng một lời gọi; chính lời gọi đó tạo tin kế hoạch và
 khối thẻ bước — platform không tự dựng bước từ việc giao. Cách viết kế hoạch (khi nào lập, tên bước…) nằm trong skill của
 Template. Platform chỉ lưu, đánh version, áp dụng hoặc chờ requester duyệt theo chế độ duyệt (Spec 054), không có cổng:
@@ -20,7 +21,7 @@ from harness.runtime.types import (
     PlanDiff, PlanningOption, PlanState, PlanStep, PlanStepProgress, PlanStepStatus, PlanVersion, Proposal,
 )
 
-# Số lần platform trả lại kế hoạch không hợp lệ (hoặc lời gọi khi agent không bind tool `plan`) trước khi run dừng với
+# Số lần platform trả lại kế hoạch không hợp lệ (hoặc lời gọi khi agent không bind tool `plan_update`) trước khi run dừng với
 # `plan_invalid`/`plan_not_enabled`: tránh vòng lặp vô hạn khi model không sửa được.
 MAX_PLAN_NOTICES = 2
 
@@ -29,12 +30,12 @@ AttemptOutcome = Literal["running", "succeeded", "partial", "failed"]
 TERMINAL_STEP = frozenset({"done", "partial", "failed"})
 
 
-PLAN_TOOL_ID = "plan"
+PLAN_TOOL_ID = "plan_update"
 
 
 @dataclass(frozen=True)
 class PlanPolicy:
-    """Agent được bind tool `plan` trong graph: delegate của agent (agent nhận hợp lệ của bước) và số lần được lập lại."""
+    """Agent được bind tool `plan_update` trong graph: delegate của agent (agent nhận hợp lệ của bước) và số lần được lập lại."""
 
     delegates: tuple[str, ...] = ()
     max_revisions: int = PLAN_MAX_REVISIONS

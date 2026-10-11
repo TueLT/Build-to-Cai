@@ -27,7 +27,7 @@
  *   của run gốc — không có suy nghĩ của model), câu tiến độ của agent gốc (tin `progress`, luôn đứng riêng, không gộp),
  *   việc giao (`task` hoặc thẻ bước), agent con xong (`result`, lúc luồng của việc kết thúc), câu hỏi/phiếu, câu trả lời.
  * - Kế hoạch: mỗi bản đã áp dụng (`PlanView.history` + `approved`) và bản đang chờ duyệt là **một mục riêng** tại lúc agent
- *   gọi tool `plan` (`created_at`) — bản sửa thêm vào sau những gì đã xảy ra, không ghi đè bản cũ; tin phiếu kế hoạch đã
+ *   gọi tool `plan_update` (`created_at`) — bản sửa thêm vào sau những gì đã xảy ra, không ghi đè bản cũ; tin phiếu kế hoạch đã
  *   được bản đó thay thì ẩn. Kế hoạch chưa đọc được / ghi trước sửa đổi (không `created_at`): như cũ, một thẻ.
  * - Dòng lượt (`activity`) chỉ còn hiện cho lượt đang chạy (dòng "đang làm" cuối lượt) và lượt lỗi/bị hủy; không còn
  *   "Chi tiết công việc" (D21).
@@ -343,7 +343,7 @@ function requestEntries(request: RequestView, messages: Message[], runs: Record<
   });
   // Mục theo giờ của chính nó (thêm sau các tin để cùng giờ thì đứng sau tin).
   if (byRevision && root) {
-    // Spec 062 (D22): mỗi bản kế hoạch một mục tại lúc agent gọi tool `plan`; bản đang chờ không có giờ thì theo tin phiếu.
+    // Spec 062 (D22): mỗi bản kế hoạch một mục tại lúc agent gọi tool `plan_update`; bản đang chờ không có giờ thì theo tin phiếu.
     const pendingAt = latestPending ? messages.find((message) => message.message_id === latestPending)?.created_at : undefined;
     for (const item of planRevisions(plan)) {
       entries.push({ kind: 'plan', key: `plan-${root.run_id}-r${item.revision}${item.pending ? '-pending' : ''}`,

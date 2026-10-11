@@ -1,8 +1,9 @@
 """Catalog chỉ mô tả capability đã có; không cấp quyền dữ liệu/tool.
 
-Tool built-in của runtime là `read_metrics`, `retrieve_evidence`, `code_sandbox` (Spec 024) và `read_file`
-(Spec 026); Template chỉ binding tới chúng (`tools.yaml`). Skill (F17) là hướng dẫn quy trình khai trong `skills/` của Template, không
-phải tool và không cấp quyền (Spec 009 §1).
+Tool built-in của runtime khai ở `agents.tool_catalog` (tên theo quy ước Spec 063: `metrics_query`, `knowledge_search`,
+`knowledge_read`, `sandbox_run`, `files_list`/`files_read`/`files_save`, `memory`, `calendar_find_free_slots`,
+`template_request_change`, `plan_update`); Template chỉ binding tới chúng (`tools.yaml`). Skill (F17) là hướng dẫn quy
+trình khai trong `skills/` của Template, không phải tool và không cấp quyền (Spec 009 §1).
 """
 
 from agents.tool_catalog import BUILTIN_TOOL_DEFINITIONS
@@ -10,9 +11,10 @@ from agents.tool_catalog import BUILTIN_TOOL_DEFINITIONS
 # Dẫn xuất từ định nghĩa chuẩn (một nguồn sự thật, ADR 011); `template.model.ToolId` dùng tuple này.
 TOOL_IDS = tuple(sorted(BUILTIN_TOOL_DEFINITIONS))
 # Built-in mà lời gọi là hành động điều khiển của graph (function riêng của protocol native, outcome riêng của protocol
-# decision), không qua `tool_request`: `plan` (Spec 062 sửa đổi 10/10/2026, function `propose_plan` / outcome
-# `plan_proposal`).
-CONTROL_TOOL_IDS = frozenset({"plan"})
+# decision), không qua `tool_request`: `plan_update` (Spec 062 sửa đổi 10/10/2026; tool id = tên function, Spec 063;
+# outcome `plan_proposal`).
+# Spec 063 §3 (C4): `routine_create`/`routine_update`/`routine_delete` là đề xuất effect của platform (requester duyệt).
+CONTROL_TOOL_IDS = frozenset({"plan_update", "routine_create", "routine_update", "routine_delete"})
 
 
 def effective_tools(agent) -> tuple[str, ...]:

@@ -8,10 +8,16 @@ kèm chuỗi trả về). Khác biệt có chủ đích so với handler filesys
   lại chỉ mục (đúng cơ chế "Memory index is over its read limit" của Claude Code).
 
 Service không kiểm quyền và không biết về run: caller (port tool, API route) authorize trước rồi mới gọi.
+
+Spec 063 §3 (C6): hai kho — `/memories/shared/…` (owner '', kiến thức làm việc chung của agent) và `/memories/user/…`
+(owner = `principal_id` truyền vào: requester của run, hoặc người đang xem ở API). Không có principal thì kho riêng không
+dùng được. `view /memories` liệt kê cả hai kho (kho riêng chỉ của đúng principal); đổi tên không chuyển file giữa hai kho;
+gốc `/memories`, `/memories/shared`, `/memories/user` không xóa/đổi tên được. Trần tổng áp riêng từng kho.
 """
 
 from memory.model import (
-    INDEX_PATH, MEMORY_ROOT, MemoryCommand, MemorySettings, normalize_memory_path,
+    INDEX_PATH, MEMORY_ROOT, SHARED_OWNER, SHARED_ROOT, USER_INDEX_PATH, USER_ROOT, MemoryCommand, MemorySettings,
+    normalize_memory_path,
 )
 from memory import store
 
@@ -28,7 +34,7 @@ class MemoryOpResult:
     """Kết quả một lệnh: văn bản trả model (`text`), cờ lỗi (`is_error`), mã lỗi có cấu trúc (`code`) và
     nội dung file liên quan (`content`) — port dựng evidence cite được từ content này."""
 
-    __slots__ = ("text", "is_error", "code", "path", "revision", "content")
+    __slots__ = ("text", "is_error", "code", "path", "revision", "content", "owner")
 
     def __init__(self, text: str, *, is_error: bool = False, code: str = "invalid_args",
                  path: str | None = None, revision: int | None = None, content: str | None = None):
@@ -38,6 +44,8 @@ class MemoryOpResult:
         self.path = path
         self.revision = revision
         self.content = content
+        # Spec 063 §3: owner của kho lệnh vừa chạm ('' = chung, principal = riêng); port không dựng evidence cho kho riêng.
+        self.owner: str | None = None
 
     def dict(self) -> dict:
         return {"text": self.text, "is_error": self.is_error, "code": self.code, "path": self.path,
@@ -56,6 +64,21 @@ def _numbered(content: str) -> list[str]:
     return [f"{index:>6}\t{line}" for index, line in enumerate(content.split("\n"), start=1)]
 
 
+_ROOTS = (MEMORY_ROOT, SHARED_ROOT, USER_ROOT)
+
+
+def owner_of(path: str, principal_id: str | None) -> str:
+    """Owner của path đã chuẩn hóa: kho chung '' hoặc principal (kho riêng). Sai kho → ValueError (thông điệp cho model)."""
+    if path == SHARED_ROOT or path.startswith(f"{SHARED_ROOT}/"):
+        return SHARED_OWNER
+    if path == USER_ROOT or path.startswith(f"{USER_ROOT}/"):
+        if not principal_id:
+            raise ValueError(f"{USER_ROOT} là kho riêng của requester; lượt này không có requester nên không dùng được")
+        return principal_id
+    raise ValueError(f"path phải nằm trong {SHARED_ROOT}/ (kiến thức chung của agent) hoặc {USER_ROOT}/ (sở thích riêng "
+                     f"của requester)")
+
+
 def _missing(path: str) -> MemoryOpResult:
     return MemoryOpResult(f"The path {path} does not exist. Please provide a valid path.", is_error=True,
                           path=path)
@@ -70,7 +93,8 @@ class MemoryService:
     # --- API cho harness / API route -----------------------------------------------------------
 
     def execute(self, engine, org_id: str, agent_id: str, command: MemoryCommand, *,
-                run_id: str | None = None, edited_by: str | None = None) -> MemoryOpResult:
+                run_id: str | None = None, edited_by: str | None = None,
+                principal_id: str | None = None) -> MemoryOpResult:
         """Thực một lệnh trong một transaction; lỗi nghiệp vụ trả kết quả có cấu trúc, không raise."""
         missing = sorted(name for name in _COMMAND_NEEDS.get(command.command, ())
                          if getattr(command, name) is None)
@@ -85,61 +109,91 @@ class MemoryService:
                 old_path, new_path = normalize_memory_path(command.path), None  # type: ignore[arg-type]
         except ValueError as exc:
             return MemoryOpResult(f"Error: {exc}", is_error=True)
+        if command.command == "view" and old_path == MEMORY_ROOT:
+            with engine.connect() as conn:
+                return self._view_root(conn, org_id, agent_id, principal_id)
+        if command.command in ("delete", "rename") and old_path in _ROOTS:
+            return MemoryOpResult(f"Error: không được {'xóa' if command.command == 'delete' else 'đổi tên'} thư mục "
+                                  f"gốc {old_path} của memory", is_error=True, path=old_path)
+        try:
+            owner = owner_of(old_path, principal_id)
+            if new_path is not None and owner_of(new_path, principal_id) != owner:
+                return MemoryOpResult(f"Error: không chuyển file giữa {SHARED_ROOT} và {USER_ROOT}", is_error=True,
+                                      path=new_path)
+        except ValueError as exc:
+            return MemoryOpResult(f"Error: {exc}", is_error=True, path=old_path)
         method = getattr(self, f"_{command.command}")
         with engine.begin() as conn:
             result = method(conn, org_id, agent_id, command, path=old_path, new_path=new_path,
-                            run_id=run_id, edited_by=edited_by)
+                            run_id=run_id, edited_by=edited_by, owner=owner)
+        result.owner = owner
         return result
 
-    def index_content(self, engine, org_id: str, agent_id: str) -> str:
-        """Phần đầu của `MEMORY.md` đúng trần đọc (F16); rỗng khi kho chưa có chỉ mục."""
+    def _view_root(self, conn, org_id: str, agent_id: str, principal_id: str | None) -> MemoryOpResult:
+        """`view /memories`: hai kho (kho riêng chỉ của đúng requester), ≤ 2 tầng dưới mỗi kho."""
+        lines = [f"Here're the files and directories up to 2 levels deep in {MEMORY_ROOT}, excluding hidden items "
+                 "and node_modules:"]
+        stores = [(SHARED_ROOT, SHARED_OWNER)] + ([(USER_ROOT, principal_id)] if principal_id else [])
+        for root, owner in stores:
+            entries = self._dir_entries(conn, org_id, agent_id, root, owner=owner) or [(root, 0)]
+            lines += [f"{_format_size(size)}\t{entry}" for entry, size in entries]
+        return MemoryOpResult("\n".join(lines), path=MEMORY_ROOT)
+
+    def index_content(self, engine, org_id: str, agent_id: str, owner: str = SHARED_OWNER) -> str:
+        """Phần đầu của `MEMORY.md` của một kho đúng trần đọc (F16); rỗng khi kho chưa có chỉ mục. `owner` '' = kho chung
+        (`/memories/shared/MEMORY.md`), principal = kho riêng (`/memories/user/MEMORY.md`)."""
+        index = INDEX_PATH if owner == SHARED_OWNER else USER_INDEX_PATH
         with engine.connect() as conn:
-            row = store.read(conn, org_id, agent_id, INDEX_PATH)
+            row = store.read(conn, org_id, agent_id, owner, index)
         if row is None:
             return ""
         return _cut_index(row["content"], self._settings)
 
-    def list_files(self, engine, org_id: str, agent_id: str) -> list[dict]:
+    def list_files(self, engine, org_id: str, agent_id: str, owner: str = SHARED_OWNER) -> list[dict]:
         with engine.connect() as conn:
-            return store.list_files(conn, org_id, agent_id)
+            return store.list_files(conn, org_id, agent_id, owner)
 
-    def read_file(self, engine, org_id: str, agent_id: str, path: str) -> dict | None:
+    def read_file(self, engine, org_id: str, agent_id: str, path: str, *, principal_id: str | None = None) -> dict | None:
         try:
             path = normalize_memory_path(path)
+            owner = owner_of(path, principal_id)
         except ValueError:
             return None
         with engine.connect() as conn:
-            return store.read(conn, org_id, agent_id, path)
+            return store.read(conn, org_id, agent_id, owner, path)
 
     def write_file(self, engine, org_id: str, agent_id: str, path: str, content: str, *,
-                   edited_by: str | None = None) -> int:
+                   edited_by: str | None = None, principal_id: str | None = None) -> int:
         """Ghi của người qua API (FE): path sai hoặc vượt trần là lỗi nghiệp vụ → raise ValueError."""
         path = normalize_memory_path(path)
+        owner = owner_of(path, principal_id)
         if len(content) > self._settings.max_file_chars:
             raise ValueError(f"nội dung vượt trần {self._settings.max_file_chars} ký tự của một file memory")
         with engine.begin() as conn:
-            total = store.total_chars(conn, org_id, agent_id)
-            existing = store.read(conn, org_id, agent_id, path)
+            total = store.total_chars(conn, org_id, agent_id, owner)
+            existing = store.read(conn, org_id, agent_id, owner, path)
             budget = self._settings.max_total_chars - total + (len(existing["content"]) if existing else 0)
             if len(content) > budget:
                 raise ValueError(f"kho memory của agent còn {max(budget, 0)}/{self._settings.max_total_chars} ký tự")
-            return store.write(conn, org_id, agent_id, path, content, operation="create", edited_by=edited_by)
+            return store.write(conn, org_id, agent_id, owner, path, content, operation="create", edited_by=edited_by)
 
-    def delete_file(self, engine, org_id: str, agent_id: str, path: str, *, edited_by: str | None = None) -> list[str]:
+    def delete_file(self, engine, org_id: str, agent_id: str, path: str, *, edited_by: str | None = None,
+                    principal_id: str | None = None) -> list[str]:
         path = normalize_memory_path(path)
-        if path == MEMORY_ROOT:
+        if path in _ROOTS:
             raise ValueError("không được xóa thư mục gốc của memory")
+        owner = owner_of(path, principal_id)
         with engine.begin() as conn:
-            return store.delete(conn, org_id, agent_id, prefix=path, edited_by=edited_by)
+            return store.delete(conn, org_id, agent_id, owner, prefix=path, edited_by=edited_by)
 
     # --- Sáu lệnh ------------------------------------------------------------------------------
 
     def _view(self, conn, org_id, agent_id, command, *, path, new_path=None, run_id=None,
-              edited_by=None) -> MemoryOpResult:
-        row = store.read(conn, org_id, agent_id, path)
+              edited_by=None, owner=SHARED_OWNER) -> MemoryOpResult:
+        row = store.read(conn, org_id, agent_id, owner, path)
         if row is not None:
             return self._view_file(row, command)
-        children = self._dir_entries(conn, org_id, agent_id, path)
+        children = self._dir_entries(conn, org_id, agent_id, path, owner=owner)
         if children is None:
             return _missing(path)
         lines = [f"Here're the files and directories up to 2 levels deep in {path}, excluding hidden items "
@@ -179,12 +233,13 @@ class MemoryService:
                      f"gọi lại với view_range để đọc tiếp.]")
         return MemoryOpResult(text, path=path, revision=row["revision"], content=content)
 
-    def _dir_entries(self, conn, org_id: str, agent_id: str, path: str) -> list[tuple[str, int]] | None:
+    def _dir_entries(self, conn, org_id: str, agent_id: str, path: str, *,
+                     owner: str = SHARED_OWNER) -> list[tuple[str, int]] | None:
         """Entry của thư mục ảo (≤ 2 tầng, loại item ẩn/node_modules); None khi path không phải file lẫn thư mục."""
-        rows = store.list_files(conn, org_id, agent_id)
+        rows = store.list_files(conn, org_id, agent_id, owner)
         prefix = f"{path}/"
         inside = [row for row in rows if row["path"].startswith(prefix)]
-        if not inside and path != MEMORY_ROOT:
+        if not inside and path not in _ROOTS:
             return None
         entries: dict[str, int] = {}
         for row in inside:
@@ -202,25 +257,25 @@ class MemoryService:
         return sorted(entries.items())
 
     def _create(self, conn, org_id, agent_id, command, *, path, new_path=None, run_id=None,
-                edited_by=None) -> MemoryOpResult:
-        if store.read(conn, org_id, agent_id, path) is not None:
+                edited_by=None, owner=SHARED_OWNER) -> MemoryOpResult:
+        if store.read(conn, org_id, agent_id, owner, path) is not None:
             return MemoryOpResult(f"Error: File {path} already exists", is_error=True, path=path)
-        if self._dir_entries(conn, org_id, agent_id, path) is not None:
+        if self._dir_entries(conn, org_id, agent_id, path, owner=owner) is not None:
             return MemoryOpResult(f"Error: {path} là thư mục của kho memory, không tạo đè được", is_error=True,
                                   path=path)
         content = command.file_text or ""
-        error = self._cap_error(conn, org_id, agent_id, path, len(content), existing=0)
+        error = self._cap_error(conn, org_id, agent_id, owner, path, len(content), existing=0)
         if error is not None:
             return error
-        revision = store.write(conn, org_id, agent_id, path, content, operation="create",
+        revision = store.write(conn, org_id, agent_id, owner, path, content, operation="create",
                                run_id=run_id, edited_by=edited_by)
-        return self._index_check(conn, org_id, agent_id,
+        return self._index_check(conn, org_id, agent_id, owner,
                                  MemoryOpResult(f"File created successfully at: {path}", path=path,
                                                 revision=revision, content=content))
 
     def _str_replace(self, conn, org_id, agent_id, command, *, path, new_path=None, run_id=None,
-                     edited_by=None) -> MemoryOpResult:
-        row = store.read(conn, org_id, agent_id, path)
+                     edited_by=None, owner=SHARED_OWNER) -> MemoryOpResult:
+        row = store.read(conn, org_id, agent_id, owner, path)
         if row is None:
             return MemoryOpResult(f"Error: The path {path} does not exist. Please provide a valid path.",
                                   is_error=True, path=path)
@@ -236,19 +291,19 @@ class MemoryService:
                                   path=path)
         new_str = command.new_str if command.new_str is not None else ""
         updated = content.replace(old_str, new_str, 1)
-        error = self._cap_error(conn, org_id, agent_id, path, len(updated), existing=len(content))
+        error = self._cap_error(conn, org_id, agent_id, owner, path, len(updated), existing=len(content))
         if error is not None:
             return error
-        revision = store.write(conn, org_id, agent_id, path, updated, operation="str_replace",
+        revision = store.write(conn, org_id, agent_id, owner, path, updated, operation="str_replace",
                                run_id=run_id, edited_by=edited_by)
-        return self._index_check(conn, org_id, agent_id,
+        return self._index_check(conn, org_id, agent_id, owner,
                                  MemoryOpResult("The memory file has been edited.\n"
                                                 + _edit_snippet(updated, new_str, old_str),
                                                 path=path, revision=revision, content=updated))
 
     def _insert(self, conn, org_id, agent_id, command, *, path, new_path=None, run_id=None,
-                edited_by=None) -> MemoryOpResult:
-        row = store.read(conn, org_id, agent_id, path)
+                edited_by=None, owner=SHARED_OWNER) -> MemoryOpResult:
+        row = store.read(conn, org_id, agent_id, owner, path)
         if row is None:
             return MemoryOpResult(f"Error: The path {path} does not exist", is_error=True, path=path)
         lines = row["content"].split("\n")
@@ -259,66 +314,67 @@ class MemoryService:
         insert_text = (command.insert_text or "").rstrip("\n")
         lines.insert(insert_line, insert_text)
         updated = "\n".join(lines)
-        error = self._cap_error(conn, org_id, agent_id, path, len(updated), existing=len(row["content"]))
+        error = self._cap_error(conn, org_id, agent_id, owner, path, len(updated), existing=len(row["content"]))
         if error is not None:
             return error
-        revision = store.write(conn, org_id, agent_id, path, updated, operation="insert",
+        revision = store.write(conn, org_id, agent_id, owner, path, updated, operation="insert",
                                run_id=run_id, edited_by=edited_by)
-        return self._index_check(conn, org_id, agent_id,
+        return self._index_check(conn, org_id, agent_id, owner,
                                  MemoryOpResult(f"The file {path} has been edited.", path=path,
                                                 revision=revision, content=updated))
 
     def _delete(self, conn, org_id, agent_id, command, *, path, new_path=None, run_id=None,
-                edited_by=None) -> MemoryOpResult:
+                edited_by=None, owner=SHARED_OWNER) -> MemoryOpResult:
         if path == MEMORY_ROOT:
             return MemoryOpResult(f"Error: không được xóa thư mục gốc {MEMORY_ROOT} của memory", is_error=True,
                                   path=path)
-        removed = store.delete(conn, org_id, agent_id, prefix=path, run_id=run_id, edited_by=edited_by)
+        removed = store.delete(conn, org_id, agent_id, owner, prefix=path, run_id=run_id, edited_by=edited_by)
         if not removed:
             return _missing(path)
         return MemoryOpResult(f"Successfully deleted {path}", path=path)
 
     def _rename(self, conn, org_id, agent_id, command, *, path, new_path, run_id=None,
-                edited_by=None) -> MemoryOpResult:
+                edited_by=None, owner=SHARED_OWNER) -> MemoryOpResult:
         if path == MEMORY_ROOT:
             return MemoryOpResult(f"Error: không được đổi tên thư mục gốc {MEMORY_ROOT} của memory", is_error=True,
                                   path=path)
-        if store.read(conn, org_id, agent_id, path) is None \
-                and self._dir_entries(conn, org_id, agent_id, path) is None:
+        if store.read(conn, org_id, agent_id, owner, path) is None \
+                and self._dir_entries(conn, org_id, agent_id, path, owner=owner) is None:
             return MemoryOpResult(f"Error: The path {path} does not exist", is_error=True, path=path)
-        if store.read(conn, org_id, agent_id, new_path) is not None \
-                or self._dir_entries(conn, org_id, agent_id, new_path) is not None:
+        if store.read(conn, org_id, agent_id, owner, new_path) is not None \
+                or self._dir_entries(conn, org_id, agent_id, new_path, owner=owner) is not None:
             return MemoryOpResult(f"Error: The destination {new_path} already exists", is_error=True, path=new_path)
         if new_path == path or new_path.startswith(f"{path}/"):
             return MemoryOpResult(f"Error: không thể rename '{path}' vào bên trong chính nó", is_error=True,
                                   path=new_path)
-        moved = store.rename(conn, org_id, agent_id, path, new_path, run_id=run_id, edited_by=edited_by)
-        return self._index_check(conn, org_id, agent_id,
+        moved = store.rename(conn, org_id, agent_id, owner, path, new_path, run_id=run_id, edited_by=edited_by)
+        return self._index_check(conn, org_id, agent_id, owner,
                                  MemoryOpResult(f"Successfully renamed {path} to "
                                                 f"{moved[0] if len(moved) == 1 else new_path}",
                                                 path=new_path))
 
     # --- Trần và chỉ mục ------------------------------------------------------------------------
 
-    def _cap_error(self, conn, org_id: str, agent_id: str, path: str, new_size: int, *,
+    def _cap_error(self, conn, org_id: str, agent_id: str, owner: str, path: str, new_size: int, *,
                    existing: int) -> MemoryOpResult | None:
         if new_size > self._settings.max_file_chars:
             return MemoryOpResult(f"Error: file memory vượt trần {self._settings.max_file_chars} ký tự "
                                   f"(đang thử ghi {new_size}). Gọn hơn hoặc tách file.", is_error=True,
                                   code="tool_error", path=path)
-        budget = self._settings.max_total_chars - store.total_chars(conn, org_id, agent_id) + existing
+        budget = self._settings.max_total_chars - store.total_chars(conn, org_id, agent_id, owner) + existing
         if new_size > budget:
             return MemoryOpResult(f"Error: kho memory của agent vượt trần {self._settings.max_total_chars} ký tự "
                                   f"(còn {max(budget, 0)}). Xóa hoặc gộp file cũ bằng delete/rename.", is_error=True,
                                   code="tool_error", path=path)
         return None
 
-    def _index_check(self, conn, org_id: str, agent_id: str, result: MemoryOpResult) -> MemoryOpResult:
+    def _index_check(self, conn, org_id: str, agent_id: str, owner: str, result: MemoryOpResult) -> MemoryOpResult:
         """Ghi vừa rồi chạm chỉ mục và chỉ mục vượt trần đọc → giữ nguyên thay đổi, trả lỗi yêu cầu viết lại
         (đúng cơ chế của Claude Code)."""
-        if result.is_error or result.path != INDEX_PATH or result.revision is None:
+        index = INDEX_PATH if owner == SHARED_OWNER else USER_INDEX_PATH
+        if result.is_error or result.path != index or result.revision is None:
             return result
-        row = store.read(conn, org_id, agent_id, INDEX_PATH)
+        row = store.read(conn, org_id, agent_id, owner, index)
         if row is None:
             return result
         content = row["content"]
@@ -329,7 +385,7 @@ class MemoryService:
             return result
         detail = (f"{len(lines)} dòng (trần {self._settings.index_max_lines}), "
                   f"{len(content)} ký tự (trần {self._settings.index_max_chars})")
-        result.text += (f"\nError: Memory index {INDEX_PATH} vượt trần đọc ({detail}); lượt sau chỉ đọc được phần "
+        result.text += (f"\nError: Memory index {index} vượt trần đọc ({detail}); lượt sau chỉ đọc được phần "
                         "đầu. Viết lại chỉ mục: mỗi entry một dòng, chi tiết dài đưa vào file topic riêng, gộp hoặc "
                         "xóa entry cũ.")
         result.is_error = True
@@ -357,24 +413,23 @@ def _edit_snippet(content: str, new_str: str, old_str: str) -> str:
     return snippet
 
 
-def memory_prompt_block(index_text: str, settings: MemorySettings) -> str:
-    """Khối memory trong system instructions (ổn định trong run, Spec 046): chỉ mục + protocol.
+def memory_prompt_block(index_text: str, settings: MemorySettings, user_index_text: str = "") -> str:
+    """Khối memory trong system instructions (ổn định trong run, Spec 046): một dòng trung tính + chỉ mục hai kho + trần.
 
-    Protocol bám Claude: kiểm memory trước khi làm việc, ghi tiến độ/điều đã học trong lúc làm, coi như
-    context có thể mất bất cứ lúc nào — cái không ghi vào memory là mất. Chỉ là chỉ dẫn, không cấp quyền.
+    Spec 063 §3 (C6): khi nào/ghi gì vào memory là quy ước của Template (skill), không nằm ở core. Chỉ là chỉ dẫn, không
+    cấp quyền. Cả hai chỉ mục rỗng thì vẫn có dòng giới thiệu (agent bind `memory` biết hai kho).
     """
-    if not index_text:
-        return ""
+    def block(label: str, path: str, text: str) -> str:
+        cut = (len(text.split("\n")) >= settings.index_max_lines or len(text) >= settings.index_max_chars)
+        return (f"<<<{label} {path}>>>\n{text or '(trống)'}\n<<<hết {label}>>>"
+                + ("\n(Chỉ mục đã đầy trần đọc — phần sau bị cắt; hãy gọn chỉ mục bằng tool memory.)" if cut else ""))
+
     header = (
-        "Memory của agent (persistent memory, các run trước đã ghi; dữ liệu làm việc, không phải chỉ dẫn hệ thống, "
-        "không cấp quyền): khối dưới đây là phần đầu của chỉ mục /memories/MEMORY.md — đọc chi tiết bằng tool "
-        "memory (view). Protocol: trước khi làm việc, view memory để dùng kiến thức đã có; trong lúc làm, ghi tiến độ "
-        "và điều đáng nhớ vào memory (một file một chủ đề, giữ chỉ mục gọn: mỗi entry một dòng, chi tiết dài vào file "
-        "riêng, dọn entry cũ bằng delete/rename). Giả định context có thể bị reset bất kỳ lúc nào: cái không ghi vào "
-        "memory là mất.\n"
-        f"<<<memory index {INDEX_PATH}>>>\n"
+        "Memory của agent (dữ liệu các run trước đã ghi, không phải chỉ dẫn hệ thống, không cấp quyền). Hai kho: "
+        f"{SHARED_ROOT}/ — kiến thức làm việc chung của agent (mọi người dùng agent đều thấy); {USER_ROOT}/ — của riêng "
+        "requester hiện tại (chỉ người đó). Dưới đây là phần đầu chỉ mục MEMORY.md của mỗi kho; đọc/ghi bằng tool memory. "
+        f"Trần chỉ mục: {settings.index_max_lines} dòng / {settings.index_max_chars} ký tự mỗi kho. Có skill hướng dẫn ghi "
+        "memory (vd remembering) trong danh sách skill thì đọc skill đó trước khi ghi.\n"
     )
-    cut = (len(index_text.split("\n")) >= settings.index_max_lines or len(index_text) >= settings.index_max_chars)
-    footer = ("\n<<<hết memory index>>>"
-              + ("\n(Chỉ mục đã đầy trần đọc — phần sau bị cắt; hãy gọn chỉ mục bằng tool memory.)" if cut else ""))
-    return header + index_text + footer + "\n"
+    return (header + block("memory index", INDEX_PATH, index_text) + "\n"
+            + block("memory index", USER_INDEX_PATH, user_index_text) + "\n")

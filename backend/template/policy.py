@@ -8,7 +8,7 @@ Grant không viết tay mà được mở rộng lúc load:
   Spec 058) → org ID.
 - **Quyền dùng tool (Spec 016 §4, Q9e/Q9e')** → member có `agent.execute` trên agent A (từ role) được
   quyền dùng mọi tool bind cho A và cho mọi delegate của A (bắc cầu, vì run con chạy dưới scope của run
-  gốc): `read_metrics` → `source.read`; tool connector → `tool.execute` + `source.read` trên `<tool_id>`.
+  gốc): `metrics_query` → `source.read`; tool connector → `tool.execute` + `source.read` trên `<tool_id>`.
   Không còn grant tool theo role phía requester; `roles.yaml` chỉ còn khai được `source.read` trên
   `tool:<id>` để đọc kết quả tool được trích (ví dụ người nhận task). Gate vẫn kiểm binding của chính
   agent gọi tool và requester ∩ agent ∩ scope như trước. Corpus giữ `readers` (ADR 010).
@@ -16,7 +16,7 @@ Grant không viết tay mà được mở rộng lúc load:
 - **Reader của corpus** (`corpora.yaml` `readers`) → mọi member giữ role đó có
   `knowledge.retrieve` + `source.read` trên corpus; không cần khai lại trong `roles.yaml`.
 - **Agent** → suy ra từ binding:
-  - tool `read_metrics` → `source.read` trên nguồn của binding;
+  - tool `metrics_query` → `source.read` trên nguồn của binding;
   - tool connector (ví dụ `mcp`, Spec 012 §4.2) → `tool.execute` + `source.read` trên `<tool_id>`:
     gọi tool và đọc kết quả tool trả về (evidence `mcp:<tool_id>:<call_id>` kiểm quyền trên `<tool_id>`);
   - corpus được bind → `knowledge.retrieve` + `source.read` trên corpus;
@@ -72,14 +72,17 @@ from template.model import BUILTIN_TOOLS, AgentMember, Effect, Template
 #    `org:<org_id>` nhận `connector.manage`.
 # 9: effect `kind: tool` → `tool.execute` + `source.read` trên tool ghi của effect (Spec 022); effect tool không
 #    sinh `task.create`/`notification.create`.
-# 10: built-in `code_sandbox` → `source.read` trên `code_sandbox` (nguồn `sandbox:<call_id>`, Spec 024).
+# 10: built-in `sandbox_run` → `source.read` trên `sandbox_run` (nguồn `sandbox:<call_id>`, Spec 024).
 # 11: built-in `memory` → `source.read` trên `memory` (nguồn `memory:<path>@<revision>`, F16).
 # 12: resource `org:<org_id>` nhận `role.manage` (quản trị role của org, Spec 056).
-# 13: built-in `find_meeting_time` → `source.read` trên `find_meeting_time` (tìm giờ họp, Spec 057).
+# 13: built-in `calendar_find_free_slots` → `source.read` trên `calendar_find_free_slots` (tìm giờ họp, Spec 057).
 # 14: resource `org:<org_id>` nhận `template.propose` (yêu cầu sửa Template gửi admin duyệt, Spec 058); agent bind
-#     built-in `template_change` → `template.propose` trên org của Template (chỉ grant agent, Spec 058 §8).
+#     built-in `template_request_change` → `template.propose` trên org của Template (chỉ grant agent, Spec 058 §8).
 # 15: người giám sát chỉ tự có `agent.read` trên agent mình giám sát, không còn tự có `agent.configure` (Spec 058 §12).
-DERIVATION_VERSION = 15
+# 16: đổi tên built-in theo Spec 063 (resource của grant `source.read` theo tên mới: `metrics_query`, `sandbox_run`,
+#     `files_list`/`files_read`/`files_save` thay `conversation_files`, `calendar_find_free_slots`; `template.propose` theo
+#     `template_request_change`).
+DERIVATION_VERSION = 16
 
 
 @dataclass(frozen=True)
@@ -161,26 +164,28 @@ def effect_tools(agent: AgentMember, effects: Iterable[Effect] = ()) -> list[str
 def agent_tool_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> set[tuple[Action, str]]:
     """Quyền dùng tool mà binding của chính agent cần (không gồm corpus, không gồm delegate).
 
-    `read_metrics` → `source.read`; tool connector → `tool.execute` (gọi) + `source.read` (đọc kết quả).
-    `retrieve_evidence` không có quyền riêng: quyền nằm ở từng corpus. `code_sandbox` (Spec 024) → `source.read` trên
-    `code_sandbox` (đọc kết quả chạy code, nguồn `sandbox:<call_id>`). `memory` (F16) → `source.read` trên
-    `memory` (đọc nội dung kho `/memories`, nguồn `memory:<path>@<revision>`). `conversation_files` (Spec 031 §1) →
-    `source.read` trên `conversation_files`. `effects` (effect của Template): tool ghi
+    `metrics_query` → `source.read`; tool connector → `tool.execute` (gọi) + `source.read` (đọc kết quả).
+    `knowledge_search`/`knowledge_read` không có quyền riêng: quyền nằm ở từng corpus. `sandbox_run` (Spec 024) → `source.read` trên
+    `sandbox_run` (đọc kết quả chạy code, nguồn `sandbox:<call_id>`). `memory` (F16) → `source.read` trên
+    `memory` (đọc nội dung kho `/memories`, nguồn `memory:<path>@<revision>`). `files_list`/`files_read`/`files_save` (Spec 031 §1,
+    Spec 063) → `source.read` trên chính tool đó. `effects` (effect của Template): tool ghi
     của effect `kind: tool` agent khai cũng cần `tool.execute` + `source.read` (Spec 022).
     """
     uses: set[tuple[Action, str]] = set()
-    if "read_metrics" in agent.tools:
-        uses.add((Action.SOURCE_READ, "read_metrics"))
-    if "code_sandbox" in agent.tools:
-        uses.add((Action.SOURCE_READ, "code_sandbox"))
+    if "metrics_query" in agent.tools:
+        uses.add((Action.SOURCE_READ, "metrics_query"))
+    if "sandbox_run" in agent.tools:
+        uses.add((Action.SOURCE_READ, "sandbox_run"))
     if "memory" in agent.tools:
         uses.add((Action.SOURCE_READ, "memory"))
-    if "conversation_files" in agent.tools:
+    for files_tool in ("files_list", "files_read", "files_save"):
+        if files_tool not in agent.tools:
+            continue
         # Spec 031 §1: quyền dùng tool file của hội thoại; từng file còn kiểm nguồn riêng của nó (file của run, file
         # hội thoại và mọi nguồn của file agent lưu).
-        uses.add((Action.SOURCE_READ, "conversation_files"))
-    if "find_meeting_time" in agent.tools:
-        uses.add((Action.SOURCE_READ, "find_meeting_time"))
+        uses.add((Action.SOURCE_READ, files_tool))
+    if "calendar_find_free_slots" in agent.tools:
+        uses.add((Action.SOURCE_READ, "calendar_find_free_slots"))
     for tool_id in [*agent.tools, *effect_tools(agent, effects)]:
         if tool_id not in BUILTIN_TOOLS:
             uses.add((Action.TOOL_EXECUTE, tool_id))
@@ -258,8 +263,8 @@ def build_template_policy(
                 grants.add(f"effect:{effect_type}", PrincipalType.AGENT, agent.member_id, Action.NOTIFICATION_CREATE, recipient)
         for action, resource_id in sorted(reads):
             grants.add("binding", PrincipalType.AGENT, agent.member_id, action, resource_id)
-        if "template_change" in agent.tools:
-            # Spec 058 §8: agent bind `template_change` gửi được yêu cầu sửa Template thay requester (requester vẫn phải
+        if "template_request_change" in agent.tools:
+            # Spec 058 §8: agent bind `template_request_change` gửi được yêu cầu sửa Template thay requester (requester vẫn phải
             # có `template.propose` từ role). Chỉ cấp cho agent, không lan sang người chạy agent như grant tool khác.
             grants.add("binding", PrincipalType.AGENT, agent.member_id, Action.TEMPLATE_PROPOSE, template.org_id)
 

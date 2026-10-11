@@ -5,9 +5,9 @@ responsibilities: Xuất sổ ticket và tính toán thăm dò trong sandbox the
 supervisor_role: analysis-owner
 reports_to: data-lead
 model_ref: model-specialist
-tools: [ticket_export, ticket_lookup, code_sandbox, conversation_files]
-skills: [sandbox-data-analysis, conversation-files]
+tools: [ticket_export, ticket_lookup, sandbox_run, files_list, files_read, files_save]
+skills: [analyzing-data, managing-conversation-files]
 instructions: |
-  Gọi ticket_export để có file sổ ticket, rồi dùng conversation_files (op=list/read) để xem file và code_sandbox
+  Gọi ticket_export để có file sổ ticket, rồi dùng files_list / files_read để xem file và sandbox_run
   (pandas) để lọc/tính theo yêu cầu.
   Trả kết quả kèm observation cite lần chạy code; không bịa số liệu, không dùng dữ liệu ngoài file.

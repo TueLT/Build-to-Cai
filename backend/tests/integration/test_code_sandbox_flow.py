@@ -22,6 +22,7 @@ from harness.runtime.openai_model import _Decision
 from harness.runtime.sandbox.openai_backend import OpenAICodeInterpreterBackend
 from harness.runtime.types import DelegationRequest
 from domain.sources import evidence_refs
+from persistence.blobs import default_blob_store
 from persistence.checkpoint import postgres_checkpointer
 from persistence.sandbox import SandboxCleaner
 from persistence.schema import audit_events, run_files, runs, sandbox_containers, sandbox_executions
@@ -82,9 +83,9 @@ class Script:
             return FakeResponse(output_parsed=decision(outcome_kind="delegate", summary=None, delegations=[
                 DelegationRequest(delegation_key="avg", target_agent_id=ANALYST, allowed_scope_ref="ignored",
                                   objective="Tính thời gian xử lý trung bình theo nhóm từ sổ ticket (tổng hợp)")]))
-        # Spec 050: nguồn con là handle; chú giải của lần chạy code là `code_sandbox(code=…)`.
+        # Spec 050: nguồn con là handle; chú giải của lần chạy code là `sandbox_run(code=…)`.
         child_sources = {item["source"] for child in context["child_results"].values()
-                         for result in child["tool_results"] if result["tool_id"] == "code_sandbox"
+                         for result in child["tool_results"] if result["tool_id"] == "sandbox_run"
                          for item in result["evidence"]}
         assert any(line.split(": ", 1)[0] in child_sources and "groupby" in line for line in context["sources"])
         return FakeResponse(
@@ -146,7 +147,7 @@ def test_export_file_sandbox_audit_citation_isolation_and_cleanup(flow, engine):
     child_export = next(f for f in files.values() if f.run_id == child_id and f.origin == "tool_call")
     produced = next(f for f in files.values() if f.origin == "sandbox")
     assert (lead_file.mime_type, lead_file.row_count, lead_file.columns[0]) == ("text/csv", 48, "ticket_id")
-    assert bytes(lead_file.content).decode().startswith("ticket_id,opened_on")
+    assert default_blob_store().get(lead_file.org_id, lead_file.digest).decode().startswith("ticket_id,opened_on")
     assert produced.run_id == child_id and produced.origin_source_id == f"sandbox:{script.mean}"
 
     # Model thấy tóm tắt + file_id, không thấy nội dung (acceptance 2).
@@ -166,7 +167,7 @@ def test_export_file_sandbox_audit_citation_isolation_and_cleanup(flow, engine):
         lead_file.name, f"{lead_file.name}.meta.json", child_export.name, f"{child_export.name}.meta.json",
         produced.name}
     sidecar = next(f for f in files.values() if f.name == f"{child_export.name}.meta.json")
-    assert sidecar.origin == "meta" and json.loads(bytes(sidecar.content))["tool"] == "ticket_export"
+    assert sidecar.origin == "meta" and json.loads(default_blob_store().get(sidecar.org_id, sidecar.digest))["tool"] == "ticket_export"
     # Container hết hạn giữa chừng → tạo lại, run vẫn chạy (acceptance 5).
     assert container_of(lead_final) != container_of(lead_requests[0])
     lead_rows = {row["container_id"]: row["status"] for row in containers if row["run_id"] == root_id}
@@ -183,7 +184,7 @@ def test_export_file_sandbox_audit_citation_isolation_and_cleanup(flow, engine):
     assert sorted(row["call_id"] for row in audits) == [script.mean, script.read, script.check]
     audit = next(row for row in audits if row["call_id"] == script.mean)
     assert (audit["actor_id"], audit["agent_id"], audit["resource_id"], audit["connector"], audit["reason_code"]) == (
-        OWNER, ANALYST, "code_sandbox", "openai_code_interpreter", "completed")
+        OWNER, ANALYST, "sandbox_run", "openai_code_interpreter", "completed")
     assert audit["payload_digest"] and audit["run_id"] == child_id
 
     # Citation: report của data-lead cite `sandbox:<call_id>` của con; message mang nguồn, source viewer đọc được.
@@ -265,4 +266,4 @@ def test_seed_is_rejected_when_sandbox_is_off(engine, monkeypatch):
     monkeypatch.setenv("CAI_SANDBOX_BACKEND", "off")
     with pytest.raises(TemplateError) as error:
         seed_template(engine, "_sample_sandbox", ORG)
-    assert "code_sandbox cần sandbox được bật" in str(error.value)
+    assert "sandbox_run cần sandbox được bật" in str(error.value)

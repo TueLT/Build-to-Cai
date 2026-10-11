@@ -46,6 +46,8 @@ ALLOWED: set[tuple[str, str]] = {
     ("runtime_config.py", "GSM"),
     # Spec 038: tài liệu exporter nhắc `LANGSMITH_TRACING` (tên biến của thư viện LangSmith), cùng lý do như trên.
     ("observability/langsmith_export.py", "GSM"),
+    # Trace view admin: hằng `MAX_LANGSMITH_RUNS`, `LANGSMITH_*_CACHE…` chứa chuỗi "GSM", cùng lý do như trên.
+    ("task_services/admin.py", "GSM"),
 }
 
 

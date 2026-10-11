@@ -183,7 +183,7 @@ class PgHumanTaskStore:
                 return dict(replay.result_ref)
             assignment = conn.execute(select(assignments.c.assignee_kind, assignments.c.result).where(
                 assignments.c.org_id == org_id, assignments.c.task_id == task_id)).one_or_none()
-            # Task do effect đã duyệt tạo (giao_viec_xuong…) không có assignment và không run nào chờ kết quả: người
+            # Task do effect đã duyệt tạo (task_assign…) không có assignment và không run nào chờ kết quả: người
             # nhận vẫn gửi kết quả để đóng việc; chỉ ghi lên task.
             effect_task = assignment is None and EFFECT_PAYLOAD_KEY in (task.result_payload or {})
             if not effect_task and (assignment is None or assignment.assignee_kind != "user"):

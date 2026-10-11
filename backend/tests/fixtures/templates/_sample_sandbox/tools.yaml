@@ -1,12 +1,16 @@
 tools:
   # Sandbox chạy code của platform (Spec 024/031): built-in, không connector. Backend chọn theo deployment
   # (CAI_SANDBOX_BACKEND); agent nào có sandbox do `tools` của agent quyết định.
-  - tool_id: code_sandbox
+  - tool_id: sandbox_run
     description: Chạy Python (pandas) không mạng trên file của run để lọc/tính (phân tích thăm dò)
 
-  # File của hội thoại và của yêu cầu (Spec 031 §1): built-in, không connector.
-  - tool_id: conversation_files
-    description: List/read file của hội thoại và của yêu cầu; write/keep lưu file mới vào hội thoại cho các yêu cầu sau (không xóa/ghi đè)
+  # File của hội thoại và của yêu cầu (Spec 031 §1, tách theo Spec 063): built-in, không connector.
+  - tool_id: files_list
+    description: Liệt kê file của hội thoại và của yêu cầu
+  - tool_id: files_read
+    description: Đọc file của hội thoại, của yêu cầu hoặc file đính kèm
+  - tool_id: files_save
+    description: Lưu file mới vào hội thoại cho các yêu cầu sau (không xóa/ghi đè)
 
   # Tool xuất bảng: kết quả lưu thành file của run (result: file), không vào context model. URL server lấy từ env.
   - tool_id: ticket_export

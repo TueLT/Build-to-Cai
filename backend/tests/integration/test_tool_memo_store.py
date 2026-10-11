@@ -47,32 +47,32 @@ def finish(engine, *run_ids):
 def test_tool_result_file_is_self_describing_and_named_by_args_and_content(engine):
     ids = seed(engine)
     store = PgSandboxStore(engine, max_file_bytes=10_000, max_files=2, max_tree_files=2)
-    first = store.store_tool_result(run_id=ids["a"], agent_id="a", tool_id="export_tinh_trang_xe", call_id="c1",
-                                    source_id="mcp:export_tinh_trang_xe:c1", content=CSV, args=ARGS, meta=META)
-    same = store.store_tool_result(run_id=ids["b"], agent_id="b", tool_id="export_tinh_trang_xe", call_id="c2",
-                                   source_id="mcp:export_tinh_trang_xe:c2", content=CSV, args=ARGS, meta=META)
-    assert first.name == same.name and first.name.startswith("export-tinh-trang-xe-") and first.name.endswith(".csv")
+    first = store.store_tool_result(run_id=ids["a"], agent_id="a", tool_id="fleet_export_vehicles", call_id="c1",
+                                    source_id="mcp:fleet_export_vehicles:c1", content=CSV, args=ARGS, meta=META)
+    same = store.store_tool_result(run_id=ids["b"], agent_id="b", tool_id="fleet_export_vehicles", call_id="c2",
+                                   source_id="mcp:fleet_export_vehicles:c2", content=CSV, args=ARGS, meta=META)
+    assert first.name == same.name and first.name.startswith("fleet-export-vehicles-") and first.name.endswith(".csv")
     # Trần cây 2 file: `.meta.json` không tính, file thứ ba (dữ liệu khác) bị chặn.
     with pytest.raises(RunFileRejected):
-        store.store_tool_result(run_id=ids["a"], agent_id="a", tool_id="export_tinh_trang_xe", call_id="c3",
-                                source_id="mcp:export_tinh_trang_xe:c3", content=CSV + b"X2,sua_chua,x\n",
+        store.store_tool_result(run_id=ids["a"], agent_id="a", tool_id="fleet_export_vehicles", call_id="c3",
+                                source_id="mcp:fleet_export_vehicles:c3", content=CSV + b"X2,sua_chua,x\n",
                                 args={**ARGS, "time_to": "2026-09-29 06:00"}, meta=META)
     files = store.visible_files(ids["a"])
     by_name = {item.name: item for item in files}
     assert set(by_name) == {first.name, f"{first.name}.meta.json"}
     sidecar = json.loads(store.file_content(by_name[f"{first.name}.meta.json"].file_id))
-    assert sidecar == {"file": first.name, "tool": "export_tinh_trang_xe", "args": ARGS, "meta": META,
-                       "source_id": "mcp:export_tinh_trang_xe:c1"}
+    assert sidecar == {"file": first.name, "tool": "fleet_export_vehicles", "args": ARGS, "meta": META,
+                       "source_id": "mcp:fleet_export_vehicles:c1"}
     listed = by_name[first.name]
     assert (listed.tool_id, listed.args, listed.meta["as_of"], listed.origin) == (
-        "export_tinh_trang_xe", ARGS, META["as_of"], "tool_call")
+        "fleet_export_vehicles", ARGS, META["as_of"], "tool_call")
 
 
 def test_reused_file_is_visible_to_sibling_not_counted_and_read_from_original(engine):
     ids = seed(engine)
     store = PgSandboxStore(engine, max_file_bytes=10_000, max_files=1, max_tree_files=1)
-    original = store.store_tool_result(run_id=ids["a"], agent_id="a", tool_id="export_tinh_trang_xe", call_id="c1",
-                                       source_id="mcp:export_tinh_trang_xe:c1", content=CSV, args=ARGS, meta=META)
+    original = store.store_tool_result(run_id=ids["a"], agent_id="a", tool_id="fleet_export_vehicles", call_id="c1",
+                                       source_id="mcp:fleet_export_vehicles:c1", content=CSV, args=ARGS, meta=META)
     assert store.reuse_file(run_id=ids["b"], agent_id="b", file_id=original.file_id) is not None
     assert store.reuse_file(run_id=ids["b"], agent_id="b", file_id=original.file_id) is not None  # idempotent
     sibling = {item.name: item for item in store.visible_files(ids["b"])}
@@ -88,18 +88,18 @@ def test_reused_file_is_visible_to_sibling_not_counted_and_read_from_original(en
     assert store.reuse_file(run_id=other["a"], agent_id="a", file_id=original.file_id) is None
     # Artifact của cây con: lời gọi + meta rút gọn (không hash), số dòng, nguồn.
     (artifact,) = run_artifacts(engine, ids["b"])
-    assert artifact == {"file_id": original.file_id, "name": original.name, "tool_id": "export_tinh_trang_xe",
+    assert artifact == {"file_id": original.file_id, "name": original.name, "tool_id": "fleet_export_vehicles",
                         "args": ARGS, "meta": {"as_of": META["as_of"], "rows": 1}, "row_count": 1,
-                        "source_id": "mcp:export_tinh_trang_xe:c1"}
+                        "source_id": "mcp:fleet_export_vehicles:c1"}
 
 
 def test_memo_is_scoped_to_request_and_org_and_purged_when_tree_ends(engine):
     ids, other = seed(engine), seed(engine, OTHER_ORG)
     memos = PgToolMemos(engine)
-    result = {"tool_id": "export_tinh_trang_xe", "call_id": "c1", "status": "ok"}
-    memos.store(ids["a"], "k1", tool_id="export_tinh_trang_xe", call_id="c1", data_version="v", result=result,
+    result = {"tool_id": "fleet_export_vehicles", "call_id": "c1", "status": "ok"}
+    memos.store(ids["a"], "k1", tool_id="fleet_export_vehicles", call_id="c1", data_version="v", result=result,
                 file_id=None)
-    memos.store(ids["b"], "k1", tool_id="export_tinh_trang_xe", call_id="c2", data_version="v", result=result,
+    memos.store(ids["b"], "k1", tool_id="fleet_export_vehicles", call_id="c2", data_version="v", result=result,
                 file_id=None)  # song song cùng khóa: dòng đầu thắng
     hit = memos.lookup(ids["b"], "k1")
     assert hit is not None and hit.call_id == "c1" and hit.result == result
@@ -115,8 +115,8 @@ def test_memo_is_scoped_to_request_and_org_and_purged_when_tree_ends(engine):
 
 
 def store_export(store, ids, run, call, content=CSV, args=ARGS):
-    return store.store_tool_result(run_id=ids[run], agent_id=run, tool_id="export_tinh_trang_xe", call_id=call,
-                                   source_id=f"mcp:export_tinh_trang_xe:{call}", content=content, args=args, meta=META)
+    return store.store_tool_result(run_id=ids[run], agent_id=run, tool_id="fleet_export_vehicles", call_id=call,
+                                   source_id=f"mcp:fleet_export_vehicles:{call}", content=content, args=args, meta=META)
 
 
 def test_file_cap_is_per_run_with_tree_ceiling_and_error_tells_model_to_reuse(engine):
@@ -184,12 +184,12 @@ def test_memo_candidates_carry_key_and_file_columns_meta_for_covering(engine):
     store = PgSandboxStore(engine, max_file_bytes=10_000, max_files=5)
     stored = store_export(store, ids, "a", "c1")
     memos = PgToolMemos(engine)
-    result = {"tool_id": "export_tinh_trang_xe", "call_id": "c1", "status": "ok", "args": ARGS}
-    memos.store(ids["a"], "k1", tool_id="export_tinh_trang_xe", call_id="c1", data_version="v", result=result,
+    result = {"tool_id": "fleet_export_vehicles", "call_id": "c1", "status": "ok", "args": ARGS}
+    memos.store(ids["a"], "k1", tool_id="fleet_export_vehicles", call_id="c1", data_version="v", result=result,
                 file_id=stored.file_id)
-    memos.store(ids["a"], "k2", tool_id="describe_tinh_trang_xe", call_id="c2", data_version="v", result=result,
+    memos.store(ids["a"], "k2", tool_id="fleet_describe_vehicles", call_id="c2", data_version="v", result=result,
                 file_id=None)
-    (candidate,) = memos.candidates(ids["b"], "export_tinh_trang_xe")
+    (candidate,) = memos.candidates(ids["b"], "fleet_export_vehicles")
     assert (candidate.memo_key, candidate.file_id, candidate.result["args"]) == ("k1", stored.file_id, ARGS)
     assert candidate.columns == ("vehicle_id", "trang_thai", "as_of") and candidate.meta == META
-    assert memos.candidates(seed(engine)["a"], "export_tinh_trang_xe") == []  # request khác
+    assert memos.candidates(seed(engine)["a"], "fleet_export_vehicles") == []  # request khác

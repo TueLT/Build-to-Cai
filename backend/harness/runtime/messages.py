@@ -120,12 +120,21 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "progress.delegate_many": "Đang giao song song cho {agents}.",
     "progress.tools": "Đang {tools}.",
     "progress.tool_connector": "gọi {tool} {detail}",
-    "progress.tool_metrics": "đọc số liệu {detail}",
-    "progress.tool_file": "đọc file {detail}",
-    "progress.tool_knowledge": "tra cứu tài liệu {detail}",
-    "progress.tool_sandbox": "chạy code trong sandbox",
-    "progress.tool_conversation_files": "xem/lưu file của hội thoại ({detail})",
-    "progress.tool_skill": "đọc kỹ năng {detail}",
+    # Nhãn tool built-in: khóa `progress.tool.<tool_id>` (Spec 063: một tên xuyên suốt).
+    "progress.tool.metrics_query": "đọc số liệu {detail}",
+    "progress.tool.knowledge_search": "tra cứu tài liệu {detail}",
+    "progress.tool.knowledge_read": "đọc mục tài liệu {detail}",
+    "progress.tool.files_list": "xem danh sách file của hội thoại",
+    "progress.tool.files_read": "đọc file {detail}",
+    "progress.tool.files_save": "lưu file {detail} vào hội thoại",
+    "progress.tool.sandbox_run": "chạy code trong sandbox",
+    "progress.tool.skill_load": "đọc kỹ năng {detail}",
+    "progress.tool.memory": "dùng memory {detail}",
+    "progress.tool.calendar_find_free_slots": "tìm giờ họp trống",
+    "progress.tool.template_request_change": "gửi yêu cầu sửa Template",
+    # Spec 063 §3 (C4, C5).
+    "progress.tool.routine_list": "xem lịch chạy định kỳ",
+    "progress.tool.notify": "gửi thông báo cho requester",
     "progress.tool_skill_requested": "dùng kỹ năng {detail} (được yêu cầu)",
     # Kế hoạch (Spec 042, plan & execute): câu chữ platform, không gắn use case.
     "plan.approval_title": "Kế hoạch của {agent}: {title}",
@@ -167,7 +176,7 @@ PLATFORM_MESSAGES: dict[str, str] = {
         "Kế hoạch chưa được duyệt sau {count} lần lập lại nên yêu cầu dừng; không có việc nào được giao."
     ),
     "plan.not_enabled": (
-        "Agent này không được bind tool plan (Template); không trả plan_proposal, làm tiếp phần việc."
+        "Agent này không được bind tool plan_update (Template); không trả plan_proposal, làm tiếp phần việc."
     ),
     "plan.invalid": "Kế hoạch chưa hợp lệ nên chưa được gửi duyệt: {errors}. Sửa rồi trả lại plan_proposal.",
     "plan.unknown_agent": "bước {step} giao cho {agent} — không phải agent bạn được giao việc ({allowed})",
@@ -291,10 +300,10 @@ PLATFORM_MESSAGES: dict[str, str] = {
         "trước đó; phần việc đã làm vẫn giữ. Chỉ dẫn bảo dừng (ví dụ \"dừng lại, báo phần đã có\") thì không gọi thêm "
         "tool hay giao việc mới: trả kết quả với phần đã có và nêu phần chưa làm trong limitations.] {text}"
     ),
-    # Spec 062 §5: `join_task` — tin của requester được chuyển vào việc #n đang chạy của chính họ.
+    # Spec 062 §5: `task_join` — tin của requester được chuyển vào việc #n đang chạy của chính họ.
     "join.sent": "→ Đã gửi vào #{number} {title}",
     "join.not_available": (
-        "join_task chỉ dùng được ở lượt đầu của yêu cầu khi running_tasks có việc #n tương ứng; làm yêu cầu này như việc "
+        "task_join chỉ dùng được ở lượt đầu của yêu cầu khi running_tasks có việc #n tương ứng; làm yêu cầu này như việc "
         "mới."
     ),
     "join.unknown_task": (

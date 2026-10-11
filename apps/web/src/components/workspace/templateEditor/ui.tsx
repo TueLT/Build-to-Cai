@@ -20,6 +20,8 @@ export interface EditorContext {
   forgetOpen: (prefix: string) => void;
   update: (entity: string, fn: (doc: Doc) => Doc) => void;
   toast: (message: string) => void;
+  /** Spec 063 §3: người xem (đọc file scripts/assets của skill qua API). */
+  devUser?: string;
 }
 
 export const Ctx = createContext<EditorContext | null>(null);

@@ -231,7 +231,7 @@ export function ActivityBlock({
       // Dải "đang làm": "<agent> đang làm cho X · đọc dữ liệu" — không thêm "suy nghĩ" (user bỏ 07/10).
       : strip ? doingPhrase(running, t) : t('turn.doing', { activity: activityPhrase(running, t) });
     // Spec 062 §3 (D3): run gốc chưa có hoạt động nào ngoài lượt model và chưa giao việc → "Đang xem yêu cầu…"; model
-    // bắt đầu gọi `propose_plan` → "Đang lập kế hoạch…".
+    // bắt đầu gọi `plan_update` → "Đang lập kế hoạch…".
     const idle = rootRun.status === 'running' && !threads.length && !own.some((item) => item.kind !== 'model_step');
     const phase = drafting ? t('stepCards.drafting')
       : idle && !step && (traced || !doingPhrase(running, t)) ? t('stepCards.reviewing') : '';

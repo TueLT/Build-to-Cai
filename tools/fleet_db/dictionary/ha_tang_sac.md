@@ -1,8 +1,8 @@
 <!-- Từ điển dữ liệu miền hạ tầng sạc (A03) của DB mock đội xe fleet_mock (Spec 028, bộ sinh v3 — Spec 035), soạn từ
 tools/fleet_db/schema/001_schema.sql và quy tắc nhả dữ liệu ở 011_platform_access.sql. Dữ liệu tổng hợp. Bản nháp để team
-AI tinh chỉnh; tool describe_ha_tang_sac trả cùng thông tin từ DB lúc chạy. -->
+AI tinh chỉnh; tool fleet_describe_charging trả cùng thông tin từ DB lúc chạy. -->
 
-# Từ điển dữ liệu — miền hạ tầng sạc (tool export_ha_tang_sac)
+# Từ điển dữ liệu — miền hạ tầng sạc (tool fleet_export_charging)
 
 Quy ước chung: thời gian xuất CSV dạng ISO giờ Việt Nam; ngày/giờ theo giờ Việt Nam. View chỉ trả dữ liệu đã biết tới
 `sim_now`. Ô trống = chưa biết.

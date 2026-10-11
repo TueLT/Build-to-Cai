@@ -11,6 +11,6 @@ evidence:
   - rule_id: hypothesis-cites-corpus
     claim_type: hypothesis
     require:
-      - {tool: retrieve_evidence, status: ok}
+      - {tool: knowledge_search, status: ok}
     on_missing: block
     message: Giả thuyết phải trích dẫn đoạn sổ tay trả về trong chính run này.

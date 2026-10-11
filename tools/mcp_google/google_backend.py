@@ -858,7 +858,7 @@ class FakeBackend:
     giống fixture nhưng state ghi độc lập theo account.
 
     Spec 032: file khai `parents` (cây thư mục tổng hợp); sheet là lưới ô có định dạng (`load_fake_sheet`: ô gộp, màu,
-    ghi chú, công thức, hàng/cột ẩn) để thử `sheets_outline`/`sheets_read_rendered` và tool ghi có cấu trúc.
+    ghi chú, công thức, hàng/cột ẩn) để thử `sheets_describe`/`sheets_read_rendered` và tool ghi có cấu trúc.
     `lookups` đếm lời gọi `parents()` (test cache tổ tiên). `edit_content(file_id, text)` giả lập người sửa file.
     """
 

@@ -3,7 +3,7 @@ roles:
     title: Người đặt câu hỏi phân tích
     responsibilities: Hỏi các câu phân tích trên sổ ticket tổng hợp, đọc kết quả và nguồn
     reports_to: null
-    # Quyền dùng tool (kể cả code_sandbox và ticket_export) sinh từ agent.execute trên agent bind tool (Spec 016).
+    # Quyền dùng tool (kể cả sandbox_run và ticket_export) sinh từ agent.execute trên agent bind tool (Spec 016).
     permissions:
       - {action: agent.execute, resource: agent:data-lead}
       - {action: agent.execute, resource: agent:ticket-analyst}

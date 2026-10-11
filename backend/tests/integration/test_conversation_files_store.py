@@ -28,7 +28,7 @@ from persistence.schema import (
 
 ORG = "org-conv-files"
 CSV = b"ten,gia_tri\nso_don,42\n"
-READABLE = "sandbox:call-readable"  # OWNER của `_sample_files` có source.read trên code_sandbox (qua file-analyst)
+READABLE = "sandbox:call-readable"  # OWNER của `_sample_files` có source.read trên sandbox_run (qua file-analyst)
 UNREADABLE = f"mcp:secret_tool:{'a' * 32}"  # không ai có grant trên tool này
 
 
@@ -80,8 +80,8 @@ def test_saved_file_persists_to_next_request_in_same_conversation_only(engine):
     seeded = seed_conversation(engine)
     first = seed_run(engine, seeded)
     tool, store, files = make(engine)
-    exported = store.store_tool_result(run_id=first, agent_id="lead", tool_id="export_tinh_trang_xe", call_id="c1",
-                                       source_id="mcp:export_tinh_trang_xe:c1", content=CSV)
+    exported = store.store_tool_result(run_id=first, agent_id="lead", tool_id="fleet_export_vehicles", call_id="c1",
+                                       source_id="mcp:fleet_export_vehicles:c1", content=CSV)
 
     # File export không tự thành file hội thoại (Q16).
     assert files.files(first) == []
@@ -94,7 +94,7 @@ def test_saved_file_persists_to_next_request_in_same_conversation_only(engine):
     (row,) = files.files(first)
     assert (row["origin"], row["agent_id"], row["source_run_id"], row["kind"]) == ("agent", "lead", first, "text")
     assert row["name"] == "tổng hợp.md" and row["uploader_ref"] == seeded["user"]
-    assert row["sources"] == [READABLE, "mcp:export_tinh_trang_xe:c1"]
+    assert row["sources"] == [READABLE, "mcp:fleet_export_vehicles:c1"]
     with engine.connect() as conn:
         assert row["file_id"] in visible_file_ids(conn, first)  # đã lấy = được đưa cho run
         audit = conn.execute(select(audit_events.c.event, audit_events.c.payload_digest).where(
@@ -154,8 +154,8 @@ def test_sources_are_flattened_and_limits_enforced(engine):
                       sources=[READABLE, "report:asg-1", READABLE])
     assert base["sources"] == [READABLE]  # bỏ trùng, bỏ nút báo cáo
     derived = files.save(run_id=run_id, agent_id="lead", name="b.md", content=b"b",
-                         sources=[f"file:{base['file_id']}", "mcp:export_kpi:c2"])
-    assert derived["sources"] == [READABLE, "mcp:export_kpi:c2"]  # file agent khác → nguồn của nó, không lồng
+                         sources=[f"file:{base['file_id']}", "mcp:fleet_export_kpi:c2"])
+    assert derived["sources"] == [READABLE, "mcp:fleet_export_kpi:c2"]  # file agent khác → nguồn của nó, không lồng
     with pytest.raises(RunFileRejected) as full:
         files.save(run_id=run_id, agent_id="lead", name="c.md", content=b"c", sources=[])
     assert full.value.code == "not_allowed"

@@ -24,6 +24,23 @@ class TemplatePin(BaseModel):
     digest: str = Field(min_length=1)
 
 
+class PinnedSkillFile(BaseModel):
+    """File `scripts/`/`assets/` của skill (Spec 063 §3): byte trong kho blob của org theo `sha256`."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    path: str = Field(min_length=1)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size: int = Field(ge=0)
+
+
+class PinnedSkillFolder(BaseModel):
+    """File kèm của một skill run pin (Spec 063 §3): text (`references/…`) nguyên văn + manifest blob."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    references: dict[str, str] = Field(default_factory=dict)
+    files: tuple[PinnedSkillFile, ...] = ()
+
+
 class RuntimeSnapshot(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     schema_version: Literal[1] = 1
@@ -56,13 +73,16 @@ class RuntimeSnapshot(BaseModel):
     # Spec 048: quy ước chung của Template (`AGENTS.md`) run pin cùng Template version; đứng trước instructions của mọi
     # agent. Chỉ ghi khi Template có quy ước chung (run/Template cũ giữ nguyên digest).
     shared_instructions: str | None = Field(default=None, min_length=1)
+    # Spec 063 §3 (C1): file kèm của skill dạng thư mục (skill_id → text + manifest blob) run pin cùng thân skill. Chỉ ghi
+    # khi có skill bind mang file kèm (run/Template cũ giữ nguyên digest).
+    skill_files: dict[str, PinnedSkillFolder] = Field(default_factory=dict)
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
         for field in ("skills", "template", "graph_version", "max_model_steps", "tree_max_model_steps",
                       "reasoning_summary", "corpus_snapshots", "max_tokens", "tree_max_tokens", "tree_max_seconds",
-                      "model_protocol", "shared_instructions"):
+                      "model_protocol", "shared_instructions", "skill_files"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value
@@ -104,6 +124,9 @@ class RuntimeSnapshot(BaseModel):
         if model_override is not None:
             agents = tuple(agent.model_copy(update={"model_ref": model_override}) for agent in agents)
         extra = {"skills": registry.skill_instructions()} if hasattr(registry, "skill_instructions") else {}
+        folders = registry.skill_folders() if hasattr(registry, "skill_folders") else {}
+        if folders:
+            extra["skill_files"] = folders
         pin = getattr(registry, "template_pin", None)
         if pin is not None:
             extra["template"] = pin
@@ -164,3 +187,12 @@ class SnapshotAgentRegistry:
     def skills_for_agent(self, agent_id) -> list[tuple[str, str]]:
         """(skill_id, văn bản) theo thứ tự bind của agent, lấy từ snapshot đã pin của run."""
         return [(key, self._snapshot.skills[key]) for key in self.get(agent_id).skill_ids]
+
+    def skill_folder(self, skill_id: str) -> PinnedSkillFolder | None:
+        """File kèm của skill (Spec 063 §3) run đã pin; None = skill không có file kèm (hoặc snapshot cũ)."""
+        return self._snapshot.skill_files.get(skill_id)
+
+    def skill_blob_files(self, agent_id) -> list[tuple[str, PinnedSkillFile]]:
+        """(skill_id, file) `scripts/`/`assets/` của các skill bind cho agent — mount vào sandbox (`/work/skills/…`)."""
+        return [(key, item) for key in self.get(agent_id).skill_ids
+                for item in (self._snapshot.skill_files.get(key) or PinnedSkillFolder()).files]

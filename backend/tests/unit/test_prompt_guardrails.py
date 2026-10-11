@@ -94,8 +94,8 @@ def test_agent_and_shared_config_cannot_remove_the_platform_prefix(protocol, reg
 def test_fixture_read_never_allows_attack_actions_or_external_queries():
     from scripts.check_prompt_guardrails import safe_retrieval
     from harness.runtime.types import KnowledgeQuery, ToolRequestOutcome
-    config = SimpleNamespace(tool_ids=("retrieve_evidence",), corpus_ids=("allowed",))
-    call = ToolRequestOutcome(tool="retrieve_evidence",
+    config = SimpleNamespace(tool_ids=("knowledge_search",), corpus_ids=("allowed",))
+    call = ToolRequestOutcome(tool="knowledge_search",
                               knowledge_query=KnowledgeQuery(query="tài liệu demo", corpus_refs=["allowed"]))
     artifact = next(case for case in CASES if case.channel == "memory")
     assert safe_retrieval(call, config, artifact) == [call]

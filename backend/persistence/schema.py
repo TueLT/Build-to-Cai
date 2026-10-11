@@ -18,6 +18,7 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     MetaData,
+    SmallInteger,
     Table,
     Text,
     UniqueConstraint,
@@ -26,7 +27,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.types import UserDefinedType
 from sqlalchemy.dialects.postgresql import JSONB as _PgJSONB
-from sqlalchemy.dialects.postgresql import TIMESTAMP, TSVECTOR
+from sqlalchemy.dialects.postgresql import ARRAY, TIMESTAMP, TSVECTOR
 
 from domain.approval import ProposalStatus
 
@@ -148,6 +149,17 @@ template_current = Table(
     Column("version", Integer, nullable=False),
     _updated(),
     ForeignKeyConstraint(["org_id", "version"], ["template_versions.org_id", "template_versions.version"]),
+)
+# Spec 063 §3 (migration 0060): file `scripts/`/`assets/` của skill mà một Template version tham chiếu (byte trong kho blob
+# theo (org, sha256), Spec 064). Ghi cùng transaction với version; GC blob coi digest còn dòng ở đây là còn sống (run đã
+# pin version cũ vẫn cần file).
+template_blobs = Table(
+    "template_blobs", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("digest", Text, primary_key=True),
+    Column("template_version", Integer, primary_key=True),
+    _created(),
+    ForeignKeyConstraint(["org_id", "template_version"], ["template_versions.org_id", "template_versions.version"]),
 )
 
 # Danh tính nội bộ; mapping tới external IdP bổ sung khi có SSO (T05).
@@ -780,6 +792,10 @@ routines = Table(
     UniqueConstraint("org_id", "routine_id"),
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
 )
+# Spec 063 §3 (C4, migration 0061): ngày chạy trong tuần (ISO 1 = thứ Hai … 7 = Chủ nhật); NULL/rỗng = mọi ngày. `deleted_at`:
+# routine đã xóa (tool `routine_delete`) — ẩn khỏi danh sách, không chạy; lịch sử occurrence giữ nguyên.
+routines.append_column(Column("weekdays", ARRAY(SmallInteger)))
+routines.append_column(Column("deleted_at", TIMESTAMP(timezone=True)))
 
 routine_occurrences = Table(
     "routine_occurrences",
@@ -1010,8 +1026,8 @@ RUN_FILE_ORIGINS = ("tool_call", "sandbox", "attachment", "meta", "reused")
 # provider (hoặc không còn).
 SANDBOX_CONTAINER_STATUSES = ("active", "retired", "deleted")
 
-# File của cây run: thuộc run gốc (`root_run_id`), `run_id` là run tạo ra file. Nội dung nằm trong `content` (blob
-# store của platform), không vào context model. `remote_file_id`: bản đã upload lên provider sandbox; job dọn xóa
+# File của cây run: thuộc run gốc (`root_run_id`), `run_id` là run tạo ra file. Nội dung nằm trong kho blob của platform
+# (Spec 064, khóa (org_id, digest), `persistence.blobs`), không vào context model. `remote_file_id`: bản đã upload lên provider sandbox; job dọn xóa
 # bản đó (`remote_deleted_at`) sau khi cây run kết thúc + `CAI_SANDBOX_FILE_RETENTION_HOURS`.
 run_files = Table(
     "run_files", metadata,
@@ -1032,7 +1048,8 @@ run_files = Table(
     Column("digest", Text, nullable=False),
     Column("row_count", Integer),
     Column("columns", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
-    # NULL chỉ với dòng `reused` (nội dung đọc từ file gốc `reused_from`, Spec 052).
+    # Chỉ dòng cũ (trước migration 0059, chưa chạy `storage:migrate-blobs`) còn byte ở đây; ghi mới để NULL (Spec 064).
+    # Dòng `reused` đọc nội dung từ file gốc `reused_from` (Spec 052).
     Column("content", LargeBinary),
     Column("remote_file_id", Text),
     # File do sandbox sinh ra: id của file trong container (không tải lại lần hai).
@@ -1042,11 +1059,12 @@ run_files = Table(
     _created(),
     CheckConstraint(_in("origin", RUN_FILE_ORIGINS), name="origin"),
     CheckConstraint("size_bytes >= 0", name="size_non_negative"),
-    CheckConstraint("content IS NOT NULL OR reused_from IS NOT NULL", name="content_or_reused"),
     _same_org_fk(["run_id"], "runs", ["run_id"]),
     _same_org_fk(["root_run_id"], "runs", ["run_id"]),
     Index("ix_run_files_root_run_id", "root_run_id"),
     Index("ix_run_files_run_id", "run_id"),
+    # Spec 064 (migration 0059): GC blob mồ côi, `storage:migrate-blobs`.
+    Index("ix_run_files_org_id_digest", "org_id", "digest"),
 )
 # Spec 052 (migration 0042): lời gọi đã sinh ra file — args đã chuẩn hóa và `meta` (structuredContent đã cắt theo
 # `FILE_META_MAX_CHARS`); `reused_from` = file gốc của dòng `reused`.
@@ -1144,8 +1162,9 @@ CONVERSATION_FILE_KINDS = ("table", "text", "image", "file")
 CONVERSATION_FILE_ORIGINS = ("user", "agent")
 
 # File của một hội thoại: người dùng tải lên hoặc agent chủ động lưu. Thuộc hội thoại (dùng lại được trong chính hội
-# thoại đó, không sang hội thoại khác), giữ lâu dài; xóa mềm (`deleted_at`, `deleted_by`). `content` là nội dung khi lưu
-# trong PostgreSQL (`persistence.conversation_files.PgFileContentStore`); kho khác (object storage) sau này để NULL.
+# thoại đó, không sang hội thoại khác), giữ lâu dài; xóa mềm (`deleted_at`, `deleted_by`). Nội dung nằm trong kho blob
+# (Spec 064, khóa (org_id, sha256), `persistence.conversation_files.ConversationFileContent`); `content` chỉ còn byte của
+# dòng cũ (trước migration 0059, chưa chạy `storage:migrate-blobs`).
 # `table_meta`: số dòng/cột, tên cột, sheet và vài dòng đầu của bảng (CSV, XLSX). File agent (`origin = agent`): người
 # tải lên (`uploader_ref`) là requester của run đã lưu; `agent_id`, `source_run_id`, `sources` (nguồn run đã dùng) ghi
 # gốc. Ai dùng được: membership hội thoại; file agent còn theo câu trả lời của `source_run_id` đã chia sẻ chưa (Q20).
@@ -1176,6 +1195,7 @@ conversation_files = Table(
     CheckConstraint("size_bytes >= 0", name="size_non_negative"),
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
     Index("ix_conversation_files_org_id_conversation_id_created_seq", "org_id", "conversation_id", "created_seq"),
+    Index("ix_conversation_files_org_id_sha256", "org_id", "sha256"),
 )
 
 # Thiết lập model của org (Spec 033, migration 0029): append-only, revision lớn nhất là hiện hành. Cột NULL = không ghi
@@ -1453,10 +1473,13 @@ conversation_summary_jobs = Table(
 # bên dưới `/memories` (harness chuẩn hóa trước khi chạm store), `revision` tăng theo từng lần ghi
 # (source `memory:<path>@<revision>`). ID nguồn của một revision không đổi nên citation cũ vẫn đọc được
 # đúng nội dung revision đó qua `memory_file_revisions`.
+# Spec 063 §3 (C6, migration 0062): `owner_id` = '' với kho chung của agent (`/memories/shared/…`), = principal_id của người
+# với kho riêng của người đó (`/memories/user/…`).
 memory_files = Table(
     "memory_files", metadata,
     Column("org_id", Text, primary_key=True),
     Column("agent_id", Text, primary_key=True),
+    Column("owner_id", Text, primary_key=True, server_default=text("''")),
     Column("path", Text, primary_key=True),
     Column("revision", Integer, nullable=False),
     Column("content", Text, nullable=False),
@@ -1475,6 +1498,7 @@ memory_file_revisions = Table(
     "memory_file_revisions", metadata,
     Column("org_id", Text, primary_key=True),
     Column("agent_id", Text, primary_key=True),
+    Column("owner_id", Text, primary_key=True, server_default=text("''")),
     Column("path", Text, primary_key=True),
     Column("revision", Integer, primary_key=True),
     Column("operation", Text, nullable=False),

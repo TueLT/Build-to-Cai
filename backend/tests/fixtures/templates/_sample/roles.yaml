@@ -9,7 +9,7 @@ roles:
       # duyệt; không có quyền ghi Template nên không lưu trực tiếp được.
       - {action: admin.view, resource: org:org-sample}
       - {action: template.propose, resource: org:org-sample}
-      # Spec 058 §8: nhờ agent điều phối (bind template_change) gửi yêu cầu sửa Template trong hội thoại.
+      # Spec 058 §8: nhờ agent điều phối (bind template_request_change) gửi yêu cầu sửa Template trong hội thoại.
       - {action: agent.execute, resource: agent:sample-orchestrator}
 
   - role_id: ops-manager
@@ -18,7 +18,7 @@ roles:
     reports_to: area-director
     # Conversation/request/notification/routine/approval của chính mình là platform rule (S2),
     # không khai grant self ở đây. Quyền đọc corpus sinh từ `readers` trong corpora.yaml. Quyền dùng tool
-    # (read_metrics) sinh từ agent.execute trên agent bind tool (Spec 016), không khai ở đây.
+    # (metrics_query) sinh từ agent.execute trên agent bind tool (Spec 016), không khai ở đây.
     permissions:
       - {action: agent.execute, resource: agent:sample-orchestrator}
       - {action: agent.execute, resource: agent:stock-analyst}
@@ -43,7 +43,7 @@ roles:
     # agent nên không dùng tool; grant dưới chỉ để đọc số liệu được trích trong task giao cho mình
     # (người nhận effect phải đọc được nguồn được trích).
     permissions:
-      - {action: source.read, resource: tool:read_metrics}
+      - {action: source.read, resource: tool:metrics_query}
 
   - role_id: org-admin
     title: Quản trị org
@@ -81,4 +81,4 @@ roles:
       - {action: notification.create, resource: role:ops-manager}
       - {action: task.create, resource: role:reviewer}
       - {action: notification.create, resource: role:reviewer}
-      - {action: source.read, resource: tool:read_metrics}
+      - {action: source.read, resource: tool:metrics_query}

@@ -117,6 +117,8 @@ class PgRunStore:
                 audience={"conversation_id": row.conversation_id}, correlation_id=row.run_id,
             )
         if row is not None:
+            # Spec 063 §3 (C5): routine chạy thất bại → thông báo người tạo (thành công chỉ báo khi agent gọi `notify`).
+            cls._routine_alert(conn, row)
             # Root workflow owner tổng hợp task; no-op với run không gắn task/child run.
             transition_task_for_run(conn, row)
             # Run dừng (failed/cancelled): human task nó giao không còn ai chờ kết quả.
@@ -143,7 +145,6 @@ class PgRunStore:
                 # Review UX 04/10 (#12): phiếu duyệt / mục "Đã tự duyệt" của chính run này đã hiện kết quả effect →
                 # không thêm câu "Đã chuyển việc…" lặp lại; chỉ còn câu này khi run không có thẻ nào cho effect.
                 if _has_effect_card(conn, row):
-                    cls._routine_alert(conn, row)
                     return
                 body = platform_message("effect.applied")
             elif output.get("effect") == "not_applied" and output.get("reason") == "rejected":
@@ -151,7 +152,7 @@ class PgRunStore:
             elif output.get("effect") == "not_applied":
                 # Lý do (vd thiếu evidence) nằm trong limitation của report.
                 body = platform_message("effect.not_applied") if report else None
-            # Spec 062 §5: tin đã chuyển vào việc #n (`join_task`) — dòng "→ Đã gửi vào #n …", không phải câu trả lời.
+            # Spec 062 §5: tin đã chuyển vào việc #n (`task_join`) — dòng "→ Đã gửi vào #n …", không phải câu trả lời.
             key = "joined" if output.get("joined_task") else "final"
         elif row.status == "waiting_human" and row.wait_reason == "approval":
             proposal = row.proposal or {}
@@ -301,29 +302,34 @@ class PgRunStore:
                 aggregate_id=notification_id, event_type="notification.created",
                 payload={"notification_id": notification_id, "sequence": sequence},
                 audience={"user_ids": [row.initiator_id]}, correlation_id=row.run_id)
-        # Alert chỉ phát khi output đã lưu thành công, cùng transaction với message.
-        cls._routine_alert(conn, row)
-
     @staticmethod
     def _routine_alert(conn, row) -> None:
-        """Run gốc của một lần chạy routine đã xong → thông báo cho người tạo routine (cùng transaction với kết quả)."""
-        if row.status == "succeeded" and row.parent_run_id is None:
-            occurrence = conn.execute(select(routines.c.creator_id).join(routine_occurrences,
-                (routine_occurrences.c.org_id == routines.c.org_id) &
-                (routine_occurrences.c.routine_id == routines.c.routine_id)).where(
-                routine_occurrences.c.org_id == row.org_id,
-                routine_occurrences.c.request_id == row.request_id)).first()
-            if occurrence is not None:
-                notification_id = f"ntf:routine:{row.run_id}"
-                sequence = next_notification_sequence(conn, row.org_id, occurrence.creator_id)
-                conn.execute(insert(notifications).values(notification_id=notification_id,
-                    org_id=row.org_id, recipient_id=occurrence.creator_id, sequence=sequence,
-                    kind="routine.alert", target_ref=row.conversation_id,
-                    summary="Routine đã có kết quả. Mở conversation để xem nguồn và nội dung."))
-                append_event(conn, org_id=row.org_id, aggregate_type="notification",
-                    aggregate_id=notification_id, event_type="notification.created",
-                    payload={"notification_id": notification_id, "sequence": sequence},
-                    audience={"user_ids": [occurrence.creator_id]}, correlation_id=row.run_id)
+        """Spec 063 §3 (C5): run gốc của một lần chạy routine **thất bại** → thông báo `routine.failed` cho người tạo routine
+        (cùng transaction với trạng thái run). Chạy thành công không tự thông báo nữa: agent gọi built-in `notify` khi có điều
+        cần báo. Request đã có thông báo `request.failed` của worker (hết lượt thử…) thì không báo trùng."""
+        if row.status != "failed" or row.parent_run_id is not None or row.request_id is None:
+            return
+        occurrence = conn.execute(select(routines.c.creator_id).join(routine_occurrences,
+            (routine_occurrences.c.org_id == routines.c.org_id) &
+            (routine_occurrences.c.routine_id == routines.c.routine_id)).where(
+            routine_occurrences.c.org_id == row.org_id,
+            routine_occurrences.c.request_id == row.request_id)).first()
+        if occurrence is None:
+            return
+        notification_id = f"ntf:routine:{row.run_id}"
+        existing = conn.execute(select(notifications.c.notification_id).where(
+            notifications.c.notification_id.in_([notification_id, f"ntf:request-failed:{row.request_id}"]))).first()
+        if existing is not None:
+            return
+        sequence = next_notification_sequence(conn, row.org_id, occurrence.creator_id)
+        conn.execute(insert(notifications).values(notification_id=notification_id,
+            org_id=row.org_id, recipient_id=occurrence.creator_id, sequence=sequence,
+            kind="routine.failed", target_ref=row.conversation_id or row.run_id,
+            summary="Routine chạy không thành công. Mở hội thoại để xem lý do."))
+        append_event(conn, org_id=row.org_id, aggregate_type="notification",
+            aggregate_id=notification_id, event_type="notification.created",
+            payload={"notification_id": notification_id, "sequence": sequence},
+            audience={"user_ids": [occurrence.creator_id]}, correlation_id=row.run_id)
 
 
 class PgAssignmentStore:

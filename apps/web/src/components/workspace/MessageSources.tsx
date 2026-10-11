@@ -61,7 +61,7 @@ export function MessageSources({ sources, devUser, hiddenIds = [], collapsed = t
         if (source.provider === 'fixture' && source.locator === `fixture://${source.source_id}`) return <FixtureSource key={key} source={source} devUser={devUser} />;
         const tool = mcpTool(source);
         if (tool) return <FixtureSource key={key} source={source} devUser={devUser} toolId={tool} />;
-        if (isSandbox(source)) return <FixtureSource key={key} source={source} devUser={devUser} toolId="code_sandbox" sandbox />;
+        if (isSandbox(source)) return <FixtureSource key={key} source={source} devUser={devUser} toolId="sandbox_run" sandbox />;
         return <p key={source.source_id} className="text-[var(--muted-foreground)] break-all">{t('sources.plain', { id: source.source_id })}{source.synthetic ? ` · ${t('sources.synthetic')}` : ''}</p>;
       })}
     </div>}

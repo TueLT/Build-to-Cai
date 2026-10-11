@@ -43,6 +43,25 @@ describe('FileAttachments', () => {
     expect(onRemove).toHaveBeenCalledWith('d');
   });
 
+  it('Spec 063 §3: thẻ tải xuống dưới câu trả lời cuối — tên · cỡ · Tải xuống, bấm tải đúng file', async () => {
+    const stub = stubFetch((url) => (url.includes('/files/') ? new Response(new Blob(['x'])) : undefined));
+    const attachments: MessageAttachment[] = [
+      { file_id: 'cf_xlsx', name: 'bao-cao.xlsx', mime_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        kind: 'file', size_bytes: 12 * 1024, deleted: false },
+      { file_id: 'cf_png', name: 'bieu-do.png', mime_type: 'image/png', kind: 'image', size_bytes: 2048, deleted: false },
+    ];
+    render(<MessageAttachments attachments={attachments} devUser={OWNER} downloadCard />);
+    const card = screen.getByRole('button', { name: 'Tải về bao-cao.xlsx' });
+    expect(card).toHaveTextContent('bao-cao.xlsx');
+    expect(card).toHaveTextContent('12.0 KB');
+    expect(card).toHaveTextContent('Tải xuống');
+    // Ảnh agent lưu cũng là thẻ tải xuống (không thumbnail) dưới câu trả lời.
+    expect(screen.getByRole('button', { name: 'Tải về bieu-do.png' })).toHaveTextContent('Tải xuống');
+    expect(screen.queryByRole('img')).toBeNull();
+    fireEvent.click(card);
+    await waitFor(() => expect(stub.callsTo('/files/cf_xlsx/content')).toHaveLength(1));
+  });
+
   it('tin nhắn: ảnh hiện thumbnail, file khác bấm tải về, file đã xóa ghi "file đã xóa"', async () => {
     const stub = stubFetch((url) => (url.includes('/files/') ? new Response(new Blob(['x'])) : undefined));
     const attachments: MessageAttachment[] = [

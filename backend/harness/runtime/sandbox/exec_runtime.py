@@ -17,6 +17,10 @@ Một lời gọi (`SandboxExecPort.run`, Spec 031):
 
 Daemon/container lỗi hạ tầng → kết quả `status=error` có cấu trúc (model thấy, run không sập), không tự chuyển sang
 backend khác (Q7).
+
+Spec 063 §3 (C1): `skill_files` — file `scripts/`/`assets/` của các skill bind cho agent (theo snapshot đã pin) được chép
+vào thư mục skill của cây run và mount **chỉ đọc** ở `/work/skills/<skill_id>/` (byte lấy từ kho blob theo sha256).
+`SkillSandbox` là port của một run: gắn file skill của agent vào mỗi lời gọi.
 """
 
 import time
@@ -29,6 +33,9 @@ from harness.runtime.sandbox import (
 from harness.runtime.sandbox.docker_backend import DockerExecBackend, SandboxUnavailable
 from harness.runtime.sandbox.runtime import FilePermit, SandboxStore, execution_result
 from harness.runtime.types import ToolCallError, ToolCallResult
+
+from collections.abc import Callable, Sequence
+from typing import Any
 
 
 class SandboxExecRuntime:
@@ -45,7 +52,9 @@ class SandboxExecRuntime:
     def allowed_files(self, run_id: str, scope_ref: str) -> list[RunFile]:
         return [item for item in self._store.visible_files(run_id) if self._permits(scope_ref, item.origin_source_id)]
 
-    def run(self, code: str, *, run_id: str, agent_id: str, scope_ref: str, call_id: str) -> ToolCallResult:
+    def run(self, code: str, *, run_id: str, agent_id: str, scope_ref: str, call_id: str,
+            skill_files: Sequence[tuple[str, Any]] = (), skill_blob: Callable[[str], bytes] | None = None
+            ) -> ToolCallResult:
         files = self.allowed_files(run_id, scope_ref)
         root = self._store.root_run_id(run_id)
         try:
@@ -58,6 +67,8 @@ class SandboxExecRuntime:
                                            backend=self._backend.name,
                                            replaced=handle.container_id if handle is not None else None)
             self._backend.sync_files(root, files, self._store.file_content)
+            if skill_files and skill_blob is not None:
+                self._backend.sync_skill_files(root, skill_files, skill_blob)
             trace_step(self._trace, "sandbox:prepare", {"run_id": run_id, "agent_id": agent_id},
                        {"duration_ms": round((time.monotonic() - preparing) * 1000), "files": len(files),
                         "container_created": created, "backend": self._backend.name})
@@ -104,3 +115,21 @@ class SandboxExecRuntime:
             produced.append(self._store.save_produced(run_id=run_id, agent_id=agent_id, call_id=execution.call_id,
                                                       container_id=container, produced=item))
         return produced
+
+
+class SkillSandbox:
+    """Port `sandbox_run` của một run (Spec 063 §3): như `SandboxExecRuntime.run`, kèm file `scripts/`/`assets/` của skill
+    bind cho agent gọi (theo snapshot đã pin) — mount chỉ đọc ở `/work/skills/<skill_id>/`."""
+
+    def __init__(self, runtime: SandboxExecRuntime, skill_files: Callable[[str], Sequence[tuple[str, Any]]],
+                 blob: Callable[[str], bytes]) -> None:
+        self._runtime = runtime
+        self._skill_files = skill_files
+        self._blob = blob
+
+    def run(self, code: str, *, run_id: str, agent_id: str, scope_ref: str, call_id: str) -> ToolCallResult:
+        return self._runtime.run(code, run_id=run_id, agent_id=agent_id, scope_ref=scope_ref, call_id=call_id,
+                                 skill_files=self._skill_files(agent_id), skill_blob=self._blob)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._runtime, name)

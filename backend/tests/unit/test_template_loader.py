@@ -53,9 +53,9 @@ def test_sample_shapes_differ_as_spec_table():
     a, b = (load_template_dir(TEMPLATES / name) for name in SAMPLES)
     assert [x.strategy for x in a.corpora] == ["full_context"]
     assert sorted(x.strategy for x in b.corpora) == ["full_context", "indexed"]
-    assert {t.tool_id for t in a.tools} == {"memory", "read_metrics", "template_change", "plan"}
+    assert {t.tool_id for t in a.tools} == {"memory", "metrics_query", "template_request_change", "plan_update"}
     assert a.triggers and not a.rules.investigate_gate
-    assert not any(t.tool_id == "read_metrics" for t in b.tools) and not b.triggers and b.rules.investigate_gate
+    assert not any(t.tool_id == "metrics_query" for t in b.tools) and not b.triggers and b.rules.investigate_gate
     assert a.effects[0].recipient_role == "reviewer" and b.effects[0].recipient_role == "ops-lead"
     nested = {x.member_id: x for x in b.agents}
     assert nested["desk-orchestrator"].delegates == ("triage-lead",)
@@ -121,8 +121,8 @@ CASES = [
      "agents/stock-analyst.yaml: reports_to: agent 'ops-manager' là role"),
     ("_sample", "agents/stock-analyst.yaml", _set(model_ref="model-x"),
      "agents/stock-analyst.yaml: model_ref: model_ref 'model-x' không có trong configs/models.json"),
-    ("_sample", "agents/stock-analyst.yaml", _set(tools=["retrieve_evidence"]),
-     "agents/stock-analyst.yaml: tools[0]: tool 'retrieve_evidence' chưa được binding"),
+    ("_sample", "agents/stock-analyst.yaml", _set(tools=["knowledge_search"]),
+     "agents/stock-analyst.yaml: tools[0]: tool 'knowledge_search' chưa được binding"),
     ("_sample", "agents/policy-reader.yaml", _set(corpora=["missing"]),
      "agents/policy-reader.yaml: corpora[0]: corpus 'missing' không tồn tại"),
     ("_sample", "agents/policy-reader.yaml", _set(member_id="other-name"),
@@ -147,7 +147,7 @@ CASES = [
     ("_sample", "roles.yaml", lambda d: d["roles"][1]["permissions"].append({"action": "task.create", "resource": "*"}),
      "roles.yaml: roles[1].permissions[11].resource: String should match pattern"),
     # Spec 016 §4: quyền dùng tool không khai theo role (sinh từ agent.execute trên agent bind tool).
-    ("_sample", "roles.yaml", lambda d: d["roles"][1]["permissions"].append({"action": "tool.execute", "resource": "tool:read_metrics"}),
+    ("_sample", "roles.yaml", lambda d: d["roles"][1]["permissions"].append({"action": "tool.execute", "resource": "tool:metrics_query"}),
      "roles.yaml: roles[1].permissions[11].resource: tool.execute không khai theo role"),
     ("_sample", "corpora.yaml", lambda d: d["corpora"][0].update(readers=["ops-manager", "ghost"]),
      "corpora.yaml: corpora[0].readers[1]: role 'ghost' không tồn tại"),
@@ -179,10 +179,10 @@ CASES = [
      "agents/policy-reader.yaml: instructions: giá trị giống token entropy cao"),
     ("_sample", "template.yaml", _set(description="env:lower-case"),
      "template.yaml: description: tham chiếu môi trường phải có dạng env:NAME"),
-    ("_sample", "rules.yaml", lambda d: d["evidence"][0]["require"].append({"tool": "retrieve_evidence", "status": "ok"}),
-     "rules.yaml: evidence[0].require[1].tool: tool 'retrieve_evidence' chưa được binding"),
+    ("_sample", "rules.yaml", lambda d: d["evidence"][0]["require"].append({"tool": "knowledge_search", "status": "ok"}),
+     "rules.yaml: evidence[0].require[1].tool: tool 'knowledge_search' chưa được binding"),
     ("_sample", "rules.yaml", lambda d: d["evidence"][0]["require"][0].update(status="no_evidence"),
-     "rules.yaml: evidence[0].require[0]: Value error, status của read_metrics phải thuộc"),
+     "rules.yaml: evidence[0].require[0]: Value error, status của metrics_query phải thuộc"),
     ("_sample_b", "rules.yaml", lambda d: d["interactions"][0].update(assignee="role:ghost"),
      "rules.yaml: interactions[0].assignee: role 'ghost' không tồn tại"),
     ("_sample", "triggers.yaml", lambda d: d["triggers"][0].update(target="ghost-agent"),
@@ -208,7 +208,7 @@ CASES = [
     ("_sample", "agents/stock-analyst.yaml", _set(skills=["stock-review", "stock-review"]),
      "agents/stock-analyst.yaml: skills[1]: skill 'stock-review' chọn trùng"),
     ("_sample", "agents/policy-reader.yaml", _set(skills=["stock-review"]),
-     "agents/policy-reader.yaml: skills[0]: skill 'stock-review' cần tool read_metrics nhưng agent chưa được bind"),
+     "agents/policy-reader.yaml: skills[0]: skill 'stock-review' cần tool metrics_query nhưng agent chưa được bind"),
     ("_sample", "agents/stock-analyst.yaml", _set(skills=["Stock_Review"]),
      "agents/stock-analyst.yaml: skills[0]: String should match pattern"),
     # Approval rule (Phase H): chỉ hai loại, tham chiếu phải tồn tại.
@@ -254,22 +254,23 @@ def test_template_from_db_content_with_format_1_is_rejected():
         template_from_content(content)
 
 
-# --- Spec 062 (sửa đổi 10/10/2026): kế hoạch = built-in tool `plan` + skill, không còn khối `planning` ---
+# --- Spec 062 (sửa đổi 10/10/2026): kế hoạch = built-in tool `plan_update` + skill, không còn khối `planning` ---
 
 PLAN_SKILL = (
-    "---\nskill_id: lap-ke-hoach\nname: Lập kế hoạch\ndescription: Khi yêu cầu cần nhiều bước\n"
-    "required_tools: [plan]\n---\n\nGọi tool plan trước lần giao việc đầu; mỗi bước một agent.\n")
+    "---\nskill_id: planning-work\nname: Planning work\ndescription: Khi yêu cầu cần nhiều bước\n"
+    "required_tools: [plan_update]\n---\n\nGọi tool plan_update trước lần giao việc đầu; mỗi bước một agent.\n")
 
 
 def _with_plan_tool(directory: Path, *, declare: bool = True, bind: bool = True, skill: bool = True) -> None:
-    # `_sample` khai sẵn `plan` trong tools.yaml (chưa agent nào bind).
+    # `_sample` khai sẵn `plan_update` trong tools.yaml (chưa agent nào bind).
     if not declare:
-        edit(directory / "tools.yaml", lambda data: data.update(tools=[t for t in data["tools"] if t["tool_id"] != "plan"]))
+        edit(directory / "tools.yaml",
+             lambda data: data.update(tools=[t for t in data["tools"] if t["tool_id"] != "plan_update"]))
     if skill:
-        (directory / "skills" / "lap-ke-hoach.md").write_text(PLAN_SKILL, encoding="utf-8")
+        (directory / "skills" / "planning-work.md").write_text(PLAN_SKILL, encoding="utf-8")
     edit(directory / "agents/sample-orchestrator.yaml",
-         lambda data: data.update(tools=[*data["tools"], *(["plan"] if bind else [])],
-                                  skills=[*data.get("skills", []), *(["lap-ke-hoach"] if skill else [])]))
+         lambda data: data.update(tools=[*data["tools"], *(["plan_update"] if bind else [])],
+                                  skills=[*data.get("skills", []), *(["planning-work"] if skill else [])]))
 
 
 def test_plan_tool_and_planning_skill_validate(tmp_path):
@@ -280,7 +281,7 @@ def test_plan_tool_and_planning_skill_validate(tmp_path):
     _with_plan_tool(directory)
     template = load_template_dir(directory)
     agent = {a.member_id: a for a in template.agents}["sample-orchestrator"]
-    assert "plan" in agent.tools and "lap-ke-hoach" in agent.skills
+    assert "plan_update" in agent.tools and "planning-work" in agent.skills
     assert plan_policy_for(agent_config(agent, revision=1)) is not None
     export_template_dir(template, tmp_path / "out")
     assert template_digest(load_template_dir(tmp_path / "out")) == template_digest(template)
@@ -289,14 +290,14 @@ def test_plan_tool_and_planning_skill_validate(tmp_path):
 def test_planning_skill_requires_plan_tool_bound_and_declared(tmp_path):
     unbound = copy_sample(tmp_path / "unbound", "_sample")
     _with_plan_tool(unbound, bind=False)
-    assert "skill 'lap-ke-hoach' cần tool plan nhưng agent chưa được bind" in errors(unbound)
+    assert "skill 'planning-work' cần tool plan_update nhưng agent chưa được bind" in errors(unbound)
     undeclared = copy_sample(tmp_path / "undeclared", "_sample")
     _with_plan_tool(undeclared, declare=False)
-    assert "tool 'plan' chưa được binding trong tools.yaml" in errors(undeclared)
+    assert "tool 'plan_update' chưa được binding trong tools.yaml" in errors(undeclared)
     connector = copy_sample(tmp_path / "connector", "_sample")
     edit(connector / "tools.yaml", lambda data: data.update(tools=[
-        {**t, "connector": "mcp", "params": {"x": "y"}} if t["tool_id"] == "plan" else t for t in data["tools"]]))
-    assert "plan là tool của platform" in errors(connector)
+        {**t, "connector": "mcp", "params": {"x": "y"}} if t["tool_id"] == "plan_update" else t for t in data["tools"]]))
+    assert "plan_update là tool của platform" in errors(connector)
 
 
 def test_planning_block_is_rejected_in_new_template_input(tmp_path):
@@ -354,7 +355,7 @@ def test_agent_may_combine_tools_effects_and_delegates(tmp_path):
     edit(directory / "agents/stock-analyst.yaml", _set(delegates=["policy-reader"], effects=["assign_task"]))
     template = load_template_dir(directory)
     analyst = next(agent for agent in template.agents if agent.member_id == "stock-analyst")
-    assert analyst.tools == ("read_metrics",) and analyst.delegates == ("policy-reader",)
+    assert analyst.tools == ("metrics_query",) and analyst.delegates == ("policy-reader",)
     assert analyst.effects == ("assign_task",)
 
 
@@ -441,32 +442,32 @@ def test_people_file_rejects_duplicate_principal(tmp_path):
 
 # --- Skill trong Template (Phase G) ---
 
-SKILL = "skills/stock-review.md"
+SKILL = "skills/stock-review/SKILL.md"
 
 
 def _skill(front: str, body: str = "1. Bước một.\n") -> str:
     return f"---\n{front}---\n\n{body}"
 
 
-REVIEW_FRONT = "skill_id: stock-review\nname: Rà soát\ndescription: Khi rà soát kho\nrequired_tools: [read_metrics]\n"
+REVIEW_FRONT = "skill_id: stock-review\nname: Rà soát\ndescription: Khi rà soát kho\nrequired_tools: [metrics_query]\n"
 
 SKILL_FILE_CASES = [
     # (tên file, nội dung, lỗi mong đợi)
-    ("stock-review.md", _skill(REVIEW_FRONT.replace("skill_id: stock-review", "skill_id: other-review")),
-     "skills/stock-review.md: skill_id: skill_id 'other-review' phải trùng tên file 'stock-review'"),
-    ("stock-review.md", "Chỉ có thân, không front matter\n",
-     "skills/stock-review.md: <root>: thiếu front matter YAML"),
-    ("stock-review.md", _skill(REVIEW_FRONT, body="   \n"),
-     "skills/stock-review.md: instructions: String should have at least 1 character"),
-    ("stock-review.md", _skill(REVIEW_FRONT + "instructions: x\n"),
-     "skills/stock-review.md: instructions: instructions là phần thân file"),
-    ("stock-review.md", _skill(REVIEW_FRONT.replace("[read_metrics]", "[shell]")),
-     "skills/stock-review.md: required_tools[0]: tool 'shell' chưa được binding trong tools.yaml"),
-    ("stock-review.md", _skill(REVIEW_FRONT, body="Dùng khóa sk-abcdefghijklmnopqrstuvwx để gọi.\n"),
-     "skills/stock-review.md: instructions: giá trị giống secret/credential"),
-    ("stock-review.md", _skill(REVIEW_FRONT.replace("Khi rà soát kho", "Zx9Qw3Er7Ty1Ui5Op2As8Df4Gh6Jk0L")),
-     "skills/stock-review.md: description: giá trị giống token entropy cao"),
-    ("notes.txt", "x", "skills/notes.txt: <root>: chỉ nhận file skills/<skill_id>.md"),
+    ("stock-review/SKILL.md", _skill(REVIEW_FRONT.replace("skill_id: stock-review", "skill_id: other-review")),
+     "skills/stock-review/SKILL.md: skill_id: skill_id 'other-review' phải trùng tên thư mục/file 'stock-review'"),
+    ("stock-review/SKILL.md", "Chỉ có thân, không front matter\n",
+     "skills/stock-review/SKILL.md: <root>: thiếu front matter YAML"),
+    ("stock-review/SKILL.md", _skill(REVIEW_FRONT, body="   \n"),
+     "skills/stock-review/SKILL.md: instructions: String should have at least 1 character"),
+    ("stock-review/SKILL.md", _skill(REVIEW_FRONT + "instructions: x\n"),
+     "skills/stock-review/SKILL.md: instructions: instructions là phần thân file"),
+    ("stock-review/SKILL.md", _skill(REVIEW_FRONT.replace("[metrics_query]", "[shell]")),
+     "skills/stock-review/SKILL.md: required_tools[0]: tool 'shell' chưa được binding trong tools.yaml"),
+    ("stock-review/SKILL.md", _skill(REVIEW_FRONT, body="Dùng khóa sk-abcdefghijklmnopqrstuvwx để gọi.\n"),
+     "skills/stock-review/SKILL.md: instructions: giá trị giống secret/credential"),
+    ("stock-review/SKILL.md", _skill(REVIEW_FRONT.replace("Khi rà soát kho", "Zx9Qw3Er7Ty1Ui5Op2As8Df4Gh6Jk0L")),
+     "skills/stock-review/SKILL.md: description: giá trị giống token entropy cao"),
+    ("notes.txt", "x", "skills/notes.txt: <root>: chỉ nhận thư mục skills/<skill_id>/ (có SKILL.md)"),
 ]
 
 
@@ -480,12 +481,12 @@ def test_skill_file_rules(tmp_path, filename, text, expected):
 def test_skill_size_caps_from_environment(tmp_path, monkeypatch):
     template = load_template_dir(TEMPLATES / "_sample")
     monkeypatch.setenv("CAI_TEMPLATE_SKILL_MAX_TOKENS", "10")
-    assert "skills/stock-review.md: instructions: skill ước lượng" in errors(TEMPLATES / "_sample")
+    assert "skills/stock-review/SKILL.md: instructions: skill ước lượng" in errors(TEMPLATES / "_sample")
     assert "vượt cap 10" in errors(TEMPLATES / "_sample")
     monkeypatch.delenv("CAI_TEMPLATE_SKILL_MAX_TOKENS")
     # Mỗi skill trong cap nhưng tổng skill của một agent vượt cap theo agent.
     directory = copy_sample(tmp_path, "_sample")
-    (directory / "skills" / "stock-extra.md").write_text(
+    (directory / "skills" / "stock-extra.md").write_text(  # skill phẳng cũ vẫn đọc được (Spec 063 §3)
         _skill(REVIEW_FRONT.replace("stock-review", "stock-extra"), body="Kiểm thêm một bước.\n"), encoding="utf-8")
     edit(directory / "agents/stock-analyst.yaml", _set(skills=["stock-review", "stock-extra"]))
     size = sum(len(skill.prompt_text) for skill in template.skills) // 3
@@ -504,7 +505,7 @@ def test_unbound_skill_is_allowed_and_round_trips(tmp_path):
     assert [s.skill_id for s in template.skills] == ["spare-check", "stock-review"]
     assert template.skills[0].required_tools == () and template.skills[0].instructions == "Ghi chú."
     export_template_dir(template, tmp_path / "out")
-    assert (tmp_path / "out" / "skills" / "spare-check.md").is_file()
+    assert (tmp_path / "out" / "skills" / "spare-check" / "SKILL.md").is_file()  # export luôn dạng thư mục
     assert template_digest(load_template_dir(tmp_path / "out")) == template_digest(template)
 
 

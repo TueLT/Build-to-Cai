@@ -123,7 +123,7 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
   it('Spec 062 (D21): đoạn đã kết thúc và lượt đã xong không có dòng lượt (không còn "Chi tiết công việc")', async () => {
     const own = [
       item({ step_id: 'run-1:delegation:a', run_id: 'run-1', kind: 'delegation', target_agent_ref: CHILD }),
-      item({ step_id: 'run-1:tool:1', run_id: 'run-1', kind: 'tool_call', tool_id: 'retrieve_evidence' }),
+      item({ step_id: 'run-1:tool:1', run_id: 'run-1', kind: 'tool_call', tool_id: 'knowledge_search' }),
     ];
     const stub = stubFetch((url) => (url.includes('/runs/run-1/activity')
       ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: own }) : undefined));

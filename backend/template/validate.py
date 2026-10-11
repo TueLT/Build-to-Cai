@@ -15,7 +15,7 @@ from governance.auth.actions import ACTION_REGISTRY, ResourceType
 from runtime_config import ConfigurationError, positive_number, run_budgets_from_env, token_time_budgets_from_env
 from template.connectors import CONNECTORS, DIRECTORY_REF_PREFIX, McpParams, WRITE_TIERS
 from template.errors import Issue, field_path, pydantic_issues
-from template.model import BUILTIN_TOOLS, Template
+from template.model import BUILTIN_TOOLS, Template, renamed_tool_hint
 from template.secret_scan import scan_data, scan_file_text, scan_text
 
 FULL_CONTEXT_MAX_ENV = "CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS"
@@ -29,7 +29,13 @@ CHARS_PER_TOKEN = 3
 SKILL_MAX_ENV = "CAI_TEMPLATE_SKILL_MAX_TOKENS"
 DEFAULT_SKILL_MAX_TOKENS = 2_000
 AGENT_SKILLS_MAX_ENV = "CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS"
-DEFAULT_AGENT_SKILLS_MAX_TOKENS = 6_000
+# Spec 063 §3: prompt native chỉ có danh sách skill (thân nạp bằng `skill_load`), nên trần tổng nâng từ 6 000 lên 12 000.
+DEFAULT_AGENT_SKILLS_MAX_TOKENS = 12_000
+# Spec 063 §3 (C1, đề xuất): trần byte một file trong thư mục skill (`references/`, `scripts/`, `assets/`) và cả thư mục.
+SKILL_FILE_MAX_BYTES_ENV = "CAI_TEMPLATE_SKILL_FILE_MAX_BYTES"
+DEFAULT_SKILL_FILE_MAX_BYTES = 1_000_000
+SKILL_DIR_MAX_BYTES_ENV = "CAI_TEMPLATE_SKILL_MAX_BYTES"
+DEFAULT_SKILL_DIR_MAX_BYTES = 5_000_000
 # Spec 048 (đề xuất, chưa chốt): trần token (ước lượng như trên) của quy ước chung `AGENTS.md`. Văn bản này đứng trước
 # instructions của **mọi** agent ở mọi lượt model nên giữ nhỏ như một skill.
 SHARED_INSTRUCTIONS_MAX_ENV = "CAI_TEMPLATE_SHARED_INSTRUCTIONS_MAX_TOKENS"
@@ -75,7 +81,15 @@ def agent_file(member_id: str) -> str:
 
 
 def skill_file(skill_id: str) -> str:
-    return f"skills/{skill_id}.md"
+    return f"skills/{skill_id}/SKILL.md"
+
+
+def skill_file_max_bytes() -> int:
+    return positive_number(SKILL_FILE_MAX_BYTES_ENV, integer=True, default=str(DEFAULT_SKILL_FILE_MAX_BYTES))
+
+
+def skill_dir_max_bytes() -> int:
+    return positive_number(SKILL_DIR_MAX_BYTES_ENV, integer=True, default=str(DEFAULT_SKILL_DIR_MAX_BYTES))
 
 
 def full_context_max_tokens() -> int:
@@ -195,7 +209,7 @@ def _connector_issues(file: str, loc: tuple, connector: str, params: dict, usage
     return []
 
 
-SANDBOX_TOOL = "code_sandbox"
+SANDBOX_TOOL = "sandbox_run"
 # Provider model có sandbox chạy code (Spec 024: OpenAI Code Interpreter). Backend docker (Spec 031 §2) chạy trên
 # hạ tầng platform nên không ràng buộc provider model.
 SANDBOX_MODEL_PROVIDERS = frozenset({"openai"})
@@ -215,10 +229,10 @@ def validate_template(
     sandbox_on: bool | None = None, run_budget_ceilings: tuple[int, int] | None = None,
     shared_max: int | None = None,
 ) -> list[Issue]:
-    """`model_providers` (model_ref → provider): có thì kiểm `code_sandbox` chỉ bind cho agent model OpenAI.
+    """`model_providers` (model_ref → provider): có thì kiểm `sandbox_run` chỉ bind cho agent model OpenAI.
     `run_budget_ceilings` (lượt model, token của một run; Spec 036): trần env cho `budget` của agent; None = đọc env khi
     có agent khai `budget`.
-    `sandbox_on`: None = đọc `CAI_SANDBOX_BACKEND` khi có agent bind `code_sandbox` (Spec 024: `off` → từ chối)."""
+    `sandbox_on`: None = đọc `CAI_SANDBOX_BACKEND` khi có agent bind `sandbox_run` (Spec 024: `off` → từ chối)."""
     max_delegation_depth = max_delegation_depth if max_delegation_depth is not None else delegation_max_depth()
     max_debate_rounds = max_debate_rounds if max_debate_rounds is not None else debate_max_rounds()
     skill_max = skill_max if skill_max is not None else skill_max_tokens()
@@ -314,7 +328,8 @@ def validate_template(
             seen_targets.add(target)
         for j, tool in enumerate(agent.tools):
             if tool not in tool_ids:
-                issues.append(Issue(file, f"tools[{j}]", f"tool '{tool}' chưa được binding trong tools.yaml"))
+                hint = renamed_tool_hint(tool)
+                issues.append(Issue(file, f"tools[{j}]", hint or f"tool '{tool}' chưa được binding trong tools.yaml"))
             elif tool in write_tools:
                 # Spec 022 §2: tool ghi không vào danh sách tool gọi trực tiếp; chỉ dùng qua effect `kind: tool`.
                 issues.append(Issue(file, f"tools[{j}]", f"tool '{tool}' là tool ghi (tier {write_tools[tool]}): "
@@ -329,9 +344,9 @@ def validate_template(
         for j, corpus in enumerate(agent.corpora):
             if corpus not in corpus_ids:
                 issues.append(Issue(file, f"corpora[{j}]", f"corpus '{corpus}' không tồn tại"))
-            elif corpus in outline_ids and "retrieve_evidence" not in agent.tools:
-                # Spec 053: agent chỉ thấy mục lục; nội dung section đọc qua retrieve_evidence(section_refs).
-                issues.append(Issue(file, f"corpora[{j}]", f"corpus outline '{corpus}' cần tool retrieve_evidence để "
+            elif corpus in outline_ids and "knowledge_read" not in agent.tools:
+                # Spec 053: agent chỉ thấy mục lục; nội dung section đọc qua knowledge_read(section_refs) (Spec 063).
+                issues.append(Issue(file, f"corpora[{j}]", f"corpus outline '{corpus}' cần tool knowledge_read để "
                                                            "đọc section"))
         for j, effect_type in enumerate(agent.effects):
             if effect_type not in effect_types:
@@ -374,7 +389,7 @@ def validate_template(
             # full_context nạp nguyên văn đầu run, không qua bước truy xuất để dừng chờ duyệt (v1); outline chưa hỗ trợ
             # (Spec 053 §1).
             issues.append(Issue(CORPORA_FILE, field_path((*loc, "requires_approval")),
-                                "requires_approval chỉ hỗ trợ corpus indexed (truy xuất qua retrieve_evidence)"))
+                                "requires_approval chỉ hỗ trợ corpus indexed (truy xuất qua knowledge_search)"))
 
     for i, tool in enumerate(template.tools):
         if tool.connector is not None:
@@ -404,7 +419,8 @@ def validate_template(
         for j, requirement in enumerate(rule.require):
             if requirement.tool not in tool_ids:
                 issues.append(Issue(RULES_FILE, field_path(("evidence", i, "require", j, "tool")),
-                                    f"tool '{requirement.tool}' chưa được binding trong tools.yaml"))
+                                    renamed_tool_hint(requirement.tool)
+                                    or f"tool '{requirement.tool}' chưa được binding trong tools.yaml"))
 
     for i, trigger in enumerate(template.triggers):
         if trigger.target not in agents:
@@ -448,6 +464,7 @@ def validate_template(
         if size > skill_max:
             issues.append(Issue(file, "instructions", f"skill ước lượng {size} token, vượt cap {skill_max}"))
         issues += [Issue(file, field_path(loc), reason) for loc, reason in scan_data(skill.model_dump(mode="json"))]
+        issues += _skill_size_issues(skill)
 
     issues += _shared_instruction_issues(template, shared_max)
     issues += _room_issues(template, role_ids, agents)
@@ -621,7 +638,7 @@ def destructive_hint(annotations: dict) -> bool:
 
 def _sandbox_issues(file: str, path: str, agent, model_providers: dict[str, str] | None,
                     sandbox_on: bool | None) -> list[Issue]:
-    """`code_sandbox` (Spec 024 §1, Spec 031 §2, acceptance 1, 6): backend hosted chỉ cho agent model OpenAI; backend
+    """`sandbox_run` (Spec 024 §1, Spec 031 §2, acceptance 1, 6): backend hosted chỉ cho agent model OpenAI; backend
     docker chạy trên hạ tầng platform nên không ràng buộc provider. Deployment tắt sandbox thì từ chối (không lặng lẽ
     bỏ tool)."""
     from harness.runtime.sandbox.config import DOCKER, sandbox_backend
@@ -702,4 +719,15 @@ def _agent_skill_issues(file: str, agent, skills: dict, agent_skills_max: int) -
         total += estimate_tokens(skill.prompt_text)
     if total > agent_skills_max:
         issues.append(Issue(file, "skills", f"tổng skill ước lượng {total} token, vượt cap {agent_skills_max}"))
+    return issues
+
+
+def _skill_size_issues(skill) -> list[Issue]:
+    """Spec 063 §3 (C1): trần byte từng file và cả thư mục skill (áp cả cho Template đọc từ DB / sửa ở màn Template)."""
+    file_max, dir_max = skill_file_max_bytes(), skill_dir_max_bytes()
+    folder = f"skills/{skill.skill_id}"
+    issues = [Issue(f"{folder}/{path}", "", f"file {size} byte vượt trần {file_max} byte của một file skill")
+              for path, size in skill.file_list() if size > file_max]
+    if skill.size_bytes > dir_max:
+        issues.append(Issue(folder, "", f"thư mục skill {skill.size_bytes} byte vượt trần {dir_max} byte"))
     return issues

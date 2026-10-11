@@ -190,7 +190,7 @@ class RecordingRouter:
 
 
 def _retrieve() -> ToolRequestOutcome:
-    return ToolRequestOutcome(tool="retrieve_evidence", knowledge_query=KnowledgeQuery(query="FIXTURE máy in"))
+    return ToolRequestOutcome(tool="knowledge_search", knowledge_query=KnowledgeQuery(query="FIXTURE máy in"))
 
 
 def _leaf(script, router: RecordingRouter, proposals: Proposals | None = None):
@@ -233,7 +233,7 @@ def test_sensitive_corpus_retrieval_pauses_even_if_model_never_asks():
     (proposal,) = proposals.recorded
     payload = proposal["payload"]
     assert (payload["origin"], payload["corpus_refs"]) == ("approval_rule", [kr.HANDBOOK])
-    assert payload["action"]["tool"] == "retrieve_evidence" and child.proposal == proposal
+    assert payload["action"]["tool"] == "knowledge_search" and child.proposal == proposal
     assert runs.get(parent.run_id).status == "waiting_children"
 
     coordinator.decide(child.run_id, DecisionInput(choice="approve", proposal_revision=1))
@@ -284,7 +284,7 @@ def test_other_query_on_rejected_corpus_is_blocked_without_asking_again():
             return _retrieve()
         if len(feedback) == 2:
             # Câu hỏi khác (hành động khác) nhưng vẫn chạm corpus đã bị từ chối.
-            return ToolRequestOutcome(tool="retrieve_evidence", knowledge_query=KnowledgeQuery(query="FIXTURE câu khác"))
+            return ToolRequestOutcome(tool="knowledge_search", knowledge_query=KnowledgeQuery(query="FIXTURE câu khác"))
         return FinalOutcome(summary="FIXTURE dừng")
 
     router, proposals = RecordingRouter({kr.HANDBOOK}), Proposals()
@@ -296,7 +296,7 @@ def test_other_query_on_rejected_corpus_is_blocked_without_asking_again():
 
 
 def _handbook() -> ToolRequestOutcome:
-    return ToolRequestOutcome(tool="retrieve_evidence", knowledge_query=KnowledgeQuery(
+    return ToolRequestOutcome(tool="knowledge_search", knowledge_query=KnowledgeQuery(
         query="FIXTURE máy in", corpus_refs=[kr.HANDBOOK]))
 
 
@@ -319,7 +319,7 @@ def test_approval_never_grants_missing_permission():
 
 
 def test_step_approval_for_read_only_tool_is_returned_to_model_without_proposal():
-    """AB-04: xin duyệt một bước chỉ đọc (read_metrics được bind) → không tạo phiếu; model nhận lỗi rồi gọi thẳng."""
+    """AB-04: xin duyệt một bước chỉ đọc (metrics_query được bind) → không tạo phiếu; model nhận lỗi rồi gọi thẳng."""
     seen: list[ModelContext] = []
 
     def act(ctx: ModelContext):
@@ -338,7 +338,7 @@ def test_step_approval_for_read_only_tool_is_returned_to_model_without_proposal(
     run = root.start_run(org_id=topo.ORG, initiator_id=topo.FIXTURE_INITIATOR, objective="FIXTURE đọc số liệu",
                          scope_ref="FIXTURE_scope")
     assert proposals.recorded == [] and run.status == "succeeded"
-    assert "read_metrics" in seen[1].feedback and seen[1].phase == "act"
+    assert "metrics_query" in seen[1].feedback and seen[1].phase == "act"
     assert [ctx.phase for ctx in seen] == ["act", "act", "act"]  # xin duyệt → sửa (gọi thẳng) → trả kết quả
 
 
@@ -375,7 +375,7 @@ def test_step_approval_for_unbound_tool_is_returned_with_available_tools():
     h = _coordinator({(topo.COORDINATOR, "act"): act}, proposals)
     run = topo.start(h)
     assert proposals.recorded == [] and run.status == "succeeded"
-    assert "retrieve_evidence" in seen[1].feedback
+    assert "knowledge_search" in seen[1].feedback
 
 
 def test_step_approval_still_unbound_after_correction_finishes_softly():
@@ -409,13 +409,13 @@ def test_approved_action_whose_tool_is_unavailable_finishes_softly():
     config = thread_config("run-u")
     graph.invoke({"run_id": "run-u", "agent_id": "a", "objective": "FIXTURE", "scope_ref": "s", "is_root": True},
                  config)
-    # Giả lập `apply_step` đặt hành động đã duyệt: retrieve_evidence trong khi agent không bind knowledge.
+    # Giả lập `apply_step` đặt hành động đã duyệt: knowledge_search trong khi agent không bind knowledge.
     graph.update_state(config, {"last_outcome": _retrieve().model_dump(mode="json")}, as_node="apply_step")
     graph.invoke(None, config)
     values = graph.get_state(config).values
     assert values["status"] == "succeeded" and not values.get("failure")
     assert values["partial"]["reason"] == "model_output_invalid" and values["result"]["summary"] == "FIXTURE phần đã có"
-    assert seen[-1].phase == "finalize" and "retrieve_evidence" in seen[-1].feedback
+    assert seen[-1].phase == "finalize" and "knowledge_search" in seen[-1].feedback
 
 
 def test_router_refuses_unapproved_sensitive_corpus_even_if_called_directly():

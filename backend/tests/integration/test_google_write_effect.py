@@ -1,7 +1,7 @@
 """Tool ghi Google qua effect trên PostgreSQL + HTTP + runner thật + MCP server Google chế độ fake (Spec 023).
 
 Template ví dụ = `_sample_b` + binding `sheet_log_append` (tier W, `directory:google-workspace`, remote
-`sheets_append_values`) + effect `log_ticket_action` (`kind: tool`) cho kb-researcher (`GOOGLE_WRITE_*` bên dưới, cùng
+`sheets_append_rows`) + effect `log_ticket_action` (`kind: tool`) cho kb-researcher (`GOOGLE_WRITE_*` bên dưới, cùng
 hình dạng ví dụ trong docs/guides/template-guide.md). Luồng: requester chat với kb-researcher → agent đề xuất thêm một
 dòng vào Sheets tổng hợp → người duyệt thấy connector/tool/đối số → platform gọi tool đúng một lần (idempotency key =
 effect_key) → receipt → agent nhận kết quả. Kết nối Google chỉ có scope đọc → effect thất bại có cấu trúc
@@ -43,7 +43,7 @@ GOOGLE_WRITE_TOOL = """
     params:
       server_ref: directory:google-workspace
       auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN
-      remote_tool: sheets_append_values
+      remote_tool: sheets_append_rows
       risk_tier: W
 """
 GOOGLE_WRITE_EFFECT = """
@@ -148,7 +148,7 @@ def test_approved_google_append_runs_once_with_receipt(flow, engine, google_fake
     view = client.get(f"/api/v1/approvals/{run['proposal_id']}", headers=headers(DESK_HEAD)).json()
     tool = view["tool_effect"]
     assert (tool["connector_id"], tool["remote_tool"], tool["risk_tier"]) == (
-        "google-workspace", "sheets_append_values", "W")
+        "google-workspace", "sheets_append_rows", "W")
     assert tool["server_origin"] == google_fake_server.origin
     assert view["canonical_payload"]["fields"]["values"] == json.dumps(ROW, ensure_ascii=False)
 
@@ -166,10 +166,10 @@ def test_approved_google_append_runs_once_with_receipt(flow, engine, google_fake
     assert "Nhật ký!A3:C3" in last.tool_results[0].evidence[0].excerpt
 
     # Server nhớ effect_key: một lời gọi lặp lại (ví dụ platform gửi lại) trả kết quả cũ, không ghi lần hai.
-    target = resolve_server(McpParams(server_ref="directory:google-workspace", remote_tool="sheets_append_values",
+    target = resolve_server(McpParams(server_ref="directory:google-workspace", remote_tool="sheets_append_rows",
                                       risk_tier="W", auth_ref=f"env:{GOOGLE_TOKEN_ENV}"), org_id=ORG_B)
     repeat = call_tool(target, McpSettings(timeout_seconds=10, max_response_bytes=1_000_000, max_output_chars=8000),
-                       "sheets_append_values", view["canonical_payload"]["fields"],
+                       "sheets_append_rows", view["canonical_payload"]["fields"],
                        meta={IDEMPOTENCY_META_KEY: row["effect_key"]})
     assert not repeat.is_error and json.loads(result_text(repeat)[0])["replayed"] is True
     assert fake.data.write_count(SHEET) == 1

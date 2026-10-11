@@ -1,11 +1,11 @@
 # Template test cho sandbox chạy code (Spec 024): chỉ dùng cho dev/test, không trình diễn. Dữ liệu hoàn toàn tổng
 # hợp (sổ ticket của fixture MCP server tools/mcp_fixture). Tách khỏi _sample/_sample_b để không đổi hai mẫu đó
-# (seed Template bind code_sandbox bị từ chối khi CAI_SANDBOX_BACKEND=off, mặc định ngoài CAI_ENV=local).
+# (seed Template bind sandbox_run bị từ chối khi CAI_SANDBOX_BACKEND=off, mặc định ngoài CAI_ENV=local).
 format_version: 2
 template_id: _sample_sandbox
 org_id: org-sample-sandbox
 name: Mẫu sandbox chạy code (test)
 description: >-
-  Agent dẫn nhóm và agent phân tích cùng có code_sandbox; tool ticket_export xuất sổ ticket dạng CSV với
+  Agent dẫn nhóm và agent phân tích cùng có sandbox_run; tool ticket_export xuất sổ ticket dạng CSV với
   result: file (model chỉ thấy tóm tắt + file_id), agent chạy Python trong sandbox để lọc/tính rồi cite lần chạy.
   Agent phân tích chỉ thấy file của chính nó; agent dẫn nhóm thấy file của mình và file con trả về.

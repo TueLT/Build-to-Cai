@@ -100,9 +100,9 @@ Hệ quả vận hành: nếu demo cách lần cấp token quá 7 ngày, phải 
 
 Chiến lược của corpus do Template chọn: `indexed` cần ingest vào pgvector (§8.4); `full_context` nạp nguyên văn vào context đầu run, không cần ingest nhưng phải nằm trong `max_tokens` của corpus và trần `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS`.
 
-### 5.2 Google Sheet cho bảng số liệu (`read_metrics`)
+### 5.2 Google Sheet cho bảng số liệu (`metrics_query`)
 
-Khi Template bind tool `read_metrics` tới connector `google_sheets` (`tools.yaml`), header của tab phải đúng thứ tự:
+Khi Template bind tool `metrics_query` tới connector `google_sheets` (`tools.yaml`), header của tab phải đúng thứ tự:
 
 ```
 row_id, date, <các cột chiều do Template khai>, metric_id, value

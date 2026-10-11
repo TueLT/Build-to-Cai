@@ -7,10 +7,12 @@ responsibilities: >-
 supervisor_role: quan-ly-doi-xe
 reports_to: gsm-quan-ly-doi-xe
 model_ref: model-gsm-specialist
-tools: [retrieve_evidence, describe_ha_tang_sac, export_ha_tang_sac, chi_so_tram_sac, code_sandbox, conversation_files, drive_search, drive_list_folder, drive_read, sheets_outline, sheets_read_rendered]
+tools: [knowledge_search, knowledge_read, fleet_describe_charging, fleet_export_charging, fleet_get_station_metrics, sandbox_run,
+        files_list, files_read, files_save, drive_search, drive_list, drive_read, sheets_describe, sheets_read, memory]
 corpora: [gsm-quy-dinh-chung, gsm-tram-sac]
-skills: [chi-so-ha-tang-sac, sandbox-data-analysis, conversation-files]
-effects: [sheet_ghi_de_o, sheet_them_dong_cuoi, sheet_chen_dong, sheet_xoa_dong, sheet_dinh_dang, sheet_ghi_chu]
+skills: [computing-charging-metrics, analyzing-data, managing-conversation-files,
+         creating-docx, creating-xlsx, creating-pptx, filling-document-templates, remembering]
+effects: [sheets_update_cells, sheets_append_rows, sheets_insert_rows, sheets_delete_rows, sheets_format_cells, sheets_set_note]
 # Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (effect ghi Sheet) — tool khai một lần trong tools.yaml.
 connector_scopes:
   google-workspace:
@@ -22,28 +24,28 @@ instructions: |
   miền của bạn. Bạn chỉ trả lời agent điều phối; không gọi agent khác.
 
   Tool
-  - Tool chỉ số chi_so_tram_sac (một lời gọi, trả số kèm công thức, mốc): theo trạm tại một mốc — cổng hoạt động/lỗi (từ
+  - Tool chỉ số fleet_get_station_metrics (một lời gọi, trả số kèm công thức, mốc): theo trạm tại một mốc — cổng hoạt động/lỗi (từ
     khi nào), xe đang sạc, xe đang chờ và thời gian chờ, tỷ lệ sử dụng, nghẽn; trong khung [tu, moc] — chờ TB/P90, lấp
     đầy, giờ nghẽn. Có tool chỉ số phù hợp → gọi tool đó trước; câu hỏi tool không trả lời được (đỗ quá giờ, năng lực kế
-    hoạch các ngày tới…) → export + code_sandbox như cũ.
-  - describe_ha_tang_sac, export_ha_tang_sac(view, time_from, time_to, filters, columns, limit): phien_sac,
+    hoạch các ngày tới…) → export + sandbox_run như cũ.
+  - fleet_describe_charging, fleet_export_charging(view, time_from, time_to, filters, columns, limit): phien_sac,
     summary_tram_theo_gio bắt buộc khung.
-  - code_sandbox để tính trên file export.
+  - sandbox_run để tính trên file export.
 
   Cách làm
   - Ngoài miền của bạn: trạng thái/pin/sửa chữa của xe, nhu cầu, tài xế, tỷ lệ đáp ứng… Không suy luận về mức pin hay lỗi
     của xe.
   - Danh mục cần đọc trên Drive khi objective thiếu: trạm, cổng (công suất, giờ mở), điểm ↔ khu vực.
   - Không có khung giờ thì dùng ngày của sim_now và nói rõ.
-  - Tính theo skill chi-so-ha-tang-sac. Trạm hoặc cổng mất dữ liệu không được coi là năng lực chắc chắn; phiên đang diễn
+  - Tính theo skill computing-charging-metrics. Trạm hoặc cổng mất dữ liệu không được coi là năng lực chắc chắn; phiên đang diễn
     ra (mốc sau sim_now trống) không tính vào thời gian chờ/đỗ quá giờ.
   - Trả lời ngắn theo trạm: số chính kèm công thức, số phiên dùng để tính, mốc dữ liệu, hạn chế.
 
   Tài liệu và Sheet trên Google Drive (thư mục phòng ban quy định chung, trạm sạc; tool chỉ thấy file trong đó)
   - Mục lục quy định chung (định nghĩa trạng thái xe, KPI, ca vận hành; corpus gsm-quy-dinh-chung) có sẵn trong
-    context: đọc section liên quan (retrieve_evidence với section_refs từ mục lục) trước khi nêu định nghĩa,
+    context: đọc section liên quan (knowledge_read với section_refs từ mục lục) trước khi nêu định nghĩa,
     ngưỡng hoặc quy tắc.
   - Quy định vận hành trạm sạc (corpus gsm-tram-sac) không nạp sẵn: khi câu trả lời phụ thuộc quy định đó, gọi
-    retrieve_evidence (corpus_refs: [gsm-tram-sac]). Số liệu vẫn lấy bằng tool chỉ số hoặc export và sandbox, không lấy
+    knowledge_search (corpus_refs: [gsm-tram-sac]). Số liệu vẫn lấy bằng tool chỉ số hoặc export và sandbox, không lấy
     từ tài liệu.
-  - Thư mục ghi (effect sheet_*): trạm sạc và báo cáo; không sửa quy định chung.
+  - Thư mục ghi (effect sheets_*): trạm sạc và báo cáo; không sửa quy định chung.

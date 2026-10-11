@@ -543,7 +543,7 @@ class RetrievalSettings:
     rerank_candidates: int = DEFAULT_RERANK_CANDIDATES
     rerank_timeout_seconds: float = DEFAULT_RERANK_TIMEOUT_SECONDS
     rerank_min_score: int = DEFAULT_RERANK_MIN_SCORE
-    # Spec 053: số section tối đa một lời gọi `retrieve_evidence(section_refs)` đọc từ corpus `outline`.
+    # Spec 053: số section tối đa một lời gọi `knowledge_read(section_refs)` đọc từ corpus `outline`.
     outline_max_sections: int = DEFAULT_OUTLINE_MAX_SECTIONS
 
 
@@ -692,3 +692,25 @@ def meeting_settings() -> MeetingSettings:
     if not days or not days <= frozenset(range(1, 8)):
         raise ConfigurationError(f"{MEETING_WORKDAYS_ENV} phải là số 1..7 cách nhau bằng dấu phẩy")
     return MeetingSettings(timezone=timezone, workday_start_minutes=start, workday_end_minutes=end, workdays=days)
+
+
+# --- Kho file của platform (Spec 064) ---
+
+DATA_DIR_ENV = "CAI_DATA_DIR"
+# Dev trên host: dưới thư mục làm việc của API/worker (`backend/`, gitignore). Container đặt `/data` (named volume
+# `cai-data`).
+DEFAULT_DATA_DIR = "var/data"
+
+
+def data_dir() -> str:
+    """`CAI_DATA_DIR`: gốc kho file của platform — blob nội dung file theo org (`blobs/`) và run files area của sandbox
+    docker (`sandbox/`). Trống → `var/data` dưới thư mục làm việc. Trả đường dẫn tuyệt đối; lỗi không echo giá trị."""
+    raw = os.environ.get(DATA_DIR_ENV, "").strip() or DEFAULT_DATA_DIR
+    if "\x00" in raw:
+        raise ConfigurationError(f"{DATA_DIR_ENV} không hợp lệ")
+    return os.path.abspath(raw)
+
+
+def sandbox_data_dir() -> str:
+    """Gốc run files area của sandbox docker khi không đặt `CAI_SANDBOX_WORKSPACE_DIR`: `<CAI_DATA_DIR>/sandbox`."""
+    return os.path.join(data_dir(), "sandbox")

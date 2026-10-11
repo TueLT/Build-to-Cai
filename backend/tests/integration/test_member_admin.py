@@ -97,7 +97,7 @@ def test_create_update_delete_roundtrip(members_env):
     assert added["kind"] == "user" and added["availability"] == "available"
     assert added["position"], "position mặc định lấy từ role đầu tiên"
 
-    # Người mới đăng nhập được và có grant của role (reviewer có source.read trên tool:read_metrics).
+    # Người mới đăng nhập được và có grant của role (reviewer có source.read trên tool:metrics_query).
     assert services.viewer(NEW).initiator_user_id == NEW
 
     changed = update(client, NEW, display_name="Chuyên viên (đã sửa)", availability="unavailable",

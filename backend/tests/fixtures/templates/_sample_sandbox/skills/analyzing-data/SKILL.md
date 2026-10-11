@@ -1,8 +1,8 @@
 ---
-skill_id: sandbox-data-analysis
-name: Phân tích dữ liệu bằng sandbox
-description: Dùng khi cần lọc/tính trên file của yêu cầu (file export, file đính kèm) bằng code_sandbox; quy trình, guardrail và cách cite
-required_tools: [code_sandbox, conversation_files]
+skill_id: analyzing-data
+name: Analyzing data in the sandbox
+description: Quy trình lọc/tính trên file của run bằng sandbox_run (backend docker), kèm guardrail và cách cite
+required_tools: [sandbox_run, files_list, files_read, files_save]
 ---
 # Phân tích dữ liệu bằng sandbox (Spec 031 §2)
 
@@ -14,13 +14,13 @@ lấy từ tool được Template chỉ định — sandbox chỉ dùng cho **ph
 
 ## Quy trình
 
-1. `conversation_files` với `op: list` để thấy file của yêu cầu (có sẵn trong `/work`) và file của hội thoại; file hội
-   thoại cần dùng thì lấy vào yêu cầu bằng `op: read` với `file_id: cf_…` (bảng lớn không đọc nguyên văn — dùng code).
-2. Gọi `code_sandbox` với code Python (pandas, numpy, openpyxl, matplotlib, python-docx, python-pptx có sẵn — có thể tạo file Word/PowerPoint). File của run nằm ở `/work`, tên
+1. `files_list` để thấy file của yêu cầu (có sẵn trong `/work`) và file của hội thoại; file hội thoại cần dùng thì lấy
+   vào yêu cầu bằng `files_read` với `file_id: cf_…` (bảng lớn không đọc nguyên văn — dùng code).
+2. Gọi `sandbox_run` với code Python (pandas, numpy, openpyxl, matplotlib, python-docx, python-pptx có sẵn — có thể tạo file Word/PowerPoint). File của run nằm ở `/work`, tên
    như trong danh sách; đọc bằng đường dẫn `/work/<tên file>`.
 3. File trung gian/kết quả ghi vào `/work` — platform tự harvest thành file của yêu cầu; lượt sau thấy trong danh sách.
    Không ghi ra chỗ khác: rootfs chỉ đọc được `/work` và `/tmp`. Kết quả cuối cần cho các yêu cầu sau thì giữ bằng
-   `conversation_files` `op: keep` (file trung gian thì không).
+   `files_save` với `file_id` (file trung gian thì không).
 4. Trả kết quả: cite lần chạy code làm nguồn (`sandbox:<call_id>`), nêu rõ đây là số thăm dò.
 
 ## Guardrail (không cố gắng vượt)

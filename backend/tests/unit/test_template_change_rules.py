@@ -84,7 +84,7 @@ def test_status_is_derived_from_proposal_and_run(proposal, run, failure, expecte
     assert _status(proposal, run, None, failure) == expected
 
 
-# --- Built-in `template_change` cho agent (Spec 058 §8) ---
+# --- Built-in `template_request_change` cho agent (Spec 058 §8) ---
 
 
 def _sample_policy():
@@ -120,22 +120,22 @@ def test_run_scope_contains_template_propose_only_for_requester_with_role_grant(
 
 
 def test_template_change_binding_is_platform_tool():
-    assert ToolBinding(tool_id="template_change").connector is None
+    assert ToolBinding(tool_id="template_request_change").connector is None
     with pytest.raises(ValueError):
-        ToolBinding(tool_id="template_change", connector="mcp")
+        ToolBinding(tool_id="template_request_change", connector="mcp")
 
 
 def test_native_function_schema_is_strict():
-    function = BUILTIN_FUNCTIONS["template_change"]()
-    assert function.strict and function.tool_key == ("tool_request", "template_change")
+    function = BUILTIN_FUNCTIONS["template_request_change"]()
+    assert function.strict and function.tool_key == ("tool_request", "template_request_change")
     assert {"operation", "target", "add_permissions", "disabled"} <= set(function.parameters["properties"])
 
 
 def test_partial_changes_merge_into_current_values():
-    current = [{"action": "source.read", "resource": "tool:read_metrics"}]
+    current = [{"action": "source.read", "resource": "tool:metrics_query"}]
     add = [PermissionChange(action="agent.read", resource="agent:x"), PermissionChange(action="source.read",
-                                                                                      resource="tool:read_metrics")]
-    remove = [PermissionChange(action="source.read", resource="tool:read_metrics")]
+                                                                                      resource="tool:metrics_query")]
+    remove = [PermissionChange(action="source.read", resource="tool:metrics_query")]
     assert _merged_permissions(current, add, None) == [*current, {"action": "agent.read", "resource": "agent:x"}]
     assert _merged_permissions(current, None, remove) == []
     assert _merged_ids(["a", "b"], ["c", "a"], ["b"]) == ["a", "c"]

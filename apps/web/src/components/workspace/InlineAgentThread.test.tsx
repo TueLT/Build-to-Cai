@@ -45,7 +45,7 @@ describe('DelegationMessage (phòng vòng 2, mục D)', () => {
         activity_label: 'đọc bảng dữ liệu đội xe', started_at: at(2), finished_at: null }),
     ] }) : undefined));
     const onOpen = card(THREAD, { 'run-a': run({}) });
-    // Thẻ bước chỉ đến từ tool `plan`: việc giao ngoài kế hoạch không có thẻ.
+    // Thẻ bước chỉ đến từ tool `plan_update`: việc giao ngoài kế hoạch không có thẻ.
     expect(screen.queryByTestId('step-card')).toBeNull();
     expect(screen.getByTestId('task-head')).toHaveTextContent('@Phân tích mẫu');
     expect(screen.getByTestId('task-title')).toHaveTextContent('Tìm số xe có mặt sáng nay');

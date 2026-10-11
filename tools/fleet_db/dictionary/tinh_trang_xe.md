@@ -1,8 +1,8 @@
 <!-- Từ điển dữ liệu miền tình trạng xe (A02) của DB mock đội xe fleet_mock (Spec 028, bộ sinh v3 — Spec 035), soạn từ
 tools/fleet_db/schema/001_schema.sql và quy tắc nhả dữ liệu ở 011_platform_access.sql. Dữ liệu tổng hợp. Bản nháp để team
-AI tinh chỉnh; tool describe_tinh_trang_xe trả cùng thông tin từ DB lúc chạy. -->
+AI tinh chỉnh; tool fleet_describe_vehicles trả cùng thông tin từ DB lúc chạy. -->
 
-# Từ điển dữ liệu — miền tình trạng xe (tool export_tinh_trang_xe)
+# Từ điển dữ liệu — miền tình trạng xe (tool fleet_export_vehicles)
 
 Quy ước chung: thời gian xuất CSV dạng ISO giờ Việt Nam (`YYYY-MM-DDTHH:MM:SS+07:00`); ngày, giờ, ca hiểu theo giờ Việt
 Nam. `sim_now` = giờ của đồng hồ mô phỏng; view chỉ trả dữ liệu hệ thống đã biết tới `sim_now`. Ô trống = không có giá

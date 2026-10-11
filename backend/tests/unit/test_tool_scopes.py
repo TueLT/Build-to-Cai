@@ -35,7 +35,7 @@ ENTRY = DirectoryEntry(connector_id=GOOGLE, name="Google", url=URL, **GOOGLE_ENT
 NO_SCOPE_ENTRY = DirectoryEntry(connector_id=GOOGLE, name="Google", url=URL,
                                 **{k: v for k, v in GOOGLE_ENTRY.items() if k != "resource_scope"})
 READ = McpParams(server_ref=SERVER, remote_tool="drive_read", risk_tier="RX")
-WRITE = McpParams(server_ref=SERVER, remote_tool="sheets_update_values", risk_tier="X")
+WRITE = McpParams(server_ref=SERVER, remote_tool="sheets_update_cells", risk_tier="X")
 PARENT, CHILD, OTHER, BARE = "agent-cha", "agent-con", "agent-khac", "agent-moi"
 
 
@@ -166,7 +166,7 @@ class Audit(list):
 
 def gateway_template(*agents: AgentMember) -> Template:
     tools, manifests = [], []
-    for tool_id, tier in (("drive_read", "RX"), ("sheets_update_values", "X")):
+    for tool_id, tier in (("drive_read", "RX"), ("sheets_update_cells", "X")):
         tools.append(ToolBinding(tool_id=tool_id, connector="mcp", params={
             "server_ref": SERVER, "remote_tool": tool_id, "risk_tier": tier,
             "auth_ref": "env:CAI_GOOGLE_MCP_SHARED_TOKEN"}))
@@ -174,7 +174,7 @@ def gateway_template(*agents: AgentMember) -> Template:
         manifests.append(ToolManifest(tool_id=tool_id, connector="mcp", server_origin="http://127.0.0.1:9",
                                       remote_tool=tool_id, input_schema=schema,
                                       input_schema_digest=content_digest(schema)))
-    effects = (Effect(effect_type="sheet_ghi_de_o", kind="tool", tool="sheets_update_values", requires_approval=True),)
+    effects = (Effect(effect_type="sheets_update_cells", kind="tool", tool="sheets_update_cells", requires_approval=True),)
     return template(*agents, tools=tuple(tools), manifests=tuple(manifests), effects=effects)
 
 
@@ -196,7 +196,7 @@ def gate(tpl: Template) -> tuple[McpToolGateway, Audit]:
     return McpToolGateway(tpl, permits=lambda *_: True, audit=audit, settings=SETTINGS, environment="test"), audit
 
 
-AGENT_TOOLS = dict(tools=("drive_read",), effects=("sheet_ghi_de_o",))
+AGENT_TOOLS = dict(tools=("drive_read",), effects=("sheets_update_cells",))
 
 
 def test_gate_sends_effective_read_and_write_scope_in_header(captured):
@@ -207,11 +207,11 @@ def test_gate_sends_effective_read_and_write_scope_in_header(captured):
                           scope_ref="s", verify_manifest=False)
     assert result.status == "ok"
     assert captured[-1]["headers"][ALLOWED_FOLDERS_HEADER] == "id-chung,id-tram"
-    outcome = gw.call_write_tool("sheets_update_values", {"file_id": "f1"}, run_id="r", agent_id=CHILD,
+    outcome = gw.call_write_tool("sheets_update_cells", {"file_id": "f1"}, run_id="r", agent_id=CHILD,
                                  scope_ref="s", effect_key="k1")
     assert outcome.result.status == "ok" and captured[-1]["headers"][ALLOWED_FOLDERS_HEADER] == "id-tram"
     # Bản xem trước của tool ghi dùng phạm vi ghi.
-    gw.preview_write_tool("sheets_update_values", {"file_id": "f1"}, run_id="r", agent_id=CHILD, scope_ref="s")
+    gw.preview_write_tool("sheets_update_cells", {"file_id": "f1"}, run_id="r", agent_id=CHILD, scope_ref="s")
     assert captured[-1]["tool"] == "sheets_preview_write"
     assert captured[-1]["headers"][ALLOWED_FOLDERS_HEADER] == "id-tram"
     assert [record.result for record in audit] == ["ok", "ok", "preview_ok"]
@@ -221,13 +221,13 @@ def test_gate_denies_out_of_scope_call_before_calling_and_audits(captured):
     tpl = gateway_template(member(OTHER, {GOOGLE: ConnectorScope(read=env("CHUNG"))}, **AGENT_TOOLS),
                            member(BARE, tools=("drive_read",)))
     gw, audit = gate(tpl)
-    outcome = gw.call_write_tool("sheets_update_values", {"file_id": "f1"}, run_id="r", agent_id=OTHER,
+    outcome = gw.call_write_tool("sheets_update_cells", {"file_id": "f1"}, run_id="r", agent_id=OTHER,
                                  scope_ref="s", effect_key="k1")
     assert outcome.result.error.code == "scope_denied" and not outcome.dispatched
     result = gw.call_tool(ToolCallOutcome(tool_id="drive_read", args={"file_id": "f1"}), run_id="r", agent_id=BARE,
                           scope_ref="s", verify_manifest=False)
     assert result.status == "error" and result.error.code == "scope_required"
-    preview = gw.preview_write_tool("sheets_update_values", {"file_id": "f1"}, run_id="r", agent_id=OTHER,
+    preview = gw.preview_write_tool("sheets_update_cells", {"file_id": "f1"}, run_id="r", agent_id=OTHER,
                                     scope_ref="s")
     assert preview == {"status": "unavailable", "code": "scope_denied"}
     assert captured == []

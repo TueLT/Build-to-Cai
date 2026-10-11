@@ -30,17 +30,17 @@ describe('MessageSources', () => {
 
   it('lần chạy code trong sandbox (Spec 024): mở code + output đã audit qua source viewer', async () => {
     const SANDBOX = {
-      source_id: 'sandbox:ci_mean', connection_ref: 'sandbox:code_sandbox', provider: 'sandbox' as const,
+      source_id: 'sandbox:ci_mean', connection_ref: 'sandbox:sandbox_run', provider: 'sandbox' as const,
       locator: `sandbox://ci_mean?inputs=mcp:ticket_export:${CALL}`, source_version: 'container:cntr_1',
-      content_hash: 'h2', citation_ref: 'sandbox:ci_mean', synthetic: false, access_ref: 'tool:code_sandbox',
+      content_hash: 'h2', citation_ref: 'sandbox:ci_mean', synthetic: false, access_ref: 'tool:sandbox_run',
     };
     stubFetch((url) => url.includes('/api/v1/sources/')
-      ? jsonResponse({ source_ref: SANDBOX, kind: 'tool', title: 'code_sandbox',
+      ? jsonResponse({ source_ref: SANDBOX, kind: 'tool', title: 'sandbox_run',
         body: 'Code: df.groupby(category).mean() / Output: mang 12.5', rows: [], passage_locator: 'sandbox_execution' })
       : undefined);
     render(<MessageSources sources={[SANDBOX]} devUser={MANAGER} />);
     fireEvent.click(screen.getByRole('button', { name: '1 nguồn' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Xem kết quả tool: code_sandbox' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xem kết quả tool: sandbox_run' }));
     const region = await screen.findByRole('region', { name: 'Nội dung nguồn sandbox:ci_mean' });
     expect(region).toHaveTextContent('phân tích thăm dò');
     expect(await screen.findByText(/mang 12.5/)).toBeInTheDocument();
@@ -48,16 +48,16 @@ describe('MessageSources', () => {
 
   it('sandbox: code hiện thành khối code Python, output là khối riêng giữ nguyên khoảng trắng', async () => {
     const SANDBOX = {
-      source_id: 'sandbox:ci_rows', connection_ref: 'sandbox:code_sandbox', provider: 'sandbox' as const,
+      source_id: 'sandbox:ci_rows', connection_ref: 'sandbox:sandbox_run', provider: 'sandbox' as const,
       locator: 'sandbox://ci_rows?inputs=', source_version: 'container:cntr_1', content_hash: 'h3',
-      citation_ref: 'sandbox:ci_rows', synthetic: false, access_ref: 'tool:code_sandbox',
+      citation_ref: 'sandbox:ci_rows', synthetic: false, access_ref: 'tool:sandbox_run',
     };
     stubFetch((url) => url.includes('/api/v1/sources/')
-      ? jsonResponse({ source_ref: SANDBOX, kind: 'tool', title: 'code_sandbox', rows: [], passage_locator: 'sandbox_execution',
+      ? jsonResponse({ source_ref: SANDBOX, kind: 'tool', title: 'sandbox_run', rows: [], passage_locator: 'sandbox_execution',
         body: 'Code:\nd1 = pd.read_csv(f)\nd1.shape\n\nOutput:\n   vehicle_id  trang_thai\n0  TX0001      SAN_SANG' })
       : undefined);
     render(<MessageSources sources={[SANDBOX]} devUser={MANAGER} collapsed={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Xem kết quả tool: code_sandbox' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xem kết quả tool: sandbox_run' }));
     const block = await screen.findByTestId('code-block');
     expect(block).toHaveTextContent('python');
     expect(block.querySelector('pre')?.textContent).toBe('d1 = pd.read_csv(f)\nd1.shape\n');

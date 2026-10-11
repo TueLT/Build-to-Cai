@@ -1,7 +1,7 @@
 """Org dùng Template trên PostgreSQL + HTTP + runner thật (Spec 009 phase B).
 
 Model scripted; nguồn là file tổng hợp của chính Template qua source registry (Spec 009 §6:
-`read_metrics` từ `fixtures/stock-metrics.json`, corpus full_context `stock-policy`). Không gọi
+`metrics_query` từ `fixtures/stock-metrics.json`, corpus full_context `stock-policy`). Không gọi
 model/network thật.
 """
 
@@ -183,11 +183,12 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
     assert client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(DIRECTOR)).status_code == 200
     assert client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers(DIRECTOR)).status_code == 403
     view = client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers()).json()
-    assert view["tool_catalog"] == ["read_metrics", "memory", "template_change", "plan"] and view["skill_catalog"] == ["stock-review"]
-    assert (view["role"], view["tool_ids"]) == ("Specialist số liệu tồn kho", ["read_metrics"])
+    assert view["tool_catalog"] == ["metrics_query", "memory", "template_request_change", "plan_update"]
+    assert view["skill_catalog"] == ["stock-review"]
+    assert (view["role"], view["tool_ids"]) == ("Specialist số liệu tồn kho", ["metrics_query"])
 
     before = current_version(engine)
-    body = _save(client, headers, ANALYST, instructions="Chỉ dùng read_metrics; ghi rõ kho và ngày.",
+    body = _save(client, headers, ANALYST, instructions="Chỉ dùng metrics_query; ghi rõ kho và ngày.",
                  role="Specialist số liệu kho (đã sửa)")
     for user in (DIRECTOR, REVIEWER, NO_ROLE):
         denied = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions", json=body, headers=headers(user))
@@ -207,7 +208,7 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
 
     stored = TemplateStore(engine).current(ORG)
     edited = next(a for a in stored.template.agents if a.member_id == ANALYST)
-    assert edited.instructions.startswith("Chỉ dùng read_metrics") and edited.position == "Specialist số liệu kho (đã sửa)"
+    assert edited.instructions.startswith("Chỉ dùng metrics_query") and edited.position == "Specialist số liệu kho (đã sửa)"
     with engine.connect() as conn:
         created_by = conn.execute(select(template_versions.c.created_by).where(
             template_versions.c.org_id == ORG, template_versions.c.version == before + 1)).scalar_one()
@@ -227,7 +228,7 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
     # Validator của Template chặn cấu hình sai; version hiện hành không đổi.
     # Graph hợp nhất (Spec 015): agent có tool vẫn delegate được; vòng delegate thì bị chặn.
     for changes in [{"model_ref": "unknown"}, {"skill_ids": ["x"]}, {"delegate_agent_ids": ["ghost"], "tool_ids": []},
-                    {"tool_ids": ["retrieve_evidence"]}, {"delegate_agent_ids": [ORCH]}]:
+                    {"tool_ids": ["knowledge_search"]}, {"delegate_agent_ids": [ORCH]}]:
         response = client.post(f"/api/v1/agents/{ANALYST}/configuration-revisions",
                                json=_save(client, headers, ANALYST, **changes), headers=headers(ADMIN))
         assert response.status_code == 422, (changes, response.text)
@@ -300,7 +301,7 @@ class TemplateFlowModel:
         if c.agent_id == ANALYST:
             if c.metrics_results:
                 return FinalOutcome(summary="Đã đọc số liệu tổng hợp")
-            return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+            return ToolRequestOutcome(tool="metrics_query", metric_query=MetricQuery(
                 metric_id="don-xuat-tre", window_start="2026-09-08", window_end="2026-09-10", dimensions={"kho": ["kho-a"]}))
         if c.agent_id == READER:
             # Corpus full_context được nạp đầu run, không qua tool.
@@ -308,7 +309,7 @@ class TemplateFlowModel:
             return FinalOutcome(summary="Đã đối chiếu quy định kho trong context")
         source_ids = sorted({s.source_id for child in c.child_results.values()
                              for metric in child.metrics_results for s in metric.source_refs})
-        # Claim số liệu (metric_id) phải cite read_metrics status ok trả về trong run (rules.yaml).
+        # Claim số liệu (metric_id) phải cite metrics_query status ok trả về trong run (rules.yaml).
         observation = Observation(statement="Đơn xuất trễ ở kho-a tăng trong dữ liệu tổng hợp.", source_refs=source_ids,
                                   metric_id="don-xuat-tre")
         report = Report(observations=[observation], source_refs=source_ids, limitations=["Dữ liệu tổng hợp."])
@@ -351,7 +352,7 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
                 run_config_snapshots.c.run_id == processed.run_id)).scalar_one()
         assert snapshot["template"]["version"] == pinned and snapshot["template"]["org_id"] == ORG
         # Skill bind cho agent pin cùng snapshot của run (văn bản của Template version đã pin).
-        assert set(snapshot["skills"]) == {"stock-review"} and "read_metrics" in snapshot["skills"]["stock-review"]
+        assert set(snapshot["skills"]) == {"stock-review"} and "metrics_query" in snapshot["skills"]["stock-review"]
 
         # Context Builder: requester (cũng là người duyệt) + delegate, chỉ trường danh bạ.
         plan = next(c for c in TemplateFlowModel.contexts if c.agent_id == ORCH)
@@ -398,19 +399,19 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
         detail = client.get(f"/api/v1/tasks/{effect['task_ref']}/detail", headers=headers(REVIEWER))
         assert detail.status_code == 200, detail.text
         (source,) = detail.json()["source_refs"]
-        assert (source["source_id"], source["locator"], source["synthetic"]) == ("read_metrics", "fixture://read_metrics", True)
-        viewer = client.get("/api/v1/sources/read_metrics", params={"expected_hash": source["content_hash"]},
+        assert (source["source_id"], source["locator"], source["synthetic"]) == ("metrics_query", "fixture://metrics_query", True)
+        viewer = client.get("/api/v1/sources/metrics_query", params={"expected_hash": source["content_hash"]},
                             headers=headers(REVIEWER))
         assert viewer.status_code == 200, viewer.text
         # Message mang thêm phần hiển thị (sửa đổi Spec 050); SourceRef của viewer khớp phần nguồn.
         from domain.sources import evidence_refs
         assert viewer.json()["kind"] == "metrics" and len(viewer.json()["rows"]) == 40
         assert evidence_refs([viewer.json()["source_ref"]]) == evidence_refs([source])
-        assert client.get("/api/v1/sources/read_metrics", params={"expected_hash": "old"},
+        assert client.get("/api/v1/sources/metrics_query", params={"expected_hash": "old"},
                           headers=headers(REVIEWER)).status_code == 409
         # Spec 058: area-director chạy được sample-orchestrator (dùng được tool của delegate) nên ví dụ người không có
         # quyền nguồn là member không role.
-        assert client.get("/api/v1/sources/read_metrics", params={"expected_hash": source["content_hash"]},
+        assert client.get("/api/v1/sources/metrics_query", params={"expected_hash": source["content_hash"]},
                           headers=headers(NO_ROLE)).status_code == 403
         # Corpus có trong binding nhưng hash sai → không trình bày bản khác với citation.
         assert client.get("/api/v1/sources/stock-policy", params={"expected_hash": "x"},

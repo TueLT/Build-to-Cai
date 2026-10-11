@@ -1,7 +1,7 @@
 """Corpus nguồn Google Drive qua kết nối Google của org (Spec 032 §1, connector `workspace_drive`).
 
 - **Nạp** (`WorkspaceDriveLoader`): gọi MCP server Google của deployment (mục danh mục `server_ref`, bearer `auth_ref`
-  của mục, header org — token OAuth của org nằm phía server, Spec 018) bằng `drive_list_folder` + `drive_export_text`;
+  của mục, header org — token OAuth của org nằm phía server, Spec 018) bằng `drive_list` + `drive_export_text`;
   không dùng refresh token ingestion riêng (`CAI_GOOGLE_INGESTION_*`, cách cũ của connector `google_drive`). Thư mục/
   file của corpus đi trong header thư mục được phép (Spec 032 §2) nên server chỉ trả file trong đó. File loại không
   hỗ trợ (PDF, ảnh…) bị bỏ qua kèm ghi chú; `file_types` (Spec 034) lọc danh sách theo loại trước khi đọc (thư mục phòng
@@ -43,7 +43,7 @@ from template.connectors import McpParams, WorkspaceDriveParams
 from template.model import Corpus, Template
 
 WORKSPACE_DRIVE = "workspace_drive"
-LIST_TOOL = "drive_list_folder"
+LIST_TOOL = "drive_list"
 EXPORT_TOOL = "drive_export_text"
 FOLDER_MIME = "application/vnd.google-apps.folder"
 DOC_MIME = "application/vnd.google-apps.document"

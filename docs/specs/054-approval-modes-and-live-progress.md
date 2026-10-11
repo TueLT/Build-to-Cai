@@ -1,5 +1,7 @@
 # SPEC 054 — Chế độ duyệt theo người dùng, tiến độ trực tiếp và câu trả lời đầy đủ trong chat
 
+> Tên tool đổi theo [Spec 063](063-tools-skills-naming-and-capabilities.md): tool `plan` / function `propose_plan` → `plan_update`.
+
 > Bị thay một phần bởi [Spec 062](062-plan-step-cards-parallel-tasks.md) (sửa đổi 10/10/2026): §2 — chế độ duyệt áp cho
 > agent bind tool `plan` (thay "agent bật `planning`"); ở `auto` không còn cổng `required`/`min_steps`; cách hiện kế hoạch.
 

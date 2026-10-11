@@ -79,6 +79,17 @@ class SaveTemplateConfigCommand(CommandModel):
     people: dict[str, Any] | None = None
 
 
+class SkillFileView(ContractModel):
+    """Một file trong thư mục skill (Spec 063 §3): `text` = nội dung khi là text UTF-8 (file `references/…` sửa được trong
+    `content.skills[].references`; `scripts/`, `assets/` chỉ xem), None khi là file nhị phân."""
+
+    skill_id: MemberSlug
+    path: str
+    size: int = Field(ge=0)
+    text: str | None = None
+    truncated: bool = False
+
+
 class TemplateConfigReceipt(ContractModel):
     template_version: int = Field(ge=1)
     digest: str = Field(min_length=1, description="Digest của Template version mới vừa ghi")

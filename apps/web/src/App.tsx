@@ -71,7 +71,9 @@ const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['agents', 'conversation', 'member
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
 // Spec 055: agent hỏi thành viên phòng (`room.question`), người được @ trong phòng (`room.mention`).
-const CONVERSATION_KINDS = ['routine.alert', 'access.requested', 'request.failed', 'room.question', 'room.mention'];
+// Spec 063 §3: `agent.message` / `routine.failed` mở hội thoại của run.
+const CONVERSATION_KINDS = ['routine.alert', 'routine.failed', 'agent.message', 'access.requested', 'request.failed',
+  'room.question', 'room.mention'];
 // Notification trỏ tới task (target_ref = task_id).
 const TASK_KINDS = ['task.assigned', 'task.cancelled'];
 

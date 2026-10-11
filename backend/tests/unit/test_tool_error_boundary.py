@@ -1,7 +1,7 @@
 """R-02 (review 03/10/2026): exception của tool không làm sập cây run.
 
-- Ranh giới tool trong graph: connector/MCP (gồm lưu file sandbox của kết quả `result: file`), `retrieve_evidence`,
-  `read_metrics`, `read_file`, nạp tài liệu nền → kết quả lỗi model thấy (không stack trace/nội dung lỗi), đếm như lỗi tool
+- Ranh giới tool trong graph: connector/MCP (gồm lưu file sandbox của kết quả `result: file`), `knowledge_search`,
+  `metrics_query`, `read_file`, nạp tài liệu nền → kết quả lỗi model thấy (không stack trace/nội dung lỗi), đếm như lỗi tool
   (loop guard). Exception điều khiển luồng (mất lease, interrupt) lan nguyên.
 - Run con raise trong lượt của cha → run con `failed` (`child_crashed`), cha nhận kết quả con lỗi và làm tiếp.
 - `Coordinator.partial_answer`: phần đã xong của cây cho dead letter (luồng worker: integration test).
@@ -19,7 +19,7 @@ import test_harness_topology as topo
 from harness.coordination.graphs import build_agent_graph, recursion_limit_for, thread_config
 from harness.runtime.provider_errors import TurnInterrupted
 from harness.runtime.types import (
-    FileQuery, FinalOutcome, KnowledgeQuery, MetricQuery, ModelContext, ToolCallOutcome, ToolRequestOutcome,
+    ConversationFilesQuery, FinalOutcome, KnowledgeQuery, MetricQuery, ModelContext, ToolCallOutcome, ToolRequestOutcome,
 )
 from persistence.lease_fence import LeaseLost
 from test_run_budgets import Scripted
@@ -55,6 +55,9 @@ class RaisingMetrics:
 
 
 class RaisingFiles:
+    def serves(self, run_id, file_id):
+        return True  # file văn bản đính kèm được đưa cho run: `files_read` đọc qua port này (Spec 063)
+
     def read_file(self, query, *, run_id, scope_ref, call_id):
         raise OSError(f"storage {SECRET}")
 
@@ -114,7 +117,7 @@ def test_repeated_tool_exception_counts_like_other_tool_errors():
 
 def test_knowledge_exception_becomes_error_knowledge_result():
     model = Scripted(once_then_final(lambda: ToolRequestOutcome(
-        tool="retrieve_evidence", knowledge_query=KnowledgeQuery(query="FIXTURE", corpus_refs=["FIXTURE_corpus"]))))
+        tool="knowledge_search", knowledge_query=KnowledgeQuery(query="FIXTURE", corpus_refs=["FIXTURE_corpus"]))))
     values = run_graph(model, knowledge=RaisingKnowledge())
     assert values["status"] == "succeeded"
     (result,) = values["knowledge_results"]
@@ -125,7 +128,7 @@ def test_knowledge_exception_becomes_error_knowledge_result():
 
 def test_metrics_exception_becomes_error_metrics_result():
     query = MetricQuery(metric_id="FIXTURE_metric", window_start=date(2000, 1, 1), window_end=date(2000, 1, 7))
-    model = Scripted(once_then_final(lambda: ToolRequestOutcome(tool="read_metrics", metric_query=query)))
+    model = Scripted(once_then_final(lambda: ToolRequestOutcome(tool="metrics_query", metric_query=query)))
     values = run_graph(model, metrics=RaisingMetrics())
     assert values["status"] == "succeeded"
     (result,) = values["metrics_results"]
@@ -135,12 +138,12 @@ def test_metrics_exception_becomes_error_metrics_result():
     assert model.contexts[1].metrics_results[-1].status == "error"
 
 
-def test_read_file_exception_becomes_error_tool_result():
-    model = Scripted(once_then_final(lambda: ToolRequestOutcome(tool="read_file",
-                                                                file_query=FileQuery(file_id="f1"))))
+def test_files_read_exception_becomes_error_tool_result():
+    model = Scripted(once_then_final(lambda: ToolRequestOutcome(
+        tool="files_read", conversation_files_query=ConversationFilesQuery(op="read", file_id="f1"))))
     values = run_graph(model, files=RaisingFiles())
     (result,) = values["tool_results"]
-    assert (result["tool_id"], result["status"], result["error"]["code"]) == ("read_file", "error", "internal_error")
+    assert (result["tool_id"], result["status"], result["error"]["code"]) == ("files_read", "error", "internal_error")
     assert values["status"] == "succeeded"
 
 

@@ -1,10 +1,10 @@
 """Đặt lịch họp qua Google Calendar cá nhân (Spec 057 §3–§5) trên PostgreSQL + HTTP + runner thật + MCP server Google
 chế độ fake.
 
-Template = `_sample_b` + binding `find_meeting_time` (platform, mục danh mục `google-personal`) + tool lịch cá nhân
+Template = `_sample_b` + binding `calendar_find_free_slots` (platform, mục danh mục `google-personal`) + tool lịch cá nhân
 `personal_calendar_*` (`account: user`, Spec 032) + effect `meeting_create|meeting_update` (`kind: tool`,
 `attendee_field: attendees`) cho kb-researcher (tên trung tính, không phải Template GSM). Luồng: requester nhờ agent →
-`find_meeting_time` chỉ hỏi khối bận của requester + người đã cho phép và đã kết nối (test kiểm danh sách subject gửi
+`calendar_find_free_slots` chỉ hỏi khối bận của requester + người đã cho phép và đã kết nối (test kiểm danh sách subject gửi
 đi, kết quả không có khối bận của ai) → agent đề xuất effect tạo sự kiện → thẻ duyệt có tên người được mời + Meet →
 requester duyệt → sự kiện trên lịch fake của requester có link Meet, `sendUpdates=all`. Người ngoài org → trả model sửa
 `attendee_not_in_org`; gỡ liên kết sau khi duyệt → effect `failed` `attendee_not_in_org`; dời sự kiện người khác tổ chức →
@@ -48,7 +48,7 @@ EMAILS = {DESK_HEAD: "desk-head.s057@example.test", DESK_DEPUTY: "desk-deputy.s0
 PERSONAL = {"auth_ref": f"env:{GOOGLE_TOKEN_ENV}", "user_oauth": True, "risk_tier": "RX", "allow_write": True}
 
 MEETING_TOOLS = """
-  - tool_id: find_meeting_time
+  - tool_id: calendar_find_free_slots
     description: Tìm khung giờ trống chung với đồng nghiệp trong org
     params: {calendar_connector: "directory:google-personal"}
   - tool_id: personal_calendar_create_event
@@ -87,8 +87,8 @@ def meeting_template(tmp_path):
         effects_file.write(MEETING_EFFECTS)
     agent = directory / "agents" / "kb-researcher.yaml"
     text = agent.read_text(encoding="utf-8")
-    text = text.replace("tools: [retrieve_evidence, ticket_lookup]",
-                        "tools: [retrieve_evidence, ticket_lookup, find_meeting_time]")
+    text = text.replace("tools: [knowledge_search, ticket_lookup]",
+                        "tools: [knowledge_search, ticket_lookup, calendar_find_free_slots]")
     text = text.replace("effects: [update_ticket_status]",
                         "effects: [update_ticket_status, meeting_create, meeting_update]")
     agent.write_text(text, encoding="utf-8")
@@ -124,7 +124,7 @@ class MeetingModel:
             result = c.tool_results[-1]
             return FinalOutcome(summary=f"Kết quả: {result.status} ({result.error.message if result.error else 'ok'})")
         if not c.tool_results:
-            return ToolRequestOutcome(tool="find_meeting_time", meeting_query=MeetingQuery(
+            return ToolRequestOutcome(tool="calendar_find_free_slots", meeting_query=MeetingQuery(
                 attendee_ids=[DESK_DEPUTY, OPS_LEAD, "user-khong-co"], duration_minutes=30))
         action, fields = type(self).script.pop(0)
         return HumanRequestOutcome(wait_reason="approval", proposal=ProposalDraft(
@@ -205,7 +205,7 @@ def effect_row(engine, run_id):
 
 
 def meeting_result(context) -> dict:
-    (result,) = [r for r in context.tool_results if r.tool_id == "find_meeting_time"]
+    (result,) = [r for r in context.tool_results if r.tool_id == "calendar_find_free_slots"]
     assert result.status == "ok", result
     return json.loads(result.limitations[0])
 

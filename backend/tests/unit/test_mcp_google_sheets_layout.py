@@ -60,7 +60,7 @@ def test_read_is_limited_to_allowed_folder_tree_subfolder_yes_sibling_no():
     # File trực tiếp trong thư mục được phép và file ở thư mục con đều đọc được.
     assert not call("drive_read", {"file_id": "fake-doc-gsm-quy-dinh-khai-thac"}, folders=xe)[0]
     assert not call("drive_read", {"file_id": "fake-doc-gsm-luu-tru"}, folders=xe)[0]
-    assert not call("sheets_outline", {"spreadsheet_id": SHEET}, folders=xe)[0]
+    assert not call("sheets_describe", {"spreadsheet_id": SHEET}, folders=xe)[0]
     # Thư mục anh em, thư mục cha và file ngoài cây GSM bị từ chối.
     assert code(call("drive_read", {"file_id": "fake-doc-gsm-quy-dinh-tram-sac"}, folders=xe)) == "folder_not_allowed"
     assert code(call("drive_read", {"file_id": "fake-doc-gsm-dinh-nghia"}, folders=xe)) == "folder_not_allowed"
@@ -87,7 +87,7 @@ def test_search_only_returns_files_inside_allowed_folders():
 
 def test_writes_and_create_are_refused_outside_allowed_folders(fresh):
     values = json.dumps([["x"]])
-    assert code(call("sheets_update_values", {"spreadsheet_id": SHEET, "range": f"{TAB}!F4", "values": values},
+    assert code(call("sheets_update_cells", {"spreadsheet_id": SHEET, "range": f"{TAB}!F4", "values": values},
                      folders=(SAC,))) == "folder_not_allowed"
     assert code(call("sheets_set_note", {"spreadsheet_id": SHEET, "cell": f"{TAB}!F4", "note": "x"},
                      folders=(CHUNG,))) == "folder_not_allowed"
@@ -115,13 +115,13 @@ def test_ancestry_lookups_are_cached():
 
 
 def test_list_folder_and_export_text_for_corpus():
-    error, body = call("drive_list_folder", {"folder_id": XE}, folders=(XE,))
+    error, body = call("drive_list", {"folder_id": XE}, folders=(XE,))
     assert not error
     names = {item["file_id"]: item for item in body["files"]}
     assert set(names) == {"fake-doc-gsm-quy-dinh-khai-thac", SHEET, "fake-folder-gsm-tinh-trang-xe-luu-tru"}
-    error, deep = call("drive_list_folder", {"folder_id": XE, "recursive": True}, folders=(XE,))
+    error, deep = call("drive_list", {"folder_id": XE, "recursive": True}, folders=(XE,))
     assert not error and any(item["path"].startswith("luu_tru/") for item in deep["files"])
-    assert code(call("drive_list_folder", {"folder_id": SAC}, folders=(XE,))) == "folder_not_allowed"
+    assert code(call("drive_list", {"folder_id": SAC}, folders=(XE,))) == "folder_not_allowed"
     error, doc = call("drive_export_text", {"file_id": "fake-doc-gsm-quy-dinh-khai-thac"}, folders=(XE,))
     assert not error and doc["kind"] == "document" and doc["content"].startswith("# Quy định khai thác xe")
     assert doc["source_id"] == "gdrive:fake-doc-gsm-quy-dinh-khai-thac@2026-09-28T02:00:00.000Z"
@@ -138,7 +138,7 @@ def test_list_folder_and_export_text_for_corpus():
 
 
 def test_outline_detects_title_two_row_header_merges_hidden_formulas_notes():
-    error, body = call("sheets_outline", {"spreadsheet_id": SHEET})
+    error, body = call("sheets_describe", {"spreadsheet_id": SHEET})
     assert not error
     tab = body["sheets"][0]
     assert (tab["title"], tab["used_range"]) == ("Tuần 40", "A1:G12")
@@ -188,16 +188,16 @@ def rows(tab="Tuần 40"):
 
 def test_update_refuses_formula_cells_unless_allowed_and_returns_undo(fresh):
     args = {"spreadsheet_id": SHEET, "range": f"{TAB}!D4:E4", "values": json.dumps([[4, 99]])}
-    assert code(call("sheets_update_values", args, key="k1")) == "formula_protected"
+    assert code(call("sheets_update_cells", args, key="k1")) == "formula_protected"
     assert fresh.write_count() == 0
-    error, body = call("sheets_update_values", {**args, "allow_formula_overwrite": True}, key="k2")
+    error, body = call("sheets_update_cells", {**args, "allow_formula_overwrite": True}, key="k2")
     assert not error and body["previous_values"] == [[3, "=C4+D4"]]
     assert rows()[3][3:5] == ["4", "99"] and fresh.write_count() == 1
 
 
 def test_preview_returns_cell_diff_without_writing(fresh):
     args = {"spreadsheet_id": SHEET, "range": f"{TAB}!C4:E4", "values": json.dumps([[12, 5, 17]])}
-    error, preview = call("sheets_preview_write", {"tool": "sheets_update_values", "args": json.dumps(args)})
+    error, preview = call("sheets_preview_write", {"tool": "sheets_update_cells", "args": json.dumps(args)})
     assert not error and fresh.write_count() == 0
     assert preview["blocked"]["code"] == "formula_protected" and preview["sheet"] == "Tuần 40"
     changes = {item["cell"]: item for item in preview["changes"]}
@@ -206,12 +206,12 @@ def test_preview_returns_cell_diff_without_writing(fresh):
     assert changes["E4"]["before_formula"] == "=C4+D4" and changes["E4"]["before"] == "15"
     # Preview của cùng lời gọi với allow_formula_overwrite: không chặn, có cảnh báo.
     args["allow_formula_overwrite"] = True
-    _, allowed = call("sheets_preview_write", {"tool": "sheets_update_values", "args": json.dumps(args)})
+    _, allowed = call("sheets_preview_write", {"tool": "sheets_update_cells", "args": json.dumps(args)})
     assert allowed["blocked"] is None and allowed["warnings"]
     assert code(call("sheets_preview_write", {"tool": "drive_create_file", "args": "{}"})) == "preview_not_supported"
-    assert code(call("sheets_preview_write", {"tool": "sheets_update_values",
+    assert code(call("sheets_preview_write", {"tool": "sheets_update_cells",
                                               "args": json.dumps({**args, "la": 1})})) == "invalid_argument"
-    assert code(call("sheets_preview_write", {"tool": "sheets_update_values", "args": json.dumps(args)},
+    assert code(call("sheets_preview_write", {"tool": "sheets_update_cells", "args": json.dumps(args)},
                      folders=(SAC,))) == "folder_not_allowed"
 
 
@@ -225,7 +225,7 @@ def test_insert_rows_inherits_format_and_preview_matches(fresh):
     assert not error and body["undo"]["tool"] == "sheets_delete_rows" and body["undo"]["args"]["start_row"] == 8
     assert rows()[7][:4] == ["D09", "Model C", "5", "1"] and rows()[8][0] == "Tổng"
     # Hàng ẩn và ô gộp dưới chỗ chèn dịch xuống.
-    _, outline = call("sheets_outline", {"spreadsheet_id": SHEET})
+    _, outline = call("sheets_describe", {"spreadsheet_id": SHEET})
     tab = outline["sheets"][0]
     assert tab["hidden_rows"] == [6] and "A9:B9" in tab["merges"]
     # Cùng idempotency key → không chèn lần hai.
@@ -241,22 +241,22 @@ def test_delete_rows_refuses_formula_rows_and_returns_restore_data(fresh):
     assert body["previous_notes"] == {"B5": "Xe nhận thêm tuần 39 (tổng hợp)"}
     assert body["undo"]["tool"] == "sheets_insert_rows" and body["undo"]["args"]["before_row"] == 5
     assert rows()[4][0] == "D07"
-    _, outline = call("sheets_outline", {"spreadsheet_id": SHEET})
+    _, outline = call("sheets_describe", {"spreadsheet_id": SHEET})
     assert outline["sheets"][0]["hidden_rows"] == [5]  # hàng ẩn cũ (6) dịch lên
 
 
 def test_format_and_note_with_previous_values(fresh):
     args = {"spreadsheet_id": SHEET, "range": f"{TAB}!B11:B12", "background": "#FFF2CC", "bold": "on",
             "number_format": "0.00"}
-    _, preview = call("sheets_preview_write", {"tool": "sheets_format_range", "args": json.dumps(args)})
+    _, preview = call("sheets_preview_write", {"tool": "sheets_format_cells", "args": json.dumps(args)})
     assert {change["cell"] for change in preview["changes"]} == {"B11", "B12"}
     assert next(c for c in preview["changes"] if c["cell"] == "B12")["value_after"] == "0.90"
-    error, body = call("sheets_format_range", args)
+    error, body = call("sheets_format_cells", args)
     assert not error and body["previous_formats"][1] == {"cell": "B12", "background": None, "bold": False,
                                                          "number_format": "0.0%"}
     grid = fresh.grid(SHEET, "Tuần 40", "B11:B12")
     assert grid.cell(10, 1).background == "#fff2cc" and grid.cell(11, 1).bold
-    assert code(call("sheets_format_range", {"spreadsheet_id": SHEET, "range": f"{TAB}!B11"})) == "invalid_argument"
+    assert code(call("sheets_format_cells", {"spreadsheet_id": SHEET, "range": f"{TAB}!B11"})) == "invalid_argument"
     error, note = call("sheets_set_note", {"spreadsheet_id": SHEET, "cell": f"{TAB}!C2", "note": "Đếm lúc 07:00"})
     assert not error and note["previous_note"] == "Đếm lúc 06:00 (tổng hợp)"
     assert note["undo"]["args"]["note"] == "Đếm lúc 06:00 (tổng hợp)"

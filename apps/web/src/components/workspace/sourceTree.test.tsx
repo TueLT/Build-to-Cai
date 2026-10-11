@@ -72,14 +72,14 @@ describe('MessageDetails — "Dựa trên: …" (mục H)', () => {
 
   it('tin cũ: nhãn chung theo loại ("Dữ liệu từ <tool>", "Tài liệu"), id chỉ trong "Chi tiết kỹ thuật"', () => {
     stubFetch(() => undefined);
-    const legacyTool = ref('mcp:export_tinh_trang_xe:00000000000000000000000000000001', { provider: 'mcp' });
+    const legacyTool = ref('mcp:fleet_export_vehicles:00000000000000000000000000000001', { provider: 'mcp' });
     const legacyDoc = ref('kho-quy-dinh');
     render(<WithDirectory><MessageDetails sources={[legacyTool, legacyDoc]} devUser={MANAGER} /></WithDirectory>);
     const toggle = screen.getByTestId('details-toggle');
-    expect(toggle).toHaveTextContent('Dựa trên:Dữ liệu từ export tinh trang xe, Tài liệu');
+    expect(toggle).toHaveTextContent('Dựa trên:Dữ liệu từ fleet export vehicles, Tài liệu');
     fireEvent.click(toggle);
     const nodes = screen.getAllByTestId('source-node');
-    expect(nodes.map((node) => node.textContent)).toEqual(['Dữ liệu từ export tinh trang xe', 'Tài liệu']);
+    expect(nodes.map((node) => node.textContent)).toEqual(['Dữ liệu từ fleet export vehicles', 'Tài liệu']);
     expect(screen.getByTestId('details-body')).not.toHaveTextContent('kho-quy-dinh');
     fireEvent.click(within(nodes[1]).getByRole('button', { name: 'Tài liệu' }));
     fireEvent.click(within(nodes[1]).getByRole('button', { name: 'Chi tiết kỹ thuật' }));

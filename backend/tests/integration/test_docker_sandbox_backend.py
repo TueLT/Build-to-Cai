@@ -1,4 +1,4 @@
-"""Backend `docker` của `code_sandbox` trên daemon thật (Spec 031 §2, acceptance 1 và 3 của Spec 031 phần sandbox).
+"""Backend `docker` của `sandbox_run` trên daemon thật (Spec 031 §2, acceptance 1 và 3 của Spec 031 phần sandbox).
 
 Không cần PostgreSQL: `DockerExecBackend` + `SandboxExecRuntime` (store giả). Skip khi máy không có Docker daemon hoặc
 chưa build image (`npm run sandbox:build`).

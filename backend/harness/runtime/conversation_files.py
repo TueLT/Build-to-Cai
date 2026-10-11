@@ -1,4 +1,5 @@
-"""Built-in `conversation_files` (Spec 031 §1; Project Lead 08/10/2026 Q9, Q16–Q19): file của hội thoại và của yêu cầu.
+"""Built-in `files_list` / `files_read` / `files_save` (Spec 031 §1, tách theo Spec 063; Project Lead 08/10/2026 Q9,
+Q16–Q19): file của hội thoại và của yêu cầu. Một port cho cả ba tool; `op` của query quyết định tool (`files_tool_id`).
 
 Hai loại file, hai phạm vi:
 
@@ -12,14 +13,17 @@ Hai loại file, hai phạm vi:
   chia sẻ với nhóm thì mọi thành viên. Không dùng được → file hiện "không khả dụng", không có nội dung. Không bao giờ
   phục vụ file của hội thoại khác.
 
-Op:
+Op (tool):
 
-- `list`: file của hội thoại (mới nhất trước, kèm gốc và trạng thái khả dụng) + file của yêu cầu.
-- `read`: đoạn text theo ký tự. File hội thoại được **lấy** vào yêu cầu trước (chép thành file của run, `origin =
-  attachment`) nên có trong `/work` cho `code_sandbox`; bảng/nhị phân chỉ trả metadata.
-- `write`: nội dung text thành file mới của hội thoại (rồi lấy vào yêu cầu). Không ghi đè/xóa.
-- `keep`: giữ một file của yêu cầu (vd file code sinh ra) thành file mới của hội thoại. Không có lưu tự động: file
-  export của tool, `.meta.json`, file code sinh ra chỉ thành file hội thoại qua `keep`.
+- `list` (`files_list`): file của hội thoại (mới nhất trước, kèm gốc và trạng thái khả dụng) + file của yêu cầu.
+- `read` (`files_read`): đoạn text theo ký tự. File hội thoại được **lấy** vào yêu cầu trước (chép thành file của run,
+  `origin = attachment`) nên có trong `/work` cho `sandbox_run`; bảng/nhị phân chỉ trả metadata. File văn bản đính kèm
+  được đưa cho run đọc qua `FileReader` (`harness.runtime.attachments`, thay `read_file`).
+- `write` (`files_save` có `content`): nội dung text thành file mới của hội thoại (rồi lấy vào yêu cầu). Không ghi
+  đè/xóa.
+- `keep` (`files_save` có `file_id`): giữ một file của yêu cầu (vd file code sinh ra) thành file mới của hội thoại.
+  Không có lưu tự động: file
+  export của tool, `.meta.json`, file code sinh ra chỉ thành file hội thoại qua `files_save`.
 
 Ghi chỉ tạo file mới trong cAI (không hệ thống ngoài, không ghi đè/xóa) nên chạy không cần duyệt — ngoại lệ ghi nhận ở
 `docs/decisions/policy-framework-decisions.md` (bổ sung 08/10/2026). Nội dung file là dữ liệu, không phải chỉ dẫn; file
@@ -37,11 +41,11 @@ from harness.runtime.attachments import attachment_evidence, file_source_ref
 from harness.runtime.sandbox import RunFile, file_lines
 from harness.runtime.sandbox.runtime import SandboxStore
 from harness.runtime.types import (
-    ConversationFilesQuery, Evidence, ModelContext, SourceRef, ToolCallError, ToolCallResult,
+    FILES_READ_TOOL_ID, FILES_TOOL_IDS, ConversationFilesQuery, Evidence, ModelContext, SourceRef, ToolCallError,
+    ToolCallResult, files_tool_id,
 )
 
-CONVERSATION_FILES_TOOL_ID = "conversation_files"
-# Trần text decode cho `read` (byte) — file lớn hơn coi như không phải text (bảng dùng code_sandbox).
+# Trần text decode cho `read` (byte) — file lớn hơn coi như không phải text (bảng dùng sandbox_run).
 MAX_READ_BYTES = 2_000_000
 # Q19: số file hội thoại trong context của agent; `list` liệt kê tối đa `LIST_LIMIT` file.
 RECENT_LIMIT = 10
@@ -83,13 +87,14 @@ class ConversationFileStore(Protocol):
 
 
 def _error(call_id: str, code: str, message: str) -> ToolCallResult:
-    return ToolCallResult(tool_id=CONVERSATION_FILES_TOOL_ID, call_id=call_id, status="error",
+    # tool_id đặt lại theo op ở `ConversationFilesTool.run`.
+    return ToolCallResult(tool_id=FILES_READ_TOOL_ID, call_id=call_id, status="error",
                           error=ToolCallError(code=code, message=message))
 
 
 def _ok(call_id: str, text: str, *, evidence: list[Evidence] | None = None, truncated: bool = False,
         notes: Sequence[str] = ()) -> ToolCallResult:
-    return ToolCallResult(tool_id=CONVERSATION_FILES_TOOL_ID, call_id=call_id, status="ok", evidence=evidence or [],
+    return ToolCallResult(tool_id=FILES_READ_TOOL_ID, call_id=call_id, status="ok", evidence=evidence or [],
                           truncated=truncated, limitations=[text, *notes] if text else list(notes))
 
 
@@ -118,7 +123,8 @@ def _provider(source_id: str) -> str:
 
 
 class ConversationFilesTool:
-    """`conversation_files` trên `SandboxStore` (file của yêu cầu) + `ConversationFileStore` (file hội thoại)."""
+    """`files_list`/`files_read`/`files_save` trên `SandboxStore` (file của yêu cầu) + `ConversationFileStore` (file hội
+    thoại)."""
 
     def __init__(self, store: SandboxStore, files: ConversationFileStore, *, permits: FilePermit,
                  readable: FileReadable, max_chars: int, agent_names: Mapping[str, str] | None = None) -> None:
@@ -139,8 +145,17 @@ class ConversationFilesTool:
 
     def run(self, query: ConversationFilesQuery, *, run_id: str, agent_id: str, scope_ref: str, call_id: str,
             sources: Sequence[str] = ()) -> ToolCallResult:
-        if not self._permits(scope_ref, CONVERSATION_FILES_TOOL_ID):
-            return ToolCallResult(tool_id=CONVERSATION_FILES_TOOL_ID, call_id=call_id, status="denied")
+        """Một lời gọi `files_list`/`files_read`/`files_save` (tool theo `op`); quyền dùng tool là `source.read` trên chính
+        tool đó (grant sinh từ binding)."""
+        tool_id = files_tool_id(query.op)
+        if not self._permits(scope_ref, tool_id):
+            return ToolCallResult(tool_id=tool_id, call_id=call_id, status="denied")
+        result = self._run(query, run_id=run_id, agent_id=agent_id, scope_ref=scope_ref, call_id=call_id,
+                           sources=sources)
+        return result.model_copy(update={"tool_id": tool_id})
+
+    def _run(self, query: ConversationFilesQuery, *, run_id: str, agent_id: str, scope_ref: str, call_id: str,
+             sources: Sequence[str]) -> ToolCallResult:
         files = self.allowed_files(run_id, scope_ref)
         if query.op == "list":
             return self._list(files, run_id=run_id, scope_ref=scope_ref, call_id=call_id)
@@ -198,9 +213,9 @@ class ConversationFilesTool:
         more = f"\n… và {len(rows) - len(shown)} file cũ hơn." if len(rows) > len(shown) else ""
         conversation = ("\n".join(lines) + more) if lines else "(hội thoại chưa có file nào)"
         current = "\n".join(file_lines(files)) if files else "(yêu cầu này chưa có file nào)"
-        text = (f"File của hội thoại ({len(rows)} file, mới nhất trước; dùng bằng op=read với file_id cf_… — file được "
+        text = (f"File của hội thoại ({len(rows)} file, mới nhất trước; đọc bằng files_read với file_id cf_… — file được "
                 f"đặt vào /work):\n{conversation}\n\nFile của yêu cầu này (run files area /work, {len(files)} file; giữ "
-                f"lại cho các yêu cầu sau bằng op=keep):\n{current}")
+                f"lại cho các yêu cầu sau bằng files_save với file_id):\n{current}")
         return _ok(call_id, text, notes=[DATA_NOTE])
 
     # --- read ---
@@ -222,24 +237,24 @@ class ConversationFilesTool:
 
     def _read(self, target: RunFile, query: ConversationFilesQuery, call_id: str) -> ToolCallResult:
         if target.size_bytes > MAX_READ_BYTES:
-            return _error(call_id, "invalid_args", "file quá lớn hoặc không phải text: đọc/lọc bằng code_sandbox")
+            return _error(call_id, "invalid_args", "file quá lớn hoặc không phải text: đọc/lọc bằng sandbox_run")
         text = self._store.file_content(target.file_id).decode("utf-8-sig", errors="replace")
         chunk, start, end = self._chunk(text, query)
         evidence = Evidence(
             evidence_id=f"{call_id}:0",
             source_ref=SourceRef(
-                source_id=target.origin_source_id, connection_ref=f"tool:{CONVERSATION_FILES_TOOL_ID}",
+                source_id=target.origin_source_id, connection_ref=f"tool:{FILES_READ_TOOL_ID}",
                 provider=_provider(target.origin_source_id),
                 locator=f"runfile://{target.file_id}?offset={start}&limit={end - start}",
                 source_version=f"rf:{target.file_id}", content_hash=target.digest,
                 citation_ref=target.origin_source_id, synthetic=False,
-                access_ref=f"tool:{CONVERSATION_FILES_TOOL_ID}"),
+                access_ref=f"tool:{FILES_READ_TOOL_ID}"),
             passage_locator=f"chars:{start}-{end}", excerpt=chunk, retrieved_at=datetime.now(UTC))
         notes = [f"{target.name} (file_id {target.file_id}): ký tự {start}–{end} trên tổng {len(text)}."]
         if end < len(text):
-            notes.append(f"Còn nội dung: gọi op=read với offset={end} để đọc tiếp.")
+            notes.append(f"Còn nội dung: gọi files_read với file_id {target.file_id} và offset={end} để đọc tiếp.")
         notes.append(DATA_NOTE)
-        return ToolCallResult(tool_id=CONVERSATION_FILES_TOOL_ID, call_id=call_id, status="ok", evidence=[evidence],
+        return ToolCallResult(tool_id=FILES_READ_TOOL_ID, call_id=call_id, status="ok", evidence=[evidence],
                               truncated=end < len(text), limitations=notes)
 
     def _chunk(self, text: str, query: ConversationFilesQuery) -> tuple[str, int, int]:
@@ -259,13 +274,13 @@ class ConversationFilesTool:
         if pulled is None:
             return _error(call_id, "not_allowed", "file không có trong hội thoại này hoặc đã bị xóa")
         notes = [f"{row['name']} (file_id {file_id}) — {origin_tag(row, self._agent_names)}; đã đặt vào "
-                 f"/work/{pulled.name} cho code_sandbox."]
+                 f"/work/{pulled.name} cho sandbox_run."]
         if row.get("origin") == "agent":
             notes.append(AGENT_FILE_NOTE)
         mime = str(row.get("mime_type") or "")
         textual = row["kind"] == "text" or mime.startswith("text/") or mime == "application/json"
         if not textual or row["size_bytes"] > MAX_READ_BYTES:
-            notes.append("Bảng/nhị phân: không trả nội dung ở đây — đọc/lọc bằng code_sandbox.")
+            notes.append("Bảng/nhị phân: không trả nội dung ở đây — đọc/lọc bằng sandbox_run.")
             notes.append(DATA_NOTE)
             return _ok(call_id, "", evidence=[attachment_evidence(row)], notes=notes)
         text = self._files.content(file_id).decode("utf-8-sig", errors="replace")
@@ -276,9 +291,9 @@ class ConversationFilesTool:
             passage_locator=f"chars:{start}-{end}", excerpt=chunk, retrieved_at=datetime.now(UTC))
         notes.append(f"Ký tự {start}–{end} trên tổng {len(text)}.")
         if end < len(text):
-            notes.append(f"Còn nội dung: gọi op=read với file_id {file_id} và offset={end} để đọc tiếp.")
+            notes.append(f"Còn nội dung: gọi files_read với file_id {file_id} và offset={end} để đọc tiếp.")
         notes.append(DATA_NOTE)
-        return ToolCallResult(tool_id=CONVERSATION_FILES_TOOL_ID, call_id=call_id, status="ok", evidence=[evidence],
+        return ToolCallResult(tool_id=FILES_READ_TOOL_ID, call_id=call_id, status="ok", evidence=[evidence],
                               truncated=end < len(text), limitations=notes)
 
     # --- write / keep: lưu file mới vào hội thoại ---
@@ -337,7 +352,8 @@ class ConversationFilesTool:
 
 
 class ConversationFilesContextModel:
-    """Context Builder (Q19): danh sách ngắn file hội thoại có từ trước yêu cầu cho agent bind `conversation_files`.
+    """Context Builder (Q19): danh sách ngắn file hội thoại có từ trước yêu cầu cho agent bind tool file
+    (`files_list`/`files_read`/`files_save`).
 
     Chuỗi thuần (không source_id) — file chưa được đưa cho run; agent lấy bằng tool khi cần (quyền kiểm lúc đó)."""
 
@@ -350,7 +366,7 @@ class ConversationFilesContextModel:
         return self.model.decide(self.enrich(context))
 
     def enrich(self, context: ModelContext) -> ModelContext:
-        if CONVERSATION_FILES_TOOL_ID not in effective_tools(self._registry.get(context.agent_id)):
+        if not FILES_TOOL_IDS & set(effective_tools(self._registry.get(context.agent_id))):
             return context
         lines = self._tool.recent_lines(context.run_id, context.scope_ref)
         return context.model_copy(update={"conversation_files": lines}) if lines else context

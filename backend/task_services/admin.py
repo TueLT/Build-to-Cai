@@ -773,7 +773,13 @@ def template_files(template: Template) -> dict[str, Any]:
     for agent in template.agents:
         files[f"agents/{agent.member_id}.yaml"] = agent.model_dump(mode="json")
     for skill in template.skills:
-        files[f"skills/{skill.skill_id}.md"] = skill.model_dump(mode="json")
+        # Spec 063 §3: skill là thư mục; file kèm so bằng hash (text) / sha256 của blob.
+        folder = f"skills/{skill.skill_id}"
+        files[f"{folder}/SKILL.md"] = skill.model_dump(mode="json", exclude={"references", "files"})
+        for relative, text in skill.references.items():
+            files[f"{folder}/{relative}"] = {"sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+        for item in skill.files:
+            files[f"{folder}/{item.path}"] = {"sha256": item.sha256}
     for relative, text in template.files.items():
         files[relative] = {"sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
     if template.tool_manifests:

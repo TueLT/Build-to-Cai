@@ -4,7 +4,7 @@ Từ root: `npm run knowledge:search -- --org <org> --corpus <corpus_id> --q "<c
 (cần CAI_DATABASE_URL; OPENAI_API_KEY cho embed câu hỏi và rerank). `--corpus` lặp lại được.
 
 - Mặc định `--mode` theo env của worker (`CAI_RETRIEVAL_MODE`, `CAI_RERANK_ENABLED`): cùng đường đi với
-  `retrieve_evidence` (KnowledgeRouter), cùng `top_k`/`min_similarity` của corpus trong Template hiện hành.
+  `knowledge_search` (KnowledgeRouter), cùng `top_k`/`min_similarity` của corpus trong Template hiện hành.
 - `vector`: chỉ vector; `hybrid`: vector + từ khóa gộp RRF; `rerank`: hybrid + rerank LLM; `fts`: chỉ từ khóa (không cần
   embed, bỏ qua `min_similarity`).
 - Công cụ của operator có quyền đọc DB: không qua phân quyền của run (như `google:ingest`), coi corpus cần duyệt là đã

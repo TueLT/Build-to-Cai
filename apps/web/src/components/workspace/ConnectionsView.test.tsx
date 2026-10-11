@@ -306,7 +306,7 @@ describe('ConnectionsView — tool ghi của Google (Spec 023)', () => {
     const google = { ...googleWith({ status: 'connected', email: EMAIL, write_access: false }, true), allow_write: true };
     const preview = { ...PREVIEW, tools: [
       PREVIEW.tools[1],
-      { remote_tool: 'sheets_append_values', tool_id: 'sheets_append_values', description: 'Thêm dòng', read_only_hint: false,
+      { remote_tool: 'sheets_append_rows', tool_id: 'sheets_append_rows', description: 'Thêm dòng', read_only_hint: false,
         bindable: false, reason: 'write_tool' },
     ] };
     stubFetch((url, init) => {
@@ -325,7 +325,7 @@ describe('ConnectionsView — tool ghi của Google (Spec 023)', () => {
     const google = { ...googleWith({ status: 'connected', email: EMAIL, write_access: true }), allow_write: true };
     const preview = { ...PREVIEW, tools: [
       PREVIEW.tools[1],
-      { remote_tool: 'sheets_append_values', tool_id: 'sheets_append_values', description: 'Thêm dòng', read_only_hint: false,
+      { remote_tool: 'sheets_append_rows', tool_id: 'sheets_append_rows', description: 'Thêm dòng', read_only_hint: false,
         bindable: false, reason: 'write_tool' },
     ] };
     const stub = stubFetch((url, init) => {
@@ -338,7 +338,7 @@ describe('ConnectionsView — tool ghi của Google (Spec 023)', () => {
     expect(card).not.toHaveTextContent('Tài khoản chưa cấp quyền ghi');
     fireEvent.click(within(card).getByRole('button', { name: 'Kết nối' }));
     const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByRole('checkbox', { name: 'sheets_append_values' })).toBeDisabled();
+    expect(await within(dialog).findByRole('checkbox', { name: 'sheets_append_rows' })).toBeDisabled();
     expect(dialog).toHaveTextContent('tool ghi: chỉ dùng qua effect khai trong Template');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận kết nối' }));
     await waitFor(() => expect(stub.callsTo('/connectors/google-workspace/enable')).toHaveLength(1));

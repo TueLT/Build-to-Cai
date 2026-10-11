@@ -1,16 +1,16 @@
 ---
-skill_id: chi-so-tinh-trang-xe
-name: Chỉ số tình trạng xe (tool chỉ số hoặc sandbox)
+skill_id: computing-vehicle-metrics
+name: Computing vehicle metrics
 description: >-
   Dùng khi cần tỷ lệ sẵn sàng, phân rã nguyên nhân xe chưa sẵn sàng, khóa pháp lý, bảo dưỡng đến hạn hoặc pin của một
   phạm vi tại một mốc. Bản nháp để team AI tinh chỉnh: định nghĩa chỉ số + pandas mẫu trên file export của miền tình
   trạng xe.
-required_tools: [chi_so_san_sang_xe, xe_chua_san_sang, export_tinh_trang_xe, code_sandbox]
+required_tools: [fleet_get_readiness, fleet_list_unready_vehicles, fleet_export_vehicles, sandbox_run]
 ---
 
-**Tool chỉ số — gọi trước:** `chi_so_san_sang_xe` (tỷ lệ sẵn sàng, phân rã, so sánh mốc, theo điểm/`nhom_diem`),
-`xe_chua_san_sang` (xe chưa sẵn sàng theo nhóm, lệnh sửa chữa, phụ tùng chờ, giao nhận) — theo Định nghĩa 1–5. Câu hỏi
-là các chỉ số này → dùng kết quả tool (cite), không tính lại; câu hỏi khác → export và code_sandbox.
+**Tool chỉ số — gọi trước:** `fleet_get_readiness` (tỷ lệ sẵn sàng, phân rã, so sánh mốc, theo điểm/`nhom_diem`),
+`fleet_list_unready_vehicles` (xe chưa sẵn sàng theo nhóm, lệnh sửa chữa, phụ tùng chờ, giao nhận) — theo Định nghĩa 1–5. Câu hỏi
+là các chỉ số này → dùng kết quả tool (cite), không tính lại; câu hỏi khác → export và sandbox_run.
 
 **Dữ liệu cần export** (mốc t = mốc được giao, giờ VN; không có mốc thì dùng `sim_now` trong metadata và nói rõ):
 
@@ -45,7 +45,7 @@ trạng thái xe và KPI trong thư mục quy định chung trên Drive nói kh�
 5. So sánh hai mốc: chênh lệch số xe theo từng nhóm của phân rã (nhóm nào tăng/giảm bao nhiêu xe).
 
 **Chọn file theo lời gọi, không theo thứ tự `glob`.** Danh sách file trong sandbox ghi lời gọi đã sinh ra mỗi file
-(`export_tinh_trang_xe(time_to=…, view=…)`) và `meta`; cạnh mỗi file có `<tên>.meta.json` (tool, args, meta, source_id);
+(`fleet_export_vehicles(time_to=…, view=…)`) và `meta`; cạnh mỗi file có `<tên>.meta.json` (tool, args, meta, source_id);
 CSV của `vehicle_status_asof` có cột `as_of` (mốc đã áp, sau khi kẹp theo `sim_now`) ở mọi dòng, view có khung thời gian
 có cột `time_from`/`time_to`. Hai mốc = hai file khác tên: lấy file theo `args.time_to`/`meta.as_of`, in mốc của từng
 file và `assert` khớp mốc được giao trước khi tính.

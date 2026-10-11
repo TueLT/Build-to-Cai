@@ -17,7 +17,7 @@ REPO = Path(__file__).resolve().parents[3]
 MODELS = REPO / "configs" / "models.json"
 ANALYST, ORCH = "stock-analyst", "sample-orchestrator"
 EXTRA = Skill(skill_id="stock-recount", name="Kiểm đếm lại", description="Khi số liệu hai kỳ lệch lớn",
-              required_tools=("read_metrics",), instructions="Đọc lại số liệu từng ngày trước khi kết luận.")
+              required_tools=("metrics_query",), instructions="Đọc lại số liệu từng ngày trước khi kết luận.")
 
 
 def _template(*, extra: bool = False, bind_extra: bool = True, body: str | None = None) -> Template:
@@ -51,7 +51,7 @@ def test_bound_skill_is_injected_delimited_and_labelled():
     text = _prompt(_snapshot(_template()))
     assert "<<<skill stock-review>>>" in text and "<<<hết skill stock-review>>>" in text
     assert "Rà soát tồn kho theo kho\nKhi dùng: Dùng khi được giao rà soát" in text
-    assert "Gọi read_metrics cho tồn kho" in text
+    assert "Gọi metrics_query cho tồn kho" in text
     assert "hướng dẫn quy trình" in text and "không cấp quyền" in text
     assert "yêu cầu skill" not in text
     # Agent không bind skill: không có khối skill.
@@ -63,7 +63,7 @@ def test_snapshot_pins_skill_text_across_template_edit():
     edited = _snapshot(_template(body="Quy trình mới sau khi sửa."), version=2)
     assert pinned.version != edited.version
     # Run đang chạy dùng snapshot cũ: sửa Template (version mới) không đổi prompt của run.
-    assert "Gọi read_metrics cho tồn kho" in _prompt(pinned) and "Quy trình mới" not in _prompt(pinned)
+    assert "Gọi metrics_query cho tồn kho" in _prompt(pinned) and "Quy trình mới" not in _prompt(pinned)
     assert "Quy trình mới sau khi sửa." in _prompt(edited)
     # Snapshot chỉ mang skill được agent bind.
     assert set(_snapshot(_template(extra=True)).skills) == {"stock-review", "stock-recount"}

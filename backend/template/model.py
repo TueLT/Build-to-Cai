@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal, get_args
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
-    BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_serializer, model_validator,
+    BaseModel, ConfigDict, Field, PrivateAttr, StringConstraints, field_validator, model_serializer, model_validator,
 )
 
 from agents.catalog import TOOL_IDS
@@ -35,15 +35,17 @@ ParamValue = str | int | float | bool | list[str]
 
 # Status hợp lệ theo tool lấy từ contract kết quả của port, tránh lệch khi port đổi enum.
 TOOL_STATUSES: dict[str, frozenset[str]] = {
-    "read_metrics": frozenset(get_args(MetricsResult.model_fields["status"].annotation)),
-    "retrieve_evidence": frozenset(get_args(KnowledgeResult.model_fields["status"].annotation)),
-    "read_file": frozenset({"ok", "error"}),
+    "metrics_query": frozenset(get_args(MetricsResult.model_fields["status"].annotation)),
+    # Spec 063 §2: kết quả knowledge (mọi chiến lược) tính cho cả hai tên tool knowledge.
+    "knowledge_search": frozenset(get_args(KnowledgeResult.model_fields["status"].annotation)),
+    "knowledge_read": frozenset(get_args(KnowledgeResult.model_fields["status"].annotation)),
+    "files_read": frozenset({"ok", "error"}),
     # F16: kết quả lệnh memory (denied không bao giờ vào context).
     "memory": frozenset({"ok", "error"}),
     # Spec 057: kết quả tìm giờ họp.
-    "find_meeting_time": frozenset({"ok", "error"}),
+    "calendar_find_free_slots": frozenset({"ok", "error"}),
     # Spec 058 §8: kết quả gửi yêu cầu sửa Template.
-    "template_change": frozenset({"ok", "error"}),
+    "template_request_change": frozenset({"ok", "error"}),
 }
 # Tool ID platform dành riêng, Template không khai được (Spec 026: kết quả "file đính kèm" trong context).
 RESERVED_TOOL_IDS = frozenset({"attachment"})
@@ -197,11 +199,44 @@ class AgentMember(_Model):
         return value
 
 
+# Spec 063 §3 (C1): đường dẫn file trong thư mục skill (tương đối, `/` phân tách). `scripts/` và `assets/` là file nhị phân
+# hoặc text nằm trong kho blob; file còn lại (`references/…`, `LICENSE.txt`…) là text lưu trong nội dung Template.
+# Mỗi đoạn bắt đầu bằng chữ/số/_ (không file ẩn, không `..`), tối đa 5 tầng.
+SKILL_FILE_PATH = r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}(?:/[A-Za-z0-9_][A-Za-z0-9._-]{0,127}){0,4}$"
+SkillFilePath = Annotated[str, StringConstraints(pattern=SKILL_FILE_PATH, max_length=300)]
+SKILL_ENTRY_FILE = "SKILL.md"
+# Thư mục con của skill có byte nằm trong kho blob (manifest `{path, sha256, size}` trong nội dung Template).
+SKILL_BLOB_DIRS = ("scripts", "assets")
+
+
+def is_skill_blob_path(path: str) -> bool:
+    return path.split("/", 1)[0] in SKILL_BLOB_DIRS and "/" in path
+
+
+class SkillFile(_Model):
+    """File `scripts/`/`assets/` của skill (Spec 063 §3): byte trong kho blob theo (org, sha256), ở đây chỉ manifest."""
+
+    path: SkillFilePath
+    sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+    size: int = Field(ge=0)
+
+    @field_validator("path")
+    @classmethod
+    def _blob_dir(cls, value: str) -> str:
+        if not is_skill_blob_path(value):
+            raise ValueError(f"file blob của skill phải nằm trong {' hoặc '.join(d + '/' for d in SKILL_BLOB_DIRS)}")
+        return value
+
+
 class Skill(_Model):
     """Skill = hướng dẫn quy trình (ADR 003): không phải tool, không cấp quyền, không mang credential.
 
-    Đọc từ `skills/<skill_id>.md`: front matter YAML (`skill_id`, `name`, `description`,
-    `required_tools`) + thân Markdown là `instructions`.
+    Spec 063 §3 (C1): skill là **thư mục** `skills/<skill_id>/` theo layout Agent Skills của Anthropic — `SKILL.md`
+    (front matter YAML `skill_id`, `name`, `description`, `required_tools` + thân Markdown là `instructions`) và tùy chọn
+    `references/` (text), `scripts/`, `assets/`. File text ngoài `scripts/`/`assets/` (vd `references/x.md`, `LICENSE.txt`)
+    nằm trong `references` (path → nội dung, version cùng Template, sửa được ở màn Template); `scripts/`/`assets/` nằm
+    trong kho blob (Spec 064), nội dung Template chỉ giữ manifest `files`. Hai field rỗng thì không ghi (Template/skill cũ
+    dạng file phẳng `skills/<skill_id>.md` giữ nguyên nội dung/digest).
     """
 
     skill_id: Slug
@@ -211,6 +246,8 @@ class Skill(_Model):
     # Tool built-in skill cần; agent bind skill phải được bind đủ các tool này.
     required_tools: tuple[ToolId, ...] = ()
     instructions: NonEmpty
+    references: dict[SkillFilePath, str] = Field(default_factory=dict)
+    files: tuple[SkillFile, ...] = ()
 
     @field_validator("name", "description", "instructions")
     @classmethod
@@ -218,6 +255,42 @@ class Skill(_Model):
         if not value.strip():
             raise ValueError("không được để trống")
         return value
+
+    @field_validator("references")
+    @classmethod
+    def _text_paths(cls, value: dict[str, str]) -> dict[str, str]:
+        for path in value:
+            if path == SKILL_ENTRY_FILE or is_skill_blob_path(path):
+                raise ValueError(f"'{path}': SKILL.md là thân skill; scripts/, assets/ nằm trong files (kho blob)")
+        return value
+
+    @model_validator(mode="after")
+    def _unique_paths(self) -> "Skill":
+        paths = [item.path for item in self.files]
+        if len(set(paths)) != len(paths):
+            raise ValueError("files: path trùng")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        value = handler(self)
+        if not self.references:
+            value.pop("references", None)
+        if not self.files:
+            value.pop("files", None)
+        return value
+
+    @property
+    def size_bytes(self) -> int:
+        """Tổng byte của thư mục skill (SKILL.md ước theo thân + mọi file) để áp trần mỗi skill."""
+        return (len(self.instructions.encode()) + sum(len(text.encode()) for text in self.references.values())
+                + sum(item.size for item in self.files))
+
+    def file_list(self) -> list[tuple[str, int]]:
+        """(path, byte) của mọi file ngoài SKILL.md, theo path."""
+        items = [(path, len(text.encode())) for path, text in self.references.items()]
+        items += [(item.path, item.size) for item in self.files]
+        return sorted(items)
 
     @property
     def prompt_text(self) -> str:
@@ -239,14 +312,14 @@ class Corpus(_Model):
     corpus_id: Slug
     description: NonEmpty
     source: Source
-    # `outline` (Spec 053): mục lục section nạp đầu run, model đọc section qua `retrieve_evidence(section_refs)`.
+    # `outline` (Spec 053): mục lục section nạp đầu run, model đọc section qua `knowledge_read(section_refs)`.
     strategy: Literal["full_context", "indexed", "outline"]
     max_tokens: int | None = Field(default=None, gt=0)
     top_k: int | None = Field(default=None, gt=0)
     min_similarity: float | None = Field(default=None, ge=0, le=1)
     readers: tuple[Slug, ...] = ()
     # Approval rule "corpus nhạy cảm" (Phase H): truy xuất corpus này dừng chờ requester duyệt trước
-    # khi chạy (một lần mỗi run). Chỉ hỗ trợ `indexed` (truy xuất qua retrieve_evidence; `outline` chưa hỗ trợ).
+    # khi chạy (một lần mỗi run). Chỉ hỗ trợ `indexed` (truy xuất qua knowledge_search; `outline` chưa hỗ trợ).
     requires_approval: bool = False
 
     @model_validator(mode="after")
@@ -288,9 +361,38 @@ class ToolSourceDisplay(_Model):
 
 
 # Built-in có cách hiện nguồn cố định (sandbox = phép tính, corpus = tài liệu, file đính kèm, memory): không khai `source`.
-_FIXED_SOURCE_TOOLS = frozenset({"retrieve_evidence", "code_sandbox", "read_file", "memory", "find_meeting_time",
-                                 "template_change", "plan"})
-# Spec 057 §4: `find_meeting_time` khai đúng một tham số — mục danh mục connector `user_oauth` (tài khoản Google cá nhân)
+_FIXED_SOURCE_TOOLS = frozenset({"knowledge_search", "knowledge_read", "sandbox_run", "files_list", "files_read",
+                                 "files_save", "memory", "calendar_find_free_slots", "template_request_change",
+                                 "plan_update", "routine_list", "routine_create", "routine_update", "routine_delete",
+                                 "notify"})
+# Built-in không có connector/params: nguồn, sandbox, file, kế hoạch và yêu cầu sửa Template là của platform.
+_PLATFORM_TOOLS = {
+    "knowledge_search": "lấy nguồn từ corpora.yaml", "knowledge_read": "lấy nguồn từ corpora.yaml",
+    "sandbox_run": "là sandbox của platform", "files_list": "là file hội thoại của platform",
+    "files_read": "là file hội thoại / file đính kèm của platform", "files_save": "là file hội thoại của platform",
+    "template_request_change": "là tool của platform (yêu cầu sửa Template)",
+    "plan_update": "là tool của platform (kế hoạch / thẻ bước của yêu cầu)",
+    "memory": "là kho của platform theo (org, agent)",
+    "routine_list": "là routine của platform", "routine_create": "là routine của platform",
+    "routine_update": "là routine của platform", "routine_delete": "là routine của platform",
+    "notify": "là thông báo của platform",
+}
+# Spec 063: tên built-in cũ → tên mới, chỉ để báo lỗi rõ khi nạp Template/cấu hình cũ (gợi ý, không phải alias).
+RENAMED_BUILTIN_TOOLS = {
+    "retrieve_evidence": ("knowledge_search", "knowledge_read"), "code_sandbox": ("sandbox_run",),
+    "conversation_files": ("files_list", "files_read", "files_save"), "read_file": ("files_read",),
+    "read_metrics": ("metrics_query",), "plan": ("plan_update",), "find_meeting_time": ("calendar_find_free_slots",),
+    "template_change": ("template_request_change",), "load_skill": ("skill_load",),
+}
+
+
+def renamed_tool_hint(tool_id: str) -> str | None:
+    """Câu báo lỗi cho tool_id built-in đã đổi tên ở Spec 063 (None = không phải tên cũ)."""
+    new = RENAMED_BUILTIN_TOOLS.get(tool_id)
+    if new is None:
+        return None
+    return f"tool `{tool_id}` đổi tên thành {'/'.join(f'`{item}`' for item in new)} (Spec 063)"
+# Spec 057 §4: `calendar_find_free_slots` khai đúng một tham số — mục danh mục connector `user_oauth` (tài khoản Google cá nhân)
 # mà platform hỏi khối bận (`directory:<connector_id>`).
 MEETING_CONNECTOR_PARAM = "calendar_connector"
 
@@ -298,9 +400,9 @@ MEETING_CONNECTOR_PARAM = "calendar_connector"
 class ToolBinding(_Model):
     """Binding tool → connector.
 
-    Built-in: `read_metrics` cần connector nguồn số liệu, `retrieve_evidence` đi qua corpus nên không có
-    connector, `code_sandbox` (Spec 024) là sandbox chạy code của platform, `read_file` (Spec 026) đọc file người dùng
-    đính kèm hội thoại, nên cũng không có connector. Tool ID
+    Built-in: `metrics_query` cần connector nguồn số liệu, `knowledge_search`/`knowledge_read` đi qua corpus nên không
+    có connector, `sandbox_run` (Spec 024) là sandbox chạy code của platform, `files_list`/`files_read`/`files_save`
+    (Spec 026, 031) là file của hội thoại, nên cũng không có connector. Tool ID
     khác là tool connector (ADR 011 D2, Spec 012 §1), bắt buộc khai connector loại `tool` (hiện là `mcp`);
     manifest discover được nằm ở `Template.tool_manifests`, không khai tay.
 
@@ -321,28 +423,21 @@ class ToolBinding(_Model):
     def _connector_by_tool(self) -> "ToolBinding":
         if self.source is not None and self.tool_id in _FIXED_SOURCE_TOOLS:
             raise ValueError(f"{self.tool_id} có cách hiện nguồn cố định của platform, không khai source")
-        if self.tool_id == "retrieve_evidence" and (self.connector is not None or self.params):
-            raise ValueError("retrieve_evidence lấy nguồn từ corpora.yaml, không khai connector")
-        if self.tool_id == "code_sandbox" and (self.connector is not None or self.params):
-            raise ValueError("code_sandbox là sandbox của platform, không khai connector/params")
-        if self.tool_id == "read_file" and (self.connector is not None or self.params):
-            raise ValueError("read_file đọc file đính kèm hội thoại của platform, không khai connector/params")
-        if self.tool_id == "template_change" and (self.connector is not None or self.params):
-            raise ValueError("template_change là tool của platform (yêu cầu sửa Template), không khai connector/params")
-        if self.tool_id == "plan" and (self.connector is not None or self.params):
-            raise ValueError("plan là tool của platform (kế hoạch / thẻ bước của yêu cầu), không khai connector/params")
-        if self.tool_id == "memory" and (self.connector is not None or self.params):
-            raise ValueError("memory là kho của platform theo (org, agent), không khai connector/params")
-        if self.tool_id == "find_meeting_time":
+        hint = renamed_tool_hint(self.tool_id) if not self.connector else None
+        if hint is not None:
+            raise ValueError(hint)
+        if self.tool_id in _PLATFORM_TOOLS and (self.connector is not None or self.params):
+            raise ValueError(f"{self.tool_id} {_PLATFORM_TOOLS[self.tool_id]}, không khai connector/params")
+        if self.tool_id == "calendar_find_free_slots":
             ref = self.params.get(MEETING_CONNECTOR_PARAM)
             if (self.connector is not None or set(self.params) != {MEETING_CONNECTOR_PARAM}
                     or not isinstance(ref, str) or not re.match(r"^directory:[a-z][a-z0-9-]{0,62}$", ref)):
-                raise ValueError("find_meeting_time là tool của platform: không khai connector, params chỉ có "
+                raise ValueError("calendar_find_free_slots là tool của platform: không khai connector, params chỉ có "
                                  f"{MEETING_CONNECTOR_PARAM}: directory:<connector_id> (mục user_oauth của danh mục)")
         if self.tool_id in RESERVED_TOOL_IDS:
             raise ValueError(f"tool_id '{self.tool_id}' là tên dành riêng của platform")
-        if self.tool_id == "read_metrics" and not self.connector:
-            raise ValueError("read_metrics cần connector")
+        if self.tool_id == "metrics_query" and not self.connector:
+            raise ValueError("metrics_query cần connector")
         if self.tool_id not in BUILTIN_TOOLS and not self.connector:
             raise ValueError(f"tool '{self.tool_id}' không phải built-in nên cần connector (ví dụ mcp)")
         return self
@@ -586,6 +681,23 @@ class Template(TemplateMeta):
     shared_instructions: str = ""
     # Spec 055 §1: phòng (`rooms.yaml`, tùy chọn). Rỗng thì không ghi, để Template cũ giữ nguyên nội dung/digest.
     rooms: tuple[Room, ...] = ()
+    # Spec 063 §3 (C1): byte của file `scripts/`/`assets/` của skill (sha256 → byte) do loader đọc từ thư mục Template;
+    # không nằm trong nội dung (JSON) — lúc ghi version (`template.store`), byte vào kho blob theo org. Template dựng từ DB
+    # không có byte (đã nằm trong kho).
+    _skill_blobs: dict[str, bytes] = PrivateAttr(default_factory=dict)
+
+    def skill_blob_digests(self) -> set[str]:
+        """sha256 của mọi file `scripts/`/`assets/` của skill trong version này (GC giữ các blob này)."""
+        return {item.sha256 for skill in self.skills for item in skill.files}
+
+    def skill_blob(self, digest: str) -> bytes | None:
+        """Byte loader đã đọc cho digest (None = Template dựng từ DB, byte nằm trong kho blob)."""
+        return self._skill_blobs.get(digest)
+
+    def with_skill_blobs(self, blobs: dict[str, bytes]) -> "Template":
+        """Gắn byte file skill (loader gọi); trả chính Template."""
+        self._skill_blobs.update(blobs)
+        return self
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):

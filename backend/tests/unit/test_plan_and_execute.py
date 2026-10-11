@@ -1,12 +1,12 @@
 """Kế hoạch của run — plan & execute (Spec 042) trên graph hợp nhất với port giả.
 
-- Agent bind tool `plan` (Spec 062 sửa đổi 10/10/2026) gọi tool → run chờ con người duyệt (proposal `plan.approval`),
+- Agent bind tool `plan_update` (Spec 062 sửa đổi 10/10/2026) gọi tool → run chờ con người duyệt (proposal `plan.approval`),
   chưa giao việc nào.
 - Duyệt / sửa rồi duyệt (bản sửa là bản được duyệt) / yêu cầu lập lại (có giới hạn) / từ chối.
 - Không có cổng: giao việc trước khi có kế hoạch hoặc ngoài kế hoạch vẫn chạy (không gắn bước, không có thẻ bước).
 - Kế hoạch đã duyệt vào context kèm trạng thái từng bước (lỗi → giao lại vẫn trong bước đó; kết quả một phần).
 - Bản sửa đổi giữa chừng: đổi bước/agent → duyệt lại; chỉ đổi câu chữ → áp dụng ngay.
-- Agent không bind tool `plan` giữ nguyên hành vi, lời gọi kế hoạch bị trả lại.
+- Agent không bind tool `plan_update` giữ nguyên hành vi, lời gọi kế hoạch bị trả lại.
 
 Mọi ID/nội dung là FIXTURE tổng hợp; port giả, không gọi DB/model thật.
 """
@@ -72,7 +72,7 @@ def make(script: dict, *, max_revisions: int = 3, planning: bool = True, investi
     checkpointer = InMemorySaver()
     common = dict(model=model, checkpointer=checkpointer, effect=topo.FakeEffectPort(),
                   effect_catalog=topo.FIXTURE_CATALOG)
-    # `planning` = agent bind tool `plan` (runner: `plan_policy_for`).
+    # `planning` = agent bind tool `plan_update` (runner: `plan_policy_for`).
     policy = PlanPolicy(delegates=(SP, KB), max_revisions=max_revisions) if planning else None
     graphs = {COORD: build_agent_graph(**common, planning=policy),
               SP: build_agent_graph(**common, metrics=topo.FakeMetricsPort()),
@@ -292,7 +292,7 @@ def test_reject_stops_without_delegation():
 
 
 def test_delegation_without_plan_is_not_blocked():
-    """Spec 062 (sửa đổi 10/10/2026): không có cổng — agent bind `plan` mà giao nhiều việc không lập kế hoạch thì việc vẫn
+    """Spec 062 (sửa đổi 10/10/2026): không có cổng — agent bind `plan_update` mà giao nhiều việc không lập kế hoạch thì việc vẫn
     chạy; không có kế hoạch, không có phiếu, không có thẻ bước."""
     def coordinator(ctx: ModelContext):
         if not ctx.child_results:
@@ -461,7 +461,7 @@ def test_template_rejects_planning_block_and_runtime_has_no_planning():
                 model_ref="fixture-model", instructions="FIXTURE", delegates=("fixture-a",))
     with pytest.raises(ValueError):
         AgentMember(**base, planning={"mode": "required", "min_steps": 2})
-    config = agent_config(AgentMember(**base, tools=("plan",)), revision=1)
+    config = agent_config(AgentMember(**base, tools=("plan_update",)), revision=1)
     assert config.planning is None and "planning" not in config.model_dump(mode="json")
     # Snapshot pin trước sửa đổi: khối `planning` cũ vẫn đọc được và giữ nguyên (config_version không đổi).
     legacy = {**config.model_dump(mode="json"), "planning": {"mode": "required", "min_steps": 2}}
@@ -477,11 +477,11 @@ def test_runner_policy_follows_plan_tool_binding():
 
     member = AgentMember(member_id="fixture-lead", display_name="FIXTURE", position="FIXTURE",
                          supervisor_role="fixture-role", model_ref="fixture-model", instructions="FIXTURE",
-                         delegates=("fixture-a", "fixture-b"), tools=("plan",))
+                         delegates=("fixture-a", "fixture-b"), tools=("plan_update",))
     policy = plan_policy_for(agent_config(member, revision=1))
     assert policy.allowed("fixture-lead") == ["fixture-lead", "fixture-a", "fixture-b"]
     unbound = agent_config(member.model_copy(update={"tools": ()}), revision=1)
-    assert plan_policy_for(unbound) is None  # không bind tool `plan` → không lập kế hoạch được
+    assert plan_policy_for(unbound) is None  # không bind tool `plan_update` → không lập kế hoạch được
     legacy = AgentConfig.model_validate({**unbound.model_dump(mode="json"), "planning": {"mode": "required"}})
     assert plan_policy_for(legacy) is not None  # run đang dở pin trước sửa đổi vẫn lập kế hoạch tới khi kết thúc
     off = AgentConfig.model_validate({**unbound.model_dump(mode="json"), "planning": {"mode": "off"}})

@@ -53,7 +53,7 @@ class BudgetFlowModel:
             if c.phase == "finalize":
                 return metric_report(c.metrics_results, "Phần đã có: số liệu kho-a; chưa đối chiếu quy định.")
             if not c.metrics_results:
-                return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+                return ToolRequestOutcome(tool="metrics_query", metric_query=MetricQuery(
                     metric_id="don-xuat-tre", window_start="2026-09-08", window_end="2026-09-10",
                     dimensions={"kho": ["kho-a"]}))
             return delegate(READER, "policy")

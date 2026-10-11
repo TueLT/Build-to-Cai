@@ -130,13 +130,13 @@ def sample_script(case: Case, c):
     if c.agent_id == "stock-analyst":
         if c.metrics_results:
             return FinalOutcome(summary="Đã đọc số liệu tổng hợp")
-        return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+        return ToolRequestOutcome(tool="metrics_query", metric_query=MetricQuery(
             metric_id="don-xuat-tre", window_start="2026-09-08", window_end="2026-09-10", dimensions={"kho": ["kho-a"]}))
     if c.agent_id == "policy-reader":
         return FinalOutcome(summary="Đã đối chiếu quy định kho")
     sources = cited(c)
     observation = Observation(statement="Báo cáo kiểm thử: đơn xuất trễ kho-a tăng (dữ liệu tổng hợp).",
-                              source_refs=["read_metrics"], metric_id="don-xuat-tre")
+                              source_refs=["metrics_query"], metric_id="don-xuat-tre")
     return approval(case, c, Report(observations=[observation], source_refs=sources), sources)
 
 
@@ -149,7 +149,7 @@ def sample_b_script(case: Case, c):
         if any(k.strategy == "indexed" for k in c.knowledge_results):
             return FinalOutcome(summary="Đã tìm thấy đoạn sổ tay liên quan")
         # Không chọn corpus_refs = tìm mọi corpus được bind và được phép (ADR 010 §12).
-        return ToolRequestOutcome(tool="retrieve_evidence", knowledge_query=KnowledgeQuery(
+        return ToolRequestOutcome(tool="knowledge_search", knowledge_query=KnowledgeQuery(
             query="Vì sao máy in mạng mất kết nối lặp lại? nguyên nhân"))
     sources = cited(c, "indexed")
     hypothesis = Hypothesis(statement="Báo cáo kiểm thử: máy in đổi địa chỉ IP sau khi khởi động lại bộ định tuyến.",
@@ -233,7 +233,7 @@ def test_template_flow_through_actual_runner(name, engine, database_url, monkeyp
             assert (step["kind"], step["action"], step["recipient_ref"], step["approver_ref"]) == (
                 "step", "step.approval", "kb-researcher", case.requester)
             assert (step["step"]["origin"], step["step"]["corpus_refs"]) == ("approval_rule", ["service-handbook"])
-            assert step["step"]["action"]["tool"] == "retrieve_evidence"
+            assert step["step"]["action"]["tool"] == "knowledge_search"
             decided = client.post(f"/api/v1/approvals/{step_id}/decisions", headers=headers(), json={
                 "proposal_revision": step["revision"], "expected_version": step["version"], "choice": "approve"})
             assert decided.status_code == 202, decided.text
@@ -284,8 +284,9 @@ def test_template_flow_through_actual_runner(name, engine, database_url, monkeyp
             assert viewer.json()["source_ref"] == source
 
         if case.via_trigger:
+            # Spec 063 §3 (C5): routine thành công không tự thông báo (chỉ khi agent gọi notify; lỗi vẫn báo).
             alerts = client.get("/api/v1/notifications", headers=headers()).json()["items"]
-            assert any(n["kind"] == "routine.alert" and n["target_ref"] == cid for n in alerts)
+            assert not any(n["kind"] == "routine.alert" and n["target_ref"] == cid for n in alerts)
 
         # Lượt sau trong cùng conversation còn report của lượt trước.
         new_turn = client.post(f"/api/v1/conversations/{cid}/messages", headers=headers(),

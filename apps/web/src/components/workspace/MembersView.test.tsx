@@ -14,7 +14,7 @@ const TEMPLATE = {
   corpora: [{ corpus_id: 'stock-policy', description: 'Quy định mẫu', strategy: 'full_context', requires_approval: false }],
   effects: [{ effect_type: 'assign_task', description: 'Giao rà soát', recipient_role: 'reviewer', requires_approval: true }],
   tools: [
-    { tool_id: 'read_metrics', description: 'Đọc số liệu kho', connector: 'fixture_file', remote_tool: null, risk_tier: 'R', builtin: true },
+    { tool_id: 'metrics_query', description: 'Đọc số liệu kho', connector: 'fixture_file', remote_tool: null, risk_tier: 'R', builtin: true },
     { tool_id: 'ticket_lookup', description: 'Tra ticket', connector: 'mcp', remote_tool: 'lookup_ticket', risk_tier: 'RX', builtin: false,
       connector_id: 'google-workspace', connector_name: 'Google Drive và Sheets', connector_description: 'Đọc Google Docs và Sheets' },
   ],
@@ -135,7 +135,7 @@ describe('MembersView', () => {
     expect(within(google).getByText('ticket_lookup').closest('li')).toHaveTextContent('Tra ticket');
     fireEvent.click(within(mcp).getByRole('button', { name: /Đóng|Close/ }));
     fireEvent.click(within(tools).getByRole('button', { name: /Built-in/ }));
-    expect(within(screen.getByRole('dialog', { name: 'Built-in' })).getByText('read_metrics')).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog', { name: 'Built-in' })).getByText('metrics_query')).toBeInTheDocument();
   });
 
   it('Template: pop-up MCP là lưới connector; bấm connector đã kết nối xem tool của nó', async () => {

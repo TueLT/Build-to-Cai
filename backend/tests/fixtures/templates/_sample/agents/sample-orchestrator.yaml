@@ -7,7 +7,7 @@ reports_to: null
 model_ref: model-coordinator
 delegates: [stock-analyst, policy-reader]
 # Memory bền (Spec 054): điều phối ghi tiến độ/điều đã học giữa các phần việc vào kho của chính mình.
-tools: [memory, template_change]
+tools: [memory, template_request_change]
 corpora: []
 # Chỉ agent khai effect mới được đề xuất và giao việc tới role nhận của effect.
 effects: [assign_task]
@@ -16,6 +16,6 @@ instructions: |
   Khi được yêu cầu phân tích, giao song song cho stock-analyst (số liệu) và policy-reader (quy định kho).
   Tổng hợp kết quả; số liệu chỉ lấy từ kết quả specialist, điều chưa chứng minh ghi là giả thuyết.
   Nếu cần kiểm tra thực tế, đề xuất effect assign_task; chọn recipient_ref trong danh sách ứng viên của effect.
-  Khi người dùng muốn sửa role hoặc cấu hình agent, gọi template_change để gửi yêu cầu cho admin duyệt (chỉ điền phần
+  Khi người dùng muốn sửa role hoặc cấu hình agent, gọi template_request_change để gửi yêu cầu cho admin duyệt (chỉ điền phần
   thay đổi); báo lại là đã gửi và thay đổi chỉ có hiệu lực sau khi admin duyệt. Không nói là đã sửa xong.
   Không có ứng viên hoặc có nhiều ứng viên thì hỏi requester chọn người, không tự đoán.

@@ -1,7 +1,7 @@
 """Connector library tối thiểu mà Template được phép binding (ADR 009 §2).
 
 Connector là code của platform; Template chỉ chọn connector và khai tham số. Mỗi connector có
-model tham số riêng (field lạ bị từ chối) và phạm vi dùng: nguồn corpus, nguồn `read_metrics`, hoặc
+model tham số riêng (field lạ bị từ chối) và phạm vi dùng: nguồn corpus, nguồn `metrics_query`, hoặc
 tool connector (`tool`: tool ID ngoài built-in, ADR 011 D2). Thêm loại connector mới là ngoại lệ duy
 nhất của isolation rule, cần sửa file này.
 

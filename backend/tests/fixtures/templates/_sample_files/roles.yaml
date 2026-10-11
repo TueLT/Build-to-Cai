@@ -3,7 +3,7 @@ roles:
     title: Người gửi file cho agent
     responsibilities: Tải file tổng hợp lên hội thoại và hỏi agent về nội dung file
     reports_to: null
-    # Quyền dùng tool (read_file, code_sandbox) sinh từ agent.execute trên agent bind tool (Spec 016).
+    # Quyền dùng tool (files_read, sandbox_run) sinh từ agent.execute trên agent bind tool (Spec 016).
     permissions:
       - {action: agent.execute, resource: agent:file-lead}
       - {action: agent.execute, resource: agent:file-reader}

@@ -22,8 +22,8 @@ Tool đọc (`readOnlyHint: true`):
 Tool ghi (Spec 023/032, `readOnlyHint: false`; cAI chỉ gọi qua effect `kind: tool` đã được con người duyệt,
 Spec 022):
 
-- `sheets_append_values(spreadsheet_id, range, values)`: thêm dòng vào cuối bảng (tier W).
-- `sheets_update_values(spreadsheet_id, range, values)`: ghi đè ô trong range có giới hạn (`destructiveHint: true`,
+- `sheets_append_rows(spreadsheet_id, range, values)`: thêm dòng vào cuối bảng (tier W).
+- `sheets_update_cells(spreadsheet_id, range, values)`: ghi đè ô trong range có giới hạn (`destructiveHint: true`,
   tier X); kết quả kèm `previous_values` (giá trị/công thức cũ của cả range) để con người khôi phục.
 - `drive_create_file(name, folder_id, content, kind)`: tạo Google Docs / Google Sheets / file text mới (tier W);
   `folder_id` rỗng = My Drive.
@@ -39,11 +39,11 @@ Spec 022):
 
 Spec 032 (Sheet "làm cho người đọc", corpus Drive, giới hạn thư mục — áp dụng cho cả hai họ tool):
 
-- Đọc: `drive_list_folder(folder_id, recursive)`, `drive_export_text(file_id)` (toàn văn cho corpus: Docs → Markdown,
-  Sheets → bảng Markdown), `sheets_outline(spreadsheet_id)` (khối bảng, header nhiều dòng, ô gộp, hàng/cột ẩn — heuristic
+- Đọc: `drive_list(folder_id, recursive)`, `drive_export_text(file_id)` (toàn văn cho corpus: Docs → Markdown,
+  Sheets → bảng Markdown), `sheets_describe(spreadsheet_id)` (khối bảng, header nhiều dòng, ô gộp, hàng/cột ẩn — heuristic
   ở `sheet_layout.py`), `sheets_read_rendered(spreadsheet_id, range)` (bảng HTML giữ bố cục), `sheets_preview_write(tool,
   args)` (bản xem trước/diff của tool ghi, không ghi — cAI gọi lúc tạo đề xuất).
-- Ghi: `sheets_insert_rows`, `sheets_delete_rows` (destructive), `sheets_format_range`, `sheets_set_note`; ô công thức không
+- Ghi: `sheets_insert_rows`, `sheets_delete_rows` (destructive), `sheets_format_cells`, `sheets_set_note`; ô công thức không
   bị ghi đè/xóa trừ khi `allow_formula_overwrite: true` (`formula_protected`); kết quả kèm dữ liệu hoàn tác. Kế hoạch
   ghi + diff dùng chung cho xem trước và ghi thật (`sheet_writes.py`).
 - Header `X-Cai-Allowed-Folders` (cAI đặt theo binding, model không sửa được): chỉ file nằm trong cây thư mục đó
@@ -181,8 +181,8 @@ MAX_ADMIN_BODY_BYTES = 4096
 MAX_EXPORT_BYTES = 5_000_000
 # Trần tool ghi (hằng số, đề xuất khởi điểm, Spec 023/032) nằm ở `sheet_writes`; tạo file:
 MAX_CREATE_CHARS = 20_000
-# Spec 032 §3: trần ô của `sheets_read_rendered`, vùng quét của `sheets_outline` (dòng × cột), trần nội dung
-# `drive_export_text` (nạp corpus), số file tối đa của `drive_list_folder`.
+# Spec 032 §3: trần ô của `sheets_read_rendered`, vùng quét của `sheets_describe` (dòng × cột), trần nội dung
+# `drive_export_text` (nạp corpus), số file tối đa của `drive_list`.
 MAX_RENDER_CELLS = 2000
 MAX_OUTLINE_ROWS = 1000
 MAX_OUTLINE_COLUMNS = 52
@@ -659,7 +659,7 @@ def register_drive_list_folder(server: MCPServer, fetch: FetchFn, scope: ScopeFn
     def make(personal: bool) -> None:
         where = "cá nhân của người dùng" if personal else "của org"
 
-        @server.tool(name=_tool_name("drive_list_folder", personal),
+        @server.tool(name=_tool_name("drive_list", personal),
                      description=f"Liệt kê file và thư mục con trong một thư mục Drive {where} (tên, mime type, "
                                  "file_id, modified_time, đường dẫn tương đối). recursive = true thì đi cả thư mục "
                                  f"con (tối đa {MAX_LIST_DEPTH} cấp, {MAX_LIST_FILES} mục).",
@@ -740,7 +740,7 @@ def register_sheets_outline(server: MCPServer, fetch: FetchFn, scope: ScopeFn) -
     def make(personal: bool) -> None:
         where = "cá nhân của người dùng" if personal else "của org"
 
-        @server.tool(name=_tool_name("sheets_outline", personal),
+        @server.tool(name=_tool_name("sheets_describe", personal),
                      description=f"Bố cục của một Google Sheets {where} làm cho người đọc: mỗi tab có vùng đã dùng, "
                                  "các khối bảng phát hiện được (vùng, tiêu đề, số dòng header, tên cột ghép từ header "
                                  "nhiều dòng, dòng tổng), vùng gộp, hàng/cột ẩn, có màu/ghi chú/công thức không. "
@@ -888,7 +888,7 @@ def _quoted(title: str) -> str:
 def register_sheets_append_values(server: MCPServer, fetch: FetchFn, write_fn: WriteFn) -> None:
     def make(personal: bool) -> None:
         where = "cá nhân của người dùng" if personal else "của org"
-        name = _tool_name("sheets_append_values", personal)
+        name = _tool_name("sheets_append_rows", personal)
 
         @server.tool(name=name,
                      description=f"Thêm dòng vào cuối bảng của một Google Sheets {where} (tool ghi). values là chuỗi "
@@ -903,7 +903,7 @@ def register_sheets_append_values(server: MCPServer, fetch: FetchFn, write_fn: W
             ctx: Context,
         ) -> CallToolResult:
             args = {"spreadsheet_id": spreadsheet_id, "range": range, "values": values}
-            return write_fn(ctx, name, args, planned("sheets_append_values", args), personal=personal)
+            return write_fn(ctx, name, args, planned("sheets_append_rows", args), personal=personal)
 
     make(False)
     make(True)
@@ -912,7 +912,7 @@ def register_sheets_append_values(server: MCPServer, fetch: FetchFn, write_fn: W
 def register_sheets_update_values(server: MCPServer, fetch: FetchFn, write_fn: WriteFn) -> None:
     def make(personal: bool) -> None:
         where = "cá nhân của người dùng" if personal else "của org"
-        name = _tool_name("sheets_update_values", personal)
+        name = _tool_name("sheets_update_cells", personal)
 
         @server.tool(name=name,
                      description=f"Ghi đè giá trị ô trong một range có giới hạn của Google Sheets {where} (tool ghi, "
@@ -933,7 +933,7 @@ def register_sheets_update_values(server: MCPServer, fetch: FetchFn, write_fn: W
             args = {"spreadsheet_id": spreadsheet_id, "range": range, "values": values}
             if allow_formula_overwrite:
                 args["allow_formula_overwrite"] = True
-            return write_fn(ctx, name, args, planned("sheets_update_values", args), personal=personal)
+            return write_fn(ctx, name, args, planned("sheets_update_cells", args), personal=personal)
 
     make(False)
     make(True)
@@ -1003,7 +1003,7 @@ def register_sheets_delete_rows(server: MCPServer, fetch: FetchFn, write_fn: Wri
 def register_sheets_format_range(server: MCPServer, fetch: FetchFn, write_fn: WriteFn) -> None:
     def make(personal: bool) -> None:
         where = "cá nhân của người dùng" if personal else "của org"
-        name = _tool_name("sheets_format_range", personal)
+        name = _tool_name("sheets_format_cells", personal)
 
         @server.tool(name=name,
                      description=f"Đổi định dạng một range có giới hạn của Google Sheets {where} (tool ghi; tối đa "
@@ -1023,7 +1023,7 @@ def register_sheets_format_range(server: MCPServer, fetch: FetchFn, write_fn: Wr
             args |= {key: value for key, value in (("background", background), ("number_format", number_format)) if value}
             if bold != "keep":
                 args["bold"] = bold
-            return write_fn(ctx, name, args, planned("sheets_format_range", args), personal=personal)
+            return write_fn(ctx, name, args, planned("sheets_format_cells", args), personal=personal)
 
     make(False)
     make(True)

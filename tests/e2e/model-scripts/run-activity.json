@@ -19,10 +19,10 @@
       "agent": "stock-analyst",
       "objective_contains": "TIMELINE-E2E",
       "unless": ["metrics_results"],
-      "reasoning_summary": "Cần gọi read_metrics cho kho-a.",
+      "reasoning_summary": "Cần gọi metrics_query cho kho-a.",
       "outcome": {
         "outcome_kind": "tool_request",
-        "tool": "read_metrics",
+        "tool": "metrics_query",
         "metric_query": {"metric_id": "don-xuat-tre", "window_start": "2026-09-08", "window_end": "2026-09-10",
                          "dimensions": {"kho": ["kho-a"]}}
       }
@@ -31,7 +31,7 @@
       "agent": "stock-analyst",
       "objective_contains": "TIMELINE-E2E",
       "when": ["metrics_results"],
-      "outcome": {"outcome_kind": "final", "summary": "Đã đọc số liệu đơn xuất trễ kho-a bằng read_metrics (E2E)."}
+      "outcome": {"outcome_kind": "final", "summary": "Đã đọc số liệu đơn xuất trễ kho-a bằng metrics_query (E2E)."}
     },
     {
       "agent": "sample-orchestrator",

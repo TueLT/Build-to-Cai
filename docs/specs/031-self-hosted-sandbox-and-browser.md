@@ -1,5 +1,7 @@
 # SPEC 031 — Sandbox tự host (Docker), `run_metric` và browser chỉ đọc
 
+> Tên tool đổi theo [Spec 063](063-tools-skills-naming-and-capabilities.md): `code_sandbox` → `sandbox_run`, `conversation_files` → `files_list` / `files_read` / `files_save`.
+
 - Trạng thái: **§1–§2 đã triển khai** trên nhánh `feat/vm-like-skills` (PR 132), gồm cả file của hội thoại; quyết định review của Project Lead ngày 08/10/2026 (Q1–Q20) đã áp. **§3 `run_metric` bỏ** (06/10, giảm phạm vi). **§4 browser không thuộc phạm vi** PR này; [ADR 013](../decisions/013-self-hosted-sandbox-and-browser.md) D5 giữ nguyên. Cài đặt: [platform core §53](../implementation/platform-core.md#53-backend-docker-cho-code_sandbox-và-file-của-hội-thoại-spec-031-12). Final demo là PoC (dù deploy): chọn cách đơn giản, không làm thêm cho production thật.
 - Quyết định nền: ADR 013, [Spec 024](024-agent-code-sandbox.md) (`code_sandbox`, `run_files`, `SandboxBackend`, audit `sandbox.exec`), [Spec 026](026-file-upload.md) (file tải lên hội thoại), [Spec 059](059-batch-authorization-read-paths.md) (che nội dung theo quyền đọc nguồn), [Spec 025](025-run-activity-timeline.md) (dòng hoạt động), [Spec 016](016-google-workspace-mcp-and-connector-directory.md) (danh mục connector), [Spec 022](022-mcp-write-tools-and-connector-limits.md).
 - Thuật ngữ: [CONTEXT.md](../../CONTEXT.md) — run tree, sandbox container, run files area, conversation file. "Workspace" giữ nghĩa cộng tác (giao diện người–agent), không dùng cho thư mục file của sandbox.

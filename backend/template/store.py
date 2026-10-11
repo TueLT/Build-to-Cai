@@ -15,6 +15,10 @@ Seed còn đồng bộ phần runtime suy ra từ Template (Spec 009 §6):
 
 Config editor (Spec 007) sửa agent bằng `append_edited_version`: version mới, member/role giữ
 nguyên như version gốc, profile agent cập nhật theo nội dung mới.
+
+Spec 063 §3 (C1): mọi lần ghi version (`_insert_version`) đưa byte `scripts/`/`assets/` của skill vào kho blob của org
+(blob trước, dòng DB sau — như Spec 064) và ghi `template_blobs` để GC giữ các blob đó. Template dựng từ DB (màn Template)
+không mang byte: digest phải đã có trong kho, thiếu thì từ chối (seed lại từ thư mục Template).
 """
 
 from dataclasses import dataclass
@@ -29,10 +33,13 @@ from agents.snapshot import TemplatePin
 from domain.canonical import content_digest
 from knowledge.corpora import write_corpora
 from knowledge.drive_corpus import CorpusSnapshotStore
+from persistence.blobs import BlobStore, default_blob_store
 from persistence.outbox import append_event
 from persistence.schema import (
-    conversations, member_profiles, principals, role_memberships, routines, template_current, template_versions,
+    conversations, member_profiles, principals, role_memberships, routines, template_blobs, template_current,
+    template_versions,
 )
+from template.errors import Issue, TemplateError
 from template.loader import export_template_dir, template_content, template_from_content
 from template.model import Template
 from template.people import MemberProfile
@@ -83,10 +90,31 @@ def lock_org(conn: Connection, org_id: str) -> None:
     conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"template:{org_id}"})
 
 
+def store_skill_blobs(template: Template, store: BlobStore | None = None) -> set[str]:
+    """Spec 063 §3: byte file skill của Template vào kho blob của org; trả mọi digest version tham chiếu. Byte loader đã
+    đọc được `put` (trùng nội dung thì chỉ làm mới mtime); digest không có byte phải đã nằm trong kho."""
+    store = store or default_blob_store()
+    digests = template.skill_blob_digests()
+    missing = []
+    for digest in sorted(digests):
+        content = template.skill_blob(digest)
+        if content is not None:
+            store.put(template.org_id, content)
+        elif not store.touch(template.org_id, digest):
+            missing.append(digest)
+    if missing:
+        paths = [f"skills/{skill.skill_id}/{item.path}" for skill in template.skills for item in skill.files
+                 if item.sha256 in missing]
+        raise TemplateError([Issue(path, "", "thiếu nội dung file trong kho blob; seed lại Template từ thư mục")
+                             for path in paths])
+    return digests
+
+
 def _insert_version(conn: Connection, template: Template, *, created_by: str, note: str | None = None) -> tuple[int, str]:
     org_id = template.org_id
     content = template_content(template)
     digest = content_digest(content)
+    blob_digests = store_skill_blobs(template)
     version = (conn.execute(
         select(func.max(template_versions.c.version)).where(template_versions.c.org_id == org_id)
     ).scalar_one() or 0) + 1
@@ -94,6 +122,9 @@ def _insert_version(conn: Connection, template: Template, *, created_by: str, no
         org_id=org_id, version=version, template_id=template.template_id,
         content=content, digest=digest, created_by=created_by, change_note=note,
     ))
+    if blob_digests:
+        conn.execute(insert(template_blobs), [{"org_id": org_id, "digest": item, "template_version": version}
+                                              for item in sorted(blob_digests)])
     conn.execute(
         pg_insert(template_current).values(org_id=org_id, version=version)
         .on_conflict_do_update(index_elements=["org_id"], set_={"version": version, "updated_at": func.now()})
@@ -362,5 +393,6 @@ class TemplateStore:
 
     def export(self, org_id: str, directory: Path) -> StoredTemplate:
         stored = self.current(org_id)
-        export_template_dir(stored.template, directory)
+        store = default_blob_store()
+        export_template_dir(stored.template, directory, blob=lambda digest: store.get(org_id, digest))
         return stored

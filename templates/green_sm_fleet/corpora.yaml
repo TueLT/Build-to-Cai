@@ -9,9 +9,9 @@
 # hoặc biến thư mục chưa đặt → corpus `pending` (agent vẫn chạy, context ghi rõ corpus chưa nạp).
 #
 # Chiến lược (ADR 010 §1): định nghĩa dùng chung mà mọi agent cần (trạng thái xe, KPI, ca) là `outline` (Spec 053) — agent
-# thấy mục lục section ngay đầu run và đọc nguyên văn section cần bằng `retrieve_evidence(section_refs)`, không nạp cả
+# thấy mục lục section ngay đầu run và đọc nguyên văn section cần bằng `knowledge_read(section_refs)`, không nạp cả
 # tài liệu mỗi lượt; chính sách cảnh báo của A05 (nhỏ, đánh giá trọn mỗi ca) là `full_context`; quy định của 5 phòng ban
-# còn lại là `indexed` — agent tìm đoạn cần bằng `retrieve_evidence` thay vì nạp cả tài liệu mỗi run. Tài liệu coi là
+# còn lại là `indexed` — agent tìm đoạn cần bằng `knowledge_search` thay vì nạp cả tài liệu mỗi run. Tài liệu coi là
 # tĩnh: corpus indexed được ingest vào pgvector một lần lúc seed (cần OPENAI_API_KEY) hoặc bằng `npm run google:ingest -- --org org-green-sm --corpus <corpus_id>`
 # (xem docs/guides/template-guide.md). top_k/min_similarity là mặc định đơn giản như `_sample_b`; hybrid/rerank và eval
 # để sau (ADR 010 §5).
@@ -19,9 +19,9 @@
 # Không có corpus cho `07 › Phương án đã trình` và `08. Báo cáo`: đó là nơi agent/người ghi kết quả, không phải quy định
 # (corpus Kế hoạch - Phương án không đệ quy nên không lấy phương án đã trình).
 #
-# Từ điển dữ liệu theo miền đi theo connector fleet-db (describe_<miền>, Spec 032 §4), không còn là corpus.
+# Từ điển dữ liệu theo miền đi theo connector fleet-db (fleet_describe_<miền>, Spec 032 §4), không còn là corpus.
 # Skill (định nghĩa chỉ số + pandas mẫu, quy tắc cảnh báo) nằm ở skills/. Số liệu không nằm trong corpus: lấy bằng
-# export_* của fleet-db và tính trong sandbox (ADR 010: số liệu qua tool).
+# fleet_export_* của fleet-db và tính trong sandbox (ADR 010: số liệu qua tool).
 #
 # Quyền của MODEL agent đi theo binding trong agents/*.yaml: A01 → quy định chung + kế hoạch - phương án; A02 → quy định
 # chung + đội xe + kỹ thuật - bảo dưỡng; A03 → quy định chung + trạm sạc; A04 → quy định chung + điều phối; A05 → cảnh báo

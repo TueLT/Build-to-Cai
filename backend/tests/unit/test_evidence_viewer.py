@@ -34,12 +34,12 @@ def test_metrics_viewer_serves_exact_version_returned_by_the_tool():
         dimensions={'kho': ['kho-a']}), scope_ref='scope')
     assert result.status == 'ok' and result.value == 24 and result.dimensions == {'kho': ['kho-a']}
     (ref,) = result.source_refs
-    assert ref.source_id == 'read_metrics' and ref.synthetic and ref.locator == 'fixture://read_metrics'
-    view = sources.read_source('read_metrics', ref.content_hash)
+    assert ref.source_id == 'metrics_query' and ref.synthetic and ref.locator == 'fixture://metrics_query'
+    view = sources.read_source('metrics_query', ref.content_hash)
     assert view['kind'] == 'metrics' and view['source_ref'] == ref.model_dump(mode='json')
     assert len(view['rows']) == 40 and view['rows'][0]['dimensions'] == {'kho': 'kho-a'}
     with pytest.raises(SourceChanged):
-        sources.read_source('read_metrics', 'old-hash')
+        sources.read_source('metrics_query', 'old-hash')
 
 
 def test_corpus_viewer_matches_full_context_citation():

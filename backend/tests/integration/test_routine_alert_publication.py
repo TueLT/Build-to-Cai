@@ -45,37 +45,39 @@ def count(e, table):
 
 
 def synthetic_source() -> SourceRef:
-    return SourceRef(source_id="read_metrics", connection_ref="fixture_file", provider="fixture",
-                     locator="fixture://read_metrics", source_version="test-1", content_hash="hash-test",
-                     citation_ref="read_metrics", synthetic=True, access_ref="read_metrics")
+    return SourceRef(source_id="metrics_query", connection_ref="fixture_file", provider="fixture",
+                     locator="fixture://metrics_query", source_version="test-1", content_hash="hash-test",
+                     citation_ref="metrics_query", synthetic=True, access_ref="metrics_query")
 
 
-def test_alert_only_after_success_and_exactly_one_logical_publication(routine_env):
+def test_successful_routine_publishes_result_without_notification(routine_env):
+    """Spec 063 §3 (C5): routine chạy xong có tin kết quả (một lần) nhưng không tự thông báo; agent gọi `notify` khi cần."""
     e = routine_env
     store, run = prepare_run(e)
-    assert count(e, notifications) == 0
     store.update(run.run_id, status="running")
-    assert count(e, notifications) == 0
     output = {"summary": "Kết quả routine (tổng hợp)", "source_refs": [synthetic_source().model_dump(mode="json")]}
     store.update(run.run_id, status="succeeded", output=output)
     store.update(run.run_id, status="succeeded", output=output)
-    assert count(e, notifications) == 1
-    assert count(e, messages) == 2  # routine command + agent alert
+    assert count(e, notifications) == 0
+    assert count(e, messages) == 2  # routine command + kết quả của agent
     with e["engine"].connect() as conn:
-        notification = conn.execute(select(notifications).where(notifications.c.org_id == e["org"])).mappings().one()
         alert = conn.execute(select(messages).where(messages.c.run_id == run.run_id)).mappings().one()
-        event_count = conn.execute(select(func.count()).select_from(outbox_events).where(
-            outbox_events.c.org_id == e["org"], outbox_events.c.event_type == "notification.created")).scalar_one()
-    assert notification["recipient_id"] == e["owner"]
-    assert notification["kind"] == "routine.alert" and notification["target_ref"] == run.conversation_id
-    assert alert["source_refs"][0]["synthetic"] is True and event_count == 1
+    assert alert["source_refs"][0]["synthetic"] is True
 
 
-def test_failed_routine_does_not_publish_alert(routine_env):
+def test_failed_routine_notifies_creator_exactly_once(routine_env):
+    """Spec 063 §3 (C5): routine chạy lỗi vẫn tự thông báo người tạo (`routine.failed`), không trùng."""
     e = routine_env
     store, run = prepare_run(e)
     store.update(run.run_id, status="failed", failure={"code": "denied", "message": "Access denied"})
-    assert count(e, notifications) == 0 and count(e, messages) == 1
+    store.update(run.run_id, status="failed", failure={"code": "denied", "message": "Access denied"})
+    assert count(e, notifications) == 1 and count(e, messages) == 1
+    with e["engine"].connect() as conn:
+        notification = conn.execute(select(notifications).where(notifications.c.org_id == e["org"])).mappings().one()
+        event_count = conn.execute(select(func.count()).select_from(outbox_events).where(
+            outbox_events.c.org_id == e["org"], outbox_events.c.event_type == "notification.created")).scalar_one()
+    assert notification["recipient_id"] == e["owner"] and notification["kind"] == "routine.failed"
+    assert notification["target_ref"] == run.conversation_id and event_count == 1
 
 
 def test_notification_failure_rolls_back_message_and_run(routine_env, monkeypatch):
@@ -88,7 +90,7 @@ def test_notification_failure_rolls_back_message_and_run(routine_env, monkeypatc
         return original(conn, **kwargs)
     monkeypatch.setattr(harness_stores, "append_event", broken)
     with pytest.raises(RuntimeError):
-        store.update(run.run_id, status="succeeded", output={"summary": "[Mô phỏng] Alert"})
+        store.update(run.run_id, status="failed", failure={"code": "denied", "message": "Access denied"})
     assert store.get(run.run_id).status == "running"
     assert count(e, notifications) == 0 and count(e, messages) == 1
 
@@ -107,7 +109,7 @@ class TriggerModel:
         if c.agent_id == "stock-analyst":
             if c.metrics_results:
                 return FinalOutcome(summary="Đã đọc số liệu")
-            return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+            return ToolRequestOutcome(tool="metrics_query", metric_query=MetricQuery(
                 metric_id="ton-kho-kha-dung", window_start="2026-09-10", window_end="2026-09-10", dimensions={}))
         sources = sorted({ref.source_id for child in c.child_results.values()
                           for metric in child.metrics_results for ref in metric.source_refs})
@@ -149,7 +151,8 @@ def test_template_trigger_publishes_alert_with_sources_from_tool_binding(engine,
         assert client.get(f"/api/v1/routines/{routine_id}", headers=headers()).json()["last_occurrence_status"] == "succeeded"
         alerts = [n for n in client.get("/api/v1/notifications", headers=headers()).json()["items"]
                   if n["notification_id"] not in before]
-        assert [(n["kind"], n["target_ref"]) for n in alerts] == [("routine.alert", routine["conversation_id"])]
+        # Spec 063 §3 (C5): routine thành công không tự thông báo (agent không gọi notify).
+        assert alerts == []
         with engine.connect() as conn:
             # Spec 054: lượt gọi tool của agent gốc có thêm câu tiến độ; alert là tin kết quả cuối.
             alert = conn.execute(select(messages).where(
@@ -160,12 +163,12 @@ def test_template_trigger_publishes_alert_with_sources_from_tool_binding(engine,
         # Sửa đổi Spec 050: kèm nút "báo cáo của agent con" (stock-analyst) đứng trên nguồn số liệu.
         from domain.sources import evidence_refs
         (report_ref,) = [ref for ref in alert["source_refs"] if ref["source_kind"] == "agent_report"]
-        assert report_ref["derived_from"] == ["read_metrics"]
+        assert report_ref["derived_from"] == ["metrics_query"]
         (source,) = [ref for ref in alert["source_refs"] if ref["source_kind"] != "agent_report"]
         assert source["source_kind"] == "data" and evidence_refs([source])[0].keys() <= source.keys()
-        assert (source["source_id"], source["synthetic"], source["locator"]) == ("read_metrics", True, "fixture://read_metrics")
+        assert (source["source_id"], source["synthetic"], source["locator"]) == ("metrics_query", True, "fixture://metrics_query")
         # Citation của alert mở được đúng phiên bản qua source registry.
-        viewer = client.get("/api/v1/sources/read_metrics", params={"expected_hash": source["content_hash"]},
+        viewer = client.get("/api/v1/sources/metrics_query", params={"expected_hash": source["content_hash"]},
                             headers=headers())
         # Message mang thêm phần hiển thị (sửa đổi Spec 050); SourceRef của viewer khớp phần nguồn.
         assert viewer.status_code == 200 and evidence_refs([viewer.json()["source_ref"]]) == evidence_refs([source])

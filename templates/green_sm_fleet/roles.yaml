@@ -1,11 +1,11 @@
 # Role mặc định cho D07 (ai hỏi A01, ai xem bằng chứng, ai phê duyệt) — ĐỀ XUẤT để quan sát, chờ team AI/Project Lead
 # chốt. Người thật không nằm ở đây; người tổng hợp gắn vào role qua people file (configs/environments/local/people-green-sm.yaml).
 #
-# - Quyền đọc corpus sinh từ `readers` (corpora.yaml). Quyền dùng tool (export/describe của fleet-db, code_sandbox) sinh
+# - Quyền đọc corpus sinh từ `readers` (corpora.yaml). Quyền dùng tool (export/describe của fleet-db, sandbox_run) sinh
 #   từ agent.execute trên agent bind tool (Spec 016): hỏi A01 được thì dùng được tool của A02–A04 qua giao việc, nên role
 #   nào chạy A01 cũng cần agent.execute trên A02–A04. Không khai tool.execute theo role.
 # - Phê duyệt: platform chỉ cho người khởi tạo run duyệt (không duyệt theo role). Quản lý duyệt việc A01 giao cho trưởng
-#   xưởng (giao_viec_xuong) trong yêu cầu của chính mình; cảnh báo của A05 do routine chạy bằng quyền người giám sát A05 (quản lý) nên quản lý duyệt.
+#   xưởng (task_assign) trong yêu cầu của chính mình; cảnh báo của A05 do routine chạy bằng quyền người giám sát A05 (quản lý) nên quản lý duyệt.
 roles:
   - role_id: giam-doc-van-hanh
     title: Tổng giám đốc vận hành
@@ -46,7 +46,7 @@ roles:
       - {action: agent.execute, resource: agent:gsm-noti-bot}
       - {action: task.read, resource: agent:gsm-quan-ly-doi-xe}
       - {action: task.read, resource: agent:gsm-noti-bot}
-      # Effect của A05 (canh_bao_doi_xe) gửi tới role này; effect giao_viec_xuong của A01 gửi tới trưởng xưởng.
+      # Effect của A05 (fleet_send_alert) gửi tới role này; effect task_assign của A01 gửi tới trưởng xưởng.
       - {action: task.create, resource: role:quan-ly-doi-xe}
       - {action: notification.create, resource: role:quan-ly-doi-xe}
       - {action: task.create, resource: role:truong-xuong}

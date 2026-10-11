@@ -18,9 +18,16 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 MEMORY_ROOT = "/memories"
-# Chỉ mục của kho memory: phần đầu (trần theo `MemorySettings`) được đưa vào instructions mỗi run;
+# Spec 063 §3 (C6): hai kho dưới gốc ảo — `shared/` = kiến thức làm việc của agent (ai dùng agent cũng thấy), `user/` = sở
+# thích riêng của requester hiện tại (chỉ người đó và agent khi làm việc cho người đó; kể cả admin cũng không thấy).
+SHARED_ROOT = f"{MEMORY_ROOT}/shared"
+USER_ROOT = f"{MEMORY_ROOT}/user"
+# Chỉ mục của mỗi kho: phần đầu (trần theo `MemorySettings`) được đưa vào instructions mỗi run;
 # phần còn lại model đọc on-demand. Đúng cơ chế `MEMORY.md` của Claude.
-INDEX_PATH = f"{MEMORY_ROOT}/MEMORY.md"
+INDEX_PATH = f"{SHARED_ROOT}/MEMORY.md"
+USER_INDEX_PATH = f"{USER_ROOT}/MEMORY.md"
+# Owner của kho chung (cột `owner_id`).
+SHARED_OWNER = ""
 MAX_PATH_CHARS = 512
 # Trần thô đối số văn bản ở lớp schema (lớp service mới áp trần store thật).
 MAX_TEXT_CHARS = 200_000
@@ -40,7 +47,8 @@ class MemoryCommand(BaseModel):
 
     command: MemoryCommandName
     path: str | None = Field(default=None, max_length=MAX_PATH_CHARS,
-                             description=f"Đường dẫn bên dưới {MEMORY_ROOT} (vd {INDEX_PATH}); không dùng cho rename.")
+                             description=f"Đường dẫn bên dưới {SHARED_ROOT} (chung) hoặc {USER_ROOT} (riêng của requester), "
+                                         f"vd {INDEX_PATH}; không dùng cho rename.")
     view_range: list[int] | None = Field(default=None, description=(
         "Chỉ với view file: [dòng_đầu, dòng_cuối] đếm từ 1; dòng_cuối = -1 đọc đến hết file."))
     file_text: str | None = Field(default=None, max_length=MAX_TEXT_CHARS, description="Chỉ với create: nội dung file.")
@@ -93,7 +101,7 @@ def normalize_memory_path(raw: str | None, *, required: bool = True) -> str:
 
 
 def is_index(path: str) -> bool:
-    return path == INDEX_PATH
+    return path in (INDEX_PATH, USER_INDEX_PATH)
 
 
 @dataclass(frozen=True)

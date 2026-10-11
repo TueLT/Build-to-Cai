@@ -17,6 +17,7 @@ from api.schemas.template_config import (
     DeleteAgentReceipt,
     MemberWriteReceipt,
     SaveTemplateConfigCommand,
+    SkillFileView,
     TemplateConfigReceipt,
     TemplateConfigView,
     UpdateMemberCommand,
@@ -42,6 +43,16 @@ def get_template_config(caller: Caller, services: Services,
     """Nội dung Template hiện hành (agents, skills, corpora, ...) + lựa chọn cho dropdown; cần `role.manage`.
     `version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới)."""
     return TemplateConfigView.model_validate(TemplateConfigServices(services).view(caller, version))
+
+
+@config_router.get("/skill-file", response_model=SkillFileView, responses=ERRORS)
+def get_template_skill_file(caller: Caller, services: Services,
+                            skill_id: Annotated[str, Query(min_length=1, max_length=63, pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")],
+                            path: Annotated[str, Query(min_length=1, max_length=300)],
+                            version: Annotated[int | None, Query(ge=1)] = None) -> SkillFileView:
+    """Spec 063 §3: nội dung một file trong thư mục skill (text; `scripts/`, `assets/` đọc từ kho blob) để xem ở màn
+    Template; cần `role.manage` như đọc cấu hình."""
+    return SkillFileView.model_validate(TemplateConfigServices(services).skill_file(caller, skill_id, path, version))
 
 
 @config_router.put("", response_model=TemplateConfigReceipt, responses=ERRORS)

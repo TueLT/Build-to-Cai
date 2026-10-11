@@ -1,9 +1,9 @@
 """Kế hoạch của run — plan & execute (Spec 042) qua runner thật + PostgreSQL + HTTP, Template `_sample`.
 
-sample-orchestrator bind tool `plan` (Spec 062 sửa đổi 10/10/2026) gọi tool → run dừng ở wait approval (proposal
+sample-orchestrator bind tool `plan_update` (Spec 062 sửa đổi 10/10/2026) gọi tool → run dừng ở wait approval (proposal
 `plan.approval`, notification, message ở hội thoại) → requester sửa rồi duyệt / yêu cầu lập lại / từ chối qua endpoint approval hiện có →
 worker resume: giao việc theo kế hoạch đã duyệt, tiến độ theo bước (`GET /runs/{id}/plan`), thẻ giao việc trỏ bước.
-Agent không bind tool `plan` giữ nguyên hành vi.
+Agent không bind tool `plan_update` giữ nguyên hành vi.
 
 Model scripted, dữ liệu tổng hợp; không gọi model/network thật.
 """
@@ -38,7 +38,7 @@ def _plan() -> PlanProposalOutcome:
 
 
 class PlanModel:
-    """Orchestrator lập kế hoạch (khi bind tool `plan`), rồi giao việc theo các bước của kế hoạch đã duyệt."""
+    """Orchestrator lập kế hoạch (khi bind tool `plan_update`), rồi giao việc theo các bước của kế hoạch đã duyệt."""
 
     contexts: list = []
 
@@ -50,7 +50,7 @@ class PlanModel:
         if c.agent_id == ANALYST:
             if c.metrics_results:
                 return FinalOutcome(summary="Đã đọc số liệu tổng hợp")
-            return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+            return ToolRequestOutcome(tool="metrics_query", metric_query=MetricQuery(
                 metric_id="don-xuat-tre", window_start="2026-09-08", window_end="2026-09-10",
                 dimensions={"kho": ["kho-a"]}))
         if c.agent_id == READER:
@@ -69,11 +69,11 @@ class PlanModel:
 
 
 def _template(planning: bool):
-    """`planning` = sample-orchestrator bind built-in tool `plan` (Spec 062 sửa đổi 10/10/2026; `_sample` khai sẵn tool)."""
+    """`planning` = sample-orchestrator bind built-in tool `plan_update` (Spec 062 sửa đổi 10/10/2026; `_sample` khai sẵn tool)."""
     template = load_template_dir(FIXTURE_TEMPLATES / "_sample")
     if not planning:
         return template
-    agents = tuple(agent.model_copy(update={"tools": (*agent.tools, "plan")})
+    agents = tuple(agent.model_copy(update={"tools": (*agent.tools, "plan_update")})
                    if agent.member_id == ORCH else agent for agent in template.agents)
     return template.model_copy(update={"agents": agents})
 

@@ -1,11 +1,11 @@
 ---
-skill_id: lap-lich-bao-duong
-name: Lập lịch bảo dưỡng phù hợp nhu cầu
+skill_id: scheduling-maintenance
+name: Scheduling maintenance
 description: >-
   Dùng khi quản lý yêu cầu đề xuất lịch bảo dưỡng/đăng kiểm cho các xe đến hạn trong một giai đoạn (ví dụ trùng dịp nhu
   cầu tăng). Theo playbook câu hỏi chuẩn loại 2 (lap_lich_bao_duong) của team AI; bản nháp theo mô hình export dữ liệu +
   sandbox (Spec 028), kết thúc bằng phê duyệt của quản lý.
-required_tools: [code_sandbox]
+required_tools: [sandbox_run]
 ---
 
 1. Xác định scope (toàn đội hoặc khu vực) và window (từ ngày hiện tại của dữ liệu — `sim_now` — đến hết giai đoạn,
@@ -20,14 +20,14 @@ required_tools: [code_sandbox]
    - gsm-nhu-cau-khu-vuc: xe cần theo điểm × ngày × ca (`so_xe_can` của các ngày dự báo), tối thiểu theo kế hoạch.
    - gsm-ha-tang-sac: năng lực sạc kế hoạch theo giờ (`planning_capacity`) và cổng lỗi trong window.
 3. Lập 2–3 phương án (plan_id, version = 1): danh sách {vehicle_id, hành động (bao_duong | dang_kiem), ngày, xưởng}.
-   Dùng `code_sandbox` của bạn để so sánh phương án trên bảng số các agent đã trả (được đọc file con đã export để kiểm
+   Dùng `sandbox_run` của bạn để so sánh phương án trên bảng số các agent đã trả (được đọc file con đã export để kiểm
    lại khi cần):
    - thiếu xe theo điểm × ca = max(0, xe cần − (xe có − xe rút đi trong ca đó));
    - quá tải xưởng = số xe xếp vào ngày × xưởng vượt suất;
    - vi phạm ràng buộc cứng: xe quá hạn bảo dưỡng hoặc hết hạn đăng kiểm trong window mà không được xếp.
    Tham số giả định (km/ngày, số vòng điều chỉnh tối đa) lấy từ thư mục kế hoạch - phương án trên Drive: quy trình
-   (corpus gsm-ke-hoach, tìm bằng retrieve_evidence và cite đoạn trích) và Sheet tham số / tiêu chí đánh giá nằm cạnh
-   (tìm theo tên bằng drive_search, đọc bằng sheets_outline rồi sheets_read_rendered); nêu là giả định.
+   (corpus gsm-ke-hoach, tìm bằng knowledge_search và cite đoạn trích) và Sheet tham số / tiêu chí đánh giá nằm cạnh
+   (tìm theo tên bằng drive_search, đọc bằng sheets_describe rồi sheets_read); nêu là giả định.
    Năng lực xưởng không đủ cho mọi hạng mục là trường hợp thường gặp, không phải lý do từ chối lập lịch: xếp trước mọi
    hạng mục không dời được (`can_defer = false`, ví dụ đăng kiểm) theo hạn muộn nhất phải vào xưởng; phần suất còn lại
    cho hạng mục dời được theo hạn gần nhất; hạng mục dời được còn lại đề xuất dời (ghi ngày dời tới và hạn mới nhất còn
@@ -46,4 +46,4 @@ required_tools: [code_sandbox]
 6. Trả lời quản lý (FleetRecommendation trong câu trả lời cuối, theo cấu trúc "Câu trả lời cuối" của chỉ dẫn A01):
    phương án đề xuất, phương án bị loại kèm lý do, ràng buộc từ agent (kết quả xác nhận + lý do), tác động dự kiến (công
    thức so sánh ở bước 3), giả định, rủi ro. Cite nguồn con (`sandbox:`, export) và lần chạy code so sánh của bạn. Quyết
-   định thuộc quản lý; chỉ khi quản lý yêu cầu giao việc cho xưởng mới đề xuất effect giao_viec_xuong.
+   định thuộc quản lý; chỉ khi quản lý yêu cầu giao việc cho xưởng mới đề xuất effect task_assign.

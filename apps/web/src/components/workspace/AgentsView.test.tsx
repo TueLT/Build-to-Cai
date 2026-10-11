@@ -9,7 +9,7 @@ const AGENT = { agent_id: 'stock-analyst', name: 'Phân tích mẫu', descriptio
 
 const CONFIG = {
   ...AGENT, version: 0, instructions: 'Dùng tool để đọc số liệu.', model_ref: 'model-specialist', model_catalog: ['model-specialist'],
-  model_labels: {}, delegate_agent_ids: [], tool_ids: ['read_metrics'], tool_catalog: ['read_metrics'],
+  model_labels: {}, delegate_agent_ids: [], tool_ids: ['metrics_query'], tool_catalog: ['metrics_query'],
   skill_ids: [], skill_catalog: ['stock-review', 'ticket-triage'],
   skill_options: [
     { skill_id: 'stock-review', name: 'Rà soát tồn kho', description: 'Dùng khi cần rà soát tồn kho theo kho' },
@@ -50,7 +50,7 @@ describe('AgentsView', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
     const [save] = stub.callsTo('/configuration-revisions');
-    expect(save.body).toMatchObject({ skill_ids: ['stock-review'], tool_ids: ['read_metrics'], expected_version: 0 });
+    expect(save.body).toMatchObject({ skill_ids: ['stock-review'], tool_ids: ['metrics_query'], expected_version: 0 });
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
@@ -395,8 +395,8 @@ describe('AgentsView', () => {
   });
 
   it('tool chọn trong tool đã bind của Template, kèm connector', async () => {
-    const config = { ...CONFIG, tool_ids: [], tool_catalog: ['read_metrics', 'ticket_lookup'], tool_options: [
-      { tool_id: 'read_metrics', description: 'Đọc số liệu kho', connector: 'fixture_file', risk_tier: 'R' },
+    const config = { ...CONFIG, tool_ids: [], tool_catalog: ['metrics_query', 'ticket_lookup'], tool_options: [
+      { tool_id: 'metrics_query', description: 'Đọc số liệu kho', connector: 'fixture_file', risk_tier: 'R' },
       { tool_id: 'ticket_lookup', description: 'Tra ticket bàn dịch vụ', connector: 'mcp', risk_tier: 'RX' },
     ] };
     const stub = stubFetch((url, init) => {
@@ -415,12 +415,12 @@ describe('AgentsView', () => {
     expect(screen.getByText('MCP — Tra ticket bàn dịch vụ')).toBeInTheDocument();
     expect(screen.getByText('Đọc số liệu kho')).toBeInTheDocument();
     fireEvent.click(tool);
-    fireEvent.click(screen.getByRole('option', { name: /read_metrics/ }));
+    fireEvent.click(screen.getByRole('option', { name: /metrics_query/ }));
     // Mục đã chọn hiện thành chip; bỏ chip thì bỏ luôn tool khỏi cấu hình.
     const chips = screen.getByRole('list', { name: 'Tools đã chọn' });
     expect(within(chips).getByText('ticket_lookup')).toBeInTheDocument();
-    fireEvent.click(within(chips).getByRole('button', { name: 'Bỏ read_metrics' }));
-    expect(within(chips).queryByText('read_metrics')).not.toBeInTheDocument();
+    fireEvent.click(within(chips).getByRole('button', { name: 'Bỏ metrics_query' }));
+    expect(within(chips).queryByText('metrics_query')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
     const [save] = stub.callsTo('/configuration-revisions');
@@ -497,7 +497,7 @@ describe('AgentsView', () => {
     const options = {
       template_version: 4, supervisor_roles: ['ops-manager'], model_catalog: ['model-specialist'], model_labels: {},
       default_model_ref: 'model-specialist',
-      tool_options: [{ tool_id: 'read_metrics', description: 'Đọc số liệu', connector: 'fixture_file', risk_tier: 'R' }],
+      tool_options: [{ tool_id: 'metrics_query', description: 'Đọc số liệu', connector: 'fixture_file', risk_tier: 'R' }],
       corpus_options: [], skill_options: [], effect_options: [],
       delegate_options: [{ agent_id: 'policy-reader', name: 'Đọc quy định', description: 'Quy định kho' }],
       parent_options: [{ agent_id: 'sample-orchestrator', name: 'Điều phối', description: '' }],
@@ -528,14 +528,14 @@ describe('AgentsView', () => {
     fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Chỉ dẫn' } });
     fireEvent.click(screen.getByRole('button', { name: 'Tools' }));
     expect(screen.queryByRole('option', { name: /ticket_lookup/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('option', { name: /read_metrics/ }));
+    fireEvent.click(screen.getByRole('option', { name: /metrics_query/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Giao việc cho' }));
     fireEvent.click(screen.getByRole('option', { name: /Đọc quy định/ }));
     fireEvent.submit(form);
     expect(await screen.findByRole('status')).toHaveTextContent('Đã tạo agent kho-moi (Template v5).');
     const [created] = stub.calls.filter(call => call.method === 'POST');
     expect(created.body).toMatchObject({ expected_template_version: 4, member_id: 'kho-moi', supervisor_role: 'ops-manager',
-      model_ref: 'model-specialist', tools: ['read_metrics'], delegates: ['policy-reader'], reports_to: null });
+      model_ref: 'model-specialist', tools: ['metrics_query'], delegates: ['policy-reader'], reports_to: null });
     expect(created.body).not.toHaveProperty('shared_instructions');
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });

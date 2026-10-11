@@ -21,6 +21,8 @@ x-backend: &backend
     CAI_STREAM_MAX_DURATION_SECONDS: ${CAI_STREAM_MAX_DURATION_SECONDS:-900}
     CAI_STREAM_RETENTION_SECONDS: ${CAI_STREAM_RETENTION_SECONDS:-86400}
     CAI_STREAM_BATCH_LIMIT: ${CAI_STREAM_BATCH_LIMIT:-200}
+    # Spec 064: byte của file (blob) + run files area của sandbox trên named volume `cai-data`, chung cho api và worker.
+    CAI_DATA_DIR: /data
 
 services:
   postgres:
@@ -55,6 +57,8 @@ services:
 
   api:
     <<: *backend
+    volumes:
+      - cai-data:/data
     build:
       context: .
       dockerfile: Dockerfile.api
@@ -70,6 +74,8 @@ services:
   worker:
     <<: *backend
     command: ["python", "-m", "harness.coordination.runner"]
+    volumes:
+      - cai-data:/data
     stop_grace_period: 180s
     environment:
       <<: *backend-env
@@ -98,3 +104,4 @@ services:
 
 volumes:
   container-pgdata:
+  cai-data:

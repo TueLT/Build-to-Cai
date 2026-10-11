@@ -1,5 +1,7 @@
 # SPEC 062 — Kế hoạch dạng chữ + thẻ bước, nhiều việc song song mỗi người, thẻ việc ghim
 
+> Tên tool đổi theo [Spec 063](063-tools-skills-naming-and-capabilities.md): tool `plan` / function `propose_plan` → `plan_update`, `join_task` → `task_join`, `load_skill` → `skill_load`, skill `lap-ke-hoach` → `planning-work`.
+
 - Trạng thái: **Draft — chờ Project Lead duyệt**. Quyết định thiết kế chốt với Project Lead ngày 10/10/2026 (mục
   "Quyết định"); văn bản chờ review.
 - Issue/PR: bổ sung khi mở PR

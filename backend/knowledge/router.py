@@ -1,6 +1,7 @@
 """Truy xuất knowledge theo chiến lược của corpus cho org dùng Template (ADR 010 §1, §8, §12).
 
-- `KnowledgeRouter` là KnowledgePort của **một agent**: `retrieve_evidence` phân theo `corpus_refs`
+- `KnowledgeRouter` là KnowledgePort của **một agent** (tool `knowledge_search` / `knowledge_read`, Spec 063; method
+  `retrieve_evidence` là tên nội bộ của port): phân theo `corpus_refs`
   trong các corpus `indexed` được bind cho agent. Bỏ trống `corpus_refs` = tìm mọi corpus được
   bind và được phép cho run; corpus không được phép bị bỏ qua, không bao giờ được liệt kê. Mỗi corpus lấy ứng viên
   vector + từ khóa, gộp RRF, rồi rerank LLM chung và cắt `top_k` theo corpus (`knowledge.retrieval`).
@@ -9,7 +10,7 @@
   (min của `max_tokens` corpus và mức tối đa platform) là lỗi, không tự cắt hay chuyển `indexed`.
 - Corpus `outline` (Spec 053): cùng loader nạp đầu run một **thẻ mục lục** (`section_ref`, tài liệu, đường dẫn heading,
   số ký tự; không nội dung, không giá trị theo run) để prompt cache dùng được; model đọc nguyên văn section bằng
-  `retrieve_evidence(section_refs=[...])` — không embed, không tìm, không rerank; kiểm quyền như `indexed`.
+  `knowledge_read(section_refs=[...])` — không embed, không tìm, không rerank; kiểm quyền như `indexed`.
 - Phần "tool definition" (corpus được bind và được phép, kèm mô tả) do source registry dựng
   bằng cùng `corpus_permitted`.
 
@@ -18,7 +19,7 @@
 
 Corpus `requires_approval` (Phase H, approval rule của Template version đã pin): `approval_targets`
 cho graph biết truy vấn sẽ chạm corpus cần duyệt nào để dừng chờ requester trước khi truy xuất;
-`retrieve_evidence` không truy xuất corpus cần duyệt nằm ngoài `approved_corpora` (fail closed).
+`knowledge_search` không truy xuất corpus cần duyệt nằm ngoài `approved_corpora` (fail closed).
 Duyệt không thay kiểm quyền: corpus được duyệt vẫn phải được phép trong scope.
 """
 
@@ -69,8 +70,8 @@ def _query_id(text: str) -> str:
 SECTION_REF_SEPARATOR = "#"
 # Câu hướng dẫn khi model tìm bằng `query` trên corpus outline (Spec 053 §3).
 _EMPTY_QUERY_HINT = ("query rỗng: ghi câu hỏi cụ thể bằng tiếng Việt để tìm trong corpus indexed; đọc section của mục lục "
-                     "thì dùng section_refs.")
-_OUTLINE_HINT = ("Corpus {corpora} là mục lục (outline), không tìm bằng query: gọi retrieve_evidence với section_refs "
+                     "thì dùng knowledge_read với section_refs.")
+_OUTLINE_HINT = ("Corpus {corpora} là mục lục (outline), không tìm bằng query: gọi knowledge_read với section_refs "
                  "lấy từ mục lục trong knowledge_results.")
 
 
@@ -134,7 +135,7 @@ class KnowledgeRouter:
         self._platform_max = platform_max_tokens
 
     def approval_targets(self, query: KnowledgeQuery, *, scope_ref: str) -> list[str]:
-        """Corpus cần duyệt mà `retrieve_evidence(query)` sẽ truy xuất (cùng cách chọn corpus đích)."""
+        """Corpus cần duyệt mà `knowledge_search(query)` sẽ truy xuất (cùng cách chọn corpus đích)."""
         if not self._approval_required or query.section_refs:
             return []  # đọc section corpus `outline`: không có luật duyệt (Spec 053 §1)
         targets, _, stop = self._targets(query, scope_ref)
@@ -440,7 +441,7 @@ class FullContextLoader:
         return KnowledgeResult(
             status="ok", outline=outline, source_ref=source_ref, index_generation=source_ref.source_version,
             limitations=[f"Mục lục corpus {corpus.corpus_id} (outline), chưa có nội dung: đọc section bằng "
-                         "retrieve_evidence(section_refs)."], **base)
+                         "knowledge_read(section_refs)."], **base)
 
     def corpus_result(self, corpus: Corpus) -> KnowledgeResult:
         query_id = f"full_context:{corpus.corpus_id}"

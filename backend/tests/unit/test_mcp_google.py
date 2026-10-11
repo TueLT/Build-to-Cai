@@ -49,14 +49,14 @@ def call(tool, args):
 READ_TOOLS = {"drive_search", "drive_read", "sheets_read", "sheets_export",
               "calendar_list_calendars", "calendar_list_events",
               # Spec 032: liệt kê thư mục, toàn văn cho corpus, bố cục Sheet, xem trước tool ghi.
-              "drive_list_folder", "drive_export_text", "sheets_outline", "sheets_read_rendered", "sheets_preview_write"}
-WRITE_TOOLS = {"sheets_append_values", "sheets_update_values", "drive_create_file",
-               "sheets_insert_rows", "sheets_delete_rows", "sheets_format_range", "sheets_set_note",
+              "drive_list", "drive_export_text", "sheets_describe", "sheets_read_rendered", "sheets_preview_write"}
+WRITE_TOOLS = {"sheets_append_rows", "sheets_update_cells", "drive_create_file",
+               "sheets_insert_rows", "sheets_delete_rows", "sheets_format_cells", "sheets_set_note",
                "calendar_create_event", "calendar_update_event", "calendar_delete_event"}
 # Họ cá nhân (Spec 032): mỗi tool org có một bản personal_ * trên cùng server.
 PERSONAL_TOOLS = {f"personal_{name}" for name in READ_TOOLS | WRITE_TOOLS}
 # Tool đè/xóa khai destructiveHint (Spec 023/032).
-DESTRUCTIVE_TOOLS = {"sheets_update_values", "sheets_delete_rows", "calendar_update_event", "calendar_delete_event"}
+DESTRUCTIVE_TOOLS = {"sheets_update_cells", "sheets_delete_rows", "calendar_update_event", "calendar_delete_event"}
 
 
 def test_read_only_tools_and_write_tools_per_family(google_fake_server):

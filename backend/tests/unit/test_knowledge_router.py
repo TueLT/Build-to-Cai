@@ -1,4 +1,4 @@
-"""Router retrieve_evidence và nạp full_context theo corpus của Template (ADR 010 §1, §8, §12).
+"""Router knowledge_search và nạp full_context theo corpus của Template (ADR 010 §1, §8, §12).
 
 Index và embedder là fake trong bộ nhớ; không gọi DB/OpenAI. Template là `_sample_b` (tổng hợp).
 """
@@ -72,7 +72,7 @@ def test_tool_definition_lists_only_bound_and_permitted_indexed_corpora():
     options = sources.corpus_options(KB, "scope")
     assert [(o.corpus_id, o.description) for o in options] == [
         (HANDBOOK, next(c.description for c in SAMPLE_B.corpora if c.corpus_id == HANDBOOK))]
-    # Corpus bị từ chối không bao giờ được liệt kê; agent không có retrieve_evidence không có tool definition.
+    # Corpus bị từ chối không bao giờ được liệt kê; agent không có knowledge_search không có tool definition.
     assert TemplateSources(SAMPLE_B, access_check=access({GLOSSARY})).corpus_options(KB, "scope") == []
     assert sources.corpus_options(ORCH, "scope") == [] and sources.corpus_options(TRIAGE, "scope") == []
 

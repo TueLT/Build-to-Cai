@@ -1,4 +1,4 @@
-"""Corpus `outline` (Spec 053): validate Template, thẻ mục lục nạp đầu run, đọc section qua `retrieve_evidence`,
+"""Corpus `outline` (Spec 053): validate Template, thẻ mục lục nạp đầu run, đọc section qua `knowledge_read` (Spec 063),
 vị trí của thẻ trong input model (message ổn định, Spec 046) và chỉ dẫn model.
 
 Template `_sample`/`_sample_b` (tổng hợp); corpus thuật ngữ của `_sample_b` được đổi sang `outline` trong bộ nhớ. Index,
@@ -92,7 +92,7 @@ def _edit(path: Path, change) -> None:
 
 
 def _outline_sample(tmp_path: Path, corpus_change=lambda corpus: None, *, bind_tool: bool = True) -> Path:
-    """`_sample` với corpus quy định kho là `outline`; policy-reader bind retrieve_evidence (trừ khi `bind_tool=False`)."""
+    """`_sample` với corpus quy định kho là `outline`; policy-reader bind knowledge_read (trừ khi `bind_tool=False`)."""
     directory = _copy(tmp_path)
 
     def corpora(data):
@@ -101,8 +101,8 @@ def _outline_sample(tmp_path: Path, corpus_change=lambda corpus: None, *, bind_t
     _edit(directory / "corpora.yaml", corpora)
     if bind_tool:
         _edit(directory / "tools.yaml", lambda data: data["tools"].append(
-            {"tool_id": "retrieve_evidence", "description": "Đọc section quy định kho theo mục lục"}))
-        _edit(directory / "agents" / "policy-reader.yaml", lambda data: data.update(tools=["retrieve_evidence"]))
+            {"tool_id": "knowledge_read", "description": "Đọc section quy định kho theo mục lục"}))
+        _edit(directory / "agents" / "policy-reader.yaml", lambda data: data.update(tools=["knowledge_read"]))
     return directory
 
 
@@ -129,8 +129,8 @@ def test_outline_validation_rules(tmp_path, change, expected):
     assert expected in _errors(_outline_sample(tmp_path, change))
 
 
-def test_outline_needs_retrieve_evidence_and_platform_cap(tmp_path, monkeypatch):
-    assert ("agents/policy-reader.yaml: corpora[0]: corpus outline 'stock-policy' cần tool retrieve_evidence"
+def test_outline_needs_knowledge_read_and_platform_cap(tmp_path, monkeypatch):
+    assert ("agents/policy-reader.yaml: corpora[0]: corpus outline 'stock-policy' cần tool knowledge_read"
             in _errors(_outline_sample(tmp_path, bind_tool=False)))
     monkeypatch.setenv("CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS", "1000")
     assert ("corpora.yaml: corpora[0].max_tokens: max_tokens 4000 vượt mức tối đa của platform 1000"
@@ -289,7 +289,7 @@ def test_agent_graph_reads_section_against_preloaded_card():
         def decide(self, context):
             seen.append(context)
             if len(seen) == 1:
-                return ToolRequestOutcome(tool="retrieve_evidence", knowledge_query=KnowledgeQuery(
+                return ToolRequestOutcome(tool="knowledge_read", knowledge_query=KnowledgeQuery(
                     query="", section_refs=[context.knowledge_results[0].outline[0].section_ref]))
             return FinalOutcome(summary="đã đọc section")
 
@@ -340,12 +340,13 @@ def test_child_card_is_not_forwarded_to_parent_but_sections_are():
 
 
 def test_native_schema_and_rules_include_section_refs_only_with_outline():
-    function = BUILTIN_FUNCTIONS["retrieve_evidence"]()
-    assert "section_refs" in function.parameters["properties"]
-    assert "section_refs" in function.parameters["required"] and function.strict
-    outcome = function.outcome(json.dumps({"query": "", "corpus_refs": [], "filter_refs": [],
-                                           "section_refs": [f"{GLOSSARY}#1"]}))
-    assert outcome["knowledge_query"]["section_refs"] == [f"{GLOSSARY}#1"]
+    # Spec 063 §2: đọc section là tool riêng (`knowledge_read`); `knowledge_search` không nhận section_refs.
+    function = BUILTIN_FUNCTIONS["knowledge_read"]()
+    assert function.parameters["required"] == ["section_refs"] and function.strict
+    assert "section_refs" not in BUILTIN_FUNCTIONS["knowledge_search"]().parameters["properties"]
+    outcome = function.outcome(json.dumps({"section_refs": [f"{GLOSSARY}#1"]}))
+    assert outcome["tool"] == "knowledge_read"
+    assert outcome["knowledge_query"] == {"query": "", "section_refs": [f"{GLOSSARY}#1"]}
     with_card = native_rules(_context())
     without = native_rules(ModelContext(run_id="r", agent_id=KB, phase="act", objective="o", scope_ref="s"))
     assert "strategy=outline là MỤC LỤC" in with_card and "strategy=outline" not in without

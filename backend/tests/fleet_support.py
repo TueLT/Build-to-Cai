@@ -11,7 +11,7 @@ mock đội xe (`tools/fleet_db`, bộ sinh của team AI).
   vẫn là nơi từ chối đọc chéo miền/raw).
 - `fleet_db_session()` chạy server trong thread trên cổng trống với token chia sẻ tổng hợp, trỏ `CAI_MCP_DIRECTORY_FILE`
   tới danh mục có mục `fleet-db` (kèm servicedesk/google của phiên test) và bật `CAI_SANDBOX_BACKEND` (Template bind
-  `code_sandbox`; seed bị từ chối khi sandbox tắt). `urls=None` → server không có DB (đủ cho validate/discover).
+  `sandbox_run`; seed bị từ chối khi sandbox tắt). `urls=None` → server không có DB (đủ cho validate/discover).
   Khôi phục env khi thoát. Không gọi mạng ngoài loopback, không gọi model thật.
 """
 
@@ -37,9 +37,10 @@ FLEET_TEMPLATE = REPO / "templates" / "green_sm_fleet"
 FLEET_PEOPLE = REPO / "configs" / "environments" / "local" / "people-green-sm.yaml"
 FLEET_ENTRY = {"auth_ref": f"env:{FLEET_TOKEN_ENV}", "risk_tier": "R", "timeout_seconds": 60, "max_output_chars": 20000,
                # Spec 052: như danh mục local — tái dùng kết quả đọc trong một request khi server khai data_version.
-               "reuse_tools": [f"{kind}_{domain}" for kind in ("describe", "export")
-                               for domain in ("tinh_trang_xe", "ha_tang_sac", "nhu_cau_khu_vuc", "kpi")]
-               + ["chi_so_san_sang_xe", "xe_chua_san_sang", "chi_so_tram_sac", "chi_so_dap_ung_nhu_cau"],
+               "reuse_tools": [f"fleet_{kind}_{domain}" for kind in ("describe", "export")
+                               for domain in ("vehicles", "charging", "demand", "kpi")]
+               + ["fleet_get_readiness", "fleet_list_unready_vehicles", "fleet_get_station_metrics",
+                  "fleet_get_demand_fulfillment"],
                # R-03: export hẹp hơn dùng lại file đã export trong request.
                "reuse_cover_args": {"columns": "columns", "filters": "filters", "limit": "limit"}}
 CONNECTOR_ID = "fleet-db"
@@ -118,8 +119,8 @@ def directory_with_fleet_db(fleet_url: str) -> str:
                       .get("connectors", []) if entry.get("connector_id") != CONNECTOR_ID]
     connectors.append({"connector_id": CONNECTOR_ID, "name": "DB mock đội xe (test)", "description": "fleet-db (test)",
                        "url": fleet_url, **FLEET_ENTRY})
-    # Spec 057: A01 (lịch họp) bind tool `personal_calendar_*` + find_meeting_time qua mục Google cá nhân (`user_oauth`, Spec
-    # 032) — cùng server Google fake của phiên test với mục `google-workspace`.
+    # Spec 057: A01 (lịch họp) bind tool `calendar_*` (server: `personal_calendar_*`) + calendar_find_free_slots qua mục
+    # Google cá nhân (`user_oauth`, Spec 032) — cùng server Google fake của phiên test với mục `google-workspace`.
     google = next((entry for entry in connectors if entry.get("connector_id") == "google-workspace"), None)
     if google is not None and not any(entry.get("connector_id") == PERSONAL_ID for entry in connectors):
         connectors.append({"connector_id": PERSONAL_ID, "name": "Google cá nhân (test)",

@@ -1,7 +1,7 @@
 <!-- Từ điển dữ liệu miền kpi (A05) của DB mock đội xe fleet_mock (Spec 028, bộ sinh v3 — Spec 035), soạn từ
 tools/fleet_db/schema/001_schema.sql. Dữ liệu tổng hợp. Bản nháp để team AI tinh chỉnh. -->
 
-# Từ điển dữ liệu — bảng KPI chung (tool export_kpi)
+# Từ điển dữ liệu — bảng KPI chung (tool fleet_export_kpi)
 
 `kpi_snapshot` (view `api_noti_bot.kpi_snapshot`): snapshot đầu mỗi ca lúc 06:00, 14:00 và 22:00 (giờ Việt Nam) mỗi ngày,
 cấp điểm và cấp khu vực. Chỉ snapshot có `ts` ≤ `sim_now` được trả. Bắt buộc khung thời gian (`ts`). Tỷ lệ theo % (0–100).

@@ -1,6 +1,6 @@
 """Dòng hoạt động của run (Spec 025) trên PostgreSQL + HTTP + runner thật, Template `_sample` biến thể K1.
 
-Cây giống K1: điều phối giao việc cho `stock-analyst` (gọi `read_metrics` rồi giao tiếp cho `policy-reader`), tổng hợp,
+Cây giống K1: điều phối giao việc cho `stock-analyst` (gọi `metrics_query` rồi giao tiếp cho `policy-reader`), tổng hợp,
 trả lời. Model giả (không gọi OpenAI) phát tóm tắt suy nghĩ giả qua capture của graph. Kiểm: dòng `run_steps` theo
 thứ tự, event outbox đã phát ngay (không đợi vòng worker), GET activity, replay theo `Last-Event-ID`, delta tạm
 `run.reasoning_delta`, và người không đọc được run không nhận gì. Dữ liệu tổng hợp của Template.
@@ -101,7 +101,7 @@ def test_k1_like_tree_produces_ordered_durable_timeline(sample, engine, database
     assert (delegation["target_agent_ref"], delegation["child_run_id"]) == (ANALYST, analyst)
     assert delegation["objective_preview"] == "Việc test cho stock-analyst"
     tool = items[3]
-    assert tool["tool_id"] == "read_metrics" and '"metric_id":"don-xuat-tre"' in tool["args_preview"]
+    assert tool["tool_id"] == "metrics_query" and '"metric_id":"don-xuat-tre"' in tool["args_preview"]
     assert len(tool["args_preview"]) <= 200 and tool["result_chars"] > 0
     # Tóm tắt không vào context của lượt sau (kể cả run con).
     assert all(THOUGHT not in context.model_dump_json() for context in UnifiedFlowModel.contexts)

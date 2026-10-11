@@ -338,6 +338,44 @@ def test_0058_parallel_requests_task_number_upgrade_and_downgrade(engine, alembi
         assert not index(conn, "uq_turn_requests_one_active_per_requester")
 
 
+def test_0059_file_bytes_in_blob_store_upgrade_and_downgrade(engine, alembic_config):
+    """Spec 064 (0059): bỏ check `content`/`reused_from` của `run_files`, thêm index (org, digest); lên/xuống."""
+
+    def constraint(conn) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM pg_constraint WHERE conname = "
+                                      "'ck_run_files_content_or_reused'")).scalar_one())
+
+    def index(conn, name: str) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM pg_indexes WHERE indexname = :name"),
+                                 {"name": name}).scalar_one())
+
+    from persistence.blobs import default_blob_store
+
+    content = b"FIXTURE,0059\n"
+    digest = default_blob_store().put("org-0059", content)
+    with engine.connect() as conn:
+        assert not constraint(conn)
+        assert index(conn, "ix_run_files_org_id_digest") and index(conn, "ix_conversation_files_org_id_sha256")
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO conversations VALUES ('c-0059', 'org-0059', 'u', 'a', now(), 0)"))
+        conn.execute(text("INSERT INTO conversation_files (file_id, org_id, conversation_id, uploader_ref, name, "
+                          "mime_type, kind, size_bytes, sha256) VALUES ('cf-0059', 'org-0059', 'c-0059', 'u', 'a.csv', "
+                          "'text/csv', 'table', 13, :digest)"), {"digest": digest})
+    command.downgrade(alembic_config, "0058")
+    try:
+        with engine.connect() as conn:
+            # Code trước Spec 064 chỉ đọc `content`: downgrade chép byte từ kho trở lại.
+            assert bytes(conn.execute(text("SELECT content FROM conversation_files WHERE file_id = 'cf-0059'"))
+                         .scalar_one()) == content
+            assert constraint(conn)
+            assert not index(conn, "ix_run_files_org_id_digest")
+            assert not index(conn, "ix_conversation_files_org_id_sha256")
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert not constraint(conn) and index(conn, "ix_run_files_org_id_digest")
+
+
 def test_0048_child_parent_dialogue_upgrade_and_downgrade(engine, alembic_config):
     """Spec 055 §5 (0048: `runs.status = waiting_parent`, `wait_reason = parent`, `assignments.reference_assignment_ids`)
     lên/xuống."""
@@ -513,3 +551,39 @@ def test_0055_template_version_note_upgrade_and_downgrade(engine, alembic_config
         command.upgrade(alembic_config, "head")
     with engine.connect() as conn:
         assert conn.execute(query).scalar_one() == 1
+
+
+def test_0060_to_0062_skill_blobs_routine_weekdays_memory_owner_upgrade_and_downgrade(engine, alembic_config):
+    """Spec 063 §3: 0060 `template_blobs`, 0061 `routines.weekdays/deleted_at`, 0062 memory hai kho (path cũ vào
+    `/memories/shared`, kho riêng bị bỏ khi hạ); lên/xuống."""
+
+    def column(conn, table: str, name: str) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = :t "
+                                      "AND column_name = :c"), {"t": table, "c": name}).scalar_one())
+
+    command.downgrade(alembic_config, "0059")
+    try:
+        with engine.begin() as conn:
+            assert not conn.execute(text("SELECT to_regclass('template_blobs')")).scalar_one()
+            assert not column(conn, "routines", "weekdays") and not column(conn, "memory_files", "owner_id")
+            conn.execute(text("DELETE FROM memory_files WHERE org_id = 'org-0062'"))
+            conn.execute(text("INSERT INTO memory_files (org_id, agent_id, path, revision, content, content_sha256, "
+                              "size_bytes) VALUES ('org-0062', 'a', '/memories/MEMORY.md', 1, 'x', 's', 1)"))
+        command.upgrade(alembic_config, "head")
+        with engine.begin() as conn:
+            assert conn.execute(text("SELECT path, owner_id FROM memory_files WHERE org_id = 'org-0062'")).one() == (
+                "/memories/shared/MEMORY.md", "")
+            conn.execute(text("INSERT INTO memory_files (org_id, agent_id, owner_id, path, revision, content, "
+                              "content_sha256, size_bytes) VALUES ('org-0062', 'a', 'user-a', '/memories/user/p.md', 1, "
+                              "'y', 's', 1)"))
+            assert column(conn, "routines", "weekdays") and column(conn, "routines", "deleted_at")
+        command.downgrade(alembic_config, "0059")
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT path FROM memory_files WHERE org_id = 'org-0062'")).scalars().all() == [
+                "/memories/MEMORY.md"]
+    finally:
+        command.upgrade(alembic_config, "head")
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM memory_files WHERE org_id = 'org-0062'"))
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT to_regclass('template_blobs')")).scalar_one()

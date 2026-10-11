@@ -109,7 +109,7 @@ def _images(attachments: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
 
 def stable_body(context: ModelContext, protocol: str, view: SourceView | None = None) -> dict[str, Any]:
     """Phần ổn định trong run: corpus `full_context` và thẻ mục lục `outline` (Spec 053; không gồm kết quả
-    `retrieve_evidence`), danh mục, chú giải nguồn, history, objective, file đính kèm. Protocol native không gửi `tools`
+    `knowledge_search`/`knowledge_read`), danh mục, chú giải nguồn, history, objective, file đính kèm. Protocol native không gửi `tools`
     (đã là function). Spec 050: nguồn dạng handle; corpus là `{corpus, sections}` (không nguồn theo section), chú giải của
     nguồn phần ổn định ở `sources` theo số."""
     view = view or SourceView.for_context(context)

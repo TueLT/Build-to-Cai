@@ -55,7 +55,7 @@ class Script:
         if "ask_parent" not in [name for name, _ in context.get("_native_calls", [])]:
             return "ask_parent", {"question": QUESTION}
         if not context.get("metrics_results"):
-            return "read_metrics", METRIC
+            return "metrics_query", METRIC
         refs = sorted({ref for result in context["metrics_results"] for ref in result["source_refs"]})
         return "final_answer", {"summary": "FIXTURE đơn trễ kho-a", "report": {
             "observations": [{"statement": "FIXTURE đơn xuất trễ kho-a", "claim_type": "metric", "source_refs": refs,

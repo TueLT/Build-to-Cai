@@ -9,7 +9,7 @@ chất lượng suy luận của agent (cần quan sát với model thật):
    kế hoạch (Spec 042) → quản lý duyệt → A01 giao SONG SONG A02 + A03 theo các bước → mỗi agent export đúng miền của mình (`result: file`, model chỉ thấy tóm tắt + meta sim_now) →
    chạy code trong sandbox → trả báo cáo có công thức, cite `sandbox:` → A01 tổng hợp (chạy code trên số con trả) và
    trả lời cite nguồn sandbox của con. Kiểm cô lập tool/corpus theo agent, file trong container theo run.
-2. Luồng cảnh báo: routine đầu ca của A05 → export_kpi → sandbox đánh giá quy tắc → effect canh_bao_doi_xe chờ quản lý
+2. Luồng cảnh báo: routine đầu ca của A05 → fleet_export_kpi → sandbox đánh giá quy tắc → effect fleet_send_alert chờ quản lý
    duyệt → duyệt → task + notification tới role quan-ly-doi-xe.
 """
 
@@ -22,6 +22,7 @@ from sqlalchemy import select
 from harness.coordination import runner
 from harness.runtime.openai_model import _Decision
 from harness.runtime.types import DelegationRequest
+from persistence.blobs import default_blob_store
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import assignments, audit_events, run_files, runs
 from tests.fleet_support import FLEET_TEMPLATE, fleet_db_session, set_clock, REPO
@@ -92,7 +93,7 @@ class Script:
         own = {result["tool_id"] for result in context.get("tool_results", [])}
         if agent == A01:
             if not context.get("child_results") and not context.get("plan"):
-                # Spec 042 / 062: A01 bind tool `plan` — trình kế hoạch (thẻ bước) trước khi giao việc cho nhiều agent.
+                # Spec 042 / 062: A01 bind tool `plan_update` — trình kế hoạch (thẻ bước) trước khi giao việc cho nhiều agent.
                 return FakeResponse(output_parsed=decision(outcome_kind="plan_proposal", summary=None,
                     plan_title="Tìm nguyên nhân tỷ lệ sẵn sàng thấp (test)", plan_scope=f"Khu vực thử, mốc {FROZEN}",
                     plan_steps=[
@@ -115,7 +116,7 @@ class Script:
                                                 "(test)")]))
             # Spec 050: model thấy handle nguồn của con và cite bằng handle (port quy đổi về source_id).
             child_refs = sorted({item["source"] for child in context["child_results"].values()
-                                 for result in child["tool_results"] if result["tool_id"] == "code_sandbox"
+                                 for result in child["tool_results"] if result["tool_id"] == "sandbox_run"
                                  for item in result["evidence"]})
             return FakeResponse(
                 output_parsed=decision(summary="FleetAssessment (test)", report=report(
@@ -123,7 +124,7 @@ class Script:
                     "theo phân rã của A02, hạ tầng sạc theo A03 (thăm dò, test)", child_refs + ["sandbox:turn-1"])),
                 output=[code_call(self.calls[A01], container, "sum([san_sang]) / sum([mau_so])", logs="0.6")])
         if agent in (A02, A03):
-            tool, args = ("export_tinh_trang_xe", STATUS_ARGS) if agent == A02 else ("export_ha_tang_sac",
+            tool, args = ("fleet_export_vehicles", STATUS_ARGS) if agent == A02 else ("fleet_export_charging",
                                                                                       CHARGING_ARGS)
             if tool not in own:
                 return FakeResponse(output_parsed=decision(outcome_kind="tool_call", tool_id=tool,
@@ -137,10 +138,10 @@ class Script:
                 output=[code_call(self.calls[agent], container, "df = pd.read_csv(glob.glob('/mnt/data/*.csv')[0])",
                                   logs="ok")])
         if agent == A05:
-            if "export_kpi" not in own:
-                return FakeResponse(output_parsed=decision(outcome_kind="tool_call", tool_id="export_kpi",
+            if "fleet_export_kpi" not in own:
+                return FakeResponse(output_parsed=decision(outcome_kind="tool_call", tool_id="fleet_export_kpi",
                                                            tool_args_json=json.dumps(KPI_ARGS), summary=None))
-            meta = summaries(context, "export_kpi")[0]["meta"]
+            meta = summaries(context, "fleet_export_kpi")[0]["meta"]
             (effect,) = context["effects"]
             refs = ["sandbox:turn-1"]
             return FakeResponse(
@@ -165,11 +166,11 @@ def fleet(tmp_path_factory, fleet_test_db):
 
 
 def seed_fleet_plan_required(engine) -> int:
-    """Template GSM với A01 bind tool `plan` + skill lap-ke-hoach (Spec 062 sửa đổi 10/10/2026; giữ cố định cho test dù
+    """Template GSM với A01 bind tool `plan_update` + skill planning-work (Spec 062 sửa đổi 10/10/2026; giữ cố định cho test dù
     Template thật đổi cấu hình): luồng kế hoạch Spec 042 trên nội dung GSM."""
     template = load_template_dir(FLEET_TEMPLATE)
     agents = {agent.member_id: agent for agent in template.agents}
-    assert "plan" in agents[A01].tools and "lap-ke-hoach" in agents[A01].skills
+    assert "plan_update" in agents[A01].tools and "planning-work" in agents[A01].skills
     with engine.connect() as conn:
         seeded = conn.execute(select(template_current.c.version).where(template_current.c.org_id == ORG)).scalar_one_or_none()
     profiles = bind_people(load_people_file(FLEET_PEOPLE), template)
@@ -193,7 +194,7 @@ def flow(api, engine, database_url, monkeypatch, fleet):  # noqa: F811
 
 
 # Tool Google đọc (Spec 032), khai một lần cho mọi agent; thư mục theo `connector_scopes` của agent (Spec 039).
-DRIVE = {"drive_search", "drive_list_folder", "drive_read", "sheets_outline", "sheets_read_rendered"}
+DRIVE = {"drive_search", "drive_list", "drive_read", "sheets_describe", "sheets_read"}
 
 
 def by_agent(script: Script) -> dict[str, list[dict]]:
@@ -239,42 +240,42 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
             audit_events.c.event == "tool_call", audit_events.c.org_id == ORG,
             audit_events.c.run_id.in_(list(children.values())))).all()
         files = conn.execute(select(run_files.c.run_id, run_files.c.tool_id, run_files.c.name, run_files.c.row_count,
-                                    run_files.c.columns, run_files.c.content, run_files.c.origin,
+                                    run_files.c.columns, run_files.c.org_id, run_files.c.digest, run_files.c.origin,
                                     run_files.c.args).where(
             run_files.c.root_run_id == root)).all()
     assert set(children) == {A02, A03} and statuses == {A02: "succeeded", A03: "succeeded"}
     assert sorted((a.agent_id, a.resource_id, a.reason_code, a.actor_id) for a in audit) == sorted([
-        (A02, "export_tinh_trang_xe", "ok", MANAGER), (A03, "export_ha_tang_sac", "ok", MANAGER)])
+        (A02, "fleet_export_vehicles", "ok", MANAGER), (A03, "fleet_export_charging", "ok", MANAGER)])
 
     # File của run: CSV đầy đủ của export, mỗi agent file của mình; dữ liệu tới mốc đóng băng.
     # Spec 052 B1: dòng file mang args của lời gọi; `.meta.json` (origin meta) đi cạnh mỗi file.
     exported = {row.tool_id: row for row in files if row.origin == "tool_call"}
-    status_file = exported["export_tinh_trang_xe"]
+    status_file = exported["fleet_export_vehicles"]
     assert status_file.args and {row.name for row in files if row.origin == "meta"} == {
         f"{row.name}.meta.json" for row in exported.values()}
     assert status_file.run_id == children[A02] and status_file.columns[:3] == ["event_id", "vehicle_id", "ts"]
-    text = bytes(status_file.content).decode()
+    text = default_blob_store().get(status_file.org_id, status_file.digest).decode()  # Spec 064: byte trong kho blob
     lines = [line.split(",") for line in text.splitlines()[1:]]
     assert status_file.row_count > 0 and max(line[2] for line in lines) <= FROZEN
     assert {line[5] for line in lines} <= set(KV02_POINTS)
-    assert exported["export_ha_tang_sac"].run_id == children[A03]
+    assert exported["fleet_export_charging"].run_id == children[A03]
 
     grouped = by_agent(script)
     # Cô lập: tool và corpus theo agent; A01 không có tool xuất dữ liệu.
     tools = {agent: {tool["tool_id"] for tool in request_context(requests[0]).get("tools", [])}
              for agent, requests in grouped.items()}
-    # code_sandbox là tool hosted của provider, không nằm trong danh sách tool connector. Tool Drive (Spec 032) theo
+    # sandbox_run là tool hosted của provider, không nằm trong danh sách tool connector. Tool Drive (Spec 032) theo
     # thư mục của agent; tool ghi Sheet không bao giờ nằm trong danh sách (chỉ qua effect).
-    # Spec 057 (sửa 05/10): A01 đặt lịch họp — đọc lịch cá nhân của requester (tool connector) + find_meeting_time
+    # Spec 057 (sửa 05/10): A01 đặt lịch họp — đọc lịch cá nhân của requester (tool connector) + calendar_find_free_slots
     # (tool platform, không nằm trong danh sách tool connector).
-    assert tools[A01] == DRIVE | {"personal_calendar_list_events"}
+    assert tools[A01] == DRIVE | {"calendar_list_events"}
     # Spec 028 (bổ sung 07/10/2026): agent chuyên môn có thêm tool chỉ số của miền mình.
-    assert tools[A02] == {"describe_tinh_trang_xe", "export_tinh_trang_xe", "chi_so_san_sang_xe",
-                          "xe_chua_san_sang"} | DRIVE
-    assert tools[A03] == {"describe_ha_tang_sac", "export_ha_tang_sac", "chi_so_tram_sac"} | DRIVE
+    assert tools[A02] == {"fleet_describe_vehicles", "fleet_export_vehicles", "fleet_get_readiness",
+                          "fleet_list_unready_vehicles"} | DRIVE
+    assert tools[A03] == {"fleet_describe_charging", "fleet_export_charging", "fleet_get_station_metrics"} | DRIVE
     # Org chưa kết nối Google: corpus Drive pending, context ghi rõ chưa nạp; run vẫn chạy hết (Spec 032 §1). Chỉ corpus
     # full_context (quy định chung) nạp đầu run; quy định phòng ban là `indexed`: chỉ nằm trong danh sách corpus của
-    # retrieve_evidence, mỗi agent đúng corpus của mình.
+    # knowledge_search, mỗi agent đúng corpus của mình.
     first_a02 = request_context(grouped[A02][0])
     # Spec 050: full_context là {corpus, sections}; thẻ outline (Spec 053) giữ corpus_refs.
     corpora = {(item.get("corpus") or ", ".join(item["corpus_refs"]),): item
@@ -287,7 +288,7 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
     assert all(container_of(requests[-1]) for requests in grouped.values())  # mọi agent có sandbox
     # Model của A02 chỉ thấy tóm tắt + meta (sim_now, data_as_of), không thấy nội dung CSV.
     second = request_context(grouped[A02][1])
-    (summary,) = summaries(second, "export_tinh_trang_xe")
+    (summary,) = summaries(second, "fleet_export_vehicles")
     assert summary["meta"]["sim_now"] == FROZEN and summary["meta"]["clock_mode"] == "frozen"
     assert summary["meta"]["view"] == "api_tinh_trang_xe.vehicle_status_log" and summary["meta"]["truncated"] is False
     assert summary["meta"]["data_as_of"] <= FROZEN and summary["rows"] == status_file.row_count
@@ -330,7 +331,7 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
     assert all(item["report"] for item in synthesis.values())  # report của con (claim + công thức) tới A01
     calls = [json.loads(line) for line in call_log.read_text(encoding="utf-8").splitlines()[before:]]
     assert sorted((c["tool"], c["status"], c["sim_now"]) for c in calls) == [
-        ("export_ha_tang_sac", "ok", FROZEN), ("export_tinh_trang_xe", "ok", FROZEN)]
+        ("fleet_export_charging", "ok", FROZEN), ("fleet_export_vehicles", "ok", FROZEN)]
 
 
 def test_shift_start_routine_a05_evaluates_in_sandbox_and_needs_manager_approval(flow):
@@ -344,14 +345,14 @@ def test_shift_start_routine_a05_evaluates_in_sandbox_and_needs_manager_approval
     assert (run["agent_ref"], run["wait_reason"]) == (A05, "approval")
     proposal = client.get(f"/api/v1/approvals/{run['proposal_id']}", headers=headers(MANAGER)).json()
     assert (proposal["action"], proposal["recipient_ref"], proposal["approver_ref"]) == (
-        "canh_bao_doi_xe", MANAGER, MANAGER)
+        "fleet_send_alert", MANAGER, MANAGER)
     fields = proposal["canonical_payload"]["fields"]
     assert fields["kpi_snapshot_ts"] == KPI_TS and fields["rule_ids"] == "R01"
     a05 = by_agent(script)[A05]
     first = request_context(a05[0])
-    assert {tool["tool_id"] for tool in first.get("tools", [])} == {"describe_kpi", "export_kpi"} | DRIVE
+    assert {tool["tool_id"] for tool in first.get("tools", [])} == {"fleet_describe_kpi", "fleet_export_kpi"} | DRIVE
     assert not first.get("delegates")
-    (summary,) = summaries(request_context(a05[1]), "export_kpi")
+    (summary,) = summaries(request_context(a05[1]), "fleet_export_kpi")
     assert summary["meta"]["view"] == "api_noti_bot.kpi_snapshot" and summary["columns"][:2] == ["ts", "pham_vi"]
     # Snapshot 06:00/14:00/22:00 trong khung: 21/9 14:00 và 22:00, 22–28/9 mỗi ngày 3, 29/9 06:00 → 24 mốc ×
     # (12 điểm + 3 khu vực) × 8 KPI.
@@ -363,7 +364,7 @@ def test_shift_start_routine_a05_evaluates_in_sandbox_and_needs_manager_approval
     assert worker.resume_decided_runs()[0].status == "succeeded"
     effect = client.get(f"/api/v1/approvals/{run['proposal_id']}/effect", params={"revision": proposal["revision"]},
                         headers=headers(MANAGER)).json()
-    assert effect["status"] == "succeeded" and effect["task_ref"] and effect["effect_type"] == "canh_bao_doi_xe"
+    assert effect["status"] == "succeeded" and effect["task_ref"] and effect["effect_type"] == "fleet_send_alert"
     inbox = client.get("/api/v1/notifications", headers=headers(MANAGER)).json()["items"]
     assert any(n["kind"] == "task.assigned" and n["target_ref"] == effect["task_ref"] for n in inbox)
 
@@ -399,7 +400,7 @@ class NativeScript:
         own = {result["tool_id"] for result in context.get("tool_results", [])}
         if agent == A01:
             if not context.get("child_results") and not context.get("plan"):
-                return native_response(self.call("propose_plan", {
+                return native_response(self.call("plan_update", {
                     "title": "Tìm nguyên nhân tỷ lệ sẵn sàng thấp (test)", "scope": f"Khu vực thử, mốc {FROZEN}",
                     "steps": [{"step_id": "xe", "title": "Tỷ lệ sẵn sàng", "agent_ref": A02, "expected_output": "tỷ lệ"},
                               {"step_id": "sac", "title": "Trạm sạc", "agent_ref": A03, "expected_output": "cổng lỗi"},
@@ -414,18 +415,18 @@ class NativeScript:
                      "objective": f"Trạm sạc khu vực thử, khung 2 giờ trước {FROZEN} (test)"}]}))
             # Spec 050: model thấy handle nguồn của con và cite bằng handle (port quy đổi về source_id).
             child_refs = sorted({item["source"] for child in context["child_results"].values()
-                                 for result in child["tool_results"] if result["tool_id"] == "code_sandbox"
+                                 for result in child["tool_results"] if result["tool_id"] == "sandbox_run"
                                  for item in result["evidence"]})
             return native_response(
                 self.call("final_answer", {"summary": "FleetAssessment (test)", "report": report(
                     "Tỷ lệ sẵn sàng khu vực thử theo A02, hạ tầng sạc theo A03 (thăm dò, test)",
                     child_refs + ["sandbox:turn-1"])}),
                 code=[code_call(self.calls[A01], container, "sum([san_sang]) / sum([mau_so])", logs="0.6")])
-        tool, args = ("export_tinh_trang_xe", STATUS_ARGS) if agent == A02 else ("export_ha_tang_sac", CHARGING_ARGS)
+        tool, args = ("fleet_export_vehicles", STATUS_ARGS) if agent == A02 else ("fleet_export_charging", CHARGING_ARGS)
         if tool not in own:
             calls = [self.call(tool, args)]
             if agent == A02:  # hai lời gọi độc lập trong cùng một response
-                calls.insert(0, self.call("describe_tinh_trang_xe", {"view": "vehicle_status_log"}))
+                calls.insert(0, self.call("fleet_describe_vehicles", {"view": "vehicle_status_log"}))
             return native_response(*calls)
         meta = summaries(context, tool)[0]["meta"]
         return native_response(
@@ -455,7 +456,7 @@ def test_native_protocol_parallel_tools_sandbox_whole_run_append_only_and_citati
     with postgres_checkpointer(database_url) as cp:
         worker = worker_for(engine, cp, ORG, protocol="native")
         processed = worker.poll_once()
-        assert processed.status == "waiting_human", processed  # kế hoạch chờ duyệt (propose_plan)
+        assert processed.status == "waiting_human", processed  # kế hoạch chờ duyệt (plan_update)
         plan_run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(MANAGER)).json()
         approve(client, headers, MANAGER, plan_run["proposal_id"])
         (processed,) = worker.resume_decided_runs()
@@ -471,14 +472,14 @@ def test_native_protocol_parallel_tools_sandbox_whole_run_append_only_and_citati
                                     audit_events.c.run_id.in_(list(children.values())))).all()
     # Mỗi lời gọi song song qua gate riêng (audit tool_call cho từng lời gọi).
     assert sorted((a.agent_id, a.resource_id, a.reason_code) for a in audit) == sorted([
-        (A02, "describe_tinh_trang_xe", "ok"), (A02, "export_tinh_trang_xe", "ok"), (A03, "export_ha_tang_sac", "ok")])
+        (A02, "fleet_describe_vehicles", "ok"), (A02, "fleet_export_vehicles", "ok"), (A03, "fleet_export_charging", "ok")])
     grouped = by_agent(script)
     # Một response hai lời gọi = một lượt model: A02 chỉ có 2 lượt (song song, rồi kết quả).
     assert len(grouped[A02]) == 2
     first_a02, second_a02 = grouped[A02]
     added = second_a02["input"][len(first_a02["input"]):]
     assert [item["name"] for item in added if item.get("type") == "function_call"] == [
-        "describe_tinh_trang_xe", "export_tinh_trang_xe"]
+        "fleet_describe_vehicles", "fleet_export_vehicles"]
     assert [item.get("type") for item in added[:4]] == ["function_call", "function_call", "function_call_output",
                                                         "function_call_output"]
     # Spec 046: mỗi lượt của cùng agent bắt đầu bằng nguyên văn input lượt trước; instructions không đổi.
@@ -499,11 +500,11 @@ def test_native_protocol_parallel_tools_sandbox_whole_run_append_only_and_citati
     # cáo mỗi agent con, describe là tra cứu, export nằm dưới phép tính của con, tiêu đề không có ID.
     reports = {ref["agent_id"]: ref for ref in final["source_refs"] if ref["source_kind"] == "agent_report"}
     assert set(reports) == {A02, A03} and all(ref["title"].startswith("Báo cáo của ") for ref in reports.values())
-    (describe,) = [ref for ref in final["source_refs"] if ref["source_id"].startswith("mcp:describe_tinh_trang_xe:")]
+    (describe,) = [ref for ref in final["source_refs"] if ref["source_id"].startswith("mcp:fleet_describe_vehicles:")]
     assert (describe["source_kind"], describe["title"]) == ("lookup", "Danh mục dữ liệu tình trạng xe")
     assert describe["source_id"] in reports[A02]["derived_from"]
     status_export = next(ref for ref in final["source_refs"]
-                         if ref["source_id"].startswith("mcp:export_tinh_trang_xe:"))
+                         if ref["source_id"].startswith("mcp:fleet_export_vehicles:"))
     assert status_export["source_kind"] == "data"
     assert status_export["title"].startswith("Nhật ký trạng thái xe · D05 · D06 · D07 · D08")
     a02_calc = next(ref for ref in final["source_refs"] if ref["source_id"] == f"sandbox:{script.calls[A02]}")

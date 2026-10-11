@@ -26,7 +26,7 @@ function stubReadable() {
       return jsonResponse(config(COORDINATOR, { delegate_agent_ids: [SPECIALIST] }));
     }
     if (url.includes(`/api/v1/agents/${SPECIALIST}/configuration`)) {
-      return jsonResponse(config(SPECIALIST, { tool_ids: ['read_metrics'], skill_ids: ['stock-review'] }));
+      return jsonResponse(config(SPECIALIST, { tool_ids: ['metrics_query'], skill_ids: ['stock-review'] }));
     }
     if (url.includes('/api/v1/routines')) return jsonResponse({ items: [], next_cursor: null });
     return undefined;
@@ -156,7 +156,7 @@ describe('RegistryAgentProfile', () => {
     stubReadable();
     const onConfigure = vi.fn();
     renderProfile(SPECIALIST, onConfigure);
-    expect(await screen.findByText('read_metrics')).toBeInTheDocument();
+    expect(await screen.findByText('metrics_query')).toBeInTheDocument();
     expect(screen.getByText('stock-review')).toBeInTheDocument();
     expect(screen.getByText('Revision v2')).toBeInTheDocument();
     // "Nhận việc từ" lấy từ delegate_agent_ids của coordinator.

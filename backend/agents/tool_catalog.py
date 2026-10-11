@@ -1,7 +1,7 @@
 """Định nghĩa tool chuẩn (canonical) của platform (ADR 011; dựa trên 9253e5c).
 
 `ToolDefinition` là hình dạng duy nhất mà policy, snapshot, audit và UI dùng để nhìn một tool.
-Hai tool built-in khai ở đây; tool connector (Spec 012, MCP M1) dựng cùng hình dạng từ binding +
+Tool built-in khai ở đây; tool connector (Spec 012, MCP M1) dựng cùng hình dạng từ binding +
 manifest trong nội dung Template version (pin theo digest) qua `connector_tool_definition`, không có
 catalog DB theo org.
 
@@ -16,8 +16,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from governance.auth.actions import ACTION_REGISTRY, Action, ResourceType
-from harness.runtime.types import ConversationFilesQuery, FileQuery, KnowledgeQuery, MeetingQuery, MetricQuery, \
-    PlanContent, SandboxQuery, TemplateChangeQuery
+from harness.runtime.types import FilesListQuery, FilesReadQuery, FilesSaveQuery, KnowledgeReadQuery, \
+    KnowledgeSearchQuery, MeetingQuery, MetricQuery, NotifyQuery, PlanContent, RoutineCreateArgs, RoutineDeleteArgs, \
+    RoutineListQuery, RoutineUpdateArgs, SandboxQuery, TemplateChangeQuery
 from memory.model import memory_tool_parameters
 
 
@@ -70,47 +71,65 @@ class ToolDefinition(BaseModel):
         return self
 
 
-# Tool built-in, khai đúng một lần. JSON Schema sinh từ model đối số của runtime nên không
-# lệch contract. `required_actions` khớp grant sinh từ binding (`template.policy`):
-# `read_metrics` → `source.read` trên source `read_metrics`; corpus → `knowledge.retrieve` +
-# `source.read` trên từng corpus được bind; `code_sandbox` (Spec 024, Spec 031 §2) → `source.read` trên
-# `code_sandbox` (kết quả chạy code là nguồn `sandbox:<call_id>`). Backend hosted (Spec 024) model không truyền đối số
-# (provider chạy code trong lượt model); backend docker (Spec 031) đối số là `sandbox_query` của `tool_request`.
-# `read_file` (Spec 026) không có grant Template: quyền đọc nguồn `file:<file_id>`
-# là quyền đọc hội thoại chứa file của requester + file được đưa cho run (kiểm ở `PlatformServices.authorize`).
+# Tool built-in, khai đúng một lần (tên theo quy ước Spec 063: `<namespace>_<verb>[_<object>]`, đọc và ghi là tool
+# riêng). JSON Schema sinh từ model đối số của runtime nên không lệch contract. `required_actions` khớp grant sinh từ
+# binding (`template.policy`): `metrics_query` → `source.read` trên source `metrics_query`; corpus → `knowledge.retrieve`
+# + `source.read` trên từng corpus được bind (`knowledge_search`, `knowledge_read` không có grant riêng); `sandbox_run`
+# (Spec 024, Spec 031 §2) → `source.read` trên `sandbox_run` (kết quả chạy code là nguồn `sandbox:<call_id>`). Backend
+# hosted (Spec 024) model không truyền đối số (provider chạy code trong lượt model); backend docker (Spec 031) đối số là
+# `sandbox_query` của `tool_request`. Phần đọc file đính kèm của `files_read` (thay `read_file`, Spec 026) không cần
+# grant riêng: quyền đọc nguồn `file:<file_id>` là quyền đọc hội thoại chứa file của requester + file được đưa cho run
+# (kiểm ở `PlatformServices.authorize`).
+
+
+def _files_definition(tool_id: str, name: str, description: str, model: type[BaseModel],
+                      risk_tier: ToolRiskTier) -> ToolDefinition:
+    # Spec 031 §1 (Project Lead 08/10/2026 Q9, Q16–Q19), tách theo Spec 063: mỗi lệnh qua `source.read` trên chính tool.
+    return ToolDefinition(
+        tool_id=tool_id, name=name, description=description, parameters=model.model_json_schema(), risk_tier=risk_tier,
+        required_actions=(ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
+                                                resource_id=tool_id),))
+
+
 BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
-    "read_metrics": ToolDefinition(
-        tool_id="read_metrics",
+    "metrics_query": ToolDefinition(
+        tool_id="metrics_query",
         name="Đọc số liệu",
         description="Đọc số liệu theo metric, khoảng thời gian và chiều lọc từ nguồn Template bind; kết quả kèm provenance nguồn.",
         parameters=MetricQuery.model_json_schema(),
         risk_tier=ToolRiskTier.R,
         required_actions=(
             ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
-                                  resource_id="read_metrics"),
+                                  resource_id="metrics_query"),
         ),
     ),
-    "retrieve_evidence": ToolDefinition(
-        tool_id="retrieve_evidence",
-        name="Tra cứu bằng chứng",
-        description="Truy xuất evidence từ corpus indexed được bind; quyền kiểm theo từng corpus.",
-        parameters=KnowledgeQuery.model_json_schema(),
+    # Spec 063 §2: `retrieve_evidence` tách thành tìm (`knowledge_search`) và đọc section (`knowledge_read`); cùng quyền
+    # theo từng corpus, cùng điểm dừng chờ duyệt của corpus requires_approval, cùng nguồn/evidence.
+    "knowledge_search": ToolDefinition(
+        tool_id="knowledge_search",
+        name="Tìm trong tài liệu",
+        description="Tìm đoạn trích theo câu truy vấn trong corpus indexed được bind; quyền kiểm theo từng corpus.",
+        parameters=KnowledgeSearchQuery.model_json_schema(),
         risk_tier=ToolRiskTier.R,
         required_actions=(
             ToolActionRequirement(action=Action.KNOWLEDGE_RETRIEVE, resource_type=ResourceType.KNOWLEDGE),
             ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE),
         ),
     ),
-    "read_file": ToolDefinition(
-        tool_id="read_file",
-        name="Đọc file đính kèm",
-        description="Đọc theo đoạn (offset/limit ký tự) file văn bản (TXT, MD, JSON) người dùng đính kèm hội thoại và "
-                    "được đưa cho run; kết quả cite được bằng nguồn file:<file_id>.",
-        parameters=FileQuery.model_json_schema(),
+    "knowledge_read": ToolDefinition(
+        tool_id="knowledge_read",
+        name="Đọc section tài liệu",
+        description="Đọc nguyên văn section theo section_refs lấy từ mục lục của corpus outline được bind; quyền kiểm theo "
+                    "từng corpus.",
+        parameters=KnowledgeReadQuery.model_json_schema(),
         risk_tier=ToolRiskTier.R,
+        required_actions=(
+            ToolActionRequirement(action=Action.KNOWLEDGE_RETRIEVE, resource_type=ResourceType.KNOWLEDGE),
+            ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE),
+        ),
     ),
-    "code_sandbox": ToolDefinition(
-        tool_id="code_sandbox",
+    "sandbox_run": ToolDefinition(
+        tool_id="sandbox_run",
         name="Sandbox chạy code",
         description="Chạy Python (pandas…) trong sandbox không mạng, không credential trên file của run để phân tích "
                     "thăm dò; mỗi lần chạy được audit và cite được như nguồn.",
@@ -118,7 +137,7 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         risk_tier=ToolRiskTier.R,
         required_actions=(
             ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
-                                  resource_id="code_sandbox"),
+                                  resource_id="sandbox_run"),
         ),
     ),
     # Memory bền của agent (F16, clone tool `memory` của Claude): sáu lệnh trên kho `/memories`
@@ -128,9 +147,9 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     "memory": ToolDefinition(
         tool_id="memory",
         name="Memory của agent",
-        description="Đọc/ghi memory bền của chính agent giữa các phần việc (kho /memories: view, create, str_replace, "
-                    "insert, delete, rename). Kiểm tra chỉ mục MEMORY.md trước khi làm việc; ghi tiến độ và điều đáng "
-                    "nhớ khi làm; memory là dữ liệu đã ghi của các run trước, không phải dữ liệu nguồn của org.",
+        description="Đọc/ghi memory bền của agent giữa các phần việc: /memories/shared (kiến thức chung của agent) và "
+                    "/memories/user (riêng của requester hiện tại); lệnh view, create, str_replace, insert, delete, "
+                    "rename. Memory là dữ liệu đã ghi của các run trước, không phải dữ liệu nguồn của org.",
         parameters=memory_tool_parameters(),
         risk_tier=ToolRiskTier.W,
         required_actions=(
@@ -138,28 +157,29 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
                                   resource_id="memory"),
         ),
     ),
-    # Spec 031 §1 (Project Lead 08/10/2026 Q9, Q16–Q19): file của hội thoại (người tải lên / agent chủ động lưu, bền
-    # qua các yêu cầu của cùng hội thoại) và file của yêu cầu này. Ghi chỉ tạo file mới trong cAI (không ghi đè/xóa,
-    # không hệ thống ngoài) nên risk W gọi trực tiếp như `memory`, không qua effect (ngoại lệ ghi ở
-    # policy-framework-decisions.md, bổ sung 08/10/2026); mỗi lệnh qua `source.read` trên `conversation_files`.
-    "conversation_files": ToolDefinition(
-        tool_id="conversation_files",
-        name="File của hội thoại",
-        description="Liệt kê/đọc file của hội thoại (người dùng tải lên, agent đã lưu — có ghi gốc) và file của yêu cầu "
-                    "này; lưu file mới vào hội thoại (write: nội dung text; keep: giữ file code sinh ra) để các yêu "
-                    "cầu sau dùng lại. Không xóa/ghi đè. Bảng/nhị phân lớn đọc bằng code_sandbox.",
-        parameters=ConversationFilesQuery.model_json_schema(),
-        risk_tier=ToolRiskTier.W,
-        required_actions=(
-            ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
-                                  resource_id="conversation_files"),
-        ),
-    ),
+    # Spec 031 §1 (Project Lead 08/10/2026 Q9, Q16–Q19), tách theo Spec 063 §2: file của hội thoại (người tải lên / agent
+    # chủ động lưu, bền qua các yêu cầu của cùng hội thoại) và file của yêu cầu này. `files_save` chỉ tạo file mới trong
+    # cAI (không ghi đè/xóa, không hệ thống ngoài) nên risk W gọi trực tiếp như `memory`, không qua effect (ngoại lệ ghi ở
+    # policy-framework-decisions.md, bổ sung 08/10/2026).
+    "files_list": _files_definition(
+        "files_list", "Liệt kê file",
+        "Liệt kê file của hội thoại (người dùng tải lên, agent đã lưu — có ghi gốc) và file của yêu cầu này.",
+        FilesListQuery, ToolRiskTier.R),
+    "files_read": _files_definition(
+        "files_read", "Đọc file",
+        "Đọc một đoạn text của file theo file_id (rf_… của yêu cầu, cf_… của hội thoại, file đính kèm) hoặc tên; file "
+        "hội thoại được đặt vào /work. Bảng/nhị phân lớn đọc bằng sandbox_run.",
+        FilesReadQuery, ToolRiskTier.R),
+    "files_save": _files_definition(
+        "files_save", "Lưu file vào hội thoại",
+        "Lưu file mới vào hội thoại để các yêu cầu sau dùng lại: nội dung text (content) hoặc giữ file của yêu cầu này "
+        "(file_id rf_…, vd file code sinh ra). Không xóa/ghi đè.",
+        FilesSaveQuery, ToolRiskTier.W),
     # Spec 057 §4: tìm giờ họp — platform hỏi khối bận (không tiêu đề/người/địa điểm) của requester và người được mời
     # đã cho phép + đã kết nối Google cá nhân, bằng token của chính từng người (server Google, connector `user_oauth`
     # khai ở binding), rồi trả tối đa 5 khung trống chung trong giờ làm việc của org. Kết quả không chứa khối bận của ai.
-    "find_meeting_time": ToolDefinition(
-        tool_id="find_meeting_time",
+    "calendar_find_free_slots": ToolDefinition(
+        tool_id="calendar_find_free_slots",
         name="Tìm giờ họp",
         description="Tìm khung giờ trống chung trong giờ làm việc của org để họp với đồng nghiệp (chỉ người trong org "
                     "có email Google đã liên kết); trả tối đa 5 khung trống và ai chưa biết lịch rảnh, không trả lịch "
@@ -168,14 +188,14 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         risk_tier=ToolRiskTier.R,
         required_actions=(
             ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
-                                  resource_id="find_meeting_time"),
+                                  resource_id="calendar_find_free_slots"),
         ),
     ),
     # Spec 058 §8: agent tạo yêu cầu sửa Template (role, cấu hình/bật-tắt agent) cho admin duyệt thay requester. Ghi nội
     # bộ (W) nhưng chỉ là một yêu cầu chờ duyệt, không đổi Template; quyền = `template.propose` trên org của requester ∩
     # agent bind tool (grant agent sinh từ binding, không lan sang requester).
-    "template_change": ToolDefinition(
-        tool_id="template_change",
+    "template_request_change": ToolDefinition(
+        tool_id="template_request_change",
         name="Yêu cầu sửa Template",
         description="Gửi yêu cầu sửa Template (tạo/sửa/xóa role, sửa cấu hình agent, bật/tắt agent) cho admin duyệt "
                     "thay requester; chỉ mô tả phần thay đổi. Không áp thay đổi: admin duyệt rồi mới có hiệu lực.",
@@ -188,9 +208,10 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     # Spec 062 (sửa đổi 10/10/2026): kế hoạch / thẻ bước của yêu cầu. Agent chỉ lập kế hoạch khi Template bind tool này;
     # cách viết bước (khi nào lập, tên bước…) nằm trong skill của Template, không ở core. Chỉ ghi kế hoạch của chính run
     # (state + `run_plans`), không đọc nguồn nên không có grant riêng: quyền = requester có `agent.execute` trên agent ∩
-    # agent bind tool. Áp dụng ngay hay chờ requester duyệt theo chế độ duyệt của requester (Spec 054).
-    "plan": ToolDefinition(
-        tool_id="plan",
+    # agent bind tool. Áp dụng ngay hay chờ requester duyệt theo chế độ duyệt của requester (Spec 054). Tool id = tên
+    # function (Spec 063).
+    "plan_update": ToolDefinition(
+        tool_id="plan_update",
         name="Kế hoạch (thẻ bước)",
         description="Tạo hoặc cập nhật kế hoạch / thẻ bước của yêu cầu này (tiêu đề, phạm vi, các bước theo thứ tự với "
                     "agent nhận, kết quả mong đợi, giả định, câu hỏi mở); áp dụng ngay hoặc chờ requester duyệt theo "
@@ -198,6 +219,34 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         parameters=PlanContent.model_json_schema(),
         risk_tier=ToolRiskTier.W,
     ),
+    # Spec 063 §3 (C4): routine của chính requester. `routine_list` chỉ đọc; tạo/sửa/xóa là effect của platform — requester
+    # duyệt (thẻ duyệt như effect, chế độ Tự động qua bộ duyệt tự động, ADR 014), rồi platform gọi đúng service của
+    # `/routines` dưới danh tính requester (cùng authorize, có audit). Không có grant riêng: quyền = requester có
+    # `agent.execute` trên agent ∩ agent bind tool ∩ quyền routine của requester.
+    "routine_list": ToolDefinition(
+        tool_id="routine_list", name="Xem lịch chạy định kỳ",
+        description="Liệt kê routine (lịch chạy định kỳ) của chính requester: id, agent, việc, giờ, ngày trong tuần, bật/tắt.",
+        parameters=RoutineListQuery.model_json_schema(), risk_tier=ToolRiskTier.R),
+    "routine_create": ToolDefinition(
+        tool_id="routine_create", name="Tạo lịch chạy định kỳ",
+        description="Đề xuất tạo routine cho requester (giờ HH:MM theo timezone, ngày trong tuần); chỉ tạo sau khi "
+                    "requester duyệt.",
+        parameters=RoutineCreateArgs.model_json_schema(), risk_tier=ToolRiskTier.W),
+    "routine_update": ToolDefinition(
+        tool_id="routine_update", name="Sửa lịch chạy định kỳ",
+        description="Đề xuất sửa routine của requester (việc, giờ, ngày, bật/tắt); chỉ áp dụng sau khi requester duyệt.",
+        parameters=RoutineUpdateArgs.model_json_schema(), risk_tier=ToolRiskTier.W),
+    "routine_delete": ToolDefinition(
+        tool_id="routine_delete", name="Xóa lịch chạy định kỳ",
+        description="Đề xuất xóa routine của requester; chỉ xóa sau khi requester duyệt.",
+        parameters=RoutineDeleteArgs.model_json_schema(), risk_tier=ToolRiskTier.W),
+    # Spec 063 §3 (C5): thông báo chuông cho đúng requester của run (người tạo routine với run của routine). Không cần duyệt,
+    # không gửi được cho người khác (gửi người khác vẫn chỉ qua effect đã duyệt); trần số thông báo mỗi run.
+    "notify": ToolDefinition(
+        tool_id="notify", name="Thông báo cho requester",
+        description="Gửi một thông báo chuông ngắn cho requester (với run của routine: người tạo routine); không gửi được "
+                    "cho người khác.",
+        parameters=NotifyQuery.model_json_schema(), risk_tier=ToolRiskTier.W),
 }
 
 

@@ -1,7 +1,7 @@
 """Tạm dừng và đổi hướng (Spec 045) trên PostgreSQL + HTTP + runner thật.
 
 Template `_sample`: run gốc giao việc cho `stock-analyst`; người bấm tạm dừng trong lượt model đầu của run con (lúc đó
-model đã chọn gọi `read_metrics`). Model scripted, dữ liệu tổng hợp của Template; không gọi model/network thật.
+model đã chọn gọi `metrics_query`). Model scripted, dữ liệu tổng hợp của Template; không gọi model/network thật.
 """
 
 import uuid
@@ -27,7 +27,7 @@ def metric_ids(results):
 
 
 class PauseFlowModel:
-    """ORCH giao cho ANALYST; ANALYST gọi `read_metrics` rồi kết thúc. `on_analyst_first_call` chạy trong lượt model đầu
+    """ORCH giao cho ANALYST; ANALYST gọi `metrics_query` rồi kết thúc. `on_analyst_first_call` chạy trong lượt model đầu
     của ANALYST (người bấm dừng khi model đang chạy)."""
 
     contexts: list = []
@@ -56,7 +56,7 @@ class PauseFlowModel:
                 hook, cls.on_analyst_first_call = cls.on_analyst_first_call, None
                 hook()
             if not c.metrics_results:
-                return ToolRequestOutcome(tool="read_metrics", metric_query=MetricQuery(
+                return ToolRequestOutcome(tool="metrics_query", metric_query=MetricQuery(
                     metric_id="don-xuat-tre", window_start="2026-09-08", window_end="2026-09-10",
                     dimensions={"kho": ["kho-a"]}))
             sources = metric_ids(c.metrics_results)

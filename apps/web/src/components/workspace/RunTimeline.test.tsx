@@ -30,7 +30,7 @@ function item(overrides: Partial<RunActivityItem> & Pick<RunActivityItem, 'step_
 const ROOT = 'run-root';
 const CHILD = 'run-analyst';
 
-/** Run gốc giao việc cho chuyên viên phân tích; chuyên viên gọi read_metrics rồi đang suy nghĩ tiếp. */
+/** Run gốc giao việc cho chuyên viên phân tích; chuyên viên gọi metrics_query rồi đang suy nghĩ tiếp. */
 function runningView(): RunActivityView {
   return {
     run_id: ROOT, root_run_id: ROOT, items: [
@@ -42,7 +42,7 @@ function runningView(): RunActivityView {
       item({ step_id: `${CHILD}:step:1`, run_id: CHILD, agent_ref: ANALYST, kind: 'model_step', step_no: 1,
         outcome_kind: 'tool_call', tree_steps_used: 2, tree_budget: 48, reasoning_requested: true }),
       item({ step_id: `${CHILD}:tool:1`, run_id: CHILD, agent_ref: ANALYST, kind: 'tool_call', step_no: 1,
-        tool_id: 'read_metrics', args_preview: '{"metric_id":"don-xuat-tre"}', result_chars: 320, duration_ms: 1200 }),
+        tool_id: 'metrics_query', args_preview: '{"metric_id":"don-xuat-tre"}', result_chars: 320, duration_ms: 1200 }),
       item({ step_id: `${CHILD}:step:2`, run_id: CHILD, agent_ref: ANALYST, kind: 'model_step', step_no: 2,
         status: 'running', tree_steps_used: 6, tree_budget: 48, reasoning_requested: true, finished_at: null,
         duration_ms: null, started_at: at(20) }),
@@ -128,7 +128,7 @@ describe('RunTimeline', () => {
     expect(within(tree).getByText('Giao việc cho Phân tích mẫu')).toBeInTheDocument();
     const branch = within(tree).getByRole('list', { name: 'Phân tích mẫu' });
     const tool = within(branch).getByTestId('timeline-tool');
-    expect(tool).toHaveTextContent('read_metrics');
+    expect(tool).toHaveTextContent('metrics_query');
     expect(tool).toHaveTextContent('{"metric_id":"don-xuat-tre"}');
     expect(within(tool).getByRole('img', { name: 'Xong' })).toHaveTextContent('✓');
     expect(tool).toHaveTextContent('1,2 giây');

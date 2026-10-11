@@ -1,7 +1,7 @@
 """Đọc các lần chạy code trong sandbox của một run (Spec 024 §4: trace hiển thị code + output theo run).
 
 Quyền đọc theo run như `GET /runs/{id}` (`PlatformServices.get_run` → `authorize`). Code/output suy ra từ file của
-run nên viewer còn phải có `source.read` trên nguồn `sandbox:<call_id>` (tool `code_sandbox`) và trên nguồn tạo ra
+run nên viewer còn phải có `source.read` trên nguồn `sandbox:<call_id>` (tool `sandbox_run`) và trên nguồn tạo ra
 từng file đầu vào; thiếu quyền thì nội dung bị ẩn (`withheld`), giữ metadata lần chạy. Source viewer
 (`GET /sources/sandbox:<call_id>`) dựng lại evidence từ cùng bản ghi (`sandbox_evidence`).
 """
@@ -69,5 +69,5 @@ class SandboxServices:
         if evidence.source_ref.content_hash != expected_hash:
             raise Conflict("Nguồn đã đổi phiên bản; không trình bày dữ liệu mới như citation cũ.")
         return {"source_ref": evidence.source_ref.model_dump(mode="json"), "kind": "tool",
-                "title": "code_sandbox", "body": evidence.excerpt, "rows": [],
+                "title": "sandbox_run", "body": evidence.excerpt, "rows": [],
                 "passage_locator": evidence.passage_locator}

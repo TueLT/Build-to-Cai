@@ -83,7 +83,7 @@ def test_catalog_reads_template_display_and_falls_back_to_description_or_connect
 def test_template_source_display_is_not_serialized_when_absent_and_rejected_on_platform_tools():
     assert "source" not in ToolBinding(tool_id="x", connector="mcp").model_dump(mode="json")
     with pytest.raises(ValueError):
-        ToolBinding(tool_id="code_sandbox", source=ToolSourceDisplay(title="Phép tính"))
+        ToolBinding(tool_id="sandbox_run", source=ToolSourceDisplay(title="Phép tính"))
 
 
 # --- Cây nguồn ---
@@ -103,10 +103,10 @@ def tree():
         tool_results=[tool("describe_x", lookup, {}),
                       tool("export_x", export, {"view": "vehicle_status_asof", "filters": {"khu_vuc": "KV02"}},
                            json.dumps({"meta": {"data_as_of": "2026-09-29T06:00:00+07:00"}})),
-                      tool("code_sandbox", calc, {"code": "df.mean()"})])
+                      tool("sandbox_run", calc, {"code": "df.mean()"})])
     own_calc = ref("sandbox:ci_root", provider="sandbox", locator=sandbox_locator("ci_root", [export.source_id]))
     own = ChildResult(assignment_id="self", delegation_key="self", child_run_id="run_root", agent_id="a01",
-                      status="succeeded", tool_results=[tool("code_sandbox", own_calc, {"code": "x"})])
+                      status="succeeded", tool_results=[tool("sandbox_run", own_calc, {"code": "x"})])
     catalog = SourceCatalog(tools={"export_x": STATUS, "describe_x": ToolDisplay(kind="lookup", title="Danh mục x")},
                             corpora={"quy-dinh": "Quy định chung"}, agents={"a02": "Tình trạng xe"})
     return own, child, own_calc, calc, export, lookup, doc, catalog

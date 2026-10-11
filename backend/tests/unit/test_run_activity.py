@@ -118,7 +118,7 @@ def test_run_tree_emits_ordered_steps_tools_and_delegations():
     assert [name for name, _ in child] == ["run.step_started", "run.step_finished", "tool.call_started",
                                            "tool.call_finished", "run.step_started", "run.step_finished"]
     started, finished = child[2][1], child[3][1]
-    assert started["tool_id"] == "read_metrics" and "FIXTURE_metric_a" in started["args_preview"]
+    assert started["tool_id"] == "metrics_query" and "FIXTURE_metric_a" in started["args_preview"]
     assert finished["status"] == "ok" and finished["result_chars"] > 0 and finished["duration_ms"] >= 0
     # Giao việc được ghi trước bước đầu của run con; tổng hợp của run gốc sau khi mọi con xong.
     first_child_step = names.index("run.step_started", names.index("assignment.dispatched"))
@@ -133,7 +133,7 @@ def test_knowledge_tool_args_are_the_query_not_results():
     kb = run_id_of(h, topo.KB)
     (started,) = [k for k in activity.of("tool.call_started") if k["run_id"] == kb]
     (finished,) = [k for k in activity.of("tool.call_finished") if k["run_id"] == kb]
-    assert started["tool_id"] == "retrieve_evidence"
+    assert started["tool_id"] == "knowledge_search"
     assert json.loads(started["args_preview"]) == {"query": "FIXTURE query", "corpus_refs": ["FIXTURE_corpus"]}
     # Chỉ số ký tự kết quả; không có excerpt/nội dung kết quả trong event.
     assert set(finished) == {"run_id", "agent_id", "step_no", "tool_id", "status", "quality_flag", "business_status",

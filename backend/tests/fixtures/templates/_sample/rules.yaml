@@ -4,9 +4,9 @@ evidence:
   - rule_id: metrics-from-tool
     claim_type: metric
     require:
-      - {tool: read_metrics, status: ok}
+      - {tool: metrics_query, status: ok}
     on_missing: block
-    message: Số liệu phải lấy từ read_metrics trả về trong chính run này.
+    message: Số liệu phải lấy từ metrics_query trả về trong chính run này.
 # Approval rule giao việc cho role: mọi task (human task hoặc effect) giao cho reviewer phải được
 # requester duyệt trước, kể cả khi người nhận nằm trong chuỗi của requester. Effect vốn luôn cần duyệt.
 approval_rules:

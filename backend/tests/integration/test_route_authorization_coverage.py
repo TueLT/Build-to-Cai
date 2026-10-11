@@ -80,7 +80,7 @@ def seeded(engine, database_url):
             ids = {
                 "conversation_id": conversation_id, "request_id": request_id, "run_id": processed.run_id,
                 "proposal_id": run["proposal_id"], "task_id": effect["task_ref"], "notification_id": notification_id,
-                "routine_id": ROUTINE, "agent_id": ORCH, "member_id": MANAGER, "source_id": "read_metrics",
+                "routine_id": ROUTINE, "agent_id": ORCH, "member_id": MANAGER, "source_id": "metrics_query",
                 "model_ref": "model-coordinator", "file_id": uploaded.json()["file_id"], "thread_id": thread_id,
                 # `_sample` không khai phòng: mở một phòng bất kỳ → 404 như phòng mình không giữ role.
                 "room_id": "phong-kiem-thu", "message_id": message_id,

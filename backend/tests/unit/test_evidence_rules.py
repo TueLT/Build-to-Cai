@@ -1,6 +1,6 @@
 """Evidence rule engine của org Template (ADR 010 §6, Spec 009 §7) thay luật T10 hardcode.
 
-Rule lấy từ `rules.yaml` của `_sample` (số liệu phải từ read_metrics) và `_sample_b` (giả thuyết
+Rule lấy từ `rules.yaml` của `_sample` (số liệu phải từ metrics_query) và `_sample_b` (giả thuyết
 phải cite corpus). Graph coordinator chạy với model/port giả trong bộ nhớ; dữ liệu tổng hợp.
 """
 
@@ -34,7 +34,7 @@ def ref(source_id: str) -> SourceRef:
                      citation_ref=source_id, synthetic=True, access_ref=source_id)
 
 
-def metrics(status="ok", source_id="read_metrics") -> MetricsResult:
+def metrics(status="ok", source_id="metrics_query") -> MetricsResult:
     ok = status == "ok"
     return MetricsResult(status=status, metric_id="don-xuat-tre", window=MetricWindow(start=date(2026, 9, 8), end=date(2026, 9, 10)),
                          dimensions={"kho": ["kho-a"]}, value=24.0 if ok else None, unit="đơn", formula_ref="sum(value)",
@@ -60,19 +60,19 @@ def test_returned_sources_are_keyed_by_tool_and_status_and_include_own_context()
         [child("a", "m", metrics_results=[metrics(), metrics("no_data", "khac")]),
          child("b", "k", knowledge_results=[knowledge("service-handbook")])],
         own_knowledge=[knowledge("service-glossary", strategy="full_context")])
-    assert returned[("read_metrics", "ok")] == {"read_metrics"}
-    assert returned[("read_metrics", "no_data")] == {"khac"}
-    assert returned[("retrieve_evidence", "ok")] == {"service-handbook", "service-glossary"}
+    assert returned[("metrics_query", "ok")] == {"metrics_query"}
+    assert returned[("metrics_query", "no_data")] == {"khac"}
+    assert returned[("knowledge_search", "ok")] == {"service-handbook", "service-glossary"}
 
 
 def test_rule_claim_types_block_and_add_limitation():
     rules = (
-        EvidenceRuleSpec("metric-rule", "metric", (Requirement("read_metrics", "ok"),), "block", "Số liệu cần tool."),
-        EvidenceRuleSpec("hypo-rule", "hypothesis", (Requirement("retrieve_evidence", "ok"),), "add_limitation", "Giả thuyết chưa cite."),
+        EvidenceRuleSpec("metric-rule", "metric", (Requirement("metrics_query", "ok"),), "block", "Số liệu cần tool."),
+        EvidenceRuleSpec("hypo-rule", "hypothesis", (Requirement("knowledge_search", "ok"),), "add_limitation", "Giả thuyết chưa cite."),
     )
-    returned = {("read_metrics", "ok"): {"read_metrics"}, ("retrieve_evidence", "ok"): {"kb"}}
+    returned = {("metrics_query", "ok"): {"metrics_query"}, ("knowledge_search", "ok"): {"kb"}}
     plain = Observation(statement="Nhận xét chung", source_refs=["kb"])  # không phải claim số liệu
-    good = Observation(statement="24 đơn", source_refs=["read_metrics"], metric_id="don-xuat-tre")
+    good = Observation(statement="24 đơn", source_refs=["metrics_query"], metric_id="don-xuat-tre")
     bad = Observation(statement="30 đơn", source_refs=["kb"], metric_id="don-xuat-tre")
     hypo_ok = Hypothesis(statement="h", basis="b", needs_verification="n", source_refs=["kb"])
     hypo_bad = Hypothesis(statement="h2", basis="b", needs_verification="n")
@@ -84,11 +84,11 @@ def test_rule_claim_types_block_and_add_limitation():
 
 def test_claim_type_and_numeric_text_decide_metric_claims():
     """Phase E: claim_type khai tường minh; câu có số mà không cite nguồn số liệu là claim metric."""
-    rules = (EvidenceRuleSpec("metric-rule", "metric", (Requirement("read_metrics", "ok"),), "block", "Số liệu cần tool."),)
-    returned = {("read_metrics", "ok"): {"read_metrics"}, ("retrieve_evidence", "ok"): {"kb"}}
+    rules = (EvidenceRuleSpec("metric-rule", "metric", (Requirement("metrics_query", "ok"),), "block", "Số liệu cần tool."),)
+    returned = {("metrics_query", "ok"): {"metrics_query"}, ("knowledge_search", "ok"): {"kb"}}
     disguised = Observation(statement="Tồn kho giảm 20% so với tuần trước", source_refs=["kb"], claim_type="observation")
     declared = Observation(statement="Tồn kho giảm mạnh", source_refs=["kb"], claim_type="metric")
-    cited = Observation(statement="Kho-a có 24 đơn xuất trễ", source_refs=["read_metrics"], claim_type="observation")
+    cited = Observation(statement="Kho-a có 24 đơn xuất trễ", source_refs=["metrics_query"], claim_type="observation")
     wording = Observation(statement="Quy định yêu cầu rà soát khi tồn kho thấp", source_refs=["kb"], claim_type="observation")
     outcome = evaluate_rules(rules, observations=[disguised, declared, cited, wording], hypotheses=[], returned=returned)
     assert outcome.blocked == ["Số liệu cần tool. (rule metric-rule: observations[0], observations[1])"]
@@ -97,15 +97,15 @@ def test_claim_type_and_numeric_text_decide_metric_claims():
 
 
 def test_observation_declared_as_hypothesis_is_checked_by_hypothesis_rule():
-    rules = (EvidenceRuleSpec("hypo", "hypothesis", (Requirement("retrieve_evidence", "ok"),), "block", "Cần cite."),)
-    returned = {("retrieve_evidence", "ok"): {"kb"}}
+    rules = (EvidenceRuleSpec("hypo", "hypothesis", (Requirement("knowledge_search", "ok"),), "block", "Cần cite."),)
+    returned = {("knowledge_search", "ok"): {"kb"}}
     guess = Observation(statement="Có thể do cấu hình mạng", source_refs=["khac"], claim_type="hypothesis")
     outcome = evaluate_rules(rules, observations=[guess], hypotheses=[], returned=returned)
     assert outcome.blocked == ["Cần cite. (rule hypo: observations[0])"]
 
 
 def test_block_rule_degrades_to_limitation_when_nothing_to_block():
-    rules = (EvidenceRuleSpec("hypo", "hypothesis", (Requirement("retrieve_evidence", "ok"),), "block", "Cần cite."),)
+    rules = (EvidenceRuleSpec("hypo", "hypothesis", (Requirement("knowledge_search", "ok"),), "block", "Cần cite."),)
     outcome = evaluate_rules(rules, observations=[], hypotheses=[Hypothesis(statement="h", basis="b", needs_verification="n")],
                              returned={}, degrade_block=True)
     assert outcome.blocked == [] and outcome.limitations == ["Cần cite."]
@@ -187,18 +187,18 @@ def run_graph(template, drafts, children, own_context=None):
     return graph.get_state(config), model
 
 
-METRIC_OK = Observation(statement="Kho-a có 24 đơn xuất trễ", source_refs=["read_metrics"], metric_id="don-xuat-tre")
+METRIC_OK = Observation(statement="Kho-a có 24 đơn xuất trễ", source_refs=["metrics_query"], metric_id="don-xuat-tre")
 
 
 def test_sample_metric_claim_from_read_metrics_ok_reaches_approval():
-    state, model = run_graph(SAMPLE, [proposal(SAMPLE, observations=[METRIC_OK], source_refs=["read_metrics"])],
+    state, model = run_graph(SAMPLE, [proposal(SAMPLE, observations=[METRIC_OK], source_refs=["metrics_query"])],
                              [child("stock-analyst", "m", metrics_results=[metrics()])])
     assert state.next == ("await_decision",) and state.values["proposal"]["candidates"] == ["user-recipient"]
     assert model.phases == ["act", "synthesize"]
 
 
 def test_sample_metric_claim_without_ok_metrics_is_blocked_before_approval():
-    state, model = run_graph(SAMPLE, [proposal(SAMPLE, observations=[METRIC_OK], source_refs=["read_metrics"])],
+    state, model = run_graph(SAMPLE, [proposal(SAMPLE, observations=[METRIC_OK], source_refs=["metrics_query"])],
                              [child("stock-analyst", "m", metrics_results=[metrics("no_data")])])
     rule = SAMPLE.rules.evidence[0]
     assert not state.next and state.values["proposal"] is None
@@ -211,7 +211,7 @@ def test_sample_metric_claim_without_ok_metrics_is_blocked_before_approval():
 def test_sample_block_is_repaired_when_model_removes_the_unsupported_metric_claim():
     plain = Observation(statement="Quy định kho có ngưỡng cảnh báo tồn kho tối thiểu", source_refs=["stock-policy"],
                         claim_type="observation")
-    drafts = [proposal(SAMPLE, observations=[METRIC_OK], source_refs=["read_metrics"]),
+    drafts = [proposal(SAMPLE, observations=[METRIC_OK], source_refs=["metrics_query"]),
               proposal(SAMPLE, observations=[plain], source_refs=["stock-policy"])]
     state, model = run_graph(SAMPLE, drafts, [
         child("stock-analyst", "m", metrics_results=[metrics("error")]),
@@ -237,8 +237,8 @@ def test_cited_source_must_be_returned_in_the_same_run():
     assert state.values["result"]["reason"] == "evidence_missing"
     # Source không được trả về trong run → bất biến platform (unsupported_claim), không tới rule: sửa một lần rồi lượt
     # cuối không tool (AB-14), không có proposal.
-    ghost = Observation(statement="24 đơn", source_refs=["read_metrics"], metric_id="don-xuat-tre")
-    state, model = run_graph(SAMPLE, [proposal(SAMPLE, observations=[ghost], source_refs=["read_metrics"])],
+    ghost = Observation(statement="24 đơn", source_refs=["metrics_query"], metric_id="don-xuat-tre")
+    state, model = run_graph(SAMPLE, [proposal(SAMPLE, observations=[ghost], source_refs=["metrics_query"])],
                              [child("policy-reader", "p", knowledge_results=[knowledge("stock-policy", strategy="full_context")])])
     assert model.phases[-2:] == ["repair", "finalize"] and not state.values.get("proposal")
     assert state.values["status"] == "succeeded" and state.values["partial"]["reason"] == "model_output_invalid"

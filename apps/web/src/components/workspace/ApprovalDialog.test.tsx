@@ -61,6 +61,21 @@ describe('ApprovalDialog — phiếu duyệt tối giản trong hội thoại', 
     expect(dialog).not.toHaveTextContent('digest');
   });
 
+  it('Spec 063 §3: đề xuất routine của requester hiện tiêu đề, mô tả lịch và các trường — không "chuyển cho" ai', async () => {
+    open({
+      ...VIEW, action: 'routine_create', recipient_ref: 'tool:routine_create', tool_effect: null,
+      canonical_payload: { title: 'Tạo lịch chạy 07:00 (Thứ 2–Thứ 6): Liệt kê xe chưa sẵn sàng',
+        summary: 'Lịch chạy định kỳ mới: lúc 07:00 (Asia/Ho_Chi_Minh), Thứ 2–Thứ 6.',
+        fields: { schedule: '07:00', weekdays: '1,2,3,4,5' } },
+    });
+    const dialog = await screen.findByRole('dialog');
+    const runs = within(dialog).getByTestId('approval-runs');
+    expect(runs).toHaveTextContent('Lịch chạy định kỳ của bạn');
+    expect(runs).toHaveTextContent('Thứ 2–Thứ 6');
+    expect(runs).toHaveTextContent('1,2,3,4,5');
+    expect(runs).not.toHaveTextContent('Sẽ chuyển cho');
+  });
+
   it('Duyệt gửi đúng revision + version, báo đã quyết định rồi đóng', async () => {
     const { stub, onClose, onDecided } = open();
     fireEvent.click(await screen.findByRole('button', { name: 'Duyệt' }));

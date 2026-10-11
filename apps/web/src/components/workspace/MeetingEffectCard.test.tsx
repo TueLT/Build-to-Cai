@@ -22,7 +22,7 @@ const calendarTool = (name: string) => ({
 
 const createView = (fields: Record<string, unknown>, tool = 'personal_calendar_create_event') => ({
   proposal_id: 'prop-1', run_id: 'run-1', revision: 1, version: 1, status: 'pending', kind: 'effect',
-  action: 'lich_hop_tao', approver_ref: MANAGER, recipient_ref: 'gsm-quan-ly-doi-xe', candidates: [], content_digest: 'd',
+  action: 'calendar_create_event', approver_ref: MANAGER, recipient_ref: 'gsm-quan-ly-doi-xe', candidates: [], content_digest: 'd',
   expires_at: '2099-01-01T00:00:00Z', source_refs: [], effect_ref: null, step: null,
   canonical_payload: { title: 'Đặt họp rà soát', summary: 'Đề xuất họp.', fields },
   tool_effect: calendarTool(tool),
@@ -54,7 +54,7 @@ describe('MeetingEffectCard — thẻ duyệt sự kiện lịch họp (Spec 057
   it('nhận diện tool Calendar cá nhân theo tool_id hoặc remote_tool', () => {
     expect(calendarAction(calendarTool('personal_calendar_create_event') as never)).toBe('create');
     expect(calendarAction({ ...calendarTool('x'), tool_id: 'google-personal.personal_calendar_update_event' } as never)).toBe('update');
-    expect(calendarAction({ ...calendarTool('personal_calendar_delete_event'), tool_id: 'lich_hop_huy' } as never)).toBe('delete');
+    expect(calendarAction({ ...calendarTool('personal_calendar_delete_event'), tool_id: 'calendar_delete_event' } as never)).toBe('delete');
     expect(calendarAction(calendarTool('calendar_create_event') as never)).toBeNull();
     expect(calendarAction(null)).toBeNull();
   });

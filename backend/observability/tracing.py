@@ -10,12 +10,12 @@ Cây span:
     <agent gốc> (chain, = trace)
       ├─ start | resume:approval | resume:reply | resume:paused | resume:provider_backoff | resume:children | resume
       │    ├─ openai.responses (llm: model, input, output, token usage, tóm tắt suy nghĩ; mỗi lần thử một span)
-      │    │    └─ code_sandbox (tool: code + output rút gọn)
+      │    │    └─ tool:sandbox_run (tool: code + output rút gọn; backend hosted)
       │    ├─ model.attempt / sandbox.attempt (lần thử lỗi tạm thời: status, mã lỗi, Retry-After, chờ — Spec 051)
       │    ├─ model.rate_wait (chờ chỗ trong bucket TPM dùng chung — Spec 051)
       │    ├─ provider.wait (run chờ provider ngoài lượt: retry_at — Spec 051)
       │    ├─ tool:<tool_id> (tool: args + kết quả như harness đã cắt)
-      │    │    ├─ openai.responses (llm: rerank passage của retrieve_evidence, khi bật)
+      │    │    ├─ openai.responses (llm: rerank passage của knowledge_search, khi bật)
       │    │    └─ retrieval.rank (chain: hạng vector/từ khóa, RRF, điểm rerank từng passage)
       │    ├─ effect:<tool_id> (tool: tool ghi của effect đã duyệt)
       │    └─ human.wait (lượt dừng chờ người: wait_reason, câu hỏi, proposal; `paused` = tạm dừng, Spec 045)
@@ -305,9 +305,9 @@ class Tracer:
     def wrap_openai(self, client: Any) -> Any:
         return TracedOpenAI(client, self)
 
-    def wrap_tool_port(self, port: Any, *, tool_id: str | None = None) -> Any:
-        """`tool_id`: port built-in một tool có method `run` (`code_sandbox` backend docker, `conversation_files`) →
-        span `tool:<tool_id>`."""
+    def wrap_tool_port(self, port: Any, *, tool_id: str | Callable[[Any], str] | None = None) -> Any:
+        """`tool_id`: port built-in có method `run` (`sandbox_run` backend docker; `files_list`/`files_read`/`files_save`
+        dùng chung một port nên `tool_id` là hàm của đối số đầu, Spec 063) → span `tool:<tool_id>`."""
         return port if port is None else TracedToolPort(port, self, tool_id=tool_id)
 
     def wrap_effect_call(self, call: Callable[[Any], Any]) -> Callable[[Any], Any]:
@@ -328,7 +328,7 @@ class Tracer:
 
     def record_step(self, name: str, inputs: Mapping[str, Any], outputs: Mapping[str, Any], *,
                     started_at: datetime | None = None, error: str | None = None) -> None:
-        """Một bước đã xong bên trong span hiện hành (ví dụ xếp hạng truy xuất dưới `tool:retrieve_evidence`): span con
+        """Một bước đã xong bên trong span hiện hành (ví dụ xếp hạng truy xuất dưới `tool:knowledge_search`): span con
         `chain` mở và đóng ngay; ngoài một lượt run (không có span cha) thì bỏ qua. `started_at`: bước có thời lượng
         (span bắt đầu từ lúc bước bắt đầu, ví dụ `context:build`, `sandbox:exec`); `error`: bước lỗi."""
         self.end(self.start_child(name, "chain", inputs=inputs, started_at=started_at), outputs=outputs, error=error)
@@ -677,29 +677,34 @@ def _segment_input(graph_input: Any) -> tuple[str, dict[str, Any]]:
 
 
 def _describe_tool(method: str, args: tuple[Any, ...], kwargs: dict[str, Any],
-                   tool_id: str | None = None) -> tuple[str, dict[str, Any]]:
+                   tool_id: str | Callable[[Any], str] | None = None) -> tuple[str, dict[str, Any]]:
+    """Tên span = `tool:<tool_id>` với tool_id là tên built-in model gọi (Spec 063: một tên xuyên suốt); method của port
+    (`read_metrics`, `retrieve_evidence`, `read_file`) là tên nội bộ."""
     first = args[0] if args else None
     if method == "run" and tool_id:
-        return f"tool:{tool_id}", {"tool_id": tool_id, "args": jsonable(first)}
+        name = tool_id(first) if callable(tool_id) else tool_id
+        return f"tool:{name}", {"tool_id": name, "args": jsonable(first)}
     if method == "call_tool":
         tool_id = str(getattr(first, "tool_id", "") or "")
         return f"tool:{tool_id}", {"tool_id": tool_id, "args": jsonable(getattr(first, "args", None))}
     if method == "read_metrics":
-        return "tool:read_metrics", {"metric_query": jsonable(first)}
+        return "tool:metrics_query", {"metric_query": jsonable(first)}
     if method == "retrieve_evidence":
-        return "tool:retrieve_evidence", {"knowledge_query": jsonable(first),
-                                          "approved_corpora": jsonable(kwargs.get("approved_corpora"))}
-    return "tool:read_file", {"file_query": jsonable(first)}
+        name = "knowledge_read" if getattr(first, "section_refs", None) else "knowledge_search"
+        return f"tool:{name}", {"knowledge_query": jsonable(first),
+                                "approved_corpora": jsonable(kwargs.get("approved_corpora"))}
+    return "tool:files_read", {"file_query": jsonable(first)}
 
 
+# Method của port tool được trace (tên nội bộ của port; span mang tên tool, xem `_describe_tool`).
 TOOL_METHODS = ("call_tool", "read_metrics", "retrieve_evidence", "read_file")
 
 
 class TracedToolPort:
-    """Bọc port tool (connector MCP, read_metrics, retrieve_evidence, read_file; `run` của port built-in một tool khi có
-    `tool_id`); method khác chuyển nguyên."""
+    """Bọc port tool (connector MCP, metrics_query, knowledge_search/knowledge_read, phần đọc file đính kèm của
+    files_read; `run` của port built-in khi có `tool_id`); method khác chuyển nguyên."""
 
-    def __init__(self, port: Any, tracer: Tracer, *, tool_id: str | None = None) -> None:
+    def __init__(self, port: Any, tracer: Tracer, *, tool_id: str | Callable[[Any], str] | None = None) -> None:
         self._port = port
         self._tracer = tracer
         self._tool_id = tool_id
@@ -938,7 +943,7 @@ def _model_outputs(response: Any) -> dict[str, Any]:
 
 
 def _sandbox_spans(tracer: Tracer, parent: Span, response: Any) -> None:
-    """Mỗi lần chạy code (`code_interpreter_call`) trong response là một span `code_sandbox` dưới span model."""
+    """Mỗi lần chạy code (`code_interpreter_call`) trong response là một span `tool:sandbox_run` dưới span model."""
     from harness.runtime.sandbox.runtime import MAX_EXCERPT_CHARS
 
     def cut(text: str) -> str:
@@ -954,7 +959,7 @@ def _sandbox_spans(tracer: Tracer, parent: Span, response: Any) -> None:
                 logs.append(str(getattr(output, "logs", "") or ""))
             elif kind == "image":
                 images += 1
-        span = tracer.start_child("code_sandbox", "tool", parent=parent,
+        span = tracer.start_child("tool:sandbox_run", "tool", parent=parent,
                                   inputs={"code": cut(str(getattr(item, "code", "") or ""))},
                                   metadata={"call_id": str(getattr(item, "id", "") or "")})
         status = str(getattr(item, "status", "completed") or "completed")

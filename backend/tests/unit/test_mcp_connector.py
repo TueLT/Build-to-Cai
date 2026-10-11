@@ -70,7 +70,7 @@ def variant(tmp_path: Path, tool_yaml: str | None = None, *, agent_tools: str | 
     if agent_tools is not None:
         path = target / "agents" / f"{AGENT}.yaml"
         path.write_text(path.read_text(encoding="utf-8").replace(
-            "tools: [retrieve_evidence, ticket_lookup]", f"tools: {agent_tools}"), encoding="utf-8")
+            "tools: [knowledge_search, ticket_lookup]", f"tools: {agent_tools}"), encoding="utf-8")
     if coordinator_tools is not None:
         path = target / "agents" / "triage-lead.yaml"
         path.write_text(path.read_text(encoding="utf-8").replace("tools: []", f"tools: {coordinator_tools}"),
@@ -139,7 +139,7 @@ def test_template_without_connector_tools_keeps_digest_shape():
     (None, mcp_tool(tier="Z"), "tools.yaml: tools[1].params.risk_tier: Input should be 'R', 'RX', 'W' or 'X'"),
     (None, mcp_tool() + "    manifest: {input_schema: {}}\n", "tools.yaml: tools[1].manifest: Extra inputs are not permitted"),
     (None, mcp_tool(extra="      auth_ref: env:MCP_TEST_TOKEN_UNSET\n"), "tools.yaml: tools[1].params.auth_ref: chưa đặt biến môi trường MCP_TEST_TOKEN_UNSET"),
-    (None, mcp_tool() + "  - tool_id: read_metrics\n    connector: mcp\n    params: {server_ref: env:X, remote_tool: t, risk_tier: R}\n",
+    (None, mcp_tool() + "  - tool_id: metrics_query\n    connector: mcp\n    params: {server_ref: env:X, remote_tool: t, risk_tier: R}\n",
      "tools.yaml: tools[2].connector: connector 'mcp' không dùng được cho metrics"),
 ])
 def test_seed_rejects_bad_mcp_bindings_with_field_path(tmp_path, monkeypatch, setup, tool_yaml, expected):
@@ -336,7 +336,7 @@ def test_server_down_gives_structured_error(monkeypatch, tmp_path):
 
 def test_timeout_and_response_caps(tmp_path, mcp_fixture_server):
     directory = variant(tmp_path, SAMPLE_TOOL + mcp_tool("slow_check", remote="slow_lookup") + mcp_tool("bulk_check", remote="bulk_export"),
-                        agent_tools="[retrieve_evidence, slow_check, bulk_check]")
+                        agent_tools="[knowledge_search, slow_check, bulk_check]")
     template = load_template_dir(directory)
     slow = gateway(template, settings=McpSettings(timeout_seconds=0.5, max_response_bytes=1_000_000, max_output_chars=8000))[0]
     result = call(slow, {"seconds": 3}, tool_id="slow_check")

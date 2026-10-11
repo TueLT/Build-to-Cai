@@ -35,8 +35,8 @@ def new_id():
 def body(version, **changes):
     return {"expected_template_version": version, "member_id": new_id(), "display_name": "Trợ lý kho",
             "position": "Tra cứu số liệu kho", "responsibilities": "Đọc số liệu kho khi được giao",
-            "instructions": "Dùng read_metrics; chỉ báo số có nguồn.", "supervisor_role": "ops-manager",
-            "tools": ["read_metrics"], "delegates": [READER], "effects": ["assign_task"], "reports_to": None} | changes
+            "instructions": "Dùng metrics_query; chỉ báo số có nguồn.", "supervisor_role": "ops-manager",
+            "tools": ["metrics_query"], "delegates": [READER], "effects": ["assign_task"], "reports_to": None} | changes
 
 
 def audits(engine, event):
@@ -76,8 +76,9 @@ def test_only_role_with_agent_create_sees_options_limited_to_what_it_holds(sampl
     data = options.json()
     assert data["template_version"] == current_version(engine)
     assert data["supervisor_roles"] == ["ops-manager"] and data["default_model_ref"] == "model-specialist"
-    # Manager có template.propose nên gắn được cả template_change (agent gửi yêu cầu sửa Template thay người chạy).
-    assert [t["tool_id"] for t in data["tool_options"]] == ["read_metrics", "memory", "template_change"]
+    # Manager có template.propose nên gắn được cả template_request_change (agent gửi yêu cầu sửa Template thay người
+    # chạy).
+    assert [t["tool_id"] for t in data["tool_options"]] == ["metrics_query", "memory", "template_request_change"]
     assert [c["corpus_id"] for c in data["corpus_options"]] == ["stock-policy"]
     assert {d["agent_id"] for d in data["delegate_options"]} == {ORCH, ANALYST, READER}
     assert [e["effect_type"] for e in data["effect_options"]] == ["assign_task"]
@@ -126,7 +127,7 @@ def test_create_agent_new_version_audit_idempotency_and_conflict(sample, engine)
     assert (config["can_configure"], config["can_propose"]) == (False, True)
     # Admin (role.manage) được thêm agent.read + agent.configure trên agent mới để duyệt/lưu cấu hình của nó.
     assert client.get(f"/api/v1/agents/{NEW}/configuration", headers=headers(ADMIN)).json()["can_configure"] is True
-    assert config["tool_ids"] == ["read_metrics"] and config["delegate_agent_ids"] == [READER]
+    assert config["tool_ids"] == ["metrics_query"] and config["delegate_agent_ids"] == [READER]
     assert config["model_ref"] == "model-specialist" and config["disabled"] is False
     assert config["shared_instructions"].startswith("# Quy ước chung")  # Spec 048: chỉ đọc
     # Gắn dưới agent cha là sửa cấu hình của cha nên người giám sát không tự làm được: agent mới đứng độc lập.
@@ -152,10 +153,10 @@ def test_create_rejects_escalation_with_clear_reason(sample, engine):
         (dict(minimal, delegates=[ANALYST]), f"delegate_not_held:{ANALYST}"),
         (dict(minimal, effects=["assign_task"]), "effect_not_held:assign_task"),
         (dict(minimal, reports_to=ORCH), f"parent_not_configurable:{ORCH}"),
-        (dict(minimal, tools=["retrieve_evidence"]), "tool_not_held:retrieve_evidence"),
-        # Spec 016 Q9e'' (acceptance 7): reviewer không chạy được agent nào có read_metrics nên không gắn được,
+        (dict(minimal, tools=["knowledge_search"]), "tool_not_held:knowledge_search"),
+        # Spec 016 Q9e'' (acceptance 7): reviewer không chạy được agent nào có metrics_query nên không gắn được,
         # dù role vẫn có `source.read` để đọc số liệu được trích trong task giao cho mình.
-        (dict(minimal, tools=["read_metrics"]), "tool_not_held:read_metrics"),
+        (dict(minimal, tools=["metrics_query"]), "tool_not_held:metrics_query"),
     ]
     for changes, reason in cases:
         response = create(client, headers, user=REVIEWER, **changes)
@@ -165,8 +166,8 @@ def test_create_rejects_escalation_with_clear_reason(sample, engine):
     ok = create(client, headers, user=REVIEWER, **dict(minimal, corpora=["stock-policy"]))
     assert ok.status_code == 201, ok.text
     assert current_version(engine) == before + 1
-    # Q9e'': ops-manager chạy được stock-analyst (có read_metrics) nên gắn được read_metrics.
-    assert create(client, headers, user=MANAGER, tools=["read_metrics"]).status_code == 201
+    # Q9e'': ops-manager chạy được stock-analyst (có metrics_query) nên gắn được metrics_query.
+    assert create(client, headers, user=MANAGER, tools=["metrics_query"]).status_code == 201
     # Validator Template vẫn áp nguyên: tham chiếu lạ → 422.
     invalid = create(client, headers, user=MANAGER, delegates=["khong-co"])
     assert invalid.status_code == 422, invalid.text

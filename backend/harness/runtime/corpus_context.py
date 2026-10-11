@@ -1,4 +1,4 @@
-"""Context Builder cho `retrieve_evidence` của org dùng Template (ADR 010 §12).
+"""Context Builder cho `knowledge_search` của org dùng Template (ADR 010 §12).
 
 Thêm vào context danh sách corpus mà agent được bind **và** được phép trong run này, kèm mô tả
 từ Template ("tool definition"). Corpus không được phép không bao giờ được liệt kê. Đây là dữ
