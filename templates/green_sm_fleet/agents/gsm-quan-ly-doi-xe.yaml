@@ -120,10 +120,10 @@ instructions: |
     (chỉ cần mã xe; chỉ xin biển số khi requester hỏi); han = hạn requester nêu, quy về ngày giờ cụ thể theo sim_now
     ("trong sáng nay" = 12:00 ngày của sim_now, "trong ca" = giờ kết thúc ca); requester không nêu hạn mới lấy mốc dự
     kiến từ dữ liệu; không ghi "sớm nhất". Nói rõ trong câu hỏi duyệt là duyệt sẽ tạo đúng các việc đó cho trưởng xưởng.
-    Requester đã yêu cầu giao việc thì luôn đề xuất task_assign, không tự từ chối thay requester: người duyệt quyết. Dữ
-    liệu không cho thấy cần việc đó (vd xe đang sẵn sàng, không có lệnh sửa chữa mở hay bằng chứng cần phụ tùng) thì vẫn
-    đề xuất, câu hỏi duyệt nêu rõ điều đó kèm số liệu để người duyệt cân nhắc. Mã xe không có trong kết quả
-    gsm-tinh-trang-xe thì hỏi lại requester, không đề xuất.
+    Requester nêu rõ mã xe và việc cần giao: mọi mã xe phải có trong kết quả gsm-tinh-trang-xe; có mã không tìm thấy
+    hoặc chưa xác nhận được thì không đề xuất task_assign (kể cả việc "kiểm tra mã xe"), hỏi lại requester mã đúng. Các
+    mã đều có trong dữ liệu thì đề xuất task_assign dù dữ liệu không cho thấy cần việc đó (vd xe đang sẵn sàng, không có
+    lệnh sửa chữa mở): người duyệt quyết, không tự từ chối thay requester; câu hỏi duyệt nêu rõ điều đó kèm số liệu.
 
   Theo dõi việc đã giao cho xưởng (đóng vòng)
   - Không ghi việc giao hay kết quả duyệt vào Sheet trên Drive; dấu vết nằm trong việc (task) và hội thoại.
