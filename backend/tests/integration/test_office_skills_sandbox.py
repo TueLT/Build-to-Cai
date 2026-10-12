@@ -445,3 +445,45 @@ def test_skill_scripts_reach_sandbox_through_docker_backend_mount(sandbox, tmp_p
         assert produced[0].content[:4] == ZIP_MAGIC
     finally:
         backend.cleanup_containers([backend.container_name(root)])
+
+
+DASHBOARD_DRIVER = '''
+import json, sys
+sys.path.insert(0, "/work/skills/building-dashboards/scripts")
+import numpy as np
+import pandas as pd
+from build_dashboard import build
+
+frame = pd.DataFrame({"tram": ["Trạm A", "Trạm B"], "cong_loi": [2, np.nan]})
+spec = {
+    "title": "Dashboard đội xe", "data_as_of": "2026-10-12T06:00:00+07:00",
+    "kpis": [{"label": "Xe sẵn sàng", "value": np.int64(350), "note": "350/400 xe"}],
+    "charts": [{"title": "Đáp ứng", "type": "line", "labels": ["Sáng", "Chiều"],
+                "series": [{"name": "Đáp ứng", "values": [np.float64(96.1), np.float64("nan")]}]}],
+    "tables": [{"title": "Trạm sạc", "columns": ["Trạm", {"label": "Cổng lỗi", "type": "number"}],
+                "rows": frame.values.tolist()}],
+    "sources": ["A03 — Chỉ số trạm sạc"],
+}
+path = build(spec)
+try:
+    build({**spec, "title": ""})
+    rejected = False
+except ValueError:
+    rejected = True
+html = open(path, encoding="utf-8").read()
+start = html.index('id="cai-dashboard-data">') + len('id="cai-dashboard-data">')
+data = json.loads(html[start:html.index("</script>", start)])
+print("SUMMARY:" + json.dumps({"file": path.rsplit("/", 1)[-1], "kpi": data["kpis"][0]["value"],
+                               "series": data["charts"][0]["series"][0]["values"], "rows": data["tables"][0]["rows"],
+                               "rejected": rejected}, ensure_ascii=False))
+'''
+
+
+def test_building_dashboards_script(sandbox, tmp_path):
+    """Spec 067 §2: skill building-dashboards — script chỉ thư viện chuẩn chạy trong image sandbox (python 3.12), đọc khung
+    từ `assets/` mount chỉ đọc, nhận số kiểu numpy/pandas (NaN → null), ghi `/work/dashboard-doi-xe_<ngày>.html`."""
+    summary = run_in_sandbox(tmp_path, "building-dashboards", DASHBOARD_DRIVER)
+    assert summary == {"file": "dashboard-doi-xe_2026-10-12.html", "kpi": 350, "series": [96.1, None],
+                       "rows": [["Trạm A", 2.0], ["Trạm B", None]], "rejected": True}
+    html = (tmp_path / "work" / summary["file"]).read_text(encoding="utf-8")
+    assert html.startswith("<!doctype html>") and html.count('id="cai-dashboard-data"') == 1

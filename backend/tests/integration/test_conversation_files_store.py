@@ -165,6 +165,23 @@ def test_sources_are_flattened_and_limits_enforced(engine):
     assert large.value.code == "response_too_large"
 
 
+def test_agent_saved_html_is_text_html_file(engine):
+    """Spec 067 §2: dashboard `.html` sandbox sinh ra, agent giữ bằng `files_save` (`keep`) → file hội thoại
+    `text/html`, kind `file` (web hiện inline theo mime, §1). Không sửa backend: `.html` không thuộc loại tải lên được nên
+    đi nhánh `mimetypes`."""
+    seeded = seed_conversation(engine)
+    run_id = seed_run(engine, seeded)
+    tool, store, files = make(engine)
+    html = b'<!doctype html><html lang="vi"><body><h1>Dashboard</h1></body></html>'
+    produced = store.save_produced(run_id=run_id, agent_id="lead", call_id="call-dash", container_id="cai-sbx-x",
+                                   produced=ProducedFile(remote_id="dashboard-doi-xe_2026-10-12.html:1",
+                                                         name="dashboard-doi-xe_2026-10-12.html", content=html))
+    assert call(tool, run_id, "keep", file_id=produced.file_id).status == "ok"
+    (row,) = files.files(run_id)
+    assert (row["name"], row["mime_type"], row["kind"]) == ("dashboard-doi-xe_2026-10-12.html", "text/html", "file")
+    assert row["size_bytes"] == len(html) and row["table_meta"] is None
+
+
 def test_harvest_known_and_digests_cover_whole_run_tree(engine):
     """Q14: file run anh em đã tạo/đã materialize thuộc cây run → harvest của run khác bỏ qua."""
     seeded = seed_conversation(engine)

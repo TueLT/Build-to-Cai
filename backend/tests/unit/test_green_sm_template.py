@@ -349,8 +349,9 @@ def test_effects_skills_and_shift_start_triggers(loaded):
     # Spec 031 §1: 2 skill nền tảng sandbox/file hội thoại đi cùng conversation_files ở A01–A04 (không A05, Q11).
     # Spec 062 (sửa đổi 10/10/2026): skill planning-work đi cùng tool plan_update (chỉ A01).
     # Spec 065: A01 gửi ticket (filing-tickets); trợ lý quản trị xử lý ticket (handling-tickets).
+    # Spec 067 §2: A01 dựng dashboard HTML (building-dashboards).
     assert set(members[A01].skills) == {"planning-work", "analyzing-kpi-root-causes", "scheduling-maintenance", *WS_SKILLS,
-                                        *OFFICE_SKILLS, "filing-tickets"}
+                                        *OFFICE_SKILLS, "filing-tickets", "building-dashboards"}
     assert members[PA].skills == ("handling-tickets",) and not members[PA].effects
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
         A02: ("computing-vehicle-metrics", *WS_SKILLS, *OFFICE_SKILLS),

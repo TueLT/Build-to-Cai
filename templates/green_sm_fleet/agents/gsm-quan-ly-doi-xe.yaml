@@ -14,7 +14,8 @@ tools: [plan_update, knowledge_search, knowledge_read, sandbox_run, files_list, 
         routine_update, routine_delete, notify, ticket_create, ticket_list, ticket_comment]
 corpora: [gsm-quy-dinh-chung, gsm-ke-hoach]
 skills: [planning-work, analyzing-kpi-root-causes, scheduling-maintenance, analyzing-data, managing-conversation-files,
-         creating-docx, creating-xlsx, creating-pptx, filling-document-templates, remembering, filing-tickets]
+         creating-docx, creating-xlsx, creating-pptx, filling-document-templates, remembering, filing-tickets,
+         building-dashboards]
 effects: [task_assign, sheets_update_cells, sheets_append_rows, sheets_insert_rows, sheets_delete_rows, sheets_format_cells, sheets_set_note,
           calendar_create_event, calendar_update_event, calendar_delete_event]
 # Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (effect ghi Sheet) — tool khai một lần trong tools.yaml.
