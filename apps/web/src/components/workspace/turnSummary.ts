@@ -96,12 +96,6 @@ export function tallyActions(items: RunActivityItem[]): ActionTally {
   return tally;
 }
 
-/** Lượt "trò chuyện" (phản hồi B: "@A01 cảm ơn"): không dùng tool, không giao việc, không đề xuất. */
-export function isPlainTally(tally: ActionTally): boolean {
-  return tally.delegations + tally.document + tally.data + tally.file + tally.calc + tally.memory + tally.skill + tally.tool
-    + tally.proposals === 0;
-}
-
 /** Các vế của câu tóm tắt, theo thứ tự cố định: giao việc, tra tài liệu, đọc dữ liệu, đọc tệp, chạy phép tính, ghi
  * nhớ, công cụ khác, hỏi người, đề xuất. `name`: tên hiển thị của agent/người. */
 export function tallyParts(tally: ActionTally, t: TFunction, name: (ref: string) => string): string[] {
@@ -157,13 +151,4 @@ export function formatMinutes(ms: number, t: TFunction): string {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   return rest ? t('turn.hoursMinutes', { hours, minutes: rest }) : t('turn.hours', { count: hours });
-}
-
-/** Câu đầu của một đoạn chữ (kết quả của agent con cho dòng "Báo cáo xong: …"), tối đa `max` ký tự. */
-export function firstSentence(text: string | null | undefined, max = 140): string {
-  const clean = (text ?? '').replace(/[#*_`>|]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!clean) return '';
-  const match = /^(.+?[.!?…])(\s|$)/.exec(clean);
-  const sentence = match ? match[1] : clean;
-  return sentence.length > max ? `${sentence.slice(0, max - 1).trimEnd()}…` : sentence;
 }

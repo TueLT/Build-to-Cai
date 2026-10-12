@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  asApiError,
   ApiError, cancelTask, submitTaskResult, type HumanTaskResultView, type TaskView,
 } from '../../api/client';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 
 const TERMINAL: TaskView['status'][] = ['completed', 'failed', 'cancelled'];
 
-const asError = (cause: unknown) => cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 
 /** Kết quả đã ghi của human task (người nhận gửi, requester hủy, không được duyệt, run cha dừng). */
 export function HumanResult({ result }: { result: HumanTaskResultView }) {
@@ -69,7 +69,7 @@ export function HumanTaskActions({ task, devUser, onChanged, showResult = true }
       setNotice(done);
       onChanged();
     } catch (cause) {
-      if (live.current) setError(asError(cause));
+      if (live.current) setError(asApiError(cause));
     } finally {
       if (live.current) setBusy(false);
     }

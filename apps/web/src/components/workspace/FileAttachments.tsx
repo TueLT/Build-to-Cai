@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { formatBytes } from '../../lib/numbers';
 import { useTranslation } from 'react-i18next';
 import {
   deleteConversationFile,
@@ -22,12 +23,6 @@ import { FileSpreadsheet, FileText, Image as ImageIcon, Trash2, X } from 'lucide
  * khác: biểu tượng + tên, bấm tải về), panel file của hội thoại để đính kèm lại. Nội dung tải qua API có danh tính
  * (không dùng URL trực tiếp vì cần header), rồi mở bằng object URL.
  */
-
-export function formatBytes(size: number): string {
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 function kindIcon(kind: string | undefined) {
   if (kind === 'image') return ImageIcon;

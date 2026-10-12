@@ -153,3 +153,45 @@ export function drawCaiMascotFrame(
     ctx.fillRect(x + px * scale, y + r.y * scale, r.w * scale, r.h * scale);
   });
 }
+
+/* Mỗi frame vẽ sẵn một lần vào canvas phụ (theo màu/animation/frame/scale/lật) rồi chỉ `drawImage`: trước đây mỗi lần vẽ
+   tạo ~130 object và ~130 lệnh fillRect. Số tổ hợp nhỏ (vài màu × vài animation × ≤ 8 frame) nên giữ cả phiên. */
+const frameCache = new Map<string, HTMLCanvasElement | null>();
+
+export function getCaiMascotFrameCanvas(
+  color: CaiMascotColor, anim: CaiMascotAnim, frameIndex: number, scale: number, flip: boolean,
+): HTMLCanvasElement | null {
+  const key = `${color}|${anim}|${frameIndex}|${scale}|${flip ? 1 : 0}`;
+  if (frameCache.has(key)) return frameCache.get(key)!;
+  let canvas: HTMLCanvasElement | null = null;
+  if (typeof document !== 'undefined') {
+    const element = document.createElement('canvas');
+    element.width = MASCOT_FRAME_W * scale;
+    element.height = MASCOT_FRAME_H * scale;
+    const ctx = element.getContext('2d');
+    if (ctx) {
+      drawCaiMascotFrame(ctx, color, anim, frameIndex, 0, 0, scale, flip);
+      canvas = element;
+    }
+  }
+  frameCache.set(key, canvas);
+  return canvas;
+}
+
+const frameUrlCache = new Map<string, string | null>();
+
+/** Frame dạng data URL (PNG) cho mascot nhúng trong SVG: một `<image>` thay cho ~130 `<rect>`; đổi frame chỉ đổi một
+ * thuộc tính `href`. Môi trường không có canvas (jsdom) trả null — nơi dùng vẽ bằng `<rect>`. */
+export function getCaiMascotFrameUrl(color: CaiMascotColor, anim: CaiMascotAnim, frameIndex: number, flip: boolean): string | null {
+  const key = `${color}|${anim}|${frameIndex}|${flip ? 1 : 0}`;
+  if (frameUrlCache.has(key)) return frameUrlCache.get(key)!;
+  let url: string | null = null;
+  try {
+    url = getCaiMascotFrameCanvas(color, anim, frameIndex, 1, flip)?.toDataURL('image/png') ?? null;
+  } catch {
+    url = null;
+  }
+  if (url && !url.startsWith('data:image/png')) url = null;
+  frameUrlCache.set(key, url);
+  return url;
+}

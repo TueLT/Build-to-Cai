@@ -3,7 +3,6 @@ import { initReactI18next } from 'react-i18next';
 import { vi } from './locales/vi';
 import { en } from './locales/en';
 
-export const defaultNS = 'translation';
 export const resources = {
   vi: { translation: vi },
   en: { translation: en },

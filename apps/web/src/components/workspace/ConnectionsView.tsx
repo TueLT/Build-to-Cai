@@ -1,7 +1,8 @@
-import React, { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Plus, Search } from 'lucide';
 import {
+  asApiError,
   ApiError,
   deleteMyAccount,
   disableConnector,
@@ -66,9 +67,6 @@ const isYours = (item: ConnectorView) => item.enabled
 /** Nút tên connector phủ cả thẻ (after:inset-0) để bấm vào đâu trên thẻ cũng mở chi tiết. */
 const STRETCHED_BUTTON = "block max-w-full truncate text-left text-[15px] font-semibold after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-[var(--blue)]";
 
-function toApiError(cause: unknown): ApiError {
-  return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
-}
 
 function defaultNavigate(url: string) {
   window.location.assign(url);
@@ -278,7 +276,7 @@ function MyLinkDialog({ devUser, connector, expectedEmail, onClose, navigate }: 
       const link = await startMyAccountLink(connector.connector_id, { devUser });
       navigate(link.authorization_url);
     } catch (cause) {
-      setError(toApiError(cause));
+      setError(asApiError(cause));
       setBusy(false);
     }
   };
@@ -315,7 +313,7 @@ function MyUnlinkDialog({ devUser, connector, onClose, onDone }: {
     try {
       onDone(await deleteMyAccount(connector.connector_id, { devUser }));
     } catch (cause) {
-      setError(toApiError(cause));
+      setError(asApiError(cause));
     } finally {
       setBusy(false);
     }
@@ -642,7 +640,7 @@ function AccountLinkDialog({ devUser, connector, onClose, navigate }: {
       const link = await startConnectorAccountLink(connector.connector_id, { devUser });
       navigate(link.authorization_url);
     } catch (cause) {
-      setError(toApiError(cause));
+      setError(asApiError(cause));
       setBusy(false);
     }
   };
@@ -695,7 +693,7 @@ function ConnectDialog({ devUser, connector, onClose, onDone }: {
       }, { devUser });
       onDone(receipt.template_version);
     } catch (cause) {
-      setError(toApiError(cause));
+      setError(asApiError(cause));
     } finally {
       setSaving(false);
     }
@@ -750,7 +748,7 @@ function DisconnectDialog({ devUser, connector, templateVersion, onClose, onDone
     try {
       onDone(await disableConnector(connector.connector_id, { expected_template_version: templateVersion }, { devUser }));
     } catch (cause) {
-      setError(toApiError(cause));
+      setError(asApiError(cause));
     } finally {
       setSaving(false);
     }

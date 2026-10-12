@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useVisibleRevision } from '../../lib/pageVisibility';
+import { useTabPanelActive } from '../common/TabPanel';
 import { useTranslation } from 'react-i18next';
 import { useStreamUpdates } from '../../api/useWorkspaceStream';
 import { useApiResource } from '../../api/useApiResource';
@@ -22,8 +24,10 @@ const SUMMARY_CLAMP_LINES = 6;
 export function TaskEvidenceSection({ taskId, devUser }: { taskId: string; devUser: string }) {
   const { t } = useTranslation();
   const stream = useStreamUpdates();
+  // Tab trình duyệt ẩn hoặc panel đang ẩn: không đọc lại theo event; hiện lại thì đọc bù một lần.
+  const liveRevision = useVisibleRevision(stream.revision, useTabPanelActive());
   const [expanded, setExpanded] = useState(false);
-  const detail = useApiResource(signal => getTaskDetail(taskId, { devUser, signal }), [taskId, devUser, stream.revision], undefined, `task-detail:${devUser}:${taskId}`);
+  const detail = useApiResource(signal => getTaskDetail(taskId, { devUser, signal }), [taskId, devUser, liveRevision], undefined, `task-detail:${devUser}:${taskId}`);
   const data = detail.loading || detail.error ? null : detail.data;
   const payload = data?.canonical_payload;
 

@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { usePresence } from '../../lib/motion';
+import { useSidebarCollapsed } from '../../lib/sidebarCollapse';
 import { NavPage } from '../../types/cai-workspace';
 import { ApiError, NotificationView } from '../../api/client';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
@@ -51,8 +53,6 @@ interface TopbarProps {
   onToggleTheme: () => void;
   /** Mobile (< 768px): mở/đóng drawer sidebar; desktop: thu/hiện cột sidebar. */
   onToggleSidebar: () => void;
-  /** Desktop: sidebar đang thu (nút đổi biểu tượng/nhãn). */
-  sidebarCollapsed?: boolean;
   isInspectorOpen: boolean;
   onToggleInspector: () => void;
   /** false trên các trang mà panel chi tiết agent/task không liên quan (tools, settings, conversation…). */
@@ -74,12 +74,11 @@ interface TopbarProps {
   notice?: React.ReactNode;
 }
 
-export const Topbar: React.FC<TopbarProps> = ({
+const TopbarView: React.FC<TopbarProps> = ({
   currentPage,
   theme,
   onToggleTheme,
   onToggleSidebar,
-  sidebarCollapsed = false,
   isInspectorOpen,
   onToggleInspector,
   showInspectorToggle = true,
@@ -95,9 +94,12 @@ export const Topbar: React.FC<TopbarProps> = ({
   notice,
 }) => {
   const { t, i18n } = useTranslation();
+  const sidebarCollapsed = useSidebarCollapsed();
   // Dòng thông báo có thể chứa id agent (tiêu đề phiếu do platform dựng): hiện tên hiển thị.
   const humanize = useHumanizeRefs();
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  // Đóng bảng thông báo: mờ đi một chút rồi mới gỡ (lib/motion.ts).
+  const notificationsPresence = usePresence(isNotificationsOpen);
   const notificationRef = useRef<HTMLDivElement>(null);
   const notificationBellRef = useRef<HTMLButtonElement>(null);
   const notificationPanelRef = useRef<HTMLDivElement>(null);
@@ -212,12 +214,15 @@ export const Topbar: React.FC<TopbarProps> = ({
           </button>
 
           {/* Popup Panel */}
-          {isNotificationsOpen && (
+          {notificationsPresence.mounted && (
             <div
               ref={notificationPanelRef}
-              className="absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-2xl z-50 overflow-hidden animate-fadeIn"
-              role="dialog"
-              aria-modal="true"
+              className={`absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-2xl z-50 overflow-hidden ${
+                notificationsPresence.closing ? 'animate-fadeOut pointer-events-none' : 'animate-fadeIn'}`}
+              role={notificationsPresence.closing ? undefined : 'dialog'}
+              aria-modal={notificationsPresence.closing ? undefined : 'true'}
+              aria-hidden={notificationsPresence.closing || undefined}
+              inert={notificationsPresence.closing || undefined}
               aria-label={t('common.notifications', 'Notifications')}
             >
               {/* Header */}
@@ -361,3 +366,6 @@ export const Topbar: React.FC<TopbarProps> = ({
     </header>
   );
 };
+
+/** Memo: App render lại theo mọi event SSE/đổi state; Topbar chỉ render lại khi prop của nó đổi. */
+export const Topbar = React.memo(TopbarView);

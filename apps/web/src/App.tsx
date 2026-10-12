@@ -1,10 +1,14 @@
 import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useVisibleRevision } from './lib/pageVisibility';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { setThemePreference, useResolvedTheme } from './lib/theme';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { notifyRouteCommitted, withRouteTransition } from './lib/routeTransition';
+import { toggleSidebarCollapsed } from './lib/sidebarCollapse';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams, type NavigateOptions } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { NavPage, Persona, PersonaId } from './types/cai-workspace';
 import {
+  asApiError,
   ApiError,
   getAuthMe,
   logoutSession,
@@ -41,15 +45,11 @@ import { Sidebar } from './components/workspace/Sidebar';
 import { Topbar } from './components/workspace/Topbar';
 import { WorkspaceView } from './components/workspace/WorkspaceView';
 import { ConversationView } from './components/workspace/ConversationView';
-import { AgentThreadView } from './components/workspace/AgentThreadView';
 import { threadIdFromPath, threadPath } from './components/workspace/AgentThreads';
 import { TasksView, type TaskScope } from './components/workspace/TasksView';
-import { AgentsView } from './components/workspace/AgentsView';
-import { MembersView } from './components/workspace/MembersView';
-import { AdminView, useAdminAccess } from './components/workspace/AdminView';
-import { SettingsView } from './components/workspace/SettingsView';
-import { TelegramLinkPanel } from './components/workspace/TelegramLinkPanel';
-import { TicketsView, ticketNumber, useTicketAccess } from './components/workspace/TicketsView';
+import { ticketNumber, useAdminAccess, useTicketAccess } from './components/workspace/accessProbes';
+import { AdminView, AgentThreadView, AgentsView, MembersView, PageFallback, SettingsView, TelegramLinkPanel, TicketsView }
+  from './lazyPages';
 import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
@@ -57,15 +57,13 @@ import { ApprovalPanel } from './components/workspace/ApprovalPanel';
 import { TopbarSlotContext } from './components/workspace/TopbarSlot';
 import { TEMPLATE_CHANGE_REQUESTS_UI } from './lib/features';
 
-function toApiError(cause: unknown): ApiError {
-  return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
-}
 
 // Phải khớp thời gian transition của .inspector trong styles.css (--transition-panel).
 const INSPECTOR_SLIDE_MS = 240;
 /** Độ rộng mặc định (cũng là tối thiểu khi kéo) của sidebar trái — khớp `--sidebar-width` trong styles.css. */
 const SIDEBAR_MIN_WIDTH = 264;
-const SIDEBAR_COLLAPSED_KEY = 'cai.sidebar.collapsed';
+const NO_ROOMS: RoomView[] = [];
+const NO_CONVERSATIONS: ConversationResource[] = [];
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
 // Trang Thành viên có hồ sơ ngay trong trang (Danh bạ: danh sách + hồ sơ), không cần Inspector.
@@ -203,6 +201,8 @@ function AppRoutes() {
     // Cố ý không đụng data-theme: màn đăng nhập giữ nguyên theme đang dùng.
   }, [google]);
 
+  const handleLogoutClick = useCallback(() => { void handleLogout(); }, [handleLogout]);
+
   if (!authChecked) return null;
 
   const principal = google?.principal_id ?? session;
@@ -231,7 +231,7 @@ function AppRoutes() {
               authMethod={authMethod}
               googleEmail={google?.google_email ?? null}
               setDevUser={handleSelectUser}
-              onLogout={() => void handleLogout()}
+              onLogout={handleLogoutClick}
             />
           )}
       />
@@ -258,8 +258,15 @@ function WorkspaceApp({
 }) {
   // --- Điều hướng và giao diện ---
   const { t } = useTranslation();
-  const navigate = useNavigate();
+  const routerNavigate = useNavigate();
   const location = useLocation();
+  // Điều hướng do người dùng bấm (mục nav, mở hội thoại/việc/thông báo): crossfade vùng nội dung (lib/routeTransition.ts).
+  // Điều hướng nội bộ (đồng bộ URL ↔ hội thoại, `replace`) dùng `routerNavigate`, không có hiệu ứng.
+  const navigate = useCallback((to: string, options?: NavigateOptions) => {
+    withRouteTransition(() => { void routerNavigate(to, options); });
+  }, [routerNavigate]);
+  // Route mới đã commit (trước khi trình duyệt vẽ): view transition chụp ảnh "sau" ngay lúc này.
+  useLayoutEffect(() => { notifyRouteCommitted(); }, [location.key]);
   const currentPage = navPageFromPath(location.pathname);
   // Slug sau "/conversations/": id thật hoặc "new"; không dùng useParams vì Routes nằm cùng cấp.
   const conversationIdParam = location.pathname.startsWith('/conversations/')
@@ -279,17 +286,12 @@ function WorkspaceApp({
   // Drawer sidebar trên mobile (< 768px); không dùng ở desktop — xem `.sidebar-mobile-open` trong styles.css.
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   // Desktop: thu sidebar để nhường chỗ cho nội dung; chỉ là tiện ích của người xem, nhớ trong trình duyệt.
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
-    try { return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'; } catch { return false; }
-  });
-  const toggleSidebar = () => {
+  // Desktop: thu/hiện cột sidebar (store riêng + hiệu ứng trượt, lib/sidebarCollapse.ts — không render lại App).
+  const toggleSidebar = useCallback(() => {
     // < 768px: sidebar là drawer (mở/đóng); desktop: thu/hiện cột sidebar.
     if (window.matchMedia?.('(max-width: 767px)').matches) { setIsMobileSidebarOpen((value) => !value); return; }
-    setIsSidebarCollapsed((value) => {
-      try { window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, value ? '0' : '1'); } catch { /* storage bị chặn */ }
-      return !value;
-    });
-  };
+    toggleSidebarCollapsed();
+  }, []);
   const theme = useResolvedTheme();
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
@@ -332,7 +334,7 @@ function WorkspaceApp({
 
   const currentPersona = persona;
   // Phiên Google: bộ chọn ở sidebar chỉ có chính mình (không đổi người được); người mẫu: cả danh sách như trước.
-  const personas = authMethod === 'google' ? { [persona.id]: persona } : DEV_PERSONAS;
+  const personas = useMemo(() => (authMethod === 'google' ? { [persona.id]: persona } : DEV_PERSONAS), [authMethod, persona]);
   const directory = useDirectoryResource(devUser);
   // Agent ghim (Spec 040): một trạng thái chung cho sidebar và màn hội thoại mới.
   const pinnedAgents = usePinnedAgentsState(devUser);
@@ -349,6 +351,8 @@ function WorkspaceApp({
   );
 
   const stream = useWorkspaceStream(devUser);
+  // Tab trình duyệt ẩn: event SSE không làm đọc lại task/thông báo/hội thoại; hiện lại thì đọc bù một lần.
+  const liveRevision = useVisibleRevision(stream.revision);
   // Mục "Quản trị" chỉ hiện khi API cho phép (Spec 013 §5): thử GET /admin/overview, 403 thì ẩn.
   const canViewAdmin = useAdminAccess(devUser);
   const canUseTickets = useTicketAccess(devUser);
@@ -358,13 +362,13 @@ function WorkspaceApp({
   // --- Dữ liệu thật ---
   // Task load theo trang: revision bump chỉ đọc lại trang đầu, "Tải thêm" mới kéo trang kế.
   const tasksResource = useTaskList(
-    devUser, [stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined
+    devUser, [liveRevision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined
   );
   const tasks: TaskView[] = tasksResource.tasks;
 
   const notificationsResource = useApiResource(
     (signal) => listNotifications({ devUser, signal }),
-    [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined, `notifications:${devUser}`
+    [devUser, liveRevision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined, `notifications:${devUser}`
   );
   // Spec 065 §8 (sửa đổi 12/10/2026): UI yêu cầu sửa Template của Spec 058 đã tháo → thông báo của nó (chuông, mục "Việc"
   // của Workspace) cũng ẩn theo cùng cờ; dữ liệu/route giữ nguyên.
@@ -375,17 +379,17 @@ function WorkspaceApp({
   const selectedTaskId = selectedTask?.task_id ?? null;
   const taskDetailResource = useApiResource<TaskView | null>(
     (signal) => (selectedTaskId ? getTask(selectedTaskId, { devUser, signal }) : Promise.resolve(null)),
-    [selectedTaskId, devUser, stream.revision], undefined, `task:${devUser}:${selectedTaskId}`
+    [selectedTaskId, devUser, liveRevision], undefined, `task:${devUser}:${selectedTaskId}`
   );
 
   const conversationsResource = useApiResource(
-    signal => listConversations({ devUser, signal }), [devUser, stream.revision], undefined, `conversations:${devUser}`
+    signal => listConversations({ devUser, signal }), [devUser, liveRevision], undefined, `conversations:${devUser}`
   );
   // Spec 055: phòng mà người dùng là thành viên (theo role của Template hiện hành).
   const roomsResource = useApiResource(
     signal => listRooms({ devUser, signal }), [devUser], undefined, `rooms:${devUser}`
   );
-  const rooms: RoomView[] = roomsResource.data?.items ?? [];
+  const rooms: RoomView[] = roomsResource.data?.items ?? NO_ROOMS;
   // Phản hồi #16/#18: phòng đang mở → tên phòng ở tiêu đề thanh trên cùng; thanh phòng (thành viên, việc đang chạy) vào chỗ
   // trống cạnh tiêu đề — một hàng đầu trang thay cho hai.
   const [topbarSlot, setTopbarSlot] = useState<HTMLElement | null>(null);
@@ -395,7 +399,7 @@ function WorkspaceApp({
     { lastUsed: readLastTargetAgent(devUser), pins: pinnedAgents.pins });
   const chat = useConversation(devUser, () => {
     tasksResource.reload(); notificationsResource.reload(); conversationsResource.reload();
-  }, { revision: stream.revision, fallback: stream.status === 'fallback' }, defaultAgentId);
+  }, { revision: liveRevision, fallback: stream.status === 'fallback' }, defaultAgentId);
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
   const currentRoom = conversation ? rooms.find((item) => item.conversation_id === conversation.conversation_id) : undefined;
@@ -454,6 +458,8 @@ function WorkspaceApp({
   );
 
   const [notificationActionError, setNotificationActionError] = useState<ApiError | null>(null);
+  // `useApiResource` trả object mới mỗi render; callback chỉ phụ thuộc `reload` (ổn định) để Topbar memo có tác dụng.
+  const reloadNotifications = notificationsResource.reload;
 
   const handleMarkNotificationRead = useCallback(
     async (notificationId: string) => {
@@ -462,12 +468,12 @@ function WorkspaceApp({
         // Idempotent theo contract: gọi lại giữ nguyên read_at lần đầu.
         await markNotificationRead(notificationId, { devUser });
       } catch (cause) {
-        setNotificationActionError(toApiError(cause));
+        setNotificationActionError(asApiError(cause));
       } finally {
-        notificationsResource.reload();
+        reloadNotifications();
       }
     },
-    [devUser, notificationsResource]
+    [devUser, reloadNotifications]
   );
 
   const handleMarkAllNotificationsRead = useCallback(
@@ -478,12 +484,12 @@ function WorkspaceApp({
         await Promise.all(notifications.filter((item) => !item.read_at)
           .map((item) => markNotificationRead(item.notification_id, { devUser })));
       } catch (cause) {
-        setNotificationActionError(toApiError(cause));
+        setNotificationActionError(asApiError(cause));
       } finally {
-        notificationsResource.reload();
+        reloadNotifications();
       }
     },
-    [devUser, notifications, notificationsResource]
+    [devUser, notifications, reloadNotifications]
   );
 
   // Chỉ tải + mở hội thoại theo id; điều hướng URL do goToConversation/effect đồng bộ bên dưới lo.
@@ -501,7 +507,7 @@ function WorkspaceApp({
       }
       if (!item) throw new ApiError(404, { message: t('conversation.notFound') });
       chat.openConversation(item); conversationsResource.reload();
-    } catch (cause) { setNotificationActionError(toApiError(cause)); }
+    } catch (cause) { setNotificationActionError(asApiError(cause)); }
   }, [devUser, chat.openConversation, conversationsResource.reload, t]);
 
   // URL là nguồn sự thật cho hội thoại đang mở: khớp :conversationId với F5/deep link, và đẩy id
@@ -520,12 +526,12 @@ function WorkspaceApp({
     if (param === 'new') {
       if (entered) newEntryConversationRef.current = conversation?.conversation_id ?? null;
       if (conversation && conversation.conversation_id !== newEntryConversationRef.current) {
-        navigate(`/conversations/${conversation.conversation_id}`, { replace: true });
+        routerNavigate(`/conversations/${conversation.conversation_id}`, { replace: true });
       }
       return;
     }
     if (entered && conversation?.conversation_id !== param) void openConversationById(param);
-  }, [currentPage, conversationIdParam, conversation, navigate, openConversationById]);
+  }, [currentPage, conversationIdParam, conversation, routerNavigate, openConversationById]);
 
   const handleSelectTask = useCallback((task: TaskView) => {
     setSelectedTask(task);
@@ -538,7 +544,7 @@ function WorkspaceApp({
       const target = tasks.find((task) => task.task_id === taskId) ?? await getTask(taskId, { devUser });
       changePage('tasks');
       handleSelectTask(target);
-    } catch (cause) { setNotificationActionError(toApiError(cause)); }
+    } catch (cause) { setNotificationActionError(asApiError(cause)); }
   }, [tasks, devUser, changePage, handleSelectTask]);
 
   const handleOpenNotificationTarget = useCallback(
@@ -566,7 +572,7 @@ function WorkspaceApp({
     [goToConversation, openTaskById, handleMarkNotificationRead, navigate, changePage]
   );
 
-  const toggleTheme = () => setThemePreference(theme === 'light' ? 'dark' : 'light');
+  const toggleTheme = useCallback(() => setThemePreference(theme === 'light' ? 'dark' : 'light'), [theme]);
 
   const handleSelectMember = useCallback((memberId: string) => {
     setSelectedMemberId(memberId);
@@ -594,7 +600,7 @@ function WorkspaceApp({
       const opened = room.conversation_id ? room : await openRoom(room.room_id, { devUser });
       openConversation(roomConversation(opened, opened.conversation_id!));
       if (!room.conversation_id) roomsResource.reload();
-    } catch (cause) { setNotificationActionError(toApiError(cause)); }
+    } catch (cause) { setNotificationActionError(asApiError(cause)); }
   }, [devUser, openConversation, roomsResource.reload]);
 
   const shareRoomMessage = useCallback(async (messageId: string) => {
@@ -608,12 +614,27 @@ function WorkspaceApp({
       const created = await createConversation(agentId, { devUser });
       openConversation(created);
       conversationsResource.reload();
-    } catch (cause) { setNotificationActionError(toApiError(cause)); }
+    } catch (cause) { setNotificationActionError(asApiError(cause)); }
   }, [devUser, openConversation, conversationsResource.reload]);
 
   const refreshTasks = useCallback(() => {
     taskDetailResource.reload(); tasksResource.reload(); notificationsResource.reload();
   }, [taskDetailResource.reload, tasksResource.reload, notificationsResource.reload]);
+
+  // Prop ổn định cho Sidebar/Topbar (React.memo): arrow inline tạo hàm mới mỗi render làm memo vô tác dụng.
+  const conversationItems = conversationsResource.data?.items ?? NO_CONVERSATIONS;
+  const startNewConversation = useCallback((agentId?: string) => {
+    chat.openConversation(null);
+    if (agentId) setTargetAgentId(agentId);
+    changePage('conversation');
+  }, [chat.openConversation, setTargetAgentId, changePage]);
+  const closeMobileSidebar = useCallback(() => setIsMobileSidebarOpen(false), []);
+  const openRoomFromSidebar = useCallback((room: RoomView) => { void openRoomConversation(room); }, [openRoomConversation]);
+  const toggleInspector = useCallback(() => setIsInspectorOpen((value) => !value), []);
+  const markAllNotificationsRead = useCallback(() => { void handleMarkAllNotificationsRead(); },
+    [handleMarkAllNotificationsRead]);
+  const sidebarResizeHandle = useMemo(
+    () => <PanelResizeHandle side="left" panel={sidebarWidth} label={t('common.resizeSidebar')} />, [sidebarWidth, t]);
 
   const pendingTaskCount = tasks.filter(
     (task) => task.assignee_ref === devUser && (task.status === 'open' || task.status === 'waiting')
@@ -642,28 +663,23 @@ function WorkspaceApp({
         pendingTaskCount={pendingTaskCount}
         agents={directory.agents}
         activeConversationId={conversation?.conversation_id ?? null}
-        conversations={conversationsResource.data?.items ?? []}
+        conversations={conversationItems}
         conversationsLoading={conversationsResource.loading}
         conversationsError={conversationsResource.error}
         onReloadConversations={conversationsResource.reload}
-        onNewConversation={(agentId) => {
-          chat.openConversation(null);
-          if (agentId) setTargetAgentId(agentId);
-          changePage('conversation');
-        }}
+        onNewConversation={startNewConversation}
         onSelectConversation={openConversation}
         isMobileOpen={isMobileSidebarOpen}
-        collapsed={isSidebarCollapsed}
-        onCloseMobile={() => setIsMobileSidebarOpen(false)}
+        onCloseMobile={closeMobileSidebar}
         showAdmin={canViewAdmin}
         showSettings
         showTickets={canUseTickets}
         activeThreadId={activeThreadId}
         onOpenThread={openThread}
         // Admin (có `admin.view`) không dùng phòng chat: ẩn mục "Phòng" ở thanh bên.
-        rooms={canViewAdmin ? [] : rooms}
-        onOpenRoom={(room) => void openRoomConversation(room)}
-        resizeHandle={<PanelResizeHandle side="left" panel={sidebarWidth} label={t('common.resizeSidebar')} />}
+        rooms={canViewAdmin ? NO_ROOMS : rooms}
+        onOpenRoom={openRoomFromSidebar}
+        resizeHandle={sidebarResizeHandle}
       />
 
       <TopbarSlotContext.Provider value={currentPage === 'conversation' ? topbarSlot : null}>
@@ -675,9 +691,8 @@ function WorkspaceApp({
           theme={theme}
           onToggleTheme={toggleTheme}
           onToggleSidebar={toggleSidebar}
-          sidebarCollapsed={isSidebarCollapsed}
           isInspectorOpen={wantInspectorOpen}
-          onToggleInspector={() => setIsInspectorOpen((value) => !value)}
+          onToggleInspector={toggleInspector}
           showInspectorToggle={isInspectorRelevantPage && hasInspectorContent}
           notifications={notifications}
           notificationsLoading={notificationsResource.loading}
@@ -686,7 +701,7 @@ function WorkspaceApp({
           notificationsError={notificationsResource.error}
           onReloadNotifications={notificationsResource.reload}
           onOpenNotificationTarget={handleOpenNotificationTarget}
-          onMarkAllNotificationsRead={() => void handleMarkAllNotificationsRead()}
+          onMarkAllNotificationsRead={markAllNotificationsRead}
           onViewAllTasks={openAllTasks}
         />
 
@@ -712,6 +727,9 @@ function WorkspaceApp({
                 {notificationActionError.message}
               </div>
             )}
+            {/* Màn tải muộn (lazyPages.tsx): lần đầu/F5 hiện khung chờ; chuyển trang trong app thì React giữ màn cũ tới khi
+                chunk về (điều hướng chạy trong transition), không nháy khung chờ. */}
+            <React.Suspense fallback={<PageFallback />}>
             <Routes>
               <Route path="/" element={<Navigate to={WORKSPACE_PATH} replace />} />
 
@@ -741,7 +759,6 @@ function WorkspaceApp({
                     onAssignWork={handleAssignWork}
                     sending={sending}
                     loadSkills={loadAgentSkills}
-                    theme={theme}
                     selectedAgentId={selectedRegistryAgentId}
                     onSelectAgent={handleSelectRegistryAgent}
                   />
@@ -875,6 +892,7 @@ function WorkspaceApp({
 
               <Route path="*" element={<Navigate to={WORKSPACE_PATH} replace />} />
             </Routes>
+            </React.Suspense>
           </main>
 
           {wantInspectorOpen && (

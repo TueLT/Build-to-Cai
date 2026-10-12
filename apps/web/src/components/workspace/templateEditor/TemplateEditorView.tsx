@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import yaml from 'js-yaml';
 import {
+  asApiError,
   ApiError, getAgentCreationOptions, getTemplateConfig, listAdminTemplateVersions, saveTemplateConfig, setAgentStatus,
   type AdminTemplateVersionView, type AgentCreationOptions, type AgentLifecycleReceipt, type SaveTemplateConfigCommand,
   type TemplateConfigView,
@@ -33,7 +34,6 @@ const TITLES: Record<string, string> = {
 const LIST_OF: Record<string, string> = { corpora: 'corpora', tools: 'tools', effects: 'effects', roles: 'roles', rooms: 'rooms', triggers: 'triggers', people: 'people' };
 const ACTIONS = Object.keys(ROLE_ACTIONS);
 
-const toApiError = (cause: unknown) => (cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
 
 /** Đường dẫn file mà bản nháp sẽ được ghi về (để người dùng thấy file nào đang sửa). */
 function fileOf(id: string, templateId: string): string {
@@ -150,7 +150,7 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
       setSel((cur) => (cur in next.docs ? cur : 'template'));
       setLoad({ state: 'ready', view });
     } catch (cause) {
-      const error = toApiError(cause);
+      const error = asApiError(cause);
       setLoad(error.kind === 'forbidden' ? { state: 'forbidden' } : { state: 'error', error });
     }
   }, [devUser]);
@@ -220,7 +220,7 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
       setSaveError(null);
       toast(tr('Đã nạp nội dung v{{v}} vào bản nháp. Kiểm tra rồi lưu để áp dụng.', { v: target }));
     } catch (cause) {
-      setSaveError(toApiError(cause));
+      setSaveError(asApiError(cause));
     }
   };
 
@@ -230,7 +230,7 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
       setCreationOptions(await getAgentCreationOptions({ devUser }));
       setCreating(true);
     } catch (cause) {
-      setLifecycleError(toApiError(cause));
+      setLifecycleError(asApiError(cause));
     }
   };
 
@@ -254,7 +254,7 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
       toast(tr(disabled ? 'Đã bật lại agent {{id}} (v{{v}}).' : 'Đã tắt agent {{id}} (v{{v}}).', { id, v: receipt.template_version }));
       await fetchView();
     } catch (cause) {
-      setLifecycleError(toApiError(cause));
+      setLifecycleError(asApiError(cause));
     } finally {
       setLifecycleBusy(false);
     }
@@ -276,7 +276,7 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
       toast(tr('Đã lưu thành v{{v}}.', { v: receipt.template_version }));
       await fetchView();
     } catch (cause) {
-      setSaveError(toApiError(cause));
+      setSaveError(asApiError(cause));
     } finally {
       setSaving(false);
     }

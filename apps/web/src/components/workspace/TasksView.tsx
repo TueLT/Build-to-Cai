@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError, TaskStatus, TaskView } from '../../api/client';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
@@ -97,6 +97,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
 }) => {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
+  // Ô tìm kiếm cập nhật ngay; lọc + vẽ lại danh sách chạy ở mức ưu tiên thấp, gõ nhanh không bị khựng.
+  const deferredSearch = useDeferredValue(search);
   const [scope, setScope] = useState<TaskScope>(initialScope);
   const [kind, setKind] = useState<KindFilter>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | TaskStatus>('all');
@@ -113,8 +115,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
   ];
 
   const filteredTasks = useMemo(
-    () => filterTasks(tasks, devUser, scope, kind, statusFilter, search),
-    [tasks, devUser, scope, kind, statusFilter, search]
+    () => filterTasks(tasks, devUser, scope, kind, statusFilter, deferredSearch),
+    [tasks, devUser, scope, kind, statusFilter, deferredSearch]
   );
 
   const scopes: TaskScope[] = ['mine', 'requested', 'all'];

@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { maxOf } from '../../lib/numbers';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '../../lib/locale';
 import {
+  asApiError,
   ApiError,
   createAdminRole,
   createTemplateChange,
@@ -86,7 +88,7 @@ function usePagedList<T>(
       setExtra((items) => [...items, ...page.items]);
       setCursor(page.next_cursor ?? null);
     } catch (cause) {
-      setMoreError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      setMoreError(asApiError(cause));
     } finally {
       setLoadingMore(false);
     }
@@ -101,7 +103,8 @@ function sinceOf(range: Range): string | undefined {
   return range === 'all' ? undefined : new Date(Date.now() - RANGE_MS[range]).toISOString();
 }
 
-function formatTime(value: string | null | undefined): string {
+/** Ngày giờ của một mốc trong bảng quản trị; không có thì "—". */
+function dateTimeOrDash(value: string | null | undefined): string {
   return value ? formatDateTime(value) : '—';
 }
 
@@ -193,7 +196,7 @@ export function OverviewTab({ devUser }: AdminViewProps) {
   ];
   return (
     <div className="space-y-4">
-      <p className="text-xs text-[var(--muted-foreground)]">{t('admin.overview.scopeHint', { time: formatTime(data.window_start) })}</p>
+      <p className="text-xs text-[var(--muted-foreground)]">{t('admin.overview.scopeHint', { time: dateTimeOrDash(data.window_start) })}</p>
       <div className="grid gap-4 md:grid-cols-3">
         {columns.map((column) => (
           <section key={column.key} aria-label={t(`admin.overview.${column.key}`)} className="rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden">
@@ -238,7 +241,7 @@ function RunsChartCard({ devUser }: AdminViewProps) {
   const stats = useAgentStats(devUser);
   const total = stats.hourly.reduce((sum, value) => sum + value, 0);
   const failed = stats.hourlyFailed.reduce((sum, value) => sum + value, 0);
-  const peak = Math.max(...stats.hourly, 1);
+  const peak = maxOf(stats.hourly, 1);
   return (
     <section aria-label={t('admin.overview.chartTitle')} className="rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden">
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--sidebar)] px-4 py-2.5">
@@ -286,7 +289,7 @@ function TemplateCard({ devUser }: AdminViewProps) {
       <h2 className="border-b border-[var(--border)] bg-[var(--sidebar)] px-4 py-2.5 text-sm font-semibold">{t('admin.overview.templateCard')}</h2>
       <dl className="space-y-2.5 p-4 text-xs">
         {row(t('admin.overview.templateName'), current ? <span className="badge mono">{current.template_id} · v{current.version}</span> : '—')}
-        {row(t('admin.overview.templateSavedBy'), current ? `${current.created_by} · ${formatTime(current.created_at)}` : '—')}
+        {row(t('admin.overview.templateSavedBy'), current ? `${current.created_by} · ${dateTimeOrDash(current.created_at)}` : '—')}
         {row(t('admin.overview.templateAgents'), <b className="mono">{agents.length}</b>)}
         {TEMPLATE_CHANGE_REQUESTS_UI && row(t('admin.overview.templatePending'), pending.error ? '—' : <b className="mono">{pending.data?.items?.length ?? 0}</b>)}
       </dl>
@@ -367,7 +370,7 @@ function RunsTab({ devUser }: AdminViewProps) {
                 <td className={TD}><Mono value={run.agent_id} /></td>
                 <td className={TD}><RefName refId={run.initiator_id} /></td>
                 <td className={TD}><Mono value={run.failure_code} /></td>
-                <td className={TD}>{formatTime(run.created_at)}</td>
+                <td className={TD}>{dateTimeOrDash(run.created_at)}</td>
                 <td className={TD}>
                   {run.trace_url ? (
                     <a href={run.trace_url} target="_blank" rel="noopener noreferrer" className="underline hover:text-[var(--blue)]" onClick={(event) => event.stopPropagation()}>
@@ -399,10 +402,10 @@ function RunsTab({ devUser }: AdminViewProps) {
                 <td className={TD}><Mono value={item.target_agent_id} /></td>
                 <td className={TD}><RefName refId={item.requester_id} /></td>
                 <td className={TD}>{item.attempts}</td>
-                <td className={TD}>{formatTime(item.lease_expires_at)}</td>
-                <td className={TD}>{formatTime(item.next_attempt_at)}</td>
+                <td className={TD}>{dateTimeOrDash(item.lease_expires_at)}</td>
+                <td className={TD}>{dateTimeOrDash(item.next_attempt_at)}</td>
                 <td className={TD}><Mono value={item.failure_code} /></td>
-                <td className={TD}>{formatTime(item.created_at)}</td>
+                <td className={TD}>{dateTimeOrDash(item.created_at)}</td>
               </Row>
             ))}
           </Table>
@@ -490,7 +493,7 @@ function TraceTab({ devUser }: AdminViewProps) {
               : null;
             return (
               <tr key={row.trace_id} className={`border-b border-[var(--border)] last:border-b-0 ${head ? 'cursor-pointer hover:bg-[var(--sidebar)]' : ''}`} onClick={head ? () => setOpen(head) : undefined}>
-                <td className={TD}>{formatTime(row.started_at)}</td>
+                <td className={TD}>{dateTimeOrDash(row.started_at)}</td>
                 <td className={TD}>
                   {head ? (
                     <button type="button" className="text-left underline decoration-dotted underline-offset-2 hover:text-[var(--blue)]"
@@ -560,12 +563,12 @@ function ApprovalsTab({ devUser }: AdminViewProps) {
                   <span className="space-y-0.5 block">
                     <span className="block">{t(`admin.approvals.choice.${item.decision.choice}`)}</span>
                     <RefName refId={item.decision.actor_id} />
-                    <span className="block text-xs text-[var(--muted-foreground)]">{formatTime(item.decision.decided_at)}</span>
+                    <span className="block text-xs text-[var(--muted-foreground)]">{dateTimeOrDash(item.decision.decided_at)}</span>
                   </span>
                 ) : t('admin.approvals.noDecision')}
               </td>
-              <td className={TD}>{formatTime(item.expires_at)}</td>
-              <td className={TD}>{formatTime(item.created_at)}</td>
+              <td className={TD}>{dateTimeOrDash(item.expires_at)}</td>
+              <td className={TD}>{dateTimeOrDash(item.created_at)}</td>
             </Row>
           ))}
         </Table>
@@ -603,7 +606,7 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
                 <td className={TD}><span className={`badge ${REACHABILITY_TONE[server.reachability]}`}>{t(`admin.connectors.reachability.${server.reachability}`)}</span></td>
                 <td className={TD}><Mono value={server.error_code} /></td>
                 <td className={TD}>{server.latency_ms === null || server.latency_ms === undefined ? '—' : `${server.latency_ms} ms`}</td>
-                <td className={TD}>{formatTime(server.checked_at)}{server.cached && <span className="block text-xs text-[var(--muted-foreground)]">{t('admin.connectors.cached')}</span>}</td>
+                <td className={TD}>{dateTimeOrDash(server.checked_at)}{server.cached && <span className="block text-xs text-[var(--muted-foreground)]">{t('admin.connectors.cached')}</span>}</td>
               </Row>
             ))}
           </Table>
@@ -642,7 +645,7 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
           <Table label={t('admin.connectors.calls')} empty={false} headers={[c('time'), c('requester'), c('agent'), c('tool'), c('result'), c('duration')]}>
             {calls.map((call) => (
               <Row key={call.sequence}>
-                <td className={TD}>{formatTime(call.created_at)}</td>
+                <td className={TD}>{dateTimeOrDash(call.created_at)}</td>
                 <td className={TD}><RefName refId={call.requester_id} /></td>
                 <td className={TD}><Mono value={call.agent_id} /></td>
                 <td className={TD}><Mono value={call.tool_id} /></td>
@@ -699,7 +702,7 @@ function AuditTab({ devUser }: AdminViewProps) {
           t('admin.audit.columns.resource'), t('admin.audit.columns.decision'), t('admin.audit.columns.reason')]}>
           {audit.items.map((item) => (
             <Row key={item.event_id}>
-              <td className={TD}>{formatTime(item.created_at)}</td>
+              <td className={TD}>{dateTimeOrDash(item.created_at)}</td>
               <td className={TD}><Mono value={item.event} /></td>
               <td className={TD}><Mono value={item.actor_id} /></td>
               <td className={TD}><Mono value={item.agent_id} /></td>
@@ -773,7 +776,7 @@ function TemplateTab({ devUser }: AdminViewProps) {
                 <td className={TD}>v{item.version} {item.current && <span className="badge green">{t('admin.template.current')}</span>}</td>
                 <td className={TD} title={item.digest}><Mono value={item.digest.slice(0, 23)} /></td>
                 <td className={TD}><Mono value={item.created_by} /></td>
-                <td className={TD}>{formatTime(item.created_at)}</td>
+                <td className={TD}>{dateTimeOrDash(item.created_at)}</td>
               </Row>
             ))}
           </Table>
@@ -833,9 +836,6 @@ function draftIssues(draft: RoleDraft, creating: boolean): string[] {
   return issues;
 }
 
-function toRoleApiError(cause: unknown): ApiError {
-  return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
-}
 
 /** Form tạo/sửa role: quyền expire về server (validate Template + tạo version mới), FE chỉ chặn lỗi hiển nhiên. */
 function RoleFormModal({ devUser, creating, initial, roleOptions, templateVersion, propose, onClose, onSaved, onProposed }: {
@@ -879,7 +879,7 @@ function RoleFormModal({ devUser, creating, initial, roleOptions, templateVersio
         : await updateAdminRole(draft.roleId, command, { devUser });
       onSaved(receipt.template_version);
     } catch (cause) {
-      setError(toRoleApiError(cause));
+      setError(asApiError(cause));
       setBusy(false);
     }
   };
@@ -989,7 +989,7 @@ function RoleDeleteDialog({ devUser, role, templateVersion, propose, onClose, on
       const receipt = await deleteAdminRole(role.role_id, templateVersion, { devUser });
       onDeleted(receipt.template_version);
     } catch (cause) {
-      setError(toRoleApiError(cause));
+      setError(asApiError(cause));
       setBusy(false);
     }
   };
@@ -1164,8 +1164,5 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab }) => 
   );
 };
 
-/** 200 của `GET /admin/overview` = được xem dashboard; 403 (hay lỗi khác) thì ẩn mục "Quản trị". */
-export function useAdminAccess(devUser: string): boolean {
-  const probe = useApiResource((signal) => getAdminOverview({ devUser, signal }).then(() => true), [devUser]);
-  return probe.data === true;
-}
+/** 200 của `GET /admin/overview` = được xem dashboard; 403 (hay lỗi khác) thì ẩn mục "Quản trị" (ở accessProbes.ts). */
+export { useAdminAccess } from './accessProbes';

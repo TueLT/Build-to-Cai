@@ -7,7 +7,6 @@
  * Chỉ trình bày lại đúng đối số đã bind digest (`payload.fields`), không dựng thêm nội dung. Lỗi riêng của luồng họp
  * (`attendee_not_in_org`, `not_organizer`, `user_account_not_connected`) có thông báo dễ hiểu ở `CalendarErrorNotice`.
  */
-import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ApprovalView, MemberView } from '../../api/client';
 import { useDirectory } from '../../api/useDirectory';

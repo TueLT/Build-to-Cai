@@ -33,7 +33,8 @@ describe('Markdown (chữ do agent viết)', () => {
     const { container } = render(<Markdown>{'```sql\nSELECT sku FROM ton_kho;\n```'}</Markdown>);
     const block = screen.getByTestId('code-block');
     expect(block).toHaveTextContent('sql');
-    expect(container.querySelector('.hljs-keyword')).toHaveTextContent('SELECT');
+    // Bộ tô màu tải muộn (chunk riêng): khối hiện chữ thường trước, tô màu khi tải xong.
+    await waitFor(() => expect(container.querySelector('.hljs-keyword')).toHaveTextContent('SELECT'));
     fireEvent.click(screen.getByRole('button', { name: 'Sao chép' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('SELECT sku FROM ton_kho;'));
     expect(await screen.findByText('Đã chép')).toBeInTheDocument();

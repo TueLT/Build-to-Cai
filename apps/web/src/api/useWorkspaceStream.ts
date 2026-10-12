@@ -11,7 +11,7 @@
  * Spec 060: frame tạm `conversation.typing` (người khác đang nhập trong hội thoại) đi qua `subscribeTyping`.
  * Spec 062 §3: frame tạm `plan.drafting` (run gốc đang soạn kế hoạch, tên các bước đã có) đi qua `subscribePlanDrafting`.
  */
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { API_V1_PREFIX, identityHeaders } from './client';
 import { runtimeConfig } from './runtimeConfig';
 
@@ -294,6 +294,8 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
     void connect();
     return () => { active = false; controller?.abort(); clearTimeout(timer); clearTimeout(invalidateTimer); };
   }, [devUser, attempt]);
-  return { revision, status, retry, subscribeAnswerDeltas, subscribeReasoningDeltas, subscribeActivity, subscribeTyping,
-    subscribePlanDrafting };
+  // Value của WorkspaceStreamContext: chỉ đổi khi revision/status đổi, không theo mỗi lần component cha render.
+  return useMemo(() => ({ revision, status, retry, subscribeAnswerDeltas, subscribeReasoningDeltas, subscribeActivity,
+    subscribeTyping, subscribePlanDrafting }), [revision, status, retry, subscribeAnswerDeltas, subscribeReasoningDeltas,
+    subscribeActivity, subscribeTyping, subscribePlanDrafting]);
 }

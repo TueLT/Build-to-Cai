@@ -5,7 +5,7 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Copy } from 'lucide';
 import { MorphIcon } from './MorphIcon';
-import { rehypeCodeHighlight } from './rehypeCodeHighlight';
+import { highlighterVersion, rehypeCodeHighlight, subscribeHighlighter } from './rehypeCodeHighlight';
 import { splitMentions, type MentionToken } from './mentionTokens';
 
 /**
@@ -150,11 +150,14 @@ export function Markdown({ children, className = '', leading, trailing, mentions
   } : components), [render]);
   /* Parse markdown (remark + GFM + tô màu code) tốn nhiều; luồng chat render lại mỗi khi có chữ stream mới, nên giữ nguyên
      cây đã dựng khi chữ không đổi — React bỏ qua cả nhánh (lag khi agent đang viết, 07/10). */
+  // Bộ tô màu tải muộn: chỉ markdown có khối code mới dựng lại khi nó tải xong (một lần).
+  const highlighted = React.useSyncExternalStore(subscribeHighlighter, highlighterVersion, highlighterVersion);
+  const codeVersion = children.includes('```') || children.includes('~~~') ? highlighted : 0;
   const body = React.useMemo(() => (
     <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={plugins} skipHtml components={merged}>
       {children}
     </ReactMarkdown>
-  ), [children, plugins, merged]);
+  ), [children, plugins, merged, codeVersion]);
   return (
     <div className={`markdown min-w-0 break-words ${trailing ? '[&>p:nth-last-child(2)]:inline' : ''} ${
       leading ? '[&>p:nth-child(2)]:inline' : ''} ${className}`}>

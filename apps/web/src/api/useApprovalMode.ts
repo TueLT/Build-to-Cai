@@ -14,6 +14,7 @@
  */
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import {
+  asApiError,
   ApiError, getUserPreferences, saveUserPreferences, type ApprovalMode, type UpdateUserPreferencesCommand,
 } from './client';
 import { useApiResource } from './useApiResource';
@@ -86,7 +87,7 @@ export function useApprovalModeState(devUser: string): ApprovalModeState {
     } catch (cause) {
       if (call !== latest.current) return;
       setLocal(null);
-      setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      setError(asApiError(cause));
       reload();
     } finally {
       if (call === latest.current) setSaving(false);

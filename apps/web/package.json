@@ -15,26 +15,23 @@
   "dependencies": {
     "@fontsource-variable/inter": "5.3.0",
     "@fontsource-variable/jetbrains-mono": "5.3.0",
-    "@types/js-yaml": "^4.0.9",
-    "clsx": "2.1.1",
     "highlight.js": "11.11.1",
     "i18next": "26.4.2",
     "js-yaml": "^4.3.2",
     "lowlight": "3.3.0",
     "lucide": "0.453.0",
-    "lucide-react": "0.453.0",
     "morphicons": "1.7.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-i18next": "17.0.14",
     "react-markdown": "10.1.0",
     "react-router-dom": "7.18.4",
-    "remark-gfm": "4.0.1",
-    "tailwind-merge": "2.6.1"
+    "remark-gfm": "4.0.1"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/react": "16.3.3",
+    "@types/js-yaml": "^4.0.9",
     "@types/node": "22.20.3",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",

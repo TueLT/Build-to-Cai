@@ -10,6 +10,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  asApiError,
   ApiError,
   getApproval,
   postDecision,
@@ -250,7 +251,7 @@ export function ApprovalDialog({ proposalId, devUser, proposerRef, onClose, onDe
       onDecided?.(view, choice);
       onClose();
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      setError(asApiError(cause));
     } finally {
       setSubmitting(false);
     }

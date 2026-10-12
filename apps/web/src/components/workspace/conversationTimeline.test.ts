@@ -40,7 +40,7 @@ describe('buildConversationTimeline', () => {
     expect(first.window).toEqual({ from: null, until: at(4) });
     expect(first.current).toBe(false);
     expect(second.notes.map((note) => note.message_id)).toEqual(['msg:run-1:progress:5']);
-    expect(second.span).toEqual({ from: at(4), to: at(6) });
+    expect(second.time).toBe(at(6));
   });
 
   it('đoạn không có câu tiến độ, không có trao đổi: không vẽ dòng rỗng, khoảng của nó gộp vào dòng sau', () => {

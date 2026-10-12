@@ -75,10 +75,5 @@ export const HANDOFF_STATUS_TONE: Record<EffectStatus, StatusTone> = {
   unconfirmed: 'waiting',
 };
 
-/** Trạng thái request trong queue (backend: queued/active/finished/cancelled/failed). */
-export function requestStatusLabel(status: string): string {
-  return i18n.exists(`labels.requestStatus.${status}`) ? i18n.t(`labels.requestStatus.${status}`) : status;
-}
-
 export const TERMINAL_REQUEST_STATUSES = ['finished', 'cancelled', 'failed'];
 export const TERMINAL_RUN_STATUSES: RunStatus[] = ['succeeded', 'failed', 'cancelled'];

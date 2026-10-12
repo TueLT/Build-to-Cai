@@ -324,7 +324,7 @@ export function RunActivitySource({ run, viewer, onItems }: {
   const key = `${viewer}:${run.run_id}`;
   const terminal = TERMINAL_RUN_STATUSES.includes(run.status);
   const [cached] = React.useState(() => (terminal ? finishedActivity.get(key) : undefined));
-  const activity = useRunActivity(run.run_id, viewer, !terminal, !cached);
+  const activity = useRunActivity(run.run_id, viewer, !terminal, !cached, terminal);
   const items = activity.view?.items ?? cached;
   React.useEffect(() => {
     if (!items) return;

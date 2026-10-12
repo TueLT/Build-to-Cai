@@ -83,7 +83,7 @@ export function deepestRunning(items: RunActivityItem[], root: RunView, runs: Re
 
 /** "Bước n/N" của bước kế hoạch đang làm (bước của việc giao chứa run đang chạy, hoặc bước đang làm đầu tiên). */
 export function planStepLabel(plan: PlanView | null, threads: AgentThreadSummary[], runId: string | undefined,
-  runs: Record<string, RunView>, t: TFunction): string | null {
+  t: TFunction): string | null {
   const steps = plan?.approved?.steps;
   if (!steps?.length) return null;
   // Run đang chạy có thể là cháu: leo lên tới run con trực tiếp của run có kế hoạch qua các trao đổi.

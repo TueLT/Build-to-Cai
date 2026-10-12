@@ -52,8 +52,6 @@ export const DEV_PERSONAS: Record<PersonaId, Persona> = Object.fromEntries(
   }])
 );
 
-export const DEFAULT_DEV_USER: PersonaId = 'user-fleet-manager';
-
 export function isKnownPersona(value: unknown): value is PersonaId {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(DEV_PERSONAS, value);
 }

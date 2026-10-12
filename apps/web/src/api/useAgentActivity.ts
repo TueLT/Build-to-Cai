@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useVisibleRevision } from '../lib/pageVisibility';
 import { getAgentActivity, POLL_INTERVAL_MS, type AgentActivityItem } from './client';
 import { useApiResource } from './useApiResource';
 import { useStreamUpdates } from './useWorkspaceStream';
@@ -15,6 +16,8 @@ const ACTIVITY_REFRESH_MS = 1500;
  */
 export function useAgentActivity(devUser: string): ReadonlyMap<string, AgentActivityItem> {
   const stream = useStreamUpdates();
+  // Tab trình duyệt ẩn: không đọc lại theo event; hiện lại thì đọc bù một lần.
+  const liveRevision = useVisibleRevision(stream.revision);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -26,7 +29,7 @@ export function useAgentActivity(devUser: string): ReadonlyMap<string, AgentActi
   }, [stream]);
   const resource = useApiResource(
     (signal) => getAgentActivity({ devUser, signal }),
-    [devUser, stream.revision, tick],
+    [devUser, liveRevision, tick],
     stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined,
     `agent-activity:${devUser}`,
   );

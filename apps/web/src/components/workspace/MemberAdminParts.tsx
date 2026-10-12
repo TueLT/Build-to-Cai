@@ -1,6 +1,7 @@
-import React, { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  asApiError,
   ApiError, createAdminMember, deleteAdminMember, getAdminRoles, updateAdminMember, type MemberView, type RoleView,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
@@ -15,7 +16,6 @@ import { ChipPicker, fieldClass, inputClass } from './AgentFormParts';
  */
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
-const toApiError = (cause: unknown) => (cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
 
 export interface MemberAdmin {
   canManage: boolean;
@@ -96,7 +96,7 @@ export function MemberFormDialog({ devUser, admin, members, member, onClose, onS
       }
       onSaved();
     } catch (cause) {
-      setError(toApiError(cause));
+      setError(asApiError(cause));
       setBusy(false);
     }
   };
@@ -186,7 +186,7 @@ export function MemberRemoveDialog({ devUser, admin, member, onClose, onDone }: 
       await deleteAdminMember(member.member_id, admin.version, { devUser });
       onDone();
     } catch (cause) {
-      setError(toApiError(cause));
+      setError(asApiError(cause));
       setBusy(false);
     }
   };
@@ -248,7 +248,7 @@ export function ChartEditPanel({ devUser, admin, members, memberId, onSaved, emb
       admin.reload();
       onSaved();
     } catch (cause) {
-      setError(toApiError(cause));
+      setError(asApiError(cause));
     } finally {
       setBusy(false);
     }

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { formatDateTime } from '../../lib/locale';
 import {
+  asApiError,
   ApiError,
   DecisionChoice,
   DecisionReceipt,
@@ -376,7 +377,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
       }
     } catch (cause) {
       setDecisionError(
-        cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) })
+        asApiError(cause)
       );
     } finally {
       setSubmitting(false);

@@ -270,7 +270,7 @@ describe('AgentsView', () => {
     fireEvent.change(await screen.findByLabelText('Instructions', undefined, { timeout: 3000 }), { target: { value: 'Hướng dẫn mới' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu duyệt' }));
     const dialog = await screen.findByRole('dialog');
-    const reason = fillReason(dialog, 'Cần ngắn gọn hơn');
+    fillReason(dialog, 'Cần ngắn gọn hơn');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Gửi yêu cầu' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã chuyển cho Quản trị org Green SM (user-fleet-admin) duyệt');
     // Thông báo ở đầu form có nút mở danh sách yêu cầu (form đã về cấu hình hiện hành).

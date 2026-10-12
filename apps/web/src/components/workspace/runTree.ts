@@ -15,16 +15,9 @@ export function descendantRuns(root: RunView, runs: Record<string, RunView>): { 
   return result;
 }
 
-/** Trích câu đầu của một đoạn kết quả (bỏ đánh dấu markdown), để một dòng checklist đọc được. */
-export function firstSentence(text: string | null | undefined, limit = 120): string {
-  if (!text) return '';
-  const plain = text.replace(/\*\*|__/g, '').replace(/^[\s#>*-]+/, '').trim();
-  const head = plain.split(/(?<=[.!?…])\s|\n/)[0].trim().replace(/[\s.!?:;]+$/, '');
-  return head.length <= limit ? head : `${head.slice(0, limit - 1).trimEnd()}…`;
-}
-
-/** Thời lượng gọn kiểu Claude Code ("42s", "3m 05s", "1h 02m") cho dòng "Xong · … · thời lượng" (Spec 055 §3). */
-export function formatDuration(ms: number): string {
+/** Thời lượng chạy gọn kiểu Claude Code ("42s", "3m 05s", "1h 02m") cho dòng "Xong · … · thời lượng" (Spec 055 §3). Khác
+ * `formatLatency` (agentStats.tsx) cho độ trễ ở bảng thống kê. */
+export function formatElapsed(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);

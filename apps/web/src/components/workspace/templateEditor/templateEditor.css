@@ -69,8 +69,6 @@
 .tpl .chip span{font-family:var(--mono);font-size:12px;overflow-wrap:anywhere}
 .tpl .chip-x{display:grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--muted);cursor:pointer}
 .tpl .chip-x:hover{background:var(--line-strong);color:var(--fg)}
-.tpl .chip-row{display:flex;flex-wrap:wrap;gap:8px}
-.tpl .add-sel{width:auto;min-width:220px;max-width:100%}
 .tpl .free{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .tpl .free input{flex:1 1 220px;max-width:380px}
 .tpl .tp-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 12px;border:1px solid var(--line-strong);border-radius:8px;background:var(--raised);color:var(--fg);font:600 13px/1 var(--sans);white-space:nowrap;cursor:pointer;transition:background-color .15s}
@@ -162,7 +160,6 @@
 .tpl .dd-opt input{width:16px;height:16px;margin:0;flex:none;accent-color:var(--accent)}
 .tpl .dd-opt span{overflow-wrap:anywhere;font-family:inherit}
 .tpl .empty-box{padding:18px;border:1px dashed var(--line-strong);border-radius:12px;color:var(--muted);font-size:13px;text-align:center}
-.tpl .status-note{margin:0}
 /* Đặt trong khung ứng dụng: mỗi cột tự cuộn thay vì cuộn cả trang; thanh trên cùng là một hàng của màn */
 .tpl{height:100%;min-height:0;overflow:auto}
 .tpl .tp-topbar{position:static;flex:none;z-index:auto}

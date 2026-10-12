@@ -1,6 +1,6 @@
 import React from 'react';
 import type { AdminAgentStatView } from '../../../api/client';
-import { formatDuration, Sparkline, successRate } from '../agentStats';
+import { formatLatency, Sparkline, successRate } from '../agentStats';
 import { tr } from './i18n';
 import './stats.css';
 
@@ -48,7 +48,7 @@ export function AgentStatRow({ stat, locale }: { stat: AdminAgentStatView; local
   const items: [string, string][] = [
     [tr('Lượt chạy 24 giờ'), stat.runs.toLocaleString(locale)],
     [tr('Thành công'), rate === null ? '—' : `${rate.toLocaleString(locale)}%`],
-    [tr('Thời lượng trung vị'), formatDuration(stat.p50_duration_ms, locale)],
+    [tr('Thời lượng trung vị'), formatLatency(stat.p50_duration_ms, locale)],
     [tr('Lỗi'), stat.failed.toLocaleString(locale)],
     [tr('Phê duyệt chờ'), stat.waiting_approvals.toLocaleString(locale)],
   ];
