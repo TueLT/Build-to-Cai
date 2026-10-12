@@ -4,6 +4,7 @@ import { errorResponse, jsonResponse, stubFetch } from '../../../test/apiStub';
 import { changeLanguage } from '../../../i18n';
 import { TemplateEditorView } from './TemplateEditorView';
 import { modelFrom, patchOf, changeList, validate, stableEqual, type ApiContent } from './docs';
+import { ROLE_ACTIONS } from '../roleActions';
 
 /** Dữ liệu tổng hợp theo contract `/api/v1/admin/template-config` (Spec 061); không phải dữ liệu thật. */
 const ADMIN = 'user-sample-admin';
@@ -420,6 +421,14 @@ describe('docs', () => {
     expect(messages).toContain('Không có công cụ “khong-co”.');
     expect(messages).toContain('Mã chỉ gồm chữ thường, số và gạch ngang (không dấu cách).');
     expect(messages).toContain('Cần mô tả.');
+  });
+
+  it('validate nhận quyền ticket.* của Spec 065 trên org (Template có ticket không bị chặn lưu)', () => {
+    const model = modelFrom(content(), meta);
+    const draft = structuredClone(model.docs);
+    draft.roles.roles[1].permissions.push({ action: 'ticket.create', resource: 'org:org-sample' }, { action: 'ticket.manage', resource: 'org:org-sample' });
+    const messages = validate(model, model.docs, draft, Object.keys(ROLE_ACTIONS)).list.map((i) => i.msg);
+    expect(messages).not.toContain('Hành động quyền không hợp lệ.');
   });
 
   it('stableEqual coi khóa thiếu như null và không phụ thuộc thứ tự khóa', () => {
