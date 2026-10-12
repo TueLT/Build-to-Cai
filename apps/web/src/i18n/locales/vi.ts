@@ -2195,6 +2195,15 @@ export const vi = {
     reattach: 'Đính kèm lại {{name}}',
     delete: 'Xóa {{name}}',
     deleteFailed: 'Không xóa được {{name}}.',
+    // Spec 067 §1: file HTML agent lưu (dashboard) hiện inline dưới câu trả lời.
+    htmlPreview: {
+      frame: 'Xem trước {{name}}',
+      loading: 'Đang tải {{name}}…',
+      expand: 'Phóng to',
+      expandLabel: 'Phóng to {{name}}',
+      dialog: 'Xem toàn màn hình {{name}}',
+      close: 'Đóng',
+    },
     errors: {
       file_type_not_allowed: '{{name}}: chỉ nhận CSV, XLSX, TXT, MD, JSON, PNG, JPG.',
       file_too_large: '{{name}}: file quá lớn.',

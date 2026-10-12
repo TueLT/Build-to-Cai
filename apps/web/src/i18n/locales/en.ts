@@ -2185,6 +2185,15 @@ export const en: Translations = {
     reattach: 'Attach {{name}} again',
     delete: 'Delete {{name}}',
     deleteFailed: 'Could not delete {{name}}.',
+    // Spec 067 §1: agent-saved HTML files (dashboards) shown inline under the answer.
+    htmlPreview: {
+      frame: 'Preview of {{name}}',
+      loading: 'Loading {{name}}…',
+      expand: 'Expand',
+      expandLabel: 'Expand {{name}}',
+      dialog: 'Full-screen view of {{name}}',
+      close: 'Close',
+    },
     errors: {
       file_type_not_allowed: '{{name}}: only CSV, XLSX, TXT, MD, JSON, PNG, JPG are accepted.',
       file_too_large: '{{name}}: file is too large.',
