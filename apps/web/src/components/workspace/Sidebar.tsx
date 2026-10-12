@@ -320,7 +320,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {onOpenRoom && <SidebarRooms rooms={rooms} activeConversationId={activeConversationId} onOpenRoom={onOpenRoom} />}
 
-        {/* F9 (sửa đổi 12/10/2026): admin cũng có khối agent và hội thoại — chỉ agent mình chạy được (trợ lý quản trị). */}
+        {/* Admin (Quản trị): thanh bên gọn như mock, không có khối agent và hội thoại (yêu cầu của chủ dự án, 12/10/2026). */}
+        {!showAdmin && (
         <section aria-label={t('nav.conversations')}>
           <div className="sidebar-section">
             <button
@@ -552,6 +553,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             );
           })}
         </section>
+        )}
       </div>
 
       {/* Team / Organization info */}
