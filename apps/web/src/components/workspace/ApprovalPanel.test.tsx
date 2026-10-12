@@ -69,9 +69,10 @@ describe('ApprovalPanel', () => {
     }));
     expect(await screen.findByRole('heading', { name: 'Kế hoạch của Điều phối mẫu: Rà soát kho A' })).toBeInTheDocument();
     const details = screen.getByLabelText('Duyệt kế hoạch');
-    expect(details).toHaveTextContent('Kho A, tuần này');
+    // Sửa đổi 12/10/2026: không hiện phạm vi và giả định.
+    expect(details).not.toHaveTextContent('Kho A, tuần này');
     expect(details).toHaveTextContent('Đọc số liệu');
-    expect(details).toHaveTextContent('Dữ liệu tổng hợp');
+    expect(details).not.toHaveTextContent('Dữ liệu tổng hợp');
     expect(details.textContent).not.toMatch(/51c3c6|mau-ke-hoach|mcp:|\[/);
     expect(screen.getByLabelText(/Duyệt/, { selector: 'input[value="approve"]' })).toBeInTheDocument();
     expect(screen.getByText('Đồng ý cho thực hiện đúng nội dung đề xuất đang hiển thị, không thêm bớt.')).toBeInTheDocument();

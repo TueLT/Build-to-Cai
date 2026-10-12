@@ -333,18 +333,22 @@ class PgRunStore:
 
 
 class PgAssignmentStore:
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, *, legacy_references: bool = False) -> None:
         self._engine = engine
+        # Spec 066 §1: run pin snapshot trước spec (không có `task_context`) giữ hành vi cũ của Spec 055 Q19 — tự điền việc
+        # trước của cùng agent. Run mới chỉ có liên kết khi model đặt `continue_task` (orchestrator điền).
+        self._legacy_references = legacy_references
 
     def create(self, assignment: AssignmentRecord) -> AssignmentRecord:
         """Idempotent theo (org_id, parent_run_id, delegation_key): trả bản đã có.
 
-        Spec 055 §5 (Q19): việc giao cho agent đã từng làm xong một việc trong cùng hội thoại → `reference_assignment_ids`
-        trỏ việc gần nhất của agent đó (web hiện "tiếp nối việc trước")."""
+        `reference_assignment_ids`/`thread_root_id` do orchestrator điền từ `continue_task` (Spec 066 §2). Run cũ
+        (`legacy_references`): việc giao cho agent đã từng làm xong một việc trong cùng hội thoại → trỏ việc gần nhất của
+        agent đó (Spec 055 §5 Q19, web hiện "tiếp nối việc trước")."""
         values = assignment.model_dump()
         with self._engine.begin() as conn:
             check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
-            if assignment.assignee_kind == "agent" and not values["reference_assignment_ids"]:
+            if self._legacy_references and assignment.assignee_kind == "agent" and not values["reference_assignment_ids"]:
                 values["reference_assignment_ids"] = self._previous_work(conn, assignment)
             row = conn.execute(
                 pg_insert(assignments)
@@ -364,7 +368,8 @@ class PgAssignmentStore:
 
     @staticmethod
     def _previous_work(conn, assignment: AssignmentRecord) -> list[str]:
-        """Việc đã xong gần nhất của cùng agent đích trong hội thoại của run cha (rỗng nếu chưa có)."""
+        """Việc đã xong gần nhất của cùng agent đích trong hội thoại của run cha (rỗng nếu chưa có). Chỉ run cũ (Spec 066
+        §1: run mới không tự liên kết)."""
         parent, owner = runs.alias("parent"), runs.alias("owner")
         conversation_id = select(parent.c.conversation_id).where(
             parent.c.org_id == assignment.org_id, parent.c.run_id == assignment.parent_run_id).scalar_subquery()

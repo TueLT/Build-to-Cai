@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
+from datetime import datetime
 from typing import Any, Protocol
 
 from harness.runtime.budget import TreeLimits, TreeUsage
@@ -156,6 +157,31 @@ class TaskJoinPort(Protocol):
     def join(self, run_id: str, task_number: int) -> dict[str, Any]: ...
 
 
+class TaskContextPort(Protocol):
+    """Spec 066: ngữ cảnh của việc giao — việc đã giao để tiếp nối (`continue_task`) và nhắn vào việc đang chạy
+    (`task_message`). Không cấp quyền: chỉ việc của chính requester, chỉ con trực tiếp của run.
+
+    - `handed_tasks(run_id)`: việc đã xong agent của run đã giao cho chính requester trong hội thoại (mới nhất trước, tối
+      đa N), mỗi việc một dòng "assignment_id · @agent · tên việc · trạng thái · giờ"; rỗng khi không có.
+    - `continue_problem(run_id, target_agent_id, assignment_id)`: lý do không tiếp nối được (đưa model sửa, không mang nội
+      dung việc kia), None = được.
+    - `running_children(run_id)`: việc đang chạy run này đã giao (con trực tiếp), mỗi việc một dòng như trên.
+    - `message_problem(run_id, assignment_id)`: lý do không nhắn được (không phải con trực tiếp, đã xong…), None = được.
+    - `send(run_id, assignment_id, text, *, key)`: ghi chỉ dẫn của agent run này cho run con (tin
+      `msg:<run con>:guidance:<n>`, tác giả = agent giao việc); idempotent theo `key`; trả `{"message_id",
+      "target_agent_id"}`. Raise khi việc vừa kết thúc."""
+
+    def handed_tasks(self, run_id: str) -> list[str]: ...
+
+    def continue_problem(self, run_id: str, target_agent_id: str, assignment_id: str) -> str | None: ...
+
+    def running_children(self, run_id: str) -> list[str]: ...
+
+    def message_problem(self, run_id: str, assignment_id: str) -> str | None: ...
+
+    def send(self, run_id: str, assignment_id: str, text: str, *, key: str) -> dict[str, Any]: ...
+
+
 class SandboxExecPort(Protocol):
     """Built-in `sandbox_run` backend docker (Spec 031 §2): chạy code Python trong container không mạng của cây run.
 
@@ -220,6 +246,21 @@ class MemberQuestionPort(Protocol):
     def display_name(self, principal_id: str) -> str: ...
 
 
+class PlanStorePort(Protocol):
+    """Kế hoạch của run lưu ngay lúc graph ghi (Spec 062, sửa đổi 12/10/2026 — F5/F6).
+
+    - `now(run_id, step_no)`: giờ của database cho `created_at` của bản kế hoạch lượt `step_no` lập — cùng đồng hồ với
+      tin/dòng vết (`now()` của PostgreSQL) và **không sớm hơn câu tiến độ của chính lượt đó** (F6, 12/10/2026): câu model
+      viết kèm `plan_update` được ghi trước bản kế hoạch, nhưng đồng hồ database có thể bị chỉnh lùi giữa hai lần ghi (đo
+      ở máy local: đồng hồ container chạy nhanh rồi bị kéo lùi ~1,7 s), nên giờ bản kế hoạch lấy max với giờ câu đó.
+    - `applied(run_id, plan)`: lưu bản vừa áp dụng (`PlanState` dạng JSON) để thẻ kế hoạch hiện ngay, không đợi hết đoạn
+      graph; idempotent (orchestrator vẫn lưu lại sau đoạn). Adapter lỗi: graph chỉ log (trừ mất lease)."""
+
+    def now(self, run_id: str, step_no: int) -> datetime: ...
+
+    def applied(self, run_id: str, plan: dict[str, Any]) -> None: ...
+
+
 class PausePort(Protocol):
     """Cờ tạm dừng của request gốc của cây chứa `run_id` (Spec 045). Graph hỏi ở điểm an toàn (đầu lượt model, trước
     lời gọi tool); True → run dừng (`wait_reason = paused`). Adapter lỗi thì trả False (tạm dừng không phải cổng quyền)."""
@@ -232,7 +273,8 @@ class RunSteeringPort(Protocol):
     tool). Adapter lỗi thì trả rỗng/False (không phải cổng quyền).
 
     - `guidance_since(run_id, seen)`: chỉ dẫn gửi cho riêng run có số thứ tự > `seen`, theo thứ tự; mỗi item
-      `{"revision": n, "author_ref": ..., "text": ...}`.
+      `{"revision": n, "author_ref": ..., "text": ...}`; Spec 066 §3: `"from_parent": True` khi tác giả là agent giao việc
+      (`task_message`), thiếu = requester.
     - `stop_requested(run_id)`: run hoặc một run tổ tiên của nó (tới run được bấm Dừng) có cờ Dừng."""
 
     def guidance_since(self, run_id: str, seen: int) -> list[dict]: ...

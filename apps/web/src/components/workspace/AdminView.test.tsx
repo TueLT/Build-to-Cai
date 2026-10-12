@@ -208,7 +208,8 @@ describe('AdminView', () => {
     expect(within(chart).getByRole('img', { name: /tổng 8, lỗi 1/ })).toBeInTheDocument();
     const card = screen.getByRole('region', { name: 'Template hiện hành' });
     expect(await within(card).findByText('_sample · v2')).toBeInTheDocument();
-    expect(within(card).getByText('Yêu cầu sửa chờ duyệt').closest('div')).toHaveTextContent('2');
+    // Spec 065 §8 (sửa đổi 12/10/2026, F8): UI yêu cầu sửa Template của Spec 058 đã tháo → không còn bộ đếm.
+    expect(within(card).queryByText('Yêu cầu sửa chờ duyệt')).not.toBeInTheDocument();
   });
 
   it('Tổng quan: không có quyền đọc số liệu theo giờ thì ghi chú, các cột số liệu vẫn hiện', async () => {

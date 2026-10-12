@@ -32,6 +32,8 @@ class AgentSummary(ContractModel):
     disabled: bool = False
     # Màu mascot admin đã chọn (Template); None = giao diện tự gán từ agent_id.
     mascot_color: MascotColor | None = None
+    # Sửa đổi 12/10/2026 (F9): viewer có `agent.execute` trên agent (chỉ để hiển thị: thanh bên, ô "Giao cho").
+    can_execute: bool = False
 
 
 class AgentPage(ContractModel):

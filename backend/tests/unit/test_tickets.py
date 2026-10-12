@@ -113,6 +113,24 @@ def test_template_update_changes_merge_into_current_sections():
             _apply_change(_content(), bad)
 
 
+def test_template_update_keeps_line_breaks_of_unchanged_text():
+    """Sửa đổi 12/10/2026 (F7): model viết lại cả khối với ngắt dòng khác chỉ để thêm một câu → nội dung dùng ngắt dòng
+    cũ ở phần chữ không đổi, diff chỉ còn câu mới; dòng trống / thụt lề / chữ mới giữ như model viết."""
+    old = "Bạn là A01, điều phối đội xe.\nLuôn trả lời ngắn gọn,\ncó số liệu.\n\n- Bước 1: đọc\n  chi tiết\n"
+    rewrapped = "Bạn là A01, điều phối\nđội xe. Luôn trả lời ngắn gọn, có số liệu. Câu mới thêm.\n\n- Bước 1: đọc\n  chi tiết\n"
+    content = _content()
+    content["agents"][0]["instructions"] = old
+    _apply_change(content, {"section": "agents", "id": "a01", "content": json.dumps({"instructions": rewrapped})})
+    kept = content["agents"][0]["instructions"]
+    assert kept == "Bạn là A01, điều phối đội xe.\nLuôn trả lời ngắn gọn,\ncó số liệu. Câu mới thêm.\n\n- Bước 1: đọc\n  chi tiết\n"
+    assert " ".join(kept.split()) == " ".join(rewrapped.split())  # chỉ khác ngắt dòng, chữ đúng như đề xuất
+    diff = _diff({"instructions": old}, {"instructions": kept}, "agents/a01")
+    assert [line for line in diff.splitlines() if line[:1] in "+-" and not line.startswith(("---", "+++"))] == [
+        "-  có số liệu.", "+  có số liệu. Câu mới thêm."]
+    _apply_change(content, {"section": "shared_instructions", "content": "Luật\nchung\n"})
+    assert content["shared_instructions"] == "Luật chung\n"  # chỉ ngắt dòng lại → không phải thay đổi
+
+
 def test_template_update_fields_note_and_diff():
     changes, note, numbers = parse_fields({"changes": json.dumps([{"section": "name", "content": "X"}]),
                                            "note": " Sửa tên ", "ticket_ids": "T-3, #5,T-3"})

@@ -7,7 +7,8 @@
   giao việc cho ai việc gì, hoặc tool đang gọi. Câu của model thắng: một lượt có đúng một câu.
 - Câu tiến độ chỉ để người dùng theo dõi: không vào state/checkpoint, history của lượt sau, context hay evidence.
 - `tool_activity_label`: nhãn đọc được của lời gọi tool cho dòng "{tên}: {việc đang làm}" (≤ 80 ký tự) khi model chưa
-  viết `activity_label` — tên tool + phần chính của args.
+  viết `activity_label` — built-in: việc + phần chính của args; tool connector: loại việc + tên đọc được theo Template
+  (`source.title`, sửa 12/10/2026), không bao giờ tool id hay args thô (args xem ở chi tiết dòng vết).
 
 Câu chữ lấy từ catalog thông báo của platform (`messages.py`), không gắn use case.
 """
@@ -124,38 +125,49 @@ def _arg_text(value: Any) -> str:
     return _json(value)
 
 
-_OPAQUE_ID = re.compile(r"[A-Za-z0-9_\-]{20,}[?#]?[A-Za-z0-9_\-=&]*")
+def _connector_title(display: Any, args: Mapping[str, Any]) -> str | None:
+    """Tên đọc được của lời gọi tool connector theo Template: tên bảng (`name_arg` → `value_titles`) hoặc `title`."""
+    if display is None:
+        return None
+    name_arg = getattr(display, "name_arg", None)
+    titles = getattr(display, "value_titles", None) or {}
+    value = args.get(name_arg) if name_arg else None
+    if isinstance(value, str) and value.strip():
+        key = value.strip()
+        mapped = titles.get(key) or (titles.get(key.rsplit(".", 1)[-1]) if "." in key else None)
+        if mapped:
+            return mapped
+    title = getattr(display, "title", None)
+    return title if isinstance(title, str) and title.strip() else None
 
 
-def _opaque_id(value: Any) -> bool:
-    """Đối số chỉ là ID máy (vd ID file Drive dài, không khoảng trắng): người dùng không đọc được, không đưa vào nhãn
-    (retest 04/10: "gọi sheets_describe 1mvag9iJ…")."""
-    return isinstance(value, str) and " " not in value.strip() and bool(_OPAQUE_ID.fullmatch(value.strip()))
-
-
-def tool_activity_label(outcome: Mapping[str, Any], *, skill_names: Mapping[str, str] | None = None) -> str:
-    """Nhãn của lời gọi tool cho dòng "{tên}: {việc đang làm}": tên tool (bỏ tiền tố connector) + phần chính của args.
-    Chỉ args model gửi, không có kết quả tool. `skill_names` (Spec 062 D24): tên đọc được của skill cho `skill_load`."""
+def tool_activity_label(outcome: Mapping[str, Any], *, skill_names: Mapping[str, str] | None = None,
+                        tools: Mapping[str, Any] | None = None) -> str:
+    """Nhãn của lời gọi tool cho dòng "{tên}: {việc đang làm}". Chỉ args model gửi, không có kết quả tool.
+    `skill_names` (Spec 062 D24): tên đọc được của skill cho `skill_load`. `tools`: cách hiện nguồn của tool theo Template
+    (`SourceCatalog.tools`: `kind`, `title`, `name_arg`, `value_titles`) — tool connector hiện "đọc dữ liệu: <tên>" /
+    "đọc tài liệu: <tên>" / "tra cứu: <tên>"; không có tên thì chỉ loại việc. Không có tool id hay args thô (sửa 12/10/2026)."""
     if outcome.get("outcome_kind") == "tool_call":
         tool_id = str(outcome.get("tool_id") or "")
-        name = tool_id.rsplit(".", 1)[-1] or tool_id
-        args = outcome.get("args") or {}
-        values = [_arg_text(value) for value in args.values()
-                  if value not in (None, "", [], {}) and not _opaque_id(value)][:2]
-        detail = truncate(" · ".join(values), _ARG_CHARS) if values else ""
-        return truncate(platform_message("progress.tool_connector", tool=name, detail=detail).strip(),
-                        ACTIVITY_LABEL_CHARS)
+        display = (tools or {}).get(tool_id) or (tools or {}).get(tool_id.rsplit(".", 1)[-1])
+        kind = getattr(display, "kind", None)
+        kind = kind if kind in {"data", "document", "lookup"} else "data"
+        title = _connector_title(display, outcome.get("args") or {})
+        label = (platform_message(f"progress.tool_connector.{kind}", title=title) if title
+                 else platform_message(f"progress.tool_connector_bare.{kind}"))
+        return truncate(label.strip(), ACTIVITY_LABEL_CHARS)
     tool = str(outcome.get("tool") or "")
     if tool not in _BUILTIN_DETAIL:
         tool = KNOWLEDGE_SEARCH_TOOL_ID
     detail = _BUILTIN_DETAIL[tool](outcome, skill_names or {})
-    return truncate(platform_message(f"progress.tool.{tool}", detail=truncate(_arg_text(detail), _ARG_CHARS)).strip(),
-                    ACTIVITY_LABEL_CHARS)
+    label = platform_message(f"progress.tool.{tool}", detail=truncate(_arg_text(detail), _ARG_CHARS))
+    return truncate(" ".join(label.split()), ACTIVITY_LABEL_CHARS)  # không có detail: không để hai dấu cách
 
 
 def _files_detail(outcome: Mapping[str, Any], _names: Mapping[str, str]) -> Any:
+    """Tên file (graph điền tên của file theo id trước khi dựng nhãn); không bao giờ id `rf_…`/`cf_…` (F11)."""
     query = outcome.get("conversation_files_query") or {}
-    return query.get("name") or query.get("file_id") or ""
+    return query.get("name") or ""
 
 
 def _skill_detail(outcome: Mapping[str, Any], names: Mapping[str, str]) -> Any:
@@ -212,7 +224,7 @@ def finished_children(child_results: Mapping[str, Mapping[str, Any]], seen: Sequ
 
 
 def fallback_note(outcome: Mapping[str, Any], finished: Sequence[Mapping[str, Any]],
-                  name: Callable[[str], str]) -> str | None:
+                  name: Callable[[str], str], *, tools: Mapping[str, Any] | None = None) -> str | None:
     """Câu tiến độ platform dựng khi model không viết chữ: con vừa xong (câu đầu kết quả), rồi việc của lượt (giao việc
     cho ai, việc gì; hoặc tool đang gọi). None khi lượt không có gì để nói."""
     parts: list[str] = []
@@ -239,6 +251,6 @@ def fallback_note(outcome: Mapping[str, Any], finished: Sequence[Mapping[str, An
     else:
         calls = _tool_calls(outcome)
         if calls:
-            labels = list(dict.fromkeys(tool_activity_label(call) for call in calls))
+            labels = list(dict.fromkeys(tool_activity_label(call, tools=tools) for call in calls))
             parts.append(platform_message("progress.tools", tools="; ".join(labels[:3])))
     return clean_note(" ".join(parts)) if parts else None

@@ -32,10 +32,16 @@ export function ParentDialogueItem({ item, name }: { item: AgentThreadItem; name
   );
 }
 
-/** "tiếp nối việc trước": việc này liên kết việc đã xong của cùng agent trong hội thoại (`reference_assignment_ids`). */
-export function ContinuesPreviousWork({ thread, className = '' }: { thread: AgentThreadSummary; className?: string }) {
+/** "tiếp nối việc trước": việc này liên kết việc đã xong của cùng agent trong hội thoại (`reference_assignment_ids`).
+ * Spec 066 §4: việc tiếp nối theo `continue_task` (có `thread_root_id`) nằm trong luồng của chuỗi — nhãn chỉ ở đầu đoạn
+ * của nó (`inChain`); liên kết tự động cũ (không `thread_root_id`) vẫn hiện ở meta như trước. */
+export function ContinuesPreviousWork({ thread, className = '', inChain = false }: {
+  thread: AgentThreadSummary;
+  className?: string;
+  inChain?: boolean;
+}) {
   const { t } = useTranslation();
-  if (!thread.reference_assignment_ids?.length) return null;
+  if (inChain ? !thread.thread_root_id : !thread.reference_assignment_ids?.length || !!thread.thread_root_id) return null;
   return (
     <span data-testid="continues-previous" className={`flex flex-none items-center gap-1 text-[length:var(--chat-meta)] text-[var(--muted-foreground)] ${className}`}>
       <MorphIcon icon={Link2} size={11} className="flex-none" />{t('threads.dialogue.continues')}

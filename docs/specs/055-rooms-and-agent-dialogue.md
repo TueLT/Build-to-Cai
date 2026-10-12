@@ -88,7 +88,7 @@ làm gì, luồng chính gọn). Đây là tiêu chí phân xử khi spec chưa 
 | Q16 | Câu tiến độ của con: chữ của model, platform bổ sung khi model không viết (như Spec 054 §3b) |
 | Q17/Q26 | `@A02 …` ở khung chat chính = việc mới giao thẳng A02 (cần `agent.execute` trên A02), không phải điều hướng |
 | Q18 | **Dừng** một con: chỉ con đó dừng, cha nhận `partial` với `failure: stopped_by_user` và làm tiếp |
-| Q19 | Cha giao lại cho cùng con ở lượt sau → việc mới **liên kết** việc cũ (`referenceTaskIds`); con mang theo trao đổi cũ của nó trong phòng |
+| Q19 | Cha giao lại cho cùng con ở lượt sau → việc mới **liên kết** việc cũ (`referenceTaskIds`); con mang theo trao đổi cũ của nó trong phòng. **Đã thay bởi [Spec 066](066-task-context-and-parent-messages.md) (sửa đổi 12/10/2026, đã triển khai, chờ duyệt)**: việc mới mặc định ngữ cảnh sạch; chỉ tiếp nối khi cha chỉ rõ `continue_task` (cùng luồng); run pin trước Spec 066 giữ hành vi cũ |
 | Q20 | Thuật ngữ: **Phòng**, **Hội thoại riêng**, **Việc của agent** |
 | Q24 | Trần history: env 200 / 160.000 ngay (đã làm); trong spec: ngân sách theo token + compaction |
 | Q25 | Tin mới khi việc của chính mình đang chạy → **xếp hàng** ("Chờ · bắt đầu sau việc hiện tại") |
@@ -179,11 +179,13 @@ Theo wireframe đã duyệt:
   được giao việc mới trong lượt trả lời.
 - **Prompt**: hướng dẫn con dùng `ask_parent` thay vì `ask_requester` khi câu hỏi là về phạm vi/ý định của việc được giao;
   `ask_requester` của con vẫn còn cho câu cần chính người (giữ hành vi cũ, câu hỏi hiện kèm tên con).
-- **Trí nhớ của con (Q6/Q19)**: history của run con = các tin trong cùng phòng/hội thoại có `addressed_to` chứa con hoặc tác
+- **Trí nhớ của con (Q6/Q19)** — *đã thay bởi [Spec 066](066-task-context-and-parent-messages.md) §1–2 (sửa đổi 12/10/2026, đã triển khai, chờ duyệt): mặc định không mang việc cũ; tiếp nối đúng một việc bằng `continue_task`, cùng luồng; ở phòng chỉ tiếp nối việc của cùng requester. Đoạn dưới chỉ còn đúng với run pin snapshot trước Spec 066.*
+  Hành vi cũ: history của run con = các tin trong cùng phòng/hội thoại có `addressed_to` chứa con hoặc tác
   giả là con, thuộc các việc **đã xong** trước đó, kiểm lại quyền nguồn theo requester hiện tại, cùng ngân sách history
   (§7). Không có tin của việc khác, không có cả phòng.
 - **Liên kết việc**: `assignments` thêm `reference_assignment_ids` (JSONB `[]`); cha giao cho con đã từng làm trong hội thoại
-  → platform điền việc gần nhất của cùng agent đích; web hiện "tiếp nối việc trước".
+  → platform điền việc gần nhất của cùng agent đích; web hiện "tiếp nối việc trước". *Spec 066 (sửa đổi 12/10/2026): run
+  mới chỉ có liên kết khi cha đặt `continue_task`; tự điền chỉ còn ở run pin trước Spec 066.*
 
 ### 6. Nhiều người trong phòng (slice 4)
 

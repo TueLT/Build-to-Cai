@@ -275,6 +275,15 @@ def test_keep_saves_code_output_with_its_source_and_refuses_meta_and_attachment(
     assert run(tool, op="keep", file_id="rf_khong_co").error.code == "not_allowed"
 
 
+def test_file_name_for_trace_label_by_id():
+    """F11 (sửa đổi 12/10/2026): nhãn dòng vết `files_save`/`files_read` theo id dùng tên file (như tên `keep` lưu)."""
+    produced = run_file("sandbox-bao-cao.docx", b"PK..", file_id="rf_out", source="sandbox:call3", origin="sandbox")
+    tool, _ = make_tool([produced], rows=[conv_row("cf_1", "lich.xlsx")])
+    assert tool.file_name("rf_out", run_id="run_child") == "bao-cao.docx"
+    assert tool.file_name("file:cf_1", run_id="run_child") == "lich.xlsx"
+    assert tool.file_name("rf_khong_co", run_id="run_child") is None
+
+
 def test_save_rejection_is_structured():
     class Rejected(Exception):
         code = "not_allowed"

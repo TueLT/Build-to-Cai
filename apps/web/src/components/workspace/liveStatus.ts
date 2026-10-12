@@ -3,13 +3,14 @@
  * nhất> · N bước" — U-05, không lặp trạng thái của agent con); Spec 055 §3: mỗi việc giao có dòng phụ sống
  * "⎿ đang chạy · <tool> · N bước" ở dòng việc của nó (`taskLiveStatus`). Nguồn: dòng hoạt động của cây run
  * (`GET /runs/{id}/activity`, Spec 025) + kế hoạch đã duyệt (Spec 042). Việc đang làm của lời gọi tool là
- * `activity_label` (model viết hoặc platform dựng từ tên tool + args); lượt model đang chạy là "đang suy nghĩ…".
+ * `activity_label` (model viết hoặc platform dựng từ loại việc + tên đọc được theo Template; không có tool id/args thô); lượt model đang chạy là "đang suy nghĩ…".
  */
 import { useSyncExternalStore } from 'react';
 import type { TFunction } from 'i18next';
 import type { AgentThreadSummary, PlanView, RunActivityItem, RunView } from '../../api/client';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
 import { descendantRuns } from './runTree';
+import { actionOf, readableToolLabel } from './turnSummary';
 
 /** Dòng hoạt động của run gốc đã kết thúc (không đổi nữa), theo `viewer:run`: dòng tóm tắt "Xong · N bước" đọc một lần
  * mỗi phiên, không đọc lại mỗi khi mở hội thoại. */
@@ -49,7 +50,10 @@ export function clearFinishedActivityCache(): void {
 
 /** Việc của một bước đang chạy: nhãn tool, chạy code, hoặc suy nghĩ. */
 export function itemActivity(item: RunActivityItem, t: TFunction): string {
-  if (item.kind === 'tool_call') return item.activity_label || t('timeline.actionTool', { tool: item.tool_id ?? '' });
+  // Không hiện tool id thô: nhãn đọc được, không có thì loại việc ("đang đọc dữ liệu").
+  if (item.kind === 'tool_call') {
+    return readableToolLabel(item) || t('timeline.actionTool', { tool: t(`turn.activity.${actionOf(item) ?? 'tool'}`) });
+  }
   if (item.kind === 'sandbox_exec') return t('timeline.actionCode');
   return t('timeline.actionThinking');
 }

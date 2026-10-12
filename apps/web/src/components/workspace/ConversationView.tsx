@@ -29,7 +29,7 @@ import { useTypingPeers, useTypingReporter } from '../../api/useTyping';
 import { useAnswerDrafts } from '../../api/useAnswerDrafts';
 import { MessageDetails, SHOW_ANSWER_DETAILS } from './MessageDetails';
 import {
-  buildConversationTimeline, inWindow, isAgentDialogue, isPlanMessage, threadsInWindow, type ActivitySpan, type ActivityWindow,
+  buildConversationTimeline, groupTraces, inWindow, TASK_MESSAGE_TOOL, isAgentDialogue, isPlanMessage, threadsInWindow, type ActivitySpan, type ActivityWindow,
   type TimelineEntry,
 } from './conversationTimeline';
 import { groupRows, localDay, type RowItem } from './messageRows';
@@ -39,7 +39,7 @@ import { RunSidePanel } from './RunStepsPanel';
 import { ActivityBlock, descendantRuns } from './ActivityBlock';
 import { FollowUpStatus, TaskStatus, WaitClock } from './InlineAgentThread';
 import { DelegationMessage } from './StepCards';
-import { ResultLine, RunActivitySource, RunPlanSource, TraceLine } from './TurnTrace';
+import { ResultLine, RunActivitySource, RunPlanSource, TaskMessageLine, TraceGroup } from './TurnTrace';
 import {
   HashTaskMenu, PinnedTaskCards, hashNote, ownTasks, parseHashMessage, waitingOnRequester, type OwnTask,
 } from './PinnedTasks';
@@ -54,7 +54,6 @@ import { AutoApprovalNote } from './AutoApprovalNote';
 import { SummarizingNotice, summaryMarkerPositions, useConversationSummaries, withSummaryMarkers } from './HistorySummary';
 import { DebatePanel } from './DebatePanel';
 import { PlanCard } from './PlanCard';
-import { SandboxPanel } from './SandboxPanel';
 import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { ApprovalModeChip } from './ApprovalModeChip';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
@@ -524,6 +523,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   }, [history]);
 
   const threadById = React.useMemo(() => new Map(threads.map((thread) => [thread.thread_id, thread])), [threads]);
+  /** Spec 066 §4: đoạn mới nhất của chuỗi việc tiếp nối chứa việc này (khung soạn/nhắn tiếp của luồng theo đoạn đó). */
+  const chainLatest = (threadId: string): string => {
+    const root = threadById.get(threadId)?.thread_root_id ?? threadId;
+    const chain = threads.filter((thread) => thread.thread_id === root || thread.thread_root_id === root)
+      .sort((a, b) => (Date.parse(a.created_at) || 0) - (Date.parse(b.created_at) || 0));
+    return chain[chain.length - 1]?.thread_id ?? threadId;
+  };
   /* Nhắn tiếp trong luồng (request mới cùng agent, `follow_up_assignment_id`): tin của các lượt này chỉ ở khung luồng của
      việc gốc; luồng chính chỉ có thẻ việc ("N trao đổi tiếp" + trạng thái). */
   const followUps = React.useMemo(() => indexFollowUps(requests, history, runs), [requests, history, runs]);
@@ -603,11 +609,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const timeline = React.useMemo(() => buildConversationTimeline(mainHistory, mainRequests, runs, mainThreads,
     activeFilter || undefined, { activity: activityByRun, plans: planByRun }),
   [mainHistory, mainRequests, runs, mainThreads, activeFilter, activityByRun, planByRun]);
-  const entries = React.useMemo(() => timeline.entries.filter((entry) => {
+  // Sửa đổi 12/10/2026: lọc mục không hiện trước, rồi gộp các việc liền nhau của agent gốc thành một dòng nhóm.
+  const entries = React.useMemo(() => groupTraces(timeline.entries.filter((entry) => {
     if (entry.kind === 'notices') return hasRequestNotice(entry.request);
     if (entry.kind === 'message') return !hiddenAcks.has(entry.message.message_id);
     return true;
-  }), [timeline, hiddenAcks]);
+  })), [timeline, hiddenAcks]);
   /* Mục G: dòng lượt đã xong gắn vào tin cuối của agent gốc trong lượt (câu trả lời, câu hỏi, phiếu) — tin đó bị ẩn thì
      dòng lượt đứng riêng. Dòng lượt đang chạy đi theo cuối lượt như Claude (user yêu cầu 07/10, thay "ngay dưới tin của
      người gửi" của 06/10): đứng ngay sau mục mới nhất của request (tin người gửi, tin giao việc, câu tiến độ, thẻ kế
@@ -620,7 +627,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     const lastOfRequest = new Map<string, string>();
     for (const entry of entries) {
       if ((entry.kind === 'message' || entry.kind === 'task' || entry.kind === 'plan' || entry.kind === 'trace'
-        || entry.kind === 'result') && entry.request) {
+        || entry.kind === 'traces' || entry.kind === 'result') && entry.request) {
         lastOfRequest.set(entry.request.request_id, entry.key);
       }
     }
@@ -763,20 +770,19 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       />
     );
   };
-  /* Tranh luận đã kết thúc và sandbox chạy code của agent gốc (Spec 019, 024; trước ở "Chi tiết công việc"): dưới câu trả
-     lời của lượt, thu gọn mặc định. Spec 040: lần chạy của agent con nằm trong luồng của nó. */
+  /* Tranh luận đã kết thúc (Spec 019; trước ở "Chi tiết công việc"): dưới câu trả lời của lượt, thu gọn mặc định. Sửa đổi
+     12/10/2026: thẻ "Code đã chạy trong sandbox" bỏ — code + output xem ở dòng vết "Chạy code" (bấm dòng). */
   const turnExtras = (run: RunView) => {
     const tree = [run, ...descendantRuns(run, runs).map((item) => item.run)];
     const debates = tree.filter((item) => item.has_debate && !(item.status === 'waiting_human'
       && item.wait_reason === 'input' && (item.wait_id ?? '').includes(':debate-judgment:')));
-    if (!debates.length && !run.has_sandbox) return null;
+    if (!debates.length) return null;
     return (
       <div className="mt-2 space-y-2">
         {debates.map((item) => (
           <DebatePanel key={`debate-${item.run_id}`} run={item} devUser={currentPersona.id}
             busy={sending || replyPending} onJudge={onReply} />
         ))}
-        {run.has_sandbox && <SandboxPanel key={`sandbox-${run.run_id}`} run={run} devUser={currentPersona.id} />}
       </div>
     );
   };
@@ -869,6 +875,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   /* Spec 062 §6: việc có số của viewer (thẻ ghim); việc vừa xong còn "✓ Xong" vài giây rồi ẩn. */
   const openNumbered = useRef(new Set<string>());
   const [recentDone, setRecentDone] = useState<ReadonlySet<string>>(() => new Set());
+  /* Hẹn ẩn thẻ "✓ Xong" giữ ở ref, chỉ hủy khi rời màn: trước đây cleanup của effect hủy hẹn mỗi lần danh sách request
+     đổi (mỗi lần đọc lại workspace), còn lần chạy sau không hẹn lại → thẻ nằm mãi tới khi tải lại trang (F3, 12/10). */
+  const doneTimers = useRef(new Set<number>());
+  useEffect(() => () => { doneTimers.current.forEach((timer) => window.clearTimeout(timer)); }, []);
   useEffect(() => {
     const finished: string[] = [];
     for (const request of mainRequests) {
@@ -880,12 +890,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     }
     if (!finished.length) return;
     setRecentDone((current) => new Set([...current, ...finished]));
-    const timer = window.setTimeout(() => setRecentDone((current) => {
-      const next = new Set(current);
-      finished.forEach((id) => next.delete(id));
-      return next;
-    }), DONE_CARD_MS);
-    return () => window.clearTimeout(timer);
+    const timer = window.setTimeout(() => {
+      doneTimers.current.delete(timer);
+      setRecentDone((current) => {
+        const next = new Set(current);
+        finished.forEach((id) => next.delete(id));
+        return next;
+      });
+    }, DONE_CARD_MS);
+    doneTimers.current.add(timer);
   }, [mainRequests, currentPersona.id]);
   const myTasks = React.useMemo(() => ownTasks(mainRequests, runs, threads, mainHistory, currentPersona.id, recentDone),
     [mainRequests, runs, threads, mainHistory, currentPersona.id, recentDone]);
@@ -1098,7 +1111,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     if (fromAgent && message.kind === 'progress') {
       return {
         label: t('conversation.progressFrom', { name: refDisplay(message.author_ref).label }),
-        body: <p data-testid="progress-note" className="msg-prose break-words text-[length:var(--chat-small)] text-[var(--muted-foreground)]">{messageText}</p>,
+        body: <p data-testid="progress-note" className="msg-prose whitespace-pre-wrap break-words text-[length:var(--chat-body)] leading-6 text-[var(--foreground)]">{messageText}</p>,
       };
     }
     if (fromAgent && compactPlan) {
@@ -1333,7 +1346,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
          lượt đã xong không có dòng — chỉ lượt lỗi/bị hủy còn dòng đứng riêng. */
       if (!entry.current || !['failed', 'cancelled'].includes(entry.run.status)) return;
       streamItems.push({ key: entry.key, author: entry.run.agent_ref, time: entry.time, value });
-    } else if (entry.kind === 'trace') {
+    } else if (entry.kind === 'trace' || entry.kind === 'traces') {
       streamItems.push({ key: entry.key, author: entry.run.agent_ref, time: entry.time, value });
     } else if (entry.kind === 'result') {
       streamItems.push({ key: entry.key, author: entry.thread.from_agent_ref, time: entry.time, value });
@@ -1422,11 +1435,21 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           {renderPlan(entry.run, `plan-${entry.key}`, entry.message?.message_id, entry.revision)}
         </MessageRow>
       );
-    } else if (entry.kind === 'trace') {
-      // Spec 062 (D19): một việc của agent gốc — đang chạy rồi thành kết quả tại chỗ.
+    } else if (entry.kind === 'trace' && entry.item.tool_id === TASK_MESSAGE_TOOL) {
+      /* Spec 066 §4: agent gốc nhắn vào việc đang chạy — chỉ một dòng vết "Nhắn @A02: …" (không câu trả lời thêm), bấm mở
+         luồng của việc. */
       node = (
         <MessageRow key={item.key} as="div" author={author} agent={agent} time={item.time} head={head}>
-          <TraceLine item={entry.item} ended={TERMINAL_RUN_STATUSES.includes(entry.run.status)} />
+          <TaskMessageLine item={entry.item} onOpen={openTask} />
+        </MessageRow>
+      );
+    } else if (entry.kind === 'trace' || entry.kind === 'traces') {
+      /* Spec 062 (D19) + sửa đổi 12/10/2026: các việc liền nhau của agent gốc là một dòng nhóm thu gọn ("✓ Đọc 2 kỹ năng ·
+         tra 1 tài liệu ›"); mở ra mỗi việc một dòng, bấm dòng xem chi tiết. */
+      node = (
+        <MessageRow key={item.key} as="div" author={author} agent={agent} time={item.time} head={head}>
+          <TraceGroup items={entry.kind === 'traces' ? entry.items : [entry.item]}
+            ended={TERMINAL_RUN_STATUSES.includes(entry.run.status)} devUser={currentPersona.id} />
         </MessageRow>
       );
     } else if (entry.kind === 'result') {
@@ -1444,17 +1467,14 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         </MessageRow>
       );
     } else if (entry.kind === 'task') {
-      // Mục D + Spec 062 (D1, D5 sửa đổi 10/10/2026): giao việc không gắn bước kế hoạch không có thẻ (thẻ chỉ đến từ tool
-      // `plan`) — một dòng "→ @agent tên ngắn" + hàng "Xem luồng"; brief chỉ ở khung luồng.
+      // Mục D + Spec 062 (D1, D5 sửa đổi 12/10/2026): giao việc không gắn bước kế hoạch là thẻ bước không số
+      // ("tên ngắn · @agent"); brief, trạng thái, số trả lời chỉ ở khung luồng.
       const thread = threadById.get(entry.thread.thread_id) ?? entry.thread;
       node = (
         <MessageRow key={item.key} as="div" author={author} agent={agent} time={item.time} head={head}
           id={entry.message ? `message-${entry.message.message_id}` : undefined}>
-          <DelegationMessage thread={thread} text={entry.message?.text} runs={runs} viewer={currentPersona.id}
-            // Số trả lời trong luồng: mọi tin của việc trừ chính tin giao việc.
-            replies={Math.max(0, thread.message_count - (entry.message ? 1 : 0))}
-            active={openTaskId === thread.thread_id} followUps={followUps.byThread.get(thread.thread_id)}
-            onOpen={(opened) => openTask(opened.thread_id)} />
+          <DelegationMessage thread={thread} text={entry.message?.text}
+            active={openTaskId === thread.thread_id} onOpen={(opened) => openTask(opened.thread_id)} />
         </MessageRow>
       );
     } else {
@@ -1885,8 +1905,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         <TaskPanel key={openTaskId} conversationId={conversation.conversation_id} threadId={openTaskId}
           devUser={currentPersona.id} threads={threads} runs={runs} palette={palette} steerFor={steerFor}
           onFollowUp={onFollowUpTask} sending={sending}
-          followUps={followUps.byThread.get(openTaskId)}
-          pendingFollowUps={outbox.filter((item) => item.followUpAssignmentId === openTaskId)}
+          followUps={followUps.byThread.get(chainLatest(openTaskId))}
+          pendingFollowUps={outbox.filter((item) => item.followUpAssignmentId === chainLatest(openTaskId))}
           onReplyFollowUp={(run, text) => onReply(run, text)}
           onClose={() => setOpenTaskId(null)} onOpenThread={openTask}
           onOpenFull={onOpenThread ? (threadId) => onOpenThread(conversation.conversation_id, threadId) : undefined} />

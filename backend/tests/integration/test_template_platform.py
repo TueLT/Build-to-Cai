@@ -179,6 +179,11 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
     listed = client.get("/api/v1/agents", headers=headers(REVIEWER))
     # Danh bạ agent đọc được với mọi member; cấu hình đầy đủ cần agent.read.
     assert listed.status_code == 200 and {a["agent_id"] for a in listed.json()["items"]} == {ORCH, ANALYST, READER}
+    # Sửa đổi 12/10/2026 (F9): `can_execute` = viewer có `agent.execute` (thanh bên, mặc định "Giao cho").
+    runnable = {a["agent_id"]: a["can_execute"]
+                for a in client.get("/api/v1/agents", headers=headers(MANAGER)).json()["items"]}
+    assert runnable[ORCH] is True
+    assert not any(a["can_execute"] for a in client.get("/api/v1/agents", headers=headers(NO_ROLE)).json()["items"])
     assert client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(REVIEWER)).status_code == 403
     assert client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(DIRECTOR)).status_code == 200
     assert client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers(DIRECTOR)).status_code == 403

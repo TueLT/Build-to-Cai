@@ -294,3 +294,71 @@ def test_changing_mode_mid_request_keeps_pinned_mode_and_pending_plan(flow, engi
             turn_requests.c.run_id == processed.run_id)).scalar_one()
     assert mode == "plan_first"
     assert client.get(f"/api/v1/runs/{processed.run_id}/plan", headers=headers(MANAGER)).json()["status"] == "proposed"
+
+
+def test_auto_applied_plan_is_saved_before_the_graph_segment_ends(auto_flow, engine, monkeypatch):
+    """Sửa đổi Spec 062 12/10/2026 (F5): bản tự áp dụng được lưu ngay trong `record_plan` (thẻ kế hoạch + event
+    `run.plan_updated` tới web liền), không đợi đoạn graph dừng; `created_at` theo giờ database (F6)."""
+    client, headers, worker = auto_flow
+    seen: list = []
+    decide = PlanModel.decide
+
+    def watching(self, c):
+        if c.agent_id == ORCH and c.plan is not None and not c.child_results:
+            with engine.connect() as conn:  # lượt model ngay sau `record_plan`, cùng đoạn graph
+                seen.append(conn.execute(select(run_plans.c.status, run_plans.c.plan).where(
+                    run_plans.c.run_id == c.run_id)).first())
+        return decide(self, c)
+
+    monkeypatch.setattr(PlanModel, "decide", watching)
+    processed, _ = _start(client, headers, worker)
+    assert seen and seen[0] is not None and seen[0].status == "approved"
+    stored = seen[0].plan["approved"]
+    assert stored["approval"] == "auto" and stored["created_at"]
+    with engine.connect() as conn:
+        final = conn.execute(select(run_plans.c.plan).where(run_plans.c.run_id == processed.run_id)).scalar_one()
+    assert final["approved"]["created_at"] == stored["created_at"]  # lưu lại sau đoạn graph không đổi bản
+
+
+def test_plan_reason_note_stays_before_plan_when_db_clock_steps_back(auto_flow, engine, monkeypatch):
+    """F6 (live 12/10/2026): câu model viết kèm `plan_update` (`msg:<run>:progress:<n>`) được ghi trước bản kế hoạch, nhưng
+    đồng hồ database bị chỉnh lùi giữa hai lần ghi (đồng hồ container local chạy nhanh rồi bị kéo lùi ~1,7 s) → giờ câu
+    muộn hơn giờ bản kế hoạch và web xếp câu sau thẻ. Mô phỏng: đẩy giờ câu lên 2 s ngay sau khi ghi. `created_at` của bản
+    kế hoạch phải không sớm hơn câu của chính lượt đó."""
+    from datetime import datetime
+
+    from sqlalchemy import text as sql
+
+    from harness.runtime.progress import publish_model_text
+    from persistence.run_activity import PgRunActivity
+
+    client, headers, worker = auto_flow
+    decide = PlanModel.decide
+    reason = "Tôi lập kế hoạch đọc số liệu và đối chiếu quy định trước khi giao việc."
+
+    def with_reason(self, c):
+        outcome = decide(self, c)
+        if isinstance(outcome, PlanProposalOutcome):
+            publish_model_text(reason)
+        return outcome
+
+    noted = PgRunActivity.progress_noted
+
+    def clock_steps_back(self, **kwargs):
+        noted(self, **kwargs)
+        with engine.begin() as conn:
+            conn.execute(sql("UPDATE messages SET created_at = created_at + interval '2 seconds' "
+                             "WHERE message_id = :id"),
+                         {"id": f"msg:{kwargs['run_id']}:progress:{kwargs['step_no']}"})
+
+    monkeypatch.setattr(PlanModel, "decide", with_reason)
+    monkeypatch.setattr(PgRunActivity, "progress_noted", clock_steps_back)
+    processed, _ = _start(client, headers, worker)
+    with engine.connect() as conn:
+        notes = conn.execute(select(messages.c.message_id, messages.c.text, messages.c.created_at).where(
+            messages.c.run_id == processed.run_id, messages.c.message_id.like(f"msg:{processed.run_id}:progress:%"))
+            .order_by(messages.c.sequence)).all()
+        plan = conn.execute(select(run_plans.c.plan).where(run_plans.c.run_id == processed.run_id)).scalar_one()
+    (note,) = [row for row in notes if row.text == reason]
+    created = datetime.fromisoformat(plan["approved"]["created_at"].replace("Z", "+00:00"))
+    assert created > note.created_at  # web xếp theo giờ (ms): câu lý do đứng trước thẻ kế hoạch

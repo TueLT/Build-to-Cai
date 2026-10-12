@@ -143,6 +143,16 @@ class ConversationFilesTool:
     def allowed_files(self, run_id: str, scope_ref: str) -> list[RunFile]:
         return [item for item in self._store.visible_files(run_id) if self._permits(scope_ref, item.origin_source_id)]
 
+    def file_name(self, file_id: str, *, run_id: str) -> str | None:
+        """Tên đọc được của file theo id (file của yêu cầu `rf_…` hoặc file hội thoại `cf_…`) cho nhãn dòng vết — không bao
+        giờ hiện id thô (sửa đổi 12/10/2026, F11). Chỉ là nhãn: không kiểm quyền đọc nội dung; không thấy → None."""
+        wanted = file_id.removeprefix("file:")
+        if wanted.startswith("cf_"):
+            row = next((item for item in self._files.files(run_id) if item["file_id"] == wanted), None)
+            return str(row["name"]) if row is not None else None
+        found = next((item for item in self._store.visible_files(run_id) if item.file_id == wanted), None)
+        return found.name.removeprefix("sandbox-") if found is not None else None  # như tên `_keep` lưu
+
     def run(self, query: ConversationFilesQuery, *, run_id: str, agent_id: str, scope_ref: str, call_id: str,
             sources: Sequence[str] = ()) -> ToolCallResult:
         """Một lời gọi `files_list`/`files_read`/`files_save` (tool theo `op`); quyền dùng tool là `source.read` trên chính

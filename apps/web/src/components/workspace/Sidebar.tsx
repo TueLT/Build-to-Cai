@@ -2,7 +2,7 @@ import { compareAgentNames } from '../../lib/agentOrder';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavPage, Persona, PersonaId } from '../../types/cai-workspace';
-import type { AgentOption } from '../../api/useDirectory';
+import { runnableAgents, type AgentOption } from '../../api/useDirectory';
 import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import { CaiMascot } from '../common/CaiMascot';
@@ -185,7 +185,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'telegram', label: t('nav.telegram'), icon: <MorphIcon icon={Send} size={16} /> },
     ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
   ];
-  const agentIds = new Set(agents.map((agent) => agent.agent_id));
+  // F9 (sửa đổi 12/10/2026): chỉ agent viewer chạy được (admin: trợ lý quản trị); hội thoại với agent khác vào "Hội thoại khác".
+  const shownAgents = runnableAgents(agents);
+  const agentIds = new Set(shownAgents.map((agent) => agent.agent_id));
   const otherConversations = conversations.filter((c) => !agentIds.has(c.target_agent_id));
   // Agent ghim (Spec 040): lưới thẻ mascot (tên dưới chân) ở đầu mục, theo thứ tự ghim; còn lại là danh sách dòng.
   // Màu mascot theo agent_id: không đổi khi ghim hay khi danh bạ thêm/bớt agent.
@@ -193,7 +195,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   type AgentRow = { id: string; name: string; isAgent: boolean; color: CaiMascotColor | undefined };
   // Danh sách theo tên hiển thị (A01, A02, … — số theo giá trị, không theo chữ): API trả theo mã agent nên A03 đứng trước A01.
   // Màu theo agent_id nên không đổi khi sắp xếp lại.
-  const agentRows: AgentRow[] = agents.map((agent) => ({
+  const agentRows: AgentRow[] = shownAgents.map((agent) => ({
     id: agent.agent_id, name: agent.name, isAgent: true, color: agentMascotColor(agent.agent_id),
   })).sort(compareAgentNames);
   // Agent đứng đầu theo tên (A01, agent điều phối) luôn có mascot lớn hơn khi ghim.
@@ -318,8 +320,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {onOpenRoom && <SidebarRooms rooms={rooms} activeConversationId={activeConversationId} onOpenRoom={onOpenRoom} />}
 
-        {/* Admin (Quản trị): thanh bên gọn như mock, không có khối agent và hội thoại. */}
-        {!showAdmin && (
+        {/* F9 (sửa đổi 12/10/2026): admin cũng có khối agent và hội thoại — chỉ agent mình chạy được (trợ lý quản trị). */}
         <section aria-label={t('nav.conversations')}>
           <div className="sidebar-section">
             <button
@@ -551,7 +552,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             );
           })}
         </section>
-        )}
       </div>
 
       {/* Team / Organization info */}

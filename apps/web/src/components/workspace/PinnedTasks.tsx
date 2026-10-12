@@ -64,11 +64,14 @@ export function taskState(request: RequestView, runs: Record<string, RunView>, t
 }
 
 /** Việc có số của viewer: active/queued, cùng việc vừa xong (`recent`), theo số việc. Việc hỏi tiếp của agent con không
- * có số nên không có thẻ. */
+ * có số nên không có thẻ; request đã gửi vào việc khác (`joined`) cũng không. */
 export function ownTasks(requests: RequestView[], runs: Record<string, RunView>, threads: AgentThreadSummary[],
   history: Message[], viewer: string, recent: ReadonlySet<string> = new Set()): OwnTask[] {
+  // Request đã chuyển vào việc #n khác (`task_join`, dòng "→ Đã gửi vào #n …") không có việc riêng: không có thẻ (F3, 12/10).
+  const joined = new Set(history.flatMap((message) => message.kind === 'joined' && message.run_id ? [message.run_id] : []));
   return requests
     .filter((request) => request.requester_id === viewer && request.task_number != null
+      && !(request.run_id && joined.has(request.run_id))
       && (['active', 'queued'].includes(request.status) || recent.has(request.request_id)))
     .sort((a, b) => (a.task_number ?? 0) - (b.task_number ?? 0))
     .map((request) => ({

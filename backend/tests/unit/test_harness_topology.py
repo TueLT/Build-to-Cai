@@ -385,6 +385,9 @@ def make_harness(
     pause: Any = None,
     steering: Any = None,
     skills: Any = None,
+    task_context: Any = None,
+    guidance_wake: Any = None,
+    max_task_messages: int = 10,
 ):
     """Store/checkpointer mặc định là bản in-memory; test integration truyền bản PostgreSQL. `skills`: port `skill_load`
     của agent điều phối (Spec 062 D24)."""
@@ -402,7 +405,8 @@ def make_harness(
     effect = effect or FakeEffectPort()
     common = dict(model=model, effect=effect, checkpointer=checkpointer, effect_catalog=effect_catalog,
                   tree_budget=tree_budget, evidence_rules=evidence_rules, max_model_steps=max_model_steps,
-                  answer_stream=answer_stream, activity=activity, pause=pause, steering=steering)
+                  answer_stream=answer_stream, activity=activity, pause=pause, steering=steering,
+                  task_context=task_context, guidance_wake=guidance_wake, max_task_messages=max_task_messages)
     # Một builder cho mọi agent (Spec 015); port theo binding của từng agent.
     coordinator_graph = build_agent_graph(**common, skills=skills)
     specialists = {

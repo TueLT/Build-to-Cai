@@ -96,14 +96,14 @@ function StepAction({ action }: { action: Record<string, unknown> }) {
 
 type PlanApproval = NonNullable<ApprovalView['plan']>;
 
-/** Kế hoạch xin duyệt (kind = plan, Spec 042): các bước + agent nhận, giả định, câu hỏi mở. Sửa kế hoạch làm ở thẻ kế
+/** Kế hoạch xin duyệt (kind = plan, Spec 042): các bước + agent nhận, câu hỏi mở (sửa đổi 12/10/2026: không hiện phạm vi,
+    giả định). Sửa kế hoạch làm ở thẻ kế
     hoạch trong hội thoại; ở đây duyệt / yêu cầu lập lại (kèm góp ý) / từ chối như mọi phiếu. */
 function PlanDetails({ plan }: { plan: PlanApproval }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   return (
     <div className="space-y-2" aria-label={t('approval.kind.plan')}>
-      {plan.scope && <p className="text-[var(--muted-foreground)]">{t('plan.scope')}: {stripCitations(plan.scope)}</p>}
       <ol className="list-decimal space-y-1 pl-5">
         {plan.steps.map((step) => (
           <li key={step.step_id}>
@@ -114,9 +114,6 @@ function PlanDetails({ plan }: { plan: PlanApproval }) {
           </li>
         ))}
       </ol>
-      {(plan.assumptions ?? []).length > 0 && (
-        <p><span className="font-semibold">{t('plan.assumptions')}: </span>{(plan.assumptions ?? []).map((item) => stripCitations(item)).join('; ')}</p>
-      )}
       {(plan.open_questions ?? []).length > 0 && (
         <p><span className="font-semibold">{t('plan.openQuestions')}: </span>{(plan.open_questions ?? []).map((item) => stripCitations(item)).join('; ')}</p>
       )}

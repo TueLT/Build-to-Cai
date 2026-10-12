@@ -459,6 +459,11 @@ class Worker:
             SELECT c.parent_run_id FROM runs c JOIN runs p ON p.run_id = c.parent_run_id
             WHERE c.status = 'waiting_parent' AND p.status = 'waiting_children'
               AND (CAST(:org_id AS text) IS NULL OR c.org_id = :org_id)
+            UNION
+            -- Spec 066 §3: chỉ dẫn mới cho run đang chờ con mà cây đã ổn định (không lượt nào đánh thức nó).
+            SELECT r.run_id FROM runs r
+            WHERE r.status = 'waiting_children' AND r.guidance_revision > r.guidance_seen_revision
+              AND (CAST(:org_id AS text) IS NULL OR r.org_id = :org_id)
         ), up AS (
             SELECT r.run_id, r.parent_run_id, r.request_id, r.status FROM runs r JOIN start s ON s.run_id = r.run_id
             UNION
@@ -528,6 +533,8 @@ class Worker:
                     coordinator.resume_dispatch(assignment_id)
                 elif kind == "question":
                     coordinator.resume_parent_questions(run_id)
+                elif kind == "guidance":
+                    coordinator.resume_guidance(run_id)  # Spec 066 §3
                 else:
                     coordinator.dispatch_pending(run_id)
             except MissingRunConfiguration as exc:

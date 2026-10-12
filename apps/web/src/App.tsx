@@ -1,5 +1,5 @@
 import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { setThemePreference, useResolvedTheme } from './lib/theme';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -55,6 +55,7 @@ import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResiz
 import { NewTaskModal } from './components/workspace/NewTaskModal';
 import { ApprovalPanel } from './components/workspace/ApprovalPanel';
 import { TopbarSlotContext } from './components/workspace/TopbarSlot';
+import { TEMPLATE_CHANGE_REQUESTS_UI } from './lib/features';
 
 function toApiError(cause: unknown): ApiError {
   return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
@@ -365,7 +366,11 @@ function WorkspaceApp({
     (signal) => listNotifications({ devUser, signal }),
     [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined, `notifications:${devUser}`
   );
-  const notifications: NotificationView[] = notificationsResource.data?.items ?? [];
+  // Spec 065 §8 (sửa đổi 12/10/2026): UI yêu cầu sửa Template của Spec 058 đã tháo → thông báo của nó (chuông, mục "Việc"
+  // của Workspace) cũng ẩn theo cùng cờ; dữ liệu/route giữ nguyên.
+  const notifications: NotificationView[] = useMemo(() => (notificationsResource.data?.items ?? [])
+    .filter((item) => TEMPLATE_CHANGE_REQUESTS_UI || !item.kind.startsWith('template_change.')),
+  [notificationsResource.data]);
 
   const selectedTaskId = selectedTask?.task_id ?? null;
   const taskDetailResource = useApiResource<TaskView | null>(

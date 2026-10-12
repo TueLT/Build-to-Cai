@@ -39,3 +39,12 @@ describe('defaultTargetAgent', () => {
     expect(readLastTargetAgent('user-b')).toBeNull();
   });
 });
+
+describe('defaultTargetAgent — chỉ agent viewer chạy được (sửa đổi 12/10/2026, F9)', () => {
+  it('admin không chạy được agent điều phối → mặc định agent chạy được; không biết quyền thì như cũ', () => {
+    const agents = AGENTS.map((agent) => ({ ...agent, can_execute: agent.agent_id === 'mau-canh-bao' }));
+    expect(defaultTargetAgent(agents, MEMBERS)).toBe('mau-canh-bao');
+    expect(defaultTargetAgent(agents, MEMBERS, { lastUsed: 'mau-dieu-phoi' })).toBe('mau-canh-bao');
+    expect(defaultTargetAgent(AGENTS, MEMBERS)).toBe('mau-dieu-phoi');
+  });
+});

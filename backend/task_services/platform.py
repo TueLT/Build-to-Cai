@@ -1258,10 +1258,15 @@ class PlatformServices:
         return follow_up + list(reversed(selected))
 
     def history_for_child(self, verified_user_id: str, *, conversation_id: str, agent_id: str,
-                          assignment_id: str) -> list[dict[str, Any]]:
-        """Trí nhớ của run con (Spec 055 §5, Q6/Q19): trao đổi của các việc **đã xong** trước đó của chính agent này trong
-        hội thoại — không phải history của cha, không có việc của agent khác hay cả phòng. `history_for_request` (run gốc)
-        không đổi.
+                          assignment_id: str, legacy: bool = False) -> list[dict[str, Any]]:
+        """Trí nhớ của run con. Spec 066 §1–2 (sửa Spec 055 Q6/Q19): việc giao mới không tiếp nối việc nào → rỗng (agent
+        nhận chỉ có brief + `input_refs`); việc tiếp nối (`continue_task`, assignment có `thread_root_id`) → trao đổi của
+        **chuỗi việc tiếp nối đó** (các việc đã xong trong chuỗi, trước việc hiện tại), không có việc khác của agent. Mỗi
+        việc trong chuỗi kiểm lại: cùng agent đích, cùng hội thoại, requester gốc = requester hiện tại (phòng).
+        `legacy` (run pin snapshot trước Spec 066): hành vi cũ của Spec 055 dưới đây.
+
+        Spec 055 §5 (cũ): trao đổi của các việc **đã xong** trước đó của chính agent này trong hội thoại — không phải
+        history của cha, không có việc của agent khác hay cả phòng. `history_for_request` (run gốc) không đổi.
 
         - Việc = assignment giao cho `agent_id` trong hội thoại, đã `completed`, khác việc hiện tại (`assignment_id`).
         - Tin của việc (`thread_id` = assignment): chỉ tin gửi @agent (`addressed_to`) hoặc do agent viết (giao việc, hỏi/
@@ -1272,6 +1277,10 @@ class PlatformServices:
         """
         context = self.viewer(verified_user_id)
         self._read_conversation(context, verified_user_id, conversation_id)
+        if not legacy:
+            return self._work_history(context, verified_user_id, conversation_id, agent_id,
+                                      self._continuation_chain(context, verified_user_id, conversation_id, agent_id,
+                                                               assignment_id))
         owner = runs.alias("owner")
         finished = (select(assignments.c.assignment_id, assignments.c.child_run_id)
                     .select_from(assignments.join(owner, (owner.c.org_id == assignments.c.org_id)
@@ -1282,6 +1291,32 @@ class PlatformServices:
         with self._engine.connect() as conn:
             done = [(row.assignment_id, row.child_run_id) for row in conn.execute(finished).all()]
         return self._work_history(context, verified_user_id, conversation_id, agent_id, done)
+
+    def _continuation_chain(self, context: ExecutionContext, verified_user_id: str, conversation_id: str,
+                            agent_id: str, assignment_id: str) -> list[tuple[str, str | None]]:
+        """Spec 066 §2: (assignment_id, child_run_id) của các việc đã xong cùng chuỗi tiếp nối với việc hiện tại (cùng
+        `thread_root_id`, hoặc chính việc đầu chuỗi), giao trước nó, cho cùng agent trong cùng hội thoại, requester gốc =
+        requester hiện tại. Việc không tiếp nối → []."""
+        owner = runs.alias("owner")
+        with self._engine.connect() as conn:
+            current = conn.execute(select(assignments.c.thread_root_id, assignments.c.created_seq).where(
+                assignments.c.org_id == context.org_id,
+                assignments.c.assignment_id == assignment_id)).one_or_none()
+            if current is None or not current.thread_root_id:
+                return []
+            root = current.thread_root_id
+            rows = conn.execute(
+                select(assignments.c.assignment_id, assignments.c.child_run_id)
+                .select_from(assignments.join(owner, (owner.c.org_id == assignments.c.org_id)
+                                              & (owner.c.run_id == assignments.c.parent_run_id)))
+                .where(assignments.c.org_id == context.org_id, assignments.c.assignee_kind == "agent",
+                       assignments.c.target_agent_id == agent_id, assignments.c.status == "completed",
+                       or_(assignments.c.assignment_id == root, assignments.c.thread_root_id == root),
+                       assignments.c.assignment_id != assignment_id,
+                       assignments.c.created_seq < current.created_seq,
+                       owner.c.conversation_id == conversation_id, owner.c.initiator_id == verified_user_id)
+                .order_by(assignments.c.created_seq)).all()
+        return [(row.assignment_id, row.child_run_id) for row in rows]
 
     def _work_history(self, context: ExecutionContext, verified_user_id: str, conversation_id: str, agent_id: str,
                       works: list[tuple[str, str | None]]) -> list[dict[str, Any]]:

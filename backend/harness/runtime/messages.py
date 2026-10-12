@@ -119,7 +119,14 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "progress.delegate_one": "Đang giao {agent}: {objective}",
     "progress.delegate_many": "Đang giao song song cho {agents}.",
     "progress.tools": "Đang {tools}.",
-    "progress.tool_connector": "gọi {tool} {detail}",
+    # Tool connector (sửa 12/10/2026): loại việc theo `source.kind` của Template + tên đọc được (`source.title`); không có
+    # tool id hay args thô.
+    "progress.tool_connector.data": "đọc dữ liệu: {title}",
+    "progress.tool_connector.document": "đọc tài liệu: {title}",
+    "progress.tool_connector.lookup": "tra cứu: {title}",
+    "progress.tool_connector_bare.data": "đọc dữ liệu",
+    "progress.tool_connector_bare.document": "đọc tài liệu",
+    "progress.tool_connector_bare.lookup": "tra cứu dữ liệu",
     # Nhãn tool built-in: khóa `progress.tool.<tool_id>` (Spec 063: một tên xuyên suốt).
     "progress.tool.metrics_query": "đọc số liệu {detail}",
     "progress.tool.knowledge_search": "tra cứu tài liệu {detail}",
@@ -308,6 +315,51 @@ PLATFORM_MESSAGES: dict[str, str] = {
         "trước đó; phần việc đã làm vẫn giữ. Chỉ dẫn bảo dừng (ví dụ \"dừng lại, báo phần đã có\") thì không gọi thêm "
         "tool hay giao việc mới: trả kết quả với phần đã có và nêu phần chưa làm trong limitations.] {text}"
     ),
+    # Spec 066 §3: chỉ dẫn agent giao việc gửi vào việc đang chạy (`task_message`), vào history của run con ở lượt model
+    # kế tiếp. Khác tiền tố `run.guidance` để không bị coi là chỉ dẫn của requester (`requester_guidance`).
+    "run.parent_guidance": (
+        "[Agent giao việc {agent} gửi chỉ dẫn bổ sung cho riêng phần việc này trong lúc bạn đang làm. Chỉ dẫn này ưu tiên "
+        "hơn hướng làm trước đó; phần việc đã làm vẫn giữ. Chỉ dẫn bảo dừng thì không gọi thêm tool hay giao việc mới: trả "
+        "kết quả với phần đã có và nêu phần chưa làm trong limitations.] {text}"
+    ),
+    # Spec 066 §3: lượt `guidance_waiting` của run đang chờ con khi có chỉ dẫn mới cho nó.
+    "guidance.turn": (
+        "Có chỉ dẫn mới cho bạn (cuối history) trong lúc bạn đang chờ các việc đã giao. Việc đang chạy bạn đã giao "
+        "(assignment_id · agent · tên việc · trạng thái):\n{tasks}"
+    ),
+    "guidance.no_running": "(không còn việc nào đang chạy — gọi keep_waiting)",
+    "guidance.only": (
+        "Lượt này chỉ gọi task_message (assignment_id trong feedback), ask_requester hoặc keep_waiting; không giao việc "
+        "mới hay trả kết quả trong lượt này."
+    ),
+    "task_message.not_waiting": (
+        "task_message và keep_waiting chỉ dùng được trong lượt guidance_waiting (khi bạn đang chờ các việc đã giao và có "
+        "chỉ dẫn mới)."
+    ),
+    "task_message.limit": (
+        "Đã nhắn {count} lần vào các việc trong phần việc này (trần); không nhắn thêm — gọi keep_waiting."
+    ),
+    "task_message.not_child": (
+        "{assignment} không phải việc đang chạy bạn đã giao (xem danh sách trong feedback); chỉ nhắn việc con trực tiếp "
+        "của bạn."
+    ),
+    "task_message.finished": (
+        "Việc {assignment} đã xong nên không nhắn được nữa; nếu cần làm tiếp, khi tổng hợp hãy giao việc mới với "
+        "continue_task={assignment}. Lượt này gọi keep_waiting hoặc nhắn việc khác còn đang chạy."
+    ),
+    "task_message.unavailable": "Không kiểm được task_message lúc này; gọi keep_waiting.",
+    # Spec 066 §2: `continue_task` không hợp lệ (fail closed; không nêu nội dung việc kia).
+    "continue.invalid": (
+        "continue_task={assignment} không dùng được ({reason}). Chỉ chọn assignment_id trong handed_tasks đã giao cho "
+        "đúng target_agent_id đó, hoặc để null nếu là việc mới."
+    ),
+    "continue.reason.unknown": "không có việc này trong hội thoại",
+    "continue.reason.other_agent": "việc giao cho agent khác",
+    "continue.reason.not_finished": "việc chưa xong",
+    "continue.reason.other_owner": "việc không do bạn giao cho requester này trong hội thoại này",
+    "continue.reason.unavailable": "không kiểm được việc này lúc này",
+    # Spec 066 §4: dòng vết của `task_message` dưới agent gửi ở luồng chính (chỉ hiển thị).
+    "trace.task_message": "Nhắn @{agent}: {text}",
     # Spec 062 §5: `task_join` — tin của requester được chuyển vào việc #n đang chạy của chính họ.
     "join.sent": "→ Đã gửi vào #{number} {title}",
     "join.not_available": (

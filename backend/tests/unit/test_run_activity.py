@@ -245,6 +245,22 @@ def test_tool_args_preview_is_truncated():
     assert tool_id == "fixture_tool" and len(preview) == TOOL_ARGS_PREVIEW_CHARS and preview.endswith("…")
 
 
+def test_memory_and_skill_previews_are_safe_and_builtin_results_have_chars():
+    """F14 (sửa đổi 12/10/2026): `memory` ghi lệnh + đường dẫn (nội dung chỉ còn số ký tự), `skill_load` bỏ field trống;
+    kết quả built-in trả chữ trong `limitations` (không evidence) vẫn có số ký tự."""
+    memory = {"outcome_kind": "tool_request", "tool": "memory", "memory_query": {
+        "command": "str_replace", "path": "/memories/user/MEMORY.md", "old_str": "bí mật", "new_str": "mới hơn",
+        "file_text": None, "view_range": None}}
+    tool_id, preview = tool_args_preview(memory)
+    assert tool_id == "memory" and json.loads(preview) == {
+        "command": "str_replace", "path": "/memories/user/MEMORY.md", "old_str_chars": 6, "new_str_chars": 7}
+    assert "bí mật" not in preview
+    skill = {"outcome_kind": "tool_request", "tool": "skill_load", "skill_query": {"skill_id": "lap-ke-hoach", "path": None}}
+    assert json.loads(tool_args_preview(skill)[1]) == {"skill_id": "lap-ke-hoach"}
+    builtin = {"tool_id": "skill_load", "call_id": "c", "status": "ok", "evidence": [], "limitations": ["abc", "de"]}
+    assert tool_result_facts(builtin) == ("ok", None, None, 5)
+
+
 def test_tool_result_facts_flags_quality_without_keeping_content():
     def result(excerpt, status="ok"):
         return {"tool_id": "t", "call_id": "c", "status": status,

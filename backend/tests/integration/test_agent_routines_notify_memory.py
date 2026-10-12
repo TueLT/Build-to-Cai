@@ -53,12 +53,17 @@ def seed_with_tools(engine) -> None:
 class ScriptModel:
     """kb-researcher làm theo từ khóa trong objective; dữ liệu tổng hợp."""
 
+    memory_blocks: dict[str, str] = {}
+
     def __init__(self, client=None, registry=None, **settings):
         pass
 
     def decide(self, c):
         objective = c.objective
         results = c.tool_results
+        if "PREFS" in objective:  # F15: khối memory của lượt đầu run gốc (system instructions)
+            type(self).memory_blocks[c.run_id] = c.memory_block
+            return FinalOutcome(summary="Đã xem.")
         if "ROUTINE" in objective:
             if any(result.tool_id == "routine_create" for result in results):
                 return FinalOutcome(summary="Đã tạo lịch chạy.")
@@ -212,3 +217,25 @@ def test_user_memory_is_private_to_its_owner(flow, engine):
             assert text == expected
     finally:
         client.request("DELETE", url, params={"path": path}, headers=headers(DESK_HEAD))
+
+
+def test_user_memory_index_reaches_a_new_root_run_of_its_owner_only(flow, engine):
+    """F15 (12/10/2026): chỉ mục `/memories/user/MEMORY.md` của requester có trong khối memory của system instructions ở
+    lượt đầu một run gốc MỚI (hội thoại mới) của agent đó; requester khác không thấy (Spec 063 C6)."""
+    client, headers, worker = flow
+    url = f"/api/v1/agents/{KB_RESEARCHER}/memory/content"
+    line = "- [Sở thích trình bày](so-thich.md) — Ưu tiên bảng, ngắn gọn."
+    written = client.put(url, headers=headers(DESK_HEAD), json={"path": "/memories/user/MEMORY.md", "content": line})
+    assert written.status_code == 200, written.text
+    ScriptModel.memory_blocks = {}
+    try:
+        seen = {}
+        for user in (DESK_HEAD, DESK_DEPUTY):
+            start_chat(client, headers, user, KB_RESEARCHER, "PREFS trả lời câu hỏi mới")
+            processed = worker.poll_once()
+            assert processed.status == "succeeded", processed
+            seen[user] = ScriptModel.memory_blocks[processed.run_id]
+        assert "<<<memory index /memories/user/MEMORY.md>>>" in seen[DESK_HEAD] and line in seen[DESK_HEAD]
+        assert line not in seen[DESK_DEPUTY]
+    finally:
+        client.request("DELETE", url, params={"path": "/memories/user/MEMORY.md"}, headers=headers(DESK_HEAD))

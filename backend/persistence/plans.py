@@ -9,17 +9,19 @@ Nguồn sự thật là checkpoint của run; orchestrator gọi `PgPlanStore.sa
 
 import logging
 from collections.abc import Callable, Iterable
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from harness.runtime.types import PlanState
 from persistence.audit import append_audit
 from persistence.lease_fence import check_in
+from persistence.message_kinds import progress_message_id
 from persistence.outbox import append_event
 from persistence.run_activity import _RUN_META
-from persistence.schema import run_plans
+from persistence.schema import messages, run_plans
 
 logger = logging.getLogger("cai.plans")
 
@@ -79,6 +81,27 @@ class PgPlanStore:
                      payload={"run_id": run.run_id, "root_run_id": meta.root_run_id, "revision": revision,
                               "status": status, "approval": approval},
                      audience={"conversation_id": meta.conversation_id}, correlation_id=meta.root_run_id)
+
+
+class PgPlanPort:
+    """`PlanStorePort` của graph (Spec 062, sửa đổi 12/10/2026 — F5/F6): giờ của database cho `created_at` của bản kế
+    hoạch và lưu bản vừa áp dụng ngay trong node `record_plan` (cùng `PgPlanStore.save`; run đọc từ store của coordinator)."""
+
+    def __init__(self, engine: Engine, store: PgPlanStore, runs: Any) -> None:
+        self._engine = engine
+        self._store = store
+        self._runs = runs
+
+    def now(self, run_id: str, step_no: int) -> datetime:
+        """`clock_timestamp()`, nhưng không sớm hơn câu tiến độ của lượt (`msg:<run>:progress:<n>`, ghi trước bản kế
+        hoạch) + 1 ms: đồng hồ database có thể bị chỉnh lùi giữa hai lần ghi; web xếp theo giờ (độ phân giải ms)."""
+        note = (select(messages.c.created_at + text("interval '1 millisecond'"))
+                .where(messages.c.message_id == progress_message_id(run_id, step_no)).scalar_subquery())
+        with self._engine.connect() as conn:
+            return conn.execute(select(func.greatest(func.clock_timestamp(), note))).scalar_one()
+
+    def applied(self, run_id: str, plan: dict[str, Any]) -> None:
+        self._store.save(self._runs.get(run_id), plan)
 
 
 def load_plan(conn, org_id: str, run_id: str) -> dict[str, Any] | None:

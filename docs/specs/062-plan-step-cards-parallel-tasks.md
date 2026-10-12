@@ -75,6 +75,38 @@ lặp thẻ bước; thẻ bước của bản sửa bị đẩy xuống cuối.
 | D23 | "Đổi tên" chỉ khi **tên bước** đổi; chỉ đổi `expected_output` thì không liệt kê. |
 | D24 | **Skill nạp theo nhu cầu bằng built-in `load_skill`** (progressive disclosure như Agent Skills / Claude Code): prompt chỉ có danh sách skill của agent (`skill_id`, tên, mô tả "khi dùng"); agent gọi `load_skill(skill_id)` để đọc thân skill — chỉ skill bind cho chính agent trong snapshot đã pin, không bind → lỗi có cấu trúc. Mọi agent có skill bind tự có `load_skill` (không khai ở Template). `/<skill_id>` vẫn nạp sẵn thân skill được yêu cầu (dòng "✓ Dùng kỹ năng <tên> (được yêu cầu)"). Danh sách skill thuộc prefix ổn định của prompt cache (Spec 046), thân skill về như kết quả tool. Mô tả skill nói rõ khi nào đọc; agent con dùng cùng cơ chế, dòng đọc kỹ năng của con nằm trong luồng của con. |
 
+### Sửa đổi 12/10/2026: giao diện tối giản và vết gộp nhóm (kiểu Claude Code)
+
+Chỉ web; không đổi API, contract hay DB, không lưu thêm kết quả tool.
+
+- **Thẻ bước tối giản** (sửa D2/D7): thẻ chỉ còn số · tên bước · @agent — không trạng thái, thời lượng, số trả lời, nhắc
+  tiếp; bước agent tự làm không có nhãn "ai làm". Trạng thái, brief, trao đổi chỉ ở luồng của việc.
+- **Việc giao ngoài kế hoạch là thẻ bước không số** (sửa D5/D16): `DelegationMessage` = "tên ngắn · @agent", bấm mở luồng.
+- **Câu tiến độ của agent là chữ thường** (cỡ và màu như tin nhắn), không còn chữ nhỏ màu xám — ở luồng chính và khung
+  luồng (câu tiến độ của agent con không còn dấu "⎿").
+- **Kế hoạch không hiện phạm vi và giả định** (thẻ kế hoạch và màn duyệt; không sửa được ở đó nữa). Nhãn kế hoạch tự áp
+  dụng: "Đã duyệt thay bạn" / "Approved for you".
+- **Vết gộp nhóm** (sửa D19 "không có gì thu gọn"): luồng đọc như Claude Code — agent nói → nhóm việc → agent nói → nhóm
+  việc. Các việc liền nhau của cùng một run (lời gọi tool, đọc kỹ năng, tra tài liệu, chạy code) mà không có gì xen giữa
+  thu thành **một dòng** bằng lời thường ("Tra 1 tài liệu · đọc 2 kỹ năng ›", dùng lại câu tóm tắt của dòng lượt). Mọi
+  mục hiện ra khác ngắt nhóm: câu tiến độ, thẻ kế hoạch, thẻ bước/giao việc, "✓ @A02 xong", câu hỏi, phiếu, câu trả lời,
+  tin của người khác, thông báo lỗi. Thu gọn mặc định, kể cả khi đang chạy (vòng quay + việc mới nhất: "Đang tra cứu tài
+  liệu …"); có việc lỗi/cảnh báo thì dấu ✕/⚠ cho cả nhóm. Nhóm chỉ một việc hiện thẳng dòng của việc đó. **Lỗi đã được
+  gỡ** (F13): việc lỗi mà sau nó, trong cùng nhóm, có lời gọi cùng tool thành công (vd `memory` lần 2 lỗi vì file chưa có,
+  lần 3 tạo file thành công) chỉ tính ⚠ cho dòng nhóm; dòng của chính việc lỗi vẫn ✕.
+- **Không dấu ✓ cho việc xong bình thường** (sửa D19): dòng việc, dòng nhóm và dòng "@A02 xong · …" không có ✓ xanh
+  (nhiều dấu gây rối mắt); giữ ✕ khi lỗi/thiếu quyền/không xong, ⚠ khi không có dữ liệu/xong một phần, vòng quay khi đang
+  chạy, đồng hồ khi chờ duyệt.
+- **Mở nhóm (› → ⌄)**: mỗi việc một dòng như D19. **Bấm một dòng** xem chi tiết ngay dưới, chỉ từ dữ liệu đã có: tên tool,
+  tham số (`args_preview`, đã rút gọn ở backend), trạng thái, thời lượng, cỡ kết quả (`result_chars`) — nội dung kết quả
+  tool không được lưu (quyết định 01/10) nên không hiện; đọc kỹ năng: `skill_id` và tệp; chạy code: code + output của
+  đúng lần chạy qua `GET /runs/{id}/sandbox-executions` (cùng quyền như thẻ code: không đủ quyền thì ẩn). Lời gọi
+  `sandbox_run` và dòng `sandbox_exec` của nó (cùng run, cùng lượt model) là một dòng và chỉ đếm một lần.
+- **Khung luồng dùng cùng component** (`TraceGroup` trong `TurnTrace.tsx`) với luồng chính — thay `WorkGroup` /
+  `StepLine` / `ProgressLine`; tiêu đề, brief, nhắn tiếp, khung soạn giữ nguyên.
+- **Bỏ thẻ "Code đã chạy trong sandbox"** (`SandboxPanel`) ở cả luồng chính (dưới câu trả lời) và cuối khung luồng: code +
+  output chỉ xem ở dòng "Chạy code" của nhóm vết. Component giữ lại, chỉ tháo khỏi hai chỗ đó.
+
 ## Mục tiêu
 
 1. Luồng chính của một yêu cầu nhiều bước đọc được trong một màn: tin người dùng → kế hoạch chữ → khối thẻ bước (trạng
@@ -248,6 +280,8 @@ Bản này mô tả đúng phần đã cài đặt; chỗ lệch so với bản 
   gốc (không lượt model, không việc của run con) — và việc agent gốc giao (`AgentThreadSummary`). Web đọc một lần cho mỗi
   run gốc của hội thoại (`RunActivitySource`, run đã kết thúc đọc một lần mỗi phiên) và dùng chung với dòng lượt; kế hoạch
   đọc qua `RunPlanSource` (một request cho mọi mục của cùng kế hoạch, `useRunPlan` dùng chung lần đọc theo khóa).
+- Sửa đổi 12/10/2026: các mục `trace` liền nhau của cùng run gộp thành mục `traces` (`groupTraces`, hiện bằng
+  `TraceGroup`) — xem mục "Sửa đổi 12/10/2026" ở trên.
 - `conversationTimeline` (khi có `extras`): mục `trace` tại `started_at` (`TraceLine`: nhãn `activity_label` do platform
   dựng — "đọc kỹ năng <tên>", "tra cứu tài liệu <truy vấn>"…; không có thì theo loại việc; đang chạy "Đang …"; xong "✓ …",
   "⚠ … · không có dữ liệu", "✕ … · lỗi/thiếu quyền", chờ duyệt có đồng hồ; run gốc đã kết thúc mà dòng còn "running" thì

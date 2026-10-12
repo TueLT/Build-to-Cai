@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentThreadSummary, Message, PlanView, RequestView, RunActivityItem, RunView } from '../../api/client';
-import { buildConversationTimeline, isPlanMessage, planRevisions, type TimelineEntry } from './conversationTimeline';
+import { buildConversationTimeline, groupTraces, isPlanMessage, planRevisions, type TimelineEntry } from './conversationTimeline';
 import { groupRows, localDay, type RowItem } from './messageRows';
 
 /** Spec 054 §3c: dòng thời gian theo thứ tự xảy ra. Dữ liệu tổng hợp. */
@@ -253,6 +253,30 @@ describe('buildConversationTimeline — vết theo thời gian của lượt (Sp
       [], undefined, { activity });
     expect(entries.map(label)).toEqual(['u1', 'msg:run-1:progress:1', 'trace:skill', 'msg:run-1:progress:4', 'trace:docs',
       'trace:code', 'msg:run-1:final', 'activity', 'notices']);
+  });
+
+  it('sửa đổi 12/10/2026 — groupTraces: việc liền nhau của run gốc là một mục; câu tiến độ, câu trả lời ngắt nhóm', () => {
+    const history = [user, message('msg:run-1:progress:1', 2, { kind: 'progress', request_id: 'req-1' }),
+      message('msg:run-1:progress:4', 4, { kind: 'progress', request_id: 'req-1' }),
+      message('msg:run-1:final', 7, { kind: 'result', request_id: 'req-1' })];
+    const activity = { 'run-1': [item('skill', 2, { tool_id: 'skill_load' }), item('skill-2', 2, { tool_id: 'skill_load' }),
+      item('docs', 5), item('code', 6, { kind: 'sandbox_exec', tool_id: null }), item('late', 8)] };
+    const { entries } = buildConversationTimeline(history, [REQUEST], { 'run-1': { ...ROOT, status: 'succeeded' } as RunView },
+      [], undefined, { activity });
+    const grouped = groupTraces(entries);
+    const name = (entry: TimelineEntry) => entry.kind === 'traces'
+      ? `${entry.key}=${entry.items.map((step) => step.step_id).join('+')}` : label(entry);
+    expect(grouped.map(name)).toEqual(['u1', 'msg:run-1:progress:1', 'traces-skill=skill+skill-2', 'msg:run-1:progress:4',
+      'traces-docs=docs+code', 'msg:run-1:final', 'activity', 'traces-late=late', 'notices']);
+  });
+
+  it('groupTraces: run khác ngắt nhóm; dòng lượt (không đứng tại chỗ) không ngắt nhóm và đi sau nhóm', () => {
+    const trace = (id: string, runId = 'run-1') => ({ kind: 'trace', key: `trace-${id}`, time: at(1),
+      run: { ...ROOT, run_id: runId }, request: REQUEST, item: item(id, 1, { run_id: runId }) }) as TimelineEntry;
+    const activity = { kind: 'activity', key: 'activity-run-1-0', time: at(1), run: ROOT, request: REQUEST } as TimelineEntry;
+    const grouped = groupTraces([trace('a'), activity, trace('b'), trace('c', 'run-9'), trace('d', 'run-9')]);
+    expect(grouped.map((entry) => entry.kind === 'traces' ? entry.items.map((step) => step.step_id).join('+') : entry.kind))
+      .toEqual(['a+b', 'activity', 'c+d']);
   });
 
   it('bản sửa kế hoạch là mục mới tại lúc gọi tool; việc xảy ra giữa hai bản (con xong, câu lý do) đứng giữa; tin phiếu đã duyệt ẩn', () => {

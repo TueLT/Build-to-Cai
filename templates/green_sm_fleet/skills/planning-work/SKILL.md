@@ -43,6 +43,8 @@ dưới tin kế hoạch. Không gọi thì không có thẻ bước; việc gia
 
 - Làm theo thứ tự các bước; giao việc bước nào thì ghi `plan_step_id` của bước đó trong assignment (giao lại sau lỗi
   vẫn ghi đúng bước) để thẻ bước cập nhật trạng thái.
+- Bước nối tiếp một việc đã xong trong `handed_tasks` của cùng agent (làm tiếp, sửa, bổ sung kết quả việc đó): đặt
+  `continue_task` = assignment_id của việc đó; việc mới không liên quan thì để null.
 - Việc đổi hướng (thêm/bỏ bước, đổi thứ tự, đổi agent, kết quả làm đổi phạm vi): gọi lại `plan_update` với toàn bộ kế hoạch
   mới thay vì tự đổi hướng hay giao việc ngoài kế hoạch. Viết kèm lời gọi một câu ngắn nêu vì sao sửa (người dùng thấy
   câu này ngay trước bản sửa). Bản sửa hiện thành mục mới sau những việc đã xảy ra; bản cũ vẫn giữ, bước bị bỏ gạch

@@ -5,18 +5,24 @@
  *
  * - Tiêu đề là agent **nhận** việc ("Luồng · A03 Hạ tầng sạc" — phản hồi #2), meta Giao bởi / Cho (màu người) / Trạng
  *   thái; brief luôn hiện đầy đủ.
- * - Các bước "⎿" của agent con (dòng hoạt động của run con) xen theo thời gian với tin của luồng: điều hướng (nhãn
- *   "điều hướng"), hỏi/đáp con ↔ cha, câu hỏi/câu trả lời của người, kết quả của con, việc lồng (mở tiếp trong cùng khung).
+ * - Việc của agent con (dòng hoạt động của run con) xen theo thời gian với tin của luồng: điều hướng (nhãn "điều
+ *   hướng"), hỏi/đáp con ↔ cha, câu hỏi/câu trả lời của người, kết quả của con, việc lồng (mở tiếp trong cùng khung).
+ *   Sửa đổi 12/10/2026: cùng kiểu với luồng chính (`TraceGroup`) — việc liền nhau là một dòng nhóm thu gọn, câu tiến độ
+ *   của con là chữ thường; mọi thứ khác ngắt nhóm.
  * - Khung soạn ở đáy: việc đang chạy → điều hướng (`POST /runs/{id}/guidance`) + nút Dừng; việc đã xong → nhắn tiếp thành
  *   việc MỚI giao cùng agent, tiếp nối luồng này (`follow_up_assignment_id`).
+ * - Spec 066 §4: chuỗi việc tiếp nối (agent giao việc đặt `continue_task`, cùng `thread_root_id`) là **một luồng**: mở việc
+ *   nào trong chuỗi cũng hiện từ việc đầu; mỗi lần giao tiếp nối là một đoạn sau vạch "tiếp nối", đầu đoạn là brief của lần
+ *   giao đó kèm nhãn "tiếp nối việc trước". Trạng thái và khung soạn theo đoạn mới nhất. Tin agent giao việc nhắn vào việc
+ *   (`task_message`) hiện như điều hướng: "A01 → @A02".
  *
  * Cập nhật theo stream (đọc lại khi có event; dòng hoạt động của cây run cũng báo), stream lỗi thì polling.
  */
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  describeApiError, getAgentThread, getRun, POLL_INTERVAL_MS, type AgentThreadItem, type AgentThreadSummary, type ApiError,
-  type Message, type RunActivityItem, type RunView,
+  describeApiError, getAgentThread, getRun, listAgentThreads, POLL_INTERVAL_MS, type AgentThreadItem, type AgentThreadSummary,
+  type AgentThreadView as AgentThreadData, type ApiError, type Message, type RunActivityItem, type RunView,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { useRunActivity } from '../../api/useRunActivity';
@@ -27,21 +33,19 @@ import { MorphIcon } from '../common/MorphIcon';
 import { Markdown } from '../common/Markdown';
 import { ArrowLeft, CornerDownRight, Maximize2, Send, X } from 'lucide';
 import { MessageAttachments } from './FileAttachments';
+import { TraceGroup } from './TurnTrace';
 import { MessageSources } from './MessageSources';
 import { MessageDetails, SHOW_ANSWER_DETAILS } from './MessageDetails';
-import { SandboxPanel } from './SandboxPanel';
 import { markThreadSeen } from './AgentThreads';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
 import { AgentAvatarBox, AuthorName, formatClock, RowAvatar } from './MessageRow';
 import { type RequesterPalette } from './RequesterChips';
-import { FollowUpStatus, Spinner, TaskStatus } from './InlineAgentThread';
+import { FollowUpStatus, TaskStatus } from './InlineAgentThread';
 import { followUpReplyWait, followUpState, type FollowUp } from './followUps';
 import { ContinuesPreviousWork, isParentDialogue, ParentDialogueItem } from './ParentDialogue';
 import { Mention } from './Mentions';
-import { itemActivity } from './liveStatus';
 import { StopButton } from './StopButton';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
-import { activityPhrase, capitalize, tallyActions, tallyParts } from './turnSummary';
 
 /** Đọc một việc (trao đổi) và giữ cập nhật theo stream (stream lỗi thì polling); đánh dấu đã xem khi có dữ liệu mới. */
 export function useAgentThread(conversationId: string, threadId: string, devUser: string) {
@@ -71,7 +75,7 @@ export interface ThreadSteer {
   onStop: (run: RunView) => void;
 }
 
-/** Bước "⎿" của run con hoặc tin của luồng, xếp theo thời gian. */
+/** Việc của run con (lời gọi tool, chạy code) hoặc tin của luồng, xếp theo thời gian. */
 type Entry = { kind: 'step'; at: number; item: RunActivityItem } | { kind: 'item'; at: number; item: AgentThreadItem };
 
 const STEP_KINDS = new Set<RunActivityItem['kind']>(['tool_call', 'sandbox_exec']);
@@ -110,28 +114,37 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
   const refDisplay = useRefDisplay();
   const name = (ref: string) => refDisplay(ref).label;
   const stream = useStreamUpdates();
-  const resource = useAgentThread(conversationId, threadId, devUser);
+  const humanize = useHumanizeRefs();
+  // Spec 066 §4: danh sách việc để gộp chuỗi tiếp nối (route toàn trang không có `threads`: tự đọc).
+  const listed = useApiResource<{ items: AgentThreadSummary[] } | null>(
+    (signal) => (threads ? Promise.resolve(null) : listAgentThreads(conversationId, { devUser, signal })),
+    [conversationId, devUser, !!threads, stream.revision],
+  );
+  const known = React.useMemo(() => threads ?? listed.data?.items ?? [], [threads, listed.data]);
+  const threadsById = React.useMemo(() => new Map(known.map((item) => [item.thread_id, item])), [known]);
+  // Mở việc nào trong chuỗi tiếp nối cũng hiện luồng của việc đầu chuỗi.
+  const chainRoot = threadsById.get(threadId)?.thread_root_id ?? threadId;
+  const resource = useAgentThread(conversationId, chainRoot, devUser);
   const thread = resource.data;
-  // Mục E: nhóm bước nào đang mở (khóa = mục đầu của nhóm).
-  const [openGroups, setOpenGroups] = React.useState<ReadonlySet<string>>(() => new Set());
-  const toggleGroup = (key: string) => setOpenGroups((current) => {
-    const next = new Set(current);
-    if (!next.delete(key)) next.add(key);
-    return next;
-  });
   // Run con: lần chạy code trong sandbox của agent con.
   const childRun = useApiResource<RunView | null>(
     (signal) => (thread?.child_run_id ? getRun(thread.child_run_id, { devUser, signal }) : Promise.resolve(null)),
     [thread?.child_run_id, devUser, stream.revision],
   );
-  const threadsById = React.useMemo(() => new Map((threads ?? []).map((item) => [item.thread_id, item])), [threads]);
   const summary = thread ? threadsById.get(thread.thread_id) ?? thread : undefined;
   const childId = thread?.child_run_id ?? null;
   const child = childId ? runs[childId] ?? childRun.data ?? undefined : undefined;
   const running = !!summary && ['working', 'waiting_human', 'waiting_parent'].includes(summary.status)
     && !(child && TERMINAL_RUN_STATUSES.includes(child.status));
-  // Các bước "⎿" của agent con: đọc dòng hoạt động của cây (sống khi con đang chạy, một lần khi đã xong).
+  // Việc của agent con: đọc dòng hoạt động của cây (sống khi con đang chạy, một lần khi đã xong).
   const activity = useRunActivity(thread?.root_run_id ?? '', devUser, running, !!thread && !!childId);
+  // Spec 066 §4: các lần giao tiếp nối của chuỗi (cũ → mới); đoạn mới nhất quyết định trạng thái và khung soạn.
+  const segments = known.filter((item) => item.thread_root_id === chainRoot && item.thread_id !== chainRoot)
+    .sort((a, b) => (Date.parse(a.created_at) || 0) - (Date.parse(b.created_at) || 0));
+  const latest = segments[segments.length - 1];
+  const latestChild = latest?.child_run_id ? runs[latest.child_run_id] : undefined;
+  const latestRunning = !!latest && ['working', 'waiting_human', 'waiting_parent'].includes(latest.status)
+    && !(latestChild && TERMINAL_RUN_STATUSES.includes(latestChild.status));
 
   const shell = page
     ? 'mx-auto flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] w-full max-w-3xl flex-col'
@@ -162,22 +175,19 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
 
   const from = name(thread.from_agent_ref);
   const to = name(thread.to_agent_ref);
-  const steps = (activity.view?.items ?? []).filter((item) => item.run_id === childId && STEP_KINDS.has(item.kind));
-  const entries: Entry[] = [
-    ...steps.map((item): Entry => ({ kind: 'step', at: Date.parse(item.started_at), item })),
-    ...thread.items.filter((item) => item.kind !== 'handoff')
-      .map((item): Entry => ({ kind: 'item', at: Date.parse(item.created_at), item })),
-  ].sort((a, b) => (a.at || 0) - (b.at || 0));
-  const blocks = workBlocks(entries);
-  const sandboxGrouped = steps.some((item) => item.kind === 'sandbox_exec' && !!item.call_id);
+  const blocks = threadBlocks(thread, activity.view?.items ?? [], childId);
+  // Đoạn mới nhất của chuỗi (không có chuỗi: chính việc này) cho trạng thái và khung soạn.
+  const current = latest ?? summary;
+  const currentRunning = latest ? latestRunning : running;
   const latestFollowUp = followUps[followUps.length - 1];
   const followUpKind = latestFollowUp ? followUpState(latestFollowUp, runs).kind : null;
   const followUpActive = followUpKind === 'queued' || followUpKind === 'working' || followUpKind === 'waiting';
   // Khung soạn: lượt tiếp nối hỏi viewer → trả lời; đang chạy (việc gốc hoặc lượt tiếp nối) → điều hướng + Dừng; đã xong
   // → nhắn tiếp thành việc mới.
   const replyRun = onReplyFollowUp ? followUpReplyWait(latestFollowUp, runs, devUser) : undefined;
-  const steer = !replyRun && (running || followUpActive) ? steerFor?.(summary) : undefined;
-  const canFollowUp = !running && !followUpActive && !!onFollowUp && ['done', 'partial', 'failed'].includes(summary.status);
+  const steer = !replyRun && (currentRunning || followUpActive) ? steerFor?.(current) : undefined;
+  const canFollowUp = !currentRunning && !followUpActive && !!onFollowUp
+    && ['done', 'partial', 'failed'].includes(current.status);
   const failedSend = [...pendingFollowUps].reverse().find((item) => item.error)?.error ?? null;
 
   return (
@@ -216,7 +226,7 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
           )}
           <dt className="text-[var(--muted-foreground)]">{t('taskPanel.state')}</dt>
           <dd className="min-w-0 text-[var(--foreground)]">
-            <TaskStatus thread={summary} runs={runs} viewer={devUser} variant="meta" />
+            <TaskStatus thread={current} runs={runs} viewer={devUser} variant="meta" />
           </dd>
         </dl>
 
@@ -235,16 +245,17 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
           </div>
         </section>
 
-        <div className="mt-2 flex flex-col gap-1">
-          {blocks.map((block, index) => block.kind === 'work' ? (
-            <WorkGroup key={block.key} entries={block.entries} live={running && index === blocks.length - 1}
-              expanded={openGroups.has(block.key)} onToggle={() => toggleGroup(block.key)}
-              sandboxRun={child?.has_sandbox ? child : undefined} devUser={devUser} />
-          ) : (
-            <ThreadEntry key={block.entry.item.item_id} item={block.entry.item} fromRef={thread.from_agent_ref} devUser={devUser}
-              name={name} threadsById={threadsById} runs={runs} onOpenThread={onOpenThread} />
-          ))}
-        </div>
+        <ThreadBlocks blocks={blocks} running={running} fromRef={thread.from_agent_ref} devUser={devUser} name={name}
+          humanize={humanize} threadsById={threadsById} runs={runs} onOpenThread={onOpenThread} />
+        {segments.map((segment) => (
+          <React.Fragment key={segment.thread_id}>
+            <div role="separator" data-testid="continuation-separator" className="day-divider">
+              {t('taskPanel.followUpSeparator')}
+            </div>
+            <ChainSegment conversationId={conversationId} segment={segment} devUser={devUser} name={name}
+              humanize={humanize} threadsById={threadsById} runs={runs} onOpenThread={onOpenThread} />
+          </React.Fragment>
+        ))}
         {(followUps.length > 0 || pendingFollowUps.length > 0) && (
           <section aria-label={t('taskPanel.followUpRegion')} data-testid="follow-ups" className="flex flex-col gap-1">
             {followUps.map((followUp, index) => (
@@ -273,9 +284,7 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
           </section>
         )}
         {resource.error && <div className="px-4"><ApiErrorBanner error={resource.error} onRetry={resource.reload} /></div>}
-        {/* Lần chạy code nằm trong nhóm bước nơi chúng xảy ra; chưa có dòng hoạt động nào nói về lần chạy (run cũ) thì
-            thẻ code đứng cuối như trước. */}
-        {child?.has_sandbox && !sandboxGrouped && <div className="px-4 pt-2"><SandboxPanel run={child} devUser={devUser} /></div>}
+        {/* Sửa đổi 12/10/2026: không còn thẻ "Code đã chạy trong sandbox"; code + output xem ở dòng vết "Chạy code". */}
       </div>
 
       {failedSend && (
@@ -292,8 +301,93 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
       )}
       {canFollowUp && (
         <ThreadComposer mode="followUp" agentName={to} disabled={sending}
-          onSubmit={(text) => onFollowUp!(summary, text)} />
+          onSubmit={(text) => onFollowUp!(current, text)} />
       )}
+    </section>
+  );
+}
+
+/** Khối của một việc: việc của run con (dòng hoạt động) xen theo thời gian với tin của việc (trừ mục giao việc — brief). */
+function threadBlocks(thread: AgentThreadData, activity: RunActivityItem[], childId: string | null): Block[] {
+  const steps = activity.filter((item) => item.run_id === childId && STEP_KINDS.has(item.kind));
+  const entries: Entry[] = [
+    ...steps.map((item): Entry => ({ kind: 'step', at: Date.parse(item.started_at), item })),
+    ...thread.items.filter((item) => item.kind !== 'handoff')
+      .map((item): Entry => ({ kind: 'item', at: Date.parse(item.created_at), item })),
+  ].sort((a, b) => (a.at || 0) - (b.at || 0));
+  return traceBlocks(entries);
+}
+
+/** Nội dung theo thời gian của một việc (hoặc một đoạn của chuỗi tiếp nối): nhóm việc, câu tiến độ, tin của luồng. */
+function ThreadBlocks({ blocks, running, fromRef, devUser, name, humanize, threadsById, runs, onOpenThread }: {
+  blocks: Block[];
+  running: boolean;
+  fromRef: string;
+  devUser: string;
+  name: (ref: string) => string;
+  humanize: (text: string) => string;
+  threadsById: Map<string, AgentThreadSummary>;
+  runs: Record<string, RunView>;
+  onOpenThread: (threadId: string) => void;
+}) {
+  return (
+    <div className="mt-2 flex flex-col gap-1">
+      {blocks.map((block) => block.kind === 'traces' ? (
+        <div key={block.key} className="px-4">
+          <TraceGroup items={block.items} ended={!running} devUser={devUser} />
+        </div>
+      ) : block.entry.item.kind === 'progress' ? (
+        // Câu tiến độ của agent con: chữ thường như ở luồng chính (sửa đổi 12/10/2026).
+        <p key={block.entry.item.item_id} data-testid="thread-item" data-kind="progress"
+          className="msg-prose whitespace-pre-wrap break-words px-4 text-[length:var(--chat-body)] leading-6 text-[var(--foreground)]">
+          {humanize(block.entry.item.text ?? '')}
+        </p>
+      ) : (
+        <ThreadEntry key={block.entry.item.item_id} item={block.entry.item} fromRef={fromRef} devUser={devUser}
+          name={name} threadsById={threadsById} runs={runs} onOpenThread={onOpenThread} />
+      ))}
+    </div>
+  );
+}
+
+/** Spec 066 §4: một lần giao tiếp nối trong luồng của chuỗi — đầu đoạn là brief của lần giao đó (nhãn "tiếp nối việc
+ * trước"), sau đó việc của agent con và tin của đoạn theo thời gian. */
+function ChainSegment({ conversationId, segment, devUser, name, humanize, threadsById, runs, onOpenThread }: {
+  conversationId: string;
+  segment: AgentThreadSummary;
+  devUser: string;
+  name: (ref: string) => string;
+  humanize: (text: string) => string;
+  threadsById: Map<string, AgentThreadSummary>;
+  runs: Record<string, RunView>;
+  onOpenThread: (threadId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const resource = useAgentThread(conversationId, segment.thread_id, devUser);
+  const thread = resource.data;
+  const childId = thread?.child_run_id ?? null;
+  const child = childId ? runs[childId] : undefined;
+  const running = ['working', 'waiting_human', 'waiting_parent'].includes(segment.status)
+    && !(child && TERMINAL_RUN_STATUSES.includes(child.status));
+  const activity = useRunActivity(thread?.root_run_id ?? '', devUser, running, !!thread && !!childId);
+  if (!thread) {
+    return resource.error ? <div className="px-4"><ApiErrorBanner error={resource.error} onRetry={resource.reload} /></div>
+      : <LoadingRegion loading label={t('threads.loading')} skeleton={<SkeletonList rows={1} lines={2} className="px-4" />} />;
+  }
+  return (
+    <section data-testid="chain-segment" data-thread={segment.thread_id} aria-label={t('taskPanel.brief')}>
+      <div className="mx-4 mt-1 flex flex-wrap items-center gap-x-2 text-[length:var(--chat-small)] text-[var(--muted-foreground)]">
+        <span className="truncate">
+          {name(thread.from_agent_ref)}{formatClock(thread.created_at) ? ` · ${formatClock(thread.created_at)}` : ''}
+        </span>
+        <ContinuesPreviousWork thread={segment} inChain />
+      </div>
+      <div className="mx-4 mt-1.5 rounded-lg bg-[var(--msg-hover)] px-3 py-2 text-[length:var(--chat-small)] text-[var(--muted-foreground)]">
+        <div data-testid="task-brief"><Markdown>{thread.objective}</Markdown></div>
+      </div>
+      <ThreadBlocks blocks={threadBlocks(thread, activity.view?.items ?? [], childId)} running={running}
+        fromRef={thread.from_agent_ref} devUser={devUser} name={name} humanize={humanize} threadsById={threadsById}
+        runs={runs} onOpenThread={onOpenThread} />
     </section>
   );
 }
@@ -346,94 +440,20 @@ function FollowUpMessage({ message, devUser }: { message: Message; devUser: stri
   );
 }
 
-/** Khối của khung luồng: một nhóm việc liền nhau (bước tool, chạy code, câu tiến độ) hoặc một tin thật. */
-type Block = { kind: 'work'; key: string; entries: Entry[] } | { kind: 'entry'; entry: Extract<Entry, { kind: 'item' }> };
+/** Khối của khung luồng: một nhóm việc liền nhau của agent con hoặc một tin của luồng (kể cả câu tiến độ). */
+type Block = { kind: 'traces'; key: string; items: RunActivityItem[] } | { kind: 'entry'; entry: Extract<Entry, { kind: 'item' }> };
 
-/** Việc (không phải tin thật): bước tool/chạy code và câu tiến độ của agent con. */
-function isWork(entry: Entry): boolean {
-  return entry.kind === 'step' || entry.item.kind === 'progress';
-}
-
-/** Mục E: gộp các việc liền nhau thành một nhóm; tin thật (điều hướng, hỏi/đáp, kết quả, việc lồng…) ngắt nhóm. */
-function workBlocks(entries: Entry[]): Block[] {
+/** Sửa đổi 12/10/2026: gộp các việc liền nhau thành một nhóm; mọi tin của luồng (câu tiến độ, điều hướng, hỏi/đáp, kết
+ * quả, việc lồng…) ngắt nhóm — khóa nhóm là việc đầu nhóm. */
+function traceBlocks(entries: Entry[]): Block[] {
   const blocks: Block[] = [];
   for (const entry of entries) {
+    if (entry.kind === 'item') { blocks.push({ kind: 'entry', entry }); continue; }
     const last = blocks[blocks.length - 1];
-    if (!isWork(entry)) { blocks.push({ kind: 'entry', entry: entry as Extract<Entry, { kind: 'item' }> }); continue; }
-    if (last?.kind === 'work') last.entries.push(entry);
-    else blocks.push({ kind: 'work', key: entry.kind === 'step' ? entry.item.step_id : entry.item.item_id, entries: [entry] });
+    if (last?.kind === 'traces') last.items.push(entry.item);
+    else blocks.push({ kind: 'traces', key: `traces-${entry.item.step_id}`, items: [entry.item] });
   }
   return blocks;
-}
-
-/**
- * Mục E (kiểu Claude Code): một nhóm việc liền nhau thu thành một dòng "⎿ Đọc dữ liệu 2 lần · chạy phép tính 5 lần ›"
- * bằng lời thường; nhóm đang chạy nói việc mới nhất. Mở ra mới thấy từng bước theo thứ tự (chi tiết máy: nhãn tool,
- * args) và thẻ code của các lần chạy trong nhóm. Một câu tiến độ đứng riêng thì hiện thẳng.
- */
-function WorkGroup({ entries, live, expanded, onToggle, sandboxRun, devUser }: {
-  entries: Entry[];
-  live: boolean;
-  expanded: boolean;
-  onToggle: () => void;
-  sandboxRun?: RunView;
-  devUser: string;
-}) {
-  const { t } = useTranslation();
-  const humanize = useHumanizeRefs();
-  const steps = entries.flatMap((entry) => (entry.kind === 'step' ? [entry.item] : []));
-  const notes = entries.flatMap((entry) => (entry.kind === 'item' ? [entry.item] : []));
-  if (!steps.length && notes.length === 1) return <ProgressLine text={notes[0].text ?? ''} />;
-  const running = live ? [...steps].reverse().find((item) => item.status === 'running') : undefined;
-  const latest = entries[entries.length - 1];
-  const parts = tallyParts(tallyActions(steps), t, (ref) => ref);
-  const summary = running ? capitalize(t('turn.doing', { activity: activityPhrase(running, t) }))
-    : live && latest.kind === 'item' ? humanize(latest.item.text ?? '')
-    : parts.length ? capitalize(parts.join(' · ')) : t('turn.notes', { count: notes.length });
-  const callIds = steps.flatMap((item) => (item.kind === 'sandbox_exec' && item.call_id ? [item.call_id] : []));
-  return (
-    <div data-testid="work-group" data-live={live || undefined} className="px-4">
-      <button type="button" aria-expanded={expanded} onClick={onToggle} data-testid="work-group-summary"
-        className="flex min-w-0 max-w-full items-start gap-1.5 rounded-md text-left text-[length:var(--chat-small)] leading-5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
-        {running ? <span className="mt-[5px] flex"><Spinner /></span> : <span aria-hidden="true" className="select-none font-mono">⎿</span>}
-        <span className="min-w-0 break-words">{summary}</span>
-        <span aria-hidden="true" className="flex-none">{expanded ? '⌄' : '›'}</span>
-      </button>
-      {expanded && (
-        <div className="ml-3 mt-1 flex flex-col gap-1 border-l border-[var(--border)] pb-1 pl-2" data-testid="work-group-items">
-          {entries.map((entry) => entry.kind === 'step'
-            ? <StepLine key={entry.item.step_id} item={entry.item} inset />
-            : <ProgressLine key={entry.item.item_id} text={entry.item.text ?? ''} inset />)}
-          {sandboxRun && callIds.length > 0 && <SandboxPanel run={sandboxRun} devUser={devUser} callIds={callIds} />}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Câu tiến độ của agent con: một dòng "⎿". */
-function ProgressLine({ text, inset = false }: { text: string; inset?: boolean }) {
-  return (
-    <div data-testid="thread-item" data-kind="progress"
-      className={`flex min-w-0 items-start gap-1.5 ${inset ? '' : 'px-4'} text-[length:var(--chat-small)] leading-5 text-[var(--muted-foreground)]`}>
-      <span aria-hidden="true" className="select-none font-mono">⎿</span>
-      <p className="min-w-0 break-words">{text}</p>
-    </div>
-  );
-}
-
-/** Một bước "⎿" của agent con (gọi tool, chạy code); bước đang chạy có vòng quay. */
-function StepLine({ item, inset = false }: { item: RunActivityItem; inset?: boolean }) {
-  const { t } = useTranslation();
-  const runningNow = item.status === 'running';
-  return (
-    <div data-testid="thread-step" data-status={item.status}
-      className={`flex min-w-0 items-start gap-1.5 ${inset ? '' : 'px-4'} font-mono text-[length:var(--chat-meta)] leading-5 ${
-        runningNow ? 'text-[var(--foreground)]' : 'text-[var(--muted-foreground)]'}`}>
-      {runningNow ? <span className="mt-[5px] flex"><Spinner /></span> : <span aria-hidden="true" className="select-none">⎿</span>}
-      <span className="min-w-0 break-words">{itemActivity(item, t)}{item.status === 'error' ? ` · ${t('timeline.stepError')}` : ''}</span>
-    </div>
-  );
 }
 
 /** Một tin của luồng trong khung luồng (kiểu hàng tin Slack thu nhỏ). */
@@ -542,6 +562,12 @@ export function ThreadItem({ item, fromRef, devUser, name, onOpenSubThread, onOp
         <div className="msg-body min-w-0">
           <div className="flex flex-wrap items-baseline gap-x-2 text-[length:var(--chat-small)]">
             <AuthorName refId={item.author_ref} agent={isAgent} />
+            {/* Spec 066 §4: agent giao việc nhắn vào việc (`task_message`) — "A01 → @A02". */}
+            {item.kind === 'guidance' && item.to_agent_ref && (
+              <span data-testid="guidance-target" className="flex items-baseline gap-1 text-[var(--muted-foreground)]">
+                <span aria-hidden="true">→</span><Mention refId={`agent:${item.to_agent_ref}`} />
+              </span>
+            )}
             {item.kind === 'guidance' && <span className="font-semibold text-[var(--blue)]">{t('taskPanel.steerTag')}</span>}
             {item.kind !== 'guidance' && item.kind !== 'reply' && (
               <span className={item.kind === 'failure' ? 'text-[var(--red)]' : 'text-[var(--muted-foreground)]'}>{verb}</span>

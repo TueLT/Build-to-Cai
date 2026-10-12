@@ -9,6 +9,8 @@ import { useStreamUpdates, type AnswerDelta, type AnswerDeltaEvent } from './use
 
 /** Phần tạm đã kết thúc nhưng tin nhắn thật chưa tới sau khoảng này thì bỏ, không treo mãi. */
 export const DRAFT_DONE_TTL_MS = 20_000;
+/** Khung hình không tới (tab ẩn/bị che) thì áp các delta đang chờ sau khoảng này. */
+export const DRAFT_FLUSH_FALLBACK_MS = 250;
 
 export interface AnswerDraft {
   runId: string;
@@ -93,7 +95,13 @@ export function visibleAnswerDrafts(
     const replaced = history.some(message => message.run_id === draft.runId && message.author_ref !== viewerId
       && message.kind !== 'progress' && !message.thread_id && !draft.baseMessageIds.includes(message.message_id));
     if (replaced) return false;
+    /* Sửa 12/10/2026 (F1): tin kết quả/"đã gửi vào #n" của run là bản thật cuối cùng — thay phần tạm kể cả khi tin đó đã có
+       trong snapshot lúc phần tạm được dựng (delta tới/được áp muộn hơn tin thật), không thì phần tạm nằm lại dưới câu trả
+       lời. Run đã kết thúc không còn stream nào nữa: không hiện phần tạm của nó. */
+    if (history.some(message => message.run_id === draft.runId && (message.kind === 'result' || message.kind === 'joined'
+      || message.message_id === `msg:${draft.runId}:final`))) return false;
     const run = runs[draft.runId];
+    if (run && TERMINAL.has(run.status)) return false;
     if (run && run.status !== 'running') {
       // Snapshot run có trước stream có thể cũ: khi chưa biết version gốc chỉ tin trạng thái kết thúc.
       if (draft.baseRunVersion === null ? TERMINAL.has(run.status) : run.version > draft.baseRunVersion) return false;
@@ -116,35 +124,45 @@ export function useAnswerDrafts(
 
   /* Delta tới dồn dập (mỗi vài token một sự kiện SSE); mỗi lần cập nhật state là cả luồng chat render lại. Gom các delta
      tới trong cùng một khung hình rồi áp một lần (lag khi agent đang viết, 07/10). */
-  const pending = useRef<AnswerDelta[]>([]);
+  /* Mỗi delta mang snapshot history/run lúc nó TỚI (không phải lúc áp): tab bị che/ẩn thì khung hình không chạy, delta
+     dồn lại tới khi tin thật đã về — dựng phần tạm từ snapshot lúc áp sẽ coi tin thật là "tin cũ của run" (F1, 12/10). */
+  const pending = useRef<{ delta: AnswerDelta; snapshot: typeof snapshot.current }[]>([]);
   const frame = useRef<number | null>(null);
+  const fallback = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scheduled = useRef(false);
-  const flush = useCallback(() => {
-    scheduled.current = false;
+  const clearSchedule = useCallback(() => {
+    if (frame.current !== null) cancelNextFrame(frame.current);
+    if (fallback.current !== null) clearTimeout(fallback.current);
     frame.current = null;
+    fallback.current = null;
+    scheduled.current = false;
+  }, []);
+  const flush = useCallback(() => {
+    clearSchedule();
     const batch = pending.current;
     pending.current = [];
     if (!batch.length) return;
     const at = Date.now();
     setNow(at);
-    setDrafts(current => batch.reduce((drafts, delta) => applyAnswerDelta(drafts, delta, snapshot.current, at), current));
-  }, []);
+    setDrafts(current => batch.reduce((drafts, item) => applyAnswerDelta(drafts, item.delta, item.snapshot, at), current));
+  }, [clearSchedule]);
   const cancelFrame = useCallback(() => {
-    if (frame.current !== null) cancelNextFrame(frame.current);
-    frame.current = null;
-    scheduled.current = false;
+    clearSchedule();
     pending.current = [];
-  }, []);
+  }, [clearSchedule]);
 
   const onEvent = useCallback((event: AnswerDeltaEvent) => {
     if (event.kind === 'reset') { cancelFrame(); setDrafts({}); return; }
     if (!conversationId || event.delta.conversation_id !== conversationId) return;
-    pending.current.push(event.delta);
+    pending.current.push({ delta: event.delta, snapshot: snapshot.current });
     if (scheduled.current) return;
     scheduled.current = true;
     const id = nextFrame(flush);
     // Khung hình có thể chạy ngay (đồng bộ) — khi đó không còn gì để hủy.
-    if (scheduled.current) frame.current = id;
+    if (!scheduled.current) return;
+    frame.current = id;
+    // Tab ẩn/bị che không chạy khung hình: vẫn áp sau một nhịp ngắn để phần tạm không dồn tới lúc tin thật đã về.
+    fallback.current = setTimeout(flush, DRAFT_FLUSH_FALLBACK_MS);
   }, [conversationId, flush, cancelFrame]);
 
   useEffect(() => {

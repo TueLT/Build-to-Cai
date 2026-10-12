@@ -150,6 +150,15 @@ class AgentConfigurationServices:
             effective = current_model_settings(conn, org).effective(env)
         return dict(max_model_steps=effective.max_model_steps, max_tokens=effective.max_tokens)
 
+    def _can_execute(self, context, agent_id: str) -> bool:
+        """Viewer chạy được agent không (`agent.execute`, như ghim agent — Spec 040): web chỉ hiện agent này ở thanh bên và
+        chọn mặc định ô "Giao cho" trong số đó (sửa đổi 12/10/2026, F9). Chỉ để hiển thị; mở hội thoại vẫn kiểm lại."""
+        try:
+            self.services.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, agent_id, approval_handled=True)
+        except Denied:
+            return False
+        return True
+
     def list(self, caller, *, cursor=None, limit=None):
         context = self._context(caller)
         agents = self._registry(context.org_id).agents()
@@ -157,7 +166,7 @@ class AgentConfigurationServices:
             colors = agent_mascot_colors(conn, context.org_id)
         rows = [dict(agent_id=a.agent_id, name=a.display_name, description=a.description, role=a.role,
             applied_revision=a.config_revision, pending_revision=None, disabled=a.disabled,
-            mascot_color=colors.get(a.agent_id))
+            mascot_color=colors.get(a.agent_id), can_execute=self._can_execute(context, a.agent_id))
             for a in sorted(agents.values(), key=lambda a: a.agent_id)]
         return paginate_authorized(rows, limit=limit, kind=f"agents:{context.org_id}", cursor=cursor,
             key_of=lambda row: {"agent_id": row["agent_id"]})

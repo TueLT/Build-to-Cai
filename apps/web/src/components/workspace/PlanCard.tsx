@@ -29,7 +29,7 @@ import { useRefDisplay } from './identityDisplay';
 import { stripCitations } from './displayText';
 import { MorphIcon } from '../common/MorphIcon';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
-import { Check, CircleDashed, CircleX, Clock, LoaderCircle, TriangleAlert } from 'lucide';
+import { Check, CircleDashed, CircleX, LoaderCircle, TriangleAlert } from 'lucide';
 import type { AgentThreadSummary } from '../../api/client';
 import { PlanStepCards, type StepCardSpec } from './StepCards';
 
@@ -250,11 +250,9 @@ function PlanEditor({ version, owner, allowed, busy, onCancel, onSave }: {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   const [title, setTitle] = useState(version.title);
-  const [scope, setScope] = useState(version.scope ?? '');
   const [steps, setSteps] = useState<EditStep[]>(version.steps.map((step) => ({
     step_id: step.step_id, title: step.title, agent_ref: step.agent_ref ?? null, expected_output: step.expected_output ?? '',
   })));
-  const [assumptions, setAssumptions] = useState((version.assumptions ?? []).join('\n'));
   const [questions, setQuestions] = useState((version.open_questions ?? []).join('\n'));
   const [invalid, setInvalid] = useState(false);
   const agents = allowed.filter((ref) => ref !== owner);
@@ -274,10 +272,11 @@ function PlanEditor({ version, owner, allowed, busy, onCancel, onSave }: {
     }
     setInvalid(false);
     onSave({
-      title: title.trim(), scope: scope.trim(),
+      // Sửa đổi 12/10/2026: phạm vi và giả định không còn hiện/sửa trên thẻ; giữ nguyên giá trị agent đã ghi.
+      title: title.trim(), scope: (version.scope ?? '').trim(),
       steps: kept.map((step) => ({ step_id: step.step_id, title: step.title.trim(), agent_ref: step.agent_ref,
                                    expected_output: step.expected_output.trim() })),
-      assumptions: toLines(assumptions), open_questions: toLines(questions),
+      assumptions: version.assumptions ?? [], open_questions: toLines(questions),
     });
   };
   const field = 'w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-1.5 text-sm';
@@ -286,10 +285,6 @@ function PlanEditor({ version, owner, allowed, busy, onCancel, onSave }: {
       <label className="block text-xs">
         <span className="mb-1 block font-medium">{t('plan.editTitle')}</span>
         <input className={field} value={title} onChange={(event) => setTitle(event.target.value)} />
-      </label>
-      <label className="block text-xs">
-        <span className="mb-1 block font-medium">{t('plan.editScope')}</span>
-        <textarea className={field} rows={2} value={scope} onChange={(event) => setScope(event.target.value)} />
       </label>
       <ol className="space-y-2">
         {steps.map((step, index) => (
@@ -325,10 +320,6 @@ function PlanEditor({ version, owner, allowed, busy, onCancel, onSave }: {
       <button type="button" className="btn ghost !h-7 text-xs" onClick={addStep} disabled={steps.length >= 12}>
         + {t('plan.addStep')}
       </button>
-      <label className="block text-xs">
-        <span className="mb-1 block font-medium">{t('plan.editAssumptions')}</span>
-        <textarea className={field} rows={2} value={assumptions} onChange={(event) => setAssumptions(event.target.value)} />
-      </label>
       <label className="block text-xs">
         <span className="mb-1 block font-medium">{t('plan.editOpenQuestions')}</span>
         <textarea className={field} rows={2} value={questions} onChange={(event) => setQuestions(event.target.value)} />
@@ -407,26 +398,12 @@ export function PlanCard({ run, runs, devUser, onDecided, threads = [], activeTh
 
   // Spec 062 (D22): bản sửa chỉ có phần đổi — bước thêm (chữ + thẻ mới), còn lại một dòng khác biệt.
   const textSteps = changes ? [...changes.added, ...changes.readded] : version.steps;
-  const showLines = !previous || !sameLines(version.assumptions, previous.assumptions)
-    || !sameLines(version.open_questions, previous.open_questions);
-  const trace = isPending
-    ? (revised ? t('plan.traceProposeRevision', { revision: version.revision })
-      : t('plan.traceProposed', { count: version.steps.length }))
-    : revised ? t('plan.traceRevise', { revision: version.revision })
-    : t('plan.traceCreate', { count: version.steps.length });
+  const showLines = !previous || !sameLines(version.open_questions, previous.open_questions);
   return (
     <section aria-label={t('plan.region', { title: version.title })} data-revision={version.revision}
       className="msg-prose text-[length:var(--chat-body)] leading-6 text-[var(--foreground)]" data-testid="plan-card">
-      <p data-testid="plan-trace" className="flex flex-wrap items-center gap-x-1.5 text-[length:var(--chat-small)] text-[var(--muted-foreground)]">
-        {isPending ? <MorphIcon icon={Clock} size={13} className="flex-none text-[var(--amber)]" />
-          : <span aria-hidden="true" className="w-3 flex-none text-center leading-none text-[var(--green)]">✓</span>}
-        <span>{trace}</span>
-        {next && (
-          <span data-testid="plan-revised-in" className="rounded-full bg-[var(--secondary)] px-1.5 text-xs">
-            {t('plan.revisedIn', { revision: next.revision })}
-          </span>
-        )}
-      </p>
+      {/* Sửa đổi 12/10/2026: bỏ dòng "Lập kế hoạch n bước" (chữ cố định); trạng thái chờ duyệt ở nhãn `plan-status`, bản
+          sửa ở tiêu đề "Đã sửa kế hoạch (bản n)", nhãn "đã sửa ở bản n" đứng cạnh tiêu đề. */}
       <p className="flex flex-wrap items-center gap-x-2" data-testid="plan-head">
         <span>{revised ? t('plan.revisedHead', { revision: version.revision }) : t('plan.head')}</span>
         <strong className="font-semibold">{stripCitations(version.title)}</strong>
@@ -435,10 +412,12 @@ export function PlanCard({ run, runs, devUser, onDecided, threads = [], activeTh
             {t(`plan.status.${plan.status}`)}
           </span>
         )}
+        {next && (
+          <span data-testid="plan-revised-in" className="rounded-full bg-[var(--secondary)] px-1.5 text-xs text-[var(--muted-foreground)]">
+            {t('plan.revisedIn', { revision: next.revision })}
+          </span>
+        )}
       </p>
-      {version.scope && (!previous || previous.scope !== version.scope) && (
-        <p className="text-[length:var(--chat-small)] text-[var(--muted-foreground)]">{t('plan.scope')}: {stripCitations(version.scope)}</p>
-      )}
       {revised && (
         <div className="mt-0.5">{changes ? <DiffLine changes={changes} /> : <StoredDiff version={version} />}</div>
       )}
@@ -451,7 +430,6 @@ export function PlanCard({ run, runs, devUser, onDecided, threads = [], activeTh
       ) : (
         <div className="mt-2 space-y-2">
           <Steps steps={textSteps} owner={plan.agent_ref} numbers={numbers} />
-          {showLines && <Lines label={t('plan.assumptions')} items={version.assumptions} />}
           {showLines && <Lines label={t('plan.openQuestions')} items={version.open_questions} />}
         </div>
       )}
@@ -499,8 +477,8 @@ export function PlanCard({ run, runs, devUser, onDecided, threads = [], activeTh
         </p>
       )}
       {!isPending && version.approval === 'auto' && (
-        <p className="mt-2 flex items-center gap-1 text-xs text-[var(--green)]" data-testid="plan-applied">
-          <MorphIcon icon={Check} size={12} />{t('plan.appliedAuto')}
+        <p className="mt-2 text-[length:var(--chat-small)] text-[var(--muted-foreground)]" data-testid="plan-applied">
+          {t('plan.appliedAuto')}
         </p>
       )}
       {!isPending && version.approval === 'not_required' && (

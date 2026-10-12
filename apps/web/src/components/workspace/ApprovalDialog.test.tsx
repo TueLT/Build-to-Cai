@@ -61,7 +61,7 @@ describe('ApprovalDialog — phiếu duyệt tối giản trong hội thoại', 
     expect(dialog).not.toHaveTextContent('digest');
   });
 
-  it('Spec 063 §3: đề xuất routine của requester hiện tiêu đề, mô tả lịch và các trường — không "chuyển cho" ai', async () => {
+  it('Spec 063 §3: đề xuất routine của requester hiện tiêu đề và mô tả lịch — không trường thô (F12), không "chuyển cho" ai', async () => {
     open({
       ...VIEW, action: 'routine_create', recipient_ref: 'tool:routine_create', tool_effect: null,
       canonical_payload: { title: 'Tạo lịch chạy 07:00 (Thứ 2–Thứ 6): Liệt kê xe chưa sẵn sàng',
@@ -72,7 +72,8 @@ describe('ApprovalDialog — phiếu duyệt tối giản trong hội thoại', 
     const runs = within(dialog).getByTestId('approval-runs');
     expect(runs).toHaveTextContent('Lịch chạy định kỳ của bạn');
     expect(runs).toHaveTextContent('Thứ 2–Thứ 6');
-    expect(runs).toHaveTextContent('1,2,3,4,5');
+    expect(runs).not.toHaveTextContent('1,2,3,4,5');
+    expect(runs).not.toHaveTextContent('weekdays');
     expect(runs).not.toHaveTextContent('Sẽ chuyển cho');
   });
 

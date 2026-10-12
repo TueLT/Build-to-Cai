@@ -64,8 +64,10 @@ describe('AgentThreadView — khung việc toàn trang (Spec 055 §3)', () => {
     const log = screen.getByRole('log', { name: 'Diễn biến của việc' });
     expect(within(log).getAllByTestId('thread-item').map((node) => node.getAttribute('data-kind'))).toEqual(
       ['progress', 'question', 'reply', 'result']);
-    // Câu tiến độ của con là một dòng "⎿" như các bước.
-    expect(within(log).getByText('Dang doc so lieu kho a').parentElement).toHaveTextContent('⎿Dang doc so lieu kho a');
+    // Sửa đổi 12/10/2026: câu tiến độ của con là chữ thường như ở luồng chính (không còn dấu "⎿").
+    const note = within(log).getByText('Dang doc so lieu kho a');
+    expect(note).toHaveAttribute('data-kind', 'progress');
+    expect(note).toHaveTextContent(/^Dang doc so lieu kho a$/);
     expect(within(log).getByTestId('task-nested')).toHaveTextContent('Phân tích mẫu → @policy-reader');
   });
 
@@ -77,7 +79,7 @@ describe('AgentThreadView — khung việc toàn trang (Spec 055 §3)', () => {
     expect(onOpenConversation).toHaveBeenCalledWith('conv-1');
   });
 
-  it('Spec 040: lần chạy code của agent con hiện trong khung việc; chip nguồn đang tắt (SHOW_ANSWER_DETAILS)', async () => {
+  it('khung việc không còn thẻ "Chạy code trong sandbox" (sửa đổi 12/10, code xem ở dòng vết); chip nguồn đang tắt (SHOW_ANSWER_DETAILS)', async () => {
     const SOURCE = { source_id: 'kho-quy-dinh', connection_ref: 'workspace_drive', provider: 'google', locator: 'google-drive://kho-quy-dinh',
       source_version: 'v1', content_hash: 'h', citation_ref: 'kho-quy-dinh', synthetic: true, access_ref: 'kho-quy-dinh' };
     const view = { ...THREAD, items: [THREAD.items[0], item('result', CHILD, 'So lieu kho a on dinh', { source_refs: [SOURCE] })] };
@@ -93,9 +95,8 @@ describe('AgentThreadView — khung việc toàn trang (Spec 055 §3)', () => {
     });
     render(<WithDirectory><AgentThreadView conversationId="conv-1" threadId="asg-1" devUser={MANAGER} onOpenThread={vi.fn()}
       onOpenConversation={vi.fn()} /></WithDirectory>);
-    const region = await screen.findByRole('region', { name: /Chạy code trong sandbox/ });
-    expect(within(region).getByText('1 lần chạy')).toBeInTheDocument();
     const result = (await screen.findAllByTestId('thread-item'))[0];
+    expect(screen.queryByRole('region', { name: /Chạy code trong sandbox/ })).toBeNull();
     expect(within(result).getByText('So lieu kho a on dinh')).toBeInTheDocument();
     expect(within(result).queryByRole('button', { name: '1 nguồn' })).toBeNull();
     expect(within(result).queryByText(/kho-quy-dinh/)).toBeNull();

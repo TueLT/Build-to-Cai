@@ -551,6 +551,11 @@ Index("ix_assignments_parent_run_id_created_seq", assignments.c.parent_run_id, a
 # / dữ liệu cũ.
 assignments.append_column(Column("reference_assignment_ids", JSONB(), nullable=False,
                                  server_default=text("'[]'::jsonb")))
+# Spec 066 §2 (migration 0064): việc đầu của chuỗi việc tiếp nối (`continue_task`) mà việc này thuộc về — web gộp chuỗi
+# thành một luồng; NULL = việc không tiếp nối (kể cả liên kết tự điền cũ của Spec 055 Q19).
+assignments.append_column(Column("thread_root_id", Text))
+Index("ix_assignments_thread_root_id", assignments.c.thread_root_id,
+      postgresql_where=text("thread_root_id IS NOT NULL"))
 
 runtime_outcomes = Table(
     "runtime_outcomes",
@@ -1467,6 +1472,9 @@ tool_call_memos = Table(
 
 # Số chỉ dẫn (`msg:<run>:guidance:<n>`) đã gửi cho riêng run; graph áp chỉ dẫn mới ở lượt model kế tiếp.
 runs.append_column(Column("guidance_revision", Integer, nullable=False, server_default=text("0")))
+# Spec 066 §3 (migration 0064): số chỉ dẫn run đang chờ con đã thấy / đã được đánh thức để xử lý; nhỏ hơn
+# `guidance_revision` khi `waiting_children` → đánh thức một lượt `guidance_waiting`.
+runs.append_column(Column("guidance_seen_revision", Integer, nullable=False, server_default=text("0")))
 # Cờ Dừng của run (và cây con của nó): dừng ở điểm an toàn kế tiếp, kết quả một phần `stopped_by_user`.
 runs.append_column(Column("stop_requested_at", TIMESTAMP(timezone=True)))
 # Tin gốc (của người khác) mà requester "Áp dụng" thành chỉ dẫn; NULL với tin khác.

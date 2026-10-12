@@ -3201,6 +3201,11 @@
             ],
             "title": "Applied Revision"
           },
+          "can_execute": {
+            "default": false,
+            "title": "Can Execute",
+            "type": "boolean"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -3267,7 +3272,7 @@
       },
       "AgentThreadItem": {
         "additionalProperties": false,
-        "description": "Một mục trong bản ghi trao đổi (chỉ xem).\n\n`handoff`: việc agent cha giao (objective); `delegation`/`human_task`: agent con giao tiếp cho agent (trỏ\n`sub_thread_id`) hoặc người (`task_id`); `question`/`approval`: agent con hỏi người / xin duyệt — nằm ở hội thoại\nchính (`in_main_conversation`), người trả lời ở đó; `reply`: câu người trả lời; `result`: kết quả cuối;\n`failure`: run con lỗi/bị hủy (`failure_code`). Spec 055 §2: `progress` (câu tiến độ của agent con gửi cha),\n`ask_parent`/`answer_child` (hỏi/đáp con ↔ cha), `guidance` (người điều hướng agent con).",
+        "description": "Một mục trong bản ghi trao đổi (chỉ xem).\n\n`handoff`: việc agent cha giao (objective); `delegation`/`human_task`: agent con giao tiếp cho agent (trỏ\n`sub_thread_id`) hoặc người (`task_id`); `question`/`approval`: agent con hỏi người / xin duyệt — nằm ở hội thoại\nchính (`in_main_conversation`), người trả lời ở đó; `reply`: câu người trả lời; `result`: kết quả cuối;\n`failure`: run con lỗi/bị hủy (`failure_code`). Spec 055 §2: `progress` (câu tiến độ của agent con gửi cha),\n`ask_parent`/`answer_child` (hỏi/đáp con ↔ cha), `guidance` (người điều hướng agent con; Spec 066: agent giao việc\nnhắn vào việc — có `to_agent_ref`).",
         "properties": {
           "attachments": {
             "default": [],
@@ -3580,6 +3585,18 @@
             "title": "Thread Id",
             "type": "string"
           },
+          "thread_root_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Root Id"
+          },
           "to_agent_ref": {
             "minLength": 1,
             "title": "To Agent Ref",
@@ -3792,6 +3809,18 @@
             "minLength": 1,
             "title": "Thread Id",
             "type": "string"
+          },
+          "thread_root_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Root Id"
           },
           "to_agent_ref": {
             "minLength": 1,

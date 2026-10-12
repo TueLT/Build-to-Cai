@@ -3174,3 +3174,56 @@ bảng/test 058 giữ nguyên. Code:
 - `trace_read` chỉ có dữ liệu khi tracing LangSmith bật (`CAI_TRACING_ENABLED`); tắt thì trả trạng thái.
 - Built-in giữ tên `ticket_*` của platform: Template không đặt tool connector trùng tên được (fixture `_sample_b` đổi
   tool ghi bàn dịch vụ sang `update_desk_ticket`).
+
+## 58. Ngữ cảnh của việc giao và tin agent giao việc gửi vào luồng (Spec 066)
+
+[Spec 066](../specs/066-task-context-and-parent-messages.md) (Draft, đã triển khai, chờ duyệt) thay Spec 055 §5 Q6/Q19.
+Code:
+
+- **Dữ liệu.** Migration 0064: `assignments.thread_root_id` (việc đầu của chuỗi tiếp nối; NULL = không tiếp nối, kể cả
+  liên kết tự điền cũ) + index một phần; `runs.guidance_seen_revision` (số chỉ dẫn run đang chờ con đã thấy / đã được
+  đánh thức; dữ liệu cũ = `guidance_revision`). Snapshot pin `task_context: "fresh"` (`agents/snapshot.py`); thiếu = run
+  cũ: `PgAssignmentStore(legacy_references=True)` tự điền việc trước và `history_for_child(legacy=True)` giữ trí nhớ cũ.
+- **Ngữ cảnh sạch + `continue_task`.** `DelegationRequest.continue_task` (`types.py`), tham số tùy chọn của assignment
+  trong function `delegate` (`native_protocol._AssignmentArgs`). Lượt đầu của run có `handed_tasks` (port
+  `TaskContextPort`, `task_services/task_context.PgTaskContext`: việc đã xong agent này giao cho chính requester trong hội
+  thoại, `CAI_HANDED_TASKS_LIMIT` mặc định 10). Graph kiểm `continue_task` trong `action_problem` (cả bước xin duyệt giao
+  việc) — sai → lỗi về model như lỗi args; orchestrator kiểm lại phần cứng lúc ghi (`Coordinator._continuation`, sai →
+  giao như việc mới) rồi ghi `reference_assignment_ids = [continue_task]`, `thread_root_id` = gốc chuỗi.
+  `PlatformServices.history_for_child` → `_continuation_chain` (việc đã xong cùng chuỗi, trước việc hiện tại, cùng agent,
+  cùng hội thoại, cùng requester gốc) → `_work_history` (luật cũ: tin của agent, kiểm quyền nguồn, trần history); không
+  tiếp nối → `[]`.
+- **Lượt chỉ dẫn lúc chờ con.** `await_children` nhận resume `GUIDANCE_WAKE_KEY` → `guidance_turn` (pha
+  `guidance_waiting`, model_node: chỉ dẫn mới vào history ở đầu node; feedback = việc đang chạy) → `send_task_messages`
+  (outcome `task_message`: `PgTaskContext.send` → `persistence.run_steering.record_parent_guidance`, tin
+  `msg:<run con>:guidance:<n>` tác giả = agent giao việc, idempotent theo `idempotency_keys` operation `run.task_message`,
+  audit `run.task_message_sent`; mỗi tin một dòng hoạt động `tool_call` `tool_id = task_message`, nhãn "Nhắn @<tên>: …")
+  / `prepare_input` (ask_requester, trả lời xong chạy lại lượt chỉ dẫn) / `end_guidance` (`keep_waiting`, output sai) →
+  chờ lại đúng các con cũ (`_rewait_children`). Trần `CAI_TASK_MESSAGES_PER_RUN` (mặc định 10). Run con đọc tin của agent
+  cha bằng `run.parent_guidance` (`PgRunSteering.guidance_since` đánh dấu `from_parent`), không lẫn vào
+  `requester_guidance`.
+- **Đánh thức.** `Coordinator.wake_for_guidance` (CAS `waiting_children → running`, ghi `guidance_seen_revision`; vòng
+  tranh luận chỉ đánh dấu đã thấy). Hai đường: (1) `runner.GuidanceWakeHook` ở đầu mỗi lượt model của run con
+  (`build_agent_graph(guidance_wake=…)`) — cả cây chạy trong một lượt worker giữ lease request gốc nên quét của worker chỉ
+  tới khi cây ổn định; hook chạy lượt chỉ dẫn của run tổ tiên (cấp cao nhất trước) đồng bộ trên `contextvars.Context()`
+  mới với cùng fence của lượt; (2) bước `guidance` của `persistence.run_tree.interrupted_step` +
+  `Worker._INTERRUPTED_SQL` → `Coordinator.resume_guidance` khi cây ổn định (con chờ người/provider). `_rewait_children`
+  cũng kiểm lại sau mỗi lượt.
+- **API/web.** `AgentThreadSummary.thread_root_id` (contract + `schema.d.ts`); tin `guidance` do agent giao việc viết có
+  `to_agent_ref` (`agent_threads._get`). `TaskPanel.tsx`: mở việc nào trong chuỗi cũng hiện luồng của việc đầu, mỗi lần
+  tiếp nối là `ChainSegment` sau vạch "tiếp nối" (brief + nhãn "tiếp nối việc trước"), trạng thái/khung soạn theo đoạn
+  mới nhất; route toàn trang tự đọc danh sách việc. Tin agent giao việc: "A01 → @A02 · điều hướng". Luồng chính:
+  `TaskMessageLine` (`TurnTrace.tsx`) — dòng vết riêng, bấm mở luồng; `groupTraces` không gộp dòng `task_message`.
+- **Template.** Skill `planning-work` của `green_sm_fleet` thêm một dòng về `continue_task`.
+- **Test.** `backend/tests/unit/test_task_context.py`, `backend/tests/integration/test_task_context_flow.py` (AC 1–6, phòng
+  hai requester, quét worker), `test_child_parent_dialogue_flow.py` (lượt 2 dùng `continue_task`), `test_migrations.py`
+  (0064), `test_native_protocol.py`; `apps/web/src/components/workspace/TaskChain.test.tsx`.
+
+### Hạn chế
+
+- Chỉ protocol native có `task_message`/`keep_waiting`; protocol decision (cũ) gặp lượt chỉ dẫn thì output sai → chờ tiếp.
+- Lượt chỉ dẫn qua hook chạy đồng bộ trong lượt model của run con (con chờ một lượt model của cha); dispatch song song nhiều
+  con thì con nào tới bước kế tiếp trước sẽ đánh thức cha (CAS: một lượt mỗi chỉ dẫn).
+- Danh sách việc ở sidebar vẫn liệt kê từng việc của chuỗi (mở việc nào cũng hiện cả chuỗi); "hỏi tiếp" trong luồng của
+  chuỗi gắn với đoạn mới nhất và history của lượt hỏi tiếp chỉ có đoạn đó (`_follow_up_history` không đổi).
+- Giờ trong `handed_tasks` theo `DISPLAY_TIMEZONE` của file hội thoại (Asia/Ho_Chi_Minh), chưa theo múi giờ của org.

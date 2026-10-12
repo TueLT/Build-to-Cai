@@ -587,3 +587,24 @@ def test_0060_to_0062_skill_blobs_routine_weekdays_memory_owner_upgrade_and_down
             conn.execute(text("DELETE FROM memory_files WHERE org_id = 'org-0062'"))
     with engine.connect() as conn:
         assert conn.execute(text("SELECT to_regclass('template_blobs')")).scalar_one()
+
+
+def test_0064_task_context_upgrade_and_downgrade(engine, alembic_config):
+    """Spec 066: 0064 `assignments.thread_root_id` + `runs.guidance_seen_revision` (dữ liệu cũ = `guidance_revision`,
+    chỉ dẫn gửi trước migration không đánh thức run nào); lên/xuống."""
+
+    def column(conn, table: str, name: str) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = :t "
+                                      "AND column_name = :c"), {"t": table, "c": name}).scalar_one())
+
+    command.downgrade(alembic_config, "0063")
+    try:
+        with engine.connect() as conn:
+            assert not column(conn, "assignments", "thread_root_id")
+            assert not column(conn, "runs", "guidance_seen_revision")
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert column(conn, "assignments", "thread_root_id") and column(conn, "runs", "guidance_seen_revision")
+        assert conn.execute(text("SELECT count(*) FROM runs WHERE guidance_seen_revision <> guidance_revision"
+                                 )).scalar_one() == 0

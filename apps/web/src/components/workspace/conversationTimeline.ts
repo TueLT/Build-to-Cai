@@ -55,6 +55,8 @@ export type TimelineEntry =
     revision?: number }
   /** Spec 062 (D19): một việc của agent gốc trong dòng hoạt động (lời gọi tool, đọc kỹ năng, chạy code). */
   | { kind: 'trace'; key: string; time: string; run: RunView; request: RequestView; item: RunActivityItem }
+  /** Sửa đổi 12/10/2026: các việc liền nhau của run gốc (không có gì xen giữa) gộp thành một mục — xem `groupTraces`. */
+  | { kind: 'traces'; key: string; time: string; run: RunView; request: RequestView; items: RunActivityItem[] }
   /** Spec 062 (D19): việc agent gốc giao đã kết thúc (agent con xong / không xong) — lúc luồng của việc kết thúc. */
   | { kind: 'result'; key: string; time: string; thread: AgentThreadSummary; request: RequestView }
   /** `notes`: câu tiến độ của agent gốc trong đoạn. `endedAsking`: đoạn đã kết thúc bằng câu agent hỏi người này.
@@ -163,6 +165,50 @@ export function buildConversationTimeline(history: Message[], requests: RequestV
   return { entries: chronological(entries), pending };
 }
 
+/**
+ * Sửa đổi 12/10/2026 (kiểu Claude Code: agent nói → nhóm việc → agent nói → nhóm việc): các mục `trace` liền nhau của
+ * cùng run gốc gộp thành một mục `traces` (khóa theo việc đầu nhóm, nên nhóm đang lớn giữ nguyên khóa). Mọi mục hiện ra
+ * khác — câu tiến độ, thẻ kế hoạch, thẻ bước/giao việc, dòng "✓ @A02 xong", câu hỏi, phiếu, câu trả lời, tin của người
+ * khác, thông báo lỗi — ngắt nhóm. Dòng lượt (`activity`) không đứng tại chỗ của nó nên không ngắt nhóm; nó đi sau nhóm.
+ */
+export function groupTraces(entries: TimelineEntry[]): TimelineEntry[] {
+  const grouped: TimelineEntry[] = [];
+  let group: Extract<TimelineEntry, { kind: 'traces' }> | null = null;
+  let deferred: TimelineEntry[] = [];
+  const close = () => {
+    if (group) grouped.push(group);
+    grouped.push(...deferred);
+    group = null;
+    deferred = [];
+  };
+  for (const entry of entries) {
+    if (entry.kind === 'trace' && entry.item.tool_id === TASK_MESSAGE_TOOL) {
+      // Spec 066 §4: "Nhắn @A02: …" là một dòng riêng (bấm mở luồng), ngắt nhóm như mục hiện ra khác.
+      close();
+      grouped.push(entry);
+      continue;
+    }
+    if (entry.kind === 'trace') {
+      if (group && group.run.run_id === entry.run.run_id) {
+        group.items.push(entry.item);
+        continue;
+      }
+      close();
+      group = { kind: 'traces', key: `traces-${entry.item.step_id}`, time: entry.time, run: entry.run,
+        request: entry.request, items: [entry.item] };
+      continue;
+    }
+    if (group && entry.kind === 'activity') {
+      deferred.push(entry);
+      continue;
+    }
+    close();
+    grouped.push(entry);
+  }
+  close();
+  return grouped;
+}
+
 /** Thứ tự tin trong history của mục (mục dựng từ tin), nếu có. */
 function entrySequence(entry: TimelineEntry): number | undefined {
   return entry.kind === 'message' || entry.kind === 'plan' || entry.kind === 'task' ? entry.message?.sequence : undefined;
@@ -232,6 +278,8 @@ function revisioned(plan: PlanView | null | undefined): plan is PlanView {
 }
 
 const TRACE_KINDS = new Set(['tool_call', 'sandbox_exec']);
+/** Spec 066 §4: dòng vết của lần agent nhắn vào việc đang chạy (`task_message`): đứng riêng, không gộp nhóm. */
+export const TASK_MESSAGE_TOOL = 'task_message';
 const FINISHED_THREADS = new Set(['done', 'partial', 'failed']);
 
 function requestEntries(request: RequestView, messages: Message[], runs: Record<string, RunView>,

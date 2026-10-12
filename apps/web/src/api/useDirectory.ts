@@ -18,6 +18,13 @@ export interface AgentOption {
   description: string;
   /** Màu mascot admin đã chọn trong Template; thiếu = tự gán. */
   mascot_color?: AgentSummary['mascot_color'];
+  /** Viewer chạy được agent (`agent.execute`, sửa đổi 12/10/2026 — F9); thiếu (danh bạ dự phòng) = không biết. */
+  can_execute?: boolean;
+}
+
+/** Agent viewer chạy được (thanh bên, mặc định "Giao cho"); không biết quyền (danh bạ dự phòng) thì giữ cả danh sách. */
+export function runnableAgents(agents: AgentOption[]): AgentOption[] {
+  return agents.filter((agent) => agent.can_execute !== false);
 }
 
 export interface Directory {
@@ -39,7 +46,8 @@ export const useDirectory = () => useContext(DirectoryContext);
 async function loadAgentOptions(devUser: string, signal: AbortSignal): Promise<AgentOption[]> {
   try {
     const page = await listAllAgents({ devUser, signal });
-    return page.items.map(({ agent_id, name, description, mascot_color }) => ({ agent_id, name, description, mascot_color }));
+    return page.items.map(({ agent_id, name, description, mascot_color, can_execute }) => ({
+      agent_id, name, description, mascot_color, can_execute }));
   } catch (cause) {
     if (!(cause instanceof ApiError) || cause.kind !== 'forbidden') throw cause;
     const page = await listMembers({ devUser, signal, kind: 'agent' });
@@ -64,13 +72,16 @@ export function rememberTargetAgent(devUser: string, agentId: string): void {
  * Agent đích mặc định (ô "Giao cho" và hội thoại mới), theo thứ tự: agent gửi việc gần nhất, agent ghim đầu tiên (Spec
  * 040), agent đỉnh tuyến báo cáo có agent khác báo cáo cho nó (agent điều phối), agent đỉnh tuyến báo cáo bất kỳ, rồi
  * agent đầu tiên. Agent phải còn trong danh sách được gọi. Agent đỉnh không có ai báo cáo (ví dụ agent cảnh báo chạy
- * theo lịch) không được ưu tiên hơn agent điều phối dù đứng trước theo agent_id.
+ * theo lịch) không được ưu tiên hơn agent điều phối dù đứng trước theo agent_id. Chỉ chọn trong các agent viewer chạy được
+ * (`can_execute`, F9 — admin mặc định là trợ lý quản trị, không phải A01); không có agent nào chạy được thì như trước.
  */
 export function defaultTargetAgent(
-  agents: AgentOption[],
+  all: AgentOption[],
   members: Map<string, MemberView> = new Map(),
   preferred: { lastUsed?: string | null; pins?: readonly string[] } = {},
 ): string {
+  const runnable = runnableAgents(all);
+  const agents = runnable.length ? runnable : all;
   const available = (id: string | null | undefined): id is string => !!id && agents.some((agent) => agent.agent_id === id);
   if (available(preferred.lastUsed)) return preferred.lastUsed;
   const pinned = preferred.pins?.find(available);

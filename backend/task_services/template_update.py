@@ -5,7 +5,9 @@
   `remove` xóa mục; name/description/shared_instructions thay bằng văn bản; rules/people thay cả mục. Nội dung mới qua đúng các
   khóa của màn sửa Template (`agent_set_locked`, `tool_binding_locked`, `skill_files_locked`) và `check_template`; lỗi trả
   model sửa (không tạo thẻ duyệt). Diff trước → sau theo từng mục (unified diff trên YAML của mục) lưu ở `proposals.preview`
-  để thẻ duyệt hiện.
+  để thẻ duyệt hiện. Văn bản mới giữ ngắt dòng của văn bản cũ ở phần chữ không đổi (`keep_line_breaks`, sửa đổi 12/10/2026):
+  model hay viết lại cả khối chỉ để thêm một câu, ngắt dòng khác đi, làm diff thành viết lại cả khối. Nội dung đã giữ ngắt
+  dòng là nội dung duy nhất được diff, duyệt và áp.
 - **Áp (sau khi requester duyệt):** dựng lại trên Template hiện hành, version phải còn là version lúc đề xuất (không thì
   `template_changed`, đề xuất lại), rồi gọi đúng `TemplateConfigServices.save` của `PUT /admin/template-config` dưới danh tính
   requester (`role.manage` + `agent.configure` trên agent bị sửa, người quản trị cuối cùng, tự gỡ mình…, audit
@@ -18,6 +20,7 @@
 import copy
 import difflib
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -120,6 +123,43 @@ def _label(change: dict[str, Any]) -> str:
     return f"{change.get('section')}/{change['id']}" if change.get("id") else str(change.get("section"))
 
 
+_WORD = re.compile(r"(\S+)(\s*)")
+# Khoảng trắng chỉ là chỗ ngắt dòng (một dấu cách ↔ một xuống dòng): đổi qua lại là "ngắt dòng lại", không phải sửa nội
+# dung. Dòng trống (đoạn mới), thụt lề, nhiều dấu cách giữ đúng như văn bản mới.
+_WRAP = {" ", "\n"}
+
+
+def _keep_text_breaks(before: str, after: str) -> str:
+    """Văn bản mới, nhưng ở các đoạn chữ không đổi (cùng dãy từ) thì chỗ chỉ khác ngắt dòng (dấu cách ↔ xuống dòng) lấy
+    theo văn bản cũ — diff chỉ còn phần sửa thật. Chữ, dòng trống, thụt lề của văn bản mới giữ nguyên."""
+    if before == after:
+        return after
+    lead_old, lead_new = before[: len(before) - len(before.lstrip())], after[: len(after) - len(after.lstrip())]
+    old = _WORD.findall(before[len(lead_old):])
+    new = _WORD.findall(after[len(lead_new):])
+    words = [word for word, _ in new]
+    spaces = [space for _, space in new]
+    matcher = difflib.SequenceMatcher(None, [word for word, _ in old], words, autojunk=False)
+    for tag, i1, _, j1, j2 in matcher.get_opcodes():
+        if tag != "equal":
+            continue
+        # Chỉ khoảng trắng nằm giữa hai từ cùng không đổi; khoảng trắng sát phần sửa theo văn bản mới.
+        for offset in range(j2 - j1 - 1):
+            old_space, new_space = old[i1 + offset][1], spaces[j1 + offset]
+            if old_space in _WRAP and new_space in _WRAP:
+                spaces[j1 + offset] = old_space
+    return lead_new + "".join(word + space for word, space in zip(words, spaces))
+
+
+def keep_line_breaks(before: Any, after: Any) -> Any:
+    """`_keep_text_breaks` cho mọi chuỗi trong giá trị mới có chuỗi tương ứng (cùng khóa) ở giá trị cũ."""
+    if isinstance(before, str) and isinstance(after, str):
+        return _keep_text_breaks(before, after)
+    if isinstance(before, dict) and isinstance(after, dict):
+        return {key: keep_line_breaks(before.get(key), value) for key, value in after.items()}
+    return after
+
+
 def _apply_change(content: dict[str, Any], change: dict[str, Any]) -> tuple[str, str | None, str]:
     """Ghép một thay đổi vào `content` (dạng `content_of` + `people`); trả (section, id, loại thay đổi)."""
     section = change.get("section")
@@ -130,7 +170,7 @@ def _apply_change(content: dict[str, Any], change: dict[str, Any]) -> tuple[str,
         value = change.get("content")
         if not isinstance(value, str):
             raise UpdateError(f"{section}: content là văn bản mới.")
-        content[section] = value
+        content[section] = keep_line_breaks(content.get(section), value)
         return section, None, "update"
     if section in WHOLE_SECTIONS:
         if change.get("remove"):
@@ -138,7 +178,7 @@ def _apply_change(content: dict[str, Any], change: dict[str, Any]) -> tuple[str,
         value = _json_content(change)
         if not isinstance(value, dict):
             raise UpdateError(f"{section}: content là JSON object đầy đủ của mục.")
-        content[section] = value
+        content[section] = keep_line_breaks(content.get(section), value)
         return section, None, "update"
     key = LIST_KEYS.get(str(section))
     if key is None:
@@ -160,7 +200,7 @@ def _apply_change(content: dict[str, Any], change: dict[str, Any]) -> tuple[str,
     if index is None:
         items.append({key: item_id, **value})
         return section, item_id, "add"
-    items[index] = {**items[index], **value}
+    items[index] = {**items[index], **keep_line_breaks(items[index], value)}
     return section, item_id, "update"
 
 

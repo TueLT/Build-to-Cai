@@ -22,7 +22,7 @@ mock data là giả định của team AI, dùng để so sánh khi quan sát; k
 | File của hội thoại (người tải lên / agent lưu, dùng lại qua các yêu cầu) và file của yêu cầu (Spec 031 §1) | built-in `files_list` / `files_read` / `files_save` (platform core §53, Spec 063) |
 | Công cụ quan sát | `tools/fleet_db/observe.py` (`npm run fleet:db:observe`) → `.local/observations/` (gitignored) |
 | Template | `templates/green_sm_fleet/` (agent, role, tool, corpus, skill, effect, trigger) |
-| Người mẫu (tổng hợp) | `configs/environments/local/people-green-sm.yaml` (org `org-green-sm`): `user-fleet-director` (giam-doc-van-hanh), `user-fleet-manager` (quan-ly-doi-xe), `user-fleet-admin` (mọi role: giam-doc-van-hanh, quan-ly-doi-xe, truong-xuong, org-admin — tài khoản demo kiểm thử mọi màn hình); chép vào `apps/web/src/api/identities.ts` cho màn đăng nhập |
+| Người mẫu (tổng hợp) | `configs/environments/local/people-green-sm.yaml` (org `org-green-sm`): `user-fleet-director` (giam-doc-van-hanh), `user-fleet-manager` (quan-ly-doi-xe), `user-fleet-admin` (giam-doc-van-hanh, org-admin — tài khoản demo kiểm thử mọi màn hình; không giữ role nhận việc/cảnh báo quan-ly-doi-xe, truong-xuong để người nhận là một người); chép vào `apps/web/src/api/identities.ts` cho màn đăng nhập |
 | Connector | mục `fleet-db` trong `configs/environments/local/mcp-directory.yaml` (cổng 8768, bearer `CAI_FLEET_DB_MCP_SHARED_TOKEN`, tier R, timeout 60 giây) |
 | Model | `configs/models.json`: `model-gsm-orchestrator` (A01, `gpt-5.6-terra`), `model-gsm-specialist` (A02–A04, `gpt-5.6-luna`), `model-gsm-notify` (A05, `gpt-5.6-luna`) — Project Lead chọn |
 

@@ -37,7 +37,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, ConfigDict
 
 from harness.coordination.graphs import (
-    ACCESS_QUESTION, CHILD_QUESTION_KEY, STOPPED_BY_USER, TREE_BUDGET_EXCEEDED, WAIT_CHILDREN, WAIT_HUMAN, WAIT_PARENT,
+    ACCESS_QUESTION, CHILD_QUESTION_KEY, GUIDANCE_WAKE_KEY, STOPPED_BY_USER, TREE_BUDGET_EXCEEDED, WAIT_CHILDREN, WAIT_HUMAN, WAIT_PARENT,
     WAIT_PAUSED, WAIT_PROVIDER, platform_final, thread_config,
 )
 from harness.runtime.budget import reason_text
@@ -92,6 +92,10 @@ class RunRecord(BaseModel):
     failure: dict[str, Any] | None = None
     # Spec 051: run chờ provider (`wait_reason = provider_backoff`) được worker chạy tiếp từ thời điểm này.
     resume_after: datetime | None = None
+    # Spec 055 §4 / Spec 066 §3: số chỉ dẫn đã gửi cho riêng run và số chỉ dẫn run đang chờ con đã thấy (lớn hơn khi
+    # `waiting_children` → đánh thức một lượt `guidance_waiting`).
+    guidance_revision: int = 0
+    guidance_seen_revision: int = 0
 
 
 class AssignmentRecord(BaseModel):
@@ -112,8 +116,10 @@ class AssignmentRecord(BaseModel):
     result: dict[str, Any] | None = None
     assignee_kind: Literal["agent", "user"] = "agent"
     task_id: str | None = None
-    # Spec 055 §5 (Q19): việc trước của cùng agent đích trong hội thoại mà việc này tiếp nối (store điền lúc ghi).
+    # Spec 066 §2: việc đã xong mà việc này tiếp nối (`continue_task` của model, đã kiểm) — dữ liệu cũ của Spec 055 (Q19)
+    # do store tự điền. `thread_root_id`: việc đầu của chuỗi tiếp nối (luồng chung trên web); None = không tiếp nối.
     reference_assignment_ids: list[str] = []
+    thread_root_id: str | None = None
 
 
 class RunStore(Protocol):
@@ -316,8 +322,9 @@ class Coordinator:
         # Spec 054 §7 (ADR 014): bộ duyệt tự động (`approval_classifier.AutoApprovalPort`) xét proposal effect khi graph
         # dừng chờ duyệt, trước khi run chờ người; None = mọi proposal chờ người như cũ.
         self._auto_approver = auto_approver
-        # Spec 055 §5 (Q6/Q19): trí nhớ của run con = trao đổi của các việc trước của chính agent đó trong hội thoại
-        # (`PlatformServices.history_for_child`, đã kiểm quyền nguồn theo requester); None = run con không có history.
+        # Spec 066 §1–2 (sửa Spec 055 Q6/Q19): history của run con = trao đổi của chuỗi việc nó tiếp nối
+        # (`PlatformServices.history_for_child`, đã kiểm quyền nguồn theo requester; việc không tiếp nối → rỗng); None = run
+        # con không có history.
         self._child_history = child_history
         # Review UX 04/10 (#4): câu chờ quyền nêu nguồn/agent thiếu và ai cấp được (theo Template của run); None = câu chung.
         self._access_question = access_question
@@ -915,14 +922,55 @@ class Coordinator:
             return None
         return answer
 
-    def _rewait_children(self, run_id: str, wait: dict[str, Any]) -> RunRecord:
-        """Cha chờ lại con sau lượt trả lời: assignment đã ghi và dispatch nên không ghi lại; giao câu trả lời cho run con
-        đang hỏi, rồi xử lý câu hỏi khác đang chờ và kết quả con đã đủ trong lúc cha trả lời (CAS như đường thường)."""
-        self._runs.update(run_id, status="waiting_children", output=None)
+    def _rewait_children(self, run_id: str, wait: dict[str, Any], values: Mapping[str, Any] | None = None) -> RunRecord:
+        """Cha chờ lại con sau lượt trả lời / lượt chỉ dẫn: assignment đã ghi và dispatch nên không ghi lại; giao câu trả
+        lời cho run con đang hỏi, rồi xử lý câu hỏi khác đang chờ, kết quả con đã đủ và chỉ dẫn mới đến trong lúc cha bận
+        (CAS như đường thường)."""
+        self._runs.update(run_id, status="waiting_children", output=None, **self._seen_guidance(run_id, values or {}))
         if wait.get("child_answer"):
             self._deliver_answer(run_id, wait["child_answer"])
         self._wake_parent(run_id)
-        return self._resume_if_complete(run_id) or self._runs.get(run_id)
+        resumed = self._resume_if_complete(run_id)
+        if resumed is not None:
+            return resumed
+        self.wake_for_guidance(run_id)
+        return self._runs.get(run_id)
+
+    # --- Chỉ dẫn mới khi đang chờ con (Spec 066 §3) ---
+
+    def _seen_guidance(self, run_id: str, values: Mapping[str, Any]) -> dict[str, Any]:
+        """Run vào `waiting_children`: chỉ dẫn graph đã đưa vào history (`guidance_revision` của state) là đã thấy."""
+        state_seen = int(values.get("guidance_revision", 0) or 0)
+        if state_seen <= self._runs.get(run_id).guidance_seen_revision:
+            return {}
+        return {"guidance_seen_revision": state_seen}
+
+    def wake_for_guidance(self, run_id: str) -> bool:
+        """Run đang chờ con có chỉ dẫn chưa thấy → CAS `waiting_children → running` (ghi số đã thấy) và một lượt
+        `guidance_waiting` (resume `await_children` với `GUIDANCE_WAKE_KEY`); lượt đó nhắn việc / hỏi requester / chờ tiếp
+        rồi chờ lại đúng các con cũ (`_rewait_children`). Vòng tranh luận không có lượt chỉ dẫn (chỉ đánh dấu đã thấy; chỉ
+        dẫn vào history ở lượt model kế tiếp). True khi đã chạy một lượt."""
+        run = self._runs.get(run_id)
+        if run.status != "waiting_children" or run.guidance_revision <= run.guidance_seen_revision:
+            return False
+        pending = self._pending_interrupt(run)
+        value = pending.value if pending is not None else {}
+        if value.get("wait") != WAIT_CHILDREN or value.get("debate_round"):
+            self._runs.update(run_id, expected_status={"waiting_children"}, guidance_seen_revision=run.guidance_revision)
+            return False
+        claimed = self._runs.update(run_id, expected_status={"waiting_children"}, status="running",
+                                    guidance_seen_revision=run.guidance_revision)
+        if claimed is None:
+            return False  # luồng khác vừa đánh thức / resume run này
+        self._advance(run_id, Command(resume={GUIDANCE_WAKE_KEY: run.guidance_revision}), fail_on_error=True)
+        if self._runs.get(run_id).status in TERMINAL:
+            self._end_waiting_children(run_id, self._waiting_children(run_id))
+        return True
+
+    def resume_guidance(self, run_id: str) -> RunRecord:
+        """Worker: run đang chờ con có chỉ dẫn mới mà cây đã ổn định (con chờ người/provider) — chạy lượt chỉ dẫn."""
+        self.wake_for_guidance(run_id)
+        return self._runs.get(run_id)
 
     def _deliver_answer(self, parent_run_id: str, answer: dict[str, Any]) -> None:
         """Câu trả lời cho run con đang hỏi: CAS `waiting_parent → running` theo đúng lần hỏi (tin
@@ -1007,7 +1055,7 @@ class Coordinator:
             if wait["wait"] == WAIT_PARENT:
                 return self._ask_parent(run_id, wait)
             if wait["wait"] == WAIT_CHILDREN and wait.get("rewait"):
-                return self._rewait_children(run_id, wait)
+                return self._rewait_children(run_id, wait, snapshot.values)
             if wait["wait"] == WAIT_CHILDREN:
                 from task_services.platform import Denied
                 try:
@@ -1039,7 +1087,8 @@ class Coordinator:
                     self._task_sink.ensure_for_run(run_id)
                 # Vòng tranh luận (Spec 019): đánh dấu để hết budget cây chỉ dừng vòng này (`_stop_tree`).
                 marker = {"debate_round": wait["debate_round"]} if wait.get("debate_round") else None
-                run = self._runs.update(run_id, status="waiting_children", output=marker)
+                run = self._runs.update(run_id, status="waiting_children", output=marker,
+                                        **self._seen_guidance(run_id, snapshot.values))
                 # Giao việc cho người cần duyệt trước (S5/interaction rule): chưa dispatch gì.
                 return self._open_assignment_approval(run_id) or run
             if wait["wait"] == WAIT_HUMAN and wait.get("wait_reason") == WAIT_PROVIDER:
@@ -1300,6 +1349,7 @@ class Coordinator:
                 if self._child_scopes is not None
                 else parent.scope_ref
             )
+            reference, thread_root = self._continuation(parent, item)
             self._create_assignment(
                 AssignmentRecord(
                     assignment_id=self._new_id("asg"),
@@ -1311,8 +1361,30 @@ class Coordinator:
                     objective=item.objective,
                     input_refs=item.input_refs,
                     allowed_scope_ref=allowed_scope_ref,
+                    reference_assignment_ids=reference,
+                    thread_root_id=thread_root,
                 )
             )
+
+    def _continuation(self, parent: RunRecord, item: DelegationRequest) -> tuple[list[str], str | None]:
+        """Spec 066 §2: `continue_task` đã được graph kiểm trước khi giao (sai → model sửa); ở đây kiểm lại phần cứng
+        (việc đã xong của cùng agent đích, cùng agent giao, cùng hội thoại, cùng requester) và lỗi thì giao như việc mới —
+        ngữ cảnh sạch, không mang nội dung việc kia. Trả (`reference_assignment_ids`, `thread_root_id`)."""
+        if not item.continue_task:
+            return [], None
+        try:
+            old = self._assignments.get(item.continue_task)
+            owner = self._runs.get(old.parent_run_id)
+        except KeyError:
+            old = owner = None
+        if (old is None or owner is None or old.org_id != parent.org_id or old.assignee_kind != "agent"
+                or old.target_agent_id != item.target_agent_id or old.status != "completed"
+                or owner.agent_id != parent.agent_id or not parent.conversation_id
+                or owner.conversation_id != parent.conversation_id or owner.initiator_id != parent.initiator_id):
+            logger.warning("run %s: continue_task %s không hợp lệ lúc ghi assignment; giao như việc mới",
+                           parent.run_id, item.continue_task)
+            return [], None
+        return [old.assignment_id], old.thread_root_id or old.assignment_id
 
     def _create_assignment(self, record: AssignmentRecord) -> AssignmentRecord:
         """Ghi assignment, idempotent theo (org, run cha, delegation_key) chỉ khi cùng nội dung: ghi lại đúng lượt delegate

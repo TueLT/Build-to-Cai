@@ -30,8 +30,11 @@ people:
     # Tài khoản demo giữ gần như mọi role của Template để kiểm thử mọi màn hình và flow (như org-admin của
     # `_sample`); Template thật nên cấp hẹp hơn. Không giữ truong-xuong: role nhận việc task_assign và người được mời
     # họp phải có đúng một người, nếu không A01 phải hỏi lại "giao cho ai" (issue #119); thử màn xưởng bằng
-    # user-fleet-workshop.
-    role_ids: [giam-doc-van-hanh, quan-ly-doi-xe, org-admin]
+    # user-fleet-workshop. Không giữ quan-ly-doi-xe (12/10/2026) cùng lý do: cảnh báo đầu ca của A05 (effect
+    # fleet_send_alert, recipient_role quan-ly-doi-xe) phải có đúng một người nhận; org-admin đã có mọi quyền admin cần
+    # (chạy/sửa mọi agent, ticket.manage, trợ lý quản trị). Hệ quả: admin không còn là thành viên phòng "Điều hành đội xe"
+    # (phòng theo role quan-ly-doi-xe, truong-xuong) — thử phòng bằng user-fleet-manager / user-fleet-workshop.
+    role_ids: [giam-doc-van-hanh, org-admin]
     reports_to: null
     availability: available
 
@@ -44,8 +47,7 @@ people:
     reports_to: null
     availability: available
 
-# user-fleet-admin giữ mọi role (tài khoản demo) nên role quan-ly-doi-xe có hai người: người giám sát
-# của mọi agent vẫn là user-fleet-manager (quản lý đội xe, đúng nghiệp vụ).
+# Người giám sát của mọi agent đội xe là user-fleet-manager (người duy nhất của role quan-ly-doi-xe; khai rõ cho dễ đọc).
 supervisors:
   - {org_id: org-green-sm, agent: gsm-quan-ly-doi-xe, principal_id: user-fleet-manager}
   - {org_id: org-green-sm, agent: gsm-tinh-trang-xe, principal_id: user-fleet-manager}

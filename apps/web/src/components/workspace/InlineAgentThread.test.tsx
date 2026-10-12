@@ -4,6 +4,7 @@ import type { AgentThreadSummary, RunActivityItem, RunView } from '../../api/cli
 import { WithDirectory, MANAGER } from '../../test/fixtures';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
 import { DelegationMessage } from './StepCards';
+import { TaskStatus } from './InlineAgentThread';
 import { formatClock } from './MessageRow';
 import { publishActivity } from './liveStatus';
 import { MEMBER_HUES, memberTone } from './RoomParts';
@@ -29,39 +30,53 @@ const step = (overrides: Partial<RunActivityItem> & Pick<RunActivityItem, 'step_
   run_id: 'run-a', agent_ref: CHILD, status: 'ok', step_no: 1, outcome_kind: null, reasoning_requested: false,
   reasoning_summary: null, started_at: at(1), finished_at: at(2), duration_ms: 1000, ...overrides }) as RunActivityItem;
 
-function card(thread: AgentThreadSummary, runs: Record<string, RunView>) {
+function card(thread: AgentThreadSummary) {
   const onOpen = vi.fn();
-  render(<WithDirectory><DelegationMessage thread={thread} runs={runs} viewer={MANAGER} onOpen={onOpen} /></WithDirectory>);
+  render(<WithDirectory><DelegationMessage thread={thread} onOpen={onOpen} /></WithDirectory>);
   return onOpen;
+}
+
+/** Trạng thái sống của việc (khung luồng, bảng việc) — thẻ ở luồng chính không còn hiện (sửa đổi 12/10). */
+function status(thread: AgentThreadSummary, runs: Record<string, RunView>) {
+  render(<WithDirectory><TaskStatus thread={thread} runs={runs} viewer={MANAGER} /></WithDirectory>);
 }
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('DelegationMessage (phòng vòng 2, mục D)', () => {
-  it('Spec 062 (D5 sửa đổi 10/10): việc ngoài kế hoạch là một dòng, không thẻ — @agent + tên ngắn + "đang làm · …"', async () => {
+  it('Spec 062 (D5 sửa đổi 12/10): việc ngoài kế hoạch là thẻ bước không số — chỉ tên ngắn + @agent', () => {
+    const stub = stubFetch(() => undefined);
+    const thread = { ...THREAD, status: 'done', with_state: 'done', with_ref: null, message_count: 3 } as AgentThreadSummary;
+    const onOpen = card(thread);
+    const cardEl = screen.getByTestId('step-card');
+    expect(screen.getByTestId('step-card-title')).toHaveTextContent('Tìm số xe có mặt sáng nay');
+    expect(screen.getByTestId('step-card-agent')).toHaveTextContent('@Phân tích mẫu');
+    expect(cardEl.querySelector('.rounded-full')).toBeNull(); // không số bước
+    // Trạng thái, số bước, thời lượng, "N trả lời" chỉ ở khung luồng.
+    expect(screen.queryByTestId('task-status')).toBeNull();
+    expect(screen.getByTestId('task-line')).not.toHaveTextContent('trả lời');
+    expect(stub.callsTo('/activity')).toHaveLength(0);
+    fireEvent.click(cardEl);
+    expect(onOpen).toHaveBeenCalledWith(thread);
+  });
+});
+
+describe('TaskStatus (khung luồng)', () => {
+  it('đang làm: lời thường theo loại tool (không phải nhãn tool + args), vòng quay', async () => {
     stubFetch((url) => (url.includes('/runs/run-1/activity') ? jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: [
       step({ step_id: 'run-a:tool:1', kind: 'tool_call', tool_id: 'drive.search', activity_label: 'tìm sheet đội xe' }),
       step({ step_id: 'run-a:tool:2', kind: 'tool_call', status: 'running', tool_id: 'fleet.rows',
         activity_label: 'đọc bảng dữ liệu đội xe', started_at: at(2), finished_at: null }),
     ] }) : undefined));
-    const onOpen = card(THREAD, { 'run-a': run({}) });
-    // Thẻ bước chỉ đến từ tool `plan_update`: việc giao ngoài kế hoạch không có thẻ.
-    expect(screen.queryByTestId('step-card')).toBeNull();
-    expect(screen.getByTestId('task-head')).toHaveTextContent('@Phân tích mẫu');
-    expect(screen.getByTestId('task-title')).toHaveTextContent('Tìm số xe có mặt sáng nay');
-    const cardEl = screen.getByTestId('task-reply');
-    expect(cardEl).toHaveTextContent('Xem luồng');
-    // Mục E: việc đang làm bằng lời thường theo loại tool (không phải nhãn tool + args).
+    status(THREAD, { 'run-a': run({}) });
     await waitFor(() => expect(screen.getByTestId('task-status')).toHaveTextContent('đang làm · đọc dữ liệu'));
     expect(screen.getByTestId('task-status')).not.toHaveTextContent('fleet.rows');
     expect(screen.getByTestId('task-status').querySelector('.spin')).not.toBeNull();
-    fireEvent.click(cardEl);
-    expect(onOpen).toHaveBeenCalledWith(THREAD);
   });
 
   it('run con chờ provider: "API status: down" + giờ thử lại; không đọc dòng hoạt động', () => {
     const stub = stubFetch(() => undefined);
-    card(THREAD, { 'run-a': run({ status: 'waiting_human', wait_reason: 'provider_backoff', wait_id: 'w', wait_revision: 1,
+    status(THREAD, { 'run-a': run({ status: 'waiting_human', wait_reason: 'provider_backoff', wait_id: 'w', wait_revision: 1,
       resume_after: at(30) }) });
     expect(within(screen.getByTestId('task-status')).getByTestId('provider-down')).toHaveTextContent('API status: down');
     expect(stub.callsTo('/activity')).toHaveLength(0);
@@ -71,33 +86,27 @@ describe('DelegationMessage (phòng vòng 2, mục D)', () => {
     const stub = stubFetch(() => undefined);
     publishActivity(`${MANAGER}:run-1`, [step({ step_id: 'run-a:tool:1', kind: 'tool_call' }),
       step({ step_id: 'run-a:tool:2', kind: 'sandbox_exec' }), step({ step_id: 'run-1:tool:1', kind: 'tool_call', run_id: 'run-1' })]);
-    card({ ...THREAD, status: 'done', with_state: 'done', with_ref: null, updated_at: at(42),
+    status({ ...THREAD, status: 'done', with_state: 'done', with_ref: null, updated_at: at(42),
       result_preview: '**Có 112/136 xe.** Chi tiết theo khu.' }, {});
     expect(screen.getByTestId('task-status')).toHaveTextContent(`2 bước · xong ${formatClock(at(42))}`);
     expect(screen.getByTestId('task-status')).not.toHaveTextContent('✓');
     expect(stub.callsTo('/activity')).toHaveLength(0);
   });
 
-  it('chờ người: đồng hồ tĩnh "Đang chờ bạn trả lời" (không vòng quay); dừng/lỗi: "✕ đã dừng" / "✕ lỗi"', () => {
+  it('chờ người: đồng hồ tĩnh "Đang chờ bạn trả lời" (không vòng quay)', () => {
     stubFetch(() => undefined);
-    card({ ...THREAD, status: 'waiting_human', with_state: 'answer', with_ref: MANAGER },
+    status({ ...THREAD, status: 'waiting_human', with_state: 'answer', with_ref: MANAGER },
       { 'run-a': run({ status: 'waiting_human', wait_reason: 'input', wait_id: 'w', wait_revision: 1 }) });
-    const status = screen.getByTestId('task-status');
-    expect(status).toHaveTextContent('Đang chờ bạn trả lời');
-    expect(status.querySelector('.spin')).toBeNull();
-    expect(status.querySelector('svg')).not.toBeNull();
+    const node = screen.getByTestId('task-status');
+    expect(node).toHaveTextContent('Đang chờ bạn trả lời');
+    expect(node.querySelector('.spin')).toBeNull();
+    expect(node.querySelector('svg')).not.toBeNull();
   });
 
   it('dừng hoặc lỗi', () => {
     stubFetch(() => undefined);
-    card({ ...THREAD, status: 'failed', with_state: 'stopped', with_ref: null }, {});
+    status({ ...THREAD, status: 'failed', with_state: 'stopped', with_ref: null }, {});
     expect(screen.getByTestId('task-status')).toHaveTextContent('✕đã dừng');
-  });
-
-  it('có trả lời trong luồng: "N trả lời" (không tính tin giao việc)', () => {
-    stubFetch(() => undefined);
-    card({ ...THREAD, status: 'done', with_state: 'done', with_ref: null, message_count: 3 }, {});
-    expect(screen.getByTestId('task-replies')).toHaveTextContent('2 trả lời');
   });
 });
 
@@ -105,9 +114,9 @@ describe('DelegationMessage — brief ẩn ở luồng chính (Spec 062 D1)', ()
   it('brief dài: chỉ còn tên ngắn (câu đầu, ≤ 60 ký tự); phần còn lại chỉ ở khung luồng', () => {
     stubFetch(() => undefined);
     const long = `${'Đánh giá tình trạng xe ca sáng KV01 lúc 06:00 và 06:10 cho toàn bộ khu vực trung tâm. '.repeat(2)}Báo lại số xe sẵn sàng.`;
-    render(<WithDirectory><DelegationMessage thread={{ ...THREAD, status: 'done', with_state: 'done' }} text={long} runs={{}}
-      viewer={MANAGER} onOpen={vi.fn()} /></WithDirectory>);
-    const title = screen.getByTestId('task-title').textContent ?? '';
+    render(<WithDirectory><DelegationMessage thread={{ ...THREAD, status: 'done', with_state: 'done' }} text={long}
+      onOpen={vi.fn()} /></WithDirectory>);
+    const title = screen.getByTestId('step-card-title').textContent ?? '';
     expect(title.length).toBeLessThanOrEqual(60);
     expect(title.startsWith('Đánh giá tình trạng xe ca sáng KV01')).toBe(true);
     expect(screen.getByTestId('task-line')).not.toHaveTextContent('Báo lại số xe sẵn sàng');
@@ -116,9 +125,9 @@ describe('DelegationMessage — brief ẩn ở luồng chính (Spec 062 D1)', ()
   it('brief markdown: chỉ câu mục tiêu, không gạch đầu dòng hay danh sách', () => {
     stubFetch(() => undefined);
     const brief = '**Đánh giá tình trạng xe ca sáng KV01.**\n\n- Mốc 06:00 và 06:10 ngày 29/09\n- Trả số xe sẵn sàng';
-    render(<WithDirectory><DelegationMessage thread={{ ...THREAD, status: 'done', with_state: 'done' }} text={brief} runs={{}}
-      viewer={MANAGER} onOpen={vi.fn()} /></WithDirectory>);
-    expect(screen.getByTestId('task-title')).toHaveTextContent('Đánh giá tình trạng xe ca sáng KV01');
+    render(<WithDirectory><DelegationMessage thread={{ ...THREAD, status: 'done', with_state: 'done' }} text={brief}
+      onOpen={vi.fn()} /></WithDirectory>);
+    expect(screen.getByTestId('step-card-title')).toHaveTextContent('Đánh giá tình trạng xe ca sáng KV01');
     expect(screen.queryAllByRole('listitem')).toHaveLength(0);
     expect(screen.getByTestId('task-line')).not.toHaveTextContent('Mốc 06:00');
   });

@@ -1152,12 +1152,12 @@ _PAYLOAD_ORDER = (
     "agent_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members", "debate_option",
     "sources", "history", "objective", "input_refs", "attachments", "conversation_files",
     "child_results", "metrics_results", "retrieved_knowledge", "tool_results",
-    "planning", "proposal", "plan", "debate", "running_tasks", "feedback", "phase", "budget",
+    "planning", "proposal", "plan", "debate", "handed_tasks", "running_tasks", "feedback", "phase", "budget",
 )
 # Field rỗng không gửi (agent không bind / chưa có kết quả).
 _OMIT_EMPTY = frozenset({"members", "effects", "corpora", "tools", "tool_results", "delegates", "debate_option",
                          "debate", "attachments", "budget", "retrieved_knowledge", "planning", "plan", "sources",
-                         "conversation_files", "running_tasks"})
+                         "conversation_files", "running_tasks", "handed_tasks"})
 
 
 def _payload_body(context: ModelContext) -> dict[str, Any]:

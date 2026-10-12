@@ -13,6 +13,7 @@ import { CodeOutput, CodeView } from '../common/CodeView';
 import { ChevronDown, ChevronRight } from 'lucide';
 import { isHumanWait, isProviderWait, ProviderDownStatus } from './ProviderStatus';
 import { inWindow, type ActivityWindow } from './conversationTimeline';
+import { actionOf, readableToolLabel } from './turnSummary';
 
 /** Một dòng trong cây: bước của run; việc giao cho agent con mang các bước của run con. */
 export interface TimelineNode {
@@ -81,7 +82,8 @@ export function currentAction(items: RunActivityItem[], runs: Record<string, Run
   if (provider) return { agentRef: provider.agent_ref, text: t('activity.providerDown') };
   const running = [...items].reverse().find((item) => item.status === 'running');
   if (running) {
-    const text = running.kind === 'tool_call' ? t('timeline.actionTool', { tool: running.tool_id ?? '' })
+    const text = running.kind === 'tool_call'
+      ? readableToolLabel(running) || t('timeline.actionTool', { tool: t(`turn.activity.${actionOf(running) ?? 'tool'}`) })
       : running.kind === 'sandbox_exec' ? t('timeline.actionCode') : t('timeline.actionThinking');
     return { agentRef: running.agent_ref, text };
   }

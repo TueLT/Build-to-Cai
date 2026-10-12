@@ -2114,6 +2114,11 @@ export interface components {
       agent_id: string;
       /** Applied Revision */
       applied_revision?: number | null;
+      /**
+       * Can Execute
+       * @default false
+       */
+      can_execute?: boolean;
       /** Description */
       description: string;
       /**
@@ -2138,7 +2143,8 @@ export interface components {
      * `sub_thread_id`) hoặc người (`task_id`); `question`/`approval`: agent con hỏi người / xin duyệt — nằm ở hội thoại
      * chính (`in_main_conversation`), người trả lời ở đó; `reply`: câu người trả lời; `result`: kết quả cuối;
      * `failure`: run con lỗi/bị hủy (`failure_code`). Spec 055 §2: `progress` (câu tiến độ của agent con gửi cha),
-     * `ask_parent`/`answer_child` (hỏi/đáp con ↔ cha), `guidance` (người điều hướng agent con).
+     * `ask_parent`/`answer_child` (hỏi/đáp con ↔ cha), `guidance` (người điều hướng agent con; Spec 066: agent giao việc
+     * nhắn vào việc — có `to_agent_ref`).
      */
     AgentThreadItem: {
       /**
@@ -2243,6 +2249,8 @@ export interface components {
       status: "working" | "waiting_human" | "waiting_parent" | "done" | "partial" | "failed";
       /** Thread Id */
       thread_id: string;
+      /** Thread Root Id */
+      thread_root_id?: string | null;
       /** To Agent Ref */
       to_agent_ref: string;
       /**
@@ -2307,6 +2315,8 @@ export interface components {
       status: "working" | "waiting_human" | "waiting_parent" | "done" | "partial" | "failed";
       /** Thread Id */
       thread_id: string;
+      /** Thread Root Id */
+      thread_root_id?: string | null;
       /** To Agent Ref */
       to_agent_ref: string;
       /**

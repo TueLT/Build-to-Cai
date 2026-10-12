@@ -1,19 +1,17 @@
 /**
- * Thẻ bước (Spec 062 §2, D1/D2/D5/D6/D7; sửa đổi 10/10/2026).
+ * Thẻ bước (Spec 062 §2, D1/D2/D5/D6/D7; sửa đổi 10/10 và 12/10/2026).
  *
- * Thẻ bước **chỉ do agent tạo bằng tool `plan_update`**: mỗi bước trong lời gọi tool (bản đã áp dụng, `PlanView.approved`) là
- * một thẻ; web không tự dựng thẻ từ việc giao hay heuristic nào khác.
+ * Thẻ có số **chỉ do agent tạo bằng tool `plan_update`**: mỗi bước trong lời gọi tool (bản đã áp dụng,
+ * `PlanView.approved`) là một thẻ. Việc giao ngoài kế hoạch là thẻ không số. Thẻ ở luồng chính chỉ có tên việc + @agent
+ * (sửa đổi 12/10): trạng thái, thời lượng, số bước, "N trả lời" chỉ ở khung luồng.
  *
  * - `PlanStepCards`: khối thẻ bước của kế hoạch đã áp dụng, ngay dưới tin kế hoạch của agent gốc (`PlanCard`) — mỗi bước
- *   một thẻ (số bước · tên ngắn · @agent · trạng thái sống · thời lượng · "N trả lời"); bước bị bỏ ở bản sửa đổi còn thẻ
- *   gạch ngang (vẫn có trạng thái thật và mở được luồng). Spec 062 (D22): `cards` = thẻ của một bản (bản đầu: mọi bước;
- *   bản sửa: bước mới), số theo thứ tự xuất hiện qua các bản. Run gốc đã kết thúc mà bước chưa giao lần nào: "Không thực
- *   hiện" thay cho "Chờ" mãi.
+ *   một thẻ (số bước · tên ngắn · @agent); bước bị bỏ ở bản sửa đổi còn thẻ gạch ngang (vẫn mở được luồng). Spec 062
+ *   (D22): `cards` = thẻ của một bản (bản đầu: mọi bước; bản sửa: bước mới), số theo thứ tự xuất hiện qua các bản.
  *   Bấm thẻ của bước đã giao → mở luồng của lần giao gần nhất (brief ở đầu luồng). Bước chưa giao (thẻ mờ) và bước agent
- *   gốc tự làm không bấm được. Không thu gọn sau câu trả lời cuối.
+ *   gốc tự làm không bấm được và không ghi ai làm (sửa đổi 12/10). Không thu gọn sau câu trả lời cuối.
  * - `StepCard`: một thẻ bước.
- * - `DelegationMessage`: việc giao không gắn bước nào của kế hoạch (D5 sửa đổi 10/10) — **không phải thẻ**: một dòng chữ
- *   trong lượt ("→ @agent tên việc") + hàng "Xem luồng" mở luồng của việc.
+ * - `DelegationMessage`: việc giao không gắn bước nào của kế hoạch (D5 sửa đổi 12/10) — thẻ bước không số, bấm mở luồng.
  *
  * Brief (objective gửi agent con) không hiện ở luồng chính (D1) — chỉ ở khung luồng của việc.
  */
@@ -23,11 +21,6 @@ import type { AgentThreadSummary, PlanStepStatus, PlanStepView, PlanView, RunVie
 import { useRefDisplay } from './identityDisplay';
 import { stripCitations } from './displayText';
 import { AgentAvatarBox } from './MessageRow';
-import { Mention } from './Mentions';
-import { FollowUpStatus, TaskStatus } from './InlineAgentThread';
-import { formatDuration } from './runTree';
-import { ContinuesPreviousWork } from './ParentDialogue';
-import type { FollowUp } from './followUps';
 
 type StepStatus = NonNullable<PlanStepStatus>;
 
@@ -47,9 +40,9 @@ export function shortTaskTitle(text: string | null | undefined, limit = 60): str
   return sentence.length <= limit ? sentence : `${sentence.slice(0, limit - 1).trimEnd()}…`;
 }
 
-export function StepCard({ number, title, agentRef, ownerRef, thread, status = 'pending', attempts = 0, removed = false,
-  removedIn, finished = false, replies: repliesOverride, runs, viewer, active = false, followUps = [], onOpen }: {
-  /** Số bước của kế hoạch; không có = bước bị bỏ ở bản sửa đổi. */
+export function StepCard({ number, title, agentRef, ownerRef, thread, status = 'pending', removed = false, removedIn,
+  active = false, onOpen }: {
+  /** Số bước của kế hoạch; không có = việc giao ngoài kế hoạch hoặc bước bị bỏ ở bản sửa đổi. */
   number?: number;
   title: string;
   /** Agent được giao bước; null = agent gốc tự làm. */
@@ -58,28 +51,19 @@ export function StepCard({ number, title, agentRef, ownerRef, thread, status = '
   /** Luồng của lần giao gần nhất; không có = bước chưa giao hoặc tự làm. */
   thread?: AgentThreadSummary;
   status?: StepStatus;
-  attempts?: number;
   removed?: boolean;
   /** Spec 062 (D22): bản kế hoạch bỏ bước này (nhãn "Đã bỏ ở bản n"). */
   removedIn?: number | null;
-  /** Run gốc đã kết thúc: bước chưa giao lần nào là "Không thực hiện", không còn "Chờ". */
-  finished?: boolean;
-  /** Số tin trong luồng không tính tin giao việc; mặc định coi luồng có tin giao việc. */
-  replies?: number;
-  runs: Record<string, RunView>;
-  viewer: string;
   active?: boolean;
-  followUps?: FollowUp[];
   onOpen?: (thread: AgentThreadSummary) => void;
 }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   const agent = agentRef ?? ownerRef;
   const name = refDisplay(agent).label;
-  const replies = repliesOverride ?? (thread ? Math.max(0, thread.message_count - 1) : 0);
-  const terminal = thread ? ['done', 'partial', 'failed'].includes(thread.status) : false;
-  const duration = thread && terminal ? formatDuration(Date.parse(thread.updated_at) - Date.parse(thread.created_at)) : '';
   const openable = !!thread && !!onOpen;
+  // Sửa đổi 12/10/2026: thẻ ở luồng chính chỉ còn tên việc + @agent; trạng thái, thời lượng, số bước, số trả lời chỉ ở
+  // khung luồng (và dòng kết quả "✓ @agent xong" của vết).
   const body = (
     <>
       {number !== undefined && (
@@ -91,35 +75,18 @@ export function StepCard({ number, title, agentRef, ownerRef, thread, status = '
         className={`min-w-0 flex-1 truncate font-medium text-[var(--foreground)] ${removed ? 'line-through opacity-60' : ''}`}>
         {title}
       </span>
-      <span className="flex flex-none items-center gap-1 text-[var(--muted-foreground)]">
-        <AgentAvatarBox agentRef={agent} size={18} />
-        <span className="max-w-[10rem] truncate">{agentRef ? `@${name}` : t('stepCards.self', { name })}</span>
-      </span>
-      <span className="flex min-w-0 items-center gap-1.5" data-testid="step-card-status">
-        {removed && (
-          <span className="text-[var(--muted-foreground)]">
-            {removedIn ? t('stepCards.removedIn', { revision: removedIn }) : t('stepCards.removed')}
-          </span>
-        )}
-        {thread ? <TaskStatus thread={thread} runs={runs} viewer={viewer} />
-          : removed ? null
-          : finished && status === 'pending' ? <span className="text-[var(--muted-foreground)]">{t('stepCards.notRun')}</span>
-          : <span className={STATUS_TONE[status]}>{t(`stepCards.status.${status}`)}</span>}
-        {attempts > 1 && !removed && <span className="text-[var(--muted-foreground)]">· {t('stepCards.attempt', { count: attempts })}</span>}
-        {duration && <span className="text-[var(--muted-foreground)]">· {duration}</span>}
-        {replies > 0 && (
-          <span data-testid="step-card-replies" className="flex-none font-semibold text-[var(--blue)]">
-            · {t('room.replies', { count: replies })}
-          </span>
-        )}
-        {followUps.length > 0 && (
-          <span data-testid="task-followups" className="flex min-w-0 items-center gap-1 text-[var(--muted-foreground)]">
-            <span aria-hidden="true">↳</span>
-            <span className="flex-none">{t('room.followUps', { count: followUps.length })}</span>
-            <FollowUpStatus followUp={followUps[followUps.length - 1]} runs={runs} viewer={viewer} />
-          </span>
-        )}
-      </span>
+      {/* Sửa đổi 12/10/2026: bước agent gốc tự làm không ghi "<agent> tự làm". */}
+      {agentRef && (
+        <span data-testid="step-card-agent" className="flex flex-none items-center gap-1 text-[var(--muted-foreground)]">
+          <AgentAvatarBox agentRef={agentRef} size={18} />
+          <span className="max-w-[10rem] truncate">@{name}</span>
+        </span>
+      )}
+      {removed && (
+        <span data-testid="step-card-removed" className="text-[var(--muted-foreground)]">
+          {removedIn ? t('stepCards.removedIn', { revision: removedIn }) : t('stepCards.removed')}
+        </span>
+      )}
     </>
   );
   const className = `step-card flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border px-2.5 py-1.5 text-left text-[length:var(--chat-small)] ${
@@ -156,7 +123,7 @@ export interface StepCardSpec {
 
 /** Khối thẻ bước của kế hoạch đã duyệt (`plan` do `PlanCard` đã đọc); chưa có bản duyệt thì không có thẻ (AC 3).
  * `cards` (D22): thẻ của một bản; không có = mọi bước của bản hiện hành + bước đã bỏ (kế hoạch chưa có lịch sử bản). */
-export function PlanStepCards({ plan, runs, viewer, threads, activeThreadId, onOpen, cards }: {
+export function PlanStepCards({ plan, threads, activeThreadId, onOpen, cards }: {
   plan: PlanView;
   runs: Record<string, RunView>;
   viewer: string;
@@ -169,8 +136,6 @@ export function PlanStepCards({ plan, runs, viewer, threads, activeThreadId, onO
   const approved = plan.approved;
   if (!approved) return null;
   const byId = new Map(threads.map((thread) => [thread.thread_id, thread]));
-  const root = runs[plan.run_id];
-  const finished = !!root && ['succeeded', 'failed', 'cancelled'].includes(root.status);
   const specs: StepCardSpec[] = cards ?? [
     ...approved.steps.map((step) => ({ step, number: step.number, title: stripCitations(step.title), removed: false })),
     ...(approved.removed_steps ?? []).map((step) => ({ step, number: 0, title: stripCitations(step.title), removed: true })),
@@ -184,9 +149,8 @@ export function PlanStepCards({ plan, runs, viewer, threads, activeThreadId, onO
         return (
           <li key={`${removed ? 'removed' : 'step'}-${step.step_id}`}>
             <StepCard number={number || undefined} title={title} agentRef={step.agent_ref ?? null}
-              ownerRef={plan.agent_ref} thread={thread} status={step.status ?? 'pending'} attempts={step.attempts ?? 0}
-              removed={removed} removedIn={removedIn} finished={finished} runs={runs} viewer={viewer}
-              active={!!thread && thread.thread_id === activeThreadId} onOpen={onOpen} />
+              ownerRef={plan.agent_ref} thread={thread} status={step.status ?? 'pending'} removed={removed}
+              removedIn={removedIn} active={!!thread && thread.thread_id === activeThreadId} onOpen={onOpen} />
           </li>
         );
       })}
@@ -195,62 +159,25 @@ export function PlanStepCards({ plan, runs, viewer, threads, activeThreadId, onO
 }
 
 /**
- * Mục D + Spec 062 (D1, D5 sửa đổi 10/10/2026): việc agent gốc giao không gắn bước nào của kế hoạch — không có thẻ (thẻ
- * chỉ đến từ tool `plan_update`). Một dòng chữ "→ @agent <tên ngắn>" (câu đầu của brief, ≤ 60 ký tự; brief đầy đủ chỉ ở khung
- * luồng) + hàng "Xem luồng" kiểu Slack: trạng thái sống, "N trả lời", lượt nhắn tiếp. `active`: luồng đang mở bên phải.
+ * Mục D + Spec 062 (D1, D5 sửa đổi 12/10/2026): việc agent gốc giao không gắn bước nào của kế hoạch — thẻ bước không số
+ * ("<tên ngắn> · @agent"; tên ngắn = câu đầu của brief, ≤ 60 ký tự). Brief đầy đủ, trạng thái, số trả lời và lượt nhắn tiếp
+ * chỉ ở khung luồng. Bấm thẻ mở luồng; `active`: luồng đang mở bên phải.
  */
-export function DelegationMessage({ thread, text, replies, runs, viewer, active = false, followUps = [], onOpen }: {
+export function DelegationMessage({ thread, text, active = false, onOpen }: {
   thread: AgentThreadSummary;
-  /** Số tin trong luồng (không tính tin giao việc): "N trả lời"; hội thoại cũ không có tin giao việc thì mọi tin. */
-  replies?: number;
   /** Chữ của tin giao việc (brief); hội thoại cũ không có tin thì theo brief của assignment. Chỉ lấy tên ngắn. */
   text?: string | null;
-  runs: Record<string, RunView>;
-  viewer: string;
   active?: boolean;
-  followUps?: FollowUp[];
   onOpen: (thread: AgentThreadSummary) => void;
 }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   const names = { from: refDisplay(thread.from_agent_ref).label, to: refDisplay(thread.to_agent_ref).label };
   const title = shortTaskTitle((text ?? '').trim() || thread.objective_preview) || t('stepCards.untitled');
-  const count = replies ?? Math.max(0, thread.message_count - 1);
   return (
     <section aria-label={t('room.taskRegion', names)} data-testid="task-line" data-thread={thread.thread_id} className="msg-prose">
-      <div data-testid="task-head" className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-[length:var(--chat-body)] leading-6">
-        <span aria-hidden="true" className="flex-none text-[var(--muted-foreground)]">→</span>
-        <Mention refId={`agent:${thread.to_agent_ref}`} />
-        <span data-testid="task-title" title={title} className="min-w-0 truncate text-[var(--foreground)]">{title}</span>
-      </div>
-      <ContinuesPreviousWork thread={thread} />
-      <button type="button" className="thread-reply" onClick={() => onOpen(thread)} aria-pressed={active}
-        data-testid="task-reply" title={t('room.openThreadOf', names)} aria-label={t('room.openThreadOf', names)}>
-        <span className="flex min-w-0 max-w-full items-center gap-1.5">
-          <AgentAvatarBox agentRef={thread.to_agent_ref} size={20} />
-          {count > 0 && (
-            <span data-testid="task-replies" className="flex-none font-semibold text-[var(--blue)]">
-              {t('room.replies', { count })}
-            </span>
-          )}
-          <TaskStatus thread={thread} runs={runs} viewer={viewer} />
-          {count === 0 && (
-            <>
-              <span aria-hidden="true" className="text-[var(--muted-foreground)]">·</span>
-              <span className="flex-none font-semibold text-[var(--blue)]">{t('room.viewThread')}</span>
-            </>
-          )}
-        </span>
-        {/* Lượt nhắn tiếp trong luồng: cùng hàng trả lời. */}
-        {followUps.length > 0 && (
-          <span data-testid="task-followups" className="flex min-w-0 max-w-full items-center gap-2 pl-1 text-[var(--muted-foreground)]">
-            <span aria-hidden="true" className="select-none font-mono">↳</span>
-            <span className="flex-none">{t('room.followUps', { count: followUps.length })}</span>
-            <span aria-hidden="true">·</span>
-            <FollowUpStatus followUp={followUps[followUps.length - 1]} runs={runs} viewer={viewer} />
-          </span>
-        )}
-      </button>
+      <StepCard title={title} agentRef={thread.to_agent_ref} ownerRef={thread.from_agent_ref} thread={thread}
+        active={active} onOpen={onOpen} />
     </section>
   );
 }

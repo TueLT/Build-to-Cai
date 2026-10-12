@@ -72,7 +72,7 @@ function renderCard(view: PlanView, onDecided = vi.fn()) {
 describe('PlanCard', () => {
   afterEach(async () => { await changeLanguage('vi'); });
 
-  it('hiện kế hoạch chờ duyệt: các bước có agent, giả định, câu hỏi mở và ba thao tác', async () => {
+  it('hiện kế hoạch chờ duyệt: các bước có agent, câu hỏi mở và ba thao tác (không phạm vi, giả định)', async () => {
     renderCard(pendingPlan());
     const card = await screen.findByRole('region', { name: 'Kế hoạch: Rà soát mẫu' });
     expect(within(card).getByTestId('plan-status')).toHaveTextContent('Chờ duyệt');
@@ -83,7 +83,8 @@ describe('PlanCard', () => {
       expect.stringContaining('Agent điều phối (mẫu) tự làm'),
     ]);
     expect(card).toHaveTextContent('Kết quả mong đợi: Bảng số liệu');
-    expect(card).toHaveTextContent('Dữ liệu tổng hợp');
+    expect(card).not.toHaveTextContent('Dữ liệu tổng hợp');
+    expect(card).not.toHaveTextContent('Phạm vi');
     expect(card).toHaveTextContent('Có so tuần trước?');
     // Spec 062 (AC 3): chưa duyệt thì không có thẻ bước.
     expect(within(card).queryByTestId('plan-step-cards')).toBeNull();
@@ -92,14 +93,13 @@ describe('PlanCard', () => {
     }
   });
 
-  it('bỏ mã trích dẫn thô trong phạm vi, bước, giả định và câu hỏi mở (AB-24)', async () => {
+  it('bỏ mã trích dẫn thô trong bước và câu hỏi mở (AB-24)', async () => {
     const plan = pendingPlan();
     renderCard({ ...plan, pending: { ...plan.pending!,
       scope: 'Kho mẫu [51c3c6cba2364ac6b28efde5864f464c:0]',
       steps: [{ ...STEPS[0], title: 'Đọc số liệu [mau-ke-hoach/1o4mAbCdEf#Mục 4]' }, ...STEPS.slice(1)],
       assumptions: ['Dữ liệu tổng hợp [sandbox:call_1]'], open_questions: ['Có so tuần trước? [file:rf_123456]'] } });
     const card = await screen.findByRole('region', { name: 'Kế hoạch: Rà soát mẫu' });
-    expect(card).toHaveTextContent('Phạm vi: Kho mẫu');
     expect(card).toHaveTextContent('Đọc số liệu');
     expect(card).toHaveTextContent('Có so tuần trước?');
     expect(card.textContent).not.toMatch(/51c3c6|mau-ke-hoach|sandbox:|file:rf_/);
@@ -115,14 +115,15 @@ describe('PlanCard', () => {
     expect(call.headers['X-Dev-User']).toBe(OWNER);
   });
 
-  it('sửa rồi duyệt: bản sửa (bỏ bước, đổi agent, sửa giả định) là bản gửi kèm decision', async () => {
+  it('sửa rồi duyệt: bản sửa (bỏ bước, đổi agent) là bản gửi kèm decision; phạm vi, giả định giữ nguyên', async () => {
     const { stub } = renderCard(pendingPlan());
     fireEvent.click(await screen.findByRole('button', { name: 'Sửa kế hoạch' }));
     const editor = screen.getByTestId('plan-editor');
     fireEvent.change(within(editor).getByLabelText('Tiêu đề'), { target: { value: 'Rà soát (đã sửa)' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Bỏ bước 2' }));
     fireEvent.change(within(editor).getByLabelText('Agent làm bước 1'), { target: { value: B } });
-    fireEvent.change(within(editor).getByLabelText('Giả định (mỗi dòng một ý)'), { target: { value: 'Một\n\nHai' } });
+    expect(within(editor).queryByLabelText('Giả định (mỗi dòng một ý)')).toBeNull();
+    expect(within(editor).queryByLabelText('Phạm vi')).toBeNull();
     fireEvent.click(within(editor).getByRole('button', { name: 'Lưu và duyệt' }));
     await waitFor(() => expect(stub.callsTo('/decisions')).toHaveLength(1));
     const body = stub.callsTo('/decisions')[0].body as { choice: string; plan: { title: string; steps: unknown[]; assumptions: string[] } };
@@ -132,7 +133,7 @@ describe('PlanCard', () => {
       { step_id: 's1', title: 'Đọc số liệu', agent_ref: B, expected_output: 'Bảng số liệu' },
       { step_id: 's3', title: 'Tổng hợp', agent_ref: null, expected_output: '' },
     ]);
-    expect(body.plan.assumptions).toEqual(['Một', 'Hai']);
+    expect(body.plan.assumptions).toEqual(['Dữ liệu tổng hợp']);
   });
 
   it('từ chối cần lý do; gửi thành yêu cầu lập lại (revise) kèm lý do', async () => {
@@ -155,7 +156,7 @@ describe('PlanCard', () => {
     expect(card).toHaveTextContent('Chờ Người duyệt (mẫu) duyệt');
   });
 
-  it('kế hoạch đã duyệt: chữ không mang trạng thái; khối thẻ bước có trạng thái, số lần giao; ghi người duyệt (đã sửa)', async () => {
+  it('kế hoạch đã duyệt: chữ không mang trạng thái; thẻ bước chỉ số · tên · @agent (trạng thái ở data-status); ghi người duyệt (đã sửa)', async () => {
     renderCard(approvedPlan(['done', 'in_progress', 'pending']));
     const card = await screen.findByRole('region', { name: 'Kế hoạch: Rà soát mẫu' });
     expect(within(card).queryAllByTestId('plan-step-status')).toHaveLength(0);
@@ -163,13 +164,16 @@ describe('PlanCard', () => {
     expect(cards.map((item) => item.getAttribute('data-status'))).toEqual(['done', 'in_progress', 'pending']);
     expect(cards[0]).toHaveTextContent('Đọc số liệu');
     expect(cards[0]).toHaveTextContent('@Agent A (mẫu)');
-    expect(cards[0]).toHaveTextContent('lần 2');
-    expect(cards[2]).toHaveTextContent('Agent điều phối (mẫu) tự làm');
+    expect(cards[0]).not.toHaveTextContent('lần 2');
+    // Bước agent gốc tự làm vẫn có thẻ nhưng không ghi ai làm (sửa đổi 12/10).
+    expect(cards[2]).toHaveTextContent('Tổng hợp');
+    expect(cards[2]).not.toHaveTextContent('tự làm');
+    expect(within(cards[2]).queryByTestId('step-card-agent')).toBeNull();
     expect(within(card).getByTestId('plan-decided-by')).toHaveTextContent('Duyệt bởi Người duyệt (mẫu) (đã sửa)');
     expect(within(card).queryByRole('button')).toBeNull();
   });
 
-  it('Spec 062: chế độ Tự động ghi "Đã áp dụng"; bản sửa đổi ghi "Đã sửa kế hoạch (bản n)" + khác biệt theo tên bước, bước bỏ gạch ngang', async () => {
+  it('Spec 062: chế độ Tự động ghi "Đã duyệt thay bạn"; bản sửa đổi ghi "Đã sửa kế hoạch (bản n)" + khác biệt theo tên bước, bước bỏ gạch ngang', async () => {
     const base = approvedPlan(['done', 'in_progress', 'pending']);
     const approved = base.approved!;
     renderCard({ ...base, decisions: [], approved: { ...approved, revision: 2, approval: 'auto', edited: false,
@@ -179,7 +183,7 @@ describe('PlanCard', () => {
     const card = await screen.findByRole('region', { name: 'Kế hoạch: Rà soát mẫu' });
     expect(within(card).getByTestId('plan-head')).toHaveTextContent('Đã sửa kế hoạch (bản 2):');
     expect(within(card).getByTestId('plan-diff')).toHaveTextContent('Bỏ bước: Hỏi lại kho');
-    expect(within(card).getByTestId('plan-applied')).toHaveTextContent('Đã áp dụng (chế độ Tự động)');
+    expect(within(card).getByTestId('plan-applied')).toHaveTextContent('Đã duyệt thay bạn');
     const removed = within(card).getAllByTestId('step-card').find((item) => item.getAttribute('data-status') === 'removed');
     expect(removed).toHaveTextContent('Hỏi lại kho');
     expect(within(removed!).getByTestId('step-card-title')).toHaveClass('line-through');
@@ -250,18 +254,19 @@ describe('PlanCard — bản sửa thêm vào, không ghi đè (Spec 062 D22–D
     const onOpenThread = renderBoth();
     const [first] = await screen.findAllByTestId('plan-card');
     expect(first).toHaveAttribute('data-revision', '1');
-    expect(within(first).getByTestId('plan-trace')).toHaveTextContent('Lập kế hoạch 4 bước');
+    expect(within(first).queryByTestId('plan-trace')).toBeNull();
+    expect(first).not.toHaveTextContent('Lập kế hoạch 4 bước');
     expect(within(first).getByTestId('plan-revised-in')).toHaveTextContent('đã sửa ở bản 2');
     expect(within(first).getAllByTestId('plan-step')).toHaveLength(4);
     const cards = within(first).getAllByTestId('step-card');
     expect(cards.map((card) => card.getAttribute('data-status'))).toEqual(['done', 'done', 'removed', 'done']);
     expect(cards.map(numberOf)).toEqual(['1', '2', '3', '4']);
-    // Tên ở bản 1 (không ghi đè bằng tên ở bản 2); bước bị bỏ: gạch ngang + "Đã bỏ ở bản 2" + trạng thái thật.
+    // Tên ở bản 1 (không ghi đè bằng tên ở bản 2); bước bị bỏ: gạch ngang + "Đã bỏ ở bản 2" (không chữ trạng thái).
     expect(cards[0]).toHaveTextContent('Kiểm tra xe');
     expect(cards[0]).not.toHaveTextContent('ca sáng');
     expect(within(cards[2]).getByTestId('step-card-title')).toHaveClass('line-through');
     expect(cards[2]).toHaveTextContent('Đã bỏ ở bản 2');
-    expect(cards[2]).toHaveTextContent(/xong/);
+    expect(cards[2]).not.toHaveTextContent(/xong/);
     fireEvent.click(cards[2]);
     expect(onOpenThread).toHaveBeenCalledWith(expect.objectContaining({ thread_id: 'asg-d' }));
   });
@@ -270,7 +275,7 @@ describe('PlanCard — bản sửa thêm vào, không ghi đè (Spec 062 D22–D
     renderBoth();
     const second = (await screen.findAllByTestId('plan-card'))[1];
     expect(second).toHaveAttribute('data-revision', '2');
-    expect(within(second).getByTestId('plan-trace')).toHaveTextContent('Sửa kế hoạch (bản 2)');
+    expect(within(second).getByTestId('plan-head')).toHaveTextContent('Đã sửa kế hoạch (bản 2)');
     expect(within(second).queryByTestId('plan-revised-in')).toBeNull();
     expect(within(second).getByTestId('plan-head')).toHaveTextContent('Đã sửa kế hoạch (bản 2):');
     const diff = within(second).getByTestId('plan-diff');
@@ -284,17 +289,21 @@ describe('PlanCard — bản sửa thêm vào, không ghi đè (Spec 062 D22–D
     expect(second).not.toHaveTextContent('Dữ liệu tổng hợp');
     const cards = within(second).getAllByTestId('step-card');
     expect(cards.map(numberOf)).toEqual(['5', '6']);
-    expect(within(cards[0]).getByTestId('step-card-status')).toHaveTextContent(/^Không thực hiện$/);
+    // Sửa đổi 12/10: thẻ chỉ có số · tên · @agent — không trạng thái ("Không thực hiện"/"Chờ" chỉ còn ở data-status).
+    expect(within(cards[0]).queryByTestId('step-card-status')).toBeNull();
+    expect(cards[0]).not.toHaveTextContent('Không thực hiện');
     // Không bước nào có hai thẻ.
     const titles = screen.getAllByTestId('step-card-title').map((item) => item.textContent);
     expect(new Set(titles).size).toBe(titles.length);
   });
 
-  it('kế hoạch chưa có lịch sử bản: một mục như cũ; run chưa xong thì bước chưa giao vẫn "Chờ"', async () => {
+  it('kế hoạch chưa có lịch sử bản: một mục như cũ; thẻ không có chữ trạng thái', async () => {
     renderCard({ ...approvedPlan(['done', 'in_progress', 'pending']) });
     const card = await screen.findByRole('region', { name: 'Kế hoạch: Rà soát mẫu' });
-    expect(within(card).getByTestId('plan-trace')).toHaveTextContent('Lập kế hoạch 3 bước');
-    expect(within(card).getAllByTestId('step-card-status')[2]).toHaveTextContent('Chờ');
+    expect(card).not.toHaveTextContent('Lập kế hoạch 3 bước');
+    const cards = within(card).getAllByTestId('step-card');
+    expect(cards.map((item) => item.getAttribute('data-status'))).toEqual(['done', 'in_progress', 'pending']);
+    expect(cards[2]).not.toHaveTextContent('Chờ');
   });
 });
 

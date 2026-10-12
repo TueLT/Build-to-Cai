@@ -76,13 +76,17 @@ class RuntimeSnapshot(BaseModel):
     # Spec 063 §3 (C1): file kèm của skill dạng thư mục (skill_id → text + manifest blob) run pin cùng thân skill. Chỉ ghi
     # khi có skill bind mang file kèm (run/Template cũ giữ nguyên digest).
     skill_files: dict[str, PinnedSkillFolder] = Field(default_factory=dict)
+    # Spec 066 §1: ngữ cảnh của việc giao — `fresh` = việc giao mới không mang trao đổi của việc cũ, chỉ tiếp nối khi model
+    # đặt `continue_task`. Thiếu (run pin trước spec) = hành vi cũ của Spec 055 Q6/Q19 (tự liên kết + trí nhớ mọi việc
+    # đã xong của agent trong hội thoại).
+    task_context: Literal["fresh"] | None = None
 
     @model_serializer(mode="wrap")
     def serialize(self, handler):
         value = handler(self)
         for field in ("skills", "template", "graph_version", "max_model_steps", "tree_max_model_steps",
                       "reasoning_summary", "corpus_snapshots", "max_tokens", "tree_max_tokens", "tree_max_seconds",
-                      "model_protocol", "shared_instructions", "skill_files"):
+                      "model_protocol", "shared_instructions", "skill_files", "task_context"):
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value
@@ -143,7 +147,7 @@ class RuntimeSnapshot(BaseModel):
         shared = getattr(registry, "shared_instructions", None)
         if shared:
             extra["shared_instructions"] = shared
-        return cls(**extra, graph_version=GRAPH_VERSION, context_contract_version=1, agents=agents, models={agent.model_ref: registry.model_binding(agent.model_ref) for agent in agents},
+        return cls(**extra, graph_version=GRAPH_VERSION, task_context="fresh", context_contract_version=1, agents=agents, models={agent.model_ref: registry.model_binding(agent.model_ref) for agent in agents},
                    max_output_tokens=max_output_tokens, model_timeout_seconds=model_timeout_seconds)
 
 

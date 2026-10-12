@@ -368,10 +368,16 @@ def test_default_roles_d07(loaded):
     assert {p.principal_id: p.role_ids for p in profiles if p.kind == "user"} == {
         DIRECTOR: ("giam-doc-van-hanh",), MANAGER: ("quan-ly-doi-xe",),
         "user-fleet-workshop": ("truong-xuong",),
-        # Tài khoản demo giữ mọi role của Template để kiểm thử mọi màn hình (quyết định khi mở Spec 056).
-        ADMIN: ("giam-doc-van-hanh", "quan-ly-doi-xe", "org-admin"),
+        # Tài khoản demo giữ gần như mọi role của Template để kiểm thử mọi màn hình (quyết định khi mở Spec 056); không giữ
+        # role nhận việc/cảnh báo (truong-xuong, quan-ly-doi-xe) để người nhận có đúng một người (12/10/2026).
+        ADMIN: ("giam-doc-van-hanh", "org-admin"),
         # Principal hệ thống của Telegram gateway cho org này (Spec 027, một bot một org).
         "user-telegram-gateway-fleet": ("org-admin",)}
+    # Role nhận của mỗi effect giao việc/cảnh báo có đúng một người — không thì agent phải hỏi "giao cho ai" (A05 đầu ca).
+    for effect in template.effects:
+        if effect.kind == "task":
+            assert [p.principal_id for p in profiles if p.kind == "user" and effect.recipient_role in p.role_ids] == [
+                MANAGER if effect.recipient_role == "quan-ly-doi-xe" else "user-fleet-workshop"], effect.effect_type
     # Spec 065: trợ lý quản trị do tài khoản quản trị giám sát; agent đội xe do quản lý đội xe giám sát.
     assert {p.principal_id: p.supervisor_principal_id for p in profiles if p.kind == "agent"} == {
         agent_id: ADMIN if agent_id == PA else MANAGER for agent_id in TOOLS}
@@ -519,8 +525,8 @@ def test_operations_room_has_both_roles_and_the_four_fleet_agents(loaded):
     assert set(room.agents) - {room.lead} <= set(agents(template)[A01].delegates)
     profiles = bind_people(load_people_file(FLEET_PEOPLE), template)
     holders = {p.principal_id for p in profiles if p.kind == "user" and set(p.role_ids) & set(room.roles)}
-    # user-fleet-admin giữ mọi role (tài khoản demo) nên cũng thuộc phòng với hai role trên.
-    assert holders == {MANAGER, "user-fleet-workshop", ADMIN}
+    # user-fleet-admin không giữ hai role trên (người nhận cảnh báo/việc phải là một người) nên không thuộc phòng.
+    assert holders == {MANAGER, "user-fleet-workshop"}
 
 
 def policy_grants(template, profiles):

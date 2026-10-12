@@ -5,7 +5,8 @@ Không còn phân biệt coordinator/specialist: trong cùng vòng lặp, agent 
 effect (`human_request` approval kèm proposal), xin duyệt một bước (`step_approval`) và trả kết quả
 (`final`). Tool/nguồn khả dụng chỉ là port được inject theo binding của agent. Spec 055 §5: run con hỏi cha (`ask_parent`
 → `await_parent`); run cha đang chờ con được đánh thức một lượt trả lời (`answer_turn` → `deliver_answer`/`relay_answer`)
-rồi chờ lại đúng các con cũ.
+rồi chờ lại đúng các con cũ. Spec 066 §3: run cha đang chờ con có chỉ dẫn mới được đánh thức một lượt `guidance_waiting`
+(`guidance_turn`) để nhắn vào việc đang chạy (`send_task_messages`) rồi chờ lại đúng các con cũ.
 
 Tranh luận có điều phối (Spec 019): agent khai `interaction.mode: debate` có thêm outcome `open_debate`;
 platform chạy các vòng tất định (`prepare_debate_round` → `await_debate_round` → `assess_debate`), lập
@@ -67,8 +68,8 @@ from harness.runtime.transcript import transcript_capture
 from harness.runtime.ports import (
     ConnectorToolPort, ContextKnowledgePort, EffectPort, FileReadPort, KnowledgePort, MeetingPort, MemberQuestionPort,
     MemoryPort,
-    MetricsPort, ModelPort, PausePort, RetrievalApprovalPort, RunSteeringPort, SandboxExecPort, TaskJoinPort,
-    TemplateChangePort, ToolDrift, TreeBudgetPort, ConversationFilesPort,
+    MetricsPort, ModelPort, PausePort, PlanStorePort, RetrievalApprovalPort, RunSteeringPort, SandboxExecPort, TaskContextPort,
+    TaskJoinPort, TemplateChangePort, ToolDrift, TreeBudgetPort, ConversationFilesPort,
 )
 from harness.runtime.step_approval import (
     action_key, build_step_proposal, decision_feedback, is_rejected, step_wait,
@@ -105,6 +106,7 @@ from harness.runtime.types import (
     AskParentOutcome,
     ChildResult,
     JoinTaskOutcome,
+    TaskMessageOutcome,
     DebateAssessment,
     DebateAssessmentOutcome,
     DebateConfig,
@@ -177,6 +179,13 @@ RETRY_AFTER_KEY = "_provider_retry_after"
 WAIT_PARENT = "waiting_parent"
 CHILD_QUESTION_KEY = "child_question"
 MAX_PARENT_QUESTIONS = 3
+# Spec 066 §3: run đang chờ con có chỉ dẫn mới → orchestrator đánh thức `await_children` bằng resume value có khóa này (số
+# chỉ dẫn đã thấy); một lượt `guidance_waiting` rồi chờ lại. Mỗi run nhắn tối đa `max_task_messages` lần (mặc định 10).
+GUIDANCE_WAKE_KEY = "guidance_wake"
+DEFAULT_MAX_TASK_MESSAGES = 10
+TASK_MESSAGE_TOOL_ID = "task_message"
+# Câu đầu của chỉ dẫn trên dòng vết "Nhắn @A02: …" (Spec 066 §4).
+TASK_MESSAGE_PREVIEW_CHARS = 80
 # Spec 055 §6: wait `input` của `ask_member` có ID `<run_id>:member:<revision>` (đếm số câu đã hỏi trong request).
 MEMBER_WAIT = "member"
 ACCESS_QUESTION = "Tác vụ đang thiếu quyền truy cập. Vui lòng nhờ người có thẩm quyền xử lý quyền, rồi trả lời để kiểm tra lại. Phản hồi này không tự cấp quyền."
@@ -929,6 +938,10 @@ class AgentState(TypedDict, total=False):
     waiting_delegations: list[dict[str, Any]] | None
     # Spec 055 §4: số chỉ dẫn (`msg:<run>:guidance:<n>`) đã đưa vào history của run; thiếu = 0.
     guidance_revision: int
+    # Spec 066 §3: lượt `guidance_waiting` đang dở (số chỉ dẫn đã thấy khi được đánh thức; None = không) và số
+    # `task_message` run đã gửi (trần mỗi run).
+    guidance_wake: int | None
+    task_messages_sent: int
 
 
 def delegate_round(outcome: DelegateOutcome, previous_results: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1129,6 +1142,7 @@ def build_agent_graph(
     context_policy: ContextPolicy | None = None,
     cached_input_weight: float = 1.0,
     planning: PlanPolicy | None = None,
+    plan_store: PlanStorePort | None = None,
     pause: PausePort | None = None,
     provider_backoff: ProviderBackoff | None = None,
     agent_names: Mapping[str, str] | None = None,
@@ -1137,6 +1151,9 @@ def build_agent_graph(
     access_question: Callable[[list[str]], str | None] | None = None,
     source_catalog: SourceCatalog | None = None,
     task_join: TaskJoinPort | None = None,
+    task_context: TaskContextPort | None = None,
+    max_task_messages: int = DEFAULT_MAX_TASK_MESSAGES,
+    guidance_wake: Callable[[str], None] | None = None,
 ):
     """Một graph cho mọi agent; port tool/nguồn được inject theo binding của agent.
 
@@ -1194,6 +1211,9 @@ def build_agent_graph(
       kế hoạch chờ con người duyệt / sửa / yêu cầu lập lại (proposal `plan.approval`). Không có cổng: việc giao gắn bước
       khi khớp, không khớp vẫn chạy (không có thẻ bước). None = agent không bind tool (`plan_proposal` bị trả lại với
       thông báo).
+    - `plan_store` (Spec 062, sửa đổi 12/10/2026): `created_at` của bản kế hoạch theo giờ database (cùng đồng hồ với tin
+      tiến độ, không sớm hơn câu tiến độ của lượt gọi `plan_update` — F6) và bản áp dụng ngay (Tự động, bản sửa chỉ đổi câu chữ) được lưu ngay trong `record_plan` để thẻ kế hoạch
+      hiện liền. None = giờ máy chạy graph, lưu khi hết đoạn graph như trước.
     - `pause` (Spec 045): cờ tạm dừng của request. Điểm an toàn là đầu các node có lượt model (`act`, `synthesize`,
       `revise`, `repair`) và đầu `run_tool` (trước lời gọi tool): có cờ → interrupt `wait_reason = paused`; tiếp tục kèm chỉ
       dẫn → chỉ dẫn vào `history` của run, dừng ở `run_tool` thì bỏ lời gọi tool đã chọn để lượt model quyết định lại.
@@ -1216,6 +1236,13 @@ def build_agent_graph(
     - `task_join` (Spec 062 §5): run gốc của request hội thoại — lượt đầu có `running_tasks` (việc khác của chính
       requester với cùng agent đang chạy); `task_join(#n)` chuyển tin mở request vào việc đó (trả lời hoặc điều hướng) và
       kết thúc run `succeeded` với dòng "→ Đã gửi vào #n …" (không câu trả lời riêng). None = không join.
+    - `task_context` (Spec 066): lượt đầu có `handed_tasks` (việc đã xong agent này đã giao cho requester trong hội thoại),
+      `continue_task` của assignment được kiểm trước khi giao (sai → trả model sửa), lượt `guidance_waiting` liệt kê việc
+      đang chạy và `task_message` ghi chỉ dẫn cho run con (tối đa `max_task_messages` mỗi run). None = không tiếp nối, không
+      nhắn được (lượt chỉ dẫn chỉ còn hỏi requester / chờ tiếp).
+    - `guidance_wake` (Spec 066 §3): gọi ở đầu mỗi lượt model của run con, trước khi đọc chỉ dẫn — đánh thức run tổ tiên
+      đang chờ con có chỉ dẫn mới (lượt `guidance_waiting` của nó chạy xong trước khi run con đọc chỉ dẫn). None = chỉ
+      worker quét khi cây ổn định.
     """
 
     catalog = source_catalog or SourceCatalog(agents=dict(agent_names or {}))
@@ -1245,6 +1272,8 @@ def build_agent_graph(
         đã nói điều câu platform dựng sẽ nói; lượt gọi tool `plan_update` có chữ của model thì chữ đó cũng là câu tiến độ (lý do
         sửa kế hoạch đứng ngay trước bản sửa)."""
         outcome = update.get("last_outcome") or {}
+        if outcome.get("outcome_kind") in {"task_message", "keep_waiting"}:
+            return update  # Spec 066 §4: nhắn vào việc chỉ là dòng vết, không có câu tiến độ
         root = state.get("is_root") is True
         planned = root and outcome.get("outcome_kind") == "plan_proposal"
         if (activity is None or update.get("finishing")
@@ -1257,7 +1286,8 @@ def build_agent_graph(
         if note is None and (root or planned):
             return update
         if note is None:
-            note, source = fallback_note(outcome, [children[key] for key in fresh], display_name), "platform"
+            note, source = fallback_note(outcome, [children[key] for key in fresh], display_name,
+                                         tools=catalog.tools), "platform"
         if note is None:
             return update
         step_no = update.get("model_steps", state.get("model_steps", 0))
@@ -1316,6 +1346,11 @@ def build_agent_graph(
             return None
         if kind == "answer_child":  # chỉ trong lượt trả lời (`answer_problem`)
             return platform_message("ask_parent.not_answer_turn")
+        if kind in {"task_message", "keep_waiting"}:  # Spec 066 §3: chỉ trong lượt chỉ dẫn (`guidance_problem`)
+            return platform_message("task_message.not_waiting")
+        if kind == "delegate":  # Spec 066 §2: `continue_task` phải là việc đã xong của cùng agent, cùng người giao
+            return next((problem for item in outcome.get("assignments", [])
+                         if item.get("continue_task") and (problem := continue_problem(state, item)) is not None), None)
         if kind == "task_join":  # Spec 062 §5: chỉ run gốc, việc #n phải là việc đang chạy của requester với agent này
             if task_join is None or state.get("is_root") is not True:
                 return platform_message("join.not_available")
@@ -1345,6 +1380,8 @@ def build_agent_graph(
         if kind != "step_approval":
             return None
         action = outcome.get("action") or {}
+        if action.get("outcome_kind") == "delegate":  # Spec 066 §2: bước giao việc cũng kiểm `continue_task`
+            return action_problem(state, action)
         if action.get("outcome_kind") == "tool_request":
             tool = action.get("tool")
         elif action.get("outcome_kind") == "tool_call":
@@ -1355,9 +1392,34 @@ def build_agent_graph(
             return tool_not_bound(state, tool)
         return platform_message("action.read_needs_no_approval", tool=tool)
 
+    def continue_problem(state: dict[str, Any], item: dict[str, Any]) -> str | None:
+        assignment = str(item.get("continue_task") or "")
+        if task_context is None:
+            return platform_message("continue.invalid", assignment=assignment,
+                                    reason=platform_message("continue.reason.unavailable"))
+        try:
+            return task_context.continue_problem(state["run_id"], str(item.get("target_agent_id") or ""), assignment)
+        except Exception:  # không kiểm được → không tiếp nối (fail closed), model chọn việc mới
+            logger.warning("run %s: không kiểm được continue_task", state["run_id"], exc_info=True)
+            return platform_message("continue.invalid", assignment=assignment,
+                                    reason=platform_message("continue.reason.unavailable"))
+
+    def handed_tasks(state: dict[str, Any], phase: Any) -> list[str]:
+        """Spec 066 §2: lượt đầu của run — việc đã giao có thể tiếp nối (ổn định cho prompt cache: chỉ một lần)."""
+        if task_context is None or phase != "act" or state.get("model_steps") or state.get("debate_participant"):
+            return []
+        try:
+            return list(task_context.handed_tasks(state["run_id"]))
+        except Exception:  # không đọc được → việc giao mới không tiếp nối
+            logger.warning("run %s: không đọc được việc đã giao", state["run_id"], exc_info=True)
+            return []
+
     def _context(state: dict[str, Any], phase: Any, feedback: str | None = None) -> ModelContext:
         context = _base_context(state, phase, feedback, debate_config=debate, policy=context_policy,
                                 plan_policy=planning)
+        handed = handed_tasks(state, phase)
+        if handed:
+            context = context.model_copy(update={"handed_tasks": handed})
         if task_join is None or state.get("is_root") is not True:
             return context
         # Spec 062 §5: `task_join` ổn định trong run gốc (prompt cache); việc đang chạy chỉ ở lượt đầu.
@@ -1451,10 +1513,26 @@ def build_agent_graph(
         items = [item for item in items if int(item.get("revision", 0)) > seen and str(item.get("text") or "").strip()]
         if not items:
             return None
+        def text(item: dict[str, Any]) -> str:
+            if item.get("from_parent"):  # Spec 066 §3: `task_message` của agent giao việc
+                return platform_message("run.parent_guidance", agent=display_name(str(item.get("author_ref") or "")),
+                                        text=str(item["text"]).strip())
+            return platform_message("run.guidance", text=str(item["text"]).strip())
+
         history = [*state.get("history", []), *({
-            "author_ref": item.get("author_ref") or "requester",
-            "text": platform_message("run.guidance", text=str(item["text"]).strip())} for item in items)]
+            "author_ref": item.get("author_ref") or "requester", "text": text(item)} for item in items)]
         return {"history": history, "guidance_revision": max(int(item["revision"]) for item in items)}
+
+    def wake_ancestors(state: dict[str, Any]) -> None:
+        """Spec 066 §3: run tổ tiên đang chờ con có chỉ dẫn mới chạy lượt `guidance_waiting` trước khi run con đọc chỉ
+        dẫn (tin `task_message` của nó tới ngay lượt này). Lỗi không chặn run con (worker quét lại khi cây ổn định)."""
+        if guidance_wake is None or state.get("is_root") is not False:
+            return
+        try:
+            guidance_wake(state["run_id"])
+        except Exception as exc:
+            _reraise_control_flow(exc)
+            logger.warning("run %s: không đánh thức được run giao việc có chỉ dẫn mới", state["run_id"], exc_info=True)
 
     def model_node(node: Callable[[AgentState], dict[str, Any]], *,
                    pausable: bool = True) -> Callable[[AgentState], dict[str, Any]]:
@@ -1504,6 +1582,7 @@ def build_agent_graph(
                     raise RuntimeError("interrupt tạm dừng không được có giá trị ở lần chạy này")
             if stop_flag(state["run_id"]):
                 return {**extra, **stopped_update(view)}
+            wake_ancestors(view)
             guided = apply_guidance(view)
             if guided is not None:
                 extra.update(guided)
@@ -1727,8 +1806,10 @@ def build_agent_graph(
                                                           step=step_no, args=preview, tool=tool_id))
         base = {"run_id": state["run_id"], "agent_id": state["agent_id"], "step_no": step_no, "tool_id": tool_id,
                 **({"call_index": index} if index else {})}
-        label = tool_activity_label(state["last_outcome"], skill_names=skills.names(state["agent_id"])
-                                    if skills is not None and tool_id == LOAD_SKILL_TOOL_ID else None)
+        label = tool_activity_label(named_files(state, state["last_outcome"]),
+                                    skill_names=skills.names(state["agent_id"])
+                                    if skills is not None and tool_id == LOAD_SKILL_TOOL_ID else None,
+                                    tools=catalog.tools)
         safely(lambda: activity.tool_started(**base, args_preview=preview, activity_label=label), "tool_started")
         started = time.monotonic()
         update: dict[str, Any] = {}
@@ -1743,6 +1824,16 @@ def build_agent_graph(
                     **base, status=status, quality_flag=quality, business_status=business, result_chars=chars,
                     duration_ms=_elapsed_ms(started)), "tool_finished")
         return update
+
+    def named_files(state: AgentState, outcome: dict[str, Any]) -> dict[str, Any]:
+        """F11 (sửa đổi 12/10/2026): `files_read`/`files_save` theo `file_id` → nhãn dòng vết dùng tên file (tra theo id),
+        không bao giờ id `rf_…`. Chỉ cho nhãn; outcome thật không đổi. Tra lỗi → nhãn không có tên."""
+        query = outcome.get("conversation_files_query") or {}
+        lookup = getattr(conversation_files, "file_name", None)
+        if query.get("name") or not query.get("file_id") or lookup is None:
+            return outcome
+        name = safely(lambda: lookup(str(query["file_id"]), run_id=state["run_id"]), "file_name")
+        return {**outcome, "conversation_files_query": {**query, "name": name}} if name else outcome
 
     def _guard_repeats(state: AgentState, update: dict[str, Any]) -> dict[str, Any]:
         """Loop guard (Spec 036 §5): lời gọi tool lỗi lặp lại y hệt (tool + đối số + lỗi) liên tiếp. Lần lặp thứ nhất:
@@ -2007,6 +2098,10 @@ def build_agent_graph(
             # Một run con hỏi (`ask_parent`): lượt trả lời rồi chờ lại đúng các delegation này.
             return {"child_question": resumed[CHILD_QUESTION_KEY], "child_answer": None,
                     "waiting_delegations": delegations}
+        if isinstance(resumed, dict) and GUIDANCE_WAKE_KEY in resumed:
+            # Spec 066 §3: chỉ dẫn mới cho run đang chờ con → một lượt `guidance_waiting` rồi chờ lại đúng các delegation.
+            return {"guidance_wake": int(resumed[GUIDANCE_WAKE_KEY] or 0), "child_question": None, "child_answer": None,
+                    "waiting_delegations": delegations}
         results = {key: ChildResult.model_validate(value) for key, value in resumed.items()}
         if any(key != result.assignment_id for key, result in results.items()):
             raise ValueError("kết quả con phải keyed theo assignment_id")
@@ -2086,6 +2181,104 @@ def build_agent_graph(
         reply = state["history"][-1]
         return {"child_answer": {**question, "text": reply["text"], "author_ref": reply["author_ref"],
                                  "via": "requester"}, "child_question": None}
+
+    # --- Chỉ dẫn mới khi đang chờ con (Spec 066 §3) ---
+
+    def guidance_problem(state: dict[str, Any], outcome: dict[str, Any]) -> str | None:
+        """Lượt chỉ dẫn chỉ được `task_message` (con trực tiếp đang chạy, trong trần mỗi run), `ask_requester` hoặc
+        `keep_waiting`."""
+        kind = outcome.get("outcome_kind")
+        if kind == "keep_waiting":
+            return None
+        if kind == "human_request" and outcome.get("wait_reason") == "input" and not outcome.get("addressee"):
+            return None
+        if kind != "task_message":
+            return platform_message("guidance.only")
+        items = outcome.get("messages") or []
+        sent = int(state.get("task_messages_sent", 0) or 0)
+        if sent + len(items) > max_task_messages:
+            return platform_message("task_message.limit", count=str(max_task_messages))
+        if task_context is None:
+            return platform_message("task_message.unavailable")
+        for item in items:
+            try:
+                problem = task_context.message_problem(state["run_id"], str(item.get("assignment_id") or ""))
+            except Exception:
+                logger.warning("run %s: không kiểm được task_message", state["run_id"], exc_info=True)
+                problem = platform_message("task_message.unavailable")
+            if problem is not None:
+                return problem
+        return None
+
+    def running_lines(state: dict[str, Any]) -> str:
+        lines: list[str] = []
+        if task_context is not None:
+            try:
+                lines = list(task_context.running_children(state["run_id"]))
+            except Exception:
+                logger.warning("run %s: không đọc được việc đang chạy", state["run_id"], exc_info=True)
+        return "\n".join(f"- {line}" for line in lines) or platform_message("guidance.no_running")
+
+    @partial(model_node, pausable=False)
+    def guidance_turn(state: AgentState) -> dict[str, Any]:
+        """Lượt `guidance_waiting` (tính vào ngân sách cây như mọi lượt model): chỉ dẫn mới đã vào history (đầu node),
+        feedback là các việc đang chạy. Output sai/không dùng được sửa một lần; vẫn sai hoặc hết ngân sách → chờ tiếp."""
+        notice = platform_message("guidance.turn", tasks=running_lines(state))
+        check = partial(guidance_problem, state)
+        update = step(state, _context(state, "guidance_waiting", notice), finalize=False, check=check)
+        outcome = update.get("last_outcome") or {}
+        if _is_invalid_output(outcome):
+            retried = {**state, **update}
+            context = _context(retried, "guidance_waiting", f"{notice}\n{_retry_notice(outcome)}")
+            update = {**update, **step(retried, context, finalize=False, check=check)}  # type: ignore[arg-type]
+        return update
+
+    def route_after_guidance(state: AgentState) -> str:
+        outcome = state.get("last_outcome") or {}
+        if outcome.get("outcome_kind") == "task_message":
+            return "send_task_messages"
+        if outcome.get("outcome_kind") == "human_request" and outcome.get("wait_reason") == "input":
+            return "prepare_input"  # câu trả lời của requester vào history; lượt chỉ dẫn chạy lại
+        return "end_guidance"
+
+    def send_task_messages(state: AgentState) -> dict[str, Any]:
+        """Ghi từng chỉ dẫn cho run con (idempotent theo lượt + vị trí: node chạy lại không ghi hai lần) và một dòng vết
+        "Nhắn @A02: …" cho mỗi tin; việc vừa kết thúc giữa chừng thì bỏ tin đó (dòng vết lỗi), run vẫn chờ tiếp."""
+        outcome = TaskMessageOutcome.model_validate(state["last_outcome"])
+        step_no = state.get("model_steps", 0)
+        sent = 0
+        for index, item in enumerate(outcome.messages):
+            started = time.monotonic()
+            target, status = item.assignment_id, "ok"
+            try:
+                if task_context is None:
+                    raise RuntimeError("task_context không có")
+                result = task_context.send(state["run_id"], item.assignment_id, item.text.strip(),
+                                           key=f"{state['run_id']}:task_message:{step_no}:{index}")
+                target = display_name(str(result.get("target_agent_id") or item.assignment_id))
+                sent += 1
+            except Exception as exc:
+                _reraise_control_flow(exc)
+                logger.warning("run %s: không gửi được task_message tới %s", state["run_id"], item.assignment_id,
+                               exc_info=True)
+                status = "error"
+            if activity is None:
+                continue
+            first = item.text.strip().splitlines()[0] if item.text.strip() else ""
+            label = platform_message("trace.task_message", agent=target,
+                                     text=first if len(first) <= TASK_MESSAGE_PREVIEW_CHARS
+                                     else first[: TASK_MESSAGE_PREVIEW_CHARS - 1].rstrip() + "…")
+            base = {"run_id": state["run_id"], "agent_id": state["agent_id"], "step_no": step_no,
+                    "tool_id": TASK_MESSAGE_TOOL_ID, **({"call_index": index} if index else {})}
+            preview = json.dumps({"assignment_id": item.assignment_id}, ensure_ascii=False)
+            safely(lambda: activity.tool_started(**base, args_preview=preview, activity_label=label), "tool_started")
+            safely(lambda: activity.tool_finished(**base, status=status, quality_flag=None, business_status=None,
+                                                  result_chars=None, duration_ms=_elapsed_ms(started)),
+                   "tool_finished")
+        return {"task_messages_sent": int(state.get("task_messages_sent", 0) or 0) + sent, "guidance_wake": None}
+
+    def end_guidance(state: AgentState) -> dict[str, Any]:
+        return {"guidance_wake": None}
 
     def await_investigate(state: AgentState) -> dict[str, Any]:
         """Cổng "có điều tra không?" trước lần delegate đầu tiên của run gốc (Spec 009 §6).
@@ -2339,12 +2532,35 @@ def build_agent_graph(
             return _failed(code, platform_message("plan.blocked_limit", count=str(MAX_PLAN_NOTICES), notice=notice))
         return {"plan_feedback": notice, "plan_notices": used}
 
+    def plan_time(state: AgentState) -> datetime:
+        """Giờ database (cùng đồng hồ với tin tiến độ, dòng vết), không sớm hơn câu tiến độ của lượt gọi `plan_update`
+        (F6: câu lý do đứng trước thẻ kế hoạch dù đồng hồ database bị chỉnh lùi); không có port / lỗi → giờ máy."""
+        if plan_store is not None:
+            try:
+                return plan_store.now(state["run_id"], state.get("model_steps", 0))
+            except Exception as exc:  # noqa: BLE001 — giờ chỉ để xếp mục hiển thị
+                _reraise_control_flow(exc)
+                logger.warning("không đọc được giờ database cho kế hoạch", exc_info=True)
+        return datetime.now(timezone.utc)
+
+    def plan_applied(state: AgentState, plan: PlanState) -> dict[str, Any]:
+        """Bản vừa áp dụng: lưu ngay (F5 — thẻ kế hoạch hiện liền, không đợi hết đoạn graph); lỗi chỉ log."""
+        dumped = plan.model_dump(mode="json")
+        if plan_store is not None:
+            try:
+                plan_store.applied(state["run_id"], dumped)
+            except Exception as exc:  # noqa: BLE001 — orchestrator lưu lại sau đoạn graph
+                _reraise_control_flow(exc)
+                logger.warning("không lưu ngay được kế hoạch của run %s", state["run_id"], exc_info=True)
+        return dumped
+
     def record_plan(state: AgentState) -> dict[str, Any]:
         """Agent đề xuất kế hoạch: kiểm agent nhận của từng bước, tạo revision mới của proposal `<run>:plan`.
 
         Đã có kế hoạch được duyệt: bản mới là bản sửa đổi; chỉ đổi câu chữ (không thêm/bỏ bước, không đổi thứ tự hay
-        agent) thì áp dụng ngay, không chờ duyệt; còn lại phải duyệt lại. Không side effect (proposal được ghi ở
-        orchestrator khi run dừng ở `await_plan_decision`).
+        agent) thì áp dụng ngay, không chờ duyệt; còn lại phải duyệt lại. Bản áp dụng ngay được lưu ngay qua `plan_store`
+        (idempotent); bản chờ duyệt không có side effect (proposal được ghi ở orchestrator khi run dừng ở
+        `await_plan_decision`).
         """
         outcome = PlanProposalOutcome.model_validate(state["last_outcome"])
         if planning is None:
@@ -2356,24 +2572,24 @@ def build_agent_graph(
         plan = load_plan(state) or PlanState(plan_id=plan_id_for(state["run_id"]), status="proposed")
         revision = plan.last_revision + 1
         diff = plan_diff(plan.approved, content) if plan.approved is not None else None
-        created = datetime.now(timezone.utc)  # Spec 062 (D22): mục của bản trong dòng thời gian đứng tại lúc gọi tool
+        created = plan_time(state)  # Spec 062 (D22): mục của bản trong dòng thời gian đứng tại lúc gọi tool
         if plan_auto_applies(state):
             # Spec 054 §2: chế độ duyệt Tự động — kế hoạch (kể cả bản sửa đổi đổi bước/agent) áp dụng ngay, không
             # proposal/wait; luật gắn bước và trạng thái bước của Spec 042 giữ nguyên. Audit `plan.auto_applied` và event
-            # `run.plan_updated` ghi ở `PgPlanStore` khi lưu kế hoạch sau lượt graph.
+            # `run.plan_updated` ghi ở `PgPlanStore` khi lưu kế hoạch (ngay tại đây qua `plan_store`, F5).
             version = with_removed(PlanVersion(**content.model_dump(), revision=revision, approval="auto", diff=diff,
                                                created_at=created), plan.approved)
             updated = plan.model_copy(update={"approved": version, "pending": None, "status": "approved",
                                               "last_revision": revision, "rejections": 0,
                                               "history": superseded(plan)})
-            return {"plan": updated.model_dump(mode="json"), "plan_notices": 0, "investigate_confirmed": True,
+            return {"plan": plan_applied(state, updated), "plan_notices": 0, "investigate_confirmed": True,
                     "plan_feedback": platform_message("plan.auto_applied", revision=str(revision))}
         if plan.approved is not None and not diff.structural:
             version = with_removed(PlanVersion(**content.model_dump(), revision=revision, approval="not_required",
                                                diff=diff, created_at=created), plan.approved)
             updated = plan.model_copy(update={"approved": version, "pending": None, "status": "approved",
                                               "last_revision": revision, "history": superseded(plan)})
-            return {"plan": updated.model_dump(mode="json"), "plan_notices": 0,
+            return {"plan": plan_applied(state, updated), "plan_notices": 0,
                     "plan_feedback": platform_message("plan.updated", revision=str(revision))}
         version = PlanVersion(**content.model_dump(), revision=revision, diff=diff, created_at=created)
         # revision_of (AB-20): bản sửa đổi của kế hoạch đã duyệt → bản đã duyệt; bản lập lại sau khi người duyệt yêu cầu
@@ -2845,6 +3061,7 @@ def build_agent_graph(
         ("link_plan", link_plan),
         ("prepare_ask_parent", prepare_ask_parent), ("await_parent", await_parent), ("answer_turn", answer_turn),
         ("deliver_answer", deliver_answer), ("relay_answer", relay_answer), ("task_join", join_running_task),
+        ("guidance_turn", guidance_turn), ("send_task_messages", send_task_messages), ("end_guidance", end_guidance),
     ]
     if context_loader is not None:
         nodes.insert(0, ("load_context", load_context))
@@ -2864,14 +3081,22 @@ def build_agent_graph(
     builder.add_conditional_edges("run_tool", route_after_tool, ["act", "prepare_access", "await_step_decision", END])
     builder.add_edge("prepare_input", "await_input")
     # Spec 055 §5: requester trả lời câu cha hỏi trong lượt trả lời → câu đó chuyển cho run con đang hỏi.
-    builder.add_conditional_edges("await_input", lambda state: "relay_answer" if state.get("child_question") else "act",
-                                  ["relay_answer", "act"])
+    builder.add_conditional_edges(
+        "await_input", lambda state: ("relay_answer" if state.get("child_question")
+                                      else "guidance_turn" if state.get("guidance_wake") is not None else "act"),
+        ["relay_answer", "guidance_turn", "act"])
     builder.add_edge("prepare_access", "await_access")
     builder.add_conditional_edges("await_access", route_after_access,
                                   ["act", "synthesize", "revise", "repair", "run_tool", "apply_effect"])
-    builder.add_conditional_edges("await_children",
-                                  lambda state: "answer_turn" if state.get("child_question") else "synthesize",
-                                  ["answer_turn", "synthesize"])
+    builder.add_conditional_edges(
+        "await_children", lambda state: ("answer_turn" if state.get("child_question")
+                                         else "guidance_turn" if state.get("guidance_wake") is not None else "synthesize"),
+        ["answer_turn", "guidance_turn", "synthesize"])
+    # Spec 066 §3: lượt chỉ dẫn → nhắn việc / hỏi requester / chờ tiếp, rồi chờ lại đúng các con cũ.
+    builder.add_conditional_edges("guidance_turn", route_after_guidance,
+                                  ["send_task_messages", "prepare_input", "end_guidance"])
+    builder.add_edge("send_task_messages", "await_children")
+    builder.add_edge("end_guidance", "await_children")
     builder.add_conditional_edges("answer_turn", route_after_answer, ["prepare_input", "deliver_answer"])
     builder.add_edge("deliver_answer", "await_children")
     builder.add_edge("relay_answer", "await_children")

@@ -435,6 +435,9 @@ class DelegationRequest(_Model):
     # Spec 042: bước của kế hoạch đã áp dụng mà việc giao này thực hiện; None = không thuộc bước nào (platform tự gắn khi
     # agent nhận khớp đúng một bước chưa xong; không khớp thì việc vẫn chạy, không có thẻ bước — Spec 062 sửa đổi 10/10).
     plan_step_id: str | None = None
+    # Spec 066 §2: `assignment_id` của một việc đã xong mà bên giao đã giao trước đó trong cùng hội thoại cho cùng agent
+    # đích — việc này tiếp nối việc đó (cùng luồng, agent nhận mang trao đổi của chuỗi). None = việc mới, ngữ cảnh sạch.
+    continue_task: str | None = None
 
 
 class MeetingQuery(_Model):
@@ -1260,10 +1263,42 @@ class JoinTaskOutcome(_Model):
     task_number: int = Field(ge=1)
 
 
+# Spec 066 §3: trần số `task_message` của một lượt (một response gọi nhiều lần, mỗi lần một việc).
+MAX_TASK_MESSAGES_PER_TURN = 8
+
+
+class TaskMessageItem(_Model):
+    """Một chỉ dẫn agent giao việc gửi vào việc đang chạy nó đã giao (con trực tiếp)."""
+
+    assignment_id: str = Field(min_length=1)
+    text: str = Field(min_length=1, max_length=4000)
+
+    @model_validator(mode="after")
+    def _not_blank(self) -> "TaskMessageItem":
+        if not self.text.strip():
+            raise ValueError("task_message cần nội dung")
+        return self
+
+
+class TaskMessageOutcome(_Model):
+    """Spec 066 §3: lượt `guidance_waiting` của run đang chờ con — gửi chỉ dẫn vào các việc đang chạy run này đã giao
+    (cơ chế điều hướng Spec 055 §4, tác giả = agent giao việc), rồi run chờ con tiếp. Không cấp quyền."""
+
+    outcome_kind: Literal["task_message"] = "task_message"
+    messages: list[TaskMessageItem] = Field(min_length=1, max_length=MAX_TASK_MESSAGES_PER_TURN)
+
+
+class KeepWaitingOutcome(_Model):
+    """Spec 066 §3: lượt `guidance_waiting` không cần nhắn việc nào — run chờ con tiếp (chỉ dẫn vẫn ở history)."""
+
+    outcome_kind: Literal["keep_waiting"] = "keep_waiting"
+
+
 Outcome = Annotated[
     Union[ToolRequestOutcome, ToolCallOutcome, DelegateOutcome, HumanRequestOutcome, StepApprovalOutcome,
           FinalOutcome, FailureOutcome, OpenDebateOutcome, DebateAssessmentOutcome, DebateSummaryOutcome,
-          PlanProposalOutcome, ToolBatchOutcome, AskParentOutcome, AnswerChildOutcome, JoinTaskOutcome],
+          PlanProposalOutcome, ToolBatchOutcome, AskParentOutcome, AnswerChildOutcome, JoinTaskOutcome,
+          TaskMessageOutcome, KeepWaitingOutcome],
     Field(discriminator="outcome_kind"),
 ]
 OUTCOME_ADAPTER: TypeAdapter[Outcome] = TypeAdapter(Outcome)
@@ -1526,8 +1561,10 @@ class ModelContext(_Model):
     # bị trả lại vì không hợp lệ (`feedback` mang quyết định/thông báo).
     # Spec 055 §5: `answer_child` = lượt trả lời của agent cha khi một run con hỏi (`feedback` mang câu hỏi): chỉ trả lời
     # (`answer_child`) hoặc hỏi requester, không giao việc mới.
+    # Spec 066 §3: `guidance_waiting` = lượt của run đang chờ con khi có chỉ dẫn mới cho nó (history mang chỉ dẫn,
+    # `feedback` mang các việc đang chạy): chỉ `task_message`, `ask_requester` hoặc `keep_waiting`.
     phase: Literal["act", "synthesize", "revise", "repair", "step_decided", "debate_assess", "debate_summarize",
-                   "finalize", "plan_decided", "answer_child"]
+                   "finalize", "plan_decided", "answer_child", "guidance_waiting"]
     objective: str
     input_refs: list[str] = []
     scope_ref: str
@@ -1590,3 +1627,7 @@ class ModelContext(_Model):
     # Spec 062 §5: lượt đầu của run gốc — việc khác của chính requester với cùng agent gốc còn đang chạy trong hội thoại,
     # mỗi việc một dòng "#n · tên việc · trạng thái" (dữ liệu, không phải chỉ dẫn); rỗng ở lượt khác.
     running_tasks: list[str] = []
+    # Spec 066 §2: lượt đầu của run có delegates — việc đã xong bạn (agent này) đã giao cho chính requester trong hội thoại,
+    # mới nhất trước, mỗi việc một dòng "assignment_id · @agent · tên việc · trạng thái · giờ" (dữ liệu, không phải chỉ
+    # dẫn); dùng để chọn `continue_task`. Rỗng ở lượt khác.
+    handed_tasks: list[str] = []

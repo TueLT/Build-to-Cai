@@ -163,6 +163,9 @@ class AgentThreadServices:
             if kind in {"ask_parent", "answer_child"}:
                 # Spec 055 §5: câu hỏi của con (gửi @cha) / câu trả lời của cha (gửi @con) giữ nguyên loại.
                 to_agent_ref = thread["from_agent_ref"] if kind == "ask_parent" else thread["to_agent_ref"]
+            elif kind == "guidance" and row["author_ref"] == thread["from_agent_ref"]:
+                # Spec 066 §4: agent giao việc nhắn vào việc (`task_message`) — "A01 → @A02 …".
+                to_agent_ref = thread["to_agent_ref"]
             elif kind not in _DIALOGUE_KINDS and (row["author_ref"] != thread["to_agent_ref"] or kind == "message"):
                 kind = "reply"  # câu người trả lời agent con (gửi ở hội thoại chính)
             items.append(self._item(
@@ -220,7 +223,7 @@ class AgentThreadServices:
             select(assignments.c.assignment_id, assignments.c.parent_run_id, assignments.c.child_run_id,
                    assignments.c.delegation_key, assignments.c.target_agent_id, assignments.c.objective, assignments.c.status,
                    assignments.c.result, assignments.c.created_at, assignments.c.updated_at,
-                   assignments.c.created_seq, assignments.c.reference_assignment_ids,
+                   assignments.c.created_seq, assignments.c.reference_assignment_ids, assignments.c.thread_root_id,
                    parent.c.agent_id.label("parent_agent_id"), parent.c.request_id.label("parent_request_id"),
                    parent.c.initiator_id.label("parent_initiator_id"),
                    parent.c.status.label("parent_status"),
@@ -311,6 +314,7 @@ class AgentThreadServices:
                 "plan_step": step_refs.get((row.parent_run_id, row.delegation_key)),
                 "requester_ref": requesters.get(request_id) or row.parent_initiator_id,
                 "reference_assignment_ids": list(row.reference_assignment_ids or []),
+                "thread_root_id": row.thread_root_id,
             })
         return result
 

@@ -19,12 +19,13 @@ IN_FLIGHT_RUN_STATUSES = frozenset({"queued", "running"})
 _TREE_SQL = text(
     """
     WITH RECURSIVE tree AS (
-        SELECT run_id, parent_run_id, status, 0 AS depth FROM runs WHERE run_id = :root
+        SELECT run_id, parent_run_id, status, guidance_revision, guidance_seen_revision, 0 AS depth
+        FROM runs WHERE run_id = :root
         UNION ALL
-        SELECT r.run_id, r.parent_run_id, r.status, t.depth + 1
+        SELECT r.run_id, r.parent_run_id, r.status, r.guidance_revision, r.guidance_seen_revision, t.depth + 1
         FROM runs r JOIN tree t ON r.parent_run_id = t.run_id
     )
-    SELECT run_id, parent_run_id, status FROM tree ORDER BY depth, run_id
+    SELECT run_id, parent_run_id, status, guidance_revision, guidance_seen_revision FROM tree ORDER BY depth, run_id
     """
 )
 
@@ -73,7 +74,8 @@ def interrupted_step(conn: Connection, root_run_id: str) -> tuple[str, str, str 
       đường thường);
     - `("child", parent_run_id, assignment_id)`: assignment agent đã `dispatched` mà run con chưa được tạo;
     - `("dispatch", parent_run_id, None)`: assignment `pending_dispatch` dưới run cha đang `waiting_children`;
-    - `("question", parent_run_id, None)`: run con `waiting_parent` dưới run cha `waiting_children` (Spec 055 §5).
+    - `("question", parent_run_id, None)`: run con `waiting_parent` dưới run cha `waiting_children` (Spec 055 §5);
+    - `("guidance", run_id, None)`: run `waiting_children` có chỉ dẫn chưa thấy (Spec 066 §3), run cấp cao nhất trước.
     """
     tree = run_tree(conn, root_run_id)
     running = [run for run in tree if run["status"] in IN_FLIGHT_RUN_STATUSES]
@@ -83,6 +85,10 @@ def interrupted_step(conn: Connection, root_run_id: str) -> tuple[str, str, str 
     parent = _open_question(tree, status_of)
     if parent is not None:
         return "question", parent, None
+    guided = next((run["run_id"] for run in tree if run["status"] == "waiting_children"
+                   and (run.get("guidance_revision") or 0) > (run.get("guidance_seen_revision") or 0)), None)
+    if guided is not None:
+        return "guidance", guided, None
     pending = conn.execute(select(
         assignments.c.assignment_id, assignments.c.parent_run_id, assignments.c.status, assignments.c.assignee_kind,
         assignments.c.child_run_id,

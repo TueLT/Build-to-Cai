@@ -4,6 +4,10 @@
   `addressed_to` = agent của run, `thread_id` = assignment của run con; run gốc: NULL) và tăng `runs.guidance_revision`.
   Graph đọc chỉ dẫn mới ở đầu lượt model kế tiếp của run (`PgRunSteering.guidance_since`); không interrupt, không ngắt lời
   gọi đang chạy. Run đang chờ (con, người) giữ chỉ dẫn tới khi chạy tiếp.
+- **Chỉ dẫn của agent giao việc** (Spec 066 §3, `task_message`): cùng tin `msg:<run con>:guidance:<n>` nhưng tác giả là
+  agent của run cha (`record_parent_guidance`, trong lượt worker); graph của run con đọc như điều hướng (`from_parent`).
+  Run đang chờ con có chỉ dẫn chưa thấy (`guidance_revision > guidance_seen_revision`) được đánh thức một lượt
+  (`pending_guidance_ancestor`, quét của worker).
 - **Dừng**: cờ `runs.stop_requested_at` của run; run đó và cây con của nó kết thúc ở điểm an toàn kế tiếp với kết quả một
   phần `stopped_by_user` (graph), run đang chờ người/chờ provider/tạm dừng thì worker đóng (`stopped_waiting_runs`). Run
   cha nhận như kết quả con và làm tiếp.
@@ -25,6 +29,8 @@ from persistence.schema import (
 )
 
 GUIDANCE_OPERATION = "run.guidance"
+# Spec 066 §3: idempotency của `task_message` theo (org, agent giao việc, operation, key do graph dựng).
+TASK_MESSAGE_OPERATION = "run.task_message"
 GUIDANCE_MESSAGE_PREFIX = "msg:{run_id}:guidance:"
 
 
@@ -133,6 +139,87 @@ def record_guidance(engine: Engine, *, org_id: str, run_id: str, actor_id: str, 
     return message_id
 
 
+def record_parent_guidance(engine: Engine, *, parent_run_id: str, assignment_id: str, text: str,
+                           key: str) -> dict[str, Any]:
+    """Spec 066 §3: chỉ dẫn của agent run cha cho run con trực tiếp đang chạy (`task_message`) — tin
+    `msg:<run con>:guidance:<n>` (tác giả = agent cha, `addressed_to` = agent con, `thread_id` = việc), tăng
+    `runs.guidance_revision` của run con, audit `run.task_message_sent`, event `message.created`. Trong lượt worker (kiểm
+    lease, Spec 044). Idempotent theo `key` (node chạy lại trả tin cũ). Việc không phải con trực tiếp → `RunMissing`; việc
+    đã có kết quả / run con đã kết thúc → `RunNotActive`. Trả `{"message_id", "run_id", "target_agent_id"}`."""
+    import hashlib
+
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    with engine.begin() as conn:
+        check_in(conn)
+        parent = conn.execute(select(runs.c.org_id, runs.c.agent_id).where(runs.c.run_id == parent_run_id)).one_or_none()
+        if parent is None:
+            raise RunMissing(parent_run_id)
+        assignment = conn.execute(select(assignments).where(
+            assignments.c.org_id == parent.org_id, assignments.c.assignment_id == assignment_id,
+            assignments.c.parent_run_id == parent_run_id, assignments.c.assignee_kind == "agent")).one_or_none()
+        if assignment is None or assignment.child_run_id is None:
+            raise RunMissing(assignment_id)
+        previous = conn.execute(select(idempotency_keys.c.result_ref).where(
+            idempotency_keys.c.org_id == parent.org_id, idempotency_keys.c.requester_id == parent.agent_id,
+            idempotency_keys.c.operation == TASK_MESSAGE_OPERATION,
+            idempotency_keys.c.idempotency_key == key)).scalar_one_or_none()
+        if previous is not None:
+            return dict(previous)
+        child = conn.execute(select(runs).where(runs.c.run_id == assignment.child_run_id).with_for_update()).one_or_none()
+        if child is None or child.status in TERMINAL_RUN_STATUSES or assignment.result is not None:
+            raise RunNotActive("việc đã kết thúc")
+        target = run_target(conn, parent.org_id, child.run_id)
+        request_id = target.request.request_id if target.request is not None else None
+        conversation_id = child.conversation_id
+        revision = (child.guidance_revision or 0) + 1
+        message_id = guidance_message_id(child.run_id, revision)
+        conn.execute(select(conversations.c.conversation_id).where(
+            conversations.c.org_id == parent.org_id,
+            conversations.c.conversation_id == conversation_id).with_for_update()).one()
+        sequence = (conn.execute(select(func.max(messages.c.sequence)).where(
+            messages.c.org_id == parent.org_id, messages.c.conversation_id == conversation_id)).scalar() or 0) + 1
+        conn.execute(insert(messages).values(
+            message_id=message_id, org_id=parent.org_id, conversation_id=conversation_id, sequence=sequence,
+            author_ref=parent.agent_id, request_id=request_id, run_id=child.run_id, text=text, thread_id=assignment_id,
+            addressed_to=[f"agent:{child.agent_id}"]))
+        conn.execute(update(runs).where(runs.c.run_id == child.run_id).values(guidance_revision=revision))
+        result = {"message_id": message_id, "run_id": child.run_id, "target_agent_id": child.agent_id}
+        conn.execute(insert(idempotency_keys).values(
+            org_id=parent.org_id, requester_id=parent.agent_id, operation=TASK_MESSAGE_OPERATION, idempotency_key=key,
+            payload_digest=digest, result_ref=result))
+        append_event(conn, org_id=parent.org_id, aggregate_type="message", aggregate_id=message_id,
+                     event_type="message.created",
+                     payload={"conversation_id": conversation_id, "message_id": message_id, "sequence": sequence},
+                     audience={"conversation_id": conversation_id}, correlation_id=request_id or child.run_id)
+        append_audit(conn, org_id=parent.org_id, actor_id=parent.agent_id, event="run.task_message_sent",
+                     resource_type="run", resource_id=child.run_id, decision="guided", run_id=parent_run_id,
+                     agent_id=parent.agent_id, payload_digest=digest)
+    return result
+
+
+_PENDING_GUIDANCE_SQL = text(
+    """
+    WITH RECURSIVE up AS (
+        SELECT r.run_id, r.parent_run_id, r.status, r.guidance_revision, r.guidance_seen_revision, 0 AS depth
+        FROM runs r WHERE r.run_id = :run_id
+        UNION ALL
+        SELECT p.run_id, p.parent_run_id, p.status, p.guidance_revision, p.guidance_seen_revision, u.depth + 1
+        FROM runs p JOIN up u ON p.run_id = u.parent_run_id
+        WHERE u.depth < 64
+    )
+    SELECT run_id FROM up
+    WHERE depth > 0 AND status = 'waiting_children' AND guidance_revision > guidance_seen_revision
+    ORDER BY depth DESC LIMIT 1
+    """
+)
+
+
+def pending_guidance_ancestor(engine: Engine, run_id: str) -> str | None:
+    """Spec 066 §3: run tổ tiên (cấp cao nhất trước) của `run_id` đang chờ con mà có chỉ dẫn chưa thấy; None = không."""
+    with engine.connect() as conn:
+        return conn.execute(_PENDING_GUIDANCE_SQL, {"run_id": run_id}).scalar_one_or_none()
+
+
 def request_stop(engine: Engine, *, org_id: str, run_id: str, actor_id: str, payload_digest: str) -> None:
     """Đặt cờ Dừng cho run (idempotent: đã có cờ → không đổi). Request không `active` hoặc run đã kết thúc →
     `RunNotActive`. Audit `run.stop_requested`; event `request.status_changed` (status giữ `active`) để web đọc lại."""
@@ -178,13 +265,19 @@ class PgRunSteering:
 
     def guidance_since(self, run_id: str, seen: int) -> list[dict[str, Any]]:
         with self._engine.connect() as conn:
-            revision = conn.execute(select(runs.c.guidance_revision).where(runs.c.run_id == run_id)).scalar_one_or_none()
+            run = conn.execute(select(runs.c.guidance_revision, runs.c.parent_run_id).where(
+                runs.c.run_id == run_id)).one_or_none()
+            revision = run.guidance_revision if run is not None else None
             if not revision or revision <= seen:
                 return []
+            # Spec 066 §3: tin của agent run cha (`task_message`) là chỉ dẫn của agent giao việc, không phải requester.
+            parent_agent = conn.execute(select(runs.c.agent_id).where(
+                runs.c.run_id == run.parent_run_id)).scalar_one_or_none() if run.parent_run_id else None
             wanted = {guidance_message_id(run_id, number): number for number in range(seen + 1, revision + 1)}
             rows = conn.execute(select(messages.c.message_id, messages.c.author_ref, messages.c.text).where(
                 messages.c.message_id.in_(list(wanted)))).all()
-        return sorted(({"revision": wanted[row.message_id], "author_ref": row.author_ref, "text": row.text or ""}
+        return sorted(({"revision": wanted[row.message_id], "author_ref": row.author_ref, "text": row.text or "",
+                        **({"from_parent": True} if parent_agent and row.author_ref == parent_agent else {})}
                        for row in rows), key=lambda item: item["revision"])
 
     def stop_requested(self, run_id: str) -> bool:

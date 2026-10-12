@@ -58,6 +58,16 @@ describe('phần tạm của câu trả lời', () => {
     expect(feed([delta({ seq: 0, delta: 'x' }), delta({ seq: 1, done: true, final: false })])).toEqual({});
   });
 
+  it('F1 12/10: tin kết quả của run hoặc run đã kết thúc thay phần tạm kể cả khi tin đó có trong snapshot lúc dựng', () => {
+    const final = { ...message('msg:run-1:final'), kind: 'result' } as Message;
+    const late = { history: [final], runs: { 'run-1': run('succeeded', 4) } };
+    const drafts = feed([delta({ seq: 0, delta: 'x' }), delta({ seq: 1, done: true, final: true })], late);
+    expect(drafts['run-1'].baseMessageIds).toContain('msg:run-1:final');
+    expect(visibleAnswerDrafts(drafts, late.history, late.runs, VIEWER, 0)).toEqual([]);
+    expect(visibleAnswerDrafts(drafts, [], late.runs, VIEWER, 0)).toEqual([]);
+    expect(visibleAnswerDrafts(drafts, late.history, {}, VIEWER, 0)).toEqual([]);
+  });
+
   it('stream mới thay stream cũ; hụt seq hoặc vào giữa stream thì ẩn', () => {
     const replaced = feed([delta({ seq: 0, delta: 'cu' }), delta({ stream_id: 's2', seq: 0, delta: 'moi' })]);
     expect(replaced['run-1'].text).toBe('moi');

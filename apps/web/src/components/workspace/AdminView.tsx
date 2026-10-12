@@ -269,12 +269,14 @@ function RunsChartCard({ devUser }: AdminViewProps) {
   );
 }
 
-/** Thẻ "Template hiện hành": version đang áp dụng, số agent và số yêu cầu sửa đang chờ duyệt. */
+/** Thẻ "Template hiện hành": version đang áp dụng, số agent (và số yêu cầu sửa Spec 058 chờ duyệt khi bật cờ). */
 function TemplateCard({ devUser }: AdminViewProps) {
   const { t } = useTranslation();
   const { agents } = useDirectory();
   const versions = useApiResource((signal) => listAdminTemplateVersions({ devUser, signal, query: { limit: 1 } }), [devUser]);
-  const pending = useApiResource((signal) => listTemplateChanges({ devUser, signal, status: 'pending' }), [devUser]);
+  // Spec 065 §8: yêu cầu sửa Template (Spec 058) đã tháo UI → không đếm (cùng cờ).
+  const pending = useApiResource((signal) => TEMPLATE_CHANGE_REQUESTS_UI
+    ? listTemplateChanges({ devUser, signal, status: 'pending' }) : Promise.resolve(null), [devUser]);
   const current = versions.data?.items.find((item) => item.current) ?? versions.data?.items[0];
   const row = (label: string, value: React.ReactNode) => (
     <div className="flex items-baseline justify-between gap-3"><dt className="text-[var(--muted-foreground)]">{label}</dt><dd className="text-right">{value}</dd></div>
@@ -286,7 +288,7 @@ function TemplateCard({ devUser }: AdminViewProps) {
         {row(t('admin.overview.templateName'), current ? <span className="badge mono">{current.template_id} · v{current.version}</span> : '—')}
         {row(t('admin.overview.templateSavedBy'), current ? `${current.created_by} · ${formatTime(current.created_at)}` : '—')}
         {row(t('admin.overview.templateAgents'), <b className="mono">{agents.length}</b>)}
-        {row(t('admin.overview.templatePending'), pending.error ? '—' : <b className="mono">{pending.data?.items?.length ?? 0}</b>)}
+        {TEMPLATE_CHANGE_REQUESTS_UI && row(t('admin.overview.templatePending'), pending.error ? '—' : <b className="mono">{pending.data?.items?.length ?? 0}</b>)}
       </dl>
     </section>
   );

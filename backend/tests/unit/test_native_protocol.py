@@ -254,6 +254,8 @@ def test_native_call_maps_to_the_same_outcome_as_decision(phase, decided, name, 
 
 # Spec 055 §5: trao đổi con ↔ cha chỉ có ở protocol native (envelope `_Decision` không đổi).
 NATIVE_ONLY_KINDS = {"ask_parent", "answer_child", "task_join"}  # Spec 062 §5: task_join chỉ có ở protocol native
+# Spec 066 §3: lượt chỉ dẫn lúc chờ con (`task_message`, `keep_waiting`) chỉ có ở protocol native.
+NATIVE_ONLY_KINDS |= {"task_message", "keep_waiting"}
 
 
 def test_every_outcome_kind_has_a_function():
@@ -262,8 +264,10 @@ def test_every_outcome_kind_has_a_function():
                for _, decided, _, _ in TABLE}
     assert kinds - NATIVE_ONLY_KINDS == covered
     functions = catalog(full_context(can_ask_parent=True, can_join_task=True)).functions
-    for kind in kinds - {"tool_request", "tool_call"}:
+    for kind in kinds - {"tool_request", "tool_call", "task_message"}:
         assert any(item.control and item.outcome_kind == kind for item in functions), kind
+    # Spec 066 §3: task_message không "đứng một mình" (nhiều lời gọi gộp lại).
+    assert any(not item.control and item.outcome_kind == "task_message" for item in functions)
 
 
 def test_join_task_function_only_in_root_runs_and_only_called_with_running_tasks():

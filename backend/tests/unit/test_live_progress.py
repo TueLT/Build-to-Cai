@@ -16,6 +16,7 @@ from domain.message_report import message_report, report_lines, text_with_report
 from harness.runtime.native_protocol import PROGRESS_RULE, native_rules
 from harness.runtime.source_handles import PLAIN_LANGUAGE_RULE
 from harness.runtime.planning import plan_question
+from harness.runtime.source_views import ToolDisplay
 from harness.runtime.progress import (
     ACTIVITY_LABEL_CHARS, PROGRESS_NOTE_CHARS, clean_note, fallback_note, first_sentence, model_text_capture,
     publish_model_text, reset_model_text, response_text, tool_activity_label,
@@ -110,7 +111,10 @@ def test_fallback_note_for_one_delegation_and_tools():
     batch = {"outcome_kind": "tool_batch", "calls": [
         {"outcome_kind": "tool_request", "tool": "metrics_query", "metric_query": {"metric_id": "FIXTURE_metric_a"}},
         {"outcome_kind": "tool_call", "tool_id": "fixture-db.export_rows", "args": {"window": "04-06", "area": "A"}}]}
-    assert fallback_note(batch, [], name) == "Đang đọc số liệu FIXTURE_metric_a; gọi export_rows 04-06 · A."
+    assert fallback_note(batch, [], name) == "Đang đọc số liệu FIXTURE_metric_a; đọc dữ liệu."
+    tools = {"export_rows": ToolDisplay(title="Bảng mẫu FIXTURE")}
+    assert fallback_note(batch, [], name, tools=tools) == ("Đang đọc số liệu FIXTURE_metric_a; đọc dữ liệu: Bảng mẫu "
+                                                           "FIXTURE.")
     failed = [{"agent_id": topo.KB, "status": "failed"}]
     assert fallback_note({"outcome_kind": "final"}, failed, name) == "Chuyên viên tài liệu không hoàn thành phần việc."
     assert fallback_note({"outcome_kind": "final"}, [], name) is None
@@ -121,7 +125,17 @@ def test_tool_activity_label_is_short_and_has_no_result():
     label = tool_activity_label({"outcome_kind": "tool_request", "tool": "knowledge_search",
                                  "knowledge_query": long_args})
     assert label.startswith("tra cứu tài liệu FIXTURE") and len(label) <= ACTIVITY_LABEL_CHARS
-    assert tool_activity_label({"outcome_kind": "tool_call", "tool_id": "fixture.list", "args": {}}) == "gọi list"
+    assert tool_activity_label({"outcome_kind": "tool_call", "tool_id": "fixture.list", "args": {}}) == "đọc dữ liệu"
+
+
+def test_files_label_uses_the_file_name_never_the_raw_id():
+    """F11 (sửa đổi 12/10/2026): `files_save` theo `file_id` — graph điền tên file trước khi dựng nhãn; không có tên thì
+    nhãn không có id `rf_…`."""
+    by_id = {"outcome_kind": "tool_request", "tool": "files_save",
+             "conversation_files_query": {"op": "keep", "file_id": "rf_fe3da3da0c47450fa6ea04f2f901a825"}}
+    assert tool_activity_label(by_id) == "lưu file vào hội thoại"
+    named = {**by_id, "conversation_files_query": {**by_id["conversation_files_query"], "name": "Bao-cao.docx"}}
+    assert tool_activity_label(named) == "lưu file Bao-cao.docx vào hội thoại"
 
 
 def test_clean_note_and_first_sentence():
@@ -221,13 +235,29 @@ def test_message_kinds_of_agent_dialogue_spec_055():
     assert agent_ref("stock-analyst") == "agent:stock-analyst"
 
 
-def test_tool_activity_label_hides_opaque_ids():
-    """Retest 04/10: ID máy (vd ID file Drive) không hiện trong dòng trạng thái; đối số đọc được vẫn hiện."""
+def test_tool_activity_label_never_shows_connector_tool_ids_or_args():
+    """Sửa 12/10/2026 (thay retest 04/10): nhãn tool connector là loại việc + tên đọc được theo Template, không bao giờ tool
+    id hay args thô ("Gọi sheets_read raw__geo!A1:H13"); args xem ở chi tiết dòng vết."""
     from harness.runtime.progress import tool_activity_label
 
-    drive = tool_activity_label({"outcome_kind": "tool_call", "tool_id": "google.sheets_describe",
-                                 "args": {"file_id": "1mvag9iJSDa1rbKVoojC_z2VT5r24vSu4H_v-DV1g?sk"}})
-    assert "1mvag9" not in drive and "sheets_describe" in drive
-    search = tool_activity_label({"outcome_kind": "tool_call", "tool_id": "google.drive_search",
-                                  "args": {"query": "FIXTURE danh mục điểm"}})
-    assert "FIXTURE danh mục điểm" in search
+    tools = {
+        "sheets_read": ToolDisplay(title="Bảng tính FIXTURE"),
+        "sheets_describe": ToolDisplay(kind="lookup", title="Bố cục bảng tính FIXTURE"),
+        "doc_read": ToolDisplay(kind="document", title="Tài liệu FIXTURE"),
+        "export_rows": ToolDisplay(title="Dữ liệu FIXTURE", name_arg="view",
+                                   value_titles={"v_status": "Tình trạng FIXTURE"}),
+    }
+    def label(tool_id: str, args: dict) -> str:
+        return tool_activity_label({"outcome_kind": "tool_call", "tool_id": tool_id, "args": args}, tools=tools)
+
+    read = label("sheets_read", {"range": "raw__geo!A1:H13"})
+    assert read == "đọc dữ liệu: Bảng tính FIXTURE"
+    assert label("google.sheets_describe", {"file_id": "1mvag9iJSDa1rbKVoojC_z2VT5r24vSu4H_v-DV1g?sk"}) == (
+        "tra cứu: Bố cục bảng tính FIXTURE")
+    assert label("doc_read", {"file_id": "x"}) == "đọc tài liệu: Tài liệu FIXTURE"
+    assert label("export_rows", {"view": "fixture.v_status", "at": "2026-09-29 06:00"}) == "đọc dữ liệu: Tình trạng FIXTURE"
+    assert label("export_rows", {"view": "v_khac"}) == "đọc dữ liệu: Dữ liệu FIXTURE"
+    bare = label("drive_search", {"query": "raw__geo", "limit": 10})
+    assert bare == "đọc dữ liệu"
+    for text in (read, bare):
+        assert "raw__geo" not in text and "sheets_read" not in text and "drive_search" not in text

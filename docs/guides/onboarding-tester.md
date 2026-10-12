@@ -64,7 +64,7 @@ npm run fleet:clock -- --status
 
 1. Mở http://127.0.0.1:5173.
 2. Chọn người mẫu: `user-fleet-manager` (Quản lý đội xe), `user-fleet-workshop` (Trưởng xưởng), `user-fleet-admin`
-   (Quản trị).
+   (Quản trị — không thuộc phòng "Điều hành đội xe"; dùng cho màn Quản trị, ticket và trợ lý quản trị).
 3. Mở phòng "Điều hành đội xe", gõ ví dụ `@A01 Quản lý đội xe sao sáng nay nhiều xe nằm không chạy được thế? xem giúp tôi`.
 
 Xóa lịch sử chat giữa các lần thử:

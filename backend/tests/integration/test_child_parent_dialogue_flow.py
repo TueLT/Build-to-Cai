@@ -31,6 +31,7 @@ class Script:
         self.requests: list[tuple[str, str, dict, dict]] = []
         self.calls = 0
         self.ask_requester = False  # lượt trả lời của ORCH hỏi requester thay vì tự trả lời
+        self.continue_previous = False  # Spec 066 §2: ORCH tiếp nối việc đầu trong handed_tasks
 
     def __call__(self, request: dict):
         context = native_context(request)
@@ -47,9 +48,11 @@ class Script:
             assignment = re.search(r"assignment_id=(\S+?)\)", context["feedback"]).group(1)
             return "answer_child", {"assignment_id": assignment, "answer": ANSWER}
         if agent == ORCH and phase == "act":
+            handed = context.get("handed_tasks") or []
+            previous = handed[0].split(" · ")[0] if handed and self.continue_previous else None
             return "delegate", {"assignments": [
                 {"delegation_key": "metrics", "target_agent_id": ANALYST, "objective": "FIXTURE phân tích đơn trễ",
-                 "input_refs": [], "plan_step_id": None}]}
+                 "input_refs": [], "plan_step_id": None, "continue_task": previous}]}
         if agent == ORCH:
             return "final_answer", {"summary": "FIXTURE tổng hợp", "report": None}
         if "ask_parent" not in [name for name, _ in context.get("_native_calls", [])]:
@@ -138,8 +141,10 @@ def test_child_asks_parent_parent_or_requester_answers_and_redelegation_remember
     dialogue = {item["message_id"]: item for item in main if item["message_id"] in {ask_id, answer_id}}
     assert {item["thread_id"] for item in dialogue.values()} == {asg1.assignment_id} and len(dialogue) == 2
 
-    # --- Lượt 2: giao lại cùng agent → trí nhớ + liên kết việc (acceptance 13); cha hỏi requester (acceptance 11) ---
+    # --- Lượt 2: giao lại cùng agent, tiếp nối việc 1 (`continue_task`, Spec 066 §2 — thay liên kết tự động của Q19) →
+    # trí nhớ của chuỗi + liên kết việc (acceptance 13); cha hỏi requester (acceptance 11) ---
     script.ask_requester = True
+    script.continue_previous = True
     before = len(script.requests)
     post(client, headers, conversation_id, "FIXTURE kiểm tra lại đơn xuất trễ")
     with postgres_checkpointer(database_url) as cp:
@@ -147,7 +152,9 @@ def test_child_asks_parent_parent_or_requester_answers_and_redelegation_remember
         second = worker.poll_once()
         assert second.status == "waiting_human", second
         asg2, _, _ = tree(engine, second.run_id)
-        assert asg2.reference_assignment_ids == [asg1.assignment_id]
+        assert asg2.reference_assignment_ids == [asg1.assignment_id] and asg2.thread_root_id == asg1.assignment_id
+        (_, _, act_context), *_ = script.of(ORCH, before)
+        assert act_context["handed_tasks"][0].startswith(f"{asg1.assignment_id} · ")
         child = client.get(f"/api/v1/runs/{asg2.child_run_id}", headers=headers(MANAGER)).json()
         assert child["status"] == "waiting_parent" and child["wait_reason"] is None
         threads = client.get(f"/api/v1/conversations/{conversation_id}/threads", headers=headers(MANAGER)).json()
@@ -155,6 +162,7 @@ def test_child_asks_parent_parent_or_requester_answers_and_redelegation_remember
         assert (summary["status"], summary["with_state"], summary["with_ref"]) == ("waiting_parent", "parent_answer",
                                                                                   ORCH)
         assert summary["reference_assignment_ids"] == [asg1.assignment_id]
+        assert summary["thread_root_id"] == asg1.assignment_id
 
         # Con nhớ việc trước của chính nó (câu hỏi, câu trả lời, kết quả) — không phải history của cha.
         (_, _, remembered), *_ = script.of(ANALYST, before)

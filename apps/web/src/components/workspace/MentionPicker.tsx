@@ -66,15 +66,25 @@ export function useMentionPicker({ value, setValue, agents, members = [], leadAg
 
   /**
    * Ref được @ trong chữ sắp gửi, theo thứ tự xuất hiện, không lặp. Mỗi "@" (ở đầu hoặc sau khoảng trắng) khớp tên dài
-   * nhất bắt đầu tại đó, để "@A01 Quản lý đội xe" không bị nhận nhầm thành một tên ngắn hơn trùng phần đầu.
+   * nhất bắt đầu tại đó, để "@A01 Quản lý đội xe" không bị nhận nhầm thành một tên ngắn hơn trùng phần đầu. F16 (sửa đổi
+   * 12/10/2026): agent còn nhận theo tên ngắn gõ tay — từ đầu của tên khi chỉ một agent có từ đó ("@A01 …"), hoặc agent_id.
    */
   const mentionsFor = (text: string) => {
-    const byLength = [...options].sort((a, b) => b.label.length - a.label.length);
+    const firstWord = (label: string) => (label.includes(' ') ? label.split(' ')[0] : '');
+    const firstWords = options.filter((option) => option.agent).map((option) => firstWord(option.label));
+    const names = options.flatMap((option) => [
+      { name: option.label, ref: option.ref },
+      ...(option.agent ? [
+        { name: option.agent.agent_id, ref: option.ref },
+        ...(firstWord(option.label) && firstWords.filter((word) => word === firstWord(option.label)).length === 1
+          ? [{ name: firstWord(option.label), ref: option.ref }] : []),
+      ] : []),
+    ]).filter((item) => item.name).sort((a, b) => b.name.length - a.name.length);
     const refs: string[] = [];
     for (let at = text.indexOf('@'); at !== -1; at = text.indexOf('@', at + 1)) {
       if (at > 0 && !/\s/.test(text[at - 1])) continue;
-      const hit = byLength.find((option) => option.label && text.startsWith(option.label, at + 1)
-        && !NAME_CHAR.test(text.charAt(at + 1 + option.label.length)));
+      const hit = names.find((item) => text.startsWith(item.name, at + 1)
+        && !NAME_CHAR.test(text.charAt(at + 1 + item.name.length)));
       if (hit && !refs.includes(hit.ref)) refs.push(hit.ref);
     }
     return refs;

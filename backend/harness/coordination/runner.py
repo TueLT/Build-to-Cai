@@ -12,6 +12,7 @@ Mọi thông số vận hành (budget, timeout, nhịp poll, hạn approval, lô
 giá trị khởi điểm tại .env.example; thiếu/sai config thì dừng khởi động.
 """
 
+import contextvars
 import logging
 import os
 import signal
@@ -92,6 +93,7 @@ from integrations.mcp_client import McpSettings
 from integrations.mcp_gateway import McpToolGateway
 from integrations.meeting_time import meeting_time_port
 from task_services.task_join import PgTaskJoin
+from task_services.task_context import PgTaskContext, task_messages_limit
 from task_services.template_changes import TemplateChangeToolPort
 from integrations.source_registry import TemplateSources
 from knowledge.embedding import OpenAIEmbedder, load_embedding_config
@@ -109,9 +111,9 @@ from persistence.blobs import BlobGarbageCollector
 from persistence.checkpoint import postgres_checkpointer
 from persistence.conversation_files import PgRunAttachments
 from persistence.debates import PgDebateStore
-from persistence.plans import PgPlanStore
+from persistence.plans import PgPlanPort, PgPlanStore
 from persistence.request_waits import PgPauseGate
-from persistence.run_steering import PgRunSteering
+from persistence.run_steering import PgRunSteering, pending_guidance_ancestor
 from persistence.db import create_engine_from_env, database_url
 from persistence.effect import PgEffectPort, ToolEffectCall
 from persistence.effect_gates import PolicyEffectGates
@@ -139,6 +141,42 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 class MissingSetting(RuntimeError):
     pass
+
+
+class GuidanceWakeHook:
+    """Spec 066 §3: đầu mỗi lượt model của run con, đánh thức run tổ tiên đang chờ con có chỉ dẫn mới (cấp cao nhất trước)
+    để lượt `guidance_waiting` của nó chạy — và tin `task_message` tới — trước khi run con đọc chỉ dẫn. Cả cây chạy trong
+    một lượt worker (giữ lease request gốc) nên quét của worker chỉ tới khi cây ổn định; hook là đường trong lượt.
+
+    Lượt của run tổ tiên chạy đồng bộ trên context riêng (không thừa kế config LangGraph của node run con đang chạy) với
+    cùng fence của lượt worker (Spec 044). CAS `waiting_children → running` của `Coordinator.wake_for_guidance` bảo đảm mỗi
+    chỉ dẫn chỉ một lượt dù nhiều run con (dispatch song song) cùng gọi."""
+
+    MAX_WAKES = 8
+
+    def __init__(self, engine) -> None:
+        self._engine = engine
+        self._coordinator: Coordinator | None = None
+
+    def bind(self, coordinator: Coordinator) -> None:
+        self._coordinator = coordinator
+
+    def __call__(self, run_id: str) -> None:
+        if self._coordinator is None:
+            return
+        from persistence.lease_fence import current
+
+        fence = current()
+        for _ in range(self.MAX_WAKES):
+            target = pending_guidance_ancestor(self._engine, run_id)
+            if target is None or not contextvars.Context().run(self._wake, fence, target):
+                return
+
+    def _wake(self, fence, target: str) -> bool:
+        from persistence.lease_fence import holding
+
+        with holding(fence):
+            return self._coordinator.wake_for_guidance(target)
 
 
 # Trần an toàn cho dispatch song song: mỗi nhánh mở connection DB ngắn hạn (pool SQLAlchemy mặc định
@@ -845,6 +883,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     member_questions = PgMemberQuestions(services)
     # Spec 062 §5: việc đang chạy của requester và `task_join` (cùng service với route reply/guidance).
     task_join = PgTaskJoin(services)
+    # Spec 066: việc đã giao để tiếp nối (`continue_task`) và nhắn vào việc đang chạy (`task_message`).
+    task_context = PgTaskContext(services)
+    max_task_messages = task_messages_limit()
     debate_access = DebateSourceAccess(services, policies)
     debates = PgDebateStore(engine)
     # Spec 054: event `run.plan_updated` phát ngay sau khi lưu (như dòng hoạt động), không đợi hết lượt worker.
@@ -982,6 +1023,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         # Một phạm vi kiểm quyền cho cả lượt dựng context (Spec 059 áp cho worker) + span `context:build` (Spec 038).
         model = ContextBuildModel(model, services, trace=tracer.record_step)
         run_store = PgPinnedRunStore(engine, snapshot)
+        # Spec 062 (sửa đổi 12/10/2026, F5/F6): kế hoạch áp dụng ngay được lưu ngay; giờ của bản theo database.
+        plan_port = PgPlanPort(engine, plans, run_store)
         # Spec 063 §3 (C1): file kèm của skill theo snapshot đã pin; byte scripts/assets trong kho blob của org của run.
         skill_org = snapshot.template.org_id
         skill_loader = SkillLoader(registry.skills_for_agent, agent_skills_max_tokens, folder=registry.skill_folder,
@@ -1013,6 +1056,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 answer_stream=answer_stream, activity=activity,
                 files=traced(reader) if FILES_READ_TOOL_ID in bound else None, context_policy=context_policy,
                 cached_input_weight=settings.cached_input_weight, planning=plan_policy_for(config),
+                plan_store=plan_port,
                 memory=traced(memory_port) if "memory" in bound else None,
                 meeting=traced(meeting) if MEETING_TOOL_ID in bound else None,
                 template_change=traced(template_changes) if TEMPLATE_CHANGE_TOOL_ID in bound else None,
@@ -1033,7 +1077,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 if registry.skills_for_agent(config.agent_id) else None,
                 pause=pause_gate, provider_backoff=provider_backoff, agent_names=agent_names, steering=steering,
                 member_questions=member_questions, access_question=explain_access, source_catalog=catalog,
-                task_join=task_join),
+                task_join=task_join, task_context=task_context, max_task_messages=max_task_messages,
+                guidance_wake=guidance_wake),
                 metadata=trace_metadata)
 
         def explain_access(refs: list[str]) -> str | None:
@@ -1045,6 +1090,10 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         pause_gate = PgPauseGate(engine)
         # Spec 055 §4: chỉ dẫn và cờ Dừng của riêng run, đọc ở điểm an toàn của graph.
         steering = PgRunSteering(engine)
+        # Spec 066 §3: đánh thức run giao việc có chỉ dẫn mới ở đầu lượt model của run con (gắn coordinator bên dưới).
+        guidance_wake = GuidanceWakeHook(engine)
+        # Spec 066 §1: run pin snapshot trước spec giữ hành vi cũ (tự liên kết việc trước + trí nhớ mọi việc đã xong).
+        legacy_context = snapshot.task_context is None
         trace_metadata = {"template_id": template.template_id, "template_version": snapshot.template.version}
 
         agents = registry.agents()
@@ -1068,21 +1117,28 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         # Spec 054 §7: bộ duyệt tự động dùng chung recorder (bản xem trước tính một lần); token vào cây run của request.
         auto_approver = (PgAutoApprover(engine, classifier=classifier, recorder=recorder, store=approvals,
                                         budget=tree_budget, tracer=tracer) if classifier is not None else None)
-        return {agent_id: Coordinator(
+        coordinators = {agent_id: Coordinator(
             coordinator_agent_id=agent_id, graphs=graphs, delegates=delegates, runs=run_store,
-            assignments=PgAssignmentStore(engine),
+            assignments=PgAssignmentStore(engine, legacy_references=legacy_context),
             proposals=recorder, auto_approver=auto_approver,
             child_scopes=ChildScopes(services), task_sink=PgInvestigationTaskSink(engine), human_tasks=human_tasks,
             dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
             investigate_gate=investigate_gate, disabled_agent_ids=disabled, debates=debates,
             activity=activity, budget=tree_budget, plans=plans, approval_modes=approval_modes,
-            artifacts=lambda run_id: run_artifacts(engine, run_id), child_history=child_history,
+            artifacts=lambda run_id: run_artifacts(engine, run_id),
+            child_history=lambda child, assignment: child_history(child, assignment, legacy=legacy_context),
             access_question=explain_access) for agent_id in agents}
+        # Mọi coordinator của family có đủ graph của mọi agent: một cái đủ để đẩy run tổ tiên bất kỳ trong cây.
+        if coordinators:
+            guidance_wake.bind(next(iter(coordinators.values())))
+        return coordinators
 
-    def child_history(child, assignment):
-        """Spec 055 §5: trí nhớ của run con theo requester của cây (kiểm quyền hội thoại + nguồn như history gốc)."""
+    def child_history(child, assignment, *, legacy: bool = False):
+        """Spec 066 §1–2: trí nhớ của run con = trao đổi của chuỗi việc nó tiếp nối (rỗng khi không tiếp nối), theo
+        requester của cây (kiểm quyền hội thoại + nguồn như history gốc). `legacy`: run cũ giữ luật của Spec 055 §5."""
         return services.history_for_child(child.initiator_id, conversation_id=child.conversation_id,
-                                          agent_id=child.agent_id, assignment_id=assignment.assignment_id)
+                                          agent_id=child.agent_id, assignment_id=assignment.assignment_id,
+                                          legacy=legacy)
 
     def coordinator_for_agent(agent_id: str) -> Coordinator:
         # Request mới dùng Template version hiện hành; org chưa có Template → TemplateNotConfigured.

@@ -149,7 +149,8 @@ def _results(context: ModelContext, view: SourceView | None = None) -> list[tupl
 
 def turn_values(context: ModelContext, view: SourceView | None = None,
                 used: list[str] | None = None) -> dict[str, Any]:
-    values = context.model_dump(mode="json", include={*CHANGED_KEYS, "feedback", "phase", "budget", "running_tasks"})
+    values = context.model_dump(mode="json", include={*CHANGED_KEYS, "feedback", "phase", "budget", "running_tasks",
+                                                      "handed_tasks"})
     if view is None:
         return values
     rendered = view.render({key: value for key, value in values.items() if key in CHANGED_KEYS}, used)
@@ -302,6 +303,8 @@ def begin_turn(context: ModelContext, *, protocol: str, model: str, step: str) -
             turn[key] = values[key]
     if values.get("running_tasks"):  # Spec 062 §5: chỉ lượt đầu của run gốc có việc khác của requester đang chạy
         turn["running_tasks"] = values["running_tasks"]
+    if values.get("handed_tasks"):  # Spec 066 §2: chỉ lượt đầu của run có delegates — việc đã giao có thể tiếp nối
+        turn["handed_tasks"] = values["handed_tasks"]
     entries.append({"i": _user(_with_sources(turn, fresh_lines(turn_used))), "r": None})
     entries.append({"i": {"role": "developer", "content": [{"type": "input_text", "text": step}]}, "r": None})
     transcript["legend"] = legend

@@ -37,6 +37,23 @@ export function actionOf(item: RunActivityItem): ActionKind | null {
   return BUILT_IN[tool] ?? (tool ? 'data' : 'tool');
 }
 
+/** Nhãn việc platform dựng kiểu cũ cho tool connector ("gọi sheets_read raw__geo!A1:H13", trước 12/10/2026): chứa tool id
+ * và args thô — người dùng không đọc được. Dòng hoạt động đã lưu từ trước vẫn mang nhãn này; web thay bằng loại việc
+ * (args vẫn xem ở chi tiết dòng vết). Nhãn mới của platform ("đọc dữ liệu: <tên>") và nhãn model viết giữ nguyên. */
+export function isRawToolLabel(label: string, toolId: string | null | undefined): boolean {
+  const name = (toolId ?? '').split('.').pop() ?? '';
+  if (!name) return false;
+  const text = label.trim().toLocaleLowerCase();
+  const raw = name.toLocaleLowerCase();
+  return text === `gọi ${raw}` || text.startsWith(`gọi ${raw} `);
+}
+
+/** Nhãn đọc được của một lời gọi tool: `activity_label` (bỏ nhãn thô kiểu cũ); rỗng khi không có. */
+export function readableToolLabel(item: RunActivityItem): string {
+  const label = (item.activity_label ?? '').trim();
+  return label && !isRawToolLabel(label, item.tool_id) ? label : '';
+}
+
 /** Đếm việc của một lượt (hoặc một nhóm bước). `delegatedTo`: agent nhận việc theo thứ tự giao (không lặp). */
 export interface ActionTally {
   delegations: number;

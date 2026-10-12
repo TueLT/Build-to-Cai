@@ -169,6 +169,10 @@ def step_outcome(outcome: dict[str, Any] | None) -> StepOutcome:
     kind = outcome.get("outcome_kind")
     if kind in {"tool_request", "tool_call", "tool_batch"}:  # tool_batch: lời gọi song song (Spec 043)
         return "tool_call"
+    if kind == "task_message":  # Spec 066 §3: nhắn vào việc đang chạy (mỗi tin một dòng vết như lời gọi tool)
+        return "tool_call"
+    if kind == "keep_waiting":  # Spec 066 §3: chờ tiếp các việc đã giao
+        return "delegate"
     if kind in {"delegate", "open_debate"}:
         return "delegate"
     if kind == "human_request":
@@ -203,7 +207,15 @@ def tool_args_preview(outcome: dict[str, Any]) -> tuple[str, str]:
     elif tool == "calendar_find_free_slots":
         args = outcome.get("meeting_query") or {}
     elif tool == "skill_load":
-        args = outcome.get("skill_query") or {}
+        args = {key: value for key, value in (outcome.get("skill_query") or {}).items() if value is not None}
+    elif tool == "memory":
+        # F14 (sửa đổi 12/10/2026): lệnh + đường dẫn; nội dung ghi/thay chỉ còn số ký tự.
+        query = outcome.get("memory_query") or {}
+        args = {key: query[key] for key in ("command", "path", "old_path", "new_path", "view_range", "insert_line")
+                if query.get(key) is not None}
+        for key in ("file_text", "old_str", "new_str", "insert_text"):
+            if query.get(key) is not None:
+                args[f"{key}_chars"] = len(str(query[key]))
     elif tool == "notify":
         args = outcome.get("notify_query") or {}
     elif tool == "routine_list":
@@ -239,6 +251,9 @@ def tool_result_facts(result: dict[str, Any] | None) -> tuple[ToolStatus, str | 
     evidence = result.get("evidence") or []
     if "evidence" in result:
         chars = sum(len(item.get("excerpt") or "") for item in evidence)
+        if not evidence:
+            # Tool built-in (memory, skill_load, files_*) trả chữ trong `limitations`, không có evidence (F14).
+            chars = sum(len(str(note)) for note in result.get("limitations") or [])
     else:
         chars = len(_json({key: value for key, value in result.items() if key != "limitations"}))
     if raw_status == "error":

@@ -316,7 +316,11 @@ class AgentThreadSummary(ContractModel):
     # Spec 055 §3: người mà việc này làm cho (requester của request chứa cây run) — chip "cho <Người>".
     requester_ref: OpaqueId | None = None
     # Spec 055 §5 (Q19): việc trước của cùng agent đích trong hội thoại mà việc này tiếp nối ("tiếp nối việc trước").
+    # Spec 066 §2: từ `continue_task` của agent giao việc (dữ liệu cũ: platform tự điền).
     reference_assignment_ids: list[OpaqueId] = []
+    # Spec 066 §2/§4: việc đầu của chuỗi việc tiếp nối mà việc này thuộc về — web hiện cả chuỗi trong luồng của việc đầu;
+    # None = việc không tiếp nối việc nào (kể cả dữ liệu cũ có `reference_assignment_ids`: hiện như trước).
+    thread_root_id: OpaqueId | None = None
 
 
 class AgentThreadPage(ContractModel):
@@ -331,7 +335,8 @@ class AgentThreadItem(ContractModel):
     `sub_thread_id`) hoặc người (`task_id`); `question`/`approval`: agent con hỏi người / xin duyệt — nằm ở hội thoại
     chính (`in_main_conversation`), người trả lời ở đó; `reply`: câu người trả lời; `result`: kết quả cuối;
     `failure`: run con lỗi/bị hủy (`failure_code`). Spec 055 §2: `progress` (câu tiến độ của agent con gửi cha),
-    `ask_parent`/`answer_child` (hỏi/đáp con ↔ cha), `guidance` (người điều hướng agent con).
+    `ask_parent`/`answer_child` (hỏi/đáp con ↔ cha), `guidance` (người điều hướng agent con; Spec 066: agent giao việc
+    nhắn vào việc — có `to_agent_ref`).
     """
 
     item_id: OpaqueId
