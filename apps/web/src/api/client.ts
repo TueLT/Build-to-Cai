@@ -76,9 +76,6 @@ let currentAuthMethod: AuthMethod = 'dev';
 export function setSessionAuth(method: AuthMethod): void {
   currentAuthMethod = method;
 }
-export function sessionAuthMethod(): AuthMethod {
-  return currentAuthMethod;
-}
 /** Header danh tính cho mọi request (fetch, XHR, SSE): rỗng khi phiên Google hoặc chưa có danh tính. */
 export function identityHeaders(devUser: string | undefined): Record<string, string> {
   return currentAuthMethod === 'google' || !devUser ? {} : { [DEV_USER_HEADER]: devUser };
@@ -591,12 +588,15 @@ export function triggerRoutine(id: string, options: CallOptions): Promise<Schema
   return request(`/routines/${encodeURIComponent(id)}/trigger`, { ...options, method: 'POST', body: {} });
 }
 
-/** Load từng child bằng route có kiểm quyền; không suy ra dữ liệu từ parent. */
-export async function loadRunTree(rootIds: string[], options: CallOptions): Promise<RunView[]> {
+/** Load từng child bằng route có kiểm quyền; không suy ra dữ liệu từ parent.
+ * `settled`: run đã kết thúc đọc được ở lần trước trong cùng phiên xem hội thoại (trạng thái cuối không đổi nữa) — dùng
+ * lại, không GET lại; vẫn đi tiếp xuống `child_refs` của nó (child chưa kết thúc vẫn được đọc). */
+export async function loadRunTree(rootIds: string[], options: CallOptions,
+  settled?: ReadonlyMap<string, RunView>): Promise<RunView[]> {
   const runs = new Map<string, RunView>();
   let pending = [...new Set(rootIds)];
   while (pending.length) {
-    const batch = await Promise.all(pending.map(id => getRun(id, options)));
+    const batch = await Promise.all(pending.map(id => settled?.get(id) ?? getRun(id, options)));
     for (const run of batch) runs.set(run.run_id, run);
     pending = [...new Set(batch.flatMap(run => run.child_refs))].filter(id => !runs.has(id));
   }

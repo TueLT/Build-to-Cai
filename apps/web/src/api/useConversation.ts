@@ -1,5 +1,6 @@
 /** Chat dùng history bền; khi đổi conversation, bỏ mọi response của lựa chọn cũ. */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { visibleTimeout } from '../lib/pageVisibility';
 import {
   ApiError, cancelWaitingRequest, createConversation, pauseRequest, postMessage, postRunGuidance, postRunReply,
   listAgentThreads, listMessages, listRequests, loadRunTree, resumeRequest, stopRun as stopRunRequest,
@@ -8,6 +9,7 @@ import {
   type RunView,
 } from './client';
 import { TERMINAL_REQUEST_STATUSES, TERMINAL_RUN_STATUSES } from '../components/workspace/apiLabels';
+import { reuseItems, reuseRecord } from './sameData';
 import type { SentMessage } from '../components/workspace/ConversationView';
 import { rememberTargetAgent } from './useDirectory';
 
@@ -72,6 +74,11 @@ export function useConversation(
   const busy = useRef(false);
   const changed = useRef(onChanged);
   changed.current = onChanged;
+  // Dữ liệu đang hiển thị (bản render gần nhất): lần poll so với nó để giữ reference khi không đổi.
+  const latest = useRef({ requests, threads, runs, history });
+  latest.current = { requests, threads, runs, history };
+  // Run đã kết thúc của hội thoại đang mở (đã đọc qua route có kiểm quyền): không GET lại ở các lần poll sau.
+  const settledRuns = useRef(new Map<string, RunView>());
   useEffect(() => () => { generation.current += 1; }, []);
 
   const startPolling = useCallback(() => {
@@ -94,6 +101,7 @@ export function useConversation(
     setPendingWait(null);
     setAttachments([]);
     setHistory([]); setOutbox([]); setRequests([]); setRuns({}); setThreads([]); setError(null);
+    settledRuns.current = new Map();
     setPollAttempt(0); setPollExhausted(false); setPolling(Boolean(next));
   }, []);
 
@@ -107,25 +115,41 @@ export function useConversation(
     const current = generation.current;
     const currentPoll = pollGeneration.current;
     let active = true;
-    let timer: ReturnType<typeof setTimeout>;
+    let cancelTimer = () => {};
     const valid = () => active && current === generation.current && currentPoll === pollGeneration.current;
     async function poll() {
       try {
         const options = { devUser, signal: controller.signal };
         // Đọc request/run trước rồi mới history: trạng thái terminal đã commit cùng câu trả lời.
         const page = await listRequests(conversation!.conversation_id, options);
-        const views = await loadRunTree(page.items.flatMap(request => request.run_id ? [request.run_id] : []), options);
-        const messages = await listMessages(conversation!.conversation_id, options);
-        // Trao đổi giữa agent chỉ để hiển thị thẻ giao việc: đọc lỗi thì giữ danh sách cũ, không làm hỏng hội thoại.
-        const threadPage = await listAgentThreads(conversation!.conversation_id, options).catch((cause: unknown) => {
-          if (controller.signal.aborted) throw cause;
-          return null;
-        });
+        // Run đã kết thúc đọc ở lần trước không GET lại (hội thoại dài: hàng chục GET mỗi event SSE).
+        const views = await loadRunTree(page.items.flatMap(request => request.run_id ? [request.run_id] : []), options,
+          settledRuns.current);
+        // History đọc sau run (lý do ở trên); trao đổi giữa agent không phụ thuộc thứ tự nên đọc song song với history.
+        const [messages, threadPage] = await Promise.all([
+          listMessages(conversation!.conversation_id, options),
+          // Trao đổi giữa agent chỉ để hiển thị thẻ giao việc: đọc lỗi thì giữ danh sách cũ, không làm hỏng hội thoại.
+          listAgentThreads(conversation!.conversation_id, options).catch((cause: unknown) => {
+            if (controller.signal.aborted) throw cause;
+            return null;
+          }),
+        ]);
         if (!valid()) return;
-        setRequests(page.items);
-        if (threadPage) setThreads(threadPage.items);
-        setRuns(Object.fromEntries(views.map(run => [run.run_id, run])));
-        setHistory(messages.items);
+        for (const run of views) if (TERMINAL_RUN_STATUSES.includes(run.status)) settledRuns.current.set(run.run_id, run);
+        // Dữ liệu đọc lại giống dữ liệu đang giữ thì giữ nguyên reference: view hội thoại không dựng lại timeline.
+        const snapshot = latest.current;
+        const nextRequests = reuseItems(snapshot.requests, page.items, request => request.request_id);
+        const nextThreads = threadPage ? reuseItems(snapshot.threads, threadPage.items, thread => thread.thread_id)
+          : snapshot.threads;
+        const nextRuns = reuseRecord(snapshot.runs, Object.fromEntries(views.map(run => [run.run_id, run])));
+        const nextHistory = reuseItems(snapshot.history, messages.items, message => message.message_id);
+        const dataChanged = nextRequests !== snapshot.requests || nextThreads !== snapshot.threads
+          || nextRuns !== snapshot.runs || nextHistory !== snapshot.history;
+        latest.current = { requests: nextRequests, threads: nextThreads, runs: nextRuns, history: nextHistory };
+        setRequests(nextRequests);
+        setThreads(nextThreads);
+        setRuns(nextRuns);
+        setHistory(nextHistory);
         setError(null);
         const storedIds = new Set(messages.items.map(message => message.message_id));
         setOutbox(items => items.filter(item => !item.messageId || !storedIds.has(item.messageId)));
@@ -137,13 +161,17 @@ export function useConversation(
           TERMINAL_REQUEST_STATUSES.includes(request.status) ||
           (request.run_id && isRunQuiescent(request.run_id, byId))
         );
-        if (settled) { setPolling(false); changed.current(); return; }
+        // Hội thoại không đổi gì so với lần đọc trước (event SSE của nơi khác): danh sách task/thông báo/hội thoại đã tự
+        // đọc lại theo `revision`, không gọi thêm một lượt nữa.
+        if (settled) { setPolling(false); if (dataChanged) changed.current(); return; }
       } catch (cause) {
         if (!valid() || controller.signal.aborted) return;
         const failure = cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
         setError(failure);
         // Chỉ khi quyền bị thu hồi (401/403/404) mới bỏ nội dung đang giữ; lỗi mạng/5xx tạm thời giữ
         // nguyên history/request/run đã đọc, người dùng thử lại từ banner hoặc SSE kích hoạt lần đọc sau.
+        // Lỗi bất kỳ: bỏ bộ nhớ run đã kết thúc, lần đọc sau GET lại cả cây qua route có kiểm quyền.
+        settledRuns.current = new Map();
         if (revokesAccess(failure)) { setHistory([]); setRequests([]); setRuns({}); setThreads([]); }
         setPolling(false);
         return;
@@ -151,10 +179,11 @@ export function useConversation(
       if (!valid()) return;
       if (!updates.fallback) return; // SSE sẽ kích hoạt snapshot kế tiếp.
       if (pollAttempt + 1 >= POLL_MAX_ATTEMPTS) { setPolling(false); setPollExhausted(true); return; }
-      timer = setTimeout(() => setPollAttempt(value => value + 1), POLL_INTERVAL_MS);
+      // Tab trình duyệt ẩn: lượt poll kế tiếp đợi tới khi hiện lại.
+      cancelTimer = visibleTimeout(() => setPollAttempt(value => value + 1), POLL_INTERVAL_MS);
     }
     void poll();
-    return () => { active = false; controller.abort(); clearTimeout(timer); };
+    return () => { active = false; controller.abort(); cancelTimer(); };
   }, [conversation, devUser, polling, pollAttempt, pendingWait, pollEpoch, updates.fallback]);
 
   /** Hội thoại đang mở; chưa có thì tạo (tải file lên trước tin nhắn đầu tiên cần có hội thoại). */
@@ -260,6 +289,7 @@ export function useConversation(
       if (target.conversation_id !== conversation?.conversation_id) {
         // Hội thoại khác đang mở: dọn state cũ để view không trộn history/request.
         setHistory([]); setRequests([]); setRuns({}); setThreads([]); setPendingWait(null);
+        settledRuns.current = new Map();
       }
       setConversation(target);
       setTargetAgentId(target.target_agent_id);

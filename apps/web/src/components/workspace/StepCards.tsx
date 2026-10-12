@@ -15,7 +15,6 @@
  *
  * Brief (objective gửi agent con) không hiện ở luồng chính (D1) — chỉ ở khung luồng của việc.
  */
-import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AgentThreadSummary, PlanStepStatus, PlanStepView, PlanView, RunView } from '../../api/client';
 import { useRefDisplay } from './identityDisplay';
@@ -23,14 +22,6 @@ import { stripCitations } from './displayText';
 import { AgentAvatarBox } from './MessageRow';
 
 type StepStatus = NonNullable<PlanStepStatus>;
-
-const STATUS_TONE: Record<StepStatus, string> = {
-  pending: 'text-[var(--muted-foreground)]',
-  in_progress: 'text-[var(--blue)]',
-  done: 'text-[var(--green)]',
-  partial: 'text-[var(--amber)]',
-  failed: 'text-[var(--red)]',
-};
 
 /** Tên ngắn của một việc giao không theo kế hoạch (D5): câu đầu của brief, bỏ markdown, tối đa `limit` ký tự. */
 export function shortTaskTitle(text: string | null | undefined, limit = 60): string {

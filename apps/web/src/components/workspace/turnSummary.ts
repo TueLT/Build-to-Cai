@@ -96,12 +96,6 @@ export function tallyActions(items: RunActivityItem[]): ActionTally {
   return tally;
 }
 
-/** Lượt "trò chuyện" (phản hồi B: "@A01 cảm ơn"): không dùng tool, không giao việc, không đề xuất. */
-export function isPlainTally(tally: ActionTally): boolean {
-  return tally.delegations + tally.document + tally.data + tally.file + tally.calc + tally.memory + tally.skill + tally.tool
-    + tally.proposals === 0;
-}
-
 /** Các vế của câu tóm tắt, theo thứ tự cố định: giao việc, tra tài liệu, đọc dữ liệu, đọc tệp, chạy phép tính, ghi
  * nhớ, công cụ khác, hỏi người, đề xuất. `name`: tên hiển thị của agent/người. */
 export function tallyParts(tally: ActionTally, t: TFunction, name: (ref: string) => string): string[] {

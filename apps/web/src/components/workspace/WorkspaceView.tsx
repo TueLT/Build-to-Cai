@@ -54,7 +54,6 @@ interface WorkspaceViewProps {
   onAssignWork: (prompt: string) => void;
   sending: boolean;
   loadSkills?: LoadSkills;
-  theme?: 'light' | 'dark';
   /** Agent đang mở hồ sơ ở Inspector (chọn trên sơ đồ phân cấp). */
   selectedAgentId: string | null;
   onSelectAgent: (agentId: string) => void;
@@ -97,7 +96,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
     notifications, notificationsLoading, notificationsError, onReloadNotifications,
     onOpenNotificationTarget, onMarkNotificationRead, conversations, conversationsLoading = false, onOpenConversation,
     onSelectTask, onViewAllTasks, targetAgentId, onChangeTargetAgent, onAssignWork, sending, loadSkills,
-    theme, selectedAgentId, onSelectAgent,
+    selectedAgentId, onSelectAgent,
   } = props;
   const { t, i18n } = useTranslation();
   const pausedSince = usePausedSinceLabel();
@@ -297,7 +296,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
               )}
             </Card>
 
-            <HierarchySection devUser={devUser} tasks={tasks} theme={theme} selectedAgentId={selectedAgentId} onSelectAgent={onSelectAgent} />
+            <HierarchySection devUser={devUser} tasks={tasks} selectedAgentId={selectedAgentId} onSelectAgent={onSelectAgent} />
           </div>
 
           <aside className="min-w-0 space-y-5">
@@ -334,7 +333,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
       </div>
 
       {/* Giao việc: dính đáy vùng cuộn để luôn dùng được; menu "/" mở lên trên. */}
-      <section aria-label={t('workspace.send')} className="sticky bottom-0 z-20 -mx-4 mt-5 border-t border-[var(--border)] bg-[var(--background)]/95 px-4 pb-4 pt-3 backdrop-blur sm:-mx-6 sm:px-6">
+      {/* Nền đặc, không backdrop-blur: lớp blur rộng cả bề ngang phải vẽ lại mỗi khi nội dung bên dưới đổi (sơ đồ agent có
+          mascot chuyển động, cuộn trang) — tốn GPU mà gần như không thấy khác. */}
+      <section aria-label={t('workspace.send')} className="sticky bottom-0 z-20 -mx-4 mt-5 border-t border-[var(--border)] bg-[var(--background)] px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">
         <div className="mx-auto w-full max-w-6xl space-y-2">
           <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
             <span>{t('workspace.assignTo')}</span>
@@ -380,10 +381,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
 const HIERARCHY_OPEN_KEY = 'cai.workspace.hierarchyOpen';
 
 /** Sơ đồ phân cấp agent theo Template hiện hành; thu gọn được, nhớ lựa chọn theo trình duyệt. */
-function HierarchySection({ devUser, tasks, theme, selectedAgentId, onSelectAgent }: {
+/* Memo: ô soạn giao việc (`prompt`) nằm cùng WorkspaceView — không có memo thì mỗi phím gõ dựng lại cả sơ đồ agent. */
+const HierarchySection = React.memo(function HierarchySection({ devUser, tasks, selectedAgentId, onSelectAgent }: {
   devUser: string;
   tasks: TaskView[];
-  theme?: 'light' | 'dark';
   selectedAgentId: string | null;
   onSelectAgent: (id: string) => void;
 }) {
@@ -398,14 +399,14 @@ function HierarchySection({ devUser, tasks, theme, selectedAgentId, onSelectAgen
     return !value;
   });
 
-  const diagramAgents: DiagramAgent[] = agents.map((agent) => ({
+  const diagramAgents: DiagramAgent[] = useMemo(() => agents.map((agent) => ({
     id: agent.agent_id,
     name: agent.name,
     role: agent.description,
     parentId: parentOf[agent.agent_id] ?? null,
     status: agentStatus(agent.agent_id, activity, tasks),
     color: agentMascotColor(agent.agent_id),
-  }));
+  })), [agents, parentOf, activity, tasks]);
 
   return (
     <section aria-label={t('workspace.hierarchy.title')} className="space-y-2">
@@ -426,7 +427,6 @@ function HierarchySection({ devUser, tasks, theme, selectedAgentId, onSelectAgen
                 agents={diagramAgents}
                 selectedAgentId={selectedAgentId}
                 onSelectAgent={onSelectAgent}
-                theme={theme}
               />
             </>
           )}
@@ -434,4 +434,4 @@ function HierarchySection({ devUser, tasks, theme, selectedAgentId, onSelectAgen
       )}
     </section>
   );
-}
+});

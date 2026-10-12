@@ -1164,8 +1164,5 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab }) => 
   );
 };
 
-/** 200 của `GET /admin/overview` = được xem dashboard; 403 (hay lỗi khác) thì ẩn mục "Quản trị". */
-export function useAdminAccess(devUser: string): boolean {
-  const probe = useApiResource((signal) => getAdminOverview({ devUser, signal }).then(() => true), [devUser]);
-  return probe.data === true;
-}
+/** 200 của `GET /admin/overview` = được xem dashboard; 403 (hay lỗi khác) thì ẩn mục "Quản trị" (ở accessProbes.ts). */
+export { useAdminAccess } from './accessProbes';

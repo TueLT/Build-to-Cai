@@ -30,8 +30,6 @@ export interface Model {
 
 export const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 
-export const SINGLE_IDS = ['template', 'agents-md', 'people', 'corpora', 'tools', 'effects', 'roles', 'rooms', 'rules', 'triggers'] as const;
-
 export function modelFrom(content: ApiContent, meta: { templateId: string; orgId: string; modelRefs: string[]; builtinTools: string[] }): Model {
   const docs: Docs = {
     template: { template_id: meta.templateId, org_id: meta.orgId, name: content.name, description: content.description, format_version: 2 },
@@ -203,7 +201,6 @@ export function shown(s: string): string {
 export interface Issue { e: string; p: string; msg: string }
 export interface Validation { map: Map<string, string>; list: Issue[] }
 
-export const ACTION_HINT = ['agent.execute', 'agent.read', 'agent.configure'];
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const EFFECT_ID = /^[a-z][a-z0-9_]{0,62}$/;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;

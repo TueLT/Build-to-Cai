@@ -1,4 +1,6 @@
 import { useStreamUpdates } from '../../api/useWorkspaceStream';
+import { useVisibleRevision } from '../../lib/pageVisibility';
+import { useTabPanelActive } from '../common/TabPanel';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, POLL_INTERVAL_MS, createRoutine, listRoutines, triggerRoutine, updateRoutine, type CreateRoutineCommand, type RoutineView } from '../../api/client';
 import { defaultTargetAgent, useDirectory } from '../../api/useDirectory';
@@ -24,9 +26,11 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
   const timeLabel = (value?: string | null) => value ? formatDateTime(value, i18n.language) : t('routinePanel.never');
   const occurrenceLabel = (status: string) => i18n.exists(`routinePanel.occurrence.${status}`) ? t(`routinePanel.occurrence.${status}`) : status;
   const stream = useStreamUpdates();
+  // Tab trình duyệt ẩn hoặc panel đang ẩn: không đọc lại theo event; hiện lại thì đọc bù một lần.
+  const liveRevision = useVisibleRevision(stream.revision, useTabPanelActive());
   const { agents, members } = useDirectory();
   const agentLabel = (id: string) => agents.find(agent => agent.agent_id === id)?.name ?? id;
-  const resource = useApiResource(signal => listRoutines({ devUser, signal }), [devUser, stream.revision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined, `routines:${devUser}`);
+  const resource = useApiResource(signal => listRoutines({ devUser, signal }), [devUser, liveRevision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined, `routines:${devUser}`);
   const [editing, setEditing] = useState<RoutineView | null | undefined>(undefined);
   const [draft, setDraft] = useState<CreateRoutineCommand>(() => emptyDraft(defaultTargetAgent(agents, members)));
   const [busy, setBusy] = useState(false);

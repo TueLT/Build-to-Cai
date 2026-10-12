@@ -29,7 +29,7 @@ import { useTypingPeers, useTypingReporter } from '../../api/useTyping';
 import { useAnswerDrafts } from '../../api/useAnswerDrafts';
 import { MessageDetails, SHOW_ANSWER_DETAILS } from './MessageDetails';
 import {
-  buildConversationTimeline, groupTraces, inWindow, TASK_MESSAGE_TOOL, isAgentDialogue, isPlanMessage, threadsInWindow, type ActivitySpan, type ActivityWindow,
+  buildConversationTimeline, groupTraces, TASK_MESSAGE_TOOL, isAgentDialogue, isPlanMessage, threadsInWindow, type ActivitySpan, type ActivityWindow,
   type TimelineEntry,
 } from './conversationTimeline';
 import { groupRows, localDay, type RowItem } from './messageRows';
@@ -75,6 +75,7 @@ import { ApplyGuidanceButton } from './ApplyGuidanceButton';
 import { useMentionPicker } from './MentionPicker';
 import { QueuedNotice } from './QueuedNotice';
 import { applyTarget, guidanceAgent, ownActiveRuns, type SteerTarget } from './steerTargets';
+import { sameData } from '../../api/sameData';
 import {
   AlertCircle,
   ArrowDown,
@@ -95,13 +96,6 @@ import {
   SquareSlash,
   Zap,
 } from 'lucide';
-
-/** Bản sao của tập id đã đổi trạng thái mở/thu của `id`. */
-function toggled(current: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  const next = new Set(current);
-  if (!next.delete(id)) next.add(id);
-  return next;
-}
 
 export interface SentMessage {
   localId: string;
@@ -602,10 +596,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const [activityByRun, setActivityByRun] = useState<Record<string, RunActivityItem[]>>({});
   const [planByRun, setPlanByRun] = useState<Record<string, PlanView | null>>({});
   const noteActivity = React.useCallback((runId: string, items: RunActivityItem[]) => {
-    setActivityByRun((current) => (current[runId] === items ? current : { ...current, [runId]: items }));
+    setActivityByRun((current) => (sameData(current[runId], items) ? current : { ...current, [runId]: items }));
   }, []);
   const notePlan = React.useCallback((runId: string, plan: PlanView | null) => {
-    setPlanByRun((current) => (current[runId] === plan ? current : { ...current, [runId]: plan }));
+    setPlanByRun((current) => (runId in current && sameData(current[runId], plan) ? current : { ...current, [runId]: plan }));
   }, []);
   const rootRuns = React.useMemo(() => [...new Map(mainRequests.flatMap((request) => {
     const root = request.run_id ? runs[request.run_id] : undefined;
@@ -810,6 +804,19 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     if (typeof element.scrollTo === 'function') element.scrollTo({ top: element.scrollHeight, behavior });
     else element.scrollTop = element.scrollHeight;
   }, []);
+  /* Bám đáy khi khối trong luồng cao lên (ResizeObserver — bắn nhiều lần khi khối hoạt động/bảng mở rộng, ảnh tải xong):
+     gộp thành MỘT lần đọc scrollHeight + cuộn ở khung hình kế, không ép trình duyệt tính layout nhiều lần mỗi khung hình.
+     Tin mới và chữ stream vẫn cuộn ngay trong commit của chúng (effect bên dưới). */
+  const stickFrame = useRef(0);
+  const stickToBottomSoon = React.useCallback(() => {
+    if (stickFrame.current) return;
+    if (typeof requestAnimationFrame !== 'function') { scrollToBottom('auto'); return; }
+    stickFrame.current = requestAnimationFrame(() => {
+      stickFrame.current = 0;
+      if (stickToBottom.current) scrollToBottom('auto');
+    });
+  }, [scrollToBottom]);
+  useEffect(() => () => { if (stickFrame.current) cancelAnimationFrame(stickFrame.current); }, []);
   // Chỉ cuộn lên mới bỏ bám đáy: cuộn xuống do chương trình (smooth) đi qua vị trí giữa không làm mất bám đáy.
   const handleScroll = () => {
     const element = scrollRef.current;
@@ -1010,11 +1017,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   useEffect(() => {
     const element = scrollRef.current;
     if (!element || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => { if (stickToBottom.current) scrollToBottom('auto'); });
+    const observer = new ResizeObserver(() => { if (stickToBottom.current) stickToBottomSoon(); });
     observer.observe(element);
     for (const child of Array.from(element.children)) observer.observe(child);
     return () => observer.disconnect();
-  }, [scrollToBottom, isEmpty]);
+  }, [stickToBottomSoon, isEmpty]);
   const targetMascotColor = agentMascotColor(targetAgentId);
   const investigateGate = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').endsWith(':investigate');
   /* Spec 062 §5 (D10): dòng "Đang trả lời #n …" ghi rõ việc nào khi có nhiều việc của viewer, hoặc khi trả lời trong phòng
@@ -1618,6 +1625,44 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const roomPlaceholder = !isRoom ? null
     : room ? t('chat.roomPlaceholder', { name: room.name }) : t('chat.roomPlaceholderLoading');
 
+  /* Luồng tin chỉ dựng lại khi dữ liệu của nó đổi — KHÔNG theo ô soạn (`inputValue`, menu "+", menu "/" và "@", kéo thả
+     file): trước đây mỗi phím gõ dựng lại cả luồng (mọi tin, thẻ kế hoạch, khối hoạt động), hội thoại dài gõ bị khựng.
+     Danh sách dưới đây là mọi prop/state/hook mà phần luồng đọc; thêm state mới mà luồng dùng thì phải thêm vào đây. */
+  const logDeps: unknown[] = [
+    conversation, targetAgentId, history, outbox, requests, onOpenApproval, runs, sending, replyPending, error, polling,
+    pollExhausted, onResumePolling, onSendMessage, onReply, onCancelWaiting, onPauseRequest, onResumeRequest, onSteerRun,
+    onStopRun, onFollowUpTask, currentPersona, loadSkills, agentOptions, tasks, onOpenTask, attachments, uploading, threads,
+    onOpenThread, onDecisionAccepted, onApprovalClosed, room, onShareMessage,
+    t, i18n.language, refDisplay, humanize, dialogProposalId, chatLayout, rightPane, answerDrafts, unreadAfter, typingPeers,
+    markdownMentions, requesterFilter, activityByRun, planByRun, summaries, taskPanelSide, isAgent, armedWait, dismissedWait,
+    recentDone, stripAll, awaySequence,
+  ];
+  const logNode = React.useMemo(() => (isEmpty ? null : (
+      <div role="log" aria-label={t('conversation.log')} className="chat-stream chat-column flex flex-col">
+        {/* Kiểu Slack: mọi mục căn trái theo người nói, gộp mục liền nhau của cùng người (≤ 5 phút); vạch ngày và
+            "Tin mới". */}
+        {rows.map((row) => {
+          if (row.kind === 'day') return <DayDivider key={row.key} time={row.time} />;
+          if (row.kind === 'unread') return <UnreadDivider key={row.key} />;
+          return <React.Fragment key={row.key}>{row.items.map((item, index) => renderItem(item, index === 0))}</React.Fragment>;
+        })}
+
+        <SummarizingNotice requests={requests} />
+        <div className="flex flex-col gap-2 px-5 empty:hidden">
+          <RequestNotices requests={timeline.pending} />
+          {error && !outbox.some((item) => item.followUpAssignmentId && item.error === error) && (
+            <ApiErrorBanner error={error} onRetry={onResumePolling} />
+          )}
+          {pollExhausted && (
+            <div role="alert" className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 text-[length:var(--chat-meta)] text-[var(--amber)]">
+              <span>{t('conversation.pollExhausted')}</span>
+              <button type="button" className="btn ghost text-xs" onClick={onResumePolling}>{t('conversation.resumePolling')}</button>
+            </div>
+          )}
+        </div>
+      </div>
+  )), logDeps);
+
   return (
     <MentionColorProvider hueOf={personHue}>
     <div ref={rootRef} data-chat-layout={chatLayout}
@@ -1652,8 +1697,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
       {/* Lớp phủ bảng tiến độ (bố cục hẹp) nằm trong vùng tin nhắn, không bao giờ che khung soạn tin. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={scrollRef} onScroll={handleScroll} className={`flex-1 overflow-y-auto bg-[var(--background)] ${isEmpty ? 'px-5 pb-5 pt-6 md:px-8' : 'chat-fade'}`}
-        style={isEmpty ? undefined : { '--fade-top': scrolled ? '36px' : '0px', '--fade-bottom': atBottom ? '0px' : '36px' } as React.CSSProperties}>
+      {!isEmpty && <div aria-hidden="true" className={`chat-edge top ${scrolled ? 'show' : ''}`} />}
+      {!isEmpty && <div aria-hidden="true" className={`chat-edge bottom ${atBottom ? '' : 'show'}`} />}
+      <div ref={scrollRef} onScroll={handleScroll} className={`flex-1 overflow-y-auto bg-[var(--background)] ${isEmpty ? 'px-5 pb-5 pt-6 md:px-8' : ''}`}>
         {/* Màn trống: mascot nằm sát trên khung soạn (không còn chữ "Chưa có cuộc trò chuyện" — user bỏ 07/10); khung soạn
             và gợi ý ở giữa màn hình (xem vùng gợi ý bên dưới). */}
         {isEmpty && (
@@ -1662,31 +1708,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           </div>
         )}
 
-        {!isEmpty && (
-          <div role="log" aria-label={t('conversation.log')} className="chat-stream chat-column flex flex-col">
-            {/* Kiểu Slack: mọi mục căn trái theo người nói, gộp mục liền nhau của cùng người (≤ 5 phút); vạch ngày và
-                "Tin mới". */}
-            {rows.map((row) => {
-              if (row.kind === 'day') return <DayDivider key={row.key} time={row.time} />;
-              if (row.kind === 'unread') return <UnreadDivider key={row.key} />;
-              return <React.Fragment key={row.key}>{row.items.map((item, index) => renderItem(item, index === 0))}</React.Fragment>;
-            })}
-
-            <SummarizingNotice requests={requests} />
-            <div className="flex flex-col gap-2 px-5 empty:hidden">
-              <RequestNotices requests={timeline.pending} />
-              {error && !outbox.some((item) => item.followUpAssignmentId && item.error === error) && (
-                <ApiErrorBanner error={error} onRetry={onResumePolling} />
-              )}
-              {pollExhausted && (
-                <div role="alert" className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 text-[length:var(--chat-meta)] text-[var(--amber)]">
-                  <span>{t('conversation.pollExhausted')}</span>
-                  <button type="button" className="btn ghost text-xs" onClick={onResumePolling}>{t('conversation.resumePolling')}</button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+        {logNode}
 
       </div>
       {!isEmpty && !atBottom && (newBelow > 0 ? (

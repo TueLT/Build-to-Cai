@@ -25,18 +25,8 @@ const STATUSES: TicketStatus[] = ['open', 'in_progress', 'resolved', 'rejected']
 const TYPES: TicketType[] = ['wrong_answer', 'new_capability', 'access', 'data', 'other'];
 const STATUS_TONE: Record<TicketStatus, string> = { open: 'amber', in_progress: 'blue', resolved: 'green', rejected: '' };
 
-/** Quyền ở trang Tickets (Spec 065 §7): mục điều hướng hiện khi caller có `ticket.create` hoặc `ticket.manage`. */
-export function useTicketAccess(devUser: string): boolean {
-  const probe = useApiResource((signal) => listTickets({ devUser, signal })
-    .then((list) => list.can_create || list.can_manage).catch(() => false), [devUser], undefined, `tickets:access:${devUser}`);
-  return probe.data === true;
-}
-
-/** Số ticket từ `T-n` (target_ref của thông báo ticket); null khi không phải số ticket. */
-export function ticketNumber(ref: string): number | null {
-  const match = /^T-(\d+)$/i.exec(ref.trim());
-  return match ? Number(match[1]) : null;
-}
+/** Quyền ở trang Tickets (Spec 065 §7) và số ticket từ `T-n` — ở accessProbes.ts (App dùng mà không tải màn này). */
+export { ticketNumber, useTicketAccess } from './accessProbes';
 
 function StatusBadge({ status }: { status: TicketStatus }) {
   const { t } = useTranslation();

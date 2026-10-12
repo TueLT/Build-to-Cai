@@ -18,7 +18,7 @@
  *
  * Cập nhật sống: đọc lại kế hoạch khi bất kỳ run nào trong cây đổi trạng thái/phiên bản (runs đến từ SSE + polling).
  */
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
@@ -32,6 +32,7 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { Check, ChevronRight, CircleDashed, CircleX, LoaderCircle, TriangleAlert } from 'lucide';
 import type { AgentThreadSummary } from '../../api/client';
 import { PlanStepCards, type StepCardSpec } from './StepCards';
+import { keepIfSame } from '../../api/sameData';
 
 type StepStatus = NonNullable<PlanStepStatus>;
 
@@ -97,7 +98,7 @@ export function useRunPlan(run: RunView | undefined, devUser: string, refreshKey
     }
     let alive = true;
     readPlan(runId, devUser, `${refreshKey}#${nonce}`)
-      .then((view) => { if (alive) { setPlan(view); setError(false); } })
+      .then((view) => { if (alive) { setPlan((current) => keepIfSame(current, view)); setError(false); } })
       .catch(() => { if (alive) setError(true); });
     return () => { alive = false; };
   }, [runId, devUser, refreshKey, nonce]);

@@ -1,4 +1,5 @@
 import { compareAgentNames } from '../../lib/agentOrder';
+import { isPageHidden } from '../../lib/pageVisibility';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CircleCheck, Plus, Search, X } from 'lucide';
@@ -15,7 +16,6 @@ import { agentCommand } from './agentCommand';
 import { ReasoningEffortField, RunLimitsSection } from './AgentTuningFields';
 import { ChipField, fieldClass, inputClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption } from './AgentFormParts';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
-import { Dropdown } from '../common/Dropdown';
 import { LoadingRegion, Skeleton, SkeletonList } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
 import { TabPanel } from '../common/TabPanel';
@@ -283,7 +283,8 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onDirtyChange, onReque
   const { reload: reloadRequests } = requests;
   useEffect(() => {
     if (!openRequest) return undefined;
-    const timer = window.setInterval(reloadRequests, 10_000);
+    // Tab trình duyệt ẩn: bỏ lượt đọc lại (không ai xem).
+    const timer = window.setInterval(() => { if (!isPageHidden()) reloadRequests(); }, 10_000);
     return () => window.clearInterval(timer);
   }, [openRequest, reloadRequests]);
   // Yêu cầu vừa đóng (đã áp/từ chối): đọc lại cấu hình để form và version đúng với Template hiện hành.

@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, MessageSquare, Search, Settings, Users } from 'lucide';
 import {
@@ -521,7 +521,9 @@ function DirectoryTab({ devUser, selectedId, onSelect, onClearSelection, onStart
     user: everyone.filter((member) => member.kind === 'user').length,
     agent: everyone.filter((member) => member.kind === 'agent').length,
   };
-  const query = fold(search.trim());
+  // Ô tìm kiếm cập nhật ngay; lọc + vẽ lại danh bạ chạy ở mức ưu tiên thấp, gõ nhanh không bị khựng.
+  const deferredSearch = useDeferredValue(search);
+  const query = fold(deferredSearch.trim());
   const items = (page.data?.items ?? []).filter((member) => matchesQuery(member, query));
   const people = items.filter((member) => member.kind === 'user');
   const agents = items.filter((member) => member.kind === 'agent');
@@ -583,7 +585,7 @@ function DirectoryTab({ devUser, selectedId, onSelect, onClearSelection, onStart
               </div>
             ) : (
               <p className="px-2.5 py-6 text-center text-xs text-[var(--muted-foreground)]">
-                {query ? t('members.noMatch', { query: search.trim() }) : t('members.empty')}
+                {query ? t('members.noMatch', { query: deferredSearch.trim() }) : t('members.empty')}
               </p>
             )}
           </LoadingRegion>

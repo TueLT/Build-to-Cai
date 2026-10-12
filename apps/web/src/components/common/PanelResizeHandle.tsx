@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 type Side = 'left' | 'right';
 
@@ -33,7 +33,8 @@ export function usePanelWidth(legacyStorageKey: string, min: number) {
     return () => window.removeEventListener('resize', onResize);
   }, [min]);
 
-  return { width, min, setWidth, resizing, setResizing };
+  // Ổn định giữa các lần render để component dùng nó (Sidebar memo) không render lại khi độ rộng không đổi.
+  return useMemo(() => ({ width, min, setWidth, resizing, setResizing }), [width, min, setWidth, resizing]);
 }
 
 export type PanelWidth = ReturnType<typeof usePanelWidth>;

@@ -1,4 +1,6 @@
 import { renderHook, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import type { RunActivityView } from './client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applyReasoningDelta, reasoningKey } from './useRunActivity';
 import { isRootFirstStep, parseReasoningDelta, useWorkspaceStream, type ReasoningDelta } from './useWorkspaceStream';
@@ -73,5 +75,41 @@ describe('useWorkspaceStream với event dòng hoạt động', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(result.current.revision).toBe(1);
     unmount();
+  });
+});
+
+describe('useRunActivity với cây run đã kết thúc', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('settled: đọc một lần, không đọc lại khi revision tăng; chưa kết thúc thì vẫn đọc lại', async () => {
+    const client = await import('./client');
+    const spy = vi.spyOn(client, 'getRunActivity').mockImplementation(() =>
+      Promise.resolve({ root_run_id: 'run-root', items: [] } as unknown as RunActivityView));
+    const { createElement } = await import('react');
+    const { WorkspaceStreamContext } = await import('./useWorkspaceStream');
+    const { useRunActivity } = await import('./useRunActivity');
+    const stream = (revision: number) => ({
+      revision, status: 'live' as const, retry: () => {}, subscribeAnswerDeltas: () => () => {},
+      subscribeReasoningDeltas: () => () => {}, subscribeActivity: () => () => {}, subscribeTyping: () => () => {},
+      subscribePlanDrafting: () => () => {},
+    });
+    let revision = 0;
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(WorkspaceStreamContext.Provider, { value: stream(revision) }, children);
+    const settled = renderHook(() => useRunActivity('run-root', 'user-sample-manager', false, true, true), { wrapper });
+    await waitFor(() => expect(settled.result.current.view).not.toBeNull());
+    expect(spy).toHaveBeenCalledTimes(1);
+    for (revision = 1; revision <= 3; revision += 1) settled.rerender();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spy).toHaveBeenCalledTimes(1);
+    settled.unmount();
+
+    spy.mockClear();
+    revision = 0;
+    const live = renderHook(() => useRunActivity('run-root', 'user-sample-manager', true, true, false), { wrapper });
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    revision = 1; live.rerender();
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    live.unmount();
   });
 });

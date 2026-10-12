@@ -5,6 +5,7 @@
  * con vẫn ở hội thoại chính. Đánh dấu "có cập nhật" chỉ là tiện ích theo trình duyệt (localStorage, lỗi thì bỏ qua).
  */
 import React from 'react';
+import { useVisibleRevision } from '../../lib/pageVisibility';
 import { useTranslation } from 'react-i18next';
 import { listAgentThreads, type AgentThreadStatus, type AgentThreadSummary } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
@@ -137,9 +138,11 @@ export function SidebarThreadList({ conversationId, viewer, activeThreadId, onOp
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   const stream = useStreamUpdates();
+  // Tab trình duyệt ẩn: không đọc lại theo event; hiện lại thì đọc bù một lần.
+  const liveRevision = useVisibleRevision(stream.revision);
   const resource = useApiResource(
     (signal) => listAgentThreads(conversationId, { devUser: viewer, signal }),
-    [conversationId, viewer, stream.revision],
+    [conversationId, viewer, liveRevision],
   );
   const unseen = useThreadUnseen(viewer);
   const threads = threadTree(resource.data?.items ?? []);
@@ -173,39 +176,6 @@ export function SidebarThreadList({ conversationId, viewer, activeThreadId, onOp
         );
       })}
     </ul>
-  );
-}
-
-/** Thẻ giao việc trong hội thoại chính: "A01 giao việc cho A02 → Xem trao đổi", kèm trạng thái sống. */
-export function HandoffCard({ thread, viewer, onOpenThread }: {
-  thread: AgentThreadSummary;
-  viewer: string;
-  onOpenThread: (conversationId: string, threadId: string) => void;
-}) {
-  const { t } = useTranslation();
-  const refDisplay = useRefDisplay();
-  return (
-    <div className="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-xs" data-testid="handoff-card">
-      {/* Spec 042: việc giao theo kế hoạch đã duyệt ghi bước của kế hoạch. */}
-      {thread.plan_step && (
-        <span className="max-w-[45%] flex-none truncate rounded bg-[var(--secondary)] px-1 text-xs text-[var(--muted-foreground)]"
-          data-testid="handoff-plan-step" title={thread.plan_step.title}>
-          {t('plan.handoffStep', { number: thread.plan_step.number, title: thread.plan_step.title })}
-        </span>
-      )}
-      <span className="min-w-0 truncate text-[var(--foreground)]" title={thread.objective_preview}>
-        {t('threads.handoff', { from: refDisplay(thread.from_agent_ref).label, to: refDisplay(thread.to_agent_ref).label })}
-      </span>
-      <ThreadStatusBadge status={thread.status} />
-      <ThreadHolder thread={thread} viewer={viewer} className="min-w-0 text-xs" />
-      <button
-        type="button"
-        className="flex-none text-[var(--blue)] underline-offset-2 hover:underline"
-        onClick={() => onOpenThread(thread.conversation_id, thread.thread_id)}
-      >
-        {t('threads.open')} →
-      </button>
-    </div>
   );
 }
 

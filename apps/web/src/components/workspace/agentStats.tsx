@@ -1,4 +1,3 @@
-import React from 'react';
 import { getAdminAgentStats, type AdminAgentStatView } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 

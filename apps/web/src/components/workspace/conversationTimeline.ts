@@ -239,7 +239,7 @@ type Item =
   | { kind: 'task'; thread: AgentThreadSummary; message?: Message; time: string };
 
 /** Tin và tin giao việc của request theo thứ tự xảy ra. Tin giữa agent chỉ ở luồng của việc. */
-function requestItems(request: RequestView, messages: Message[], top: Map<string, AgentThreadSummary>): Item[] {
+function requestItems(messages: Message[], top: Map<string, AgentThreadSummary>): Item[] {
   const items: Item[] = [];
   const placed = new Set<string>();
   for (const message of messages) {
@@ -329,7 +329,7 @@ function requestEntries(request: RequestView, messages: Message[], runs: Record<
 
   // Đoạn: tin mở request mở đoạn đầu; mỗi tin sau của requester (chỉ dẫn, câu trả lời) mở đoạn mới.
   const segments: Item[][] = [];
-  requestItems(request, messages, top).forEach((item, index) => {
+  requestItems(messages, top).forEach((item, index) => {
     if (index === 0 || fromRequester(item)) segments.push([item]);
     else segments[segments.length - 1].push(item);
   });

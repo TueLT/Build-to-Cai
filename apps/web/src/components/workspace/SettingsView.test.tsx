@@ -196,7 +196,7 @@ describe('SettingsView (Spec 033)', () => {
     unmount();
 
     // Không có quyền Model: chỉ còn mục Kết nối (phần "Tài khoản của bạn" của Spec 032 ai cũng xem được).
-    stubFetch((url, init) => url.endsWith('/api/v1/connectors')
+    stubFetch((url) => url.endsWith('/api/v1/connectors')
       ? jsonResponse({ template_version: 1, items: [] })
       : url.endsWith('/api/v1/connectors/my')
         ? jsonResponse({ template_version: 1, subject: MANAGER, items: [] })

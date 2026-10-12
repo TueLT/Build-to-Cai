@@ -90,7 +90,7 @@ const WORKING_THREAD_STATUSES = new Set(['working', 'waiting_parent']);
  */
 export function ActivityBlock({
   rootRun, runs, onOpenApproval, tasks = [], onOpenTask, threads = [], viewer, actions, current = true, notes = [], window,
-  span, requester, endedAsking, strip, traced = false, items: provided,
+  requester, endedAsking, strip, traced = false, items: provided,
 }: {
   rootRun: RunView;
   runs: Record<string, RunView>;
@@ -153,7 +153,8 @@ export function ActivityBlock({
   const shared = useSharedActivity(cacheKey);
   const [missingAtMount] = React.useState(() => shared === undefined);
   // Đoạn đã kết thúc không có dòng (Spec 062 D21) nên không đọc.
-  const activity = useRunActivity(rootRun.run_id, viewer, live, !provided && current && (live || (terminal && missingAtMount)));
+  const activity = useRunActivity(rootRun.run_id, viewer, live, !provided && current && (live || (terminal && missingAtMount)),
+    terminal);
   const fetched = provided ?? activity.view?.items;
   React.useEffect(() => {
     // Dòng hoạt động đọc sẵn (`items`): nơi đọc tự lưu đệm/phát; ở đây chỉ phát bản tự đọc.
@@ -223,7 +224,7 @@ export function ActivityBlock({
     const names = [...new Set(childAgents)].map(agentName).join(', ');
     const running = [...own].reverse().find((item) => item.status === 'running' && item.kind !== 'model_step')
       ?? [...own].reverse().find((item) => item.status === 'running');
-    const step = planRun ? planStepLabel(plan, threads, deepestRunning(items, rootRun, runs)?.run_id, runs, t) : null;
+    const step = planRun ? planStepLabel(plan, threads, deepestRunning(items, rootRun, runs)?.run_id, t) : null;
     const doing = rootRun.status === 'waiting_children' && names
       ? (strip ? t('turn.waitingForShort', { names }) : t('turn.waitingFor', { names }))
       // Spec 062 (D19): trong luồng có vết, tool đang chạy đã có dòng riêng — không lặp.

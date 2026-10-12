@@ -3,7 +3,7 @@
  * thay thế nó, và nó bị bỏ khi stream hụt/lỗi, outcome không phải final, run dừng không có câu trả lời,
  * hoặc kết nối SSE mất. Không có SSE (polling fallback) thì không có phần tạm nào.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Message, RunView } from './client';
 import { useStreamUpdates, type AnswerDelta, type AnswerDeltaEvent } from './useWorkspaceStream';
 
@@ -180,5 +180,7 @@ export function useAnswerDrafts(
     return () => clearTimeout(timer);
   }, [nextExpiry]);
 
-  return visibleAnswerDrafts(drafts, history, runs, viewerId, now);
+  // Giữ cùng mảng khi đầu vào không đổi: view hội thoại dùng nó làm dependency của phần luồng tin (memo, không dựng lại
+  // cả luồng khi chỉ ô soạn đổi).
+  return useMemo(() => visibleAnswerDrafts(drafts, history, runs, viewerId, now), [drafts, history, runs, viewerId, now]);
 }

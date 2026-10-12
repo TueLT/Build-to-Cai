@@ -210,3 +210,35 @@ describe('useConversation — phòng "@-only" (phòng vòng 2, mục A)', () => 
     expect(posted(stub)).toEqual({ text: 'Xem them', target_agent_id: 'stock-analyst', follow_up_assignment_id: 'asg-1' });
   });
 });
+
+describe('useConversation — đọc lại khi có event SSE', () => {
+  it('run đã kết thúc không GET lại; dữ liệu không đổi thì giữ reference và không gọi onChanged lần nữa', async () => {
+    const run = { run_id: 'run-1', status: 'succeeded', wait_reason: null, wait_id: null, wait_revision: null, proposal_id: null,
+      agent_ref: 'sample-orchestrator', child_refs: [], output_refs: [], version: 3 };
+    const stub = stubFetch((url) => {
+      if (url.includes('/requests')) return jsonResponse({ items: [{ ...REQUEST, run_id: 'run-1' }], next_cursor: null });
+      if (url.includes('/messages')) return jsonResponse({ items: [MESSAGE], next_cursor: null });
+      if (url.includes('/runs/run-1')) return jsonResponse(run);
+      return undefined;
+    });
+    const onChanged = vi.fn();
+    const hook = renderHook(({ revision }) => useConversation('user-sample-manager', onChanged, { revision, fallback: false }),
+      { initialProps: { revision: 0 } });
+    act(() => hook.result.current.openConversation(CONVERSATION));
+    await waitFor(() => expect(hook.result.current.runs['run-1']).toBeDefined());
+    await waitFor(() => expect(hook.result.current.polling).toBe(false));
+    const history = hook.result.current.history;
+    const runs = hook.result.current.runs;
+    expect(stub.callsTo('/runs/run-1')).toHaveLength(1);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+
+    const reads = stub.callsTo('/conversations/conv-1/messages').length;
+    hook.rerender({ revision: 1 });
+    await waitFor(() => expect(stub.callsTo('/conversations/conv-1/messages').length).toBeGreaterThan(reads));
+    await waitFor(() => expect(hook.result.current.polling).toBe(false));
+    expect(stub.callsTo('/runs/run-1')).toHaveLength(1);
+    expect(hook.result.current.history).toBe(history);
+    expect(hook.result.current.runs).toBe(runs);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+});
