@@ -298,7 +298,7 @@ a:focus-visible,
 /* Luồng tin: mép trên/dưới mờ dần như Claude desktop để tin trượt dưới thanh trên cùng hay khung soạn không bị cắt cứng.
    Hai lớp gradient nằm ĐÈ lên vùng cuộn (không cuộn theo); ConversationView bật `.show` khi còn nội dung khuất phía đó.
    Trước đây dùng mask-image trên chính phần tử cuộn: trình duyệt phải vẽ lại cả lớp mask mỗi khung hình khi cuộn.
-   Màu gradient là --card: màu khung phía sau luồng tin (giống phần mask để lộ ra trước đây). */
+   Màu gradient là --background: cùng nền với vùng tin nhắn và khung soạn (--card ở chế độ tối sáng hơn, thành dải nhạt). */
 .chat-edge {
   position: absolute;
   inset-inline: 0;
@@ -308,8 +308,8 @@ a:focus-visible,
   opacity: 0;
   transition: opacity var(--transition);
 }
-.chat-edge.top { top: 0; background: linear-gradient(to bottom, var(--card), transparent); }
-.chat-edge.bottom { bottom: 0; background: linear-gradient(to top, var(--card), transparent); }
+.chat-edge.top { top: 0; background: linear-gradient(to bottom, var(--background), transparent); }
+.chat-edge.bottom { bottom: 0; background: linear-gradient(to top, var(--background), transparent); }
 .chat-edge.show { opacity: 1; }
 /* Nút "+" của thanh công cụ ô soạn. */
 .composer-tool {

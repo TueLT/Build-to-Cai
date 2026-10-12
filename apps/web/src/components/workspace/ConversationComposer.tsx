@@ -1,0 +1,256 @@
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ArrowUp, AtSign, FolderOpen, Paperclip, SquareSlash } from 'lucide';
+import type { ConversationFileView, RoomMemberView } from '../../api/client';
+import type { AgentOption } from '../../api/useDirectory';
+import { UPLOAD_ACCEPT, type ComposerAttachment } from '../../api/useConversation';
+import { useTypingPeers, useTypingReporter } from '../../api/useTyping';
+import { ChatComposer } from '../common/ChatComposer';
+import { MorphIcon } from '../common/MorphIcon';
+import { ApprovalModeChip } from './ApprovalModeChip';
+import { ComposerAttachmentChips, ConversationFilesPanel, useFileDrop } from './FileAttachments';
+import { useRefDisplay } from './identityDisplay';
+import { useMentionPicker } from './MentionPicker';
+import { HashTaskMenu, type OwnTask } from './PinnedTasks';
+import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
+import { TypingIndicator } from './TypingIndicator';
+
+/** Điều khiển khung soạn từ màn hội thoại: focus ô nhập, đặt/sửa chữ (thẻ gợi ý, chọn việc "#n"). */
+export interface ConversationComposerHandle {
+  focus: () => void;
+  setText: (update: string | ((current: string) => string)) => void;
+}
+
+interface ConversationComposerProps {
+  conversationId: string | null;
+  viewerId: string;
+  isRoom: boolean;
+  /** Agent đích (menu "/" đọc skill của agent này). */
+  targetAgentId: string;
+  loadSkills?: LoadSkills;
+  /** Menu "@": agent nhắc được (agent chính đứng đầu) và thành viên phòng (trừ chính mình). */
+  mentionAgents: AgentOption[];
+  mentionMembers?: RoomMemberView[];
+  leadAgentId?: string;
+  attachments: ComposerAttachment[];
+  onAttachFiles?: (files: File[]) => void;
+  onRemoveAttachment?: (localId: string) => void;
+  onAttachExisting?: (file: ConversationFileView) => void;
+  /** Dòng trạng thái trong khung soạn (đang trả lời câu hỏi, tranh luận, chờ quyền…) — màn hội thoại dựng sẵn. */
+  header?: React.ReactNode;
+  /** Việc "#n" của viewer còn chạy: gõ đúng "#" thì hiện menu chọn việc. */
+  hashTasks: OwnTask[];
+  ariaLabel: string;
+  placeholder: string;
+  placeholderHints?: string[];
+  /** Mục "Chọn skill" của menu "+" (không có khi khung soạn đang là câu trả lời/chỉ dẫn). */
+  allowSlash: boolean;
+  /** Không gửi được lúc này (đang gửi, đang chờ trả lời, đang tải file, đang tạm dừng). */
+  sendBlocked: boolean;
+  sending: boolean;
+  sendLabel: string;
+  /** Gửi chữ đã gõ (kèm ref được @); trả `true` khi đã gửi — khung soạn xóa chữ. */
+  onSend: (text: string, mentions: string[]) => boolean;
+  /** Có menu/panel nào của khung soạn đang mở (menu "+", panel file, menu "/" hoặc "@") — Esc khi đó không tạm dừng việc. */
+  onOverlayChange?: (open: boolean) => void;
+}
+
+/**
+ * Khung soạn tin của màn hội thoại: ô nhập, menu "+" (đính kèm, file của hội thoại, "@", "/"), menu "@"/"/"/"#n",
+ * kéo thả file, chip file đang soạn, chỉ báo "đang nhập" (phòng), nút gửi.
+ *
+ * Chữ đang gõ là state của riêng khung soạn: gõ phím chỉ render lại khung soạn, không render lại màn hội thoại (luồng tin,
+ * khối hoạt động, thẻ kế hoạch). Màn hội thoại dựng sẵn những gì phụ thuộc trạng thái hội thoại (dòng trạng thái, nhãn,
+ * có cho gửi không) và quyết định gửi vào đâu (`onSend`).
+ */
+export const ConversationComposer = forwardRef<ConversationComposerHandle, ConversationComposerProps>(function ConversationComposer({
+  conversationId, viewerId, isRoom, targetAgentId, loadSkills, mentionAgents, mentionMembers, leadAgentId,
+  attachments, onAttachFiles, onRemoveAttachment, onAttachExisting, header, hashTasks, ariaLabel, placeholder,
+  placeholderHints, allowSlash, sendBlocked, sending, sendLabel, onSend, onOverlayChange,
+}, ref) {
+  const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
+  const [inputValue, setInputValue] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [filesPanelOpen, setFilesPanelOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const canAttach = !!onAttachFiles;
+  const drop = useFileDrop((files) => onAttachFiles?.(files), canAttach);
+  // Spec 060: chỉ phòng có nhiều người mới cần chỉ báo "đang nhập"; hội thoại riêng chỉ có một người.
+  const typingPeers = useTypingPeers(conversationId, viewerId, isRoom);
+  const typingReporter = useTypingReporter(conversationId, viewerId, isRoom);
+
+  useImperativeHandle(ref, () => ({
+    focus: () => inputRef.current?.focus(),
+    setText: (update) => setInputValue(update),
+  }), []);
+
+  const slash = useSkillSlashMenu({ value: inputValue, setValue: setInputValue, agentId: targetAgentId, loadSkills });
+  // Spec 055 §4: menu "@" (nhắc agent → giao thẳng); khi mở thì nhận phím thay menu "/".
+  const mention = useMentionPicker({ value: inputValue, setValue: setInputValue, agents: mentionAgents,
+    members: mentionMembers, leadAgentId });
+  const picker = mention.open ? mention : slash;
+
+  const overlayOpen = menuOpen || filesPanelOpen || slash.open || mention.open;
+  useEffect(() => { onOverlayChange?.(overlayOpen); }, [overlayOpen, onOverlayChange]);
+
+  // Menu "+" đóng khi bấm ra ngoài hoặc nhấn Esc (Esc trả focus về nút "+").
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setMenuOpen(false);
+      menuButtonRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const value = inputValue.trim();
+    if (!value || sendBlocked) return;
+    if (!onSend(value, mention.mentionsFor(value))) return;
+    setInputValue('');
+    typingReporter.stopped();
+    setMenuOpen(false);
+  };
+
+  /** Mục "Nhắc agent hoặc người" của menu "+": thêm "@" vào cuối chữ để mở menu nhắc agent/người. */
+  const startMention = () => {
+    setInputValue((value) => (value && !/\s$/.test(value) ? `${value} @` : `${value}@`));
+    inputRef.current?.focus();
+  };
+  /** Mục "Chọn skill" của menu "+": menu skill chỉ mở khi "/" đứng đầu ô nhập trống. */
+  const startSlash = () => {
+    setInputValue('/');
+    inputRef.current?.focus();
+  };
+  /** Mục của menu "+" — chỉ những mục dùng được lúc này; không còn mục nào thì không có nút "+". */
+  const menuItems: { key: string; label: string; icon: React.ReactNode; run: () => void; disabled?: boolean }[] = [
+    ...(canAttach ? [{ key: 'attach', label: t('conversation.attach'), icon: <MorphIcon icon={Paperclip} size={16} />,
+      run: () => fileInputRef.current?.click() }] : []),
+    ...(canAttach && conversationId ? [{ key: 'files', label: t('files.openPanel'),
+      icon: <MorphIcon icon={FolderOpen} size={16} />, run: () => setFilesPanelOpen(true) }] : []),
+    ...(mentionAgents.length > 0 ? [{ key: 'mention', label: t('conversation.composerMention'),
+      icon: <MorphIcon icon={AtSign} size={16} />, run: startMention }] : []),
+    // Menu skill chỉ mở khi "/" đứng đầu ô trống: có chữ rồi thì mục này tắt.
+    ...(allowSlash ? [{ key: 'slash', label: t('conversation.composerSlash'),
+      icon: <MorphIcon icon={SquareSlash} size={16} />, run: startSlash, disabled: !!inputValue }] : []),
+  ];
+
+  return (
+    <div
+      // Cùng nền với vùng tin nhắn (--background): trước đây dùng --card, ở chế độ tối thành một dải màu riêng dưới luồng tin.
+      className={`relative bg-[var(--background)] px-5 pb-3 pt-2 ${drop.dragging ? 'outline-2 outline-dashed outline-[var(--blue)]' : ''}`}
+      data-testid="composer-dropzone"
+      {...drop.handlers}
+    >
+      {drop.dragging && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[var(--blue-soft)]/70 text-sm font-medium text-[var(--blue)]">
+          {t('files.dropHere')}
+        </div>
+      )}
+      {canAttach && (
+        <input ref={fileInputRef} type="file" multiple accept={UPLOAD_ACCEPT} className="hidden"
+          data-testid="file-input" aria-label={t('files.choose')}
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            if (files.length) onAttachFiles?.(files);
+            event.target.value = '';
+          }} />
+      )}
+      {/* Ô soạn thẳng cột với luồng tin (cột giữa): mép trái ở avatar, mép phải ở mép phải chữ của tin. */}
+      <div className="composer-column mx-auto">
+      <ComposerAttachmentChips items={attachments} onRemove={(id) => onRemoveAttachment?.(id)} />
+      {isRoom && <TypingIndicator names={typingPeers.map((id) => refDisplay(id).label)} />}
+      <ChatComposer
+        compact
+        header={header}
+        inputRef={inputRef}
+        onKeyDown={picker.onKeyDown}
+        inputProps={picker.inputProps}
+        popover={inputValue === '#' && hashTasks.length > 0 ? (
+          <HashTaskMenu tasks={hashTasks} onPick={(task) => {
+            setInputValue(`#${task.number} `);
+            inputRef.current?.focus();
+          }} />
+        ) : picker.menu}
+        className="w-full"
+        value={inputValue}
+        onChange={(value) => { setInputValue(value); typingReporter.typed(value); }}
+        onSubmit={submit}
+        ariaLabel={ariaLabel}
+        placeholder={placeholder}
+        // Gợi ý luân phiên chỉ ở chế độ nhập thường; đang trả lời/hướng dẫn thì placeholder theo ngữ cảnh đứng yên.
+        placeholderHints={placeholderHints}
+        // Một dòng: menu "+" gồm đính kèm, tệp của hội thoại, nhắc agent/người ("@"), chọn skill ("/").
+        leading={menuItems.length === 0 ? undefined : (
+          <div ref={menuRef} className="relative flex-none">
+            <button
+              ref={menuButtonRef}
+              type="button"
+              className="composer-tool text-base font-medium"
+              aria-label={t('conversation.composerTools')}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((value) => !value)}
+            >
+              +
+            </button>
+            {menuOpen && (
+              <div role="menu" aria-label={t('conversation.composerTools')}
+                className="absolute bottom-10 left-0 z-20 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-lg">
+                {menuItems.map((item) => (
+                  <button key={item.key} type="button" role="menuitem" data-testid={`composer-${item.key}`}
+                    disabled={item.disabled}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-[var(--foreground)] transition hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                    onClick={() => { setMenuOpen(false); item.run(); }}
+                  >
+                    <span className="flex w-4 flex-none justify-center text-[var(--muted-foreground)]">{item.icon}</span>
+                    <span className="flex-1 whitespace-nowrap">{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {filesPanelOpen && conversationId && (
+              <ConversationFilesPanel
+                conversationId={conversationId}
+                devUser={viewerId}
+                attachedIds={attachments.flatMap((item) => (item.fileId ? [item.fileId] : []))}
+                onAttach={(file) => onAttachExisting?.(file)}
+                onClose={() => setFilesPanelOpen(false)}
+              />
+            )}
+          </div>
+        )}
+        trailing={
+          <>
+            {/* Spec 054 §1: chế độ duyệt của người dùng, áp cho yêu cầu kế tiếp. */}
+            <ApprovalModeChip />
+            {/* Spec 062 (D12): thẻ việc ghim thay nút Tạm dừng; Esc vẫn tạm dừng khi đúng một việc của viewer đang chạy. */}
+            <button
+              type="submit"
+              disabled={!inputValue.trim() || sendBlocked}
+              aria-label={sendLabel}
+              aria-busy={sending || undefined}
+              className="send-btn flex h-7 w-8 flex-none items-center justify-center rounded-md bg-[var(--foreground)] text-[var(--background)] hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+            >
+              <MorphIcon icon={ArrowUp} size={14} />
+            </button>
+          </>
+        }
+      />
+      </div>
+    </div>
+  );
+});
