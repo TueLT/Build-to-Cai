@@ -4,6 +4,7 @@
  * hoặc kết nối SSE mất. Không có SSE (polling fallback) thì không có phần tạm nào.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { minOf } from '../lib/numbers';
 import type { Message, RunView } from './client';
 import { useStreamUpdates, type AnswerDelta, type AnswerDeltaEvent } from './useWorkspaceStream';
 
@@ -173,7 +174,7 @@ export function useAnswerDrafts(
 
   // Phần tạm đã kết thúc tự hết hạn: hẹn một lần render lại đúng lúc quá hạn.
   const pendingExpiry = Object.values(drafts).map(draft => draft.doneAt).filter((at): at is number => at !== null);
-  const nextExpiry = pendingExpiry.length ? Math.min(...pendingExpiry) + DRAFT_DONE_TTL_MS + 1 : null;
+  const nextExpiry = pendingExpiry.length ? minOf(pendingExpiry) + DRAFT_DONE_TTL_MS + 1 : null;
   useEffect(() => {
     if (nextExpiry === null) return;
     const timer = setTimeout(() => setNow(Date.now()), Math.max(0, nextExpiry - Date.now()));

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { maxOf, minOf } from '../../lib/numbers';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
@@ -273,9 +274,9 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
   const items = ownStepsOnly ? allItems.filter((item) => item.run_id === rootRun.run_id) : allItems;
 
   const tree = buildTimeline(items, rootRun.run_id);
-  const started = Math.min(...allItems.map((item) => Date.parse(item.started_at)));
+  const started = minOf(allItems.map((item) => Date.parse(item.started_at)));
   const ended = terminal
-    ? Math.max(...allItems.map((item) => Date.parse(item.finished_at ?? item.started_at)))
+    ? maxOf(allItems.map((item) => Date.parse(item.finished_at ?? item.started_at)))
     : Math.max(now, started);
   const elapsed = formatElapsed(ended - started);
   const lastStep = [...allItems].reverse().find((item) => item.kind === 'model_step' && item.tree_steps_used != null);

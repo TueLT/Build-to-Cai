@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, getSourceContent, type SourceContentView, type Message } from '../../api/client';
+import { asApiError, ApiError, getSourceContent, type SourceContentView, type Message } from '../../api/client';
 import { useTranslation } from 'react-i18next';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { LoadingRegion } from '../common/Loading';
@@ -141,7 +141,7 @@ export function SourceContent({ source, devUser, note }: {
       if (ref.content_hash !== source.content_hash || ref.source_id !== source.source_id || ref.source_version !== source.source_version) throw new ApiError(409, { message: t('sources.changed') });
       setData(result);
     } catch (cause) {
-      if (!current.signal.aborted) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      if (!current.signal.aborted) setError(asApiError(cause));
     } finally { if (!current.signal.aborted) setLoading(false); }
   }
   useEffect(() => {

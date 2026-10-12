@@ -13,7 +13,7 @@ import { descendantRuns } from './runTree';
 import { deepestRunning, finishedActivity, planStepLabel, publishActivity, useSharedActivity } from './liveStatus';
 import { Spinner, WaitClock } from './InlineAgentThread';
 import { runTreeKey, useRunPlan } from './PlanCard';
-import { inWindow, type ActivitySpan, type ActivityWindow } from './conversationTimeline';
+import { inWindow, type ActivityWindow } from './conversationTimeline';
 import {
   activityPhrase, capitalize, doingPhrase, doneSummary, lowerFirst, tallyActions,
 } from './turnSummary';
@@ -110,8 +110,6 @@ export function ActivityBlock({
   notes?: Message[];
   /** Khoảng thời gian của lượt: chỉ đếm việc trong khoảng này. */
   window?: ActivityWindow;
-  /** Tin đầu … mục mới nhất của lượt (giữ cho nơi gọi; Spec 062 không còn thời lượng ở dòng lượt đã xong). */
-  span?: ActivitySpan;
   /** Người yêu cầu của lượt: agent hỏi mà không ghi người được hỏi thì là người này. */
   requester?: string;
   /** Đoạn đã kết thúc bằng câu hỏi người này. */

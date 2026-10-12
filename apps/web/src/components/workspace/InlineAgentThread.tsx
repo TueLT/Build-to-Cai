@@ -9,7 +9,7 @@ import { useHolderLabel } from './AgentThreads';
 import { useRefDisplay } from './identityDisplay';
 import { isProviderWait, ProviderDownStatus } from './ProviderStatus';
 import { toolSteps, useSharedActivity } from './liveStatus';
-import { formatDuration } from './runTree';
+import { formatElapsed } from './runTree';
 import { formatClock } from './MessageRow';
 import { followUpState, type FollowUp } from './followUps';
 import { doingPhrase } from './turnSummary';
@@ -46,7 +46,7 @@ export function TaskStatus({ thread, runs, viewer, variant = 'card' }: {
   const items = activity.view?.items ?? shared ?? [];
   const steps = thread.child_run_id ? toolSteps(items, thread.child_run_id) : 0;
   const stepsLabel = steps ? t('room.steps', { count: steps }) : '';
-  const duration = formatDuration(Date.parse(thread.updated_at) - Date.parse(thread.created_at));
+  const duration = formatElapsed(Date.parse(thread.updated_at) - Date.parse(thread.created_at));
   const join = (...parts: string[]) => parts.filter(Boolean).join(' · ');
   let icon: React.ReactNode = null;
   let body: React.ReactNode;

@@ -14,7 +14,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AgentThreadSummary, Message, RequestView, RunView } from '../../api/client';
 import { planProgressMeta, runTreeKey, useRunPlan } from './PlanCard';
-import { descendantRuns, formatDuration } from './runTree';
+import { descendantRuns, formatElapsed } from './runTree';
 import { stripCitations } from './displayText';
 import { AgentAvatarBox } from './MessageRow';
 import { useRefDisplay } from './identityDisplay';
@@ -136,7 +136,7 @@ function PinnedTaskCard({ task, runs, viewer, onSelect }: {
   const running = !!root && !TERMINAL_RUN_STATUSES.includes(root.status);
   const now = useNow(running);
   const started = task.opening ? Date.parse(task.opening.created_at) : NaN;
-  const duration = Number.isNaN(started) ? '' : formatDuration((running ? now : Date.parse(task.opening!.created_at)) - started);
+  const duration = Number.isNaN(started) ? '' : formatElapsed((running ? now : Date.parse(task.opening!.created_at)) - started);
   return (
     <button type="button" data-testid="pinned-task" data-state={task.state} data-number={task.number}
       title={t('taskCards.insertHint', { number: task.number })}

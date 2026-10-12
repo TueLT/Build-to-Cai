@@ -29,7 +29,7 @@ import { useTypingPeers, useTypingReporter } from '../../api/useTyping';
 import { useAnswerDrafts } from '../../api/useAnswerDrafts';
 import { MessageDetails, SHOW_ANSWER_DETAILS } from './MessageDetails';
 import {
-  buildConversationTimeline, groupTraces, TASK_MESSAGE_TOOL, isAgentDialogue, isPlanMessage, threadsInWindow, type ActivitySpan, type ActivityWindow,
+  buildConversationTimeline, groupTraces, TASK_MESSAGE_TOOL, isAgentDialogue, isPlanMessage, threadsInWindow, type ActivityWindow,
   type TimelineEntry,
 } from './conversationTimeline';
 import { groupRows, localDay, type RowItem } from './messageRows';
@@ -402,6 +402,7 @@ type StreamValue =
 
 /** Dòng hoạt động rỗng (run gốc chưa đọc xong) — tham chiếu ổn định. */
 const NO_ITEMS: RunActivityItem[] = [];
+const NO_THREADS: AgentThreadSummary[] = [];
 /** Dải "đang làm" hiện tối đa ngần này dòng; còn lại gom thành "và N việc khác". */
 const LIVE_STRIP_MAX = 3;
 /** Spec 062 §6: thẻ việc vừa xong còn "✓ Xong" ngần này mili giây rồi ẩn. */
@@ -506,7 +507,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   // Vạch "Tin mới": đã đọc tới đâu ở lần mở trước (chụp lúc mở), rồi ghi lại tin mới nhất đang thấy.
   const seenKey = conversation ? `${SEEN_KEY}.${currentPersona.id}.${conversation.conversation_id}` : null;
   const [unreadAfter] = useState(() => readSeen(seenKey));
-  const latestSequence = history.reduce((max, message) => Math.max(max, message.sequence), -1);
+  // Các phép tính trên cả history/requests dưới đây bọc useMemo: không chạy lại theo từng phím gõ ở khung soạn.
+  const latestSequence = React.useMemo(() => history.reduce((max, message) => Math.max(max, message.sequence), -1), [history]);
   useEffect(() => {
     if (seenKey && latestSequence >= 0) writeSeen(seenKey, latestSequence);
   }, [seenKey, latestSequence]);
@@ -523,11 +525,20 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   const threadById = React.useMemo(() => new Map(threads.map((thread) => [thread.thread_id, thread])), [threads]);
   /** Spec 066 §4: đoạn mới nhất của chuỗi việc tiếp nối chứa việc này (khung soạn/nhắn tiếp của luồng theo đoạn đó). */
+  const latestOfChain = React.useMemo(() => {
+    // Gốc chuỗi → đoạn tạo sau cùng (bằng giờ thì đoạn đứng sau trong danh sách, như sort ổn định rồi lấy phần tử cuối).
+    const latest = new Map<string, { id: string; at: number }>();
+    for (const thread of threads) {
+      const root = thread.thread_root_id ?? thread.thread_id;
+      const at = Date.parse(thread.created_at) || 0;
+      const current = latest.get(root);
+      if (!current || at >= current.at) latest.set(root, { id: thread.thread_id, at });
+    }
+    return latest;
+  }, [threads]);
   const chainLatest = (threadId: string): string => {
     const root = threadById.get(threadId)?.thread_root_id ?? threadId;
-    const chain = threads.filter((thread) => thread.thread_id === root || thread.thread_root_id === root)
-      .sort((a, b) => (Date.parse(a.created_at) || 0) - (Date.parse(b.created_at) || 0));
-    return chain[chain.length - 1]?.thread_id ?? threadId;
+    return latestOfChain.get(root)?.id ?? threadId;
   };
   /* Nhắn tiếp trong luồng (request mới cùng agent, `follow_up_assignment_id`): tin của các lượt này chỉ ở khung luồng của
      việc gốc; luồng chính chỉ có thẻ việc ("N trao đổi tiếp" + trạng thái). */
@@ -548,6 +559,47 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const hiddenAcks = React.useMemo(() => new Set(history.flatMap((message) => (message.run_id
     && handoffRuns.has(message.run_id) && message.message_id === `msg:${message.run_id}:final`
     && HANDOFF_ACKS.has((message.text ?? '').trim()) ? [message.message_id] : []))), [history, handoffRuns]);
+
+  /* Chỉ mục tra cứu dựng một lần cho mỗi lần dữ liệu đổi: phần vẽ từng tin/lượt tra theo id thay vì quét lại cả danh sách
+     (trước đây mỗi tin một lần `requests.find`/`history.find`/`tasks.filter` — O(n²) theo độ dài hội thoại). */
+  const requestIndex = React.useMemo(() => {
+    const byId = new Map<string, RequestView>();
+    const byRun = new Map<string, RequestView>();
+    const order = new Map<string, number>();
+    requests.forEach((request, index) => {
+      byId.set(request.request_id, request);
+      order.set(request.request_id, index);
+      // Như `requests.find(item => item.run_id === …)`: giữ request đầu tiên của run.
+      if (request.run_id && !byRun.has(request.run_id)) byRun.set(request.run_id, request);
+    });
+    return { byId, byRun, order };
+  }, [requests]);
+  const messageById = React.useMemo(() => new Map(history.map((message) => [message.message_id, message])), [history]);
+  const threadsByRoot = React.useMemo(() => {
+    const map = new Map<string, AgentThreadSummary[]>();
+    for (const thread of threads) map.set(thread.root_run_id, [...(map.get(thread.root_run_id) ?? []), thread]);
+    return map;
+  }, [threads]);
+  const threadsOfRoot = (runId: string) => threadsByRoot.get(runId) ?? NO_THREADS;
+  // Việc giao cho người theo run nguồn (thẻ giao việc) và danh sách task cho khối hoạt động (bỏ việc đã có thẻ).
+  const userTasksByRun = React.useMemo(() => {
+    const map = new Map<string, TaskView[]>();
+    for (const task of tasks) {
+      if (task.source_run_id && task.assignee_kind === 'user') map.set(task.source_run_id, [...(map.get(task.source_run_id) ?? []), task]);
+    }
+    return map;
+  }, [tasks]);
+  const blockTasks = React.useMemo(() => tasks.filter((task) => !task.source_run_id || !handoffRuns.has(task.source_run_id)),
+    [tasks, handoffRuns]);
+  // Tin "message" của từng người theo thứ tự sequence (câu hỏi mà một câu trả lời trả lời — mục G).
+  const askedByAuthor = React.useMemo(() => {
+    const map = new Map<string, Message[]>();
+    for (const item of mainHistory) {
+      if ((item.kind ?? 'message') !== 'message') continue;
+      map.set(item.author_ref, [...(map.get(item.author_ref) ?? []), item]);
+    }
+    return map;
+  }, [mainHistory]);
 
   /* Spec 055 §3 — "cho ai": thanh màu requester trên câu trả lời của agent, chấm màu trên avatar agent đang làm, "Lọc theo
      người"; hội thoại chỉ có một requester (hội thoại riêng) thì ẩn. */
@@ -694,7 +746,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     leadAgentId: room?.lead_agent_id ?? conversation?.target_agent_id });
   const picker = mention.open ? mention : slash;
   // Spec 055 §4: việc đang chạy của viewer (Điều hướng/Dừng) và đích của "Áp dụng".
-  const steerTargets = onSteerRun || onStopRun ? ownActiveRuns(requests, runs, currentPersona.id) : [];
+  const canSteer = !!(onSteerRun || onStopRun);
+  const steerTargets = React.useMemo(() => (canSteer ? ownActiveRuns(requests, runs, currentPersona.id) : []),
+    [canSteer, requests, runs, currentPersona.id]);
   const agentIds = React.useMemo(() => new Set([...agentOptions.map((agent) => agent.agent_id),
     ...Object.values(runs).map((run) => run.agent_ref)]), [agentOptions, runs]);
   const isAgent = useIsAgent(agentIds);
@@ -703,10 +757,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   /* Spec 055 §3–4: dòng lượt agent gốc không có Điều hướng/Dừng (user bỏ 06/10; dừng bằng nút Tạm dừng ở khung soạn);
      việc agent giao có ở khung luồng; danh sách cạnh khung soạn chỉ còn việc không có chỗ nào khác (run con chưa có thẻ
      việc). */
-  const taskRunIds = new Set(threads.flatMap((thread) => (thread.child_run_id ? [thread.child_run_id] : [])));
-  const pendingRunIds = new Set(timeline.pending.flatMap((request) => (request.run_id ? [request.run_id] : [])));
-  const composerTargets = steerTargets.filter((target) => !taskRunIds.has(target.run.run_id)
-    && !(target.depth === 0 && (turnOfRun.has(target.run.run_id) || pendingRunIds.has(target.run.run_id))));
+  const composerTargets = React.useMemo(() => {
+    const taskRunIds = new Set(threads.flatMap((thread) => (thread.child_run_id ? [thread.child_run_id] : [])));
+    const pendingRunIds = new Set(timeline.pending.flatMap((request) => (request.run_id ? [request.run_id] : [])));
+    return steerTargets.filter((target) => !taskRunIds.has(target.run.run_id)
+      && !(target.depth === 0 && (turnOfRun.has(target.run.run_id) || pendingRunIds.has(target.run.run_id))));
+  }, [steerTargets, threads, timeline.pending, turnOfRun]);
   const steerFor = (thread: AgentThreadSummary): ThreadSteer | undefined => {
     const latest = followUps.byThread.get(thread.thread_id)?.slice(-1)[0];
     const followUpRun = latest?.request?.run_id;
@@ -721,9 +777,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
      động (phân xử tranh luận đang chờ, hủy request đang chờ, việc giao cho người chưa xong) luôn hiện ở khối đang chạy.
      `window`: chỉ việc giao trong đoạn này; `current = false` là đoạn đã kết thúc. `traced`: dòng nằm trong luồng có vết. */
   const renderActivity = (run: RunView, key: string, window: ActivityWindow = { from: null, until: null },
-    current = true, notes: Message[] = [], span?: ActivitySpan, endedAsking?: string | null,
+    current = true, notes: Message[] = [], endedAsking?: string | null,
     { strip = false, traced = false }: { strip?: boolean; traced?: boolean } = {}) => {
-    const request = requests.find((item) => item.run_id === run.run_id);
+    const request = requestIndex.byRun.get(run.run_id);
     const cancellable = !!onCancelWaiting && !!request && request.requester_id === currentPersona.id
       && isWaitingRequest(request, runs);
     const tree = [run, ...descendantRuns(run, runs).map((item) => item.run)];
@@ -754,7 +810,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         runs={runs}
         onOpenApproval={openApproval}
         // Việc giao cho người của run đã có thẻ giao việc (trạng thái nhận việc ở thẻ) thì không lặp ở khối.
-        tasks={tasks.filter((task) => !task.source_run_id || !handoffRuns.has(task.source_run_id))}
+        tasks={blockTasks}
         onOpenTask={onOpenTask}
         threads={teamThreads}
         viewer={currentPersona.id}
@@ -763,7 +819,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         current={current}
         notes={notes}
         window={window}
-        span={span}
         endedAsking={endedAsking}
         traced={traced}
         // Nguồn của vết đã đọc dòng hoạt động (Spec 062): dòng lượt không tự đọc lại.
@@ -793,7 +848,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const renderPlan = (run: RunView, key: string, anchorId?: string, revision?: number) => (
     <div key={key} id={anchorId ? `message-${anchorId}` : undefined} className="msg-prose">
       <PlanCard run={run} runs={runs} devUser={currentPersona.id} onDecided={onDecisionAccepted}
-        threads={threads.filter((thread) => thread.root_run_id === run.run_id)} activeThreadId={openTaskId}
+        threads={threadsOfRoot(run.run_id)} activeThreadId={openTaskId}
         onOpenThread={(thread) => openTask(thread.thread_id)} revision={revision} />
     </div>
   );
@@ -831,9 +886,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   };
   /* Nút "↓ N tin mới" (kiểu Slack): tin của người khác/agent tới sau lúc rời đáy — không tính câu tiến độ và trao đổi giữa
      agent chỉ nằm trong luồng của việc. */
-  const newBelow = awaySequence === null ? 0 : mainHistory.filter((message) => message.sequence > awaySequence
+  const newBelow = React.useMemo(() => (awaySequence === null ? 0 : mainHistory.filter((message) => message.sequence > awaySequence
     && message.author_ref !== currentPersona.id && message.kind !== 'progress'
-    && (!isAgentDialogue(message) || message.kind === 'delegation')).length;
+    && (!isAgentDialogue(message) || message.kind === 'delegation')).length), [awaySequence, mainHistory, currentPersona.id]);
   // Chữ đang stream (Spec 021): mỗi đoạn mới chỉ cuộn tức thì, không smooth, để không chồng animation cuộn.
   const draftLength = answerDrafts.reduce((total, draft) => total + draft.text.length, 0);
   /* Đang bám đáy thì tin mới kéo theo tức thì: cuộn smooth đuổi theo nội dung đang cao lên (ResizeObserver bên dưới cuộn
@@ -854,7 +909,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   // hoặc gõ "#n …". Hội thoại riêng giữ nguyên (câu hỏi cũ nhất).
   const waitKey = (run: RunView) => `${run.wait_id}:${run.wait_revision}`;
   const [armedWait, setArmedWait] = useState<string | null>(null);
-  const waits = replyableWaits(mainRequests, runs, currentPersona.id);
+  const waits = React.useMemo(() => replyableWaits(mainRequests, runs, currentPersona.id), [mainRequests, runs, currentPersona.id]);
   const pendingWait = isRoom ? waits.find((run) => waitKey(run) === armedWait) : waits[0];
   const [dismissedWait, setDismissedWait] = useState<string | null>(null);
   const inputWait = pendingWait && waitKey(pendingWait) !== dismissedWait ? pendingWait : undefined;
@@ -864,9 +919,16 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     if (run) setArmedWait(waitKey(run));
     composerInputRef.current?.focus();
   };
-  const waitQuestion = pendingWait
-    ? [...history].reverse().find((item) => item.run_id === pendingWait.run_id && item.kind === 'question')?.text ?? null
-    : null;
+  // Câu hỏi gần nhất của run đang chờ: duyệt ngược, không sao chép cả history.
+  const waitRunId = pendingWait?.run_id;
+  const waitQuestion = React.useMemo(() => {
+    if (!waitRunId) return null;
+    for (let index = history.length - 1; index >= 0; index -= 1) {
+      const item = history[index];
+      if (item.run_id === waitRunId && item.kind === 'question') return item.text ?? null;
+    }
+    return null;
+  }, [history, waitRunId]);
 
   /* Run gốc của yêu cầu gần nhất: nguồn cho pop-up "Các bước / Đầu ra" trên thanh chat. */
   const latestRootRun = React.useMemo(() => {
@@ -881,7 +943,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   /* Spec 045: request của viewer đang chạy → Esc tạm dừng; đang dừng → chờ cây tới điểm an toàn; đã dừng → chữ gửi đi là
      chỉ dẫn mới (tiếp tục cùng run), có nút Tiếp tục. Agent đang hỏi thì chữ vẫn là câu trả lời. Spec 062 (D12): thẻ việc
      ghim thay nút Tạm dừng; Esc chỉ tạm dừng khi đúng một việc của viewer đang chạy. */
-  const ownRunning = requests.filter((request) => runningOwnRequest([request], runs, currentPersona.id));
+  const ownRunning = React.useMemo(() => requests.filter((request) => runningOwnRequest([request], runs, currentPersona.id)),
+    [requests, runs, currentPersona.id]);
   const runningRequest = onPauseRequest && ownRunning.length === 1 ? ownRunning[0] : undefined;
   const pauseRequest = pausedOwnRequest(requests, currentPersona.id);
   const pausing = pauseRequest?.pause_state === 'pausing';
@@ -1047,7 +1110,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       </header>
       <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
         <RunSidePanel rootRun={latestRootRun} runs={runs} messageByRunId={messageByRunId}
-          threads={threads.filter((thread) => thread.root_run_id === latestRootRun.run_id)} viewer={currentPersona.id}
+          threads={threadsOfRoot(latestRootRun.run_id)} viewer={currentPersona.id}
           onOpenThread={openTaskFromProgress} />
       </div>
     </section>
@@ -1061,7 +1124,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
    * effect khác: "✓ Đã thực hiện" khi run xong. */
   const effectOutcome = (runId: string | null | undefined): React.ReactNode => {
     if (!runId) return null;
-    const handoffTasks = tasks.filter((task) => task.source_run_id === runId && task.assignee_kind === 'user');
+    const handoffTasks = userTasksByRun.get(runId) ?? [];
     if (handoffTasks.length) {
       return handoffTasks.map((task) => {
         const name = refDisplay(task.assignee_ref).label;
@@ -1090,8 +1153,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   /** Mục G: câu hỏi mà câu trả lời trả lời — tin mở request của người yêu cầu; request không có tin của người (nhắc
    * nhiều agent: tin thuộc request đầu) thì tin gần nhất của người đó nhắc agent này. */
   const questionOf = (answer: Message, requester: string, request?: RequestView): Message | undefined => {
-    const asked = mainHistory.filter((item) => item.author_ref === requester && item.sequence < answer.sequence
-      && (item.kind ?? 'message') === 'message');
+    const asked = (askedByAuthor.get(requester) ?? []).filter((item) => item.sequence < answer.sequence);
     const opening = request ? asked.filter((item) => item.request_id === request.request_id)
       .sort((a, b) => a.sequence - b.sequence)[0] : undefined;
     return opening ?? asked.filter((item) => (item.addressed_to ?? []).includes(`agent:${answer.author_ref}`))
@@ -1100,7 +1162,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   /** Mục H: báo cáo của agent con trong nguồn — giờ báo cáo và mở luồng của việc. */
   const resolveReport = (ref: SourceRefExt) => {
     const thread = ref.assignment_id ? threadById.get(ref.assignment_id) : undefined;
-    const report = ref.message_id ? history.find((item) => item.message_id === ref.message_id) : undefined;
+    const report = ref.message_id ? messageById.get(ref.message_id) : undefined;
     if (!thread && !report) return undefined;
     return { time: report?.created_at ?? thread?.updated_at ?? null,
       onOpen: thread ? () => openTask(thread.thread_id) : undefined };
@@ -1150,7 +1212,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     const ownRequestIds = isOwnMessage
       ? [...new Set([message.request_id, ...(sentRequests.current.get(message.message_id) ?? [])].filter(Boolean))]
       : [];
-    const queued = requests.find((item) => ownRequestIds.includes(item.request_id) && item.status === 'queued');
+    // Như `requests.find(...)`: request đang xếp hàng đứng trước nhất trong danh sách request.
+    const queued = ownRequestIds.flatMap((id) => {
+      const item = id ? requestIndex.byId.get(id) : undefined;
+      return item?.status === 'queued' ? [item] : [];
+    }).sort((a, b) => (requestIndex.order.get(a.request_id) ?? 0) - (requestIndex.order.get(b.request_id) ?? 0))[0];
     // Spec 055 §4 (Q25): việc của chính viewer đang chạy → "Chờ · bắt đầu sau việc hiện tại".
     const queueLine = queued?.queue && queued.queue.ahead_status === 'running' && queued.queue.position <= 1 ? (
       <QueuedNotice />
@@ -1207,7 +1273,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         ? askRun.wait_reason === 'approval' && !!askRun.proposal_id
         : askRun.wait_reason === 'input' || askRun.wait_reason === 'access');
     const askRequester = (request ?? (message.request_id
-      ? requests.find((item) => item.request_id === message.request_id) : undefined))?.requester_id;
+      ? requestIndex.byId.get(message.request_id) : undefined))?.requester_id;
     /* Spec 055 §6: trong phòng, phiếu chờ đúng người duyệt của phiếu ("Chờ <tên> duyệt"); câu hỏi `ask_member` chờ người
        được hỏi — requester trả lời thay hoặc bỏ chờ được. */
     const askTarget = askKind === 'approval' ? (message.approver_ref ?? askRequester)
@@ -1299,7 +1365,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     /* Câu trả lời của agent. Phòng: dòng "trả lời @<Người>" (phản hồi #20); bản Slack tối giản bỏ thanh màu bên trái —
        màu người chỉ còn ở @nhắc và avatar. */
     const bar = palette.show && requester ? palette.tone(requester).hue : null;
-    const answerRequest = request ?? (message.request_id ? requests.find((item) => item.request_id === message.request_id) : undefined);
+    const answerRequest = request ?? (message.request_id ? requestIndex.byId.get(message.request_id) : undefined);
     const rootRun = answerRequest?.run_id ? runs[answerRequest.run_id] : message.run_id ? runs[message.run_id] : undefined;
     const tools = message.text ? (
       <>
@@ -1417,7 +1483,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       return (
         <MessageRow key={item.key} as="div" author={null} head={false}>
           <div id={`turn-${turn.key}`} data-testid="live-turn-inline">
-            {renderActivity(turn.run, turn.key, turn.window, true, turn.notes, turn.span, null, { strip: true, traced: true })}
+            {renderActivity(turn.run, turn.key, turn.window, true, turn.notes, null, { strip: true, traced: true })}
           </div>
         </MessageRow>
       );
@@ -1446,7 +1512,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           id={`message-${entry.message.message_id}`} label={parts.label} avatarWrap={badges}>
           {turn && (
             <div id={`turn-${turn.key}`}>
-              {renderActivity(turn.run, turn.key, turn.window, turn.current, turn.notes, turn.span, turn.endedAsking)}
+              {renderActivity(turn.run, turn.key, turn.window, turn.current, turn.notes, turn.endedAsking)}
             </div>
           )}
           {parts.body}
@@ -1487,7 +1553,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       node = (
         <MessageRow key={item.key} as="div" author={author} agent={agent} time={item.time} head={head} id={`turn-${entry.key}`}
           avatarWrap={badges}>
-          {renderActivity(entry.run, entry.key, entry.window, entry.current, entry.notes, entry.span, entry.endedAsking)}
+          {renderActivity(entry.run, entry.key, entry.window, entry.current, entry.notes, entry.endedAsking)}
         </MessageRow>
       );
     } else if (entry.kind === 'task') {
@@ -1547,7 +1613,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const stripLines: { key: string; node: React.ReactNode }[] = [
     ...liveTurns.filter((entry) => !pinned.has(entry.request.request_id)).map((entry) => ({ key: entry.key, node: (
       <div id={`turn-${entry.key}`}>
-        {renderActivity(entry.run, entry.key, entry.window, true, entry.notes, entry.span, null, { strip: true })}
+        {renderActivity(entry.run, entry.key, entry.window, true, entry.notes, null, { strip: true })}
       </div>
     ) })),
     // Request vừa gửi (chưa có tin nào của nó trong history — vd việc thứ hai của tin nhắc nhiều agent).
@@ -1558,7 +1624,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       return [{ key, node: (
         <div id={`turn-${key}`}>
           {root.has_plan && renderPlan(root, `plan-pending-${root.run_id}`)}
-          {renderActivity(root, key, undefined, true, [], undefined, null, { strip: true })}
+          {renderActivity(root, key, undefined, true, [], null, { strip: true })}
         </div>
       ) }];
     }),

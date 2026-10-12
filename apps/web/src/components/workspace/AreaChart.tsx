@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { maxOf } from '../../lib/numbers';
 
 export interface ChartSeries {
   key: string;
@@ -54,8 +55,8 @@ export function AreaChart({ series, xLabels, height = 260, ariaLabel, yLabel, yM
     return () => observer.disconnect();
   }, []);
   const pad = { left: yLabel ? 62 : 44, right: 12, top: 10, bottom: 24 };
-  const points = Math.max(...series.map((item) => item.values.length), 2);
-  const peak = Math.max(...series.flatMap((item) => item.values.filter((value): value is number => value !== null)), 0);
+  const points = maxOf(series.map((item) => item.values.length), 2);
+  const peak = maxOf(series.flatMap((item) => item.values.filter((value): value is number => value !== null)), 0);
   const max = yMax ?? niceMax(peak);
   const innerW = width - pad.left - pad.right;
   const innerH = height - pad.top - pad.bottom;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keepIfSame, reuseItems, reuseRecord, sameData } from './sameData';
+import { keepIfSame, reuseItems, reuseRecord, sameData, sameJson } from './sameData';
 
 describe('sameData', () => {
   it('so sánh sâu object/mảng JSON', () => {
@@ -38,5 +38,19 @@ describe('sameData', () => {
     const next = reuseRecord(before, { r1: { status: 'succeeded' }, r2: { status: 'running' } });
     expect(next).not.toBe(before);
     expect(next.r1).toBe(run);
+  });
+
+  it('sameJson khớp với so JSON.stringify: bỏ qua trường undefined, không phụ thuộc thứ tự key', () => {
+    const cases: [unknown, unknown][] = [
+      [{ a: 1, b: undefined }, { a: 1 }],
+      [{ a: 1, b: 2 }, { b: 2, a: 1 }],
+      [{ a: [1, undefined] }, { a: [1, null] }],
+      [{ a: { x: '' } }, { a: { x: '' } }],
+      [{ a: 1 }, { a: '1' }],
+      [{ a: [1, 2] }, { a: [2, 1] }],
+      [{ a: null }, {}],
+    ];
+    const expected = [true, true, true, true, false, false, false];
+    expect(cases.map(([a, b]) => sameJson(a, b))).toEqual(expected);
   });
 });

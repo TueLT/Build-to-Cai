@@ -2,6 +2,7 @@ import React, { useDeferredValue, useEffect, useId, useMemo, useRef, useState } 
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, MessageSquare, Search, Settings, Users } from 'lucide';
 import {
+  asApiError,
   ApiError,
   deleteMemberGoogleIdentity,
   getCurrentTemplate,
@@ -58,7 +59,7 @@ function GoogleIdentityEditDialog({ devUser, member, onClose, onSaved }: {
       await setMemberGoogleIdentity(member.member_id, { email: value }, { devUser });
       onSaved();
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      setError(asApiError(cause));
     } finally {
       setBusy(false);
     }
@@ -99,7 +100,7 @@ function GoogleIdentityUnlinkDialog({ devUser, member, onClose, onDone }: {
       await deleteMemberGoogleIdentity(member.member_id, { devUser });
       onDone();
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      setError(asApiError(cause));
     } finally {
       setBusy(false);
     }

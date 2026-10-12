@@ -22,6 +22,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
+  asApiError,
   ApiError, getRunPlan, postDecision, type PlanEditCommand, type PlanStepStatus, type PlanStepView,
   type PlanVersionView, type PlanView, type RunView,
 } from '../../api/client';
@@ -391,7 +392,7 @@ export function PlanCard({ run, runs, devUser, onDecided, threads = [], activeTh
       onDecided?.(run.run_id, pending.revision);
       reload();
     } catch (cause) {
-      setDecisionError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      setDecisionError(asApiError(cause));
     } finally {
       setBusy(false);
     }

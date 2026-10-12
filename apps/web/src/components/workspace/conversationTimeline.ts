@@ -41,12 +41,6 @@ export interface ActivityWindow {
   until: string | null;
 }
 
-/** Khoảng thời gian một đoạn đã có mục (tin đầu … mục mới nhất): thời lượng ở dòng lượt. */
-export interface ActivitySpan {
-  from: string;
-  to: string;
-}
-
 export type TimelineEntry =
   | { kind: 'message'; key: string; time: string; message: Message; request?: RequestView; compactPlan?: boolean }
   /** `revision` (Spec 062 D22): mục của một bản kế hoạch (bản đã áp dụng hoặc đang chờ duyệt); không có = bản mới nhất
@@ -62,7 +56,7 @@ export type TimelineEntry =
   /** `notes`: câu tiến độ của agent gốc trong đoạn. `endedAsking`: đoạn đã kết thúc bằng câu agent hỏi người này.
    * `live`: đoạn đang chạy (dải "đang làm" trên khung soạn). `attachTo`: tin của agent gốc mà dòng lượt gắn vào. */
   | { kind: 'activity'; key: string; time: string; run: RunView; request: RequestView; window: ActivityWindow;
-    current: boolean; notes: Message[]; span: ActivitySpan; endedAsking?: string | null; live: boolean;
+    current: boolean; notes: Message[]; endedAsking?: string | null; live: boolean;
     attachTo: string | null }
   | { kind: 'notices'; key: string; time: string | null; request: RequestView }
   /** Tin giao việc của agent gốc (mục D) — việc agent gốc giao, tại lúc giao. */
@@ -360,7 +354,8 @@ function requestEntries(request: RequestView, messages: Message[], runs: Record<
     const show = !!root && (last || notes.length > 0
       || threadsInWindow(threads.filter((thread) => thread.root_run_id === root.run_id), window).length > 0);
     carried = show ? undefined : window.from;
-    const span: ActivitySpan = { from: segment[0].time, to: segment[segment.length - 1].time };
+    // Dòng lượt đứng ở thời điểm mục mới nhất của đoạn.
+    const lastTime = segment[segment.length - 1].time;
     const endedAsking = last ? null : askedPerson(segment, request);
     const output = [...segment].reverse().find(rootOutput);
     const attachTo = output && output.kind === 'message' ? output.message.message_id : null;
@@ -386,8 +381,8 @@ function requestEntries(request: RequestView, messages: Message[], runs: Record<
       entries.push({ kind: 'plan', key: `plan-${root.run_id}`, time: anchorTime, run: root, request });
       planShown = true;
     }
-    entries.push({ kind: 'activity', key: `activity-${root.run_id}-${index}`, time: span.to, run: root, request,
-      window, current: last, notes, span, endedAsking, live: last && live, attachTo: last && live ? null : attachTo });
+    entries.push({ kind: 'activity', key: `activity-${root.run_id}-${index}`, time: lastTime, run: root, request,
+      window, current: last, notes, endedAsking, live: last && live, attachTo: last && live ? null : attachTo });
   });
   // Mục theo giờ của chính nó (thêm sau các tin để cùng giờ thì đứng sau tin).
   if (byRevision && root) {

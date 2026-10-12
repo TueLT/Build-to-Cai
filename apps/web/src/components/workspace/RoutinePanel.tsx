@@ -2,7 +2,7 @@ import { useStreamUpdates } from '../../api/useWorkspaceStream';
 import { useVisibleRevision } from '../../lib/pageVisibility';
 import { useTabPanelActive } from '../common/TabPanel';
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, POLL_INTERVAL_MS, createRoutine, listRoutines, triggerRoutine, updateRoutine, type CreateRoutineCommand, type RoutineView } from '../../api/client';
+import { asApiError, ApiError, POLL_INTERVAL_MS, createRoutine, listRoutines, triggerRoutine, updateRoutine, type CreateRoutineCommand, type RoutineView } from '../../api/client';
 import { defaultTargetAgent, useDirectory } from '../../api/useDirectory';
 import { useApiResource } from '../../api/useApiResource';
 import { useTranslation } from 'react-i18next';
@@ -52,7 +52,7 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
       if (!active.current) return;
       setEditing(undefined); setNotice(message); resource.reload();
     } catch (cause) {
-      if (active.current) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      if (active.current) setError(asApiError(cause));
     } finally {
       submitting.current = false;
       if (active.current) setBusy(false);

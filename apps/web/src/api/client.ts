@@ -142,6 +142,11 @@ export function isApiError(value: unknown): value is ApiError {
   return value instanceof ApiError;
 }
 
+/** Lỗi bất kỳ (lỗi mạng, lỗi lập trình…) thành `ApiError` để UI hiện cùng một kiểu banner; đã là `ApiError` thì giữ nguyên. */
+export function asApiError(cause: unknown): ApiError {
+  return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
+}
+
 /** Nhãn lỗi theo ngôn ngữ đang chọn (i18n `apiError.*`); ưu tiên `code` có nghĩa riêng, còn lại theo status. */
 const CODE_MESSAGES = new Set([
   'demo_configuration_only', 'template_not_configured',
@@ -199,7 +204,7 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
   return qs ? `${url}?${qs}` : url;
 }
 
-async function toApiError(response: Response): Promise<ApiError> {
+async function errorFromResponse(response: Response): Promise<ApiError> {
   let body: Partial<ErrorBody> = {};
   try {
     const parsed: unknown = await response.json();
@@ -243,7 +248,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
     });
   }
 
-  if (!response.ok) throw await toApiError(response);
+  if (!response.ok) throw await errorFromResponse(response);
   if (response.status === 204) return undefined as T;
 
   try {
@@ -567,7 +572,7 @@ export async function fetchFileContent(
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ApiError(0, { code: 'network_error', message: 'Không gọi được API.', retryable: true });
   }
-  if (!response.ok) throw await toApiError(response);
+  if (!response.ok) throw await errorFromResponse(response);
   return response.blob();
 }
 

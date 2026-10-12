@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ApiError, startMyAccountLink } from '../../api/client';
+import { asApiError, ApiError, startMyAccountLink } from '../../api/client';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 
 /**
@@ -69,7 +69,7 @@ export function CalendarChainNotice({ devUser, googleEmail, navigateExternal = d
       const link = await startMyAccountLink(outcome.connector, { devUser });
       navigateExternal(link.authorization_url);
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      setError(asApiError(cause));
       setBusy(false);
     }
   };

@@ -8,7 +8,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { isPageHidden, useVisibleRevision } from '../lib/pageVisibility';
-import { ApiError, getRunActivity, POLL_INTERVAL_MS, type RunActivityView } from './client';
+import { asApiError, ApiError, getRunActivity, POLL_INTERVAL_MS, type RunActivityView } from './client';
 import { keepIfSame } from './sameData';
 import { useStreamUpdates, type ReasoningDelta } from './useWorkspaceStream';
 
@@ -110,7 +110,7 @@ export function useRunActivity(rootRunId: string, devUser: string, active: boole
       })
       .catch((cause) => {
         if (controller.signal.aborted || (cause instanceof DOMException && cause.name === 'AbortError')) return;
-        const failure = cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
+        const failure = asApiError(cause);
         setError(failure);
         // Mất quyền đọc run: bỏ dòng hoạt động đang giữ.
         if (['forbidden', 'not_found', 'unauthenticated'].includes(failure.kind)) setView(null);

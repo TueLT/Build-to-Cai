@@ -4,6 +4,7 @@
  * của cây run (dòng lượt đã đọc; chưa có thì đọc khi mở menu).
  */
 import React from 'react';
+import { maxOf, minOf } from '../../lib/numbers';
 import { useTranslation } from 'react-i18next';
 import { Ellipsis } from 'lucide';
 import type { RunView } from '../../api/client';
@@ -29,8 +30,8 @@ export function RunDetailsMenu({ rootRun, viewer }: { rootRun: RunView; viewer: 
     return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey); };
   }, [open]);
   const lastStep = [...items].reverse().find((item) => item.kind === 'model_step' && item.tree_steps_used != null);
-  const started = items.length ? Math.min(...items.map((item) => Date.parse(item.started_at))) : NaN;
-  const ended = items.length ? Math.max(...items.map((item) => Date.parse(item.finished_at ?? item.started_at))) : NaN;
+  const started = items.length ? minOf(items.map((item) => Date.parse(item.started_at))) : NaN;
+  const ended = items.length ? maxOf(items.map((item) => Date.parse(item.finished_at ?? item.started_at))) : NaN;
   const rows: [string, string][] = [];
   if (Number.isFinite(ended - started)) rows.push([t('runDetails.duration'), formatMinutes(ended - started, t)]);
   if (lastStep?.tree_steps_used) rows.push([t('runDetails.steps'), String(lastStep.tree_steps_used)]);

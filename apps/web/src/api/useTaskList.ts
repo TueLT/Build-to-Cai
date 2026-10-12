@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { visibleTimeout } from '../lib/pageVisibility';
-import { ApiError, listTasksPage, TaskView } from './client';
+import { asApiError, ApiError, listTasksPage, TaskView } from './client';
 import { reuseItems } from './sameData';
 
 export interface TaskListResource {
@@ -75,7 +75,7 @@ export function useTaskList(
         setTasks([]);
         cursorRef.current = null;
         setHasMore(false);
-        setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+        setError(asApiError(cause));
         setLoading(false);
       })
       .finally(() => {
@@ -113,7 +113,7 @@ export function useTaskList(
       })
       .catch((cause: unknown) => {
         if (!valid()) return;
-        setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+        setError(asApiError(cause));
       })
       .finally(() => {
         if (!valid()) return;

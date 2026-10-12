@@ -8,6 +8,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, usePa
 import { useTranslation } from 'react-i18next';
 import { NavPage, Persona, PersonaId } from './types/cai-workspace';
 import {
+  asApiError,
   ApiError,
   getAuthMe,
   logoutSession,
@@ -56,9 +57,6 @@ import { ApprovalPanel } from './components/workspace/ApprovalPanel';
 import { TopbarSlotContext } from './components/workspace/TopbarSlot';
 import { TEMPLATE_CHANGE_REQUESTS_UI } from './lib/features';
 
-function toApiError(cause: unknown): ApiError {
-  return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
-}
 
 // Phải khớp thời gian transition của .inspector trong styles.css (--transition-panel).
 const INSPECTOR_SLIDE_MS = 240;
@@ -470,7 +468,7 @@ function WorkspaceApp({
         // Idempotent theo contract: gọi lại giữ nguyên read_at lần đầu.
         await markNotificationRead(notificationId, { devUser });
       } catch (cause) {
-        setNotificationActionError(toApiError(cause));
+        setNotificationActionError(asApiError(cause));
       } finally {
         reloadNotifications();
       }
@@ -486,7 +484,7 @@ function WorkspaceApp({
         await Promise.all(notifications.filter((item) => !item.read_at)
           .map((item) => markNotificationRead(item.notification_id, { devUser })));
       } catch (cause) {
-        setNotificationActionError(toApiError(cause));
+        setNotificationActionError(asApiError(cause));
       } finally {
         reloadNotifications();
       }
@@ -509,7 +507,7 @@ function WorkspaceApp({
       }
       if (!item) throw new ApiError(404, { message: t('conversation.notFound') });
       chat.openConversation(item); conversationsResource.reload();
-    } catch (cause) { setNotificationActionError(toApiError(cause)); }
+    } catch (cause) { setNotificationActionError(asApiError(cause)); }
   }, [devUser, chat.openConversation, conversationsResource.reload, t]);
 
   // URL là nguồn sự thật cho hội thoại đang mở: khớp :conversationId với F5/deep link, và đẩy id
@@ -546,7 +544,7 @@ function WorkspaceApp({
       const target = tasks.find((task) => task.task_id === taskId) ?? await getTask(taskId, { devUser });
       changePage('tasks');
       handleSelectTask(target);
-    } catch (cause) { setNotificationActionError(toApiError(cause)); }
+    } catch (cause) { setNotificationActionError(asApiError(cause)); }
   }, [tasks, devUser, changePage, handleSelectTask]);
 
   const handleOpenNotificationTarget = useCallback(
@@ -602,7 +600,7 @@ function WorkspaceApp({
       const opened = room.conversation_id ? room : await openRoom(room.room_id, { devUser });
       openConversation(roomConversation(opened, opened.conversation_id!));
       if (!room.conversation_id) roomsResource.reload();
-    } catch (cause) { setNotificationActionError(toApiError(cause)); }
+    } catch (cause) { setNotificationActionError(asApiError(cause)); }
   }, [devUser, openConversation, roomsResource.reload]);
 
   const shareRoomMessage = useCallback(async (messageId: string) => {
@@ -616,7 +614,7 @@ function WorkspaceApp({
       const created = await createConversation(agentId, { devUser });
       openConversation(created);
       conversationsResource.reload();
-    } catch (cause) { setNotificationActionError(toApiError(cause)); }
+    } catch (cause) { setNotificationActionError(asApiError(cause)); }
   }, [devUser, openConversation, conversationsResource.reload]);
 
   const refreshTasks = useCallback(() => {

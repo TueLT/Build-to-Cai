@@ -56,3 +56,22 @@ export function reuseRecord<T>(previous: Record<string, T>, next: Record<string,
   }
   return changed ? merged : previous;
 }
+
+/** Bằng nhau theo nghĩa JSON (như so `JSON.stringify(a) === JSON.stringify(b)` nhưng không tạo chuỗi và không phụ thuộc thứ
+ * tự key): trường `undefined` coi như không có; `undefined` trong mảng coi như `null`. Dùng cho "form đã sửa chưa". */
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (a === undefined) a = null;
+  if (b === undefined) b = null;
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((item, index) => sameJson(item, b[index]));
+  }
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = (record: Record<string, unknown>) => Object.keys(record).filter((key) => record[key] !== undefined);
+  const leftKeys = keys(left);
+  if (leftKeys.length !== keys(right).length) return false;
+  return leftKeys.every((key) => right[key] !== undefined && sameJson(left[key], right[key]));
+}

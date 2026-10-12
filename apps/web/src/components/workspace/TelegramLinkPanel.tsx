@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatTime } from '../../lib/locale';
 import {
-  ApiError,
+  asApiError,
   createTelegramLinkCode,
   describeApiError,
   getTelegramLinkStatus,
@@ -25,9 +25,6 @@ interface TelegramLinkPanelProps {
   devUser: string;
 }
 
-function toApiError(cause: unknown): ApiError {
-  return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
-}
 
 export function TelegramLinkPanel({ devUser }: TelegramLinkPanelProps) {
   const { t } = useTranslation();
@@ -57,7 +54,7 @@ export function TelegramLinkPanel({ devUser }: TelegramLinkPanelProps) {
       setCode(created);
       setNow(Date.now());
     } catch (cause) {
-      setNotice({ tone: 'warn', text: describeApiError(toApiError(cause)) });
+      setNotice({ tone: 'warn', text: describeApiError(asApiError(cause)) });
     } finally {
       setCreating(false);
     }
@@ -71,7 +68,7 @@ export function TelegramLinkPanel({ devUser }: TelegramLinkPanelProps) {
       setNotice({ tone: 'ok', text: t('telegram.linked') });
       status.reload();
     } catch (cause) {
-      const error = toApiError(cause);
+      const error = asApiError(cause);
       setNotice({
         tone: 'warn',
         text: error.status === 404 ? t('telegram.unlinkNotFound') : describeApiError(error),

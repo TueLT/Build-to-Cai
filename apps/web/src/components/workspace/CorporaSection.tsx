@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, listCorpora, refreshCorpus, type CorpusRefreshReceipt, type CorpusView } from '../../api/client';
+import { asApiError, ApiError, listCorpora, refreshCorpus, type CorpusRefreshReceipt, type CorpusView } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { LoadingRegion } from '../common/Loading';
@@ -13,9 +13,6 @@ import { LoadingRegion } from '../common/Loading';
 
 const STATUS_TONE: Record<string, string> = { ready: 'green', pending: 'amber', static: '', legacy: '' };
 
-function toApiError(cause: unknown): ApiError {
-  return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
-}
 
 export function CorporaSection({ devUser }: { devUser: string }) {
   const { t, i18n } = useTranslation();
@@ -37,7 +34,7 @@ export function CorporaSection({ devUser }: { devUser: string }) {
       setResult(await refreshCorpus(corpus.corpus_id, { devUser }));
       listing.reload();
     } catch (cause) {
-      setError(toApiError(cause));
+      setError(asApiError(cause));
     } finally {
       setBusy(null);
     }

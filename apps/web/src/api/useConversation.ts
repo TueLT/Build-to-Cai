@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { visibleTimeout } from '../lib/pageVisibility';
 import {
+  asApiError,
   ApiError, cancelWaitingRequest, createConversation, pauseRequest, postMessage, postRunGuidance, postRunReply,
   listAgentThreads, listMessages, listRequests, loadRunTree, resumeRequest, stopRun as stopRunRequest,
   uploadConversationFile, POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
@@ -166,7 +167,7 @@ export function useConversation(
         if (settled) { setPolling(false); if (dataChanged) changed.current(); return; }
       } catch (cause) {
         if (!valid() || controller.signal.aborted) return;
-        const failure = cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
+        const failure = asApiError(cause);
         setError(failure);
         // Chỉ khi quyền bị thu hồi (401/403/404) mới bỏ nội dung đang giữ; lỗi mạng/5xx tạm thời giữ
         // nguyên history/request/run đã đọc, người dùng thử lại từ banner hoặc SSE kích hoạt lần đọc sau.
@@ -231,7 +232,7 @@ export function useConversation(
           patchAttachment(localId, { status: 'ready', progress: 1, fileId: uploaded.file_id, name: uploaded.name });
         } catch (cause) {
           if (current !== generation.current) return;
-          const failure = cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
+          const failure = asApiError(cause);
           patchAttachment(localId, { status: 'error', error: failure });
         }
       })();
@@ -314,7 +315,7 @@ export function useConversation(
       changed.current(); startPolling();
     } catch (cause) {
       if (!valid()) return;
-      const error = cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
+      const error = asApiError(cause);
       setError(error);
       setOutbox(items => items.map(item => item.localId === localId ? { ...item, error } : item));
     } finally {
@@ -340,7 +341,7 @@ export function useConversation(
         startPolling();
       }
     } catch (cause) {
-      if (current === generation.current) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      if (current === generation.current) setError(asApiError(cause));
     } finally {
       if (current === generation.current) { busy.current = false; setSending(false); }
     }
@@ -356,7 +357,7 @@ export function useConversation(
       await cancelWaitingRequest(request.request_id, request.version, { devUser });
       if (current === generation.current) { setPendingWait(null); changed.current(); startPolling(); }
     } catch (cause) {
-      if (current === generation.current) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      if (current === generation.current) setError(asApiError(cause));
     } finally {
       if (current === generation.current) { busy.current = false; setSending(false); }
     }
@@ -375,7 +376,7 @@ export function useConversation(
         startPolling();
       }
     } catch (cause) {
-      if (current === generation.current) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      if (current === generation.current) setError(asApiError(cause));
     } finally {
       if (current === generation.current) busy.current = false;
     }
@@ -394,7 +395,7 @@ export function useConversation(
         changed.current(); startPolling();
       }
     } catch (cause) {
-      if (current === generation.current) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      if (current === generation.current) setError(asApiError(cause));
     } finally {
       if (current === generation.current) { busy.current = false; setSending(false); }
     }
@@ -411,7 +412,7 @@ export function useConversation(
       }, { devUser });
       if (current === generation.current) { changed.current(); startPolling(); }
     } catch (cause) {
-      if (current === generation.current) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      if (current === generation.current) setError(asApiError(cause));
     }
   }, [devUser, startPolling]);
 
@@ -426,7 +427,7 @@ export function useConversation(
         changed.current(); startPolling();
       }
     } catch (cause) {
-      if (current === generation.current) setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      if (current === generation.current) setError(asApiError(cause));
     }
   }, [devUser, startPolling]);
 

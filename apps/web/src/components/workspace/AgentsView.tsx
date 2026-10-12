@@ -1,10 +1,12 @@
 import { compareAgentNames } from '../../lib/agentOrder';
+import { sameJson } from '../../api/sameData';
 import { isPageHidden } from '../../lib/pageVisibility';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CircleCheck, Plus, Search, X } from 'lucide';
 import { useApiResource } from '../../api/useApiResource';
-import { ApiError, createTemplateChange, getAgentConfiguration, getAgentCreationOptions, listAgents, listTemplateChanges, saveAgentConfiguration, setAgentStatus,
+import {
+  asApiError, ApiError, createTemplateChange, getAgentConfiguration, getAgentCreationOptions, listAgents, listTemplateChanges, saveAgentConfiguration, setAgentStatus,
   type AgentConfigurationView, type AgentCreationOptions, type AgentSummary, type TemplateChangeList, type TemplateChangeView,
   type CreateConfigurationRevisionCommand } from '../../api/client';
 import { MyChangeRequests, sentNotice } from './MyChangeRequests';
@@ -22,7 +24,6 @@ import { TabPanel } from '../common/TabPanel';
 import { Modal } from '../common/Modal';
 
 
-const asError = (cause: unknown) => cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 /** Lỗi đọc cấu hình: 403 thường (thiếu agent.read) và `demo_configuration_only` nói rõ lý do. */
 function ConfigurationError({ error, onRetry, saving = false }: { error: ApiError; onRetry: () => void; saving?: boolean }) {
   const { t } = useTranslation();
@@ -190,7 +191,7 @@ function draftChanges(before: CreateConfigurationRevisionCommand, after: CreateC
   const a = flat(before); const b = flat(after);
   const named = (field: string, value: unknown) => Array.isArray(value) && nameOf[field]
     ? value.map(id => nameOf[field].get(String(id)) ?? String(id)) : value;
-  return Object.keys(b).filter(field => JSON.stringify(a[field] ?? null) !== JSON.stringify(b[field] ?? null))
+  return Object.keys(b).filter(field => !sameJson(a[field] ?? null, b[field] ?? null))
     .map(field => ({ field, before: named(field, a[field]), after: named(field, b[field]) }));
 }
 
@@ -255,7 +256,8 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onDirtyChange, onReque
     setView(config.data); setDraft(agentCommand(config.data));
   }, [config.data, config.error]);
   const refetch = () => { setSyncing(true); config.reload(); };
-  const dirty = Boolean(draft && view && JSON.stringify(draft) !== JSON.stringify(agentCommand(view)));
+  // So một lần mỗi khi draft/view đổi (trước đây stringify cả hai mỗi lần render).
+  const dirty = useMemo(() => Boolean(draft && view && !sameJson(draft, agentCommand(view))), [draft, view]);
   useEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false); }, [dirty, onDirtyChange]);
   useEffect(() => {
     if (!dirty) return;
@@ -303,7 +305,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onDirtyChange, onReque
       setNotice(t('agents.statusChanged', { action: result.disabled ? t('agents.actionDisabled') : t('agents.actionEnabled'),
         version: result.template_version }));
       refetch(); onSaved();
-    } catch (cause) { if (live.current) setError(asError(cause)); }
+    } catch (cause) { if (live.current) setError(asApiError(cause)); }
     finally { submitting.current = false; if (live.current) setBusy(false); }
   }
   /** Gửi yêu cầu đã xem lại trong hộp xác nhận (Spec 058): sửa cấu hình hoặc tắt/bật agent, kèm lý do. */
@@ -322,7 +324,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onDirtyChange, onReque
       if (confirming === 'configure') setDraft(agentCommand(view));
       const text = sentNotice(t, receipt);
       setConfirming(null); resetReason(); setNotice(text); setSent(text);
-    } catch (cause) { if (live.current) setError(asError(cause)); }
+    } catch (cause) { if (live.current) setError(asApiError(cause)); }
     finally { submitting.current = false; if (live.current) setBusy(false); }
   }
   async function save(e: React.FormEvent) {
@@ -336,7 +338,7 @@ function AgentEditor({ agentId, devUser, agents, onSaved, onDirtyChange, onReque
       setView(next); setDraft(agentCommand(next)); setNotice(t('agents.applied', { revision: result.revision })); onSaved();
       // Template có version mới: đọc lại để tắt/bật dùng đúng version hiện hành.
       refetch();
-    } catch (cause) { if (live.current) setError(asError(cause)); }
+    } catch (cause) { if (live.current) setError(asApiError(cause)); }
     finally { submitting.current = false; if (live.current) setBusy(false); }
   }
   // Tool/skill chọn bằng dropdown nhiều lựa chọn; mục đã chọn hiện thành chip bên dưới để luôn thấy và bỏ nhanh.

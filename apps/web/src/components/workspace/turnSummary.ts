@@ -152,12 +152,3 @@ export function formatMinutes(ms: number, t: TFunction): string {
   const rest = minutes % 60;
   return rest ? t('turn.hoursMinutes', { hours, minutes: rest }) : t('turn.hours', { count: hours });
 }
-
-/** Câu đầu của một đoạn chữ (kết quả của agent con cho dòng "Báo cáo xong: …"), tối đa `max` ký tự. */
-export function firstSentence(text: string | null | undefined, max = 140): string {
-  const clean = (text ?? '').replace(/[#*_`>|]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!clean) return '';
-  const match = /^(.+?[.!?…])(\s|$)/.exec(clean);
-  const sentence = match ? match[1] : clean;
-  return sentence.length > max ? `${sentence.slice(0, max - 1).trimEnd()}…` : sentence;
-}

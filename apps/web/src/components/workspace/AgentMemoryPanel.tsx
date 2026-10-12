@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
+import { formatBytes } from '../../lib/numbers';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
+  asApiError,
   deleteAgentMemoryContent,
   describeApiError,
   getAgentMemory,
@@ -27,14 +28,6 @@ import { sectionClass, sectionHeadingClass } from './AgentFormParts';
  * xem với agent này, chỉ cần dùng được agent; không ai xem được kho riêng của người khác). Danh sách chia hai nhóm.
  */
 
-function formatBytes(size: number): string {
-  if (size >= 1024) return `${(size / 1024).toFixed(1)}K`;
-  return `${size}B`;
-}
-
-function toApiError(cause: unknown): ApiError {
-  return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
-}
 
 const USER_ROOT = '/memories/user';
 
@@ -72,7 +65,7 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
       const content = await getAgentMemoryContent(agentId, file.path, { devUser });
       setDraft(content.content);
     } catch (cause) {
-      setNotice({ tone: 'warn', text: describeApiError(toApiError(cause)) });
+      setNotice({ tone: 'warn', text: describeApiError(asApiError(cause)) });
       setSelected(null);
     } finally {
       setLoadingContent(false);
@@ -101,7 +94,7 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
       setNotice({ tone: 'ok', text: t('agentMemory.created') });
       list.reload();
     } catch (cause) {
-      setNotice({ tone: 'warn', text: describeApiError(toApiError(cause)) });
+      setNotice({ tone: 'warn', text: describeApiError(asApiError(cause)) });
     } finally {
       setBusy(false);
     }
@@ -116,7 +109,7 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
       setNotice({ tone: 'ok', text: t('agentMemory.saved') });
       list.reload();
     } catch (cause) {
-      setNotice({ tone: 'warn', text: describeApiError(toApiError(cause)) });
+      setNotice({ tone: 'warn', text: describeApiError(asApiError(cause)) });
     } finally {
       setBusy(false);
     }
@@ -133,7 +126,7 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
       setDraft(null);
       list.reload();
     } catch (cause) {
-      setNotice({ tone: 'warn', text: describeApiError(toApiError(cause)) });
+      setNotice({ tone: 'warn', text: describeApiError(asApiError(cause)) });
     } finally {
       setBusy(false);
     }

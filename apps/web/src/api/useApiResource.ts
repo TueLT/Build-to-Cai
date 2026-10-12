@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { visibleTimeout } from '../lib/pageVisibility';
-import { ApiError } from './client';
+import { asApiError, ApiError } from './client';
 import { keepIfSame } from './sameData';
 
 export interface ApiResource<T> {
@@ -83,7 +83,7 @@ export function useApiResource<T>(
         // Lỗi (vd. 403 sau khi đổi quyền) thì bỏ bản đệm, không hiện lại dữ liệu cũ ở lần mount sau.
         if (cacheKey !== undefined) cache.delete(cacheKey);
         setSnapshot({
-          key: cacheKey, data: null, error: cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }),
+          key: cacheKey, data: null, error: asApiError(cause),
         });
         setFetching(false);
       })
