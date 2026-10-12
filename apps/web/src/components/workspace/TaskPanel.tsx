@@ -87,7 +87,7 @@ const STEP_KINDS = new Set<RunActivityItem['kind']>(['tool_call', 'sandbox_exec'
  */
 export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {}, palette, page = false, steerFor,
   onFollowUp, followUps = [], pendingFollowUps = [], onReplyFollowUp, sending = false, onClose, onOpenThread,
-  onOpenFull }: {
+  onOpenFull, onBack }: {
   conversationId: string;
   threadId: string;
   devUser: string;
@@ -108,6 +108,8 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
   onClose: () => void;
   onOpenThread: (threadId: string) => void;
   onOpenFull?: (threadId: string) => void;
+  /** Luồng mở từ bảng Tiến độ: nút "← Tiến độ" đưa khung bên về Tiến độ (chỉ ở dạng khung bên). */
+  onBack?: () => void;
 }) {
   const { t } = useTranslation();
   const titleId = React.useId();
@@ -159,11 +161,20 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
       <MorphIcon icon={X} size={15} />
     </button>
   );
+  const backButton = !page && onBack ? (
+    <button type="button" onClick={onBack} data-testid="task-panel-back" aria-label={t('taskPanel.backToProgressLabel')}
+      title={t('taskPanel.backToProgressLabel')}
+      className="flex h-7 flex-none items-center gap-1 rounded-md px-1.5 text-xs font-medium text-[var(--blue)] hover:bg-[var(--secondary)]">
+      <MorphIcon icon={ArrowLeft} size={13} /> {t('taskPanel.backToProgress')}
+    </button>
+  ) : null;
 
   if (!thread || !summary) {
     return (
       <section className={shell} aria-label={t('taskPanel.region')}>
-        <header className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2">{closeButton}</header>
+        <header className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2">
+          {backButton}<span className="flex-1" />{closeButton}
+        </header>
         <div className="p-3">
           {resource.loading && <LoadingRegion loading label={t('threads.loading')}
             skeleton={<SkeletonList rows={3} lines={2} className="space-y-3" rowClassName="py-1" />} />}
@@ -195,6 +206,7 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
     <section className={shell} aria-labelledby={titleId} data-testid="task-panel">
       <header className={`flex items-center gap-2 ${page ? 'pb-2' : 'border-b border-[var(--border)] px-4 py-2.5'}`}>
         {page && closeButton}
+        {backButton}
         <AgentAvatarBox agentRef={thread.to_agent_ref} size={22} />
         <h2 id={titleId} className="min-w-0 flex-1 truncate text-[length:var(--chat-title)] font-bold text-[var(--foreground)]">
           {t('taskPanel.title', { name: to })}

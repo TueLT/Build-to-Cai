@@ -1924,6 +1924,7 @@ export const vi = {
       region: 'Tiến độ, đầu ra và ngữ cảnh',
       show: 'Hiện bảng tiến độ',
       hide: 'Ẩn bảng tiến độ',
+      close: 'Đóng bảng tiến độ',
       progress: 'Tiến độ',
       stepsLabel: 'Các bước xử lý yêu cầu',
       stageAccepted: 'Nhận yêu cầu',
@@ -2102,6 +2103,7 @@ export const vi = {
     autoApplied: 'Bản {{revision}} chỉ đổi câu chữ nên được áp dụng ngay, không cần duyệt lại.',
     progressMeta: '{{done}}/{{total}} bước',
     progressLabel: 'Các bước của kế hoạch',
+    openStepThread: 'Mở luồng của bước {{number}}',
     noPlanYet: 'Kế hoạch chưa được duyệt.',
     handoffStep: 'Bước {{number}}: {{title}}',
     head: 'Kế hoạch:',
@@ -2380,6 +2382,9 @@ export const vi = {
     log: 'Diễn biến của việc',
     // Phản hồi #2: tiêu đề là agent nhận việc.
     title: 'Luồng · {{name}}',
+    // Luồng mở từ bảng Tiến độ: nút quay lại Tiến độ trong cùng khung.
+    backToProgress: 'Tiến độ',
+    backToProgressLabel: 'Quay lại Tiến độ',
     steerTag: 'điều hướng',
     steerPlaceholder: 'Điều hướng {{name}}…',
     steerHint: 'Chỉ dẫn tới agent ở bước kế tiếp',

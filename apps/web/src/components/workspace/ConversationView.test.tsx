@@ -860,6 +860,59 @@ describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
     expect(within(panel).getByTestId('task-brief')).toHaveTextContent('Doc quy dinh');
   });
 
+  describe('một khung bên phải', () => {
+    const PROGRESS = 'Tiến độ, đầu ra và ngữ cảnh';
+    const TASK = 'Việc của agent';
+    const panes = () => screen.queryAllByRole('complementary');
+    const renderWithThreads = () => {
+      stubFetch(() => undefined);
+      view({ history: [USER_MESSAGE, answer], requests: [REQUEST], runs: RUNS, threads: THREADS, onOpenThread: vi.fn() });
+    };
+    const openFromProgress = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Hiện bảng tiến độ' }));
+      const rows = within(screen.getByRole('complementary', { name: PROGRESS })).getByRole('list', { name: 'Kết quả của agent con' });
+      fireEvent.click(within(rows).getAllByRole('button')[0]);
+    };
+
+    it('đang mở Tiến độ, mở một luồng → chỉ còn một khung, và đó là luồng', () => {
+      renderWithThreads();
+      openFromProgress();
+      expect(panes()).toHaveLength(1);
+      expect(panes()[0]).toHaveAccessibleName(TASK);
+    });
+
+    it('luồng mở từ Tiến độ có nút "← Tiến độ"; bấm thì khung quay về Tiến độ', () => {
+      renderWithThreads();
+      openFromProgress();
+      fireEvent.click(within(screen.getByRole('complementary', { name: TASK })).getByRole('button', { name: 'Quay lại Tiến độ' }));
+      expect(panes()).toHaveLength(1);
+      expect(panes()[0]).toHaveAccessibleName(PROGRESS);
+    });
+
+    it('luồng mở từ chat không có nút quay lại; nút Tiến độ ở header chuyển khung về Tiến độ', () => {
+      renderWithThreads();
+      fireEvent.click(within(screen.getByTestId('task-line')).getByRole('button'));
+      const task = screen.getByRole('complementary', { name: TASK });
+      expect(within(task).queryByRole('button', { name: 'Quay lại Tiến độ' })).toBeNull();
+      const toggle = screen.getByRole('button', { name: 'Hiện bảng tiến độ' });
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(toggle);
+      expect(panes()).toHaveLength(1);
+      expect(panes()[0]).toHaveAccessibleName(PROGRESS);
+      expect(screen.getByRole('button', { name: 'Ẩn bảng tiến độ' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('✕ đóng hẳn khung bên phải, cả Tiến độ lẫn luồng', () => {
+      renderWithThreads();
+      fireEvent.click(screen.getByRole('button', { name: 'Hiện bảng tiến độ' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Đóng bảng tiến độ' }));
+      expect(panes()).toHaveLength(0);
+      openFromProgress();
+      fireEvent.click(within(screen.getByRole('complementary', { name: TASK })).getByRole('button', { name: 'Đóng khung việc' }));
+      expect(panes()).toHaveLength(0);
+    });
+  });
+
   it('khối hoạt động chỉ có bước của agent gốc; câu hỏi của agent cháu vẫn ở hội thoại chính', async () => {
     const at = (seconds: number) => new Date(Date.UTC(2026, 8, 29, 8, 0, seconds)).toISOString();
     const step = (runId: string, agent: string, extra: object) => ({ run_id: runId, agent_ref: agent, status: 'ok',
@@ -905,17 +958,19 @@ describe('ConversationView — bảng tiến độ ở màn hẹp', () => {
     expect(screen.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeInTheDocument();
   });
 
-  it('màn hẹp: bảng đóng mặc định; mở thì nằm trong vùng tin nhắn, khung soạn tin vẫn dùng được', () => {
+  it('màn hẹp: bảng đóng mặc định; mở thì chiếm toàn trang, ngoài vùng tin nhắn, có ✕ để đóng', () => {
     view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } });
     expect(screen.queryByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Hiện bảng tiến độ' }));
     const panel = screen.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' });
     const composerForm = screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' }).closest('form')!;
-    // Lớp phủ và khung soạn tin là hai nhánh tách biệt: lớp phủ không chứa và không nằm sau khung soạn tin.
     expect(panel.contains(composerForm)).toBe(false);
-    expect(panel.compareDocumentPosition(composerForm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(panel).getByText('Tiến độ')).toBeInTheDocument();
+    expect(screen.getByRole('log').parentElement!.contains(panel)).toBe(false);
+    expect(panel).toHaveClass('fixed', 'inset-0');
+    expect(within(panel).getByRole('heading', { name: 'Tiến độ' })).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Đóng bảng tiến độ' }));
+    expect(screen.queryByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeNull();
   });
 
   it('màn rộng: bảng cũng đóng mặc định; mở thì nằm cạnh khung chat, ngoài vùng tin nhắn', () => {

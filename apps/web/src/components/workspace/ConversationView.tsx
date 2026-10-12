@@ -354,10 +354,14 @@ const HANDOFF_ACKS = new Set(['Đã chuyển việc và gửi thông báo cho ng
 /** Cách đáy vùng tin nhắn dưới ngưỡng này (px) thì coi như đang ở đáy: tin mới tới sẽ tự cuộn theo. */
 const STICK_TO_BOTTOM_PX = 80;
 
-/** Bảng tiến độ đặt cạnh khung chat từ độ rộng này; hẹp hơn thì thành lớp phủ trong vùng tin nhắn. */
-const SIDE_PANEL_WIDE_QUERY = '(min-width: 1280px)';
-/** Spec 055 §3: khung luồng nằm bên phải từ độ rộng này; hẹp hơn (điện thoại) thì toàn trang. */
+/** Spec 055 §3: khung bên phải (Tiến độ hoặc một luồng) nằm cạnh chat từ độ rộng này; hẹp hơn (điện thoại) thì toàn trang. */
 const TASK_PANEL_SIDE_QUERY = '(min-width: 1024px)';
+
+/**
+ * Khung bên phải của màn hội thoại: mỗi lúc chỉ một thứ — bảng Tiến độ hoặc một luồng. `from: 'progress'`: luồng mở từ
+ * Tiến độ, có nút quay lại Tiến độ.
+ */
+type RightPane = null | { kind: 'progress' } | { kind: 'thread'; id: string; from?: 'progress' };
 
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() =>
@@ -486,11 +490,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [composerMenuOpen]);
-  const wideLayout = useMediaQuery(SIDE_PANEL_WIDE_QUERY);
   // Cài đặt › Giao diện chat: "Slack – sát trái" bỏ cột giữa, luồng tin và ô soạn trải hết chiều ngang (màn trống vẫn ở giữa).
   const chatLayout = useChatLayout();
-  // Mặc định đóng ở mọi kích thước (khối hoạt động trong luồng tin đã có tiến độ); bấm nút trên header thì mở.
-  const [sidePanelOpen, setSidePanelOpen] = useState(false);
+  // Mặc định đóng ở mọi kích thước (khối hoạt động trong luồng tin đã có tiến độ); nút trên header mở Tiến độ, bấm việc
+  // mở luồng — luồng thay vào chỗ Tiến độ, không mở thêm cột.
+  const [rightPane, setRightPane] = useState<RightPane>(null);
+  const progressOpen = rightPane?.kind === 'progress';
   const scrollRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
   // Người dùng đang ở đáy (hoặc vừa gửi tin) thì tin mới kéo theo; đã cuộn lên đọc tin cũ thì giữ nguyên chỗ.
@@ -676,9 +681,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   /* Spec 055 §3: bấm thẻ việc (hoặc bước giao việc) mở khung luồng của việc — bên phải trên desktop, toàn trang trên điện
      thoại; việc lồng mở tiếp trong cùng khung. */
-  const [openTaskId, setOpenTaskId] = useState<string | null>(null);
-  const openTask = (threadId: string) => setOpenTaskId(threadId);
-  const openTaskThread = (_conversationId: string, threadId: string) => setOpenTaskId(threadId);
+  const openTaskId = rightPane?.kind === 'thread' ? rightPane.id : null;
+  const openTask = (threadId: string) => setRightPane({ kind: 'thread', id: threadId });
+  const openTaskFromProgress = (threadId: string) => setRightPane({ kind: 'thread', id: threadId, from: 'progress' });
+  // Việc lồng / việc cấp trên mở trong cùng khung: giữ nguồn mở (nút quay lại Tiến độ) của luồng đang mở.
+  const openNestedTask = (threadId: string) => setRightPane((current) =>
+    ({ kind: 'thread', id: threadId, from: current?.kind === 'thread' ? current.from : undefined }));
   const taskPanelSide = useMediaQuery(TASK_PANEL_SIDE_QUERY);
 
   const slash = useSkillSlashMenu({ value: inputValue, setValue: setInputValue, agentId: targetAgentId, loadSkills });
@@ -861,7 +869,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     return latest ? runs[latest.run_id!] : undefined;
   }, [requests, runs]);
 
-  const showSidePanel = sidePanelOpen && !!latestRootRun;
+  const showSidePanel = progressOpen && !!latestRootRun;
 
   /* Spec 045: request của viewer đang chạy → Esc tạm dừng; đang dừng → chờ cây tới điểm an toàn; đã dừng → chữ gửi đi là
      chỉ dẫn mới (tiếp tục cùng run), có nút Tiếp tục. Agent đang hỏi thì chữ vẫn là câu trả lời. Spec 062 (D12): thẻ việc
@@ -1016,17 +1024,26 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const namedReply = !!inputWait && !!waitTask && (isRoom || runningTasksOfMine.length > 1);
   const debateJudgment = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').includes(':debate-judgment:');
 
+  /* Bảng Tiến độ trong khung bên phải: header mỏng (tiêu đề + ✕, cùng kiểu header khung luồng) để đóng được cả khi khung
+     chiếm toàn trang trên điện thoại. */
   const sidePanel = showSidePanel && latestRootRun ? (
-    <aside
-      aria-label={t('conversation.sidePanel.region')}
-      className={wideLayout
-        ? 'no-scrollbar max-h-full w-[300px] flex-none self-start overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)]'
-        : 'no-scrollbar absolute bottom-2 right-2 top-2 z-20 w-[min(300px,calc(100%-1rem))] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-lg'}
-    >
-      <RunSidePanel rootRun={latestRootRun} runs={runs} messageByRunId={messageByRunId}
-        threads={threads.filter((thread) => thread.root_run_id === latestRootRun.run_id)} viewer={currentPersona.id}
-        onOpenThread={openTaskThread} />
-    </aside>
+    <section className="flex h-full min-h-0 w-full flex-col" data-testid="progress-panel">
+      <header className="flex items-center gap-2 border-b border-[var(--border)] px-4 py-2.5">
+        <h2 className="min-w-0 flex-1 truncate text-[length:var(--chat-title)] font-bold text-[var(--foreground)]">
+          {t('conversation.sidePanel.progress')}
+        </h2>
+        <button type="button" onClick={() => setRightPane(null)} aria-label={t('conversation.sidePanel.close')}
+          title={t('conversation.sidePanel.close')}
+          className="grid h-7 w-7 flex-none place-items-center rounded-md text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]">
+          <MorphIcon icon={X} size={15} />
+        </button>
+      </header>
+      <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
+        <RunSidePanel rootRun={latestRootRun} runs={runs} messageByRunId={messageByRunId}
+          threads={threads.filter((thread) => thread.root_run_id === latestRootRun.run_id)} viewer={currentPersona.id}
+          onOpenThread={openTaskFromProgress} />
+      </div>
+    </section>
   ) : null;
 
   /** Run có tin phiếu effect (không phải kế hoạch) trong history: kết quả effect hiện trên thẻ phiếu. */
@@ -1572,17 +1589,18 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const progressToggle = latestRootRun ? (
     <button
       type="button"
-      onClick={() => setSidePanelOpen(!sidePanelOpen)}
-      aria-pressed={sidePanelOpen}
-      aria-label={sidePanelOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
-      title={sidePanelOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
+      // Đang mở luồng thì nút chuyển khung bên về Tiến độ.
+      onClick={() => setRightPane(progressOpen ? null : { kind: 'progress' })}
+      aria-pressed={progressOpen}
+      aria-label={progressOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
+      title={progressOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
       className={`flex h-8 w-8 flex-none items-center justify-center rounded-lg transition ${
-        sidePanelOpen
+        progressOpen
           ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
           : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
       }`}
     >
-      <MorphIcon icon={sidePanelOpen ? PanelRightClose : PanelRight} size={16} />
+      <MorphIcon icon={progressOpen ? PanelRightClose : PanelRight} size={16} />
     </button>
   ) : null;
   const roomBar = room ? (
@@ -1692,7 +1710,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           <MorphIcon icon={ArrowDown} size={16} />
         </button>
       ))}
-      {!wideLayout && sidePanel}
       </div>
 
       {(pausing || pausedRequest) && (
@@ -1896,20 +1913,24 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         </div>
       )}
     </div>
-    {wideLayout && sidePanel}
-    {conversation && openTaskId && (
-      <aside aria-label={t('taskPanel.region')}
+    {/* Một khung bên phải duy nhất: Tiến độ hoặc một luồng. Từ 1024px nằm cạnh chat (400px); hẹp hơn thì toàn trang. */}
+    {(sidePanel || (conversation && openTaskId)) && (
+      <aside aria-label={sidePanel ? t('conversation.sidePanel.region') : t('taskPanel.region')}
         className={taskPanelSide
           ? 'flex max-h-full w-[min(400px,40%)] flex-none self-stretch overflow-hidden border-l border-[var(--border)] bg-[var(--card)]'
           : 'fixed inset-0 z-40 flex overflow-hidden bg-[var(--card)]'}>
-        <TaskPanel key={openTaskId} conversationId={conversation.conversation_id} threadId={openTaskId}
-          devUser={currentPersona.id} threads={threads} runs={runs} palette={palette} steerFor={steerFor}
-          onFollowUp={onFollowUpTask} sending={sending}
-          followUps={followUps.byThread.get(chainLatest(openTaskId))}
-          pendingFollowUps={outbox.filter((item) => item.followUpAssignmentId === chainLatest(openTaskId))}
-          onReplyFollowUp={(run, text) => onReply(run, text)}
-          onClose={() => setOpenTaskId(null)} onOpenThread={openTask}
-          onOpenFull={onOpenThread ? (threadId) => onOpenThread(conversation.conversation_id, threadId) : undefined} />
+        {sidePanel ?? (conversation && openTaskId && (
+          <TaskPanel key={openTaskId} conversationId={conversation.conversation_id} threadId={openTaskId}
+            devUser={currentPersona.id} threads={threads} runs={runs} palette={palette} steerFor={steerFor}
+            onFollowUp={onFollowUpTask} sending={sending}
+            followUps={followUps.byThread.get(chainLatest(openTaskId))}
+            pendingFollowUps={outbox.filter((item) => item.followUpAssignmentId === chainLatest(openTaskId))}
+            onReplyFollowUp={(run, text) => onReply(run, text)}
+            onClose={() => setRightPane(null)} onOpenThread={openNestedTask}
+            onBack={rightPane?.kind === 'thread' && rightPane.from === 'progress'
+              ? () => setRightPane({ kind: 'progress' }) : undefined}
+            onOpenFull={onOpenThread ? (threadId) => onOpenThread(conversation.conversation_id, threadId) : undefined} />
+        ))}
       </aside>
     )}
     </div>
