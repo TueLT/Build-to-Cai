@@ -69,7 +69,7 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
     await waitFor(() => expect(screen.getByTestId('activity-title'))
       .toHaveTextContent(/^Bước 2\/4 · Đang chờ Phân tích mẫu$/));
     // Vòng quay chỉ khi agent đang làm.
-    expect(screen.getByTestId('activity-summary').querySelector('.spin')).not.toBeNull();
+    expect(screen.getByTestId('activity-summary').querySelector('.working-dot')).not.toBeNull();
     expect(screen.getByTestId('activity-title')).not.toHaveTextContent('export_rows');
   });
 
@@ -106,7 +106,7 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
     expect(screen.getByTestId('activity-title')).toHaveTextContent('Chờ bạn duyệt đề xuất');
     expect(stub.callsTo('/activity')).toHaveLength(0);
     // Chờ người: đồng hồ tĩnh, không vòng quay.
-    expect(screen.getByTestId('activity-summary').querySelector('.spin')).toBeNull();
+    expect(screen.getByTestId('activity-summary').querySelector('.working-dot')).toBeNull();
   });
 
   it('phản hồi #13: agent hỏi người → "Đang chờ bạn trả lời" / "Đang chờ <tên> trả lời" (người được hỏi hoặc requester)', () => {
@@ -164,7 +164,7 @@ describe('ActivityBlock — trạng thái sống (Spec 054 §3)', () => {
     block(waiting, { threads: [], tasks: [task({ task_id: 't-1', source_run_id: 'run-1', objective: 'Bàn giao 4 xe' })] });
     const row = screen.getByText(/Bàn giao 4 xe/);
     expect(row).toHaveTextContent('Đang chờ Chuyên viên rà soát 1 nhận · Bàn giao 4 xe');
-    expect(row.closest('button')!.querySelector('.animate-spin, .spin')).toBeNull();
+    expect(row.closest('button')!.querySelector('.working-dot')).toBeNull();
   });
 });
 

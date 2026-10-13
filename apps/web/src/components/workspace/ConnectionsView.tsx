@@ -121,7 +121,7 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
   }, [returned, my.data, admin]);
 
   return (
-    <div className="max-w-4xl space-y-4">
+    <div className="max-w-4xl space-y-8">
       {notice && (!notice.mismatch || my.data) && (
         <div role="status" className={`text-xs ${notice.tone === 'ok' ? 'text-[var(--green,inherit)]' : 'text-[var(--red,inherit)]'}`}>
           {notice.mismatch
@@ -163,21 +163,24 @@ function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
   if (resource.loading || !data) return <LoadingRegion loading label={t('connections.loading')} />;
   return (
     <section className="space-y-3" aria-label={t('connections.my.title')}>
-      <h2 className="text-sm font-semibold">{t('connections.my.title')}</h2>
-      <FreebusyToggle />
-      {data.items.length === 0 ? (
-        <p className="text-sm text-[var(--muted-foreground)]">{t('connections.my.empty')}</p>
-      ) : (
-        <ul className="space-y-3">
-          {data.items.map((item) => (
-            <li key={item.connector_id}>
-              <MyConnectorCard item={item}
-                onLink={() => { onNotice(null); setLinking(item); }}
-                onUnlink={() => { onNotice(null); setUnlinking(item); }} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <h2 className="text-base font-semibold">{t('connections.my.title')}</h2>
+      {/* Một khung chung: connector cá nhân rồi công tắc rảnh/bận (dựa trên lịch của tài khoản Google ở trên). */}
+      <div className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--card)]">
+        {data.items.length === 0 ? (
+          <p className="p-4 text-sm text-[var(--muted-foreground)]">{t('connections.my.empty')}</p>
+        ) : (
+          <ul className="divide-y divide-[var(--border)]">
+            {data.items.map((item) => (
+              <li key={item.connector_id}>
+                <MyConnectorCard item={item}
+                  onLink={() => { onNotice(null); setLinking(item); }}
+                  onUnlink={() => { onNotice(null); setUnlinking(item); }} />
+              </li>
+            ))}
+          </ul>
+        )}
+        <FreebusyToggle />
+      </div>
       {linking && (
         <MyLinkDialog devUser={devUser} connector={linking} expectedEmail={data.expected_email ?? null}
           onClose={() => setLinking(null)} navigate={navigate} />
@@ -203,16 +206,19 @@ function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
 function FreebusyToggle() {
   const { t } = useTranslation();
   const prefs = useApprovalMode();
+  const labelId = useId();
   const helpId = useId();
   return (
-    <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-1.5">
-      <label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium">
-        <span>{t('connections.my.freebusy.label')}</span>
-        <input type="checkbox" role="switch" className="h-4 w-4 flex-none accent-[var(--blue)]"
-          aria-describedby={helpId} checked={prefs.freebusyShared} disabled={prefs.saving}
-          onChange={(event) => void prefs.setFreebusyShared(event.target.checked)} />
-      </label>
-      <p id={helpId} className="text-xs text-[var(--muted-foreground)]">{t('connections.my.freebusy.help')}</p>
+    <div className="space-y-2 p-4">
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0 space-y-0.5">
+          <p id={labelId} className="text-sm font-medium">{t('connections.my.freebusy.label')}</p>
+          <p id={helpId} className="text-xs text-[var(--muted-foreground)]">{t('connections.my.freebusy.help')}</p>
+        </div>
+        <button type="button" role="switch" className="toggle-switch" aria-labelledby={labelId} aria-describedby={helpId}
+          aria-checked={prefs.freebusyShared} disabled={prefs.saving}
+          onClick={() => void prefs.setFreebusyShared(!prefs.freebusyShared)} />
+      </div>
       {prefs.error && <ApiErrorBanner error={prefs.error} />}
     </div>
   );
@@ -225,7 +231,7 @@ function MyConnectorCard({ item, onLink, onUnlink }: {
   const account = item.account;
   const writeMissing = item.allow_write && account.status === 'connected' && account.write_access === false;
   return (
-    <section className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-2" aria-label={item.name}>
+    <section className="space-y-2.5 p-4" aria-label={item.name}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h3 className="text-sm font-semibold">{item.name}</h3>
         <div className="flex flex-wrap items-center gap-2">
@@ -236,7 +242,7 @@ function MyConnectorCard({ item, onLink, onUnlink }: {
       </div>
       <p className="text-xs flex flex-wrap items-center gap-2">
         <span className="text-[var(--muted-foreground)]">{t('connections.account.label')}:</span>
-        <span className={`badge ${ACCOUNT_TONE[account.status] ?? ''}`} title={account.error_code ?? undefined}>
+        <span className={`badge ${ACCOUNT_TONE[account.status] ?? ''}`}>
           {account.status === 'connected' && account.email
             ? t('connections.account.connectedAs', { email: account.email })
             : t(`connections.account.status.${account.status}`)}
@@ -244,9 +250,12 @@ function MyConnectorCard({ item, onLink, onUnlink }: {
       </p>
       {writeMissing && <p role="note" className="text-xs text-[var(--amber,inherit)]">{t('connections.account.writeMissing')}</p>}
       {item.enabled && (item.tool_ids ?? []).length > 0 && (
-        <p className="text-xs text-[var(--muted-foreground)]">
-          {t('connections.my.tools')}: <span className="mono">{(item.tool_ids ?? []).join(', ')}</span>
-        </p>
+        <div className="space-y-1.5">
+          <p className="text-xs text-[var(--muted-foreground)]">{t('connections.my.tools')}</p>
+          <ul className="flex flex-wrap gap-1.5" aria-label={t('connections.my.tools')}>
+            {(item.tool_ids ?? []).map((tool) => <li key={tool} className="badge mono">{tool}</li>)}
+          </ul>
+        </div>
       )}
       <div className="flex justify-end gap-2">
         {account.status !== 'not_connected' && (
@@ -388,12 +397,8 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
   const disconnect = (item: ConnectorView) => { onNotice(null); setDetail(null); setDisconnecting(item); };
 
   return (
-    <section className="space-y-5" aria-label={t('connections.listLabel')}>
-      <div className="space-y-0.5">
-        <h2 className="text-sm font-semibold">{t('connections.admin.title')}</h2>
-        <p className="text-xs text-[var(--muted-foreground)]">{t('connections.intro')}</p>
-        <p className="text-xs text-[var(--muted-foreground)]">{t('connections.templateVersion', { version })}</p>
-      </div>
+    <section className="space-y-5 border-t border-[var(--border)] pt-8" aria-label={t('connections.listLabel')}>
+      <h2 className="text-base font-semibold">{t('connections.admin.title')}</h2>
       <header className="flex flex-wrap items-center gap-3">
         <div className="tabs" role="tablist" aria-label={t('connections.admin.title')}>
           {TABS.map((item) => (
@@ -411,10 +416,6 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
             aria-label={t('connections.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
       </header>
-      <div className="flex items-center gap-2">
-        <h3 className="text-base font-semibold">{t(`connections.headings.${activeTab}`)}</h3>
-        <span className="badge">{shown.length}</span>
-      </div>
       {items.length === 0 ? (
         <p className="text-sm text-[var(--muted-foreground)]">{t('connections.empty')}</p>
       ) : shown.length === 0 ? (
@@ -479,10 +480,9 @@ function ConnectorSummary({ item, onOpen, onConnect }: { item: ConnectorView; on
           className={STRETCHED_BUTTON}>
           {item.name}
         </button>
-        <p className="line-clamp-2 text-sm text-[var(--muted-foreground)]">{item.description}</p>
+        <p className="line-clamp-1 text-sm text-[var(--muted-foreground)]">{item.description}</p>
         <p className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
           <span className="mono truncate">{hostOf(item.origin)}</span>
-          {item.enabled && <span className="badge green">{t('connections.enabled')}</span>}
           {item.enabled && item.account?.status === 'not_connected' && (
             <span className="badge">{t('connections.account.status.not_connected')}</span>
           )}
@@ -496,7 +496,7 @@ function ConnectorSummary({ item, onOpen, onConnect }: { item: ConnectorView; on
       {item.enabled ? (
         <MorphIcon icon={Check} size={18} className="relative mt-1 flex-none text-[var(--muted-foreground)]" />
       ) : (
-        <button type="button" onClick={onConnect} aria-label={connectLabel} title={connectLabel}
+        <button type="button" onClick={onConnect} aria-label={connectLabel}
           className="relative z-10 grid h-9 w-9 flex-none place-items-center rounded-lg border border-[var(--border)] bg-[var(--background)] transition-colors hover:bg-[var(--muted)]">
           <MorphIcon icon={Plus} size={16} />
         </button>
@@ -546,9 +546,10 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onDiscon
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           <span className={`badge ${item.enabled ? 'green' : ''}`}>{t(item.enabled ? 'connections.enabled' : 'connections.notEnabled')}</span>
-          <span className={`badge ${REACHABILITY_TONE[item.reachability] ?? ''}`} title={item.error_code ?? undefined}>
+          <span className={`badge ${REACHABILITY_TONE[item.reachability] ?? ''}`}>
             {t(`connections.reachability.${item.reachability}`)}
           </span>
+          {item.error_code && <span className="mono text-xs text-[var(--muted-foreground)]">{item.error_code}</span>}
           <span className="badge">{t('connections.riskTier', { tier: item.risk_tier })}</span>
           {item.allow_write && <span className="badge red">{t('connections.allowWrite')}</span>}
         </div>
@@ -571,11 +572,12 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onDiscon
         {account && !userAccount && (
           <p className="text-xs flex flex-wrap items-center gap-2">
             <span className="text-[var(--muted-foreground)]">{t('connections.account.label')}:</span>
-            <span className={`badge ${ACCOUNT_TONE[account.status ?? 'not_connected'] ?? ''}`} title={account.error_code ?? undefined}>
+            <span className={`badge ${ACCOUNT_TONE[account.status ?? 'not_connected'] ?? ''}`}>
               {account.status === 'connected' && account.email
                 ? t('connections.account.connectedAs', { email: account.email })
                 : t(`connections.account.status.${account.status}`)}
             </span>
+            {account.error_code && <span className="mono text-[var(--muted-foreground)]">{account.error_code}</span>}
           </p>
         )}
         {writeMissing && <p role="note" className="text-xs text-[var(--amber,inherit)]">{t('connections.account.writeMissing')}</p>}

@@ -30,7 +30,7 @@ import { useRefDisplay } from './identityDisplay';
 import { stripCitations } from './displayText';
 import { MorphIcon } from '../common/MorphIcon';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
-import { Check, ChevronRight, CircleDashed, CircleX, LoaderCircle, TriangleAlert } from 'lucide';
+import { Check, ChevronRight, CircleDashed, CircleDot, CircleX, TriangleAlert } from 'lucide';
 import type { AgentThreadSummary } from '../../api/client';
 import { PlanStepCards, type StepCardSpec } from './StepCards';
 import { keepIfSame } from '../../api/sameData';
@@ -47,7 +47,7 @@ const STEP_CLASS: Record<StepStatus, string> = {
 
 const STEP_ICON: Record<StepStatus, typeof Check> = {
   pending: CircleDashed,
-  in_progress: LoaderCircle,
+  in_progress: CircleDot,
   done: Check,
   partial: TriangleAlert,
   failed: CircleX,

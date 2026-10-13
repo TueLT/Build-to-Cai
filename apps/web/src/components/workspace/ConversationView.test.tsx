@@ -465,7 +465,7 @@ describe('ConversationView — hàng tin kiểu Slack (wireframe 04/10)', () => 
     expect(own.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Spec 062 (D3): chưa có hoạt động nào → "Đang xem yêu cầu…".
     expect(within(line).getByTestId('activity-summary')).toHaveTextContent(/^Điều phối mẫuđang làm·Đang xem yêu cầu…$/);
-    expect(within(line).getByTestId('activity-summary').querySelector('.spin')).not.toBeNull();
+    expect(within(line).getByTestId('activity-summary').querySelector('.working-dot')).not.toBeNull();
     expect(within(line).queryByRole('button', { name: /Điều hướng|Dừng/ })).toBeNull();
   });
 
@@ -689,7 +689,7 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     view({ history, requests: [REQUEST], runs: { 'run-1': root, 'run-child': waiting }, threads: [thread], onOpenThread: vi.fn() });
     // Phản hồi #13: "Đang chờ bạn trả lời"; đồng hồ tĩnh, không vòng quay.
     expect(screen.getByTestId('activity-summary')).toHaveTextContent('Đang chờ bạn trả lời');
-    expect(screen.getByTestId('activity-summary').querySelector('.spin')).toBeNull();
+    expect(screen.getByTestId('activity-summary').querySelector('.working-dot')).toBeNull();
     expect(within(screen.getByTestId('task-line')).queryByTestId('task-status')).toBeNull();
   });
 
@@ -1787,7 +1787,7 @@ describe('ConversationView — cho ai (Spec 055 §3)', () => {
     const status = within(card).getByTestId('handoff-status');
     expect(status).toHaveTextContent(`Đang chờ ${OTHER} nhận`);
     expect(status.querySelector('svg')).not.toBeNull();
-    expect(document.querySelector('.spin, .animate-spin')).toBeNull();
+    expect(document.querySelector('.working-dot')).toBeNull();
     expect(status).toHaveTextContent(`Đã gửi cho ${OTHER}`);
     expect(screen.getByTestId('auto-approval-note')).toHaveTextContent('Tự duyệt theo quy tắc của bạn');
     // Kết quả nằm trên thẻ phiếu; mục tự duyệt của cùng run không lặp lại.

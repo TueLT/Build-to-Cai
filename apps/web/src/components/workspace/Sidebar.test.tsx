@@ -225,7 +225,7 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
     expect(screen.getByRole('button', { name: 'Bỏ ghim Đọc quy định kho' })).toBeInTheDocument();
 
     // Kéo thẻ đã ghim rồi thả lại trong vùng ghim: vẫn ghim.
-    const tile = within(screen.getByRole('group', { name: 'Agent đã ghim' })).getByTitle('Đọc quy định kho');
+    const tile = within(screen.getByRole('group', { name: 'Agent đã ghim' })).getByRole('button', { name: 'Đọc quy định kho' });
     fireEvent.dragStart(tile, { dataTransfer });
     expect(await screen.findByText('Thả ra để bỏ ghim')).toBeInTheDocument();
     const pinZone = screen.getByRole('group', { name: 'Agent đã ghim' });
@@ -339,7 +339,7 @@ describe('sidebar — danh sách hội thoại đang tải', () => {
     expect(container.querySelector('.skeleton')).toBeNull();
   });
 
-  it('dòng agent đã hiện: chỉ spinner role="status" (hội thoại nằm thu gọn trong dòng agent, skeleton không khớp)', () => {
+  it('dòng agent đã hiện: chỉ dòng chữ role="status" (hội thoại nằm thu gọn trong dòng agent, skeleton không khớp)', () => {
     const { container } = render(<MemoryRouter><Sidebar {...props} agents={[AGENT]} conversations={[]} conversationsLoading /></MemoryRouter>);
     const busy = container.querySelector('[aria-busy="true"]')!;
     expect(within(busy as HTMLElement).getByRole('status')).toHaveTextContent('Đang tải cuộc trò chuyện…');

@@ -24,7 +24,7 @@ import {
 import { useRunActivity } from '../../api/useRunActivity';
 import { MorphIcon } from '../common/MorphIcon';
 import { Clock } from 'lucide';
-import { Spinner } from './InlineAgentThread';
+import { WorkingDot } from './InlineAgentThread';
 import { Mention } from './Mentions';
 import { stripCitations } from './displayText';
 import { shortTaskTitle } from './StepCards';
@@ -47,7 +47,7 @@ const MARK: Record<Exclude<Mark, 'running' | 'waiting' | 'done'>, { char: string
  * bình thường **không có dấu** (nhiều ✓ xanh gây rối mắt) — dòng bắt đầu thẳng bằng chữ. */
 export function TraceMark({ mark }: { mark: Mark }) {
   if (mark === 'done') return null;
-  if (mark === 'running') return <Spinner />;
+  if (mark === 'running') return <WorkingDot />;
   if (mark === 'waiting') return <MorphIcon icon={Clock} size={13} className="flex-none text-[var(--amber)]" />;
   const glyph = MARK[mark];
   return <span aria-hidden="true" className={`w-3 flex-none text-center leading-none ${glyph.className}`}>{glyph.char}</span>;

@@ -71,7 +71,7 @@ describe('TaskStatus (khung luồng)', () => {
     status(THREAD, { 'run-a': run({}) });
     await waitFor(() => expect(screen.getByTestId('task-status')).toHaveTextContent('đang làm · đọc dữ liệu'));
     expect(screen.getByTestId('task-status')).not.toHaveTextContent('fleet.rows');
-    expect(screen.getByTestId('task-status').querySelector('.spin')).not.toBeNull();
+    expect(screen.getByTestId('task-status').querySelector('.working-dot')).not.toBeNull();
   });
 
   it('run con chờ provider: "API status: down" + giờ thử lại; không đọc dòng hoạt động', () => {
@@ -99,7 +99,7 @@ describe('TaskStatus (khung luồng)', () => {
       { 'run-a': run({ status: 'waiting_human', wait_reason: 'input', wait_id: 'w', wait_revision: 1 }) });
     const node = screen.getByTestId('task-status');
     expect(node).toHaveTextContent('Đang chờ bạn trả lời');
-    expect(node.querySelector('.spin')).toBeNull();
+    expect(node.querySelector('.working-dot')).toBeNull();
     expect(node.querySelector('svg')).not.toBeNull();
   });
 

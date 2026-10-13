@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus } from 'lucide';
+import { Plus, Search } from 'lucide';
 import { formatDateTime } from '../../lib/locale';
 import {
   type ApiError,
@@ -17,6 +17,7 @@ import {
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { Dropdown } from '../common/Dropdown';
 import { LoadingRegion } from '../common/Loading';
 import { Modal } from '../common/Modal';
 import { MorphIcon } from '../common/MorphIcon';
@@ -24,6 +25,7 @@ import { MorphIcon } from '../common/MorphIcon';
 const STATUSES: TicketStatus[] = ['open', 'in_progress', 'resolved', 'rejected'];
 const TYPES: TicketType[] = ['wrong_answer', 'new_capability', 'access', 'data', 'other'];
 const STATUS_TONE: Record<TicketStatus, string> = { open: 'amber', in_progress: 'blue', resolved: 'green', rejected: '' };
+const FIELD_LABEL = 'block text-xs font-medium text-[var(--muted-foreground)]';
 
 /** Quyền ở trang Tickets (Spec 065 §7) và số ticket từ `T-n` — ở accessProbes.ts (App dùng mà không tải màn này). */
 export { ticketNumber, useTicketAccess } from './accessProbes';
@@ -58,6 +60,7 @@ function TicketDetail({ devUser, number, onChanged }: { devUser: string; number:
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<ApiError | null>(null);
   const view: TicketView | null = ticket.data ?? null;
+  const statusOptions = STATUSES.map((item) => ({ value: item, label: t(`tickets.statuses.${item}`) }));
 
   const run = async (action: () => Promise<TicketView>) => {
     setBusy(true); setActionError(null);
@@ -72,19 +75,15 @@ function TicketDetail({ devUser, number, onChanged }: { devUser: string; number:
   if (!view) return <LoadingRegion loading label={t('tickets.loading')} />;
   const excerpt = view.excerpt;
   return (
-    <article className="space-y-4 text-xs" aria-label={`${view.ref} ${view.title}`} data-testid="ticket-detail">
+    <article className="space-y-4 text-xs" aria-label={view.title} data-testid="ticket-detail">
       <header className="space-y-1.5">
-        <h2 className="text-base font-semibold"><span className="mono text-[var(--muted-foreground)]">{view.ref}</span> {view.title}</h2>
+        <h2 className="text-base font-semibold">{view.title}</h2>
         <p className="flex flex-wrap items-center gap-2">
           <StatusBadge status={view.status} />
           <span className="badge">{t(`tickets.types.${view.type}`)}</span>
           {view.resolved_version != null && (
             <span className="badge green">{t('tickets.resolvedIn', { version: view.resolved_version })}</span>
           )}
-        </p>
-        <p className="text-[var(--muted-foreground)]">
-          {t('tickets.createdBy', { name: view.created_by_name, time: formatDateTime(view.created_at) })}
-          {' · '}{t('tickets.area')}: <span className="mono">{view.area || t('tickets.areaUnknown')}</span>
         </p>
       </header>
       {actionError && <ApiErrorBanner error={actionError} onRetry={() => setActionError(null)} />}
@@ -110,14 +109,12 @@ function TicketDetail({ devUser, number, onChanged }: { devUser: string; number:
       )}
       {view.can_manage && (
         <section className="flex flex-wrap items-end gap-2">
-          <label className="space-y-1">
+          <div className="space-y-1">
             <span className="block font-semibold">{t('tickets.status')}</span>
-            <select className="control" value={status || view.status} disabled={busy}
-              onChange={(event) => setStatus(event.target.value as TicketStatus)}>
-              {STATUSES.map((item) => <option key={item} value={item}>{t(`tickets.statuses.${item}`)}</option>)}
-            </select>
-          </label>
-          <button type="button" className="btn small" disabled={busy || !status || status === view.status}
+            <Dropdown<TicketStatus> options={statusOptions} value={status || view.status} disabled={busy} showCheckmark
+              onChange={setStatus} aria-label={t('tickets.status')} />
+          </div>
+          <button type="button" className="btn !h-8" disabled={busy || !status || status === view.status}
             onClick={() => void run(() => setTicketStatus(number, status as TicketStatus, { devUser })).then((ok) => ok && setStatus(''))}>
             {t('tickets.saveStatus')}
           </button>
@@ -164,30 +161,33 @@ function CreateTicketModal({ devUser, areaOptions, onClose, onCreated }: {
         area: draft.area || null }, { devUser }));
     } catch (cause) { setError(cause as ApiError); } finally { setBusy(false); }
   };
+  const typeOptions = TYPES.map((item) => ({ value: item, label: t(`tickets.types.${item}`) }));
+  const areaChoices = [
+    { value: '', label: t('tickets.areaNone') },
+    { value: 'unknown', label: t('tickets.areaUnknown') },
+    ...(areaOptions ?? []).map((item) => ({ value: item.area, label: item.label })),
+  ];
   return (
     <Modal isOpen onClose={onClose} title={t('tickets.form.heading')} size="md" footer={
       <div className="flex justify-end gap-2">
         <button type="button" className="btn ghost" onClick={onClose}>{t('tickets.form.cancel')}</button>
         <button type="button" className="btn primary" disabled={busy || !valid} onClick={() => void submit()}>{t('tickets.form.submit')}</button>
       </div>}>
-      <fieldset disabled={busy} className="min-w-0 space-y-3 text-xs">
+      <fieldset disabled={busy} className="min-w-0 space-y-4">
         {error && <ApiErrorBanner error={error} onRetry={() => setError(null)} />}
-        <label className="block space-y-1"><span>{t('tickets.form.title')}</span>
-          <input className="control w-full" maxLength={120} value={draft.title}
+        <label className="block space-y-1.5"><span className={FIELD_LABEL}>{t('tickets.form.title')}</span>
+          <input className="control block w-full" maxLength={120} value={draft.title} placeholder={t('tickets.form.title')}
             onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
-        <label className="block space-y-1"><span>{t('tickets.form.type')}</span>
-          <select className="control w-full" value={draft.type} onChange={(event) => setDraft({ ...draft, type: event.target.value as TicketType })}>
-            {TYPES.map((item) => <option key={item} value={item}>{t(`tickets.types.${item}`)}</option>)}
-          </select></label>
-        <label className="block space-y-1"><span>{t('tickets.form.area')}</span>
-          <select className="control w-full" value={draft.area} onChange={(event) => setDraft({ ...draft, area: event.target.value })}>
-            <option value="">{t('tickets.areaNone')}</option>
-            <option value="unknown">{t('tickets.areaUnknown')}</option>
-            {(areaOptions ?? []).map((item) => <option key={item.area} value={item.area}>{item.label} ({item.area})</option>)}
-          </select></label>
-        <label className="block space-y-1"><span>{t('tickets.form.description')}</span>
-          <textarea className="control w-full !h-auto min-h-28" maxLength={8000} value={draft.description}
-            placeholder={t('tickets.form.descriptionHint')}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="min-w-0 space-y-1.5"><span className={FIELD_LABEL}>{t('tickets.form.type')}</span>
+            <Dropdown<TicketType> options={typeOptions} value={draft.type} onChange={(type) => setDraft({ ...draft, type })}
+              width="full" showCheckmark disabled={busy} menuClassName="!max-h-44" aria-label={t('tickets.form.type')} /></div>
+          <div className="min-w-0 space-y-1.5"><span className={FIELD_LABEL}>{t('tickets.form.area')}</span>
+            <Dropdown options={areaChoices} value={draft.area} onChange={(area) => setDraft({ ...draft, area })}
+              width="full" showCheckmark disabled={busy} menuClassName="!max-h-44" aria-label={t('tickets.form.area')} /></div>
+        </div>
+        <label className="block space-y-1.5"><span className={FIELD_LABEL}>{t('tickets.form.description')}</span>
+          <textarea className="control block w-full min-h-36" maxLength={8000} value={draft.description} placeholder={t('tickets.form.description')}
             onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
       </fieldset>
     </Modal>
@@ -206,33 +206,29 @@ export function TicketsView({ devUser, selected, onSelect }: {
   const [status, setStatus] = useState<TicketStatus | ''>('');
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
-  const [notice, setNotice] = useState('');
+  const statusOptions = STATUSES.map((item) => ({ value: item, label: t(`tickets.statuses.${item}`) }));
   const list = useApiResource((signal) => listTickets({ devUser, signal, status: status || undefined, q: query.trim() || undefined }),
     [devUser, status, query], undefined, `tickets:list:${devUser}:${status}:${query.trim()}`);
   const data = list.data;
   const items = data?.items ?? [];
   return (
     <section className="space-y-4" aria-label={t('tickets.title')}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-3xl text-xs text-[var(--muted-foreground)]">{data?.can_manage ? t('tickets.introManage') : t('tickets.intro')}</p>
+      <div className="flex items-center gap-2">
+        <div className="relative w-64 max-w-full">
+          <MorphIcon icon={Search} size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]" />
+          <input className="control w-full !pl-8" type="search" aria-label={t('tickets.search')} placeholder={t('tickets.search')}
+            value={query} onChange={(event) => setQuery(event.target.value)} />
+        </div>
+        <Dropdown<TicketStatus | ''> options={[{ value: '', label: t('tickets.allStatuses') }, ...statusOptions]} value={status}
+          onChange={setStatus} showCheckmark aria-label={t('tickets.filterStatus')} />
         {data?.can_create && (
-          <button type="button" className="btn primary small" onClick={() => { setCreating(true); setNotice(''); }}>
+          <button type="button" className="btn primary !h-8 ml-auto" onClick={() => { setCreating(true); }}>
             <MorphIcon icon={Plus} size={14} />{t('tickets.create')}
           </button>
         )}
       </div>
-      {notice && <p role="status" className="text-xs text-[var(--green)]">{notice}</p>}
       <div className="grid gap-6 lg:grid-cols-[minmax(260px,360px)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-3">
-          <div className="flex gap-2">
-            <select className="control" aria-label={t('tickets.filterStatus')} value={status}
-              onChange={(event) => setStatus(event.target.value as TicketStatus | '')}>
-              <option value="">{t('tickets.allStatuses')}</option>
-              {STATUSES.map((item) => <option key={item} value={item}>{t(`tickets.statuses.${item}`)}</option>)}
-            </select>
-            <input className="control min-w-0 flex-1" type="search" aria-label={t('tickets.search')} placeholder={t('tickets.search')}
-              value={query} onChange={(event) => setQuery(event.target.value)} />
-          </div>
           {list.error && <ApiErrorBanner error={list.error} onRetry={list.reload} />}
           {!data && !list.error && <LoadingRegion loading label={t('tickets.loading')} />}
           {data && items.length === 0 && <p className="text-xs text-[var(--muted-foreground)]">{t('tickets.empty')}</p>}
@@ -244,7 +240,7 @@ export function TicketsView({ devUser, selected, onSelect }: {
                     className={`w-full space-y-1 rounded-[var(--radius-md)] border px-3 py-2 text-left text-xs ${item.number === selected
                       ? 'border-[var(--foreground)] bg-[var(--secondary)]' : 'border-[var(--border)] hover:bg-[var(--secondary)]'}`}>
                     <span className="flex items-center justify-between gap-2">
-                      <span className="min-w-0 truncate font-semibold"><span className="mono text-[var(--muted-foreground)]">{item.ref}</span> {item.title}</span>
+                      <span className="min-w-0 truncate font-semibold">{item.title}</span>
                       <StatusBadge status={item.status} />
                     </span>
                     <span className="flex flex-wrap gap-x-2 text-[11px] text-[var(--muted-foreground)]">
@@ -259,15 +255,13 @@ export function TicketsView({ devUser, selected, onSelect }: {
           )}
         </div>
         <div className="min-w-0">
-          {selected != null
-            ? <TicketDetail key={selected} devUser={devUser} number={selected} onChanged={list.reload} />
-            : <p className="text-xs text-[var(--muted-foreground)]">{t('tickets.select')}</p>}
+          {selected != null && <TicketDetail key={selected} devUser={devUser} number={selected} onChanged={list.reload} />}
         </div>
       </div>
       {creating && data && (
         <CreateTicketModal devUser={devUser} areaOptions={data.area_options} onClose={() => setCreating(false)}
           onCreated={(ticket) => {
-            setCreating(false); setNotice(t('tickets.form.created', { ref: ticket.ref })); list.reload(); onSelect(ticket.number);
+            setCreating(false); list.reload(); onSelect(ticket.number);
           }} />
       )}
     </section>
