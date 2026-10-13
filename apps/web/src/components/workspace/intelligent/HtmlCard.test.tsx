@@ -56,4 +56,27 @@ describe('HtmlCard — khung thẻ HTML của widget', () => {
     const doc = buildCardDocument('<script>alert(1)</script>', 'abc', '--fg:#000');
     expect(doc.indexOf('cai-card:height')).toBeGreaterThan(doc.indexOf('alert(1)'));
   });
+
+  it('trạng thái thẻ: nhúng trạng thái đã lưu, nhận trạng thái mới từ đúng thẻ mà không dựng lại khung', () => {
+    const onStateChange = vi.fn();
+    const { container } = render(
+      <HtmlCard html="<p>x</p>" title="T" initialState={{ done: [true], note: '</script>' }} onStateChange={onStateChange} />);
+    const frame = container.querySelector('iframe')!;
+    const before = frame.getAttribute('srcdoc')!;
+    expect(before).toContain('"done":[true]');
+    expect(before).not.toContain('"note":"</script>"');
+    const nonce = nonceOf(frame);
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'cai-card:state', state: { x: 1 }, nonce } }));
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'cai-card:state', state: { added: ['Việc mới'] }, nonce }, source: frame.contentWindow,
+      }));
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'cai-card:state', state: { big: 'x'.repeat(30_000) }, nonce }, source: frame.contentWindow,
+      }));
+    });
+    expect(onStateChange).toHaveBeenCalledTimes(1);
+    expect(onStateChange).toHaveBeenCalledWith({ added: ['Việc mới'] });
+    expect(frame.getAttribute('srcdoc')).toBe(before);
+  });
 });

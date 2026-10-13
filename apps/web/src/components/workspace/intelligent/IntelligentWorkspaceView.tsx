@@ -15,7 +15,7 @@ import { ActionWidget, OverviewWidget, RecentWidget } from './PlatformWidgets';
 import { WidgetBody } from './WidgetBlocks';
 import { HtmlCard } from './HtmlCard';
 import { useWidgetLibrarySlot } from './librarySlot';
-import { PROMPT_SUGGESTIONS, SAMPLE_CARDS, type SampleCard } from './prototypeSamples';
+import { DEMO_HARDCODED_CREATE, DEMO_TODO_CARD, isDemoTodoPrompt, PROMPT_SUGGESTIONS, SAMPLE_CARDS, type SampleCard } from './prototypeSamples';
 import { askAgain, checkWidgetRun, composeFromAnswer, readAgentCard, startWidgetRun } from './widgetRuns';
 import { useAgentHierarchy } from '../../../api/useAgentHierarchy';
 import { SIZE_CLASS, type PoolItem, type UserWidget, type WidgetSize } from './widgetSpec';
@@ -50,6 +50,9 @@ const SIZES: [WidgetSize, number][] = [['s', 1], ['m', 2], ['l', 3]];
 const STORAGE_PREFIX = 'cai.intelligentWorkspace.v1:';
 const THINK_MS = 900;
 const BLOCK_MS = 520;
+/** Bản demo (DEMO_HARDCODED_CREATE): thời gian giả lập agent lấy dữ liệu, rồi dựng thẻ. */
+const DEMO_FETCH_MS = 2200;
+const DEMO_RENDER_MS = 1400;
 const MOVE_MS = 650;
 const ENTER_MS = 560;
 const LEAVE_MS = 420;
@@ -129,7 +132,9 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
   const [prompt, setPrompt] = useState('');
   const [widgetPrompt, setWidgetPrompt] = useState('');
-  /** id widget đang dựng → số khối đã hiện (-1: đang "nghĩ", chưa có khối nào). */
+  /** Bản demo: prompt không phải todo → báo platform chưa hỗ trợ, không tạo widget. */
+  const [unsupported, setUnsupported] = useState(false);
+  /** id widget đang dựng → số khối đã hiện (-1: đang lấy dữ liệu, -2: đang dựng thẻ — chưa có khối nào). */
   const [streaming, setStreaming] = useState<Record<string, number>>({});
   const timers = useRef<number[]>([]);
   useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), []);
@@ -264,6 +269,10 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const createWidget = async (text: string) => {
     const value = text.trim();
     if (!value || !builderAgentId) return;
+    if (DEMO_HARDCODED_CREATE) {
+      if (isDemoTodoPrompt(value)) createDemoWidget(value); else { setWidgetPrompt(value); setUnsupported(true); }
+      return;
+    }
     const id = `user:${Date.now().toString(36)}`;
     const widget: UserWidget = {
       id, title: value, prompt: value, agentId: builderAgentId, blocks: [], createdAt: new Date().toISOString(), status: 'running',
@@ -277,6 +286,31 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
     } catch (cause) {
       updateWidget(id, { status: 'failed', error: errorText(cause) });
     }
+  };
+
+  /**
+   * Bản demo: giả lập agent dựng thẻ việc cần làm — "đang lấy dữ liệu" rồi "đang dựng thẻ", xong hiện thẻ. Widget lưu ở
+   * trạng thái ready ngay (tải lại trang giữa chừng thì thấy thẻ luôn, không kẹt ở trạng thái chờ).
+   */
+  const createDemoWidget = (value: string) => {
+    const id = `user:${Date.now().toString(36)}`;
+    const widget: UserWidget = {
+      id, title: DEMO_TODO_CARD.title, prompt: value, agentId: builderAgentId, blocks: [], html: DEMO_TODO_CARD.html,
+      createdAt: new Date().toISOString(), status: 'ready',
+    };
+    takeSnapshot();
+    setStored((current) => ({ widgets: [widget, ...current.widgets], pool: [{ id, size: 'm' }, ...current.pool] }));
+    setWidgetPrompt('');
+    setUnsupported(false);
+    scroller.current?.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
+    setStreaming((current) => ({ ...current, [id]: -1 }));
+    const render = window.setTimeout(() => setStreaming((current) => ({ ...current, [id]: -2 })), DEMO_FETCH_MS);
+    const done = window.setTimeout(() => setStreaming((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    }), DEMO_FETCH_MS + DEMO_RENDER_MS);
+    timers.current.push(render, done);
   };
 
   /** Thẻ mẫu (bản thử): thêm thẳng thẻ HTML có sẵn, không gọi agent hay model — để xem khung thẻ hoạt động. */
@@ -462,10 +496,15 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
         <label htmlFor="iw-prompt" className="flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
           <MorphIcon icon={Sparkles} size={13} className="text-[var(--purple)]" />{t('intelligentWs.createTitle')}
         </label>
-        <textarea id="iw-prompt" rows={2} value={widgetPrompt} onChange={(event) => setWidgetPrompt(event.target.value)}
+        <textarea id="iw-prompt" rows={2} value={widgetPrompt} onChange={(event) => { setWidgetPrompt(event.target.value); setUnsupported(false); }}
           onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); createWidget(widgetPrompt); } }}
           placeholder={t('intelligentWs.createPlaceholder')}
           className="w-full resize-none rounded-md border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-[13px] text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />
+        {unsupported && (
+          <p role="status" className="rounded-md bg-[var(--amber-soft)] px-2.5 py-1.5 text-[11px] text-[var(--amber)]">
+            {t('intelligentWs.demoUnsupported')}
+          </p>
+        )}
         <div className="flex flex-wrap gap-1">
           {PROMPT_SUGGESTIONS.map((suggestion) => (
             <button key={suggestion} type="button" onClick={() => createWidget(suggestion)}
@@ -474,6 +513,16 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             </button>
           ))}
         </div>
+        {/* Tự cập nhật từ tool: phần làm sau — hiện để người xem biết hướng đi. */}
+        <label className="flex cursor-not-allowed items-start gap-2 rounded-md border border-dashed border-[var(--border)] px-2 py-1.5 text-[11px] text-[var(--muted-foreground)]"
+          title={t('intelligentWs.liveDataHint')}>
+          <input type="checkbox" disabled className="mt-0.5" />
+          <span className="min-w-0 flex-1">
+            <span className="font-medium text-[var(--foreground)]">{t('intelligentWs.liveData')}</span>
+            <span className="ml-1.5 rounded-full bg-[var(--purple-soft)] px-1.5 py-px text-[10px] font-medium text-[var(--purple)]">{t('intelligentWs.soon')}</span>
+            <span className="mt-0.5 block">{t('intelligentWs.liveDataHint')}</span>
+          </span>
+        </label>
         {/* Panel phải hẹp (~320px): ô chọn agent một hàng riêng, giãn hết bề ngang; nút Tạo hàng dưới, căn phải. */}
         <div className="flex items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
           <span className="flex-none">{t('intelligentWs.builder')}</span>
@@ -580,17 +629,18 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
                 onDrop={(event) => dropOnPool(event, item.id)}
                 onResize={(size) => resize(item.id, size)}
                 onRemove={() => removeFromPool(item.id)}
-                onRefresh={user && user.status !== 'running' && user.status !== 'composing' ? () => void rebuildWidget(user) : undefined}
+                onRefresh={user && !DEMO_HARDCODED_CREATE && user.status !== 'running' && user.status !== 'composing' ? () => void rebuildWidget(user) : undefined}
               >
                 {user ? (
                   user.status && user.status !== 'ready' ? (
                     <WidgetRunState widget={user} agent={refDisplay(user.agentId).label}
                       onOpen={user.conversationId ? () => onOpenConversation(user.conversationId!) : undefined}
                       onRetry={() => void rebuildWidget(user)} />
-                  ) : shown === -1 ? <Thinking agent={refDisplay(user.agentId).label} /> : (
+                  ) : shown !== undefined && shown < 0 ? <Thinking agent={refDisplay(user.agentId).label} rendering={shown === -2} /> : (
                     <>
                       {user.html ? (
-                        <HtmlCard html={user.html} title={user.title} onAction={sending ? undefined : onAssignWork} />
+                        <HtmlCard html={user.html} title={user.title} onAction={sending ? undefined : onAssignWork}
+                          initialState={user.cardState} onStateChange={(cardState) => updateWidget(user.id, { cardState })} />
                       ) : (
                         <WidgetBody blocks={isStreaming ? user.blocks.slice(0, shown) : user.blocks}
                           onAction={sending ? undefined : onAssignWork} />
@@ -709,10 +759,14 @@ function WidgetFrame({
         <div className="min-w-0 flex-1">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--foreground)]">
             <span className="truncate">{title}</span>
-            <span className={`flex-none rounded-full px-1.5 py-px text-[10px] font-medium ${
-              origin === 'user' ? 'bg-[var(--purple-soft)] text-[var(--purple)]' : 'bg-[var(--secondary)] text-[var(--muted-foreground)]'
-            }`}>
+            {/* Widget platform đọc lại dữ liệu theo event SSE của workspace (mất stream thì poll): chấm xanh = số hiện tại. */}
+            <span title={origin === 'platform' ? t('intelligentWs.liveHint') : undefined}
+              className={`flex flex-none items-center gap-1 rounded-full px-1.5 py-px text-[10px] font-medium ${
+                origin === 'user' ? 'bg-[var(--purple-soft)] text-[var(--purple)]' : 'bg-[var(--green-soft)] text-[var(--green)]'
+              }`}>
+              {origin === 'platform' && <span className="iw-live-dot" aria-hidden />}
               {origin === 'user' ? t('intelligentWs.originUser') : t('intelligentWs.originPlatform')}
+              {origin === 'platform' && <span className="sr-only"> · {t('intelligentWs.live')}</span>}
             </span>
           </h2>
           {subtitle && <p className="truncate text-xs text-[var(--muted-foreground)]" title={subtitle}>{subtitle}</p>}
@@ -775,20 +829,26 @@ function WidgetRunState({ widget, agent, onOpen, onRetry }: {
 /** Dòng nguồn dưới widget: mở hội thoại agent đã trả lời, và chi phí lượt soạn. */
 function WidgetSource({ widget, onOpen }: { widget: UserWidget; onOpen?: () => void }) {
   const { t } = useTranslation();
-  if (!onOpen && !widget.composeModel) return null;
   return (
-    <p className="mt-3 flex flex-wrap items-center gap-x-2 border-t border-[var(--border)] pt-2 text-[11px] text-[var(--muted-foreground)]">
+    <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[var(--border)] pt-2 text-[11px] text-[var(--muted-foreground)]">
+      {/* Thẻ người dùng tạo là ảnh chụp lúc dựng; tự cập nhật từ tool là phần làm sau. */}
+      <span>{t('intelligentWs.snapshot')}</span>
+      <span className="rounded-full border border-dashed border-[var(--border)] px-1.5 py-px" title={t('intelligentWs.liveDataHint')}>
+        {t('intelligentWs.liveDataSoon')}
+      </span>
       {onOpen && <button type="button" className="font-medium text-[var(--blue)] hover:underline" onClick={onOpen}>{t('intelligentWs.run.source')}</button>}
       {widget.composeModel && <span>{t('intelligentWs.run.composeCost', { model: widget.composeModel, tokens: widget.composeTokens ?? 0 })}</span>}
     </p>
   );
 }
 
-function Thinking({ agent }: { agent: string }) {
+function Thinking({ agent, rendering = false }: { agent: string; rendering?: boolean }) {
   const { t } = useTranslation();
   return (
     <div className="space-y-2" aria-busy="true">
-      <p className="text-xs text-[var(--muted-foreground)]">{t('intelligentWs.thinking', { agent })}</p>
+      <p className="text-xs text-[var(--muted-foreground)]">
+        {rendering ? t('intelligentWs.rendering', { agent }) : t('intelligentWs.thinking', { agent })}
+      </p>
       <div className="iw-shimmer h-14 rounded-lg" />
       <div className="iw-shimmer h-3 w-3/4 rounded" />
       <div className="iw-shimmer h-3 w-1/2 rounded" />
