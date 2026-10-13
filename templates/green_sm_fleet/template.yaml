@@ -8,7 +8,7 @@
 format_version: 2
 template_id: green_sm_fleet
 org_id: org-green-sm
-name: Green SM Fleet Intelligence (mock data)
+name: Green SM Fleet Intelligence
 description: >-
   Quản lý đội xe hỏi A01 QUAN_LY_DOI_XE; A01 giao song song cho A02 TINH_TRANG_XE, A03 HA_TANG_SAC, A04 NHU_CAU_KHU_VUC.
   Mỗi agent chuyên môn chỉ xuất được dữ liệu miền của mình từ DB mock (connector fleet-db, cô lập bằng role PostgreSQL)

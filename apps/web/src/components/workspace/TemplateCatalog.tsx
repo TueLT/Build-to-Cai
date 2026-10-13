@@ -7,7 +7,7 @@ import { listConnectors, type ConnectorView, type TemplateSummaryView } from '..
 import { useApiResource } from '../../api/useApiResource';
 import { MorphIcon } from '../common/MorphIcon';
 import { Modal } from '../common/Modal';
-import { GoogleDriveLogo, GoogleLogo } from '../common/GoogleLogo';
+import { ConnectorTile } from './connectorLogo';
 
 type TemplateTool = NonNullable<TemplateSummaryView['tools']>[number];
 type Tone = 'blue' | 'purple' | 'green' | 'amber' | 'neutral';
@@ -81,25 +81,6 @@ interface ConnectorEntry {
   tools: TemplateTool[];
   /** Connector có binding trong Template hiện hành. */
   connected: boolean;
-}
-
-// Danh mục connector không khai logo: nhận theo id hoặc tên — Google Drive dùng logo Drive, connector Google khác dùng
-// logo "G"; connector PostgreSQL (nhận cả theo mô tả vì tên thường không nêu DB) dùng logo PostgreSQL; còn lại là chữ
-// cái đầu của tên, màu cố định theo tên để các connector phân biệt được.
-const LETTER_COLORS = ['text-[var(--blue)]', 'text-[var(--green)]', 'text-[var(--amber)]', 'text-[var(--purple)]', 'text-[var(--red)]'];
-const matches = (pattern: RegExp, ...texts: (string | undefined)[]) => texts.some((text) => pattern.test(text ?? ''));
-
-export function ConnectorTile({ id, name, description, large = false }: {
-  id?: string; name: string; description?: string; large?: boolean;
-}) {
-  const box = `grid flex-none place-items-center rounded-xl border border-[var(--border)] bg-[var(--background)] ${large ? 'h-14 w-14' : 'h-12 w-12'}`;
-  if (matches(/postgres/i, id, name, description)) {
-    return <span className={box}><img src="/logo-postgresql.svg" alt="" width={large ? 30 : 26} height={large ? 30 : 26} /></span>;
-  }
-  if (matches(/drive/i, id, name)) return <span className={box}><GoogleDriveLogo size={large ? 30 : 26} /></span>;
-  if (matches(/google/i, id, name)) return <span className={box}><GoogleLogo size={large ? 28 : 24} /></span>;
-  const color = LETTER_COLORS[[...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % LETTER_COLORS.length];
-  return <span className={`${box} font-semibold ${color} ${large ? 'text-xl' : 'text-lg'}`}>{name.trim().charAt(0).toUpperCase()}</span>;
 }
 
 /** Thẻ connector như modal Connectors của Claude: icon, tên; ✓ khi đã kết nối, ＋ khi chưa. Mô tả ở trang chi tiết. */

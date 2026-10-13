@@ -17,6 +17,7 @@ from api.connectors import router as connectors_router
 from api.corpora import router as corpora_router
 from api.evidence import router as evidence_router
 from api.dev_identity import assert_dev_identity_is_safe
+from api.roles import policy_router as role_connector_policy_router
 from api.roles import router as roles_router
 from api.template_changes import router as template_changes_router
 from api.tickets import router as tickets_router
@@ -49,6 +50,7 @@ def build_app() -> FastAPI:
     app.include_router(evidence_router)
     app.include_router(admin_router)
     app.include_router(roles_router)
+    app.include_router(role_connector_policy_router)
     app.include_router(template_changes_router)
     app.include_router(tickets_router)
     app.include_router(template_config_router)

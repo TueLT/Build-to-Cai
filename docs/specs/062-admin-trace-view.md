@@ -65,6 +65,7 @@
 - **Tab Template trong Quản trị là màn sửa Template** (cùng màn của Spec 061, nhúng trong khung cao cố định). Bản so sánh version chỉ đọc cũ nằm trong khối thu gọn "So sánh các version (chỉ đọc)" bên dưới, không bỏ chức năng.
 - Thứ tự tab: Tổng quan, Template, Lượt chạy & hàng đợi, Phê duyệt, Kết nối (MCP), Role & quyền, Yêu cầu sửa Template, Audit. Tab Phê duyệt hiện số phê duyệt đang chờ.
 - **Mục "Cấu hình Template" riêng ở thanh bên bị bỏ**; URL `/template` chuyển sang tab Template của Quản trị. Việc này thay cho yêu cầu trước đó (mục riêng ở thanh bên, Spec 061) theo yêu cầu 08/10/2026.
+  - *Sửa đổi 13/10/2026 (Project Lead):* đảo lại — "Tổng quan" (`/overview`) và "Template" (`/template`) là mục riêng ở thanh bên của admin, đứng trên "Quản trị"; trang Quản trị chỉ còn các tab vận hành (Lượt chạy, Trace, Phê duyệt, Kết nối, Role & quyền, Audit); admin đăng nhập vào thẳng Tổng quan.
 - Với người có `admin.view`, thanh bên gọn như mock: Trang chính, Công việc, Agent, Thành viên, Quản trị, Cài đặt, Telegram; không có khối agent/hội thoại và mục Phòng. Cần Project Lead xác nhận việc admin không còn thấy danh sách hội thoại ở thanh bên.
 
 ## Bố cục tab Lượt chạy và Template theo mock (chỉ bố cục, không đổi màu/font)

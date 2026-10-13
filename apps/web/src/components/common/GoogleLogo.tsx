@@ -1,3 +1,5 @@
+import type React from 'react';
+
 /** Logo "G" 4 màu chính thức của Google (inline, không tải ngoài). Không có `size` thì kích thước do CSS đặt. */
 export function GoogleLogo({ size }: { size?: number }) {
   return (
@@ -21,6 +23,83 @@ export function GoogleDriveLogo({ size }: { size?: number }) {
       <path fill="#00832D" d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" />
       <path fill="#2684FC" d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" />
       <path fill="#FFBA00" d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" />
+    </svg>
+  );
+}
+
+/** Trang giấy góc gấp chung của logo Docs/Sheets/Slides/Forms rút gọn; `children` là hình trắng trên trang. */
+function GoogleFileLogo({ size, color, fold, children }: { size?: number; color: string; fold: string; children: React.ReactNode }) {
+  return (
+    <svg viewBox="0 0 48 64" width={size ? (size * 48) / 64 : undefined} height={size} aria-hidden="true" focusable="false">
+      <path fill={color} d="M30 0H4.5A4.5 4.5 0 0 0 0 4.5v55A4.5 4.5 0 0 0 4.5 64h39a4.5 4.5 0 0 0 4.5-4.5V18z" />
+      <path fill={fold} d="M30 0v13.5a4.5 4.5 0 0 0 4.5 4.5H48z" />
+      {children}
+    </svg>
+  );
+}
+
+/** Logo Google Sheets rút gọn: trang xanh lá, lưới bảng trắng (inline, không tải ngoài). */
+export function GoogleSheetsLogo({ size }: { size?: number }) {
+  return (
+    <GoogleFileLogo size={size} color="#0F9D58" fold="#87CEAC">
+      <path fill="#FFFFFF" d="M11 30h26v21H11z" />
+      <path fill="#0F9D58" d="M22.5 30h3v21h-3zM11 36.5h26v2.5H11zm0 6.5h26v2.5H11z" />
+    </GoogleFileLogo>
+  );
+}
+
+/** Logo Google Docs rút gọn: trang xanh dương, các dòng chữ trắng. */
+export function GoogleDocsLogo({ size }: { size?: number }) {
+  return (
+    <GoogleFileLogo size={size} color="#4285F4" fold="#A1C2FA">
+      <path fill="#FFFFFF" d="M11 30h26v3H11zm0 7h26v3H11zm0 7h26v3H11zm0 7h18v3H11z" />
+    </GoogleFileLogo>
+  );
+}
+
+/** Logo Google Slides rút gọn: trang vàng, khung trình chiếu trắng. */
+export function GoogleSlidesLogo({ size }: { size?: number }) {
+  return (
+    <GoogleFileLogo size={size} color="#F4B400" fold="#FADA80">
+      <path fill="#FFFFFF" fillRule="evenodd" d="M11 30h26v20H11zm3.5 3.5v13h19v-13z" />
+    </GoogleFileLogo>
+  );
+}
+
+/** Logo Google Forms rút gọn: trang tím, danh sách câu hỏi (chấm + dòng). */
+export function GoogleFormsLogo({ size }: { size?: number }) {
+  return (
+    <GoogleFileLogo size={size} color="#7248B9" fold="#B9A4DC">
+      <path fill="#FFFFFF" d="M11 31h4v4h-4zm7 0.5h19v3H18zM11 39h4v4h-4zm7 0.5h19v3H18zM11 47h4v4h-4zm7 0.5h19v3H18z" />
+    </GoogleFileLogo>
+  );
+}
+
+/** Logo Google Calendar rút gọn: ô lịch viền bốn màu Google, số 31 ở giữa (inline, không tải ngoài). */
+export function GoogleCalendarLogo({ size }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true" focusable="false">
+      <path fill="#FFFFFF" d="M37 11H11v26h26z" />
+      <path fill="#EA4335" d="M37 48l11-11h-11z" />
+      <path fill="#FBBC04" d="M48 11H37v26h11z" />
+      <path fill="#34A853" d="M37 37H11v11h26z" />
+      <path fill="#188038" d="M0 37v7a4 4 0 0 0 4 4h7V37z" />
+      <path fill="#1967D2" d="M48 11V4a4 4 0 0 0-4-4h-7v11z" />
+      <path fill="#4285F4" d="M37 0H4a4 4 0 0 0-4 4v33h11V11h26z" />
+      <text x="24" y="31.5" textAnchor="middle" fontFamily="Arial, sans-serif" fontWeight="700" fontSize="15" fill="#4285F4">31</text>
+    </svg>
+  );
+}
+
+/** Logo Gmail chính thức (chữ M phong bì bốn màu; inline, không tải ngoài). */
+export function GmailLogo({ size }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 48 36" width={size} height={size ? (size * 36) / 48 : undefined} aria-hidden="true" focusable="false">
+      <path fill="#4285F4" d="M3.27 36h7.64V17.45L0 9.27v23.46A3.27 3.27 0 0 0 3.27 36z" />
+      <path fill="#34A853" d="M37.09 36h7.64A3.27 3.27 0 0 0 48 32.73V9.27l-10.91 8.18z" />
+      <path fill="#FBBC04" d="M37.09 3.27v14.18L48 9.27V4.91c0-4.05-4.62-6.36-7.85-3.93z" />
+      <path fill="#EA4335" d="M10.91 17.45V3.27L24 13.09l13.09-9.82v14.18L24 27.27z" />
+      <path fill="#C5221F" d="M0 4.91v4.36l10.91 8.18V3.27L7.85.98C4.61-1.45 0 .86 0 4.91z" />
     </svg>
   );
 }

@@ -18,13 +18,18 @@ export const AdminAssistantContext = createContext<AdminAssistant | null>(null);
 export const useAdminAssistant = () => useContext(AdminAssistantContext);
 
 /** Nút "Hỏi <trợ lý>"; `label` là khóa i18n của nhãn (nhận `{{name}}`), `prompt` là nội dung gửi kèm ngữ cảnh. Không có trợ lý thì không hiện. */
-export function AskAssistantButton({ label = 'assistant.ask', prompt, className = 'btn small' }: { label?: string; prompt?: string; className?: string }) {
+/** `compact`: dưới màn lg chỉ còn icon (nhãn vẫn là tên truy cập + tooltip) để nhường chỗ cho thanh tab Quản trị. */
+export function AskAssistantButton({ label = 'assistant.ask', prompt, className = 'btn small', compact = false }: {
+  label?: string; prompt?: string; className?: string; compact?: boolean;
+}) {
   const { t } = useTranslation();
   const assistant = useAdminAssistant();
   if (!assistant) return null;
+  const text = t(label, { name: assistant.name });
   return (
-    <button type="button" className={`${className} flex-none [@media(pointer:coarse)]:!h-11`} onClick={() => assistant.ask(prompt)}>
-      <MorphIcon icon={MessageSquare} size={14} />{t(label, { name: assistant.name })}
+    <button type="button" className={`${className} flex-none [@media(pointer:coarse)]:!h-11`} onClick={() => assistant.ask(prompt)}
+      title={compact ? text : undefined}>
+      <MorphIcon icon={MessageSquare} size={14} /><span className={compact ? 'max-lg:sr-only' : undefined}>{text}</span>
     </button>
   );
 }

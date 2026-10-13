@@ -62,10 +62,7 @@ export function TemplateForm() {
           <Txt e={e} p="format_version" label={tr('Phiên bản định dạng file')} ro mono />
         </Grid3>
         <Txt e={e} p="name" label={tr('Tên hiển thị')} />
-        <Txt e={e} p="description" label={tr('Mô tả')} multi rows={3} />
-      </Section>
-      <Section>
-        <Callout kind="info">{tr('Template chỉ chứa cấu hình. Nội dung nằm ở nguồn bên ngoài (Drive, connector), nên không khai nội dung ở đây. Nguồn khai ở Kho tri thức, Công cụ và từng Agent.')}</Callout>
+        <Txt e={e} p="description" label={tr('Mô tả')} multi rows={3} grow />
       </Section>
     </>
   );

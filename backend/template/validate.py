@@ -14,6 +14,7 @@ from domain.payload_schema import schema_issues
 from governance.auth.actions import ACTION_REGISTRY, ResourceType
 from runtime_config import ConfigurationError, positive_number, run_budgets_from_env, token_time_budgets_from_env
 from template.connectors import CONNECTORS, DIRECTORY_REF_PREFIX, McpParams, WRITE_TIERS
+from template.connector_units import template_units
 from template.errors import Issue, field_path, pydantic_issues
 from template.model import BUILTIN_TOOLS, Template, renamed_tool_hint
 from template.secret_scan import scan_data, scan_file_text, scan_text
@@ -269,8 +270,15 @@ def validate_template(
                 "org": key == template.org_id}[prefix]
 
     # Role của con người.
+    units = template_units(template.tools)
     for i, role in enumerate(template.roles):
         loc = ("roles", i)
+        # Spec 069: policy role chỉ khai trên đơn vị có tool MCP trong Template (gõ sai đơn vị thì không chặn gì).
+        for unit in role.connectors:
+            if unit not in units:
+                known = ", ".join(sorted(units)) or "không có"
+                issues.append(Issue(ROLES_FILE, field_path((*loc, "connectors", unit)),
+                                    f"'{unit}' không phải đơn vị connector của tool MCP nào trong Template (đang có: {known})"))
         if role.reports_to is not None:
             if role.reports_to in agents:
                 issues.append(Issue(ROLES_FILE, field_path((*loc, "reports_to")), f"con người không báo cáo cho agent '{role.reports_to}'"))

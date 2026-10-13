@@ -7,6 +7,8 @@ import { usePopoverList } from './usePopoverList';
 export interface DropdownOption<T = string> {
   value: T;
   label: React.ReactNode;
+  /** Nhãn trên nút khi option này đang chọn, nếu khác nhãn trong menu (vd. "—" trên nút, "Chưa khai" trong menu). */
+  triggerLabel?: React.ReactNode;
   sublabel?: React.ReactNode;
   icon?: React.ReactNode;
   badge?: React.ReactNode;
@@ -130,7 +132,7 @@ export function Dropdown<T extends string = string>({
               </span>
             )}
             <span className={`truncate font-medium ${!selectedOption ? 'text-[var(--muted-foreground)]' : ''}`}>
-              {selectedOption ? selectedOption.label : placeholderText}
+              {selectedOption ? (selectedOption.triggerLabel ?? selectedOption.label) : placeholderText}
             </span>
           </div>
 

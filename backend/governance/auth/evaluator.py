@@ -115,7 +115,7 @@ class PolicyEvaluator:
                 PrincipalType.USER, context.initiator_user_id, context, action, resource
             )
             if not viewer:
-                raise _Denied(ReasonCode.VIEWER_DENIED)
+                raise _Denied(self._user_denied(context.initiator_user_id, action, resource, ReasonCode.VIEWER_DENIED))
             matched = viewer
 
         self._check_obligations(matched)
@@ -137,7 +137,7 @@ class PolicyEvaluator:
             PrincipalType.USER, context.initiator_user_id, context, action, resource
         )
         if not requester:
-            raise _Denied(ReasonCode.REQUESTER_DENIED)
+            raise _Denied(self._user_denied(context.initiator_user_id, action, resource, ReasonCode.REQUESTER_DENIED))
         agent = self._match_grants(
             PrincipalType.AGENT, context.actor_agent_id, context, action, resource
         )
@@ -146,6 +146,13 @@ class PolicyEvaluator:
         if not scope.permits(action, resource):
             raise _Denied(ReasonCode.SCOPE_DENIED)
         return requester + agent
+
+    def _user_denied(self, user_id: str, action: Action, resource: ResourceRef, default: ReasonCode) -> ReasonCode:
+        """Spec 069 D4: grant dùng tool bị policy role trên connector giữ lại → mã riêng để admin tra được lý do."""
+        withholds = getattr(self._policy, "withholds", None)
+        if withholds is not None and withholds(user_id, action, resource.resource_id):
+            return ReasonCode.ROLE_CONNECTOR_DENIED
+        return default
 
     def _resolve_scope_chain(self, context: ExecutionContext) -> ExecutionScope:
         assert context.execution_scope_ref is not None

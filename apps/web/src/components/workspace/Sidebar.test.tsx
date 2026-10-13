@@ -349,10 +349,10 @@ describe('sidebar — danh sách hội thoại đang tải', () => {
 
 describe('người có quyền Quản trị trong sidebar', () => {
   const assistant = { agent_id: 'sample-admin-assistant', name: 'Trợ lý quản trị', description: '', can_execute: true };
-  const renderSidebar = (showAdmin: boolean) => render(
+  const renderSidebar = (showAdmin: boolean, extra: { currentPage?: 'workspace' | 'template'; navPending?: boolean } = {}) => render(
     <MemoryRouter>
       <Sidebar
-        currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
+        currentPage={extra.currentPage ?? 'workspace'} navPending={extra.navPending} onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
         onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={[{ ...AGENT, can_execute: false }, assistant]}
         conversations={[]} conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
         onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()} showAdmin={showAdmin}
@@ -362,9 +362,22 @@ describe('người có quyền Quản trị trong sidebar', () => {
   );
   const navNames = () => within(screen.getByRole('navigation', { name: 'Điều hướng chính' })).getAllByRole('button').map((button) => button.textContent?.trim());
 
-  it('showAdmin: chỉ Quản trị, Tickets, Cài đặt; không Trang chính, Công việc, Agent, Thành viên, Telegram', () => {
+  it('showAdmin: Tổng quan, Template, Quản trị, Tickets, Cài đặt; không Trang chính, Công việc, Agent, Thành viên, Telegram', () => {
     renderSidebar(true);
-    expect(navNames()).toEqual(['Tickets', 'Quản trị', 'Cài đặt']);
+    expect(navNames()).toEqual(['Tổng quan', 'Template', 'Quản trị', 'Tickets', 'Cài đặt']);
+  });
+
+  it('trang Template: ẩn khối Agent & cuộc trò chuyện (menu Template đã liệt kê agent)', () => {
+    renderSidebar(true, { currentPage: 'template' });
+    expect(screen.queryByRole('region', { name: 'Agent & cuộc trò chuyện' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Trợ lý quản trị/ })).not.toBeInTheDocument();
+  });
+
+  it('chưa biết quyền Quản trị (navPending): khung chờ thay cho mục điều hướng, không nháy menu người dùng thường', () => {
+    renderSidebar(false, { navPending: true });
+    const nav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
+    expect(nav).toHaveAttribute('aria-busy', 'true');
+    expect(within(nav).queryAllByRole('button')).toHaveLength(0);
   });
 
   it('showAdmin: vẫn có khối hội thoại với trợ lý quản trị (agent chạy được), không có agent khác', () => {

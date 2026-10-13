@@ -60,6 +60,8 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/template-versions/diff"),
     # Tab Role config (Spec 056): đọc cần admin.view; ghi cần role.manage.
     ("get", "/api/v1/admin/roles"),
+    # Ma trận Policy theo actor (Spec 069): đọc cần admin.view.
+    ("get", "/api/v1/admin/role-connector-policy"),
     # Cấu hình Template (Spec 061): đọc cần role.manage.
     ("get", "/api/v1/admin/template-config"),
     # Spec 063 §3: một file của thư mục skill (cùng quyền đọc cấu hình).
@@ -237,6 +239,9 @@ MUTATIONS = [
      {"title": "Role sửa", "responsibilities": "", "reports_to": None, "permissions": [],
       "expected_template_version": 1}),
     ("delete", "/api/v1/admin/roles/{role_id}", "/api/v1/admin/roles/role-moi?expected_template_version=1", None),
+    # Ma trận Policy theo actor (Spec 069): một lần lưu = Template version mới.
+    ("put", "/api/v1/admin/role-connector-policy", "/api/v1/admin/role-connector-policy",
+     {"roles": {"role-moi": {"directory:servicedesk": "read"}}, "expected_template_version": 1}),
     # Cấu hình Template + quản trị thành viên (Spec 061): mỗi lần lưu ghi Template version mới.
     ("put", "/api/v1/admin/template-config", "/api/v1/admin/template-config",
      {"expected_template_version": 1, "name": "Template sửa"}),
@@ -325,6 +330,8 @@ IMPLEMENTED = {
     ("post", "/api/v1/admin/roles"),
     ("put", "/api/v1/admin/roles/{role_id}"),
     ("delete", "/api/v1/admin/roles/{role_id}"),
+    ("get", "/api/v1/admin/role-connector-policy"),
+    ("put", "/api/v1/admin/role-connector-policy"),
     ("get", "/api/v1/admin/template-config"),
     ("get", "/api/v1/admin/template-config/skill-file"),
     ("put", "/api/v1/admin/template-config"),
