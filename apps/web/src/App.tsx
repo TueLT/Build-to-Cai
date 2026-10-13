@@ -311,6 +311,8 @@ function WorkspaceApp({
   const showWidgetLibrary = widgetLibraryOpen && currentPage === 'workspace';
   const hasInspectorContent = Boolean(selectedTask || selectedMemberId || selectedRegistryAgentId || showWidgetLibrary);
   const wantInspectorOpen = isInspectorOpen && isInspectorRelevantPage && hasInspectorContent;
+  // Chỉ có thư viện widget (không task/member/agent): nút panel ở Topbar chỉ hiện khi panel đang mở; đóng rồi thì mở lại bằng nút "Thư viện widget".
+  const libraryOnlyContent = showWidgetLibrary && !selectedTask && !selectedMemberId && !selectedRegistryAgentId;
   const [isInspectorMounted, setIsInspectorMounted] = useState(wantInspectorOpen);
   const [isInspectorSlidIn, setIsInspectorSlidIn] = useState(false);
   // Trượt xong mới "dock" (wrap nhận độ rộng): nội dung co lại một lần thay vì ở mọi khung hình
@@ -722,7 +724,7 @@ function WorkspaceApp({
           onToggleSidebar={toggleSidebar}
           isInspectorOpen={wantInspectorOpen}
           onToggleInspector={toggleInspector}
-          showInspectorToggle={isInspectorRelevantPage && hasInspectorContent}
+          showInspectorToggle={isInspectorRelevantPage && hasInspectorContent && !(libraryOnlyContent && !isInspectorOpen)}
           notifications={notifications}
           notificationsLoading={notificationsResource.loading}
           // Chỉ lỗi đọc danh sách mới thay danh sách; lỗi thao tác (mở hội thoại/task, đánh dấu đã đọc)
@@ -841,10 +843,6 @@ function WorkspaceApp({
                     onDecisionAccepted={chat.followDecision}
                     room={currentRoom}
                     onShareMessage={shareRoomMessage}
-                    onApprovalClosed={() => {
-                      tasksResource.reload();
-                      notificationsResource.reload();
-                    }}
                   />
                 }
               />

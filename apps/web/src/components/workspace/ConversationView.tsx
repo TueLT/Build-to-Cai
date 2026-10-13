@@ -42,7 +42,6 @@ import { indexFollowUps } from './followUps';
 import type { ThreadSteer } from './TaskPanel';
 import { RequesterFilter, requesterPalette, WithRequesterBadges } from './RequesterChips';
 import { Mention, MentionColorProvider, MentionText, useMarkdownMentions } from './Mentions';
-import { ApprovalDialog } from './ApprovalDialog';
 import { AutoApprovalNote } from './AutoApprovalNote';
 import { SummarizingNotice, summaryMarkerPositions, useConversationSummaries, withSummaryMarkers } from './HistorySummary';
 import { DebatePanel } from './DebatePanel';
@@ -148,10 +147,8 @@ interface ConversationViewProps {
   /** Spec 037: trao đổi giữa agent của hội thoại (thẻ giao việc) và mở trang trao đổi. */
   threads?: AgentThreadSummary[];
   onOpenThread?: (conversationId: string, threadId: string) => void;
-  /** Đã gửi quyết định ở pop-up phiếu duyệt: theo dõi run sau quyết định. */
+  /** Đã gửi quyết định ở thẻ kế hoạch: theo dõi run sau quyết định. */
   onDecisionAccepted?: (runId: string, revision: number) => void;
-  /** Pop-up phiếu duyệt đóng (tải lại task/thông báo). */
-  onApprovalClosed?: () => void;
   /** Spec 055: hội thoại là phòng (đầu phòng: thành viên, agent) và chia sẻ câu trả lời "xem riêng" với cả phòng. */
   room?: RoomView;
   onShareMessage?: (messageId: string) => Promise<void>;
@@ -226,7 +223,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   threads = [],
   onOpenThread,
   onDecisionAccepted,
-  onApprovalClosed,
   room,
   onShareMessage,
 }) => {
@@ -234,13 +230,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const refDisplay = useRefDisplay();
   // Spec 054 §6: chữ của tin agent (kể cả câu platform dựng) hiện tên hiển thị thay cho id agent/member.
   const humanize = useHumanizeRefs();
-  /* Phiếu duyệt trong hội thoại mở thành pop-up tối giản (ApprovalDialog); "Xem chi tiết đầy đủ" mới mở màn duyệt đầy đủ
-     (`onOpenApproval`). Agent xin duyệt lấy từ run đang chờ phiếu đó. */
-  const [dialogProposalId, setDialogProposalId] = useState<string | null>(null);
-  const openApproval = (proposalId: string) => setDialogProposalId(proposalId);
-  const closeApproval = () => { setDialogProposalId(null); onApprovalClosed?.(); };
-  const dialogProposer = dialogProposalId
-    ? Object.values(runs).find((item) => item.proposal_id === dialogProposalId)?.agent_ref : undefined;
+  // Phiếu duyệt trong hội thoại mở thẳng màn duyệt đầy đủ (`onOpenApproval`, ApprovalPanel ở App).
+  const openApproval = onOpenApproval;
   /* Khung soạn tin là component riêng (ConversationComposer): chữ đang gõ, menu "+"/"/"/"@", đính kèm nằm trong đó nên
      gõ phím không render lại màn này. Màn này chỉ điều khiển qua handle (focus, đặt chữ) và nhận tin cần gửi. */
   const composerRef = useRef<ConversationComposerHandle>(null);
@@ -1057,18 +1048,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               hiddenIds={message.child_source_ids ?? []} humanize={humanize} resolveReport={resolveReport} />
           )}
           {outcome}
-          {askMine && (
+          {/* Phiếu duyệt: nút "Mở yêu cầu duyệt" chỉ ở dòng hoạt động bên dưới (ActivityBlock), không lặp ở tin hỏi. */}
+          {askMine && askKind !== 'approval' && (
             <div className="flex gap-2">
-              {askKind === 'approval' ? (
-                <button type="button" className="btn primary !h-8 !px-3 text-xs" onClick={() => openApproval(askRun!.proposal_id!)}>
-                  {t('activity.openApproval')}
-                </button>
-              ) : (
-                <button type="button" className="btn !h-8 !px-3 text-xs"
-                  onClick={() => armReply(askRun)}>
-                  {t('conversation.ask.answer')}
-                </button>
-              )}
+              <button type="button" className="btn !h-8 !px-3 text-xs"
+                onClick={() => armReply(askRun)}>
+                {t('conversation.ask.answer')}
+              </button>
             </div>
           )}
           {answerForMember && (
@@ -1573,17 +1559,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       onOpenFull={onOpenThread && conversation
         ? (threadId) => onOpenThread(conversation.conversation_id, threadId) : undefined} />
     </div>
-    {dialogProposalId && (
-      <ApprovalDialog
-        key={dialogProposalId}
-        proposalId={dialogProposalId}
-        devUser={currentPersona.id}
-        proposerRef={dialogProposer}
-        onClose={closeApproval}
-        onDecided={(view) => onDecisionAccepted?.(view.run_id, view.revision)}
-        onOpenFull={() => { const id = dialogProposalId; setDialogProposalId(null); onOpenApproval(id); }}
-      />
-    )}
     </MentionColorProvider>
   );
 };

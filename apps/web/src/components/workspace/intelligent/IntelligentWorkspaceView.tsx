@@ -564,13 +564,9 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-xs capitalize text-[var(--muted-foreground)]">{today}</p>
-            <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight text-[var(--foreground)]">
+            <h1 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">
               {t('workspace.greeting', { name: userName })}
-              <span className="rounded-full bg-[var(--purple-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--purple)]">
-                {t('intelligentWs.prototype')}
-              </span>
             </h1>
-            <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{t('intelligentWs.subtitle')}</p>
           </div>
           <div className="flex items-center gap-1.5">
             {/* Sắp xếp gọn: giữ mọi widget đang hiện. Đặt lại (bỏ widget đã thêm) giấu trong menu ⋯ và cần xác nhận. */}
