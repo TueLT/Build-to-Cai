@@ -2953,7 +2953,13 @@ Cấu hình ở `harness/runtime/sandbox/config.py`; tài liệu nền: [Spec 03
 - Dọn (Q12, không warm pool): request xong (`Worker._after_turn` → `on_request_finished`) → `SandboxCleaner.clean_request`
   xóa container và run files area của cây ngay (`_DockerCleanerBackend` → `cleanup_containers`, `shutil.rmtree`); run
   gốc chưa kết thúc thì không làm gì. Job dọn định kỳ của leader (`run_once`, theo `CAI_SANDBOX_FILE_RETENTION_HOURS`)
-  vẫn chạy làm lưới an toàn khi worker chết giữa chừng. Image: `npm run sandbox:build` (`infra/sandbox/Dockerfile`: Python 3.12-slim + pandas/numpy/openpyxl/matplotlib + python-docx/python-pptx, user 10001).
+  vẫn chạy làm lưới an toàn khi worker chết giữa chừng. **Idle TTL**: container của cây run **chưa kết thúc** không có
+  lần chạy nào quá `CAI_SANDBOX_IDLE_TTL_SECONDS` (mặc định 1200, 0 = tắt, trần 86400; phải ≥ exec timeout) →
+  `SandboxCleaner.sweep_idle` trong cùng job 60 giây hủy container (`DockerExecBackend.stop_containers`, `docker rm -f`)
+  nhưng **giữ run files area**, dòng `sandbox_containers` giữ `active` để dọn khi cây kết thúc xóa nốt; lần chạy sau tạo
+  lại container, và `SandboxExecRuntime.run` bump `updated_at` qua `PgSandboxStore.touch_container` ở mỗi lần gọi nên
+  container đang dùng không bao giờ bị coi là rảnh. Backend hosted không áp (provider tự hết hạn container 20 phút idle).
+  Image: `npm run sandbox:build` (`infra/sandbox/Dockerfile`: Python 3.12-slim + pandas/numpy/openpyxl/matplotlib + python-docx/python-pptx, user 10001).
 
 ### File của hội thoại và built-in `files_list` / `files_read` / `files_save`
 
@@ -3008,6 +3014,9 @@ Cấu hình ở `harness/runtime/sandbox/config.py`; tài liệu nền: [Spec 03
 
 - Docker thường trên server ứng dụng, không gVisor/microVM (PoC, Q8); run files area chmod 0777/file 0666 (user
   container khác uid worker) — ranh giới an toàn là container (không mạng, rootfs read-only, không mount socket/secret).
+- Container của cây run pause chờ duyệt (hoặc worker chết giữa chừng) chỉ bị hủy sau idle TTL
+  (`CAI_SANDBOX_IDLE_TTL_SECONDS`, mặc định 20 phút) và chênh lệch tối đa một nhịp dọn 60 giây; giữa các nhịp job dọn,
+  container idle đã hủy không được tạo lại cho tới lần chạy code kế tiếp.
 - Một container cho cả cây: agent trong cùng yêu cầu đọc được file của nhau trên đĩa (Q1, chấp nhận cho PoC).
 - File agent tạo trong phòng không kiểm quyền đọc nguồn của từng thành viên: sau khi requester chia sẻ câu trả lời, mọi
   thành viên phòng cho agent lấy được file (chia sẻ = công bố, quyết định 04/10, Q20).
