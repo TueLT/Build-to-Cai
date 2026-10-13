@@ -9,7 +9,6 @@ import { Skeleton, SkeletonList } from './components/common/Loading';
  * Rê chuột hoặc focus vào mục điều hướng thì tải trước (`prefetchPage`), nên bấm vào thường đã có sẵn.
  */
 const loaders = {
-  agents: () => import('./components/workspace/AgentsView'),
   members: () => import('./components/workspace/MembersView'),
   admin: () => import('./components/workspace/AdminView'),
   settings: () => import('./components/workspace/SettingsView'),
@@ -18,7 +17,6 @@ const loaders = {
   thread: () => import('./components/workspace/AgentThreadView'),
 };
 
-export const AgentsView = lazy(() => loaders.agents().then((module) => ({ default: module.AgentsView })));
 export const MembersView = lazy(() => loaders.members().then((module) => ({ default: module.MembersView })));
 export const AdminView = lazy(() => loaders.admin().then((module) => ({ default: module.AdminView })));
 export const SettingsView = lazy(() => loaders.settings().then((module) => ({ default: module.SettingsView })));
@@ -27,7 +25,7 @@ export const TicketsView = lazy(() => loaders.tickets().then((module) => ({ defa
 export const AgentThreadView = lazy(() => loaders.thread().then((module) => ({ default: module.AgentThreadView })));
 
 const PREFETCH: Partial<Record<NavPage, () => Promise<unknown>>> = {
-  agents: loaders.agents, members: loaders.members, admin: loaders.admin, template: loaders.admin,
+  members: loaders.members, admin: loaders.admin, template: loaders.admin,
   settings: loaders.settings, telegram: loaders.telegram, tickets: loaders.tickets,
 };
 

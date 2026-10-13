@@ -3761,6 +3761,11 @@ export interface components {
        * @enum {string}
        */
       availability: "available" | "unavailable";
+      /**
+       * Disabled
+       * @default false
+       */
+      disabled?: boolean;
       /** Display Name */
       display_name: string;
       /** Google Email */

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiAs, composer, loginAs } from './support/workspace';
+import { apiAs, composer, loginAs, openAgentConfig } from './support/workspace';
 
 const SUPERVISOR = 'user-sample-manager';
 const AGENT = 'stock-analyst';
@@ -7,7 +7,7 @@ const SKILL = 'stock-review';
 const SKILL_NAME = 'Rà soát tồn kho theo kho';  // `name` của skill trong backend/tests/fixtures/templates/_sample/skills/stock-review.md
 
 /**
- * Spec 011 §5 flow 3 (`_sample`): người giám sát thêm skill cho agent trong trang Tác tử → dùng
+ * Spec 011 §5 flow 3 (`_sample`): người giám sát thêm skill cho agent ở tab Cấu hình của hồ sơ agent (trang Thành viên) → dùng
  * `/<skill>` trong chat → run dùng Template version mới. Model scripted báo skill được yêu cầu và
  * Template version mà run đã pin (tests/e2e/model-scripts/sample.json).
  */
@@ -29,10 +29,7 @@ test('thêm skill cho agent → dùng /skill trong chat → run pin Template ver
   const before = (await (await api.get('templates/current')).json()).version as number;
 
   await loginAs(page, SUPERVISOR);
-  await page.getByRole('button', { name: 'Tác tử', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Agent', exact: true }).getByRole('button', { name: /Phân tích số liệu kho/ }).click();
-  const form = page.getByRole('form', { name: 'Sửa cấu hình agent' });
-  await expect(form.getByRole('heading', { name: 'Phân tích số liệu kho' })).toBeVisible();
+  const form = await openAgentConfig(page, 'Phân tích số liệu kho');
   // Skill chọn bằng dropdown nhiều lựa chọn (tên skill của Template); mục đã chọn hiện thành chip.
   await form.getByRole('button', { name: 'Skill', exact: true }).click();
   const skill = form.getByRole('option', { name: new RegExp(SKILL_NAME) });
@@ -41,7 +38,7 @@ test('thêm skill cho agent → dùng /skill trong chat → run pin Template ver
   const chosen = form.getByRole('list', { name: 'Skill đã chọn' });
   await expect(chosen).toContainText(SKILL_NAME);
   await form.getByRole('button', { name: 'Lưu và áp dụng' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Run mới sẽ dùng cấu hình này.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Lượt chạy mới sẽ dùng cấu hình này.' })).toBeVisible();
   await expect(chosen).toContainText(SKILL_NAME);
 
   // API: skill đã gán và Template có version mới.
@@ -50,8 +47,8 @@ test('thêm skill cho agent → dùng /skill trong chat → run pin Template ver
   const after = (await (await api.get('templates/current')).json()).version as number;
   expect(after).toBeGreaterThan(before);
 
-  // Chat thử với agent vừa sửa; menu "/" liệt kê skill đang gán.
-  await form.getByRole('button', { name: 'Mở chat thử' }).click();
+  // Chat với agent vừa sửa (nút "Nhắn agent" ở đầu hồ sơ); menu "/" liệt kê skill đang gán.
+  await page.getByRole('article', { name: 'Phân tích số liệu kho' }).getByRole('button', { name: 'Nhắn agent' }).click();
   await expect(page).toHaveURL(/\/conversations\/(?!new)[^/]+$/);
   await composer(page).fill('/');
   const menu = page.getByRole('listbox', { name: 'Skill của agent' });

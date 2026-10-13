@@ -62,6 +62,12 @@ def set_status(client, headers, agent_id, disabled, user=ADMIN, version=None):
                        json={"expected_template_version": version, "disabled": disabled})
 
 
+def members_disabled(client, headers, user):
+    """`disabled` theo member trong danh bạ (`GET /members`), chỉ cho các member test này kiểm."""
+    items = client.get("/api/v1/members", headers=headers(user)).json()["items"]
+    return {item["member_id"]: item["disabled"] for item in items if item["member_id"] in (ANALYST, ORCH, MANAGER)}
+
+
 def open_chat(client, headers, agent_id, user=MANAGER):
     return client.post("/api/v1/conversations", json={"target_agent_id": agent_id}, headers=headers(user))
 
@@ -241,6 +247,13 @@ def test_disable_blocks_new_requests_keeps_running_run_hides_delegate_and_enable
     assert audits(engine, "agent.disabled")[-1]["resource_id"] == ANALYST
     listed = {a["agent_id"]: a for a in client.get("/api/v1/agents", headers=headers(MANAGER)).json()["items"]}
     assert listed[ANALYST]["disabled"] is True and listed[ORCH]["disabled"] is False
+    # Danh bạ cũng báo agent bị tắt, cho mọi member (không cần agent.read) và cả ở production.
+    assert members_disabled(client, headers, NO_ROLE) == {ANALYST: True, ORCH: False, MANAGER: False}
+    with monkeypatch.context() as production:
+        production.setenv("CAI_ENV", "production")
+        assert members_disabled(client, headers, MANAGER) == {ANALYST: True, ORCH: False, MANAGER: False}
+        assert client.get("/api/v1/agents", headers=headers(MANAGER)).status_code == 403
+    assert client.get(f"/api/v1/members/{ANALYST}", headers=headers(NO_ROLE)).json()["disabled"] is True
 
     # Request mới → agent_disabled; run đang chạy vẫn xong (đã pin version).
     new_chat = open_chat(client, headers, ANALYST)
@@ -265,6 +278,7 @@ def test_disable_blocks_new_requests_keeps_running_run_hides_delegate_and_enable
     # Bật lại: nhận request mới, cha thấy lại delegate.
     enabled = set_status(client, headers, ANALYST, False)
     assert enabled.status_code == 200 and enabled.json()["disabled"] is False
+    assert members_disabled(client, headers, NO_ROLE)[ANALYST] is False
     assert audits(engine, "agent.enabled")[-1]["resource_id"] == ANALYST
     assert open_chat(client, headers, ANALYST).status_code == 201
     send(client, headers, ORCH, "Phân tích lại")
