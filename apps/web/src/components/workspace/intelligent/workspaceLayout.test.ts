@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TemplateWidgetView, WorkspaceLayoutItem } from '../../../api/client';
-import { defaultLayout, matchTemplateCard, mergeLayout } from './workspaceLayout';
+import { defaultLayout, matchTemplateCard, mergeLayout, tidyLayout } from './workspaceLayout';
 
 const item = (ref: string, size: WorkspaceLayoutItem['size'] = 'm'): WorkspaceLayoutItem => ({ ref, size });
 
@@ -56,4 +56,29 @@ it('bố cục mặc định: platform + thẻ của tổ chức khai default_in
     card('template:b', 'B dài đủ')])).toEqual([
     item('platform:action'), item('platform:overview'), item('platform:agents', 'l'), item('template:a', 's'),
   ]);
+});
+
+describe('Sắp xếp gọn (tidyLayout)', () => {
+  const templates = [
+    { ref: 'template:todo', title: 'Việc cần làm', default_size: 'm', default_in_workspace: false },
+    { ref: 'template:st03', title: 'Nghẽn ST03', default_size: 'm', default_in_workspace: false },
+  ] as unknown as Parameters<typeof tidyLayout>[1];
+
+  it('giữ mọi widget đang hiện, xếp platform → tổ chức → cá nhân, cỡ về mặc định, hàng kín', () => {
+    const current = [
+      { ref: 'user:wg_b', size: 'l' }, { ref: 'platform:agents', size: 's' }, { ref: 'template:st03', size: 's' },
+      { ref: 'user:wg_a', size: 's' }, { ref: 'platform:action', size: 'l' },
+    ] as const;
+    const tidy = tidyLayout([...current], templates);
+    expect(tidy.map((item) => item.ref).sort()).toEqual(current.map((item) => item.ref).sort());
+    expect(tidy).toEqual([
+      { ref: 'platform:action', size: 'm' }, { ref: 'template:st03', size: 'm' },
+      { ref: 'platform:agents', size: 'l' },
+      { ref: 'user:wg_b', size: 'm' }, { ref: 'user:wg_a', size: 'm' },
+    ]);
+  });
+
+  it('không thêm lại widget đã ẩn', () => {
+    expect(tidyLayout([{ ref: 'user:wg_a', size: 'l' }], templates)).toEqual([{ ref: 'user:wg_a', size: 'm' }]);
+  });
 });

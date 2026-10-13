@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
-import { createConversation, listMessages, postMessage, type Message } from '../../../api/client';
+import {
+  cancelRequest, cancelWaitingRequest, createConversation, listMessages, listRequests, pauseRequest, postMessage, type Message,
+} from '../../../api/client';
 import { isWidgetAttachment } from './WidgetAttachment';
 
 /**
@@ -29,7 +31,26 @@ export async function startWidgetRun(prompt: string, agentId: string, devUser: s
 /** Gửi lại prompt trong hội thoại của widget ("Dựng lại"): agent chạy lại với dữ liệu mới nhất. */
 export async function askAgain(conversationId: string, prompt: string, agentId: string, devUser: string) {
   const accepted = await postMessage(conversationId, { text: agentPrompt(prompt), target_agent_id: agentId }, { devUser });
-  return { conversationId, askedMessageId: accepted.message_id };
+  return { conversationId, askedMessageId: accepted.message_id, requestId: accepted.request_id ?? undefined };
+}
+
+/**
+ * Huỷ việc dựng thẻ (người dùng không muốn tạo nữa). Platform không huỷ cứng request đang chạy, nên theo trạng thái:
+ * đang xếp hàng → hủy; agent đang chờ người (hỏi lại/xin duyệt) → hủy cả cây run; đang chạy → tạm dừng ở điểm an toàn kế
+ * tiếp (Spec 045, phần đã làm vẫn ở hội thoại). Request đã kết thúc thì không cần làm gì.
+ */
+export async function abortWidgetRun(run: PendingRun, devUser: string): Promise<void> {
+  if (!run.conversationId || !run.requestId) return;
+  const page = await listRequests(run.conversationId, { devUser });
+  const current = page.items.find((item) => item.request_id === run.requestId);
+  if (!current || ['finished', 'cancelled', 'failed'].includes(current.status)) return;
+  if (current.status === 'queued') {
+    await cancelRequest(current.request_id, current.version, { devUser });
+  } else if (run.status === 'needs_you') {
+    await cancelWaitingRequest(current.request_id, current.version, { devUser });
+  } else if (!current.pause_state) {
+    await pauseRequest(current.request_id, current.version, { devUser });
+  }
 }
 
 export type RunCheck =
@@ -66,6 +87,8 @@ export interface PendingRun {
   widgetId?: string;
   conversationId?: string;
   askedMessageId?: string;
+  /** Request của lần hỏi agent gần nhất (để huỷ). */
+  requestId?: string;
   /**
    * starting: đang mở hội thoại · running: agent đang làm · needs_you: agent hỏi lại/xin duyệt · saving: đang ghim thẻ ·
    * no_card: agent trả lời mà không dựng thẻ · failed: lỗi (xem `error`).

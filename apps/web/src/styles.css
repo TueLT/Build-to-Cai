@@ -682,6 +682,9 @@ a:focus-visible,
   border-color: var(--primary);
 }
 .btn.primary:hover { opacity: .88; }
+/* Hành động xoá/đặt lại cần người dùng chắc chắn (hộp xác nhận). */
+.btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
+.btn.danger:hover { background: var(--red); opacity: .88; }
 .btn.ghost {
   border-color: transparent;
   background: transparent;
