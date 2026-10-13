@@ -2,7 +2,6 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MANAGER, MEMBERS, REVIEWER, WithDirectory, directoryValue } from '../../test/fixtures';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
-import { ApprovalDialog } from './ApprovalDialog';
 import { ApprovalPanel } from './ApprovalPanel';
 import { calendarAction, calendarErrorCode, formatMeetingWhen, meetingMinutes, parseAttendees } from './MeetingEffectCard';
 
@@ -42,7 +41,7 @@ function open(view: object, decision?: () => Response) {
   });
   render(
     <WithDirectory value={DIRECTORY}>
-      <ApprovalDialog proposalId="prop-1" devUser={MANAGER} onClose={vi.fn()} />
+      <ApprovalPanel proposalId="prop-1" devUser={MANAGER} onClose={vi.fn()} />
     </WithDirectory>,
   );
   return stub;
@@ -108,7 +107,7 @@ describe('MeetingEffectCard — thẻ duyệt sự kiện lịch họp (Spec 057
   it('lỗi user_account_not_connected khi duyệt: thông báo dễ hiểu + link Cài đặt › Kết nối', async () => {
     open(createView(CREATE_FIELDS),
       () => errorResponse(409, 'user_account_not_connected', 'subject has no account'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Duyệt' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Gửi quyết định' }));
     const notice = await screen.findByTestId('calendar-error');
     expect(notice).toHaveTextContent('Bạn cần kết nối Google Calendar của mình ở Cài đặt › Kết nối.');
     expect(within(notice).getByRole('link', { name: 'Mở Cài đặt › Kết nối' })).toHaveAttribute('href', '/settings/connectors');
@@ -116,7 +115,7 @@ describe('MeetingEffectCard — thẻ duyệt sự kiện lịch họp (Spec 057
 
   it('lỗi attendee_not_in_org (422) có thông báo riêng', async () => {
     open(createView(CREATE_FIELDS), () => errorResponse(422, 'attendee_not_in_org', 'outsider'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Duyệt' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Gửi quyết định' }));
     expect(await screen.findByTestId('calendar-error')).toHaveTextContent('Chỉ mời được thành viên đã liên kết email Google.');
   });
 
