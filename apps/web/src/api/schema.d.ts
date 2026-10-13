@@ -97,6 +97,18 @@ export interface paths {
      */
     get: operations["list_admin_requests"];
   };
+  "/api/v1/admin/role-connector-policy": {
+    /**
+     * Get Role Connector Policy
+     * @description Cột connector, mức của từng role và quyền agent theo Template version hiện hành (cần `admin.view`).
+     */
+    get: operations["get_role_connector_policy"];
+    /**
+     * Update Role Connector Policy
+     * @description Lưu các ô đã đổi của ma trận: một Template version mới, audit `role.connector_policy_updated` (`role.manage`).
+     */
+    put: operations["update_role_connector_policy"];
+  };
   "/api/v1/admin/roles": {
     /**
      * Get Role Config
@@ -2057,6 +2069,31 @@ export interface components {
       version: number;
     };
     /**
+     * AgentConnectorCellView
+     * @description Quyền của agent trên một đơn vị, tính từ tool/effect đã bind; `capped` = có tool ghi nhưng connector không cho ghi.
+     */
+    AgentConnectorCellView: {
+      /**
+       * Access
+       * @enum {string}
+       */
+      access: "read" | "write";
+      /**
+       * Capped
+       * @default false
+       */
+      capped?: boolean;
+    };
+    /** AgentConnectorRowView */
+    AgentConnectorRowView: {
+      /** Agent Id */
+      agent_id: string;
+      /** Cells */
+      cells?: {
+        [key: string]: components["schemas"]["AgentConnectorCellView"];
+      };
+    };
+    /**
      * AgentCreationOptions
      * @description Lựa chọn khi tạo agent: chỉ gồm thứ người tạo đang có quyền gắn (không tăng quyền, Spec 014 §2).
      *
@@ -2632,6 +2669,28 @@ export interface components {
       status?: ("not_connected" | "connected" | "reauth_required" | "unavailable") | null;
       /** Write Access */
       write_access?: boolean | null;
+    };
+    /**
+     * ConnectorColumnView
+     * @description Một cột của ma trận: đơn vị connector và các tool MCP thuộc đơn vị đó.
+     */
+    ConnectorColumnView: {
+      /** Key */
+      key: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "google" | "other";
+      /** Label */
+      label: string;
+      /**
+       * Product
+       * @description Namespace dịch vụ Google; chỉ có khi kind = google
+       */
+      product?: string | null;
+      /** Tool Ids */
+      tool_ids?: string[];
     };
     /** ConnectorDirectoryView */
     ConnectorDirectoryView: {
@@ -4909,6 +4968,48 @@ export interface components {
       template_version: number;
     };
     /**
+     * RoleConnectorLevelsView
+     * @description Mức role đã khai trên từng đơn vị; đơn vị không có trong `levels` = Chưa khai (không giới hạn thêm).
+     */
+    RoleConnectorLevelsView: {
+      /** Levels */
+      levels?: {
+        [key: string]: "none" | "read" | "write";
+      };
+      /** Role Id */
+      role_id: string;
+      /** Title */
+      title: string;
+    };
+    /** RoleConnectorPolicyReceipt */
+    RoleConnectorPolicyReceipt: {
+      /**
+       * Digest
+       * @description Digest của Template version mới vừa ghi
+       */
+      digest: string;
+      /** Template Version */
+      template_version: number;
+    };
+    /**
+     * RoleConnectorPolicyView
+     * @description Ma trận "Policy theo actor" theo Template version hiện hành.
+     */
+    RoleConnectorPolicyView: {
+      /** Agents */
+      agents?: components["schemas"]["AgentConnectorRowView"][];
+      /** Can Manage */
+      can_manage: boolean;
+      /** Columns */
+      columns?: components["schemas"]["ConnectorColumnView"][];
+      /** Org Id */
+      org_id: string;
+      /** Roles */
+      roles?: components["schemas"]["RoleConnectorLevelsView"][];
+      /** Template Version */
+      template_version: number;
+    };
+    /**
      * RolePermissionView
      * @description Một dòng permission của role: action + resource, đúng ngữ nghĩa `roles.yaml`.
      */
@@ -6560,6 +6661,23 @@ export interface components {
       title: string;
     };
     /**
+     * UpdateRoleConnectorPolicyCommand
+     * @description Đổi mức các ô: `roles[role_id][unit]` = mức mới, `null` = xóa (Chưa khai). Ô không gửi giữ nguyên.
+     */
+    UpdateRoleConnectorPolicyCommand: {
+      /**
+       * Expected Template Version
+       * @description Version caller đang thấy; lệch → 409
+       */
+      expected_template_version: number;
+      /** Roles */
+      roles: {
+        [key: string]: {
+          [key: string]: ("none" | "read" | "write") | null;
+        };
+      };
+    };
+    /**
      * UpdateRoutineCommand
      * @description PATCH: chỉ field gửi lên được đổi; expected_version bắt buộc.
      */
@@ -7494,6 +7612,122 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["AdminRequestPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Role Connector Policy
+   * @description Cột connector, mức của từng role và quyền agent theo Template version hiện hành (cần `admin.view`).
+   */
+  get_role_connector_policy: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RoleConnectorPolicyView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Role Connector Policy
+   * @description Lưu các ô đã đổi của ma trận: một Template version mới, audit `role.connector_policy_updated` (`role.manage`).
+   */
+  update_role_connector_policy: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateRoleConnectorPolicyCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RoleConnectorPolicyReceipt"];
         };
       };
       /** @description Unauthorized */

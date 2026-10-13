@@ -57,8 +57,9 @@ def test_admin_view_is_a_read_action_on_admin_resource():
     spec = ACTION_REGISTRY[Action.ADMIN_VIEW]
     assert (spec.resource_type, spec.kind) == (ResourceType.ADMIN, ActionKind.READ)
     # 14: org:<org_id> nhận template.propose (Spec 058); 15: người giám sát không tự có agent.configure (§12);
-    # 16: tên built-in theo Spec 063; 17: org:<org_id> nhận ticket.create / ticket.manage (Spec 065).
-    assert DERIVATION_VERSION == 17
+    # 16: tên built-in theo Spec 063; 17: org:<org_id> nhận ticket.create / ticket.manage (Spec 065);
+    # 18: grant tool của con người lọc theo policy role trên connector (Spec 069).
+    assert DERIVATION_VERSION == 18
 
 
 # `user-sample-director` (area-director) có `admin.view` để gửi yêu cầu sửa Template (Spec 058).

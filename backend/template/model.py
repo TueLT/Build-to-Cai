@@ -17,6 +17,7 @@ from domain.payload_schema import schema_issues
 from governance.auth.actions import Action
 from harness.runtime.types import KnowledgeResult, MetricsResult
 from template.connectors import CONNECTOR_ID_PATTERN, MAX_SCOPE_REFS, SCOPE_REF_PATTERN
+from template.connector_units import UNIT_PATTERN, ConnectorLevel
 
 # 2 = graph hợp nhất (Spec 015): agent khai `delegates` trực tiếp, không còn `delegation.role`.
 FORMAT_VERSION = 2
@@ -72,14 +73,29 @@ class Permission(_Model):
     resource: ResourceSpec
 
 
+ConnectorUnit = Annotated[str, StringConstraints(pattern=UNIT_PATTERN)]
+
+
 class Role(_Model):
-    """Profile theo role của con người; Template không chứa người thật."""
+    """Profile theo role của con người; Template không chứa người thật.
+
+    `connectors` (Spec 069): mức của role trên từng đơn vị connector (`google:<namespace>` hoặc `server_ref`);
+    không khai đơn vị = không giới hạn thêm. Rỗng thì không ghi, để nội dung/digest Template cũ không đổi.
+    """
 
     role_id: Slug
     title: NonEmpty
     responsibilities: str = ""
     reports_to: Slug | None = None
     permissions: tuple[Permission, ...] = ()
+    connectors: dict[ConnectorUnit, ConnectorLevel] = Field(default_factory=dict)
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        value = handler(self)
+        if not self.connectors:
+            value.pop("connectors", None)
+        return value
 
 
 class Interaction(_Model):

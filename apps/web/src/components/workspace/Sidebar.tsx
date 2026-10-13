@@ -16,7 +16,7 @@ import type { ConversationView, ApiError, RoomView } from '../../api/client';
 import { SidebarRooms } from './RoomParts';
 import {
   LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings, Send,
-  Pin, PinOff, Pause, Ticket,
+  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
 import { prefetchPage } from '../../lazyPages';
@@ -113,6 +113,9 @@ interface SidebarProps {
   showSettings?: boolean;
   /** Hiện mục "Tickets" (Spec 065 §7): khi caller có `ticket.create` hoặc `ticket.manage` (`GET /tickets` báo). */
   showTickets?: boolean;
+  /** Chưa biết người dùng có quyền Quản trị không: hiện khung chờ thay cho mục điều hướng, tránh nháy menu người dùng thường
+   * rồi đổi sang menu admin (todo bố cục trang Template, H). */
+  navPending?: boolean;
   /** Tay kéo đổi độ rộng (desktop), đặt ở mép phải sidebar. */
   resizeHandle?: React.ReactNode;
   /** Spec 037: trao đổi giữa agent đang mở và mở một trao đổi (dưới hội thoại của nó). */
@@ -134,7 +137,7 @@ const SidebarView: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  isMobileOpen, onCloseMobile, showAdmin = false, showSettings = false, showTickets = false, resizeHandle,
+  isMobileOpen, onCloseMobile, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
   activeThreadId = null, onOpenThread, rooms = [], onOpenRoom,
 }) => {
   const { t } = useTranslation();
@@ -176,7 +179,8 @@ const SidebarView: React.FC<SidebarProps> = ({
     });
   };
 
-  // Người có quyền Quản trị (`showAdmin`): thanh bên gọn, chỉ Quản trị, Tickets (xử lý ticket, Spec 065) và Cài đặt (Model, Kết nối);
+  // Người có quyền Quản trị (`showAdmin`): thanh bên gọn — Tổng quan, Template (mục riêng, yêu cầu Project Lead 13/10/2026), Quản trị,
+  // Tickets (xử lý ticket, Spec 065) và Cài đặt (Model, Kết nối);
   // khối hội thoại vẫn có nhưng chỉ gồm agent họ chạy được (trợ lý quản trị). Không có Trang chính, Công việc, Agent, Thành viên,
   // Telegram và phòng chat.
   const allNavItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
@@ -184,13 +188,19 @@ const SidebarView: React.FC<SidebarProps> = ({
     { id: 'tasks', label: t('nav.tasks'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
     { id: 'members', label: t('nav.members'), icon: <MorphIcon icon={Users} size={16} /> },
     ...(showTickets ? [{ id: 'tickets' as NavPage, label: t('nav.tickets'), icon: <MorphIcon icon={Ticket} size={16} /> }] : []),
-    ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
+    ...(showAdmin ? [
+      { id: 'overview' as NavPage, label: t('nav.overview'), icon: <MorphIcon icon={LayoutDashboard} size={16} /> },
+      { id: 'template' as NavPage, label: t('nav.template'), icon: <MorphIcon icon={FileCog} size={16} /> },
+      { id: 'admin' as NavPage, label: t('nav.admin'), icon: <MorphIcon icon={ShieldCheck} size={16} /> },
+    ] : []),
     // Telegram (Spec 027): self-service linking, mọi member đều thấy (403 được hiện lịch sự trong trang).
     { id: 'telegram', label: t('nav.telegram'), icon: <MorphIcon icon={Send} size={16} /> },
     ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
   ];
-  const ADMIN_NAV: NavPage[] = ['admin', 'tickets', 'settings'];
-  const navItems = showAdmin ? allNavItems.filter((item) => ADMIN_NAV.includes(item.id)) : allNavItems;
+  const ADMIN_NAV: NavPage[] = ['overview', 'template', 'admin', 'tickets', 'settings'];
+  const navItems = showAdmin
+    ? ADMIN_NAV.flatMap((id) => allNavItems.filter((item) => item.id === id))
+    : allNavItems;
   // F9 (sửa đổi 12/10/2026): chỉ agent viewer chạy được (admin: trợ lý quản trị); hội thoại với agent khác vào "Hội thoại khác".
   const shownAgents = runnableAgents(agents);
   const agentIds = new Set(shownAgents.map((agent) => agent.agent_id));
@@ -300,8 +310,10 @@ const SidebarView: React.FC<SidebarProps> = ({
       {/* Phản hồi #17: vùng cuộn chừa đáy (pb) và thẻ người dùng không co (flex-none) để mục cuối dưới agent không bị thẻ
           người dùng che mất. */}
       <div className="flex-1 overflow-y-auto min-h-0 -mr-1 pr-1 pb-3 space-y-1 no-scrollbar">
-        <nav className="space-y-0.5" aria-label={t('nav.mainNav')}>
-          {navItems.map((item) => {
+        <nav className="space-y-0.5" aria-label={t('nav.mainNav')} aria-busy={navPending || undefined}>
+          {navPending ? [0, 1, 2].map((index) => (
+            <span key={index} aria-hidden="true" className="block h-8 rounded-md bg-[var(--sidebar-accent)] opacity-60" />
+          )) : navItems.map((item) => {
             const isActive = currentPage === item.id;
             return (
               <button
@@ -328,7 +340,9 @@ const SidebarView: React.FC<SidebarProps> = ({
 
         {onOpenRoom && !showAdmin && <SidebarRooms rooms={rooms} activeConversationId={activeConversationId} onOpenRoom={onOpenRoom} />}
 
-        {/* Admin cũng có khối agent và hội thoại — chỉ agent mình chạy được (trợ lý quản trị, Spec 065). */}
+        {/* Admin cũng có khối agent và hội thoại — chỉ agent mình chạy được (trợ lý quản trị, Spec 065). Trang Template ẩn khối
+            này: menu Template đã liệt kê agent, hai danh sách agent cạnh nhau gây rối (todo bố cục trang Template, F). */}
+        {currentPage !== 'template' && (
         <section aria-label={t('nav.conversations')}>
           <div className="sidebar-section">
             <button
@@ -556,6 +570,7 @@ const SidebarView: React.FC<SidebarProps> = ({
             );
           })}
         </section>
+        )}
       </div>
 
       {/* Team / Organization info */}

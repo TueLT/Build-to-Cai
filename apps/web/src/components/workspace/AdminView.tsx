@@ -12,7 +12,7 @@ import {
   getAdminOverview,
   listTemplateChanges,
   getAdminRoles,
-  getAdminTemplateDiff,
+  getRoleConnectorPolicy,
   listAdminApprovals,
   listAdminAudit,
   listAdminRequests,
@@ -45,13 +45,15 @@ import { ROLE_ACTIONS } from './roleActions';
 import { TemplateChangesTab } from './TemplateChangesTab';
 import { TEMPLATE_CHANGE_REQUESTS_UI } from '../../lib/features';
 import { TemplateEditorView } from './templateEditor/TemplateEditorView';
-import { Disclosure } from '../common/Disclosure';
+import { PolicyMatrix } from './PolicyMatrix';
+import { draftCount, type PolicyDraft } from './policyMatrixModel';
+import { announceTemplateVersion, useTemplateVersionUpdates } from './templateVersionSync';
 
-type Tab = 'overview' | 'runs' | 'trace' | 'approvals' | 'connectors' | 'roles' | 'changes' | 'audit' | 'template';
-// Thứ tự như mock admin: Tổng quan, Template (màn sửa), rồi các tab vận hành.
-// Spec 065 §8: tab "Yêu cầu sửa Template" (Spec 058) đã tháo — thay bằng trang Tickets.
-const TABS: Tab[] = ['overview', 'template', 'runs', 'trace', 'approvals', 'connectors', 'roles', 'changes', 'audit']
-  .filter((tab) => TEMPLATE_CHANGE_REQUESTS_UI || tab !== 'changes') as Tab[];
+type Tab = 'runs' | 'trace' | 'approvals' | 'connectors' | 'roles' | 'changes' | 'audit';
+// Tổng quan và Template là mục riêng ở thanh bên (`/overview`, `/template`, yêu cầu Project Lead 13/10/2026); ở đây chỉ còn
+// các tab vận hành. Spec 065 §8: tab "Yêu cầu sửa Template" (Spec 058) đã tháo — thay bằng trang Tickets.
+const TABS: Tab[] = (['runs', 'trace', 'approvals', 'connectors', 'roles', 'changes', 'audit'] as Tab[])
+  .filter((tab) => TEMPLATE_CHANGE_REQUESTS_UI || tab !== 'changes');
 type Range = 'all' | 'h1' | 'h24' | 'd7';
 const RANGE_MS: Record<Exclude<Range, 'all'>, number> = { h1: 3_600_000, h24: 86_400_000, d7: 604_800_000 };
 const RUN_STATUSES: RunStatus[] = ['queued', 'running', 'waiting_children', 'waiting_human', 'waiting_parent', 'succeeded', 'failed', 'cancelled'];
@@ -59,8 +61,10 @@ const REQUEST_STATUSES = ['queued', 'active', 'failed', 'finished', 'cancelled']
 
 interface AdminViewProps {
   devUser: string;
-  /** Tab mở sẵn (thông báo "có yêu cầu sửa Template" mở tab duyệt); sai tên thì mở Tổng quan. */
+  /** Tab mở sẵn (thông báo "có yêu cầu sửa Template" mở tab duyệt); sai tên thì mở tab đầu (Lượt chạy). */
   initialTab?: string;
+  /** Ma trận Policy theo actor → "Sửa trong Template": mở trang Template ở agent đó. Không có thì ẩn link. */
+  onOpenTemplate?: (agentId: string) => void;
 }
 
 interface Paged<T> {
@@ -308,7 +312,7 @@ function RunsChartCard({ devUser }: AdminViewProps) {
               {stats.hourly.map((value, index) => (
                 <span key={index} className={`flex-1 rounded-t-sm ${stats.hourlyFailed[index] ? 'bg-[var(--red)]' : 'bg-[var(--blue)] opacity-75'}`}
                   style={{ height: `${Math.max((value / peak) * 100, value ? 4 : 1)}%`, minWidth: 3 }}
-                  title={t('admin.overview.chartBar', { hour: index - 23, runs: value, failed: stats.hourlyFailed[index] })} />
+                  title={t(index === 23 ? 'admin.overview.chartBarNow' : 'admin.overview.chartBar', { hours: 23 - index, runs: value, failed: stats.hourlyFailed[index] })} />
               ))}
             </div>
             <div className="mt-1 flex justify-between text-xs text-[var(--muted-foreground)]">
@@ -571,18 +575,19 @@ function ApprovalsTab({ devUser }: AdminViewProps) {
     </>}>
       <ListState loading={approvals.loading} error={approvals.error} onRetry={approvals.reload} columns={8} />
       {!approvals.loading && !approvals.error && (
+        // Đọc lướt theo việc cần duyệt: Hành động và Người duyệt đứng đầu; mã proposal chỉ để tra cứu nên xuống cuối.
         <Table bare label={t('admin.tabs.approvals')} empty={approvals.items.length === 0} headers={[
-          t('admin.approvals.columns.proposal'), t('admin.approvals.columns.kind'), t('admin.approvals.columns.action'),
-          t('admin.approvals.columns.state'), t('admin.approvals.columns.approver'), t('admin.approvals.columns.decision'),
-          t('admin.approvals.columns.expires'), t('admin.approvals.columns.created')]}>
+          t('admin.approvals.columns.action'), t('admin.approvals.columns.approver'), t('admin.approvals.columns.state'),
+          t('admin.approvals.columns.kind'), t('admin.approvals.columns.decision'), t('admin.approvals.columns.expires'),
+          t('admin.approvals.columns.created'), t('admin.approvals.columns.proposal')]}>
           {approvals.items.map((item) => (
             <Row key={`${item.proposal_id}:${item.revision}`}>
-              <td className={TD}><IdText value={item.proposal_id} /> <span className="text-xs text-[var(--muted-foreground)]">rev {item.revision}</span></td>
-              <td className={TD}>{t(`approval.kind.${item.kind}`)}</td>
               <td className={TD}><Mono value={item.action} /></td>
-              <td className={TD}><span className={`badge ${STATE_TONE[item.state]}`}>{t(`admin.approvals.state.${item.state}`)}</span></td>
               {/* Mã nhóm duyệt có thể rất dài (template-admins:<org>): cắt bớt, tên đầy đủ nằm trong tooltip của chip. */}
               <td className={TD}><div className="max-w-44"><RefName refId={item.approver_ref} /></div></td>
+              <td className={TD}><span className={`badge ${STATE_TONE[item.state]}`}>{t(`admin.approvals.state.${item.state}`)}</span></td>
+              {/* Loại ("Effect của Template"…) giữ một dòng thay vì vỡ 3 dòng ở màn 1440px. */}
+              <td className={`${TD} whitespace-nowrap`}>{t(`approval.kind.${item.kind}`)}</td>
               <td className={TD}>
                 {item.decision ? (
                   <span className="space-y-0.5 block">
@@ -594,6 +599,7 @@ function ApprovalsTab({ devUser }: AdminViewProps) {
               </td>
               <td className={TD}>{dateTimeOrDash(item.expires_at)}</td>
               <td className={TD}>{dateTimeOrDash(item.created_at)}</td>
+              <td className={`${TD} whitespace-nowrap`}><IdText value={item.proposal_id} /> <span className="text-xs text-[var(--muted-foreground)]">rev {item.revision}</span></td>
             </Row>
           ))}
         </Table>
@@ -752,87 +758,6 @@ function AuditTab({ devUser }: AdminViewProps) {
       )}
       {!audit.error && <div className="border-t border-[var(--border)] empty:hidden"><LoadMore hasMore={audit.hasMore} loadingMore={audit.loadingMore} onLoadMore={() => void audit.loadMore()} /></div>}
     </AdminCard>
-  );
-}
-
-// --- Template ---
-
-const CHANGE_TONE: Record<string, string> = { added: 'green', removed: 'red', changed: 'amber' };
-
-function TemplateDiff({ devUser, fromVersion, toVersion }: AdminViewProps & { fromVersion: number; toVersion: number }) {
-  const { t } = useTranslation();
-  const diff = useApiResource((signal) => getAdminTemplateDiff(fromVersion, toVersion, { devUser, signal }), [devUser, fromVersion, toVersion], undefined, `admin:template-diff:${devUser}:${fromVersion}:${toVersion}`);
-  if (diff.error) return <ApiErrorBanner error={diff.error} onRetry={diff.reload} />;
-  if (diff.loading || !diff.data) return <LoadingRegion loading label={t('admin.loading')} />;
-  if (diff.data.files.length === 0) return <p className="text-xs text-[var(--muted-foreground)]">{t('admin.template.noChanges')}</p>;
-  return (
-    <ul className="space-y-2" aria-label={t('admin.template.diff')}>
-      {diff.data.files.map((file) => (
-        <li key={file.file} className="rounded-lg border border-[var(--border)] p-3 text-xs space-y-1">
-          <div className="flex items-center gap-2">
-            <span className={`badge ${CHANGE_TONE[file.change]}`}>{t(`admin.template.change.${file.change}`)}</span>
-            <strong className="mono">{file.file}</strong>
-          </div>
-          {file.fields.length > 0 && (
-            <ul className="pl-4 space-y-0.5">
-              {file.fields.map((field) => (
-                <li key={field.path} className="flex items-center gap-2">
-                  <span className={`badge ${CHANGE_TONE[field.change]}`}>{t(`admin.template.change.${field.change}`)}</span>
-                  <span className="mono break-all">{field.path}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function TemplateTab({ devUser }: AdminViewProps) {
-  const { t } = useTranslation();
-  const load = useCallback((cursor?: string, signal?: AbortSignal) =>
-    listAdminTemplateVersions({ devUser, signal, query: { cursor } }), [devUser]);
-  const versions = usePagedList(load, [load], `admin:template-versions:${devUser}`);
-  const numbers = versions.items.map((item) => item.version);
-  const [from, setFrom] = useState<number | null>(null);
-  const [to, setTo] = useState<number | null>(null);
-  const toVersion = to ?? numbers[0] ?? null;
-  const fromVersion = from ?? numbers[1] ?? numbers[0] ?? null;
-  const options: DropdownOption<string>[] = numbers.map((value) => ({ value: String(value), label: `v${value}` }));
-  const c = (key: string) => t(`admin.template.columns.${key}`);
-  return (
-    <div className="space-y-5">
-      <section className="space-y-2" aria-label={t('admin.template.versions')}>
-        <h2 className="text-sm font-semibold">{t('admin.template.versions')}</h2>
-        <ListState loading={versions.loading} error={versions.error} onRetry={versions.reload} columns={4} />
-        {!versions.loading && !versions.error && (
-          <Table label={t('admin.template.versions')} empty={versions.items.length === 0} headers={[c('version'), c('digest'), c('createdBy'), c('createdAt')]}>
-            {versions.items.map((item) => (
-              <Row key={item.version}>
-                <td className={TD}>v{item.version} {item.current && <span className="badge green">{t('admin.template.current')}</span>}</td>
-                <td className={TD} title={item.digest}><Mono value={item.digest.slice(0, 23)} /></td>
-                <td className={TD}><Mono value={item.created_by} /></td>
-                <td className={TD}>{dateTimeOrDash(item.created_at)}</td>
-              </Row>
-            ))}
-          </Table>
-        )}
-        {!versions.error && <LoadMore hasMore={versions.hasMore} loadingMore={versions.loadingMore} onLoadMore={() => void versions.loadMore()} />}
-      </section>
-      {fromVersion !== null && toVersion !== null && (
-        <section className="space-y-2" aria-label={t('admin.template.diff')}>
-          <h2 className="text-sm font-semibold">{t('admin.template.diff')}</h2>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Dropdown<string> options={options} value={String(fromVersion)} onChange={(value) => setFrom(Number(value))} showCheckmark aria-label={t('admin.template.from')} />
-            <span aria-hidden="true">→</span>
-            <Dropdown<string> options={options} value={String(toVersion)} onChange={(value) => setTo(Number(value))} showCheckmark aria-label={t('admin.template.to')} />
-          </div>
-          <p className="text-xs text-[var(--muted-foreground)]">{t('admin.template.diffNote')}</p>
-          <TemplateDiff devUser={devUser} fromVersion={fromVersion} toVersion={toVersion} />
-        </section>
-      )}
-    </div>
   );
 }
 
@@ -1091,9 +1016,43 @@ export function PermissionGroups({ permissions }: { permissions: { action: strin
   );
 }
 
-function RolesTab({ devUser }: AdminViewProps) {
+type RolesView = 'matrix' | 'list';
+
+/** Chọn chế độ xem của tab Role & quyền: Ma trận (Policy theo actor) hoặc Danh sách (bảng + sửa role, Spec 056). */
+function RolesViewSwitch({ value, onChange, pending }: { value: RolesView; onChange: (value: RolesView) => void; pending: number }) {
+  const { t } = useTranslation();
+  return (
+    <div role="group" aria-label={t('admin.roles.view.label')} className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--sidebar)] p-0.5">
+      {(['matrix', 'list'] as const).map((item) => (
+        <button key={item} type="button" aria-pressed={value === item} onClick={() => onChange(item)}
+          className={`rounded-md px-3 py-1 text-[13px] font-medium transition-colors ${value === item
+            ? 'bg-[var(--background)] text-[var(--foreground)] shadow-[0_1px_2px_rgb(0_0_0/0.08)]'
+            : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}>
+          {t(`admin.roles.view.${item}`)}
+          {/* Ma trận còn ô sửa chưa lưu: nhắc khi đang ở Danh sách để không tưởng thay đổi đã mất hay đã lưu. */}
+          {item === 'matrix' && pending > 0 && (
+            <span className="ml-1.5 rounded-full bg-[var(--blue-soft)] px-1.5 text-xs text-[var(--blue)]"
+              aria-label={t('admin.roles.matrix.unsaved', { count: pending })}>{pending}</span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function RolesTab({ devUser, onEditAgent }: AdminViewProps & { onEditAgent?: (agentId: string) => void }) {
   const { t } = useTranslation();
   const roles = useApiResource((signal) => getAdminRoles({ devUser, signal }), [devUser], undefined, `admin:roles:${devUser}`);
+  // Spec 069: ma trận Policy theo actor (cột connector, mức của role, quyền agent) do backend tính.
+  const policy = useApiResource((signal) => getRoleConnectorPolicy({ devUser, signal }), [devUser], undefined, `admin:role-policy:${devUser}`);
+  const [viewMode, setViewMode] = useState<RolesView>('matrix');
+  // Nháp ma trận giữ ở đây để chuyển qua lại Ma trận / Danh sách không mất các ô đã đổi.
+  const [policyDraft, setPolicyDraft] = useState<PolicyDraft>({});
+  // Tab Template vừa lưu version mới → đọc lại để lần lưu sau ở đây không bị 409 (nháp ma trận giữ nguyên).
+  useTemplateVersionUpdates('roles', () => {
+    roles.reload();
+    policy.reload();
+  });
   const [editing, setEditing] = useState<{ creating: boolean; draft: RoleDraft } | null>(null);
   const [deleting, setDeleting] = useState<RoleView | null>(null);
   const [savedVersion, setSavedVersion] = useState<number | null>(null);
@@ -1114,6 +1073,8 @@ function RolesTab({ devUser }: AdminViewProps) {
     setProposed(false);
     setSavedVersion(version);
     roles.reload();
+    policy.reload();
+    announceTemplateVersion(version, 'roles');
   };
   const onProposed = () => {
     setEditing(null);
@@ -1124,17 +1085,28 @@ function RolesTab({ devUser }: AdminViewProps) {
   return (
     <>
     <AdminCard quiet title={t('admin.roles.title')}
-      actions={editable ? (
-        <button type="button" className="btn primary"
-          onClick={() => setEditing({ creating: true, draft: { roleId: '', title: '', responsibilities: '', reportsTo: null, permissions: [] } })}>
-          + {t('admin.roles.create')}
-        </button>
-      ) : undefined}
-      hint={<>
+      actions={<>
+        <span className="mr-auto"><RolesViewSwitch value={viewMode} onChange={setViewMode} pending={draftCount(policyDraft)} /></span>
+        {/* Tạo role thuộc màn Danh sách (form role); Ma trận chỉ sửa mức của role trên connector. */}
+        {editable && viewMode === 'list' && (
+          <button type="button" className="btn primary"
+            onClick={() => setEditing({ creating: true, draft: { roleId: '', title: '', responsibilities: '', reportsTo: null, permissions: [] } })}>
+            + {t('admin.roles.create')}
+          </button>
+        )}
+      </>}
+      // Không có ghi chú nào thì không truyền `hint`: fragment rỗng vẫn là truthy và vẽ ra một dải trống có viền.
+      hint={!view.can_manage || savedVersion !== null || proposed ? <>
         {!view.can_manage && <p>{propose ? t('admin.roles.proposeOnly') : t('admin.roles.manageOff')}</p>}
         {savedVersion !== null && <p className="text-[var(--green)]" role="status">{t('admin.roles.saved', { version: savedVersion })}</p>}
         {proposed && <p className="text-[var(--green)]" role="status">{t('admin.roles.submitted')}</p>}
-      </>}>
+      </> : undefined}>
+      {viewMode === 'matrix' ? (
+        policy.error ? <div className="p-4"><ApiErrorBanner error={policy.error} onRetry={policy.reload} /></div>
+          : policy.loading || !policy.data ? <LoadingRegion loading label={t('admin.loading')} />
+            : <PolicyMatrix devUser={devUser} view={policy.data} draft={policyDraft} onDraftChange={setPolicyDraft}
+                onEditAgent={onEditAgent} onSaved={onSaved} onReload={policy.reload} />
+      ) : (
       <Table bare label={t('admin.roles.title')} empty={roleList.length === 0} headers={[
         t('admin.roles.columns.role'), t('admin.roles.columns.title'), t('admin.roles.columns.reportsTo'),
         t('admin.roles.columns.permissions'), ...(editable ? [t('admin.roles.columns.actions')] : []),
@@ -1167,6 +1139,7 @@ function RolesTab({ devUser }: AdminViewProps) {
           </Row>
         ))}
       </Table>
+      )}
     </AdminCard>
       {editing && (
         <RoleFormModal devUser={devUser} creating={editing.creating} initial={editing.draft}
@@ -1181,13 +1154,37 @@ function RolesTab({ devUser }: AdminViewProps) {
   );
 }
 
+/** Trang Tổng quan của admin (mục riêng ở thanh bên, `/overview`): chỉ số vận hành + biểu đồ lượt chạy 24 giờ. */
+export function AdminOverviewPage({ devUser }: { devUser: string }) {
+  const { t } = useTranslation();
+  return (
+    <section className="space-y-4" aria-label={t('nav.overview')}>
+      <div className="flex justify-end"><AskAssistantButton compact /></div>
+      <OverviewTab devUser={devUser} />
+    </section>
+  );
+}
+
+/**
+ * Trang Template của admin (mục riêng ở thanh bên, `/template`): màn sửa Template (Spec 061/062, cần `role.manage`,
+ * server trả 403 cho người khác). `focus` mở thẳng một mục (vd. agent từ ma trận Policy).
+ */
+export function AdminTemplatePage({ devUser, focus }: { devUser: string; focus?: { id: string; nonce: number } | null }) {
+  const { t } = useTranslation();
+  return (
+    <section className="h-full min-h-[480px]" aria-label={t('nav.template')}>
+      <TemplateEditorView devUser={devUser} focus={focus} />
+    </section>
+  );
+}
+
 /** Trang Quản trị (Spec 013, Spec 056, Spec 058): chỉ đọc cho người có `admin.view`; tab Role & quyền cho sửa
  * role khi có `role.manage` (mỗi lần lưu tạo Template version mới) hoặc gửi yêu cầu khi chỉ có `template.propose`;
  * tab Yêu cầu sửa Template để admin duyệt/từ chối. */
-export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab }) => {
+export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab, onOpenTemplate }) => {
   const { t } = useTranslation();
   const onTabKeys = useTablistKeys();
-  const [tab, setTab] = useState<Tab>(() => TABS.find((item) => item === initialTab) ?? 'overview');
+  const [tab, setTab] = useState<Tab>(() => TABS.find((item) => item === initialTab) ?? TABS[0]);
   const overview = useApiResource((signal) => getAdminOverview({ devUser, signal }), [devUser], undefined, `admin:overview:${devUser}`);
   const pendingChanges = useApiResource<{ items?: unknown[] } | null>((signal) => TEMPLATE_CHANGE_REQUESTS_UI
     ? listTemplateChanges({ devUser, signal, status: 'pending' }) : Promise.resolve(null), [devUser]);
@@ -1203,30 +1200,22 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab }) => 
         <div className="tabs min-w-max" role="tablist" aria-label={t('admin.title')} onKeyDown={onTabKeys}>
           {TABS.map((item) => (
             <button key={item} type="button" role="tab" aria-selected={tab === item} tabIndex={tab === item ? 0 : -1}
-              className={`tab !px-4 !py-2 !text-[14px] [@media(pointer:coarse)]:!min-h-11 ${tab === item ? 'active' : ''}`} onClick={() => setTab(item)}>
+              className={`tab !px-3 lg:!px-4 !py-2 !text-[14px] [@media(pointer:coarse)]:!min-h-11 ${tab === item ? 'active' : ''}`}
+              // Màn hẹp: tab vừa chọn có thể nằm ngoài khung cuộn — kéo nó vào tầm nhìn.
+              onClick={(event) => { setTab(item); event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }}>
               {t(`admin.tabs.${item}`)}
               {tabCount[item] ? <span className="ml-1.5 rounded-full bg-[color-mix(in_srgb,var(--red)_14%,transparent)] px-1.5 text-xs font-medium text-[var(--red)]" aria-label={t('admin.tabCount', { n: tabCount[item] })}>{tabCount[item]}</span> : null}
             </button>
           ))}
         </div>
       </div>
-      <AskAssistantButton />
+      <AskAssistantButton compact />
       </div>
-      <TabPanel active={tab === 'overview'}><OverviewTab devUser={devUser} /></TabPanel>
-      <TabPanel active={tab === 'template'}>
-        <div className="space-y-3">
-          {/* Màn sửa Template (Spec 061/062): cần `role.manage`, server trả 403 cho người khác. Khung có chiều cao cố định vì editor tự cuộn. */}
-          <div className="h-[calc(100vh-var(--topbar-height)-116px)] min-h-[560px] overflow-hidden">
-            <TemplateEditorView devUser={devUser} />
-          </div>
-          <Disclosure label={t('admin.templateCompare')}><TemplateTab devUser={devUser} /></Disclosure>
-        </div>
-      </TabPanel>
       <TabPanel active={tab === 'runs'}><RunsTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'trace'}><TraceTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'approvals'}><ApprovalsTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'connectors'}><ConnectorsTab devUser={devUser} /></TabPanel>
-      <TabPanel active={tab === 'roles'}><RolesTab devUser={devUser} /></TabPanel>
+      <TabPanel active={tab === 'roles'}><RolesTab devUser={devUser} onEditAgent={onOpenTemplate} /></TabPanel>
       {TEMPLATE_CHANGE_REQUESTS_UI && <TabPanel active={tab === 'changes'}><TemplateChangesTab devUser={devUser} /></TabPanel>}
       <TabPanel active={tab === 'audit'}><AuditTab devUser={devUser} /></TabPanel>
     </section>

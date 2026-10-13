@@ -187,6 +187,7 @@ describe('Role & quyền ở chế độ gửi yêu cầu', () => {
     const stub = stubFetch(handler);
     render(<WithDirectory><AdminView devUser={DIRECTOR} /></WithDirectory>);
     fireEvent.click(screen.getByRole('tab', { name: 'Role & quyền' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Danh sách' })); // tab mở ở chế độ Ma trận
     expect(await screen.findByText(/Bạn không sửa trực tiếp được/)).toBeInTheDocument();
     const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
     fireEvent.click(within(within(table).getByText('reviewer').closest('tr')!).getByRole('button', { name: 'Sửa' }));
@@ -207,6 +208,7 @@ describe('Role & quyền ở chế độ gửi yêu cầu', () => {
     const stub = stubFetch(handler);
     render(<WithDirectory><AdminView devUser={DIRECTOR} /></WithDirectory>);
     fireEvent.click(screen.getByRole('tab', { name: 'Role & quyền' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Danh sách' })); // tab mở ở chế độ Ma trận
     const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
     fireEvent.click(within(within(table).getByText('reviewer').closest('tr')!).getByRole('button', { name: 'Xóa' }));
     const dialog = await screen.findByRole('dialog');

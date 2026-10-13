@@ -64,7 +64,8 @@ export function Field({ e, p, label, ro, children }: { e: string; p: string; lab
   );
 }
 
-interface TxtOpts { optional?: boolean; ro?: boolean; multi?: boolean; rows?: number; mono?: boolean; type?: string; min?: number; max?: number; step?: number; ph?: string; list?: string; collapsible?: boolean }
+/** `grow`: ô nhiều dòng tự cao theo nội dung (đọc hết không cuộn trong ô) dù khai ít dòng, vd. Mô tả của Template. */
+interface TxtOpts { optional?: boolean; ro?: boolean; multi?: boolean; rows?: number; mono?: boolean; type?: string; min?: number; max?: number; step?: number; ph?: string; list?: string; collapsible?: boolean; grow?: boolean }
 
 export function Txt({ e, p, label, ...o }: { e: string; p: string; label: string } & TxtOpts) {
   const { draft, update, v } = useEditor();
@@ -87,7 +88,7 @@ export function Txt({ e, p, label, ...o }: { e: string; p: string; label: string
         // Ô dài (từ 12 dòng) tự cao theo nội dung để đọc hết mà không cuộn trong ô; tối thiểu vẫn bằng số dòng khai.
         ? <>
           <textarea rows={collapsed ? 7 : (o.rows || 3)} value={val} {...common}
-            className={[common.className, !collapsed && (o.rows || 3) >= 12 ? 'grow' : ''].filter(Boolean).join(' ') || undefined}
+            className={[common.className, !collapsed && ((o.rows || 3) >= 12 || o.grow) ? 'grow' : ''].filter(Boolean).join(' ') || undefined}
             style={!collapsed && (o.rows || 3) >= 12 ? { minHeight: `${(o.rows || 3) * 1.55}em` } : collapsed ? { maxHeight: '11.5em' } : undefined}
             onChange={(ev) => write(ev.target.value)} />
           {o.collapsible ? (

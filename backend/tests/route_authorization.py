@@ -249,6 +249,11 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/roles/{{role_id}}", {"title": "Role sửa", "expected_template_version": 1}),
     ("DELETE", f"{V1}/admin/roles/{{role_id}}"): Expectation(
         403, f"{V1}/admin/roles/{{role_id}}", params={"expected_template_version": 1}),
+    # --- Ma trận Policy theo actor (Spec 069): đọc cần admin.view; ghi cần role.manage trên org; demo only ---
+    ("GET", f"{V1}/admin/role-connector-policy"): Expectation(403, f"{V1}/admin/role-connector-policy"),
+    ("PUT", f"{V1}/admin/role-connector-policy"): Expectation(
+        403, f"{V1}/admin/role-connector-policy",
+        {"roles": {"desk-manager": {"directory:servicedesk": "read"}}, "expected_template_version": 1}),
     # --- Cấu hình Template + quản trị thành viên (Spec 061): đọc và ghi cần role.manage trên org; demo only ---
     ("GET", f"{V1}/admin/template-config"): Expectation(403, f"{V1}/admin/template-config"),
     ("GET", f"{V1}/admin/template-config/skill-file"): Expectation(

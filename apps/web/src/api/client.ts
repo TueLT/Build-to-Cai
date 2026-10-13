@@ -892,6 +892,21 @@ export const deleteAdminRole = (roleId: string, expectedTemplateVersion: number,
     ...options, method: 'DELETE', query: { expected_template_version: expectedTemplateVersion },
   });
 
+// --- Ma trận Policy theo actor (Spec 069): đọc cần admin.view; ghi cần role.manage, mỗi lưu = Template version mới ---
+
+export type RoleConnectorPolicyView = Schemas['RoleConnectorPolicyView'];
+export type ConnectorColumnView = Schemas['ConnectorColumnView'];
+export type UpdateRoleConnectorPolicyCommand = Schemas['UpdateRoleConnectorPolicyCommand'];
+export type RoleConnectorPolicyReceipt = Schemas['RoleConnectorPolicyReceipt'];
+/** Mức của role trên một đơn vị connector; không có khóa = Chưa khai. */
+export type ConnectorLevel = NonNullable<Schemas['RoleConnectorLevelsView']['levels']>[string];
+
+export const getRoleConnectorPolicy = (options: CallOptions) =>
+  request<RoleConnectorPolicyView>('/admin/role-connector-policy', options);
+/** Lưu các ô đã đổi (`null` = Chưa khai); ô không gửi giữ nguyên. */
+export const updateRoleConnectorPolicy = (body: UpdateRoleConnectorPolicyCommand, options: CallOptions) =>
+  request<RoleConnectorPolicyReceipt>('/admin/role-connector-policy', { ...options, method: 'PUT', body });
+
 // --- Cấu hình Template + quản trị thành viên (Spec 061): đọc và ghi cần role.manage, mỗi lưu = Template version mới ---
 
 export type TemplateConfigView = Schemas['TemplateConfigView'];

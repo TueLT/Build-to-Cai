@@ -16,12 +16,18 @@ from api.schemas.common import ErrorBody
 from api.schemas.role_config import (
     CreateRoleCommand,
     RoleConfigView,
+    RoleConnectorPolicyReceipt,
+    RoleConnectorPolicyView,
     RoleWriteReceipt,
     UpdateRoleCommand,
+    UpdateRoleConnectorPolicyCommand,
 )
 from task_services.role_config import RoleConfigServices
 
 router = APIRouter(prefix="/api/v1/admin/roles", tags=["admin"], generate_unique_id_function=lambda route: route.name)
+# Spec 069: ma trận "Policy theo actor" (policy role trên connector) — cùng quyền và quy ước ghi với tab Role config.
+policy_router = APIRouter(prefix="/api/v1/admin/role-connector-policy", tags=["admin"],
+                          generate_unique_id_function=lambda route: route.name)
 Caller = Annotated[str, Depends(verified_user_id)]
 Services = Annotated[Any, Depends(get_services)]
 IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1)]
@@ -57,3 +63,17 @@ def delete_role(role_id: RoleId, expected_template_version: Annotated[int, Query
     """Xóa role chỉ khi không còn member/tham chiếu: Template version mới, audit `role.deleted`."""
     return RoleWriteReceipt.model_validate(
         RoleConfigServices(services).delete(caller, role_id, expected_template_version, idempotency_key))
+
+
+@policy_router.get("", response_model=RoleConnectorPolicyView, responses=ERRORS)
+def get_role_connector_policy(caller: Caller, services: Services) -> RoleConnectorPolicyView:
+    """Cột connector, mức của từng role và quyền agent theo Template version hiện hành (cần `admin.view`)."""
+    return RoleConnectorPolicyView.model_validate(RoleConfigServices(services).connector_policy(caller))
+
+
+@policy_router.put("", response_model=RoleConnectorPolicyReceipt, responses=ERRORS)
+def update_role_connector_policy(body: UpdateRoleConnectorPolicyCommand, idempotency_key: IdempotencyKey,
+                                 caller: Caller, services: Services) -> RoleConnectorPolicyReceipt:
+    """Lưu các ô đã đổi của ma trận: một Template version mới, audit `role.connector_policy_updated` (`role.manage`)."""
+    return RoleConnectorPolicyReceipt.model_validate(
+        RoleConfigServices(services).update_connector_policy(caller, body, idempotency_key))

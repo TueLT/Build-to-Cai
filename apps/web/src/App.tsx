@@ -49,7 +49,7 @@ import { threadIdFromPath, threadPath } from './components/workspace/AgentThread
 import { TasksView, type TaskScope } from './components/workspace/TasksView';
 import { ticketNumber, useAdminAccessState, useTicketAccess } from './components/workspace/accessProbes';
 import { AdminAssistantContext, type AdminAssistant } from './components/workspace/adminAssistant';
-import { AdminView, AgentThreadView, MembersView, PageFallback, SettingsView, TelegramLinkPanel, TicketsView }
+import { AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, MembersView, PageFallback, SettingsView, TelegramLinkPanel, TicketsView }
   from './lazyPages';
 import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
@@ -68,7 +68,7 @@ const NO_CONVERSATIONS: ConversationResource[] = [];
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
 // Trang Thành viên có hồ sơ ngay trong trang (Danh bạ: danh sách + hồ sơ), không cần Inspector.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['conversation', 'members', 'admin', 'template', 'settings', 'telegram',
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['conversation', 'members', 'overview', 'admin', 'template', 'settings', 'telegram',
   'tickets'];
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
@@ -93,6 +93,7 @@ function navPageFromPath(pathname: string): NavPage {
   if (pathname.startsWith('/tasks')) return 'tasks';
   // Trang Agent đã gộp vào Thành viên; `/agents` cũ chuyển hướng sang `/members`.
   if (pathname.startsWith('/members') || pathname.startsWith('/agents')) return 'members';
+  if (pathname.startsWith('/overview')) return 'overview';
   if (pathname.startsWith('/admin')) return 'admin';
   if (pathname.startsWith('/template')) return 'template';
   // Trang Kết nối nằm trong Cài đặt; `/connections` (URL quay về của OAuth connector) chuyển sang `/settings/connectors`.
@@ -102,10 +103,21 @@ function navPageFromPath(pathname: string): NavPage {
   return 'workspace';
 }
 
-/** Trang Quản trị; thông báo "có yêu cầu sửa Template" mở thẳng tab duyệt qua `state.adminTab`. */
+/** Trang Quản trị; thông báo "có yêu cầu sửa Template" mở thẳng tab duyệt qua `state.adminTab`. "Sửa trong Template"
+ * ở ma trận Policy theo actor mở trang Template ở agent đó (`state.focusAgent`). */
 function AdminRoute({ devUser }: { devUser: string }) {
   const state = useLocation().state as { adminTab?: string } | null;
-  return <AdminView devUser={devUser} initialTab={state?.adminTab} />;
+  const navigate = useNavigate();
+  return <AdminView devUser={devUser} initialTab={state?.adminTab}
+    onOpenTemplate={(agentId) => navigate('/template', { state: { focusAgent: agentId, nonce: Date.now() } })} />;
+}
+
+/** Trang Template của admin (mục ở thanh bên); `state.focusAgent` mở thẳng agent đó. */
+function TemplateRoute({ devUser }: { devUser: string }) {
+  const state = useLocation().state as { focusAgent?: string; nonce?: number } | null;
+  const focus = useMemo(() => (state?.focusAgent ? { id: `agent:${state.focusAgent}`, nonce: state.nonce ?? 0 } : null),
+    [state?.focusAgent, state?.nonce]);
+  return <AdminTemplatePage devUser={devUser} focus={focus} />;
 }
 
 /** Trang Tickets (Spec 065 §7): `/tickets/:number` mở thẳng ticket đó (deep link từ thông báo). */
@@ -128,7 +140,7 @@ const LOGIN_PATH = '/login';
 /** Trang chủ sau đăng nhập; `/` chỉ là điểm vào: chưa đăng nhập → /login, đã đăng nhập → đây. */
 const WORKSPACE_PATH = '/workspace';
 /** Đường dẫn người có quyền Quản trị được vào (`/template`, `/connections` tự chuyển hướng sang Quản trị, Cài đặt). */
-const ADMIN_ALLOWED_PATHS = ['/admin', '/template', '/tickets', '/settings', '/connections', '/conversations'];
+const ADMIN_ALLOWED_PATHS = ['/overview', '/admin', '/template', '/tickets', '/settings', '/connections', '/conversations'];
 
 /** Đích sau đăng nhập từ `?next=`; chỉ nhận đường dẫn nội bộ (không "//", không quay lại /login). */
 function safeNextPath(search: string): string {
@@ -709,6 +721,7 @@ function WorkspaceApp({
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={closeMobileSidebar}
         showAdmin={canViewAdmin}
+        navPending={adminAccess === 'unknown'}
         showSettings
         showTickets={canUseTickets}
         activeThreadId={activeThreadId}
@@ -749,8 +762,11 @@ function WorkspaceApp({
             // isolate: z-index trong nội dung trang (vd. nút bảng tiến độ z-30 của hội thoại) chỉ xếp lớp trong <main>,
             // không đè lên topbar (popover thông báo) hay Inspector. Modal dùng portal ra body nên không bị nhốt.
             className={`relative isolate flex-1 focus:outline-none ${
-              currentPage === 'workspace' || currentPage === 'template'
+              currentPage === 'workspace'
                 ? 'overflow-hidden p-0 h-[calc(100vh-var(--topbar-height))]'
+                // Trang Template: cả trang không cuộn, menu mục và form tự cuộn trong khung (todo bố cục trang Template, A).
+                : currentPage === 'template'
+                  ? 'overflow-hidden px-6 pt-2 pb-4 md:px-8 h-[calc(100vh-var(--topbar-height))]'
                 : currentPage === 'conversation'
                   ? 'overflow-hidden px-6 pt-3 pb-0 md:px-8'
                   // Thành viên: từ lg khung cố định, danh sách và hồ sơ (cùng các tab Sơ đồ/Template) tự cuộn nên không còn
@@ -760,7 +776,7 @@ function WorkspaceApp({
                   // Cao đúng khung nhìn để <main> thật sự là vùng cuộn: thiếu chiều cao thì overflow-y-auto
                   // không cuộn (cả trang cuộn thay), `position: sticky` bên trong không dính.
                   // Giữ chỗ thanh cuộn: nội dung tải xong dài ra thì không đẩy layout sang ngang.
-                  : `p-6 md:p-8 overflow-y-auto [scrollbar-gutter:stable] h-[calc(100vh-var(--topbar-height))] ${currentPage === 'admin' ? 'pt-2 pb-4 md:pt-2 md:pb-4' : ''}`
+                  : `p-6 md:p-8 overflow-y-auto [scrollbar-gutter:stable] h-[calc(100vh-var(--topbar-height))] ${['admin', 'overview'].includes(currentPage) ? 'pt-2 pb-4 md:pt-2 md:pb-4' : ''}`
             }`}
           >
             {notificationActionError && currentPage !== 'conversation' && (
@@ -772,7 +788,7 @@ function WorkspaceApp({
                 chunk về (điều hướng chạy trong transition), không nháy khung chờ. */}
             <React.Suspense fallback={<PageFallback />}>
             {canViewAdmin && !ADMIN_ALLOWED_PATHS.some((prefix) => location.pathname.startsWith(prefix)) ? (
-              <Navigate to={pathForPage('admin')} replace />
+              <Navigate to={pathForPage('overview')} replace />
             ) : (
             <Routes>
               <Route path="/" element={<Navigate to={WORKSPACE_PATH} replace />} />
@@ -909,8 +925,9 @@ function WorkspaceApp({
 
               <Route path="/admin" element={<AdminRoute devUser={devUser} />} />
 
-              {/* Màn sửa Template nằm ở tab Template của Quản trị; giữ URL cũ chuyển hướng sang đó. */}
-              <Route path="/template" element={<Navigate to={pathForPage('admin')} state={{ adminTab: 'template' }} replace />} />
+              {/* Tổng quan và Template của admin là mục riêng ở thanh bên (yêu cầu Project Lead 13/10/2026). */}
+              <Route path="/overview" element={<AdminOverviewPage devUser={devUser} />} />
+              <Route path="/template" element={<TemplateRoute devUser={devUser} />} />
 
               <Route path="/connections" element={<ConnectionsRedirect />} />
 

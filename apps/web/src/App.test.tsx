@@ -133,7 +133,7 @@ describe('App — mục Phòng ở sidebar', () => {
     expect(await screen.findByTestId('sidebar-rooms')).toHaveTextContent('Phong mau');
   });
 
-  it('admin (có admin.view): không có phòng chat; thanh bên chỉ Quản trị và Cài đặt; hội thoại ở lại, trang khác chuyển về /admin', async () => {
+  it('admin (có admin.view): không có phòng chat; thanh bên Tổng quan, Template, Quản trị, Cài đặt; hội thoại ở lại', async () => {
     const stub = stubApi({ rooms: [ROOM], admin: true });
     await openConversationA();
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
@@ -141,16 +141,16 @@ describe('App — mục Phòng ở sidebar', () => {
     expect(window.location.pathname).toBe('/conversations/conv-a');
     expect(screen.queryByTestId('sidebar-rooms')).toBeNull();
     const nav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
-    expect(within(nav).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Quản trị', 'Cài đặt']);
+    expect(within(nav).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Tổng quan', 'Template', 'Quản trị', 'Cài đặt']);
     expect(screen.getByRole('button', { name: 'Thông báo' })).toBeInTheDocument();
   });
 
-  it('admin vào Công việc / Trang chính thì chuyển về /admin', async () => {
+  it('admin vào Công việc / Trang chính thì chuyển về Tổng quan (/overview)', async () => {
     const stub = stubApi({ admin: true });
     window.history.pushState({}, '', '/tasks');
     render(<App />);
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
-    await waitFor(() => expect(window.location.pathname).toBe('/admin'));
+    await waitFor(() => expect(window.location.pathname).toBe('/overview'));
   });
 });
 
@@ -159,7 +159,8 @@ describe('App — nút Hỏi trợ lý trên màn Quản trị', () => {
     const stub = stubApi({ admin: true, assistant: true });
     window.history.pushState({}, '', '/admin');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Hỏi Tro ly quan tri' }));
+    // Chunk Quản trị tải muộn (lazy): chạy riêng test này thì lần transform đầu có thể quá 1 giây mặc định.
+    fireEvent.click(await screen.findByRole('button', { name: 'Hỏi Tro ly quan tri' }, { timeout: 5000 }));
     await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));
     expect(stub.callsTo('/api/v1/conversations').filter((call) => call.method === 'POST')).toHaveLength(0);  // chỉ mở, chưa gửi gì
   });

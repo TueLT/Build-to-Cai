@@ -25,7 +25,7 @@ import { LoadingRegion } from '../common/Loading';
 import { Modal } from '../common/Modal';
 import { MorphIcon } from '../common/MorphIcon';
 import { inputClass } from './AgentFormParts';
-import { ConnectorTile } from './TemplateCatalog';
+import { ConnectorTile } from './connectorLogo';
 import { CorporaSection } from './CorporaSection';
 
 /**

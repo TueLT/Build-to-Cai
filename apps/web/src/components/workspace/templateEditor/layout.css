@@ -1,0 +1,73 @@
+/* Bố cục trang Template (todo "Bố cục trang Template", 13/10/2026): nạp sau cùng nên ghi đè bố cục cũ của
+   templateEditor.css/stats.css. Hai cột (mục | form); không còn cột "Thay đổi chưa lưu" cố định — thanh lưu dính đáy
+   form khi có thay đổi, chi tiết ở ngăn kéo bên phải. */
+
+/* A. Một vùng cuộn: khung .tpl cao đúng chỗ được cấp, chỉ menu trái và form tự cuộn. */
+.tpl{height:100%;min-height:0;overflow:hidden}
+.tpl .layout{grid-template-columns:248px minmax(0,1fr);min-height:0}
+.tpl .layout.nav-collapsed{grid-template-columns:minmax(0,1fr)}
+@container tpl (max-width:1320px){.tpl .layout{grid-template-columns:232px minmax(0,1fr)}}
+@container tpl (max-width:1020px){.tpl .layout{grid-template-columns:208px minmax(0,1fr)}}
+@container tpl (max-width:720px){.tpl{overflow:auto}.tpl .layout{grid-template-columns:minmax(0,1fr)}}
+
+/* B. Đầu trang một hàng: tên Template. Bớt viền: không kẻ dưới đầu trang, menu và form không đóng khung thẻ; chỉ còn một
+   đường kẻ dọc ngăn menu với form. */
+.tpl .tp-topbar{flex-wrap:nowrap;padding:2px 0 8px;border-bottom:0}
+.tpl .layout{padding-top:0}
+.tpl .layout>.tp-nav{border:0;border-right:1px solid var(--line);border-radius:0;background:transparent;padding:4px 12px 12px 0}
+@container tpl (max-width:720px){.tpl .layout>.tp-nav{border-right:0;border-bottom:1px solid var(--line);padding:0 0 10px}}
+
+/* Cột form: khung thẻ gồm vùng cuộn (.editor) và thanh lưu không cuộn ở đáy. */
+.tpl .tp-main{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+.tpl .tp-main>.editor{flex:1;min-height:0;overflow:auto;padding:4px 24px 24px}
+.tpl .tp-main>.editor>*{max-width:900px}
+@container tpl (max-width:1020px){.tpl .tp-main{overflow:visible}.tpl .tp-main>.editor{overflow:visible}}
+
+/* C. Thanh lưu: trạng thái, xem chi tiết, ghi chú, Hủy / Lưu; thông báo lỗi xuống hàng riêng. */
+.tpl .tp-savebar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 16px;border-top:1px solid var(--line);background:var(--surface)}
+.tpl .tp-savebar .sb-note{flex:1 1 220px;min-width:0;height:32px;padding:0 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+.tpl .tp-savebar .row-btns{display:inline-flex;gap:6px;margin:0}
+.tpl .tp-savebar .sb-reason{flex-basis:100%;margin:0;font-size:12px}
+.tpl .tp-savebar .sb-reason:empty{display:none}
+.tpl .tp-savebar .sb-msg{flex-basis:100%;margin:0}
+.tpl .tp-savebar .confirm{font-size:13px}
+
+/* Ngăn kéo chi tiết thay đổi: phủ bên phải trang, không đẩy form. */
+.tpl .tp-drawer{position:absolute;z-index:30;top:44px;right:0;bottom:0;width:min(380px,92%);overflow:auto;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--raised);box-shadow:-8px 0 24px rgb(0 0 0/.10)}
+.tpl .tp-drawer .chg-head{align-items:center}
+
+/* D. Trang agent: biểu đồ theo giờ thu gọn được ngay dưới dòng số liệu. */
+.tpl .tp-lifecycle .muted{font-size:12px}
+.tpl .tp-hourly{margin-top:6px;font-size:12px}
+.tpl .tp-hourly>summary{cursor:pointer;color:var(--muted);width:max-content}
+.tpl .tp-hourly .tp-impact{padding-top:6px}
+
+/* E. Menu trái: ô tìm (icon lucide), tiêu đề nhóm có chevron bấm để mở/đóng (mặc định đóng, kèm số mục), mục con thụt vào
+   và nhạt hơn tiêu đề, nhãn dài xuống 2 dòng. */
+.tpl .tp-nav-search{display:flex;align-items:center;gap:6px;height:30px;margin:0 0 10px;padding:0 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--bg);color:var(--muted)}
+.tpl .tp-nav-search:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.tpl .tp-nav-search input{flex:1;min-width:0;height:100%;padding:0;border:0;background:transparent;font-size:12px;box-shadow:none}
+.tpl .tp-nav-search input:focus{box-shadow:none}
+.tpl button.nav-group-title{display:flex;align-items:center;gap:6px;width:100%;margin:0 0 2px;padding:6px 8px;border:0;background:transparent;color:var(--fg);font:600 13px/1.4 var(--sans);text-align:left;cursor:pointer;border-radius:6px}
+.tpl .nav-chevron{flex:none;color:var(--muted)}
+/* Mục con thụt vào dưới chevron, chữ thường và nhạt hơn tiêu đề nhóm; mục đang mở vẫn nổi bật. */
+.tpl .nav-group>.tp-nav-item{padding-left:26px;font-weight:400;color:var(--muted)}
+.tpl .nav-group>.tp-nav-item:hover{color:var(--fg)}
+/* Mục đang chọn: nền xám nhạt + chữ đậm như mục đang mở ở thanh bên của app (không dùng nền/chữ xanh). */
+.tpl .tp-nav-item[aria-current="true"],.tpl .nav-group>.tp-nav-item[aria-current="true"]{background:var(--sidebar-accent);color:var(--fg);font-weight:600}
+.tpl .nav-group>.tp-nav-add{color:var(--accent)}
+.tpl button.nav-group-title:hover{background:var(--hover);color:var(--fg)}
+.tpl .nav-group{margin-bottom:4px}
+/* Màn hẹp: tiêu đề nhóm vẫn phải hiện (nhóm mặc định đóng), menu cuộn ngang. */
+@container tpl (max-width:720px){.tpl button.nav-group-title{display:flex;width:auto;white-space:nowrap}}
+.tpl .nav-count{margin-left:auto;padding:0 6px;border-radius:999px;background:var(--chip);font-size:11px}
+.tpl .tp-nav-item{min-height:30px;padding:5px 10px}
+.tpl .nav-label{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+
+/* G. Nút chính và nút phụ theo app (.btn.primary đen, ghost trong suốt) thay cho nút xanh riêng của màn này. */
+.tpl .tp-btn-primary{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}
+.tpl .tp-btn-primary:not(:disabled):hover{background:var(--primary);opacity:.88}
+.tpl .tp-btn-ghost{border-color:transparent;background:transparent}
+.tpl .tp-btn-ghost:not(:disabled):hover{background:var(--hover)}
+/* Hộp chú thích: nền xám rất nhạt của thanh bên, không viền (trong .tpl, --muted là màu chữ phụ nên không dùng làm nền). */
+.tpl .callout.info{background:var(--surface);color:var(--fg)}
