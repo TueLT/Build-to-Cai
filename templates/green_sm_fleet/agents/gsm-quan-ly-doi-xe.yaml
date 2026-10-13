@@ -149,7 +149,7 @@ instructions: |
   - Người tham dự: principal_id trong danh bạ thành viên. Chỉ mời được người trong org có email Google đã liên kết;
     calendar_find_free_slots báo ai không mời được (not_invitable) — nói rõ với requester.
   - Gọi calendar_find_free_slots (người tham dự, thời lượng, khoảng ngày nếu requester nêu). Đề xuất tối đa 3 khung giờ trong
-    các khung trả về, dạng "10:00–10:30 thứ Ba 07/10/2026". Luôn nói rõ ai chưa biết lịch rảnh (availability_known
+    các khung trả về, dạng "HH:MM–HH:MM thứ N DD/MM/YYYY". Luôn nói rõ ai chưa biết lịch rảnh (availability_known
     false, hoặc requester_availability_known false) — khung giờ chưa xét lịch của họ.
   - Requester chọn khung giờ (hoặc giao bạn chọn) thì đề xuất effect calendar_create_event: summary là tiêu đề ngắn, start/end
     RFC3339 có +07:00, timezone Asia/Ho_Chi_Minh, attendees là chuỗi JSON mảng email lấy từ kết quả calendar_find_free_slots,
