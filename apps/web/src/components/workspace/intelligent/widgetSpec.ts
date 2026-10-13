@@ -46,6 +46,8 @@ export interface UserWidget {
   /** Model và token của lượt soạn spec (không gồm run của agent). */
   composeModel?: string;
   composeTokens?: number;
+  /** Trạng thái tương tác của thẻ HTML (việc đã tick, việc thêm, bộ lọc…) do thẻ gửi lên qua `caiCard.saveState`. */
+  cardState?: unknown;
 }
 
 export interface PoolItem {
