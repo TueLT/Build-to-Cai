@@ -46,7 +46,7 @@ describe('Trao đổi con ↔ cha (Spec 055 §5)', () => {
     expect(dialogue[1]).toHaveAccessibleName('Điều phối mẫu → @Phân tích mẫu trả lời');
     // Trạng thái nằm ở dòng "Trạng thái" của khung luồng (đồng hồ tĩnh — agent đang chờ cha, không vòng quay).
     expect(screen.getByTestId('task-status')).toHaveTextContent('Phân tích mẫu đang hỏi Điều phối mẫu');
-    expect(screen.getByTestId('task-status').querySelector('.spin')).toBeNull();
+    expect(screen.getByTestId('task-status').querySelector('.working-dot')).toBeNull();
     expect(screen.getByTestId('continues-previous')).toHaveTextContent('tiếp nối việc trước');
   });
 });

@@ -115,7 +115,7 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
     const stub = stubApi();
     await openConversationA();
     const section = screen.getByRole('region', { name: 'Agent & cuộc trò chuyện' });
-    fireEvent.click(within(section).getByTitle('Doc quy dinh mau'));
+    fireEvent.click(within(section).getByText('Doc quy dinh mau').closest('button')!);
     const newButtons = within(section).getAllByRole('button', { name: 'Cuộc trò chuyện mới' });
     fireEvent.click(newButtons[newButtons.length - 1]);
 

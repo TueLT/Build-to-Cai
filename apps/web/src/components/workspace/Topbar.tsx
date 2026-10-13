@@ -171,7 +171,6 @@ const TopbarView: React.FC<TopbarProps> = ({
         type="button"
         onClick={onToggleSidebar}
         className="icon-button md:hidden -ml-1 flex-none"
-        title={t('common.toggleSidebar', 'Mở menu')}
         aria-label={t('common.toggleSidebar', 'Mở menu')}
       >
         <MorphIcon icon={Menu} size={18} />
@@ -182,7 +181,6 @@ const TopbarView: React.FC<TopbarProps> = ({
         data-testid="sidebar-collapse-toggle"
         aria-pressed={!sidebarCollapsed}
         className="icon-button sidebar-collapse-toggle -ml-1 flex-none"
-        title={sidebarCollapsed ? t('common.showSidebar') : t('common.hideSidebar')}
         aria-label={sidebarCollapsed ? t('common.showSidebar') : t('common.hideSidebar')}
       >
         <MorphIcon icon={sidebarCollapsed ? PanelLeftOpen : PanelLeftClose} size={18} />
@@ -204,7 +202,6 @@ const TopbarView: React.FC<TopbarProps> = ({
             type="button"
             onClick={() => setIsNotificationsOpen((prev) => !prev)}
             className={`icon-button relative ${isNotificationsOpen ? 'bg-[var(--secondary)] text-[var(--foreground)]' : ''}`}
-            title={t('common.notifications', 'Notifications')}
             aria-label={t('common.notifications', 'Notifications')}
             aria-haspopup="dialog"
             aria-expanded={isNotificationsOpen}
@@ -331,8 +328,7 @@ const TopbarView: React.FC<TopbarProps> = ({
           type="button"
           onClick={onToggleTheme}
           className="icon-button"
-          title={theme === 'light' ? t('common.switchToDark', 'Chuyển sang giao diện Tối') : t('common.switchToLight', 'Chuyển sang giao diện Sáng')}
-          aria-label={t('common.toggleTheme', 'Toggle Theme')}
+          aria-label={theme === 'light' ? t('common.switchToDark', 'Chuyển sang giao diện Tối') : t('common.switchToLight', 'Chuyển sang giao diện Sáng')}
         >
           <MorphIcon icon={theme === 'light' ? Moon : Sun} size={16} spring="snappy" />
         </button>
@@ -342,8 +338,7 @@ const TopbarView: React.FC<TopbarProps> = ({
           type="button"
           onClick={toggleLanguage}
           className="flex items-center justify-center h-8 px-2.5 rounded-[var(--radius-md)] hover:bg-[var(--secondary)] text-[var(--foreground)] transition-colors text-xs font-semibold cursor-pointer min-w-[32px]"
-          title={t('common.switchLanguage')}
-          aria-label={t('common.language', 'Language')}
+          aria-label={t('common.switchLanguage')}
         >
           <span className="text-xs font-bold tracking-wider uppercase">
             {isVi ? 'VI' : 'EN'}
@@ -356,8 +351,7 @@ const TopbarView: React.FC<TopbarProps> = ({
             type="button"
             onClick={onToggleInspector}
             className={`icon-button ${isInspectorOpen ? 'text-[var(--foreground)] bg-[var(--secondary)]' : ''}`}
-            title={isInspectorOpen ? t('common.collapseInspector', 'Collapse Inspector') : t('common.expandInspector', 'Expand Inspector')}
-            aria-label={t('common.toggleInspector', 'Toggle Inspector')}
+            aria-label={isInspectorOpen ? t('common.collapseInspector', 'Collapse Inspector') : t('common.expandInspector', 'Expand Inspector')}
           >
             <MorphIcon icon={isInspectorOpen ? PanelRightClose : PanelRightOpen} size={16} spring="snappy" />
           </button>

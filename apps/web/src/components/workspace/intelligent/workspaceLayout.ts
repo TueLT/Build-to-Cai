@@ -27,6 +27,44 @@ export function defaultLayout(templates: TemplateWidgetView[]): WorkspaceLayoutI
   ].slice(0, MAX_LAYOUT_ITEMS);
 }
 
+/** Bề ngang (trên lưới 12 cột, màn rộng) của mỗi cỡ widget, khớp `SIZE_CLASS`. */
+const SIZE_COLUMNS: Record<WorkspaceLayoutItem['size'], number> = { s: 4, m: 6, l: 12 };
+
+/**
+ * "Sắp xếp gọn": giữ **mọi** widget đang hiện (không bỏ thẻ người dùng đã thêm/tạo), chỉ xếp lại cho gọn:
+ * platform theo thứ tự mặc định → thẻ của tổ chức theo thứ tự Template → thẻ người dùng tạo theo thứ tự đang có; cỡ về
+ * mặc định (platform như bố cục mặc định, thẻ tổ chức theo `default_size`, thẻ cá nhân cỡ vừa). Rồi xếp kín từng hàng 12
+ * cột: mỗi hàng lấy lần lượt mục đầu tiên còn vừa chỗ trống, để không còn lỗ giữa hàng.
+ */
+export function tidyLayout(current: WorkspaceLayoutItem[], templates: TemplateWidgetView[]): WorkspaceLayoutItem[] {
+  const shown = new Set(current.map((item) => item.ref));
+  const platformSize = new Map(DEFAULT_PLATFORM_LAYOUT.map((item) => [item.ref, item.size]));
+  const ordered: WorkspaceLayoutItem[] = [
+    ...PLATFORM_REFS.filter((ref) => shown.has(ref)).map((ref) => ({ ref, size: platformSize.get(ref) ?? 'm' })),
+    ...templates.filter((card) => shown.has(card.ref)).map((card) => ({ ref: card.ref, size: card.default_size })),
+    ...current.filter((item) => item.ref.startsWith('user:')).map((item) => ({ ref: item.ref, size: 'm' as const })),
+  ];
+  // Mục lạ (không thuộc ba nhóm trên) giữ nguyên ở cuối, không bỏ.
+  const known = new Set(ordered.map((item) => item.ref));
+  ordered.push(...current.filter((item) => !known.has(item.ref)));
+  const rest = [...ordered];
+  const packed: WorkspaceLayoutItem[] = [];
+  while (rest.length) {
+    let free = 12;
+    for (let index = 0; index < rest.length && free > 0;) {
+      const width = SIZE_COLUMNS[rest[index].size];
+      if (width <= free) {
+        packed.push(rest[index]);
+        free -= width;
+        rest.splice(index, 1);
+      } else {
+        index += 1;
+      }
+    }
+  }
+  return packed;
+}
+
 export function sameLayout(a: WorkspaceLayoutItem[], b: WorkspaceLayoutItem[]): boolean {
   return a.length === b.length && a.every((item, index) => item.ref === b[index].ref && item.size === b[index].size);
 }

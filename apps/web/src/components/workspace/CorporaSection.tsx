@@ -41,11 +41,26 @@ export function CorporaSection({ devUser }: { devUser: string }) {
   };
   const when = (value: string | null | undefined) =>
     value ? new Date(value).toLocaleString(i18n.language === 'en' ? 'en-GB' : 'vi-VN') : '';
+  // Lỗi cùng mã ở nhiều corpus (vd. org chưa kết nối Google → mọi corpus Drive cùng lỗi) gom thành một thông báo phía
+  // trên; thẻ chỉ còn lỗi riêng của nó.
+  const errorCounts = new Map<string, number>();
+  for (const corpus of items) {
+    if (corpus.last_error) errorCounts.set(corpus.last_error.code, (errorCounts.get(corpus.last_error.code) ?? 0) + 1);
+  }
+  const shared = [...errorCounts].filter(([, count]) => count > 1).map(([code, count]) => ({
+    code, count, hint: items.find((corpus) => corpus.last_error?.code === code)?.last_error?.hint ?? null }));
+  const ownError = (corpus: CorpusView) => corpus.last_error && (errorCounts.get(corpus.last_error.code) ?? 0) < 2;
 
   return (
-    <section aria-label={t('connections.corpora.title')} className="space-y-2">
-      <h2 className="text-sm font-semibold">{t('connections.corpora.title')}</h2>
-      <p className="text-xs text-[var(--muted-foreground)]">{t('connections.corpora.intro')}</p>
+    <section aria-label={t('connections.corpora.title')} className="space-y-3 border-t border-[var(--border)] pt-8">
+      <h2 className="text-base font-semibold">{t('connections.corpora.title')}</h2>
+      {shared.map((error) => (
+        <p key={error.code} role="note" data-testid="corpora-shared-error"
+          className="rounded-lg bg-[var(--red-soft)] px-3 py-2 text-xs text-[var(--red)]">
+          {t('connections.corpora.sharedError', { count: error.count, code: error.code })}
+          {error.hint && <span className="block">{error.hint}</span>}
+        </p>
+      ))}
       {result && (
         <div role="status" className={`text-xs ${result.ok ? 'text-[var(--green,inherit)]' : 'text-[var(--red,inherit)]'}`}>
           {result.ok
@@ -60,16 +75,16 @@ export function CorporaSection({ devUser }: { devUser: string }) {
         {items.map((corpus) => (
           <li key={corpus.corpus_id} className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 space-y-1"
             data-testid={`corpus-${corpus.corpus_id}`}>
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
                 <span className="mono text-xs">{corpus.corpus_id}</span>
                 <p className="text-xs text-[var(--muted-foreground)]">{corpus.description}</p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={`badge ${STATUS_TONE[corpus.status] ?? ''}`}>{t(`connections.corpora.status.${corpus.status}`)}</span>
-                <span className="badge">{corpus.strategy}</span>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className={`badge min-w-20 justify-center ${STATUS_TONE[corpus.status] ?? ''}`}>{t(`connections.corpora.status.${corpus.status}`)}</span>
+                <span className="badge min-w-24 justify-center">{corpus.strategy}</span>
                 {corpus.refreshable && (
-                  <button type="button" className="btn" disabled={busy !== null}
+                  <button type="button" className="btn min-w-28" disabled={busy !== null}
                     aria-label={t('connections.corpora.refreshLabel', { corpus: corpus.corpus_id })}
                     onClick={() => void refresh(corpus)}>
                     {busy === corpus.corpus_id ? t('connections.corpora.refreshing') : t('connections.corpora.refresh')}
@@ -82,7 +97,7 @@ export function CorporaSection({ devUser }: { devUser: string }) {
                 {t('connections.corpora.loaded', { documents: corpus.documents ?? 0, at: when(corpus.refreshed_at) })}
               </p>
             )}
-            {corpus.status === 'pending' && !corpus.last_error && (
+            {corpus.status === 'pending' && !corpus.last_error && shared.length === 0 && (
               <p className="text-xs text-[var(--amber,inherit)]">{t('connections.corpora.pendingHint')}</p>
             )}
             {(corpus.skipped ?? []).length > 0 && (
@@ -90,7 +105,7 @@ export function CorporaSection({ devUser }: { devUser: string }) {
                 {t('connections.corpora.skipped', { files: (corpus.skipped ?? []).map((item) => item.name ?? item.reason).join(', ') })}
               </p>
             )}
-            {corpus.last_error && (
+            {corpus.last_error && ownError(corpus) && (
               <p role="note" className="text-xs text-[var(--red,inherit)]">
                 {t('connections.corpora.lastError', { code: corpus.last_error.code, at: when(corpus.last_error.at) })}
                 {corpus.last_error.hint && <span className="block">{corpus.last_error.hint}</span>}

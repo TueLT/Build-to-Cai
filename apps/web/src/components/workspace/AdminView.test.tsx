@@ -741,7 +741,7 @@ describe('mục Quản trị trong sidebar', () => {
 });
 
 describe('AdminView — trạng thái đang tải', () => {
-  it('Tổng quan chưa có hình dạng cố định: vùng aria-busy với spinner role="status", tải xong thì thay bằng nội dung', async () => {
+  it('Tổng quan chưa có hình dạng cố định: vùng aria-busy với dòng chữ role="status", tải xong thì thay bằng nội dung', async () => {
     stubFetch(adminHandler);
     renderAdmin();
     const busy = document.querySelector('[aria-busy="true"]')!;

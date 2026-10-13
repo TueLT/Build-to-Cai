@@ -243,6 +243,18 @@ def test_cleanup_removes_container_and_workspace(tmp_path):
     assert runner.ran("rm", "-f", f"{CONTAINER_PREFIX}run_root")
 
 
+def test_stop_containers_keeps_workspace(tmp_path):
+    """Idle TTL (Spec 031 §2): hủy container của cây run chưa kết thúc nhưng GIỮ run files area — lần chạy sau tạo lại
+    container (khác `cleanup_containers` chỉ dùng khi cây đã kết thúc)."""
+    runner = FakeRunner()
+    backend = make_backend(tmp_path, runner)
+    ws = backend.workspace("run_root")
+    (ws / "f.txt").write_text("x")
+    assert backend.stop_containers([f"{CONTAINER_PREFIX}run_root"]) == []
+    assert runner.ran("rm", "-f", f"{CONTAINER_PREFIX}run_root")
+    assert ws.exists() and (ws / "f.txt").read_text() == "x"
+
+
 def test_safe_name_blocks_traversal():
     assert safe_name("../../etc/passwd") == "etc-passwd"
     assert safe_name("báo cáo.xlsx") == "bao-cao.xlsx"
@@ -262,6 +274,7 @@ class FakeStore:
         self.saved: list = []
         self.executions: list = []
         self.containers: list = []
+        self.touched: list[str] = []
 
     def root_run_id(self, run_id):
         return "run_root"
@@ -277,6 +290,9 @@ class FakeStore:
 
     def save_container(self, *, run_id, handle, backend, replaced=None):
         self.containers.append((run_id, handle.container_id, backend, replaced))
+
+    def touch_container(self, container_id):
+        self.touched.append(container_id)
 
     def known_produced(self, run_id):
         return set(self._known)
@@ -336,6 +352,18 @@ def test_runtime_budget_zero_blocks_harvest(tmp_path):
                 call_id="call1")
     (tmp_path / "ws" / "run_root" / "out.txt").write_text("x")
     assert store.saved == []
+
+
+def test_runtime_touches_container_each_run_for_idle_ttl(tmp_path):
+    """Idle TTL (Spec 031 §2): mỗi lần gọi bump mốc lần dùng cuối của container (cả khi container được dùng lại) để job
+    dọn không hủy nhầm container đang được dùng; container hủy do idle được tạo lại ở lần chạy sau."""
+    runner = FakeRunner(exec_stdout=b"ok")
+    store = FakeStore([])
+    runtime = make_runtime(tmp_path, store, runner)
+    runtime.run("print(1)", run_id="run_child", agent_id="agent_a", scope_ref="scope", call_id="call1")
+    runtime.run("print(2)", run_id="run_child", agent_id="agent_a", scope_ref="scope", call_id="call2")
+    assert store.touched == [f"{CONTAINER_PREFIX}run_root"] * 2
+    assert store.executions[0]["backend"] == "docker"
 
 
 def test_runtime_daemon_down_is_structured_tool_error(tmp_path):

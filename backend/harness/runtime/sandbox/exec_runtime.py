@@ -58,6 +58,9 @@ class SandboxExecRuntime:
         files = self.allowed_files(run_id, scope_ref)
         root = self._store.root_run_id(run_id)
         try:
+            # Idle TTL (Spec 031 §2): bump mốc lần dùng cuối trước khi chuẩn bị/chạy — lần chạy đang thực hiện luôn có
+            # `updated_at` mới hơn idle TTL (cấu hình chặn TTL < exec timeout), job dọn không hủy nhầm container đang dùng.
+            self._store.touch_container(self._backend.container_name(root))
             # Container reuse theo cây run; container bị thay → lưu bản ghi mới (bản cũ `retired`, job dọn xóa).
             preparing = time.monotonic()
             container, created = self._backend.prepare_container(root)

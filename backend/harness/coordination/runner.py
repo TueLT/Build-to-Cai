@@ -689,6 +689,10 @@ class _DockerCleanerBackend:
     def cleanup(self, *, container_ids, remote_file_ids):
         return self._backend.cleanup_containers(container_ids)
 
+    def stop_containers(self, container_ids):
+        """Idle TTL (Spec 031 §2): hủy container, giữ run files area (cây run chưa kết thúc còn chạy lại được)."""
+        return self._backend.stop_containers(container_ids)
+
     def sandbox_roots(self) -> set[str]:
         """Spec 064: cây run đang có thư mục/container trên máy (job dọn mồ côi)."""
         return self._backend.sandbox_roots()
@@ -706,10 +710,12 @@ def sandbox_cleaner(engine, config: SandboxSettings, client) -> SandboxCleaner |
         backend = DockerExecBackend(image=config.image, workspace_root=config.workspace_dir, cpu=config.cpu,
                                     memory_mb=config.memory_mb, exec_timeout_seconds=config.exec_timeout_seconds,
                                     max_output_chars=config.max_output_chars)
-        return SandboxCleaner(engine, _DockerCleanerBackend(backend), retention_hours=config.retention_hours)
+        return SandboxCleaner(engine, _DockerCleanerBackend(backend), retention_hours=config.retention_hours,
+                              idle_ttl_seconds=config.idle_ttl_seconds)
     if client is None:
         return None
-    return SandboxCleaner(engine, OpenAICodeInterpreterBackend(client), retention_hours=config.retention_hours)
+    return SandboxCleaner(engine, OpenAICodeInterpreterBackend(client), retention_hours=config.retention_hours,
+                          idle_ttl_seconds=config.idle_ttl_seconds)
 
 
 # Nhịp chạy job dọn sandbox trong vòng worker (giây): retention tính theo giờ nên không cần dọn mỗi lượt poll.

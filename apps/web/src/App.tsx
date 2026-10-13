@@ -853,10 +853,6 @@ function WorkspaceApp({
                     onDecisionAccepted={chat.followDecision}
                     room={currentRoom}
                     onShareMessage={shareRoomMessage}
-                    onApprovalClosed={() => {
-                      tasksResource.reload();
-                      notificationsResource.reload();
-                    }}
                   />
                 }
               />

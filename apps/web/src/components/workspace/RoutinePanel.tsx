@@ -7,6 +7,7 @@ import { defaultTargetAgent, useDirectory } from '../../api/useDirectory';
 import { useApiResource } from '../../api/useApiResource';
 import { useTranslation } from 'react-i18next';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { Dropdown } from '../common/Dropdown';
 import { LoadingRegion } from '../common/Loading';
 import { formatDateTime } from '../../lib/locale';
 
@@ -93,7 +94,7 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
       }}>
         <h3 className="font-semibold">{t(editing ? 'routinePanel.editTitle' : 'routinePanel.newTitle')}</h3>
         <fieldset disabled={busy} className="space-y-3 min-w-0">
-          <label className="block space-y-1"><span>{t('routinePanel.agent')}</span><select className="control w-full" value={draft.agent_id} onChange={event => setDraft({ ...draft, agent_id: event.target.value })}>{!agents.some(agent => agent.agent_id === draft.agent_id) && <option value={draft.agent_id}>{draft.agent_id || '—'}</option>}{agents.map(agent => <option key={agent.agent_id} value={agent.agent_id}>{agent.name}</option>)}</select></label>
+          <div className="space-y-1"><span className="block">{t('routinePanel.agent')}</span><Dropdown width="full" showCheckmark aria-label={t('routinePanel.agent')} value={draft.agent_id} onChange={agent_id => setDraft({ ...draft, agent_id })} options={[...(agents.some(agent => agent.agent_id === draft.agent_id) ? [] : [{ value: draft.agent_id, label: draft.agent_id || '—' }]), ...agents.map(agent => ({ value: agent.agent_id, label: agent.name }))]} /></div>
           <label className="block space-y-1"><span>{t('routinePanel.content')}</span><textarea className="control w-full !h-auto min-h-20" required value={draft.task_content} onChange={event => setDraft({ ...draft, task_content: event.target.value })} /></label>
           <label className="block space-y-1"><span>{t('routinePanel.schedule')}</span><input className="control w-full" type="time" required value={draft.schedule} onChange={event => setDraft({ ...draft, schedule: event.target.value })} /></label>
           <fieldset className="space-y-1" data-testid="routine-weekdays"><legend>{t('routinePanel.weekdays')}</legend>

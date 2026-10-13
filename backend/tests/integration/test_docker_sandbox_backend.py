@@ -95,6 +95,9 @@ class FakeStore:
     def save_container(self, *, run_id, handle, backend, replaced=None):
         pass
 
+    def touch_container(self, container_id):
+        pass
+
     def known_produced(self, run_id):
         return set()
 

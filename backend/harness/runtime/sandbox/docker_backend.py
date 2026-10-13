@@ -234,6 +234,18 @@ class DockerExecBackend:
         """Hủy container (timeout hoặc dọn): lần chạy sau tạo container mới, run files area giữ nguyên."""
         self._run(["rm", "-f", name], timeout=60)
 
+    def stop_containers(self, container_ids) -> list[tuple[str, str]]:
+        """Idle TTL (Spec 031 §2): hủy container của cây run **chưa kết thúc** để trả CPU/RAM — khác `cleanup_containers`,
+        KHÔNG xóa run files area: lần chạy sau tạo lại container cùng tên, file materialize lại từ `run_files`. Container
+        không còn (đã tạo lại, đã dọn) coi như xong."""
+        failures: list[tuple[str, str]] = []
+        for name in container_ids:
+            try:
+                self.kill_container(name)
+            except Exception as error:  # noqa: BLE001 — dọn dẹp không được làm chết worker
+                failures.append((name, type(error).__name__))
+        return failures
+
     # --- Chạy code ---
 
     def exec(self, root_run_id: str, call_id: str, code: str, *, container: str | None = None) -> SandboxExecution:

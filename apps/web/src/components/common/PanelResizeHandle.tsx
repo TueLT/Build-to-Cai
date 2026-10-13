@@ -81,7 +81,6 @@ export function PanelResizeHandle({ side, panel, label }: { side: Side; panel: P
       role="separator"
       aria-orientation="vertical"
       aria-label={label}
-      title={label}
       aria-valuemin={min}
       aria-valuemax={maxWidth(min)}
       aria-valuenow={width}

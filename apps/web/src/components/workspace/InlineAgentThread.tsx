@@ -4,7 +4,7 @@ import { Clock } from 'lucide';
 import type { AgentThreadSummary, RunView } from '../../api/client';
 import { useRunActivity } from '../../api/useRunActivity';
 import { MorphIcon } from '../common/MorphIcon';
-import { Spinner } from '../common/Loading';
+import { WorkingDot } from '../common/Loading';
 import { useHolderLabel } from './AgentThreads';
 import { useRefDisplay } from './identityDisplay';
 import { isProviderWait, ProviderDownStatus } from './ProviderStatus';
@@ -20,7 +20,7 @@ function isLive(thread: AgentThreadSummary, child: RunView | undefined): boolean
     && (!child || ['running', 'queued', 'waiting_children'].includes(child.status));
 }
 
-export { Spinner };
+export { WorkingDot };
 
 export function WaitClock() {
   return <MorphIcon icon={Clock} size={13} className="flex-none text-[var(--amber)]" />;
@@ -60,7 +60,7 @@ export function TaskStatus({ thread, runs, viewer, variant = 'card' }: {
     // Việc đang làm bằng lời thường (không phải tên tool + args — mục E).
     const doing = child?.status === 'waiting_children' ? t('activity.childDelegating')
       : running ? doingPhrase(running, t) : '';
-    icon = <Spinner />;
+    icon = <WorkingDot />;
     body = variant === 'meta' ? join(t('room.working'), stepsLabel, doing) : join(t('room.running'), doing);
   } else if (thread.status === 'waiting_parent') {
     // Spec 055 §5: con đang hỏi cha ("A02 đang hỏi A01").
@@ -101,10 +101,10 @@ export function FollowUpStatus({ followUp, runs, viewer }: { followUp: FollowUp;
   let body: string;
   let tone = 'text-[var(--muted-foreground)]';
   if (state.kind === 'queued') {
-    icon = <Spinner />;
+    icon = <WorkingDot />;
     body = t('activity.queuedShort');
   } else if (state.kind === 'working') {
-    icon = <Spinner />;
+    icon = <WorkingDot />;
     body = t('room.running');
   } else if (state.kind === 'waiting') {
     icon = <WaitClock />;

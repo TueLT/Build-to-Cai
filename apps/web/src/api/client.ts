@@ -380,6 +380,15 @@ export function getAgentThread(conversationId: string, threadId: string, options
     `/conversations/${encodeURIComponent(conversationId)}/threads/${encodeURIComponent(threadId)}`, options);
 }
 
+/** Hủy request còn đang xếp hàng (chưa chạy); 409 khi request đã chạy hoặc version khác. */
+export function cancelRequest(requestId: string, expectedVersion: number, options: CallOptions): Promise<RequestView> {
+  return request<RequestView>(`/requests/${encodeURIComponent(requestId)}/cancel`, {
+    ...options,
+    method: 'POST',
+    body: { expected_version: expectedVersion },
+  });
+}
+
 /** Spec 030 B1: hủy request đang chờ người (cả cây run dừng, phiếu duyệt đang chờ hết hạn); 409 khi đang xử lý. */
 export function cancelWaitingRequest(requestId: string, expectedVersion: number, options: CallOptions): Promise<RequestView> {
   return request<RequestView>(`/requests/${encodeURIComponent(requestId)}/cancel-waiting`, {

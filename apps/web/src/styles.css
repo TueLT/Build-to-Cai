@@ -366,19 +366,18 @@ a:focus-visible,
 .msg-row.msg-flash { animation: msg-flash 1.6s ease-out; }
 @keyframes msg-flash { from { background: var(--amber-soft); } to { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .msg-row.msg-flash { animation: none; background: var(--amber-soft); } }
-/* Vòng quay chỉ khi agent đang làm; chờ người dùng biểu tượng đồng hồ tĩnh. */
-.spin {
+/* Chấm xanh nhấp nháy chỉ khi agent đang làm (không dùng vòng xoay); chờ người dùng biểu tượng đồng hồ tĩnh. */
+.working-dot {
   display: inline-block;
   flex: none;
-  width: 10px;
-  height: 10px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  border: 2px solid var(--blue);
-  border-right-color: transparent;
-  animation: chat-spin 1s linear infinite;
+  background: var(--blue);
+  animation: working-pulse 1.4s ease-in-out infinite;
 }
-@keyframes chat-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+@keyframes working-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .working-dot { animation: none; } }
 /* Skeleton (common/Loading.tsx): giữ hình học nội dung khi dữ liệu đang về. */
 .skeleton {
   border-radius: var(--radius-sm, 4px);
@@ -691,6 +690,9 @@ a:focus-visible,
   border-color: var(--primary);
 }
 .btn.primary:hover { opacity: .88; }
+/* Hành động xoá/đặt lại cần người dùng chắc chắn (hộp xác nhận). */
+.btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
+.btn.danger:hover { background: var(--red); opacity: .88; }
 .btn.ghost {
   border-color: transparent;
   background: transparent;
@@ -701,6 +703,52 @@ a:focus-visible,
 .btn:disabled:hover { opacity: .45; cursor: not-allowed; }
 .btn:not(.primary):disabled:hover { background: var(--background); }
 .btn.ghost:disabled:hover { background: transparent; }
+
+/* Ô nhập có viền (input/textarea); cùng cao, viền, hover và focus với trigger Dropdown chung cỡ md (h-8, px-2.5). */
+.control {
+  height: 2rem;
+  padding: 0 .625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+textarea.control { height: auto; padding: var(--s2) .625rem; resize: vertical; }
+.control::placeholder { color: var(--muted-foreground); }
+.control:hover { border-color: var(--connector); }
+.control:focus { outline: none; box-shadow: 0 0 0 1px var(--ring); }
+.control:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Công tắc bật/tắt: <button role="switch" aria-checked>. */
+.toggle-switch {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  border: none;
+  border-radius: 999px;
+  background: var(--connector);
+  cursor: pointer;
+  transition: background var(--transition);
+}
+.toggle-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .25);
+  transition: transform var(--transition);
+}
+.toggle-switch[aria-checked="true"] { background: var(--blue); }
+.toggle-switch[aria-checked="true"]::after { transform: translateX(16px); }
+.toggle-switch:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.toggle-switch:disabled { opacity: .5; cursor: not-allowed; }
 
 .icon-button {
   display: inline-flex;
@@ -1280,6 +1328,12 @@ select.control { padding-right: var(--s2); }
 /* Workspace Intelligent UI (bản thử): khối hiện dần khi widget đang dựng, thanh số liệu mọc từ trái, viền sáng khi đang dựng. */
 @keyframes iw-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes iw-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+/* Workspace Intelligent UI: nền xám nhạt để thẻ trắng nổi lên; dark mode nền vốn tối hơn thẻ. */
+:root { --iw-canvas: oklch(.965 .003 250); --iw-card-shadow: 0 1px 2px rgb(16 24 40 / .05), 0 6px 16px -6px rgb(16 24 40 / .10); }
+[data-theme="dark"] { --iw-canvas: var(--background); --iw-card-shadow: 0 1px 2px rgb(0 0 0 / .4), 0 8px 20px -8px rgb(0 0 0 / .5); }
+.iw-card { box-shadow: var(--iw-card-shadow); }
+.iw-card:hover { box-shadow: 0 1px 2px rgb(16 24 40 / .06), 0 10px 24px -8px rgb(16 24 40 / .16); }
+[data-theme="dark"] .iw-card:hover { box-shadow: 0 1px 2px rgb(0 0 0 / .5), 0 12px 28px -8px rgb(0 0 0 / .6); }
 /* Chấm "Trực tiếp" của widget platform. */
 .iw-live-dot { position: relative; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .iw-live-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: currentColor; animation: iw-live 1.8s ease-out infinite; }

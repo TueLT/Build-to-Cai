@@ -277,19 +277,13 @@ describe('ConversationView — hàng chờ và hủy request đang chờ (Spec 0
     enqueue_sequence: 2, version: 0, run_id: null, queue,
   } as RequestView);
 
-  it('tin đang xếp hàng sau request chờ duyệt: hiện lý do và link mở đúng phiếu (pop-up trong hội thoại)', async () => {
+  it('tin đang xếp hàng sau request chờ duyệt: hiện lý do và link mở thẳng màn duyệt đầy đủ của đúng phiếu', () => {
     const onOpenApproval = vi.fn();
-    const stub = stubFetch((url) => (url.endsWith('/approvals/prop-1') ? jsonResponse(APPROVAL_VIEW) : undefined));
     view({ history: [USER_MESSAGE, QUEUED_MESSAGE], runs: { 'run-1': approval }, onOpenApproval, requests: [REQUEST,
       queued({ position: 1, ahead_active: true, ahead_request_id: 'req-1', ahead_status: 'waiting_human',
         wait_reason: 'approval', waiting_on_viewer: true, proposal_id: 'prop-1' })] });
     expect(screen.getByText('Đang xếp hàng sau yêu cầu trước — đang chờ bạn duyệt')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Mở yêu cầu duyệt đang chờ' }));
-    expect(await screen.findByRole('dialog', { name: 'Cập nhật giá 12 SKU' })).toBeInTheDocument();
-    expect(stub.callsTo('/approvals/prop-1')).toHaveLength(1);
-    // Màn duyệt đầy đủ chỉ mở khi người dùng chọn "Xem chi tiết đầy đủ".
-    expect(onOpenApproval).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết đầy đủ' }));
     expect(onOpenApproval).toHaveBeenCalledWith('prop-1');
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -465,7 +459,7 @@ describe('ConversationView — hàng tin kiểu Slack (wireframe 04/10)', () => 
     expect(own.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Spec 062 (D3): chưa có hoạt động nào → "Đang xem yêu cầu…".
     expect(within(line).getByTestId('activity-summary')).toHaveTextContent(/^Điều phối mẫuđang làm·Đang xem yêu cầu…$/);
-    expect(within(line).getByTestId('activity-summary').querySelector('.spin')).not.toBeNull();
+    expect(within(line).getByTestId('activity-summary').querySelector('.working-dot')).not.toBeNull();
     expect(within(line).queryByRole('button', { name: /Điều hướng|Dừng/ })).toBeNull();
   });
 
@@ -689,7 +683,7 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     view({ history, requests: [REQUEST], runs: { 'run-1': root, 'run-child': waiting }, threads: [thread], onOpenThread: vi.fn() });
     // Phản hồi #13: "Đang chờ bạn trả lời"; đồng hồ tĩnh, không vòng quay.
     expect(screen.getByTestId('activity-summary')).toHaveTextContent('Đang chờ bạn trả lời');
-    expect(screen.getByTestId('activity-summary').querySelector('.spin')).toBeNull();
+    expect(screen.getByTestId('activity-summary').querySelector('.working-dot')).toBeNull();
     expect(within(screen.getByTestId('task-line')).queryByTestId('task-status')).toBeNull();
   });
 
@@ -989,20 +983,19 @@ describe('ConversationView — bảng tiến độ ở màn hẹp', () => {
 
 describe('ConversationView — một khối hoạt động thu gọn cho mỗi request', () => {
   it('lượt đang chờ duyệt: một dòng lượt (không mở/thu); mục cần hành động (duyệt, hủy) vẫn hiện', async () => {
+    const onOpenApproval = vi.fn();
     const stub = stubFetch((url) => (url.endsWith('/approvals/prop-1') ? jsonResponse(APPROVAL_VIEW) : undefined));
     const approval = run({ status: 'waiting_human', wait_reason: 'approval', wait_id: 'prop-1', wait_revision: 1,
       proposal_id: 'prop-1' });
-    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': approval }, onCancelWaiting: vi.fn() });
+    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': approval }, onCancelWaiting: vi.fn(), onOpenApproval });
     expect(screen.getAllByRole('region', { name: /^Hoạt động của / })).toHaveLength(1);
     // Spec 062 (D21): dòng lượt không còn mở ra "Chi tiết công việc".
     expect(screen.getByTestId('activity-summary')).not.toHaveAttribute('aria-expanded');
     expect(screen.getByTestId('activity-summary')).toHaveTextContent('Chờ bạn duyệt đề xuất');
     expect(screen.getByRole('button', { name: 'Hủy yêu cầu đang chờ' })).toBeInTheDocument();
+    // Một nút duy nhất (ở dòng hoạt động), mở thẳng màn duyệt đầy đủ — không còn pop-up tối giản.
     fireEvent.click(screen.getByRole('button', { name: 'Mở yêu cầu duyệt' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Cập nhật giá 12 SKU' });
-    // Agent xin duyệt lấy từ run đang chờ phiếu.
-    expect(dialog).toHaveTextContent('Điều phối mẫu xin bạn duyệt');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Đóng' }));
+    expect(onOpenApproval).toHaveBeenCalledWith('prop-1');
     expect(screen.queryByRole('dialog')).toBeNull();
     // Vết của lượt đọc dòng hoạt động một lần (nguồn chung); dòng lượt không tự đọc thêm.
     expect(stub.callsTo('/runs/run-1/activity')).toHaveLength(1);
@@ -1787,7 +1780,7 @@ describe('ConversationView — cho ai (Spec 055 §3)', () => {
     const status = within(card).getByTestId('handoff-status');
     expect(status).toHaveTextContent(`Đang chờ ${OTHER} nhận`);
     expect(status.querySelector('svg')).not.toBeNull();
-    expect(document.querySelector('.spin, .animate-spin')).toBeNull();
+    expect(document.querySelector('.working-dot')).toBeNull();
     expect(status).toHaveTextContent(`Đã gửi cho ${OTHER}`);
     expect(screen.getByTestId('auto-approval-note')).toHaveTextContent('Tự duyệt theo quy tắc của bạn');
     // Kết quả nằm trên thẻ phiếu; mục tự duyệt của cùng run không lặp lại.
