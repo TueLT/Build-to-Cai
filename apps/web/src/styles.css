@@ -532,12 +532,13 @@ a:focus-visible,
     position: fixed;
     inset: 0 auto 0 0;
     transform: translateX(-100%);
-    transition: transform var(--transition-panel);
+    transition: transform var(--transition-panel), box-shadow var(--transition-panel);
     z-index: 50;
-    box-shadow: var(--shadow);
   }
+  /* Bóng chỉ có khi drawer mở: lúc đóng sidebar nằm sát mép trái, blur 36px của bóng lọt vào màn thành dải xám. */
   .sidebar.sidebar-mobile-open {
     transform: translateX(0);
+    box-shadow: var(--shadow);
   }
 }
 
@@ -1248,4 +1249,36 @@ button:active > .mascot-grab.is-lifted {
 .iw-generating { animation: iw-glow 1.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
   .iw-enter, .iw-grow, .iw-shimmer, .iw-generating { animation: none; }
+}
+
+/* Danh sách công việc (TasksView, chế độ Danh sách). Đo theo bề rộng khung (container query) chứ không theo viewport:
+   khung còn hẹp cả khi màn rộng nhưng sidebar + Inspector cùng mở. Hẹp hơn 720px thì mỗi dòng thành thẻ hai hàng
+   (mục tiêu + trạng thái / người giao, người nhận, loại) để mục tiêu luôn đọc được, không phải cuộn ngang. */
+.tasks-list { container: tasks / inline-size; }
+.tasks-cell-label { display: none; }
+@container tasks (max-width: 719px) {
+  .tasks-table, .tasks-table tbody { display: block; }
+  .tasks-table colgroup, .tasks-table thead { display: none; }
+  .tasks-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-areas: "objective objective status" "requester assignee kind";
+    gap: var(--s2) var(--s3);
+    padding: var(--s3) var(--s4);
+  }
+  .tasks-table td { display: block; min-width: 0; padding: 0; }
+  .tasks-cell-objective { grid-area: objective; }
+  .tasks-cell-objective button { -webkit-line-clamp: 2; }
+  .tasks-cell-requester { grid-area: requester; }
+  .tasks-cell-assignee { grid-area: assignee; }
+  .tasks-cell-kind { grid-area: kind; align-self: end; }
+  .tasks-cell-status { grid-area: status; align-self: start; }
+  .tasks-cell-label { display: block; margin-bottom: 2px; font-size: var(--text-xs); color: var(--muted-foreground); }
+}
+/* Điện thoại: hai cột người chỉ còn ~110px, tên bị cắt gần hết; xếp người giao và người nhận thành hai dòng. */
+@container tasks (max-width: 419px) {
+  .tasks-table tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "objective status" "requester requester" "assignee kind";
+  }
 }
