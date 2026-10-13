@@ -737,11 +737,14 @@ function WorkspaceApp({
                 ? 'overflow-hidden p-0 h-[calc(100vh-var(--topbar-height))] relative'
                 : currentPage === 'conversation'
                   ? 'overflow-hidden px-6 pt-3 pb-0 md:px-8'
+                  // Thành viên: từ lg khung cố định, danh sách và hồ sơ (cùng các tab Sơ đồ/Template) tự cuộn nên không còn
+                  // thanh cuộn của trang chồng lên thanh của danh sách; dưới lg hai cột chồng nhau, khung vẫn cuộn như trước.
+                  : currentPage === 'members'
+                    ? 'flex h-[calc(100vh-var(--topbar-height))] flex-col overflow-y-auto p-6 pb-0 [scrollbar-gutter:stable] md:p-8 md:pb-0 lg:overflow-hidden'
                   // Cao đúng khung nhìn để <main> thật sự là vùng cuộn: thiếu chiều cao thì overflow-y-auto
-                  // không cuộn (cả trang cuộn thay), `position: sticky` bên trong (thanh lưu cấu hình agent) không dính.
-                  // Thành viên bỏ padding đáy để thanh lưu ở tab Cấu hình của hồ sơ agent dính sát đáy khung nhìn (StickyActionBar).
+                  // không cuộn (cả trang cuộn thay), `position: sticky` bên trong không dính.
                   // Giữ chỗ thanh cuộn: nội dung tải xong dài ra thì không đẩy layout sang ngang.
-                  : `p-6 md:p-8 overflow-y-auto [scrollbar-gutter:stable] h-[calc(100vh-var(--topbar-height))] ${currentPage === 'members' ? 'pb-0 md:pb-0' : ''} ${currentPage === 'admin' ? 'pt-2 pb-4 md:pt-2 md:pb-4' : ''}`
+                  : `p-6 md:p-8 overflow-y-auto [scrollbar-gutter:stable] h-[calc(100vh-var(--topbar-height))] ${currentPage === 'admin' ? 'pt-2 pb-4 md:pt-2 md:pb-4' : ''}`
             }`}
           >
             {notificationActionError && currentPage !== 'conversation' && (
@@ -885,8 +888,7 @@ function WorkspaceApp({
                 element={
                   <MembersView devUser={devUser} selectedMemberId={selectedMemberId} onSelectMember={handleSelectMember}
                     onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
-                    configureRequest={configureRequest} onConfigureHandled={() => setConfigureRequest(null)}
-                    tasks={tasks} onOpenTask={(task) => { changePage('tasks'); handleSelectTask(task); }} />
+                    configureRequest={configureRequest} onConfigureHandled={() => setConfigureRequest(null)} />
                 }
               />
 

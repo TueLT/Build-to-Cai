@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { MembersView, orgChartNodes } from './MembersView';
-import { MANAGER, MEMBERS, REVIEWER, task, WithDirectory } from '../../test/fixtures';
+import { MANAGER, MEMBERS, REVIEWER, WithDirectory } from '../../test/fixtures';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 
 const TEMPLATE = {
@@ -65,21 +65,6 @@ describe('MembersView', () => {
     fireEvent.click(listItem('Điều phối mẫu'));
     expect(onSelect).toHaveBeenCalledWith('sample-orchestrator');
     expect(within(profileOf('Điều phối mẫu')).getByRole('heading', { name: 'Điều phối mẫu' })).toBeInTheDocument();
-  });
-
-  it('Hồ sơ: việc đang giao cho member, bấm để mở ở trang Công việc', async () => {
-    stubFetch(membersHandler);
-    const onOpenTask = vi.fn();
-    const mine = task({ task_id: 'task-1', objective: 'Rà soát mã hàng A', assignee_ref: REVIEWER });
-    render(<MemoryRouter><WithDirectory>
-      <MembersView devUser={MANAGER} selectedMemberId={REVIEWER} onSelectMember={vi.fn()}
-        tasks={[mine, task({ task_id: 'task-2', objective: 'Việc của người khác', assignee_ref: MANAGER })]} onOpenTask={onOpenTask} />
-    </WithDirectory></MemoryRouter>);
-    const profile = await screen.findByRole('article', { name: 'Chuyên viên rà soát 1' });
-    expect(within(profile).getByRole('heading', { name: 'Việc được giao · 1' })).toBeInTheDocument();
-    expect(within(profile).queryByText('Việc của người khác')).not.toBeInTheDocument();
-    fireEvent.click(within(profile).getByRole('button', { name: /Rà soát mã hàng A/ }));
-    expect(onOpenTask).toHaveBeenCalledWith(mine);
   });
 
   it('Hồ sơ: bấm cấp trên để chuyển sang hồ sơ người đó ngay trong trang', async () => {

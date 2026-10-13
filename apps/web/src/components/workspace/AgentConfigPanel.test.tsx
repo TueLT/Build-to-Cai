@@ -82,11 +82,11 @@ describe('AgentConfigPanel', () => {
     const stub = stubConfig({ ...CONFIG, reasoning_effort: null, model_reasoning_efforts: { 'model-specialist': 'medium' } });
     renderPanel();
     // Thanh trượt ba mức (Thấp, Vừa, Cao): đang "Theo model" thì khóa; bỏ tích mới kéo được.
-    const effort = await screen.findByRole('slider', { name: 'Mức suy nghĩ (reasoning effort)' }, { timeout: 3000 });
+    const effort = await screen.findByRole('slider', { name: 'Mức suy nghĩ' }, { timeout: 3000 });
     expect(effort).toBeDisabled();
     expect(effort).toHaveAttribute('aria-valuetext', 'Vừa');
     expect(screen.queryByText('Tối thiểu')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Theo model (Vừa)' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Theo model' }));
     fireEvent.change(effort, { target: { value: '2' } });
     expect(effort).toHaveAttribute('aria-valuetext', 'Cao');
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
@@ -114,13 +114,16 @@ describe('AgentConfigPanel', () => {
     expect((save.body as { budget: object }).budget).not.toHaveProperty('max_tokens');
   });
 
-  it('Spec 065 §8: thiếu agent.configure thì form chỉ xem, có giải thích (báo vấn đề bằng ticket), không gọi /template-changes', async () => {
+  it('Spec 065 §8: thiếu agent.configure thì form chỉ xem, không có nút sửa và không gọi /template-changes', async () => {
     const stub = stubConfig({ ...CONFIG, can_configure: false, can_propose: true });
     renderPanel();
-    expect(await screen.findByText(/Bạn chỉ xem được agent này/, undefined, { timeout: 3000 })).toHaveTextContent('gửi ticket');
-    expect(screen.getByLabelText('Instructions')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Lưu và áp dụng' })).toBeDisabled();
-    expect(screen.getByText('Chỉ xem')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Instructions', undefined, { timeout: 3000 })).toBeDisabled();
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    // Chỉ xem: không có nút lưu/bỏ thay đổi/tắt agent, cũng không có dòng trạng thái lưu.
+    for (const name of ['Lưu và áp dụng', 'Bỏ thay đổi', 'Tắt agent']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByText('Đã lưu, không có thay đổi')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Gửi yêu cầu duyệt' })).not.toBeInTheDocument();
     expect(stub.callsTo('/api/v1/template-changes')).toHaveLength(0);
   });
@@ -166,6 +169,19 @@ describe('AgentConfigPanel', () => {
     const [save] = stub.callsTo('/configuration-revisions');
     expect(save.body).toMatchObject({ instructions: 'Chỉ dẫn mới' });
     expect(save.body).not.toHaveProperty('shared_instructions');
+  });
+
+  it('quy ước chung dùng phông chung của form (không <pre> monospace); văn bản dài thu gọn, bấm Xem thêm / Rút gọn', async () => {
+    const long = Array.from({ length: 12 }, (_, index) => `- Quy ước số ${index + 1}`).join('\n');
+    stubConfig({ ...CONFIG, shared_instructions: long });
+    renderPanel();
+    const shared = await screen.findByRole('region', { name: 'Quy ước chung của team' }, { timeout: 3000 });
+    expect(shared.querySelector('pre')).toBeNull();
+    const body = within(shared).getByText(/Quy ước số 1\b/);
+    expect(body).toHaveClass('line-clamp-6');
+    fireEvent.click(within(shared).getByRole('button', { name: 'Xem thêm' }));
+    expect(body).not.toHaveClass('line-clamp-6');
+    expect(within(shared).getByRole('button', { name: 'Rút gọn' })).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('tool chọn trong tool đã bind của Template, kèm connector', async () => {

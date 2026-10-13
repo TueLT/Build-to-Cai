@@ -7,7 +7,7 @@ import {
   type AgentConfigurationView, type CreateConfigurationRevisionCommand } from '../../api/client';
 import { agentCommand } from './agentCommand';
 import { ReasoningEffortField, RunLimitsSection } from './AgentTuningFields';
-import { ChipField, fieldClass, inputClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption } from './AgentFormParts';
+import { ChipField, fieldClass, inputClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption, AutoGrowTextarea, InstructionsField } from './AgentFormParts';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { LoadingRegion } from '../common/Loading';
 
@@ -115,22 +115,20 @@ export function AgentConfigPanel({ agentId, devUser, agents, onSaved, onDirtyCha
   const skillOptions = view ? (view.skill_options?.length
     ? view.skill_options.map(skill => ({ id: skill.skill_id, name: skill.name, description: skill.description }))
     : view.skill_catalog.map(id => ({ id, name: id }))) : [];
-  const submitDisabled = !draft || locked || readOnly || !dirty || !draft.instructions.trim() || !draft.name.trim();
+  const submitDisabled = !draft || locked || !dirty || !draft.instructions.trim() || !draft.name.trim();
   const barStatus = notice ? <span className="font-medium text-[var(--foreground)]">{notice}</span>
-    : readOnly ? t('agents.readOnly')
     : (dirty ? t('agents.unsaved') : t('agents.upToDate'));
   return <div className="min-w-0 space-y-3">
     {config.loading && !view && <LoadingRegion loading label={t('agents.loadingConfig')} />}
     {error && <ConfigurationError error={error} saving={actionError !== null} onRetry={() => { setError(null); config.reload(); }} />}
     {notice && <p role="status" className="text-xs">{notice}</p>}
     {draft && view && <form id={`agent-config-form-${agentId}`} onSubmit={save} className="space-y-4" aria-label={t('agents.editForm')}>
-      <div className="flex items-center justify-end gap-2 flex-wrap">
-        <button className="btn" type="button" disabled={locked || readOnly || dirty || view.template_version == null}
+      {!readOnly && <div className="flex items-center justify-end gap-2 flex-wrap">
+        <button className="btn" type="button" disabled={locked || dirty || view.template_version == null}
           onClick={() => void toggleStatus()}>
           {view.disabled ? t('agents.enable') : t('agents.disable')}</button>
-      </div>
+      </div>}
       {view.disabled && <p className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-xs">{t('agents.disabledNotice')}</p>}
-      {readOnly && <p role="note" className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-xs">{t('agents.readOnlyNotice')}</p>}
       <fieldset disabled={locked || readOnly} className="space-y-8">
         <section className={sectionClass} aria-label={t('agents.sectionProfile')}>
           <h3 className={sectionHeadingClass}>{t('agents.sectionProfile')}</h3>
@@ -138,7 +136,7 @@ export function AgentConfigPanel({ agentId, devUser, agents, onSaved, onDirtyCha
             <label className={fieldClass}>{t('agents.displayName')}<input className={inputClass} required maxLength={200} placeholder={t('agents.namePlaceholder')} value={draft.name} onChange={e => set('name', e.target.value)} /></label>
             <label className={fieldClass}>{t('agents.position')}<input className={inputClass} required maxLength={1000} placeholder={t('agents.positionPlaceholder')} value={draft.role} onChange={e => set('role', e.target.value)} /></label>
           </div>
-          <label className={fieldClass}>{t('agents.description')}<textarea className={inputClass} rows={2} maxLength={4000} placeholder={t('agents.descriptionPlaceholder')} value={draft.description} onChange={e => set('description', e.target.value)} /></label>
+          <label className={fieldClass}>{t('agents.description')}<AutoGrowTextarea className={inputClass} rows={2} maxLength={4000} placeholder={t('agents.descriptionPlaceholder')} value={draft.description} onChange={e => set('description', e.target.value)} /></label>
         </section>
         <section className={sectionClass} aria-label={t('agents.sectionBehavior')}>
           <h3 className={sectionHeadingClass}>{t('agents.sectionBehavior')}</h3>
@@ -152,7 +150,7 @@ export function AgentConfigPanel({ agentId, devUser, agents, onSaved, onDirtyCha
               onChange={v => set('reasoning_effort', v)} />
           </div>
           <SharedInstructions text={view.shared_instructions} />
-          <label className={fieldClass}>{t('agents.instructions')}<textarea className={inputClass} rows={10} required maxLength={30000} placeholder={t('agents.instructionsPlaceholder')} value={draft.instructions} onChange={e => set('instructions', e.target.value)} /></label>
+          <InstructionsField label={t('agents.instructions')} className={inputClass} rows={10} required maxLength={30000} placeholder={t('agents.instructionsPlaceholder')} value={draft.instructions} onChange={e => set('instructions', e.target.value)} />
         </section>
         {view.budget_ceilings && <RunLimitsSection budget={draft.budget} ceilings={view.budget_ceilings}
           onChange={v => set('budget', v)} />}
@@ -191,12 +189,12 @@ export function AgentConfigPanel({ agentId, devUser, agents, onSaved, onDirtyCha
         </section>}
       </fieldset>
     </form>}
-    {draft && view && <StickyActionBar highlight={dirty}>
+    {draft && view && !readOnly && <StickyActionBar highlight={dirty}>
       <span className="mr-auto flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
         <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dirty ? 'bg-[var(--amber)]' : 'bg-[var(--green)]'}`} />
         {barStatus}
       </span>
-      <button className="btn ghost" type="button" disabled={locked || readOnly || !dirty} onClick={() => { setDraft(agentCommand(view)); setError(null); }}>{t('agents.discard')}</button>
+      <button className="btn ghost" type="button" disabled={locked || !dirty} onClick={() => { setDraft(agentCommand(view)); setError(null); }}>{t('agents.discard')}</button>
       <button className="btn primary" form={`agent-config-form-${agentId}`} type="submit" disabled={submitDisabled}>
         {busy ? t('agents.saving') : t('agents.save')}
       </button>
