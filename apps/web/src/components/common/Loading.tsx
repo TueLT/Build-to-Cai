@@ -5,20 +5,19 @@ import { useTranslation } from 'react-i18next';
  * Trạng thái đang tải dùng chung cho mọi màn.
  * - Vùng đang tải mang `aria-busy="true"` (LoadingRegion); xong thì bỏ và thay chỉ báo bằng nội dung thật.
  * - Biết trước bố cục (danh sách, bảng, thẻ) → skeleton giữ đúng hình học để nội dung về không giật layout.
- * - Chờ không có hình dạng nội dung → spinner có `role="status"` kèm chữ.
+ * - Chờ không có hình dạng nội dung → dòng chữ `role="status"` (không dùng vòng xoay).
  */
 
-/** Vòng quay trang trí (không mang nghĩa); dùng trong chỉ báo hoặc dòng trạng thái đã có chữ riêng. */
-export function Spinner() {
-  return <span aria-hidden="true" className="spin" />;
+/** Chấm "agent đang làm" (trang trí, không mang nghĩa); dòng trạng thái luôn có chữ riêng. Không dùng cho tải trang. */
+export function WorkingDot() {
+  return <span aria-hidden="true" className="working-dot" />;
 }
 
-/** Spinner + nhãn chữ, `role="status"`: dùng khi chưa biết nội dung sẽ có hình dạng gì. */
-export const LoadingSpinner: React.FC<{ label?: string; className?: string }> = ({ label, className = 'p-3' }) => {
+/** Nhãn chữ `role="status"` khi chưa biết nội dung sẽ có hình dạng gì. */
+export const LoadingText: React.FC<{ label?: string; className?: string }> = ({ label, className = 'p-3' }) => {
   const { t } = useTranslation();
   return (
-    <p role="status" className={`flex items-center gap-2 text-xs text-[var(--muted-foreground)] ${className}`}>
-      <Spinner />
+    <p role="status" className={`text-xs text-[var(--muted-foreground)] ${className}`}>
       {label ?? t('common.loading')}
     </p>
   );
@@ -61,11 +60,11 @@ export const SkeletonTable: React.FC<{ columns: number; rows?: number }> = ({ co
 
 /**
  * Vùng có dữ liệu đang về. Khi `loading`: gắn `aria-busy="true"` và hiện `skeleton` (nếu biết bố cục)
- * hoặc spinner `role="status"`. Khi xong: bỏ `aria-busy`, chỉ báo được thay bằng `children`.
+ * hoặc dòng chữ `role="status"`. Khi xong: bỏ `aria-busy`, chỉ báo được thay bằng `children`.
  */
 export function LoadingRegion({ loading, label, skeleton, className, children }: {
   loading: boolean;
-  /** Nhãn chữ cho spinner, và chữ ẩn cho trình đọc màn hình khi dùng skeleton. */
+  /** Nhãn chữ khi chưa có skeleton, và chữ ẩn cho trình đọc màn hình khi dùng skeleton. */
   label?: string;
   skeleton?: React.ReactNode;
   className?: string;
@@ -79,7 +78,7 @@ export function LoadingRegion({ loading, label, skeleton, className, children }:
           <span className="sr-only">{label ?? t('common.loading')}</span>
           {skeleton}
         </>
-      ) : <LoadingSpinner label={label} />}
+      ) : <LoadingText label={label} />}
     </div>
   );
 }

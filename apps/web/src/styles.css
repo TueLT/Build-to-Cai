@@ -357,19 +357,18 @@ a:focus-visible,
 .msg-row.msg-flash { animation: msg-flash 1.6s ease-out; }
 @keyframes msg-flash { from { background: var(--amber-soft); } to { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .msg-row.msg-flash { animation: none; background: var(--amber-soft); } }
-/* Vòng quay chỉ khi agent đang làm; chờ người dùng biểu tượng đồng hồ tĩnh. */
-.spin {
+/* Chấm xanh nhấp nháy chỉ khi agent đang làm (không dùng vòng xoay); chờ người dùng biểu tượng đồng hồ tĩnh. */
+.working-dot {
   display: inline-block;
   flex: none;
-  width: 10px;
-  height: 10px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  border: 2px solid var(--blue);
-  border-right-color: transparent;
-  animation: chat-spin 1s linear infinite;
+  background: var(--blue);
+  animation: working-pulse 1.4s ease-in-out infinite;
 }
-@keyframes chat-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+@keyframes working-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .working-dot { animation: none; } }
 /* Skeleton (common/Loading.tsx): giữ hình học nội dung khi dữ liệu đang về. */
 .skeleton {
   border-radius: var(--radius-sm, 4px);
@@ -692,6 +691,23 @@ a:focus-visible,
 .btn:disabled:hover { opacity: .45; cursor: not-allowed; }
 .btn:not(.primary):disabled:hover { background: var(--background); }
 .btn.ghost:disabled:hover { background: transparent; }
+
+/* Ô nhập có viền (input/textarea); cùng cao, viền, hover và focus với trigger Dropdown chung cỡ md (h-8, px-2.5). */
+.control {
+  height: 2rem;
+  padding: 0 .625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+textarea.control { height: auto; padding: var(--s2) .625rem; resize: vertical; }
+.control::placeholder { color: var(--muted-foreground); }
+.control:hover { border-color: var(--connector); }
+.control:focus { outline: none; box-shadow: 0 0 0 1px var(--ring); }
+.control:disabled { opacity: .5; cursor: not-allowed; }
 
 .icon-button {
   display: inline-flex;

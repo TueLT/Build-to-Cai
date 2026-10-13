@@ -11,7 +11,7 @@ import { AlertCircle, Check, Clock, ShieldCheck, X } from 'lucide';
 import { isHumanWait, isProviderWait, ProviderDownStatus } from './ProviderStatus';
 import { descendantRuns } from './runTree';
 import { deepestRunning, finishedActivity, planStepLabel, publishActivity, useSharedActivity } from './liveStatus';
-import { Spinner, WaitClock } from './InlineAgentThread';
+import { WorkingDot, WaitClock } from './InlineAgentThread';
 import { runTreeKey, useRunPlan } from './PlanCard';
 import { inWindow, type ActivityWindow } from './conversationTimeline';
 import {
@@ -28,7 +28,7 @@ type Tone = 'working' | 'done' | 'answered' | 'waiting' | 'failed' | 'idle' | 'p
 function StatusIcon({ tone }: { tone: Tone }) {
   const box = 'h-3.5 w-3.5';
   if (tone === 'working') {
-    return <span aria-hidden="true" className={`${box} block flex-none animate-spin rounded-full border-2 border-[var(--blue)] border-t-transparent`} />;
+    return <span aria-hidden="true" className={`${box} flex flex-none items-center justify-center`}><span className="working-dot" /></span>;
   }
   if (tone === 'done') {
     return (
@@ -62,7 +62,7 @@ const GLYPH: Record<Exclude<Tone, 'working' | 'waiting'>, { char: string; classN
 };
 
 function TurnGlyph({ tone }: { tone: Tone }) {
-  if (tone === 'working') return <Spinner />;
+  if (tone === 'working') return <WorkingDot />;
   if (tone === 'waiting') return <WaitClock />;
   const glyph = GLYPH[tone];
   return <span aria-hidden="true" className={`w-3 flex-none text-center leading-none ${glyph.className}`}>{glyph.char}</span>;

@@ -469,7 +469,7 @@ describe('ConnectionsView — tài khoản cá nhân (Spec 032)', () => {
       ? jsonResponse({ ...myWith({ status: 'not_connected', email: null }), expected_email: MY_EMAIL })
       : handler(requested, init));
     render(<ConnectionsView devUser={ADMIN} navigateExternal={vi.fn()} />);
-    // Spinner tải danh mục cũng là role="status": tìm đúng thông báo trong các status.
+    // Dòng chữ tải danh mục cũng là role="status": tìm đúng thông báo trong các status.
     const mismatch = `Bạn đã chọn tài khoản Google khác với tài khoản đăng nhập (${MY_EMAIL}). Hãy chọn đúng tài khoản.`;
     await waitFor(() => expect(screen.getAllByRole('status').map((el) => el.textContent)).toContain(mismatch));
     expect(window.location.search).toBe('');
