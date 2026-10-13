@@ -1,6 +1,7 @@
 import { act, render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { HtmlCard, buildCardDocument } from './HtmlCard';
+import { setThemePreference } from '../../../lib/theme';
 
 function nonceOf(frame: HTMLIFrameElement): string {
   return /var n="([^"]+)"/.exec(frame.getAttribute('srcdoc') ?? '')?.[1] ?? '';
@@ -79,4 +80,18 @@ describe('HtmlCard — khung thẻ HTML của widget', () => {
     expect(onStateChange).toHaveBeenCalledWith({ added: ['Việc mới'] });
     expect(frame.getAttribute('srcdoc')).toBe(before);
   });
+
+  it('đổi theme: không dựng lại khung (giữ trạng thái thẻ), gửi token màu mới vào đúng thẻ', async () => {
+    const { container } = render(<HtmlCard html="<p>x</p>" title="T" />);
+    const frame = container.querySelector('iframe')!;
+    const before = frame.getAttribute('srcdoc')!;
+    expect(before).toContain('id="cai-theme"');
+    expect(before).toContain('color-scheme:');
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+    act(() => setThemePreference(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+    await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+    expect(frame.getAttribute('srcdoc')).toBe(before);
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: 'cai-card:theme', nonce: nonceOf(frame) }), '*');
+  });
 });
+

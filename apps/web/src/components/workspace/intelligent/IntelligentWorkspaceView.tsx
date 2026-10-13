@@ -2,12 +2,13 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  ArrowUp, Building2, GripVertical, LibraryBig, MessageSquare, Plus, RefreshCw, Sparkles, Trash2, X,
+  ArrowUp, Building2, Ellipsis, GripVertical, LayoutGrid, LibraryBig, MessageSquare, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, X,
 } from 'lucide';
 import { asApiError, type UserWidgetView, type WorkspaceLayoutItem } from '../../../api/client';
 import { useDirectory } from '../../../api/useDirectory';
 import { ChatComposer } from '../../common/ChatComposer';
 import { Dropdown } from '../../common/Dropdown';
+import { Modal } from '../../common/Modal';
 import { MorphIcon } from '../../common/MorphIcon';
 import { useRefDisplay, useHumanizeRefs } from '../identityDisplay';
 import type { WorkspaceViewProps } from '../WorkspaceView';
@@ -16,10 +17,10 @@ import { ActionWidget, OverviewWidget, RecentWidget } from './PlatformWidgets';
 import { HtmlCard } from './HtmlCard';
 import { useWidgetLibrarySlot } from './librarySlot';
 import { useWorkspace, useWidgetHtml, workspaceErrorMessage } from './useWorkspace';
-import { askAgain, checkWidgetRun, isRunActive, pendingRuns, startWidgetRun, usePendingRuns, type PendingRun } from './widgetRuns';
+import { abortWidgetRun, askAgain, checkWidgetRun, isRunActive, pendingRuns, startWidgetRun, usePendingRuns, type PendingRun } from './widgetRuns';
 import { useAgentHierarchy } from '../../../api/useAgentHierarchy';
 import { SIZE_CLASS, type WidgetOrigin, type WidgetSize } from './widgetSpec';
-import { defaultLayout, matchTemplateCard, PLATFORM_REFS, type PlatformRef } from './workspaceLayout';
+import { defaultLayout, matchTemplateCard, PLATFORM_REFS, tidyLayout, type PlatformRef } from './workspaceLayout';
 
 /**
  * Workspace kiểu Intelligent UI (bản dựng thử; lưu ở server theo Spec 068).
@@ -260,6 +261,15 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
       pendingRuns.update(devUser, id, { ...(await askAgain(conversationId, value, agentId, devUser)), status: 'running' });
     } catch (cause) {
       pendingRuns.update(devUser, id, { status: 'failed', error: errorText(cause) });
+    }
+  };
+  /** Huỷ: dừng agent (xem `abortWidgetRun`) rồi bỏ việc đang dựng khỏi workspace; huỷ lỗi thì báo, vẫn giữ việc. */
+  const cancelRun = async (run: PendingRun) => {
+    try {
+      await abortWidgetRun(run, devUser);
+      pendingRuns.remove(devUser, run.id);
+    } catch (cause) {
+      setActionError(t('intelligentWs.run.cancelFailed', { reason: errorText(cause) }));
     }
   };
   /** Thử lại: hỏi lại agent trong cùng hội thoại (chưa mở được hội thoại thì làm lại từ đầu). */
@@ -563,9 +573,12 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{t('intelligentWs.subtitle')}</p>
           </div>
           <div className="flex items-center gap-1.5">
-            <button type="button" className="btn ghost !h-8 text-xs" onClick={() => changePool(() => defaultLayout(templates))}>
-              {t('intelligentWs.resetLayout')}
+            {/* Sắp xếp gọn: giữ mọi widget đang hiện. Đặt lại (bỏ widget đã thêm) giấu trong menu ⋯ và cần xác nhận. */}
+            <button type="button" className="btn ghost !h-8 gap-1.5 text-xs" title={t('intelligentWs.tidyHint')}
+              onClick={() => changePool((current) => tidyLayout(current, templates))}>
+              <MorphIcon icon={LayoutGrid} size={13} />{t('intelligentWs.tidyLayout')}
             </button>
+            <LayoutMenu onReset={() => changePool(() => defaultLayout(templates))} />
             <button type="button" aria-pressed={libraryOpen} className={`btn !h-8 gap-1.5 text-xs ${libraryOpen ? 'primary' : ''}`}
               onClick={onToggleLibrary}>
               <MorphIcon icon={LibraryBig} size={14} />{t('intelligentWs.library')}
@@ -608,7 +621,8 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
               <div className="px-4 pb-4">
                 <WidgetRunState run={run} agent={refDisplay(run.agentId).label}
                   onOpen={run.conversationId ? () => onOpenConversation(run.conversationId!) : undefined}
-                  onRetry={() => void retryRun(run)} />
+                  onRetry={() => void retryRun(run)} onCancel={() => void cancelRun(run)}
+                  onDismiss={() => pendingRuns.remove(devUser, run.id)} />
               </div>
             </section>
           ))}
@@ -634,7 +648,8 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
                   <>
                     {rebuild && <WidgetRunState run={rebuild} agent={refDisplay(rebuild.agentId).label} compact
                       onOpen={rebuild.conversationId ? () => onOpenConversation(rebuild.conversationId!) : undefined}
-                      onRetry={() => void retryRun(rebuild)} onDismiss={() => pendingRuns.remove(devUser, rebuild.id)} />}
+                      onRetry={() => void retryRun(rebuild)} onCancel={() => void cancelRun(rebuild)}
+                      onDismiss={() => pendingRuns.remove(devUser, rebuild.id)} />}
                     {card(item.ref, user.title, user.html_sha256, user.revision)}
                     <WidgetSource version={user.version}
                       onOpen={user.source.conversation_id ? () => onOpenConversation(user.source.conversation_id!) : undefined} />
@@ -805,11 +820,66 @@ function WidgetFrame({
   );
 }
 
+/** Menu ⋯ của workspace: chứa "Đặt lại bố cục trang" (bỏ mọi widget đã thêm), đặt xa tay và luôn hỏi lại trước khi làm. */
+function LayoutMenu({ onReset }: { onReset: () => void }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !menuRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); };
+  }, [open]);
+  return (
+    <div ref={menuRef} className="relative">
+      <button type="button" className="btn ghost !h-8 !w-8 !p-0" aria-haspopup="menu" aria-expanded={open}
+        aria-label={t('intelligentWs.moreActions')} title={t('intelligentWs.moreActions')} onClick={() => setOpen((value) => !value)}>
+        <MorphIcon icon={Ellipsis} size={15} />
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-9 z-30 w-60 rounded-lg border border-[var(--border)] bg-[var(--card)] p-1 shadow-lg">
+          <button type="button" role="menuitem" onClick={() => { setOpen(false); setConfirming(true); }}
+            className="flex w-full items-start gap-2 rounded-md px-2.5 py-2 text-left text-xs text-[var(--red)] hover:bg-[var(--red-soft)]">
+            <MorphIcon icon={RotateCcw} size={13} className="mt-0.5 flex-none" />
+            <span>
+              <span className="block font-medium">{t('intelligentWs.resetLayout')}</span>
+              <span className="block text-[11px] text-[var(--muted-foreground)]">{t('intelligentWs.resetHint')}</span>
+            </span>
+          </button>
+        </div>
+      )}
+      <Modal isOpen={confirming} onClose={() => setConfirming(false)} size="sm" title={t('intelligentWs.resetConfirmTitle')}
+        footer={(
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn ghost !h-8 text-xs" onClick={() => setConfirming(false)}>{t('intelligentWs.resetCancel')}</button>
+            <button type="button" className="btn danger !h-8 text-xs"
+              onClick={() => { setConfirming(false); onReset(); }}>{t('intelligentWs.resetConfirm')}</button>
+          </div>
+        )}>
+        <p className="text-sm text-[var(--muted-foreground)]">{t('intelligentWs.resetConfirmBody')}</p>
+      </Modal>
+    </div>
+  );
+}
+
 /** Việc agent đang dựng thẻ: tiến độ, cần người dùng, chưa có thẻ, hoặc lỗi. `compact`: dải trên thẻ đang dựng lại. */
-function WidgetRunState({ run, agent, onOpen, onRetry, onDismiss, compact = false }: {
-  run: PendingRun; agent: string; onOpen?: () => void; onRetry: () => void; onDismiss?: () => void; compact?: boolean;
+function WidgetRunState({ run, agent, onOpen, onRetry, onCancel, onDismiss, compact = false }: {
+  run: PendingRun; agent: string; onOpen?: () => void; onRetry: () => void; onCancel?: () => void; onDismiss?: () => void;
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
+  const [cancelling, setCancelling] = useState(false);
+  const cancel = onCancel && (
+    <button type="button" disabled={cancelling} onClick={() => { setCancelling(true); onCancel(); }}
+      className="font-medium text-[var(--red)] hover:underline disabled:opacity-50">
+      {cancelling ? t('intelligentWs.run.cancelling') : t('intelligentWs.run.cancel')}
+    </button>
+  );
   const open = onOpen && <button type="button" className="btn ghost !h-7 text-xs" onClick={onOpen}>{t('intelligentWs.run.open')}</button>;
   const dismiss = onDismiss && <button type="button" className="btn ghost !h-7 text-xs" onClick={onDismiss}>{t('intelligentWs.dismiss')}</button>;
   if (run.status === 'failed' || run.status === 'no_card') {
@@ -830,7 +900,10 @@ function WidgetRunState({ run, agent, onOpen, onRetry, onDismiss, compact = fals
     return (
       <div className={`space-y-2 ${compact ? 'mb-3' : ''}`}>
         <p className="rounded-lg bg-[var(--amber-soft)] px-3 py-2 text-xs text-[var(--amber)]">{t('intelligentWs.run.needsYou', { agent })}</p>
-        {onOpen && <button type="button" className="btn primary !h-7 text-xs" onClick={onOpen}>{t('intelligentWs.run.open')}</button>}
+        <div className="flex items-center gap-3 text-xs">
+          {onOpen && <button type="button" className="btn primary !h-7 text-xs" onClick={onOpen}>{t('intelligentWs.run.open')}</button>}
+          {cancel}
+        </div>
       </div>
     );
   }
@@ -838,6 +911,7 @@ function WidgetRunState({ run, agent, onOpen, onRetry, onDismiss, compact = fals
     <p className="text-xs text-[var(--muted-foreground)]">
       {run.status === 'saving' ? t('intelligentWs.run.saving') : t('intelligentWs.run.running', { agent })}
       {onOpen && <> · <button type="button" className="font-medium text-[var(--blue)] hover:underline" onClick={onOpen}>{t('intelligentWs.run.watch')}</button></>}
+      {run.status !== 'saving' && cancel && <> · {cancel}</>}
     </p>
   );
   if (compact) return <div className="mb-3" aria-busy="true">{status}</div>;

@@ -69,10 +69,10 @@ export function ActionWidget({ size, unread, waiting, humanize, refLabel, onOpen
     .filter(([, count]) => count > 0);
 
   if (size === 's') {
-    const top = items[0];
-    const view = CATEGORY_VIEW[top.category];
+    // Khung nhỏ: tổng số, nhãn theo loại, rồi các việc gấp nhất (bấm cả dòng để mở).
+    const top = items.slice(0, 4);
     return (
-      <div className="space-y-3">
+      <div className="flex h-full flex-col gap-3">
         <div className="flex items-baseline gap-2">
           <span className="text-3xl font-semibold tabular-nums tracking-tight text-[var(--foreground)]">{items.length}</span>
           <span className="text-xs text-[var(--muted-foreground)]">{t('intelligentWs.action.total', { count: items.length })}</span>
@@ -84,12 +84,23 @@ export function ActionWidget({ size, unread, waiting, humanize, refLabel, onOpen
             </span>
           ))}
         </div>
-        {/* Việc gấp nhất: bấm cả thẻ để mở. */}
-        <button type="button" onClick={top.open} title={top.text}
-          className="flex w-full items-start gap-2 rounded-lg border border-[var(--border)] px-2.5 py-2 text-left transition hover:bg-[var(--secondary)]">
-          <MorphIcon icon={view.icon} size={14} className={`mt-px flex-none ${view.text}`} />
-          <span className="line-clamp-2 min-w-0 flex-1 text-xs leading-snug text-[var(--foreground)]">{top.text}</span>
-        </button>
+        <ul className="space-y-1.5">
+          {top.map((item) => {
+            const view = CATEGORY_VIEW[item.category];
+            return (
+              <li key={item.key}>
+                <button type="button" onClick={item.open} title={item.text}
+                  className="flex w-full items-start gap-2 rounded-lg border border-[var(--border)] px-2.5 py-2 text-left transition hover:bg-[var(--secondary)]">
+                  <MorphIcon icon={view.icon} size={14} className={`mt-px flex-none ${view.text}`} />
+                  <span className="line-clamp-2 min-w-0 flex-1 text-xs leading-snug text-[var(--foreground)]">{item.text}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {items.length > top.length && (
+          <p className="mt-auto text-[11px] text-[var(--muted-foreground)]">{t('intelligentWs.action.more', { count: items.length - top.length })}</p>
+        )}
       </div>
     );
   }

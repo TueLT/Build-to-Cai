@@ -73,6 +73,8 @@ function bridgeScript(nonce: string): string {
   return `(function(){var n=${JSON.stringify(nonce)};
 function post(m){m.nonce=n;parent.postMessage(m,"*");}
 var c=document.querySelector(".k-card");
+window.addEventListener("message",function(e){var d=e.data;if(e.source!==parent||!d||d.nonce!==n||d.type!=="cai-card:theme")return;
+var s=document.getElementById("cai-theme");if(s)s.textContent=":root{"+String(d.tokens).replace(/[<{}]/g,"")+"}";});
 function h(){post({type:"cai-card:height",height:Math.ceil(c.getBoundingClientRect().height)});}
 new ResizeObserver(h).observe(c);window.addEventListener("load",h);h();
 document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-cai-action]");
@@ -84,7 +86,7 @@ function readTokens(): string {
   const style = getComputedStyle(document.documentElement);
   const value = (name: string) => style.getPropertyValue(`--${name}`).trim();
   return [
-    `--bg:${value('background')}`, `--fg:${value('foreground')}`, `--surface:${value('secondary')}`,
+    `color-scheme:${document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'}`, `--bg:${value('background')}`, `--fg:${value('foreground')}`, `--surface:${value('secondary')}`,
     `--muted:${value('muted-foreground')}`, `--line:${value('border')}`,
     ...TOKENS.filter((name) => /^(blue|green|amber|red|purple)/.test(name)).map((name) => `--${name}:${value(name)}`),
   ].join(';');
@@ -104,7 +106,7 @@ export function buildCardDocument(html: string, nonce: string, tokens: string, s
   const csp = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:";
   // `</script` trong HTML của model không đóng được script cầu nối vì cầu nối nằm sau và được dựng riêng.
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">`
-    + `<style>:root{${tokens}}${CARD_KIT_CSS}</style><script>${stateScript(nonce, state)}</script></head><body><div class="k-card">${html}</div>`
+    + `<style id="cai-theme">:root{${tokens}}</style><style>${CARD_KIT_CSS}</style><script>${stateScript(nonce, state)}</script></head><body><div class="k-card">${html}</div>`
     + `<script>${bridgeScript(nonce)}</script></body></html>`;
 }
 
@@ -123,8 +125,16 @@ export function HtmlCard({ html, title, onAction, initialState, onStateChange }:
   const nonce = useMemo(() => Math.random().toString(36).slice(2), []);
   // Trạng thái mới nhất (đã lưu hoặc vừa nhận từ thẻ): đổi theme dựng lại khung vẫn giữ được.
   const stateRef = useRef(initialState);
-  // Token đọc lại khi đổi theme: thẻ dựng lại với màu của theme mới.
-  const doc = useMemo(() => buildCardDocument(html, nonce, readTokens(), stateRef.current), [html, nonce, theme]);
+  // Khung chỉ dựng lại khi HTML đổi. Đổi theme: gửi token mới vào thẻ (`cai-card:theme`), không tải lại iframe nên thẻ giữ
+  // nguyên trạng thái đang làm dở. Token đọc sau khi theme mới đã ghi vào DOM (khung hình kế), vì lúc render
+  // `data-theme` vẫn là theme cũ.
+  const doc = useMemo(() => buildCardDocument(html, nonce, readTokens(), stateRef.current), [html, nonce]);
+  useEffect(() => {
+    const frameId = requestAnimationFrame(() => {
+      frame.current?.contentWindow?.postMessage({ type: 'cai-card:theme', tokens: readTokens(), nonce }, '*');
+    });
+    return () => cancelAnimationFrame(frameId);
+  }, [theme, nonce]);
   const actionRef = useRef(onAction);
   actionRef.current = onAction;
   const stateChangeRef = useRef(onStateChange);
@@ -156,7 +166,8 @@ export function HtmlCard({ html, title, onAction, initialState, onStateChange }:
       title={t('intelligentWs.cardFrame', { title })}
       sandbox="allow-scripts"
       srcDoc={doc}
-      style={{ height }}
+      // color-scheme khớp theme: khác nhau thì trình duyệt tô nền trắng đục cho iframe ở dark mode.
+      style={{ height, colorScheme: theme }}
       className="iw-enter block w-full border-0 bg-transparent transition-[height] duration-300"
     />
   );
