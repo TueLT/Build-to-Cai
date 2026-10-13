@@ -853,6 +853,9 @@ export const getAdminRunMetrics = (params: { range: '24h' | '7d' | '14d'; groupB
 export const getAdminLlmMetrics = (params: { range: '24h' | '7d' | '14d'; groupBy: 'none' | 'model' }, options: CallOptions) =>
   request<AdminLlmMetricsView>('/admin/llm-metrics', { ...options, query: { range: params.range, group_by: params.groupBy } });
 /** Điểm phản hồi của trace theo thời gian, đọc từ LangSmith. */
+/** Token và chi phí theo thời gian từ trace gốc LangSmith (nhanh hơn `getAdminLlmMetrics`, không tách theo model). */
+export const getAdminCostMetrics = (params: { range: '24h' | '7d' | '14d' }, options: CallOptions) =>
+  request<AdminLlmMetricsView>('/admin/cost-metrics', { ...options, query: { range: params.range } });
 export const getAdminFeedbackMetrics = (params: { range: '24h' | '7d' | '14d' }, options: CallOptions) =>
   request<AdminFeedbackMetricsView>('/admin/feedback-metrics', { ...options, query: { range: params.range } });
 /** Danh sách trace gốc đọc từ LangSmith (chỉ trace của run thuộc org), cache ngắn ở backend. */

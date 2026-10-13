@@ -29,7 +29,8 @@ export interface paths {
   "/api/v1/admin/audit": {
     /**
      * List Admin Audit
-     * @description Tìm audit theo action (tên event hoặc action sau `:`), actor, kết quả, thời gian.
+     * @description Tìm audit theo action (tên event hoặc action sau `:`), actor, kết quả, thời gian. `scope=significant` bỏ các lượt xem
+     * thường lệ (`*.read`, `*.view` được cho phép) trừ khi đang lọc theo `action`.
      */
     get: operations["list_admin_audit"];
   };
@@ -39,6 +40,13 @@ export interface paths {
      * @description MCP server (allowlist, truy cập được không), tool (tier, digest đã pin, drift, agent bind), lời gọi gần đây.
      */
     get: operations["get_admin_connectors"];
+  };
+  "/api/v1/admin/cost-metrics": {
+    /**
+     * Get Admin Cost Metrics
+     * @description Token và chi phí theo thời gian, đọc từ trace gốc LangSmith (nhanh, không tách theo model; `calls` là số trace).
+     */
+    get: operations["get_admin_cost_metrics"];
   };
   "/api/v1/admin/feedback-metrics": {
     /**
@@ -2167,6 +2175,11 @@ export interface components {
     };
     /** AgentSummary */
     AgentSummary: {
+      /**
+       * Administers Template
+       * @default false
+       */
+      administers_template?: boolean;
       /** Agent Id */
       agent_id: string;
       /** Applied Revision */
@@ -6050,7 +6063,7 @@ export interface components {
        * Change
        * @enum {string}
        */
-      change: "add" | "update" | "remove";
+      change: "add" | "update" | "remove" | "create" | "enable" | "disable";
       /** Diff */
       diff: string;
       /** Id */
@@ -6916,7 +6929,8 @@ export interface operations {
   };
   /**
    * List Admin Audit
-   * @description Tìm audit theo action (tên event hoặc action sau `:`), actor, kết quả, thời gian.
+   * @description Tìm audit theo action (tên event hoặc action sau `:`), actor, kết quả, thời gian. `scope=significant` bỏ các lượt xem
+   * thường lệ (`*.read`, `*.view` được cho phép) trừ khi đang lọc theo `action`.
    */
   list_admin_audit: {
     parameters: {
@@ -6929,6 +6943,7 @@ export interface operations {
         /** @description Tới thời điểm (không bao gồm), theo lúc tạo */
         until?: string | null;
         cursor?: string | null;
+        scope?: "all" | "significant";
         limit?: number | null;
       };
       header?: {
@@ -6995,6 +7010,64 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["AdminConnectorsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Admin Cost Metrics
+   * @description Token và chi phí theo thời gian, đọc từ trace gốc LangSmith (nhanh, không tách theo model; `calls` là số trace).
+   */
+  get_admin_cost_metrics: {
+    parameters: {
+      query?: {
+        range?: "24h" | "7d" | "14d";
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminLlmMetricsView"];
         };
       };
       /** @description Unauthorized */

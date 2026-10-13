@@ -306,7 +306,8 @@ export function AddBtn({ e, lp, make, label, disabled, help }: { e: string; lp: 
   );
 }
 
-export const Section = ({ title, children }: { title: string; children: React.ReactNode }) => <section className="sec"><h2>{title}</h2>{children}</section>;
+/** `title` bỏ trống khi mục đã có tiêu đề ở trên (trang Thông tin Template): không đặt thêm một tầng title lặp nghĩa. */
+export const Section = ({ title, children }: { title?: string; children: React.ReactNode }) => <section className="sec">{title ? <h2>{title}</h2> : null}{children}</section>;
 
 export function Callout({ kind, children }: { kind: 'info' | 'warn'; children: React.ReactNode }) {
   return <div className={`callout${kind === 'info' ? ' info' : ''}`}><Svg name={kind === 'info' ? 'info' : 'alert'} size={16} /><div className="callout-body"><p>{children}</p></div></div>;

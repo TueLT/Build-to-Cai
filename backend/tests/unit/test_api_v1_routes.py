@@ -47,6 +47,7 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/agent-stats"),
     ("get", "/api/v1/admin/run-metrics"),
     ("get", "/api/v1/admin/llm-metrics"),
+    ("get", "/api/v1/admin/cost-metrics"),
     ("get", "/api/v1/admin/traces"),
     ("get", "/api/v1/admin/feedback-metrics"),
     ("get", "/api/v1/admin/runs"),

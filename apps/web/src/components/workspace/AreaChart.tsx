@@ -9,8 +9,8 @@ export interface ChartSeries {
   values: (number | null)[];
 }
 
-/** Màu theo thứ tự cho nhiều chuỗi (agent); dùng biến theme, các màu sau là màu cố định đọc được ở cả sáng lẫn tối. */
-export const SERIES_COLORS = ['var(--blue)', 'var(--green)', 'var(--amber)', 'var(--red)', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16'];
+/** Màu theo thứ tự cho nhiều chuỗi (agent); toàn bộ là biến theme (`--chart-5..8` ở styles.css có bản sáng và tối). */
+export const SERIES_COLORS = ['var(--blue)', 'var(--green)', 'var(--amber)', 'var(--red)', 'var(--chart-5)', 'var(--chart-6)', 'var(--chart-7)', 'var(--chart-8)'];
 
 const DEFAULT_WIDTH = 520;
 
@@ -65,11 +65,13 @@ export function AreaChart({ series, xLabels, height = 260, ariaLabel, yLabel, yM
   const ticks = [0, 1, 2, 3, 4].map((step) => (max / 4) * step);
   const format = formatY ?? ((value: number) => String(Math.round(value * 100) / 100));
   return (
+    // `relative`: bảng số liệu `sr-only` bên dưới là absolute; không có gốc định vị thì nó nằm theo cả trang và kéo dài vùng cuộn của trang.
+    <div className="relative">
     <svg ref={ref} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ariaLabel} style={{ width: '100%', height, display: 'block' }}>
       {ticks.map((tick) => (
         <g key={tick}>
           <line x1={pad.left} x2={width - pad.right} y1={y(tick)} y2={y(tick)} stroke="var(--border)" strokeWidth="1" strokeDasharray="3 4" />
-          <text x={pad.left - 8} y={y(tick) + 4} textAnchor="end" fontSize="11" fill="var(--muted-foreground)">{format(tick)}</text>
+          <text x={pad.left - 8} y={y(tick) + 4} textAnchor="end" fontSize="12" fill="var(--muted-foreground)">{format(tick)}</text>
         </g>
       ))}
       {xLabels.map((label, index) => {
@@ -77,11 +79,11 @@ export function AreaChart({ series, xLabels, height = 260, ariaLabel, yLabel, yM
         return (
           <g key={`${label}-${index}`}>
             <line x1={lx} x2={lx} y1={pad.top} y2={pad.top + innerH} stroke="var(--border)" strokeWidth="1" strokeDasharray="3 4" />
-            <text x={lx} y={height - 6} textAnchor={index === 0 ? 'start' : index === xLabels.length - 1 ? 'end' : 'middle'} fontSize="11" fill="var(--muted-foreground)">{label}</text>
+            <text x={lx} y={height - 6} textAnchor={index === 0 ? 'start' : index === xLabels.length - 1 ? 'end' : 'middle'} fontSize="12" fill="var(--muted-foreground)">{label}</text>
           </g>
         );
       })}
-      {yLabel ? <text transform={`translate(13 ${pad.top + innerH / 2}) rotate(-90)`} textAnchor="middle" fontSize="11" fill="var(--muted-foreground)">{yLabel}</text> : null}
+      {yLabel ? <text transform={`translate(13 ${pad.top + innerH / 2}) rotate(-90)`} textAnchor="middle" fontSize="12" fill="var(--muted-foreground)">{yLabel}</text> : null}
       {series.map((item) => (
         <g key={item.key}>
           {segments(item.values).map((segment, index) => {
@@ -96,6 +98,21 @@ export function AreaChart({ series, xLabels, height = 260, ariaLabel, yLabel, yM
         </g>
       ))}
     </svg>
+    {/* Số liệu của biểu đồ cho trình đọc màn hình (biểu đồ vẽ không có giá trị đọc được); ẩn khỏi mắt thường. */}
+    {/* Bọc trong div: `table` không co nhỏ hơn nội dung nên không tự bị cắt bởi `sr-only`, sẽ làm dài vùng cuộn. */}
+    <div className="sr-only"><table>
+      <caption>{ariaLabel}</caption>
+      <thead><tr><th scope="col" />{series.map((item) => <th key={item.key} scope="col">{item.label}</th>)}</tr></thead>
+      <tbody>
+        {xLabels.map((label, index) => (
+          <tr key={`${label}-${index}`}>
+            <th scope="row">{label}</th>
+            {series.map((item) => <td key={item.key}>{item.values[index] === null || item.values[index] === undefined ? '—' : format(item.values[index] as number)}</td>)}
+          </tr>
+        ))}
+      </tbody>
+    </table></div>
+    </div>
   );
 }
 

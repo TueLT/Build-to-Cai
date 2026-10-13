@@ -83,6 +83,17 @@ tools:
     description: Đọc một mục của Template hiện hành (agents, skills, roles, AGENTS.md…)
   - tool_id: trace_read
     description: Đọc cây bước của một run (chỉ cấu trúc, không nội dung)
+  # Công cụ ĐỌC ngang các tab của màn Quản trị (Spec 065, sửa đổi 13/10/2026): cần admin.view của requester, chỉ đọc.
+  - tool_id: admin_overview
+    description: Tổng quan của org (run chạy/chờ/lỗi, phê duyệt chờ/hết hạn, dead letter, lỗi tool)
+  - tool_id: run_list
+    description: Danh sách run của org (trạng thái, agent, người yêu cầu, mã lỗi; không có input/output)
+  - tool_id: approval_list
+    description: Danh sách phê duyệt của org (chỉ đọc; quyết định phê duyệt là của con người)
+  - tool_id: connector_status
+    description: Trạng thái kết nối MCP (máy chủ truy cập được hay không, tool lệch manifest, lời gọi gần đây)
+  - tool_id: audit_search
+    description: Tìm sự kiện audit của org (mặc định bỏ lượt xem thường lệ)
   - tool_id: template_update
     description: Đề xuất sửa Template theo mục kèm ticket được xử lý; chỉ áp sau khi admin duyệt thẻ diff
 

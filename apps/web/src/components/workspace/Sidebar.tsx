@@ -176,7 +176,10 @@ const SidebarView: React.FC<SidebarProps> = ({
     });
   };
 
-  const navItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
+  // Người có quyền Quản trị (`showAdmin`): thanh bên gọn, chỉ Quản trị, Tickets (xử lý ticket, Spec 065) và Cài đặt (Model, Kết nối);
+  // khối hội thoại vẫn có nhưng chỉ gồm agent họ chạy được (trợ lý quản trị). Không có Trang chính, Công việc, Agent, Thành viên,
+  // Telegram và phòng chat.
+  const allNavItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'workspace', label: t('nav.workspace'), icon: <MorphIcon icon={LayoutGrid} size={16} /> },
     { id: 'tasks', label: t('nav.tasks'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
     { id: 'members', label: t('nav.members'), icon: <MorphIcon icon={Users} size={16} /> },
@@ -186,6 +189,8 @@ const SidebarView: React.FC<SidebarProps> = ({
     { id: 'telegram', label: t('nav.telegram'), icon: <MorphIcon icon={Send} size={16} /> },
     ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
   ];
+  const ADMIN_NAV: NavPage[] = ['admin', 'tickets', 'settings'];
+  const navItems = showAdmin ? allNavItems.filter((item) => ADMIN_NAV.includes(item.id)) : allNavItems;
   // F9 (sửa đổi 12/10/2026): chỉ agent viewer chạy được (admin: trợ lý quản trị); hội thoại với agent khác vào "Hội thoại khác".
   const shownAgents = runnableAgents(agents);
   const agentIds = new Set(shownAgents.map((agent) => agent.agent_id));
@@ -321,10 +326,9 @@ const SidebarView: React.FC<SidebarProps> = ({
           })}
         </nav>
 
-        {onOpenRoom && <SidebarRooms rooms={rooms} activeConversationId={activeConversationId} onOpenRoom={onOpenRoom} />}
+        {onOpenRoom && !showAdmin && <SidebarRooms rooms={rooms} activeConversationId={activeConversationId} onOpenRoom={onOpenRoom} />}
 
-        {/* Admin (Quản trị): thanh bên gọn như mock, không có khối agent và hội thoại (yêu cầu của chủ dự án, 12/10/2026). */}
-        {!showAdmin && (
+        {/* Admin cũng có khối agent và hội thoại — chỉ agent mình chạy được (trợ lý quản trị, Spec 065). */}
         <section aria-label={t('nav.conversations')}>
           <div className="sidebar-section">
             <button
@@ -552,7 +556,6 @@ const SidebarView: React.FC<SidebarProps> = ({
             );
           })}
         </section>
-        )}
       </div>
 
       {/* Team / Organization info */}

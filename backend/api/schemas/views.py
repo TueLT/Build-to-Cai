@@ -1016,7 +1016,7 @@ class TemplateUpdateItemView(ContractModel):
 
     section: str
     id: str | None = None
-    change: Literal["add", "update", "remove"]
+    change: Literal["add", "update", "remove", "create", "enable", "disable"]
     diff: str
 
 

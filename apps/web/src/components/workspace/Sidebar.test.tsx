@@ -347,7 +347,7 @@ describe('sidebar — danh sách hội thoại đang tải', () => {
   });
 });
 
-describe('admin trong sidebar (Quản trị, 12/10/2026)', () => {
+describe('người có quyền Quản trị trong sidebar', () => {
   const assistant = { agent_id: 'sample-admin-assistant', name: 'Trợ lý quản trị', description: '', can_execute: true };
   const renderSidebar = (showAdmin: boolean) => render(
     <MemoryRouter>
@@ -356,19 +356,26 @@ describe('admin trong sidebar (Quản trị, 12/10/2026)', () => {
         onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={[{ ...AGENT, can_execute: false }, assistant]}
         conversations={[]} conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
         onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()} showAdmin={showAdmin}
+        showSettings showTickets
       />
     </MemoryRouter>
   );
+  const navNames = () => within(screen.getByRole('navigation', { name: 'Điều hướng chính' })).getAllByRole('button').map((button) => button.textContent?.trim());
 
-  it('admin (showAdmin): thanh bên không có khối agent và hội thoại', () => {
+  it('showAdmin: chỉ Quản trị, Tickets, Cài đặt; không Trang chính, Công việc, Agent, Thành viên, Telegram', () => {
     renderSidebar(true);
-    expect(screen.queryByRole('region', { name: 'Hội thoại' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Trợ lý quản trị/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Quản trị/ })).toBeInTheDocument();
+    expect(navNames()).toEqual(['Tickets', 'Quản trị', 'Cài đặt']);
   });
 
-  it('người dùng thường: vẫn có khối hội thoại, chỉ gồm agent có can_execute (F9)', () => {
+  it('showAdmin: vẫn có khối hội thoại với trợ lý quản trị (agent chạy được), không có agent khác', () => {
+    renderSidebar(true);
+    expect(screen.getByRole('button', { name: /Trợ lý quản trị/, expanded: false })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Điều phối rà soát kho/ })).not.toBeInTheDocument();
+  });
+
+  it('người dùng thường: đủ các mục (có Công việc), khối hội thoại chỉ gồm agent có can_execute (F9)', () => {
     renderSidebar(false);
+    expect(navNames()).toEqual(expect.arrayContaining(['Công việc', 'Thành viên', 'Telegram', 'Cài đặt']));
     expect(screen.getByRole('button', { name: /Trợ lý quản trị/, expanded: false })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Điều phối rà soát kho/ })).not.toBeInTheDocument();
   });

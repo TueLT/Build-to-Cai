@@ -227,6 +227,7 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/admin/agent-stats"): Expectation(403, f"{V1}/admin/agent-stats"),
     ("GET", f"{V1}/admin/run-metrics"): Expectation(403, f"{V1}/admin/run-metrics"),
     ("GET", f"{V1}/admin/llm-metrics"): Expectation(403, f"{V1}/admin/llm-metrics"),
+    ("GET", f"{V1}/admin/cost-metrics"): Expectation(403, f"{V1}/admin/cost-metrics"),
     ("GET", f"{V1}/admin/traces"): Expectation(403, f"{V1}/admin/traces"),
     ("GET", f"{V1}/admin/feedback-metrics"): Expectation(403, f"{V1}/admin/feedback-metrics"),
     ("GET", f"{V1}/admin/runs"): Expectation(403, f"{V1}/admin/runs"),

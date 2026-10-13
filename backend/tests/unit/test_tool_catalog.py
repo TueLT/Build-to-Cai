@@ -29,11 +29,14 @@ def test_builtin_definitions_are_source_of_tool_ids():
     # effect của platform (hành động điều khiển, requester duyệt).
     # Spec 065: ticket_* / template_read / trace_read qua tool_request; template_update là effect của platform (luôn người
     # duyệt).
-    assert TOOL_IDS == ("calendar_find_free_slots", "files_list", "files_read", "files_save", "knowledge_read",
-                        "knowledge_search", "memory", "metrics_query", "notify", "plan_update", "routine_create",
-                        "routine_delete", "routine_list", "routine_update", "sandbox_run", "template_read",
-                        "template_request_change", "template_update", "ticket_comment", "ticket_create", "ticket_list",
-                        "ticket_read", "ticket_update_status", "trace_read", "widget_render")
+    # Spec 065 (sửa đổi 13/10/2026): admin_overview / run_list / approval_list / connector_status / audit_search — công cụ đọc
+    # của trợ lý quản trị, cũng qua tool_request.
+    assert TOOL_IDS == ("admin_overview", "approval_list", "audit_search", "calendar_find_free_slots", "connector_status",
+                        "files_list", "files_read", "files_save", "knowledge_read", "knowledge_search", "memory",
+                        "metrics_query", "notify", "plan_update", "routine_create", "routine_delete", "routine_list",
+                        "routine_update", "run_list", "sandbox_run", "template_read", "template_request_change",
+                        "template_update", "ticket_comment", "ticket_create", "ticket_list", "ticket_read",
+                        "ticket_update_status", "trace_read", "widget_render")
     assert CONTROL_TOOL_IDS == {"plan_update", "routine_create", "routine_update", "routine_delete", "template_update"}
     assert tuple(sorted(BUILTIN_TOOL_DEFINITIONS)) == TOOL_IDS
     assert all(tool_id == d.tool_id for tool_id, d in BUILTIN_TOOL_DEFINITIONS.items())
@@ -113,7 +116,8 @@ def test_builtin_required_actions_match_binding_grants():
     assert all(BUILTIN_TOOL_DEFINITIONS[tool].required_actions == ()
                for tool in ("routine_list", "routine_create", "routine_update", "routine_delete", "notify",
                             "ticket_create", "ticket_list", "ticket_read", "ticket_comment", "ticket_update_status",
-                            "template_read", "trace_read", "template_update"))
+                            "template_read", "trace_read", "template_update", "admin_overview", "run_list",
+                            "approval_list", "connector_status", "audit_search"))
     assert BUILTIN_TOOL_DEFINITIONS["plan_update"].risk_tier is ToolRiskTier.W
     assert BUILTIN_TOOL_DEFINITIONS["plan_update"].required_actions == ()
     assert BUILTIN_TOOL_DEFINITIONS["memory"].risk_tier is ToolRiskTier.W

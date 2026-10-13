@@ -34,6 +34,9 @@ class AgentSummary(ContractModel):
     mascot_color: MascotColor | None = None
     # Sửa đổi 12/10/2026 (F9): viewer có `agent.execute` trên agent (chỉ để hiển thị: thanh bên, ô "Giao cho").
     can_execute: bool = False
+    # Sửa đổi 13/10/2026: agent bind `template_update` (trợ lý quản trị, Spec 065) — dẫn xuất từ tool bind, không phải cờ trong
+    # Template; web dùng để hiện nút "Hỏi trợ lý" trên màn Quản trị mà không cần biết tên agent của từng org.
+    administers_template: bool = False
 
 
 class AgentPage(ContractModel):

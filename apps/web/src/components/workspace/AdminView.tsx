@@ -31,6 +31,8 @@ import { useDirectory } from '../../api/useDirectory';
 import { useAgentStats } from './agentStats';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { LoadingRegion, SkeletonTable } from '../common/Loading';
+import { useTablistKeys } from '../common/useTablistKeys';
+import { AskAssistantButton } from './adminAssistant';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { Modal } from '../common/Modal';
 import { TabPanel } from '../common/TabPanel';
@@ -115,8 +117,9 @@ function Table({ label, headers, children, empty, bare = false }: { label: strin
   const { t } = useTranslation();
   return (
     <div className={bare ? 'overflow-hidden' : 'rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden'}>
-      <div className="overflow-x-auto">
-        <table className="w-full text-[13px] border-collapse" aria-label={label}>
+      {/* Màn hẹp: cột giữ độ rộng tối thiểu và bảng cuộn ngang trong khung (có bóng ở mép còn nội dung), không ép chữ vỡ từng ký tự. */}
+      <div className="table-scroll overflow-x-auto">
+        <table className="w-full text-[13px] border-collapse" style={{ minWidth: Math.max(headers.length * 116, 560) }} aria-label={label}>
           <thead>
             <tr className="bg-[var(--sidebar)]">{headers.map((header) => <th key={header} className={TH}>{header}</th>)}</tr>
           </thead>
@@ -128,22 +131,60 @@ function Table({ label, headers, children, empty, bare = false }: { label: strin
   );
 }
 
+const CARD = 'rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden';
+const CARD_HEAD = 'flex flex-wrap items-end gap-3 border-b border-[var(--border)] px-4 py-3';
+
+/** Ô lọc có nhãn nhìn thấy (ô lọc không nhãn khó hiểu khi nhiều ô cùng ghi "Tất cả"). */
+function labeled(label: string, control: React.ReactNode) {
+  return <div className="flex flex-col gap-1 text-xs text-[var(--muted-foreground)]"><span>{label}</span>{control}</div>;
+}
+
+/** Khung chung của mọi tab Quản trị có bảng: tiêu đề, bộ lọc/nút ở đầu khung, ghi chú ngắn, rồi nội dung (bảng `bare`). */
+function AdminCard({ title, quiet, actions, hint, children }: { title: string; quiet?: boolean; actions?: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode }) {
+  // `quiet`: tab chỉ có một thẻ thì tab đã là tiêu đề; thẻ không lặp lại, chỉ giữ tên cho trình đọc màn hình.
+  return (
+    <section className={CARD} aria-label={title}>
+      <header className={`${CARD_HEAD}${quiet ? ' justify-end' : ''}`}>
+        <h2 className={quiet ? 'sr-only' : 'mr-auto self-center text-sm font-semibold'}>{title}</h2>
+        {actions}
+      </header>
+      {hint ? <div className="space-y-1 border-b border-[var(--border)] px-4 py-2 text-xs text-[var(--muted-foreground)]">{hint}</div> : null}
+      {children}
+    </section>
+  );
+}
+
 function Row({ children }: { children: React.ReactNode }) {
   return <tr className="border-b border-[var(--border)] last:border-b-0">{children}</tr>;
 }
 
-/** Mã dạng `run_<32 hex>` rất dài khó đọc trong bảng: hiện 8 ký tự đầu, mã đầy đủ ở tooltip và trong ngăn trace. */
+/** Mã dạng `run_<32 hex>` rất dài khó đọc trong bảng: hiện 8 ký tự đầu, bấm để chép mã đầy đủ. */
 function shortId(value: string): string {
   const match = /^([a-z]+)_([0-9a-f]{32})$/.exec(value);
   return match ? `${match[1]}_${match[2].slice(0, 8)}…` : value;
 }
 
+/** Mã rút gọn; bấm để chép mã đầy đủ (thay cho tooltip). Không có quyền clipboard thì mã đầy đủ vẫn ở ngăn trace. */
 function IdText({ value }: { value: string | null | undefined }) {
-  return value ? <span className="mono whitespace-nowrap" title={value}>{shortId(value)}</span> : <>—</>;
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  if (!value) return <>—</>;
+  const full = shortId(value) !== value;
+  if (!full) return <span className="mono whitespace-nowrap">{value}</span>;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(value); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { /* bỏ qua */ }
+  };
+  return (
+    <button type="button" className="mono whitespace-nowrap hover:underline" aria-label={t('admin.copyId', { id: value })} onClick={() => void copy()}>
+      {copied ? t('admin.copied') : shortId(value)}
+    </button>
+  );
 }
 
 function Mono({ value }: { value: string | number | null | undefined }) {
-  return value === null || value === undefined || value === '' ? <>—</> : <span className="mono break-all">{value}</span>;
+  if (value === null || value === undefined || value === '') return <>—</>;
+  // Giá trị ngắn (event, id agent, mã lỗi) giữ một dòng; chỉ chuỗi rất dài (digest, URL) mới được bẻ để không đẩy cột.
+  return <span className={`mono ${String(value).length > 48 ? 'break-all' : 'whitespace-nowrap'}`}>{value}</span>;
 }
 
 function LoadMore({ hasMore, loadingMore, onLoadMore }: { hasMore: boolean; loadingMore: boolean; onLoadMore: () => void }) {
@@ -196,7 +237,6 @@ export function OverviewTab({ devUser }: AdminViewProps) {
   ];
   return (
     <div className="space-y-4">
-      <p className="text-xs text-[var(--muted-foreground)]">{t('admin.overview.scopeHint', { time: dateTimeOrDash(data.window_start) })}</p>
       <div className="grid gap-4 md:grid-cols-3">
         {columns.map((column) => (
           <section key={column.key} aria-label={t(`admin.overview.${column.key}`)} className="rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden">
@@ -255,6 +295,7 @@ function RunsChartCard({ devUser }: AdminViewProps) {
       <div className="p-4">
         {stats.failed ? <p className="text-xs text-[var(--muted-foreground)]">{t('admin.overview.chartUnavailable')}</p> : (
           <>
+            {!stats.loading && total === 0 ? <p className="mb-2 text-xs text-[var(--muted-foreground)]">{t('admin.overview.chartEmpty')}</p> : null}
             <div className="flex h-24 items-end gap-[3px]" role="img" aria-label={t('admin.overview.chartLabel', { total, failed })}>
               {stats.hourly.map((value, index) => (
                 <span key={index} className={`flex-1 rounded-t-sm ${stats.hourlyFailed[index] ? 'bg-[var(--red)]' : 'bg-[var(--blue)] opacity-75'}`}
@@ -262,7 +303,7 @@ function RunsChartCard({ devUser }: AdminViewProps) {
                   title={t('admin.overview.chartBar', { hour: index - 23, runs: value, failed: stats.hourlyFailed[index] })} />
               ))}
             </div>
-            <div className="mt-1 flex justify-between text-[11px] text-[var(--muted-foreground)]">
+            <div className="mt-1 flex justify-between text-xs text-[var(--muted-foreground)]">
               <span>{t('admin.overview.chartStart')}</span><span>{t('admin.overview.chart18')}</span><span>{t('admin.overview.chartMid')}</span><span>{t('admin.overview.chart6')}</span><span>{t('admin.overview.chartNow')}</span>
             </div>
           </>
@@ -329,26 +370,21 @@ function RunsTab({ devUser }: AdminViewProps) {
     ...REQUEST_STATUSES.map((item) => ({ value: item, label: item === 'failed' ? `${item} · ${t('admin.queue.deadLetter')}` : item }))];
 
   // Bố cục như mock: mỗi nhóm là một thẻ, tiêu đề và bộ lọc (có nhãn phía trên) nằm chung hàng đầu thẻ.
-  const labeled = (label: string, control: React.ReactNode) => (
-    <div className="flex flex-col gap-1 text-xs text-[var(--muted-foreground)]"><span>{label}</span>{control}</div>
-  );
-  const CARD = 'rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden';
-  const CARD_HEAD = 'flex flex-wrap items-end gap-3 border-b border-[var(--border)] px-4 py-3';
 
   return (
     <div className="space-y-4">
       <section className={CARD} aria-label={t('admin.runs.title')}>
-        <header className={CARD_HEAD}>
-          <h2 className="mr-auto self-center text-sm font-semibold">{t('admin.runs.title')}</h2>
+        <header className={`${CARD_HEAD} justify-end`}>
+          <h2 className="sr-only">{t('admin.runs.title')}</h2>
           {labeled(t('admin.runs.statusFilter'),
             <Dropdown<'all' | RunStatus> options={statusOptions} value={status} onChange={setStatus} showCheckmark aria-label={t('admin.runs.statusFilter')} />)}
           {labeled(t('admin.runs.agentFilter'),
             <Dropdown<string> options={agentOptions} value={agent} onChange={setAgent} showCheckmark aria-label={t('admin.runs.agentFilter')} />)}
           {labeled(t('admin.range.label'), <RangeFilter value={range} onChange={setRange} />)}
         </header>
-        <p className="border-b border-[var(--border)] px-4 py-2 text-xs text-[var(--muted-foreground)]">
-          {t('admin.runs.traceHint')}{overview.data && !overview.data.trace_links_enabled ? ` ${t('admin.runs.traceNotConfigured')}` : ''}
-        </p>
+        {overview.data && !overview.data.trace_links_enabled && (
+          <p className="border-b border-[var(--border)] px-4 py-2 text-xs text-[var(--muted-foreground)]">{t('admin.runs.traceNotConfigured')}</p>
+        )}
         <ListState loading={runs.loading} error={runs.error} onRetry={runs.reload} columns={7} />
         {!runs.loading && !runs.error && (
           <Table bare label={t('admin.runs.title')} empty={runs.items.length === 0} headers={[
@@ -358,7 +394,7 @@ function RunsTab({ devUser }: AdminViewProps) {
             {runs.items.map((run) => (
               <tr key={run.run_id} className="cursor-pointer border-b border-[var(--border)] last:border-b-0 hover:bg-[var(--sidebar)]" onClick={() => setTraceRun(run)}>
                 <td className={TD}>
-                  <button type="button" className="underline decoration-dotted underline-offset-2 text-left hover:text-[var(--blue)]"
+                  <button type="button" className="inline-block py-0.5 underline decoration-dotted underline-offset-2 text-left hover:text-[var(--blue)] [@media(pointer:coarse)]:min-h-11"
                     aria-label={t('admin.runs.viewSteps', { id: run.run_id })} onClick={() => setTraceRun(run)}>
                     <IdText value={run.run_id} />
                   </button>{run.parent_run_id && <div className="text-xs text-[var(--muted-foreground)]">↳ <IdText value={run.parent_run_id} /></div>}
@@ -367,13 +403,13 @@ function RunsTab({ devUser }: AdminViewProps) {
                   <span className={`badge mono ${STATUS_TONE_BADGE_CLASS[RUN_STATUS_TONE[run.status]]}`}>{run.status}</span>
                   {run.wait_reason && <span className="ml-1 text-xs text-[var(--muted-foreground)]">{run.wait_reason}</span>}
                 </td>
-                <td className={TD}><Mono value={run.agent_id} /></td>
+                <td className={`${TD} whitespace-nowrap`}><Mono value={run.agent_id} /></td>
                 <td className={TD}><RefName refId={run.initiator_id} /></td>
                 <td className={TD}><Mono value={run.failure_code} /></td>
                 <td className={TD}>{dateTimeOrDash(run.created_at)}</td>
-                <td className={TD}>
+                <td className={`${TD} whitespace-nowrap`}>
                   {run.trace_url ? (
-                    <a href={run.trace_url} target="_blank" rel="noopener noreferrer" className="underline hover:text-[var(--blue)]" onClick={(event) => event.stopPropagation()}>
+                    <a href={run.trace_url} target="_blank" rel="noopener noreferrer" className="inline-block py-0.5 underline hover:text-[var(--blue)] [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center" onClick={(event) => event.stopPropagation()}>
                       {t('admin.runs.openTrace')}<span aria-hidden="true"> ↗</span>
                     </a>
                   ) : '—'}
@@ -443,40 +479,25 @@ function TraceTab({ devUser }: AdminViewProps) {
   const agentOptions: DropdownOption<string>[] = [{ value: 'all', label: t('admin.runs.allAgents') },
     ...agents.map((item) => ({ value: item.agent_id, label: item.name, sublabel: item.agent_id }))];
   const rangeOptions: DropdownOption<TraceRange>[] = (['24h', '7d', '14d'] as const).map((item) => ({ value: item, label: t(`traceTab.monitor.range.${item}`) }));
-  const labeled = (label: string, control: React.ReactNode) => (
-    <div className="flex flex-col gap-1 text-xs text-[var(--muted-foreground)]"><span>{label}</span>{control}</div>
-  );
   const latency = (ms: number | null | undefined) => (ms == null ? '—' : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 
-  const switcher = (
-    <div role="tablist" aria-label={t('traceTab.views')} className="flex gap-5 border-b border-[var(--border)] text-sm">
-      {(['overview', 'list'] as const).map((item) => (
-        <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)}
-          className={`-mb-px border-b-2 px-0.5 pb-2 ${view === item ? 'border-[var(--blue)] text-[var(--blue)]' : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}>
-          {t(`traceTab.view_${item}`)}
-        </button>
-      ))}
-    </div>
-  );
-  if (view === 'overview') {
-    return <div className="space-y-4">{switcher}<RunMonitoring devUser={devUser} /></div>;
-  }
+  if (view === 'overview') return <RunMonitoring devUser={devUser} onShowList={() => setView('list')} />;
 
   const filtered = (data.data?.traces ?? []).filter((row) => (state === 'all' || row.state === state) && (agent === 'all' || row.agent_id === agent));
   const rows = filtered.slice(0, shownCount);
   return (
     <div className="space-y-4">
-    {switcher}
     <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--background)]" aria-label={t('traceTab.title')}>
       <header className="flex flex-wrap items-end gap-3 border-b border-[var(--border)] px-4 py-3">
-        <h2 className="mr-auto self-center text-sm font-semibold">{t('traceTab.title')}</h2>
+        <h2 className="sr-only">{t('traceTab.title')}</h2>
+        <button type="button" className="btn ghost mr-auto self-center" onClick={() => setView('overview')}>← {t('traceTab.backToCharts')}</button>
         {labeled(t('traceTab.stateFilter'), <Dropdown<'all' | TraceState> options={stateOptions} value={state} onChange={setState} showCheckmark aria-label={t('traceTab.stateFilter')} />)}
         {labeled(t('admin.runs.agentFilter'), <Dropdown<string> options={agentOptions} value={agent} onChange={setAgent} showCheckmark aria-label={t('admin.runs.agentFilter')} />)}
         {labeled(t('traceTab.monitor.timeRange'), <Dropdown<TraceRange> options={rangeOptions} value={range} onChange={setRange} showCheckmark aria-label={t('traceTab.monitor.timeRange')} />)}
       </header>
       <p className="border-b border-[var(--border)] px-4 py-2 text-xs text-[var(--muted-foreground)]">{t('traceTab.hint')}</p>
       <div className="px-4 py-3 empty:hidden">
-        <LangSmithStates state={data.data?.state} errorType={data.data?.error_type} loading={data.loading} error={data.error} onRetry={data.reload}>
+        <LangSmithStates state={data.data?.state} errorType={data.data?.error_type} loading={data.loading} error={data.error} onRetry={data.reload} skeleton={<SkeletonTable columns={8} />}>
           {() => (<div role="status" className="space-y-1 text-xs text-[var(--muted-foreground)]">
             <p>{t('traceTab.counts', { total: data.data?.total ?? 0, matched: data.data?.matched ?? 0, shown: rows.length, filtered: filtered.length })}</p>
             {data.data?.truncated ? <p className="text-[var(--amber)]">{t('traceTab.monitor.truncated')}</p> : null}
@@ -496,7 +517,7 @@ function TraceTab({ devUser }: AdminViewProps) {
                 <td className={TD}>{dateTimeOrDash(row.started_at)}</td>
                 <td className={TD}>
                   {head ? (
-                    <button type="button" className="text-left underline decoration-dotted underline-offset-2 hover:text-[var(--blue)]"
+                    <button type="button" className="inline-block py-0.5 text-left underline decoration-dotted underline-offset-2 hover:text-[var(--blue)] [@media(pointer:coarse)]:min-h-11"
                       aria-label={t('traceTab.open', { id: head.run_id })} onClick={() => setOpen(head)}><Mono value={head.agent_id} /></button>
                   ) : row.trace_url ? (
                     <a href={row.trace_url} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-[var(--blue)]"
@@ -540,14 +561,13 @@ function ApprovalsTab({ devUser }: AdminViewProps) {
   const stateOptions: DropdownOption<'all' | ApprovalState>[] = [{ value: 'all', label: t('admin.all') },
     ...(['pending', 'expired', 'approved', 'rejected', 'superseded'] as const).map((item) => ({ value: item, label: t(`admin.approvals.state.${item}`) }))];
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <Dropdown options={kindOptions} value={kind} onChange={setKind} showCheckmark aria-label={t('admin.approvals.kindFilter')} />
-        <Dropdown options={stateOptions} value={state} onChange={setState} showCheckmark aria-label={t('admin.approvals.stateFilter')} />
-      </div>
+    <AdminCard quiet title={t('admin.tabs.approvals')} actions={<>
+      {labeled(t('admin.approvals.kindFilter'), <Dropdown options={kindOptions} value={kind} onChange={setKind} showCheckmark aria-label={t('admin.approvals.kindFilter')} />)}
+      {labeled(t('admin.approvals.stateFilter'), <Dropdown options={stateOptions} value={state} onChange={setState} showCheckmark aria-label={t('admin.approvals.stateFilter')} />)}
+    </>}>
       <ListState loading={approvals.loading} error={approvals.error} onRetry={approvals.reload} columns={8} />
       {!approvals.loading && !approvals.error && (
-        <Table label={t('admin.tabs.approvals')} empty={approvals.items.length === 0} headers={[
+        <Table bare label={t('admin.tabs.approvals')} empty={approvals.items.length === 0} headers={[
           t('admin.approvals.columns.proposal'), t('admin.approvals.columns.kind'), t('admin.approvals.columns.action'),
           t('admin.approvals.columns.state'), t('admin.approvals.columns.approver'), t('admin.approvals.columns.decision'),
           t('admin.approvals.columns.expires'), t('admin.approvals.columns.created')]}>
@@ -573,8 +593,8 @@ function ApprovalsTab({ devUser }: AdminViewProps) {
           ))}
         </Table>
       )}
-      {!approvals.error && <LoadMore hasMore={approvals.hasMore} loadingMore={approvals.loadingMore} onLoadMore={() => void approvals.loadMore()} />}
-    </div>
+      {!approvals.error && <div className="border-t border-[var(--border)] empty:hidden"><LoadMore hasMore={approvals.hasMore} loadingMore={approvals.loadingMore} onLoadMore={() => void approvals.loadMore()} /></div>}
+    </AdminCard>
   );
 }
 
@@ -583,20 +603,28 @@ function ApprovalsTab({ devUser }: AdminViewProps) {
 const REACHABILITY_TONE: Record<string, string> = { reachable: 'green', unreachable: 'red', blocked: 'red', misconfigured: 'amber', not_checked: '' };
 const DRIFT_TONE: Record<string, string> = { in_sync: 'green', drift: 'red', unknown: 'amber' };
 
+/** Giới hạn của tool hiện gọn một dòng ("20.000 · 1 MB · 60 s"); đủ chữ (ký tự, byte, giây) nằm ở tooltip. */
+const formatCount = (value: number, locale: string) => value.toLocaleString(locale);
+/** Đơn vị thập phân (1 MB = 1.000.000 byte): giới hạn khai báo là số tròn, đổi nhị phân sẽ ra "977 KB". */
+function formatBytes(bytes: number, locale: string): string {
+  if (bytes >= 1_000_000) return `${(Math.round(bytes / 100_000) / 10).toLocaleString(locale)} MB`;
+  if (bytes >= 1_000) return `${Math.round(bytes / 1_000).toLocaleString(locale)} KB`;
+  return `${bytes} B`;
+}
+
 function ConnectorsTab({ devUser }: AdminViewProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const connectors = useApiResource((signal) => getAdminConnectors({ devUser, signal }), [devUser], undefined, `admin:connectors:${devUser}`);
   if (connectors.error) return <ApiErrorBanner error={connectors.error} onRetry={connectors.reload} />;
   if (connectors.loading || !connectors.data) return <LoadingRegion loading label={t('admin.loading')} />;
   const { servers, tools, recent_calls: calls } = connectors.data;
   const c = (key: string) => t(`admin.connectors.columns.${key}`);
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <p className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.checkedNote')}</p>
-      <section className="space-y-2" aria-label={t('admin.connectors.servers')}>
-        <h2 className="text-sm font-semibold">{t('admin.connectors.servers')}</h2>
-        {servers.length === 0 ? <p className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.noServers')}</p> : (
-          <Table label={t('admin.connectors.servers')} empty={false} headers={[c('origin'), c('serverRef'), c('allowlisted'), c('reachability'),
+      <AdminCard title={t('admin.connectors.servers')}>
+        {servers.length === 0 ? <p className="px-4 py-3 text-xs text-[var(--muted-foreground)]">{t('admin.connectors.noServers')}</p> : (
+          <Table bare label={t('admin.connectors.servers')} empty={false} headers={[c('origin'), c('serverRef'), c('allowlisted'), c('reachability'),
             c('error'), c('latency'), c('checkedAt')]}>
             {servers.map((server) => (
               <Row key={`${server.origin}:${server.server_ref}`}>
@@ -611,17 +639,17 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
             ))}
           </Table>
         )}
-      </section>
-      <section className="space-y-2" aria-label={t('admin.connectors.tools')}>
-        <h2 className="text-sm font-semibold">{t('admin.connectors.tools')}</h2>
-        {tools.length === 0 ? <p className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.noTools')}</p> : (
-          <Table label={t('admin.connectors.tools')} empty={false} headers={[c('tool'), c('tier'), c('remoteTool'), c('digest'), c('drift'), c('agents'), c('limits')]}>
+      </AdminCard>
+      <AdminCard title={t('admin.connectors.tools')}>
+        {tools.length === 0 ? <p className="px-4 py-3 text-xs text-[var(--muted-foreground)]">{t('admin.connectors.noTools')}</p> : (
+          <Table bare label={t('admin.connectors.tools')} empty={false} headers={[c('tool'), c('tier'), c('remoteTool'), c('digest'), c('drift'), c('agents'), c('limits')]}>
             {tools.map((tool) => (
               <Row key={tool.tool_id}>
-                <td className={TD}><Mono value={tool.tool_id} /></td>
+                {/* Tên tool dài: được phép xuống dòng sau dấu _ (không bẻ giữa chữ) để bảng vừa khung. */}
+                <td className={`${TD} min-w-[200px]`}><span className="mono">{tool.tool_id.split('_').map((part, index) => <React.Fragment key={index}>{index > 0 && <>_<wbr /></>}{part}</React.Fragment>)}</span></td>
                 <td className={TD}><span className={`badge ${tool.risk_tier === 'W' || tool.risk_tier === 'X' ? 'red' : ''}`}>{tool.risk_tier}</span></td>
-                <td className={TD}><Mono value={tool.remote_tool} /></td>
-                <td className={TD} title={tool.input_schema_digest ?? undefined}><Mono value={tool.input_schema_digest ? tool.input_schema_digest.slice(0, 16) : null} /></td>
+                <td className={TD}>{tool.remote_tool === tool.tool_id ? <span className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.sameName')}</span> : <Mono value={tool.remote_tool} />}</td>
+                <td className={TD} title={tool.input_schema_digest ?? undefined}><Mono value={tool.input_schema_digest ? tool.input_schema_digest.slice(0, 12) : null} /></td>
                 <td className={TD}>
                   <span className={`badge ${DRIFT_TONE[tool.drift]}`}>{t(`admin.connectors.drift.${tool.drift}`)}</span>
                   {tool.drift_reason && <span className="block text-xs text-[var(--muted-foreground)]">{t(`admin.connectors.driftReason.${tool.drift_reason}`)}</span>}
@@ -629,8 +657,10 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
                 <td className={TD}><span className="flex flex-wrap gap-1">{tool.bound_agents.map((agent) => <span key={agent} className="badge mono">{agent}</span>)}</span></td>
                 <td className={TD}>
                   {tool.limits ? (
-                    <span className="mono text-xs" title={(tool.limits.custom ?? []).join(', ') || undefined}>
-                      {tool.limits.max_output_chars} · {tool.limits.max_response_bytes} B · {tool.limits.timeout_seconds}s
+                    <span className="mono whitespace-nowrap text-xs"
+                      title={t('admin.connectors.limitsFull', { chars: tool.limits.max_output_chars, bytes: tool.limits.max_response_bytes, seconds: tool.limits.timeout_seconds })
+                        + ((tool.limits.custom ?? []).length ? ` ${t('admin.connectors.limitsCustom', { names: (tool.limits.custom ?? []).join(', ') })}` : '')}>
+                      {formatCount(tool.limits.max_output_chars, i18n.language)} · {formatBytes(tool.limits.max_response_bytes, i18n.language)} · {tool.limits.timeout_seconds} s
                     </span>
                   ) : <Mono value={null} />}
                 </td>
@@ -638,11 +668,10 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
             ))}
           </Table>
         )}
-      </section>
-      <section className="space-y-2" aria-label={t('admin.connectors.calls')}>
-        <h2 className="text-sm font-semibold">{t('admin.connectors.calls')}</h2>
-        {calls.length === 0 ? <p className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.noCalls')}</p> : (
-          <Table label={t('admin.connectors.calls')} empty={false} headers={[c('time'), c('requester'), c('agent'), c('tool'), c('result'), c('duration')]}>
+      </AdminCard>
+      <AdminCard title={t('admin.connectors.calls')}>
+        {calls.length === 0 ? <p className="px-4 py-3 text-xs text-[var(--muted-foreground)]">{t('admin.connectors.noCalls')}</p> : (
+          <Table bare label={t('admin.connectors.calls')} empty={false} headers={[c('time'), c('requester'), c('agent'), c('tool'), c('result'), c('duration')]}>
             {calls.map((call) => (
               <Row key={call.sequence}>
                 <td className={TD}>{dateTimeOrDash(call.created_at)}</td>
@@ -655,7 +684,7 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
             ))}
           </Table>
         )}
-      </section>
+      </AdminCard>
     </div>
   );
 }
@@ -668,19 +697,23 @@ function AuditTab({ devUser }: AdminViewProps) {
   const [filters, setFilters] = useState({ action: '', actor: '' });
   const [decision, setDecision] = useState<'all' | 'allow' | 'deny'>('all');
   const [range, setRange] = useState<Range>('all');
+  // Mặc định chỉ sự kiện quan trọng: lượt xem thường lệ (admin.view, *.read) chiếm gần hết dòng và chìm các sự kiện thật.
+  const [scope, setScope] = useState<'significant' | 'all'>('significant');
   const load = useCallback((cursor?: string, signal?: AbortSignal) => listAdminAudit({
     devUser, signal, query: {
       action: filters.action.trim() || undefined, actor_id: filters.actor.trim() || undefined,
-      decision: decision === 'all' ? undefined : decision, since: sinceOf(range), cursor,
+      decision: decision === 'all' ? undefined : decision, since: sinceOf(range), scope, cursor,
     },
-  }), [devUser, filters, decision, range]);
-  const audit = usePagedList(load, [load], `admin:audit:${devUser}:${JSON.stringify(filters)}:${decision}:${range}`);
+  }), [devUser, filters, decision, range, scope]);
+  const audit = usePagedList(load, [load], `admin:audit:${devUser}:${JSON.stringify(filters)}:${decision}:${range}:${scope}`);
+  const scopeOptions: DropdownOption<'significant' | 'all'>[] = [
+    { value: 'significant', label: t('admin.audit.scopeSignificant') }, { value: 'all', label: t('admin.audit.scopeAll') }];
   const decisionOptions: DropdownOption<'all' | 'allow' | 'deny'>[] = [
     { value: 'all', label: t('admin.all') }, { value: 'allow', label: 'allow' }, { value: 'deny', label: 'deny' }];
   const input = 'h-[var(--control-height)] px-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-xs min-w-[180px]';
   return (
-    <div className="space-y-3">
-      <form className="flex flex-wrap items-end gap-2.5" onSubmit={(event) => { event.preventDefault(); setFilters(draft); }}>
+    <AdminCard quiet title={t('admin.tabs.audit')}
+      actions={<form className="flex flex-wrap items-end gap-2.5" onSubmit={(event) => { event.preventDefault(); setFilters(draft); }}>
         <label className="text-xs text-[var(--muted-foreground)] flex flex-col gap-1">
           {t('admin.audit.action')}
           <input className={input} value={draft.action} placeholder={t('admin.audit.actionPlaceholder')}
@@ -691,13 +724,14 @@ function AuditTab({ devUser }: AdminViewProps) {
           <input className={input} value={draft.actor} placeholder={t('admin.audit.actorPlaceholder')}
             onChange={(event) => setDraft({ ...draft, actor: event.target.value })} />
         </label>
-        <Dropdown options={decisionOptions} value={decision} onChange={setDecision} showCheckmark aria-label={t('admin.audit.decisionFilter')} />
-        <RangeFilter value={range} onChange={setRange} />
+        {labeled(t('admin.audit.decisionFilter'), <Dropdown options={decisionOptions} value={decision} onChange={setDecision} showCheckmark aria-label={t('admin.audit.decisionFilter')} />)}
+        {labeled(t('admin.range.label'), <RangeFilter value={range} onChange={setRange} />)}
+        {labeled(t('admin.audit.scope'), <Dropdown options={scopeOptions} value={scope} onChange={setScope} showCheckmark aria-label={t('admin.audit.scope')} />)}
         <button type="submit" className="btn">{t('admin.audit.search')}</button>
-      </form>
+      </form>}>
       <ListState loading={audit.loading} error={audit.error} onRetry={audit.reload} columns={7} />
       {!audit.loading && !audit.error && (
-        <Table label={t('admin.tabs.audit')} empty={audit.items.length === 0} headers={[
+        <Table bare label={t('admin.tabs.audit')} empty={audit.items.length === 0} headers={[
           t('admin.audit.columns.time'), t('admin.audit.columns.event'), t('admin.audit.columns.actor'), t('admin.audit.columns.agent'),
           t('admin.audit.columns.resource'), t('admin.audit.columns.decision'), t('admin.audit.columns.reason')]}>
           {audit.items.map((item) => (
@@ -713,8 +747,8 @@ function AuditTab({ devUser }: AdminViewProps) {
           ))}
         </Table>
       )}
-      {!audit.error && <LoadMore hasMore={audit.hasMore} loadingMore={audit.loadingMore} onLoadMore={() => void audit.loadMore()} />}
-    </div>
+      {!audit.error && <div className="border-t border-[var(--border)] empty:hidden"><LoadMore hasMore={audit.hasMore} loadingMore={audit.loadingMore} onLoadMore={() => void audit.loadMore()} /></div>}
+    </AdminCard>
   );
 }
 
@@ -1020,6 +1054,40 @@ function RoleDeleteDialog({ devUser, role, templateVersion, propose, onClose, on
   );
 }
 
+/** Quyền của một role gom theo action (mỗi action một dòng, liệt kê tài nguyên) thay cho mỗi cặp một chip dài: một role có thể có
+ *  hàng chục quyền. Action có nhiều hơn PERMISSION_INLINE tài nguyên thu gọn thành một dòng đếm, bấm mở ra. */
+const PERMISSION_INLINE = 3;
+
+export function PermissionGroups({ permissions }: { permissions: { action: string; resource: string }[] }) {
+  const { t } = useTranslation();
+  const groups = new Map<string, string[]>();
+  permissions.forEach((permission) => groups.set(permission.action, [...(groups.get(permission.action) ?? []), permission.resource]));
+  if (groups.size === 0) return <>—</>;
+  return (
+    <ul className="space-y-1.5" aria-label={t('admin.roles.columns.permissions')}>
+      {[...groups.entries()].map(([action, resources]) => {
+        const chips = resources.map((resource) => <span key={resource} className="badge mono whitespace-nowrap">{resource}</span>);
+        return resources.length > PERMISSION_INLINE ? (
+          <li key={action}>
+            <details className="group">
+              <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+                <span className="mono font-medium">{action}</span>
+                <span className="text-xs text-[var(--muted-foreground)]">{t('admin.roles.resourceCount', { count: resources.length })}</span>
+                <span aria-hidden="true" className="text-xs text-[var(--muted-foreground)] transition-transform group-open:rotate-90">›</span>
+              </summary>
+              <span className="mt-1 flex flex-wrap gap-1">{chips}</span>
+            </details>
+          </li>
+        ) : (
+          <li key={action} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="mono font-medium">{action}</span>{chips}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function RolesTab({ devUser }: AdminViewProps) {
   const { t } = useTranslation();
   const roles = useApiResource((signal) => getAdminRoles({ devUser, signal }), [devUser], undefined, `admin:roles:${devUser}`);
@@ -1051,24 +1119,21 @@ function RolesTab({ devUser }: AdminViewProps) {
     setProposed(true);
   };
   return (
-    <div className="space-y-3">
-      <p className="text-xs text-[var(--muted-foreground)]">{t('admin.roles.note')}</p>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-[var(--muted-foreground)]">
-          {view.can_manage ? t('admin.roles.manageOn') : propose ? t('admin.roles.proposeOnly') : t('admin.roles.manageOff')}
-        </p>
-        {editable && (
-          <button type="button" className="btn primary"
-            onClick={() => setEditing({ creating: true, draft: { roleId: '', title: '', responsibilities: '', reportsTo: null, permissions: [] } })}>
-            + {t('admin.roles.create')}
-          </button>
-        )}
-      </div>
-      {savedVersion !== null && (
-        <p className="text-xs text-[var(--green)]" role="status">{t('admin.roles.saved', { version: savedVersion })}</p>
-      )}
-      {proposed && <p className="text-xs text-[var(--green)]" role="status">{t('admin.roles.submitted')}</p>}
-      <Table label={t('admin.roles.title')} empty={roleList.length === 0} headers={[
+    <>
+    <AdminCard quiet title={t('admin.roles.title')}
+      actions={editable ? (
+        <button type="button" className="btn primary"
+          onClick={() => setEditing({ creating: true, draft: { roleId: '', title: '', responsibilities: '', reportsTo: null, permissions: [] } })}>
+          + {t('admin.roles.create')}
+        </button>
+      ) : undefined}
+      hint={<>
+        <p>{t('admin.roles.note')}</p>
+        <p>{view.can_manage ? t('admin.roles.manageOn') : propose ? t('admin.roles.proposeOnly') : t('admin.roles.manageOff')}</p>
+        {savedVersion !== null && <p className="text-[var(--green)]" role="status">{t('admin.roles.saved', { version: savedVersion })}</p>}
+        {proposed && <p className="text-[var(--green)]" role="status">{t('admin.roles.submitted')}</p>}
+      </>}>
+      <Table bare label={t('admin.roles.title')} empty={roleList.length === 0} headers={[
         t('admin.roles.columns.role'), t('admin.roles.columns.title'), t('admin.roles.columns.reportsTo'),
         t('admin.roles.columns.permissions'), ...(editable ? [t('admin.roles.columns.actions')] : []),
       ]}>
@@ -1076,25 +1141,22 @@ function RolesTab({ devUser }: AdminViewProps) {
           <Row key={role.role_id}>
             {/* Id role ngắn: giữ một dòng, không để `Mono` (break-all) bẻ giữa chữ. */}
             <td className={`${TD} whitespace-nowrap`}><span className="mono">{role.role_id}</span></td>
-            <td className={TD}>
+            <td className={`${TD} min-w-[200px] max-w-[320px]`}>
               {role.title}
               {role.responsibilities && <div className="text-xs text-[var(--muted-foreground)]">{role.responsibilities}</div>}
             </td>
             <td className={`${TD} whitespace-nowrap`}>{role.reports_to ? <span className="mono">{role.reports_to}</span> : '—'}</td>
-            <td className={TD}>
-              <span className="flex flex-wrap gap-1">
-                {(role.permissions ?? []).map((permission, index) => (
-                  <span key={`${permission.action}:${permission.resource}:${index}`} className="badge mono">{permission.action} → {permission.resource}</span>
-                ))}
-              </span>
+            <td className={`${TD} min-w-[360px]`}>
+              <PermissionGroups permissions={role.permissions ?? []} />
             </td>
             {editable && (
               <td className={TD}>
-                <span className="flex gap-1.5">
-                  <button type="button" className="btn ghost" onClick={() => setEditing({ creating: false, draft: draftOf(role) })}>
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <button type="button" className="btn" onClick={() => setEditing({ creating: false, draft: draftOf(role) })}>
                     {t('admin.roles.edit')}
                   </button>
-                  <button type="button" className="btn ghost" onClick={() => setDeleting(role)}>
+                  {/* Xóa khác Sửa về màu và cách ra một khoảng: hai nút đứng sát nhau dễ bấm nhầm. */}
+                  <button type="button" className="btn ghost ml-2 !text-[var(--red)] hover:!bg-[var(--red-soft)]" onClick={() => setDeleting(role)}>
                     {t('admin.roles.delete')}
                   </button>
                 </span>
@@ -1103,6 +1165,7 @@ function RolesTab({ devUser }: AdminViewProps) {
           </Row>
         ))}
       </Table>
+    </AdminCard>
       {editing && (
         <RoleFormModal devUser={devUser} creating={editing.creating} initial={editing.draft}
           roleOptions={roleOptions} templateVersion={view.template_version} propose={propose}
@@ -1112,7 +1175,7 @@ function RolesTab({ devUser }: AdminViewProps) {
         <RoleDeleteDialog devUser={devUser} role={deleting} templateVersion={view.template_version} propose={propose}
           onClose={() => setDeleting(null)} onDeleted={onSaved} onProposed={onProposed} />
       )}
-    </div>
+    </>
   );
 }
 
@@ -1121,6 +1184,7 @@ function RolesTab({ devUser }: AdminViewProps) {
  * tab Yêu cầu sửa Template để admin duyệt/từ chối. */
 export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab }) => {
   const { t } = useTranslation();
+  const onTabKeys = useTablistKeys();
   const [tab, setTab] = useState<Tab>(() => TABS.find((item) => item === initialTab) ?? 'overview');
   const overview = useApiResource((signal) => getAdminOverview({ devUser, signal }), [devUser], undefined, `admin:overview:${devUser}`);
   const pendingChanges = useApiResource<{ items?: unknown[] } | null>((signal) => TEMPLATE_CHANGE_REQUESTS_UI
@@ -1132,16 +1196,19 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab }) => 
   return (
     <section className="space-y-4" aria-label={t('admin.title')}>
       {/* Màn hẹp: 8 tab rộng hơn màn hình, cuộn ngang trong hàng tab thay vì làm tràn cả trang. */}
-      <div className="overflow-x-auto pb-px">
-        <div className="tabs min-w-max" role="tablist" aria-label={t('admin.title')}>
+      <div className="flex items-center gap-3">
+      <div className="table-scroll min-w-0 flex-1 overflow-x-auto pb-px">
+        <div className="tabs min-w-max" role="tablist" aria-label={t('admin.title')} onKeyDown={onTabKeys}>
           {TABS.map((item) => (
-            <button key={item} type="button" role="tab" aria-selected={tab === item}
-              className={`tab !px-4 !py-2 !text-[14px] ${tab === item ? 'active' : ''}`} onClick={() => setTab(item)}>
+            <button key={item} type="button" role="tab" aria-selected={tab === item} tabIndex={tab === item ? 0 : -1}
+              className={`tab !px-4 !py-2 !text-[14px] [@media(pointer:coarse)]:!min-h-11 ${tab === item ? 'active' : ''}`} onClick={() => setTab(item)}>
               {t(`admin.tabs.${item}`)}
-              {tabCount[item] ? <span className="ml-1.5 rounded-full bg-[color-mix(in_srgb,var(--red)_14%,transparent)] px-1.5 text-[11px] font-medium text-[var(--red)]" aria-label={t('admin.tabCount', { n: tabCount[item] })}>{tabCount[item]}</span> : null}
+              {tabCount[item] ? <span className="ml-1.5 rounded-full bg-[color-mix(in_srgb,var(--red)_14%,transparent)] px-1.5 text-xs font-medium text-[var(--red)]" aria-label={t('admin.tabCount', { n: tabCount[item] })}>{tabCount[item]}</span> : null}
             </button>
           ))}
         </div>
+      </div>
+      <AskAssistantButton />
       </div>
       <TabPanel active={tab === 'overview'}><OverviewTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'template'}>

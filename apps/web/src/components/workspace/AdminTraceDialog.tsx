@@ -5,6 +5,7 @@ import { getAdminRunTrace, type AdminRunTraceView, type AdminRunView } from '../
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { RUN_STATUS_TONE, STATUS_TONE_BADGE_CLASS } from './apiLabels';
+import { AskAssistantButton } from './adminAssistant';
 import { Detail, errorHintKey, formatMs, SpanFilters, SpanList, Stat, useSpanTree } from './traceParts';
 
 function TraceBody({ trace, status }: { trace: AdminRunTraceView; status: AdminRunView['status'] }) {
@@ -69,6 +70,7 @@ export function AdminTraceDialog({ devUser, run, onClose }: { devUser: string; r
             <h2 className="text-[15px] font-semibold">{t('admin.trace.heading')} · <span className="mono break-all">{run.run_id}</span></h2>
             <p className="text-xs text-[var(--muted-foreground)]">{run.agent_id} · {run.initiator_id}</p>
           </div>
+          <AskAssistantButton label="assistant.askRun" prompt={t('assistant.promptRun', { run: run.run_id })} />
           {traceUrl ? (
             <a href={traceUrl} target="_blank" rel="noopener noreferrer" className="btn ghost">{t('admin.trace.openExternal')}<span aria-hidden="true"> ↗</span></a>
           ) : (

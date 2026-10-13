@@ -1,7 +1,6 @@
 /* Màn Cấu hình Template (Spec 061). Sinh từ CSS của mock index.html, bọc trong .tpl để không ảnh hưởng màn khác. */
-.tpl{--bg:#ffffff;--surface:#f6f7f9;--raised:#ffffff;--fg:#16171b;--muted:#5b5f6e;--line:#e3e5ea;--line-strong:#c9ccd5;--hover:#eef0f4;--accent:#2563eb;--accent-hover:#1d52c9;--accent-fg:#ffffff;--accent-soft:#e9f0ff;--ok:#136b41;--ok-soft:#e6f5ec;--warn:#7a5000;--warn-soft:#fff4d6;--bad:#b3261e;--bad-soft:#fbe9e7;--chip:#eceef3;--code:#f4f5f8;--sans:"Inter",system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:"JetBrains Mono",ui-monospace,Consolas,"Liberation Mono",monospace;color-scheme:light;position:relative;background:var(--bg);color:var(--fg);font:400 14px/1.5 var(--sans);display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
-[data-theme="dark"] .tpl{--bg:#121317;--surface:#181a20;--raised:#1c1e25;--fg:#eceef3;--muted:#a2a7b5;--line:#2a2d36;--line-strong:#3d414d;--hover:#23262f;--accent:#7aa2ff;--accent-hover:#97b5ff;--accent-fg:#0d1426;--accent-soft:#1f2b48;--ok:#7ed9aa;--ok-soft:#1d3327;--warn:#ecc46f;--warn-soft:#3a2f16;--bad:#ff9d96;--bad-soft:#40211f;--chip:#262933;--code:#16181e;color-scheme:dark}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]):not([data-theme="dark"]) .tpl{--bg:#121317;--surface:#181a20;--raised:#1c1e25;--fg:#eceef3;--muted:#a2a7b5;--line:#2a2d36;--line-strong:#3d414d;--hover:#23262f;--accent:#7aa2ff;--accent-hover:#97b5ff;--accent-fg:#0d1426;--accent-soft:#1f2b48;--ok:#7ed9aa;--ok-soft:#1d3327;--warn:#ecc46f;--warn-soft:#3a2f16;--bad:#ff9d96;--bad-soft:#40211f;--chip:#262933;--code:#16181e;color-scheme:dark}}
+/* Cùng token với toàn ứng dụng (styles.css, có sẵn bản sáng/tối): editor không còn bảng màu riêng. */
+.tpl{--bg:var(--background);--surface:var(--sidebar);--raised:var(--card);--fg:var(--foreground);--muted:var(--muted-foreground);--line:var(--border);--line-strong:var(--input);--hover:var(--sidebar-accent);--accent:var(--blue);--accent-hover:color-mix(in srgb,var(--blue) 86%,var(--foreground));--accent-fg:var(--background);--accent-soft:var(--blue-soft);--ok:var(--green);--ok-soft:var(--green-soft);--warn:var(--amber);--warn-soft:var(--amber-soft);--bad:var(--red);--bad-soft:var(--red-soft);--chip:var(--secondary);--code:var(--muted);--sans:"Inter",system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:"JetBrains Mono",ui-monospace,Consolas,"Liberation Mono",monospace;position:relative;background:var(--bg);color:var(--fg);font:400 14px/1.5 var(--sans);display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
 .tpl *{box-sizing:border-box}
 .tpl{margin:0;background:var(--bg);color:var(--fg);font:400 14px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
 .tpl ::selection{background:var(--accent-soft);color:var(--fg)}
@@ -147,7 +146,8 @@
 /* Hover ⓘ thay cho đoạn chú thích hiện sẵn (bản mock mới nhất) */
 .tpl .lbl-row{display:flex;align-items:center;gap:6px;min-width:0}
 .tpl .hint-wrap{position:relative;display:inline-flex}
-.tpl .hint-btn{display:inline-grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--muted);cursor:pointer}
+.tpl .hint-btn{display:inline-grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--muted);cursor:pointer}
+@media (pointer:coarse){.tpl .hint-btn{width:40px;height:40px;margin:-8px}}
 .tpl .hint-btn:hover{background:var(--hover);color:var(--fg)}
 .tpl .hint-card{display:none;position:absolute;left:0;top:calc(100% + 6px);z-index:30;width:min(320px,80vw);padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--raised);box-shadow:0 8px 24px rgba(0,0,0,.14);font-size:12.5px;font-weight:400;line-height:1.5;color:var(--fg)}
 .tpl .hint-wrap:hover .hint-card,.tpl .hint-wrap:focus-within .hint-card,.tpl .hint-wrap.open .hint-card{display:block}

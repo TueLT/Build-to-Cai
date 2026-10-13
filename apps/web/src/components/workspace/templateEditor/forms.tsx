@@ -55,7 +55,7 @@ export function TemplateForm() {
   const e = 'template';
   return (
     <>
-      <Section title={tr('Thông tin chung')}>
+      <Section>
         <Grid3>
           <Txt e={e} p="template_id" label={tr('Mã Template')} ro mono />
           <Txt e={e} p="org_id" label={tr('Tổ chức áp dụng')} ro mono />
@@ -64,7 +64,7 @@ export function TemplateForm() {
         <Txt e={e} p="name" label={tr('Tên hiển thị')} help={tr('Hiển thị đầu trang và trong danh sách Template của tổ chức.')} />
         <Txt e={e} p="description" label={tr('Mô tả')} multi rows={3} />
       </Section>
-      <Section title={tr('Nguồn nội dung ngoài Template')}>
+      <Section>
         <Callout kind="info">{tr('Template chỉ chứa cấu hình. Nội dung nằm ở nguồn bên ngoài (Drive, connector), nên không khai nội dung ở đây. Nguồn khai ở Kho tri thức, Công cụ và từng Agent.')}</Callout>
       </Section>
     </>

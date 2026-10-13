@@ -151,6 +151,11 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "progress.tool.ticket_update_status": "đổi trạng thái ticket {detail}",
     "progress.tool.template_read": "đọc Template {detail}",
     "progress.tool.trace_read": "đọc trace {detail}",
+    "progress.tool.admin_overview": "xem tổng quan quản trị",
+    "progress.tool.run_list": "xem danh sách run {detail}",
+    "progress.tool.approval_list": "xem danh sách phê duyệt {detail}",
+    "progress.tool.connector_status": "xem trạng thái kết nối MCP",
+    "progress.tool.audit_search": "tìm audit {detail}",
     "progress.tool_skill_requested": "dùng kỹ năng {detail} (được yêu cầu)",
     # Kế hoạch (Spec 042, plan & execute): câu chữ platform, không gắn use case.
     "plan.approval_title": "Kế hoạch của {agent}: {title}",

@@ -36,6 +36,11 @@
   --amber: #986100;
   --amber-soft: #fff8e7;
   --purple: #7551b8;
+  /* Màu chuỗi thứ 5–8 của biểu đồ nhiều chuỗi (AreaChart); bản tối ở khối [data-theme="dark"]. */
+  --chart-5: #7c3aed;
+  --chart-6: #0e7490;
+  --chart-7: #be185d;
+  --chart-8: #4d7c0f;
   --purple-soft: #f5f0fc;
   --red: #b42318;
   --red-soft: #fff1ef;
@@ -124,6 +129,10 @@
   --amber: #e5bb62;
   --amber-soft: #3b311d;
   --purple: #c4a6f7;
+  --chart-5: #a78bfa;
+  --chart-6: #22d3ee;
+  --chart-7: #f472b6;
+  --chart-8: #a3e635;
   --purple-soft: #342840;
   --red: #fda29b;
   --red-soft: #452623;
@@ -1281,6 +1290,40 @@ button:active > .mascot-grab.is-lifted {
     animation: none !important;
   }
 }
+
+
+/* Bảng cuộn ngang (Table của màn Quản trị): bóng ở mép còn nội dung bị cuộn khuất, mất khi cuộn tới mép. Kỹ thuật `background-attachment`
+   local/scroll: lớp phủ nền cùng màu nền che bóng khi đã tới mép. */
+.table-scroll {
+  background:
+    linear-gradient(to right, var(--background) 30%, transparent) left center / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--background) 30%, transparent) right center / 28px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / .16), transparent) left center / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / .16), transparent) right center / 12px 100% no-repeat scroll;
+}
+
+
+/* Ô nhập, ô chọn, ô văn bản dùng chung (`class="control"`: Tickets, lịch chạy định kỳ). Cùng chiều cao và token với `.btn`; textarea tự
+   đặt `!h-auto`. Trước đây lớp này không có kiểu nên ô nhập không có viền. */
+.control {
+  display: block;
+  min-height: var(--control-height);
+  padding: 0 var(--s3);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-base);
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+textarea.control { padding-block: var(--s2); line-height: 1.5; resize: vertical; }
+select.control { padding-right: var(--s2); }
+.control::placeholder { color: var(--muted-foreground); }
+.control:hover:not(:disabled) { border-color: var(--muted-foreground); }
+.control:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-color: var(--ring); }
+.control:disabled { opacity: .55; cursor: not-allowed; }
+@media (pointer: coarse) { .control { min-height: 44px; } }
 
 /* Workspace Intelligent UI (bản thử): khối hiện dần khi widget đang dựng, thanh số liệu mọc từ trái, viền sáng khi đang dựng. */
 @keyframes iw-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

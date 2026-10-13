@@ -181,16 +181,7 @@ class AgentLifecycleServices:
         pin, template = self._current(org)
         grant = self._grantable(context, template, pin.version)
         self._check_no_escalation(body, template, grant)
-        try:
-            member = AgentMember(
-                member_id=body.member_id, display_name=body.display_name, position=body.position,
-                responsibilities=body.responsibilities, supervisor_role=body.supervisor_role,
-                reports_to=body.reports_to, model_ref=body.model_ref or DEFAULT_MODEL_REF,
-                delegates=tuple(body.delegates), tools=tuple(body.tools), corpora=tuple(body.corpora),
-                effects=tuple(body.effects), skills=tuple(body.skills), instructions=body.instructions,
-                mascot_color=body.mascot_color)
-        except ValidationError as exc:
-            raise ApiError(422, "invalid_configuration", str(exc)) from exc
+        member = agent_member_from(body)
         with self.engine.begin() as conn:
             lock_org(conn, org)
             replay = self._replay(org, caller, idempotency_key, digest, conn=conn)
@@ -307,6 +298,20 @@ class AgentLifecycleServices:
     def _remember(conn, org, agent_id, revision, caller, key, digest, response):
         conn.execute(insert(agent_config_revisions).values(org_id=org, agent_id=agent_id, revision=revision,
             actor_id=caller, idempotency_key=key, request_digest=digest, response=response))
+
+
+def agent_member_from(body) -> AgentMember:
+    """`AgentMember` từ lệnh tạo agent (422 `invalid_configuration` khi field không hợp lệ). Dùng chung với `template_update`."""
+    try:
+        return AgentMember(
+            member_id=body.member_id, display_name=body.display_name, position=body.position,
+            responsibilities=body.responsibilities, supervisor_role=body.supervisor_role,
+            reports_to=body.reports_to, model_ref=body.model_ref or DEFAULT_MODEL_REF,
+            delegates=tuple(body.delegates), tools=tuple(body.tools), corpora=tuple(body.corpora),
+            effects=tuple(body.effects), skills=tuple(body.skills), instructions=body.instructions,
+            mascot_color=body.mascot_color)
+    except ValidationError as exc:
+        raise ApiError(422, "invalid_configuration", str(exc)) from exc
 
 
 def _digest(payload) -> str:

@@ -109,15 +109,11 @@ const editor = (title: string) => screen.getByRole('region', { name: title });
 const saveButton = () => screen.getByRole('button', { name: /^Lưu thành v/ });
 
 describe('TemplateEditorView', () => {
-  it('dải số liệu đầu màn và số liệu 24 giờ của agent đang xem (cột phải có thẻ Tác động)', async () => {
+  it('số liệu 24 giờ của agent đang xem (cột phải có thẻ Tác động)', async () => {
     server();
     render(<TemplateEditorView devUser={ADMIN} />);
-    const strip = await screen.findByRole('region', { name: 'Tổng quan Template' });
-    expect(within(strip).getByText('v2')).toBeInTheDocument();
-    expect(await within(strip).findByText('Chạy 24h')).toBeInTheDocument();
-    expect(within(strip).getByText('14')).toBeInTheDocument();
-    expect(within(strip).getByText('Chờ duyệt').closest('.tp-kpi')).toHaveTextContent('3');
-    expect(within(strip).getByText('Lỗi 24h').closest('.tp-kpi')).toHaveTextContent('1');
+    await screen.findByRole('navigation', { name: 'Các mục cấu hình' });
+    expect(screen.queryByRole('region', { name: 'Tổng quan Template' })).not.toBeInTheDocument(); // dải số liệu đã bỏ khỏi đầu màn
     fireEvent.click(within(nav()).getByRole('button', { name: 'Agent stock-analyst' }));
     const row = await screen.findByLabelText('Số liệu 24 giờ của agent này');
     expect(row).toHaveTextContent('10');
@@ -130,9 +126,7 @@ describe('TemplateEditorView', () => {
   it('không có quyền xem số liệu (403) thì ẩn số liệu hoạt động, vẫn sửa được Template', async () => {
     server({ statsDenied: true });
     render(<TemplateEditorView devUser={ADMIN} />);
-    const strip = await screen.findByRole('region', { name: 'Tổng quan Template' });
-    expect(within(strip).getByText('v2')).toBeInTheDocument();
-    await waitFor(() => expect(within(strip).queryByText('Chạy 24h')).not.toBeInTheDocument());
+    await screen.findByRole('navigation', { name: 'Các mục cấu hình' });
     fireEvent.click(within(nav()).getByRole('button', { name: 'Agent stock-analyst' }));
     expect(screen.queryByLabelText('Số liệu 24 giờ của agent này')).not.toBeInTheDocument();
     expect(screen.queryByText('Tác động của stock-analyst')).not.toBeInTheDocument();
@@ -474,7 +468,7 @@ describe('TemplateEditorView — lịch sử version', () => {
     server();
     render(<TemplateEditorView devUser={ADMIN} />);
     fireEvent.click(await screen.findByRole('button', { name: /v2 đang áp dụng/ }));
-    const list = await screen.findByRole('list', { name: 'Lịch sử version' });
+    const list = await screen.findByRole('list', { name: 'Lịch sử chỉnh sửa' });
     const rows = within(list).getAllByRole('listitem');
     expect(rows).toHaveLength(2);
     expect(within(rows[0]).getByText('v2')).toBeInTheDocument();
@@ -482,7 +476,7 @@ describe('TemplateEditorView — lịch sử version', () => {
     expect(within(rows[0]).getByText('Đổi mô tả cho rõ')).toBeInTheDocument();
     expect(within(rows[1]).getByText('(không có ghi chú)')).toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('list', { name: 'Lịch sử version' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Lịch sử chỉnh sửa' })).not.toBeInTheDocument();
   });
 });
 

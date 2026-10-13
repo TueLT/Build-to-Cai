@@ -27,9 +27,12 @@ LLM_SELECT = ["id", "name", "start_time", "end_time", "error", "extra", "prompt_
 FEEDBACK_SELECT = ["id", "start_time", "feedback_stats"]
 TRACE_WINDOWS = 8
 TRACE_WINDOW_MAX = 700
+# LangSmith giới hạn tốc độ /runs/query: 8 luồng song song bị 429, 4 luồng chạy ổn (đo 14 ngày, 526 trace: 2,4 giây so với 21 giây tuần tự).
+TRACE_WORKERS = 4
 TRACE_LIST_MAX = TRACE_WINDOWS * TRACE_WINDOW_MAX
 MAX_RUNS = TRACE_LIST_MAX
 TRACE_LIST_SELECT = ["id", "name", "start_time", "end_time", "error", "total_tokens", "total_cost"]
+COST_SELECT = ["id", "start_time", "error", "prompt_tokens", "completion_tokens", "total_tokens", "total_cost"]
 UNKNOWN_MODEL = "—"
 
 
@@ -50,7 +53,7 @@ def _read_windows(settings: TracingSettings, since: datetime, until: datetime, s
 
     Chia khoảng thời gian thành TRACE_WINDOWS đoạn đọc song song (mỗi đoạn tự phân trang), nên thời gian không tỷ lệ với
     tổng số run. Mỗi đoạn tối đa TRACE_WINDOW_MAX; đoạn nào chạm trần thì `truncated`. Không truyền `limit` (SDK dùng nó làm
-    cỡ trang, API chỉ nhận tối đa 100). Nếu LangSmith từ chối lọc theo `end_time` (lỗi API, không phải lỗi mạng/khóa) thì quay
+    cỡ trang, API chỉ nhận tối đa 100). Nếu LangSmith từ chối (429 giới hạn tốc độ hay lỗi API, không phải lỗi mạng/khóa) thì quay
     lại quét tuần tự cả khoảng một lần."""
     since, until = utc(since), utc(until)
     client = _client(settings)
@@ -62,12 +65,12 @@ def _read_windows(settings: TracingSettings, since: datetime, until: datetime, s
             return list(islice(client.list_runs(project_id=project_id, start_time=window[0], end_time=window[1], select=select, **query),
                                TRACE_WINDOW_MAX + 1))
         try:
-            with ThreadPoolExecutor(max_workers=TRACE_WINDOWS) as pool:
+            with ThreadPoolExecutor(max_workers=TRACE_WORKERS) as pool:
                 parts = list(pool.map(read, list(zip(edges, edges[1:]))))
         except (LangSmithConnectionError, LangSmithAuthError):
             raise
-        except Exception:  # API không nhận end_time: quét tuần tự cả khoảng một lần
-            logger.warning("LangSmith không nhận lọc end_time, quay lại quét tuần tự")
+        except Exception:  # 429 hay API từ chối lọc theo đoạn: quét tuần tự cả khoảng một lần
+            logger.warning("đọc song song theo đoạn thời gian lỗi, quay lại quét tuần tự")
             runs = list(islice(client.list_runs(project_id=project_id, start_time=since, select=select, **query), TRACE_LIST_MAX + 1))
             return TraceRead(_newest_first(runs[:TRACE_LIST_MAX], since), len(runs) > TRACE_LIST_MAX)
         seen: dict[str, Any] = {}
@@ -93,6 +96,12 @@ def fetch_root_traces(settings: TracingSettings, since: datetime, until: datetim
 def fetch_llm_runs(settings: TracingSettings, since: datetime, until: datetime) -> TraceRead:
     """Các lời gọi model (run_type=llm) trong khoảng."""
     return _read_windows(settings, since, until, LLM_SELECT, run_type="llm")
+
+
+def fetch_cost_runs(settings: TracingSettings, since: datetime, until: datetime) -> TraceRead:
+    """Các trace gốc trong khoảng, chỉ lấy token và chi phí (LangSmith cộng dồn từ các lời gọi model lên trace gốc): nhẹ hơn nhiều
+    so với đọc từng lời gọi model, dùng cho tab Chi phí & Token khi không nhóm theo model."""
+    return _read_windows(settings, since, until, COST_SELECT, is_root=True)
 
 
 def fetch_feedback_runs(settings: TracingSettings, since: datetime, until: datetime) -> TraceRead:
@@ -158,6 +167,33 @@ def aggregate_llm(raw: Sequence[Any], since: datetime, bucket_hours: int, count:
              "completion_tokens": item["completion_tokens"], "cost_usd": [round(value, 6) for value in item["cost_usd"]],
              "p50_ms": [_percentile(values, 0.5) for values in item["durations"]],
              "p99_ms": [_percentile(values, 0.99) for values in item["durations"]]} for key, item in ranked]
+
+
+def aggregate_cost(raw: Sequence[Any], since: datetime, bucket_hours: int, count: int, group_by: str = "none") -> list[dict[str, Any]]:
+    """Token và chi phí theo khoảng thời gian từ các trace gốc (một chuỗi `all`). `calls` là số trace, không phải số lời gọi model.
+    Trace chỉ có tổng token (không tách vào/ra) thì phần chưa tách tính vào token đầu vào."""
+    since = utc(since)
+    width = bucket_hours * 3600
+    item = {"calls": [0] * count, "errors": [0] * count, "prompt_tokens": [0] * count, "completion_tokens": [0] * count,
+            "cost_usd": [0.0] * count}
+    for run in raw[:MAX_RUNS]:
+        start = getattr(run, "start_time", None)
+        if not isinstance(start, datetime):
+            continue
+        index = int((utc(start) - since).total_seconds() // width)
+        if not 0 <= index < count:
+            continue
+        prompt = int(_number(getattr(run, "prompt_tokens", 0)))
+        completion = int(_number(getattr(run, "completion_tokens", 0)))
+        unsplit = max(int(_number(getattr(run, "total_tokens", 0))) - prompt - completion, 0)
+        item["calls"][index] += 1
+        item["errors"][index] += bool(getattr(run, "error", None))
+        item["prompt_tokens"][index] += prompt + unsplit
+        item["completion_tokens"][index] += completion
+        item["cost_usd"][index] += _number(getattr(run, "total_cost", 0))
+    return [{"key": "all", "calls": item["calls"], "errors": item["errors"], "prompt_tokens": item["prompt_tokens"],
+             "completion_tokens": item["completion_tokens"], "cost_usd": [round(value, 6) for value in item["cost_usd"]],
+             "p50_ms": [None] * count, "p99_ms": [None] * count}]
 
 
 def aggregate_feedback(raw: Sequence[Any], since: datetime, bucket_hours: int, count: int) -> list[dict[str, Any]]:

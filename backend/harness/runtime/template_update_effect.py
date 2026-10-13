@@ -50,6 +50,8 @@ def ticket_refs(values: Any) -> list[str]:
 def _change_label(item: dict[str, Any]) -> str:
     section = str(item.get("section") or "?")
     label = f"{section}/{item['id']}" if item.get("id") else section
+    if item.get("op"):
+        return {"create": "tạo", "enable": "bật", "disable": "tắt"}.get(str(item["op"]), str(item["op"])) + f" {label}"
     return f"xóa {label}" if item.get("remove") else label
 
 
@@ -75,6 +77,6 @@ def template_update_args_from_fields(fields: dict[str, Any]) -> dict[str, Any]:
     except ValueError:
         changes = []
     items = [{"section": item.get("section"), "id": item.get("id"), "content": item.get("content"),
-              "remove": item.get("remove")} for item in changes if isinstance(item, dict)]
+              "remove": item.get("remove"), "op": item.get("op")} for item in changes if isinstance(item, dict)]
     refs = [item for item in str(fields.get("ticket_ids") or "").split(",") if item.strip()]
     return {"changes": items, "note": str(fields.get("note") or ""), "ticket_ids": refs}
