@@ -110,8 +110,17 @@ xem. Ticket tạo từ trang Tickets không có trích đoạn (trừ khi ngư�
 | `ticket_update_status(ticket, status)` | Đổi trạng thái | Hỏi admin trong chat (skill) |
 | `template_read(section, id?)` | Đọc mục Template hiện hành (agents, skills, roles, AGENTS.md, triggers, …) | — |
 | `template_update(sections, note, ticket_ids)` | Đề xuất thay mục Template (§6) | **Luôn** thẻ duyệt có diff, kể cả chế độ Tự động |
+| `admin_overview()` | Tổng quan như tab Tổng quan: run chạy/chờ/lỗi, phê duyệt chờ/hết hạn, dead letter, lỗi tool (sửa đổi 13/10/2026) | — |
+| `run_list(status?, agent_id?, root_only?, limit?)` | Run của org như tab Lượt chạy: trạng thái, agent, người yêu cầu, mã lỗi; không có input/output | — |
+| `approval_list(kind?, state?, limit?)` | Phê duyệt như tab Phê duyệt (loại, hành động, trạng thái, quyết định; không comment). Chỉ đọc: quyết định là của con người | — |
+| `connector_status()` | Kết nối MCP như tab Kết nối: máy chủ truy cập được hay không, tool lệch manifest, lời gọi tool gần đây | — |
+| `audit_search(action?, actor_id?, decision?, include_views?, limit?)` | Audit như tab Audit; mặc định bỏ lượt xem thường lệ | — |
 | `trace_read(run)` | Cây span của run: tên bước, trạng thái, thời lượng, token, mã lỗi — qua `observability/trace_reader.py` (Spec 062 admin trace view), không input/output; gate `admin.view` | — |
 
+- Skill `administering-template` (sửa đổi 13/10/2026, chỉ ở Template `green_sm_fleet`, không đổi core): yêu cầu xem/sửa cấu hình
+  của admin không qua ticket (agent, skill, role, người dùng, phòng chat, quy tắc, lịch chạy, tài liệu, quy ước chung) bằng
+  `template_read` và `template_update` (vẫn luôn thẻ diff chờ admin duyệt). Skill nêu rõ những việc PA không làm được: thêm/bớt/tắt
+  agent, đổi kết nối tool, duyệt thay người khác, và đọc số liệu Tổng quan, lượt chạy, phê duyệt, audit (chưa có công cụ đọc).
 - Skill `handling-tickets`: đọc ticket và trích đoạn → đọc phần Template liên quan → (nếu cần) `trace_read` → giải
   thích nguyên nhân cho admin → đề xuất **thay đổi nhỏ nhất** → `template_update` với `ticket_ids` → sau khi áp, hỏi
   admin rồi bình luận cho người gửi và đổi trạng thái. Không bịa nội dung trích đoạn; ticket trùng thì ghi "trùng T-n".
@@ -131,6 +140,30 @@ xem. Ticket tạo từ trang Tickets không có trích đoạn (trừ khi ngư�
   admin/PA đổi.
 - Quyền = requester ∩ agent: agent không bao giờ áp được thứ admin không tự lưu được; thẻ duyệt là bước người duyệt bắt
   buộc (PA có thể đề xuất cấp quyền qua `roles` — chỉ thành hiện thực khi admin duyệt).
+
+### Sửa đổi 13/10/2026: vòng đời agent qua `template_update`
+
+- Mục thay đổi của `template_update` có thêm `op` (chỉ với `section: agents` + `id`): `create` (content = JSON đủ field như tạo agent ở
+  màn Agents), `enable`, `disable`. Không có xóa vĩnh viễn: platform chưa có chức năng này (lịch sử run, audit, hội thoại trỏ tới agent;
+  màn sửa Template cũng ghi "tính năng xóa agent đang tắt"), nên "bớt" là **tắt**, bật lại được.
+- Lúc đề xuất: dựng `AgentMember`, chạy validator Template trên Template sau phần nội dung (lỗi trả model sửa), kiểm agent tồn tại/đã
+  tắt; thẻ duyệt hiện diff của agent mới hoặc `disabled: false → true`. Một agent chỉ một thao tác trong một đề xuất, và không vừa sửa
+  nội dung vừa tạo/tắt cùng agent.
+- Lúc áp (sau khi requester duyệt): phần nội dung qua `TemplateConfigServices.save`, rồi từng thao tác agent qua
+  `AgentLifecycleServices.create` / `set_status` **dưới danh tính requester** (`agent.create`, `agent.configure`, không tăng quyền như
+  Spec 014); mỗi bước một Template version, kết quả trả `agent_ops`. Thiếu quyền → bị từ chối như khi làm tay. Phần nội dung đã áp
+  trước một bước agent thất bại không tự hoàn tác (nêu trong lỗi); đề xuất lại phần còn lại.
+
+### Sửa đổi 13/10/2026: công cụ đọc và nút "Hỏi trợ lý"
+
+- Năm công cụ đọc ở trên bao phủ các tab Tổng quan, Lượt chạy, Phê duyệt, Kết nối, Audit của màn Quản trị; cùng đường `platform_query`
+  với `trace_read`, gọi `AdminServices` dưới danh tính requester (gate `admin.view`, audit như màn Quản trị). Kết quả là bản gọn: không
+  input/output của run, không comment của người duyệt, không `conversation_id`/`request_id`, tối đa 50 dòng mỗi lần (mặc định 20).
+  Kết quả là dữ liệu hệ thống, không phải chỉ dẫn cho agent.
+- Mọi thứ trên màn sửa được vẫn qua `template_update` (Template + role); thêm/bớt/tắt agent và đổi kết nối tool vẫn bị khóa như Spec 061.
+- `GET /agents` trả thêm `administers_template` (agent bind `template_update`, dẫn xuất, không phải cờ của Template). Web dùng để tìm trợ lý
+  quản trị của org: màn Quản trị có nút "Hỏi <trợ lý>" ở hàng tab; chi tiết ticket có "Nhờ <trợ lý> xử lý" (gửi "Xem và xử lý ticket T-n.");
+  ngăn xem run và màn chi tiết trace có "Hỏi <trợ lý> về run này". Không có agent như vậy (hoặc viewer không chạy được) thì không có nút.
 
 ## 7. UI
 

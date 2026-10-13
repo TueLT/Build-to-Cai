@@ -15,3 +15,7 @@
 /* Khung tắt/bật agent và nút thêm agent */
 .tpl .tp-lifecycle{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;font-size:12.5px}
 .tpl .tp-nav-add{color:var(--accent);margin-top:4px}
+/* Lịch sử chỉnh sửa nằm cuối cột Thay đổi: danh sách mở tại chỗ, không nổi lên trên nội dung */
+.tpl .changes .tp-versions{display:block;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.tpl .changes .tp-version-btn{width:100%;justify-content:space-between;text-align:left}
+.tpl .changes .tp-version-panel{position:static;width:auto;max-height:260px;overflow:auto;margin-top:6px;padding:4px;box-shadow:none}

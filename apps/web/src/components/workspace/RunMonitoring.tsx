@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  getAdminFeedbackMetrics, getAdminLlmMetrics, getAdminRunMetrics,
+  getAdminCostMetrics, getAdminFeedbackMetrics, getAdminLlmMetrics, getAdminRunMetrics,
   type AdminFeedbackMetricsView, type AdminLlmMetricsView, type AdminMetricSeries, type AdminRunMetricsView,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
@@ -9,6 +9,8 @@ import { useDirectory } from '../../api/useDirectory';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { AreaChart, Legend, SERIES_COLORS, type ChartSeries } from './AreaChart';
+import { useTablistKeys } from '../common/useTablistKeys';
+import { LoadingRegion } from '../common/Loading';
 import { errorHintKey } from './traceParts';
 
 type Range = '24h' | '7d' | '14d';
@@ -59,13 +61,15 @@ const sum = (values: (number | null)[]) => values.reduce<number>((total, value) 
 const pickColor = (index: number) => SERIES_COLORS[index % SERIES_COLORS.length];
 
 /** Khung chung cho số liệu đọc từ LangSmith: đang tải, tracing tắt, không đọc được (kèm tên lỗi và gợi ý, thử lại). */
-export function LangSmithStates({ state, errorType, loading, error, onRetry, children }: {
+export function LangSmithStates({ state, errorType, loading, error, onRetry, skeleton, children }: {
   state: 'ok' | 'tracing_off' | 'unavailable' | undefined; errorType?: string | null; loading: boolean; error: Parameters<typeof ApiErrorBanner>[0]['error'] | null;
-  onRetry: () => void; children: () => React.ReactNode;
+  onRetry: () => void; skeleton?: React.ReactNode; children: () => React.ReactNode;
 }) {
   const { t } = useTranslation();
   if (error) return <ApiErrorBanner error={error} onRetry={onRetry} />;
-  if (loading || !state) return <ApiLoading label={t('traceTab.monitor.loadingLangsmith')} />;
+  if (loading || !state) {
+    return skeleton ? <LoadingRegion loading label={t('traceTab.monitor.loadingLangsmith')} skeleton={skeleton} /> : <ApiLoading label={t('traceTab.monitor.loadingLangsmith')} />;
+  }
   if (state === 'tracing_off') return <p className="text-sm text-[var(--muted-foreground)]">{t('admin.trace.tracingOff')}</p>;
   if (state === 'unavailable') {
     return (
@@ -84,7 +88,12 @@ export function LangSmithStates({ state, errorType, loading, error, onRetry, chi
 /** Lời gọi LLM, Chi phí & Token: đọc từ LangSmith (run_type=llm); cache ngắn ở backend. */
 function LlmCharts({ devUser, range, group, kind, labels }: { devUser: string; range: Range; group: LlmGroup; kind: 'llm' | 'cost'; labels: (view: { buckets: string[] }) => string[] }) {
   const { t, i18n } = useTranslation();
-  const data = useApiResource((signal) => getAdminLlmMetrics({ range, groupBy: group }, { devUser, signal }), [devUser, range, group], undefined, `admin:llm-metrics:${devUser}:${range}:${group}`);
+  // Chi phí & Token không nhóm theo model: đọc từ trace gốc (nhanh, ~450 bản ghi); còn lại cần từng lời gọi model.
+  const fromRoots = kind === 'cost' && group === 'none';
+  const data = useApiResource((signal) => (fromRoots
+    ? getAdminCostMetrics({ range }, { devUser, signal })
+    : getAdminLlmMetrics({ range, groupBy: group }, { devUser, signal })), [devUser, range, group, fromRoots], undefined,
+  `admin:${fromRoots ? 'cost' : 'llm'}-metrics:${devUser}:${range}:${group}`);
   const view: AdminLlmMetricsView | undefined = data.data ?? undefined;
   const base = view?.series ?? [];
   const all = group === 'none';
@@ -166,7 +175,9 @@ function FeedbackCharts({ devUser, range, labels }: { devUser: string; range: Ra
  * hoặc model. Trace, Công cụ, Agent lấy từ DB của cAI (`run-metrics`); Lời gọi LLM, Chi phí & Token, Điểm phản hồi đọc từ
  * LangSmith qua backend (cần tracing bật và kết nối được LangSmith).
  */
-export function RunMonitoring({ devUser }: { devUser: string }) {
+/** `onShowList`: hàng tab có thêm mục "Danh sách trace" ở cuối (mở danh sách thay cho biểu đồ), để chỉ có một hàng điều hướng. */
+export function RunMonitoring({ devUser, onShowList }: { devUser: string; onShowList?: () => void }) {
+  const onTabKeys = useTablistKeys();
   const { t, i18n } = useTranslation();
   const { agents } = useDirectory();
   const [range, setRange] = useState<Range>('7d');
@@ -230,13 +241,19 @@ export function RunMonitoring({ devUser }: { devUser: string }) {
         <Dropdown<Range> options={rangeOptions} value={range} onChange={setRange} showCheckmark aria-label={t('traceTab.monitor.timeRange')} />
         <p className="ml-auto text-xs text-[var(--muted-foreground)]">{fromDb ? t('traceTab.monitor.sourceDb') : t('traceTab.monitor.sourceLangsmith')}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label={t('traceTab.monitor.sections')}>
+      <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label={t('traceTab.monitor.sections')} onKeyDown={onTabKeys}>
         {TABS.map((id) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-            className={`rounded-md px-3 py-1.5 text-sm ${tab === id ? 'bg-[var(--sidebar)] font-medium text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}>
+          <button key={id} type="button" role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}
+            className={`rounded-md px-3 py-1.5 text-sm [@media(pointer:coarse)]:min-h-11 ${tab === id ? 'bg-[var(--sidebar)] font-medium text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}>
             {t(`traceTab.monitor.tab.${id}`)}
           </button>
         ))}
+        {onShowList ? (
+          <button type="button" onClick={onShowList}
+            className="rounded-md px-3 py-1.5 text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] [@media(pointer:coarse)]:min-h-11">
+            {t('traceTab.view_list')} →
+          </button>
+        ) : null}
         {tab === 'traces' || tab === 'tools' ? (
           <span className="ml-auto flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
             {t('traceTab.monitor.groupBy')}
@@ -251,7 +268,6 @@ export function RunMonitoring({ devUser }: { devUser: string }) {
         ) : null}
       </div>
 
-      <h2 className="text-xl font-semibold">{t(`traceTab.monitor.tab.${tab}`)}</h2>
       {fromDb ? (
         <>
           {metrics.error ? <ApiErrorBanner error={metrics.error} onRetry={metrics.reload} /> : null}

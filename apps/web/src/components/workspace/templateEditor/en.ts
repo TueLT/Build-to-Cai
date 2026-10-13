@@ -403,6 +403,7 @@ export const EN: Record<string, string> = {
   "kho tri thức": "knowledge source",
   "metric — số liệu": "metric — numbers",
   "Lịch sử version": "Version history",
+  "Lịch sử chỉnh sửa": "Edit history",
   "hiện tại": "current",
   "(không có ghi chú)": "(no note)",
   "Đang tải lịch sử version…": "Loading version history…",

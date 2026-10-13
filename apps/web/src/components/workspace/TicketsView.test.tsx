@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { DEV_PERSONAS } from '../../api/identities';
 import { TicketsView, ticketNumber, useTicketAccess } from './TicketsView';
 import { Sidebar } from './Sidebar';
+import { AdminAssistantContext } from './adminAssistant';
 
 /** Dữ liệu tổng hợp theo contract `/api/v1/tickets` (Spec 065); không phải dữ liệu thật. */
 const ADMIN = 'user-sample-admin';
@@ -26,6 +27,8 @@ const DETAIL = {
       via_agent_name: 'Admin assistant', kind: 'comment', text: 'Đã sửa skill, hỏi lại giúp nhé.', created_at: T0 },
     { comment_id: 'c2', author_id: ADMIN, author_name: 'Quản trị mẫu', via_agent_id: 'gsm-admin-assistant',
       via_agent_name: 'Admin assistant', kind: 'resolution', text: 'Đã xử lý ở Template v13', created_at: T0 },
+    { comment_id: 'c3', author_id: ADMIN, author_name: 'Quản trị mẫu', via_agent_id: null, via_agent_name: null,
+      kind: 'status', text: 'Đổi trạng thái: open → in_progress', created_at: T0 },
   ],
   can_manage: false, can_comment: true,
 };
@@ -45,7 +48,9 @@ function handler(options: { manage?: boolean } = {}) {
     if (url.includes('/api/v1/tickets/4')) return jsonResponse({ ...DETAIL, number: 4, ref: 'T-4', excerpt: null, comments: [] });
     if (url.includes('/api/v1/tickets')) {
       const others = manage ? [{ ...SUMMARY, ticket_id: 'tkt_2', number: 2, ref: 'T-2', title: 'Xin quyền xem A03', type: 'access',
-        created_by: 'user-sample-director', created_by_name: 'Giám đốc mẫu' }] : [];
+        created_by: 'user-sample-director', created_by_name: 'Giám đốc mẫu',
+        last_comment: { comment_id: 'c9', author_id: 'user-sample-director', author_name: 'Giám đốc mẫu', kind: 'comment', text: 'Cho em hỏi thêm', created_at: T0 } },
+      { ...SUMMARY, ticket_id: 'tkt_1', number: 1, ref: 'T-1', title: 'Sai số liệu tồn kho', status: 'resolved', type: 'data' }] : [];
       return jsonResponse({ items: [SUMMARY, ...others], can_create: !manage, can_manage: manage,
         area_options: manage ? [] : [{ area: 'agent:sample-orchestrator', label: 'Điều phối mẫu' }] });
     }
@@ -56,6 +61,53 @@ function handler(options: { manage?: boolean } = {}) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('TicketsView (Spec 065 §7)', () => {
+  it('tìm kiếm có trễ nhập: gõ nhiều ký tự liền nhau chỉ gửi một yêu cầu với từ khóa cuối', async () => {
+    const stub = stubFetch(handler());
+    render(<TicketsView devUser={MANAGER} selected={null} onSelect={vi.fn()} />);
+    await screen.findByRole('list', { name: 'Danh sách ticket' });
+    const before = stub.callsTo('/api/v1/tickets').length;
+    const search = screen.getByRole('searchbox', { name: 'Tìm theo tiêu đề, mô tả hoặc số (T-3)' });
+    ['g', 'gi', 'gio'].forEach((value) => fireEvent.change(search, { target: { value } }));
+    await waitFor(() => expect(stub.callsTo('/api/v1/tickets').some((call) => call.url.includes('q=gio'))).toBe(true));
+    const withQuery = stub.callsTo('/api/v1/tickets').slice(before).filter((call) => call.url.includes('q='));
+    expect(withQuery).toHaveLength(1);
+  });
+
+  it('danh sách dài hiện 25 ticket mỗi lần, có nút "Hiện thêm"', async () => {
+    stubFetch((url: string) => {
+      if (!url.includes('/api/v1/tickets')) return undefined;
+      const items = Array.from({ length: 30 }, (_, index) => ({ ...SUMMARY, ticket_id: `tkt_${index}`, number: index + 1, ref: `T-${index + 1}`, title: `Ticket ${index + 1}` }));
+      return jsonResponse({ items, can_create: false, can_manage: false, area_options: [] });
+    });
+    render(<TicketsView devUser={MANAGER} selected={null} onSelect={vi.fn()} />);
+    const list = await screen.findByRole('list', { name: 'Danh sách ticket' });
+    expect(within(list).getAllByRole('button')).toHaveLength(25);
+    fireEvent.click(screen.getByRole('button', { name: 'Hiện thêm (25/30)' }));
+    expect(within(list).getAllByRole('button')).toHaveLength(30);
+    expect(screen.queryByRole('button', { name: /Hiện thêm/ })).not.toBeInTheDocument();
+  });
+
+  it('chưa có ticket nào: trạng thái rỗng có nút Tạo ticket cho người được tạo; có lọc mà không khớp thì báo khác', async () => {
+    stubFetch((url: string) => (url.includes('/api/v1/tickets')
+      ? jsonResponse({ items: [], can_create: true, can_manage: false, area_options: [] }) : undefined));
+    render(<TicketsView devUser={MANAGER} selected={null} onSelect={vi.fn()} />);
+    expect(await screen.findByText(/Mô tả vấn đề hoặc nhu cầu/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Tạo ticket' })).toHaveLength(2);
+    fireEvent.change(screen.getByRole('searchbox', { name: /Tìm theo/ }), { target: { value: 'zzz' } });
+    expect(await screen.findByText('Không có ticket nào khớp bộ lọc.')).toBeInTheDocument();
+  });
+
+  it('có tiêu đề trang và danh sách (heading) cho trình đọc màn hình; màn hẹp có nút quay lại danh sách khi đang xem chi tiết', async () => {
+    stubFetch(handler());
+    const onSelect = vi.fn();
+    render(<TicketsView devUser={MANAGER} selected={3} onSelect={onSelect} />);
+    await screen.findByTestId('ticket-detail');
+    expect(screen.getByRole('heading', { level: 2, name: 'Tickets' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Danh sách ticket' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /← Danh sách ticket/ }));
+    expect(onSelect).toHaveBeenCalledWith(null);
+  });
+
   it('người gửi: thấy ticket của mình, trích đoạn, bình luận "qua <agent>", bình luận được, không đổi được trạng thái', async () => {
     const stub = stubFetch(handler());
     const onSelect = vi.fn();
@@ -104,21 +156,86 @@ describe('TicketsView (Spec 065 §7)', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Đã tạo T-4');
   });
 
-  it('người xử lý (ticket.manage): thấy mọi ticket kèm người gửi, đổi trạng thái gửi PUT', async () => {
+  it('người xử lý (ticket.manage): tab trạng thái có số đếm, ticket chờ trả lời được đánh dấu, đổi trạng thái một cú bấm gửi PUT', async () => {
     const stub = stubFetch(handler({ manage: true }));
     render(<TicketsView devUser={ADMIN} selected={3} onSelect={vi.fn()} />);
     const list = await screen.findByRole('list', { name: 'Danh sách ticket' });
+    // Mặc định "Đang mở": T-3 (chưa có bình luận) và T-2 (bình luận cuối của người gửi) đều đang chờ trả lời; T-1 đã xử lý nằm ở tab khác.
     expect(within(list).getAllByRole('button')).toHaveLength(2);
     expect(list).toHaveTextContent('Giám đốc mẫu');
+    expect(within(list).getAllByText('Chờ trả lời')).toHaveLength(2);
+    const filters = screen.getByRole('group', { name: 'Lọc ticket theo trạng thái' });
+    expect(within(filters).getByRole('button', { name: /Đang mở\s*2/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(filters).getByRole('button', { name: /Đã xử lý\s*1/ })).toBeInTheDocument();
+    expect(within(filters).getByRole('button', { name: /Tất cả\s*3/ })).toBeInTheDocument();
+    fireEvent.click(within(filters).getByRole('button', { name: /Đã xử lý/ }));
+    expect(within(screen.getByRole('list', { name: 'Danh sách ticket' })).getByText('Sai số liệu tồn kho')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Tạo ticket' })).not.toBeInTheDocument();
+
     const detail = await screen.findByTestId('ticket-detail');
-    const select = await within(detail).findByRole('combobox', { name: 'Trạng thái' });
-    const save = within(detail).getByRole('button', { name: 'Đổi trạng thái' });
-    expect(save).toBeDisabled();
-    fireEvent.change(select, { target: { value: 'in_progress' } });
-    fireEvent.click(save);
+    const status = within(detail).getByRole('group', { name: 'Trạng thái' });
+    expect(within(status).getByRole('button', { name: 'Mới' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(status).getByRole('button', { name: 'Đang xử lý' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/tickets/3/status')).toHaveLength(1));
     expect(stub.callsTo('/api/v1/tickets/3/status')[0].body).toEqual({ status: 'in_progress' });
+  });
+
+  it('người xử lý: nút "Nhờ <trợ lý> xử lý" gửi lời nhờ kèm mã ticket cho trợ lý; người gửi không có nút này', async () => {
+    stubFetch(handler({ manage: true }));
+    const ask = vi.fn();
+    const { unmount } = render(
+      <AdminAssistantContext.Provider value={{ agentId: 'a', name: 'Admin assistant', ask }}>
+        <TicketsView devUser={ADMIN} selected={3} onSelect={vi.fn()} />
+      </AdminAssistantContext.Provider>,
+    );
+    const detail = await screen.findByTestId('ticket-detail');
+    fireEvent.click(within(detail).getByRole('button', { name: 'Nhờ Admin assistant xử lý' }));
+    expect(ask).toHaveBeenCalledWith('Xem và xử lý ticket T-3.');
+    unmount();
+    vi.unstubAllGlobals();
+    stubFetch(handler());
+    render(
+      <AdminAssistantContext.Provider value={{ agentId: 'a', name: 'Admin assistant', ask }}>
+        <TicketsView devUser={MANAGER} selected={3} onSelect={vi.fn()} />
+      </AdminAssistantContext.Provider>,
+    );
+    const mine = await screen.findByTestId('ticket-detail');
+    expect(within(mine).queryByRole('button', { name: /Nhờ Admin assistant/ })).not.toBeInTheDocument();
+  });
+
+  it('người xử lý: "Từ chối" cần xác nhận lần hai; có thể hủy; nút sao chép mã ticket gửi cho trợ lý', async () => {
+    const stub = stubFetch(handler({ manage: true }));
+    const write = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: write }, configurable: true });
+    render(<TicketsView devUser={ADMIN} selected={3} onSelect={vi.fn()} />);
+    const detail = await screen.findByTestId('ticket-detail');
+    const status = within(detail).getByRole('group', { name: 'Trạng thái' });
+    fireEvent.click(within(status).getByRole('button', { name: 'Từ chối' }));
+    expect(stub.callsTo('/api/v1/tickets/3/status')).toHaveLength(0);
+    expect(await within(detail).findByRole('alert')).toHaveTextContent('Từ chối ticket này?');
+    fireEvent.click(within(detail).getByRole('button', { name: 'Hủy' }));
+    expect(within(detail).queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(within(status).getByRole('button', { name: 'Từ chối' }));
+    fireEvent.click(await within(detail).findByRole('button', { name: 'Xác nhận từ chối' }));
+    await waitFor(() => expect(stub.callsTo('/api/v1/tickets/3/status')).toHaveLength(1));
+    expect(stub.callsTo('/api/v1/tickets/3/status')[0].body).toEqual({ status: 'rejected' });
+    fireEvent.click(within(detail).getByRole('button', { name: 'Sao chép T-3' }));
+    await waitFor(() => expect(write).toHaveBeenCalledWith('T-3'));
+  });
+
+  it('dòng thời gian: bình luận có người viết, đổi trạng thái / kết quả xử lý là dòng hệ thống; Ctrl+Enter gửi bình luận', async () => {
+    const stub = stubFetch(handler());
+    render(<TicketsView devUser={MANAGER} selected={3} onSelect={vi.fn()} />);
+    const detail = await screen.findByTestId('ticket-detail');
+    const items = within(within(detail).getByRole('list', { name: 'Bình luận' })).getAllByRole('listitem');
+    expect(items[0]).toHaveAttribute('data-kind', 'comment');
+    expect(items[1]).toHaveAttribute('data-kind', 'resolution');
+    // Dòng đổi trạng thái do server sinh dùng mã (open → in_progress): hiện bằng nhãn đã dịch.
+    expect(items[2]).toHaveTextContent('Đổi trạng thái: Mới → Đang xử lý');
+    const box = within(detail).getByRole('textbox', { name: 'Bình luận mới' });
+    fireEvent.change(box, { target: { value: 'Gửi bằng phím tắt' } });
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(stub.callsTo('/api/v1/tickets/3/comments')).toHaveLength(1));
   });
 
   it('không có quyền ticket: mục điều hướng "Tickets" ẩn; có quyền thì hiện', async () => {

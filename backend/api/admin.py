@@ -6,7 +6,7 @@ Mọi route kiểm `admin.view` trên org của viewer (403 khi thiếu) trướ
 """
 
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Literal, Any
 
 from fastapi import APIRouter, Depends, Path, Query
 from pydantic import AwareDatetime
@@ -89,6 +89,12 @@ def get_admin_llm_metrics(caller: Caller, services: Services, range: MetricsRang
     return AdminLlmMetricsView.model_validate(AdminServices(services).llm_metrics(caller, range_=range, group_by=group_by))
 
 
+@router.get("/cost-metrics", response_model=AdminLlmMetricsView, responses=READ_ERRORS)
+def get_admin_cost_metrics(caller: Caller, services: Services, range: MetricsRange = "7d") -> AdminLlmMetricsView:
+    """Token và chi phí theo thời gian, đọc từ trace gốc LangSmith (nhanh, không tách theo model; `calls` là số trace)."""
+    return AdminLlmMetricsView.model_validate(AdminServices(services).cost_metrics(caller, range_=range))
+
+
 @router.get("/feedback-metrics", response_model=AdminFeedbackMetricsView, responses=READ_ERRORS)
 def get_admin_feedback_metrics(caller: Caller, services: Services, range: MetricsRange = "7d") -> AdminFeedbackMetricsView:
     """Điểm phản hồi của trace theo thời gian, đọc từ LangSmith."""
@@ -157,10 +163,12 @@ def list_admin_audit(
     caller: Caller, services: Services, action: FilterId = None, actor_id: FilterId = None,
     decision: Annotated[AuditDecision | None, Query()] = None, since: Since = None, until: Until = None,
     cursor: PageCursor = None, limit: PageLimit = None,
+    scope: Annotated[Literal["all", "significant"], Query()] = "all",
 ) -> AdminAuditPage:
-    """Tìm audit theo action (tên event hoặc action sau `:`), actor, kết quả, thời gian."""
+    """Tìm audit theo action (tên event hoặc action sau `:`), actor, kết quả, thời gian. `scope=significant` bỏ các lượt xem
+    thường lệ (`*.read`, `*.view` được cho phép) trừ khi đang lọc theo `action`."""
     page = AdminServices(services).audit(caller, action=action, actor_id=actor_id, decision=decision,
-                                         time_range=_range(since, until), cursor=cursor, limit=limit)
+                                         time_range=_range(since, until), cursor=cursor, limit=limit, scope=scope)
     return AdminAuditPage.model_validate({"items": page.items, "next_cursor": page.next_cursor})
 
 

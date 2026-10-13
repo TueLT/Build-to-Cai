@@ -708,6 +708,40 @@ class _TraceReadArgs(_Args):
     run: str = Field(description="run_id (vd source.run_id hoặc excerpt.run_id của ticket)")
 
 
+_RunStatus = Literal["queued", "running", "waiting_children", "waiting_human", "waiting_parent", "succeeded", "failed",
+                     "cancelled"]
+
+
+class _AdminOverviewArgs(_Args):
+    pass
+
+
+class _RunListArgs(_Args):
+    status: _RunStatus | None = Field(description="Lọc theo trạng thái run; null = mọi trạng thái")
+    agent_id: str | None = Field(description="Lọc theo agent_id; null = mọi agent")
+    root_only: bool | None = Field(description="true = chỉ run gốc (mỗi yêu cầu một dòng); null/false = cả run con")
+    limit: int | None = Field(description="Số dòng tối đa, 1-50; null = 20")
+
+
+class _ApprovalListArgs(_Args):
+    kind: Literal["effect", "assignment", "step"] | None = Field(description="Loại phê duyệt; null = mọi loại")
+    state: Literal["pending", "expired", "approved", "rejected", "superseded"] | None = Field(
+        description="Trạng thái; null = mọi trạng thái")
+    limit: int | None = Field(description="Số dòng tối đa, 1-50; null = 20")
+
+
+class _ConnectorStatusArgs(_Args):
+    pass
+
+
+class _AuditSearchArgs(_Args):
+    action: str | None = Field(description="Tên event hoặc action (vd role.manage, tool_call); null = mọi sự kiện")
+    actor_id: str | None = Field(description="principal_id của người thực hiện; null = mọi người")
+    decision: Literal["allow", "deny"] | None = Field(description="Kết quả; null = cả allow và deny")
+    include_views: bool | None = Field(description="true = gồm cả lượt xem thường lệ; null/false = chỉ sự kiện quan trọng")
+    limit: int | None = Field(description="Số dòng tối đa, 1-50; null = 20")
+
+
 class _TemplateChangeArgs(_Args):
     section: _TemplateSection = Field(description="Mục Template bị sửa")
     id: str | None = Field(description="ID mục con với mục danh sách (agents, skills, roles…); null với name, description, "
@@ -716,6 +750,11 @@ class _TemplateChangeArgs(_Args):
                                             "mục mới thì đủ field; name/description/shared_instructions: văn bản mới; "
                                             "rules/people: JSON đầy đủ của mục. null khi remove")
     remove: bool | None = Field(description="true = xóa mục con; null/false = thay/thêm")
+    op: Literal["create", "enable", "disable"] | None = Field(
+        description="Vòng đời agent (chỉ section agents + id): create = tạo agent mới (content: JSON đủ field display_name, "
+                    "position, instructions, supervisor_role, và tùy chọn responsibilities, model_ref, tools, skills, corpora, "
+                    "delegates, effects, reports_to); enable/disable = bật/tắt agent (không content). Không có xóa vĩnh "
+                    "viễn. null với mọi thay đổi khác")
 
 
 class _TemplateUpdateArgs(_Args):
@@ -752,6 +791,22 @@ BUILTIN_FUNCTIONS["template_read"] = lambda: _platform_function(
 BUILTIN_FUNCTIONS["trace_read"] = lambda: _platform_function(
     "trace_read", "Cây bước của một run (tên bước, loại, trạng thái, thời lượng, token, mã lỗi) — không có input/output. "
     "Cần admin.view của requester.", _TraceReadArgs)
+# Công cụ đọc ngang các tab của màn Quản trị (chỉ đọc, cần admin.view của requester).
+BUILTIN_FUNCTIONS["admin_overview"] = lambda: _platform_function(
+    "admin_overview", "Tổng quan của org (như tab Tổng quan): run đang chạy/chờ/lỗi, phê duyệt chờ/hết hạn, dead letter, lỗi "
+    "tool, tracing. Chỉ đọc; cần admin.view của requester.", _AdminOverviewArgs)
+BUILTIN_FUNCTIONS["run_list"] = lambda: _platform_function(
+    "run_list", "Các run của org, mới nhất trước (như tab Lượt chạy): run, trạng thái, agent, người yêu cầu, mã lỗi. Không có "
+    "input/output của run. Chỉ đọc; cần admin.view.", _RunListArgs)
+BUILTIN_FUNCTIONS["approval_list"] = lambda: _platform_function(
+    "approval_list", "Các phê duyệt của org, mới nhất trước (như tab Phê duyệt): loại, hành động, trạng thái, người duyệt, quyết "
+    "định. Chỉ đọc: quyết định phê duyệt là của con người. Cần admin.view.", _ApprovalListArgs)
+BUILTIN_FUNCTIONS["connector_status"] = lambda: _platform_function(
+    "connector_status", "Kết nối MCP của org (như tab Kết nối): máy chủ truy cập được hay không, tool lệch manifest (drift), lời "
+    "gọi tool gần đây. Chỉ đọc; không thêm hay đổi kết nối. Cần admin.view.", _ConnectorStatusArgs)
+BUILTIN_FUNCTIONS["audit_search"] = lambda: _platform_function(
+    "audit_search", "Tìm sự kiện audit, mới nhất trước (như tab Audit). Mặc định bỏ lượt xem thường lệ. Chỉ đọc; cần admin.view.",
+    _AuditSearchArgs)
 
 
 def _template_update_function() -> NativeFunction:

@@ -619,6 +619,51 @@ class TraceReadArgs(_Model):
     run: str = Field(min_length=1, max_length=128, description="run_id (vd source.run_id của ticket)")
 
 
+# Spec 065 (sửa đổi 13/10/2026): công cụ ĐỌC cho trợ lý quản trị, ngang các tab của màn Quản trị. Chỉ đọc, cần `admin.view` của
+# requester (service `AdminServices` kiểm và audit); không có input/output của run, không comment của người duyệt, không nội dung
+# hội thoại. Kết quả là dữ liệu hệ thống, không phải chỉ dẫn cho agent.
+RunStatusName = Literal["queued", "running", "waiting_children", "waiting_human", "waiting_parent", "succeeded", "failed",
+                        "cancelled"]
+ApprovalKindName = Literal["effect", "assignment", "step"]
+ApprovalStateName = Literal["pending", "expired", "approved", "rejected", "superseded"]
+AuditDecisionName = Literal["allow", "deny"]
+
+
+class AdminOverviewArgs(_Model):
+    """`admin_overview`: số liệu tổng quan của màn Quản trị (run đang chạy/chờ/lỗi, phê duyệt chờ/hết hạn, dead letter, lỗi tool)."""
+
+
+class RunListArgs(_Model):
+    """`run_list`: các run của org (mới nhất trước), như tab Lượt chạy."""
+
+    status: RunStatusName | None = Field(default=None, description="Lọc theo trạng thái; null = mọi trạng thái")
+    agent_id: str | None = Field(default=None, max_length=80, description="Lọc theo agent_id; null = mọi agent")
+    root_only: bool | None = Field(default=None, description="true = chỉ run gốc (một dòng mỗi yêu cầu)")
+    limit: int | None = Field(default=None, ge=1, le=50, description="Số dòng tối đa (mặc định 20)")
+
+
+class ApprovalListArgs(_Model):
+    """`approval_list`: các phê duyệt của org (mới nhất trước), như tab Phê duyệt. Chỉ đọc; quyết định phê duyệt là của con người."""
+
+    kind: ApprovalKindName | None = Field(default=None, description="effect | assignment | step; null = mọi loại")
+    state: ApprovalStateName | None = Field(default=None, description="pending | expired | approved | rejected | superseded")
+    limit: int | None = Field(default=None, ge=1, le=50, description="Số dòng tối đa (mặc định 20)")
+
+
+class ConnectorStatusArgs(_Model):
+    """`connector_status`: kết nối MCP của org — máy chủ truy cập được hay không, tool lệch manifest (drift), lời gọi gần đây."""
+
+
+class AuditSearchArgs(_Model):
+    """`audit_search`: tìm sự kiện audit (mới nhất trước), như tab Audit. Mặc định bỏ các lượt xem thường lệ."""
+
+    action: str | None = Field(default=None, max_length=120, description="Tên event hoặc action (vd role.manage, tool_call)")
+    actor_id: str | None = Field(default=None, max_length=120, description="principal_id của người thực hiện")
+    decision: AuditDecisionName | None = Field(default=None, description="allow | deny; null = cả hai")
+    include_views: bool | None = Field(default=None, description="true = gồm cả lượt xem thường lệ (*.read, *.view được phép)")
+    limit: int | None = Field(default=None, ge=1, le=50, description="Số dòng tối đa (mặc định 20)")
+
+
 class TemplateChangeItem(_Model):
     """Một thay đổi của `template_update`. Mục danh sách (agents, skills, roles…): `id` = ID mục con, `content` = JSON object
     các field cần đổi (ghép vào mục hiện hành; mục mới thì đủ field), `remove=true` = xóa mục. name/description/
@@ -628,6 +673,9 @@ class TemplateChangeItem(_Model):
     id: str | None = Field(default=None, max_length=63)
     content: str | None = Field(default=None, max_length=200_000)
     remove: bool | None = None
+    # Sửa đổi 13/10/2026: vòng đời agent — section agents + id: create (content = JSON đủ field như tạo agent ở màn Agents), enable,
+    # disable (không content). Chạy bằng `AgentLifecycleServices` dưới quyền requester sau khi duyệt; không có xóa vĩnh viễn.
+    op: Literal["create", "enable", "disable"] | None = None
 
 
 class TemplateUpdateArgs(_Model):
@@ -782,11 +830,14 @@ NOTIFY_TOOL_ID = "notify"
 TICKET_TOOL_IDS = frozenset({"ticket_create", "ticket_list", "ticket_read", "ticket_comment", "ticket_update_status"})
 TEMPLATE_READ_TOOL_ID = "template_read"
 TRACE_READ_TOOL_ID = "trace_read"
-PLATFORM_QUERY_TOOL_IDS = TICKET_TOOL_IDS | {TEMPLATE_READ_TOOL_ID, TRACE_READ_TOOL_ID}
+ADMIN_READ_TOOL_IDS = frozenset({"admin_overview", "run_list", "approval_list", "connector_status", "audit_search"})
+PLATFORM_QUERY_TOOL_IDS = TICKET_TOOL_IDS | {TEMPLATE_READ_TOOL_ID, TRACE_READ_TOOL_ID} | ADMIN_READ_TOOL_IDS
 PLATFORM_QUERY_MODELS: dict[str, type[_Model]] = {
     "ticket_create": TicketCreateArgs, "ticket_list": TicketListArgs, "ticket_read": TicketReadArgs,
     "ticket_comment": TicketCommentArgs, "ticket_update_status": TicketStatusArgs,
     TEMPLATE_READ_TOOL_ID: TemplateReadArgs, TRACE_READ_TOOL_ID: TraceReadArgs,
+    "admin_overview": AdminOverviewArgs, "run_list": RunListArgs, "approval_list": ApprovalListArgs,
+    "connector_status": ConnectorStatusArgs, "audit_search": AuditSearchArgs,
 }
 TEMPLATE_UPDATE_TOOL_ID = "template_update"
 # Effect của platform đề xuất bằng function riêng (không qua `propose_effect`): routine (Spec 063) và `template_update`.
@@ -804,7 +855,8 @@ class ToolRequestOutcome(_Model):
     tool: Literal["metrics_query", "knowledge_search", "knowledge_read", "memory", "calendar_find_free_slots",
                   "template_request_change", "sandbox_run", "files_list", "files_read", "files_save", "skill_load",
                   "routine_list", "notify", "ticket_create", "ticket_list", "ticket_read", "ticket_comment",
-                  "ticket_update_status", "template_read", "trace_read"]
+                  "ticket_update_status", "template_read", "trace_read", "admin_overview", "run_list",
+                  "approval_list", "connector_status", "audit_search"]
     metric_query: MetricQuery | None = None
     # `knowledge_search` (query trên corpus indexed) và `knowledge_read` (section_refs của corpus outline).
     knowledge_query: KnowledgeQuery | None = None

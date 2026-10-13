@@ -3184,6 +3184,11 @@
       "AgentSummary": {
         "additionalProperties": false,
         "properties": {
+          "administers_template": {
+            "default": false,
+            "title": "Administers Template",
+            "type": "boolean"
+          },
           "agent_id": {
             "minLength": 1,
             "title": "Agent Id",
@@ -13529,7 +13534,10 @@
             "enum": [
               "add",
               "update",
-              "remove"
+              "remove",
+              "create",
+              "enable",
+              "disable"
             ],
             "title": "Change",
             "type": "string"
@@ -15351,7 +15359,7 @@
     },
     "/api/v1/admin/audit": {
       "get": {
-        "description": "Tìm audit theo action (tên event hoặc action sau `:`), actor, kết quả, thời gian.",
+        "description": "Tìm audit theo action (tên event hoặc action sau `:`), actor, kết quả, thời gian. `scope=significant` bỏ các lượt xem\nthường lệ (`*.read`, `*.view` được cho phép) trừ khi đang lọc theo `action`.",
         "operationId": "list_admin_audit",
         "parameters": [
           {
@@ -15463,6 +15471,20 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "significant"
+              ],
+              "title": "Scope",
+              "type": "string"
             }
           },
           {
@@ -15672,6 +15694,121 @@
           }
         },
         "summary": "Get Admin Connectors",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/cost-metrics": {
+      "get": {
+        "description": "Token và chi phí theo thời gian, đọc từ trace gốc LangSmith (nhanh, không tách theo model; `calls` là số trace).",
+        "operationId": "get_admin_cost_metrics",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "7d",
+              "enum": [
+                "24h",
+                "7d",
+                "14d"
+              ],
+              "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLlmMetricsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Admin Cost Metrics",
         "tags": [
           "admin"
         ]

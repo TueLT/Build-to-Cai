@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import { AdminView, useAdminAccess } from './AdminView';
+import { AdminView, PermissionGroups, useAdminAccess } from './AdminView';
 import { Sidebar } from './Sidebar';
 import { DEV_PERSONAS } from '../../api/identities';
 import { WithDirectory } from '../../test/fixtures';
@@ -68,7 +68,7 @@ let llmFeedbackEmpty = false;
 
 function adminHandler(url: string, init?: RequestInit) {
   if (url.includes('/api/v1/admin/overview')) return jsonResponse(OVERVIEW);
-  if (url.includes('/api/v1/admin/llm-metrics') || url.includes('/api/v1/admin/feedback-metrics')) {
+  if (url.includes('/api/v1/admin/llm-metrics') || url.includes('/api/v1/admin/cost-metrics') || url.includes('/api/v1/admin/feedback-metrics')) {
     const params = new URL(url, 'http://test').searchParams;
     const buckets = Array.from({ length: 28 }, (_, i) => new Date(Date.parse('2026-10-01T00:00:00Z') + i * 6 * 3600_000).toISOString());
     const base = { state: 'ok', error_type: null, truncated: false, window_start: buckets[0], generated_at: T0, range: params.get('range') ?? '7d', bucket_hours: 6, buckets };
@@ -339,7 +339,7 @@ describe('AdminView', () => {
     const stub = stubFetch(adminHandler);
     renderAdmin();
     openTab('Trace');
-    expect(await screen.findByRole('heading', { name: 'Trace' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Trace' })).not.toBeInTheDocument(); // tab đã là tiêu đề, không lặp
     expect(await screen.findByRole('region', { name: 'Số trace' })).toHaveTextContent('Thành công');
     expect(screen.getByRole('region', { name: 'Số trace' })).toHaveTextContent('Lỗi');
     expect(screen.getByRole('region', { name: 'Độ trễ trace' })).toHaveTextContent('P99');
@@ -354,7 +354,7 @@ describe('AdminView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Nhóm theo' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Agent' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/run-metrics').some((call) => call.url.includes('group_by=agent'))).toBe(true));
-    expect(await within(screen.getByRole('region', { name: 'Số trace' })).findByText('Điều phối mẫu')).toBeInTheDocument();
+    expect((await within(screen.getByRole('region', { name: 'Số trace' })).findAllByText('Điều phối mẫu')).length).toBeGreaterThan(0);
   });
 
   it('Tab Trace: nhóm Công cụ và Agent lấy từ DB của cAI', async () => {
@@ -380,12 +380,14 @@ describe('AdminView', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Chi phí & Token' }));
     expect(await screen.findByRole('region', { name: 'Token theo thời gian' })).toBeInTheDocument();
+    // Không nhóm theo model: đọc từ trace gốc (route nhanh), không quét từng lời gọi model.
+    expect(stub.callsTo('/api/v1/admin/cost-metrics').length).toBeGreaterThan(0);
     expect(screen.getByText('Tổng token').closest('div')).toHaveTextContent('8.400');  // 7 khoảng x (1000 + 200)
     expect(screen.getByText('Tổng chi phí').closest('div')).toHaveTextContent('$0,14');
     fireEvent.click(screen.getByRole('button', { name: 'Nhóm theo' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Model' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/llm-metrics').some((call) => call.url.includes('group_by=model'))).toBe(true));
-    expect(await within(screen.getByRole('region', { name: 'Token theo thời gian' })).findByText('gpt-a')).toBeInTheDocument();
+    expect((await within(screen.getByRole('region', { name: 'Token theo thời gian' })).findAllByText('gpt-a')).length).toBeGreaterThan(0);
   });
 
   it('Tab Trace: Điểm phản hồi đọc từ LangSmith; chưa có điểm thì nói rõ; LangSmith lỗi hiện tên lỗi kèm gợi ý', async () => {
@@ -420,11 +422,29 @@ describe('AdminView', () => {
     expect(within(alert).getByRole('button', { name: 'Thử lại' })).toBeInTheDocument();
   });
 
+  it('thanh tab Quản trị: ←/→/Home/End chuyển tab; chỉ tab đang chọn nằm trong thứ tự Tab (tabIndex)', async () => {
+    stubFetch(adminHandler);
+    renderAdmin();
+    const tablist = await screen.findByRole('tablist', { name: 'Quản trị' });
+    const tabs = within(tablist).getAllByRole('tab');
+    expect(tabs.filter((tab) => tab.getAttribute('tabindex') === '0')).toHaveLength(1);
+    tabs[0].focus();
+    fireEvent.keyDown(tablist, { key: 'ArrowRight' });
+    expect(tabs[1]).toHaveAttribute('aria-selected', 'true');
+    expect(tabs[1]).toHaveFocus();
+    fireEvent.keyDown(tablist, { key: 'End' });
+    expect(tabs[tabs.length - 1]).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(tablist, { key: 'ArrowRight' });
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(tablist, { key: 'ArrowLeft' });
+    expect(tabs[tabs.length - 1]).toHaveFocus();
+  });
+
   it('Tab Trace: danh sách chỉ run gốc, mở chi tiết kiểu Langfuse (cây/dòng thời gian, chọn bước), quay lại danh sách', async () => {
     const stub = stubFetch(traceHandler(TRACE));
     renderAdmin();
     openTab('Trace');
-    fireEvent.click(await screen.findByRole('tab', { name: 'Danh sách trace' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Danh sách trace/ }));
     const list = await screen.findByRole('table', { name: 'Trace' });
     expect(stub.callsTo('/api/v1/admin/traces').length).toBeGreaterThan(0);
     expect(stub.callsTo('/api/v1/admin/runs').length).toBe(0);
@@ -529,7 +549,7 @@ describe('AdminView', () => {
     const tools = screen.getByRole('table', { name: 'Tool MCP' });
     expect(within(tools).getByText('ticket_lookup').closest('tr')).toHaveTextContent('Khớp manifest');
     // Spec 022: giới hạn đang áp theo connector.
-    expect(within(tools).getByText('ticket_lookup').closest('tr')).toHaveTextContent('20000 · 1000000 B · 20s');
+    expect(within(tools).getByText('ticket_lookup').closest('tr')).toHaveTextContent('20.000 · 1 MB · 20 s');
     const drifted = within(tools).getByText('other_lookup').closest('tr')!;
     expect(drifted).toHaveTextContent('Lệch (drift)');
     expect(drifted).toHaveTextContent('inputSchema khác bản đã pin');
@@ -556,6 +576,18 @@ describe('AdminView', () => {
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/audit').some((call) => call.url.includes('decision=deny'))).toBe(true));
   });
 
+  it('Audit: mặc định chỉ sự kiện quan trọng (scope=significant) kèm ghi chú; chọn Tất cả thì scope=all và ghi chú biến mất', async () => {
+    const stub = stubFetch(adminHandler);
+    renderAdmin();
+    openTab('Audit');
+    await screen.findByRole('table', { name: 'Audit' });
+    expect(stub.callsTo('/api/v1/admin/audit')[0].url).toContain('scope=significant');
+    fireEvent.click(screen.getByRole('button', { name: 'Hiển thị' }));
+    fireEvent.click(await screen.findByRole('option', { name: /Tất cả, gồm lượt xem/ }));
+    await waitFor(() => expect(stub.callsTo('/api/v1/admin/audit').some((call) => call.url.includes('scope=all'))).toBe(true));
+    expect(screen.queryByText(/Đang ẩn các lượt xem thường lệ/)).not.toBeInTheDocument();
+  });
+
   it('thứ tự tab như mock: Tổng quan, Template, rồi các tab vận hành; số phê duyệt chờ nằm trên tab Phê duyệt', async () => {
     stubFetch(adminHandler);
     renderAdmin();
@@ -580,6 +612,26 @@ describe('AdminView', () => {
     expect(stub.callsTo('/api/v1/admin/template-versions/diff')[0].url).toContain('from_version=1&to_version=2');
   });
 
+  it('PermissionGroups: gom theo action; action nhiều tài nguyên thu gọn thành dòng đếm, bấm mở ra', () => {
+    render(<PermissionGroups permissions={[
+      { action: 'agent.execute', resource: 'agent:a' }, { action: 'agent.execute', resource: 'agent:b' },
+      { action: 'agent.execute', resource: 'agent:c' }, { action: 'agent.execute', resource: 'agent:d' },
+      { action: 'role.manage', resource: 'org:o' }]} />);
+    const groups = screen.getAllByRole('listitem');
+    expect(groups).toHaveLength(2);
+    const collapsed = groups[0].querySelector('details')!;
+    expect(collapsed).not.toHaveAttribute('open');
+    expect(within(groups[0]).getByText('4 tài nguyên')).toBeInTheDocument();
+    expect(groups[1].querySelector('details')).toBeNull();
+    expect(groups[1]).toHaveTextContent('role.manage');
+    expect(groups[1]).toHaveTextContent('org:o');
+  });
+
+  it('PermissionGroups: không có quyền thì hiện —', () => {
+    render(<PermissionGroups permissions={[]} />);
+    expect(screen.getByText('—')).toBeInTheDocument();
+  });
+
   it('Role & quyền: danh sách role, chip quyền theo action → resource, ghi chú có quyền quản trị', async () => {
     stubFetch(adminHandler);
     renderAdmin();
@@ -587,8 +639,9 @@ describe('AdminView', () => {
     const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
     expect(within(table).getByText('org-admin')).toBeInTheDocument();
     expect(within(table).getByText('reviewer')).toBeInTheDocument();
-    expect(within(table).getByText('role.manage → org:org-sample')).toBeInTheDocument();
-    expect(within(table).getByText('source.read → tool:metrics_query')).toBeInTheDocument();
+    // Quyền gom theo action: action một dòng, tài nguyên là chip bên cạnh.
+    expect(within(table).getByText('role.manage').closest('li')).toHaveTextContent('org:org-sample');
+    expect(within(table).getByText('source.read').closest('li')).toHaveTextContent('tool:metrics_query');
     expect(within(table).getByText('ops-manager')).toBeInTheDocument(); // reports_to của reviewer
     expect(screen.getByText('Bạn có quyền quản trị role (role.manage): tạo, sửa, xóa role và quyền của role.'))
       .toBeInTheDocument();

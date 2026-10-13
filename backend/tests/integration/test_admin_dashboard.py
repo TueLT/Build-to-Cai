@@ -657,3 +657,43 @@ def test_traces_list_off_and_unavailable(dashboard, monkeypatch, fresh_langsmith
     client, _ = dashboard
     monkeypatch.setattr(admin_module, "fetch_root_traces", lambda *_: pytest.fail("không được gọi LangSmith khi tắt"))
     assert get(client, "traces").json()["state"] == "tracing_off"
+
+
+def test_cost_metrics_from_root_traces_without_reading_every_llm_call(dashboard, monkeypatch, tracing_on, fresh_langsmith_cache):
+    from datetime import timedelta
+    from types import SimpleNamespace
+    client, _ = dashboard
+
+    def fetch(settings, since, until):
+        start = since + timedelta(hours=3, minutes=5)
+        return admin_module.TraceRead([
+            SimpleNamespace(start_time=start, error=None, prompt_tokens=100, completion_tokens=20, total_tokens=120, total_cost=0.5),
+            # Chỉ có tổng token (chưa tách vào/ra): phần chưa tách tính vào token đầu vào.
+            SimpleNamespace(start_time=start, error="boom", prompt_tokens=None, completion_tokens=None, total_tokens=30, total_cost=None)], False)
+    monkeypatch.setattr(admin_module, "fetch_cost_runs", fetch)
+    monkeypatch.setattr(admin_module, "fetch_llm_runs", lambda *_: pytest.fail("tab chi phí không được quét từng lời gọi model"))
+    response = get(client, "cost-metrics")
+    body = response.json()
+    assert body["state"] == "ok" and body["group_by"] == "none" and len(body["series"]) == 1
+    series = body["series"][0]
+    assert sum(series["prompt_tokens"]) == 130 and sum(series["completion_tokens"]) == 20 and abs(sum(series["cost_usd"]) - 0.5) < 1e-9
+    assert sum(series["calls"]) == 2 and sum(series["errors"]) == 1
+    assert get(client, "cost-metrics", MANAGER).status_code == 403
+
+
+def test_audit_scope_significant_hides_routine_views_but_keeps_denials_and_explicit_action(dashboard):
+    client, _ = dashboard
+    get(client, "overview", MANAGER)  # lượt xem admin.view bị từ chối: vẫn phải hiện
+    get(client, "overview")           # lượt xem admin.view được phép: là nhiễu
+    everything = get(client, "audit", limit=100).json()["items"]
+    assert any(item["event"] == "authorization:admin.view" and item["decision"] == "allow" for item in everything)
+
+    significant = get(client, "audit", scope="significant", limit=100).json()["items"]
+    routine = [item for item in significant if item["decision"] == "allow"
+               and item["event"].startswith("authorization:") and item["event"].endswith((".read", ".view"))]
+    assert routine == []
+    assert any(item["event"] == "authorization:admin.view" and item["decision"] == "deny" for item in significant)
+    # Lọc theo action cụ thể thì scope không áp dụng: người dùng đang tìm đúng loại sự kiện đó.
+    searched = get(client, "audit", scope="significant", action="admin.view", decision="allow").json()["items"]
+    assert searched and all(item["event"] == "authorization:admin.view" for item in searched)
+    assert get(client, "audit", scope="nonsense").status_code == 422

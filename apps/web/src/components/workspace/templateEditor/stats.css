@@ -9,12 +9,12 @@
 .tpl .tp-kpi.bad .tp-kpi-value{color:var(--bad)}
 .tpl .tp-statrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:8px;margin:12px 0 0}
 .tpl .tp-stat{margin:0;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
-.tpl .tp-stat dt{font-size:11px;color:var(--muted)}
+.tpl .tp-stat dt{font-size:12px;color:var(--muted)}
 .tpl .tp-stat dd{margin:0;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
 .tpl .tp-impact{padding:12px 0 4px;color:var(--accent)}
 .tpl .tp-impact .help{color:var(--muted)}
 .tpl .tp-spark{margin-top:6px}
-.tpl .tp-spark-axis{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted);margin-top:2px}
+.tpl .tp-spark-axis{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);margin-top:2px}
 /* Ba cột là ba thẻ tách nhau (mục, form, thay đổi) như mock admin; chọn bằng `.layout >` để thắng rule đặt trong khung ở templateEditor.css. */
 .tpl .layout{gap:12px;padding:12px 0 0}
 .tpl .layout>.tp-nav,.tpl .layout>.editor,.tpl .layout>.changes{border:1px solid var(--line);border-radius:10px;background:var(--raised)}

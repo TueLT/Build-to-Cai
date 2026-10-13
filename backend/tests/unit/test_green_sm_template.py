@@ -79,7 +79,7 @@ for _agent_id, _extra in PLATFORM_EXTRA.items():
 # Spec 065 §5: trợ lý quản trị (PA) — chỉ built-in ticket + đọc Template/trace + template_update; không tool dữ liệu.
 PA = "gsm-admin-assistant"
 PA_TOOLS = {"ticket_list", "ticket_read", "ticket_comment", "ticket_update_status", "template_read", "trace_read",
-            "template_update"}
+            "template_update", "admin_overview", "run_list", "approval_list", "connector_status", "audit_search"}
 BUILTIN = {"plan_update", "sandbox_run", "files_list", "files_read", "files_save", "knowledge_search", "knowledge_read",
            "memory", "routine_list", "routine_create", "routine_update", "routine_delete", "notify",
            *TICKET_USER_TOOLS, *PA_TOOLS}
@@ -270,8 +270,8 @@ def test_google_tools_are_declared_once_without_per_agent_copies(loaded):
     # trước Spec 039: 58 binding, 26 effect; +retrieve_evidence; Spec 057: +5 binding lịch họp, +3 effect lịch họp;
     # Spec 028 bổ sung 07/10/2026: +4 tool chỉ số; Spec 031 §1: +1 conversation_files; Spec 062 (10/10/2026): +1 plan;
     # Spec 063: retrieve_evidence → 2 tool knowledge, conversation_files → 3 tool files (+3); §3: memory, 4 routine, notify (+6).
-    # Spec 065: 5 tool ticket + template_read, trace_read, template_update (+8).
-    assert (len(template.tools), len(template.effects)) == (37 + len(set().union(*METRIC_TOOLS.values())) + 8, 11)
+    # Spec 065: 5 tool ticket + template_read, trace_read, template_update (+8); sửa đổi 13/10/2026: 5 tool đọc quản trị (+5).
+    assert (len(template.tools), len(template.effects)) == (37 + len(set().union(*METRIC_TOOLS.values())) + 13, 11)
     ids = [t.tool_id for t in template.tools] + [e.effect_type for e in template.effects]
     ids += [ref for agent in template.agents for ref in (*agent.tools, *agent.effects)]
     assert not [item for item in ids if re.search(r"_a0[1-5]$", item)]
@@ -352,7 +352,7 @@ def test_effects_skills_and_shift_start_triggers(loaded):
     # Spec 067 §2: A01 dựng dashboard HTML (building-dashboards).
     assert set(members[A01].skills) == {"planning-work", "analyzing-kpi-root-causes", "scheduling-maintenance", *WS_SKILLS,
                                         *OFFICE_SKILLS, "filing-tickets", "building-dashboards"}
-    assert members[PA].skills == ("handling-tickets",) and not members[PA].effects
+    assert members[PA].skills == ("handling-tickets", "administering-template") and not members[PA].effects
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
         A02: ("computing-vehicle-metrics", *WS_SKILLS, *OFFICE_SKILLS),
         A03: ("computing-charging-metrics", *WS_SKILLS, *OFFICE_SKILLS),

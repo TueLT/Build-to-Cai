@@ -7,4 +7,6 @@ export const ROLE_ACTIONS: Record<string, string[]> = {
   'knowledge.retrieve': ['corpus'], 'source.read': ['corpus', 'tool'],
   'admin.view': ['org'], 'agent.create': ['org'], 'connector.manage': ['org'], 'role.manage': ['org'],
   'template.propose': ['org'],
+  // Spec 065: ticket của platform (tạo / xử lý), cấp trên org.
+  'ticket.create': ['org'], 'ticket.manage': ['org'],
 };

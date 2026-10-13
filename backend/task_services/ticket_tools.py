@@ -7,6 +7,9 @@
 - `template_read`: mục Template hiện hành qua `TemplateConfigServices.view` (cần `role.manage` của requester).
 - `trace_read`: cây bước của run qua `AdminServices.run_trace` (Spec 062, `observability.trace_reader`: chỉ cấu trúc — tên
   bước, loại, trạng thái, thời lượng, token, mã lỗi; không input/output), cần `admin.view` của requester.
+- `admin_overview` / `run_list` / `approval_list` / `connector_status` / `audit_search` (sửa đổi 13/10/2026): công cụ ĐỌC ngang
+  các tab Tổng quan, Lượt chạy, Phê duyệt, Kết nối, Audit của màn Quản trị — gọi `AdminServices` dưới danh tính requester (cần
+  `admin.view`, có audit), trả bản gọn: không input/output của run, không comment của người duyệt, không nội dung hội thoại.
 - `template_update`: effect của platform (`harness.runtime.template_update_effect`); sau khi requester duyệt,
   `template_update_effect_caller` áp bằng `task_services.template_update.apply_update`.
 
@@ -21,7 +24,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from api.errors import ApiError
-from harness.runtime.types import PLATFORM_QUERY_MODELS, ToolCallError, ToolCallResult
+from harness.runtime.types import ADMIN_READ_TOOL_IDS, PLATFORM_QUERY_MODELS, ToolCallError, ToolCallResult
 from persistence.schema import runs
 from task_services.agent_routines import RoutineEffectOutcome
 from task_services.platform import Conflict, Denied, NotFound
@@ -31,6 +34,56 @@ from template.errors import TemplateNotConfigured
 RESULT_MAX_CHARS = 30_000
 LIST_COMMENT_CHARS = 300
 TRACE_MAX_SPANS = 200
+ADMIN_LIST_DEFAULT = 20
+CONNECTOR_CALLS_SHOWN = 10
+
+
+def _day(value: Any) -> str:
+    return str(value)[:19].replace("T", " ") if value else ""
+
+
+def admin_read(admin, tool: str, args, requester: str) -> Any:
+    """Công cụ đọc ngang các tab Quản trị: bản gọn của dữ liệu `AdminServices` (cùng gate `admin.view` và audit như màn Quản trị).
+    Chỉ trường cấu trúc/đếm; không input/output của run, không comment của người duyệt."""
+    limit = getattr(args, "limit", None) or ADMIN_LIST_DEFAULT
+    if tool == "admin_overview":
+        view = admin.overview(requester)
+        return {"hiện_tại": {"run_đang_chạy": view["runs_running"], "run_đang_chờ": view["runs_waiting"],
+                             "phê_duyệt_đang_chờ": view["approvals_pending"]},
+                "24_giờ_qua": {"run_lỗi": view["runs_failed"], "phê_duyệt_hết_hạn": view["approvals_expired"],
+                               "dead_letter": view["dead_letters"], "lỗi_tool_call": view["tool_call_errors"]},
+                "tracing_bật": view.get("tracing_enabled"), "từ": _day(view["window_start"])}
+    if tool == "run_list":
+        page = admin.runs(requester, status=args.status, agent_id=args.agent_id, root_only=bool(args.root_only), limit=limit)
+        lines = [{"run": item["run_id"], "trạng_thái": item["status"], "chờ_vì": item["wait_reason"], "agent": item["agent_id"],
+                  "người_yêu_cầu": item["initiator_id"], "run_cha": item["parent_run_id"], "mã_lỗi": item["failure_code"],
+                  "tạo_lúc": _day(item["created_at"])} for item in page.items]
+        return {"runs": lines, "còn_nữa": page.next_cursor is not None} if lines else "Không có run nào khớp."
+    if tool == "approval_list":
+        page = admin.approvals(requester, kind=args.kind, state=args.state, limit=limit)
+        lines = [{"proposal": item["proposal_id"], "loại": item["kind"], "hành_động": item["action"], "trạng_thái": item["state"],
+                  "người_duyệt": item["approver_ref"], "quyết_định": (item["decision"] or {}).get("choice"),
+                  "hết_hạn": _day(item["expires_at"]), "tạo_lúc": _day(item["created_at"])} for item in page.items]
+        return {"phê_duyệt": lines, "còn_nữa": page.next_cursor is not None} if lines else "Không có phê duyệt nào khớp."
+    if tool == "connector_status":
+        view = admin.connectors(requester)
+        drifting = [{"tool": item["tool_id"], "drift": item["drift"], "lý_do": item["drift_reason"],
+                     "agent_bind": item["bound_agents"]} for item in view["tools"] if item["drift"] != "in_sync"]
+        return {"template_version": view["template_version"],
+                "máy_chủ": [{"origin": item["origin"], "truy_cập": item["reachability"], "mã_lỗi": item["error_code"],
+                             "độ_trễ_ms": item["latency_ms"], "tool": len(item["tool_ids"])} for item in view["servers"]],
+                "số_tool": len(view["tools"]), "tool_lệch_manifest": drifting,
+                "lời_gọi_gần_đây": [{"tool": call["tool_id"], "agent": call["agent_id"], "kết_quả": call["result"],
+                                     "thời_lượng_ms": call["duration_ms"], "lúc": _day(call["created_at"])}
+                                    for call in view["recent_calls"][:CONNECTOR_CALLS_SHOWN]]}
+    if tool == "audit_search":
+        page = admin.audit(requester, action=args.action, actor_id=args.actor_id, decision=args.decision, limit=limit,
+                           scope="all" if args.include_views else "significant")
+        lines = [{"lúc": _day(item["created_at"]), "event": item["event"], "người": item["actor_id"], "agent": item["agent_id"],
+                  "tài_nguyên": f"{item['resource_type']}:{item['resource_id']}", "kết_quả": item["decision"],
+                  "lý_do": item["reason_code"]} for item in page.items]
+        return {"sự_kiện": lines, "còn_nữa": page.next_cursor is not None} if lines else "Không có sự kiện audit nào khớp."
+    raise ValueError(f"{tool} không phải tool đọc quản trị")
 
 
 def _error(tool_id: str, call_id: str, code: str, message: str, args: dict | None = None) -> ToolCallResult:
@@ -136,12 +189,17 @@ class TicketToolPort:
             return read_section(self.services, requester, args.section, args.id)
         if tool == "trace_read":
             return _trace_text(self.services, requester, args.run)
+        if tool in ADMIN_READ_TOOL_IDS:
+            from task_services.admin import AdminServices
+
+            return admin_read(AdminServices(self.services), tool, args, requester)
         raise ValueError(f"{tool} không phải tool ticket")
 
 
 def _denied_message(tool: str, reason: str) -> str:
     need = {"ticket_update_status": "ticket.manage", "template_read": "role.manage (quyền sửa Template)",
-            "trace_read": "admin.view"}.get(tool, "ticket.create hoặc ticket.manage")
+            "trace_read": "admin.view", **{admin_tool: "admin.view" for admin_tool in ADMIN_READ_TOOL_IDS}}.get(
+                tool, "ticket.create hoặc ticket.manage")
     return f"Requester không có quyền ({need}); không làm thay được ({reason})."
 
 
@@ -198,7 +256,7 @@ def template_update_effect_caller(services):
                                                               via_agent_id=request.agent_id or run.agent_id,
                                                               run_id=request.run_id)
         payload = {"status": "applied", "template_version": version, "changed_sections": receipt.get("changed_sections"),
-                   "tickets_noted": [ticket_ref(number) for number in resolved]}
+                   "agent_ops": receipt.get("agent_ops") or [], "tickets_noted": [ticket_ref(number) for number in resolved]}
         return RoutineEffectOutcome(result=ToolCallResult(
             tool_id=tool_id, call_id=call_id, status="ok", args=args,
             limitations=[f"Đã áp Template v{version}: " + json.dumps(payload, ensure_ascii=False)]))

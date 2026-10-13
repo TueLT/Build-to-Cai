@@ -16,7 +16,7 @@ import { Spinner } from '../../common/Loading';
 import { AgentCreateForm, hasAgentDraft } from '../AgentCreateForm';
 import { ROLE_ACTIONS } from '../roleActions';
 import { EMPTY_STAT, useAgentStats } from '../agentStats';
-import { AgentImpactCard, AgentStatRow, TemplateKpiStrip } from './TemplateStats';
+import { AgentImpactCard, AgentStatRow } from './TemplateStats';
 import {
   arr, changeList, clone, isDirty, labelOf, modelFrom, patchOf, shown, validate, type ApiContent, type Docs, type Model,
 } from './docs';
@@ -337,37 +337,8 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
             </button>
             <strong className="tb-title">{String(draft.template?.name || 'Template')}</strong>
           </div>
-          <TemplateKpiStrip version={version} locale={i18n.language}
-          counts={{ agents: model.agentIds.length, corpora: arr(draft.corpora, 'corpora').length, tools: arr(draft.tools, 'tools').length }}
-          stats={agentStats.loading || agentStats.failed ? null : Object.values(agentStats.byAgent)} />
           <div className="tb-right" aria-live="polite">
             {errCount || dirtyCount ? <span className={`tp-status ${statusClass}`}>{statusText}</span> : null}
-            <div className="tp-versions" ref={versionsRef}>
-              <button type="button" className="pill tp-version-btn" aria-haspopup="true" aria-expanded={versionsOpen}
-                onClick={() => setVersionsOpen((open) => !open)}>
-                {tr('v{{v}} đang áp dụng', { v: version })} <span aria-hidden="true">▾</span>
-              </button>
-              {versionsOpen ? (
-                <div className="dd-panel tp-version-panel" role="list" aria-label={tr('Lịch sử version')}>
-                  {versions === null ? <p className="help">{tr('Đang tải lịch sử version…')}</p> : null}
-                  {versionsError ? <p className="err">{tr('Không tải được lịch sử version.')}</p> : null}
-                  {versions && !versions.length && !versionsError ? <p className="help">{tr('Chưa có version nào.')}</p> : null}
-                  {(versions ?? []).map((item) => (
-                    <div role="listitem" key={item.version}>
-                    <button type="button" className="tp-version-row" disabled={item.current}
-                      aria-label={tr('Nạp nội dung v{{v}}', { v: item.version })} onClick={() => void restoreVersion(item.version)}>
-                      <div className="tp-version-head">
-                        <span className="tp-mono">v{item.version}</span>
-                        {item.current ? <span className="badge green">{tr('hiện tại')}</span> : null}
-                        <span className="tp-version-meta">{new Date(item.created_at).toLocaleString(i18n.language === 'en' ? 'en-GB' : 'vi-VN')} · {item.created_by}</span>
-                      </div>
-                      <div className="tp-version-note">{item.note || tr('(không có ghi chú)')}</div>
-                    </button>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
           </div>
         </header>
         <div className={`layout${navOpen ? '' : ' nav-collapsed'}`}>
@@ -549,6 +520,32 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
                 <ol className="hist">{history.map((h) => <li key={h.v}><span className="tp-mono">v{h.v}</span> {h.note}<span className="muted"> · {tr('{{n}} thay đổi', { n: h.n })} · {h.at}</span></li>)}</ol>
               </div>
             ) : null}
+            <div className="tp-versions" ref={versionsRef}>
+              <button type="button" className="tp-btn tp-version-btn" aria-expanded={versionsOpen}
+                onClick={() => setVersionsOpen((open) => !open)}>
+                {tr('Lịch sử chỉnh sửa')} <span className="muted">{tr('v{{v}} đang áp dụng', { v: version })}</span> <span aria-hidden="true">{versionsOpen ? '▴' : '▾'}</span>
+              </button>
+              {versionsOpen ? (
+                <div className="dd-panel tp-version-panel" role="list" aria-label={tr('Lịch sử chỉnh sửa')}>
+                  {versions === null ? <p className="help">{tr('Đang tải lịch sử version…')}</p> : null}
+                  {versionsError ? <p className="err">{tr('Không tải được lịch sử version.')}</p> : null}
+                  {versions && !versions.length && !versionsError ? <p className="help">{tr('Chưa có version nào.')}</p> : null}
+                  {(versions ?? []).map((item) => (
+                    <div role="listitem" key={item.version}>
+                    <button type="button" className="tp-version-row" disabled={item.current}
+                      aria-label={tr('Nạp nội dung v{{v}}', { v: item.version })} onClick={() => void restoreVersion(item.version)}>
+                      <div className="tp-version-head">
+                        <span className="tp-mono">v{item.version}</span>
+                        {item.current ? <span className="badge green">{tr('hiện tại')}</span> : null}
+                        <span className="tp-version-meta">{new Date(item.created_at).toLocaleString(i18n.language === 'en' ? 'en-GB' : 'vi-VN')} · {item.created_by}</span>
+                      </div>
+                      <div className="tp-version-note">{item.note || tr('(không có ghi chú)')}</div>
+                    </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </aside>
         </div>
         {confirmDisable && sel.startsWith('agent:') ? (() => {

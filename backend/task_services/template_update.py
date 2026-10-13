@@ -72,11 +72,13 @@ class UpdatePlan:
     items: list[dict[str, Any]] = field(default_factory=list)
     note: str = ""
     tickets: list[int] = field(default_factory=list)
+    # Vòng đời agent (create/enable/disable): chạy sau phần nội dung, mỗi bước một Template version (`AgentLifecycleServices`).
+    agent_ops: list[dict[str, Any]] = field(default_factory=list)
 
     def preview(self) -> dict[str, Any]:
         return {"status": "ok", "kind": "template_update", "base_version": self.base_version, "note": self.note,
                 "ticket_refs": [f"T-{number}" for number in self.tickets], "items": self.items,
-                "sections": sorted(self.sections)}
+                "sections": sorted(self.sections), "agent_ops": [f"{op['op']} {op['id']}" for op in self.agent_ops]}
 
 
 def parse_fields(fields: dict[str, Any]) -> tuple[list[dict[str, Any]], str, list[int]]:
@@ -204,6 +206,59 @@ def _apply_change(content: dict[str, Any], change: dict[str, Any]) -> tuple[str,
     return section, item_id, "update"
 
 
+def _plan_agent_ops(working, version: int, ops: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Kiểm các thay đổi vòng đời agent trên Template sau phần nội dung (`working`): create dựng được `AgentMember` và qua
+    validator Template; enable/disable trúng agent có thật và đổi trạng thái. Trả (bước áp, mục diff). Quyền (`agent.create`,
+    `agent.configure`, không tăng quyền) kiểm lúc áp bằng `AgentLifecycleServices` dưới danh tính requester."""
+    from api.schemas.configuration import CreateAgentCommand
+    from task_services.agent_lifecycle import _validate, _with_new_agent, agent_member_from
+    from template.errors import TemplateError
+
+    agents = {agent.member_id: agent for agent in working.agents}
+    steps: list[dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for change in ops:
+        op, agent_id = change["op"], change.get("id")
+        if change.get("section") != "agents" or not agent_id:
+            raise UpdateError("op (create/enable/disable) chỉ dùng với section agents và cần id của agent.")
+        if agent_id in seen:
+            raise UpdateError(f"agents/{agent_id}: mỗi agent một thao tác vòng đời trong một đề xuất.")
+        seen.add(agent_id)
+        label = f"agents/{agent_id}"
+        if op == "create":
+            if agent_id in agents:
+                raise UpdateError(f"{label} đã tồn tại.")
+            value = _json_content(change)
+            if not isinstance(value, dict):
+                raise UpdateError(f"{label}: content là JSON object đủ field của agent mới.")
+            try:
+                body = CreateAgentCommand.model_validate({**value, "member_id": agent_id, "expected_template_version": version})
+                member = agent_member_from(body)
+                working = _with_new_agent(working, member)
+                _validate(working)
+            except ValidationError as exc:
+                first = exc.errors()[0]
+                raise UpdateError(f"{label}: {'.'.join(str(part) for part in first['loc'])}: {first['msg']}") from exc
+            except (ApiError, TemplateError) as exc:
+                raise UpdateError(f"{label}: {getattr(exc, 'code', 'invalid')}: {getattr(exc, 'message', str(exc))}") from exc
+            agents[agent_id] = member
+            shown = {key: val for key, val in member.model_dump(mode="json").items() if val not in (None, "", [], ())}
+            steps.append({"op": "create", "id": agent_id, "body": body.model_dump(mode="json")})
+            items.append({"section": "agents", "id": agent_id, "change": "create", "diff": _diff(None, shown, label)})
+        else:
+            current = agents.get(agent_id)
+            if current is None:
+                raise UpdateError(f"{label} không tồn tại.")
+            target = op == "disable"
+            if bool(current.disabled) == target:
+                raise UpdateError(f"{label} đã {'tắt' if target else 'bật'} rồi.")
+            steps.append({"op": op, "id": agent_id})
+            items.append({"section": "agents", "id": agent_id, "change": op,
+                          "diff": _diff({"disabled": bool(current.disabled)}, {"disabled": target}, label)})
+    return steps, items
+
+
 def _item(content: dict[str, Any], section: str, item_id: str | None) -> Any:
     if item_id is None:
         return content.get(section)
@@ -228,6 +283,12 @@ def plan_update(engine, org: str, fields: dict[str, Any]) -> UpdatePlan:
     from task_services.template_config import _guard_locked, content_of, parse_people, people_view
 
     changes, note, numbers = parse_fields(fields)
+    lifecycle = [change for change in changes if change.get("op")]
+    changes = [change for change in changes if not change.get("op")]
+    touching = {change.get("id") for change in changes if change.get("section") == "agents"}
+    for change in lifecycle:
+        if change.get("id") in touching:
+            raise UpdateError(f"agents/{change.get('id')}: không vừa sửa nội dung vừa tạo/bật/tắt trong một đề xuất; làm lần lượt.")
     with engine.connect() as conn:
         pin = current_pin(conn, org)
         if pin is None:
@@ -241,17 +302,21 @@ def plan_update(engine, org: str, fields: dict[str, Any]) -> UpdatePlan:
         touched = [item for item in touched if item[:2] != target[:2]] + [target]
     sections = {section: updated[section] for section in dict.fromkeys(item[0] for item in touched)
                 if updated[section] != current[section]}
-    if not sections:
+    if not sections and not lifecycle:
         raise UpdateError("Không có thay đổi nào so với Template hiện hành.")
-    try:
-        template_sections = {name: value for name, value in sections.items() if name != "people"}
-        candidate = writes.template_from_dump(base, template_sections)
-        _guard_locked(base, candidate)
-        writes.validated(candidate)
-        if "people" in sections:
-            parse_people(org, sections["people"])
-    except ApiError as exc:
-        raise UpdateError(f"{exc.code}: {exc.message}") from exc
+    working = base
+    if sections:
+        try:
+            template_sections = {name: value for name, value in sections.items() if name != "people"}
+            candidate = writes.template_from_dump(base, template_sections)
+            _guard_locked(base, candidate)
+            writes.validated(candidate)
+            if "people" in sections:
+                parse_people(org, sections["people"])
+            working = candidate
+        except ApiError as exc:
+            raise UpdateError(f"{exc.code}: {exc.message}") from exc
+    agent_ops, op_items = _plan_agent_ops(working, pin.version, lifecycle) if lifecycle else ([], [])
     items = []
     for section, item_id, kind in touched:
         if section not in sections:
@@ -261,7 +326,8 @@ def plan_update(engine, org: str, fields: dict[str, Any]) -> UpdatePlan:
             continue
         label = f"{section}/{item_id}" if item_id else section
         items.append({"section": section, "id": item_id, "change": kind, "diff": _diff(before, after, label)})
-    return UpdatePlan(base_version=pin.version, sections=sections, items=items, note=note, tickets=numbers)
+    return UpdatePlan(base_version=pin.version, sections=sections, items=[*items, *op_items], note=note, tickets=numbers,
+                      agent_ops=agent_ops)
 
 
 def problem_of(engine, org: str, fields: dict[str, Any]) -> str | None:
@@ -308,9 +374,29 @@ def apply_update(services, requester: str, fields: dict[str, Any], *, idempotenc
             **plan.sections})
     except ValidationError as exc:
         raise UpdateError(f"Nội dung không hợp lệ: {exc}") from exc
-    receipt = TemplateConfigServices(services).save(requester, body, idempotency_key)
-    return {**receipt, "tickets": plan.tickets, "items": [{key: item[key] for key in ("section", "id", "change")}
-                                                          for item in plan.items]}
+    receipt: dict[str, Any] = {}
+    version = plan.base_version
+    if plan.sections:
+        receipt = TemplateConfigServices(services).save(requester, body, idempotency_key)
+        version = receipt["template_version"]
+    done: list[dict[str, Any]] = []
+    if plan.agent_ops:
+        from api.schemas.configuration import CreateAgentCommand, SetAgentStatusCommand
+        from task_services.agent_lifecycle import AgentLifecycleServices
+
+        lifecycle = AgentLifecycleServices(services)
+        for index, step in enumerate(plan.agent_ops):
+            key = f"{idempotency_key}:agent:{index}"
+            if step["op"] == "create":
+                result = lifecycle.create(requester, CreateAgentCommand.model_validate(
+                    {**step["body"], "expected_template_version": version}), key)
+            else:
+                result = lifecycle.set_status(requester, step["id"], SetAgentStatusCommand(
+                    expected_template_version=version, disabled=step["op"] == "disable"), key)
+            version = result["template_version"]
+            done.append({"op": step["op"], "id": step["id"], "template_version": version})
+    return {**receipt, "template_version": version, "agent_ops": done, "tickets": plan.tickets,
+            "items": [{key: item[key] for key in ("section", "id", "change")} for item in plan.items]}
 
 
 # --- template_read ---

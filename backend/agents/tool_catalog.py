@@ -19,7 +19,8 @@ from governance.auth.actions import ACTION_REGISTRY, Action, ResourceType
 from harness.runtime.types import FilesListQuery, FilesReadQuery, FilesSaveQuery, KnowledgeReadQuery, \
     KnowledgeSearchQuery, MeetingQuery, MetricQuery, NotifyQuery, PlanContent, RoutineCreateArgs, RoutineDeleteArgs, \
     RoutineListQuery, RoutineUpdateArgs, SandboxQuery, TemplateChangeQuery, TemplateReadArgs, TemplateUpdateArgs, \
-    TicketCommentArgs, TicketCreateArgs, TicketListArgs, TicketReadArgs, TicketStatusArgs, TraceReadArgs
+    TicketCommentArgs, TicketCreateArgs, TicketListArgs, TicketReadArgs, TicketStatusArgs, TraceReadArgs, \
+    AdminOverviewArgs, ApprovalListArgs, AuditSearchArgs, ConnectorStatusArgs, RunListArgs
 from memory.model import memory_tool_parameters
 
 
@@ -285,6 +286,28 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         description="Cây bước của một run: tên bước, trạng thái, thời lượng, token, mã lỗi — không có input/output; cần "
                     "admin.view của requester.",
         parameters=TraceReadArgs.model_json_schema(), risk_tier=ToolRiskTier.R),
+    # Spec 065 (sửa đổi 13/10/2026): công cụ ĐỌC ngang các tab của màn Quản trị cho trợ lý quản trị; cần `admin.view` của
+    # requester (kiểm ở `AdminServices`), không grant riêng.
+    "admin_overview": ToolDefinition(
+        tool_id="admin_overview", name="Tổng quan quản trị",
+        description="Số liệu tổng quan của org: run, phê duyệt, dead letter, lỗi tool, tracing; cần admin.view.",
+        parameters=AdminOverviewArgs.model_json_schema(), risk_tier=ToolRiskTier.R),
+    "run_list": ToolDefinition(
+        tool_id="run_list", name="Danh sách run",
+        description="Các run của org (trạng thái, agent, người yêu cầu, mã lỗi); không có input/output; cần admin.view.",
+        parameters=RunListArgs.model_json_schema(), risk_tier=ToolRiskTier.R),
+    "approval_list": ToolDefinition(
+        tool_id="approval_list", name="Danh sách phê duyệt",
+        description="Các phê duyệt của org (chỉ đọc; quyết định là của con người); cần admin.view.",
+        parameters=ApprovalListArgs.model_json_schema(), risk_tier=ToolRiskTier.R),
+    "connector_status": ToolDefinition(
+        tool_id="connector_status", name="Trạng thái kết nối MCP",
+        description="Máy chủ MCP truy cập được hay không, tool lệch manifest, lời gọi tool gần đây; cần admin.view.",
+        parameters=ConnectorStatusArgs.model_json_schema(), risk_tier=ToolRiskTier.R),
+    "audit_search": ToolDefinition(
+        tool_id="audit_search", name="Tìm audit",
+        description="Tìm sự kiện audit của org (mặc định bỏ lượt xem thường lệ); cần admin.view.",
+        parameters=AuditSearchArgs.model_json_schema(), risk_tier=ToolRiskTier.R),
     # Spec 065 §6: đề xuất thay mục Template — effect của platform, LUÔN thẻ duyệt có diff cho requester (kể cả chế độ Tự
     # động, không qua bộ duyệt tự động); áp bằng đúng service của `PUT /admin/template-config` dưới quyền requester.
     "template_update": ToolDefinition(

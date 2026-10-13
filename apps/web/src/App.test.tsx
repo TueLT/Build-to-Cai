@@ -31,7 +31,10 @@ const ROOM = {
   members: [{ principal_id: MANAGER, display_name: 'Nguoi mau', position: 'Quan ly', color_index: 0 }],
 };
 
-function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown>; rooms?: unknown[]; admin?: boolean } = {}) {
+const ASSISTANT = { agent_id: 'admin-assistant', name: 'Tro ly quan tri', description: '', role: 'r', applied_revision: 1, disabled: false,
+  can_execute: true, administers_template: true };
+
+function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown>; rooms?: unknown[]; admin?: boolean; assistant?: boolean } = {}) {
   return stubFetch((url, init) => {
     const path = url.replace(/^.*\/api\/v1/, '').split('?')[0];
     // Spec 057: không có cookie phiên → 401 (luồng người mẫu như cũ).
@@ -49,7 +52,7 @@ function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown
       return jsonResponse({ request_id: 'req-new', message_id: 'msg-new', correlation_id: 'c' }, 202);
     }
     if (path.endsWith('/messages')) return jsonResponse({ items: [], next_cursor: null });
-    if (path === '/agents') return jsonResponse({ items: AGENTS, next_cursor: null });
+    if (path === '/agents') return jsonResponse({ items: options.assistant ? [...AGENTS, ASSISTANT] : AGENTS, next_cursor: null });
     if (path === '/members') return jsonResponse({ items: MEMBERS, next_cursor: null });
     if (path === '/tasks' || path === '/notifications') return jsonResponse({ items: [], next_cursor: null });
     if (path === '/rooms') return jsonResponse({ items: options.rooms ?? [], next_cursor: null });  // Spec 055: mặc định không có phòng
@@ -130,12 +133,54 @@ describe('App — mục Phòng ở sidebar', () => {
     expect(await screen.findByTestId('sidebar-rooms')).toHaveTextContent('Phong mau');
   });
 
-  it('admin (có admin.view) không thấy mục Phòng dù là thành viên', async () => {
+  it('admin (có admin.view): không có phòng chat; thanh bên chỉ Quản trị và Cài đặt; hội thoại ở lại, trang khác chuyển về /admin', async () => {
     const stub = stubApi({ rooms: [ROOM], admin: true });
     await openConversationA();
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
     await settle();
+    expect(window.location.pathname).toBe('/conversations/conv-a');
     expect(screen.queryByTestId('sidebar-rooms')).toBeNull();
+    const nav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
+    expect(within(nav).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Quản trị', 'Cài đặt']);
+    expect(screen.getByRole('button', { name: 'Thông báo' })).toBeInTheDocument();
+  });
+
+  it('admin vào Công việc / Trang chính thì chuyển về /admin', async () => {
+    const stub = stubApi({ admin: true });
+    window.history.pushState({}, '', '/tasks');
+    render(<App />);
+    await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
+    await waitFor(() => expect(window.location.pathname).toBe('/admin'));
+  });
+});
+
+describe('App — nút Hỏi trợ lý trên màn Quản trị', () => {
+  it('admin có trợ lý quản trị (agent bind template_update, chạy được): nút "Hỏi <tên>" ở hàng tab mở hội thoại mới với trợ lý', async () => {
+    const stub = stubApi({ admin: true, assistant: true });
+    window.history.pushState({}, '', '/admin');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Hỏi Tro ly quan tri' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));
+    expect(stub.callsTo('/api/v1/conversations').filter((call) => call.method === 'POST')).toHaveLength(0);  // chỉ mở, chưa gửi gì
+  });
+
+  it('không có trợ lý (không agent nào bind template_update): không có nút', async () => {
+    const stub = stubApi({ admin: true });
+    window.history.pushState({}, '', '/admin');
+    render(<App />);
+    await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
+    await settle();
+    expect(screen.queryByRole('button', { name: /^Hỏi / })).not.toBeInTheDocument();
+  });
+});
+
+describe('App — truy cập bàn phím', () => {
+  it('có liên kết "Bỏ qua tới nội dung chính" trỏ tới vùng main (đứng đầu thứ tự Tab)', async () => {
+    stubApi();
+    await openConversationA();
+    const skip = screen.getByRole('link', { name: 'Bỏ qua tới nội dung chính' });
+    expect(skip).toHaveAttribute('href', '#main');
+    expect(document.getElementById('main')).toHaveAttribute('tabindex', '-1');
   });
 });
 

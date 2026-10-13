@@ -365,7 +365,8 @@ _FIXED_SOURCE_TOOLS = frozenset({"knowledge_search", "knowledge_read", "sandbox_
                                  "files_save", "memory", "calendar_find_free_slots", "template_request_change",
                                  "plan_update", "routine_list", "routine_create", "routine_update", "routine_delete",
                                  "notify", "ticket_create", "ticket_list", "ticket_read", "ticket_comment",
-                                 "ticket_update_status", "template_read", "trace_read", "template_update"})
+                                 "ticket_update_status", "template_read", "trace_read", "template_update", "admin_overview",
+                                 "run_list", "approval_list", "connector_status", "audit_search"})
 # Built-in không có connector/params: nguồn, sandbox, file, kế hoạch và yêu cầu sửa Template là của platform.
 _PLATFORM_TOOLS = {
     "knowledge_search": "lấy nguồn từ corpora.yaml", "knowledge_read": "lấy nguồn từ corpora.yaml",
@@ -382,6 +383,10 @@ _PLATFORM_TOOLS = {
     "ticket_read": "là ticket của platform", "ticket_comment": "là ticket của platform",
     "ticket_update_status": "là ticket của platform", "template_read": "là Template của platform",
     "trace_read": "là trace của platform", "template_update": "là Template của platform",
+    # Spec 065 (sửa đổi 13/10/2026): công cụ đọc ngang các tab của màn Quản trị.
+    "admin_overview": "là số liệu quản trị của platform", "run_list": "là danh sách run của platform",
+    "approval_list": "là danh sách phê duyệt của platform", "connector_status": "là trạng thái kết nối của platform",
+    "audit_search": "là audit của platform",
 }
 # Spec 063: tên built-in cũ → tên mới, chỉ để báo lỗi rõ khi nạp Template/cấu hình cũ (gợi ý, không phải alias).
 RENAMED_BUILTIN_TOOLS = {

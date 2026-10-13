@@ -33,7 +33,7 @@ export function formatMs(ms: number, locale: string): string {
 export function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="rounded-lg border border-[var(--border)] bg-[var(--sidebar)] px-3 py-2">
-      <p className="text-[11px] text-[var(--muted-foreground)]">{label}</p>
+      <p className="text-xs text-[var(--muted-foreground)]">{label}</p>
       <div className="text-base font-semibold tabular-nums">{value}</div>
     </div>
   );
@@ -131,7 +131,7 @@ export function SpanList({ tree, totalMs, mode, locale }: { tree: SpanTree; tota
   return (
     <>
       {mode === 'timeline' ? (
-        <div className={`grid ${ROW_COLUMNS} items-end gap-2.5 text-[11px] text-[var(--muted-foreground)]`} aria-hidden="true">
+        <div className={`grid ${ROW_COLUMNS} items-end gap-2.5 text-xs text-[var(--muted-foreground)]`} aria-hidden="true">
           <span />
           <div className="flex justify-between">{TICKS.map((tick) => <span key={tick}>{formatMs(Math.round((totalMs * tick) / 100), locale)}</span>)}</div>
           <span />
@@ -157,7 +157,7 @@ export function SpanList({ tree, totalMs, mode, locale }: { tree: SpanTree; tota
                     {mode === 'tree' ? <span className={`h-2 w-2 flex-none rounded-full ${DOT_CLASS[span.status]}`} aria-hidden="true" /> : null}
                     <span className="flex-none rounded border border-[var(--border)] px-1 text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]">{t(`admin.trace.kind.${span.kind}`)}</span>
                     <span className="truncate" title={span.name}>{span.name}</span>
-                    {isCollapsed && hasChildren ? <span className="flex-none text-[11px] text-[var(--muted-foreground)]">+{tree.childCount.get(span.span_id)}</span> : null}
+                    {isCollapsed && hasChildren ? <span className="flex-none text-xs text-[var(--muted-foreground)]">+{tree.childCount.get(span.span_id)}</span> : null}
                   </button>
                 </div>
                 {mode === 'timeline' ? (
