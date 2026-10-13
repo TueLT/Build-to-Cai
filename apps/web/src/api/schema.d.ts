@@ -889,6 +889,13 @@ export interface paths {
      */
     put: operations["set_ticket_status"];
   };
+  "/api/v1/widgets/compose": {
+    /**
+     * Compose Widget
+     * @description Chuyển kết quả cuối của agent (đọc theo quyền người gọi) thành thẻ HTML bằng một lượt model, không gọi tool.
+     */
+    post: operations["compose_widget"];
+  };
 }
 
 export type webhooks = Record<string, never>;
@@ -2464,6 +2471,25 @@ export interface components {
     CancelTaskCommand: {
       /** Reason */
       reason?: string | null;
+    };
+    /** ComposeWidgetCommand */
+    ComposeWidgetCommand: {
+      /** Conversation Id */
+      conversation_id: string;
+      /** Message Id */
+      message_id: string;
+      /** Prompt */
+      prompt: string;
+    };
+    /** ComposedWidgetView */
+    ComposedWidgetView: {
+      /** Html */
+      html: string;
+      /** Model */
+      model: string;
+      /** Title */
+      title: string;
+      usage: components["schemas"]["WidgetUsageView"];
     };
     /** ConfigRoleOption */
     ConfigRoleOption: {
@@ -6470,6 +6496,15 @@ export interface components {
      * @enum {string}
      */
     WaitReason: "approval" | "access" | "input" | "paused" | "provider_backoff";
+    /** WidgetUsageView */
+    WidgetUsageView: {
+      /** Cached Input Tokens */
+      cached_input_tokens: number;
+      /** Input Tokens */
+      input_tokens: number;
+      /** Output Tokens */
+      output_tokens: number;
+    };
   };
   responses: never;
   parameters: never;
@@ -13744,6 +13779,72 @@ export interface operations {
       };
       /** @description Unprocessable Entity */
       422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Compose Widget
+   * @description Chuyển kết quả cuối của agent (đọc theo quyền người gọi) thành thẻ HTML bằng một lượt model, không gọi tool.
+   */
+  compose_widget: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ComposeWidgetCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ComposedWidgetView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

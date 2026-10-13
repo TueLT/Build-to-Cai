@@ -28,8 +28,24 @@ export interface UserWidget {
   prompt: string;
   /** Agent dựng widget. */
   agentId: string;
+  /** Widget cũ (spec khối). Widget mới dùng `html`. */
   blocks: WidgetBlock[];
+  /** Thẻ HTML do model viết, render trong iframe sandbox (HtmlCard.tsx). */
+  html?: string;
   createdAt: string;
+  /**
+   * running: agent đang lấy dữ liệu · needs_you: agent hỏi lại/xin duyệt trong hội thoại · composing: đang soạn spec ·
+   * ready: có spec · failed: lỗi (xem `error`). Widget cũ không có trường này coi như `ready`.
+   */
+  status?: 'running' | 'needs_you' | 'composing' | 'ready' | 'failed';
+  /** Hội thoại riêng của widget với agent dựng (nguồn dữ liệu, mở được để xem/duyệt). */
+  conversationId?: string;
+  /** Tin prompt của lần dựng gần nhất: kết quả cuối sau tin này mới được soạn. */
+  askedMessageId?: string;
+  error?: string;
+  /** Model và token của lượt soạn spec (không gồm run của agent). */
+  composeModel?: string;
+  composeTokens?: number;
 }
 
 export interface PoolItem {

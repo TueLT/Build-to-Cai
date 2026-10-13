@@ -1,0 +1,133 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useResolvedTheme } from '../../../lib/theme';
+
+/**
+ * Khung thẻ HTML của widget (bản thử Intelligent UI). Model viết một đoạn HTML (có thể kèm `<style>` và `<script>` nhỏ cho
+ * tương tác); khung này lo phần còn lại:
+ *
+ * - **Cô lập:** `iframe srcdoc` với `sandbox="allow-scripts"` (không `allow-same-origin` → origin rỗng: không đọc được trang
+ *   cha, cookie, sessionStorage, không gọi API dưới danh nghĩa người xem) + CSP `default-src 'none'` (không tải gì từ
+ *   mạng, không gửi dữ liệu ra ngoài; chỉ ảnh `data:`). Khác HtmlPreview của Spec 067 (iframe không sandbox, PoC).
+ * - **Đồng bộ giao diện:** token màu theo theme hiện hành và bộ class `k-*` (CARD_KIT_CSS) — model được dặn dùng bộ này.
+ * - **Co giãn:** script cầu nối đo chiều cao nội dung, gửi `cai-card:height` lên trang cha.
+ * - **Hành động:** phần tử có `data-cai-action="<câu giao việc>"` khi bấm gửi `cai-card:action`; trang cha giao việc cho agent
+ *   như gõ ở ô soạn (qua kiểm quyền/duyệt bình thường). Trang cha chỉ nhận tin từ đúng iframe của thẻ.
+ */
+
+const TOKENS = [
+  'background', 'foreground', 'card', 'secondary', 'muted-foreground', 'border',
+  'blue', 'blue-soft', 'green', 'green-soft', 'amber', 'amber-soft', 'red', 'red-soft', 'purple', 'purple-soft',
+] as const;
+
+/** Bộ class cho thẻ; giữ đồng bộ với mô tả trong `backend/task_services/widgets.py` (INSTRUCTIONS). */
+export const CARD_KIT_CSS = `
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:transparent;color:var(--fg);font:13px/1.5 "Inter Variable","Inter",-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+body{overflow:hidden}
+.k-card{display:flex;flex-direction:column;gap:12px}
+.k-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.k-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.k-stat{background:var(--surface);border-radius:10px;padding:10px 12px;min-width:0}
+.k-label{font-size:12px;color:var(--muted)}
+.k-value{font-size:20px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.k-hint{font-size:11.5px;color:var(--muted)}
+.k-title{font-size:12px;font-weight:600;color:var(--muted)}
+.k-bars{display:flex;flex-direction:column;gap:6px}
+.k-bar{display:grid;grid-template-columns:minmax(64px,7rem) minmax(0,1fr) auto;gap:8px;align-items:center;font-size:12px}
+.k-bar>i{display:block;height:8px;border-radius:99px;background:var(--surface);overflow:hidden;position:relative}
+.k-bar>i::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--v,0%);border-radius:99px;background:var(--tone,var(--fg));animation:k-grow .7s cubic-bezier(.16,1,.3,1) both;transform-origin:left}
+.k-bar>b{font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums}
+.k-progress{height:10px;border-radius:99px;background:var(--surface);overflow:hidden}
+.k-row>.k-progress{flex:1 1 160px}
+[hidden]{display:none!important}
+.k-progress>i{display:block;height:100%;width:var(--v,0%);background:var(--tone,var(--blue));border-radius:99px;animation:k-grow .7s cubic-bezier(.16,1,.3,1) both;transform-origin:left}
+.k-list{list-style:none;margin:0;padding:0}
+.k-list>li{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.k-list>li:first-child{border-top:0}
+.k-list>li::before{content:"";flex:none;width:6px;height:6px;margin-top:7px;border-radius:50%;background:var(--tone,var(--muted))}
+.k-note{border-radius:10px;padding:8px 12px;font-size:12px;background:var(--surface)}
+.k-chip{display:inline-flex;align-items:center;gap:4px;border-radius:99px;padding:1px 8px;font-size:11px;font-weight:500;background:var(--surface)}
+.k-table{width:100%;border-collapse:collapse;font-size:12px}
+.k-table th{text-align:left;font-weight:600;color:var(--muted);padding:6px 8px;border-bottom:1px solid var(--line)}
+.k-table td{padding:6px 8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.k-btn{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:99px;padding:4px 10px;font:inherit;font-size:12px;font-weight:500;cursor:pointer}
+.k-btn:hover{background:var(--surface)}
+.k-btn.primary{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.good{--tone:var(--green);color:var(--green)}.warn{--tone:var(--amber);color:var(--amber)}
+.bad{--tone:var(--red);color:var(--red)}.info{--tone:var(--blue);color:var(--blue)}
+.k-note.good{background:var(--green-soft)}.k-note.warn{background:var(--amber-soft)}
+.k-note.bad{background:var(--red-soft)}.k-note.info{background:var(--blue-soft)}
+.k-bar.good,.k-bar.warn,.k-bar.bad,.k-bar.info,.k-list>li.good,.k-list>li.warn,.k-list>li.bad,.k-list>li.info{color:inherit}
+@keyframes k-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+`;
+
+/** Script cầu nối: báo chiều cao, chuyển bấm `data-cai-action` lên trang cha. `nonce` để trang cha lọc tin của đúng thẻ. */
+function bridgeScript(nonce: string): string {
+  return `(function(){var n=${JSON.stringify(nonce)};
+function post(m){m.nonce=n;parent.postMessage(m,"*");}
+function h(){post({type:"cai-card:height",height:Math.ceil(document.documentElement.scrollHeight)});}
+new ResizeObserver(h).observe(document.body);window.addEventListener("load",h);h();
+document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-cai-action]");
+if(!t)return;e.preventDefault();post({type:"cai-card:action",prompt:String(t.getAttribute("data-cai-action")).slice(0,500)});});
+})();`;
+}
+
+function readTokens(): string {
+  const style = getComputedStyle(document.documentElement);
+  const value = (name: string) => style.getPropertyValue(`--${name}`).trim();
+  return [
+    `--bg:${value('background')}`, `--fg:${value('foreground')}`, `--surface:${value('secondary')}`,
+    `--muted:${value('muted-foreground')}`, `--line:${value('border')}`,
+    ...TOKENS.filter((name) => /^(blue|green|amber|red|purple)/.test(name)).map((name) => `--${name}:${value(name)}`),
+  ].join(';');
+}
+
+export function buildCardDocument(html: string, nonce: string, tokens: string): string {
+  const csp = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:";
+  // `</script` trong HTML của model không đóng được script cầu nối vì cầu nối nằm sau và được dựng riêng.
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">`
+    + `<style>:root{${tokens}}${CARD_KIT_CSS}</style></head><body><div class="k-card">${html}</div>`
+    + `<script>${bridgeScript(nonce)}</script></body></html>`;
+}
+
+const MAX_HEIGHT = 1400;
+
+export function HtmlCard({ html, title, onAction }: { html: string; title: string; onAction?: (prompt: string) => void }) {
+  const { t } = useTranslation();
+  const theme = useResolvedTheme();
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(120);
+  const nonce = useMemo(() => Math.random().toString(36).slice(2), []);
+  // Token đọc lại khi đổi theme: thẻ dựng lại với màu của theme mới.
+  const doc = useMemo(() => buildCardDocument(html, nonce, readTokens()), [html, nonce, theme]);
+  const actionRef = useRef(onAction);
+  actionRef.current = onAction;
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== frame.current?.contentWindow) return;
+      const data = event.data as { type?: string; nonce?: string; height?: number; prompt?: string } | null;
+      if (!data || data.nonce !== nonce) return;
+      if (data.type === 'cai-card:height' && typeof data.height === 'number') {
+        setHeight(Math.min(MAX_HEIGHT, Math.max(40, data.height)));
+      } else if (data.type === 'cai-card:action' && typeof data.prompt === 'string' && data.prompt.trim()) {
+        actionRef.current?.(data.prompt.trim());
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [nonce]);
+
+  return (
+    <iframe
+      ref={frame}
+      title={t('intelligentWs.cardFrame', { title })}
+      sandbox="allow-scripts"
+      srcDoc={doc}
+      style={{ height }}
+      className="iw-enter block w-full border-0 bg-transparent transition-[height] duration-300"
+    />
+  );
+}

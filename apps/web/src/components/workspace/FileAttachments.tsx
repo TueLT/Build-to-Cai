@@ -16,6 +16,7 @@ import { formatDateTime } from '../../lib/locale';
 import { useRefDisplay } from './identityDisplay';
 import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { HtmlPreview, isHtmlPreviewable } from './HtmlPreview';
+import { WidgetAttachment, isWidgetAttachment } from './intelligent/WidgetAttachment';
 import { FileSpreadsheet, FileText, Image as ImageIcon, Trash2, X } from 'lucide';
 
 /**
@@ -151,7 +152,8 @@ export function MessageAttachments({
       )}
     </button>
   );
-  const preview = (item: MessageAttachment) => downloadCard && isHtmlPreviewable(item);
+  // Thẻ widget (tool widget_render) hiện ở mọi chỗ có file đính kèm; HTML khác chỉ xem trước dưới câu trả lời cuối.
+  const preview = (item: MessageAttachment) => isWidgetAttachment(item) || (downloadCard && isHtmlPreviewable(item));
   return (
     <div className={`mt-2 flex flex-col gap-1 ${align === 'end' ? 'items-end' : 'items-start'}`}>
       <ul aria-label={t('files.messageList')}
@@ -164,6 +166,8 @@ export function MessageAttachments({
                 <span className="line-through">{item.name}</span>
                 <span>· {t('files.deleted')}</span>
               </span>
+            ) : isWidgetAttachment(item) ? (
+              <WidgetAttachment attachment={item} devUser={devUser} fallback={card(item)} />
             ) : preview(item) ? (
               <HtmlPreview attachment={item} devUser={devUser} sizeLabel={formatBytes(item.size_bytes)}
                 onDownload={() => void download(item)} fallback={card(item)} />

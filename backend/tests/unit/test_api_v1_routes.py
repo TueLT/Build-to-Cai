@@ -94,6 +94,8 @@ READ_ROUTES = [
     # Corpus nguồn Drive (Spec 032): trạng thái + làm mới (làm mới lặp lại an toàn, không cần Idempotency-Key).
     ("get", "/api/v1/corpora"),
     ("post", "/api/v1/corpora/{corpus_id}/refresh"),
+    # Workspace Intelligent UI (bản thử): soạn thẻ widget từ kết quả của agent; không đổi trạng thái, gọi lại an toàn.
+    ("post", "/api/v1/widgets/compose"),
     # Telegram gateway (Spec 027).
     ("get", "/api/v1/telegram/links"),
     ("get", "/api/v1/telegram/identities/{external_id}"),

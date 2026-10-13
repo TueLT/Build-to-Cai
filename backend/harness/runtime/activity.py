@@ -199,7 +199,7 @@ def tool_args_preview(outcome: dict[str, Any]) -> tuple[str, str]:
         args: Any = outcome.get("metric_query") or {}
     elif tool == "sandbox_run":
         args = {"code_chars": len(str((outcome.get("sandbox_query") or {}).get("code") or ""))}
-    elif tool in ("files_list", "files_read", "files_save"):
+    elif tool in ("files_list", "files_read", "files_save", "widget_render"):
         query = outcome.get("conversation_files_query") or {}
         args = {key: query[key] for key in ("name", "file_id", "offset") if query.get(key)}
         if query.get("content") is not None:

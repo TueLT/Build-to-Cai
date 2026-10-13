@@ -1,96 +1,31 @@
-import type { WidgetBlock } from './widgetSpec';
-
 /**
- * CHỈ DÙNG CHO BẢN DỰNG THỬ — không đưa vào main.
- *
- * Bản thật: web gửi prompt tới agent; agent lấy dữ liệu qua tool (quyền = người xem ∩ agent), trả về spec khối
- * (`WidgetBlock[]`) theo dạng stream, web vẽ dần. Ở bản thử chưa có API đó, nên prompt được khớp từ khóa với vài spec mẫu.
- * Số liệu lấy từ câu trả lời thật của A01 trên DB mock đội xe (Template green_sm_fleet) ngày 12/10/2026; core không được
- * chứa dữ liệu kịch bản, nên file này phải được thay bằng lời gọi API trước khi merge.
+ * Câu gợi ý ở form "Tạo widget bằng prompt" — CHỈ CHO BẢN THỬ trên Template green_sm_fleet. Core không được chứa câu chữ
+ * của kịch bản: trước khi merge, gợi ý phải lấy từ Template (hoặc bỏ). Widget được dựng bằng agent thật (`widgetRuns.ts`).
  */
-
-export interface SampleWidget {
-  title: string;
-  blocks: WidgetBlock[];
-}
-
-const FLEET: SampleWidget = {
-  title: 'Sẵn sàng đội xe ca chiều',
-  blocks: [
-    { type: 'stats', items: [
-      { label: 'Xe sẵn sàng', value: '291/400', hint: '72,75% toàn đội', tone: 'good' },
-      { label: 'Nhu cầu dự báo', value: '174', hint: 'ca 14:00–22:00' },
-      { label: 'Chưa sẵn sàng', value: '109', hint: 'cần xử lý', tone: 'warn' },
-    ] },
-    { type: 'bars', title: 'Lý do chưa sẵn sàng', unit: 'xe', items: [
-      { label: 'Sửa/chờ PT', value: 65, tone: 'warn' },
-      { label: 'Chờ sạc', value: 34, tone: 'info' },
-      { label: 'Hết đăng kiểm', value: 10, tone: 'bad' },
-    ] },
-    { type: 'actions', items: [
-      { label: 'Chụp lại nguồn xe lúc 13:30', prompt: 'Chụp lại vị trí, pin và tài xế của 291 xe sẵn sàng lúc 13:30.' },
-      { label: 'Giao xưởng khôi phục xe', prompt: 'Giao cho Trưởng xưởng kỹ thuật ưu tiên khôi phục xe có thể bàn giao trong ca chiều.' },
-    ] },
-  ],
-};
-
-const CHARGING: SampleWidget = {
-  title: 'Trạm sạc đang nghẽn',
-  blocks: [
-    { type: 'progress', label: 'ST03 · cổng hoạt động', value: 5, max: 8, hint: '3/8 cổng lỗi · 27 xe đang chờ', tone: 'bad' },
-    { type: 'bars', title: 'Xe chờ theo trạm', unit: 'xe', items: [
-      { label: 'ST03', value: 27, tone: 'bad' },
-      { label: 'ST02', value: 4 },
-      { label: 'ST05', value: 2 },
-      { label: 'ST07', value: 1 },
-    ] },
-    { type: 'note', text: 'Không đưa thêm xe cần sạc về ST03; hướng sang ST02, ST05, ST07 khi còn cổng trống.', tone: 'warn' },
-  ],
-};
-
-const DEMAND: SampleWidget = {
-  title: 'Điểm ưu tiên nhận xe',
-  blocks: [
-    { type: 'bars', title: 'Nhu cầu ca chiều theo điểm', unit: 'xe', items: [
-      { label: 'D04', value: 17, tone: 'info' },
-      { label: 'D08', value: 17, tone: 'info' },
-      { label: 'D12', value: 17, tone: 'info' },
-      { label: 'D03', value: 15 },
-      { label: 'D07', value: 15 },
-      { label: 'D11', value: 15 },
-    ] },
-    { type: 'note', text: 'Chưa xác minh số xe dư/thiếu tại từng điểm vì thiếu dữ liệu tài xế thực tế ca chiều.' },
-  ],
-};
-
-const SHIFT: SampleWidget = {
-  title: 'Việc cần làm trước giao ca',
-  blocks: [
-    { type: 'list', items: [
-      { title: 'Chụp lại nguồn xe trước giao ca', meta: 'Điều phối đội xe · trước 13:30', tone: 'warn' },
-      { title: 'Phân bổ D04, D08, D12 trước; rồi D03, D07, D11', meta: 'Điều phối khu vực', tone: 'info' },
-      { title: 'Giảm hàng chờ sạc tại ST03', meta: 'Điều phối sạc · kiểm lại gần 14:00', tone: 'bad' },
-      { title: 'Khôi phục 65 xe đang sửa/chờ phụ tùng', meta: 'Xưởng kỹ thuật · đã giao, chờ nhận', tone: 'good' },
-    ] },
-  ],
-};
-
-const RULES: [RegExp, SampleWidget][] = [
-  [/sạc|trạm|charg|st0/i, CHARGING],
-  [/nhu cầu|khu vực|điểm|demand|d0/i, DEMAND],
-  [/việc|giao ca|todo|cần làm/i, SHIFT],
-];
-
-/** Khớp prompt với spec mẫu; không khớp thì trả widget tổng quan đội xe, đặt tên theo prompt. */
-export function sampleWidgetFor(prompt: string): SampleWidget {
-  const hit = RULES.find(([pattern]) => pattern.test(prompt));
-  if (hit) return hit[1];
-  return FLEET;
-}
-
 export const PROMPT_SUGGESTIONS = [
   'Tình trạng sẵn sàng của đội xe cho ca chiều',
   'Trạm sạc nào đang nghẽn?',
   'Nhu cầu xe theo khu vực ca chiều',
   'Danh sách việc cần làm trước giao ca',
+];
+
+/**
+ * Thẻ HTML mẫu để thử khung thẻ (HtmlCard) mà không gọi model — CHỈ CHO BẢN THỬ, cùng điều kiện gỡ như trên.
+ * Số liệu từ câu trả lời thật của A01 trên DB mock đội xe (Template green_sm_fleet).
+ */
+export interface SampleCard { title: string; prompt: string; note: string; html: string }
+
+export const SAMPLE_CARDS: SampleCard[] = [
+  {
+    "title": "Nghẽn tại ST03",
+    "prompt": "Trạm sạc nào đang nghẽn?",
+    "note": "Do gpt-5.6-luna viết từ câu trả lời thật của A01 (13/10/2026)",
+    "html": "<div class=\"k-grid\">\n  <div class=\"k-stat bad\"><div class=\"k-label\">Trạm nghẽn</div><div class=\"k-value\">ST03</div><div class=\"k-hint\">06:10 · 29/09/2026</div></div>\n  <div class=\"k-stat bad\"><div class=\"k-label\">Hàng chờ</div><div class=\"k-value\">27 xe</div><div class=\"k-hint\">27/5 cổng hoạt động</div></div>\n  <div class=\"k-stat warn\"><div class=\"k-label\">Cổng hoạt động</div><div class=\"k-value\">5/8</div><div class=\"k-hint\">62,5% · 3 cổng lỗi</div></div>\n  <div class=\"k-stat warn\"><div class=\"k-label\">Chờ trung bình</div><div class=\"k-value\">63,3 phút</div><div class=\"k-hint\">Lâu nhất 70 phút</div></div>\n</div>\n\n<div class=\"k-title\">Chi tiết nghẽn</div>\n<div class=\"k-row\">\n  <div class=\"k-progress bad\" style=\"--v:62.5%\"><i></i></div>\n  <span class=\"k-chip bad\">P17–P19 lỗi</span>\n</div>\n<ul class=\"k-list\">\n  <li class=\"bad\">Không có xe đang sạc tại mốc 06:10</li>\n  <li class=\"warn\">05:00: hàng chờ cao nhất 18 xe</li>\n  <li class=\"info\">05:00: lấp đầy cao nhất 100%</li>\n</ul>\n\n<div class=\"k-note warn\">Ưu tiên khôi phục P17–P19, sau đó xác nhận lại số cổng hoạt động và hàng chờ trước khi điều phối thêm xe đến ST03.</div>\n<div class=\"k-row\">\n  <button class=\"k-btn primary\" data-cai-action=\"Kiểm tra và khôi phục ba cổng lỗi P17–P19 tại ST03, rồi xác nhận lại số cổng hoạt động và hàng chờ.\">Khôi phục P17–P19</button>\n  <button class=\"k-btn\" data-cai-action=\"Xác nhận lại số cổng hoạt động và hàng chờ tại ST03 sau khi khôi phục P17–P19.\">Xác nhận ST03</button>\n</div>"
+  },
+  {
+    "title": "Sẵn sàng đội xe ca chiều",
+    "prompt": "Tình trạng sẵn sàng của đội xe cho ca chiều",
+    "note": "Viết tay để thử tab tương tác và nút giao việc",
+    "html": "<div class=\"k-row\" role=\"tablist\">\n  <button class=\"k-btn primary\" data-tab=\"now\">Hiện tại</button>\n  <button class=\"k-btn\" data-tab=\"why\">Lý do chưa sẵn sàng</button>\n</div>\n<section data-panel=\"now\">\n  <div class=\"k-grid\">\n    <div class=\"k-stat\"><div class=\"k-label\">Xe sẵn sàng</div><div class=\"k-value good\">291/400</div><div class=\"k-hint\">72,75% toàn đội</div></div>\n    <div class=\"k-stat\"><div class=\"k-label\">Nhu cầu dự báo</div><div class=\"k-value\">174</div><div class=\"k-hint\">ca 14:00–22:00</div></div>\n    <div class=\"k-stat\"><div class=\"k-label\">Chưa sẵn sàng</div><div class=\"k-value warn\">109</div><div class=\"k-hint\">cần xử lý</div></div>\n  </div>\n  <div class=\"k-title\" style=\"margin-top:12px\">Tỉ lệ sẵn sàng</div>\n  <div class=\"k-progress good\" style=\"--v:72.75%\"><i></i></div>\n</section>\n<section data-panel=\"why\" hidden>\n  <div class=\"k-bars\">\n    <div class=\"k-bar warn\">Sửa/chờ phụ tùng<i style=\"--v:100%\"></i><b>65 xe</b></div>\n    <div class=\"k-bar info\">Chờ sạc<i style=\"--v:52%\"></i><b>34 xe</b></div>\n    <div class=\"k-bar bad\">Hết đăng kiểm<i style=\"--v:15%\"></i><b>10 xe</b></div>\n  </div>\n</section>\n<div class=\"k-row\">\n  <button class=\"k-btn\" data-cai-action=\"Giao cho Trưởng xưởng kỹ thuật ưu tiên khôi phục xe có thể bàn giao trong ca chiều.\">Giao xưởng khôi phục xe</button>\n</div>\n<script>\ndocument.querySelectorAll('[data-tab]').forEach(function (tab) {\n  tab.addEventListener('click', function () {\n    document.querySelectorAll('[data-tab]').forEach(function (t) { t.classList.toggle('primary', t === tab); });\n    document.querySelectorAll('[data-panel]').forEach(function (p) { p.hidden = p.getAttribute('data-panel') !== tab.getAttribute('data-tab'); });\n  });\n});\n</script>"
+  }
 ];

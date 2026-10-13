@@ -46,6 +46,10 @@ tools:
     description: Đọc file của hội thoại, của yêu cầu hoặc file đính kèm (theo file_id hoặc tên)
   - tool_id: files_save
     description: Lưu kết quả cuối thành file mới của hội thoại cho các yêu cầu sau (nội dung text hoặc file của yêu cầu); không xóa/ghi đè
+  # Thẻ widget HTML (bản thử Intelligent UI): hiện dưới câu trả lời, người dùng ghim vào workspace; cách dựng ở skill
+  # rendering-widgets.
+  - tool_id: widget_render
+    description: Dựng thẻ widget HTML tóm tắt số liệu và việc cần làm, hiện dưới câu trả lời và ghim được vào workspace
 
   # Spec 063 §3: memory hai kho — /memories/shared (kiến thức chung của agent) và /memories/user (riêng của requester); ghi
   # gì/khi nào theo skill remembering.
