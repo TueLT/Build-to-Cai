@@ -7,6 +7,7 @@ import { listConnectors, type ConnectorView, type TemplateSummaryView } from '..
 import { useApiResource } from '../../api/useApiResource';
 import { MorphIcon } from '../common/MorphIcon';
 import { Modal } from '../common/Modal';
+import { GoogleDriveLogo, GoogleLogo } from '../common/GoogleLogo';
 
 type TemplateTool = NonNullable<TemplateSummaryView['tools']>[number];
 type Tone = 'blue' | 'purple' | 'green' | 'amber' | 'neutral';
@@ -82,13 +83,23 @@ interface ConnectorEntry {
   connected: boolean;
 }
 
-// Không có logo thương hiệu: icon là chữ cái đầu của tên, màu cố định theo tên để các connector phân biệt được.
+// Danh mục connector không khai logo: nhận theo id hoặc tên — Google Drive dùng logo Drive, connector Google khác dùng
+// logo "G"; connector PostgreSQL (nhận cả theo mô tả vì tên thường không nêu DB) dùng logo PostgreSQL; còn lại là chữ
+// cái đầu của tên, màu cố định theo tên để các connector phân biệt được.
 const LETTER_COLORS = ['text-[var(--blue)]', 'text-[var(--green)]', 'text-[var(--amber)]', 'text-[var(--purple)]', 'text-[var(--red)]'];
+const matches = (pattern: RegExp, ...texts: (string | undefined)[]) => texts.some((text) => pattern.test(text ?? ''));
 
-export function ConnectorTile({ name, large = false }: { name: string; large?: boolean }) {
+export function ConnectorTile({ id, name, description, large = false }: {
+  id?: string; name: string; description?: string; large?: boolean;
+}) {
+  const box = `grid flex-none place-items-center rounded-xl border border-[var(--border)] bg-[var(--background)] ${large ? 'h-14 w-14' : 'h-12 w-12'}`;
+  if (matches(/postgres/i, id, name, description)) {
+    return <span className={box}><img src="/logo-postgresql.svg" alt="" width={large ? 30 : 26} height={large ? 30 : 26} /></span>;
+  }
+  if (matches(/drive/i, id, name)) return <span className={box}><GoogleDriveLogo size={large ? 30 : 26} /></span>;
+  if (matches(/google/i, id, name)) return <span className={box}><GoogleLogo size={large ? 28 : 24} /></span>;
   const color = LETTER_COLORS[[...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % LETTER_COLORS.length];
-  return <span className={`grid flex-none place-items-center rounded-xl border border-[var(--border)] bg-[var(--background)] font-semibold ${color} ${
-    large ? 'h-14 w-14 text-xl' : 'h-12 w-12 text-lg'}`}>{name.trim().charAt(0).toUpperCase()}</span>;
+  return <span className={`${box} font-semibold ${color} ${large ? 'text-xl' : 'text-lg'}`}>{name.trim().charAt(0).toUpperCase()}</span>;
 }
 
 /** Thẻ connector như modal Connectors của Claude: icon, tên; ✓ khi đã kết nối, ＋ khi chưa. Mô tả ở trang chi tiết. */
@@ -96,7 +107,7 @@ function ConnectorCard({ entry, onOpen }: { entry: ConnectorEntry; onOpen: () =>
   const { t } = useTranslation();
   const cardClass = 'flex h-full w-full items-center gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-left';
   const body = <>
-    <ConnectorTile name={entry.name} />
+    <ConnectorTile id={entry.id} name={entry.name} description={entry.description} />
     <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{entry.name}</span>
   </>;
   if (entry.connected) {
@@ -132,7 +143,7 @@ function ConnectorDetail({ entry, onBack }: { entry: ConnectorEntry; onBack: () 
         <MorphIcon icon={ArrowLeft} size={14} />{t('members.template.allConnectors')}
       </button>
       <div className="flex items-center gap-4">
-        <ConnectorTile name={entry.name} large />
+        <ConnectorTile id={entry.id} name={entry.name} description={entry.description} large />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-lg font-semibold leading-tight">{entry.name}</h3>

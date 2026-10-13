@@ -172,7 +172,7 @@ function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
           <ul className="divide-y divide-[var(--border)]">
             {data.items.map((item) => (
               <li key={item.connector_id}>
-                <MyConnectorCard item={item}
+                <MyConnectorCard item={item} showName={data.items.length > 1}
                   onLink={() => { onNotice(null); setLinking(item); }}
                   onUnlink={() => { onNotice(null); setUnlinking(item); }} />
               </li>
@@ -224,30 +224,31 @@ function FreebusyToggle() {
   );
 }
 
-function MyConnectorCard({ item, onLink, onUnlink }: {
-  item: MyConnectorView; onLink: () => void; onUnlink: () => void;
+function MyConnectorCard({ item, showName, onLink, onUnlink }: {
+  item: MyConnectorView; showName: boolean; onLink: () => void; onUnlink: () => void;
 }) {
   const { t } = useTranslation();
   const account = item.account;
   const writeMissing = item.allow_write && account.status === 'connected' && account.write_access === false;
+  // Phần của chính người dùng: không lặp tên connector và cấu hình của admin (đã bật, mức rủi ro, cho phép ghi) —
+  // tên chỉ hiện khi có nhiều connector cá nhân; "Chưa bật" vẫn hiện vì giải thích vì sao agent chưa dùng được.
   return (
     <section className="space-y-2.5 p-4" aria-label={item.name}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h3 className="text-sm font-semibold">{item.name}</h3>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={`badge ${item.enabled ? 'green' : ''}`}>{t(item.enabled ? 'connections.enabled' : 'connections.notEnabled')}</span>
-          <span className="badge">{t('connections.riskTier', { tier: item.risk_tier })}</span>
-          {item.allow_write && <span className="badge red">{t('connections.allowWrite')}</span>}
+      <div className="flex flex-wrap items-center gap-3">
+        <ConnectorTile id={item.connector_id} name={item.name} description={item.description} />
+        <div className="min-w-0 flex-1 space-y-1">
+          {showName && <h3 className="text-sm font-semibold">{item.name}</h3>}
+          <p className="text-xs flex flex-wrap items-center gap-2">
+            <span className="text-[var(--muted-foreground)]">{t('connections.account.label')}:</span>
+            <span className={`badge ${ACCOUNT_TONE[account.status] ?? ''}`}>
+              {account.status === 'connected' && account.email
+                ? t('connections.account.connectedAs', { email: account.email })
+                : t(`connections.account.status.${account.status}`)}
+            </span>
+            {!item.enabled && <span className="badge">{t('connections.notEnabled')}</span>}
+          </p>
         </div>
       </div>
-      <p className="text-xs flex flex-wrap items-center gap-2">
-        <span className="text-[var(--muted-foreground)]">{t('connections.account.label')}:</span>
-        <span className={`badge ${ACCOUNT_TONE[account.status] ?? ''}`}>
-          {account.status === 'connected' && account.email
-            ? t('connections.account.connectedAs', { email: account.email })
-            : t(`connections.account.status.${account.status}`)}
-        </span>
-      </p>
       {writeMissing && <p role="note" className="text-xs text-[var(--amber,inherit)]">{t('connections.account.writeMissing')}</p>}
       {item.enabled && (item.tool_ids ?? []).length > 0 && (
         <div className="space-y-1.5">
@@ -473,7 +474,7 @@ function ConnectorSummary({ item, onOpen, onConnect }: { item: ConnectorView; on
   return (
     <section aria-label={item.name}
       className="relative flex h-full items-start gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 transition-[border-color,box-shadow] hover:border-[var(--ring)] hover:shadow-[0_2px_12px_rgb(0_0_0/0.06)]">
-      <ConnectorTile name={item.name} />
+      <ConnectorTile id={item.connector_id} name={item.name} description={item.description} />
       <div className="min-w-0 flex-1 space-y-1">
         {/* Nút phủ cả thẻ (after:inset-0): bấm vào đâu trên thẻ cũng mở chi tiết; nút ＋ nằm trên lớp này. */}
         <button type="button" onClick={onOpen} aria-label={t('connections.details', { name: item.name })}
