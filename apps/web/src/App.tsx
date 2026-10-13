@@ -47,7 +47,8 @@ import { IntelligentWorkspaceView } from './components/workspace/intelligent/Int
 import { ConversationView } from './components/workspace/ConversationView';
 import { threadIdFromPath, threadPath } from './components/workspace/AgentThreads';
 import { TasksView, type TaskScope } from './components/workspace/TasksView';
-import { ticketNumber, useAdminAccess, useTicketAccess } from './components/workspace/accessProbes';
+import { AccessDeniedPage } from './components/workspace/AccessDeniedPage';
+import { ticketNumber, useAdminAccessState, useTicketAccess, type AdminAccess } from './components/workspace/accessProbes';
 import { AdminView, AgentThreadView, AgentsView, MembersView, PageFallback, SettingsView, TelegramLinkPanel, TicketsView }
   from './lazyPages';
 import { Inspector } from './components/workspace/Inspector';
@@ -101,9 +102,14 @@ function navPageFromPath(pathname: string): NavPage {
   return 'workspace';
 }
 
-/** Trang Quản trị; thông báo "có yêu cầu sửa Template" mở thẳng tab duyệt qua `state.adminTab`. */
-function AdminRoute({ devUser }: { devUser: string }) {
+/**
+ * Trang Quản trị; thông báo "có yêu cầu sửa Template" mở thẳng tab duyệt qua `state.adminTab`. Danh tính không có
+ * quyền (vd. vừa đổi sang người mẫu khác ngay trên màn này) thấy trang mời chọn màn khác thay vì lỗi 403.
+ */
+function AdminRoute({ devUser, access, onNavigate }: { devUser: string; access: AdminAccess; onNavigate: (page: NavPage) => void }) {
   const state = useLocation().state as { adminTab?: string } | null;
+  if (access === 'denied') return <AccessDeniedPage onNavigate={onNavigate} />;
+  if (access === 'checking') return null;
   return <AdminView devUser={devUser} initialTab={state?.adminTab} />;
 }
 
@@ -361,7 +367,8 @@ function WorkspaceApp({
   // Tab trình duyệt ẩn: event SSE không làm đọc lại task/thông báo/hội thoại; hiện lại thì đọc bù một lần.
   const liveRevision = useVisibleRevision(stream.revision);
   // Mục "Quản trị" chỉ hiện khi API cho phép (Spec 013 §5): thử GET /admin/overview, 403 thì ẩn.
-  const canViewAdmin = useAdminAccess(devUser);
+  const adminAccess = useAdminAccessState(devUser);
+  const canViewAdmin = adminAccess === 'allowed';
   const canUseTickets = useTicketAccess(devUser);
   // Mục "Cài đặt" hiện cho mọi member (Spec 032: phần "Tài khoản Google của bạn" ai cũng dùng được); từng mục
   // con tự probe quyền (403 thì ẩn): Model (Spec 033) và phần quản trị Kết nối (Spec 016 §5).
@@ -893,7 +900,7 @@ function WorkspaceApp({
                 }
               />
 
-              <Route path="/admin" element={<AdminRoute devUser={devUser} />} />
+              <Route path="/admin" element={<AdminRoute devUser={devUser} access={adminAccess} onNavigate={changePage} />} />
 
               {/* Màn sửa Template nằm ở tab Template của Quản trị; giữ URL cũ chuyển hướng sang đó. */}
               <Route path="/template" element={<Navigate to={pathForPage('admin')} state={{ adminTab: 'template' }} replace />} />

@@ -280,6 +280,10 @@ export const en: Translations = {
       provider_backoff: 'API status: down',
     },
   },
+  accessDenied: {
+    title: 'This page is for admins only',
+    body: 'The selected role cannot view the Admin page. Pick a page to continue.',
+  },
   nav: {
     pinAgent: 'Pin {{name}} to the top',
     dropToPin: 'Drop an agent here to pin it',

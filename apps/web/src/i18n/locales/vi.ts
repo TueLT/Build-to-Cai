@@ -282,6 +282,10 @@ export const vi = {
       provider_backoff: 'API status: down',
     },
   },
+  accessDenied: {
+    title: 'Màn này chỉ dành cho quản trị viên',
+    body: 'Vai trò đang chọn không xem được trang Quản trị. Chọn một màn để tiếp tục.',
+  },
   nav: {
     pinAgent: 'Ghim {{name}} lên đầu',
     dropToPin: 'Thả agent vào đây để ghim',
