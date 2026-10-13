@@ -100,7 +100,25 @@ npm run fleet:db:shift-to-today -- --to 2026-09-29 --yes   # về đúng dữ li
   `raw__ho_so_phap_ly.csv` (`available_at`, `han_*`), `raw__vehicle_master.csv` (`ngay_khai_thac`; `nam_sx` giữ nguyên).
   Mười file còn lại không có ngày. Script in đường dẫn từng file: **tải đè lên Google Sheet cùng tên trên Drive** (thao tác
   tay; script không ghi Drive). Doc quy định/kế hoạch trên Drive vẫn ghi ví dụ ngày 29/09/2026, không dời. Template GSM
-  giữ quy tắc "hôm nay = sim_now" và ví dụ 29/09.
+  giữ quy tắc "hôm nay = sim_now"; chỉ dẫn agent không giữ ngày ví dụ cụ thể (viết dạng placeholder).
+
+### Tự dời mỗi ngày (cron)
+
+```bash
+npm run fleet:db:shift-cron                    # chạy dài: 03:30 giờ VN mỗi ngày tự `shift-to-today --yes`
+npm run fleet:db:shift-cron -- --once          # chạy một lần rồi thoát (cho crontab/systemd timer)
+npm run fleet:db:shift-cron -- --at 04:00 --retries 3
+```
+
+- [`shift_daily.py`](shift_daily.py) gọi `shift-to-today` (bên trên) vào giờ cấu hình: `--at HH:MM` hoặc
+  `CAI_FLEET_DB_SHIFT_AT` (mặc định 03:30 giờ VN). Đã ở hôm nay → không đổi gì, chạy lại vô hại. Chọn giờ ngoài khung
+  demo: dời cần khóa ACCESS EXCLUSIVE, lời gọi tool trong lúc dời có thể lỗi.
+- npm script nạp `.env` (`--env-file`) nên chạy nền được mà không cần export biến (`fleet:db:*` khác chỉ đọc shell).
+- Lỗi tạm thời (mất khóa, mất kết nối) thử lại tối đa `--retries` lần, cách nhau `--retry-delay` giây (mặc định 2 lần,
+  300 s); `--once` hết lượt → thoát mã 1, cron dài thì chờ ghé kế tiếp.
+- Sau mỗi lượt dời: ghi checklist các CSV cần tải đè lên Google Sheet cùng tên trên Drive vào
+  `CAI_FLEET_DB_UPLOAD_CHECKLIST_FILE` (mặc định `.local/fleet_db/needs-drive-upload.json`; cron **không tự upload
+  Drive**). Tổng dời = 0 (dữ liệu ở ngày gốc, CSV dời trùng bản gốc) → checklist tự xóa; tải đè xong thì xóa tay.
 
 ## Nhật ký gọi tool và tracing
 
@@ -141,6 +159,7 @@ Không role tool nào có quyền trên bảng nguồn; view không bật `secur
 | `load_postgres.py` | platform | setup/verify/reset; nạp SQLite → PostgreSQL **theo tên cột**, lệch bảng/cột → dừng và liệt kê |
 | `clock.py` | platform | CLI đồng hồ |
 | `shift_dates.py` | platform | `npm run fleet:db:shift-to-today`: dời ngày tình huống + CSV danh mục bản dời |
+| `shift_daily.py` | platform | `npm run fleet:db:shift-cron`: cron dời ngày mỗi ngày + checklist CSV cần tải đè lên Drive |
 | `observe.py` | platform | `npm run fleet:db:observe`: gửi câu hỏi/kích routine qua API, ghi trace vào `.local/observations/` (nhật ký gọi tool: xem dưới) |
 | `dictionary/*.md` | platform (nháp cho team AI) | từ điển dữ liệu theo miền |
 | `expected_dataset.json` | sinh bởi verify | số dòng + checksum bộ đủ |

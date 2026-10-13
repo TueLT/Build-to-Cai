@@ -31,6 +31,7 @@
     "fleet:db:verify": "uv run --directory backend python ../tools/fleet_db/load_postgres.py verify",
     "fleet:db:reset": "uv run --directory backend python ../tools/fleet_db/load_postgres.py reset",
     "fleet:db:shift-to-today": "uv run --directory backend python ../tools/fleet_db/shift_dates.py",
+    "fleet:db:shift-cron": "uv run --env-file ../.env --directory backend python ../tools/fleet_db/shift_daily.py",
     "fleet:clock": "uv run --directory backend python ../tools/fleet_db/clock.py",
     "fleet:db:observe": "uv run --env-file ../.env --directory backend python ../tools/fleet_db/observe.py",
     "template:validate": "uv run --env-file ../.env --directory backend python -m template.cli validate",
