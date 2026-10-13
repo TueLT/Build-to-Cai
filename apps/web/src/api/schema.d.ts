@@ -530,6 +530,63 @@ export interface paths {
      */
     put: operations["update_user_preferences"];
   };
+  "/api/v1/me/workspace": {
+    /**
+     * Get Workspace
+     * @description Bố cục, thẻ cá nhân (chưa lưu trữ), thẻ Template viewer thấy được và state của viewer; không kèm HTML. Chưa lưu bố
+     * cục lần nào → bố cục mặc định (`version` 0).
+     */
+    get: operations["get_workspace"];
+  };
+  "/api/v1/me/workspace/layout": {
+    /**
+     * Put Workspace Layout
+     * @description Lưu đè bố cục. Lệch `expected_version` → 409 `version_conflict` kèm bố cục hiện hành (web gộp theo `ref` rồi lưu
+     * lại); `ref` không tồn tại / không thuộc viewer / trùng → 422 `layout_invalid`.
+     */
+    put: operations["put_workspace_layout"];
+  };
+  "/api/v1/me/workspace/states/{ref}": {
+    /**
+     * Put Workspace Widget State
+     * @description Lưu state thẻ của viewer. Lệch `expected_version` → 409 `version_conflict`; thẻ đã dựng lại (`widget_version` cũ)
+     * → 409 `widget_version_conflict`; cả hai kèm state hiện hành. Quá 20 000 ký tự → 413 `state_too_large`.
+     */
+    put: operations["put_workspace_widget_state"];
+  };
+  "/api/v1/me/workspace/widgets": {
+    /**
+     * Create Workspace Widget
+     * @description Ghim thẻ `widget_render` (version 1); `add_to_layout` chèn vào đầu bố cục trong cùng transaction. File không đọc
+     * được → 404; không phải `.widget.html` của agent → 422 `not_a_widget_file`; HTML vi phạm → 422 `widget_html_invalid`.
+     * Audit `workspace.widget_created`.
+     */
+    post: operations["create_workspace_widget"];
+  };
+  "/api/v1/me/workspace/widgets/{ref}/content": {
+    /**
+     * Get Workspace Widget Content
+     * @description HTML của version hiện hành. Web render trong `HtmlCard` (iframe sandbox); mở thẳng URL thì CSP `sandbox` chặn
+     * script chạy cùng origin với web.
+     */
+    get: operations["get_workspace_widget_content"];
+  };
+  "/api/v1/me/workspace/widgets/{widget_id}": {
+    /**
+     * Patch Workspace Widget
+     * @description Đổi tên hiển thị; `archived: true` = xoá mềm khỏi thư viện và gỡ khỏi bố cục (audit `workspace.widget_archived`),
+     * `false` = khôi phục.
+     */
+    patch: operations["patch_workspace_widget"];
+  };
+  "/api/v1/me/workspace/widgets/{widget_id}/versions": {
+    /**
+     * Create Workspace Widget Version
+     * @description "Dựng lại": version mới (version cũ bất biến), state bắt đầu lại (Q1). Tối đa 50 version → 422
+     * `too_many_versions`. Audit `workspace.widget_versioned`.
+     */
+    post: operations["create_workspace_widget_version"];
+  };
   "/api/v1/members": {
     /**
      * List Members
@@ -888,13 +945,6 @@ export interface paths {
      * trạng thái đó thì không đổi gì (không cần Idempotency-Key).
      */
     put: operations["set_ticket_status"];
-  };
-  "/api/v1/widgets/compose": {
-    /**
-     * Compose Widget
-     * @description Chuyển kết quả cuối của agent (đọc theo quyền người gọi) thành thẻ HTML bằng một lượt model, không gọi tool.
-     */
-    post: operations["compose_widget"];
   };
 }
 
@@ -2472,25 +2522,6 @@ export interface components {
       /** Reason */
       reason?: string | null;
     };
-    /** ComposeWidgetCommand */
-    ComposeWidgetCommand: {
-      /** Conversation Id */
-      conversation_id: string;
-      /** Message Id */
-      message_id: string;
-      /** Prompt */
-      prompt: string;
-    };
-    /** ComposedWidgetView */
-    ComposedWidgetView: {
-      /** Html */
-      html: string;
-      /** Model */
-      model: string;
-      /** Title */
-      title: string;
-      usage: components["schemas"]["WidgetUsageView"];
-    };
     /** ConfigRoleOption */
     ConfigRoleOption: {
       /** Role Id */
@@ -3201,6 +3232,27 @@ export interface components {
       type: "wrong_answer" | "new_capability" | "access" | "data" | "other";
     };
     /**
+     * CreateWidgetCommand
+     * @description Ghim thẻ từ file `.widget.html` của hội thoại (`widget_render`). `prompt`: câu người dùng gõ để tạo thẻ (nếu có).
+     */
+    CreateWidgetCommand: {
+      /**
+       * Add To Layout
+       * @default true
+       */
+      add_to_layout?: boolean;
+      /** File Id */
+      file_id: string;
+      /** Prompt */
+      prompt?: string | null;
+      /**
+       * Size
+       * @default m
+       * @enum {string}
+       */
+      size?: "s" | "m" | "l";
+    };
+    /**
      * DebateArgumentView
      * @description Lập luận cuối của một bên trong một vòng; `withheld` khi viewer không còn quyền đọc nguồn được cite.
      */
@@ -3665,6 +3717,31 @@ export interface components {
       source_refs?: string[];
       /** Statement */
       statement: string;
+    };
+    /**
+     * LayoutConflictBody
+     * @description 409 `version_conflict`: bố cục hiện hành để web gộp theo `ref` rồi lưu lần nữa.
+     */
+    LayoutConflictBody: {
+      /** Code */
+      code: string;
+      /** Correlation Id */
+      correlation_id: string;
+      current: components["schemas"]["WorkspaceLayoutView"];
+      /** Message */
+      message: string;
+      /** Retryable */
+      retryable: boolean;
+    };
+    /** LayoutItem */
+    LayoutItem: {
+      /** Ref */
+      ref: string;
+      /**
+       * Size
+       * @enum {string}
+       */
+      size: "s" | "m" | "l";
     };
     /**
      * LinkCodeView
@@ -4325,6 +4402,13 @@ export interface components {
       source_refs: string[];
       /** Statement */
       statement: string;
+    };
+    /** PatchWidgetCommand */
+    PatchWidgetCommand: {
+      /** Archived */
+      archived?: boolean | null;
+      /** Title */
+      title?: string | null;
     };
     /**
      * PauseRequestCommand
@@ -5438,6 +5522,21 @@ export interface components {
       title?: string | null;
     };
     /**
+     * StateConflictBody
+     * @description 409 `version_conflict` / `widget_version_conflict`: state hiện hành của server.
+     */
+    StateConflictBody: {
+      /** Code */
+      code: string;
+      /** Correlation Id */
+      correlation_id: string;
+      current: components["schemas"]["WidgetStateView"];
+      /** Message */
+      message: string;
+      /** Retryable */
+      retryable: boolean;
+    };
+    /**
      * StepApprovalView
      * @description Bước của run đang xin duyệt (`kind = step`, Phase H); lấy từ canonical payload đã bind digest.
      *
@@ -5987,6 +6086,39 @@ export interface components {
        */
       ticket_refs?: string[];
     };
+    /**
+     * TemplateWidgetView
+     * @description Thẻ dùng chung của Template viewer thấy được (theo `roles` của thẻ). `revision` = sha256 của file thẻ.
+     */
+    TemplateWidgetView: {
+      /**
+       * Default In Workspace
+       * @default false
+       */
+      default_in_workspace?: boolean;
+      /**
+       * Default Size
+       * @enum {string}
+       */
+      default_size: "s" | "m" | "l";
+      /**
+       * Description
+       * @default
+       */
+      description?: string;
+      /** Html Sha256 */
+      html_sha256: string;
+      /** Ref */
+      ref: string;
+      /** Revision */
+      revision: string;
+      /** Size Bytes */
+      size_bytes: number;
+      /** Title */
+      title: string;
+      /** Widget Key */
+      widget_key: string;
+    };
     /** TicketAreaOption */
     TicketAreaOption: {
       /** Area */
@@ -6477,6 +6609,42 @@ export interface components {
       /** Version */
       version: number;
     };
+    /**
+     * UserWidgetView
+     * @description Thẻ cá nhân. `revision` (= `version` dạng chuỗi) là giá trị gửi ở `widget_version` khi lưu state.
+     */
+    UserWidgetView: {
+      /**
+       * Archived
+       * @default false
+       */
+      archived?: boolean;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Html Sha256 */
+      html_sha256: string;
+      /** Ref */
+      ref: string;
+      /** Revision */
+      revision: string;
+      /** Size Bytes */
+      size_bytes: number;
+      source: components["schemas"]["WidgetSourceView"];
+      /** Title */
+      title: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Version */
+      version: number;
+      /** Widget Id */
+      widget_id: string;
+    };
     /** ValidationError */
     ValidationError: {
       /** Context */
@@ -6496,14 +6664,102 @@ export interface components {
      * @enum {string}
      */
     WaitReason: "approval" | "access" | "input" | "paused" | "provider_backoff";
-    /** WidgetUsageView */
-    WidgetUsageView: {
-      /** Cached Input Tokens */
-      cached_input_tokens: number;
-      /** Input Tokens */
-      input_tokens: number;
-      /** Output Tokens */
-      output_tokens: number;
+    /** WidgetChangedView */
+    WidgetChangedView: {
+      widget: components["schemas"]["UserWidgetView"];
+    };
+    /** WidgetCreatedView */
+    WidgetCreatedView: {
+      layout: components["schemas"]["WorkspaceLayoutView"];
+      widget: components["schemas"]["UserWidgetView"];
+    };
+    /**
+     * WidgetSourceView
+     * @description Nguồn của version hiện hành (chỉ để truy nguồn; hội thoại/file có thể đã bị xoá).
+     */
+    WidgetSourceView: {
+      /** Agent Id */
+      agent_id?: string | null;
+      /** Conversation Id */
+      conversation_id?: string | null;
+      /** File Id */
+      file_id?: string | null;
+      /**
+       * Kind
+       * @constant
+       */
+      kind: "widget_render";
+      /** Prompt */
+      prompt?: string | null;
+      /** Run Id */
+      run_id?: string | null;
+    };
+    /**
+     * WidgetStateCommand
+     * @description `state` JSON bất kỳ (≤ 20 000 ký tự khi serialize); `widget_version` = `revision` của thẻ lúc đọc.
+     */
+    WidgetStateCommand: {
+      /** Expected Version */
+      expected_version: number;
+      /** State */
+      state?: unknown;
+      /** Widget Version */
+      widget_version: string;
+    };
+    /**
+     * WidgetStateView
+     * @description State của viewer cho một thẻ. `state` null + `widget_version` null = chưa có state cho version hiện hành của thẻ
+     * (thẻ vừa dựng lại, Q1); `version` vẫn là version của dòng để gửi `expected_version`.
+     */
+    WidgetStateView: {
+      /** State */
+      state?: unknown;
+      /** Version */
+      version: number;
+      /** Widget Version */
+      widget_version?: string | null;
+    };
+    /**
+     * WidgetVersionCommand
+     * @description "Dựng lại": version mới từ file thẻ mới của cùng hội thoại.
+     */
+    WidgetVersionCommand: {
+      /** File Id */
+      file_id: string;
+      /** Prompt */
+      prompt?: string | null;
+    };
+    /** WorkspaceLayoutCommand */
+    WorkspaceLayoutCommand: {
+      /** Expected Version */
+      expected_version: number;
+      /** Items */
+      items: components["schemas"]["LayoutItem"][];
+    };
+    /**
+     * WorkspaceLayoutView
+     * @description Bố cục theo thứ tự hiện; `version` 0 = chưa lưu lần nào (bố cục mặc định).
+     */
+    WorkspaceLayoutView: {
+      /** Items */
+      items: components["schemas"]["LayoutItem"][];
+      /** Version */
+      version: number;
+    };
+    /**
+     * WorkspaceView
+     * @description Workspace của chính viewer. Không kèm HTML: lấy qua `GET /me/workspace/widgets/{ref}/content`.
+     */
+    WorkspaceView: {
+      layout: components["schemas"]["WorkspaceLayoutView"];
+      /** States */
+      states: {
+        [key: string]: components["schemas"]["WidgetStateView"];
+      };
+      /** Template Widgets */
+      template_widgets: components["schemas"]["TemplateWidgetView"][];
+      /** Widgets */
+      widgets: components["schemas"]["UserWidgetView"][];
     };
   };
   responses: never;
@@ -10760,6 +11016,484 @@ export interface operations {
     };
   };
   /**
+   * Get Workspace
+   * @description Bố cục, thẻ cá nhân (chưa lưu trữ), thẻ Template viewer thấy được và state của viewer; không kèm HTML. Chưa lưu bố
+   * cục lần nào → bố cục mặc định (`version` 0).
+   */
+  get_workspace: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["WorkspaceView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Put Workspace Layout
+   * @description Lưu đè bố cục. Lệch `expected_version` → 409 `version_conflict` kèm bố cục hiện hành (web gộp theo `ref` rồi lưu
+   * lại); `ref` không tồn tại / không thuộc viewer / trùng → 422 `layout_invalid`.
+   */
+  put_workspace_layout: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkspaceLayoutCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["WorkspaceLayoutView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["LayoutConflictBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Put Workspace Widget State
+   * @description Lưu state thẻ của viewer. Lệch `expected_version` → 409 `version_conflict`; thẻ đã dựng lại (`widget_version` cũ)
+   * → 409 `widget_version_conflict`; cả hai kèm state hiện hành. Quá 20 000 ký tự → 413 `state_too_large`.
+   */
+  put_workspace_widget_state: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        ref: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WidgetStateCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["WidgetStateView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["StateConflictBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Workspace Widget
+   * @description Ghim thẻ `widget_render` (version 1); `add_to_layout` chèn vào đầu bố cục trong cùng transaction. File không đọc
+   * được → 404; không phải `.widget.html` của agent → 422 `not_a_widget_file`; HTML vi phạm → 422 `widget_html_invalid`.
+   * Audit `workspace.widget_created`.
+   */
+  create_workspace_widget: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateWidgetCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["WidgetCreatedView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Workspace Widget Content
+   * @description HTML của version hiện hành. Web render trong `HtmlCard` (iframe sandbox); mở thẳng URL thì CSP `sandbox` chặn
+   * script chạy cùng origin với web.
+   */
+  get_workspace_widget_content: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        ref: string;
+      };
+    };
+    responses: {
+      /** @description HTML của thẻ (đoạn nội dung, không có dòng đầu). */
+      200: {
+        content: {
+          "text/html": unknown;
+        };
+      };
+      /** @description Không đổi (`If-None-Match` khớp `ETag`). */
+      304: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Patch Workspace Widget
+   * @description Đổi tên hiển thị; `archived: true` = xoá mềm khỏi thư viện và gỡ khỏi bố cục (audit `workspace.widget_archived`),
+   * `false` = khôi phục.
+   */
+  patch_workspace_widget: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        widget_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PatchWidgetCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["WidgetChangedView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Workspace Widget Version
+   * @description "Dựng lại": version mới (version cũ bất biến), state bắt đầu lại (Q1). Tối đa 50 version → 422
+   * `too_many_versions`. Audit `workspace.widget_versioned`.
+   */
+  create_workspace_widget_version: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        widget_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WidgetVersionCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["WidgetChangedView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * List Members
    * @description Danh bạ org; cấu hình agent chỉ có khi viewer có `agent.read`.
    */
@@ -13779,72 +14513,6 @@ export interface operations {
       };
       /** @description Unprocessable Entity */
       422: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  /**
-   * Compose Widget
-   * @description Chuyển kết quả cuối của agent (đọc theo quyền người gọi) thành thẻ HTML bằng một lượt model, không gọi tool.
-   */
-  compose_widget: {
-    parameters: {
-      header?: {
-        "X-Dev-User"?: string | null;
-      };
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["ComposeWidgetCommand"];
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        content: {
-          "application/json": components["schemas"]["ComposedWidgetView"];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Not Found */
-      404: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Unprocessable Entity */
-      422: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Bad Gateway */
-      502: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

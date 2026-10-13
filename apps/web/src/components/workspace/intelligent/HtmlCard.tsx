@@ -12,8 +12,8 @@ import { useResolvedTheme } from '../../../lib/theme';
  * - **Đồng bộ giao diện:** token màu theo theme hiện hành và bộ class `k-*` (CARD_KIT_CSS) — model được dặn dùng bộ này.
  * - **Co giãn:** script cầu nối đo chiều cao nội dung, gửi `cai-card:height` lên trang cha.
  * - **Trạng thái:** thẻ đọc `window.caiCard.state` (trạng thái đã lưu) và gọi `caiCard.saveState(obj)` khi người dùng đổi gì
- *   đó (tick việc, thêm việc, lọc); trang cha lưu cùng widget nên tải lại trang vẫn còn. Thẻ không tự lưu được vì sandbox
- *   không có storage.
+ *   đó (tick việc, thêm việc, lọc); workspace lưu ở server theo người xem (Spec 068) nên máy/trình duyệt khác vẫn thấy.
+ *   Thẻ không tự lưu được vì sandbox không có storage.
  * - **Hành động:** phần tử có `data-cai-action="<câu giao việc>"` khi bấm gửi `cai-card:action`; trang cha giao việc cho agent
  *   như gõ ở ô soạn (qua kiểm quyền/duyệt bình thường). Trang cha chỉ nhận tin từ đúng iframe của thẻ.
  */
@@ -23,7 +23,7 @@ const TOKENS = [
   'blue', 'blue-soft', 'green', 'green-soft', 'amber', 'amber-soft', 'red', 'red-soft', 'purple', 'purple-soft',
 ] as const;
 
-/** Bộ class cho thẻ; giữ đồng bộ với mô tả trong `backend/task_services/widgets.py` (INSTRUCTIONS). */
+/** Bộ class cho thẻ; giữ đồng bộ với bảng class trong skill `rendering-widgets` của Template (agent dựng thẻ theo đó). */
 export const CARD_KIT_CSS = `
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:transparent;color:var(--fg);font:13px/1.5 "Inter Variable","Inter",-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}

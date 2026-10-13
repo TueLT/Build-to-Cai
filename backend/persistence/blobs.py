@@ -10,7 +10,8 @@
   rollback, xóa hội thoại…), `BlobGarbageCollector` xóa khi đã cũ hơn thời gian chờ (`GC_GRACE`) để ghi đang dở không bị
   xóa. `put` trùng nội dung đã có thì làm mới mtime (`touch`) để GC không xóa blob ngay trước khi dòng mới commit.
 - Bảng trỏ tới blob: `blob_references()` (`run_files.digest`, `conversation_files.sha256`, `template_blobs.digest` — file
-  `scripts/`/`assets/` của skill mà một Template version tham chiếu, Spec 063 §3; cùng `org_id`). Loại file mới dùng kho
+  `scripts/`/`assets/` của skill và thẻ `widgets/` mà một Template version tham chiếu, Spec 063 §3 / Spec 068 §2;
+  `workspace_widget_versions.html_sha256` — thẻ widget của từng người, Spec 068 §1; cùng `org_id`). Loại file mới dùng kho
   thêm một dòng vào đây để GC thấy.
 """
 
@@ -220,10 +221,11 @@ def default_blob_store() -> LocalBlobStore:
 
 def blob_references() -> tuple[tuple[Table, str, str], ...]:
     """(bảng, cột org, cột digest) của mọi dòng trỏ tới blob. Loại file mới dùng kho thêm dòng ở đây."""
-    from persistence.schema import conversation_files, run_files, template_blobs
+    from persistence.schema import conversation_files, run_files, template_blobs, workspace_widget_versions
 
+    # Spec 068 §1: thẻ widget ghim vào workspace giữ blob HTML kể cả khi file hội thoại nguồn (cùng sha256) bị xoá.
     return ((run_files, "org_id", "digest"), (conversation_files, "org_id", "sha256"),
-            (template_blobs, "org_id", "digest"))
+            (template_blobs, "org_id", "digest"), (workspace_widget_versions, "org_id", "html_sha256"))
 
 
 def referenced_digests(conn, org_id: str, digests: Iterable[str]) -> set[str]:

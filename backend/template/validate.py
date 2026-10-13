@@ -470,6 +470,7 @@ def validate_template(
 
     issues += _shared_instruction_issues(template, shared_max)
     issues += _room_issues(template, role_ids, agents)
+    issues += _widget_issues(template, role_ids)
 
     for path, text in sorted(template.files.items()):
         reason = scan_file_text(text)
@@ -503,6 +504,27 @@ def _room_issues(template: Template, role_ids: set[str], agents: dict) -> list[I
             if ref != room.lead and ref in agents and ref not in lead.delegates:
                 issues.append(Issue(ROOMS_FILE, field_path((*loc, "agents", j)),
                                     f"agent '{ref}' không nằm trong delegates của lead '{room.lead}'"))
+    return issues
+
+
+def _widget_issues(template: Template, role_ids: set[str]) -> list[Issue]:
+    """Thẻ widget của Template (Spec 068 §2): `widget_key` không trùng, `roles` là role của Template, và HTML qua
+    `widget_html_problem` (rỗng, quá dài, tài liệu đầy đủ, tham chiếu mạng, bộ nhớ trình duyệt) — kiểm khi có byte (Template
+    đọc từ thư mục); Template dựng từ DB đã kiểm lúc seed. Lỗi chỉ đúng file thẻ."""
+    from harness.runtime.types import parse_widget_header, widget_html_problem
+
+    issues = _duplicates((w.file.path, w.widget_key, ("widget_key",), "widget_key") for w in template.widgets)
+    for widget in template.widgets:
+        for j, role in enumerate(widget.roles):
+            if role not in role_ids:
+                issues.append(Issue(widget.file.path, f"roles[{j}]", f"role '{role}' không tồn tại"))
+        content = template.skill_blob(widget.file.sha256)
+        if content is None:
+            continue
+        _, html = parse_widget_header(content.decode("utf-8", errors="replace"))
+        problem = widget_html_problem(html)
+        if problem:
+            issues.append(Issue(widget.file.path, "", problem))
     return issues
 
 

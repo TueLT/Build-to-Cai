@@ -1,0 +1,32 @@
+<!--cai-widget {"title": "Sẵn sàng đội xe ca chiều", "description": "Tỉ lệ xe sẵn sàng và lý do chưa sẵn sàng (hai tab), nút giao xưởng khôi phục xe. Số liệu mẫu.", "default_size": "m", "default_in_workspace": false, "roles": ["quan-ly-doi-xe", "truong-xuong"]}-->
+<div class="k-row" role="tablist">
+  <button class="k-btn primary" data-tab="now">Hiện tại</button>
+  <button class="k-btn" data-tab="why">Lý do chưa sẵn sàng</button>
+</div>
+<section data-panel="now">
+  <div class="k-grid">
+    <div class="k-stat"><div class="k-label">Xe sẵn sàng</div><div class="k-value good">291/400</div><div class="k-hint">72,75% toàn đội</div></div>
+    <div class="k-stat"><div class="k-label">Nhu cầu dự báo</div><div class="k-value">174</div><div class="k-hint">ca 14:00–22:00</div></div>
+    <div class="k-stat"><div class="k-label">Chưa sẵn sàng</div><div class="k-value warn">109</div><div class="k-hint">cần xử lý</div></div>
+  </div>
+  <div class="k-title" style="margin-top:12px">Tỉ lệ sẵn sàng</div>
+  <div class="k-progress good" style="--v:72.75%"><i></i></div>
+</section>
+<section data-panel="why" hidden>
+  <div class="k-bars">
+    <div class="k-bar warn">Sửa/chờ phụ tùng<i style="--v:100%"></i><b>65 xe</b></div>
+    <div class="k-bar info">Chờ sạc<i style="--v:52%"></i><b>34 xe</b></div>
+    <div class="k-bar bad">Hết đăng kiểm<i style="--v:15%"></i><b>10 xe</b></div>
+  </div>
+</section>
+<div class="k-row">
+  <button class="k-btn" data-cai-action="Giao cho Trưởng xưởng kỹ thuật ưu tiên khôi phục xe có thể bàn giao trong ca chiều.">Giao xưởng khôi phục xe</button>
+</div>
+<script>
+document.querySelectorAll('[data-tab]').forEach(function (tab) {
+  tab.addEventListener('click', function () {
+    document.querySelectorAll('[data-tab]').forEach(function (t) { t.classList.toggle('primary', t === tab); });
+    document.querySelectorAll('[data-panel]').forEach(function (p) { p.hidden = p.getAttribute('data-panel') !== tab.getAttribute('data-tab'); });
+  });
+});
+</script>

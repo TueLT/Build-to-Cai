@@ -43,7 +43,7 @@ trong khung cô lập: không mạng, không đọc được gì ngoài chính n
 | `.k-row` | Hàng ngang (nút, chip, thanh tiến độ cạnh chip) |
 | `.k-stat` > `.k-label`, `.k-value`, `.k-hint` | Một con số chính |
 | `.k-title` | Tiêu đề nhỏ của một phần |
-| `.k-bars` > `.k-bar` | So sánh: `<div class="k-bar bad">ST03<i style="--v:100%"></i><b>27 xe</b></div>` (`--v` = % so với mục lớn nhất) |
+| `.k-bars` > `.k-bar` | So sánh: `<div class="k-bar bad">Trạm A<i style="--v:100%"></i><b>12 xe</b></div>` (`--v` = % so với mục lớn nhất) |
 | `.k-progress` | Tỉ lệ: `<div class="k-progress good"><i style="--v:72.75%"></i></div>` |
 | `ul.k-list` > `li` | Danh sách việc; mô tả phụ trong `<small>` |
 | `.k-note` | Ghi chú, cảnh báo |
@@ -55,6 +55,9 @@ trong khung cô lập: không mạng, không đọc được gì ngoài chính n
   `.k-value`, `.k-bar`, `.k-progress`, `li`, `.k-note`, `.k-chip`.
 - Biến CSS: `--fg`, `--muted`, `--surface`, `--line`, `--blue`, `--green`, `--amber`, `--red`, `--purple` và bản `-soft`.
 - Được thêm `<style>` ngắn cho chi tiết riêng và `<script>` ngắn cho tương tác tại chỗ (đổi tab, lọc, bật/tắt).
+- Tương tác cần nhớ (việc đã tick, việc thêm, bộ lọc): đọc `window.caiCard.state` khi thẻ mở (null nếu chưa có) và gọi
+  `window.caiCard.saveState(obj)` khi người dùng đổi gì đó (JSON, tối đa 20 000 ký tự). Platform lưu theo từng người xem
+  khi thẻ đã ghim vào workspace; dựng lại thẻ thì trạng thái bắt đầu lại từ đầu.
 - Nút giao việc tiếp: `<button class="k-btn" data-cai-action="<câu giao việc đầy đủ>">Nhãn</button>` — người dùng bấm
   thì câu đó được giao cho agent như gõ ở ô soạn (vẫn qua duyệt). Viết câu giao việc rõ đối tượng, phạm vi, mốc.
 
@@ -62,9 +65,9 @@ trong khung cô lập: không mạng, không đọc được gì ngoài chính n
 
 ```html
 <div class="k-grid">
-  <div class="k-stat"><div class="k-label">Hàng chờ ST03</div><div class="k-value bad">27 xe</div><div class="k-hint">06:10 · 29/09</div></div>
+  <div class="k-stat"><div class="k-label">Hàng chờ trạm A</div><div class="k-value bad">12 xe</div><div class="k-hint">mốc dữ liệu (sim_now)</div></div>
   <div class="k-stat"><div class="k-label">Cổng hoạt động</div><div class="k-value warn">5/8</div><div class="k-hint">3 cổng lỗi</div></div>
 </div>
-<div class="k-note warn">Không đưa thêm xe cần sạc về ST03 tới khi khôi phục P17–P19.</div>
-<div class="k-row"><button class="k-btn primary" data-cai-action="Kiểm tra và khôi phục ba cổng lỗi P17–P19 tại ST03.">Khôi phục P17–P19</button></div>
+<div class="k-note warn">Không đưa thêm xe cần sạc về trạm A tới khi khôi phục các cổng lỗi.</div>
+<div class="k-row"><button class="k-btn primary" data-cai-action="Kiểm tra và khôi phục các cổng lỗi tại trạm A, rồi báo lại số cổng hoạt động.">Khôi phục cổng lỗi</button></div>
 ```
