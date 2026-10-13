@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import {
-  asApiError, updateRoleConnectorPolicy, type ApiError, type ConnectorColumnView, type RoleConnectorPolicyView,
+  asApiError, listConnectors, updateRoleConnectorPolicy, type ApiError, type ConnectorColumnView, type RoleConnectorPolicyView,
 } from '../../api/client';
 import { useDirectory } from '../../api/useDirectory';
 import { AgentRefAvatar } from './AgentAvatar';
-import { ConnectorLogo } from './connectorLogo';
+import { ConnectorLogo, isPostgresConnector } from './connectorLogo';
+import { useApiResource } from '../../api/useApiResource';
 import {
   HUMAN_STATES, agentName, cellLevel, draftCommand, draftCount, isDirty, levelOf, setCell, stateOf,
   type HumanState, type PolicyDraft,
@@ -19,19 +21,22 @@ const TH = 'text-left font-medium text-[13px] whitespace-nowrap text-[var(--mute
 const TD = 'py-2.5 px-3 align-middle border-b border-[var(--border)]';
 // Cột Actor dính bên trái khi bảng cuộn ngang ở màn hẹp; cần nền đặc để cột connector không lộ qua.
 const STICKY = 'sticky left-0 z-[1]';
-const PILL = 'inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium';
+// Thẻ mức vuông góc nhẹ (không bo tròn kiểu badge) cho đồng bộ với ô nhập và nút của bảng.
+const PILL = 'inline-flex items-center whitespace-nowrap rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium';
 
-/** Phần nhìn thấy của ô: pill đặc (đọc · ghi), pill nhạt (đọc), viền đỏ (chặn), — (agent không dùng), · (chưa khai). */
+/**
+ * Phần nhìn thấy của ô. Độ nặng theo mức cần chú ý: chặn (đỏ) > đọc · ghi (xanh) > đọc (xám); — chưa khai / agent không dùng.
+ * Pill đen đặc trước đây nổi hơn cả ô Chặn, ngược với mức rủi ro.
+ */
 function CellMark({ state }: { state: CellState }) {
   const { t } = useTranslation();
   const label = t(`admin.roles.matrix.state.${state}`);
-  if (state === 'write') return <span className={`${PILL} bg-[var(--foreground)] text-[var(--background)]`}>{label}</span>;
+  if (state === 'write') return <span className={`${PILL} bg-[var(--blue-soft)] text-[var(--blue)]`}>{label}</span>;
   if (state === 'read') return <span className={`${PILL} bg-[var(--muted)] text-[var(--foreground)]`}>{label}</span>;
   if (state === 'blocked') {
-    return <span className={`${PILL} border border-[color-mix(in_srgb,var(--red)_45%,transparent)] text-[var(--red)]`}>{label}</span>;
+    return <span className={`${PILL} border border-[color-mix(in_srgb,var(--red)_45%,transparent)] bg-[var(--red-soft)] text-[var(--red)]`}>{label}</span>;
   }
-  if (state === 'none') return <span className="text-[var(--muted-foreground)]">—</span>;
-  return <span className="text-[var(--muted-foreground)] opacity-60">·</span>;
+  return <span className="text-[var(--muted-foreground)]">—</span>;
 }
 
 /** Ô chỉ đọc (agent, hoặc role khi người xem không có `role.manage`). */
@@ -49,26 +54,25 @@ function Cell({ actor, column, state, hint }: { actor: string; column: Connector
 }
 
 /**
- * Ô hàng Người sửa được: `<select>` gốc trong suốt phủ lên pill — menu của trình duyệt không bị khung bảng cuộn ngang
- * cắt, dùng được bàn phím và màn cảm ứng. Ô đã đổi (chưa lưu) có viền xanh.
+ * Ô hàng Người sửa được: Dropdown chung của app (cùng kiểu với các ô lọc), nút hiện pill của mức hiện tại, "—" khi chưa
+ * khai. Menu mở trong khung bảng (cuộn ngang) nên cột cuối mở về bên phải để không đẩy rộng bảng. Ô đã đổi (chưa lưu) có viền xanh.
  */
-function EditableCell({ actor, column, state, dirty, onChange }: {
-  actor: string; column: ConnectorColumnView; state: HumanState; dirty: boolean; onChange: (state: HumanState) => void;
+function EditableCell({ actor, column, state, dirty, alignRight, onChange }: {
+  actor: string; column: ConnectorColumnView; state: HumanState; dirty: boolean; alignRight: boolean; onChange: (state: HumanState) => void;
 }) {
   const { t } = useTranslation();
   const m = (key: string, options?: Record<string, unknown>) => t(`admin.roles.matrix.${key}`, options);
+  // Menu chỉ có chữ (không thẻ màu, không dòng mô tả); nút của ô hiện thẻ của mức đang chọn, "—" khi chưa khai.
+  const options: DropdownOption<HumanState>[] = HUMAN_STATES.map((option) => ({
+    value: option, label: m(`state.${option}`), triggerLabel: <CellMark state={option} />,
+  }));
   return (
-    <td className={TD} title={m(`hint.${state}`)}>
-      <span className={`relative inline-flex min-h-7 min-w-12 items-center gap-1 rounded-md px-1 focus-within:ring-2 focus-within:ring-[var(--ring)] hover:bg-[var(--muted)] ${
-        dirty ? 'ring-1 ring-[var(--blue)]' : ''}`}>
-        <span aria-hidden="true"><CellMark state={state} /></span>
-        <span aria-hidden="true" className="text-[10px] text-[var(--muted-foreground)]">▾</span>
-        <select value={state} onChange={(event) => onChange(event.target.value as HumanState)}
-          aria-label={m('cellLabel', { actor, connector: column.label, state: m(`state.${state}`) })}
-          className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
-          {HUMAN_STATES.map((option) => <option key={option} value={option}>{m(`state.${option}`)} — {m(`option.${option}`)}</option>)}
-        </select>
-      </span>
+    // Không đặt `title` trên ô: tooltip trình duyệt hiện đè lên menu đang mở; mô tả từng mức đã nằm trong menu.
+    <td className={TD}>
+      <Dropdown<HumanState> options={options} value={state} onChange={onChange} size="sm" showCheckmark
+        align={alignRight ? 'right' : 'left'}
+        className={`min-w-16 [&>button]:w-full ${dirty ? 'rounded-[var(--radius-md)] ring-1 ring-[var(--blue)]' : ''}`}
+        aria-label={m('cellLabel', { actor, connector: column.label, state: m(`state.${state}`) })} />
     </td>
   );
 }
@@ -112,8 +116,17 @@ export function PolicyMatrix({ devUser, view, draft, onDraftChange, onEditAgent,
   const directory = useDirectory();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
+  // Danh mục connector (cần `connector.manage`; cùng cache với trang Kết nối) để nhận cột là PostgreSQL: hiện logo và tên
+  // "PostgreSQL" thay cho id kỹ thuật. Không đọc được (403/lỗi) thì giữ nhãn và icon mặc định.
+  const catalog = useApiResource((signal) => listConnectors({ devUser, signal }), [devUser], undefined, `connectors:${devUser}`);
+  // Cột không phải Google có key = `server_ref` của binding (`directory:<connector_id>`); bỏ tiền tố như `unit_label` ở backend.
+  const connectorIdOf = (key: string) => (key.includes(':') ? key.slice(key.indexOf(':') + 1) : key);
+  const isPostgres = (column: ConnectorColumnView) => column.kind !== 'google' && Boolean(catalog.data?.items.some((item) =>
+    item.connector_id === connectorIdOf(column.key) && isPostgresConnector({ id: item.connector_id, name: item.name, description: item.description })));
   const m = (key: string, options?: Record<string, unknown>) => t(`admin.roles.matrix.${key}`, options);
-  const columns = view.columns ?? [];
+  // Đổi nhãn ngay ở đây để tiêu đề cột và nhãn đọc màn hình của từng ô cùng một tên.
+  const postgresKeys = new Set((view.columns ?? []).filter(isPostgres).map((column) => column.key));
+  const columns = (view.columns ?? []).map((column) => (postgresKeys.has(column.key) ? { ...column, label: 'PostgreSQL' } : column));
   const roles = view.roles ?? [];
   const agents = view.agents ?? [];
   const changes = draftCount(draft);
@@ -155,14 +168,17 @@ export function PolicyMatrix({ devUser, view, draft, onDraftChange, onEditAgent,
           <thead>
             <tr className="bg-[var(--sidebar)]">
               <th scope="col" className={`${TH} ${STICKY} min-w-[220px] bg-[var(--sidebar)]`}>{m('actor')}</th>
-              {columns.map((column) => (
-                <th key={column.key} scope="col" className={TH} title={(column.tool_ids ?? []).join(', ')}>
-                  <span className="inline-flex items-center gap-2 text-[var(--foreground)]">
-                    <span className="grid h-5 w-5 place-items-center"><ConnectorLogo product={column.product ?? undefined} name={column.label} /></span>
-                    {column.label}
-                  </span>
-                </th>
-              ))}
+              {columns.map((column) => {
+                const postgres = postgresKeys.has(column.key);
+                return (
+                  <th key={column.key} scope="col" className={TH} title={[postgres ? column.key : '', ...(column.tool_ids ?? [])].filter(Boolean).join(', ')}>
+                    <span className="inline-flex items-center gap-2 text-[var(--foreground)]">
+                      <span className="grid h-5 w-5 place-items-center"><ConnectorLogo product={column.product ?? undefined} name={column.label} postgres={postgres} /></span>
+                      {column.label}
+                    </span>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
@@ -183,11 +199,11 @@ export function PolicyMatrix({ devUser, view, draft, onDraftChange, onEditAgent,
                       </span>
                     </span>
                   </th>
-                  {columns.map((column) => {
+                  {columns.map((column, index) => {
                     const state = stateOf(cellLevel(view, draft, role.role_id, column.key));
                     return view.can_manage ? (
                       <EditableCell key={column.key} actor={title} column={column} state={state}
-                        dirty={isDirty(draft, role.role_id, column.key)}
+                        dirty={isDirty(draft, role.role_id, column.key)} alignRight={index === columns.length - 1}
                         onChange={(next) => onDraftChange(setCell(view, draft, role.role_id, column.key, levelOf(next)))} />
                     ) : <Cell key={column.key} actor={title} column={column} state={state} hint={m(`hint.${state}`)} />;
                   })}

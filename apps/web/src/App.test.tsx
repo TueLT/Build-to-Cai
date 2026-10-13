@@ -155,14 +155,14 @@ describe('App — mục Phòng ở sidebar', () => {
 });
 
 describe('App — nút Hỏi trợ lý trên màn Quản trị', () => {
-  it('admin có trợ lý quản trị (agent bind template_update, chạy được): nút "Hỏi <tên>" ở hàng tab mở hội thoại mới với trợ lý', async () => {
+  it('admin có trợ lý quản trị: màn Quản trị không còn nút "Hỏi <tên>" ở hàng tab (đã bỏ theo yêu cầu 13/10/2026)', async () => {
     const stub = stubApi({ admin: true, assistant: true });
     window.history.pushState({}, '', '/admin');
     render(<App />);
-    // Chunk Quản trị tải muộn (lazy): chạy riêng test này thì lần transform đầu có thể quá 1 giây mặc định.
-    fireEvent.click(await screen.findByRole('button', { name: 'Hỏi Tro ly quan tri' }, { timeout: 5000 }));
-    await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));
-    expect(stub.callsTo('/api/v1/conversations').filter((call) => call.method === 'POST')).toHaveLength(0);  // chỉ mở, chưa gửi gì
+    // Chunk Quản trị tải muộn (lazy): chờ hàng tab hiện rồi mới kiểm.
+    await screen.findByRole('tab', { name: 'Lượt chạy & hàng đợi' }, { timeout: 5000 });
+    await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
+    expect(screen.queryByRole('button', { name: 'Hỏi Tro ly quan tri' })).not.toBeInTheDocument();
   });
 
   it('không có trợ lý (không agent nào bind template_update): không có nút', async () => {

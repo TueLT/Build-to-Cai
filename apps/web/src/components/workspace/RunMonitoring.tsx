@@ -23,7 +23,7 @@ function ChartCard({ title, series, xLabels, yLabel, formatY, yMax, wide = false
   title: string; series: ChartSeries[]; xLabels: string[]; yLabel: string; formatY?: (value: number) => string; yMax?: number; wide?: boolean;
 }) {
   return (
-    <section aria-label={title} className={`min-w-0 border border-[var(--border)] bg-[var(--background)] p-4 ${wide ? 'lg:col-span-2' : ''}`}>
+    <section aria-label={title} className={`min-w-0 rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 ${wide ? 'lg:col-span-2' : ''}`}>
       <h3 className="mb-2 text-base font-semibold">{title}</h3>
       <Legend series={series} align="start" />
       <div className="mt-2">
@@ -35,7 +35,7 @@ function ChartCard({ title, series, xLabels, yLabel, formatY, yMax, wide = false
 
 function Tile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-0 border border-[var(--border)] bg-[var(--background)] px-4 py-3">
+    <div className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-3">
       <p className="text-xs text-[var(--muted-foreground)]">{label}</p>
       <p className="text-2xl font-semibold tabular-nums">{value}</p>
     </div>
@@ -111,7 +111,7 @@ function LlmCharts({ devUser, range, group, kind, labels }: { devUser: string; r
           : base.map((item, index) => ({ key: item.key, label: `${name(item.key)} · P50`, color: pickColor(index), values: item.p50_ms.map(seconds) }));
         const errorRate: ChartSeries[] = base.map((item, index) => ({ key: item.key, label: all ? t('traceTab.monitor.llmCalls') : name(item.key), color: all ? 'var(--blue)' : pickColor(index), values: item.errors.map((value, i) => (item.calls[i] > 0 ? (value / item.calls[i]) * 100 : null)) }));
         return (
-          <div className="grid gap-0 lg:grid-cols-2">
+          <div className="grid gap-4 lg:grid-cols-2">
             <ChartCard title={t('traceTab.monitor.llmCallCount')} series={count} xLabels={xLabels} yLabel={t('traceTab.monitor.numberOfCalls')} />
             <ChartCard title={t('traceTab.monitor.llmLatency')} series={latency} xLabels={xLabels} yLabel={t('traceTab.monitor.seconds')} />
             <ChartCard wide title={t('traceTab.monitor.llmErrorRate')} series={errorRate} xLabels={xLabels} yLabel="%" yMax={100} formatY={(value) => `${Math.round(value)}%`} />
@@ -127,13 +127,13 @@ function LlmCharts({ devUser, range, group, kind, labels }: { devUser: string; r
         const costSeries: ChartSeries[] = base.map((item, index) => ({ key: item.key, label: all ? t('traceTab.monitor.costSeries') : name(item.key), color: all ? 'var(--amber)' : pickColor(index), values: item.cost_usd }));
         return (
           <div className="space-y-0">
-            <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="mb-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
               <Tile label={t('traceTab.monitor.totalTokens')} value={(prompt + completion).toLocaleString(i18n.language)} />
               <Tile label={t('traceTab.monitor.promptTokens')} value={prompt.toLocaleString(i18n.language)} />
               <Tile label={t('traceTab.monitor.completionTokens')} value={completion.toLocaleString(i18n.language)} />
               <Tile label={t('traceTab.monitor.totalCost')} value={`$${cost.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`} />
             </div>
-            <div className="grid gap-0 lg:grid-cols-2">
+            <div className="grid gap-4 lg:grid-cols-2">
               <ChartCard title={t('traceTab.monitor.tokensOverTime')} series={tokens} xLabels={xLabels} yLabel={t('traceTab.monitor.tokens')} />
               <ChartCard title={t('traceTab.monitor.costOverTime')} series={costSeries} xLabels={xLabels} yLabel="USD" formatY={(value) => `$${Math.round(value * 1000) / 1000}`} />
             </div>
@@ -160,7 +160,7 @@ function FeedbackCharts({ devUser, range, labels }: { devUser: string; range: Ra
           <p>{t('traceTab.monitor.noFeedback')}</p>
         </section>
       ) : (
-        <div className="grid gap-0 lg:grid-cols-2">
+        <div className="grid gap-4 lg:grid-cols-2">
           <ChartCard title={t('traceTab.monitor.feedbackScore')} series={score} xLabels={xLabels} yLabel={t('traceTab.monitor.score')} />
           <ChartCard title={t('traceTab.monitor.feedbackCount')} series={count} xLabels={xLabels} yLabel={t('traceTab.monitor.numberOfRatings')} />
         </div>
@@ -174,12 +174,19 @@ function FeedbackCharts({ devUser, range, labels }: { devUser: string; range: Ra
  * hoặc model. Trace, Công cụ, Agent lấy từ DB của cAI (`run-metrics`); Lời gọi LLM, Chi phí & Token, Điểm phản hồi đọc từ
  * LangSmith qua backend (cần tracing bật và kết nối được LangSmith).
  */
-/** `onShowList`: hàng tab có thêm mục "Danh sách trace" ở cuối (mở danh sách thay cho biểu đồ), để chỉ có một hàng điều hướng. */
-export function RunMonitoring({ devUser, onShowList }: { devUser: string; onShowList?: () => void }) {
+/**
+ * Một thanh công cụ duy nhất: khoảng thời gian, nhóm biểu đồ (tablist), rồi "Nhóm theo" và `viewSwitch` (Biểu đồ / Danh sách,
+ * nằm ngoài tablist) ở mép phải. `range`/`onRangeChange`: khoảng thời gian dùng chung với danh sách trace; thiếu thì tự giữ.
+ */
+export function RunMonitoring({ devUser, range: rangeProp, onRangeChange, viewSwitch }: {
+  devUser: string; range?: Range; onRangeChange?: (range: Range) => void; viewSwitch?: React.ReactNode;
+}) {
   const onTabKeys = useTablistKeys();
   const { t, i18n } = useTranslation();
   const { agents } = useDirectory();
-  const [range, setRange] = useState<Range>('7d');
+  const [ownRange, setOwnRange] = useState<Range>('7d');
+  const range = rangeProp ?? ownRange;
+  const setRange = onRangeChange ?? setOwnRange;
   const [group, setGroup] = useState<Group>('none');
   const [llmGroup, setLlmGroup] = useState<LlmGroup>('none');
   const [tab, setTab] = useState<MonitorTab>('traces');
@@ -212,7 +219,7 @@ export function RunMonitoring({ devUser, onShowList }: { devUser: string; onShow
         ? [{ key: 'rate', label: t('traceTab.monitor.traces'), color: 'var(--blue)', values: base[0].error.map((value, i) => rate(value, base[0].success[i])) }]
         : colored(base).map(({ item, color }) => ({ key: item.key, label: nameOf(item.key), color, values: item.error.map((value, i) => rate(value, item.success[i])) }));
       return (
-        <div className="grid gap-0 lg:grid-cols-2">
+        <div className="grid gap-4 lg:grid-cols-2">
           <ChartCard title={t('traceTab.monitor.traceCount')} series={count} xLabels={labels} yLabel={t('traceTab.monitor.numberOfRuns')} />
           <ChartCard title={t('traceTab.monitor.traceLatency')} series={latency} xLabels={labels} yLabel={t('traceTab.monitor.seconds')} />
           <ChartCard wide title={t('traceTab.monitor.traceErrorRate')} series={errorRate} xLabels={labels} yLabel="%" yMax={100} formatY={(value) => `${Math.round(value)}%`} />
@@ -227,7 +234,7 @@ export function RunMonitoring({ devUser, onShowList }: { devUser: string; onShow
       ? [{ key: 'rate', label: t('traceTab.monitor.tools'), color: 'var(--blue)', values: base[0].tool_errors.map((value, i) => (base[0].tool_calls[i] > 0 ? (value / base[0].tool_calls[i]) * 100 : null)) }]
       : colored(base).map(({ item, color }) => ({ key: item.key, label: nameOf(item.key), color, values: item.tool_errors.map((value, i) => (item.tool_calls[i] > 0 ? (value / item.tool_calls[i]) * 100 : null)) }));
     return (
-      <div className="grid gap-0 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard title={t('traceTab.monitor.toolCallCount')} series={calls} xLabels={labels} yLabel={t('traceTab.monitor.numberOfCalls')} />
         <ChartCard title={t('traceTab.monitor.toolErrorRate')} series={toolRate} xLabels={labels} yLabel="%" yMax={100} formatY={(value) => `${Math.round(value)}%`} />
       </div>
@@ -238,34 +245,27 @@ export function RunMonitoring({ devUser, onShowList }: { devUser: string; onShow
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2.5">
         <Dropdown<Range> options={rangeOptions} value={range} onChange={setRange} showCheckmark aria-label={t('traceTab.monitor.timeRange')} />
-        {!fromDb && <p className="ml-auto text-xs text-[var(--muted-foreground)]">{t('traceTab.monitor.sourceLangsmith')}</p>}
+        <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label={t('traceTab.monitor.sections')} onKeyDown={onTabKeys}>
+          {TABS.map((id) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}
+              className={`rounded-md px-3 py-1.5 text-sm [@media(pointer:coarse)]:min-h-11 ${tab === id ? 'bg-[var(--sidebar)] font-medium text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}>
+              {t(`traceTab.monitor.tab.${id}`)}
+            </button>
+          ))}
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2.5">
+          {tab !== 'agents' && tab !== 'feedback' ? (
+            <span className="flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
+              {t('traceTab.monitor.groupBy')}
+              {tab === 'llm' || tab === 'cost'
+                ? <Dropdown<LlmGroup> options={llmGroupOptions} value={llmGroup} onChange={setLlmGroup} showCheckmark aria-label={t('traceTab.monitor.groupBy')} />
+                : <Dropdown<Group> options={groupOptions} value={group} onChange={setGroup} showCheckmark aria-label={t('traceTab.monitor.groupBy')} />}
+            </span>
+          ) : null}
+          {viewSwitch}
+        </div>
       </div>
-      <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label={t('traceTab.monitor.sections')} onKeyDown={onTabKeys}>
-        {TABS.map((id) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}
-            className={`rounded-md px-3 py-1.5 text-sm [@media(pointer:coarse)]:min-h-11 ${tab === id ? 'bg-[var(--sidebar)] font-medium text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}>
-            {t(`traceTab.monitor.tab.${id}`)}
-          </button>
-        ))}
-        {onShowList ? (
-          <button type="button" onClick={onShowList}
-            className="rounded-md px-3 py-1.5 text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] [@media(pointer:coarse)]:min-h-11">
-            {t('traceTab.view_list')} →
-          </button>
-        ) : null}
-        {tab === 'traces' || tab === 'tools' ? (
-          <span className="ml-auto flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
-            {t('traceTab.monitor.groupBy')}
-            <Dropdown<Group> options={groupOptions} value={group} onChange={setGroup} showCheckmark aria-label={t('traceTab.monitor.groupBy')} />
-          </span>
-        ) : null}
-        {tab === 'llm' || tab === 'cost' ? (
-          <span className="ml-auto flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
-            {t('traceTab.monitor.groupBy')}
-            <Dropdown<LlmGroup> options={llmGroupOptions} value={llmGroup} onChange={setLlmGroup} showCheckmark aria-label={t('traceTab.monitor.groupBy')} />
-          </span>
-        ) : null}
-      </div>
+      {!fromDb && <p className="text-xs text-[var(--muted-foreground)]">{t('traceTab.monitor.sourceLangsmith')}</p>}
 
       {fromDb ? (
         <>

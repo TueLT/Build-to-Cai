@@ -6,6 +6,7 @@ import { announceTemplateVersion } from './templateVersionSync';
 import { Sidebar } from './Sidebar';
 import { DEV_PERSONAS } from '../../api/identities';
 import { WithDirectory } from '../../test/fixtures';
+import { Toaster } from '../common/Toaster';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 
 /** Dữ liệu tổng hợp theo contract `/api/v1/admin/*` (Spec 013); không phải dữ liệu thật. */
@@ -185,12 +186,20 @@ function adminHandler(url: string, init?: RequestInit) {
 const openTemplate = vi.fn();
 
 function renderAdmin() {
-  render(<MemoryRouter><WithDirectory><AdminView devUser={ADMIN} onOpenTemplate={openTemplate} /></WithDirectory></MemoryRouter>);
+  // Thông báo "Đã lưu…" là thông báo đẩy (common/Toaster) nằm ngoài trang, gắn kèm như ở main.tsx.
+  render(<MemoryRouter><WithDirectory><AdminView devUser={ADMIN} onOpenTemplate={openTemplate} /><Toaster /></WithDirectory></MemoryRouter>);
 }
 
 /** Tổng quan và Template là mục riêng ở thanh bên (trang riêng), không còn là tab của Quản trị. */
 function renderOverview() {
   render(<MemoryRouter><WithDirectory><AdminOverviewPage devUser={ADMIN} /></WithDirectory></MemoryRouter>);
+}
+
+/** Ô ma trận sửa được là Dropdown chung: mở nút của ô rồi chọn mức theo nhãn trong menu. */
+const MATRIX_OPTION: Record<string, string> = { unset: 'Chưa khai', blocked: 'Chặn', read: 'Đọc', write: 'Đọc · ghi' };
+function pickCell(matrix: HTMLElement, name: string, state: string) {
+  fireEvent.click(within(matrix).getByRole('button', { name }));
+  fireEvent.click(within(matrix).getByRole('option', { name: MATRIX_OPTION[state] }));
 }
 
 /** Tab Role & quyền mở ở chế độ Ma trận; các test bảng role chuyển sang Danh sách. */
@@ -666,14 +675,14 @@ describe('AdminView', () => {
     ['Actor', 'Google Calendar', 'servicedesk'].forEach((name, index) =>
       expect(within(matrix).getAllByRole('columnheader')[index]).toBe(within(matrix).getByRole('columnheader', { name })));
     // Ô hàng Người sửa được (có role.manage): nhãn ô nêu actor, connector và trạng thái hiện tại.
-    expect(within(matrix).getByRole('combobox', { name: 'Chuyên viên rà soát: Google Calendar — Đọc' })).toHaveValue('read');
-    expect(within(matrix).getByRole('combobox', { name: 'Quản trị org: servicedesk — Chưa khai' })).toHaveValue('unset');
+    expect(within(matrix).getByRole('button', { name: 'Chuyên viên rà soát: Google Calendar — Đọc' })).toBeInTheDocument();
+    expect(within(matrix).getByRole('button', { name: 'Quản trị org: servicedesk — Chưa khai' })).toBeInTheDocument();
     // Agent không dùng tool nào → "Không dùng"; agent không có trong danh bạ hiện bằng id; ô agent không sửa được.
     const orchestrator = within(matrix).getByRole('rowheader', { name: /Điều phối mẫu/ }).closest('tr')!;
     expect(orchestrator).toHaveTextContent('Điều phối mẫu: Google Calendar — Không dùng');
     const researcher = within(matrix).getByRole('rowheader', { name: /kb-researcher/ }).closest('tr')!;
     expect(researcher).toHaveTextContent('kb-researcher: Google Calendar — Đọc · ghi');
-    expect(within(researcher).queryByRole('combobox')).not.toBeInTheDocument();
+    expect(within(researcher).queryByRole('button', { name: /: .+ — / })).not.toBeInTheDocument();
     fireEvent.click(within(researcher).getByRole('button', { name: 'Sửa kb-researcher trong Template' }));
     expect(openTemplate).toHaveBeenCalledWith('kb-researcher');
   });
@@ -684,11 +693,11 @@ describe('AdminView', () => {
     openTab('Role & quyền');
     const matrix = await screen.findByRole('table', { name: 'Policy theo actor' });
     expect(screen.queryByRole('button', { name: 'Lưu' })).not.toBeInTheDocument();
-    fireEvent.change(within(matrix).getByRole('combobox', { name: 'Chuyên viên rà soát: Google Calendar — Đọc' }), { target: { value: 'unset' } });
-    fireEvent.change(within(matrix).getByRole('combobox', { name: 'Quản trị org: servicedesk — Chưa khai' }), { target: { value: 'blocked' } });
+    pickCell(matrix, 'Chuyên viên rà soát: Google Calendar — Đọc', 'unset');
+    pickCell(matrix, 'Quản trị org: servicedesk — Chưa khai', 'blocked');
     expect(screen.getByRole('status')).toHaveTextContent('2 thay đổi chưa lưu');
     // Đặt lại đúng mức đã lưu thì ô rời khỏi nháp.
-    fireEvent.change(within(matrix).getByRole('combobox', { name: 'Quản trị org: servicedesk — Chặn' }), { target: { value: 'unset' } });
+    pickCell(matrix, 'Quản trị org: servicedesk — Chặn', 'unset');
     expect(screen.getByRole('status')).toHaveTextContent('1 thay đổi chưa lưu');
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/role-connector-policy').some((call) => call.method === 'PUT')).toBe(true));
@@ -703,13 +712,13 @@ describe('AdminView', () => {
     renderAdmin();
     openTab('Role & quyền');
     const matrix = await screen.findByRole('table', { name: 'Policy theo actor' });
-    fireEvent.change(within(matrix).getByRole('combobox', { name: 'Quản trị org: servicedesk — Chưa khai' }), { target: { value: 'read' } });
+    pickCell(matrix, 'Quản trị org: servicedesk — Chưa khai', 'read');
     const reads = () => stub.callsTo('/api/v1/admin/role-connector-policy').filter((call) => call.method === 'GET').length;
     const before = reads();
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Đã tải lại và giữ các ô bạn sửa');
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
-    expect(within(matrix).getByRole('combobox', { name: 'Quản trị org: servicedesk — Đọc' })).toHaveValue('read');
+    expect(within(matrix).getByRole('button', { name: 'Quản trị org: servicedesk — Đọc' })).toBeInTheDocument();
   });
 
   it('Role & quyền: Ma trận và Danh sách tách riêng — Tạo role chỉ ở Danh sách, nút Ma trận đếm ô chưa lưu', async () => {
@@ -718,13 +727,13 @@ describe('AdminView', () => {
     openTab('Role & quyền');
     const matrix = await screen.findByRole('table', { name: 'Policy theo actor' });
     expect(screen.queryByRole('button', { name: '+ Tạo role' })).not.toBeInTheDocument();
-    fireEvent.change(within(matrix).getByRole('combobox', { name: 'Quản trị org: servicedesk — Chưa khai' }), { target: { value: 'read' } });
+    pickCell(matrix, 'Quản trị org: servicedesk — Chưa khai', 'read');
     fireEvent.click(screen.getByRole('button', { name: 'Danh sách' }));
     expect(await screen.findByRole('button', { name: '+ Tạo role' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Ma trận/ })).toHaveTextContent('1');
     // Quay lại Ma trận: ô đã sửa vẫn còn.
     fireEvent.click(screen.getByRole('button', { name: /Ma trận/ }));
-    expect(await screen.findByRole('combobox', { name: 'Quản trị org: servicedesk — Đọc' })).toHaveValue('read');
+    expect(await screen.findByRole('button', { name: 'Quản trị org: servicedesk — Đọc' })).toBeInTheDocument();
   });
 
   it('Role & quyền: tab Template lưu version mới thì Role & quyền đọc lại (tránh 409 ở lần lưu sau)', async () => {
@@ -738,13 +747,34 @@ describe('AdminView', () => {
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 
+  it('Role & quyền: cột connector mà danh mục mô tả là PostgreSQL hiện logo và tên "PostgreSQL"', async () => {
+    stubFetch((url, init) => {
+      if (url.includes('/api/v1/admin/role-connector-policy')) {
+        return jsonResponse({ ...POLICY, columns: [...POLICY.columns,
+          { key: 'directory:fleet-db', label: 'fleet-db', kind: 'other', product: null, tool_ids: ['fleet_export_kpi'] }] });
+      }
+      if (/\/api\/v1\/connectors$/.test(url)) {
+        return jsonResponse({ template_version: 2, items: [
+          { connector_id: 'fleet-db', name: 'DB mock', description: 'Đọc DB bằng role PostgreSQL riêng.', tools: [] },
+          { connector_id: 'servicedesk', name: 'Bàn dịch vụ', description: 'Fixture ticket.', tools: [] }] });
+      }
+      return adminHandler(url, init);
+    });
+    renderAdmin();
+    openTab('Role & quyền');
+    const matrix = await screen.findByRole('table', { name: 'Policy theo actor' });
+    expect(await within(matrix).findByRole('columnheader', { name: 'PostgreSQL' })).toBeInTheDocument();
+    expect(within(matrix).getByRole('columnheader', { name: 'servicedesk' })).toBeInTheDocument();
+    expect(within(matrix).getByRole('button', { name: 'Quản trị org: PostgreSQL — Chưa khai' })).toBeInTheDocument();
+  });
+
   it('Role & quyền: không có role.manage thì ma trận chỉ đọc', async () => {
     stubFetch((url, init) => url.includes('/api/v1/admin/role-connector-policy')
       ? jsonResponse({ ...POLICY, can_manage: false }) : adminHandler(url, init));
     renderAdmin();
     openTab('Role & quyền');
     const matrix = await screen.findByRole('table', { name: 'Policy theo actor' });
-    expect(within(matrix).queryByRole('combobox')).not.toBeInTheDocument();
+    expect(within(matrix).queryByRole('button', { name: /: .+ — / })).not.toBeInTheDocument();
     expect(within(matrix).getByRole('rowheader', { name: /Chuyên viên rà soát/ }).closest('tr'))
       .toHaveTextContent('Chuyên viên rà soát: Google Calendar — Đọc');
   });
@@ -789,7 +819,7 @@ describe('AdminView', () => {
     const posted = stub.callsTo('/api/v1/admin/roles').find((call) => call.method === 'POST')!;
     expect(posted.body).toMatchObject({ role_id: 'role-moi', title: 'Role mới', expected_template_version: 2,
       permissions: [{ action: 'agent.read', resource: 'agent:sample-orchestrator' }] });
-    expect(await screen.findByRole('status')).toHaveTextContent('v3');
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Thông báo' })).toHaveTextContent('Đã lưu. Template version mới: v3.'));
   });
 
   it('Role & quyền: sửa role — PUT theo role_id và replace permissions', async () => {

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminView } from './AdminView';
 import { TemplateChangesTab } from './TemplateChangesTab';
 import { WithDirectory } from '../../test/fixtures';
+import { Toaster } from '../common/Toaster';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
 
 /** Dữ liệu tổng hợp theo contract `/api/v1/template-changes` (Spec 058); không phải dữ liệu thật. */
@@ -185,7 +186,8 @@ describe('Role & quyền ở chế độ gửi yêu cầu', () => {
 
   it('chỉ có can_propose: nút Sửa mở form, "Gửi yêu cầu duyệt" gọi POST /template-changes kèm lý do', async () => {
     const stub = stubFetch(handler);
-    render(<WithDirectory><AdminView devUser={DIRECTOR} /></WithDirectory>);
+    // "Đã gửi yêu cầu" là thông báo đẩy (common/Toaster), gắn kèm như ở main.tsx.
+    render(<WithDirectory><AdminView devUser={DIRECTOR} /><Toaster /></WithDirectory>);
     fireEvent.click(screen.getByRole('tab', { name: 'Role & quyền' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Danh sách' })); // tab mở ở chế độ Ma trận
     expect(await screen.findByText(/Bạn không sửa trực tiếp được/)).toBeInTheDocument();

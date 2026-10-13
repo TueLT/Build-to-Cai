@@ -11,12 +11,17 @@ import {
 const LETTER_COLORS = ['text-[var(--blue)]', 'text-[var(--green)]', 'text-[var(--amber)]', 'text-[var(--purple)]', 'text-[var(--red)]'];
 const matches = (pattern: RegExp, ...texts: (string | undefined)[]) => texts.some((text) => pattern.test(text ?? ''));
 
+/** Connector là PostgreSQL? Nhận theo id, tên hoặc mô tả trong danh mục (tên thường không nêu DB, vd. `fleet-db`). */
+export function isPostgresConnector(item: { id?: string; name?: string; description?: string | null }): boolean {
+  return matches(/postgres/i, item.id, item.name, item.description ?? undefined);
+}
+
 /** Ô logo của một mục danh mục connector (thẻ ở trang Kết nối và danh mục Template). */
 export function ConnectorTile({ id, name, description, large = false }: {
   id?: string; name: string; description?: string; large?: boolean;
 }) {
   const box = `grid flex-none place-items-center rounded-xl border border-[var(--border)] bg-[var(--background)] ${large ? 'h-14 w-14' : 'h-12 w-12'}`;
-  if (matches(/postgres/i, id, name, description)) {
+  if (isPostgresConnector({ id, name, description })) {
     return <span className={box}><img src="/logo-postgresql.svg" alt="" width={large ? 30 : 26} height={large ? 30 : 26} /></span>;
   }
   if (matches(/drive/i, id, name)) return <span className={box}><GoogleDriveLogo size={large ? 30 : 26} /></span>;
@@ -32,10 +37,11 @@ const GOOGLE_PRODUCT_LOGO: Record<string, (props: { size?: number }) => React.Re
 };
 
 /**
- * Logo nhỏ ở đầu cột ma trận. `product`: namespace dịch vụ Google (logo riêng hoặc "G"); không có thì là connector khác,
- * dùng icon theo loại (DB, API, mặc định lưới).
+ * Logo nhỏ ở đầu cột ma trận. `product`: namespace dịch vụ Google (logo riêng hoặc "G"); `postgres`: connector PostgreSQL
+ * (logo PostgreSQL); còn lại là connector khác, dùng icon theo loại (DB, API, mặc định lưới).
  */
-export function ConnectorLogo({ product, name, size = 18 }: { product?: string; name: string; size?: number }) {
+export function ConnectorLogo({ product, name, postgres = false, size = 18 }: { product?: string; name: string; postgres?: boolean; size?: number }) {
+  if (postgres) return <img src="/logo-postgresql.svg" alt="" width={size} height={size} />;
   if (product) {
     const Logo = GOOGLE_PRODUCT_LOGO[product] ?? GoogleLogo;
     return <Logo size={Logo === GoogleLogo ? size - 2 : size} />;
