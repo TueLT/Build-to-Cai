@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { ROLE_ACTIONS } from '../roleActions';
 import { tr } from './i18n';
 import { arr, delPath, getPath, setPath, stableEqual, type Doc, type Docs, type Model, type Validation } from './docs';
@@ -7,7 +7,7 @@ import { arr, delPath, getPath, setPath, stableEqual, type Doc, type Docs, type 
 /**
  * Bộ thành phần form của màn Cấu hình Template: port từng hàm dựng form của mock `index.html` (field, txt, sel, sw,
  * chipsBlock, freeBlock, itemBlock, addBtn, section, callout, permTable, schemaBlock) thành component React, giữ nguyên
- * cấu trúc DOM và tên class. Khác mock: chú thích hiện khi rê chuột vào ⓘ, trường nhiều giá trị là dropdown tích chọn.
+ * cấu trúc DOM và tên class. Khác mock: trường nhiều giá trị là dropdown tích chọn; ô chỉ có nhãn, không có chú thích hay icon giải thích.
  */
 
 export interface EditorContext {
@@ -51,34 +51,12 @@ export const fid = (e: string, p: string) => `f-${`${e}-${p}`.replace(/[^a-zA-Z0
 const useErr = (e: string, p: string) => useEditor().v.map.get(`${e}|${p}`) || '';
 
 /** ⓘ + thẻ giải thích: hiện khi rê chuột, khi focus bàn phím hoặc sau khi bấm (bấm lần nữa hay Esc để đóng). */
-export function Hint({ label, text }: { label: string; text: string }) {
-  const id = useId();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    const close = (event: Event) => { if (event instanceof KeyboardEvent ? event.key === 'Escape' : !ref.current?.contains(event.target as Node)) setOpen(false); };
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', close);
-    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); };
-  }, [open]);
-  return (
-    <span className={`hint-wrap${open ? ' open' : ''}`} ref={ref}>
-      <button type="button" className="hint-btn" aria-label={tr('Giải thích: {{label}}', { label })} aria-describedby={id} onClick={() => setOpen((v) => !v)}>
-        <Svg name="info" size={14} />
-      </button>
-      <span className="hint-card" id={id} role="tooltip">{text}</span>
-    </span>
-  );
-}
-
-export function Field({ e, p, label, help, ro, children }: { e: string; p: string; label: string; help?: string; ro?: boolean; children: React.ReactNode }) {
+export function Field({ e, p, label, ro, children }: { e: string; p: string; label: string; ro?: boolean; children: React.ReactNode }) {
   const err = useErr(e, p);
   return (
     <div className="field">
       <div className="lbl-row">
         <label htmlFor={fid(e, p)}>{label}{ro ? <span className="tag">{tr('chỉ đọc')}</span> : null}</label>
-        {help ? <Hint label={label} text={help} /> : null}
       </div>
       {children}
       {err ? <p className="err" id={`${fid(e, p)}-e`}>{err}</p> : null}
@@ -86,7 +64,7 @@ export function Field({ e, p, label, help, ro, children }: { e: string; p: strin
   );
 }
 
-interface TxtOpts { optional?: boolean; ro?: boolean; multi?: boolean; rows?: number; mono?: boolean; type?: string; min?: number; max?: number; step?: number; ph?: string; help?: string; list?: string; collapsible?: boolean }
+interface TxtOpts { optional?: boolean; ro?: boolean; multi?: boolean; rows?: number; mono?: boolean; type?: string; min?: number; max?: number; step?: number; ph?: string; list?: string; collapsible?: boolean }
 
 export function Txt({ e, p, label, ...o }: { e: string; p: string; label: string } & TxtOpts) {
   const { draft, update, v } = useEditor();
@@ -104,7 +82,7 @@ export function Txt({ e, p, label, ...o }: { e: string; p: string; label: string
   const common = { id: fid(e, p), readOnly: o.ro, placeholder: o.ph, 'aria-invalid': invalid, className: o.mono ? 'tp-mono' : undefined,
     'aria-describedby': invalid ? `${fid(e, p)}-e` : undefined };
   return (
-    <Field e={e} p={p} label={label} help={o.help} ro={o.ro}>
+    <Field e={e} p={p} label={label} ro={o.ro}>
       {o.multi
         // Ô dài (từ 12 dòng) tự cao theo nội dung để đọc hết mà không cuộn trong ô; tối thiểu vẫn bằng số dòng khai.
         ? <>
@@ -125,8 +103,8 @@ export function Txt({ e, p, label, ...o }: { e: string; p: string; label: string
 
 export type Opt = [string, string];
 
-export function Sel({ e, p, label, opts, allowEmpty, emptyNull, emptyLabel, help, ro }: {
-  e: string; p: string; label: string; opts: Opt[]; allowEmpty?: boolean; emptyNull?: boolean; emptyLabel?: string; help?: string; ro?: boolean;
+export function Sel({ e, p, label, opts, allowEmpty, emptyNull, emptyLabel, ro }: {
+  e: string; p: string; label: string; opts: Opt[]; allowEmpty?: boolean; emptyNull?: boolean; emptyLabel?: string; ro?: boolean;
 }) {
   const { draft, update, v } = useEditor();
   const cur = getPath(draft[e], p);
@@ -134,7 +112,7 @@ export function Sel({ e, p, label, opts, allowEmpty, emptyNull, emptyLabel, help
   const list: Opt[] = !empty && !opts.some((x) => String(x[0]) === String(cur)) ? [[cur, tr('{{v}} (không có trong danh mục)', { v: cur })], ...opts] : opts;
   const invalid = v.map.has(`${e}|${p}`) || undefined;
   return (
-    <Field e={e} p={p} label={label} help={help}>
+    <Field e={e} p={p} label={label}>
       <select id={fid(e, p)} value={empty ? '' : String(cur)} disabled={ro} aria-invalid={invalid}
         onChange={(ev) => update(e, (doc) => (ev.target.value === '' ? (emptyNull ? setPath(doc, p, null) : delPath(doc, p)) : setPath(doc, p, ev.target.value)))}>
         {allowEmpty ? <option value="">{emptyLabel || tr('Không có')}</option> : null}
@@ -160,15 +138,15 @@ export function SelBare({ e, p, label, opts, groups }: { e: string; p: string; l
   );
 }
 
-export function Sw({ e, p, label, help, locked, on, onToggle }: {
-  e: string; p: string; label: string; help?: string; locked?: boolean; on?: boolean; onToggle?: () => void;
+export function Sw({ e, p, label, locked, on, onToggle }: {
+  e: string; p: string; label: string; locked?: boolean; on?: boolean; onToggle?: () => void;
 }) {
   const { draft, update } = useEditor();
   const id = fid(e, p);
   const state = on ?? !!getPath(draft[e], p);
   return (
     <div className="field field-sw">
-      <div className="lbl-row"><span className="sw-label" id={`${id}-l`}>{label}</span>{help ? <Hint label={label} text={help} /> : null}</div>
+      <div className="lbl-row"><span className="sw-label" id={`${id}-l`}>{label}</span></div>
       <button type="button" className="switch" role="switch" id={id} aria-checked={state} aria-labelledby={`${id}-l`} disabled={locked}
         onClick={() => (onToggle ? onToggle() : update(e, (doc) => setPath(doc, p, !state)))} />
     </div>
@@ -188,7 +166,7 @@ function Chips({ items, label, onRemove }: { items: string[]; label: string; onR
 }
 
 /** Dropdown tích chọn nhiều mục: bấm một lần mở danh sách, tích liên tiếp, bấm ra ngoài hoặc Esc để đóng. */
-export function Checklist({ e, p, label, opts, empty, help }: { e: string; p: string; label: string; opts: Opt[]; empty?: string; help?: string }) {
+export function Checklist({ e, p, label, opts, empty }: { e: string; p: string; label: string; opts: Opt[]; empty?: string }) {
   const { draft, update, v } = useEditor();
   const cur: string[] = arr(draft[e], p);
   const [open, setOpen] = useState(false);
@@ -213,7 +191,7 @@ export function Checklist({ e, p, label, opts, empty, help }: { e: string; p: st
   const shownOpts: Opt[] = [...opts, ...cur.filter((c) => !opts.some((o) => o[0] === c)).map((c): Opt => [c, tr('{{v}} (không có trong danh mục)', { v: c })])];
   return (
     <div className="field">
-      <div className="lbl-row"><span className="field-label" id={`${id}-l`}>{label}</span>{help ? <Hint label={label} text={help} /> : null}</div>
+      <div className="lbl-row"><span className="field-label" id={`${id}-l`}>{label}</span></div>
       {cur.length ? <Chips items={cur} label={tr('{{label}} đã chọn', { label })} onRemove={(x) => toggle(x, false)} /> : <p className="help">{empty || tr('Chưa chọn mục nào.')}</p>}
       <div className="dd" ref={ref}>
         <button type="button" className="tp-btn tp-btn-sm" aria-haspopup="listbox" aria-expanded={open} aria-label={tr('Chọn {{label}}', { label })} onClick={() => setOpen((x) => !x)}>
@@ -236,7 +214,7 @@ export function Checklist({ e, p, label, opts, empty, help }: { e: string; p: st
 }
 
 /** Danh sách chuỗi tự nhập (thư mục env:…, loại file, giá trị cho phép): chip + ô nhập + nút Thêm. */
-export function FreeList({ e, p, label, suggest, ph, empty, help }: { e: string; p: string; label: string; suggest?: string[]; ph?: string; empty?: string; help?: string }) {
+export function FreeList({ e, p, label, suggest, ph, empty }: { e: string; p: string; label: string; suggest?: string[]; ph?: string; empty?: string }) {
   const { draft, update, v } = useEditor();
   const cur: string[] = arr(draft[e], p);
   const [text, setText] = useState('');
@@ -250,7 +228,7 @@ export function FreeList({ e, p, label, suggest, ph, empty, help }: { e: string;
   };
   return (
     <div className="field">
-      <div className="lbl-row"><span className="field-label" id={`${id}-l`}>{label}</span>{help ? <Hint label={label} text={help} /> : null}</div>
+      <div className="lbl-row"><span className="field-label" id={`${id}-l`}>{label}</span></div>
       {cur.length ? <Chips items={cur} label={label} onRemove={(x) => update(e, (doc) => setPath(doc, p, arr(doc, p).filter((y) => y !== x)))} /> : <p className="help">{empty || tr('Chưa có mục nào.')}</p>}
       <div className="free">
         <input type="text" className="tp-mono" list={listId} placeholder={ph || ''} aria-label={tr('Thêm vào {{label}}', { label })} value={text}
@@ -310,7 +288,7 @@ export function AddBtn({ e, lp, make, label, disabled, help }: { e: string; lp: 
 export const Section = ({ title, children }: { title?: string; children: React.ReactNode }) => <section className="sec">{title ? <h2>{title}</h2> : null}{children}</section>;
 
 export function Callout({ kind, children }: { kind: 'info' | 'warn'; children: React.ReactNode }) {
-  return <div className={`callout${kind === 'info' ? ' info' : ''}`}><Svg name={kind === 'info' ? 'info' : 'alert'} size={16} /><div className="callout-body"><p>{children}</p></div></div>;
+  return <div className={`callout${kind === 'info' ? ' info' : ''}`}><div className="callout-body"><p>{children}</p></div></div>;
 }
 
 export const Grid2 = ({ children }: { children: React.ReactNode }) => <div className="grid2">{children}</div>;

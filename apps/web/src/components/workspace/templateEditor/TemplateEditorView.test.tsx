@@ -218,19 +218,15 @@ describe('TemplateEditorView', () => {
     expect(screen.queryByRole('checkbox', { name: 'ticket_lookup' })).not.toBeInTheDocument();
   });
 
-  it('chú thích hiện qua ⓘ (hover/focus), không phải đoạn chữ hiện sẵn dưới ô', async () => {
+  it('ô chỉ có nhãn: không có icon ⓘ hay dòng chú thích dưới ô', async () => {
     server();
     render(<TemplateEditorView devUser={ADMIN} />);
     await goto('Agent stock-analyst');
-    const hint = within(editor('Agent stock-analyst')).getByRole('button', { name: 'Giải thích: Vai trò giám sát' });
-    const card = document.getElementById(hint.getAttribute('aria-describedby')!)!;
-    expect(card).toHaveAttribute('role', 'tooltip');
-    expect(card).toHaveTextContent('Người giám sát agent này phải giữ đúng vai trò này.');
-    expect(hint.closest('.hint-wrap')).not.toHaveClass('open');
-    fireEvent.click(hint);
-    expect(hint.closest('.hint-wrap')).toHaveClass('open');
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(hint.closest('.hint-wrap')).not.toHaveClass('open');
+    const form = editor('Agent stock-analyst');
+    expect(within(form).getByText('Kỹ năng (skills)')).toBeInTheDocument();
+    expect(within(form).queryByText('Kỹ năng là hướng dẫn quy trình, không cấp thêm quyền.')).not.toBeInTheDocument();
+    expect(within(form).queryByRole('button', { name: /^Giải thích:/ })).not.toBeInTheDocument();
+    expect(within(form).queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
   it('thêm mục mới (kho tri thức): mã sửa được, mục có nhãn Đã đổi; lỗi nằm ở cột phải và chặn lưu', async () => {

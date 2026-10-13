@@ -59,9 +59,9 @@ export function TemplateForm() {
         <Grid3>
           <Txt e={e} p="template_id" label={tr('Mã Template')} ro mono />
           <Txt e={e} p="org_id" label={tr('Tổ chức áp dụng')} ro mono />
-          <Txt e={e} p="format_version" label={tr('Phiên bản định dạng file')} ro mono help={tr('Cố định theo định dạng; không sửa tay.')} />
+          <Txt e={e} p="format_version" label={tr('Phiên bản định dạng file')} ro mono />
         </Grid3>
-        <Txt e={e} p="name" label={tr('Tên hiển thị')} help={tr('Hiển thị đầu trang và trong danh sách Template của tổ chức.')} />
+        <Txt e={e} p="name" label={tr('Tên hiển thị')} />
         <Txt e={e} p="description" label={tr('Mô tả')} multi rows={3} />
       </Section>
       <Section>
@@ -72,7 +72,7 @@ export function TemplateForm() {
 }
 
 export function AgentsMdForm() {
-  return <Section title={tr('Quy ước chung của Template')}><Txt e="agents-md" p="text" label={tr('Nội dung (markdown)')} multi rows={26} help={tr('Áp cho mọi agent của Template. Hướng dẫn riêng của từng agent nằm ở mục Agent.')} /></Section>;
+  return <Section title={tr('Quy ước chung của Template')}><Txt e="agents-md" p="text" label={tr('Nội dung (markdown)')} multi rows={26} /></Section>;
 }
 
 export function AgentForm({ id }: { id: string }) {
@@ -88,7 +88,7 @@ export function AgentForm({ id }: { id: string }) {
       <Section title={tr('Nhận diện')}>
         <Grid2><Txt e={e} p="member_id" label={tr('Mã agent')} ro mono /><Txt e={e} p="display_name" label={tr('Tên hiển thị')} /></Grid2>
         <Txt e={e} p="position" label={tr('Vị trí')} />
-        <Field e={e} p="mascot_color" label={tr('Màu mascot')} help={tr('Mascot đại diện agent trong sidebar, hội thoại và sơ đồ. Để Tự động thì hệ thống tự chọn màu.')}>
+        <Field e={e} p="mascot_color" label={tr('Màu mascot')}>
           <MascotColorPicker id={fid(e, 'mascot_color')} value={(a.mascot_color as CaiMascotColor | undefined) ?? null}
             autoColor={agentMascotColor(id)}
             taken={new Map(model.agentIds.filter((other) => other !== id).map((other): [CaiMascotColor, string] =>
@@ -96,37 +96,36 @@ export function AgentForm({ id }: { id: string }) {
                 String(draft[`agent:${other}`]?.display_name || other)]))}
             onChange={(color) => update(e, (doc) => (color ? setPath(doc, 'mascot_color', color) : delPath(doc, 'mascot_color')))} />
         </Field>
-        <Txt e={e} p="responsibilities" label={tr('Trách nhiệm')} multi rows={3} help={tr('Mô tả việc agent làm, để người dùng biết khi nào nên hỏi agent này.')} />
+        <Txt e={e} p="responsibilities" label={tr('Trách nhiệm')} multi rows={3} />
         {a.disabled ? <Callout kind="warn">{tr('Agent này đang tắt. Bật hoặc tắt agent ở màn Agents.')}</Callout> : null}
       </Section>
       <Section title={tr('Tổ chức')}>
         <Grid2>
-          <Sel e={e} p="supervisor_role" label={tr('Vai trò giám sát')} opts={L.roleOpts()} help={tr('Người giám sát agent này phải giữ đúng vai trò này.')} />
-          <Sel e={e} p="reports_to" label={tr('Báo cáo cho')} opts={others} allowEmpty emptyNull emptyLabel={tr('Không có')} help={tr('Agent cấp trên trong sơ đồ. Agent chỉ báo cáo cho agent khác.')} />
+          <Sel e={e} p="supervisor_role" label={tr('Vai trò giám sát')} opts={L.roleOpts()} />
+          <Sel e={e} p="reports_to" label={tr('Báo cáo cho')} opts={others} allowEmpty emptyNull emptyLabel={tr('Không có')} />
         </Grid2>
-        <Checklist e={e} p="delegates" label={tr('Agent được giao việc (delegates)')} opts={others} empty={tr('Không giao việc cho agent nào.')} help={tr('Agent này có thể giao việc cho các agent được chọn. Không được tạo vòng.')} />
+        <Checklist e={e} p="delegates" label={tr('Agent được giao việc (delegates)')} opts={others} empty={tr('Không giao việc cho agent nào.')} />
       </Section>
       <Section title={tr('Mô hình và năng lực')}>
         <Grid2>
-          <Sel e={e} p="model_ref" label={tr('Mô hình')} opts={models} help={tr('Mục trong danh mục mô hình của hệ thống.')} />
-          <Sel e={e} p="reasoning_effort" label={tr('Mức suy nghĩ')} opts={REASONING} allowEmpty emptyNull emptyLabel="Theo model" help={tr('Model suy nghĩ nhiều hay ít trước khi trả lời. Để trống thì theo mặc định của model.')} />
+          <Sel e={e} p="model_ref" label={tr('Mô hình')} opts={models} />
+          <Sel e={e} p="reasoning_effort" label={tr('Mức suy nghĩ')} opts={REASONING} allowEmpty emptyNull emptyLabel="Theo model" />
         </Grid2>
-        <Checklist e={e} p="tools" label={tr('Công cụ (tools)')} opts={L.toolIds().map((t): Opt => [t, t])} empty={tr('Chưa bind công cụ nào.')} help={tr('Quyền gọi công cụ đi theo quyền chạy agent của người yêu cầu. Chọn plan_update (cùng một kỹ năng hướng dẫn lập kế hoạch) để agent lập kế hoạch và tạo thẻ bước.')} />
+        <Checklist e={e} p="tools" label={tr('Công cụ (tools)')} opts={L.toolIds().map((t): Opt => [t, t])} empty={tr('Chưa bind công cụ nào.')} />
         <Checklist e={e} p="corpora" label={tr('Kho tri thức (corpora)')} opts={L.corpusIds().map((c): Opt => [c, c])} empty={tr('Chưa có kho tri thức nào.')} />
-        <Checklist e={e} p="skills" label={tr('Kỹ năng (skills)')} opts={model.skillIds.map((s): Opt => [s, s])} empty={tr('Chưa có kỹ năng nào.')} help={tr('Kỹ năng là hướng dẫn quy trình, không cấp thêm quyền.')} />
-        <Checklist e={e} p="effects" label={tr('Hành động cần duyệt (effects)')} opts={L.effectIds().map((x): Opt => [x, x])} empty={tr('Chưa có hành động nào.')} help={tr('Mọi hành động đều cần người duyệt trước khi chạy.')} />
+        <Checklist e={e} p="skills" label={tr('Kỹ năng (skills)')} opts={model.skillIds.map((s): Opt => [s, s])} empty={tr('Chưa có kỹ năng nào.')} />
+        <Checklist e={e} p="effects" label={tr('Hành động cần duyệt (effects)')} opts={L.effectIds().map((x): Opt => [x, x])} empty={tr('Chưa có hành động nào.')} />
       </Section>
       {Object.keys(a.connector_scopes || {}).map((cid) => (
         <Section key={cid} title={tr('Phạm vi tài nguyên: {{cid}}', { cid })}>
-          <FreeList e={e} p={`connector_scopes.${cid}.read`} label={tr('Thư mục được đọc')} ph="env:TEN_BIEN" empty={tr('Không được đọc tài nguyên nào.')} help={tr('Công cụ của connector này chỉ thấy tài nguyên nằm trong danh sách (id hoặc env:TEN_BIEN).')} />
-          <FreeList e={e} p={`connector_scopes.${cid}.write`} label={tr('Thư mục được ghi')} ph="env:TEN_BIEN" empty={tr('Không được ghi tài nguyên nào.')} help={tr('Chỉ dùng qua hành động đã được người duyệt.')} />
+          <FreeList e={e} p={`connector_scopes.${cid}.read`} label={tr('Thư mục được đọc')} ph="env:TEN_BIEN" empty={tr('Không được đọc tài nguyên nào.')} />
+          <FreeList e={e} p={`connector_scopes.${cid}.write`} label={tr('Thư mục được ghi')} ph="env:TEN_BIEN" empty={tr('Không được ghi tài nguyên nào.')} />
         </Section>
       ))}
       <Section title={tr('Giới hạn và tranh luận')}>
-        <Sw e={e} p="__budget" label={tr('Giới hạn một lượt chạy')} on={!!a.budget} onToggle={() => flag('budget', !a.budget, { max_model_steps: 20 })} help={tr('Chỉ hạ được trần chung của hệ thống, không nâng lên được.')} />
+        <Sw e={e} p="__budget" label={tr('Giới hạn một lượt chạy')} on={!!a.budget} onToggle={() => flag('budget', !a.budget, { max_model_steps: 20 })} />
         {a.budget ? <Grid2><Txt e={e} p="budget.max_model_steps" label={tr('Số lượt gọi model tối đa')} type="number" min={1} step={1} /><Txt e={e} p="budget.max_tokens" label={tr('Số token tối đa')} type="number" min={1} step={1000} /></Grid2> : null}
-        <Sw e={e} p="__debate" label={tr('Tranh luận nhiều vòng')} on={!!a.interaction} onToggle={() => flag('interaction', !a.interaction, { mode: 'debate', participants: (a.delegates || []).slice(0, 2), max_rounds: 3, stop: 'consensus_or_max_rounds', judge: 'requester' })}
-          help={tr('Agent này điều phối một cuộc tranh luận nhiều vòng giữa các agent tham gia.')} />
+        <Sw e={e} p="__debate" label={tr('Tranh luận nhiều vòng')} on={!!a.interaction} onToggle={() => flag('interaction', !a.interaction, { mode: 'debate', participants: (a.delegates || []).slice(0, 2), max_rounds: 3, stop: 'consensus_or_max_rounds', judge: 'requester' })} />
         {a.interaction ? (
           <>
             <Checklist e={e} p="interaction.participants" label="Agent tham gia" opts={(a.delegates || []).map((x: string): Opt => [x, x])} empty={tr('Chọn trong danh sách agent được giao việc.')} />
@@ -139,7 +138,7 @@ export function AgentForm({ id }: { id: string }) {
         ) : null}
       </Section>
       <Section title={tr('Hướng dẫn cho agent')}>
-        <Txt e={e} p="instructions" label={tr('Hướng dẫn (instructions)')} multi rows={16} collapsible help={tr('Prompt hệ thống của agent. Sửa có hiệu lực từ lượt chạy sau khi lưu phiên bản mới.')} />
+        <Txt e={e} p="instructions" label={tr('Hướng dẫn (instructions)')} multi rows={16} collapsible />
       </Section>
     </>
   );
@@ -154,10 +153,10 @@ export function SkillForm({ id }: { id: string }) {
       <Section title={tr('Thông tin kỹ năng')}>
         <Grid2><Txt e={e} p="front.skill_id" label={tr('Mã kỹ năng')} ro mono /><Txt e={e} p="front.name" label={tr('Tên kỹ năng')} /></Grid2>
         <Txt e={e} p="front.description" label={tr('Mô tả (agent dùng để chọn kỹ năng)')} multi rows={3} />
-        <Checklist e={e} p="front.required_tools" label={tr('Công cụ cần dùng')} opts={[...new Set([...model.builtinTools, ...L.toolIds()])].map((t): Opt => [t, t])} empty={tr('Kỹ năng không cần công cụ nào.')} help={tr('Agent dùng kỹ năng này phải được bind đủ các công cụ này.')} />
+        <Checklist e={e} p="front.required_tools" label={tr('Công cụ cần dùng')} opts={[...new Set([...model.builtinTools, ...L.toolIds()])].map((t): Opt => [t, t])} empty={tr('Kỹ năng không cần công cụ nào.')} />
       </Section>
       <Section title={tr('Nội dung kỹ năng')}>
-        <Txt e={e} p="body" label={tr('Nội dung (markdown)')} multi rows={22} help={tr('Phần thân file sau khối đầu (frontmatter). Đây là hướng dẫn agent làm theo khi kỹ năng được gọi.')} />
+        <Txt e={e} p="body" label={tr('Nội dung (markdown)')} multi rows={22} />
       </Section>
       <SkillFiles id={id} />
     </>
@@ -263,17 +262,17 @@ export function CorporaForm() {
     const p = `${lp}.${i}`, indexed = c.strategy === 'indexed', fresh = isNew(e, lp, 'corpus_id', c.corpus_id);
     return (
       <Item key={i} e={e} lp={lp} i={i} title={c.corpus_id || tr('(chưa có mã)')} sub={c.description || ''}>
-        <Grid2><Txt e={e} p={`${p}.corpus_id`} label={tr('Mã corpus')} ro={!fresh} mono /><Txt e={e} p={`${p}.source.connector`} label={tr('Nguồn (connector)')} ro={!fresh} mono help={tr('Loại nguồn dữ liệu, ví dụ workspace_drive hoặc fixture_file.')} /></Grid2>
+        <Grid2><Txt e={e} p={`${p}.corpus_id`} label={tr('Mã corpus')} ro={!fresh} mono /><Txt e={e} p={`${p}.source.connector`} label={tr('Nguồn (connector)')} ro={!fresh} mono /></Grid2>
         <Txt e={e} p={`${p}.description`} label={tr('Mô tả')} multi rows={2} />
         <ParamsGrid e={e} base={`${p}.source.params`} title={tr('Tham số nguồn')} />
         <Grid3>
-          <Sel e={e} p={`${p}.strategy`} label={tr('Chiến lược truy xuất')} opts={STRATEGY} help={tr('Quyết định cách agent đọc tài liệu trong corpus này.')} />
+          <Sel e={e} p={`${p}.strategy`} label={tr('Chiến lược truy xuất')} opts={STRATEGY} />
           {indexed ? (
-            <><Txt e={e} p={`${p}.top_k`} label={tr('Số đoạn lấy về (top-k)')} type="number" min={1} max={50} step={1} /><Txt e={e} p={`${p}.min_similarity`} label={tr('Ngưỡng tương đồng')} type="number" min={0} max={1} step={0.05} help={tr('Từ 0 đến 1. Đoạn giống ít hơn mức này bị bỏ.')} /></>
-          ) : <Txt e={e} p={`${p}.max_tokens`} label={tr('Trần token của corpus')} type="number" min={1} step={100} help={tr('Vượt trần thì corpus báo lỗi và không được nạp; không tự cắt.')} />}
+            <><Txt e={e} p={`${p}.top_k`} label={tr('Số đoạn lấy về (top-k)')} type="number" min={1} max={50} step={1} /><Txt e={e} p={`${p}.min_similarity`} label={tr('Ngưỡng tương đồng')} type="number" min={0} max={1} step={0.05} /></>
+          ) : <Txt e={e} p={`${p}.max_tokens`} label={tr('Trần token của corpus')} type="number" min={1} step={100} />}
         </Grid3>
         <Checklist e={e} p={`${p}.readers`} label={tr('Vai trò được đọc')} opts={L.roleOpts()} empty={tr('Chưa có vai trò nào được đọc corpus này.')} />
-        {indexed ? <Sw e={e} p={`${p}.requires_approval`} label={tr('Mỗi lần truy xuất cần duyệt')} help={tr('Truy xuất kho này phải được người yêu cầu duyệt trước. Chỉ dùng cho truy xuất theo chỉ mục.')} /> : null}
+        {indexed ? <Sw e={e} p={`${p}.requires_approval`} label={tr('Mỗi lần truy xuất cần duyệt')} /> : null}
       </Item>
     );
   });
@@ -307,17 +306,16 @@ export function ToolsForm() {
             {hasParams ? <ParamsGrid e={e} base={`${p}.params`} readOnly /> : null}
           </>
         ) : <Callout kind="info">{tr('Công cụ có sẵn của platform, không khai connector. Chỉ có mô tả để agent biết khi nào dùng.')}</Callout>}
-        <Sel e={e} p={`${p}.result`} label={tr('Cách trả kết quả')} opts={[['file', tr('Lưu thành file cho sandbox')]]} allowEmpty emptyLabel={tr('Trả về nội dung trực tiếp')} help={tr('Kết quả dạng file được sandbox đọc; model chỉ thấy tóm tắt.')} />
+        <Sel e={e} p={`${p}.result`} label={tr('Cách trả kết quả')} opts={[['file', tr('Lưu thành file cho sandbox')]]} allowEmpty emptyLabel={tr('Trả về nội dung trực tiếp')} />
         {!FIXED_SOURCE_TOOLS.includes(t.tool_id) ? (
           <>
-            <Sw e={e} p={`${p}.__source`} label={tr('Cách hiện nguồn cho người đọc')} on={!!src} onToggle={() => update(e, (doc) => (src ? delPath(doc, `${p}.source`) : setPath(doc, `${p}.source`, { kind: 'data' })))}
-              help={tr('Chỉ để hiển thị: không đổi quyền, trích dẫn hay dữ liệu gửi model.')} />
+            <Sw e={e} p={`${p}.__source`} label={tr('Cách hiện nguồn cho người đọc')} on={!!src} onToggle={() => update(e, (doc) => (src ? delPath(doc, `${p}.source`) : setPath(doc, `${p}.source`, { kind: 'data' })))} />
             {src ? (
               <>
                 <Grid2>
                   <Sel e={e} p={`${p}.source.kind`} label={tr('Loại nguồn')} opts={[['data', tr('Dữ liệu — bằng chứng số liệu')], ['document', tr('Tài liệu')], ['lookup', tr('Tra cứu — cấu trúc, danh mục')]]} />
                   <Txt e={e} p={`${p}.source.title`} label={tr('Tiêu đề hiển thị')} optional />
-                  <Txt e={e} p={`${p}.source.name_arg`} label={tr('Tham số chọn bảng')} mono optional help={tr('Tham số của lời gọi dùng để chọn bảng hoặc view.')} />
+                  <Txt e={e} p={`${p}.source.name_arg`} label={tr('Tham số chọn bảng')} mono optional />
                 </Grid2>
                 <FreeList e={e} p={`${p}.source.scope_args`} label={tr('Tham số phạm vi')} ph={tr('tên tham số')} empty={tr('Không có tham số phạm vi.')} />
                 <ParamsGrid e={e} base={`${p}.source.value_titles`} title={tr('Tên hiển thị theo giá trị')} />
@@ -364,20 +362,20 @@ export function EffectsForm() {
     return (
       <Item key={i} e={e} lp={lp} i={i} title={f.effect_type || tr('(chưa có mã)')} sub={f.description || ''}>
         <Grid3>
-          <Txt e={e} p={`${p}.effect_type`} label={tr('Mã hành động')} ro={!fresh} mono help={tr('Chữ thường, số, gạch dưới; không đổi được sau khi lưu.')} />
-          <Field e={e} p={`${p}.kind`} label={tr('Kiểu hành động')} help={tr('Đề xuất: gửi task cho vai trò nhận. Ghi qua công cụ: chạy công cụ ghi đúng một lần sau khi được duyệt.')}>
+          <Txt e={e} p={`${p}.effect_type`} label={tr('Mã hành động')} ro={!fresh} mono />
+          <Field e={e} p={`${p}.kind`} label={tr('Kiểu hành động')}>
             <select id={fid(e, `${p}.kind`)} value={isTool ? 'tool' : ''} onChange={(ev) => switchKind(i, ev.target.value === 'tool' ? 'tool' : 'task')}>
               <option value="">{tr('Đề xuất từ agent (mặc định)')}</option><option value="tool">{tr('Ghi qua công cụ (tool)')}</option>
             </select>
           </Field>
-          {isTool ? <Sel e={e} p={`${p}.tool`} label={tr('Công cụ ghi')} opts={tools} help={tr('Công cụ ghi; chỉ chạy sau khi người duyệt.')} /> : <Sel e={e} p={`${p}.recipient_role`} label={tr('Người nhận đề xuất')} opts={roles} help={tr('Người giữ vai trò này nhận task.')} />}
+          {isTool ? <Sel e={e} p={`${p}.tool`} label={tr('Công cụ ghi')} opts={tools} /> : <Sel e={e} p={`${p}.recipient_role`} label={tr('Người nhận đề xuất')} opts={roles} />}
         </Grid3>
         <Grid2>
-          <Sw e={e} p={`${p}.requires_approval`} label={tr('Cần con người duyệt')} locked help={tr('Platform luôn yêu cầu người duyệt effect; không tắt được.')} />
-          <Sw e={e} p={`${p}.always_ask_human`} label={tr('Luôn hỏi người duyệt')} help={tr('Luôn cần người duyệt, kể cả khi bộ duyệt tự động đang bật.')} />
+          <Sw e={e} p={`${p}.requires_approval`} label={tr('Cần con người duyệt')} locked />
+          <Sw e={e} p={`${p}.always_ask_human`} label={tr('Luôn hỏi người duyệt')} />
         </Grid2>
         <Txt e={e} p={`${p}.description`} label={tr('Mô tả')} multi rows={2} />
-        {isTool ? <Txt e={e} p={`${p}.attendee_field`} label={tr('Tham số chứa email người được mời')} mono optional help={tr('Chỉ cho công cụ lịch họp: nền tảng kiểm mọi email là tài khoản Google đã liên kết của người trong org.')} /> : null}
+        {isTool ? <Txt e={e} p={`${p}.attendee_field`} label={tr('Tham số chứa email người được mời')} mono optional /> : null}
         {f.payload_schema ? <SchemaBlock i={i} schema={f.payload_schema} /> : <Callout kind="info">{tr('Đối số của công cụ lấy từ input_schema của công cụ, không khai ở đây.')}</Callout>}
       </Item>
     );
@@ -429,9 +427,9 @@ export function RoomsForm() {
     return (
       <Item key={i} e={e} lp={lp} i={i} title={rm.name || rm.id || tr('(chưa đặt tên)')} sub={rm.id || ''}>
         <Grid2><Txt e={e} p={`${p}.id`} label={tr('Mã phòng')} ro={!isNew(e, lp, 'id', rm.id)} mono /><Txt e={e} p={`${p}.name`} label={tr('Tên phòng')} /></Grid2>
-        <Checklist e={e} p={`${p}.roles`} label={tr('Vai trò trong phòng')} opts={L.roleOpts()} empty={tr('Chưa có vai trò nào trong phòng.')} help={tr('Người giữ các vai trò này vào được phòng.')} />
-        <Checklist e={e} p={`${p}.agents`} label={tr('Agent trong phòng')} opts={L.agentOpts()} empty={tr('Chưa có agent nào trong phòng.')} help={tr('Agent khác agent điều phối phải nằm trong danh sách được giao việc của agent điều phối.')} />
-        <Sel e={e} p={`${p}.lead`} label={tr('Agent điều phối (lead)')} opts={L.agentOpts()} allowEmpty emptyLabel={tr('Chưa chọn')} help={tr('Tin nhắn không nhắc @ sẽ tới agent này.')} />
+        <Checklist e={e} p={`${p}.roles`} label={tr('Vai trò trong phòng')} opts={L.roleOpts()} empty={tr('Chưa có vai trò nào trong phòng.')} />
+        <Checklist e={e} p={`${p}.agents`} label={tr('Agent trong phòng')} opts={L.agentOpts()} empty={tr('Chưa có agent nào trong phòng.')} />
+        <Sel e={e} p={`${p}.lead`} label={tr('Agent điều phối (lead)')} opts={L.agentOpts()} allowEmpty emptyLabel={tr('Chưa chọn')} />
       </Item>
     );
   });
@@ -462,7 +460,7 @@ export function RulesForm() {
       <Grid2>
         <Txt e={e} p={`evidence.${i}.rule_id`} label={tr('Mã luật')} mono />
         <Sel e={e} p={`evidence.${i}.claim_type`} label={tr('Loại nhận định')} opts={[['metric', tr('metric — số liệu')], ['observation', tr('observation — quan sát')], ['hypothesis', tr('hypothesis — giả thuyết')]]} />
-        <Sel e={e} p={`evidence.${i}.require.0.tool`} label={tr('Công cụ phải có kết quả')} opts={evidenceTools.map((t): Opt => [t, t])} help={tr('Công cụ phải có kết quả với trạng thái đã chọn, trong chính lượt chạy.')} />
+        <Sel e={e} p={`evidence.${i}.require.0.tool`} label={tr('Công cụ phải có kết quả')} opts={evidenceTools.map((t): Opt => [t, t])} />
         <Txt e={e} p={`evidence.${i}.require.0.status`} label={tr('Trạng thái')} mono />
       </Grid2>
       <Sel e={e} p={`evidence.${i}.on_missing`} label={tr('Khi thiếu bằng chứng')} opts={[['block', tr('Chặn câu trả lời')], ['add_limitation', tr('Thêm ghi chú giới hạn')]]} />
@@ -471,12 +469,12 @@ export function RulesForm() {
   ));
   const appr = arr(draft[e], 'approval_rules').map((r, i) => (
     <Item key={i} e={e} lp="approval_rules" i={i} title={`Giao việc cho ${r.role || '…'}`} sub="assign_to_role">
-      <Sel e={e} p={`approval_rules.${i}.role`} label={tr('Giao việc cho vai trò này phải được duyệt')} opts={L.roleOpts()} help={tr('Giao việc cho vai trò này luôn phải được người yêu cầu duyệt, kể cả khi người nhận nằm trong chuỗi của họ.')} />
+      <Sel e={e} p={`approval_rules.${i}.role`} label={tr('Giao việc cho vai trò này phải được duyệt')} opts={L.roleOpts()} />
     </Item>
   ));
   return (
     <>
-      <Section title={tr('Điều tra')}><Sw e={e} p="investigate_gate" label={tr('Bật cổng “có điều tra không?”')} help={tr('Bật thì agent phải hỏi lại trước khi điều tra thay vì tự điều tra.')} /></Section>
+      <Section title={tr('Điều tra')}><Sw e={e} p="investigate_gate" label={tr('Bật cổng “có điều tra không?”')} /></Section>
       <Section title={tr('Tương tác giữa agent')}>
         <p className="help">{tr('Ngoài giao việc qua danh sách được giao việc của từng agent. Mỗi luật có thể yêu cầu duyệt.')}</p>
         <div className="items">{inter}</div>
@@ -505,9 +503,9 @@ export function TriggersForm() {
     return (
       <Item key={i} e={e} lp={lp} i={i} title={t.trigger_id || tr('(chưa có mã)')} sub={`${t.schedule || '--:--'} · ${L.agentName(t.target)}`}>
         <Grid2><Txt e={e} p={`${p}.trigger_id`} label={tr('Mã lịch')} ro={!isNew(e, lp, 'trigger_id', t.trigger_id)} mono /><Txt e={e} p={`${p}.kind`} label={tr('Loại')} ro mono /></Grid2>
-        <Grid2><Txt e={e} p={`${p}.schedule`} label={tr('Giờ chạy (HH:MM)')} type="time" help={tr('Giờ 24 giờ, ví dụ 07:30. Chạy mỗi ngày.')} /><Sel e={e} p={`${p}.timezone`} label={tr('Múi giờ')} opts={TZ} help={tr('Múi giờ IANA.')} /></Grid2>
-        <Sel e={e} p={`${p}.target`} label={tr('Agent được kích hoạt')} opts={L.agentOpts()} help={tr('Lịch chạy bằng quyền của người giám sát agent này.')} />
-        <Txt e={e} p={`${p}.task_content`} label={tr('Nội dung giao cho agent')} multi rows={3} help={tr('Đề bài mỗi lần lịch kích hoạt.')} />
+        <Grid2><Txt e={e} p={`${p}.schedule`} label={tr('Giờ chạy (HH:MM)')} type="time" /><Sel e={e} p={`${p}.timezone`} label={tr('Múi giờ')} opts={TZ} /></Grid2>
+        <Sel e={e} p={`${p}.target`} label={tr('Agent được kích hoạt')} opts={L.agentOpts()} />
+        <Txt e={e} p={`${p}.task_content`} label={tr('Nội dung giao cho agent')} multi rows={3} />
       </Item>
     );
   });
@@ -529,13 +527,13 @@ export function PeopleForm() {
   const pidOpts: Opt[] = list.map((x): Opt => [x.principal_id, `${x.display_name || x.principal_id} · ${x.principal_id}`]);
   const sups = arr(draft[e], 'supervisors');
   const items = list.map((x, i) => {
-    const p = `${lp}.${i}`;
+    const p = `${lp}.${i}`, freshId = isNew(e, lp, 'principal_id', x.principal_id);
     return (
       <Item key={i} e={e} lp={lp} i={i} title={x.display_name || x.principal_id || tr('(chưa có tên)')} sub={`${x.principal_id || ''} · ${(x.role_ids || []).join(', ') || tr('không có vai trò')}`}>
-        <Grid2><Txt e={e} p={`${p}.principal_id`} label={tr('Mã người dùng')} ro={!isNew(e, lp, 'principal_id', x.principal_id)} mono help={tr('Định danh trong tổ chức; không trùng người khác; không đổi được sau khi lưu.')} /><Txt e={e} p={`${p}.org_id`} label={tr('Tổ chức')} ro mono /></Grid2>
+        <Grid2><Txt e={e} p={`${p}.principal_id`} label={tr('Mã người dùng')} ro={!freshId} mono /><Txt e={e} p={`${p}.org_id`} label={tr('Tổ chức')} ro mono /></Grid2>
         <Txt e={e} p={`${p}.display_name`} label={tr('Tên hiển thị')} />
         <Txt e={e} p={`${p}.position`} label={tr('Vị trí (không bắt buộc)')} optional />
-        <Checklist e={e} p={`${p}.role_ids`} label={tr('Vai trò được gắn')} opts={L.roleOpts()} empty={tr('Chưa gắn vai trò nào; người này không có quyền theo vai trò.')} help={tr('Vai trò lấy từ mục Vai trò và quyền của Template.')} />
+        <Checklist e={e} p={`${p}.role_ids`} label={tr('Vai trò được gắn')} opts={L.roleOpts()} empty={tr('Chưa gắn vai trò nào; người này không có quyền theo vai trò.')} />
         <Grid2>
           <Sel e={e} p={`${p}.reports_to`} label={tr('Báo cáo cho')} opts={pidOpts.filter((o) => o[0] !== x.principal_id)} allowEmpty emptyNull emptyLabel={tr('Không có')} />
           <Sel e={e} p={`${p}.availability`} label={tr('Trạng thái')} opts={[['available', tr('Đang làm việc')], ['unavailable', tr('Vắng mặt')]]} />
