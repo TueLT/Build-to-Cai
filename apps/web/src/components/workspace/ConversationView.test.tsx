@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiError, type Message, type RequestView, type RunView } from '../../api/client';
 import { DEV_PERSONAS } from '../../api/identities';
 import { WithDirectory, MANAGER, task } from '../../test/fixtures';
-import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
+import { jsonResponse, stubFetch } from '../../test/apiStub';
 import { formatPausedSince } from './pausedSince';
 import { changeLanguage } from '../../i18n';
 import { ConversationView } from './ConversationView';

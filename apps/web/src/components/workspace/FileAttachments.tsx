@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { formatBytes } from '../../lib/numbers';
 import { useTranslation } from 'react-i18next';
 import {
   deleteConversationFile,
@@ -14,6 +15,8 @@ import { MorphIcon } from '../common/MorphIcon';
 import { formatDateTime } from '../../lib/locale';
 import { useRefDisplay } from './identityDisplay';
 import { LoadingRegion, SkeletonList } from '../common/Loading';
+import { HtmlPreview, isHtmlPreviewable } from './HtmlPreview';
+import { WidgetAttachment, isWidgetAttachment } from './intelligent/WidgetAttachment';
 import { FileSpreadsheet, FileText, Image as ImageIcon, Trash2, X } from 'lucide';
 
 /**
@@ -21,12 +24,6 @@ import { FileSpreadsheet, FileText, Image as ImageIcon, Trash2, X } from 'lucide
  * khác: biểu tượng + tên, bấm tải về), panel file của hội thoại để đính kèm lại. Nội dung tải qua API có danh tính
  * (không dùng URL trực tiếp vì cần header), rồi mở bằng object URL.
  */
-
-export function formatBytes(size: number): string {
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 function kindIcon(kind: string | undefined) {
   if (kind === 'image') return ImageIcon;
@@ -125,7 +122,8 @@ function ImageThumbnail({ attachment, devUser }: { attachment: MessageAttachment
 }
 
 /** File đính kèm của một tin nhắn: ảnh hiện thumbnail, file khác bấm để tải về; file đã xóa ghi "file đã xóa".
- * `downloadCard` (Spec 063 §3, C3): thẻ "📄 tên · cỡ · Tải xuống" dưới câu trả lời cuối của agent (file agent đã lưu). */
+ * `downloadCard` (Spec 063 §3, C3): thẻ "📄 tên · cỡ · Tải xuống" dưới câu trả lời cuối của agent (file agent đã lưu);
+ * file HTML agent lưu (≤ 2 MB) hiện inline bằng `HtmlPreview` (Spec 067 §1), vượt trần/tải lỗi → thẻ như cũ. */
 export function MessageAttachments({
   attachments, devUser, align = 'start', downloadCard = false,
 }: { attachments?: MessageAttachment[] | null; devUser: string; align?: 'start' | 'end'; downloadCard?: boolean }) {
@@ -140,35 +138,44 @@ export function MessageAttachments({
       setError(isApiError(cause) && cause.code === 'file_deleted' ? t('files.deleted') : t('files.downloadFailed'));
     }
   };
+  const card = (item: MessageAttachment) => (
+    <button type="button" onClick={() => void download(item)}
+      aria-label={t('files.download', { name: item.name })}
+      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs text-[var(--foreground)] hover:border-[var(--blue)]">
+      <MorphIcon icon={kindIcon(item.kind)} size={14} className="text-[var(--blue)]" />
+      <span className="max-w-[14rem] truncate">{item.name}</span>
+      <span className="text-xs text-[var(--muted-foreground)]">{formatBytes(item.size_bytes)}</span>
+      {downloadCard && (
+        <span data-testid="download-card-action" className="text-xs font-medium text-[var(--blue)]">
+          · {t('files.downloadAction')}
+        </span>
+      )}
+    </button>
+  );
+  // Thẻ widget (tool widget_render) hiện ở mọi chỗ có file đính kèm; HTML khác chỉ xem trước dưới câu trả lời cuối.
+  const preview = (item: MessageAttachment) => isWidgetAttachment(item) || (downloadCard && isHtmlPreviewable(item));
   return (
     <div className={`mt-2 flex flex-col gap-1 ${align === 'end' ? 'items-end' : 'items-start'}`}>
-      <ul aria-label={t('files.messageList')} className="flex flex-wrap gap-2">
+      <ul aria-label={t('files.messageList')}
+        className={`flex flex-wrap gap-2 ${attachments.some(preview) ? 'self-stretch' : ''}`}>
         {attachments.map((item) => (
-          <li key={item.file_id} data-testid="message-attachment">
+          <li key={item.file_id} data-testid="message-attachment" className={preview(item) ? 'w-full' : undefined}>
             {item.deleted ? (
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-[var(--border)] px-2.5 py-1.5 text-xs text-[var(--muted-foreground)]">
                 <MorphIcon icon={kindIcon(item.kind)} size={14} />
                 <span className="line-through">{item.name}</span>
                 <span>· {t('files.deleted')}</span>
               </span>
+            ) : isWidgetAttachment(item) ? (
+              <WidgetAttachment attachment={item} devUser={devUser} fallback={card(item)} />
+            ) : preview(item) ? (
+              <HtmlPreview attachment={item} devUser={devUser} sizeLabel={formatBytes(item.size_bytes)}
+                onDownload={() => void download(item)} fallback={card(item)} />
             ) : item.kind === 'image' && !downloadCard ? (
               <button type="button" onClick={() => void download(item)} aria-label={t('files.download', { name: item.name })}>
                 <ImageThumbnail attachment={item} devUser={devUser} />
               </button>
-            ) : (
-              <button type="button" onClick={() => void download(item)}
-                aria-label={t('files.download', { name: item.name })}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs text-[var(--foreground)] hover:border-[var(--blue)]">
-                <MorphIcon icon={kindIcon(item.kind)} size={14} className="text-[var(--blue)]" />
-                <span className="max-w-[14rem] truncate">{item.name}</span>
-                <span className="text-xs text-[var(--muted-foreground)]">{formatBytes(item.size_bytes)}</span>
-                {downloadCard && (
-                  <span data-testid="download-card-action" className="text-xs font-medium text-[var(--blue)]">
-                    · {t('files.downloadAction')}
-                  </span>
-                )}
-              </button>
-            )}
+            ) : card(item)}
           </li>
         ))}
       </ul>

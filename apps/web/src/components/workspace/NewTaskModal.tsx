@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { usePresence } from '../../lib/motion';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import type { AgentOption } from '../../api/useDirectory';
@@ -39,7 +40,10 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   const { t } = useTranslation();
   const [text, setText] = useState('');
 
-  if (!isOpen) return null;
+  // Đóng: mờ đi một chút rồi mới gỡ (lib/motion.ts), không nhận tương tác trong lúc đó.
+  const presence = usePresence(isOpen);
+  if (!presence.mounted) return null;
+  const closing = presence.closing;
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -49,12 +53,14 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4 animate-overlayIn">
+    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4 ${
+      closing ? 'animate-overlayOut pointer-events-none' : 'animate-overlayIn'}`} inert={closing || undefined}>
       <div
-        role="dialog"
-        aria-modal="true"
+        role={closing ? undefined : 'dialog'}
+        aria-modal={closing ? undefined : 'true'}
+        aria-hidden={closing || undefined}
         aria-label={t('newTaskModal.title')}
-        className="bg-[var(--background)] border border-[var(--border)] rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-fadeIn"
+        className={`bg-[var(--background)] border border-[var(--border)] rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden ${closing ? 'animate-fadeOut' : 'animate-fadeIn'}`}
       >
         <div className="flex items-center justify-between p-4 border-b border-[var(--border)]">
           <h2 className="text-sm font-semibold text-[var(--foreground)]">{t('newTaskModal.title')}</h2>

@@ -1,4 +1,9 @@
-import React, { useState } from 'react';
+import React, { createContext, useContext, useState } from 'react';
+
+/** Panel đang hiện hay đang ẩn (`hidden`). Nội dung đọc lại theo SSE dùng `useTabPanelActive` + `useVisibleRevision`
+ * (lib/pageVisibility.ts) để panel ẩn không tự đọc lại; mở lại thì đọc bù một lần. Ngoài TabPanel luôn là `true`. */
+const TabPanelActiveContext = createContext(true);
+export const useTabPanelActive = () => useContext(TabPanelActiveContext);
 
 interface TabPanelProps {
   active: boolean;
@@ -18,7 +23,7 @@ export const TabPanel: React.FC<TabPanelProps> = ({ active, label, className = '
   if (!visited) return null;
   return (
     <div role="tabpanel" aria-label={label} hidden={!active} className={`tab-panel ${className}`}>
-      {children}
+      <TabPanelActiveContext.Provider value={active}>{children}</TabPanelActiveContext.Provider>
     </div>
   );
 };

@@ -7,7 +7,9 @@
  * mất kết nối thì bỏ; bước xong thì bản đã lưu trong GET thay thế.
  */
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, getRunActivity, POLL_INTERVAL_MS, type RunActivityView } from './client';
+import { isPageHidden, useVisibleRevision } from '../lib/pageVisibility';
+import { asApiError, ApiError, getRunActivity, POLL_INTERVAL_MS, type RunActivityView } from './client';
+import { keepIfSame } from './sameData';
 import { useStreamUpdates, type ReasoningDelta } from './useWorkspaceStream';
 
 export interface ReasoningDraft {
@@ -24,6 +26,8 @@ export type ReasoningDrafts = Record<string, ReasoningDraft>;
 export const reasoningKey = (runId: string, stepNo: number) => `${runId}:${stepNo}`;
 /** Gom nhiều event liên tiếp (bước bắt đầu/xong, tool…) thành một lần đọc lại. */
 export const ACTIVITY_REFRESH_DEBOUNCE_MS = 200;
+/** Delta suy nghĩ chờ khung hình; khung hình không tới (tab ẩn) thì áp sau khoảng này. */
+export const REASONING_FLUSH_FALLBACK_MS = 250;
 
 export function applyReasoningDelta(drafts: ReasoningDrafts, delta: ReasoningDelta): ReasoningDrafts {
   const key = reasoningKey(delta.run_id, delta.step_no);
@@ -43,33 +47,76 @@ export function applyReasoningDelta(drafts: ReasoningDrafts, delta: ReasoningDel
   return { ...drafts, [key]: draft };
 }
 
-/** `enabled = false`: không đọc gì (khối hoạt động thu gọn của cây không chạy — Spec 054 chỉ đọc khi cần dòng sống). */
-export function useRunActivity(rootRunId: string, devUser: string, active: boolean, enabled = true) {
-  const { revision, status, subscribeActivity, subscribeReasoningDeltas } = useStreamUpdates();
+/* Nhiều nơi cùng hiển thị một cây run (khối hoạt động, dòng thời gian, vết của lượt, menu chi tiết, khung luồng) và cùng
+   đọc lại theo một event: các lần đọc trùng (cùng run, cùng người, đang chạy) dùng chung một request. Request chung không
+   gắn signal của nơi gọi nào (một nơi unmount không làm hỏng nơi khác); nơi đã hủy chỉ bỏ qua kết quả. */
+const inflight = new Map<string, Promise<RunActivityView>>();
+
+function readRunActivity(rootRunId: string, devUser: string): Promise<RunActivityView> {
+  const key = `${devUser}:${rootRunId}`;
+  const pending = inflight.get(key);
+  if (pending) return pending;
+  const request = getRunActivity(rootRunId, { devUser }).finally(() => { inflight.delete(key); });
+  inflight.set(key, request);
+  return request;
+}
+
+function withAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+    if (signal.aborted) { onAbort(); return; }
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
+/** `enabled = false`: không đọc gì (khối hoạt động thu gọn của cây không chạy — Spec 054 chỉ đọc khi cần dòng sống).
+ * `settled = true`: cây run đã kết thúc — đọc xong một lần (sau khi kết thúc) thì không đọc lại theo `revision` hay khi
+ * SSE nối lại; mỗi event bền của workspace không còn kéo theo một lần đọc cho từng lượt cũ của hội thoại. */
+export function useRunActivity(rootRunId: string, devUser: string, active: boolean, enabled = true, settled = false) {
+  const { revision: streamRevision, status, subscribeActivity, subscribeReasoningDeltas } = useStreamUpdates();
+  // Tab trình duyệt ẩn: không đọc lại theo event; hiện lại thì đọc bù một lần.
+  const revision = useVisibleRevision(streamRevision);
   const [view, setView] = useState<RunActivityView | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [drafts, setDrafts] = useState<ReasoningDrafts>({});
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Khóa `run:user` đã đọc xong khi cây đã kết thúc; còn khớp thì giữ nguyên revision cũ cho effect đọc.
+  const loadedSettled = useRef<string | null>(null);
+  const settledRef = useRef(settled);
+  settledRef.current = settled;
+  const loadKey = `${rootRunId}:${devUser}`;
+  const frozen = settled && loadedSettled.current === loadKey;
+  const frozenRef = useRef(frozen);
+  frozenRef.current = frozen;
+  const readRevision = useRef(revision);
+  if (!frozen) readRevision.current = revision;
+  const effectiveRevision = readRevision.current;
 
   useEffect(() => {
     setView(null); setError(null); setDrafts({});
+    loadedSettled.current = null;
   }, [rootRunId, devUser]);
 
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    getRunActivity(rootRunId, { devUser, signal: controller.signal })
-      .then((next) => { setView(next); setError(null); })
+    const settledAtStart = settledRef.current;
+    withAbort(readRunActivity(rootRunId, devUser), controller.signal)
+      .then((next) => {
+        if (settledAtStart) loadedSettled.current = `${rootRunId}:${devUser}`;
+        setView((current) => keepIfSame(current, next)); setError(null);
+      })
       .catch((cause) => {
         if (controller.signal.aborted || (cause instanceof DOMException && cause.name === 'AbortError')) return;
-        const failure = cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
+        const failure = asApiError(cause);
         setError(failure);
         // Mất quyền đọc run: bỏ dòng hoạt động đang giữ.
         if (['forbidden', 'not_found', 'unauthenticated'].includes(failure.kind)) setView(null);
       });
     return () => controller.abort();
-  }, [rootRunId, devUser, revision, refresh, active, enabled]);
+  }, [rootRunId, devUser, effectiveRevision, refresh, active, enabled, settled]);
 
   useEffect(() => {
     const schedule = () => {
@@ -78,21 +125,45 @@ export function useRunActivity(rootRunId: string, devUser: string, active: boole
         ACTIVITY_REFRESH_DEBOUNCE_MS);
     };
     const unsubscribe = subscribeActivity((signal) => {
-      if (signal.kind === 'reset' || signal.rootRunId === rootRunId) schedule();
+      // Cây đã kết thúc và đã đọc đủ: SSE nối lại không làm dòng hoạt động của nó đổi, không đọc lại.
+      if (signal.kind === 'reset' ? !frozenRef.current : signal.rootRunId === rootRunId) schedule();
     });
     return () => { unsubscribe(); clearTimeout(timer.current); timer.current = undefined; };
   }, [subscribeActivity, rootRunId]);
 
-  useEffect(() => subscribeReasoningDeltas((event) => {
-    if (event.kind === 'reset') { setDrafts({}); return; }
-    if (event.delta.root_run_id !== rootRunId) return;
-    setDrafts((current) => applyReasoningDelta(current, event.delta));
-  }), [subscribeReasoningDeltas, rootRunId]);
+  // Delta suy nghĩ tới dồn dập: gom theo khung hình (như câu trả lời đang stream, useAnswerDrafts) — một lần render cho
+  // mọi delta trong khung hình đó thay vì một lần render cho từng delta.
+  useEffect(() => {
+    let queued: ReasoningDelta[] = [];
+    let frame = 0;
+    let fallback = 0;
+    const flush = () => {
+      if (frame) { cancelAnimationFrame(frame); frame = 0; }
+      window.clearTimeout(fallback); fallback = 0;
+      const batch = queued;
+      queued = [];
+      if (batch.length) setDrafts((current) => batch.reduce(applyReasoningDelta, current));
+    };
+    const unsubscribe = subscribeReasoningDeltas((event) => {
+      if (event.kind === 'reset') { queued = []; setDrafts({}); return; }
+      if (event.delta.root_run_id !== rootRunId) return;
+      queued.push(event.delta);
+      if (frame || fallback) return;
+      if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(flush);
+      // Tab ẩn không có khung hình: vẫn áp sau một lúc.
+      fallback = window.setTimeout(flush, REASONING_FLUSH_FALLBACK_MS);
+    });
+    return () => {
+      unsubscribe();
+      if (frame) cancelAnimationFrame(frame);
+      window.clearTimeout(fallback);
+    };
+  }, [subscribeReasoningDeltas, rootRunId]);
 
   // Không có SSE sống: đọc lại theo nhịp polling trong lúc run còn chạy.
   useEffect(() => {
     if (!enabled || !active || status === 'live') return;
-    const interval = setInterval(() => setRefresh((value) => value + 1), POLL_INTERVAL_MS);
+    const interval = setInterval(() => { if (!isPageHidden()) setRefresh((value) => value + 1); }, POLL_INTERVAL_MS);
     return () => clearInterval(interval);
   }, [active, status, enabled]);
 

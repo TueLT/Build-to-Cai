@@ -1,4 +1,3 @@
-import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check } from 'lucide';
 import { MorphIcon } from './MorphIcon';

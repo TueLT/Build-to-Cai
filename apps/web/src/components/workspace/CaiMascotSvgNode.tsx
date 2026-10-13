@@ -1,12 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CaiMascotAnim,
   CaiMascotColor,
   MASCOT_ANIMS,
   MASCOT_COLORS,
   MASCOT_FRAME_W,
+  MASCOT_FRAME_H,
   getCaiMascotFrameRects,
+  getCaiMascotFrameUrl,
 } from '../../lib/caiMascotSprite';
+import { subscribeFrames, useInView, usePrefersReducedMotion } from '../../lib/motion';
 
 export interface CaiMascotSvgNodeProps {
   color?: CaiMascotColor;
@@ -34,50 +37,50 @@ export const CaiMascotSvgNode: React.FC<CaiMascotSvgNodeProps> = ({
   className = '',
 }) => {
   const [liveFrame, setLiveFrame] = useState(0);
+  const groupRef = useRef<SVGGElement>(null);
+  const reducedMotion = usePrefersReducedMotion();
+  const inView = useInView(groupRef);
+  const running = animate && !reducedMotion && inView;
 
   useEffect(() => {
-    if (!animate) return;
+    if (!running) return;
     const def = MASCOT_ANIMS[anim];
     let i = 0;
     let elapsed = 0;
     let last = performance.now();
-    let raf = 0;
-    let stopped = false;
-
-    const tick = (now: number) => {
-      if (stopped) return;
+    // Vòng rAF chung (lib/motion); chỉ setState khi sang frame mới.
+    return subscribeFrames((now) => {
       elapsed += (now - last) / 1000;
       last = now;
-      if (elapsed >= 1 / def.fps) {
-        elapsed = 0;
-        if (i < def.frames.length - 1) i += 1;
-        else if (def.loop) i = 0;
-        setLiveFrame(i);
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-
-    return () => {
-      stopped = true;
-      cancelAnimationFrame(raf);
-    };
-  }, [animate, anim]);
+      if (elapsed < 1 / def.fps) return;
+      elapsed = 0;
+      if (i < def.frames.length - 1) i += 1;
+      else if (def.loop) i = 0;
+      else return;
+      setLiveFrame(i);
+    });
+  }, [running, anim]);
 
   const palette = MASCOT_COLORS[color] as unknown as Record<string, string>;
-  const rects = getCaiMascotFrameRects(anim, animate ? liveFrame : frameIndex);
+  const shownFrame = animate && !reducedMotion ? liveFrame : frameIndex;
+  // Một <image> (frame vẽ sẵn, pixelated) thay ~130 <rect>: đổi frame chỉ đổi `href`. Không có canvas thì vẽ bằng <rect>.
+  const frameUrl = getCaiMascotFrameUrl(color, anim, shownFrame, flip);
+  const rectNodes = useMemo(() => (frameUrl ? null : getCaiMascotFrameRects(anim, shownFrame).map((r, idx) => {
+    const rx = flip ? MASCOT_FRAME_W - r.x - r.w : r.x;
+    return <rect key={idx} x={rx} y={r.y} width={r.w} height={r.h} fill={palette[r.key]} />;
+  })), [frameUrl, anim, shownFrame, flip, palette]);
   const leftX = cx - (MASCOT_FRAME_W / 2) * scale;
 
   return (
     <g
+      ref={groupRef}
       className={className}
       transform={`translate(${leftX}, ${topY}) scale(${scale})`}
       shapeRendering="crispEdges"
     >
-      {rects.map((r, idx) => {
-        const rx = flip ? MASCOT_FRAME_W - r.x - r.w : r.x;
-        return <rect key={idx} x={rx} y={r.y} width={r.w} height={r.h} fill={palette[r.key]} />;
-      })}
+      {frameUrl
+        ? <image href={frameUrl} width={MASCOT_FRAME_W} height={MASCOT_FRAME_H} style={{ imageRendering: 'pixelated' }} />
+        : rectNodes}
     </g>
   );
 };

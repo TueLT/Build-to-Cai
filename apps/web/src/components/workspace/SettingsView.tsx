@@ -1,9 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { sameJson } from '../../api/sameData';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '../../lib/locale';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import { Cpu, ListChecks, MessageSquare, Plug } from 'lucide';
 import {
+  asApiError,
   ApiError,
   getModelSettings,
   listModelSettingsRevisions,
@@ -201,7 +203,7 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
   const compactionValid = Number.isInteger(softPct) && Number.isInteger(hardPct) && softPct > 0 && softPct < hardPct
     && hardPct <= 100;
   const valid = NUMBER_FIELDS.every(fieldValid) && budgetsValid && tokensValid && compactionValid;
-  const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(view));
+  const dirty = useMemo(() => !sameJson(draft, draftOf(view)), [draft, view]);
   const set = (key: Exclude<keyof Draft, 'auto_mode_disabled'>, value: string) => onDraft({ ...draft, [key]: value });
 
   const save = async (event: React.FormEvent) => {
@@ -228,7 +230,7 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
       onNotice({ tone: 'ok', text: t('settings.saved', { version: saved.version }) });
       onReload();
     } catch (cause) {
-      const apiError = cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
+      const apiError = asApiError(cause);
       if (apiError.status === 409) {
         onNotice({ tone: 'warn', text: t('settings.conflict') });
         onReload();

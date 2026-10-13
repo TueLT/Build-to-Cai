@@ -1,19 +1,33 @@
-import { createLowlight } from 'lowlight';
-import bash from 'highlight.js/lib/languages/bash';
-import javascript from 'highlight.js/lib/languages/javascript';
-import json from 'highlight.js/lib/languages/json';
-import python from 'highlight.js/lib/languages/python';
-import sql from 'highlight.js/lib/languages/sql';
-import typescript from 'highlight.js/lib/languages/typescript';
-import xml from 'highlight.js/lib/languages/xml';
-import yaml from 'highlight.js/lib/languages/yaml';
+import type { createLowlight } from 'lowlight';
 
 /**
- * Tô màu cú pháp cho khối code trong markdown của agent. Chỉ đăng ký vài ngôn ngữ hay gặp (bundle nhỏ hơn nhiều so
- * với nạp cả bộ `common` của highlight.js); ngôn ngữ khác hoặc khối không ghi ngôn ngữ giữ nguyên chữ thường.
- * Chỉ thay nội dung `<pre><code>` bằng các `span` có class `hljs-*`, không thêm HTML khác.
+ * Tô màu cú pháp cho khối code trong markdown của agent; ngôn ngữ chưa đăng ký hoặc khối không ghi ngôn ngữ giữ nguyên chữ
+ * thường. Chỉ thay nội dung `<pre><code>` bằng các `span` có class `hljs-*`, không thêm HTML khác.
+ *
+ * Bộ tô màu (~55 KB minified) tải muộn (codeHighlighter.ts, chunk riêng): lần đầu gặp khối code có ngôn ngữ thì khối hiện
+ * chữ thường và bắt đầu tải; tải xong `highlighterVersion` tăng, Markdown có khối code dựng lại một lần với màu.
  */
-const lowlight = createLowlight({ bash, javascript, json, python, sql, typescript, xml, yaml });
+type Lowlight = ReturnType<typeof createLowlight>;
+let lowlight: Lowlight | null = null;
+let loading: Promise<void> | null = null;
+let version = 0;
+const listeners = new Set<() => void>();
+
+export function loadHighlighter(): Promise<void> {
+  loading ??= import('./codeHighlighter').then((module) => {
+    lowlight = module.lowlight;
+    version += 1;
+    listeners.forEach((listener) => listener());
+  }).catch(() => { loading = null; });
+  return loading;
+}
+
+/** Cho `useSyncExternalStore` trong Markdown: đổi khi bộ tô màu vừa tải xong. */
+export function subscribeHighlighter(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+export const highlighterVersion = () => version;
 
 type HastNode = {
   type: string;
@@ -32,7 +46,8 @@ function highlight(node: HastNode, parent: HastNode | undefined): void {
   if (node.type === 'element' && node.tagName === 'code' && parent?.tagName === 'pre') {
     const classes = Array.isArray(node.properties?.className) ? node.properties.className.map(String) : [];
     const language = classes.find((name) => name.startsWith('language-'))?.slice('language-'.length);
-    if (language && lowlight.registered(language)) {
+    if (language && !lowlight) void loadHighlighter();
+    if (language && lowlight?.registered(language)) {
       node.children = lowlight.highlight(language, textOf(node)).children as HastNode[];
       node.properties = { ...node.properties, className: [...classes, 'hljs'] };
     }

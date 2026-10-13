@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getRunDebate, type DebateJudgmentCommand, type DebateView, type RunView } from '../../api/client';
 import { useRefDisplay } from './identityDisplay';

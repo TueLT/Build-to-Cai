@@ -10,7 +10,9 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError } from './client';
+import { visibleTimeout } from '../lib/pageVisibility';
+import { asApiError, ApiError } from './client';
+import { keepIfSame } from './sameData';
 
 export interface ApiResource<T> {
   data: T | null;
@@ -56,16 +58,24 @@ export function useApiResource<T>(
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    let timer = 0;
+    let cancelTimer = () => {};
     setFetching(true);
-    setSnapshot((current) => (current.key === cacheKey ? { ...current, error: null } : cachedSnapshot<T>(cacheKey)));
+    // Đã đúng key và không có lỗi thì giữ nguyên object (không render lại chỉ để xóa một lỗi vốn không có).
+    setSnapshot((current) => (current.key === cacheKey
+      ? (current.error === null ? current : { ...current, error: null })
+      : cachedSnapshot<T>(cacheKey)));
 
     const load = () => loaderRef
       .current(controller.signal)
       .then((result) => {
         if (!active) return;
-        if (cacheKey !== undefined) cache.set(cacheKey, result);
-        setSnapshot({ key: cacheKey, data: result, error: null });
+        // Đọc lại (SSE bump revision) mà dữ liệu không đổi: giữ reference cũ để component/useMemo phía dưới bỏ qua.
+        setSnapshot((current) => {
+          const data = current.key === cacheKey && current.data !== null ? keepIfSame(current.data, result) : result;
+          if (cacheKey !== undefined) cache.set(cacheKey, data);
+          return current.key === cacheKey && current.data === data && current.error === null
+            ? current : { key: cacheKey, data, error: null };
+        });
         setFetching(false);
       })
       .catch((cause: unknown) => {
@@ -73,20 +83,21 @@ export function useApiResource<T>(
         // Lỗi (vd. 403 sau khi đổi quyền) thì bỏ bản đệm, không hiện lại dữ liệu cũ ở lần mount sau.
         if (cacheKey !== undefined) cache.delete(cacheKey);
         setSnapshot({
-          key: cacheKey, data: null, error: cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }),
+          key: cacheKey, data: null, error: asApiError(cause),
         });
         setFetching(false);
       })
       .finally(() => {
         // Chờ request hoàn tất rồi mới lên lịch; không chồng request khi API chậm.
-        if (active && refreshIntervalMs) timer = window.setTimeout(load, refreshIntervalMs);
+        // Tab trình duyệt ẩn thì chờ tới lúc hiện lại mới đọc tiếp (không poll khi không ai xem).
+        if (active && refreshIntervalMs) cancelTimer = visibleTimeout(load, refreshIntervalMs);
       });
     void load();
 
     return () => {
       active = false;
       controller.abort();
-      window.clearTimeout(timer);
+      cancelTimer();
     };
   }, [...deps, cacheKey, attempt, refreshIntervalMs]);
 

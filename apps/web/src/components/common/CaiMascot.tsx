@@ -6,7 +6,9 @@ import {
   MASCOT_FRAME_H,
   MASCOT_FRAME_W,
   drawCaiMascotFrame,
+  getCaiMascotFrameCanvas,
 } from '../../lib/caiMascotSprite';
+import { subscribeFrames, useInView, usePrefersReducedMotion } from '../../lib/motion';
 
 export interface CaiMascotProps {
   color?: CaiMascotColor;
@@ -16,22 +18,6 @@ export interface CaiMascotProps {
   className?: string;
   /** Gọi khi animation không lặp (vd. jump) chạy xong frame cuối. */
   onAnimEnd?: () => void;
-}
-
-const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
-
-/** Người dùng bật "giảm chuyển động" ở hệ điều hành: mascot đứng yên (chỉ để trang trí). */
-function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = React.useState(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION_QUERY).matches);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const media = window.matchMedia(REDUCED_MOTION_QUERY);
-    const update = () => setReduced(media.matches);
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, []);
-  return reduced;
 }
 
 /** cAI mascot pixel-art, vẽ trực tiếp bằng canvas — xem apps/web/src/lib/caiMascotSprite.ts. Giảm chuyển động: vẽ một
@@ -48,45 +34,42 @@ export const CaiMascot: React.FC<CaiMascotProps> = ({
   const onAnimEndRef = useRef(onAnimEnd);
   onAnimEndRef.current = onAnimEnd;
   const reducedMotion = usePrefersReducedMotion();
+  // Khuất khỏi vùng nhìn (sidebar cuộn, trang khác che) thì dừng hẳn, không vẽ.
+  const inView = useInView(canvasRef);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
-    if (reducedMotion) {
+    const draw = (animName: CaiMascotAnim, frameIndex: number) => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      drawCaiMascotFrame(ctx, color, 'idle', 0, 0, 0, scale, flip);
+      const frame = getCaiMascotFrameCanvas(color, animName, frameIndex, scale, flip);
+      if (frame) ctx.drawImage(frame, 0, 0);
+      else drawCaiMascotFrame(ctx, color, animName, frameIndex, 0, 0, scale, flip);
+    };
+    if (reducedMotion) {
+      draw('idle', 0);
       return;
     }
-
+    const def = MASCOT_ANIMS[anim];
     let frameIndex = 0;
-    let elapsed = 0;
     let last = performance.now();
-    let raf = 0;
-    let stopped = false;
-
-    const tick = (now: number) => {
-      if (stopped) return;
-      const def = MASCOT_ANIMS[anim];
+    let elapsed = 0;
+    let ended = false;
+    draw(anim, frameIndex);
+    if (!inView) return;
+    // Một vòng rAF chung cho mọi mascot; chỉ vẽ lại khi sang frame mới (sprite 6–10 fps, không phải 60 lần/giây).
+    return subscribeFrames((now) => {
       elapsed += (now - last) / 1000;
       last = now;
-      if (elapsed >= 1 / def.fps) {
-        elapsed = 0;
-        if (frameIndex < def.frames.length - 1) frameIndex += 1;
-        else if (def.loop) frameIndex = 0;
-        else onAnimEndRef.current?.();
-      }
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      drawCaiMascotFrame(ctx, color, anim, frameIndex, 0, 0, scale, flip);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-
-    return () => {
-      stopped = true;
-      cancelAnimationFrame(raf);
-    };
-  }, [color, anim, scale, flip, reducedMotion]);
+      if (ended || elapsed < 1 / def.fps) return;
+      elapsed = 0;
+      if (frameIndex < def.frames.length - 1) frameIndex += 1;
+      else if (def.loop) frameIndex = 0;
+      else { ended = true; onAnimEndRef.current?.(); return; }
+      draw(anim, frameIndex);
+    });
+  }, [color, anim, scale, flip, reducedMotion, inView]);
 
   return (
     <canvas

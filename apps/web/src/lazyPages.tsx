@@ -1,0 +1,49 @@
+import { lazy } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { NavPage } from './types/cai-workspace';
+import { Skeleton, SkeletonList } from './components/common/Loading';
+
+/**
+ * Các màn ít dùng hơn tải muộn (chunk riêng) để bundle đầu nhỏ lại: trước đây mọi màn nằm trong một file JS ~1,6 MB.
+ * Workspace, hội thoại và Nhiệm vụ vẫn nằm trong bundle đầu (màn vào đầu tiên / dùng nhiều nhất, Inspector dùng TasksView).
+ * Rê chuột hoặc focus vào mục điều hướng thì tải trước (`prefetchPage`), nên bấm vào thường đã có sẵn.
+ */
+const loaders = {
+  agents: () => import('./components/workspace/AgentsView'),
+  members: () => import('./components/workspace/MembersView'),
+  admin: () => import('./components/workspace/AdminView'),
+  settings: () => import('./components/workspace/SettingsView'),
+  telegram: () => import('./components/workspace/TelegramLinkPanel'),
+  tickets: () => import('./components/workspace/TicketsView'),
+  thread: () => import('./components/workspace/AgentThreadView'),
+};
+
+export const AgentsView = lazy(() => loaders.agents().then((module) => ({ default: module.AgentsView })));
+export const MembersView = lazy(() => loaders.members().then((module) => ({ default: module.MembersView })));
+export const AdminView = lazy(() => loaders.admin().then((module) => ({ default: module.AdminView })));
+export const SettingsView = lazy(() => loaders.settings().then((module) => ({ default: module.SettingsView })));
+export const TelegramLinkPanel = lazy(() => loaders.telegram().then((module) => ({ default: module.TelegramLinkPanel })));
+export const TicketsView = lazy(() => loaders.tickets().then((module) => ({ default: module.TicketsView })));
+export const AgentThreadView = lazy(() => loaders.thread().then((module) => ({ default: module.AgentThreadView })));
+
+const PREFETCH: Partial<Record<NavPage, () => Promise<unknown>>> = {
+  agents: loaders.agents, members: loaders.members, admin: loaders.admin, template: loaders.admin,
+  settings: loaders.settings, telegram: loaders.telegram, tickets: loaders.tickets,
+};
+
+/** Tải trước chunk của một mục điều hướng (lỗi mạng bỏ qua: lúc bấm sẽ tải lại qua `React.lazy`). */
+export function prefetchPage(page: NavPage): void {
+  PREFETCH[page]?.().catch(() => {});
+}
+
+/** Khung chờ trong lúc chunk của màn đang tải (lần đầu hoặc F5 vào thẳng màn đó): giữ dáng tiêu đề + danh sách. */
+export function PageFallback() {
+  const { t } = useTranslation();
+  return (
+    <div aria-busy="true" className="space-y-5" data-testid="page-fallback">
+      <span role="status" className="sr-only">{t('common.loading')}</span>
+      <Skeleton className="h-6 w-48" />
+      <SkeletonList rows={6} lines={2} className="space-y-2" />
+    </div>
+  );
+}

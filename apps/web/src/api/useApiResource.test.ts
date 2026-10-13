@@ -75,4 +75,21 @@ describe('useApiResource', () => {
     const third = renderHook(() => useApiResource(() => new Promise<string>(() => {}), [], undefined, 'gone'));
     expect(third.result.current).toMatchObject({ data: null, loading: true });
   });
+
+  it('đọc lại trả dữ liệu giống hệt thì giữ nguyên reference (không render lại phía dưới)', async () => {
+    const loader = vi.fn().mockImplementation(() => Promise.resolve({ items: [{ id: 'x', n: 1 }] }));
+    const { result, rerender } = renderHook(
+      ({ rev }) => useApiResource(loader, [rev], undefined, 'same-ref'), { initialProps: { rev: 0 } }
+    );
+    await waitFor(() => expect(result.current.data).not.toBeNull());
+    const first = result.current.data;
+    rerender({ rev: 1 });
+    await waitFor(() => expect(loader).toHaveBeenCalledTimes(2));
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current.data).toBe(first);
+    loader.mockImplementation(() => Promise.resolve({ items: [{ id: 'x', n: 2 }] }));
+    rerender({ rev: 2 });
+    await waitFor(() => expect(result.current.data).not.toBe(first));
+    expect(result.current.data).toEqual({ items: [{ id: 'x', n: 2 }] });
+  });
 });

@@ -157,7 +157,8 @@ describe('RunTimeline', () => {
     expect(screen.getByTestId('reasoning-summary')).toHaveTextContent('Chưa có tóm tắt suy nghĩ.');
     think({ seq: 0, delta: 'So sánh ' });
     think({ seq: 1, delta: 'ngưỡng kho-a.' });
-    expect(screen.getByTestId('reasoning-summary')).toHaveTextContent('So sánh ngưỡng kho-a.');
+    // Delta gom theo khung hình (một lần render cho mọi delta trong khung hình đó).
+    await waitFor(() => expect(screen.getByTestId('reasoning-summary')).toHaveTextContent('So sánh ngưỡng kho-a.'));
     think({ seq: 1, delta: 'khác run', run_id: 'run-khac' });  // bước khác: không trộn
 
     body = { ...body, items: body.items.map((entry) => entry.step_id === `${CHILD}:step:2` ? {

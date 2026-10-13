@@ -75,7 +75,7 @@ describe('RoomParts — sidebar và đầu phòng', () => {
     expect(pile).toHaveAccessibleName('Thành viên (4)');
     fireEvent.click(pile);
     const members = screen.getByRole('list', { name: 'Thành viên phòng' });
-    const me = within(members).getByRole('listitem', { name: 'Trưởng vận hành kho (bạn)' });
+    within(members).getByRole('listitem', { name: 'Trưởng vận hành kho (bạn)' });
     const reviewer = within(members).getByRole('listitem', { name: 'Chuyên viên rà soát 1' });
     // Avatar người theo màu thành viên (color_index 3).
     expect(within(reviewer).getByTestId('person-avatar').style.getPropertyValue('--person-hue')).toBe(String(memberTone(3).hue));

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { maxOf, minOf } from '../../lib/numbers';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
@@ -261,24 +262,21 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
   const refDisplay = useRefDisplay();
   const name = (ref: string) => refDisplay(ref).label;
   const terminal = TERMINAL_RUN_STATUSES.includes(rootRun.status);
-  const { view, drafts } = useRunActivity(rootRun.run_id, devUser, !terminal);
+  const { view, drafts } = useRunActivity(rootRun.run_id, devUser, !terminal, true, terminal);
   const [expanded, setExpanded] = useState(false);
+  // Thời lượng chỉ hiện ở tooltip của dòng tóm tắt: lấy giờ lúc rê chuột/focus vào dòng, không render lại cả khối mỗi
+  // giây (trước đây mỗi run đang chạy một setInterval 1 giây).
   const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (terminal) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [terminal]);
+  const refreshNow = () => { if (!terminal) setNow(Date.now()); };
 
   const allItems = (view?.items ?? []).filter((item) => !window || inWindow(item.started_at, window));
   if (!allItems.length) return null;
   const items = ownStepsOnly ? allItems.filter((item) => item.run_id === rootRun.run_id) : allItems;
 
   const tree = buildTimeline(items, rootRun.run_id);
-  const started = Math.min(...allItems.map((item) => Date.parse(item.started_at)));
+  const started = minOf(allItems.map((item) => Date.parse(item.started_at)));
   const ended = terminal
-    ? Math.max(...allItems.map((item) => Date.parse(item.finished_at ?? item.started_at)))
+    ? maxOf(allItems.map((item) => Date.parse(item.finished_at ?? item.started_at)))
     : Math.max(now, started);
   const elapsed = formatElapsed(ended - started);
   const lastStep = [...allItems].reverse().find((item) => item.kind === 'model_step' && item.tree_steps_used != null);
@@ -312,7 +310,7 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
   return (
     <section aria-label={t('timeline.region', { name: name(rootRun.agent_ref) })} className="text-[13px]">
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}
-        data-testid="timeline-summary" title={summaryTitle || undefined}
+        data-testid="timeline-summary" title={summaryTitle || undefined} onPointerEnter={refreshNow} onFocus={refreshNow}
         className="group flex max-w-full items-center gap-1.5 rounded-md py-0.5 text-left text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
         {!terminal && <span aria-hidden="true" className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-[var(--blue)]" />}
         <span className="min-w-0 truncate">{summary.filter(Boolean).join(' · ')}</span>

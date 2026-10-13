@@ -49,15 +49,14 @@
   --radius-xl: calc(var(--radius) * 1.4);
 
   /* Thang cỡ chữ RIÊNG cho nhóm class nền tảng còn lại từ bản mockup gốc (.btn, .nav-item, .status,
-     .badge, .avatar, .brand, body/.workspace-composer input — xem danh sách đủ ở dưới). KHÔNG phải
+     .badge, .avatar, body — xem danh sách đủ ở dưới). KHÔNG phải
      thang cỡ chữ của Tailwind: tên trùng (`--text-sm` vs class `text-sm`) nhưng giá trị px khác nhau,
      vì phần lớn UI (component mới trong components/workspace, components/common) dùng thẳng class
      Tailwind mặc định hoặc arbitrary value (`text-xs`, `text-[13px]`…), không đọc các biến này. Chỉ
      sửa giá trị ở đây khi cố ý đổi cỡ chữ của đúng các class liệt kê bên dưới. */
-  --text-xs: .6875rem;   /* .status, .badge, .avatar.tiny, .composer-hint */
+  --text-xs: .6875rem;   /* .status, .badge, .avatar.tiny */
   --text-sm: .75rem;     /* .btn, .nav-item, .avatar */
-  --text-base: .8125rem; /* body, .workspace-composer input */
-  --text-md: .875rem;    /* .brand */
+  --text-base: .8125rem; /* body */
   --text-lg: 1rem;       /* .avatar.large */
 
   --s1: .25rem;
@@ -77,6 +76,8 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --transition: 150ms var(--ease-out);
   --transition-panel: 240ms var(--ease-out);
+  /* Inspector (panel phải) trượt chậm hơn một chút, khớp INSPECTOR_SLIDE_MS trong App.tsx. */
+  --transition-inspector: 380ms var(--ease-out);
   --shadow: 0 12px 36px rgb(0 0 0 / .13);
   /* Hộp thoại: lớp phủ không blur nên khung cần bóng rõ hơn để tách khỏi nền. */
   --shadow-dialog: 0 24px 56px rgb(0 0 0 / .16), 0 2px 8px rgb(0 0 0 / .06);
@@ -287,23 +288,6 @@ a:focus-visible,
 }
 .task-card:hover { border-color: var(--connector); }
 .task-card[aria-pressed="true"] { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
-/* Phòng vòng 2 (phản hồi Project Lead). Mục D: hàng trả lời kiểu Slack dưới tin giao việc — avatar con · trạng thái ·
-   "Xem luồng"; không viền tới khi rê chuột. */
-.thread-reply {
-  display: inline-flex;
-  flex-direction: column;
-  max-width: 100%;
-  align-items: flex-start;
-  gap: 2px;
-  margin-top: 6px;
-  padding: 2px 8px 2px 4px;
-  border-radius: 6px;
-  font-size: var(--chat-small);
-  text-align: left;
-}
-/* Không viền/nền khi rê chuột: chỉ gạch chân "N trả lời"; luồng đang mở bên phải thì nền xám nhạt. */
-.thread-reply:hover [data-testid="task-replies"] { text-decoration: underline; text-underline-offset: 3px; }
-.thread-reply[aria-pressed="true"] { background: var(--secondary); }
 /* Cột giữa của màn chat (luồng tin, dải "đang làm", ô soạn, đầu hội thoại): lề 20px hai bên + avatar 36px + khoảng 10px
    + chữ 680px; màn rộng thì cột nằm giữa thay vì dồn sang trái. */
 .chat-column { box-sizing: border-box; width: 100%; max-width: calc(40px + 36px + 10px + var(--prose-max)); margin-inline: auto; }
@@ -314,13 +298,21 @@ a:focus-visible,
 .chat-wide .chat-column { max-width: none; margin-inline: 0; }
 .chat-wide .composer-column { max-width: none; }
 /* Luồng tin: mép trên/dưới mờ dần như Claude desktop để tin trượt dưới thanh trên cùng hay khung soạn không bị cắt cứng.
-   Độ cao mỗi mép do ConversationView đặt qua --fade-top/--fade-bottom (0 = không mờ, ở đỉnh/đáy luồng). */
-.chat-fade {
-  --fade-top: 0px;
-  --fade-bottom: 0px;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
+   Hai lớp gradient nằm ĐÈ lên vùng cuộn (không cuộn theo); ConversationView bật `.show` khi còn nội dung khuất phía đó.
+   Trước đây dùng mask-image trên chính phần tử cuộn: trình duyệt phải vẽ lại cả lớp mask mỗi khung hình khi cuộn.
+   Màu gradient là --background: cùng nền với vùng tin nhắn và khung soạn (--card ở chế độ tối sáng hơn, thành dải nhạt). */
+.chat-edge {
+  position: absolute;
+  inset-inline: 0;
+  height: 36px;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+  transition: opacity var(--transition);
 }
+.chat-edge.top { top: 0; background: linear-gradient(to bottom, var(--background), transparent); }
+.chat-edge.bottom { bottom: 0; background: linear-gradient(to top, var(--background), transparent); }
+.chat-edge.show { opacity: 1; }
 /* Nút "+" của thanh công cụ ô soạn. */
 .composer-tool {
   display: flex;
@@ -449,30 +441,6 @@ a:focus-visible,
   z-index: 30;
 }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  padding: var(--s2) var(--s2) var(--s4);
-  font-size: var(--text-md);
-  font-weight: 650;
-  line-height: 1.2;
-}
-
-.brand-mark {
-  width: 28px;
-  height: 28px;
-  display: block;
-  flex: none;
-}
-
-.brand-mark img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
 /* Đổi light/dark (xem toggleTheme trong App.tsx): tắt transition trong khung hình đổi theme để mọi
    phần tử đổi màu cùng lúc; hiệu ứng chuyển do View Transitions crossfade cả trang đảm nhận. */
 .theme-switching,
@@ -487,21 +455,21 @@ a:focus-visible,
   animation-timing-function: var(--ease-out);
 }
 
-.brand-mark .brand-mark-dark {
-  display: none;
+/* Chuyển trang (lib/routeTransition.ts): chỉ vùng nội dung <main> crossfade ngắn; phần còn lại (sidebar, thanh trên)
+   đổi tức thì, không chạy crossfade cả trang. Tên chỉ gắn trong lúc chuyển trang để đổi theme vẫn crossfade cả trang. */
+.route-transition #main { view-transition-name: main-content; }
+.route-transition::view-transition-old(root),
+.route-transition::view-transition-new(root) { animation: none; }
+.route-transition::view-transition-old(main-content) {
+  animation: route-fade-out 90ms var(--ease-out) both;
 }
-
-.brand-mark .brand-mark-light {
-  display: block;
+.route-transition::view-transition-new(main-content) {
+  animation: route-fade-in 160ms var(--ease-out) both;
 }
-
-[data-theme="dark"] .brand-mark-light {
-  display: none !important;
-}
-
-[data-theme="dark"] .brand-mark-dark {
-  display: block !important;
-}
+/* Khung cũ/mới khác kích thước (trang cuộn vs trang cố định): giữ nguyên khung, không co giãn ảnh chụp. */
+.route-transition::view-transition-group(main-content) { animation-duration: 0s; }
+@keyframes route-fade-out { to { opacity: 0; } }
+@keyframes route-fade-in { from { opacity: 0; } }
 
 .topbar {
   height: var(--topbar-height);
@@ -537,6 +505,16 @@ a:focus-visible,
 @media (min-width: 768px) {
   .sidebar.sidebar-collapsed { display: none; }
   .icon-button.sidebar-collapse-toggle { display: inline-flex; }
+  /* Thu/hiện sidebar (lib/sidebarCollapse.ts gắn `data-motion`): bố cục đổi một lần ở khung hình đầu, sau đó sidebar và
+     vùng nội dung cùng trượt bằng transform. `float`: sidebar rời bố cục, nổi tại chỗ (lúc thu); `away`: nằm ngoài màn bên
+     trái; `shift`: nội dung lệch đúng một bề rộng sidebar để khung hình đầu trông như cũ; `moving`: đang trượt về chỗ. */
+  .sidebar[data-motion~="float"] { position: fixed; inset: 0 auto 0 0; }
+  .sidebar[data-motion~="away"] { transform: translateX(-100%); }
+  .sidebar[data-motion~="moving"] { transition: transform var(--transition-panel); }
+  .app-body[data-motion="shift"] { transform: translateX(var(--body-shift)); }
+  .app-body[data-motion="moving"] { transition: transform var(--transition-panel); }
+  /* Nội dung lệch phải lúc thu tràn quá mép màn: cắt đi, không hiện thanh cuộn ngang. `clip` không phá position: sticky. */
+  .app-shell[data-motion="moving"] { overflow-x: clip; }
 }
 
 @media (max-width: 767px) {
@@ -554,12 +532,13 @@ a:focus-visible,
     position: fixed;
     inset: 0 auto 0 0;
     transform: translateX(-100%);
-    transition: transform var(--transition-panel);
+    transition: transform var(--transition-panel), box-shadow var(--transition-panel);
     z-index: 50;
-    box-shadow: var(--shadow);
   }
+  /* Bóng chỉ có khi drawer mở: lúc đóng sidebar nằm sát mép trái, blur 36px của bóng lọt vào màn thành dải xám. */
   .sidebar.sidebar-mobile-open {
     transform: translateX(0);
+    box-shadow: var(--shadow);
   }
 }
 
@@ -581,9 +560,13 @@ a:focus-visible,
   z-index: 15;
 }
 
-/* Đang trượt: cho panel tràn sang trái đè lên <main>. */
-.inspector-wrap.open {
+/* Đang trượt vào (open) hoặc trượt ra (closing): cho panel tràn sang trái đè lên <main>. */
+.inspector-wrap.open,
+.inspector-wrap.closing {
   overflow: visible;
+}
+.inspector-wrap.closing .inspector {
+  box-shadow: var(--shadow);
 }
 
 .inspector-wrap.docked {
@@ -601,7 +584,7 @@ a:focus-visible,
   overflow-y: auto;
   background: var(--background);
   transform: translateX(100%);
-  transition: transform var(--transition-panel), box-shadow var(--transition-panel);
+  transition: transform var(--transition-inspector), box-shadow var(--transition-inspector);
 }
 
 .inspector-wrap.open .inspector {
@@ -728,26 +711,6 @@ a:focus-visible,
   background: var(--secondary);
   color: var(--foreground);
 }
-
-/* Nền ảnh vũ trụ của sơ đồ Multi-Agent trôi rất chậm — object phủ rộng hơn khung (-inset-4) rồi
-   dịch chuyển nhẹ để mép trôi luôn nằm ngoài vùng nhìn thấy (overflow-hidden ở container cha). */
-@keyframes starfield-drift {
-  0% { transform: translate3d(0, 0, 0) scale(1.06); }
-  50% { transform: translate3d(-1.5%, -1%, 0) scale(1.06); }
-  100% { transform: translate3d(0, 0, 0) scale(1.06); }
-}
-.starfield-drift {
-  animation: starfield-drift 50s ease-in-out infinite;
-  will-change: transform;
-}
-@media (prefers-reduced-motion: reduce) {
-  .starfield-drift {
-    animation: none;
-  }
-}
-
-/* Câu CTA xoay vòng ở trạng thái rỗng "Nhiệm vụ" — mỗi lần đổi câu remount qua `key`, chạy lại
-   fade-in này để chuyển mượt thay vì nhảy chữ đột ngột. */
 
 .bell-count {
   position: absolute;
@@ -1053,16 +1016,6 @@ a:focus-visible,
   overflow: hidden;
   margin-bottom: var(--s6);
 }
-.canvas-toolbar {
-  min-height: 42px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s2);
-  padding: var(--s2) var(--s4);
-  border-bottom: 1px solid var(--border);
-  background: var(--background);
-}
 .canvas-scroll {
   overflow: auto;
   background: var(--sidebar);
@@ -1136,71 +1089,6 @@ a:focus-visible,
   outline: 2px solid var(--blue);
   outline-offset: 3px;
   border-radius: 8px;
-}
-
-.collapsible-list {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition: grid-template-rows var(--transition-panel), opacity var(--transition);
-}
-.collapsible-list.open {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-.collapsible-list-inner {
-  overflow: hidden;
-  min-height: 0;
-}
-
-/* Attention Section */
-.attention { margin-bottom: var(--s6); }
-.attention-row {
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  padding: var(--s4) 0;
-  border-bottom: 1px solid var(--border);
-}
-.attention-row:last-child { border-bottom: 0; }
-.attention-symbol {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  color: var(--amber);
-  background: var(--amber-soft);
-  flex: none;
-}
-
-/* Composer */
-.workspace-composer {
-  border: 1px solid var(--input);
-  border-radius: var(--radius-lg);
-  padding: var(--s3);
-  display: flex;
-  gap: var(--s3);
-  align-items: center;
-  background: var(--background);
-}
-.workspace-composer input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  outline: none;
-  padding: var(--s2) 0;
-  font-size: var(--text-base);
-}
-.workspace-composer:focus-within {
-  border-color: var(--ring);
-  box-shadow: 0 0 0 1px var(--ring);
-}
-.composer-hint {
-  font-size: var(--text-xs);
-  color: var(--muted-foreground);
-  margin: var(--s2) 0 0 var(--s1);
 }
 
 /* Minimalist Scrollbar */
@@ -1336,4 +1224,66 @@ button:active > .mascot-grab.is-lifted {
 @media (prefers-reduced-motion: reduce) {
   .pin-gap { transition: none; }
   .pin-landed { animation: none; }
+}
+
+/* Giảm chuyển động (hệ điều hành): tắt mọi animation dựng từ Tailwind (`animate-*`: mở/đóng modal và popover, spinner,
+   chấm nhấp nháy) — các animation viết tay ở trên đã có nhánh riêng. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-fadeIn, .animate-fadeOut, .animate-overlayIn, .animate-overlayOut, .animate-spin, .animate-pulse {
+    animation: none !important;
+  }
+}
+
+/* Workspace Intelligent UI (bản thử): khối hiện dần khi widget đang dựng, thanh số liệu mọc từ trái, viền sáng khi đang dựng. */
+@keyframes iw-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes iw-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+/* Chấm "Trực tiếp" của widget platform. */
+.iw-live-dot { position: relative; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.iw-live-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: currentColor; animation: iw-live 1.8s ease-out infinite; }
+@keyframes iw-live { from { transform: scale(1); opacity: .6; } to { transform: scale(2.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .iw-live-dot::after { animation: none; } }
+@keyframes iw-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes iw-glow { 0%, 100% { box-shadow: 0 0 0 1px var(--purple-soft), 0 0 0 0 rgb(117 81 184 / 0); } 50% { box-shadow: 0 0 0 1px var(--purple), 0 8px 28px -10px rgb(117 81 184 / .45); } }
+.iw-enter { animation: iw-enter 380ms var(--ease-out) both; }
+.iw-grow { transform-origin: left center; animation: iw-grow 700ms var(--ease-out) both; }
+.iw-shimmer {
+  background: linear-gradient(90deg, var(--secondary) 0%, var(--purple-soft) 40%, var(--secondary) 80%);
+  background-size: 200% 100%;
+  animation: iw-shimmer 1.4s linear infinite;
+}
+.iw-generating { animation: iw-glow 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .iw-enter, .iw-grow, .iw-shimmer, .iw-generating { animation: none; }
+}
+
+/* Danh sách công việc (TasksView, chế độ Danh sách). Đo theo bề rộng khung (container query) chứ không theo viewport:
+   khung còn hẹp cả khi màn rộng nhưng sidebar + Inspector cùng mở. Hẹp hơn 720px thì mỗi dòng thành thẻ hai hàng
+   (mục tiêu + trạng thái / người giao, người nhận, loại) để mục tiêu luôn đọc được, không phải cuộn ngang. */
+.tasks-list { container: tasks / inline-size; }
+.tasks-cell-label { display: none; }
+@container tasks (max-width: 719px) {
+  .tasks-table, .tasks-table tbody { display: block; }
+  .tasks-table colgroup, .tasks-table thead { display: none; }
+  .tasks-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-areas: "objective objective status" "requester assignee kind";
+    gap: var(--s2) var(--s3);
+    padding: var(--s3) var(--s4);
+  }
+  .tasks-table td { display: block; min-width: 0; padding: 0; }
+  .tasks-cell-objective { grid-area: objective; }
+  .tasks-cell-objective button { -webkit-line-clamp: 2; }
+  .tasks-cell-requester { grid-area: requester; }
+  .tasks-cell-assignee { grid-area: assignee; }
+  .tasks-cell-kind { grid-area: kind; align-self: end; }
+  .tasks-cell-status { grid-area: status; align-self: start; }
+  .tasks-cell-label { display: block; margin-bottom: 2px; font-size: var(--text-xs); color: var(--muted-foreground); }
+}
+/* Điện thoại: hai cột người chỉ còn ~110px, tên bị cắt gần hết; xếp người giao và người nhận thành hai dòng. */
+@container tasks (max-width: 419px) {
+  .tasks-table tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "objective status" "requester requester" "assignee kind";
+  }
 }

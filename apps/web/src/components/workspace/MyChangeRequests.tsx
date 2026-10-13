@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isPageHidden } from '../../lib/pageVisibility';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '../../lib/locale';
 import { dismissTemplateChange, listTemplateChanges, restoreTemplateChange, type ApiError, type TemplateChangeReceipt, type TemplateChangeStatus, type TemplateChangeView } from '../../api/client';
@@ -63,7 +64,8 @@ export function MyChangeRequests({ devUser, reloadKey }: { devUser: string; relo
   const { reload } = list;
   useEffect(() => {
     if (!open) return undefined;
-    const timer = window.setInterval(reload, REFRESH_MS);
+    // Tab trình duyệt ẩn: bỏ lượt đọc lại (không ai xem).
+    const timer = window.setInterval(() => { if (!isPageHidden()) reload(); }, REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [open, reload]);
 

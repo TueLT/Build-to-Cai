@@ -31,6 +31,7 @@ agent lưu là kết quả suy ra từ yêu cầu trước (có thể đã cũ),
 """
 
 from collections.abc import Callable, Mapping, Sequence
+import re
 from datetime import UTC, datetime
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
@@ -42,7 +43,7 @@ from harness.runtime.sandbox import RunFile, file_lines
 from harness.runtime.sandbox.runtime import SandboxStore
 from harness.runtime.types import (
     FILES_READ_TOOL_ID, FILES_TOOL_IDS, ConversationFilesQuery, Evidence, ModelContext, SourceRef, ToolCallError,
-    ToolCallResult, files_tool_id,
+    ToolCallResult, files_tool_id, parse_widget_document,
 )
 
 # Trần text decode cho `read` (byte) — file lớn hơn coi như không phải text (bảng dùng sandbox_run).
@@ -84,6 +85,28 @@ class ConversationFileStore(Protocol):
 
     def save(self, *, run_id: str, agent_id: str, name: str, content: bytes,
              sources: Sequence[str]) -> dict[str, Any]: ...
+
+
+_NETWORK_REF = re.compile(r"""(?:src|href|action|poster|data)\s*=\s*["']?\s*(?:https?:|//)|url\(\s*["']?\s*(?:https?:|//)|@import|"""
+                          r"""\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage)\b""",
+                          re.IGNORECASE)
+WIDGET_MAX_CHARS = 60_000
+
+
+def widget_html_problem(html: str) -> str | None:
+    """Lỗi của thẻ widget để model sửa (không thay sandbox/CSP của web): rỗng, quá dài, có tài liệu đầy đủ, hay gọi mạng."""
+    text = html.strip()
+    if not text:
+        return "thẻ rỗng: html cần nội dung"
+    if len(text) > WIDGET_MAX_CHARS:
+        return f"thẻ quá dài ({len(text)} ký tự, tối đa {WIDGET_MAX_CHARS}): rút gọn"
+    if re.search(r"<\s*(?:html|head|body)\b", text, re.IGNORECASE):
+        return "chỉ trả đoạn nội dung của thẻ, không <html>/<head>/<body>"
+    found = _NETWORK_REF.search(text)
+    if found:
+        return (f"thẻ không được tải/gửi gì qua mạng hay dùng bộ nhớ trình duyệt (gặp '{found.group(0)}'): bỏ tham chiếu "
+                "đó; ảnh vẽ bằng SVG inline")
+    return None
 
 
 def _error(call_id: str, code: str, message: str) -> ToolCallResult:
@@ -171,6 +194,8 @@ class ConversationFilesTool:
             return self._list(files, run_id=run_id, scope_ref=scope_ref, call_id=call_id)
         if query.op == "write":
             return self._write(query, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources)
+        if query.op == "widget":
+            return self._widget(query, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources)
         if query.op == "keep":
             return self._keep(files, query, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources)
         wanted = (query.file_id or "").removeprefix("file:")
@@ -338,6 +363,23 @@ class ConversationFilesTool:
         pulled = self._files.pull(run_id, saved["file_id"])
         where = f" File cũng có trong /work/{pulled.name} của yêu cầu này." if pulled is not None else ""
         return _ok(call_id, self._saved_text(saved, merged) + where)
+
+    def _widget(self, query: ConversationFilesQuery, *, run_id: str, agent_id: str, call_id: str,
+                sources: Sequence[str]) -> ToolCallResult:
+        """`widget_render`: lưu thẻ HTML thành file `.widget.html` mới của hội thoại (nguồn = nguồn của run như files_save).
+        Web render trong iframe sandbox + CSP chặn mạng; ở đây chỉ trả lỗi sớm để model sửa thẻ có tham chiếu mạng."""
+        _, html = parse_widget_document(query.content or "")
+        problem = widget_html_problem(html)
+        if problem:
+            return _error(call_id, "invalid_args", problem)
+        merged = self._sources(run_id, sources)
+        saved = self._save(run_id=run_id, agent_id=agent_id, name=query.name or "widget.widget.html",
+                           content=(query.content or "").encode("utf-8"), sources=merged, call_id=call_id)
+        if isinstance(saved, ToolCallResult):
+            return saved
+        return _ok(call_id, f"Đã dựng thẻ widget (file_id {saved['file_id']}). Thẻ hiện dưới câu trả lời cuối; người dùng "
+                            "bấm được nút trong thẻ và ghim thẻ vào workspace. Câu trả lời không cần chép lại toàn bộ số "
+                            "liệu của thẻ: nêu kết luận chính và nhắc người dùng xem thẻ.")
 
     def _keep(self, files: list[RunFile], query: ConversationFilesQuery, *, run_id: str, agent_id: str, call_id: str,
               sources: Sequence[str]) -> ToolCallResult:

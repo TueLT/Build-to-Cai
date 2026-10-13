@@ -17,6 +17,7 @@ import { AssigneeKindBadge } from './TasksView';
 import { RegistryAgentProfile } from './RegistryAgentProfile';
 import { MemberFormDialog, useMemberAdmin } from './MemberAdminParts';
 import { useDirectory } from '../../api/useDirectory';
+import { setWidgetLibrarySlot } from './intelligent/librarySlot';
 
 interface InspectorProps {
   devUser: string;
@@ -43,6 +44,8 @@ interface InspectorProps {
   /** Agent chọn trên sơ đồ phân cấp: hồ sơ theo cấu hình agent (RegistryAgentProfile). */
   registryAgentId?: string | null;
   onSelectRegistryAgent?: (id: string) => void;
+  /** Workspace Intelligent UI (bản thử): không chọn gì khác thì panel là thư viện widget. */
+  widgetLibrary?: boolean;
 }
 
 function Header({ title, tooltip, onClose, actions }: { title: string; tooltip?: string; onClose: () => void; actions?: React.ReactNode }) {
@@ -301,6 +304,17 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
   );
 }
 
+/** Khung thư viện widget; nội dung do workspace render vào bằng portal (librarySlot.ts). */
+function WidgetLibraryPanel({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <aside className="inspector flex flex-col" aria-label={t('intelligentWs.library')}>
+      <Header title={t('intelligentWs.library')} onClose={onClose} />
+      <div ref={setWidgetLibrarySlot} className="min-h-0 flex-1" />
+    </aside>
+  );
+}
+
 /** Panel phải: chi tiết task (ưu tiên), hồ sơ agent từ sơ đồ, hoặc hồ sơ member. Không có dữ liệu mô phỏng. */
 export const Inspector: React.FC<InspectorProps> = (props) => {
   const { selectedTask, selectedMemberId, taskDetail } = props;
@@ -321,7 +335,7 @@ export const Inspector: React.FC<InspectorProps> = (props) => {
         onConfigureAgent={props.onConfigureAgent} onOpenConversation={props.onOpenConversation} />
     );
   }
-  if (!selectedMemberId) return null;
+  if (!selectedMemberId) return props.widgetLibrary ? <WidgetLibraryPanel onClose={props.onClose} /> : null;
   return (
     <MemberInspector key={selectedMemberId} memberId={selectedMemberId} devUser={props.devUser} allTasks={props.allTasks}
       onClose={props.onClose} onSelectMember={props.onSelectMember} onSelectTask={props.onSelectTask}

@@ -6,7 +6,6 @@ import { jsonResponse, stubFetch } from '../../test/apiStub';
 import { WithDirectory, directoryValue, member } from '../../test/fixtures';
 import { PlanCard } from './PlanCard';
 import { RunSidePanel } from './RunStepsPanel';
-import { HandoffCard } from './AgentThreads';
 
 /** Dữ liệu tổng hợp cho kế hoạch của run (Spec 042); không phải dữ liệu thật. */
 const OWNER = 'user-plan-owner';
@@ -384,25 +383,5 @@ describe('RunSidePanel với kế hoạch', () => {
     const rows = screen.getByRole('list', { name: 'Kết quả của agent con' });
     fireEvent.click(within(rows).getByRole('button'));
     expect(onOpenThread).toHaveBeenCalledWith('asg-1');
-  });
-});
-
-describe('Thẻ giao việc theo kế hoạch', () => {
-  const THREAD = {
-    thread_id: 'asg-1', conversation_id: 'conv-1', parent_thread_id: null, depth: 0, root_run_id: RUN.run_id,
-    request_id: 'req-1', parent_run_id: RUN.run_id, child_run_id: 'run-child', from_agent_ref: LEAD, to_agent_ref: A,
-    objective_preview: 'Đọc số liệu kho mẫu', status: 'working', wait_reason: null, message_count: 1,
-    created_at: '2030-01-01T00:00:00Z', updated_at: '2030-01-01T00:00:00Z', with_state: 'working', with_ref: A,
-    result_preview: null,
-  } as const;
-
-  it('ghi bước của kế hoạch mà việc giao thực hiện; không theo kế hoạch thì không có nhãn bước', () => {
-    const { rerender } = render(<WithDirectory value={directory}>
-      <HandoffCard thread={{ ...THREAD, plan_step: { step_id: 's1', number: 1, title: 'Đọc số liệu' } }} viewer={OWNER}
-        onOpenThread={vi.fn()} />
-    </WithDirectory>);
-    expect(screen.getByTestId('handoff-plan-step')).toHaveTextContent('Bước 1: Đọc số liệu');
-    rerender(<WithDirectory value={directory}><HandoffCard thread={THREAD} viewer={OWNER} onOpenThread={vi.fn()} /></WithDirectory>);
-    expect(screen.queryByTestId('handoff-plan-step')).toBeNull();
   });
 });

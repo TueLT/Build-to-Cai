@@ -5,7 +5,9 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, listTasksPage, TaskView } from './client';
+import { visibleTimeout } from '../lib/pageVisibility';
+import { asApiError, ApiError, listTasksPage, TaskView } from './client';
+import { reuseItems } from './sameData';
 
 export interface TaskListResource {
   tasks: TaskView[];
@@ -39,7 +41,7 @@ export function useTaskList(
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    let timer = 0;
+    let cancelTimer = () => {};
     if (!loadedRef.current) {
       setLoading(true);
       setHasMore(false);
@@ -60,7 +62,8 @@ export function useTaskList(
       .then((page) => {
         if (!active) return;
         loadedRef.current = true;
-        setTasks(page.items);
+        // Trang đầu không đổi (event SSE ở nơi khác): giữ mảng và từng task cũ, view task không render lại.
+        setTasks((current) => reuseItems(current, page.items, (task) => task.task_id));
         cursorRef.current = page.next_cursor ?? null;
         setHasMore(Boolean(page.next_cursor));
         setError(null);
@@ -72,12 +75,13 @@ export function useTaskList(
         setTasks([]);
         cursorRef.current = null;
         setHasMore(false);
-        setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+        setError(asApiError(cause));
         setLoading(false);
       })
       .finally(() => {
         // Chờ request hoàn tất rồi mới lên lịch; không chồng request khi API chậm.
-        if (active && refreshIntervalMs) timer = window.setTimeout(load, refreshIntervalMs);
+        // Tab trình duyệt ẩn thì chờ tới lúc hiện lại mới đọc tiếp (không poll khi không ai xem).
+        if (active && refreshIntervalMs) cancelTimer = visibleTimeout(load, refreshIntervalMs);
       });
     };
     void load();
@@ -88,7 +92,7 @@ export function useTaskList(
       moreController.current?.abort();
       moreController.current = null;
       controller.abort();
-      window.clearTimeout(timer);
+      cancelTimer();
     };
   }, [devUser, ...deps, attempt, refreshIntervalMs]);
 
@@ -109,7 +113,7 @@ export function useTaskList(
       })
       .catch((cause: unknown) => {
         if (!valid()) return;
-        setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+        setError(asApiError(cause));
       })
       .finally(() => {
         if (!valid()) return;

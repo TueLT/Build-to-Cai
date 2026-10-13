@@ -19,6 +19,7 @@
  * Cập nhật theo stream (đọc lại khi có event; dòng hoạt động của cây run cũng báo), stream lỗi thì polling.
  */
 import React from 'react';
+import { useVisibleRevision } from '../../lib/pageVisibility';
 import { useTranslation } from 'react-i18next';
 import {
   describeApiError, getAgentThread, getRun, listAgentThreads, POLL_INTERVAL_MS, type AgentThreadItem, type AgentThreadSummary,
@@ -50,10 +51,12 @@ import { TERMINAL_RUN_STATUSES } from './apiLabels';
 /** Đọc một việc (trao đổi) và giữ cập nhật theo stream (stream lỗi thì polling); đánh dấu đã xem khi có dữ liệu mới. */
 export function useAgentThread(conversationId: string, threadId: string, devUser: string) {
   const stream = useStreamUpdates();
+  // Tab trình duyệt ẩn: không đọc lại theo event; hiện lại thì đọc bù một lần.
+  const liveRevision = useVisibleRevision(stream.revision);
   const [activityTick, setActivityTick] = React.useState(0);
   const resource = useApiResource(
     (signal) => getAgentThread(conversationId, threadId, { devUser, signal }),
-    [conversationId, threadId, devUser, stream.revision, activityTick],
+    [conversationId, threadId, devUser, liveRevision, activityTick],
     stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined,
   );
   const thread = resource.data;
@@ -116,11 +119,13 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
   const refDisplay = useRefDisplay();
   const name = (ref: string) => refDisplay(ref).label;
   const stream = useStreamUpdates();
+  // Tab trình duyệt ẩn: không đọc lại theo event; hiện lại thì đọc bù một lần.
+  const liveRevision = useVisibleRevision(stream.revision);
   const humanize = useHumanizeRefs();
   // Spec 066 §4: danh sách việc để gộp chuỗi tiếp nối (route toàn trang không có `threads`: tự đọc).
   const listed = useApiResource<{ items: AgentThreadSummary[] } | null>(
     (signal) => (threads ? Promise.resolve(null) : listAgentThreads(conversationId, { devUser, signal })),
-    [conversationId, devUser, !!threads, stream.revision],
+    [conversationId, devUser, !!threads, liveRevision],
   );
   const known = React.useMemo(() => threads ?? listed.data?.items ?? [], [threads, listed.data]);
   const threadsById = React.useMemo(() => new Map(known.map((item) => [item.thread_id, item])), [known]);
@@ -131,7 +136,7 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
   // Run con: lần chạy code trong sandbox của agent con.
   const childRun = useApiResource<RunView | null>(
     (signal) => (thread?.child_run_id ? getRun(thread.child_run_id, { devUser, signal }) : Promise.resolve(null)),
-    [thread?.child_run_id, devUser, stream.revision],
+    [thread?.child_run_id, devUser, liveRevision],
   );
   const summary = thread ? threadsById.get(thread.thread_id) ?? thread : undefined;
   const childId = thread?.child_run_id ?? null;

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { MascotColorPicker } from '../../common/MascotColorPicker';
 import { agentMascotColor } from '../../../lib/agentMascotColor';
 import type { CaiMascotColor } from '../../../lib/caiMascotSprite';

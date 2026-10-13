@@ -23,6 +23,7 @@ from api.tickets import router as tickets_router
 from api.template_config import config_router as template_config_router
 from api.template_config import members_router as member_admin_router
 from api.telegram import router as telegram_router
+from api.widgets import router as widgets_router
 from runtime_config import (
     answer_streaming_enabled, apply_tracing_policy, data_dir, deployment_environment, google_signin_settings,
     meeting_settings, provider_retry_settings,
@@ -55,6 +56,7 @@ def build_app() -> FastAPI:
     app.include_router(connectors_router)
     app.include_router(corpora_router)
     app.include_router(telegram_router)
+    app.include_router(widgets_router)
     return app
 
 

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { sameJson } from '../../api/sameData';
 import { useTranslation } from 'react-i18next';
-import { ApiError, createAgent, type AgentCreationOptions, type AgentLifecycleReceipt,
+import {
+  asApiError, ApiError, createAgent, type AgentCreationOptions, type AgentLifecycleReceipt,
   type CreateAgentCommand } from '../../api/client';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { Dropdown } from '../common/Dropdown';
@@ -10,7 +12,6 @@ import { useDirectory } from '../../api/useDirectory';
 import type { CaiMascotColor } from '../../lib/caiMascotSprite';
 import { ChipField, fieldClass, inputClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption } from './AgentFormParts';
 
-const asError = (cause: unknown) => cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
 
 type ListField = 'tools' | 'corpora' | 'skills' | 'delegates' | 'effects';
 
@@ -67,7 +68,7 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel, draftKe
   const saveDraft = () => {
     if (!draftKey) return;
     // Form còn trống thì không giữ nháp (tránh nút "có bản nháp" cho một nháp rỗng).
-    const blank = JSON.stringify({ ...draft, expected_template_version: 0 }) === JSON.stringify({ ...emptyDraft(options), expected_template_version: 0 });
+    const blank = sameJson({ ...draft, expected_template_version: 0 }, { ...emptyDraft(options), expected_template_version: 0 });
     writeDraft(draftKey, blank ? null : draft);
     setDraftSavedAt(blank ? null : new Date());
   };
@@ -101,7 +102,7 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel, draftKe
       const receipt = await createAgent({ ...draft, reports_to: draft.reports_to || null }, { devUser });
       if (draftKey) writeDraft(draftKey, null);
       onCreated(receipt);
-    } catch (cause) { setError(asError(cause)); }
+    } catch (cause) { setError(asApiError(cause)); }
     finally { setBusy(false); }
   }
 

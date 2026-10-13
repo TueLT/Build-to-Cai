@@ -76,9 +76,6 @@ let currentAuthMethod: AuthMethod = 'dev';
 export function setSessionAuth(method: AuthMethod): void {
   currentAuthMethod = method;
 }
-export function sessionAuthMethod(): AuthMethod {
-  return currentAuthMethod;
-}
 /** Header danh tính cho mọi request (fetch, XHR, SSE): rỗng khi phiên Google hoặc chưa có danh tính. */
 export function identityHeaders(devUser: string | undefined): Record<string, string> {
   return currentAuthMethod === 'google' || !devUser ? {} : { [DEV_USER_HEADER]: devUser };
@@ -145,6 +142,11 @@ export function isApiError(value: unknown): value is ApiError {
   return value instanceof ApiError;
 }
 
+/** Lỗi bất kỳ (lỗi mạng, lỗi lập trình…) thành `ApiError` để UI hiện cùng một kiểu banner; đã là `ApiError` thì giữ nguyên. */
+export function asApiError(cause: unknown): ApiError {
+  return cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) });
+}
+
 /** Nhãn lỗi theo ngôn ngữ đang chọn (i18n `apiError.*`); ưu tiên `code` có nghĩa riêng, còn lại theo status. */
 const CODE_MESSAGES = new Set([
   'demo_configuration_only', 'template_not_configured',
@@ -202,7 +204,7 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
   return qs ? `${url}?${qs}` : url;
 }
 
-async function toApiError(response: Response): Promise<ApiError> {
+async function errorFromResponse(response: Response): Promise<ApiError> {
   let body: Partial<ErrorBody> = {};
   try {
     const parsed: unknown = await response.json();
@@ -246,7 +248,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
     });
   }
 
-  if (!response.ok) throw await toApiError(response);
+  if (!response.ok) throw await errorFromResponse(response);
   if (response.status === 204) return undefined as T;
 
   try {
@@ -570,7 +572,7 @@ export async function fetchFileContent(
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ApiError(0, { code: 'network_error', message: 'Không gọi được API.', retryable: true });
   }
-  if (!response.ok) throw await toApiError(response);
+  if (!response.ok) throw await errorFromResponse(response);
   return response.blob();
 }
 
@@ -591,12 +593,15 @@ export function triggerRoutine(id: string, options: CallOptions): Promise<Schema
   return request(`/routines/${encodeURIComponent(id)}/trigger`, { ...options, method: 'POST', body: {} });
 }
 
-/** Load từng child bằng route có kiểm quyền; không suy ra dữ liệu từ parent. */
-export async function loadRunTree(rootIds: string[], options: CallOptions): Promise<RunView[]> {
+/** Load từng child bằng route có kiểm quyền; không suy ra dữ liệu từ parent.
+ * `settled`: run đã kết thúc đọc được ở lần trước trong cùng phiên xem hội thoại (trạng thái cuối không đổi nữa) — dùng
+ * lại, không GET lại; vẫn đi tiếp xuống `child_refs` của nó (child chưa kết thúc vẫn được đọc). */
+export async function loadRunTree(rootIds: string[], options: CallOptions,
+  settled?: ReadonlyMap<string, RunView>): Promise<RunView[]> {
   const runs = new Map<string, RunView>();
   let pending = [...new Set(rootIds)];
   while (pending.length) {
-    const batch = await Promise.all(pending.map(id => getRun(id, options)));
+    const batch = await Promise.all(pending.map(id => settled?.get(id) ?? getRun(id, options)));
     for (const run of batch) runs.set(run.run_id, run);
     pending = [...new Set(batch.flatMap(run => run.child_refs))].filter(id => !runs.has(id));
   }
@@ -994,3 +999,21 @@ export async function getAuthMe(signal?: AbortSignal): Promise<AuthMeView> {
 
 /** Thu hồi phiên Google ở server và xóa cookie. */
 export const logoutSession = () => request<unknown>('/auth/logout', { devUser: '', method: 'POST', body: {} });
+
+// --- Widget workspace (bản thử Intelligent UI, nhánh feat/intelligent-workspace) ---
+// Chưa có trong contract sinh tự động: kiểu khai tay theo `backend/api/widgets.py`.
+export interface ComposedWidget {
+  title: string;
+  /** Thẻ HTML do model viết; chỉ render qua HtmlCard (iframe sandbox). */
+  html: string;
+  model: string;
+  usage: { input_tokens: number; cached_input_tokens: number; output_tokens: number };
+}
+
+/** Soạn thẻ HTML của widget từ kết quả cuối của agent (đọc theo quyền người gọi) bằng một lượt model, không gọi tool. */
+export function composeWidget(
+  body: { conversation_id: string; message_id: string; prompt: string },
+  options: CallOptions,
+): Promise<ComposedWidget> {
+  return request<ComposedWidget>('/widgets/compose', { ...options, method: 'POST', body });
+}

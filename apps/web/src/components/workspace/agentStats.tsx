@@ -1,5 +1,5 @@
-import React from 'react';
 import { getAdminAgentStats, type AdminAgentStatView } from '../../api/client';
+import { maxOf } from '../../lib/numbers';
 import { useApiResource } from '../../api/useApiResource';
 
 /** Số liệu 24 giờ theo agent (Spec 062). Lỗi (vd. thiếu `admin.view`) thì `byAgent` rỗng, nơi dùng tự ẩn phần số liệu. */
@@ -24,7 +24,8 @@ export function successRate(stat: Pick<AdminAgentStatView, 'succeeded' | 'failed
   return done ? Math.round((stat.succeeded / done) * 1000) / 10 : null;
 }
 
-export function formatDuration(ms: number | null | undefined, locale: string): string {
+/** Độ trễ cho bảng thống kê: "850 ms", "1,2 s" (số theo ngôn ngữ đang chọn). Khác `formatElapsed` (runTree.ts) cho thời lượng chạy. */
+export function formatLatency(ms: number | null | undefined, locale: string): string {
   if (ms === null || ms === undefined) return '—';
   if (ms < 1000) return `${ms} ms`;
   return `${(ms / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
@@ -33,7 +34,7 @@ export function formatDuration(ms: number | null | undefined, locale: string): s
 /** Biểu đồ đường nhỏ cho chuỗi số theo giờ; màu theo `currentColor` của nơi dùng. */
 export function Sparkline({ values, label, height = 34 }: { values: number[]; label: string; height?: number }) {
   const width = 240;
-  const max = Math.max(...values, 1);
+  const max = maxOf(values, 1);
   const step = values.length > 1 ? width / (values.length - 1) : width;
   const points = values.map((value, index) => `${(index * step).toFixed(1)},${(height - 3 - (value / max) * (height - 8)).toFixed(1)}`);
   const last = points[points.length - 1]?.split(',') ?? ['0', String(height)];

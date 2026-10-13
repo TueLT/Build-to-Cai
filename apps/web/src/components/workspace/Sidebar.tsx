@@ -19,6 +19,8 @@ import {
   Pin, PinOff, Pause, Ticket,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
+import { prefetchPage } from '../../lazyPages';
+import { useSidebarCollapsed } from '../../lib/sidebarCollapse';
 
 const randomBetween = (min: number, max: number) => min + Math.random() * (max - min);
 const MASCOT_ACTIONS: CaiMascotAnim[] = ['wave', 'jump', 'walk'];
@@ -104,8 +106,6 @@ interface SidebarProps {
   onNewConversation: (agentId?: string) => void;
   onSelectConversation: (c: ConversationView) => void;
   isMobileOpen: boolean;
-  /** Desktop: sidebar đang thu (ẩn cột, xem `.sidebar-collapsed`); không ảnh hưởng drawer mobile. */
-  collapsed?: boolean;
   onCloseMobile: () => void;
   /** Hiện mục "Quản trị" (Spec 013): chỉ khi `GET /admin/overview` trả 200 cho danh tính hiện tại. */
   showAdmin?: boolean;
@@ -123,7 +123,7 @@ interface SidebarProps {
   onOpenRoom?: (room: RoomView) => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({
+const SidebarView: React.FC<SidebarProps> = ({
   currentPage,
   onSelectPage,
   currentPersona,
@@ -134,10 +134,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  isMobileOpen, collapsed = false, onCloseMobile, showAdmin = false, showSettings = false, showTickets = false, resizeHandle,
+  isMobileOpen, onCloseMobile, showAdmin = false, showSettings = false, showTickets = false, resizeHandle,
   activeThreadId = null, onOpenThread, rooms = [], onOpenRoom,
 }) => {
   const { t } = useTranslation();
+  // Desktop: cột sidebar đang thu (`.sidebar-collapsed`); không ảnh hưởng drawer mobile. Store riêng: lib/sidebarCollapse.ts.
+  const collapsed = useSidebarCollapsed();
   const pausedSince = usePausedSinceLabel();
   const [isAgentsSectionOpen, setIsAgentsSectionOpen] = React.useState(true);
   const [expandedAgentIds, setExpandedAgentIds] = React.useState<Set<string>>(new Set());
@@ -303,6 +305,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectPage(item.id)}
+                // Tải trước chunk của màn (lazyPages.tsx) khi rê chuột/focus: bấm vào thường đã có sẵn.
+                onPointerEnter={() => prefetchPage(item.id)}
+                onFocus={() => prefetchPage(item.id)}
                 aria-current={isActive ? 'page' : undefined}
                 className={`nav-item ${isActive ? 'active' : ''}`}
               >
@@ -320,7 +325,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {onOpenRoom && <SidebarRooms rooms={rooms} activeConversationId={activeConversationId} onOpenRoom={onOpenRoom} />}
 
-        {/* F9 (sửa đổi 12/10/2026): admin cũng có khối agent và hội thoại — chỉ agent mình chạy được (trợ lý quản trị). */}
+        {/* Admin (Quản trị): thanh bên gọn như mock, không có khối agent và hội thoại (yêu cầu của chủ dự án, 12/10/2026). */}
+        {!showAdmin && (
         <section aria-label={t('nav.conversations')}>
           <div className="sidebar-section">
             <button
@@ -552,6 +558,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             );
           })}
         </section>
+        )}
       </div>
 
       {/* Team / Organization info */}
@@ -610,3 +617,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     </>
   );
 };
+
+/** Memo: App render lại theo mọi event SSE/đổi state; Sidebar chỉ render lại khi prop của nó đổi. */
+export const Sidebar = React.memo(SidebarView);

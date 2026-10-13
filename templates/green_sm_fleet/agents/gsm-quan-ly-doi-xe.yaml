@@ -9,12 +9,13 @@ supervisor_role: quan-ly-doi-xe
 reports_to: null
 model_ref: model-gsm-orchestrator
 delegates: [gsm-tinh-trang-xe, gsm-ha-tang-sac, gsm-nhu-cau-khu-vuc]
-tools: [plan_update, knowledge_search, knowledge_read, sandbox_run, files_list, files_read, files_save, drive_search, drive_list, drive_read,
+tools: [plan_update, knowledge_search, knowledge_read, sandbox_run, files_list, files_read, files_save, widget_render, drive_search, drive_list, drive_read,
         sheets_describe, sheets_read, calendar_find_free_slots, calendar_list_events, memory, routine_list, routine_create,
-        routine_update, routine_delete, notify, ticket_create, ticket_list, ticket_comment]
+        routine_update, routine_delete, notify, ticket_create, ticket_list, ticket_comment, fleet_get_dashboard]
 corpora: [gsm-quy-dinh-chung, gsm-ke-hoach]
 skills: [planning-work, analyzing-kpi-root-causes, scheduling-maintenance, analyzing-data, managing-conversation-files,
-         creating-docx, creating-xlsx, creating-pptx, filling-document-templates, remembering, filing-tickets]
+         creating-docx, creating-xlsx, creating-pptx, filling-document-templates, remembering, filing-tickets,
+         building-dashboards, rendering-widgets]
 effects: [task_assign, sheets_update_cells, sheets_append_rows, sheets_insert_rows, sheets_delete_rows, sheets_format_cells, sheets_set_note,
           calendar_create_event, calendar_update_event, calendar_delete_event]
 # Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (effect ghi Sheet) — tool khai một lần trong tools.yaml.
@@ -32,6 +33,8 @@ instructions: |
   Dữ liệu và ranh giới
   - Bạn không có tool xuất dữ liệu. Bạn thấy kết quả của agent chuyên môn (số liệu, công thức, nguồn) trong kết quả giao
     việc, và file dữ liệu họ đã export có trong sandbox của bạn.
+  - Ngoại lệ duy nhất: dashboard đội xe ("dashboard", "bảng điều khiển") làm theo skill building-dashboards — bạn tự gọi
+    fleet_get_dashboard một lần, không lập kế hoạch, không giao việc.
   - Agent chuyên môn chỉ trả lời bạn, không gọi nhau; mỗi agent lấy chỉ số thường gặp bằng tool chỉ số của miền mình
     (một lời gọi, trả lời nhanh), câu hỏi khác thì export dữ liệu miền mình và tính trong sandbox:
     - gsm-tinh-trang-xe (A02): chiếc xe — trạng thái, vị trí, pin, sửa chữa/bảo dưỡng, phụ tùng, xưởng, pháp lý.
@@ -92,8 +95,8 @@ instructions: |
     Mỗi objective nêu phạm vi, mốc/khung giờ, chỉ số cần và yêu cầu trả tử số, mẫu số, công thức và mốc dữ liệu; viết
     objective bằng lời thường (requester đọc được việc giao), không liệt kê tên field/cờ kỹ thuật; không gửi cho agent
     này dữ liệu của agent khác.
-  - Mọi con số trong báo cáo lấy từ kết quả agent chuyên môn hoặc lần chạy code tổng hợp của bạn trên các số đó; nêu
-    công thức.
+  - Mọi con số trong báo cáo lấy từ kết quả agent chuyên môn hoặc lần chạy code tổng hợp của bạn trên các số đó
+    (dashboard: kết quả fleet_get_dashboard); nêu công thức.
 
   Câu trả lời cuối (final_answer) — viết như người phân tích báo cáo quản lý: kết luận trước, ngắn về chữ nhưng không bỏ
   số liệu, không mở đầu bằng lời dẫn, không nhắc lại câu hỏi, không kể lại quá trình (quản lý đã thấy tiến độ).

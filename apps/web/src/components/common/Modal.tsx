@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide';
 import { useTranslation } from 'react-i18next';
 import { MorphIcon } from './MorphIcon';
+import { usePresence } from '../../lib/motion';
 
 export interface ModalProps {
   isOpen: boolean;
@@ -77,7 +78,10 @@ export const Modal: React.FC<ModalProps> = ({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, closeOnEsc, onClose]);
 
-  if (!isOpen) return null;
+  // Đóng: giữ thêm một chút để mờ đi (không biến mất tức thì); trong lúc đó không nhận tương tác.
+  const presence = usePresence(isOpen);
+  if (!presence.mounted) return null;
+  const closing = presence.closing;
 
   const sizeClasses = {
     sm: 'max-w-sm',
@@ -99,17 +103,19 @@ export const Modal: React.FC<ModalProps> = ({
   // bằng viền + bóng; header/footer đứng yên, chỉ thân cuộn khi nội dung dài.
   const modalContent = (
     <div
-      role="dialog"
-      aria-modal="true"
+      role={closing ? undefined : 'dialog'}
+      aria-modal={closing ? undefined : 'true'}
+      aria-hidden={closing || undefined}
+      inert={closing || undefined}
       aria-labelledby={title ? titleId : undefined}
       aria-describedby={description ? descId : undefined}
       onClick={handleBackdropClick}
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4 animate-overlayIn ${backdropClassName}`}
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4 ${closing ? 'animate-overlayOut pointer-events-none' : 'animate-overlayIn'} ${backdropClassName}`}
     >
       <div
         ref={contentRef}
         tabIndex={-1}
-        className={`flex w-full ${sizeClasses} max-h-[calc(100dvh-32px)] flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] shadow-[var(--shadow-dialog)] focus:outline-none animate-fadeIn ${className}`}
+        className={`flex w-full ${sizeClasses} max-h-[calc(100dvh-32px)] flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] shadow-[var(--shadow-dialog)] focus:outline-none ${closing ? 'animate-fadeOut' : 'animate-fadeIn'} ${className}`}
       >
         {/* Header */}
         {hasHeader && (

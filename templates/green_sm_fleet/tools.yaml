@@ -46,6 +46,10 @@ tools:
     description: Đọc file của hội thoại, của yêu cầu hoặc file đính kèm (theo file_id hoặc tên)
   - tool_id: files_save
     description: Lưu kết quả cuối thành file mới của hội thoại cho các yêu cầu sau (nội dung text hoặc file của yêu cầu); không xóa/ghi đè
+  # Thẻ widget HTML (bản thử Intelligent UI): hiện dưới câu trả lời, người dùng ghim vào workspace; cách dựng ở skill
+  # rendering-widgets.
+  - tool_id: widget_render
+    description: Dựng thẻ widget HTML tóm tắt số liệu và việc cần làm, hiện dưới câu trả lời và ghim được vào workspace
 
   # Spec 063 §3: memory hai kho — /memories/shared (kiến thức chung của agent) và /memories/user (riêng của requester); ghi
   # gì/khi nào theo skill remembering.
@@ -163,6 +167,16 @@ tools:
     result: file
     params: {server_ref: "directory:fleet-db", remote_tool: fleet_export_kpi, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {title: "KPI vận hành", name_arg: view, scope_args: [filters], value_titles: {kpi_snapshot: "KPI đầu ca"}}
+
+  # Dashboard đội xe (Spec 067 §2, sửa 13/10/2026): miền kpi (role fleet_tool_a05) nhưng chỉ bind cho A01. Một lời gọi
+  # trả spec dashboard dựng sẵn từ snapshot KPI 06:00 cho script của skill building-dashboards; `result: file` để
+  # sandbox_run đọc nguyên văn file .json (model không gõ lại số), mốc và số chính vào tóm tắt qua meta.
+  - tool_id: fleet_get_dashboard
+    description: A01 — spec dashboard đội xe dựng sẵn từ bảng KPI đầu ca sáng 06:00 (KPI toàn đội, xu hướng 7 ngày, theo khu vực); dùng theo skill building-dashboards
+    connector: mcp
+    result: file
+    params: {server_ref: "directory:fleet-db", remote_tool: fleet_get_dashboard, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    source: {title: "Dashboard KPI đội xe", scope_args: [ngay]}
 
   # Google Drive (Spec 039): mỗi tool khai một lần, không có phạm vi ở binding. Thư mục mỗi agent được đọc/ghi nằm ở
   # `connector_scopes.google-workspace.read|write` trong agents/*.yaml; platform tính phạm vi hiệu lực mỗi lần gọi (tool

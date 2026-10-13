@@ -18,10 +18,11 @@
  *
  * Cập nhật sống: đọc lại kế hoạch khi bất kỳ run nào trong cây đổi trạng thái/phiên bản (runs đến từ SSE + polling).
  */
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
+  asApiError,
   ApiError, getRunPlan, postDecision, type PlanEditCommand, type PlanStepStatus, type PlanStepView,
   type PlanVersionView, type PlanView, type RunView,
 } from '../../api/client';
@@ -32,6 +33,7 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { Check, ChevronRight, CircleDashed, CircleX, LoaderCircle, TriangleAlert } from 'lucide';
 import type { AgentThreadSummary } from '../../api/client';
 import { PlanStepCards, type StepCardSpec } from './StepCards';
+import { keepIfSame } from '../../api/sameData';
 
 type StepStatus = NonNullable<PlanStepStatus>;
 
@@ -97,7 +99,7 @@ export function useRunPlan(run: RunView | undefined, devUser: string, refreshKey
     }
     let alive = true;
     readPlan(runId, devUser, `${refreshKey}#${nonce}`)
-      .then((view) => { if (alive) { setPlan(view); setError(false); } })
+      .then((view) => { if (alive) { setPlan((current) => keepIfSame(current, view)); setError(false); } })
       .catch(() => { if (alive) setError(true); });
     return () => { alive = false; };
   }, [runId, devUser, refreshKey, nonce]);
@@ -390,7 +392,7 @@ export function PlanCard({ run, runs, devUser, onDecided, threads = [], activeTh
       onDecided?.(run.run_id, pending.revision);
       reload();
     } catch (cause) {
-      setDecisionError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      setDecisionError(asApiError(cause));
     } finally {
       setBusy(false);
     }

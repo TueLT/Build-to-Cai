@@ -8,7 +8,7 @@
  * lưu lỗi thì quay về danh sách của server và báo lỗi.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, getAgentPins, saveAgentPins } from './client';
+import { asApiError, ApiError, getAgentPins, saveAgentPins } from './client';
 import { useApiResource } from './useApiResource';
 
 const DEFAULT_MAX_PINS = 5;
@@ -75,7 +75,7 @@ export function usePinnedAgentsState(devUser: string): PinnedAgents {
       } catch (cause) {
         if (call !== latest.current) return;
         setLocal(null);
-        setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+        setError(asApiError(cause));
         reload();
       } finally {
         if (call === latest.current) setSaving(false);

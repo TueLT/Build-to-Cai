@@ -26,10 +26,13 @@ export interface MorphIconProps extends Omit<BaseMorphIconProps, 'icon' | 'from'
 }
 
 export const MorphIcon = React.forwardRef<MorphHandle, MorphIconProps>(
-  ({ icon, from, to, ...props }, ref) => {
+  // `reducedMotion="user"`: người dùng bật "giảm chuyển động" ở hệ điều hành thì icon đổi ngay, không morph (thư viện mặc
+  // định "never" — luôn morph). Nơi dùng vẫn truyền giá trị khác được.
+  ({ icon, from, to, reducedMotion = 'user', ...props }, ref) => {
     return (
       <BaseMorphIcon
         ref={ref}
+        reducedMotion={reducedMotion}
         icon={extractIconNode(icon)}
         from={extractIconNode(from)}
         to={extractIconNode(to)}
