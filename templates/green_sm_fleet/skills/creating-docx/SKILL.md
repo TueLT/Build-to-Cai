@@ -37,7 +37,7 @@ Chi tiết API và checklist chất lượng: `skill_load("creating-docx", "refe
 - Mở bằng đoạn tóm tắt kết luận; rồi heading cấp 1–2 theo phần, bảng cho số liệu, danh sách cho việc cần làm.
 - Số liệu chỉ từ tool, agent con hoặc code đã chạy trong yêu cầu; trường thiếu để trống và ghi lý do.
 - Cuối có phần "Nguồn và giả định" (`add_sources_section`); còn phần chưa xác minh thì trạng thái là Dự thảo.
-- Không ID nội bộ, handle nguồn hay placeholder trong chữ; thời điểm dạng "06:10 ngày 29/09/2026".
+- Không ID nội bộ, handle nguồn hay placeholder trong chữ; thời điểm dạng "HH:MM ngày DD/MM/YYYY" (theo data_as_of).
 - Tên file ASCII `<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.docx` (`file_name(...)` dựng sẵn).
 
 ## Kiểm tra và giao file

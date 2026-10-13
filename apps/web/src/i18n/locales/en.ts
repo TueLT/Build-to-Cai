@@ -280,6 +280,10 @@ export const en: Translations = {
       provider_backoff: 'API status: down',
     },
   },
+  accessDenied: {
+    title: 'This page is for admins only',
+    body: 'The selected role cannot view the Admin page. Pick a page to continue.',
+  },
   nav: {
     pinAgent: 'Pin {{name}} to the top',
     dropToPin: 'Drop an agent here to pin it',
@@ -317,7 +321,15 @@ export const en: Translations = {
   intelligentWs: {
     prototype: 'Prototype',
     subtitle: 'Drag widgets in to show them, drag them out to hide, or describe a widget for an agent to build.',
-    resetLayout: 'Default layout',
+    tidyLayout: 'Tidy up',
+    tidyHint: 'Rearrange the widgets on screen neatly at their default sizes; nothing is removed',
+    moreActions: 'More actions',
+    resetLayout: 'Reset page layout',
+    resetHint: 'Back to the default layout, removing every widget you added',
+    resetConfirmTitle: 'Reset page layout?',
+    resetConfirmBody: 'Every widget you added or created will be removed from the home page, leaving the default layout. Widgets you created stay in the Widget library ("Created by you") and can be added back; card state is kept.',
+    resetConfirm: 'Reset',
+    resetCancel: 'Cancel',
     library: 'Widget library',
     closeLibrary: 'Close widget library',
     poolLabel: 'Visible widgets',
@@ -405,6 +417,9 @@ export const en: Translations = {
     },
     builder: 'Built by',
     run: {
+      cancel: 'Cancel',
+      cancelling: 'Cancelling…',
+      cancelFailed: 'Couldn’t cancel: {{reason}}',
       running: '{{agent}} is fetching data…',
       watch: 'Watch progress',
       needsYou: '{{agent}} is waiting for you (reply or approve) before continuing.',

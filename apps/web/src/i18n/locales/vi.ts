@@ -282,6 +282,10 @@ export const vi = {
       provider_backoff: 'API status: down',
     },
   },
+  accessDenied: {
+    title: 'Màn này chỉ dành cho quản trị viên',
+    body: 'Vai trò đang chọn không xem được trang Quản trị. Chọn một màn để tiếp tục.',
+  },
   nav: {
     pinAgent: 'Ghim {{name}} lên đầu',
     dropToPin: 'Thả agent vào đây để ghim',
@@ -319,7 +323,15 @@ export const vi = {
   intelligentWs: {
     prototype: 'Bản thử',
     subtitle: 'Kéo widget vào để xem, kéo ra để ẩn, hoặc mô tả widget bạn cần để agent dựng.',
-    resetLayout: 'Bố cục mặc định',
+    tidyLayout: 'Sắp xếp gọn',
+    tidyHint: 'Xếp lại các widget đang hiện cho gọn, về cỡ mặc định; không bỏ widget nào',
+    moreActions: 'Thêm thao tác',
+    resetLayout: 'Đặt lại bố cục trang',
+    resetHint: 'Về bố cục mặc định, gỡ mọi widget đã thêm khỏi trang',
+    resetConfirmTitle: 'Đặt lại bố cục trang?',
+    resetConfirmBody: 'Mọi widget bạn đã thêm hoặc tạo sẽ được gỡ khỏi trang chính, chỉ còn bố cục mặc định. Widget bạn tạo vẫn còn trong Thư viện widget (mục "Bạn tạo") và thêm lại được; trạng thái của thẻ không bị xoá.',
+    resetConfirm: 'Đặt lại',
+    resetCancel: 'Huỷ',
     library: 'Thư viện widget',
     closeLibrary: 'Đóng thư viện widget',
     poolLabel: 'Widget đang hiện',
@@ -407,6 +419,9 @@ export const vi = {
     },
     builder: 'Agent dựng',
     run: {
+      cancel: 'Huỷ',
+      cancelling: 'Đang huỷ…',
+      cancelFailed: 'Chưa huỷ được: {{reason}}',
       running: '{{agent}} đang lấy dữ liệu…',
       watch: 'Xem tiến độ',
       needsYou: '{{agent}} đang chờ bạn (trả lời hoặc duyệt) trước khi dựng tiếp.',

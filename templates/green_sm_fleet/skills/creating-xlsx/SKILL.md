@@ -29,7 +29,7 @@ Code chạy bằng `sandbox_run` (Python; có openpyxl, pandas, matplotlib, pyth
 - Header đậm, freeze dòng header, bật filter, độ rộng cột vừa nội dung.
 - Sheet cuối "Nguồn và giả định": mốc dữ liệu, nguồn đã dùng, giả định, phần chưa xác minh, trạng thái Dự thảo/Đã
   xác nhận (còn dữ liệu chưa xác minh thì là Dự thảo).
-- Chữ cho người đọc: không ID nội bộ, handle nguồn hay placeholder; thời điểm dạng "06:10 ngày 29/09/2026".
+- Chữ cho người đọc: không ID nội bộ, handle nguồn hay placeholder; thời điểm dạng "HH:MM ngày DD/MM/YYYY" (theo data_as_of).
 - Tên file ASCII, không dấu/khoảng trắng: `<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.xlsx` (ngày yyyy-mm-dd).
 
 ## Kiểm tra và giao file
