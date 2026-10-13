@@ -31,7 +31,6 @@ agent lưu là kết quả suy ra từ yêu cầu trước (có thể đã cũ),
 """
 
 from collections.abc import Callable, Mapping, Sequence
-import re
 from datetime import UTC, datetime
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
@@ -43,7 +42,7 @@ from harness.runtime.sandbox import RunFile, file_lines
 from harness.runtime.sandbox.runtime import SandboxStore
 from harness.runtime.types import (
     FILES_READ_TOOL_ID, FILES_TOOL_IDS, ConversationFilesQuery, Evidence, ModelContext, SourceRef, ToolCallError,
-    ToolCallResult, files_tool_id, parse_widget_document,
+    ToolCallResult, files_tool_id, parse_widget_document, widget_html_problem,
 )
 
 # Trần text decode cho `read` (byte) — file lớn hơn coi như không phải text (bảng dùng sandbox_run).
@@ -85,28 +84,6 @@ class ConversationFileStore(Protocol):
 
     def save(self, *, run_id: str, agent_id: str, name: str, content: bytes,
              sources: Sequence[str]) -> dict[str, Any]: ...
-
-
-_NETWORK_REF = re.compile(r"""(?:src|href|action|poster|data)\s*=\s*["']?\s*(?:https?:|//)|url\(\s*["']?\s*(?:https?:|//)|@import|"""
-                          r"""\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage)\b""",
-                          re.IGNORECASE)
-WIDGET_MAX_CHARS = 60_000
-
-
-def widget_html_problem(html: str) -> str | None:
-    """Lỗi của thẻ widget để model sửa (không thay sandbox/CSP của web): rỗng, quá dài, có tài liệu đầy đủ, hay gọi mạng."""
-    text = html.strip()
-    if not text:
-        return "thẻ rỗng: html cần nội dung"
-    if len(text) > WIDGET_MAX_CHARS:
-        return f"thẻ quá dài ({len(text)} ký tự, tối đa {WIDGET_MAX_CHARS}): rút gọn"
-    if re.search(r"<\s*(?:html|head|body)\b", text, re.IGNORECASE):
-        return "chỉ trả đoạn nội dung của thẻ, không <html>/<head>/<body>"
-    found = _NETWORK_REF.search(text)
-    if found:
-        return (f"thẻ không được tải/gửi gì qua mạng hay dùng bộ nhớ trình duyệt (gặp '{found.group(0)}'): bỏ tham chiếu "
-                "đó; ảnh vẽ bằng SVG inline")
-    return None
 
 
 def _error(call_id: str, code: str, message: str) -> ToolCallResult:

@@ -42,6 +42,7 @@ def test_widget_html_problem_accepts_self_contained_cards(html):
     ("<script>localStorage.setItem('a', 1)</script>", "bộ nhớ"),
     ("<body><p>x</p></body>", "<html>"),
     ("x" * 60_001, "quá dài"),
-])
+], ids=["empty", "img-url", "protocol-relative-href", "css-import", "fetch", "local-storage", "full-document",
+        "too-long"])
 def test_widget_html_problem_rejects_network_and_full_documents(html, needle):
     assert needle in (widget_html_problem(html) or "")

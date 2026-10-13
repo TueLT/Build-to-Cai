@@ -1,21 +1,24 @@
-import { composeWidget, createConversation, fetchFileContent, listMessages, postMessage, type Message } from '../../../api/client';
-import { isWidgetAttachment, parseWidgetDocument } from './WidgetAttachment';
-import type { UserWidget } from './widgetSpec';
+import { useSyncExternalStore } from 'react';
+import { createConversation, listMessages, postMessage, type Message } from '../../../api/client';
+import { isWidgetAttachment } from './WidgetAttachment';
 
 /**
- * Dựng widget từ prompt bằng agent thật (bản thử):
+ * Dựng widget từ prompt bằng agent thật (Spec 068, một đường duy nhất — không có lượt model soạn thẻ riêng):
  * 1. `startWidgetRun`: mở hội thoại riêng với agent dựng và gửi prompt như một request bình thường — agent lấy dữ liệu qua
- *    tool với quyền của người dùng, có audit, có duyệt như mọi request.
- * 2. `checkWidgetRun`: đọc lại tin của hội thoại; có kết quả cuối của run gốc sau tin prompt → soạn được; agent hỏi lại hoặc
- *    xin duyệt → cần người dùng mở hội thoại.
- * 3. `composeFromAnswer`: API soạn thẻ HTML từ đúng kết quả đó (một lượt model rẻ, không gọi tool); web render thẻ trong
- *    iframe sandbox (HtmlCard.tsx).
+ *    tool với quyền của người dùng, có audit, có duyệt như mọi request, rồi dựng thẻ bằng tool `widget_render` (skill
+ *    `rendering-widgets`).
+ * 2. `checkWidgetRun`: đọc lại tin của hội thoại; kết quả cuối của run gốc sau tin prompt có file `.widget.html` → workspace
+ *    ghim file đó (`POST /me/workspace/widgets`, hoặc version mới khi "Dựng lại"); kết quả không có thẻ → báo rõ và cho
+ *    mở hội thoại; agent hỏi lại hoặc xin duyệt → cần người dùng mở hội thoại.
+ *
+ * Việc đang dựng chỉ giữ trong bộ nhớ của trang (`pendingRuns`, còn khi chuyển trang trong app); tải lại trang thì việc vẫn
+ * chạy trong hội thoại và thẻ ghim được từ đó.
  */
 
-/** Nhắc agent trả lời gọn, có số liệu, vì câu trả lời sẽ được soạn thành widget. */
+/** Nhắc agent dựng thẻ, vì câu trả lời sẽ thành widget của workspace. */
 function agentPrompt(prompt: string): string {
-  return `${prompt}\n\n(Người dùng tạo widget cho workspace: dựng thẻ bằng widget_render nếu được; trả lời ngắn gọn các con `
-    + 'số chính kèm đơn vị, so sánh nếu có, và việc cần làm tiếp nếu có.)';
+  return `${prompt}\n\n(Người dùng tạo widget cho workspace: dựng một thẻ bằng widget_render theo skill rendering-widgets; `
+    + 'trả lời ngắn gọn các con số chính kèm đơn vị, so sánh nếu có, và việc cần làm tiếp nếu có.)';
 }
 
 export async function startWidgetRun(prompt: string, agentId: string, devUser: string) {
@@ -32,33 +35,84 @@ export async function askAgain(conversationId: string, prompt: string, agentId: 
 export type RunCheck =
   | { state: 'running' }
   | { state: 'needs_you' }
-  /** `widgetFileId`: agent đã tự dựng thẻ bằng tool `widget_render` (file `.widget.html` đính kèm kết quả). */
+  /** `widgetFileId`: file `.widget.html` agent dựng bằng `widget_render`, đính kèm kết quả; không có = agent chưa dựng thẻ. */
   | { state: 'answered'; messageId: string; widgetFileId?: string };
 
-export async function checkWidgetRun(widget: UserWidget, devUser: string, signal?: AbortSignal): Promise<RunCheck> {
-  if (!widget.conversationId || !widget.askedMessageId) return { state: 'running' };
-  const page = await listMessages(widget.conversationId, { devUser, signal });
+export async function checkWidgetRun(run: { conversationId?: string; askedMessageId?: string }, devUser: string,
+  signal?: AbortSignal): Promise<RunCheck> {
+  if (!run.conversationId || !run.askedMessageId) return { state: 'running' };
+  const page = await listMessages(run.conversationId, { devUser, signal });
   const items: Message[] = page.items;
-  const asked = items.find((item) => item.message_id === widget.askedMessageId);
+  const asked = items.find((item) => item.message_id === run.askedMessageId);
   if (!asked) return { state: 'running' };
   // Chỉ tin của run gốc (không thuộc việc con) sau tin prompt.
   const after = items.filter((item) => item.sequence > asked.sequence && !item.thread_id);
   const result = after.find((item) => item.kind === 'result');
   if (result) {
-    const card = (result.attachments ?? []).find(isWidgetAttachment);
+    const card = (result.attachments ?? []).filter(isWidgetAttachment).at(-1);
     return { state: 'answered', messageId: result.message_id, widgetFileId: card?.file_id };
   }
   const waiting = after.some((item) => (item.kind === 'question' || item.kind === 'approval') && !item.decision);
   return { state: waiting ? 'needs_you' : 'running' };
 }
 
-/** Thẻ agent đã dựng bằng `widget_render`: dùng thẳng, không cần lượt soạn. */
-export async function readAgentCard(fileId: string, devUser: string) {
-  const text = await (await fetchFileContent(fileId, { devUser })).text();
-  return parseWidgetDocument(text);
+/** Một lần dựng thẻ đang chạy (tạo mới, hoặc "Dựng lại" khi có `widgetId`). */
+export interface PendingRun {
+  id: string;
+  /** Câu prompt người dùng gõ (gửi kèm khi ghim để thẻ ghi nguồn). */
+  prompt: string;
+  agentId: string;
+  /** Widget đang dựng lại; không có = thẻ mới. */
+  widgetId?: string;
+  conversationId?: string;
+  askedMessageId?: string;
+  /**
+   * starting: đang mở hội thoại · running: agent đang làm · needs_you: agent hỏi lại/xin duyệt · saving: đang ghim thẻ ·
+   * no_card: agent trả lời mà không dựng thẻ · failed: lỗi (xem `error`).
+   */
+  status: 'starting' | 'running' | 'needs_you' | 'saving' | 'no_card' | 'failed';
+  error?: string;
 }
 
-export async function composeFromAnswer(widget: UserWidget, messageId: string, devUser: string) {
-  return composeWidget(
-    { conversation_id: widget.conversationId!, message_id: messageId, prompt: widget.prompt }, { devUser });
+export function isRunActive(run: PendingRun): boolean {
+  return run.status === 'starting' || run.status === 'running' || run.status === 'needs_you';
+}
+
+// Bộ nhớ của trang theo người dùng: rời workspace rồi quay lại vẫn thấy và theo dõi tiếp việc đang dựng.
+const runsByUser = new Map<string, PendingRun[]>();
+const listeners = new Set<() => void>();
+const EMPTY: PendingRun[] = [];
+
+function emit() {
+  listeners.forEach((listener) => listener());
+}
+
+export const pendingRuns = {
+  get: (devUser: string): PendingRun[] => runsByUser.get(devUser) ?? EMPTY,
+  add(devUser: string, run: PendingRun) {
+    runsByUser.set(devUser, [run, ...pendingRuns.get(devUser).filter((item) => item.id !== run.id)]);
+    emit();
+  },
+  update(devUser: string, id: string, patch: Partial<PendingRun>) {
+    runsByUser.set(devUser, pendingRuns.get(devUser).map((item) => (item.id === id ? { ...item, ...patch } : item)));
+    emit();
+  },
+  remove(devUser: string, id: string) {
+    runsByUser.set(devUser, pendingRuns.get(devUser).filter((item) => item.id !== id));
+    emit();
+  },
+  /** Chỉ dùng trong test. */
+  clear() {
+    runsByUser.clear();
+    emit();
+  },
+};
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function usePendingRuns(devUser: string): PendingRun[] {
+  return useSyncExternalStore(subscribe, () => pendingRuns.get(devUser), () => EMPTY);
 }

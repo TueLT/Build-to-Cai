@@ -16,8 +16,8 @@ Seed còn đồng bộ phần runtime suy ra từ Template (Spec 009 §6):
 Config editor (Spec 007) sửa agent bằng `append_edited_version`: version mới, member/role giữ
 nguyên như version gốc, profile agent cập nhật theo nội dung mới.
 
-Spec 063 §3 (C1): mọi lần ghi version (`_insert_version`) đưa byte `scripts/`/`assets/` của skill vào kho blob của org
-(blob trước, dòng DB sau — như Spec 064) và ghi `template_blobs` để GC giữ các blob đó. Template dựng từ DB (màn Template)
+Spec 063 §3 (C1) + Spec 068 §2: mọi lần ghi version (`_insert_version`) đưa byte `scripts/`/`assets/` của skill và file thẻ
+`widgets/` vào kho blob của org (blob trước, dòng DB sau — như Spec 064) và ghi `template_blobs` để GC giữ các blob đó. Template dựng từ DB (màn Template)
 không mang byte: digest phải đã có trong kho, thiếu thì từ chối (seed lại từ thư mục Template).
 """
 
@@ -90,11 +90,12 @@ def lock_org(conn: Connection, org_id: str) -> None:
     conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"template:{org_id}"})
 
 
-def store_skill_blobs(template: Template, store: BlobStore | None = None) -> set[str]:
-    """Spec 063 §3: byte file skill của Template vào kho blob của org; trả mọi digest version tham chiếu. Byte loader đã
-    đọc được `put` (trùng nội dung thì chỉ làm mới mtime); digest không có byte phải đã nằm trong kho."""
+def store_template_blobs(template: Template, store: BlobStore | None = None) -> set[str]:
+    """Spec 063 §3 / Spec 068 §2: byte file skill và file thẻ của Template vào kho blob của org; trả mọi digest version tham
+    chiếu. Byte loader đã đọc được `put` (trùng nội dung thì chỉ làm mới mtime); digest không có byte phải đã nằm trong
+    kho."""
     store = store or default_blob_store()
-    digests = template.skill_blob_digests()
+    digests = template.blob_digests()
     missing = []
     for digest in sorted(digests):
         content = template.skill_blob(digest)
@@ -105,6 +106,7 @@ def store_skill_blobs(template: Template, store: BlobStore | None = None) -> set
     if missing:
         paths = [f"skills/{skill.skill_id}/{item.path}" for skill in template.skills for item in skill.files
                  if item.sha256 in missing]
+        paths += [widget.file.path for widget in template.widgets if widget.file.sha256 in missing]
         raise TemplateError([Issue(path, "", "thiếu nội dung file trong kho blob; seed lại Template từ thư mục")
                              for path in paths])
     return digests
@@ -114,7 +116,7 @@ def _insert_version(conn: Connection, template: Template, *, created_by: str, no
     org_id = template.org_id
     content = template_content(template)
     digest = content_digest(content)
-    blob_digests = store_skill_blobs(template)
+    blob_digests = store_template_blobs(template)
     version = (conn.execute(
         select(func.max(template_versions.c.version)).where(template_versions.c.org_id == org_id)
     ).scalar_one() or 0) + 1

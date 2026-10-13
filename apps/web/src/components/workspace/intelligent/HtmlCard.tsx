@@ -11,6 +11,9 @@ import { useResolvedTheme } from '../../../lib/theme';
  *   mạng, không gửi dữ liệu ra ngoài; chỉ ảnh `data:`). Khác HtmlPreview của Spec 067 (iframe không sandbox, PoC).
  * - **Đồng bộ giao diện:** token màu theo theme hiện hành và bộ class `k-*` (CARD_KIT_CSS) — model được dặn dùng bộ này.
  * - **Co giãn:** script cầu nối đo chiều cao nội dung, gửi `cai-card:height` lên trang cha.
+ * - **Trạng thái:** thẻ đọc `window.caiCard.state` (trạng thái đã lưu) và gọi `caiCard.saveState(obj)` khi người dùng đổi gì
+ *   đó (tick việc, thêm việc, lọc); workspace lưu ở server theo người xem (Spec 068) nên máy/trình duyệt khác vẫn thấy.
+ *   Thẻ không tự lưu được vì sandbox không có storage.
  * - **Hành động:** phần tử có `data-cai-action="<câu giao việc>"` khi bấm gửi `cai-card:action`; trang cha giao việc cho agent
  *   như gõ ở ô soạn (qua kiểm quyền/duyệt bình thường). Trang cha chỉ nhận tin từ đúng iframe của thẻ.
  */
@@ -20,7 +23,7 @@ const TOKENS = [
   'blue', 'blue-soft', 'green', 'green-soft', 'amber', 'amber-soft', 'red', 'red-soft', 'purple', 'purple-soft',
 ] as const;
 
-/** Bộ class cho thẻ; giữ đồng bộ với mô tả trong `backend/task_services/widgets.py` (INSTRUCTIONS). */
+/** Bộ class cho thẻ; giữ đồng bộ với bảng class trong skill `rendering-widgets` của Template (agent dựng thẻ theo đó). */
 export const CARD_KIT_CSS = `
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:transparent;color:var(--fg);font:13px/1.5 "Inter Variable","Inter",-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
@@ -63,12 +66,15 @@ body{overflow:hidden}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 `;
 
-/** Script cầu nối: báo chiều cao, chuyển bấm `data-cai-action` lên trang cha. `nonce` để trang cha lọc tin của đúng thẻ. */
+/**
+ * Script cầu nối: báo chiều cao (đo khối `.k-card`, không đo `documentElement` — cái đó không nhỏ hơn khung hiện tại nên
+ * thẻ không co lại khi widget rộng ra),  chuyển bấm `data-cai-action` lên trang cha. `nonce` để trang cha lọc tin của đúng thẻ. */
 function bridgeScript(nonce: string): string {
   return `(function(){var n=${JSON.stringify(nonce)};
 function post(m){m.nonce=n;parent.postMessage(m,"*");}
-function h(){post({type:"cai-card:height",height:Math.ceil(document.documentElement.scrollHeight)});}
-new ResizeObserver(h).observe(document.body);window.addEventListener("load",h);h();
+var c=document.querySelector(".k-card");
+function h(){post({type:"cai-card:height",height:Math.ceil(c.getBoundingClientRect().height)});}
+new ResizeObserver(h).observe(c);window.addEventListener("load",h);h();
 document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-cai-action]");
 if(!t)return;e.preventDefault();post({type:"cai-card:action",prompt:String(t.getAttribute("data-cai-action")).slice(0,500)});});
 })();`;
@@ -84,36 +90,60 @@ function readTokens(): string {
   ].join(';');
 }
 
-export function buildCardDocument(html: string, nonce: string, tokens: string): string {
+/** Trần kích thước trạng thái thẻ (JSON) trang cha nhận lưu. */
+export const MAX_STATE_CHARS = 20_000;
+
+/** Script đặt trước nội dung: `window.caiCard` cho script của thẻ đọc/lưu trạng thái. */
+function stateScript(nonce: string, state: unknown): string {
+  const json = JSON.stringify(state ?? null).replace(/</g, '\\u003c');
+  return `(function(){var n=${JSON.stringify(nonce)};window.caiCard={state:${json},saveState:function(s){`
+    + `parent.postMessage({type:"cai-card:state",state:s,nonce:n},"*");}};})();`;
+}
+
+export function buildCardDocument(html: string, nonce: string, tokens: string, state?: unknown): string {
   const csp = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:";
   // `</script` trong HTML của model không đóng được script cầu nối vì cầu nối nằm sau và được dựng riêng.
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">`
-    + `<style>:root{${tokens}}${CARD_KIT_CSS}</style></head><body><div class="k-card">${html}</div>`
+    + `<style>:root{${tokens}}${CARD_KIT_CSS}</style><script>${stateScript(nonce, state)}</script></head><body><div class="k-card">${html}</div>`
     + `<script>${bridgeScript(nonce)}</script></body></html>`;
 }
 
 const MAX_HEIGHT = 1400;
 
-export function HtmlCard({ html, title, onAction }: { html: string; title: string; onAction?: (prompt: string) => void }) {
+export function HtmlCard({ html, title, onAction, initialState, onStateChange }: {
+  html: string; title: string; onAction?: (prompt: string) => void;
+  /** Trạng thái thẻ đã lưu; chỉ đọc khi dựng khung (lưu trạng thái mới không dựng lại iframe). */
+  initialState?: unknown;
+  onStateChange?: (state: unknown) => void;
+}) {
   const { t } = useTranslation();
   const theme = useResolvedTheme();
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(120);
   const nonce = useMemo(() => Math.random().toString(36).slice(2), []);
+  // Trạng thái mới nhất (đã lưu hoặc vừa nhận từ thẻ): đổi theme dựng lại khung vẫn giữ được.
+  const stateRef = useRef(initialState);
   // Token đọc lại khi đổi theme: thẻ dựng lại với màu của theme mới.
-  const doc = useMemo(() => buildCardDocument(html, nonce, readTokens()), [html, nonce, theme]);
+  const doc = useMemo(() => buildCardDocument(html, nonce, readTokens(), stateRef.current), [html, nonce, theme]);
   const actionRef = useRef(onAction);
   actionRef.current = onAction;
+  const stateChangeRef = useRef(onStateChange);
+  stateChangeRef.current = onStateChange;
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) return;
-      const data = event.data as { type?: string; nonce?: string; height?: number; prompt?: string } | null;
+      const data = event.data as { type?: string; nonce?: string; height?: number; prompt?: string; state?: unknown } | null;
       if (!data || data.nonce !== nonce) return;
       if (data.type === 'cai-card:height' && typeof data.height === 'number') {
         setHeight(Math.min(MAX_HEIGHT, Math.max(40, data.height)));
       } else if (data.type === 'cai-card:action' && typeof data.prompt === 'string' && data.prompt.trim()) {
         actionRef.current?.(data.prompt.trim());
+      } else if (data.type === 'cai-card:state') {
+        const json = JSON.stringify(data.state ?? null);
+        if (json.length > MAX_STATE_CHARS) return;
+        stateRef.current = JSON.parse(json);
+        stateChangeRef.current?.(stateRef.current);
       }
     };
     window.addEventListener('message', onMessage);

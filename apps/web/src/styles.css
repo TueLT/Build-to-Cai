@@ -1237,6 +1237,11 @@ button:active > .mascot-grab.is-lifted {
 /* Workspace Intelligent UI (bản thử): khối hiện dần khi widget đang dựng, thanh số liệu mọc từ trái, viền sáng khi đang dựng. */
 @keyframes iw-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes iw-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+/* Chấm "Trực tiếp" của widget platform. */
+.iw-live-dot { position: relative; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.iw-live-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: currentColor; animation: iw-live 1.8s ease-out infinite; }
+@keyframes iw-live { from { transform: scale(1); opacity: .6; } to { transform: scale(2.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .iw-live-dot::after { animation: none; } }
 @keyframes iw-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @keyframes iw-glow { 0%, 100% { box-shadow: 0 0 0 1px var(--purple-soft), 0 0 0 0 rgb(117 81 184 / 0); } 50% { box-shadow: 0 0 0 1px var(--purple), 0 8px 28px -10px rgb(117 81 184 / .45); } }
 .iw-enter { animation: iw-enter 380ms var(--ease-out) both; }

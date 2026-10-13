@@ -6,6 +6,7 @@ Field theo contract logic Spec 003/004/006 (v0.2). Đây chưa phải schema API
 
 from collections.abc import Mapping
 from datetime import date, datetime
+import re
 from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
@@ -825,17 +826,49 @@ def widget_document(title: str, html: str) -> str:
     return f"{_WIDGET_HEADER}{json.dumps({'title': title}, ensure_ascii=False)}-->\n{html}"
 
 
-def parse_widget_document(content: str) -> tuple[str, str]:
-    """Ngược của `widget_document` → (tiêu đề, HTML); file không có dòng đầu thì tiêu đề rỗng."""
+def parse_widget_header(content: str) -> tuple[dict[str, Any] | None, str]:
+    """File thẻ → (dòng đầu JSON, HTML). Không có dòng đầu, hoặc dòng đầu không phải object JSON → (None, cả file).
+    Thẻ của Template (Spec 068 §2) khai thêm `description`, `default_size`, `default_in_workspace`, `roles` ở dòng đầu."""
     import json
 
     if content.startswith(_WIDGET_HEADER) and "-->\n" in content:
         header, html = content.split("-->\n", 1)
         try:
-            return str(json.loads(header[len(_WIDGET_HEADER):]).get("title") or ""), html
+            data = json.loads(header[len(_WIDGET_HEADER):])
         except ValueError:
-            pass
-    return "", content
+            data = None
+        if isinstance(data, dict):
+            return data, html
+    return None, content
+
+
+def parse_widget_document(content: str) -> tuple[str, str]:
+    """Ngược của `widget_document` → (tiêu đề, HTML); file không có dòng đầu thì tiêu đề rỗng."""
+    header, html = parse_widget_header(content)
+    return (str(header.get("title") or ""), html) if header is not None else ("", content)
+
+
+# Kiểm thẻ dùng chung: tool `widget_render` (lỗi trả model sửa), thẻ ghim vào workspace và thẻ của Template (Spec 068).
+_NETWORK_REF = re.compile(r"""(?:src|href|action|poster|data)\s*=\s*["']?\s*(?:https?:|//)|url\(\s*["']?\s*(?:https?:|//)|@import|"""
+                          r"""\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage)\b""",
+                          re.IGNORECASE)
+WIDGET_MAX_CHARS = 60_000
+
+
+def widget_html_problem(html: str) -> str | None:
+    """Lỗi của thẻ widget để model sửa (không thay sandbox/CSP của web): rỗng, quá dài, có tài liệu đầy đủ, hay gọi mạng."""
+    text = html.strip()
+    if not text:
+        return "thẻ rỗng: html cần nội dung"
+    if len(text) > WIDGET_MAX_CHARS:
+        return f"thẻ quá dài ({len(text)} ký tự, tối đa {WIDGET_MAX_CHARS}): rút gọn"
+    if re.search(r"<\s*(?:html|head|body)\b", text, re.IGNORECASE):
+        return "chỉ trả đoạn nội dung của thẻ, không <html>/<head>/<body>"
+    found = _NETWORK_REF.search(text)
+    if found:
+        return (f"thẻ không được tải/gửi gì qua mạng hay dùng bộ nhớ trình duyệt (gặp '{found.group(0)}'): bỏ tham chiếu "
+                "đó; ảnh vẽ bằng SVG inline")
+    return None
 
 
 def files_tool_id(op: str) -> str:
