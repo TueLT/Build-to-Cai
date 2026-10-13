@@ -29,7 +29,7 @@ import { notificationKindKey } from './Topbar';
  * Template hiện hành, hội thoại gần đây và ô giao việc. Chỉ dùng dữ liệu API đang có (task, thông báo,
  * hội thoại, agent); chưa có metric nghiệp vụ, mốc thời gian task hay run tree trên task.
  */
-interface WorkspaceViewProps {
+export interface WorkspaceViewProps {
   devUser: string;
   /** Tên hiển thị của người đang đăng nhập, dùng cho lời chào. */
   userName: string;
@@ -382,18 +382,21 @@ const HIERARCHY_OPEN_KEY = 'cai.workspace.hierarchyOpen';
 
 /** Sơ đồ phân cấp agent theo Template hiện hành; thu gọn được, nhớ lựa chọn theo trình duyệt. */
 /* Memo: ô soạn giao việc (`prompt`) nằm cùng WorkspaceView — không có memo thì mỗi phím gõ dựng lại cả sơ đồ agent. */
-const HierarchySection = React.memo(function HierarchySection({ devUser, tasks, selectedAgentId, onSelectAgent }: {
+export const HierarchySection = React.memo(function HierarchySection({ devUser, tasks, selectedAgentId, onSelectAgent, bare = false }: {
   devUser: string;
   tasks: TaskView[];
   selectedAgentId: string | null;
   onSelectAgent: (id: string) => void;
+  /** Bỏ tiêu đề thu gọn: dùng khi khung bên ngoài (widget của workspace Intelligent UI) đã có tiêu đề. */
+  bare?: boolean;
 }) {
   const { t } = useTranslation();
   const { agents, parentOf, delegationHidden, error, loading, reload } = useAgentHierarchy(devUser);
   const activity = useAgentActivity(devUser);
-  const [open, setOpen] = useState(() => {
+  const [storedOpen, setOpen] = useState(() => {
     try { return window.localStorage.getItem(HIERARCHY_OPEN_KEY) !== '0'; } catch { return true; }
   });
+  const open = bare || storedOpen;
   const toggle = () => setOpen((value) => {
     try { window.localStorage.setItem(HIERARCHY_OPEN_KEY, value ? '0' : '1'); } catch { /* chỉ là tiện ích */ }
     return !value;
@@ -410,12 +413,12 @@ const HierarchySection = React.memo(function HierarchySection({ devUser, tasks, 
 
   return (
     <section aria-label={t('workspace.hierarchy.title')} className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
+      {!bare && <div className="flex items-center justify-between gap-2">
         <button type="button" aria-expanded={open} onClick={toggle} className="flex items-center gap-2 text-sm font-semibold text-[var(--foreground)]">
           {t('workspace.hierarchy.title')}
           <MorphIcon icon={ChevronDown} size={14} className={`text-[var(--muted-foreground)] transition-transform ${open ? '' : '-rotate-90'}`} />
         </button>
-      </div>
+      </div>}
       {open && (
         <>
           {loading && !agents.length && <LoadingRegion loading label={t('workspace.hierarchy.loading')} />}

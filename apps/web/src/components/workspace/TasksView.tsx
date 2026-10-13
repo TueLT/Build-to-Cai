@@ -22,6 +22,11 @@ type ViewMode = 'list' | 'board';
 const BOARD_COLUMNS: { id: TaskStatus }[] = [
   { id: 'open' }, { id: 'in_progress' }, { id: 'waiting' }, { id: 'completed' }, { id: 'failed' },
 ];
+/** Lưới của chế độ bảng (dùng chung cho skeleton): cột tối thiểu 200px, giãn đều khi còn chỗ. */
+const BOARD_GRID = 'grid grid-cols-[repeat(5,minmax(200px,1fr))] gap-3';
+const BOARD_LANE = 'min-w-0 min-h-[220px] rounded-xl border border-[var(--border)] bg-[var(--sidebar)]';
+const BOARD_LANE_HEADER = 'flex items-center gap-2 px-3 py-2.5 border-b border-[var(--border)] flex-none';
+const BOARD_CARD = 'rounded-lg border border-[var(--border)] bg-[var(--card)] p-3';
 
 interface TasksViewProps {
   /** Dữ liệu thật từ GET /api/v1/tasks (đã lọc theo quyền của X-Dev-User hiện tại). */
@@ -51,12 +56,6 @@ export function filterTasks(tasks: TaskView[], devUser: string, scope: TaskScope
     (status === 'all' || task.status === status) &&
     (!needle || task.objective.toLowerCase().includes(needle) || task.task_id.toLowerCase().includes(needle))
   );
-}
-
-/** Mã task đầy đủ dài (task_ + 32 hex); rút gọn còn prefix + 3 ký tự đầu để hiển thị, giữ đầy đủ qua title. */
-export function shortTaskId(taskId: string): string {
-  const match = /^([a-z]+_)([0-9a-f]{4,})$/i.exec(taskId);
-  return match ? `${match[1]}${match[2].slice(0, 3)}...` : taskId;
 }
 
 function EmptyState({ label }: { label: string }) {
@@ -120,17 +119,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
   );
 
   const scopes: TaskScope[] = ['mine', 'requested', 'all'];
-  const th = 'text-left font-semibold text-xs uppercase tracking-wider text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
+  const th = 'text-left font-semibold text-xs uppercase tracking-wider whitespace-nowrap text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-end gap-3">
-        <button type="button" onClick={onOpenNewTask} className="btn primary flex-none">
-          <MorphIcon icon={Plus} size={16} />
-          <span>{t('tasks.newTask')}</span>
-        </button>
-      </div>
-
+      {/* Một hàng công cụ: phạm vi + tìm kiếm, cụm lọc, cụm thao tác (chế độ xem + giao việc). Khi hẹp, mỗi cụm xuống dòng
+          nguyên khối thay vì rơi lẻ từng nút. */}
       <div className="flex flex-wrap items-center gap-2.5">
         <div role="radiogroup" aria-label={t('tasks.scopeLabel')}
           className="flex items-center h-[var(--control-height)] rounded-[var(--radius-md)] border border-[var(--border)] p-0.5 gap-0.5">
@@ -162,36 +156,44 @@ export const TasksView: React.FC<TasksViewProps> = ({
           />
         </div>
 
-        <Dropdown<KindFilter> options={kindOptions} value={kind} onChange={setKind} showCheckmark
-          aria-label={t('tasks.kindFilter')} className="flex-none" />
-        <Dropdown<'all' | TaskStatus> options={statusOptions} value={statusFilter} onChange={setStatusFilter} showCheckmark
-          aria-label={t('tasks.statusFilter')} className="flex-none" />
+        <div className="flex items-center gap-2.5 flex-none">
+          <Dropdown<KindFilter> options={kindOptions} value={kind} onChange={setKind} showCheckmark
+            aria-label={t('tasks.kindFilter')} className="flex-none" />
+          <Dropdown<'all' | TaskStatus> options={statusOptions} value={statusFilter} onChange={setStatusFilter} showCheckmark
+            aria-label={t('tasks.statusFilter')} className="flex-none" />
+        </div>
 
-        <div role="radiogroup" aria-label={t('tasks.viewMode.label')}
-          className="ml-auto flex items-center h-[var(--control-height)] rounded-[var(--radius-md)] border border-[var(--border)] p-0.5 gap-0.5 flex-none">
-          <button
-            type="button"
-            role="radio"
-            onClick={() => setViewMode('list')}
-            title={t('tasks.viewMode.list')}
-            aria-checked={viewMode === 'list'}
-            className={`inline-flex items-center justify-center h-full w-8 rounded-[calc(var(--radius-md)-2px)] transition-colors ${
-              viewMode === 'list' ? 'bg-[var(--secondary)] text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-            }`}
-          >
-            <MorphIcon icon={LayoutList} size={15} />
-          </button>
-          <button
-            type="button"
-            role="radio"
-            onClick={() => setViewMode('board')}
-            title={t('tasks.viewMode.board')}
-            aria-checked={viewMode === 'board'}
-            className={`inline-flex items-center justify-center h-full w-8 rounded-[calc(var(--radius-md)-2px)] transition-colors ${
-              viewMode === 'board' ? 'bg-[var(--secondary)] text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-            }`}
-          >
-            <MorphIcon icon={Columns} size={15} />
+        <div className="ml-auto flex items-center gap-2.5 flex-none">
+          <div role="radiogroup" aria-label={t('tasks.viewMode.label')}
+            className="flex items-center h-[var(--control-height)] rounded-[var(--radius-md)] border border-[var(--border)] p-0.5 gap-0.5 flex-none">
+            <button
+              type="button"
+              role="radio"
+              onClick={() => setViewMode('list')}
+              title={t('tasks.viewMode.list')}
+              aria-checked={viewMode === 'list'}
+              className={`inline-flex items-center justify-center h-full w-8 rounded-[calc(var(--radius-md)-2px)] transition-colors ${
+                viewMode === 'list' ? 'bg-[var(--secondary)] text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              <MorphIcon icon={LayoutList} size={15} />
+            </button>
+            <button
+              type="button"
+              role="radio"
+              onClick={() => setViewMode('board')}
+              title={t('tasks.viewMode.board')}
+              aria-checked={viewMode === 'board'}
+              className={`inline-flex items-center justify-center h-full w-8 rounded-[calc(var(--radius-md)-2px)] transition-colors ${
+                viewMode === 'board' ? 'bg-[var(--secondary)] text-[var(--foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              <MorphIcon icon={Columns} size={15} />
+            </button>
+          </div>
+          <button type="button" onClick={onOpenNewTask} className="btn primary flex-none">
+            <MorphIcon icon={Plus} size={16} />
+            <span>{t('tasks.newTask')}</span>
           </button>
         </div>
       </div>
@@ -201,9 +203,20 @@ export const TasksView: React.FC<TasksViewProps> = ({
       {!error && <LoadingRegion loading={loading} label={t('tasks.loading')}
         skeleton={viewMode === 'list' ? <SkeletonTable columns={5} /> : <BoardSkeleton />}>
       {viewMode === 'list' && (
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden">
+        // tasks-list: container query trong styles.css. Khung hẹp (mobile, hoặc có Inspector mở) thì mỗi dòng thành thẻ,
+        // không bắt cuộn ngang mới đọc được mục tiêu.
+        <div className="tasks-list rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-xs border-collapse">
+            {/* table-fixed + colgroup: cột phụ có độ rộng cố định, cột Mục tiêu nhận phần còn lại. Bảng auto layout
+                co cột Mục tiêu trước (line-clamp) nên nó luôn hẹp nhất. */}
+            <table className="tasks-table w-full table-fixed text-xs border-collapse">
+              <colgroup>
+                <col />
+                <col className="w-[22%]" />
+                <col className="w-[22%]" />
+                <col className="w-[96px]" />
+                <col className="w-[120px]" />
+              </colgroup>
               <thead>
                 <tr className="bg-[var(--sidebar)]">
                   <th className={`${th} pl-4`}>{t('tasks.columns.objective')}</th>
@@ -224,17 +237,23 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       className={`border-b border-[var(--border)] last:border-b-0 hover:bg-[var(--secondary)]/60 cursor-pointer transition-colors ${
                         selectedTaskId === task.task_id ? 'bg-[var(--secondary)]/60' : ''}`}
                     >
-                      <td className="py-2.5 pl-4 pr-3 max-w-xs">
+                      <td className="tasks-cell-objective py-2.5 pl-4 pr-3">
                         {/* Mã task (task_ + hex) không hiện cho người dùng; rê chuột vào mục tiêu để xem khi cần tra log. */}
                         <button type="button" title={task.task_id} className="font-semibold text-xs text-left text-[var(--foreground)] hover:text-[var(--blue)] line-clamp-1"
                           onClick={(event) => { event.stopPropagation(); onSelectTask(task); }}>
                           {task.objective}
                         </button>
                       </td>
-                      <td className="py-2.5 px-3 text-xs text-[var(--muted-foreground)] max-w-[180px]"><RefName refId={task.requester_ref} /></td>
-                      <td className="py-2.5 px-3 text-xs text-[var(--foreground)] max-w-[180px]"><RefName refId={task.assignee_ref} /></td>
-                      <td className="py-2.5 px-3"><AssigneeKindBadge kind={task.assignee_kind} /></td>
-                      <td className="py-2.5 pl-3 pr-4">
+                      <td className="tasks-cell-requester py-2.5 px-3 text-xs text-[var(--muted-foreground)]">
+                        <span className="tasks-cell-label">{t('tasks.columns.requester')}</span>
+                        <RefName refId={task.requester_ref} />
+                      </td>
+                      <td className="tasks-cell-assignee py-2.5 px-3 text-xs text-[var(--foreground)]">
+                        <span className="tasks-cell-label">{t('tasks.columns.assignee')}</span>
+                        <RefName refId={task.assignee_ref} />
+                      </td>
+                      <td className="tasks-cell-kind py-2.5 px-3"><AssigneeKindBadge kind={task.assignee_kind} /></td>
+                      <td className="tasks-cell-status py-2.5 pl-3 pr-4">
                         <span className={`badge ${STATUS_TONE_BADGE_CLASS[tone]}`}>{taskStatusLabel(task.status)}</span>
                       </td>
                     </tr>
@@ -248,44 +267,54 @@ export const TasksView: React.FC<TasksViewProps> = ({
       )}
 
       {viewMode === 'board' && (
-        <div className="flex gap-3 overflow-x-auto pb-2">
+        // Lưới 5 cột co giãn: vừa khung khi đủ rộng (≥ 5 × 200px), hẹp hơn thì mới cuộn ngang.
+        <div className={`${BOARD_GRID} overflow-x-auto pb-2`}>
           {BOARD_COLUMNS.map((column) => {
             const columnTasks = filteredTasks.filter((task) =>
               column.id === 'failed'
                 ? task.status === 'failed' || task.status === 'cancelled'
                 : task.status === column.id
             );
-            const tone = TASK_STATUS_TONE[column.id];
             return (
-              <div
+              // Mỗi cột là một làn có nền + viền riêng: thẻ (--card) cùng màu nền trang, không có làn thì ranh giới
+              // giữa các cột và giữa các thẻ không thấy được.
+              <section
                 key={column.id}
-                className="flex-none w-[260px] flex flex-col max-h-[calc(100vh-320px)] min-h-[220px]"
+                aria-label={taskStatusLabel(column.id)}
+                className={`${BOARD_LANE} flex flex-col max-h-[calc(100vh-320px)]`}
               >
-                <div className="px-1 pb-3 flex-none">
-                  <span className="text-xs font-bold text-[var(--foreground)] uppercase tracking-wide">{taskStatusLabel(column.id)}</span>
-                </div>
+                <header className={BOARD_LANE_HEADER}>
+                  <span className="h-2 w-2 rounded-full flex-none" style={{ background: STATUS_TONE_COLOR_VAR[TASK_STATUS_TONE[column.id]] }} />
+                  <span className="text-xs font-semibold text-[var(--foreground)] uppercase tracking-wide truncate">{taskStatusLabel(column.id)}</span>
+                  <span className="ml-auto text-xs tabular-nums text-[var(--muted-foreground)]">{columnTasks.length}</span>
+                </header>
 
-                <div className="flex-1 overflow-y-auto space-y-2.5 px-0.5">
+                <div className="flex-1 overflow-y-auto space-y-2 p-2">
                   {columnTasks.map((task) => (
                     <button
                       key={task.task_id}
                       type="button"
                       onClick={() => onSelectTask(task)}
                       title={task.objective}
-                      className="w-full text-left rounded-lg bg-[var(--card)] p-3 space-y-3 shadow-sm hover:shadow-md transition-shadow"
+                      aria-pressed={selectedTaskId === task.task_id}
+                      className={`${BOARD_CARD} w-full text-left space-y-2.5 hover:border-[var(--input)] hover:shadow-sm transition-[border-color,box-shadow] ${
+                        selectedTaskId === task.task_id ? 'border-[var(--ring)] ring-1 ring-[var(--ring)]' : ''}`}
                     >
-                      <RefName refId={task.assignee_ref} className="text-xs font-medium text-[var(--foreground)]" />
-                      <div className="flex items-center justify-between">
-                        <span className="h-3 w-3 rounded-sm flex-none" style={{ background: STATUS_TONE_COLOR_VAR[tone] }} />
-                        <span className="font-mono text-xs text-[var(--muted-foreground)]">{shortTaskId(task.task_id)}</span>
+                      {/* Mục tiêu là thứ phân biệt các thẻ; mã task không hiện cho người dùng (giống bảng). */}
+                      <p className="text-xs font-semibold text-[var(--foreground)] line-clamp-2">{task.objective}</p>
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <RefName refId={task.assignee_ref} className="text-xs text-[var(--muted-foreground)]" />
+                        {task.status === 'cancelled'
+                          ? <span className={`badge ${STATUS_TONE_BADGE_CLASS[TASK_STATUS_TONE.cancelled]} flex-none`}>{taskStatusLabel('cancelled')}</span>
+                          : <AssigneeKindBadge kind={task.assignee_kind} />}
                       </div>
                     </button>
                   ))}
                   {columnTasks.length === 0 && (
-                    <p className="text-xs text-[var(--muted-foreground)] text-center py-4">{t('tasks.boardEmpty')}</p>
+                    <p className="text-xs text-[var(--muted-foreground)] px-1 py-1">{t('tasks.boardEmpty')}</p>
                   )}
                 </div>
-              </div>
+              </section>
             );
           })}
         </div>
@@ -306,15 +335,15 @@ export const TasksView: React.FC<TasksViewProps> = ({
 /** Skeleton của chế độ bảng: cùng số cột, độ rộng và khoảng cách với cột thật. */
 function BoardSkeleton() {
   return (
-    <div aria-hidden="true" className="flex gap-3 overflow-x-hidden pb-2">
+    <div aria-hidden="true" className={`${BOARD_GRID} overflow-x-hidden pb-2`}>
       {BOARD_COLUMNS.map((column) => (
-        <div key={column.id} className="flex-none w-[260px] min-h-[220px]">
-          <div className="px-1 pb-3"><Skeleton className="h-3 w-20" /></div>
-          <div className="space-y-2.5 px-0.5">
+        <div key={column.id} className={BOARD_LANE}>
+          <div className={BOARD_LANE_HEADER}><Skeleton className="h-3 w-20" /></div>
+          <div className="space-y-2 p-2">
             {[0, 1].map((card) => (
-              <div key={card} className="rounded-lg bg-[var(--card)] p-3 space-y-3 shadow-sm">
+              <div key={card} className={`${BOARD_CARD} space-y-3`}>
                 <Skeleton className="h-3 w-3/4" />
-                <div className="flex items-center justify-between"><Skeleton className="h-3 w-3" /><Skeleton className="h-3 w-16" /></div>
+                <div className="flex items-center justify-between"><Skeleton className="h-3 w-24" /><Skeleton className="h-3 w-10" /></div>
               </div>
             ))}
           </div>

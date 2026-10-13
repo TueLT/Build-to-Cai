@@ -33,7 +33,7 @@ def test_builtin_definitions_are_source_of_tool_ids():
                         "knowledge_search", "memory", "metrics_query", "notify", "plan_update", "routine_create",
                         "routine_delete", "routine_list", "routine_update", "sandbox_run", "template_read",
                         "template_request_change", "template_update", "ticket_comment", "ticket_create", "ticket_list",
-                        "ticket_read", "ticket_update_status", "trace_read")
+                        "ticket_read", "ticket_update_status", "trace_read", "widget_render")
     assert CONTROL_TOOL_IDS == {"plan_update", "routine_create", "routine_update", "routine_delete", "template_update"}
     assert tuple(sorted(BUILTIN_TOOL_DEFINITIONS)) == TOOL_IDS
     assert all(tool_id == d.tool_id for tool_id, d in BUILTIN_TOOL_DEFINITIONS.items())
@@ -105,7 +105,9 @@ def test_builtin_required_actions_match_binding_grants():
     # requester kiểm ở service), `template_update` W (luôn thẻ duyệt của người); không grant riêng.
     ticket_writes = {"ticket_create", "ticket_comment", "ticket_update_status", "template_update"}
     assert all(d.risk_tier is ToolRiskTier.R for tool_id, d in BUILTIN_TOOL_DEFINITIONS.items()
-               if tool_id not in {"memory", "template_request_change", "files_save", "plan_update", "routine_create",
+               # `widget_render` W như files_save: tạo file thẻ mới của hội thoại (bản thử Intelligent UI).
+               if tool_id not in {"memory", "template_request_change", "files_save", "widget_render", "plan_update",
+                                  "routine_create",
                                   "routine_update", "routine_delete", "notify", *ticket_writes})
     assert all(BUILTIN_TOOL_DEFINITIONS[tool].risk_tier is ToolRiskTier.W for tool in ticket_writes)
     assert all(BUILTIN_TOOL_DEFINITIONS[tool].required_actions == ()

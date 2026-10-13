@@ -94,6 +94,13 @@ READ_ROUTES = [
     # Corpus nguồn Drive (Spec 032): trạng thái + làm mới (làm mới lặp lại an toàn, không cần Idempotency-Key).
     ("get", "/api/v1/corpora"),
     ("post", "/api/v1/corpora/{corpus_id}/refresh"),
+    # Workspace theo người (Spec 068): đọc; PUT bố cục/state và PATCH widget lưu đè có expected_version (hoặc idempotent),
+    # không cần Idempotency-Key.
+    ("get", "/api/v1/me/workspace"),
+    ("get", "/api/v1/me/workspace/widgets/{ref}/content"),
+    ("put", "/api/v1/me/workspace/layout"),
+    ("patch", "/api/v1/me/workspace/widgets/{widget_id}"),
+    ("put", "/api/v1/me/workspace/states/{ref}"),
     # Telegram gateway (Spec 027).
     ("get", "/api/v1/telegram/links"),
     ("get", "/api/v1/telegram/identities/{external_id}"),
@@ -244,6 +251,10 @@ MUTATIONS = [
     # Ticket (Spec 065): tạo ticket và bình luận.
     ("post", "/api/v1/tickets", "/api/v1/tickets", {"title": "Ticket thử", "type": "other", "description": "Mô tả"}),
     ("post", "/api/v1/tickets/{number}/comments", "/api/v1/tickets/1/comments", {"text": "Bình luận"}),
+    # Spec 068: ghim thẻ widget và "Dựng lại" (version mới) từ file `.widget.html` của hội thoại.
+    ("post", "/api/v1/me/workspace/widgets", "/api/v1/me/workspace/widgets", {"file_id": "cf_1"}),
+    ("post", "/api/v1/me/workspace/widgets/{widget_id}/versions", "/api/v1/me/workspace/widgets/wg_1/versions",
+     {"file_id": "cf_2"}),
     # Spec 057 §2: liên kết tài khoản Google của một người (`role.manage`).
     ("put", "/api/v1/members/{member_id}/google-identity", "/api/v1/members/m1/google-identity",
      {"email": "an@example.test"}),
@@ -353,6 +364,10 @@ IMPLEMENTED = {
     ("post", "/api/v1/rooms/{room_id}/open"),
     ("post", "/api/v1/messages/{message_id}/share"),
     ("get", "/api/v1/conversations/{conversation_id}/summaries"),
+    # Spec 068: workspace theo người.
+    ("get", "/api/v1/me/workspace"),
+    ("post", "/api/v1/me/workspace/widgets"),
+    ("post", "/api/v1/me/workspace/widgets/{widget_id}/versions"),
 }
 
 # (template, request path)
@@ -385,6 +400,7 @@ READ_REQUESTS = [
     ("/api/v1/conversations/{conversation_id}/summaries", "/api/v1/conversations/c1/summaries"),
     ("/api/v1/tickets", "/api/v1/tickets"),
     ("/api/v1/tickets/{number}", "/api/v1/tickets/1"),
+    ("/api/v1/me/workspace", "/api/v1/me/workspace"),
 ]
 
 PENDING_READS = [(template, path) for template, path in READ_REQUESTS if ("get", template) not in IMPLEMENTED]

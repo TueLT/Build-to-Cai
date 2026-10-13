@@ -42,7 +42,7 @@ from harness.runtime.sandbox import RunFile, file_lines
 from harness.runtime.sandbox.runtime import SandboxStore
 from harness.runtime.types import (
     FILES_READ_TOOL_ID, FILES_TOOL_IDS, ConversationFilesQuery, Evidence, ModelContext, SourceRef, ToolCallError,
-    ToolCallResult, files_tool_id,
+    ToolCallResult, files_tool_id, parse_widget_document, widget_html_problem,
 )
 
 # Trần text decode cho `read` (byte) — file lớn hơn coi như không phải text (bảng dùng sandbox_run).
@@ -171,6 +171,8 @@ class ConversationFilesTool:
             return self._list(files, run_id=run_id, scope_ref=scope_ref, call_id=call_id)
         if query.op == "write":
             return self._write(query, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources)
+        if query.op == "widget":
+            return self._widget(query, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources)
         if query.op == "keep":
             return self._keep(files, query, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources)
         wanted = (query.file_id or "").removeprefix("file:")
@@ -338,6 +340,23 @@ class ConversationFilesTool:
         pulled = self._files.pull(run_id, saved["file_id"])
         where = f" File cũng có trong /work/{pulled.name} của yêu cầu này." if pulled is not None else ""
         return _ok(call_id, self._saved_text(saved, merged) + where)
+
+    def _widget(self, query: ConversationFilesQuery, *, run_id: str, agent_id: str, call_id: str,
+                sources: Sequence[str]) -> ToolCallResult:
+        """`widget_render`: lưu thẻ HTML thành file `.widget.html` mới của hội thoại (nguồn = nguồn của run như files_save).
+        Web render trong iframe sandbox + CSP chặn mạng; ở đây chỉ trả lỗi sớm để model sửa thẻ có tham chiếu mạng."""
+        _, html = parse_widget_document(query.content or "")
+        problem = widget_html_problem(html)
+        if problem:
+            return _error(call_id, "invalid_args", problem)
+        merged = self._sources(run_id, sources)
+        saved = self._save(run_id=run_id, agent_id=agent_id, name=query.name or "widget.widget.html",
+                           content=(query.content or "").encode("utf-8"), sources=merged, call_id=call_id)
+        if isinstance(saved, ToolCallResult):
+            return saved
+        return _ok(call_id, f"Đã dựng thẻ widget (file_id {saved['file_id']}). Thẻ hiện dưới câu trả lời cuối; người dùng "
+                            "bấm được nút trong thẻ và ghim thẻ vào workspace. Câu trả lời không cần chép lại toàn bộ số "
+                            "liệu của thẻ: nêu kết luận chính và nhắc người dùng xem thẻ.")
 
     def _keep(self, files: list[RunFile], query: ConversationFilesQuery, *, run_id: str, agent_id: str, call_id: str,
               sources: Sequence[str]) -> ToolCallResult:
