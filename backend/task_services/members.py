@@ -1,7 +1,7 @@
 """Danh bạ member và tóm tắt Template cho FE (Spec 009 §2, §10).
 
-- Trường danh bạ (tên, vị trí, trách nhiệm, role, tuyến báo cáo, khả dụng) đọc được bởi mọi
-  member của org: chỉ cần viewer là principal active của org.
+- Trường danh bạ (tên, vị trí, trách nhiệm, role, tuyến báo cáo, khả dụng, agent bị tắt) đọc được bởi
+  mọi member của org: chỉ cần viewer là principal active của org.
 - Spec 057 §2: `google_email` (email Google admin đã nhập) + `google_linked` (đã đăng nhập bằng Google ít nhất một lần)
   cũng là trường danh bạ: đồng nghiệp cần email để mời họp. Sửa/gỡ ở `task_services.google_identity` (`role.manage`).
 - Instructions/model/tools/corpus của agent chỉ trả khi viewer có `agent.read` trên agent đó
@@ -158,7 +158,8 @@ class MemberServices:
             "member_id": entry.principal_id, "kind": entry.kind, "display_name": entry.display_name,
             "position": entry.position, "responsibilities": entry.responsibilities, "role_ids": list(entry.role_ids),
             "reports_to": entry.reports_to, "supervisor_ref": supervisors.get(entry.principal_id),
-            "availability": entry.availability, "agent": details,
+            "availability": entry.availability, "disabled": bool(agent is not None and agent.disabled),
+            "agent": details,
             "google_email": google[entry.principal_id].email if entry.principal_id in google else None,
             "google_linked": entry.principal_id in google and google[entry.principal_id].linked,
         }

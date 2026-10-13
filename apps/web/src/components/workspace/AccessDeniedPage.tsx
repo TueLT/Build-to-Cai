@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bot, CheckSquare, LayoutGrid, ShieldOff } from 'lucide';
+import { CheckSquare, LayoutGrid, ShieldOff, Users } from 'lucide';
 import type { NavPage } from '../../types/cai-workspace';
 import { MorphIcon } from '../common/MorphIcon';
 
@@ -13,7 +13,7 @@ export function AccessDeniedPage({ onNavigate }: { onNavigate: (page: NavPage) =
   const choices: { page: NavPage; label: string; icon: typeof LayoutGrid }[] = [
     { page: 'workspace', label: t('nav.workspace'), icon: LayoutGrid },
     { page: 'tasks', label: t('nav.tasks'), icon: CheckSquare },
-    { page: 'agents', label: t('nav.agents'), icon: Bot },
+    { page: 'members', label: t('nav.members'), icon: Users },
   ];
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center px-6 text-center">

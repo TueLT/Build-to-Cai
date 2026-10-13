@@ -304,9 +304,25 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # --- Corpus nguồn Drive (Spec 032 §1): connector.manage trên org của viewer, kiểm trước khi đọc Template ---
     ("GET", f"{V1}/corpora"): Expectation(403, f"{V1}/corpora"),
     ("POST", f"{V1}/corpora/{{corpus_id}}/refresh"): Expectation(403, f"{V1}/corpora/handbook/refresh"),
-    ("POST", f"{V1}/widgets/compose"): Expectation(
-        403, f"{V1}/widgets/compose",
-        {"conversation_id": "{conversation_id}", "message_id": "msg:x:final", "prompt": "Tổng quan"}),
+    # --- Workspace theo người (Spec 068 §4): owner rule S2 preference.* trên chính viewer; widget/file của người khác → 404 ---
+    ("GET", f"{V1}/me/workspace"): Expectation(200, f"{V1}/me/workspace", reason=(
+        "200: owner rule S2 — chỉ trả workspace của chính viewer (preference.read trên principal của mình); chưa lưu → "
+        "bố cục mặc định, không có widget của người khác.")),
+    ("PUT", f"{V1}/me/workspace/layout"): Expectation(
+        200, f"{V1}/me/workspace/layout", {"items": [], "expected_version": 0},
+        reason="200: owner rule S2 — chỉ ghi bố cục của chính viewer; ref phải là widget viewer thấy được."),
+    ("POST", f"{V1}/me/workspace/widgets"): Expectation(
+        404, f"{V1}/me/workspace/widgets", {"file_id": "{file_id}"}, reason=(
+            "404: file thuộc hội thoại viewer không đọc được (kiểm như GET /files/{id}/content) → che sự tồn tại.")),
+    ("POST", f"{V1}/me/workspace/widgets/{{widget_id}}/versions"): Expectation(
+        404, f"{V1}/me/workspace/widgets/{{widget_id}}/versions", {"file_id": "{file_id}"}, reason=HIDDEN),
+    ("PATCH", f"{V1}/me/workspace/widgets/{{widget_id}}"): Expectation(
+        404, f"{V1}/me/workspace/widgets/{{widget_id}}", {"archived": True}, reason=HIDDEN),
+    ("GET", f"{V1}/me/workspace/widgets/{{ref}}/content"): Expectation(
+        404, f"{V1}/me/workspace/widgets/{{widget_ref}}/content", reason=HIDDEN),
+    ("PUT", f"{V1}/me/workspace/states/{{ref}}"): Expectation(
+        404, f"{V1}/me/workspace/states/{{widget_ref}}", {"state": {"done": [True]}, "widget_version": "1",
+                                                          "expected_version": 0}, reason=HIDDEN),
     # --- Telegram gateway (Spec 027, ADR 012): linking self-service qua owner rule S2; resolve cho gateway cần admin.view ---
     ("POST", f"{V1}/telegram/link-codes"): Expectation(200, f"{V1}/telegram/link-codes", {}, reason=(
         "200: owner rule S2 — ai cũng tạo được code liên kết cho chính mình (identity.link trên "

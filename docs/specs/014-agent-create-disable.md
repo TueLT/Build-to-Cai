@@ -54,7 +54,7 @@
 
 ## 4. FE
 
-- Màn Tác tử (`/agents`): nút "Tạo agent" chỉ hiện khi API cho phép; form theo §2, các lựa chọn tool/corpus/delegate/effect/role chỉ gồm thứ người dùng được gắn (API trả options).
+- Màn Tác tử (`/agents`; từ 13/10/2026 nằm trong trang Thành viên: nút ở đầu danh bạ, tắt/bật ở tab Cấu hình của hồ sơ agent, badge "Đã tắt" theo `MemberView.disabled`): nút "Tạo agent" chỉ hiện khi API cho phép; form theo §2, các lựa chọn tool/corpus/delegate/effect/role chỉ gồm thứ người dùng được gắn (API trả options).
 - Nút tắt/bật trên agent có `agent.configure`; agent bị tắt hiển thị trạng thái rõ, không chat được.
 - i18n vi/en.
 

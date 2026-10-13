@@ -3227,3 +3227,31 @@ Code:
 - Danh sách việc ở sidebar vẫn liệt kê từng việc của chuỗi (mở việc nào cũng hiện cả chuỗi); "hỏi tiếp" trong luồng của
   chuỗi gắn với đoạn mới nhất và history của lượt hỏi tiếp chỉ có đoạn đó (`_follow_up_history` không đổi).
 - Giờ trong `handed_tasks` theo `DISPLAY_TIMEZONE` của file hội thoại (Asia/Ho_Chi_Minh), chưa theo múi giờ của org.
+
+## 59. Gộp trang Agent vào trang Thành viên (13/10/2026)
+
+Kế hoạch và quyết định: [merge-agents-into-members-todo.md](../specs/merge-agents-into-members-todo.md). Thay phần "màn Tác tử" ở các
+mục trước (§13, §21, Spec 014, Spec 039, Spec 048): trang `/agents` không còn; `/agents` cũ chuyển hướng sang `/members`.
+
+- **Hồ sơ agent** (Danh bạ của `/members`, `MembersView.tsx`) có tab con Tổng quan / Cấu hình / Memory. Cấu hình là trình sửa
+  cũ tách thành `AgentConfigPanel.tsx` (lưu trực tiếp, tắt/bật, chỉ đọc khi thiếu `agent.configure`). Tab Cấu hình chỉ có khi
+  đọc được `GET /agents/{id}/configuration`; 403/404 (thiếu `agent.read`, hoặc `production` → `demo_configuration_only`) thì
+  không có tab và Tổng quan hiện đủ cấu hình chỉ đọc từ `GET /members/{id}`. Có tab thì Tổng quan chỉ còn corpus và effect.
+- **Tạo agent** ở đầu danh bạ: nút "Tạo agent" khi `creation-options` trả 200; có thêm `role.manage` thì nút "Thêm" mở menu
+  Thêm người / Tạo agent. Tạo xong mở hồ sơ agent mới ở tab Cấu hình.
+- **Thay đổi chưa lưu:** đổi member (danh sách, sơ đồ, liên kết trong hồ sơ, "Quay lại", mở form tạo agent) hỏi "Bỏ thay đổi
+  chưa lưu?". Đổi tab con hay tab trang không mất thay đổi (TabPanel giữ panel). `beforeunload` vẫn ở trình sửa.
+- **Badge "Đã tắt"** ở danh bạ và đầu hồ sơ đọc `MemberView.disabled` (trường mới, bổ sung Spec 009 §10): agent bị tắt theo
+  Spec 014, người luôn `false`; mọi member đọc được, có cả ở `production` (nơi `GET /agents` bị 403). Agent bị tắt bị làm mờ
+  như người vắng. Danh sách agent sắp theo tên hiển thị (`compareAgentNames`).
+- **Điều hướng:** "Cấu hình agent" ở Inspector / hồ sơ agent trên sơ đồ phân cấp → `/members`, mở đúng agent ở tab Cấu hình
+  (`configureRequest` của App). Bỏ mục nav "Agent", `NavPage 'agents'`, loader lazy. `<main>` của `/members` bỏ padding đáy
+  để thanh Lưu dính đáy.
+- **Bỏ UI Spec 058 phía người gửi:** `MyChangeRequests.tsx` (+ test), luồng "Gửi yêu cầu duyệt" và key i18n `myRequests.*`,
+  `agents.request*`/`agents.confirm*`. Tab duyệt ở `/admin`, cờ `TEMPLATE_CHANGE_REQUESTS_UI` và backend 058 giữ tới đợt xóa
+  058 chung.
+- **Test.** `AgentConfigPanel.test.tsx` (thay `AgentsView.test.tsx`), `MembersView.test.tsx` (tab con, hỏi khi đổi member,
+  production không có tab Cấu hình, badge, tạo agent, menu Thêm), `i18n/screens.test.tsx` (hồ sơ agent tiếng Anh),
+  `App.test.tsx` (`/agents` → `/members`), integration `test_agent_lifecycle.py` (`disabled` trong `GET /members`, cả
+  `production`). E2E `agent-lifecycle`, `configuration-skill`, `connections`, `login` đi qua Thành viên → hồ sơ agent
+  (`openAgentConfig` trong `tests/e2e/support/workspace.ts`).

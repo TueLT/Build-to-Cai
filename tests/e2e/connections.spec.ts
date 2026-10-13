@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { apiAs, loginAs, openConnections, startConversation, switchPersona } from './support/workspace';
+import { apiAs, loginAs, openAgentConfig, openConnections, startConversation, switchPersona } from './support/workspace';
 
 /**
  * Spec 016 acceptance 8 + Spec 018 acceptance 1 (`_sample_b`): org-admin bấm Kết nối Google ở trang Kết nối → cảnh
  * báo tài khoản dùng chung → màn đồng ý giả của MCP server Google (chế độ fake: OAuth giả, dữ liệu tổng hợp, không gọi
  * Google) → quay về trang Kết nối, "đã kết nối với <email>" → chọn tool, xác nhận → người giám sát gắn `drive_search`
- * cho kb-researcher ở trang Tác tử → desk-head chat với triage-lead → kb-researcher gọi tool qua gate → kết luận cite
+ * cho kb-researcher ở tab Cấu hình của hồ sơ agent (trang Thành viên) → desk-head chat với triage-lead → kb-researcher gọi tool qua gate → kết luận cite
  * kết quả tool → admin ngắt kết nối (gỡ binding + thu hồi tài khoản). Model scripted:
  * tests/e2e/model-scripts/google-sample-b.json.
  */
@@ -17,7 +17,7 @@ const REQUESTER = 'user-b-desk-head';
 test('admin bật Google → gắn tool cho agent → chat → kết quả có citation → ngắt kết nối', async ({ page }) => {
   // Người không có connector.manage (và không giám sát mọi agent) không thấy mục "Cài đặt".
   await loginAs(page, REQUESTER);
-  await expect(page.getByRole('button', { name: 'Tác tử', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Thành viên', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cài đặt', exact: true })).toHaveCount(0);
 
   // 1. org-admin bật connector Google: xem trước tool rồi xác nhận.
@@ -65,10 +65,7 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
 
   // 2. Người giám sát gắn drive_search cho kb-researcher qua editor agent hiện có.
   await switchPersona(page, SUPERVISOR, 'Quản lý bàn dịch vụ phó');
-  await page.getByRole('button', { name: 'Tác tử', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Agent', exact: true }).getByRole('button', { name: /Tra cứu sổ tay dịch vụ/ }).click();
-  const form = page.getByRole('form', { name: 'Sửa cấu hình agent' });
-  await expect(form.getByRole('heading', { name: 'Tra cứu sổ tay dịch vụ' })).toBeVisible();
+  const form = await openAgentConfig(page, 'Tra cứu sổ tay dịch vụ');
   // Tool chọn bằng dropdown nhiều lựa chọn (tool đã bind của Template); mục đã chọn hiện thành chip.
   await form.getByRole('button', { name: 'Tools', exact: true }).click();
   const tool = form.getByRole('option', { name: /drive_search/ });
@@ -76,7 +73,7 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   await tool.click();
   await expect(form.getByRole('list', { name: 'Tools đã chọn' })).toContainText('drive_search');
   await form.getByRole('button', { name: 'Lưu và áp dụng' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Run mới sẽ dùng cấu hình này.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Lượt chạy mới sẽ dùng cấu hình này.' })).toBeVisible();
 
   // 3. Requester chạy được triage-lead (giao kb-researcher) dùng được tool; roles.yaml không có grant tool.
   await switchPersona(page, REQUESTER, 'Quản lý bàn dịch vụ chính');

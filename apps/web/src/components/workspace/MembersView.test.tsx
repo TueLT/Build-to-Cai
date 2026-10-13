@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { MembersView, orgChartNodes } from './MembersView';
-import { MANAGER, MEMBERS, REVIEWER, task, WithDirectory } from '../../test/fixtures';
+import { MANAGER, MEMBERS, REVIEWER, WithDirectory } from '../../test/fixtures';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 
 const TEMPLATE = {
@@ -65,21 +65,6 @@ describe('MembersView', () => {
     fireEvent.click(listItem('Điều phối mẫu'));
     expect(onSelect).toHaveBeenCalledWith('sample-orchestrator');
     expect(within(profileOf('Điều phối mẫu')).getByRole('heading', { name: 'Điều phối mẫu' })).toBeInTheDocument();
-  });
-
-  it('Hồ sơ: việc đang giao cho member, bấm để mở ở trang Công việc', async () => {
-    stubFetch(membersHandler);
-    const onOpenTask = vi.fn();
-    const mine = task({ task_id: 'task-1', objective: 'Rà soát mã hàng A', assignee_ref: REVIEWER });
-    render(<MemoryRouter><WithDirectory>
-      <MembersView devUser={MANAGER} selectedMemberId={REVIEWER} onSelectMember={vi.fn()}
-        tasks={[mine, task({ task_id: 'task-2', objective: 'Việc của người khác', assignee_ref: MANAGER })]} onOpenTask={onOpenTask} />
-    </WithDirectory></MemoryRouter>);
-    const profile = await screen.findByRole('article', { name: 'Chuyên viên rà soát 1' });
-    expect(within(profile).getByRole('heading', { name: 'Việc được giao · 1' })).toBeInTheDocument();
-    expect(within(profile).queryByText('Việc của người khác')).not.toBeInTheDocument();
-    fireEvent.click(within(profile).getByRole('button', { name: /Rà soát mã hàng A/ }));
-    expect(onOpenTask).toHaveBeenCalledWith(mine);
   });
 
   it('Hồ sơ: bấm cấp trên để chuyển sang hồ sơ người đó ngay trong trang', async () => {
@@ -406,5 +391,155 @@ describe('MembersView — quản trị thành viên (Spec 061)', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Sơ đồ' }));
     await screen.findByLabelText('Sơ đồ');
     expect(screen.queryByRole('region', { name: /^Chỉnh sửa / })).not.toBeInTheDocument();
+  });
+});
+
+/** Trang Agent đã gộp vào Thành viên: hồ sơ agent có tab Cấu hình (trình sửa), Memory; tạo agent từ danh bạ. */
+describe('MembersView — hồ sơ agent', () => {
+  const ORCH = 'sample-orchestrator';
+  const CONFIG = {
+    agent_id: ORCH, name: 'Điều phối mẫu', description: 'Điều phối', role: 'Điều phối', applied_revision: 0, pending_revision: null,
+    version: 0, template_version: 3, instructions: 'Điều phối việc.', model_ref: 'model-a', model_catalog: ['model-a'],
+    model_labels: {}, delegate_agent_ids: [], tool_ids: [], tool_catalog: [], skill_ids: [], skill_catalog: [],
+  };
+  const MEMORY = { agent_id: ORCH, items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } };
+  const OPTIONS = {
+    template_version: 3, supervisor_roles: ['ops-manager'], model_catalog: ['model-a'], model_labels: {}, default_model_ref: 'model-a',
+    tool_options: [], corpus_options: [], skill_options: [], effect_options: [], delegate_options: [], parent_options: [],
+  };
+
+  /** Danh bạ + cấu hình agent; `config` = null thì GET cấu hình trả `demo_configuration_only` (như `production`). */
+  function agentHandler({ config = CONFIG as object | null, members = MEMBERS, extra }: {
+    config?: object | null; members?: typeof MEMBERS; extra?: (url: string, init?: RequestInit) => Response | undefined;
+  } = {}) {
+    return (url: string, init?: RequestInit) => {
+      const handled = extra?.(url, init);
+      if (handled) return handled;
+      if (url.includes(`/api/v1/agents/${ORCH}/configuration`)) {
+        return config ? jsonResponse(config) : errorResponse(403, 'demo_configuration_only', 'Config editor chỉ bật ở local/test/demo');
+      }
+      if (url.includes('/memory')) return jsonResponse(MEMORY);
+      if (url.includes(`/api/v1/members/${ORCH}`)) {
+        return jsonResponse({ ...members.find((item) => item.member_id === ORCH), agent: { instructions: 'Điều phối việc.',
+          model_ref: 'model-a', tools: ['metrics_query'], corpora: ['stock-policy'], effects: ['assign_task'], delegate_ids: [] } });
+      }
+      if (url.includes('/api/v1/members')) {
+        const kind = new URL(url, 'http://test').searchParams.get('kind');
+        return jsonResponse({ items: members.filter((item) => !kind || item.kind === kind), next_cursor: null });
+      }
+      return undefined;
+    };
+  }
+
+  function renderAgent(selectedMemberId: string | null = ORCH) {
+    render(<MemoryRouter><WithDirectory>
+      <MembersView devUser={MANAGER} selectedMemberId={selectedMemberId} onSelectMember={vi.fn()} />
+    </WithDirectory></MemoryRouter>);
+  }
+
+  it('tab Cấu hình: sửa giữ nguyên khi đổi tab con; đổi member khi còn thay đổi chưa lưu thì hỏi trước', async () => {
+    stubFetch(agentHandler());
+    renderAgent();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Cấu hình' }));
+    fireEvent.change(await screen.findByLabelText('Instructions'), { target: { value: 'Hướng dẫn mới' } });
+    // Đổi tab con không mất gì, không hỏi.
+    fireEvent.click(screen.getByRole('tab', { name: 'Tổng quan' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Cấu hình' }));
+    expect(screen.getByLabelText('Instructions')).toHaveValue('Hướng dẫn mới');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Chọn người khác: hỏi; Hủy thì ở lại với thay đổi.
+    fireEvent.click(listItem('Chuyên viên rà soát 1'));
+    const dialog = screen.getByRole('dialog', { name: 'Bỏ thay đổi chưa lưu?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hủy' }));
+    expect(profileOf('Điều phối mẫu')).toBeInTheDocument();
+    expect(screen.getByLabelText('Instructions')).toHaveValue('Hướng dẫn mới');
+
+    // Bỏ thay đổi thì chuyển.
+    fireEvent.click(listItem('Chuyên viên rà soát 1'));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Bỏ thay đổi chưa lưu?' })).getByRole('button', { name: 'Bỏ thay đổi' }));
+    expect(await screen.findByRole('article', { name: 'Chuyên viên rà soát 1' })).toBeInTheDocument();
+    // Hồ sơ người không có tab con.
+    expect(screen.queryByRole('tab', { name: 'Cấu hình' })).not.toBeInTheDocument();
+  });
+
+  it('có tab Cấu hình thì Tổng quan chỉ còn corpus và effect; tab Memory hiện kho memory', async () => {
+    stubFetch(agentHandler());
+    renderAgent();
+    expect(await screen.findByRole('tab', { name: 'Cấu hình' })).toBeInTheDocument();
+    const profile = profileOf('Điều phối mẫu');
+    expect(await within(profile).findByRole('heading', { name: 'Tri thức và effect' })).toBeInTheDocument();
+    expect(await within(profile).findByText('stock-policy')).toBeInTheDocument();
+    expect(within(profile).queryByText('metrics_query')).not.toBeInTheDocument();
+    expect(within(profile).queryByRole('button', { name: 'Xem instructions' })).not.toBeInTheDocument();
+    // Không còn nút "Cấu hình" sang trang khác.
+    expect(within(profile).queryByRole('button', { name: 'Cấu hình' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Memory' }));
+    expect(await screen.findByText('Kho memory còn trống.')).toBeInTheDocument();
+  });
+
+  it('production (GET cấu hình bị demo_configuration_only): không có tab Cấu hình, Tổng quan hiện đủ cấu hình chỉ đọc', async () => {
+    stubFetch(agentHandler({ config: null }));
+    renderAgent();
+    const profile = await screen.findByRole('article', { name: 'Điều phối mẫu' });
+    expect(await within(profile).findByRole('heading', { name: 'Cấu hình agent' })).toBeInTheDocument();
+    expect(await within(profile).findByText('metrics_query')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Cấu hình' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Tổng quan' })).toBeInTheDocument();
+  });
+
+  it('agent bị tắt (MemberView.disabled) có badge ở danh sách và đầu hồ sơ', async () => {
+    const members = MEMBERS.map((item) => (item.member_id === ORCH ? { ...item, disabled: true } : item));
+    stubFetch(agentHandler({ members }));
+    renderAgent();
+    expect(await within(await screen.findByRole('article', { name: 'Điều phối mẫu' })).findByText('Đã tắt')).toBeInTheDocument();
+    await waitFor(() => expect(within(listItem('Điều phối mẫu')).getByText('Đã tắt')).toBeInTheDocument());
+  });
+
+  it('Spec 014: có agent.create thì tạo agent ngay trong danh bạ; tạo xong mở hồ sơ agent mới ở tab Cấu hình', async () => {
+    let created = false;
+    const NEW = { member_id: 'kho-moi', kind: 'agent' as const, display_name: 'Kho mới', position: 'Tra cứu', responsibilities: '',
+      role_ids: [], reports_to: null, supervisor_ref: MANAGER, availability: 'available' as const, agent: null };
+    const stub = stubFetch(agentHandler({
+      members: MEMBERS,
+      extra: (url, init) => {
+        if (url.includes('/creation-options')) return jsonResponse(OPTIONS);
+        if (url.endsWith('/api/v1/agents') && init?.method === 'POST') {
+          created = true;
+          return jsonResponse({ agent_id: 'kho-moi', template_version: 4, disabled: false, revision: 0 }, 201);
+        }
+        if (url.includes('/api/v1/agents/kho-moi/configuration')) return jsonResponse({ ...CONFIG, agent_id: 'kho-moi', name: 'Kho mới' });
+        if (url.includes('/api/v1/members') && !url.includes('/members/') && created) {
+          return jsonResponse({ items: [...MEMBERS, NEW], next_cursor: null });
+        }
+        return undefined;
+      },
+    }));
+    renderAgent(null);
+    // Không có role.manage: chỉ một nút "Tạo agent", không có menu.
+    fireEvent.click(await screen.findByRole('button', { name: 'Tạo agent' }));
+    const form = screen.getByRole('form', { name: 'Tạo agent mới' });
+    fireEvent.change(screen.getByLabelText(/ID agent/), { target: { value: 'kho-moi' } });
+    fireEvent.change(screen.getByLabelText('Tên agent'), { target: { value: 'Kho mới' } });
+    fireEvent.change(screen.getByLabelText('Chuyên môn'), { target: { value: 'Tra cứu' } });
+    fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Chỉ dẫn' } });
+    fireEvent.submit(form);
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã tạo agent kho-moi (Template v4).');
+    expect(stub.calls.filter((call) => call.method === 'POST')[0].body).toMatchObject({ member_id: 'kho-moi', expected_template_version: 3 });
+    const profile = await screen.findByRole('article', { name: 'Kho mới' });
+    expect(await within(profile).findByRole('tab', { name: 'Cấu hình' })).toHaveAttribute('aria-selected', 'true');
+    expect(await within(profile).findByRole('form', { name: 'Sửa cấu hình agent' })).toBeInTheDocument();
+  });
+
+  it('có cả role.manage và agent.create: nút "Thêm" mở menu Thêm người / Tạo agent', async () => {
+    stubFetch(agentHandler({ extra: (url) => url.includes('/creation-options') ? jsonResponse(OPTIONS)
+      : url.includes('/api/v1/admin/roles') ? jsonResponse({ template_version: 3, can_manage: true, roles: [], actions: [] }) : undefined }));
+    renderAgent(null);
+    fireEvent.click(await screen.findByRole('button', { name: 'Thêm' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Tạo agent' }));
+    expect(screen.getByRole('form', { name: 'Tạo agent mới' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Thêm người' }));
+    expect(screen.getByRole('dialog', { name: 'Thêm thành viên' })).toBeInTheDocument();
   });
 });

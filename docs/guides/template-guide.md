@@ -183,7 +183,7 @@ reasoning_effort: high    # minimal | low | medium | high; không khai = theo m�
 
 - Gửi thành `reasoning.effort` của lượt model, ghi đè giá trị của mục catalog. Model không nhận tham số thì platform gọi
   lại không có tham số (như cơ chế hiện có của catalog).
-- Sửa được ở trang Tác tử (người có `agent.configure`); run đang chạy giữ giá trị đã pin.
+- Sửa được ở tab Cấu hình của hồ sơ agent, trang Thành viên (người có `agent.configure`); run đang chạy giữ giá trị đã pin.
 
 **Phạm vi tài nguyên theo agent — `connector_scopes` (Spec 039):** tool khai **một lần** trong `tools.yaml`; agent nào
 được thấy/ghi tài nguyên nào (ví dụ thư mục Drive) khai ngay trên agent, tách đọc và ghi:
@@ -206,7 +206,7 @@ connector_scopes:
   chối khi gọi tool của connector đó (`scope_required`) — thêm `connector_scopes` cho agent đó.
 - Agent con chỉ dùng phạm vi của chính nó (phạm vi agent cha không truyền xuống); người chạy vẫn cần `agent.execute` trên
   cả chuỗi.
-- Editor ở trang Tác tử sửa được phạm vi: đọc chọn trong các tham chiếu Template đã khai cho connector, ghi chỉ thu hẹp.
+- Trình sửa ở tab Cấu hình của hồ sơ agent (trang Thành viên) sửa được phạm vi: đọc chọn trong các tham chiếu Template đã khai cho connector, ghi chỉ thu hẹp.
 
 ### 4.3a. `interaction` — agent điều phối tranh luận (Spec 019)
 
@@ -338,7 +338,7 @@ của corpus `outline` theo mục lục (§4.5). Agent có corpus `indexed` gắ
       risk_tier: R                          # R/RX: đọc; W/X: ghi (chỉ qua effect, xem §4.8)
 ```
 
-Server phải có trong **danh mục connector** của môi trường (`CAI_MCP_DIRECTORY_FILE`, local: `configs/environments/local/mcp-directory.yaml`). Cách thường dùng: admin bật connector ở trang **Kết nối** (platform tự thêm binding vào `tools.yaml` ở Template version mới), rồi người giám sát gắn tool cho agent ở trang Tác tử. Local có sẵn `servicedesk` (fixture) và `google-workspace` (Google Drive/Sheets, xem `docs/guides/google-drive-mcp-setup.md`). Trang Kết nối chỉ bật tool đọc; tool server khai `readOnlyHint: false` hiện "tool ghi" và không chọn được (khai theo mục d).
+Server phải có trong **danh mục connector** của môi trường (`CAI_MCP_DIRECTORY_FILE`, local: `configs/environments/local/mcp-directory.yaml`). Cách thường dùng: admin bật connector ở trang **Kết nối** (platform tự thêm binding vào `tools.yaml` ở Template version mới), rồi người giám sát gắn tool cho agent ở tab Cấu hình của hồ sơ agent (trang Thành viên). Local có sẵn `servicedesk` (fixture) và `google-workspace` (Google Drive/Sheets, xem `docs/guides/google-drive-mcp-setup.md`). Trang Kết nối chỉ bật tool đọc; tool server khai `readOnlyHint: false` hiện "tool ghi" và không chọn được (khai theo mục d).
 
 **Giới hạn thư mục cho tool Google (Spec 032, Spec 039):** khai thư mục ở `connector_scopes.google-workspace` của **agent**
 (§4.3), không ở binding: tool chỉ tìm/đọc/ghi file nằm trong cây thư mục đó (thư mục con được, thư mục anh em không); vi

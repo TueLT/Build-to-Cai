@@ -18,8 +18,12 @@ from sqlalchemy import select
 
 from api.main import create_app
 from harness.coordination import runner
+from harness.runtime.types import widget_document
 from persistence.checkpoint import postgres_checkpointer
-from persistence.schema import assignments, messages, notifications, turn_requests
+from persistence.sandbox import PgRunConversationFiles
+from persistence.schema import (
+    assignments, messages, notifications, turn_requests, workspace_layouts, workspace_widget_states,
+)
 from task_services.platform import PlatformServices
 from template.repository import policy_repository
 from tests.route_authorization import PUBLIC_ROUTES, PUBLIC_STATUS, ROUTES, app_routes, fill
@@ -77,6 +81,17 @@ def seeded(engine, database_url):
             uploaded = client.post(f"/api/v1/conversations/{conversation_id}/files", headers=headers(MANAGER),
                                    files={"file": ("ton-kho.csv", b"kho,so_luong\nkho-a,10\n", "text/csv")})
             assert uploaded.status_code == 201, uploaded.text
+            # Spec 068: một thẻ widget của người khác (agent lưu file `.widget.html`, người đó ghim vào workspace); member
+            # không role bắt đầu từ workspace chưa lưu (PUT bố cục với expected_version 0).
+            card = PgRunConversationFiles(engine, max_file_bytes=100_000, max_saved_per_run=5).save(
+                run_id=processed.run_id, agent_id=ORCH, name="tong-quan.widget.html",
+                content=widget_document("Tổng quan", '<div class="k-stat">42</div>').encode(), sources=[])
+            pinned = client.post("/api/v1/me/workspace/widgets", headers=headers(MANAGER),
+                                 json={"file_id": card["file_id"]})
+            assert pinned.status_code == 201, pinned.text
+            with engine.begin() as conn:
+                for table in (workspace_layouts, workspace_widget_states):
+                    conn.execute(table.delete().where(table.c.principal_id == NO_ROLE))
             ids = {
                 "conversation_id": conversation_id, "request_id": request_id, "run_id": processed.run_id,
                 "proposal_id": run["proposal_id"], "task_id": effect["task_ref"], "notification_id": notification_id,
@@ -86,12 +101,15 @@ def seeded(engine, database_url):
                 "room_id": "phong-kiem-thu", "message_id": message_id,
                 # Spec 056: role có thật của `_sample` (403 là do quyền, không phải dữ liệu).
                 "role_id": "org-admin",
+                "widget_id": pinned.json()["widget"]["widget_id"], "widget_ref": pinned.json()["widget"]["ref"],
             }
             assert all(ids.values()), ids
             # Tiền đề: resource tồn tại và chủ của nó truy cập được (403 bên dưới là do quyền, không phải dữ liệu).
             assert client.get(f"/api/v1/tasks/{ids['task_id']}", headers=headers(REVIEWER)).status_code == 200
             assert client.get(f"/api/v1/routines/{ROUTINE}", headers=headers(MANAGER)).status_code == 200
             assert client.get(f"/api/v1/conversations/{conversation_id}/threads/{thread_id}",
+                              headers=headers(MANAGER)).status_code == 200
+            assert client.get(f"/api/v1/me/workspace/widgets/{ids['widget_ref']}/content",
                               headers=headers(MANAGER)).status_code == 200
             yield client, ids
 
