@@ -76,6 +76,8 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --transition: 150ms var(--ease-out);
   --transition-panel: 240ms var(--ease-out);
+  /* Inspector (panel phải) trượt chậm hơn một chút, khớp INSPECTOR_SLIDE_MS trong App.tsx. */
+  --transition-inspector: 380ms var(--ease-out);
   --shadow: 0 12px 36px rgb(0 0 0 / .13);
   /* Hộp thoại: lớp phủ không blur nên khung cần bóng rõ hơn để tách khỏi nền. */
   --shadow-dialog: 0 24px 56px rgb(0 0 0 / .16), 0 2px 8px rgb(0 0 0 / .06);
@@ -557,9 +559,13 @@ a:focus-visible,
   z-index: 15;
 }
 
-/* Đang trượt: cho panel tràn sang trái đè lên <main>. */
-.inspector-wrap.open {
+/* Đang trượt vào (open) hoặc trượt ra (closing): cho panel tràn sang trái đè lên <main>. */
+.inspector-wrap.open,
+.inspector-wrap.closing {
   overflow: visible;
+}
+.inspector-wrap.closing .inspector {
+  box-shadow: var(--shadow);
 }
 
 .inspector-wrap.docked {
@@ -577,7 +583,7 @@ a:focus-visible,
   overflow-y: auto;
   background: var(--background);
   transform: translateX(100%);
-  transition: transform var(--transition-panel), box-shadow var(--transition-panel);
+  transition: transform var(--transition-inspector), box-shadow var(--transition-inspector);
 }
 
 .inspector-wrap.open .inspector {
@@ -1225,4 +1231,21 @@ button:active > .mascot-grab.is-lifted {
   .animate-fadeIn, .animate-fadeOut, .animate-overlayIn, .animate-overlayOut, .animate-spin, .animate-pulse {
     animation: none !important;
   }
+}
+
+/* Workspace Intelligent UI (bản thử): khối hiện dần khi widget đang dựng, thanh số liệu mọc từ trái, viền sáng khi đang dựng. */
+@keyframes iw-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes iw-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes iw-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes iw-glow { 0%, 100% { box-shadow: 0 0 0 1px var(--purple-soft), 0 0 0 0 rgb(117 81 184 / 0); } 50% { box-shadow: 0 0 0 1px var(--purple), 0 8px 28px -10px rgb(117 81 184 / .45); } }
+.iw-enter { animation: iw-enter 380ms var(--ease-out) both; }
+.iw-grow { transform-origin: left center; animation: iw-grow 700ms var(--ease-out) both; }
+.iw-shimmer {
+  background: linear-gradient(90deg, var(--secondary) 0%, var(--purple-soft) 40%, var(--secondary) 80%);
+  background-size: 200% 100%;
+  animation: iw-shimmer 1.4s linear infinite;
+}
+.iw-generating { animation: iw-glow 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .iw-enter, .iw-grow, .iw-shimmer, .iw-generating { animation: none; }
 }
