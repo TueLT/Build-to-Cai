@@ -1,8 +1,8 @@
 ---
 skill_id: building-dashboards
 name: Building fleet dashboards
-description: Dùng khi requester hoặc một routine cần dashboard / bảng điều khiển đội xe; dựng spec JSON từ số liệu agent chuyên môn, chạy script của skill trong sandbox_run rồi lưu HTML bằng files_save
-required_tools: [sandbox_run, files_save]
+description: Dùng khi requester hoặc một routine cần dashboard / bảng điều khiển đội xe; gọi fleet_get_dashboard một lần (spec dựng sẵn từ KPI đầu ca 06:00), chạy script của skill trong một sandbox_run rồi lưu HTML bằng files_save — không lập kế hoạch, không giao việc
+required_tools: [fleet_get_dashboard, sandbox_run, files_save]
 ---
 # Dựng dashboard đội xe (HTML)
 
@@ -13,53 +13,38 @@ câu trả lời. Báo cáo Word/Excel thì dùng skill creating-docx / creating
 
 ## Luật bắt buộc
 
-- **Không tự viết HTML/JS/CSS.** Chỉ dựng spec JSON; khung cố định nằm ở `assets/dashboard.html` của skill, script
-  `build_dashboard.py` nhúng spec vào khung.
-- Số chỉ từ kết quả agent chuyên môn trong yêu cầu này; không bịa, không ước lượng. Thiếu số thì bỏ ô/bảng đó và nêu ở
-  câu trả lời.
-- `data_as_of` = mốc dữ liệu (sim_now / data_as_of) trong kết quả tool chỉ số; mọi số trên một dashboard cùng một mốc.
+- Đúng ba lời gọi: `fleet_get_dashboard` → `sandbox_run` → `files_save`. **Không** gọi `plan_update`, **không** giao
+  việc cho agent chuyên môn, không export thêm.
+- **Không tự viết HTML/JS/CSS, không tự dựng hay sửa spec.** Spec (ô KPI, biểu đồ, bảng, nguồn, `data_as_of`) do tool
+  dựng sẵn từ bảng KPI tính sẵn; sandbox đọc nguyên văn file đó — không gõ lại số vào code.
+- `fleet_get_dashboard` lỗi hoặc `build` báo lỗi → nói rõ lỗi với requester rồi dừng; không chuyển sang giao việc hay
+  tự tính số để thay.
+- Requester cần thêm chỉ số ngoài dashboard (trạm sạc, danh sách xe, nguyên nhân…) → vẫn dựng dashboard như trên, rồi
+  nói phần đó không có trong dashboard và hỏi có cần phân tích riêng không.
 
 ## Cách làm
 
-1. Lấy số: giao song song A02 (`fleet_get_readiness`), A03 (`fleet_get_station_metrics`), A04
-   (`fleet_get_demand_fulfillment`) — cùng phạm vi và mốc, yêu cầu trả tử số, mẫu số, mốc dữ liệu. Biểu đồ xu hướng
-   cần chuỗi thời gian thì nhờ agent đó export (`fleet_export_*`); file CSV của agent con có trong sandbox của bạn —
-   đọc để đưa vào `charts`, không tự tính chỉ số mới.
-2. Một lần `sandbox_run`:
+1. `fleet_get_dashboard` một lần; `ngay` (YYYY-MM-DD) chỉ khi requester nêu ngày, trống = ngày của dữ liệu hiện tại.
+   Kết quả là file của yêu cầu (`name` dạng `fleet-get-dashboard-….json`, bạn không thấy nội dung) kèm `meta`: mốc
+   snapshot (`snapshot`, `snapshot_so_sanh`), số chính toàn đội (`toan_doi`, `toan_doi_so_sanh`), theo khu vực
+   (`khu_vuc`), `limitations`.
+2. Một lần `sandbox_run`, thay `<name>` bằng đúng `name` trong kết quả bước 1:
 
 ```python
-import sys; sys.path.insert(0, "/work/skills/building-dashboards/scripts")
+import glob, json, sys; sys.path.insert(0, "/work/skills/building-dashboards/scripts")
 from build_dashboard import build
-spec = {
-  "title": "Dashboard đội xe", "subtitle": "Toàn đội", "data_as_of": "2026-10-12T06:00:00+07:00",
-  "kpis": [{"label": "Tỷ lệ sẵn sàng", "value": 87.5, "unit": "%", "decimals": 1,
-            "compare": {"value": 89.0, "label": "cùng giờ hôm qua"},
-            "thresholds": {"good": 90, "warn": 85, "higher_is_better": True}, "note": "350/400 xe"}],
-  "charts": [{"title": "Tỷ lệ đáp ứng theo ca", "type": "bar", "labels": ["Sáng", "Chiều", "Tối"],
-              "series": [{"name": "Đáp ứng", "values": [96.1, 92.4, None]}], "y_label": "%", "unit": "%"}],
-  "tables": [{"title": "Trạm sạc", "columns": ["Trạm", {"label": "Cổng lỗi", "type": "number",
-              "thresholds": {"good": 0, "warn": 1, "higher_is_better": False}}], "rows": [["Trạm A", 2]]}],
-  "sources": ["A02 — Tỷ lệ sẵn sàng xe (fleet_get_readiness)"],
-}
-print(build(spec))   # /work/dashboard-doi-xe_2026-10-12.html
+spec = json.load(open(glob.glob("/work/*<name>")[0], encoding="utf-8"))
+print(build(spec))   # /work/dashboard-doi-xe_<ngày của snapshot>.html
 ```
 
-3. `files_save` file vừa tạo (`file_id` `rf_…` trong kết quả `sandbox_run`), tên `dashboard-doi-xe_<YYYY-MM-DD>.html`;
-   mỗi lần chạy lưu một file mới.
-4. Câu trả lời 3–5 dòng: điều đáng chú ý nhất kèm số và mốc (dashboard hiện bên dưới, không chép lại cả bảng).
+3. `files_save` file HTML vừa tạo (`file_id` `rf_…` trong kết quả `sandbox_run`), tên
+   `dashboard-doi-xe_<YYYY-MM-DD>.html` (ngày của snapshot); mỗi lần chạy lưu một file mới.
+4. Câu trả lời 3–5 dòng lấy số từ `meta` của bước 1: điều đáng chú ý nhất kèm số và mốc ("số liệu tính đến 06:00 ngày
+   …"), chênh lệch so với hôm trước; `limitations` chỉ khi làm đổi cách đọc. Dashboard hiện bên dưới, không chép lại
+   bảng.
 
-## Schema spec
+## Script
 
-- Bắt buộc: `title`, `data_as_of` (ISO `2026-10-12` hoặc `2026-10-12T06:00:00+07:00`), `sources[]` (chuỗi), và ít nhất
-  một trong `kpis`, `charts`, `tables`. Tùy chọn: `subtitle`.
-- `kpis[]` (≤ 12): `label`, `value` (số), tùy chọn `unit`, `decimals` (0–4), `compare` {`value`, `label`} → ▲▼ chênh
-  lệch, `thresholds` {`good`, `warn`, `higher_is_better` mặc định true} → xanh/vàng/đỏ, `note` (vd tử số/mẫu số).
-- `charts[]` (≤ 8): `title`, `type` `line`|`bar`, `labels[]`, `series[]` {`name`, `values[]` cùng độ dài labels, thiếu =
-  null}; tùy chọn `x_label`, `y_label`, `unit`.
-- `tables[]` (≤ 6, ≤ 2000 dòng): `title`, `columns[]` (chuỗi = cột chữ, hoặc {`label`, `type`
-  `text`|`number`|`percent`, `decimals`, `unit`, `thresholds`}), `rows[]` = danh sách ô theo thứ tự cột (ô trống
-  null); tùy chọn `note`. Bảng có ô lọc và sắp xếp theo cột.
-- Tỷ lệ ghi theo phần trăm (87.5, không 0.875). Số kiểu numpy/pandas nhận được; NaN ở ô bảng/điểm biểu đồ thành null.
-
-Lỗi spec → `ValueError` nêu đúng trường (vd `spec.kpis[0].thresholds: …`): sửa spec rồi chạy lại. HTML vượt 2 MB bị
-từ chối (web chỉ hiện inline file ≤ 2 MB): bớt dòng bảng.
+`scripts/build_dashboard.py` kiểm schema spec (`title`, `data_as_of`, `sources[]`, `kpis[]`, `charts[]` line/bar,
+`tables[]`), nhúng spec vào khung cố định `assets/dashboard.html` qua một khối JSON và ghi `/work/<tên>.html`; HTML
+trên 2 MB bị từ chối. Tool đã trả đúng schema: lỗi `ValueError` là lỗi của tool/skill, báo requester, không tự sửa spec.

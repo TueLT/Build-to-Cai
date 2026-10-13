@@ -43,3 +43,5 @@ Thumbs.db
 
 
 .dev
+# Video giới thiệu (Remotion, không theo dõi trong repo)
+/video/

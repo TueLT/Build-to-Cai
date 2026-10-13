@@ -19,7 +19,7 @@ from domain.payload_schema import schema_issues
 from integrations.mcp_client import (
     REMOTE_MESSAGE_MAX_CHARS, McpSettings, McpTarget, call_tool, list_tools, remote_error_code, remote_error_message,
 )
-from tests.fleet_support import FLEET_DB_DIR, load_fleet_db_server, load_fleet_db_tools
+from tests.fleet_support import FLEET_DB_DIR, FLEET_TEMPLATE, load_fleet_db_server, load_fleet_db_tools
 
 server_module = load_fleet_db_server()
 lp = load_fleet_db_tools()
@@ -40,7 +40,9 @@ def target(server, token="test-fleet-db-token") -> McpTarget:
 
 
 METRIC_TOOLS = {"fleet_get_readiness": "tinh_trang_xe", "fleet_list_unready_vehicles": "tinh_trang_xe",
-                "fleet_get_station_metrics": "ha_tang_sac", "fleet_get_demand_fulfillment": "nhu_cau_khu_vuc"}
+                "fleet_get_station_metrics": "ha_tang_sac", "fleet_get_demand_fulfillment": "nhu_cau_khu_vuc",
+                # Spec 067 §2 (sửa 13/10/2026): spec dashboard từ bảng KPI, miền kpi.
+                "fleet_get_dashboard": "kpi"}
 
 
 def test_tools_are_per_domain_read_only_and_flat(server):
@@ -319,6 +321,7 @@ def test_metric_tools_check_arguments_before_db(server):
     assert code("fleet_list_unready_vehicles", {"diem_id": "D01,'x'--"}) == "invalid_argument"
     assert code("fleet_get_demand_fulfillment", {"ca": "toi"}) == "invalid_argument"
     assert code("fleet_get_station_metrics", {"moc": "2026-13-01"}) == "invalid_time"
+    assert code("fleet_get_dashboard", {"ngay": "29/09/2026"}) == "invalid_time"
     for tool in METRIC_TOOLS:
         assert code(tool, {}) == "database_unavailable"
 
@@ -374,3 +377,95 @@ def test_shift_hours_follow_the_dictionary():
     nxt = day + timedelta(days=1)
     assert [shift(day, nxt, hour) for hour in (0, 5, 6)] == ["dem", "dem", None]  # ca đêm kết thúc 06:00 hôm sau
     assert server_module._p90([5.0, 1.0, 9.0, 3.0]) == 9.0 and server_module._p90([]) is None
+
+
+# --- Tool dashboard (Spec 067 §2, sửa 13/10/2026) ---
+
+
+def _morning_rows(day: date, points: dict, areas: dict) -> list[dict]:
+    ts = datetime(day.year, day.month, day.day, 6, tzinfo=VN)
+    return [{"ts": ts, "pham_vi": level, "scope_id": scope, "kpi": kpi, "gia_tri": value}
+            for level, scopes in (("diem", points), ("khu_vuc", areas)) for scope, values in scopes.items()
+            for kpi, value in values.items()]
+
+
+def _scope(ready: int, repair: int = 0, parts: int = 0, charging: int = 0, locked: int = 0,
+           demand: float | None = None) -> dict:
+    values = {"so_xe_san_sang": ready, "so_xe_sua_chua": repair, "so_xe_cho_phu_tung": parts, "so_xe_bao_duong": 0,
+              "so_xe_cho_sac": charging, "so_xe_khoa_phap_ly": locked,
+              "ty_le_san_sang": round(100 * ready / (ready + repair + charging + locked), 2)}
+    return values | ({"ty_le_dap_ung_nhu_cau": demand} if demand is not None else {})
+
+
+def _build_dashboard_script():
+    import importlib.util
+
+    path = FLEET_TEMPLATE / "skills" / "building-dashboards" / "scripts" / "build_dashboard.py"
+    spec = importlib.util.spec_from_file_location("gsm_build_dashboard_unit", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_dashboard_spec_weights_fleet_totals_and_passes_the_skill_schema(tmp_path):
+    """Toàn đội = cộng cấp điểm, tỷ lệ = Σ sẵn sàng / Σ tổng xe (không trung bình tỷ lệ); khu vực giữ nguyên số của
+    snapshot; so sánh 06:00 hôm trước; đáp ứng = khu vực thấp nhất (snapshot không có số chuyến nên không có toàn đội);
+    spec qua được build_dashboard của skill."""
+    day = date(2026, 9, 29)
+    # P1: 9/10 xe sẵn sàng, P2: 15/30 → trung bình tỷ lệ 70 %, đúng là 24/40 = 60 %.
+    rows = _morning_rows(day, {"P1": _scope(9, repair=1, parts=1), "P2": _scope(15, repair=5, charging=8, locked=2)},
+                         {"A": _scope(9, repair=1, parts=1, demand=97.5),
+                          "B": _scope(15, repair=5, charging=8, locked=2, demand=91.0)})
+    rows += _morning_rows(day - timedelta(days=1), {"P1": _scope(10), "P2": _scope(20, charging=10)},
+                          {"A": _scope(10, demand=99.0), "B": _scope(20, charging=10, demand=93.5)})
+    index = server_module.snapshot_index(rows)
+    at = datetime(2026, 9, 29, 6, tzinfo=VN)
+    spec, summary, notes = server_module.dashboard_spec(index, at)
+    assert summary["toan_doi"] == {"tong_xe": 40, "so_xe_san_sang": 24, "so_xe_sua_chua": 6, "so_xe_bao_duong": 0,
+                                   "so_xe_cho_sac": 8, "so_xe_khoa_phap_ly": 2, "so_xe_cho_phu_tung": 1,
+                                   "ty_le_san_sang": 60.0}
+    assert summary["toan_doi_so_sanh"]["ty_le_san_sang"] == 75.0 and notes == []
+    assert summary["khu_vuc"]["B"] == {"tong_xe": 30, "ty_le_san_sang": 50.0, "ty_le_dap_ung_nhu_cau": 91.0}
+    assert (summary["snapshot"], summary["snapshot_so_sanh"]) == ("2026-09-29T06:00:00+07:00",
+                                                                  "2026-09-28T06:00:00+07:00")
+    kpis = {kpi["label"]: kpi for kpi in spec["kpis"]}
+    rate = kpis["Tỷ lệ sẵn sàng toàn đội"]
+    assert (rate["value"], rate["compare"], rate["note"]) == (60.0, {"value": 75.0, "label": "06:00 28/09"},
+                                                               "24/40 xe sẵn sàng")
+    assert kpis["Xe chờ sạc"]["compare"]["value"] == 10 and kpis["Xe chờ sạc"]["higher_is_better"] is False
+    served = kpis["Đáp ứng nhu cầu ca đêm qua – khu vực thấp nhất"]
+    assert (served["value"], served["compare"]["value"]) == (91.0, 93.5) and served["note"].startswith("B;")
+    trend, reasons, by_area = spec["charts"]
+    assert trend["labels"] == [f"{d:02d}/09" for d in range(23, 30)]
+    assert trend["series"][0] == {"name": "Toàn đội", "values": [None] * 5 + [75.0, 60.0]}
+    assert trend["series"][1] == {"name": "A", "values": [None] * 5 + [100.0, 90.0]}
+    # Lý do chia hết xe chưa sẵn sàng: chờ phụ tùng, sửa chữa khác, chờ sạc, bảo dưỡng, khóa pháp lý.
+    assert [series["values"] for series in reasons["series"]] == [[1, 5, 8, 0, 2], [0, 0, 10, 0, 0]]
+    assert by_area["labels"] == ["A", "B"] and by_area["series"][1]["values"] == [97.5, 91.0]
+    assert spec["tables"][0]["rows"][-1] == ["Toàn đội", 40, 24, 60.0, 8, 6, 1, 0, 2, None]
+    bd = _build_dashboard_script()
+    path = bd.build(spec, directory=str(tmp_path))
+    assert path.endswith("/dashboard-doi-xe_2026-09-29.html")
+
+    # Thiếu snapshot hôm trước → không so sánh, có ghi chú; tổng xe suy từ trạng thái lệch tỷ lệ của dòng → ghi chú.
+    odd = _morning_rows(day, {"P1": {**_scope(9, repair=1), "ty_le_san_sang": 75.0}}, {})
+    spec, summary, notes = server_module.dashboard_spec(server_module.snapshot_index(odd), at)
+    assert summary["toan_doi_so_sanh"] is None and summary["snapshot_so_sanh"] is None
+    assert all("compare" not in kpi for kpi in spec["kpis"]) and len(spec["kpis"]) == 3  # không có đáp ứng khu vực
+    assert any("06:00 ngày 28/09/2026" in note for note in notes) and any("P1" in note for note in notes)
+    bd.validate(spec)
+
+
+def test_dashboard_result_carries_spec_as_content_and_numbers_as_meta():
+    spec = {"title": "Dashboard đội xe", "data_as_of": "2026-09-29T06:00:00+07:00", "kpis": [], "sources": ["x"]}
+    payload = {"connector": "fleet-db", "tool": "fleet_get_dashboard", "spec": spec, "toan_doi": {"tong_xe": 40},
+               "toan_doi_so_sanh": {"tong_xe": 39}, "dinh_nghia": server_module.DASHBOARD_DEFINITION,
+               "khu_vuc": {f"Z{i:03d}": {"ty_le_san_sang": 50.0} for i in range(80)}, "limitations": []}
+    result = server_module._dashboard_result(server_module.Metric(payload, "2026-09-29T06:10:00+07:00|abc"))
+    assert json.loads(result.content[0].text) == spec
+    meta = result.structured_content
+    assert "spec" not in meta and meta["toan_doi"] == {"tong_xe": 40}
+    # Quá trần tóm tắt của cAI → bỏ phần phụ trước (định nghĩa, khu vực), giữ số toàn đội.
+    assert "khu_vuc" not in meta and "dinh_nghia" not in meta and "toan_doi_so_sanh" in meta
+    assert len(json.dumps(meta, ensure_ascii=False)) <= server_module.DASHBOARD_META_MAX_CHARS
+    assert result.meta == {"data_version": "2026-09-29T06:10:00+07:00|abc"}
