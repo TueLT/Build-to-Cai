@@ -1,6 +1,6 @@
 <!--cai-widget {"title": "Nghẽn tại ST03", "description": "Ảnh chụp tình trạng nghẽn trạm sạc, viết từ câu trả lời của A01 trên DB mock đội xe.", "default_size": "m", "default_in_workspace": false}-->
 <div class="k-grid">
-  <div class="k-stat bad"><div class="k-label">Trạm nghẽn</div><div class="k-value">ST03</div><div class="k-hint">06:10 · 29/09/2026</div></div>
+  <div class="k-stat bad"><div class="k-label">Trạm nghẽn</div><div class="k-value">ST03</div><div class="k-hint">06:10 · <span data-cai-today>hôm nay</span></div></div>
   <div class="k-stat bad"><div class="k-label">Hàng chờ</div><div class="k-value">27 xe</div><div class="k-hint">27/5 cổng hoạt động</div></div>
   <div class="k-stat warn"><div class="k-label">Cổng hoạt động</div><div class="k-value">5/8</div><div class="k-hint">62,5% · 3 cổng lỗi</div></div>
   <div class="k-stat warn"><div class="k-label">Chờ trung bình</div><div class="k-value">63,3 phút</div><div class="k-hint">Lâu nhất 70 phút</div></div>
@@ -22,3 +22,8 @@
   <button class="k-btn primary" data-cai-action="Kiểm tra và khôi phục ba cổng lỗi P17–P19 tại ST03, rồi xác nhận lại số cổng hoạt động và hàng chờ.">Khôi phục P17–P19</button>
   <button class="k-btn" data-cai-action="Xác nhận lại số cổng hoạt động và hàng chờ tại ST03 sau khi khôi phục P17–P19.">Xác nhận ST03</button>
 </div>
+<script>
+// Ngày hiển thị = hôm nay (giờ VN): DB mock được dời ngày mỗi đêm để ngày tình huống là hôm nay (fleet:db:shift-cron).
+(function(){var d=new Date(Date.now()+7*36e5),p=function(n){return(n<10?'0':'')+n;},t=p(d.getUTCDate())+'/'+p(d.getUTCMonth()+1)+'/'+d.getUTCFullYear();
+document.querySelectorAll('[data-cai-today]').forEach(function(e){e.textContent=t;});})();
+</script>

@@ -1,4 +1,4 @@
-<!--cai-widget {"title": "Việc cần làm trước giao ca", "description": "Checklist trước giao ca: đánh dấu xong, lọc, thêm việc; nút Giao gửi việc cho agent. Số liệu mẫu của DB mock đội xe (06:10 · 29/09/2026).", "default_size": "m", "default_in_workspace": false, "roles": ["quan-ly-doi-xe", "giam-doc-van-hanh"]}-->
+<!--cai-widget {"title": "Việc cần làm trước giao ca", "description": "Checklist trước giao ca: đánh dấu xong, lọc, thêm việc; nút Giao gửi việc cho agent. Số liệu mẫu của DB mock đội xe (mốc 06:10 hôm nay).","default_size": "m", "default_in_workspace": false, "roles": ["quan-ly-doi-xe", "giam-doc-van-hanh"]}-->
 <style>
 .td-head{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
 .td-head .k-progress{flex:1 1 120px;height:6px}
@@ -39,8 +39,11 @@
   <input id="td-input" placeholder="Thêm việc…" aria-label="Thêm việc">
   <button class="k-btn" id="td-add" type="button">Thêm</button>
 </div>
-<div class="td-src">Tổng hợp từ A02–A04 · dữ liệu 06:10 · 29/09/2026</div>
+<div class="td-src">Tổng hợp từ A02–A04 · dữ liệu 06:10 · <span data-cai-today>hôm nay</span></div>
 <script>
+// Ngày hiển thị = hôm nay (giờ VN): DB mock được dời ngày mỗi đêm để ngày tình huống là hôm nay (fleet:db:shift-cron).
+(function(){var d=new Date(Date.now()+7*36e5),p=function(n){return(n<10?'0':'')+n;},t=p(d.getUTCDate())+'/'+p(d.getUTCMonth()+1)+'/'+d.getUTCFullYear();
+document.querySelectorAll('[data-cai-today]').forEach(function(e){e.textContent=t;});})();
 (function(){
 var cai=window.caiCard||{state:null,saveState:function(){}},saved=cai.state||{};
 var list=document.getElementById('td'),bar=document.getElementById('td-bar'),count=document.getElementById('td-count'),input=document.getElementById('td-input');
