@@ -6,5 +6,5 @@ export const ROLE_ACTIONS: Record<string, string[]> = {
   'task.create': ['role'], 'notification.create': ['role'],
   'knowledge.retrieve': ['corpus'], 'source.read': ['corpus', 'tool'],
   'admin.view': ['org'], 'agent.create': ['org'], 'connector.manage': ['org'], 'role.manage': ['org'],
-  'template.propose': ['org'],
+  'template.propose': ['org'], 'ticket.create': ['org'], 'ticket.manage': ['org'],
 };
