@@ -151,7 +151,6 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
   const limits = list.data?.limits;
   return section(
     <div className="space-y-3 text-xs" data-testid="agent-memory">
-      <p className="text-[var(--muted-foreground)]">{t('agentMemory.explainer')}</p>
       <form
         className="flex items-center gap-2"
         data-testid="agent-memory-create"

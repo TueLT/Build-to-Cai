@@ -15,7 +15,7 @@ import { usePinnedAgents } from '../../api/usePinnedAgents';
 import type { ConversationView, ApiError, RoomView } from '../../api/client';
 import { SidebarRooms } from './RoomParts';
 import {
-  LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings, Send,
+  LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings, Send,
   Pin, PinOff, Pause, Ticket,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
@@ -179,7 +179,6 @@ const SidebarView: React.FC<SidebarProps> = ({
   const navItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'workspace', label: t('nav.workspace'), icon: <MorphIcon icon={LayoutGrid} size={16} /> },
     { id: 'tasks', label: t('nav.tasks'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
-    { id: 'agents', label: t('nav.agents'), icon: <MorphIcon icon={Bot} size={16} /> },
     { id: 'members', label: t('nav.members'), icon: <MorphIcon icon={Users} size={16} /> },
     ...(showTickets ? [{ id: 'tickets' as NavPage, label: t('nav.tickets'), icon: <MorphIcon icon={Ticket} size={16} /> }] : []),
     ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),

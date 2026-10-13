@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { loginAs, personaButton, sidebarAgent, switchPersona } from './support/workspace';
+import { loginAs, openAgentProfile, personaButton, sidebarAgent, switchPersona } from './support/workspace';
 
 /** Mật khẩu bất kỳ đủ 6 ký tự; màn đăng nhập mô phỏng không đối chiếu mật khẩu (Spec 011 §3). */
 const MAT_KHAU = 'abcdef';
@@ -64,10 +64,11 @@ test('người không có role thấy UI bị giới hạn theo phản hồi API
   await loginAs(page, 'user-sample-no-role');
   await expect(personaButton(page)).toContainText('Tài khoản kiểm thử không có role');
 
-  // Danh sách agent là trường danh bạ (200), cấu hình agent cần agent.read → 403 hiển thị rõ.
-  await page.getByRole('button', { name: 'Tác tử', exact: true }).click();
-  await expect(page).toHaveURL(/\/agents$/);
-  await expect(page.getByRole('alert')).toContainText('Bạn không có quyền xem cấu hình agent này (cần agent.read).');
+  // Agent là trường danh bạ (200), cấu hình agent cần agent.read → hồ sơ agent không có tab Cấu hình.
+  const profile = await openAgentProfile(page, 'Điều phối rà soát kho');
+  await expect(page).toHaveURL(/\/members$/);
+  await expect(profile.getByRole('tab', { name: 'Tổng quan', exact: true })).toBeVisible();
+  await expect(profile.getByRole('tab', { name: 'Cấu hình', exact: true })).toHaveCount(0);
   await expect(page.getByRole('form', { name: 'Sửa cấu hình agent' })).toHaveCount(0);
 
   // Không có agent.execute: gửi yêu cầu cho agent bị API từ chối và lỗi hiển thị trong chat.

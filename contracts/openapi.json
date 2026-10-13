@@ -7721,6 +7721,11 @@
             "title": "Availability",
             "type": "string"
           },
+          "disabled": {
+            "default": false,
+            "title": "Disabled",
+            "type": "boolean"
+          },
           "display_name": {
             "title": "Display Name",
             "type": "string"
