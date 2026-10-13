@@ -487,3 +487,40 @@ def test_building_dashboards_script(sandbox, tmp_path):
                        "rows": [["Trạm A", 2.0], ["Trạm B", None]], "rejected": True}
     html = (tmp_path / "work" / summary["file"]).read_text(encoding="utf-8")
     assert html.startswith("<!doctype html>") and html.count('id="cai-dashboard-data"') == 1
+
+
+DASHBOARD_TAIL = '''
+import glob as _glob
+_files = sorted(_path.rsplit("/", 1)[-1] for _path in _glob.glob("/work/dashboard-doi-xe_*.html"))
+_html = open("/work/" + _files[0], encoding="utf-8").read()
+_start = _html.index('id="cai-dashboard-data">') + len('id="cai-dashboard-data">')
+_data = json.loads(_html[_start:_html.index("</script>", _start)])
+print("SUMMARY:" + json.dumps({"files": _files, "kpis": [_kpi["value"] for _kpi in _data["kpis"]],
+                               "as_of": _data["data_as_of_text"]}, ensure_ascii=False))
+'''
+
+
+def test_building_dashboards_skill_code_reads_the_tool_file(sandbox, tmp_path):
+    """Spec 067 §2 (sửa 13/10/2026): đúng khối code của SKILL.md (thay `<name>` bằng tên file kết quả `result: file` của
+    fleet_get_dashboard) đọc nguyên văn spec của tool trong /work — không nhầm `.meta.json` đi kèm — và ghi dashboard
+    theo ngày của snapshot."""
+    from datetime import datetime, timedelta, timezone
+
+    from tests.fleet_support import load_fleet_db_server
+
+    server = load_fleet_db_server()
+    vn = timezone(timedelta(hours=7))
+    at = datetime(2026, 9, 29, 6, tzinfo=vn)
+    values = {"so_xe_san_sang": 30, "so_xe_sua_chua": 6, "so_xe_cho_phu_tung": 2, "so_xe_bao_duong": 0,
+              "so_xe_cho_sac": 3, "so_xe_khoa_phap_ly": 1, "ty_le_san_sang": 75.0, "ty_le_dap_ung_nhu_cau": 96.4}
+    rows = [{"ts": moment, "pham_vi": level, "scope_id": scope, "kpi": kpi, "gia_tri": value}
+            for moment in (at - timedelta(days=1), at) for level, scope in (("diem", "P1"), ("khu_vuc", "A"))
+            for kpi, value in values.items()]
+    spec, _, _ = server.dashboard_spec(server.snapshot_index(rows), at)
+    name = "fleet-get-dashboard-1a2b3c4d.json"
+    (block,) = python_blocks(SKILLS_DIR / "building-dashboards" / "SKILL.md")
+    setup = (f"open('/work/{name}', 'w', encoding='utf-8').write({json.dumps(json.dumps(spec))})\n"
+             f"open('/work/{name}.meta.json', 'w', encoding='utf-8').write('{{}}')\n")
+    summary = run_in_sandbox(tmp_path, "building-dashboards", setup + block.replace("<name>", name) + DASHBOARD_TAIL)
+    assert summary == {"files": ["dashboard-doi-xe_2026-09-29.html"], "kpis": [kpi["value"] for kpi in spec["kpis"]],
+                       "as_of": "06:00 ngày 29/09/2026"}

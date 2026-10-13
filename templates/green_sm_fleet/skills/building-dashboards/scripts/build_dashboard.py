@@ -132,12 +132,19 @@ def _parse_as_of(value: Any) -> tuple[str, date]:
 
 
 def _kpi(value: Any, path: str) -> dict:
-    item = _object(value, path, {"label", "value", "unit", "decimals", "compare", "thresholds", "note"},
-                   {"label", "value"})
+    item = _object(value, path, {"label", "value", "unit", "decimals", "compare", "thresholds", "higher_is_better",
+                                 "note"}, {"label", "value"})
+    thresholds = _thresholds(item.get("thresholds"), f"{path}.thresholds")
+    # Chiều tốt của ▲▼ so sánh: theo thresholds nếu có, không thì `higher_is_better` (mặc định true).
+    higher = item.get("higher_is_better", thresholds["higher_is_better"] if thresholds else True)
+    if not isinstance(higher, bool):
+        _fail(f"{path}.higher_is_better", "phải là true/false")
+    if thresholds and higher != thresholds["higher_is_better"]:
+        _fail(f"{path}.higher_is_better", "khác thresholds.higher_is_better")
     out = {"label": _text(item["label"], f"{path}.label", limit=80), "value": _number(item["value"], f"{path}.value"),
            "unit": _text(item.get("unit"), f"{path}.unit", required=False, limit=20),
-           "decimals": _decimals(item.get("decimals"), f"{path}.decimals"),
-           "thresholds": _thresholds(item.get("thresholds"), f"{path}.thresholds"),
+           "decimals": _decimals(item.get("decimals"), f"{path}.decimals"), "thresholds": thresholds,
+           "higher_is_better": higher,
            "note": _text(item.get("note"), f"{path}.note", required=False, limit=160), "compare": None}
     if item.get("compare") is not None:
         compare = _object(item["compare"], f"{path}.compare", {"value", "label"}, {"value", "label"})

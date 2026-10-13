@@ -164,6 +164,16 @@ tools:
     params: {server_ref: "directory:fleet-db", remote_tool: fleet_export_kpi, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
     source: {title: "KPI vận hành", name_arg: view, scope_args: [filters], value_titles: {kpi_snapshot: "KPI đầu ca"}}
 
+  # Dashboard đội xe (Spec 067 §2, sửa 13/10/2026): miền kpi (role fleet_tool_a05) nhưng chỉ bind cho A01. Một lời gọi
+  # trả spec dashboard dựng sẵn từ snapshot KPI 06:00 cho script của skill building-dashboards; `result: file` để
+  # sandbox_run đọc nguyên văn file .json (model không gõ lại số), mốc và số chính vào tóm tắt qua meta.
+  - tool_id: fleet_get_dashboard
+    description: A01 — spec dashboard đội xe dựng sẵn từ bảng KPI đầu ca sáng 06:00 (KPI toàn đội, xu hướng 7 ngày, theo khu vực); dùng theo skill building-dashboards
+    connector: mcp
+    result: file
+    params: {server_ref: "directory:fleet-db", remote_tool: fleet_get_dashboard, auth_ref: "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", risk_tier: R}
+    source: {title: "Dashboard KPI đội xe", scope_args: [ngay]}
+
   # Google Drive (Spec 039): mỗi tool khai một lần, không có phạm vi ở binding. Thư mục mỗi agent được đọc/ghi nằm ở
   # `connector_scopes.google-workspace.read|write` trong agents/*.yaml; platform tính phạm vi hiệu lực mỗi lần gọi (tool
   # đọc RX dùng `read`, tool ghi W/X dùng `write`) và gửi trong header `X-Cai-Allowed-Folders`.
