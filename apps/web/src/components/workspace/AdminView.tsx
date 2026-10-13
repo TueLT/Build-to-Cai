@@ -158,10 +158,13 @@ function Row({ children }: { children: React.ReactNode }) {
   return <tr className="border-b border-[var(--border)] last:border-b-0">{children}</tr>;
 }
 
-/** Mã dạng `run_<32 hex>` rất dài khó đọc trong bảng: hiện 8 ký tự đầu, bấm để chép mã đầy đủ. */
+/**
+ * Mã có 32 hex (`run_<hex>`, `run_tcr_<hex>`, `run_<hex>:proposal`, `run_<hex>:step:1`) rất dài khó đọc trong bảng:
+ * hiện 8 ký tự hex đầu, giữ tiền tố và hậu tố; bấm để chép mã đầy đủ.
+ */
 function shortId(value: string): string {
-  const match = /^([a-z]+)_([0-9a-f]{32})$/.exec(value);
-  return match ? `${match[1]}_${match[2].slice(0, 8)}…` : value;
+  const match = /^((?:[a-z]+_)+)([0-9a-f]{32})((?::[a-z0-9_]+)*)$/.exec(value);
+  return match ? `${match[1]}${match[2].slice(0, 8)}…${match[3]}` : value;
 }
 
 /** Mã rút gọn; bấm để chép mã đầy đủ (thay cho tooltip). Không có quyền clipboard thì mã đầy đủ vẫn ở ngăn trace. */
@@ -185,6 +188,11 @@ function Mono({ value }: { value: string | number | null | undefined }) {
   if (value === null || value === undefined || value === '') return <>—</>;
   // Giá trị ngắn (event, id agent, mã lỗi) giữ một dòng; chỉ chuỗi rất dài (digest, URL) mới được bẻ để không đẩy cột.
   return <span className={`mono ${String(value).length > 48 ? 'break-all' : 'whitespace-nowrap'}`}>{value}</span>;
+}
+
+/** Tên tool dài: được phép xuống dòng sau dấu _ (không bẻ giữa chữ) để bảng vừa khung. */
+function ToolName({ value }: { value: string }) {
+  return <span className="mono">{value.split('_').map((part, index) => <React.Fragment key={index}>{index > 0 && <>_<wbr /></>}{part}</React.Fragment>)}</span>;
 }
 
 function LoadMore({ hasMore, loadingMore, onLoadMore }: { hasMore: boolean; loadingMore: boolean; onLoadMore: () => void }) {
@@ -348,7 +356,6 @@ function RunsTab({ devUser }: AdminViewProps) {
   const [range, setRange] = useState<Range>('all');
   const [requestStatus, setRequestStatus] = useState<'all' | (typeof REQUEST_STATUSES)[number]>('all');
   const [traceRun, setTraceRun] = useState<AdminRunView | null>(null);
-  const overview = useApiResource((signal) => getAdminOverview({ devUser, signal }), [devUser], undefined, `admin:overview:${devUser}`);
   const runQuery = useMemo<AdminQuery>(() => ({
     status: status === 'all' ? undefined : status, agent_id: agent === 'all' ? undefined : agent, since: sinceOf(range),
   }), [status, agent, range]);
@@ -363,11 +370,11 @@ function RunsTab({ devUser }: AdminViewProps) {
   const requests = usePagedList(loadRequests, [loadRequests], `admin:requests:${devUser}:${requestStatus}:${agent}:${range}`);
 
   const statusOptions: DropdownOption<'all' | RunStatus>[] = [{ value: 'all', label: t('admin.all') },
-    ...RUN_STATUSES.map((item) => ({ value: item, label: item }))];
+    ...RUN_STATUSES.map((item) => ({ value: item, label: t(`labels.runStatus.${item}`) }))];
   const agentOptions: DropdownOption<string>[] = [{ value: 'all', label: t('admin.runs.allAgents') },
     ...agents.map((item) => ({ value: item.agent_id, label: item.name, sublabel: item.agent_id }))];
   const requestOptions: DropdownOption<'all' | (typeof REQUEST_STATUSES)[number]>[] = [{ value: 'all', label: t('admin.all') },
-    ...REQUEST_STATUSES.map((item) => ({ value: item, label: item === 'failed' ? `${item} · ${t('admin.queue.deadLetter')}` : item }))];
+    ...REQUEST_STATUSES.map((item) => ({ value: item, label: item === 'failed' ? `${t(`labels.requestStatus.${item}`)} · ${t('admin.queue.deadLetter')}` : t(`labels.requestStatus.${item}`) }))];
 
   // Bố cục như mock: mỗi nhóm là một thẻ, tiêu đề và bộ lọc (có nhãn phía trên) nằm chung hàng đầu thẻ.
 
@@ -382,9 +389,6 @@ function RunsTab({ devUser }: AdminViewProps) {
             <Dropdown<string> options={agentOptions} value={agent} onChange={setAgent} showCheckmark aria-label={t('admin.runs.agentFilter')} />)}
           {labeled(t('admin.range.label'), <RangeFilter value={range} onChange={setRange} />)}
         </header>
-        {overview.data && !overview.data.trace_links_enabled && (
-          <p className="border-b border-[var(--border)] px-4 py-2 text-xs text-[var(--muted-foreground)]">{t('admin.runs.traceNotConfigured')}</p>
-        )}
         <ListState loading={runs.loading} error={runs.error} onRetry={runs.reload} columns={7} />
         {!runs.loading && !runs.error && (
           <Table bare label={t('admin.runs.title')} empty={runs.items.length === 0} headers={[
@@ -400,8 +404,8 @@ function RunsTab({ devUser }: AdminViewProps) {
                   </button>{run.parent_run_id && <div className="text-xs text-[var(--muted-foreground)]">↳ <IdText value={run.parent_run_id} /></div>}
                 </td>
                 <td className={TD}>
-                  <span className={`badge mono ${STATUS_TONE_BADGE_CLASS[RUN_STATUS_TONE[run.status]]}`}>{run.status}</span>
-                  {run.wait_reason && <span className="ml-1 text-xs text-[var(--muted-foreground)]">{run.wait_reason}</span>}
+                  <span className={`badge whitespace-nowrap ${STATUS_TONE_BADGE_CLASS[RUN_STATUS_TONE[run.status]]}`}>{t(`labels.runStatus.${run.status}`)}</span>
+                  {run.wait_reason && <span className="ml-1 text-xs text-[var(--muted-foreground)]">{t(`labels.waitReason.${run.wait_reason}`, { defaultValue: run.wait_reason })}</span>}
                 </td>
                 <td className={`${TD} whitespace-nowrap`}><Mono value={run.agent_id} /></td>
                 <td className={TD}><RefName refId={run.initiator_id} /></td>
@@ -434,7 +438,7 @@ function RunsTab({ devUser }: AdminViewProps) {
             {requests.items.map((item) => (
               <Row key={item.request_id}>
                 <td className={TD}><IdText value={item.request_id} /></td>
-                <td className={TD}><span className={`badge mono ${item.status === 'failed' ? 'red' : item.status === 'active' ? 'blue' : ''}`}>{item.status}</span></td>
+                <td className={TD}><span className={`badge whitespace-nowrap ${item.status === 'failed' ? 'red' : item.status === 'active' ? 'blue' : ''}`}>{t(`labels.requestStatus.${item.status}`, { defaultValue: item.status })}</span></td>
                 <td className={TD}><Mono value={item.target_agent_id} /></td>
                 <td className={TD}><RefName refId={item.requester_id} /></td>
                 <td className={TD}>{item.attempts}</td>
@@ -573,11 +577,12 @@ function ApprovalsTab({ devUser }: AdminViewProps) {
           t('admin.approvals.columns.expires'), t('admin.approvals.columns.created')]}>
           {approvals.items.map((item) => (
             <Row key={`${item.proposal_id}:${item.revision}`}>
-              <td className={TD}><Mono value={item.proposal_id} /> <span className="text-xs text-[var(--muted-foreground)]">rev {item.revision}</span></td>
+              <td className={TD}><IdText value={item.proposal_id} /> <span className="text-xs text-[var(--muted-foreground)]">rev {item.revision}</span></td>
               <td className={TD}>{t(`approval.kind.${item.kind}`)}</td>
               <td className={TD}><Mono value={item.action} /></td>
               <td className={TD}><span className={`badge ${STATE_TONE[item.state]}`}>{t(`admin.approvals.state.${item.state}`)}</span></td>
-              <td className={TD}><RefName refId={item.approver_ref} /></td>
+              {/* Mã nhóm duyệt có thể rất dài (template-admins:<org>): cắt bớt, tên đầy đủ nằm trong tooltip của chip. */}
+              <td className={TD}><div className="max-w-44"><RefName refId={item.approver_ref} /></div></td>
               <td className={TD}>
                 {item.decision ? (
                   <span className="space-y-0.5 block">
@@ -621,7 +626,6 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
   const c = (key: string) => t(`admin.connectors.columns.${key}`);
   return (
     <div className="space-y-4">
-      <p className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.checkedNote')}</p>
       <AdminCard title={t('admin.connectors.servers')}>
         {servers.length === 0 ? <p className="px-4 py-3 text-xs text-[var(--muted-foreground)]">{t('admin.connectors.noServers')}</p> : (
           <Table bare label={t('admin.connectors.servers')} empty={false} headers={[c('origin'), c('serverRef'), c('allowlisted'), c('reachability'),
@@ -645,10 +649,9 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
           <Table bare label={t('admin.connectors.tools')} empty={false} headers={[c('tool'), c('tier'), c('remoteTool'), c('digest'), c('drift'), c('agents'), c('limits')]}>
             {tools.map((tool) => (
               <Row key={tool.tool_id}>
-                {/* Tên tool dài: được phép xuống dòng sau dấu _ (không bẻ giữa chữ) để bảng vừa khung. */}
-                <td className={`${TD} min-w-[200px]`}><span className="mono">{tool.tool_id.split('_').map((part, index) => <React.Fragment key={index}>{index > 0 && <>_<wbr /></>}{part}</React.Fragment>)}</span></td>
+                <td className={`${TD} min-w-[180px]`}><ToolName value={tool.tool_id} /></td>
                 <td className={TD}><span className={`badge ${tool.risk_tier === 'W' || tool.risk_tier === 'X' ? 'red' : ''}`}>{tool.risk_tier}</span></td>
-                <td className={TD}>{tool.remote_tool === tool.tool_id ? <span className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.sameName')}</span> : <Mono value={tool.remote_tool} />}</td>
+                <td className={TD}>{tool.remote_tool === tool.tool_id ? <span className="text-xs text-[var(--muted-foreground)]">{t('admin.connectors.sameName')}</span> : <ToolName value={tool.remote_tool} />}</td>
                 <td className={TD} title={tool.input_schema_digest ?? undefined}><Mono value={tool.input_schema_digest ? tool.input_schema_digest.slice(0, 12) : null} /></td>
                 <td className={TD}>
                   <span className={`badge ${DRIFT_TONE[tool.drift]}`}>{t(`admin.connectors.drift.${tool.drift}`)}</span>
@@ -709,7 +712,7 @@ function AuditTab({ devUser }: AdminViewProps) {
   const scopeOptions: DropdownOption<'significant' | 'all'>[] = [
     { value: 'significant', label: t('admin.audit.scopeSignificant') }, { value: 'all', label: t('admin.audit.scopeAll') }];
   const decisionOptions: DropdownOption<'all' | 'allow' | 'deny'>[] = [
-    { value: 'all', label: t('admin.all') }, { value: 'allow', label: 'allow' }, { value: 'deny', label: 'deny' }];
+    { value: 'all', label: t('admin.all') }, { value: 'allow', label: t('admin.audit.decision.allow') }, { value: 'deny', label: t('admin.audit.decision.deny') }];
   const input = 'h-[var(--control-height)] px-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-xs min-w-[180px]';
   return (
     <AdminCard quiet title={t('admin.tabs.audit')}
@@ -741,7 +744,7 @@ function AuditTab({ devUser }: AdminViewProps) {
               <td className={TD}><Mono value={item.actor_id} /></td>
               <td className={TD}><Mono value={item.agent_id} /></td>
               <td className={TD}><Mono value={`${item.resource_type}:${item.resource_id}`} /></td>
-              <td className={TD}><span className={`badge mono ${item.decision === 'deny' ? 'red' : 'green'}`}>{item.decision}</span></td>
+              <td className={TD}><span className={`badge ${item.decision === 'deny' ? 'red' : 'green'}`}>{t(`admin.audit.decision.${item.decision}`, { defaultValue: item.decision })}</span></td>
               <td className={TD}><Mono value={item.reason_code} /></td>
             </Row>
           ))}
@@ -1128,8 +1131,7 @@ function RolesTab({ devUser }: AdminViewProps) {
         </button>
       ) : undefined}
       hint={<>
-        <p>{t('admin.roles.note')}</p>
-        <p>{view.can_manage ? t('admin.roles.manageOn') : propose ? t('admin.roles.proposeOnly') : t('admin.roles.manageOff')}</p>
+        {!view.can_manage && <p>{propose ? t('admin.roles.proposeOnly') : t('admin.roles.manageOff')}</p>}
         {savedVersion !== null && <p className="text-[var(--green)]" role="status">{t('admin.roles.saved', { version: savedVersion })}</p>}
         {proposed && <p className="text-[var(--green)]" role="status">{t('admin.roles.submitted')}</p>}
       </>}>

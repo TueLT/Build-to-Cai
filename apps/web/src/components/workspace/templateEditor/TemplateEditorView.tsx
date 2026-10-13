@@ -60,6 +60,12 @@ type Load = { state: 'loading' } | { state: 'forbidden' } | { state: 'error'; er
  */
 /** Ô gõ tên agent để xác nhận (tắt/xóa): chặn dán, kéo thả chữ vào, cắt/chép và menu chuột phải — người dùng phải tự gõ từng ký tự. */
 const blockClipboard = (event: React.SyntheticEvent) => event.preventDefault();
+// Mục menu trái chỉ có tooltip khi nhãn bị cắt (hoặc đã rút gọn so với tên đầy đủ); không lặp lại chữ đang hiện.
+function truncatedTitle(button: HTMLElement, full: string) {
+  const label = button.querySelector<HTMLElement>('.nav-label');
+  if (label && label.scrollWidth > label.clientWidth) button.title = full;
+  else if (label?.textContent === full) button.removeAttribute('title');
+}
 const noClipboardProps = {
   onPaste: blockClipboard, onCopy: blockClipboard, onCut: blockClipboard, onDrop: blockClipboard, onContextMenu: blockClipboard,
 };
@@ -348,7 +354,7 @@ export function TemplateEditorView({ devUser }: { devUser: string }) {
                 {g.ids.map((id) => {
                   const bad = v.list.some((x) => x.e === id), dirty = isDirty(base, draft, id);
                   return (
-                    <button type="button" key={id} className="tp-nav-item" title={titleOf(id)} aria-current={sel === id ? 'true' : undefined} onClick={() => select(id)}>
+                    <button type="button" key={id} className="tp-nav-item" title={navLabel(id) !== titleOf(id) ? titleOf(id) : undefined} onMouseEnter={(ev) => truncatedTitle(ev.currentTarget, titleOf(id))} aria-current={sel === id ? 'true' : undefined} onClick={() => select(id)}>
                       <span className="nav-label">{navLabel(id)}</span>
                       {bad ? <><span className="tp-dot bad" aria-hidden="true" /><span className="sr">{tr('có lỗi')}</span></> : null}
                       {dirty ? <><span className="tp-dot" aria-hidden="true" /><span className="sr">{tr('có thay đổi')}</span></> : null}

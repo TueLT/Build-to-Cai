@@ -245,7 +245,7 @@ describe('AdminView', () => {
     expect(dead).toHaveTextContent('3');
 
     fireEvent.click(screen.getByRole('button', { name: 'Trạng thái lượt chạy' }));
-    fireEvent.click(await screen.findByRole('option', { name: /^failed/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Thất bại' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/runs').some((call) => call.url.includes('status=failed'))).toBe(true));
     await waitFor(() => expect(screen.queryByText('run-traced')).not.toBeInTheDocument());
   });
@@ -514,11 +514,12 @@ describe('AdminView', () => {
     expect(stub.callsTo('/api/v1/admin/runs/run-plain/trace').length).toBeGreaterThanOrEqual(4);
   });
 
-  it('Runs: chưa cấu hình link trace thì ghi chú vì sao cột Trace là —', async () => {
+  it('Runs: chưa cấu hình link trace thì không hiện dòng ghi chú về cột Trace', async () => {
     stubFetch((url, init) => (url.includes('/admin/overview') ? jsonResponse({ ...OVERVIEW, trace_links_enabled: false }) : adminHandler(url, init)));
     renderAdmin();
     openTab('Lượt chạy & hàng đợi');
-    expect(await screen.findByText(/Cột Trace chỉ có link khi đã cấu hình link trace/)).toBeInTheDocument();
+    expect(await screen.findByText('run-plain')).toBeInTheDocument();
+    expect(screen.queryByText(/Cột Trace chỉ có link/)).not.toBeInTheDocument();
   });
 
   it('Phê duyệt: loại, trạng thái (kể cả hết hạn), người quyết định', async () => {
@@ -572,7 +573,7 @@ describe('AdminView', () => {
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/audit').some((call) =>
       call.url.includes('action=admin.view') && call.url.includes('actor_id=user-sample-manager'))).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: 'Kết quả' }));
-    fireEvent.click(await screen.findByRole('option', { name: /^deny/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Từ chối' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/audit').some((call) => call.url.includes('decision=deny'))).toBe(true));
   });
 
@@ -643,8 +644,6 @@ describe('AdminView', () => {
     expect(within(table).getByText('role.manage').closest('li')).toHaveTextContent('org:org-sample');
     expect(within(table).getByText('source.read').closest('li')).toHaveTextContent('tool:metrics_query');
     expect(within(table).getByText('ops-manager')).toBeInTheDocument(); // reports_to của reviewer
-    expect(screen.getByText('Bạn có quyền quản trị role (role.manage): tạo, sửa, xóa role và quyền của role.'))
-      .toBeInTheDocument();
     expect(screen.getByRole('button', { name: '+ Tạo role' })).toBeInTheDocument();
   });
 
