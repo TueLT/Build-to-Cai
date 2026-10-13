@@ -304,6 +304,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # --- Corpus nguồn Drive (Spec 032 §1): connector.manage trên org của viewer, kiểm trước khi đọc Template ---
     ("GET", f"{V1}/corpora"): Expectation(403, f"{V1}/corpora"),
     ("POST", f"{V1}/corpora/{{corpus_id}}/refresh"): Expectation(403, f"{V1}/corpora/handbook/refresh"),
+    ("POST", f"{V1}/widgets/compose"): Expectation(
+        403, f"{V1}/widgets/compose",
+        {"conversation_id": "{conversation_id}", "message_id": "msg:x:final", "prompt": "Tổng quan"}),
     # --- Telegram gateway (Spec 027, ADR 012): linking self-service qua owner rule S2; resolve cho gateway cần admin.view ---
     ("POST", f"{V1}/telegram/link-codes"): Expectation(200, f"{V1}/telegram/link-codes", {}, reason=(
         "200: owner rule S2 — ai cũng tạo được code liên kết cho chính mình (identity.link trên "

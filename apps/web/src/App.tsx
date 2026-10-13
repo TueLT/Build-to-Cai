@@ -43,7 +43,7 @@ import { useConversation } from './api/useConversation';
 import { listConversations } from './api/client';
 import { Sidebar } from './components/workspace/Sidebar';
 import { Topbar } from './components/workspace/Topbar';
-import { WorkspaceView } from './components/workspace/WorkspaceView';
+import { IntelligentWorkspaceView } from './components/workspace/intelligent/IntelligentWorkspaceView';
 import { ConversationView } from './components/workspace/ConversationView';
 import { threadIdFromPath, threadPath } from './components/workspace/AgentThreads';
 import { TasksView, type TaskScope } from './components/workspace/TasksView';
@@ -58,8 +58,8 @@ import { TopbarSlotContext } from './components/workspace/TopbarSlot';
 import { TEMPLATE_CHANGE_REQUESTS_UI } from './lib/features';
 
 
-// Phải khớp thời gian transition của .inspector trong styles.css (--transition-panel).
-const INSPECTOR_SLIDE_MS = 240;
+// Phải khớp thời gian transition của .inspector trong styles.css (--transition-inspector).
+const INSPECTOR_SLIDE_MS = 380;
 /** Độ rộng mặc định (cũng là tối thiểu khi kéo) của sidebar trái — khớp `--sidebar-width` trong styles.css. */
 const SIDEBAR_MIN_WIDTH = 264;
 const NO_ROOMS: RoomView[] = [];
@@ -299,19 +299,25 @@ function WorkspaceApp({
   // chạy từ trạng thái đóng), và giữ mount thêm INSPECTOR_SLIDE_MS sau khi đóng để animation
   // trượt ra kịp chạy hết thay vì panel biến mất tức thì.
   const isInspectorRelevantPage = !INSPECTOR_IRRELEVANT_PAGES.includes(currentPage);
-  const hasInspectorContent = Boolean(selectedTask || selectedMemberId || selectedRegistryAgentId);
+  // Workspace Intelligent UI (bản thử): thư viện widget nằm ở Inspector khi không chọn task/member/agent.
+  const [widgetLibraryOpen, setWidgetLibraryOpen] = useState(false);
+  const showWidgetLibrary = widgetLibraryOpen && currentPage === 'workspace';
+  const hasInspectorContent = Boolean(selectedTask || selectedMemberId || selectedRegistryAgentId || showWidgetLibrary);
   const wantInspectorOpen = isInspectorOpen && isInspectorRelevantPage && hasInspectorContent;
   const [isInspectorMounted, setIsInspectorMounted] = useState(wantInspectorOpen);
   const [isInspectorSlidIn, setIsInspectorSlidIn] = useState(false);
   // Trượt xong mới "dock" (wrap nhận độ rộng): nội dung co lại một lần thay vì ở mọi khung hình
   // của animation — xem chú thích .inspector-wrap trong styles.css.
   const [isInspectorDocked, setIsInspectorDocked] = useState(false);
+  // Đang trượt ra: giữ panel hiện (tràn khỏi wrap) cho tới khi trượt xong, không bị cắt ngay khi bỏ "open".
+  const [isInspectorClosing, setIsInspectorClosing] = useState(false);
   // Độ rộng kéo được: min là mặc định trong styles.css (--sidebar-width, --inspector-width).
   const sidebarWidth = usePanelWidth('cai.sidebar.width', SIDEBAR_MIN_WIDTH);
   const inspectorWidth = usePanelWidth('cai.inspector.width', 320);
   const rafRef = useRef<number>(0);
   useEffect(() => {
     if (wantInspectorOpen) {
+      setIsInspectorClosing(false);
       setIsInspectorMounted(true);
       let dockTimer = 0;
       // Hai rAF lồng nhau: khung hình "đóng" phải được vẽ trước khi bật class "open".
@@ -328,7 +334,8 @@ function WorkspaceApp({
     // Đóng: bỏ dock trước (nội dung giãn lại một lần), panel trượt ra đè lên nội dung.
     setIsInspectorDocked(false);
     setIsInspectorSlidIn(false);
-    const timer = setTimeout(() => setIsInspectorMounted(false), INSPECTOR_SLIDE_MS);
+    setIsInspectorClosing(true);
+    const timer = setTimeout(() => { setIsInspectorMounted(false); setIsInspectorClosing(false); }, INSPECTOR_SLIDE_MS);
     return () => clearTimeout(timer);
   }, [wantInspectorOpen]);
 
@@ -631,6 +638,16 @@ function WorkspaceApp({
   const closeMobileSidebar = useCallback(() => setIsMobileSidebarOpen(false), []);
   const openRoomFromSidebar = useCallback((room: RoomView) => { void openRoomConversation(room); }, [openRoomConversation]);
   const toggleInspector = useCallback(() => setIsInspectorOpen((value) => !value), []);
+  const widgetLibraryShowing = wantInspectorOpen && showWidgetLibrary && !selectedTask && !selectedMemberId && !selectedRegistryAgentId;
+  const toggleWidgetLibrary = useCallback(() => {
+    // Đóng: chỉ trượt panel ra; giữ chế độ thư viện để nội dung còn nguyên trong lúc trượt (và mở lại bằng nút panel).
+    if (widgetLibraryShowing) { setIsInspectorOpen(false); return; }
+    setSelectedTask(null);
+    setSelectedMemberId(null);
+    setSelectedRegistryAgentId(null);
+    setWidgetLibraryOpen(true);
+    setIsInspectorOpen(true);
+  }, [widgetLibraryShowing]);
   const markAllNotificationsRead = useCallback(() => { void handleMarkAllNotificationsRead(); },
     [handleMarkAllNotificationsRead]);
   const sidebarResizeHandle = useMemo(
@@ -736,7 +753,7 @@ function WorkspaceApp({
               <Route
                 path={WORKSPACE_PATH}
                 element={
-                  <WorkspaceView
+                  <IntelligentWorkspaceView
                     devUser={devUser}
                     userName={currentPersona.full}
                     tasks={tasks}
@@ -761,6 +778,8 @@ function WorkspaceApp({
                     loadSkills={loadAgentSkills}
                     selectedAgentId={selectedRegistryAgentId}
                     onSelectAgent={handleSelectRegistryAgent}
+                    libraryOpen={widgetLibraryShowing}
+                    onToggleLibrary={toggleWidgetLibrary}
                   />
                 }
               />
@@ -905,7 +924,7 @@ function WorkspaceApp({
 
           {isInspectorMounted && (
             <div
-              className={`inspector-wrap${isInspectorSlidIn ? ' open' : ''}${isInspectorDocked ? ' docked' : ''}`}
+              className={`inspector-wrap${isInspectorSlidIn ? ' open' : ''}${isInspectorDocked ? ' docked' : ''}${isInspectorClosing ? ' closing' : ''}`}
               style={{ '--inspector-width': `${inspectorWidth.width}px` } as React.CSSProperties}
             >
               {isInspectorDocked && (
@@ -929,6 +948,7 @@ function WorkspaceApp({
                 allTasks={tasks}
                 registryAgentId={selectedRegistryAgentId}
                 onSelectRegistryAgent={handleSelectRegistryAgent}
+                widgetLibrary={showWidgetLibrary}
               />
             </div>
           )}

@@ -999,3 +999,21 @@ export async function getAuthMe(signal?: AbortSignal): Promise<AuthMeView> {
 
 /** Thu hồi phiên Google ở server và xóa cookie. */
 export const logoutSession = () => request<unknown>('/auth/logout', { devUser: '', method: 'POST', body: {} });
+
+// --- Widget workspace (bản thử Intelligent UI, nhánh feat/intelligent-workspace) ---
+// Chưa có trong contract sinh tự động: kiểu khai tay theo `backend/api/widgets.py`.
+export interface ComposedWidget {
+  title: string;
+  /** Thẻ HTML do model viết; chỉ render qua HtmlCard (iframe sandbox). */
+  html: string;
+  model: string;
+  usage: { input_tokens: number; cached_input_tokens: number; output_tokens: number };
+}
+
+/** Soạn thẻ HTML của widget từ kết quả cuối của agent (đọc theo quyền người gọi) bằng một lượt model, không gọi tool. */
+export function composeWidget(
+  body: { conversation_id: string; message_id: string; prompt: string },
+  options: CallOptions,
+): Promise<ComposedWidget> {
+  return request<ComposedWidget>('/widgets/compose', { ...options, method: 'POST', body });
+}
