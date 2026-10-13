@@ -73,7 +73,8 @@ describe('ConnectionsView', () => {
     expect(screen.getByRole('tab', { name: 'Của org' })).toHaveAttribute('aria-selected', 'true');
     expect(within(yours).getAllByRole('region').map((card) => card.getAttribute('aria-label'))).toEqual(['Bàn dịch vụ (fixture)']);
     const desk = within(yours).getByRole('region', { name: 'Bàn dịch vụ (fixture)' });
-    expect(desk).toHaveTextContent('Đã kết nối');
+    // Đã bật: chỉ dấu ✓ (không lặp badge), không còn nút ＋ Kết nối.
+    expect(desk).not.toHaveTextContent('Đã bật');
     expect(desk).toHaveTextContent('127.0.0.1:8765');
     expect(within(desk).queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument();
 
@@ -95,7 +96,7 @@ describe('ConnectionsView', () => {
     render(<ConnectionsView devUser={ADMIN} />);
     const deskCard = await screen.findByRole('region', { name: 'Bàn dịch vụ (fixture)' });
     const desk = await openDetails(deskCard, 'Bàn dịch vụ (fixture)');
-    expect(desk).toHaveTextContent('Đã kết nối');
+    expect(desk).toHaveTextContent('Đã bật');
     expect(desk).toHaveTextContent('Truy cập được');
     expect(desk).toHaveTextContent('ticket_lookup');
     expect(desk).toHaveTextContent('kb-researcher');
@@ -108,7 +109,7 @@ describe('ConnectionsView', () => {
     fireEvent.click(within(desk).getByRole('button', { name: /Đóng|Close/ }));
 
     const google = await openDetails(await discover('Google Drive và Sheets'), 'Google Drive và Sheets');
-    expect(google).toHaveTextContent('Chưa kết nối');
+    expect(google).toHaveTextContent('Chưa bật');
     expect(google).toHaveTextContent('Mức rủi ro: RX');
   });
 
@@ -381,6 +382,24 @@ describe('ConnectionsView — tool ghi của Google (Spec 023)', () => {
     await waitFor(() => expect(screen.getByTestId('corpus-gsm-chung')).toHaveTextContent('Đã nạp'));
     expect(screen.getByTestId('corpus-gsm-chung')).toHaveTextContent('Bỏ qua: Báo cáo.pdf');
     expect(stub.callsTo('/corpora/gsm-chung/refresh')).toHaveLength(1);
+  });
+
+  it('Corpus: nhiều corpus cùng mã lỗi → một thông báo chung phía trên, thẻ không lặp lỗi và gợi ý', async () => {
+    const pending = (id: string) => ({ corpus_id: id, description: `Thư mục ${id}`, strategy: 'indexed',
+      connector: 'workspace_drive', refreshable: true, status: 'pending', snapshot_id: null, documents: null, skipped: [],
+      refreshed_at: null, last_error: { code: 'google_not_connected', message: 'x', hint: 'Kết nối Google trước.', at: T0 } });
+    stubFetch((url, init) => url.endsWith('/api/v1/corpora')
+      ? jsonResponse({ template_version: 4, corpora: [pending('a'), pending('b'), pending('c')] }) : handler(url, init));
+    render(<ConnectionsView devUser={ADMIN} />);
+    const shared = await screen.findByTestId('corpora-shared-error');
+    expect(shared).toHaveTextContent('3 corpus chưa làm mới được (google_not_connected).');
+    expect(shared).toHaveTextContent('Kết nối Google trước.');
+    for (const id of ['a', 'b', 'c']) {
+      const item = screen.getByTestId(`corpus-${id}`);
+      expect(item).toHaveTextContent('Chưa nạp');
+      expect(item).not.toHaveTextContent('google_not_connected');
+      expect(item).not.toHaveTextContent('Kết nối Google trước.');
+    }
   });
 });
 

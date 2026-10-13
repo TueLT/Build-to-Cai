@@ -235,7 +235,7 @@ const SidebarView: React.FC<SidebarProps> = ({
                 <MorphIcon icon={c.paused_at ? Pause : MessageSquare} size={13}
                   className={`flex-none ${c.paused_at ? 'text-[var(--amber)]' : 'text-[var(--muted-foreground)]'}`} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="title" title={c.title ?? undefined}>
+                  <span className="title">
                     {c.title ?? t('nav.conversationN', { n: agentConversations.length - index })}
                   </span>
                   {/* Spec 045 (02/10/2026): request tạm dừng không hết hạn — hiện rõ ngay trên mục hội thoại. */}
@@ -252,7 +252,6 @@ const SidebarView: React.FC<SidebarProps> = ({
                   className="icon-button flex-none"
                   aria-expanded={open}
                   aria-label={t('threads.sidebarToggle', { count: c.thread_count })}
-                  title={t('threads.sidebarToggle', { count: c.thread_count })}
                   onClick={() => toggleThreads(c.conversation_id)}
                 >
                   <MorphIcon icon={open ? ChevronDown : ChevronRight} size={12} />
@@ -341,7 +340,6 @@ const SidebarView: React.FC<SidebarProps> = ({
               type="button"
               className="icon-button"
               onClick={() => onNewConversation()}
-              title={t('nav.newConversation')}
               aria-label={t('nav.newConversation')}
             >
               <MorphIcon icon={Plus} size={16} />
@@ -424,7 +422,7 @@ const SidebarView: React.FC<SidebarProps> = ({
                       <button
                         type="button"
                         aria-expanded={open}
-                        title={row.name}
+                        aria-label={row.name}
                         onClick={() => setOpenPinnedId(open ? null : row.id)}
                         draggable
                         onDragStart={(event) => {
@@ -454,7 +452,7 @@ const SidebarView: React.FC<SidebarProps> = ({
                         <span className="flex h-[42px] w-full items-end justify-center">
                           {row.color && <SidebarMascot color={row.color} size={big ? 'hero' : 'tile'} lifted={draggingPinnedId === row.id} />}
                         </span>
-                        {/* Chỉ hiện mã (A01…); tên đầy đủ nằm ở `title` khi rê chuột. Agent không có mã thì hiện tên (tối đa 2 dòng). */}
+                        {/* Chỉ hiện mã (A01…); tên đầy đủ nằm ở `aria-label`. Agent không có mã thì hiện tên (tối đa 2 dòng). */}
                         {(() => {
                           const [, code] = /^([A-Z]\d+)\s+(.+)$/.exec(row.name) ?? [];
                           return code ? (
@@ -475,7 +473,6 @@ const SidebarView: React.FC<SidebarProps> = ({
                         type="button"
                         aria-pressed="true"
                         aria-label={t('nav.unpinAgent', { name: row.name })}
-                        title={t('nav.unpinAgent', { name: row.name })}
                         onClick={() => { if (open) setOpenPinnedId(null); void pinned.togglePin(row.id); }}
                         className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-md bg-[var(--background)] text-[var(--blue)] opacity-0 shadow-sm transition hover:bg-[var(--secondary)] focus-visible:opacity-100 group-hover:opacity-100"
                       >
@@ -514,7 +511,6 @@ const SidebarView: React.FC<SidebarProps> = ({
                   className="nav-item agent-toggle"
                   aria-expanded={isOpen}
                   onClick={() => toggleAgent(agent.id)}
-                  title={agent.name}
                   draggable={agent.isAgent && !pinBlocked}
                   onDragStart={(event) => {
                     event.dataTransfer.setData('text/plain', agent.id);
@@ -543,7 +539,6 @@ const SidebarView: React.FC<SidebarProps> = ({
                     type="button"
                     aria-pressed="false"
                     aria-label={t('nav.pinAgent', { name: agent.name })}
-                    title={pinBlocked ? t('conversation.pinned.limit', { max: pinned.maxPins }) : t('nav.pinAgent', { name: agent.name })}
                     disabled={pinBlocked}
                     onClick={() => void pinned.togglePin(agent.id)}
                     className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md bg-[var(--secondary)] text-[var(--muted-foreground)] opacity-0 transition hover:text-[var(--foreground)] focus-visible:opacity-100 group-hover:opacity-100 disabled:cursor-not-allowed disabled:group-hover:opacity-40"
