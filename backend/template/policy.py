@@ -179,7 +179,7 @@ def agent_tool_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> 
         uses.add((Action.SOURCE_READ, "sandbox_run"))
     if "memory" in agent.tools:
         uses.add((Action.SOURCE_READ, "memory"))
-    for files_tool in ("files_list", "files_read", "files_save"):
+    for files_tool in ("files_list", "files_read", "files_save", "widget_render"):
         if files_tool not in agent.tools:
             continue
         # Spec 031 §1: quyền dùng tool file của hội thoại; từng file còn kiểm nguồn riêng của nó (file của run, file

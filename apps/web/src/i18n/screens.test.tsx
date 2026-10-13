@@ -3,15 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n, { changeLanguage } from '.';
 import { en } from './locales/en';
 import { vi as viLocale } from './locales/vi';
-import type { Message, RequestView, RunView } from '../api/client';
+import type { MemberView, Message, RequestView, RunView } from '../api/client';
 import { DEV_PERSONAS } from '../api/identities';
 import { jsonResponse, stubFetch } from '../test/apiStub';
 import { MANAGER, WithDirectory, directoryValue } from '../test/fixtures';
-import { AgentsView } from '../components/workspace/AgentsView';
 import { ConversationView } from '../components/workspace/ConversationView';
+import { MembersView } from '../components/workspace/MembersView';
 
 /**
- * Màn Agents và Hội thoại (kể cả bảng Tiến độ/Đầu ra/Ngữ cảnh) ở tiếng Anh: không thiếu key, không còn
+ * Màn Thành viên (hồ sơ agent + tab Cấu hình) và Hội thoại (kể cả bảng Tiến độ/Đầu ra/Ngữ cảnh) ở tiếng Anh: không thiếu key, không còn
  * chữ tiếng Việt viết cứng. Dữ liệu fixture là ASCII để mọi chữ có dấu còn lại chỉ có thể đến từ UI.
  */
 const VIETNAMESE = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i;
@@ -53,21 +53,31 @@ describe('i18n các màn chính', () => {
     expect(leafKeys(en).sort()).toEqual(leafKeys(viLocale).sort());
   });
 
-  it('Agents (danh sách + form cấu hình) ở tiếng Anh không có chữ tiếng Việt viết cứng', async () => {
+  it('Thành viên: hồ sơ agent + tab Cấu hình ở tiếng Anh không có chữ tiếng Việt viết cứng', async () => {
     const agent = { agent_id: 'stock-analyst', name: 'Stock analyst', description: 'Reads metrics', role: 'Specialist',
       applied_revision: 1, pending_revision: null, disabled: false };
     const config = {
       ...agent, version: 1, template_version: 1, instructions: 'Use tools.', model_ref: 'model-a', model_catalog: ['model-a'],
       model_labels: {}, delegate_agent_ids: [], tool_ids: [], tool_catalog: [], skill_ids: [], skill_catalog: [],
     };
+    const member = { member_id: 'stock-analyst', kind: 'agent', display_name: 'Stock analyst', position: 'Specialist',
+      responsibilities: 'Reads metrics', role_ids: [], reports_to: null, supervisor_ref: MANAGER, availability: 'available',
+      disabled: false } as MemberView;
     stubFetch((url) => {
       if (url.includes('/agents/stock-analyst/configuration')) return jsonResponse(config);
-      if (url.includes('/agents/creation-options')) return undefined;
-      if (url.includes('/agents')) return jsonResponse({ items: [agent], next_cursor: null });
+      if (url.includes('/agents/stock-analyst/memory')) return jsonResponse({ agent_id: 'stock-analyst', items: [], limits: { index_path: '/memories/MEMORY.md', max_lines: 200, max_chars: 25600 } });
+      if (url.includes('/members/stock-analyst')) return jsonResponse(member);
+      if (url.includes('/members')) return jsonResponse({ items: [member], next_cursor: null });
       return undefined;
     });
-    const { container } = render(<AgentsView devUser={MANAGER} />);
+    const { container } = render(
+      <WithDirectory value={directoryValue({ members: new Map([[member.member_id, member]]), agents: [{ agent_id: 'stock-analyst', name: 'Stock analyst', description: 'Reads metrics' }] })}>
+        <MembersView devUser={MANAGER} selectedMemberId={null} onSelectMember={vi.fn()}
+          configureRequest={{ agentId: 'stock-analyst', seq: 1 }} />
+      </WithDirectory>
+    );
     await screen.findByRole('form', { name: 'Edit agent configuration' });
+    for (const tab of ['Overview', 'Configuration', 'Memory']) expect(screen.getByRole('tab', { name: tab })).toBeInTheDocument();
     for (const label of ['Agent name', 'Expertise', 'Description', 'Delegates to']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }

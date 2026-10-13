@@ -76,6 +76,8 @@ def test_build_writes_default_named_file_with_spec_in_json_block(tmp_path, capsy
     assert data["title"] == "Dashboard đội xe" and data["data_as_of_text"] == "06:00 ngày 12/10/2026"
     assert data["kpis"][0]["thresholds"] == {"good": 90, "warn": 85, "higher_is_better": True}
     assert data["kpis"][1]["value"] == 3 and isinstance(data["kpis"][1]["value"], int)
+    # Chiều tốt của ▲▼: theo thresholds nếu có, không thì higher_is_better của ô (mặc định true).
+    assert [kpi["higher_is_better"] for kpi in data["kpis"]] == [True, False]
     assert data["charts"][0]["series"][0]["values"] == [96.1, 92.4, None]  # NaN → điểm thiếu
     assert data["tables"][0]["columns"][0] == {"label": "Trạm", "type": "text", "decimals": None, "unit": None,
                                                "thresholds": None}
@@ -120,6 +122,11 @@ def test_data_cannot_break_out_of_json_block(tmp_path):
     ({"kpis": [{"label": "Tỷ lệ", "value": 1, "thresholds": {"good": 80, "warn": 90}}]},
      r"spec\.kpis\[0\]\.thresholds: higher_is_better=true cần good ≥ warn"),
     ({"kpis": [{"label": "Tỷ lệ", "value": 1, "decimals": 7}]}, r"decimals phải là số nguyên 0–4"),
+    ({"kpis": [{"label": "Xe chờ", "value": 1, "higher_is_better": "no"}]},
+     r"spec\.kpis\[0\]\.higher_is_better: phải là true/false"),
+    ({"kpis": [{"label": "Xe chờ", "value": 1, "higher_is_better": True,
+                "thresholds": {"good": 0, "warn": 1, "higher_is_better": False}}]},
+     r"spec\.kpis\[0\]\.higher_is_better: khác thresholds\.higher_is_better"),
     ({"charts": [{"title": "X", "type": "pie", "labels": ["a"], "series": [{"name": "s", "values": [1]}]}]},
      r"spec\.charts\[0\]\.type: chỉ nhận line hoặc bar"),
     ({"charts": [{"title": "X", "type": "line", "labels": ["a", "b"], "series": [{"name": "s", "values": [1]}]}]},
@@ -152,6 +159,7 @@ def test_layout_uses_dom_text_only_and_pinned_chart_js_with_sri():
                    "setTimeout('", 'setTimeout("'):
         assert banned not in script, banned
     assert "JSON.parse(" in script and "textContent" in script
+    assert "kpi.higher_is_better !== false" in script  # ô không ngưỡng vẫn tô ▲▼ đúng chiều tốt
     # Một phiên bản Chart.js, SRI ghép từ các khúc (để bộ quét secret không nhầm là token) đúng hash đã đo.
     assert re.findall(r"https://cdn\.jsdelivr\.net/npm/chart\.js@[^'\"]+", html) == [CHART_SRC]
     chunks = re.search(r"CHART_SRI = \[([^\]]+)\]\.join\(''\)", html).group(1)
@@ -165,10 +173,16 @@ def test_skill_files_pass_template_secret_scan_and_front_matter():
         assert scan_text(path.read_text(encoding="utf-8")) is None, path.name
     text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     meta = yaml.safe_load(re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL).group(1))
-    assert meta["skill_id"] == "building-dashboards" and meta["required_tools"] == ["sandbox_run", "files_save"]
-    assert meta["description"].startswith("Dùng khi")
+    assert meta["skill_id"] == "building-dashboards"
+    assert meta["required_tools"] == ["fleet_get_dashboard", "sandbox_run", "files_save"]
+    assert meta["description"].startswith("Dùng khi") and "không giao việc" in meta["description"]
     body = " ".join(text.split())
-    for rule in ("Không tự viết HTML/JS/CSS", "/work/skills/building-dashboards/scripts", "files_save",
-                 "dashboard-doi-xe_<YYYY-MM-DD>.html", "fleet_get_readiness", "fleet_get_station_metrics",
-                 "fleet_get_demand_fulfillment", "fleet_export_*", "data_as_of", "3–5 dòng"):
+    # Spec 067 §2 (sửa 13/10/2026): một tool dựng sẵn spec → một sandbox_run → files_save; không kế hoạch, không giao
+    # việc, không gõ lại số, tool lỗi thì báo chứ không quay về giao việc.
+    for rule in ("`fleet_get_dashboard` → `sandbox_run` → `files_save`", "**Không** gọi `plan_update`",
+                 "**không** giao việc", "Không tự viết HTML/JS/CSS, không tự dựng hay sửa spec", "không gõ lại số",
+                 "không chuyển sang giao việc", "/work/skills/building-dashboards/scripts", 'glob.glob("/work/*<name>")',
+                 "dashboard-doi-xe_<YYYY-MM-DD>.html", "data_as_of", "3–5 dòng"):
         assert rule in body, rule
+    for gone in ("fleet_get_readiness", "fleet_get_station_metrics", "fleet_get_demand_fulfillment", "fleet_export_"):
+        assert gone not in body, gone

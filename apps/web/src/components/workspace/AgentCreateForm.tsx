@@ -10,7 +10,7 @@ import { MascotColorPicker } from '../common/MascotColorPicker';
 import { agentMascotColor } from '../../lib/agentMascotColor';
 import { useDirectory } from '../../api/useDirectory';
 import type { CaiMascotColor } from '../../lib/caiMascotSprite';
-import { ChipField, fieldClass, inputClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption } from './AgentFormParts';
+import { ChipField, fieldClass, inputClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption, AutoGrowTextarea, InstructionsField } from './AgentFormParts';
 
 
 type ListField = 'tools' | 'corpora' | 'skills' | 'delegates' | 'effects';
@@ -135,7 +135,7 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel, draftKe
             autoColor={agentMascotColor(draft.member_id || 'new-agent')} taken={takenColors} />
           <span className="block font-normal text-[var(--muted-foreground)]">{t('mascot.hint')}</span>
         </div>
-        <label className={fieldClass}>{t('agents.responsibilities')}<textarea className={inputClass} rows={2}
+        <label className={fieldClass}>{t('agents.responsibilities')}<AutoGrowTextarea className={inputClass} rows={2}
           maxLength={4000} placeholder={t('agents.responsibilitiesPlaceholder')} value={draft.responsibilities ?? ''} onChange={e => set('responsibilities', e.target.value)} /></label>
       </section>
       <section className={sectionClass} aria-label={t('agents.sectionBehavior')}>
@@ -155,8 +155,8 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel, draftKe
           </div>
         </div>
         <SharedInstructions text={options.shared_instructions} />
-        <label className={fieldClass}>{t('agents.instructions')}<textarea className={inputClass} rows={8} required
-          maxLength={30000} placeholder={t('agents.instructionsPlaceholder')} value={draft.instructions} onChange={e => set('instructions', e.target.value)} /></label>
+        <InstructionsField label={t('agents.instructions')} className={inputClass} rows={8} required
+          maxLength={30000} placeholder={t('agents.instructionsPlaceholder')} value={draft.instructions} onChange={e => set('instructions', e.target.value)} />
       </section>
       <section className={sectionClass} aria-label={t('agents.sectionCapabilities')}>
         <h3 className={sectionHeadingClass}>{t('agents.sectionCapabilities')}</h3>

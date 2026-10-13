@@ -7,21 +7,33 @@ miền (role miền khác → PostgreSQL từ chối), mốc sau sim_now kẹp v
 """
 
 import csv
+import importlib.util
 import io
 import json
 import math
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
-from integrations.mcp_client import McpSettings, McpTarget, call_tool
-from tests.fleet_support import load_fleet_db_server, set_clock
+from integrations.mcp_client import McpSettings, McpTarget, call_tool, remote_error_code
+from tests.fleet_support import FLEET_TEMPLATE, load_fleet_db_server, set_clock
 
 server_module = load_fleet_db_server()
 TOKEN = "test-fleet-db-metrics"
 VN = timezone(timedelta(hours=7))
 READY = {"SAN_SANG", "DANG_CHAY", "DANG_SAC"}
+NOT_READY = ("so_xe_sua_chua", "so_xe_bao_duong", "so_xe_cho_sac", "so_xe_khoa_phap_ly")
+
+
+def _skill_script():
+    """`build_dashboard.py` của skill building-dashboards (Template), chạy trên host (chỉ thư viện chuẩn)."""
+    path = FLEET_TEMPLATE / "skills" / "building-dashboards" / "scripts" / "build_dashboard.py"
+    spec = importlib.util.spec_from_file_location("gsm_build_dashboard", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 FROZEN = "2026-09-29 06:10+07"  # như đồng hồ demo: ngay sau snapshot đầu ca sáng
 MOMENT, BEFORE = "2026-09-29T06:00:00+07:00", "2026-09-28T06:00:00+07:00"
 
@@ -259,11 +271,107 @@ def test_demand_metric_matches_hourly_actuals_and_shift_summary(fleet):
     assert "ty_le_dap_ung_summary" not in morning and today["limitations"]
 
 
+def _snapshot(rows: list[dict], moment: str, level: str) -> dict[str, dict[str, float]]:
+    scopes: dict[str, dict[str, float]] = defaultdict(dict)
+    for row in rows:
+        if row["ts"] == moment and row["pham_vi"] == level:
+            scopes[row["scope_id"]][row["kpi"]] = float(row["gia_tri"])
+    return dict(scopes)
+
+
+def _total(values: dict[str, float]) -> int:
+    return int(sum(values.get(kpi, 0) for kpi in ("so_xe_san_sang", *NOT_READY)))
+
+
+def test_dashboard_reads_the_morning_snapshot_and_builds_with_the_skill_script(fleet, tmp_path):
+    """Spec 067 §2 (sửa 13/10/2026): fleet_get_dashboard đọc snapshot 06:00 của bảng KPI một lần, trả spec cho
+    build_dashboard (nội dung = file `.json` khi `result: file`) và số chính trong structuredContent. Toàn đội = cộng cấp
+    điểm, tỷ lệ = Σ/Σ — khớp tool readiness (nguồn độc lập: vehicle_status_asof); cấp khu vực lấy nguyên từ snapshot."""
+    from harness.runtime.sandbox import describe_table
+
+    built, server = fleet
+    result = call(server, "fleet_get_dashboard")
+    assert not result.is_error, result.content[0].text
+    spec, meta = json.loads(result.content[0].text), result.structured_content
+    assert (meta["tool"], meta["domain"], meta["sim_now"]) == ("fleet_get_dashboard", "kpi", "2026-09-29T06:10:00+07:00")
+    assert meta["snapshot"] == meta["data_as_of"] == spec["data_as_of"] == MOMENT and meta["snapshot_so_sanh"] == BEFORE
+    assert result.meta["data_version"].startswith("2026-09-29T06:10:00+07:00|") and meta["quality_flag"] == "ok"
+    # `result: file` của cAI: nội dung thành file .json của run; structuredContent vừa trần tóm tắt (2000 ký tự).
+    assert describe_table(result.content[0].text.encode("utf-8"))[:2] == ("application/json", "json")
+    assert len(json.dumps(meta, ensure_ascii=False)) <= 2000
+
+    rows = export(server, "fleet_export_kpi", view="kpi_snapshot", time_from="2026-09-23 06:00",
+                  time_to="2026-09-29 06:00")
+    points, areas = _snapshot(rows, MOMENT, "diem"), _snapshot(rows, MOMENT, "khu_vuc")
+    ready = int(sum(values["so_xe_san_sang"] for values in points.values()))
+    total = sum(_total(values) for values in points.values())
+    fleet_now = meta["toan_doi"]
+    assert (fleet_now["so_xe_san_sang"], fleet_now["tong_xe"]) == (ready, total)
+    assert fleet_now["ty_le_san_sang"] == round(100 * ready / total, 2)
+    assert fleet_now["so_xe_cho_sac"] == sum(values["so_xe_cho_sac"] for values in points.values())
+    readiness = metric(server, "fleet_get_readiness", moc="2026-09-29 06:00", moc_so_sanh="khong")["moc"]
+    assert (readiness["tong_xe"], readiness["so_xe_san_sang"], readiness["ty_le_san_sang"]) == (
+        total, ready, fleet_now["ty_le_san_sang"])
+    assert meta["khu_vuc"] == {area: {"tong_xe": _total(values), "ty_le_san_sang": values["ty_le_san_sang"],
+                                      "ty_le_dap_ung_nhu_cau": values.get("ty_le_dap_ung_nhu_cau")}
+                               for area, values in areas.items()}
+    before = _snapshot(rows, BEFORE, "diem")
+    assert meta["toan_doi_so_sanh"]["so_xe_san_sang"] == sum(values["so_xe_san_sang"] for values in before.values())
+
+    kpis = {kpi["label"]: kpi for kpi in spec["kpis"]}
+    rate = kpis["Tỷ lệ sẵn sàng toàn đội"]
+    assert rate["value"] == fleet_now["ty_le_san_sang"]
+    assert rate["compare"]["value"] == meta["toan_doi_so_sanh"]["ty_le_san_sang"]
+    assert kpis["Xe chờ sạc"]["higher_is_better"] is False
+    demand = {area: values["ty_le_dap_ung_nhu_cau"] for area, values in areas.items()}
+    lowest = min(sorted(demand), key=demand.get)
+    served = kpis["Đáp ứng nhu cầu ca đêm qua – khu vực thấp nhất"]
+    assert served["value"] == demand[lowest]
+    assert served["note"].startswith(lowest if len(set(demand.values())) > 1 else "mọi khu vực bằng nhau")
+    trend, reasons, by_area = spec["charts"]
+    assert trend["labels"] == [f"{day:02d}/09" for day in range(23, 30)]
+    assert trend["series"][0]["name"] == "Toàn đội" and trend["series"][0]["values"][-1] == fleet_now["ty_le_san_sang"]
+    assert [series["name"] for series in trend["series"][1:]] == sorted(areas)
+    assert sum(reasons["series"][0]["values"]) == total - ready  # lý do chia hết xe chưa sẵn sàng
+    assert by_area["labels"] == sorted(areas)
+
+    # Skill dựng HTML từ đúng spec của tool (không sửa): số trong khối JSON của trang = số của tool.
+    bd = _skill_script()
+    html = Path(bd.build(spec, directory=str(tmp_path))).read_text(encoding="utf-8")
+    assert Path(tmp_path, "dashboard-doi-xe_2026-09-29.html").is_file()
+    opener = '<script type="application/json" id="cai-dashboard-data">'
+    data = json.loads(html[html.index(opener) + len(opener):html.index("</script>", html.index(opener))])
+    assert [kpi["value"] for kpi in data["kpis"]] == [kpi["value"] for kpi in spec["kpis"]]
+    assert data["data_as_of_text"] == "06:00 ngày 29/09/2026"
+
+
+def test_dashboard_follows_release_rule_and_requested_day(fleet):
+    """Chỉ snapshot ts ≤ sim_now: trước 06:00 → snapshot hôm trước (ghi chú); ngày sau sim_now → kẹp về ngày mới nhất;
+    ngày cũ thiếu vài ngày đầu xu hướng → điểm thiếu là null; không có snapshot nào → no_data."""
+    built, server = fleet
+    set_clock(built["admin_url"], mode="frozen", at="2026-09-29 05:30+07")
+    early = call(server, "fleet_get_dashboard")
+    meta = early.structured_content
+    assert meta["snapshot"] == BEFORE and any("chưa có tại sim_now" in note for note in meta["limitations"])
+    assert json.loads(early.content[0].text)["data_as_of"] == BEFORE
+    set_clock(built["admin_url"], mode="frozen", at=FROZEN)
+    assert call(server, "fleet_get_dashboard", ngay="2026-10-05").structured_content["snapshot"] == MOMENT
+    old = call(server, "fleet_get_dashboard", ngay="2026-09-22")
+    spec = json.loads(old.content[0].text)
+    assert old.structured_content["snapshot"] == "2026-09-22T06:00:00+07:00"
+    trend = spec["charts"][0]
+    assert trend["labels"][0] == "16/09" and trend["series"][0]["values"][:5] == [None] * 5  # slice bắt đầu 21/09
+    assert trend["series"][0]["values"][-1] == old.structured_content["toan_doi"]["ty_le_san_sang"]
+    missing = call(server, "fleet_get_dashboard", ngay="2026-08-01")
+    assert missing.is_error and remote_error_code(missing) == "no_data"
+
+
 @pytest.mark.parametrize(("tool", "domain", "other"), [
     ("fleet_get_readiness", "tinh_trang_xe", "ha_tang_sac"),
     ("fleet_list_unready_vehicles", "tinh_trang_xe", "nhu_cau_khu_vuc"),
     ("fleet_get_station_metrics", "ha_tang_sac", "tinh_trang_xe"),
     ("fleet_get_demand_fulfillment", "nhu_cau_khu_vuc", "kpi"),
+    ("fleet_get_dashboard", "kpi", "tinh_trang_xe"),
 ])
 def test_metric_tools_read_only_their_domain_role(fleet, tool, domain, other):
     """Tool chỉ số kết nối bằng role của miền mình: đặt URL role miền khác vào miền đó → PostgreSQL từ chối."""

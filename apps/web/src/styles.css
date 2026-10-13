@@ -81,6 +81,8 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --transition: 150ms var(--ease-out);
   --transition-panel: 240ms var(--ease-out);
+  /* Inspector (panel phải) trượt chậm hơn một chút, khớp INSPECTOR_SLIDE_MS trong App.tsx. */
+  --transition-inspector: 380ms var(--ease-out);
   --shadow: 0 12px 36px rgb(0 0 0 / .13);
   /* Hộp thoại: lớp phủ không blur nên khung cần bóng rõ hơn để tách khỏi nền. */
   --shadow-dialog: 0 24px 56px rgb(0 0 0 / .16), 0 2px 8px rgb(0 0 0 / .06);
@@ -539,12 +541,13 @@ a:focus-visible,
     position: fixed;
     inset: 0 auto 0 0;
     transform: translateX(-100%);
-    transition: transform var(--transition-panel);
+    transition: transform var(--transition-panel), box-shadow var(--transition-panel);
     z-index: 50;
-    box-shadow: var(--shadow);
   }
+  /* Bóng chỉ có khi drawer mở: lúc đóng sidebar nằm sát mép trái, blur 36px của bóng lọt vào màn thành dải xám. */
   .sidebar.sidebar-mobile-open {
     transform: translateX(0);
+    box-shadow: var(--shadow);
   }
 }
 
@@ -566,9 +569,13 @@ a:focus-visible,
   z-index: 15;
 }
 
-/* Đang trượt: cho panel tràn sang trái đè lên <main>. */
-.inspector-wrap.open {
+/* Đang trượt vào (open) hoặc trượt ra (closing): cho panel tràn sang trái đè lên <main>. */
+.inspector-wrap.open,
+.inspector-wrap.closing {
   overflow: visible;
+}
+.inspector-wrap.closing .inspector {
+  box-shadow: var(--shadow);
 }
 
 .inspector-wrap.docked {
@@ -586,7 +593,7 @@ a:focus-visible,
   overflow-y: auto;
   background: var(--background);
   transform: translateX(100%);
-  transition: transform var(--transition-panel), box-shadow var(--transition-panel);
+  transition: transform var(--transition-inspector), box-shadow var(--transition-inspector);
 }
 
 .inspector-wrap.open .inspector {
@@ -1269,3 +1276,57 @@ select.control { padding-right: var(--s2); }
 .control:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-color: var(--ring); }
 .control:disabled { opacity: .55; cursor: not-allowed; }
 @media (pointer: coarse) { .control { min-height: 44px; } }
+
+/* Workspace Intelligent UI (bản thử): khối hiện dần khi widget đang dựng, thanh số liệu mọc từ trái, viền sáng khi đang dựng. */
+@keyframes iw-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes iw-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+/* Chấm "Trực tiếp" của widget platform. */
+.iw-live-dot { position: relative; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.iw-live-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: currentColor; animation: iw-live 1.8s ease-out infinite; }
+@keyframes iw-live { from { transform: scale(1); opacity: .6; } to { transform: scale(2.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .iw-live-dot::after { animation: none; } }
+@keyframes iw-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes iw-glow { 0%, 100% { box-shadow: 0 0 0 1px var(--purple-soft), 0 0 0 0 rgb(117 81 184 / 0); } 50% { box-shadow: 0 0 0 1px var(--purple), 0 8px 28px -10px rgb(117 81 184 / .45); } }
+.iw-enter { animation: iw-enter 380ms var(--ease-out) both; }
+.iw-grow { transform-origin: left center; animation: iw-grow 700ms var(--ease-out) both; }
+.iw-shimmer {
+  background: linear-gradient(90deg, var(--secondary) 0%, var(--purple-soft) 40%, var(--secondary) 80%);
+  background-size: 200% 100%;
+  animation: iw-shimmer 1.4s linear infinite;
+}
+.iw-generating { animation: iw-glow 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .iw-enter, .iw-grow, .iw-shimmer, .iw-generating { animation: none; }
+}
+
+/* Danh sách công việc (TasksView, chế độ Danh sách). Đo theo bề rộng khung (container query) chứ không theo viewport:
+   khung còn hẹp cả khi màn rộng nhưng sidebar + Inspector cùng mở. Hẹp hơn 720px thì mỗi dòng thành thẻ hai hàng
+   (mục tiêu + trạng thái / người giao, người nhận, loại) để mục tiêu luôn đọc được, không phải cuộn ngang. */
+.tasks-list { container: tasks / inline-size; }
+.tasks-cell-label { display: none; }
+@container tasks (max-width: 719px) {
+  .tasks-table, .tasks-table tbody { display: block; }
+  .tasks-table colgroup, .tasks-table thead { display: none; }
+  .tasks-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-areas: "objective objective status" "requester assignee kind";
+    gap: var(--s2) var(--s3);
+    padding: var(--s3) var(--s4);
+  }
+  .tasks-table td { display: block; min-width: 0; padding: 0; }
+  .tasks-cell-objective { grid-area: objective; }
+  .tasks-cell-objective button { -webkit-line-clamp: 2; }
+  .tasks-cell-requester { grid-area: requester; }
+  .tasks-cell-assignee { grid-area: assignee; }
+  .tasks-cell-kind { grid-area: kind; align-self: end; }
+  .tasks-cell-status { grid-area: status; align-self: start; }
+  .tasks-cell-label { display: block; margin-bottom: 2px; font-size: var(--text-xs); color: var(--muted-foreground); }
+}
+/* Điện thoại: hai cột người chỉ còn ~110px, tên bị cắt gần hết; xếp người giao và người nhận thành hai dòng. */
+@container tasks (max-width: 419px) {
+  .tasks-table tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "objective status" "requester requester" "assignee kind";
+  }
+}

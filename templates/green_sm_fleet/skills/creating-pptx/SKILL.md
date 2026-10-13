@@ -35,7 +35,7 @@ API, cách vẽ biểu đồ: `skill_load("creating-pptx", "references/deck-api.
 - So sánh dùng biểu đồ (bar nhóm, line theo thời gian); bảng chi tiết ≤ 8 cột, ≤ 12 dòng.
 - Số liệu chỉ từ tool, agent con hoặc code đã chạy trong yêu cầu.
 - Slide cuối "Nguồn và giả định"; còn phần chưa xác minh thì là Dự thảo.
-- Không ID nội bộ, handle nguồn hay placeholder; thời điểm dạng "06:10 ngày 29/09/2026".
+- Không ID nội bộ, handle nguồn hay placeholder; thời điểm dạng "HH:MM ngày DD/MM/YYYY" (theo data_as_of).
 - Tên file ASCII `<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.pptx` (`file_name(...)`).
 
 ## Kiểm tra và giao file

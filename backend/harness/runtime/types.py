@@ -6,6 +6,7 @@ Field theo contract logic Spec 003/004/006 (v0.2). Đây chưa phải schema API
 
 from collections.abc import Mapping
 from datetime import date, datetime
+import re
 from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
@@ -723,7 +724,7 @@ class ConversationFilesQuery(_Model):
     Chỉ tên file phẳng, không nhận đường dẫn.
     """
 
-    op: Literal["list", "read", "write", "keep"]
+    op: Literal["list", "read", "write", "keep", "widget"]
     name: str | None = Field(default=None, min_length=1, max_length=120,
                              description="read: tên file; write: tên file mới; keep: tên mới (tùy chọn). Không chứa "
                                          "/ \\ hay ..")
@@ -793,6 +794,15 @@ class FilesReadQuery(_Model):
     limit: int | None = Field(default=None, ge=1, description="Số ký tự tối đa (mặc định trần của tool)")
 
 
+class WidgetRenderQuery(_Model):
+    """Đối số `widget_render` (thẻ widget HTML): đoạn HTML của thẻ, lưu thành file `.widget.html` của hội thoại (op `widget`
+    của `ConversationFilesQuery`); web render trong iframe sandbox, người dùng ghim được vào workspace."""
+
+    title: str = Field(min_length=1, max_length=60, description="Tên thẻ ngắn, 2–6 từ")
+    html: str = Field(min_length=1, max_length=60_000,
+                      description="Đoạn HTML của thẻ (không <html>/<head>/<body>), dùng bộ class k-* của skill")
+
+
 class FilesSaveQuery(_Model):
     """Đối số `files_save` (Spec 063 §2): op `write` (có `content`) hoặc `keep` (có `file_id` rf_…) cũ của
     `conversation_files` — luôn tạo file mới của hội thoại, không ghi đè/xóa."""
@@ -815,7 +825,9 @@ KNOWLEDGE_TOOL_IDS = frozenset({KNOWLEDGE_SEARCH_TOOL_ID, KNOWLEDGE_READ_TOOL_ID
 FILES_LIST_TOOL_ID = "files_list"
 FILES_READ_TOOL_ID = "files_read"
 FILES_SAVE_TOOL_ID = "files_save"
-FILES_TOOL_IDS = frozenset({FILES_LIST_TOOL_ID, FILES_READ_TOOL_ID, FILES_SAVE_TOOL_ID})
+# Thẻ widget HTML (bản thử Intelligent UI): chạy chung port file của hội thoại (op `widget`), lưu file `.widget.html`.
+WIDGET_RENDER_TOOL_ID = "widget_render"
+FILES_TOOL_IDS = frozenset({FILES_LIST_TOOL_ID, FILES_READ_TOOL_ID, FILES_SAVE_TOOL_ID, WIDGET_RENDER_TOOL_ID})
 MEMORY_TOOL_ID = "memory"
 MEETING_TOOL_ID = "calendar_find_free_slots"
 TEMPLATE_CHANGE_TOOL_ID = "template_request_change"
@@ -844,16 +856,83 @@ TEMPLATE_UPDATE_TOOL_ID = "template_update"
 PLATFORM_EFFECT_TOOL_IDS = ROUTINE_WRITE_TOOL_IDS | {TEMPLATE_UPDATE_TOOL_ID}
 
 
+WIDGET_FILE_SUFFIX = ".widget.html"
+_WIDGET_HEADER = "<!--cai-widget "
+
+
+def widget_file_name(title: str) -> str:
+    """Tên file phẳng của thẻ widget từ tiêu đề (bỏ dấu, chỉ chữ/số/gạch): `<slug>.widget.html`."""
+    import re
+    import unicodedata
+
+    plain = unicodedata.normalize("NFKD", title.replace("đ", "d").replace("Đ", "D"))
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", "".join(ch for ch in plain if not unicodedata.combining(ch))).strip("-").lower()
+    return f"{(slug or 'widget')[:60]}{WIDGET_FILE_SUFFIX}"
+
+
+def widget_document(title: str, html: str) -> str:
+    """Nội dung file thẻ: dòng đầu là chú thích JSON mang tiêu đề (web đọc), sau đó là đoạn HTML của model."""
+    import json
+
+    return f"{_WIDGET_HEADER}{json.dumps({'title': title}, ensure_ascii=False)}-->\n{html}"
+
+
+def parse_widget_header(content: str) -> tuple[dict[str, Any] | None, str]:
+    """File thẻ → (dòng đầu JSON, HTML). Không có dòng đầu, hoặc dòng đầu không phải object JSON → (None, cả file).
+    Thẻ của Template (Spec 068 §2) khai thêm `description`, `default_size`, `default_in_workspace`, `roles` ở dòng đầu."""
+    import json
+
+    if content.startswith(_WIDGET_HEADER) and "-->\n" in content:
+        header, html = content.split("-->\n", 1)
+        try:
+            data = json.loads(header[len(_WIDGET_HEADER):])
+        except ValueError:
+            data = None
+        if isinstance(data, dict):
+            return data, html
+    return None, content
+
+
+def parse_widget_document(content: str) -> tuple[str, str]:
+    """Ngược của `widget_document` → (tiêu đề, HTML); file không có dòng đầu thì tiêu đề rỗng."""
+    header, html = parse_widget_header(content)
+    return (str(header.get("title") or ""), html) if header is not None else ("", content)
+
+
+# Kiểm thẻ dùng chung: tool `widget_render` (lỗi trả model sửa), thẻ ghim vào workspace và thẻ của Template (Spec 068).
+_NETWORK_REF = re.compile(r"""(?:src|href|action|poster|data)\s*=\s*["']?\s*(?:https?:|//)|url\(\s*["']?\s*(?:https?:|//)|@import|"""
+                          r"""\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage)\b""",
+                          re.IGNORECASE)
+WIDGET_MAX_CHARS = 60_000
+
+
+def widget_html_problem(html: str) -> str | None:
+    """Lỗi của thẻ widget để model sửa (không thay sandbox/CSP của web): rỗng, quá dài, có tài liệu đầy đủ, hay gọi mạng."""
+    text = html.strip()
+    if not text:
+        return "thẻ rỗng: html cần nội dung"
+    if len(text) > WIDGET_MAX_CHARS:
+        return f"thẻ quá dài ({len(text)} ký tự, tối đa {WIDGET_MAX_CHARS}): rút gọn"
+    if re.search(r"<\s*(?:html|head|body)\b", text, re.IGNORECASE):
+        return "chỉ trả đoạn nội dung của thẻ, không <html>/<head>/<body>"
+    found = _NETWORK_REF.search(text)
+    if found:
+        return (f"thẻ không được tải/gửi gì qua mạng hay dùng bộ nhớ trình duyệt (gặp '{found.group(0)}'): bỏ tham chiếu "
+                "đó; ảnh vẽ bằng SVG inline")
+    return None
+
+
 def files_tool_id(op: str) -> str:
     """Tool file của một `op` (`ConversationFilesQuery.op`): list → files_list, read → files_read, write/keep →
     files_save."""
-    return {"list": FILES_LIST_TOOL_ID, "read": FILES_READ_TOOL_ID}.get(op, FILES_SAVE_TOOL_ID)
+    return {"list": FILES_LIST_TOOL_ID, "read": FILES_READ_TOOL_ID, "widget": WIDGET_RENDER_TOOL_ID}.get(op, FILES_SAVE_TOOL_ID)
 
 
 class ToolRequestOutcome(_Model):
     outcome_kind: Literal["tool_request"] = "tool_request"
     tool: Literal["metrics_query", "knowledge_search", "knowledge_read", "memory", "calendar_find_free_slots",
-                  "template_request_change", "sandbox_run", "files_list", "files_read", "files_save", "skill_load",
+                  "template_request_change", "sandbox_run", "files_list", "files_read", "files_save", "widget_render",
+                  "skill_load",
                   "routine_list", "notify", "ticket_create", "ticket_list", "ticket_read", "ticket_comment",
                   "ticket_update_status", "template_read", "trace_read", "admin_overview", "run_list",
                   "approval_list", "connector_status", "audit_search"]
@@ -886,6 +965,7 @@ class ToolRequestOutcome(_Model):
                  "calendar_find_free_slots": "meeting_query", "template_request_change": "template_change_query",
                  "sandbox_run": "sandbox_query", "files_list": "conversation_files_query",
                  "files_read": "conversation_files_query", "files_save": "conversation_files_query",
+                 "widget_render": "conversation_files_query",
                  "skill_load": "skill_query", "routine_list": "routine_query", "notify": "notify_query",
                  **{tool: "platform_query" for tool in PLATFORM_QUERY_TOOL_IDS}}
         filled = {name for name in set(names.values()) if getattr(self, name) is not None}

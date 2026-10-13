@@ -1,7 +1,9 @@
 # SPEC 067 — Dashboard HTML trong hội thoại và cập nhật Sheet theo dõi công việc
 
 - Trạng thái: **Draft** — Q1–Q4 đã chốt với Project Lead (12/10/2026). Q1: dashboard **có script**, bản PoC **chưa** chạy trong
-  iframe sandbox (chuyển sang sandbox là việc để sau, §6). Chờ duyệt.
+  iframe sandbox (chuyển sang sandbox là việc để sau, §6). Sửa đổi §2 theo Project Lead: số của dashboard lấy bằng **một
+  tool** `fleet_get_dashboard` (connector fleet-db, đọc bảng KPI tính sẵn một lần), A01 không lập kế hoạch, không giao
+  việc. Chờ duyệt.
 - Issue/PR: bổ sung liên kết
 - Owner và nhóm phối hợp: bổ sung (FE + Template)
 - Người/ngày phê duyệt: chưa có
@@ -15,8 +17,8 @@ Hai năng lực cho demo, dùng chung được cho mọi Template:
 
 1. **Dashboard BI dạng HTML hiện ngay trong hội thoại.** Agent dựng một trang dashboard tương tác (ô KPI, biểu đồ JS, bảng
    lọc được) thành một file `.html`, lưu bằng `files_save`; web hiện trang đó **inline** dưới câu trả lời thay vì chỉ thẻ
-   tải xuống. Trong Template GSM: skill `building-dashboards` cho A01 và một lịch 07:00 thứ 2–6 để A01 dựng dashboard đội
-   xe mỗi sáng.
+   tải xuống. Trong Template GSM: skill `building-dashboards` cho A01 (số từ tool `fleet_get_dashboard`, §2) và một lịch
+   07:00 thứ 2–6 để A01 dựng dashboard đội xe mỗi sáng.
 2. **Agent cập nhật Sheet vận hành của con người** (kiểu bảng theo dõi công việc): skill `updating-tracker-sheets` dạy
    agent đọc bố cục, tìm dòng theo mã việc, sửa trạng thái/hạn/ghi chú, thêm việc mới, ghi chú ô — dùng các effect
    ghi Sheet đã có.
@@ -26,6 +28,7 @@ Hai năng lực cho demo, dùng chung được cho mọi Template:
 | Năng lực | Đã có | Thiếu |
 |---|---|---|
 | Ghi Sheet | 6 effect `kind: tool`: `sheets_update_cells`, `sheets_append_rows`, `sheets_insert_rows`, `sheets_delete_rows`, `sheets_format_cells`, `sheets_set_note` (`templates/green_sm_fleet/effects.yaml`); thẻ duyệt diff trước → sau; không ghi đè công thức trừ khi cho phép; A01 đã bind, thư mục ghi "Phương án đã trình" + "Báo cáo" (`agents/gsm-quan-ly-doi-xe.yaml`). Không có `always_ask_human` → ở chế độ Tự động bộ duyệt tự động duyệt được (ADR 014). | Skill hướng dẫn cập nhật bảng theo dõi; Sheet theo dõi mẫu trên Drive. Không có tool tạo spreadsheet / thêm tab / thêm biểu đồ (ngoài phạm vi). |
+| Số liệu cho dashboard | Tool chỉ số của A02–A04 (`fleet_get_readiness`, `fleet_get_station_metrics`, `fleet_get_demand_fulfillment`); bảng KPI tính sẵn `kpi_snapshot` (snapshot 06:00/14:00/22:00, cấp điểm và khu vực; miền kpi, role `fleet_tool_a05`, chỉ A05 export). | Một lời gọi trả đủ KPI cho dashboard: bản đầu của skill bắt A01 lập kế hoạch rồi giao A02/A03/A04 lấy số (nhiều lượt, chậm, số đi qua model). |
 | Dựng file trong sandbox | `sandbox_run` (image `infra/sandbox/Dockerfile`: pandas, numpy, matplotlib, openpyxl, python-docx, python-pptx; `--network none`); A01 có `sandbox_run`, `files_save`. | Thư viện biểu đồ JS — sandbox không có mạng nên file chỉ *tham chiếu* thư viện, trình duyệt người xem tải (§2). |
 | Lưu file `.html` | `persistence/sandbox.py:607` `save`: đuôi không thuộc loại tải lên được → `mimetypes.guess_type` → `text/html`, kind `file`; trần `CAI_SANDBOX_MAX_FILE_BYTES` (5 MB, `.env.example`). | — (dự kiến không sửa backend; xác nhận bằng test). |
 | Hiển thị | `MessageAttachments … downloadCard` (`apps/web/src/components/workspace/FileAttachments.tsx`, gọi ở `ConversationView.tsx:1325`): thẻ "📄 tên · cỡ · Tải xuống"; ảnh chỉ thumbnail 80 px khi không phải downloadCard. Route `GET /files/{id}/content` luôn `attachment` trừ ảnh, kèm `Content-Security-Policy: default-src 'none'; sandbox` (`backend/api/v1.py:547`). | Hiện HTML inline. |
@@ -54,6 +57,24 @@ Nguồn:
 - [WHATWG r4982 — sandbox chặn autoplay/autofocus/meta refresh](https://lists.w3.org/Archives/Public/public-html-diffs/2010Apr/0151.html),
   [WebAppSec — meta refresh bị chặn trừ khi allow-scripts](https://lists.w3.org/Archives/Public/public-webappsec/2013Jul/0020.html)
 
+**Chỉ số định nghĩa sẵn cho BI và agent (sửa đổi §2).** Cách làm phổ biến là "semantic layer / metrics layer": chỉ số hay
+dùng được định nghĩa một lần, có quản lý (công thức, chiều, quyền), mọi dashboard và agent gọi theo tên thay vì tự viết
+SQL hay tự tính.
+
+| Hệ thống | Agent lấy chỉ số thế nào |
+|---|---|
+| dbt Semantic Layer (MetricFlow) | dbt MCP server có tool `list_metrics`, `query_metrics` (lọc, nhóm), `get_dimensions`: agent chọn chỉ số đã định nghĩa rồi truy vấn theo tên. |
+| Cube | Agent không viết SQL; gọi API của semantic layer với chỉ số/chiều/bộ lọc đã định nghĩa, layer sinh truy vấn và áp quyền — cùng câu hỏi cho cùng số ở dashboard và ở agent. |
+| Looker (LookML) + Gemini | Conversational Analytics dùng mô hình LookML làm nguồn sự thật: "revenue", "churn"… hiểu theo định nghĩa trong LookML. |
+
+Áp vào PoC: không dựng semantic layer; KPI dashboard là một tool của connector (định nghĩa cố định trong code connector,
+đọc bảng KPI đã tính sẵn), agent không tự tính hay gõ lại số.
+
+Nguồn:
+- [dbt — MCP server: available tools (Semantic Layer)](https://docs.getdbt.com/docs/dbt-ai/mcp-available-tools)
+- [Cube — AI agents for data analysis](https://cube.dev/articles/ai-agents-for-data-analysis)
+- [Google Cloud — Looker Conversational Analytics overview](https://docs.cloud.google.com/looker/docs/conversational-analytics-overview)
+
 ## Đề xuất
 
 ### 1. Web: hiện file HTML agent lưu (platform, không gắn Template)
@@ -80,7 +101,7 @@ Nguồn:
   với dữ liệu; chỉ dùng thư viện biểu đồ đã khai (§2); môi trường `demo` vẫn sau access gate (AGENTS.md); không dùng ở
   `production`.
 
-### 2. Skill `building-dashboards` (Template GSM, A01) — không cần tool mới
+### 2. Skill `building-dashboards` (Template GSM, A01) + tool `fleet_get_dashboard` (connector fleet-db)
 
 Chuỗi đã có: `sandbox_run` (backend docker harvest **mọi** file mới trong `/work`, không lọc đuôi —
 `harness/runtime/sandbox/docker_backend.py:281`) → `files_save` (`.html` → `text/html`) → `saved_file_cards` gắn file dưới câu
@@ -94,13 +115,47 @@ mang sẵn khung + script (Spec 063 C1: `scripts/`, `assets/` của skill mount 
 - `scripts/build_dashboard.py`: nhận spec JSON (`title`, `data_as_of`, `kpis[]` {nhãn, giá trị, đơn vị, so sánh, ngưỡng →
   màu}, `charts[]` {loại line/bar, nhãn trục, chuỗi}, `tables[]` {cột, dòng, cột tô màu theo ngưỡng}, `sources[]`), kiểm
   schema, escape `</` trong JSON, ghi `/work/<tên>.html`. Lỗi spec → thông báo rõ để agent sửa.
-- Agent **không** tự viết HTML/JS: chỉ dựng spec JSON từ số liệu tool, chạy một dòng trong `sandbox_run`, rồi `files_save`.
-  Lợi: dashboard đồng nhất mỗi ngày, ít token, đường XSS của §1 thu hẹp về khung cố định trong repo (dữ liệu chỉ vào trang
-  qua khối JSON).
-- Số liệu: A01 giao A02/A03/A04 lấy bằng tool chỉ số (`fleet_get_readiness`, `fleet_get_station_metrics`,
-  `fleet_get_demand_fulfillment`; JSON nhỏ vào context), không bịa số; chuỗi thời gian (nếu cần biểu đồ xu hướng) qua
-  `fleet_export_*` — file CSV của agent con nằm cùng vùng file của cây run nên sandbox của A01 đọc được.
-- `files_save` tên `dashboard-doi-xe_<ngày>.html` (mỗi lần chạy một file, Q3); câu trả lời 3–5 dòng nêu điều đáng chú ý.
+- Agent **không** tự viết HTML/JS và không tự dựng spec: spec do `fleet_get_dashboard` trả, `sandbox_run` đọc file đó và
+  gọi `build`, rồi `files_save`. Lợi: dashboard đồng nhất mỗi ngày, ít token, đường XSS của §1 thu hẹp về khung cố định
+  trong repo (dữ liệu chỉ vào trang qua khối JSON).
+- ~~Số liệu: A01 giao A02/A03/A04 lấy bằng tool chỉ số, chuỗi thời gian qua `fleet_export_*`.~~ Thay bằng tool
+  `fleet_get_dashboard` (sửa đổi bên dưới).
+- `files_save` tên `dashboard-doi-xe_<ngày>.html` (ngày của snapshot; mỗi lần chạy một file, Q3); câu trả lời 3–5 dòng nêu
+  điều đáng chú ý, số lấy từ `meta` của tool.
+
+**Sửa đổi: dashboard là một tool nhiều KPI.** KPI hay dùng nằm trong tool, không lấy số theo kiểu ad-hoc. Yêu cầu dashboard
+đi đúng ba lời gọi của A01: `fleet_get_dashboard` → một `sandbox_run` gọi `build(spec)` → `files_save`. **Không**
+`plan_update`, **không** giao việc cho A02/A03/A04. Tool lỗi → A01 báo lỗi cho requester, không quay về giao việc.
+
+- Tool `fleet_get_dashboard(ngay)` ở MCP server fleet-db (`tools/mcp_fleet_db/server.py`, code connector, không phải core),
+  miền kpi, chạy bằng role `fleet_tool_a05`, annotation chỉ đọc như các tool chỉ số. `ngay` tùy chọn (YYYY-MM-DD giờ VN);
+  trống = ngày của sim_now. Đọc **một lần** bảng `api_noti_bot.kpi_snapshot` tại 06:00 (snapshot đầu ca sáng) của ngày đó
+  và 7 ngày trước. Quy tắc nhả dữ liệu như các tool khác: view chỉ trả `ts ≤ sim_now`; chưa tới 06:00 hoặc ngày sau
+  sim_now → dùng snapshot 06:00 gần nhất đã có, kèm ghi chú; không có snapshot nào → lỗi `no_data`.
+- Kết quả: nội dung = **spec đúng schema `build_dashboard.py`** (JSON); `structuredContent` = mốc (`snapshot`,
+  `snapshot_so_sanh`, `sim_now`, `data_as_of`), số chính (`toan_doi`, `toan_doi_so_sanh`, `khu_vuc`), định nghĩa ngắn,
+  `limitations` (≤ 1900 ký tự, dưới trần 2000 ký tự meta của cAI; quá trần thì bỏ dần định nghĩa, khu vực). Frozen clock
+  → khai `data_version` như tool chỉ số.
+- Binding Template `result: file`: cAI lưu nội dung thành file `fleet-get-dashboard-<hash>.json` của run; A01 đọc nguyên
+  văn trong `sandbox_run` (`json.load` → `build`), model không gõ lại số; số chính để viết câu trả lời nằm trong `meta`
+  của tóm tắt. Chọn cách này thay vì trả spec vào context rồi bảo model chép nguyên văn vào code: không đổi core (cơ chế
+  `result: file` đã có cho `fleet_export_*`), ít token hơn, và số không đi qua model.
+- KPI (giữ nhỏ, PoC):
+  - Ô KPI: tỷ lệ sẵn sàng toàn đội; số xe sẵn sàng (trên tổng xe); số xe chờ sạc (giảm là tốt); ba ô này so với 06:00
+    hôm trước. Ô thứ tư: đáp ứng nhu cầu ca đêm vừa qua của **khu vực thấp nhất** — snapshot chỉ có tỷ lệ theo khu vực,
+    không có số chuyến, nên không tính được số toàn đội đúng trọng số.
+  - Biểu đồ: xu hướng tỷ lệ sẵn sàng lúc 06:00 trong 7 ngày (toàn đội + từng khu vực); xe chưa sẵn sàng theo lý do
+    (sửa chữa – chờ phụ tùng, sửa chữa – khác, chờ sạc, bảo dưỡng, khóa pháp lý; hôm nay và hôm trước); theo khu vực
+    (tỷ lệ sẵn sàng, đáp ứng ca đêm). Bảng chi tiết theo khu vực + dòng toàn đội.
+  - Toàn đội = **cộng cấp điểm** của snapshot; tỷ lệ = Σ xe sẵn sàng / Σ tổng xe × 100 (không trung bình tỷ lệ). Tổng xe
+    của một dòng = sẵn sàng + sửa chữa + bảo dưỡng + chờ sạc + khóa pháp lý (các trạng thái chưa sẵn sàng của bộ sinh);
+    dòng nào lệch tỷ lệ sẵn sàng của chính nó → ghi chú. Cấp khu vực lấy nguyên số tính sẵn của snapshot.
+- `build_dashboard.py` thêm trường tùy chọn `higher_is_better` cho ô KPI (mặc định true): màu ▲▼ đúng chiều cho ô không có
+  ngưỡng (xe chờ sạc tăng là xấu). Không đặt ngưỡng màu cho ô: ngưỡng cảnh báo nằm ở Sheet quy tắc trên Drive, tool không
+  đọc.
+- A01: bind `fleet_get_dashboard` (chỉ A01). Instructions thêm một ngoại lệ "dashboard theo skill, tự gọi tool, không lập
+  kế hoạch, không giao việc"; skill `planning-work` thêm một dòng "dashboard không lập kế hoạch". Không đổi quyền: quyền
+  dùng tool sinh từ `agent.execute` trên A01; danh mục connector không cần mục mới (cùng server `fleet-db`).
 
 ### 3. Lịch 07:00 thứ 2–6
 
@@ -132,6 +187,7 @@ routine → lần chạy theo lịch → chuông). Không thêm trigger Template
 | Skill `building-dashboards`: SKILL.md + `assets/dashboard.html` (khung + JS Chart.js) + `scripts/build_dashboard.py` (kiểm schema, escape, ghi file) + test script | ~350–450 dòng |
 | Skill `updating-tracker-sheets` | ~80–120 dòng |
 | Template: bind skill cho A01, sửa câu instructions A01, seed version mới | nhỏ |
+| Sửa đổi §2: tool `fleet_get_dashboard` (connector fleet-db) + binding Template + viết lại SKILL.md, một dòng instructions A01 và planning-work, `higher_is_better` của ô KPI | ~250 dòng connector, ~250 dòng test |
 | Kiểm chứng live bằng model thật | 1 lượt |
 
 So với phương án sandbox đầy đủ (~1,7–2×): bỏ phần CSP `frame-src` trang cha, `postMessage` co giãn, nướng thư viện vào
@@ -165,13 +221,19 @@ Làm trước khi dùng ngoài demo/PoC hoặc khi dashboard lấy dữ liệu t
 - FE: `apps/web/src/components/workspace/FileAttachments.tsx` (+ component mới cùng thư mục), file i18n VI/EN, test vitest
   tương ứng.
 - BE: chỉ test (`backend/tests/`).
+- Connector (không phải core): `tools/mcp_fleet_db/server.py` (tool `fleet_get_dashboard`, sửa đổi §2).
 - Template: `templates/green_sm_fleet/skills/building-dashboards/`, `templates/green_sm_fleet/skills/updating-tracker-sheets/`,
-  `agents/gsm-quan-ly-doi-xe.yaml`.
+  `agents/gsm-quan-ly-doi-xe.yaml`; sửa đổi §2 thêm `tools.yaml` và `skills/planning-work/SKILL.md`.
 
 ## Dependency và contract
 
-Không đổi API, schema, migration hay tool schema. `MessageAttachment` đã có `mime_type`, `size_bytes`. Effect ghi Sheet và
-luồng duyệt giữ nguyên. Phụ thuộc mới: CDN thư viện biểu đồ ở trình duyệt người xem (không ở backend/sandbox).
+Không đổi API, schema, migration hay tool schema của platform. `MessageAttachment` đã có `mime_type`, `size_bytes`. Effect
+ghi Sheet và luồng duyệt giữ nguyên. Phụ thuộc mới: CDN thư viện biểu đồ ở trình duyệt người xem (không ở backend/sandbox).
+
+Sửa đổi §2: thêm một tool chỉ đọc ở MCP server fleet-db (`fleet_get_dashboard`, tham số `ngay`, lỗi mới `no_data`) và một
+binding Template (`result: file`, tier R). cAI pin manifest khi seed nên tool chỉ dùng được sau khi chạy lại server fleet-db
+và seed lại Template (`npm run dev:all` tự làm cả hai). Spec của tool phụ thuộc schema `build_dashboard.py` của skill:
+test đối chiếu hai bên (spec của tool qua được `build`).
 
 ## Acceptance criteria
 
@@ -179,17 +241,24 @@ luồng duyệt giữ nguyên. Phụ thuộc mới: CDN thư viện biểu đồ
    Phóng to mở toàn màn hình; Tải xuống tải đúng file.
 2. CSS của dashboard không làm đổi giao diện app; lỗi JS trong dashboard không làm hỏng trang hội thoại.
 3. File HTML > trần hiển thị hoặc tải lỗi → thẻ tải xuống như cũ.
-4. Số trên dashboard khớp kết quả tool chỉ số của lần chạy; có mốc dữ liệu; dữ liệu vào trang qua khối JSON, không
-   `innerHTML` với dữ liệu (kiểm trên file sinh ra).
+4. Số trên dashboard khớp kết quả `fleet_get_dashboard` của lần chạy (snapshot 06:00 của bảng KPI; toàn đội = cộng cấp
+   điểm); có mốc dữ liệu; dữ liệu vào trang qua khối JSON, không `innerHTML` với dữ liệu (kiểm trên file sinh ra).
 5. Quản lý tạo routine 07:00 thứ 2–6 trong chat → mỗi lần chạy A01 lưu một file dashboard mới, dashboard hiện trong hội thoại của lần chạy, quản lý nhận chuông.
 6. "Đánh dấu việc X xong, thêm việc Y hạn thứ 6" → A01 đọc bố cục, đề xuất effect ghi đúng ô/dòng; thẻ diff đúng; chế độ
    Duyệt → chờ người; chế độ Tự động → bộ duyệt tự động duyệt và Sheet đổi; ô công thức không bị ghi đè.
+7. Yêu cầu dashboard → A01 gọi đúng `fleet_get_dashboard` → một `sandbox_run` → `files_save`; không `plan_update`, không
+   giao việc; tool lỗi → câu trả lời nêu lỗi, không giao việc thay.
 
 ## Verification
 
 - Dự kiến: `npm test` (vitest HtmlPreview: chỉ hiện với `text/html` của agent, trần kích thước, fallback, Phóng to),
   `npm run test:api` (test `files_save` `.html`), `npm run build`, kiểm live bằng model thật trên stack `dev:all`. Chưa
   chạy.
+- Sửa đổi §2: unit `tests/unit/test_fleet_db_server.py` (toàn đội cộng cấp điểm, spec qua `build`, meta dưới trần),
+  `test_building_dashboards_skill.py`, `test_green_sm_template.py`; trên PostgreSQL test
+  `tests/integration/test_fleet_db_metrics.py` (khớp export `kpi_snapshot` và `fleet_get_readiness`, quy tắc nhả dữ liệu,
+  role miền kpi); trong image sandbox `test_office_skills_sandbox.py -k building_dashboards` (đúng khối code của SKILL.md
+  đọc file của tool). Kết quả ở Ghi chú triển khai.
 
 ## Câu hỏi mở
 
@@ -236,3 +305,25 @@ Lệch so với đề xuất:
 `npm run test:api` (2153 pass, 3 skip; gồm `tests/unit/test_building_dashboards_skill.py` 20 test); trên PostgreSQL test và Docker:
 `test_conversation_files_store.py -k html`, `test_office_skills_sandbox.py -k building_dashboards` (chạy trong image
 sandbox). Chưa chạy: `npm run test:db` toàn bộ, E2E, kiểm live bằng model thật (Acceptance 1, 2, 4, 5).
+
+## Ghi chú triển khai — sửa đổi §2 (dashboard qua tool)
+
+Đã làm (chưa commit, chưa seed Template vào DB, chưa kiểm live):
+
+- **Connector:** `tools/mcp_fleet_db/server.py` — `fleet_get_dashboard(ngay)`: một truy vấn `kpi_snapshot` (8 mốc 06:00 →
+  so sánh hôm trước + xu hướng 7 ngày), `dashboard_spec` dựng spec, `_dashboard_result` tách spec (nội dung) và số chính
+  (`structuredContent`). Mô tả tool bắt đầu bằng agent của miền (`A05 NOTI_BOT (miền kpi)`) như các tool chỉ số. Thêm
+  một dòng ở `tools/fleet_db/README.md`.
+- **Template:** `tools.yaml` thêm binding `result: file`; A01 bind tool + một ngoại lệ trong instructions và câu "mọi con
+  số"; `planning-work` thêm một dòng; `building-dashboards/SKILL.md` viết lại (ba lời gọi, không kế hoạch/giao việc, lỗi
+  thì báo; khối code `glob('/work/*<name>')` → `json.load` → `build`); `build_dashboard.py` + `assets/dashboard.html`
+  thêm `higher_is_better` của ô KPI. Không đổi `roles.yaml` và danh mục connector.
+- **Chọn `result: file` thay vì trả spec vào context:** không đổi core, số không đi qua model (spec ~3 KB đọc nguyên văn
+  trong sandbox), model vẫn có số chính trong `meta` để viết câu trả lời.
+
+Đã kiểm chứng: `tests/unit/test_fleet_db_server.py` (19 pass), `tests/unit/test_building_dashboards_skill.py` (22 pass),
+`tests/unit/test_green_sm_template.py` (18 pass); trên PostgreSQL test `tests/integration/test_fleet_db_metrics.py` (11
+pass), `test_green_sm_flow.py` (3 pass, sửa tập tool của A01), `test_export_reuse_flow.py` (1 pass); trong image sandbox
+`test_office_skills_sandbox.py -k building_dashboards` (2 pass). Chạy tool trên DB slice của bộ sinh (đồng hồ frozen
+06:10 ngày 29/09/2026) rồi `build` → HTML 19 KB: 4 KPI, 3 biểu đồ, 1 bảng; script của trang qua `node --check`. Chưa
+chạy: `npm run test:api` và `npm run test:db` toàn bộ, E2E, kiểm live bằng model thật (Acceptance 1, 4, 7).

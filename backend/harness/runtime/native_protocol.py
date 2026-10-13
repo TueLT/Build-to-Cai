@@ -53,6 +53,9 @@ from harness.runtime.types import (
     MAX_TASK_MESSAGES_PER_TURN,
     PLATFORM_EFFECT_TOOL_IDS,
     TEMPLATE_UPDATE_TOOL_ID,
+    parse_widget_document,
+    widget_document,
+    widget_file_name,
     ModelContext,
     Outcome,
     has_outline,
@@ -127,6 +130,11 @@ class _FilesSaveArgs(_Args):
     content: str | None = Field(description="Nội dung text của file mới; null khi giữ file_id.")
     file_id: str | None = Field(description="rf_… của file trong yêu cầu này cần giữ thành file hội thoại; null khi lưu "
                                             "content.")
+
+
+class _WidgetRenderArgs(_Args):
+    title: str = Field(description="Tên thẻ ngắn, 2–6 từ; không lặp lại trong html.")
+    html: str = Field(description="Đoạn HTML của thẻ (không <html>/<head>/<body>), dùng bộ class k-* theo skill.")
 
 
 class _AssignmentArgs(_Args):
@@ -587,6 +595,15 @@ BUILTIN_FUNCTIONS: dict[str, Callable[[], NativeFunction]] = {
         "(rf_… của file trong yêu cầu này, vd file code sinh ra; name tùy chọn). Không xóa/ghi đè; tên phẳng, không "
         "đường dẫn.", _FilesSaveArgs, "files_save", _files_save_query,
         lambda query: {key: query.get(key) for key in ("name", "content", "file_id")},
+        "conversation_files_query"),
+    # Thẻ widget HTML (bản thử Intelligent UI): op `widget` của port file hội thoại → file `.widget.html`.
+    "widget_render": lambda: _tool_function(
+        "widget_render", "Dựng một thẻ HTML nhỏ (widget) hiện dưới câu trả lời; người dùng ghim được vào workspace. "
+        "Chỉ số liệu đã có trong yêu cầu này; HTML dùng bộ class k-* và cách viết theo skill; không tải gì từ mạng.",
+        _WidgetRenderArgs, "widget_render",
+        lambda args: {"op": "widget", "name": widget_file_name(args.title),
+                      "content": widget_document(args.title, args.html)},
+        lambda query: dict(zip(("title", "html"), parse_widget_document(str(query.get("content") or "")))),
         "conversation_files_query"),
 }
 

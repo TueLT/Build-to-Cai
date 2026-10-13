@@ -1,0 +1,62 @@
+<!--cai-widget {"title": "Việc cần làm trước giao ca", "description": "Checklist trước giao ca: đánh dấu xong, lọc, thêm việc; nút Giao gửi việc cho agent. Số liệu mẫu của DB mock đội xe (mốc 06:10 hôm nay).","default_size": "m", "default_in_workspace": false, "roles": ["quan-ly-doi-xe", "giam-doc-van-hanh"]}-->
+<style>
+.td>li{align-items:flex-start}
+.td>li::before{display:none}
+.td label{display:flex;gap:10px;flex:1;min-width:0;cursor:pointer}
+.td input[type=checkbox]{flex:none;width:15px;height:15px;margin:3px 0 0;accent-color:var(--green);cursor:pointer}
+.td small{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:2px;color:var(--muted);font-size:11.5px}
+.td li.done span>b{text-decoration:line-through;color:var(--muted);font-weight:400}
+.td b{font-weight:500}
+.td .k-btn{flex:none;padding:2px 9px;font-size:11px}
+.td-progress>i{transition:width .35s cubic-bezier(.16,1,.3,1)}
+.td-add{display:flex;gap:8px}
+.td-add input{flex:1;min-width:0;border:1px solid var(--line);border-radius:99px;padding:5px 12px;background:transparent;color:var(--fg);font:inherit;font-size:12px;outline:none}
+.td-add input:focus{border-color:var(--blue)}
+</style>
+<div class="k-row">
+  <div class="k-progress good td-progress"><i id="td-bar" style="--v:14%"></i></div>
+  <span class="k-chip" id="td-count">1/7 xong</span>
+</div>
+<div class="k-row" role="tablist">
+  <button class="k-btn primary" data-filter="all">Tất cả</button>
+  <button class="k-btn" data-filter="open">Chưa xong</button>
+</div>
+<ul class="k-list td" id="td">
+  <li class="done"><label><input type="checkbox" checked><span><b>Nhận bàn giao ca sáng</b><small>Bạn · 06:10</small></span></label></li>
+  <li><label><input type="checkbox"><span><b>Khôi phục 3 cổng lỗi P17–P19 tại ST03</b><small><span class="k-chip bad">Gấp</span>Trưởng ca trạm sạc · trước 12:00</small></span></label><button class="k-btn" data-cai-action="Giao cho trưởng ca trạm sạc kiểm tra và khôi phục ba cổng lỗi P17–P19 tại ST03 trước 12:00, rồi báo lại số cổng hoạt động.">Giao</button></li>
+  <li><label><input type="checkbox"><span><b>Điều 27 xe đang chờ sạc ở ST03 sang trạm còn cổng trống</b><small><span class="k-chip bad">Gấp</span>Điều phối · trước 12:30</small></span></label><button class="k-btn" data-cai-action="Đề xuất phương án điều 27 xe đang chờ sạc ở ST03 sang các trạm còn cổng trống, trước 12:30.">Giao</button></li>
+  <li><label><input type="checkbox"><span><b>Chốt các xe sửa/chờ phụ tùng bàn giao được trong ca chiều</b><small><span class="k-chip warn">Cao</span>Trưởng xưởng kỹ thuật · 13:30 · 65 xe</small></span></label><button class="k-btn" data-cai-action="Giao cho trưởng xưởng kỹ thuật chốt danh sách xe sửa/chờ phụ tùng có thể bàn giao trong ca chiều, trước 13:30.">Giao</button></li>
+  <li><label><input type="checkbox"><span><b>Xác nhận nhu cầu ca chiều với các khu vực</b><small><span class="k-chip warn">Cao</span>Điều phối · 13:45 · dự báo 174 xe</small></span></label></li>
+  <li><label><input type="checkbox"><span><b>Lên lịch đăng kiểm cho 10 xe hết hạn</b><small><span class="k-chip">Thường</span>Hành chính đội xe · trong ngày</small></span></label><button class="k-btn" data-cai-action="Lên lịch đăng kiểm cho 10 xe đã hết hạn đăng kiểm, ưu tiên xe cần cho ca tối.">Giao</button></li>
+  <li><label><input type="checkbox"><span><b>Gửi báo cáo giao ca</b><small><span class="k-chip">Thường</span>Bạn · 14:00</small></span></label></li>
+</ul>
+<div class="td-add">
+  <input id="td-input" placeholder="Thêm việc…" aria-label="Thêm việc">
+  <button class="k-btn" id="td-add" type="button">Thêm</button>
+</div>
+<div class="k-note">Tổng hợp từ kết quả của A02–A04 · dữ liệu lúc 06:10 · <span data-cai-today>hôm nay</span></div>
+<script>
+// Ngày hiển thị = hôm nay (giờ VN): DB mock được dời ngày mỗi đêm để ngày tình huống là hôm nay (fleet:db:shift-cron).
+(function(){var d=new Date(Date.now()+7*36e5),p=function(n){return(n<10?'0':'')+n;},t=p(d.getUTCDate())+'/'+p(d.getUTCMonth()+1)+'/'+d.getUTCFullYear();
+document.querySelectorAll('[data-cai-today]').forEach(function(e){e.textContent=t;});})();
+(function(){
+var cai=window.caiCard||{state:null,saveState:function(){}},saved=cai.state||{};
+var list=document.getElementById('td'),bar=document.getElementById('td-bar'),count=document.getElementById('td-count'),input=document.getElementById('td-input');
+var filter=saved.filter==='open'?'open':'all',added=[];
+function append(text){var li=document.createElement('li'),label=document.createElement('label'),box=document.createElement('input'),span=document.createElement('span'),title=document.createElement('b'),meta=document.createElement('small');
+box.type='checkbox';title.textContent=text;meta.textContent='Bạn thêm';span.appendChild(title);span.appendChild(meta);label.appendChild(box);label.appendChild(span);li.appendChild(label);list.appendChild(li);added.push(text);}
+function boxes(){return Array.prototype.slice.call(list.querySelectorAll('input'));}
+function sync(){var items=list.querySelectorAll('li'),done=0;items.forEach(function(li){var c=li.querySelector('input').checked;li.classList.toggle('done',c);if(c)done++;li.hidden=filter==='open'&&c;});
+count.textContent=done+'/'+items.length+' xong';bar.style.setProperty('--v',(items.length?done*100/items.length:0)+'%');
+document.querySelectorAll('[data-filter]').forEach(function(x){x.classList.toggle('primary',x.getAttribute('data-filter')===filter);});}
+function save(){cai.saveState({done:boxes().map(function(b){return b.checked;}),added:added,filter:filter});}
+(Array.isArray(saved.added)?saved.added:[]).forEach(function(t){if(typeof t==='string')append(t);});
+if(Array.isArray(saved.done))boxes().forEach(function(b,i){if(typeof saved.done[i]==='boolean')b.checked=saved.done[i];});
+list.addEventListener('change',function(){sync();save();});
+document.querySelectorAll('[data-filter]').forEach(function(b){b.addEventListener('click',function(){filter=b.getAttribute('data-filter');sync();save();});});
+function add(){var text=input.value.trim().slice(0,200);if(!text)return;append(text);input.value='';sync();save();}
+document.getElementById('td-add').addEventListener('click',add);
+input.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();add();}});
+sync();
+})();
+</script>

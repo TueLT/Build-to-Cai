@@ -608,3 +608,37 @@ def test_0064_task_context_upgrade_and_downgrade(engine, alembic_config):
         assert column(conn, "assignments", "thread_root_id") and column(conn, "runs", "guidance_seen_revision")
         assert conn.execute(text("SELECT count(*) FROM runs WHERE guidance_seen_revision <> guidance_revision"
                                  )).scalar_one() == 0
+
+
+def test_0065_workspace_widgets_upgrade_downgrade_and_immutable_versions(engine, alembic_config):
+    """Spec 068 §1: 0065 thêm 4 bảng workspace; version thẻ bất biến (trigger chặn UPDATE/DELETE); hạ cấp xoá bảng."""
+    tables = ("workspace_widgets", "workspace_widget_versions", "workspace_layouts", "workspace_widget_states")
+
+    def exists(conn, name: str) -> bool:
+        return bool(conn.execute(text("SELECT to_regclass(:t)"), {"t": name}).scalar_one())
+
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO principals (principal_id, org_id, kind, display_name) VALUES "
+                          "('user-0065', 'org-0065', 'user', 'Người 0065') ON CONFLICT DO NOTHING"))
+        conn.execute(text("INSERT INTO workspace_widgets (org_id, widget_id, owner_principal_id, current_version) "
+                          "VALUES ('org-0065', 'wg_0065', 'user-0065', 1)"))
+        conn.execute(text("INSERT INTO workspace_widget_versions (org_id, widget_id, version, title, html_sha256, "
+                          "size_bytes, source_kind, created_by) VALUES ('org-0065', 'wg_0065', 1, 'Thẻ', 'abc', 3, "
+                          "'widget_render', 'user-0065')"))
+    for statement in ("UPDATE workspace_widget_versions SET title = 'Sửa' WHERE widget_id = 'wg_0065'",
+                      "DELETE FROM workspace_widget_versions WHERE widget_id = 'wg_0065'"):
+        with pytest.raises(DBAPIError, match="immutable"), engine.begin() as conn:
+            conn.execute(text(statement))
+    with pytest.raises(DBAPIError), engine.begin() as conn:  # nguồn chỉ gồm widget_render (Q2: bỏ đường compose)
+        conn.execute(text("INSERT INTO workspace_widget_versions (org_id, widget_id, version, title, html_sha256, "
+                          "size_bytes, source_kind, created_by) VALUES ('org-0065', 'wg_0065', 2, 'Thẻ', 'abc', 3, "
+                          "'compose', 'user-0065')"))
+    command.downgrade(alembic_config, "0064")
+    try:
+        with engine.connect() as conn:
+            assert not any(exists(conn, name) for name in tables)
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.begin() as conn:
+        assert all(exists(conn, name) for name in tables)
+        conn.execute(text("DELETE FROM principals WHERE principal_id = 'user-0065'"))

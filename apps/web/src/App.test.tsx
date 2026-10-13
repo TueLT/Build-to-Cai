@@ -230,9 +230,10 @@ describe('App — route /login', () => {
 
   it('đã đăng nhập mà vào /login thì đi tiếp tới next nội bộ; next ra ngoài bị bỏ', async () => {
     stubApi();
+    // `/agents` cũ (trang Agent đã gộp vào Thành viên) đi tiếp rồi chuyển hướng sang `/members`.
     window.history.pushState({}, '', '/login?next=%2Fagents');
     const { unmount } = render(<App />);
-    await waitFor(() => expect(window.location.pathname).toBe('/agents'));
+    await waitFor(() => expect(window.location.pathname).toBe('/members'));
     unmount();
 
     window.history.pushState({}, '', '/login?next=%2F%2Fevil.example');

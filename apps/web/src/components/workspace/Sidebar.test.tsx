@@ -373,9 +373,9 @@ describe('người có quyền Quản trị trong sidebar', () => {
     expect(screen.queryByRole('button', { name: /Điều phối rà soát kho/ })).not.toBeInTheDocument();
   });
 
-  it('người dùng thường: đủ các mục (có Công việc, Agent), khối hội thoại chỉ gồm agent có can_execute (F9)', () => {
+  it('người dùng thường: đủ các mục (có Công việc), khối hội thoại chỉ gồm agent có can_execute (F9)', () => {
     renderSidebar(false);
-    expect(navNames()).toEqual(expect.arrayContaining(['Công việc', 'Agent', 'Thành viên', 'Telegram', 'Cài đặt']));
+    expect(navNames()).toEqual(expect.arrayContaining(['Công việc', 'Thành viên', 'Telegram', 'Cài đặt']));
     expect(screen.getByRole('button', { name: /Trợ lý quản trị/, expanded: false })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Điều phối rà soát kho/ })).not.toBeInTheDocument();
   });

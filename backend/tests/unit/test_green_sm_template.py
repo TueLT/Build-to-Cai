@@ -2,7 +2,8 @@
 MCP server Google chế độ fake của phiên test (Spec 032: tài liệu/Sheet trên Drive, Template chỉ chứa cấu hình).
 
 Kiểm cấu hình theo spec v3 §1.3, §7.2, mặc định D07 và Spec 028 §4: mỗi agent chỉ bind tool export/describe của miền
-mình và sandbox_run, A01 không có tool xuất dữ liệu, export dùng `result: file`, A01 chỉ giao
+mình và sandbox_run, A01 không có tool xuất dữ liệu (chỉ fleet_get_dashboard: spec dashboard dựng sẵn), export và
+dashboard dùng `result: file`, A01 chỉ giao
 việc cho A02–A04, cô lập corpus (từ điển dữ liệu theo miền), model theo vai trò, effect/trigger (06:05/14:05/22:05),
 quyền sinh ra từ role; prompt/skill không cài sẵn kịch bản hay kết luận (mã kịch bản, mã xe/điểm cụ thể). Server chạy
 không có DB (validate/discover chỉ cần tools/list).
@@ -55,7 +56,9 @@ def drive(agent_id: str) -> set[str]:
 
 FLEET_TOOLS = {
     # Spec 062 (sửa đổi 10/10/2026): A01 lập kế hoạch bằng built-in `plan_update` (+ skill planning-work).
-    A01: {"plan_update", "sandbox_run", "files_list", "files_read", "files_save"},
+    # Spec 067 §2 (sửa 13/10/2026): A01 tự lấy spec dashboard dựng sẵn (miền kpi) — không giao việc cho dashboard.
+    # Workspace Intelligent UI (PR #157, Spec 068): A01 dựng thẻ widget HTML bằng built-in `widget_render`.
+    A01: {"plan_update", "sandbox_run", "files_list", "files_read", "files_save", "widget_render", "fleet_get_dashboard"},
     # Spec 035: danh mục ổn định (geo, calendar…) là Sheet trên Drive — không còn miền `shared` của fleet-db.
     A02: {"fleet_describe_vehicles", "fleet_export_vehicles", "sandbox_run", "files_list", "files_read", "files_save"},
     A03: {"fleet_describe_charging", "fleet_export_charging", "sandbox_run", "files_list", "files_read", "files_save"},
@@ -80,8 +83,8 @@ for _agent_id, _extra in PLATFORM_EXTRA.items():
 PA = "gsm-admin-assistant"
 PA_TOOLS = {"ticket_list", "ticket_read", "ticket_comment", "ticket_update_status", "template_read", "trace_read",
             "template_update", "admin_overview", "run_list", "approval_list", "connector_status", "audit_search"}
-BUILTIN = {"plan_update", "sandbox_run", "files_list", "files_read", "files_save", "knowledge_search", "knowledge_read",
-           "memory", "routine_list", "routine_create", "routine_update", "routine_delete", "notify",
+BUILTIN = {"plan_update", "sandbox_run", "files_list", "files_read", "files_save", "widget_render", "knowledge_search",
+           "knowledge_read", "memory", "routine_list", "routine_create", "routine_update", "routine_delete", "notify",
            *TICKET_USER_TOOLS, *PA_TOOLS}
 # Spec 031 §1: tool file hội thoại + 2 skill nền tảng chỉ ở A01–A04 (Q11, 08/10/2026).
 WS_SKILLS = ("analyzing-data", "managing-conversation-files")
@@ -140,9 +143,9 @@ def test_template_validates_with_discovered_fleet_db_tools(loaded, google_fake_s
     assert all(m.annotations.get("readOnlyHint") is (m.tool_id not in WRITE_TOOLS | set(PERSONAL_WRITES))
                for m in manifests.values())
     bindings = {tool.tool_id: tool for tool in template.tools}
-    # Export lưu thành file của run cho sandbox; describe vào context.
+    # Export và spec dashboard lưu thành file của run cho sandbox; describe vào context.
     assert {tool_id for tool_id, tool in bindings.items() if tool.result == "file"} == {
-        tool_id for tool_id in MCP_TOOLS if tool_id.startswith("fleet_export_")}
+        tool_id for tool_id in MCP_TOOLS if tool_id.startswith("fleet_export_")} | {"fleet_get_dashboard"}
     assert all(bindings[tool_id].params["server_ref"] == "directory:fleet-db" for tool_id in FLEET_MCP)
     assert all(bindings[tool_id].params["server_ref"] == "directory:google-workspace"
                for tool_id in MCP_TOOLS - FLEET_MCP - PERSONAL_MCP)
@@ -184,6 +187,27 @@ def test_metric_tools_are_inline_citable_owned_by_one_agent_and_preferred(loaded
         assert "Tool chỉ số — gọi trước" in text and "export và sandbox_run" in text
         assert "gọi tool đó trước" in " ".join(members[agent_id].instructions.split())
     assert "không giao lại chỉ vì không có artifact" in " ".join(members[A01].instructions.split())
+
+
+def test_dashboard_tool_is_a01_only_file_result_and_the_skill_skips_plan_and_delegation(loaded):
+    """Spec 067 §2 (sửa 13/10/2026): dashboard = một tool của fleet-db (miền kpi) trả spec dựng sẵn, `result: file` để
+    sandbox đọc nguyên văn; chỉ A01 bind. Skill building-dashboards cần tool đó; A01 và skill planning-work nói rõ dashboard
+    không lập kế hoạch, không giao việc."""
+    template = loaded[0]
+    binding = {tool.tool_id: tool for tool in template.tools}["fleet_get_dashboard"]
+    manifest = {m.tool_id: m for m in template.tool_manifests}["fleet_get_dashboard"]
+    assert binding.result == "file" and binding.params["risk_tier"] == "R"
+    assert (binding.params["server_ref"], binding.params["remote_tool"]) == ("directory:fleet-db", "fleet_get_dashboard")
+    assert manifest.annotations.get("readOnlyHint") is True and not manifest.input_schema.get("required")
+    assert binding.source is not None and set(binding.source.scope_args) <= set(manifest.input_schema["properties"])
+    members = agents(template)
+    assert [agent_id for agent_id, member in members.items() if "fleet_get_dashboard" in member.tools] == [A01]
+    skills = {skill.skill_id: skill for skill in template.skills}
+    assert skills["building-dashboards"].required_tools == ("fleet_get_dashboard", "sandbox_run", "files_save")
+    orchestrator = " ".join(members[A01].instructions.split())
+    assert "skill building-dashboards — bạn tự gọi fleet_get_dashboard một lần, không lập kế hoạch, không giao việc"         in orchestrator
+    planning = " ".join(skills["planning-work"].instructions.split())
+    assert "Dashboard đội xe (skill building-dashboards)" in planning and "không lập kế hoạch, không giao việc" in planning
 
 
 def test_each_agent_binds_only_its_own_tools_and_a01_delegates_only_to_specialists(loaded):
@@ -271,7 +295,8 @@ def test_google_tools_are_declared_once_without_per_agent_copies(loaded):
     # Spec 028 bổ sung 07/10/2026: +4 tool chỉ số; Spec 031 §1: +1 conversation_files; Spec 062 (10/10/2026): +1 plan;
     # Spec 063: retrieve_evidence → 2 tool knowledge, conversation_files → 3 tool files (+3); §3: memory, 4 routine, notify (+6).
     # Spec 065: 5 tool ticket + template_read, trace_read, template_update (+8); sửa đổi 13/10/2026: 5 tool đọc quản trị (+5).
-    assert (len(template.tools), len(template.effects)) == (37 + len(set().union(*METRIC_TOOLS.values())) + 13, 11)
+    # Spec 067 §2 (13/10): +1 fleet_get_dashboard. Workspace Intelligent UI (PR #157, Spec 068): +1 widget_render.
+    assert (len(template.tools), len(template.effects)) == (37 + len(set().union(*METRIC_TOOLS.values())) + 13 + 1 + 1, 11)
     ids = [t.tool_id for t in template.tools] + [e.effect_type for e in template.effects]
     ids += [ref for agent in template.agents for ref in (*agent.tools, *agent.effects)]
     assert not [item for item in ids if re.search(r"_a0[1-5]$", item)]
@@ -349,9 +374,9 @@ def test_effects_skills_and_shift_start_triggers(loaded):
     # Spec 031 §1: 2 skill nền tảng sandbox/file hội thoại đi cùng conversation_files ở A01–A04 (không A05, Q11).
     # Spec 062 (sửa đổi 10/10/2026): skill planning-work đi cùng tool plan_update (chỉ A01).
     # Spec 065: A01 gửi ticket (filing-tickets); trợ lý quản trị xử lý ticket (handling-tickets).
-    # Spec 067 §2: A01 dựng dashboard HTML (building-dashboards).
+    # Spec 067 §2: A01 dựng dashboard HTML (building-dashboards). Spec 068: A01 dựng thẻ widget (rendering-widgets).
     assert set(members[A01].skills) == {"planning-work", "analyzing-kpi-root-causes", "scheduling-maintenance", *WS_SKILLS,
-                                        *OFFICE_SKILLS, "filing-tickets", "building-dashboards"}
+                                        *OFFICE_SKILLS, "filing-tickets", "building-dashboards", "rendering-widgets"}
     assert members[PA].skills == ("handling-tickets", "administering-template") and not members[PA].effects
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
         A02: ("computing-vehicle-metrics", *WS_SKILLS, *OFFICE_SKILLS),
@@ -436,6 +461,19 @@ def test_prompts_and_skills_do_not_script_scenarios(loaded):
         assert not re.search(r"\b(V\d{3}|D0\d|ST0\d|X0\d|KV0\d)\b", text), text[:80]  # không mã xe/điểm/trạm cụ thể
         # Không cài sẵn kết luận (tên KPI so_xe_cho_phu_tung trong bảng quy tắc cảnh báo là định danh, không phải kết luận).
         assert not re.search(r"(?<!so_xe_)cho_phu_tung", text) and "thiếu tài xế" not in text
+
+
+def test_org_widget_cards_live_in_the_template(loaded):
+    """Spec 068 §2: thẻ mẫu của workspace là thẻ Template (`widgets/`), không còn trong code web; thẻ việc cần làm trước
+    giao ca là thẻ prompt todo thêm vào (Q7)."""
+    template = loaded[0]
+    widgets = {widget.widget_key: widget for widget in template.widgets}
+    assert sorted(widgets) == ["nghen-tram-sac-st03", "san-sang-doi-xe-ca-chieu", "viec-can-lam-truoc-giao-ca"]
+    assert widgets["viec-can-lam-truoc-giao-ca"].title == "Việc cần làm trước giao ca"
+    assert widgets["viec-can-lam-truoc-giao-ca"].roles == ("quan-ly-doi-xe", "giam-doc-van-hanh")
+    assert widgets["nghen-tram-sac-st03"].roles == ()  # mọi member
+    assert not any(widget.default_in_workspace for widget in widgets.values())
+    assert all(template.skill_blob(widget.file.sha256) for widget in widgets.values())
 
 
 def test_a01_plans_multi_step_requests(loaded):

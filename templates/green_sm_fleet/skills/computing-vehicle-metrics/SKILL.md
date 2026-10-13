@@ -63,7 +63,7 @@ def f(name, moc=None):
     if moc is not None:
         assert set(df.as_of) == {moc} == {m["meta"]["as_of"]}, (name, set(df.as_of), moc)
     return df
-tt = f("<file vehicle_status_asof của mốc t>", moc="<t ISO, ví dụ 2026-09-29T06:00:00+07:00>")
+tt = f("<file vehicle_status_asof của mốc t>", moc="<t ISO +07:00 của mốc t>")
 SAN_SANG = ["SAN_SANG", "DANG_CHAY", "DANG_SAC"]   # mọi trạng thái khác (gồm CHO_SAC) là chưa sẵn sàng
 mau = len(tt)
 tu = tt.trang_thai.isin(SAN_SANG).sum()

@@ -5,7 +5,7 @@
 ## Dùng thử
 
 1. Chạy migration tới `0008` (`npm run db:migrate`), seed principal demo nếu môi trường mới, rồi restart API/worker và cập nhật FE cùng version.
-2. Mở **Tác tử & Mẫu đội ngũ**, chọn agent có sẵn. Sửa tên/mô tả, role, instructions, model, delegation, skills/tools trong catalog.
+2. Mở **Thành viên**, chọn agent có sẵn trong danh bạ, mở tab **Cấu hình** của hồ sơ agent. Sửa tên/mô tả, role, instructions, model, delegation, skills/tools trong catalog.
 3. **Lưu và áp dụng** có hiệu lực trực tiếp, không draft/approval. Nếu người khác vừa lưu cùng agent, API trả 409; tải lại và đối chiếu trước khi sửa tiếp. Không tự ghi đè.
 4. **Mở chat thử** tạo conversation mới với agent đã chọn. Run hiển thị agent config revision và hash bundle thực tế. Quyền chat/tool/source vẫn được kiểm, không phát sinh grant từ editor.
 

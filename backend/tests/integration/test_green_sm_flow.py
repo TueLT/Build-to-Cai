@@ -261,14 +261,14 @@ def test_k1_style_question_a01_delegates_exports_sandbox_and_cites(flow, engine)
     assert exported["fleet_export_charging"].run_id == children[A03]
 
     grouped = by_agent(script)
-    # Cô lập: tool và corpus theo agent; A01 không có tool xuất dữ liệu.
+    # Cô lập: tool và corpus theo agent; A01 không có tool xuất dữ liệu (chỉ spec dashboard dựng sẵn, Spec 067 §2).
     tools = {agent: {tool["tool_id"] for tool in request_context(requests[0]).get("tools", [])}
              for agent, requests in grouped.items()}
     # sandbox_run là tool hosted của provider, không nằm trong danh sách tool connector. Tool Drive (Spec 032) theo
     # thư mục của agent; tool ghi Sheet không bao giờ nằm trong danh sách (chỉ qua effect).
     # Spec 057 (sửa 05/10): A01 đặt lịch họp — đọc lịch cá nhân của requester (tool connector) + calendar_find_free_slots
     # (tool platform, không nằm trong danh sách tool connector).
-    assert tools[A01] == DRIVE | {"calendar_list_events"}
+    assert tools[A01] == DRIVE | {"calendar_list_events", "fleet_get_dashboard"}
     # Spec 028 (bổ sung 07/10/2026): agent chuyên môn có thêm tool chỉ số của miền mình.
     assert tools[A02] == {"fleet_describe_vehicles", "fleet_export_vehicles", "fleet_get_readiness",
                           "fleet_list_unready_vehicles"} | DRIVE
