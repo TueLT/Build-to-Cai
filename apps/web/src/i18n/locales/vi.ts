@@ -1359,6 +1359,8 @@ export const vi = {
     },
   },
   connections: {
+    serverDownHint: 'Lần kiểm tra gần nhất không truy cập được máy chủ; thử kết nối lại sẽ kiểm tra lại.',
+    retryConnect: 'Thử kết nối lại',
     loading: 'Đang tải danh mục kết nối…',
     empty: 'Deployment chưa cấu hình danh mục connector (CAI_MCP_DIRECTORY_FILE).',
     corpora: {

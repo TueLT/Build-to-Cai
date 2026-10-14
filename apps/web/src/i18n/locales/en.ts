@@ -1354,6 +1354,8 @@ export const en: Translations = {
     },
   },
   connections: {
+    serverDownHint: 'The server was unreachable at the last check; retrying will check it again.',
+    retryConnect: 'Retry connection',
     loading: 'Loading connection catalog…',
     empty: 'The deployment has no connector catalog configured (CAI_MCP_DIRECTORY_FILE).',
     corpora: {
