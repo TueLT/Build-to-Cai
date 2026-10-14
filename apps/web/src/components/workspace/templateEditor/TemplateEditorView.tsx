@@ -175,6 +175,13 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
   }, [focus, ready]);
 
   const dirtyCount = changes.length;
+  // Rời trang (đóng tab, tải lại) khi còn thay đổi chưa lưu: trình duyệt hỏi lại, giống trình sửa agent.
+  useEffect(() => {
+    if (dirtyCount === 0) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirtyCount]);
   const errCount = v.list.length;
   // Chưa có gì để lưu hay để báo: cột phải hẹp lại và ẩn ô ghi chú + nút lưu (todo UI admin: cột này chiếm 1/4 màn).
   const idle = dirtyCount === 0 && errCount === 0 && !saveError && staleVersion === null && !confirm;

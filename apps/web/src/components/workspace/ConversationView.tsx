@@ -57,6 +57,7 @@ import { ConversationScrollChrome } from './ConversationScrollChrome';
 import { ConversationRightPane, RoomHeader, type RightPane } from './ConversationPanes';
 import { OpenAgentProfileProvider } from './agentProfileLink';
 import { RegistryAgentProfile } from './RegistryAgentProfile';
+import type { TicketDraft } from './TicketsView';
 import { Markdown } from '../common/Markdown';
 import { CaiMascot } from '../common/CaiMascot';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
@@ -158,6 +159,8 @@ interface ConversationViewProps {
   onStartAgentConversation?: (agentId: string) => void;
   onConfigureAgent?: (agentId: string) => void;
   onOpenConversationById?: (conversationId: string) => void;
+  /** Khi agent chờ quyền: mở form "Tạo ticket" điền sẵn để xin quyền (Spec 065). Không có = người xem không tạo được ticket. */
+  onRequestAccessTicket?: (draft: TicketDraft) => void;
 }
 
 /** Câu chào của màn trống (conversation.greeting.<key>), giữa mascot và khung soạn. Mỗi agent một câu cố định theo id
@@ -236,6 +239,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onStartAgentConversation,
   onConfigureAgent,
   onOpenConversationById,
+  onRequestAccessTicket,
 }) => {
   const { t, i18n } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -822,6 +826,17 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   : namedReply ? t('taskCards.replyingTo', { number: waitTask!.number, name: refDisplay(inputWait.agent_ref).label })
                   : t('conversation.replyingTo', { name: refDisplay(inputWait.agent_ref).label })}
               </span>
+              {inputWait.wait_reason === 'access' && !replyPending && onRequestAccessTicket && (
+                <button type="button" className="btn ghost !h-6 !px-2 text-xs"
+                  onClick={() => onRequestAccessTicket({
+                    type: 'access',
+                    title: t('conversation.wait.accessTicketTitle', { name: refDisplay(inputWait.agent_ref).label }),
+                    description: t('conversation.wait.accessTicketBody', {
+                      question: waitQuestion ?? '', link: typeof window === 'undefined' ? '' : window.location.href }),
+                  })}>
+                  {t('conversation.wait.accessTicket')}
+                </button>
+              )}
               {waitQuestion && !replyPending && !debateJudgment && inputWait.wait_reason === 'input' && (
                 <span className="min-w-0 flex-1 truncate text-[var(--muted-foreground)]">“{waitQuestion}”</span>
               )}

@@ -413,7 +413,8 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
 
   // ---------- dữ liệu widget platform ----------
   const unread = notifications.filter((item) => !item.read_at);
-  const waiting = tasks.filter((task) => task.status === 'waiting');
+  // Cùng tập với badge Công việc: việc đang chờ, cộng việc giao cho chính mình còn chờ nhận (plan UI/UX 14/10, T5).
+  const waiting = tasks.filter((task) => task.status === 'waiting' || (task.status === 'open' && task.assignee_ref === devUser));
   const platformTitle = (ref: PlatformRef) => t(`intelligentWs.platform.${ref.split(':')[1]}`);
 
   const renderPlatform = (ref: PlatformRef, size: WidgetSize) => {

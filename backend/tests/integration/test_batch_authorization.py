@@ -15,6 +15,7 @@ from sqlalchemy import insert, select, update
 from governance.auth.actions import Action, ResourceType
 from governance.auth.decision import ApprovalRequirement, Authorization, Decision
 from governance.auth.repository import FilePolicyRepository
+from harness.runtime.messages import platform_message
 from persistence.audit import PgAuditSink
 from persistence.schema import (
     assignments, audit_events, conversation_files, conversations, messages, notifications, runs, tasks,
@@ -22,7 +23,7 @@ from persistence.schema import (
 from task_services.agent_threads import AgentThreadServices
 from task_services.platform import Denied, PlatformServices, permitted
 
-REDACTED = "Nội dung này không còn khả dụng với quyền truy cập hiện tại."
+REDACTED = platform_message("content.withheld")
 TOOL = "kb_tool"
 COMPARED = ("org_id", "actor_id", "agent_id", "run_id", "event", "resource_type", "resource_id", "decision",
             "policy_version", "reason_code", "payload_digest")

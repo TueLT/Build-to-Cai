@@ -190,7 +190,8 @@ TASK_MESSAGE_TOOL_ID = "task_message"
 TASK_MESSAGE_PREVIEW_CHARS = 80
 # Spec 055 §6: wait `input` của `ask_member` có ID `<run_id>:member:<revision>` (đếm số câu đã hỏi trong request).
 MEMBER_WAIT = "member"
-ACCESS_QUESTION = "Tác vụ đang thiếu quyền truy cập. Vui lòng nhờ người có thẩm quyền xử lý quyền, rồi trả lời để kiểm tra lại. Phản hồi này không tự cấp quyền."
+ACCESS_QUESTION = ("Việc này đang thiếu quyền truy cập một nguồn cần thiết. Hãy nhờ quản trị viên của tổ chức cấp quyền; sau khi "
+                   "được cấp, trả lời tại đây để kiểm tra lại. Phản hồi này không tự cấp quyền.")
 
 # Output có claim không nguồn được trả lại model sửa đúng 1 lần (Project Lead duyệt 19/09, T08). Vẫn sai sau lượt sửa
 # thì lượt cuối không tool, claim không nguồn bị bỏ kèm hạn chế (AB-14, review 01/10/2026) thay vì run `failed`.
