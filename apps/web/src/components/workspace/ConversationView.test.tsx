@@ -1095,7 +1095,7 @@ describe('ConversationView — cuộn và khung soạn', () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: 'smooth' });
   });
 
-  it('hội thoại riêng không có hàng đầu trang riêng (tên agent ở thanh trên cùng); menu "+" của ô soạn có "Chọn skill", không có "@"', () => {
+  it('hội thoại riêng không có hàng đầu trang riêng (không còn thanh trên cùng); menu "+" của ô soạn có "Chọn skill", không có "@"', () => {
     const agents = [{ agent_id: AGENT, name: 'Điều phối mẫu', description: 'Điều phối việc kho' },
       { agent_id: 'stock-analyst', name: 'Phân tích mẫu', description: '' }];
     view({ ...RUNNING, agentOptions: agents });

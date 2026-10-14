@@ -31,6 +31,7 @@ import { useStreamUpdates } from '../../api/useWorkspaceStream';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
+import { ScrollEdges } from '../common/ScrollEdges';
 import { Markdown } from '../common/Markdown';
 import { ArrowLeft, CornerDownRight, Maximize2, Send, X } from 'lucide';
 import { MessageAttachments } from './FileAttachments';
@@ -116,6 +117,7 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
 }) {
   const { t } = useTranslation();
   const titleId = React.useId();
+  const streamRef = React.useRef<HTMLDivElement>(null);
   const refDisplay = useRefDisplay();
   const name = (ref: string) => refDisplay(ref).label;
   const stream = useStreamUpdates();
@@ -225,7 +227,8 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
         {!page && closeButton}
       </header>
 
-      <div role="log" aria-label={t('taskPanel.log')}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div ref={streamRef} role="log" aria-label={t('taskPanel.log')}
         className={`chat-stream flex min-h-0 flex-1 flex-col overflow-y-auto ${page ? 'pb-4' : 'pb-3'}`}>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-b border-[var(--border)] px-4 py-2.5 text-[length:var(--chat-small)]">
           <dt className="text-[var(--muted-foreground)]">{t('taskPanel.assignedBy')}</dt>
@@ -302,6 +305,8 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
         )}
         {resource.error && <div className="px-4"><ApiErrorBanner error={resource.error} onRetry={resource.reload} /></div>}
         {/* Sửa đổi 12/10/2026: không còn thẻ "Code đã chạy trong sandbox"; code + output xem ở dòng vết "Chạy code". */}
+      </div>
+      <ScrollEdges scrollRef={streamRef} />
       </div>
 
       {failedSend && (

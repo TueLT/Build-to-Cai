@@ -343,8 +343,8 @@ a:focus-visible,
    ngang. Chữ của tin vẫn giới hạn --prose-max để dễ đọc. */
 .chat-wide .chat-column { max-width: none; margin-inline: 0; }
 .chat-wide .composer-column { max-width: none; }
-/* Luồng tin: mép trên/dưới mờ dần như Claude desktop để tin trượt dưới thanh trên cùng hay khung soạn không bị cắt cứng.
-   Hai lớp gradient nằm ĐÈ lên vùng cuộn (không cuộn theo); ConversationView bật `.show` khi còn nội dung khuất phía đó.
+/* Luồng tin: mép trên/dưới mờ dần như Claude desktop để tin trượt dưới khung soạn không bị cắt cứng.
+   Hai lớp gradient nằm ĐÈ lên vùng cuộn (không cuộn theo); ScrollFade bật `.show` khi còn nội dung khuất phía đó (luồng tin hội thoại dùng `.scroll-edge`).
    Trước đây dùng mask-image trên chính phần tử cuộn: trình duyệt phải vẽ lại cả lớp mask mỗi khung hình khi cuộn.
    Màu gradient là --background: cùng nền với vùng tin nhắn và khung soạn (--card ở chế độ tối sáng hơn, thành dải nhạt). */
 .chat-edge {
@@ -520,7 +520,9 @@ a:focus-visible,
 @keyframes route-fade-in { from { opacity: 0; } }
 
 /* Khung noi: thanh tren cung da bo; chuong thong bao va nut mo sidebar la vien nang kinh noi tren noi dung. */
-.main-column { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* Cao đúng khung nhìn: flex cột không có chiều cao xác định thì flex-1 của <main> giãn theo nội dung (lấn h-[100dvh]),
+   <main> không còn là vùng cuộn và trang bị cắt dưới overflow-hidden. */
+.main-column { position: relative; flex: 1; min-width: 0; height: 100dvh; display: flex; flex-direction: column; }
 .chrome-left { position: absolute; top: 8px; left: var(--chrome-inset-x); z-index: 20; }
 .chrome-right { position: absolute; top: 8px; right: var(--chrome-inset-x); z-index: 20; }
 
@@ -551,13 +553,42 @@ a:focus-visible,
 @media (prefers-reduced-motion: reduce) { .chrome-bubble:active { transform: none; } }
 @media (prefers-reduced-transparency: reduce) { .chrome-bubble:hover { background: var(--secondary); } }
 
+/* Mép cuộn mờ: hai dải absolute trong một wrapper position: relative bọc vùng cuộn (không nằm trong vùng cuộn,
+   nên không đổi layout hay scrollHeight). Hook đặt data-on trực tiếp lên DOM, không re-render React.
+   backdrop-filter chỉ bật khi mép đang hiện: dải tắt không giữ lớp blur trên nội dung đang chuyển động. */
+.scroll-edge {
+  position: absolute; left: 0; right: 0; z-index: 10; pointer-events: none;
+  opacity: 0; transition: opacity var(--transition) var(--ease-out);
+}
+.scroll-edge[data-edge="top"] {
+  top: 0; height: var(--edge-h, 24px);
+  background: linear-gradient(to bottom, color-mix(in oklch, var(--background) 85%, transparent), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 50%, transparent);
+  mask-image: linear-gradient(to bottom, #000 50%, transparent);
+}
+.scroll-edge[data-edge="bottom"] {
+  bottom: 0; height: var(--edge-h, 24px);
+  background: linear-gradient(to top, color-mix(in oklch, var(--background) 85%, transparent), transparent);
+  -webkit-mask-image: linear-gradient(to top, #000 50%, transparent);
+  mask-image: linear-gradient(to top, #000 50%, transparent);
+}
+.scroll-edge[data-on] {
+  opacity: 1;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .scroll-edge[data-on] { -webkit-backdrop-filter: none; backdrop-filter: none; } /* còn lại gradient mờ dần */
+}
+@media (prefers-reduced-motion: reduce) { .scroll-edge { transition: none; } }
+
 /* Lớp phủ tối dùng chung cho drawer sidebar và Inspector khi chúng nổi trên nội dung ở mobile.
    Ẩn theo mặc định: chỉ 2 drawer đó bật lại ở khối @media bên dưới, không lộ ra trên desktop. */
 .mobile-drawer-backdrop {
   display: none;
 }
 
-/* Desktop: sidebar thu lại (nút ở thanh trên cùng) — nhường cả bề ngang cho nội dung. Mobile vẫn là drawer. */
+/* Desktop: sidebar thu lại (nút ở đầu sidebar) — nhường cả bề ngang cho nội dung. Mobile vẫn là drawer. */
 .icon-button.sidebar-collapse-toggle { display: none; }
 @media (min-width: 768px) {
   .sidebar.sidebar-collapsed { display: none; }

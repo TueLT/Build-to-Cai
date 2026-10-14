@@ -43,6 +43,7 @@ import { useConversation } from './api/useConversation';
 import { listConversations } from './api/client';
 import { Sidebar } from './components/workspace/Sidebar';
 import { ShellChrome } from './components/workspace/ShellChrome';
+import { ScrollEdges } from './components/common/ScrollEdges';
 import { IntelligentWorkspaceView } from './components/workspace/intelligent/IntelligentWorkspaceView';
 import { ConversationView } from './components/workspace/ConversationView';
 import { threadIdFromPath, threadPath } from './components/workspace/AgentThreads';
@@ -331,6 +332,7 @@ function WorkspaceApp({
   const sidebarWidth = usePanelWidth('cai.sidebar.width', SIDEBAR_MIN_WIDTH);
   const inspectorWidth = usePanelWidth('cai.inspector.width', 320);
   const rafRef = useRef<number>(0);
+  const mainRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (wantInspectorOpen) {
       setIsInspectorClosing(false);
@@ -741,6 +743,7 @@ function WorkspaceApp({
                   <div className="workspace-container">
                     <div className="main-column">
                       <main
+                        ref={mainRef}
                         id="main"
                         tabIndex={-1}
                         // isolate: z-index trong nội dung trang (vd. nút bảng tiến độ z-30 của hội thoại) chỉ xếp lớp trong <main>,
@@ -939,6 +942,9 @@ function WorkspaceApp({
                           )}
                         </React.Suspense>
                       </main>
+                      {/* Trang mà <main> không cuộn (Trang chính, Template, hội thoại) thì hook thấy không cuộn được, hai mép tắt;
+                          vùng cuộn riêng trong các trang đó tự gắn mép. */}
+                      <ScrollEdges scrollRef={mainRef} topHeight="var(--chrome-top)" bottomHeight="32px" />
                       {/* Sau <main> để Tab đi nội dung trước; viên nang nổi nên thứ tự DOM không ảnh hưởng vị trí. */}
                       <ShellChrome
                         onToggleSidebar={toggleSidebar}

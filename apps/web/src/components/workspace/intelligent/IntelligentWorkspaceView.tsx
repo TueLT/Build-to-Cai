@@ -14,6 +14,7 @@ import { Modal } from '../../common/Modal';
 import { InlineAlert } from '../../common/InlineAlert';
 import { toast } from '../../common/Toaster';
 import { MorphIcon } from '../../common/MorphIcon';
+import { ScrollEdges } from '../../common/ScrollEdges';
 import { useMediaQuery } from '../ConversationParts';
 import { useRefDisplay, useHumanizeRefs } from '../identityDisplay';
 import type { WorkspaceViewProps } from '../WorkspaceView';
@@ -586,6 +587,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   return (
     // Bắt ở pha capture: lưới chặn lan sự kiện kéo thả, vẫn phải tự cuộn khi kéo từ thư viện qua lưới.
     // overflow-x-hidden: widget đang kéo ra ngoài lưới (về phía thư viện) không làm hiện thanh cuộn ngang.
+    <div className="relative h-full">
     <div ref={scroller} className="flex h-full flex-col overflow-y-auto overflow-x-hidden bg-[var(--background)] px-4 pt-6 sm:px-6"
       onDragOverCapture={(event) => { if (drag) autoScroll(event.clientY); }}
       onDropCapture={stopAutoScroll}>
@@ -743,6 +745,9 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
           />
         </div>
       </section>
+    </div>
+    {/* Chỉ mép trên: đáy đã có thanh giao việc nền đặc. */}
+    <ScrollEdges scrollRef={scroller} edges="top" />
     </div>
   );
 };

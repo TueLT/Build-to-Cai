@@ -111,7 +111,7 @@ function ToastCard({ item }: { item: ToastItem }) {
   );
 }
 
-/** Khung chứa thông báo đẩy (góc trên bên phải, ngay dưới thanh trên cùng để không che chuông/menu): gắn một lần ở gốc app. Vùng live có sẵn từ lúc tải để trình đọc màn hình đọc được thông báo chèn sau. */
+/** Khung chứa thông báo đẩy (góc trên bên phải, ngay dưới viên nang chuông để không che nó): gắn một lần ở gốc app. Vùng live có sẵn từ lúc tải để trình đọc màn hình đọc được thông báo chèn sau. */
 export function Toaster() {
   const { t } = useTranslation();
   const list = useSyncExternalStore(subscribe, snapshot, snapshot);
