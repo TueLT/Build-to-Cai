@@ -16,7 +16,7 @@ from sqlalchemy import insert, select
 
 from api.main import create_app
 from governance.auth.repository import FilePolicyRepository
-from persistence.schema import conversations, messages, run_replies, runs
+from persistence.schema import audit_events, conversations, messages, routines, run_replies, runs
 from task_services.platform import PlatformServices
 
 ORG = "org-api-conversations"
@@ -502,3 +502,88 @@ def test_configured_default_and_cursor_in_sql_lists(client, monkeypatch):
     assert set(ids) == set(created)
     assert len(ids) == len(set(ids))
     assert client.get("/api/v1/conversations?limit=4", headers=as_user(OWNER)).status_code == 422
+
+
+# --- DELETE /conversations/{id} (xóa mềm, migration 0066) ---
+
+
+def delete_conversation(client, conversation_id, user_id=OWNER):
+    return client.delete(f"/api/v1/conversations/{conversation_id}", headers=idempotent(user_id))
+
+
+def listed_ids(client, user_id=OWNER):
+    return {item["conversation_id"] for item in
+            client.get("/api/v1/conversations", params={"limit": 100}, headers=as_user(user_id)).json()["items"]}
+
+
+def deleted_audits(engine, conversation_id):
+    with engine.connect() as conn:
+        return conn.execute(select(audit_events).where(
+            audit_events.c.event == "conversation.deleted", audit_events.c.resource_id == conversation_id,
+        )).all()
+
+
+def test_delete_conversation_hides_it_keeps_data_and_is_idempotent(client, engine):
+    conversation_id = new_conversation(client)
+    insert_message(engine, conversation_id, 1, OWNER, text="hội thoại sẽ xóa")
+    kept = new_conversation(client)
+
+    response = delete_conversation(client, conversation_id)
+    assert response.status_code == 204, response.text
+
+    assert conversation_id not in listed_ids(client)
+    assert kept in listed_ids(client)
+    # Mọi đường theo ID coi như không tồn tại, kể cả với người tạo.
+    assert client.get(f"/api/v1/conversations/{conversation_id}/messages", headers=as_user(OWNER)).status_code == 404
+    assert client.get(f"/api/v1/conversations/{conversation_id}/requests", headers=as_user(OWNER)).status_code == 404
+    sent = client.post(f"/api/v1/conversations/{conversation_id}/messages",
+                       json={"text": "còn đó không?", "target_agent_id": AGENT}, headers=idempotent(OWNER))
+    assert sent.status_code == 404
+
+    # Dữ liệu giữ nguyên trong DB; gọi lại vẫn 204 và không ghi thêm audit.
+    with engine.connect() as conn:
+        row = conn.execute(select(conversations).where(conversations.c.conversation_id == conversation_id)).one()
+        assert row.deleted_at is not None and row.deleted_by == OWNER
+        assert conn.execute(select(messages.c.message_id).where(
+            messages.c.conversation_id == conversation_id)).first() is not None
+    assert delete_conversation(client, conversation_id).status_code == 204
+    audits = deleted_audits(engine, conversation_id)
+    assert [(audit.actor_id, audit.decision) for audit in audits] == [(OWNER, "allow")]
+
+
+def test_only_the_creator_can_delete_a_conversation(client, engine):
+    conversation_id = new_conversation(client)
+
+    assert delete_conversation(client, conversation_id, user_id=OUTSIDER).status_code == 403
+    assert conversation_id in listed_ids(client)
+    assert deleted_audits(engine, conversation_id) == []
+
+
+def test_delete_conversation_is_rejected_while_a_request_is_pending(client, engine):
+    conversation_id = new_conversation(client)
+    post_message(client, conversation_id, "việc còn trong hàng chờ")  # request `queued`, chưa có worker
+
+    response = delete_conversation(client, conversation_id)
+    assert response.status_code == 409
+    assert response.json()["code"] == "conversation_busy"
+    assert conversation_id in listed_ids(client)
+    assert deleted_audits(engine, conversation_id) == []
+
+
+def test_routine_conversation_cannot_be_deleted(client, engine):
+    conversation_id = new_conversation(client)
+    with engine.begin() as conn:
+        conn.execute(insert(routines).values(
+            routine_id=f"routine_{uuid.uuid4().hex}", org_id=ORG, creator_id=OWNER, agent_id=AGENT,
+            task_content="tổng hợp hằng ngày", schedule="08:00", timezone="Asia/Ho_Chi_Minh",
+            conversation_id=conversation_id,
+        ))
+
+    response = delete_conversation(client, conversation_id)
+    assert response.status_code == 409
+    assert response.json()["code"] == "conversation_not_deletable"
+    assert conversation_id in listed_ids(client)
+
+
+def test_delete_unknown_conversation_is_not_found(client):
+    assert delete_conversation(client, f"conv_{uuid.uuid4().hex}").status_code == 404

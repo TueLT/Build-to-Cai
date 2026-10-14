@@ -435,6 +435,15 @@ export interface paths {
      */
     post: operations["create_conversation"];
   };
+  "/api/v1/conversations/{conversation_id}": {
+    /**
+     * Delete Conversation
+     * @description Xóa mềm hội thoại riêng (chỉ người tạo): ẩn khỏi danh sách, đọc/gửi tin trả 404; dữ liệu và audit giữ nguyên.
+     * Phòng / hội thoại của routine → 409 `conversation_not_deletable`; còn việc đang chạy hoặc chờ → 409
+     * `conversation_busy`. Gọi lại sau khi đã xóa vẫn 204. Audit `conversation.deleted`.
+     */
+    delete: operations["delete_conversation"];
+  };
   "/api/v1/conversations/{conversation_id}/files": {
     /**
      * List Conversation Files
@@ -10346,6 +10355,65 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["ConversationView"];
         };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Delete Conversation
+   * @description Xóa mềm hội thoại riêng (chỉ người tạo): ẩn khỏi danh sách, đọc/gửi tin trả 404; dữ liệu và audit giữ nguyên.
+   * Phòng / hội thoại của routine → 409 `conversation_not_deletable`; còn việc đang chạy hoặc chờ → 409
+   * `conversation_busy`. Gọi lại sau khi đã xóa vẫn 204. Audit `conversation.deleted`.
+   */
+  delete_conversation: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
       };
       /** @description Unauthorized */
       401: {

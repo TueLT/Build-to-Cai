@@ -11,11 +11,12 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { SidebarThreadList } from './AgentThreads';
 import { usePinnedAgents } from '../../api/usePinnedAgents';
-import type { ConversationView, ApiError, RoomView } from '../../api/client';
+import { isApiError, type ConversationView, type ApiError, type RoomView } from '../../api/client';
 import { SidebarRooms } from './RoomParts';
+import { toastApiError, toastWarning } from '../common/Toaster';
 import {
   LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings,
-  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog,
+  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, Trash2,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
 import { prefetchPage } from '../../lazyPages';
@@ -102,6 +103,8 @@ interface SidebarProps {
   /** Mở hội thoại mới; có agentId thì chọn sẵn agent đích. */
   onNewConversation: (agentId?: string) => void;
   onSelectConversation: (c: ConversationView) => void;
+  /** Xóa (mềm) hội thoại riêng sau khi người dùng xác nhận; reject bằng `ApiError` để dòng hiện lý do (409 còn việc…). */
+  onDeleteConversation?: (c: ConversationView) => Promise<void>;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
   /** Hiện mục "Quản trị" (Spec 013): chỉ khi `GET /admin/overview` trả 200 cho danh tính hiện tại. */
@@ -132,7 +135,7 @@ const SidebarView: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  isMobileOpen, onCloseMobile, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
+  onDeleteConversation, isMobileOpen, onCloseMobile, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
   activeThreadId = null, onOpenThread, rooms = [], onOpenRoom,
 }) => {
   const { t } = useTranslation();
@@ -166,6 +169,25 @@ const SidebarView: React.FC<SidebarProps> = ({
   const [threadToggles, setThreadToggles] = React.useState<Record<string, boolean>>({});
   const threadsOpen = (id: string) => threadToggles[id] ?? id === activeConversationId;
   const toggleThreads = (id: string) => setThreadToggles((prev) => ({ ...prev, [id]: !threadsOpen(id) }));
+  // Xóa hội thoại riêng: nút thùng rác đổi dòng thành câu hỏi xác nhận; không xóa được thì báo bằng toast dùng chung (còn việc
+  // đang chạy/chờ → nhắc hủy việc trước).
+  const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
+  const deleteConversation = async (c: ConversationView) => {
+    if (!onDeleteConversation) return;
+    setDeletingId(c.conversation_id);
+    try {
+      await onDeleteConversation(c);
+    } catch (cause) {
+      const code = isApiError(cause) ? cause.code : '';
+      if (code === 'conversation_busy') toastWarning(t('nav.deleteConversationBusy'));
+      else if (code === 'conversation_not_deletable') toastWarning(t('nav.deleteConversationNotAllowed'));
+      else toastApiError(cause, t('nav.deleteConversationFailed'));
+    } finally {
+      setDeletingId(null);
+      setConfirmDeleteId(null);
+    }
+  };
   const toggleAgent = (id: string) => {
     setExpandedAgentIds((prev) => {
       const next = new Set(prev);
@@ -232,9 +254,27 @@ const SidebarView: React.FC<SidebarProps> = ({
       {agentConversations.map((c, index) => {
         const hasThreads = !!onOpenThread && (c.thread_count ?? 0) > 0;
         const open = hasThreads && threadsOpen(c.conversation_id);
+        const title = c.title ?? t('nav.conversationN', { n: agentConversations.length - index });
+        if (confirmDeleteId === c.conversation_id) {
+          const deleting = deletingId === c.conversation_id;
+          return (
+            <div key={c.conversation_id} role="group" aria-label={t('nav.deleteConversationLabel', { title })}
+              className="flex items-center gap-1 rounded-md bg-[var(--secondary)] py-1 pl-2 pr-1 text-xs">
+              <span className="min-w-0 flex-1 truncate">{t('nav.deleteConversationConfirm')}</span>
+              <button type="button" className="btn ghost small flex-none text-[var(--red)]" disabled={deleting}
+                onClick={() => void deleteConversation(c)}>
+                {deleting ? t('nav.deletingConversation') : t('nav.deleteConversationYes')}
+              </button>
+              <button type="button" className="btn ghost small flex-none" disabled={deleting}
+                onClick={() => setConfirmDeleteId(null)}>
+                {t('nav.deleteConversationNo')}
+              </button>
+            </div>
+          );
+        }
         return (
           <div key={c.conversation_id}>
-            <div className="flex items-center">
+            <div className="group flex items-center">
               <button
                 type="button"
                 aria-current={activeConversationId === c.conversation_id && !activeThreadId ? 'page' : undefined}
@@ -244,9 +284,7 @@ const SidebarView: React.FC<SidebarProps> = ({
                 <MorphIcon icon={c.paused_at ? Pause : MessageSquare} size={13}
                   className={`flex-none ${c.paused_at ? 'text-[var(--amber)]' : 'text-[var(--muted-foreground)]'}`} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="title">
-                    {c.title ?? t('nav.conversationN', { n: agentConversations.length - index })}
-                  </span>
+                  <span className="title">{title}</span>
                   {/* Spec 045 (02/10/2026): request tạm dừng không hết hạn — hiện rõ ngay trên mục hội thoại. */}
                   {c.paused_at && (
                     <span className="truncate text-xs font-medium text-[var(--amber)]" data-testid="conversation-paused">
@@ -264,6 +302,18 @@ const SidebarView: React.FC<SidebarProps> = ({
                   onClick={() => toggleThreads(c.conversation_id)}
                 >
                   <MorphIcon icon={open ? ChevronDown : ChevronRight} size={12} />
+                </button>
+              )}
+              {/* Chỉ hội thoại riêng (danh sách này không có phòng); ẩn tới khi rê chuột/focus, luôn hiện trên màn cảm ứng. */}
+              {onDeleteConversation && (
+                <button
+                  type="button"
+                  className="icon-button flex-none opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                  aria-label={t('nav.deleteConversationLabel', { title })}
+                  title={t('nav.deleteConversation')}
+                  onClick={() => setConfirmDeleteId(c.conversation_id)}
+                >
+                  <MorphIcon icon={Trash2} size={12} />
                 </button>
               )}
             </div>

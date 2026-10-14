@@ -6,6 +6,8 @@ import { formatPausedSince } from './pausedSince';
 import { PinnedAgentsContext, usePinnedAgentsState } from '../../api/usePinnedAgents';
 import { DEV_PERSONAS } from '../../api/identities';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
+import { ApiError } from '../../api/client';
+import { renderWithToaster } from '../../test/renderWithToaster';
 
 const USER = 'user-sample-manager';
 const AGENT = { agent_id: 'sample-orchestrator', name: 'Điều phối rà soát kho', description: '' };
@@ -43,6 +45,58 @@ describe('hội thoại trong sidebar (Spec 020)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' }));
     expect(onSelectConversation).toHaveBeenCalledWith(titled);
+  });
+});
+
+describe('xóa hội thoại riêng trong sidebar', () => {
+  const titled = conversation('conv-2', '2026-09-28T02:00:00Z', 'Tồn kho kho-a tuần này?');
+
+  function renderSidebar(onDeleteConversation?: (c: ReturnType<typeof conversation>) => Promise<void>) {
+    renderWithToaster(
+      <MemoryRouter>
+        <Sidebar
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+          onLogout={vi.fn()} pendingTaskCount={0} agents={[AGENT]} conversations={[titled]}
+          conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={vi.fn()} onDeleteConversation={onDeleteConversation}
+          isMobileOpen={false} onCloseMobile={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Điều phối rà soát kho/, expanded: false }));
+  }
+
+  it('hỏi xác nhận trước khi xóa; "Hủy" giữ nguyên, "Xóa" gọi onDeleteConversation với đúng hội thoại', async () => {
+    const onDeleteConversation = vi.fn().mockResolvedValue(undefined);
+    renderSidebar(onDeleteConversation);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa cuộc trò chuyện "Tồn kho kho-a tuần này?"' }));
+    const confirm = screen.getByRole('group', { name: 'Xóa cuộc trò chuyện "Tồn kho kho-a tuần này?"' });
+    expect(within(confirm).getByText('Xóa cuộc trò chuyện này?')).toBeInTheDocument();
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Hủy' }));
+    expect(onDeleteConversation).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa cuộc trò chuyện "Tồn kho kho-a tuần này?"' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa' }));
+    await waitFor(() => expect(onDeleteConversation).toHaveBeenCalledWith(titled));
+  });
+
+  it('409 conversation_busy: toast nhắc hủy tiến trình trước, hội thoại vẫn còn', async () => {
+    const busy = new ApiError(409, { code: 'conversation_busy', message: 'busy' });
+    renderSidebar(vi.fn().mockRejectedValue(busy));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa cuộc trò chuyện "Tồn kho kho-a tuần này?"' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa' }));
+
+    expect(await screen.findByText('Cuộc trò chuyện còn tiến trình đang chạy hoặc đang chờ. Hãy hủy tiến trình trước rồi mới xóa.'))
+      .toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' })).toBeInTheDocument();
+  });
+
+  it('không truyền onDeleteConversation thì không có nút xóa', () => {
+    renderSidebar();
+    expect(screen.queryByRole('button', { name: /Xóa cuộc trò chuyện/ })).not.toBeInTheDocument();
   });
 });
 

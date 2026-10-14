@@ -20,6 +20,7 @@ import {
   TaskView,
   getTask,
   createConversation,
+  deleteConversation,
   getAgentConfiguration,
   listNotifications,
   markNotificationRead,
@@ -659,6 +660,18 @@ function WorkspaceApp({
     if (agentId) setTargetAgentId(agentId);
     changePage('conversation');
   }, [chat.openConversation, setTargetAgentId, changePage]);
+  // Xóa (mềm) hội thoại riêng: lỗi ném lại cho Sidebar hiện dưới dòng. Đang mở đúng hội thoại đó → về hội thoại mới với
+  // cùng agent (đang ở trang hội thoại) hoặc chỉ bỏ chọn (trang khác), để không còn hiện nội dung đã xóa.
+  const activeConversationId = conversation?.conversation_id ?? null;
+  const removeConversation = useCallback(async (item: ConversationResource) => {
+    await deleteConversation(item.conversation_id, { devUser });
+    if (item.conversation_id === activeConversationId) {
+      if (currentPage === 'conversation') startNewConversation(item.target_agent_id);
+      else chat.openConversation(null);
+    }
+    conversationsResource.reload();
+  }, [devUser, activeConversationId, currentPage, startNewConversation, chat.openConversation,
+    conversationsResource.reload]);
   // Trợ lý quản trị (Spec 065): agent bind `template_update` mà viewer chạy được; chỉ người có quyền Quản trị dùng nút "Hỏi trợ lý".
   const assistantAgent = canViewAdmin ? directory.agents.find((agent) => agent.administers_template && agent.can_execute !== false) : undefined;
   const adminAssistant = useMemo<AdminAssistant | null>(() => (assistantAgent ? {
@@ -717,6 +730,7 @@ function WorkspaceApp({
         onReloadConversations={conversationsResource.reload}
         onNewConversation={startNewConversation}
         onSelectConversation={openConversation}
+        onDeleteConversation={removeConversation}
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={closeMobileSidebar}
         showAdmin={canViewAdmin}

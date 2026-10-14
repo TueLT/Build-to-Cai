@@ -35,7 +35,7 @@ from persistence.audit import UNKNOWN_ORG_ID, PgAuditSink
 from persistence.approvals import ApprovalConflict, PgApprovalStore
 from persistence.effect import effect_payload_of
 from persistence.identity import PgContextResolver, PgIdentityStore, UnknownPrincipal
-from persistence.queue import IdempotencyConflict, TurnQueue
+from persistence.queue import ConversationNotFound, IdempotencyConflict, TurnQueue
 from persistence.replies import ReplyIdempotencyConflict, RunReplyStore, WaitAlreadyAnswered
 from persistence.schema import (
     assignments,
@@ -47,6 +47,7 @@ from persistence.schema import (
     principals,
     proposals,
     receipts,
+    routines,
     runs,
     run_config_snapshots,
     run_debates,
@@ -569,6 +570,8 @@ class PlatformServices:
         người đang giữ một role của phòng."""
         from task_services.rooms import is_room, room_member_ids
 
+        if conversation.get("deleted_at") is not None:
+            return False
         if not is_room(conversation):
             return conversation["created_by"] == principal_id
         with self._engine.connect() as conn:
@@ -695,7 +698,8 @@ class PlatformServices:
             .label("thread_count")
         )
         statement = select(conversations, first_message_text, thread_count).where(
-            conversations.c.org_id == context.org_id, conversations.c.created_by == verified_user_id
+            conversations.c.org_id == context.org_id, conversations.c.created_by == verified_user_id,
+            conversations.c.deleted_at.is_(None),
         )
         limit = resolve_limit(limit)
         boundary = self._sequence_boundary(self.CONVERSATION_CURSOR, cursor)
@@ -950,6 +954,57 @@ class PlatformServices:
         publish_typing(self.engine, org_id=context.org_id, conversation_id=conversation_id,
                        user_id=verified_user_id, typing=typing)
 
+    CONVERSATION_DELETED_EVENT = "conversation.deleted"
+
+    def delete_conversation(self, verified_user_id: str, *, conversation_id: str) -> None:
+        """Xóa mềm hội thoại riêng (migration 0066): ẩn khỏi `GET /conversations`, mọi đường đọc/gửi tin theo ID trả 404;
+        tin nhắn, run, duyệt, effect, task và audit giữ nguyên.
+
+        Quyền: thành viên (hội thoại riêng → chỉ người tạo) + `conversation.write` trên người tạo (owner rule S2), bind đúng
+        hội thoại. Phòng và hội thoại của routine còn hiệu lực → 409 `conversation_not_deletable`; còn request `queued` /
+        `active` (kể cả đang chờ người duyệt/trả lời) → 409 `conversation_busy`. Gọi lại sau khi đã xóa: không lỗi, không
+        ghi thêm audit. Audit `conversation.deleted`.
+        """
+        from api.errors import ApiError
+        from persistence.audit import append_audit
+        from task_services.rooms import is_room
+
+        context = self.viewer(verified_user_id)
+        conversation = self._conversation(context.org_id, conversation_id)
+        if conversation["deleted_at"] is not None and conversation["deleted_by"] == verified_user_id:
+            return
+        self._read_conversation(context, verified_user_id, conversation_id)
+        if is_room(conversation):
+            raise ApiError(409, "conversation_not_deletable", "Phòng không xóa được.")
+        digest = proposal_content_digest(action="conversation.delete", recipient_ref=conversation_id,
+                                         canonical_payload={"conversation_id": conversation_id})
+        self.authorize(context, Action.CONVERSATION_WRITE, ResourceType.CONVERSATION, conversation["created_by"],
+                       payload_digest=digest)
+        with self._engine.begin() as conn:
+            # Khóa dòng hội thoại như `TurnQueue.enqueue`: tin gửi cùng lúc hoặc vào hàng trước (bị chặn busy dưới đây),
+            # hoặc chờ khóa rồi thấy hội thoại đã xóa.
+            locked = conn.execute(select(conversations.c.deleted_at).where(
+                conversations.c.org_id == context.org_id, conversations.c.conversation_id == conversation_id,
+            ).with_for_update()).one()
+            if locked.deleted_at is not None:
+                return
+            if conn.execute(select(routines.c.routine_id).where(
+                    routines.c.org_id == context.org_id, routines.c.conversation_id == conversation_id,
+                    routines.c.deleted_at.is_(None)).limit(1)).first() is not None:
+                raise ApiError(409, "conversation_not_deletable",
+                               "Hội thoại của lịch chạy không xóa được; xóa lịch chạy trước.")
+            if conn.execute(select(turn_requests.c.request_id).where(
+                    turn_requests.c.org_id == context.org_id, turn_requests.c.conversation_id == conversation_id,
+                    turn_requests.c.status.in_(("queued", "active"))).limit(1)).first() is not None:
+                raise ApiError(409, "conversation_busy",
+                               "Hội thoại còn việc đang chạy hoặc đang chờ; dừng hoặc chờ xong rồi mới xóa.")
+            conn.execute(update(conversations).where(
+                conversations.c.org_id == context.org_id, conversations.c.conversation_id == conversation_id,
+            ).values(deleted_at=func.now(), deleted_by=verified_user_id))
+            append_audit(conn, org_id=context.org_id, actor_id=verified_user_id, event=self.CONVERSATION_DELETED_EVENT,
+                         resource_type="conversation", resource_id=conversation_id, decision="allow",
+                         reason_code="soft_delete", payload_digest=digest)
+
     def post_message(
         self, verified_user_id: str, *, conversation_id: str, text: str, target_agent_id: str | None,
         idempotency_key: str, attachment_refs: list[str] | None = None, mentions: list[str] | None = None,
@@ -1026,6 +1081,8 @@ class PlatformServices:
             )
         except IdempotencyConflict as exc:
             raise Conflict("idempotency_key đã dùng với payload khác") from exc
+        except ConversationNotFound as exc:  # bị xóa giữa lúc kiểm quyền và lúc vào hàng chờ
+            raise NotFound(conversation["conversation_id"]) from exc
         self._notify_room_mentions(context.org_id, conversation, result.message_id, verified_user_id)
         return Enqueued(result.request_ids, result.message_id, result.conversation_id, correlation_id)
 
@@ -2315,9 +2372,11 @@ class PlatformServices:
                                      conversation: dict[str, Any], *, audit: bool = True) -> None:
         """Tầng membership của hội thoại. Riêng (`direct`): người tạo, như trước (403 `conversation_not_member`). Phòng
         (Spec 055 §1): người đang giữ một role của phòng theo Template hiện hành; không phải → 404 che sự tồn tại phòng,
-        deny vẫn audit (`room_not_member`)."""
+        deny vẫn audit (`room_not_member`). Hội thoại đã xóa (migration 0066) → 404 với mọi người, kể cả người tạo."""
         from task_services.rooms import is_room, room_member_ids
 
+        if conversation.get("deleted_at") is not None:
+            raise NotFound(conversation["conversation_id"])
         if not is_room(conversation):
             self._require_member(context, conversation["created_by"] == verified_user_id, "conversation_not_member",
                                  resource_type="conversation", resource_id=conversation["conversation_id"],

@@ -264,6 +264,10 @@ conversations.append_constraint(CheckConstraint(_in("kind", CONVERSATION_KINDS),
 conversations.append_constraint(CheckConstraint("(kind = 'room') = (room_id IS NOT NULL)", name="room_id_by_kind"))
 Index("uq_conversations_org_id_room_id", conversations.c.org_id, conversations.c.room_id, unique=True,
       postgresql_where=text("kind = 'room'"))
+# Xóa hội thoại riêng (migration 0066): xóa mềm — ẩn khỏi danh sách, đọc/gửi tin trả 404, dữ liệu (run, duyệt, effect,
+# audit) giữ nguyên. Chỉ người tạo xóa được; phòng và hội thoại của routine không xóa.
+conversations.append_column(Column("deleted_at", TIMESTAMP(timezone=True)))
+conversations.append_column(Column("deleted_by", Text))
 
 messages = Table(
     "messages",

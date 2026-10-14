@@ -254,6 +254,22 @@ def set_typing(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.delete(
+    "/conversations/{conversation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=_MUTATION_ERRORS,
+    tags=["conversations"],
+)
+def delete_conversation(
+    conversation_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller, services: Services
+) -> Response:
+    """Xóa mềm hội thoại riêng (chỉ người tạo): ẩn khỏi danh sách, đọc/gửi tin trả 404; dữ liệu và audit giữ nguyên.
+    Phòng / hội thoại của routine → 409 `conversation_not_deletable`; còn việc đang chạy hoặc chờ → 409
+    `conversation_busy`. Gọi lại sau khi đã xóa vẫn 204. Audit `conversation.deleted`."""
+    services.delete_conversation(caller, conversation_id=conversation_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get(
     "/conversations/{conversation_id}/messages",
     response_model=MessagePage,
