@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowUp, AtSign, FolderOpen, Paperclip, SquareSlash } from 'lucide';
+import { ArrowUp, AtSign, FolderOpen, Paperclip, Square, SquareSlash } from 'lucide';
 import type { ConversationFileView, RoomMemberView } from '../../api/client';
 import type { AgentOption } from '../../api/useDirectory';
 import { UPLOAD_ACCEPT, type ComposerAttachment } from '../../api/useConversation';
@@ -53,6 +53,10 @@ interface ConversationComposerProps {
   onSend: (text: string, mentions: string[]) => boolean;
   /** Có menu/panel nào của khung soạn đang mở (menu "+", panel file, menu "/" hoặc "@") — Esc khi đó không tạm dừng việc. */
   onOverlayChange?: (open: boolean) => void;
+  /** Đúng một việc của viewer đang chạy: ô nhập trống thì nút gửi thành nút Dừng (như Esc). */
+  onStop?: () => void;
+  /** Đã bấm Dừng, agent đang làm xong bước dở (nút Dừng khóa). */
+  stopping?: boolean;
 }
 
 /**
@@ -66,7 +70,7 @@ interface ConversationComposerProps {
 export const ConversationComposer = forwardRef<ConversationComposerHandle, ConversationComposerProps>(function ConversationComposer({
   conversationId, viewerId, isRoom, targetAgentId, loadSkills, mentionAgents, mentionMembers, leadAgentId,
   attachments, onAttachFiles, onRemoveAttachment, onAttachExisting, header, hashTasks, ariaLabel, placeholder,
-  placeholderHints, allowSlash, sendBlocked, sending, sendLabel, onSend, onOverlayChange,
+  placeholderHints, allowSlash, sendBlocked, sending, sendLabel, onSend, onOverlayChange, onStop, stopping = false,
 }, ref) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -237,16 +241,31 @@ export const ConversationComposer = forwardRef<ConversationComposerHandle, Conve
           <>
             {/* Spec 054 §1: chế độ duyệt của người dùng, áp cho yêu cầu kế tiếp. */}
             <ApprovalModeChip />
-            {/* Spec 062 (D12): thẻ việc ghim thay nút Tạm dừng; Esc vẫn tạm dừng khi đúng một việc của viewer đang chạy. */}
-            <button
-              type="submit"
-              disabled={!inputValue.trim() || sendBlocked}
-              aria-label={sendLabel}
-              aria-busy={sending || undefined}
-              className="send-btn flex h-7 w-8 flex-none items-center justify-center rounded-md bg-[var(--foreground)] text-[var(--background)] hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
-            >
-              <MorphIcon icon={ArrowUp} size={14} />
-            </button>
+            {/* Việc của viewer đang chạy và ô nhập trống: nút gửi thành nút Dừng (cùng việc với Esc — tạm dừng sau bước
+                đang chạy, phần đã làm được giữ). Gõ chữ thì nút trở lại thành Gửi. */}
+            {(onStop || stopping) && !inputValue.trim() ? (
+              <button
+                type="button"
+                onClick={onStop}
+                disabled={stopping || !onStop}
+                aria-label={stopping ? t('conversation.pause.stopping') : t('conversation.pause.stop')}
+                title={stopping ? t('conversation.pause.stopping') : t('conversation.pause.stop')}
+                aria-busy={stopping || undefined}
+                className="send-btn flex h-7 w-8 flex-none items-center justify-center rounded-md bg-[var(--foreground)] text-[var(--background)] hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <MorphIcon icon={Square} size={11} className="fill-current" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!inputValue.trim() || sendBlocked}
+                aria-label={sendLabel}
+                aria-busy={sending || undefined}
+                className="send-btn flex h-7 w-8 flex-none items-center justify-center rounded-md bg-[var(--foreground)] text-[var(--background)] hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"
+              >
+                <MorphIcon icon={ArrowUp} size={14} />
+              </button>
+            )}
           </>
         }
       />
