@@ -4,10 +4,11 @@
 
 :root {
   color-scheme: light;
-  /* ADR 008 — hệ thống typography: Inter Variable (UI) + JetBrains Mono Variable (code/log/metadata),
-     self-host qua @fontsource-variable nên render giống nhau trên Windows và macOS. Fallback hệ điều
-     hành chỉ dùng khi font tự host chưa tải xong hoặc bị chặn mạng. */
-  --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  /* ADR 015 (thay một phần ADR 008) — font UI là font hệ thống của từng OS: SF Pro trên macOS/iOS (qua -apple-system,
+     không nhúng file), Segoe UI Variable trên Windows 11 (Segoe UI trên Windows 10). Inter tự host chỉ còn là fallback cho
+     máy không có hai font trên (Linux…); @fontsource chỉ tải file khi trình duyệt thật sự dùng tới. Mono giữ JetBrains Mono. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Inter Variable", "Inter",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, "Liberation Mono", monospace;
 
   --font-weight-regular: 400;
@@ -269,7 +270,9 @@ a:focus-visible,
   letter-spacing: .04em;
 }
 /* Chữ chạy của tin tối đa 680px cho dễ đọc; bảng, code (khối `div` của markdown) tối đa 900px, tự cuộn ngang. */
-.msg-prose { max-width: var(--prose-max); }
+/* min(100%, …): rule này đứng sau tiện ích Tailwind nên đè `max-w-full`; không có 100% thì dòng việc dài tràn cột tin ở
+   màn hẹp (thanh cuộn ngang ở 375px). */
+.msg-prose { max-width: min(100%, var(--prose-max)); }
 .msg-body .markdown > :is(p, ul, ol, h3, h4, h5, h6, blockquote) { max-width: var(--prose-max); }
 .msg-body .markdown > div { max-width: var(--wide-max); }
 .chat-stream .markdown { font-size: var(--chat-body); line-height: 1.65; }
