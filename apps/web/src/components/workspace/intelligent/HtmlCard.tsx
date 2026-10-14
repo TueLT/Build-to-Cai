@@ -105,7 +105,7 @@ function stateScript(nonce: string, state: unknown): string {
 }
 
 /** Thẻ lấp đầy ô lưới: tài liệu cao bằng khung, nội dung dài thì cuộn trong thẻ (thanh cuộn mảnh). */
-const FILL_CSS = 'html,body{height:100%}body{overflow-x:hidden;overflow-y:auto;scrollbar-width:thin}';
+const FILL_CSS = 'html,body{height:100%}body{overflow:auto;scrollbar-width:thin}';
 
 export function buildCardDocument(html: string, nonce: string, tokens: string, state?: unknown, fill = false): string {
   const csp = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:";

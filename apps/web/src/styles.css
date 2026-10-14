@@ -1365,6 +1365,39 @@ button:active > .mascot-grab.is-lifted {
 @media (prefers-reduced-motion: reduce) {
   .iw-enter, .iw-grow, .iw-shimmer, .iw-generating { animation: none; }
 }
+/* Lưới widget của workspace (react-grid-layout, Spec 068 §5): đổi màu mặc định của thư viện (ô giữ chỗ đỏ, tay đổi cỡ đen)
+   sang token của app để hợp cả light/dark. Ô giữ chỗ = chỗ widget sẽ nằm khi thả (kéo, đổi cỡ, kéo từ thư viện vào). */
+.iw-grid .react-grid-item.react-grid-placeholder {
+  background: var(--selected-soft);
+  border: 1.5px dashed var(--muted-foreground);
+  border-radius: 0.75rem;
+  opacity: 1;
+}
+.iw-grid .react-grid-item.react-draggable-dragging > section,
+.iw-grid .react-grid-item.resizing > section { box-shadow: var(--shadow); }
+.iw-grid .react-grid-item > .react-resizable-handle {
+  right: 1px;
+  bottom: 1px;
+  width: 18px;
+  height: 18px;
+  z-index: 2;
+  background: none;
+  cursor: se-resize;
+}
+.iw-grid .react-grid-item > .react-resizable-handle::after {
+  right: 5px;
+  bottom: 5px;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid var(--muted-foreground);
+  border-bottom: 2px solid var(--muted-foreground);
+  border-bottom-right-radius: 2px;
+}
+.iw-grid .react-grid-item:focus-within > .react-resizable-handle { opacity: 1; }
+@media (pointer: coarse) { .iw-grid .react-grid-item > .react-resizable-handle { opacity: .7; } }
+@media (prefers-reduced-motion: reduce) {
+  .iw-grid, .iw-grid .react-grid-item { transition: none; }
+}
 
 /* Danh sách công việc (TasksView, chế độ Danh sách). Đo theo bề rộng khung (container query) chứ không theo viewport:
    khung còn hẹp cả khi màn rộng nhưng sidebar + Inspector cùng mở. Hẹp hơn 720px thì mỗi dòng thành thẻ hai hàng

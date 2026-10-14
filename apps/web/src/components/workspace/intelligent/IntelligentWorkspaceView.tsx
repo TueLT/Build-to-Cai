@@ -1,6 +1,8 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import GridLayout, { useContainerWidth, type EventCallback, type Layout, type LayoutItem } from 'react-grid-layout';
+import 'react-grid-layout/css/styles.css';
 import {
   ArrowUp, Building2, Ellipsis, GripVertical, LayoutGrid, LibraryBig, MessageSquare, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, X,
 } from 'lucide';
@@ -12,6 +14,7 @@ import { Modal } from '../../common/Modal';
 import { InlineAlert } from '../../common/InlineAlert';
 import { toast } from '../../common/Toaster';
 import { MorphIcon } from '../../common/MorphIcon';
+import { useMediaQuery } from '../ConversationParts';
 import { useRefDisplay, useHumanizeRefs } from '../identityDisplay';
 import type { WorkspaceViewProps } from '../WorkspaceView';
 import { AgentsWidget } from './AgentsWidget';
@@ -21,36 +24,52 @@ import { useWidgetLibrarySlot } from './librarySlot';
 import { useWorkspace, useWidgetHtml, workspaceErrorMessage } from './useWorkspace';
 import { abortWidgetRun, askAgain, checkWidgetRun, isRunActive, pendingRuns, startWidgetRun, usePendingRuns, type PendingRun } from './widgetRuns';
 import { useAgentHierarchy } from '../../../api/useAgentHierarchy';
-import { SIZE_CLASS, type WidgetOrigin, type WidgetSize } from './widgetSpec';
-import { defaultLayout, matchTemplateCard, PLATFORM_REFS, tidyLayout, type PlatformRef } from './workspaceLayout';
+import {
+  GRID_COLUMNS, GRID_GAP, MAX_ITEM_ROWS, MIN_ITEM_COLUMNS, MIN_ITEM_ROWS, ROW_HEIGHT, SIZE_GRID, sizeForWidth,
+  type WidgetOrigin, type WidgetSize,
+} from './widgetSpec';
+import {
+  applyCells, DEFAULT_PLATFORM_SIZES, defaultLayout, layoutBottom, matchTemplateCard, placeAt, placeAtTop, PLATFORM_REFS,
+  removeItem, resizeItem, tidyLayout, type PlatformRef,
+} from './workspaceLayout';
 
 /**
  * Workspace kiểu Intelligent UI (bản dựng thử; lưu ở server theo Spec 068).
  *
- * Workspace là một "pool" widget người dùng tự sắp: kéo widget từ thư viện (panel phải) vào để xem, kéo ra thư viện
- * (hoặc bấm ×) để ẩn, kéo bằng tay nắm để đổi chỗ, đổi cỡ. Thư viện có ba nguồn: widget platform làm sẵn (component của
- * core, dữ liệu sống của API), thẻ của tổ chức (khai trong Template) và thẻ người dùng nhờ agent dựng bằng prompt — HTML
- * tĩnh agent dựng bằng tool `widget_render`, render trong iframe sandbox (`HtmlCard`).
+ * Workspace là một "pool" widget người dùng tự sắp trên lưới 12 cột (react-grid-layout, kiểu dashboard Grafana — Spec 068
+ * §5): mỗi widget một ô `{x, y, w, h}`; kéo ở tay nắm để đổi chỗ, kéo góc dưới phải để đổi cỡ cả ngang lẫn dọc (bám theo
+ * ô, có ô giữ chỗ cho thấy chỗ sẽ thả); widget tự dồn lên chỗ trống phía trên. Nội dung dài hơn ô thì cuộn trong ô. Kéo
+ * widget từ thư viện (panel phải) vào lưới để thêm đúng chỗ, kéo widget ra thư viện (hoặc bấm ×) để ẩn; nút cỡ nhỏ/vừa/lớn
+ * là cỡ nhanh (và đường bàn phím). Thư viện có ba nguồn: widget platform làm sẵn (component của core, dữ liệu sống của
+ * API), thẻ của tổ chức (khai trong Template) và thẻ người dùng nhờ agent dựng bằng prompt — HTML tĩnh agent dựng bằng tool
+ * `widget_render`, render trong iframe sandbox (`HtmlCard`).
  *
  * Bố cục, thẻ và trạng thái thẻ (việc đã tick, bộ lọc…) lưu ở server theo người (`useWorkspace`): đổi máy hay trình duyệt
- * vẫn như cũ; hai tab cùng sửa thì tab lưu sau tự gộp. Việc agent đang dựng chỉ giữ trong bộ nhớ của trang (`widgetRuns`).
+ * vẫn như cũ; hai tab cùng sửa thì tab lưu sau tự gộp. Bố cục chỉ lưu khi thả (kéo/đổi cỡ xong), không lưu mỗi lần di
+ * chuột. Việc agent đang dựng chỉ giữ trong bộ nhớ của trang (`widgetRuns`).
  *
- * Chuyển động: đổi chỗ/đổi cỡ dùng FLIP (đo vị trí trước và sau, animate phần chênh), widget bị ẩn thu nhỏ rồi mới rời
- * pool, widget mới phóng ra. Kéo gần mép trên/dưới thì vùng cuộn tự cuộn.
+ * Màn hẹp (dưới breakpoint `md`): một cột, widget xếp theo hàng rồi cột, không kéo/đổi cỡ. Widget bị ẩn thu nhỏ rồi mới
+ * rời lưới; kéo gần mép trên/dưới thì vùng cuộn tự cuộn.
  */
 
+/** Nút cỡ nhanh: nhỏ = 1 ô vuông, vừa = 2, lớn = 3 (ô lưới theo `SIZE_GRID`). */
 const SIZES: [WidgetSize, number][] = [['s', 1], ['m', 2], ['l', 3]];
 
-const MOVE_MS = 650;
-const ENTER_MS = 560;
 const LEAVE_MS = 420;
-const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 /** Vùng sát mép (px) bắt đầu tự cuộn khi kéo, và tốc độ tối đa (px mỗi khung hình). */
 const SCROLL_ZONE = 120;
 const SCROLL_MAX = 22;
 /** Ô soạn giao việc dính đáy vùng cuộn; vùng tự cuộn dưới tính từ mép trên của nó. */
 const COMPOSER_GUARD = 120;
 const POLL_MS = 4000;
+/**
+ * Màn hẹp = dưới breakpoint `md` của Tailwind (768px, theo màn như lưới CSS cũ). Không đo theo bề ngang khung: laptop
+ * 1366px mở cả sidebar lẫn thư viện thì khung chỉ còn ~730px, đo theo khung sẽ tắt kéo thả đúng lúc đang mở thư viện.
+ */
+const NARROW_QUERY = '(max-width: 767px)';
+/** id react-grid-layout đặt cho ô giữ chỗ khi kéo từ thư viện vào lưới. */
+const DROPPING_ID = '__dropping-elem__';
+const PLATFORM_SIZE = new Map<string, WidgetSize>(DEFAULT_PLATFORM_SIZES);
 
 function reducedMotion() {
   return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -58,11 +77,28 @@ function reducedMotion() {
 
 const DRAG_TYPE = 'application/x-cai-widget';
 
+/** Widget đang kéo: từ lưới (`pool`, kéo bằng chuột/chạm của react-grid-layout) hoặc từ thư viện (kéo thả HTML5). */
 interface DragInfo { id: string; from: 'pool' | 'library' }
 
-interface Box { x: number; y: number; w: number; h: number }
+/** Toạ độ con trỏ của sự kiện chuột/chạm mà lưới truyền cho callback kéo. */
+function pointerOf(event: Event | undefined): { x: number; y: number } | null {
+  if (!event) return null;
+  if ('changedTouches' in event) {
+    const touch = (event as TouchEvent).changedTouches[0];
+    return touch ? { x: touch.clientX, y: touch.clientY } : null;
+  }
+  return 'clientX' in event ? { x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY } : null;
+}
 
-type DropSide = 'before' | 'after';
+/** Bố cục lưới (react-grid-layout) → mục bố cục lưu ở server; bỏ ô giữ chỗ của widget đang thả. */
+function fromGrid(layout: Layout): WorkspaceLayoutItem[] {
+  return layout.filter((item) => item.i !== DROPPING_ID).map(({ i, x, y, w, h }) => ({ ref: i, x, y, w, h }));
+}
+
+/** Cỡ nhanh đang khớp đúng ô của widget (không khớp: null — đã kéo đổi cỡ tự do). */
+function presetOf(item: WorkspaceLayoutItem): WidgetSize | null {
+  return SIZES.map(([size]) => size).find((size) => SIZE_GRID[size].w === item.w && SIZE_GRID[size].h === item.h) ?? null;
+}
 
 interface IntelligentWorkspaceProps extends WorkspaceViewProps {
   /** Thư viện widget đang mở ở Inspector. */
@@ -87,12 +123,11 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const runs = usePendingRuns(devUser);
 
   const [drag, setDrag] = useState<DragInfo | null>(null);
-  /** Widget đang được "cầm" ở tay nắm: chỉ khi đó khung mới draggable (kéo bên trong widget không kéo cả khung). */
-  const [armed, setArmed] = useState<string | null>(null);
-  const [overId, setOverId] = useState<string | null>(null);
-  /** Thả vào nửa trái widget = chèn trước nó, nửa phải = chèn sau nó. */
-  const [overSide, setOverSide] = useState<DropSide>('before');
+  /** Cùng giá trị với `drag` cho callback của lưới (lưới giữ callback thả theo config đã memo). */
+  const dragRef = useRef<DragInfo | null>(null);
+  /** Đang kéo widget của lưới qua thư viện (thả = ẩn), hoặc kéo từ thư viện qua ô cuối. */
   const [overLibrary, setOverLibrary] = useState(false);
+  const [overEnd, setOverEnd] = useState(false);
   const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
   const [prompt, setPrompt] = useState('');
   const [widgetPrompt, setWidgetPrompt] = useState('');
@@ -105,80 +140,19 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const rebuilding = useMemo(() => new Map(runs.filter((run) => run.widgetId).map((run) => [`user:${run.widgetId}`, run])), [runs]);
   const newRuns = runs.filter((run) => !run.widgetId);
 
-  // ---------- FLIP: đo vị trí theo layout (offset*, không bị transform đang chạy làm sai), animate phần chênh ----------
+  // ---------- widget trên lưới ----------
+  /** Khung (`section`) của từng widget đang hiện: để thu nhỏ khi ẩn. */
   const nodes = useRef(new Map<string, HTMLElement>());
-  const poolRef = useRef<HTMLElement>(null);
-  const before = useRef<Map<string, Box> | null>(null);
-  /** Bố cục đã vẽ xong gần nhất: mốc để animate khi pool đổi cỡ (thu/mở panel bên, widget đang dựng cao thêm). */
-  const settled = useRef<Map<string, Box>>(new Map());
-  const measure = () => {
-    const boxes = new Map<string, Box>();
-    nodes.current.forEach((element, id) => boxes.set(id, {
-      x: element.offsetLeft, y: element.offsetTop, w: element.offsetWidth, h: element.offsetHeight,
-    }));
-    return boxes;
-  };
-  const takeSnapshot = () => { before.current = measure(); };
-  const play = (previous: Map<string, Box>) => {
-    if (reducedMotion()) return;
-    const current = measure();
-    current.forEach((next, id) => {
-      const element = nodes.current.get(id);
-      const prev = previous.get(id);
-      if (!element) return;
-      if (!prev) {
-        element.animate([{ opacity: 0, transform: 'scale(0.88)' }, { opacity: 1, transform: 'none' }], { duration: ENTER_MS, easing: EASE });
-        return;
-      }
-      const dx = prev.x - next.x;
-      const dy = prev.y - next.y;
-      // Chỉ thu/phóng khi bề ngang đổi (đổi cỡ, thu/mở panel); cao thêm vì nội dung thì chỉ trượt, không bóp chữ.
-      const resized = Math.abs(prev.w - next.w) > 1;
-      const sx = resized ? prev.w / Math.max(1, next.w) : 1;
-      const sy = resized ? prev.h / Math.max(1, next.h) : 1;
-      if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && sx === 1 && sy === 1) return;
-      element.animate([
-        { transformOrigin: 'top left', transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` },
-        { transformOrigin: 'top left', transform: 'none' },
-      ], { duration: MOVE_MS, easing: EASE });
-    });
-  };
-  const poolKey = `${newRuns.map((run) => run.id).join('|')}#${pool.map((item) => `${item.ref}:${item.size}`).join('|')}`;
-  useLayoutEffect(() => {
-    const previous = before.current;
-    before.current = null;
-    if (previous) play(previous);
-    settled.current = measure();
-  }, [poolKey]);
-  // Pool đổi kích thước mà không do thao tác pool (thu/mở panel trái/phải, cửa sổ đổi cỡ, thẻ cao thêm khi tải xong).
-  useEffect(() => {
-    const element = poolRef.current;
-    if (!element || typeof ResizeObserver !== 'function') return;
-    const observer = new ResizeObserver(() => {
-      if (before.current) return;
-      play(settled.current);
-      settled.current = measure();
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
-  const changePool = (update: (current: WorkspaceLayoutItem[]) => WorkspaceLayoutItem[]) => {
-    takeSnapshot();
-    changeLayout(update);
-  };
-  const addToPool = (ref: string, beforeRef?: string | null, size: WidgetSize = 'm') => changePool((current) => {
-    const existing = current.find((item) => item.ref === ref);
-    const rest = current.filter((item) => item.ref !== ref);
-    const entry = existing ?? { ref, size };
-    const index = beforeRef ? rest.findIndex((item) => item.ref === beforeRef) : -1;
-    return index >= 0 ? [...rest.slice(0, index), entry, ...rest.slice(index)] : [...rest, entry];
-  });
-  /** Ẩn widget: thu nhỏ và mờ dần, xong mới rời pool (các widget còn lại dồn chỗ bằng FLIP). */
+  const changePool = changeLayout;
+  /** Cỡ khởi đầu: thẻ của tổ chức theo `default_size`, platform như bố cục mặc định, còn lại cỡ vừa. */
+  const startSize = (ref: string): WidgetSize => templateByRef.get(ref)?.default_size ?? PLATFORM_SIZE.get(ref) ?? 'm';
+  /** Bấm "Thêm" ở thư viện: vào góc trên bên trái với cỡ khởi đầu, widget khác dời xuống. */
+  const addToPool = (ref: string) => changePool((current) => placeAtTop(current, ref, startSize(ref)));
+  /** Ẩn widget: thu nhỏ và mờ dần, xong mới rời lưới (widget bên dưới dồn lên). */
   const removeFromPool = (ref: string, then?: () => void) => {
     const element = nodes.current.get(ref);
     const finish = () => {
-      changePool((current) => current.filter((item) => item.ref !== ref));
+      changePool((current) => removeItem(current, ref));
       setLeaving((value) => { const next = new Set(value); next.delete(ref); return next; });
       then?.();
     };
@@ -190,7 +164,8 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
     );
     animation.onfinish = finish;
   };
-  const resize = (ref: string, size: WidgetSize) => changePool((current) => current.map((item) => (item.ref === ref ? { ...item, size } : item)));
+  /** Nút cỡ nhanh s/m/l: đặt ô theo `SIZE_GRID`. */
+  const resize = (ref: string, size: WidgetSize) => changePool((current) => resizeItem(current, ref, size));
   /** Xoá thẻ khỏi thư viện (lưu trữ ở server — server cũng gỡ khỏi bố cục; ở đây gỡ ngay để UI đổi liền). */
   const deleteWidget = (widget: UserWidgetView) => {
     const archive = () => {
@@ -219,7 +194,6 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const runAgent = async (value: string) => {
     const id = `run:${Date.now().toString(36)}`;
     pendingRuns.add(devUser, { id, prompt: value, agentId: builderAgentId, status: 'starting' });
-    takeSnapshot();
     scroller.current?.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
     try {
       pendingRuns.update(devUser, id, { ...(await startWidgetRun(value, builderAgentId, devUser)), status: 'running' });
@@ -235,7 +209,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
     // Q7: prompt nhắc đúng tên một thẻ của tổ chức → thêm thẻ đó (không cần agent dựng lại); vẫn nhờ agent được.
     const card = matchTemplateCard(value, templates);
     if (card) {
-      if (!inPool.has(card.ref)) changePool((current) => [{ ref: card.ref, size: card.default_size }, ...current.filter((item) => item.ref !== card.ref)]);
+      if (!inPool.has(card.ref)) changePool((current) => placeAtTop(current, card.ref, card.default_size));
       setOrgMatch({ prompt: value, title: card.title });
       scroller.current?.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
       return;
@@ -313,7 +287,6 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
           }
           saving.current.add(run.id);
           pendingRuns.update(devUser, run.id, { status: 'saving' });
-          takeSnapshot();
           if (run.widgetId) await workspace.rebuild(run.widgetId, check.widgetFileId, run.prompt);
           else await workspace.pin(check.widgetFileId, run.prompt);
           pendingRuns.remove(devUser, run.id);
@@ -361,44 +334,69 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   };
 
   // ---------- kéo thả ----------
+  const startDrag = (info: DragInfo | null) => {
+    dragRef.current = info;
+    setDrag(info);
+  };
+  /** Kéo từ thư viện (kéo thả HTML5): lưới hiện ô giữ chỗ đúng cỡ khi con trỏ vào lưới. */
   const onDragStart = (event: React.DragEvent, info: DragInfo) => {
     event.dataTransfer.setData(DRAG_TYPE, JSON.stringify(info));
     event.dataTransfer.setData('text/plain', info.id);
     event.dataTransfer.effectAllowed = 'move';
-    setDrag(info);
+    startDrag(info);
   };
   const onDragEnd = () => {
-    setDrag(null); setArmed(null); setOverId(null); setOverLibrary(false);
+    startDrag(null);
+    setOverLibrary(false);
+    setOverEnd(false);
     stopAutoScroll();
   };
   const readDrag = (event: React.DragEvent): DragInfo | null => {
-    try { return JSON.parse(event.dataTransfer.getData(DRAG_TYPE)) as DragInfo; } catch { return drag; }
+    try { return JSON.parse(event.dataTransfer.getData(DRAG_TYPE)) as DragInfo; } catch { return dragRef.current; }
   };
-  const sideOf = (event: React.DragEvent): DropSide => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    return event.clientX > rect.left + rect.width / 2 ? 'after' : 'before';
+  /** Ô của widget kéo từ thư viện: đang hiện thì giữ cỡ hiện tại, chưa hiện thì cỡ khởi đầu. */
+  const cellSize = (ref: string) => {
+    const shown = pool.find((item) => item.ref === ref);
+    return shown ? { w: shown.w, h: shown.h } : SIZE_GRID[startSize(ref)];
   };
-  /** Thả lên widget `targetId` (null = ô cuối): chèn trước hoặc sau nó tùy nửa đang trỏ. */
-  const dropOnPool = (event: React.DragEvent, targetId: string | null) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const info = readDrag(event);
-    if (info && info.id !== targetId) {
-      let beforeId = targetId;
-      if (targetId && sideOf(event) === 'after') {
-        // "Sau target" = "trước widget kế tiếp" (bỏ qua chính widget đang kéo); target cuối thì thêm vào cuối.
-        const rest = pool.filter((item) => item.ref !== info.id);
-        beforeId = rest[rest.findIndex((item) => item.ref === targetId) + 1]?.ref ?? null;
-      }
-      addToPool(info.id, beforeId, templateByRef.get(info.id)?.default_size ?? 'm');
-    }
+  const cellSizeRef = useRef(cellSize);
+  cellSizeRef.current = cellSize;
+  /** Con trỏ đang nằm trên thư viện (panel phải): thả widget của lưới ở đó = ẩn. */
+  const overLibraryAt = (point: { x: number; y: number } | null) => {
+    const rect = librarySlot?.getBoundingClientRect();
+    return Boolean(point && rect && rect.width > 0
+      && point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom);
+  };
+  // Kéo trên lưới (react-grid-layout, chuột/chạm): lưu một lần khi thả, không lưu mỗi lần di chuột.
+  const onGridDragStart: EventCallback = (_layout, item) => { if (item) startDrag({ id: item.i, from: 'pool' }); };
+  const onGridDrag: EventCallback = (_layout, _old, _item, _placeholder, event) => {
+    const point = pointerOf(event);
+    if (point) autoScroll(point.y);
+    setOverLibrary(overLibraryAt(point));
+  };
+  const onGridDragStop: EventCallback = (layout, _old, item, _placeholder, event) => {
+    const hide = Boolean(item) && overLibraryAt(pointerOf(event));
     onDragEnd();
+    if (!item) return;
+    if (hide) removeFromPool(item.i);
+    else changePool((current) => applyCells(current, fromGrid(layout)));
   };
-  const dropOnLibrary = (event: React.DragEvent) => {
+  const onGridResizeStop: EventCallback = (layout) => changePool((current) => applyCells(current, fromGrid(layout)));
+  /** Thả từ thư viện vào lưới: widget vào đúng ô giữ chỗ (widget đang ở đó bị đẩy xuống). */
+  const onGridDrop = (_layout: Layout, item: LayoutItem | undefined) => {
+    const info = dragRef.current;
+    onDragEnd();
+    if (info?.from !== 'library' || !item) return;
+    changePool((current) => placeAt(current, info.id, { x: item.x, y: item.y, w: item.w, h: item.h }));
+  };
+  /** Thả vào ô cuối (dưới lưới): thêm vào cuối bố cục, sát lề trái. */
+  const dropAtEnd = (event: React.DragEvent) => {
     event.preventDefault();
     const info = readDrag(event);
-    if (info?.from === 'pool') removeFromPool(info.id);
     onDragEnd();
+    if (info?.from !== 'library') return;
+    changePool((current) => placeAt(current, info.id,
+      { x: 0, y: layoutBottom(current.filter((item) => item.ref !== info.id)), ...cellSize(info.id) }));
   };
 
   // ---------- dữ liệu widget platform ----------
@@ -435,12 +433,8 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
     : workspace.notice ? t(`intelligentWs.notice.${workspace.notice}`) : null;
 
   const library = (
-    <div
-      className={`-m-2 min-h-full space-y-4 rounded-xl p-2 transition-colors ${overLibrary && drag?.from === 'pool' ? 'bg-[var(--red-soft)] ring-2 ring-[var(--red)]/30' : ''}`}
-      onDragOver={(event) => { if (drag?.from === 'pool') { event.preventDefault(); setOverLibrary(true); } }}
-      onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOverLibrary(false); }}
-      onDrop={dropOnLibrary}
-    >
+    // Kéo widget của lưới tới đây rồi thả = ẩn (lưới đo vị trí con trỏ khi thả, xem `onGridDragStop`).
+    <div className={`-m-2 min-h-full space-y-4 rounded-xl p-2 transition-colors ${overLibrary && drag?.from === 'pool' ? 'bg-[var(--red-soft)] ring-2 ring-[var(--red)]/30' : ''}`}>
       {drag?.from === 'pool' && <p className="text-xs font-medium text-[var(--red)]">{t('intelligentWs.dropToHide')}</p>}
 
       <form className="space-y-2 rounded-lg bg-[var(--secondary)] p-3"
@@ -506,7 +500,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
           <LibraryItem key={widget.widget_id} title={widget.title} meta={widget.source.prompt ?? undefined} origin="user"
             shown={inPool.has(widget.ref)}
             onDragStart={(event) => onDragStart(event, { id: widget.ref, from: 'library' })} onDragEnd={onDragEnd}
-            onToggle={() => (inPool.has(widget.ref) ? removeFromPool(widget.ref) : addToPool(widget.ref, pool[0]?.ref))}
+            onToggle={() => (inPool.has(widget.ref) ? removeFromPool(widget.ref) : addToPool(widget.ref))}
             onDelete={() => deleteWidget(widget)} />
         ))}
       </LibrarySection>
@@ -516,7 +510,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             <LibraryItem key={card.ref} title={card.title} meta={card.description || undefined} origin="org"
               shown={inPool.has(card.ref)}
               onDragStart={(event) => onDragStart(event, { id: card.ref, from: 'library' })} onDragEnd={onDragEnd}
-              onToggle={() => (inPool.has(card.ref) ? removeFromPool(card.ref) : addToPool(card.ref, pool[0]?.ref, card.default_size))} />
+              onToggle={() => (inPool.has(card.ref) ? removeFromPool(card.ref) : addToPool(card.ref))} />
           ))}
         </LibrarySection>
       )}
@@ -531,21 +525,48 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
     </div>
   );
 
-  const frameProps = (ref: string) => ({
-    nodeRef: (element: HTMLElement | null) => { if (element) nodes.current.set(ref, element); else nodes.current.delete(ref); },
-    id: ref,
-    draggable: armed === ref,
-    dragging: drag?.id === ref,
-    leaving: leaving.has(ref),
-    dropTarget: overId === ref && drag?.id !== ref ? overSide : null,
-    onArm: () => setArmed(ref),
-    onDisarm: () => setArmed((value) => (value === ref && !drag ? null : value)),
-    onDragStart: (event: React.DragEvent) => onDragStart(event, { id: ref, from: 'pool' }),
-    onDragEnd,
-    onDragOver: (event: React.DragEvent) => { if (drag) { event.preventDefault(); setOverId(ref); setOverSide(sideOf(event)); } },
-    onDragLeave: () => setOverId((value) => (value === ref ? null : value)),
-    onDrop: (event: React.DragEvent) => dropOnPool(event, ref),
-  });
+  // ---------- lưới ----------
+  const narrow = useMediaQuery(NARROW_QUERY);
+  // Đo bề ngang khung trước khi vẽ lưới: widget không trượt từ bề ngang mặc định sang bề ngang thật lúc mở trang.
+  const { width: gridWidth, containerRef: gridRef, mounted: gridMeasured } = useContainerWidth({ measureBeforeMount: true });
+  /** Widget vẽ được (biết là thẻ nào); mục lạ vẫn giữ trong bố cục, chỉ không vẽ. */
+  const cells = useMemo(() => pool.filter((item) => widgetByRef.has(item.ref) || templateByRef.has(item.ref)
+    || PLATFORM_REFS.includes(item.ref as PlatformRef)), [pool, widgetByRef, templateByRef]);
+  /** Màn rộng: đúng ô đã lưu. Màn hẹp: một cột, theo hàng rồi cột, giữ chiều cao. */
+  const gridLayout = useMemo<LayoutItem[]>(() => {
+    if (!narrow) {
+      return cells.map(({ ref, x, y, w, h }) => ({
+        i: ref, x, y, w, h, minW: MIN_ITEM_COLUMNS, minH: MIN_ITEM_ROWS, maxH: MAX_ITEM_ROWS,
+      }));
+    }
+    let top = 0;
+    return [...cells].sort((a, b) => a.y - b.y || a.x - b.x).map(({ ref, h }) => {
+      const item = { i: ref, x: 0, y: top, w: 1, h };
+      top += h;
+      return item;
+    });
+  }, [cells, narrow]);
+  const gridConfig = useMemo(() => ({
+    cols: narrow ? 1 : GRID_COLUMNS, rowHeight: ROW_HEIGHT, margin: [GRID_GAP, GRID_GAP] as [number, number],
+    containerPadding: [0, 0] as [number, number],
+  }), [narrow]);
+  // Chỉ kéo từ tay nắm: thao tác bên trong widget (chọn agent trên sơ đồ, tick việc) không dời widget.
+  const dragConfig = useMemo(() => ({ enabled: !narrow, handle: '.iw-drag-handle' }), [narrow]);
+  const resizeConfig = useMemo(() => ({
+    enabled: !narrow, handles: ['se'] as const,
+    handleComponent: (axis: string, ref: React.Ref<HTMLElement>) => (
+      <span ref={ref as React.Ref<HTMLSpanElement>} title={t('intelligentWs.resizeHandle')}
+        className={`react-resizable-handle react-resizable-handle-${axis}`} />
+    ),
+  }), [narrow, t]);
+  // Thả từ thư viện: ô giữ chỗ đúng cỡ widget sẽ thêm; thứ khác kéo vào (file…) thì không nhận.
+  const dropConfig = useMemo(() => ({
+    enabled: !narrow,
+    onDragOver: () => {
+      const info = dragRef.current;
+      return info?.from === 'library' ? cellSizeRef.current(info.id) : false;
+    },
+  }), [narrow]);
 
   /** Thẻ HTML (cá nhân hoặc của tổ chức): HTML theo version, state của người xem cho đúng version đó. */
   const card = (ref: string, title: string, sha256: string, revision: string) => {
@@ -559,9 +580,11 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   };
 
   return (
-    <div ref={scroller} className="flex h-full flex-col overflow-y-auto bg-[var(--background)] px-4 pt-6 sm:px-6"
-      onDragOver={(event) => { if (drag) autoScroll(event.clientY); }}
-      onDrop={stopAutoScroll}>
+    // Bắt ở pha capture: lưới chặn lan sự kiện kéo thả, vẫn phải tự cuộn khi kéo từ thư viện qua lưới.
+    // overflow-x-hidden: widget đang kéo ra ngoài lưới (về phía thư viện) không làm hiện thanh cuộn ngang.
+    <div ref={scroller} className="flex h-full flex-col overflow-y-auto overflow-x-hidden bg-[var(--background)] px-4 pt-6 sm:px-6"
+      onDragOverCapture={(event) => { if (drag) autoScroll(event.clientY); }}
+      onDropCapture={stopAutoScroll}>
       <div className="mx-auto w-full max-w-6xl flex-1 space-y-4">
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -595,76 +618,93 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
           <InlineAlert severity="warning" live="status" onClose={workspace.clearMessages} className="text-xs">{saveMessage}</InlineAlert>
         )}
 
-        {/* Pool: lưới 12 cột; thả lên nửa trái/phải một widget = chèn trước/sau nó, thả vào ô cuối = thêm vào cuối. */}
-        <section ref={poolRef} aria-label={t('intelligentWs.poolLabel')} aria-busy={workspace.loading} className="relative grid grid-cols-12 gap-4"
-          onDragOver={(event) => { if (drag) event.preventDefault(); }}
-          onDrop={(event) => dropOnPool(event, null)}>
-          {newRuns.map((run) => (
-            <section key={run.id} ref={(element) => { if (element) nodes.current.set(run.id, element); else nodes.current.delete(run.id); }}
-              aria-label={run.prompt} className={`iw-generating relative min-w-0 self-start rounded-xl border border-[var(--border)] bg-[var(--card)] ${SIZE_CLASS.m}`}>
-              <header className="flex items-start gap-2 px-4 pb-2 pt-3.5">
-                <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--foreground)]">{run.prompt}</h2>
-                {!isRunActive(run) && run.status !== 'saving' && (
-                  <button type="button" className="btn ghost !h-6 !w-6 !p-0" aria-label={t('intelligentWs.dismiss')}
-                    onClick={() => pendingRuns.remove(devUser, run.id)}>
-                    <MorphIcon icon={X} size={13} />
-                  </button>
-                )}
-              </header>
-              <div className="px-4 pb-4">
-                <WidgetRunState run={run} agent={refDisplay(run.agentId).label}
-                  onOpen={run.conversationId ? () => onOpenConversation(run.conversationId!) : undefined}
-                  onRetry={() => void retryRun(run)} onCancel={() => void cancelRun(run)}
-                  onDismiss={() => pendingRuns.remove(devUser, run.id)} />
-              </div>
-            </section>
-          ))}
-          {pool.map((item) => {
-            const user = widgetByRef.get(item.ref);
-            const org = templateByRef.get(item.ref);
-            const platform = PLATFORM_REFS.includes(item.ref as PlatformRef) ? (item.ref as PlatformRef) : null;
-            if (!user && !org && !platform) return null;
-            const rebuild = rebuilding.get(item.ref);
-            const origin: WidgetOrigin = user ? 'user' : org ? 'org' : 'platform';
-            const title = user?.title ?? org?.title ?? platformTitle(platform!);
-            const subtitle = user
-              ? (user.source.prompt
-                ? t('intelligentWs.fromPrompt', { prompt: user.source.prompt, agent: refDisplay(user.source.agent_id ?? '').label })
-                : t('intelligentWs.createdBy', { agent: refDisplay(user.source.agent_id ?? '').label }))
-              : org?.description || undefined;
-            return (
-              <WidgetFrame key={item.ref} {...frameProps(item.ref)} size={item.size} title={title} origin={origin}
-                subtitle={subtitle} generating={Boolean(rebuild && isRunActive(rebuild))}
-                onResize={(size) => resize(item.ref, size)} onRemove={() => removeFromPool(item.ref)}
-                onRefresh={user && !rebuild ? () => void rebuildWidget(user) : undefined}>
-                {user ? (
-                  <>
-                    {rebuild && <WidgetRunState run={rebuild} agent={refDisplay(rebuild.agentId).label} compact
-                      onOpen={rebuild.conversationId ? () => onOpenConversation(rebuild.conversationId!) : undefined}
-                      onRetry={() => void retryRun(rebuild)} onCancel={() => void cancelRun(rebuild)}
-                      onDismiss={() => pendingRuns.remove(devUser, rebuild.id)} />}
-                    {card(item.ref, user.title, user.html_sha256, user.revision)}
-                    <WidgetSource version={user.version}
-                      onOpen={user.source.conversation_id ? () => onOpenConversation(user.source.conversation_id!) : undefined} />
-                  </>
-                ) : org ? (
-                  <>
-                    {card(item.ref, org.title, org.html_sha256, org.revision)}
-                    <p className="mt-3 flex items-center gap-1.5 border-t border-[var(--border)] pt-2 text-[11px] text-[var(--muted-foreground)]">
-                      <MorphIcon icon={Building2} size={11} />{t('intelligentWs.orgSource')}
-                    </p>
-                  </>
-                ) : renderPlatform(platform!, item.size)}
-              </WidgetFrame>
-            );
-          })}
+        <section aria-label={t('intelligentWs.poolLabel')} aria-busy={workspace.loading} className="space-y-4">
+          {/* Thẻ agent đang dựng: hàng riêng trên lưới (chưa có ô); dựng xong thì ghim vào góc trên trái của lưới. */}
+          {newRuns.length > 0 && (
+            <div className="grid grid-cols-12 gap-4">
+              {newRuns.map((run) => (
+                <section key={run.id} aria-label={run.prompt}
+                  className="iw-generating relative col-span-12 min-w-0 self-start rounded-xl border border-[var(--border)] bg-[var(--card)] md:col-span-6">
+                  <header className="flex items-start gap-2 px-4 pb-2 pt-3.5">
+                    <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--foreground)]">{run.prompt}</h2>
+                    {!isRunActive(run) && run.status !== 'saving' && (
+                      <button type="button" className="btn ghost !h-6 !w-6 !p-0" aria-label={t('intelligentWs.dismiss')}
+                        onClick={() => pendingRuns.remove(devUser, run.id)}>
+                        <MorphIcon icon={X} size={13} />
+                      </button>
+                    )}
+                  </header>
+                  <div className="px-4 pb-4">
+                    <WidgetRunState run={run} agent={refDisplay(run.agentId).label}
+                      onOpen={run.conversationId ? () => onOpenConversation(run.conversationId!) : undefined}
+                      onRetry={() => void retryRun(run)} onCancel={() => void cancelRun(run)}
+                      onDismiss={() => pendingRuns.remove(devUser, run.id)} />
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+
+          {/* Lưới 12 cột × hàng 40px, cách nhau 16px; ô giữ chỗ hiện chỗ sẽ thả khi kéo/đổi cỡ. */}
+          <div ref={gridRef}>
+            {gridMeasured && <GridLayout className={`iw-grid${narrow ? ' iw-grid-narrow' : ''}`} width={gridWidth} layout={gridLayout}
+              gridConfig={gridConfig} dragConfig={dragConfig} resizeConfig={resizeConfig} dropConfig={dropConfig}
+              onDragStart={onGridDragStart} onDrag={onGridDrag} onDragStop={onGridDragStop}
+              onResizeStop={onGridResizeStop} onDrop={onGridDrop}>
+              {cells.map((item) => {
+                const user = widgetByRef.get(item.ref);
+                const org = templateByRef.get(item.ref);
+                const platform = PLATFORM_REFS.includes(item.ref as PlatformRef) ? (item.ref as PlatformRef) : null;
+                const rebuild = rebuilding.get(item.ref);
+                const origin: WidgetOrigin = user ? 'user' : org ? 'org' : 'platform';
+                const title = user?.title ?? org?.title ?? platformTitle(platform!);
+                const subtitle = user
+                  ? (user.source.prompt
+                    ? t('intelligentWs.fromPrompt', { prompt: user.source.prompt, agent: refDisplay(user.source.agent_id ?? '').label })
+                    : t('intelligentWs.createdBy', { agent: refDisplay(user.source.agent_id ?? '').label }))
+                  : org?.description || undefined;
+                return (
+                  <div key={item.ref}>
+                    <WidgetFrame id={item.ref} preset={presetOf(item)} title={title} origin={origin} subtitle={subtitle}
+                      nodeRef={(element) => { if (element) nodes.current.set(item.ref, element); else nodes.current.delete(item.ref); }}
+                      movable={!narrow} leaving={leaving.has(item.ref)} generating={Boolean(rebuild && isRunActive(rebuild))}
+                      onResize={(size) => resize(item.ref, size)} onRemove={() => removeFromPool(item.ref)}
+                      onRefresh={user && !rebuild ? () => void rebuildWidget(user) : undefined}>
+                      {user ? (
+                        <>
+                          {rebuild && <WidgetRunState run={rebuild} agent={refDisplay(rebuild.agentId).label} compact
+                            onOpen={rebuild.conversationId ? () => onOpenConversation(rebuild.conversationId!) : undefined}
+                            onRetry={() => void retryRun(rebuild)} onCancel={() => void cancelRun(rebuild)}
+                            onDismiss={() => pendingRuns.remove(devUser, rebuild.id)} />}
+                          <div className="min-h-0 flex-1">{card(item.ref, user.title, user.html_sha256, user.revision)}</div>
+                          <WidgetSource version={user.version}
+                            onOpen={user.source.conversation_id ? () => onOpenConversation(user.source.conversation_id!) : undefined} />
+                        </>
+                      ) : org ? (
+                        <>
+                          <div className="min-h-0 flex-1">{card(item.ref, org.title, org.html_sha256, org.revision)}</div>
+                          <p className="mt-3 flex flex-none items-center gap-1.5 border-t border-[var(--border)] pt-2 text-[11px] text-[var(--muted-foreground)]">
+                            <MorphIcon icon={Building2} size={11} />{t('intelligentWs.orgSource')}
+                          </p>
+                        </>
+                      ) : (
+                        // Widget platform trình bày theo bề ngang ô (≤ 4 cột: nhỏ, ≤ 8: vừa, còn lại: lớn), cuộn trong ô.
+                        <div className="min-h-0 flex-1 overflow-auto">{renderPlatform(platform!, sizeForWidth(item.w))}</div>
+                      )}
+                    </WidgetFrame>
+                  </div>
+                );
+              })}
+            </GridLayout>}
+          </div>
+
           <div
-            className={`col-span-12 flex min-h-[88px] items-center justify-center rounded-xl border border-dashed text-xs transition ${
-              drag && overId === '__end' ? 'border-[var(--selected)] bg-[var(--selected-soft)] text-[var(--foreground)]' : 'border-[var(--border)] text-[var(--muted-foreground)]'
+            className={`flex min-h-[88px] items-center justify-center rounded-xl border border-dashed text-xs transition ${
+              drag?.from === 'library' && overEnd ? 'border-[var(--selected)] bg-[var(--selected-soft)] text-[var(--foreground)]' : 'border-[var(--border)] text-[var(--muted-foreground)]'
             }`}
-            onDragOver={(event) => { if (drag) { event.preventDefault(); setOverId('__end'); } }}
-            onDragLeave={() => setOverId((value) => (value === '__end' ? null : value))}
-            onDrop={(event) => dropOnPool(event, null)}
+            onDragOver={(event) => { if (drag?.from === 'library' && !narrow) { event.preventDefault(); setOverEnd(true); } }}
+            onDragLeave={() => setOverEnd(false)}
+            onDrop={dropAtEnd}
           >
             {workspace.loading ? t('intelligentWs.loading') : pool.length === 0 && newRuns.length === 0 ? t('intelligentWs.emptyPool') : t('intelligentWs.dropHere')}
           </div>
@@ -716,11 +756,12 @@ function StoredCard({ devUser, widgetRef, title, sha256, initialState, onAction,
     return <p className="rounded-lg bg-[var(--red-soft)] px-3 py-2 text-xs text-[var(--red)]">{t('intelligentWs.cardFailed')} {workspaceErrorMessage(error)}</p>;
   }
   if (html === null) return <div aria-busy="true" className="iw-shimmer h-24 rounded-lg" />;
-  return <HtmlCard html={html} title={title} onAction={onAction} initialState={initialState} onStateChange={onStateChange} />;
+  // Lấp đầy ô lưới; nội dung dài hơn ô thì cuộn trong thẻ (không đổi cỡ ô theo `cai-card:height`).
+  return <HtmlCard html={html} title={title} onAction={onAction} initialState={initialState} onStateChange={onStateChange} fill />;
 }
 
-/** Chọn cỡ bằng ô vuông: nhỏ = 1 ô, vừa = 2 ô, lớn = 3 ô. */
-function SizePicker({ size, onChange }: { size: WidgetSize; onChange: (size: WidgetSize) => void }) {
+/** Cỡ nhanh bằng ô vuông: nhỏ = 1 ô, vừa = 2 ô, lớn = 3 ô; `size` null khi ô đã kéo đổi cỡ tự do (không cỡ nào sáng). */
+function SizePicker({ size, onChange }: { size: WidgetSize | null; onChange: (size: WidgetSize) => void }) {
   const { t } = useTranslation();
   return (
     <div className="mr-1 flex items-center gap-0.5 rounded-md border border-[var(--border)] p-0.5" role="group" aria-label={t('intelligentWs.sizeLabel')}>
@@ -744,15 +785,12 @@ const ORIGIN_BADGE: Record<WidgetOrigin, string> = {
 };
 
 function WidgetFrame({
-  nodeRef, id, size, title, subtitle, origin, draggable, dragging, leaving, dropTarget, generating, children,
-  onArm, onDisarm, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop, onResize, onRemove, onRefresh,
+  nodeRef, id, preset, title, subtitle, origin, movable, leaving, generating, children, onResize, onRemove, onRefresh,
 }: {
   nodeRef: (element: HTMLElement | null) => void;
-  id: string; size: WidgetSize; title: string; subtitle?: string; origin: WidgetOrigin;
-  draggable: boolean; dragging: boolean; leaving: boolean; dropTarget: DropSide | null; generating: boolean; children: React.ReactNode;
-  onArm: () => void; onDisarm: () => void;
-  onDragStart: (event: React.DragEvent) => void; onDragEnd: () => void;
-  onDragOver: (event: React.DragEvent) => void; onDragLeave: () => void; onDrop: (event: React.DragEvent) => void;
+  id: string; preset: WidgetSize | null; title: string; subtitle?: string; origin: WidgetOrigin;
+  /** Lưới đang cho kéo/đổi cỡ (màn rộng): hiện tay nắm. */
+  movable: boolean; leaving: boolean; generating: boolean; children: React.ReactNode;
   onResize: (size: WidgetSize) => void; onRemove: () => void; onRefresh?: () => void;
 }) {
   const { t } = useTranslation();
@@ -761,27 +799,19 @@ function WidgetFrame({
       ref={nodeRef}
       aria-label={title}
       data-widget-id={id}
-      draggable={draggable}
-      onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
-      // self-start: mỗi widget cao theo nội dung, không bị lưới kéo cao bằng widget cao nhất cùng hàng.
-      className={`group relative min-w-0 self-start rounded-xl border bg-[var(--card)] transition-[opacity,border-color,box-shadow] ${SIZE_CLASS[size]} ${
-        dragging ? 'opacity-40' : ''
-      } ${leaving ? 'pointer-events-none' : ''} ${
-        dropTarget ? 'border-[var(--selected)] ring-2 ring-[var(--selected)]/25' : 'border-[var(--border)]'
+      // Lấp đầy ô lưới: header luôn thấy, thân chiếm phần còn lại và tự cuộn khi nội dung dài hơn ô.
+      className={`iw-enter group relative flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] transition-[opacity,border-color,box-shadow] ${
+        leaving ? 'pointer-events-none' : ''
       } ${generating ? 'iw-generating' : ''}`}
     >
-      {dropTarget && <span className={`absolute top-3 bottom-3 w-1 rounded-full bg-[var(--selected)] ${dropTarget === 'after' ? '-right-2.5' : '-left-2.5'}`} aria-hidden />}
-      <header className="flex items-start gap-2 px-4 pb-2 pt-3.5">
+      <header className="flex flex-none items-start gap-2 px-4 pb-2 pt-3.5">
         {/* Tay nắm: chỉ kéo được widget từ đây; kéo bên trong widget (vd. agent trên sơ đồ) không kéo cả khung. */}
-        <span role="presentation" title={t('intelligentWs.dragHandle', { title })}
-          onPointerDown={onArm} onPointerUp={onDisarm}
-          className="-ml-1 mt-px flex h-5 w-5 flex-none cursor-grab items-center justify-center rounded text-[var(--muted-foreground)] opacity-50 hover:bg-[var(--secondary)] hover:opacity-100 active:cursor-grabbing group-hover:opacity-100">
-          <MorphIcon icon={GripVertical} size={14} />
-        </span>
+        {movable && (
+          <span role="presentation" title={t('intelligentWs.dragHandle', { title })}
+            className="iw-drag-handle -ml-1 mt-px flex h-5 w-5 flex-none cursor-grab items-center justify-center rounded text-[var(--muted-foreground)] opacity-50 hover:bg-[var(--secondary)] hover:opacity-100 active:cursor-grabbing group-hover:opacity-100">
+            <MorphIcon icon={GripVertical} size={14} />
+          </span>
+        )}
         <div className="min-w-0 flex-1">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--foreground)]">
             <span className="truncate">{title}</span>
@@ -797,7 +827,7 @@ function WidgetFrame({
         </div>
         {/* Nút điều khiển nổi đè lên góc phải khi hover/focus, không giữ chỗ nên tiêu đề dùng được hết bề ngang lúc ẩn. */}
         <div className="pointer-events-none absolute right-3 top-3 flex items-center gap-0.5 rounded-lg bg-[var(--card)] py-0.5 pl-1.5 opacity-0 shadow-[-12px_0_12px_var(--card)] transition group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
-          <SizePicker size={size} onChange={onResize} />
+          <SizePicker size={preset} onChange={onResize} />
           {onRefresh && (
             <button type="button" className="btn ghost !h-6 !w-6 !p-0" aria-label={t('intelligentWs.rerun')} title={t('intelligentWs.rerun')} onClick={onRefresh}>
               <MorphIcon icon={RefreshCw} size={12} />
@@ -808,7 +838,7 @@ function WidgetFrame({
           </button>
         </div>
       </header>
-      <div className="px-4 pb-4">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col px-4 pb-4">{children}</div>
     </section>
   );
 }
@@ -877,7 +907,7 @@ function WidgetRunState({ run, agent, onOpen, onRetry, onCancel, onDismiss, comp
   const dismiss = onDismiss && <button type="button" className="btn ghost !h-7 text-xs" onClick={onDismiss}>{t('intelligentWs.dismiss')}</button>;
   if (run.status === 'failed' || run.status === 'no_card') {
     return (
-      <div className={`space-y-2 ${compact ? 'mb-3' : ''}`}>
+      <div className={`space-y-2 ${compact ? 'mb-3 flex-none' : ''}`}>
         <p className={`rounded-lg px-3 py-2 text-xs ${run.status === 'failed' ? 'bg-[var(--red-soft)] text-[var(--red)]' : 'bg-[var(--amber-soft)] text-[var(--amber)]'}`}>
           {run.status === 'failed' ? (run.error ?? t('intelligentWs.run.failed')) : t('intelligentWs.run.noCard', { agent })}
         </p>
@@ -891,7 +921,7 @@ function WidgetRunState({ run, agent, onOpen, onRetry, onCancel, onDismiss, comp
   }
   if (run.status === 'needs_you') {
     return (
-      <div className={`space-y-2 ${compact ? 'mb-3' : ''}`}>
+      <div className={`space-y-2 ${compact ? 'mb-3 flex-none' : ''}`}>
         <p className="rounded-lg bg-[var(--amber-soft)] px-3 py-2 text-xs text-[var(--amber)]">{t('intelligentWs.run.needsYou', { agent })}</p>
         <div className="flex items-center gap-3 text-xs">
           {onOpen && <button type="button" className="btn primary !h-7 text-xs" onClick={onOpen}>{t('intelligentWs.run.open')}</button>}
@@ -907,7 +937,7 @@ function WidgetRunState({ run, agent, onOpen, onRetry, onCancel, onDismiss, comp
       {run.status !== 'saving' && cancel && <> · {cancel}</>}
     </p>
   );
-  if (compact) return <div className="mb-3" aria-busy="true">{status}</div>;
+  if (compact) return <div className="mb-3 flex-none" aria-busy="true">{status}</div>;
   return (
     <div className="space-y-2" aria-busy="true">
       {status}
@@ -922,7 +952,7 @@ function WidgetRunState({ run, agent, onOpen, onRetry, onCancel, onDismiss, comp
 function WidgetSource({ version, onOpen }: { version: number; onOpen?: () => void }) {
   const { t } = useTranslation();
   return (
-    <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[var(--border)] pt-2 text-[11px] text-[var(--muted-foreground)]">
+    <p className="mt-3 flex flex-none flex-wrap items-center gap-x-2 gap-y-1 border-t border-[var(--border)] pt-2 text-[11px] text-[var(--muted-foreground)]">
       {/* Thẻ người dùng tạo là ảnh chụp lúc dựng; tự cập nhật từ tool là phần làm sau. */}
       <span>{t('intelligentWs.snapshot')}</span>
       {version > 1 && <span>{t('intelligentWs.version', { version })}</span>}

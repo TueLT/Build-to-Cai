@@ -6,8 +6,10 @@ import { useWorkspace } from './useWorkspace';
 
 /** Workspace lưu ở server (Spec 068): đọc qua API, bố cục lưu lạc quan + quay lại khi lỗi, gộp khi 409, state debounce. */
 
+const cell = (ref: string, x: number, y: number, w: number, h: number): WorkspaceLayoutItem => ({ ref, x, y, w, h });
+
 const BASE: WorkspaceLayoutItem[] = [
-  { ref: 'platform:action', size: 'm' }, { ref: 'platform:overview', size: 'm' }, { ref: 'platform:agents', size: 'l' },
+  cell('platform:action', 0, 0, 6, 6), cell('platform:overview', 6, 0, 6, 6), cell('platform:agents', 0, 6, 12, 9),
 ];
 
 function view(overrides: Partial<WorkspaceView> = {}): WorkspaceView {
@@ -55,8 +57,8 @@ describe('useWorkspace', () => {
     });
     const { result } = renderHook(() => useWorkspace('user-a'));
     await waitFor(() => expect(result.current.layout).toEqual(BASE));
-    act(() => result.current.changeLayout((items) => items.map((entry) => ({ ...entry, size: 's' as const }))));
-    expect(result.current.layout.every((entry) => entry.size === 's')).toBe(true);
+    act(() => result.current.changeLayout((items) => items.map((entry) => ({ ...entry, w: 4 }))));
+    expect(result.current.layout.every((entry) => entry.w === 4)).toBe(true);
     await waitFor(() => expect(stub.callsTo('/me/workspace/layout')).toHaveLength(1));
     expect(stub.callsTo('/me/workspace/layout')[0].body).toMatchObject({ expected_version: 1 });
     await waitFor(() => expect(result.current.saveError).toBeNull());
@@ -65,11 +67,21 @@ describe('useWorkspace', () => {
     act(() => result.current.changeLayout((items) => items.slice(1)));
     expect(result.current.layout).toHaveLength(2);
     await waitFor(() => expect(result.current.saveError?.status).toBe(503));
-    expect(result.current.layout.map((entry) => entry.size)).toEqual(['s', 's', 's']); // bản server lần lưu trước
+    expect(result.current.layout.map((entry) => entry.w)).toEqual([4, 4, 4]); // bản server lần lưu trước
+  });
+
+  it('đọc bố cục từ server thì dồn lên (lấp chỗ trống phía trên)', async () => {
+    stubFetch((url) => (url.endsWith('/api/v1/me/workspace')
+      ? jsonResponse(view({ layout: { items: [cell('platform:agents', 0, 20, 12, 9), cell('platform:action', 0, 3, 6, 6)], version: 1 } }))
+      : undefined));
+    const { result } = renderHook(() => useWorkspace('user-a'));
+    await waitFor(() => expect(result.current.layout).toEqual([cell('platform:action', 0, 0, 6, 6), cell('platform:agents', 0, 6, 12, 9)]));
   });
 
   it('409: gộp theo ref với bố cục tab khác vừa lưu rồi lưu lần nữa, không mất widget của tab kia', async () => {
-    const other = { items: [{ ref: 'user:wg_1', size: 'm' }, ...BASE], version: 2 };
+    // Tab khác ghim thẻ mới vào góc trên trái (server dời widget khác xuống); tab này đổi cỡ widget agents.
+    const other = { items: [cell('user:wg_1', 0, 0, 6, 6), cell('platform:overview', 6, 0, 6, 6),
+      cell('platform:action', 0, 6, 6, 6), cell('platform:agents', 0, 12, 12, 9)], version: 2 };
     const stub = stubFetch((url, init) => {
       if (url.endsWith('/me/workspace')) return jsonResponse(view());
       if (url.endsWith('/me/workspace/layout') && init?.method === 'PUT') {
@@ -81,11 +93,12 @@ describe('useWorkspace', () => {
     const { result } = renderHook(() => useWorkspace('user-a'));
     await waitFor(() => expect(result.current.layout).toEqual(BASE));
     act(() => result.current.changeLayout((items) => items.map((entry) => (
-      entry.ref === 'platform:agents' ? { ...entry, size: 's' as const } : entry))));
+      entry.ref === 'platform:agents' ? { ...entry, w: 4, h: 6 } : entry))));
     await waitFor(() => expect(stub.callsTo('/me/workspace/layout')).toHaveLength(2));
     const retry = stub.callsTo('/me/workspace/layout')[1].body as { items: WorkspaceLayoutItem[]; expected_version: number };
     expect(retry.expected_version).toBe(2);
-    expect(retry.items).toEqual([{ ref: 'user:wg_1', size: 'm' }, BASE[0], BASE[1], { ref: 'platform:agents', size: 's' }]);
+    expect(retry.items).toEqual([cell('user:wg_1', 0, 0, 6, 6), cell('platform:overview', 6, 0, 6, 6),
+      cell('platform:action', 0, 6, 6, 6), cell('platform:agents', 0, 12, 4, 6)]);
     await waitFor(() => expect(result.current.layout).toEqual(retry.items));
     expect(result.current.saveError).toBeNull();
   });
@@ -133,7 +146,8 @@ describe('useWorkspace', () => {
     const stub = stubFetch((url, init) => {
       if (url.endsWith('/me/workspace')) return jsonResponse(view());
       if (url.endsWith('/me/workspace/widgets') && init?.method === 'POST') {
-        return jsonResponse({ widget: pinned, layout: { items: [{ ref: 'user:wg_2', size: 'm' }, ...BASE], version: 2 } }, 201);
+        return jsonResponse({ widget: pinned, layout: { items: [cell('user:wg_2', 0, 0, 6, 6), cell('platform:overview', 6, 0, 6, 6),
+          cell('platform:action', 0, 6, 6, 6), cell('platform:agents', 0, 12, 12, 9)], version: 2 } }, 201);
       }
       return undefined;
     });
@@ -141,7 +155,7 @@ describe('useWorkspace', () => {
     await waitFor(() => expect(result.current.layout).toEqual(BASE));
     await act(async () => { await result.current.pin('cf_9', 'Việc hôm nay'); });
     expect(stub.callsTo('/me/workspace/widgets')[0].body).toEqual({ file_id: 'cf_9', add_to_layout: true, prompt: 'Việc hôm nay' });
-    expect(result.current.layout[0]).toEqual({ ref: 'user:wg_2', size: 'm' });
+    expect(result.current.layout[0]).toEqual(cell('user:wg_2', 0, 0, 6, 6));
     expect(result.current.widgets.map((widget) => widget.widget_id)).toContain('wg_2');
   });
 });

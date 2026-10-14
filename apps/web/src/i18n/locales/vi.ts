@@ -310,6 +310,7 @@ export const vi = {
     delete: 'Xóa widget',
     fromPrompt: '“{{prompt}}” · {{agent}}',
     dragHandle: 'Kéo để đổi chỗ “{{title}}”',
+    resizeHandle: 'Kéo để đổi cỡ (bám theo ô lưới)',
     size: {
       s: 'Cỡ nhỏ',
       m: 'Cỡ vừa',
