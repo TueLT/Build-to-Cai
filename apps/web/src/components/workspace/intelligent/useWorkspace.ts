@@ -6,15 +6,15 @@ import {
   type UserWidgetView, type WidgetStateView, type WorkspaceLayoutItem, type WorkspaceLayoutView,
 } from '../../../api/client';
 import { useApiResource } from '../../../api/useApiResource';
-import { mergeLayout, sameLayout } from './workspaceLayout';
+import { mergeLayout, normalizeLayout, sameLayout } from './workspaceLayout';
 
 /**
  * Workspace của người dùng lưu ở server (Spec 068): `GET /me/workspace` qua `useApiResource`, bố cục và state thẻ lưu qua
  * API — đổi máy, đổi trình duyệt, xoá dữ liệu trang vẫn còn. Không còn `localStorage`.
  *
- * - **Bố cục:** UI đổi ngay (bản tạm `override`), các lần lưu chạy nối tiếp và chỉ gửi bản mới nhất. Gặp 409 (tab/máy khác
- *   vừa lưu) thì gộp theo `ref` với bố cục server trả về (`mergeLayout`) rồi lưu lần nữa; lỗi khác thì quay về bản server
- *   và báo lỗi.
+ * - **Bố cục:** ô lưới `{ref, x, y, w, h}`; đọc vào thì kẹp vào lưới và dồn lên (`normalizeLayout`). UI đổi ngay (bản
+ *   tạm `override`), các lần lưu chạy nối tiếp và chỉ gửi bản mới nhất. Gặp 409 (tab/máy khác vừa lưu) thì gộp theo `ref`
+ *   với bố cục server trả về (`mergeLayout`) rồi lưu lần nữa; lỗi khác thì quay về bản server và báo lỗi.
  * - **State thẻ:** gom các lần `caiCard.saveState` (debounce ~800 ms) rồi `PUT /me/workspace/states/{ref}`. Gặp 409 thì
  *   lấy bản mới nhất của server và dựng lại thẻ với state đó (`stateEpoch`), kèm thông báo.
  */
@@ -36,7 +36,7 @@ export interface WorkspaceData {
   saveError: ApiError | null;
   notice: 'state_replaced' | 'widget_rebuilt' | null;
   clearMessages: () => void;
-  /** Đổi bố cục (kéo thả, đổi cỡ, ẩn, thêm): UI đổi ngay rồi lưu. */
+  /** Đổi bố cục (kéo thả, đổi cỡ, ẩn, thêm; gọi khi thả, không phải mỗi lần di chuột): UI đổi ngay rồi lưu. */
   changeLayout: (update: (items: WorkspaceLayoutItem[]) => WorkspaceLayoutItem[]) => void;
   pin: (fileId: string, prompt?: string) => Promise<UserWidgetView>;
   rebuild: (widgetId: string, fileId: string, prompt?: string) => Promise<UserWidgetView>;
@@ -126,7 +126,8 @@ export function useWorkspace(devUser: string): WorkspaceData {
     }
   }, [devUser, reload]);
 
-  const layout = override ?? serverLayout?.items ?? [];
+  const shownLayout = override ?? serverLayout?.items;
+  const layout = useMemo(() => normalizeLayout(shownLayout ?? []), [shownLayout]);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
 

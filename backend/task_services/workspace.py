@@ -15,12 +15,14 @@ bằng `expected_version` (409 kèm bản hiện hành). Audit: `workspace.widge
 """
 
 import json
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import Connection, select
 
 from api.errors import ApiError
+from api.schemas.workspace import GRID_COLUMNS, MAX_ITEM_ROWS, MAX_LAYOUT_Y
 from domain.canonical import content_digest
 from governance.auth.actions import Action, ResourceType
 from harness.runtime.types import WIDGET_FILE_SUFFIX, parse_widget_header, widget_html_problem
@@ -35,8 +37,12 @@ from template.repository import current_pin, load_template
 
 # Widget platform (component React của core, dữ liệu sống của API): bố cục chỉ lưu vị trí và cỡ (Spec 068, ngoài phạm vi).
 PLATFORM_WIDGETS = ("platform:action", "platform:overview", "platform:agents", "platform:recent")
-DEFAULT_PLATFORM_LAYOUT = ({"ref": "platform:action", "size": "m"}, {"ref": "platform:overview", "size": "m"},
-                           {"ref": "platform:agents", "size": "l"})
+# Cỡ khởi đầu s/m/l (`default_size` của thẻ Template, `size` khi ghim, bố cục cũ `{ref, size}`) → (w, h) ô lưới. Khớp
+# `SIZE_GRID` của web (apps/web/src/components/workspace/intelligent/widgetSpec.ts) — sửa một bên thì sửa cả bên kia.
+SIZE_GRID = {"s": (4, 6), "m": (6, 6), "l": (12, 9)}
+# Bố cục platform khi người dùng chưa lưu lần nào, xếp bằng `pack_sizes`; khớp `DEFAULT_PLATFORM_SIZES` của web
+# (workspaceLayout.ts).
+DEFAULT_PLATFORM_SIZES = (("platform:action", "m"), ("platform:overview", "m"), ("platform:agents", "l"))
 # Q6: trần theo người / theo widget / theo bố cục; state bằng `MAX_STATE_CHARS` của web (HtmlCard.tsx).
 MAX_WIDGETS = 100
 MAX_VERSIONS = 50
@@ -85,8 +91,77 @@ def _template_view(widget: TemplateWidget) -> dict[str, Any]:
             "html_sha256": widget.file.sha256, "size_bytes": widget.file.size}
 
 
-def _layout_view(items: list[dict[str, str]], version: int) -> dict[str, Any]:
-    return {"items": [{"ref": item["ref"], "size": item["size"]} for item in items], "version": version}
+def _layout_view(items: list[dict[str, Any]], version: int) -> dict[str, Any]:
+    return {"items": [{key: item[key] for key in ("ref", "x", "y", "w", "h")} for item in items], "version": version}
+
+
+# --- Lưới của bố cục (Spec 068 §1): mỗi mục `{ref, x, y, w, h}` trên lưới 12 cột, widget dồn lên chỗ trống phía trên ---
+
+
+def _collides(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    return a["x"] < b["x"] + b["w"] and b["x"] < a["x"] + a["w"] and a["y"] < b["y"] + b["h"] and b["y"] < a["y"] + a["h"]
+
+
+def compact_layout(items: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Dồn lên (float up, như "negative gravity" của Grafana): theo thứ tự hàng rồi cột, mỗi widget lên cao nhất còn
+    trống; chồng lên widget đã xếp thì xuống ngay dưới widget đó. Cùng cách `verticalCompactor` của react-grid-layout ở
+    web, nên bố cục server trả về là bố cục web vẽ. Kết quả theo thứ tự hàng rồi cột."""
+    placed: list[dict[str, Any]] = []
+    for item in sorted(items, key=lambda entry: (entry["y"], entry["x"])):
+        current = dict(item)
+        current["y"] = min(current["y"], max((other["y"] + other["h"] for other in placed), default=0))
+        while current["y"] > 0 and not any(_collides({**current, "y": current["y"] - 1}, other) for other in placed):
+            current["y"] -= 1
+        while (hit := next((other for other in placed if _collides(current, other)), None)) is not None:
+            current["y"] = hit["y"] + hit["h"]
+        placed.append(current)
+    return sorted(placed, key=lambda entry: (entry["y"], entry["x"]))
+
+
+def pack_sizes(entries: Iterable[tuple[str, str]]) -> list[dict[str, Any]]:
+    """Xếp widget theo thứ tự với cỡ khởi đầu s/m/l: trái sang phải, hết chỗ trong hàng thì xuống hàng (như lưới CSS 12
+    cột cũ), rồi dồn lên. Dùng cho bố cục mặc định và đổi bố cục cũ `{ref, size}`."""
+    items: list[dict[str, Any]] = []
+    x = y = row_height = 0
+    for ref, size in entries:
+        w, h = SIZE_GRID.get(size, SIZE_GRID["m"])
+        if x + w > GRID_COLUMNS:
+            x, y, row_height = 0, y + row_height, 0
+        items.append({"ref": ref, "x": x, "y": y, "w": w, "h": h})
+        x += w
+        row_height = max(row_height, h)
+    return compact_layout(items)
+
+
+def _clamp(value: int, low: int, high: int) -> int:
+    return min(max(value, low), high)
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def normalize_layout(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Bố cục đọc từ DB → bố cục hợp lệ, đã dồn lên. Bố cục lưu trước khi có lưới (`{ref, size}`) đổi ngay khi đọc,
+    không migration: cỡ → `SIZE_GRID`, vị trí xếp theo thứ tự đã lưu (`pack_sizes`); lần lưu sau ghi dạng mới. Giá trị
+    ngoài biên (sửa tay trong DB) bị kẹp vào lưới thay vì làm hỏng response."""
+    entries = [item for item in items if isinstance(item, dict) and isinstance(item.get("ref"), str)]
+    if any(not all(_is_int(item.get(key)) for key in ("x", "y", "w", "h")) for item in entries):
+        return pack_sizes((item["ref"], str(item.get("size") or "m")) for item in entries)
+    grid = []
+    for item in entries:
+        w = _clamp(item["w"], 1, GRID_COLUMNS)
+        grid.append({"ref": item["ref"], "x": _clamp(item["x"], 0, GRID_COLUMNS - w),
+                     "y": _clamp(item["y"], 0, MAX_LAYOUT_Y), "w": w, "h": _clamp(item["h"], 1, MAX_ITEM_ROWS)})
+    return compact_layout(grid)
+
+
+def pin_to_top(items: list[dict[str, Any]], ref: str, size: str) -> list[dict[str, Any]]:
+    """Widget mới vào góc trên bên trái với cỡ khởi đầu `size`; widget khác dời xuống đúng bằng chiều cao của nó rồi dồn
+    lên lại (widget không nằm dưới nó quay về chỗ cũ)."""
+    w, h = SIZE_GRID.get(size, SIZE_GRID["m"])
+    return compact_layout([{"ref": ref, "x": 0, "y": 0, "w": w, "h": h},
+                           *({**item, "y": item["y"] + h} for item in items if item["ref"] != ref)])
 
 
 class WorkspaceServices:
@@ -137,19 +212,20 @@ class WorkspaceServices:
         return None
 
     @staticmethod
-    def _default_layout(templates: dict[str, TemplateWidget]) -> list[dict[str, str]]:
-        """Bố cục khi người chưa lưu lần nào: platform mặc định + thẻ Template `default_in_workspace` (Spec 068 §1)."""
-        items = [dict(item) for item in DEFAULT_PLATFORM_LAYOUT]
-        items += [{"ref": ref, "size": widget.default_size} for ref, widget in templates.items()
-                  if widget.default_in_workspace]
-        return items[:MAX_LAYOUT_ITEMS]
+    def _default_layout(templates: dict[str, TemplateWidget]) -> list[dict[str, Any]]:
+        """Bố cục khi người chưa lưu lần nào: platform mặc định + thẻ Template `default_in_workspace` với cỡ
+        `default_size`, xếp theo thứ tự (Spec 068 §1)."""
+        entries = [*DEFAULT_PLATFORM_SIZES, *((ref, widget.default_size) for ref, widget in templates.items()
+                                              if widget.default_in_workspace)]
+        return pack_sizes(entries[:MAX_LAYOUT_ITEMS])
 
     def _current_layout(self, conn: Connection, org_id: str, principal_id: str, revisions: dict[str, str],
                         templates: dict[str, TemplateWidget], *, lock: bool = False) -> tuple[list[dict], int]:
-        """Bố cục hiện hành, bỏ mục không còn tồn tại (widget đã lưu trữ, thẻ Template đã gỡ hoặc hết role)."""
+        """Bố cục hiện hành (dạng lưới, đã dồn lên), bỏ mục không còn tồn tại (widget đã lưu trữ, thẻ Template đã gỡ
+        hoặc hết role)."""
         stored = repo.load_layout(conn, org_id, principal_id, lock=lock)
         items, version = (stored.items, stored.version) if stored is not None else (self._default_layout(templates), 0)
-        return [item for item in items if item.get("ref") in revisions], version
+        return normalize_layout([item for item in items if item.get("ref") in revisions]), version
 
     # --- Đọc ---
 
@@ -193,7 +269,7 @@ class WorkspaceServices:
 
     # --- Bố cục ---
 
-    def save_layout(self, caller: str, *, items: list[dict[str, str]], expected_version: int) -> dict[str, Any]:
+    def save_layout(self, caller: str, *, items: list[dict[str, Any]], expected_version: int) -> dict[str, Any]:
         context = self._context(caller, Action.PREFERENCE_WRITE,
                                 payload={"operation": "workspace.layout", "items": items, "version": expected_version})
         org, me = context.org_id, context.initiator_user_id
@@ -219,14 +295,15 @@ class WorkspaceServices:
         return _layout_view(items, saved)
 
     def _add_to_layout(self, conn: Connection, org: str, me: str, ref: str, size: str) -> dict[str, Any]:
-        """Chèn `ref` vào đầu bố cục (đã có thì giữ chỗ) trong transaction của caller."""
+        """Đặt `ref` vào góc trên bên trái với cỡ khởi đầu `size`, widget khác dời xuống (đã có thì giữ chỗ), trong
+        transaction của caller."""
         revisions, _, templates = self._known_refs(conn, org, me)
         items, version = self._current_layout(conn, org, me, revisions | {ref: ""}, templates, lock=True)
         if any(item["ref"] == ref for item in items):
             return _layout_view(items, version)
         if len(items) >= MAX_LAYOUT_ITEMS:
             raise _invalid("layout_full", f"Workspace đã có {MAX_LAYOUT_ITEMS} widget; ẩn bớt rồi ghim lại.")
-        items = [{"ref": ref, "size": size}, *items]
+        items = pin_to_top(items, ref, size)
         saved = repo.save_layout(conn, org, me, items, version)
         if saved is None:
             raise WorkspaceConflict("version_conflict", "Bố cục đã được sửa ở nơi khác; thử lại.", _layout_view(items, version))

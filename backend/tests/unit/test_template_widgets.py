@@ -134,9 +134,10 @@ def test_routes_never_accept_html_from_the_client(stub_client):
                             json={"file_id": "cf_1", "html": "<p>x</p>"}).status_code == 422
     assert stub_client.patch("/api/v1/me/workspace/widgets/wg_1", headers=headers, json={"html": "<p>x</p>"}).status_code == 422
     assert stub_client.put("/api/v1/me/workspace/layout", headers=headers, json={
-        "items": [{"ref": "user:wg_1", "size": "m", "html": "<p>x</p>"}], "expected_version": 0}).status_code == 422
+        "items": [{"ref": "user:wg_1", "x": 0, "y": 0, "w": 6, "h": 6, "html": "<p>x</p>"}],
+        "expected_version": 0}).status_code == 422
     assert stub_client.put("/api/v1/me/workspace/layout", headers=headers, json={
-        "items": [{"ref": "khac:x", "size": "m"}], "expected_version": 0}).status_code == 422
+        "items": [{"ref": "khac:x", "x": 0, "y": 0, "w": 6, "h": 6}], "expected_version": 0}).status_code == 422
 
 
 def test_state_over_the_limit_is_413_before_touching_the_database(stub_client):

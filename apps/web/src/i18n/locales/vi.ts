@@ -389,6 +389,7 @@ export const vi = {
       saving: 'Đang lưu thẻ vào workspace…',
       noCard: '{{agent}} đã trả lời nhưng chưa dựng thẻ. Mở hội thoại để xem câu trả lời, hoặc thử lại.',
       noConversation: 'Thẻ không còn hội thoại nguồn để dựng lại.',
+      notDelivered: 'Agent chưa nhận được yêu cầu. Mở hội thoại và @ agent để hỏi lại.',
       source: 'Nguồn: câu trả lời của agent',
     },
     overview: {

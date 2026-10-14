@@ -7,21 +7,41 @@ Không route nào nhận HTML từ client (`extra=forbid`): HTML của thẻ cá
 
 from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from api.schemas.common import CommandModel, ContractModel, ErrorBody, OpaqueId, UtcDatetime
 
+# Cỡ khởi đầu của widget (`default_size` của thẻ Template, `size` khi ghim): đổi ra ô lưới bằng `SIZE_GRID`
+# (task_services/workspace.py).
 WidgetSize = Literal["s", "m", "l"]
 WidgetRef = Annotated[str, Field(min_length=3, max_length=120, pattern=r"^(platform|user|template):[A-Za-z0-9_-]{1,100}$")]
 
+# Lưới của bố cục (Spec 068 §1): 12 cột, hàng cao cố định; một widget cao tối đa 24 hàng. `y` có trần để JSONB không
+# nhận số tuỳ ý: bố cục đã dồn lên (float up) của 50 widget cao nhất cũng không vượt 50 × 24 hàng.
+GRID_COLUMNS = 12
+MAX_ITEM_ROWS = 24
+MAX_LAYOUT_Y = 50 * MAX_ITEM_ROWS
+
 
 class LayoutItem(ContractModel):
+    """Vị trí và cỡ của một widget trên lưới (như `gridPos` của Grafana): `x`, `w` tính theo cột (0–11, 1–12), `y`, `h`
+    theo hàng; `x + w ≤ 12`. Server không kiểm chồng lấn — web dồn bố cục lên khi đọc."""
+
     ref: WidgetRef
-    size: WidgetSize
+    x: int = Field(ge=0, le=GRID_COLUMNS - 1)
+    y: int = Field(ge=0, le=MAX_LAYOUT_Y)
+    w: int = Field(ge=1, le=GRID_COLUMNS)
+    h: int = Field(ge=1, le=MAX_ITEM_ROWS)
+
+    @model_validator(mode="after")
+    def _inside_grid(self) -> "LayoutItem":
+        if self.x + self.w > GRID_COLUMNS:
+            raise ValueError(f"widget vượt lưới: x + w phải ≤ {GRID_COLUMNS}")
+        return self
 
 
 class WorkspaceLayoutView(ContractModel):
-    """Bố cục theo thứ tự hiện; `version` 0 = chưa lưu lần nào (bố cục mặc định)."""
+    """Bố cục (mỗi widget một ô lưới, theo thứ tự hàng rồi cột); `version` 0 = chưa lưu lần nào (bố cục mặc định)."""
 
     items: list[LayoutItem]
     version: int = Field(ge=0)

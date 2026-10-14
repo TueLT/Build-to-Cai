@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import {
   cancelRequest, cancelWaitingRequest, createConversation, listMessages, listRequests, pauseRequest, postMessage, type Message,
 } from '../../../api/client';
+import i18n from '../../../i18n';
 import { isWidgetAttachment } from './WidgetAttachment';
 
 /**
@@ -28,10 +29,19 @@ export async function startWidgetRun(prompt: string, agentId: string, devUser: s
   return askAgain(conversation.conversation_id, prompt, agentId, devUser);
 }
 
-/** Gửi lại prompt trong hội thoại của widget ("Dựng lại"): agent chạy lại với dữ liệu mới nhất. */
-export async function askAgain(conversationId: string, prompt: string, agentId: string, devUser: string) {
-  const accepted = await postMessage(conversationId, { text: agentPrompt(prompt), target_agent_id: agentId }, { devUser });
-  return { conversationId, askedMessageId: accepted.message_id, requestId: accepted.request_id ?? undefined };
+/**
+ * Gửi lại prompt trong hội thoại của widget ("Dựng lại"): agent chạy lại với dữ liệu mới nhất. Luôn @ agent (`mentions`):
+ * ở phòng, tin không nhắc agent chỉ là tin giữa người, không tạo request (Spec 055 §4); hội thoại riêng thì như
+ * `target_agent_id`. Có `agentName` thì chữ mở đầu bằng "@<tên>" như tin gõ ở ô soạn, để người trong phòng thấy tin hỏi ai.
+ * Backend không tạo request (không có `request_id`) → báo lỗi ngay thay vì chờ mãi.
+ */
+export async function askAgain(conversationId: string, prompt: string, agentId: string, devUser: string,
+  agentName?: string) {
+  const text = agentName ? `@${agentName} ${agentPrompt(prompt)}` : agentPrompt(prompt);
+  const accepted = await postMessage(conversationId,
+    { text, target_agent_id: agentId, mentions: [`agent:${agentId}`] }, { devUser });
+  if (!accepted.request_id) throw new Error(i18n.t('intelligentWs.run.notDelivered'));
+  return { conversationId, askedMessageId: accepted.message_id, requestId: accepted.request_id };
 }
 
 /**

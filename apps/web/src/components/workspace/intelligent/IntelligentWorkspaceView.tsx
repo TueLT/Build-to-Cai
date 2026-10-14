@@ -258,7 +258,8 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
     pendingRuns.add(devUser, { id, prompt: value, agentId, widgetId: widget.widget_id, status: 'starting' });
     try {
       if (!conversationId) throw new Error(t('intelligentWs.run.noConversation'));
-      pendingRuns.update(devUser, id, { ...(await askAgain(conversationId, value, agentId, devUser)), status: 'running' });
+      pendingRuns.update(devUser, id, {
+        ...(await askAgain(conversationId, value, agentId, devUser, refDisplay(agentId).label)), status: 'running' });
     } catch (cause) {
       pendingRuns.update(devUser, id, { status: 'failed', error: errorText(cause) });
     }
@@ -283,7 +284,8 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
     pendingRuns.update(devUser, run.id, { status: 'starting', error: undefined });
     try {
       pendingRuns.update(devUser, run.id, {
-        ...(await askAgain(run.conversationId, run.prompt, run.agentId, devUser)), status: 'running' });
+        ...(await askAgain(run.conversationId, run.prompt, run.agentId, devUser,
+          run.widgetId ? refDisplay(run.agentId).label : undefined)), status: 'running' });
     } catch (cause) {
       pendingRuns.update(devUser, run.id, { status: 'failed', error: errorText(cause) });
     }

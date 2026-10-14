@@ -7584,7 +7584,14 @@
       },
       "LayoutItem": {
         "additionalProperties": false,
+        "description": "Vị trí và cỡ của một widget trên lưới (như `gridPos` của Grafana): `x`, `w` tính theo cột (0–11, 1–12), `y`, `h`\ntheo hàng; `x + w ≤ 12`. Server không kiểm chồng lấn — web dồn bố cục lên khi đọc.",
         "properties": {
+          "h": {
+            "maximum": 24.0,
+            "minimum": 1.0,
+            "title": "H",
+            "type": "integer"
+          },
           "ref": {
             "maxLength": 120,
             "minLength": 3,
@@ -7592,19 +7599,31 @@
             "title": "Ref",
             "type": "string"
           },
-          "size": {
-            "enum": [
-              "s",
-              "m",
-              "l"
-            ],
-            "title": "Size",
-            "type": "string"
+          "w": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "W",
+            "type": "integer"
+          },
+          "x": {
+            "maximum": 11.0,
+            "minimum": 0.0,
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "maximum": 1200.0,
+            "minimum": 0.0,
+            "title": "Y",
+            "type": "integer"
           }
         },
         "required": [
           "ref",
-          "size"
+          "x",
+          "y",
+          "w",
+          "h"
         ],
         "title": "LayoutItem",
         "type": "object"
@@ -15781,7 +15800,7 @@
       },
       "WorkspaceLayoutView": {
         "additionalProperties": false,
-        "description": "Bố cục theo thứ tự hiện; `version` 0 = chưa lưu lần nào (bố cục mặc định).",
+        "description": "Bố cục (mỗi widget một ô lưới, theo thứ tự hàng rồi cột); `version` 0 = chưa lưu lần nào (bố cục mặc định).",
         "properties": {
           "items": {
             "items": {

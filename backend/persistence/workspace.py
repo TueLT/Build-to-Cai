@@ -102,7 +102,7 @@ def update_widget(conn: Connection, org_id: str, widget_id: str, **values: Any) 
 
 @dataclass(frozen=True)
 class StoredLayout:
-    items: list[dict[str, str]]
+    items: list[dict[str, Any]]
     version: int  # 0 = chưa lưu lần nào (bố cục mặc định)
     updated_at: datetime | None = None
 
@@ -114,7 +114,7 @@ def load_layout(conn: Connection, org_id: str, principal_id: str, *, lock: bool 
     return None if row is None else StoredLayout(list(row["items"]), row["version"], row["updated_at"])
 
 
-def save_layout(conn: Connection, org_id: str, principal_id: str, items: list[dict[str, str]],
+def save_layout(conn: Connection, org_id: str, principal_id: str, items: list[dict[str, Any]],
                 current_version: int) -> int | None:
     """Ghi bố cục nếu dòng vẫn ở `current_version` (0 = chưa có dòng); trả version mới, None nếu đã bị ghi trước."""
     if current_version == 0:

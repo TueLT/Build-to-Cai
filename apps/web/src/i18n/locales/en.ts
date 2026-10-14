@@ -387,6 +387,7 @@ export const en: Translations = {
       saving: 'Saving the card to your workspace…',
       noCard: '{{agent}} answered without building a card. Open the conversation to read the answer, or retry.',
       noConversation: 'This card no longer has a source conversation to rebuild from.',
+      notDelivered: 'The agent did not receive the request. Open the conversation and @mention the agent.',
       source: 'Source: the agent’s answer',
     },
     overview: {

@@ -17,10 +17,30 @@ export type WidgetBlock =
 
 /** platform: component của core · user: thẻ cá nhân (agent dựng) · org: thẻ dùng chung của Template (Spec 068 §2). */
 export type WidgetOrigin = 'platform' | 'user' | 'org';
+/** Cỡ khởi đầu (thẻ Template `default_size`, ghim thẻ mới, nút cỡ nhanh): đổi ra ô lưới bằng `SIZE_GRID`. */
 export type WidgetSize = 's' | 'm' | 'l';
 
-export const SIZE_CLASS: Record<WidgetSize, string> = {
-  s: 'col-span-12 md:col-span-6 xl:col-span-4',
-  m: 'col-span-12 md:col-span-6',
-  l: 'col-span-12',
+/**
+ * Lưới của workspace (Spec 068 §1, §5), kiểu `gridPos` của Grafana: 12 cột; hàng cao `ROW_HEIGHT` px, cách nhau
+ * `GRID_GAP` px (bằng khoảng cách giữa widget trước đây, `gap-4`). Widget cao `h` hàng chiếm `h·40 + (h−1)·16` px.
+ * Biên khớp backend (`api/schemas/workspace.py`): 1 ≤ w ≤ 12, x + w ≤ 12, 1 ≤ h ≤ 24.
+ */
+export const GRID_COLUMNS = 12;
+export const ROW_HEIGHT = 40;
+export const GRID_GAP = 16;
+export const MAX_ITEM_ROWS = 24;
+/** Nhỏ nhất khi kéo đổi cỡ trên UI (backend vẫn nhận 1): đủ cho tiêu đề và một dòng nội dung. */
+export const MIN_ITEM_COLUMNS = 2;
+export const MIN_ITEM_ROWS = 2;
+
+/** Cỡ khởi đầu → ô lưới. Khớp `SIZE_GRID` của backend (task_services/workspace.py) — sửa một bên thì sửa cả bên kia. */
+export const SIZE_GRID: Record<WidgetSize, { w: number; h: number }> = {
+  s: { w: 4, h: 6 },
+  m: { w: 6, h: 6 },
+  l: { w: 12, h: 9 },
 };
+
+/** Cỡ trình bày của widget platform theo bề ngang ô (≤ 4 cột: nhỏ, ≤ 8: vừa, còn lại: lớn). */
+export function sizeForWidth(w: number): WidgetSize {
+  return w <= 4 ? 's' : w <= 8 ? 'm' : 'l';
+}

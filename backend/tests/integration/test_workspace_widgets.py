@@ -20,6 +20,7 @@ from sqlalchemy import insert, select, text
 from api.main import create_app
 from harness.runtime.sandbox import docker_backend
 from harness.runtime.types import widget_document
+from persistence import workspace as workspace_repo
 from persistence.blobs import default_blob_store
 from persistence.sandbox import PgRunConversationFiles
 from persistence.schema import (
@@ -27,6 +28,7 @@ from persistence.schema import (
     workspace_widget_states, workspace_widget_versions,
 )
 from task_services import workspace as workspace_service
+from task_services.workspace import compact_layout
 from task_services.platform import PlatformServices
 from template.errors import TemplateError
 from template.loader import load_template_dir
@@ -126,12 +128,14 @@ def test_pinned_card_is_the_same_in_another_browser_with_html_and_safe_headers(c
     assert widget["source"] == {"kind": "widget_render", "file_id": file_id,
                                 "conversation_id": conversation["conversation_id"], "run_id": conversation["run_id"],
                                 "agent_id": "file-lead", "prompt": "Đơn trễ tuần này"}
-    assert layout["items"][0] == {"ref": widget["ref"], "size": "m"}
+    assert layout["items"][0] == {"ref": widget["ref"], "x": 0, "y": 0, "w": 6, "h": 6}  # góc trên trái, cỡ vừa
     # Ghim lại cùng file: không tạo widget mới.
     again = pin(client, file_id)
     assert again.status_code == 201 and again.json()["widget"]["widget_id"] == widget["widget_id"]
     # Đổi cỡ + dời xuống cuối rồi đọc ở "trình duyệt khác" (client mới, cùng người): giống hệt.
-    items = [item for item in layout["items"] if item["ref"] != widget["ref"]] + [{"ref": widget["ref"], "size": "l"}]
+    others = [item for item in layout["items"] if item["ref"] != widget["ref"]]
+    bottom = max((item["y"] + item["h"] for item in others), default=0)
+    items = compact_layout([*others, {"ref": widget["ref"], "x": 0, "y": bottom, "w": 12, "h": 9}])
     saved = client.put(f"{WS}/layout", headers=headers(OWNER), json={"items": items, "expected_version": layout["version"]})
     assert saved.status_code == 200, saved.text
     with TestClient(client.app) as other_browser:
@@ -213,21 +217,41 @@ def test_two_tabs_editing_layout_merge_after_409(client, engine, conversation):
     base = client.get(WS, headers=headers(OWNER)).json()["layout"]
     assert base["version"] == 0  # chưa lưu: bố cục mặc định (platform + thẻ Template default_in_workspace)
     assert [item["ref"] for item in base["items"]][-1] == "template:huong-dan-chung"
-    # Tab A ghim một thẻ mới (chèn đầu bố cục); tab B (bản cũ) đổi cỡ một widget platform.
+    # Tab A ghim một thẻ mới (góc trên trái); tab B (bản cũ) đổi cỡ một widget platform.
     pinned = pin(client, agent_file(engine, conversation, CARD)).json()
-    tab_b = [{**item, "size": "s"} if item["ref"] == "platform:agents" else item for item in base["items"]]
+    tab_b = [{**item, "w": 4, "h": 6} if item["ref"] == "platform:agents" else item for item in base["items"]]
     conflict = client.put(f"{WS}/layout", headers=headers(OWNER), json={"items": tab_b, "expected_version": 0})
     assert conflict.status_code == 409 and conflict.json()["code"] == "version_conflict"
     current = conflict.json()["current"]
     assert current == pinned["layout"]
     # Web gộp theo ref: giữ widget tab A vừa thêm, áp thay đổi cỡ của tab B, rồi lưu lần nữa.
-    merged = [{**item, "size": "s"} if item["ref"] == "platform:agents" else item for item in current["items"]]
+    merged = [{**item, "w": 4, "h": 6} if item["ref"] == "platform:agents" else item for item in current["items"]]
     saved = client.put(f"{WS}/layout", headers=headers(OWNER), json={"items": merged, "expected_version": current["version"]})
     assert saved.status_code == 200 and saved.json()["items"] == merged
     assert pinned["widget"]["ref"] in {item["ref"] for item in saved.json()["items"]}
     invalid = client.put(f"{WS}/layout", headers=headers(OWNER), json={
-        "items": [{"ref": "user:wg_khong-co", "size": "m"}], "expected_version": saved.json()["version"]})
+        "items": [{"ref": "user:wg_khong-co", "x": 0, "y": 0, "w": 6, "h": 6}], "expected_version": saved.json()["version"]})
     assert invalid.status_code == 422 and invalid.json()["code"] == "layout_invalid"
+
+
+def test_layout_saved_before_the_grid_converts_on_read_and_is_saved_as_grid(client, engine):
+    """Bố cục cũ `{ref, size}` trong JSONB: đọc ra dạng lưới (cỡ → ô, xếp theo thứ tự đã lưu), không migration; lần lưu
+    sau ghi dạng mới."""
+    reset_workspace(engine)
+    old = [{"ref": "platform:agents", "size": "l"}, {"ref": "user:wg_da-xoa", "size": "m"},
+           {"ref": "platform:action", "size": "s"}, {"ref": "platform:overview", "size": "m"}]
+    with engine.begin() as conn:
+        assert workspace_repo.save_layout(conn, ORG, OWNER, old, 0) == 1
+    layout = client.get(WS, headers=headers(OWNER)).json()["layout"]
+    assert layout == {"version": 1, "items": [
+        {"ref": "platform:agents", "x": 0, "y": 0, "w": 12, "h": 9},
+        {"ref": "platform:action", "x": 0, "y": 9, "w": 4, "h": 6},  # widget đã xoá bị bỏ trước khi xếp
+        {"ref": "platform:overview", "x": 4, "y": 9, "w": 6, "h": 6},
+    ]}
+    saved = client.put(f"{WS}/layout", headers=headers(OWNER), json={"items": layout["items"], "expected_version": 1})
+    assert saved.status_code == 200, saved.text
+    with engine.connect() as conn:
+        assert workspace_repo.load_layout(conn, ORG, OWNER).items == layout["items"]
 
 
 def test_archive_hides_widget_and_removes_it_from_layout(client, engine, conversation):
@@ -259,7 +283,7 @@ def test_other_member_gets_404_and_never_sees_the_owners_widgets(client, engine,
     view = client.get(WS, headers=headers(OTHER)).json()
     assert view["widgets"] == [] and not [item for item in view["layout"]["items"] if item["ref"].startswith("user:")]
     other_layout = client.put(f"{WS}/layout", headers=headers(OTHER), json={
-        "items": [{"ref": widget["ref"], "size": "m"}], "expected_version": view["layout"]["version"]})
+        "items": [{"ref": widget["ref"], "x": 0, "y": 0, "w": 6, "h": 6}], "expected_version": view["layout"]["version"]})
     assert other_layout.status_code == 422
 
 
@@ -294,8 +318,9 @@ def test_template_cards_follow_roles_and_keep_state_by_digest(client, engine, te
     saved = client.put(f"{WS}/states/template:bao-cao-file", headers=headers(OWNER), json={
         "state": {"seen": True}, "widget_version": card["revision"], "expected_version": 0})
     assert saved.status_code == 200 and saved.json()["widget_version"] == card["html_sha256"]
+    bottom = max((item["y"] + item["h"] for item in owner["layout"]["items"]), default=0)
     added = client.put(f"{WS}/layout", headers=headers(OWNER), json={
-        "items": [{"ref": "template:bao-cao-file", "size": "l"}, *owner["layout"]["items"]],
+        "items": [*owner["layout"]["items"], {"ref": "template:bao-cao-file", "x": 0, "y": bottom, "w": 12, "h": 9}],
         "expected_version": owner["layout"]["version"]})
     assert added.status_code == 200, added.text
     # Blob HTML của thẻ Template nằm trong kho của org, `template_blobs` giữ nó khỏi GC.

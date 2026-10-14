@@ -3805,15 +3805,22 @@ export interface components {
       /** Retryable */
       retryable: boolean;
     };
-    /** LayoutItem */
+    /**
+     * LayoutItem
+     * @description Vị trí và cỡ của một widget trên lưới (như `gridPos` của Grafana): `x`, `w` tính theo cột (0–11, 1–12), `y`, `h`
+     * theo hàng; `x + w ≤ 12`. Server không kiểm chồng lấn — web dồn bố cục lên khi đọc.
+     */
     LayoutItem: {
+      /** H */
+      h: number;
       /** Ref */
       ref: string;
-      /**
-       * Size
-       * @enum {string}
-       */
-      size: "s" | "m" | "l";
+      /** W */
+      w: number;
+      /** X */
+      x: number;
+      /** Y */
+      y: number;
     };
     /**
      * LinkCodeView
@@ -6874,7 +6881,7 @@ export interface components {
     };
     /**
      * WorkspaceLayoutView
-     * @description Bố cục theo thứ tự hiện; `version` 0 = chưa lưu lần nào (bố cục mặc định).
+     * @description Bố cục (mỗi widget một ô lưới, theo thứ tự hàng rồi cột); `version` 0 = chưa lưu lần nào (bố cục mặc định).
      */
     WorkspaceLayoutView: {
       /** Items */

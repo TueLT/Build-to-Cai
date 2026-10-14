@@ -10,7 +10,9 @@ import { useResolvedTheme } from '../../../lib/theme';
  *   cha, cookie, sessionStorage, không gọi API dưới danh nghĩa người xem) + CSP `default-src 'none'` (không tải gì từ
  *   mạng, không gửi dữ liệu ra ngoài; chỉ ảnh `data:`). Khác HtmlPreview của Spec 067 (iframe không sandbox, PoC).
  * - **Đồng bộ giao diện:** token màu theo theme hiện hành và bộ class `k-*` (CARD_KIT_CSS) — model được dặn dùng bộ này.
- * - **Co giãn:** script cầu nối đo chiều cao nội dung, gửi `cai-card:height` lên trang cha.
+ * - **Co giãn:** script cầu nối đo chiều cao nội dung, gửi `cai-card:height` lên trang cha; khung cao theo nội dung (thẻ
+ *   dưới câu trả lời). `fill` (ô lưới của workspace, Spec 068 §5): khung cao bằng ô, nội dung dài hơn thì cuộn bên trong
+ *   thẻ, không đổi cỡ ô.
  * - **Trạng thái:** thẻ đọc `window.caiCard.state` (trạng thái đã lưu) và gọi `caiCard.saveState(obj)` khi người dùng đổi gì
  *   đó (tick việc, thêm việc, lọc); workspace lưu ở server theo người xem (Spec 068) nên máy/trình duyệt khác vẫn thấy.
  *   Thẻ không tự lưu được vì sandbox không có storage.
@@ -102,21 +104,26 @@ function stateScript(nonce: string, state: unknown): string {
     + `parent.postMessage({type:"cai-card:state",state:s,nonce:n},"*");}};})();`;
 }
 
-export function buildCardDocument(html: string, nonce: string, tokens: string, state?: unknown): string {
+/** Thẻ lấp đầy ô lưới: tài liệu cao bằng khung, nội dung dài thì cuộn trong thẻ (thanh cuộn mảnh). */
+const FILL_CSS = 'html,body{height:100%}body{overflow-x:hidden;overflow-y:auto;scrollbar-width:thin}';
+
+export function buildCardDocument(html: string, nonce: string, tokens: string, state?: unknown, fill = false): string {
   const csp = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:";
   // `</script` trong HTML của model không đóng được script cầu nối vì cầu nối nằm sau và được dựng riêng.
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">`
-    + `<style id="cai-theme">:root{${tokens}}</style><style>${CARD_KIT_CSS}</style><script>${stateScript(nonce, state)}</script></head><body><div class="k-card">${html}</div>`
+    + `<style id="cai-theme">:root{${tokens}}</style><style>${CARD_KIT_CSS}${fill ? FILL_CSS : ''}</style><script>${stateScript(nonce, state)}</script></head><body><div class="k-card">${html}</div>`
     + `<script>${bridgeScript(nonce)}</script></body></html>`;
 }
 
 const MAX_HEIGHT = 1400;
 
-export function HtmlCard({ html, title, onAction, initialState, onStateChange }: {
+export function HtmlCard({ html, title, onAction, initialState, onStateChange, fill = false }: {
   html: string; title: string; onAction?: (prompt: string) => void;
   /** Trạng thái thẻ đã lưu; chỉ đọc khi dựng khung (lưu trạng thái mới không dựng lại iframe). */
   initialState?: unknown;
   onStateChange?: (state: unknown) => void;
+  /** Cao bằng khung cha (ô lưới), cuộn bên trong; bỏ qua chiều cao thẻ báo lên. */
+  fill?: boolean;
 }) {
   const { t } = useTranslation();
   const theme = useResolvedTheme();
@@ -128,7 +135,7 @@ export function HtmlCard({ html, title, onAction, initialState, onStateChange }:
   // Khung chỉ dựng lại khi HTML đổi. Đổi theme: gửi token mới vào thẻ (`cai-card:theme`), không tải lại iframe nên thẻ giữ
   // nguyên trạng thái đang làm dở. Token đọc sau khi theme mới đã ghi vào DOM (khung hình kế), vì lúc render
   // `data-theme` vẫn là theme cũ.
-  const doc = useMemo(() => buildCardDocument(html, nonce, readTokens(), stateRef.current), [html, nonce]);
+  const doc = useMemo(() => buildCardDocument(html, nonce, readTokens(), stateRef.current, fill), [html, nonce, fill]);
   useEffect(() => {
     const frameId = requestAnimationFrame(() => {
       frame.current?.contentWindow?.postMessage({ type: 'cai-card:theme', tokens: readTokens(), nonce }, '*');
@@ -139,6 +146,8 @@ export function HtmlCard({ html, title, onAction, initialState, onStateChange }:
   actionRef.current = onAction;
   const stateChangeRef = useRef(onStateChange);
   stateChangeRef.current = onStateChange;
+  const fillRef = useRef(fill);
+  fillRef.current = fill;
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -146,6 +155,7 @@ export function HtmlCard({ html, title, onAction, initialState, onStateChange }:
       const data = event.data as { type?: string; nonce?: string; height?: number; prompt?: string; state?: unknown } | null;
       if (!data || data.nonce !== nonce) return;
       if (data.type === 'cai-card:height' && typeof data.height === 'number') {
+        if (fillRef.current) return; // ô lưới quyết định chiều cao, thẻ cuộn bên trong
         setHeight(Math.min(MAX_HEIGHT, Math.max(40, data.height)));
       } else if (data.type === 'cai-card:action' && typeof data.prompt === 'string' && data.prompt.trim()) {
         actionRef.current?.(data.prompt.trim());
@@ -167,8 +177,8 @@ export function HtmlCard({ html, title, onAction, initialState, onStateChange }:
       sandbox="allow-scripts"
       srcDoc={doc}
       // color-scheme khớp theme: khác nhau thì trình duyệt tô nền trắng đục cho iframe ở dark mode.
-      style={{ height, colorScheme: theme }}
-      className="iw-enter block w-full border-0 bg-transparent transition-[height] duration-300"
+      style={{ height: fill ? '100%' : height, colorScheme: theme }}
+      className={`iw-enter block w-full border-0 bg-transparent ${fill ? '' : 'transition-[height] duration-300'}`}
     />
   );
 }
