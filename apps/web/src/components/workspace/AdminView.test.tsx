@@ -883,8 +883,8 @@ describe('mục Quản trị trong sidebar', () => {
 
   it('Sidebar chỉ có "Quản trị" khi showAdmin', () => {
     const props = {
-      currentPage: 'workspace' as const, onSelectPage: vi.fn(), currentPersona: DEV_PERSONAS[ADMIN], onSelectPersona: vi.fn(),
-      onLogout: vi.fn(), personas: DEV_PERSONAS, pendingTaskCount: 0, agents: [], conversations: [], conversationsLoading: false,
+      currentPage: 'workspace' as const, onSelectPage: vi.fn(), currentPersona: DEV_PERSONAS[ADMIN],
+      onLogout: vi.fn(), pendingTaskCount: 0, agents: [], conversations: [], conversationsLoading: false,
       conversationsError: null, onReloadConversations: vi.fn(), onNewConversation: vi.fn(), onSelectConversation: vi.fn(),
       isMobileOpen: false, onCloseMobile: vi.fn(),
     };

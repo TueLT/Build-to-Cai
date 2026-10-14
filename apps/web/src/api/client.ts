@@ -321,6 +321,14 @@ export function createConversation(targetAgentId: string, options: CallOptions):
 }
 
 /**
+ * Xóa mềm hội thoại riêng (chỉ người tạo): biến khỏi danh sách, đọc lại trả 404; gọi lại vẫn 204.
+ * 409 `conversation_busy` khi còn việc đang chạy/chờ; 409 `conversation_not_deletable` với phòng / hội thoại của lịch chạy.
+ */
+export function deleteConversation(conversationId: string, options: CallOptions): Promise<void> {
+  return request<void>(`/conversations/${encodeURIComponent(conversationId)}`, { ...options, method: 'DELETE' });
+}
+
+/**
  * Body của `POST /conversations/{id}/messages`. `follow_up_assignment_id` (wireframe phòng 04/10): nhắn tiếp trong luồng
  * của một việc đã xong — việc mới giao cùng agent (`target_agent_id`), tiếp nối assignment đó. Phòng (mục A): không gửi
  * `target_agent_id` (agent lấy từ `mentions`), trừ khi nhắn tiếp trong luồng; hội thoại riêng vẫn gửi. Backend đang đổi

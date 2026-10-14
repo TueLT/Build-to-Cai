@@ -296,7 +296,7 @@ describe('App — danh tính theo phiên Google hoặc người mẫu (Spec 057 
     const stub = stubApi({ me: GOOGLE_ME });
     window.history.pushState({}, '', '/tasks');
     render(<App />);
-    expect(await screen.findByRole('button', { name: 'Chuyển danh tính' })).toHaveTextContent('Nguoi dung Google');
+    expect(await screen.findByText('Nguoi dung Google')).toBeInTheDocument();
     await waitFor(() => expect(stub.callsTo('/api/v1/members').length).toBeGreaterThan(0));
     expect(window.location.pathname).toBe('/tasks');
     const identified = stub.calls.filter((call) => !call.url.includes('/auth/'));

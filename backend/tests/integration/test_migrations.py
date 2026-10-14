@@ -642,3 +642,23 @@ def test_0065_workspace_widgets_upgrade_downgrade_and_immutable_versions(engine,
     with engine.begin() as conn:
         assert all(exists(conn, name) for name in tables)
         conn.execute(text("DELETE FROM principals WHERE principal_id = 'user-0065'"))
+
+
+def test_0066_conversation_soft_delete_columns(engine, alembic_config):
+    """0066 thêm `conversations.deleted_at` / `deleted_by` (nullable, hội thoại cũ chưa xóa); hạ cấp bỏ hai cột."""
+
+    def column(conn, table: str, name: str) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = :table"
+                                      " AND column_name = :name"), {"table": table, "name": name}).scalar_one())
+
+    with engine.connect() as conn:
+        assert column(conn, "conversations", "deleted_at") and column(conn, "conversations", "deleted_by")
+    command.downgrade(alembic_config, "0065")
+    try:
+        with engine.connect() as conn:
+            assert not column(conn, "conversations", "deleted_at")
+            assert not column(conn, "conversations", "deleted_by")
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert column(conn, "conversations", "deleted_at") and column(conn, "conversations", "deleted_by")

@@ -6,6 +6,8 @@ import { formatPausedSince } from './pausedSince';
 import { PinnedAgentsContext, usePinnedAgentsState } from '../../api/usePinnedAgents';
 import { DEV_PERSONAS } from '../../api/identities';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
+import { ApiError } from '../../api/client';
+import { renderWithToaster } from '../../test/renderWithToaster';
 
 const USER = 'user-sample-manager';
 const AGENT = { agent_id: 'sample-orchestrator', name: 'Điều phối rà soát kho', description: '' };
@@ -21,8 +23,8 @@ describe('hội thoại trong sidebar (Spec 020)', () => {
     render(
       <MemoryRouter>
         <Sidebar
-          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
-          onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={[AGENT]}
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+          onLogout={vi.fn()} pendingTaskCount={0} agents={[AGENT]}
           conversations={[titled, conversation('conv-1', '2026-09-28T01:00:00Z', null)]}
           conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
           onNewConversation={vi.fn()} onSelectConversation={onSelectConversation}
@@ -46,14 +48,66 @@ describe('hội thoại trong sidebar (Spec 020)', () => {
   });
 });
 
+describe('xóa hội thoại riêng trong sidebar', () => {
+  const titled = conversation('conv-2', '2026-09-28T02:00:00Z', 'Tồn kho kho-a tuần này?');
+
+  function renderSidebar(onDeleteConversation?: (c: ReturnType<typeof conversation>) => Promise<void>) {
+    renderWithToaster(
+      <MemoryRouter>
+        <Sidebar
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+          onLogout={vi.fn()} pendingTaskCount={0} agents={[AGENT]} conversations={[titled]}
+          conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={vi.fn()} onDeleteConversation={onDeleteConversation}
+          isMobileOpen={false} onCloseMobile={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Điều phối rà soát kho/, expanded: false }));
+  }
+
+  it('hỏi xác nhận trước khi xóa; "Hủy" giữ nguyên, "Xóa" gọi onDeleteConversation với đúng hội thoại', async () => {
+    const onDeleteConversation = vi.fn().mockResolvedValue(undefined);
+    renderSidebar(onDeleteConversation);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa cuộc trò chuyện "Tồn kho kho-a tuần này?"' }));
+    const confirm = screen.getByRole('group', { name: 'Xóa cuộc trò chuyện "Tồn kho kho-a tuần này?"' });
+    expect(within(confirm).getByText('Xóa cuộc trò chuyện này?')).toBeInTheDocument();
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Hủy' }));
+    expect(onDeleteConversation).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa cuộc trò chuyện "Tồn kho kho-a tuần này?"' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa' }));
+    await waitFor(() => expect(onDeleteConversation).toHaveBeenCalledWith(titled));
+  });
+
+  it('409 conversation_busy: toast nhắc hủy tiến trình trước, hội thoại vẫn còn', async () => {
+    const busy = new ApiError(409, { code: 'conversation_busy', message: 'busy' });
+    renderSidebar(vi.fn().mockRejectedValue(busy));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa cuộc trò chuyện "Tồn kho kho-a tuần này?"' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa' }));
+
+    expect(await screen.findByText('Cuộc trò chuyện còn tiến trình đang chạy hoặc đang chờ. Hãy hủy tiến trình trước rồi mới xóa.'))
+      .toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' })).toBeInTheDocument();
+  });
+
+  it('không truyền onDeleteConversation thì không có nút xóa', () => {
+    renderSidebar();
+    expect(screen.queryByRole('button', { name: /Xóa cuộc trò chuyện/ })).not.toBeInTheDocument();
+  });
+});
+
 describe('hội thoại đang tạm dừng trong sidebar (Spec 045, 02/10/2026)', () => {
   it('mục hội thoại có request tạm dừng hiện "Đã tạm dừng từ <thời gian>"; hội thoại khác không có nhãn', () => {
     const pausedAt = '2026-10-01T09:30:00Z';
     render(
       <MemoryRouter>
         <Sidebar
-          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
-          onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={[AGENT]}
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+          onLogout={vi.fn()} pendingTaskCount={0} agents={[AGENT]}
           conversations={[{ ...conversation('conv-2', '2026-09-28T02:00:00Z', 'Rà soát tồn kho'), paused_at: pausedAt },
             conversation('conv-1', '2026-09-28T01:00:00Z', 'Hỏi chính sách')]}
           conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
@@ -86,8 +140,8 @@ describe('trao đổi giữa agent trong sidebar (Spec 037)', () => {
     render(
       <MemoryRouter>
         <Sidebar
-          currentPage="conversation" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
-          onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={[AGENT]}
+          currentPage="conversation" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+          onLogout={vi.fn()} pendingTaskCount={0} agents={[AGENT]}
           conversations={[{ ...conversation('conv-1', '2026-09-28T01:00:00Z', 'Ton kho'), thread_count: 2 },
             conversation('conv-2', '2026-09-28T00:00:00Z', 'Khong giao viec')]}
           conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
@@ -140,8 +194,8 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
       <MemoryRouter>
         <PinsProvider>
           <Sidebar
-            currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
-            onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={AGENTS} conversations={[]}
+            currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+            onLogout={vi.fn()} pendingTaskCount={0} agents={AGENTS} conversations={[]}
             conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
             onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()}
           />
@@ -168,8 +222,8 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
     render(
       <MemoryRouter>
         <Sidebar
-          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
-          onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={byId} conversations={[]}
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+          onLogout={vi.fn()} pendingTaskCount={0} agents={byId} conversations={[]}
           conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
           onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()}
         />
@@ -192,8 +246,8 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
       <MemoryRouter>
         <PinsProvider>
           <Sidebar
-            currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
-            onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={AGENTS} conversations={[]}
+            currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+            onLogout={vi.fn()} pendingTaskCount={0} agents={AGENTS} conversations={[]}
             conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
             onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()}
           />
@@ -254,8 +308,8 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
       <MemoryRouter>
         <PinsProvider>
           <Sidebar
-            currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
-            onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={AGENTS} conversations={[]}
+            currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+            onLogout={vi.fn()} pendingTaskCount={0} agents={AGENTS} conversations={[]}
             conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
             onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()}
           />
@@ -298,8 +352,8 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
       <MemoryRouter>
         <PinsProvider>
           <Sidebar
-            currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
-            onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={AGENTS} conversations={[]}
+            currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+            onLogout={vi.fn()} pendingTaskCount={0} agents={AGENTS} conversations={[]}
             conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
             onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()}
           />
@@ -321,8 +375,8 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
 
 describe('sidebar — danh sách hội thoại đang tải', () => {
   const props = {
-    currentPage: 'workspace' as const, onSelectPage: vi.fn(), currentPersona: DEV_PERSONAS[USER], onSelectPersona: vi.fn(),
-    onLogout: vi.fn(), personas: DEV_PERSONAS, pendingTaskCount: 0, conversationsError: null,
+    currentPage: 'workspace' as const, onSelectPage: vi.fn(), currentPersona: DEV_PERSONAS[USER],
+    onLogout: vi.fn(), pendingTaskCount: 0, conversationsError: null,
     onReloadConversations: vi.fn(), onNewConversation: vi.fn(), onSelectConversation: vi.fn(), isMobileOpen: false, onCloseMobile: vi.fn(),
   };
 
@@ -352,8 +406,8 @@ describe('người có quyền Quản trị trong sidebar', () => {
   const renderSidebar = (showAdmin: boolean, extra: { currentPage?: 'workspace' | 'template'; navPending?: boolean } = {}) => render(
     <MemoryRouter>
       <Sidebar
-        currentPage={extra.currentPage ?? 'workspace'} navPending={extra.navPending} onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
-        onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={[{ ...AGENT, can_execute: false }, assistant]}
+        currentPage={extra.currentPage ?? 'workspace'} navPending={extra.navPending} onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+        onLogout={vi.fn()} pendingTaskCount={0} agents={[{ ...AGENT, can_execute: false }, assistant]}
         conversations={[]} conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
         onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()} showAdmin={showAdmin}
         showSettings showTickets
@@ -367,10 +421,10 @@ describe('người có quyền Quản trị trong sidebar', () => {
     expect(navNames()).toEqual(['Tổng quan', 'Template', 'Quản trị', 'Tickets', 'Cài đặt']);
   });
 
-  it('trang Template: ẩn khối Agent & cuộc trò chuyện (menu Template đã liệt kê agent)', () => {
+  it('trang Template: vẫn có khối hội thoại với trợ lý quản trị', () => {
     renderSidebar(true, { currentPage: 'template' });
-    expect(screen.queryByRole('region', { name: 'Agent & cuộc trò chuyện' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Trợ lý quản trị/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Agent & cuộc trò chuyện' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Trợ lý quản trị/, expanded: false })).toBeInTheDocument();
   });
 
   it('chưa biết quyền Quản trị (navPending): khung chờ thay cho mục điều hướng, không nháy menu người dùng thường', () => {

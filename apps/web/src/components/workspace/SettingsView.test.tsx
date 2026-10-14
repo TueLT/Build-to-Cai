@@ -215,8 +215,8 @@ describe('SettingsView (Spec 033)', () => {
 
   it('Sidebar chỉ có "Cài đặt" khi showSettings', () => {
     const props = {
-      currentPage: 'workspace' as const, onSelectPage: vi.fn(), currentPersona: DEV_PERSONAS[MANAGER], onSelectPersona: vi.fn(),
-      onLogout: vi.fn(), personas: DEV_PERSONAS, pendingTaskCount: 0, agents: [], conversations: [], conversationsLoading: false,
+      currentPage: 'workspace' as const, onSelectPage: vi.fn(), currentPersona: DEV_PERSONAS[MANAGER],
+      onLogout: vi.fn(), pendingTaskCount: 0, agents: [], conversations: [], conversationsLoading: false,
       conversationsError: null, onReloadConversations: vi.fn(), onNewConversation: vi.fn(), onSelectConversation: vi.fn(),
       isMobileOpen: false, onCloseMobile: vi.fn(),
     };

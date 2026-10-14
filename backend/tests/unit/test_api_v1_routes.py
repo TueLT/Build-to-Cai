@@ -120,6 +120,8 @@ MUTATIONS = [
     ),
     # Spec 060: chỉ báo "đang nhập" (frame tạm, 204; header Idempotency-Key theo quy ước nhưng không dedupe).
     ("post", "/api/v1/conversations/{conversation_id}/typing", "/api/v1/conversations/c1/typing", {"typing": True}),
+    # Xóa mềm hội thoại riêng (migration 0066): 204, chỉ người tạo.
+    ("delete", "/api/v1/conversations/{conversation_id}", "/api/v1/conversations/c1", None),
     (
         "post",
         "/api/v1/requests/{request_id}/cancel",
@@ -302,6 +304,7 @@ IMPLEMENTED = {
     ("post", "/api/v1/conversations"),
     ("post", "/api/v1/conversations/{conversation_id}/messages"),
     ("post", "/api/v1/conversations/{conversation_id}/typing"),
+    ("delete", "/api/v1/conversations/{conversation_id}"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
     ("post", "/api/v1/requests/{request_id}/cancel"),
     ("post", "/api/v1/requests/{request_id}/cancel-waiting"),
