@@ -2308,7 +2308,7 @@ export const vi = {
     recommendation: 'Khuyến nghị',
     conclusion: 'Kết luận của moderator',
     limitations: 'Giới hạn',
-    summaryWithheld: 'Tổng hợp không còn khả dụng với quyền truy cập hiện tại.',
+    summaryWithheld: 'Phần tổng hợp dựa trên nguồn bạn chưa có quyền đọc nên đang được ẩn.',
     show: 'Xem tranh luận ({{count}} vòng)',
     hide: 'Ẩn tranh luận',
     roundTitle: 'Vòng {{round}}',
@@ -2316,7 +2316,7 @@ export const vi = {
     consensusNo: 'Moderator đánh giá: còn bất đồng',
     openPoints: 'Còn bất đồng: {{points}}',
     failed: 'Không hoàn thành vòng này ({{code}})',
-    withheld: 'Lập luận không còn khả dụng với quyền truy cập hiện tại.',
+    withheld: 'Lập luận dựa trên nguồn bạn chưa có quyền đọc nên đang được ẩn.',
     citations: 'Citation',
     judgeGroup: 'Phân xử tranh luận',
     judgeHint: 'Lập luận các bên là dữ liệu tham khảo; phân xử của bạn là dữ liệu cho moderator, không tự cấp quyền.',
@@ -2340,7 +2340,7 @@ export const vi = {
   sandbox: {
     output: 'Output',
     noOutput: 'Không có output văn bản.',
-    withheld: 'Code và output không còn khả dụng với quyền truy cập hiện tại.',
+    withheld: 'Code và kết quả dựa trên nguồn bạn chưa có quyền đọc nên đang được ẩn.',
     loadError: 'Không tải được các lần chạy code.',
   },
   files: {

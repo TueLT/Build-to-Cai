@@ -119,6 +119,10 @@ def test_decision_marks_its_approval_notification_read(engine, org, run_id, peop
     assert unread() == 1
     store.append_decision(org, proposal.proposal_id, 1, people["ops"], "approve", proposal.version)
     assert unread() == 0
+    with engine.connect() as conn:
+        summary = conn.execute(select(notifications.c.summary).where(
+            notifications.c.org_id == org, notifications.c.target_ref == proposal.proposal_id)).scalar_one()
+    assert summary.startswith("Đã quyết định: ") and "Cần duyệt" not in summary
 
 
 def test_new_revision_supersedes_pending_one(engine, org, run_id, people):
