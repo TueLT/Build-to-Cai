@@ -23,6 +23,35 @@ lấy từ tool được Template chỉ định — sandbox chỉ dùng cho **ph
    `files_save` với `file_id` (file trung gian thì không).
 4. Trả kết quả: cite lần chạy code làm nguồn (`sandbox:<call_id>`), nêu rõ đây là số thăm dò.
 
+## Đọc file export trong sandbox (dùng chung cho mọi skill chỉ số)
+
+- **Chọn file theo lời gọi, không theo thứ tự `glob`.** Danh sách file trong sandbox ghi lời gọi đã sinh ra mỗi file
+  (`<tool>(args…)` / `export_…(view=…, time_from=…, time_to=…)`); cạnh mỗi file có `<tên>.meta.json` (tool, args, meta,
+  source_id). Lấy file theo `args`/`meta` (mốc `as_of`, khung `time_from`/`time_to`), in mốc/khung của từng file và
+  `assert` khớp mốc/khung được giao trước khi tính. Hai mốc = hai file khác tên.
+- Helper dùng chung (đọc meta, kiểm mốc/khung, đọc CSV) — dùng file này thay vì tự viết lại:
+
+```python
+import glob, json, pandas as pd
+def meta(name):
+    return json.load(open(glob.glob(f"/work/*{name}.meta.json")[0], encoding="utf-8"))
+def f(name, moc=None, khung=None):
+    """`moc` (ISO +07:00) → kiểm cột `as_of`; `khung` = (time_from, time_to) → kiểm cột khung của view có khung."""
+    df = pd.read_csv(glob.glob(f"/work/*{name}")[0])
+    m = meta(name)
+    print(name, m["args"], "as_of:", m["meta"].get("as_of"), "time_filter:", m["meta"].get("time_filter"),
+          "sim_now:", m["meta"].get("sim_now"))
+    if moc is not None:
+        assert set(df.as_of) == {moc} == {m["meta"]["as_of"]}, (name, set(df.as_of), moc)
+    if khung is not None and {"time_from", "time_to"} <= set(df.columns):
+        assert set(zip(df.time_from.fillna(""), df.time_to.fillna(""))) <= {khung}, (name, khung)
+    return df
+```
+
+- Một lần chạy một đoạn code: đọc mọi file đã export, tính hết chỉ số, in kết quả gọn (tử số, mẫu số, bảng tổng hợp);
+  không in nguyên DataFrame hay `head()`, không chạy đoạn riêng để xem cột — cột và ý nghĩa đã có trong tóm tắt export
+  hoặc từ điển dữ liệu (`fleet_describe_*`). Thêm đoạn chỉ khi đoạn trước lỗi.
+
 ## Guardrail (không cố gắng vượt)
 
 - Container **không có mạng**: không gọi API ngoài, không tải package mới (pip sẽ fail).
