@@ -59,7 +59,8 @@ export function ActionWidget({ size, unread, waiting, humanize, refLabel, onOpen
       open: () => onOpenNotification(item), openLabel: t('workspace.notification.open'),
     })),
     ...waiting.map((task) => ({
-      key: task.task_id, category: 'waiting' as const, text: task.objective, meta: refLabel(task.assignee_ref),
+      key: task.task_id, category: 'waiting' as const, text: task.objective,
+      meta: task.status === 'open' ? t('intelligentWs.action.toAccept') : refLabel(task.assignee_ref),
       open: () => onSelectTask(task), openLabel: t('workspace.view'),
     })),
   ];

@@ -462,6 +462,7 @@ export const vi = {
       failed: 'Lỗi',
       info: 'Thông báo',
       waiting: 'Việc đang chờ',
+      toAccept: 'Chờ bạn nhận',
       more: '+{{count}} việc nữa',
     },
     platform: {
@@ -1556,6 +1557,8 @@ export const vi = {
     status: 'Trạng thái',
     saveStatus: 'Đổi trạng thái',
     form: {
+      titlePlaceholder: 'Một câu nói rõ bạn cần gì, ví dụ: Cần quyền đọc tài liệu cho báo cáo tuần',
+      descriptionPlaceholder: 'Bạn đang làm việc gì, cần thay đổi gì và vì sao. Có liên kết cuộc trò chuyện thì dán vào.',
       heading: 'Tạo ticket',
       title: 'Tiêu đề',
       type: 'Loại',
@@ -2010,7 +2013,11 @@ export const vi = {
     notFound: 'Không tìm thấy cuộc trò chuyện được phép truy cập.',
     wait: {
       replyPending: 'Đã nhận câu trả lời. Đang chờ agent tiếp tục…',
-      access: 'Agent đang thiếu quyền. Sau khi quyền được xử lý, trả lời để kiểm tra lại; câu trả lời không tự cấp quyền.',
+      // Câu đầy đủ (thiếu gì, ai cấp) đã ở tin chờ quyền trong luồng; khung soạn chỉ nhắc ngắn và cho hành động.
+      access: 'Đang chờ cấp quyền. Sau khi được cấp, trả lời để kiểm tra lại.',
+      accessTicket: 'Gửi ticket xin quyền',
+      accessTicketTitle: 'Xin quyền truy cập để {{name}} làm tiếp việc',
+      accessTicketBody: '{{question}}\n\nCuộc trò chuyện: {{link}}',
     },
     greeting: {
       help: 'Hôm nay <b>{{agent}}</b> giúp gì được cho bạn?',

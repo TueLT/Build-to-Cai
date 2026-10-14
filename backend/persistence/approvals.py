@@ -222,6 +222,12 @@ class PgApprovalStore:
                 append_audit(conn, org_id=org_id, actor_id=actor_id, event="plan.edited",
                     resource_type="approval", resource_id=proposal_id, decision=choice,
                     run_id=row.run_id, payload_digest=content_digest(payload), reason_code=f"r{revision}")
+            # Yêu cầu đã có quyết định: thông báo "Cần duyệt" của revision này không còn là việc cần làm (plan UI/UX
+            # 14/10, T5) — đánh dấu đã đọc cùng transaction, để chuông/widget không báo cần duyệt cho yêu cầu đã xử lý.
+            conn.execute(update(notifications).where(
+                notifications.c.org_id == org_id, notifications.c.kind == "approval.requested",
+                notifications.c.target_ref == proposal_id, notifications.c.read_at.is_(None),
+            ).values(read_at=func.now()))
             append_event(conn, org_id=org_id, aggregate_type="approval",
                 aggregate_id=proposal_id, aggregate_version=row.version,
                 event_type="approval.decided",

@@ -9,8 +9,9 @@ từ chối (`knowledge:<corpus>`, `tool:<tool_id>`, `source:<resource>`, `agent
 - ai cấp được: `title` của các role có `connector.manage` (quản lý connector/corpus và Template version của org — Spec
   016, Spec 032). Không có role nào thì câu chung trong catalog.
 
-Ref không đổi được thành tên (nguồn lạ, tệp) bị bỏ; không còn ref nào thì caller dùng câu chung cũ. Văn bản nằm ở catalog
-thông báo (`harness.runtime.messages`), không theo use case.
+Ref không đổi được thành tên (nguồn lạ, tệp) được nêu chung là "một nguồn dữ liệu của việc này" nhưng vẫn kèm ai cấp được
+(plan UI/UX 14/10/2026, D1); không có ref nào thì caller dùng câu chung cũ. Văn bản nằm ở catalog thông báo
+(`harness.runtime.messages`), không theo use case.
 """
 
 import re
@@ -65,12 +66,17 @@ def _join(items: Sequence[str]) -> str:
 
 
 def access_question(template: Any, refs: Iterable[str]) -> str | None:
-    """Câu chờ quyền nêu nguồn thiếu (tên đọc được) và role cấp được; None khi không ref nào đổi được thành tên."""
+    """Câu chờ quyền nêu nguồn thiếu (tên đọc được) và role cấp được; None khi không có ref nào."""
     labels: list[str] = []
+    unnamed = False
     for ref in refs:
         label = _label(template, ref) if ref else None
         if label and label not in labels:
             labels.append(label)
+        elif ref and not label:
+            unnamed = True
+    if unnamed and not labels:
+        labels.append(platform_message("access.label.unknown"))
     if not labels:
         return None
     granters = _granters(template)

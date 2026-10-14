@@ -49,6 +49,7 @@ import { ConversationView } from './components/workspace/ConversationView';
 import { threadIdFromPath, threadPath } from './components/workspace/AgentThreads';
 import { TasksView, type TaskScope } from './components/workspace/TasksView';
 import { ticketNumber, useAdminAccessState, useTicketAccess } from './components/workspace/accessProbes';
+import type { TicketDraft } from './components/workspace/TicketsView';
 import { AdminAssistantContext, type AdminAssistant } from './components/workspace/adminAssistant';
 import { AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, MembersView, PageFallback, SettingsView, TelegramLinkPanel, TicketsView }
   from './lazyPages';
@@ -125,8 +126,12 @@ function TemplateRoute({ devUser }: { devUser: string }) {
 function TicketsRoute({ devUser }: { devUser: string }) {
   const { number } = useParams();
   const navigate = useNavigate();
+  // Bản nháp ticket điền sẵn (vd "Gửi ticket xin quyền" từ khung soạn khi agent chờ quyền); dùng một lần rồi xóa khỏi state.
+  const location = useLocation();
+  const draft = (location.state as { ticketDraft?: TicketDraft } | null)?.ticketDraft ?? null;
   const selected = number && /^\d+$/.test(number) ? Number(number) : null;
-  return <TicketsView devUser={devUser} selected={selected}
+  return <TicketsView devUser={devUser} selected={selected} draft={draft}
+    onDraftUsed={() => navigate(location.pathname, { replace: true, state: null })}
     onSelect={(next) => navigate(next == null ? '/tickets' : `/tickets/${next}`)} />;
 }
 
@@ -887,6 +892,8 @@ function WorkspaceApp({
                     onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
                     onConfigureAgent={configureAgent}
                     onOpenConversationById={goToConversation}
+                    onRequestAccessTicket={canUseTickets
+                      ? (draft) => navigate('/tickets', { state: { ticketDraft: draft } }) : undefined}
                   />
                 }
               />

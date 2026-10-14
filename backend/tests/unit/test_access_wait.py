@@ -241,7 +241,11 @@ def test_access_question_names_sources_and_granting_roles_without_ids():
 def test_access_question_falls_back_when_nothing_is_nameable():
     template = _fixture_template()
     assert access_question(template, []) is None
-    assert access_question(template, ["knowledge:unknown", "file:rf_x", "source:mcp:zzz"]) is None
+    # Ref không đổi được thành tên: nêu chung nguồn nhưng vẫn nói ai cấp được, không in ID (plan UI/UX 14/10, D1).
+    unnamed = access_question(template, ["knowledge:unknown", "file:rf_x", "source:mcp:zzz"])
+    assert unnamed is not None and "một nguồn dữ liệu của việc này" in unnamed
+    assert "Người giữ vai trò Quản trị FIXTURE cấp được" in unnamed
+    assert not any(raw in unnamed for raw in ("unknown", "rf_x", "mcp:zzz"))
     template.roles = []
     assert "quản trị viên của tổ chức" in access_question(template, ["knowledge:fixture-quy-dinh"])
     assert readable_title("A9") is None and readable_title("Sổ tay; dùng khi cần") == "Sổ tay"

@@ -458,6 +458,7 @@ export const en: Translations = {
       failed: 'Errors',
       info: 'Notifications',
       waiting: 'Waiting work',
+      toAccept: 'Waiting for you to accept',
       more: '+{{count}} more',
     },
     platform: {
@@ -1550,6 +1551,8 @@ export const en: Translations = {
     status: 'Status',
     saveStatus: 'Change status',
     form: {
+      titlePlaceholder: 'One line saying what you need, e.g. Need read access to the weekly report documents',
+      descriptionPlaceholder: 'What you are working on, what should change and why. Paste a conversation link if you have one.',
       heading: 'New ticket',
       title: 'Title',
       type: 'Type',
@@ -2002,7 +2005,10 @@ export const en: Translations = {
     notFound: 'Conversation not found or not accessible.',
     wait: {
       replyPending: 'Reply received. Waiting for the agent to continue…',
-      access: 'The agent is missing access. After access is handled, reply to re-check; a reply does not grant access.',
+      access: 'Waiting for access. Once granted, reply to re-check.',
+      accessTicket: 'Request access via ticket',
+      accessTicketTitle: 'Access needed so {{name}} can continue',
+      accessTicketBody: '{{question}}\n\nConversation: {{link}}',
     },
     greeting: {
       help: 'What can <b>{{agent}}</b> help you with today?',

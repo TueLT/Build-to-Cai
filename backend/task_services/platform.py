@@ -25,6 +25,7 @@ from domain.approval import TEMPLATE_CHANGE_ACTION
 from domain.canonical import proposal_content_digest
 from domain.sources import evidence_refs, parse_file_source_id, source_resource_id
 from persistence.sandbox import has_executions
+from harness.runtime.messages import platform_message
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ExecutionContext, ResourceRef
 from governance.auth.decision import ApprovalRequirement, Authorization, Decision
@@ -910,7 +911,7 @@ class PlatformServices:
                         row["attachment_refs"] = []
                     continue
                 # Giữ sequence để pagination không mất event; không lộ summary/citation cũ.
-                row["text"] = "Nội dung này không còn khả dụng với quyền truy cập hiện tại."
+                row["text"] = platform_message("content.withheld")
                 row["content_ref"] = None
                 row["source_refs"] = []
                 row["report"] = None  # Spec 054 §4: chi tiết của câu trả lời cũng dựa trên nguồn đó
