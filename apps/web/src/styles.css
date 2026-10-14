@@ -273,7 +273,9 @@ a:focus-visible,
 /* min(100%, …): rule này đứng sau tiện ích Tailwind nên đè `max-w-full`; không có 100% thì dòng việc dài tràn cột tin ở
    màn hẹp (thanh cuộn ngang ở 375px). */
 .msg-prose { max-width: min(100%, var(--prose-max)); }
-.msg-body .markdown > :is(p, ul, ol, h3, h4, h5, h6, blockquote) { max-width: var(--prose-max); }
+/* Đoạn chữ của tin: 75ch là ý định "~75 ký tự/dòng" ở trên — 680px thực tế ra ~97 ký tự/dòng. Chỉ giới hạn khối chữ,
+   không đổi bề rộng cột chat (--prose-max vẫn quyết định cột, thẻ, bảng). */
+.msg-body .markdown > :is(p, ul, ol, h3, h4, h5, h6, blockquote) { max-width: min(var(--prose-max), 75ch); }
 .msg-body .markdown > div { max-width: var(--wide-max); }
 .chat-stream .markdown { font-size: var(--chat-body); line-height: 1.65; }
 /* Phản hồi #8: luồng chính và khung luồng chỉ dùng 12/13/14/16px. Tiêu đề, bảng, code trong câu trả lời theo thang này;
@@ -297,8 +299,10 @@ a:focus-visible,
 .day-divider.unread { color: var(--red); }
 .day-divider.unread::before, .day-divider.unread::after { border-color: var(--red); }
 /* Avatar của người: ô vuông bo góc theo màu thành viên, chữ đầu tên màu trắng. */
-.person-avatar { background: hsl(var(--person-hue, 176) 55% 34%); color: #fff; }
-[data-theme="dark"] .person-avatar { background: hsl(var(--person-hue, 176) 45% 42%); }
+/* Độ sáng 30–32%: chữ trắng đạt ≥ 4,75:1 với mọi sắc độ (hue vàng 60° là trường hợp xấu nhất; 34% / 42% cũ chỉ còn
+   3,8:1 / 2,9:1). */
+.person-avatar { background: hsl(var(--person-hue, 176) 55% 30%); color: #fff; }
+[data-theme="dark"] .person-avatar { background: hsl(var(--person-hue, 176) 45% 32%); }
 .person-dot { background: hsl(var(--person-hue, 176) 60% 40%); }
 [data-theme="dark"] .person-dot { background: hsl(var(--person-hue, 176) 55% 58%); }
 /* Thẻ việc (luồng) ở luồng chính. */
