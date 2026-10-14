@@ -440,7 +440,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
     };
   }, [handoffPolling, handoffAttempt, proposalId, devUser, view]);
 
-  const expired = view ? new Date(view.expires_at).getTime() < Date.now() : false;
+  // Chỉ yêu cầu còn chờ mới "quá hạn"; yêu cầu đã có quyết định không hiện cảnh báo hạn màu đỏ.
+  const expired = view ? view.status === 'pending' && new Date(view.expires_at).getTime() < Date.now() : false;
   const decided = receipt !== null;
   const canDecide = Boolean(view) && !decided && view?.status === 'pending' && !expired;
 
