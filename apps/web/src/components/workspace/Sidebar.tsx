@@ -16,7 +16,7 @@ import { SidebarRooms } from './RoomParts';
 import { toastApiError, toastWarning } from '../common/Toaster';
 import {
   LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings,
-  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, Trash2,
+  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, Trash2, PanelLeftClose,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
 import { prefetchPage } from '../../lazyPages';
@@ -107,6 +107,8 @@ interface SidebarProps {
   onDeleteConversation?: (c: ConversationView) => Promise<void>;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
+  /** Desktop: thu sidebar (nut o dau sidebar); nut mo lai nam o ShellChrome. */
+  onToggleSidebar: () => void;
   /** Hiện mục "Quản trị" (Spec 013): chỉ khi `GET /admin/overview` trả 200 cho danh tính hiện tại. */
   showAdmin?: boolean;
   /** Hiện mục "Cài đặt": khi `GET /settings/model` (Spec 033) hoặc `GET /connectors` (Spec 016, connector.manage) trả 200. */
@@ -135,7 +137,7 @@ const SidebarView: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  onDeleteConversation, isMobileOpen, onCloseMobile, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
+  onDeleteConversation, isMobileOpen, onCloseMobile, onToggleSidebar, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
   activeThreadId = null, onOpenThread, rooms = [], onOpenRoom,
 }) => {
   const { t } = useTranslation();
@@ -366,6 +368,15 @@ const SidebarView: React.FC<SidebarProps> = ({
           className="w-10 h-10 flex-none rounded-lg bg-[var(--sidebar)] p-1 hidden dark:block"
         />
         <span className="flex-1 font-semibold">cAI Workspace</span>
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          aria-pressed={!collapsed}
+          className="icon-button sidebar-collapse-toggle flex-none"
+          aria-label={t('common.hideSidebar')}
+        >
+          <MorphIcon icon={PanelLeftClose} size={18} />
+        </button>
       </div>
 
       {/* Primary Navigation & Agent Sections (Scrollable) */}

@@ -60,7 +60,7 @@ export async function submitApproval(dialog: Locator): Promise<void> {
   await expect(dialog).toBeHidden();
 }
 
-/** Mở popover thông báo ở topbar và trả về dialog. */
+/** Mở popover thông báo ở viên nang góc trên phải và trả về dialog. */
 export async function openNotifications(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'Thông báo', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Thông báo' });

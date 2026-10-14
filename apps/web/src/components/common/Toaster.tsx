@@ -117,7 +117,7 @@ export function Toaster() {
   const list = useSyncExternalStore(subscribe, snapshot, snapshot);
   return createPortal(
     <section aria-label={t('common.statusMessages')} aria-live="polite"
-      className="pointer-events-none fixed right-4 top-[calc(var(--topbar-height)+0.5rem)] z-[100] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2">
+      className="pointer-events-none fixed right-4 top-[calc(var(--chrome-top)+0.5rem)] z-[100] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2">
       {list.map((item) => <ToastCard key={item.id} item={item} />)}
     </section>,
     document.body,

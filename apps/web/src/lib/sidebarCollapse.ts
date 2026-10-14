@@ -5,7 +5,7 @@ import { beginLayoutTransition, canAnimate, endLayoutTransition } from './motion
 /**
  * Thu/hiện sidebar trái trên desktop (nhớ trong trình duyệt — chỉ là tiện ích của người xem).
  *
- * Trạng thái nằm ở store này (không ở App): chỉ Sidebar và Topbar theo dõi, nên bấm thu/hiện không render lại App và trang
+ * Trạng thái nằm ở store này (không ở App): chỉ Sidebar và ShellChrome theo dõi, nên bấm thu/hiện không render lại App và trang
  * đang mở (trang hội thoại render lại mất cả trăm ms — đó là độ khựng trước khi sidebar bắt đầu trượt).
  *
  * Hiệu ứng (kiểu FLIP, không tính lại layout từng khung hình): bố cục đổi ngay một lần, sidebar và vùng nội dung lệch đúng
@@ -86,11 +86,11 @@ export function toggleSidebarCollapsed(): void {
   if (target) {
     // Thu: sidebar rời bố cục (nổi tại chỗ), nội dung giãn hết bề ngang nhưng lệch phải đúng bằng sidebar → khung hình đầu
     // không đổi gì; rồi sidebar trượt ra trái, nội dung trượt về trái cùng lúc. Trượt xong mới ẩn hẳn cột sidebar.
-    start(sidebar.offsetWidth, 'float', 'float away moving', () => render(true));
+    start(sidebar.offsetLeft + sidebar.offsetWidth, 'float', 'float away moving', () => render(true));
   } else {
     // Hiện: cột sidebar có lại ngay (sidebar nằm ngoài màn bên trái), nội dung đã hẹp lại nhưng lệch trái về chỗ cũ;
     // rồi sidebar trượt vào, nội dung trượt sang phải cùng lúc.
     render(false);
-    start(-sidebar.offsetWidth, 'away', 'moving', () => {});
+    start(-(sidebar.offsetLeft + sidebar.offsetWidth), 'away', 'moving', () => {});
   }
 }

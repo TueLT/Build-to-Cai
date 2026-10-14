@@ -154,7 +154,7 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
     && !(latestChild && TERMINAL_RUN_STATUSES.includes(latestChild.status));
 
   const shell = page
-    ? 'mx-auto flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] w-full max-w-3xl flex-col'
+    ? 'mx-auto flex h-[calc(100dvh-var(--chrome-top)-0.75rem)] w-full max-w-3xl flex-col'
     : 'flex h-full min-h-0 w-full flex-col';
   const iconButton = 'grid h-7 w-7 flex-none place-items-center rounded-md text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]';
   const closeButton = page ? (

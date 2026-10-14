@@ -129,15 +129,10 @@ export const vi = {
     // Vùng toast (Toaster): tên khác chuông/bảng "Thông báo" để trình đọc màn hình phân biệt.
     statusMessages: 'Thông báo trạng thái',
     toggleTheme: 'Đổi giao diện',
-    switchToDark: 'Chuyển sang giao diện Tối',
-    switchToLight: 'Chuyển sang giao diện Sáng',
-    collapseInspector: 'Thu gọn thanh chi tiết',
-    expandInspector: 'Mở rộng thanh chi tiết',
     resizeInspector: 'Kéo để đổi độ rộng thanh chi tiết (phím mũi tên để chỉnh, nhấp đúp để về mặc định)',
     resizeSidebar: 'Kéo để đổi độ rộng menu (phím mũi tên để chỉnh, nhấp đúp để về mặc định)',
     toggleInspector: 'Bật/tắt thanh chi tiết',
     language: 'Ngôn ngữ',
-    switchLanguage: 'Chuyển sang tiếng Anh',
     toggleSidebar: 'Mở menu',
     hideSidebar: 'Ẩn thanh bên',
     showSidebar: 'Hiện thanh bên',
@@ -310,20 +305,6 @@ export const vi = {
     tickets: 'Tickets',
     mainNav: 'Điều hướng chính',
     loadingConversations: 'Đang tải cuộc trò chuyện…',
-  },
-  topbar: {
-    titles: {
-      workspace: 'Trang chính',
-      conversation: 'Cuộc trò chuyện',
-      tasks: 'Công việc',
-      members: 'Thành viên',
-      overview: 'Tổng quan',
-      admin: 'Quản trị',
-      template: 'Template',
-      settings: 'Cài đặt',
-      telegram: 'Telegram',
-      tickets: 'Tickets',
-    },
   },
   intelligentWs: {
     tidyLayout: 'Sắp xếp gọn',
@@ -1268,7 +1249,7 @@ export const vi = {
   },
   settings: {
     navLabel: 'Mục cài đặt',
-    nav: { model: 'Model', connectors: 'Kết nối', approval: 'Chế độ duyệt', appearance: 'Giao diện chat' },
+    nav: { model: 'Model', connectors: 'Kết nối', approval: 'Chế độ duyệt', appearance: 'Giao diện' },
     intro: 'Thiết lập model cho mọi agent của org. Giá trị của deployment là mặc định và là trần: org chỉ hạ xuống, không nâng lên. Lượt chạy mới dùng thiết lập đã lưu; lượt chạy đang diễn ra giữ thiết lập lúc bắt đầu.',
     loading: 'Đang tải cài đặt…',
     sections: {
@@ -1316,6 +1297,14 @@ export const vi = {
         system: { label: 'Theo hệ thống', description: 'Theo cài đặt sáng/tối của thiết bị.' },
         light: { label: 'Sáng', description: 'Luôn dùng giao diện sáng.' },
         dark: { label: 'Tối', description: 'Luôn dùng giao diện tối.' },
+      },
+    },
+    language: {
+      title: 'Ngôn ngữ',
+      intro: 'Áp dụng ngay, chỉ trên trình duyệt này.',
+      options: {
+        vi: { label: 'Tiếng Việt' },
+        en: { label: 'English' },
       },
     },
     appearance: {

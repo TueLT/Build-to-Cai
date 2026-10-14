@@ -1540,7 +1540,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     <MentionColorProvider hueOf={personHue}>
     <OpenAgentProfileProvider onOpen={openAgentProfile}>
     <div ref={rootRef} data-chat-layout={chatLayout}
-      className={`relative flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] w-full gap-3 ${chatLayout === 'wide' && !isEmpty ? 'chat-wide' : ''}`}>
+      className={`relative flex h-[calc(100dvh-var(--chrome-top)-0.75rem)] w-full gap-3 ${chatLayout === 'wide' && !isEmpty ? 'chat-wide' : ''}`}>
     {/* Spec 062 (D19, D22): nguồn của vết theo thời gian — không vẽ gì. */}
     {rootRuns.map((run) => (
       <React.Fragment key={`sources-${run.run_id}`}>

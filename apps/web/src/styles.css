@@ -92,7 +92,16 @@
 
   --sidebar-width: 264px;
   --inspector-width: 320px;
-  --topbar-height: 54px;
+    --chrome-top: 56px;
+  --chrome-inset-x: 20px;
+  --radius-glass: 9999px;
+  --radius-glass-lg: 14px;
+  --glass-bg: rgb(255 255 255 / .72);
+  --glass-bg-strong: rgb(255 255 255 / .86);
+  --glass-highlight: rgb(255 255 255 / .9);
+  --glass-rim: rgb(0 0 0 / .05);
+  --glass-shadow: 0 8px 24px rgb(0 0 0 / .08), 0 1px 3px rgb(0 0 0 / .06);
+  --glass-filter: blur(20px) saturate(180%);
   --control-height: 34px;
   /* Motion: một đường cong ease-out chung; 150ms cho hover/popover, 240ms cho panel trượt. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -126,6 +135,11 @@
 }
 
 [data-theme="dark"] {
+  --glass-bg: rgb(52 52 52 / .62);
+  --glass-bg-strong: rgb(44 44 44 / .86);
+  --glass-highlight: rgb(255 255 255 / .12);
+  --glass-rim: rgb(255 255 255 / .06);
+  --glass-shadow: 0 10px 28px rgb(0 0 0 / .45), 0 1px 3px rgb(0 0 0 / .3);
   color-scheme: dark;
   --background: oklch(.22 0 0);
   --foreground: oklch(.96 0 0);
@@ -454,18 +468,21 @@ a:focus-visible,
 /* Base Utility Classes from cai-workspace */
 .app-shell { display: flex; min-height: 100vh; }
 .app-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.workspace-container { display: flex; flex: 1; min-height: calc(100vh - var(--topbar-height)); }
+.workspace-container { display: flex; flex: 1; min-height: 100dvh; }
 
 .sidebar {
   width: var(--sidebar-width);
   flex: none;
   background: var(--sidebar);
-  border-right: 1px solid var(--border);
+  border-right: 0;
+  margin: 8px 0 8px 8px;
+  border-radius: var(--radius-glass-lg);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), inset 0 0 0 .5px var(--glass-rim), var(--glass-shadow);
   height: 100vh;
   /* Khung nhìn động (thanh địa chỉ trình duyệt di động, zoom): 100vh cao hơn vùng thấy được nên đáy sidebar bị cắt. */
-  height: 100dvh;
+  height: calc(100dvh - 16px);
   position: sticky;
-  top: 0;
+  top: 8px;
   display: flex;
   flex-direction: column;
   padding: var(--s3);
@@ -502,28 +519,37 @@ a:focus-visible,
 @keyframes route-fade-out { to { opacity: 0; } }
 @keyframes route-fade-in { from { opacity: 0; } }
 
-.topbar {
-  height: var(--topbar-height);
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  padding: 0 var(--s6);
-  border-bottom: 1px solid var(--border);
-  position: sticky;
-  top: 0;
-  background: var(--background);
-  z-index: 20;
+/* Khung noi: thanh tren cung da bo; chuong thong bao va nut mo sidebar la vien nang kinh noi tren noi dung. */
+.main-column { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.chrome-left { position: absolute; top: 8px; left: var(--chrome-inset-x); z-index: 20; }
+.chrome-right { position: absolute; top: 8px; right: var(--chrome-inset-x); z-index: 20; }
+
+.glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), inset 0 0 0 .5px var(--glass-rim), var(--glass-shadow);
+}
+.glass-strong { background: var(--glass-bg-strong); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass { background: var(--card); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
-/* min-width: 0 bắt buộc để truncate hoạt động trong item flex — mặc định item flex không co
-   dưới kích thước nội dung, nên thiếu dòng này thì "text-overflow: ellipsis" trên <strong> vô hiệu. */
-.breadcrumb {
-  min-width: 0;
-  flex: 0 1 auto;
-  overflow: hidden;
+/* Vien nang noi (chuong, mo sidebar) */
+.chrome-bubble {
+  width: 40px; height: 40px; border-radius: var(--radius-glass);
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--foreground); cursor: pointer;
+  transition: transform var(--transition), background-color var(--transition);
 }
-/* Mọi nút trong thanh trên cùng cùng cao 32px (nút vuông, VI, nút thanh phòng, bộ lọc). */
-.topbar .icon-button { width: 32px; height: 32px; }
+.chrome-bubble:hover { background: var(--glass-bg-strong); }
+.chrome-bubble:active { transform: scale(.96); }
+.chrome-bubble:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .chrome-bubble:active { transform: none; } }
+@media (prefers-reduced-transparency: reduce) { .chrome-bubble:hover { background: var(--secondary); } }
 
 /* Lớp phủ tối dùng chung cho drawer sidebar và Inspector khi chúng nổi trên nội dung ở mobile.
    Ẩn theo mặc định: chỉ 2 drawer đó bật lại ở khối @media bên dưới, không lộ ra trên desktop. */
@@ -539,8 +565,8 @@ a:focus-visible,
   /* Thu/hiện sidebar (lib/sidebarCollapse.ts gắn `data-motion`): bố cục đổi một lần ở khung hình đầu, sau đó sidebar và
      vùng nội dung cùng trượt bằng transform. `float`: sidebar rời bố cục, nổi tại chỗ (lúc thu); `away`: nằm ngoài màn bên
      trái; `shift`: nội dung lệch đúng một bề rộng sidebar để khung hình đầu trông như cũ; `moving`: đang trượt về chỗ. */
-  .sidebar[data-motion~="float"] { position: fixed; inset: 0 auto 0 0; }
-  .sidebar[data-motion~="away"] { transform: translateX(-100%); }
+  .sidebar[data-motion~="float"] { position: fixed; inset: 8px auto 8px 8px; margin: 0; }
+  .sidebar[data-motion~="away"] { transform: translateX(calc(-100% - 32px)); }
   .sidebar[data-motion~="moving"] { transition: transform var(--transition-panel); }
   .app-body[data-motion="shift"] { transform: translateX(var(--body-shift)); }
   .app-body[data-motion="moving"] { transition: transform var(--transition-panel); }
@@ -561,8 +587,8 @@ a:focus-visible,
      đây là nguyên nhân gốc khiến header (+ 2 nút hành động) bị đẩy ra ngoài màn hình. */
   .sidebar {
     position: fixed;
-    inset: 0 auto 0 0;
-    transform: translateX(-100%);
+    inset: 8px auto 8px 8px;
+    transform: translateX(calc(-100% - 32px));
     transition: transform var(--transition-panel), box-shadow var(--transition-panel);
     z-index: 50;
   }
@@ -585,9 +611,9 @@ a:focus-visible,
   align-self: flex-start;
   flex: none;
   width: 0;
-  height: calc(100vh - var(--topbar-height));
+  height: 100dvh;
   overflow: hidden;
-  /* Trên nội dung <main> (thanh sticky z-10) nhưng dưới .topbar (z-20) để popover thông báo không bị che. */
+  /* Trên nội dung <main> (thanh sticky z-10) nhưng dưới vien nang kinh (z-20) để popover thông báo không bị che. */
   z-index: 15;
 }
 
@@ -611,7 +637,7 @@ a:focus-visible,
   width: var(--inspector-width);
   border-left: 1px solid var(--border);
   padding: var(--s5);
-  height: calc(100vh - var(--topbar-height));
+  height: 100dvh;
   overflow-y: auto;
   background: var(--background);
   transform: translateX(100%);
@@ -681,9 +707,9 @@ a:focus-visible,
   }
   .inspector {
     position: fixed;
-    inset: var(--topbar-height) 0 0 auto;
+    inset: 0 0 0 auto;
     width: min(320px, 88vw);
-    height: calc(100vh - var(--topbar-height));
+    height: 100dvh;
     z-index: 45;
     box-shadow: var(--shadow);
   }
@@ -791,7 +817,7 @@ a:focus-visible,
   text-align: center;
   border-radius: 9999px;
   padding: 0 4px;
-  border: 2px solid var(--background);
+  box-shadow: 0 0 0 2px var(--glass-bg-strong);
   display: flex;
   align-items: center;
   justify-content: center;
