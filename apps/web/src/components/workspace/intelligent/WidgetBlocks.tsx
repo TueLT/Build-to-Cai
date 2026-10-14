@@ -30,8 +30,10 @@ const TONE_SOFT: Record<Tone, string> = {
 };
 
 function Stats({ block }: { block: Extract<WidgetBlock, { type: 'stats' }> }) {
+  // 4 thẻ: lưới 2×2 (lưới 3 cột để lại một thẻ lẻ ở hàng dưới).
+  const columns = block.items.length === 4 ? 'sm:grid-cols-2' : 'sm:grid-cols-3';
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+    <div className={`grid grid-cols-2 gap-2 ${columns}`}>
       {block.items.map((item) => (
         <div key={item.label} className="min-w-0 rounded-lg bg-[var(--secondary)] px-3 py-2.5">
           <div className="truncate text-xs text-[var(--muted-foreground)]">{item.label}</div>

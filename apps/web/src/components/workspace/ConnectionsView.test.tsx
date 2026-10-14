@@ -85,6 +85,12 @@ describe('ConnectionsView', () => {
     const google = await discover('Google Drive và Sheets');
     expect(google).toHaveTextContent('Không truy cập được');
     expect(within(google).getByRole('button', { name: 'Kết nối' })).toBeInTheDocument();
+    // Máy chủ không truy cập được: chi tiết chỉ có một hành động bật, ghi rõ là thử lại (bật sẽ kiểm tra lại máy chủ).
+    const googleDetails = await openDetails(google, 'Google Drive và Sheets');
+    expect(within(googleDetails).getByRole('button', { name: 'Thử kết nối lại' })).toBeInTheDocument();
+    expect(within(googleDetails).queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument();
+    expect(googleDetails).toHaveTextContent('Lần kiểm tra gần nhất không truy cập được máy chủ');
+    fireEvent.click(within(googleDetails).getByRole('button', { name: 'Đóng' }));
     // Chỉ đếm thẻ trong lưới: trang còn phần "Tài khoản Google của bạn" và phần quản trị (Spec 032), cũng là region.
     const grid = () => screen.getByRole('list', { name: 'Danh mục connector' });
     expect(within(grid()).getAllByRole('region')).toHaveLength(2);

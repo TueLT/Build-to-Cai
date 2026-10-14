@@ -4,7 +4,7 @@ import { Eye, EyeOff } from 'lucide';
 import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import { GoogleLogo } from '../common/GoogleLogo';
-import { DEV_PERSONAS, isKnownPersona } from '../../api/identities';
+import { DEV_PERSONAS, isKnownPersona, isSystemPrincipal } from '../../api/identities';
 import { getAuthConfig, googleSignInUrl, type AuthConfigView } from '../../api/client';
 import type { PersonaId } from '../../types/cai-workspace';
 
@@ -63,7 +63,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
   // Giữ thứ tự nhóm theo org; mỗi mục chỉ hiện avatar và tên người mẫu.
   const orgs = [...new Set(Object.values(DEV_PERSONAS).map(persona => persona.org))];
   const demoOptions = orgs.flatMap(org => Object.values(DEV_PERSONAS)
-    .filter(persona => persona.org === org)
+    .filter(persona => persona.org === org && !isSystemPrincipal(persona.id))
     .map(persona => ({
       value: persona.id,
       label: persona.full,

@@ -23,7 +23,7 @@ from harness.runtime.types import (
     DelegateOutcome, DelegationRequest, EffectPayload, FinalOutcome, HumanRequestOutcome, ProposalDraft,
 )
 from persistence.checkpoint import postgres_checkpointer
-from persistence.schema import effects, member_profiles, notifications, tasks, template_current
+from persistence.schema import effects, member_profiles, notifications, runs, tasks, template_current
 from task_services.platform import PlatformServices
 from template.effects import catalog_view, resolve_candidates
 from template.loader import load_template_dir
@@ -162,6 +162,13 @@ def test_recipient_losing_availability_before_execution_blocks_effect(api, engin
         waiting = worker.resume_decided_runs()[0]
         assert waiting.status == "waiting_human", waiting
         assert client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(MANAGER)).json()["wait_reason"] == "access"
+        # Plan UI/UX 14/10 (T5): danh sách hội thoại báo hội thoại đang chờ chính requester cấp quyền.
+        listed = client.get("/api/v1/conversations", headers=headers(MANAGER)).json()["items"]
+        with engine.connect() as conn:
+            conversation_id = conn.execute(select(runs.c.conversation_id).where(
+                runs.c.run_id == processed.run_id)).scalar_one()
+        mine = next(item for item in listed if item["conversation_id"] == conversation_id)
+        assert mine["waiting_reason"] == "access" and mine["waiting_since"] is not None
         effect = client.get(f"/api/v1/approvals/{run['proposal_id']}/effect",
                             params={"revision": proposal["revision"]}, headers=headers(MANAGER)).json()
         assert (effect["status"], effect["reason"], effect["task_ref"]) == ("waiting_access", "recipient_not_eligible", None)

@@ -13,10 +13,11 @@ from sqlalchemy import Engine
 from api.errors import ApiError
 from governance.auth.actions import Action, ResourceType
 from harness.runtime.debate import is_debate_judgment_wait
+from harness.runtime.messages import platform_message
 from persistence.debates import load_debate
 from task_services.platform import Conflict, Denied, NotFound
 
-WITHHELD = "Nội dung này không còn khả dụng với quyền truy cập hiện tại."
+WITHHELD = platform_message("content.withheld")
 
 
 def _more_round_allowed(debate: dict[str, Any]) -> bool:

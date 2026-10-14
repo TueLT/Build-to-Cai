@@ -62,8 +62,9 @@ export function StepCard({ number, title, agentRef, ownerRef, thread, status = '
           {number}
         </span>
       )}
+      {/* min-w 7rem: thẻ có flex-wrap, nên ở màn hẹp @agent xuống dòng thay vì ép tên bước còn vài ký tự. */}
       <span data-testid="step-card-title" title={title}
-        className={`min-w-0 flex-1 truncate font-medium text-[var(--foreground)] ${removed ? 'line-through opacity-60' : ''}`}>
+        className={`min-w-[7rem] flex-1 truncate font-medium text-[var(--foreground)] ${removed ? 'line-through opacity-60' : ''}`}>
         {title}
       </span>
       {/* Sửa đổi 12/10/2026: bước agent gốc tự làm không ghi "<agent> tự làm". */}

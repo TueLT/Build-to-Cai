@@ -242,10 +242,10 @@ describe('AgentConfigPanel', () => {
     expect(save.body).not.toHaveProperty('connector_scopes');
   });
 
-  it('403 khi đọc cấu hình: nói rõ thiếu agent.read', async () => {
+  it('403 khi đọc cấu hình: nói rõ không có quyền xem và ai cấp được', async () => {
     stubFetch((url) => url.includes('/configuration') ? errorResponse(403, 'forbidden', 'Không đủ quyền') : undefined);
     renderPanel({ devUser: 'user-sample-no-role' });
-    expect(await screen.findByRole('alert')).toHaveTextContent('cần agent.read');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Người quản trị hoặc người giám sát agent có thể cấp quyền');
   });
 
   it('Spec 014: agent đã tắt hiện trạng thái, bật lại gửi status và báo trang chứa đọc lại danh bạ', async () => {

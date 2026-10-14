@@ -41,7 +41,7 @@ export function Mention({ refId, text, interactive = true }: { refId: string; te
   const display = refDisplay(id);
   const agent = refId.startsWith('agent:') || (!refId.startsWith('user:') && display.kind === 'agent');
   const mascot = agent ? MASCOT_COLORS[agentMascotColor(id)] : null;
-  const style: Record<string, string> = mascot ? { '--mention': mascot.D, '--mention-dark': mascot.A }
+  const style: Record<string, string> = mascot ? { '--mention': mascot.T, '--mention-dark': mascot.A }
     : { '--mention-hue': String(hueOf(id)) };
   const describe = useRefDescription();
   const openAgent = useOpenAgentProfile();

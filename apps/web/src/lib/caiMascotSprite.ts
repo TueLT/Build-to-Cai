@@ -10,6 +10,9 @@ interface CaiMascotColorSet {
   E: string; // eye
   L: string; // limb (front)
   A: string; // limb (back)
+  /** Màu chữ trên nền sáng (@nhắc agent, tên agent trong câu chào): cùng sắc độ với D, đủ tối để đạt ≥ 5:1 trên nền trắng
+   * (WCAG AA kể cả trên nền vàng nhạt của thẻ ghim). D chỉ dùng cho hình mascot; nền tối dùng A. */
+  T: string;
 }
 
 interface CaiMascotFrame {
@@ -44,18 +47,18 @@ const BODY = [
 ];
 
 export const MASCOT_COLORS: Record<CaiMascotColor, CaiMascotColorSet> = {
-  red: { label: 'Đỏ (chính)', B: '#f0555a', D: '#d63f45', H: '#f68a8c', E: '#7a1a1e', L: '#dc3f46', A: '#f47f82' },
-  blue: { label: 'Xanh lam', B: '#3f7be8', D: '#2c5ec4', H: '#86adf3', E: '#13234d', L: '#2f66d1', A: '#78a2f0' },
-  yellow: { label: 'Vàng', B: '#f5c431', D: '#d9a51a', H: '#fbe07e', E: '#5a3f06', L: '#e0ab1c', A: '#f8d86a' },
-  green: { label: 'Xanh lá', B: '#3fbf6a', D: '#2a9a50', H: '#84dca0', E: '#0f3d1e', L: '#2fa859', A: '#7bd598' },
-  purple: { label: 'Tím', B: '#9a5ce6', D: '#7a3fc8', H: '#c29af2', E: '#2a1050', L: '#8447d6', A: '#b98bef' },
-  orange: { label: 'Cam', B: '#f58a2e', D: '#d96f16', H: '#fab57a', E: '#5a2a05', L: '#de7418', A: '#f7a561' },
-  pink: { label: 'Hồng', B: '#ec5fa5', D: '#cc4688', H: '#f496c6', E: '#561233', L: '#d44a8f', A: '#f283bb' },
-  teal: { label: 'Xanh ngọc', B: '#1fb5a8', D: '#139488', H: '#6fd6cd', E: '#06332f', L: '#17a094', A: '#5fd0c6' },
-  sky: { label: 'Xanh da trời', B: '#36b3f0', D: '#1d93cf', H: '#82d3f7', E: '#0c3350', L: '#2799d6', A: '#75c9f4' },
-  lime: { label: 'Xanh chanh', B: '#9bd13a', D: '#7fb022', H: '#c4e57e', E: '#2f4208', L: '#86b82a', A: '#b7de6c' },
-  indigo: { label: 'Chàm', B: '#5a5fe0', D: '#4146bd', H: '#9a9df0', E: '#151850', L: '#484cc8', A: '#8d90ec' },
-  brown: { label: 'Nâu', B: '#a9744f', D: '#8b5b3a', H: '#cfa583', E: '#35200f', L: '#94623f', A: '#c29470' },
+  red: { label: 'Đỏ (chính)', B: '#f0555a', D: '#d63f45', H: '#f68a8c', E: '#7a1a1e', L: '#dc3f46', A: '#f47f82', T: '#d22e35' },
+  blue: { label: 'Xanh lam', B: '#3f7be8', D: '#2c5ec4', H: '#86adf3', E: '#13234d', L: '#2f66d1', A: '#78a2f0', T: '#2c5ec4' },
+  yellow: { label: 'Vàng', B: '#f5c431', D: '#d9a51a', H: '#fbe07e', E: '#5a3f06', L: '#e0ab1c', A: '#f8d86a', T: '#8c6a11' },
+  green: { label: 'Xanh lá', B: '#3fbf6a', D: '#2a9a50', H: '#84dca0', E: '#0f3d1e', L: '#2fa859', A: '#7bd598', T: '#227e41' },
+  purple: { label: 'Tím', B: '#9a5ce6', D: '#7a3fc8', H: '#c29af2', E: '#2a1050', L: '#8447d6', A: '#b98bef', T: '#7a3fc8' },
+  orange: { label: 'Cam', B: '#f58a2e', D: '#d96f16', H: '#fab57a', E: '#5a2a05', L: '#de7418', A: '#f7a561', T: '#ad5812' },
+  pink: { label: 'Hồng', B: '#ec5fa5', D: '#cc4688', H: '#f496c6', E: '#561233', L: '#d44a8f', A: '#f283bb', T: '#c5367c' },
+  teal: { label: 'Xanh ngọc', B: '#1fb5a8', D: '#139488', H: '#6fd6cd', E: '#06332f', L: '#17a094', A: '#5fd0c6', T: '#107b71' },
+  sky: { label: 'Xanh da trời', B: '#36b3f0', D: '#1d93cf', H: '#82d3f7', E: '#0c3350', L: '#2799d6', A: '#75c9f4', T: '#1775a5' },
+  lime: { label: 'Xanh chanh', B: '#9bd13a', D: '#7fb022', H: '#c4e57e', E: '#2f4208', L: '#86b82a', A: '#b7de6c', T: '#577817' },
+  indigo: { label: 'Chàm', B: '#5a5fe0', D: '#4146bd', H: '#9a9df0', E: '#151850', L: '#484cc8', A: '#8d90ec', T: '#4146bd' },
+  brown: { label: 'Nâu', B: '#a9744f', D: '#8b5b3a', H: '#cfa583', E: '#35200f', L: '#94623f', A: '#c29470', T: '#8b5b3a' },
 };
 
 /** Thứ tự màu trong bộ chọn (khớp `MascotColor` của backend). */

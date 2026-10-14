@@ -20,4 +20,5 @@
 | Run | Lượt chạy | Run kèm các run con: "lượt chạy gồm agent con" |
 | Routine, Template, Skill, Token, Model | Giữ tiếng Anh | |
 | Room | Phòng | |
+| Ticket / Tickets | Ticket | Giữ tiếng Anh (quen dùng trong công việc). Chốt 14/10/2026 theo plan UI/UX (D3) |
 | Members | Thành viên | |

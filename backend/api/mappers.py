@@ -158,6 +158,8 @@ def conversation_view(row: dict[str, Any]) -> ConversationView:
         paused_at=row.get("paused_at"),
         kind=row.get("kind") or "direct",
         room_id=row.get("room_id"),
+        waiting_reason=row.get("waiting_reason"),
+        waiting_since=row.get("waiting_since"),
     )
 
 
@@ -187,6 +189,7 @@ def message_view(row: dict[str, Any]) -> Message:
         approver_ref=row.get("approver_ref"),
         visibility=row.get("visibility") or "room",
         withheld=bool(row.get("withheld")),
+        withheld_reason=row.get("withheld_reason") if row.get("withheld") else None,
         shared_by=row.get("shared_by"),
         sources_withheld=bool(row.get("sources_withheld")),
         follow_up_assignment_id=row.get("follow_up_assignment_id"),

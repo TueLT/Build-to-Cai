@@ -340,13 +340,15 @@ export function SharedAnswerNote({ message }: { message: Message }) {
   );
 }
 
-/** Dòng gọn thay câu trả lời "xem riêng" của người khác (server đã thay chữ, không trả nguồn/chi tiết). */
-export function WithheldAnswer({ message }: { message: Message }) {
+/** Dòng gọn thay câu trả lời bị ẩn (server đã thay chữ, không trả nguồn/chi tiết): "xem riêng" của người khác trong phòng,
+ * hoặc người xem thiếu quyền đọc nguồn (`withheld_reason = access`) — khi đó có thể kèm hành động xin quyền (`action`). */
+export function WithheldAnswer({ message, action }: { message: Message; action?: React.ReactNode }) {
   return (
-    <p id={`message-${message.message_id}`} data-testid="withheld-answer"
-      className="flex items-center gap-2 text-[length:var(--chat-small)] leading-5 text-[var(--muted-foreground)]">
+    <div id={`message-${message.message_id}`} data-testid="withheld-answer" data-reason={message.withheld_reason ?? undefined}
+      className="msg-prose flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[length:var(--chat-small)] leading-5 text-[var(--muted-foreground)]">
       <MorphIcon icon={Lock} size={12} className="flex-none" />
-      <span className="min-w-0 break-words">{message.text}</span>
-    </p>
+      <span className="min-w-0 flex-1 break-words">{message.text}</span>
+      {action}
+    </div>
   );
 }
