@@ -1513,6 +1513,8 @@ export const vi = {
     promptTicket: 'Xem và xử lý ticket {{ref}}.',
   },
   tickets: {
+    pickOne: 'Chọn một ticket ở danh sách để xem mô tả, trạng thái và bình luận.',
+    emptyDetail: 'Ticket là cách báo vấn đề hoặc xin thay đổi (quyền, dữ liệu, khả năng mới) cho người quản trị.',
     searchPlaceholder: 'Tìm theo tiêu đề hoặc T-3',
     filtersLabel: 'Lọc ticket theo trạng thái',
     filters: { active: 'Đang mở', resolved: 'Đã xử lý', rejected: 'Từ chối', all: 'Tất cả' },
