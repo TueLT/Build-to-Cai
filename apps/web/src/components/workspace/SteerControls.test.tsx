@@ -40,6 +40,13 @@ const AGENTS = [
 
 type Props = React.ComponentProps<typeof ConversationView>;
 
+// "@" chỉ có trong phòng (chat riêng không nhắc agent): test nhắc agent dựng hội thoại phòng có LEAD và ANALYST.
+const ROOM_VIEW = { conversation: { conversation_id: 'conv-1', target_agent_id: LEAD, created_at: '2026-10-04T00:00:00Z',
+  title: null, version: 1, kind: 'room', room_id: 'phong-mau' } as Props['conversation'],
+room: { room_id: 'phong-mau', name: 'Phòng mẫu', lead_agent_id: LEAD, agent_ids: [ANALYST], conversation_id: 'conv-1',
+  members: [] } as unknown as Props['room'] };
+const ROOM_COMPOSER = 'Nhắn #Phòng mẫu — gõ @ để giao việc cho agent';
+
 function view(overrides: Partial<Props>) {
   const props: Props = {
     conversation: { conversation_id: 'conv-1', target_agent_id: LEAD, created_at: '2026-10-04T00:00:00Z', title: null, version: 1 },
@@ -146,10 +153,10 @@ describe('Spec 055 §4: hàng đợi theo requester, @agent, Áp dụng', () => 
     expect(screen.getByTestId('queued-notice')).toHaveTextContent('Chờ · bắt đầu sau việc hiện tại');
   });
 
-  it('gõ "@" chọn agent → tin gửi kèm mentions agent:<id>; xóa "@tên" thì không gửi kèm', () => {
+  it('phòng: gõ "@" chọn agent → tin gửi kèm mentions agent:<id>; xóa "@tên" thì không gửi kèm', () => {
     const onSendMessage = vi.fn();
-    view({ onSendMessage });
-    const composer = screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' });
+    view({ ...ROOM_VIEW, onSendMessage });
+    const composer = screen.getByRole('combobox', { name: ROOM_COMPOSER });
     fireEvent.change(composer, { target: { value: '@Phân' } });
     const list = screen.getByRole('listbox', { name: 'Nhắc agent' });
     fireEvent.mouseDown(within(list).getByRole('option', { name: /Phân tích mẫu/ }));
@@ -165,11 +172,12 @@ describe('Spec 055 §4: hàng đợi theo requester, @agent, Áp dụng', () => 
     expect(onSendMessage).toHaveBeenLastCalledWith('tin thường');
   });
 
-  it('dán "@<tên agent>" không qua danh sách vẫn gửi kèm mentions; tên dài nhất thắng, "@" dính chữ thì không tính', () => {
+  it('phòng: dán "@<tên agent>" không qua danh sách vẫn gửi kèm mentions; tên dài nhất thắng, "@" dính chữ thì không tính', () => {
     const onSendMessage = vi.fn();
     const PRO = 'stock-analyst-pro';
-    view({ onSendMessage, agentOptions: [...AGENTS, { agent_id: PRO, name: 'Phân tích mẫu nâng cao', description: '' }] });
-    const composer = screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' });
+    view({ ...ROOM_VIEW, room: { ...ROOM_VIEW.room!, agent_ids: [ANALYST, PRO] }, onSendMessage,
+      agentOptions: [...AGENTS, { agent_id: PRO, name: 'Phân tích mẫu nâng cao', description: '' }] });
+    const composer = screen.getByRole('combobox', { name: ROOM_COMPOSER });
     const send = (text: string) => {
       fireEvent.change(composer, { target: { value: text } });
       fireEvent.click(screen.getByRole('button', { name: 'Gửi' }));

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { ChevronDown, ChevronRight } from 'lucide';
+import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import {
   asApiError, listConnectors, updateRoleConnectorPolicy, type ApiError, type ConnectorColumnView, type RoleConnectorPolicyView,
@@ -26,8 +28,9 @@ const STICKY = 'sticky left-0 z-[1]';
 const PILL = 'inline-flex items-center whitespace-nowrap rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium';
 
 /**
- * Phần nhìn thấy của ô. Độ nặng theo mức cần chú ý: chặn (đỏ) > đọc · ghi (xanh) > đọc (xám); — chưa khai / agent không dùng.
- * Pill đen đặc trước đây nổi hơn cả ô Chặn, ngược với mức rủi ro.
+ * Phần nhìn thấy của ô. Độ nặng theo mức cần chú ý: chặn (đỏ) > đọc · ghi (xanh) > đọc (xám); "Không giới hạn" (role chưa
+ * khai) và "Không dùng" (agent không bind tool của connector) là chữ mờ. Pill đen đặc trước đây nổi hơn cả ô Chặn,
+ * ngược với mức rủi ro.
  */
 function CellMark({ state }: { state: CellState }) {
   const { t } = useTranslation();
@@ -37,7 +40,7 @@ function CellMark({ state }: { state: CellState }) {
   if (state === 'blocked') {
     return <span className={`${PILL} border border-[color-mix(in_srgb,var(--red)_45%,transparent)] bg-[var(--red-soft)] text-[var(--red)]`}>{label}</span>;
   }
-  return <span className="text-[var(--muted-foreground)]">—</span>;
+  return <span className="whitespace-nowrap text-xs text-[var(--muted-foreground)]">{label}</span>;
 }
 
 /** Ô chỉ đọc (agent, hoặc role khi người xem không có `role.manage`). */
@@ -55,15 +58,15 @@ function Cell({ actor, column, state, hint }: { actor: string; column: Connector
 }
 
 /**
- * Ô hàng Người sửa được: Dropdown chung của app (cùng kiểu với các ô lọc), nút hiện pill của mức hiện tại, "—" khi chưa
- * khai. Menu mở trong khung bảng (cuộn ngang) nên cột cuối mở về bên phải để không đẩy rộng bảng. Ô đã đổi (chưa lưu) có viền xanh.
+ * Ô hàng Người sửa được: Dropdown chung của app (cùng kiểu với các ô lọc), nút hiện pill của mức hiện tại, "Không giới
+ * hạn" khi chưa khai. Menu mở trong khung bảng (cuộn ngang) nên cột cuối mở về bên phải để không đẩy rộng bảng. Ô đã đổi (chưa lưu) có viền xanh.
  */
 function EditableCell({ actor, column, state, dirty, alignRight, onChange }: {
   actor: string; column: ConnectorColumnView; state: HumanState; dirty: boolean; alignRight: boolean; onChange: (state: HumanState) => void;
 }) {
   const { t } = useTranslation();
   const m = (key: string, options?: Record<string, unknown>) => t(`admin.roles.matrix.${key}`, options);
-  // Menu chỉ có chữ (không thẻ màu, không dòng mô tả); nút của ô hiện thẻ của mức đang chọn, "—" khi chưa khai.
+  // Menu chỉ có chữ (không thẻ màu, không dòng mô tả); nút của ô hiện thẻ của mức đang chọn, "Không giới hạn" khi chưa khai.
   const options: DropdownOption<HumanState>[] = HUMAN_STATES.map((option) => ({
     value: option, label: m(`state.${option}`), triggerLabel: <CellMark state={option} />,
   }));
@@ -88,18 +91,23 @@ function RoleAvatar({ title }: { title: string }) {
   );
 }
 
-function GroupRow({ label, span }: { label: string; span: number }) {
+/** Dòng tiêu đề nhóm (Agent / Người): bấm để đóng mở các hàng của nhóm. */
+function GroupRow({ label, span, open, onToggle }: { label: string; span: number; open: boolean; onToggle: () => void }) {
   return (
     <tr className="bg-[var(--sidebar)]">
       <th scope="rowgroup" colSpan={span} className={`${TH} !py-1.5 text-xs`}>
-        <span className={`${STICKY} inline-block`}>{label}</span>
+        <button type="button" onClick={onToggle} aria-expanded={open}
+          className={`${STICKY} inline-flex items-center gap-1.5 hover:text-[var(--foreground)] [@media(pointer:coarse)]:min-h-11`}>
+          <MorphIcon icon={open ? ChevronDown : ChevronRight} size={12} />
+          {label}
+        </button>
       </th>
     </tr>
   );
 }
 
 /**
- * Ma trận "Policy theo actor" (Spec 069): hàng là role con người và agent, cột là đơn vị connector (backend tính). Hàng
+ * Ma trận "Policy theo actor" (Spec 069): hàng là agent (nhóm trên) và role con người, cột là đơn vị connector (backend tính). Hàng
  * agent chỉ đọc (quyền agent sửa ở tab Template). Hàng Người sửa được khi có `role.manage`: nháp ở client, **Lưu** gửi
  * các ô đã đổi = một Template version mới; quyền hiệu lực = quyền role ∩ quyền agent.
  */
@@ -117,6 +125,8 @@ export function PolicyMatrix({ devUser, view, draft, onDraftChange, onEditAgent,
   const directory = useDirectory();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
+  const [agentsOpen, setAgentsOpen] = useState(true);
+  const [peopleOpen, setPeopleOpen] = useState(true);
   // Danh mục connector (cần `connector.manage`; cùng cache với trang Kết nối) để nhận cột là PostgreSQL: hiện logo và tên
   // "PostgreSQL" thay cho id kỹ thuật. Không đọc được (403/lỗi) thì giữ nhãn và icon mặc định.
   const catalog = useApiResource((signal) => listConnectors({ devUser, signal }), [devUser], undefined, `connectors:${devUser}`);
@@ -190,38 +200,8 @@ export function PolicyMatrix({ devUser, view, draft, onDraftChange, onEditAgent,
             </tr>
           </thead>
           <tbody>
-            <GroupRow label={m('people')} span={span} />
-            {roles.length === 0 && (
-              <tr><td colSpan={span} className={`${TD} text-xs text-[var(--muted-foreground)]`}>{m('noRoles')}</td></tr>
-            )}
-            {roles.map((role) => {
-              const title = role.title || role.role_id;
-              return (
-                <tr key={role.role_id}>
-                  <th scope="row" className={`${TD} ${STICKY} bg-[var(--background)] text-left font-normal`}>
-                    <span className="flex items-center gap-2">
-                      <RoleAvatar title={title} />
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">{title}</span>
-                        <span className="mono block text-xs text-[var(--muted-foreground)]">{role.role_id}</span>
-                      </span>
-                    </span>
-                  </th>
-                  {columns.map((column, index) => {
-                    const state = stateOf(cellLevel(view, draft, role.role_id, column.key));
-                    return view.can_manage ? (
-                      <EditableCell key={column.key} actor={title} column={column} state={state}
-                        dirty={isDirty(draft, role.role_id, column.key)} alignRight={index === columns.length - 1}
-                        onChange={(next) => onDraftChange(setCell(view, draft, role.role_id, column.key, levelOf(next)))} />
-                    ) : <Cell key={column.key} actor={title} column={column} state={state} hint={m(`hint.${state}`)} />;
-                  })}
-                </tr>
-              );
-            })}
-          </tbody>
-          <tbody>
-            <GroupRow label={m('agents')} span={span} />
-            {agents.map((agent) => {
+            <GroupRow label={m('agents')} span={span} open={agentsOpen} onToggle={() => setAgentsOpen((value) => !value)} />
+            {agentsOpen && agents.map((agent) => {
               const name = agentName(directory.agents, agent.agent_id);
               return (
                 <tr key={agent.agent_id}>
@@ -244,6 +224,36 @@ export function PolicyMatrix({ devUser, view, draft, onDraftChange, onEditAgent,
                     const cell = agent.cells?.[column.key];
                     const access = cell?.access ?? 'none';
                     return <Cell key={column.key} actor={name} column={column} state={access} hint={agentHint(access, Boolean(cell?.capped))} />;
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+          <tbody>
+            <GroupRow label={m('people')} span={span} open={peopleOpen} onToggle={() => setPeopleOpen((value) => !value)} />
+            {peopleOpen && roles.length === 0 && (
+              <tr><td colSpan={span} className={`${TD} text-xs text-[var(--muted-foreground)]`}>{m('noRoles')}</td></tr>
+            )}
+            {peopleOpen && roles.map((role) => {
+              const title = role.title || role.role_id;
+              return (
+                <tr key={role.role_id}>
+                  <th scope="row" className={`${TD} ${STICKY} bg-[var(--background)] text-left font-normal`}>
+                    <span className="flex items-center gap-2">
+                      <RoleAvatar title={title} />
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{title}</span>
+                        <span className="mono block text-xs text-[var(--muted-foreground)]">{role.role_id}</span>
+                      </span>
+                    </span>
+                  </th>
+                  {columns.map((column, index) => {
+                    const state = stateOf(cellLevel(view, draft, role.role_id, column.key));
+                    return view.can_manage ? (
+                      <EditableCell key={column.key} actor={title} column={column} state={state}
+                        dirty={isDirty(draft, role.role_id, column.key)} alignRight={index === columns.length - 1}
+                        onChange={(next) => onDraftChange(setCell(view, draft, role.role_id, column.key, levelOf(next)))} />
+                    ) : <Cell key={column.key} actor={title} column={column} state={state} hint={m(`hint.${state}`)} />;
                   })}
                 </tr>
               );

@@ -8,6 +8,7 @@ export const en: Translations = {
     otherDay: '{{weekday}} · {{date}}',
     unread: 'New messages',
     agentBadge: 'AGENT',
+    openAgentProfile: 'View {{name}} profile',
     actions: 'Message actions',
     replyTo: 'replying to',
     typingOne: '{{name}} is typing…',
@@ -1128,10 +1129,10 @@ export const en: Translations = {
         actor: 'Actor',
         people: 'People',
         agents: 'Agents',
-        state: { unset: 'Not set', blocked: 'Blocked', read: 'Read', write: 'Read · write', none: 'Not used' },
+        state: { unset: 'No limit', blocked: 'Blocked', read: 'Read', write: 'Read · write', none: 'Not used' },
         cellLabel: '{{actor}}: {{connector}} — {{state}}',
         hint: {
-          unset: 'Not set — no extra limit; effective access follows the agent',
+          unset: 'No limit — the role adds no extra limit; effective access follows the agent',
           blocked: 'Blocked — people in this role cannot use any tool of this connector through an agent',
           read: 'Read — write tools of this connector are blocked for this role',
           write: 'Read · write — no extra limit; writes still go through effects and human approval',
@@ -1587,7 +1588,7 @@ export const en: Translations = {
     instructions: 'Instructions',
     noConfig: 'Agent configuration is only shown to people with agent.read.',
     openConversation: 'Open conversation',
-    configure: 'Configure agent',
+    configure: 'View agent configuration',
     tasksOf: 'Tasks assigned to this member',
     noTasks: 'No visible task is assigned to this member.',
     loadingConfig: 'Reading agent configuration…',
@@ -1965,23 +1966,11 @@ export const en: Translations = {
       replyPending: 'Reply received. Waiting for the agent to continue…',
       access: 'The agent is missing access. After access is handled, reply to re-check; a reply does not grant access.',
     },
-    starters: {
-      ask: {
-        title: 'Ask a question',
-        prompt: 'Explain the current situation and suggest next steps.',
-      },
-      plan: {
-        title: 'Make a plan',
-        prompt: 'Create an action plan for this task with clear steps.',
-      },
-      analyze: {
-        title: 'Analyze data',
-        prompt: 'Analyze recent data and write a report summarizing the key points.',
-      },
-      tools: {
-        title: 'Use tools',
-        prompt: 'Use the appropriate tools to handle this request.',
-      },
+    greeting: {
+      help: 'What can <b>{{agent}}</b> help you with today?',
+      listen: 'Ask away — <b>{{agent}}</b> is listening.',
+      start: 'Start with a question; <b>{{agent}}</b> will handle the rest.',
+      tricky: 'Something tricky? Tell <b>{{agent}}</b> about it.',
     },
     sidePanel: {
       region: 'Progress, outputs and context',

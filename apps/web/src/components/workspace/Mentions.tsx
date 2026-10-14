@@ -13,6 +13,7 @@ import type { MarkdownMentions } from '../common/Markdown';
 import { splitMentions } from '../common/mentionTokens';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import { useRefDescription, useRefDisplay } from './identityDisplay';
+import { useOpenAgentProfile } from './agentProfileLink';
 
 /** Sắc độ màu của một người (theo `color_index` thành viên phòng); không có provider → màu người đầu tiên (mòng két). */
 const PersonHueContext = React.createContext<(ref: string) => number>(() => 176);
@@ -31,8 +32,9 @@ export function addresseeId(ref: string): string {
   return ref.replace(/^(agent|user):/, '');
 }
 
-/** Một lần nhắc: "@<tên>" theo màu người/agent. `text`: chữ đúng như trong tin (mặc định "@<tên hiển thị>"). */
-export function Mention({ refId, text }: { refId: string; text?: string }) {
+/** Một lần nhắc: "@<tên>" theo màu người/agent. `text`: chữ đúng như trong tin (mặc định "@<tên hiển thị>").
+ * `interactive = false`: nhắc nằm trong một nút khác (dòng việc bấm mở luồng) nên không thành nút mở hồ sơ. */
+export function Mention({ refId, text, interactive = true }: { refId: string; text?: string; interactive?: boolean }) {
   const refDisplay = useRefDisplay();
   const hueOf = React.useContext(PersonHueContext);
   const id = addresseeId(refId);
@@ -42,6 +44,16 @@ export function Mention({ refId, text }: { refId: string; text?: string }) {
   const style: Record<string, string> = mascot ? { '--mention': mascot.D, '--mention-dark': mascot.A }
     : { '--mention-hue': String(hueOf(id)) };
   const describe = useRefDescription();
+  const openAgent = useOpenAgentProfile();
+  // Màn hội thoại: @nhắc agent bấm được, mở hồ sơ agent ở khung bên phải.
+  if (agent && openAgent && interactive) {
+    return (
+      <button type="button" data-testid="mention" data-mention={`agent:${id}`} title={describe(id) || display.label}
+        onClick={() => openAgent(id)} className="mention mention-agent cursor-pointer hover:underline" style={style}>
+        {text ?? `@${display.label}`}
+      </button>
+    );
+  }
   return (
     <span data-testid="mention" data-mention={agent ? `agent:${id}` : `user:${id}`} title={describe(id) || display.label}
       className={`mention ${agent ? 'mention-agent' : 'mention-person'}`} style={style}>

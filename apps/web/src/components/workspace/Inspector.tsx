@@ -259,10 +259,13 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
                     <p className="text-[var(--muted-foreground)]">{t('inspector.noConfig')}</p>
                   )}
                   <div className="grid gap-2 pt-2">
-                    <button type="button" onClick={() => onStartAgentConversation(view.member_id)} className="btn w-full">
-                      <MorphIcon icon={MessageSquare} size={14} />
-                      {t('inspector.openConversation')}
-                    </button>
+                    {/* Người không chạy được agent (`can_execute` của danh bạ) không có nút mở hội thoại. */}
+                    {directory.agents.find((agent) => agent.agent_id === view.member_id)?.can_execute !== false && (
+                      <button type="button" onClick={() => onStartAgentConversation(view.member_id)} className="btn w-full">
+                        <MorphIcon icon={MessageSquare} size={14} />
+                        {t('inspector.openConversation')}
+                      </button>
+                    )}
                     {view.agent && (
                       <button type="button" onClick={() => onConfigureAgent(view.member_id)} className="btn ghost w-full">
                         <MorphIcon icon={Settings} size={14} />

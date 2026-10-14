@@ -8,6 +8,7 @@ import { MorphIcon } from '../common/MorphIcon';
 import { useRefDisplay } from './identityDisplay';
 import { AgentAvatarBox, PersonAvatar } from './MessageRow';
 import { MentionColorProvider, usePersonHue } from './Mentions';
+import { useOpenAgentProfile } from './agentProfileLink';
 
 /*
  * Phòng nhiều người (Spec 055 slice 4): mục "Phòng" ở sidebar, đầu phòng (thành viên + agent như đồng đội), thẻ "xem riêng"
@@ -144,6 +145,7 @@ export function RoomBar({ room, viewer, running, children }: {
 }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
+  const openAgent = useOpenAgentProfile();
   const agents = [room.lead_agent_id, ...room.agent_ids.filter((id) => id !== room.lead_agent_id)];
   const total = room.members.length + agents.length;
   // Thứ tự cố định: người theo thứ tự thành viên phòng, rồi agent (agent chính đứng đầu); AvatarGroup lo "+N".
@@ -171,7 +173,7 @@ export function RoomBar({ room, viewer, running, children }: {
           <span className="sm:hidden">{total}</span>
         </>
       )}>
-        {() => (
+        {(close) => (
           <div className="flex flex-col gap-3 text-[length:var(--chat-small)]">
             <section aria-label={t('rooms.members')}>
               <h3 className="px-1 pb-1 text-[length:var(--chat-meta)] font-semibold text-[var(--muted-foreground)]">
@@ -196,19 +198,33 @@ export function RoomBar({ room, viewer, running, children }: {
                 {t('rooms.agentsHeading', { count: agents.length })}
               </h3>
               <ul role="list" aria-label={t('rooms.agents')} className="flex flex-col gap-1">
-                {agents.map((agentId) => (
-                  <li key={agentId} role="listitem" className="flex items-center gap-2 rounded-lg px-1 py-1"
-                    aria-label={agentId === room.lead_agent_id ? t('rooms.lead', { name: refDisplay(agentId).label })
-                      : refDisplay(agentId).label}>
-                    <AgentAvatarBox agentRef={agentId} size={28} />
-                    <span className="flex min-w-0 flex-col">
-                      <span className="flex items-center gap-1.5 font-semibold text-[var(--foreground)]">
-                        <span className="truncate">{refDisplay(agentId).label}</span>
-                        {agentId === room.lead_agent_id && <span className="agent-badge">{t('steer.mentionLead')}</span>}
+                {agents.map((agentId) => {
+                  const row = (
+                    <>
+                      <AgentAvatarBox agentRef={agentId} size={28} />
+                      <span className="flex min-w-0 flex-col">
+                        <span className="flex items-center gap-1.5 font-semibold text-[var(--foreground)]">
+                          <span className="truncate">{refDisplay(agentId).label}</span>
+                          {agentId === room.lead_agent_id && <span className="agent-badge">{t('steer.mentionLead')}</span>}
+                        </span>
                       </span>
-                    </span>
-                  </li>
-                ))}
+                    </>
+                  );
+                  return (
+                    <li key={agentId} role="listitem"
+                      aria-label={agentId === room.lead_agent_id ? t('rooms.lead', { name: refDisplay(agentId).label })
+                        : refDisplay(agentId).label}>
+                      {/* Bấm agent: đóng bảng thành viên, mở hồ sơ agent ở khung bên phải. */}
+                      {openAgent ? (
+                        <button type="button" onClick={() => { close(); openAgent(agentId); }}
+                          aria-label={t('chat.openAgentProfile', { name: refDisplay(agentId).label })}
+                          className="flex w-full items-center gap-2 rounded-lg px-1 py-1 text-left hover:bg-[var(--secondary)]">
+                          {row}
+                        </button>
+                      ) : <div className="flex items-center gap-2 rounded-lg px-1 py-1">{row}</div>}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           </div>

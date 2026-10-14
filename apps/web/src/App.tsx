@@ -884,6 +884,9 @@ function WorkspaceApp({
                     onDecisionAccepted={chat.followDecision}
                     room={currentRoom}
                     onShareMessage={shareRoomMessage}
+                    onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
+                    onConfigureAgent={configureAgent}
+                    onOpenConversationById={goToConversation}
                   />
                 }
               />

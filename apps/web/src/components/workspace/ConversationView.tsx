@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Persona } from '../../types/cai-workspace';
 import type {
   AgentThreadSummary,
@@ -54,9 +54,12 @@ import { MorphIcon } from '../common/MorphIcon';
 import { ConversationComposer, type ConversationComposerHandle } from './ConversationComposer';
 import { ConversationScrollChrome } from './ConversationScrollChrome';
 import { ConversationRightPane, RoomHeader, type RightPane } from './ConversationPanes';
+import { OpenAgentProfileProvider } from './agentProfileLink';
+import { RegistryAgentProfile } from './RegistryAgentProfile';
 import { Markdown } from '../common/Markdown';
 import { CaiMascot } from '../common/CaiMascot';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
+import { MASCOT_COLORS } from '../../lib/caiMascotSprite';
 import { useChatLayout } from '../../lib/chatLayout';
 // Spec 055 §4 (slice 2): hàng đợi theo requester, @agent, Áp dụng; Điều hướng/Dừng chỉ còn cạnh khung soạn (run con chưa
 // có thẻ việc) — dòng lượt agent gốc đã bỏ hai nút (06/10).
@@ -71,16 +74,12 @@ import {
   readSeen, replyableWaits, runningOwnRequest, writeSeen,
 } from './ConversationParts';
 import {
-  BarChart3,
   CornerUpLeft,
   X,
-  FileText,
   PanelRight,
   PanelRightClose,
-  ListTodo,
   Pause,
   Play,
-  Zap,
 } from 'lucide';
 
 export interface SentMessage {
@@ -153,15 +152,22 @@ interface ConversationViewProps {
   /** Spec 055: hội thoại là phòng (đầu phòng: thành viên, agent) và chia sẻ câu trả lời "xem riêng" với cả phòng. */
   room?: RoomView;
   onShareMessage?: (messageId: string) => Promise<void>;
+  /** Hồ sơ agent ở khung bên phải (bấm agent trong chat): mở hội thoại riêng với agent, mở cấu hình agent, mở hội thoại
+   * theo id (tab Routine). Không truyền thì hồ sơ ẩn các nút tương ứng. */
+  onStartAgentConversation?: (agentId: string) => void;
+  onConfigureAgent?: (agentId: string) => void;
+  onOpenConversationById?: (conversationId: string) => void;
 }
 
-/** Thẻ gợi ý khi hội thoại trống; tiêu đề/mô tả/prompt lấy theo ngôn ngữ (conversation.starters.<key>). */
-const starterCards = [
-  { key: 'ask', icon: FileText },
-  { key: 'plan', icon: ListTodo },
-  { key: 'analyze', icon: BarChart3 },
-  { key: 'tools', icon: Zap },
-] as const;
+/** Câu chào của màn trống (conversation.greeting.<key>), giữa mascot và khung soạn. Mỗi agent một câu cố định theo id
+ * (không đổi giữa các lần mở) nên các agent "có giọng" khác nhau. */
+const GREETINGS = ['help', 'listen', 'start', 'tricky'] as const;
+
+function greetingKey(agentId: string): (typeof GREETINGS)[number] {
+  let hash = 0;
+  for (const char of agentId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return GREETINGS[hash % GREETINGS.length];
+}
 
 /* Tin của agent (render markdown, cả bản nháp đang stream): chữ chạy tối đa ~900px (`.msg-body .markdown`), bảng và code
    block dùng hết chiều rộng của luồng (tự cuộn ngang). */
@@ -226,6 +232,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onDecisionAccepted,
   room,
   onShareMessage,
+  onStartAgentConversation,
+  onConfigureAgent,
+  onOpenConversationById,
 }) => {
   const { t, i18n } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -473,16 +482,18 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   /* Spec 055 §3: bấm thẻ việc (hoặc bước giao việc) mở khung luồng của việc — bên phải trên desktop, toàn trang trên điện
      thoại; việc lồng mở tiếp trong cùng khung. */
   const openTaskId = rightPane?.kind === 'thread' ? rightPane.id : null;
+  // Bấm agent trong chat (avatar/tên, @nhắc, danh sách agent của phòng): hồ sơ agent ở khung bên phải, như Workspace.
+  const openAgentProfile = React.useCallback((agentId: string) => setRightPane({ kind: 'agent', id: agentId }), []);
   const openTask = (threadId: string) => setRightPane({ kind: 'thread', id: threadId });
   // Việc lồng / việc cấp trên mở trong cùng khung: giữ nguồn mở (nút quay lại Tiến độ) của luồng đang mở.
   const openNestedTask = (threadId: string) => setRightPane((current) =>
     ({ kind: 'thread', id: threadId, from: current?.kind === 'thread' ? current.from : undefined }));
 
   // Phòng (Spec 055 §6): menu "@" nhắc được agent của phòng và thành viên phòng (trừ chính mình); agent chính đứng đầu
-  // (phản hồi #15).
+  // (phản hồi #15). Chat riêng không có "@" (cả menu "+" lẫn gợi ý ô soạn): tin luôn gửi cho agent của hội thoại.
   const mentionAgents = React.useMemo(() => (room
     ? agentOptions.filter((agent) => agent.agent_id === room.lead_agent_id || room.agent_ids.includes(agent.agent_id))
-    : agentOptions), [room, agentOptions]);
+    : []), [room, agentOptions]);
   const mentionMembers = React.useMemo(() => room?.members.filter((member) => member.principal_id !== currentPersona.id),
     [room, currentPersona.id]);
   // Spec 055 §4: việc đang chạy của viewer (Điều hướng/Dừng) và đích của "Áp dụng".
@@ -760,12 +771,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     return true;
   }, [sending, replyPending, uploading, pausing, inputWait, guidanceMode, onReply, onResumeRequest, pausedRequest,
     onSendMessage, scrollToBottom]);
-
-  /** Thẻ gợi ý chỉ điền sẵn vào ô nhập để người dùng sửa trước khi gửi. */
-  const fillPrompt = (prompt: string) => {
-    composerRef.current?.setText(prompt);
-    composerRef.current?.focus();
-  };
 
   const isEmpty = history.length === 0 && outbox.length === 0 && !polling && !error;
 
@@ -1434,6 +1439,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   return (
     <MentionColorProvider hueOf={personHue}>
+    <OpenAgentProfileProvider onOpen={openAgentProfile}>
     <div ref={rootRef} data-chat-layout={chatLayout}
       className={`relative flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] w-full gap-3 ${chatLayout === 'wide' && !isEmpty ? 'chat-wide' : ''}`}>
     {/* Spec 062 (D19, D22): nguồn của vết theo thời gian — không vẽ gì. */}
@@ -1458,11 +1464,20 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       {/* Lớp phủ bảng tiến độ (bố cục hẹp) nằm trong vùng tin nhắn, không bao giờ che khung soạn tin. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={scrollRef} className={`flex-1 overflow-y-auto bg-[var(--background)] ${isEmpty ? 'px-5 pb-5 pt-6 md:px-8' : ''}`}>
-        {/* Màn trống: mascot nằm sát trên khung soạn (không còn chữ "Chưa có cuộc trò chuyện" — user bỏ 07/10); khung soạn
-            và gợi ý ở giữa màn hình (xem vùng gợi ý bên dưới). */}
+        {/* Màn trống: mascot và một câu chào nằm sát trên khung soạn (không còn chữ "Chưa có cuộc trò chuyện" — user bỏ
+            07/10, không còn thẻ gợi ý — user bỏ 14/10); khung soạn ở giữa màn hình (xem vùng đệm bên dưới). */}
         {isEmpty && (
           <div className="flex min-h-full flex-col items-center justify-end text-center">
             <CaiMascot color={targetMascotColor} anim="wave" scale={3} className="flex-none" />
+            {/* Câu chào là tiêu đề của màn trống: chữ lớn, tên agent theo màu mascot (cùng màu @nhắc agent). */}
+            <p data-testid="empty-greeting"
+              className="mt-4 max-w-2xl text-balance text-2xl font-bold leading-tight tracking-tight text-[var(--foreground)] md:text-[28px]">
+              <Trans i18nKey={`conversation.greeting.${greetingKey(targetAgentId)}`}
+                values={{ agent: refDisplay(targetAgentId).label }}
+                components={{ b: <span className="mention mention-agent whitespace-nowrap !font-bold" style={{
+                  '--mention': MASCOT_COLORS[targetMascotColor].D, '--mention-dark': MASCOT_COLORS[targetMascotColor].A,
+                } as React.CSSProperties} /> }} />
+            </p>
           </div>
         )}
 
@@ -1538,24 +1553,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         onSend={sendText}
         onOverlayChange={setComposerOverlay}
       />
-      {/* Màn trống: gợi ý là chip nhỏ một dòng dưới khung soạn; vùng này cao bằng vùng lời chào nên khung soạn nằm giữa. */}
-      {isEmpty && (
-        <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--background)] px-5 pb-6 pt-1">
-          <div className="mx-auto flex max-w-3xl flex-wrap justify-center gap-2">
-            {starterCards.map((card) => (
-              <button
-                key={card.key}
-                type="button"
-                onClick={() => fillPrompt(t(`conversation.starters.${card.key}.prompt`))}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition hover:border-[var(--muted-foreground)] hover:bg-[var(--secondary)]"
-              >
-                <MorphIcon icon={card.icon} size={14} className="flex-none text-[var(--muted-foreground)]" />
-                {t(`conversation.starters.${card.key}.title`)}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      {/* Màn trống: vùng đệm dưới khung soạn cao bằng vùng lời chào nên khung soạn nằm giữa màn hình. */}
+      {isEmpty && <div aria-hidden="true" className="min-h-0 flex-1 bg-[var(--background)]" />}
     </div>
     <ConversationRightPane pane={rightPane} onChangePane={setRightPane}
       conversationId={conversation?.conversation_id ?? null} latestRootRun={latestRootRun} runs={runs}
@@ -1565,8 +1564,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       pendingFollowUpsOf={(threadId) => outbox.filter((item) => item.followUpAssignmentId === chainLatest(threadId))}
       onReply={(run, text) => onReply(run, text)} onOpenNested={openNestedTask}
       onOpenFull={onOpenThread && conversation
-        ? (threadId) => onOpenThread(conversation.conversation_id, threadId) : undefined} />
+        ? (threadId) => onOpenThread(conversation.conversation_id, threadId) : undefined}
+      renderAgentProfile={(agentId) => (
+        <RegistryAgentProfile key={agentId} embedded agentId={agentId} devUser={currentPersona.id} tasks={tasks}
+          onClose={() => setRightPane(null)} onSelectAgent={openAgentProfile}
+          onSelectTask={(task) => onOpenTask?.(task)} onStartConversation={onStartAgentConversation}
+          onConfigureAgent={onConfigureAgent} onOpenConversation={onOpenConversationById} />
+      )} />
     </div>
+    </OpenAgentProfileProvider>
     </MentionColorProvider>
   );
 };
