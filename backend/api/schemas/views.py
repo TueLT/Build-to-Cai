@@ -79,6 +79,10 @@ class ConversationView(ContractModel):
     # Spec 055 §1: hội thoại riêng (`direct`) hoặc phòng của Template (`room`, `room_id` = id phòng trong `rooms.yaml`).
     kind: Literal["direct", "room"] = "direct"
     room_id: OpaqueId | None = None
+    # Plan UI/UX 14/10 (T5): hội thoại có run đang chờ chính người xem trả lời (`input`) hoặc cấp quyền (`access`); chỉ
+    # có khi đọc qua danh sách. None = không chờ người xem.
+    waiting_reason: Literal["input", "access"] | None = None
+    waiting_since: UtcDatetime | None = None
 
 
 class RoomMemberView(ContractModel):

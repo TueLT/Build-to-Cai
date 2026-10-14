@@ -158,6 +158,8 @@ def conversation_view(row: dict[str, Any]) -> ConversationView:
         paused_at=row.get("paused_at"),
         kind=row.get("kind") or "direct",
         room_id=row.get("room_id"),
+        waiting_reason=row.get("waiting_reason"),
+        waiting_since=row.get("waiting_since"),
     )
 
 

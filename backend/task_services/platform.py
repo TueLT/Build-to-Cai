@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Engine, func, or_, select, update
+from sqlalchemy import Engine, and_, func, or_, select, update
 
 from domain.approval import TEMPLATE_CHANGE_ACTION
 from domain.canonical import proposal_content_digest
@@ -714,6 +714,7 @@ class PlatformServices:
         with self._engine.connect() as conn:
             rows = [dict(row._mapping) for row in conn.execute(statement).all()]
             self._attach_paused_at(conn, context.org_id, rows)
+            self._attach_waiting(conn, context.org_id, verified_user_id, rows)
         return paginate(
             rows,
             limit=limit,
@@ -738,6 +739,29 @@ class PlatformServices:
             state, paused_at = pause_info(conn, request)
             if state == "paused":
                 by_id[request.conversation_id]["paused_at"] = paused_at
+
+    @staticmethod
+    def _attach_waiting(conn, org_id: str, viewer_id: str, rows: list[dict[str, Any]]) -> None:
+        """Plan UI/UX 14/10 (T5): hội thoại có run đang chờ chính người xem — câu hỏi (`input`) hoặc cấp quyền (`access`) —
+        để "Cần bạn xử lý" và thanh bên không phụ thuộc thông báo đã đọc hay chưa. Run hỏi người khác (`ask_member`,
+        `wait_addressee` khác viewer) không tính. `waiting_reason` = `access` nếu có ít nhất một run chờ quyền."""
+        for row in rows:
+            row["waiting_reason"] = None
+            row["waiting_since"] = None
+        by_id = {row["conversation_id"]: row for row in rows}
+        if not by_id:
+            return
+        addressed_to_viewer = or_(runs.c.wait_addressee == viewer_id,
+                                  and_(runs.c.wait_addressee.is_(None), runs.c.initiator_id == viewer_id))
+        for run in conn.execute(select(runs.c.conversation_id, runs.c.wait_reason, runs.c.updated_at).where(
+                runs.c.org_id == org_id, runs.c.conversation_id.in_(list(by_id)),
+                runs.c.status == "waiting_human", runs.c.wait_reason.in_(["input", "access"]),
+                addressed_to_viewer)).all():
+            row = by_id[run.conversation_id]
+            if row["waiting_reason"] != "access":
+                row["waiting_reason"] = run.wait_reason
+            if row["waiting_since"] is None or run.updated_at < row["waiting_since"]:
+                row["waiting_since"] = run.updated_at
 
     @staticmethod
     def _sequence_boundary(kind: str, cursor: str | None) -> int | None:
