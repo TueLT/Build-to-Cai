@@ -68,7 +68,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
       value: persona.id,
       label: persona.full,
       icon: (
-        <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[var(--blue-soft)] text-xs font-semibold text-[var(--blue)]">
+        <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[var(--info-soft)] text-xs font-semibold text-[var(--info)]">
           {persona.initials}
         </span>
       ),
@@ -100,10 +100,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
     onSuccess(name);
   };
 
-  const inputClass = (field: ErrorField) =>
-    `w-full h-[38px] px-2.5 rounded-[var(--radius-md)] bg-[var(--background)] text-[var(--foreground)] border ${
-      error?.field === field ? 'border-[var(--red)]' : 'border-[var(--input)]'
-    } text-[length:var(--text-base)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:ring-1 focus:ring-[var(--ring)] transition-colors`;
+  const inputClass = (field: ErrorField) => `control w-full ${error?.field === field ? '!border-[var(--red)]' : ''}`;
 
   return (
     <div className="login-shell">

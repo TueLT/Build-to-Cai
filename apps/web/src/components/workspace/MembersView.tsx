@@ -19,6 +19,7 @@ import { useApiResource } from '../../api/useApiResource';
 import { useDirectory } from '../../api/useDirectory';
 import { compareAgentNames } from '../../lib/agentOrder';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { toastSuccess } from '../common/Toaster';
 import { Disclosure } from '../common/Disclosure';
 import { Dropdown } from '../common/Dropdown';
 import { LoadingRegion, Skeleton, SkeletonList } from '../common/Loading';
@@ -28,7 +29,6 @@ import { ScrollFade } from '../common/ScrollFade';
 import { TabPanel } from '../common/TabPanel';
 import { AgentConfigPanel } from './AgentConfigPanel';
 import { AgentCreateForm } from './AgentCreateForm';
-import { inputClass } from './AgentFormParts';
 import { AgentMemoryPanel } from './AgentMemoryPanel';
 import { ChartEditPanel, MemberFormDialog, MemberRemoveDialog, useMemberAdmin, type MemberAdmin } from './MemberAdminParts';
 import { HierarchyTree, type HierarchyNode } from './HierarchyTree';
@@ -83,7 +83,7 @@ function GoogleIdentityEditDialog({ devUser, member, onClose, onSaved }: {
       )}>
       <form className="space-y-2 text-sm" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <label htmlFor={inputId} className="block text-xs font-medium">{t('members.google.emailLabel')}</label>
-        <input id={inputId} type="email" autoComplete="off" className={inputClass} value={email}
+        <input id={inputId} type="email" autoComplete="off" className="control w-full" value={email}
           aria-invalid={invalid || undefined} placeholder="name@example.test"
           onChange={(event) => { setEmail(event.target.value); setInvalid(false); }} />
         <p className="text-xs text-[var(--muted-foreground)]">{t('members.google.editHelp')}</p>
@@ -181,12 +181,12 @@ function MemberRow({ member, selected, onSelect }: { member: MemberView; selecte
     <li>
       <button type="button" onClick={onSelect} aria-current={selected ? 'true' : undefined}
         className={`group flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
-          selected ? 'bg-[var(--blue-soft)]' : 'hover:bg-[var(--muted)]'}`}>
+          selected ? 'bg-[var(--selected-soft)]' : 'hover:bg-[var(--muted)]'}`}>
         <span className={unavailable ? 'opacity-50' : undefined}>
           <RowAvatar refId={member.member_id} agent={member.kind === 'agent'} size={32} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className={`block truncate text-[13px] font-semibold ${selected ? 'text-[var(--blue)]' : ''}`}>{member.display_name}</span>
+          <span className={`block truncate text-[13px] font-semibold`}>{member.display_name}</span>
         </span>
         {member.disabled ? <span className="badge amber flex-none">{t('agents.disabledBadge')}</span>
           : unavailable && <span className="flex-none text-[11px] text-[var(--muted-foreground)]">{t('members.unavailableHint')}</span>}
@@ -394,7 +394,7 @@ function MemberProfile({ devUser, member, members, admin, onSelect, onBack, onEd
           <h2 className="text-lg font-semibold leading-tight">{member.display_name}</h2>
           {subtitleOf(member) && <p className="text-[13px] text-[var(--muted-foreground)]">{subtitleOf(member)}</p>}
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className={`badge ${isAgent ? 'purple' : 'blue'}`}>{t(isAgent ? 'common.agent' : 'common.user')}</span>
+            <span className={`badge ${isAgent ? 'purple' : 'info'}`}>{t(isAgent ? 'common.agent' : 'common.user')}</span>
             {member.disabled ? <span className="badge amber">{t('agents.disabledBadge')}</span> : (
               <span className={`status ${available ? 'done' : ''}`}>
                 <span className="dot" />
@@ -561,7 +561,6 @@ function DirectoryTab({ devUser, selectedId, onSelect, onClearSelection, onStart
   );
   const creationOptions = creation.data;
   const [creating, setCreating] = useState(false);
-  const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<MemberView | null>(null);
   const [unlinking, setUnlinking] = useState<MemberView | null>(null);
   // Spec 061: thêm/sửa/gỡ thành viên. `memberForm` = null (đóng), 'create' hoặc người/agent đang sửa.
@@ -591,7 +590,7 @@ function DirectoryTab({ devUser, selectedId, onSelect, onClearSelection, onStart
   const selected = !creating && selectedId
     ? items.find((member) => member.member_id === selectedId) ?? all.get(selectedId) ?? null : null;
   const showDetail = creating || selected !== null;
-  const pick = (id: string) => { setNotice(''); setCreating(false); onSelect(id); };
+  const pick = (id: string) => { setCreating(false); onSelect(id); };
   const agentChanged = () => { page.reload(); reloadDirectory(); };
 
   const identityChanged = () => {
@@ -616,12 +615,12 @@ function DirectoryTab({ devUser, selectedId, onSelect, onClearSelection, onStart
         <div className="flex items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <MorphIcon icon={Search} size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]" />
-            <input type="search" className={`${inputClass} pl-8`} aria-label={t('members.search')}
+            <input type="search" className="control w-full pl-8" aria-label={t('members.search')}
               placeholder={t('members.searchPlaceholder')} value={search} onChange={(event) => setSearch(event.target.value)} />
           </div>
           <AddButton canAddPerson={admin.canManage} canCreateAgent={Boolean(creationOptions)}
             onAddPerson={() => setMemberForm('create')}
-            onCreateAgent={() => guard(() => { setNotice(''); setCreating(true); })} />
+            onCreateAgent={() => guard(() => { setCreating(true); })} />
         </div>
         <div role="radiogroup" aria-label={t('members.kindFilter')}
           className="flex h-[var(--control-height)] items-center gap-0.5 self-start rounded-[var(--radius-md)] border border-[var(--border)] p-0.5">
@@ -657,14 +656,13 @@ function DirectoryTab({ devUser, selectedId, onSelect, onClearSelection, onStart
 
       <ScrollFade className={`min-w-0 lg:min-h-0 ${showDetail ? '' : 'max-lg:hidden'}`}
         scrollClassName="space-y-3 lg:h-full lg:overflow-y-auto lg:pb-8">
-        {notice && <p role="status" className="text-xs">{notice}</p>}
         {creating && creationOptions ? (
           <div className="max-w-3xl">
             <AgentCreateForm devUser={devUser} draftKey={`agents:${devUser}`} options={creationOptions}
               onCancel={() => setCreating(false)}
               onCreated={(receipt) => {
                 setCreating(false); creation.reload(); agentChanged();
-                setNotice(t('agents.created', { id: receipt.agent_id, version: receipt.template_version }));
+                toastSuccess(t('agents.created', { id: receipt.agent_id, version: receipt.template_version }));
                 onAgentCreated(receipt.agent_id);
               }} />
           </div>

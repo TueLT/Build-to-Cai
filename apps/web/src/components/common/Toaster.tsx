@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { ApiError, describeApiError } from '../../api/client';
 import { InlineAlert, type AlertSeverity } from './InlineAlert';
 
 /** Thời gian một thông báo đẩy ở lại trên màn hình; rê chuột / focus vào thì tạm dừng đếm. */
@@ -37,6 +38,30 @@ export function toast(message: React.ReactNode, options: ToastOptions = {}): num
   items = [...items, { id, message, severity: options.severity ?? 'info', action: options.action, duration: options.duration ?? TOAST_DURATION_MS }];
   emit();
   return id;
+}
+
+/** Mức cho kết quả thao tác (toast_plan §1): `success` xanh lá, `warning` vàng, `error` đỏ. */
+export const toastSuccess = (message: React.ReactNode, options: Omit<ToastOptions, 'severity'> = {}) => toast(message, { ...options, severity: 'success' });
+export const toastWarning = (message: React.ReactNode, options: Omit<ToastOptions, 'severity'> = {}) => toast(message, { ...options, severity: 'warning' });
+
+/**
+ * Toast đỏ cho một thao tác thất bại: nội dung là `describeApiError`, kèm mã lỗi và lý do của máy chủ khi có; lỗi không phải `ApiError`
+ * dùng `fallback` (hoặc message của lỗi). Thống nhất cách báo lỗi thao tác thay cho mỗi màn tự ghép chuỗi.
+ */
+export function toastApiError(error: unknown, fallback?: string): number {
+  if (error instanceof ApiError) {
+    const text = describeApiError(error);
+    return toast(
+      <>
+        {text}
+        {error.code ? <span className="ml-1.5 mono text-xs text-[var(--muted-foreground)]">({error.code})</span> : null}
+        {/* Lý do cụ thể của máy chủ (vd. "đang giám sát agent") khác mô tả chung thì giữ lại, như ApiErrorBanner. */}
+        {error.message && error.message !== text ? <span className="mt-0.5 block text-xs text-[var(--muted-foreground)]">{error.message}</span> : null}
+      </>,
+      { severity: 'error' },
+    );
+  }
+  return toast(fallback ?? (error instanceof Error ? error.message : String(error)), { severity: 'error' });
 }
 
 export function dismissToast(id: number) {

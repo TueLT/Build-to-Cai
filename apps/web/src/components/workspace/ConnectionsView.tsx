@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Plus, Search } from 'lucide';
 import {
@@ -21,10 +21,10 @@ import {
 import { useApiResource, type ApiResource } from '../../api/useApiResource';
 import { useApprovalMode } from '../../api/useApprovalMode';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { toast } from '../common/Toaster';
 import { LoadingRegion } from '../common/Loading';
 import { Modal } from '../common/Modal';
 import { MorphIcon } from '../common/MorphIcon';
-import { inputClass } from './AgentFormParts';
 import { ConnectorTile } from './connectorLogo';
 import { CorporaSection } from './CorporaSection';
 
@@ -65,7 +65,7 @@ const TABS: Tab[] = ['yours', 'discover'];
 const isYours = (item: ConnectorView) => item.enabled
   || item.account?.status === 'connected' || item.account?.status === 'reauth_required';
 /** Nút tên connector phủ cả thẻ (after:inset-0) để bấm vào đâu trên thẻ cũng mở chi tiết. */
-const STRETCHED_BUTTON = "block max-w-full truncate text-left text-[15px] font-semibold after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-[var(--blue)]";
+const STRETCHED_BUTTON = "block max-w-full truncate text-left text-[15px] font-semibold after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-[var(--ring)]";
 
 
 function defaultNavigate(url: string) {
@@ -97,13 +97,26 @@ export function useConnectionsAccess(devUser: string): boolean {
 export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }: ConnectionsViewProps) {
   const { t } = useTranslation();
   const [returned, setReturned] = useState<OAuthReturn | null>(readOAuthReturn);
-  const [notice, setNotice] = useState<Notice | null>(() => (returned ? returnNotice(returned, t) : null));
+  // Kết quả quay về từ OAuth: toast một lần khi trang mở (câu "khác tài khoản" cần email nên chờ danh sách tải xong).
+  const returnedOnOpen = useRef(returned);
+  const announced = useRef(false);
   const my = useApiResource((signal) => listMyConnectors({ devUser, signal }), [devUser]);
   const admin = useConnectionsAccess(devUser);
 
   useEffect(() => {
     if (readOAuthReturn()) clearOAuthReturn();
   }, []);
+  useEffect(() => {
+    const opened = returnedOnOpen.current;
+    if (!opened || announced.current) return;
+    const result = returnNotice(opened, t);
+    if (result.mismatch && !my.data) return;
+    announced.current = true;
+    if (result.mismatch) toast(t('connections.account.returnMismatch', { email: my.data?.expected_email ?? '—' }), { severity: 'warning' });
+    else toast(result.text, { severity: result.tone === 'ok' ? 'success' : 'error' });
+  }, [my.data, t]);
+  // Kết quả một thao tác connector: ok → xanh lá, còn lại (không gỡ được tài khoản…) → đỏ.
+  const notify = (result: Notice) => { toast(result.text, { severity: result.tone === 'ok' ? 'success' : 'error' }); };
 
   // Quay về từ màn đăng nhập: connector cá nhân (Spec 032) → reload trạng thái của mình; connector org → giao
   // cho phần quản trị (autoConnectId) để mở hộp thoại chọn tool như Spec 016.
@@ -122,15 +135,8 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
 
   return (
     <div className="max-w-4xl space-y-8">
-      {notice && (!notice.mismatch || my.data) && (
-        <div role="status" className={`text-xs ${notice.tone === 'ok' ? 'text-[var(--green,inherit)]' : 'text-[var(--red,inherit)]'}`}>
-          {notice.mismatch
-            ? t('connections.account.returnMismatch', { email: my.data?.expected_email ?? '—' })
-            : notice.text}
-        </div>
-      )}
-      <MyAccountsSection devUser={devUser} resource={my} navigate={navigateExternal} onNotice={setNotice} />
-      {admin && <AdminConnectorsSection devUser={devUser} navigate={navigateExternal} onNotice={setNotice}
+      <MyAccountsSection devUser={devUser} resource={my} navigate={navigateExternal} onNotice={notify} />
+      {admin && <AdminConnectorsSection devUser={devUser} navigate={navigateExternal} onNotice={notify}
         autoConnectId={autoConnectId} onAutoConnectDone={() => setAutoConnectId(null)} />}
     </div>
   );
@@ -153,7 +159,7 @@ function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
   devUser: string;
   resource: ApiResource<MyConnectorsData>;
   navigate: (url: string) => void;
-  onNotice: (notice: Notice | null) => void;
+  onNotice: (notice: Notice) => void;
 }) {
   const { t } = useTranslation();
   const [linking, setLinking] = useState<MyConnectorView | null>(null);
@@ -173,8 +179,8 @@ function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
             {data.items.map((item) => (
               <li key={item.connector_id}>
                 <MyConnectorCard item={item} showName={data.items.length > 1}
-                  onLink={() => { onNotice(null); setLinking(item); }}
-                  onUnlink={() => { onNotice(null); setUnlinking(item); }} />
+                  onLink={() => setLinking(item)}
+                  onUnlink={() => setUnlinking(item)} />
               </li>
             ))}
           </ul>
@@ -347,7 +353,7 @@ function MyUnlinkDialog({ devUser, connector, onClose, onDone }: {
 // --- Quản lý connector (Spec 016, connector.manage) ---
 
 function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, onAutoConnectDone }: {
-  devUser: string; navigate: (url: string) => void; onNotice: (notice: Notice | null) => void;
+  devUser: string; navigate: (url: string) => void; onNotice: (notice: Notice) => void;
   autoConnectId: string | null; onAutoConnectDone: () => void;
 }) {
   const { t } = useTranslation();
@@ -388,14 +394,13 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
     || `${item.name} ${item.description} ${item.connector_id}`.toLocaleLowerCase().includes(needle));
   const detailItem = detail ? items.find((item) => item.connector_id === detail) ?? null : null;
   const connect = (item: ConnectorView) => {
-    onNotice(null);
     setDetail(null);
     // Connector user_oauth (Spec 032) không có tài khoản org: "bật" là chọn tool, không qua OAuth org.
     if (item.account?.kind !== 'user' && item.account && item.account.status !== 'connected') setLinking(item);
     else setConnecting(item);
   };
-  const reconnect = (item: ConnectorView) => { onNotice(null); setDetail(null); setLinking(item); };
-  const disconnect = (item: ConnectorView) => { onNotice(null); setDetail(null); setDisconnecting(item); };
+  const reconnect = (item: ConnectorView) => { setDetail(null); setLinking(item); };
+  const disconnect = (item: ConnectorView) => { setDetail(null); setDisconnecting(item); };
 
   return (
     <section className="space-y-5 border-t border-[var(--border)] pt-8" aria-label={t('connections.listLabel')}>
@@ -413,7 +418,7 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
           <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]">
             <MorphIcon icon={Search} size={16} />
           </span>
-          <input type="search" className={`${inputClass} pl-9`} placeholder={t('connections.search')}
+          <input type="search" className="control w-full pl-9" placeholder={t('connections.search')}
             aria-label={t('connections.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
       </header>
@@ -473,7 +478,7 @@ function ConnectorSummary({ item, onOpen, onConnect }: { item: ConnectorView; on
   const attention = item.reachability !== 'reachable' || reauth;
   return (
     <section aria-label={item.name}
-      className="relative flex h-full items-start gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 transition-[border-color,box-shadow] hover:border-[var(--ring)] hover:shadow-[0_2px_12px_rgb(0_0_0/0.06)]">
+      className="relative flex h-full items-start gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 transition-[border-color,box-shadow] hover:border-[var(--muted-foreground)] hover:shadow-[0_2px_12px_rgb(0_0_0/0.06)]">
       <ConnectorTile id={item.connector_id} name={item.name} description={item.description} />
       <div className="min-w-0 flex-1 space-y-1">
         {/* Nút phủ cả thẻ (after:inset-0): bấm vào đâu trên thẻ cũng mở chi tiết; nút ＋ nằm trên lớp này. */}

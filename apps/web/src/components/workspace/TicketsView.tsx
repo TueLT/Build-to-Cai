@@ -24,7 +24,7 @@ import { MorphIcon } from '../common/MorphIcon';
 
 const STATUSES: TicketStatus[] = ['open', 'in_progress', 'resolved', 'rejected'];
 const TYPES: TicketType[] = ['wrong_answer', 'new_capability', 'access', 'data', 'other'];
-const STATUS_TONE: Record<TicketStatus, string> = { open: 'amber', in_progress: 'blue', resolved: 'green', rejected: '' };
+const STATUS_TONE: Record<TicketStatus, string> = { open: 'amber', in_progress: 'info', resolved: 'green', rejected: '' };
 const FIELD_LABEL = 'block text-xs font-medium text-[var(--muted-foreground)]';
 
 /** Quyền ở trang Tickets (Spec 065 §7) và số ticket từ `T-n` — ở accessProbes.ts (App dùng mà không tải màn này). */

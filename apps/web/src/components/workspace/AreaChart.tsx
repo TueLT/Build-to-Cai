@@ -10,7 +10,7 @@ export interface ChartSeries {
 }
 
 /** Màu theo thứ tự cho nhiều chuỗi (agent); toàn bộ là biến theme (`--chart-5..8` ở styles.css có bản sáng và tối). */
-export const SERIES_COLORS = ['var(--blue)', 'var(--green)', 'var(--amber)', 'var(--red)', 'var(--chart-5)', 'var(--chart-6)', 'var(--chart-7)', 'var(--chart-8)'];
+export const SERIES_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--chart-6)', 'var(--chart-7)', 'var(--chart-8)'];
 
 const DEFAULT_WIDTH = 520;
 

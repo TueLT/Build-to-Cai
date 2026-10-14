@@ -4,6 +4,10 @@ import { TasksView, filterTasks } from './TasksView';
 import { HumanTaskActions } from './HumanTaskActions';
 import { MANAGER, REVIEWER, WithDirectory, task } from '../../test/fixtures';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
+import { renderWithToaster } from '../../test/renderWithToaster';
+
+/** Kết quả thao tác là thông báo đẩy (common/Toaster), nằm ngoài panel. */
+const toasts = () => within(screen.getByRole('region', { name: 'Thông báo' }));
 
 const TASKS = [
   task({ task_id: 'task-assigned-to-me', assignee_ref: MANAGER, requester_ref: 'user-sample-director' }),
@@ -73,7 +77,7 @@ describe('HumanTaskActions', () => {
       ? jsonResponse({ task_id: 't1', status: 'completed', outcome: 'cannot_do', version: 2, processing_status: 'accepted' }, 202)
       : undefined);
     const onChanged = vi.fn();
-    render(<HumanTaskActions task={task({ task_id: 't1', assignee_ref: REVIEWER })} devUser={REVIEWER} onChanged={onChanged} />);
+    renderWithToaster(<HumanTaskActions task={task({ task_id: 't1', assignee_ref: REVIEWER })} devUser={REVIEWER} onChanged={onChanged} />);
     expect(screen.queryByRole('form', { name: 'Hủy việc đã giao' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }));
@@ -85,7 +89,7 @@ describe('HumanTaskActions', () => {
     fireEvent.change(screen.getByLabelText('Tham chiếu (mỗi dòng một mục, tùy chọn)'), { target: { value: 'ảnh-1\n\n ảnh-2 ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gửi kết quả' }));
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã gửi kết quả');
+    expect(await toasts().findByText(/Đã gửi kết quả/)).toBeInTheDocument();
     const [call] = stub.callsTo('/api/v1/tasks/t1/result');
     expect(call.method).toBe('POST');
     expect(call.body).toEqual({ outcome: 'cannot_do', summary: 'Thiết bị không truy cập được', refs: ['ảnh-1', 'ảnh-2'] });
@@ -102,7 +106,7 @@ describe('HumanTaskActions', () => {
       return attempt === 1 ? errorResponse(409, 'conflict', 'Task đã có kết quả')
         : jsonResponse({ task_id: 't2', status: 'cancelled', outcome: 'cannot_do', version: 3, processing_status: 'accepted' }, 202);
     });
-    render(<HumanTaskActions task={task({ task_id: 't2' })} devUser={MANAGER} onChanged={vi.fn()} />);
+    renderWithToaster(<HumanTaskActions task={task({ task_id: 't2' })} devUser={MANAGER} onChanged={vi.fn()} />);
     expect(screen.queryByRole('button', { name: 'Gửi kết quả' })).not.toBeInTheDocument();
 
     // Hủy là thao tác không hoàn tác: form chỉ mở sau khi bấm "Hủy việc" ở thanh đáy, "Không hủy" thì đóng lại.
@@ -114,9 +118,9 @@ describe('HumanTaskActions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hủy việc' }));
     fireEvent.change(screen.getByLabelText('Lý do hủy (tùy chọn)'), { target: { value: 'Không còn cần' } });
     fireEvent.click(screen.getByRole('button', { name: 'Hủy việc' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 409');
+    expect(await toasts().findByRole('alert')).toHaveTextContent('Task đã có kết quả');
     fireEvent.click(screen.getByRole('button', { name: 'Hủy việc' }));
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Đã hủy việc'));
+    expect(await toasts().findByText(/Đã hủy việc/)).toBeInTheDocument();
     expect(stub.callsTo('/cancel').map((call) => call.body)).toEqual([{ reason: 'Không còn cần' }, { reason: 'Không còn cần' }]);
   });
 

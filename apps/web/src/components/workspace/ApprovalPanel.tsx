@@ -18,6 +18,7 @@ import {
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner, ApiLoading } from '../common/ApiStateBanner';
+import { toastApiError } from '../common/Toaster';
 import { LoadingRegion } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
 import { X, ShieldCheck } from 'lucide';
@@ -301,14 +302,14 @@ function Candidates({ candidates, recipient }: { candidates: string[]; recipient
             return (
               // Cột quyết định hẹp (320px): tên chiếm trọn dòng đầu, badge xuống dòng dưới — không cắt tên.
               <li key={ref} className={`flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-md border px-2 py-1.5 ${
-                ref === recipient ? 'border-[var(--blue)] bg-[var(--blue-soft)]/40' : 'border-[var(--border)]'}`}>
+                ref === recipient ? 'border-[var(--selected)] bg-[var(--selected-soft)]' : 'border-[var(--border)]'}`}>
                 <RefName refId={ref} className="min-w-0 basis-full" />
                 {member && (
                   <span className={`badge ${member.availability === 'available' ? 'green' : ''}`}>
                     {t(member.availability === 'available' ? 'common.available' : 'common.unavailable')}
                   </span>
                 )}
-                {ref === recipient && <span className="badge blue">{t('approval.chosen')}</span>}
+                {ref === recipient && <span className="badge info">{t('approval.chosen')}</span>}
               </li>
             );
           })}
@@ -376,9 +377,10 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
         setHandoffAttempt(0);
       }
     } catch (cause) {
-      setDecisionError(
-        asApiError(cause)
-      );
+      const failure = asApiError(cause);
+      setDecisionError(failure);
+      // Lỗi duyệt → toast đỏ; lỗi lịch có khối hướng dẫn riêng, 409 giữ thêm nút tải bản mới nhất ngay tại thẻ.
+      if (!calendarErrorCode(failure.code)) toastApiError(failure);
     } finally {
       setSubmitting(false);
     }
@@ -633,7 +635,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                       key={value}
                       className={`block rounded-lg border p-2.5 cursor-pointer transition-colors ${
                         choice === value
-                          ? 'border-[var(--blue)] bg-[var(--blue-soft)]/50'
+                          ? 'border-[var(--selected)] bg-[var(--selected-soft)]'
                           : 'border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]'
                       }`}
                     >
@@ -662,7 +664,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                       rows={3}
                       value={comment}
                       onChange={(event) => setComment(event.target.value)}
-                      className="w-full resize-none rounded-lg border border-[var(--input)] bg-[var(--background)] p-2 outline-none focus:border-[var(--ring)]"
+                      className="control w-full resize-none"
                     />
                     {commentError && (
                       <p role="alert" className="mt-1 text-xs text-[var(--red)]">
@@ -671,9 +673,9 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                     )}
                   </div>
 
-                  {decisionError && (
-                    <div role="alert" className="space-y-2">
-                      {decisionCalendarError ? <CalendarErrorNotice code={decisionCalendarError} /> : <ApiErrorBanner error={decisionError} />}
+                  {decisionError && (decisionCalendarError || decisionError.kind === 'conflict') && (
+                    <div className="space-y-2">
+                      {decisionCalendarError && <div role="alert"><CalendarErrorNotice code={decisionCalendarError} /></div>}
                       {decisionError.kind === 'conflict' && (
                         <button type="button" className="btn ghost text-xs" onClick={approval.reload}>
                           {t('approval.panel.reloadLatest')}

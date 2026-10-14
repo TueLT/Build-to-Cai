@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { renderWithToaster } from '../../test/renderWithToaster';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatAppearanceSettings, ModelSettingsPanel, SettingsView } from './SettingsView';
@@ -54,7 +55,7 @@ describe('SettingsView (Spec 033)', () => {
       current = { ...current, ...values, version: 3 } as typeof VIEW;
       return jsonResponse(current);
     }));
-    render(<ModelSettingsPanel devUser={MANAGER} />);
+    renderWithToaster(<ModelSettingsPanel devUser={MANAGER} />);
 
     const tokens = await screen.findByRole('spinbutton', { name: /token đầu ra/ });
     const save = screen.getByRole('button', { name: 'Lưu cài đặt' });
@@ -89,7 +90,7 @@ describe('SettingsView (Spec 033)', () => {
 
   it('lịch sử: "Dùng lại" điền giá trị bản cũ vào form, bấm Lưu mới áp dụng', async () => {
     const stub = stubFetch(settingsHandler(VIEW, () => jsonResponse({ ...VIEW, version: 3 })));
-    render(<ModelSettingsPanel devUser={MANAGER} />);
+    renderWithToaster(<ModelSettingsPanel devUser={MANAGER} />);
 
     const history = await screen.findByRole('region', { name: 'Lịch sử thay đổi' });
     const items = await within(history).findAllByRole('listitem');
@@ -113,7 +114,7 @@ describe('SettingsView (Spec 033)', () => {
   it('ngưỡng tóm tắt hội thoại (Spec 055 §7): mặc định 50/75, cần 0 < mềm < cứng ≤ 100', async () => {
     const stub = stubFetch(settingsHandler({ ...VIEW, compaction_soft_pct: 50, compaction_hard_pct: 75 } as typeof VIEW,
       (body) => jsonResponse({ ...VIEW, ...body, version: 3 })));
-    render(<ModelSettingsPanel devUser={MANAGER} />);
+    renderWithToaster(<ModelSettingsPanel devUser={MANAGER} />);
 
     const soft = await screen.findByRole('spinbutton', { name: 'Ngưỡng mềm (%)' });
     const hard = screen.getByRole('spinbutton', { name: 'Ngưỡng cứng (%)' });
@@ -132,7 +133,7 @@ describe('SettingsView (Spec 033)', () => {
 
   it('budget token và thời gian chạy (Spec 036): trần env, token cây không nhỏ hơn token một run', async () => {
     const stub = stubFetch(settingsHandler(VIEW, (body) => jsonResponse({ ...VIEW, ...body, version: 3 })));
-    render(<ModelSettingsPanel devUser={MANAGER} />);
+    renderWithToaster(<ModelSettingsPanel devUser={MANAGER} />);
 
     const runTokens = await screen.findByRole('spinbutton', { name: 'Token tối đa mỗi lượt chạy (vào + ra)' });
     const treeTokens = screen.getByRole('spinbutton', { name: 'Token tối đa mỗi lượt chạy gồm agent con (vào + ra)' });
@@ -158,7 +159,7 @@ describe('SettingsView (Spec 033)', () => {
   it('deployment tắt tóm tắt suy nghĩ: chỉ chọn được "Tắt"', async () => {
     stubFetch(settingsHandler({ ...VIEW, default_reasoning_summary: 'off', effective_reasoning_summary: 'off',
       reasoning_summary_available: false }));
-    render(<ModelSettingsPanel devUser={MANAGER} />);
+    renderWithToaster(<ModelSettingsPanel devUser={MANAGER} />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Chế độ tóm tắt suy nghĩ' }));
     expect(screen.getByRole('option', { name: 'Chi tiết' })).toHaveAttribute('aria-disabled', 'true');
@@ -167,7 +168,7 @@ describe('SettingsView (Spec 033)', () => {
 
   it('tranh chấp version (409) tải lại và báo', async () => {
     const stub = stubFetch(settingsHandler(VIEW, () => errorResponse(409, 'conflict', 'Thiết lập đã được sửa.')));
-    render(<ModelSettingsPanel devUser={MANAGER} />);
+    renderWithToaster(<ModelSettingsPanel devUser={MANAGER} />);
 
     fireEvent.change(await screen.findByRole('spinbutton', { name: /token đầu ra/ }), { target: { value: '100' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu cài đặt' }));
@@ -232,7 +233,7 @@ describe('ChatAppearanceSettings', () => {
   afterEach(() => { setChatLayout('stream'); window.localStorage.removeItem(CHAT_LAYOUT_KEY); });
 
   it('mặc định Slack cột giữa; chọn Slack sát trái / hai phía thì lưu trên trình duyệt, chọn lại cột giữa thì đổi lại', () => {
-    render(<ChatAppearanceSettings />);
+    renderWithToaster(<ChatAppearanceSettings />);
     const stream = screen.getByRole('radio', { name: /Slack – cột giữa/ });
     const wide = screen.getByRole('radio', { name: /Slack – sát trái/ });
     const split = screen.getByRole('radio', { name: /Hai phía/ });
@@ -247,7 +248,7 @@ describe('ChatAppearanceSettings', () => {
     fireEvent.click(wide);
     expect(wide).toBeChecked();
     expect(window.localStorage.getItem(CHAT_LAYOUT_KEY)).toBe('wide');
-    expect(screen.getByRole('status')).toHaveTextContent('Đã lưu.');
+    expect(within(screen.getByRole('region', { name: 'Thông báo' })).getByText('Đã lưu.')).toBeInTheDocument();
 
     fireEvent.click(split);
     expect(split).toBeChecked();

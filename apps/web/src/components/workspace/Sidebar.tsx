@@ -413,7 +413,7 @@ const SidebarView: React.FC<SidebarProps> = ({
               }}
               className={`mb-1 mt-1 rounded-lg p-1.5 transition-colors ${
                 draggingAgentId || draggingPinnedId ? 'outline-dashed outline-2 -outline-offset-2 outline-[var(--border)]' : ''} ${
-                dropActive ? 'bg-[var(--blue-soft)]/50 outline-[var(--blue)]' : ''} ${
+                dropActive ? 'bg-[var(--selected-soft)] outline-[var(--selected)]' : ''} ${
                 draggingPinnedId && !dropActive ? 'outline-[var(--red)]' : ''}`}
             >
               {pinnedRows.length === 0 && (
@@ -492,7 +492,7 @@ const SidebarView: React.FC<SidebarProps> = ({
                         aria-pressed="true"
                         aria-label={t('nav.unpinAgent', { name: row.name })}
                         onClick={() => { if (open) setOpenPinnedId(null); void pinned.togglePin(row.id); }}
-                        className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-md bg-[var(--background)] text-[var(--blue)] opacity-0 shadow-sm transition hover:bg-[var(--secondary)] focus-visible:opacity-100 group-hover:opacity-100"
+                        className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-md bg-[var(--background)] text-[var(--foreground)] opacity-0 shadow-sm transition hover:bg-[var(--secondary)] focus-visible:opacity-100 group-hover:opacity-100"
                       >
                         <MorphIcon icon={PinOff} size={11} />
                       </button>
@@ -580,7 +580,7 @@ const SidebarView: React.FC<SidebarProps> = ({
             value: p.id as PersonaId,
             label: p.full,
             icon: (
-              <div className="w-6 h-6 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-xs flex-none">
+              <div className="w-6 h-6 rounded-full bg-[var(--info-soft)] text-[var(--info)] flex items-center justify-center font-semibold text-xs flex-none">
                 {p.initials}
               </div>
             ),
@@ -595,9 +595,9 @@ const SidebarView: React.FC<SidebarProps> = ({
               type="button"
               onClick={toggle}
               aria-label={t('common.switchPersona', 'Chuyển nhân vật')}
-              className="flex items-center gap-2.5 w-full px-2 py-2 rounded-lg bg-[var(--secondary)]/60 hover:bg-[var(--secondary)] border border-[var(--border)] transition-colors text-left cursor-pointer focus:outline-none focus:ring-1 focus:ring-[var(--ring)]"
+              className="flex items-center gap-2.5 w-full px-2 py-2 rounded-lg bg-[var(--secondary)]/60 hover:bg-[var(--secondary)] border border-[var(--border)] transition-colors text-left cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ring)]"
             >
-              <div className="w-7 h-7 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-xs flex-none">
+              <div className="w-7 h-7 rounded-full bg-[var(--info-soft)] text-[var(--info)] flex items-center justify-center font-semibold text-xs flex-none">
                 {currentPersona.initials}
               </div>
               <div className="flex-1 min-w-0">
@@ -618,7 +618,7 @@ const SidebarView: React.FC<SidebarProps> = ({
         <button
           type="button"
           onClick={onLogout}
-          className="flex items-center gap-2 w-full mt-1.5 px-2 py-1.5 rounded-lg text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors cursor-pointer focus:outline-none focus:ring-1 focus:ring-[var(--ring)]"
+          className="flex items-center gap-2 w-full mt-1.5 px-2 py-1.5 rounded-lg text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ring)]"
         >
           <MorphIcon icon={LogOut} size={14} />
           <span>{t('auth.logout', 'Đăng xuất')}</span>

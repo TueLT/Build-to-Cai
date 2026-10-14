@@ -81,7 +81,7 @@ function ExpandedHtml({ name, html, onDownload, onClose }: {
     <div role="dialog" aria-modal="true" aria-label={t('files.htmlPreview.dialog', { name })}
       className="fixed inset-0 z-50 flex flex-col bg-[var(--background)]">
       <div className="flex flex-none items-center gap-2 border-b border-[var(--border)] px-4 py-2">
-        <MorphIcon icon={FileText} size={14} className="flex-none text-[var(--blue)]" />
+        <MorphIcon icon={FileText} size={14} className="flex-none text-[var(--muted-foreground)]" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--foreground)]" title={name}>{name}</span>
         <button type="button" className="btn ghost !h-7 gap-1 text-xs" onClick={onDownload}
           aria-label={t('files.download', { name })}>
@@ -131,7 +131,7 @@ export function HtmlPreview({ attachment, devUser, sizeLabel, onDownload, fallba
     <div data-testid="html-preview"
       className="w-full overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)]">
       <div className="flex items-center gap-2 border-b border-[var(--border)] px-2.5 py-1.5 text-xs">
-        <MorphIcon icon={FileText} size={14} className="flex-none text-[var(--blue)]" />
+        <MorphIcon icon={FileText} size={14} className="flex-none text-[var(--muted-foreground)]" />
         <span className="min-w-0 max-w-[20rem] truncate font-medium text-[var(--foreground)]" title={name}>{name}</span>
         <span className="text-[var(--muted-foreground)]">{sizeLabel}</span>
         <span className="flex-1" />

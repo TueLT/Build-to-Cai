@@ -97,7 +97,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
               value={text}
               onChange={(event) => setText(event.target.value)}
               placeholder={t('newTaskModal.placeholder')}
-              className="w-full border border-[var(--input)] rounded-lg p-2 bg-[var(--background)] outline-none focus:border-[var(--ring)] resize-none"
+              className="control w-full resize-none"
             />
           </div>
 

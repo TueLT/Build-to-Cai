@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { renderWithToaster } from '../../test/renderWithToaster';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminView } from './AdminView';
 import { TemplateChangesTab } from './TemplateChangesTab';
@@ -118,12 +119,12 @@ describe('TemplateChangesTab', () => {
 
   it('Duyệt gửi decision qua route approval chung với revision + expected_version', async () => {
     const stub = stubFetch(handler);
-    render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
+    renderWithToaster(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
     fireEvent.click((await screen.findAllByRole('button', { name: 'Duyệt' }))[0]);
     await waitFor(() => expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')).toHaveLength(1));
     expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')[0].body).toMatchObject({
       proposal_revision: 1, expected_version: 0, choice: 'approve' });
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã ghi quyết định');
+    expect(await within(screen.getByRole('region', { name: 'Thông báo' })).findByText(/Đã ghi quyết định/)).toBeInTheDocument();
   });
 
   it('Từ chối mở hộp thoại nhập lý do; không có lý do thì không xác nhận được, có thì gửi reject kèm lý do', async () => {

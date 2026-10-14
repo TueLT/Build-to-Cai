@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { errorResponse, jsonResponse, stubFetch } from '../../../test/apiStub';
 import { WidgetAttachment, isWidgetAttachment, parseWidgetDocument } from './WidgetAttachment';
+import { renderWithToaster } from '../../../test/renderWithToaster';
 
 const ATTACHMENT = {
   file_id: 'cf_9', name: 'don-tre.widget.html', kind: 'text' as const, mime_type: 'text/html', size_bytes: 10, deleted: false,
@@ -29,7 +30,7 @@ describe('thẻ widget đính kèm (tool widget_render)', () => {
       if (url.endsWith('/me/workspace/widgets') && init?.method === 'POST') return jsonResponse({ widget: {}, layout: {} }, 201);
       return undefined;
     });
-    render(<WidgetAttachment attachment={ATTACHMENT} devUser="user-a" fallback={<p>fallback</p>} />);
+    renderWithToaster(<WidgetAttachment attachment={ATTACHMENT} devUser="user-a" fallback={<p>fallback</p>} />);
     const pin = await screen.findByRole('button', { name: /Ghim vào workspace/ });
     await waitFor(() => expect(pin).toBeEnabled());
     fireEvent.click(pin);
@@ -46,11 +47,11 @@ describe('thẻ widget đính kèm (tool widget_render)', () => {
       }
       return undefined;
     });
-    render(<WidgetAttachment attachment={ATTACHMENT} devUser="user-a" fallback={<p>fallback</p>} />);
+    renderWithToaster(<WidgetAttachment attachment={ATTACHMENT} devUser="user-a" fallback={<p>fallback</p>} />);
     const pin = await screen.findByRole('button', { name: /Ghim vào workspace/ });
     await waitFor(() => expect(pin).toBeEnabled());
     fireEvent.click(pin);
-    expect(await screen.findByRole('alert')).toHaveTextContent('không ghim được');
+    expect(await screen.findByRole('alert')).toHaveTextContent('không ghim được'); // toast đỏ
     expect(screen.getByRole('button', { name: /Ghim vào workspace/ })).toBeEnabled();
   });
 });

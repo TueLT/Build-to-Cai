@@ -11,6 +11,7 @@ import { ChevronDown, ChevronRight, Search, X } from 'lucide';
 import { CaiMascot } from '../../common/CaiMascot';
 import { MorphIcon } from '../../common/MorphIcon';
 import { Modal } from '../../common/Modal';
+import { toast, toastApiError, toastSuccess } from '../../common/Toaster';
 import { agentMascotColor } from '../../../lib/agentMascotColor';
 import type { CaiMascotColor } from '../../../lib/caiMascotSprite';
 import { AgentCreateForm, hasAgentDraft } from '../AgentCreateForm';
@@ -95,18 +96,10 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
   const [confirm, setConfirm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<ApiError | null>(null);
-  const [toastText, setToastText] = useState('');
-  const [toastShown, setToastShown] = useState(false);
-  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const editorRef = useRef<HTMLDivElement>(null);
 
-  const toast = useCallback((message: string) => {
-    setToastText(message);
-    setToastShown(true);
-    clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToastShown(false), 3200);
-  }, []);
-  useEffect(() => () => clearTimeout(toastTimer.current), []);
+  // Thông báo kết quả dùng toast chung (common/Toaster): 5 giây, góc trên bên phải; mặc định là thao tác hợp lệ.
+  const notify = useCallback((message: string, severity: 'success' | 'warning' | 'error' = 'success') => { toast(message, { severity }); }, []);
 
   const fetchView = useCallback(async () => {
     setLoad({ state: 'loading' });
@@ -201,13 +194,13 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
       setCreationOptions(await getAgentCreationOptions({ devUser }));
       setCreating(true);
     } catch (cause) {
-      setLifecycleError(asApiError(cause));
+      toastApiError(cause);
     }
   };
 
   const agentCreated = async (receipt: AgentLifecycleReceipt) => {
     setCreating(false);
-    toast(tr('Đã thêm agent {{id}} (v{{v}}).', { id: receipt.agent_id, v: receipt.template_version }));
+    toastSuccess(tr('Đã thêm agent {{id}} (v{{v}}).', { id: receipt.agent_id, v: receipt.template_version }));
     announceTemplateVersion(receipt.template_version, 'template-editor');
     await fetchView();
     select(`agent:${receipt.agent_id}`);
@@ -221,11 +214,13 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
     try {
       const receipt = await setAgentStatus(id, { expected_template_version: version, disabled: !disabled }, { devUser });
       setConfirmDisable(false);
-      toast(tr(disabled ? 'Đã bật lại agent {{id}} (v{{v}}).' : 'Đã tắt agent {{id}} (v{{v}}).', { id, v: receipt.template_version }));
+      toastSuccess(tr(disabled ? 'Đã bật lại agent {{id}} (v{{v}}).' : 'Đã tắt agent {{id}} (v{{v}}).', { id, v: receipt.template_version }));
       announceTemplateVersion(receipt.template_version, 'template-editor');
       await fetchView();
     } catch (cause) {
+      // Toast đỏ; dòng trong hộp xác nhận tắt agent vẫn giữ (lifecycleError) vì người dùng đang nhìn hộp đó.
       setLifecycleError(asApiError(cause));
+      toastApiError(cause);
     } finally {
       setLifecycleBusy(false);
     }
@@ -242,16 +237,18 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
       setNote('');
       setConfirm(false);
       setEditingAgent(null);
-      toast(tr('Đã lưu thành v{{v}}.', { v: receipt.template_version }));
+      toastSuccess(tr('Đã lưu thành v{{v}}.', { v: receipt.template_version }));
       announceTemplateVersion(receipt.template_version, 'template-editor');
       await fetchView();
     } catch (cause) {
+      // Toast đỏ, đồng thời giữ khối chi tiết lỗi (kèm nút tải lại khi 409) bên cạnh thanh lưu.
       setSaveError(asApiError(cause));
+      toastApiError(cause);
     } finally {
       setSaving(false);
     }
   };
-  const discard = () => { setDraft(clone(base)); setEditingAgent(null); setNote(''); setConfirm(false); setSaveError(null); toast(tr('Đã hủy thay đổi chưa lưu.')); };
+  const discard = () => { setDraft(clone(base)); setEditingAgent(null); setNote(''); setConfirm(false); setSaveError(null); toastSuccess(tr('Đã hủy thay đổi chưa lưu.')); };
 
   if (load.state === 'loading' && !ready) return <div className="tpl"><div className="editor" aria-busy="true"><div className="state" role="status">{tr('Đang đọc cấu hình Template…')}</div></div></div>;
   if (load.state === 'forbidden') {
@@ -284,7 +281,7 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
     { title: tr('Phòng, quy tắc, lịch'), ids: ['rooms', 'rules', 'triggers'] },
     ...(model.skillIds.length ? [{ title: tr('Kỹ năng'), ids: model.skillIds.map((f) => `skill:${f}`) }] : []),
   ];
-  const ctx: EditorContext = { model, base, draft, v, open, setOpen, forgetOpen, update, toast, devUser };
+  const ctx: EditorContext = { model, base, draft, v, open, setOpen, forgetOpen, update, toast: notify, devUser };
   const statusClass = errCount ? 'bad' : dirtyCount ? 'warn' : 'ok';
   const statusText = errCount ? tr('{{n}} lỗi cần sửa', { n: errCount }) : dirtyCount ? tr('{{n}} thay đổi chưa lưu', { n: dirtyCount }) : tr('Không có thay đổi so với v{{v}}', { v: version });
   const grouped = new Map<string, typeof changes>();
@@ -413,7 +410,6 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
                           onClick={() => { setConfirmName(''); setLifecycleError(null); setConfirmDisable(true); }}>{tr('Tắt agent')}</button>
                       )}
                     </div>
-                    {lifecycleError && !confirmDisable ? <p className="err" role="alert">{lifecycleError.message}</p> : null}
                     {/* Nút xóa chỉ là bản mẫu: hỏi gõ tên rồi báo tính năng đang bị hệ thống tắt, không gọi API, không xóa gì. */}
                     <div className="tp-danger-row tp-danger-row-sep">
                       <div>
@@ -507,7 +503,7 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
                 <p>{tr('Agent sẽ không nhận request hay lịch chạy mới và bị ẩn khỏi danh sách giao việc. Lịch sử được giữ; bật lại được sau.')}</p>
                 <label className="block space-y-1">
                   <span>{tr('Gõ đúng tên agent để xác nhận:')} <strong className="select-none" onCopy={blockClipboard} onCut={blockClipboard} onContextMenu={blockClipboard}>{agentName}</strong></span>
-                  <input className="w-full rounded-lg border border-[var(--input)] bg-[var(--background)] px-3 py-2 text-sm" autoFocus autoComplete="off" {...noClipboardProps}
+                  <input className="control w-full" autoFocus autoComplete="off" {...noClipboardProps}
                     spellCheck={false} aria-label={tr('Tên agent để xác nhận')} value={confirmName} onChange={(ev) => setConfirmName(ev.target.value)} />
                 </label>
                 {lifecycleError ? <p role="alert" className="text-[var(--red)]">{lifecycleError.message}</p> : null}
@@ -539,14 +535,13 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
                 <p>{tr('Agent sẽ bị xóa vĩnh viễn khỏi Template và không thể hoàn tác.')}</p>
                 <label className="block space-y-1">
                   <span>{tr('Gõ đúng tên agent để xác nhận:')} <strong className="select-none" onCopy={blockClipboard} onCut={blockClipboard} onContextMenu={blockClipboard}>{agentName}</strong></span>
-                  <input className="w-full rounded-lg border border-[var(--input)] bg-[var(--background)] px-3 py-2 text-sm" autoFocus autoComplete="off" {...noClipboardProps}
+                  <input className="control w-full" autoFocus autoComplete="off" {...noClipboardProps}
                     spellCheck={false} aria-label={tr('Tên agent để xác nhận')} value={confirmName} onChange={(ev) => setConfirmName(ev.target.value)} />
                 </label>
               </div>
             </Modal>
           );
         })() : null}
-        <div className={`toast${toastShown ? ' show' : ''}`} role="status" aria-live="polite">{toastText}</div>
       </div>
     </Ctx.Provider>
   );

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Pin, Sparkles } from 'lucide';
 import { asApiError, fetchFileContent, pinWorkspaceWidget, type MessageAttachment } from '../../../api/client';
+import { toast } from '../../common/Toaster';
 import { MorphIcon } from '../../common/MorphIcon';
 import { HtmlCard } from './HtmlCard';
 import { workspaceErrorMessage } from './useWorkspace';
@@ -38,7 +39,6 @@ export function WidgetAttachment({ attachment, devUser, fallback }: {
   const [card, setCard] = useState<{ title: string; html: string } | null>(null);
   const [failed, setFailed] = useState(false);
   const [pin, setPin] = useState<'idle' | 'saving' | 'pinned'>('idle');
-  const [pinError, setPinError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -51,13 +51,12 @@ export function WidgetAttachment({ attachment, devUser, fallback }: {
 
   const pinToWorkspace = async () => {
     setPin('saving');
-    setPinError(null);
     try {
       await pinWorkspaceWidget({ file_id: attachment.file_id, add_to_layout: true }, { devUser });
       setPin('pinned');
     } catch (cause) {
       setPin('idle');
-      setPinError(workspaceErrorMessage(asApiError(cause)));
+      toast(workspaceErrorMessage(asApiError(cause)), { severity: 'error' });
     }
   };
 
@@ -78,7 +77,6 @@ export function WidgetAttachment({ attachment, devUser, fallback }: {
           {pinned ? t('intelligentWs.card.pinned') : pin === 'saving' ? t('intelligentWs.card.pinning') : t('intelligentWs.card.pin')}
         </button>
       </header>
-      {pinError && <p role="alert" className="px-4 pb-2 text-xs text-[var(--red)]">{pinError}</p>}
       <div className="px-4 pb-4">
         {card ? <HtmlCard html={card.html} title={title} /> : (
           <div aria-busy="true" className="iw-shimmer h-24 rounded-lg" />

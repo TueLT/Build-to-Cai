@@ -39,12 +39,12 @@ const KIND_TONE: Record<string, string> = {
   'task.cancelled': 'text-[var(--red)]',
   'approval.requested': 'text-[var(--amber)]',
   'access.requested': 'text-[var(--amber)]',
-  'task.assigned': 'text-[var(--blue)]',
+  'task.assigned': 'text-[var(--info)]',
   'routine.alert': 'text-[var(--green)]',
   'routine.failed': 'text-[var(--red)]',
-  'agent.message': 'text-[var(--blue)]',
+  'agent.message': 'text-[var(--info)]',
   'room.question': 'text-[var(--amber)]',
-  'room.mention': 'text-[var(--blue)]',
+  'room.mention': 'text-[var(--info)]',
 };
 
 interface TopbarProps {
@@ -267,8 +267,8 @@ const TopbarView: React.FC<TopbarProps> = ({
                       className="relative cursor-pointer py-2.5 pl-6 pr-4 text-left transition-colors hover:bg-[var(--secondary)]/60 group"
                     >
                       {/* Chấm xanh = chưa đọc; đã đọc thì chữ nhạt đi, không cần icon trạng thái. */}
-                      {!item.read_at && <span aria-hidden className="absolute left-2.5 top-[15px] h-1.5 w-1.5 rounded-full bg-[var(--blue)]" />}
-                      <p className={`line-clamp-2 break-words text-xs leading-snug group-hover:text-[var(--blue)] ${
+                      {!item.read_at && <span aria-hidden className="absolute left-2.5 top-[15px] h-1.5 w-1.5 rounded-full bg-[var(--info)]" />}
+                      <p className={`line-clamp-2 break-words text-xs leading-snug group-hover:underline ${
                         item.read_at ? 'text-[var(--muted-foreground)]' : 'font-medium text-[var(--foreground)]'
                       }`}>
                         {humanize(item.summary)}
@@ -311,7 +311,7 @@ const TopbarView: React.FC<TopbarProps> = ({
                         onViewAllTasks();
                         setIsNotificationsOpen(false);
                       }}
-                      className="ml-auto flex cursor-pointer items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-[var(--blue)] transition-colors hover:bg-[var(--blue-soft)]/40 dark:hover:bg-[var(--blue)]/10"
+                      className="ml-auto flex cursor-pointer items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)]"
                     >
                       <span>{t('notifications.viewAllTasks')}</span>
                       <MorphIcon icon={ArrowRight} size={12} />

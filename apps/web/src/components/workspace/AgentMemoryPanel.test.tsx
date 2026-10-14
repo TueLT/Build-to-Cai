@@ -1,7 +1,11 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { AgentMemoryPanel } from './AgentMemoryPanel';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
+import { renderWithToaster } from '../../test/renderWithToaster';
+
+/** Kết quả thao tác (đã lưu, đã xóa…) là thông báo đẩy (common/Toaster), nằm ngoài panel. */
+const toasts = () => within(screen.getByRole('region', { name: 'Thông báo' }));
 
 /** Test panel Memory (Spec 054): dữ liệu tổng hợp theo contract `/api/v1/agents/{id}/memory*`, không gọi API thật. */
 const USER = 'user-sample-admin';
@@ -30,7 +34,7 @@ describe('AgentMemoryPanel', () => {
       if (url.includes('/memory/content')) return jsonResponse(CONTENT);
       return undefined;
     });
-    render(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
+    renderWithToaster(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
     await waitFor(() => expect(screen.getAllByTestId('agent-memory-file').length).toBe(2));
     expect(screen.getByText(/MEMORY\.md/)).toBeTruthy();
     fireEvent.click(screen.getAllByTestId('agent-memory-file')[0]);
@@ -50,13 +54,13 @@ describe('AgentMemoryPanel', () => {
       if (url.includes('/memory/content')) return jsonResponse(CONTENT);
       return undefined;
     });
-    render(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
+    renderWithToaster(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
     await waitFor(() => expect(screen.getAllByTestId('agent-memory-file').length).toBe(2));
     fireEvent.click(screen.getAllByTestId('agent-memory-file')[0]);
     const textarea = await waitFor(() => screen.getByLabelText(/Nội dung file memory/) as HTMLTextAreaElement);
     fireEvent.change(textarea, { target: { value: '- bản sửa của người' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Đã lưu'));
+    expect(await toasts().findByText(/Đã lưu/)).toBeInTheDocument();
   });
 
   it('xóa file gọi DELETE và làm mới danh sách', async () => {
@@ -70,12 +74,12 @@ describe('AgentMemoryPanel', () => {
       if (url.includes('/memory/content')) return jsonResponse(CONTENT);
       return undefined;
     });
-    render(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
+    renderWithToaster(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
     await waitFor(() => expect(screen.getAllByTestId('agent-memory-file').length).toBe(2));
     fireEvent.click(screen.getAllByTestId('agent-memory-file')[0]);
     await waitFor(() => expect(screen.getByTestId('agent-memory-editor')).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Xóa' }));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Đã xóa'));
+    expect(await toasts().findByText(/Đã xóa/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('agent-memory-empty')).toBeTruthy());
   });
 
@@ -98,12 +102,12 @@ describe('AgentMemoryPanel', () => {
       if (url.includes('/memory/content')) return jsonResponse(CONTENT);
       return undefined;
     });
-    render(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
+    renderWithToaster(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
     await waitFor(() => expect(screen.getAllByTestId('agent-memory-file').length).toBe(2));
     const input = screen.getByLabelText(/Tạo file memory mới/) as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'notes/testing.md' } });
     fireEvent.click(screen.getByRole('button', { name: 'Tạo file' }));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Đã tạo file memory.'));
+    expect(await toasts().findByText(/Đã tạo file memory./)).toBeInTheDocument();
     // PUT gửi đúng path đã chuẩn hóa + nội dung rỗng.
     const put = stub.callsTo('/memory/content').find((call) => call.method === 'PUT');
     expect(put?.body).toEqual({ path: '/memories/shared/notes/testing.md', content: '' });
@@ -122,19 +126,19 @@ describe('AgentMemoryPanel', () => {
       if (url.includes('/memory/content')) return jsonResponse(CONTENT);
       return undefined;
     });
-    render(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
+    renderWithToaster(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
     await waitFor(() => expect(screen.getAllByTestId('agent-memory-file').length).toBe(2));
     const input = screen.getByLabelText(/Tạo file memory mới/) as HTMLInputElement;
     fireEvent.change(input, { target: { value: '/memories/shared/MEMORY.md' } });
     fireEvent.click(screen.getByRole('button', { name: 'Tạo file' }));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('đang mở để sửa'));
+    expect(await toasts().findByText(/đang mở để sửa/)).toBeInTheDocument();
     const textarea = await waitFor(() => screen.getByLabelText(/Nội dung file memory/) as HTMLTextAreaElement);
     expect(textarea.value).toBe(CONTENT.content);
   });
 
   it('không có memory.read (403) thì hiện thông báo lịch sự', async () => {
     stubFetch(() => errorResponse(403, 'denied', 'missing grant'));
-    render(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
+    renderWithToaster(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
     await waitFor(() => expect(screen.getByTestId('agent-memory-no-access')).toBeTruthy());
   });
   it('Spec 063 §3: chia hai nhóm — kho chung và kho riêng của người xem; user/… tạo vào kho riêng', async () => {
@@ -151,7 +155,7 @@ describe('AgentMemoryPanel', () => {
       if (url.includes('/memory/content')) return jsonResponse(CONTENT);
       return undefined;
     });
-    render(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
+    renderWithToaster(<AgentMemoryPanel agentId={AGENT} devUser={USER} />);
     expect(await screen.findByTestId('agent-memory-shared')).toHaveTextContent('Chung');
     expect(screen.getByTestId('agent-memory-user')).toHaveTextContent('Của riêng bạn');
     fireEvent.change(screen.getByLabelText(/Tạo file memory mới/), { target: { value: 'user/ngon-ngu.md' } });

@@ -20,7 +20,7 @@ import { useResolvedTheme } from '../../../lib/theme';
 
 const TOKENS = [
   'background', 'foreground', 'card', 'secondary', 'muted-foreground', 'border',
-  'blue', 'blue-soft', 'green', 'green-soft', 'amber', 'amber-soft', 'red', 'red-soft', 'purple', 'purple-soft',
+  'blue', 'blue-soft', 'info', 'info-soft', 'green', 'green-soft', 'amber', 'amber-soft', 'red', 'red-soft', 'purple', 'purple-soft',
 ] as const;
 
 /** Bộ class cho thẻ; giữ đồng bộ với bảng class trong skill `rendering-widgets` của Template (agent dựng thẻ theo đó). */
@@ -44,7 +44,7 @@ body{overflow:hidden}
 .k-progress{height:10px;border-radius:99px;background:var(--surface);overflow:hidden}
 .k-row>.k-progress{flex:1 1 160px}
 [hidden]{display:none!important}
-.k-progress>i{display:block;height:100%;width:var(--v,0%);background:var(--tone,var(--blue));border-radius:99px;animation:k-grow .7s cubic-bezier(.16,1,.3,1) both;transform-origin:left}
+.k-progress>i{display:block;height:100%;width:var(--v,0%);background:var(--tone,var(--info));border-radius:99px;animation:k-grow .7s cubic-bezier(.16,1,.3,1) both;transform-origin:left}
 .k-list{list-style:none;margin:0;padding:0}
 .k-list>li{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .k-list>li:first-child{border-top:0}
@@ -58,9 +58,9 @@ body{overflow:hidden}
 .k-btn:hover{background:var(--surface)}
 .k-btn.primary{background:var(--fg);color:var(--bg);border-color:var(--fg)}
 .good{--tone:var(--green);color:var(--green)}.warn{--tone:var(--amber);color:var(--amber)}
-.bad{--tone:var(--red);color:var(--red)}.info{--tone:var(--blue);color:var(--blue)}
+.bad{--tone:var(--red);color:var(--red)}.info{--tone:var(--info);color:var(--info)}
 .k-note.good{background:var(--green-soft)}.k-note.warn{background:var(--amber-soft)}
-.k-note.bad{background:var(--red-soft)}.k-note.info{background:var(--blue-soft)}
+.k-note.bad{background:var(--red-soft)}.k-note.info{background:var(--info-soft)}
 .k-bar.good,.k-bar.warn,.k-bar.bad,.k-bar.info,.k-list>li.good,.k-list>li.warn,.k-list>li.bad,.k-list>li.info{color:inherit}
 @keyframes k-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -88,7 +88,7 @@ function readTokens(): string {
   return [
     `color-scheme:${document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'}`, `--bg:${value('background')}`, `--fg:${value('foreground')}`, `--surface:${value('secondary')}`,
     `--muted:${value('muted-foreground')}`, `--line:${value('border')}`,
-    ...TOKENS.filter((name) => /^(blue|green|amber|red|purple)/.test(name)).map((name) => `--${name}:${value(name)}`),
+    ...TOKENS.filter((name) => /^(blue|info|green|amber|red|purple)/.test(name)).map((name) => `--${name}:${value(name)}`),
   ].join(';');
 }
 

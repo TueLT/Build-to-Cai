@@ -10,10 +10,10 @@ export const ROW_COLUMNS = 'grid-cols-[minmax(170px,300px)_minmax(0,1fr)_64px]';
 
 /** Màu thanh theo trạng thái; class đầy đủ (không ghép chuỗi) để Tailwind quét được. */
 export const BAR_CLASS: Record<Span['status'], string> = {
-  ok: 'bg-[var(--green)]', error: 'bg-[var(--red)]', wait: 'bg-[var(--amber)]', running: 'bg-[var(--blue)] opacity-70',
+  ok: 'bg-[var(--green)]', error: 'bg-[var(--red)]', wait: 'bg-[var(--amber)]', running: 'bg-[var(--info)] opacity-70',
 };
 const DOT_CLASS: Record<Span['status'], string> = {
-  ok: 'bg-[var(--green)]', error: 'bg-[var(--red)]', wait: 'bg-[var(--amber)]', running: 'bg-[var(--blue)]',
+  ok: 'bg-[var(--green)]', error: 'bg-[var(--red)]', wait: 'bg-[var(--amber)]', running: 'bg-[var(--info)]',
 };
 
 /** Gợi ý theo loại lỗi của SDK LangSmith (backend chỉ trả tên loại, không trả nội dung lỗi). */
@@ -42,7 +42,7 @@ export function Stat({ label, value }: { label: string; value: React.ReactNode }
 export function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button type="button" aria-pressed={active} onClick={onClick}
-      className={`rounded-full border px-2.5 py-0.5 text-xs ${active ? 'border-transparent bg-[var(--blue)] text-white' : 'border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}>
+      className={`rounded-full border px-2.5 py-0.5 text-xs ${active ? 'border-transparent bg-[var(--selected)] text-[var(--background)]' : 'border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}>
       {children}
     </button>
   );

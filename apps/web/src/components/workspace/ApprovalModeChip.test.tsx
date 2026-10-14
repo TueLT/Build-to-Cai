@@ -5,6 +5,7 @@ import { ApprovalModeContext, useApprovalModeState } from '../../api/useApproval
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 import { ApprovalModeChip } from './ApprovalModeChip';
 import { ApprovalModeSettings, ModelSettingsPanel } from './SettingsView';
+import { renderWithToaster } from '../../test/renderWithToaster';
 
 /** Dữ liệu tổng hợp theo contract `/api/v1/me/preferences` (Spec 054 §1); không phải dữ liệu thật. */
 const MANAGER = 'user-sample-manager';
@@ -59,7 +60,7 @@ describe('Chế độ duyệt (Spec 054 §1)', () => {
 
   it('admin org tắt Tự động: chip khóa ở Duyệt kế hoạch và nói lý do; Cài đặt khóa lựa chọn', async () => {
     stubFetch(preferencesHandler({ ...DEFAULT_PREFS, effective_approval_mode: 'plan_first', org_auto_mode_disabled: true }));
-    render(<WithApproval><ApprovalModeChip /><ApprovalModeSettings /></WithApproval>);
+    renderWithToaster(<WithApproval><ApprovalModeChip /><ApprovalModeSettings /></WithApproval>);
 
     const chip = await screen.findByRole('button', { name: /admin của org đã tắt chế độ Tự động/ });
     expect(chip).toBeDisabled();
@@ -71,7 +72,7 @@ describe('Chế độ duyệt (Spec 054 §1)', () => {
   it('mục Cài đặt chọn chế độ, cùng trạng thái với chip', async () => {
     const stub = stubFetch(preferencesHandler(DEFAULT_PREFS, (body) => jsonResponse({
       ...DEFAULT_PREFS, approval_mode: body.approval_mode, effective_approval_mode: body.approval_mode, version: 1 })));
-    render(<WithApproval><ApprovalModeChip /><ApprovalModeSettings /></WithApproval>);
+    renderWithToaster(<WithApproval><ApprovalModeChip /><ApprovalModeSettings /></WithApproval>);
 
     const auto = await screen.findByRole('radio', { name: /^Tự động/ });
     await waitFor(() => expect(auto).toBeChecked());
@@ -100,7 +101,7 @@ describe('Chế độ duyệt (Spec 054 §1)', () => {
       if (init?.method === 'PUT') return jsonResponse({ ...view, ...JSON.parse(String(init.body)), version: 3 });
       return jsonResponse(view);
     });
-    render(<ModelSettingsPanel devUser={MANAGER} />);
+    renderWithToaster(<ModelSettingsPanel devUser={MANAGER} />);
 
     const allow = await screen.findByRole('checkbox', { name: /Cho phép chế độ Tự động/ });
     expect(allow).toBeChecked();
