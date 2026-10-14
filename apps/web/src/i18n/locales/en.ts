@@ -1533,6 +1533,8 @@ export const en: Translations = {
     promptTicket: 'Look at and handle ticket {{ref}}.',
   },
   tickets: {
+    pickOne: 'Pick a ticket from the list to see its description, status and comments.',
+    emptyDetail: 'Tickets are how you report a problem or request a change (access, data, a new capability) from admins.',
     searchPlaceholder: 'Search title or T-3',
     filtersLabel: 'Filter tickets by status',
     filters: { active: 'Open', resolved: 'Resolved', rejected: 'Rejected', all: 'All' },

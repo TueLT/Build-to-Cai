@@ -275,7 +275,18 @@ export function TicketsView({ devUser, selected, onSelect, draft = null, onDraft
           )}
         </div>
         <div className="min-w-0">
-          {selected != null && <TicketDetail key={selected} devUser={devUser} number={selected} onChanged={list.reload} />}
+          {selected != null ? <TicketDetail key={selected} devUser={devUser} number={selected} onChanged={list.reload} /> : data && (
+            // Chưa chọn ticket: cột chi tiết nói phải làm gì thay vì để trống nửa màn hình.
+            <div data-testid="ticket-detail-empty"
+              className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-[var(--radius-lg)] border border-dashed border-[var(--border)] px-6 py-10 text-center text-xs text-[var(--muted-foreground)]">
+              <p>{t(items.length ? 'tickets.pickOne' : 'tickets.emptyDetail')}</p>
+              {!items.length && data.can_create && (
+                <button type="button" className="btn !h-8" onClick={() => { setInitial(null); setCreating(true); }}>
+                  <MorphIcon icon={Plus} size={14} />{t('tickets.create')}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
       {creating && data && (
