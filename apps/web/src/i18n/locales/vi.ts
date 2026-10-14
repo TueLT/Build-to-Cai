@@ -173,6 +173,8 @@ export const vi = {
   },
   // Nhãn lỗi API cho banner chung; ưu tiên theo `code`, còn lại theo status (api/client.ts).
   apiError: {
+    server: 'Hệ thống gặp lỗi khi xử lý yêu cầu này. Thử lại sau; nếu vẫn lỗi, báo quản trị viên kèm mã tra cứu trong chi tiết kỹ thuật.',
+    technical: 'Chi tiết kỹ thuật',
     demo_configuration_only: 'Môi trường này không cho sửa cấu hình agent (chỉ bật ở local/test/demo).',
     template_not_configured: 'Tổ chức chưa có Template hiện hành. Cần seed Template trước khi dùng.',
     attendee_not_in_org: 'Có người được mời không thuộc org hoặc chưa liên kết tài khoản Google.',

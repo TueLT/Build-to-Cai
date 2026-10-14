@@ -170,6 +170,8 @@ export const en: Translations = {
   },
   // Nhãn lỗi API cho banner chung; ưu tiên theo `code`, còn lại theo status (api/client.ts).
   apiError: {
+    server: 'The system hit an error handling this request. Try again later; if it keeps failing, report it to an admin with the reference in the technical details.',
+    technical: 'Technical details',
     demo_configuration_only: 'This environment does not allow editing agent configuration (local/test/demo only).',
     template_not_configured: 'The organization has no active Template yet. Seed a Template first.',
     attendee_not_in_org: 'Some invitees are not in the org or have not linked a Google account.',
