@@ -194,7 +194,7 @@ function AppRoutes() {
     return () => controller.abort();
   }, []);
 
-  // Dùng chung cho đăng nhập và cho việc đổi danh tính trong Sidebar, để phiên không lệch devUser.
+  // Đăng nhập người mẫu: lưu phiên và đặt devUser.
   const handleSelectUser = useCallback((principalId: PersonaId) => {
     if (google) return; // Phiên Google: không đổi người bằng bộ chọn (cookie thắng header ở backend).
     saveSession(principalId);
@@ -245,7 +245,6 @@ function AppRoutes() {
               persona={persona}
               authMethod={authMethod}
               googleEmail={google?.google_email ?? null}
-              setDevUser={handleSelectUser}
               onLogout={handleLogoutClick}
             />
           )}
@@ -259,7 +258,6 @@ function WorkspaceApp({
   persona,
   authMethod,
   googleEmail,
-  setDevUser,
   onLogout,
 }: {
   /** Principal id của người đang dùng (người mẫu hoặc phiên Google); client chỉ gửi X-Dev-User với người mẫu. */
@@ -268,7 +266,6 @@ function WorkspaceApp({
   authMethod: AuthMethod;
   /** Email Google của phiên đăng nhập Google (null với người mẫu). */
   googleEmail: string | null;
-  setDevUser: (user: PersonaId) => void;
   onLogout: () => void;
 }) {
   // --- Điều hướng và giao diện ---
@@ -357,7 +354,6 @@ function WorkspaceApp({
 
   const currentPersona = persona;
   // Phiên Google: bộ chọn ở sidebar chỉ có chính mình (không đổi người được); người mẫu: cả danh sách như trước.
-  const personas = useMemo(() => (authMethod === 'google' ? { [persona.id]: persona } : DEV_PERSONAS), [authMethod, persona]);
   const directory = useDirectoryResource(devUser);
   // Agent ghim (Spec 040): một trạng thái chung cho sidebar và màn hội thoại mới.
   const pinnedAgents = usePinnedAgentsState(devUser);
@@ -711,9 +707,7 @@ function WorkspaceApp({
         currentPage={currentPage}
         onSelectPage={changePage}
         currentPersona={currentPersona}
-        onSelectPersona={setDevUser}
         onLogout={onLogout}
-        personas={personas}
         pendingTaskCount={pendingTaskCount}
         agents={directory.agents}
         activeConversationId={conversation?.conversation_id ?? null}

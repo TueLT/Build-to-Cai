@@ -118,7 +118,6 @@ export const vi = {
     selectPlaceholder: 'Chọn…',
     selectedCount: '{{count}} mục đã chọn',
     closeEsc: 'Đóng (Esc)',
-    switchPersona: 'Chuyển danh tính',
     notifications: 'Thông báo',
     // Vùng toast (Toaster): tên khác chuông/bảng "Thông báo" để trình đọc màn hình phân biệt.
     statusMessages: 'Thông báo trạng thái',

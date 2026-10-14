@@ -117,7 +117,6 @@ export const en: Translations = {
     selectPlaceholder: 'Select…',
     selectedCount: '{{count}} selected',
     closeEsc: 'Close (Esc)',
-    switchPersona: 'Switch identity',
     notifications: 'Notifications',
     statusMessages: 'Status messages',
     toggleTheme: 'Toggle Theme',

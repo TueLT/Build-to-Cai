@@ -1,10 +1,9 @@
 import { compareAgentNames } from '../../lib/agentOrder';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavPage, Persona, PersonaId } from '../../types/cai-workspace';
+import { NavPage, Persona } from '../../types/cai-workspace';
 import { runnableAgents, type AgentOption } from '../../api/useDirectory';
 import { MorphIcon } from '../common/MorphIcon';
-import { Dropdown } from '../common/Dropdown';
 import { CaiMascot } from '../common/CaiMascot';
 import type { CaiMascotAnim, CaiMascotColor } from '../../lib/caiMascotSprite';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
@@ -91,9 +90,7 @@ interface SidebarProps {
   currentPage: NavPage;
   onSelectPage: (page: NavPage) => void;
   currentPersona: Persona;
-  onSelectPersona: (personaId: PersonaId) => void;
   onLogout: () => void;
-  personas: Record<string, Persona>;
   pendingTaskCount: number;
   /** Agent đích thật (GET /agents). */
   agents: AgentOption[];
@@ -130,9 +127,7 @@ const SidebarView: React.FC<SidebarProps> = ({
   currentPage,
   onSelectPage,
   currentPersona,
-  onSelectPersona,
   onLogout,
-  personas,
   pendingTaskCount,
   agents,
   activeConversationId,
@@ -339,9 +334,7 @@ const SidebarView: React.FC<SidebarProps> = ({
 
         {onOpenRoom && !showAdmin && <SidebarRooms rooms={rooms} activeConversationId={activeConversationId} onOpenRoom={onOpenRoom} />}
 
-        {/* Admin cũng có khối agent và hội thoại — chỉ agent mình chạy được (trợ lý quản trị, Spec 065). Trang Template ẩn khối
-            này: menu Template đã liệt kê agent, hai danh sách agent cạnh nhau gây rối (todo bố cục trang Template, F). */}
-        {currentPage !== 'template' && (
+        {/* Admin cũng có khối agent và hội thoại — chỉ agent mình chạy được (trợ lý quản trị, Spec 065). */}
         <section aria-label={t('nav.conversations')}>
           <div className="sidebar-section">
             <button
@@ -569,51 +562,20 @@ const SidebarView: React.FC<SidebarProps> = ({
             );
           })}
         </section>
-        )}
       </div>
 
       {/* Team / Organization info */}
       <div className="flex-none pt-3 border-t border-[var(--border)] bg-[var(--sidebar)]">
-        <Dropdown<PersonaId>
-          options={Object.values(personas).map((p) => ({
-            value: p.id as PersonaId,
-            label: p.full,
-            icon: (
-              <div className="w-6 h-6 rounded-full bg-[var(--info-soft)] text-[var(--info)] flex items-center justify-center font-semibold text-xs flex-none">
-                {p.initials}
-              </div>
-            ),
-          }))}
-          value={currentPersona.id}
-          onChange={onSelectPersona}
-          placement="top"
-          width="full"
-          aria-label={t('common.switchPersona', 'Chuyển nhân vật')}
-          renderTrigger={({ isOpen, toggle }) => (
-            <button
-              type="button"
-              onClick={toggle}
-              aria-label={t('common.switchPersona', 'Chuyển nhân vật')}
-              className="flex items-center gap-2.5 w-full px-2 py-2 rounded-lg bg-[var(--secondary)]/60 hover:bg-[var(--secondary)] border border-[var(--border)] transition-colors text-left cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ring)]"
-            >
-              <div className="w-7 h-7 rounded-full bg-[var(--info-soft)] text-[var(--info)] flex items-center justify-center font-semibold text-xs flex-none">
-                {currentPersona.initials}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="text-xs font-semibold truncate leading-tight text-[var(--foreground)]">
-                  {currentPersona.full}
-                </div>
-              </div>
-              <MorphIcon
-                icon={ChevronDown}
-                size={14}
-                className={`text-[var(--muted-foreground)] transition-transform duration-150 flex-none ${
-                  isOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-          )}
-        />
+        <div className="flex items-center gap-2.5 w-full px-2 py-2 rounded-lg bg-[var(--secondary)]/60 border border-[var(--border)]">
+          <div className="w-7 h-7 rounded-full bg-[var(--info-soft)] text-[var(--info)] flex items-center justify-center font-semibold text-xs flex-none">
+            {currentPersona.initials}
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-xs font-semibold truncate leading-tight text-[var(--foreground)]">
+              {currentPersona.full}
+            </div>
+          </div>
+        </div>
         <button
           type="button"
           onClick={onLogout}
