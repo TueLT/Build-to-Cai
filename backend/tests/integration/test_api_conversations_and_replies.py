@@ -162,6 +162,50 @@ def test_list_conversations_only_returns_conversations_of_the_viewer(client, eng
     assert client.get(f"/api/v1/conversations/{second}/messages", headers=as_user(OUTSIDER)).status_code == 403
 
 
+# --- DELETE /conversations/{id} (ẩn, migration 0066) ---
+
+
+def test_hide_conversation_removes_it_from_the_list_without_deleting_messages(client, engine):
+    first = new_conversation(client)
+    second = new_conversation(client)
+    post_message(client, first, "tin của hội thoại sẽ ẩn")
+
+    hidden = client.delete(f"/api/v1/conversations/{first}", headers=idempotent(OWNER))
+    assert hidden.status_code == 200, hidden.json()
+    assert hidden.json()["conversation_id"] == first
+
+    # Module dùng chung OWNER/engine giữa các test (fixture scope="module") nên danh sách có thể có hội thoại khác
+    # của test trước đó; chỉ cần `first` biến mất và `second` còn đó, không so khớp cả danh sách.
+    items = [item["conversation_id"] for item in client.get("/api/v1/conversations", headers=as_user(OWNER)).json()["items"]]
+    assert first not in items
+    assert second in items
+    # Dữ liệu gốc còn nguyên: đọc trực tiếp bằng ID vẫn ra tin nhắn cũ (ẩn khỏi danh sách, không xóa).
+    messages_response = client.get(f"/api/v1/conversations/{first}/messages", headers=as_user(OWNER))
+    assert messages_response.status_code == 200
+    assert len(messages_response.json()["items"]) == 1
+
+    # Gọi lại (đã ẩn rồi) không lỗi, trả cùng trạng thái.
+    again = client.delete(f"/api/v1/conversations/{first}", headers=idempotent(OWNER))
+    assert again.status_code == 200
+
+
+def test_hide_conversation_is_denied_for_a_non_member(client):
+    first = new_conversation(client)
+    assert client.delete(f"/api/v1/conversations/{first}", headers=idempotent(OUTSIDER)).status_code == 403
+
+
+def test_hide_conversation_rejects_a_room(client, engine):
+    """Hội thoại phòng dùng chung giữa nhiều người: không ẩn qua đường này (dù người gọi là OWNER)."""
+    conversation_id = f"conv_{uuid.uuid4().hex}"
+    with engine.begin() as conn:
+        conn.execute(insert(conversations).values(
+            conversation_id=conversation_id, org_id=ORG, created_by=OWNER, target_agent_id=AGENT,
+            kind="room", room_id="phong-thu",
+        ))
+    response = client.delete(f"/api/v1/conversations/{conversation_id}", headers=idempotent(OWNER))
+    assert response.status_code == 409, response.json()
+
+
 def insert_message(engine, conversation_id, sequence, author_ref, *, text=None, content_ref=None):
     """Tin nhắn dựng thẳng trong DB (agent trả lời, tin chỉ có content_ref) — không qua queue."""
     with engine.begin() as conn:

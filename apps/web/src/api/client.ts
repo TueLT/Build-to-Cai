@@ -320,6 +320,15 @@ export function createConversation(targetAgentId: string, options: CallOptions):
   });
 }
 
+/** Nút "..." ở thanh bên, "Xóa": chỉ ẩn khỏi danh sách của mình, không xóa run/message (migration 0066).
+ * Chỉ hội thoại riêng (`kind: 'direct'`); gọi lại trên hội thoại đã ẩn trả cùng trạng thái. */
+export function deleteConversation(conversationId: string, options: CallOptions): Promise<ConversationView> {
+  return request<ConversationView>(`/conversations/${encodeURIComponent(conversationId)}`, {
+    ...options,
+    method: 'DELETE',
+  });
+}
+
 /**
  * Body của `POST /conversations/{id}/messages`. `follow_up_assignment_id` (wireframe phòng 04/10): nhắn tiếp trong luồng
  * của một việc đã xong — việc mới giao cùng agent (`target_agent_id`), tiếp nối assignment đó. Phòng (mục A): không gửi

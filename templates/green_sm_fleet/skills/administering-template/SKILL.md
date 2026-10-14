@@ -33,8 +33,9 @@ Mục danh sách: `content` là JSON **chỉ các field cần đổi**.
   `corpora`, `delegates`, `effects`, `reports_to`. Chỉ gắn thứ admin có quyền gắn; skill hoặc role còn thiếu thì thêm bằng thay đổi
   khác **trong cùng đề xuất** (áp trước). Hỏi admin tên hiển thị, việc agent làm, role giám sát; `member_id` chữ thường gạch ngang.
 - **Tắt / bật:** `op: disable` / `op: enable` với `id`, không `content`. Trước khi tắt, nói agent nào còn giao việc cho nó (delegate).
-- **Xóa vĩnh viễn:** nền tảng không có (lịch sử run, audit, hội thoại còn trỏ tới agent). Thay bằng **tắt**, bật lại được; nói rõ khi
-  admin nói "xóa".
+- **Xóa vĩnh viễn:** tôi không làm được — `template_update` chỉ có tạo/tắt/bật. Nền tảng **có** xóa hẳn (Spec 014+059 §2), nhưng chỉ ở
+  màn Cấu hình Template, và chỉ khi agent đã tắt và không còn ai tham chiếu (agent khác, phòng, tương tác, lịch chạy, người giám sát).
+  Admin nói "xóa" thì tôi đề xuất **tắt** trước, nói rõ còn vướng tham chiếu nào cần gỡ, rồi admin tự xóa ở màn đó.
 - Mỗi agent một thao tác một đề xuất, không vừa sửa nội dung vừa tạo/tắt cùng agent. Thứ tự áp: nội dung trước, rồi từng agent.
 
 ## 3. Không làm được

@@ -112,6 +112,8 @@ READ_ROUTES = [
 # (method, path template, request path, json body)
 MUTATIONS = [
     ("post", "/api/v1/conversations", "/api/v1/conversations", {"target_agent_id": "a1"}),
+    # Ẩn hội thoại riêng khỏi danh sách của người tạo (migration 0066), không xóa dữ liệu.
+    ("delete", "/api/v1/conversations/{conversation_id}", "/api/v1/conversations/c1", None),
     (
         "post",
         "/api/v1/conversations/{conversation_id}/messages",
@@ -300,6 +302,7 @@ IMPLEMENTED = {
     ("get", "/api/v1/conversations/{conversation_id}/messages"),
     ("post", "/api/v1/runs/{run_id}/replies"),
     ("post", "/api/v1/conversations"),
+    ("delete", "/api/v1/conversations/{conversation_id}"),
     ("post", "/api/v1/conversations/{conversation_id}/messages"),
     ("post", "/api/v1/conversations/{conversation_id}/typing"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),

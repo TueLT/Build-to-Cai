@@ -14,9 +14,10 @@ import { SidebarThreadList } from './AgentThreads';
 import { usePinnedAgents } from '../../api/usePinnedAgents';
 import type { ConversationView, ApiError, RoomView } from '../../api/client';
 import { SidebarRooms } from './RoomParts';
+import { Modal } from '../common/Modal';
 import {
   LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings,
-  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog,
+  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, MoreHorizontal, Trash2,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
 import { prefetchPage } from '../../lazyPages';
@@ -105,6 +106,9 @@ interface SidebarProps {
   /** Mở hội thoại mới; có agentId thì chọn sẵn agent đích. */
   onNewConversation: (agentId?: string) => void;
   onSelectConversation: (c: ConversationView) => void;
+  /** Nút "..." ở mỗi dòng hội thoại, "Xóa": chỉ ẩn khỏi danh sách của mình (migration 0066), không xóa dữ liệu. Không
+   * truyền thì không hiện nút "..." (hội thoại phòng — `kind: 'room'` — cũng không hiện dù có truyền, xem renderThreads). */
+  onDeleteConversation?: (c: ConversationView) => void | Promise<void>;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
   /** Hiện mục "Quản trị" (Spec 013): chỉ khi `GET /admin/overview` trả 200 cho danh tính hiện tại. */
@@ -137,6 +141,7 @@ const SidebarView: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
+  onDeleteConversation,
   isMobileOpen, onCloseMobile, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
   activeThreadId = null, onOpenThread, rooms = [], onOpenRoom,
 }) => {
@@ -146,6 +151,24 @@ const SidebarView: React.FC<SidebarProps> = ({
   const pausedSince = usePausedSinceLabel();
   const [isAgentsSectionOpen, setIsAgentsSectionOpen] = React.useState(true);
   const [expandedAgentIds, setExpandedAgentIds] = React.useState<Set<string>>(new Set());
+  // Nút "..." ở mỗi dòng hội thoại: chỉ một menu mở tại một thời điểm; đóng khi bấm ra ngoài hoặc Esc.
+  const [conversationMenuId, setConversationMenuId] = React.useState<string | null>(null);
+  const conversationMenuRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (!conversationMenuId) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!conversationMenuRef.current?.contains(event.target as Node)) setConversationMenuId(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setConversationMenuId(null); };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [conversationMenuId]);
+  const [confirmDeleteConversation, setConfirmDeleteConversation] = React.useState<ConversationView | null>(null);
+  const [deletingConversation, setDeletingConversation] = React.useState(false);
   // Thẻ agent ghim đang mở danh sách hội thoại (hiện dưới lưới thẻ, mỗi lúc một thẻ).
   const [openPinnedId, setOpenPinnedId] = React.useState<string | null>(null);
   // Kéo một agent trong danh sách lên vùng ghim để ghim (thay cho bấm nút ghim). `dropActive`: đang kéo ngang vùng thả.
@@ -237,9 +260,10 @@ const SidebarView: React.FC<SidebarProps> = ({
       {agentConversations.map((c, index) => {
         const hasThreads = !!onOpenThread && (c.thread_count ?? 0) > 0;
         const open = hasThreads && threadsOpen(c.conversation_id);
+        const canDelete = !!onDeleteConversation && (c.kind ?? 'direct') === 'direct';
         return (
           <div key={c.conversation_id}>
-            <div className="flex items-center">
+            <div className="group flex items-center">
               <button
                 type="button"
                 aria-current={activeConversationId === c.conversation_id && !activeThreadId ? 'page' : undefined}
@@ -270,6 +294,33 @@ const SidebarView: React.FC<SidebarProps> = ({
                 >
                   <MorphIcon icon={open ? ChevronDown : ChevronRight} size={12} />
                 </button>
+              )}
+              {canDelete && (
+                <div className="relative flex-none"
+                  ref={conversationMenuId === c.conversation_id ? conversationMenuRef : undefined}>
+                  <button
+                    type="button"
+                    className="icon-button flex-none opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[open=true]:opacity-100"
+                    data-open={conversationMenuId === c.conversation_id}
+                    aria-label={t('nav.conversationMore')}
+                    aria-expanded={conversationMenuId === c.conversation_id}
+                    onClick={() => setConversationMenuId((id) => (id === c.conversation_id ? null : c.conversation_id))}
+                  >
+                    <MorphIcon icon={MoreHorizontal} size={14} />
+                  </button>
+                  {conversationMenuId === c.conversation_id && (
+                    <div role="menu" aria-label={t('nav.conversationMore')}
+                      className="absolute left-0 top-full z-20 mt-1 w-40 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] p-1 shadow-lg">
+                      <button type="button" role="menuitem"
+                        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-[var(--red)] transition hover:bg-[var(--secondary)]"
+                        onClick={() => { setConversationMenuId(null); setConfirmDeleteConversation(c); }}
+                      >
+                        <MorphIcon icon={Trash2} size={14} />
+                        {t('nav.deleteConversation')}
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
             {open && (
@@ -625,6 +676,29 @@ const SidebarView: React.FC<SidebarProps> = ({
       </div>
         {resizeHandle}
       </aside>
+      {confirmDeleteConversation && (
+        <Modal isOpen size="sm" onClose={() => { if (!deletingConversation) setConfirmDeleteConversation(null); }}
+          title={t('nav.deleteConversationTitle')}
+          footer={(
+            <>
+              <button type="button" className="btn" disabled={deletingConversation}
+                onClick={() => setConfirmDeleteConversation(null)}>{t('nav.deleteConversationCancel')}</button>
+              <button type="button" className="btn primary" disabled={deletingConversation}
+                onClick={() => {
+                  const target = confirmDeleteConversation;
+                  setDeletingConversation(true);
+                  void Promise.resolve(onDeleteConversation?.(target)).finally(() => {
+                    setDeletingConversation(false);
+                    setConfirmDeleteConversation(null);
+                  });
+                }}>
+                {deletingConversation ? t('nav.deleteConversationBusy') : t('nav.deleteConversationConfirm')}
+              </button>
+            </>
+          )}>
+          <p className="text-sm">{t('nav.deleteConversationBody')}</p>
+        </Modal>
+      )}
     </>
   );
 };

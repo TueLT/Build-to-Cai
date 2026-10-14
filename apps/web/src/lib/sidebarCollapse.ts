@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { canAnimate } from './motion';
+import { beginLayoutTransition, canAnimate, endLayoutTransition } from './motion';
 
 /**
  * Thu/hiện sidebar trái trên desktop (nhớ trong trình duyệt — chỉ là tiện ích của người xem).
@@ -54,11 +54,14 @@ export function toggleSidebarCollapsed(): void {
   let raf1 = 0;
   let raf2 = 0;
   let timer = 0;
+  // Đang trượt: báo cho nơi khác (ResizeObserver tự cuộn khung chat…) biết để bỏ qua, không giật giữa chừng — xem motion.ts.
+  beginLayoutTransition();
   const clear = () => {
     delete sidebar.dataset.motion;
     delete body.dataset.motion;
     delete shell.dataset.motion;
     body.style.removeProperty('--body-shift');
+    endLayoutTransition();
   };
   const finalState = target;
   cancelRunning = () => {

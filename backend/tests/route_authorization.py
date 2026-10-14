@@ -72,6 +72,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # --- Conversation / request ---
     ("GET", f"{V1}/conversations"): Expectation(200, f"{V1}/conversations", reason=OWN_ITEMS),
     ("POST", f"{V1}/conversations"): Expectation(403, f"{V1}/conversations", {"target_agent_id": "{agent_id}"}),
+    # Ẩn hội thoại (migration 0066): cùng tầng thành viên như GET/POST messages, nên người ngoài nhận 403.
+    ("DELETE", f"{V1}/conversations/{{conversation_id}}"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}"),
     ("POST", f"{V1}/conversations/{{conversation_id}}/messages"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/messages", {"text": "Xin chào", "target_agent_id": "{agent_id}"}),
     ("GET", f"{V1}/conversations/{{conversation_id}}/messages"): Expectation(

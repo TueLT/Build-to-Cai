@@ -46,6 +46,63 @@ describe('hội thoại trong sidebar (Spec 020)', () => {
   });
 });
 
+describe('nút "..." xóa hội thoại trong sidebar (migration 0066)', () => {
+  const render0066 = (onDeleteConversation: ReturnType<typeof vi.fn>) => {
+    const direct = conversation('conv-direct', '2026-09-28T02:00:00Z', 'Hội thoại riêng');
+    const room = { ...conversation('conv-room', '2026-09-28T03:00:00Z', 'Phòng kỹ thuật'), kind: 'room' as const, room_id: 'phong-1' };
+    render(
+      <MemoryRouter>
+        <Sidebar
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
+          onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={[AGENT]}
+          conversations={[direct, room]}
+          conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={vi.fn()} onDeleteConversation={onDeleteConversation}
+          isMobileOpen={false} onCloseMobile={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Điều phối rà soát kho/, expanded: false }));
+    return { direct, room };
+  };
+
+  it('bấm "...", chọn Xóa, xác nhận trong hộp thoại rồi mới gọi onDeleteConversation', async () => {
+    const onDeleteConversation = vi.fn().mockResolvedValue(undefined);
+    const { direct } = render0066(onDeleteConversation);
+    fireEvent.click(screen.getByRole('button', { name: 'Tùy chọn hội thoại' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Xóa' }));
+    expect(onDeleteConversation).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog', { name: 'Xóa hội thoại này?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Xóa' }));
+    await waitFor(() => expect(onDeleteConversation).toHaveBeenCalledWith(direct));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('hội thoại phòng (kind: room) không có nút "..."', () => {
+    render0066(vi.fn());
+    expect(screen.getByText('Phòng kỹ thuật')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Tùy chọn hội thoại' })).toHaveLength(1);
+  });
+
+  it('không truyền onDeleteConversation thì không hiện nút "..." nào', () => {
+    const direct = conversation('conv-direct', '2026-09-28T02:00:00Z', 'Hội thoại riêng');
+    render(
+      <MemoryRouter>
+        <Sidebar
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]} onSelectPersona={vi.fn()}
+          onLogout={vi.fn()} personas={DEV_PERSONAS} pendingTaskCount={0} agents={[AGENT]}
+          conversations={[direct]}
+          conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={vi.fn()}
+          isMobileOpen={false} onCloseMobile={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Điều phối rà soát kho/, expanded: false }));
+    expect(screen.queryByRole('button', { name: 'Tùy chọn hội thoại' })).not.toBeInTheDocument();
+  });
+});
+
 describe('hội thoại đang tạm dừng trong sidebar (Spec 045, 02/10/2026)', () => {
   it('mục hội thoại có request tạm dừng hiện "Đã tạm dừng từ <thời gian>"; hội thoại khác không có nhãn', () => {
     const pausedAt = '2026-10-01T09:30:00Z';

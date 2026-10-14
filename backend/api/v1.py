@@ -203,6 +203,21 @@ def create_conversation(
     return mappers.conversation_view(row)
 
 
+@router.delete(
+    "/conversations/{conversation_id}",
+    response_model=ConversationView,
+    responses=_MUTATION_ERRORS,
+    tags=["conversations"],
+)
+def hide_conversation(
+    conversation_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller, services: Services
+) -> ConversationView:
+    """Nút "..." ở thanh bên, "xóa đoạn hội thoại": chỉ bớt khỏi danh sách của người tạo, không xóa run/message/audit.
+    Chỉ hội thoại riêng; gọi lại trên hội thoại đã ẩn trả lại cùng trạng thái."""
+    row = services.hide_conversation(caller, conversation_id=conversation_id)
+    return mappers.conversation_view(row)
+
+
 @router.post(
     "/conversations/{conversation_id}/messages",
     response_model=AcceptedRequest,

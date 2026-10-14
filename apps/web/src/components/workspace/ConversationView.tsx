@@ -63,6 +63,7 @@ import { useChatLayout } from '../../lib/chatLayout';
 import { ActiveTaskControls } from './ActiveTaskControls';
 import { ApplyGuidanceButton } from './ApplyGuidanceButton';
 import { QueuedNotice } from './QueuedNotice';
+import { isLayoutTransitioning } from '../../lib/motion';
 import { applyTarget, guidanceAgent, ownActiveRuns, type SteerTarget } from './steerTargets';
 import { sameData } from '../../api/sameData';
 import {
@@ -769,13 +770,20 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const isEmpty = history.length === 0 && outbox.length === 0 && !polling && !error;
 
   // Khối hoạt động/bảng mở rộng (poll cập nhật run) làm nội dung cao lên: vẫn bám đáy nếu người dùng đang ở đáy.
+  // Bỏ qua lúc sidebar đang trượt (lib/motion.ts): độ rộng khung đổi tức thì theo layout (kỹ thuật FLIP của
+  // sidebarCollapse.ts) làm tin nhắn xuống dòng lại khác, bắn ResizeObserver giữa lúc sidebar còn đang trượt mượt →
+  // cuộn 'auto' tức thì ngay lúc đó trông như giật. Trượt xong (`cai:layout-settled`) mới chỉnh lại một lần cho đúng.
   useEffect(() => {
     const element = scrollRef.current;
     if (!element || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => { if (stickToBottom.current) stickToBottomSoon(); });
+    const observer = new ResizeObserver(() => {
+      if (stickToBottom.current && !isLayoutTransitioning()) stickToBottomSoon();
+    });
     observer.observe(element);
     for (const child of Array.from(element.children)) observer.observe(child);
-    return () => observer.disconnect();
+    const onSettled = () => { if (stickToBottom.current) stickToBottomSoon(); };
+    window.addEventListener('cai:layout-settled', onSettled);
+    return () => { observer.disconnect(); window.removeEventListener('cai:layout-settled', onSettled); };
   }, [stickToBottomSoon, isEmpty]);
   const targetMascotColor = agentMascotColor(targetAgentId);
   const investigateGate = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').endsWith(':investigate');

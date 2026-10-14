@@ -44,3 +44,13 @@ export const SIZE_GRID: Record<WidgetSize, { w: number; h: number }> = {
 export function sizeForWidth(w: number): WidgetSize {
   return w <= 4 ? 's' : w <= 8 ? 'm' : 'l';
 }
+
+// TODO(main, Grid workspace layout daf9bf32): export này bị bỏ khi đổi sang lưới x/y/w/h nhưng
+// IntelligentWorkspaceView.tsx vẫn import — vỡ runtime toàn app (SyntaxError, màn trắng). Khôi phục
+// tạm bằng giá trị cũ để chạy được; cần dọn hẳn ở phía dùng `.size`/SIZE_CLASS khi ai đó hoàn tất việc
+// chuyển sang lưới thật.
+export const SIZE_CLASS: Record<WidgetSize, string> = {
+  s: 'col-span-12 md:col-span-6 xl:col-span-4',
+  m: 'col-span-12 md:col-span-6',
+  l: 'col-span-12',
+};

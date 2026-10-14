@@ -20,6 +20,7 @@ import {
   TaskView,
   getTask,
   createConversation,
+  deleteConversation,
   getAgentConfiguration,
   listNotifications,
   markNotificationRead,
@@ -663,6 +664,13 @@ function WorkspaceApp({
     if (agentId) setTargetAgentId(agentId);
     changePage('conversation');
   }, [chat.openConversation, setTargetAgentId, changePage]);
+  // Nút "..." ở thanh bên, "Xóa": chỉ ẩn khỏi danh sách của mình (migration 0066), không xóa run/message. Đang mở
+  // đúng hội thoại đó thì bỏ chọn (về màn trống) trước khi tải lại danh sách.
+  const handleDeleteConversation = useCallback(async (c: ConversationResource) => {
+    await deleteConversation(c.conversation_id, { devUser });
+    if (conversation?.conversation_id === c.conversation_id) chat.openConversation(null);
+    conversationsResource.reload();
+  }, [devUser, conversation?.conversation_id, chat.openConversation, conversationsResource.reload]);
   // Trợ lý quản trị (Spec 065): agent bind `template_update` mà viewer chạy được; chỉ người có quyền Quản trị dùng nút "Hỏi trợ lý".
   const assistantAgent = canViewAdmin ? directory.agents.find((agent) => agent.administers_template && agent.can_execute !== false) : undefined;
   const adminAssistant = useMemo<AdminAssistant | null>(() => (assistantAgent ? {
@@ -720,6 +728,7 @@ function WorkspaceApp({
         conversations={conversationItems}
         conversationsLoading={conversationsResource.loading}
         conversationsError={conversationsResource.error}
+        onDeleteConversation={handleDeleteConversation}
         onReloadConversations={conversationsResource.reload}
         onNewConversation={startNewConversation}
         onSelectConversation={openConversation}

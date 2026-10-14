@@ -435,6 +435,14 @@ export interface paths {
      */
     post: operations["create_conversation"];
   };
+  "/api/v1/conversations/{conversation_id}": {
+    /**
+     * Hide Conversation
+     * @description Nút "..." ở thanh bên, "xóa đoạn hội thoại": chỉ bớt khỏi danh sách của người tạo, không xóa run/message/audit.
+     * Chỉ hội thoại riêng; gọi lại trên hội thoại đã ẩn trả lại cùng trạng thái.
+     */
+    delete: operations["hide_conversation"];
+  };
   "/api/v1/conversations/{conversation_id}/files": {
     /**
      * List Conversation Files
@@ -10343,6 +10351,66 @@ export interface operations {
     responses: {
       /** @description Successful Response */
       201: {
+        content: {
+          "application/json": components["schemas"]["ConversationView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Hide Conversation
+   * @description Nút "..." ở thanh bên, "xóa đoạn hội thoại": chỉ bớt khỏi danh sách của người tạo, không xóa run/message/audit.
+   * Chỉ hội thoại riêng; gọi lại trên hội thoại đã ẩn trả lại cùng trạng thái.
+   */
+  hide_conversation: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
         content: {
           "application/json": components["schemas"]["ConversationView"];
         };

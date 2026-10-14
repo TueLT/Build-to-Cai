@@ -695,7 +695,8 @@ class PlatformServices:
             .label("thread_count")
         )
         statement = select(conversations, first_message_text, thread_count).where(
-            conversations.c.org_id == context.org_id, conversations.c.created_by == verified_user_id
+            conversations.c.org_id == context.org_id, conversations.c.created_by == verified_user_id,
+            conversations.c.hidden_at.is_(None),
         )
         limit = resolve_limit(limit)
         boundary = self._sequence_boundary(self.CONVERSATION_CURSOR, cursor)
@@ -938,6 +939,27 @@ class PlatformServices:
         except IdempotencyConflict as exc:
             raise Conflict("idempotency_key đã dùng với payload khác") from exc
         return self._row(conversations, conversations.c.conversation_id == conversation_id)
+
+    def hide_conversation(self, verified_user_id: str, *, conversation_id: str) -> dict[str, Any]:
+        """Nút "..." ở thanh bên, "xóa đoạn hội thoại": bớt khỏi danh sách của người tạo, không xóa dữ liệu — run,
+        message, audit giữ nguyên (như `conversation_files` xóa mềm). Chỉ hội thoại riêng (`kind = 'direct'`); hội
+        thoại phòng dùng chung nên không ẩn qua đường này. Idempotent: ẩn hội thoại đã ẩn trả lại cùng kết quả."""
+        context = self.viewer(verified_user_id)
+        conversation = self._conversation(context.org_id, conversation_id)
+        if conversation["kind"] != "direct":
+            raise Conflict("Chỉ ẩn được hội thoại riêng, không ẩn được phòng.")
+        self._require_conversation_member(context, verified_user_id, conversation)
+        digest = proposal_content_digest(action="conversation.hide", recipient_ref=conversation_id,
+                                         canonical_payload={"conversation_id": conversation_id})
+        self.authorize(context, Action.CONVERSATION_WRITE, ResourceType.CONVERSATION,
+                       self._conversation_owner(verified_user_id, conversation), payload_digest=digest)
+        with self._engine.begin() as conn:
+            conn.execute(
+                update(conversations)
+                .where(conversations.c.org_id == context.org_id, conversations.c.conversation_id == conversation_id)
+                .values(hidden_at=func.now())
+            )
+        return self._row(conversations, conversations.c.conversation_id == conversation_id, org_id=context.org_id)
 
     def set_typing(self, verified_user_id: str, *, conversation_id: str, typing: bool) -> None:
         """Spec 060: báo cho thành viên khác của hội thoại biết người này đang nhập tin. Cùng điều kiện đọc hội thoại như
