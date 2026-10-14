@@ -307,6 +307,7 @@ export const en: Translations = {
     delete: 'Delete widget',
     fromPrompt: '“{{prompt}}” · {{agent}}',
     dragHandle: 'Drag to move “{{title}}”',
+    resizeHandle: 'Drag to resize (snaps to the grid)',
     size: {
       s: 'Small',
       m: 'Medium',

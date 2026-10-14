@@ -92,13 +92,42 @@ Bốn bảng, cùng quy ước với schema hiện có (`org_id` trong khoá, `_
 | Cột | Kiểu | Ghi chú |
 |---|---|---|
 | `org_id`, `principal_id` | PK | |
-| `items` | JSONB | `[{"ref": "platform:action" \| "user:<widget_id>" \| "template:<widget_key>", "size": "s"\|"m"\|"l"}]`, tối đa 50 mục, `ref` không trùng |
+| `items` | JSONB | `[{"ref": "platform:action" \| "user:<widget_id>" \| "template:<widget_key>", "x", "y", "w", "h"}]` (số nguyên, ô trên lưới — xem "Lưới của bố cục" bên dưới), tối đa 50 mục, `ref` không trùng |
 | `version` | Integer | Tăng mỗi lần lưu |
 | `updated_at` | | |
 
 Chưa có dòng nào thì dùng bố cục mặc định: các `platform:*` mặc định, cộng các widget Template có
 `default_in_workspace: true` (§2). Khi đọc, mục không còn tồn tại (widget đã lưu trữ, thẻ Template đã gỡ hoặc người xem
 hết role) bị bỏ khỏi bố cục trả về.
+
+**Lưới của bố cục** (theo `gridPos` của dashboard Grafana: mỗi panel một ô `{x, y, w, h}`, panel dồn lên chỗ trống phía
+trên):
+
+- Lưới 12 cột. `x`, `w` tính theo cột; `y`, `h` tính theo hàng lưới. Biên (backend kiểm, sai → 422): `0 ≤ x`,
+  `1 ≤ w ≤ 12`, `x + w ≤ 12`, `0 ≤ y ≤ 1200`, `1 ≤ h ≤ 24`. Trần `y` = 50 mục × 24 hàng, đủ cho mọi bố cục đã dồn lên.
+- Một hàng cao 40px, khoảng cách giữa hai widget 16px (bằng `gap-4` của lưới cũ). Widget cao `h` hàng chiếm
+  `h·40 + (h−1)·16` px; cao tối đa 24 hàng = 1328px (gần trần 1400px của thẻ HTML cũ).
+- Dồn lên (float up): theo thứ tự hàng rồi cột, mỗi widget lên cao nhất còn trống; hai widget chồng nhau thì widget sau
+  xuống ngay dưới widget trước. Server không từ chối bố cục chồng lấn; server và web đều dồn lên khi đọc
+  (`compact_layout` ở backend, `verticalCompactor` của react-grid-layout ở web — cùng kết quả với bố cục không chồng lấn).
+- **Cỡ khởi đầu** s/m/l vẫn dùng cho `default_size` của thẻ Template, `size` khi ghim thẻ và nút cỡ nhanh. Một bảng dùng
+  chung, chép ở cả hai phía (`SIZE_GRID` trong `task_services/workspace.py` và `widgetSpec.ts`, mỗi bên có chú thích trỏ
+  sang bên kia):
+
+  | Cỡ | `w` (cột) | `h` (hàng) | Cỡ ở khung 1152px |
+  |---|---|---|---|
+  | `s` | 4 | 6 | ~373 × 320px |
+  | `m` | 6 | 6 | ~568 × 320px |
+  | `l` | 12 | 9 | 1152 × 488px |
+
+- Bố cục mặc định xếp theo thứ tự từ cỡ khởi đầu (`pack_sizes` / `packSizes`): trái sang phải, hết chỗ trong hàng thì
+  xuống hàng, rồi dồn lên. Platform: `action` (0,0,6,6), `overview` (6,0,6,6), `agents` (0,6,12,9); thẻ Template
+  `default_in_workspace` nối sau theo `default_size`.
+- Ghim thẻ mới (`add_to_layout`) hoặc bấm "Thêm" ở thư viện: widget vào góc trên bên trái với cỡ khởi đầu, mọi widget khác
+  dời xuống đúng bằng chiều cao của nó rồi dồn lên (widget không nằm dưới nó quay về chỗ cũ).
+- **Bố cục cũ** `{ref, size}` (lưu trước khi có lưới) đổi ngay khi đọc, không migration: bỏ mục không còn tồn tại, cỡ →
+  bảng trên, vị trí xếp theo thứ tự đã lưu như lưới CSS cũ (`pack_sizes`). Lần lưu sau ghi dạng mới. Giá trị ngoài biên
+  trong DB (sửa tay) bị kẹp vào lưới khi đọc thay vì làm hỏng response.
 
 **`workspace_widget_states`**: trạng thái thẻ theo (người, widget).
 
@@ -126,7 +155,8 @@ templates/green_sm_fleet/widgets/viec-can-lam-truoc-giao-ca.widget.html
 ```
 
 - Dòng đầu là một dòng JSON, kết thúc bằng `-->`. Field: `title` (bắt buộc, ≤ 120), `description` (≤ 500), `default_size`
-  (`s`/`m`/`l`, mặc định `m`), `default_in_workspace` (mặc định `false`), `roles` (mặc định rỗng). Field lạ bị từ chối.
+  (`s`/`m`/`l`, mặc định `m` — cỡ khởi đầu, đổi ra ô lưới theo bảng ở §1), `default_in_workspace` (mặc định `false`),
+  `roles` (mặc định rỗng). Field lạ bị từ chối.
 - Model: `TemplateWidget(widget_key, title, description, default_size, default_in_workspace, roles, file: {path, sha256,
   size})`. `widget_key` lấy theo tên file (slug), `file.path` = `widgets/<widget_key>.widget.html`.
 - Byte của file thẻ ghi vào kho blob qua `template_blobs` như file `assets/` của skill. Nội dung Template chỉ giữ manifest,
@@ -165,8 +195,8 @@ Server **không nhận HTML từ client**. HTML chỉ vào bảng widget qua fil
 | Method + path | Mô tả | Quyền |
 |---|---|---|
 | `GET /me/workspace` | `{layout: {items, version}, widgets: [{ref, widget_id, title, version, revision, html_sha256, size_bytes, source{kind, file_id, conversation_id, run_id, agent_id, prompt}, archived, created_at, updated_at}], template_widgets: [{ref, widget_key, title, description, default_size, default_in_workspace, revision, html_sha256, size_bytes}], states: {ref: {state, version, widget_version}}}`. **Không** kèm HTML. `revision` là giá trị gửi ở `widget_version` khi lưu state (version dạng chuỗi / sha256). | `preference.read` trên chính mình (S2) |
-| `PUT /me/workspace/layout` | `{items, expected_version}`. Sai version → 409 `version_conflict` kèm `current` (bố cục hiện hành). `ref` không tồn tại, không thuộc mình hoặc trùng → 422 `layout_invalid`. | `preference.write` (S2) |
-| `POST /me/workspace/widgets` | `{file_id, add_to_layout?: true, size?: "m", prompt?}` → 201 `{widget, layout}` (version 1). Có `add_to_layout` thì chèn đầu bố cục trong cùng transaction (đầy 50 mục → 422 `layout_full`). Ghim lại đúng file đó trả widget đã có. | S2 + quyền đọc file như `GET /files/{id}/content` (thành viên + `conversation.read`, file agent theo câu trả lời đã chia sẻ); không đọc được → **404** (che sự tồn tại). File không phải `.widget.html` của agent → 422 `not_a_widget_file`. HTML vi phạm → 422 `widget_html_invalid` (message = lỗi của `widget_html_problem`). |
+| `PUT /me/workspace/layout` | `{items: [{ref, x, y, w, h}], expected_version}`; lưu đúng như gửi (web gửi bố cục đã dồn lên). Sai version → 409 `version_conflict` kèm `current` (bố cục hiện hành, dạng lưới). `ref` không tồn tại, không thuộc mình hoặc trùng → 422 `layout_invalid`. Ô ngoài biên (§1), thiếu `x/y/w/h` hoặc còn gửi `size` → 422 (kiểm schema). | `preference.write` (S2) |
+| `POST /me/workspace/widgets` | `{file_id, add_to_layout?: true, size?: "m", prompt?}` → 201 `{widget, layout}` (version 1). Có `add_to_layout` thì đặt thẻ vào góc trên bên trái với cỡ khởi đầu `size` (bảng §1), widget khác dời xuống, trong cùng transaction (đầy 50 mục → 422 `layout_full`). Ghim lại đúng file đó trả widget đã có. | S2 + quyền đọc file như `GET /files/{id}/content` (thành viên + `conversation.read`, file agent theo câu trả lời đã chia sẻ); không đọc được → **404** (che sự tồn tại). File không phải `.widget.html` của agent → 422 `not_a_widget_file`. HTML vi phạm → 422 `widget_html_invalid` (message = lỗi của `widget_html_problem`). |
 | `POST /me/workspace/widgets/{widget_id}/versions` | `{file_id, prompt?}` → 201 `{widget}` (version mới; cùng file với version hiện hành thì không tạo thêm) | Như trên. Widget của người khác hoặc đã lưu trữ → 404. Quá 50 version → 422 `too_many_versions`. |
 | `GET /me/workspace/widgets/{ref}/content` | HTML (đoạn nội dung, đã bỏ dòng đầu) của version hiện hành: `text/html; charset=utf-8`, `ETag` = sha256 (`If-None-Match` khớp → 304), `Cache-Control: private, no-cache`, `Content-Security-Policy: default-src 'none'; sandbox`, `X-Content-Type-Options: nosniff`. Byte không còn trong kho → 410 `widget_content_missing`. | `user:`: chủ sở hữu (thẻ chưa lưu trữ). `template:`: member thấy được theo `roles`. Còn lại → 404. |
 | `PATCH /me/workspace/widgets/{widget_id}` | `{title?, archived?: bool}`. `archived: true` gỡ thẻ khỏi bố cục; `false` khôi phục (kiểm trần 100). | S2, 404 nếu không phải của mình |
@@ -185,9 +215,10 @@ Server **không nhận HTML từ client**. HTML chỉ vào bảng widget qua fil
 - Sinh lại `contracts/openapi.json` và `apps/web/src/api/schema.d.ts` bằng `api.export_contracts` + `gen:types`.
 
 **Hai tab cùng mở:**
-- Mỗi lần ghi gửi `expected_version`. Bố cục: gặp 409 thì web gộp theo `ref` (giữ thứ tự của tab mình, bỏ mục tab kia đã
-  gỡ, chèn mục tab kia vừa thêm đúng vị trí, cỡ tab mình có đổi thì lấy của tab mình) rồi lưu lần nữa. State: gặp 409
-  thì lấy bản mới nhất của server, dựng lại thẻ với bản đó và báo người dùng.
+- Mỗi lần ghi gửi `expected_version`. Bố cục: gặp 409 thì web gộp theo từng `ref`: ô (vị trí hoặc cỡ) tab mình có đổi
+  thì giữ ô của tab mình, không thì lấy ô của server; bỏ mục tab kia đã gỡ; thêm mục tab kia vừa thêm với ô của nó (thắng
+  khi trùng chỗ, vì thẻ mới ghim nằm góc trên trái); rồi dồn lên và lưu lần nữa. State: gặp 409 thì lấy bản mới nhất của
+  server, dựng lại thẻ với bản đó và báo người dùng.
 - Web gom các lần lưu state (debounce 800 ms, mỗi thẻ một lần lưu tại một thời điểm) để tick liên tục không gọi API mỗi
   lần; rời workspace hoặc ẩn tab thì lưu ngay phần còn chờ.
 
@@ -208,6 +239,26 @@ Server **không nhận HTML từ client**. HTML chỉ vào bảng widget qua fil
 - Việc agent đang dựng chỉ giữ trong bộ nhớ của trang (còn khi chuyển trang trong app); tải lại trang thì việc vẫn chạy
   trong hội thoại và thẻ ghim được từ đó.
 - Chữ mới trên UI có đủ i18n vi/en.
+
+**Lưới có kéo đổi cỡ** (thay cỡ cố định s/m/l; thư viện `react-grid-layout` 2.2.4, hỗ trợ React 18+):
+
+- Lưới 12 cột × hàng 40px, cách nhau 16px (§1). Kéo widget bằng tay nắm ở tiêu đề (`draggableHandle`), nên thao tác bên
+  trong widget (chọn agent trên sơ đồ, tick việc trong thẻ) không dời widget. Kéo góc dưới phải để đổi cỡ cả ngang lẫn
+  dọc, bám theo ô; nhỏ nhất 3 cột × 3 hàng trên UI. Khi kéo/đổi cỡ, ô giữ chỗ (viền đứt, token màu của app) cho thấy chỗ
+  widget sẽ nằm. Bố cục chỉ lưu một lần khi thả (kéo/đổi cỡ xong), không lưu mỗi lần di chuột.
+- Nội dung trong ô: header luôn thấy, thân widget chiếm phần còn lại và cuộn khi dài hơn ô. `HtmlCard` ở chế độ `fill`:
+  iframe cao bằng ô, thẻ cuộn bên trong, bỏ qua `cai-card:height` (thẻ dưới câu trả lời trong hội thoại vẫn cao theo nội
+  dung). Widget platform nhận cỡ trình bày theo bề ngang ô: `w ≤ 4` → `s`, `w ≤ 8` → `m`, còn lại `l`.
+- Thêm: bấm "Thêm" ở thư viện (góc trên trái, cỡ khởi đầu), hoặc kéo từ thư viện vào lưới (ô giữ chỗ đúng cỡ khởi đầu, thả
+  đâu nằm đó; widget đang hiện thì giữ cỡ và dời tới ô mới), hoặc thả vào ô cuối dưới lưới (thêm vào cuối). Ẩn: nút ×,
+  hoặc kéo widget sang thư viện rồi thả (lưới đo vị trí con trỏ lúc thả).
+- Nút cỡ nhanh nhỏ/vừa/lớn đặt ô theo bảng §1 (giữ hàng của widget, widget vướng dời xuống); đây cũng là đường bàn phím.
+  "Sắp xếp gọn" đưa mọi widget đang hiện về cỡ khởi đầu và xếp kín từng hàng (platform → thẻ tổ chức → thẻ cá nhân) rồi
+  dồn lên; "Bố cục mặc định" như backend.
+- Màn hẹp (dưới breakpoint `md`, 768px theo màn như lưới cũ): một cột, widget xếp theo hàng rồi cột, giữ chiều cao, tắt
+  kéo/đổi cỡ/thả. Không đo theo bề ngang khung: laptop 1366px mở cả sidebar lẫn thư viện thì khung chỉ còn khoảng 730px,
+  đo theo khung sẽ tắt kéo thả đúng lúc đang mở thư viện.
+- Thẻ agent đang dựng hiện ở hàng riêng phía trên lưới (chưa có ô); dựng xong thì ghim vào góc trên trái.
 
 ### 6. Giai đoạn
 
@@ -234,6 +285,10 @@ Server **không nhận HTML từ client**. HTML chỉ vào bảng widget qua fil
 - Contracts: `contracts/openapi.json`, `apps/web/src/api/schema.d.ts`, `apps/web/src/api/client.ts`
 - Web: `apps/web/src/components/workspace/intelligent/*` (mới: `useWorkspace.ts`, `workspaceLayout.ts`; xoá:
   `prototypeSamples.ts`), `apps/web/src/i18n/locales/{vi,en}.ts`
+- Lưới bố cục: `backend/api/schemas/workspace.py` (`LayoutItem`), `backend/task_services/workspace.py` (`SIZE_GRID`,
+  `compact_layout`, `pack_sizes`, `normalize_layout`, `pin_to_top`), `backend/tests/unit/test_workspace_layout.py`;
+  web `widgetSpec.ts`, `workspaceLayout.ts`, `IntelligentWorkspaceView.tsx`, `HtmlCard.tsx`, `useWorkspace.ts`,
+  `apps/web/src/styles.css` (màu ô giữ chỗ, tay đổi cỡ), `apps/web/package.json` (`react-grid-layout`)
 - Template (giai đoạn 2): `templates/green_sm_fleet/widgets/*.widget.html`; skill `rendering-widgets` thay ví dụ mang mã
   kịch bản bằng ví dụ chung và ghi cách dùng `caiCard.state` / `saveState`.
 
@@ -250,6 +305,10 @@ xác nhận điều này.
 - Template (giai đoạn 2): thêm mục tuỳ chọn `widgets`. Template không có thư mục `widgets/` thì nội dung và digest không đổi
   (giống `rooms.yaml`, `OMIT_WHEN_EMPTY`).
 - Migration chỉ thêm bảng, không chuyển dữ liệu. Downgrade xoá bảng; blob HTML để GC dọn.
+- Lưới bố cục: `LayoutItem` đổi từ `{ref, size}` sang `{ref, x, y, w, h}` (contract sinh lại). Không migration: bố cục cũ
+  trong JSONB đổi khi đọc (§1). Web thêm dependency `react-grid-layout` 2.2.4 (ghim đúng version; kéo theo
+  `react-draggable`, `react-resizable`). Chỉ import CSS của `react-grid-layout`; CSS của `react-resizable` không cần vì
+  tay đổi cỡ được vẽ lại hoàn toàn bằng token của app.
 
 ## Acceptance criteria
 
@@ -277,6 +336,13 @@ xác nhận điều này.
    - Template không có `widgets/`: digest không đổi.
    - `prototypeSamples.ts` không còn thẻ mẫu và thẻ demo (file đã xoá).
 10. Route coverage test pass với các dòng mới trong `route_authorization.py`.
+11. Lưới bố cục:
+    - Kéo góc dưới phải đổi được cả ngang lẫn dọc, bám theo ô; kéo tay nắm đổi chỗ; khi kéo có ô giữ chỗ; widget dồn lên
+      chỗ trống phía trên. Thả xong mới lưu (một `PUT`), tải lại trang ở trình duyệt khác thấy đúng ô.
+    - Nội dung dài hơn ô thì cuộn trong ô, ô không tự cao lên.
+    - Bố cục cũ `{ref, size}` trong DB hiện thành lưới theo thứ tự cũ (cỡ theo bảng §1); lần lưu sau ghi dạng mới.
+    - Ghim thẻ mới: thẻ ở góc trên trái, widget khác dời xuống. Ô ngoài biên → 422.
+    - Màn hẹp: một cột, không kéo/đổi cỡ.
 
 ## Câu hỏi đã chốt
 
@@ -328,8 +394,14 @@ Chưa làm: giai đoạn 3; thẻ dữ liệu sống; đồng bộ SSE giữa ta
 - Web (`npm test`): `useWorkspace` (không `localStorage`, lưu lạc quan + quay lại, gộp sau 409, debounce state, 409 state),
   `workspaceLayout`, `WidgetAttachment` (ghim qua API), `IntelligentWorkspaceView` (thẻ từ server, prompt khớp thẻ của tổ
   chức, prompt khác chạy agent).
+- Lưới bố cục: unit backend `test_workspace_layout.py` (bảng cỡ, đổi bố cục cũ, kẹp + dồn lên, bố cục mặc định, ghim
+  vào góc trên trái, biên của `PUT` layout); integration `test_workspace_widgets.py` (bố cục cũ trong DB đọc ra dạng lưới
+  rồi lưu dạng mới, ghim ở góc trên trái); web `workspaceLayout.test.ts` (dồn lên, kẹp, mặc định, thêm/thả/ẩn/cỡ nhanh,
+  gộp 409, sắp xếp gọn), `useWorkspace.test.ts`, `HtmlCard.test.tsx` (`fill`), `IntelligentWorkspaceView.test.tsx` (ô
+  đúng px ở khung 1200px, đổi cỡ/kéo/kéo sang thư viện/thả từ thư viện qua callback của lưới, cỡ nhanh, màn hẹp).
 - Kiểm tay (người dùng): hai trình duyệt khác nhau với cùng người mẫu (acceptance 1, 2, 5); `dev:clear-chats` rồi
-  `dev:all` (acceptance 3); mở thẳng URL route content trong trình duyệt (acceptance 8).
+  `dev:all` (acceptance 3); mở thẳng URL route content trong trình duyệt (acceptance 8); kéo/đổi cỡ trên lưới bằng chuột
+  thật, kéo từ thư viện vào lưới và ra thư viện, màn hẹp (acceptance 11).
 
 Đã chạy khi triển khai (DB test của compose, không đụng DB dev):
 
@@ -339,6 +411,14 @@ Chưa làm: giai đoạn 3; thẻ dữ liệu sống; đồng bộ SSE giữa ta
 - `npm run test:db`: 938 passed (gồm `test_workspace_widgets.py` 11, route coverage, migration 0065 + `alembic check`).
 - `npm test`: 74 file, 652 passed. `npm run build`: đạt. `api.export_contracts --check`: khớp.
 - Chưa kiểm: các bước kiểm tay ở trên; luồng agent thật dựng thẻ bằng model thật (test dùng hội thoại/file tổng hợp).
+
+Đã chạy khi đổi sang lưới bố cục:
+
+- `npm test`: 80 file, 697 passed. `npm run build`: đạt. `npm run test:api`: 2245 passed, 3 skipped.
+  `api.export_contracts --check`: khớp.
+- `tests/integration/test_workspace_widgets.py` trên DB test của compose: 12 passed (gồm test mới đổi bố cục cũ). Không
+  chạy lại toàn bộ `npm run test:db`.
+- Chưa kiểm: kéo/đổi cỡ bằng chuột thật trong trình duyệt (test gọi callback của lưới), kéo thả từ thư viện trên Firefox.
 
 ## Kết quả review
 
