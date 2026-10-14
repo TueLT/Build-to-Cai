@@ -272,6 +272,8 @@ export const en: Translations = {
     body: 'The selected role cannot view the Admin page. Pick a page to continue.',
   },
   nav: {
+    conversationCount_one: '{{count}} conversation',
+    conversationCount_other: '{{count}} conversations',
     pinAgent: 'Pin {{name}} to the top',
     dropToPin: 'Drop an agent here to pin it',
     dragOutToUnpin: 'Drag outside this box to unpin',
