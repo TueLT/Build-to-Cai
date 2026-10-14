@@ -86,6 +86,21 @@ export function canAnimate(): boolean {
 }
 
 /**
+ * Cờ dùng chung: một vùng lớn (sidebar…) đang trượt bằng transform mà KHÔNG animate độ rộng thật (kỹ thuật FLIP —
+ * đổi kích thước tức thì, chỉ vị trí vẽ trượt mượt, để khỏi tính lại layout mỗi khung hình). Nơi khác quan sát kích
+ * thước bằng `ResizeObserver` (ví dụ khung chat tự cuộn xuống đáy khi nội dung cao lên) cần bỏ qua lúc này, vì thay
+ * đổi họ thấy chỉ là do layout đổi tức thì chứ không phải nội dung thật sự đổi — phản ứng ngay sẽ giật giữa lúc đang
+ * trượt. Bắn sự kiện `cai:layout-settled` khi xong để nơi đó tự chỉnh lại một lần cho đúng trạng thái cuối.
+ */
+let layoutTransitioning = false;
+export function isLayoutTransitioning(): boolean { return layoutTransitioning; }
+export function beginLayoutTransition(): void { layoutTransitioning = true; }
+export function endLayoutTransition(): void {
+  layoutTransitioning = false;
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('cai:layout-settled'));
+}
+
+/**
  * Giữ phần tử thêm `ms` sau khi đóng để chạy hiệu ứng đóng (trước đây modal/popover biến mất tức thì).
  * `mounted`: còn render; `closing`: đang chạy hiệu ứng đóng (nơi dùng đổi sang lớp `animate-fadeOut`, tắt tương tác).
  */
