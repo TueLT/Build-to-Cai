@@ -216,6 +216,8 @@ def test_messages_redact_like_before_with_one_audit_row_per_resource(env):
     assert [row["message_id"] for row in page.items] == ids  # thứ tự giữ nguyên
     redacted = {row["message_id"] for row in page.items if row["text"] == REDACTED}
     assert redacted == {ids[1], ids[5], ids[7]}
+    # Plan UI/UX 14/10: tin bị ẩn vì thiếu quyền nguồn mang cờ để FE hiện khối riêng (kèm cách xin quyền).
+    assert all(row["withheld"] and row["withheld_reason"] == "access" for row in page.items if row["message_id"] in redacted)
     for row in page.items:
         if row["message_id"] in redacted:
             assert row["source_refs"] == [] and row["content_ref"] is None and row["report"] is None

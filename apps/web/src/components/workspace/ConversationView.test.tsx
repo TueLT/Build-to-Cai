@@ -248,6 +248,23 @@ describe('ConversationView — trả lời agent đang chờ (Spec 030 B3)', () 
     expect(onSendMessage).not.toHaveBeenCalled();
   });
 
+  it('chờ quyền: người có trang Quản trị thấy "Mở Role & quyền" thay cho gửi ticket; người khác thấy gửi ticket', () => {
+    const waiting = run({ status: 'waiting_human', wait_reason: 'access', wait_id: 'run-1:access:1', wait_revision: 1 });
+    const onOpenAccessSettings = vi.fn();
+    const onRequestAccessTicket = vi.fn();
+    const { update } = view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': waiting },
+      onOpenAccessSettings, onRequestAccessTicket });
+    const banner = screen.getByTestId('reply-to');
+    expect(banner).toHaveTextContent('Đang chờ cấp quyền');
+    fireEvent.click(within(banner).getByRole('button', { name: 'Mở Role & quyền' }));
+    expect(onOpenAccessSettings).toHaveBeenCalled();
+    expect(within(banner).queryByRole('button', { name: 'Gửi ticket xin quyền' })).toBeNull();
+
+    update({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': waiting }, onRequestAccessTicket });
+    fireEvent.click(within(screen.getByTestId('reply-to')).getByRole('button', { name: 'Gửi ticket xin quyền' }));
+    expect(onRequestAccessTicket).toHaveBeenCalledWith(expect.objectContaining({ type: 'access' }));
+  });
+
   it('run chờ câu trả lời của người khác, hoặc chờ duyệt: tin gửi đi vẫn là tin nhắn mới (xếp hàng)', () => {
     const onReply = vi.fn();
     const onSendMessage = vi.fn();

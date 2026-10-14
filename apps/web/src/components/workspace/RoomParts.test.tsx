@@ -158,6 +158,19 @@ describe('RoomParts — xem riêng trước (Q10.4)', () => {
   });
 });
 
+describe('ConversationView — tin bị ẩn vì thiếu quyền nguồn, chờ quyền', () => {
+  it('tin bị ẩn vì thiếu quyền: khối có khóa kèm "Gửi ticket xin quyền" điền sẵn', () => {
+    const hidden = message({ message_id: 'msg:run-1:final', kind: 'result', withheld: true, withheld_reason: 'access',
+      text: 'Nội dung này dựa trên nguồn bạn chưa có quyền đọc nên đang được ẩn.' });
+    const onRequestAccessTicket = vi.fn();
+    roomView({ history: [USER_MESSAGE, hidden], requests: [REQUEST], onRequestAccessTicket }, REVIEWER);
+    const block = screen.getByTestId('withheld-answer');
+    expect(block).toHaveAttribute('data-reason', 'access');
+    fireEvent.click(within(block).getByRole('button', { name: 'Gửi ticket xin quyền' }));
+    expect(onRequestAccessTicket).toHaveBeenCalledWith(expect.objectContaining({ type: 'access' }));
+  });
+});
+
 describe('ConversationView — phòng: người được hỏi, phiếu duyệt', () => {
   const QUESTION = message({ message_id: 'msg:run-1:wait:run-1:member:1:1', kind: 'question',
     text: 'FIXTURE kho-a đã kiểm chưa?' });

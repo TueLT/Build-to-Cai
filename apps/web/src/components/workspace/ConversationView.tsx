@@ -161,6 +161,8 @@ interface ConversationViewProps {
   onOpenConversationById?: (conversationId: string) => void;
   /** Khi agent chờ quyền: mở form "Tạo ticket" điền sẵn để xin quyền (Spec 065). Không có = người xem không tạo được ticket. */
   onRequestAccessTicket?: (draft: TicketDraft) => void;
+  /** Người xem có trang Quản trị: mở thẳng tab Role & quyền để tự cấp quyền thay vì gửi ticket. */
+  onOpenAccessSettings?: () => void;
   /** URL đã trỏ tới một hội thoại có sẵn nhưng hội thoại chưa mở xong (deep link): hiện khung chờ, không hiện màn trống. */
   opening?: boolean;
 }
@@ -242,6 +244,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onConfigureAgent,
   onOpenConversationById,
   onRequestAccessTicket,
+  onOpenAccessSettings,
   opening = false,
 }) => {
   const { t, i18n } = useTranslation();
@@ -825,7 +828,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   : namedReply ? t('taskCards.replyingTo', { number: waitTask!.number, name: refDisplay(inputWait.agent_ref).label })
                   : t('conversation.replyingTo', { name: refDisplay(inputWait.agent_ref).label })}
               </span>
-              {inputWait.wait_reason === 'access' && !replyPending && onRequestAccessTicket && (
+              {inputWait.wait_reason === 'access' && !replyPending && onOpenAccessSettings && (
+                <button type="button" className="btn primary !h-6 !px-2 text-xs" onClick={onOpenAccessSettings}>
+                  {t('conversation.wait.openAccessSettings')}
+                </button>
+              )}
+              {inputWait.wait_reason === 'access' && !replyPending && onRequestAccessTicket && !onOpenAccessSettings && (
                 <button type="button" className="btn ghost !h-6 !px-2 text-xs"
                   onClick={() => onRequestAccessTicket({
                     type: 'access',
@@ -982,7 +990,21 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     requester: string | undefined): { body: React.ReactNode; tools?: React.ReactNode; label: string } => {
     const label = t('conversation.messageFrom', { name: refDisplay(message.author_ref).label });
     // Spec 055 §6: câu trả lời "xem riêng" của người khác chỉ còn một dòng gọn.
-    if (message.withheld) return { body: <WithheldAnswer message={message} />, label };
+    if (message.withheld) {
+      // Ẩn vì thiếu quyền nguồn: cho cách đi tiếp ngay tại tin (xin quyền bằng ticket), không để thành ngõ cụt.
+      const action = message.withheld_reason === 'access' && onRequestAccessTicket ? (
+        <button type="button" className="btn ghost !h-6 !px-2 text-xs"
+          onClick={() => onRequestAccessTicket({
+            type: 'access',
+            title: t('conversation.withheld.ticketTitle', { name: refDisplay(message.author_ref).label }),
+            description: t('conversation.withheld.ticketBody', {
+              link: typeof window === 'undefined' ? '' : window.location.href }),
+          })}>
+          {t('conversation.wait.accessTicket')}
+        </button>
+      ) : undefined;
+      return { body: <WithheldAnswer message={message} action={action} />, label };
+    }
     const isOwnMessage = message.author_ref === currentPersona.id;
     const fromAgent = isAgent(message.author_ref);
     const rawText = message.text ?? t('conversation.attachment');
