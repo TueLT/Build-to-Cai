@@ -817,7 +817,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             || (isRoom && !waitTask)) ? (
             <div role="status" data-testid="reply-to" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 text-xs">
               <MorphIcon icon={CornerUpLeft} size={13} className="flex-none text-[var(--amber)]" />
-              <span className="flex-none font-semibold text-[var(--amber)]">
+              {/* min-w-0 (không flex-none): ở màn hẹp câu trạng thái xuống dòng thay vì tràn khỏi khung soạn. */}
+              <span className="min-w-0 font-semibold text-[var(--amber)]">
                 {replyPending ? t('conversation.wait.replyPending')
                   : debateJudgment ? t('debate.waitBanner')
                   : inputWait.wait_reason === 'access' ? t('conversation.wait.access')
