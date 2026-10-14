@@ -174,13 +174,14 @@ class TurnQueue:
         agents = list(target_agent_ids) if target_agent_ids is not None else (
             [target_agent_id] if target_agent_id else [])
         with self._engine.begin() as conn:
-            # Khóa conversation trước khi kiểm key để hai request trùng key đồng thời không cùng lọt qua.
+            # Khóa conversation trước khi kiểm key để hai request trùng key đồng thời không cùng lọt qua. Hội thoại đã xóa
+            # (migration 0066) coi như không tồn tại: tin gửi cùng lúc với lệnh xóa không vào hàng chờ.
             locked = conn.execute(
-                select(conversations.c.conversation_id)
+                select(conversations.c.deleted_at)
                 .where(conversations.c.org_id == org_id, conversations.c.conversation_id == conversation_id)
                 .with_for_update()
             ).one_or_none()
-            if locked is None:
+            if locked is None or locked.deleted_at is not None:
                 raise ConversationNotFound(conversation_id)
             replay = self._replay(conn, org_id, requester_id, idempotency_key, payload_digest)
             if replay is not None:

@@ -203,21 +203,6 @@ def create_conversation(
     return mappers.conversation_view(row)
 
 
-@router.delete(
-    "/conversations/{conversation_id}",
-    response_model=ConversationView,
-    responses=_MUTATION_ERRORS,
-    tags=["conversations"],
-)
-def hide_conversation(
-    conversation_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller, services: Services
-) -> ConversationView:
-    """Nút "..." ở thanh bên, "xóa đoạn hội thoại": chỉ bớt khỏi danh sách của người tạo, không xóa run/message/audit.
-    Chỉ hội thoại riêng; gọi lại trên hội thoại đã ẩn trả lại cùng trạng thái."""
-    row = services.hide_conversation(caller, conversation_id=conversation_id)
-    return mappers.conversation_view(row)
-
-
 @router.post(
     "/conversations/{conversation_id}/messages",
     response_model=AcceptedRequest,
@@ -266,6 +251,22 @@ def set_typing(
     """Spec 060: chỉ báo "đang nhập" tới thành viên khác của hội thoại. Dữ liệu tạm (không lưu, không replay). Header
     `Idempotency-Key` theo quy ước mọi mutation nhưng không dùng để dedupe: gọi lại chỉ làm mới chỉ báo."""
     services.set_typing(caller, conversation_id=conversation_id, typing=body.typing)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/conversations/{conversation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=_MUTATION_ERRORS,
+    tags=["conversations"],
+)
+def delete_conversation(
+    conversation_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller, services: Services
+) -> Response:
+    """Xóa mềm hội thoại riêng (chỉ người tạo): ẩn khỏi danh sách, đọc/gửi tin trả 404; dữ liệu và audit giữ nguyên.
+    Phòng / hội thoại của routine → 409 `conversation_not_deletable`; còn việc đang chạy hoặc chờ → 409
+    `conversation_busy`. Gọi lại sau khi đã xóa vẫn 204. Audit `conversation.deleted`."""
+    services.delete_conversation(caller, conversation_id=conversation_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

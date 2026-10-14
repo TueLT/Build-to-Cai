@@ -262,11 +262,12 @@ conversations.append_column(Column("kind", Text, nullable=False, server_default=
 conversations.append_column(Column("room_id", Text))
 conversations.append_constraint(CheckConstraint(_in("kind", CONVERSATION_KINDS), name="kind"))
 conversations.append_constraint(CheckConstraint("(kind = 'room') = (room_id IS NOT NULL)", name="room_id_by_kind"))
-# Migration 0066: ẩn hội thoại riêng khỏi danh sách của người tạo (nút "..." ở thanh bên) — không xóa dữ liệu, run/
-# message/audit giữ nguyên. Chỉ áp dụng cho kind = 'direct' (kiểm ở service, không ở DB).
-conversations.append_column(Column("hidden_at", TIMESTAMP(timezone=True)))
 Index("uq_conversations_org_id_room_id", conversations.c.org_id, conversations.c.room_id, unique=True,
       postgresql_where=text("kind = 'room'"))
+# Xóa hội thoại riêng (migration 0066): xóa mềm — ẩn khỏi danh sách, đọc/gửi tin trả 404, dữ liệu (run, duyệt, effect,
+# audit) giữ nguyên. Chỉ người tạo xóa được; phòng và hội thoại của routine không xóa.
+conversations.append_column(Column("deleted_at", TIMESTAMP(timezone=True)))
+conversations.append_column(Column("deleted_by", Text))
 
 messages = Table(
     "messages",

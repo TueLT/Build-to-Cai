@@ -3266,3 +3266,28 @@ mục trước (§13, §21, Spec 014, Spec 039, Spec 048): trang `/agents` khôn
   `App.test.tsx` (`/agents` → `/members`), integration `test_agent_lifecycle.py` (`disabled` trong `GET /members`, cả
   `production`). E2E `agent-lifecycle`, `configuration-skill`, `connections`, `login` đi qua Thành viên → hồ sơ agent
   (`openAgentConfig` trong `tests/e2e/support/workspace.ts`).
+
+## 60. Xóa hội thoại riêng (migration 0066)
+
+Người dùng xóa chat riêng với agent ở thanh bên. Xóa **mềm**: hội thoại biến khỏi giao diện, dữ liệu (tin nhắn, run,
+duyệt, effect, task) và audit giữ nguyên. Chưa có khôi phục, chưa có purge cứng.
+
+- **Dữ liệu.** `conversations.deleted_at` / `deleted_by` (nullable).
+- **Route.** `DELETE /conversations/{id}` → 204. Quyền: thành viên (hội thoại riêng → chỉ người tạo) + `conversation.write`
+  trên người tạo (owner rule S2), bind digest `conversation.delete` + id; không thêm action mới vào registry. Audit
+  `conversation.deleted`. Gọi lại sau khi đã xóa vẫn 204, không ghi thêm audit.
+- **Từ chối.** Phòng, hoặc hội thoại của routine chưa xóa → 409 `conversation_not_deletable`. Còn request `queued`/`active`
+  (kể cả đang chờ người duyệt/trả lời) → 409 `conversation_busy`; người dùng dừng/hủy việc trước. Kiểm dưới khóa dòng
+  `conversations`, cùng khóa với `TurnQueue.enqueue`, nên tin gửi cùng lúc hoặc vào hàng trước (→ busy) hoặc thấy hội
+  thoại đã xóa (→ 404).
+- **Sau khi xóa.** `GET /conversations` bỏ qua; `_require_conversation_member` trả 404 với mọi người nên mọi đường theo ID
+  (messages, requests, files, threads, summaries, typing, SSE theo hội thoại) đều 404; `TurnQueue.enqueue` không nhận tin.
+- **FE.** Nút thùng rác ở dòng hội thoại (hiện khi rê chuột/focus, luôn hiện trên màn cảm ứng) → xác nhận ngay trên dòng →
+  `deleteConversation`. Không xóa được thì báo bằng toast dùng chung (`Toaster`): 409 `conversation_busy` → toast vàng nhắc
+  hủy tiến trình trước; lỗi khác → `toastApiError`. Xóa đúng hội thoại đang mở thì về hội thoại mới cùng agent.
+
+### Hạn chế
+
+- Không chặn ở các đường không qua `_conversation` (vd. `create_conversation` replay Idempotency-Key cũ trả lại id đã xóa —
+  gateway Telegram dùng key cố định; chưa xử lý, ngoài phạm vi).
+- Hội thoại của routine đã xóa (`routines.deleted_at`) thì xóa được.

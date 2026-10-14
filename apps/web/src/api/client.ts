@@ -320,13 +320,12 @@ export function createConversation(targetAgentId: string, options: CallOptions):
   });
 }
 
-/** Nút "..." ở thanh bên, "Xóa": chỉ ẩn khỏi danh sách của mình, không xóa run/message (migration 0066).
- * Chỉ hội thoại riêng (`kind: 'direct'`); gọi lại trên hội thoại đã ẩn trả cùng trạng thái. */
-export function deleteConversation(conversationId: string, options: CallOptions): Promise<ConversationView> {
-  return request<ConversationView>(`/conversations/${encodeURIComponent(conversationId)}`, {
-    ...options,
-    method: 'DELETE',
-  });
+/**
+ * Xóa mềm hội thoại riêng (chỉ người tạo): biến khỏi danh sách, đọc lại trả 404; gọi lại vẫn 204.
+ * 409 `conversation_busy` khi còn việc đang chạy/chờ; 409 `conversation_not_deletable` với phòng / hội thoại của lịch chạy.
+ */
+export function deleteConversation(conversationId: string, options: CallOptions): Promise<void> {
+  return request<void>(`/conversations/${encodeURIComponent(conversationId)}`, { ...options, method: 'DELETE' });
 }
 
 /**

@@ -29,9 +29,9 @@ export const GRID_COLUMNS = 12;
 export const ROW_HEIGHT = 40;
 export const GRID_GAP = 16;
 export const MAX_ITEM_ROWS = 24;
-/** Nhỏ nhất khi kéo đổi cỡ trên UI (backend vẫn nhận 1): đủ cho tiêu đề và một dòng nội dung. */
-export const MIN_ITEM_COLUMNS = 2;
-export const MIN_ITEM_ROWS = 2;
+/** Nhỏ nhất khi kéo đổi cỡ trên UI (backend vẫn nhận 1): 3 cột ≈ 260px ở khung 1100px, 3 hàng = 152px (tiêu đề + vài dòng). */
+export const MIN_ITEM_COLUMNS = 3;
+export const MIN_ITEM_ROWS = 3;
 
 /** Cỡ khởi đầu → ô lưới. Khớp `SIZE_GRID` của backend (task_services/workspace.py) — sửa một bên thì sửa cả bên kia. */
 export const SIZE_GRID: Record<WidgetSize, { w: number; h: number }> = {

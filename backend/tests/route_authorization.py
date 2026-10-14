@@ -72,9 +72,6 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # --- Conversation / request ---
     ("GET", f"{V1}/conversations"): Expectation(200, f"{V1}/conversations", reason=OWN_ITEMS),
     ("POST", f"{V1}/conversations"): Expectation(403, f"{V1}/conversations", {"target_agent_id": "{agent_id}"}),
-    # Ẩn hội thoại (migration 0066): cùng tầng thành viên như GET/POST messages, nên người ngoài nhận 403.
-    ("DELETE", f"{V1}/conversations/{{conversation_id}}"): Expectation(
-        403, f"{V1}/conversations/{{conversation_id}}"),
     ("POST", f"{V1}/conversations/{{conversation_id}}/messages"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/messages", {"text": "Xin chào", "target_agent_id": "{agent_id}"}),
     ("GET", f"{V1}/conversations/{{conversation_id}}/messages"): Expectation(
@@ -82,6 +79,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # Spec 060: cùng điều kiện đọc hội thoại như GET messages (thành viên + conversation.read) nên người ngoài nhận 403.
     ("POST", f"{V1}/conversations/{{conversation_id}}/typing"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/typing", {"typing": True}),
+    # Xóa mềm hội thoại riêng (migration 0066): thành viên (chỉ người tạo) + conversation.write → người ngoài nhận 403.
+    ("DELETE", f"{V1}/conversations/{{conversation_id}}"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}"),
     ("GET", f"{V1}/conversations/{{conversation_id}}/requests"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/requests"),
     # Spec 037: trao đổi giữa agent — đọc như history hội thoại (thành viên + conversation.read); gửi tin luôn bị từ

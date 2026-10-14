@@ -437,11 +437,12 @@ export interface paths {
   };
   "/api/v1/conversations/{conversation_id}": {
     /**
-     * Hide Conversation
-     * @description Nút "..." ở thanh bên, "xóa đoạn hội thoại": chỉ bớt khỏi danh sách của người tạo, không xóa run/message/audit.
-     * Chỉ hội thoại riêng; gọi lại trên hội thoại đã ẩn trả lại cùng trạng thái.
+     * Delete Conversation
+     * @description Xóa mềm hội thoại riêng (chỉ người tạo): ẩn khỏi danh sách, đọc/gửi tin trả 404; dữ liệu và audit giữ nguyên.
+     * Phòng / hội thoại của routine → 409 `conversation_not_deletable`; còn việc đang chạy hoặc chờ → 409
+     * `conversation_busy`. Gọi lại sau khi đã xóa vẫn 204. Audit `conversation.deleted`.
      */
-    delete: operations["hide_conversation"];
+    delete: operations["delete_conversation"];
   };
   "/api/v1/conversations/{conversation_id}/files": {
     /**
@@ -10394,11 +10395,12 @@ export interface operations {
     };
   };
   /**
-   * Hide Conversation
-   * @description Nút "..." ở thanh bên, "xóa đoạn hội thoại": chỉ bớt khỏi danh sách của người tạo, không xóa run/message/audit.
-   * Chỉ hội thoại riêng; gọi lại trên hội thoại đã ẩn trả lại cùng trạng thái.
+   * Delete Conversation
+   * @description Xóa mềm hội thoại riêng (chỉ người tạo): ẩn khỏi danh sách, đọc/gửi tin trả 404; dữ liệu và audit giữ nguyên.
+   * Phòng / hội thoại của routine → 409 `conversation_not_deletable`; còn việc đang chạy hoặc chờ → 409
+   * `conversation_busy`. Gọi lại sau khi đã xóa vẫn 204. Audit `conversation.deleted`.
    */
-  hide_conversation: {
+  delete_conversation: {
     parameters: {
       header: {
         "Idempotency-Key": string;
@@ -10410,10 +10412,8 @@ export interface operations {
     };
     responses: {
       /** @description Successful Response */
-      200: {
-        content: {
-          "application/json": components["schemas"]["ConversationView"];
-        };
+      204: {
+        content: never;
       };
       /** @description Unauthorized */
       401: {

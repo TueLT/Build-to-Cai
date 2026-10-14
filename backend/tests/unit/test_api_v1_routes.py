@@ -112,8 +112,6 @@ READ_ROUTES = [
 # (method, path template, request path, json body)
 MUTATIONS = [
     ("post", "/api/v1/conversations", "/api/v1/conversations", {"target_agent_id": "a1"}),
-    # Ẩn hội thoại riêng khỏi danh sách của người tạo (migration 0066), không xóa dữ liệu.
-    ("delete", "/api/v1/conversations/{conversation_id}", "/api/v1/conversations/c1", None),
     (
         "post",
         "/api/v1/conversations/{conversation_id}/messages",
@@ -122,6 +120,8 @@ MUTATIONS = [
     ),
     # Spec 060: chỉ báo "đang nhập" (frame tạm, 204; header Idempotency-Key theo quy ước nhưng không dedupe).
     ("post", "/api/v1/conversations/{conversation_id}/typing", "/api/v1/conversations/c1/typing", {"typing": True}),
+    # Xóa mềm hội thoại riêng (migration 0066): 204, chỉ người tạo.
+    ("delete", "/api/v1/conversations/{conversation_id}", "/api/v1/conversations/c1", None),
     (
         "post",
         "/api/v1/requests/{request_id}/cancel",
@@ -302,9 +302,9 @@ IMPLEMENTED = {
     ("get", "/api/v1/conversations/{conversation_id}/messages"),
     ("post", "/api/v1/runs/{run_id}/replies"),
     ("post", "/api/v1/conversations"),
-    ("delete", "/api/v1/conversations/{conversation_id}"),
     ("post", "/api/v1/conversations/{conversation_id}/messages"),
     ("post", "/api/v1/conversations/{conversation_id}/typing"),
+    ("delete", "/api/v1/conversations/{conversation_id}"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
     ("post", "/api/v1/requests/{request_id}/cancel"),
     ("post", "/api/v1/requests/{request_id}/cancel-waiting"),

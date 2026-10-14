@@ -53,6 +53,19 @@ describe('HtmlCard — khung thẻ HTML của widget', () => {
     expect(frame.style.height).toBe('1400px');
   });
 
+  it('lấp đầy ô lưới (fill): cao bằng khung, nội dung dài cuộn trong thẻ, bỏ qua chiều cao thẻ báo lên', () => {
+    const { container } = render(<HtmlCard html="<p>x</p>" title="T" fill />);
+    const frame = container.querySelector('iframe')!;
+    expect(frame.style.height).toBe('100%');
+    expect(frame.getAttribute('srcdoc')).toContain('html,body{height:100%}body{overflow:auto');
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'cai-card:height', height: 333, nonce: nonceOf(frame) }, source: frame.contentWindow,
+      }));
+    });
+    expect(frame.style.height).toBe('100%');
+  });
+
   it('script cầu nối nằm sau nội dung của model', () => {
     const doc = buildCardDocument('<script>alert(1)</script>', 'abc', '--fg:#000');
     expect(doc.indexOf('cai-card:height')).toBeGreaterThan(doc.indexOf('alert(1)'));

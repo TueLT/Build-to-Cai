@@ -23153,8 +23153,8 @@
     },
     "/api/v1/conversations/{conversation_id}": {
       "delete": {
-        "description": "Nút \"...\" ở thanh bên, \"xóa đoạn hội thoại\": chỉ bớt khỏi danh sách của người tạo, không xóa run/message/audit.\nChỉ hội thoại riêng; gọi lại trên hội thoại đã ẩn trả lại cùng trạng thái.",
-        "operationId": "hide_conversation",
+        "description": "Xóa mềm hội thoại riêng (chỉ người tạo): ẩn khỏi danh sách, đọc/gửi tin trả 404; dữ liệu và audit giữ nguyên.\nPhòng / hội thoại của routine → 409 `conversation_not_deletable`; còn việc đang chạy hoặc chờ → 409\n`conversation_busy`. Gọi lại sau khi đã xóa vẫn 204. Audit `conversation.deleted`.",
+        "operationId": "delete_conversation",
         "parameters": [
           {
             "in": "path",
@@ -23194,14 +23194,7 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConversationView"
-                }
-              }
-            },
+          "204": {
             "description": "Successful Response"
           },
           "401": {
@@ -23265,7 +23258,7 @@
             "description": "Not Implemented"
           }
         },
-        "summary": "Hide Conversation",
+        "summary": "Delete Conversation",
         "tags": [
           "conversations"
         ]
