@@ -27,12 +27,21 @@ export const PRODUCT_PEOPLE: readonly DemoPerson[] = [
   { id: 'user-telegram-gateway-fleet', name: 'Telegram Gateway', org: 'org-green-sm' },
 ];
 
+/**
+ * Người chờ onboard (kịch bản demo "onboard team qua Admin assistant"): **không** có trong people file, nên seed không
+ * tạo sẵn. Admin dán yêu cầu onboard cho trợ lý quản trị, duyệt thẻ diff `template_update` thì người này mới thành
+ * principal có role; trước đó đăng nhập được nhưng không có quyền gì.
+ */
+export const ONBOARDING_PEOPLE: readonly DemoPerson[] = [
+  { id: 'user-fleet-reporter', name: 'Chuyên viên báo cáo vận hành', org: 'org-green-sm' },
+];
+
 /** Vitest (`MODE=test`) và E2E (`VITE_CAI_TEST_PERSONAS=1`) thêm người của Template fixture test. */
 export const TEST_PERSONAS_ENABLED = import.meta.env.MODE === 'test' || import.meta.env.VITE_CAI_TEST_PERSONAS === '1';
 
 export const SAMPLE_PEOPLE: readonly DemoPerson[] = TEST_PERSONAS_ENABLED
-  ? [...PRODUCT_PEOPLE, ...TEST_PEOPLE]
-  : PRODUCT_PEOPLE;
+  ? [...PRODUCT_PEOPLE, ...ONBOARDING_PEOPLE, ...TEST_PEOPLE]
+  : [...PRODUCT_PEOPLE, ...ONBOARDING_PEOPLE];
 
 /** Hai chữ cái đầu của tên (bỏ phần ghi chú trong ngoặc) để làm avatar. */
 export function initialsOf(name: string): string {
