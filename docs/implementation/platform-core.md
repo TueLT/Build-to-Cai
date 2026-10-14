@@ -742,7 +742,9 @@ Phiếu duyệt (`ApprovalPanel.tsx`): khối "Gọi tool ghi ra hệ thống ng
 
 ### Giới hạn
 
-- Chưa chạy với Google thật; hành vi `drive.file` với thư mục có sẵn suy từ tài liệu Google + báo lỗi cộng đồng, chưa kiểm.
+- Cập nhật 14/10/2026 — đã chạy lần đầu với Google thật (chi tiết ở Verification của Spec 023): đọc, `sheets_append_rows`, chống trùng `replayed: true` và `sheets_delete_rows` đều đúng thiết kế trên sheet demo rồi hoàn tác; gọi bằng client production (`call_tool`) thẳng tới tool với idempotency key, chưa qua luồng effect của cAI.
+- Vẫn chưa kiểm với Google thật: các tool ghi còn lại (`sheets_update_cells`, `sheets_insert_rows`, `sheets_format_cells`, `sheets_set_note`); hành vi `drive.file` với thư mục có sẵn suy từ tài liệu Google + báo lỗi cộng đồng; định dạng lỗi 403 thật.
+- Quan sát khi chạy thật: thiếu tham số bắt buộc (ví dụ `drive_search` thiếu `max_results`) thì FastMCP từ chối ở lớp validate và trả text thường (`Error executing tool …`), không phải JSON có cấu trúc của `_error`; cAI nhận như text kết quả tool, không rơi vào nhánh lỗi có cấu trúc.
 - Sổ khóa chống trùng trong bộ nhớ: mất khi server khởi động lại; nhiều process server không chia sẻ sổ.
 - Không có Picker nên `drive_create_file` ở chế độ OAuth chỉ tạo được ở My Drive hoặc thư mục app thấy được.
 - `previous_values` của `sheets_update_cells` chỉ nằm trong kết quả tool (receipt giữ digest); khôi phục là một effect mới do con người duyệt.
