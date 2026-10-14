@@ -44,25 +44,15 @@ trạng thái xe và KPI trong thư mục quy định chung trên Drive nói kh�
    thuộc đúng một nhóm; tỷ trọng = số xe nhóm / tổng xe chưa sẵn sàng × 100; tổng luôn 100% (kiểm lại trong code).
 5. So sánh hai mốc: chênh lệch số xe theo từng nhóm của phân rã (nhóm nào tăng/giảm bao nhiêu xe).
 
-**Chọn file theo lời gọi, không theo thứ tự `glob`.** Danh sách file trong sandbox ghi lời gọi đã sinh ra mỗi file
-(`fleet_export_vehicles(time_to=…, view=…)`) và `meta`; cạnh mỗi file có `<tên>.meta.json` (tool, args, meta, source_id);
-CSV của `vehicle_status_asof` có cột `as_of` (mốc đã áp, sau khi kẹp theo `sim_now`) ở mọi dòng, view có khung thời gian
-có cột `time_from`/`time_to`. Hai mốc = hai file khác tên: lấy file theo `args.time_to`/`meta.as_of`, in mốc của từng
-file và `assert` khớp mốc được giao trước khi tính.
+**Chọn file theo skill `analyzing-data`** (`skill_load("analyzing-data")`, có sẵn helper `f(name, moc=…)` đọc meta +
+kiểm mốc): lấy file theo `args.time_to`/`meta.as_of`, không theo thứ tự `glob`; in mốc của từng file và `assert` khớp
+mốc được giao trước khi tính. CSV của `vehicle_status_asof` có cột `as_of` (mốc đã áp, sau khi kẹp theo `sim_now`) ở
+mọi dòng; hai mốc = hai file khác tên.
 
-**Pandas mẫu** (tên file lấy từ danh sách file / tóm tắt kết quả export: `export-tinh-trang-xe-<mã>.csv`):
+**Pandas mẫu** (tên file lấy từ danh sách file / tóm tắt kết quả export: `export-tinh-trang-xe-<mã>.csv`; `f()` từ
+skill analyzing-data):
 
 ```python
-import glob, json, pandas as pd
-def meta(name): return json.load(open(glob.glob(f"/work/*{name}.meta.json")[0], encoding="utf-8"))
-def f(name, moc=None):
-    """Đọc file theo tên trong danh sách file; `moc` (ISO +07:00) → kiểm file đúng mốc được giao."""
-    df = pd.read_csv(glob.glob(f"/work/*{name}")[0])
-    m = meta(name)
-    print(name, m["args"], "as_of:", m["meta"].get("as_of"), "sim_now:", m["meta"].get("sim_now"))
-    if moc is not None:
-        assert set(df.as_of) == {moc} == {m["meta"]["as_of"]}, (name, set(df.as_of), moc)
-    return df
 tt = f("<file vehicle_status_asof của mốc t>", moc="<t ISO +07:00 của mốc t>")
 SAN_SANG = ["SAN_SANG", "DANG_CHAY", "DANG_SAC"]   # mọi trạng thái khác (gồm CHO_SAC) là chưa sẵn sàng
 mau = len(tt)
