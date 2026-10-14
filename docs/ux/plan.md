@@ -264,5 +264,11 @@ Nhánh `feat/ui-critique-fixes` (chưa push). Kiểm chứng: `npm test` 711/711
 | T10 | Xong | a–j |
 | T11 | Xong | Polish + critique lần 2: 20/40 (soi rộng hơn lần 1 nên không so trực tiếp với 22/40) |
 
-Việc mới từ critique lần 2: màu chữ @mention theo mascot không đạt contrast (vàng ~2,25:1); form kết quả task chọn sẵn
+Sau critique lần 2 (đã làm): màu chữ @nhắc agent ≥ 5:1 (màu T riêng); widget "Tổng quan công việc" có "Chờ nhận"; "Cần bạn
+xử lý" gồm hội thoại đang chờ mình trả lời/cấp quyền (`waiting_reason`/`waiting_since` trong `GET /conversations`); lỗi 5xx hiện
+câu cho người dùng, mã HTTP vào "Chi tiết kỹ thuật"; tin bị ẩn vì thiếu quyền nguồn có khối riêng (`withheld_reason = access`)
+kèm "Gửi ticket xin quyền"; người có trang Quản trị có nút "Mở Role & quyền" ở banner chờ quyền. Không backfill thông báo cũ
+(người yêu cầu chọn bỏ qua). Gộp card chờ quyền trong luồng chat vẫn chờ mở khóa layout chat.
+
+Việc mới từ critique lần 2 (trước khi sửa): màu chữ @mention theo mascot không đạt contrast (vàng ~2,25:1); form kết quả task chọn sẵn
 "Đã xong"; `Dropdown` thiếu `aria-activedescendant`; chờ quyền chưa vào "Cần bạn xử lý"; dialog duyệt hiện 500 thô.
