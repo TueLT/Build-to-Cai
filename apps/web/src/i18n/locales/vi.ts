@@ -1189,6 +1189,7 @@ export const vi = {
         writeHint: 'Ghi chỉ chạy qua effect đã được con người duyệt',
         cappedHint: 'Connector không cho ghi',
         editInTemplate: 'Sửa trong Template',
+        editInTemplateHint: 'Bấm tên agent để sửa quyền của agent trong Template',
         editInTemplateOf: 'Sửa {{agent}} trong Template',
         noConnectors: 'Template chưa dùng tool MCP nào nên ma trận chưa có cột.',
         openConnections: 'Mở trang Kết nối',

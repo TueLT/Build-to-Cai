@@ -684,6 +684,12 @@ describe('AdminView', () => {
     const researcher = within(matrix).getByRole('rowheader', { name: /kb-researcher/ }).closest('tr')!;
     expect(researcher).toHaveTextContent('kb-researcher: Google Calendar — Đọc · ghi');
     expect(within(researcher).queryByRole('button', { name: /: .+ — / })).not.toBeInTheDocument();
+    // Hàng agent xếp theo tên hiển thị; "Sửa trong Template" không lặp ở từng dòng — tên agent là link, gợi ý ở dòng nhóm.
+    const agentRows = within(matrix).getAllByRole('rowheader').map((cell) => cell.textContent ?? '');
+    const names = agentRows.filter((text) => /Điều phối mẫu|kb-researcher/.test(text));
+    expect(names).toEqual([...names].sort((x, y) => x.localeCompare(y, ['vi', 'en'], { numeric: true, sensitivity: 'base' })));
+    expect(within(matrix).queryAllByText('Sửa trong Template')).toHaveLength(0);
+    expect(matrix).toHaveTextContent('Bấm tên agent để sửa quyền của agent trong Template');
     fireEvent.click(within(researcher).getByRole('button', { name: 'Sửa kb-researcher trong Template' }));
     expect(openTemplate).toHaveBeenCalledWith('kb-researcher');
   });

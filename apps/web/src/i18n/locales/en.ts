@@ -1185,6 +1185,7 @@ export const en: Translations = {
         writeHint: 'Writes only run through effects approved by a person',
         cappedHint: 'Connector does not allow writes',
         editInTemplate: 'Edit in Template',
+        editInTemplateHint: 'Click an agent name to edit its access in the Template',
         editInTemplateOf: 'Edit {{agent}} in Template',
         noConnectors: 'The Template uses no MCP tools yet, so the matrix has no columns.',
         openConnections: 'Open Connections',
