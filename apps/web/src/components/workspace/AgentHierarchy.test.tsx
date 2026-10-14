@@ -161,7 +161,7 @@ describe('RegistryAgentProfile', () => {
     expect(screen.getByText('Revision v2')).toBeInTheDocument();
     // "Nhận việc từ" lấy từ delegate_agent_ids của coordinator.
     expect(await screen.findByRole('button', { name: /Điều phối mẫu/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cấu hình agent' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xem cấu hình agent' }));
     expect(onConfigure).toHaveBeenCalledWith(SPECIALIST);
   });
 
@@ -170,7 +170,7 @@ describe('RegistryAgentProfile', () => {
     renderProfile(SPECIALIST);
     expect(await screen.findByText('Cấu hình agent chỉ hiện với người có quyền agent.read.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Phân tích mẫu' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cấu hình agent' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Xem cấu hình agent' })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mở cuộc trò chuyện' })).toBeEnabled();
   });
