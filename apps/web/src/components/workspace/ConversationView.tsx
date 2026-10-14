@@ -1563,7 +1563,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               <Trans i18nKey={`conversation.greeting.${greetingKey(targetAgentId)}`}
                 values={{ agent: refDisplay(targetAgentId).label }}
                 components={{ b: <span className="mention mention-agent whitespace-nowrap !font-bold" style={{
-                  '--mention': MASCOT_COLORS[targetMascotColor].D, '--mention-dark': MASCOT_COLORS[targetMascotColor].A,
+                  '--mention': MASCOT_COLORS[targetMascotColor].T, '--mention-dark': MASCOT_COLORS[targetMascotColor].A,
                 } as React.CSSProperties} /> }} />
             </p>
           </div>
