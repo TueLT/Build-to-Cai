@@ -1901,6 +1901,7 @@ export const vi = {
     unreadCount: '{{count}} chưa đọc',
   },
   conversation: {
+    loading: 'Đang tải cuộc trò chuyện…',
     // Spec 054 §1: chip chế độ duyệt cạnh ô nhập.
     approvalMode: {
       label: 'Chế độ duyệt: {{mode}}. Bấm để đổi sang {{next}}.',

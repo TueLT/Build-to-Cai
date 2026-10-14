@@ -1134,6 +1134,14 @@ describe('ConversationView — cuộn và khung soạn', () => {
     expect(screen.getByTestId('empty-greeting').textContent).toBe(first);
   });
 
+  it('đang mở hội thoại có sẵn (deep link): khung chờ dạng hàng tin, không hiện màn trống', () => {
+    const { update } = view({ opening: true });
+    expect(screen.getByTestId('conversation-loading')).toHaveTextContent('Đang tải cuộc trò chuyện…');
+    expect(screen.queryByTestId('empty-greeting')).toBeNull();
+    update({ opening: false, history: [USER_MESSAGE] });
+    expect(screen.queryByTestId('conversation-loading')).toBeNull();
+  });
+
   it('menu "+" chỉ có mục dùng được: không đính kèm được thì không có "Đính kèm"/"File của hội thoại"', () => {
     const items = () => screen.getAllByRole('menuitem').map((item) => item.textContent);
     const { unmount } = view({ history: [USER_MESSAGE] });

@@ -51,6 +51,7 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { taskStatusLabel, TERMINAL_RUN_STATUSES } from './apiLabels';
 import { formatPausedSince } from './pausedSince';
 import { MorphIcon } from '../common/MorphIcon';
+import { Skeleton } from '../common/Loading';
 import { ConversationComposer, type ConversationComposerHandle } from './ConversationComposer';
 import { ConversationScrollChrome } from './ConversationScrollChrome';
 import { ConversationRightPane, RoomHeader, type RightPane } from './ConversationPanes';
@@ -160,6 +161,8 @@ interface ConversationViewProps {
   onOpenConversationById?: (conversationId: string) => void;
   /** Khi agent chờ quyền: mở form "Tạo ticket" điền sẵn để xin quyền (Spec 065). Không có = người xem không tạo được ticket. */
   onRequestAccessTicket?: (draft: TicketDraft) => void;
+  /** URL đã trỏ tới một hội thoại có sẵn nhưng hội thoại chưa mở xong (deep link): hiện khung chờ, không hiện màn trống. */
+  opening?: boolean;
 }
 
 /** Câu chào của màn trống (conversation.greeting.<key>), giữa mascot và khung soạn. Mỗi agent một câu cố định theo id
@@ -239,6 +242,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onConfigureAgent,
   onOpenConversationById,
   onRequestAccessTicket,
+  opening = false,
 }) => {
   const { t, i18n } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -776,7 +780,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   }, [sending, replyPending, uploading, pausing, inputWait, guidanceMode, onReply, onResumeRequest, pausedRequest,
     onSendMessage, scrollToBottom]);
 
-  const isEmpty = history.length === 0 && outbox.length === 0 && !polling && !error;
+  const isEmpty = history.length === 0 && outbox.length === 0 && !polling && !error && !opening;
+  // Lần đọc đầu của hội thoại có sẵn (deep link, thông báo): khung chờ dạng hàng tin thay cho vùng trắng.
+  const firstLoad = !error && history.length === 0 && outbox.length === 0
+    && (opening || (polling && !!conversation && requests.length === 0));
 
   // Khối hoạt động/bảng mở rộng (poll cập nhật run) làm nội dung cao lên: vẫn bám đáy nếu người dùng đang ở đáy.
   // Bỏ qua lúc sidebar đang trượt (lib/motion.ts): độ rộng khung đổi tức thì theo layout (kỹ thuật FLIP của
@@ -1551,6 +1558,21 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           </div>
         )}
 
+        {firstLoad && (
+          <div role="status" data-testid="conversation-loading" className="chat-column space-y-5 py-6">
+            <span className="sr-only">{t('conversation.loading')}</span>
+            {[0, 1, 2].map((index) => (
+              <div key={index} aria-hidden="true" className="msg-row">
+                <Skeleton className="h-9 w-9 rounded-[var(--radius-md)]" />
+                <div className="space-y-2 pt-1">
+                  <Skeleton className="h-3 w-28" />
+                  <Skeleton className={`h-3.5 ${index % 2 ? 'w-2/5' : 'w-4/5'}`} />
+                  {index !== 1 && <Skeleton className="h-3.5 w-3/5" />}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         {logNode}
 
       </div>
