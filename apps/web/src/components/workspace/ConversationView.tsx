@@ -34,7 +34,7 @@ import { FollowUpStatus, TaskStatus, WaitClock } from './InlineAgentThread';
 import { DelegationMessage } from './StepCards';
 import { ResultLine, RunActivitySource, RunPlanSource, TaskMessageLine, TraceGroup } from './TurnTrace';
 import {
-  PinnedTaskCards, hashNote, ownTasks, parseHashMessage, waitingOnRequester, type OwnTask,
+  PinnedTaskCards, hashNote, ownTasks, parseHashMessage, waitingOnRequester, type OwnTask, type TaskCardExtras,
 } from './PinnedTasks';
 import { RunDetailsMenu } from './RunDetailsMenu';
 import type { SourceRefExt } from './sourceTree';
@@ -801,8 +801,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   /* Dòng trạng thái trong khung soạn, chỉ khi cần (đang gửi trả lời, tranh luận, chờ quyền, nút trả lời nhanh); trả lời
      câu hỏi thường thì không có dòng "Trả lời <agent>" — nút Trả lời trên thẻ hỏi đưa con trỏ vào ô soạn. */
+  // Trả lời một việc có thẻ ghim: thẻ đã nói đang trả lời việc nào (nút "Đang trả lời ✕"), không lặp dòng trong khung soạn.
   const composerHeader = inputWait && (replyPending || debateJudgment || inputWait.wait_reason === 'access' || investigateGate
-            || namedReply || isRoom) ? (
+            || (isRoom && !waitTask)) ? (
             <div role="status" data-testid="reply-to" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 text-xs">
               <MorphIcon icon={CornerUpLeft} size={13} className="flex-none text-[var(--amber)]" />
               <span className="flex-none font-semibold text-[var(--amber)]">
@@ -840,6 +841,59 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               )}
             </div>
           ) : null;
+  /* Thẻ việc ghim gộp việc cần bạn làm (14/10): trả lời câu agent hỏi, xem & duyệt phiếu, tiếp tục việc đã tạm dừng —
+     nút ngay trên thẻ, câu hỏi/gợi ý ở dòng phụ. */
+  const waitQuestionOf = (runId: string): string | null => {
+    for (let index = history.length - 1; index >= 0; index -= 1) {
+      const item = history[index];
+      if (item.run_id === runId && item.kind === 'question') return item.text ?? null;
+    }
+    return null;
+  };
+  const taskExtras = (task: OwnTask): TaskCardExtras | undefined => {
+    const tree = task.root ? [task.root, ...descendantRuns(task.root, runs).map((item) => item.run)] : [];
+    if (task.state === 'asking') {
+      const wait = waits.find((run) => tree.some((item) => item.run_id === run.run_id));
+      if (wait) {
+        const question = waitQuestionOf(wait.run_id);
+        const replying = !!inputWait && waitKey(inputWait) === waitKey(wait);
+        return {
+          detail: question ? t('taskCards.asked', { name: refDisplay(wait.agent_ref).label, question: humanize(question) })
+            : undefined,
+          action: replying
+            ? { label: t('taskCards.action.replying'), pressed: true, onClick: () => {
+              setDismissedWait(waitKey(wait));
+              setArmedWait(null);
+              composerRef.current?.focus();
+            } }
+            : { label: t('taskCards.action.reply'), onClick: () => armReply(wait) },
+        };
+      }
+      // Agent con hỏi trong luồng việc: trả lời ở khung luồng của việc đó.
+      const thread = threads.find((item) => item.request_id === task.request.request_id && item.with_state === 'answer'
+        && item.with_ref === currentPersona.id);
+      return thread ? { action: { label: t('taskCards.action.reply'), onClick: () => openTask(thread.thread_id) } } : undefined;
+    }
+    if (task.state === 'approval') {
+      const waiting = tree.find((run) => run.status === 'waiting_human' && run.wait_reason === 'approval' && run.proposal_id);
+      return waiting ? { action: { label: t('taskCards.action.review'), onClick: () => openApproval(waiting.proposal_id!) } }
+        : undefined;
+    }
+    if (task.state === 'pausing') return { detail: t('taskCards.pausingHint') };
+    if (task.state === 'paused') {
+      const since = task.request.paused_at;
+      return {
+        detail: since ? t('taskCards.pausedSinceHint', { time: formatPausedSince(since, i18n.language) })
+          : t('taskCards.pausedHint'),
+        action: onResumeRequest ? { label: t('taskCards.action.continue'), disabled: sending,
+          onClick: () => onResumeRequest(task.request) } : undefined,
+      };
+    }
+    return undefined;
+  };
+  // Việc đang dừng/đã dừng có thẻ ghim thì thẻ nói trạng thái và có nút Tiếp tục: không cần thanh tạm dừng riêng.
+  const pauseOnCard = !!pauseRequest && myTasks.some((task) => task.request.request_id === pauseRequest.request_id);
+
   const placeholderHints = React.useMemo(() => [
     ...(mentionAgents.length > 0 ? [t('conversation.hintMention')] : []),
     t('conversation.hintSlash'),
@@ -1489,7 +1543,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         onJumpToBottom={jumpToBottom} />
       </div>
 
-      {(pausing || pausedRequest) && (
+      {(pausing || pausedRequest) && !pauseOnCard && (
         <div className="chat-column px-5 pb-2">
           <div
             role="status"
@@ -1519,7 +1573,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       )}
 
       {liveStrip}
-      <PinnedTaskCards tasks={myTasks} runs={runs} viewer={currentPersona.id} onSelect={selectTask} />
+      <PinnedTaskCards tasks={myTasks} runs={runs} viewer={currentPersona.id} onSelect={selectTask} extrasOf={taskExtras} />
 
       <ConversationComposer
         ref={composerRef}
@@ -1552,6 +1606,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           : guidanceMode ? t('conversation.pause.sendGuidance') : t('conversation.send')}
         onSend={sendText}
         onOverlayChange={setComposerOverlay}
+        onStop={runningRequest ? () => pauseNow.current() : undefined}
+        stopping={pausing}
       />
       {/* Màn trống: vùng đệm dưới khung soạn cao bằng vùng lời chào nên khung soạn nằm giữa màn hình. */}
       {isEmpty && <div aria-hidden="true" className="min-h-0 flex-1 bg-[var(--background)]" />}

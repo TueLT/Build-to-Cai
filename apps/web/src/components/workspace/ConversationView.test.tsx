@@ -1224,17 +1224,20 @@ describe('Spec 045: tạm dừng và đổi hướng', () => {
   const composer = (name = 'Nhập yêu cầu gửi cho agent…') => screen.getByRole('combobox', { name });
   const PAUSED_RUN = run({ status: 'waiting_human', wait_reason: 'paused', wait_id: 'run-1:paused:1', wait_revision: 1 });
 
-  it('Spec 062 (D12): request của viewer đang chạy — không còn nút Tạm dừng (thẻ việc ghim thay), Esc vẫn tạm dừng; gửi tiếp được', () => {
+  it('request của viewer đang chạy: ô trống thì nút gửi là nút Dừng (như Esc); Esc vẫn tạm dừng; gõ chữ thì gửi tiếp được', () => {
     const onPauseRequest = vi.fn();
     const onSendMessage = vi.fn();
     view({ ...RUNNING, onPauseRequest, onSendMessage });
-    expect(screen.queryByRole('button', { name: 'Tạm dừng' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Dừng agent (Esc)' }));
+    expect(onPauseRequest).toHaveBeenCalledWith(REQUEST);
+    onPauseRequest.mockClear();
     const input = composer();
     input.focus();
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(onPauseRequest).toHaveBeenCalledWith(REQUEST);
 
     fireEvent.change(composer(), { target: { value: 'tin tiếp theo' } });
+    expect(screen.queryByRole('button', { name: 'Dừng agent (Esc)' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Gửi' }));
     expect(onSendMessage).toHaveBeenCalledWith('tin tiếp theo');
   });
@@ -1248,17 +1251,19 @@ describe('Spec 045: tạm dừng và đổi hướng', () => {
     input.focus();
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(onPauseRequest).not.toHaveBeenCalled();
+    // Không biết dừng việc nào: không có nút Dừng.
+    expect(screen.queryByRole('button', { name: 'Dừng agent (Esc)' })).toBeNull();
   });
 
   it('không có gì đang chạy, hoặc request của người khác: giữ nút gửi, Esc không làm gì', () => {
     const onPauseRequest = vi.fn();
     const { update } = view({ history: [USER_MESSAGE, FINAL_MESSAGE], requests: [{ ...REQUEST, status: 'finished' }],
       runs: { 'run-1': run({ status: 'succeeded' }) }, onPauseRequest });
-    expect(screen.queryByRole('button', { name: 'Tạm dừng' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Dừng agent (Esc)' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Gửi' })).toBeInTheDocument();
     fireEvent.keyDown(composer(), { key: 'Escape' });
     update({ ...RUNNING, requests: [{ ...REQUEST, requester_id: 'user-khac' }], onPauseRequest });
-    expect(screen.queryByRole('button', { name: 'Tạm dừng' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Dừng agent (Esc)' })).toBeNull();
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(onPauseRequest).not.toHaveBeenCalled();
   });
@@ -1285,10 +1290,12 @@ describe('Spec 045: tạm dừng và đổi hướng', () => {
     expect(onPauseRequest).toHaveBeenCalledTimes(1);
   });
 
-  it('đang dừng: báo "Đang dừng…", nút tạm dừng khóa, không gửi được', () => {
+  it('đang dừng: báo "Đang dừng…", nút Dừng khóa, không gửi được', () => {
     const onPauseRequest = vi.fn();
     view({ ...RUNNING, requests: [{ ...REQUEST, pause_state: 'pausing' }], onPauseRequest });
     expect(screen.getByText(/^Đang dừng…/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đang dừng…' })).toBeDisabled();
+    fireEvent.change(composer(), { target: { value: 'tin tiếp theo' } });
     expect(screen.getByRole('button', { name: 'Gửi' })).toBeDisabled();
   });
 
@@ -2028,12 +2035,41 @@ describe('Spec 062 §5–6: #n, thẻ việc ghim, phòng không tự trả lờ
     expect(cards[0]).not.toHaveTextContent('@sample-orchestrator');
     expect(within(cards[1]).getByTestId('pinned-task-status')).toHaveTextContent('❓ Chờ bạn trả lời');
     expect(within(cards[2]).getByTestId('pinned-task-status')).toHaveTextContent('Đang xếp hàng');
-    fireEvent.click(cards[1]);
+    fireEvent.click(within(cards[1]).getByRole('button', { name: /^Việc #2:/ }));
     expect(composer()).toHaveValue('#2 ');
     // Gõ "#" mở danh sách việc đang chạy của mình.
     fireEvent.change(composer(), { target: { value: '#' } });
     fireEvent.click(within(screen.getByTestId('hash-task-menu')).getAllByRole('option')[0]);
     expect(composer()).toHaveValue('#1 ');
+  });
+
+  it('thẻ gộp việc cần bạn làm: trả lời (câu hỏi ở dòng phụ, bấm để thoát/vào lại), xem & duyệt, tiếp tục khi tạm dừng', () => {
+    const onOpenApproval = vi.fn();
+    const onResumeRequest = vi.fn();
+    const question = message({ message_id: 'msg:run-2:wait:1', author_ref: AGENT, kind: 'question', run_id: 'run-2',
+      request_id: 'req-2', sequence: 5, text: 'Ca nào?' });
+    const paused = numbered(4, { pause_state: 'paused' });
+    view({ history: [opening(2, 'Xem trạm sạc'), opening(3, 'Giao xưởng'), opening(4, 'Kiểm tra xe chờ sạc'), question],
+      requests: [numbered(2), numbered(3), paused], onOpenApproval, onResumeRequest, onPauseRequest: vi.fn(),
+      runs: { 'run-2': asking(2), 'run-3': run({ run_id: 'run-3', status: 'waiting_human', wait_reason: 'approval',
+        proposal_id: 'prop-3' }), 'run-4': run({ run_id: 'run-4', status: 'waiting_human', wait_reason: 'paused' }) } });
+    const card = (number: number) => screen.getAllByTestId('pinned-task')
+      .find((item) => item.getAttribute('data-number') === String(number))!;
+
+    // Chat riêng: câu hỏi cũ nhất tự thành câu trả lời — thẻ ghi "Đang trả lời", bấm để thoát rồi "Trả lời" để vào lại.
+    expect(within(card(2)).getByTestId('pinned-task-detail')).toHaveTextContent('Điều phối mẫu hỏi: “Ca nào?”');
+    fireEvent.click(within(card(2)).getByRole('button', { name: 'Đang trả lời' }));
+    fireEvent.click(within(card(2)).getByRole('button', { name: 'Trả lời' }));
+    expect(within(card(2)).getByRole('button', { name: 'Đang trả lời' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(within(card(3)).getByRole('button', { name: 'Xem & duyệt' }));
+    expect(onOpenApproval).toHaveBeenCalledWith('prop-3');
+
+    // Việc tạm dừng có thẻ: thẻ có Tiếp tục và gợi ý chỉ dẫn, không còn thanh "Đã tạm dừng" riêng.
+    expect(within(card(4)).getByTestId('pinned-task-detail')).toHaveTextContent('Nhập chỉ dẫn');
+    expect(screen.queryByText(/^Đã tạm dừng\./)).toBeNull();
+    fireEvent.click(within(card(4)).getByRole('button', { name: 'Tiếp tục' }));
+    expect(onResumeRequest).toHaveBeenCalledWith(paused);
   });
 
   it('dòng "→ Đã gửi vào #n …" (task_join) là dòng mờ, không phải câu trả lời của agent', () => {

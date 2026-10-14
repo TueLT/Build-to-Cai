@@ -3,8 +3,9 @@
  *
  * - `ownTasks`: mỗi request gốc có số `#n` của viewer còn active/queued (và việc vừa xong vài giây) → một thẻ ghim trên
  *   khung soạn: `#n` · tên việc (tiêu đề kế hoạch, chưa có thì dòng đầu tin yêu cầu, ~60 ký tự) · trạng thái (Đang làm
- *   x/y bước · ❓ Chờ bạn trả lời · Chờ duyệt · Tạm dừng · Đang xếp hàng · ✓ Xong) · thời lượng. Bấm thẻ → cuộn tới việc và
- *   chèn `#n ` vào khung soạn.
+ *   x/y bước · ❓ Chờ bạn trả lời · Chờ duyệt · Đang dừng · Tạm dừng · Đang xếp hàng · ✓ Xong) · thời lượng. Bấm thẻ → cuộn
+ *   tới việc và chèn `#n ` vào khung soạn. Thẻ gộp luôn việc cần làm với việc đó (14/10): nút hành động (Trả lời / Xem &
+ *   duyệt / Tiếp tục) và dòng phụ (câu agent hỏi, gợi ý khi tạm dừng) — màn hội thoại dựng qua `extrasOf`.
  * - `routeHashMessage`: "#n <chữ>" của chính requester cho việc còn chạy → câu trả lời (run gốc đang hỏi requester) hoặc
  *   điều hướng; còn lại là tin thường (`hashNote` ghi dòng mờ dưới tin).
  *
@@ -19,8 +20,10 @@ import { stripCitations } from './displayText';
 import { AgentAvatarBox } from './MessageRow';
 import { useRefDisplay } from './identityDisplay';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
+import { X } from 'lucide';
+import { MorphIcon } from '../common/MorphIcon';
 
-export type TaskState = 'working' | 'asking' | 'approval' | 'paused' | 'queued' | 'done';
+export type TaskState = 'working' | 'asking' | 'approval' | 'pausing' | 'paused' | 'queued' | 'done';
 
 export interface OwnTask {
   number: number;
@@ -52,7 +55,7 @@ export function taskState(request: RequestView, runs: Record<string, RunView>, t
   viewer: string): TaskState {
   if (request.status === 'queued') return 'queued';
   if (request.status !== 'active') return 'done';
-  if (request.pause_state) return 'paused';
+  if (request.pause_state) return request.pause_state === 'pausing' ? 'pausing' : 'paused';
   const tree = treeOf(request, runs);
   const asking = tree.some((run) => run.status === 'waiting_human' && ['input', 'access'].includes(run.wait_reason ?? '')
     && (!run.wait_addressee || run.wait_addressee === viewer))
@@ -109,17 +112,34 @@ function useNow(active: boolean): number {
 const TONE: Record<TaskState, string> = {
   working: 'text-[var(--muted-foreground)]',
   asking: 'font-semibold text-[var(--amber)]',
-  approval: 'text-[var(--amber)]',
+  approval: 'font-semibold text-[var(--amber)]',
+  pausing: 'text-[var(--muted-foreground)]',
   paused: 'text-[var(--muted-foreground)]',
   queued: 'text-[var(--muted-foreground)]',
   done: 'text-[var(--green)]',
 };
 
-function PinnedTaskCard({ task, runs, viewer, onSelect }: {
+/** Việc cần người dùng làm với một thẻ: nút hành động và dòng phụ dưới thẻ. */
+export interface TaskCardAction {
+  label: string;
+  onClick: () => void;
+  /** Đang ở chế độ trả lời việc này: nút là "Đang trả lời ✕" (bấm để thoát). */
+  pressed?: boolean;
+  disabled?: boolean;
+}
+
+export interface TaskCardExtras {
+  /** Dòng phụ dưới thẻ: câu agent hỏi, gợi ý nhập chỉ dẫn khi tạm dừng. */
+  detail?: string;
+  action?: TaskCardAction;
+}
+
+function PinnedTaskCard({ task, runs, viewer, onSelect, extras }: {
   task: OwnTask;
   runs: Record<string, RunView>;
   viewer: string;
   onSelect: (task: OwnTask) => void;
+  extras?: TaskCardExtras;
 }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -137,37 +157,63 @@ function PinnedTaskCard({ task, runs, viewer, onSelect }: {
   const now = useNow(running);
   const started = task.opening ? Date.parse(task.opening.created_at) : NaN;
   const duration = Number.isNaN(started) ? '' : formatElapsed((running ? now : Date.parse(task.opening!.created_at)) - started);
+  const needsYou = task.state === 'asking' || task.state === 'approval';
+  const action = extras?.action;
   return (
-    <button type="button" data-testid="pinned-task" data-state={task.state} data-number={task.number}
-      title={t('taskCards.insertHint', { number: task.number })}
-      aria-label={t('taskCards.cardLabel', { number: task.number, title: short, status })}
-      onClick={() => onSelect(task)}
-      className={`flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-left text-[length:var(--chat-small)] hover:bg-[var(--secondary)] ${
-        task.state === 'asking' ? 'border-[var(--amber)] bg-[var(--amber-soft)]' : 'border-[var(--border)] bg-[var(--card)]'}`}>
-      <span className="flex-none font-semibold text-[var(--foreground)]">#{task.number}</span>
-      <AgentAvatarBox agentRef={task.request.target_agent_id} size={16} />
-      <span className="min-w-0 max-w-[16rem] truncate text-[var(--foreground)]">{short}</span>
-      <span aria-hidden="true" className="text-[var(--muted-foreground)]">·</span>
-      <span data-testid="pinned-task-status" className={`flex-none ${TONE[task.state]}`}>{status}</span>
-      {duration && task.state !== 'queued' && (
-        <span className="flex-none text-[var(--muted-foreground)]">· {duration}</span>
+    <div data-testid="pinned-task" data-state={task.state} data-number={task.number}
+      className={`flex w-full min-w-0 flex-col rounded-lg border text-[length:var(--chat-small)] ${
+        needsYou ? 'border-[var(--amber)] bg-[var(--amber-soft)]' : 'border-[var(--border)] bg-[var(--card)]'}`}>
+      {/* Thẻ rộng bằng khung soạn: tên việc co theo chỗ trống, trạng thái · thời lượng · nút luôn ở mép phải. */}
+      <div className="flex min-w-0 items-center gap-1 pr-1">
+        <button type="button" title={t('taskCards.insertHint', { number: task.number })}
+          aria-label={t('taskCards.cardLabel', { number: task.number, title: short, status })}
+          onClick={() => onSelect(task)}
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--secondary)]">
+          <span className="flex-none font-semibold text-[var(--foreground)]">#{task.number}</span>
+          <AgentAvatarBox agentRef={task.request.target_agent_id} size={16} />
+          <span className="min-w-0 flex-1 truncate text-[var(--foreground)]">{title}</span>
+          <span aria-hidden="true" className="text-[var(--muted-foreground)]">·</span>
+          <span data-testid="pinned-task-status" className={`flex-none ${TONE[task.state]}`}>{status}</span>
+          {duration && task.state !== 'queued' && (
+            <span className="flex-none text-[var(--muted-foreground)]">· {duration}</span>
+          )}
+        </button>
+        {/* Việc cần bạn làm với việc này, ngay trên thẻ (Trả lời / Xem & duyệt / Tiếp tục). */}
+        {action && (
+          <button type="button" data-testid="pinned-task-action" onClick={action.onClick} disabled={action.disabled}
+            aria-pressed={action.pressed ?? undefined}
+            className={`flex h-6 flex-none items-center gap-1 rounded-md px-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
+              action.pressed
+                ? 'border border-[var(--amber)] text-[var(--amber)] hover:bg-[var(--card)]'
+                : 'bg-[var(--foreground)] text-[var(--background)] hover:opacity-85'}`}>
+            {action.label}
+            {action.pressed && <MorphIcon icon={X} size={12} />}
+          </button>
+        )}
+      </div>
+      {extras?.detail && (
+        <p data-testid="pinned-task-detail" title={extras.detail}
+          className="truncate px-2.5 pb-1.5 text-[var(--muted-foreground)]">{extras.detail}</p>
       )}
-    </button>
+    </div>
   );
 }
 
-export function PinnedTaskCards({ tasks, runs, viewer, onSelect }: {
+export function PinnedTaskCards({ tasks, runs, viewer, onSelect, extrasOf }: {
   tasks: OwnTask[];
   runs: Record<string, RunView>;
   viewer: string;
   onSelect: (task: OwnTask) => void;
+  /** Nút hành động và dòng phụ của từng thẻ (màn hội thoại biết trả lời/duyệt/tiếp tục vào đâu). */
+  extrasOf?: (task: OwnTask) => TaskCardExtras | undefined;
 }) {
   const { t } = useTranslation();
   if (!tasks.length) return null;
   return (
-    <section aria-label={t('taskCards.region')} data-testid="pinned-tasks" className="chat-column flex flex-wrap gap-1.5 px-5 pb-1.5">
+    <section aria-label={t('taskCards.region')} data-testid="pinned-tasks" className="chat-column flex flex-col gap-1.5 px-5 pb-1.5">
       {tasks.map((task) => (
-        <PinnedTaskCard key={task.request.request_id} task={task} runs={runs} viewer={viewer} onSelect={onSelect} />
+        <PinnedTaskCard key={task.request.request_id} task={task} runs={runs} viewer={viewer} onSelect={onSelect}
+          extras={extrasOf?.(task)} />
       ))}
     </section>
   );
