@@ -113,6 +113,12 @@ export const en: Translations = {
     none: 'No figures for this turn yet.',
   },
   common: {
+    duration: {
+      s: '{{s}}s',
+      ms: '{{m}}m {{ss}}s',
+      hm: '{{h}}h {{mm}}m',
+    },
+    templateAdmins: 'Template admins',
     skipToContent: 'Skip to main content',
     loading: 'Loading…',
     selectPlaceholder: 'Select…',
@@ -181,6 +187,29 @@ export const en: Translations = {
     unknown: 'Unknown API error.',
   },
   labels: {
+    failureCode: {
+      lease_lost: 'Background processor lost its lease',
+      worker_interrupted: 'Background processor interrupted',
+      attempts_exhausted: 'Retry attempts exhausted',
+      loop_budget_exceeded: 'Loop budget exceeded',
+      model_call_failed: 'Model call failed',
+      model_output_invalid: 'Model returned invalid output',
+      tool_error: 'Tool reported an error',
+      repeated_tool_error: 'Tool failed repeatedly',
+      tool_access_missing: 'Missing permission to use a tool',
+      tool_missing: 'Tool no longer configured',
+      tool_drift: 'Tool changed from its configuration',
+      access_missing: 'Missing access',
+      access_denied: 'Access denied',
+      approval_expired: 'Approval request expired',
+      budget_exhausted: 'Processing budget exhausted',
+      config_error: 'Configuration error',
+      protocol_error: 'Agent protocol error',
+      internal_error: 'System error',
+      child_crashed: 'A sub-agent stopped unexpectedly',
+      effect_outcome_unconfirmed: 'Outcome not confirmed',
+      other: 'Other error',
+    },
     taskStatus: {
       open: 'Open',
       in_progress: 'In progress',
@@ -989,6 +1018,8 @@ export const en: Translations = {
       },
     },
     approvals: {
+      actionTo: 'Hand off to',
+      actionTool: 'Write via tool',
       kindFilter: 'Approval kind',
       stateFilter: 'Approval state',
       state: {
@@ -1787,6 +1818,12 @@ export const en: Translations = {
       keepPolling: 'Keep checking',
       submitting: 'Sending decision…',
       submit: 'Send decision',
+      submitPick: 'Choose a decision to send',
+      submitChoice: {
+        approve: 'Approve and run',
+        reject: 'Reject',
+        revise: 'Send change request',
+      },
     },
     kind: {
       effect: 'Template effect',
@@ -1815,7 +1852,6 @@ export const en: Translations = {
       agent_request: 'Agent request',
       approval_rule: 'Template approval rule',
     },
-    effectType: 'Effect type',
     toolEffect: {
       title: 'Write call to an external system',
       intro: 'If approved, the platform calls exactly this tool once with exactly the arguments below; changing the arguments needs a new proposal and a new approval.',
@@ -2225,12 +2261,12 @@ export const en: Translations = {
     status: {
       working: 'Working',
       progress: 'Working {{done}}/{{total}} steps',
-      asking: '❓ Waiting for your answer',
+      asking: 'Waiting for your answer',
       approval: 'Waiting for approval',
       pausing: 'Stopping…',
       paused: 'Paused',
       queued: 'Queued',
-      done: '✓ Done',
+      done: 'Done',
     },
     action: {
       reply: 'Answer',

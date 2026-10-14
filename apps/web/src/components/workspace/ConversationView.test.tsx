@@ -2033,7 +2033,7 @@ describe('Spec 062 §5–6: #n, thẻ việc ghim, phòng không tự trả lờ
     expect(cards.map((card) => card.getAttribute('data-number'))).toEqual(['1', '2', '6']);
     expect(cards[0]).toHaveTextContent('Lập lịch ca sáng');
     expect(cards[0]).not.toHaveTextContent('@sample-orchestrator');
-    expect(within(cards[1]).getByTestId('pinned-task-status')).toHaveTextContent('❓ Chờ bạn trả lời');
+    expect(within(cards[1]).getByTestId('pinned-task-status')).toHaveTextContent('Chờ bạn trả lời');
     expect(within(cards[2]).getByTestId('pinned-task-status')).toHaveTextContent('Đang xếp hàng');
     fireEvent.click(within(cards[1]).getByRole('button', { name: /^Việc #2:/ }));
     expect(composer()).toHaveValue('#2 ');

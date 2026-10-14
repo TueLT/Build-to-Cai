@@ -45,7 +45,7 @@ describe('Inspector hồ sơ member', () => {
 
   it('không có agent.read: không hiện cấu hình, không có nút cấu hình', async () => {
     renderInspector('sample-orchestrator', false);
-    expect(await screen.findByText('Cấu hình agent chỉ hiện với người có quyền agent.read.')).toBeInTheDocument();
+    expect(await screen.findByText('Bạn chưa có quyền xem cấu hình agent này.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Xem cấu hình agent' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mở cuộc trò chuyện' })).toBeInTheDocument();
   });

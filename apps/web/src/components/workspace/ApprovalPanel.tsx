@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { formatDateTime } from '../../lib/locale';
 import {
@@ -24,6 +24,7 @@ import { MorphIcon } from '../common/MorphIcon';
 import { X, ShieldCheck } from 'lucide';
 import { Disclosure } from '../common/Disclosure';
 import { Markdown } from '../common/Markdown';
+import { useDialogFocus } from '../common/useDialogFocus';
 import { RefAvatar, RefName, useHumanizeRefs, useRefDisplay } from './identityDisplay';
 import { stripCitations } from './displayText';
 import { useDirectory } from '../../api/useDirectory';
@@ -333,7 +334,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
     [proposalId, devUser]
   );
 
-  const [choice, setChoice] = useState<DecisionChoice>('approve');
+  // Không chọn sẵn: duyệt là quyết định có hệ quả, người duyệt phải tự chọn trước khi gửi.
+  const [choice, setChoice] = useState<DecisionChoice | null>(null);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [decisionError, setDecisionError] = useState<ApiError | null>(null);
@@ -348,8 +350,11 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
 
   const view = approval.data;
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialogRef, { active: true, onEscape: onClose });
+
   const submit = useCallback(async () => {
-    if (!view) return;
+    if (!view || !choice) return;
     if (choice === 'revise' && !comment.trim()) {
       setCommentError(t('approval.panel.commentRequiredError'));
       return;
@@ -458,10 +463,12 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4">
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={t('approval.panel.title')}
-        className="flex max-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--background)] shadow-2xl"
+        className="flex max-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--background)] shadow-2xl focus:outline-none"
       >
         <header className="flex-none space-y-2 border-b border-[var(--border)] bg-[var(--sidebar)] px-5 py-4">
           <div className="flex items-center justify-between gap-3">
@@ -612,13 +619,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                 <Candidates candidates={view.candidates ?? []} recipient={view.recipient_ref} />
               )}
 
-              {kind === 'effect' && (
-                <div>
-                  <h4 className={sideHeading}>{t('approval.effectType')}</h4>
-                  <p className="mono break-all">{view.action}</p>
-                </div>
-              )}
-
+              {/* Mã loại effect (`task_assign`…) chỉ nằm trong "Chi tiết kỹ thuật"; cột quyết định nói việc sẽ xảy ra. */}
               {!canDecide && !receipt && (
                 <p className="flex flex-wrap items-center gap-1.5 text-[var(--muted-foreground)]">
                   {expired && view.status === 'pending' ? t('approval.panel.expiredCannotDecide') : (
@@ -776,10 +777,10 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
               <button
                 type="button"
                 onClick={() => void submit()}
-                disabled={submitting}
+                disabled={submitting || !choice}
                 className="btn primary text-xs"
               >
-                {submitting ? t('approval.panel.submitting') : t('approval.panel.submit')}
+                {submitting ? t('approval.panel.submitting') : t(choice ? `approval.panel.submitChoice.${choice}` : 'approval.panel.submitPick')}
               </button>
             )}
           </footer>
