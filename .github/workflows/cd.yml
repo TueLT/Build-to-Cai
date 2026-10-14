@@ -19,12 +19,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
           cache: npm
-      - uses: astral-sh/setup-uv@v10.1.0
+      - uses: astral-sh/setup-uv@v5
         with:
           version: "0.9.26"
           python-version: "3.12"
@@ -40,16 +40,28 @@ jobs:
         run: npm test
       - name: Test API và LangGraph
         run: npm run test:api
+      - name: Lưu artifact Frontend đã build
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+          retention-days: 1
 
   # ── Bước 2: Deploy sau khi CI pass ─────────────────────────────────────────
   deploy:
-    name: Deploy → cai.hcao.site
+    name: Deploy lên VPS
     needs: scaffold
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v4
+
+      - name: Tải bản build Frontend từ bước scaffold
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
 
       - name: Tạo deployment archive
         run: |
@@ -57,61 +69,82 @@ jobs:
             --exclude=node_modules \
             --exclude=.venv \
             --exclude=.git \
-            --exclude='apps/web/dist' \
             --exclude='**/__pycache__' \
             --exclude='**/*.pyc' \
             .
           echo "Archive size: $(du -sh /tmp/deploy.tar.gz | cut -f1)"
 
       - name: Cài SSH key
+        env:
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
         run: |
           mkdir -p ~/.ssh
           echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H ${{ secrets.VPS_HOST }} >> ~/.ssh/known_hosts
+          ssh-keyscan -p "${VPS_PORT}" -H ${{ secrets.VPS_HOST }} >> ~/.ssh/known_hosts
 
       - name: Copy archive lên VPS
+        env:
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
         run: |
-          scp -i ~/.ssh/deploy_key \
+          scp -P "${VPS_PORT}" -i ~/.ssh/deploy_key \
             /tmp/deploy.tar.gz \
             ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/tmp/deploy.tar.gz
 
       - name: Deploy trên VPS
+        env:
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
         run: |
-          ssh -i ~/.ssh/deploy_key ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} << 'ENDSSH'
+          ssh -p "${VPS_PORT}" -i ~/.ssh/deploy_key ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} << 'ENDSSH'
             set -euo pipefail
-            echo "=== [1/5] Giải nén code ==="
-            rm -rf /opt/cai
+            echo "=== [1/5] Giải nén code và bảo toàn .env ==="
             mkdir -p /opt/cai
+            if [ -f /opt/cai/.env ]; then
+              cp /opt/cai/.env /tmp/cai_env_backup
+            fi
             tar -xzf /tmp/deploy.tar.gz -C /opt/cai
-            # Giữ nguyên .env trên VPS (không ghi đè bằng file từ archive)
-            echo "  ✓ Code đã cập nhật"
+            if [ -f /tmp/cai_env_backup ]; then
+              cp /tmp/cai_env_backup /opt/cai/.env
+              rm -f /tmp/cai_env_backup
+            fi
+            rm -f /tmp/deploy.tar.gz
+            echo "  ✓ Code và .env đã sẵn sàng"
 
-            echo "=== [2/5] Build Docker images ==="
+            echo "=== [2/5] Build Docker images & khởi động services ==="
             cd /opt/cai
             docker compose -f infra/environments/production/compose.yaml --env-file .env build
             docker compose -f infra/environments/production/compose.yaml --env-file .env up -d
-            sleep 15
+            sleep 10
             echo "  ✓ Services đang chạy"
 
-            echo "=== [3/5] Database migration ==="
+            echo "=== [3/5] Database migration & seed ==="
             docker compose -f infra/environments/production/compose.yaml --env-file .env exec -T api \
               sh -c "cd /app/backend && .venv/bin/alembic upgrade head"
             echo "  ✓ Migration xong"
 
-            echo "=== [4/5] Build React frontend ==="
-            cd /opt/cai
-            npm ci
-            npm run build
+            # Seed Template green_sm_fleet (bỏ qua nếu org đã có Template)
+            docker compose -f infra/environments/production/compose.yaml --env-file .env exec -T api \
+              sh -c "cd /app/backend && .venv/bin/python -m template.cli seed /app/templates/green_sm_fleet --org org-green-sm --people /app/configs/environments/local/people-green-sm.yaml --skip-existing" \
+              || echo "  ⚠️ Seed Template bị bỏ qua hoặc đã tồn tại"
+
+            echo "=== [4/5] Deploy React frontend ==="
             mkdir -p /var/www/cai
             cp -r /opt/cai/apps/web/dist/. /var/www/cai/
-            echo "  ✓ Frontend đã build"
+            echo "  ✓ Frontend đã deploy vào /var/www/cai"
 
-            echo "=== [5/5] Reload Nginx ==="
+            echo "=== [5/5] Cập nhật Nginx & reload ==="
+            if [ -f /opt/cai/infra/environments/production/nginx.conf ]; then
+              cp /opt/cai/infra/environments/production/nginx.conf /etc/nginx/sites-available/cai
+              ln -sf /etc/nginx/sites-available/cai /etc/nginx/sites-enabled/cai
+              rm -f /etc/nginx/sites-enabled/default || true
+            fi
             nginx -t
             systemctl reload nginx
             echo "  ✓ Nginx đã reload"
 
+            # Dọn dẹp Docker images cũ
+            docker image prune -f || true
+
             echo ""
-            echo "✅ Deploy hoàn tất — https://cai.hcao.site"
+            echo "✅ Deploy hoàn tất!"
           ENDSSH

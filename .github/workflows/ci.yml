@@ -1,8 +1,8 @@
-name: Kiểm tra scaffold
+name: Kiểm tra CI
 
 on:
   pull_request:
-  push:              # chạy trên mọi nhánh, không chỉ main
+  push:
 
 permissions:
   contents: read
@@ -11,14 +11,14 @@ jobs:
   scaffold:
     name: Build và test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
           cache: npm
-      - uses: astral-sh/setup-uv@v10.1.0
+      - uses: astral-sh/setup-uv@v5
         with:
           version: "0.9.26"
           python-version: "3.12"
@@ -30,11 +30,23 @@ jobs:
           uv sync --directory backend --locked
       - name: Type check và build FE
         run: npm run build
-      - name: Test UI
+      - name: Test UI (Vitest)
         run: npm test
-      - name: Test API và LangGraph
+      - name: Test API (Pytest)
         run: npm run test:api
-      - name: Cài browser cho E2E
+      - name: Khởi động database cho E2E
+        run: npm run db:up
+      - name: Cài browser cho Playwright
         run: npx playwright install --with-deps chromium
-      - name: Kiểm tra FE kết nối BE thật
+      - name: Kiểm tra FE kết nối BE thật (E2E)
         run: npm run test:e2e
+      - name: Dừng database sau test
+        if: always()
+        run: npm run db:down
+      - name: Lưu Playwright report khi có lỗi
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
