@@ -9,6 +9,8 @@ export interface DemoPerson {
   id: string;
   name: string;
   org: string;
+  /** Principal hệ thống (gateway…): có trong people file nhưng không phải người — không hiện ở màn đăng nhập và danh bạ. */
+  system?: boolean;
 }
 
 export const TEST_PEOPLE: readonly DemoPerson[] = [
