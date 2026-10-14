@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState } from 'react';
+import { Dropdown } from '../../common/Dropdown';
 import { MascotColorPicker } from '../../common/MascotColorPicker';
 import { agentMascotColor } from '../../../lib/agentMascotColor';
 import type { CaiMascotColor } from '../../../lib/caiMascotSprite';
@@ -361,9 +362,9 @@ export function EffectsForm() {
         <Grid3>
           <Txt e={e} p={`${p}.effect_type`} label={tr('Mã hành động')} ro={!fresh} mono />
           <Field e={e} p={`${p}.kind`} label={tr('Kiểu hành động')}>
-            <select id={fid(e, `${p}.kind`)} value={isTool ? 'tool' : ''} onChange={(ev) => switchKind(i, ev.target.value === 'tool' ? 'tool' : 'task')}>
-              <option value="">{tr('Đề xuất từ agent (mặc định)')}</option><option value="tool">{tr('Ghi qua công cụ (tool)')}</option>
-            </select>
+            <Dropdown id={fid(e, `${p}.kind`)} width="full" aria-label={tr('Kiểu hành động')} value={isTool ? 'tool' : ''}
+              options={[{ value: '', label: tr('Đề xuất từ agent (mặc định)') }, { value: 'tool', label: tr('Ghi qua công cụ (tool)') }]}
+              onChange={(next) => switchKind(i, next === 'tool' ? 'tool' : 'task')} />
           </Field>
           {isTool ? <Sel e={e} p={`${p}.tool`} label={tr('Công cụ ghi')} opts={tools} /> : <Sel e={e} p={`${p}.recipient_role`} label={tr('Người nhận đề xuất')} opts={roles} />}
         </Grid3>
@@ -556,10 +557,9 @@ export function PeopleForm() {
           return (
             <div className="field" key={f}>
               <label className="field-label" htmlFor={id}>{L.agentName(f)}</label>
-              <select id={id} value={cur?.principal_id ?? ''} onChange={(ev) => setSupervisor(f, ev.target.value)}>
-                <option value="">{tr('Chưa gán')}</option>
-                {pidOpts.map((o) => <option key={o[0]} value={o[0]}>{tr(o[1])}</option>)}
-              </select>
+              <Dropdown id={id} width="full" aria-label={L.agentName(f)} value={cur?.principal_id ?? ''}
+                options={[{ value: '', label: tr('Chưa gán') }, ...pidOpts.map((o) => ({ value: o[0], label: tr(o[1]) }))]}
+                onChange={(next) => setSupervisor(f, next)} />
             </div>
           );
         })}

@@ -9,7 +9,7 @@ import { initialsOf } from '../../api/identities';
 import { useDirectory } from '../../api/useDirectory';
 import { replaceRefs } from './displayText';
 
-const AVATAR_TONES = ['blue', 'purple', 'green', 'amber'] as const;
+const AVATAR_TONES = ['info', 'purple', 'green', 'amber'] as const;
 export type AvatarTone = (typeof AVATAR_TONES)[number];
 
 function toneFromRef(ref: string): AvatarTone {

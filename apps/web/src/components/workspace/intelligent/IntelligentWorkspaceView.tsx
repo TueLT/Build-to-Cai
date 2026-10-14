@@ -9,6 +9,8 @@ import { useDirectory } from '../../../api/useDirectory';
 import { ChatComposer } from '../../common/ChatComposer';
 import { Dropdown } from '../../common/Dropdown';
 import { Modal } from '../../common/Modal';
+import { InlineAlert } from '../../common/InlineAlert';
+import { toast } from '../../common/Toaster';
 import { MorphIcon } from '../../common/MorphIcon';
 import { useRefDisplay, useHumanizeRefs } from '../identityDisplay';
 import type { WorkspaceViewProps } from '../WorkspaceView';
@@ -96,7 +98,6 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const [widgetPrompt, setWidgetPrompt] = useState('');
   /** Prompt vừa khớp một thẻ của tổ chức (Q7): đã thêm thẻ đó; người dùng vẫn có thể nhờ agent dựng thẻ mới. */
   const [orgMatch, setOrgMatch] = useState<{ prompt: string; title: string } | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   const inPool = useMemo(() => new Set(pool.map((item) => item.ref)), [pool]);
   const widgetByRef = useMemo(() => new Map(widgets.map((item) => [item.ref, item])), [widgets]);
@@ -193,7 +194,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   /** Xoá thẻ khỏi thư viện (lưu trữ ở server — server cũng gỡ khỏi bố cục; ở đây gỡ ngay để UI đổi liền). */
   const deleteWidget = (widget: UserWidgetView) => {
     const archive = () => {
-      workspace.archive(widget.widget_id).catch((cause) => setActionError(workspaceErrorMessage(asApiError(cause))));
+      workspace.archive(widget.widget_id).catch((cause) => { toast(workspaceErrorMessage(asApiError(cause)), { severity: 'error' }); });
     };
     if (inPool.has(widget.ref)) removeFromPool(widget.ref, archive); else archive();
   };
@@ -231,7 +232,6 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
     const value = text.trim();
     if (!value || !builderAgentId) return;
     setWidgetPrompt('');
-    setActionError(null);
     // Q7: prompt nhắc đúng tên một thẻ của tổ chức → thêm thẻ đó (không cần agent dựng lại); vẫn nhờ agent được.
     const card = matchTemplateCard(value, templates);
     if (card) {
@@ -269,7 +269,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
       await abortWidgetRun(run, devUser);
       pendingRuns.remove(devUser, run.id);
     } catch (cause) {
-      setActionError(t('intelligentWs.run.cancelFailed', { reason: errorText(cause) }));
+      toast(t('intelligentWs.run.cancelFailed', { reason: errorText(cause) }), { severity: 'error' });
     }
   };
   /** Thử lại: hỏi lại agent trong cùng hội thoại (chưa mở được hội thoại thì làm lại từ đầu). */
@@ -430,7 +430,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
 
   const suggestions = [t('intelligentWs.suggestions.todo'), t('intelligentWs.suggestions.numbers')];
   const saveMessage = workspace.saveError ? workspaceErrorMessage(workspace.saveError)
-    : workspace.notice ? t(`intelligentWs.notice.${workspace.notice}`) : actionError;
+    : workspace.notice ? t(`intelligentWs.notice.${workspace.notice}`) : null;
 
   const library = (
     <div
@@ -449,9 +449,9 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
         <textarea id="iw-prompt" rows={2} value={widgetPrompt} onChange={(event) => setWidgetPrompt(event.target.value)}
           onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); createWidget(widgetPrompt); } }}
           placeholder={t('intelligentWs.createPlaceholder')}
-          className="w-full resize-none rounded-md border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-[13px] text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />
+          className="control w-full resize-none" />
         {orgMatch && (
-          <div role="status" className="space-y-1 rounded-md bg-[var(--blue-soft)] px-2.5 py-1.5 text-[11px] text-[var(--blue)]">
+          <div role="status" className="space-y-1 rounded-md bg-[var(--info-soft)] px-2.5 py-1.5 text-[11px] text-[var(--info)]">
             <p>{t('intelligentWs.orgMatch', { title: orgMatch.title })}</p>
             <button type="button" className="font-medium underline" onClick={() => { const value = orgMatch.prompt; setOrgMatch(null); void runAgent(value); }}>
               {t('intelligentWs.orgMatchAgent')}
@@ -589,13 +589,8 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
           </div>
         )}
         {saveMessage && (
-          <div role="status" className="flex items-center gap-2 rounded-lg bg-[var(--amber-soft)] px-3 py-2 text-xs text-[var(--amber)]">
-            <span className="flex-1">{saveMessage}</span>
-            <button type="button" className="btn ghost !h-6 !w-6 !p-0" aria-label={t('intelligentWs.dismiss')}
-              onClick={() => { workspace.clearMessages(); setActionError(null); }}>
-              <MorphIcon icon={X} size={12} />
-            </button>
-          </div>
+          // Trạng thái của bố cục/thẻ (không lưu được, bản mới hơn đã tải): giữ trong trang, đóng được.
+          <InlineAlert severity="warning" live="status" onClose={workspace.clearMessages} className="text-xs">{saveMessage}</InlineAlert>
         )}
 
         {/* Pool: lưới 12 cột; thả lên nửa trái/phải một widget = chèn trước/sau nó, thả vào ô cuối = thêm vào cuối. */}
@@ -663,7 +658,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
           })}
           <div
             className={`col-span-12 flex min-h-[88px] items-center justify-center rounded-xl border border-dashed text-xs transition ${
-              drag && overId === '__end' ? 'border-[var(--blue)] bg-[var(--blue-soft)] text-[var(--blue)]' : 'border-[var(--border)] text-[var(--muted-foreground)]'
+              drag && overId === '__end' ? 'border-[var(--selected)] bg-[var(--selected-soft)] text-[var(--foreground)]' : 'border-[var(--border)] text-[var(--muted-foreground)]'
             }`}
             onDragOver={(event) => { if (drag) { event.preventDefault(); setOverId('__end'); } }}
             onDragLeave={() => setOverId((value) => (value === '__end' ? null : value))}
@@ -742,7 +737,7 @@ function SizePicker({ size, onChange }: { size: WidgetSize; onChange: (size: Wid
 
 const ORIGIN_BADGE: Record<WidgetOrigin, string> = {
   user: 'bg-[var(--purple-soft)] text-[var(--purple)]',
-  org: 'bg-[var(--blue-soft)] text-[var(--blue)]',
+  org: 'bg-[var(--info-soft)] text-[var(--info)]',
   platform: 'bg-[var(--green-soft)] text-[var(--green)]',
 };
 
@@ -774,10 +769,10 @@ function WidgetFrame({
       className={`group relative min-w-0 self-start rounded-xl border bg-[var(--card)] transition-[opacity,border-color,box-shadow] ${SIZE_CLASS[size]} ${
         dragging ? 'opacity-40' : ''
       } ${leaving ? 'pointer-events-none' : ''} ${
-        dropTarget ? 'border-[var(--blue)] ring-2 ring-[var(--blue)]/25' : 'border-[var(--border)]'
+        dropTarget ? 'border-[var(--selected)] ring-2 ring-[var(--selected)]/25' : 'border-[var(--border)]'
       } ${generating ? 'iw-generating' : ''}`}
     >
-      {dropTarget && <span className={`absolute top-3 bottom-3 w-1 rounded-full bg-[var(--blue)] ${dropTarget === 'after' ? '-right-2.5' : '-left-2.5'}`} aria-hidden />}
+      {dropTarget && <span className={`absolute top-3 bottom-3 w-1 rounded-full bg-[var(--selected)] ${dropTarget === 'after' ? '-right-2.5' : '-left-2.5'}`} aria-hidden />}
       <header className="flex items-start gap-2 px-4 pb-2 pt-3.5">
         {/* Tay nắm: chỉ kéo được widget từ đây; kéo bên trong widget (vd. agent trên sơ đồ) không kéo cả khung. */}
         <span role="presentation" title={t('intelligentWs.dragHandle', { title })}
@@ -906,7 +901,7 @@ function WidgetRunState({ run, agent, onOpen, onRetry, onCancel, onDismiss, comp
   const status = (
     <p className="text-xs text-[var(--muted-foreground)]">
       {run.status === 'saving' ? t('intelligentWs.run.saving') : t('intelligentWs.run.running', { agent })}
-      {onOpen && <> · <button type="button" className="font-medium text-[var(--blue)] hover:underline" onClick={onOpen}>{t('intelligentWs.run.watch')}</button></>}
+      {onOpen && <> · <button type="button" className="font-medium link" onClick={onOpen}>{t('intelligentWs.run.watch')}</button></>}
       {run.status !== 'saving' && cancel && <> · {cancel}</>}
     </p>
   );
@@ -932,7 +927,7 @@ function WidgetSource({ version, onOpen }: { version: number; onOpen?: () => voi
       <span className="rounded-full border border-dashed border-[var(--border)] px-1.5 py-px" title={t('intelligentWs.liveDataHint')}>
         {t('intelligentWs.liveDataSoon')}
       </span>
-      {onOpen && <button type="button" className="font-medium text-[var(--blue)] hover:underline" onClick={onOpen}>{t('intelligentWs.run.source')}</button>}
+      {onOpen && <button type="button" className="font-medium link" onClick={onOpen}>{t('intelligentWs.run.source')}</button>}
     </p>
   );
 }
@@ -949,7 +944,7 @@ function LibrarySection({ title, empty, children }: { title: string; empty?: str
 
 const LIBRARY_ICON: Record<WidgetOrigin, { icon: typeof Sparkles; className: string }> = {
   user: { icon: Sparkles, className: 'flex-none text-[var(--purple)]' },
-  org: { icon: Building2, className: 'flex-none text-[var(--blue)]' },
+  org: { icon: Building2, className: 'flex-none text-[var(--muted-foreground)]' },
   platform: { icon: GripVertical, className: 'flex-none text-[var(--muted-foreground)]' },
 };
 

@@ -1003,7 +1003,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     const decidedBy = decision
       ? (decision.actor_ref === currentPersona.id ? t('approvalDialog.you') : refDisplay(decision.actor_ref).label) : '';
     const threadLink = thread ? (
-      <button type="button" className="font-medium text-[var(--blue)] hover:underline" onClick={() => openTask(thread.thread_id)}>
+      <button type="button" className="font-medium link" onClick={() => openTask(thread.thread_id)}>
         {t('threads.open')}
       </button>
     ) : null;
@@ -1364,7 +1364,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       {(stripAll ? stripLines : stripLines.slice(0, LIVE_STRIP_MAX)).map((line) => <div key={line.key}>{line.node}</div>)}
       {stripLines.length > LIVE_STRIP_MAX && (
         <button type="button" aria-expanded={stripAll} onClick={() => setStripAll(!stripAll)} data-testid="live-strip-more"
-          className="text-[length:var(--chat-small)] font-medium text-[var(--blue)] hover:underline">
+          className="text-[length:var(--chat-small)] font-medium link">
           {stripAll ? t('live.less') : t('live.more', { count: stripLines.length - LIVE_STRIP_MAX })}
         </button>
       )}
@@ -1380,7 +1380,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       title={progressOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
       className={`flex h-8 w-8 flex-none items-center justify-center rounded-lg transition ${
         progressOpen
-          ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
+          ? 'bg-[var(--info-soft)] text-[var(--info)]'
           : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
       }`}
     >
@@ -1539,7 +1539,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 key={card.key}
                 type="button"
                 onClick={() => fillPrompt(t(`conversation.starters.${card.key}.prompt`))}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition hover:border-[var(--blue)] hover:text-[var(--blue)]"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition hover:border-[var(--muted-foreground)] hover:bg-[var(--secondary)]"
               >
                 <MorphIcon icon={card.icon} size={14} className="flex-none text-[var(--muted-foreground)]" />
                 {t(`conversation.starters.${card.key}.title`)}

@@ -57,7 +57,7 @@ export function TaskEvidenceSection({ taskId, devUser }: { taskId: string; devUs
           {summary}
         </Markdown>
         {long && (
-          <button type="button" aria-expanded={expanded} className="text-xs font-medium text-[var(--blue)] hover:underline"
+          <button type="button" aria-expanded={expanded} className="text-xs font-medium link"
             onClick={() => setExpanded(value => !value)}>
             {expanded ? t('taskEvidence.collapse') : t('taskEvidence.showFull')}
           </button>

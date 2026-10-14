@@ -8,7 +8,7 @@ import {
 // Danh mục connector không khai logo: nhận theo id hoặc tên — Google Drive dùng logo Drive, connector Google khác dùng
 // logo "G"; connector PostgreSQL (nhận cả theo mô tả vì tên thường không nêu DB) dùng logo PostgreSQL; còn lại là chữ
 // cái đầu của tên, màu cố định theo tên để các connector phân biệt được.
-const LETTER_COLORS = ['text-[var(--blue)]', 'text-[var(--green)]', 'text-[var(--amber)]', 'text-[var(--purple)]', 'text-[var(--red)]'];
+const LETTER_COLORS = ['text-[var(--chart-1)]', 'text-[var(--green)]', 'text-[var(--amber)]', 'text-[var(--purple)]', 'text-[var(--red)]'];
 const matches = (pattern: RegExp, ...texts: (string | undefined)[]) => texts.some((text) => pattern.test(text ?? ''));
 
 /** Connector là PostgreSQL? Nhận theo id, tên hoặc mô tả trong danh mục (tên thường không nêu DB, vd. `fleet-db`). */

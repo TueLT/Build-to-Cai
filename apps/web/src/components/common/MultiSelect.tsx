@@ -143,7 +143,7 @@ export function MultiSelect<T extends string = string>({
       aria-label={ariaLabel}
       className={`flex items-center justify-between focus:outline-none disabled:cursor-not-allowed cursor-pointer ${
         leading === undefined
-          ? `${boxClasses} focus:ring-1 focus:ring-[var(--ring)] disabled:opacity-50 ${sizeClasses} ${width === 'full' ? 'w-full' : ''}`
+          ? `${boxClasses} focus-visible:ring-1 focus-visible:ring-[var(--ring)] disabled:opacity-50 ${sizeClasses} ${width === 'full' ? 'w-full' : ''}`
           : `flex-1 min-w-[6rem] rounded-[var(--radius-sm)] ${leadingSizeClasses}`
       }`}
     >
@@ -169,7 +169,7 @@ export function MultiSelect<T extends string = string>({
       {leading === undefined ? trigger : (
         // Bấm vào khoảng trống của khung (ngoài các nút) cũng mở menu như bấm vào nút mở.
         <div
-          className={`flex flex-wrap items-center gap-1 p-[3px] focus-within:ring-1 focus-within:ring-[var(--ring)] ${boxClasses} ${
+          className={`flex flex-wrap items-center gap-1 p-[3px] has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-[var(--ring)] ${boxClasses} ${
             disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
           }`}
           onClick={(e) => {
@@ -230,7 +230,7 @@ export function MultiSelect<T extends string = string>({
                   tabIndex={-1}
                 />
                 <div className="min-w-0 flex-1">
-                  <div className={`truncate leading-tight ${isSelected ? 'font-semibold text-[var(--blue)]' : 'font-medium'}`}>
+                  <div className={`truncate leading-tight ${isSelected ? 'font-semibold text-[var(--selected)]' : 'font-medium'}`}>
                     {option.label}
                   </div>
                   {option.sublabel && (

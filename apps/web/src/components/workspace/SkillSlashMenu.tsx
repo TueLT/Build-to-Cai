@@ -114,7 +114,7 @@ export function useSkillSlashMenu({ value, setValue, agentId, loadSkills }: {
                 index === activeIndex ? 'bg-[var(--secondary)] text-[var(--foreground)]' : 'text-[var(--foreground)]'
               }`}
             >
-              <MorphIcon icon={Sparkles} size={13} className="mt-1 flex-none text-[var(--blue)]" />
+              <MorphIcon icon={Sparkles} size={13} className="mt-1 flex-none text-[var(--muted-foreground)]" />
               <span className="min-w-0">
                 <span className="block">
                   <span className="font-mono text-[12px]">/{skill.skill_id}</span>

@@ -158,7 +158,7 @@ function SourceRow({ node, devUser, label, resolveReport, nested = false }: {
           {node.ref.agent_id && <AgentAvatarBox agentRef={node.ref.agent_id} size={18} />}
           <span className="min-w-0 truncate">{label(node)}</span>
           {clock && <span className="flex-none text-[var(--muted-foreground)]">· {clock}</span>}
-          {report?.onOpen && <span className="flex-none font-semibold text-[var(--blue)]">{t('room.viewThread')}</span>}
+          {report?.onOpen && <span className="link flex-none font-semibold">{t('room.viewThread')}</span>}
         </button>
       ) : (
         <button type="button" className={row} aria-expanded={open} onClick={() => setOpen(!open)}>

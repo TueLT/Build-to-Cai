@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uiLocale } from '../../lib/locale';
 import {
-  ApiError,
   listTemplateChanges,
   postDecision,
   type TemplateChangeStatus,
@@ -10,6 +9,7 @@ import {
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { toastApiError, toastSuccess } from '../common/Toaster';
 import { LoadingRegion, Skeleton } from '../common/Loading';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { Modal } from '../common/Modal';
@@ -17,7 +17,7 @@ import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
 
 const STATUSES: TemplateChangeStatus[] = ['pending', 'approved', 'applied', 'rejected', 'failed', 'expired'];
 const STATUS_TONE: Record<TemplateChangeStatus, string> = {
-  pending: 'amber', approved: 'blue', applied: 'green', rejected: '', failed: 'red', expired: '',
+  pending: 'amber', approved: 'info', applied: 'green', rejected: '', failed: 'red', expired: '',
 };
 
 function formatTime(value: string | null | undefined): string {
@@ -169,10 +169,8 @@ function DecisionForm({ devUser, change, onDecided }: { devUser: string; change:
   const [comment, setComment] = useState('');
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
   const decide = async (choice: 'approve' | 'reject') => {
     setBusy(true);
-    setError(null);
     try {
       await postDecision(change.proposal_id, {
         proposal_revision: change.revision, expected_version: change.expected_version, choice,
@@ -181,7 +179,8 @@ function DecisionForm({ devUser, change, onDecided }: { devUser: string; change:
       setRejecting(false);
       onDecided();
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause : new ApiError(0, { message: String(cause) }));
+      // Lỗi duyệt/từ chối là kết quả thao tác → toast đỏ (lỗi tải danh sách vẫn là banner trong trang).
+      toastApiError(cause);
       setBusy(false);
     }
   };
@@ -196,7 +195,6 @@ function DecisionForm({ devUser, change, onDecided }: { devUser: string; change:
           {t('admin.changes.reject')}
         </button>
       </div>
-      {error && !rejecting && <ApiErrorBanner error={error} />}
       <Modal isOpen={rejecting} onClose={closeReject} size="sm" title={t('admin.changes.rejectTitle')}
         footer={<>
           <button type="button" className="btn ghost" disabled={busy} onClick={closeReject}>{t('admin.changes.rejectCancel')}</button>
@@ -209,13 +207,12 @@ function DecisionForm({ devUser, change, onDecided }: { devUser: string; change:
           <textarea autoFocus required aria-required="true" aria-describedby="reject-reason-hint" rows={4} maxLength={2000}
             value={comment} onChange={(event) => setComment(event.target.value)}
             placeholder={t('admin.changes.rejectPlaceholder')}
-            className="resize-y px-3 py-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-xs font-normal" />
+            className="control resize-y font-normal" />
         </label>
         <p id="reject-reason-hint" className={`mt-1 text-xs ${comment.trim() ? 'text-[var(--muted-foreground)]' : 'text-[var(--red)]'}`}
           role={comment.trim() ? undefined : 'note'}>
           {comment.trim() ? t('admin.changes.rejectReasonReady') : t('admin.changes.rejectReasonRequired')}
         </p>
-        {error && <div className="mt-2"><ApiErrorBanner error={error} /></div>}
       </Modal>
     </div>
   );
@@ -313,7 +310,6 @@ function ChangeCardSkeleton({ rows = 2 }: { rows?: number }) {
 export function TemplateChangesTab({ devUser }: { devUser: string }) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<'all' | TemplateChangeStatus>('pending');
-  const [decided, setDecided] = useState(false);
   const changes = useApiResource(
     (signal) => listTemplateChanges({ devUser, signal, status: status === 'all' ? undefined : status }),
     [devUser, status], undefined, `admin:template-changes:${devUser}:${status}`,
@@ -323,13 +319,12 @@ export function TemplateChangesTab({ devUser }: { devUser: string }) {
     ...STATUSES.map((value) => ({ value, label: t(`admin.changes.status.${value}`) })),
   ];
   const onDecided = () => {
-    setDecided(true);
+    toastSuccess(t('admin.changes.decided'));
     changes.reload();
   };
   return (
     <div className="space-y-3">
       <Dropdown options={options} value={status} onChange={setStatus} showCheckmark aria-label={t('admin.changes.statusFilter')} />
-      {decided && <p className="text-xs text-[var(--green)]" role="status">{t('admin.changes.decided')}</p>}
       {changes.error && <ApiErrorBanner error={changes.error} onRetry={changes.reload} />}
       {!changes.error && (changes.loading || !changes.data) && <LoadingRegion loading label={t('admin.loading')}
         skeleton={<ChangeCardSkeleton />} />}

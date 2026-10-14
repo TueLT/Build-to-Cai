@@ -83,7 +83,7 @@ export function RegistryAgentProfile({
     : details?.model_ref ?? null;
   const tools = config.data?.tool_ids ?? details?.tools ?? null;
   const agentLink = (id: string) => (
-    <button key={id} type="button" onClick={() => onSelectAgent(id)} className="py-0.5 text-left text-[var(--blue)] hover:underline">
+    <button key={id} type="button" onClick={() => onSelectAgent(id)} className="py-0.5 text-left link">
       <RefName refId={id} />
     </button>
   );

@@ -1,8 +1,12 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { renderWithToaster } from '../../test/renderWithToaster';
 import { describe, expect, it, vi } from 'vitest';
 import { AgentConfigPanel } from './AgentConfigPanel';
 import { MANAGER } from '../../test/fixtures';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
+
+/** "Đã áp dụng…" / "Đã bật lại…" là thông báo đẩy (common/Toaster), nằm ngoài panel. */
+const toasts = () => within(screen.getByRole('region', { name: 'Thông báo trạng thái' }));
 
 const AGENT = { agent_id: 'stock-analyst', name: 'Phân tích mẫu', description: 'Phân tích', role: 'Specialist',
   applied_revision: 0, pending_revision: null };
@@ -32,7 +36,7 @@ function stubConfig(config: object) {
 }
 
 function renderPanel(props: { devUser?: string; onSaved?: () => void; onDirtyChange?: (dirty: boolean) => void } = {}) {
-  return render(<AgentConfigPanel agentId="stock-analyst" devUser={props.devUser ?? MANAGER} agents={AGENTS}
+  return renderWithToaster(<AgentConfigPanel agentId="stock-analyst" devUser={props.devUser ?? MANAGER} agents={AGENTS}
     onSaved={props.onSaved ?? vi.fn()} onDirtyChange={props.onDirtyChange ?? vi.fn()} />);
 }
 
@@ -50,7 +54,7 @@ describe('AgentConfigPanel', () => {
     expect(within(screen.getByRole('list', { name: 'Skill đã chọn' })).getByText('Rà soát tồn kho')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
+    expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();
     const [save] = stub.callsTo('/configuration-revisions');
     expect(save.body).toMatchObject({ skill_ids: ['stock-review'], tool_ids: ['metrics_query'], expected_version: 0 });
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -74,7 +78,7 @@ describe('AgentConfigPanel', () => {
     expect(screen.queryByRole('option', { name: /Phân tích mẫu/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('option', { name: /Đọc quy định/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
+    expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();
     expect(stub.callsTo('/configuration-revisions')[0].body).toMatchObject({ delegate_agent_ids: ['policy-reader'] });
   });
 
@@ -90,7 +94,7 @@ describe('AgentConfigPanel', () => {
     fireEvent.change(effort, { target: { value: '2' } });
     expect(effort).toHaveAttribute('aria-valuetext', 'Cao');
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
+    expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();
     const [save] = stub.callsTo('/configuration-revisions');
     expect(save.body).toMatchObject({ reasoning_effort: 'high', expected_version: 0 });
   });
@@ -108,7 +112,7 @@ describe('AgentConfigPanel', () => {
     // Token: trần 400.000 → bước 10.000.
     expect(screen.getByRole('slider', { name: 'Token tối đa (vào + ra)' })).toHaveAttribute('step', '10000');
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
+    expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();
     const [save] = stub.callsTo('/configuration-revisions');
     expect(save.body).toMatchObject({ budget: { max_model_steps: 8 }, expected_version: 0 });
     expect((save.body as { budget: object }).budget).not.toHaveProperty('max_tokens');
@@ -153,7 +157,7 @@ describe('AgentConfigPanel', () => {
     expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['gpt-5.6-luna', 'gpt-5.6-terra']);
     fireEvent.click(screen.getByRole('option', { name: 'gpt-5.6-terra' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
+    expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();
     expect(stub.callsTo('/configuration-revisions')[0].body).toMatchObject({ model_ref: 'model-terra-a' });
   });
 
@@ -165,7 +169,7 @@ describe('AgentConfigPanel', () => {
     expect(within(shared).queryByRole('textbox')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Chỉ dẫn mới' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
+    expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();
     const [save] = stub.callsTo('/configuration-revisions');
     expect(save.body).toMatchObject({ instructions: 'Chỉ dẫn mới' });
     expect(save.body).not.toHaveProperty('shared_instructions');
@@ -202,7 +206,7 @@ describe('AgentConfigPanel', () => {
     fireEvent.click(within(chips).getByRole('button', { name: 'Bỏ metrics_query' }));
     expect(within(chips).queryByText('metrics_query')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
+    expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();
     const [save] = stub.callsTo('/configuration-revisions');
     expect(save.body).toMatchObject({ tool_ids: ['ticket_lookup'] });
   });
@@ -220,7 +224,7 @@ describe('AgentConfigPanel', () => {
     const writes = screen.getByRole('list', { name: 'Ghi (folders) đã chọn' });
     fireEvent.click(within(writes).getByRole('button', { name: 'Bỏ env:GSM_DRIVE_BAO_CAO' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
+    expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();
     const [save] = stub.callsTo('/configuration-revisions');
     expect(save.body).toMatchObject({ connector_scopes: { 'google-workspace': {
       read: ['env:GSM_DRIVE_TRAM_SAC', 'env:GSM_DRIVE_QUY_DINH_CHUNG'], write: ['env:GSM_DRIVE_TRAM_SAC'] } } });
@@ -233,7 +237,7 @@ describe('AgentConfigPanel', () => {
     expect(screen.queryByRole('region', { name: 'Phạm vi tài nguyên' })).not.toBeInTheDocument();
     fireEvent.change(instructions, { target: { value: 'Dùng tool.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã áp dụng v1');
+    expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();
     const [save] = stub.callsTo('/configuration-revisions');
     expect(save.body).not.toHaveProperty('connector_scopes');
   });
@@ -256,7 +260,7 @@ describe('AgentConfigPanel', () => {
     renderPanel({ onSaved });
     expect(await screen.findByText(/Agent đang tắt/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Bật lại agent' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã bật lại agent (Template v8).');
+    expect(await toasts().findByText(/Đã bật lại agent/)).toHaveTextContent('Template v8');
     const [status] = stub.callsTo('/status');
     expect(status.body).toEqual({ expected_template_version: 7, disabled: false });
     expect(onSaved).toHaveBeenCalled();

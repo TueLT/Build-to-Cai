@@ -239,14 +239,14 @@ export function OverviewTab({ devUser }: AdminViewProps) {
   if (overview.loading || !overview.data) return <LoadingRegion loading label={t('admin.loading')} />;
   const data = overview.data;
   // Class đầy đủ (không ghép chuỗi) để Tailwind quét được.
-  const blue = 'text-[var(--blue)]';
+  const info = 'text-[var(--info)]';
   const amber = 'text-[var(--amber)]';
   const red = 'text-[var(--red)]';
   // Mỗi cột là một nhóm chỉ số. `now` = theo trạng thái hiện tại, không lọc lúc tạo; `24h` = sự kiện trong cửa sổ 24 giờ
   // theo thời điểm xảy ra (platform-core §15), nên mỗi dòng ghi rõ thuộc loại nào.
   type Stat = [key: string, value: number, tone: string, scope: 'now' | '24h'];
   const columns: { key: string; stats: Stat[]; system?: boolean }[] = [
-    { key: 'colRuns', stats: [['runsRunning', data.runs_running, blue, 'now'], ['runsWaiting', data.runs_waiting, amber, 'now'],
+    { key: 'colRuns', stats: [['runsRunning', data.runs_running, info, 'now'], ['runsWaiting', data.runs_waiting, amber, 'now'],
       ['runsFailed', data.runs_failed, red, '24h']] },
     { key: 'colApprovals', stats: [['approvalsPending', data.approvals_pending, amber, 'now'], ['approvalsExpired', data.approvals_expired, red, '24h'],
       ['deadLetters', data.dead_letters, red, '24h']] },
@@ -315,7 +315,7 @@ function RunsChartCard({ devUser }: AdminViewProps) {
             {!stats.loading && total === 0 ? <p className="mb-2 text-xs text-[var(--muted-foreground)]">{t('admin.overview.chartEmpty')}</p> : null}
             <div className="flex h-24 items-end gap-[3px]" role="img" aria-label={t('admin.overview.chartLabel', { total, failed })}>
               {stats.hourly.map((value, index) => (
-                <span key={index} className={`flex-1 rounded-t-sm ${stats.hourlyFailed[index] ? 'bg-[var(--red)]' : 'bg-[var(--blue)] opacity-75'}`}
+                <span key={index} className={`flex-1 rounded-t-sm ${stats.hourlyFailed[index] ? 'bg-[var(--red)]' : 'bg-[var(--chart-1)] opacity-75'}`}
                   style={{ height: `${Math.max((value / peak) * 100, value ? 4 : 1)}%`, minWidth: 3 }}
                   title={t(index === 23 ? 'admin.overview.chartBarNow' : 'admin.overview.chartBar', { hours: 23 - index, runs: value, failed: stats.hourlyFailed[index] })} />
               ))}
@@ -409,7 +409,7 @@ function RunsTab({ devUser }: AdminViewProps) {
             {runs.items.map((run) => (
               <tr key={run.run_id} className="cursor-pointer border-b border-[var(--border)] last:border-b-0 hover:bg-[var(--sidebar)]" onClick={() => setTraceRun(run)}>
                 <td className={TD}>
-                  <button type="button" className="inline-block py-0.5 underline decoration-dotted underline-offset-2 text-left hover:text-[var(--blue)] [@media(pointer:coarse)]:min-h-11"
+                  <button type="button" className="inline-block py-0.5 underline decoration-dotted underline-offset-2 text-left hover:decoration-solid hover:decoration-2 [@media(pointer:coarse)]:min-h-11"
                     aria-label={t('admin.runs.viewSteps', { id: run.run_id })} onClick={() => setTraceRun(run)}>
                     <IdText value={run.run_id} />
                   </button>{run.parent_run_id && <div className="text-xs text-[var(--muted-foreground)]">↳ <IdText value={run.parent_run_id} /></div>}
@@ -424,7 +424,7 @@ function RunsTab({ devUser }: AdminViewProps) {
                 <td className={TD_NOWRAP}>{dateTimeOrDash(run.created_at)}</td>
                 {hasTraceLinks && <td className={`${TD} whitespace-nowrap`}>
                   {run.trace_url ? (
-                    <a href={run.trace_url} target="_blank" rel="noopener noreferrer" className="inline-block py-0.5 underline hover:text-[var(--blue)] [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center" onClick={(event) => event.stopPropagation()}>
+                    <a href={run.trace_url} target="_blank" rel="noopener noreferrer" className="inline-block py-0.5 underline hover:decoration-solid hover:decoration-2 [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center" onClick={(event) => event.stopPropagation()}>
                       {t('admin.runs.openTrace')}<span aria-hidden="true"> ↗</span>
                     </a>
                   ) : '—'}
@@ -450,7 +450,7 @@ function RunsTab({ devUser }: AdminViewProps) {
             {requests.items.map((item) => (
               <Row key={item.request_id}>
                 <td className={TD}><IdText value={item.request_id} /></td>
-                <td className={TD}><span className={`badge whitespace-nowrap ${item.status === 'failed' ? 'red' : item.status === 'active' ? 'blue' : ''}`}>{t(`labels.requestStatus.${item.status}`, { defaultValue: item.status })}</span></td>
+                <td className={TD}><span className={`badge whitespace-nowrap ${item.status === 'failed' ? 'red' : item.status === 'active' ? 'info' : ''}`}>{t(`labels.requestStatus.${item.status}`, { defaultValue: item.status })}</span></td>
                 <td className={TD}><Mono value={item.target_agent_id} /></td>
                 <td className={TD}><RefName refId={item.requester_id} /></td>
                 <td className={TD}>{item.attempts}</td>
@@ -539,10 +539,10 @@ function TraceTab({ devUser }: AdminViewProps) {
                 <td className={TD_NOWRAP}>{dateTimeOrDash(row.started_at)}</td>
                 <td className={TD}>
                   {head ? (
-                    <button type="button" className="inline-block py-0.5 text-left underline decoration-dotted underline-offset-2 hover:text-[var(--blue)] [@media(pointer:coarse)]:min-h-11"
+                    <button type="button" className="inline-block py-0.5 text-left underline decoration-dotted underline-offset-2 hover:decoration-solid hover:decoration-2 [@media(pointer:coarse)]:min-h-11"
                       aria-label={t('traceTab.open', { id: head.run_id })} onClick={() => setOpen(head)}><Mono value={head.agent_id} /></button>
                   ) : row.trace_url ? (
-                    <a href={row.trace_url} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-[var(--blue)]"
+                    <a href={row.trace_url} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted underline-offset-2 hover:decoration-solid hover:decoration-2"
                       aria-label={t('traceTab.openExternal', { name: row.name })}><Mono value={row.name || row.trace_id} /> ↗</a>
                   ) : <Mono value={row.name || row.trace_id} />}
                 </td>
@@ -733,7 +733,7 @@ function AuditTab({ devUser }: AdminViewProps) {
     { value: 'significant', label: t('admin.audit.scopeSignificant') }, { value: 'all', label: t('admin.audit.scopeAll') }];
   const decisionOptions: DropdownOption<'all' | 'allow' | 'deny'>[] = [
     { value: 'all', label: t('admin.all') }, { value: 'allow', label: t('admin.audit.decision.allow') }, { value: 'deny', label: t('admin.audit.decision.deny') }];
-  const input = 'h-[var(--control-height)] px-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-xs min-w-[180px]';
+  const input = 'control min-w-[180px]';
   return (
     <AdminCard quiet title={t('admin.tabs.audit')}
       actions={<form className="flex flex-wrap items-end gap-2.5" onSubmit={(event) => { event.preventDefault(); setFilters(draft); }}>
@@ -863,7 +863,7 @@ function RoleFormModal({ devUser, creating, initial, roleOptions, templateVersio
     }
   };
   const actionOptions: DropdownOption<string>[] = Object.keys(ROLE_ACTIONS).map((value) => ({ value, label: value }));
-  const input = 'h-[var(--control-height)] px-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] text-xs w-full';
+  const input = 'control w-full';
   return (
     <Modal isOpen onClose={onClose} size="lg"
       title={creating ? t('admin.roles.formTitleCreate') : t('admin.roles.formTitleEdit', { role: draft.roleId })}
@@ -989,7 +989,7 @@ function RoleDeleteDialog({ devUser, role, templateVersion, propose, onClose, on
       {propose && (
         <label className="mt-3 flex flex-col gap-1 text-xs">
           {t('admin.roles.reason')}
-          <textarea className="h-14 w-full resize-y rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs"
+          <textarea className="control h-14 w-full resize-y"
             value={reason} onChange={(event) => setReason(event.target.value)} />
         </label>
       )}
@@ -1043,7 +1043,7 @@ function RolesViewSwitch({ value, onChange, pending }: { value: RolesView; onCha
       value: item, label: t(`admin.roles.view.${item}`),
       // Ma trận còn ô sửa chưa lưu: nhắc khi đang ở Danh sách để không tưởng thay đổi đã mất hay đã lưu.
       badge: item === 'matrix' && pending > 0 ? (
-        <span className="ml-1.5 rounded-full bg-[var(--blue-soft)] px-1.5 text-xs text-[var(--blue)]"
+        <span className="ml-1.5 rounded-full bg-[var(--pending-soft)] px-1.5 text-xs text-[var(--pending)]"
           aria-label={t('admin.roles.matrix.unsaved', { count: pending })}>{pending}</span>
       ) : null,
     }))} />

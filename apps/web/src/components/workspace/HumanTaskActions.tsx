@@ -4,7 +4,7 @@ import {
   asApiError,
   ApiError, cancelTask, submitTaskResult, type HumanTaskResultView, type TaskView,
 } from '../../api/client';
-import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { toastApiError, toastSuccess } from '../common/Toaster';
 
 const TERMINAL: TaskView['status'][] = ['completed', 'failed', 'cancelled'];
 
@@ -48,9 +48,9 @@ export function HumanTaskActions({ task, devUser, onChanged, showResult = true }
   const [refs, setRefs] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // Đã gửi kết quả / đã hủy: ẩn các form cho tới khi bản việc được đọc lại (thông báo hiện bằng toast).
+  const [finished, setFinished] = useState(false);
   // Hủy việc là thao tác không hoàn tác: ẩn sau link "Hủy việc…", bấm mới mở ô lý do + nút xác nhận.
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const live = useRef(true);
@@ -62,14 +62,15 @@ export function HumanTaskActions({ task, devUser, onChanged, showResult = true }
   const isRequester = task.requester_ref === devUser;
 
   async function run(action: () => Promise<unknown>, done: string) {
-    setBusy(true); setError(null); setNotice(null);
+    setBusy(true); setFinished(false);
     try {
       await action();
       if (!live.current) return;
-      setNotice(done);
+      toastSuccess(done);
+      setFinished(true);
       onChanged();
     } catch (cause) {
-      if (live.current) setError(asApiError(cause));
+      toastApiError(cause);
     } finally {
       if (live.current) setBusy(false);
     }
@@ -89,15 +90,12 @@ export function HumanTaskActions({ task, devUser, onChanged, showResult = true }
     void run(() => cancelTask(task.task_id, { reason: reason.trim() || null }, { devUser }), t('tasks.human.cancelled'));
   };
 
-  const inputClass = 'w-full rounded-lg border border-[var(--input)] bg-[var(--background)] p-2 text-xs outline-none focus:border-[var(--ring)]';
 
   return (
     <>
       {showResult && task.human_result && <HumanResult result={task.human_result} />}
-      {notice && <p role="status" className="text-xs text-[var(--green)]">{notice}</p>}
-      {error && <ApiErrorBanner error={error} />}
 
-      {open && isAssignee && !notice && (
+      {open && isAssignee && !finished && (
         <form onSubmit={submit} className="space-y-2.5 rounded-xl border border-[var(--border)] p-3 text-xs" aria-label={t('tasks.human.resultTitle')}>
           <h3 className="font-semibold">{t('tasks.human.resultTitle')}</h3>
           <fieldset disabled={busy} className="space-y-2.5">
@@ -112,12 +110,12 @@ export function HumanTaskActions({ task, devUser, onChanged, showResult = true }
             </div>
             <label className="block space-y-1">
               <span>{t('tasks.human.summary')}</span>
-              <textarea className={inputClass} rows={3} value={summary} onChange={(event) => setSummary(event.target.value)} />
+              <textarea className="control w-full" rows={3} value={summary} onChange={(event) => setSummary(event.target.value)} />
             </label>
             {formError && <p role="alert" className="text-[var(--red)]">{formError}</p>}
             <label className="block space-y-1">
               <span>{t('tasks.human.refs')}</span>
-              <textarea className={inputClass} rows={2} value={refs} onChange={(event) => setRefs(event.target.value)} />
+              <textarea className="control w-full" rows={2} value={refs} onChange={(event) => setRefs(event.target.value)} />
             </label>
             <button type="submit" className="btn primary text-xs">
               {busy ? t('tasks.human.submitting') : t('tasks.human.submit')}
@@ -126,7 +124,7 @@ export function HumanTaskActions({ task, devUser, onChanged, showResult = true }
         </form>
       )}
 
-      {open && isRequester && !notice && (
+      {open && isRequester && !finished && (
         // -bottom-5: sticky tính theo mép trong padding (20px) của .inspector; bottom-0 để hở khe 20px, chữ lọt xuống dưới thanh khi cuộn.
         <div className="sticky -bottom-5 z-10 -mx-5 -mb-5 mt-auto border-t border-[var(--border)] bg-[var(--background)] px-5 py-3 text-xs">
           {confirmingCancel ? (
@@ -135,10 +133,10 @@ export function HumanTaskActions({ task, devUser, onChanged, showResult = true }
               <fieldset disabled={busy} className="space-y-2.5">
                 <label className="block space-y-1">
                   <span>{t('tasks.human.cancelReason')}</span>
-                  <input className={inputClass} value={reason} autoFocus onChange={(event) => setReason(event.target.value)} />
+                  <input className="control w-full" value={reason} autoFocus onChange={(event) => setReason(event.target.value)} />
                 </label>
                 <div className="flex items-center justify-end gap-2">
-                  <button type="button" className="btn ghost text-xs" onClick={() => { setConfirmingCancel(false); setError(null); }}>
+                  <button type="button" className="btn ghost text-xs" onClick={() => setConfirmingCancel(false)}>
                     {t('tasks.human.keep')}
                   </button>
                   <button type="submit" className="btn ghost text-xs text-[var(--red)]">

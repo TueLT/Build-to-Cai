@@ -7,8 +7,10 @@ import {
   type AgentConfigurationView, type CreateConfigurationRevisionCommand } from '../../api/client';
 import { agentCommand } from './agentCommand';
 import { ReasoningEffortField, RunLimitsSection } from './AgentTuningFields';
-import { ChipField, fieldClass, inputClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption, AutoGrowTextarea, InstructionsField } from './AgentFormParts';
+import { ChipField, fieldClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption, AutoGrowTextarea, InstructionsField } from './AgentFormParts';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { InlineAlert } from '../common/InlineAlert';
+import { toastApiError, toastSuccess } from '../common/Toaster';
 import { LoadingRegion } from '../common/Loading';
 
 
@@ -16,7 +18,7 @@ import { LoadingRegion } from '../common/Loading';
 function ConfigurationError({ error, onRetry, saving = false }: { error: ApiError; onRetry: () => void; saving?: boolean }) {
   const { t } = useTranslation();
   if (error.kind === 'forbidden' && error.code !== 'demo_configuration_only') {
-    return <p role="alert" className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 text-xs">{t(saving ? 'agents.saveForbidden' : 'agents.forbidden')}</p>;
+    return <InlineAlert severity="warning" live="alert">{t(saving ? 'agents.saveForbidden' : 'agents.forbidden')}</InlineAlert>;
   }
   return <ApiErrorBanner error={error} onRetry={onRetry} />;
 }
@@ -49,7 +51,6 @@ export function AgentConfigPanel({ agentId, devUser, agents, onSaved, onDirtyCha
   // Đọc lại sau khi lưu/tắt-bật: form vẫn hiện nhưng khóa tới khi có bản mới (đúng version để thao tác tiếp).
   const [syncing, setSyncing] = useState(false);
   const locked = busy || syncing;
-  const [notice, setNotice] = useState('');
   const appliedRef = useRef(config.data ? JSON.stringify(config.data) : null);
   const live = useRef(true); const submitting = useRef(false);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -74,34 +75,40 @@ export function AgentConfigPanel({ agentId, devUser, agents, onSaved, onDirtyCha
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
   const set = <K extends keyof CreateConfigurationRevisionCommand>(key: K, value: CreateConfigurationRevisionCommand[K]) => {
-    setDraft(old => old ? { ...old, [key]: value } : old); setNotice('');
+    setDraft(old => old ? { ...old, [key]: value } : old);
   };
   // Spec 065 §8: người không có `agent.configure` thấy trình sửa ở chế độ chỉ đọc (báo vấn đề bằng ticket).
   const readOnly = Boolean(view && view.can_configure === false);
+  // Thiếu quyền là trạng thái (giữ cảnh báo trong trang); lỗi thao tác khác là kết quả → toast đỏ.
+  const reportFailure = (cause: unknown) => {
+    const failure = asApiError(cause);
+    if (failure.kind === 'forbidden' && failure.code !== 'demo_configuration_only') setError(failure);
+    else toastApiError(failure);
+  };
   async function toggleStatus() {
     if (!view || view.template_version == null || submitting.current) return;
-    submitting.current = true; setBusy(true); setError(null); setNotice('');
+    submitting.current = true; setBusy(true); setError(null);
     try {
       const result = await setAgentStatus(agentId, { expected_template_version: view.template_version,
         disabled: !view.disabled }, { devUser });
       if (!live.current) return;
-      setNotice(t('agents.statusChanged', { action: result.disabled ? t('agents.actionDisabled') : t('agents.actionEnabled'),
+      toastSuccess(t('agents.statusChanged', { action: result.disabled ? t('agents.actionDisabled') : t('agents.actionEnabled'),
         version: result.template_version }));
       refetch(); onSaved();
-    } catch (cause) { if (live.current) setError(asApiError(cause)); }
+    } catch (cause) { if (live.current) reportFailure(cause); }
     finally { submitting.current = false; if (live.current) setBusy(false); }
   }
   async function save(e: React.FormEvent) {
     e.preventDefault(); if (!draft || !view || submitting.current) return;
-    submitting.current = true; setBusy(true); setError(null); setNotice('');
+    submitting.current = true; setBusy(true); setError(null);
     try {
       const result = await saveAgentConfiguration(agentId, draft, { devUser });
       if (!live.current) return;
       const next = { ...view, ...result, applied_revision: result.revision, pending_revision: null };
-      setView(next); setDraft(agentCommand(next)); setNotice(t('agents.applied', { revision: result.revision })); onSaved();
+      setView(next); setDraft(agentCommand(next)); toastSuccess(t('agents.applied', { revision: result.revision })); onSaved();
       // Template có version mới: đọc lại để tắt/bật dùng đúng version hiện hành.
       refetch();
-    } catch (cause) { if (live.current) setError(asApiError(cause)); }
+    } catch (cause) { if (live.current) reportFailure(cause); }
     finally { submitting.current = false; if (live.current) setBusy(false); }
   }
   // Tool/skill chọn bằng dropdown nhiều lựa chọn; mục đã chọn hiện thành chip bên dưới để luôn thấy và bỏ nhanh.
@@ -116,12 +123,10 @@ export function AgentConfigPanel({ agentId, devUser, agents, onSaved, onDirtyCha
     ? view.skill_options.map(skill => ({ id: skill.skill_id, name: skill.name, description: skill.description }))
     : view.skill_catalog.map(id => ({ id, name: id }))) : [];
   const submitDisabled = !draft || locked || !dirty || !draft.instructions.trim() || !draft.name.trim();
-  const barStatus = notice ? <span className="font-medium text-[var(--foreground)]">{notice}</span>
-    : (dirty ? t('agents.unsaved') : t('agents.upToDate'));
+  const barStatus = dirty ? t('agents.unsaved') : t('agents.upToDate');
   return <div className="min-w-0 space-y-3">
     {config.loading && !view && <LoadingRegion loading label={t('agents.loadingConfig')} />}
     {error && <ConfigurationError error={error} saving={actionError !== null} onRetry={() => { setError(null); config.reload(); }} />}
-    {notice && <p role="status" className="text-xs">{notice}</p>}
     {draft && view && <form id={`agent-config-form-${agentId}`} onSubmit={save} className="space-y-4" aria-label={t('agents.editForm')}>
       {!readOnly && <div className="flex items-center justify-end gap-2 flex-wrap">
         <button className="btn" type="button" disabled={locked || dirty || view.template_version == null}
@@ -133,10 +138,10 @@ export function AgentConfigPanel({ agentId, devUser, agents, onSaved, onDirtyCha
         <section className={sectionClass} aria-label={t('agents.sectionProfile')}>
           <h3 className={sectionHeadingClass}>{t('agents.sectionProfile')}</h3>
           <div className="grid gap-4 md:grid-cols-2">
-            <label className={fieldClass}>{t('agents.displayName')}<input className={inputClass} required maxLength={200} placeholder={t('agents.namePlaceholder')} value={draft.name} onChange={e => set('name', e.target.value)} /></label>
-            <label className={fieldClass}>{t('agents.position')}<input className={inputClass} required maxLength={1000} placeholder={t('agents.positionPlaceholder')} value={draft.role} onChange={e => set('role', e.target.value)} /></label>
+            <label className={fieldClass}>{t('agents.displayName')}<input className="control w-full" required maxLength={200} placeholder={t('agents.namePlaceholder')} value={draft.name} onChange={e => set('name', e.target.value)} /></label>
+            <label className={fieldClass}>{t('agents.position')}<input className="control w-full" required maxLength={1000} placeholder={t('agents.positionPlaceholder')} value={draft.role} onChange={e => set('role', e.target.value)} /></label>
           </div>
-          <label className={fieldClass}>{t('agents.description')}<AutoGrowTextarea className={inputClass} rows={2} maxLength={4000} placeholder={t('agents.descriptionPlaceholder')} value={draft.description} onChange={e => set('description', e.target.value)} /></label>
+          <label className={fieldClass}>{t('agents.description')}<AutoGrowTextarea className="control w-full" rows={2} maxLength={4000} placeholder={t('agents.descriptionPlaceholder')} value={draft.description} onChange={e => set('description', e.target.value)} /></label>
         </section>
         <section className={sectionClass} aria-label={t('agents.sectionBehavior')}>
           <h3 className={sectionHeadingClass}>{t('agents.sectionBehavior')}</h3>
@@ -150,7 +155,7 @@ export function AgentConfigPanel({ agentId, devUser, agents, onSaved, onDirtyCha
               onChange={v => set('reasoning_effort', v)} />
           </div>
           <SharedInstructions text={view.shared_instructions} />
-          <InstructionsField label={t('agents.instructions')} className={inputClass} rows={10} required maxLength={30000} placeholder={t('agents.instructionsPlaceholder')} value={draft.instructions} onChange={e => set('instructions', e.target.value)} />
+          <InstructionsField label={t('agents.instructions')} className="control w-full" rows={10} required maxLength={30000} placeholder={t('agents.instructionsPlaceholder')} value={draft.instructions} onChange={e => set('instructions', e.target.value)} />
         </section>
         {view.budget_ceilings && <RunLimitsSection budget={draft.budget} ceilings={view.budget_ceilings}
           onChange={v => set('budget', v)} />}

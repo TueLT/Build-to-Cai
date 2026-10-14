@@ -4,7 +4,6 @@ import { formatTime } from '../../lib/locale';
 import {
   asApiError,
   createTelegramLinkCode,
-  describeApiError,
   getTelegramLinkStatus,
   unlinkTelegramIdentity,
   type LinkCodeView,
@@ -12,6 +11,7 @@ import {
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { LoadingRegion } from '../common/Loading';
+import { toast, toastApiError, toastSuccess } from '../common/Toaster';
 
 /**
  * Trang "Telegram" (Spec 027): liên kết tài khoản Telegram với tài khoản platform bằng code một lần.
@@ -32,7 +32,6 @@ export function TelegramLinkPanel({ devUser }: TelegramLinkPanelProps) {
   const [code, setCode] = useState<LinkCodeView | null>(null);
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -48,13 +47,12 @@ export function TelegramLinkPanel({ devUser }: TelegramLinkPanelProps) {
 
   const createCode = async () => {
     setCreating(true);
-    setNotice(null);
     try {
       const created = await createTelegramLinkCode({ devUser });
       setCode(created);
       setNow(Date.now());
     } catch (cause) {
-      setNotice({ tone: 'warn', text: describeApiError(asApiError(cause)) });
+      toastApiError(cause);
     } finally {
       setCreating(false);
     }
@@ -62,17 +60,14 @@ export function TelegramLinkPanel({ devUser }: TelegramLinkPanelProps) {
 
   const unlink = async () => {
     setRemoving(true);
-    setNotice(null);
     try {
       await unlinkTelegramIdentity({ devUser });
-      setNotice({ tone: 'ok', text: t('telegram.linked') });
+      toastSuccess(t('telegram.linked'));
       status.reload();
     } catch (cause) {
       const error = asApiError(cause);
-      setNotice({
-        tone: 'warn',
-        text: error.status === 404 ? t('telegram.unlinkNotFound') : describeApiError(error),
-      });
+      if (error.status === 404) toast(t('telegram.unlinkNotFound'), { severity: 'error' });
+      else toastApiError(error);
     } finally {
       setRemoving(false);
     }
@@ -88,11 +83,6 @@ export function TelegramLinkPanel({ devUser }: TelegramLinkPanelProps) {
         <p className="text-xs text-[var(--muted-foreground)]">{t('telegram.intro')}</p>
         <p className="text-xs text-[var(--muted-foreground)]">{t('telegram.privateNote')}</p>
       </header>
-      {notice && (
-        <p role="status" className={`text-xs ${notice.tone === 'ok' ? 'text-[var(--green,inherit)]' : 'text-[var(--red,inherit)]'}`}>
-          {notice.text}
-        </p>
-      )}
 
       <section className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-2" aria-label={t('telegram.statusTitle')}>
         <h3 className="text-sm font-semibold">{t('telegram.statusTitle')}</h3>

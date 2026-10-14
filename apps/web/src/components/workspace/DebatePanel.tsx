@@ -12,7 +12,7 @@ function SummaryBlock({ summary }: { summary: Summary }) {
   const refDisplay = useRefDisplay();
   return (
     <div className="space-y-2 text-sm leading-6 text-[var(--foreground)]">
-      <div className="text-xs font-bold uppercase tracking-wide text-[var(--blue)]">
+      <div className="text-xs font-bold uppercase tracking-wide text-[var(--muted-foreground)]">
         {summary.platform_generated ? t('debate.platformSummary') : t('debate.summary')}
       </div>
       {summary.agreed_points && summary.agreed_points.length > 0 && (
@@ -147,7 +147,7 @@ export function DebatePanel({ run, devUser, busy = false, onJudge }: {
       className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4"
     >
       <header className="flex flex-wrap items-center gap-2">
-        <MorphIcon icon={Scale} size={16} className="text-[var(--blue)]" />
+        <MorphIcon icon={Scale} size={16} className="text-[var(--muted-foreground)]" />
         <h3 className="text-sm font-bold text-[var(--foreground)]">{t('debate.title')}</h3>
         <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 text-xs" data-testid="debate-status">
           {t(`debate.status.${debate.status}`)}
@@ -192,7 +192,7 @@ export function DebatePanel({ run, devUser, busy = false, onJudge }: {
         <div className="mt-3">
           <button
             type="button"
-            className="flex items-center gap-1 text-xs font-medium text-[var(--blue)]"
+            className="link flex items-center gap-1 text-xs font-medium"
             aria-expanded={expanded}
             onClick={() => setExpanded((value) => !value)}
           >
@@ -237,7 +237,7 @@ export function DebatePanel({ run, devUser, busy = false, onJudge }: {
             <label className="flex-1 text-xs">
               <span className="mb-1 block font-medium">{t('debate.otherConclusion')}</span>
               <textarea
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-2 text-sm"
+                className="control w-full"
                 rows={2}
                 value={conclusion}
                 placeholder={t('debate.otherConclusionPlaceholder')}

@@ -7,7 +7,7 @@ export type AlertSeverity = 'info' | 'success' | 'warning' | 'error';
 
 /** Màu theo mức: nền nhạt (`-soft`), viền mảnh pha từ màu chính, vạch đầu dòng và icon dùng màu chính. */
 const TONE: Record<AlertSeverity, { color: string; soft: string; icon: typeof Info }> = {
-  info: { color: 'var(--blue)', soft: 'var(--blue-soft)', icon: Info },
+  info: { color: 'var(--info)', soft: 'var(--info-soft)', icon: Info },
   success: { color: 'var(--green)', soft: 'var(--green-soft)', icon: CircleCheck },
   warning: { color: 'var(--amber)', soft: 'var(--amber-soft)', icon: TriangleAlert },
   error: { color: 'var(--red)', soft: 'var(--red-soft)', icon: CircleAlert },

@@ -27,8 +27,24 @@
   --sidebar: oklch(.985 0 0);
   --sidebar-accent: oklch(.935 0 0);
   --input: oklch(.85 0 0);
-  --ring: #2563eb;
+  /* Viền focus bàn phím: xám trung tính, tương phản ≥3:1 với --background, --sidebar, --secondary (WCAG 2.4.11). */
+  --ring: oklch(.6 0 0);
 
+  /* Token theo VAI TRÒ — component chỉ dùng các token này, không gọi thẳng --blue (xem DESIGN.md).
+     Đổi màu của một vai trò chỉ cần sửa một chỗ ở đây. */
+  --selected: var(--foreground);        /* tab active, tùy chọn đã chọn, công tắc bật, thẻ đang chọn */
+  --selected-soft: var(--secondary);
+  --pending: var(--amber);              /* chưa lưu / nháp */
+  --pending-soft: var(--amber-soft);
+  --link: var(--foreground);            /* link và hành động dạng chữ; luôn kèm gạch chân */
+  --info: var(--foreground);            /* "đang chạy", badge thông tin — hướng A (trung tính); "đang chạy" phân biệt bằng chấm nhấp nháy */
+  --info-soft: var(--secondary);
+  --chart-1: var(--foreground);         /* chuỗi chính của biểu đồ: trung tính (hướng A); tách khỏi --blue */
+  --chart-2: var(--green);
+  --chart-3: var(--amber);
+  --chart-4: var(--red);
+
+  /* Màu gốc (palette). Chỉ token vai trò ở trên và token trạng thái (--green/--amber/--red/--purple) trỏ tới. */
   --blue: #2563eb;
   --blue-soft: #eef4ff;
   --green: #18794e;
@@ -36,7 +52,7 @@
   --amber: #986100;
   --amber-soft: #fff8e7;
   --purple: #7551b8;
-  /* Màu chuỗi thứ 5–8 của biểu đồ nhiều chuỗi (AreaChart); bản tối ở khối [data-theme="dark"]. */
+  /* Màu chuỗi thứ 5–8 của biểu đồ nhiều chuỗi (AreaChart; chuỗi 1–4 là --chart-1…4 ở trên); bản tối ở khối [data-theme="dark"]. */
   --chart-5: #7c3aed;
   --chart-6: #0e7490;
   --chart-7: #be185d;
@@ -138,7 +154,7 @@
   --red-soft: #452623;
   --connector: #676b73;
   --brand-chip: oklch(.30 0 0);
-  --ring: #91b6ff;
+  --ring: oklch(.708 0 0);
   --backdrop: rgb(0 0 0 / .6);
   --shadow-dialog: 0 24px 56px rgb(0 0 0 / .5);
   --code-bg: oklch(.17 0 0);
@@ -296,7 +312,7 @@ a:focus-visible,
   transition: border-color var(--transition), box-shadow var(--transition);
 }
 .task-card:hover { border-color: var(--connector); }
-.task-card[aria-pressed="true"] { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.task-card[aria-pressed="true"] { border-color: var(--selected); box-shadow: 0 0 0 1px var(--selected); }
 /* Cột giữa của màn chat (luồng tin, dải "đang làm", ô soạn, đầu hội thoại): lề 20px hai bên + avatar 36px + khoảng 10px
    + chữ 680px; màn rộng thì cột nằm giữa thay vì dồn sang trái. */
 .chat-column { box-sizing: border-box; width: 100%; max-width: calc(40px + 36px + 10px + var(--prose-max)); margin-inline: auto; }
@@ -366,14 +382,14 @@ a:focus-visible,
 .msg-row.msg-flash { animation: msg-flash 1.6s ease-out; }
 @keyframes msg-flash { from { background: var(--amber-soft); } to { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .msg-row.msg-flash { animation: none; background: var(--amber-soft); } }
-/* Chấm xanh nhấp nháy chỉ khi agent đang làm (không dùng vòng xoay); chờ người dùng biểu tượng đồng hồ tĩnh. */
+/* Chấm nhấp nháy chỉ khi agent đang làm (không dùng vòng xoay); chờ người dùng biểu tượng đồng hồ tĩnh. */
 .working-dot {
   display: inline-block;
   flex: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--blue);
+  background: var(--info);
   animation: working-pulse 1.4s ease-in-out infinite;
 }
 @keyframes working-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
@@ -387,13 +403,13 @@ a:focus-visible,
 @keyframes skeleton-pulse { 50% { opacity: .5; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 
-/* @nhắc (Mentions.tsx), bản tối giản: không nền. Người: chữ xanh lam như link; agent: chữ màu mascot của agent (trùng màu
+/* @nhắc (Mentions.tsx), bản tối giản: không nền. Người: chữ đậm như link (--link); agent: chữ màu mascot của agent (trùng màu
    avatar — user yêu cầu 06/10, thay quyết định cũ "chữ chính" của phản hồi #11), nền tối dùng sắc nhạt hơn cho dễ đọc. */
 .mention {
   --mention: hsl(var(--mention-hue, 176) 70% 42%);
   display: inline;
   font-weight: var(--font-weight-semibold);
-  color: var(--blue);
+  color: var(--link);
   overflow-wrap: anywhere;
 }
 .mention.mention-agent { color: var(--mention); }
@@ -627,7 +643,7 @@ a:focus-visible,
 .panel-resize-handle:hover,
 .panel-resize-handle:focus-visible,
 .panel-resize-handle:active {
-  background: var(--blue);
+  background: var(--ring);
   opacity: 0.5;
   outline: none;
 }
@@ -704,23 +720,6 @@ a:focus-visible,
 .btn:not(.primary):disabled:hover { background: var(--background); }
 .btn.ghost:disabled:hover { background: transparent; }
 
-/* Ô nhập có viền (input/textarea); cùng cao, viền, hover và focus với trigger Dropdown chung cỡ md (h-8, px-2.5). */
-.control {
-  height: 2rem;
-  padding: 0 .625rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--background);
-  color: var(--foreground);
-  font-size: var(--text-sm);
-  transition: border-color var(--transition), box-shadow var(--transition);
-}
-textarea.control { height: auto; padding: var(--s2) .625rem; resize: vertical; }
-.control::placeholder { color: var(--muted-foreground); }
-.control:hover { border-color: var(--connector); }
-.control:focus { outline: none; box-shadow: 0 0 0 1px var(--ring); }
-.control:disabled { opacity: .5; cursor: not-allowed; }
-
 /* Công tắc bật/tắt: <button role="switch" aria-checked>. */
 .toggle-switch {
   position: relative;
@@ -741,11 +740,11 @@ textarea.control { height: auto; padding: var(--s2) .625rem; resize: vertical; }
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--background);
   box-shadow: 0 1px 2px rgb(0 0 0 / .25);
   transition: transform var(--transition);
 }
-.toggle-switch[aria-checked="true"] { background: var(--blue); }
+.toggle-switch[aria-checked="true"] { background: var(--selected); }
 .toggle-switch[aria-checked="true"]::after { transform: translateX(16px); }
 .toggle-switch:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .toggle-switch:disabled { opacity: .5; cursor: not-allowed; }
@@ -769,21 +768,23 @@ textarea.control { height: auto; padding: var(--s2) .625rem; resize: vertical; }
   color: var(--foreground);
 }
 
+/* Số chưa đọc trên chuông: nền đặc màu "cần chú ý" để nhận ra ngay; viền màu nền tách badge khỏi icon. */
 .bell-count {
   position: absolute;
-  top: 1px;
-  right: 1px;
+  top: -2px;
+  right: -3px;
   font-size: 10px;
-  font-weight: 600;
-  background: var(--amber-soft);
-  color: var(--amber);
-  min-width: 14px;
-  height: 14px;
-  line-height: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--amber);
+  color: var(--background);
+  min-width: 18px;
+  height: 18px;
+  line-height: 1;
   text-align: center;
   border-radius: 9999px;
-  padding: 0 3px;
-  border: 1px solid var(--border);
+  padding: 0 4px;
+  border: 2px solid var(--background);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -947,7 +948,9 @@ textarea.control { height: auto; padding: var(--s2) .625rem; resize: vertical; }
   display: inline-block;
   flex: none;
 }
-.status.running, .status.progress { color: var(--blue); }
+.status.running, .status.progress { color: var(--info); }
+.status.running .dot { animation: working-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .status.running .dot { animation: none; } }
 .status.review { color: var(--purple); }
 .status.waiting { color: var(--amber); }
 .status.done { color: var(--green); }
@@ -964,7 +967,7 @@ textarea.control { height: auto; padding: var(--s2) .625rem; resize: vertical; }
   gap: 4px;
   white-space: nowrap;
 }
-.badge.blue { color: var(--blue); background: var(--blue-soft); }
+.badge.info { color: var(--info); background: var(--info-soft); }
 .badge.amber { color: var(--amber); background: var(--amber-soft); }
 .badge.green { color: var(--green); background: var(--green-soft); }
 .badge.purple { color: var(--purple); background: var(--purple-soft); }
@@ -985,7 +988,7 @@ textarea.control { height: auto; padding: var(--s2) .625rem; resize: vertical; }
 }
 .avatar.tiny { width: 24px; height: 24px; border-radius: var(--radius-md); font-size: var(--text-xs); }
 .avatar.large { width: 44px; height: 44px; border-radius: var(--radius-xl); font-size: var(--text-lg); }
-.avatar.blue { background: var(--blue-soft); color: var(--blue); }
+.avatar.info { background: var(--info-soft); color: var(--info); }
 .avatar.purple { background: var(--purple-soft); color: var(--purple); }
 .avatar.green { background: var(--green-soft); color: var(--green); }
 .avatar.amber { background: var(--amber-soft); color: var(--amber); }
@@ -1014,8 +1017,8 @@ textarea.control { height: auto; padding: var(--s2) .625rem; resize: vertical; }
 .tab:hover { color: var(--foreground); }
 /* Không đổi font-weight khi active: chữ đậm hơn làm rộng tab, xô các tab bên cạnh mỗi lần chuyển. */
 .tab.active {
-  color: var(--blue);
-  border-bottom-color: var(--blue);
+  color: var(--selected);
+  border-bottom-color: var(--selected);
 }
 
 /* Panel hiện lại (TabPanel bỏ `hidden`, hoặc remount) thì mờ dần vào. Chỉ dùng opacity: transform
@@ -1111,12 +1114,12 @@ textarea.control { height: auto; padding: var(--s2) .625rem; resize: vertical; }
   transition: left var(--transition-panel), top var(--transition-panel), border-color var(--transition), box-shadow var(--transition);
 }
 .agent-node:hover {
-  border-color: var(--ring);
+  border-color: var(--muted-foreground);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
 }
 .agent-node.selected {
-  border-color: var(--blue);
-  background: var(--blue-soft);
+  border-color: var(--selected);
+  background: var(--selected-soft);
 }
 .branch-toggle {
   position: absolute;
@@ -1135,7 +1138,7 @@ textarea.control { height: auto; padding: var(--s2) .625rem; resize: vertical; }
   transition: left var(--transition-panel), top var(--transition-panel), border-color var(--transition), color var(--transition);
 }
 .branch-toggle:hover {
-  border-color: var(--ring);
+  border-color: var(--muted-foreground);
   color: var(--foreground);
 }
 
@@ -1143,7 +1146,7 @@ textarea.control { height: auto; padding: var(--s2) .625rem; resize: vertical; }
   outline: none;
 }
 .agent-mascot-node:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--ring);
   outline-offset: 3px;
   border-radius: 8px;
 }
@@ -1303,27 +1306,37 @@ button:active > .mascot-grab.is-lifted {
 }
 
 
-/* Ô nhập, ô chọn, ô văn bản dùng chung (`class="control"`: Tickets, lịch chạy định kỳ). Cùng chiều cao và token với `.btn`; textarea tự
-   đặt `!h-auto`. Trước đây lớp này không có kiểu nên ô nhập không có viền. */
-.control {
-  display: block;
-  min-height: var(--control-height);
-  padding: 0 var(--s3);
-  border: 1px solid var(--input);
-  border-radius: var(--radius-md);
-  background: var(--background);
-  color: var(--foreground);
-  font: inherit;
-  font-size: var(--text-base);
-  transition: border-color var(--transition), box-shadow var(--transition);
+/* Ô nhập, ô chọn, ô văn bản dùng chung (`class="control"`; trong layer components nên class tiện ích như `w-full`, `min-h-*`, `pl-9`,
+   `resize-y` ở chỗ dùng ghi đè được): MỘT khai báo duy nhất cho viền (--input), hover (--muted-foreground) và
+   focus (chỉ `:focus-visible`, viền --ring). Cùng chiều cao và token với `.btn`; thêm `w-full` / `min-h-*` ở chỗ dùng nếu cần. */
+@layer components {
+  .control {
+    display: block;
+    min-height: var(--control-height);
+    padding: 0 var(--s3);
+    border: 1px solid var(--input);
+    border-radius: var(--radius-md);
+    background: var(--background);
+    color: var(--foreground);
+    font: inherit;
+    font-size: var(--text-base);
+    transition: border-color var(--transition), box-shadow var(--transition);
+  }
+  textarea.control { padding-block: var(--s2); line-height: 1.5; resize: vertical; }
+  select.control { padding-right: var(--s2); }
+  .control::placeholder { color: var(--muted-foreground); }
+  .control:hover:not(:disabled) { border-color: var(--muted-foreground); }
+  .control:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-color: var(--ring); }
+  .control:disabled { opacity: .55; cursor: not-allowed; }
+  @media (pointer: coarse) { .control { min-height: 44px; } }
 }
-textarea.control { padding-block: var(--s2); line-height: 1.5; resize: vertical; }
-select.control { padding-right: var(--s2); }
-.control::placeholder { color: var(--muted-foreground); }
-.control:hover:not(:disabled) { border-color: var(--muted-foreground); }
-.control:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-color: var(--ring); }
-.control:disabled { opacity: .55; cursor: not-allowed; }
-@media (pointer: coarse) { .control { min-height: 44px; } }
+
+/* Link và hành động dạng chữ: màu --link (chữ thường) luôn kèm gạch chân; hover thì gạch đậm hơn. Cùng layer components với `.control`
+   để class tiện ích (`font-medium`, `text-xs`…) ở chỗ dùng vẫn ghi đè được. */
+@layer components {
+  .link { color: var(--link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; }
+  .link:hover { text-decoration-thickness: 2px; }
+}
 
 /* Workspace Intelligent UI (bản thử): khối hiện dần khi widget đang dựng, thanh số liệu mọc từ trái, viền sáng khi đang dựng. */
 @keyframes iw-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

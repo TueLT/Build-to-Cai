@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Toaster } from '../common/Toaster';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { MembersView, orgChartNodes } from './MembersView';
@@ -32,6 +33,7 @@ function membersHandler(url: string) {
 function renderMembers(onSelectMember = vi.fn(), selectedMemberId: string | null = null) {
   render(<MemoryRouter><WithDirectory>
     <MembersView devUser={MANAGER} selectedMemberId={selectedMemberId} onSelectMember={onSelectMember} />
+    <Toaster />
   </WithDirectory></MemoryRouter>);
   return onSelectMember;
 }
@@ -321,7 +323,7 @@ describe('MembersView — quản trị thành viên (Spec 061)', () => {
     expect(within(dialog).queryByLabelText('Mã thành viên')).not.toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText('Tên hiển thị'), { target: { value: 'Chuyên viên rà soát (đã sửa)' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Template đã có version mới');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Template đã có version mới');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const put = stub.callsTo(`/api/v1/admin/members/${REVIEWER}`)[1];
@@ -358,7 +360,7 @@ describe('MembersView — quản trị thành viên (Spec 061)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Gỡ Chuyên viên rà soát 2 khỏi org' }));
     const dialog = screen.getByRole('dialog', { name: 'Gỡ Chuyên viên rà soát 2 khỏi org?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Gỡ khỏi org' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('đang giám sát agent');
+    expect(await screen.findByRole('alert')).toHaveTextContent('đang giám sát agent');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Gỡ khỏi org' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const calls = stub.callsTo('/api/v1/admin/members/user-sample-reviewer-2');
@@ -370,6 +372,7 @@ describe('MembersView — quản trị thành viên (Spec 061)', () => {
     const stub = stubFetch(adminHandler(true, (_url, init) => (init?.method === 'PUT' ? receipt(REVIEWER) : undefined)));
     render(<MemoryRouter><WithDirectory>
       <MembersView devUser={MANAGER} selectedMemberId={REVIEWER} onSelectMember={vi.fn()} />
+      <Toaster />
     </WithDirectory></MemoryRouter>);
     fireEvent.click(await screen.findByRole('tab', { name: 'Sơ đồ' }));
     const panel = await screen.findByRole('region', { name: 'Chỉnh sửa Chuyên viên rà soát 1' });
@@ -379,7 +382,7 @@ describe('MembersView — quản trị thành viên (Spec 061)', () => {
     fireEvent.click(screen.getByRole('option', { name: /Không có/ }));
     expect(save).toBeEnabled();
     fireEvent.click(save);
-    expect(await within(panel).findByRole('status')).toHaveTextContent('Đã lưu: Template version 4.');
+    expect(await within(screen.getByRole('region', { name: 'Thông báo trạng thái' })).findByText('Đã lưu: Template version 4.')).toBeInTheDocument();
     expect(stub.callsTo(`/api/v1/admin/members/${REVIEWER}`)[0].body).toEqual({ reports_to: null, expected_template_version: 3 });
   });
 
@@ -434,6 +437,7 @@ describe('MembersView — hồ sơ agent', () => {
   function renderAgent(selectedMemberId: string | null = ORCH) {
     render(<MemoryRouter><WithDirectory>
       <MembersView devUser={MANAGER} selectedMemberId={selectedMemberId} onSelectMember={vi.fn()} />
+      <Toaster />
     </WithDirectory></MemoryRouter>);
   }
 
@@ -524,7 +528,7 @@ describe('MembersView — hồ sơ agent', () => {
     fireEvent.change(screen.getByLabelText('Chuyên môn'), { target: { value: 'Tra cứu' } });
     fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Chỉ dẫn' } });
     fireEvent.submit(form);
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã tạo agent kho-moi (Template v4).');
+    expect(await within(screen.getByRole('region', { name: 'Thông báo trạng thái' })).findByText('Đã tạo agent kho-moi (Template v4).')).toBeInTheDocument();
     expect(stub.calls.filter((call) => call.method === 'POST')[0].body).toMatchObject({ member_id: 'kho-moi', expected_template_version: 3 });
     const profile = await screen.findByRole('article', { name: 'Kho mới' });
     expect(await within(profile).findByRole('tab', { name: 'Cấu hình' })).toHaveAttribute('aria-selected', 'true');

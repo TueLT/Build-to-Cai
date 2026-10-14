@@ -15,7 +15,7 @@ export const ApiErrorBanner: React.FC<{ error: ApiError; onRetry?: () => void }>
   return (
   <div
     role="alert"
-    className="flex items-start gap-3 p-3 rounded-lg border border-[var(--red)]/30 bg-rose-50 dark:bg-rose-950/30 text-xs text-[var(--foreground)]"
+    className="flex items-start gap-3 p-3 rounded-lg border border-[var(--red)]/30 bg-[var(--red-soft)] text-xs text-[var(--foreground)]"
   >
     <div className="flex-1 space-y-1">
       <strong className="block font-semibold text-[var(--red)]">{describeApiError(error)}</strong>

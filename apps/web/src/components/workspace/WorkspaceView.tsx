@@ -273,7 +273,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                           <span>{taskStatusLabel(task.status)}</span>
                         </span>
                         <button type="button" onClick={() => onSelectTask(task)} className="min-w-0 flex-1 text-left">
-                          <div className="truncate text-[13px] font-medium text-[var(--foreground)] hover:text-[var(--blue)]">{task.objective}</div>
+                          <div className="truncate text-[13px] font-medium text-[var(--foreground)] hover:underline">{task.objective}</div>
                           <div className="truncate text-xs text-[var(--muted-foreground)]">
                             {refDisplay(task.requester_ref).label} → {refDisplay(task.assignee_ref).label}
                             {task.conversation_id && pausedAtOf.has(task.conversation_id) && (
@@ -289,7 +289,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                       </li>
                     ))}
                   </ul>
-                  <button type="button" onClick={onViewAllTasks} className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--blue)]">
+                  <button type="button" onClick={onViewAllTasks} className="mt-2 link inline-flex items-center gap-1 text-xs font-medium">
                     {t('workspace.viewAllTasks')} <MorphIcon icon={ArrowRight} size={12} />
                   </button>
                 </div>

@@ -97,6 +97,42 @@ describe('Topbar notifications', () => {
   });
 });
 
+describe('Topbar notifications — chuông và footer', () => {
+  const base = {
+    currentPage: 'tasks' as const, theme: 'light' as const, onToggleTheme: vi.fn(), onToggleSidebar: vi.fn(),
+    isInspectorOpen: false, onToggleInspector: vi.fn(), notificationsLoading: false, notificationsError: null,
+    onReloadNotifications: vi.fn(), onOpenNotificationTarget: vi.fn(),
+  };
+
+  it('nút chuông đọc kèm số chưa đọc; badge quá 99 hiện "99+"', () => {
+    const many = Array.from({ length: 120 }, (_, index) => notification(`task.assigned`, { notification_id: `n${index}`, sequence: index }));
+    render(<Topbar {...base} notifications={many} />);
+    const bell = screen.getByRole('button', { name: 'Thông báo' });
+    expect(bell).toHaveAccessibleDescription('120 chưa đọc');
+    expect(bell).toHaveTextContent('99+');
+  });
+
+  it('dòng chưa đọc ghi "chưa đọc" trong tên; ticket mới có nhãn màu việc chờ xử lý', () => {
+    render(<Topbar {...base} notifications={[notification('ticket.created'), notification('ticket.updated', { read_at: new Date().toISOString() })]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
+    const panel = screen.getByRole('dialog', { name: 'Thông báo' });
+    expect(within(panel).getByRole('heading', { name: 'Thông báo' })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Ticket mới: Tóm tắt ticket.created, chưa đọc' })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Ticket có cập nhật: Tóm tắt ticket.updated' })).toBeInTheDocument();
+    expect(within(panel).getByText('Ticket mới').className).toContain('--amber');
+  });
+
+  it('footer dùng nhãn truyền vào (admin: "Mở Tickets")', () => {
+    const onViewAll = vi.fn();
+    render(<Topbar {...base} notifications={NOTIFICATIONS} onViewAllTasks={onViewAll} viewAllLabel="Mở Tickets" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
+    const panel = screen.getByRole('dialog', { name: 'Thông báo' });
+    expect(within(panel).queryByRole('button', { name: /Xem tất cả công việc/ })).toBeNull();
+    fireEvent.click(within(panel).getByRole('button', { name: /Mở Tickets/ }));
+    expect(onViewAll).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('Topbar notifications — đang tải', () => {
   it('đang tải: danh sách mang aria-busy và skeleton dòng thông báo; tải xong thì thay bằng thông báo thật', () => {
     const props = {
