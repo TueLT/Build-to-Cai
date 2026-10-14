@@ -454,6 +454,9 @@ export const en: Translations = {
       paused: 'Paused',
     },
     action: {
+      answer: 'Waiting for you',
+      inputWait: '{{name}} is waiting for your answer',
+      accessWait: '{{name}} is waiting for access to continue',
       total_one: 'item needs you',
       total_other: 'items need you',
       approve: 'Needs approval',

@@ -446,7 +446,7 @@ export const vi = {
       status: {
         in_progress: 'Đang chạy',
         waiting: 'Đang chờ',
-        open: 'Chưa bắt đầu',
+        open: 'Chờ nhận',
         completed: 'Hoàn tất',
         failed: 'Thất bại',
         cancelled: 'Đã hủy',
@@ -458,6 +458,9 @@ export const vi = {
       paused: 'Tạm dừng',
     },
     action: {
+      answer: 'Chờ bạn trả lời',
+      inputWait: '{{name}} đang chờ bạn trả lời',
+      accessWait: '{{name}} đang chờ cấp quyền để làm tiếp',
       total_one: 'việc cần bạn xử lý',
       total_other: 'việc cần bạn xử lý',
       approve: 'Cần duyệt',

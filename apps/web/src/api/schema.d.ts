@@ -3023,6 +3023,10 @@ export interface components {
       title: string | null;
       /** Version */
       version: number;
+      /** Waiting Reason */
+      waiting_reason?: ("input" | "access") | null;
+      /** Waiting Since */
+      waiting_since?: string | null;
     };
     /** CorpusErrorView */
     CorpusErrorView: {

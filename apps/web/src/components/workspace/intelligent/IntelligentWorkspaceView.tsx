@@ -403,13 +403,16 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const unread = notifications.filter((item) => !item.read_at);
   // Cùng tập với badge Công việc: việc đang chờ, cộng việc giao cho chính mình còn chờ nhận (plan UI/UX 14/10, T5).
   const waiting = tasks.filter((task) => task.status === 'waiting' || (task.status === 'open' && task.assignee_ref === devUser));
+  // Hội thoại có agent đang chờ chính mình trả lời / cấp quyền: luôn là việc cần làm, kể cả khi thông báo đã đọc.
+  const asking = conversations.filter((item) => item.waiting_reason);
   const platformTitle = (ref: PlatformRef) => t(`intelligentWs.platform.${ref.split(':')[1]}`);
 
   const renderPlatform = (ref: PlatformRef, size: WidgetSize) => {
     switch (ref) {
       case 'platform:action':
-        return <ActionWidget size={size} unread={unread} waiting={waiting} humanize={humanize} refLabel={(id) => refDisplay(id).label}
-          onOpenNotification={onOpenNotificationTarget} onSelectTask={onSelectTask} />;
+        return <ActionWidget size={size} unread={unread} waiting={waiting} asking={asking} humanize={humanize}
+          refLabel={(id) => refDisplay(id).label} onOpenNotification={onOpenNotificationTarget} onSelectTask={onSelectTask}
+          onOpenConversation={onOpenConversation} />;
       case 'platform:overview':
         return <OverviewWidget size={size} tasks={tasks} refLabel={(id) => refDisplay(id).label} />;
       case 'platform:agents':
