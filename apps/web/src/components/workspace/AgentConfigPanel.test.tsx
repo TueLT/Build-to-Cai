@@ -6,7 +6,7 @@ import { MANAGER } from '../../test/fixtures';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 
 /** "Đã áp dụng…" / "Đã bật lại…" là thông báo đẩy (common/Toaster), nằm ngoài panel. */
-const toasts = () => within(screen.getByRole('region', { name: 'Thông báo' }));
+const toasts = () => within(screen.getByRole('region', { name: 'Thông báo trạng thái' }));
 
 const AGENT = { agent_id: 'stock-analyst', name: 'Phân tích mẫu', description: 'Phân tích', role: 'Specialist',
   applied_revision: 0, pending_revision: null };

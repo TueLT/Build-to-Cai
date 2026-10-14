@@ -66,7 +66,7 @@ async function openDetails(card: HTMLElement, name: string) {
 }
 
 /** Kết quả thao tác là thông báo đẩy (common/Toaster), nằm ngoài trang. */
-const toasts = () => within(screen.getByRole('region', { name: 'Thông báo' }));
+const toasts = () => within(screen.getByRole('region', { name: 'Thông báo trạng thái' }));
 
 describe('ConnectionsView', () => {
   it('lưới thẻ: tab Của org chỉ có connector đã kết nối, Khám phá có cả danh mục; tìm theo tên', async () => {

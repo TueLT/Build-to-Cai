@@ -15,7 +15,7 @@ import { usePinnedAgents } from '../../api/usePinnedAgents';
 import type { ConversationView, ApiError, RoomView } from '../../api/client';
 import { SidebarRooms } from './RoomParts';
 import {
-  LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings, Send,
+  LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings,
   Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
@@ -193,8 +193,7 @@ const SidebarView: React.FC<SidebarProps> = ({
       { id: 'template' as NavPage, label: t('nav.template'), icon: <MorphIcon icon={FileCog} size={16} /> },
       { id: 'admin' as NavPage, label: t('nav.admin'), icon: <MorphIcon icon={ShieldCheck} size={16} /> },
     ] : []),
-    // Telegram (Spec 027): self-service linking, mọi member đều thấy (403 được hiện lịch sự trong trang).
-    { id: 'telegram', label: t('nav.telegram'), icon: <MorphIcon icon={Send} size={16} /> },
+    // Telegram (Spec 027): ẩn khỏi thanh bên (yêu cầu 14/10/2026); trang liên kết vẫn mở được qua /telegram.
     ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
   ];
   const ADMIN_NAV: NavPage[] = ['overview', 'template', 'admin', 'tickets', 'settings'];

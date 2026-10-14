@@ -10,7 +10,7 @@ describe('Toaster', () => {
   it('hiện ở vùng thông báo, tự ẩn sau 5 giây', () => {
     render(<Toaster />);
     act(() => { toast('Đã lưu.', { severity: 'success' }); });
-    expect(screen.getByRole('region', { name: 'Thông báo' })).toHaveTextContent('Đã lưu.');
+    expect(screen.getByRole('region', { name: 'Thông báo trạng thái' })).toHaveTextContent('Đã lưu.');
     act(() => { vi.advanceTimersByTime(TOAST_DURATION_MS - 100); });
     expect(screen.getByText('Đã lưu.')).toBeInTheDocument();
     act(() => { vi.advanceTimersByTime(200); }); // hết 5 giây → bắt đầu ẩn

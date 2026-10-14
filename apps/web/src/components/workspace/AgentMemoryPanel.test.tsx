@@ -5,7 +5,7 @@ import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 import { renderWithToaster } from '../../test/renderWithToaster';
 
 /** Kết quả thao tác (đã lưu, đã xóa…) là thông báo đẩy (common/Toaster), nằm ngoài panel. */
-const toasts = () => within(screen.getByRole('region', { name: 'Thông báo' }));
+const toasts = () => within(screen.getByRole('region', { name: 'Thông báo trạng thái' }));
 
 /** Test panel Memory (Spec 054): dữ liệu tổng hợp theo contract `/api/v1/agents/{id}/memory*`, không gọi API thật. */
 const USER = 'user-sample-admin';

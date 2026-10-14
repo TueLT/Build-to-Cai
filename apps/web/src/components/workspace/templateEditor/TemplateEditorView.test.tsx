@@ -321,7 +321,7 @@ describe('TemplateEditorView', () => {
     // Vừa toast đỏ (thông báo đẩy) vừa giữ khối lý do + nút tải lại bên cạnh thanh lưu.
     const alerts = await screen.findAllByRole('alert');
     expect(alerts).toHaveLength(2);
-    expect(screen.getByRole('region', { name: 'Thông báo' })).toContainElement(alerts[1]);
+    expect(screen.getByRole('region', { name: 'Thông báo trạng thái' })).toContainElement(alerts[1]);
     expect(alerts[0]).toHaveTextContent('Template đã có version mới');
     fireEvent.click(screen.getByRole('button', { name: 'Tải bản mới nhất (bỏ thay đổi của tôi)' }));
     // Đọc lại bản trên server: bản nháp bị bỏ nên thanh lưu biến mất.

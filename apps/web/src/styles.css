@@ -768,21 +768,23 @@ a:focus-visible,
   color: var(--foreground);
 }
 
+/* Số chưa đọc trên chuông: nền đặc màu "cần chú ý" để nhận ra ngay; viền màu nền tách badge khỏi icon. */
 .bell-count {
   position: absolute;
-  top: 1px;
-  right: 1px;
+  top: -2px;
+  right: -3px;
   font-size: 10px;
-  font-weight: 600;
-  background: var(--amber-soft);
-  color: var(--amber);
-  min-width: 14px;
-  height: 14px;
-  line-height: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--amber);
+  color: var(--background);
+  min-width: 18px;
+  height: 18px;
+  line-height: 1;
   text-align: center;
   border-radius: 9999px;
-  padding: 0 3px;
-  border: 1px solid var(--border);
+  padding: 0 4px;
+  border: 2px solid var(--background);
   display: flex;
   align-items: center;
   justify-content: center;

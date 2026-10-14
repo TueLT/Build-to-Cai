@@ -265,7 +265,6 @@ export function RunMonitoring({ devUser, range: rangeProp, onRangeChange, viewSw
           {viewSwitch}
         </div>
       </div>
-      {!fromDb && <p className="text-xs text-[var(--muted-foreground)]">{t('traceTab.monitor.sourceLangsmith')}</p>}
 
       {fromDb ? (
         <>

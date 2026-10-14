@@ -7,7 +7,7 @@ import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 import { renderWithToaster } from '../../test/renderWithToaster';
 
 /** Kết quả thao tác là thông báo đẩy (common/Toaster), nằm ngoài panel. */
-const toasts = () => within(screen.getByRole('region', { name: 'Thông báo' }));
+const toasts = () => within(screen.getByRole('region', { name: 'Thông báo trạng thái' }));
 
 const TASKS = [
   task({ task_id: 'task-assigned-to-me', assignee_ref: MANAGER, requester_ref: 'user-sample-director' }),

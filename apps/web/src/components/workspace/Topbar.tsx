@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePresence } from '../../lib/motion';
 import { useSidebarCollapsed } from '../../lib/sidebarCollapse';
@@ -33,7 +33,8 @@ export function notificationKindKey(kind: string): string {
   return `notifications.kinds.${KNOWN_KINDS.includes(kind) ? kind.replace('.', '_') : 'other'}`;
 }
 
-/** Màu chữ của nhãn kind (không dùng badge nền); kind khác dùng màu chữ phụ. */
+/** Màu chữ của nhãn kind (không dùng badge nền); kind khác dùng màu chữ phụ. Việc chờ người xử lý (phê duyệt, quyền,
+ * ticket mới) dùng amber. */
 const KIND_TONE: Record<string, string> = {
   'request.failed': 'text-[var(--red)]',
   'task.cancelled': 'text-[var(--red)]',
@@ -45,7 +46,12 @@ const KIND_TONE: Record<string, string> = {
   'agent.message': 'text-[var(--info)]',
   'room.question': 'text-[var(--amber)]',
   'room.mention': 'text-[var(--info)]',
+  'ticket.created': 'text-[var(--amber)]',
+  'ticket.updated': 'text-[var(--info)]',
 };
+
+/** Số trên chuông: quá 99 thì hiện "99+" để badge không phình ra đè nút bên cạnh. */
+const BELL_COUNT_MAX = 99;
 
 interface TopbarProps {
   currentPage: NavPage;
@@ -66,6 +72,8 @@ interface TopbarProps {
   /** Đánh dấu đã đọc mọi thông báo chưa đọc; không truyền thì ẩn nút. */
   onMarkAllNotificationsRead?: () => void;
   onViewAllTasks?: () => void;
+  /** Nhãn nút footer thay cho "Xem tất cả công việc" (admin: "Mở Tickets" — trang Công việc không mở được với admin). */
+  viewAllLabel?: string;
   /** Tiêu đề thay cho tên trang (phòng đang mở: "# <tên phòng>"). */
   title?: string;
   /** Chỗ trống cạnh tiêu đề cho thanh của màn đang mở (phòng: thành viên, việc đang chạy) — xem `TopbarSlot`. */
@@ -89,6 +97,7 @@ const TopbarView: React.FC<TopbarProps> = ({
   onOpenNotificationTarget,
   onMarkAllNotificationsRead,
   onViewAllTasks,
+  viewAllLabel,
   title,
   slotRef,
   notice,
@@ -103,6 +112,8 @@ const TopbarView: React.FC<TopbarProps> = ({
   const notificationRef = useRef<HTMLDivElement>(null);
   const notificationBellRef = useRef<HTMLButtonElement>(null);
   const notificationPanelRef = useRef<HTMLDivElement>(null);
+  const notificationsTitleId = useId();
+  const unreadDescriptionId = useId();
 
   const isVi = i18n.language.startsWith('vi');
 
@@ -203,34 +214,42 @@ const TopbarView: React.FC<TopbarProps> = ({
             onClick={() => setIsNotificationsOpen((prev) => !prev)}
             className={`icon-button relative ${isNotificationsOpen ? 'bg-[var(--secondary)] text-[var(--foreground)]' : ''}`}
             aria-label={t('common.notifications', 'Notifications')}
+            // Số chưa đọc đọc kèm tên nút (aria-label che chữ "3" trong badge).
+            aria-describedby={unreadCount > 0 ? unreadDescriptionId : undefined}
             aria-haspopup="dialog"
             aria-expanded={isNotificationsOpen}
           >
             <MorphIcon icon={Bell} size={16} />
-            {unreadCount > 0 && <span className="bell-count">{unreadCount}</span>}
+            {unreadCount > 0 && (
+              <span className="bell-count" aria-hidden>
+                {unreadCount > BELL_COUNT_MAX ? `${BELL_COUNT_MAX}+` : unreadCount}
+              </span>
+            )}
           </button>
+          {unreadCount > 0 && <span id={unreadDescriptionId} hidden>{t('notifications.unreadCount', { count: unreadCount })}</span>}
 
           {/* Popup Panel */}
           {notificationsPresence.mounted && (
             <div
               ref={notificationPanelRef}
-              className={`absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-2xl z-50 overflow-hidden ${
+              // < 640px: panel neo theo khung nhìn (cách mép 8px) — neo theo nút chuông thì bề ngang 320px tràn mép trái.
+              className={`fixed inset-x-2 top-[calc(var(--topbar-height)+0.5rem)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-2xl z-50 overflow-hidden ${
                 notificationsPresence.closing ? 'animate-fadeOut pointer-events-none' : 'animate-fadeIn'}`}
               role={notificationsPresence.closing ? undefined : 'dialog'}
               aria-modal={notificationsPresence.closing ? undefined : 'true'}
               aria-hidden={notificationsPresence.closing || undefined}
               inert={notificationsPresence.closing || undefined}
-              aria-label={t('common.notifications', 'Notifications')}
+              aria-labelledby={notificationsTitleId}
             >
               {/* Header */}
-              <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border)] bg-[var(--card)]">
-                <span className="whitespace-nowrap font-semibold text-sm text-[var(--foreground)]">
+              <div className="flex items-center justify-between gap-2 py-1.5 pl-4 pr-1.5 border-b border-[var(--border)] bg-[var(--card)]">
+                <h2 id={notificationsTitleId} className="whitespace-nowrap font-semibold text-sm text-[var(--foreground)]">
                   {t('common.notifications', 'Thông báo')}
-                </span>
+                </h2>
                 <button
                   type="button"
                   onClick={() => setIsNotificationsOpen(false)}
-                  className="flex-none p-1 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] transition-colors cursor-pointer"
+                  className="icon-button flex-none"
                   aria-label={t('common.close')}
                 >
                   <MorphIcon icon={X} size={14} />
@@ -253,7 +272,8 @@ const TopbarView: React.FC<TopbarProps> = ({
                       role="button"
                       tabIndex={0}
                       data-kind={item.kind}
-                      aria-label={`${t(notificationKindKey(item.kind))}: ${humanize(item.summary)}`}
+                      aria-label={`${t(notificationKindKey(item.kind))}: ${humanize(item.summary)}${
+                        item.read_at ? '' : `, ${t('notifications.unread')}`}`}
                       onClick={() => {
                         onOpenNotificationTarget(item);
                         setIsNotificationsOpen(false);
@@ -266,7 +286,7 @@ const TopbarView: React.FC<TopbarProps> = ({
                       }}
                       className="relative cursor-pointer py-2.5 pl-6 pr-4 text-left transition-colors hover:bg-[var(--secondary)]/60 group"
                     >
-                      {/* Chấm xanh = chưa đọc; đã đọc thì chữ nhạt đi, không cần icon trạng thái. */}
+                      {/* Chấm = chưa đọc; đã đọc thì chữ nhạt đi, không cần icon trạng thái. */}
                       {!item.read_at && <span aria-hidden className="absolute left-2.5 top-[15px] h-1.5 w-1.5 rounded-full bg-[var(--info)]" />}
                       <p className={`line-clamp-2 break-words text-xs leading-snug group-hover:underline ${
                         item.read_at ? 'text-[var(--muted-foreground)]' : 'font-medium text-[var(--foreground)]'
@@ -292,7 +312,7 @@ const TopbarView: React.FC<TopbarProps> = ({
                 )}
               </div>
 
-              {/* Footer: Đọc tất cả (trái) · Xem tất cả công việc (phải) */}
+              {/* Footer: Đọc tất cả (trái) · Xem tất cả công việc / Mở Tickets (phải) */}
               {(onViewAllTasks || (onMarkAllNotificationsRead && unreadCount > 0)) && (
                 <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--card)] p-2">
                   {onMarkAllNotificationsRead && unreadCount > 0 && (
@@ -313,7 +333,7 @@ const TopbarView: React.FC<TopbarProps> = ({
                       }}
                       className="ml-auto flex cursor-pointer items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)]"
                     >
-                      <span>{t('notifications.viewAllTasks')}</span>
+                      <span>{viewAllLabel ?? t('notifications.viewAllTasks')}</span>
                       <MorphIcon icon={ArrowRight} size={12} />
                     </button>
                   )}

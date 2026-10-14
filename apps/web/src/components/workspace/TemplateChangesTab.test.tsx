@@ -124,7 +124,7 @@ describe('TemplateChangesTab', () => {
     await waitFor(() => expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')).toHaveLength(1));
     expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')[0].body).toMatchObject({
       proposal_revision: 1, expected_version: 0, choice: 'approve' });
-    expect(await within(screen.getByRole('region', { name: 'Thông báo' })).findByText(/Đã ghi quyết định/)).toBeInTheDocument();
+    expect(await within(screen.getByRole('region', { name: 'Thông báo trạng thái' })).findByText(/Đã ghi quyết định/)).toBeInTheDocument();
   });
 
   it('Từ chối mở hộp thoại nhập lý do; không có lý do thì không xác nhận được, có thì gửi reject kèm lý do', async () => {

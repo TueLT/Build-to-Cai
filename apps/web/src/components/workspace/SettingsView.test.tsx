@@ -248,7 +248,7 @@ describe('ChatAppearanceSettings', () => {
     fireEvent.click(wide);
     expect(wide).toBeChecked();
     expect(window.localStorage.getItem(CHAT_LAYOUT_KEY)).toBe('wide');
-    expect(within(screen.getByRole('region', { name: 'Thông báo' })).getByText('Đã lưu.')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Thông báo trạng thái' })).getByText('Đã lưu.')).toBeInTheDocument();
 
     fireEvent.click(split);
     expect(split).toBeChecked();

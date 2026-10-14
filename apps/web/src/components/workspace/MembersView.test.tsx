@@ -382,7 +382,7 @@ describe('MembersView — quản trị thành viên (Spec 061)', () => {
     fireEvent.click(screen.getByRole('option', { name: /Không có/ }));
     expect(save).toBeEnabled();
     fireEvent.click(save);
-    expect(await within(screen.getByRole('region', { name: 'Thông báo' })).findByText('Đã lưu: Template version 4.')).toBeInTheDocument();
+    expect(await within(screen.getByRole('region', { name: 'Thông báo trạng thái' })).findByText('Đã lưu: Template version 4.')).toBeInTheDocument();
     expect(stub.callsTo(`/api/v1/admin/members/${REVIEWER}`)[0].body).toEqual({ reports_to: null, expected_template_version: 3 });
   });
 
@@ -528,7 +528,7 @@ describe('MembersView — hồ sơ agent', () => {
     fireEvent.change(screen.getByLabelText('Chuyên môn'), { target: { value: 'Tra cứu' } });
     fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Chỉ dẫn' } });
     fireEvent.submit(form);
-    expect(await within(screen.getByRole('region', { name: 'Thông báo' })).findByText('Đã tạo agent kho-moi (Template v4).')).toBeInTheDocument();
+    expect(await within(screen.getByRole('region', { name: 'Thông báo trạng thái' })).findByText('Đã tạo agent kho-moi (Template v4).')).toBeInTheDocument();
     expect(stub.calls.filter((call) => call.method === 'POST')[0].body).toMatchObject({ member_id: 'kho-moi', expected_template_version: 3 });
     const profile = await screen.findByRole('article', { name: 'Kho mới' });
     expect(await within(profile).findByRole('tab', { name: 'Cấu hình' })).toHaveAttribute('aria-selected', 'true');
