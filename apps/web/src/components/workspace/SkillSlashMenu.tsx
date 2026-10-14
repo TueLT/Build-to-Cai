@@ -4,6 +4,7 @@ import { Sparkles } from 'lucide';
 import type { SkillOption } from '../../api/client';
 import { MorphIcon } from '../common/MorphIcon';
 import { LoadingText } from '../common/Loading';
+import { useRefDisplay } from './identityDisplay';
 
 /** Skill của agent đích: `skill_options` của `GET /agents/{id}/configuration`, chỉ những skill đang bind. */
 export type LoadSkills = (agentId: string, signal: AbortSignal) => Promise<SkillOption[]>;
@@ -26,6 +27,7 @@ export function useSkillSlashMenu({ value, setValue, agentId, loadSkills }: {
   loadSkills?: LoadSkills;
 }) {
   const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
   const listId = useId();
   const [skills, setSkills] = useState<SkillState>({ status: 'idle' });
   const [activeIndex, setActiveIndex] = useState(0);
@@ -89,7 +91,7 @@ export function useSkillSlashMenu({ value, setValue, agentId, loadSkills }: {
   const menu = open ? (
     <div className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-lg">
       <div className="flex items-center justify-between border-b border-[var(--border)] px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-        <span>{t('conversation.skillsOf')} <span className="font-mono normal-case tracking-normal">{agentId}</span></span>
+        <span>{t('conversation.skillsOf')} <span className="normal-case tracking-normal">{refDisplay(agentId).label}</span></span>
         <span className="font-normal normal-case tracking-normal">{t('conversation.skillHelp')}</span>
       </div>
       {skills.status === 'loading' || skills.status === 'idle' ? (

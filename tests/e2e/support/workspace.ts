@@ -53,8 +53,8 @@ export async function approveFromConversation(page: Page): Promise<Locator> {
 }
 
 export async function submitApproval(dialog: Locator): Promise<void> {
-  await expect(dialog.getByRole('radio', { name: /^Duyệt/ })).toBeChecked();
-  await dialog.getByRole('button', { name: 'Gửi quyết định' }).click();
+  await dialog.getByRole('radio', { name: /^Duyệt/ }).check();
+  await dialog.getByRole('button', { name: 'Duyệt và cho chạy' }).click();
   await expect(dialog.getByText('Đã chuyển việc', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Đóng' }).first().click();
   await expect(dialog).toBeHidden();

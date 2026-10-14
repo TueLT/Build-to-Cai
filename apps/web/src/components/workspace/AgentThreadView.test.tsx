@@ -57,7 +57,7 @@ describe('AgentThreadView — khung việc toàn trang (Spec 055 §3)', () => {
     expect(within(forWhom as HTMLElement).getByTestId('mention')).toHaveTextContent('Trưởng vận hành kho');
     expect(within(forWhom as HTMLElement).getByTestId('mention')).toHaveClass('mention-person');
     // Trạng thái: "Xong · thời lượng" (không bao giờ có trần bước).
-    expect(screen.getByTestId('task-status')).toHaveTextContent('Xong · 42s');
+    expect(screen.getByTestId('task-status')).toHaveTextContent('Xong · 42 giây');
     // Route toàn trang: luồng chỉ xem, không có khung soạn.
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByTestId('thread-composer')).toBeNull();

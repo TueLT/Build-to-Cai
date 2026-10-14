@@ -26,6 +26,14 @@ import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { ConnectionsView } from './ConnectionsView';
 import { fieldClass, sectionClass, sectionHeadingClass } from './AgentFormParts';
+import { useRefDisplay } from './identityDisplay';
+
+/** "Sửa lần cuối bởi …": tên hiển thị của người sửa, không phải mã người dùng. */
+function LastUpdated({ user, time }: { user: string; time: string }) {
+  const { t } = useTranslation();
+  const name = useRefDisplay()(user).label;
+  return <p className="text-xs text-[var(--muted-foreground)]">{t('settings.lastUpdated', { user: name, time: formatDateTime(time) })}</p>;
+}
 
 /**
  * Trang "Cài đặt": menu con bên trái, mỗi mục một route.
@@ -338,9 +346,7 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, onReload }: {
         </button>
       </div>
       {view.updated_by && view.updated_at && (
-        <p className="text-xs text-[var(--muted-foreground)]">
-          {t('settings.lastUpdated', { user: view.updated_by, time: formatDateTime(view.updated_at) })}
-        </p>
+        <LastUpdated user={view.updated_by} time={view.updated_at} />
       )}
     </form>
   );
@@ -387,9 +393,7 @@ function SettingsHistory({ view, history, onReuse }: {
                   </p>
                   <p className="text-xs text-[var(--muted-foreground)] break-words">{summary(item)}</p>
                   {item.updated_by && item.updated_at && (
-                    <p className="text-xs text-[var(--muted-foreground)]">
-                      {t('settings.lastUpdated', { user: item.updated_by, time: formatDateTime(item.updated_at) })}
-                    </p>
+                    <LastUpdated user={item.updated_by} time={item.updated_at} />
                   )}
                 </div>
                 {!current && (

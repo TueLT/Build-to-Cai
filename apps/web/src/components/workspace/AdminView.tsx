@@ -187,9 +187,31 @@ function IdText({ value }: { value: string | null | undefined }) {
     try { await navigator.clipboard.writeText(value); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { /* bỏ qua */ }
   };
   return (
-    <button type="button" className="mono whitespace-nowrap hover:underline" aria-label={t('admin.copyId', { id: value })} onClick={() => void copy()}>
+    <button type="button" className="mono whitespace-nowrap hover:underline" aria-label={t('admin.copyId', { id: value })}
+      onClick={(event) => { event.stopPropagation(); void copy(); }}>
       {copied ? t('admin.copied') : shortId(value)}
     </button>
+  );
+}
+
+/** Mã lỗi của lượt chạy/request → lý do đọc được; mã gốc ở tooltip để tra cứu. */
+function FailureText({ code }: { code: string | null | undefined }) {
+  const { t } = useTranslation();
+  if (!code) return <>—</>;
+  return <span title={code}>{t(`labels.failureCode.${code}`, { defaultValue: t('labels.failureCode.other') })}</span>;
+}
+
+/** Cột "Hành động" của phê duyệt: nói việc sẽ xảy ra (chuyển cho ai / gọi tool ghi) thay vì mã action; mã ở tooltip. */
+function ApprovalActionText({ action, recipient }: { action: string; recipient: string }) {
+  const { t } = useTranslation();
+  if (recipient.startsWith('tool:')) {
+    return <span title={action}>{t('admin.approvals.actionTool')} <span className="mono text-[var(--muted-foreground)]">{recipient.slice(5)}</span></span>;
+  }
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-1" title={action}>
+      <span>{t('admin.approvals.actionTo')}</span>
+      <span className="max-w-44 min-w-0"><RefName refId={recipient} /></span>
+    </span>
   );
 }
 
@@ -410,17 +432,18 @@ function RunsTab({ devUser }: AdminViewProps) {
               <tr key={run.run_id} className="cursor-pointer border-b border-[var(--border)] last:border-b-0 hover:bg-[var(--sidebar)]" onClick={() => setTraceRun(run)}>
                 <td className={TD}>
                   <button type="button" className="inline-block py-0.5 underline decoration-dotted underline-offset-2 text-left hover:decoration-solid hover:decoration-2 [@media(pointer:coarse)]:min-h-11"
-                    aria-label={t('admin.runs.viewSteps', { id: run.run_id })} onClick={() => setTraceRun(run)}>
-                    <IdText value={run.run_id} />
+                    aria-label={t('admin.runs.viewSteps', { id: run.run_id })} onClick={(event) => { event.stopPropagation(); setTraceRun(run); }}>
+                    {/* Chữ thường, không lồng nút "chép mã" vào trong nút xem bước (button trong button là HTML sai). */}
+                    <span className="mono whitespace-nowrap">{shortId(run.run_id)}</span>
                   </button>{run.parent_run_id && <div className="text-xs text-[var(--muted-foreground)]">↳ <IdText value={run.parent_run_id} /></div>}
                 </td>
                 <td className={TD}>
                   <span className={`badge whitespace-nowrap ${STATUS_TONE_BADGE_CLASS[RUN_STATUS_TONE[run.status]]}`}>{t(`labels.runStatus.${run.status}`)}</span>
-                  {run.wait_reason && <span className="ml-1 text-xs text-[var(--muted-foreground)]">{t(`labels.waitReason.${run.wait_reason}`, { defaultValue: run.wait_reason })}</span>}
+                  {run.wait_reason && <>{' '}<span className="ml-1 text-xs text-[var(--muted-foreground)]">{t(`labels.waitReason.${run.wait_reason}`, { defaultValue: run.wait_reason })}</span></>}
                 </td>
-                <td className={`${TD} whitespace-nowrap`}><Mono value={run.agent_id} /></td>
+                <td className={`${TD} whitespace-nowrap`}><RefName refId={run.agent_id} /></td>
                 <td className={TD}><RefName refId={run.initiator_id} /></td>
-                <td className={TD}><Mono value={run.failure_code} /></td>
+                <td className={TD}><FailureText code={run.failure_code} /></td>
                 <td className={TD_NOWRAP}>{dateTimeOrDash(run.created_at)}</td>
                 {hasTraceLinks && <td className={`${TD} whitespace-nowrap`}>
                   {run.trace_url ? (
@@ -451,12 +474,12 @@ function RunsTab({ devUser }: AdminViewProps) {
               <Row key={item.request_id}>
                 <td className={TD}><IdText value={item.request_id} /></td>
                 <td className={TD}><span className={`badge whitespace-nowrap ${item.status === 'failed' ? 'red' : item.status === 'active' ? 'info' : ''}`}>{t(`labels.requestStatus.${item.status}`, { defaultValue: item.status })}</span></td>
-                <td className={TD}><Mono value={item.target_agent_id} /></td>
+                <td className={TD}><RefName refId={item.target_agent_id} /></td>
                 <td className={TD}><RefName refId={item.requester_id} /></td>
                 <td className={TD}>{item.attempts}</td>
                 <td className={TD_NOWRAP}>{dateTimeOrDash(item.lease_expires_at)}</td>
                 <td className={TD_NOWRAP}>{dateTimeOrDash(item.next_attempt_at)}</td>
-                <td className={TD}><Mono value={item.failure_code} /></td>
+                <td className={TD}><FailureText code={item.failure_code} /></td>
                 <td className={TD_NOWRAP}>{dateTimeOrDash(item.created_at)}</td>
               </Row>
             ))}
@@ -540,7 +563,7 @@ function TraceTab({ devUser }: AdminViewProps) {
                 <td className={TD}>
                   {head ? (
                     <button type="button" className="inline-block py-0.5 text-left underline decoration-dotted underline-offset-2 hover:decoration-solid hover:decoration-2 [@media(pointer:coarse)]:min-h-11"
-                      aria-label={t('traceTab.open', { id: head.run_id })} onClick={() => setOpen(head)}><Mono value={head.agent_id} /></button>
+                      aria-label={t('traceTab.open', { id: head.run_id })} onClick={(event) => { event.stopPropagation(); setOpen(head); }}><RefName refId={head.agent_id} /></button>
                   ) : row.trace_url ? (
                     <a href={row.trace_url} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted underline-offset-2 hover:decoration-solid hover:decoration-2"
                       aria-label={t('traceTab.openExternal', { name: row.name })}><Mono value={row.name || row.trace_id} /> ↗</a>
@@ -596,7 +619,7 @@ function ApprovalsTab({ devUser }: AdminViewProps) {
           t('admin.approvals.columns.created'), t('admin.approvals.columns.proposal')]}>
           {approvals.items.map((item) => (
             <Row key={`${item.proposal_id}:${item.revision}`}>
-              <td className={TD}><Mono value={item.action} /></td>
+              <td className={TD}><ApprovalActionText action={item.action} recipient={item.recipient_ref} /></td>
               {/* Mã nhóm duyệt có thể rất dài (template-admins:<org>): cắt bớt, tên đầy đủ nằm trong tooltip của chip. */}
               <td className={TD}><div className="max-w-44"><RefName refId={item.approver_ref} /></div></td>
               <td className={TD}><span className={`badge ${STATE_TONE[item.state]}`}>{t(`admin.approvals.state.${item.state}`)}</span></td>
@@ -699,7 +722,7 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
               <Row key={call.sequence}>
                 <td className={TD_NOWRAP}>{dateTimeOrDash(call.created_at)}</td>
                 <td className={TD}><RefName refId={call.requester_id} /></td>
-                <td className={TD}><Mono value={call.agent_id} /></td>
+                <td className={TD}>{call.agent_id ? <RefName refId={call.agent_id} /> : '—'}</td>
                 <td className={TD}><Mono value={call.tool_id} /></td>
                 <td className={TD}><span className={`badge mono ${call.result === 'ok' ? 'green' : 'red'}`}>{call.result ?? call.decision}</span></td>
                 <td className={TD_NOWRAP}>{call.duration_ms === null || call.duration_ms === undefined ? '—' : `${call.duration_ms} ms`}</td>
@@ -761,8 +784,8 @@ function AuditTab({ devUser }: AdminViewProps) {
             <Row key={item.event_id}>
               <td className={TD_NOWRAP}>{dateTimeOrDash(item.created_at)}</td>
               <td className={TD}><Mono value={item.event} /></td>
-              <td className={TD}><Mono value={item.actor_id} /></td>
-              <td className={TD}><Mono value={item.agent_id} /></td>
+              <td className={TD}>{item.actor_id ? <RefName refId={item.actor_id} /> : '—'}</td>
+              <td className={TD}>{item.agent_id ? <RefName refId={item.agent_id} /> : '—'}</td>
               <td className={TD}><Mono value={`${item.resource_type}:${item.resource_id}`} /></td>
               {/* Gần như mọi dòng là "Cho phép": chỉ tô màu dòng bị từ chối để màu còn mang tín hiệu. */}
               <td className={TD}>{item.decision === 'deny'
