@@ -276,6 +276,8 @@ export const vi = {
     body: 'Vai trò đang chọn không xem được trang Quản trị. Chọn một màn để tiếp tục.',
   },
   nav: {
+    conversationCount_one: '{{count}} cuộc trò chuyện',
+    conversationCount_other: '{{count}} cuộc trò chuyện',
     pinAgent: 'Ghim {{name}} lên đầu',
     dropToPin: 'Thả agent vào đây để ghim',
     dragOutToUnpin: 'Kéo ra ngoài ô này để bỏ ghim',
