@@ -892,6 +892,8 @@ function WorkspaceApp({
                     onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
                     onConfigureAgent={configureAgent}
                     onOpenConversationById={goToConversation}
+                    opening={!!conversationIdParam && conversationIdParam !== 'new'
+                      && conversation?.conversation_id !== conversationIdParam}
                     onRequestAccessTicket={canUseTickets
                       ? (draft) => navigate('/tickets', { state: { ticketDraft: draft } }) : undefined}
                   />

@@ -1920,6 +1920,7 @@ export const en: Translations = {
     unreadCount: '{{count}} unread',
   },
   conversation: {
+    loading: 'Loading conversation…',
     approvalMode: {
       label: 'Approval mode: {{mode}}. Click to switch to {{next}}.',
       short: { auto: 'Auto', plan_first: 'Approve plan' },
