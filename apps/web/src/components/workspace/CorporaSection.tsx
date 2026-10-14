@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { asApiError, ApiError, listCorpora, refreshCorpus, type CorpusRefreshReceipt, type CorpusView } from '../../api/client';
+import { listCorpora, refreshCorpus, type CorpusRefreshReceipt, type CorpusView } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { LoadingRegion } from '../common/Loading';
+import { toast, toastApiError } from '../common/Toaster';
 
 /**
  * Khối "Corpus" trên trang Kết nối (Spec 032 §1): corpus của Template hiện hành kèm trạng thái nạp. Corpus nguồn Drive
@@ -18,8 +19,6 @@ export function CorporaSection({ devUser }: { devUser: string }) {
   const { t, i18n } = useTranslation();
   const listing = useApiResource((signal) => listCorpora({ devUser, signal }), [devUser], undefined, `corpora:${devUser}`);
   const [busy, setBusy] = useState<string | null>(null);
-  const [result, setResult] = useState<CorpusRefreshReceipt | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
 
   if (listing.error) return <ApiErrorBanner error={listing.error} onRetry={listing.reload} />;
   if (listing.loading || !listing.data) return <LoadingRegion loading label={t('connections.corpora.loading')} />;
@@ -28,16 +27,26 @@ export function CorporaSection({ devUser }: { devUser: string }) {
 
   const refresh = async (corpus: CorpusView) => {
     setBusy(corpus.corpus_id);
-    setResult(null);
-    setError(null);
     try {
-      setResult(await refreshCorpus(corpus.corpus_id, { devUser }));
+      announceRefresh(await refreshCorpus(corpus.corpus_id, { devUser }));
       listing.reload();
     } catch (cause) {
-      setError(asApiError(cause));
+      toastApiError(cause);
     } finally {
       setBusy(null);
     }
+  };
+  // Làm mới xong: đã làm mới → xanh lá, không đổi → vàng, thất bại → đỏ (kèm gợi ý xử lý).
+  const announceRefresh = (result: CorpusRefreshReceipt) => {
+    if (!result.ok) {
+      toast(<>
+        {t('connections.corpora.refreshFailed', { corpus: result.corpus_id, code: result.error_code ?? '' })}
+        {result.hint && <span className="block">{result.hint}</span>}
+      </>, { severity: 'error' });
+      return;
+    }
+    toast(t(result.created ? 'connections.corpora.refreshed' : 'connections.corpora.unchanged',
+      { corpus: result.corpus_id, documents: result.documents ?? 0 }), { severity: result.created ? 'success' : 'warning' });
   };
   const when = (value: string | null | undefined) =>
     value ? new Date(value).toLocaleString(i18n.language === 'en' ? 'en-GB' : 'vi-VN') : '';
@@ -61,16 +70,6 @@ export function CorporaSection({ devUser }: { devUser: string }) {
           {error.hint && <span className="block">{error.hint}</span>}
         </p>
       ))}
-      {result && (
-        <div role="status" className={`text-xs ${result.ok ? 'text-[var(--green,inherit)]' : 'text-[var(--red,inherit)]'}`}>
-          {result.ok
-            ? t(result.created ? 'connections.corpora.refreshed' : 'connections.corpora.unchanged',
-              { corpus: result.corpus_id, documents: result.documents ?? 0 })
-            : t('connections.corpora.refreshFailed', { corpus: result.corpus_id, code: result.error_code ?? '' })}
-          {!result.ok && result.hint && <span className="block">{result.hint}</span>}
-        </div>
-      )}
-      {error && <ApiErrorBanner error={error} />}
       <ul className="space-y-2" aria-label={t('connections.corpora.listLabel')}>
         {items.map((corpus) => (
           <li key={corpus.corpus_id} className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 space-y-1"

@@ -77,7 +77,7 @@ const components: Components = {
   strong: ({ children }) => <strong className="font-semibold text-[var(--foreground)]">{children}</strong>,
   a: ({ href, children }) => (
     <a href={href} target="_blank" rel="noopener noreferrer"
-      className="text-[var(--blue)] underline underline-offset-[3px] [overflow-wrap:anywhere]">
+      className="link [overflow-wrap:anywhere]">
       {children}
     </a>
   ),

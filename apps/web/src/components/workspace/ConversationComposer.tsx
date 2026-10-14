@@ -152,12 +152,12 @@ export const ConversationComposer = forwardRef<ConversationComposerHandle, Conve
   return (
     <div
       // Cùng nền với vùng tin nhắn (--background): trước đây dùng --card, ở chế độ tối thành một dải màu riêng dưới luồng tin.
-      className={`relative bg-[var(--background)] px-5 pb-3 pt-2 ${drop.dragging ? 'outline-2 outline-dashed outline-[var(--blue)]' : ''}`}
+      className={`relative bg-[var(--background)] px-5 pb-3 pt-2 ${drop.dragging ? 'outline-2 outline-dashed outline-[var(--selected)]' : ''}`}
       data-testid="composer-dropzone"
       {...drop.handlers}
     >
       {drop.dragging && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[var(--blue-soft)]/70 text-sm font-medium text-[var(--blue)]">
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[var(--selected-soft)]/70 text-sm font-medium text-[var(--foreground)]">
           {t('files.dropHere')}
         </div>
       )}

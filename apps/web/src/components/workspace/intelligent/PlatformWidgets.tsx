@@ -25,7 +25,7 @@ const CATEGORY_ORDER: ActionCategory[] = ['approve', 'failed', 'info', 'waiting'
 const CATEGORY_VIEW: Record<ActionCategory, { icon: typeof AlertCircle; text: string; soft: string }> = {
   approve: { icon: AlertCircle, text: 'text-[var(--amber)]', soft: 'bg-[var(--amber-soft)]' },
   failed: { icon: XCircle, text: 'text-[var(--red)]', soft: 'bg-[var(--red-soft)]' },
-  info: { icon: Bell, text: 'text-[var(--blue)]', soft: 'bg-[var(--blue-soft)]' },
+  info: { icon: Bell, text: 'text-[var(--info)]', soft: 'bg-[var(--info-soft)]' },
   waiting: { icon: Hourglass, text: 'text-[var(--muted-foreground)]', soft: 'bg-[var(--secondary)]' },
 };
 
@@ -169,7 +169,7 @@ type TaskStatus = TaskView['status'];
 const STATUS_ORDER: TaskStatus[] = ['in_progress', 'waiting', 'open', 'completed', 'failed', 'cancelled'];
 
 const STATUS_FILL: Record<TaskStatus, string> = {
-  in_progress: 'var(--blue)',
+  in_progress: 'var(--info)',
   waiting: 'var(--amber)',
   open: 'var(--muted-foreground)',
   completed: 'var(--green)',
@@ -338,7 +338,7 @@ export function RecentWidget({ size, conversations, refLabel, onOpen }: {
     return (
       <div className="space-y-2">
         <button type="button" onClick={() => onOpen(latest.conversation_id)} title={titleOf(latest)}
-          className="flex w-full items-center gap-3 rounded-lg bg-[var(--secondary)] px-3 py-2.5 text-left transition hover:bg-[var(--blue-soft)]">
+          className="flex w-full items-center gap-3 rounded-lg bg-[var(--secondary)] px-3 py-2.5 text-left transition hover:bg-[var(--sidebar-accent)]">
           <ConversationIcon item={latest} pixel={2.2} />
           <span className="min-w-0 flex-1">
             <span className="line-clamp-2 text-[13px] font-medium leading-snug text-[var(--foreground)]">{titleOf(latest)}</span>

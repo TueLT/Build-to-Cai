@@ -92,7 +92,8 @@
 - `npm test`: 22 file, 108 test passed. Lần chạy đầu (chạy song song với `test:api`) báo lỗi; chạy lại riêng thì xanh, chưa tìm nguyên nhân lần lỗi đó.
 - `npm run build`: thành công (sau khi sửa một lỗi kiểu trong test mới).
 - `npm run test:e2e` (cổng thay thế 8130/5230/8835/8836): 15 passed, gồm `connections.spec.ts` có kiểm tool ghi bị khóa.
-- Chưa kiểm với Google thật (scope, `drive.file` với thư mục, định dạng lỗi 403 thật).
+- Cập nhật 14/10/2026 — kiểm lần đầu với Google thật (OAuth của org, tài khoản đã cấp đủ scope ghi, `write_access: true`): chạy MCP server bằng `npm run mcp:google` và gọi qua client production của cAI (`integrations.mcp_client.call_tool`, gửi đúng `_meta.cai/idempotency_key`). Đã chạy thật trên sheet demo `demo-sheet-rows`: `sheets_describe` + `sheets_read` (đọc đúng cấu trúc), `sheets_append_rows` (ghi thành công `A164:E164`, đọc lại từ Google đúng nội dung), gọi lại cùng idempotency key → `replayed: true`, không ghi thêm dòng; `sheets_delete_rows` xóa đúng dòng test (kiểm tra nội dung dòng trước khi xóa), trả `deleted_rows` + `undo`, đọc lại sạch. Sau test, sheet hoàn tác về trạng thái gốc.
+- Vẫn chưa kiểm với Google thật: `sheets_update_cells`, `sheets_insert_rows`, `sheets_format_cells`, `sheets_set_note`; hành vi `drive.file` với thư mục có sẵn; định dạng lỗi 403 thật (phiên trên chỉ đi happy-path); luồng effect đầy đủ của cAI (đề xuất → duyệt → receipt) với Google thật (bản ghi trên gọi thẳng tool với idempotency key).
 
 ## Kết quả review
 

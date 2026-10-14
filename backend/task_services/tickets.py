@@ -249,7 +249,7 @@ class TicketServices:
                 if recipient != caller:
                     self._notify(conn, org, recipient, kind=NOTIFY_CREATED, number=number,
                                  key=f"{NOTIFY_CREATED}:{ticket_id}", correlation=run_id,
-                                 summary=f"{ticket_ref(number)} mới: {title} (từ {name})")
+                                 summary=f"{ticket_ref(number)}: {title} (từ {name})")
         return self.get(caller, number)
 
     # --- Đọc ---

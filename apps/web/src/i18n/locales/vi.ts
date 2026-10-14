@@ -120,6 +120,8 @@ export const vi = {
     closeEsc: 'Đóng (Esc)',
     switchPersona: 'Chuyển danh tính',
     notifications: 'Thông báo',
+    // Vùng toast (Toaster): tên khác chuông/bảng "Thông báo" để trình đọc màn hình phân biệt.
+    statusMessages: 'Thông báo trạng thái',
     toggleTheme: 'Đổi giao diện',
     switchToDark: 'Chuyển sang giao diện Tối',
     switchToLight: 'Chuyển sang giao diện Sáng',
@@ -764,7 +766,6 @@ export const vi = {
     monitor: {
       timeRange: 'Khoảng thời gian',
       range: { '24h': '24 giờ qua', '7d': '7 ngày qua', '14d': '14 ngày qua' },
-      sourceLangsmith: 'Số liệu đọc từ LangSmith qua backend (cần bật tracing và kết nối được LangSmith), lưu đệm vài phút.',
       langsmithUnavailable: 'Không đọc được số liệu từ LangSmith.',
       loadingLangsmith: 'Đang đọc từ LangSmith, lần đầu có thể mất vài chục giây (các lần sau được lưu đệm vài phút)…',
       truncated: 'Có quá nhiều lời gọi, chỉ tính phần đầu tiên đọc được.',
@@ -1834,10 +1835,13 @@ export const vi = {
       other: 'Thông báo',
     },
     empty: 'Không có thông báo',
-    emptyHint: 'API chưa trả thông báo nào cho danh tính hiện tại',
+    emptyHint: 'Việc được giao, yêu cầu phê duyệt và ticket sẽ hiện ở đây.',
     loading: 'Đang tải thông báo…',
     markAllRead: 'Đọc tất cả',
     viewAllTasks: 'Xem tất cả công việc',
+    viewAllTickets: 'Mở Tickets',
+    unread: 'chưa đọc',
+    unreadCount: '{{count}} chưa đọc',
   },
   conversation: {
     // Spec 054 §1: chip chế độ duyệt cạnh ô nhập.

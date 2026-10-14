@@ -6,6 +6,7 @@ import {
   asApiError, listConnectors, updateRoleConnectorPolicy, type ApiError, type ConnectorColumnView, type RoleConnectorPolicyView,
 } from '../../api/client';
 import { useDirectory } from '../../api/useDirectory';
+import { toast, toastApiError } from '../common/Toaster';
 import { AgentRefAvatar } from './AgentAvatar';
 import { ConnectorLogo, isPostgresConnector } from './connectorLogo';
 import { useApiResource } from '../../api/useApiResource';
@@ -31,7 +32,7 @@ const PILL = 'inline-flex items-center whitespace-nowrap rounded-[var(--radius-s
 function CellMark({ state }: { state: CellState }) {
   const { t } = useTranslation();
   const label = t(`admin.roles.matrix.state.${state}`);
-  if (state === 'write') return <span className={`${PILL} bg-[var(--blue-soft)] text-[var(--blue)]`}>{label}</span>;
+  if (state === 'write') return <span className={`${PILL} bg-[var(--info-soft)] text-[var(--info)]`}>{label}</span>;
   if (state === 'read') return <span className={`${PILL} bg-[var(--muted)] text-[var(--foreground)]`}>{label}</span>;
   if (state === 'blocked') {
     return <span className={`${PILL} border border-[color-mix(in_srgb,var(--red)_45%,transparent)] bg-[var(--red-soft)] text-[var(--red)]`}>{label}</span>;
@@ -71,7 +72,7 @@ function EditableCell({ actor, column, state, dirty, alignRight, onChange }: {
     <td className={TD}>
       <Dropdown<HumanState> options={options} value={state} onChange={onChange} size="sm" showCheckmark
         align={alignRight ? 'right' : 'left'}
-        className={`min-w-16 [&>button]:w-full ${dirty ? 'rounded-[var(--radius-md)] ring-1 ring-[var(--blue)]' : ''}`}
+        className={`min-w-16 [&>button]:w-full ${dirty ? 'rounded-[var(--radius-md)] ring-1 ring-[var(--pending)]' : ''}`}
         aria-label={m('cellLabel', { actor, connector: column.label, state: m(`state.${state}`) })} />
     </td>
   );
@@ -150,9 +151,16 @@ export function PolicyMatrix({ devUser, view, draft, onDraftChange, onEditAgent,
       onSaved(receipt.template_version);
     } catch (cause) {
       const failure = asApiError(cause);
-      setError(failure);
-      // 409: Template vừa có version mới (lưu ở màn khác) → đọc lại ngay, giữ các ô đã sửa để bấm Lưu lần nữa.
-      if (failure.status === 409) onReload();
+      if (failure.status === 409) {
+        // 409: Template vừa có version mới (lưu ở màn khác) → đọc lại ngay, giữ các ô đã sửa để bấm Lưu lần nữa.
+        // Toast đỏ, đồng thời giữ dòng hướng dẫn trong thanh nháp.
+        setError(failure);
+        toast(m('conflict'), { severity: 'error' });
+        onReload();
+      } else {
+        setError(null);
+        toastApiError(failure);
+      }
     } finally {
       setSaving(false);
     }
@@ -225,7 +233,7 @@ export function PolicyMatrix({ devUser, view, draft, onDraftChange, onEditAgent,
                         {onEditAgent && (
                           <button type="button" onClick={() => onEditAgent(agent.agent_id)}
                             aria-label={m('editInTemplateOf', { agent: name })}
-                            className="text-xs text-[var(--blue)] hover:underline focus-visible:underline">
+                            className="text-xs link">
                             {m('editInTemplate')}
                           </button>
                         )}
@@ -246,7 +254,7 @@ export function PolicyMatrix({ devUser, view, draft, onDraftChange, onEditAgent,
       {view.can_manage && (changes > 0 || error) && (
         <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border)] px-4 py-3 text-sm" role="region" aria-label={m('draftRegion')}>
           {error ? (
-            <p className="mr-auto text-[var(--red)]" role="alert">{error.status === 409 ? m('conflict') : error.message}</p>
+            <p className="mr-auto text-[var(--red)]">{m('conflict')}</p>
           ) : <p className="mr-auto text-[var(--muted-foreground)]" role="status">{m('unsaved', { count: changes })}</p>}
           <button type="button" className="btn" disabled={saving || changes === 0} onClick={() => { setError(null); onDraftChange({}); }}>
             {m('discard')}

@@ -81,7 +81,7 @@ export function StepCard({ number, title, agentRef, ownerRef, thread, status = '
     </>
   );
   const className = `step-card flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border px-2.5 py-1.5 text-left text-[length:var(--chat-small)] ${
-    active ? 'border-[var(--blue)] bg-[var(--blue-soft)]' : 'border-[var(--border)] bg-[var(--card)]'} ${
+    active ? 'border-[var(--selected)] bg-[var(--selected-soft)]' : 'border-[var(--border)] bg-[var(--card)]'} ${
     openable ? 'hover:bg-[var(--secondary)]' : ''} ${!thread && agentRef && status === 'pending' && !removed ? 'opacity-60' : ''}`;
   const label = number !== undefined ? t('stepCards.cardLabel', { number, title, name }) : t('stepCards.taskLabel', { title, name });
   return openable ? (

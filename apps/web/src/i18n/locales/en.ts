@@ -119,6 +119,7 @@ export const en: Translations = {
     closeEsc: 'Close (Esc)',
     switchPersona: 'Switch identity',
     notifications: 'Notifications',
+    statusMessages: 'Status messages',
     toggleTheme: 'Toggle Theme',
     switchToDark: 'Switch to Dark Mode',
     switchToLight: 'Switch to Light Mode',
@@ -762,7 +763,6 @@ export const en: Translations = {
     monitor: {
       timeRange: 'Time range',
       range: { '24h': 'Last 24 hours', '7d': 'Last 7 days', '14d': 'Last 14 days' },
-      sourceLangsmith: 'Numbers are read from LangSmith through the backend (needs tracing on and a reachable LangSmith), cached for a few minutes.',
       langsmithUnavailable: 'Could not read the numbers from LangSmith.',
       loadingLangsmith: 'Reading from LangSmith; the first load can take tens of seconds (later loads are cached for a few minutes)…',
       truncated: 'There are too many calls; only the first ones read are counted.',
@@ -1829,10 +1829,13 @@ export const en: Translations = {
       other: 'Notification',
     },
     empty: 'No notifications',
-    emptyHint: 'The API returned no notifications for this identity',
+    emptyHint: 'Assigned work, approval requests and tickets will show up here.',
     loading: 'Loading notifications…',
     markAllRead: 'Mark all as read',
     viewAllTasks: 'View all tasks',
+    viewAllTickets: 'Open Tickets',
+    unread: 'unread',
+    unreadCount: '{{count}} unread',
   },
   conversation: {
     approvalMode: {

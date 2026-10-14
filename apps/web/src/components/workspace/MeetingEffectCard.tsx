@@ -220,7 +220,7 @@ export function CalendarErrorNotice({ code }: { code: CalendarErrorCode }) {
       className="rounded-lg border border-[var(--red)]/30 bg-[var(--red-soft)] px-3 py-2 text-xs text-[var(--foreground)]">
       {t(`meeting.errors.${code}`)}
       {code === 'user_account_not_connected' && (
-        <> <a href="/settings/connectors" className="font-medium text-[var(--blue)] underline underline-offset-2">
+        <> <a href="/settings/connectors" className="font-medium link">
           {t('meeting.errors.connectLink')}
         </a></>
       )}

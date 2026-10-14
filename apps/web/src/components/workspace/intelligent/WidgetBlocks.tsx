@@ -10,7 +10,7 @@ const TONE_TEXT: Record<Tone, string> = {
   good: 'text-[var(--green)]',
   warn: 'text-[var(--amber)]',
   bad: 'text-[var(--red)]',
-  info: 'text-[var(--blue)]',
+  info: 'text-[var(--info)]',
 };
 
 const TONE_FILL: Record<Tone, string> = {
@@ -18,7 +18,7 @@ const TONE_FILL: Record<Tone, string> = {
   good: 'bg-[var(--green)]',
   warn: 'bg-[var(--amber)]',
   bad: 'bg-[var(--red)]',
-  info: 'bg-[var(--blue)]',
+  info: 'bg-[var(--info)]',
 };
 
 const TONE_SOFT: Record<Tone, string> = {
@@ -26,7 +26,7 @@ const TONE_SOFT: Record<Tone, string> = {
   good: 'bg-[var(--green-soft)]',
   warn: 'bg-[var(--amber-soft)]',
   bad: 'bg-[var(--red-soft)]',
-  info: 'bg-[var(--blue-soft)]',
+  info: 'bg-[var(--info-soft)]',
 };
 
 function Stats({ block }: { block: Extract<WidgetBlock, { type: 'stats' }> }) {

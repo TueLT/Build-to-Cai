@@ -152,7 +152,7 @@ function CopyButton({ value }: { value: string }) {
     }).catch(() => {});
   };
   return (
-    <button type="button" onClick={copy} className="flex-none text-xs font-medium text-[var(--blue)] hover:underline">
+    <button type="button" onClick={copy} className="flex-none text-xs font-medium link">
       {copied ? t('inspector.copied') : t('inspector.copy')}
     </button>
   );

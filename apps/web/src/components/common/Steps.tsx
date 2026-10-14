@@ -31,9 +31,9 @@ function Indicator({ index, state }: { index: number; state: StepState }) {
       aria-hidden="true"
       className={`relative z-[1] flex h-[17px] w-[17px] flex-none items-center justify-center rounded-full text-[8px] font-semibold ${
         state === 'completed'
-          ? 'bg-[var(--blue)] text-white'
+          ? 'bg-[var(--selected)] text-[var(--background)]'
           : state === 'current'
-            ? 'bg-[var(--blue)] text-white ring-[3px] ring-[var(--blue-soft)]'
+            ? 'bg-[var(--selected)] text-[var(--background)] ring-[3px] ring-[var(--selected-soft)]'
             : 'border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]'
       }`}
     >
@@ -49,7 +49,7 @@ function Separator({ completed }: { completed: boolean }) {
     <span
       aria-hidden="true"
       className={`absolute left-[calc(50%+12px)] right-[calc(-50%+12px)] top-2 h-0.5 rounded-full ${
-        completed ? 'bg-[var(--blue)]' : 'bg-[var(--border)]'
+        completed ? 'bg-[var(--selected)]' : 'bg-[var(--border)]'
       }`}
     />
   );
@@ -98,7 +98,7 @@ function StepsRoot({ steps, activeStep, ariaLabel, hideLabels = false }: {
             {step.description && (
               <p
                 className={`mt-0.5 line-clamp-2 w-full break-words text-xs leading-4 ${
-                  state === 'current' ? 'text-[var(--blue)]' : 'text-[var(--muted-foreground)]'
+                  state === 'current' ? 'text-[var(--selected)]' : 'text-[var(--muted-foreground)]'
                 } ${state === 'upcoming' ? 'opacity-70' : ''}`}
               >
                 {step.description}

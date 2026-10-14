@@ -104,12 +104,12 @@ function LlmCharts({ devUser, range, group, kind, labels }: { devUser: string; r
       {view?.truncated ? <p role="status" className="mb-2 text-xs text-[var(--amber)]">{t('traceTab.monitor.truncated')}</p> : null}
       {kind === 'llm' ? (() => {
         const count: ChartSeries[] = all
-          ? [{ key: 'ok', label: t('traceTab.monitor.success'), color: 'var(--green)', values: base[0].calls.map((value, i) => value - base[0].errors[i]) }, { key: 'err', label: t('traceTab.monitor.error'), color: 'var(--red)', values: base[0].errors }]
+          ? [{ key: 'ok', label: t('traceTab.monitor.success'), color: 'var(--chart-2)', values: base[0].calls.map((value, i) => value - base[0].errors[i]) }, { key: 'err', label: t('traceTab.monitor.error'), color: 'var(--chart-4)', values: base[0].errors }]
           : base.map((item, index) => ({ key: item.key, label: name(item.key), color: pickColor(index), values: item.calls }));
         const latency: ChartSeries[] = all
-          ? [{ key: 'p50', label: 'P50', color: 'var(--blue)', values: base[0].p50_ms.map(seconds) }, { key: 'p99', label: 'P99', color: 'var(--amber)', values: base[0].p99_ms.map(seconds) }]
+          ? [{ key: 'p50', label: 'P50', color: 'var(--chart-1)', values: base[0].p50_ms.map(seconds) }, { key: 'p99', label: 'P99', color: 'var(--chart-3)', values: base[0].p99_ms.map(seconds) }]
           : base.map((item, index) => ({ key: item.key, label: `${name(item.key)} · P50`, color: pickColor(index), values: item.p50_ms.map(seconds) }));
-        const errorRate: ChartSeries[] = base.map((item, index) => ({ key: item.key, label: all ? t('traceTab.monitor.llmCalls') : name(item.key), color: all ? 'var(--blue)' : pickColor(index), values: item.errors.map((value, i) => (item.calls[i] > 0 ? (value / item.calls[i]) * 100 : null)) }));
+        const errorRate: ChartSeries[] = base.map((item, index) => ({ key: item.key, label: all ? t('traceTab.monitor.llmCalls') : name(item.key), color: all ? 'var(--chart-1)' : pickColor(index), values: item.errors.map((value, i) => (item.calls[i] > 0 ? (value / item.calls[i]) * 100 : null)) }));
         return (
           <div className="grid gap-4 lg:grid-cols-2">
             <ChartCard title={t('traceTab.monitor.llmCallCount')} series={count} xLabels={xLabels} yLabel={t('traceTab.monitor.numberOfCalls')} />
@@ -122,7 +122,7 @@ function LlmCharts({ devUser, range, group, kind, labels }: { devUser: string; r
         const completion = base.reduce((total, item) => total + sum(item.completion_tokens), 0);
         const cost = base.reduce((total, item) => total + sum(item.cost_usd), 0);
         const tokens: ChartSeries[] = all
-          ? [{ key: 'prompt', label: t('traceTab.monitor.promptTokens'), color: 'var(--blue)', values: base[0].prompt_tokens }, { key: 'completion', label: t('traceTab.monitor.completionTokens'), color: 'var(--green)', values: base[0].completion_tokens }]
+          ? [{ key: 'prompt', label: t('traceTab.monitor.promptTokens'), color: 'var(--chart-1)', values: base[0].prompt_tokens }, { key: 'completion', label: t('traceTab.monitor.completionTokens'), color: 'var(--chart-2)', values: base[0].completion_tokens }]
           : base.map((item, index) => ({ key: item.key, label: name(item.key), color: pickColor(index), values: item.prompt_tokens.map((value, i) => value + item.completion_tokens[i]) }));
         const costSeries: ChartSeries[] = base.map((item, index) => ({ key: item.key, label: all ? t('traceTab.monitor.costSeries') : name(item.key), color: all ? 'var(--amber)' : pickColor(index), values: item.cost_usd }));
         return (
@@ -210,13 +210,13 @@ export function RunMonitoring({ devUser, range: rangeProp, onRangeChange, viewSw
     const all = base.length === 1 && base[0].key === 'all';
     if (tab === 'traces' || tab === 'agents') {
       const count: ChartSeries[] = all
-        ? [{ key: 'success', label: t('traceTab.monitor.success'), color: 'var(--green)', values: base[0].success }, { key: 'error', label: t('traceTab.monitor.error'), color: 'var(--red)', values: base[0].error }]
+        ? [{ key: 'success', label: t('traceTab.monitor.success'), color: 'var(--chart-2)', values: base[0].success }, { key: 'error', label: t('traceTab.monitor.error'), color: 'var(--chart-4)', values: base[0].error }]
         : colored(base).map(({ item, color }) => ({ key: item.key, label: nameOf(item.key), color, values: item.runs }));
       const latency: ChartSeries[] = all
-        ? [{ key: 'p50', label: 'P50', color: 'var(--blue)', values: base[0].p50_ms.map(seconds) }, { key: 'p99', label: 'P99', color: 'var(--amber)', values: base[0].p99_ms.map(seconds) }]
+        ? [{ key: 'p50', label: 'P50', color: 'var(--chart-1)', values: base[0].p50_ms.map(seconds) }, { key: 'p99', label: 'P99', color: 'var(--chart-3)', values: base[0].p99_ms.map(seconds) }]
         : colored(base).map(({ item, color }) => ({ key: item.key, label: `${nameOf(item.key)} · P50`, color, values: item.p50_ms.map(seconds) }));
       const errorRate: ChartSeries[] = all
-        ? [{ key: 'rate', label: t('traceTab.monitor.traces'), color: 'var(--blue)', values: base[0].error.map((value, i) => rate(value, base[0].success[i])) }]
+        ? [{ key: 'rate', label: t('traceTab.monitor.traces'), color: 'var(--chart-1)', values: base[0].error.map((value, i) => rate(value, base[0].success[i])) }]
         : colored(base).map(({ item, color }) => ({ key: item.key, label: nameOf(item.key), color, values: item.error.map((value, i) => rate(value, item.success[i])) }));
       return (
         <div className="grid gap-4 lg:grid-cols-2">
@@ -228,10 +228,10 @@ export function RunMonitoring({ devUser, range: rangeProp, onRangeChange, viewSw
     }
     // Tools
     const calls: ChartSeries[] = all
-      ? [{ key: 'calls', label: t('traceTab.monitor.toolCalls'), color: 'var(--blue)', values: base[0].tool_calls }, { key: 'errors', label: t('traceTab.monitor.error'), color: 'var(--red)', values: base[0].tool_errors }]
+      ? [{ key: 'calls', label: t('traceTab.monitor.toolCalls'), color: 'var(--chart-1)', values: base[0].tool_calls }, { key: 'errors', label: t('traceTab.monitor.error'), color: 'var(--chart-4)', values: base[0].tool_errors }]
       : colored(base).map(({ item, color }) => ({ key: item.key, label: nameOf(item.key), color, values: item.tool_calls }));
     const toolRate: ChartSeries[] = all
-      ? [{ key: 'rate', label: t('traceTab.monitor.tools'), color: 'var(--blue)', values: base[0].tool_errors.map((value, i) => (base[0].tool_calls[i] > 0 ? (value / base[0].tool_calls[i]) * 100 : null)) }]
+      ? [{ key: 'rate', label: t('traceTab.monitor.tools'), color: 'var(--chart-1)', values: base[0].tool_errors.map((value, i) => (base[0].tool_calls[i] > 0 ? (value / base[0].tool_calls[i]) * 100 : null)) }]
       : colored(base).map(({ item, color }) => ({ key: item.key, label: nameOf(item.key), color, values: item.tool_errors.map((value, i) => (item.tool_calls[i] > 0 ? (value / item.tool_calls[i]) * 100 : null)) }));
     return (
       <div className="grid gap-4 lg:grid-cols-2">
@@ -265,7 +265,6 @@ export function RunMonitoring({ devUser, range: rangeProp, onRangeChange, viewSw
           {viewSwitch}
         </div>
       </div>
-      {!fromDb && <p className="text-xs text-[var(--muted-foreground)]">{t('traceTab.monitor.sourceLangsmith')}</p>}
 
       {fromDb ? (
         <>

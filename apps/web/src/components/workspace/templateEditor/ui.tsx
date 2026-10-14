@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { ROLE_ACTIONS } from '../roleActions';
+import { Dropdown } from '../../common/Dropdown';
 import { tr } from './i18n';
 import { arr, delPath, getPath, setPath, stableEqual, type Doc, type Docs, type Model, type Validation } from './docs';
 
@@ -19,7 +20,8 @@ export interface EditorContext {
   setOpen: (key: string, open: boolean) => void;
   forgetOpen: (prefix: string) => void;
   update: (entity: string, fn: (doc: Doc) => Doc) => void;
-  toast: (message: string) => void;
+  /** Hiện toast chung; mặc định là thao tác hợp lệ (`success`). */
+  toast: (message: string, severity?: 'success' | 'warning' | 'error') => void;
   /** Spec 063 §3: người xem (đọc file scripts/assets của skill qua API). */
   devUser?: string;
 }
@@ -114,11 +116,9 @@ export function Sel({ e, p, label, opts, allowEmpty, emptyNull, emptyLabel, ro }
   const invalid = v.map.has(`${e}|${p}`) || undefined;
   return (
     <Field e={e} p={p} label={label}>
-      <select id={fid(e, p)} value={empty ? '' : String(cur)} disabled={ro} aria-invalid={invalid}
-        onChange={(ev) => update(e, (doc) => (ev.target.value === '' ? (emptyNull ? setPath(doc, p, null) : delPath(doc, p)) : setPath(doc, p, ev.target.value)))}>
-        {allowEmpty ? <option value="">{emptyLabel || tr('Không có')}</option> : null}
-        {list.map((x) => <option key={x[0]} value={x[0]}>{tr(x[1])}</option>)}
-      </select>
+      <Dropdown id={fid(e, p)} width="full" disabled={ro} aria-label={label} value={empty ? '' : String(cur)}
+        options={[...(allowEmpty ? [{ value: '', label: emptyLabel || tr('Không có') }] : []), ...list.map((x) => ({ value: String(x[0]), label: tr(x[1]) }))]}
+        onChange={(next) => update(e, (doc) => (next === '' ? (emptyNull ? setPath(doc, p, null) : delPath(doc, p)) : setPath(doc, p, next)))} />
     </Field>
   );
 }
@@ -128,15 +128,16 @@ export function SelBare({ e, p, label, opts, groups }: { e: string; p: string; l
   const { draft, update } = useEditor();
   const cur = getPath(draft[e], p);
   const flat = opts ?? (groups || []).flatMap((g) => g[1]);
-  const extra = cur && !flat.some((x) => x[0] === cur) ? <option value={cur}>{cur}</option> : null;
-  return (
-    <select aria-label={label} value={cur ?? ''} onChange={(ev) => update(e, (doc) => setPath(doc, p, ev.target.value))}>
-      {extra}
-      {groups
-        ? groups.map((g) => <optgroup key={g[0]} label={g[0]}>{g[1].map((x) => <option key={x[0]} value={x[0]}>{tr(x[1])}</option>)}</optgroup>)
-        : (opts || []).map((x) => <option key={x[0]} value={x[0]}>{tr(x[1])}</option>)}
-    </select>
-  );
+  const extra = cur && !flat.some((x) => x[0] === cur) ? [{ value: String(cur), label: String(cur) }] : [];
+  // Dropdown chung không có optgroup: tên nhóm hiện ở dòng phụ của từng mục.
+  const options = [
+    ...extra,
+    ...(groups
+      ? groups.flatMap((g) => g[1].map((x) => ({ value: x[0], label: tr(x[1]), sublabel: g[0] })))
+      : (opts || []).map((x) => ({ value: x[0], label: tr(x[1]) }))),
+  ];
+  return <Dropdown aria-label={label} width="full" value={cur ?? ''} options={options}
+    onChange={(next) => update(e, (doc) => setPath(doc, p, next))} />;
 }
 
 export function Sw({ e, p, label, locked, on, onToggle }: {
@@ -352,8 +353,8 @@ export function SchemaBlock({ i, schema }: { i: number; schema: any }) {
   });
   const addProp = () => {
     const n = name.trim();
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(n)) { toast(tr('Tên trường chỉ gồm chữ không dấu, số và dấu gạch dưới.')); return; }
-    if (getPath(draft[e], `${base}.properties.${n}`) !== undefined) { toast(tr('Trường này đã có.')); return; }
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(n)) { toast(tr('Tên trường chỉ gồm chữ không dấu, số và dấu gạch dưới.'), 'warning'); return; }
+    if (getPath(draft[e], `${base}.properties.${n}`) !== undefined) { toast(tr('Trường này đã có.'), 'warning'); return; }
     update(e, (doc) => setPath(doc, `${base}.properties.${n}`, { type: 'string', maxLength: 200 }));
     setName('');
   };

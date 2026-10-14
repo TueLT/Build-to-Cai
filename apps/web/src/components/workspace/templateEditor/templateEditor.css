@@ -1,10 +1,10 @@
 /* Màn Cấu hình Template (Spec 061). Sinh từ CSS của mock index.html, bọc trong .tpl để không ảnh hưởng màn khác. */
 /* Cùng token với toàn ứng dụng (styles.css, có sẵn bản sáng/tối): editor không còn bảng màu riêng. */
-.tpl{--bg:var(--background);--surface:var(--sidebar);--raised:var(--card);--fg:var(--foreground);--muted:var(--muted-foreground);--line:var(--border);--line-strong:var(--input);--hover:var(--sidebar-accent);--accent:var(--blue);--accent-hover:color-mix(in srgb,var(--blue) 86%,var(--foreground));--accent-fg:var(--background);--accent-soft:var(--blue-soft);--ok:var(--green);--ok-soft:var(--green-soft);--warn:var(--amber);--warn-soft:var(--amber-soft);--bad:var(--red);--bad-soft:var(--red-soft);--chip:var(--secondary);--code:var(--muted);--sans:var(--font-sans);--mono:var(--font-mono);position:relative;background:var(--bg);color:var(--fg);font:400 13px/1.5 var(--sans);display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
+.tpl{--bg:var(--background);--surface:var(--sidebar);--raised:var(--card);--fg:var(--foreground);--muted:var(--muted-foreground);--line:var(--border);--line-strong:var(--input);--hover:var(--sidebar-accent);--accent:var(--selected);--accent-hover:color-mix(in srgb,var(--selected) 86%,var(--background));--accent-fg:var(--background);--accent-soft:var(--selected-soft);--ok:var(--green);--ok-soft:var(--green-soft);--warn:var(--amber);--warn-soft:var(--amber-soft);--bad:var(--red);--bad-soft:var(--red-soft);--chip:var(--secondary);--code:var(--muted);--sans:var(--font-sans);--mono:var(--font-mono);position:relative;background:var(--bg);color:var(--fg);font:400 13px/1.5 var(--sans);display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
 .tpl *{box-sizing:border-box}
 .tpl{margin:0;background:var(--bg);color:var(--fg);font:400 13px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
 .tpl ::selection{background:var(--accent-soft);color:var(--fg)}
-.tpl :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.tpl :focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:4px}
 .tpl .tp-mono{font-family:var(--mono);font-variant-ligatures:none}
 .tpl .muted{color:var(--muted)}
 .tpl .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -52,14 +52,14 @@
 .tpl textarea{min-height:72px;resize:vertical;line-height:1.55}
 .tpl input[type="number"]{font-variant-numeric:tabular-nums}
 .tpl input[readonly],.tpl select:disabled{background:var(--surface);color:var(--muted)}
-.tpl input:focus,.tpl select:focus,.tpl textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.tpl input:focus-visible,.tpl select:focus-visible,.tpl textarea:focus-visible{outline:2px solid var(--ring);outline-offset:1px;border-color:var(--ring)}
 .tpl [aria-invalid="true"]{border-color:var(--bad)!important}
 .tpl .help{margin:0;font-size:12px;line-height:1.5;color:var(--muted);max-width:72ch}
 .tpl .err{margin:0;font-size:12px;font-weight:500;color:var(--bad)}
 .tpl .field-sw{grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .tpl .sw-label{font-size:13px;font-weight:600}
 .tpl .switch{position:relative;flex:none;width:38px;height:22px;padding:0;border:0;border-radius:999px;background:var(--line-strong);cursor:pointer;transition:background-color .15s}
-.tpl .switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
+.tpl .switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--bg);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
 .tpl .switch[aria-checked="true"]{background:var(--accent)}
 .tpl .switch[aria-checked="true"]::after{transform:translateX(16px)}
 .tpl .switch:disabled{opacity:.55;cursor:not-allowed}
@@ -99,7 +99,7 @@
 .tpl .item-body{display:grid;gap:16px;padding:16px 14px 12px}
 .tpl .item-foot{display:flex;justify-content:flex-end;padding-top:8px;border-top:1px solid var(--line)}
 .tpl .callout{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:10px;background:var(--warn-soft);font-size:13px;line-height:1.55}
-.tpl .callout.info{background:var(--accent-soft)}
+.tpl .callout.info{background:var(--info-soft)}
 .tpl .callout-body p{margin:0}
 .tpl .empty-box{padding:18px;border:1px dashed var(--line-strong);border-radius:12px;color:var(--muted);font-size:13px;text-align:center}
 .tpl .scroll-x{overflow-x:auto;max-width:100%}
@@ -137,8 +137,6 @@
 .tpl .confirm{margin:0;font-size:13px;font-weight:600}
 .tpl .hist{margin:0;padding-left:18px;font-size:12px;display:grid;gap:4px}
 .tpl .hist-h{margin:18px 0 6px;font-size:13px;font-weight:600}
-.tpl .toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);max-width:calc(100vw - 32px);padding:10px 14px;border-radius:10px;background:var(--fg);color:var(--bg);font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.18);opacity:0;pointer-events:none;transition:opacity .2s;z-index:50}
-.tpl .toast.show{opacity:1}
 @media (prefers-reduced-motion:reduce){.tpl *{transition:none!important}}
 
 /* Hover ⓘ thay cho đoạn chú thích hiện sẵn (bản mock mới nhất) */
@@ -161,7 +159,6 @@
 .tpl .editor>*{max-width:900px}
 .tpl .changes{position:static;top:auto;max-height:none;min-height:0;align-self:stretch}
 .tpl .tp-nav{align-self:stretch}
-.tpl .toast{position:fixed}
 /* Tab Biểu mẫu/YAML chỉ rộng theo nội dung như mock */
 .tpl .tp-tabs{justify-self:start}
 /* Ô nội dung dài (AGENTS.md, hướng dẫn, nội dung skill) tự cao theo nội dung thay vì cuộn trong ô */

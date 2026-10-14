@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { renderWithToaster } from '../../../test/renderWithToaster';
 import { afterEach, describe, expect, it } from 'vitest';
 import { errorResponse, jsonResponse, stubFetch } from '../../../test/apiStub';
 import { changeLanguage } from '../../../i18n';
@@ -127,7 +128,7 @@ const noteInput = () => screen.getByLabelText('Ghi chú thay đổi (bắt buộ
 describe('TemplateEditorView', () => {
   it('số liệu 24 giờ của agent đang xem (dòng số liệu + biểu đồ theo giờ thu gọn được ngay dưới)', async () => {
     server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await screen.findByRole('navigation', { name: 'Các mục cấu hình' });
     expect(screen.queryByRole('region', { name: 'Tổng quan Template' })).not.toBeInTheDocument(); // dải số liệu đã bỏ khỏi đầu màn
     await goto('Agent stock-analyst');
@@ -144,7 +145,7 @@ describe('TemplateEditorView', () => {
 
   it('không có quyền xem số liệu (403) thì ẩn số liệu hoạt động, vẫn sửa được Template', async () => {
     server({ statsDenied: true });
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await screen.findByRole('navigation', { name: 'Các mục cấu hình' });
     await goto('Agent stock-analyst');
     expect(screen.queryByLabelText('Số liệu 24 giờ của agent này')).not.toBeInTheDocument();
@@ -154,7 +155,7 @@ describe('TemplateEditorView', () => {
 
   it('bố cục 2 cột: menu trái theo nhóm (có ô tìm), form; thanh lưu chỉ hiện khi có thay đổi, chi tiết ở ngăn kéo', async () => {
     server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await screen.findByRole('navigation', { name: 'Các mục cấu hình' });
     const left = nav();
     // Mọi nhóm mặc định đóng (không có mũi tên), tiêu đề kèm số mục.
@@ -183,7 +184,7 @@ describe('TemplateEditorView', () => {
 
   it('menu trái: ô tìm lọc mục (bỏ dấu); nhóm mặc định đóng kèm số mục, bấm tiêu đề để mở', async () => {
     server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     const left = await screen.findByRole('navigation', { name: 'Các mục cấu hình' });
     fireEvent.change(within(left).getByLabelText('Tìm mục cấu hình'), { target: { value: 'kho tri' } });
     expect(within(left).getByRole('button', { name: 'Kho tri thức' })).toBeInTheDocument();
@@ -200,7 +201,7 @@ describe('TemplateEditorView', () => {
 
   it('sửa một trường: hiện thay đổi trước/sau ở ngăn kéo, cần ghi chú mới lưu được, lưu gửi đúng mục đã đổi kèm ghi chú', async () => {
     const { stub } = server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await goto('Agent stock-analyst');
     fireEvent.change(within(editor('Agent stock-analyst')).getByLabelText('Hướng dẫn (instructions)'), { target: { value: 'Hướng dẫn mới' } });
     const right = changesDrawer();
@@ -226,7 +227,7 @@ describe('TemplateEditorView', () => {
 
   it('dropdown tích chọn: tích nhiều mục liên tiếp (không đóng sau mỗi lần tích), chip hiện đủ', async () => {
     server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await goto('Agent policy-reader');
     const form = within(editor('Agent policy-reader'));
     fireEvent.click(form.getByRole('button', { name: 'Chọn Công cụ (tools)' }));
@@ -245,7 +246,7 @@ describe('TemplateEditorView', () => {
 
   it('ô chỉ có nhãn: không có icon ⓘ hay dòng chú thích dưới ô', async () => {
     server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await goto('Agent stock-analyst');
     const form = editor('Agent stock-analyst');
     expect(within(form).getByText('Kỹ năng (skills)')).toBeInTheDocument();
@@ -256,7 +257,7 @@ describe('TemplateEditorView', () => {
 
   it('thêm mục mới (kho tri thức): mã sửa được, mục có nhãn Đã đổi; lỗi nằm ở ngăn kéo và chặn lưu', async () => {
     const { stub } = server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await goto('Kho tri thức');
     fireEvent.click(await screen.findByRole('button', { name: 'Thêm corpus' }));
     const form = within(editor('Kho tri thức'));
@@ -280,15 +281,16 @@ describe('TemplateEditorView', () => {
 
   it('Vai trò và Người dùng sửa cùng một lần lưu; người giám sát chọn theo từng agent', async () => {
     const { stub } = server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await goto('Vai trò và quyền');
     fireEvent.click(await screen.findByRole('button', { name: 'Thêm vai trò' }));
     await goto('Người dùng và người giám sát');
     fireEvent.click(await screen.findByRole('button', { name: 'Thêm người dùng' }));
     const people = within(editor('Người dùng và người giám sát'));
-    const supervisor = people.getByLabelText('Agent stock-analyst') as HTMLSelectElement;
-    expect(supervisor.value).toBe('user-sample-manager');
-    fireEvent.change(supervisor, { target: { value: '' } });
+    const supervisor = people.getByLabelText('Agent stock-analyst');
+    expect(supervisor).toHaveTextContent('Trưởng vận hành kho');
+    fireEvent.click(supervisor);
+    fireEvent.click(screen.getByRole('option', { name: 'Chưa gán' }));
     fireEvent.change(noteInput(), { target: { value: 'Thêm vai trò và người' } });
     fireEvent.click(saveButton());
     expect(await screen.findByText('Đã lưu thành v3.')).toBeInTheDocument();
@@ -300,7 +302,7 @@ describe('TemplateEditorView', () => {
 
   it('Hủy thay đổi qua bước xác nhận trả về bản trên server', async () => {
     server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     fireEvent.change(await within(await screen.findByRole('region', { name: 'Thông tin Template' })).findByLabelText('Tên hiển thị'), { target: { value: 'Tên mới' } });
     expect(screen.getAllByText('Tên mới').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Hủy thay đổi' }));
@@ -312,11 +314,15 @@ describe('TemplateEditorView', () => {
 
   it('server báo version đã đổi (409): hiện lý do và cho tải bản mới nhất', async () => {
     server({ putError: errorResponse(409, 'conflict', 'Template đã có version mới. Tải lại trước khi lưu để tránh ghi đè.') });
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     fireEvent.change(await within(await screen.findByRole('region', { name: 'Thông tin Template' })).findByLabelText('Mô tả'), { target: { value: 'Mô tả khác' } });
     fireEvent.change(screen.getByLabelText('Ghi chú thay đổi (bắt buộc)'), { target: { value: 'Đổi mô tả' } });
     fireEvent.click(saveButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent('Template đã có version mới');
+    // Vừa toast đỏ (thông báo đẩy) vừa giữ khối lý do + nút tải lại bên cạnh thanh lưu.
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts).toHaveLength(2);
+    expect(screen.getByRole('region', { name: 'Thông báo trạng thái' })).toContainElement(alerts[1]);
+    expect(alerts[0]).toHaveTextContent('Template đã có version mới');
     fireEvent.click(screen.getByRole('button', { name: 'Tải bản mới nhất (bỏ thay đổi của tôi)' }));
     // Đọc lại bản trên server: bản nháp bị bỏ nên thanh lưu biến mất.
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Lưu thay đổi' })).not.toBeInTheDocument());
@@ -324,7 +330,7 @@ describe('TemplateEditorView', () => {
 
   it('tab Role & quyền lưu version mới: không có thay đổi thì tự tải lại; đang sửa thì báo trước khi Lưu bị 409', async () => {
     const { stub, state } = server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await screen.findByRole('navigation', { name: 'Các mục cấu hình' });
     const reads = () => stub.calls.filter((call) => call.url.includes('/api/v1/admin/template-config') && call.method !== 'PUT').length;
     const before = reads();
@@ -341,7 +347,7 @@ describe('TemplateEditorView', () => {
 
   it('người không có role.manage (403) thấy thông báo thiếu quyền, không có biểu mẫu', async () => {
     stubFetch(() => errorResponse(403, 'forbidden', 'Không đủ quyền (viewer_denied).'));
-    render(<TemplateEditorView devUser="user-sample-manager" />);
+    renderWithToaster(<TemplateEditorView devUser="user-sample-manager" />);
     expect(await screen.findByText('Bạn không có quyền sửa cấu hình Template')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Lưu thành v/ })).not.toBeInTheDocument();
   });
@@ -361,7 +367,7 @@ function planningContent(): ApiContent {
 describe('TemplateEditorView — lập kế hoạch là tool `plan_update` + skill (Spec 062 sửa đổi 10/10)', () => {
   it('admin bind tool plan_update trong "Công cụ (tools)" của agent và gắn skill lập kế hoạch; thiếu tool thì báo lỗi, chặn lưu', async () => {
     const { stub } = server({ data: planningContent() });
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await goto('Agent policy-reader');
     const form = within(editor('Agent policy-reader'));
     // Không còn khối "Chế độ kế hoạch" (planning: mode/min_steps).
@@ -389,7 +395,7 @@ describe('TemplateEditorView — lập kế hoạch là tool `plan_update` + ski
 
   it('admin sửa nội dung skill lập kế hoạch (tên, mô tả, thân, công cụ cần dùng); tool plan_update là built-in không khai nguồn', async () => {
     const { stub } = server({ data: planningContent() });
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await goto('Lập kế hoạch');
     const form = within(editor('Lập kế hoạch'));
     expect(within(form.getByRole('list', { name: 'Công cụ cần dùng đã chọn' })).getByText('plan_update')).toBeInTheDocument();
@@ -459,7 +465,7 @@ describe('TemplateEditorView — tiếng Anh', () => {
   it('đổi ngôn ngữ app sang English thì nhãn, nút và thông báo của màn hiển thị tiếng Anh', async () => {
     server();
     await changeLanguage('en');
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     openGroups(await screen.findByRole('navigation', { name: 'Configuration sections' }));
     expect(screen.getByRole('button', { name: 'Template info' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Shared rules (AGENTS.md)' })).toBeInTheDocument();
@@ -470,7 +476,7 @@ describe('TemplateEditorView — tiếng Anh', () => {
   it('lỗi kiểm tra và nhãn có biến hiển thị đúng tiếng Anh', async () => {
     server();
     await changeLanguage('en');
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await goto('Knowledge sources', 'Configuration sections');
     fireEvent.click(await screen.findByRole('button', { name: 'Add knowledge source' }));
     const right = changesDrawer('Unsaved changes', 'Show details');
@@ -482,7 +488,7 @@ describe('TemplateEditorView — tiếng Anh', () => {
 describe('TemplateEditorView — thêm và tắt agent', () => {
   it('tắt agent: xác nhận rồi gọi POST /agents/{id}/status với version đang xem', async () => {
     const { stub } = server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await goto('Agent policy-reader');
     // Nút tắt nằm ở "Vùng nguy hiểm" cuối trang; bấm thì hiện hộp thoại bắt gõ đúng tên agent mới cho xác nhận.
     const zone = await screen.findByRole('region', { name: 'Vùng nguy hiểm' });
@@ -509,7 +515,7 @@ describe('TemplateEditorView — thêm và tắt agent', () => {
 
   it('xóa agent là nút mẫu: bắt gõ đúng tên, rồi báo tính năng đang bị tắt và không gọi API nào', async () => {
     const { stub } = server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await goto('Agent policy-reader');
     const zone = await screen.findByRole('region', { name: 'Vùng nguy hiểm' });
     const before = stub.calls.length;
@@ -528,7 +534,7 @@ describe('TemplateEditorView — thêm và tắt agent', () => {
 
   it('thêm agent: mở form tạo từ tùy chọn của server; khi có thay đổi chưa lưu thì nút bị khóa', async () => {
     server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await goto(/Thêm agent/);
     // Form mở ngay trong khung soạn (không phải hộp thoại) nên menu bên trái vẫn dùng được.
     expect(await screen.findByRole('region', { name: 'Thêm agent' })).toBeInTheDocument();
@@ -538,7 +544,7 @@ describe('TemplateEditorView — thêm và tắt agent', () => {
   it('thêm agent: tự lưu nháp, chuyển sang mục khác rồi quay lại vẫn còn và nút báo có bản nháp', async () => {
     window.localStorage.clear();
     server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await goto(/Thêm agent/);
     const form = await screen.findByRole('region', { name: 'Thêm agent' });
     fireEvent.change(within(form).getByLabelText('ID agent'), { target: { value: 'kho-moi' } });
@@ -556,7 +562,7 @@ describe('TemplateEditorView — thêm và tắt agent', () => {
 
   it('agent đã tạo mặc định bị khóa; "Chỉnh sửa agent" mở khóa, chưa lưu thì không khóa lại được', async () => {
     server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await goto('Agent policy-reader');
     const field = await within(editor('Agent policy-reader')).findByLabelText('Hướng dẫn (instructions)');
     expect(field).toBeDisabled();
@@ -570,7 +576,7 @@ describe('TemplateEditorView — thêm và tắt agent', () => {
 
   it('có thay đổi chưa lưu thì không thêm/tắt agent được', async () => {
     server();
-    render(<TemplateEditorView devUser={ADMIN} />);
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
     await goto('Agent policy-reader');
     fireEvent.change(await within(editor('Agent policy-reader')).findByLabelText('Hướng dẫn (instructions)'), { target: { value: 'Sửa hướng dẫn' } });
     expect(screen.getByRole('button', { name: /Thêm agent/ })).toBeDisabled();

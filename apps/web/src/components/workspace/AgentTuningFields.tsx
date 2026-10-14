@@ -40,7 +40,7 @@ export function ReasoningEffortField({ effort, modelDefault, onChange }: {
       marks={REASONING_EFFORTS.map((item, index) => ({ value: index, label: label(item) }))}
       onChange={index => onChange(REASONING_EFFORTS[index])} />
     <label className="flex items-center gap-2 text-xs font-normal">
-      <input type="checkbox" className="accent-[var(--blue)]" checked={inherited}
+      <input type="checkbox" className="accent-[var(--selected)]" checked={inherited}
         onChange={event => onChange(event.target.checked ? null : modelDefault ?? 'medium')} />
       {modelDefault ? t('agents.reasoningEffortDefault', { effort: label(modelDefault) }) : t('agents.reasoningEffortProvider')}
     </label>
@@ -60,7 +60,7 @@ function LimitSlider({ label, ceiling, value, min, step, unit, onChange }: {
       step={step} disabled={!custom} format={amount => custom ? show(amount) : t('agents.limitShared', { value: show(ceiling) })}
       onChange={onChange} />
     <label className="flex items-center gap-2 text-xs font-normal">
-      <input type="checkbox" className="accent-[var(--blue)]" checked={!custom}
+      <input type="checkbox" className="accent-[var(--selected)]" checked={!custom}
         onChange={event => onChange(event.target.checked ? null : ceiling)} />
       {t('agents.limitUseShared', { value: show(ceiling) })}
     </label>

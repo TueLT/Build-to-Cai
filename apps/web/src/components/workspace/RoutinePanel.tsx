@@ -7,6 +7,7 @@ import { defaultTargetAgent, useDirectory } from '../../api/useDirectory';
 import { useApiResource } from '../../api/useApiResource';
 import { useTranslation } from 'react-i18next';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { toastApiError, toastSuccess } from '../common/Toaster';
 import { Dropdown } from '../common/Dropdown';
 import { LoadingRegion } from '../common/Loading';
 import { formatDateTime } from '../../lib/locale';
@@ -35,25 +36,23 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
   const [editing, setEditing] = useState<RoutineView | null | undefined>(undefined);
   const [draft, setDraft] = useState<CreateRoutineCommand>(() => emptyDraft(defaultTargetAgent(agents, members)));
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [notice, setNotice] = useState('');
   const active = useRef(true);
   const submitting = useRef(false);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
-  const reload = () => { setError(null); setEditing(undefined); resource.reload(); };
+  const reload = () => { setEditing(undefined); resource.reload(); };
   const edit = (routine: RoutineView | null) => {
-    setEditing(routine); setError(null); setNotice('');
+    setEditing(routine);
     setDraft(routine ? { agent_id: routine.agent_id, task_content: routine.task_content, schedule: routine.schedule, timezone: routine.timezone, weekdays: routine.weekdays ?? null, enabled: routine.enabled } : emptyDraft(defaultTargetAgent(agents, members)));
   };
   async function mutate(action: () => Promise<unknown>, message: string) {
     if (submitting.current) return;
-    submitting.current = true; setBusy(true); setError(null); setNotice('');
+    submitting.current = true; setBusy(true);
     try {
       await action();
       if (!active.current) return;
-      setEditing(undefined); setNotice(message); resource.reload();
+      setEditing(undefined); toastSuccess(message); resource.reload();
     } catch (cause) {
-      if (active.current) setError(asApiError(cause));
+      if (active.current) toastApiError(cause);
     } finally {
       submitting.current = false;
       if (active.current) setBusy(false);
@@ -66,8 +65,7 @@ export function RoutinePanel({ devUser, onOpenConversation }: { devUser: string;
     </div>
     <p className="text-[var(--muted-foreground)]">{t('routinePanel.intro')}</p>
     {resource.loading && <LoadingRegion loading label={t('routinePanel.loading')} />}
-    {(error || resource.error) && <ApiErrorBanner error={(error || resource.error)!} onRetry={reload} />}
-    {notice && <p role="status" className="text-[var(--foreground)]">{notice}</p>}
+    {resource.error && <ApiErrorBanner error={resource.error} onRetry={reload} />}
     {!resource.error && resource.data?.items.length === 0 && <p>{t('routinePanel.empty')}</p>}
     {!resource.error && resource.data?.items.map(routine => <article key={routine.routine_id} className="space-y-2 pb-3 border-b border-[var(--border)]">
       <div className="flex items-start justify-between gap-2">

@@ -5,10 +5,10 @@ import {
   ApiError, createAdminMember, deleteAdminMember, getAdminRoles, updateAdminMember, type MemberView, type RoleView,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
-import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { toastApiError, toastSuccess } from '../common/Toaster';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { Modal } from '../common/Modal';
-import { ChipPicker, fieldClass, inputClass } from './AgentFormParts';
+import { ChipPicker, fieldClass } from './AgentFormParts';
 
 /**
  * Quản trị thành viên từ `/members` (Spec 061 §3): thêm, sửa, gỡ người và chỉnh tuyến báo cáo / người giám sát. Mỗi lần
@@ -49,10 +49,6 @@ const draftOf = (member: MemberView | null): Draft => ({
   availability: member?.availability === 'unavailable' ? 'unavailable' : 'available', supervisorId: member?.supervisor_ref ?? '',
 });
 
-function ErrorLine({ error }: { error: ApiError }) {
-  return <div className="mt-2"><ApiErrorBanner error={error} /></div>;
-}
-
 /** Thêm người (`member` rỗng) hoặc sửa người/agent đã có. Agent chỉ có agent cha và người giám sát. */
 export function MemberFormDialog({ devUser, admin, members, member, onClose, onSaved }: {
   devUser: string; admin: MemberAdmin; members: Map<string, MemberView>; member: MemberView | null; onClose: () => void; onSaved: () => void;
@@ -63,7 +59,6 @@ export function MemberFormDialog({ devUser, admin, members, member, onClose, onS
   const isAgent = member?.kind === 'agent';
   const [draft, setDraft] = useState(() => draftOf(member));
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
   const patch = (changes: Partial<Draft>) => setDraft((current) => ({ ...current, ...changes }));
   const reportOptions: DropdownOption<string>[] = [
     { value: '', label: t('members.admin.none') },
@@ -77,7 +72,6 @@ export function MemberFormDialog({ devUser, admin, members, member, onClose, onS
 
   const save = async () => {
     setBusy(true);
-    setError(null);
     const expected = { expected_template_version: admin.version };
     try {
       if (creating) {
@@ -96,7 +90,7 @@ export function MemberFormDialog({ devUser, admin, members, member, onClose, onS
       }
       onSaved();
     } catch (cause) {
-      setError(asApiError(cause));
+      toastApiError(cause);
       setBusy(false);
     }
   };
@@ -116,7 +110,7 @@ export function MemberFormDialog({ devUser, admin, members, member, onClose, onS
         {creating && (
           <div className={fieldClass}>
             <label htmlFor={`${idPrefix}-id`}>{t('members.admin.memberId')}</label>
-            <input id={`${idPrefix}-id`} className={`${inputClass} mono`} value={draft.memberId} autoComplete="off"
+            <input id={`${idPrefix}-id`} className="control w-full mono" value={draft.memberId} autoComplete="off"
               aria-invalid={draft.memberId !== '' && idInvalid ? true : undefined}
               onChange={(event) => patch({ memberId: event.target.value.trim() })} />
             <p className="text-[11px] font-normal text-[var(--muted-foreground)]">{t('members.admin.memberIdHelp')}</p>
@@ -126,12 +120,12 @@ export function MemberFormDialog({ devUser, admin, members, member, onClose, onS
           <>
             <div className={fieldClass}>
               <label htmlFor={`${idPrefix}-name`}>{t('members.admin.displayName')}</label>
-              <input id={`${idPrefix}-name`} className={inputClass} value={draft.displayName}
+              <input id={`${idPrefix}-name`} className="control w-full" value={draft.displayName}
                 onChange={(event) => patch({ displayName: event.target.value })} />
             </div>
             <div className={fieldClass}>
               <label htmlFor={`${idPrefix}-position`}>{t('members.admin.position')}</label>
-              <input id={`${idPrefix}-position`} className={inputClass} value={draft.position} placeholder={creating ? t('members.admin.positionDefault') : undefined}
+              <input id={`${idPrefix}-position`} className="control w-full" value={draft.position} placeholder={creating ? t('members.admin.positionDefault') : undefined}
                 onChange={(event) => patch({ position: event.target.value })} />
             </div>
             <div className="md:col-span-2">
@@ -140,7 +134,7 @@ export function MemberFormDialog({ devUser, admin, members, member, onClose, onS
             </div>
             <div className={`${fieldClass} md:col-span-2`}>
               <label htmlFor={`${idPrefix}-resp`}>{t('members.admin.responsibilities')}</label>
-              <textarea id={`${idPrefix}-resp`} className={`${inputClass} resize-y`} rows={2} value={draft.responsibilities}
+              <textarea id={`${idPrefix}-resp`} className="control w-full resize-y" rows={2} value={draft.responsibilities}
                 placeholder={creating ? t('members.admin.responsibilitiesDefault') : undefined}
                 onChange={(event) => patch({ responsibilities: event.target.value })} />
             </div>
@@ -167,7 +161,6 @@ export function MemberFormDialog({ devUser, admin, members, member, onClose, onS
           </div>
         )}
       </form>
-      {error && <ErrorLine error={error} />}
     </Modal>
   );
 }
@@ -178,15 +171,13 @@ export function MemberRemoveDialog({ devUser, admin, member, onClose, onDone }: 
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
   const confirm = async () => {
     setBusy(true);
-    setError(null);
     try {
       await deleteAdminMember(member.member_id, admin.version, { devUser });
       onDone();
     } catch (cause) {
-      setError(asApiError(cause));
+      toastApiError(cause);
       setBusy(false);
     }
   };
@@ -201,7 +192,6 @@ export function MemberRemoveDialog({ devUser, admin, member, onClose, onDone }: 
         </>
       )}>
       <p className="text-sm">{t('members.admin.removeBody', { name: member.display_name })}</p>
-      {error && <ErrorLine error={error} />}
     </Modal>
   );
 }
@@ -217,17 +207,15 @@ export function ChartEditPanel({ devUser, admin, members, memberId, onSaved, emb
 }) {
   const { t } = useTranslation();
   const member = memberId ? members.get(memberId) ?? null : null;
-  const [savedVersion, setSavedVersion] = useState<number | null>(null);
   const [editing, setEditing] = useState<{ id: string; draft: Draft } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
   const draft = useMemo(() => (member && editing?.id === member.member_id ? editing.draft : member ? draftOf(member) : null),
     [member, editing]);
   if (!member || !draft) {
     return <p className="rounded-lg border border-dashed border-[var(--border)] p-3 text-xs text-[var(--muted-foreground)]">{t('members.admin.chartPick')}</p>;
   }
   const isAgent = member.kind === 'agent';
-  const patch = (changes: Partial<Draft>) => { setSavedVersion(null); setEditing({ id: member.member_id, draft: { ...draft, ...changes } }); };
+  const patch = (changes: Partial<Draft>) => { setEditing({ id: member.member_id, draft: { ...draft, ...changes } }); };
   const dirty = draft.reportsTo !== (member.reports_to ?? '') || (isAgent && draft.supervisorId !== (member.supervisor_ref ?? ''));
   const reportOptions: DropdownOption<string>[] = [
     { value: '', label: t('members.admin.none') },
@@ -237,18 +225,17 @@ export function ChartEditPanel({ devUser, admin, members, memberId, onSaved, emb
     .map((item) => ({ value: item.member_id, label: item.display_name, sublabel: item.member_id }));
   const save = async () => {
     setBusy(true);
-    setError(null);
     try {
       const receipt = await updateAdminMember(member.member_id, {
         reports_to: draft.reportsTo || null, ...(isAgent ? { supervisor_id: draft.supervisorId } : {}),
         expected_template_version: admin.version,
       }, { devUser });
-      setSavedVersion(receipt.template_version);
+      toastSuccess(t('members.admin.saved', { version: receipt.template_version }));
       setEditing(null);
       admin.reload();
       onSaved();
     } catch (cause) {
-      setError(asApiError(cause));
+      toastApiError(cause);
     } finally {
       setBusy(false);
     }
@@ -276,9 +263,7 @@ export function ChartEditPanel({ devUser, admin, members, memberId, onSaved, emb
           {busy ? t('members.admin.saving') : t('members.admin.save')}
         </button>
         <button type="button" className="btn" disabled={!dirty || busy} onClick={() => setEditing(null)}>{t('members.admin.revert')}</button>
-        {savedVersion !== null && <span role="status" className="text-xs text-[var(--muted-foreground)]">{t('members.admin.saved', { version: savedVersion })}</span>}
       </div>
-      {error && <ApiErrorBanner error={error} />}
     </section>
   );
 }

@@ -73,7 +73,7 @@ function EmptyState({ label }: { label: string }) {
 export function AssigneeKindBadge({ kind }: { kind: TaskView['assignee_kind'] }) {
   const { t } = useTranslation();
   return (
-    <span className={`badge ${kind === 'user' ? 'blue' : 'purple'} inline-flex flex-none items-center gap-1`}>
+    <span className={`badge ${kind === 'user' ? 'info' : 'purple'} inline-flex flex-none items-center gap-1`}>
       <MorphIcon icon={kind === 'user' ? User : Bot} size={11} />
       {t(kind === 'user' ? 'common.user' : 'common.agent')}
     </span>
@@ -144,7 +144,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
           ))}
         </div>
 
-        <div className="flex items-center gap-2 h-[var(--control-height)] px-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] flex-1 min-w-[200px] max-w-sm focus-within:ring-1 focus-within:ring-[var(--ring)] focus-within:border-[var(--ring)] transition-colors">
+        <div className="flex items-center gap-2 h-[var(--control-height)] px-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] flex-1 min-w-[200px] max-w-sm has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-[var(--ring)] has-[:focus-visible]:border-[var(--ring)] transition-colors">
           <MorphIcon icon={Search} size={14} className="text-[var(--muted-foreground)] flex-none" />
           <input
             type="text"
@@ -239,7 +239,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                     >
                       <td className="tasks-cell-objective py-2.5 pl-4 pr-3">
                         {/* Mã task (task_ + hex) không hiện cho người dùng; rê chuột vào mục tiêu để xem khi cần tra log. */}
-                        <button type="button" title={task.task_id} className="font-semibold text-xs text-left text-[var(--foreground)] hover:text-[var(--blue)] line-clamp-1"
+                        <button type="button" title={task.task_id} className="font-semibold text-xs text-left text-[var(--foreground)] hover:underline line-clamp-1"
                           onClick={(event) => { event.stopPropagation(); onSelectTask(task); }}>
                           {task.objective}
                         </button>
@@ -298,7 +298,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       title={task.objective}
                       aria-pressed={selectedTaskId === task.task_id}
                       className={`${BOARD_CARD} w-full text-left space-y-2.5 hover:border-[var(--input)] hover:shadow-sm transition-[border-color,box-shadow] ${
-                        selectedTaskId === task.task_id ? 'border-[var(--ring)] ring-1 ring-[var(--ring)]' : ''}`}
+                        selectedTaskId === task.task_id ? 'border-[var(--selected)] ring-1 ring-[var(--selected)]' : ''}`}
                     >
                       {/* Mục tiêu là thứ phân biệt các thẻ; mã task không hiện cho người dùng (giống bảng). */}
                       <p className="text-xs font-semibold text-[var(--foreground)] line-clamp-2">{task.objective}</p>

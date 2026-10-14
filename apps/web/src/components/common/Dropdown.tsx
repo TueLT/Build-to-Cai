@@ -121,7 +121,7 @@ export function Dropdown<T extends string = string>({
           aria-label={ariaLabel || (typeof selectedOption?.label === 'string' ? selectedOption.label : placeholderText)}
           className={`flex items-center justify-between rounded-[var(--radius-md)] text-[var(--foreground)] transition-colors focus:outline-none ${
             variant === 'ghost' ? 'hover:bg-[var(--secondary)]' : 'border border-[var(--border)] bg-[var(--background)] hover:border-[var(--connector)]'
-          }  focus:ring-1 focus:ring-[var(--ring)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${sizeClasses} ${
+          }  focus-visible:ring-1 focus-visible:ring-[var(--ring)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${sizeClasses} ${
             width === 'full' ? 'w-full' : ''
           }`}
         >
@@ -179,7 +179,7 @@ export function Dropdown<T extends string = string>({
                   option.disabled
                     ? 'opacity-40 cursor-not-allowed text-[var(--muted-foreground)]'
                     : isSelected
-                    ? 'bg-[var(--blue-soft)] text-[var(--blue)] font-semibold dark:bg-[var(--blue)]/20 dark:text-[var(--blue)]'
+                    ? 'bg-[var(--selected-soft)] text-[var(--selected)] font-semibold'
                     : isActive
                     ? 'bg-[var(--secondary)] text-[var(--foreground)]'
                     : 'text-[var(--foreground)]'
@@ -197,7 +197,7 @@ export function Dropdown<T extends string = string>({
                       <div
                         className={`truncate text-xs leading-tight mt-0.5 ${
                           isSelected
-                            ? 'text-[var(--blue)]/80 dark:text-[var(--blue)]/90'
+                            ? 'text-[var(--muted-foreground)]'
                             : 'text-[var(--muted-foreground)]'
                         }`}
                       >
@@ -209,7 +209,7 @@ export function Dropdown<T extends string = string>({
 
                 <div className="flex items-center gap-1.5 ml-2 flex-none">
                   {showCheckmark && isSelected && (
-                    <MorphIcon icon={Check} size={14} className="text-[var(--blue)]" />
+                    <MorphIcon icon={Check} size={14} className="text-[var(--selected)]" />
                   )}
                 </div>
               </li>

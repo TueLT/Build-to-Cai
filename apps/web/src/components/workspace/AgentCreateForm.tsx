@@ -5,12 +5,13 @@ import {
   asApiError, ApiError, createAgent, type AgentCreationOptions, type AgentLifecycleReceipt,
   type CreateAgentCommand } from '../../api/client';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { toastApiError } from '../common/Toaster';
 import { Dropdown } from '../common/Dropdown';
 import { MascotColorPicker } from '../common/MascotColorPicker';
 import { agentMascotColor } from '../../lib/agentMascotColor';
 import { useDirectory } from '../../api/useDirectory';
 import type { CaiMascotColor } from '../../lib/caiMascotSprite';
-import { ChipField, fieldClass, inputClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption, AutoGrowTextarea, InstructionsField } from './AgentFormParts';
+import { ChipField, fieldClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption, AutoGrowTextarea, InstructionsField } from './AgentFormParts';
 
 
 type ListField = 'tools' | 'corpora' | 'skills' | 'delegates' | 'effects';
@@ -102,7 +103,7 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel, draftKe
       const receipt = await createAgent({ ...draft, reports_to: draft.reports_to || null }, { devUser });
       if (draftKey) writeDraft(draftKey, null);
       onCreated(receipt);
-    } catch (cause) { setError(asApiError(cause)); }
+    } catch (cause) { setError(asApiError(cause)); toastApiError(cause); } // toast đỏ + giữ banner: form còn phải sửa
     finally { setBusy(false); }
   }
 
@@ -115,12 +116,12 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel, draftKe
       <section className={sectionClass} aria-label={t('agents.sectionProfile')}>
         <h3 className={sectionHeadingClass}>{t('agents.sectionProfile')}</h3>
         <div className="grid gap-4 md:grid-cols-2">
-          <label className={fieldClass}>{t('agents.memberId')}<input className={inputClass} required
+          <label className={fieldClass}>{t('agents.memberId')}<input className="control w-full" required
             pattern="[a-z0-9][a-z0-9\-]{0,62}" placeholder={t('agents.memberIdPlaceholder')} title={t('agents.memberIdHint')}
             value={draft.member_id} onChange={e => set('member_id', e.target.value)} /></label>
-          <label className={fieldClass}>{t('agents.displayName')}<input className={inputClass} required maxLength={200}
+          <label className={fieldClass}>{t('agents.displayName')}<input className="control w-full" required maxLength={200}
             placeholder={t('agents.namePlaceholder')} value={draft.display_name} onChange={e => set('display_name', e.target.value)} /></label>
-          <label className={fieldClass}>{t('agents.position')}<input className={inputClass} required maxLength={1000}
+          <label className={fieldClass}>{t('agents.position')}<input className="control w-full" required maxLength={1000}
             placeholder={t('agents.positionPlaceholder')} value={draft.position} onChange={e => set('position', e.target.value)} /></label>
           <div className={fieldClass}>
             <span className="block">{t('agents.supervisorRole')}</span>
@@ -135,7 +136,7 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel, draftKe
             autoColor={agentMascotColor(draft.member_id || 'new-agent')} taken={takenColors} />
           <span className="block font-normal text-[var(--muted-foreground)]">{t('mascot.hint')}</span>
         </div>
-        <label className={fieldClass}>{t('agents.responsibilities')}<AutoGrowTextarea className={inputClass} rows={2}
+        <label className={fieldClass}>{t('agents.responsibilities')}<AutoGrowTextarea className="control w-full" rows={2}
           maxLength={4000} placeholder={t('agents.responsibilitiesPlaceholder')} value={draft.responsibilities ?? ''} onChange={e => set('responsibilities', e.target.value)} /></label>
       </section>
       <section className={sectionClass} aria-label={t('agents.sectionBehavior')}>
@@ -155,7 +156,7 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel, draftKe
           </div>
         </div>
         <SharedInstructions text={options.shared_instructions} />
-        <InstructionsField label={t('agents.instructions')} className={inputClass} rows={8} required
+        <InstructionsField label={t('agents.instructions')} className="control w-full" rows={8} required
           maxLength={30000} placeholder={t('agents.instructionsPlaceholder')} value={draft.instructions} onChange={e => set('instructions', e.target.value)} />
       </section>
       <section className={sectionClass} aria-label={t('agents.sectionCapabilities')}>

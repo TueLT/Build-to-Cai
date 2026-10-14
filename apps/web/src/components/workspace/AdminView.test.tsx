@@ -819,7 +819,7 @@ describe('AdminView', () => {
     const posted = stub.callsTo('/api/v1/admin/roles').find((call) => call.method === 'POST')!;
     expect(posted.body).toMatchObject({ role_id: 'role-moi', title: 'Role mới', expected_template_version: 2,
       permissions: [{ action: 'agent.read', resource: 'agent:sample-orchestrator' }] });
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Thông báo' })).toHaveTextContent('Đã lưu. Template version mới: v3.'));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Thông báo trạng thái' })).toHaveTextContent('Đã lưu. Template version mới: v3.'));
   });
 
   it('Role & quyền: sửa role — PUT theo role_id và replace permissions', async () => {

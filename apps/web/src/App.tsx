@@ -455,6 +455,11 @@ function WorkspaceApp({
     setIsMobileSidebarOpen(false);
     navigate(pathForPage('tasks'), { state: { taskScope: 'all' satisfies TaskScope } });
   }, [navigate]);
+  const openTickets = useCallback(() => {
+    setIsInspectorOpen(false);
+    setIsMobileSidebarOpen(false);
+    navigate('/tickets');
+  }, [navigate]);
   const requestedTaskScope = (location.state as { taskScope?: TaskScope } | null)?.taskScope;
 
   const goToConversation = useCallback((conversationId: string) => {
@@ -752,7 +757,9 @@ function WorkspaceApp({
           onReloadNotifications={notificationsResource.reload}
           onOpenNotificationTarget={handleOpenNotificationTarget}
           onMarkAllNotificationsRead={markAllNotificationsRead}
-          onViewAllTasks={openAllTasks}
+          // Admin không vào được trang Công việc (ADMIN_ALLOWED_PATHS) → footer mở Tickets; không có quyền ticket thì ẩn nút.
+          onViewAllTasks={canViewAdmin ? (canUseTickets ? openTickets : undefined) : openAllTasks}
+          viewAllLabel={canViewAdmin ? t('notifications.viewAllTickets') : undefined}
         />
 
         <div className="workspace-container">

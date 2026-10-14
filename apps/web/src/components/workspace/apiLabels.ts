@@ -17,7 +17,7 @@ export type StatusTone = 'progress' | 'review' | 'waiting' | 'done' | 'blocked' 
 /** Map tone sang biến CSS màu tương ứng — dùng cho accent (border-left, dot) ngoài class `.status`. */
 export const STATUS_TONE_COLOR_VAR: Record<StatusTone, string> = {
   planned: 'var(--muted-foreground)',
-  progress: 'var(--blue)',
+  progress: 'var(--info)',
   waiting: 'var(--amber)',
   done: 'var(--green)',
   blocked: 'var(--red)',
@@ -40,7 +40,7 @@ export const TASK_STATUS_TONE: Record<TaskStatus, StatusTone> = {
 /** Map tone sang class màu của `.badge` (styles.css) để hiển thị status dạng pill kiểu Jira. */
 export const STATUS_TONE_BADGE_CLASS: Record<StatusTone, string> = {
   planned: '',
-  progress: 'blue',
+  progress: 'info',
   waiting: 'amber',
   done: 'green',
   blocked: 'red',

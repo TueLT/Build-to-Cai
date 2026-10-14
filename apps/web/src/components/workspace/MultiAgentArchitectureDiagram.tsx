@@ -30,9 +30,9 @@ export interface MultiAgentArchitectureDiagramProps {
 const colors = {
   primaryCircuit: 'var(--connector)',
   secondaryCircuit: 'var(--connector)',
-  junctionCenter: 'var(--blue)',
-  selectionStroke: 'var(--blue)',
-  selectionFill: 'var(--blue)',
+  junctionCenter: 'var(--selected)',
+  selectionStroke: 'var(--selected)',
+  selectionFill: 'var(--selected)',
   selectionOpacity: 0.16,
   gridLine: 'var(--border)',
   gridDot: 'var(--border)',
@@ -296,7 +296,7 @@ function RegistryDiagram({ agents, selectedAgentId, onSelectAgent, className }: 
             </span>
           ))}
           {hasCustom && (
-            <button type="button" onClick={resetPositions} className="font-medium text-[var(--blue)] hover:underline">
+            <button type="button" onClick={resetPositions} className="font-medium link">
               {t('workspace.hierarchy.resetPositions')}
             </button>
           )}

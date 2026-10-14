@@ -106,7 +106,7 @@ function StatusMark({ status }: { status: RunActivityItem['status'] }) {
     return <span role="img" aria-label={label} className="flex h-3 w-3 flex-none items-center justify-center"><span className="working-dot" /></span>;
   }
   const symbol = { ok: '✓', warning: '⚠', error: '✗', denied: '⊘', waiting: '…' }[status];
-  const tone = { ok: 'text-[var(--blue)]', warning: 'text-[var(--amber)]', error: 'text-[var(--red)]',
+  const tone = { ok: 'text-[var(--info)]', warning: 'text-[var(--amber)]', error: 'text-[var(--red)]',
     denied: 'text-[var(--red)]', waiting: 'text-[var(--amber)]' }[status];
   return <span role="img" aria-label={label} className={`w-3 flex-none text-center text-xs font-bold ${tone}`}>{symbol}</span>;
 }
@@ -300,7 +300,7 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
   const threadLink: ThreadLink | undefined = onOpenThread ? (childRunId) => {
     const thread = threadByChildRun.get(childRunId);
     return thread ? (
-      <button type="button" data-testid="timeline-thread-link" className="flex-none text-xs text-[var(--blue)] hover:underline"
+      <button type="button" data-testid="timeline-thread-link" className="flex-none text-xs link"
         onClick={() => onOpenThread(thread.conversation_id, thread.thread_id)}>
         {t('threads.open')}
       </button>
@@ -312,7 +312,7 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}
         data-testid="timeline-summary" title={summaryTitle || undefined} onPointerEnter={refreshNow} onFocus={refreshNow}
         className="group flex max-w-full items-center gap-1.5 rounded-md py-0.5 text-left text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
-        {!terminal && <span aria-hidden="true" className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-[var(--blue)]" />}
+        {!terminal && <span aria-hidden="true" className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-[var(--info)]" />}
         <span className="min-w-0 truncate">{summary.filter(Boolean).join(' · ')}</span>
         <MorphIcon icon={ChevronDown} size={13} className={`flex-none opacity-60 transition-transform ${expanded ? '' : '-rotate-90'}`} />
       </button>
