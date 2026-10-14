@@ -20,6 +20,10 @@ mức hoàn thiện ngang Linear. Cụ thể:
    ở góc trên trái để mở lại.
 4. Ngôn ngữ (vi/en) và sáng/tối nằm ở Cài đặt › Giao diện (sáng/tối đã có sẵn ở đó; thêm mục Ngôn ngữ).
 5. Sidebar thành tấm kính nổi lùi vào 8px, bo góc lớn, như sidebar của macOS 26.
+6. Mọi viên nang và popover là kính mờ nền thật: nền bán trong suốt + backdrop-filter blur, nội dung trôi phía sau
+   phải thấy mờ nhòe qua viên nang (không phải nền đặc trông giống kính).
+7. Mép cuộn mờ kiểu Claude: khi một vùng cuộn còn nội dung phía trên (đã cuộn xuống) thì mép trên của vùng đó mờ
+   dần; khi còn nội dung phía dưới thì mép dưới mờ dần. Ở đầu/cuối danh sách thì mép tương ứng tắt.
 
 Làm đúng §2 Rule, §3 Quyết định thiết kế, §4 Plan (theo thứ tự bước), rồi chạy §5 Nghiệm thu và báo cáo
 ngắn gọn bằng tiếng Việt: đã đổi gì, đã chạy check nào và kết quả thật, còn hạn chế gì.
@@ -47,8 +51,10 @@ Không push, không mở PR, không merge. Nếu gặp điều plan không nói 
   (`/logo-brand-mark-light.svg`, `/logo-brand-mark-dark.svg`), font hệ thống theo ADR 015 (`--font-sans`, `--font-mono`).
 - **Bảng màu trung tính hiện có giữ nguyên** (các token oklch trong `:root` và `[data-theme="dark"]` của `styles.css`).
   Không thêm màu nhấn mới. Component dùng token vai trò (`--selected`, `--info`…), không gọi thẳng `--blue`.
-- **Kính chỉ dùng cho khung nổi** (viên nang, popover thông báo, sidebar). Không blur vùng rộng cả bề ngang hay lớp
-  phủ lên nội dung đang chuyển động (xem lý do ở comment `WorkspaceView.tsx` quanh dòng 336: blur rộng làm vẽ lại tốn GPU).
+- **Kính chỉ dùng cho khung nổi** (viên nang, popover thông báo, sidebar) **và dải mép cuộn** (§3, Bước 7). Không blur
+  vùng rộng cả bề ngang hay lớp phủ lớn lên nội dung đang chuyển động (xem lý do ở comment `WorkspaceView.tsx` quanh
+  dòng 336: blur rộng làm vẽ lại tốn GPU). Ngoại lệ mép cuộn được phép vì: dải thấp (≤ `--chrome-top`), blur nhỏ
+  (8px), và chỉ bật `backdrop-filter` khi mép đang hiện; khi tắt thì không có `backdrop-filter`.
 - **Không viền xám** quanh khối kính. Mép kính là một dải sáng mảnh phía trong (specular) + bóng mềm có độ lệch;
   không dùng bóng lệch cứng (`4px 4px 0`), không quầng sáng màu, không chữ gradient.
 - Tương phản: chữ trên kính ≥ 4.5:1 ở cả sáng và tối; focus bàn phím luôn thấy được (`--ring`).
@@ -71,6 +77,9 @@ Không push, không mở PR, không merge. Nếu gặp điều plan không nói 
 | Mở lại sidebar | Viên nang kính góc trên trái: desktop chỉ hiện khi sidebar đã thu (`PanelLeftOpen`, nhãn "Hiện thanh bên"); mobile luôn hiện (`Menu`, nhãn "Mở menu"). |
 | Nút đóng/mở Inspector | Bỏ. Inspector mở khi chọn task/thành viên/agent và có nút ✕ riêng; thư viện widget có nút riêng ở Trang chính. |
 | Ngôn ngữ, sáng/tối | Cài đặt › mục nav đổi tên "Giao diện chat" → "Giao diện" (en: "Appearance"). Trang gồm: Chủ đề (đã có), **Ngôn ngữ (mới)**, Giao diện chat (đã có). |
+| Chất liệu viên nang/popover | Kính mờ nền thật (`.glass`): nền `--glass-bg` bán trong suốt + `backdrop-filter: blur(20px) saturate(180%)`. Khi cuộn, chữ/ảnh đi dưới viên nang phải nhòe thấy được, không bị che đặc. Đường lui nền đặc chỉ khi trình duyệt không hỗ trợ hoặc bật giảm trong suốt. |
+| Mép cuộn mờ | Giống Claude/macOS 26 (scroll edge effect): dải mờ dần ở mép trên/dưới của vùng cuộn, gồm blur nhẹ (8px) + nền `--background` nhạt dần về trong suốt, mask gradient để không có đường cắt. Mép trên chỉ hiện khi `scrollTop > 0`; mép dưới chỉ hiện khi còn nội dung bên dưới. Hiện/tắt bằng opacity 150ms. Dải không bắt chuột (`pointer-events: none`), nằm dưới viên nang (z-10 < z-20). |
+| Vùng có mép cuộn | `<main>` cuộn (trang thường, Thành viên): trên cao `--chrome-top` (dải phủ cả vùng viên nang), dưới 32px. Danh sách tin nhắn `ConversationView` (`scrollRef`) và `TaskPanel` (`.chat-stream`): trên 24px, dưới 24px (ngay trên ô soạn). Trang chính `WorkspaceView` (vùng cuộn dòng ~142): chỉ mép trên 24px, vì đáy đã có thanh giao việc nền đặc. Danh sách nhỏ khác (sidebar, popover, dropdown): không áp. |
 
 ### Token kính (thêm vào `styles.css`)
 
@@ -120,7 +129,37 @@ Không push, không mở PR, không merge. Nếu gặp điều plan không nói 
 .chrome-bubble:active { transform: scale(.96); }
 .chrome-bubble:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .chrome-bubble:active { transform: none; } }
+
+/* Mép cuộn mờ: hai dải absolute trong một wrapper position: relative bọc vùng cuộn (không nằm trong vùng cuộn,
+   nên không đổi layout hay scrollHeight). Hook đặt data-on trực tiếp lên DOM, không re-render React. */
+.scroll-edge {
+  position: absolute; left: 0; right: 0; z-index: 10; pointer-events: none;
+  opacity: 0; transition: opacity var(--transition) var(--ease-out);
+}
+.scroll-edge[data-edge="top"] {
+  top: 0; height: var(--edge-h, 24px);
+  background: linear-gradient(to bottom, color-mix(in oklch, var(--background) 85%, transparent), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 50%, transparent);
+  mask-image: linear-gradient(to bottom, #000 50%, transparent);
+}
+.scroll-edge[data-edge="bottom"] {
+  bottom: 0; height: var(--edge-h, 24px);
+  background: linear-gradient(to top, color-mix(in oklch, var(--background) 85%, transparent), transparent);
+  -webkit-mask-image: linear-gradient(to top, #000 50%, transparent);
+  mask-image: linear-gradient(to top, #000 50%, transparent);
+}
+.scroll-edge[data-on] {
+  opacity: 1;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .scroll-edge[data-on] { -webkit-backdrop-filter: none; backdrop-filter: none; } /* còn lại gradient mờ dần */
+}
+@media (prefers-reduced-motion: reduce) { .scroll-edge { transition: none; } }
 ```
+
+Trình duyệt không hỗ trợ `backdrop-filter` tự rơi về gradient mờ dần (vẫn đúng ý "mép mờ"), không cần `@supports`.
 
 Huy hiệu `.bell-count` (styles.css ~dòng 779) đang có `border: 2px solid var(--background)`: trên kính viền này lộ
 thành vòng trắng/xám. Đổi thành `box-shadow: 0 0 0 2px var(--glass-bg-strong)` hoặc bỏ viền, kiểm cả sáng/tối.
@@ -235,7 +274,28 @@ Số dòng là tại commit `f07cd5cf`; nếu lệch, tìm theo tên.
 3. `SettingsView.test.tsx`: thêm test chọn "English" đổi ngôn ngữ (và trả về "Tiếng Việt" sau test để không ảnh hưởng
    test khác).
 
-### Bước 7 — Test và E2E
+### Bước 7 — Mép cuộn mờ
+
+1. Tạo `lib/scrollEdges.ts` với hook `useScrollEdges(scrollRef, topRef, bottomRef)`: nghe `scroll` (passive) trên
+   vùng cuộn và `ResizeObserver` trên vùng cuộn + phần tử con đầu tiên (nội dung đổi cao, tin nhắn mới tới), gộp bằng
+   `requestAnimationFrame`. Tính `top = scrollTop > 0`, `bottom = scrollTop + clientHeight < scrollHeight - 1`; đặt/bỏ
+   attribute `data-on` trực tiếp lên hai dải (không `setState`, để cuộn không re-render cây React). Dọn listener khi
+   unmount.
+2. Tạo `components/common/ScrollEdges.tsx`: render hai `<div aria-hidden className="scroll-edge" data-edge=…>`, props
+   `scrollRef`, `edges?: 'both' | 'top'` (mặc định `both`), `topHeight?`, `bottomHeight?` (đặt qua `--edge-h`). Cha của
+   nó phải `position: relative` và không cuộn.
+3. Gắn theo bảng "Vùng có mép cuộn" ở §3:
+   - `App.tsx`: thêm ref cho `<main>`; trong `.main-column` render `<ScrollEdges scrollRef={mainRef}
+     topHeight="var(--chrome-top)" bottomHeight="32px" />` (với trang `<main>` không cuộn — workspace, template,
+     conversation — hook tự thấy không cuộn được nên không bật, không cần điều kiện riêng).
+   - `ConversationView.tsx` (`scrollRef`, dòng ~1566) và `TaskPanel.tsx` (`.chat-stream`, dòng ~229): bọc vùng cuộn
+     trong `<div className="relative flex min-h-0 flex-1 flex-col">`, giữ nguyên class/ref của vùng cuộn, thêm
+     `<ScrollEdges />` 24px. Không đổi logic tự cuộn xuống cuối hiện có.
+   - `WorkspaceView.tsx` (vùng cuộn dòng ~142): tương tự, `edges="top"`.
+4. Test `lib/scrollEdges.test.ts` (Vitest, giả `scrollTop`/`clientHeight`/`scrollHeight`): ở đầu chỉ mép dưới bật;
+   cuộn giữa cả hai bật; ở cuối chỉ mép trên bật; nội dung không đủ cuộn thì cả hai tắt.
+
+### Bước 8 — Test và E2E
 
 1. `App.test.tsx` (~dòng 188–203) "thu/hiện sidebar": nhãn "Ẩn thanh bên"/"Hiện thanh bên" giữ nguyên nên test phải
    còn chạy; sửa tên test ("nút ở thanh trên cùng" → "nút ở đầu sidebar") cho đúng.
@@ -271,7 +331,11 @@ Thành viên, Cài đặt › Giao diện. Đạt khi:
 
 - [ ] Không còn thanh trên cùng, viền dưới hay tiêu đề trang ở mọi màn.
 - [ ] Viên nang chuông ở góc trên phải, không đè nút của trang (Trang chính: "Sắp xếp gọn", "Thư viện widget"); cuộn
-      trang thì nội dung trôi mờ dưới viên nang.
+      trang thì nội dung trôi dưới viên nang và **nhìn thấy nhòe qua kính** (không bị che đặc).
+- [ ] Mép cuộn mờ: ở đầu trang không có mép trên; cuộn xuống thì mép trên mờ dần hiện ra; chưa tới cuối thì mép dưới
+      mờ; tới cuối thì mép dưới tắt. Kiểm ở Cài đặt/Thành viên (`<main>`), hội thoại riêng, phòng, Trang chính.
+- [ ] Mép cuộn không chặn click/chọn chữ ở sát mép, không che thanh cuộn khi kéo, không làm giật khi cuộn nhanh
+      (DevTools › Performance: không có long task khi cuộn; mascot ở Trang chính vẫn mượt).
 - [ ] Mở Inspector (chọn một task): viên nang nằm bên trái Inspector, không đè nút ✕ của Inspector.
 - [ ] Bấm chuông: popover kính, danh sách/đọc tất cả/xem tất cả/Escape/click ngoài/bẫy focus chạy như trước; số chưa
       đọc hiện đúng, "99+" khi quá 99.
