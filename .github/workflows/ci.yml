@@ -12,6 +12,25 @@ jobs:
     name: Build và test
     runs-on: ubuntu-latest
     timeout-minutes: 20
+
+    # Service container PostgreSQL + pgvector cho E2E.
+    # Port 5433 khớp DEFAULT_DATABASE_URL trong tools/e2e/start-backend.mjs.
+    # GitHub Actions đảm bảo container healthy trước khi bất kỳ step nào chạy.
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.6-pg17-bookworm
+        env:
+          POSTGRES_USER: cai
+          POSTGRES_PASSWORD: cai-local-only
+          POSTGRES_DB: cai
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U cai -d cai"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,15 +53,10 @@ jobs:
         run: npm test
       - name: Test API (Pytest)
         run: npm run test:api
-      - name: Khởi động database cho E2E
-        run: npm run db:up
       - name: Cài browser cho Playwright
         run: npx playwright install --with-deps chromium
       - name: Kiểm tra FE kết nối BE thật (E2E)
         run: npm run test:e2e
-      - name: Dừng database sau test
-        if: always()
-        run: npm run db:down
       - name: Lưu Playwright report khi có lỗi
         if: failure()
         uses: actions/upload-artifact@v4
