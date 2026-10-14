@@ -32,6 +32,11 @@ from template.store import TemplateStore
 from persistence.schema import template_current
 from template.loader import load_template_dir
 
+# A01 bind 15 skill (tách scheduling-meetings/scheduling-routines) → cap tổng skill phải như .env local (16000);
+# khớp CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS trong test_green_sm_template và .env.
+import os as _os
+_os.environ.setdefault("CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS", "16000")
+
 # Người của org-green-sm ở file riêng (kịch bản đội xe); people.yaml dùng chung chỉ chứa người mẫu không kịch bản.
 FLEET_PEOPLE = REPO / "configs" / "environments" / "local" / "people-green-sm.yaml"
 from template.people import bind_people, load_people_file

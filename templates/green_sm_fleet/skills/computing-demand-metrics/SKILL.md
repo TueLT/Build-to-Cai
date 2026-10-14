@@ -37,25 +37,16 @@ export và sandbox_run như dưới.
    cần điều chỉnh theo loại ngày/sự kiện: nhân với hệ số của Sheet hệ số nhu cầu và nêu là giả định.
 4. Xe sẵn sàng khác xe khai thác được: tỷ lệ sẵn sàng cao nhưng đáp ứng thấp → xem tài xế thực tế so với đăng ký.
 
-**Chọn file theo lời gọi, không theo thứ tự `glob`.** Danh sách file trong sandbox ghi lời gọi đã sinh ra mỗi file
-(`export_…(time_from=…, time_to=…, view=…)`) và `meta`; cạnh mỗi file có `<tên>.meta.json` (tool, args, meta, source_id);
-view có khung thời gian có cột `time_from`/`time_to` (khung đã áp) ở mọi dòng. Lấy file theo `args`/`meta`, in khung của
-từng file và `assert` khớp khung được giao trước khi tính.
+**Chọn file theo skill `analyzing-data`** (`skill_load("analyzing-data")`, có sẵn helper `f(name, khung=(…))` đọc meta +
+kiểm khung): lấy file theo `args`/`meta` (`time_filter`, khung đã áp), không theo thứ tự `glob`; in khung của từng file
+và `assert` khớp khung được giao trước khi tính.
 
-**Pandas mẫu** (tên file lấy từ danh sách file / tóm tắt kết quả export: `export-nhu-cau-khu-vuc-<mã>.csv`):
+**Pandas mẫu** (tên file lấy từ danh sách file / tóm tắt kết quả export: `export-nhu-cau-khu-vuc-<mã>.csv`; `f()` từ
+skill analyzing-data):
 
 ```python
-import glob, json, pandas as pd
-def meta(name): return json.load(open(glob.glob(f"/work/*{name}.meta.json")[0], encoding="utf-8"))
-def f(name, khung=None):
-    """Đọc file theo tên trong danh sách file; `khung` = (time_from, time_to) đã áp → kiểm file đúng khung được giao."""
-    df = pd.read_csv(glob.glob(f"/work/*{name}")[0])
-    m = meta(name)
-    print(name, m["args"], "time_filter:", m["meta"].get("time_filter"), "sim_now:", m["meta"].get("sim_now"))
-    if khung is not None and {"time_from", "time_to"} <= set(df.columns):
-        assert set(zip(df.time_from.fillna(""), df.time_to.fillna(""))) <= {khung}, (name, khung)
-    return df
-nc = f("<file nhu_cau_theo_gio>"); tx = f("<file tai_xe_san_sang>"); cc = f("<file summary_cung_cau_ngay>")
+import pandas as pd
+nc = f("<file nhu_cau_theo_gio>", khung=("<from>", "<to>")); tx = f("<file tai_xe_san_sang>"); cc = f("<file summary_cung_cau_ngay>")
 ca = lambda g: "sang" if 6 <= g < 14 else ("chieu" if 14 <= g < 22 else "dem")
 nc["ca"] = nc.gio.map(ca)
 nc["ngay_ca"] = pd.to_datetime(nc.ngay) - pd.to_timedelta((nc.gio < 6).astype(int), unit="D")  # 0–5h thuộc ca đêm hôm trước
