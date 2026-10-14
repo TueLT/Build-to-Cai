@@ -47,7 +47,9 @@
 .tpl .field{display:grid;gap:6px;min-width:0;align-content:start}
 .tpl .field>label,.tpl .field-label{font-size:13px;font-weight:600}
 .tpl .tag{margin-left:6px;font-size:12px;font-weight:500;color:var(--muted)}
-.tpl input,.tpl select,.tpl textarea{font:400 13px/1.45 var(--sans);color:var(--fg);background:var(--raised);border:1px solid var(--line-strong);border-radius:8px;padding:8px 10px;min-width:0;width:100%}
+/* :not checkbox/radio: khớp mọi input kể cả checkbox của MultiSelect/Dropdown dùng chung (option nhiều lựa chọn như
+   "Giao việc cho", Tools, Skill...) — width:100% ép checkbox giãn hết dòng, đẩy chữ nhãn ra ngoài khung (width:0). */
+.tpl input:not([type="checkbox"]):not([type="radio"]),.tpl select,.tpl textarea{font:400 13px/1.45 var(--sans);color:var(--fg);background:var(--raised);border:1px solid var(--line-strong);border-radius:8px;padding:8px 10px;min-width:0;width:100%}
 .tpl input.tp-mono,.tpl textarea.tp-mono{font-family:var(--mono);font-size:13px}
 .tpl textarea{min-height:72px;resize:vertical;line-height:1.55}
 .tpl input[type="number"]{font-variant-numeric:tabular-nums}
