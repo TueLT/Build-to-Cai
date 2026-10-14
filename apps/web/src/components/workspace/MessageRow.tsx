@@ -10,6 +10,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useChatLayout } from '../../lib/chatLayout';
 import { AgentRefAvatar } from './AgentAvatar';
+import { useOpenAgentProfile } from './agentProfileLink';
 import { usePersonHue } from './Mentions';
 import { useRefDescription, useRefDisplay } from './identityDisplay';
 
@@ -80,7 +81,17 @@ export function useIsAgent(agentIds: ReadonlySet<string>): (ref: string) => bool
 }
 
 export function RowAvatar({ refId, agent, size = 36 }: { refId: string; agent: boolean; size?: number }) {
-  return agent ? <AgentAvatarBox agentRef={refId} size={size} /> : <PersonAvatar refId={refId} size={size} />;
+  const { t } = useTranslation();
+  const openAgent = useOpenAgentProfile();
+  const label = useRefDisplay()(refId).label;
+  if (!agent) return <PersonAvatar refId={refId} size={size} />;
+  // Màn hội thoại: bấm avatar agent mở hồ sơ agent ở khung bên phải.
+  return openAgent ? (
+    <button type="button" onClick={() => openAgent(refId)} aria-label={t('chat.openAgentProfile', { name: label })}
+      className="inline-flex rounded-[8px] transition-opacity hover:opacity-80">
+      <AgentAvatarBox agentRef={refId} size={size} />
+    </button>
+  ) : <AgentAvatarBox agentRef={refId} size={size} />;
 }
 
 /** Tên người nói (tooltip là vai trò/mô tả, không phải id — phản hồi #14) + nhãn AGENT. */
@@ -88,10 +99,17 @@ export function AuthorName({ refId, agent, className = '' }: { refId: string; ag
   const { t } = useTranslation();
   const display = useRefDisplay()(refId);
   const description = useRefDescription()(refId);
+  const openAgent = useOpenAgentProfile();
   return (
     <>
-      <span data-testid="message-author" title={description || display.label}
-        className={`font-bold text-[var(--foreground)] ${className}`}>{display.label}</span>
+      {agent && openAgent ? (
+        <button type="button" data-testid="message-author" title={description || display.label}
+          onClick={() => openAgent(refId)} aria-label={t('chat.openAgentProfile', { name: display.label })}
+          className={`font-bold text-[var(--foreground)] hover:underline ${className}`}>{display.label}</button>
+      ) : (
+        <span data-testid="message-author" title={description || display.label}
+          className={`font-bold text-[var(--foreground)] ${className}`}>{display.label}</span>
+      )}
       {agent && <span className="agent-badge" data-testid="agent-badge">{t('chat.agentBadge')}</span>}
     </>
   );

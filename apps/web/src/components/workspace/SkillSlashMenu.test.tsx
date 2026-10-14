@@ -27,10 +27,13 @@ describe('menu "/" skill', () => {
 
     fireEvent.change(input, { target: { value: '/' } });
     expect(await screen.findByRole('option', { name: /Rà soát tồn kho/ })).toBeInTheDocument();
-    expect(screen.getByText('Dùng khi phân loại phiếu sự cố')).toBeInTheDocument();
+    // Mỗi skill một dòng id · tên; mô tả không hiện nhưng vẫn dùng để lọc.
+    expect(screen.queryByText('Dùng khi phân loại phiếu sự cố')).toBeNull();
     expect(loadSkills).toHaveBeenCalledTimes(1);
     expect(loadSkills.mock.calls[0][0]).toBe('stock-analyst');
 
+    fireEvent.change(input, { target: { value: '/sự' } });
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['/ticket-triagePhân loại phiếu']);
     fireEvent.change(input, { target: { value: '/phiếu' } });
     expect(screen.getAllByRole('option')).toHaveLength(1);
     fireEvent.keyDown(input, { key: 'Enter' });

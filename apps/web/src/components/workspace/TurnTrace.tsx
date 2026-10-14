@@ -277,7 +277,7 @@ export function ResultLine({ thread, onOpen }: { thread: AgentThreadSummary; onO
   const body = (
     <>
       <TraceMark mark={mark} />
-      <Mention refId={`agent:${thread.to_agent_ref}`} />
+      <Mention refId={`agent:${thread.to_agent_ref}`} interactive={!onOpen} />
       <span className="flex-none">{state}</span>
       {title && <span className="min-w-0 truncate">· {title}</span>}
     </>

@@ -8,6 +8,7 @@ export const en: Translations = {
     otherDay: '{{weekday}} · {{date}}',
     unread: 'New messages',
     agentBadge: 'AGENT',
+    openAgentProfile: 'View {{name}} profile',
     actions: 'Message actions',
     replyTo: 'replying to',
     typingOne: '{{name}} is typing…',
@@ -1965,23 +1966,11 @@ export const en: Translations = {
       replyPending: 'Reply received. Waiting for the agent to continue…',
       access: 'The agent is missing access. After access is handled, reply to re-check; a reply does not grant access.',
     },
-    starters: {
-      ask: {
-        title: 'Ask a question',
-        prompt: 'Explain the current situation and suggest next steps.',
-      },
-      plan: {
-        title: 'Make a plan',
-        prompt: 'Create an action plan for this task with clear steps.',
-      },
-      analyze: {
-        title: 'Analyze data',
-        prompt: 'Analyze recent data and write a report summarizing the key points.',
-      },
-      tools: {
-        title: 'Use tools',
-        prompt: 'Use the appropriate tools to handle this request.',
-      },
+    greeting: {
+      help: 'What can <b>{{agent}}</b> help you with today?',
+      listen: 'Ask away — <b>{{agent}}</b> is listening.',
+      start: 'Start with a question; <b>{{agent}}</b> will handle the rest.',
+      tricky: 'Something tricky? Tell <b>{{agent}}</b> about it.',
     },
     sidePanel: {
       region: 'Progress, outputs and context',

@@ -142,9 +142,9 @@ describe('Sơ đồ phân cấp agent trên Workspace', () => {
   });
 });
 
-function renderProfile(agentId: string, onConfigure = vi.fn()) {
+function renderProfile(agentId: string, onConfigure = vi.fn(), directory = directoryValue()) {
   render(
-    <WithDirectory>
+    <WithDirectory value={directory}>
       <RegistryAgentProfile agentId={agentId} devUser={MANAGER} tasks={[]} onClose={vi.fn()} onSelectAgent={vi.fn()}
         onSelectTask={vi.fn()} onStartConversation={vi.fn()} onConfigureAgent={onConfigure} onOpenConversation={vi.fn()} />
     </WithDirectory>
@@ -173,5 +173,13 @@ describe('RegistryAgentProfile', () => {
     expect(screen.queryByRole('button', { name: 'Xem cấu hình agent' })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mở cuộc trò chuyện' })).toBeEnabled();
+  });
+
+  it('người chỉ xem (không chạy được agent, can_execute = false): không có nút mở cuộc trò chuyện', async () => {
+    stubDenied();
+    renderProfile(SPECIALIST, vi.fn(), directoryValue({
+      agents: AGENTS.map((agent) => (agent.agent_id === SPECIALIST ? { ...agent, can_execute: false } : agent)) }));
+    expect(await screen.findByText('Cấu hình agent chỉ hiện với người có quyền agent.read.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mở cuộc trò chuyện' })).not.toBeInTheDocument();
   });
 });

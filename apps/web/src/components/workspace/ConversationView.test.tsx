@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiError, type Message, type RequestView, type RunView } from '../../api/client';
 import { DEV_PERSONAS } from '../../api/identities';
 import { WithDirectory, MANAGER, task } from '../../test/fixtures';
-import { jsonResponse, stubFetch } from '../../test/apiStub';
+import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 import { formatPausedSince } from './pausedSince';
 import { changeLanguage } from '../../i18n';
 import { ConversationView } from './ConversationView';
@@ -1083,8 +1083,9 @@ describe('ConversationView — cuộn và khung soạn', () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: 'smooth' });
   });
 
-  it('hội thoại riêng không có hàng đầu trang riêng (tên agent ở thanh trên cùng); menu "+" của ô soạn có "Nhắc agent hoặc người" và "Chọn skill"', () => {
-    const agents = [{ agent_id: AGENT, name: 'Điều phối mẫu', description: 'Điều phối việc kho' }];
+  it('hội thoại riêng không có hàng đầu trang riêng (tên agent ở thanh trên cùng); menu "+" của ô soạn có "Chọn skill", không có "@"', () => {
+    const agents = [{ agent_id: AGENT, name: 'Điều phối mẫu', description: 'Điều phối việc kho' },
+      { agent_id: 'stock-analyst', name: 'Phân tích mẫu', description: '' }];
     view({ ...RUNNING, agentOptions: agents });
     expect(screen.queryByTestId('direct-header')).toBeNull();
     const input = screen.getByRole('combobox') as HTMLTextAreaElement;
@@ -1099,13 +1100,12 @@ describe('ConversationView — cuộn và khung soạn', () => {
     // Có chữ thì "/" không chèn được (menu skill chỉ mở khi "/" đứng đầu ô trống).
     openMenu();
     expect(screen.getByRole('menuitem', { name: /Chọn skill/ })).toBeDisabled();
-    fireEvent.click(screen.getByRole('menuitem', { name: /Nhắc agent hoặc người/ }));
-    expect(input.value).toBe('/ @');
-    fireEvent.change(input, { target: { value: 'Nhờ' } });
-    openMenu();
-    fireEvent.click(screen.getByRole('menuitem', { name: /Nhắc agent hoặc người/ }));
-    expect(input.value).toBe('Nhờ @');
-    expect(within(screen.getByRole('listbox')).getByRole('option', { name: /Điều phối mẫu/ })).toBeInTheDocument();
+    // Chat riêng không nhắc agent: không có mục "@" trong menu, gợi ý ô soạn không nhắc "@", gõ "@" không mở danh sách.
+    expect(screen.queryByRole('menuitem', { name: /Nhắc agent hoặc người/ })).toBeNull();
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input.placeholder).not.toContain('@');
+    fireEvent.change(input, { target: { value: '@' } });
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 
   it('ở đáy thì tin mới tự cuộn theo; tự gửi tin thì luôn về đáy', () => {
@@ -1123,14 +1123,15 @@ describe('ConversationView — cuộn và khung soạn', () => {
     expect(scrollTo).toHaveBeenCalledTimes(2);
   });
 
-  it('thẻ gợi ý chỉ điền vào ô nhập và focus, không gửi', () => {
-    const onSendMessage = vi.fn();
-    view({ onSendMessage });
-    fireEvent.click(screen.getByRole('button', { name: /Đặt câu hỏi/ }));
-    const input = screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' });
-    expect(input).toHaveValue('Giải thích tình hình hiện tại và đề xuất các bước tiếp theo.');
-    expect(input).toHaveFocus();
-    expect(onSendMessage).not.toHaveBeenCalled();
+  it('màn trống: không còn thẻ gợi ý; câu chào có tên agent nằm giữa mascot và khung soạn, cố định theo agent', () => {
+    const { unmount } = view({});
+    expect(screen.queryByRole('button', { name: /Đặt câu hỏi|Lập kế hoạch|Phân tích dữ liệu|Sử dụng công cụ/ })).toBeNull();
+    const greeting = screen.getByTestId('empty-greeting');
+    expect(greeting).toHaveTextContent('Điều phối mẫu');
+    const first = greeting.textContent;
+    unmount();
+    view({});
+    expect(screen.getByTestId('empty-greeting').textContent).toBe(first);
   });
 
   it('menu "+" chỉ có mục dùng được: không đính kèm được thì không có "Đính kèm"/"File của hội thoại"', () => {
@@ -2069,5 +2070,51 @@ describe('Spec 062 §5–6: #n, thẻ việc ghim, phòng không tự trả lờ
     update({ history, requests: [numbered(1), numbered(2, { status: 'finished' })],
       runs: { 'run-1': run({ run_id: 'run-1' }), 'run-2': run({ run_id: 'run-2', status: 'succeeded' }) } });
     expect(screen.getAllByTestId('pinned-task').map((card) => card.getAttribute('data-number'))).toEqual(['1']);
+  });
+});
+
+describe('bấm agent trong chat mở hồ sơ agent ở khung bên phải (như sơ đồ agent ở Workspace)', () => {
+  const stubProfile = () => stubFetch((url) => {
+    if (url.includes('/configuration')) return errorResponse(403, 'forbidden', 'Không được phép');
+    if (url.includes('/api/v1/routines')) return jsonResponse({ items: [], next_cursor: null });
+    return undefined;
+  });
+  const profile = (name: string) => screen.queryByRole('complementary', { name: `Hồ sơ ${name}` });
+
+  it('chat riêng: bấm tên/avatar agent mở hồ sơ; "Mở cuộc trò chuyện" gọi lên App; ✕ đóng', async () => {
+    stubProfile();
+    const onStartAgentConversation = vi.fn();
+    view({ history: [USER_MESSAGE, AGENT_MESSAGE], onStartAgentConversation });
+    const openers = screen.getAllByRole('button', { name: 'Xem hồ sơ Điều phối mẫu' });
+    expect(openers).toHaveLength(2); // avatar và tên ở đầu hàng tin
+    fireEvent.click(openers[1]);
+    const pane = await screen.findByTestId('agent-profile-pane');
+    expect(profile('Điều phối mẫu')).toBeInTheDocument();
+    fireEvent.click(within(pane).getByRole('button', { name: 'Mở cuộc trò chuyện' }));
+    expect(onStartAgentConversation).toHaveBeenCalledWith(AGENT);
+    fireEvent.click(within(pane).getByRole('button', { name: 'Đóng' }));
+    expect(screen.queryByTestId('agent-profile-pane')).toBeNull();
+  });
+
+  it('@nhắc agent trong tin bấm được, mở hồ sơ agent được nhắc', async () => {
+    stubProfile();
+    const mention = message({ message_id: 'msg-mention', text: '@Phân tích mẫu xem tồn kho', addressed_to: ['agent:stock-analyst'] });
+    view({ history: [mention] });
+    fireEvent.click(screen.getByRole('button', { name: '@Phân tích mẫu' }));
+    expect(await screen.findByTestId('agent-profile-pane')).toBeInTheDocument();
+    expect(profile('Phân tích mẫu')).toBeInTheDocument();
+  });
+
+  it('phòng: bảng thành viên — bấm agent đóng bảng và mở hồ sơ agent', async () => {
+    stubProfile();
+    const room = { room_id: 'phong-mau', name: 'Phòng mẫu', lead_agent_id: AGENT, agent_ids: ['stock-analyst'],
+      conversation_id: 'conv-1', members: [] } as unknown as Props['room'];
+    view({ room, conversation: { conversation_id: 'conv-1', target_agent_id: AGENT, created_at: '2026-09-25T00:00:00Z',
+      title: null, version: 1, kind: 'room', room_id: 'phong-mau' } as Props['conversation'] });
+    fireEvent.click(screen.getByRole('button', { name: 'Thành viên (2)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xem hồ sơ Phân tích mẫu' }));
+    expect(screen.queryByRole('list', { name: 'Agent' })).toBeNull();
+    expect(await screen.findByTestId('agent-profile-pane')).toBeInTheDocument();
+    expect(profile('Phân tích mẫu')).toBeInTheDocument();
   });
 });

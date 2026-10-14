@@ -88,9 +88,12 @@ describe('i18n các màn chính', () => {
     expect(missing).not.toHaveBeenCalled();
   });
 
-  it('Hội thoại trống (agent đích, thẻ gợi ý, khung soạn tin) ở tiếng Anh', () => {
+  it('Hội thoại trống (agent đích, câu chào, khung soạn tin) ở tiếng Anh', () => {
+    // Câu chào có tên agent (dữ liệu, không phải chữ giao diện): đặt tên tiếng Anh cho cả danh bạ thành viên.
+    const members = new Map(directoryValue().members);
+    members.set(AGENT, { ...members.get(AGENT)!, display_name: 'Coordinator' });
     const { container } = render(
-      <WithDirectory value={directoryValue({ agents: [{ agent_id: AGENT, name: 'Coordinator', description: 'x' }] })}>
+      <WithDirectory value={directoryValue({ members, agents: [{ agent_id: AGENT, name: 'Coordinator', description: 'x' }] })}>
         <ConversationView {...conversationProps({ conversation: null })} />
       </WithDirectory>
     );

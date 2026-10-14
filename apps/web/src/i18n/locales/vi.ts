@@ -9,6 +9,7 @@ export const vi = {
     otherDay: '{{weekday}} · {{date}}',
     unread: 'Tin mới',
     agentBadge: 'AGENT',
+    openAgentProfile: 'Xem hồ sơ {{name}}',
     actions: 'Thao tác với tin',
     replyTo: 'trả lời',
     typingOne: '{{name}} đang nhập…',
@@ -1972,23 +1973,11 @@ export const vi = {
       replyPending: 'Đã nhận câu trả lời. Đang chờ agent tiếp tục…',
       access: 'Agent đang thiếu quyền. Sau khi quyền được xử lý, trả lời để kiểm tra lại; câu trả lời không tự cấp quyền.',
     },
-    starters: {
-      ask: {
-        title: 'Đặt câu hỏi',
-        prompt: 'Giải thích tình hình hiện tại và đề xuất các bước tiếp theo.',
-      },
-      plan: {
-        title: 'Lập kế hoạch',
-        prompt: 'Lập kế hoạch hành động cho công việc này với các bước rõ ràng.',
-      },
-      analyze: {
-        title: 'Phân tích dữ liệu',
-        prompt: 'Phân tích dữ liệu gần đây và tạo báo cáo tóm tắt các điểm quan trọng.',
-      },
-      tools: {
-        title: 'Sử dụng công cụ',
-        prompt: 'Sử dụng các công cụ phù hợp để xử lý yêu cầu này.',
-      },
+    greeting: {
+      help: 'Hôm nay <b>{{agent}}</b> giúp gì được cho bạn?',
+      listen: 'Cứ hỏi thẳng — <b>{{agent}}</b> đang nghe đây.',
+      start: 'Bắt đầu bằng một câu hỏi, phần còn lại để <b>{{agent}}</b> lo.',
+      tricky: 'Có việc gì khó? Kể <b>{{agent}}</b> nghe thử.',
     },
     sidePanel: {
       region: 'Tiến độ, đầu ra và ngữ cảnh',

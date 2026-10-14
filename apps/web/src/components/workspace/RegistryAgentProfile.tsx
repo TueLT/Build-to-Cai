@@ -47,6 +47,7 @@ export function agentStatus(
  */
 export function RegistryAgentProfile({
   agentId, devUser, tasks, onClose, onSelectAgent, onSelectTask, onStartConversation, onConfigureAgent, onOpenConversation,
+  embedded = false,
 }: {
   agentId: string;
   devUser: string;
@@ -57,6 +58,8 @@ export function RegistryAgentProfile({
   onStartConversation?: (agentId: string) => void;
   onConfigureAgent?: (agentId: string) => void;
   onOpenConversation?: (id: string) => void;
+  /** Nằm trong khung bên phải của màn hội thoại (không phải Inspector trượt của App): chiếm đủ khung, tự cuộn. */
+  embedded?: boolean;
 }) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<'profile' | 'work' | 'routines' | 'memory'>('profile');
@@ -69,6 +72,8 @@ export function RegistryAgentProfile({
 
   const summary = hierarchy.agents.find((agent) => agent.agent_id === agentId);
   const memberEntry = directory.members.get(agentId);
+  // Không biết quyền (danh bạ dự phòng, thiếu `can_execute`) thì vẫn hiện nút như trước.
+  const canExecute = summary?.can_execute !== false;
   const details = memberEntry?.agent ?? null;
   const name = config.data?.name ?? summary?.name ?? memberEntry?.display_name ?? agentId;
   const intro = (config.data?.description || config.data?.role || summary?.description || memberEntry?.position || '').trim();
@@ -89,7 +94,8 @@ export function RegistryAgentProfile({
   );
 
   return (
-    <aside className="inspector" aria-label={`${t('inspector.profile')} ${name}`}>
+    <aside className={embedded ? 'no-scrollbar h-full w-full overflow-y-auto p-5' : 'inspector'}
+      aria-label={`${t('inspector.profile')} ${name}`}>
       <div className="inspect-header flex items-center justify-between border-b border-[var(--border)] mb-4">
         <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">{t('inspector.profile')}</span>
         <button type="button" onClick={onClose} className="icon-button" title={t('common.close')} aria-label={t('common.close')}>
@@ -191,12 +197,15 @@ export function RegistryAgentProfile({
           ))}
 
           <div className="grid gap-2 pt-2">
-            {/* Backend quyết định agent nào mở hội thoại được; lỗi hiện ở vùng nội dung. */}
-            <button type="button" className="btn w-full" disabled={!onStartConversation}
-              onClick={() => onStartConversation?.(agentId)}>
-              <MorphIcon icon={MessageSquare} size={14} />
-              {t('inspector.openConversation')}
-            </button>
+            {/* Chỉ người chạy được agent (`agent.execute`, `can_execute` của danh bạ) mới thấy nút mở hội thoại; người
+                chỉ xem sơ đồ không có nút. Backend vẫn kiểm lại khi mở; lỗi hiện ở vùng nội dung. */}
+            {canExecute && (
+              <button type="button" className="btn w-full" disabled={!onStartConversation}
+                onClick={() => onStartConversation?.(agentId)}>
+                <MorphIcon icon={MessageSquare} size={14} />
+                {t('inspector.openConversation')}
+              </button>
+            )}
             {config.data && onConfigureAgent && (
               <button type="button" className="btn ghost w-full" onClick={() => onConfigureAgent(agentId)}>
                 <MorphIcon icon={Settings} size={14} />

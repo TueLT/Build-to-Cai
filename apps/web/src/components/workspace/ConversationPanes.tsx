@@ -13,10 +13,11 @@ import type { FollowUp } from './followUps';
 import type { SentMessage } from './ConversationView';
 
 /**
- * Khung bên phải của màn hội thoại: mỗi lúc chỉ một thứ — bảng Tiến độ hoặc một luồng. `from: 'progress'`: luồng mở từ
- * Tiến độ, có nút quay lại Tiến độ.
+ * Khung bên phải của màn hội thoại: mỗi lúc chỉ một thứ — bảng Tiến độ, một luồng, hoặc hồ sơ một agent (bấm agent trong
+ * chat, như sơ đồ agent ở Workspace). `from: 'progress'`: luồng mở từ Tiến độ, có nút quay lại Tiến độ.
  */
-export type RightPane = null | { kind: 'progress' } | { kind: 'thread'; id: string; from?: 'progress' };
+export type RightPane = null | { kind: 'progress' } | { kind: 'thread'; id: string; from?: 'progress' }
+  | { kind: 'agent'; id: string };
 
 /** Spec 055 §3: khung bên phải (Tiến độ hoặc một luồng) nằm cạnh chat từ độ rộng này; hẹp hơn (điện thoại) thì toàn trang. */
 const TASK_PANEL_SIDE_QUERY = '(min-width: 1024px)';
@@ -25,7 +26,7 @@ const TASK_PANEL_SIDE_QUERY = '(min-width: 1024px)';
  * hẹp hơn thì toàn trang. */
 export function ConversationRightPane({ pane, onChangePane, conversationId, latestRootRun, runs, messageByRunId,
   progressThreads, threads, viewerId, palette, steerFor, onFollowUpTask, sending, followUpsOf, pendingFollowUpsOf, onReply,
-  onOpenNested, onOpenFull }: {
+  onOpenNested, onOpenFull, renderAgentProfile }: {
   pane: RightPane;
   onChangePane: (pane: RightPane) => void;
   conversationId: string | null;
@@ -47,12 +48,15 @@ export function ConversationRightPane({ pane, onChangePane, conversationId, late
   onReply: (run: RunView, text: string) => void;
   onOpenNested: (threadId: string) => void;
   onOpenFull?: (threadId: string) => void;
+  /** Hồ sơ agent (`pane.kind = 'agent'`). */
+  renderAgentProfile: (agentId: string) => React.ReactNode;
 }) {
   const { t } = useTranslation();
   const side = useMediaQuery(TASK_PANEL_SIDE_QUERY);
   const openTaskId = pane?.kind === 'thread' ? pane.id : null;
   const showProgress = pane?.kind === 'progress' && !!latestRootRun;
-  if (!showProgress && !(conversationId && openTaskId)) return null;
+  const agentId = pane?.kind === 'agent' ? pane.id : null;
+  if (!showProgress && !agentId && !(conversationId && openTaskId)) return null;
 
   /* Bảng Tiến độ: header mỏng (tiêu đề + ✕, cùng kiểu header khung luồng) để đóng được cả khi khung chiếm toàn trang trên
      điện thoại. */
@@ -76,11 +80,14 @@ export function ConversationRightPane({ pane, onChangePane, conversationId, late
     </section>
   ) : null;
 
+  const frame = side
+    ? 'flex max-h-full w-[min(400px,40%)] flex-none self-stretch overflow-hidden border-l border-[var(--border)] bg-[var(--card)]'
+    : 'fixed inset-0 z-40 flex overflow-hidden bg-[var(--card)]';
+  // Hồ sơ agent tự là một <aside> có nhãn "Hồ sơ <tên>"; khung chỉ là vỏ.
+  if (agentId) return <div className={frame} data-testid="agent-profile-pane">{renderAgentProfile(agentId)}</div>;
+
   return (
-    <aside aria-label={progress ? t('conversation.sidePanel.region') : t('taskPanel.region')}
-      className={side
-        ? 'flex max-h-full w-[min(400px,40%)] flex-none self-stretch overflow-hidden border-l border-[var(--border)] bg-[var(--card)]'
-        : 'fixed inset-0 z-40 flex overflow-hidden bg-[var(--card)]'}>
+    <aside aria-label={progress ? t('conversation.sidePanel.region') : t('taskPanel.region')} className={frame}>
       {progress ?? (conversationId && openTaskId && (
         <TaskPanel key={openTaskId} conversationId={conversationId} threadId={openTaskId}
           devUser={viewerId} threads={threads} runs={runs} palette={palette} steerFor={steerFor}
