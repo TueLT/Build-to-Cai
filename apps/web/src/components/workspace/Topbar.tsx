@@ -18,6 +18,7 @@ import {
   Bell,
   ArrowRight,
   X,
+  Languages,
 } from 'lucide';
 import { changeLanguage } from '../../i18n';
 import { useHumanizeRefs } from './identityDisplay';
@@ -354,16 +355,16 @@ const TopbarView: React.FC<TopbarProps> = ({
           <MorphIcon icon={theme === 'light' ? Moon : Sun} size={16} spring="snappy" />
         </button>
 
-        {/* Nút chuyển đổi ngôn ngữ VI / EN */}
+        {/* Nút chuyển đổi ngôn ngữ VI / EN: icon ngôn ngữ + mã chữ thường-đậm vừa, để không trông như chữ viết tắt trên avatar. */}
         <button
           type="button"
           onClick={toggleLanguage}
-          className="flex items-center justify-center h-8 px-2.5 rounded-[var(--radius-md)] hover:bg-[var(--secondary)] text-[var(--foreground)] transition-colors text-xs font-semibold cursor-pointer min-w-[32px]"
+          className="flex h-8 min-w-[32px] cursor-pointer items-center justify-center gap-1 rounded-[var(--radius-md)] px-2 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
           aria-label={t('common.switchLanguage')}
+          title={t('common.switchLanguage')}
         >
-          <span className="text-xs font-bold tracking-wider uppercase">
-            {isVi ? 'VI' : 'EN'}
-          </span>
+          <MorphIcon icon={Languages} size={15} />
+          <span aria-hidden="true" className="text-xs font-medium">{isVi ? 'VI' : 'EN'}</span>
         </button>
 
         {/* Inspector Toggle — chỉ hiện ở trang có panel chi tiết agent/task liên quan */}
