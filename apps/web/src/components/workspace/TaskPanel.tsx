@@ -169,7 +169,7 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
   const backButton = !page && onBack ? (
     <button type="button" onClick={onBack} data-testid="task-panel-back" aria-label={t('taskPanel.backToProgressLabel')}
       title={t('taskPanel.backToProgressLabel')}
-      className="flex h-7 flex-none items-center gap-1 rounded-md px-1.5 text-xs font-medium text-[var(--blue)] hover:bg-[var(--secondary)]">
+      className="flex h-7 flex-none items-center gap-1 rounded-md px-1.5 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]">
       <MorphIcon icon={ArrowLeft} size={13} /> {t('taskPanel.backToProgress')}
     </button>
   ) : null;
@@ -248,7 +248,7 @@ export function TaskPanel({ conversationId, threadId, devUser, threads, runs = {
         </dl>
 
         {thread.parent_thread_id && (
-          <button type="button" className="mx-4 mt-2 self-start text-[length:var(--chat-small)] text-[var(--blue)] hover:underline"
+          <button type="button" className="mx-4 mt-2 self-start text-[length:var(--chat-small)] link"
             onClick={() => onOpenThread(thread.parent_thread_id!)}>
             {t('threads.parentThread')}
           </button>
@@ -585,7 +585,7 @@ export function ThreadItem({ item, fromRef, devUser, name, onOpenSubThread, onOp
                 <span aria-hidden="true">→</span><Mention refId={`agent:${item.to_agent_ref}`} />
               </span>
             )}
-            {item.kind === 'guidance' && <span className="font-semibold text-[var(--blue)]">{t('taskPanel.steerTag')}</span>}
+            {item.kind === 'guidance' && <span className="font-semibold text-[var(--info)]">{t('taskPanel.steerTag')}</span>}
             {item.kind !== 'guidance' && item.kind !== 'reply' && (
               <span className={item.kind === 'failure' ? 'text-[var(--red)]' : 'text-[var(--muted-foreground)]'}>{verb}</span>
             )}
@@ -618,7 +618,7 @@ export function ThreadItem({ item, fromRef, devUser, name, onOpenSubThread, onOp
         </span>
         {item.text && <span className="min-w-0 flex-1 truncate text-[var(--muted-foreground)]" title={item.text}>{item.text}</span>}
         {item.sub_thread_id && (
-          <button type="button" className="flex-none text-[var(--blue)] hover:underline" onClick={() => onOpenSubThread(item.sub_thread_id!)}>
+          <button type="button" className="flex-none link" onClick={() => onOpenSubThread(item.sub_thread_id!)}>
             {t('threads.open')} →
           </button>
         )}
@@ -643,7 +643,7 @@ export function ThreadItem({ item, fromRef, devUser, name, onOpenSubThread, onOp
       <div className="flex flex-wrap items-center gap-x-2 text-[length:var(--chat-meta)] font-semibold text-[var(--muted-foreground)]">
         <span>{label}</span>
         {item.in_main_conversation && onOpenMain && (
-          <button type="button" className="font-normal text-[var(--blue)] hover:underline" onClick={onOpenMain}>
+          <button type="button" className="font-normal link" onClick={onOpenMain}>
             {t('threads.item.inMain')}
           </button>
         )}

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Hash, Lock, Share2 } from 'lucide';
 import type { ConversationView, Message, RoomView } from '../../api/client';
 import { AvatarGroup } from '../common/AvatarGroup';
+import { toast } from '../common/Toaster';
 import { MorphIcon } from '../common/MorphIcon';
 import { useRefDisplay } from './identityDisplay';
 import { AgentAvatarBox, PersonAvatar } from './MessageRow';
@@ -215,7 +216,7 @@ export function RoomBar({ room, viewer, running, children }: {
       </BarPopover>
       <BarPopover testId="room-running" label={t('rooms.running', { count: running.length })} trigger={(
         <>
-          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${running.length ? 'bg-[var(--blue)]' : 'bg-[var(--border)]'}`} />
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${running.length ? 'bg-[var(--info)]' : 'bg-[var(--border)]'}`} />
           <span className="hidden md:inline">{t('rooms.running', { count: running.length })}</span>
           <span aria-hidden="true" className="md:hidden">{running.length}</span>
         </>
@@ -264,7 +265,6 @@ export function PrivateAnswerNote({ message, onShare }: { message: Message; onSh
   const { t } = useTranslation();
   const [kept, setKept] = React.useState(() => readKept().includes(message.message_id));
   const [sharing, setSharing] = React.useState(false);
-  const [failed, setFailed] = React.useState(false);
   // Chia sẻ cho người không đọc được nguồn là tiết lộ nội dung: hỏi lại một lần trước khi gọi API.
   const [confirming, setConfirming] = React.useState(false);
   const keep = () => {
@@ -275,8 +275,7 @@ export function PrivateAnswerNote({ message, onShare }: { message: Message; onSh
   };
   const share = async () => {
     setSharing(true);
-    setFailed(false);
-    try { await onShare(message.message_id); } catch { setFailed(true); } finally { setSharing(false); setConfirming(false); }
+    try { await onShare(message.message_id); } catch { toast(t('rooms.private.shareFailed'), { severity: 'error' }); } finally { setSharing(false); setConfirming(false); }
   };
   return (
     <div data-testid="private-answer" className="msg-prose flex w-full flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)] px-3 py-1.5 text-[length:var(--chat-meta)] text-[var(--muted-foreground)]">
@@ -284,7 +283,6 @@ export function PrivateAnswerNote({ message, onShare }: { message: Message; onSh
       <span className="min-w-0 flex-1">
         {kept ? t('rooms.private.kept') : confirming ? t('rooms.private.confirm') : t('rooms.private.note')}
       </span>
-      {failed && <span role="alert" className="text-[var(--red)]">{t('rooms.private.shareFailed')}</span>}
       {!kept && confirming && (
         <span className="flex gap-1.5">
           <button type="button" className="btn primary !h-7 gap-1 !px-2 text-xs" disabled={sharing} onClick={() => void share()}>

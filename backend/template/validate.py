@@ -14,6 +14,7 @@ from domain.payload_schema import schema_issues
 from governance.auth.actions import ACTION_REGISTRY, ResourceType
 from runtime_config import ConfigurationError, positive_number, run_budgets_from_env, token_time_budgets_from_env
 from template.connectors import CONNECTORS, DIRECTORY_REF_PREFIX, McpParams, WRITE_TIERS
+from template.connector_units import template_units
 from template.errors import Issue, field_path, pydantic_issues
 from template.model import BUILTIN_TOOLS, Template, renamed_tool_hint
 from template.secret_scan import scan_data, scan_file_text, scan_text
@@ -269,8 +270,15 @@ def validate_template(
                 "org": key == template.org_id}[prefix]
 
     # Role của con người.
+    units = template_units(template.tools)
     for i, role in enumerate(template.roles):
         loc = ("roles", i)
+        # Spec 069: policy role chỉ khai trên đơn vị có tool MCP trong Template (gõ sai đơn vị thì không chặn gì).
+        for unit in role.connectors:
+            if unit not in units:
+                known = ", ".join(sorted(units)) or "không có"
+                issues.append(Issue(ROLES_FILE, field_path((*loc, "connectors", unit)),
+                                    f"'{unit}' không phải đơn vị connector của tool MCP nào trong Template (đang có: {known})"))
         if role.reports_to is not None:
             if role.reports_to in agents:
                 issues.append(Issue(ROLES_FILE, field_path((*loc, "reports_to")), f"con người không báo cáo cho agent '{role.reports_to}'"))
@@ -470,6 +478,7 @@ def validate_template(
 
     issues += _shared_instruction_issues(template, shared_max)
     issues += _room_issues(template, role_ids, agents)
+    issues += _widget_issues(template, role_ids)
 
     for path, text in sorted(template.files.items()):
         reason = scan_file_text(text)
@@ -503,6 +512,27 @@ def _room_issues(template: Template, role_ids: set[str], agents: dict) -> list[I
             if ref != room.lead and ref in agents and ref not in lead.delegates:
                 issues.append(Issue(ROOMS_FILE, field_path((*loc, "agents", j)),
                                     f"agent '{ref}' không nằm trong delegates của lead '{room.lead}'"))
+    return issues
+
+
+def _widget_issues(template: Template, role_ids: set[str]) -> list[Issue]:
+    """Thẻ widget của Template (Spec 068 §2): `widget_key` không trùng, `roles` là role của Template, và HTML qua
+    `widget_html_problem` (rỗng, quá dài, tài liệu đầy đủ, tham chiếu mạng, bộ nhớ trình duyệt) — kiểm khi có byte (Template
+    đọc từ thư mục); Template dựng từ DB đã kiểm lúc seed. Lỗi chỉ đúng file thẻ."""
+    from harness.runtime.types import parse_widget_header, widget_html_problem
+
+    issues = _duplicates((w.file.path, w.widget_key, ("widget_key",), "widget_key") for w in template.widgets)
+    for widget in template.widgets:
+        for j, role in enumerate(widget.roles):
+            if role not in role_ids:
+                issues.append(Issue(widget.file.path, f"roles[{j}]", f"role '{role}' không tồn tại"))
+        content = template.skill_blob(widget.file.sha256)
+        if content is None:
+            continue
+        _, html = parse_widget_header(content.decode("utf-8", errors="replace"))
+        problem = widget_html_problem(html)
+        if problem:
+            issues.append(Issue(widget.file.path, "", problem))
     return issues
 
 

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Sparkles } from 'lucide';
 import type { SkillOption } from '../../api/client';
 import { MorphIcon } from '../common/MorphIcon';
-import { LoadingSpinner } from '../common/Loading';
+import { LoadingText } from '../common/Loading';
 
 /** Skill của agent đích: `skill_options` của `GET /agents/{id}/configuration`, chỉ những skill đang bind. */
 export type LoadSkills = (agentId: string, signal: AbortSignal) => Promise<SkillOption[]>;
@@ -93,7 +93,7 @@ export function useSkillSlashMenu({ value, setValue, agentId, loadSkills }: {
         <span className="font-normal normal-case tracking-normal">{t('conversation.skillHelp')}</span>
       </div>
       {skills.status === 'loading' || skills.status === 'idle' ? (
-        <LoadingSpinner label={t('conversation.skillsLoading')} className="px-3 py-2.5" />
+        <LoadingText label={t('conversation.skillsLoading')} className="px-3 py-2.5" />
       ) : skills.status === 'error' ? (
         <p className="px-3 py-2.5 text-xs text-[var(--red)]">{t('conversation.skillsError')}</p>
       ) : items.length === 0 ? (
@@ -114,7 +114,7 @@ export function useSkillSlashMenu({ value, setValue, agentId, loadSkills }: {
                 index === activeIndex ? 'bg-[var(--secondary)] text-[var(--foreground)]' : 'text-[var(--foreground)]'
               }`}
             >
-              <MorphIcon icon={Sparkles} size={13} className="mt-1 flex-none text-[var(--blue)]" />
+              <MorphIcon icon={Sparkles} size={13} className="mt-1 flex-none text-[var(--muted-foreground)]" />
               <span className="min-w-0">
                 <span className="block">
                   <span className="font-mono text-[12px]">/{skill.skill_id}</span>

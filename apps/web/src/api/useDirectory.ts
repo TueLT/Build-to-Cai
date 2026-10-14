@@ -20,6 +20,8 @@ export interface AgentOption {
   mascot_color?: AgentSummary['mascot_color'];
   /** Viewer chạy được agent (`agent.execute`, sửa đổi 12/10/2026 — F9); thiếu (danh bạ dự phòng) = không biết. */
   can_execute?: boolean;
+  /** Agent bind `template_update` (trợ lý quản trị, Spec 065): web hiện nút "Hỏi trợ lý" trên màn Quản trị cho agent này. */
+  administers_template?: boolean;
 }
 
 /** Agent viewer chạy được (thanh bên, mặc định "Giao cho"); không biết quyền (danh bạ dự phòng) thì giữ cả danh sách. */
@@ -46,8 +48,8 @@ export const useDirectory = () => useContext(DirectoryContext);
 async function loadAgentOptions(devUser: string, signal: AbortSignal): Promise<AgentOption[]> {
   try {
     const page = await listAllAgents({ devUser, signal });
-    return page.items.map(({ agent_id, name, description, mascot_color, can_execute }) => ({
-      agent_id, name, description, mascot_color, can_execute }));
+    return page.items.map(({ agent_id, name, description, mascot_color, can_execute, administers_template }) => ({
+      agent_id, name, description, mascot_color, can_execute, administers_template }));
   } catch (cause) {
     if (!(cause instanceof ApiError) || cause.kind !== 'forbidden') throw cause;
     const page = await listMembers({ devUser, signal, kind: 'agent' });

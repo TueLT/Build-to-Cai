@@ -2,9 +2,7 @@ import React, { useState } from 'react';
 import { formatBytes } from '../../lib/numbers';
 import { useTranslation } from 'react-i18next';
 import {
-  asApiError,
   deleteAgentMemoryContent,
-  describeApiError,
   getAgentMemory,
   getAgentMemoryContent,
   saveAgentMemoryContent,
@@ -12,6 +10,7 @@ import {
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { toastApiError, toastSuccess, toastWarning } from '../common/Toaster';
 import { LoadingRegion } from '../common/Loading';
 import { sectionClass, sectionHeadingClass } from './AgentFormParts';
 
@@ -55,17 +54,15 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
   const [loadingContent, setLoadingContent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [newPath, setNewPath] = useState('');
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
 
   const open = async (file: AgentMemoryFileView) => {
     setSelected(file);
-    setNotice(null);
     setLoadingContent(true);
     try {
       const content = await getAgentMemoryContent(agentId, file.path, { devUser });
       setDraft(content.content);
     } catch (cause) {
-      setNotice({ tone: 'warn', text: describeApiError(asApiError(cause)) });
+      toastApiError(cause);
       setSelected(null);
     } finally {
       setLoadingContent(false);
@@ -80,21 +77,20 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
     if (existing) {
       setNewPath('');
       await open(existing);
-      setNotice({ tone: 'warn', text: t('agentMemory.exists') });
+      toastWarning(t('agentMemory.exists'));
       return;
     }
     setBusy(true);
-    setNotice(null);
     try {
       const created = await saveAgentMemoryContent(agentId, path, '', { devUser });
       setNewPath('');
       setSelected({ path: created.path, revision: created.revision, size_bytes: created.size_bytes,
                     updated_at: created.updated_at });
       setDraft(created.content);
-      setNotice({ tone: 'ok', text: t('agentMemory.created') });
+      toastSuccess(t('agentMemory.created'));
       list.reload();
     } catch (cause) {
-      setNotice({ tone: 'warn', text: describeApiError(asApiError(cause)) });
+      toastApiError(cause);
     } finally {
       setBusy(false);
     }
@@ -103,13 +99,12 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
   const save = async () => {
     if (!selected || draft === null) return;
     setBusy(true);
-    setNotice(null);
     try {
       await saveAgentMemoryContent(agentId, selected.path, draft, { devUser });
-      setNotice({ tone: 'ok', text: t('agentMemory.saved') });
+      toastSuccess(t('agentMemory.saved'));
       list.reload();
     } catch (cause) {
-      setNotice({ tone: 'warn', text: describeApiError(asApiError(cause)) });
+      toastApiError(cause);
     } finally {
       setBusy(false);
     }
@@ -118,15 +113,14 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
   const remove = async () => {
     if (!selected) return;
     setBusy(true);
-    setNotice(null);
     try {
       const receipt = await deleteAgentMemoryContent(agentId, selected.path, { devUser });
-      setNotice({ tone: 'ok', text: t('agentMemory.deleted', { count: receipt.deleted.length }) });
+      toastSuccess(t('agentMemory.deleted', { count: receipt.deleted.length }));
       setSelected(null);
       setDraft(null);
       list.reload();
     } catch (cause) {
-      setNotice({ tone: 'warn', text: describeApiError(asApiError(cause)) });
+      toastApiError(cause);
     } finally {
       setBusy(false);
     }
@@ -151,7 +145,6 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
   const limits = list.data?.limits;
   return section(
     <div className="space-y-3 text-xs" data-testid="agent-memory">
-      <p className="text-[var(--muted-foreground)]">{t('agentMemory.explainer')}</p>
       <form
         className="flex items-center gap-2"
         data-testid="agent-memory-create"
@@ -159,7 +152,7 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
       >
         <input
           type="text"
-          className="flex-1 px-2 py-1 rounded border border-[var(--border)] bg-transparent mono"
+          className="control flex-1 mono"
           value={newPath}
           onChange={(event) => setNewPath(event.target.value)}
           placeholder={t('agentMemory.pathPlaceholder')}
@@ -221,7 +214,7 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
           </div>
           {loadingContent ? <LoadingRegion loading /> : (
             <textarea
-              className="w-full h-48 p-2 rounded border border-[var(--border)] bg-transparent mono"
+              className="control w-full h-48 mono"
               value={draft ?? ''}
               onChange={(event) => setDraft(event.target.value)}
               aria-label={t('agentMemory.editorLabel')}
@@ -234,11 +227,6 @@ export function AgentMemoryPanel({ agentId, devUser, heading }: { agentId: strin
             </p>
           )}
         </div>
-      )}
-      {notice && (
-        <p role="status" className={notice.tone === 'ok' ? 'text-emerald-600' : 'text-[var(--red)]'}>
-          {notice.text}
-        </p>
       )}
     </div>
   );

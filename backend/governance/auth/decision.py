@@ -32,6 +32,8 @@ class ReasonCode(StrEnum):
     REQUESTER_DENIED = "requester_denied"
     AGENT_DENIED = "agent_denied"
     SCOPE_DENIED = "scope_denied"
+    # Spec 069 D4: requester thiếu grant dùng tool vì policy của role trên connector (không phải vì thiếu agent.execute).
+    ROLE_CONNECTOR_DENIED = "role_connector_denied"
     OBLIGATION_UNSUPPORTED = "obligation_unsupported"
     EVALUATOR_ERROR = "evaluator_error"
 

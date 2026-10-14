@@ -10,10 +10,10 @@ export const ROW_COLUMNS = 'grid-cols-[minmax(170px,300px)_minmax(0,1fr)_64px]';
 
 /** Màu thanh theo trạng thái; class đầy đủ (không ghép chuỗi) để Tailwind quét được. */
 export const BAR_CLASS: Record<Span['status'], string> = {
-  ok: 'bg-[var(--green)]', error: 'bg-[var(--red)]', wait: 'bg-[var(--amber)]', running: 'bg-[var(--blue)] opacity-70',
+  ok: 'bg-[var(--green)]', error: 'bg-[var(--red)]', wait: 'bg-[var(--amber)]', running: 'bg-[var(--info)] opacity-70',
 };
 const DOT_CLASS: Record<Span['status'], string> = {
-  ok: 'bg-[var(--green)]', error: 'bg-[var(--red)]', wait: 'bg-[var(--amber)]', running: 'bg-[var(--blue)]',
+  ok: 'bg-[var(--green)]', error: 'bg-[var(--red)]', wait: 'bg-[var(--amber)]', running: 'bg-[var(--info)]',
 };
 
 /** Gợi ý theo loại lỗi của SDK LangSmith (backend chỉ trả tên loại, không trả nội dung lỗi). */
@@ -33,7 +33,7 @@ export function formatMs(ms: number, locale: string): string {
 export function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="rounded-lg border border-[var(--border)] bg-[var(--sidebar)] px-3 py-2">
-      <p className="text-[11px] text-[var(--muted-foreground)]">{label}</p>
+      <p className="text-xs text-[var(--muted-foreground)]">{label}</p>
       <div className="text-base font-semibold tabular-nums">{value}</div>
     </div>
   );
@@ -42,7 +42,7 @@ export function Stat({ label, value }: { label: string; value: React.ReactNode }
 export function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button type="button" aria-pressed={active} onClick={onClick}
-      className={`rounded-full border px-2.5 py-0.5 text-xs ${active ? 'border-transparent bg-[var(--blue)] text-white' : 'border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}>
+      className={`rounded-full border px-2.5 py-0.5 text-xs ${active ? 'border-transparent bg-[var(--selected)] text-[var(--background)]' : 'border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}>
       {children}
     </button>
   );
@@ -131,7 +131,7 @@ export function SpanList({ tree, totalMs, mode, locale }: { tree: SpanTree; tota
   return (
     <>
       {mode === 'timeline' ? (
-        <div className={`grid ${ROW_COLUMNS} items-end gap-2.5 text-[11px] text-[var(--muted-foreground)]`} aria-hidden="true">
+        <div className={`grid ${ROW_COLUMNS} items-end gap-2.5 text-xs text-[var(--muted-foreground)]`} aria-hidden="true">
           <span />
           <div className="flex justify-between">{TICKS.map((tick) => <span key={tick}>{formatMs(Math.round((totalMs * tick) / 100), locale)}</span>)}</div>
           <span />
@@ -157,7 +157,7 @@ export function SpanList({ tree, totalMs, mode, locale }: { tree: SpanTree; tota
                     {mode === 'tree' ? <span className={`h-2 w-2 flex-none rounded-full ${DOT_CLASS[span.status]}`} aria-hidden="true" /> : null}
                     <span className="flex-none rounded border border-[var(--border)] px-1 text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]">{t(`admin.trace.kind.${span.kind}`)}</span>
                     <span className="truncate" title={span.name}>{span.name}</span>
-                    {isCollapsed && hasChildren ? <span className="flex-none text-[11px] text-[var(--muted-foreground)]">+{tree.childCount.get(span.span_id)}</span> : null}
+                    {isCollapsed && hasChildren ? <span className="flex-none text-xs text-[var(--muted-foreground)]">+{tree.childCount.get(span.span_id)}</span> : null}
                   </button>
                 </div>
                 {mode === 'timeline' ? (

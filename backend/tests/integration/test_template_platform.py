@@ -183,6 +183,8 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
     runnable = {a["agent_id"]: a["can_execute"]
                 for a in client.get("/api/v1/agents", headers=headers(MANAGER)).json()["items"]}
     assert runnable[ORCH] is True
+    # Sửa đổi 13/10/2026: `administers_template` = agent bind `template_update` (trợ lý quản trị); Template mẫu không có agent nào.
+    assert not any(a["administers_template"] for a in client.get("/api/v1/agents", headers=headers(MANAGER)).json()["items"])
     assert not any(a["can_execute"] for a in client.get("/api/v1/agents", headers=headers(NO_ROLE)).json()["items"])
     assert client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(REVIEWER)).status_code == 403
     assert client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(DIRECTOR)).status_code == 200

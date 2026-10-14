@@ -57,7 +57,8 @@ def drive(agent_id: str) -> set[str]:
 FLEET_TOOLS = {
     # Spec 062 (sửa đổi 10/10/2026): A01 lập kế hoạch bằng built-in `plan_update` (+ skill planning-work).
     # Spec 067 §2 (sửa 13/10/2026): A01 tự lấy spec dashboard dựng sẵn (miền kpi) — không giao việc cho dashboard.
-    A01: {"plan_update", "sandbox_run", "files_list", "files_read", "files_save", "fleet_get_dashboard"},
+    # Workspace Intelligent UI (PR #157, Spec 068): A01 dựng thẻ widget HTML bằng built-in `widget_render`.
+    A01: {"plan_update", "sandbox_run", "files_list", "files_read", "files_save", "widget_render", "fleet_get_dashboard"},
     # Spec 035: danh mục ổn định (geo, calendar…) là Sheet trên Drive — không còn miền `shared` của fleet-db.
     A02: {"fleet_describe_vehicles", "fleet_export_vehicles", "sandbox_run", "files_list", "files_read", "files_save"},
     A03: {"fleet_describe_charging", "fleet_export_charging", "sandbox_run", "files_list", "files_read", "files_save"},
@@ -81,9 +82,9 @@ for _agent_id, _extra in PLATFORM_EXTRA.items():
 # Spec 065 §5: trợ lý quản trị (PA) — chỉ built-in ticket + đọc Template/trace + template_update; không tool dữ liệu.
 PA = "gsm-admin-assistant"
 PA_TOOLS = {"ticket_list", "ticket_read", "ticket_comment", "ticket_update_status", "template_read", "trace_read",
-            "template_update"}
-BUILTIN = {"plan_update", "sandbox_run", "files_list", "files_read", "files_save", "knowledge_search", "knowledge_read",
-           "memory", "routine_list", "routine_create", "routine_update", "routine_delete", "notify",
+            "template_update", "admin_overview", "run_list", "approval_list", "connector_status", "audit_search"}
+BUILTIN = {"plan_update", "sandbox_run", "files_list", "files_read", "files_save", "widget_render", "knowledge_search",
+           "knowledge_read", "memory", "routine_list", "routine_create", "routine_update", "routine_delete", "notify",
            *TICKET_USER_TOOLS, *PA_TOOLS}
 # Spec 031 §1: tool file hội thoại + 2 skill nền tảng chỉ ở A01–A04 (Q11, 08/10/2026).
 WS_SKILLS = ("analyzing-data", "managing-conversation-files")
@@ -293,8 +294,9 @@ def test_google_tools_are_declared_once_without_per_agent_copies(loaded):
     # trước Spec 039: 58 binding, 26 effect; +retrieve_evidence; Spec 057: +5 binding lịch họp, +3 effect lịch họp;
     # Spec 028 bổ sung 07/10/2026: +4 tool chỉ số; Spec 031 §1: +1 conversation_files; Spec 062 (10/10/2026): +1 plan;
     # Spec 063: retrieve_evidence → 2 tool knowledge, conversation_files → 3 tool files (+3); §3: memory, 4 routine, notify (+6).
-    # Spec 065: 5 tool ticket + template_read, trace_read, template_update (+8). Spec 067 §2 (13/10): +1 fleet_get_dashboard.
-    assert (len(template.tools), len(template.effects)) == (37 + len(set().union(*METRIC_TOOLS.values())) + 8 + 1, 11)
+    # Spec 065: 5 tool ticket + template_read, trace_read, template_update (+8); sửa đổi 13/10/2026: 5 tool đọc quản trị (+5).
+    # Spec 067 §2 (13/10): +1 fleet_get_dashboard. Workspace Intelligent UI (PR #157, Spec 068): +1 widget_render.
+    assert (len(template.tools), len(template.effects)) == (37 + len(set().union(*METRIC_TOOLS.values())) + 13 + 1 + 1, 11)
     ids = [t.tool_id for t in template.tools] + [e.effect_type for e in template.effects]
     ids += [ref for agent in template.agents for ref in (*agent.tools, *agent.effects)]
     assert not [item for item in ids if re.search(r"_a0[1-5]$", item)]
@@ -372,10 +374,10 @@ def test_effects_skills_and_shift_start_triggers(loaded):
     # Spec 031 §1: 2 skill nền tảng sandbox/file hội thoại đi cùng conversation_files ở A01–A04 (không A05, Q11).
     # Spec 062 (sửa đổi 10/10/2026): skill planning-work đi cùng tool plan_update (chỉ A01).
     # Spec 065: A01 gửi ticket (filing-tickets); trợ lý quản trị xử lý ticket (handling-tickets).
-    # Spec 067 §2: A01 dựng dashboard HTML (building-dashboards).
+    # Spec 067 §2: A01 dựng dashboard HTML (building-dashboards). Spec 068: A01 dựng thẻ widget (rendering-widgets).
     assert set(members[A01].skills) == {"planning-work", "analyzing-kpi-root-causes", "scheduling-maintenance", *WS_SKILLS,
-                                        *OFFICE_SKILLS, "filing-tickets", "building-dashboards"}
-    assert members[PA].skills == ("handling-tickets",) and not members[PA].effects
+                                        *OFFICE_SKILLS, "filing-tickets", "building-dashboards", "rendering-widgets"}
+    assert members[PA].skills == ("handling-tickets", "administering-template") and not members[PA].effects
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
         A02: ("computing-vehicle-metrics", *WS_SKILLS, *OFFICE_SKILLS),
         A03: ("computing-charging-metrics", *WS_SKILLS, *OFFICE_SKILLS),
@@ -459,6 +461,19 @@ def test_prompts_and_skills_do_not_script_scenarios(loaded):
         assert not re.search(r"\b(V\d{3}|D0\d|ST0\d|X0\d|KV0\d)\b", text), text[:80]  # không mã xe/điểm/trạm cụ thể
         # Không cài sẵn kết luận (tên KPI so_xe_cho_phu_tung trong bảng quy tắc cảnh báo là định danh, không phải kết luận).
         assert not re.search(r"(?<!so_xe_)cho_phu_tung", text) and "thiếu tài xế" not in text
+
+
+def test_org_widget_cards_live_in_the_template(loaded):
+    """Spec 068 §2: thẻ mẫu của workspace là thẻ Template (`widgets/`), không còn trong code web; thẻ việc cần làm trước
+    giao ca là thẻ prompt todo thêm vào (Q7)."""
+    template = loaded[0]
+    widgets = {widget.widget_key: widget for widget in template.widgets}
+    assert sorted(widgets) == ["nghen-tram-sac-st03", "san-sang-doi-xe-ca-chieu", "viec-can-lam-truoc-giao-ca"]
+    assert widgets["viec-can-lam-truoc-giao-ca"].title == "Việc cần làm trước giao ca"
+    assert widgets["viec-can-lam-truoc-giao-ca"].roles == ("quan-ly-doi-xe", "giam-doc-van-hanh")
+    assert widgets["nghen-tram-sac-st03"].roles == ()  # mọi member
+    assert not any(widget.default_in_workspace for widget in widgets.values())
+    assert all(template.skill_blob(widget.file.sha256) for widget in widgets.values())
 
 
 def test_a01_plans_multi_step_requests(loaded):

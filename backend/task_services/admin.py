@@ -36,7 +36,9 @@ from dataclasses import asdict
 
 from observability.ids import run_span_id, trace_id_for, utc
 from observability.llm_reader import MAX_RUNS as MAX_LANGSMITH_RUNS
-from observability.llm_reader import TraceRead, aggregate_feedback, aggregate_llm, fetch_feedback_runs, fetch_llm_runs, fetch_root_traces
+from observability.llm_reader import (
+    TraceRead, aggregate_cost, aggregate_feedback, aggregate_llm, fetch_cost_runs, fetch_feedback_runs, fetch_llm_runs, fetch_root_traces,
+)
 from observability.trace_reader import TraceTree, fetch_trace_runs, normalize_trace
 from runtime_config import (
     ConfigurationError, TracingSettings, trace_url, trace_url_template, tracing_enabled, tracing_settings,
@@ -112,6 +114,7 @@ class AdminServices:
         self._probe = probe or DEFAULT_PROBE
         self._trace_fetcher = trace_fetcher or fetch_trace_runs
         self._llm_fetcher = fetch_llm_runs
+        self._cost_fetcher = fetch_cost_runs
         self._traces_fetcher = fetch_root_traces
         self._feedback_fetcher = fetch_feedback_runs
 
@@ -250,9 +253,9 @@ class AdminServices:
             "state": "ok", "error_type": None, "truncated": False, "window_start": since, "generated_at": now, "range": range_,
             "bucket_hours": bucket_hours, "buckets": [since + timedelta(hours=bucket_hours * index) for index in range(count)],
             "series": []}
-        if kind == "llm":
+        if kind in ("llm", "cost"):
             view["group_by"] = group_by
-        empty = aggregate([], since, bucket_hours, count, group_by) if kind == "llm" else []
+        empty = aggregate([], since, bucket_hours, count, group_by) if kind in ("llm", "cost") else []
         settings = tracing_settings()
         if settings is None:
             return {**view, "state": "tracing_off", "series": empty}
@@ -319,6 +322,8 @@ class AdminServices:
     def _langsmith_ops(self, kind: str):
         if kind == "llm":
             return aggregate_llm, self._llm_fetcher
+        if kind == "cost":
+            return aggregate_cost, self._cost_fetcher
         return (lambda raw, since, bucket_hours, count, _group=None: aggregate_feedback(raw, since, bucket_hours, count)), self._feedback_fetcher
 
     def _refresh_in_background(self, org_id: str, kind: str, range_: str, group_by: str) -> None:
@@ -356,7 +361,7 @@ class AdminServices:
                 return
         except ConfigurationError:
             return
-        for kind, group_by in (("llm", "none"), ("feedback", "none")):
+        for kind, group_by in (("llm", "none"), ("cost", "none"), ("feedback", "none")):
             hit = LANGSMITH_METRICS_CACHE.get((org_id, kind, "7d", group_by))
             if not hit or time.monotonic() - hit[0] >= LANGSMITH_CACHE_SECONDS:
                 self._refresh_in_background(org_id, kind, "7d", group_by)
@@ -367,6 +372,10 @@ class AdminServices:
 
     def llm_metrics(self, verified_user_id: str, *, range_: str = "7d", group_by: str = "none") -> dict[str, Any]:
         return self._langsmith_metrics(verified_user_id, "llm", range_, group_by)
+
+    def cost_metrics(self, verified_user_id: str, *, range_: str = "7d") -> dict[str, Any]:
+        """Token và chi phí từ trace gốc (nhanh hơn `llm_metrics`, không tách theo model)."""
+        return self._langsmith_metrics(verified_user_id, "cost", range_, "none")
 
     def feedback_metrics(self, verified_user_id: str, *, range_: str = "7d") -> dict[str, Any]:
         return self._langsmith_metrics(verified_user_id, "feedback", range_, "none")
@@ -640,7 +649,10 @@ class AdminServices:
 
     def audit(self, verified_user_id: str, *, action: str | None = None, actor_id: str | None = None,
               decision: str | None = None, time_range: TimeRange = TimeRange(), cursor: str | None = None,
-              limit: int | None = None) -> Page:
+              limit: int | None = None, scope: str = "all") -> Page:
+        """`scope=significant` bỏ các lượt xem thường lệ (`authorization:*.read` / `*.view` được cho phép): mỗi lần mở một trang là
+        hàng chục dòng loại này và chìm các sự kiện thật. Lượt xem bị từ chối vẫn hiện; khi người dùng lọc theo `action` cụ thể thì
+        `scope` không áp dụng (đang tìm đúng loại sự kiện đó)."""
         context = self._admin(verified_user_id)
         a = audit_events.c
         query = select(a.event_id, a.created_seq, a.created_at, a.event, a.actor_id, a.agent_id, a.run_id,
@@ -653,6 +665,11 @@ class AdminServices:
             query = query.where(a.actor_id == actor_id)
         if decision is not None:
             query = query.where(a.decision == decision)
+        if scope == "significant" and action is None:
+            routine = and_(a.event.startswith("authorization:", autoescape=True),
+                           or_(a.event.endswith(".read", autoescape=True), a.event.endswith(".view", autoescape=True)),
+                           a.decision.is_distinct_from("deny"))
+            query = query.where(~routine)
         query = time_range.apply(query, a.created_at)
 
         def view(row) -> dict[str, Any]:
@@ -780,6 +797,9 @@ def template_files(template: Template) -> dict[str, Any]:
             files[f"{folder}/{relative}"] = {"sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
         for item in skill.files:
             files[f"{folder}/{item.path}"] = {"sha256": item.sha256}
+    for widget in template.widgets:
+        # Spec 068 §2: thẻ widget so theo manifest (field ở dòng đầu + sha256 của file).
+        files[widget.file.path] = widget.model_dump(mode="json")
     for relative, text in template.files.items():
         files[relative] = {"sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
     if template.tool_manifests:

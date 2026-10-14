@@ -1016,7 +1016,7 @@ class TemplateUpdateItemView(ContractModel):
 
     section: str
     id: str | None = None
-    change: Literal["add", "update", "remove"]
+    change: Literal["add", "update", "remove", "create", "enable", "disable"]
     diff: str
 
 
@@ -1138,6 +1138,9 @@ class MemberView(ContractModel):
     reports_to: OpaqueId | None = None
     supervisor_ref: OpaqueId | None = None
     availability: Literal["available", "unavailable"]
+    # Spec 014: agent bị tắt không nhận request/trigger mới; người luôn `false`. Trường danh bạ (không cần `agent.read`)
+    # để trang Thành viên báo trạng thái cả ở `production`, nơi `GET /agents` trả `demo_configuration_only`.
+    disabled: bool = False
     agent: AgentDetailsView | None = None
     # Spec 057 §2: email Google admin đã nhập cho người này (None = chưa có; agent luôn None) và đã đăng nhập bằng Google
     # ít nhất một lần chưa (`false` = "chưa đăng nhập lần nào"). Mọi member đọc được (cần để mời họp).

@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { renderWithToaster } from '../../test/renderWithToaster';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminView } from './AdminView';
 import { TemplateChangesTab } from './TemplateChangesTab';
 import { WithDirectory } from '../../test/fixtures';
+import { Toaster } from '../common/Toaster';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
 
 /** Dữ liệu tổng hợp theo contract `/api/v1/template-changes` (Spec 058); không phải dữ liệu thật. */
@@ -117,12 +119,12 @@ describe('TemplateChangesTab', () => {
 
   it('Duyệt gửi decision qua route approval chung với revision + expected_version', async () => {
     const stub = stubFetch(handler);
-    render(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
+    renderWithToaster(<WithDirectory><TemplateChangesTab devUser={ADMIN} /></WithDirectory>);
     fireEvent.click((await screen.findAllByRole('button', { name: 'Duyệt' }))[0]);
     await waitFor(() => expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')).toHaveLength(1));
     expect(stub.callsTo('/api/v1/approvals/tcr_1/decisions')[0].body).toMatchObject({
       proposal_revision: 1, expected_version: 0, choice: 'approve' });
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã ghi quyết định');
+    expect(await within(screen.getByRole('region', { name: 'Thông báo trạng thái' })).findByText(/Đã ghi quyết định/)).toBeInTheDocument();
   });
 
   it('Từ chối mở hộp thoại nhập lý do; không có lý do thì không xác nhận được, có thì gửi reject kèm lý do', async () => {
@@ -185,8 +187,10 @@ describe('Role & quyền ở chế độ gửi yêu cầu', () => {
 
   it('chỉ có can_propose: nút Sửa mở form, "Gửi yêu cầu duyệt" gọi POST /template-changes kèm lý do', async () => {
     const stub = stubFetch(handler);
-    render(<WithDirectory><AdminView devUser={DIRECTOR} /></WithDirectory>);
+    // "Đã gửi yêu cầu" là thông báo đẩy (common/Toaster), gắn kèm như ở main.tsx.
+    render(<WithDirectory><AdminView devUser={DIRECTOR} /><Toaster /></WithDirectory>);
     fireEvent.click(screen.getByRole('tab', { name: 'Role & quyền' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Danh sách' })); // tab mở ở chế độ Ma trận
     expect(await screen.findByText(/Bạn không sửa trực tiếp được/)).toBeInTheDocument();
     const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
     fireEvent.click(within(within(table).getByText('reviewer').closest('tr')!).getByRole('button', { name: 'Sửa' }));
@@ -207,6 +211,7 @@ describe('Role & quyền ở chế độ gửi yêu cầu', () => {
     const stub = stubFetch(handler);
     render(<WithDirectory><AdminView devUser={DIRECTOR} /></WithDirectory>);
     fireEvent.click(screen.getByRole('tab', { name: 'Role & quyền' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Danh sách' })); // tab mở ở chế độ Ma trận
     const table = await screen.findByRole('table', { name: 'Role & quyền của org' });
     fireEvent.click(within(within(table).getByText('reviewer').closest('tr')!).getByRole('button', { name: 'Xóa' }));
     const dialog = await screen.findByRole('dialog');

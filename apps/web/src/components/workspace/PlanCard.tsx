@@ -28,9 +28,10 @@ import {
 } from '../../api/client';
 import { useRefDisplay } from './identityDisplay';
 import { stripCitations } from './displayText';
+import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
-import { Check, ChevronRight, CircleDashed, CircleX, LoaderCircle, TriangleAlert } from 'lucide';
+import { Check, ChevronRight, CircleDashed, CircleDot, CircleX, TriangleAlert } from 'lucide';
 import type { AgentThreadSummary } from '../../api/client';
 import { PlanStepCards, type StepCardSpec } from './StepCards';
 import { keepIfSame } from '../../api/sameData';
@@ -39,7 +40,7 @@ type StepStatus = NonNullable<PlanStepStatus>;
 
 const STEP_CLASS: Record<StepStatus, string> = {
   pending: 'bg-[var(--secondary)] text-[var(--muted-foreground)]',
-  in_progress: 'bg-[var(--blue-soft)] text-[var(--blue)]',
+  in_progress: 'bg-[var(--info-soft)] text-[var(--info)]',
   done: 'bg-[var(--green-soft)] text-[var(--green)]',
   partial: 'bg-[var(--amber-soft)] text-[var(--foreground)]',
   failed: 'bg-[var(--red-soft)] text-[var(--red)]',
@@ -47,7 +48,7 @@ const STEP_CLASS: Record<StepStatus, string> = {
 
 const STEP_ICON: Record<StepStatus, typeof Check> = {
   pending: CircleDashed,
-  in_progress: LoaderCircle,
+  in_progress: CircleDot,
   done: Check,
   partial: TriangleAlert,
   failed: CircleX,
@@ -281,18 +282,17 @@ function PlanEditor({ version, owner, allowed, busy, onCancel, onSave }: {
       assumptions: version.assumptions ?? [], open_questions: toLines(questions),
     });
   };
-  const field = 'w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-1.5 text-sm';
   return (
     <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); save(); }} data-testid="plan-editor">
       <label className="block text-xs">
         <span className="mb-1 block font-medium">{t('plan.editTitle')}</span>
-        <input className={field} value={title} onChange={(event) => setTitle(event.target.value)} />
+        <input className="control w-full" value={title} onChange={(event) => setTitle(event.target.value)} />
       </label>
       <ol className="space-y-2">
         {steps.map((step, index) => (
           <li key={step.step_id} className="space-y-1 rounded-lg border border-[var(--border)] p-2">
             <div className="flex items-center gap-2">
-              <input aria-label={t('plan.editStepTitle', { number: index + 1 })} className={field} value={step.title}
+              <input aria-label={t('plan.editStepTitle', { number: index + 1 })} className="control w-full" value={step.title}
                 onChange={(event) => update(index, { title: event.target.value })} />
               {index > 0 && (
                 <button type="button" className="btn ghost !h-7 text-xs" aria-label={t('plan.moveUp', { number: index + 1 })}
@@ -308,12 +308,11 @@ function PlanEditor({ version, owner, allowed, busy, onCancel, onSave }: {
               </button>
             </div>
             <div className="flex flex-wrap gap-2">
-              <select aria-label={t('plan.editStepAgent', { number: index + 1 })} className={`${field} w-auto`}
-                value={step.agent_ref ?? ''} onChange={(event) => update(index, { agent_ref: event.target.value || null })}>
-                <option value="">{t('plan.selfStep', { name: refDisplay(owner).label })}</option>
-                {agents.map((ref) => <option key={ref} value={ref}>{refDisplay(ref).label}</option>)}
-              </select>
-              <input aria-label={t('plan.editStepExpected', { number: index + 1 })} className={`${field} min-w-0 flex-1`}
+              <Dropdown aria-label={t('plan.editStepAgent', { number: index + 1 })} value={step.agent_ref ?? ''}
+                options={[{ value: '', label: t('plan.selfStep', { name: refDisplay(owner).label }) },
+                  ...agents.map((ref) => ({ value: ref, label: refDisplay(ref).label }))]}
+                onChange={(next) => update(index, { agent_ref: next || null })} />
+              <input aria-label={t('plan.editStepExpected', { number: index + 1 })} className="control w-full min-w-0 flex-1"
                 value={step.expected_output} onChange={(event) => update(index, { expected_output: event.target.value })} />
             </div>
           </li>
@@ -324,7 +323,7 @@ function PlanEditor({ version, owner, allowed, busy, onCancel, onSave }: {
       </button>
       <label className="block text-xs">
         <span className="mb-1 block font-medium">{t('plan.editOpenQuestions')}</span>
-        <textarea className={field} rows={2} value={questions} onChange={(event) => setQuestions(event.target.value)} />
+        <textarea className="control w-full" rows={2} value={questions} onChange={(event) => setQuestions(event.target.value)} />
       </label>
       {invalid && <p role="alert" className="text-xs text-[var(--red)]">{t('plan.editInvalid')}</p>}
       <div className="flex gap-2">
@@ -462,7 +461,7 @@ export function PlanCard({ run, runs, devUser, onDecided, threads = [], activeTh
         }}>
           <label className="block text-xs">
             <span className="mb-1 block font-medium">{t('plan.rejectReason')}</span>
-            <textarea className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-2 text-sm" rows={2}
+            <textarea className="control w-full" rows={2}
               value={reason} onChange={(event) => setReason(event.target.value)} />
           </label>
           <p className="text-xs text-[var(--muted-foreground)]">{t('plan.rejectHint')}</p>

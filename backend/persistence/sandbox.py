@@ -24,7 +24,10 @@ Spec 064: byte của file nằm trong kho blob (`persistence.blobs`, khóa (org,
 - `SandboxCleaner`: job dọn của worker. Cây run kết thúc (run gốc succeeded/failed/cancelled) quá
   `CAI_SANDBOX_FILE_RETENTION_HOURS` → xóa container và file đã upload trên provider; container bị thay (`retired`)
   xóa ngay. Lỗi dọn ghi audit `sandbox.cleanup_failed` và thử lại ở lượt sau. Backend docker còn dọn ngay khi request
-  xong (`clean_request`, Q12 08/10/2026); job định kỳ là lưới an toàn. Spec 064: backend docker còn dọn **mồ côi** —
+  xong (`clean_request`, Q12 08/10/2026); job định kỳ là lưới an toàn. Backend docker còn hủy container **idle** của cây
+  run chưa kết thúc (`sweep_idle`, Spec 031 §2): quá `CAI_SANDBOX_IDLE_TTL_SECONDS` không có lần chạy (`touch_container`
+  bump `updated_at` ở mỗi lần gọi) → `docker rm -f`, giữ run files area và dòng `sandbox_containers` giữ `active` để dọn
+  khi cây kết thúc xóa nốt; lần chạy sau tạo lại container. Spec 064: backend docker còn dọn **mồ côi** —
   thư mục run files area và container `cai-sbx-*` (label `cai.sandbox=1`, mount trong gốc run files area của chính
   deployment này) mà run gốc không còn dòng trong `runs` (vd sau `dev:clear-chats`).
 - `PgRunConversationFiles` (Spec 031 §1, Project Lead 08/10/2026 Q9/Q16–Q19): phía agent của file hội thoại — liệt kê
@@ -435,6 +438,14 @@ class PgSandboxStore(PgRunFiles):
                     sandbox_containers.c.container_id == handle.container_id).values(
                     attached=dict(handle.attached), status="active", updated_at=func.now()))
 
+    def touch_container(self, container_id: str) -> None:
+        """Idle TTL (Spec 031 §2): bump `updated_at` — mốc lần dùng cuối mà job dọn (`SandboxCleaner.sweep_idle`)
+        tính container quá lâu không dùng. Gọi trước khi chuẩn bị/chạy nên lần chạy đang thực hiện không bao giờ bị coi
+        là rảnh (TTL ≥ exec timeout, chặn ở cấu hình)."""
+        with self._engine.begin() as conn:
+            conn.execute(update(sandbox_containers).where(
+                sandbox_containers.c.container_id == container_id).values(updated_at=func.now()))
+
     def known_produced(self, run_id: str) -> set[str]:
         """`container_file_id` đã lưu trong **cả cây run** (Spec 031 §2, Q14 08/10/2026): backend docker dùng một thư mục
         `/work` cho cả cây, nên file run khác đã harvest không được lưu lại thành file của run này."""
@@ -706,12 +717,20 @@ def has_executions(conn, org_id: str, run_id: str) -> bool:
 
 
 class SandboxCleaner:
-    """Xóa container/file trên provider khi hết hạn giữ (Spec 024 §3, Q1). Mỗi lượt xử lý tối đa `batch` cây run."""
+    """Xóa container/file trên provider khi hết hạn giữ (Spec 024 §3, Q1). Mỗi lượt xử lý tối đa `batch` cây run.
+    Backend docker kèm idle TTL (`idle_ttl_seconds`, Spec 031 §2): hủy container quá lâu không dùng của cây run chưa
+    kết thúc; backend hosted bỏ qua (provider tự hết hạn container 20 phút idle)."""
 
-    def __init__(self, engine: Engine, backend: SandboxBackend, *, retention_hours: int, batch: int = 20) -> None:
+    def __init__(self, engine: Engine, backend: SandboxBackend, *, retention_hours: int, idle_ttl_seconds: int = 0,
+                 batch: int = 20) -> None:
         self._engine = engine
         self._backend = backend
         self._retention = timedelta(hours=retention_hours)
+        self._idle_ttl = timedelta(seconds=idle_ttl_seconds) if idle_ttl_seconds > 0 else None
+        # Cặp (container_id, updated_at) đã hủy do idle trong process này: dòng giữ `active` nên không có bộ nhớ này
+        # job sẽ chọn lại container đã hủy mỗi nhịp (rm -f no-op lặp, đếm sai). Run chạy lại → `touch_container` đổi
+        # `updated_at` → cặp khác bộ nhớ → hủy đúng khi idle lần nữa. Restart worker: một lượt rm -f no-op thêm — vô hại.
+        self._idle_stopped: dict[str, Any] = {}
         self._batch = batch
 
     def _due_roots(self, conn, now: datetime) -> list[Any]:
@@ -745,6 +764,57 @@ class SandboxCleaner:
             logger.warning("dọn sandbox mồ côi: %s cây lỗi, thử lại lượt sau", len(failures))
         return len(missing) - len(failures)
 
+    def _idle_containers(self, conn, now: datetime) -> list[Any]:
+        """Container `active` của cây run **chưa kết thúc** mà `updated_at` cũ hơn idle TTL (Spec 031 §2), mới idle trước
+        (DESC — container đã hủy có `updated_at` cũ nhất, không chiếm batch của container idle mới). Cây đã kết thúc
+        không nằm đây — thuộc `clean_request`/`_due_roots` (xóa cả container lẫn run files area)."""
+        if self._idle_ttl is None:
+            return []
+        return conn.execute(select(
+            sandbox_containers.c.container_id, sandbox_containers.c.updated_at, sandbox_containers.c.org_id,
+            sandbox_containers.c.root_run_id, runs.c.initiator_id)
+            .select_from(sandbox_containers.join(runs, and_(
+                sandbox_containers.c.org_id == runs.c.org_id,
+                sandbox_containers.c.root_run_id == runs.c.run_id,
+                runs.c.parent_run_id.is_(None))))
+            .where(sandbox_containers.c.status == "active",
+                   sandbox_containers.c.updated_at <= now - self._idle_ttl,
+                   runs.c.status.not_in(TERMINAL_RUN_STATUSES))
+            .order_by(sandbox_containers.c.updated_at.desc()).limit(self._batch)).all()
+
+    def sweep_idle(self, now: datetime | None = None) -> int:
+        """Idle TTL backend docker (Spec 031 §2): container `cai-sbx-*` của cây run chưa kết thúc quá
+        `CAI_SANDBOX_IDLE_TTL_SECONDS` không có lần chạy → `docker rm -f` để trả CPU/RAM, **giữ run files area** — run
+        pause chờ duyệt hay worker chết giữa chừng vẫn chạy lại được (lần chạy sau tạo lại container, file materialize
+        lại). Dòng `sandbox_containers` giữ `active`: dọn khi cây kết thúc (`clean_request`/`_due_roots`) vẫn thấy và
+        xóa nốt container lẫn thư mục; container đã hủy trong process này không chọn lại (đếm đúng số đã hủy). Lỗi hủy →
+        audit `sandbox.cleanup_failed`, thử lại lượt sau. Backend không có `stop_containers` (hosted) thì bỏ qua. Trả số
+        container đã hủy."""
+        stop = getattr(self._backend, "stop_containers", None)
+        if self._idle_ttl is None or stop is None:
+            return 0
+        now = now or datetime.now(UTC)
+        with self._engine.connect() as conn:
+            rows = self._idle_containers(conn, now)
+        rows = [row for row in rows if self._idle_stopped.get(row.container_id) != row.updated_at]
+        if not rows:
+            return 0
+        failures = dict(stop([row.container_id for row in rows]))
+        for row in rows:
+            if row.container_id not in failures:
+                self._idle_stopped[row.container_id] = row.updated_at
+        if failures:
+            with self._engine.begin() as conn:
+                for row in rows:
+                    if row.container_id in failures:
+                        append_audit(conn, org_id=row.org_id, actor_id=row.initiator_id,
+                                     event=SANDBOX_CLEANUP_FAILED_EVENT, resource_type="tool",
+                                     resource_id="sandbox_run", decision="error", run_id=row.root_run_id,
+                                     reason_code=failures[row.container_id], call_id=row.container_id,
+                                     connector=self._backend.name)
+            logger.warning("hủy container idle: %s lỗi, thử lại lượt sau", len(failures))
+        return len(rows) - len(failures)
+
     def run_once(self, now: datetime | None = None) -> int:
         """Số mục (container + file + cây mồ côi) đã xóa trong lượt này."""
         now = now or datetime.now(UTC)
@@ -753,6 +823,10 @@ class SandboxCleaner:
             removed += self.sweep_orphans()
         except Exception:  # noqa: BLE001 — dọn mồ côi lỗi không chặn phần dọn theo DB
             logger.exception("dọn sandbox mồ côi lỗi; thử lại lượt sau")
+        try:
+            removed += self.sweep_idle(now)
+        except Exception:  # noqa: BLE001 — idle TTL lỗi không chặn phần dọn còn lại
+            logger.exception("hủy container idle lỗi; thử lại lượt sau")
         with self._engine.connect() as conn:
             roots = self._due_roots(conn, now)
             retired = conn.execute(select(sandbox_containers.c.container_id, sandbox_containers.c.org_id,

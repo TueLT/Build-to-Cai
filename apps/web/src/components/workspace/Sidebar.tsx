@@ -15,8 +15,8 @@ import { usePinnedAgents } from '../../api/usePinnedAgents';
 import type { ConversationView, ApiError, RoomView } from '../../api/client';
 import { SidebarRooms } from './RoomParts';
 import {
-  LayoutGrid, CheckSquare, Bot, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings, Send,
-  Pin, PinOff, Pause, Ticket,
+  LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings,
+  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
 import { prefetchPage } from '../../lazyPages';
@@ -113,6 +113,9 @@ interface SidebarProps {
   showSettings?: boolean;
   /** Hiện mục "Tickets" (Spec 065 §7): khi caller có `ticket.create` hoặc `ticket.manage` (`GET /tickets` báo). */
   showTickets?: boolean;
+  /** Chưa biết người dùng có quyền Quản trị không: hiện khung chờ thay cho mục điều hướng, tránh nháy menu người dùng thường
+   * rồi đổi sang menu admin (todo bố cục trang Template, H). */
+  navPending?: boolean;
   /** Tay kéo đổi độ rộng (desktop), đặt ở mép phải sidebar. */
   resizeHandle?: React.ReactNode;
   /** Spec 037: trao đổi giữa agent đang mở và mở một trao đổi (dưới hội thoại của nó). */
@@ -134,7 +137,7 @@ const SidebarView: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  isMobileOpen, onCloseMobile, showAdmin = false, showSettings = false, showTickets = false, resizeHandle,
+  isMobileOpen, onCloseMobile, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
   activeThreadId = null, onOpenThread, rooms = [], onOpenRoom,
 }) => {
   const { t } = useTranslation();
@@ -176,17 +179,27 @@ const SidebarView: React.FC<SidebarProps> = ({
     });
   };
 
-  const navItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
+  // Người có quyền Quản trị (`showAdmin`): thanh bên gọn — Tổng quan, Template (mục riêng, yêu cầu Project Lead 13/10/2026), Quản trị,
+  // Tickets (xử lý ticket, Spec 065) và Cài đặt (Model, Kết nối);
+  // khối hội thoại vẫn có nhưng chỉ gồm agent họ chạy được (trợ lý quản trị). Không có Trang chính, Công việc, Agent, Thành viên,
+  // Telegram và phòng chat.
+  const allNavItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'workspace', label: t('nav.workspace'), icon: <MorphIcon icon={LayoutGrid} size={16} /> },
     { id: 'tasks', label: t('nav.tasks'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
-    { id: 'agents', label: t('nav.agents'), icon: <MorphIcon icon={Bot} size={16} /> },
     { id: 'members', label: t('nav.members'), icon: <MorphIcon icon={Users} size={16} /> },
     ...(showTickets ? [{ id: 'tickets' as NavPage, label: t('nav.tickets'), icon: <MorphIcon icon={Ticket} size={16} /> }] : []),
-    ...(showAdmin ? [{ id: 'admin' as NavPage, label: t('nav.admin'), icon: <MorphIcon icon={ShieldCheck} size={16} /> }] : []),
-    // Telegram (Spec 027): self-service linking, mọi member đều thấy (403 được hiện lịch sự trong trang).
-    { id: 'telegram', label: t('nav.telegram'), icon: <MorphIcon icon={Send} size={16} /> },
+    ...(showAdmin ? [
+      { id: 'overview' as NavPage, label: t('nav.overview'), icon: <MorphIcon icon={LayoutDashboard} size={16} /> },
+      { id: 'template' as NavPage, label: t('nav.template'), icon: <MorphIcon icon={FileCog} size={16} /> },
+      { id: 'admin' as NavPage, label: t('nav.admin'), icon: <MorphIcon icon={ShieldCheck} size={16} /> },
+    ] : []),
+    // Telegram (Spec 027): ẩn khỏi thanh bên (yêu cầu 14/10/2026); trang liên kết vẫn mở được qua /telegram.
     ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
   ];
+  const ADMIN_NAV: NavPage[] = ['overview', 'template', 'admin', 'tickets', 'settings'];
+  const navItems = showAdmin
+    ? ADMIN_NAV.flatMap((id) => allNavItems.filter((item) => item.id === id))
+    : allNavItems;
   // F9 (sửa đổi 12/10/2026): chỉ agent viewer chạy được (admin: trợ lý quản trị); hội thoại với agent khác vào "Hội thoại khác".
   const shownAgents = runnableAgents(agents);
   const agentIds = new Set(shownAgents.map((agent) => agent.agent_id));
@@ -236,7 +249,7 @@ const SidebarView: React.FC<SidebarProps> = ({
                 <MorphIcon icon={c.paused_at ? Pause : MessageSquare} size={13}
                   className={`flex-none ${c.paused_at ? 'text-[var(--amber)]' : 'text-[var(--muted-foreground)]'}`} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="title" title={c.title ?? undefined}>
+                  <span className="title">
                     {c.title ?? t('nav.conversationN', { n: agentConversations.length - index })}
                   </span>
                   {/* Spec 045 (02/10/2026): request tạm dừng không hết hạn — hiện rõ ngay trên mục hội thoại. */}
@@ -253,7 +266,6 @@ const SidebarView: React.FC<SidebarProps> = ({
                   className="icon-button flex-none"
                   aria-expanded={open}
                   aria-label={t('threads.sidebarToggle', { count: c.thread_count })}
-                  title={t('threads.sidebarToggle', { count: c.thread_count })}
                   onClick={() => toggleThreads(c.conversation_id)}
                 >
                   <MorphIcon icon={open ? ChevronDown : ChevronRight} size={12} />
@@ -297,8 +309,10 @@ const SidebarView: React.FC<SidebarProps> = ({
       {/* Phản hồi #17: vùng cuộn chừa đáy (pb) và thẻ người dùng không co (flex-none) để mục cuối dưới agent không bị thẻ
           người dùng che mất. */}
       <div className="flex-1 overflow-y-auto min-h-0 -mr-1 pr-1 pb-3 space-y-1 no-scrollbar">
-        <nav className="space-y-0.5" aria-label={t('nav.mainNav')}>
-          {navItems.map((item) => {
+        <nav className="space-y-0.5" aria-label={t('nav.mainNav')} aria-busy={navPending || undefined}>
+          {navPending ? [0, 1, 2].map((index) => (
+            <span key={index} aria-hidden="true" className="block h-8 rounded-md bg-[var(--sidebar-accent)] opacity-60" />
+          )) : navItems.map((item) => {
             const isActive = currentPage === item.id;
             return (
               <button
@@ -323,10 +337,11 @@ const SidebarView: React.FC<SidebarProps> = ({
           })}
         </nav>
 
-        {onOpenRoom && <SidebarRooms rooms={rooms} activeConversationId={activeConversationId} onOpenRoom={onOpenRoom} />}
+        {onOpenRoom && !showAdmin && <SidebarRooms rooms={rooms} activeConversationId={activeConversationId} onOpenRoom={onOpenRoom} />}
 
-        {/* Admin (Quản trị): thanh bên gọn như mock, không có khối agent và hội thoại (yêu cầu của chủ dự án, 12/10/2026). */}
-        {!showAdmin && (
+        {/* Admin cũng có khối agent và hội thoại — chỉ agent mình chạy được (trợ lý quản trị, Spec 065). Trang Template ẩn khối
+            này: menu Template đã liệt kê agent, hai danh sách agent cạnh nhau gây rối (todo bố cục trang Template, F). */}
+        {currentPage !== 'template' && (
         <section aria-label={t('nav.conversations')}>
           <div className="sidebar-section">
             <button
@@ -342,7 +357,6 @@ const SidebarView: React.FC<SidebarProps> = ({
               type="button"
               className="icon-button"
               onClick={() => onNewConversation()}
-              title={t('nav.newConversation')}
               aria-label={t('nav.newConversation')}
             >
               <MorphIcon icon={Plus} size={16} />
@@ -398,7 +412,7 @@ const SidebarView: React.FC<SidebarProps> = ({
               }}
               className={`mb-1 mt-1 rounded-lg p-1.5 transition-colors ${
                 draggingAgentId || draggingPinnedId ? 'outline-dashed outline-2 -outline-offset-2 outline-[var(--border)]' : ''} ${
-                dropActive ? 'bg-[var(--blue-soft)]/50 outline-[var(--blue)]' : ''} ${
+                dropActive ? 'bg-[var(--selected-soft)] outline-[var(--selected)]' : ''} ${
                 draggingPinnedId && !dropActive ? 'outline-[var(--red)]' : ''}`}
             >
               {pinnedRows.length === 0 && (
@@ -425,7 +439,7 @@ const SidebarView: React.FC<SidebarProps> = ({
                       <button
                         type="button"
                         aria-expanded={open}
-                        title={row.name}
+                        aria-label={row.name}
                         onClick={() => setOpenPinnedId(open ? null : row.id)}
                         draggable
                         onDragStart={(event) => {
@@ -455,7 +469,7 @@ const SidebarView: React.FC<SidebarProps> = ({
                         <span className="flex h-[42px] w-full items-end justify-center">
                           {row.color && <SidebarMascot color={row.color} size={big ? 'hero' : 'tile'} lifted={draggingPinnedId === row.id} />}
                         </span>
-                        {/* Chỉ hiện mã (A01…); tên đầy đủ nằm ở `title` khi rê chuột. Agent không có mã thì hiện tên (tối đa 2 dòng). */}
+                        {/* Chỉ hiện mã (A01…); tên đầy đủ nằm ở `aria-label`. Agent không có mã thì hiện tên (tối đa 2 dòng). */}
                         {(() => {
                           const [, code] = /^([A-Z]\d+)\s+(.+)$/.exec(row.name) ?? [];
                           return code ? (
@@ -476,9 +490,8 @@ const SidebarView: React.FC<SidebarProps> = ({
                         type="button"
                         aria-pressed="true"
                         aria-label={t('nav.unpinAgent', { name: row.name })}
-                        title={t('nav.unpinAgent', { name: row.name })}
                         onClick={() => { if (open) setOpenPinnedId(null); void pinned.togglePin(row.id); }}
-                        className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-md bg-[var(--background)] text-[var(--blue)] opacity-0 shadow-sm transition hover:bg-[var(--secondary)] focus-visible:opacity-100 group-hover:opacity-100"
+                        className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-md bg-[var(--background)] text-[var(--foreground)] opacity-0 shadow-sm transition hover:bg-[var(--secondary)] focus-visible:opacity-100 group-hover:opacity-100"
                       >
                         <MorphIcon icon={PinOff} size={11} />
                       </button>
@@ -515,7 +528,6 @@ const SidebarView: React.FC<SidebarProps> = ({
                   className="nav-item agent-toggle"
                   aria-expanded={isOpen}
                   onClick={() => toggleAgent(agent.id)}
-                  title={agent.name}
                   draggable={agent.isAgent && !pinBlocked}
                   onDragStart={(event) => {
                     event.dataTransfer.setData('text/plain', agent.id);
@@ -544,7 +556,6 @@ const SidebarView: React.FC<SidebarProps> = ({
                     type="button"
                     aria-pressed="false"
                     aria-label={t('nav.pinAgent', { name: agent.name })}
-                    title={pinBlocked ? t('conversation.pinned.limit', { max: pinned.maxPins }) : t('nav.pinAgent', { name: agent.name })}
                     disabled={pinBlocked}
                     onClick={() => void pinned.togglePin(agent.id)}
                     className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md bg-[var(--secondary)] text-[var(--muted-foreground)] opacity-0 transition hover:text-[var(--foreground)] focus-visible:opacity-100 group-hover:opacity-100 disabled:cursor-not-allowed disabled:group-hover:opacity-40"
@@ -568,7 +579,7 @@ const SidebarView: React.FC<SidebarProps> = ({
             value: p.id as PersonaId,
             label: p.full,
             icon: (
-              <div className="w-6 h-6 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-xs flex-none">
+              <div className="w-6 h-6 rounded-full bg-[var(--info-soft)] text-[var(--info)] flex items-center justify-center font-semibold text-xs flex-none">
                 {p.initials}
               </div>
             ),
@@ -583,9 +594,9 @@ const SidebarView: React.FC<SidebarProps> = ({
               type="button"
               onClick={toggle}
               aria-label={t('common.switchPersona', 'Chuyển nhân vật')}
-              className="flex items-center gap-2.5 w-full px-2 py-2 rounded-lg bg-[var(--secondary)]/60 hover:bg-[var(--secondary)] border border-[var(--border)] transition-colors text-left cursor-pointer focus:outline-none focus:ring-1 focus:ring-[var(--ring)]"
+              className="flex items-center gap-2.5 w-full px-2 py-2 rounded-lg bg-[var(--secondary)]/60 hover:bg-[var(--secondary)] border border-[var(--border)] transition-colors text-left cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ring)]"
             >
-              <div className="w-7 h-7 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] flex items-center justify-center font-semibold text-xs flex-none">
+              <div className="w-7 h-7 rounded-full bg-[var(--info-soft)] text-[var(--info)] flex items-center justify-center font-semibold text-xs flex-none">
                 {currentPersona.initials}
               </div>
               <div className="flex-1 min-w-0">
@@ -606,7 +617,7 @@ const SidebarView: React.FC<SidebarProps> = ({
         <button
           type="button"
           onClick={onLogout}
-          className="flex items-center gap-2 w-full mt-1.5 px-2 py-1.5 rounded-lg text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors cursor-pointer focus:outline-none focus:ring-1 focus:ring-[var(--ring)]"
+          className="flex items-center gap-2 w-full mt-1.5 px-2 py-1.5 rounded-lg text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ring)]"
         >
           <MorphIcon icon={LogOut} size={14} />
           <span>{t('auth.logout', 'Đăng xuất')}</span>

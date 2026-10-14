@@ -24,7 +24,7 @@ from typing import Any
 from harness.runtime.activity import truncate
 from harness.runtime.messages import platform_message
 from harness.runtime.types import (
-    DEBATE_KEY_PREFIX, FILES_LIST_TOOL_ID, FILES_READ_TOOL_ID, FILES_SAVE_TOOL_ID, KNOWLEDGE_READ_TOOL_ID,
+    DEBATE_KEY_PREFIX, FILES_LIST_TOOL_ID, FILES_READ_TOOL_ID, FILES_SAVE_TOOL_ID, KNOWLEDGE_READ_TOOL_ID, WIDGET_RENDER_TOOL_ID,
     KNOWLEDGE_SEARCH_TOOL_ID, LOAD_SKILL_TOOL_ID, MEETING_TOOL_ID, MEMORY_TOOL_ID, METRICS_TOOL_ID, SANDBOX_TOOL_ID,
     TEMPLATE_CHANGE_TOOL_ID,
 )
@@ -187,6 +187,7 @@ _BUILTIN_DETAIL: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], Any]
     FILES_LIST_TOOL_ID: lambda outcome, _: "",
     FILES_READ_TOOL_ID: _files_detail,
     FILES_SAVE_TOOL_ID: _files_detail,
+    WIDGET_RENDER_TOOL_ID: _files_detail,
     SANDBOX_TOOL_ID: lambda outcome, _: "",
     LOAD_SKILL_TOOL_ID: _skill_detail,
     MEMORY_TOOL_ID: lambda outcome, _: (outcome.get("memory_query") or {}).get("path") or "",
@@ -206,6 +207,15 @@ _BUILTIN_DETAIL: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], Any]
         str(value) for value in ((outcome.get("platform_query") or {}).get("section"),
                                  (outcome.get("platform_query") or {}).get("id")) if value),
     "trace_read": lambda outcome, _: (outcome.get("platform_query") or {}).get("run") or "",
+    "admin_overview": lambda outcome, _: "",
+    "run_list": lambda outcome, _: " ".join(
+        str(value) for value in ((outcome.get("platform_query") or {}).get("agent_id"),
+                                 (outcome.get("platform_query") or {}).get("status")) if value),
+    "approval_list": lambda outcome, _: " ".join(
+        str(value) for value in ((outcome.get("platform_query") or {}).get("kind"),
+                                 (outcome.get("platform_query") or {}).get("state")) if value),
+    "connector_status": lambda outcome, _: "",
+    "audit_search": lambda outcome, _: (outcome.get("platform_query") or {}).get("action") or "",
 }
 
 

@@ -27,7 +27,7 @@ from harness.runtime.sandbox import (
     ProducedFile, RunFile, SandboxExecution, SandboxHandle, describe_table, publish_results, sandbox_results,
 )
 from harness.runtime.sandbox.config import (
-    MAX_FILE_BYTES_CEILING, MAX_RETENTION_HOURS, sandbox_settings,
+    IDLE_TTL_CEILING, MAX_FILE_BYTES_CEILING, MAX_RETENTION_HOURS, sandbox_settings,
 )
 from harness.runtime.sandbox.openai_backend import INCLUDE_OUTPUTS, OpenAICodeInterpreterBackend
 from harness.runtime.sandbox.runtime import MAX_EXCERPT_CHARS, SandboxRuntime, execution_result
@@ -96,6 +96,9 @@ def test_settings_default_off_outside_local_and_on_in_local(monkeypatch):
     ("CAI_SANDBOX_EXEC_TIMEOUT_SECONDS", "0"),
     ("CAI_SANDBOX_EXEC_TIMEOUT_SECONDS", "601"),
     ("CAI_SANDBOX_MAX_OUTPUT_CHARS", "0"),
+    ("CAI_SANDBOX_IDLE_TTL_SECONDS", "-1"),
+    ("CAI_SANDBOX_IDLE_TTL_SECONDS", str(IDLE_TTL_CEILING + 1)),
+    ("CAI_SANDBOX_IDLE_TTL_SECONDS", "abc"),
     ("CAI_SANDBOX_IMAGE", "bad image name"),
 ])
 def test_settings_reject_invalid_values_without_echo(monkeypatch, name, value):
@@ -110,6 +113,28 @@ def test_retention_zero_and_ceiling_are_valid(monkeypatch):
     assert sandbox_settings().retention_hours == 0
     monkeypatch.setenv("CAI_SANDBOX_FILE_RETENTION_HOURS", str(MAX_RETENTION_HOURS))
     assert sandbox_settings().retention_hours == MAX_RETENTION_HOURS
+
+
+def test_idle_ttl_default_and_zero_disables(monkeypatch):
+    """Idle TTL (Spec 031 §2): mặc định 20 phút như provider hosted; 0 = tắt (hành vi cũ); trần 24 giờ."""
+    monkeypatch.delenv("CAI_SANDBOX_IDLE_TTL_SECONDS", raising=False)
+    assert sandbox_settings().idle_ttl_seconds == 1200
+    monkeypatch.setenv("CAI_SANDBOX_IDLE_TTL_SECONDS", "0")
+    assert sandbox_settings().idle_ttl_seconds == 0
+    monkeypatch.setenv("CAI_SANDBOX_IDLE_TTL_SECONDS", str(IDLE_TTL_CEILING))
+    assert sandbox_settings().idle_ttl_seconds == IDLE_TTL_CEILING
+
+
+def test_idle_ttl_must_not_be_below_exec_timeout(monkeypatch):
+    """Idle TTL bật phải ≥ exec timeout: mốc lần dùng cuối bump trước khi chạy nên lần chạy đang thực hiện (≤ exec
+    timeout) không bao giờ bị job dọn coi là rảnh."""
+    monkeypatch.setenv("CAI_SANDBOX_EXEC_TIMEOUT_SECONDS", "600")
+    monkeypatch.setenv("CAI_SANDBOX_IDLE_TTL_SECONDS", "599")
+    with pytest.raises(ConfigurationError) as error:
+        sandbox_settings()
+    assert "CAI_SANDBOX_IDLE_TTL_SECONDS" in str(error.value)
+    monkeypatch.setenv("CAI_SANDBOX_IDLE_TTL_SECONDS", "600")
+    assert sandbox_settings().idle_ttl_seconds == 600
 
 
 # --- Validator (acceptance 1, 6) ---

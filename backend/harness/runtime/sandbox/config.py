@@ -20,6 +20,10 @@ Backend `docker` (Spec 031 §2) — code chạy trong container trên cùng serv
 - `CAI_SANDBOX_IMAGE`: image sandbox (`cai-sandbox-python`, build bằng `npm run sandbox:build`).
 - `CAI_SANDBOX_CPU` / `CAI_SANDBOX_MEMORY_MB` / `CAI_SANDBOX_EXEC_TIMEOUT_SECONDS` / `CAI_SANDBOX_MAX_OUTPUT_CHARS`:
   trần cứng mỗi container/lần chạy. Container không mạng (`--network none`), rootfs read-only, chỉ `/work` ghi được.
+- `CAI_SANDBOX_IDLE_TTL_SECONDS`: container của cây run **chưa kết thúc** không có lần chạy code nào quá N giây thì job
+  dọn của worker hủy container để trả CPU/RAM (run pause chờ duyệt, worker chết giữa chừng); run files area giữ nguyên,
+  lần chạy sau tạo lại container. 0 = tắt; bật (> 0) thì phải ≥ `CAI_SANDBOX_EXEC_TIMEOUT_SECONDS` để không bao giờ hủy
+  container đang có lần chạy (mốc lần dùng cuối được bump trước khi chạy).
 
 Giá trị sai thì API/worker/seed dừng với lỗi rõ ràng (không echo giá trị environment). Daemon Docker được kiểm khi dùng
 lần đầu (lỗi có cấu trúc cho run), không chặn khởi động worker không dùng sandbox.
@@ -40,6 +44,7 @@ CPU_ENV = "CAI_SANDBOX_CPU"
 MEMORY_MB_ENV = "CAI_SANDBOX_MEMORY_MB"
 EXEC_TIMEOUT_ENV = "CAI_SANDBOX_EXEC_TIMEOUT_SECONDS"
 MAX_OUTPUT_ENV = "CAI_SANDBOX_MAX_OUTPUT_CHARS"
+IDLE_TTL_ENV = "CAI_SANDBOX_IDLE_TTL_SECONDS"
 
 OPENAI_CODE_INTERPRETER = "openai_code_interpreter"
 DOCKER = "docker"
@@ -68,6 +73,10 @@ DEFAULT_EXEC_TIMEOUT_SECONDS = 120
 EXEC_TIMEOUT_CEILING = 600
 DEFAULT_MAX_OUTPUT_CHARS = 20_000
 MAX_OUTPUT_CHARS_CEILING = 200_000
+# Idle TTL: container cây run chưa kết thúc quá lâu không dùng bị job dọn hủy (trả CPU/RAM; lần chạy sau tạo lại từ run
+# files area). Mặc định 20 phút như idle expiry phía provider của backend hosted; 0 = tắt. Trần 24 giờ.
+DEFAULT_IDLE_TTL_SECONDS = 1200
+IDLE_TTL_CEILING = 86_400
 # Kích thước tmpfs `/tmp` trong container (byte): rootfs read-only, code chỉ ghi được /work và /tmp này.
 TMPFS_TMP_BYTES = 64 * 1024 * 1024
 # Trần số process trong container: chặn fork bomb.
@@ -86,6 +95,7 @@ class SandboxSettings:
     memory_mb: int = DEFAULT_MEMORY_MB
     exec_timeout_seconds: int = DEFAULT_EXEC_TIMEOUT_SECONDS
     max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS
+    idle_ttl_seconds: int = DEFAULT_IDLE_TTL_SECONDS
 
     @property
     def enabled(self) -> bool:
@@ -151,7 +161,25 @@ def _image() -> str:
     return raw
 
 
+def _idle_ttl_seconds(exec_timeout_seconds: int) -> int:
+    """Idle TTL của container backend docker; 0 = tắt. Bật (> 0) thì phải ≥ exec timeout: mốc lần dùng cuối được bump
+    trước khi chạy, lần chạy đang thực hiện luôn có `updated_at` mới hơn TTL nên job dọn không hủy nhầm container."""
+    raw = os.environ.get(IDLE_TTL_ENV, "").strip()
+    if not raw:
+        return DEFAULT_IDLE_TTL_SECONDS
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ConfigurationError(f"{IDLE_TTL_ENV} phải là số nguyên từ 0 tới {IDLE_TTL_CEILING}") from None
+    if not 0 <= value <= IDLE_TTL_CEILING:
+        raise ConfigurationError(f"{IDLE_TTL_ENV} phải là số nguyên từ 0 tới {IDLE_TTL_CEILING}")
+    if 0 < value < exec_timeout_seconds:
+        raise ConfigurationError(f"{IDLE_TTL_ENV} phải ≥ {EXEC_TIMEOUT_ENV} khi bật (> 0)")
+    return value
+
+
 def sandbox_settings() -> SandboxSettings:
+    exec_timeout = _bounded(EXEC_TIMEOUT_ENV, DEFAULT_EXEC_TIMEOUT_SECONDS, EXEC_TIMEOUT_CEILING)
     return SandboxSettings(
         backend=sandbox_backend(),
         max_file_bytes=_bounded(MAX_FILE_BYTES_ENV, DEFAULT_MAX_FILE_BYTES, MAX_FILE_BYTES_CEILING),
@@ -161,6 +189,7 @@ def sandbox_settings() -> SandboxSettings:
         image=_image(),
         cpu=_bounded_float(CPU_ENV, DEFAULT_CPU, CPU_CEILING),
         memory_mb=_bounded(MEMORY_MB_ENV, DEFAULT_MEMORY_MB, MEMORY_MB_CEILING),
-        exec_timeout_seconds=_bounded(EXEC_TIMEOUT_ENV, DEFAULT_EXEC_TIMEOUT_SECONDS, EXEC_TIMEOUT_CEILING),
+        exec_timeout_seconds=exec_timeout,
         max_output_chars=_bounded(MAX_OUTPUT_ENV, DEFAULT_MAX_OUTPUT_CHARS, MAX_OUTPUT_CHARS_CEILING),
+        idle_ttl_seconds=_idle_ttl_seconds(exec_timeout),
     )

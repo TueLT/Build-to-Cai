@@ -1,28 +1,35 @@
 import React, { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, MessageSquare, Search, Settings, Users } from 'lucide';
+import { ArrowLeft, ChevronDown, MessageSquare, Plus, Search, Users } from 'lucide';
 import {
   asApiError,
   ApiError,
   deleteMemberGoogleIdentity,
+  getAgentConfiguration,
+  getAgentCreationOptions,
   getCurrentTemplate,
   getMember,
   listMembers,
   setMemberGoogleIdentity,
+  type AgentCreationOptions,
   type MemberView,
-  type TaskView,
   type TemplateSummaryView,
 } from '../../api/client';
-import { taskStatusLabel, TASK_STATUS_TONE } from './apiLabels';
 import { useApiResource } from '../../api/useApiResource';
 import { useDirectory } from '../../api/useDirectory';
+import { compareAgentNames } from '../../lib/agentOrder';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { toastSuccess } from '../common/Toaster';
 import { Disclosure } from '../common/Disclosure';
+import { Dropdown } from '../common/Dropdown';
 import { LoadingRegion, Skeleton, SkeletonList } from '../common/Loading';
 import { Modal } from '../common/Modal';
 import { MorphIcon } from '../common/MorphIcon';
+import { ScrollFade } from '../common/ScrollFade';
 import { TabPanel } from '../common/TabPanel';
-import { inputClass } from './AgentFormParts';
+import { AgentConfigPanel } from './AgentConfigPanel';
+import { AgentCreateForm } from './AgentCreateForm';
+import { AgentMemoryPanel } from './AgentMemoryPanel';
 import { ChartEditPanel, MemberFormDialog, MemberRemoveDialog, useMemberAdmin, type MemberAdmin } from './MemberAdminParts';
 import { HierarchyTree, type HierarchyNode } from './HierarchyTree';
 import { useRefDisplay } from './identityDisplay';
@@ -76,7 +83,7 @@ function GoogleIdentityEditDialog({ devUser, member, onClose, onSaved }: {
       )}>
       <form className="space-y-2 text-sm" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <label htmlFor={inputId} className="block text-xs font-medium">{t('members.google.emailLabel')}</label>
-        <input id={inputId} type="email" autoComplete="off" className={inputClass} value={email}
+        <input id={inputId} type="email" autoComplete="off" className="control w-full" value={email}
           aria-invalid={invalid || undefined} placeholder="name@example.test"
           onChange={(event) => { setEmail(event.target.value); setInvalid(false); }} />
         <p className="text-xs text-[var(--muted-foreground)]">{t('members.google.editHelp')}</p>
@@ -123,6 +130,9 @@ function GoogleIdentityUnlinkDialog({ devUser, member, onClose, onDone }: {
 
 type Tab = 'directory' | 'chart' | 'template';
 type KindFilter = 'all' | MemberView['kind'];
+type ProfileTab = 'overview' | 'config' | 'memory';
+/** Tab con hồ sơ agent cần mở; `seq` tăng mỗi lần yêu cầu để mở lại được cùng một tab. */
+interface ProfileTabRequest { tab: ProfileTab; seq: number }
 
 interface MembersViewProps {
   devUser: string;
@@ -130,12 +140,10 @@ interface MembersViewProps {
   onSelectMember: (memberId: string) => void;
   /** Hồ sơ agent: mở hội thoại mới với agent. */
   onStartAgentConversation?: (agentId: string) => void;
-  /** Hồ sơ agent: sang trang Agent với agent này được chọn. */
-  onConfigureAgent?: (agentId: string) => void;
-  /** Task App đã tải (GET /tasks); hồ sơ hiện việc đang giao cho member. */
-  tasks?: TaskView[];
-  /** Mở một task ở trang Công việc. */
-  onOpenTask?: (task: TaskView) => void;
+  /** Mở hồ sơ agent ở tab Cấu hình (nút "Cấu hình agent" ở Inspector); `seq` đổi thì mở lại dù cùng agent. */
+  configureRequest?: { agentId: string; seq: number } | null;
+  /** Đã mở theo `configureRequest`: App bỏ yêu cầu để lần vào trang sau không mở lại tab Cấu hình. */
+  onConfigureHandled?: () => void;
 }
 
 /**
@@ -165,27 +173,23 @@ function matchesQuery(member: MemberView, query: string): boolean {
 /** Vị trí làm dòng phụ; trùng tên hiển thị (thường gặp ở Template mẫu) thì bỏ để không lặp chữ. */
 const subtitleOf = (member: MemberView) => (member.position && member.position !== member.display_name ? member.position : null);
 
-/** Một dòng danh bạ: avatar (người: chữ đầu tên; agent: mascot), tên, vị trí; người vắng có chấm xám. */
+/** Một dòng danh bạ: avatar (người: chữ đầu tên; agent: mascot) và tên; người vắng và agent bị tắt bị làm mờ. */
 function MemberRow({ member, selected, onSelect }: { member: MemberView; selected: boolean; onSelect: () => void }) {
   const { t } = useTranslation();
-  const unavailable = member.availability === 'unavailable';
+  const unavailable = member.availability === 'unavailable' || Boolean(member.disabled);
   return (
     <li>
       <button type="button" onClick={onSelect} aria-current={selected ? 'true' : undefined}
         className={`group flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
-          selected ? 'bg-[var(--blue-soft)]' : 'hover:bg-[var(--muted)]'}`}>
+          selected ? 'bg-[var(--selected-soft)]' : 'hover:bg-[var(--muted)]'}`}>
         <span className={unavailable ? 'opacity-50' : undefined}>
           <RowAvatar refId={member.member_id} agent={member.kind === 'agent'} size={32} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className={`block truncate text-[13px] font-semibold ${selected ? 'text-[var(--blue)]' : ''}`}>{member.display_name}</span>
-          {subtitleOf(member)
-            ? <span className="block truncate text-xs text-[var(--muted-foreground)]">{subtitleOf(member)}</span>
-            : <span className="mono block truncate text-[11px] text-[var(--muted-foreground)]">{member.member_id}</span>}
+          <span className={`block truncate text-[13px] font-semibold`}>{member.display_name}</span>
         </span>
-        {unavailable && (
-          <span className="flex-none text-[11px] text-[var(--muted-foreground)]">{t('members.unavailableHint')}</span>
-        )}
+        {member.disabled ? <span className="badge amber flex-none">{t('agents.disabledBadge')}</span>
+          : unavailable && <span className="flex-none text-[11px] text-[var(--muted-foreground)]">{t('members.unavailableHint')}</span>}
       </button>
     </li>
   );
@@ -223,10 +227,11 @@ function RefLink({ refId, onSelect }: { refId: string; onSelect: (id: string) =>
   );
 }
 
-function ProfileSection({ title, children }: { title: string; children: React.ReactNode }) {
+/** `first`: mục đầu ngay dưới thanh tab (đã có vạch dưới của thanh tab) nên không vẽ thêm vạch trên. */
+function ProfileSection({ title, children, first = false }: { title: string; children: React.ReactNode; first?: boolean }) {
   const headingId = useId();
   return (
-    <section aria-labelledby={headingId} className="space-y-3 border-t border-[var(--border)] pt-5">
+    <section aria-labelledby={headingId} className={`space-y-3 ${first ? '' : 'border-t border-[var(--border)] pt-5'}`}>
       <h3 id={headingId} className="text-[13px] font-semibold">{title}</h3>
       {children}
     </section>
@@ -235,8 +240,13 @@ function ProfileSection({ title, children }: { title: string; children: React.Re
 
 const PROPERTY_LIST = 'grid grid-cols-[96px_minmax(0,1fr)] sm:grid-cols-[120px_minmax(0,1fr)] items-baseline gap-x-4 gap-y-3 text-[13px] [&_dt]:text-xs [&_dt]:text-[var(--muted-foreground)] [&_dd]:min-w-0';
 
-/** Cấu hình agent (model, tool, corpus…) từ GET /members/{id}; chỉ trả khi người xem có `agent.read`. */
-function AgentConfigSection({ devUser, memberId, onSelect }: { devUser: string; memberId: string; onSelect: (id: string) => void }) {
+/**
+ * Cấu hình agent (model, tool, corpus…) chỉ đọc từ GET /members/{id}; chỉ trả khi người xem có `agent.read`. Có tab Cấu
+ * hình (`compact`) thì chỉ còn corpus và effect — phần trình sửa không có; không có (vd. `production`) thì hiện đủ.
+ */
+function AgentConfigSection({ devUser, memberId, onSelect, compact = false }: {
+  devUser: string; memberId: string; onSelect: (id: string) => void; compact?: boolean;
+}) {
   const { t } = useTranslation();
   const resource = useApiResource(
     (signal) => getMember(memberId, { devUser, signal }), [memberId, devUser], undefined, `member:${devUser}:${memberId}`
@@ -246,11 +256,18 @@ function AgentConfigSection({ devUser, memberId, onSelect }: { devUser: string; 
     ? <span className="flex flex-wrap gap-1">{items.map((item) => <span key={item} className="badge mono">{item}</span>)}</span>
     : t('common.none');
   return (
-    <ProfileSection title={t('members.profile.agentConfig')}>
+    <ProfileSection title={t(compact ? 'members.profile.agentResources' : 'members.profile.agentConfig')}>
       {resource.error && <ApiErrorBanner error={resource.error} onRetry={resource.reload} />}
       <LoadingRegion loading={resource.loading && !resource.data} label={t('inspector.loading')}
         skeleton={<div className="space-y-2"><Skeleton className="h-3.5 w-1/2" /><Skeleton className="h-3.5 w-2/3" /></div>}>
-        {config ? (
+        {config && compact ? (
+          <dl className={PROPERTY_LIST}>
+            <dt>{t('inspector.corpora')}</dt>
+            <dd>{chips(config.corpora)}</dd>
+            <dt>{t('inspector.effects')}</dt>
+            <dd>{chips(config.effects)}</dd>
+          </dl>
+        ) : config ? (
           <dl className={PROPERTY_LIST}>
             <dt>{t('inspector.model')}</dt>
             <dd className="mono text-xs">{config.model_ref}</dd>
@@ -266,7 +283,7 @@ function AgentConfigSection({ devUser, memberId, onSelect }: { devUser: string; 
             </dd>
           </dl>
         ) : !resource.error && <p className="text-xs text-[var(--muted-foreground)]">{t('inspector.noConfig')}</p>}
-        {config?.instructions && (
+        {!compact && config?.instructions && (
           <div className="mt-3">
             <Disclosure label={t('members.profile.instructions')}>
               <pre className="whitespace-pre-wrap break-words text-xs leading-5">{config.instructions}</pre>
@@ -317,55 +334,34 @@ function GoogleIdentitySection({ member, canManage, onEdit, onUnlink }: {
   );
 }
 
-const TASK_PREVIEW = 5;
-
-/** Việc đang giao cho member (danh sách task App đã tải); bấm một việc mở nó ở trang Công việc. */
-function MemberTasksSection({ tasks, onOpenTask }: { tasks: TaskView[]; onOpenTask?: (task: TaskView) => void }) {
-  const { t } = useTranslation();
-  const refDisplay = useRefDisplay();
-  const shown = tasks.slice(0, TASK_PREVIEW);
-  return (
-    <ProfileSection title={t('members.profile.tasks', { count: tasks.length })}>
-      {shown.length ? (
-        <ul className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
-          {shown.map((task) => (
-            <li key={task.task_id}>
-              <button type="button" disabled={!onOpenTask} onClick={() => onOpenTask?.(task)} title={task.task_id}
-                className="flex w-full items-start justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-[var(--muted)] disabled:cursor-default disabled:hover:bg-transparent">
-                <span className="min-w-0 space-y-0.5">
-                  <span className="block truncate text-[13px]">{task.objective}</span>
-                  <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
-                    <span className="truncate">{t('members.profile.requestedBy', { name: refDisplay(task.requester_ref).label })}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="mono flex-none text-[11px]">{task.task_id.slice(-8)}</span>
-                  </span>
-                </span>
-                <span className={`status flex-none ${TASK_STATUS_TONE[task.status]}`}>
-                  <span className="dot" /><span>{taskStatusLabel(task.status)}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="text-[13px] text-[var(--muted-foreground)]">{t('inspector.noTasks')}</p>}
-      {tasks.length > shown.length && (
-        <p className="text-xs text-[var(--muted-foreground)]">{t('members.profile.moreTasks', { count: tasks.length - shown.length })}</p>
-      )}
-    </ProfileSection>
-  );
+/** Đọc cấu hình agent được (`agent.read`, môi trường có config editor) thì có tab Cấu hình; 403/404 thì không. */
+function useAgentConfigAvailable(devUser: string, agentId: string, isAgent: boolean): boolean {
+  // Cùng key với trình sửa: mở tab Cấu hình thì form hiện ngay từ bản đệm.
+  const config = useApiResource((signal) => isAgent ? getAgentConfiguration(agentId, { devUser, signal }) : Promise.resolve(null),
+    [agentId, devUser, isAgent], undefined, isAgent ? `agent-config:${devUser}:${agentId}` : undefined);
+  const denied = config.error !== null && (config.error.kind === 'forbidden' || config.error.kind === 'not_found');
+  return isAgent && (config.data !== null || (config.error !== null && !denied));
 }
 
-/** Hồ sơ đầy đủ của một member ngay trong trang (thay cho Inspector ở trang này). */
-function MemberProfile({ devUser, member, members, admin, tasks, onOpenTask, onSelect, onBack, onEdit, onRemove, onEditGoogle,
-  onUnlinkGoogle, onStartAgentConversation, onConfigureAgent }: {
+/** Hồ sơ đầy đủ của một member ngay trong trang (thay cho Inspector ở trang này); agent có tab Tổng quan / Cấu hình / Memory. */
+function MemberProfile({ devUser, member, members, admin, onSelect, onBack, onEdit, onRemove, onEditGoogle,
+  onUnlinkGoogle, onStartAgentConversation, tabRequest, onDirtyChange, onAgentSaved }: {
   devUser: string; member: MemberView; members: Map<string, MemberView>; admin: MemberAdmin;
-  tasks: TaskView[]; onOpenTask?: (task: TaskView) => void;
   onSelect: (id: string) => void; onBack: () => void; onEdit: () => void; onRemove: () => void;
   onEditGoogle: () => void; onUnlinkGoogle: () => void;
-  onStartAgentConversation?: (agentId: string) => void; onConfigureAgent?: (agentId: string) => void;
+  onStartAgentConversation?: (agentId: string) => void;
+  tabRequest: ProfileTabRequest; onDirtyChange: (dirty: boolean) => void; onAgentSaved: () => void;
 }) {
   const { t } = useTranslation();
+  const { agents } = useDirectory();
   const ref = useRef<HTMLElement>(null);
+  const [profileTab, setProfileTab] = useState<ProfileTab>(tabRequest.tab);
+  useEffect(() => { setProfileTab(tabRequest.tab); }, [tabRequest]);
+  const isAgent = member.kind === 'agent';
+  const configAvailable = useAgentConfigAvailable(devUser, member.member_id, isAgent);
+  // Tab Cấu hình chưa biết có hay không (đang đọc) hoặc không có: tạm hiện Tổng quan, giữ lựa chọn để mở khi có.
+  const activeTab: ProfileTab = !isAgent ? 'overview' : profileTab === 'config' && !configAvailable ? 'overview' : profileTab;
+  const profileTabs: ProfileTab[] = configAvailable ? ['overview', 'config', 'memory'] : ['overview', 'memory'];
   // Đổi hồ sơ khi đầu hồ sơ nằm ngoài khung nhìn (màn hẹp: hồ sơ thay chỗ danh sách; màn rộng: đã cuộn xuống
   // hồ sơ trước) thì đưa đầu hồ sơ vào khung nhìn.
   useEffect(() => {
@@ -374,8 +370,7 @@ function MemberProfile({ devUser, member, members, admin, tasks, onOpenTask, onS
       ref.current?.scrollIntoView?.({ block: 'start' });
     }
   }, []);
-  const isAgent = member.kind === 'agent';
-  const available = member.availability === 'available';
+  const available = member.availability === 'available' && !member.disabled;
   const all = [...members.values()];
   const directReports = all.filter((item) => item.reports_to === member.member_id);
   const supervised = isAgent ? [] : all.filter((item) => item.kind === 'agent' && item.supervisor_ref === member.member_id);
@@ -384,7 +379,7 @@ function MemberProfile({ devUser, member, members, admin, tasks, onOpenTask, onS
     : t('common.none');
 
   return (
-    <article ref={ref} aria-label={member.display_name} className="min-w-0 max-w-[760px] scroll-mt-6 space-y-5">
+    <article ref={ref} aria-label={member.display_name} className="min-w-0 scroll-mt-6 space-y-5">
       <button type="button" onClick={onBack}
         className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] lg:hidden">
         <MorphIcon icon={ArrowLeft} size={14} />
@@ -399,11 +394,13 @@ function MemberProfile({ devUser, member, members, admin, tasks, onOpenTask, onS
           <h2 className="text-lg font-semibold leading-tight">{member.display_name}</h2>
           {subtitleOf(member) && <p className="text-[13px] text-[var(--muted-foreground)]">{subtitleOf(member)}</p>}
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className={`badge ${isAgent ? 'purple' : 'blue'}`}>{t(isAgent ? 'common.agent' : 'common.user')}</span>
-            <span className={`status ${available ? 'done' : ''}`}>
-              <span className="dot" />
-              <span>{t(available ? 'common.available' : 'common.unavailable')}</span>
-            </span>
+            <span className={`badge ${isAgent ? 'purple' : 'info'}`}>{t(isAgent ? 'common.agent' : 'common.user')}</span>
+            {member.disabled ? <span className="badge amber">{t('agents.disabledBadge')}</span> : (
+              <span className={`status ${available ? 'done' : ''}`}>
+                <span className="dot" />
+                <span>{t(available ? 'common.available' : 'common.unavailable')}</span>
+              </span>
+            )}
             <span className="mono truncate text-[11px] text-[var(--muted-foreground)]">{member.member_id}</span>
           </p>
         </div>
@@ -412,12 +409,6 @@ function MemberProfile({ devUser, member, members, admin, tasks, onOpenTask, onS
             <button type="button" className="btn" onClick={() => onStartAgentConversation(member.member_id)}>
               <MorphIcon icon={MessageSquare} size={14} />
               {t('members.profile.chat')}
-            </button>
-          )}
-          {isAgent && onConfigureAgent && (
-            <button type="button" className="btn ghost" onClick={() => onConfigureAgent(member.member_id)}>
-              <MorphIcon icon={Settings} size={14} />
-              {t('members.profile.configure')}
             </button>
           )}
           {admin.canManage && (
@@ -435,7 +426,19 @@ function MemberProfile({ devUser, member, members, admin, tasks, onOpenTask, onS
         </div>
       </header>
 
-      <ProfileSection title={t('members.profile.work')}>
+      {isAgent && (
+        <div className="tabs" role="tablist" aria-label={t('members.profile.tabsLabel', { name: member.display_name })}>
+          {profileTabs.map((item) => (
+            <button key={item} type="button" role="tab" aria-selected={activeTab === item}
+              className={`tab ${activeTab === item ? 'active' : ''}`} onClick={() => setProfileTab(item)}>
+              {t(`members.profile.tabs.${item}`)}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <TabPanel active={activeTab === 'overview'} className="space-y-5">
+      <ProfileSection title={t('members.profile.work')} first={isAgent}>
         <dl className={PROPERTY_LIST}>
           <dt>{t('inspector.responsibilities')}</dt>
           <dd className="whitespace-pre-wrap leading-relaxed">{member.responsibilities || t('common.none')}</dd>
@@ -452,8 +455,6 @@ function MemberProfile({ devUser, member, members, admin, tasks, onOpenTask, onS
           )}
         </dl>
       </ProfileSection>
-
-      <MemberTasksSection tasks={tasks.filter((task) => task.assignee_ref === member.member_id)} onOpenTask={onOpenTask} />
 
       <ProfileSection title={t('members.profile.organization')}>
         <dl className={PROPERTY_LIST}>
@@ -477,8 +478,22 @@ function MemberProfile({ devUser, member, members, admin, tasks, onOpenTask, onS
       </ProfileSection>
 
       {isAgent
-        ? <AgentConfigSection devUser={devUser} memberId={member.member_id} onSelect={onSelect} />
+        ? <AgentConfigSection devUser={devUser} memberId={member.member_id} onSelect={onSelect} compact={configAvailable} />
         : <GoogleIdentitySection member={member} canManage={admin.canManage} onEdit={onEditGoogle} onUnlink={onUnlinkGoogle} />}
+      </TabPanel>
+
+      {/* Panel giữ nguyên khi đổi tab con (TabPanel chỉ ẩn), nên thay đổi chưa lưu ở Cấu hình không mất. */}
+      {isAgent && configAvailable && (
+        <TabPanel active={activeTab === 'config'}>
+          <AgentConfigPanel agentId={member.member_id} devUser={devUser} agents={agents}
+            onDirtyChange={onDirtyChange} onSaved={onAgentSaved} />
+        </TabPanel>
+      )}
+      {isAgent && (
+        <TabPanel active={activeTab === 'memory'}>
+          <AgentMemoryPanel agentId={member.member_id} devUser={devUser} />
+        </TabPanel>
+      )}
     </article>
   );
 }
@@ -493,17 +508,59 @@ function ProfileEmpty() {
   );
 }
 
-interface DirectoryTabProps extends Omit<MembersViewProps, 'selectedMemberId' | 'onSelectMember'> {
+interface DirectoryTabProps extends Omit<MembersViewProps, 'selectedMemberId' | 'onSelectMember' | 'configureRequest' | 'onConfigureHandled'> {
   selectedId: string | null;
+  /** Chọn member (đã qua hỏi "Bỏ thay đổi?" ở MembersView khi trình sửa agent còn thay đổi chưa lưu). */
   onSelect: (id: string) => void;
   onClearSelection: () => void;
+  /** Chạy `action` sau khi người dùng đồng ý bỏ thay đổi chưa lưu (không có thay đổi thì chạy ngay). */
+  guard: (action: () => void) => void;
+  /** Agent vừa tạo: chọn và mở tab Cấu hình. */
+  onAgentCreated: (agentId: string) => void;
+  tabRequest: ProfileTabRequest;
+  onDirtyChange: (dirty: boolean) => void;
 }
 
-function DirectoryTab({ devUser, selectedId, onSelect, onClearSelection, onStartAgentConversation, onConfigureAgent, tasks,
-  onOpenTask }: DirectoryTabProps) {
+const byAgentName = (a: MemberView, b: MemberView) => compareAgentNames({ name: a.display_name }, { name: b.display_name });
+
+/** Nút thêm ở đầu danh bạ: người (`role.manage`) và/hoặc agent (`agent.create`, Spec 014); có cả hai thì là menu. */
+function AddButton({ canAddPerson, canCreateAgent, onAddPerson, onCreateAgent }: {
+  canAddPerson: boolean; canCreateAgent: boolean; onAddPerson: () => void; onCreateAgent: () => void;
+}) {
+  const { t } = useTranslation();
+  if (canAddPerson && canCreateAgent) {
+    return (
+      <Dropdown<'user' | 'agent'> align="right" aria-label={t('members.add')} className="flex-none"
+        options={[{ value: 'user', label: t('members.addPerson') }, { value: 'agent', label: t('agents.create') }]}
+        onChange={(value) => (value === 'user' ? onAddPerson() : onCreateAgent())}
+        renderTrigger={({ isOpen, toggle }) => (
+          <button type="button" className="btn primary" onClick={toggle} aria-haspopup="listbox" aria-expanded={isOpen}>
+            <MorphIcon icon={Plus} size={14} />{t('members.add')}<MorphIcon icon={ChevronDown} size={14} />
+          </button>
+        )} />
+    );
+  }
+  if (canAddPerson) {
+    return <button type="button" className="btn primary flex-none" onClick={onAddPerson}>{t('members.admin.add')}</button>;
+  }
+  if (canCreateAgent) {
+    return <button type="button" className="btn primary flex-none" onClick={onCreateAgent}><MorphIcon icon={Plus} size={14} />{t('agents.create')}</button>;
+  }
+  return null;
+}
+
+function DirectoryTab({ devUser, selectedId, onSelect, onClearSelection, onStartAgentConversation,
+  guard, onAgentCreated, tabRequest, onDirtyChange }: DirectoryTabProps) {
   const { t } = useTranslation();
   const { members: all, reload: reloadDirectory } = useDirectory();
   const admin = useMemberAdmin(devUser);
+  // Spec 014: nút "Tạo agent" chỉ hiện khi API trả options (người dùng có agent.create; `production` → 403).
+  const creation = useApiResource<AgentCreationOptions | null>(
+    (signal) => getAgentCreationOptions({ devUser, signal }).catch(() => null),
+    [devUser], undefined, `agents:creation-options:${devUser}`
+  );
+  const creationOptions = creation.data;
+  const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<MemberView | null>(null);
   const [unlinking, setUnlinking] = useState<MemberView | null>(null);
   // Spec 061: thêm/sửa/gỡ thành viên. `memberForm` = null (đóng), 'create' hoặc người/agent đang sửa.
@@ -527,9 +584,14 @@ function DirectoryTab({ devUser, selectedId, onSelect, onClearSelection, onStart
   const query = fold(deferredSearch.trim());
   const items = (page.data?.items ?? []).filter((member) => matchesQuery(member, query));
   const people = items.filter((member) => member.kind === 'user');
-  const agents = items.filter((member) => member.kind === 'agent');
-  // Hồ sơ đọc từ trang đã lọc; người đang chọn bị lọc mất thì vẫn lấy từ danh bạ đầy đủ.
-  const selected = selectedId ? items.find((member) => member.member_id === selectedId) ?? all.get(selectedId) ?? null : null;
+  // Agent theo tên hiển thị (A01, A02, …) như thanh bên; API trả theo mã.
+  const agents = items.filter((member) => member.kind === 'agent').sort(byAgentName);
+  // Hồ sơ đọc từ trang đã lọc; người đang chọn bị lọc mất thì vẫn lấy từ danh bạ đầy đủ. Đang tạo agent thì form thay hồ sơ.
+  const selected = !creating && selectedId
+    ? items.find((member) => member.member_id === selectedId) ?? all.get(selectedId) ?? null : null;
+  const showDetail = creating || selected !== null;
+  const pick = (id: string) => { setCreating(false); onSelect(id); };
+  const agentChanged = () => { page.reload(); reloadDirectory(); };
 
   const identityChanged = () => {
     setEditing(null);
@@ -546,22 +608,19 @@ function DirectoryTab({ devUser, selectedId, onSelect, onClearSelection, onStart
   };
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-8">
-      {/* Màn rộng: cột danh sách dính trên cùng, phần danh sách cuộn riêng để hồ sơ dài không kéo danh sách đi. */}
+    <div className="grid gap-6 lg:h-full lg:grid-cols-[320px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-8">
+      {/* Màn rộng (khung cố định, App.tsx): hai cột cao đúng khung; danh sách và hồ sơ mỗi bên tự cuộn, trang không cuộn. */}
       <aside aria-label={t('members.tabs.directory')}
-        className={`flex min-w-0 flex-col gap-3 lg:sticky lg:top-0 lg:max-h-[calc(100vh-var(--topbar-height)-4rem)] lg:self-start ${
-          selected ? 'max-lg:hidden' : ''}`}>
+        className={`flex min-w-0 flex-col gap-3 lg:min-h-0 lg:pb-8 ${showDetail ? 'max-lg:hidden' : ''}`}>
         <div className="flex items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <MorphIcon icon={Search} size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]" />
-            <input type="search" className={`${inputClass} pl-8`} aria-label={t('members.search')}
+            <input type="search" className="control w-full pl-8" aria-label={t('members.search')}
               placeholder={t('members.searchPlaceholder')} value={search} onChange={(event) => setSearch(event.target.value)} />
           </div>
-          {admin.canManage && (
-            <button type="button" className="btn primary flex-none" onClick={() => setMemberForm('create')}>
-              {t('members.admin.add')}
-            </button>
-          )}
+          <AddButton canAddPerson={admin.canManage} canCreateAgent={Boolean(creationOptions)}
+            onAddPerson={() => setMemberForm('create')}
+            onCreateAgent={() => guard(() => { setCreating(true); })} />
         </div>
         <div role="radiogroup" aria-label={t('members.kindFilter')}
           className="flex h-[var(--control-height)] items-center gap-0.5 self-start rounded-[var(--radius-md)] border border-[var(--border)] p-0.5">
@@ -577,12 +636,13 @@ function DirectoryTab({ devUser, selectedId, onSelect, onClearSelection, onStart
 
         {page.error && <ApiErrorBanner error={page.error} onRetry={page.reload} />}
         {!page.error && (
-          <LoadingRegion loading={page.loading} label={t('members.loading')} className="-mx-1 px-1 lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
+          <ScrollFade className="-mx-1 lg:min-h-0 lg:flex-1" scrollClassName="px-1 lg:h-full lg:overflow-y-auto">
+          <LoadingRegion loading={page.loading} label={t('members.loading')}
             skeleton={<SkeletonList rows={6} lines={2} rowClassName="px-2.5 py-2" />}>
             {items.length ? (
               <div className="space-y-4">
-                <MemberGroup label={t('common.user')} members={people} selectedId={selectedId} onSelect={onSelect} />
-                <MemberGroup label={t('common.agent')} members={agents} selectedId={selectedId} onSelect={onSelect} />
+                <MemberGroup label={t('common.user')} members={people} selectedId={creating ? null : selectedId} onSelect={pick} />
+                <MemberGroup label={t('common.agent')} members={agents} selectedId={creating ? null : selectedId} onSelect={pick} />
               </div>
             ) : (
               <p className="px-2.5 py-6 text-center text-xs text-[var(--muted-foreground)]">
@@ -590,18 +650,31 @@ function DirectoryTab({ devUser, selectedId, onSelect, onClearSelection, onStart
               </p>
             )}
           </LoadingRegion>
+          </ScrollFade>
         )}
       </aside>
 
-      <div className={`min-w-0 ${selected ? '' : 'max-lg:hidden'}`}>
-        {selected ? (
+      <ScrollFade className={`min-w-0 lg:min-h-0 ${showDetail ? '' : 'max-lg:hidden'}`}
+        scrollClassName="space-y-3 lg:h-full lg:overflow-y-auto lg:pb-8">
+        {creating && creationOptions ? (
+          <div className="max-w-3xl">
+            <AgentCreateForm devUser={devUser} draftKey={`agents:${devUser}`} options={creationOptions}
+              onCancel={() => setCreating(false)}
+              onCreated={(receipt) => {
+                setCreating(false); creation.reload(); agentChanged();
+                toastSuccess(t('agents.created', { id: receipt.agent_id, version: receipt.template_version }));
+                onAgentCreated(receipt.agent_id);
+              }} />
+          </div>
+        ) : selected ? (
           <MemberProfile key={selected.member_id} devUser={devUser} member={selected} members={all} admin={admin}
-            tasks={tasks ?? []} onOpenTask={onOpenTask} onSelect={onSelect} onBack={onClearSelection}
+            onSelect={pick} onBack={onClearSelection}
             onEdit={() => setMemberForm(selected)} onRemove={() => setRemoving(selected)}
             onEditGoogle={() => setEditing(selected)} onUnlinkGoogle={() => setUnlinking(selected)}
-            onStartAgentConversation={onStartAgentConversation} onConfigureAgent={onConfigureAgent} />
+            onStartAgentConversation={onStartAgentConversation} tabRequest={tabRequest}
+            onDirtyChange={onDirtyChange} onAgentSaved={agentChanged} />
         ) : <ProfileEmpty />}
-      </div>
+      </ScrollFade>
 
       {editing && (
         <GoogleIdentityEditDialog devUser={devUser} member={editing} onClose={() => setEditing(null)} onSaved={identityChanged} />
@@ -676,21 +749,40 @@ function TemplateTab({ devUser, onSelectMember }: { devUser: string; onSelectMem
   );
 }
 
+/** Panel tab Sơ đồ/Template: từ lg chiếm phần dư của khung cố định và tự cuộn (ScrollFade, không dùng cuộn của trang). */
+const FILL_PANEL = 'lg:min-h-0 lg:flex-1';
+const panelScroll = { className: 'lg:h-full', scrollClassName: 'lg:h-full lg:overflow-y-auto lg:pb-8' };
+
 /**
  * Trang Thành viên (Spec 011 §2.4): Danh bạ (danh sách + hồ sơ trong trang) / Sơ đồ / Template, dữ liệu thật từ API.
+ * Người và agent chung một trang: hồ sơ agent có tab Cấu hình (trình sửa, trước ở trang `/agents`) và Memory.
  * Trang này không mở Inspector: chọn member ở tab nào cũng mở hồ sơ ở Danh bạ; App vẫn được báo qua `onSelectMember`.
  */
 export const MembersView: React.FC<MembersViewProps> = ({ devUser, selectedMemberId, onSelectMember, onStartAgentConversation,
-  onConfigureAgent, tasks, onOpenTask }) => {
+  configureRequest, onConfigureHandled }) => {
   const { t } = useTranslation();
   const [tab, setTab] = useState<Tab>('directory');
   const [selectedId, setSelectedId] = useState<string | null>(selectedMemberId);
+  const [tabRequest, setTabRequest] = useState<ProfileTabRequest>(() => ({
+    tab: configureRequest ? 'config' : 'overview', seq: 0 }));
+  // Trình sửa agent còn thay đổi chưa lưu: đổi member (hồ sơ dựng lại) phải hỏi trước. Đổi tab không mất gì (TabPanel giữ).
+  const [dirty, setDirty] = useState(false);
+  const [pending, setPending] = useState<(() => void) | null>(null);
+  const guard = (action: () => void) => { if (dirty) setPending(() => action); else action(); };
+  const openTab = (next: ProfileTab) => setTabRequest((current) => ({ tab: next, seq: current.seq + 1 }));
   useEffect(() => { setSelectedId(selectedMemberId); }, [selectedMemberId]);
-  const select = (id: string) => { setSelectedId(id); onSelectMember(id); };
-  const openProfile = (id: string) => { select(id); setTab('directory'); };
+  useEffect(() => {
+    if (!configureRequest) return;
+    setSelectedId(configureRequest.agentId); setTab('directory'); openTab('config'); onConfigureHandled?.();
+  }, [configureRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+  const choose = (id: string) => { setSelectedId(id); openTab('overview'); onSelectMember(id); };
+  const select = (id: string) => { if (id !== selectedId) guard(() => choose(id)); };
+  const openProfile = (id: string) => guard(() => { if (id !== selectedId) choose(id); setTab('directory'); });
+  const confirmDiscard = () => { const action = pending; setPending(null); setDirty(false); action?.(); };
   return (
-    <section className="space-y-5" aria-label={t('members.title')}>
-      <div className="tabs" role="tablist" aria-label={t('members.title')}>
+    // Từ lg: section cao đúng khung <main> (App.tsx), tab bar giữ nguyên, panel còn lại chiếm phần dư và tự cuộn.
+    <section className="space-y-5 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:space-y-0 lg:gap-5" aria-label={t('members.title')}>
+      <div className="tabs lg:flex-none" role="tablist" aria-label={t('members.title')}>
         {(['directory', 'chart', 'template'] as const).map((item) => (
           <button key={item} type="button" role="tab" aria-selected={tab === item}
             className={`tab ${tab === item ? 'active' : ''}`} onClick={() => setTab(item)}>
@@ -698,14 +790,28 @@ export const MembersView: React.FC<MembersViewProps> = ({ devUser, selectedMembe
           </button>
         ))}
       </div>
-      <TabPanel active={tab === 'directory'}>
-        <DirectoryTab devUser={devUser} selectedId={selectedId} onSelect={select} onClearSelection={() => setSelectedId(null)}
-          onStartAgentConversation={onStartAgentConversation} onConfigureAgent={onConfigureAgent} tasks={tasks} onOpenTask={onOpenTask} />
+      <TabPanel active={tab === 'directory'} className="lg:min-h-0 lg:flex-1">
+        <DirectoryTab devUser={devUser} selectedId={selectedId} onSelect={select}
+          onClearSelection={() => guard(() => setSelectedId(null))} guard={guard}
+          onAgentCreated={(agentId) => { setSelectedId(agentId); openTab('config'); onSelectMember(agentId); }}
+          tabRequest={tabRequest} onDirtyChange={setDirty}
+          onStartAgentConversation={onStartAgentConversation} />
       </TabPanel>
-      <TabPanel active={tab === 'chart'}>
-        <ChartTab devUser={devUser} selectedId={selectedId} onSelect={select} onViewProfile={() => setTab('directory')} />
+      <TabPanel active={tab === 'chart'} className={FILL_PANEL}>
+        <ScrollFade {...panelScroll}>
+          <ChartTab devUser={devUser} selectedId={selectedId} onSelect={select} onViewProfile={() => setTab('directory')} />
+        </ScrollFade>
       </TabPanel>
-      <TabPanel active={tab === 'template'}><TemplateTab devUser={devUser} onSelectMember={openProfile} /></TabPanel>
+      <TabPanel active={tab === 'template'} className={FILL_PANEL}>
+        <ScrollFade {...panelScroll}><TemplateTab devUser={devUser} onSelectMember={openProfile} /></ScrollFade>
+      </TabPanel>
+      <Modal isOpen={pending !== null} onClose={() => setPending(null)} size="sm" title={t('agents.discardTitle')}
+        footer={<>
+          <button type="button" className="btn ghost" onClick={() => setPending(null)}>{t('agents.cancel')}</button>
+          <button type="button" className="btn primary" onClick={confirmDiscard}>{t('members.discardConfirm')}</button>
+        </>}>
+        {t('members.discardBody')}
+      </Modal>
     </section>
   );
 };

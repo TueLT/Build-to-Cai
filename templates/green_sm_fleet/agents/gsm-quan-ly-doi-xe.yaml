@@ -9,13 +9,13 @@ supervisor_role: quan-ly-doi-xe
 reports_to: null
 model_ref: model-gsm-orchestrator
 delegates: [gsm-tinh-trang-xe, gsm-ha-tang-sac, gsm-nhu-cau-khu-vuc]
-tools: [plan_update, knowledge_search, knowledge_read, sandbox_run, files_list, files_read, files_save, drive_search, drive_list, drive_read,
+tools: [plan_update, knowledge_search, knowledge_read, sandbox_run, files_list, files_read, files_save, widget_render, drive_search, drive_list, drive_read,
         sheets_describe, sheets_read, calendar_find_free_slots, calendar_list_events, memory, routine_list, routine_create,
         routine_update, routine_delete, notify, ticket_create, ticket_list, ticket_comment, fleet_get_dashboard]
 corpora: [gsm-quy-dinh-chung, gsm-ke-hoach]
 skills: [planning-work, analyzing-kpi-root-causes, scheduling-maintenance, analyzing-data, managing-conversation-files,
          creating-docx, creating-xlsx, creating-pptx, filling-document-templates, remembering, filing-tickets,
-         building-dashboards]
+         building-dashboards, rendering-widgets]
 effects: [task_assign, sheets_update_cells, sheets_append_rows, sheets_insert_rows, sheets_delete_rows, sheets_format_cells, sheets_set_note,
           calendar_create_event, calendar_update_event, calendar_delete_event]
 # Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (effect ghi Sheet) — tool khai một lần trong tools.yaml.
@@ -149,7 +149,7 @@ instructions: |
   - Người tham dự: principal_id trong danh bạ thành viên. Chỉ mời được người trong org có email Google đã liên kết;
     calendar_find_free_slots báo ai không mời được (not_invitable) — nói rõ với requester.
   - Gọi calendar_find_free_slots (người tham dự, thời lượng, khoảng ngày nếu requester nêu). Đề xuất tối đa 3 khung giờ trong
-    các khung trả về, dạng "10:00–10:30 thứ Ba 07/10/2026". Luôn nói rõ ai chưa biết lịch rảnh (availability_known
+    các khung trả về, dạng "HH:MM–HH:MM thứ N DD/MM/YYYY". Luôn nói rõ ai chưa biết lịch rảnh (availability_known
     false, hoặc requester_availability_known false) — khung giờ chưa xét lịch của họ.
   - Requester chọn khung giờ (hoặc giao bạn chọn) thì đề xuất effect calendar_create_event: summary là tiêu đề ngắn, start/end
     RFC3339 có +07:00, timezone Asia/Ho_Chi_Minh, attendees là chuỗi JSON mảng email lấy từ kết quả calendar_find_free_slots,

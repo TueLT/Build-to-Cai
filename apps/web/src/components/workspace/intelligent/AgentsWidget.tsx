@@ -107,7 +107,7 @@ export function AgentsWidget({ size, devUser, tasks, selectedAgentId, onSelectAg
                 <button type="button" onClick={() => onSelectAgent(row.id)} title={`${row.name} · ${t(AGENT_STATUS_VIEW[row.status].labelKey)}`}
                   aria-pressed={selectedAgentId === row.id} aria-label={label}
                   className={`flex w-full flex-col items-center gap-1 rounded-lg px-1 py-2 transition hover:bg-[var(--secondary)] ${
-                    selectedAgentId === row.id ? 'bg-[var(--blue-soft)]' : ''
+                    selectedAgentId === row.id ? 'bg-[var(--selected-soft)]' : ''
                   }`}>
                   <Mascot color={row.color} status={row.status} pixel={2.4} />
                   <span className="flex items-center gap-1 text-[11px] font-semibold text-[var(--foreground)]"><StatusDot status={row.status} />{code}</span>
@@ -125,7 +125,7 @@ export function AgentsWidget({ size, devUser, tasks, selectedAgentId, onSelectAg
     <li key={row.id}>
       <button type="button" onClick={() => onSelectAgent(row.id)} aria-pressed={selectedAgentId === row.id}
         className={`flex w-full items-center gap-2.5 rounded-lg py-1.5 pr-2 text-left transition hover:bg-[var(--secondary)] ${
-          selectedAgentId === row.id ? 'bg-[var(--blue-soft)]' : ''
+          selectedAgentId === row.id ? 'bg-[var(--selected-soft)]' : ''
         }`}
         style={{ paddingLeft: depth > 0 ? 0 : 8 }}>
         {depth > 0 && <span className="h-px w-3 flex-none bg-[var(--border)]" aria-hidden />}

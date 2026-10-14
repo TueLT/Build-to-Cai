@@ -408,3 +408,72 @@ def test_trace_read_needs_admin_view_and_ticket_tools_need_ticket_rights(flow):
         tickets.listing(REVIEWER)
     assert tickets.capabilities(MANAGER) == {"can_create": True, "can_manage": False}
     assert tickets.capabilities(ADMIN)["can_manage"] is True
+
+
+def _lifecycle_fields(*changes, note="Vòng đời agent"):
+    return {"changes": json.dumps(list(changes)), "note": note, "ticket_ids": ""}
+
+
+NEW_AGENT = {"section": "agents", "id": "helper-new", "op": "create", "content": json.dumps({
+    "display_name": "Trợ lý mới", "position": "Hỗ trợ ca", "instructions": "Trả lời ngắn gọn, nêu rõ khi thiếu dữ liệu.",
+    "supervisor_role": "org-admin"})}
+
+
+def test_template_update_agent_lifecycle_create_disable_enable_with_diff_card(flow, engine):
+    from task_services.template_update import plan_update
+
+    client, *_ = flow
+    services = client.app.state.services
+    version = _template_version(engine)
+
+    # Thẻ duyệt có diff của agent mới (dựng lúc đề xuất, chưa đổi gì).
+    plan = plan_update(engine, ORG, _lifecycle_fields(NEW_AGENT))
+    assert [(item["section"], item["id"], item["change"]) for item in plan.items] == [("agents", "helper-new", "create")]
+    assert "+display_name: Trợ lý mới" in plan.items[0]["diff"] and plan.preview()["agent_ops"] == ["create helper-new"]
+    assert _template_version(engine) == version
+
+    receipt = apply_update(services, ADMIN, _lifecycle_fields(NEW_AGENT), idempotency_key=uuid.uuid4().hex, base_version=version)
+    assert receipt["agent_ops"] == [{"op": "create", "id": "helper-new", "template_version": version + 1}]
+    assert receipt["template_version"] == version + 1 and _template_version(engine) == version + 1
+    agents = {item["agent_id"]: item for item in client.get("/api/v1/agents", headers={"X-Dev-User": ADMIN}).json()["items"]}
+    assert agents["helper-new"]["disabled"] is False
+
+    disable = _lifecycle_fields({"section": "agents", "id": "helper-new", "op": "disable"})
+    receipt = apply_update(services, ADMIN, disable, idempotency_key=uuid.uuid4().hex, base_version=version + 1)
+    assert receipt["agent_ops"][0]["op"] == "disable" and _template_version(engine) == version + 2
+    agents = {item["agent_id"]: item for item in client.get("/api/v1/agents", headers={"X-Dev-User": ADMIN}).json()["items"]}
+    assert agents["helper-new"]["disabled"] is True
+    with pytest.raises(UpdateError, match="đã tắt"):  # tắt lần nữa: báo ngay lúc đề xuất
+        plan_update(engine, ORG, disable)
+
+    enable = _lifecycle_fields({"section": "agents", "id": "helper-new", "op": "enable"})
+    apply_update(services, ADMIN, enable, idempotency_key=uuid.uuid4().hex, base_version=version + 2)
+    agents = {item["agent_id"]: item for item in client.get("/api/v1/agents", headers={"X-Dev-User": ADMIN}).json()["items"]}
+    assert agents["helper-new"]["disabled"] is False and _template_version(engine) == version + 3
+
+
+def test_template_update_agent_lifecycle_is_checked_when_proposed_and_by_the_same_rights_when_applied(flow, engine):
+    from task_services.template_update import plan_update
+
+    client, *_ = flow
+    services = client.app.state.services
+    version = _template_version(engine)
+    bad = [
+        (_lifecycle_fields({**NEW_AGENT, "id": ORCH}), "đã tồn tại"),
+        (_lifecycle_fields({"section": "agents", "id": "ghost", "op": "disable"}), "không tồn tại"),
+        (_lifecycle_fields({**NEW_AGENT, "content": json.dumps({"display_name": "Thiếu nhiều trường"})}), "helper-new"),
+        (_lifecycle_fields({"section": "skills", "id": "x", "op": "create", "content": "{}"}), "section agents"),
+        (_lifecycle_fields(NEW_AGENT, {"section": "agents", "id": "helper-new", "op": "disable"}), "một thao tác"),
+        (_lifecycle_fields(NEW_AGENT, {"section": "agents", "id": "helper-new", "content": json.dumps({"position": "x"})}),
+         "lần lượt"),
+    ]
+    for fields, message in bad:
+        with pytest.raises(UpdateError, match=message):
+            plan_update(engine, ORG, fields)
+    # Quyền là của requester: thiếu agent.create / agent.configure thì bị từ chối như khi tạo, tắt tay ở màn Agents.
+    with pytest.raises(Denied):
+        apply_update(services, MANAGER, _lifecycle_fields(NEW_AGENT), idempotency_key=uuid.uuid4().hex, base_version=version)
+    with pytest.raises(Denied):
+        apply_update(services, MANAGER, _lifecycle_fields({"section": "agents", "id": ANALYST, "op": "disable"}),
+                     idempotency_key=uuid.uuid4().hex, base_version=version)
+    assert _template_version(engine) == version

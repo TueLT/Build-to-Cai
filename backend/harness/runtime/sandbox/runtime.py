@@ -53,6 +53,10 @@ class SandboxStore(Protocol):
 
     def save_container(self, *, run_id: str, handle: SandboxHandle, backend: str, replaced: str | None) -> None: ...
 
+    def touch_container(self, container_id: str) -> None:
+        """Mốc lần dùng cuối của container (bump `updated_at`): đầu vào cho idle TTL của job dọn (backend docker,
+        Spec 031 §2). Backend hosted không dùng — provider tự hết hạn container."""
+
     def known_produced(self, run_id: str) -> set[str]:
         """`container_file_id` của file sandbox đã lưu trong cây run (không tải lại)."""
         ...

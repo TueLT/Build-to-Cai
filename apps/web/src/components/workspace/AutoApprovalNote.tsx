@@ -24,7 +24,7 @@ export function AutoApprovalNote({ message, outcome }: { message: Message; outco
           <>
             <span aria-hidden="true" className="text-[var(--muted-foreground)]">·</span>
             <button type="button" aria-expanded={open} aria-controls={detailId} onClick={() => setOpen(!open)}
-              className="font-medium text-[var(--blue)] hover:underline">
+              className="font-medium link">
               {open ? t('autoApproval.hideReason') : t('autoApproval.showReason')}
             </button>
           </>

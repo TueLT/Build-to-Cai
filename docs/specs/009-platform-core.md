@@ -352,7 +352,7 @@ Thiết kế ban đầu gom 3 migration; khi triển khai tách theo phase thàn
 Trạng thái đã triển khai (contract trong `contracts/openapi.json` và `contracts/events/`, FE type sinh bằng `npm run gen:types --workspace @cai/web`):
 
 - **Mới:**
-  - `GET /members` (phân trang, lọc `kind`, `role`), `GET /members/{member_id}`: trường danh bạ cho mọi member của org; `agent` (instructions, model, tools, corpora, effects, delegation) chỉ khi viewer có `agent.read`.
+  - `GET /members` (phân trang, lọc `kind`, `role`), `GET /members/{member_id}`: trường danh bạ cho mọi member của org, gồm `disabled` (agent bị tắt theo Spec 014; người luôn `false`; bổ sung 13/10/2026 để trang Thành viên báo trạng thái cả ở `production`); `agent` (instructions, model, tools, corpora, effects, delegation) chỉ khi viewer có `agent.read`.
   - `GET /templates/current`: tóm tắt Template version hiện hành (roles, agents, `investigate_gate`); corpus chỉ khi viewer được `knowledge.retrieve`/`source.read`, effect chỉ khi viewer chạy/đọc được agent bind effect đó hoặc giữ role nhận; `details` của agent chỉ khi có `agent.read`.
   - `POST /tasks/{task_id}/result` body `{outcome: done | cannot_do, summary, refs}`, header `Idempotency-Key`: chỉ assignee, một lần mỗi task; trả `TaskResultReceipt {task_id, status, outcome, version, processing_status: accepted}` (202). Worker mới resume run cha.
   - `POST /tasks/{task_id}/cancel` body `{reason?}`: chỉ requester (S4); task `cancelled`, run cha nhận `cannot_do` (`reason = cancelled_by_requester`).

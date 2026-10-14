@@ -9,7 +9,7 @@ import { reasoningKey, useRunActivity, type ReasoningDrafts } from '../../api/us
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
 import { useRefDisplay } from './identityDisplay';
 import { MorphIcon } from '../common/MorphIcon';
-import { LoadingSpinner } from '../common/Loading';
+import { LoadingText } from '../common/Loading';
 import { CodeOutput, CodeView } from '../common/CodeView';
 import { ChevronDown, ChevronRight } from 'lucide';
 import { isHumanWait, isProviderWait, ProviderDownStatus } from './ProviderStatus';
@@ -103,10 +103,10 @@ function StatusMark({ status }: { status: RunActivityItem['status'] }) {
   const { t } = useTranslation();
   const label = t(`timeline.status.${status}`);
   if (status === 'running') {
-    return <span role="img" aria-label={label} className="block h-3 w-3 flex-none animate-spin rounded-full border-2 border-[var(--blue)] border-t-transparent" />;
+    return <span role="img" aria-label={label} className="flex h-3 w-3 flex-none items-center justify-center"><span className="working-dot" /></span>;
   }
   const symbol = { ok: '✓', warning: '⚠', error: '✗', denied: '⊘', waiting: '…' }[status];
-  const tone = { ok: 'text-[var(--blue)]', warning: 'text-[var(--amber)]', error: 'text-[var(--red)]',
+  const tone = { ok: 'text-[var(--info)]', warning: 'text-[var(--amber)]', error: 'text-[var(--red)]',
     denied: 'text-[var(--red)]', waiting: 'text-[var(--amber)]' }[status];
   return <span role="img" aria-label={label} className={`w-3 flex-none text-center text-xs font-bold ${tone}`}>{symbol}</span>;
 }
@@ -121,7 +121,7 @@ function SandboxCallDetail({ item, devUser }: { item: RunActivityItem; devUser: 
       .catch(() => { if (!controller.signal.aborted) setCall(null); });
     return () => controller.abort();
   }, [item.run_id, item.call_id, devUser]);
-  if (call === undefined) return <LoadingSpinner label={t('timeline.codeLoading')} className="" />;
+  if (call === undefined) return <LoadingText label={t('timeline.codeLoading')} className="" />;
   if (call === null) return <p className="text-xs text-[var(--red)]">{t('timeline.codeError')}</p>;
   if (call.withheld) return <p className="text-xs text-[var(--muted-foreground)]">{t('sandbox.withheld')}</p>;
   const output = (call.outputs ?? []).map((part) => part.logs).join('\n');
@@ -300,7 +300,7 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
   const threadLink: ThreadLink | undefined = onOpenThread ? (childRunId) => {
     const thread = threadByChildRun.get(childRunId);
     return thread ? (
-      <button type="button" data-testid="timeline-thread-link" className="flex-none text-xs text-[var(--blue)] hover:underline"
+      <button type="button" data-testid="timeline-thread-link" className="flex-none text-xs link"
         onClick={() => onOpenThread(thread.conversation_id, thread.thread_id)}>
         {t('threads.open')}
       </button>
@@ -312,7 +312,7 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}
         data-testid="timeline-summary" title={summaryTitle || undefined} onPointerEnter={refreshNow} onFocus={refreshNow}
         className="group flex max-w-full items-center gap-1.5 rounded-md py-0.5 text-left text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
-        {!terminal && <span aria-hidden="true" className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-[var(--blue)]" />}
+        {!terminal && <span aria-hidden="true" className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-[var(--info)]" />}
         <span className="min-w-0 truncate">{summary.filter(Boolean).join(' · ')}</span>
         <MorphIcon icon={ChevronDown} size={13} className={`flex-none opacity-60 transition-transform ${expanded ? '' : '-rotate-90'}`} />
       </button>

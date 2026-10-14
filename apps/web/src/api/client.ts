@@ -126,8 +126,10 @@ export class ApiError extends Error {
   readonly code: string;
   readonly correlationId: string | null;
   readonly retryable: boolean;
+  /** Field thêm của body lỗi ngoài `ErrorBody` (vd. `current` của 409 workspace, Spec 068 §4); không có thì rỗng. */
+  readonly details: Record<string, unknown>;
 
-  constructor(status: number, body: Partial<ErrorBody> & { message: string }) {
+  constructor(status: number, body: Partial<ErrorBody> & { message: string } & Record<string, unknown>) {
     super(body.message);
     this.name = 'ApiError';
     this.status = status;
@@ -135,6 +137,8 @@ export class ApiError extends Error {
     this.code = body.code ?? 'unknown';
     this.correlationId = body.correlation_id ?? null;
     this.retryable = body.retryable ?? false;
+    const { code: _code, message: _message, correlation_id: _correlation, retryable: _retryable, ...details } = body;
+    this.details = details;
   }
 }
 
@@ -205,10 +209,10 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
 }
 
 async function errorFromResponse(response: Response): Promise<ApiError> {
-  let body: Partial<ErrorBody> = {};
+  let body: Partial<ErrorBody> & Record<string, unknown> = {};
   try {
     const parsed: unknown = await response.json();
-    if (parsed && typeof parsed === 'object') body = parsed as Partial<ErrorBody>;
+    if (parsed && typeof parsed === 'object') body = parsed as Partial<ErrorBody> & Record<string, unknown>;
   } catch {
     // Response không phải JSON (ví dụ proxy trả HTML): giữ message mặc định bên dưới.
   }
@@ -374,6 +378,15 @@ export function listAgentThreads(conversationId: string, options: CallOptions): 
 export function getAgentThread(conversationId: string, threadId: string, options: CallOptions): Promise<AgentThreadView> {
   return request<AgentThreadView>(
     `/conversations/${encodeURIComponent(conversationId)}/threads/${encodeURIComponent(threadId)}`, options);
+}
+
+/** Hủy request còn đang xếp hàng (chưa chạy); 409 khi request đã chạy hoặc version khác. */
+export function cancelRequest(requestId: string, expectedVersion: number, options: CallOptions): Promise<RequestView> {
+  return request<RequestView>(`/requests/${encodeURIComponent(requestId)}/cancel`, {
+    ...options,
+    method: 'POST',
+    body: { expected_version: expectedVersion },
+  });
 }
 
 /** Spec 030 B1: hủy request đang chờ người (cả cây run dừng, phiếu duyệt đang chờ hết hạn); 409 khi đang xử lý. */
@@ -840,6 +853,9 @@ export const getAdminRunMetrics = (params: { range: '24h' | '7d' | '14d'; groupB
 export const getAdminLlmMetrics = (params: { range: '24h' | '7d' | '14d'; groupBy: 'none' | 'model' }, options: CallOptions) =>
   request<AdminLlmMetricsView>('/admin/llm-metrics', { ...options, query: { range: params.range, group_by: params.groupBy } });
 /** Điểm phản hồi của trace theo thời gian, đọc từ LangSmith. */
+/** Token và chi phí theo thời gian từ trace gốc LangSmith (nhanh hơn `getAdminLlmMetrics`, không tách theo model). */
+export const getAdminCostMetrics = (params: { range: '24h' | '7d' | '14d' }, options: CallOptions) =>
+  request<AdminLlmMetricsView>('/admin/cost-metrics', { ...options, query: { range: params.range } });
 export const getAdminFeedbackMetrics = (params: { range: '24h' | '7d' | '14d' }, options: CallOptions) =>
   request<AdminFeedbackMetricsView>('/admin/feedback-metrics', { ...options, query: { range: params.range } });
 /** Danh sách trace gốc đọc từ LangSmith (chỉ trace của run thuộc org), cache ngắn ở backend. */
@@ -875,6 +891,21 @@ export const deleteAdminRole = (roleId: string, expectedTemplateVersion: number,
   request<RoleWriteReceipt>(`/admin/roles/${encodeURIComponent(roleId)}`, {
     ...options, method: 'DELETE', query: { expected_template_version: expectedTemplateVersion },
   });
+
+// --- Ma trận Policy theo actor (Spec 069): đọc cần admin.view; ghi cần role.manage, mỗi lưu = Template version mới ---
+
+export type RoleConnectorPolicyView = Schemas['RoleConnectorPolicyView'];
+export type ConnectorColumnView = Schemas['ConnectorColumnView'];
+export type UpdateRoleConnectorPolicyCommand = Schemas['UpdateRoleConnectorPolicyCommand'];
+export type RoleConnectorPolicyReceipt = Schemas['RoleConnectorPolicyReceipt'];
+/** Mức của role trên một đơn vị connector; không có khóa = Chưa khai. */
+export type ConnectorLevel = NonNullable<Schemas['RoleConnectorLevelsView']['levels']>[string];
+
+export const getRoleConnectorPolicy = (options: CallOptions) =>
+  request<RoleConnectorPolicyView>('/admin/role-connector-policy', options);
+/** Lưu các ô đã đổi (`null` = Chưa khai); ô không gửi giữ nguyên. */
+export const updateRoleConnectorPolicy = (body: UpdateRoleConnectorPolicyCommand, options: CallOptions) =>
+  request<RoleConnectorPolicyReceipt>('/admin/role-connector-policy', { ...options, method: 'PUT', body });
 
 // --- Cấu hình Template + quản trị thành viên (Spec 061): đọc và ghi cần role.manage, mỗi lưu = Template version mới ---
 
@@ -999,3 +1030,54 @@ export async function getAuthMe(signal?: AbortSignal): Promise<AuthMeView> {
 
 /** Thu hồi phiên Google ở server và xóa cookie. */
 export const logoutSession = () => request<unknown>('/auth/logout', { devUser: '', method: 'POST', body: {} });
+
+// --- Workspace của chính người dùng (Spec 068): thẻ widget, bố cục, trạng thái thẻ — lưu ở server ---
+export type WorkspaceView = Schemas['WorkspaceView'];
+export type WorkspaceLayoutView = Schemas['WorkspaceLayoutView'];
+export type WorkspaceLayoutItem = Schemas['LayoutItem'];
+export type UserWidgetView = Schemas['UserWidgetView'];
+export type TemplateWidgetView = Schemas['TemplateWidgetView'];
+export type WidgetStateView = Schemas['WidgetStateView'];
+export type WidgetCreatedView = Schemas['WidgetCreatedView'];
+
+const WORKSPACE = '/me/workspace';
+
+/** Không kèm HTML; HTML của thẻ lấy qua `fetchWorkspaceWidgetContent`. */
+export const getWorkspace = (options: CallOptions) => request<WorkspaceView>(WORKSPACE, options);
+
+/** Lưu đè bố cục; lệch version → 409 `version_conflict`, bố cục hiện hành ở `error.details.current`. */
+export const saveWorkspaceLayout = (body: Schemas['WorkspaceLayoutCommand'], options: CallOptions) =>
+  request<WorkspaceLayoutView>(`${WORKSPACE}/layout`, { ...options, method: 'PUT', body });
+
+/** Ghim thẻ từ file `.widget.html` của hội thoại (server đọc file theo quyền của người gọi; không gửi HTML). */
+export const pinWorkspaceWidget = (body: Schemas['CreateWidgetCommand'], options: CallOptions) =>
+  request<WidgetCreatedView>(`${WORKSPACE}/widgets`, { ...options, method: 'POST', body });
+
+/** "Dựng lại": version mới của widget từ file thẻ mới. */
+export const addWorkspaceWidgetVersion = (widgetId: string, body: Schemas['WidgetVersionCommand'], options: CallOptions) =>
+  request<Schemas['WidgetChangedView']>(`${WORKSPACE}/widgets/${encodeURIComponent(widgetId)}/versions`,
+    { ...options, method: 'POST', body });
+
+export const patchWorkspaceWidget = (widgetId: string, body: Schemas['PatchWidgetCommand'], options: CallOptions) =>
+  request<Schemas['WidgetChangedView']>(`${WORKSPACE}/widgets/${encodeURIComponent(widgetId)}`,
+    { ...options, method: 'PATCH', body });
+
+/** Lưu state thẻ; 409 (`version_conflict` / `widget_version_conflict`) kèm state hiện hành ở `error.details.current`. */
+export const saveWorkspaceWidgetState = (ref: string, body: Schemas['WidgetStateCommand'], options: CallOptions) =>
+  request<WidgetStateView>(`${WORKSPACE}/states/${encodeURIComponent(ref)}`, { ...options, method: 'PUT', body });
+
+/** HTML của version hiện hành (đoạn nội dung, đã bỏ dòng đầu); chỉ render qua HtmlCard (iframe sandbox). */
+export async function fetchWorkspaceWidgetContent(ref: string, options: CallOptions): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(`${WORKSPACE}/widgets/${encodeURIComponent(ref)}/content`), {
+      headers: { Accept: 'text/html', ...identityHeaders(options.devUser) },
+      signal: options.signal,
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError(0, { code: 'network_error', message: 'Không gọi được API.', retryable: true });
+  }
+  if (!response.ok) throw await errorFromResponse(response);
+  return response.text();
+}

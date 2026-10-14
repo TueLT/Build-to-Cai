@@ -5,6 +5,7 @@ import '../i18n';
 import { clearApiResourceCache } from '../api/useApiResource';
 import { clearFinishedActivityCache } from '../components/workspace/liveStatus';
 import { clearPlanReads } from '../components/workspace/PlanCard';
+import { clearToasts } from '../components/common/Toaster';
 
 // Chạy cả suite song song thì máy chậm hơn chạy riêng file; `findBy`/`waitFor` mặc định 1s hay hết giờ ở App.test.tsx.
 configure({ asyncUtilTimeout: 3000 });
@@ -24,4 +25,6 @@ afterEach(() => {
   clearFinishedActivityCache();
   // Spec 062: lần đọc kế hoạch dùng chung giữa các mục của một kế hoạch.
   clearPlanReads();
+  // Thông báo đẩy sống theo module; không xóa thì toast của test trước còn lại ở test sau.
+  clearToasts();
 });

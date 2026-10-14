@@ -23,9 +23,9 @@ export function threadIdFromPath(pathname: string): string | null {
 }
 
 const STATUS_CLASS: Record<AgentThreadStatus, string> = {
-  working: 'bg-[var(--blue-soft)] text-[var(--blue)]',
+  working: 'bg-[var(--info-soft)] text-[var(--info)]',
   waiting_human: 'bg-[var(--amber-soft)] text-[var(--amber)]',
-  waiting_parent: 'bg-[var(--blue-soft)] text-[var(--blue)]',
+  waiting_parent: 'bg-[var(--info-soft)] text-[var(--info)]',
   done: 'bg-[var(--green-soft)] text-[var(--green)]',
   partial: 'bg-[var(--amber-soft)] text-[var(--foreground)]',
   failed: 'bg-[var(--red-soft)] text-[var(--red)]',
@@ -168,7 +168,7 @@ export function SidebarThreadList({ conversationId, viewer, activeThreadId, onOp
                 <ThreadHolder thread={thread} viewer={viewer} />
               </span>
               {!active && unseen(thread) && (
-                <span role="img" aria-label={t('threads.updated')} className="h-1.5 w-1.5 flex-none rounded-full bg-[var(--blue)]" />
+                <span role="img" aria-label={t('threads.updated')} className="h-1.5 w-1.5 flex-none rounded-full bg-[var(--info)]" />
               )}
               <ThreadStatusBadge status={thread.status} />
             </button>

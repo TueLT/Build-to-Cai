@@ -742,7 +742,9 @@ Phiếu duyệt (`ApprovalPanel.tsx`): khối "Gọi tool ghi ra hệ thống ng
 
 ### Giới hạn
 
-- Chưa chạy với Google thật; hành vi `drive.file` với thư mục có sẵn suy từ tài liệu Google + báo lỗi cộng đồng, chưa kiểm.
+- Cập nhật 14/10/2026 — đã chạy lần đầu với Google thật (chi tiết ở Verification của Spec 023): đọc, `sheets_append_rows`, chống trùng `replayed: true` và `sheets_delete_rows` đều đúng thiết kế trên sheet demo rồi hoàn tác; gọi bằng client production (`call_tool`) thẳng tới tool với idempotency key, chưa qua luồng effect của cAI.
+- Vẫn chưa kiểm với Google thật: các tool ghi còn lại (`sheets_update_cells`, `sheets_insert_rows`, `sheets_format_cells`, `sheets_set_note`); hành vi `drive.file` với thư mục có sẵn suy từ tài liệu Google + báo lỗi cộng đồng; định dạng lỗi 403 thật.
+- Quan sát khi chạy thật: thiếu tham số bắt buộc (ví dụ `drive_search` thiếu `max_results`) thì FastMCP từ chối ở lớp validate và trả text thường (`Error executing tool …`), không phải JSON có cấu trúc của `_error`; cAI nhận như text kết quả tool, không rơi vào nhánh lỗi có cấu trúc.
 - Sổ khóa chống trùng trong bộ nhớ: mất khi server khởi động lại; nhiều process server không chia sẻ sổ.
 - Không có Picker nên `drive_create_file` ở chế độ OAuth chỉ tạo được ở My Drive hoặc thư mục app thấy được.
 - `previous_values` của `sheets_update_cells` chỉ nằm trong kết quả tool (receipt giữ digest); khôi phục là một effect mới do con người duyệt.
@@ -2953,7 +2955,13 @@ Cấu hình ở `harness/runtime/sandbox/config.py`; tài liệu nền: [Spec 03
 - Dọn (Q12, không warm pool): request xong (`Worker._after_turn` → `on_request_finished`) → `SandboxCleaner.clean_request`
   xóa container và run files area của cây ngay (`_DockerCleanerBackend` → `cleanup_containers`, `shutil.rmtree`); run
   gốc chưa kết thúc thì không làm gì. Job dọn định kỳ của leader (`run_once`, theo `CAI_SANDBOX_FILE_RETENTION_HOURS`)
-  vẫn chạy làm lưới an toàn khi worker chết giữa chừng. Image: `npm run sandbox:build` (`infra/sandbox/Dockerfile`: Python 3.12-slim + pandas/numpy/openpyxl/matplotlib + python-docx/python-pptx, user 10001).
+  vẫn chạy làm lưới an toàn khi worker chết giữa chừng. **Idle TTL**: container của cây run **chưa kết thúc** không có
+  lần chạy nào quá `CAI_SANDBOX_IDLE_TTL_SECONDS` (mặc định 1200, 0 = tắt, trần 86400; phải ≥ exec timeout) →
+  `SandboxCleaner.sweep_idle` trong cùng job 60 giây hủy container (`DockerExecBackend.stop_containers`, `docker rm -f`)
+  nhưng **giữ run files area**, dòng `sandbox_containers` giữ `active` để dọn khi cây kết thúc xóa nốt; lần chạy sau tạo
+  lại container, và `SandboxExecRuntime.run` bump `updated_at` qua `PgSandboxStore.touch_container` ở mỗi lần gọi nên
+  container đang dùng không bao giờ bị coi là rảnh. Backend hosted không áp (provider tự hết hạn container 20 phút idle).
+  Image: `npm run sandbox:build` (`infra/sandbox/Dockerfile`: Python 3.12-slim + pandas/numpy/openpyxl/matplotlib + python-docx/python-pptx, user 10001).
 
 ### File của hội thoại và built-in `files_list` / `files_read` / `files_save`
 
@@ -3008,6 +3016,9 @@ Cấu hình ở `harness/runtime/sandbox/config.py`; tài liệu nền: [Spec 03
 
 - Docker thường trên server ứng dụng, không gVisor/microVM (PoC, Q8); run files area chmod 0777/file 0666 (user
   container khác uid worker) — ranh giới an toàn là container (không mạng, rootfs read-only, không mount socket/secret).
+- Container của cây run pause chờ duyệt (hoặc worker chết giữa chừng) chỉ bị hủy sau idle TTL
+  (`CAI_SANDBOX_IDLE_TTL_SECONDS`, mặc định 20 phút) và chênh lệch tối đa một nhịp dọn 60 giây; giữa các nhịp job dọn,
+  container idle đã hủy không được tạo lại cho tới lần chạy code kế tiếp.
 - Một container cho cả cây: agent trong cùng yêu cầu đọc được file của nhau trên đĩa (Q1, chấp nhận cho PoC).
 - File agent tạo trong phòng không kiểm quyền đọc nguồn của từng thành viên: sau khi requester chia sẻ câu trả lời, mọi
   thành viên phòng cho agent lấy được file (chia sẻ = công bố, quyết định 04/10, Q20).
@@ -3227,3 +3238,31 @@ Code:
 - Danh sách việc ở sidebar vẫn liệt kê từng việc của chuỗi (mở việc nào cũng hiện cả chuỗi); "hỏi tiếp" trong luồng của
   chuỗi gắn với đoạn mới nhất và history của lượt hỏi tiếp chỉ có đoạn đó (`_follow_up_history` không đổi).
 - Giờ trong `handed_tasks` theo `DISPLAY_TIMEZONE` của file hội thoại (Asia/Ho_Chi_Minh), chưa theo múi giờ của org.
+
+## 59. Gộp trang Agent vào trang Thành viên (13/10/2026)
+
+Kế hoạch và quyết định: [merge-agents-into-members-todo.md](../specs/merge-agents-into-members-todo.md). Thay phần "màn Tác tử" ở các
+mục trước (§13, §21, Spec 014, Spec 039, Spec 048): trang `/agents` không còn; `/agents` cũ chuyển hướng sang `/members`.
+
+- **Hồ sơ agent** (Danh bạ của `/members`, `MembersView.tsx`) có tab con Tổng quan / Cấu hình / Memory. Cấu hình là trình sửa
+  cũ tách thành `AgentConfigPanel.tsx` (lưu trực tiếp, tắt/bật, chỉ đọc khi thiếu `agent.configure`). Tab Cấu hình chỉ có khi
+  đọc được `GET /agents/{id}/configuration`; 403/404 (thiếu `agent.read`, hoặc `production` → `demo_configuration_only`) thì
+  không có tab và Tổng quan hiện đủ cấu hình chỉ đọc từ `GET /members/{id}`. Có tab thì Tổng quan chỉ còn corpus và effect.
+- **Tạo agent** ở đầu danh bạ: nút "Tạo agent" khi `creation-options` trả 200; có thêm `role.manage` thì nút "Thêm" mở menu
+  Thêm người / Tạo agent. Tạo xong mở hồ sơ agent mới ở tab Cấu hình.
+- **Thay đổi chưa lưu:** đổi member (danh sách, sơ đồ, liên kết trong hồ sơ, "Quay lại", mở form tạo agent) hỏi "Bỏ thay đổi
+  chưa lưu?". Đổi tab con hay tab trang không mất thay đổi (TabPanel giữ panel). `beforeunload` vẫn ở trình sửa.
+- **Badge "Đã tắt"** ở danh bạ và đầu hồ sơ đọc `MemberView.disabled` (trường mới, bổ sung Spec 009 §10): agent bị tắt theo
+  Spec 014, người luôn `false`; mọi member đọc được, có cả ở `production` (nơi `GET /agents` bị 403). Agent bị tắt bị làm mờ
+  như người vắng. Danh sách agent sắp theo tên hiển thị (`compareAgentNames`).
+- **Điều hướng:** "Cấu hình agent" ở Inspector / hồ sơ agent trên sơ đồ phân cấp → `/members`, mở đúng agent ở tab Cấu hình
+  (`configureRequest` của App). Bỏ mục nav "Agent", `NavPage 'agents'`, loader lazy. `<main>` của `/members` bỏ padding đáy
+  để thanh Lưu dính đáy.
+- **Bỏ UI Spec 058 phía người gửi:** `MyChangeRequests.tsx` (+ test), luồng "Gửi yêu cầu duyệt" và key i18n `myRequests.*`,
+  `agents.request*`/`agents.confirm*`. Tab duyệt ở `/admin`, cờ `TEMPLATE_CHANGE_REQUESTS_UI` và backend 058 giữ tới đợt xóa
+  058 chung.
+- **Test.** `AgentConfigPanel.test.tsx` (thay `AgentsView.test.tsx`), `MembersView.test.tsx` (tab con, hỏi khi đổi member,
+  production không có tab Cấu hình, badge, tạo agent, menu Thêm), `i18n/screens.test.tsx` (hồ sơ agent tiếng Anh),
+  `App.test.tsx` (`/agents` → `/members`), integration `test_agent_lifecycle.py` (`disabled` trong `GET /members`, cả
+  `production`). E2E `agent-lifecycle`, `configuration-skill`, `connections`, `login` đi qua Thành viên → hồ sơ agent
+  (`openAgentConfig` trong `tests/e2e/support/workspace.ts`).

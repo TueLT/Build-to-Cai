@@ -6,21 +6,26 @@
 - Quyền qua `PlatformServices` thật (Q20): hội thoại riêng → chỉ người tạo; phòng → thành viên (cả file tải lên); file
   agent từ câu trả lời chưa chia sẻ → chỉ requester tới khi chia sẻ với nhóm; hội thoại khác → không bao giờ.
 - Q14: `known_produced`/`tree_digests` tính trên cả cây run. Q12: `SandboxCleaner.clean_request` dọn ngay cây vừa xong.
+  Idle TTL (Spec 031 §2): container quá lâu không dùng của cây **chưa kết thúc** bị hủy (`stop_containers`, giữ run files
+  area, dòng còn `active`); hủy lỗi ghi audit `sandbox.cleanup_failed` và thử lại lượt sau.
 
 Dữ liệu tổng hợp; không gọi server/model/Docker.
 """
 
 import uuid
+from datetime import timedelta
 
 import pytest
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from harness.runtime.conversation_files import ConversationFilesTool
 from harness.runtime.sandbox import ProducedFile
 from harness.runtime.types import ConversationFilesQuery
 from persistence.conversation_files import visible_file_ids
-from persistence.sandbox import PgRunConversationFiles, PgSandboxStore, RunFileRejected, SandboxCleaner
+from persistence.sandbox import (
+    SANDBOX_CLEANUP_FAILED_EVENT, PgRunConversationFiles, PgSandboxStore, RunFileRejected, SandboxCleaner,
+)
 from persistence.schema import (
     audit_events, conversation_files, conversations, execution_scopes, messages, principals, runs, sandbox_containers,
     turn_requests,
@@ -234,6 +239,106 @@ def test_clean_request_removes_tree_container_when_root_finishes(engine):
     with engine.connect() as conn:
         assert conn.execute(select(sandbox_containers.c.status).where(
             sandbox_containers.c.container_id == container)).scalar_one() == "deleted"
+
+
+# --- Idle TTL (Spec 031 §2): container cây run chưa kết thúc quá lâu không dùng ---
+
+
+class _IdleBackend:
+    """Backend giả: `stop_containers` (idle TTL) và `cleanup` (dọn khi cây kết thúc) ghi nhận riêng."""
+
+    name = "docker"
+
+    def __init__(self, *, fail_stop: bool = False) -> None:
+        self.stopped: list[list[str]] = []
+        self.cleaned: list[list[str]] = []
+        self._fail_stop = fail_stop
+
+    def stop_containers(self, container_ids):
+        if self._fail_stop:
+            return [(name, "RuntimeError") for name in container_ids]
+        self.stopped.append(list(container_ids))
+        return []
+
+    def cleanup(self, *, container_ids, remote_file_ids):
+        self.cleaned.append(list(container_ids))
+        return []
+
+
+def _container(engine, root: str, *, updated_minutes_ago: int) -> str:
+    container = f"cai-sbx-{root}"
+    with engine.begin() as conn:
+        conn.execute(insert(sandbox_containers).values(
+            container_id=container, org_id=ORG, root_run_id=root, run_id=root, backend="docker", attached={},
+            status="active", updated_at=func.now() - timedelta(minutes=updated_minutes_ago)))
+    return container
+
+
+def test_sweep_idle_stops_idle_container_of_live_tree(engine):
+    """Idle TTL: container của cây run **chưa kết thúc** quá TTL không có lần chạy → `stop_containers` (giữ run files
+    area); dòng `sandbox_containers` giữ `active` để dọn khi cây kết thúc xóa nốt. Container mới dùng lại và container
+    của cây đã kết thúc thì không đụng (cây kết thúc thuộc `clean_request`/`_due_roots`)."""
+    seeded = seed_conversation(engine)
+    live, done = seed_run(engine, seeded), seed_run(engine, seeded)
+    idle = _container(engine, live, updated_minutes_ago=30)
+    _container(engine, seed_run(engine, seeded), updated_minutes_ago=0)  # vừa dùng lại
+    _container(engine, done, updated_minutes_ago=30)  # cây đã kết thúc — đường dọn khác
+    with engine.begin() as conn:
+        conn.execute(update(runs).where(runs.c.run_id == done).values(status="succeeded"))
+    backend = _IdleBackend()
+    cleaner = SandboxCleaner(engine, backend, retention_hours=0, idle_ttl_seconds=1200)
+    assert cleaner.sweep_idle() == 1
+    assert backend.stopped == [[idle]]
+    with engine.connect() as conn:
+        assert conn.execute(select(sandbox_containers.c.status).where(
+            sandbox_containers.c.container_id == idle)).scalar_one() == "active"
+
+
+def test_run_once_cleans_idle_stopped_tree_when_it_finishes(engine):
+    """Vòng đời đủ: container bị hủy do idle (dòng còn `active`) → cây kết thúc → `run_once` dọn nốt theo đường
+    `_due_roots` (retention 0) và dòng chuyển `deleted`."""
+    seeded = seed_conversation(engine)
+    root = seed_run(engine, seeded)
+    container = _container(engine, root, updated_minutes_ago=30)
+    backend = _IdleBackend()
+    cleaner = SandboxCleaner(engine, backend, retention_hours=0, idle_ttl_seconds=1200)
+    assert cleaner.sweep_idle() >= 1 and backend.cleaned == []
+    with engine.begin() as conn:
+        conn.execute(update(runs).where(runs.c.run_id == root).values(status="succeeded"))
+    assert cleaner.run_once() >= 1
+    # Dòng chuyển `deleted` qua đường `_due_roots` của chính container này (DB dùng chung giữa các test có thể còn
+    # container idle của test khác — chỉ xét container của test này).
+    assert container in {name for batch in backend.cleaned for name in batch}
+    with engine.connect() as conn:
+        assert conn.execute(select(sandbox_containers.c.status).where(
+            sandbox_containers.c.container_id == container)).scalar_one() == "deleted"
+
+
+def test_sweep_idle_failure_audits_and_retries(engine):
+    """Hủy container lỗi hạ tầng → audit `sandbox.cleanup_failed` (call_id = tên container), dòng giữ nguyên, lượt sau
+    backend khỏe lại thì hủy được."""
+    seeded = seed_conversation(engine)
+    container = _container(engine, seed_run(engine, seeded), updated_minutes_ago=30)
+    backend = _IdleBackend(fail_stop=True)
+    cleaner = SandboxCleaner(engine, backend, retention_hours=0, idle_ttl_seconds=1200)
+    assert cleaner.sweep_idle() == 0 and backend.stopped == []
+    with engine.connect() as conn:
+        row = conn.execute(select(audit_events.c.reason_code, audit_events.c.call_id).where(
+            audit_events.c.org_id == ORG, audit_events.c.event == SANDBOX_CLEANUP_FAILED_EVENT,
+            audit_events.c.call_id == container)).first()
+    assert (row.reason_code, row.call_id) == ("RuntimeError", container)
+    backend._fail_stop = False
+    assert cleaner.sweep_idle() >= 1
+    assert container in {name for batch in backend.stopped for name in batch}
+
+
+def test_sweep_idle_without_ttl_is_off(engine):
+    """`idle_ttl_seconds=0` = tắt: không hủy container nào (hành vi cũ)."""
+    seeded = seed_conversation(engine)
+    _container(engine, seed_run(engine, seeded), updated_minutes_ago=30)
+    backend = _IdleBackend()
+    cleaner = SandboxCleaner(engine, backend, retention_hours=0, idle_ttl_seconds=0)
+    assert cleaner.sweep_idle() == 0 and backend.stopped == []
 
 
 # --- Quyền qua PlatformServices thật (API) — Q20: membership + câu trả lời đã chia sẻ ---

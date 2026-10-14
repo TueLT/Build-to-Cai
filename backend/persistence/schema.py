@@ -1583,3 +1583,82 @@ memory_file_revisions = Table(
     _same_org_fk(["run_id"], "runs", ["run_id"]),
     Index("ix_memory_file_revisions_org_agent_created", "org_id", "agent_id", "created_at"),
 )
+
+# --- Widget workspace theo người (Spec 068, migration 0065) ---
+
+# Nguồn của version thẻ cá nhân: hiện chỉ file `.widget.html` do tool `widget_render` lưu (Spec 068 Q2: bỏ đường soạn thẻ
+# bằng một lượt model riêng).
+WIDGET_SOURCE_KINDS = ("widget_render",)
+
+# Thẻ cá nhân (HTML agent dựng). `title` = tên người dùng tự đặt (NULL = tiêu đề của version hiện hành); `archived_at` =
+# xoá mềm khỏi thư viện. Không có foreign key về hội thoại/file: xoá hội thoại (`dev:clear-chats`) không xoá widget.
+workspace_widgets = Table(
+    "workspace_widgets", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("widget_id", Text, primary_key=True),
+    Column("owner_principal_id", Text, nullable=False),
+    Column("current_version", Integer, nullable=False),
+    Column("title", Text),
+    Column("archived_at", TIMESTAMP(timezone=True)),
+    _created(),
+    _updated(),
+    CheckConstraint("current_version >= 1", name="current_version_positive"),
+    CheckConstraint("title IS NULL OR char_length(title) BETWEEN 1 AND 120", name="title_length"),
+    _same_org_fk(["owner_principal_id"], "principals", ["principal_id"]),
+    Index("ix_workspace_widgets_org_owner", "org_id", "owner_principal_id"),
+)
+
+# Mỗi lần dựng lại là một version bất biến (migration 0065 thêm trigger chặn UPDATE/DELETE). Byte HTML (cả dòng đầu
+# `<!--cai-widget …-->`) ở kho blob theo (org, `html_sha256`) — `blob_references()` giữ blob này khi file nguồn bị xoá.
+# Cột nguồn chỉ để truy nguồn, không foreign key.
+workspace_widget_versions = Table(
+    "workspace_widget_versions", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("widget_id", Text, primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("title", Text, nullable=False),
+    Column("html_sha256", Text, nullable=False),
+    Column("size_bytes", BigInteger, nullable=False),
+    Column("source_kind", Text, nullable=False),
+    Column("source_file_id", Text),
+    Column("source_conversation_id", Text),
+    Column("source_run_id", Text),
+    Column("agent_id", Text),
+    Column("prompt", Text),
+    Column("created_by", Text, nullable=False),
+    _created(),
+    CheckConstraint("version >= 1", name="version_positive"),
+    CheckConstraint("char_length(title) BETWEEN 1 AND 120", name="title_length"),
+    CheckConstraint("size_bytes >= 0", name="size_nonnegative"),
+    CheckConstraint(_in("source_kind", WIDGET_SOURCE_KINDS), name="source_kind"),
+    _same_org_fk(["widget_id"], "workspace_widgets", ["widget_id"]),
+    _same_org_fk(["created_by"], "principals", ["principal_id"]),
+)
+
+# Bố cục của mỗi người: `items` = `[{"ref": "platform:…" | "user:<widget_id>" | "template:<widget_key>", "size": "s"|"m"|"l"}]`.
+# Chưa có dòng = bố cục mặc định (platform + thẻ Template `default_in_workspace`). `version` chống ghi đè giữa hai tab.
+workspace_layouts = Table(
+    "workspace_layouts", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("items", JSONB(), nullable=False),
+    Column("version", Integer, nullable=False),
+    _updated(),
+    CheckConstraint("version >= 1", name="version_positive"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+
+# `state` thẻ gửi lên (`caiCard.saveState`) theo (người, ref). `widget_version` = version của thẻ cá nhân hoặc sha256 của
+# thẻ Template mà state thuộc về: dựng lại thẻ thì state cũ không còn dùng (Spec 068 Q1).
+workspace_widget_states = Table(
+    "workspace_widget_states", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("ref", Text, primary_key=True),
+    Column("widget_version", Text, nullable=False),
+    Column("state", JSONB()),
+    Column("version", Integer, nullable=False),
+    _updated(),
+    CheckConstraint("version >= 1", name="version_positive"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)

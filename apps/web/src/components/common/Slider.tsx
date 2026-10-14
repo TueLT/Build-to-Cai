@@ -28,7 +28,7 @@ export function Slider({ label, value, min, max, step = 1, onChange, format, mar
       <label htmlFor={id}>{label}</label>
       <span aria-hidden="true" className="tabular-nums text-[var(--foreground)]">{text}</span>
     </div>
-    <input id={id} type="range" className="h-5 w-full cursor-pointer accent-[var(--blue)] disabled:cursor-not-allowed disabled:opacity-50"
+    <input id={id} type="range" className="h-5 w-full cursor-pointer accent-[var(--selected)] disabled:cursor-not-allowed disabled:opacity-50"
       min={min} max={max} step={step} value={value} disabled={disabled} aria-valuetext={text}
       onChange={event => onChange(Number(event.target.value))} />
     {marks && marks.length > 1 && span > 0 && <div aria-hidden="true" className="relative h-4 text-xs text-[var(--muted-foreground)]">

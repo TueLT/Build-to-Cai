@@ -78,6 +78,24 @@ export function sidebarAgent(page: Page, agentId: string): Locator {
   return page.getByRole('region', { name: 'Agents & conversations' }).getByTitle(agentId, { exact: true });
 }
 
+/** Trang Thành viên → chọn agent trong danh bạ (theo tên hiển thị) → hồ sơ agent; trả về hồ sơ (article). */
+export async function openAgentProfile(page: Page, name: string | RegExp): Promise<Locator> {
+  await page.getByRole('button', { name: 'Thành viên', exact: true }).click();
+  await page.getByRole('complementary', { name: 'Danh bạ' }).getByRole('button', { name: typeof name === 'string' ? new RegExp(`^${name}`) : name }).click();
+  const profile = page.getByRole('article', { name });
+  await expect(profile).toBeVisible();
+  return profile;
+}
+
+/** Mở tab Cấu hình trong hồ sơ agent (trang Thành viên); trả về form sửa cấu hình. */
+export async function openAgentConfig(page: Page, name: string | RegExp): Promise<Locator> {
+  const profile = await openAgentProfile(page, name);
+  await profile.getByRole('tab', { name: 'Cấu hình', exact: true }).click();
+  const form = profile.getByRole('form', { name: 'Sửa cấu hình agent' });
+  await expect(form).toBeVisible();
+  return form;
+}
+
 /** Mở mục Kết nối trong Cài đặt (Spec 016 §5): sidebar "Cài đặt" → menu con "Kết nối". */
 export async function openConnections(page: Page) {
   await page.getByRole('button', { name: 'Cài đặt', exact: true }).click();

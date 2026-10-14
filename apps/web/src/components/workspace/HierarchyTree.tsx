@@ -150,7 +150,7 @@ export const HierarchyTree: React.FC<HierarchyTreeProps> = ({ nodes, selectedId,
               const isCollapsed = collapsed.has(node.id);
               const avatarBg = node.kind === 'agent'
                 ? 'bg-[var(--purple-soft)] text-[var(--purple)]'
-                : 'bg-[var(--blue-soft)] text-[var(--blue)]';
+                : 'bg-[var(--info-soft)] text-[var(--info)]';
               return (
                 <React.Fragment key={node.id}>
                   <button

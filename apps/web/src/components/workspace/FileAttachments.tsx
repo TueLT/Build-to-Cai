@@ -16,6 +16,7 @@ import { formatDateTime } from '../../lib/locale';
 import { useRefDisplay } from './identityDisplay';
 import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { HtmlPreview, isHtmlPreviewable } from './HtmlPreview';
+import { WidgetAttachment, isWidgetAttachment } from './intelligent/WidgetAttachment';
 import { FileSpreadsheet, FileText, Image as ImageIcon, Trash2, X } from 'lucide';
 
 /**
@@ -62,7 +63,7 @@ export function ComposerAttachmentChips({
               <div className="mt-1 h-1 w-full overflow-hidden rounded bg-[var(--secondary)]" role="progressbar"
                 aria-label={t('files.uploading', { name: item.name })}
                 aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(item.progress * 100)}>
-                <div className="h-full bg-[var(--blue)]" style={{ width: `${Math.round(item.progress * 100)}%` }} />
+                <div className="h-full bg-[var(--info)]" style={{ width: `${Math.round(item.progress * 100)}%` }} />
               </div>
             )}
             {item.status === 'ready' && (
@@ -140,18 +141,19 @@ export function MessageAttachments({
   const card = (item: MessageAttachment) => (
     <button type="button" onClick={() => void download(item)}
       aria-label={t('files.download', { name: item.name })}
-      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs text-[var(--foreground)] hover:border-[var(--blue)]">
-      <MorphIcon icon={kindIcon(item.kind)} size={14} className="text-[var(--blue)]" />
+      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs text-[var(--foreground)] hover:border-[var(--muted-foreground)]">
+      <MorphIcon icon={kindIcon(item.kind)} size={14} className="text-[var(--muted-foreground)]" />
       <span className="max-w-[14rem] truncate">{item.name}</span>
       <span className="text-xs text-[var(--muted-foreground)]">{formatBytes(item.size_bytes)}</span>
       {downloadCard && (
-        <span data-testid="download-card-action" className="text-xs font-medium text-[var(--blue)]">
+        <span data-testid="download-card-action" className="link text-xs font-medium">
           · {t('files.downloadAction')}
         </span>
       )}
     </button>
   );
-  const preview = (item: MessageAttachment) => downloadCard && isHtmlPreviewable(item);
+  // Thẻ widget (tool widget_render) hiện ở mọi chỗ có file đính kèm; HTML khác chỉ xem trước dưới câu trả lời cuối.
+  const preview = (item: MessageAttachment) => isWidgetAttachment(item) || (downloadCard && isHtmlPreviewable(item));
   return (
     <div className={`mt-2 flex flex-col gap-1 ${align === 'end' ? 'items-end' : 'items-start'}`}>
       <ul aria-label={t('files.messageList')}
@@ -164,6 +166,8 @@ export function MessageAttachments({
                 <span className="line-through">{item.name}</span>
                 <span>· {t('files.deleted')}</span>
               </span>
+            ) : isWidgetAttachment(item) ? (
+              <WidgetAttachment attachment={item} devUser={devUser} fallback={card(item)} />
             ) : preview(item) ? (
               <HtmlPreview attachment={item} devUser={devUser} sizeLabel={formatBytes(item.size_bytes)}
                 onDownload={() => void download(item)} fallback={card(item)} />
@@ -239,7 +243,7 @@ export function ConversationFilesPanel({
           const attached = attachedIds.includes(file.file_id);
           return (
             <li key={file.file_id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-[var(--secondary)]">
-              <MorphIcon icon={kindIcon(file.kind)} size={14} className="flex-none text-[var(--blue)]" />
+              <MorphIcon icon={kindIcon(file.kind)} size={14} className="flex-none text-[var(--muted-foreground)]" />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium text-[var(--foreground)]" title={file.name}>{file.name}</div>
                 {/* Spec 031 §1 (Q18): gốc của file — người tải lên hay agent lưu, và lúc nào. */}

@@ -9,6 +9,9 @@ Grant không viết tay mà được mở rộng lúc load:
 - **Quyền dùng tool (Spec 016 §4, Q9e/Q9e')** → member có `agent.execute` trên agent A (từ role) được
   quyền dùng mọi tool bind cho A và cho mọi delegate của A (bắc cầu, vì run con chạy dưới scope của run
   gốc): `metrics_query` → `source.read`; tool connector → `tool.execute` + `source.read` trên `<tool_id>`.
+  Spec 069: grant tool sinh qua `agent.execute` cho **con người** chỉ có khi policy role trên đơn vị connector của
+  tool cho phép (hợp các role của member; role chưa khai đơn vị = không giới hạn; R/RX cần `read`, W/X cần `write`).
+  Grant bị giữ lại ghi vào `withheld` để evaluator trả `role_connector_denied`.
   Không còn grant tool theo role phía requester; `roles.yaml` chỉ còn khai được `source.read` trên
   `tool:<id>` để đọc kết quả tool được trích (ví dụ người nhận task). Gate vẫn kiểm binding của chính
   agent gọi tool và requester ∩ agent ∩ scope như trước. Corpus giữ `readers` (ADR 010).
@@ -58,6 +61,7 @@ from typing import Any
 from governance.auth.actions import ACTION_REGISTRY, Action, registry_snapshot
 from governance.auth.owner import OWNER_ACTIONS, owner_grants
 from governance.auth.policy import ApprovalRule, Grant, PolicyDocument, PrincipalType
+from template.connector_units import binding_unit, effective_level, permits, required_level
 from template.model import BUILTIN_TOOLS, AgentMember, Effect, Template
 
 # Tăng khi đổi quy tắc sinh grant; nằm trong policy_version để decision cũ không bị hiểu nhầm.
@@ -83,7 +87,8 @@ from template.model import BUILTIN_TOOLS, AgentMember, Effect, Template
 #     `files_list`/`files_read`/`files_save` thay `conversation_files`, `calendar_find_free_slots`; `template.propose` theo
 #     `template_request_change`).
 # 17: resource `org:<org_id>` nhận `ticket.create` / `ticket.manage` (ticket yêu cầu thay đổi, Spec 065).
-DERIVATION_VERSION = 17
+# 18: grant tool của con người qua `agent.execute` lọc theo policy role trên connector (`roles.yaml` `connectors`, Spec 069).
+DERIVATION_VERSION = 18
 
 
 @dataclass(frozen=True)
@@ -104,9 +109,14 @@ class TemplatePolicyDocument(PolicyDocument):
     """
 
     source_digest: str
+    # Spec 069: (principal_id, action, resource_id) của grant tool bị policy role trên connector giữ lại.
+    withheld: frozenset[tuple[str, str, str]] = frozenset()
 
     def model_post_init(self, __context: Any) -> None:
         self._policy_version = "sha256:" + self.source_digest
+
+    def withholds(self, principal_id: str, action: Action | str, resource_id: str) -> bool:
+        return (principal_id, Action(action).value, resource_id) in self.withheld
 
 
 def source_digest(template_digest: str, members: Sequence[Member]) -> str:
@@ -179,7 +189,7 @@ def agent_tool_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> 
         uses.add((Action.SOURCE_READ, "sandbox_run"))
     if "memory" in agent.tools:
         uses.add((Action.SOURCE_READ, "memory"))
-    for files_tool in ("files_list", "files_read", "files_save"):
+    for files_tool in ("files_list", "files_read", "files_save", "widget_render"):
         if files_tool not in agent.tools:
             continue
         # Spec 031 §1: quyền dùng tool file của hội thoại; từng file còn kiểm nguồn riêng của nó (file của run, file
@@ -227,10 +237,23 @@ def build_template_policy(
         principals.sort()
     roles = {role.role_id: role for role in template.roles}
     agents = {agent.member_id: agent for agent in template.agents}
+    # Spec 069: tool connector → (đơn vị, mức cần) để lọc grant tool của con người theo policy role.
+    tool_units = {binding.tool_id: (unit, required_level(binding.params))
+                  for binding in template.tools if (unit := binding_unit(binding)) is not None}
+    withheld: set[tuple[str, str, str]] = set()
 
     # Role → grant theo principal.
     for member in sorted(members, key=lambda m: m.principal_id):
         principal_type = PrincipalType.AGENT if member.kind == "agent" else PrincipalType.USER
+        role_levels = [roles[role_id].connectors for role_id in member.role_ids if role_id in roles]
+
+        def tool_allowed(tool_resource: str) -> bool:
+            # Policy role chỉ áp cho con người; agent giữ role (hiếm) không bị lọc.
+            if principal_type is not PrincipalType.USER or tool_resource not in tool_units:
+                return True
+            unit, needed = tool_units[tool_resource]
+            return permits(effective_level(role_levels, unit), needed)
+
         for role_id in member.role_ids:
             role = roles.get(role_id)
             if role is None:
@@ -243,6 +266,9 @@ def build_template_policy(
                         for agent_id in [resource_id, *_transitive_delegates(resource_id, agents)]:
                             for action, tool_resource in sorted(agent_tool_resources(agents[agent_id],
                                                                                        template.effects)):
+                                if not tool_allowed(tool_resource):
+                                    withheld.add((member.principal_id, action.value, tool_resource))
+                                    continue
                                 grants.add(f"agent_tool:{resource_id}", principal_type, member.principal_id,
                                            action, tool_resource)
         if member.kind == "user":
@@ -316,5 +342,6 @@ def build_template_policy(
         grants=grants.values(),
         approval_rules=tuple(approval_rules),
         source_digest=source_digest(template_digest, members),
+        withheld=frozenset(withheld),
     )
 

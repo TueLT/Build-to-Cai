@@ -47,6 +47,7 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/agent-stats"),
     ("get", "/api/v1/admin/run-metrics"),
     ("get", "/api/v1/admin/llm-metrics"),
+    ("get", "/api/v1/admin/cost-metrics"),
     ("get", "/api/v1/admin/traces"),
     ("get", "/api/v1/admin/feedback-metrics"),
     ("get", "/api/v1/admin/runs"),
@@ -59,6 +60,8 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/template-versions/diff"),
     # Tab Role config (Spec 056): đọc cần admin.view; ghi cần role.manage.
     ("get", "/api/v1/admin/roles"),
+    # Ma trận Policy theo actor (Spec 069): đọc cần admin.view.
+    ("get", "/api/v1/admin/role-connector-policy"),
     # Cấu hình Template (Spec 061): đọc cần role.manage.
     ("get", "/api/v1/admin/template-config"),
     # Spec 063 §3: một file của thư mục skill (cùng quyền đọc cấu hình).
@@ -94,6 +97,13 @@ READ_ROUTES = [
     # Corpus nguồn Drive (Spec 032): trạng thái + làm mới (làm mới lặp lại an toàn, không cần Idempotency-Key).
     ("get", "/api/v1/corpora"),
     ("post", "/api/v1/corpora/{corpus_id}/refresh"),
+    # Workspace theo người (Spec 068): đọc; PUT bố cục/state và PATCH widget lưu đè có expected_version (hoặc idempotent),
+    # không cần Idempotency-Key.
+    ("get", "/api/v1/me/workspace"),
+    ("get", "/api/v1/me/workspace/widgets/{ref}/content"),
+    ("put", "/api/v1/me/workspace/layout"),
+    ("patch", "/api/v1/me/workspace/widgets/{widget_id}"),
+    ("put", "/api/v1/me/workspace/states/{ref}"),
     # Telegram gateway (Spec 027).
     ("get", "/api/v1/telegram/links"),
     ("get", "/api/v1/telegram/identities/{external_id}"),
@@ -229,6 +239,9 @@ MUTATIONS = [
      {"title": "Role sửa", "responsibilities": "", "reports_to": None, "permissions": [],
       "expected_template_version": 1}),
     ("delete", "/api/v1/admin/roles/{role_id}", "/api/v1/admin/roles/role-moi?expected_template_version=1", None),
+    # Ma trận Policy theo actor (Spec 069): một lần lưu = Template version mới.
+    ("put", "/api/v1/admin/role-connector-policy", "/api/v1/admin/role-connector-policy",
+     {"roles": {"role-moi": {"directory:servicedesk": "read"}}, "expected_template_version": 1}),
     # Cấu hình Template + quản trị thành viên (Spec 061): mỗi lần lưu ghi Template version mới.
     ("put", "/api/v1/admin/template-config", "/api/v1/admin/template-config",
      {"expected_template_version": 1, "name": "Template sửa"}),
@@ -244,6 +257,10 @@ MUTATIONS = [
     # Ticket (Spec 065): tạo ticket và bình luận.
     ("post", "/api/v1/tickets", "/api/v1/tickets", {"title": "Ticket thử", "type": "other", "description": "Mô tả"}),
     ("post", "/api/v1/tickets/{number}/comments", "/api/v1/tickets/1/comments", {"text": "Bình luận"}),
+    # Spec 068: ghim thẻ widget và "Dựng lại" (version mới) từ file `.widget.html` của hội thoại.
+    ("post", "/api/v1/me/workspace/widgets", "/api/v1/me/workspace/widgets", {"file_id": "cf_1"}),
+    ("post", "/api/v1/me/workspace/widgets/{widget_id}/versions", "/api/v1/me/workspace/widgets/wg_1/versions",
+     {"file_id": "cf_2"}),
     # Spec 057 §2: liên kết tài khoản Google của một người (`role.manage`).
     ("put", "/api/v1/members/{member_id}/google-identity", "/api/v1/members/m1/google-identity",
      {"email": "an@example.test"}),
@@ -313,6 +330,8 @@ IMPLEMENTED = {
     ("post", "/api/v1/admin/roles"),
     ("put", "/api/v1/admin/roles/{role_id}"),
     ("delete", "/api/v1/admin/roles/{role_id}"),
+    ("get", "/api/v1/admin/role-connector-policy"),
+    ("put", "/api/v1/admin/role-connector-policy"),
     ("get", "/api/v1/admin/template-config"),
     ("get", "/api/v1/admin/template-config/skill-file"),
     ("put", "/api/v1/admin/template-config"),
@@ -353,6 +372,10 @@ IMPLEMENTED = {
     ("post", "/api/v1/rooms/{room_id}/open"),
     ("post", "/api/v1/messages/{message_id}/share"),
     ("get", "/api/v1/conversations/{conversation_id}/summaries"),
+    # Spec 068: workspace theo người.
+    ("get", "/api/v1/me/workspace"),
+    ("post", "/api/v1/me/workspace/widgets"),
+    ("post", "/api/v1/me/workspace/widgets/{widget_id}/versions"),
 }
 
 # (template, request path)
@@ -385,6 +408,7 @@ READ_REQUESTS = [
     ("/api/v1/conversations/{conversation_id}/summaries", "/api/v1/conversations/c1/summaries"),
     ("/api/v1/tickets", "/api/v1/tickets"),
     ("/api/v1/tickets/{number}", "/api/v1/tickets/1"),
+    ("/api/v1/me/workspace", "/api/v1/me/workspace"),
 ]
 
 PENDING_READS = [(template, path) for template, path in READ_REQUESTS if ("get", template) not in IMPLEMENTED]

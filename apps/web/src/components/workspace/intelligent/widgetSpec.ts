@@ -1,10 +1,7 @@
 /**
- * Spec của widget trong workspace Intelligent UI (bản dựng thử).
- *
- * Theo hướng Intelligent UI của GPT-6: model không viết HTML tùy ý mà ghép câu trả lời từ một thư viện component có sẵn,
- * và giao diện hiện dần trong lúc model còn đang sinh. Ở cAI, widget là một danh sách khối (block) thuộc thư viện của web;
- * agent chỉ chọn khối và điền dữ liệu, web tự vẽ theo design system. Nhờ vậy widget do người dùng prompt ra vẫn đồng bộ
- * giao diện, không chạy script lạ, và dữ liệu đi qua tool có kiểm quyền như mọi câu trả lời khác.
+ * Kiểu dùng chung của workspace Intelligent UI: cỡ, nguồn gốc widget, và thư viện khối (`WidgetBlock`, vẽ bằng
+ * `WidgetBlocks.tsx`) mà widget platform dùng để hiện số liệu theo design system. Thẻ do agent dựng là HTML tĩnh render
+ * trong `HtmlCard` (iframe sandbox), lưu ở server theo Spec 068 — không dùng khối.
  */
 
 export type Tone = 'default' | 'good' | 'warn' | 'bad' | 'info';
@@ -18,27 +15,32 @@ export type WidgetBlock =
   /** Nút gửi một prompt về agent; bấm là giao việc như gõ ở ô soạn, đi qua kiểm quyền và duyệt bình thường. */
   | { type: 'actions'; items: { label: string; prompt: string }[] };
 
-export type WidgetOrigin = 'platform' | 'user';
+/** platform: component của core · user: thẻ cá nhân (agent dựng) · org: thẻ dùng chung của Template (Spec 068 §2). */
+export type WidgetOrigin = 'platform' | 'user' | 'org';
+/** Cỡ khởi đầu (thẻ Template `default_size`, ghim thẻ mới, nút cỡ nhanh): đổi ra ô lưới bằng `SIZE_GRID`. */
 export type WidgetSize = 's' | 'm' | 'l';
 
-export interface UserWidget {
-  id: string;
-  title: string;
-  /** Câu prompt người dùng đã gõ để tạo widget. */
-  prompt: string;
-  /** Agent dựng widget. */
-  agentId: string;
-  blocks: WidgetBlock[];
-  createdAt: string;
-}
+/**
+ * Lưới của workspace (Spec 068 §1, §5), kiểu `gridPos` của Grafana: 12 cột; hàng cao `ROW_HEIGHT` px, cách nhau
+ * `GRID_GAP` px (bằng khoảng cách giữa widget trước đây, `gap-4`). Widget cao `h` hàng chiếm `h·40 + (h−1)·16` px.
+ * Biên khớp backend (`api/schemas/workspace.py`): 1 ≤ w ≤ 12, x + w ≤ 12, 1 ≤ h ≤ 24.
+ */
+export const GRID_COLUMNS = 12;
+export const ROW_HEIGHT = 40;
+export const GRID_GAP = 16;
+export const MAX_ITEM_ROWS = 24;
+/** Nhỏ nhất khi kéo đổi cỡ trên UI (backend vẫn nhận 1): đủ cho tiêu đề và một dòng nội dung. */
+export const MIN_ITEM_COLUMNS = 2;
+export const MIN_ITEM_ROWS = 2;
 
-export interface PoolItem {
-  id: string;
-  size: WidgetSize;
-}
-
-export const SIZE_CLASS: Record<WidgetSize, string> = {
-  s: 'col-span-12 md:col-span-6 xl:col-span-4',
-  m: 'col-span-12 md:col-span-6',
-  l: 'col-span-12',
+/** Cỡ khởi đầu → ô lưới. Khớp `SIZE_GRID` của backend (task_services/workspace.py) — sửa một bên thì sửa cả bên kia. */
+export const SIZE_GRID: Record<WidgetSize, { w: number; h: number }> = {
+  s: { w: 4, h: 6 },
+  m: { w: 6, h: 6 },
+  l: { w: 12, h: 9 },
 };
+
+/** Cỡ trình bày của widget platform theo bề ngang ô (≤ 4 cột: nhỏ, ≤ 8: vừa, còn lại: lớn). */
+export function sizeForWidth(w: number): WidgetSize {
+  return w <= 4 ? 's' : w <= 8 ? 'm' : 'l';
+}

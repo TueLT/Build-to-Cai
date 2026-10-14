@@ -9,7 +9,7 @@ import { initialsOf } from '../../api/identities';
 import { useDirectory } from '../../api/useDirectory';
 import { replaceRefs } from './displayText';
 
-const AVATAR_TONES = ['blue', 'purple', 'green', 'amber'] as const;
+const AVATAR_TONES = ['info', 'purple', 'green', 'amber'] as const;
 export type AvatarTone = (typeof AVATAR_TONES)[number];
 
 function toneFromRef(ref: string): AvatarTone {
@@ -87,11 +87,13 @@ export const RefAvatar: React.FC<{
   refId: string;
   size?: 'tiny' | 'md' | 'large';
   className?: string;
-}> = ({ refId, size = 'md', className = '' }) => {
+  /** `null`: không đặt title, dùng khi phần tử bọc ngoài đã có title (tránh hai tooltip khác nhau trong một chip). */
+  title?: string | null;
+}> = ({ refId, size = 'md', className = '', title }) => {
   const { initials, tone, label } = useRefDisplay()(refId);
   const sizeClass = size === 'md' ? '' : size;
   return (
-    <span className={`avatar ${sizeClass} ${tone} ${className}`.trim()} title={label}>
+    <span className={`avatar ${sizeClass} ${tone} ${className}`.trim()} title={title === null ? undefined : (title ?? label)}>
       {initials}
     </span>
   );
@@ -100,10 +102,12 @@ export const RefAvatar: React.FC<{
 /** Avatar + tên của một ref; dùng trong bảng/Inspector. */
 export const RefName: React.FC<{ refId: string; className?: string }> = ({ refId, className = '' }) => {
   const { label } = useRefDisplay()(refId);
+  // Một tooltip cho cả chip: tên kèm id (avatar không đặt title riêng).
+  const title = label && label !== refId ? `${label} (${refId})` : refId;
   return (
     // max-w-full: không có giới hạn này thì `truncate` của tên không cắt được, tên tràn sang ô/cột bên cạnh.
-    <span className={`inline-flex min-w-0 max-w-full items-center gap-1.5 ${className}`} title={refId}>
-      <RefAvatar refId={refId} size="tiny" />
+    <span className={`inline-flex min-w-0 max-w-full items-center gap-1.5 ${className}`} title={title}>
+      <RefAvatar refId={refId} size="tiny" title={null} />
       <span className="truncate">{label}</span>
     </span>
   );

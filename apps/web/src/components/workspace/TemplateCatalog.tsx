@@ -7,12 +7,13 @@ import { listConnectors, type ConnectorView, type TemplateSummaryView } from '..
 import { useApiResource } from '../../api/useApiResource';
 import { MorphIcon } from '../common/MorphIcon';
 import { Modal } from '../common/Modal';
+import { ConnectorTile } from './connectorLogo';
 
 type TemplateTool = NonNullable<TemplateSummaryView['tools']>[number];
-type Tone = 'blue' | 'purple' | 'green' | 'amber' | 'neutral';
+type Tone = 'info' | 'purple' | 'green' | 'amber' | 'neutral';
 
 const TONE_CLASS: Record<Tone, string> = {
-  blue: 'bg-[var(--blue-soft)] text-[var(--blue)]',
+  info: 'bg-[var(--info-soft)] text-[var(--info)]',
   purple: 'bg-[var(--purple-soft)] text-[var(--purple)]',
   green: 'bg-[var(--green-soft)] text-[var(--green)]',
   amber: 'bg-[var(--amber-soft)] text-[var(--amber)]',
@@ -82,26 +83,17 @@ interface ConnectorEntry {
   connected: boolean;
 }
 
-// Không có logo thương hiệu: icon là chữ cái đầu của tên, màu cố định theo tên để các connector phân biệt được.
-const LETTER_COLORS = ['text-[var(--blue)]', 'text-[var(--green)]', 'text-[var(--amber)]', 'text-[var(--purple)]', 'text-[var(--red)]'];
-
-export function ConnectorTile({ name, large = false }: { name: string; large?: boolean }) {
-  const color = LETTER_COLORS[[...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % LETTER_COLORS.length];
-  return <span className={`grid flex-none place-items-center rounded-xl border border-[var(--border)] bg-[var(--background)] font-semibold ${color} ${
-    large ? 'h-14 w-14 text-xl' : 'h-12 w-12 text-lg'}`}>{name.trim().charAt(0).toUpperCase()}</span>;
-}
-
 /** Thẻ connector như modal Connectors của Claude: icon, tên; ✓ khi đã kết nối, ＋ khi chưa. Mô tả ở trang chi tiết. */
 function ConnectorCard({ entry, onOpen }: { entry: ConnectorEntry; onOpen: () => void }) {
   const { t } = useTranslation();
   const cardClass = 'flex h-full w-full items-center gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-left';
   const body = <>
-    <ConnectorTile name={entry.name} />
+    <ConnectorTile id={entry.id} name={entry.name} description={entry.description} />
     <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{entry.name}</span>
   </>;
   if (entry.connected) {
     return <button type="button" onClick={onOpen}
-      className={`${cardClass} transition-[border-color,box-shadow] hover:border-[var(--ring)] hover:shadow-[0_2px_12px_rgb(0_0_0/0.06)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--blue)]`}>
+      className={`${cardClass} transition-[border-color,box-shadow] hover:border-[var(--muted-foreground)] hover:shadow-[0_2px_12px_rgb(0_0_0/0.06)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ring)]`}>
       {body}
       <MorphIcon icon={Check} size={18} className="flex-none text-[var(--muted-foreground)]" />
       <span className="sr-only">{t('connections.enabled')}</span>
@@ -132,7 +124,7 @@ function ConnectorDetail({ entry, onBack }: { entry: ConnectorEntry; onBack: () 
         <MorphIcon icon={ArrowLeft} size={14} />{t('members.template.allConnectors')}
       </button>
       <div className="flex items-center gap-4">
-        <ConnectorTile name={entry.name} large />
+        <ConnectorTile id={entry.id} name={entry.name} description={entry.description} large />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-lg font-semibold leading-tight">{entry.name}</h3>
@@ -198,7 +190,7 @@ function CatalogSection({ title, items }: { title: string; items: CatalogItem[] 
       {items.length ? <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {items.map(item => <li key={item.key}>
           <button type="button" aria-haspopup="dialog" onClick={() => setOpenKey(item.key)}
-            className="flex h-full w-full flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-left transition-[border-color,box-shadow] hover:border-[var(--ring)] hover:shadow-[0_2px_12px_rgb(0_0_0/0.06)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--blue)]">
+            className="flex h-full w-full flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-left transition-[border-color,box-shadow] hover:border-[var(--muted-foreground)] hover:shadow-[0_2px_12px_rgb(0_0_0/0.06)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ring)]">
             <span className="flex w-full items-center gap-3">
               <IconTile icon={item.icon} tone={item.tone} />
               <span className="min-w-0 flex-1 truncate text-sm font-semibold">{item.title}</span>
@@ -264,7 +256,7 @@ export function TemplateCatalog({ devUser, view, onSelectMember }: {
     toolsByGroup.set(key, [...(toolsByGroup.get(key) ?? []), tool]);
   }
   const tools: CatalogItem[] = [...toolsByGroup].map(([key, items]) => ({
-    key, icon: TOOL_GROUP_ICON[key] ?? Puzzle, tone: 'blue',
+    key, icon: TOOL_GROUP_ICON[key] ?? Puzzle, tone: 'info',
     title: KNOWN_TOOL_GROUPS.includes(key) ? t(`members.template.toolGroup.${key}`) : key,
     summary: items.map(tool => tool.tool_id).join(', '),
     detail: key === 'mcp' ? <McpConnectors devUser={devUser} tools={items} /> : <ToolRows tools={items} />,

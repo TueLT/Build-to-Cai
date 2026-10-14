@@ -20,11 +20,12 @@ import { useApprovalMode } from '../../api/useApprovalMode';
 import { CHAT_LAYOUTS, setChatLayout, useChatLayout, type ChatLayout } from '../../lib/chatLayout';
 import { useApiResource, type ApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { toast, toastApiError, toastSuccess } from '../common/Toaster';
 import { LoadingRegion } from '../common/Loading';
 import { Dropdown } from '../common/Dropdown';
 import { MorphIcon } from '../common/MorphIcon';
 import { ConnectionsView } from './ConnectionsView';
-import { fieldClass, inputClass, sectionClass, sectionHeadingClass } from './AgentFormParts';
+import { fieldClass, sectionClass, sectionHeadingClass } from './AgentFormParts';
 
 /**
  * Trang "Cài đặt": menu con bên trái, mỗi mục một route.
@@ -139,7 +140,6 @@ export function ModelSettingsPanel({ devUser }: { devUser: string }) {
   );
   // Có bản đệm (quay lại trang) thì dựng form ngay, không qua một khung hình "đang tải".
   const [draft, setDraft] = useState<Draft | null>(() => (settings.data ? draftOf(settings.data) : null));
-  const [notice, setNotice] = useState<Notice | null>(null);
   const appliedRef = useRef(settings.data ? JSON.stringify(settings.data) : null);
 
   // Tải (lại) bản của server → form theo bản mới. Bản đọc ngầm giống hệt bản đang có (mở lại trang
@@ -162,27 +162,22 @@ export function ModelSettingsPanel({ devUser }: { devUser: string }) {
   };
   const reuse = (revision: ModelSettingsRevisionView) => {
     setDraft(draftOf(revision));
-    setNotice({ tone: 'ok', text: t('settings.history.reused', { version: revision.version }) });
+    toastSuccess(t('settings.history.reused', { version: revision.version }));
   };
 
   return (
     <div className="max-w-2xl space-y-8">
-      <ModelSettingsForm devUser={devUser} view={settings.data} draft={draft} onDraft={setDraft}
-        notice={notice} onNotice={setNotice} onReload={reload} />
+      <ModelSettingsForm devUser={devUser} view={settings.data} draft={draft} onDraft={setDraft} onReload={reload} />
       <SettingsHistory view={settings.data} history={history} onReuse={reuse} />
     </div>
   );
 }
 
-type Notice = { tone: 'ok' | 'warn'; text: string };
-
-function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, onReload }: {
-  devUser: string; view: ModelSettingsView; draft: Draft; onDraft: (draft: Draft) => void;
-  notice: Notice | null; onNotice: (notice: Notice | null) => void; onReload: () => void;
+function ModelSettingsForm({ devUser, view, draft, onDraft, onReload }: {
+  devUser: string; view: ModelSettingsView; draft: Draft; onDraft: (draft: Draft) => void; onReload: () => void;
 }) {
   const { t } = useTranslation();
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
 
   const parsed = Object.fromEntries(NUMBER_FIELDS.map((field) => [field, parseCount(draft[field])])) as Record<NumberField, number | null>;
   const fieldValid = (field: NumberField) => {
@@ -210,8 +205,6 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
     event.preventDefault();
     if (!valid || !dirty) return;
     setSaving(true);
-    setError(null);
-    onNotice(null);
     try {
       const saved = await updateModelSettings({
         expected_version: view.version,
@@ -227,15 +220,15 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
         compaction_soft_pct: softPct,
         compaction_hard_pct: hardPct,
       }, { devUser });
-      onNotice({ tone: 'ok', text: t('settings.saved', { version: saved.version }) });
+      toastSuccess(t('settings.saved', { version: saved.version }));
       onReload();
     } catch (cause) {
       const apiError = asApiError(cause);
       if (apiError.status === 409) {
-        onNotice({ tone: 'warn', text: t('settings.conflict') });
+        toast(t('settings.conflict'), { severity: 'error' });
         onReload();
       } else {
-        setError(apiError);
+        toastApiError(apiError);
       }
     } finally {
       setSaving(false);
@@ -251,7 +244,7 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
     return (
       <label className={fieldClass}>
         <span className="block">{t(`settings.fields.${field}`)}</span>
-        <input className={inputClass} type="number" inputMode="numeric" min={1} max={ceiling} step={1}
+        <input className="control w-full" type="number" inputMode="numeric" min={1} max={ceiling} step={1}
           placeholder={String(ceiling)} value={draft[field]} aria-invalid={Boolean(message)}
           aria-describedby={message ? errorId : undefined} onChange={(e) => set(field, e.target.value)} />
         {message && <span id={errorId} className="block font-normal text-[var(--red,inherit)]">{message}</span>}
@@ -276,13 +269,6 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
   return (
     <form className="space-y-6" onSubmit={save} noValidate>
       {/* <p className="text-sm text-[var(--muted-foreground)]">{t('settings.intro')}</p> */}
-      {notice && (
-        <div role="status" className={`text-xs ${notice.tone === 'ok' ? 'text-[var(--green,inherit)]' : 'text-[var(--amber,inherit)]'}`}>
-          {notice.text}
-        </div>
-      )}
-      {error && <ApiErrorBanner error={error} />}
-
       <section className={sectionClass} aria-label={t('settings.sections.model')}>
         <h3 className={sectionHeadingClass}>{t('settings.sections.model')}</h3>
         <div className={fieldClass}>
@@ -320,7 +306,7 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, notice, onNotice, on
           {(['compaction_soft_pct', 'compaction_hard_pct'] as const).map((field) => (
             <label key={field} className={fieldClass}>
               <span className="block">{t(`settings.compaction.${field}`)}</span>
-              <input className={inputClass} type="number" inputMode="numeric" min={1} max={100} step={1}
+              <input className="control w-full" type="number" inputMode="numeric" min={1} max={100} step={1}
                 placeholder={String(COMPACTION_DEFAULTS[field])} value={draft[field]} aria-invalid={!compactionValid}
                 aria-describedby={compactionValid ? undefined : 'settings-compaction-error'}
                 onChange={(e) => set(field, e.target.value)} />
@@ -471,7 +457,7 @@ function ThemeSettings() {
       <div role="radiogroup" aria-label={t('settings.theme.title')} className="space-y-2">
         {THEME_PREFERENCES.map((value) => (
           <label key={value} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm transition-colors ${
-            preference === value ? 'border-[var(--blue)] bg-[var(--blue-soft)]/40' : 'border-[var(--border)] hover:bg-[var(--secondary)]'}`}>
+            preference === value ? 'border-[var(--selected)] bg-[var(--selected-soft)]' : 'border-[var(--border)] hover:bg-[var(--secondary)]'}`}>
             <input type="radio" name="theme" className="mt-0.5" value={value} checked={preference === value}
               onChange={() => setThemePreference(value)} />
             <span>
@@ -489,13 +475,12 @@ function ThemeSettings() {
 /** Thẻ lựa chọn (radio) của Cài đặt: nền luôn là nền trang, chỉ viền đổi màu khi rê chuột và khi được chọn. */
 function choiceCardClass(selected: boolean) {
   return `cursor-pointer rounded-lg border bg-[var(--background)] p-3 text-sm transition-colors ${
-    selected ? 'border-[var(--blue)]' : 'border-[var(--border)] hover:border-[var(--muted-foreground)]'}`;
+    selected ? 'border-[var(--selected)]' : 'border-[var(--border)] hover:border-[var(--muted-foreground)]'}`;
 }
 
 export function ChatAppearanceSettings() {
   const { t } = useTranslation();
   const layout = useChatLayout();
-  const [savedNotice, setSavedNotice] = useState(false);
   return (
     <div className="max-w-2xl space-y-8">
     <ThemeSettings />
@@ -507,14 +492,13 @@ export function ChatAppearanceSettings() {
           <label key={value} className={`${choiceCardClass(layout === value)} block space-y-3`}>
             <span className="flex items-center gap-2">
               <input type="radio" name="chat-layout" value={value} checked={layout === value}
-                onChange={() => { setChatLayout(value); setSavedNotice(true); }} />
+                onChange={() => { setChatLayout(value); toastSuccess(t('settings.appearance.saved')); }} />
               <span className="font-medium">{t(`settings.appearance.layouts.${value}.label`)}</span>
             </span>
             <LayoutPreview layout={value} />
           </label>
         ))}
       </div>
-      <p role="status" className="text-xs text-[var(--muted-foreground)]">{savedNotice ? t('settings.appearance.saved') : ''}</p>
     </section>
     </div>
   );
@@ -524,11 +508,16 @@ export function ChatAppearanceSettings() {
 export function ApprovalModeSettings() {
   const { t } = useTranslation();
   const approval = useApprovalMode();
-  const [savedNotice, setSavedNotice] = useState(false);
-  const choose = async (mode: ApprovalMode) => {
-    setSavedNotice(false);
-    await approval.setMode(mode);
-    setSavedNotice(true);
+  // Đã lưu → toast khi lần lưu do chính màn này bắt đầu kết thúc không lỗi (lỗi vẫn hiện ở banner bên dưới).
+  const awaitingSave = useRef(false);
+  useEffect(() => {
+    if (approval.saving || !awaitingSave.current) return;
+    awaitingSave.current = false;
+    if (!approval.error) toastSuccess(t('settings.approval.saved'));
+  }, [approval.saving, approval.error, t]);
+  const choose = (mode: ApprovalMode) => {
+    awaitingSave.current = true;
+    void approval.setMode(mode);
   };
   return (
     <section className={`${sectionClass} max-w-2xl`} aria-label={t('settings.approval.title')}>
@@ -543,7 +532,7 @@ export function ApprovalModeSettings() {
         {APPROVAL_MODES.map((mode) => (
           <label key={mode} className={`${choiceCardClass(approval.mode === mode)} flex items-start gap-2`}>
             <input type="radio" name="approval-mode" className="mt-0.5" value={mode} checked={approval.mode === mode}
-              disabled={approval.orgDisabled || approval.saving} onChange={() => void choose(mode)} />
+              disabled={approval.orgDisabled || approval.saving} onChange={() => choose(mode)} />
             <span>
               <span className="block font-medium">{t(`settings.approval.modes.${mode}.label`)}</span>
               <span className="block text-xs text-[var(--muted-foreground)]">{t(`settings.approval.modes.${mode}.description`)}</span>
@@ -552,7 +541,7 @@ export function ApprovalModeSettings() {
         ))}
       </div>
       <p role="status" className="text-xs text-[var(--muted-foreground)]">
-        {approval.saving ? t('settings.approval.saving') : savedNotice && !approval.error ? t('settings.approval.saved') : ''}
+        {approval.saving ? t('settings.approval.saving') : ''}
       </p>
     </section>
   );
