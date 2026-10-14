@@ -1522,7 +1522,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         thành các dải riêng. */}
     <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--background)]">
       {/* Nút bảng tiến độ: cùng một chỗ ở phòng và chat riêng — góc trên bên phải khung chat, nổi trên luồng tin. */}
-      {progressToggle && <div className="absolute right-3 top-1.5 z-10">{progressToggle}</div>}
+      {/* Nền đặc: ở màn hẹp nút nổi nằm trên chữ của tin, không có nền thì icon lẫn vào chữ. */}
+      {progressToggle && <div className="absolute right-3 top-1.5 z-10 rounded-lg bg-[var(--background)]">{progressToggle}</div>}
       {/* Phòng: thanh phòng ở thanh trên cùng (một hàng đầu trang); không có thanh trên cùng thì ở đây kèm tên phòng.
           Hội thoại riêng: header mỏng (có ngay khi có tin, để không nhảy layout khi run đầu tiên bắt đầu) với nút bảng
           tiến độ nằm trong luồng bố cục, không đè lên tin nhắn. */}

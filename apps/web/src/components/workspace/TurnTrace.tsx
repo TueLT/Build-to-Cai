@@ -277,12 +277,14 @@ export function ResultLine({ thread, onOpen }: { thread: AgentThreadSummary; onO
   const body = (
     <>
       <TraceMark mark={mark} />
-      <Mention refId={`agent:${thread.to_agent_ref}`} interactive={!onOpen} />
+      {/* Tên agent giữ một dòng; phần tên việc phía sau mới là phần bị cắt khi hẹp. */}
+      <span className="flex-none whitespace-nowrap"><Mention refId={`agent:${thread.to_agent_ref}`} interactive={!onOpen} /></span>
       <span className="flex-none">{state}</span>
       {title && <span className="min-w-0 truncate">· {title}</span>}
     </>
   );
-  const className = 'msg-prose flex min-w-0 items-center gap-1.5 text-left text-[length:var(--chat-small)] leading-6 text-[var(--muted-foreground)]';
+  // max-w-full: nút co theo nội dung nên không có giới hạn này thì dòng dài tràn khỏi cột tin ở màn hẹp (tên việc phải cắt).
+  const className = 'msg-prose flex min-w-0 max-w-full items-center gap-1.5 text-left text-[length:var(--chat-small)] leading-6 text-[var(--muted-foreground)]';
   return onOpen ? (
     <button type="button" data-testid="trace-result" data-status={thread.status} onClick={() => onOpen(thread)}
       className={`${className} rounded-md hover:text-[var(--foreground)]`}>

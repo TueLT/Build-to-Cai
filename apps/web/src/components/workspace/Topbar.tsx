@@ -199,7 +199,8 @@ const TopbarView: React.FC<TopbarProps> = ({
 
       {/* Breadcrumb: cắt gọn một dòng để không phá chiều cao cố định của header khi tên trang dài */}
       <div className="breadcrumb">
-        <h1 className="block truncate font-bold text-[var(--foreground)]">{pageTitle}</h1>
+        {/* Tiêu đề trang 18px: bậc rõ so với tiêu đề thẻ (14px) và chữ thân (13px). */}
+        <h1 className="block truncate text-[18px] font-semibold leading-tight tracking-tight text-[var(--foreground)]">{pageTitle}</h1>
       </div>
       {slotRef && <div ref={slotRef} data-testid="topbar-slot" className="flex min-w-0 flex-none items-center gap-2 empty:hidden" />}
 
