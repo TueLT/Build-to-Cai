@@ -894,6 +894,8 @@ function WorkspaceApp({
                     onOpenConversationById={goToConversation}
                     opening={!!conversationIdParam && conversationIdParam !== 'new'
                       && conversation?.conversation_id !== conversationIdParam}
+                    onOpenAccessSettings={canViewAdmin
+                      ? () => navigate(pathForPage('admin'), { state: { adminTab: 'roles' } }) : undefined}
                     onRequestAccessTicket={canUseTickets
                       ? (draft) => navigate('/tickets', { state: { ticketDraft: draft } }) : undefined}
                   />

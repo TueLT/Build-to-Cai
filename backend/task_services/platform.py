@@ -906,7 +906,7 @@ class PlatformServices:
             author = names.get(row["author_ref"]) or row["author_ref"]
             requester = names.get(row["requester_ref"]) or row["requester_ref"] or "requester"
             row.update(text=f"{author} đã trả lời riêng cho {requester}.", content_ref=None, source_refs=[],
-                       report=None, withheld=True)
+                       report=None, withheld=True, withheld_reason="private")
             if "attachment_refs" in row:
                 row["attachment_refs"] = []
 
@@ -936,6 +936,9 @@ class PlatformServices:
                     continue
                 # Giữ sequence để pagination không mất event; không lộ summary/citation cũ.
                 row["text"] = platform_message("content.withheld")
+                # Plan UI/UX 14/10: tin bị ẩn vì người xem thiếu quyền nguồn — FE hiện khối riêng kèm cách xin quyền.
+                row["withheld"] = True
+                row["withheld_reason"] = "access"
                 row["content_ref"] = None
                 row["source_refs"] = []
                 row["report"] = None  # Spec 054 §4: chi tiết của câu trả lời cũng dựa trên nguồn đó

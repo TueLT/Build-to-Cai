@@ -1932,6 +1932,10 @@ export const vi = {
     unreadCount: '{{count}} chưa đọc',
   },
   conversation: {
+    withheld: {
+      ticketTitle: 'Xin quyền đọc nguồn của câu trả lời từ {{name}}',
+      ticketBody: 'Một câu trả lời trong cuộc trò chuyện bị ẩn vì tôi chưa có quyền đọc nguồn của nó.\n\nCuộc trò chuyện: {{link}}',
+    },
     loading: 'Đang tải cuộc trò chuyện…',
     // Spec 054 §1: chip chế độ duyệt cạnh ô nhập.
     approvalMode: {
@@ -2054,6 +2058,7 @@ export const vi = {
       replyPending: 'Đã nhận câu trả lời. Đang chờ agent tiếp tục…',
       // Câu đầy đủ (thiếu gì, ai cấp) đã ở tin chờ quyền trong luồng; khung soạn chỉ nhắc ngắn và cho hành động.
       access: 'Đang chờ cấp quyền. Sau khi được cấp, trả lời để kiểm tra lại.',
+      openAccessSettings: 'Mở Role & quyền',
       accessTicket: 'Gửi ticket xin quyền',
       accessTicketTitle: 'Xin quyền truy cập để {{name}} làm tiếp việc',
       accessTicketBody: '{{question}}\n\nCuộc trò chuyện: {{link}}',

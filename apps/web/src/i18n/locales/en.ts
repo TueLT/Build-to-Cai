@@ -1925,6 +1925,10 @@ export const en: Translations = {
     unreadCount: '{{count}} unread',
   },
   conversation: {
+    withheld: {
+      ticketTitle: 'Request access to the sources behind an answer from {{name}}',
+      ticketBody: 'An answer in this conversation is hidden because I cannot read its sources yet.\n\nConversation: {{link}}',
+    },
     loading: 'Loading conversation…',
     approvalMode: {
       label: 'Approval mode: {{mode}}. Click to switch to {{next}}.',
@@ -2045,6 +2049,7 @@ export const en: Translations = {
     wait: {
       replyPending: 'Reply received. Waiting for the agent to continue…',
       access: 'Waiting for access. Once granted, reply to re-check.',
+      openAccessSettings: 'Open Roles & access',
       accessTicket: 'Request access via ticket',
       accessTicketTitle: 'Access needed so {{name}} can continue',
       accessTicketBody: '{{question}}\n\nConversation: {{link}}',

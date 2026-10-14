@@ -4139,6 +4139,8 @@ export interface components {
        * @default false
        */
       withheld?: boolean;
+      /** Withheld Reason */
+      withheld_reason?: ("private" | "access") | null;
     };
     /**
      * MessageAttachment

@@ -47,6 +47,9 @@ quyền của một run = requester ∩ agent ∩ task.
 - Giữ logo cAI hiện tại (`/logo-brand-mark-light.svg`, `/logo-brand-mark-dark.svg`).
 - Giữ font hệ thống theo ADR 015 (SF Pro trên macOS/iOS, Segoe UI Variable trên Windows; mono JetBrains Mono).
 - Bố cục điều hướng hiện tại (sidebar trái + nội dung + panel phải) **không** bắt buộc giữ.
+- Hướng hình ảnh (user chọn 14/10/2026, sau hai lượt chia lại): chuẩn ngành làm ở mức hoàn thiện cao, không ẩn dụ
+  riêng. Thước đo: app của Apple trên macOS 26 (khung kính nổi), Linear (độ sắc, mật độ), Slack (hội thoại và phòng),
+  Claude/ChatGPT (khung chat làm chủ màn).
 
 ## Evidence on Hand
 

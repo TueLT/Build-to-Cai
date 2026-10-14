@@ -8413,6 +8413,21 @@
             "default": false,
             "title": "Withheld",
             "type": "boolean"
+          },
+          "withheld_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "private",
+                  "access"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withheld Reason"
           }
         },
         "required": [

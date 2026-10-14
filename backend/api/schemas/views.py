@@ -239,6 +239,9 @@ class Message(ContractModel):
     # trả lời riêng cho <Người>" (không nguồn, report, file).
     visibility: Literal["room", "private"] = "room"
     withheld: bool = False
+    # Lý do `withheld` (plan UI/UX 14/10): `private` = câu trả lời "xem riêng" của người khác trong phòng; `access` = người
+    # xem không còn quyền đọc nguồn của tin (chữ thay bằng câu chung, không lộ nguồn hay nội dung). None khi không ẩn.
+    withheld_reason: Literal["private", "access"] | None = None
     # Issue #109: requester đã chia sẻ câu trả lời này cho cả phòng (`shared_by`); với người xem không đọc được nguồn,
     # `sources_withheld = true`: chữ của câu trả lời hiện nhưng nguồn, báo cáo, file bị ẩn.
     shared_by: OpaqueId | None = None
