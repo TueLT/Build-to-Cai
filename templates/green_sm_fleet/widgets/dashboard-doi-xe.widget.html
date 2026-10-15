@@ -1,0 +1,33 @@
+<!--cai-widget {"title": "Dashboard đội xe", "description": "Tỷ lệ sẵn sàng toàn đội, xu hướng 7 ngày, xe chưa sẵn sàng theo lý do và theo khu vực, từ bảng KPI đầu ca 06:00. Số liệu lấy từ tool dashboard, làm mới bằng nút.", "default_size": "l", "default_in_workspace": false, "roles": ["giam-doc-van-hanh", "quan-ly-doi-xe"], "sources": [{"key": "dashboard", "agent_id": "gsm-quan-ly-doi-xe", "tool_id": "fleet_get_dashboard", "args": {}}]}-->
+<k-stats>
+  <k-stat label="Tỷ lệ sẵn sàng" bind="dashboard.moc.ty_le_san_sang" unit="%" decimals="1"
+    compare="dashboard.so_sanh.ty_le_san_sang" compare-label="hôm qua" better="up"
+    sub="{dashboard.moc.so_xe_san_sang}/{dashboard.moc.tong_xe} xe"></k-stat>
+  <k-stat label="Xe sẵn sàng" bind="dashboard.moc.so_xe_san_sang" of="dashboard.moc.tong_xe" unit="xe"
+    compare="dashboard.so_sanh.so_xe_san_sang" compare-label="hôm qua" better="up"></k-stat>
+  <k-stat label="Chờ sạc" bind="dashboard.moc.so_xe_cho_sac" unit="xe"
+    compare="dashboard.so_sanh.so_xe_cho_sac" compare-label="hôm qua" better="down"></k-stat>
+  <k-stat label="Đáp ứng nhu cầu" bind="dashboard.dap_ung.ty_le" unit="%" decimals="1"
+    compare="dashboard.dap_ung.so_sanh" compare-label="hôm qua" better="up" sub="{dashboard.dap_ung.nhan}"></k-stat>
+</k-stats>
+<k-section title="7 ngày, lúc 06:00">
+  <k-trend labels="dashboard.xu_huong.ngay" unit="%" decimals="1" height="300">
+    <k-series name="Toàn đội" bind="dashboard.xu_huong.toan_doi"></k-series>
+    <k-series name-bind="dashboard.xu_huong.khu_vuc.0.id" bind="dashboard.xu_huong.khu_vuc.0.values"></k-series>
+    <k-series name-bind="dashboard.xu_huong.khu_vuc.1.id" bind="dashboard.xu_huong.khu_vuc.1.values"></k-series>
+    <k-series name-bind="dashboard.xu_huong.khu_vuc.2.id" bind="dashboard.xu_huong.khu_vuc.2.values"></k-series>
+  </k-trend>
+</k-section>
+<k-cols>
+  <k-section title="Theo lý do">
+    <k-breakdown bind="dashboard.ly_do" label="nhan" value="so_xe" unit="xe"></k-breakdown>
+  </k-section>
+  <k-section title="Theo khu vực">
+    <k-table bind="dashboard.khu_vuc">
+      <k-col key="id" label="Khu vực"></k-col>
+      <k-col key="ty_le_san_sang" label="Sẵn sàng" num unit="%" decimals="2"></k-col>
+      <k-col key="so_xe_san_sang" label="Xe" text="{so_xe_san_sang}/{tong_xe}"></k-col>
+      <k-col key="ty_le_dap_ung_nhu_cau" label="Đáp ứng" num unit="%" decimals="1"></k-col>
+    </k-table>
+  </k-section>
+</k-cols>

@@ -201,7 +201,7 @@ def tool_args_preview(outcome: dict[str, Any]) -> tuple[str, str]:
         args = {"code_chars": len(str((outcome.get("sandbox_query") or {}).get("code") or ""))}
     elif tool in ("files_list", "files_read", "files_save", "widget_render"):
         query = outcome.get("conversation_files_query") or {}
-        args = {key: query[key] for key in ("name", "file_id", "offset") if query.get(key)}
+        args = {key: query[key] for key in ("name", "file_id", "offset", "widget_key") if query.get(key)}
         if query.get("content") is not None:
             args["content_chars"] = len(str(query["content"]))
     elif tool == "calendar_find_free_slots":

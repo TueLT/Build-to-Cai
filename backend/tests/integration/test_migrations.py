@@ -662,3 +662,46 @@ def test_0066_conversation_soft_delete_columns(engine, alembic_config):
         command.upgrade(alembic_config, "head")
     with engine.connect() as conn:
         assert column(conn, "conversations", "deleted_at") and column(conn, "conversations", "deleted_by")
+
+
+def test_0067_widget_data_sources_column_and_snapshot_table(engine, alembic_config):
+    """Spec 068 §7: 0067 thêm `workspace_widget_versions.data_sources` (nullable, version cũ không có nguồn) và bảng
+    `workspace_widget_data` (snapshot theo người xem); version vẫn bất biến kể cả cột mới; hạ cấp bỏ cả hai."""
+
+    def column(conn) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = "
+                                      "'workspace_widget_versions' AND column_name = 'data_sources'")).scalar_one())
+
+    def table(conn) -> bool:
+        return bool(conn.execute(text("SELECT to_regclass('workspace_widget_data')")).scalar_one())
+
+    with engine.begin() as conn:
+        assert column(conn) and table(conn)
+        conn.execute(text("INSERT INTO principals (principal_id, org_id, kind, display_name) VALUES "
+                          "('user-0067', 'org-0067', 'user', 'Người 0067') ON CONFLICT DO NOTHING"))
+        conn.execute(text("INSERT INTO workspace_widgets (org_id, widget_id, owner_principal_id, current_version) "
+                          "VALUES ('org-0067', 'wg_0067', 'user-0067', 1)"))
+        conn.execute(text("INSERT INTO workspace_widget_versions (org_id, widget_id, version, title, html_sha256, "
+                          "size_bytes, source_kind, created_by, data_sources) VALUES ('org-0067', 'wg_0067', 1, 'Thẻ', "
+                          "'abc', 3, 'widget_render', 'user-0067', '[{\"key\": \"a\"}]'::jsonb)"))
+        conn.execute(text("INSERT INTO workspace_widget_versions (org_id, widget_id, version, title, html_sha256, "
+                          "size_bytes, source_kind, created_by) VALUES ('org-0067', 'wg_0067', 2, 'Thẻ', 'abc', 3, "
+                          "'widget_render', 'user-0067')"))
+        assert conn.execute(text("SELECT data_sources FROM workspace_widget_versions WHERE widget_id = 'wg_0067' "
+                                 "AND version = 2")).scalar_one() is None
+        conn.execute(text("INSERT INTO workspace_widget_data (org_id, principal_id, ref, widget_version, data, errors) "
+                          "VALUES ('org-0067', 'user-0067', 'user:wg_0067', '1', '{\"a\": 1}'::jsonb, '[]'::jsonb)"))
+        assert conn.execute(text("SELECT fetched_at FROM workspace_widget_data")).scalar_one() is not None
+    with pytest.raises(DBAPIError, match="immutable"), engine.begin() as conn:
+        conn.execute(text("UPDATE workspace_widget_versions SET data_sources = NULL WHERE widget_id = 'wg_0067'"))
+    with pytest.raises(DBAPIError), engine.begin() as conn:  # snapshot cần người xem có thật (foreign key)
+        conn.execute(text("INSERT INTO workspace_widget_data (org_id, principal_id, ref, widget_version, data, errors) "
+                          "VALUES ('org-0067', 'user-khong-co', 'user:wg_0067', '1', '{}'::jsonb, '[]'::jsonb)"))
+    command.downgrade(alembic_config, "0066")
+    try:
+        with engine.connect() as conn:
+            assert not column(conn) and not table(conn)
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:  # dòng thử ở lại trong database `_migrations` (dựng mới mỗi phiên)
+        assert column(conn) and table(conn)

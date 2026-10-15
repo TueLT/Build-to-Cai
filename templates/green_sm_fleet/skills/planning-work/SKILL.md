@@ -18,8 +18,8 @@ dưới tin kế hoạch. Không gọi thì không có thẻ bước; việc gia
   nguyên nhân, lập lịch/phương án: gọi `plan_update` **trước** lần giao việc đầu tiên.
 - Câu hỏi đơn giản (ví dụ "hôm nay ngày mấy") hoặc chỉ thuộc một miền, một lần giao việc: trả lời hoặc giao thẳng,
   không lập kế hoạch.
-- Dashboard đội xe (skill building-dashboards): một tool, một lần chạy code, lưu file — không lập kế hoạch, không giao
-  việc.
+- Dashboard đội xe (skill building-dashboards): một tool lấy số, một lần hiện thẻ có sẵn — không lập kế hoạch, không
+  giao việc.
 - Được gọi tool chỉ đọc để hiểu yêu cầu trước khi lập kế hoạch (tra danh mục, mục lục quy định).
 
 ## Cách viết kế hoạch

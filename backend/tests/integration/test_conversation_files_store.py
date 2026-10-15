@@ -27,8 +27,8 @@ from persistence.sandbox import (
     SANDBOX_CLEANUP_FAILED_EVENT, PgRunConversationFiles, PgSandboxStore, RunFileRejected, SandboxCleaner,
 )
 from persistence.schema import (
-    audit_events, conversation_files, conversations, execution_scopes, messages, principals, runs, sandbox_containers,
-    turn_requests,
+    assignments, audit_events, conversation_files, conversations, execution_scopes, messages, principals, runs,
+    sandbox_containers, turn_requests,
 )
 
 ORG = "org-conv-files"
@@ -445,3 +445,79 @@ def test_room_files_follow_membership_and_agent_files_follow_answer_sharing(room
             audit_events.c.reason_code == "answer_not_shared")).all()
     assert denials  # từ chối có audit qua PlatformServices
     finish(engine, accepted["request_id"])
+
+
+# --- Spec 068 §7: `widget_render data` đọc kết quả tool của cây run từ DB ---
+
+
+def mcp_result_dump(call_id: str, text: str, *, tool_id: str = "fleet_get_readiness", reused_from: str | None = None) -> dict:
+    source_id = f"mcp:{tool_id}:{call_id}"
+    return {"tool_id": tool_id, "call_id": call_id, "status": "ok", "args": {"moc": ""}, "reused_from_call": reused_from,
+            "evidence": [{"evidence_id": f"{call_id}:0", "passage_locator": "tool_result", "excerpt": text,
+                          "retrieved_at": "2026-10-14T01:00:00Z",
+                          "source_ref": {"source_id": source_id, "connection_ref": f"mcp:{tool_id}", "provider": "mcp",
+                                         "locator": source_id, "source_version": "v", "content_hash": "h",
+                                         "citation_ref": source_id, "synthetic": False, "access_ref": f"tool:{tool_id}"}}]}
+
+
+def seed_assignment(engine, seeded, parent: str, child: str | None, agent: str, result: dict | None, *,
+                    kind: str = "agent") -> None:
+    with engine.begin() as conn:
+        conn.execute(insert(assignments).values(
+            assignment_id=f"asg-{uuid.uuid4().hex[:10]}", org_id=seeded["org"], parent_run_id=parent, child_run_id=child,
+            delegation_key=uuid.uuid4().hex[:8], target_agent_id=agent, objective="FIXTURE",
+            allowed_scope_ref=seeded["scope"], status="completed", result=result, assignee_kind=kind))
+
+
+def test_tree_tool_calls_attribute_each_call_to_the_deepest_run_that_made_it(engine):
+    """Kết quả của cha gộp cả cháu (`ChildResult.tool_results`): mỗi lời gọi quy về run sâu nhất chứa nó, không phải tổ
+    tiên; assignment người nhận, chưa có kết quả hay run ngoài cây bị bỏ; kết quả tái dùng tách riêng khỏi bản gốc."""
+    seeded = seed_conversation(engine)
+    root = seed_run(engine, seeded, agent="a01")
+    child = seed_run(engine, seeded, agent="a02", parent=root)
+    grandchild = seed_run(engine, seeded, agent="a03", parent=child)
+    own, deep, reused = "1" * 32, "2" * 32, "3" * 32
+    seed_assignment(engine, seeded, root, child, "a02", {"tool_results": [
+        mcp_result_dump(own, '{"x": 1}'), mcp_result_dump(deep, '{"y": 2}'),
+        mcp_result_dump(deep, '{"y": 2}', reused_from=deep)]})
+    seed_assignment(engine, seeded, child, grandchild, "a03", {"tool_results": [mcp_result_dump(deep, '{"y": 2}')]})
+    seed_assignment(engine, seeded, root, None, "user-x", {"tool_results": [mcp_result_dump("4" * 32, "{}")]}, kind="user")
+    seed_assignment(engine, seeded, root, seed_run(engine, seeded, agent="a04", parent=root), "a04", None)
+    other = seed_run(engine, seeded, agent="a09")  # run gốc khác (cây khác)
+    seed_assignment(engine, seeded, other, seed_run(engine, seeded, agent="a10", parent=other), "a10",
+                    {"tool_results": [mcp_result_dump("5" * 32, "{}")]})
+    _, _, files = make(engine)
+    expected = {(own, "a02", False), (deep, "a03", False), (deep, "a02", True)}
+    for caller in (root, child, grandchild):  # cây tính từ run gốc, dù hỏi từ run nào trong cây
+        got = {(result["call_id"], agent, bool(result.get("reused_from_call"))) for agent, result in files.tree_tool_calls(caller)}
+        assert got == expected, caller
+
+
+def test_widget_render_with_data_reads_children_from_the_database_and_own_results_from_state(engine):
+    """Port thật trên PostgreSQL: nguồn của run con (assignments) + của chính run (state graph) đều dùng được; header file thẻ
+    ghi đúng agent đã gọi từng tool."""
+    from harness.runtime.types import WidgetDataRef, parse_widget_header, widget_document
+    from harness.runtime.widget_data import WidgetDataContext
+
+    seeded = seed_conversation(engine)
+    root = seed_run(engine, seeded, agent="a01")
+    child = seed_run(engine, seeded, agent="a02", parent=root)
+    from_child, from_self = "6" * 32, "7" * 32
+    seed_assignment(engine, seeded, root, child, "a02", {"tool_results": [mcp_result_dump(from_child, '{"ready": 291}')]})
+    tool, _, files = make(engine)
+    context = WidgetDataContext(own_results=[mcp_result_dump(from_self, '{"unready": 109}')],
+                                source_problem=lambda agent, tool_id: None if tool_id == "fleet_get_readiness" else "không đọc được")
+    query = q("widget", name="san-sang.widget.html", content=widget_document("Sẵn sàng", "<p/>"), data=[
+        WidgetDataRef(key="child", source_id=f"mcp:fleet_get_readiness:{from_child}"),
+        WidgetDataRef(key="own", source_id=f"mcp:fleet_get_readiness:{from_self}")])
+    result = tool.run(query, run_id=root, agent_id="a01", scope_ref="scope", call_id=uuid.uuid4().hex, widget_data=context)
+    assert result.status == "ok", result
+    (card,) = [row for row in files.files(root) if row["name"] == "san-sang.widget.html"]
+    header, html = parse_widget_header(files.content(card["file_id"]).decode())
+    assert html == "<p/>" and header["data"] == {"child": {"ready": 291}, "own": {"unready": 109}}
+    assert [(item["key"], item["agent_id"]) for item in header["sources"]] == [("child", "a02"), ("own", "a01")]
+    # Nguồn của cây khác không dùng được: không có file mới.
+    stranger = tool.run(q("widget", name="la.widget.html", content=widget_document("Lạ", "<p/>"), data=[
+        WidgetDataRef(key="x", source_id=f"mcp:fleet_get_readiness:{'8' * 32}")]),
+        run_id=root, agent_id="a01", scope_ref="scope", call_id=uuid.uuid4().hex, widget_data=context)
+    assert stranger.error.code == "widget_data_invalid" and not [r for r in files.files(root) if r["name"] == "la.widget.html"]

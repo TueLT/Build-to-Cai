@@ -1,7 +1,8 @@
 # Test case — Workspace Intelligent UI (widget, thẻ HTML, lưu ở server)
 
 Phạm vi: màn Trang chính dạng Intelligent UI. Gồm widget platform, thẻ HTML do agent dựng, thẻ của tổ chức trong Template,
-và phần lưu bố cục/trạng thái ở server theo [Spec 068](../specs/068-workspace-widgets-persistence.md) giai đoạn 1–2.
+và phần lưu bố cục/trạng thái ở server theo [Spec 068](../specs/068-workspace-widgets-persistence.md) giai đoạn 1–2; mặt thẻ gọn,
+component và dashboard thẻ ở mục N (giai đoạn 5, §8).
 
 Đây là danh sách kiểm tay (demo/QA). Test tự động chỉ ghi chú ở cột cuối, không thay được các bước kiểm tay.
 
@@ -49,8 +50,8 @@ Ký hiệu cột "Tự động": **U** = unit backend, **I** = integration (`bac
 | C1 | Bấm "Thư viện widget" | Panel phải trượt ra, có 4 mục: Tạo widget bằng prompt, Bạn tạo, Thẻ của tổ chức, Platform làm sẵn. Bấm lại thì panel thu vào, có animation. | — |
 | C2 | Kéo một widget từ thư viện thả vào giữa hai widget trong pool | Chèn đúng vị trí (nửa trái = trước, nửa phải = sau), widget mới phóng ra. Mục trong thư viện đổi thành "Đang hiện". | — |
 | C3 | Kéo widget bằng tay nắm ⋮⋮ để đổi chỗ, kéo gần mép dưới màn | Vùng cuộn tự cuộn. Thả xong các widget trượt mượt (FLIP). | — |
-| C4 | Đổi cỡ bằng ô vuông 1 / 2 / 3 | Widget thu/phóng có animation, các widget khác dồn chỗ | — |
-| C5 | Bấm × trên widget, hoặc kéo widget thả vào thư viện | Widget thu nhỏ, mờ dần rồi biến mất. Trong thư viện quay lại nút "Thêm". | — |
+| C4 | Đổi cỡ ở menu ⋯ của thẻ (Cỡ Nhỏ / Vừa / Lớn) | Widget thu/phóng có animation, các widget khác dồn chỗ | W |
+| C5 | Menu ⋯ → "Ẩn khỏi workspace", hoặc kéo widget thả vào thư viện | Widget thu nhỏ, mờ dần rồi biến mất. Trong thư viện quay lại nút "Thêm". | W |
 | C6 | Sau C2–C5, tải lại trang | Thứ tự và cỡ giữ nguyên như trước khi tải lại | I, W |
 
 ## D. Thẻ của tổ chức (Template)
@@ -58,7 +59,7 @@ Ký hiệu cột "Tự động": **U** = unit backend, **I** = integration (`bac
 | ID | Bước | Kỳ vọng | Tự động |
 |---|---|---|---|
 | D1 | Đăng nhập lần lượt 3 người mẫu, mở thư viện → "Thẻ của tổ chức" | Mỗi người chỉ thấy đúng các thẻ trong bảng Chuẩn bị | I |
-| D2 | Thêm "Việc cần làm trước giao ca" vào workspace | Thẻ có chip "Tổ chức", dòng nguồn "Thẻ của tổ chức, khai trong Template", dạng gọn (tiến độ + lọc một hàng, danh sách cuộn bên trong) | — |
+| D2 | Thêm "Việc cần làm trước giao ca" vào workspace | Thẻ có chip "Tổ chức", dạng gọn (tiến độ + lọc một hàng, danh sách cuộn bên trong); menu ⋯ chỉ có cỡ, Ẩn và chú thích "Thẻ của tổ chức, khai trong Template" (không có Dựng lại) | W |
 | D3 | Tick 2 việc, thêm việc "Gọi bảo hiểm cho xe VF-12", chọn "Chưa xong" | Tiến độ đổi (3/8 xong), việc đã tick bị gạch và ẩn khi lọc "Chưa xong" | — |
 | D4 | Tải lại trang | Đúng trạng thái của D3: việc đã tick, việc thêm, bộ lọc | I, W |
 | D5 | Bấm "Giao" ở một việc | Câu giao việc được gửi cho agent như gõ ở ô soạn (hiện ở "Tổng quan"/hội thoại). Khi đang gửi thì nút không có tác dụng. | — |
@@ -74,7 +75,7 @@ Ký hiệu cột "Tự động": **U** = unit backend, **I** = integration (`bac
 | E4 | Prompt khiến agent hỏi lại hoặc xin duyệt | Widget hiện "Đang chờ bạn". Bấm "Mở hội thoại", trả lời/duyệt xong thì widget chạy tiếp. | — |
 | E5 | Agent trả lời nhưng không gọi `widget_render` (ví dụ prompt rất chung chung) | "Agent đã trả lời nhưng chưa dựng thẻ…", có nút "Mở hội thoại" và "Thử lại". **Không** gọi model lần hai. | — |
 | E6 | Rời trang khi widget đang chạy, quay lại sau khi agent xong | Widget tiếp tục theo dõi và hiện thẻ, không kẹt ở trạng thái chờ | — |
-| E7 | Chọn "Agent dựng" khác (ví dụ A02), tạo widget | Dòng phụ dưới tiêu đề ghi đúng prompt và agent đã chọn | — |
+| E7 | Chọn "Agent dựng" khác (ví dụ A02), tạo widget | Thẻ dựng xong; menu ⋯ → chú thích "Version 1 · <agent>" ghi đúng agent đã chọn, "Mở hội thoại nguồn" mở đúng hội thoại | — |
 
 ## F. Thẻ HTML: hiển thị và cô lập
 
@@ -90,14 +91,14 @@ Ký hiệu cột "Tự động": **U** = unit backend, **I** = integration (`bac
 | ID | Bước | Kỳ vọng | Tự động |
 |---|---|---|---|
 | G1 | Trong hội thoại với A01, xin "tóm tắt bằng widget …"; agent gọi `widget_render` | Dưới câu trả lời có khung thẻ và nút "Ghim vào workspace" | — |
-| G2 | Bấm Ghim | "Đang ghim…" → "Đã ghim". Về Trang chính thấy thẻ ở đầu workspace, chip "Bạn tạo", "Bản 1". | I, W |
+| G2 | Bấm Ghim | "Đang ghim…" → "Đã ghim". Về Trang chính thấy thẻ ở đầu workspace, chip "Bạn tạo"; menu ⋯ ghi "Version 1 · <agent>". | I, W |
 | G3 | Bấm Ghim lần nữa (hoặc tải lại hội thoại) | Không tạo widget trùng | — |
 
 ## H. Dựng lại và version
 
 | ID | Bước | Kỳ vọng | Tự động |
 |---|---|---|---|
-| H1 | Thẻ cá nhân đã có trạng thái (đã tick…), bấm "Dựng lại" | Agent chạy lại trong hội thoại cũ, thẻ lên "Bản 2", báo "Thẻ đã được dựng lại; trạng thái của thẻ bắt đầu lại từ đầu." | I, W |
+| H1 | Thẻ cá nhân đã có trạng thái (đã tick…), menu ⋯ → "Dựng lại" | Agent chạy lại trong hội thoại cũ (câu gửi kèm file_id thẻ cũ, dặn giữ bố cục), thẻ lên "Version 2" cùng bố cục, báo "Thẻ đã được dựng lại; trạng thái của thẻ bắt đầu lại từ đầu." | I, W |
 | H2 | Xoá hội thoại nguồn của thẻ, bấm "Dựng lại" | Báo "Thẻ không còn hội thoại nguồn để dựng lại." | — |
 | H3 | Xoá widget cá nhân trong thư viện ("Xóa widget") | Thẻ rời workspace và thư viện (lưu trữ, không xoá cứng version) | I |
 
@@ -146,7 +147,7 @@ API local: `http://127.0.0.1:8000/api/v1`, danh tính qua header `X-Dev-User: <p
 | M1 | Đổi ngôn ngữ sang English | Mọi chữ của workspace, thư viện, thông báo lỗi đều có bản tiếng Anh. Nội dung **bên trong thẻ** giữ nguyên (dữ liệu của Template). | — |
 | M2 | Bật "Reduce motion" của hệ điều hành | Không còn animation thu/phóng/trượt, chấm "Trực tiếp" không nhấp nháy | — |
 | M3 | Thu cửa sổ còn khoảng 800 px, mở thư viện | Widget xếp một cột, chữ trên tiêu đề không bị cắt mất chip. Thẻ HTML cao theo nội dung. | — |
-| M4 | Chỉ dùng bàn phím: Tab tới nút đổi cỡ, nút ×, nút trong thẻ | Nút điều khiển hiện khi focus, thao tác được bằng Enter/Space | — |
+| M4 | Chỉ dùng bàn phím: Tab tới nút Làm mới, nút ⋯ (mở menu, Esc đóng), nút trong thẻ | Thao tác được bằng Enter/Space | — |
 
 ## Kịch bản demo ngắn (khoảng 3 phút)
 
@@ -155,4 +156,20 @@ API local: `http://127.0.0.1:8000/api/v1`, danh tính qua header `X-Dev-User: <p
 3. Tick 2 việc, thêm 1 việc (D3) → tải lại trang, trạng thái còn (D4).
 4. Mở trình duyệt khác cùng người → giống hệt (I1).
 5. Bấm "Giao" trên một việc → "Tổng quan công việc" tự cập nhật (D5, B2).
-6. Chỉ vào "Tự cập nhật từ tool: sắp có" → giới thiệu hướng thẻ dữ liệu sống (ngoài phạm vi Spec 068).
+6. Thêm thẻ "Dashboard đội xe" (thẻ tổ chức) hoặc hỏi A01 "dashboard đội xe" → thẻ hiện số thật, bấm ↻ để làm mới (mục N).
+
+## N. Mặt thẻ gọn, component, dashboard đội xe (Spec 068 §8)
+
+Cần dữ liệu fleet thật (đồng hồ dữ liệu chạy) và worker; đăng nhập "Quản lý phụ trách đội xe" hoặc "Tổng giám đốc vận hành".
+
+| ID | Bước | Kỳ vọng | Tự động |
+|---|---|---|---|
+| N1 | Nhìn một thẻ cá nhân và một thẻ tổ chức trên workspace | Mặt thẻ chỉ có tiêu đề, chip nguồn và nội dung: không dòng "prompt · agent", không chân thẻ ("Số liệu chụp lúc…", "Bản n", "sắp có", "Nguồn"). Thư viện không còn ô "Dữ liệu sống – Sắp có". | W |
+| N2 | Thẻ có nguồn số liệu (Dashboard đội xe, Sẵn sàng đội xe ca chiều) | Góc phải header có mốc ngắn "HH:MM DD/MM", nút ↻ và menu ⋯; bấm ↻ thì icon quay, mốc đổi, thẻ không dựng lại (tab/việc đang tick còn). Nguồn lỗi: dấu cảnh báo, rê chuột thấy lý do. | W |
+| N3 | Menu ⋯ của thẻ cá nhân | Dựng lại (giữ bố cục), Mở hội thoại nguồn, Cỡ Nhỏ/Vừa/Lớn, Ẩn khỏi workspace, chú thích "Version n · agent". Menu không bị khung thẻ cắt hay thẻ bên dưới che; Esc và bấm ra ngoài đóng menu. | W |
+| N4 | Hỏi A01 "dashboard đội xe" | `fleet_get_dashboard` một lần (kết quả JSON, không phải file) → `widget_render` với `widget_key: dashboard-doi-xe` → thẻ trong hội thoại đúng bố cục thẻ tổ chức: 4 ô chỉ số, xu hướng 7 ngày cao 300px, "Theo lý do" và "Theo khu vực". Không `sandbox_run`, không file `.html`, câu trả lời 3–5 dòng. | — |
+| N5 | Ghim thẻ N4 rồi bấm ↻ (dùng đồng hồ dữ liệu `accelerated` để thấy số đổi) | Bố cục không đổi, số và mốc đổi theo dữ liệu | I (số giả) |
+| N6 | Thẻ dưới câu trả lời và thẻ đã ghim | Cùng khung (tiêu đề, mốc, Ghim/⋯), cùng nội dung và tương tác; thẻ trong hội thoại rộng bằng cột câu trả lời | W |
+| N7 | Menu ⋯ → Dựng lại một thẻ cá nhân (số liệu, ví dụ "Sẵn sàng đội xe") | Thẻ mới giữ đúng bố cục và các phần của thẻ cũ, chỉ đổi số | — |
+| N8 | Đổi theme sáng/tối và thu cửa sổ còn ~420 px khi có thẻ dashboard | Màu theo theme, số vẫn màu chữ (chỉ dòng ▲/▼ có màu), ô chỉ số xuống dòng, nhãn trục thưa dần, hai khối dưới xếp một cột | W (token), kiểm tay (hình) |
+| N9 | Yêu cầu `/rendering-widgets` một thẻ số liệu | Thẻ dựng bằng component (không HTML tự do), không ghi chú khuyên việc, không nút giao việc | — |

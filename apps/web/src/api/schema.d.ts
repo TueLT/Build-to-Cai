@@ -600,6 +600,25 @@ export interface paths {
      */
     get: operations["get_workspace_widget_content"];
   };
+  "/api/v1/me/workspace/widgets/{ref}/data": {
+    /**
+     * Get Workspace Widget Data
+     * @description Số liệu mới nhất của viewer cho thẻ: snapshot của lần làm mới gần nhất; chưa có thì số đầu ở header (thẻ cá nhân)
+     * hoặc `data: null` (thẻ Template, chưa làm mới lần nào). Quyền như route content.
+     */
+    get: operations["get_workspace_widget_data"];
+  };
+  "/api/v1/me/workspace/widgets/{ref}/refresh": {
+    /**
+     * Refresh Workspace Widget
+     * @description "Làm mới": platform gọi lại các tool đọc đã lưu của thẻ theo quyền của **người xem** (không gọi model, không đổi bố
+     * cục/state của thẻ), lưu snapshot theo người xem. Nguồn lỗi (`denied`, `source_unavailable`, …) nằm trong `errors`, các
+     * nguồn khác vẫn cập nhật. Thẻ không có nguồn → 422 `widget_not_refreshable`; bấm dồn trong 5 giây → 429
+     * `refresh_too_soon` kèm `retry_after`. Không bắt `Idempotency-Key` (gọi lại nghĩa là làm mới lần nữa). Audit
+     * `workspace.widget_refreshed`.
+     */
+    post: operations["refresh_workspace_widget"];
+  };
   "/api/v1/me/workspace/widgets/{widget_id}": {
     /**
      * Patch Workspace Widget
@@ -4832,6 +4851,22 @@ export interface components {
      */
     ProposalStatus: "pending" | "approved" | "rejected" | "superseded";
     /**
+     * RefreshTooSoonBody
+     * @description 429 `refresh_too_soon`: bấm Làm mới dồn trong 5 giây; thử lại sau `retry_after` giây.
+     */
+    RefreshTooSoonBody: {
+      /** Code */
+      code: string;
+      /** Correlation Id */
+      correlation_id: string;
+      /** Message */
+      message: string;
+      /** Retry After */
+      retry_after: number;
+      /** Retryable */
+      retryable: boolean;
+    };
+    /**
      * ReplyReceipt
      * @description Receipt của human reply vào đúng input wait của run.
      */
@@ -6245,6 +6280,11 @@ export interface components {
       html_sha256: string;
       /** Ref */
       ref: string;
+      /**
+       * Refreshable
+       * @default false
+       */
+      refreshable?: boolean;
       /** Revision */
       revision: string;
       /** Size Bytes */
@@ -6780,6 +6820,11 @@ export interface components {
       html_sha256: string;
       /** Ref */
       ref: string;
+      /**
+       * Refreshable
+       * @default false
+       */
+      refreshable?: boolean;
       /** Revision */
       revision: string;
       /** Size Bytes */
@@ -6824,6 +6869,41 @@ export interface components {
     WidgetCreatedView: {
       layout: components["schemas"]["WorkspaceLayoutView"];
       widget: components["schemas"]["UserWidgetView"];
+    };
+    /**
+     * WidgetDataError
+     * @description Lỗi của một nguồn ở lần làm mới gần nhất: `code` ∈ `denied`, `source_unavailable`, `tool_error`, `not_json`,
+     * `too_large`, `truncated`. Không kèm nội dung kết quả tool.
+     */
+    WidgetDataError: {
+      /**
+       * Code
+       * @enum {string}
+       */
+      code: "denied" | "source_unavailable" | "tool_error" | "not_json" | "too_large" | "truncated";
+      /** Key */
+      key: string;
+      /** Message */
+      message: string;
+    };
+    /**
+     * WidgetDataView
+     * @description Số liệu của thẻ theo người xem (Spec 068 §7): `data` theo `key` của nguồn (`caiCard.data`), `data_as_of` là mốc lấy
+     * số; thẻ Template chưa làm mới lần nào → `data` và `data_as_of` null. Nguồn lỗi giữ số của lần trước và nằm trong
+     * `errors`.
+     */
+    WidgetDataView: {
+      /** Data */
+      data?: {
+        [key: string]: unknown;
+      } | null;
+      /** Data As Of */
+      data_as_of?: string | null;
+      /**
+       * Errors
+       * @default []
+       */
+      errors?: components["schemas"]["WidgetDataError"][];
     };
     /**
      * WidgetSourceView
@@ -11729,6 +11809,139 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Workspace Widget Data
+   * @description Số liệu mới nhất của viewer cho thẻ: snapshot của lần làm mới gần nhất; chưa có thì số đầu ở header (thẻ cá nhân)
+   * hoặc `data: null` (thẻ Template, chưa làm mới lần nào). Quyền như route content.
+   */
+  get_workspace_widget_data: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        ref: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["WidgetDataView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Refresh Workspace Widget
+   * @description "Làm mới": platform gọi lại các tool đọc đã lưu của thẻ theo quyền của **người xem** (không gọi model, không đổi bố
+   * cục/state của thẻ), lưu snapshot theo người xem. Nguồn lỗi (`denied`, `source_unavailable`, …) nằm trong `errors`, các
+   * nguồn khác vẫn cập nhật. Thẻ không có nguồn → 422 `widget_not_refreshable`; bấm dồn trong 5 giây → 429
+   * `refresh_too_soon` kèm `retry_after`. Không bắt `Idempotency-Key` (gọi lại nghĩa là làm mới lần nữa). Audit
+   * `workspace.widget_refreshed`.
+   */
+  refresh_workspace_widget: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        ref: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["WidgetDataView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["RefreshTooSoonBody"];
         };
       };
       /** @description Service Unavailable */

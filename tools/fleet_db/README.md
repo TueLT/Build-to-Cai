@@ -175,7 +175,7 @@ token). Tool theo miền: `describe_<miền>(view)` và `export_<miền>(view, t
 tool chỉ số (Spec 028, bổ sung 07/10/2026, JSON nhỏ vào context): `fleet_get_readiness(moc, moc_so_sanh, diem_id,
 nhom_diem, theo_diem)` và `fleet_list_unready_vehicles(moc, trang_thai, trang_thai_con, diem_id, chi_tiet)` (miền tình trạng xe),
 `fleet_get_station_metrics(moc, tu, station_id)` (hạ tầng sạc), `fleet_get_demand_fulfillment(ngay, ca, diem_id, nhom_diem, he_so,
-theo_diem)` (nhu cầu khu vực); tool dashboard (Spec 067 §2) `fleet_get_dashboard(ngay)` (miền kpi: spec dashboard dựng
-sẵn từ snapshot KPI 06:00, dùng với `result: file`)
+theo_diem)` (nhu cầu khu vực); tool dashboard (Spec 067 §2, Spec 068 §8.2) `fleet_get_dashboard(ngay)` (miền kpi: JSON dữ liệu dashboard từ
+snapshot KPI 06:00, vào context như tool chỉ số, thẻ Template `dashboard-doi-xe` vẽ từ đó)
 — chi tiết ở docstring của [server](../mcp_fleet_db/server.py), [Spec 035](../../docs/specs/035-fleet-db-generator-v3.md)
 và [platform core §27](../../docs/implementation/platform-core.md#27-db-mock-đội-xe-và-connector-fleet-db-spec-028).

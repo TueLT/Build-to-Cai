@@ -569,6 +569,37 @@ class PgRunConversationFiles:
                 return set()
             return set(conn.execute(_TREE_RUNS, {"run_id": root.run_id}).scalars())
 
+    def tree_tool_calls(self, run_id: str) -> list[tuple[str, dict[str, Any]]]:
+        """Kết quả tool connector của các run con đã giao về trong cây run chứa `run_id` (Spec 068 §7, `widget_render
+        data`): `(agent của run đã gọi tool, kết quả)`, mỗi lời gọi một mục.
+
+        Đọc `assignments.result` như `EvidenceServices._tool_result_source`. Kết quả của cha chứa luôn kết quả của mọi cháu
+        (`ChildResult.tool_results` gộp cả nhánh dưới) nên mỗi lời gọi quy về assignment sâu nhất chứa nó — đúng run đã
+        gọi, không phải tổ tiên. Kết quả của chính run đang chạy chưa nằm ở DB (state của graph): caller tự nối."""
+        with self._engine.connect() as conn:
+            root = conn.execute(_ROOT_OF, {"run_id": run_id}).first()
+            if root is None:
+                return []
+            tree = list(conn.execute(_TREE_RUNS, {"run_id": root.run_id}).scalars())
+            rows = conn.execute(select(
+                assignments.c.parent_run_id, assignments.c.child_run_id, assignments.c.target_agent_id,
+                assignments.c.result).where(
+                assignments.c.org_id == root.org_id, assignments.c.parent_run_id.in_(tree),
+                assignments.c.assignee_kind == "agent", assignments.c.result.is_not(None))).all()
+        depth = {root.run_id: 0}
+        for _ in range(len(tree)):  # cây run nông (≤ 64 tầng): lặp tới khi hết run mới
+            for row in rows:
+                if row.parent_run_id in depth and row.child_run_id and row.child_run_id not in depth:
+                    depth[row.child_run_id] = depth[row.parent_run_id] + 1
+        best: dict[tuple[str, bool], tuple[int, str, dict[str, Any]]] = {}
+        for row in rows:
+            level = depth.get(row.child_run_id or "", 0)
+            for result in (row.result or {}).get("tool_results", []):
+                key = (str(result.get("call_id")), bool(result.get("reused_from_call")))  # tái dùng: cùng call_id gốc
+                if key not in best or level > best[key][0]:
+                    best[key] = (level, row.target_agent_id, result)
+        return [(agent_id, result) for _, agent_id, result in best.values()]
+
     def request_attachments(self, run_id: str) -> set[str]:
         """File đính kèm tin nhắn tạo request của cây run (đã có trong `attachments` của context, không liệt kê lại)."""
         from persistence.schema import messages, turn_requests

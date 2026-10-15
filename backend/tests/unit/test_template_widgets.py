@@ -144,3 +144,98 @@ def test_state_over_the_limit_is_413_before_touching_the_database(stub_client):
     response = stub_client.put("/api/v1/me/workspace/states/user:wg_1", headers={"X-Dev-User": "user-x"}, json={
         "state": {"note": "ồ" * 20_001}, "widget_version": "1", "expected_version": 0})
     assert response.status_code == 413 and response.json()["code"] == "state_too_large"
+
+
+# --- Spec 068 §7.2: nguồn số liệu làm mới được của thẻ Template (`sources` ở dòng đầu) ---
+
+SOURCE = {"key": "ticket", "agent_id": "kb-researcher", "tool_id": "ticket_lookup", "args": {"ticket_id": "TCK-1001"}}
+
+
+def _sourced_card(sources: list[dict] | str | None, title: str = "Ticket") -> bytes:
+    import json
+
+    header = {"title": title, **({"sources": sources} if sources is not None else {})}
+    return f"<!--cai-widget {json.dumps(header, ensure_ascii=False)}-->\n<p>x</p>\n".encode()
+
+
+def _sample_b_with_widgets(tmp_path: Path, files: dict[str, bytes]) -> Path:
+    directory = tmp_path / "_sample_b"
+    shutil.copytree(FIXTURE_TEMPLATES / "_sample_b", directory)
+    (directory / "widgets").mkdir()
+    for name, content in files.items():
+        (directory / "widgets" / name).write_bytes(content)
+    return directory
+
+
+def test_card_sources_load_into_the_manifest_and_survive_the_db_round_trip(tmp_path):
+    template = load_template_dir(_sample_b_with_widgets(tmp_path, {"ticket.widget.html": _sourced_card([SOURCE])}))
+    (card,) = template.widgets
+    assert [source.model_dump() for source in card.sources] == [SOURCE]
+    stored = template_content(template)["widgets"][0]
+    assert stored["sources"] == [SOURCE]
+    assert template_from_content(template_content(template)).widgets[0].sources == card.sources
+    # Export ghi lại đúng byte (dòng đầu mang `sources`).
+    export_template_dir(template, tmp_path / "out")
+    assert (tmp_path / "out" / "widgets" / "ticket.widget.html").read_bytes() == _sourced_card([SOURCE])
+
+
+def test_template_without_sources_keeps_the_widget_manifest_and_digest(tmp_path):
+    plain = load_template_dir(_sample_b_with_widgets(tmp_path / "a", {"ticket.widget.html": _sourced_card(None)}))
+    assert "sources" not in template_content(plain)["widgets"][0]
+    assert plain.widgets[0].sources == ()
+    # `sources: []` cũng không ghi gì vào nội dung (giữ nguyên manifest của Template cũ).
+    empty = load_template_dir(_sample_b_with_widgets(tmp_path / "b", {"ticket.widget.html": _sourced_card([])}))
+    assert "sources" not in template_content(empty)["widgets"][0]
+    with_sources = load_template_dir(_sample_b_with_widgets(tmp_path / "c", {"ticket.widget.html": _sourced_card([SOURCE])}))
+    assert template_digest(with_sources) != template_digest(plain)
+
+
+@pytest.mark.parametrize(("sources", "expected"), [
+    ([{**SOURCE, "agent_id": "triage-lead"}],
+     "widgets/ticket.widget.html: sources[0]: tool 'ticket_lookup' không được bind cho agent 'triage-lead'"),
+    ([{**SOURCE, "agent_id": "khong-co"}],
+     "widgets/ticket.widget.html: sources[0]: agent 'khong-co' không có trong Template"),
+    ([{**SOURCE, "tool_id": "update_desk_ticket"}],
+     "widgets/ticket.widget.html: sources[0]: tool 'update_desk_ticket' không được bind cho agent 'kb-researcher'"),
+    ([{**SOURCE, "tool_id": "knowledge_search"}],
+     "widgets/ticket.widget.html: sources[0]: tool 'knowledge_search' không phải tool connector"),
+    ([SOURCE, {**SOURCE, "tool_id": "knowledge_search", "key": "kb"}],
+     "widgets/ticket.widget.html: sources[1]: tool 'knowledge_search' không phải tool connector"),
+], ids=["not-bound-to-agent", "unknown-agent", "write-tool", "builtin-tool", "second-source"])
+def test_card_sources_must_be_read_tools_bound_to_the_agent(tmp_path, sources, expected):
+    with pytest.raises(TemplateError) as error:
+        load_template_dir(_sample_b_with_widgets(tmp_path, {"ticket.widget.html": _sourced_card(sources)}))
+    assert any(line.startswith(expected) for line in str(error.value).splitlines()), str(error.value)
+
+
+@pytest.mark.parametrize(("sources", "expected"), [
+    ([{**SOURCE, "args": "ticket_id=1"}], "widgets/ticket.widget.html: sources[0].args:"),
+    ([{**SOURCE, "key": "Ticket-1"}], "widgets/ticket.widget.html: sources[0].key:"),
+    ([{**SOURCE, "extra": 1}], "widgets/ticket.widget.html: sources[0].extra:"),
+    ([SOURCE, SOURCE], "widgets/ticket.widget.html: <root>: Value error, sources: key khai trùng"),
+    ([{**SOURCE, "key": f"k{i}"} for i in range(9)], "widgets/ticket.widget.html: sources:"),
+], ids=["args-not-object", "bad-key", "unknown-field", "duplicate-key", "too-many"])
+def test_card_sources_schema_errors_are_reported_at_the_file(tmp_path, sources, expected):
+    with pytest.raises(TemplateError) as error:
+        load_template_dir(_sample_b_with_widgets(tmp_path, {"ticket.widget.html": _sourced_card(sources)}))
+    assert any(line.startswith(expected) for line in str(error.value).splitlines()), str(error.value)
+
+
+def test_source_problem_rejects_write_tools_and_file_results():
+    """Một luật cho `check_template`, ghim thẻ và cổng của gateway: tool ghi, binding `result: file`, tool built-in."""
+    from integrations.mcp_gateway import McpToolGateway
+    from template.validate import widget_source_problem
+
+    template = load_template_dir(FIXTURE_TEMPLATES / "_sample_b")
+    assert widget_source_problem(template, "kb-researcher", "ticket_lookup") is None
+    agents = tuple(agent.model_copy(update={"tools": (*agent.tools, "update_desk_ticket")}) if agent.member_id == "kb-researcher"
+                   else agent for agent in template.agents)
+    with_write = template.model_copy(update={"agents": agents})
+    assert "tool ghi (tier W)" in widget_source_problem(with_write, "kb-researcher", "update_desk_ticket")
+    as_file = template.model_copy(update={"tools": tuple(
+        tool.model_copy(update={"result": "file"}) if tool.tool_id == "ticket_lookup" else tool for tool in template.tools)})
+    assert "result: file" in widget_source_problem(as_file, "kb-researcher", "ticket_lookup")
+    gateway = McpToolGateway(as_file, permits=lambda *args: True, audit=lambda record: None)
+    assert "result: file" in gateway.source_problem("kb-researcher", "ticket_lookup")
+    assert McpToolGateway(template, permits=lambda *args: True, audit=lambda record: None).source_problem(
+        "kb-researcher", "ticket_lookup") is None

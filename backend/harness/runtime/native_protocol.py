@@ -132,9 +132,24 @@ class _FilesSaveArgs(_Args):
                                             "content.")
 
 
+class _WidgetDataArg(_Args):
+    key: str = Field(description="Khoá trong caiCard.data: chữ thường, số, gạch dưới, bắt đầu bằng chữ (tối đa 32).")
+    source_id: str = Field(description="Citation mcp:<tool_id>:<call_id> của kết quả tool chỉ số JSON đã gọi trong yêu cầu "
+                                       "này.")
+
+
 class _WidgetRenderArgs(_Args):
-    title: str = Field(description="Tên thẻ ngắn, 2–6 từ; không lặp lại trong html.")
-    html: str = Field(description="Đoạn HTML của thẻ (không <html>/<head>/<body>), dùng bộ class k-* theo skill.")
+    title: str | None = Field(default=None, description="Tên thẻ ngắn, 2–6 từ, không lặp lại trong html. Bắt buộc với html; "
+                                                         "với widget_key: null = tiêu đề của thẻ Template.")
+    html: str | None = Field(default=None, description="Đoạn HTML của thẻ (không <html>/<head>/<body>), dựng bằng component "
+                                                        "k-* và class k-* theo skill. null khi dùng widget_key.")
+    widget_key: str | None = Field(default=None, description="widget_key của thẻ Template cần hiện (vd dashboard-doi-xe, "
+                                                              "theo skill): HTML do Template viết, bạn chỉ đưa số liệu qua "
+                                                              "data. null khi dùng html. Đúng một trong html / widget_key.")
+    data: list[_WidgetDataArg] | None = Field(
+        default=None, description="Nguồn số liệu làm mới được của thẻ (tối đa 8): kết quả tool chỉ số JSON trong yêu cầu "
+                                  "này; thẻ vẽ số từ caiCard.data. Với widget_key: đúng các key nguồn của thẻ. null = thẻ "
+                                  "không có số liệu làm mới được.")
 
 
 class _AssignmentArgs(_Args):
@@ -522,6 +537,22 @@ def _files_save_query(args: "_FilesSaveArgs") -> dict[str, Any]:
     return _drop_none({"op": op, "name": args.name, "content": args.content, "file_id": args.file_id})
 
 
+def _widget_render_query(args: "_WidgetRenderArgs") -> dict[str, Any]:
+    # Spec 068 §8.1: `widget_key` hiện thẻ Template (content chỉ mang tiêu đề); tool kiểm đúng một trong html / widget_key.
+    return {"op": "widget", "name": widget_file_name(args.title or args.widget_key or ""),
+            "content": widget_document(args.title or "", args.html or ""),
+            **({"widget_key": args.widget_key} if args.widget_key else {}),
+            **({"data": [item.model_dump() for item in args.data]} if args.data else {})}
+
+
+def _widget_render_args(query: dict[str, Any]) -> dict[str, Any]:
+    title, html = parse_widget_document(str(query.get("content") or ""))
+    key = query.get("widget_key")
+    return {"title": title or None if key else title, "html": html or None if key else html,
+            **({"widget_key": key} if key else {}),
+            **({"data": list(query["data"])} if query.get("data") else {})}
+
+
 # Tool built-in (tên function = tool_id, Spec 063). Thứ tự ổn định cho prompt cache.
 BUILTIN_FUNCTIONS: dict[str, Callable[[], NativeFunction]] = {
     "metrics_query": lambda: _tool_function(
@@ -599,12 +630,10 @@ BUILTIN_FUNCTIONS: dict[str, Callable[[], NativeFunction]] = {
     # Thẻ widget HTML (bản thử Intelligent UI): op `widget` của port file hội thoại → file `.widget.html`.
     "widget_render": lambda: _tool_function(
         "widget_render", "Dựng một thẻ HTML nhỏ (widget) hiện dưới câu trả lời; người dùng ghim được vào workspace. "
-        "Chỉ số liệu đã có trong yêu cầu này; HTML dùng bộ class k-* và cách viết theo skill; không tải gì từ mạng.",
-        _WidgetRenderArgs, "widget_render",
-        lambda args: {"op": "widget", "name": widget_file_name(args.title),
-                      "content": widget_document(args.title, args.html)},
-        lambda query: dict(zip(("title", "html"), parse_widget_document(str(query.get("content") or "")))),
-        "conversation_files_query"),
+        "Chỉ số liệu đã có trong yêu cầu này; HTML dựng bằng component k-* và cách viết theo skill; không tải gì từ mạng. "
+        "Số lấy từ tool chỉ số JSON thì khai data để người dùng làm mới được. Thẻ có sẵn của Template (skill nêu "
+        "widget_key) thì gọi với widget_key + data thay vì html.",
+        _WidgetRenderArgs, "widget_render", _widget_render_query, _widget_render_args, "conversation_files_query"),
 }
 
 

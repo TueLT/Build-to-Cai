@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from harness.runtime.budget import TreeLimits, TreeUsage
+from harness.runtime.widget_data import WidgetDataContext
 from harness.runtime.types import (
     ConversationFilesQuery,
     EffectReceipt,
@@ -203,7 +204,10 @@ class ConversationFilesPort(Protocol):
     """
 
     def run(self, query: "ConversationFilesQuery", *, run_id: str, agent_id: str, scope_ref: str, call_id: str,
-            sources: Sequence[str] = ()) -> ToolCallResult: ...
+            sources: Sequence[str] = (), widget_data: "WidgetDataContext | None" = None) -> ToolCallResult:
+        """`widget_data` (Spec 068 §7): chỉ `widget_render` có `data` — kết quả tool của chính run và gate "tool đọc gọi trực
+        tiếp" của gateway connector, để kiểm nguồn số liệu của thẻ trong cây run."""
+        ...
 
 
 class TreeBudgetPort(Protocol):

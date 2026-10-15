@@ -104,6 +104,10 @@ READ_ROUTES = [
     ("put", "/api/v1/me/workspace/layout"),
     ("patch", "/api/v1/me/workspace/widgets/{widget_id}"),
     ("put", "/api/v1/me/workspace/states/{ref}"),
+    # Số liệu làm mới được của thẻ (Spec 068 §7): đọc snapshot; làm mới lặp lại là làm mới lần nữa (chống bấm dồn bằng
+    # 429), không cần Idempotency-Key.
+    ("get", "/api/v1/me/workspace/widgets/{ref}/data"),
+    ("post", "/api/v1/me/workspace/widgets/{ref}/refresh"),
     # Telegram gateway (Spec 027).
     ("get", "/api/v1/telegram/links"),
     ("get", "/api/v1/telegram/identities/{external_id}"),
@@ -377,6 +381,7 @@ IMPLEMENTED = {
     ("get", "/api/v1/conversations/{conversation_id}/summaries"),
     # Spec 068: workspace theo người.
     ("get", "/api/v1/me/workspace"),
+    ("get", "/api/v1/me/workspace/widgets/{ref}/data"),
     ("post", "/api/v1/me/workspace/widgets"),
     ("post", "/api/v1/me/workspace/widgets/{widget_id}/versions"),
 }
@@ -412,6 +417,7 @@ READ_REQUESTS = [
     ("/api/v1/tickets", "/api/v1/tickets"),
     ("/api/v1/tickets/{number}", "/api/v1/tickets/1"),
     ("/api/v1/me/workspace", "/api/v1/me/workspace"),
+    ("/api/v1/me/workspace/widgets/{ref}/data", "/api/v1/me/workspace/widgets/user:wg_1/data"),
 ]
 
 PENDING_READS = [(template, path) for template, path in READ_REQUESTS if ("get", template) not in IMPLEMENTED]

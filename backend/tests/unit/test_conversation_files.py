@@ -52,8 +52,9 @@ class FakeStore:
 
 
 class FakeConversationFiles:
-    def __init__(self, rows=(), *, contents=None, run_sources=("file:cf_upload",), attached=()) -> None:
+    def __init__(self, rows=(), *, contents=None, run_sources=("file:cf_upload",), attached=(), tree_calls=()) -> None:
         self.rows = list(rows)
+        self.tree_calls = list(tree_calls)  # (agent đã gọi, kết quả tool) của run con — `widget_render data`
         self.contents = contents or {}
         self.pulled: list[str] = []
         self.saved: list[dict] = []
@@ -91,6 +92,9 @@ class FakeConversationFiles:
 
     def run_sources(self, run_id):
         return list(self._run_sources)
+
+    def tree_tool_calls(self, run_id):
+        return list(self.tree_calls)
 
     def save(self, *, run_id, agent_id, name, content, sources):
         if self.reject is not None:
