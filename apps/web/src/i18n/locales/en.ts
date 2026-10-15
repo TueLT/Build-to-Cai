@@ -163,6 +163,12 @@ export const en: Translations = {
     you: 'you',
   },
   // Nhãn lỗi API cho banner chung; ưu tiên theo `code`, còn lại theo status (api/client.ts).
+  noAccess: {
+    title: 'You do not have access to any agents yet',
+    body: 'You are signed in, but you have not been added to a team or role yet. Ask an administrator for access; once granted, reload the page to see the agents and group chat of your team.',
+    short: 'No agent access yet. Ask an administrator to add you to a team, then reload.',
+    reload: 'Reload',
+  },
   apiError: {
     demo_configuration_only: 'This environment does not allow editing agent configuration (local/test/demo only).',
     template_not_configured: 'The organization has no active Template yet. Seed a Template first.',

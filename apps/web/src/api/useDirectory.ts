@@ -29,6 +29,15 @@ export function runnableAgents(agents: AgentOption[]): AgentOption[] {
   return agents.filter((agent) => agent.can_execute !== false);
 }
 
+/**
+ * Viewer chưa chạy được agent nào: danh sách agent đã tải xong, không lỗi, và mọi agent đều `can_execute: false` (hoặc org
+ * không có agent). Thường là tài khoản chưa được gắn vào role nào (chưa onboard): UI hiện lời nhắn "chưa được cấp quyền"
+ * thay cho lỗi 403 kỹ thuật và không gợi ý agent để giao việc. Danh bạ dự phòng (không có `can_execute`) không tính.
+ */
+export function hasNoAgentAccess({ agents, agentsLoading, agentsError }: Pick<Directory, 'agents' | 'agentsLoading' | 'agentsError'>): boolean {
+  return !agentsLoading && !agentsError && agents.every((agent) => agent.can_execute === false);
+}
+
 export interface Directory {
   members: Map<string, MemberView>;
   membersError: ApiError | null;

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { member } from '../test/fixtures';
-import { defaultTargetAgent, readLastTargetAgent, rememberTargetAgent, type AgentOption } from './useDirectory';
+import { defaultTargetAgent, hasNoAgentAccess, readLastTargetAgent, rememberTargetAgent, type AgentOption } from './useDirectory';
 
 /** Dữ liệu tổng hợp: một agent điều phối có agent con báo cáo, một agent cảnh báo chạy theo lịch (không ai báo cáo). */
 const AGENTS: AgentOption[] = [
@@ -46,5 +46,22 @@ describe('defaultTargetAgent — chỉ agent viewer chạy được (sửa đổ
     expect(defaultTargetAgent(agents, MEMBERS)).toBe('mau-canh-bao');
     expect(defaultTargetAgent(agents, MEMBERS, { lastUsed: 'mau-dieu-phoi' })).toBe('mau-canh-bao');
     expect(defaultTargetAgent(AGENTS, MEMBERS)).toBe('mau-dieu-phoi');
+  });
+});
+
+describe('hasNoAgentAccess — tài khoản chưa chạy được agent nào (chưa được gắn role)', () => {
+  const agent = (agent_id: string, can_execute?: boolean): AgentOption => ({ agent_id, name: agent_id, description: '', can_execute });
+  const state = (agents: AgentOption[], extra: { agentsLoading?: boolean; agentsError?: null } = {}) =>
+    ({ agents, agentsLoading: false, agentsError: null, ...extra });
+
+  it('mọi agent can_execute=false hoặc org không có agent → chưa có quyền', () => {
+    expect(hasNoAgentAccess(state([agent('a01', false), agent('a02', false)]))).toBe(true);
+    expect(hasNoAgentAccess(state([]))).toBe(true);
+  });
+
+  it('chạy được ít nhất một agent, đang tải, hoặc danh bạ dự phòng (không biết quyền) → không báo', () => {
+    expect(hasNoAgentAccess(state([agent('a01', false), agent('pa', true)]))).toBe(false);
+    expect(hasNoAgentAccess(state([], { agentsLoading: true }))).toBe(false);
+    expect(hasNoAgentAccess(state([agent('a01')]))).toBe(false);
   });
 });

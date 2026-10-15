@@ -7,11 +7,12 @@ import {
   ArrowUp, Building2, Ellipsis, GripVertical, LayoutGrid, LibraryBig, MessageSquare, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, X,
 } from 'lucide';
 import { asApiError, type UserWidgetView, type WorkspaceLayoutItem } from '../../../api/client';
-import { useDirectory } from '../../../api/useDirectory';
+import { hasNoAgentAccess, useDirectory } from '../../../api/useDirectory';
 import { ChatComposer } from '../../common/ChatComposer';
 import { Dropdown } from '../../common/Dropdown';
 import { Modal } from '../../common/Modal';
 import { InlineAlert } from '../../common/InlineAlert';
+import { NoAccessNotice } from '../../common/NoAccessNotice';
 import { toast } from '../../common/Toaster';
 import { MorphIcon } from '../../common/MorphIcon';
 import { useMediaQuery } from '../ConversationParts';
@@ -115,7 +116,10 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const { t, i18n } = useTranslation();
   const refDisplay = useRefDisplay();
   const humanize = useHumanizeRefs();
-  const { agents } = useDirectory();
+  const directory = useDirectory();
+  const { agents } = directory;
+  // Chưa chạy được agent nào (tài khoản chưa được gắn role): lời nhắn chờ cấp quyền thay cho lỗi 403 và ô giao việc.
+  const noAccess = hasNoAgentAccess(directory);
   const librarySlot = useWidgetLibrarySlot();
 
   const workspace = useWorkspace(devUser);
@@ -607,7 +611,8 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
           </div>
         </header>
 
-        {workspace.error && (
+        {noAccess && <NoAccessNotice onReload={() => window.location.reload()} />}
+        {workspace.error && !noAccess && (
           <div role="alert" className="flex items-center gap-2 rounded-lg bg-[var(--red-soft)] px-3 py-2 text-xs text-[var(--red)]">
             <span className="flex-1">{t('intelligentWs.loadFailed')} {workspaceErrorMessage(workspace.error)}</span>
             <button type="button" className="btn ghost !h-6 text-xs" onClick={workspace.reload}>{t('intelligentWs.run.retry')}</button>
@@ -698,7 +703,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             </GridLayout>}
           </div>
 
-          <div
+          {!noAccess && <div
             className={`flex min-h-[88px] items-center justify-center rounded-xl border border-dashed text-xs transition ${
               drag?.from === 'library' && overEnd ? 'border-[var(--selected)] bg-[var(--selected-soft)] text-[var(--foreground)]' : 'border-[var(--border)] text-[var(--muted-foreground)]'
             }`}
@@ -707,15 +712,15 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             onDrop={dropAtEnd}
           >
             {workspace.loading ? t('intelligentWs.loading') : pool.length === 0 && newRuns.length === 0 ? t('intelligentWs.emptyPool') : t('intelligentWs.dropHere')}
-          </div>
+          </div>}
         </section>
       </div>
 
       {/* Render vào panel phải khi khung thư viện còn trên màn (kể cả lúc đang trượt ra). */}
       {librarySlot && createPortal(library, librarySlot)}
 
-      {/* Giao việc: giữ như workspace cũ. */}
-      <section aria-label={t('workspace.send')} className="sticky bottom-0 z-20 -mx-4 mt-5 border-t border-[var(--border)] bg-[var(--background)] px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">
+      {/* Giao việc: giữ như workspace cũ. Ẩn khi chưa chạy được agent nào (không gợi ý agent không được phép). */}
+      {!noAccess && <section aria-label={t('workspace.send')} className="sticky bottom-0 z-20 -mx-4 mt-5 border-t border-[var(--border)] bg-[var(--background)] px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">
         <div className="mx-auto w-full max-w-6xl space-y-2">
           <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
             <span>{t('workspace.assignTo')}</span>
@@ -738,7 +743,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             }
           />
         </div>
-      </section>
+      </section>}
     </div>
   );
 };

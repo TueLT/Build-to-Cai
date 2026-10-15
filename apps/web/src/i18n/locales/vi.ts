@@ -166,6 +166,12 @@ export const vi = {
     you: 'bạn',
   },
   // Nhãn lỗi API cho banner chung; ưu tiên theo `code`, còn lại theo status (api/client.ts).
+  noAccess: {
+    title: 'Bạn chưa được cấp quyền dùng agent nào',
+    body: 'Tài khoản đã đăng nhập nhưng chưa được thêm vào tổ hay vai trò nào. Hãy nhờ quản trị viên cấp quyền; sau khi được cấp, tải lại trang là thấy agent và nhóm chat của tổ.',
+    short: 'Chưa được cấp quyền dùng agent nào. Nhờ quản trị viên thêm bạn vào tổ rồi tải lại trang.',
+    reload: 'Tải lại',
+  },
   apiError: {
     demo_configuration_only: 'Môi trường này không cho sửa cấu hình agent (chỉ bật ở local/test/demo).',
     template_not_configured: 'Tổ chức chưa có Template hiện hành. Cần seed Template trước khi dùng.',

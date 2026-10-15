@@ -46,7 +46,10 @@ thông tin bạn không tự chọn hợp lý được.
 Validator kiểm tham chiếu tới agent trước khi agent được tạo, nên quyền và phòng trên agent mới phải để lần sau:
 
 - `roles` + id mới: thêm `agent.execute` trên **mọi** agent mới (agent dẫn giao việc dưới quyền người hỏi nên cần cả agent con).
-- `rooms` + id mới: `name`, `roles` (role mới), `agents`, `lead` (agent dẫn).
+- Role **có sẵn** được vào phòng (vd sếp của tổ): cũng thêm `agent.execute` trên mọi agent mới, vì phòng không cấp quyền.
+  `permissions` là cả danh sách: `template_read` `roles` + id đó rồi gửi **toàn bộ quyền cũ** cộng quyền mới; thiếu dòng nào
+  là người giữ role mất quyền đó. Phòng theo role, nên mọi người giữ role đó đều vào phòng: nêu tên họ cho admin.
+- `rooms` + id mới: `name`, `roles` (role mới và role có sẵn được mời), `agents`, `lead` (agent dẫn).
 
 ## 5. Xong
 

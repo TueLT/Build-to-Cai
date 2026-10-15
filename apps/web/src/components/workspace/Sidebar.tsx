@@ -8,6 +8,7 @@ import { CaiMascot } from '../common/CaiMascot';
 import type { CaiMascotAnim, CaiMascotColor } from '../../lib/caiMascotSprite';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { NoAccessNotice } from '../common/NoAccessNotice';
 import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { SidebarThreadList } from './AgentThreads';
 import { usePinnedAgents } from '../../api/usePinnedAgents';
@@ -411,9 +412,10 @@ const SidebarView: React.FC<SidebarProps> = ({
           {isAgentsSectionOpen && conversationsLoading && <LoadingRegion loading label={t('nav.loadingConversations')}
             skeleton={agentRows.length ? undefined
               : <SkeletonList rows={4} className="space-y-0.5" rowClassName="flex min-h-9 items-center px-3 py-2" />} />}
-          {isAgentsSectionOpen && conversationsError && (
-            <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />
-          )}
+          {/* 403 khi chưa chạy được agent nào (tài khoản chưa được gắn role): lời nhắn chờ cấp quyền, không phải lỗi. */}
+          {isAgentsSectionOpen && conversationsError && (conversationsError.kind === 'forbidden' && shownAgents.length === 0
+            ? <NoAccessNotice compact />
+            : <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />)}
 
           {isAgentsSectionOpen && (pinnedRows.length > 0 || draggingAgentId || draggingPinnedId) && (
             <div
