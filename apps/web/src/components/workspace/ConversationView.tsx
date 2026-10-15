@@ -1401,8 +1401,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     return withSummaryMarkers(entry, node, summaryPositions, summaryAgentLabel);
   };
 
-  /* Thanh phòng (phản hồi #16/#18): nhóm ảnh thành viên, "Việc đang chạy · N", lọc theo người, bảng tiến độ — vào thanh
-     trên cùng cạnh tên phòng; không có thanh trên cùng thì đứng đầu khung chat. Hội thoại riêng không có thanh phòng. */
+  /* Thanh phòng (phản hồi #16/#18): nhóm ảnh thành viên, "Việc đang chạy · N", lọc theo người, bảng tiến độ — đứng đầu
+     khung chat cạnh tên phòng. Hội thoại riêng không có thanh phòng. */
   const runningTasks: RunningTask[] = !room ? [] : [
     ...requests.flatMap((request): RunningTask[] => {
       const root = request.run_id ? runs[request.run_id] : undefined;
@@ -1540,7 +1540,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     <MentionColorProvider hueOf={personHue}>
     <OpenAgentProfileProvider onOpen={openAgentProfile}>
     <div ref={rootRef} data-chat-layout={chatLayout}
-      className={`relative flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] w-full gap-3 ${chatLayout === 'wide' && !isEmpty ? 'chat-wide' : ''}`}>
+      className={`relative flex h-[calc(100dvh-var(--chrome-top)-0.75rem)] w-full gap-3 ${chatLayout === 'wide' && !isEmpty ? 'chat-wide' : ''}`}>
     {/* Spec 062 (D19, D22): nguồn của vết theo thời gian — không vẽ gì. */}
     {rootRuns.map((run) => (
       <React.Fragment key={`sources-${run.run_id}`}>
@@ -1554,7 +1554,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       {/* Nút bảng tiến độ: cùng một chỗ ở phòng và chat riêng — góc trên bên phải khung chat, nổi trên luồng tin. */}
       {/* Nền đặc: ở màn hẹp nút nổi nằm trên chữ của tin, không có nền thì icon lẫn vào chữ. */}
       {progressToggle && <div className="absolute right-3 top-1.5 z-10 rounded-lg bg-[var(--background)]">{progressToggle}</div>}
-      {/* Phòng: thanh phòng ở thanh trên cùng (một hàng đầu trang); không có thanh trên cùng thì ở đây kèm tên phòng.
+      {/* Phòng: header trong khung chat gồm tên phòng và thanh phòng.
           Hội thoại riêng: header mỏng (có ngay khi có tin, để không nhảy layout khi run đầu tiên bắt đầu) với nút bảng
           tiến độ nằm trong luồng bố cục, không đè lên tin nhắn. */}
       {/* Phòng mà danh sách phòng chưa tải xong (`room` chưa có) vẫn là phòng: header phòng ở trạng thái đang tải, không

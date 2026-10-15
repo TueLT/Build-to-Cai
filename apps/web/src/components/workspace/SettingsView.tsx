@@ -16,6 +16,7 @@ import {
   type ReasoningSummaryMode,
 } from '../../api/client';
 import { THEME_PREFERENCES, setThemePreference, useThemePreference } from '../../lib/theme';
+import { changeLanguage } from '../../i18n';
 import { useApprovalMode } from '../../api/useApprovalMode';
 import { CHAT_LAYOUTS, setChatLayout, useChatLayout, type ChatLayout } from '../../lib/chatLayout';
 import { useApiResource, type ApiResource } from '../../api/useApiResource';
@@ -475,6 +476,29 @@ function ThemeSettings() {
   );
 }
 
+/** Ngôn ngữ giao diện (vi/en) của riêng trình duyệt này (`i18n`): áp dụng ngay, không toast (như Chủ đề). */
+const LANGUAGES = ['vi', 'en'] as const;
+function LanguageSettings() {
+  const { t, i18n } = useTranslation();
+  const current = i18n.language.startsWith('vi') ? 'vi' : 'en';
+  return (
+    <section className={sectionClass} aria-label={t('settings.language.title')}>
+      <h3 className={sectionHeadingClass}>{t('settings.language.title')}</h3>
+      <p className="text-xs text-[var(--muted-foreground)]">{t('settings.language.intro')}</p>
+      <div role="radiogroup" aria-label={t('settings.language.title')} className="space-y-2">
+        {LANGUAGES.map((value) => (
+          <label key={value} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm transition-colors ${
+            current === value ? 'border-[var(--selected)] bg-[var(--selected-soft)]' : 'border-[var(--border)] hover:bg-[var(--secondary)]'}`}>
+            <input type="radio" name="language" className="mt-0.5" value={value} checked={current === value}
+              onChange={() => changeLanguage(value)} />
+            <span className="block font-medium">{t(`settings.language.options.${value}.label`)}</span>
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /** Kiểu bố cục hội thoại của riêng trình duyệt này (`lib/chatLayout`): Slack cột giữa, Slack sát trái hoặc hai phía (Messenger). */
 /** Thẻ lựa chọn (radio) của Cài đặt: nền luôn là nền trang, chỉ viền đổi màu khi rê chuột và khi được chọn. */
 function choiceCardClass(selected: boolean) {
@@ -488,6 +512,7 @@ export function ChatAppearanceSettings() {
   return (
     <div className="max-w-2xl space-y-8">
     <ThemeSettings />
+    <LanguageSettings />
     <section className={sectionClass} aria-label={t('settings.appearance.title')}>
       <h3 className={sectionHeadingClass}>{t('settings.appearance.title')}</h3>
       <p className="text-xs text-[var(--muted-foreground)]">{t('settings.appearance.intro')}</p>

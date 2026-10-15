@@ -305,7 +305,7 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
   return (
     <Ctx.Provider value={ctx}>
       <div className="tpl">
-        {/* Đầu trang: tên Template (nút đóng/mở thanh bên chỉ còn ở topbar của app). */}
+        {/* Đầu trang: tên Template (nút đóng/mở thanh bên ở đầu sidebar / viên nang góc trên trái của app). */}
         <header className="tp-topbar">
           <div className="tb-left">
             <strong className="tb-title">{String(draft.template?.name || 'Template')}</strong>

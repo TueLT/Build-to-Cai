@@ -127,15 +127,10 @@ export const en: Translations = {
     notifications: 'Notifications',
     statusMessages: 'Status messages',
     toggleTheme: 'Toggle Theme',
-    switchToDark: 'Switch to Dark Mode',
-    switchToLight: 'Switch to Light Mode',
-    collapseInspector: 'Collapse Inspector',
-    expandInspector: 'Expand Inspector',
     resizeInspector: 'Drag to resize the Inspector (arrow keys to adjust, double-click to reset)',
     resizeSidebar: 'Drag to resize the menu (arrow keys to adjust, double-click to reset)',
     toggleInspector: 'Toggle Inspector',
     language: 'Language',
-    switchLanguage: 'Switch to Vietnamese',
     toggleSidebar: 'Open menu',
     hideSidebar: 'Hide sidebar',
     showSidebar: 'Show sidebar',
@@ -306,20 +301,6 @@ export const en: Translations = {
     tickets: 'Tickets',
     mainNav: 'Main navigation',
     loadingConversations: 'Loading conversations…',
-  },
-  topbar: {
-    titles: {
-      workspace: 'Workspace',
-      conversation: 'Conversation',
-      tasks: 'Tasks',
-      members: 'Members',
-      overview: 'Overview',
-      admin: 'Administration',
-      template: 'Template',
-      settings: 'Settings',
-      telegram: 'Telegram',
-      tickets: 'Tickets',
-    },
   },
   intelligentWs: {
     tidyLayout: 'Tidy up',
@@ -1264,7 +1245,7 @@ export const en: Translations = {
   },
   settings: {
     navLabel: 'Settings sections',
-    nav: { model: 'Model', connectors: 'Connectors', approval: 'Approval mode', appearance: 'Chat appearance' },
+    nav: { model: 'Model', connectors: 'Connectors', approval: 'Approval mode', appearance: 'Appearance' },
     intro: 'Model settings for every agent in the org. Deployment values are the defaults and the ceilings: the org can only lower them. New runs use the saved settings; running runs keep the settings they started with.',
     loading: 'Loading settings…',
     sections: {
@@ -1311,6 +1292,14 @@ export const en: Translations = {
         system: { label: 'System', description: 'Follow your device\'s light or dark setting.' },
         light: { label: 'Light', description: 'Always use the light theme.' },
         dark: { label: 'Dark', description: 'Always use the dark theme.' },
+      },
+    },
+    language: {
+      title: 'Language',
+      intro: 'Applies immediately, on this browser only.',
+      options: {
+        vi: { label: 'Tiếng Việt' },
+        en: { label: 'English' },
       },
     },
     appearance: {

@@ -7,7 +7,6 @@ import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 import { formatPausedSince } from './pausedSince';
 import { changeLanguage } from '../../i18n';
 import { ConversationView } from './ConversationView';
-import { TopbarSlotContext } from './TopbarSlot';
 import { setChatLayout } from '../../lib/chatLayout';
 import { formatClock } from './MessageRow';
 import { memberTone } from './RoomParts';
@@ -956,15 +955,11 @@ describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
 });
 
 describe('ConversationView — bảng tiến độ ở màn hẹp', () => {
-  it('nút bảng tiến độ nằm trong khung chat ở cả chat riêng và phòng, không lên thanh trên cùng', () => {
-    const slot = document.createElement('div');
-    document.body.appendChild(slot);
-    onTestFinished(() => slot.remove());
-    render(<TopbarSlotContext.Provider value={slot}><WithDirectory>
+  it('nút bảng tiến độ nằm trong khung chat ở cả chat riêng và phòng', () => {
+    render(<WithDirectory>
       <ConversationView {...props({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } })} />
-    </WithDirectory></TopbarSlotContext.Provider>);
+    </WithDirectory>);
     const toggle = screen.getByRole('button', { name: 'Hiện bảng tiến độ' });
-    expect(slot.contains(toggle)).toBe(false);
     fireEvent.click(toggle);
     expect(screen.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeInTheDocument();
   });
@@ -1100,7 +1095,7 @@ describe('ConversationView — cuộn và khung soạn', () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: 'smooth' });
   });
 
-  it('hội thoại riêng không có hàng đầu trang riêng (tên agent ở thanh trên cùng); menu "+" của ô soạn có "Chọn skill", không có "@"', () => {
+  it('hội thoại riêng không có hàng đầu trang riêng (không còn thanh trên cùng); menu "+" của ô soạn có "Chọn skill", không có "@"', () => {
     const agents = [{ agent_id: AGENT, name: 'Điều phối mẫu', description: 'Điều phối việc kho' },
       { agent_id: 'stock-analyst', name: 'Phân tích mẫu', description: '' }];
     view({ ...RUNNING, agentOptions: agents });

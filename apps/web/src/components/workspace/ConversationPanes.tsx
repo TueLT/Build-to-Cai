@@ -8,7 +8,6 @@ import { useMediaQuery } from './ConversationParts';
 import type { RequesterPalette } from './RequesterChips';
 import { RunSidePanel } from './RunStepsPanel';
 import { TaskPanel, type ThreadSteer } from './TaskPanel';
-import { TopbarPortal } from './TopbarSlot';
 import type { FollowUp } from './followUps';
 import type { SentMessage } from './ConversationView';
 
@@ -103,9 +102,8 @@ export function ConversationRightPane({ pane, onChangePane, conversationId, late
   );
 }
 
-/** Thanh đầu của phòng (Spec 055; phản hồi #16/#18): thanh phòng vào thanh trên cùng cạnh tên phòng; không có thanh trên cùng
- * thì đứng đầu khung chat kèm tên phòng. Phòng mà danh sách phòng chưa tải xong (`room` chưa có) vẫn là phòng: header ở
- * trạng thái đang tải, không rơi về header của hội thoại riêng. */
+/** Thanh đầu của phòng (Spec 055): luôn nằm đầu khung chat kèm tên phòng. Phòng mà danh sách phòng chưa tải xong (`room`
+ * chưa có) vẫn là phòng: header ở trạng thái đang tải, không rơi về header của hội thoại riêng. */
 export function RoomHeader({ room, bar, withProgressToggle }: {
   room?: RoomView;
   bar: React.ReactNode;
@@ -120,15 +118,13 @@ export function RoomHeader({ room, bar, withProgressToggle }: {
     </span>
   );
   return (
-    <TopbarPortal fallback={(
-      <div className={`flex min-h-11 flex-none flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--background)] py-1.5 pl-5 ${
-        withProgressToggle ? 'pr-14' : 'pr-5'}`}>
-        <h2 className="flex min-w-0 flex-1 items-center gap-1.5 text-[length:var(--chat-title)] font-bold text-[var(--foreground)]">
-          <MorphIcon icon={Hash} size={15} className="flex-none text-[var(--muted-foreground)]" />
-          {room ? <span className="truncate">{room.name}</span> : loading}
-        </h2>
-        {bar}
-      </div>
-    )}>{bar ?? loading}</TopbarPortal>
+    <div className={`flex min-h-11 flex-none flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--background)] py-1.5 pl-5 ${
+      withProgressToggle ? 'pr-14' : 'pr-5'}`}>
+      <h2 className="flex min-w-0 flex-1 items-center gap-1.5 text-[length:var(--chat-title)] font-bold text-[var(--foreground)]">
+        <MorphIcon icon={Hash} size={15} className="flex-none text-[var(--muted-foreground)]" />
+        {room ? <span className="truncate">{room.name}</span> : loading}
+      </h2>
+      {bar}
+    </div>
   );
 }

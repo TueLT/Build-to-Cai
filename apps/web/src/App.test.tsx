@@ -188,7 +188,7 @@ describe('App — truy cập bàn phím', () => {
 describe('App — thu/hiện sidebar trên desktop', () => {
   afterEach(() => window.localStorage.removeItem('cai.sidebar.collapsed'));
 
-  it('nút ở thanh trên cùng thu sidebar, nhớ trong trình duyệt; bấm lại thì hiện', async () => {
+  it('nút ở đầu sidebar thu sidebar, nhớ trong trình duyệt; bấm viên nang mở lại thì hiện', async () => {
     stubApi();
     await openConversationA();
     const sidebar = () => document.querySelector('aside.sidebar')!;

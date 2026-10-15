@@ -135,7 +135,7 @@ export interface RunningTask {
 /**
  * Thanh phòng (wireframe 04/10, phản hồi #16/#18): nhóm ảnh thành viên kèm số (người + agent) bấm ra bảng thành viên
  * (người: vai trò, màu; agent: mô tả, agent chính), nút "Việc đang chạy · N" mở danh sách việc đang chạy, và các nút thêm
- * (bộ lọc theo người, bảng tiến độ). Tên phòng nằm ở thanh trên cùng của ứng dụng.
+ * (bộ lọc theo người, bảng tiến độ). Đứng cạnh tên phòng ở đầu khung chat (RoomHeader).
  */
 export function RoomBar({ room, viewer, running, children }: {
   room: RoomView;
@@ -155,7 +155,7 @@ export function RoomBar({ room, viewer, running, children }: {
     ...agents.map((id) => ({ key: `agent-${id}`, label: refDisplay(id).label,
       fallback: <AgentAvatarBox agentRef={id} size={AVATAR_PILE_SIZE} /> })),
   ];
-  // Màu người theo `color_index` của thành viên phòng (cả khi thanh nằm ở thanh trên cùng, ngoài khung chat).
+  // Màu người theo `color_index` của thành viên phòng.
   const outerHue = usePersonHue();
   const hueOf = React.useCallback((ref: string) => {
     const member = room.members.find((item) => item.principal_id === ref);
