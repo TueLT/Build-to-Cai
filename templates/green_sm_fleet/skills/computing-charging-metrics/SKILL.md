@@ -37,27 +37,18 @@ không trả lời được (đỗ quá giờ, năng lực sạc kế hoạch c�
 4. Lấp đầy theo giờ: `ty_le_lap_day` của `summary_tram_theo_gio`. Giờ nghẽn = lấp đầy ≥ 90% và `so_xe_cho` > 0.
 5. Trạm thiếu dòng summary của giờ trước = dữ liệu cũ (không coi là năng lực chắc chắn).
 
-**Chọn file theo lời gọi, không theo thứ tự `glob`.** Danh sách file trong sandbox ghi lời gọi đã sinh ra mỗi file
-(`export_…(time_from=…, time_to=…, view=…)`) và `meta`; cạnh mỗi file có `<tên>.meta.json` (tool, args, meta, source_id);
-view có khung thời gian có cột `time_from`/`time_to` (khung đã áp) ở mọi dòng. Lấy file theo `args`/`meta`, in khung của
-từng file và `assert` khớp khung được giao trước khi tính.
+**Chọn file theo skill `analyzing-data`** (`skill_load("analyzing-data")`, có sẵn helper `f(name, khung=(…))` đọc meta +
+kiểm khung): lấy file theo `args`/`meta` (`time_filter`, khung đã áp), không theo thứ tự `glob`; in khung của từng file
+và `assert` khớp khung được giao trước khi tính.
 
-**Pandas mẫu** (tên file lấy từ danh sách file / tóm tắt kết quả export: `export-ha-tang-sac-<mã>.csv`):
+**Pandas mẫu** (tên file lấy từ danh sách file / tóm tắt kết quả export: `export-ha-tang-sac-<mã>.csv`; `f()` từ skill
+analyzing-data):
 
 ```python
-import glob, json, math, pandas as pd
-def meta(name): return json.load(open(glob.glob(f"/work/*{name}.meta.json")[0], encoding="utf-8"))
-def f(name, khung=None):
-    """Đọc file theo tên trong danh sách file; `khung` = (time_from, time_to) đã áp → kiểm file đúng khung được giao."""
-    df = pd.read_csv(glob.glob(f"/work/*{name}")[0])
-    m = meta(name)
-    print(name, m["args"], "time_filter:", m["meta"].get("time_filter"), "sim_now:", m["meta"].get("sim_now"))
-    if khung is not None and {"time_from", "time_to"} <= set(df.columns):
-        assert set(zip(df.time_from.fillna(""), df.time_to.fillna(""))) <= {khung}, (name, khung)
-    return df
+import math, pandas as pd
 t = pd.Timestamp("<cuối khung ISO +07:00>")
 tram = ["<mã trạm>"]                      # trạm của phạm vi (từ objective; thiếu thì Sheet trạm)
-log = f("<file cong_sac_status_log>"); ps = f("<file phien_sac>")
+log = f("<file cong_sac_status_log>"); ps = f("<file phien_sac>", khung=("<from>", "<to>"))
 log["ts"] = pd.to_datetime(log.ts, utc=True)
 print("cổng lỗi tại t:", log[log.ts <= t].sort_values("ts").groupby("port_id").tail(1).query("trang_thai == 'loi'").port_id.tolist())
 for c in ["ts_den", "ts_bat_dau", "ts_ket_thuc", "ts_roi_tram"]:

@@ -24,8 +24,8 @@ test('tool ghi chạy qua effect sau khi con người duyệt đúng payload', a
   await expect(args).toContainText('"TCK-1002"');
   await expect(args).toContainText('"closed"');
 
-  await expect(dialog.getByRole('radio', { name: /^Duyệt/ })).toBeChecked();
-  await dialog.getByRole('button', { name: 'Gửi quyết định' }).click();
+  await dialog.getByRole('radio', { name: /^Duyệt/ }).check();
+  await dialog.getByRole('button', { name: 'Duyệt và cho chạy' }).click();
   await expect(dialog.getByText('Trạng thái gọi tool')).toBeVisible();
   await expect(dialog.getByText('Tool đã chạy xong', { exact: true })).toBeVisible();
   await expect(dialog).toContainText('Lần gọi:');

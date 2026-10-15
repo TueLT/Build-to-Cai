@@ -248,6 +248,23 @@ describe('ConversationView — trả lời agent đang chờ (Spec 030 B3)', () 
     expect(onSendMessage).not.toHaveBeenCalled();
   });
 
+  it('chờ quyền: người có trang Quản trị thấy "Mở Role & quyền" thay cho gửi ticket; người khác thấy gửi ticket', () => {
+    const waiting = run({ status: 'waiting_human', wait_reason: 'access', wait_id: 'run-1:access:1', wait_revision: 1 });
+    const onOpenAccessSettings = vi.fn();
+    const onRequestAccessTicket = vi.fn();
+    const { update } = view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': waiting },
+      onOpenAccessSettings, onRequestAccessTicket });
+    const banner = screen.getByTestId('reply-to');
+    expect(banner).toHaveTextContent('Đang chờ cấp quyền');
+    fireEvent.click(within(banner).getByRole('button', { name: 'Mở Role & quyền' }));
+    expect(onOpenAccessSettings).toHaveBeenCalled();
+    expect(within(banner).queryByRole('button', { name: 'Gửi ticket xin quyền' })).toBeNull();
+
+    update({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': waiting }, onRequestAccessTicket });
+    fireEvent.click(within(screen.getByTestId('reply-to')).getByRole('button', { name: 'Gửi ticket xin quyền' }));
+    expect(onRequestAccessTicket).toHaveBeenCalledWith(expect.objectContaining({ type: 'access' }));
+  });
+
   it('run chờ câu trả lời của người khác, hoặc chờ duyệt: tin gửi đi vẫn là tin nhắn mới (xếp hàng)', () => {
     const onReply = vi.fn();
     const onSendMessage = vi.fn();
@@ -1132,6 +1149,14 @@ describe('ConversationView — cuộn và khung soạn', () => {
     unmount();
     view({});
     expect(screen.getByTestId('empty-greeting').textContent).toBe(first);
+  });
+
+  it('đang mở hội thoại có sẵn (deep link): khung chờ dạng hàng tin, không hiện màn trống', () => {
+    const { update } = view({ opening: true });
+    expect(screen.getByTestId('conversation-loading')).toHaveTextContent('Đang tải cuộc trò chuyện…');
+    expect(screen.queryByTestId('empty-greeting')).toBeNull();
+    update({ opening: false, history: [USER_MESSAGE] });
+    expect(screen.queryByTestId('conversation-loading')).toBeNull();
   });
 
   it('menu "+" chỉ có mục dùng được: không đính kèm được thì không có "Đính kèm"/"File của hội thoại"', () => {
@@ -2033,7 +2058,7 @@ describe('Spec 062 §5–6: #n, thẻ việc ghim, phòng không tự trả lờ
     expect(cards.map((card) => card.getAttribute('data-number'))).toEqual(['1', '2', '6']);
     expect(cards[0]).toHaveTextContent('Lập lịch ca sáng');
     expect(cards[0]).not.toHaveTextContent('@sample-orchestrator');
-    expect(within(cards[1]).getByTestId('pinned-task-status')).toHaveTextContent('❓ Chờ bạn trả lời');
+    expect(within(cards[1]).getByTestId('pinned-task-status')).toHaveTextContent('Chờ bạn trả lời');
     expect(within(cards[2]).getByTestId('pinned-task-status')).toHaveTextContent('Đang xếp hàng');
     fireEvent.click(within(cards[1]).getByRole('button', { name: /^Việc #2:/ }));
     expect(composer()).toHaveValue('#2 ');

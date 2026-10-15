@@ -5456,6 +5456,33 @@
             "minimum": 0.0,
             "title": "Version",
             "type": "integer"
+          },
+          "waiting_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "input",
+                  "access"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Reason"
+          },
+          "waiting_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Since"
           }
         },
         "required": [
@@ -8386,6 +8413,21 @@
             "default": false,
             "title": "Withheld",
             "type": "boolean"
+          },
+          "withheld_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "private",
+                  "access"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withheld Reason"
           }
         },
         "required": [

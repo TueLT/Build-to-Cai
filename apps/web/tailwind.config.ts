@@ -21,14 +21,17 @@ const config: Config = {
         },
       },
       fontFamily: {
+        // Cùng danh sách với --font-sans trong src/styles.css (ADR 015).
         sans: [
-          'Inter Variable',
-          'Inter',
           '-apple-system',
           'BlinkMacSystemFont',
+          'SF Pro Text',
+          'Segoe UI Variable Text',
           'Segoe UI',
+          'Inter Variable',
+          'Inter',
           'Roboto',
-          'Helvetica',
+          'Helvetica Neue',
           'Arial',
           'sans-serif',
         ],

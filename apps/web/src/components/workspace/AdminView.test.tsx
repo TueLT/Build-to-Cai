@@ -235,12 +235,12 @@ describe('AdminView', () => {
     const approvalsColumn = screen.getByRole('region', { name: 'Phê duyệt & hàng đợi' });
     expect(within(approvalsColumn).getByRole('region', { name: 'Phê duyệt đang chờ' })).toHaveTextContent('4');
     expect(within(approvalsColumn).getByRole('region', { name: 'Phê duyệt hết hạn' })).toBeInTheDocument();
-    expect(within(approvalsColumn).getByRole('region', { name: 'Request dead letter' })).toHaveTextContent('1');
+    expect(within(approvalsColumn).getByRole('region', { name: 'Yêu cầu không xử lý được' })).toHaveTextContent('1');
     const systemColumn = screen.getByRole('region', { name: 'Tool & hệ thống' });
-    expect(within(systemColumn).getByRole('region', { name: 'Lỗi tool call' })).toHaveTextContent('5');
+    expect(within(systemColumn).getByRole('region', { name: 'Lỗi khi gọi tool' })).toHaveTextContent('5');
     expect(within(systemColumn).getByText('Tắt (không gửi dữ liệu ra ngoài)')).toBeInTheDocument();
     expect(within(systemColumn).getByText('Có (CAI_TRACE_URL_TEMPLATE)')).toBeInTheDocument();
-    expect(within(runsColumn).queryByRole('region', { name: 'Lỗi tool call' })).not.toBeInTheDocument();
+    expect(within(runsColumn).queryByRole('region', { name: 'Lỗi khi gọi tool' })).not.toBeInTheDocument();
     expect(stub.callsTo('/api/v1/admin/overview')[0].headers['X-Dev-User']).toBe(ADMIN);
   });
 
@@ -278,14 +278,15 @@ describe('AdminView', () => {
     expect(within(traced).getByRole('link', { name: 'Mở trace' })).toHaveAttribute('href', 'https://trace.example.test/r/run-traced');
     const plain = within(runs).getByText('run-plain').closest('tr')!;
     expect(within(plain).queryByRole('link')).not.toBeInTheDocument();
-    expect(within(plain).getByText('loop_budget_exceeded')).toBeInTheDocument();
+    // Mã lỗi hiện thành lý do đọc được, mã gốc ở tooltip.
+    expect(within(plain).getByTitle('loop_budget_exceeded')).toHaveTextContent('Vượt số vòng xử lý cho phép');
 
     fireEvent.click((await screen.findAllByRole('button', { name: 'Tải thêm' }))[0]);
     expect(await within(runs).findByText('run-older')).toBeInTheDocument();
 
     const queue = screen.getByRole('table', { name: 'Hàng đợi request' });
     const dead = within(queue).getByText('req-dead').closest('tr')!;
-    expect(dead).toHaveTextContent('attempts_exhausted');
+    expect(within(dead).getByTitle('attempts_exhausted')).toHaveTextContent('Đã thử lại hết số lần cho phép');
     expect(dead).toHaveTextContent('3');
 
     fireEvent.click(screen.getByRole('button', { name: 'Trạng thái lượt chạy' }));
@@ -331,7 +332,7 @@ describe('AdminView', () => {
     renderAdmin();
     openTab('Lượt chạy & hàng đợi');
     const runs = await screen.findByRole('table', { name: 'Lượt chạy' });
-    fireEvent.click(within(runs).getByText('loop_budget_exceeded').closest('tr')!);
+    fireEvent.click(within(runs).getByTitle('loop_budget_exceeded').closest('tr')!);
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByText('A01 Quản lý đội xe');
     expect(within(dialog).getByText('Trạng thái')).toBeInTheDocument();
@@ -574,7 +575,7 @@ describe('AdminView', () => {
     openTab('Phê duyệt');
     const table = await screen.findByRole('table', { name: 'Phê duyệt' });
     const approved = within(table).getByText('run-1:proposal').closest('tr')!;
-    expect(approved).toHaveTextContent('Effect của Template');
+    expect(approved).toHaveTextContent('Việc có tác động');
     expect(approved).toHaveTextContent('Đã duyệt');
     expect(approved).toHaveTextContent('Duyệt');
     const expired = within(table).getByText('run-2:step:1').closest('tr')!;
@@ -683,6 +684,12 @@ describe('AdminView', () => {
     const researcher = within(matrix).getByRole('rowheader', { name: /kb-researcher/ }).closest('tr')!;
     expect(researcher).toHaveTextContent('kb-researcher: Google Calendar — Đọc · ghi');
     expect(within(researcher).queryByRole('button', { name: /: .+ — / })).not.toBeInTheDocument();
+    // Hàng agent xếp theo tên hiển thị; "Sửa trong Template" không lặp ở từng dòng — tên agent là link, gợi ý ở dòng nhóm.
+    const agentRows = within(matrix).getAllByRole('rowheader').map((cell) => cell.textContent ?? '');
+    const names = agentRows.filter((text) => /Điều phối mẫu|kb-researcher/.test(text));
+    expect(names).toEqual([...names].sort((x, y) => x.localeCompare(y, ['vi', 'en'], { numeric: true, sensitivity: 'base' })));
+    expect(within(matrix).queryAllByText('Sửa trong Template')).toHaveLength(0);
+    expect(matrix).toHaveTextContent('Bấm tên agent để sửa quyền của agent trong Template');
     fireEvent.click(within(researcher).getByRole('button', { name: 'Sửa kb-researcher trong Template' }));
     expect(openTemplate).toHaveBeenCalledWith('kb-researcher');
   });

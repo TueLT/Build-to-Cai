@@ -12,6 +12,7 @@ import { toast, toastApiError } from '../common/Toaster';
 import { AgentRefAvatar } from './AgentAvatar';
 import { ConnectorLogo, isPostgresConnector } from './connectorLogo';
 import { useApiResource } from '../../api/useApiResource';
+import { compareAgentNames } from '../../lib/agentOrder';
 import {
   HUMAN_STATES, agentName, cellLevel, draftCommand, draftCount, isDirty, levelOf, setCell, stateOf,
   type HumanState, type PolicyDraft,
@@ -92,15 +93,20 @@ function RoleAvatar({ title }: { title: string }) {
 }
 
 /** Dòng tiêu đề nhóm (Agent / Người): bấm để đóng mở các hàng của nhóm. */
-function GroupRow({ label, span, open, onToggle }: { label: string; span: number; open: boolean; onToggle: () => void }) {
+function GroupRow({ label, hint, span, open, onToggle }: {
+  label: string; hint?: string; span: number; open: boolean; onToggle: () => void;
+}) {
   return (
     <tr className="bg-[var(--sidebar)]">
       <th scope="rowgroup" colSpan={span} className={`${TH} !py-1.5 text-xs`}>
-        <button type="button" onClick={onToggle} aria-expanded={open}
-          className={`${STICKY} inline-flex items-center gap-1.5 hover:text-[var(--foreground)] [@media(pointer:coarse)]:min-h-11`}>
-          <MorphIcon icon={open ? ChevronDown : ChevronRight} size={12} />
-          {label}
-        </button>
+        <span className={`${STICKY} inline-flex items-center gap-3`}>
+          <button type="button" onClick={onToggle} aria-expanded={open}
+            className="inline-flex items-center gap-1.5 hover:text-[var(--foreground)] [@media(pointer:coarse)]:min-h-11">
+            <MorphIcon icon={open ? ChevronDown : ChevronRight} size={12} />
+            {label}
+          </button>
+          {hint && open && <span className="font-normal">{hint}</span>}
+        </span>
       </th>
     </tr>
   );
@@ -139,7 +145,9 @@ export function PolicyMatrix({ devUser, view, draft, onDraftChange, onEditAgent,
   const postgresKeys = new Set((view.columns ?? []).filter(isPostgres).map((column) => column.key));
   const columns = (view.columns ?? []).map((column) => (postgresKeys.has(column.key) ? { ...column, label: 'PostgreSQL' } : column));
   const roles = view.roles ?? [];
-  const agents = view.agents ?? [];
+  // Theo tên hiển thị (A01, A02, …) như thanh bên và danh bạ; API trả theo mã agent.
+  const agents = [...(view.agents ?? [])].sort((a, b) => compareAgentNames(
+    { name: agentName(directory.agents, a.agent_id) }, { name: agentName(directory.agents, b.agent_id) }));
   const changes = draftCount(draft);
 
   if (columns.length === 0) {
@@ -200,7 +208,8 @@ export function PolicyMatrix({ devUser, view, draft, onDraftChange, onEditAgent,
             </tr>
           </thead>
           <tbody>
-            <GroupRow label={m('agents')} span={span} open={agentsOpen} onToggle={() => setAgentsOpen((value) => !value)} />
+            <GroupRow label={m('agents')} hint={onEditAgent ? m('editInTemplateHint') : undefined} span={span} open={agentsOpen}
+              onToggle={() => setAgentsOpen((value) => !value)} />
             {agentsOpen && agents.map((agent) => {
               const name = agentName(directory.agents, agent.agent_id);
               return (
@@ -208,16 +217,14 @@ export function PolicyMatrix({ devUser, view, draft, onDraftChange, onEditAgent,
                   <th scope="row" className={`${TD} ${STICKY} bg-[var(--background)] text-left font-normal`}>
                     <span className="flex items-center gap-2">
                       <span className="grid h-6 w-6 flex-none place-items-center"><AgentRefAvatar agentRef={agent.agent_id} size={20} /></span>
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">{name}</span>
-                        {onEditAgent && (
-                          <button type="button" onClick={() => onEditAgent(agent.agent_id)}
-                            aria-label={m('editInTemplateOf', { agent: name })}
-                            className="text-xs link">
-                            {m('editInTemplate')}
-                          </button>
-                        )}
-                      </span>
+                      {/* Tên agent là link sửa trong Template (một gợi ý ở dòng nhóm thay cho chữ lặp ở mọi dòng). */}
+                      {onEditAgent ? (
+                        <button type="button" onClick={() => onEditAgent(agent.agent_id)}
+                          aria-label={m('editInTemplateOf', { agent: name })} title={m('editInTemplate')}
+                          className="min-w-0 truncate text-left font-medium underline decoration-dotted underline-offset-2 hover:decoration-solid">
+                          {name}
+                        </button>
+                      ) : <span className="min-w-0 truncate font-medium">{name}</span>}
                     </span>
                   </th>
                   {columns.map((column) => {

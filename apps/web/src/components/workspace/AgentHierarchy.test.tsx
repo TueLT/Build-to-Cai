@@ -121,7 +121,7 @@ describe('Sơ đồ phân cấp agent trên Workspace', () => {
     stubDenied();
     renderWorkspace();
     const section = screen.getByRole('region', { name: 'Sơ đồ phân cấp agent' });
-    expect(await within(section).findByText('Quan hệ giao việc giữa agent chỉ hiện với người có quyền agent.read.')).toBeInTheDocument();
+    expect(await within(section).findByText('Bạn chưa có quyền xem cấu hình agent nên quan hệ giao việc giữa các agent được ẩn.')).toBeInTheDocument();
     expect(within(section).getByRole('button', { name: /Phân tích mẫu/ })).toBeInTheDocument();
     expect(within(section).queryByRole('alert')).not.toBeInTheDocument();
   });
@@ -168,7 +168,7 @@ describe('RegistryAgentProfile', () => {
   it('403 cấu hình: hiện danh bạ, không có nút cấu hình, không hiện lỗi', async () => {
     stubDenied();
     renderProfile(SPECIALIST);
-    expect(await screen.findByText('Cấu hình agent chỉ hiện với người có quyền agent.read.')).toBeInTheDocument();
+    expect(await screen.findByText('Bạn chưa có quyền xem cấu hình agent này.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Phân tích mẫu' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Xem cấu hình agent' })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -179,7 +179,7 @@ describe('RegistryAgentProfile', () => {
     stubDenied();
     renderProfile(SPECIALIST, vi.fn(), directoryValue({
       agents: AGENTS.map((agent) => (agent.agent_id === SPECIALIST ? { ...agent, can_execute: false } : agent)) }));
-    expect(await screen.findByText('Cấu hình agent chỉ hiện với người có quyền agent.read.')).toBeInTheDocument();
+    expect(await screen.findByText('Bạn chưa có quyền xem cấu hình agent này.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mở cuộc trò chuyện' })).not.toBeInTheDocument();
   });
 });

@@ -24,7 +24,7 @@ export const PRODUCT_PEOPLE: readonly DemoPerson[] = [
   { id: 'user-fleet-workshop', name: 'Trưởng xưởng kỹ thuật', org: 'org-green-sm' },
   { id: 'user-fleet-admin', name: 'Quản trị org Green SM', org: 'org-green-sm' },
   // Principal hệ thống của Telegram gateway cho org-green-sm (Spec 027) — không đăng nhập qua FE, chỉ để khớp people file.
-  { id: 'user-telegram-gateway-fleet', name: 'Telegram Gateway', org: 'org-green-sm' },
+  { id: 'user-telegram-gateway-fleet', name: 'Telegram Gateway', org: 'org-green-sm', system: true },
 ];
 
 /** Vitest (`MODE=test`) và E2E (`VITE_CAI_TEST_PERSONAS=1`) thêm người của Template fixture test. */
@@ -33,6 +33,10 @@ export const TEST_PERSONAS_ENABLED = import.meta.env.MODE === 'test' || import.m
 export const SAMPLE_PEOPLE: readonly DemoPerson[] = TEST_PERSONAS_ENABLED
   ? [...PRODUCT_PEOPLE, ...TEST_PEOPLE]
   : PRODUCT_PEOPLE;
+
+/** Principal hệ thống trong people file (không phải người): ẩn ở màn đăng nhập và nhóm "Người" của danh bạ. */
+const SYSTEM_PRINCIPALS = new Set(SAMPLE_PEOPLE.filter((person) => person.system).map((person) => person.id));
+export const isSystemPrincipal = (id: string): boolean => SYSTEM_PRINCIPALS.has(id);
 
 /** Hai chữ cái đầu của tên (bỏ phần ghi chú trong ngoặc) để làm avatar. */
 export function initialsOf(name: string): string {

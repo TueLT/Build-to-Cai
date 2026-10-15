@@ -48,6 +48,26 @@ describe('hội thoại trong sidebar (Spec 020)', () => {
   });
 });
 
+describe('vào thẳng một hội thoại (deep link)', () => {
+  it('nhóm của agent tự mở, hội thoại đang xem được đánh dấu; số hội thoại có nhãn cho trình đọc màn hình', () => {
+    const titled = conversation('conv-2', '2026-09-28T02:00:00Z', 'Tồn kho kho-a tuần này?');
+    render(
+      <MemoryRouter>
+        <Sidebar
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+          onLogout={vi.fn()} pendingTaskCount={0} agents={[AGENT]}
+          conversations={[titled, conversation('conv-1', '2026-09-28T01:00:00Z', null)]}
+          conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={vi.fn()} activeConversationId="conv-2"
+          isMobileOpen={false} onCloseMobile={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('button', { name: /Điều phối rà soát kho/, expanded: true })).toHaveTextContent('2 cuộc trò chuyện');
+    expect(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' })).toHaveAttribute('aria-current', 'page');
+  });
+});
+
 describe('xóa hội thoại riêng trong sidebar', () => {
   const titled = conversation('conv-2', '2026-09-28T02:00:00Z', 'Tồn kho kho-a tuần này?');
 

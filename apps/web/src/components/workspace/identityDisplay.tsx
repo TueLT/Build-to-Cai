@@ -8,6 +8,9 @@ import type { MemberView } from '../../api/client';
 import { initialsOf } from '../../api/identities';
 import { useDirectory } from '../../api/useDirectory';
 import { replaceRefs } from './displayText';
+import i18n from '../../i18n';
+
+const TEMPLATE_ADMINS_PREFIX = 'template-admins:';
 
 const AVATAR_TONES = ['info', 'purple', 'green', 'amber'] as const;
 export type AvatarTone = (typeof AVATAR_TONES)[number];
@@ -35,6 +38,11 @@ export function getRefDisplay(ref: string, members?: Map<string, MemberView>): R
   const member = members?.get(ref);
   if (member) {
     return { label: member.display_name, initials: initialsOf(member.display_name), tone: toneFromRef(ref), kind: member.kind };
+  }
+  // Nhóm người duyệt do platform dựng (`template-admins:<org_id>`): hiện tên nhóm, không hiện mã.
+  if (ref.startsWith(TEMPLATE_ADMINS_PREFIX)) {
+    const label = i18n.t('common.templateAdmins');
+    return { label, initials: initialsOf(label), tone: toneFromRef(ref), kind: null };
   }
   return { label: ref, initials: initialsFromRef(ref), tone: toneFromRef(ref), kind: null };
 }

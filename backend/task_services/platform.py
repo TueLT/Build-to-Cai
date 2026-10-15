@@ -19,12 +19,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Engine, func, or_, select, update
+from sqlalchemy import Engine, and_, func, or_, select, update
 
 from domain.approval import TEMPLATE_CHANGE_ACTION
 from domain.canonical import proposal_content_digest
 from domain.sources import evidence_refs, parse_file_source_id, source_resource_id
 from persistence.sandbox import has_executions
+from harness.runtime.messages import platform_message
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ExecutionContext, ResourceRef
 from governance.auth.decision import ApprovalRequirement, Authorization, Decision
@@ -713,6 +714,7 @@ class PlatformServices:
         with self._engine.connect() as conn:
             rows = [dict(row._mapping) for row in conn.execute(statement).all()]
             self._attach_paused_at(conn, context.org_id, rows)
+            self._attach_waiting(conn, context.org_id, verified_user_id, rows)
         return paginate(
             rows,
             limit=limit,
@@ -737,6 +739,29 @@ class PlatformServices:
             state, paused_at = pause_info(conn, request)
             if state == "paused":
                 by_id[request.conversation_id]["paused_at"] = paused_at
+
+    @staticmethod
+    def _attach_waiting(conn, org_id: str, viewer_id: str, rows: list[dict[str, Any]]) -> None:
+        """Plan UI/UX 14/10 (T5): hội thoại có run đang chờ chính người xem — câu hỏi (`input`) hoặc cấp quyền (`access`) —
+        để "Cần bạn xử lý" và thanh bên không phụ thuộc thông báo đã đọc hay chưa. Run hỏi người khác (`ask_member`,
+        `wait_addressee` khác viewer) không tính. `waiting_reason` = `access` nếu có ít nhất một run chờ quyền."""
+        for row in rows:
+            row["waiting_reason"] = None
+            row["waiting_since"] = None
+        by_id = {row["conversation_id"]: row for row in rows}
+        if not by_id:
+            return
+        addressed_to_viewer = or_(runs.c.wait_addressee == viewer_id,
+                                  and_(runs.c.wait_addressee.is_(None), runs.c.initiator_id == viewer_id))
+        for run in conn.execute(select(runs.c.conversation_id, runs.c.wait_reason, runs.c.updated_at).where(
+                runs.c.org_id == org_id, runs.c.conversation_id.in_(list(by_id)),
+                runs.c.status == "waiting_human", runs.c.wait_reason.in_(["input", "access"]),
+                addressed_to_viewer)).all():
+            row = by_id[run.conversation_id]
+            if row["waiting_reason"] != "access":
+                row["waiting_reason"] = run.wait_reason
+            if row["waiting_since"] is None or run.updated_at < row["waiting_since"]:
+                row["waiting_since"] = run.updated_at
 
     @staticmethod
     def _sequence_boundary(kind: str, cursor: str | None) -> int | None:
@@ -881,7 +906,7 @@ class PlatformServices:
             author = names.get(row["author_ref"]) or row["author_ref"]
             requester = names.get(row["requester_ref"]) or row["requester_ref"] or "requester"
             row.update(text=f"{author} đã trả lời riêng cho {requester}.", content_ref=None, source_refs=[],
-                       report=None, withheld=True)
+                       report=None, withheld=True, withheld_reason="private")
             if "attachment_refs" in row:
                 row["attachment_refs"] = []
 
@@ -910,7 +935,10 @@ class PlatformServices:
                         row["attachment_refs"] = []
                     continue
                 # Giữ sequence để pagination không mất event; không lộ summary/citation cũ.
-                row["text"] = "Nội dung này không còn khả dụng với quyền truy cập hiện tại."
+                row["text"] = platform_message("content.withheld")
+                # Plan UI/UX 14/10: tin bị ẩn vì người xem thiếu quyền nguồn — FE hiện khối riêng kèm cách xin quyền.
+                row["withheld"] = True
+                row["withheld_reason"] = "access"
                 row["content_ref"] = None
                 row["source_refs"] = []
                 row["report"] = None  # Spec 054 §4: chi tiết của câu trả lời cũng dựa trên nguồn đó

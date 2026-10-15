@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Search } from 'lucide';
 import { formatDateTime } from '../../lib/locale';
@@ -145,12 +145,21 @@ function TicketDetail({ devUser, number, onChanged }: { devUser: string; number:
   );
 }
 
+/** Nội dung điền sẵn cho form "Tạo ticket" (vd từ khung soạn khi agent chờ quyền). */
+export interface TicketDraft {
+  title?: string;
+  type?: TicketType;
+  description?: string;
+}
+
 /** Form "Tạo ticket" (không có trích đoạn — trích đoạn chỉ có khi tạo qua agent trong hội thoại, Spec 065 §3). */
-function CreateTicketModal({ devUser, areaOptions, onClose, onCreated }: {
-  devUser: string; areaOptions: TicketList['area_options']; onClose: () => void; onCreated: (ticket: TicketView) => void;
+function CreateTicketModal({ devUser, areaOptions, initial, onClose, onCreated }: {
+  devUser: string; areaOptions: TicketList['area_options']; initial?: TicketDraft | null; onClose: () => void;
+  onCreated: (ticket: TicketView) => void;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState({ title: '', type: 'other' as TicketType, area: '', description: '' });
+  const [draft, setDraft] = useState({ title: initial?.title ?? '', type: initial?.type ?? ('other' as TicketType), area: '',
+    description: initial?.description ?? '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const valid = draft.title.trim() && draft.description.trim();
@@ -176,7 +185,7 @@ function CreateTicketModal({ devUser, areaOptions, onClose, onCreated }: {
       <fieldset disabled={busy} className="min-w-0 space-y-4">
         {error && <ApiErrorBanner error={error} onRetry={() => setError(null)} />}
         <label className="block space-y-1.5"><span className={FIELD_LABEL}>{t('tickets.form.title')}</span>
-          <input className="control block w-full" maxLength={120} value={draft.title} placeholder={t('tickets.form.title')}
+          <input className="control block w-full" maxLength={120} value={draft.title} placeholder={t('tickets.form.titlePlaceholder')}
             onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="min-w-0 space-y-1.5"><span className={FIELD_LABEL}>{t('tickets.form.type')}</span>
@@ -187,7 +196,7 @@ function CreateTicketModal({ devUser, areaOptions, onClose, onCreated }: {
               width="full" showCheckmark disabled={busy} menuClassName="!max-h-44" aria-label={t('tickets.form.area')} /></div>
         </div>
         <label className="block space-y-1.5"><span className={FIELD_LABEL}>{t('tickets.form.description')}</span>
-          <textarea className="control block w-full min-h-36" maxLength={8000} value={draft.description} placeholder={t('tickets.form.description')}
+          <textarea className="control block w-full min-h-36" maxLength={8000} value={draft.description} placeholder={t('tickets.form.descriptionPlaceholder')}
             onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
       </fieldset>
     </Modal>
@@ -199,18 +208,29 @@ function CreateTicketModal({ devUser, areaOptions, onClose, onCreated }: {
  * mình, `ticket.manage` thấy mọi ticket — và chi tiết ticket đang chọn (`/tickets/:number`). Bare-bones: lọc theo trạng
  * thái và từ khóa, không gán người xử lý/hạn/độ khẩn.
  */
-export function TicketsView({ devUser, selected, onSelect }: {
+export function TicketsView({ devUser, selected, onSelect, draft = null, onDraftUsed }: {
   devUser: string; selected: number | null; onSelect: (number: number | null) => void;
+  /** Mở form "Tạo ticket" điền sẵn khi vào trang (dùng một lần, `onDraftUsed` xóa bản nháp khỏi nơi giữ nó). */
+  draft?: TicketDraft | null; onDraftUsed?: () => void;
 }) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<TicketStatus | ''>('');
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
+  const [initial, setInitial] = useState<TicketDraft | null>(null);
   const statusOptions = STATUSES.map((item) => ({ value: item, label: t(`tickets.statuses.${item}`) }));
   const list = useApiResource((signal) => listTickets({ devUser, signal, status: status || undefined, q: query.trim() || undefined }),
     [devUser, status, query], undefined, `tickets:list:${devUser}:${status}:${query.trim()}`);
   const data = list.data;
   const items = data?.items ?? [];
+  const onDraftUsedRef = useRef(onDraftUsed);
+  onDraftUsedRef.current = onDraftUsed;
+  useEffect(() => {
+    if (!draft || !data?.can_create) return;
+    setInitial(draft);
+    setCreating(true);
+    onDraftUsedRef.current?.();
+  }, [draft, data?.can_create]);
   return (
     <section className="space-y-4" aria-label={t('tickets.title')}>
       <div className="flex items-center gap-2">
@@ -222,7 +242,7 @@ export function TicketsView({ devUser, selected, onSelect }: {
         <Dropdown<TicketStatus | ''> options={[{ value: '', label: t('tickets.allStatuses') }, ...statusOptions]} value={status}
           onChange={setStatus} showCheckmark aria-label={t('tickets.filterStatus')} />
         {data?.can_create && (
-          <button type="button" className="btn primary !h-8 ml-auto" onClick={() => { setCreating(true); }}>
+          <button type="button" className="btn primary !h-8 ml-auto" onClick={() => { setInitial(null); setCreating(true); }}>
             <MorphIcon icon={Plus} size={14} />{t('tickets.create')}
           </button>
         )}
@@ -255,11 +275,22 @@ export function TicketsView({ devUser, selected, onSelect }: {
           )}
         </div>
         <div className="min-w-0">
-          {selected != null && <TicketDetail key={selected} devUser={devUser} number={selected} onChanged={list.reload} />}
+          {selected != null ? <TicketDetail key={selected} devUser={devUser} number={selected} onChanged={list.reload} /> : data && (
+            // Chưa chọn ticket: cột chi tiết nói phải làm gì thay vì để trống nửa màn hình.
+            <div data-testid="ticket-detail-empty"
+              className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-[var(--radius-lg)] border border-dashed border-[var(--border)] px-6 py-10 text-center text-xs text-[var(--muted-foreground)]">
+              <p>{t(items.length ? 'tickets.pickOne' : 'tickets.emptyDetail')}</p>
+              {!items.length && data.can_create && (
+                <button type="button" className="btn !h-8" onClick={() => { setInitial(null); setCreating(true); }}>
+                  <MorphIcon icon={Plus} size={14} />{t('tickets.create')}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
       {creating && data && (
-        <CreateTicketModal devUser={devUser} areaOptions={data.area_options} onClose={() => setCreating(false)}
+        <CreateTicketModal devUser={devUser} areaOptions={data.area_options} initial={initial} onClose={() => setCreating(false)}
           onCreated={(ticket) => {
             setCreating(false); list.reload(); onSelect(ticket.number);
           }} />
