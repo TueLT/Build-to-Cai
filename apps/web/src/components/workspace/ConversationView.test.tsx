@@ -1171,7 +1171,16 @@ describe('ConversationView — cuộn và khung soạn', () => {
     const { push } = streamingView(RUNNING);
     push({ seq: 0, delta: 'So lieu **on dinh**' });
     expect(within(draft()!).getByText('on dinh').tagName).toBe('STRONG');
-    expect(screen.getByTestId('answer-cursor').previousElementSibling?.tagName).toBe('P');
+    expect(screen.getByTestId('answer-cursor').parentElement?.tagName).toBe('P');
+  });
+
+  it('15/10: con trỏ nằm trong mục cuối của danh sách (không rơi xuống dòng riêng); markdown dở được vá tạm', () => {
+    const { push } = streamingView(RUNNING);
+    push({ seq: 0, delta: '1. **Lap lich** theo km\n2. **Kiem tra' });
+    const items = within(draft()!).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(screen.getByTestId('answer-cursor').closest('li')).toBe(items[1]);
+    expect(within(items[1]).getByText('Kiem tra').tagName).toBe('STRONG');
   });
 });
 
@@ -1753,6 +1762,9 @@ describe('ConversationView — cho ai (Spec 055 §3)', () => {
     expect(mention.style.getPropertyValue('--mention-hue')).toBe(MANAGER_HUE);
     expect(asked).not.toHaveTextContent('hỏi');
     expect(screen.getByTestId('ask-card')).toHaveTextContent('Cần bạn trả lời');
+    // Người được hỏi không phải người giao việc nên không có thẻ việc: nút "Trả lời" vẫn ở tin hỏi (15/10).
+    expect(screen.queryByTestId('pinned-tasks')).toBeNull();
+    expect(within(screen.getByTestId('ask-card')).getByRole('button', { name: 'Trả lời' })).toBeInTheDocument();
     // Câu hỏi không phải câu trả lời: không có thanh màu.
     expect(answers()).toHaveLength(0);
   });
@@ -2090,6 +2102,20 @@ describe('Spec 062 §5–6: #n, thẻ việc ghim, phòng không tự trả lờ
     expect(screen.queryByText(/^Đã tạm dừng\./)).toBeNull();
     fireEvent.click(within(card(4)).getByRole('button', { name: 'Tiếp tục' }));
     expect(onResumeRequest).toHaveBeenCalledWith(paused);
+  });
+
+  it('15/10: việc của mình đang hỏi mình — nút "Trả lời" chỉ ở thẻ việc trên khung soạn, không lặp ở tin hỏi', () => {
+    const question = message({ message_id: 'msg:run-2:wait:run-2:input:1:1', author_ref: AGENT, kind: 'question',
+      run_id: 'run-2', request_id: 'req-2', sequence: 5, text: 'Ca nào?' });
+    view({ history: [opening(2, 'Xem trạm sạc'), question], requests: [numbered(2)], runs: { 'run-2': asking(2) } });
+    const ask = screen.getByTestId('ask-card');
+    expect(ask).toHaveAttribute('data-active', 'true');
+    expect(ask).toHaveTextContent('Cần bạn trả lời');
+    expect(within(ask).queryByRole('button', { name: 'Trả lời' })).toBeNull();
+    const card = screen.getByTestId('pinned-task');
+    fireEvent.click(within(card).getByRole('button', { name: 'Đang trả lời' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Trả lời' }));
+    expect(within(card).getByRole('button', { name: 'Đang trả lời' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('dòng "→ Đã gửi vào #n …" (task_join) là dòng mờ, không phải câu trả lời của agent', () => {
