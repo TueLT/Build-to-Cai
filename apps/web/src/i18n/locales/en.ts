@@ -113,6 +113,12 @@ export const en: Translations = {
     none: 'No figures for this turn yet.',
   },
   common: {
+    duration: {
+      s: '{{s}}s',
+      ms: '{{m}}m {{ss}}s',
+      hm: '{{h}}h {{mm}}m',
+    },
+    templateAdmins: 'Template admins',
     skipToContent: 'Skip to main content',
     loading: 'Loading…',
     selectPlaceholder: 'Select…',
@@ -121,15 +127,10 @@ export const en: Translations = {
     notifications: 'Notifications',
     statusMessages: 'Status messages',
     toggleTheme: 'Toggle Theme',
-    switchToDark: 'Switch to Dark Mode',
-    switchToLight: 'Switch to Light Mode',
-    collapseInspector: 'Collapse Inspector',
-    expandInspector: 'Expand Inspector',
     resizeInspector: 'Drag to resize the Inspector (arrow keys to adjust, double-click to reset)',
     resizeSidebar: 'Drag to resize the menu (arrow keys to adjust, double-click to reset)',
     toggleInspector: 'Toggle Inspector',
     language: 'Language',
-    switchLanguage: 'Switch to Vietnamese',
     toggleSidebar: 'Open menu',
     hideSidebar: 'Hide sidebar',
     showSidebar: 'Show sidebar',
@@ -163,7 +164,15 @@ export const en: Translations = {
     you: 'you',
   },
   // Nhãn lỗi API cho banner chung; ưu tiên theo `code`, còn lại theo status (api/client.ts).
+  noAccess: {
+    title: 'You do not have access to any agents yet',
+    body: 'You are signed in, but you have not been added to a team or role yet. Ask an administrator for access; once granted, reload the page to see the agents and group chat of your team.',
+    short: 'No agent access yet. Ask an administrator to add you to a team, then reload.',
+    reload: 'Reload',
+  },
   apiError: {
+    server: 'The system hit an error handling this request. Try again later; if it keeps failing, report it to an admin with the reference in the technical details.',
+    technical: 'Technical details',
     demo_configuration_only: 'This environment does not allow editing agent configuration (local/test/demo only).',
     template_not_configured: 'The organization has no active Template yet. Seed a Template first.',
     attendee_not_in_org: 'Some invitees are not in the org or have not linked a Google account.',
@@ -181,6 +190,29 @@ export const en: Translations = {
     unknown: 'Unknown API error.',
   },
   labels: {
+    failureCode: {
+      lease_lost: 'Background processor lost its lease',
+      worker_interrupted: 'Background processor interrupted',
+      attempts_exhausted: 'Retry attempts exhausted',
+      loop_budget_exceeded: 'Loop budget exceeded',
+      model_call_failed: 'Model call failed',
+      model_output_invalid: 'Model returned invalid output',
+      tool_error: 'Tool reported an error',
+      repeated_tool_error: 'Tool failed repeatedly',
+      tool_access_missing: 'Missing permission to use a tool',
+      tool_missing: 'Tool no longer configured',
+      tool_drift: 'Tool changed from its configuration',
+      access_missing: 'Missing access',
+      access_denied: 'Access denied',
+      approval_expired: 'Approval request expired',
+      budget_exhausted: 'Processing budget exhausted',
+      config_error: 'Configuration error',
+      protocol_error: 'Agent protocol error',
+      internal_error: 'System error',
+      child_crashed: 'A sub-agent stopped unexpectedly',
+      effect_outcome_unconfirmed: 'Outcome not confirmed',
+      other: 'Other error',
+    },
     taskStatus: {
       open: 'Open',
       in_progress: 'In progress',
@@ -243,6 +275,8 @@ export const en: Translations = {
     body: 'The selected role cannot view the Admin page. Pick a page to continue.',
   },
   nav: {
+    conversationCount_one: '{{count}} conversation',
+    conversationCount_other: '{{count}} conversations',
     pinAgent: 'Pin {{name}} to the top',
     dropToPin: 'Drop an agent here to pin it',
     dragOutToUnpin: 'Drag outside this box to unpin',
@@ -273,20 +307,6 @@ export const en: Translations = {
     tickets: 'Tickets',
     mainNav: 'Main navigation',
     loadingConversations: 'Loading conversations…',
-  },
-  topbar: {
-    titles: {
-      workspace: 'Workspace',
-      conversation: 'Conversation',
-      tasks: 'Tasks',
-      members: 'Members',
-      overview: 'Overview',
-      admin: 'Administration',
-      template: 'Template',
-      settings: 'Settings',
-      telegram: 'Telegram',
-      tickets: 'Tickets',
-    },
   },
   intelligentWs: {
     tidyLayout: 'Tidy up',
@@ -449,12 +469,16 @@ export const en: Translations = {
       paused: 'Paused',
     },
     action: {
+      answer: 'Waiting for you',
+      inputWait: '{{name}} is waiting for your answer',
+      accessWait: '{{name}} is waiting for access to continue',
       total_one: 'item needs you',
       total_other: 'items need you',
       approve: 'Needs approval',
       failed: 'Errors',
       info: 'Notifications',
       waiting: 'Waiting work',
+      toAccept: 'Waiting for you to accept',
       more: '+{{count}} more',
     },
     platform: {
@@ -989,6 +1013,8 @@ export const en: Translations = {
       },
     },
     approvals: {
+      actionTo: 'Hand off to',
+      actionTool: 'Write via tool',
       kindFilter: 'Approval kind',
       stateFilter: 'Approval state',
       state: {
@@ -1179,6 +1205,7 @@ export const en: Translations = {
         writeHint: 'Writes only run through effects approved by a person',
         cappedHint: 'Connector does not allow writes',
         editInTemplate: 'Edit in Template',
+        editInTemplateHint: 'Click an agent name to edit its access in the Template',
         editInTemplateOf: 'Edit {{agent}} in Template',
         noConnectors: 'The Template uses no MCP tools yet, so the matrix has no columns.',
         openConnections: 'Open Connections',
@@ -1250,7 +1277,7 @@ export const en: Translations = {
   },
   settings: {
     navLabel: 'Settings sections',
-    nav: { model: 'Model', connectors: 'Connectors', approval: 'Approval mode', appearance: 'Chat appearance' },
+    nav: { model: 'Model', connectors: 'Connectors', approval: 'Approval mode', appearance: 'Appearance' },
     intro: 'Model settings for every agent in the org. Deployment values are the defaults and the ceilings: the org can only lower them. New runs use the saved settings; running runs keep the settings they started with.',
     loading: 'Loading settings…',
     sections: {
@@ -1297,6 +1324,14 @@ export const en: Translations = {
         system: { label: 'System', description: 'Follow your device\'s light or dark setting.' },
         light: { label: 'Light', description: 'Always use the light theme.' },
         dark: { label: 'Dark', description: 'Always use the dark theme.' },
+      },
+    },
+    language: {
+      title: 'Language',
+      intro: 'Applies immediately, on this browser only.',
+      options: {
+        vi: { label: 'Tiếng Việt' },
+        en: { label: 'English' },
       },
     },
     appearance: {
@@ -1348,6 +1383,8 @@ export const en: Translations = {
     },
   },
   connections: {
+    serverDownHint: 'The server was unreachable at the last check; retrying will check it again.',
+    retryConnect: 'Retry connection',
     loading: 'Loading connection catalog…',
     empty: 'The deployment has no connector catalog configured (CAI_MCP_DIRECTORY_FILE).',
     corpora: {
@@ -1498,6 +1535,8 @@ export const en: Translations = {
     promptTicket: 'Look at and handle ticket {{ref}}.',
   },
   tickets: {
+    pickOne: 'Pick a ticket from the list to see its description, status and comments.',
+    emptyDetail: 'Tickets are how you report a problem or request a change (access, data, a new capability) from admins.',
     searchPlaceholder: 'Search title or T-3',
     filtersLabel: 'Filter tickets by status',
     filters: { active: 'Open', resolved: 'Resolved', rejected: 'Rejected', all: 'All' },
@@ -1545,6 +1584,8 @@ export const en: Translations = {
     status: 'Status',
     saveStatus: 'Change status',
     form: {
+      titlePlaceholder: 'One line saying what you need, e.g. Need read access to the weekly report documents',
+      descriptionPlaceholder: 'What you are working on, what should change and why. Paste a conversation link if you have one.',
       heading: 'New ticket',
       title: 'Title',
       type: 'Type',
@@ -1787,6 +1828,12 @@ export const en: Translations = {
       keepPolling: 'Keep checking',
       submitting: 'Sending decision…',
       submit: 'Send decision',
+      submitPick: 'Choose a decision to send',
+      submitChoice: {
+        approve: 'Approve and run',
+        reject: 'Reject',
+        revise: 'Send change request',
+      },
     },
     kind: {
       effect: 'Template effect',
@@ -1815,7 +1862,6 @@ export const en: Translations = {
       agent_request: 'Agent request',
       approval_rule: 'Template approval rule',
     },
-    effectType: 'Effect type',
     toolEffect: {
       title: 'Write call to an external system',
       intro: 'If approved, the platform calls exactly this tool once with exactly the arguments below; changing the arguments needs a new proposal and a new approval.',
@@ -1874,6 +1920,11 @@ export const en: Translations = {
     unreadCount: '{{count}} unread',
   },
   conversation: {
+    withheld: {
+      ticketTitle: 'Request access to the sources behind an answer from {{name}}',
+      ticketBody: 'An answer in this conversation is hidden because I cannot read its sources yet.\n\nConversation: {{link}}',
+    },
+    loading: 'Loading conversation…',
     approvalMode: {
       label: 'Approval mode: {{mode}}. Click to switch to {{next}}.',
       short: { auto: 'Auto', plan_first: 'Approve plan' },
@@ -1992,7 +2043,11 @@ export const en: Translations = {
     notFound: 'Conversation not found or not accessible.',
     wait: {
       replyPending: 'Reply received. Waiting for the agent to continue…',
-      access: 'The agent is missing access. After access is handled, reply to re-check; a reply does not grant access.',
+      access: 'Waiting for access. Once granted, reply to re-check.',
+      openAccessSettings: 'Open Roles & access',
+      accessTicket: 'Request access via ticket',
+      accessTicketTitle: 'Access needed so {{name}} can continue',
+      accessTicketBody: '{{question}}\n\nConversation: {{link}}',
     },
     greeting: {
       help: 'What can <b>{{agent}}</b> help you with today?',
@@ -2225,12 +2280,12 @@ export const en: Translations = {
     status: {
       working: 'Working',
       progress: 'Working {{done}}/{{total}} steps',
-      asking: '❓ Waiting for your answer',
+      asking: 'Waiting for your answer',
       approval: 'Waiting for approval',
       pausing: 'Stopping…',
       paused: 'Paused',
       queued: 'Queued',
-      done: '✓ Done',
+      done: 'Done',
     },
     action: {
       reply: 'Answer',

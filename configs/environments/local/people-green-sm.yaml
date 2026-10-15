@@ -33,8 +33,10 @@ people:
     # user-fleet-workshop. Không giữ quan-ly-doi-xe (12/10/2026) cùng lý do: cảnh báo đầu ca của A05 (effect
     # fleet_send_alert, recipient_role quan-ly-doi-xe) phải có đúng một người nhận; org-admin đã có mọi quyền admin cần
     # (chạy/sửa mọi agent, ticket.manage, trợ lý quản trị). Hệ quả: admin không còn là thành viên phòng "Điều hành đội xe"
-    # (phòng theo role quan-ly-doi-xe, truong-xuong) — thử phòng bằng user-fleet-manager / user-fleet-workshop.
-    role_ids: [giam-doc-van-hanh, org-admin]
+    # (phòng theo role quan-ly-doi-xe, truong-xuong) — thử phòng bằng user-fleet-manager / user-fleet-workshop. Không giữ
+    # giam-doc-van-hanh (15/10/2026): role đó chỉ còn Tổng giám đốc, để việc/thông báo gửi role tới đúng một người và phòng
+    # có role này (vd tổ mới onboard qua trợ lý quản trị) không kéo admin vào; org-admin đã chạy được mọi agent.
+    role_ids: [org-admin]
     reports_to: null
     availability: available
 

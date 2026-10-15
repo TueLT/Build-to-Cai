@@ -22,7 +22,7 @@ import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { agentStatus } from './RegistryAgentProfile';
 import { useAgentActivity } from '../../api/useAgentActivity';
 import { usePausedSinceLabel } from './pausedSince';
-import { notificationKindKey } from './Topbar';
+import { notificationKindKey } from './NotificationBell';
 
 /**
  * Workspace "trung tâm điều hành" (khôi phục layout PR #55): công việc cần xử lý, sơ đồ agent theo

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { Topbar, notificationKindKey } from './Topbar';
+import { NotificationBell, notificationKindKey } from './NotificationBell';
 import type { NotificationView } from '../../api/client';
 
 const notification = (kind: string, overrides: Partial<NotificationView> = {}): NotificationView => ({
@@ -17,19 +17,18 @@ const NOTIFICATIONS = [
   notification('something.new'),
 ];
 
-function renderTopbar(onOpen = vi.fn()) {
+function renderBell(onOpen = vi.fn()) {
   render(
-    <Topbar currentPage="tasks" theme="light" onToggleTheme={vi.fn()} onToggleSidebar={vi.fn()} isInspectorOpen={false}
-      onToggleInspector={vi.fn()} notifications={NOTIFICATIONS} notificationsLoading={false} notificationsError={null}
+    <NotificationBell notifications={NOTIFICATIONS} notificationsLoading={false} notificationsError={null}
       onReloadNotifications={vi.fn()} onOpenNotificationTarget={onOpen} />
   );
   fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
   return { onOpen };
 }
 
-describe('Topbar notifications', () => {
+describe('NotificationBell', () => {
   it('hiển thị đúng nhãn theo kind, kind lạ dùng nhãn chung', () => {
-    renderTopbar();
+    renderBell();
     const panel = screen.getByRole('dialog', { name: 'Thông báo' });
     const label = (kind: string) => within(panel).getAllByRole('button').find((item) => item.getAttribute('data-kind') === kind)!;
     expect(label('task.assigned')).toHaveTextContent('Được giao việc');
@@ -45,8 +44,7 @@ describe('Topbar notifications', () => {
     const items = [notification('task.assigned', { sequence: 1 }), notification('approval.requested', { sequence: 2 }),
       notification('template_change.requested', { sequence: 3 }), notification('template_change.decided', { sequence: 4 })];
     render(
-      <Topbar currentPage="tasks" theme="light" onToggleTheme={vi.fn()} onToggleSidebar={vi.fn()} isInspectorOpen={false}
-        onToggleInspector={vi.fn()} notifications={items} notificationsLoading={false} notificationsError={null}
+      <NotificationBell notifications={items} notificationsLoading={false} notificationsError={null}
         onReloadNotifications={vi.fn()} onOpenNotificationTarget={vi.fn()} />
     );
     fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
@@ -58,7 +56,7 @@ describe('Topbar notifications', () => {
   });
 
   it('không hiện id đích, số thứ tự và nút tải lại', () => {
-    renderTopbar();
+    renderBell();
     const panel = screen.getByRole('dialog', { name: 'Thông báo' });
     expect(within(panel).queryByText('target-task.assigned')).toBeNull();
     expect(within(panel).queryByText('#1')).toBeNull();
@@ -66,7 +64,7 @@ describe('Topbar notifications', () => {
   });
 
   it('bấm notification mở đích; header không đếm chưa đọc, dòng không có nút đánh dấu đã đọc riêng', () => {
-    const { onOpen } = renderTopbar();
+    const { onOpen } = renderBell();
     const panel = screen.getByRole('dialog', { name: 'Thông báo' });
     expect(within(panel).queryByText(/chưa đọc/)).toBeNull();
     expect(within(panel).queryByRole('button', { name: 'Đánh dấu đã đọc' })).toBeNull();
@@ -77,11 +75,10 @@ describe('Topbar notifications', () => {
 
   it('footer: "Đọc tất cả" bên trái, "Xem tất cả công việc" bên phải; ẩn "Đọc tất cả" khi không còn chưa đọc', () => {
     const onMarkAll = vi.fn();
-    const props = { currentPage: 'tasks' as const, theme: 'light' as const, onToggleTheme: vi.fn(), onToggleSidebar: vi.fn(),
-      isInspectorOpen: false, onToggleInspector: vi.fn(), notificationsLoading: false, notificationsError: null,
+    const props = { notificationsLoading: false, notificationsError: null,
       onReloadNotifications: vi.fn(), onOpenNotificationTarget: vi.fn(), onMarkAllNotificationsRead: onMarkAll,
       onViewAllTasks: vi.fn() };
-    const { unmount } = render(<Topbar {...props} notifications={NOTIFICATIONS} />);
+    const { unmount } = render(<NotificationBell {...props} notifications={NOTIFICATIONS} />);
     fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
     const panel = screen.getByRole('dialog', { name: 'Thông báo' });
     const markAll = within(panel).getByRole('button', { name: 'Đọc tất cả' });
@@ -91,29 +88,28 @@ describe('Topbar notifications', () => {
     expect(onMarkAll).toHaveBeenCalledTimes(1);
     unmount();
 
-    render(<Topbar {...props} notifications={[notification('routine.alert', { read_at: new Date().toISOString() })]} />);
+    render(<NotificationBell {...props} notifications={[notification('routine.alert', { read_at: new Date().toISOString() })]} />);
     fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
     expect(within(screen.getByRole('dialog', { name: 'Thông báo' })).queryByRole('button', { name: 'Đọc tất cả' })).toBeNull();
   });
 });
 
-describe('Topbar notifications — chuông và footer', () => {
+describe('NotificationBell — chuông và footer', () => {
   const base = {
-    currentPage: 'tasks' as const, theme: 'light' as const, onToggleTheme: vi.fn(), onToggleSidebar: vi.fn(),
-    isInspectorOpen: false, onToggleInspector: vi.fn(), notificationsLoading: false, notificationsError: null,
+    notificationsLoading: false, notificationsError: null,
     onReloadNotifications: vi.fn(), onOpenNotificationTarget: vi.fn(),
   };
 
   it('nút chuông đọc kèm số chưa đọc; badge quá 99 hiện "99+"', () => {
     const many = Array.from({ length: 120 }, (_, index) => notification(`task.assigned`, { notification_id: `n${index}`, sequence: index }));
-    render(<Topbar {...base} notifications={many} />);
+    render(<NotificationBell {...base} notifications={many} />);
     const bell = screen.getByRole('button', { name: 'Thông báo' });
     expect(bell).toHaveAccessibleDescription('120 chưa đọc');
     expect(bell).toHaveTextContent('99+');
   });
 
   it('dòng chưa đọc ghi "chưa đọc" trong tên; ticket mới có nhãn màu việc chờ xử lý', () => {
-    render(<Topbar {...base} notifications={[notification('ticket.created'), notification('ticket.updated', { read_at: new Date().toISOString() })]} />);
+    render(<NotificationBell {...base} notifications={[notification('ticket.created'), notification('ticket.updated', { read_at: new Date().toISOString() })]} />);
     fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
     const panel = screen.getByRole('dialog', { name: 'Thông báo' });
     expect(within(panel).getByRole('heading', { name: 'Thông báo' })).toBeInTheDocument();
@@ -124,7 +120,7 @@ describe('Topbar notifications — chuông và footer', () => {
 
   it('footer dùng nhãn truyền vào (admin: "Mở Tickets")', () => {
     const onViewAll = vi.fn();
-    render(<Topbar {...base} notifications={NOTIFICATIONS} onViewAllTasks={onViewAll} viewAllLabel="Mở Tickets" />);
+    render(<NotificationBell {...base} notifications={NOTIFICATIONS} onViewAllTasks={onViewAll} viewAllLabel="Mở Tickets" />);
     fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
     const panel = screen.getByRole('dialog', { name: 'Thông báo' });
     expect(within(panel).queryByRole('button', { name: /Xem tất cả công việc/ })).toBeNull();
@@ -133,14 +129,13 @@ describe('Topbar notifications — chuông và footer', () => {
   });
 });
 
-describe('Topbar notifications — đang tải', () => {
+describe('NotificationBell — đang tải', () => {
   it('đang tải: danh sách mang aria-busy và skeleton dòng thông báo; tải xong thì thay bằng thông báo thật', () => {
     const props = {
-      currentPage: 'tasks' as const, theme: 'light' as const, onToggleTheme: vi.fn(), onToggleSidebar: vi.fn(),
-      isInspectorOpen: false, onToggleInspector: vi.fn(), notificationsError: null, onReloadNotifications: vi.fn(),
+      notificationsError: null, onReloadNotifications: vi.fn(),
       onOpenNotificationTarget: vi.fn(),
     };
-    const { rerender } = render(<Topbar {...props} notifications={[]} notificationsLoading />);
+    const { rerender } = render(<NotificationBell {...props} notifications={[]} notificationsLoading />);
     fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
     const panel = screen.getByRole('dialog', { name: 'Thông báo' });
     const busy = panel.querySelector('[aria-busy="true"]')!;
@@ -148,7 +143,7 @@ describe('Topbar notifications — đang tải', () => {
     expect(busy.querySelectorAll('.skeleton').length).toBeGreaterThan(0);
     expect(within(panel).queryByText('Chưa có thông báo')).toBeNull();
 
-    rerender(<Topbar {...props} notifications={NOTIFICATIONS} notificationsLoading={false} />);
+    rerender(<NotificationBell {...props} notifications={NOTIFICATIONS} notificationsLoading={false} />);
     expect(panel.querySelector('[aria-busy="true"]')).toBeNull();
     expect(panel.querySelector('.skeleton')).toBeNull();
     expect(within(panel).getAllByRole('button').some((item) => item.getAttribute('data-kind') === 'task.assigned')).toBe(true);

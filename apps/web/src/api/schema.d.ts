@@ -3042,6 +3042,10 @@ export interface components {
       title: string | null;
       /** Version */
       version: number;
+      /** Waiting Reason */
+      waiting_reason?: ("input" | "access") | null;
+      /** Waiting Since */
+      waiting_since?: string | null;
     };
     /** CorpusErrorView */
     CorpusErrorView: {
@@ -4135,6 +4139,8 @@ export interface components {
        * @default false
        */
       withheld?: boolean;
+      /** Withheld Reason */
+      withheld_reason?: ("private" | "access") | null;
     };
     /**
      * MessageAttachment

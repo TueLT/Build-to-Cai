@@ -29,7 +29,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from api.errors import ApiError
-from persistence.schema import proposals
+from persistence.schema import principals, proposals
 from task_services.platform import NotFound
 from template.repository import current_pin
 
@@ -206,7 +206,8 @@ def _apply_change(content: dict[str, Any], change: dict[str, Any]) -> tuple[str,
     return section, item_id, "update"
 
 
-def _plan_agent_ops(working, version: int, ops: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def _plan_agent_ops(working, version: int, ops: list[dict[str, Any]],
+                    taken: set[str] = frozenset()) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Kiểm các thay đổi vòng đời agent trên Template sau phần nội dung (`working`): create dựng được `AgentMember` và qua
     validator Template; enable/disable trúng agent có thật và đổi trạng thái. Trả (bước áp, mục diff). Quyền (`agent.create`,
     `agent.configure`, không tăng quyền) kiểm lúc áp bằng `AgentLifecycleServices` dưới danh tính requester."""
@@ -229,6 +230,10 @@ def _plan_agent_ops(working, version: int, ops: list[dict[str, Any]]) -> tuple[l
         if op == "create":
             if agent_id in agents:
                 raise UpdateError(f"{label} đã tồn tại.")
+            # Principal còn lại của agent/người cũ (vd agent đã gỡ khỏi Template): áp sẽ bị 409 sau khi admin duyệt, nên báo
+            # ngay lúc đề xuất để model chọn id khác.
+            if agent_id in taken:
+                raise UpdateError(f"{label}: id đã được dùng (agent hoặc người cũ của org); chọn member_id khác.")
             value = _json_content(change)
             if not isinstance(value, dict):
                 raise UpdateError(f"{label}: content là JSON object đủ field của agent mới.")
@@ -316,7 +321,13 @@ def plan_update(engine, org: str, fields: dict[str, Any]) -> UpdatePlan:
             working = candidate
         except ApiError as exc:
             raise UpdateError(f"{exc.code}: {exc.message}") from exc
-    agent_ops, op_items = _plan_agent_ops(working, pin.version, lifecycle) if lifecycle else ([], [])
+    agent_ops, op_items = ([], [])
+    if lifecycle:
+        created = [change.get("id") for change in lifecycle if change.get("op") == "create" and change.get("id")]
+        with engine.connect() as conn:
+            taken = {row[0] for row in conn.execute(
+                select(principals.c.principal_id).where(principals.c.principal_id.in_(created)))} if created else set()
+        agent_ops, op_items = _plan_agent_ops(working, pin.version, lifecycle, taken)
     items = []
     for section, item_id, kind in touched:
         if section not in sections:
@@ -423,7 +434,9 @@ def read_section(services, requester: str, section: str, item_id: str | None) ->
         lines = []
         for item in content.get(section) or []:
             hint = item.get("display_name") or item.get("name") or item.get("title") or item.get("description") or ""
-            lines.append(f"- {item.get(key)}: {str(hint)[:120]}")
+            # Skill gắn cho agent thì agent phải có đủ required_tools (validator); hiện ngay ở danh sách để khỏi đọc từng skill.
+            needs = f" (cần tool: {', '.join(item['required_tools'])})" if item.get("required_tools") else ""
+            lines.append(f"- {item.get(key)}: {str(hint)[:120]}{needs}")
         body = "\n".join(lines) + "\n(đọc chi tiết: template_read với id)"
     text = f"{header}\n{body}"
     return text if len(text) <= READ_MAX_CHARS else text[:READ_MAX_CHARS] + "\n… [đã cắt]"

@@ -52,11 +52,13 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { taskStatusLabel, TERMINAL_RUN_STATUSES } from './apiLabels';
 import { formatPausedSince } from './pausedSince';
 import { MorphIcon } from '../common/MorphIcon';
+import { Skeleton } from '../common/Loading';
 import { ConversationComposer, type ConversationComposerHandle } from './ConversationComposer';
 import { ConversationScrollChrome } from './ConversationScrollChrome';
 import { ConversationRightPane, RoomHeader, type RightPane } from './ConversationPanes';
 import { OpenAgentProfileProvider } from './agentProfileLink';
 import { RegistryAgentProfile } from './RegistryAgentProfile';
+import type { TicketDraft } from './TicketsView';
 import { Markdown } from '../common/Markdown';
 import { CaiMascot } from '../common/CaiMascot';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
@@ -158,6 +160,12 @@ interface ConversationViewProps {
   onStartAgentConversation?: (agentId: string) => void;
   onConfigureAgent?: (agentId: string) => void;
   onOpenConversationById?: (conversationId: string) => void;
+  /** Khi agent chờ quyền: mở form "Tạo ticket" điền sẵn để xin quyền (Spec 065). Không có = người xem không tạo được ticket. */
+  onRequestAccessTicket?: (draft: TicketDraft) => void;
+  /** Người xem có trang Quản trị: mở thẳng tab Role & quyền để tự cấp quyền thay vì gửi ticket. */
+  onOpenAccessSettings?: () => void;
+  /** URL đã trỏ tới một hội thoại có sẵn nhưng hội thoại chưa mở xong (deep link): hiện khung chờ, không hiện màn trống. */
+  opening?: boolean;
 }
 
 /** Câu chào của màn trống (conversation.greeting.<key>), giữa mascot và khung soạn. Mỗi agent một câu cố định theo id
@@ -236,6 +244,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onStartAgentConversation,
   onConfigureAgent,
   onOpenConversationById,
+  onRequestAccessTicket,
+  onOpenAccessSettings,
+  opening = false,
 }) => {
   const { t, i18n } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -781,7 +792,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     if (!sendText(text, [`agent:${agentId}`])) toast(t('intelligentWs.card.busy'), { severity: 'warning' });
   }, [isRoom, refDisplay, sendText, t]);
 
-  const isEmpty = history.length === 0 && outbox.length === 0 && !polling && !error;
+  const isEmpty = history.length === 0 && outbox.length === 0 && !polling && !error && !opening;
+  // Lần đọc đầu của hội thoại có sẵn (deep link, thông báo): khung chờ dạng hàng tin thay cho vùng trắng.
+  const firstLoad = !error && history.length === 0 && outbox.length === 0
+    && (opening || (polling && !!conversation && requests.length === 0));
 
   // Khối hoạt động/bảng mở rộng (poll cập nhật run) làm nội dung cao lên: vẫn bám đáy nếu người dùng đang ở đáy.
   // Bỏ qua lúc sidebar đang trượt (lib/motion.ts): độ rộng khung đổi tức thì theo layout (kỹ thuật FLIP của
@@ -815,13 +829,30 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             || (isRoom && !waitTask)) ? (
             <div role="status" data-testid="reply-to" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 text-xs">
               <MorphIcon icon={CornerUpLeft} size={13} className="flex-none text-[var(--amber)]" />
-              <span className="flex-none font-semibold text-[var(--amber)]">
+              {/* min-w-0 (không flex-none): ở màn hẹp câu trạng thái xuống dòng thay vì tràn khỏi khung soạn. */}
+              <span className="min-w-0 font-semibold text-[var(--amber)]">
                 {replyPending ? t('conversation.wait.replyPending')
                   : debateJudgment ? t('debate.waitBanner')
                   : inputWait.wait_reason === 'access' ? t('conversation.wait.access')
                   : namedReply ? t('taskCards.replyingTo', { number: waitTask!.number, name: refDisplay(inputWait.agent_ref).label })
                   : t('conversation.replyingTo', { name: refDisplay(inputWait.agent_ref).label })}
               </span>
+              {inputWait.wait_reason === 'access' && !replyPending && onOpenAccessSettings && (
+                <button type="button" className="btn primary !h-6 !px-2 text-xs" onClick={onOpenAccessSettings}>
+                  {t('conversation.wait.openAccessSettings')}
+                </button>
+              )}
+              {inputWait.wait_reason === 'access' && !replyPending && onRequestAccessTicket && !onOpenAccessSettings && (
+                <button type="button" className="btn ghost !h-6 !px-2 text-xs"
+                  onClick={() => onRequestAccessTicket({
+                    type: 'access',
+                    title: t('conversation.wait.accessTicketTitle', { name: refDisplay(inputWait.agent_ref).label }),
+                    description: t('conversation.wait.accessTicketBody', {
+                      question: waitQuestion ?? '', link: typeof window === 'undefined' ? '' : window.location.href }),
+                  })}>
+                  {t('conversation.wait.accessTicket')}
+                </button>
+              )}
               {waitQuestion && !replyPending && !debateJudgment && inputWait.wait_reason === 'input' && (
                 <span className="min-w-0 flex-1 truncate text-[var(--muted-foreground)]">“{waitQuestion}”</span>
               )}
@@ -968,7 +999,21 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     requester: string | undefined): { body: React.ReactNode; tools?: React.ReactNode; label: string } => {
     const label = t('conversation.messageFrom', { name: refDisplay(message.author_ref).label });
     // Spec 055 §6: câu trả lời "xem riêng" của người khác chỉ còn một dòng gọn.
-    if (message.withheld) return { body: <WithheldAnswer message={message} />, label };
+    if (message.withheld) {
+      // Ẩn vì thiếu quyền nguồn: cho cách đi tiếp ngay tại tin (xin quyền bằng ticket), không để thành ngõ cụt.
+      const action = message.withheld_reason === 'access' && onRequestAccessTicket ? (
+        <button type="button" className="btn ghost !h-6 !px-2 text-xs"
+          onClick={() => onRequestAccessTicket({
+            type: 'access',
+            title: t('conversation.withheld.ticketTitle', { name: refDisplay(message.author_ref).label }),
+            description: t('conversation.withheld.ticketBody', {
+              link: typeof window === 'undefined' ? '' : window.location.href }),
+          })}>
+          {t('conversation.wait.accessTicket')}
+        </button>
+      ) : undefined;
+      return { body: <WithheldAnswer message={message} action={action} />, label };
+    }
     const isOwnMessage = message.author_ref === currentPersona.id;
     const fromAgent = isAgent(message.author_ref);
     const rawText = message.text ?? t('conversation.attachment');
@@ -1366,8 +1411,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     return withSummaryMarkers(entry, node, summaryPositions, summaryAgentLabel);
   };
 
-  /* Thanh phòng (phản hồi #16/#18): nhóm ảnh thành viên, "Việc đang chạy · N", lọc theo người, bảng tiến độ — vào thanh
-     trên cùng cạnh tên phòng; không có thanh trên cùng thì đứng đầu khung chat. Hội thoại riêng không có thanh phòng. */
+  /* Thanh phòng (phản hồi #16/#18): nhóm ảnh thành viên, "Việc đang chạy · N", lọc theo người, bảng tiến độ — đứng đầu
+     khung chat cạnh tên phòng. Hội thoại riêng không có thanh phòng. */
   const runningTasks: RunningTask[] = !room ? [] : [
     ...requests.flatMap((request): RunningTask[] => {
       const root = request.run_id ? runs[request.run_id] : undefined;
@@ -1505,7 +1550,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     <MentionColorProvider hueOf={personHue}>
     <OpenAgentProfileProvider onOpen={openAgentProfile}>
     <div ref={rootRef} data-chat-layout={chatLayout}
-      className={`relative flex h-[calc(100dvh-var(--topbar-height)-1.5rem)] w-full gap-3 ${chatLayout === 'wide' && !isEmpty ? 'chat-wide' : ''}`}>
+      className={`relative flex h-[calc(100dvh-var(--chrome-top)-0.75rem)] w-full gap-3 ${chatLayout === 'wide' && !isEmpty ? 'chat-wide' : ''}`}>
     {/* Spec 062 (D19, D22): nguồn của vết theo thời gian — không vẽ gì. */}
     {rootRuns.map((run) => (
       <React.Fragment key={`sources-${run.run_id}`}>
@@ -1517,8 +1562,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         thành các dải riêng. */}
     <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--background)]">
       {/* Nút bảng tiến độ: cùng một chỗ ở phòng và chat riêng — góc trên bên phải khung chat, nổi trên luồng tin. */}
-      {progressToggle && <div className="absolute right-3 top-1.5 z-10">{progressToggle}</div>}
-      {/* Phòng: thanh phòng ở thanh trên cùng (một hàng đầu trang); không có thanh trên cùng thì ở đây kèm tên phòng.
+      {/* Nền đặc: ở màn hẹp nút nổi nằm trên chữ của tin, không có nền thì icon lẫn vào chữ. */}
+      {progressToggle && <div className="absolute right-3 top-1.5 z-10 rounded-lg bg-[var(--background)]">{progressToggle}</div>}
+      {/* Phòng: header trong khung chat gồm tên phòng và thanh phòng.
           Hội thoại riêng: header mỏng (có ngay khi có tin, để không nhảy layout khi run đầu tiên bắt đầu) với nút bảng
           tiến độ nằm trong luồng bố cục, không đè lên tin nhắn. */}
       {/* Phòng mà danh sách phòng chưa tải xong (`room` chưa có) vẫn là phòng: header phòng ở trạng thái đang tải, không
@@ -1539,12 +1585,27 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               <Trans i18nKey={`conversation.greeting.${greetingKey(targetAgentId)}`}
                 values={{ agent: refDisplay(targetAgentId).label }}
                 components={{ b: <span className="mention mention-agent whitespace-nowrap !font-bold" style={{
-                  '--mention': MASCOT_COLORS[targetMascotColor].D, '--mention-dark': MASCOT_COLORS[targetMascotColor].A,
+                  '--mention': MASCOT_COLORS[targetMascotColor].T, '--mention-dark': MASCOT_COLORS[targetMascotColor].A,
                 } as React.CSSProperties} /> }} />
             </p>
           </div>
         )}
 
+        {firstLoad && (
+          <div role="status" data-testid="conversation-loading" className="chat-column space-y-5 py-6">
+            <span className="sr-only">{t('conversation.loading')}</span>
+            {[0, 1, 2].map((index) => (
+              <div key={index} aria-hidden="true" className="msg-row">
+                <Skeleton className="h-9 w-9 rounded-[var(--radius-md)]" />
+                <div className="space-y-2 pt-1">
+                  <Skeleton className="h-3 w-28" />
+                  <Skeleton className={`h-3.5 ${index % 2 ? 'w-2/5' : 'w-4/5'}`} />
+                  {index !== 1 && <Skeleton className="h-3.5 w-3/5" />}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         {logNode}
 
       </div>

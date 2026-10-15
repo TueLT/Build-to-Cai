@@ -35,6 +35,7 @@ import { HierarchyTree, type HierarchyNode } from './HierarchyTree';
 import { useRefDisplay } from './identityDisplay';
 import { RowAvatar } from './MessageRow';
 import { TemplateCatalog } from './TemplateCatalog';
+import { isSystemPrincipal } from '../../api/identities';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -573,7 +574,8 @@ function DirectoryTab({ devUser, selectedId, onSelect, onClearSelection, onStart
     (signal) => listMembers({ devUser, signal, kind: kind === 'all' ? undefined : kind }),
     [devUser, kind], undefined, `members:${devUser}:${kind}:all`
   );
-  const everyone = useMemo(() => [...all.values()], [all]);
+  // Principal hệ thống (gateway Telegram…) không phải người: không đếm, không liệt kê trong danh bạ.
+  const everyone = useMemo(() => [...all.values()].filter((member) => !isSystemPrincipal(member.member_id)), [all]);
   const counts = {
     all: everyone.length,
     user: everyone.filter((member) => member.kind === 'user').length,
@@ -582,7 +584,7 @@ function DirectoryTab({ devUser, selectedId, onSelect, onClearSelection, onStart
   // Ô tìm kiếm cập nhật ngay; lọc + vẽ lại danh bạ chạy ở mức ưu tiên thấp, gõ nhanh không bị khựng.
   const deferredSearch = useDeferredValue(search);
   const query = fold(deferredSearch.trim());
-  const items = (page.data?.items ?? []).filter((member) => matchesQuery(member, query));
+  const items = (page.data?.items ?? []).filter((member) => !isSystemPrincipal(member.member_id) && matchesQuery(member, query));
   const people = items.filter((member) => member.kind === 'user');
   // Agent theo tên hiển thị (A01, A02, …) như thanh bên; API trả theo mã.
   const agents = items.filter((member) => member.kind === 'agent').sort(byAgentName);

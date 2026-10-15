@@ -3,7 +3,7 @@
  *
  * - `ownTasks`: mỗi request gốc có số `#n` của viewer còn active/queued (và việc vừa xong vài giây) → một thẻ ghim trên
  *   khung soạn: `#n` · tên việc (tiêu đề kế hoạch, chưa có thì dòng đầu tin yêu cầu, ~60 ký tự) · trạng thái (Đang làm
- *   x/y bước · ❓ Chờ bạn trả lời · Chờ duyệt · Đang dừng · Tạm dừng · Đang xếp hàng · ✓ Xong) · thời lượng. Bấm thẻ → cuộn
+ *   x/y bước · Chờ bạn trả lời · Chờ duyệt · Đang dừng · Tạm dừng · Đang xếp hàng · Xong) · thời lượng. Bấm thẻ → cuộn
  *   tới việc và chèn `#n ` vào khung soạn. Thẻ gộp luôn việc cần làm với việc đó (14/10): nút hành động (Trả lời / Xem &
  *   duyệt / Tiếp tục) và dòng phụ (câu agent hỏi, gợi ý khi tạm dừng) — màn hội thoại dựng qua `extrasOf`.
  * - `routeHashMessage`: "#n <chữ>" của chính requester cho việc còn chạy → câu trả lời (run gốc đang hỏi requester) hoặc
@@ -20,7 +20,7 @@ import { stripCitations } from './displayText';
 import { AgentAvatarBox } from './MessageRow';
 import { useRefDisplay } from './identityDisplay';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
-import { X } from 'lucide';
+import { Check, CircleHelp, X } from 'lucide';
 import { MorphIcon } from '../common/MorphIcon';
 
 export type TaskState = 'working' | 'asking' | 'approval' | 'pausing' | 'paused' | 'queued' | 'done';
@@ -173,7 +173,11 @@ function PinnedTaskCard({ task, runs, viewer, onSelect, extras }: {
           <AgentAvatarBox agentRef={task.request.target_agent_id} size={16} />
           <span className="min-w-0 flex-1 truncate text-[var(--foreground)]">{title}</span>
           <span aria-hidden="true" className="text-[var(--muted-foreground)]">·</span>
-          <span data-testid="pinned-task-status" className={`flex-none ${TONE[task.state]}`}>{status}</span>
+          <span data-testid="pinned-task-status" className={`flex flex-none items-center gap-1 ${TONE[task.state]}`}>
+            {task.state === 'asking' && <MorphIcon icon={CircleHelp} size={12} />}
+            {task.state === 'done' && <MorphIcon icon={Check} size={12} />}
+            {status}
+          </span>
           {duration && task.state !== 'queued' && (
             <span className="flex-none text-[var(--muted-foreground)]">· {duration}</span>
           )}

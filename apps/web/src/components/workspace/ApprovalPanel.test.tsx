@@ -26,8 +26,9 @@ function renderPanel(view: ApprovalView, extra: (url: string) => Response | unde
 describe('ApprovalPanel', () => {
   it('effect: loại, effect type và danh sách ứng viên người nhận', async () => {
     renderPanel(approval({ candidates: [REVIEWER, 'user-sample-reviewer-2'] }));
-    expect(await screen.findByTestId('approval-kind')).toHaveTextContent('Effect của Template');
-    expect(screen.getByText('assign_task')).toBeInTheDocument();
+    expect(await screen.findByTestId('approval-kind')).toHaveTextContent('Việc có tác động');
+    // Mã loại effect không nằm ở cột quyết định (chỉ trong "Chi tiết kỹ thuật").
+    expect(screen.getByRole('complementary', { name: 'Quyết định' })).not.toHaveTextContent('assign_task');
     const candidates = screen.getByRole('region', { name: 'Ứng viên người nhận' });
     const items = within(candidates).getAllByRole('listitem');
     expect(items).toHaveLength(2);
@@ -46,7 +47,7 @@ describe('ApprovalPanel', () => {
     expect(await screen.findByTestId('approval-kind')).toHaveTextContent('Giao việc cho người');
     expect(screen.getByText('Đề xuất giao việc cho')).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText(/Từ chối/));
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi quyết định' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Từ chối' }));
     expect(await screen.findByText(/Đã ghi nhận quyết định/)).toBeInTheDocument();
     const [call] = stub.callsTo('/decisions');
     expect(call.body).toEqual({ proposal_revision: 1, expected_version: 1, choice: 'reject', comment: null });
@@ -99,7 +100,7 @@ describe('ApprovalPanel', () => {
     expect(screen.queryByText('Đề xuất chuyển cho')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText(/Yêu cầu sửa/));
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi quyết định' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu sửa' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('bắt buộc có nội dung góp ý');
     expect(stub.callsTo('/decisions')).toHaveLength(0);
   });
@@ -134,7 +135,8 @@ describe('ApprovalPanel', () => {
     // Không có người nhận: không hiện "Đề xuất chuyển cho".
     expect(screen.queryByText('Đề xuất chuyển cho')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi quyết định' }));
+    fireEvent.click(screen.getByLabelText(/^Duyệt/, { selector: 'input' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Duyệt và cho chạy' }));
     expect(await screen.findByText('Trạng thái gọi tool')).toBeInTheDocument();
     expect(await screen.findByText('Chưa xác nhận kết quả')).toBeInTheDocument();
     expect(screen.getByText(/Platform không tự gọi lại/)).toBeInTheDocument();
@@ -185,6 +187,40 @@ describe('ApprovalPanel', () => {
   it('phiếu quá hạn không cho gửi quyết định', async () => {
     renderPanel(approval({ expires_at: new Date(Date.now() - 1000).toISOString() }));
     expect(await screen.findByText(/đã quá hạn/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Gửi quyết định' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Chọn quyết định|Duyệt và cho chạy/ })).not.toBeInTheDocument();
+  });
+
+  it('không chọn sẵn quyết định: nút gửi bị khóa tới khi chọn, chữ nút đọc đúng lựa chọn', async () => {
+    renderPanel(approval({}));
+    const submit = await screen.findByRole('button', { name: 'Chọn quyết định để gửi' });
+    expect(submit).toBeDisabled();
+    for (const value of ['approve', 'reject', 'revise']) {
+      expect(screen.getByDisplayValue(value)).not.toBeChecked();
+    }
+    fireEvent.click(screen.getByDisplayValue('approve'));
+    expect(screen.getByRole('button', { name: 'Duyệt và cho chạy' })).toBeEnabled();
+  });
+
+  it('bàn phím: focus vào dialog khi mở, Esc đóng, Tab không thoát khỏi dialog', async () => {
+    const onClose = vi.fn();
+    stubFetch((url) => url.endsWith('/api/v1/approvals/prop-1') ? jsonResponse(approval({})) : undefined);
+    render(
+      <WithDirectory>
+        <button type="button">Phía sau</button>
+        <ApprovalPanel proposalId="prop-1" devUser={MANAGER} onClose={onClose} />
+      </WithDirectory>
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Yêu cầu duyệt' });
+    expect(dialog).toHaveFocus();
+    await screen.findByRole('button', { name: 'Chọn quyết định để gửi' });
+
+    const closeButtons = within(dialog).getAllByRole('button', { name: 'Đóng' });
+    closeButtons[closeButtons.length - 1].focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(screen.getByRole('button', { name: 'Phía sau' })).not.toHaveFocus();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

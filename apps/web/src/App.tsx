@@ -1,7 +1,6 @@
 import { WorkspaceStreamContext, useWorkspaceStream } from './api/useWorkspaceStream';
 import { useVisibleRevision } from './lib/pageVisibility';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { setThemePreference, useResolvedTheme } from './lib/theme';
 import { notifyRouteCommitted, withRouteTransition } from './lib/routeTransition';
 import { toggleSidebarCollapsed } from './lib/sidebarCollapse';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams, type NavigateOptions } from 'react-router-dom';
@@ -43,12 +42,14 @@ import { useTaskList } from './api/useTaskList';
 import { useConversation } from './api/useConversation';
 import { listConversations } from './api/client';
 import { Sidebar } from './components/workspace/Sidebar';
-import { Topbar } from './components/workspace/Topbar';
+import { ShellChrome } from './components/workspace/ShellChrome';
+import { ScrollEdges } from './components/common/ScrollEdges';
 import { IntelligentWorkspaceView } from './components/workspace/intelligent/IntelligentWorkspaceView';
 import { ConversationView } from './components/workspace/ConversationView';
 import { threadIdFromPath, threadPath } from './components/workspace/AgentThreads';
 import { TasksView, type TaskScope } from './components/workspace/TasksView';
 import { ticketNumber, useAdminAccessState, useTicketAccess } from './components/workspace/accessProbes';
+import type { TicketDraft } from './components/workspace/TicketsView';
 import { AdminAssistantContext, type AdminAssistant } from './components/workspace/adminAssistant';
 import { AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, MembersView, PageFallback, SettingsView, TelegramLinkPanel, TicketsView }
   from './lazyPages';
@@ -56,7 +57,6 @@ import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
 import { ApprovalPanel } from './components/workspace/ApprovalPanel';
-import { TopbarSlotContext } from './components/workspace/TopbarSlot';
 import { TEMPLATE_CHANGE_REQUESTS_UI } from './lib/features';
 
 
@@ -125,8 +125,12 @@ function TemplateRoute({ devUser }: { devUser: string }) {
 function TicketsRoute({ devUser }: { devUser: string }) {
   const { number } = useParams();
   const navigate = useNavigate();
+  // Bản nháp ticket điền sẵn (vd "Gửi ticket xin quyền" từ khung soạn khi agent chờ quyền); dùng một lần rồi xóa khỏi state.
+  const location = useLocation();
+  const draft = (location.state as { ticketDraft?: TicketDraft } | null)?.ticketDraft ?? null;
   const selected = number && /^\d+$/.test(number) ? Number(number) : null;
-  return <TicketsView devUser={devUser} selected={selected}
+  return <TicketsView devUser={devUser} selected={selected} draft={draft}
+    onDraftUsed={() => navigate(location.pathname, { replace: true, state: null })}
     onSelect={(next) => navigate(next == null ? '/tickets' : `/tickets/${next}`)} />;
 }
 
@@ -306,7 +310,6 @@ function WorkspaceApp({
     if (window.matchMedia?.('(max-width: 767px)').matches) { setIsMobileSidebarOpen((value) => !value); return; }
     toggleSidebarCollapsed();
   }, []);
-  const theme = useResolvedTheme();
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
   // Inspector cần mount trước rồi mới thêm class "open" ở khung hình sau (để CSS transition
@@ -329,6 +332,7 @@ function WorkspaceApp({
   const sidebarWidth = usePanelWidth('cai.sidebar.width', SIDEBAR_MIN_WIDTH);
   const inspectorWidth = usePanelWidth('cai.inspector.width', 320);
   const rafRef = useRef<number>(0);
+  const mainRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (wantInspectorOpen) {
       setIsInspectorClosing(false);
@@ -397,7 +401,7 @@ function WorkspaceApp({
   // của Workspace) cũng ẩn theo cùng cờ; dữ liệu/route giữ nguyên.
   const notifications: NotificationView[] = useMemo(() => (notificationsResource.data?.items ?? [])
     .filter((item) => TEMPLATE_CHANGE_REQUESTS_UI || !item.kind.startsWith('template_change.')),
-  [notificationsResource.data]);
+    [notificationsResource.data]);
 
   const selectedTaskId = selectedTask?.task_id ?? null;
   const taskDetailResource = useApiResource<TaskView | null>(
@@ -413,9 +417,6 @@ function WorkspaceApp({
     signal => listRooms({ devUser, signal }), [devUser], undefined, `rooms:${devUser}`
   );
   const rooms: RoomView[] = roomsResource.data?.items ?? NO_ROOMS;
-  // Phản hồi #16/#18: phòng đang mở → tên phòng ở tiêu đề thanh trên cùng; thanh phòng (thành viên, việc đang chạy) vào chỗ
-  // trống cạnh tiêu đề — một hàng đầu trang thay cho hai.
-  const [topbarSlot, setTopbarSlot] = useState<HTMLElement | null>(null);
   // Agent đích mặc định: agent gửi việc gần nhất → agent ghim đầu tiên → agent điều phối đỉnh tuyến báo cáo; tính lại khi
   // danh bạ/ghim tải xong.
   const defaultAgentId = defaultTargetAgent(directory.agents, directory.members,
@@ -426,11 +427,6 @@ function WorkspaceApp({
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
   const currentRoom = conversation ? rooms.find((item) => item.conversation_id === conversation.conversation_id) : undefined;
-  // Tiêu đề thanh trên cùng ở trang hội thoại: tên phòng, hoặc tên agent của chat riêng (tiêu đề hội thoại, Spec 020, chỉ là
-  // đoạn đầu của nội dung chat nên nằm ở danh sách bên cạnh, không lên thanh trên); chưa có gì thì về nhãn chung của trang.
-  const conversationAgentName = directory.agents.find((agent) =>
-    agent.agent_id === (conversation?.target_agent_id ?? targetAgentId))?.name;
-  const conversationTitle = currentRoom ? `# ${currentRoom.name}` : (conversationAgentName || conversation?.title || undefined);
 
   // Đổi trang thì tự đóng Inspector và drawer sidebar mobile.
   const changePage = useCallback((page: NavPage) => {
@@ -493,7 +489,7 @@ function WorkspaceApp({
   );
 
   const [notificationActionError, setNotificationActionError] = useState<ApiError | null>(null);
-  // `useApiResource` trả object mới mỗi render; callback chỉ phụ thuộc `reload` (ổn định) để Topbar memo có tác dụng.
+  // `useApiResource` trả object mới mỗi render; callback chỉ phụ thuộc `reload` (ổn định) để ShellChrome memo có tác dụng.
   const reloadNotifications = notificationsResource.reload;
 
   const handleMarkNotificationRead = useCallback(
@@ -604,8 +600,6 @@ function WorkspaceApp({
     [goToConversation, openTaskById, handleMarkNotificationRead, navigate, changePage]
   );
 
-  const toggleTheme = useCallback(() => setThemePreference(theme === 'light' ? 'dark' : 'light'), [theme]);
-
   const handleSelectMember = useCallback((memberId: string) => {
     setSelectedMemberId(memberId);
     setSelectedRegistryAgentId(null);
@@ -653,7 +647,7 @@ function WorkspaceApp({
     taskDetailResource.reload(); tasksResource.reload(); notificationsResource.reload();
   }, [taskDetailResource.reload, tasksResource.reload, notificationsResource.reload]);
 
-  // Prop ổn định cho Sidebar/Topbar (React.memo): arrow inline tạo hàm mới mỗi render làm memo vô tác dụng.
+  // Prop ổn định cho Sidebar/ShellChrome (React.memo): arrow inline tạo hàm mới mỗi render làm memo vô tác dụng.
   const conversationItems = conversationsResource.data?.items ?? NO_CONVERSATIONS;
   const startNewConversation = useCallback((agentId?: string) => {
     chat.openConversation(null);
@@ -681,7 +675,6 @@ function WorkspaceApp({
   } : null), [assistantAgent, handleAssignWork, startNewConversation]);
   const closeMobileSidebar = useCallback(() => setIsMobileSidebarOpen(false), []);
   const openRoomFromSidebar = useCallback((room: RoomView) => { void openRoomConversation(room); }, [openRoomConversation]);
-  const toggleInspector = useCallback(() => setIsInspectorOpen((value) => !value), []);
   const widgetLibraryShowing = wantInspectorOpen && showWidgetLibrary && !selectedTask && !selectedMemberId && !selectedRegistryAgentId;
   const toggleWidgetLibrary = useCallback(() => {
     // Đóng: chỉ trượt panel ra; giữ chế độ thư viện để nội dung còn nguyên trong lúc trượt (và mở lại bằng nút panel).
@@ -703,342 +696,346 @@ function WorkspaceApp({
 
   return (
     <AdminAssistantContext.Provider value={adminAssistant}>
-    <DirectoryContext.Provider value={directory}>
-    <PinnedAgentsContext.Provider value={pinnedAgents}>
-    <ApprovalModeContext.Provider value={approvalMode}>
-    <WorkspaceStreamContext.Provider value={stream}>
-    <div
-      className={`app-shell${sidebarWidth.resizing || inspectorWidth.resizing ? ' panel-resizing' : ''}`}
-      style={{ '--sidebar-width': `${sidebarWidth.width}px` } as React.CSSProperties}
-    >
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-md focus:border focus:border-[var(--border)] focus:bg-[var(--background)] focus:px-3 focus:py-2 focus:text-sm focus:shadow-lg">{t('common.skipToContent')}</a>
-      {stream.status === 'fallback' && <div role="status" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamFallback')} <button type="button" className="underline" onClick={stream.retry}>{t('common.reconnect')}</button></div>}
-      {/* Spec 057 (sửa 06/10/2026): kết quả bước kết nối Calendar nối tiếp đăng nhập Google. */}
-      <CalendarChainNotice devUser={devUser} googleEmail={googleEmail} />
-      {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamDenied')} <button type="button" className="underline" onClick={stream.retry}>{t('common.retry')}</button></div>}
-      <Sidebar
-        currentPage={currentPage}
-        onSelectPage={changePage}
-        currentPersona={currentPersona}
-        onLogout={onLogout}
-        pendingTaskCount={pendingTaskCount}
-        agents={directory.agents}
-        activeConversationId={conversation?.conversation_id ?? null}
-        conversations={conversationItems}
-        conversationsLoading={conversationsResource.loading}
-        conversationsError={conversationsResource.error}
-        onReloadConversations={conversationsResource.reload}
-        onNewConversation={startNewConversation}
-        onSelectConversation={openConversation}
-        onDeleteConversation={removeConversation}
-        isMobileOpen={isMobileSidebarOpen}
-        onCloseMobile={closeMobileSidebar}
-        showAdmin={canViewAdmin}
-        navPending={adminAccess === 'unknown'}
-        showSettings
-        showTickets={canUseTickets}
-        activeThreadId={activeThreadId}
-        onOpenThread={openThread}
-        // Admin (có `admin.view`) không dùng phòng chat: ẩn mục "Phòng" ở thanh bên.
-        rooms={canViewAdmin ? NO_ROOMS : rooms}
-        onOpenRoom={openRoomFromSidebar}
-        resizeHandle={sidebarResizeHandle}
-      />
+      <DirectoryContext.Provider value={directory}>
+        <PinnedAgentsContext.Provider value={pinnedAgents}>
+          <ApprovalModeContext.Provider value={approvalMode}>
+            <WorkspaceStreamContext.Provider value={stream}>
+              <div
+                className={`app-shell${sidebarWidth.resizing || inspectorWidth.resizing ? ' panel-resizing' : ''}`}
+                style={{ '--sidebar-width': `${sidebarWidth.width}px` } as React.CSSProperties}
+              >
+                <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-md focus:border focus:border-[var(--border)] focus:bg-[var(--background)] focus:px-3 focus:py-2 focus:text-sm focus:shadow-lg">{t('common.skipToContent')}</a>
+                {stream.status === 'fallback' && <div role="status" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamFallback')} <button type="button" className="underline" onClick={stream.retry}>{t('common.reconnect')}</button></div>}
+                {/* Spec 057 (sửa 06/10/2026): kết quả bước kết nối Calendar nối tiếp đăng nhập Google. */}
+                <CalendarChainNotice devUser={devUser} googleEmail={googleEmail} />
+                {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamDenied')} <button type="button" className="underline" onClick={stream.retry}>{t('common.retry')}</button></div>}
+                <Sidebar
+                  onToggleSidebar={toggleSidebar}
+                  currentPage={currentPage}
+                  onSelectPage={changePage}
+                  currentPersona={currentPersona}
+                  onLogout={onLogout}
+                  pendingTaskCount={pendingTaskCount}
+                  agents={directory.agents}
+                  activeConversationId={conversation?.conversation_id ?? null}
+                  conversations={conversationItems}
+                  conversationsLoading={conversationsResource.loading}
+                  conversationsError={conversationsResource.error}
+                  onReloadConversations={conversationsResource.reload}
+                  onNewConversation={startNewConversation}
+                  onSelectConversation={openConversation}
+                  onDeleteConversation={removeConversation}
+                  isMobileOpen={isMobileSidebarOpen}
+                  onCloseMobile={closeMobileSidebar}
+                  showAdmin={canViewAdmin}
+                  navPending={adminAccess === 'unknown'}
+                  showSettings
+                  showTickets={canUseTickets}
+                  activeThreadId={activeThreadId}
+                  onOpenThread={openThread}
+                  // Admin (có `admin.view`) không dùng phòng chat: ẩn mục "Phòng" ở thanh bên.
+                  rooms={canViewAdmin ? NO_ROOMS : rooms}
+                  onOpenRoom={openRoomFromSidebar}
+                  resizeHandle={sidebarResizeHandle}
+                />
 
-      <TopbarSlotContext.Provider value={currentPage === 'conversation' ? topbarSlot : null}>
-      <div className="app-body">
-        <Topbar
-          currentPage={currentPage}
-          title={currentPage === 'conversation' ? conversationTitle : undefined}
-          slotRef={setTopbarSlot}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          onToggleSidebar={toggleSidebar}
-          isInspectorOpen={wantInspectorOpen}
-          onToggleInspector={toggleInspector}
-          showInspectorToggle={isInspectorRelevantPage && hasInspectorContent}
-          notifications={notifications}
-          notificationsLoading={notificationsResource.loading}
-          // Chỉ lỗi đọc danh sách mới thay danh sách; lỗi thao tác (mở hội thoại/task, đánh dấu đã đọc)
-          // hiện ở vùng nội dung, không được che thông báo của danh tính hiện tại.
-          notificationsError={notificationsResource.error}
-          onReloadNotifications={notificationsResource.reload}
-          onOpenNotificationTarget={handleOpenNotificationTarget}
-          onMarkAllNotificationsRead={markAllNotificationsRead}
-          // Admin không vào được trang Công việc (ADMIN_ALLOWED_PATHS) → footer mở Tickets; không có quyền ticket thì ẩn nút.
-          onViewAllTasks={canViewAdmin ? (canUseTickets ? openTickets : undefined) : openAllTasks}
-          viewAllLabel={canViewAdmin ? t('notifications.viewAllTickets') : undefined}
-        />
-
-        <div className="workspace-container">
-          <main
-            id="main"
-            tabIndex={-1}
-            // isolate: z-index trong nội dung trang (vd. nút bảng tiến độ z-30 của hội thoại) chỉ xếp lớp trong <main>,
-            // không đè lên topbar (popover thông báo) hay Inspector. Modal dùng portal ra body nên không bị nhốt.
-            className={`relative isolate flex-1 focus:outline-none ${
-              currentPage === 'workspace'
-                ? 'overflow-hidden p-0 h-[calc(100vh-var(--topbar-height))]'
-                // Trang Template: cả trang không cuộn, menu mục và form tự cuộn trong khung (todo bố cục trang Template, A).
-                : currentPage === 'template'
-                  ? 'overflow-hidden px-6 pt-2 pb-4 md:px-8 h-[calc(100vh-var(--topbar-height))]'
-                : currentPage === 'conversation'
-                  ? 'overflow-hidden px-6 pt-3 pb-0 md:px-8'
-                  // Thành viên: từ lg khung cố định, danh sách và hồ sơ (cùng các tab Sơ đồ/Template) tự cuộn nên không còn
-                  // thanh cuộn của trang chồng lên thanh của danh sách; dưới lg hai cột chồng nhau, khung vẫn cuộn như trước.
-                  : currentPage === 'members'
-                    ? 'flex h-[calc(100vh-var(--topbar-height))] flex-col overflow-y-auto p-6 pb-0 [scrollbar-gutter:stable] md:p-8 md:pb-0 lg:overflow-hidden'
-                  // Cao đúng khung nhìn để <main> thật sự là vùng cuộn: thiếu chiều cao thì overflow-y-auto
-                  // không cuộn (cả trang cuộn thay), `position: sticky` bên trong không dính.
-                  // Giữ chỗ thanh cuộn: nội dung tải xong dài ra thì không đẩy layout sang ngang.
-                  : `p-6 md:p-8 overflow-y-auto [scrollbar-gutter:stable] h-[calc(100vh-var(--topbar-height))] ${['admin', 'overview'].includes(currentPage) ? 'pt-2 pb-4 md:pt-2 md:pb-4' : ''}`
-            }`}
-          >
-            {notificationActionError && currentPage !== 'conversation' && (
-              <div role="alert" className="mb-3 text-xs text-[var(--red)]">
-                {notificationActionError.message}
-              </div>
-            )}
-            {/* Màn tải muộn (lazyPages.tsx): lần đầu/F5 hiện khung chờ; chuyển trang trong app thì React giữ màn cũ tới khi
+                <div className="app-body">
+                  <div className="workspace-container">
+                    <div className="main-column">
+                      <main
+                        ref={mainRef}
+                        id="main"
+                        tabIndex={-1}
+                        // isolate: z-index trong nội dung trang (vd. nút bảng tiến độ z-30 của hội thoại) chỉ xếp lớp trong <main>,
+                        // không đè lên viên nang/popover thông báo hay Inspector. Modal dùng portal ra body nên không bị nhốt.
+                        // Đệm trên --chrome-top nằm trong vùng cuộn: nội dung trôi dưới viên nang kính khi cuộn.
+                        className={`relative isolate flex-1 focus:outline-none ${currentPage === 'workspace'
+                            ? 'overflow-hidden p-0 pt-[var(--chrome-top)] h-[100dvh]'
+                            // Trang Template: cả trang không cuộn, menu mục và form tự cuộn trong khung (todo bố cục trang Template, A).
+                            : currentPage === 'template'
+                              ? 'overflow-hidden px-6 pb-4 md:px-8 pt-[var(--chrome-top)] h-[100dvh]'
+                              : currentPage === 'conversation'
+                                ? 'overflow-hidden px-6 pb-0 md:px-8 pt-[var(--chrome-top)]'
+                                // Thành viên: từ lg khung cố định, danh sách và hồ sơ (cùng các tab Sơ đồ/Template) tự cuộn nên không còn
+                                // thanh cuộn của trang chồng lên thanh của danh sách; dưới lg hai cột chồng nhau, khung vẫn cuộn như trước.
+                                : currentPage === 'members'
+                                  ? 'flex h-[100dvh] flex-col overflow-y-auto px-6 pb-0 md:px-8 pt-[var(--chrome-top)] [scrollbar-gutter:stable] lg:overflow-hidden'
+                                  // Cao đúng khung nhìn để <main> thật sự là vùng cuộn: thiếu chiều cao thì overflow-y-auto
+                                  // không cuộn (cả trang cuộn thay), `position: sticky` bên trong không dính.
+                                  // Giữ chỗ thanh cuộn: nội dung tải xong dài ra thì không đẩy layout sang ngang.
+                                  : `px-6 md:px-8 pt-[var(--chrome-top)] overflow-y-auto [scrollbar-gutter:stable] h-[100dvh] ${['admin', 'overview'].includes(currentPage) ? 'pb-4' : 'pb-6 md:pb-8'}`
+                          }`}
+                      >
+                        {notificationActionError && currentPage !== 'conversation' && (
+                          <div role="alert" className="mb-3 text-xs text-[var(--red)]">
+                            {notificationActionError.message}
+                          </div>
+                        )}
+                        {/* Màn tải muộn (lazyPages.tsx): lần đầu/F5 hiện khung chờ; chuyển trang trong app thì React giữ màn cũ tới khi
                 chunk về (điều hướng chạy trong transition), không nháy khung chờ. */}
-            <React.Suspense fallback={<PageFallback />}>
-            {canViewAdmin && !ADMIN_ALLOWED_PATHS.some((prefix) => location.pathname.startsWith(prefix)) ? (
-              <Navigate to={pathForPage('overview')} replace />
-            ) : (
-            <Routes>
-              <Route path="/" element={<Navigate to={WORKSPACE_PATH} replace />} />
+                        <React.Suspense fallback={<PageFallback />}>
+                          {canViewAdmin && !ADMIN_ALLOWED_PATHS.some((prefix) => location.pathname.startsWith(prefix)) ? (
+                            <Navigate to={pathForPage('overview')} replace />
+                          ) : (
+                            <Routes>
+                              <Route path="/" element={<Navigate to={WORKSPACE_PATH} replace />} />
 
-              <Route
-                path={WORKSPACE_PATH}
-                element={
-                  <IntelligentWorkspaceView
+                              <Route
+                                path={WORKSPACE_PATH}
+                                element={
+                                  <IntelligentWorkspaceView
+                                    devUser={devUser}
+                                    userName={currentPersona.full}
+                                    tasks={tasks}
+                                    tasksLoading={tasksResource.loading}
+                                    tasksError={tasksResource.error}
+                                    onReloadTasks={tasksResource.reload}
+                                    notifications={notifications}
+                                    notificationsLoading={notificationsResource.loading}
+                                    notificationsError={notificationsResource.error}
+                                    onReloadNotifications={notificationsResource.reload}
+                                    onOpenNotificationTarget={handleOpenNotificationTarget}
+                                    onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
+                                    conversations={conversationsResource.data?.items ?? []}
+                                    conversationsLoading={conversationsResource.loading}
+                                    onOpenConversation={goToConversation}
+                                    onSelectTask={handleSelectTask}
+                                    onViewAllTasks={openAllTasks}
+                                    targetAgentId={targetAgentId}
+                                    onChangeTargetAgent={setTargetAgentId}
+                                    onAssignWork={handleAssignWork}
+                                    sending={sending}
+                                    loadSkills={loadAgentSkills}
+                                    selectedAgentId={selectedRegistryAgentId}
+                                    onSelectAgent={handleSelectRegistryAgent}
+                                    libraryOpen={widgetLibraryShowing}
+                                    onToggleLibrary={toggleWidgetLibrary}
+                                  />
+                                }
+                              />
+
+                              <Route
+                                path="/conversations/:conversationId"
+                                element={
+                                  <ConversationView
+                                    key={conversation?.conversation_id ?? "new"}
+                                    replyPending={Boolean(chat.pendingWait)}
+                                    conversation={conversation}
+                                    targetAgentId={targetAgentId}
+                                    history={history}
+                                    outbox={outbox}
+                                    requests={requests}
+                                    runs={runs}
+                                    sending={sending}
+                                    error={conversationError ?? notificationActionError}
+                                    polling={polling}
+                                    pollExhausted={pollExhausted}
+                                    onResumePolling={startPolling}
+                                    onSendMessage={(text, mentions) => void sendMessage(text, mentions?.length ? { mentions } : undefined)}
+                                    onOpenApproval={setActiveProposalId}
+                                    onReply={(run, text, judgment) => void chat.replyToRun(run, text, judgment)}
+                                    onCancelWaiting={(request) => void chat.cancelWaiting(request)}
+                                    onPauseRequest={(request) => void chat.pause(request)}
+                                    onResumeRequest={(request, text) => void chat.resume(request, text)}
+                                    onSteerRun={(request, run, text, sourceMessageId) => void chat.steer(request, run, text, sourceMessageId)}
+                                    onStopRun={(run) => void chat.stopRun(run)}
+                                    onFollowUpTask={(thread, text) => void sendMessage(text, {
+                                      targetAgentId: thread.to_agent_ref, followUpAssignmentId: thread.thread_id
+                                    })}
+                                    currentPersona={currentPersona}
+                                    loadSkills={loadAgentSkills}
+                                    agentOptions={directory.agents}
+                                    tasks={tasks}
+                                    onOpenTask={(task) => void openTaskById(task.task_id)}
+                                    attachments={chat.attachments}
+                                    onAttachFiles={chat.attachFiles}
+                                    onRemoveAttachment={chat.removeAttachment}
+                                    onAttachExisting={chat.attachExisting}
+                                    uploading={chat.uploading}
+                                    threads={chat.threads}
+                                    onOpenThread={openThread}
+                                    onDecisionAccepted={chat.followDecision}
+                                    room={currentRoom}
+                                    onShareMessage={shareRoomMessage}
+                                    onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
+                                    onConfigureAgent={configureAgent}
+                                    onOpenConversationById={goToConversation}
+                                    opening={!!conversationIdParam && conversationIdParam !== 'new'
+                                      && conversation?.conversation_id !== conversationIdParam}
+                                    onOpenAccessSettings={canViewAdmin
+                                      ? () => navigate(pathForPage('admin'), { state: { adminTab: 'roles' } }) : undefined}
+                                    onRequestAccessTicket={canUseTickets
+                                      ? (draft) => navigate('/tickets', { state: { ticketDraft: draft } }) : undefined}
+                                  />
+                                }
+                              />
+
+                              <Route
+                                path="/conversations/:conversationId/threads/:threadId"
+                                element={
+                                  conversationIdParam && activeThreadId ? (
+                                    <AgentThreadView
+                                      key={`${conversationIdParam}:${activeThreadId}`}
+                                      conversationId={conversationIdParam}
+                                      threadId={activeThreadId}
+                                      devUser={devUser}
+                                      onOpenThread={openThread}
+                                      onOpenConversation={goToConversation}
+                                    />
+                                  ) : <Navigate to="/conversations/new" replace />
+                                }
+                              />
+
+                              <Route
+                                path="/tasks"
+                                element={
+                                  <TasksView
+                                    // Lần mở từ "Xem tất cả công việc" (có state) dựng lại view để áp tab yêu cầu, kể cả khi đang ở /tasks.
+                                    key={requestedTaskScope ? location.key : 'tasks'}
+                                    initialScope={requestedTaskScope}
+                                    tasks={tasks}
+                                    devUser={devUser}
+                                    loading={tasksResource.loading}
+                                    error={tasksResource.error}
+                                    onReload={tasksResource.reload}
+                                    hasMore={tasksResource.hasMore}
+                                    loadingMore={tasksResource.loadingMore}
+                                    onLoadMore={tasksResource.loadMore}
+                                    onSelectTask={handleSelectTask}
+                                    onOpenNewTask={() => setIsNewTaskModalOpen(true)}
+                                    selectedTaskId={selectedTaskId}
+                                  />
+                                }
+                              />
+
+                              {/* Trang Agent đã gộp vào Thành viên (hồ sơ agent, tab Cấu hình); giữ URL cũ chuyển hướng sang đó. */}
+                              <Route path="/agents" element={<Navigate to={pathForPage('members')} replace />} />
+
+                              <Route
+                                path="/members"
+                                element={
+                                  <MembersView devUser={devUser} selectedMemberId={selectedMemberId} onSelectMember={handleSelectMember}
+                                    onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
+                                    configureRequest={configureRequest} onConfigureHandled={() => setConfigureRequest(null)} />
+                                }
+                              />
+
+                              <Route path="/admin" element={<AdminRoute devUser={devUser} />} />
+
+                              {/* Tổng quan và Template của admin là mục riêng ở thanh bên (yêu cầu Project Lead 13/10/2026). */}
+                              <Route path="/overview" element={<AdminOverviewPage devUser={devUser} />} />
+                              <Route path="/template" element={<TemplateRoute devUser={devUser} />} />
+
+                              <Route path="/connections" element={<ConnectionsRedirect />} />
+
+                              <Route path="/settings/*" element={
+                                <SettingsView devUser={devUser} />
+                              } />
+
+                              <Route path="/telegram" element={<TelegramLinkPanel devUser={devUser} />} />
+
+                              <Route path="/tickets" element={<TicketsRoute devUser={devUser} />} />
+                              <Route path="/tickets/:number" element={<TicketsRoute devUser={devUser} />} />
+
+                              <Route path="*" element={<Navigate to={WORKSPACE_PATH} replace />} />
+                            </Routes>
+                          )}
+                        </React.Suspense>
+                      </main>
+                      {/* Trang mà <main> không cuộn (Trang chính, Template, hội thoại) thì hook thấy không cuộn được, hai mép tắt;
+                          vùng cuộn riêng trong các trang đó tự gắn mép. */}
+                      <ScrollEdges scrollRef={mainRef} topHeight="var(--chrome-top)" bottomHeight="32px" />
+                      {/* Sau <main> để Tab đi nội dung trước; viên nang nổi nên thứ tự DOM không ảnh hưởng vị trí. */}
+                      <ShellChrome
+                        onToggleSidebar={toggleSidebar}
+                        notifications={notifications}
+                        notificationsLoading={notificationsResource.loading}
+                        // Chỉ lỗi đọc danh sách mới thay danh sách; lỗi thao tác (mở hội thoại/task, đánh dấu đã đọc)
+                        // hiện ở vùng nội dung, không được che thông báo của danh tính hiện tại.
+                        notificationsError={notificationsResource.error}
+                        onReloadNotifications={notificationsResource.reload}
+                        onOpenNotificationTarget={handleOpenNotificationTarget}
+                        onMarkAllNotificationsRead={markAllNotificationsRead}
+                        // Admin không vào được trang Công việc (ADMIN_ALLOWED_PATHS) → footer mở Tickets; không có quyền ticket thì ẩn nút.
+                        onViewAllTasks={canViewAdmin ? (canUseTickets ? openTickets : undefined) : openAllTasks}
+                        viewAllLabel={canViewAdmin ? t('notifications.viewAllTickets') : undefined}
+                      />
+                    </div>
+
+                    {wantInspectorOpen && (
+                      <div
+                        className="mobile-drawer-backdrop"
+                        onClick={() => setIsInspectorOpen(false)}
+                        aria-hidden="true"
+                      />
+                    )}
+
+                    {isInspectorMounted && (
+                      <div
+                        className={`inspector-wrap${isInspectorSlidIn ? ' open' : ''}${isInspectorDocked ? ' docked' : ''}${isInspectorClosing ? ' closing' : ''}`}
+                        style={{ '--inspector-width': `${inspectorWidth.width}px` } as React.CSSProperties}
+                      >
+                        {isInspectorDocked && (
+                          <PanelResizeHandle side="right" panel={inspectorWidth} label={t('common.resizeInspector')} />
+                        )}
+                        <Inspector
+                          devUser={devUser}
+                          onOpenConversation={goToConversation}
+                          onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
+                          onConfigureAgent={configureAgent}
+                          selectedMemberId={selectedMemberId}
+                          selectedTask={selectedTask}
+                          taskDetail={taskDetailResource.data}
+                          taskDetailLoading={taskDetailResource.loading}
+                          taskDetailError={taskDetailResource.error}
+                          onReloadTaskDetail={taskDetailResource.reload}
+                          onTaskChanged={refreshTasks}
+                          onClose={() => setIsInspectorOpen(false)}
+                          onSelectMember={handleSelectMember}
+                          onSelectTask={handleSelectTask}
+                          allTasks={tasks}
+                          registryAgentId={selectedRegistryAgentId}
+                          onSelectRegistryAgent={handleSelectRegistryAgent}
+                          widgetLibrary={showWidgetLibrary}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <NewTaskModal
+                  isOpen={isNewTaskModalOpen}
+                  agents={directory.agents}
+                  agentsError={directory.agentsError}
+                  onClose={() => setIsNewTaskModalOpen(false)}
+                  targetAgentId={targetAgentId}
+                  onChangeTargetAgent={setTargetAgentId}
+                  sending={sending}
+                  error={conversationError}
+                  onSubmit={(text) => {
+                    setIsNewTaskModalOpen(false);
+                    handleAssignWork(text);
+                  }}
+                />
+
+                {activeProposalId && (
+                  <ApprovalPanel
+                    key={activeProposalId}
+                    proposalId={activeProposalId}
+                    onAccepted={chat.followDecision}
                     devUser={devUser}
-                    userName={currentPersona.full}
-                    tasks={tasks}
-                    tasksLoading={tasksResource.loading}
-                    tasksError={tasksResource.error}
-                    onReloadTasks={tasksResource.reload}
-                    notifications={notifications}
-                    notificationsLoading={notificationsResource.loading}
-                    notificationsError={notificationsResource.error}
-                    onReloadNotifications={notificationsResource.reload}
-                    onOpenNotificationTarget={handleOpenNotificationTarget}
-                    onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
-                    conversations={conversationsResource.data?.items ?? []}
-                    conversationsLoading={conversationsResource.loading}
-                    onOpenConversation={goToConversation}
-                    onSelectTask={handleSelectTask}
-                    onViewAllTasks={openAllTasks}
-                    targetAgentId={targetAgentId}
-                    onChangeTargetAgent={setTargetAgentId}
-                    onAssignWork={handleAssignWork}
-                    sending={sending}
-                    loadSkills={loadAgentSkills}
-                    selectedAgentId={selectedRegistryAgentId}
-                    onSelectAgent={handleSelectRegistryAgent}
-                    libraryOpen={widgetLibraryShowing}
-                    onToggleLibrary={toggleWidgetLibrary}
+                    onClose={() => {
+                      setActiveProposalId(null);
+                      tasksResource.reload();
+                      notificationsResource.reload();
+                    }}
                   />
-                }
-              />
-
-              <Route
-                path="/conversations/:conversationId"
-                element={
-                  <ConversationView
-                    key={conversation?.conversation_id ?? "new"}
-                    replyPending={Boolean(chat.pendingWait)}
-                    conversation={conversation}
-                    targetAgentId={targetAgentId}
-                    history={history}
-                    outbox={outbox}
-                    requests={requests}
-                    runs={runs}
-                    sending={sending}
-                    error={conversationError ?? notificationActionError}
-                    polling={polling}
-                    pollExhausted={pollExhausted}
-                    onResumePolling={startPolling}
-                    onSendMessage={(text, mentions) => void sendMessage(text, mentions?.length ? { mentions } : undefined)}
-                    onOpenApproval={setActiveProposalId}
-                    onReply={(run, text, judgment) => void chat.replyToRun(run, text, judgment)}
-                    onCancelWaiting={(request) => void chat.cancelWaiting(request)}
-                    onPauseRequest={(request) => void chat.pause(request)}
-                    onResumeRequest={(request, text) => void chat.resume(request, text)}
-                    onSteerRun={(request, run, text, sourceMessageId) => void chat.steer(request, run, text, sourceMessageId)}
-                    onStopRun={(run) => void chat.stopRun(run)}
-                    onFollowUpTask={(thread, text) => void sendMessage(text, {
-                      targetAgentId: thread.to_agent_ref, followUpAssignmentId: thread.thread_id })}
-                    currentPersona={currentPersona}
-                    loadSkills={loadAgentSkills}
-                    agentOptions={directory.agents}
-                    tasks={tasks}
-                    onOpenTask={(task) => void openTaskById(task.task_id)}
-                    attachments={chat.attachments}
-                    onAttachFiles={chat.attachFiles}
-                    onRemoveAttachment={chat.removeAttachment}
-                    onAttachExisting={chat.attachExisting}
-                    uploading={chat.uploading}
-                    threads={chat.threads}
-                    onOpenThread={openThread}
-                    onDecisionAccepted={chat.followDecision}
-                    room={currentRoom}
-                    onShareMessage={shareRoomMessage}
-                    onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
-                    onConfigureAgent={configureAgent}
-                    onOpenConversationById={goToConversation}
-                  />
-                }
-              />
-
-              <Route
-                path="/conversations/:conversationId/threads/:threadId"
-                element={
-                  conversationIdParam && activeThreadId ? (
-                    <AgentThreadView
-                      key={`${conversationIdParam}:${activeThreadId}`}
-                      conversationId={conversationIdParam}
-                      threadId={activeThreadId}
-                      devUser={devUser}
-                      onOpenThread={openThread}
-                      onOpenConversation={goToConversation}
-                    />
-                  ) : <Navigate to="/conversations/new" replace />
-                }
-              />
-
-              <Route
-                path="/tasks"
-                element={
-                  <TasksView
-                    // Lần mở từ "Xem tất cả công việc" (có state) dựng lại view để áp tab yêu cầu, kể cả khi đang ở /tasks.
-                    key={requestedTaskScope ? location.key : 'tasks'}
-                    initialScope={requestedTaskScope}
-                    tasks={tasks}
-                    devUser={devUser}
-                    loading={tasksResource.loading}
-                    error={tasksResource.error}
-                    onReload={tasksResource.reload}
-                    hasMore={tasksResource.hasMore}
-                    loadingMore={tasksResource.loadingMore}
-                    onLoadMore={tasksResource.loadMore}
-                    onSelectTask={handleSelectTask}
-                    onOpenNewTask={() => setIsNewTaskModalOpen(true)}
-                    selectedTaskId={selectedTaskId}
-                  />
-                }
-              />
-
-              {/* Trang Agent đã gộp vào Thành viên (hồ sơ agent, tab Cấu hình); giữ URL cũ chuyển hướng sang đó. */}
-              <Route path="/agents" element={<Navigate to={pathForPage('members')} replace />} />
-
-              <Route
-                path="/members"
-                element={
-                  <MembersView devUser={devUser} selectedMemberId={selectedMemberId} onSelectMember={handleSelectMember}
-                    onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
-                    configureRequest={configureRequest} onConfigureHandled={() => setConfigureRequest(null)} />
-                }
-              />
-
-              <Route path="/admin" element={<AdminRoute devUser={devUser} />} />
-
-              {/* Tổng quan và Template của admin là mục riêng ở thanh bên (yêu cầu Project Lead 13/10/2026). */}
-              <Route path="/overview" element={<AdminOverviewPage devUser={devUser} />} />
-              <Route path="/template" element={<TemplateRoute devUser={devUser} />} />
-
-              <Route path="/connections" element={<ConnectionsRedirect />} />
-
-              <Route path="/settings/*" element={
-                <SettingsView devUser={devUser} />
-              } />
-
-              <Route path="/telegram" element={<TelegramLinkPanel devUser={devUser} />} />
-
-              <Route path="/tickets" element={<TicketsRoute devUser={devUser} />} />
-              <Route path="/tickets/:number" element={<TicketsRoute devUser={devUser} />} />
-
-              <Route path="*" element={<Navigate to={WORKSPACE_PATH} replace />} />
-            </Routes>
-            )}
-            </React.Suspense>
-          </main>
-
-          {wantInspectorOpen && (
-            <div
-              className="mobile-drawer-backdrop"
-              onClick={() => setIsInspectorOpen(false)}
-              aria-hidden="true"
-            />
-          )}
-
-          {isInspectorMounted && (
-            <div
-              className={`inspector-wrap${isInspectorSlidIn ? ' open' : ''}${isInspectorDocked ? ' docked' : ''}${isInspectorClosing ? ' closing' : ''}`}
-              style={{ '--inspector-width': `${inspectorWidth.width}px` } as React.CSSProperties}
-            >
-              {isInspectorDocked && (
-                <PanelResizeHandle side="right" panel={inspectorWidth} label={t('common.resizeInspector')} />
-              )}
-              <Inspector
-                devUser={devUser}
-                onOpenConversation={goToConversation}
-                onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
-                onConfigureAgent={configureAgent}
-                selectedMemberId={selectedMemberId}
-                selectedTask={selectedTask}
-                taskDetail={taskDetailResource.data}
-                taskDetailLoading={taskDetailResource.loading}
-                taskDetailError={taskDetailResource.error}
-                onReloadTaskDetail={taskDetailResource.reload}
-                onTaskChanged={refreshTasks}
-                onClose={() => setIsInspectorOpen(false)}
-                onSelectMember={handleSelectMember}
-                onSelectTask={handleSelectTask}
-                allTasks={tasks}
-                registryAgentId={selectedRegistryAgentId}
-                onSelectRegistryAgent={handleSelectRegistryAgent}
-                widgetLibrary={showWidgetLibrary}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-      </TopbarSlotContext.Provider>
-
-      <NewTaskModal
-        isOpen={isNewTaskModalOpen}
-        agents={directory.agents}
-        agentsError={directory.agentsError}
-        onClose={() => setIsNewTaskModalOpen(false)}
-        targetAgentId={targetAgentId}
-        onChangeTargetAgent={setTargetAgentId}
-        sending={sending}
-        error={conversationError}
-        onSubmit={(text) => {
-          setIsNewTaskModalOpen(false);
-          handleAssignWork(text);
-        }}
-      />
-
-      {activeProposalId && (
-        <ApprovalPanel
-          key={activeProposalId}
-          proposalId={activeProposalId}
-          onAccepted={chat.followDecision}
-          devUser={devUser}
-          onClose={() => {
-            setActiveProposalId(null);
-            tasksResource.reload();
-            notificationsResource.reload();
-          }}
-        />
-      )}
-    </div>
-    </WorkspaceStreamContext.Provider>
-    </ApprovalModeContext.Provider>
-    </PinnedAgentsContext.Provider>
-    </DirectoryContext.Provider>
+                )}
+              </div>
+            </WorkspaceStreamContext.Provider>
+          </ApprovalModeContext.Provider>
+        </PinnedAgentsContext.Provider>
+      </DirectoryContext.Provider>
     </AdminAssistantContext.Provider>
   );
 }

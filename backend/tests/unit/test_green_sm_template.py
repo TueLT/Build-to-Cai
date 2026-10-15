@@ -10,6 +10,7 @@ không có DB (validate/discover chỉ cần tools/list).
 """
 
 import json
+import os
 import re
 
 import pytest
@@ -120,6 +121,12 @@ INDEXED = {"gsm-doi-xe", "gsm-ky-thuat", "gsm-tram-sac", "gsm-dieu-phoi", "gsm-k
 
 def env_folders(names: list[str]) -> list[str]:
     return [f"env:GSM_DRIVE_{name}" for name in names]
+
+
+# A01 điều phối bind 15 skill (scheduling-meetings/scheduling-routines tách khỏi instructions, tổng ~13.500 token):
+# cap tổng skill mặc định 12000 là đề xuất chưa chốt (template/validate.py) nên test chạy Template thật với cap đã
+# nâng như .env local; số này phải khớp CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS trong .env.
+os.environ.setdefault("CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS", "16000")
 
 
 @pytest.fixture(scope="module")
@@ -396,9 +403,11 @@ def test_effects_skills_and_shift_start_triggers(loaded):
     # Spec 062 (sửa đổi 10/10/2026): skill planning-work đi cùng tool plan_update (chỉ A01).
     # Spec 065: A01 gửi ticket (filing-tickets); trợ lý quản trị xử lý ticket (handling-tickets).
     # Spec 067 §2: A01 dựng dashboard HTML (building-dashboards). Spec 068: A01 dựng thẻ widget (rendering-widgets).
+    # Tách lịch họp/routine khỏi instructions A01 thành skill (scheduling-meetings, scheduling-routines).
     assert set(members[A01].skills) == {"planning-work", "analyzing-kpi-root-causes", "scheduling-maintenance", *WS_SKILLS,
-                                        *OFFICE_SKILLS, "filing-tickets", "building-dashboards", "rendering-widgets"}
-    assert members[PA].skills == ("handling-tickets", "administering-template") and not members[PA].effects
+                                        *OFFICE_SKILLS, "filing-tickets", "scheduling-meetings", "scheduling-routines",
+                                        "building-dashboards", "rendering-widgets"}
+    assert members[PA].skills == ("handling-tickets", "administering-template", "onboarding-teams") and not members[PA].effects
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
         A02: ("computing-vehicle-metrics", *WS_SKILLS, *OFFICE_SKILLS),
         A03: ("computing-charging-metrics", *WS_SKILLS, *OFFICE_SKILLS),
@@ -416,8 +425,9 @@ def test_default_roles_d07(loaded):
         DIRECTOR: ("giam-doc-van-hanh",), MANAGER: ("quan-ly-doi-xe",),
         "user-fleet-workshop": ("truong-xuong",),
         # Tài khoản demo giữ gần như mọi role của Template để kiểm thử mọi màn hình (quyết định khi mở Spec 056); không giữ
-        # role nhận việc/cảnh báo (truong-xuong, quan-ly-doi-xe) để người nhận có đúng một người (12/10/2026).
-        ADMIN: ("giam-doc-van-hanh", "org-admin"),
+        # role nhận việc/cảnh báo (truong-xuong, quan-ly-doi-xe, giam-doc-van-hanh) để người nhận có đúng một người
+        # (12/10/2026, giam-doc-van-hanh từ 15/10/2026).
+        ADMIN: ("org-admin",),
         # Principal hệ thống của Telegram gateway cho org này (Spec 027, một bot một org).
         "user-telegram-gateway-fleet": ("org-admin",)}
     # Role nhận của mỗi effect giao việc/cảnh báo có đúng một người — không thì agent phải hỏi "giao cho ai" (A05 đầu ca).
@@ -619,13 +629,20 @@ def policy_grants(template, profiles):
 
 def test_a01_books_meetings_in_real_time(loaded):
     """Spec 057 §6 (sửa 05/10): A01 đặt lịch họp trực tiếp — giờ thật (không sim_now), hỏi lại khi thiếu thời lượng/người,
-    đề xuất ≤ 3 khung, luôn nói ai chưa biết lịch rảnh; không còn agent "Lịch họp"."""
-    members = agents(loaded[0])
+    đề xuất ≤ 3 khung, luôn nói ai chưa biết lịch rảnh; không còn agent "Lịch họp". Quy trình nằm ở skill
+    scheduling-meetings (tách khỏi instructions A01), instructions chỉ trỏ tới skill."""
+    template, _ = loaded
+    members = agents(template)
     assert "gsm-lich-hop" not in members
-    text = " ".join(members[A01].instructions.split())
+    assert "scheduling-meetings" in members[A01].skills
+    skill = {s.skill_id: s for s in template.skills}
+    assert "scheduling-meetings" in skill
+    text = " ".join(skill["scheduling-meetings"].instructions.split())
     for phrase in ("giờ thật", "KHÔNG theo sim_now", "hỏi lại", "tối đa 3 khung giờ", "chưa biết lịch rảnh",
                    "Cài đặt › Kết nối", "not_organizer"):
         assert phrase in text, phrase
+    a01_text = " ".join(members[A01].instructions.split())
+    assert "scheduling-meetings" in a01_text
 
 
 # --- Spec 068 §8.2, §8.5: thẻ Template dashboard-doi-xe, mẫu bố cục của skill rendering-widgets ---

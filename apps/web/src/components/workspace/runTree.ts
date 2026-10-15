@@ -1,4 +1,5 @@
 import type { RunView } from '../../api/client';
+import i18n from '../../i18n';
 
 /** Toàn bộ run con (mọi cấp) dưới run gốc, kèm độ sâu; chặn vòng lặp child_refs. */
 export function descendantRuns(root: RunView, runs: Record<string, RunView>): { run: RunView; depth: number }[] {
@@ -19,8 +20,9 @@ export function descendantRuns(root: RunView, runs: Record<string, RunView>): { 
  * `formatLatency` (agentStats.tsx) cho độ trễ ở bảng thống kê. */
 export function formatElapsed(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
-  if (seconds < 60) return `${seconds}s`;
+  // Đơn vị theo ngôn ngữ giao diện (vi: "3 phút 5 giây", en: "3m 05s"), không trộn đơn vị tiếng Anh vào chữ tiếng Việt.
+  if (seconds < 60) return i18n.t('common.duration.s', { s: seconds });
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`;
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+  if (minutes < 60) return i18n.t('common.duration.ms', { m: minutes, s: seconds % 60, ss: String(seconds % 60).padStart(2, '0') });
+  return i18n.t('common.duration.hm', { h: Math.floor(minutes / 60), m: minutes % 60, mm: String(minutes % 60).padStart(2, '0') });
 }

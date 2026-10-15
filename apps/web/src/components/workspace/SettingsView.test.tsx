@@ -190,7 +190,7 @@ describe('SettingsView (Spec 033)', () => {
       </MemoryRouter>);
     const nav = screen.getByRole('navigation', { name: 'Mục cài đặt' });
     // Mục Model hiện sau khi probe quyền trả về (bất đồng bộ).
-    await waitFor(() => expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Model', 'Kết nối', 'Chế độ duyệt', 'Giao diện chat']));
+    await waitFor(() => expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Model', 'Kết nối', 'Chế độ duyệt', 'Giao diện']));
     expect(await screen.findByRole('spinbutton', { name: /token đầu ra/ })).toBeInTheDocument();
     fireEvent.click(within(nav).getByRole('link', { name: 'Kết nối' }));
     expect(await screen.findByRole('heading', { name: 'Tài khoản Google của bạn' })).toBeInTheDocument();
@@ -208,7 +208,7 @@ describe('SettingsView (Spec 033)', () => {
         <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} />} /></Routes>
       </MemoryRouter>);
     expect(within(screen.getByRole('navigation', { name: 'Mục cài đặt' })).getAllByRole('link').map((link) => link.textContent))
-      .toEqual(['Kết nối', 'Chế độ duyệt', 'Giao diện chat']);
+      .toEqual(['Kết nối', 'Chế độ duyệt', 'Giao diện']);
     expect(await screen.findByRole('heading', { name: 'Tài khoản Google của bạn' })).toBeInTheDocument();
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
   });
@@ -218,7 +218,7 @@ describe('SettingsView (Spec 033)', () => {
       currentPage: 'workspace' as const, onSelectPage: vi.fn(), currentPersona: DEV_PERSONAS[MANAGER],
       onLogout: vi.fn(), pendingTaskCount: 0, agents: [], conversations: [], conversationsLoading: false,
       conversationsError: null, onReloadConversations: vi.fn(), onNewConversation: vi.fn(), onSelectConversation: vi.fn(),
-      isMobileOpen: false, onCloseMobile: vi.fn(),
+      isMobileOpen: false, onCloseMobile: vi.fn(), onToggleSidebar: vi.fn(),
     };
     const { rerender } = render(<MemoryRouter><Sidebar {...props} /></MemoryRouter>);
     expect(screen.queryByRole('button', { name: 'Cài đặt' })).not.toBeInTheDocument();
@@ -266,6 +266,18 @@ describe('ChatAppearanceSettings', () => {
         <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} />} /></Routes>
       </MemoryRouter>);
     expect(await screen.findByRole('radiogroup', { name: 'Giao diện chat' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Giao diện chat' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Giao diện' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('chọn English đổi ngôn ngữ ngay, rồi trả về Tiếng Việt', async () => {
+    renderWithToaster(<ChatAppearanceSettings />);
+    try {
+      fireEvent.click(screen.getByRole('radio', { name: 'English' }));
+      expect(await screen.findByRole('radiogroup', { name: 'Language' })).toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: 'English' })).toBeChecked();
+    } finally {
+      fireEvent.click(screen.getByRole('radio', { name: 'Tiếng Việt' }));
+    }
+    expect(await screen.findByRole('radiogroup', { name: 'Ngôn ngữ' })).toBeInTheDocument();
   });
 });

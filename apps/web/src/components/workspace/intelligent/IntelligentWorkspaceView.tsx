@@ -7,13 +7,15 @@ import {
   ArrowUp, Building2, Ellipsis, GripVertical, LayoutGrid, LibraryBig, MessageSquare, Plus, RotateCcw, Sparkles, Trash2, X,
 } from 'lucide';
 import { asApiError, type UserWidgetView, type WorkspaceLayoutItem } from '../../../api/client';
-import { useDirectory } from '../../../api/useDirectory';
+import { hasNoAgentAccess, useDirectory } from '../../../api/useDirectory';
 import { ChatComposer } from '../../common/ChatComposer';
 import { Dropdown } from '../../common/Dropdown';
 import { Modal } from '../../common/Modal';
 import { InlineAlert } from '../../common/InlineAlert';
+import { NoAccessNotice } from '../../common/NoAccessNotice';
 import { toast } from '../../common/Toaster';
 import { MorphIcon } from '../../common/MorphIcon';
+import { ScrollEdges } from '../../common/ScrollEdges';
 import { useMediaQuery } from '../ConversationParts';
 import { useRefDisplay, useHumanizeRefs } from '../identityDisplay';
 import type { WorkspaceViewProps } from '../WorkspaceView';
@@ -123,7 +125,10 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const { t, i18n } = useTranslation();
   const refDisplay = useRefDisplay();
   const humanize = useHumanizeRefs();
-  const { agents } = useDirectory();
+  const directory = useDirectory();
+  const { agents } = directory;
+  // Chưa chạy được agent nào (tài khoản chưa được gắn role): lời nhắn chờ cấp quyền thay cho lỗi 403 và ô giao việc.
+  const noAccess = hasNoAgentAccess(directory);
   const librarySlot = useWidgetLibrarySlot();
 
   const workspace = useWorkspace(devUser);
@@ -413,14 +418,18 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
 
   // ---------- dữ liệu widget platform ----------
   const unread = notifications.filter((item) => !item.read_at);
-  const waiting = tasks.filter((task) => task.status === 'waiting');
+  // Cùng tập với badge Công việc: việc đang chờ, cộng việc giao cho chính mình còn chờ nhận (plan UI/UX 14/10, T5).
+  const waiting = tasks.filter((task) => task.status === 'waiting' || (task.status === 'open' && task.assignee_ref === devUser));
+  // Hội thoại có agent đang chờ chính mình trả lời / cấp quyền: luôn là việc cần làm, kể cả khi thông báo đã đọc.
+  const asking = conversations.filter((item) => item.waiting_reason);
   const platformTitle = (ref: PlatformRef) => t(`intelligentWs.platform.${ref.split(':')[1]}`);
 
   const renderPlatform = (ref: PlatformRef, size: WidgetSize) => {
     switch (ref) {
       case 'platform:action':
-        return <ActionWidget size={size} unread={unread} waiting={waiting} humanize={humanize} refLabel={(id) => refDisplay(id).label}
-          onOpenNotification={onOpenNotificationTarget} onSelectTask={onSelectTask} />;
+        return <ActionWidget size={size} unread={unread} waiting={waiting} asking={asking} humanize={humanize}
+          refLabel={(id) => refDisplay(id).label} onOpenNotification={onOpenNotificationTarget} onSelectTask={onSelectTask}
+          onOpenConversation={onOpenConversation} />;
       case 'platform:overview':
         return <OverviewWidget size={size} tasks={tasks} refLabel={(id) => refDisplay(id).label} />;
       case 'platform:agents':
@@ -594,6 +603,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   return (
     // Bắt ở pha capture: lưới chặn lan sự kiện kéo thả, vẫn phải tự cuộn khi kéo từ thư viện qua lưới.
     // overflow-x-hidden: widget đang kéo ra ngoài lưới (về phía thư viện) không làm hiện thanh cuộn ngang.
+    <div className="relative h-full">
     <div ref={scroller} className="flex h-full flex-col overflow-y-auto overflow-x-hidden bg-[var(--background)] px-4 pt-6 sm:px-6"
       onDragOverCapture={(event) => { if (drag) autoScroll(event.clientY); }}
       onDropCapture={stopAutoScroll}>
@@ -619,7 +629,8 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
           </div>
         </header>
 
-        {workspace.error && (
+        {noAccess && <NoAccessNotice onReload={() => window.location.reload()} />}
+        {workspace.error && !noAccess && (
           <div role="alert" className="flex items-center gap-2 rounded-lg bg-[var(--red-soft)] px-3 py-2 text-xs text-[var(--red)]">
             <span className="flex-1">{t('intelligentWs.loadFailed')} {workspaceErrorMessage(workspace.error)}</span>
             <button type="button" className="btn ghost !h-6 text-xs" onClick={workspace.reload}>{t('intelligentWs.run.retry')}</button>
@@ -713,7 +724,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             </GridLayout>}
           </div>
 
-          <div
+          {!noAccess && <div
             className={`flex min-h-[88px] items-center justify-center rounded-xl border border-dashed text-xs transition ${
               drag?.from === 'library' && overEnd ? 'border-[var(--selected)] bg-[var(--selected-soft)] text-[var(--foreground)]' : 'border-[var(--border)] text-[var(--muted-foreground)]'
             }`}
@@ -722,15 +733,15 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             onDrop={dropAtEnd}
           >
             {workspace.loading ? t('intelligentWs.loading') : pool.length === 0 && newRuns.length === 0 ? t('intelligentWs.emptyPool') : t('intelligentWs.dropHere')}
-          </div>
+          </div>}
         </section>
       </div>
 
       {/* Render vào panel phải khi khung thư viện còn trên màn (kể cả lúc đang trượt ra). */}
       {librarySlot && createPortal(library, librarySlot)}
 
-      {/* Giao việc: giữ như workspace cũ. */}
-      <section aria-label={t('workspace.send')} className="sticky bottom-0 z-20 -mx-4 mt-5 border-t border-[var(--border)] bg-[var(--background)] px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">
+      {/* Giao việc: giữ như workspace cũ. Ẩn khi chưa chạy được agent nào (không gợi ý agent không được phép). */}
+      {!noAccess && <section aria-label={t('workspace.send')} className="sticky bottom-0 z-20 -mx-4 mt-5 border-t border-[var(--border)] bg-[var(--background)] px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">
         <div className="mx-auto w-full max-w-6xl space-y-2">
           <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
             <span>{t('workspace.assignTo')}</span>
@@ -753,7 +764,10 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             }
           />
         </div>
-      </section>
+      </section>}
+    </div>
+    {/* Chỉ mép trên: đáy đã có thanh giao việc nền đặc. */}
+    <ScrollEdges scrollRef={scroller} edges="top" />
     </div>
   );
 };

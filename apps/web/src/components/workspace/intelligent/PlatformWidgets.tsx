@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Bell, Hash, Hourglass, PauseCircle, XCircle } from 'lucide';
+import { AlertCircle, Bell, CircleHelp, Hash, Hourglass, PauseCircle, XCircle } from 'lucide';
 import type { ConversationView, NotificationView, TaskView } from '../../../api/client';
 import { agentMascotColor } from '../../../lib/agentMascotColor';
 import { uiLocale } from '../../../lib/locale';
@@ -18,12 +18,13 @@ import type { WidgetBlock, WidgetSize } from './widgetSpec';
 
 // ---------- Cần bạn xử lý ----------
 
-type ActionCategory = 'approve' | 'failed' | 'info' | 'waiting';
+type ActionCategory = 'approve' | 'answer' | 'failed' | 'info' | 'waiting';
 
-const CATEGORY_ORDER: ActionCategory[] = ['approve', 'failed', 'info', 'waiting'];
+const CATEGORY_ORDER: ActionCategory[] = ['approve', 'answer', 'failed', 'info', 'waiting'];
 
 const CATEGORY_VIEW: Record<ActionCategory, { icon: typeof AlertCircle; text: string; soft: string }> = {
   approve: { icon: AlertCircle, text: 'text-[var(--amber)]', soft: 'bg-[var(--amber-soft)]' },
+  answer: { icon: CircleHelp, text: 'text-[var(--amber)]', soft: 'bg-[var(--amber-soft)]' },
   failed: { icon: XCircle, text: 'text-[var(--red)]', soft: 'bg-[var(--red-soft)]' },
   info: { icon: Bell, text: 'text-[var(--info)]', soft: 'bg-[var(--info-soft)]' },
   waiting: { icon: Hourglass, text: 'text-[var(--muted-foreground)]', soft: 'bg-[var(--secondary)]' },
@@ -45,21 +46,38 @@ interface ActionItem {
   openLabel: string;
 }
 
-export function ActionWidget({ size, unread, waiting, humanize, refLabel, onOpenNotification, onSelectTask }: {
+export function ActionWidget({ size, unread, waiting, asking = [], humanize, refLabel, onOpenNotification, onSelectTask,
+  onOpenConversation }: {
   size: WidgetSize;
   unread: NotificationView[]; waiting: TaskView[]; humanize: (text: string) => string; refLabel: (ref: string) => string;
+  /** Hội thoại có agent đang chờ chính người xem trả lời hoặc cấp quyền (`waiting_reason` của danh sách hội thoại). */
+  asking?: ConversationView[];
   onOpenNotification: (item: NotificationView) => void; onSelectTask: (task: TaskView) => void;
+  onOpenConversation?: (conversationId: string) => void;
 }) {
   const { t } = useTranslation();
-  if (!unread.length && !waiting.length) return <p className="py-2 text-xs text-[var(--muted-foreground)]">{t('workspace.noActionItems')}</p>;
+  // Thông báo "chờ quyền" của hội thoại đã có trong nhóm "Chờ bạn trả lời" thì không lặp lại.
+  const askingIds = new Set(asking.map((item) => item.conversation_id));
+  const notes = unread.filter((item) => !(item.kind === 'access.requested' && askingIds.has(item.target_ref)));
+  if (!notes.length && !waiting.length && !asking.length) {
+    return <p className="py-2 text-xs text-[var(--muted-foreground)]">{t('workspace.noActionItems')}</p>;
+  }
 
   const items: ActionItem[] = [
-    ...unread.map((item) => ({
+    ...asking.map((item) => ({
+      key: `asking:${item.conversation_id}`, category: 'answer' as const,
+      text: t(item.waiting_reason === 'access' ? 'intelligentWs.action.accessWait' : 'intelligentWs.action.inputWait',
+        { name: refLabel(item.target_agent_id) }),
+      meta: item.title ?? undefined,
+      open: () => onOpenConversation?.(item.conversation_id), openLabel: t('workspace.openChat'),
+    })),
+    ...notes.map((item) => ({
       key: item.notification_id, category: notificationCategory(item.kind), text: humanize(item.summary),
       open: () => onOpenNotification(item), openLabel: t('workspace.notification.open'),
     })),
     ...waiting.map((task) => ({
-      key: task.task_id, category: 'waiting' as const, text: task.objective, meta: refLabel(task.assignee_ref),
+      key: task.task_id, category: 'waiting' as const, text: task.objective,
+      meta: task.status === 'open' ? t('intelligentWs.action.toAccept') : refLabel(task.assignee_ref),
       open: () => onSelectTask(task), openLabel: t('workspace.view'),
     })),
   ];
@@ -224,7 +242,7 @@ export function OverviewWidget({ size, tasks, refLabel }: { size: WidgetSize; ta
       <div className="flex h-full flex-col items-center justify-center gap-3 py-1">
         <Ring pct={pct} caption={t('intelligentWs.overview.doneOf', { done: counts.completed, total })} />
         <div className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs text-[var(--muted-foreground)]">
-          {(['in_progress', 'waiting', 'failed'] as TaskStatus[]).filter((status) => status !== 'failed' || counts[status] > 0).map((status) => (
+          {(['open', 'in_progress', 'waiting', 'failed'] as TaskStatus[]).filter((status) => status !== 'failed' || counts[status] > 0).map((status) => (
             <span key={status} className="flex items-center gap-1.5">
               <span className="h-2 w-2 flex-none rounded-full" style={{ background: STATUS_FILL[status] }} />
               <span className="tabular-nums text-[var(--foreground)]">{counts[status]}</span>{t(`intelligentWs.overview.status.${status}`)}
@@ -244,8 +262,8 @@ export function OverviewWidget({ size, tasks, refLabel }: { size: WidgetSize; ta
       .sort((a, b) => (b.counts.in_progress + b.counts.waiting) - (a.counts.in_progress + a.counts.waiting) || b.total - a.total);
     return (
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {(['in_progress', 'waiting', 'completed', 'failed'] as TaskStatus[]).map((status) => (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {(['open', 'in_progress', 'waiting', 'completed', 'failed'] as TaskStatus[]).map((status) => (
             <div key={status} className="rounded-lg bg-[var(--secondary)] px-3 py-2.5">
               <div className="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
                 <span className="h-2 w-2 rounded-full" style={{ background: STATUS_FILL[status] }} />{t(`intelligentWs.overview.status.${status}`)}
@@ -287,10 +305,11 @@ export function OverviewWidget({ size, tasks, refLabel }: { size: WidgetSize; ta
     );
   }
 
-  // M: thẻ số + thanh tiến độ như trước.
+  // M: thẻ số + thanh tiến độ. Có cả "Chờ nhận": thiếu nó thì các thẻ cộng lại không ra tổng và lệch với "Cần bạn xử lý".
   const blocks: WidgetBlock[] = [{
     type: 'stats',
     items: [
+      { label: t('intelligentWs.overview.status.open'), value: String(counts.open), tone: counts.open ? 'warn' : 'default' },
       { label: t('intelligentWs.overview.running'), value: String(counts.in_progress), tone: 'info' },
       { label: t('intelligentWs.overview.waiting'), value: String(counts.waiting), tone: counts.waiting ? 'warn' : 'default' },
       { label: t('intelligentWs.overview.done'), value: String(counts.completed), tone: 'good' },

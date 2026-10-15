@@ -10,7 +10,8 @@ from harness.runtime.types import HistoryMessage, HumanRequestOutcome
 from persistence.schema import runs
 from task_services.platform import Denied
 
-ACCESS_QUESTION = "Công việc đang thiếu quyền truy cập. Hãy xử lý quyền rồi trả lời để kiểm tra lại; câu trả lời không tự cấp quyền."
+ACCESS_QUESTION = ("Việc này đang thiếu quyền truy cập một nguồn cần thiết. Hãy nhờ quản trị viên của tổ chức cấp quyền; sau khi "
+                   "được cấp, trả lời tại đây để kiểm tra lại. Phản hồi này không tự cấp quyền.")
 
 logger = logging.getLogger("cai.context")
 

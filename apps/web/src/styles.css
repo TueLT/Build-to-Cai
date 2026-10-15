@@ -4,10 +4,11 @@
 
 :root {
   color-scheme: light;
-  /* ADR 008 — hệ thống typography: Inter Variable (UI) + JetBrains Mono Variable (code/log/metadata),
-     self-host qua @fontsource-variable nên render giống nhau trên Windows và macOS. Fallback hệ điều
-     hành chỉ dùng khi font tự host chưa tải xong hoặc bị chặn mạng. */
-  --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  /* ADR 015 (thay một phần ADR 008) — font UI là font hệ thống của từng OS: SF Pro trên macOS/iOS (qua -apple-system,
+     không nhúng file), Segoe UI Variable trên Windows 11 (Segoe UI trên Windows 10). Inter tự host chỉ còn là fallback cho
+     máy không có hai font trên (Linux…); @fontsource chỉ tải file khi trình duyệt thật sự dùng tới. Mono giữ JetBrains Mono. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Inter Variable", "Inter",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, "Liberation Mono", monospace;
 
   --font-weight-regular: 400;
@@ -91,7 +92,27 @@
 
   --sidebar-width: 264px;
   --inspector-width: 320px;
-  --topbar-height: 54px;
+    --chrome-top: 56px;
+  --chrome-inset-x: 20px;
+  --radius-glass: 9999px;
+  --radius-glass-lg: 14px;
+  /* Kính kiểu iPhone (viên nang): thân gần trong, màu nội dung phía sau xuyên qua; mắt đọc ra "kính" nhờ viền sáng
+     chuyển màu (sáng ở mép trên-trái, nhạt ở mép dưới-phải) và hai dải phản chiếu trên/dưới tạo độ dày. */
+  --glass-tint-top: rgb(255 255 255 / .42);
+  --glass-tint-bottom: rgb(255 255 255 / .18);
+  --glass-tint-top-hover: rgb(255 255 255 / .62);
+  --glass-tint-bottom-hover: rgb(255 255 255 / .34);
+  --glass-spec-top: rgb(255 255 255 / .9);
+  --glass-spec-bottom: rgb(255 255 255 / .35);
+  --glass-rim-bright: rgb(255 255 255 / .95);
+  --glass-rim-soft: rgb(255 255 255 / .55);
+  --glass-rim-mid: rgb(255 255 255 / .08);
+  --glass-lens: rgb(0 0 0 / .06);              /* thấu kính: sẫm nhẹ ở mép để vẫn đọc ra kính trên nền trắng trơn */
+  --glass-bg-strong: rgb(255 255 255 / .86);   /* popover nhiều chữ: kính đục hơn để đọc được trên nội dung rối */
+  --glass-highlight: rgb(255 255 255 / .9);
+  --glass-rim: rgb(0 0 0 / .05);
+  --glass-shadow: 0 6px 20px rgb(0 0 0 / .10), 0 1px 2px rgb(0 0 0 / .08);
+  --glass-filter: blur(14px) saturate(190%) brightness(1.06);
   --control-height: 34px;
   /* Motion: một đường cong ease-out chung; 150ms cho hover/popover, 240ms cho panel trượt. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -125,6 +146,21 @@
 }
 
 [data-theme="dark"] {
+  --glass-tint-top: rgb(255 255 255 / .14);
+  --glass-tint-bottom: rgb(255 255 255 / .05);
+  --glass-tint-top-hover: rgb(255 255 255 / .2);
+  --glass-tint-bottom-hover: rgb(255 255 255 / .09);
+  --glass-spec-top: rgb(255 255 255 / .28);
+  --glass-spec-bottom: rgb(255 255 255 / .08);
+  --glass-rim-bright: rgb(255 255 255 / .45);
+  --glass-rim-soft: rgb(255 255 255 / .2);
+  --glass-rim-mid: rgb(255 255 255 / .04);
+  --glass-lens: rgb(255 255 255 / .05);
+  --glass-bg-strong: rgb(44 44 44 / .86);
+  --glass-highlight: rgb(255 255 255 / .12);
+  --glass-rim: rgb(255 255 255 / .06);
+  --glass-shadow: 0 8px 24px rgb(0 0 0 / .45), 0 1px 3px rgb(0 0 0 / .3);
+  --glass-filter: blur(14px) saturate(170%) brightness(.92);
   color-scheme: dark;
   --background: oklch(.22 0 0);
   --foreground: oklch(.96 0 0);
@@ -269,8 +305,12 @@ a:focus-visible,
   letter-spacing: .04em;
 }
 /* Chữ chạy của tin tối đa 680px cho dễ đọc; bảng, code (khối `div` của markdown) tối đa 900px, tự cuộn ngang. */
-.msg-prose { max-width: var(--prose-max); }
-.msg-body .markdown > :is(p, ul, ol, h3, h4, h5, h6, blockquote) { max-width: var(--prose-max); }
+/* min(100%, …): rule này đứng sau tiện ích Tailwind nên đè `max-w-full`; không có 100% thì dòng việc dài tràn cột tin ở
+   màn hẹp (thanh cuộn ngang ở 375px). */
+.msg-prose { max-width: min(100%, var(--prose-max)); }
+/* Đoạn chữ của tin: 75ch là ý định "~75 ký tự/dòng" ở trên — 680px thực tế ra ~97 ký tự/dòng. Chỉ giới hạn khối chữ,
+   không đổi bề rộng cột chat (--prose-max vẫn quyết định cột, thẻ, bảng). */
+.msg-body .markdown > :is(p, ul, ol, h3, h4, h5, h6, blockquote) { max-width: min(var(--prose-max), 75ch); }
 .msg-body .markdown > div { max-width: var(--wide-max); }
 .chat-stream .markdown { font-size: var(--chat-body); line-height: 1.65; }
 /* Phản hồi #8: luồng chính và khung luồng chỉ dùng 12/13/14/16px. Tiêu đề, bảng, code trong câu trả lời theo thang này;
@@ -294,8 +334,10 @@ a:focus-visible,
 .day-divider.unread { color: var(--red); }
 .day-divider.unread::before, .day-divider.unread::after { border-color: var(--red); }
 /* Avatar của người: ô vuông bo góc theo màu thành viên, chữ đầu tên màu trắng. */
-.person-avatar { background: hsl(var(--person-hue, 176) 55% 34%); color: #fff; }
-[data-theme="dark"] .person-avatar { background: hsl(var(--person-hue, 176) 45% 42%); }
+/* Độ sáng 30–32%: chữ trắng đạt ≥ 4,75:1 với mọi sắc độ (hue vàng 60° là trường hợp xấu nhất; 34% / 42% cũ chỉ còn
+   3,8:1 / 2,9:1). */
+.person-avatar { background: hsl(var(--person-hue, 176) 55% 30%); color: #fff; }
+[data-theme="dark"] .person-avatar { background: hsl(var(--person-hue, 176) 45% 32%); }
 .person-dot { background: hsl(var(--person-hue, 176) 60% 40%); }
 [data-theme="dark"] .person-dot { background: hsl(var(--person-hue, 176) 55% 58%); }
 /* Thẻ việc (luồng) ở luồng chính. */
@@ -322,8 +364,8 @@ a:focus-visible,
    ngang. Chữ của tin vẫn giới hạn --prose-max để dễ đọc. */
 .chat-wide .chat-column { max-width: none; margin-inline: 0; }
 .chat-wide .composer-column { max-width: none; }
-/* Luồng tin: mép trên/dưới mờ dần như Claude desktop để tin trượt dưới thanh trên cùng hay khung soạn không bị cắt cứng.
-   Hai lớp gradient nằm ĐÈ lên vùng cuộn (không cuộn theo); ConversationView bật `.show` khi còn nội dung khuất phía đó.
+/* Luồng tin: mép trên/dưới mờ dần như Claude desktop để tin trượt dưới khung soạn không bị cắt cứng.
+   Hai lớp gradient nằm ĐÈ lên vùng cuộn (không cuộn theo); ScrollFade bật `.show` khi còn nội dung khuất phía đó (luồng tin hội thoại dùng `.scroll-edge`).
    Trước đây dùng mask-image trên chính phần tử cuộn: trình duyệt phải vẽ lại cả lớp mask mỗi khung hình khi cuộn.
    Màu gradient là --background: cùng nền với vùng tin nhắn và khung soạn (--card ở chế độ tối sáng hơn, thành dải nhạt). */
 .chat-edge {
@@ -447,18 +489,21 @@ a:focus-visible,
 /* Base Utility Classes from cai-workspace */
 .app-shell { display: flex; min-height: 100vh; }
 .app-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.workspace-container { display: flex; flex: 1; min-height: calc(100vh - var(--topbar-height)); }
+.workspace-container { display: flex; flex: 1; min-height: 100dvh; }
 
 .sidebar {
   width: var(--sidebar-width);
   flex: none;
   background: var(--sidebar);
-  border-right: 1px solid var(--border);
+  border-right: 0;
+  margin: 8px 0 8px 8px;
+  border-radius: var(--radius-glass-lg);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), inset 0 0 0 .5px var(--glass-rim), var(--glass-shadow);
   height: 100vh;
   /* Khung nhìn động (thanh địa chỉ trình duyệt di động, zoom): 100vh cao hơn vùng thấy được nên đáy sidebar bị cắt. */
-  height: 100dvh;
+  height: calc(100dvh - 16px);
   position: sticky;
-  top: 0;
+  top: 8px;
   display: flex;
   flex-direction: column;
   padding: var(--s3);
@@ -495,28 +540,90 @@ a:focus-visible,
 @keyframes route-fade-out { to { opacity: 0; } }
 @keyframes route-fade-in { from { opacity: 0; } }
 
-.topbar {
-  height: var(--topbar-height);
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  padding: 0 var(--s6);
-  border-bottom: 1px solid var(--border);
-  position: sticky;
-  top: 0;
-  background: var(--background);
-  z-index: 20;
+/* Khung noi: thanh tren cung da bo; chuong thong bao va nut mo sidebar la vien nang kinh noi tren noi dung. */
+/* Cao đúng khung nhìn: flex cột không có chiều cao xác định thì flex-1 của <main> giãn theo nội dung (lấn h-[100dvh]),
+   <main> không còn là vùng cuộn và trang bị cắt dưới overflow-hidden. */
+.main-column { position: relative; flex: 1; min-width: 0; height: 100dvh; display: flex; flex-direction: column; }
+.chrome-left { position: absolute; top: 8px; left: var(--chrome-inset-x); z-index: 20; }
+.chrome-right { position: absolute; top: 8px; right: var(--chrome-inset-x); z-index: 20; }
+
+/* Không đặt position ở đây: popover thông báo dùng chung class với absolute/fixed của nó. ::before cần cha đã định vị
+   (viên nang tự đặt relative). */
+.glass {
+  background: radial-gradient(120% 120% at 50% 35%, transparent 55%, var(--glass-lens)),
+    linear-gradient(180deg, var(--glass-tint-top), var(--glass-tint-bottom));
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: inset 0 1px 1px var(--glass-spec-top), inset 0 -1px 1px var(--glass-spec-bottom),
+    0 0 0 .5px var(--glass-rim), var(--glass-shadow);
+}
+/* Viền sáng chuyển màu: vẽ bằng mask (chỉ giữ dải 1px quanh mép), không phải border. */
+.glass::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(135deg, var(--glass-rim-bright), var(--glass-rim-mid) 40%, var(--glass-rim-mid) 60%,
+    var(--glass-rim-soft));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+.glass-strong { background: var(--glass-bg-strong); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass { background: var(--card); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
-/* min-width: 0 bắt buộc để truncate hoạt động trong item flex — mặc định item flex không co
-   dưới kích thước nội dung, nên thiếu dòng này thì "text-overflow: ellipsis" trên <strong> vô hiệu. */
-.breadcrumb {
-  min-width: 0;
-  flex: 0 1 auto;
-  overflow: hidden;
+/* Vien nang noi (chuong, mo sidebar) */
+.chrome-bubble {
+  position: relative;
+  width: 40px; height: 40px; border-radius: var(--radius-glass);
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--foreground); cursor: pointer;
+  transition: transform var(--transition), background-color var(--transition);
 }
-/* Mọi nút trong thanh trên cùng cùng cao 32px (nút vuông, VI, nút thanh phòng, bộ lọc). */
-.topbar .icon-button { width: 32px; height: 32px; }
+/* Rê chuột: kính sáng lên một chút nhưng vẫn trong (không thành nút trắng đặc). */
+.chrome-bubble.glass:not(.glass-strong):hover {
+  background: radial-gradient(120% 120% at 50% 35%, transparent 55%, var(--glass-lens)),
+    linear-gradient(180deg, var(--glass-tint-top-hover), var(--glass-tint-bottom-hover));
+}
+.chrome-bubble:active { transform: scale(.96); }
+.chrome-bubble:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .chrome-bubble:active { transform: none; } }
+@media (prefers-reduced-transparency: reduce) { .chrome-bubble.glass:not(.glass-strong):hover { background: var(--secondary); } }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .chrome-bubble.glass:not(.glass-strong):hover { background: var(--secondary); }
+}
+
+/* Mép cuộn mờ: hai dải absolute trong một wrapper position: relative bọc vùng cuộn (không nằm trong vùng cuộn,
+   nên không đổi layout hay scrollHeight). Hook đặt data-on trực tiếp lên DOM, không re-render React.
+   backdrop-filter chỉ bật khi mép đang hiện: dải tắt không giữ lớp blur trên nội dung đang chuyển động. */
+.scroll-edge {
+  position: absolute; left: 0; right: 0; z-index: 10; pointer-events: none;
+  opacity: 0; transition: opacity var(--transition) var(--ease-out);
+}
+.scroll-edge[data-edge="top"] {
+  top: 0; height: var(--edge-h, 24px);
+  background: linear-gradient(to bottom, color-mix(in oklch, var(--background) 85%, transparent), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 50%, transparent);
+  mask-image: linear-gradient(to bottom, #000 50%, transparent);
+}
+.scroll-edge[data-edge="bottom"] {
+  bottom: 0; height: var(--edge-h, 24px);
+  background: linear-gradient(to top, color-mix(in oklch, var(--background) 85%, transparent), transparent);
+  -webkit-mask-image: linear-gradient(to top, #000 50%, transparent);
+  mask-image: linear-gradient(to top, #000 50%, transparent);
+}
+.scroll-edge[data-on] {
+  opacity: 1;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .scroll-edge[data-on] { -webkit-backdrop-filter: none; backdrop-filter: none; } /* còn lại gradient mờ dần */
+}
+@media (prefers-reduced-motion: reduce) { .scroll-edge { transition: none; } }
 
 /* Lớp phủ tối dùng chung cho drawer sidebar và Inspector khi chúng nổi trên nội dung ở mobile.
    Ẩn theo mặc định: chỉ 2 drawer đó bật lại ở khối @media bên dưới, không lộ ra trên desktop. */
@@ -524,7 +631,7 @@ a:focus-visible,
   display: none;
 }
 
-/* Desktop: sidebar thu lại (nút ở thanh trên cùng) — nhường cả bề ngang cho nội dung. Mobile vẫn là drawer. */
+/* Desktop: sidebar thu lại (nút ở đầu sidebar) — nhường cả bề ngang cho nội dung. Mobile vẫn là drawer. */
 .icon-button.sidebar-collapse-toggle { display: none; }
 @media (min-width: 768px) {
   .sidebar.sidebar-collapsed { display: none; }
@@ -532,8 +639,8 @@ a:focus-visible,
   /* Thu/hiện sidebar (lib/sidebarCollapse.ts gắn `data-motion`): bố cục đổi một lần ở khung hình đầu, sau đó sidebar và
      vùng nội dung cùng trượt bằng transform. `float`: sidebar rời bố cục, nổi tại chỗ (lúc thu); `away`: nằm ngoài màn bên
      trái; `shift`: nội dung lệch đúng một bề rộng sidebar để khung hình đầu trông như cũ; `moving`: đang trượt về chỗ. */
-  .sidebar[data-motion~="float"] { position: fixed; inset: 0 auto 0 0; }
-  .sidebar[data-motion~="away"] { transform: translateX(-100%); }
+  .sidebar[data-motion~="float"] { position: fixed; inset: 8px auto 8px 8px; margin: 0; }
+  .sidebar[data-motion~="away"] { transform: translateX(calc(-100% - 32px)); }
   .sidebar[data-motion~="moving"] { transition: transform var(--transition-panel); }
   .app-body[data-motion="shift"] { transform: translateX(var(--body-shift)); }
   .app-body[data-motion="moving"] { transition: transform var(--transition-panel); }
@@ -554,8 +661,8 @@ a:focus-visible,
      đây là nguyên nhân gốc khiến header (+ 2 nút hành động) bị đẩy ra ngoài màn hình. */
   .sidebar {
     position: fixed;
-    inset: 0 auto 0 0;
-    transform: translateX(-100%);
+    inset: 8px auto 8px 8px;
+    transform: translateX(calc(-100% - 32px));
     transition: transform var(--transition-panel), box-shadow var(--transition-panel);
     z-index: 50;
   }
@@ -578,9 +685,9 @@ a:focus-visible,
   align-self: flex-start;
   flex: none;
   width: 0;
-  height: calc(100vh - var(--topbar-height));
+  height: 100dvh;
   overflow: hidden;
-  /* Trên nội dung <main> (thanh sticky z-10) nhưng dưới .topbar (z-20) để popover thông báo không bị che. */
+  /* Trên nội dung <main> (thanh sticky z-10) nhưng dưới vien nang kinh (z-20) để popover thông báo không bị che. */
   z-index: 15;
 }
 
@@ -604,7 +711,7 @@ a:focus-visible,
   width: var(--inspector-width);
   border-left: 1px solid var(--border);
   padding: var(--s5);
-  height: calc(100vh - var(--topbar-height));
+  height: 100dvh;
   overflow-y: auto;
   background: var(--background);
   transform: translateX(100%);
@@ -627,25 +734,44 @@ a:focus-visible,
   top: 0;
   bottom: 0;
   z-index: 5;
-  width: 6px;
+  width: 10px;
   cursor: col-resize;
   touch-action: none;
+  outline: none;
 }
 
+/* Vùng bắt chuột lệch ra ngoài mép sidebar (3px trong, 7px ngoài): vạch chỉ báo nằm ngay ngoài mép bo của tấm kính. */
 .panel-resize-handle.left {
-  right: -3px;
+  right: -7px;
 }
 
 .panel-resize-handle.right {
-  left: 0;
+  left: -4px;
 }
 
-.panel-resize-handle:hover,
-.panel-resize-handle:focus-visible,
-.panel-resize-handle:active {
+/* Chỉ báo kéo: vạch mảnh bo tròn, lùi khỏi hai đầu bằng bán kính góc của sidebar để không lòi ra ngoài góc bo;
+   không tô cả dải. */
+.panel-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: var(--radius-glass-lg);
+  bottom: var(--radius-glass-lg);
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 9999px;
   background: var(--ring);
-  opacity: 0.5;
-  outline: none;
+  opacity: 0;
+  transition: opacity var(--transition);
+}
+
+.panel-resize-handle:hover::after,
+.panel-resize-handle:active::after {
+  opacity: .6;
+}
+
+.panel-resize-handle:focus-visible::after {
+  opacity: 1;
 }
 
 .panel-resizing,
@@ -674,9 +800,9 @@ a:focus-visible,
   }
   .inspector {
     position: fixed;
-    inset: var(--topbar-height) 0 0 auto;
+    inset: 0 0 0 auto;
     width: min(320px, 88vw);
-    height: calc(100vh - var(--topbar-height));
+    height: 100dvh;
     z-index: 45;
     box-shadow: var(--shadow);
   }
@@ -784,7 +910,7 @@ a:focus-visible,
   text-align: center;
   border-radius: 9999px;
   padding: 0 4px;
-  border: 2px solid var(--background);
+  box-shadow: 0 0 0 2px var(--glass-bg-strong);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1191,7 +1317,8 @@ a:focus-visible,
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
-  box-shadow: var(--shadow);
+  /* Elevation thấp, có độ lệch (thẻ đứng trên nền), thay cho bóng mờ rộng 36px quanh viền mảnh. */
+  box-shadow: 0 1px 2px rgb(0 0 0 / .05), 0 4px 12px rgb(0 0 0 / .06);
 }
 .btn.block {
   width: 100%;
@@ -1416,7 +1543,7 @@ button:active > .mascot-grab.is-lifted {
   }
   .tasks-table td { display: block; min-width: 0; padding: 0; }
   .tasks-cell-objective { grid-area: objective; }
-  .tasks-cell-objective button { -webkit-line-clamp: 2; }
+  .tasks-cell-objective button { -webkit-line-clamp: 2; line-clamp: 2; }
   .tasks-cell-requester { grid-area: requester; }
   .tasks-cell-assignee { grid-area: assignee; }
   .tasks-cell-kind { grid-area: kind; align-self: end; }

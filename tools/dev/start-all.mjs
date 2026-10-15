@@ -25,7 +25,9 @@
 //   a. Phiên cũ còn sót: cổng 8000/5173/8765/8766/8768 đang bị tiến trình dev của chính repo này giữ (uvicorn api, Vite,
 //      các MCP server của repo) hoặc còn worker `harness.coordination.runner` → dừng các tiến trình đó (chỉ khi command
 //      line khớp chữ ký của repo; tiến trình lạ giữ cổng thì báo và dừng như cũ). Bỏ bằng `--no-cleanup`.
-//   b. `db:up` (Postgres docker, idempotent) và `db:migrate` (alembic tới head).
+//   b. `db:up` (Postgres docker, idempotent) và `db:migrate` (alembic tới head). `--restore-db <file.dump>`: sau `db:up`,
+//      đưa DB của `CAI_DATABASE_URL` về một bản `pg_dump -Fc` (pg_restore --clean, chỉ DB Postgres docker local) trước
+//      khi migrate — dùng để tập lại kịch bản demo từ cùng một trạng thái (`npm run demo:reset`).
 //   c. DB mock đội xe: chưa có `.local/fleet_db/credentials.env` thì chạy `fleet:db:setup -- --yes --drop-sqlite` một lần
 //      (mất vài phút, cần ~2 GB đĩa; xóa SQLite tạm sau khi nạp); đã có thì không dựng lại. Bỏ bằng `--no-fleet-db`.
 //   d. Sau khi MCP server mở cổng: seed Template khai trong `CAI_DEV_SEED` (`dir=org` cách nhau dấu phẩy; mặc định ở
@@ -46,6 +48,12 @@ const withMcp = !process.argv.includes('--no-mcp');
 const prepare = !process.argv.includes('--no-prepare');
 // `--dry-run`: chỉ in việc dọn phiên cũ và seed sẽ làm, không dừng/chạy gì.
 const dryRun = process.argv.includes('--dry-run');
+const restoreArg = process.argv.indexOf('--restore-db');
+const restoreFile = restoreArg === -1 ? null : resolve(repoRoot, process.argv[restoreArg + 1] || '');
+if (restoreFile && !existsSync(restoreFile)) {
+  console.error(`[dev] --restore-db: không có file ${restoreFile}`);
+  process.exit(1);
+}
 
 /** `KEY=VALUE` của một file env (không in giá trị ra log). */
 function readEnvFile(path) {
@@ -199,6 +207,22 @@ function runStep(label, script, args = []) {
   delete env.VIRTUAL_ENV;
   const result = spawnSync('npm', ['run', script, ...(args.length ? ['--', ...args] : [])],
     { cwd: repoRoot, env, shell: isWindows, stdio: 'inherit' });
+  return result.status ?? 1;
+}
+
+/** `--restore-db`: pg_restore bản dump vào DB của `CAI_DATABASE_URL`, qua container Postgres của compose local. */
+function restoreDatabase(file) {
+  const url = new URL((process.env.CAI_DATABASE_URL || caiEnv.CAI_DATABASE_URL || '').replace(/^postgresql\+\w+:/, 'postgresql:'));
+  const database = url.pathname.replace(/^\//, '');
+  // Chỉ DB của Postgres docker local (cổng 5433 của compose); không bao giờ restore đè DB ở nơi khác.
+  if (!['127.0.0.1', 'localhost'].includes(url.hostname) || url.port !== '5433' || !database) {
+    console.error(`[prep] --restore-db chỉ dùng cho Postgres docker local (127.0.0.1:5433), CAI_DATABASE_URL đang trỏ ${url.host}`);
+    return 1;
+  }
+  console.log(`[prep] restore DB ${database} ← ${relative(repoRoot, file)}…`);
+  const result = spawnSync('docker', ['compose', '-f', 'infra/environments/local/compose.yaml', 'exec', '-T', 'postgres',
+    'pg_restore', '-U', decodeURIComponent(url.username), '-d', database, '--clean', '--if-exists', '--no-owner'],
+  { cwd: repoRoot, input: readFileSync(file), stdio: ['pipe', 'inherit', 'inherit'], maxBuffer: 1024 * 1024 * 1024 });
   return result.status ?? 1;
 }
 
@@ -392,6 +416,10 @@ if (busy.length) {
 if (prepare) {
   if (runStep('Postgres (db:up)', 'db:up') !== 0) {
     console.error('[prep] không bật được Postgres (Docker Desktop đã chạy chưa?)');
+    process.exit(1);
+  }
+  if (restoreFile && restoreDatabase(restoreFile) !== 0) {
+    console.error('[prep] restore DB lỗi; dừng, không chạy stack trên DB dở dang');
     process.exit(1);
   }
   if (runStep('migrate DB (db:migrate)', 'db:migrate') !== 0) process.exit(1);

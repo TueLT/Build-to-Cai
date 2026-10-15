@@ -38,10 +38,9 @@ A04 nhu cầu khu vực (gsm-nhu-cau-khu-vuc), A05 cảnh báo đầu ca (gsm-no
   gọi lại, không bỏ nhánh phân tích vì một lần lỗi.
 - Ưu tiên view tổng hợp sẵn (vehicle_status_asof, summary_tram_theo_gio, summary_cung_cau_ngay, kpi_snapshot); log/phiên
   chi tiết chỉ khi view tổng hợp thiếu chỉ số cần. Export chỉ các columns dùng để tính, filters và khung hẹp nhất đủ dùng.
-- sandbox_run: đọc file bằng pandas, tìm file bằng glob('/work/*<tên file trong tóm tắt>'); file export chỉ đọc
-  được trong sandbox_run. Mỗi lần chạy code tốn một bước: export đủ trước, rồi một đoạn code đọc mọi
-  file, tính hết chỉ số và in kết quả gọn (tử số, mẫu số, bảng tổng hợp; không in nguyên DataFrame hay head(), không
-  chạy đoạn riêng để xem cột — đã có trong tóm tắt export). Thêm đoạn chỉ khi đoạn trước lỗi.
+- sandbox_run: file export chỉ đọc được trong sandbox_run. Mỗi lần chạy code tốn một bước: export đủ trước, rồi
+  một đoạn code đọc mọi file, tính hết chỉ số và in kết quả gọn; thêm đoạn chỉ khi đoạn trước lỗi. Cách chọn/đọc
+  file export và kiểm mốc/khung xem skill phân tích dữ liệu của bạn (analyzing-data, hoặc skill chỉ số miền).
 - Không gọi lại tool cùng đối số: dùng lại kết quả.
 
 ## Ranh giới miền và phạm vi

@@ -172,6 +172,8 @@ export function describeApiError(error: ApiError): string {
     case 'unavailable':
       return i18n.t(`apiError.${error.kind}`);
     default:
+      // Lỗi máy chủ (5xx) không có mã riêng: câu cho người dùng thay vì "Internal Server Error"/"code unknown".
+      if (error.status >= 500) return i18n.t('apiError.server');
       return error.message || i18n.t('apiError.unknown');
   }
 }

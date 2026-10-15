@@ -15,6 +15,7 @@ from sqlalchemy import insert, select, update
 from governance.auth.actions import Action, ResourceType
 from governance.auth.decision import ApprovalRequirement, Authorization, Decision
 from governance.auth.repository import FilePolicyRepository
+from harness.runtime.messages import platform_message
 from persistence.audit import PgAuditSink
 from persistence.schema import (
     assignments, audit_events, conversation_files, conversations, messages, notifications, runs, tasks,
@@ -22,7 +23,7 @@ from persistence.schema import (
 from task_services.agent_threads import AgentThreadServices
 from task_services.platform import Denied, PlatformServices, permitted
 
-REDACTED = "Nội dung này không còn khả dụng với quyền truy cập hiện tại."
+REDACTED = platform_message("content.withheld")
 TOOL = "kb_tool"
 COMPARED = ("org_id", "actor_id", "agent_id", "run_id", "event", "resource_type", "resource_id", "decision",
             "policy_version", "reason_code", "payload_digest")
@@ -215,6 +216,8 @@ def test_messages_redact_like_before_with_one_audit_row_per_resource(env):
     assert [row["message_id"] for row in page.items] == ids  # thứ tự giữ nguyên
     redacted = {row["message_id"] for row in page.items if row["text"] == REDACTED}
     assert redacted == {ids[1], ids[5], ids[7]}
+    # Plan UI/UX 14/10: tin bị ẩn vì thiếu quyền nguồn mang cờ để FE hiện khối riêng (kèm cách xin quyền).
+    assert all(row["withheld"] and row["withheld_reason"] == "access" for row in page.items if row["message_id"] in redacted)
     for row in page.items:
         if row["message_id"] in redacted:
             assert row["source_refs"] == [] and row["content_ref"] is None and row["report"] is None
