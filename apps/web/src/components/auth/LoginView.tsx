@@ -4,6 +4,7 @@ import { Eye, EyeOff } from 'lucide';
 import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import { GoogleLogo } from '../common/GoogleLogo';
+import { CaiWorkspaceLogo } from '../common/CaiWorkspaceLogo';
 import { DEV_PERSONAS, isKnownPersona, isSystemPrincipal } from '../../api/identities';
 import { getAuthConfig, googleSignInUrl, type AuthConfigView } from '../../api/client';
 import type { PersonaId } from '../../types/cai-workspace';
@@ -105,20 +106,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
   return (
     <div className="login-shell">
       <div className="login-card">
-        <div className="flex items-center gap-2.5 mb-6">
-          <img
-            src="/logo-dark.svg"
-            alt=""
-            className="w-9 h-9 flex-none rounded-lg bg-[var(--brand-chip)] p-1.5"
-          />
-          <div className="min-w-0">
-            <div className="text-[length:var(--text-lg)] font-semibold leading-tight text-[var(--foreground)]">
-              {t('auth.title', 'Đăng nhập')}
-            </div>
-            <div className="text-[length:var(--text-sm)] text-[var(--muted-foreground)] leading-tight">
-              {t('auth.subtitle', 'cAI Workspace')}
-            </div>
-          </div>
+        {/* Logo cAI Workspace (lockup) thay cho chip logo + dòng tên; chữ theo màu chữ của theme. */}
+        <div className="mb-6 flex flex-col items-start gap-4 text-[var(--foreground)]">
+          <CaiWorkspaceLogo height={40} className="-ml-1" />
+          <h1 className="text-[length:var(--text-lg)] font-semibold leading-tight">{t('auth.title', 'Đăng nhập')}</h1>
         </div>
 
         {signInError && (

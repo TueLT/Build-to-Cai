@@ -307,6 +307,7 @@ export const en: Translations = {
     tickets: 'Tickets',
     mainNav: 'Main navigation',
     loadingConversations: 'Loading conversations…',
+    accountMenu: 'Account: {{name}}',
   },
   intelligentWs: {
     tidyLayout: 'Tidy up',
@@ -2625,7 +2626,6 @@ export const en: Translations = {
   },
   auth: {
     title: 'Sign in',
-    subtitle: 'cAI Workspace',
     username: 'Username',
     usernamePlaceholder: 'Enter your username',
     passwordPlaceholder: 'Enter your password',

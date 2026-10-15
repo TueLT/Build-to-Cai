@@ -42,27 +42,34 @@ export function roomConversation(room: RoomView, conversationId: string): Conver
 }
 
 /** Mục "Phòng" của sidebar, đặt trên danh sách hội thoại riêng. Không có phòng nào → không hiện gì. */
-export function SidebarRooms({ rooms, activeConversationId, onOpenRoom }: {
+export function SidebarRooms({ rooms, activeConversationId, onOpenRoom, forceOpen = false }: {
   rooms: RoomView[];
   activeConversationId?: string | null;
   onOpenRoom: (room: RoomView) => void;
+  /** Thanh thu gọn: không có tiêu đề để bấm nên luôn hiện danh sách. */
+  forceOpen?: boolean;
 }) {
   const { t } = useTranslation();
+  // Bấm tiêu đề "Phòng" để thu/mở (không mũi tên, như nhóm Agent & cuộc trò chuyện).
+  const [toggledOpen, setToggledOpen] = React.useState(true);
+  const open = toggledOpen || forceOpen;
   if (rooms.length === 0) return null;
   return (
     <section aria-label={t('rooms.section')} data-testid="sidebar-rooms">
       <div className="sidebar-section">
-        <span className="sidebar-section-toggle">{t('rooms.section')}</span>
+        <button type="button" className="sidebar-section-toggle" aria-expanded={open} onClick={() => setToggledOpen(!toggledOpen)}>
+          <span>{t('rooms.section')}</span>
+        </button>
       </div>
-      <div className="agent-threads">
+      {open && <div className="agent-threads">
         {rooms.map((room) => {
           const active = !!room.conversation_id && room.conversation_id === activeConversationId;
           return (
             <button key={room.room_id} type="button" onClick={() => onOpenRoom(room)}
-              aria-current={active ? 'page' : undefined}
+              aria-current={active ? 'page' : undefined} data-rail-tip={room.name}
               className={`conversation min-w-0 ${active ? 'active' : ''}`}>
               <MorphIcon icon={Hash} size={13} className="flex-none text-[var(--muted-foreground)]" />
-              <span className="flex min-w-0 flex-1 flex-col">
+              <span className="rail-label flex min-w-0 flex-1 flex-col">
                 <span className="title" title={room.name}>{room.name}</span>
                 <span className="truncate text-xs text-[var(--muted-foreground)]">
                   {t('rooms.counts', { people: room.members.length, agents: room.agent_ids.length })}
@@ -71,7 +78,7 @@ export function SidebarRooms({ rooms, activeConversationId, onOpenRoom }: {
             </button>
           );
         })}
-      </div>
+      </div>}
     </section>
   );
 }
