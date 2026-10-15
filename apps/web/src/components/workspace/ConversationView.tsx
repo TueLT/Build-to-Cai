@@ -59,6 +59,7 @@ import { OpenAgentProfileProvider } from './agentProfileLink';
 import { RegistryAgentProfile } from './RegistryAgentProfile';
 import type { TicketDraft } from './TicketsView';
 import { Markdown } from '../common/Markdown';
+import { StreamingDraft } from './StreamingDraft';
 import { CaiMascot } from '../common/CaiMascot';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import { MASCOT_COLORS } from '../../lib/caiMascotSprite';
@@ -193,7 +194,7 @@ type StreamValue =
   /** Dòng "đang làm" của lượt đang chạy, ngay sau mục mới nhất của request. */
   | { kind: 'live'; turn: Extract<TimelineEntry, { kind: 'activity' }> }
   | { kind: 'outbox'; message: SentMessage }
-  | { kind: 'draft'; runId: string; text: string };
+  | { kind: 'draft'; runId: string; streamId: string; text: string; done: boolean };
 
 /** Dòng hoạt động rỗng (run gốc chưa đọc xong) — tham chiếu ổn định. */
 const NO_ITEMS: RunActivityItem[] = [];
@@ -635,16 +636,16 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   }, [scrollToBottom]);
   useEffect(() => () => { if (stickFrame.current) cancelAnimationFrame(stickFrame.current); }, []);
   const jumpToBottom = React.useCallback(() => { stickToBottom.current = true; scrollToBottom('smooth'); }, [scrollToBottom]);
-  // Chữ đang stream (Spec 021): mỗi đoạn mới chỉ cuộn tức thì, không smooth, để không chồng animation cuộn.
-  const draftLength = answerDrafts.reduce((total, draft) => total + draft.text.length, 0);
   /* Đang bám đáy thì tin mới kéo theo tức thì: cuộn smooth đuổi theo nội dung đang cao lên (ResizeObserver bên dưới cuộn
      'auto' giữa chừng) làm màn hình khựng/nhảy (07/10). Smooth chỉ còn khi người dùng chủ động (gửi tin, "↓ N tin mới"). */
   useEffect(() => {
     if (stickToBottom.current) scrollToBottom('auto');
   }, [history.length, outbox.length, scrollToBottom]);
-  useEffect(() => {
-    if (draftLength && stickToBottom.current) scrollToBottom('auto');
-  }, [draftLength, scrollToBottom]);
+  // Chữ đang stream (Spec 021): mỗi khung hình chữ dài thêm thì cuộn tức thì (không smooth, không chồng animation cuộn),
+  // ngay trong lần vẽ đó — phần tạm tự báo (`StreamingDraft.onProgress`), không qua render lại cả luồng.
+  const followDraft = React.useCallback(() => {
+    if (stickToBottom.current) scrollToBottom('auto');
+  }, [scrollToBottom]);
 
   // Spec 030 B3: chỉ khi chính viewer là người được hỏi (requester của request đang chờ) thì khung soạn thành câu trả lời;
   // còn lại tin gửi đi vẫn xếp hàng như tin mới. Chờ duyệt (approval) không bao giờ thành câu trả lời.
@@ -881,10 +882,21 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     }
     return null;
   };
+  const treeOfTask = (task: OwnTask): RunView[] => (task.root
+    ? [task.root, ...descendantRuns(task.root, runs).map((item) => item.run)] : []);
+  /** Lần chờ viewer trả lời được của việc đang hỏi: thẻ có nút "Trả lời" cho nó. */
+  const askingWaitOf = (task: OwnTask): RunView | undefined => {
+    if (task.state !== 'asking') return undefined;
+    const tree = treeOfTask(task);
+    return waits.find((run) => tree.some((item) => item.run_id === run.run_id));
+  };
+  /* 15/10: nút "Trả lời" nằm ở thẻ việc ngay trên khung soạn, không lặp ở tin hỏi. Tin hỏi chỉ giữ nút khi không có thẻ
+     nào trả lời được (phòng: agent hỏi một thành viên không phải người giao việc — người đó không có thẻ). */
+  const cardWaitRuns = new Set(myTasks.flatMap((task) => askingWaitOf(task)?.run_id ?? []));
   const taskExtras = (task: OwnTask): TaskCardExtras | undefined => {
-    const tree = task.root ? [task.root, ...descendantRuns(task.root, runs).map((item) => item.run)] : [];
+    const tree = treeOfTask(task);
     if (task.state === 'asking') {
-      const wait = waits.find((run) => tree.some((item) => item.run_id === run.run_id));
+      const wait = askingWaitOf(task);
       if (wait) {
         const question = waitQuestionOf(wait.run_id);
         const replying = !!inputWait && waitKey(inputWait) === waitKey(wait);
@@ -1161,7 +1173,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           )}
           {outcome}
           {/* Phiếu duyệt: nút "Mở yêu cầu duyệt" chỉ ở dòng hoạt động bên dưới (ActivityBlock), không lặp ở tin hỏi. */}
-          {askMine && askKind !== 'approval' && (
+          {askMine && askKind !== 'approval' && !cardWaitRuns.has(askRun!.run_id) && (
             <div className="flex gap-2">
               <button type="button" className="btn !h-8 !px-3 text-xs"
                 onClick={() => armReply(askRun)}>
@@ -1276,7 +1288,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   }
   for (const draft of answerDrafts.filter((item) => !followUps.runIds.has(item.runId))) {
     const author = runs[draft.runId]?.agent_ref ?? conversation?.target_agent_id ?? '';
-    streamItems.push({ key: `draft-${draft.runId}`, author, time: null, value: { kind: 'draft', runId: draft.runId, text: draft.text } });
+    streamItems.push({ key: `draft-${draft.runId}`, author, time: null, value: { kind: 'draft', runId: draft.runId,
+      streamId: draft.streamId, text: draft.text, done: draft.done } });
   }
   const rows = groupRows(streamItems, { unreadAfter, viewer: currentPersona.id, today: localDay(new Date().toISOString()) });
 
@@ -1315,11 +1328,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       return (
         <MessageRow key={item.key} author={author} agent={agent} head={head} busy
           label={t('conversation.streamingFrom', { name: author ? refDisplay(author).label : '' })}>
-          {/* Phần tạm khi stream render markdown như tin nhắn thật để khi thay vào không nhảy layout; con trỏ nối cuối chữ. */}
+          {/* Phần tạm khi stream render markdown như tin nhắn thật để khi thay vào không nhảy layout; chữ nhả dần từng ký tự,
+              con trỏ nằm sau chữ cuối. Stream mới của run (lượt thử lại) dựng lại từ đầu. */}
           <div className="msg-bubble agent min-w-0" data-testid="answer-draft">
-            <Markdown className={AGENT_TEXT} trailing={
-              <span aria-hidden="true" data-testid="answer-cursor" className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]" />
-            }>{value.text}</Markdown>
+            <StreamingDraft key={value.streamId} className={AGENT_TEXT} text={value.text} done={value.done}
+              onProgress={followDraft} />
           </div>
         </MessageRow>
       );

@@ -7,6 +7,7 @@ import { Check, Copy } from 'lucide';
 import { MorphIcon } from './MorphIcon';
 import { highlighterVersion, rehypeCodeHighlight, subscribeHighlighter } from './rehypeCodeHighlight';
 import { splitMentions, type MentionToken } from './mentionTokens';
+import { patchStreamingTail, splitMarkdownBlocks } from '../../lib/streamingMarkdown';
 
 /**
  * Hiển thị chữ do agent viết (tin nhắn, summary phiếu duyệt, nội dung bàn giao) dạng markdown: tiêu đề, danh sách,
@@ -129,10 +130,10 @@ export interface MarkdownMentions {
   render: (ref: string, text: string) => React.ReactNode;
 }
 
-/** `trailing`: phần tử nối ngay sau chữ cuối (con trỏ khi stream); đoạn văn cuối thành inline để nó nằm cùng dòng.
- * `leading`: phần tử đứng trước chữ đầu (@agent của tin giao việc); đoạn văn đầu thành inline để nó nằm cùng dòng. */
-export function Markdown({ children, className = '', leading, trailing, mentions }: {
-  children: string; className?: string; leading?: React.ReactNode; trailing?: React.ReactNode; mentions?: MarkdownMentions;
+/** `leading`: phần tử đứng trước chữ đầu (@agent của tin giao việc); đoạn văn đầu thành inline để nó nằm cùng dòng.
+ * Chữ đang stream dùng `StreamingMarkdown` (bên dưới). */
+export function Markdown({ children, className = '', leading, mentions }: {
+  children: string; className?: string; leading?: React.ReactNode; mentions?: MarkdownMentions;
 }) {
   const tokens = mentions?.tokens;
   const render = mentions?.render;
@@ -159,11 +160,81 @@ export function Markdown({ children, className = '', leading, trailing, mentions
     </ReactMarkdown>
   ), [children, plugins, merged, codeVersion]);
   return (
-    <div className={`markdown min-w-0 break-words ${trailing ? '[&>p:nth-last-child(2)]:inline' : ''} ${
-      leading ? '[&>p:nth-child(2)]:inline' : ''} ${className}`}>
+    <div className={`markdown min-w-0 break-words ${leading ? '[&>p:nth-child(2)]:inline' : ''} ${className}`}>
       {leading}
       {body}
-      {trailing}
+    </div>
+  );
+}
+
+/* --- Chữ đang stream (Spec 021) --- */
+
+/** Con trỏ cuối chữ khi stream (lớp Tailwind giữ nguyên chuỗi để Tailwind quét được). */
+const STREAM_CURSOR_CLASS = 'ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-[var(--foreground)]';
+
+function cursorNode(): HastNode {
+  return { type: 'element', tagName: 'span',
+    properties: { className: STREAM_CURSOR_CLASS.split(' '), ariaHidden: 'true', dataTestid: 'answer-cursor' }, children: [] };
+}
+
+/** Chèn con trỏ ngay sau chữ cuối cùng (trong đoạn văn, mục danh sách, ô bảng, code…) để nó luôn nằm cùng dòng chữ. */
+const INLINE_TAGS = new Set(['strong', 'em', 'a', 'del', 'span', 'code']);
+
+function rehypeStreamCursor() {
+  return (tree: HastNode) => {
+    // Đường đi tới chữ cuối: [cha, vị trí con] từ gốc xuống.
+    const lastText = (node: HastNode): [HastNode, number][] | null => {
+      const children = node.children ?? [];
+      for (let index = children.length - 1; index >= 0; index -= 1) {
+        const child = children[index];
+        if (child.type === 'text' && (child.value ?? '').trim()) return [[node, index]];
+        if (child.type === 'element') {
+          const found = lastText(child);
+          if (found) return [[node, index], ...found];
+        }
+      }
+      return null;
+    };
+    const path = lastText(tree);
+    if (!path) { (tree.children ??= []).push(cursorNode()); return; }
+    // Ra khỏi thẻ trong dòng (đậm, link…) để con trỏ không mang kiểu của chữ cuối.
+    let level = path.length - 1;
+    while (level > 0 && INLINE_TAGS.has(path[level][0].tagName ?? '')) level -= 1;
+    const [parent, index] = path[level];
+    parent.children!.splice(index + 1, 0, cursorNode());
+  };
+}
+
+const cursorPlugins: React.ComponentProps<typeof ReactMarkdown>['rehypePlugins'] = [...rehypePlugins!, rehypeStreamCursor];
+
+/** Một khối markdown, không bọc thẻ: khối đã viết xong không đổi chữ nên React bỏ qua hẳn (không parse lại). */
+const MarkdownBlock = React.memo(function MarkdownBlock({ text, cursor }: { text: string; cursor: boolean }) {
+  const highlighted = React.useSyncExternalStore(subscribeHighlighter, highlighterVersion, highlighterVersion);
+  const codeVersion = text.includes('```') || text.includes('~~~') ? highlighted : 0;
+  return React.useMemo(() => (
+    <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={cursor ? cursorPlugins : rehypePlugins} skipHtml
+      components={components}>
+      {text}
+    </ReactMarkdown>
+  ), [text, cursor, codeVersion]);
+});
+
+/**
+ * Câu trả lời đang stream: cùng kiểu chữ với `Markdown` (khi tin thật thay vào không nhảy layout), nhưng cắt thành khối ở
+ * dòng trống — mỗi khung hình chỉ parse lại khối cuối; khối cuối được vá tạm khi markdown còn dở (`patchStreamingTail`);
+ * con trỏ nằm ngay sau chữ cuối.
+ */
+export function StreamingMarkdown({ text, className = '' }: { text: string; className?: string }) {
+  const blocks = splitMarkdownBlocks(text);
+  blocks[blocks.length - 1] = patchStreamingTail(blocks[blocks.length - 1]);
+  let cursorAt = blocks.length - 1;
+  while (cursorAt >= 0 && !blocks[cursorAt].trim()) cursorAt -= 1;
+  return (
+    <div className={`markdown min-w-0 break-words ${className}`}>
+      {blocks.map((block, index) => (block.trim()
+        ? <MarkdownBlock key={index} text={block} cursor={index === cursorAt} />
+        : null))}
+      {cursorAt < 0 && <span aria-hidden="true" data-testid="answer-cursor" className={STREAM_CURSOR_CLASS} />}
     </div>
   );
 }
