@@ -96,12 +96,23 @@
   --chrome-inset-x: 20px;
   --radius-glass: 9999px;
   --radius-glass-lg: 14px;
-  --glass-bg: rgb(255 255 255 / .72);
-  --glass-bg-strong: rgb(255 255 255 / .86);
+  /* Kính kiểu iPhone (viên nang): thân gần trong, màu nội dung phía sau xuyên qua; mắt đọc ra "kính" nhờ viền sáng
+     chuyển màu (sáng ở mép trên-trái, nhạt ở mép dưới-phải) và hai dải phản chiếu trên/dưới tạo độ dày. */
+  --glass-tint-top: rgb(255 255 255 / .42);
+  --glass-tint-bottom: rgb(255 255 255 / .18);
+  --glass-tint-top-hover: rgb(255 255 255 / .62);
+  --glass-tint-bottom-hover: rgb(255 255 255 / .34);
+  --glass-spec-top: rgb(255 255 255 / .9);
+  --glass-spec-bottom: rgb(255 255 255 / .35);
+  --glass-rim-bright: rgb(255 255 255 / .95);
+  --glass-rim-soft: rgb(255 255 255 / .55);
+  --glass-rim-mid: rgb(255 255 255 / .08);
+  --glass-lens: rgb(0 0 0 / .06);              /* thấu kính: sẫm nhẹ ở mép để vẫn đọc ra kính trên nền trắng trơn */
+  --glass-bg-strong: rgb(255 255 255 / .86);   /* popover nhiều chữ: kính đục hơn để đọc được trên nội dung rối */
   --glass-highlight: rgb(255 255 255 / .9);
   --glass-rim: rgb(0 0 0 / .05);
-  --glass-shadow: 0 8px 24px rgb(0 0 0 / .08), 0 1px 3px rgb(0 0 0 / .06);
-  --glass-filter: blur(20px) saturate(180%);
+  --glass-shadow: 0 6px 20px rgb(0 0 0 / .10), 0 1px 2px rgb(0 0 0 / .08);
+  --glass-filter: blur(14px) saturate(190%) brightness(1.06);
   --control-height: 34px;
   /* Motion: một đường cong ease-out chung; 150ms cho hover/popover, 240ms cho panel trượt. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -135,11 +146,21 @@
 }
 
 [data-theme="dark"] {
-  --glass-bg: rgb(52 52 52 / .62);
+  --glass-tint-top: rgb(255 255 255 / .14);
+  --glass-tint-bottom: rgb(255 255 255 / .05);
+  --glass-tint-top-hover: rgb(255 255 255 / .2);
+  --glass-tint-bottom-hover: rgb(255 255 255 / .09);
+  --glass-spec-top: rgb(255 255 255 / .28);
+  --glass-spec-bottom: rgb(255 255 255 / .08);
+  --glass-rim-bright: rgb(255 255 255 / .45);
+  --glass-rim-soft: rgb(255 255 255 / .2);
+  --glass-rim-mid: rgb(255 255 255 / .04);
+  --glass-lens: rgb(255 255 255 / .05);
   --glass-bg-strong: rgb(44 44 44 / .86);
   --glass-highlight: rgb(255 255 255 / .12);
   --glass-rim: rgb(255 255 255 / .06);
-  --glass-shadow: 0 10px 28px rgb(0 0 0 / .45), 0 1px 3px rgb(0 0 0 / .3);
+  --glass-shadow: 0 8px 24px rgb(0 0 0 / .45), 0 1px 3px rgb(0 0 0 / .3);
+  --glass-filter: blur(14px) saturate(170%) brightness(.92);
   color-scheme: dark;
   --background: oklch(.22 0 0);
   --foreground: oklch(.96 0 0);
@@ -526,11 +547,25 @@ a:focus-visible,
 .chrome-left { position: absolute; top: 8px; left: var(--chrome-inset-x); z-index: 20; }
 .chrome-right { position: absolute; top: 8px; right: var(--chrome-inset-x); z-index: 20; }
 
+/* Không đặt position ở đây: popover thông báo dùng chung class với absolute/fixed của nó. ::before cần cha đã định vị
+   (viên nang tự đặt relative). */
 .glass {
-  background: var(--glass-bg);
+  background: radial-gradient(120% 120% at 50% 35%, transparent 55%, var(--glass-lens)),
+    linear-gradient(180deg, var(--glass-tint-top), var(--glass-tint-bottom));
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
-  box-shadow: inset 0 1px 0 var(--glass-highlight), inset 0 0 0 .5px var(--glass-rim), var(--glass-shadow);
+  box-shadow: inset 0 1px 1px var(--glass-spec-top), inset 0 -1px 1px var(--glass-spec-bottom),
+    0 0 0 .5px var(--glass-rim), var(--glass-shadow);
+}
+/* Viền sáng chuyển màu: vẽ bằng mask (chỉ giữ dải 1px quanh mép), không phải border. */
+.glass::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(135deg, var(--glass-rim-bright), var(--glass-rim-mid) 40%, var(--glass-rim-mid) 60%,
+    var(--glass-rim-soft));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask-composite: exclude;
 }
 .glass-strong { background: var(--glass-bg-strong); }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -542,16 +577,24 @@ a:focus-visible,
 
 /* Vien nang noi (chuong, mo sidebar) */
 .chrome-bubble {
+  position: relative;
   width: 40px; height: 40px; border-radius: var(--radius-glass);
   display: inline-flex; align-items: center; justify-content: center;
   color: var(--foreground); cursor: pointer;
   transition: transform var(--transition), background-color var(--transition);
 }
-.chrome-bubble:hover { background: var(--glass-bg-strong); }
+/* Rê chuột: kính sáng lên một chút nhưng vẫn trong (không thành nút trắng đặc). */
+.chrome-bubble.glass:not(.glass-strong):hover {
+  background: radial-gradient(120% 120% at 50% 35%, transparent 55%, var(--glass-lens)),
+    linear-gradient(180deg, var(--glass-tint-top-hover), var(--glass-tint-bottom-hover));
+}
 .chrome-bubble:active { transform: scale(.96); }
 .chrome-bubble:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .chrome-bubble:active { transform: none; } }
-@media (prefers-reduced-transparency: reduce) { .chrome-bubble:hover { background: var(--secondary); } }
+@media (prefers-reduced-transparency: reduce) { .chrome-bubble.glass:not(.glass-strong):hover { background: var(--secondary); } }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .chrome-bubble.glass:not(.glass-strong):hover { background: var(--secondary); }
+}
 
 /* Mép cuộn mờ: hai dải absolute trong một wrapper position: relative bọc vùng cuộn (không nằm trong vùng cuộn,
    nên không đổi layout hay scrollHeight). Hook đặt data-on trực tiếp lên DOM, không re-render React.
@@ -691,25 +734,44 @@ a:focus-visible,
   top: 0;
   bottom: 0;
   z-index: 5;
-  width: 6px;
+  width: 10px;
   cursor: col-resize;
   touch-action: none;
+  outline: none;
 }
 
+/* Vùng bắt chuột lệch ra ngoài mép sidebar (3px trong, 7px ngoài): vạch chỉ báo nằm ngay ngoài mép bo của tấm kính. */
 .panel-resize-handle.left {
-  right: -3px;
+  right: -7px;
 }
 
 .panel-resize-handle.right {
-  left: 0;
+  left: -4px;
 }
 
-.panel-resize-handle:hover,
-.panel-resize-handle:focus-visible,
-.panel-resize-handle:active {
+/* Chỉ báo kéo: vạch mảnh bo tròn, lùi khỏi hai đầu bằng bán kính góc của sidebar để không lòi ra ngoài góc bo;
+   không tô cả dải. */
+.panel-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: var(--radius-glass-lg);
+  bottom: var(--radius-glass-lg);
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 9999px;
   background: var(--ring);
-  opacity: 0.5;
-  outline: none;
+  opacity: 0;
+  transition: opacity var(--transition);
+}
+
+.panel-resize-handle:hover::after,
+.panel-resize-handle:active::after {
+  opacity: .6;
+}
+
+.panel-resize-handle:focus-visible::after {
+  opacity: 1;
 }
 
 .panel-resizing,
@@ -1481,7 +1543,7 @@ button:active > .mascot-grab.is-lifted {
   }
   .tasks-table td { display: block; min-width: 0; padding: 0; }
   .tasks-cell-objective { grid-area: objective; }
-  .tasks-cell-objective button { -webkit-line-clamp: 2; }
+  .tasks-cell-objective button { -webkit-line-clamp: 2; line-clamp: 2; }
   .tasks-cell-requester { grid-area: requester; }
   .tasks-cell-assignee { grid-area: assignee; }
   .tasks-cell-kind { grid-area: kind; align-self: end; }

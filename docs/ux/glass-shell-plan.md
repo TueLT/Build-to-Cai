@@ -74,10 +74,11 @@ Không push, không mở PR, không merge. Nếu gặp điều plan không nói 
 | Tiêu đề trang | Bỏ (không chuyển đi đâu). Header riêng của phòng chat (tên `# phòng` + thanh thành viên) vẫn hiện trong khung chat như hiện nay. |
 | Thông báo | Viên nang kính 40×40px, góc trên phải vùng nội dung (cách mép trên 8px, cách mép phải 20px), huy hiệu số chưa đọc giữ như cũ. Khi Inspector đang mở và dock, viên nang nằm bên trái Inspector (neo theo cột nội dung, không theo cửa sổ). |
 | Sidebar | Tấm kính nổi: lùi 8px trên/trái/dưới, bo `--radius-glass-lg` (14px), không viền phải, bóng mềm. Nút thu (`PanelLeftClose`) ở cuối hàng logo, chỉ hiện ≥ 768px. |
+| Tay kéo đổi độ rộng | (15/10/2026) Không tô xám cả dải khi hover. Vùng bắt chuột rộng 10px nằm vắt qua mép sidebar (3px trong, 7px ngoài); chỉ báo là vạch 2px bo tròn (`.panel-resize-handle::after`, màu `--ring`, mờ 0.6 khi hover/kéo, 1 khi focus bàn phím), lùi khỏi hai đầu bằng `--radius-glass-lg` để không lòi ra ngoài góc bo. Inspector dùng cùng kiểu. |
 | Mở lại sidebar | Viên nang kính góc trên trái: desktop chỉ hiện khi sidebar đã thu (`PanelLeftOpen`, nhãn "Hiện thanh bên"); mobile luôn hiện (`Menu`, nhãn "Mở menu"). |
 | Nút đóng/mở Inspector | Bỏ. Inspector mở khi chọn task/thành viên/agent và có nút ✕ riêng; thư viện widget có nút riêng ở Trang chính. |
 | Ngôn ngữ, sáng/tối | Cài đặt › mục nav đổi tên "Giao diện chat" → "Giao diện" (en: "Appearance"). Trang gồm: Chủ đề (đã có), **Ngôn ngữ (mới)**, Giao diện chat (đã có). |
-| Chất liệu viên nang/popover | Kính mờ nền thật (`.glass`): nền `--glass-bg` bán trong suốt + `backdrop-filter: blur(20px) saturate(180%)`. Khi cuộn, chữ/ảnh đi dưới viên nang phải nhòe thấy được, không bị che đặc. Đường lui nền đặc chỉ khi trình duyệt không hỗ trợ hoặc bật giảm trong suốt. |
+| Chất liệu viên nang/popover | Kính kiểu iPhone (`.glass`, cập nhật 15/10/2026 theo yêu cầu user): thân gần trong (trắng 42%→18% từ trên xuống, tối 14%→5%) + `backdrop-filter: blur(14px) saturate(190%) brightness(1.06)` để màu nội dung phía sau xuyên qua. Mắt đọc ra "kính" nhờ ba thứ: **viền sáng chuyển màu** (`::before` + mask, sáng ở mép trên-trái, nhạt ở mép dưới-phải, không phải border), **hai dải phản chiếu** trong ở mép trên/dưới (độ dày), **thấu kính** sẫm nhẹ ở mép (`--glass-lens`) để vẫn ra kính trên nền trắng trơn. Rê chuột: kính sáng lên nhưng vẫn trong. Popover thông báo giữ `.glass-strong` (đục 86%) vì nhiều chữ. Đường lui nền đặc khi trình duyệt không hỗ trợ hoặc bật giảm trong suốt. Lưu ý: trên nền trắng trơn kính trong cỡ nào cũng gần như trắng; chất kính lộ ra khi nội dung cuộn dưới viên nang. |
 | Mép cuộn mờ | Giống Claude/macOS 26 (scroll edge effect): dải mờ dần ở mép trên/dưới của vùng cuộn, gồm blur nhẹ (8px) + nền `--background` nhạt dần về trong suốt, mask gradient để không có đường cắt. Mép trên chỉ hiện khi `scrollTop > 0`; mép dưới chỉ hiện khi còn nội dung bên dưới. Hiện/tắt bằng opacity 150ms. Dải không bắt chuột (`pointer-events: none`), nằm dưới viên nang (z-10 < z-20). |
 | Vùng có mép cuộn | `<main>` cuộn (trang thường, Thành viên): trên cao `--chrome-top` (dải phủ cả vùng viên nang), dưới 32px. Danh sách tin nhắn `ConversationView` (`scrollRef`) và `TaskPanel` (`.chat-stream`): trên 24px, dưới 24px (ngay trên ô soạn). Trang chính `WorkspaceView` (vùng cuộn dòng ~142): chỉ mép trên 24px, vì đáy đã có thanh giao việc nền đặc. Danh sách nhỏ khác (sidebar, popover, dropdown): không áp. |
 
@@ -89,26 +90,59 @@ Không push, không mở PR, không merge. Nếu gặp điều plan không nói 
   --chrome-inset-x: 20px;         /* viên nang cách mép phải/trái cột nội dung */
   --radius-glass: 9999px;         /* viên nang */
   --radius-glass-lg: 14px;        /* sidebar, popover */
-  --glass-bg: rgb(255 255 255 / .72);
+  /* Kính kiểu iPhone (viên nang) — cập nhật 15/10/2026 */
+  --glass-tint-top: rgb(255 255 255 / .42);
+  --glass-tint-bottom: rgb(255 255 255 / .18);
+  --glass-tint-top-hover: rgb(255 255 255 / .62);
+  --glass-tint-bottom-hover: rgb(255 255 255 / .34);
+  --glass-spec-top: rgb(255 255 255 / .9);     /* phản chiếu mép trên, phía trong */
+  --glass-spec-bottom: rgb(255 255 255 / .35); /* phản chiếu mép dưới */
+  --glass-rim-bright: rgb(255 255 255 / .95);  /* viền sáng chuyển màu: mép trên-trái */
+  --glass-rim-soft: rgb(255 255 255 / .55);    /* mép dưới-phải */
+  --glass-rim-mid: rgb(255 255 255 / .08);     /* giữa hai cạnh */
+  --glass-lens: rgb(0 0 0 / .06);              /* thấu kính: sẫm nhẹ ở mép, để vẫn ra kính trên nền trắng */
   --glass-bg-strong: rgb(255 255 255 / .86);   /* popover có nhiều chữ */
-  --glass-highlight: rgb(255 255 255 / .9);    /* dải sáng mép trên, phía trong */
+  --glass-highlight: rgb(255 255 255 / .9);    /* sidebar */
   --glass-rim: rgb(0 0 0 / .05);               /* mép 0.5px, chỉ để tách khỏi nền trắng */
-  --glass-shadow: 0 8px 24px rgb(0 0 0 / .08), 0 1px 3px rgb(0 0 0 / .06);
-  --glass-filter: blur(20px) saturate(180%);
+  --glass-shadow: 0 6px 20px rgb(0 0 0 / .10), 0 1px 2px rgb(0 0 0 / .08);
+  --glass-filter: blur(14px) saturate(190%) brightness(1.06);
 }
 [data-theme="dark"] {
-  --glass-bg: rgb(52 52 52 / .62);
+  --glass-tint-top: rgb(255 255 255 / .14);
+  --glass-tint-bottom: rgb(255 255 255 / .05);
+  --glass-tint-top-hover: rgb(255 255 255 / .2);
+  --glass-tint-bottom-hover: rgb(255 255 255 / .09);
+  --glass-spec-top: rgb(255 255 255 / .28);
+  --glass-spec-bottom: rgb(255 255 255 / .08);
+  --glass-rim-bright: rgb(255 255 255 / .45);
+  --glass-rim-soft: rgb(255 255 255 / .2);
+  --glass-rim-mid: rgb(255 255 255 / .04);
+  --glass-lens: rgb(255 255 255 / .05);
   --glass-bg-strong: rgb(44 44 44 / .86);
   --glass-highlight: rgb(255 255 255 / .12);
   --glass-rim: rgb(255 255 255 / .06);
-  --glass-shadow: 0 10px 28px rgb(0 0 0 / .45), 0 1px 3px rgb(0 0 0 / .3);
+  --glass-shadow: 0 8px 24px rgb(0 0 0 / .45), 0 1px 3px rgb(0 0 0 / .3);
+  --glass-filter: blur(14px) saturate(170%) brightness(.92);
 }
 
+/* Không đặt position ở .glass: popover thông báo dùng chung class với absolute/fixed của nó.
+   ::before cần cha đã định vị (viên nang tự đặt relative). */
 .glass {
-  background: var(--glass-bg);
+  background: radial-gradient(120% 120% at 50% 35%, transparent 55%, var(--glass-lens)),
+    linear-gradient(180deg, var(--glass-tint-top), var(--glass-tint-bottom));
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
-  box-shadow: inset 0 1px 0 var(--glass-highlight), inset 0 0 0 .5px var(--glass-rim), var(--glass-shadow);
+  box-shadow: inset 0 1px 1px var(--glass-spec-top), inset 0 -1px 1px var(--glass-spec-bottom),
+    0 0 0 .5px var(--glass-rim), var(--glass-shadow);
+}
+/* Viền sáng chuyển màu: vẽ bằng mask (chỉ giữ dải 1px quanh mép), không phải border. */
+.glass::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(135deg, var(--glass-rim-bright), var(--glass-rim-mid) 40%, var(--glass-rim-mid) 60%,
+    var(--glass-rim-soft));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
 .glass-strong { background: var(--glass-bg-strong); }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -120,12 +154,18 @@ Không push, không mở PR, không merge. Nếu gặp điều plan không nói 
 
 /* Viên nang nổi (chuông, mở sidebar) */
 .chrome-bubble {
+  position: relative;
   width: 40px; height: 40px; border-radius: var(--radius-glass);
   display: inline-flex; align-items: center; justify-content: center;
   color: var(--foreground); cursor: pointer;
   transition: transform var(--transition), background-color var(--transition);
 }
-.chrome-bubble:hover { background: var(--glass-bg-strong); }
+/* Rê chuột: kính sáng lên một chút nhưng vẫn trong (không thành nút trắng đặc). Đường lui (@supports not /
+   giảm trong suốt) đặt SAU rule này, cùng selector, nền var(--secondary). */
+.chrome-bubble.glass:not(.glass-strong):hover {
+  background: radial-gradient(120% 120% at 50% 35%, transparent 55%, var(--glass-lens)),
+    linear-gradient(180deg, var(--glass-tint-top-hover), var(--glass-tint-bottom-hover));
+}
 .chrome-bubble:active { transform: scale(.96); }
 .chrome-bubble:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .chrome-bubble:active { transform: none; } }
