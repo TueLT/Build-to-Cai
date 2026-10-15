@@ -64,6 +64,8 @@ describe('TicketsView (Spec 065 §7)', () => {
     expect(within(list).getAllByRole('button')).toHaveLength(1);
     expect(list).toHaveTextContent('A01 trả lời sai giờ ca sáng');
     expect(list).toHaveTextContent('Mới');
+    // Chưa chọn ticket: cột chi tiết hướng dẫn chọn, không để trống.
+    expect(screen.getByTestId('ticket-detail-empty')).toHaveTextContent('Chọn một ticket ở danh sách');
     fireEvent.click(within(list).getByRole('button'));
     expect(onSelect).toHaveBeenCalledWith(3);
     rerender(<TicketsView devUser={MANAGER} selected={3} onSelect={onSelect} />);
@@ -135,7 +137,7 @@ describe('TicketsView (Spec 065 §7)', () => {
       currentPage: 'workspace' as const, onSelectPage: vi.fn(), currentPersona: DEV_PERSONAS[MANAGER],
       onLogout: vi.fn(), pendingTaskCount: 0, agents: [], conversations: [],
       conversationsLoading: false, conversationsError: null, onReloadConversations: vi.fn(), onNewConversation: vi.fn(),
-      onSelectConversation: vi.fn(), isMobileOpen: false, onCloseMobile: vi.fn(),
+      onSelectConversation: vi.fn(), isMobileOpen: false, onCloseMobile: vi.fn(), onToggleSidebar: vi.fn(),
     };
     const { rerender } = render(<MemoryRouter><Sidebar {...props} /></MemoryRouter>);
     expect(screen.queryByRole('button', { name: 'Tickets' })).not.toBeInTheDocument();

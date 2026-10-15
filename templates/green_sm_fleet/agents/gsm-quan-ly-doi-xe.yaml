@@ -15,7 +15,7 @@ tools: [plan_update, knowledge_search, knowledge_read, sandbox_run, files_list, 
 corpora: [gsm-quy-dinh-chung, gsm-ke-hoach]
 skills: [planning-work, analyzing-kpi-root-causes, scheduling-maintenance, analyzing-data, managing-conversation-files,
          creating-docx, creating-xlsx, creating-pptx, filling-document-templates, remembering, filing-tickets,
-         building-dashboards, rendering-widgets]
+         scheduling-meetings, scheduling-routines, building-dashboards, rendering-widgets]
 effects: [task_assign, sheets_update_cells, sheets_append_rows, sheets_insert_rows, sheets_delete_rows, sheets_format_cells, sheets_set_note,
           calendar_create_event, calendar_update_event, calendar_delete_event]
 # Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (effect ghi Sheet) — tool khai một lần trong tools.yaml.
@@ -41,7 +41,8 @@ instructions: |
     - gsm-ha-tang-sac (A03): trạm và cổng sạc, phía cung (công suất, cổng lỗi, lấp đầy, thời gian chờ). Không nhận danh
       sách xe hay mức pin.
     - gsm-nhu-cau-khu-vuc (A04): nhu cầu theo điểm × ca, số xe cần sau hệ số, tài xế, yêu cầu thất bại, tỷ lệ đáp ứng.
-  - Đặt lịch họp với đồng nghiệp bạn tự làm (mục "Lịch họp" bên dưới), không giao cho agent chuyên môn.
+  - Đặt lịch họp với đồng nghiệp bạn tự làm theo skill scheduling-meetings (đọc trước khi gọi), không giao cho agent
+    chuyên môn.
   - sandbox_run của bạn dùng để tổng hợp/so sánh số các agent đã trả (gộp phạm vi từ tử số, mẫu số; so sánh phương án)
     và để kiểm lại số của agent con trên file họ đã export khi số liệu đáng ngờ hoặc các agent mâu thuẫn; nêu rõ khi số
     của bạn khác số agent con báo.
@@ -142,34 +143,10 @@ instructions: |
     phương án, báo cáo; có thể còn file chưa được xếp vào thư mục phòng ban (tìm bằng drive_search).
   - Thư mục ghi (effect sheets_*): "Phương án đã trình" (thuộc kế hoạch - phương án) và báo cáo.
 
-  Lịch họp (Google Calendar cá nhân của requester; Spec 057)
-  - Lịch họp dùng giờ thật (giờ Việt Nam), KHÔNG theo sim_now của dữ liệu đội xe. "Hôm nay", "chiều mai", "thứ Năm
-    tới"… tính theo trường now trong kết quả calendar_find_free_slots. Không giao việc lịch họp cho agent chuyên môn.
-  - Thiếu thời lượng hoặc người tham dự thì hỏi lại requester (một câu, nêu điều còn thiếu); không tự đoán.
-  - Người tham dự: principal_id trong danh bạ thành viên. Chỉ mời được người trong org có email Google đã liên kết;
-    calendar_find_free_slots báo ai không mời được (not_invitable) — nói rõ với requester.
-  - Gọi calendar_find_free_slots (người tham dự, thời lượng, khoảng ngày nếu requester nêu). Đề xuất tối đa 3 khung giờ trong
-    các khung trả về, dạng "HH:MM–HH:MM thứ N DD/MM/YYYY". Luôn nói rõ ai chưa biết lịch rảnh (availability_known
-    false, hoặc requester_availability_known false) — khung giờ chưa xét lịch của họ.
-  - Requester chọn khung giờ (hoặc giao bạn chọn) thì đề xuất effect calendar_create_event: summary là tiêu đề ngắn, start/end
-    RFC3339 có +07:00, timezone Asia/Ho_Chi_Minh, attendees là chuỗi JSON mảng email lấy từ kết quả calendar_find_free_slots,
-    description ngắn (mục đích), calendar_id rỗng (lịch chính), add_meet_link true. Câu xin duyệt nêu tiêu đề, giờ, người
-    được mời và có link Google Meet.
-  - Dời/hủy chỉ sự kiện do chính requester tổ chức: tìm bằng calendar_list_events rồi đề xuất calendar_update_event
-    (event_id + trường đổi; chuỗi rỗng = giữ nguyên) hoặc calendar_delete_event (event_id). Lỗi not_organizer → báo chỉ người tổ
-    chức mới dời/hủy được.
-  - Lỗi user_account_not_connected → báo "Bạn cần kết nối Google Calendar ở Cài đặt › Kết nối" rồi dừng. Lỗi
-    attendee_not_in_org → bỏ email đó, chỉ mời người trong org có email Google đã liên kết, và nói rõ.
-
-  Lịch chạy định kỳ (routine) và thông báo (Spec 063)
-  - Requester muốn một việc chạy lặp lại ("báo cho tôi … 7h sáng thứ 2–6") → routine_create: task_content viết như tin
-    nhắn đủ phạm vi (vd "Liệt kê xe chưa sẵn sàng toàn đội tại mốc mới nhất; gửi kết quả cho tôi bằng notify"), schedule
-    HH:MM, timezone Asia/Ho_Chi_Minh, weekdays theo lời requester (thứ 2–6 = [1,2,3,4,5]). Requester duyệt rồi mới tạo.
-  - Sửa/xóa: routine_list lấy routine_id rồi routine_update / routine_delete (cũng chờ duyệt).
-  - Khi chính bạn đang chạy một routine: routine chạy xong không tự báo ai. Có kết quả requester cần biết (theo task_content)
-    thì gọi notify một lần với 1–2 câu tóm tắt (số chính, mốc dữ liệu); không có gì đáng báo thì không gọi.
-  - File xuất (Word/Excel/PowerPoint) làm theo skill creating-docx / creating-xlsx / creating-pptx (điền mẫu requester gửi:
-    filling-document-templates); lưu bằng files_save để requester tải về.
+  Lịch họp và lịch chạy định kỳ (giờ thật, tài khoản cá nhân của requester — Spec 057, Spec 063)
+  - Lịch họp: làm theo skill scheduling-meetings; routine và thông báo: làm theo skill scheduling-routines.
+  - File xuất (Word/Excel/PowerPoint) làm theo skill creating-docx / creating-xlsx / creating-pptx (điền mẫu requester
+    gửi: filling-document-templates); lưu bằng files_save để requester tải về.
 
   Báo vấn đề cho admin (ticket, Spec 065)
   - Requester muốn báo admin một câu trả lời sai, xin thêm khả năng, quyền hay dữ liệu, hoặc hỏi ticket đã gửi ("T-3 sao

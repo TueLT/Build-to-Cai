@@ -17,7 +17,7 @@ import { SidebarRooms } from './RoomParts';
 import { toastApiError, toastWarning } from '../common/Toaster';
 import {
   LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings,
-  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, Trash2,
+  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, Trash2, PanelLeftClose,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
 import { prefetchPage } from '../../lazyPages';
@@ -108,6 +108,8 @@ interface SidebarProps {
   onDeleteConversation?: (c: ConversationView) => Promise<void>;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
+  /** Desktop: thu sidebar (nut o dau sidebar); nut mo lai nam o ShellChrome. */
+  onToggleSidebar: () => void;
   /** Hiện mục "Quản trị" (Spec 013): chỉ khi `GET /admin/overview` trả 200 cho danh tính hiện tại. */
   showAdmin?: boolean;
   /** Hiện mục "Cài đặt": khi `GET /settings/model` (Spec 033) hoặc `GET /connectors` (Spec 016, connector.manage) trả 200. */
@@ -136,7 +138,7 @@ const SidebarView: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  onDeleteConversation, isMobileOpen, onCloseMobile, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
+  onDeleteConversation, isMobileOpen, onCloseMobile, onToggleSidebar, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
   activeThreadId = null, onOpenThread, rooms = [], onOpenRoom,
 }) => {
   const { t } = useTranslation();
@@ -237,6 +239,24 @@ const SidebarView: React.FC<SidebarProps> = ({
   const listRows: AgentRow[] = [...agentRows.filter((row) => !pinned.isPinned(row.id)),
     ...(otherConversations.length ? [{ id: '__other__', name: t('nav.otherConversations'), isAgent: false, color: undefined }] : [])];
   const openPinned = pinnedRows.find((row) => row.id === openPinnedId);
+  // Vào thẳng một hội thoại (deep link, thông báo): mở nhóm của agent chứa nó (thẻ ghim hoặc dòng) và cuộn mục đó vào tầm
+  // nhìn — một lần cho mỗi hội thoại, sau đó người dùng tự đóng mở.
+  const revealedRef = React.useRef<string | null>(null);
+  const activeOwner = activeConversationId
+    ? conversations.find((c) => c.conversation_id === activeConversationId) : undefined;
+  React.useEffect(() => {
+    if (!activeConversationId || !activeOwner || revealedRef.current === activeConversationId) return;
+    revealedRef.current = activeConversationId;
+    const ownerId = agentIds.has(activeOwner.target_agent_id) ? activeOwner.target_agent_id : '__other__';
+    if (pinned.isPinned(ownerId)) setOpenPinnedId(ownerId);
+    else {
+      setIsAgentsSectionOpen(true);
+      setExpandedAgentIds((prev) => (prev.has(ownerId) ? prev : new Set(prev).add(ownerId)));
+    }
+    window.requestAnimationFrame(() => {
+      document.querySelector('.sidebar .conversation.active')?.scrollIntoView?.({ block: 'nearest' });
+    });
+  }, [activeConversationId, activeOwner, agentIds, pinned]);
   // Mới nhất lên đầu; hội thoại chưa có tiêu đề (Spec 020) hiện số theo thời điểm tạo (cũ nhất = 1).
   const conversationsOf = (row: AgentRow) => (row.isAgent
     ? conversations.filter((c) => c.target_agent_id === row.id) : otherConversations)
@@ -349,6 +369,15 @@ const SidebarView: React.FC<SidebarProps> = ({
           className="w-10 h-10 flex-none rounded-lg bg-[var(--sidebar)] p-1 hidden dark:block"
         />
         <span className="flex-1 font-semibold">cAI Workspace</span>
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          aria-pressed={!collapsed}
+          className="icon-button sidebar-collapse-toggle flex-none"
+          aria-label={t('common.hideSidebar')}
+        >
+          <MorphIcon icon={PanelLeftClose} size={18} />
+        </button>
       </div>
 
       {/* Primary Navigation & Agent Sections (Scrollable) */}
@@ -593,7 +622,12 @@ const SidebarView: React.FC<SidebarProps> = ({
                     <span className="avatar tiny purple">{agent.name.slice(0, 1)}</span>
                   )}
                   <span className="min-w-0 flex-1 truncate text-left">{agent.name}</span>
-                  {agentConversations.length > 0 && <span className="agent-count text-xs text-[var(--muted-foreground)]">{agentConversations.length}</span>}
+                  {agentConversations.length > 0 && (
+                    <span className="agent-count text-xs text-[var(--muted-foreground)]">
+                      <span aria-hidden="true">{agentConversations.length}</span>
+                      <span className="sr-only">{t('nav.conversationCount', { count: agentConversations.length })}</span>
+                    </span>
+                  )}
                 </button>
                 {agent.isAgent && (
                   // Nút ghim hiện đè mép phải khi rê chuột (không lồng button trong button); nền trùng nền dòng khi hover.

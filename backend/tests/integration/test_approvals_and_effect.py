@@ -105,6 +105,26 @@ def test_decision_uses_expected_version_and_binding_gate_passes(engine, org, run
     assert result.reason.value == "ok"
 
 
+def test_decision_marks_its_approval_notification_read(engine, org, run_id, people):
+    """Plan UI/UX 14/10 (T5): yêu cầu đã có quyết định thì thông báo "Cần duyệt" của nó không còn là việc cần làm."""
+    store = PgApprovalStore(engine)
+    proposal = make_proposal(store, org, run_id, people)
+
+    def unread():
+        with engine.connect() as conn:
+            return conn.execute(select(func.count()).select_from(notifications).where(
+                notifications.c.org_id == org, notifications.c.target_ref == proposal.proposal_id,
+                notifications.c.read_at.is_(None))).scalar_one()
+
+    assert unread() == 1
+    store.append_decision(org, proposal.proposal_id, 1, people["ops"], "approve", proposal.version)
+    assert unread() == 0
+    with engine.connect() as conn:
+        summary = conn.execute(select(notifications.c.summary).where(
+            notifications.c.org_id == org, notifications.c.target_ref == proposal.proposal_id)).scalar_one()
+    assert summary.startswith("Đã quyết định: ") and "Cần duyệt" not in summary
+
+
 def test_new_revision_supersedes_pending_one(engine, org, run_id, people):
     store = PgApprovalStore(engine)
     first = make_proposal(store, org, run_id, people)

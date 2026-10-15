@@ -28,7 +28,7 @@ describe('hội thoại trong sidebar (Spec 020)', () => {
           conversations={[titled, conversation('conv-1', '2026-09-28T01:00:00Z', null)]}
           conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
           onNewConversation={vi.fn()} onSelectConversation={onSelectConversation}
-          isMobileOpen={false} onCloseMobile={vi.fn()}
+          isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
         />
       </MemoryRouter>
     );
@@ -48,6 +48,26 @@ describe('hội thoại trong sidebar (Spec 020)', () => {
   });
 });
 
+describe('vào thẳng một hội thoại (deep link)', () => {
+  it('nhóm của agent tự mở, hội thoại đang xem được đánh dấu; số hội thoại có nhãn cho trình đọc màn hình', () => {
+    const titled = conversation('conv-2', '2026-09-28T02:00:00Z', 'Tồn kho kho-a tuần này?');
+    render(
+      <MemoryRouter>
+        <Sidebar
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+          onLogout={vi.fn()} pendingTaskCount={0} agents={[AGENT]}
+          conversations={[titled, conversation('conv-1', '2026-09-28T01:00:00Z', null)]}
+          conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={vi.fn()} activeConversationId="conv-2"
+          isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('button', { name: /Điều phối rà soát kho/, expanded: true })).toHaveTextContent('2 cuộc trò chuyện');
+    expect(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' })).toHaveAttribute('aria-current', 'page');
+  });
+});
+
 describe('xóa hội thoại riêng trong sidebar', () => {
   const titled = conversation('conv-2', '2026-09-28T02:00:00Z', 'Tồn kho kho-a tuần này?');
 
@@ -59,7 +79,7 @@ describe('xóa hội thoại riêng trong sidebar', () => {
           onLogout={vi.fn()} pendingTaskCount={0} agents={[AGENT]} conversations={[titled]}
           conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
           onNewConversation={vi.fn()} onSelectConversation={vi.fn()} onDeleteConversation={onDeleteConversation}
-          isMobileOpen={false} onCloseMobile={vi.fn()}
+          isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
         />
       </MemoryRouter>
     );
@@ -112,7 +132,7 @@ describe('hội thoại đang tạm dừng trong sidebar (Spec 045, 02/10/2026)'
             conversation('conv-1', '2026-09-28T01:00:00Z', 'Hỏi chính sách')]}
           conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
           onNewConversation={vi.fn()} onSelectConversation={vi.fn()}
-          isMobileOpen={false} onCloseMobile={vi.fn()}
+          isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
         />
       </MemoryRouter>
     );
@@ -146,7 +166,7 @@ describe('trao đổi giữa agent trong sidebar (Spec 037)', () => {
             conversation('conv-2', '2026-09-28T00:00:00Z', 'Khong giao viec')]}
           conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
           onNewConversation={vi.fn()} onSelectConversation={vi.fn()} onOpenThread={onOpenThread}
-          isMobileOpen={false} onCloseMobile={vi.fn()}
+          isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
         />
       </MemoryRouter>
     );
@@ -197,7 +217,7 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
             currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
             onLogout={vi.fn()} pendingTaskCount={0} agents={AGENTS} conversations={[]}
             conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
-            onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()}
+            onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
           />
         </PinsProvider>
       </MemoryRouter>
@@ -225,7 +245,7 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
           currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
           onLogout={vi.fn()} pendingTaskCount={0} agents={byId} conversations={[]}
           conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
-          onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
         />
       </MemoryRouter>
     );
@@ -249,7 +269,7 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
             currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
             onLogout={vi.fn()} pendingTaskCount={0} agents={AGENTS} conversations={[]}
             conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
-            onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()}
+            onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
           />
         </PinsProvider>
       </MemoryRouter>
@@ -311,7 +331,7 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
             currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
             onLogout={vi.fn()} pendingTaskCount={0} agents={AGENTS} conversations={[]}
             conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
-            onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()}
+            onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
           />
         </PinsProvider>
       </MemoryRouter>
@@ -355,7 +375,7 @@ describe('agent ghim trong sidebar (Spec 040)', () => {
             currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
             onLogout={vi.fn()} pendingTaskCount={0} agents={AGENTS} conversations={[]}
             conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
-            onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()}
+            onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
           />
         </PinsProvider>
       </MemoryRouter>
@@ -377,7 +397,7 @@ describe('sidebar — danh sách hội thoại đang tải', () => {
   const props = {
     currentPage: 'workspace' as const, onSelectPage: vi.fn(), currentPersona: DEV_PERSONAS[USER],
     onLogout: vi.fn(), pendingTaskCount: 0, conversationsError: null,
-    onReloadConversations: vi.fn(), onNewConversation: vi.fn(), onSelectConversation: vi.fn(), isMobileOpen: false, onCloseMobile: vi.fn(),
+    onReloadConversations: vi.fn(), onNewConversation: vi.fn(), onSelectConversation: vi.fn(), isMobileOpen: false, onCloseMobile: vi.fn(), onToggleSidebar: vi.fn(),
   };
 
   it('chưa có dòng agent: vùng aria-busy với skeleton giữ chỗ danh sách; tải xong thì bỏ chỉ báo', () => {
@@ -409,7 +429,7 @@ describe('người có quyền Quản trị trong sidebar', () => {
         currentPage={extra.currentPage ?? 'workspace'} navPending={extra.navPending} onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
         onLogout={vi.fn()} pendingTaskCount={0} agents={[{ ...AGENT, can_execute: false }, assistant]}
         conversations={[]} conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
-        onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()} showAdmin={showAdmin}
+        onNewConversation={vi.fn()} onSelectConversation={vi.fn()} isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()} showAdmin={showAdmin}
         showSettings showTickets
       />
     </MemoryRouter>

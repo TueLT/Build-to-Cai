@@ -143,7 +143,7 @@ describe('TraceGroup', () => {
     expect(within(detail).queryByTestId('trace-args')).toBeNull();
     // Lần chạy viewer không còn quyền đọc nguồn: code/output ẩn (như thẻ code).
     fireEvent.click(lines[1].closest('button')!);
-    expect(await screen.findByText('Code và output không còn khả dụng với quyền truy cập hiện tại.')).toBeInTheDocument();
+    expect(await screen.findByText('Code và kết quả dựa trên nguồn bạn chưa có quyền đọc nên đang được ẩn.')).toBeInTheDocument();
     expect(screen.queryByText('print(7)')).toBeNull();
     expect(stub.callsTo('/runs/run-1/sandbox-executions').length).toBeGreaterThanOrEqual(2);
   });

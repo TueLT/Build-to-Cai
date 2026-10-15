@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowDown } from 'lucide';
 import type { Message } from '../../api/client';
 import { MorphIcon } from '../common/MorphIcon';
+import { ScrollEdges } from '../common/ScrollEdges';
 import { isAgentDialogue } from './conversationTimeline';
 
 /** Cách đáy vùng tin nhắn dưới ngưỡng này (px) thì coi như đang ở đáy: tin mới tới sẽ tự cuộn theo. */
@@ -28,9 +29,6 @@ export function ConversationScrollChrome({ scrollRef, stickToBottom, lastScrollT
 }) {
   const { t } = useTranslation();
   const [atBottom, setAtBottom] = useState(true);
-  // Mép luồng tin mờ dần (như Claude desktop) ở phía còn nội dung bị cuộn khuất: trên khi đã cuộn khỏi đầu, dưới khi chưa
-  // tới đáy; ở đỉnh/đáy thì không mờ để tin đầu và tin cuối rõ.
-  const [scrolled, setScrolled] = useState(false);
   // Tin mới nhất lúc người dùng rời đáy (null = đang ở đáy).
   const [awaySequence, setAwaySequence] = useState<number | null>(null);
   const latestRef = useRef(latestSequence);
@@ -46,7 +44,6 @@ export function ConversationScrollChrome({ scrollRef, stickToBottom, lastScrollT
       else if (element.scrollTop < lastScrollTop.current) stickToBottom.current = false;
       lastScrollTop.current = element.scrollTop;
       setAtBottom(nearBottom);
-      setScrolled(element.scrollTop > 0);
       setAwaySequence((value) => (nearBottom ? null : value ?? latestRef.current));
     };
     element.addEventListener('scroll', onScroll);
@@ -62,8 +59,9 @@ export function ConversationScrollChrome({ scrollRef, stickToBottom, lastScrollT
   if (isEmpty) return null;
   return (
     <>
-      <div aria-hidden="true" className={`chat-edge top ${scrolled ? 'show' : ''}`} />
-      <div aria-hidden="true" className={`chat-edge bottom ${atBottom ? '' : 'show'}`} />
+      {/* Mép luồng tin mờ dần (như Claude desktop) ở phía còn nội dung bị cuộn khuất; ở đỉnh/đáy thì không mờ để tin đầu
+          và tin cuối rõ. */}
+      <ScrollEdges scrollRef={scrollRef} />
       {!atBottom && (newBelow > 0 ? (
         <button
           type="button"

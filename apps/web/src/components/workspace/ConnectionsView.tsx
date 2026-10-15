@@ -57,6 +57,7 @@ const ACCOUNT_MISMATCH = 'account_mismatch';
 interface OAuthReturn { connector: string; result: string; reason: string | null }
 
 const REACHABILITY_TONE: Record<string, string> = { reachable: 'green', unreachable: 'red', blocked: 'red', misconfigured: 'amber' };
+const UNUSABLE_REACHABILITY = ['unreachable', 'blocked', 'misconfigured'];
 const ACCOUNT_TONE: Record<string, string> = { connected: 'green', reauth_required: 'red', not_connected: '', unavailable: 'amber' };
 
 type Tab = 'yours' | 'discover';
@@ -522,6 +523,9 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onDiscon
   const writeMissing = item.allow_write && account?.status === 'connected' && account.write_access === false;
   // Connector user_oauth (Spec 032): không có tài khoản org — chỉ đếm account cá nhân đã liên kết.
   const userAccount = account?.kind === 'user';
+  // Lần kiểm tra gần nhất thấy máy chủ không dùng được: nút bật đổi thành "Thử kết nối lại" (bật sẽ kiểm tra lại máy chủ)
+  // kèm một dòng giải thích, thay vì hai nút "Kết nối" / "Ngắt kết nối" như lúc máy chủ bình thường.
+  const serverDown = UNUSABLE_REACHABILITY.includes(item.reachability);
   return (
     <Modal isOpen onClose={onClose} size="md" title={item.name} description={item.description}
       footer={(
@@ -539,13 +543,19 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onDiscon
           {(item.enabled || accountOnly) && (
             <button type="button" className="btn" onClick={onDisconnect}>{t('connections.disconnect')}</button>
           )}
+          {serverDown && !item.enabled && (
+            <p className="mr-auto text-xs text-[var(--muted-foreground)]">{t('connections.serverDownHint')}</p>
+          )}
           {!item.enabled && !userAccount && (
             <button type="button" className="btn primary" onClick={onConnect}>
-              {account?.status === 'reauth_required' ? t('connections.account.reconnect') : t('connections.connect')}
+              {serverDown ? t('connections.retryConnect')
+                : account?.status === 'reauth_required' ? t('connections.account.reconnect') : t('connections.connect')}
             </button>
           )}
           {!item.enabled && userAccount && (
-            <button type="button" className="btn primary" onClick={onConnect}>{t('connections.enableTools')}</button>
+            <button type="button" className="btn primary" onClick={onConnect}>
+              {serverDown ? t('connections.retryConnect') : t('connections.enableTools')}
+            </button>
           )}
         </>
       )}>

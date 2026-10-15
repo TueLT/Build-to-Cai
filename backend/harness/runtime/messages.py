@@ -33,10 +33,18 @@ PLATFORM_MESSAGES: dict[str, str] = {
     ),
     "access.granters": "Người giữ vai trò {roles} cấp được quyền này (cấu hình quyền của tổ chức).",
     "access.default_granter": "Hãy nhờ quản trị viên của tổ chức cấp quyền này.",
+    # Có ref bị từ chối nhưng không đổi được thành tên (nguồn lạ, tệp): vẫn nêu ai cấp được (plan UI/UX 14/10, D1).
+    "access.label.unknown": "một nguồn dữ liệu của việc này",
     "access.label.corpus": "tài liệu “{title}”",
     "access.label.tool": "công cụ “{title}”",
     "access.label.agent": "agent “{title}”",
     "access.and": " và ",
+    # Tin/lập luận bị ẩn vì requester không còn đọc được nguồn (plan UI/UX 14/10, D1): nói lý do và cách xem, không lộ
+    # nguồn hay nội dung.
+    "content.withheld": (
+        "Nội dung này dựa trên nguồn bạn chưa có quyền đọc nên đang được ẩn. Nhờ quản trị viên của tổ chức cấp quyền "
+        "đọc nguồn đó để xem."
+    ),
     # Tiêu đề nguồn cho người đọc (sửa đổi Spec 050, 04/10/2026; `harness.runtime.source_views`). Tên tool/bảng do
     # Template khai; đây chỉ là chữ chung.
     "source.title.calculation_on": "Phép tính trên {inputs}",

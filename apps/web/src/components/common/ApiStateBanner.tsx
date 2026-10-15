@@ -19,18 +19,20 @@ export const ApiErrorBanner: React.FC<{ error: ApiError; onRetry?: () => void }>
   >
     <div className="flex-1 space-y-1">
       <strong className="block font-semibold text-[var(--red)]">{describeApiError(error)}</strong>
-      <p className="text-xs text-[var(--muted-foreground)]">
-        HTTP {error.status} · code <span className="mono">{error.code}</span>
-        {error.correlationId ? (
-          <>
-            {' '}
-            · correlation_id <span className="mono">{error.correlationId}</span>
-          </>
-        ) : null}
-      </p>
-      {error.message && error.message !== describeApiError(error) && (
-        <p className="text-xs text-[var(--muted-foreground)]">{error.message}</p>
-      )}
+      {/* Mã HTTP/code/correlation_id để đối chiếu log: thu vào "Chi tiết kỹ thuật", không đứng ở vị trí chính. */}
+      <details className="text-xs text-[var(--muted-foreground)]">
+        <summary className="cursor-pointer select-none">{t('apiError.technical')}</summary>
+        <p className="mt-1">
+          HTTP {error.status} · code <span className="mono">{error.code}</span>
+          {error.correlationId ? (
+            <>
+              {' '}
+              · correlation_id <span className="mono">{error.correlationId}</span>
+            </>
+          ) : null}
+        </p>
+        {error.message && error.message !== describeApiError(error) && <p className="mt-1">{error.message}</p>}
+      </details>
     </div>
     {onRetry && (
       <button type="button" onClick={onRetry} className="btn ghost text-xs flex-none">

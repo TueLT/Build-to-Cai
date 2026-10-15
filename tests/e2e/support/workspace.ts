@@ -53,14 +53,14 @@ export async function approveFromConversation(page: Page): Promise<Locator> {
 }
 
 export async function submitApproval(dialog: Locator): Promise<void> {
-  await expect(dialog.getByRole('radio', { name: /^Duyệt/ })).toBeChecked();
-  await dialog.getByRole('button', { name: 'Gửi quyết định' }).click();
+  await dialog.getByRole('radio', { name: /^Duyệt/ }).check();
+  await dialog.getByRole('button', { name: 'Duyệt và cho chạy' }).click();
   await expect(dialog.getByText('Đã chuyển việc', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Đóng' }).first().click();
   await expect(dialog).toBeHidden();
 }
 
-/** Mở popover thông báo ở topbar và trả về dialog. */
+/** Mở popover thông báo ở viên nang góc trên phải và trả về dialog. */
 export async function openNotifications(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'Thông báo', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Thông báo' });

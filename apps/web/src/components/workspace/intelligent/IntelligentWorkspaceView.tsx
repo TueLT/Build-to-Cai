@@ -15,6 +15,7 @@ import { InlineAlert } from '../../common/InlineAlert';
 import { NoAccessNotice } from '../../common/NoAccessNotice';
 import { toast } from '../../common/Toaster';
 import { MorphIcon } from '../../common/MorphIcon';
+import { ScrollEdges } from '../../common/ScrollEdges';
 import { useMediaQuery } from '../ConversationParts';
 import { useRefDisplay, useHumanizeRefs } from '../identityDisplay';
 import type { WorkspaceViewProps } from '../WorkspaceView';
@@ -405,14 +406,18 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
 
   // ---------- dữ liệu widget platform ----------
   const unread = notifications.filter((item) => !item.read_at);
-  const waiting = tasks.filter((task) => task.status === 'waiting');
+  // Cùng tập với badge Công việc: việc đang chờ, cộng việc giao cho chính mình còn chờ nhận (plan UI/UX 14/10, T5).
+  const waiting = tasks.filter((task) => task.status === 'waiting' || (task.status === 'open' && task.assignee_ref === devUser));
+  // Hội thoại có agent đang chờ chính mình trả lời / cấp quyền: luôn là việc cần làm, kể cả khi thông báo đã đọc.
+  const asking = conversations.filter((item) => item.waiting_reason);
   const platformTitle = (ref: PlatformRef) => t(`intelligentWs.platform.${ref.split(':')[1]}`);
 
   const renderPlatform = (ref: PlatformRef, size: WidgetSize) => {
     switch (ref) {
       case 'platform:action':
-        return <ActionWidget size={size} unread={unread} waiting={waiting} humanize={humanize} refLabel={(id) => refDisplay(id).label}
-          onOpenNotification={onOpenNotificationTarget} onSelectTask={onSelectTask} />;
+        return <ActionWidget size={size} unread={unread} waiting={waiting} asking={asking} humanize={humanize}
+          refLabel={(id) => refDisplay(id).label} onOpenNotification={onOpenNotificationTarget} onSelectTask={onSelectTask}
+          onOpenConversation={onOpenConversation} />;
       case 'platform:overview':
         return <OverviewWidget size={size} tasks={tasks} refLabel={(id) => refDisplay(id).label} />;
       case 'platform:agents':
@@ -586,6 +591,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   return (
     // Bắt ở pha capture: lưới chặn lan sự kiện kéo thả, vẫn phải tự cuộn khi kéo từ thư viện qua lưới.
     // overflow-x-hidden: widget đang kéo ra ngoài lưới (về phía thư viện) không làm hiện thanh cuộn ngang.
+    <div className="relative h-full">
     <div ref={scroller} className="flex h-full flex-col overflow-y-auto overflow-x-hidden bg-[var(--background)] px-4 pt-6 sm:px-6"
       onDragOverCapture={(event) => { if (drag) autoScroll(event.clientY); }}
       onDropCapture={stopAutoScroll}>
@@ -744,6 +750,9 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
           />
         </div>
       </section>}
+    </div>
+    {/* Chỉ mép trên: đáy đã có thanh giao việc nền đặc. */}
+    <ScrollEdges scrollRef={scroller} edges="top" />
     </div>
   );
 };

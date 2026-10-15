@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useId } from 'react';
+import React, { useRef, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide';
 import { useTranslation } from 'react-i18next';
 import { MorphIcon } from './MorphIcon';
 import { usePresence } from '../../lib/motion';
+import { useDialogFocus } from './useDialogFocus';
 
 export interface ModalProps {
   isOpen: boolean;
@@ -42,41 +43,8 @@ export const Modal: React.FC<ModalProps> = ({
   const titleId = `${modalId}-title`;
   const descId = `${modalId}-desc`;
   const contentRef = useRef<HTMLDivElement>(null);
-  const previousActiveElement = useRef<HTMLElement | null>(null);
-
-  // Focus management and body scroll lock
-  useEffect(() => {
-    if (!isOpen) return;
-
-    previousActiveElement.current = document.activeElement as HTMLElement;
-
-    // Lock scroll on body
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    // Focus content or first input
-    contentRef.current?.focus();
-
-    return () => {
-      document.body.style.overflow = originalOverflow;
-      previousActiveElement.current?.focus();
-    };
-  }, [isOpen]);
-
-  // Handle ESC key
-  useEffect(() => {
-    if (!isOpen || !closeOnEsc) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, closeOnEsc, onClose]);
+  // Focus vào khung khi mở, Esc đóng, Tab đi vòng trong khung, khóa cuộn trang, trả focus khi đóng.
+  useDialogFocus(contentRef, { active: isOpen, onEscape: closeOnEsc ? onClose : undefined });
 
   // Đóng: giữ thêm một chút để mờ đi (không biến mất tức thì); trong lúc đó không nhận tương tác.
   const presence = usePresence(isOpen);
