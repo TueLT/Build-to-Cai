@@ -458,13 +458,17 @@ def test_template_update_agent_lifecycle_is_checked_when_proposed_and_by_the_sam
     client, *_ = flow
     services = client.app.state.services
     version = _template_version(engine)
+    # Id riêng: test tạo/tắt/bật ở trên đã dùng helper-new (principal còn lại → "đã được dùng").
+    new_agent = {**NEW_AGENT, "id": "helper-check"}
     bad = [
-        (_lifecycle_fields({**NEW_AGENT, "id": ORCH}), "đã tồn tại"),
+        (_lifecycle_fields({**new_agent, "id": ORCH}), "đã tồn tại"),
+        # Id trùng principal có sẵn (người, hoặc agent cũ đã gỡ khỏi Template): áp sẽ 409 sau khi duyệt → báo lúc đề xuất.
+        (_lifecycle_fields({**new_agent, "id": MANAGER}), "đã được dùng"),
         (_lifecycle_fields({"section": "agents", "id": "ghost", "op": "disable"}), "không tồn tại"),
-        (_lifecycle_fields({**NEW_AGENT, "content": json.dumps({"display_name": "Thiếu nhiều trường"})}), "helper-new"),
+        (_lifecycle_fields({**new_agent, "content": json.dumps({"display_name": "Thiếu nhiều trường"})}), "helper-check"),
         (_lifecycle_fields({"section": "skills", "id": "x", "op": "create", "content": "{}"}), "section agents"),
-        (_lifecycle_fields(NEW_AGENT, {"section": "agents", "id": "helper-new", "op": "disable"}), "một thao tác"),
-        (_lifecycle_fields(NEW_AGENT, {"section": "agents", "id": "helper-new", "content": json.dumps({"position": "x"})}),
+        (_lifecycle_fields(new_agent, {"section": "agents", "id": "helper-check", "op": "disable"}), "một thao tác"),
+        (_lifecycle_fields(new_agent, {"section": "agents", "id": "helper-check", "content": json.dumps({"position": "x"})}),
          "lần lượt"),
     ]
     for fields, message in bad:
@@ -472,7 +476,8 @@ def test_template_update_agent_lifecycle_is_checked_when_proposed_and_by_the_sam
             plan_update(engine, ORG, fields)
     # Quyền là của requester: thiếu agent.create / agent.configure thì bị từ chối như khi tạo, tắt tay ở màn Agents.
     with pytest.raises(Denied):
-        apply_update(services, MANAGER, _lifecycle_fields(NEW_AGENT), idempotency_key=uuid.uuid4().hex, base_version=version)
+        apply_update(services, MANAGER, _lifecycle_fields({**new_agent, "id": "helper-denied"}),
+                     idempotency_key=uuid.uuid4().hex, base_version=version)
     with pytest.raises(Denied):
         apply_update(services, MANAGER, _lifecycle_fields({"section": "agents", "id": ANALYST, "op": "disable"}),
                      idempotency_key=uuid.uuid4().hex, base_version=version)

@@ -164,6 +164,12 @@ export const en: Translations = {
     you: 'you',
   },
   // Nhãn lỗi API cho banner chung; ưu tiên theo `code`, còn lại theo status (api/client.ts).
+  noAccess: {
+    title: 'You do not have access to any agents yet',
+    body: 'You are signed in, but you have not been added to a team or role yet. Ask an administrator for access; once granted, reload the page to see the agents and group chat of your team.',
+    short: 'No agent access yet. Ask an administrator to add you to a team, then reload.',
+    reload: 'Reload',
+  },
   apiError: {
     server: 'The system hit an error handling this request. Try again later; if it keeps failing, report it to an admin with the reference in the technical details.',
     technical: 'Technical details',

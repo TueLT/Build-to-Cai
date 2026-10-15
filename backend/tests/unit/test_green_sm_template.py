@@ -386,7 +386,7 @@ def test_effects_skills_and_shift_start_triggers(loaded):
     assert set(members[A01].skills) == {"planning-work", "analyzing-kpi-root-causes", "scheduling-maintenance", *WS_SKILLS,
                                         *OFFICE_SKILLS, "filing-tickets", "scheduling-meetings", "scheduling-routines",
                                         "building-dashboards", "rendering-widgets"}
-    assert members[PA].skills == ("handling-tickets", "administering-template") and not members[PA].effects
+    assert members[PA].skills == ("handling-tickets", "administering-template", "onboarding-teams") and not members[PA].effects
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
         A02: ("computing-vehicle-metrics", *WS_SKILLS, *OFFICE_SKILLS),
         A03: ("computing-charging-metrics", *WS_SKILLS, *OFFICE_SKILLS),
@@ -404,8 +404,9 @@ def test_default_roles_d07(loaded):
         DIRECTOR: ("giam-doc-van-hanh",), MANAGER: ("quan-ly-doi-xe",),
         "user-fleet-workshop": ("truong-xuong",),
         # Tài khoản demo giữ gần như mọi role của Template để kiểm thử mọi màn hình (quyết định khi mở Spec 056); không giữ
-        # role nhận việc/cảnh báo (truong-xuong, quan-ly-doi-xe) để người nhận có đúng một người (12/10/2026).
-        ADMIN: ("giam-doc-van-hanh", "org-admin"),
+        # role nhận việc/cảnh báo (truong-xuong, quan-ly-doi-xe, giam-doc-van-hanh) để người nhận có đúng một người
+        # (12/10/2026, giam-doc-van-hanh từ 15/10/2026).
+        ADMIN: ("org-admin",),
         # Principal hệ thống của Telegram gateway cho org này (Spec 027, một bot một org).
         "user-telegram-gateway-fleet": ("org-admin",)}
     # Role nhận của mỗi effect giao việc/cảnh báo có đúng một người — không thì agent phải hỏi "giao cho ai" (A05 đầu ca).

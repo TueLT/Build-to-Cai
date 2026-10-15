@@ -167,6 +167,12 @@ export const vi = {
     you: 'bạn',
   },
   // Nhãn lỗi API cho banner chung; ưu tiên theo `code`, còn lại theo status (api/client.ts).
+  noAccess: {
+    title: 'Bạn chưa được cấp quyền dùng agent nào',
+    body: 'Tài khoản đã đăng nhập nhưng chưa được thêm vào tổ hay vai trò nào. Hãy nhờ quản trị viên cấp quyền; sau khi được cấp, tải lại trang là thấy agent và nhóm chat của tổ.',
+    short: 'Chưa được cấp quyền dùng agent nào. Nhờ quản trị viên thêm bạn vào tổ rồi tải lại trang.',
+    reload: 'Tải lại',
+  },
   apiError: {
     server: 'Hệ thống gặp lỗi khi xử lý yêu cầu này. Thử lại sau; nếu vẫn lỗi, báo quản trị viên kèm mã tra cứu trong chi tiết kỹ thuật.',
     technical: 'Chi tiết kỹ thuật',
