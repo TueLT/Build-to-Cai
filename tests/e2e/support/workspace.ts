@@ -96,8 +96,9 @@ export async function openAgentConfig(page: Page, name: string | RegExp): Promis
   return form;
 }
 
-/** Mở mục Kết nối trong Cài đặt (Spec 016 §5): sidebar "Cài đặt" → menu con "Kết nối". */
+/** Mở mục Kết nối trong Cài đặt (Spec 016 §5): menu tài khoản ở chân sidebar → "Cài đặt" → menu con "Kết nối". */
 export async function openConnections(page: Page) {
-  await page.getByRole('button', { name: 'Cài đặt', exact: true }).click();
+  await page.getByRole('button', { name: /^Tài khoản:/ }).click();
+  await page.getByRole('menuitem', { name: 'Cài đặt', exact: true }).click();
   await page.getByRole('navigation', { name: 'Mục cài đặt' }).getByRole('link', { name: 'Kết nối', exact: true }).click();
 }

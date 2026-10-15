@@ -69,6 +69,21 @@ describe('RoomParts — sidebar và đầu phòng', () => {
     expect(screen.queryByTestId('sidebar-rooms')).toBeNull();
   });
 
+  it('bấm tiêu đề "Phòng" để thu/mở danh sách (không mũi tên); thanh thu gọn (forceOpen) luôn hiện', () => {
+    const { rerender } = render(<WithDirectory><SidebarRooms rooms={[ROOM]} onOpenRoom={vi.fn()} /></WithDirectory>);
+    const header = screen.getByRole('button', { name: 'Phòng' });
+    expect(header).toHaveAttribute('aria-expanded', 'true');
+    expect(header.querySelector('svg')).toBeNull();
+    fireEvent.click(header);
+    expect(header).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: /Phòng vận hành kho/ })).toBeNull();
+    rerender(<WithDirectory><SidebarRooms rooms={[ROOM]} onOpenRoom={vi.fn()} forceOpen /></WithDirectory>);
+    expect(screen.getByRole('button', { name: /Phòng vận hành kho/ })).toBeInTheDocument();
+    // Ra khỏi thanh thu gọn: trở lại đúng trạng thái người dùng đã chọn (đang đóng).
+    rerender(<WithDirectory><SidebarRooms rooms={[ROOM]} onOpenRoom={vi.fn()} /></WithDirectory>);
+    expect(header).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('phản hồi #18: nhóm ảnh thành viên kèm số (người + agent) bấm ra bảng thành viên — người có vai trò và màu, agent có mô tả', () => {
     render(<WithDirectory><RoomBar room={ROOM} viewer={MANAGER} running={[]} /></WithDirectory>);
     const pile = screen.getByTestId('room-members');

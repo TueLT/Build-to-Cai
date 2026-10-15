@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Sidebar } from './Sidebar';
 import { formatPausedSince } from './pausedSince';
 import { PinnedAgentsContext, usePinnedAgentsState } from '../../api/usePinnedAgents';
@@ -8,6 +8,7 @@ import { DEV_PERSONAS } from '../../api/identities';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
 import { ApiError } from '../../api/client';
 import { renderWithToaster } from '../../test/renderWithToaster';
+import { toggleSidebarCollapsed } from '../../lib/sidebarCollapse';
 
 const USER = 'user-sample-manager';
 const AGENT = { agent_id: 'sample-orchestrator', name: 'Điều phối rà soát kho', description: '' };
@@ -436,9 +437,9 @@ describe('người có quyền Quản trị trong sidebar', () => {
   );
   const navNames = () => within(screen.getByRole('navigation', { name: 'Điều hướng chính' })).getAllByRole('button').map((button) => button.textContent?.trim());
 
-  it('showAdmin: Tổng quan, Template, Quản trị, Tickets, Cài đặt; không Trang chính, Công việc, Agent, Thành viên, Telegram', () => {
+  it('showAdmin: Tổng quan, Template, Quản trị, Tickets (Cài đặt ở menu tài khoản); không Trang chính, Công việc, Agent, Thành viên, Telegram', () => {
     renderSidebar(true);
-    expect(navNames()).toEqual(['Tổng quan', 'Template', 'Quản trị', 'Tickets', 'Cài đặt']);
+    expect(navNames()).toEqual(['Tổng quan', 'Template', 'Quản trị', 'Tickets']);
   });
 
   it('trang Template: vẫn có khối hội thoại với trợ lý quản trị', () => {
@@ -462,9 +463,112 @@ describe('người có quyền Quản trị trong sidebar', () => {
 
   it('người dùng thường: đủ các mục (có Công việc), khối hội thoại chỉ gồm agent có can_execute (F9)', () => {
     renderSidebar(false);
-    expect(navNames()).toEqual(expect.arrayContaining(['Công việc', 'Thành viên', 'Cài đặt']));
+    expect(navNames()).toEqual(expect.arrayContaining(['Công việc', 'Thành viên']));
+    expect(navNames()).not.toContain('Cài đặt');
     expect(navNames()).not.toContain('Telegram');
     expect(screen.getByRole('button', { name: /Trợ lý quản trị/, expanded: false })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Điều phối rà soát kho/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('sidebar thu gọn (thanh 64px)', () => {
+  afterEach(() => { toggleSidebarCollapsed(); window.localStorage.removeItem('cai.sidebar.collapsed'); });
+
+  it('cùng giao diện đầy đủ, chỉ ẩn chữ: menu giữ thứ tự (Cài đặt ở menu tài khoản), tooltip theo data-rail-tip; bấm mascot mở cuộc trò chuyện mới nhất', () => {
+    const latest = conversation('conv-2', '2026-09-28T02:00:00Z', 'Mới');
+    const onSelectConversation = vi.fn();
+    const onToggleSidebar = vi.fn();
+    toggleSidebarCollapsed();
+    render(
+      <MemoryRouter>
+        <Sidebar
+          currentPage="tasks" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+          onLogout={vi.fn()} pendingTaskCount={2} agents={[AGENT]}
+          conversations={[conversation('conv-1', '2026-09-28T01:00:00Z', 'Cũ'), latest]}
+          conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={onSelectConversation}
+          isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={onToggleSidebar} showSettings
+        />
+      </MemoryRouter>
+    );
+    expect(document.querySelector('aside.sidebar')).toHaveClass('sidebar-collapsed');
+    const nav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
+    expect(within(nav).getAllByRole('button').map((button) => button.dataset.railTip))
+      .toEqual(['Trang chính', 'Công việc (2)', 'Thành viên']);
+    // Chữ chỉ ẩn bằng CSS: tên vẫn đọc được.
+    expect(within(nav).getByRole('button', { name: /^Công việc/ })).toHaveAttribute('aria-current', 'page');
+
+    // Khi thu gọn, bấm dòng agent không mở danh sách mà vào thẳng cuộc trò chuyện mới nhất; không kéo để ghim.
+    const row = screen.getByRole('button', { name: /^Điều phối rà soát kho/ });
+    expect(row).not.toHaveAttribute('aria-expanded');
+    expect(row).toHaveAttribute('draggable', 'false');
+    expect(row.dataset.railTip).toBe('Điều phối rà soát kho');
+    fireEvent.click(row);
+    expect(onSelectConversation).toHaveBeenCalledWith(latest);
+    expect(screen.queryByRole('button', { name: 'Mới' })).toBeNull();
+
+    fireEvent.pointerOver(row);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Điều phối rà soát kho');
+    fireEvent.click(screen.getByRole('button', { name: 'Hiện thanh bên' }));
+    expect(onToggleSidebar).toHaveBeenCalled();
+  });
+});
+
+describe('menu tài khoản ở chân sidebar', () => {
+  function renderSidebar(extra: { showSettings?: boolean } = {}) {
+    const onLogout = vi.fn();
+    const onSelectPage = vi.fn();
+    render(
+      <MemoryRouter>
+        <Sidebar
+          currentPage="workspace" onSelectPage={onSelectPage} currentPersona={DEV_PERSONAS[USER]}
+          onLogout={onLogout} pendingTaskCount={0} agents={[AGENT]} conversations={[]}
+          conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={vi.fn()}
+          isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()} showSettings={extra.showSettings}
+        />
+      </MemoryRouter>
+    );
+    return { onLogout, onSelectPage };
+  }
+  const accountButton = () => screen.getByRole('button', { name: `Tài khoản: ${DEV_PERSONAS[USER].full}` });
+
+  it('không còn nút Đăng xuất đứng riêng; bấm tài khoản mở menu có Cài đặt và Đăng xuất', () => {
+    const { onLogout, onSelectPage } = renderSidebar({ showSettings: true });
+    expect(screen.queryByRole('button', { name: 'Đăng xuất' })).toBeNull();
+    expect(accountButton()).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(accountButton());
+    const menu = screen.getByRole('menu');
+    expect(accountButton()).toHaveAttribute('aria-expanded', 'true');
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Cài đặt', 'Đăng xuất']);
+    expect(within(menu).getAllByRole('menuitem')[0]).toHaveFocus();
+
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Cài đặt' }));
+    expect(onSelectPage).toHaveBeenCalledWith('settings');
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    fireEvent.click(accountButton());
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Đăng xuất' }));
+    expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it('Esc đóng menu và trả focus về nút; mũi tên chuyển mục; không có quyền Cài đặt thì chỉ còn Đăng xuất', () => {
+    renderSidebar({ showSettings: true });
+    fireEvent.click(accountButton());
+    const items = within(screen.getByRole('menu')).getAllByRole('menuitem');
+    fireEvent.keyDown(items[0], { key: 'ArrowDown' });
+    expect(items[1]).toHaveFocus();
+    fireEvent.keyDown(items[1], { key: 'ArrowDown' });
+    expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(accountButton()).toHaveFocus();
+  });
+
+  it('không có quyền Cài đặt thì menu chỉ có Đăng xuất', () => {
+    renderSidebar();
+    fireEvent.click(accountButton());
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Đăng xuất']);
   });
 });

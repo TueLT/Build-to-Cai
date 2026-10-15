@@ -18,7 +18,9 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   // Người không có connector.manage (và không giám sát mọi agent) không thấy mục "Cài đặt".
   await loginAs(page, REQUESTER);
   await expect(page.getByRole('button', { name: 'Thành viên', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Cài đặt', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Tài khoản:/ }).click();
+  await expect(page.getByRole('menuitem', { name: 'Cài đặt', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
 
   // 1. org-admin bật connector Google: xem trước tool rồi xác nhận.
   await switchPersona(page, ADMIN, 'Quản trị org mẫu B');
