@@ -7,6 +7,7 @@ PostgreSQL. PostgreSQL + HTTP + protocol native: `tests/integration/test_task_co
 
 import contextvars
 import re
+from datetime import UTC, datetime
 
 import pytest
 
@@ -19,6 +20,7 @@ from harness.runtime.types import (
     TaskMessageOutcome,
 )
 from test_native_protocol import call, catalog, full_context
+from task_services.task_context import _local_time
 from test_run_steering import FakeSteering
 
 PARENT_PREFIX = PLATFORM_MESSAGES["run.parent_guidance"].split("{agent}", 1)[0]
@@ -355,3 +357,12 @@ def test_continue_task_from_another_requester_is_ignored_when_recording_assignme
     assert h.coordinator._continuation(same, DelegationRequest(
         delegation_key="k", target_agent_id=topo.KB, objective="FIXTURE", allowed_scope_ref="x",
         continue_task=x.assignment_id)) == ([x.assignment_id], x.assignment_id)
+
+
+def test_handed_task_time_uses_org_timezone(monkeypatch):
+    # Issue #186: giờ của việc đã giao (handed_tasks) theo múi giờ của org, mặc định giờ Việt Nam.
+    created = datetime(2026, 10, 6, 7, 20, tzinfo=UTC)
+    monkeypatch.delenv("CAI_MEETING_TIMEZONE", raising=False)
+    assert _local_time(created) == "14:20 06/10"
+    monkeypatch.setenv("CAI_MEETING_TIMEZONE", "Asia/Tokyo")
+    assert _local_time(created) == "16:20 06/10"

@@ -668,9 +668,9 @@ def clock_minutes(name: str, value: str) -> int:
     return int(match.group(1)) * 60 + int(match.group(2))
 
 
-def meeting_settings() -> MeetingSettings:
-    """`CAI_MEETING_TIMEZONE` (IANA, mặc định Asia/Ho_Chi_Minh), `CAI_MEETING_WORKDAY_START`/`_END` (HH:MM, mặc định
-    09:30–17:30, Q11), `CAI_MEETING_WORKDAYS` (số ISO cách dấu phẩy, mặc định 1–5 = thứ Hai–thứ Sáu)."""
+def org_timezone() -> str:
+    """Múi giờ của org (`CAI_MEETING_TIMEZONE`, IANA, mặc định Asia/Ho_Chi_Minh): giờ họp và giờ hiển thị cho model (mốc
+    file hội thoại, việc đã giao — issue #186). Sai tên múi giờ → `ConfigurationError` (API kiểm lúc khởi động)."""
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
     timezone = os.environ.get(MEETING_TIMEZONE_ENV, "").strip() or DEFAULT_MEETING_TIMEZONE
@@ -678,6 +678,13 @@ def meeting_settings() -> MeetingSettings:
         ZoneInfo(timezone)
     except (ZoneInfoNotFoundError, ValueError):
         raise ConfigurationError(f"{MEETING_TIMEZONE_ENV} phải là IANA timezone (vd Asia/Ho_Chi_Minh)") from None
+    return timezone
+
+
+def meeting_settings() -> MeetingSettings:
+    """`CAI_MEETING_TIMEZONE` (`org_timezone`), `CAI_MEETING_WORKDAY_START`/`_END` (HH:MM, mặc định 09:30–17:30, Q11),
+    `CAI_MEETING_WORKDAYS` (số ISO cách dấu phẩy, mặc định 1–5 = thứ Hai–thứ Sáu)."""
+    timezone = org_timezone()
     start = clock_minutes(MEETING_WORKDAY_START_ENV,
                           os.environ.get(MEETING_WORKDAY_START_ENV, "").strip() or DEFAULT_MEETING_WORKDAY_START)
     end = clock_minutes(MEETING_WORKDAY_END_ENV,
