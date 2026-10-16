@@ -30,7 +30,8 @@
 - Với "Một cấp", mỗi space là một bản copy Template và mỗi lần sửa IT101 phải sửa lại từng bản copy. Copy sang org khác còn
   vướng id agent toàn cục (`PrincipalConflict`, `backend/template/store.py:204-208`) và thư mục Drive dùng chung theo
   deployment.
-- **Còn mở:** thứ tự giai đoạn (Spec 087 Q1); admin trường có được tự thêm mình vào space không (Spec 087 Q2).
+- Owner cũng chốt (16/10/2026): làm Spec 087 giai đoạn 1 và 2 trước, thư viện để sau; admin trường không được tự thêm mình
+  vào space (hàng rào cứng).
 
 ## Phương án
 
@@ -67,12 +68,11 @@ Chọn phương án **B**.
    cả trường; mỗi người đăng nhập tài khoản cá nhân một lần cho mọi space. Cách ly giữa các space dựa vào phạm vi thư mục
    (`connector_scopes` của bản dựng giao với `allowed_folders` của binding) mà admin điền qua slot.
 6. **Admin org cha không là thành viên org con.** Admin quản lý space bằng quyền `space.manage` trên org cha và chỉ thấy
-   số đếm. Nội dung của org con chỉ sang org cha qua ticket, kèm trích đoạn do người gửi tự chọn.
+   số đếm. Hàng rào cứng: người giữ `space.manage` không được thêm vào org con, kể cả tự thêm mình. Nội dung của org con chỉ sang org cha qua ticket, kèm trích đoạn do người gửi tự chọn.
 7. **Thư viện có version** (skill, artifact dựng sẵn) thuộc org gốc; Template ghim từng `item@version`, không có "latest".
 
 **Không quyết định ở ADR này:**
-- thứ tự giai đoạn (Spec 087 Q1);
-- hàng rào cứng hay mềm khi admin tự thêm mình vào space (Spec 087 Q2);
+- thứ tự giai đoạn (thuộc Spec 087 §13);
 - màn Thư viện và tạo Template bằng UI (Scope §6);
 - nhiều hơn hai cấp;
 - chia sẻ Template hoặc thư viện giữa hai org gốc (vẫn bằng export/import);
@@ -82,7 +82,8 @@ Chọn phương án **B**.
 ## Lý do và hệ quả
 
 **Lý do do owner xác nhận (16/10/2026):** một Template cho nhiều space; space là org thật; ghim version và nâng chủ động;
-không sửa cục bộ; admin không đọc nội dung space; đăng nhập một lần; Template giữ quyền, kết nối giữ tài khoản.
+không sửa cục bộ; admin không đọc nội dung space và không tự vào được space; đăng nhập một lần; Template giữ quyền, kết nối
+giữ tài khoản.
 
 **Lập luận của tác giả để review:**
 

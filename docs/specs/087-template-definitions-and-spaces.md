@@ -1,8 +1,8 @@
 # SPEC 087 — Một Template cho nhiều org: định nghĩa, org con (space) và thư viện
 
-- Trạng thái: **Draft.** Owner đã trả lời các câu hỏi thiết kế ngày 16/10/2026 (mục [Đã chốt](#đã-chốt-với-owner-16102026)).
-  Còn [câu hỏi mở](#câu-hỏi-mở) cho owner, và cần Project Lead duyệt kèm [ADR 016](../decisions/016-template-definitions-and-child-orgs.md),
-  vì spec đảo mục "Một cấp" của [ADR 009 §2](../decisions/009-platform-first-scope-reset.md).
+- Trạng thái: **Draft.** Owner đã trả lời mọi câu hỏi thiết kế ngày 16/10/2026 (mục [Đã chốt](#đã-chốt-với-owner-16102026)).
+  Còn chờ Project Lead duyệt kèm [ADR 016](../decisions/016-template-definitions-and-child-orgs.md), vì spec đảo mục
+  "Một cấp" của [ADR 009 §2](../decisions/009-platform-first-scope-reset.md).
 - Issue/PR: PR #209 (spec + ADR, chưa có code)
 - Owner và nhóm phối hợp: BE + FE + AI/Template
 - Người/ngày phê duyệt: chưa có
@@ -100,6 +100,8 @@ lần sửa IT101 phải sửa lại từng bản copy.
 - Không dựng Template trường đại học; chỉ chuyển GSM sang kiến trúc mới.
 - Spec này tự đưa phần danh tính của Spec 072 vào (§7).
 - Thành viên space luôn là thành viên trường (nêu với owner 16/10, không bị phản đối).
+- Làm giai đoạn 1 và 2 trước; thư viện (giai đoạn 3) để sau, thiết kế §12 giữ nguyên (Q1).
+- Hàng rào cứng: admin trường không được tự thêm mình vào space (Q2).
 
 ## Thiết kế
 
@@ -268,8 +270,8 @@ flowchart LR
   - Kiểm quyền chạy trong context của org cha. Sau khi qua kiểm quyền, service mới ghi vào org con. Audit ghi ở cả hai
     org, actor là admin.
   - Admin không có hàng principal hay role trong org con, nên các kiểm tra thành viên hiện có tự chặn admin đọc nội dung
-    (`_require_member`, `backend/task_services/platform.py:629`; `_task_visible`, `:2017`). Q2 (câu hỏi mở) quyết định
-    admin có được tự thêm mình vào space hay không.
+    (`_require_member`, `backend/task_services/platform.py:629`; `_task_visible`, `:2017`).
+  - Hàng rào cứng (Q2): route thành viên của Spaces từ chối thêm người đang giữ `space.manage` ở org cha vào org con.
 - **Route mới** dưới `/api/v1/admin/spaces`; mỗi route có dòng trong `backend/tests/route_authorization.py`; chỉ chạy ở
   `local`/`test`/`demo` (`require_demo_environment`, `backend/task_services/template_writes.py:29-31`).
 
@@ -388,7 +390,7 @@ Mỗi giai đoạn merge riêng và để `main` chạy được.
 | 2. Space | danh tính nhiều org (§7), `/admin/spaces` và tab Spaces (§6), kết nối theo org gốc (§8), ticket từ org con (§9), editor chỉ đọc và bộ chọn Template, fixture cha/con | Mở hai space từ một Template; mỗi người đăng nhập một lần |
 | 3. Thư viện | `library_items`, `library_blobs`, skill và artifact ghim version (§12), export vendor | Sửa skill không đổi space chưa nâng |
 
-Q1 (câu hỏi mở) quyết định làm giai đoạn nào trước.
+Owner chọn làm giai đoạn 1 và 2 trước, giai đoạn 3 để sau (Q1).
 
 ## Phạm vi file/module (dự kiến)
 
@@ -440,7 +442,7 @@ Q1 (câu hỏi mở) quyết định làm giai đoạn nào trước.
    dùng được ở cả hai (header org gửi cho MCP là org gốc). Mở phòng, @nhắc trong phòng, thêm lại người, đổi tên người ở một
    org không lỗi và không đụng org khác; policy của org có approval rule vẫn dựng được khi một thành viên ở hai org.
 8. **Admin không đọc được nội dung org con:** admin org cha gọi API đọc hội thoại, task hoặc file của org con thì bị từ
-   chối; `GET /admin/spaces` chỉ trả số đếm. Hành vi khi admin tự thêm mình vào space theo Q2.
+   chối; `GET /admin/spaces` chỉ trả số đếm; thêm người giữ `space.manage` vào org con bị từ chối.
 9. **Ticket từ org con** vào hàng đợi org cha, chỉ kèm trích đoạn người gửi chọn; giảng viên thấy ticket của mình trong
    space.
 10. **Thư viện ghim version** (giai đoạn 3): Template ghim `skill-a@3`; sửa skill tạo `@4` và version định nghĩa mới; org
@@ -488,7 +490,7 @@ Mở lại từng trang ngày 16/10/2026.
   - GitHub Enterprise Cloud
     (https://docs.github.com/en/enterprise-cloud@latest/admin/managing-accounts-and-repositories/managing-users-in-your-enterprise/abilities-of-roles-in-an-enterprise):
     "Enterprise owners do not have access to organization settings or content by default, but they can gain access by
-    joining any organization." Đây là hàng rào mềm; Q2 chọn mềm hay cứng.
+    joining any organization." Đây là hàng rào mềm; spec này chọn hàng rào cứng (Q2).
 
 ## Giả định
 
@@ -498,13 +500,17 @@ Mở lại từng trang ngày 16/10/2026.
 - "Số tổng" của admin chỉ là số đếm: yêu cầu, run, thành viên, lần hoạt động gần nhất.
 - Các route ghi của Spaces chỉ chạy ở `local`/`test`/`demo`, giống quản lý member hiện nay.
 - Org gốc tự nâng version ngay khi sửa Template mà nó đang ghim.
+- Người giữ `space.manage` ở org cha không đồng thời là thành viên của một space. Một admin cũng là giảng viên cần tài
+  khoản riêng cho vai trò giảng viên.
 
 ## Câu hỏi mở
 
-- **Q1 (owner): làm giai đoạn nào trước?** Đề xuất: giai đoạn 1 và 2, thư viện (giai đoạn 3) để sau. Lý do: demo chỉ có
-  GSM, và mỗi org gốc hiện chỉ có một Template, nên skill trong một version định nghĩa đã bất biến và đã được ghim theo
-  version đó. Thư viện chỉ có lợi khi hai Template cùng dùng một skill. Thiết kế thư viện (§12) giữ nguyên như đã chốt.
-- **Q2 (owner): admin trường có được tự thêm mình vào một space không?** Đề xuất: không (hàng rào cứng). Route thành viên
-  của Spaces từ chối người giữ `space.manage` ở org cha, đúng câu "admin không đọc được dữ liệu trong space". Phương án mềm
-  như GitHub (được vào, có audit và hiện trong danh sách thành viên) đơn giản hơn nhưng trái với câu đó.
-- **Project Lead:** duyệt spec này và ADR 016.
+Owner đã trả lời ngày 16/10/2026:
+
+- **Q1: làm giai đoạn nào trước?** Giai đoạn 1 và 2; thư viện (giai đoạn 3) để sau. Lý do đã nêu: demo chỉ có GSM, mỗi org
+  gốc hiện chỉ có một Template, nên skill trong một version định nghĩa đã bất biến và đã được ghim theo version đó. Thư viện
+  chỉ có lợi khi hai Template cùng dùng một skill.
+- **Q2: admin trường có được tự thêm mình vào một space không?** Không (hàng rào cứng, §6). Phương án mềm như GitHub (được
+  vào, có audit, hiện trong danh sách thành viên) không chọn vì trái với câu "admin không đọc được dữ liệu trong space".
+
+Còn lại: **Project Lead** duyệt spec này và ADR 016.
