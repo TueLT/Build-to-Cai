@@ -11,29 +11,45 @@ Quyền (mọi quyết định qua `PlatformServices.authorize`, có audit):
 
 Version thẻ bất biến; dựng lại = version mới, state của version cũ không dùng nữa (Q1). Bố cục và state chống ghi đè
 bằng `expected_version` (409 kèm bản hiện hành). Audit: `workspace.widget_created`, `workspace.widget_versioned`,
-`workspace.widget_archived`, `workspace.widget_restored` — không ghi HTML hay state.
+`workspace.widget_archived`, `workspace.widget_restored`, `workspace.widget_refreshed` — không ghi HTML, state hay số
+liệu.
+
+Số liệu làm mới được (§7): thẻ có `sources` (công thức lấy số: agent, tool đọc, args) — thẻ cá nhân lưu ở
+`workspace_widget_versions.data_sources` khi ghim (kiểm với Template hiện hành), thẻ Template khai ở dòng đầu file. "Làm
+mới" (`refresh`) gọi lại các tool đó theo quyền của **người xem** (`task_services.widget_refresh`) rồi lưu snapshot theo
+người xem; không gọi model, không đổi bố cục hay state của thẻ.
 """
 
 import json
+import math
+import threading
+import time
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import Connection, select
 
 from api.errors import ApiError
 from api.schemas.workspace import GRID_COLUMNS, MAX_ITEM_ROWS, MAX_LAYOUT_Y
 from domain.canonical import content_digest
 from governance.auth.actions import Action, ResourceType
-from harness.runtime.types import WIDGET_FILE_SUFFIX, parse_widget_header, widget_html_problem
+from harness.runtime.types import (
+    WIDGET_FILE_SUFFIX, WIDGET_MAX_SOURCES, parse_widget_header, widget_html_problem,
+)
 from persistence import workspace as repo
 from persistence.audit import append_audit
 from persistence.blobs import BlobNotFound, default_blob_store
 from persistence.schema import role_memberships
 from task_services.files import FileServices
 from task_services.platform import Denied, NotFound
-from template.model import TemplateWidget
+from task_services.widget_refresh import WidgetRefresher
+from template.errors import TemplateNotConfigured
+from template.model import Template, TemplateWidget, WidgetSource
 from template.repository import current_pin, load_template
+from template.validate import widget_source_problem
 
 # Widget platform (component React của core, dữ liệu sống của API): bố cục chỉ lưu vị trí và cỡ (Spec 068, ngoài phạm vi).
 PLATFORM_WIDGETS = ("platform:action", "platform:overview", "platform:agents", "platform:recent")
@@ -50,6 +66,44 @@ MAX_LAYOUT_ITEMS = 50
 MAX_STATE_CHARS = 20_000
 MAX_TITLE_CHARS = 120
 USER_PREFIX, TEMPLATE_PREFIX = "user:", "template:"
+# Spec 068 §7.3: bấm Làm mới dồn trong khoảng này (cùng người xem + cùng thẻ) → 429 `refresh_too_soon`.
+REFRESH_COOLDOWN_SECONDS = 5
+# Lần làm mới gần nhất theo (org, người xem, ref), theo đồng hồ của tiến trình API: chặn cả lúc lần trước còn đang chạy và
+# lần trước mọi nguồn đều lỗi (không bump `fetched_at` của snapshot). Cùng kiểm với `fetched_at` trong DB (nhiều tiến trình).
+_RECENT_REFRESH: dict[tuple[str, str, str], float] = {}
+_RECENT_LOCK = threading.Lock()
+
+
+def _parse_stamp(value: Any) -> datetime | None:
+    """ISO 8601 (`data_as_of` ở header) → datetime có múi giờ; sai dạng → None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+class RefreshTooSoon(Exception):
+    """429 `refresh_too_soon`: còn `retry_after` giây nữa mới làm mới lại được."""
+
+    def __init__(self, retry_after: int) -> None:
+        super().__init__(f"refresh_too_soon:{retry_after}")
+        self.retry_after = retry_after
+
+
+@dataclass(frozen=True)
+class _Card:
+    """Thẻ viewer thấy được, đủ để làm mới: revision (như state), agent dựng thẻ (thẻ cá nhân), công thức lấy số."""
+
+    ref: str
+    kind: str  # "user" | "template"
+    title: str
+    revision: str
+    html_sha256: str
+    agent_id: str | None
+    sources: tuple[WidgetSource, ...]
 
 
 class WorkspaceConflict(Exception):
@@ -81,6 +135,7 @@ def _user_view(row: dict[str, Any]) -> dict[str, Any]:
                    "conversation_id": row["source_conversation_id"], "run_id": row["source_run_id"],
                    "agent_id": row["agent_id"], "prompt": row["prompt"]},
         "archived": row["archived_at"] is not None, "created_at": row["created_at"], "updated_at": row["updated_at"],
+        "refreshable": bool(row.get("data_sources")),
     }
 
 
@@ -88,7 +143,7 @@ def _template_view(widget: TemplateWidget) -> dict[str, Any]:
     return {"ref": f"{TEMPLATE_PREFIX}{widget.widget_key}", "widget_key": widget.widget_key, "title": widget.title,
             "description": widget.description, "default_size": widget.default_size,
             "default_in_workspace": widget.default_in_workspace, "revision": widget.file.sha256,
-            "html_sha256": widget.file.sha256, "size_bytes": widget.file.size}
+            "html_sha256": widget.file.sha256, "size_bytes": widget.file.size, "refreshable": bool(widget.sources)}
 
 
 def _layout_view(items: list[dict[str, Any]], version: int) -> dict[str, Any]:
@@ -316,8 +371,8 @@ class WorkspaceServices:
 
     # --- Thẻ cá nhân ---
 
-    def _widget_file(self, caller: str, file_id: str) -> tuple[dict[str, Any], bytes, str, str]:
-        """(dòng file, byte, tiêu đề, HTML) của file thẻ, đọc theo đúng quyền `GET /files/{id}/content`."""
+    def _widget_file(self, caller: str, file_id: str) -> tuple[dict[str, Any], bytes, str, list[dict[str, Any]] | None]:
+        """(dòng file, byte, tiêu đề, công thức lấy số) của file thẻ, đọc theo đúng quyền `GET /files/{id}/content`."""
         try:
             row, content = FileServices(self.services).content(caller, file_id)
         except (Denied, NotFound):
@@ -330,7 +385,40 @@ class WorkspaceServices:
         if problem:
             raise _invalid("widget_html_invalid", problem)
         title = str((header or {}).get("title") or "").strip() or str(row["name"]).removesuffix(WIDGET_FILE_SUFFIX)
-        return row, content, title[:MAX_TITLE_CHARS], html
+        return row, content, title[:MAX_TITLE_CHARS], self._header_sources(row["org_id"], header)
+
+    def _current_template(self, conn: Connection, org: str) -> Template:
+        pin = current_pin(conn, org)
+        if pin is None:
+            raise TemplateNotConfigured(org)
+        return load_template(conn, org, pin.version)
+
+    def _header_sources(self, org: str, header: dict[str, Any] | None) -> list[dict[str, Any]] | None:
+        """`sources` ở dòng đầu file thẻ (Spec 068 §7.1) → công thức lưu ở `data_sources`; None = thẻ không có số liệu làm
+        mới được. Kiểm lại với Template **hiện hành** (không tin dòng đầu): đúng schema, `agent_id` là agent của Template,
+        `tool_id` bind cho agent đó, là tool đọc, không `result: file`. Sai → 422 `widget_html_invalid`."""
+        raw = (header or {}).get("sources")
+        if not raw:
+            return None
+        if not isinstance(raw, list) or len(raw) > WIDGET_MAX_SOURCES:
+            raise _invalid("widget_html_invalid", f"sources: danh sách tối đa {WIDGET_MAX_SOURCES} nguồn")
+        parsed: list[WidgetSource] = []
+        for index, item in enumerate(raw):
+            try:
+                parsed.append(WidgetSource.model_validate(item))
+            except ValidationError as exc:
+                first = exc.errors()[0]
+                where = ".".join(str(part) for part in first["loc"])
+                raise _invalid("widget_html_invalid", f"sources[{index}]: {where}: {first['msg']}") from None
+        if len({source.key for source in parsed}) != len(parsed):
+            raise _invalid("widget_html_invalid", "sources: key khai trùng")
+        with self.engine.connect() as conn:
+            template = self._current_template(conn, org)
+        for index, source in enumerate(parsed):
+            problem = widget_source_problem(template, source.agent_id, source.tool_id)
+            if problem:
+                raise _invalid("widget_html_invalid", f"sources[{index}]: {problem}")
+        return [source.model_dump(mode="json") for source in parsed]
 
     @staticmethod
     def _source(row: dict[str, Any], prompt: str | None) -> repo.VersionSource:
@@ -345,7 +433,7 @@ class WorkspaceServices:
         context = self._context(caller, Action.PREFERENCE_WRITE,
                                 payload={"operation": "workspace.widget_create", "file_id": file_id})
         org, me = context.org_id, context.initiator_user_id
-        row, content, title, _ = self._widget_file(caller, file_id)
+        row, content, title, data_sources = self._widget_file(caller, file_id)
         default_blob_store().put(org, content)  # Spec 064: blob trước, dòng sau (dòng file cũ có thể chưa ra kho)
         with self.engine.begin() as conn:
             repo.lock_owner(conn, org, me)
@@ -356,7 +444,8 @@ class WorkspaceServices:
                 widget_id = repo.new_widget_id()
                 repo.insert_widget(conn, org_id=org, owner_id=me, widget_id=widget_id)
                 repo.insert_version(conn, org_id=org, widget_id=widget_id, version=1, title=title, sha256=row["sha256"],
-                                    size_bytes=len(content), source=self._source(row, prompt), created_by=me)
+                                    size_bytes=len(content), source=self._source(row, prompt), created_by=me,
+                                    data_sources=data_sources)
                 append_audit(conn, org_id=org, actor_id=me, event="workspace.widget_created", resource_type="widget",
                              resource_id=widget_id, decision="allow", reason_code="widget_render")
             layout = self._add_to_layout(conn, org, me, f"{USER_PREFIX}{widget_id}", size) if add_to_layout else None
@@ -375,7 +464,7 @@ class WorkspaceServices:
         with self.engine.connect() as conn:
             if not repo.widget_rows(conn, org, me, widget_id=widget_id):
                 raise NotFound(widget_id)  # widget của người khác / đã lưu trữ: như không tồn tại
-        row, content, title, _ = self._widget_file(caller, file_id)
+        row, content, title, data_sources = self._widget_file(caller, file_id)
         default_blob_store().put(org, content)
         with self.engine.begin() as conn:
             rows = repo.widget_rows(conn, org, me, widget_id=widget_id, lock=True)
@@ -388,7 +477,7 @@ class WorkspaceServices:
                 version = current["current_version"] + 1
                 repo.insert_version(conn, org_id=org, widget_id=widget_id, version=version, title=title,
                                     sha256=row["sha256"], size_bytes=len(content), source=self._source(row, prompt),
-                                    created_by=me)
+                                    created_by=me, data_sources=data_sources)
                 repo.update_widget(conn, org, widget_id, current_version=version)
                 append_audit(conn, org_id=org, actor_id=me, event="workspace.widget_versioned", resource_type="widget",
                              resource_id=widget_id, decision="allow", reason_code=f"version_{version}")
@@ -462,3 +551,113 @@ class WorkspaceServices:
                     "version": fresh["version"] if fresh else 0,
                     "widget_version": fresh["widget_version"] if fresh and fresh["widget_version"] == revision else None})
         return {"state": state, "version": saved, "widget_version": revision}
+
+    # --- Số liệu làm mới được (Spec 068 §7) ---
+
+    def _card(self, conn: Connection, org: str, me: str, ref: str) -> _Card:
+        """Thẻ viewer thấy được (như route content); ref khác (kể cả widget platform) → NotFound."""
+        if ref.startswith(USER_PREFIX):
+            rows = repo.widget_rows(conn, org, me, widget_id=ref.removeprefix(USER_PREFIX))
+            if rows:
+                row = rows[0]
+                return _Card(ref=ref, kind="user", title=row["custom_title"] or row["version_title"],
+                             revision=str(row["current_version"]), html_sha256=row["html_sha256"],
+                             agent_id=row["agent_id"],
+                             sources=tuple(WidgetSource.model_validate(item) for item in row["data_sources"] or []))
+        elif ref.startswith(TEMPLATE_PREFIX):
+            widget = self._template_widgets(conn, org, me).get(ref)
+            if widget is not None:
+                return _Card(ref=ref, kind="template", title=widget.title, revision=widget.file.sha256,
+                             html_sha256=widget.file.sha256, agent_id=None, sources=widget.sources)
+        raise NotFound(ref)
+
+    @staticmethod
+    def _data_view(data: dict[str, Any] | None, fetched_at: datetime | str | None,
+                   errors: list[dict[str, Any]]) -> dict[str, Any]:
+        """`data_as_of` (UTC) chỉ có khi có số; header sai dạng mốc → không có mốc."""
+        stamp = fetched_at if isinstance(fetched_at, datetime) else _parse_stamp(fetched_at)
+        return {"data": data, "data_as_of": stamp.astimezone(UTC) if stamp is not None and data else None,
+                "errors": errors}
+
+    def _header_data(self, org: str, card: _Card) -> dict[str, Any]:
+        """Số đầu của thẻ cá nhân ở dòng đầu file (`data`, `data_as_of`, lúc `widget_render` chạy); thẻ Template và thẻ
+        không có nguồn → không có số."""
+        if card.kind != "user" or not card.sources:
+            return self._data_view(None, None, [])
+        try:
+            header, _ = parse_widget_header(default_blob_store().get(org, card.html_sha256).decode("utf-8", errors="replace"))
+        except BlobNotFound:
+            return self._data_view(None, None, [])
+        data = (header or {}).get("data")
+        stamp = (header or {}).get("data_as_of")
+        return self._data_view(data if isinstance(data, dict) and data else None,
+                               stamp if isinstance(stamp, str) else None, [])
+
+    def data(self, caller: str, ref: str) -> dict[str, Any]:
+        """Snapshot số liệu mới nhất của viewer cho thẻ; chưa có (hoặc của version cũ của thẻ) → số đầu ở header (thẻ cá
+        nhân) hoặc `data: null` (thẻ Template, chờ lần làm mới đầu). Thẻ không thấy được → NotFound."""
+        context = self._context(caller, Action.PREFERENCE_READ)
+        org, me = context.org_id, context.initiator_user_id
+        with self.engine.connect() as conn:
+            card = self._card(conn, org, me, ref)
+            snapshot = repo.load_data(conn, org, me, ref) if card.sources else None
+        if snapshot is not None and snapshot["widget_version"] == card.revision:
+            return self._data_view(snapshot["data"], snapshot["fetched_at"], snapshot["errors"])
+        return self._header_data(org, card)
+
+    @staticmethod
+    def _claim_refresh(key: tuple[str, str, str]) -> None:
+        """Giữ chỗ lần làm mới (cùng người xem + thẻ): còn trong thời gian chờ → `RefreshTooSoon`. Giữ cả lúc lần trước còn
+        đang chạy (bấm dồn) và sau lần mọi nguồn lỗi."""
+        now = time.monotonic()
+        with _RECENT_LOCK:
+            for stale in [item for item, at in _RECENT_REFRESH.items() if now - at >= REFRESH_COOLDOWN_SECONDS]:
+                del _RECENT_REFRESH[stale]
+            last = _RECENT_REFRESH.get(key)
+            if last is not None:
+                raise RefreshTooSoon(max(1, math.ceil(REFRESH_COOLDOWN_SECONDS - (now - last))))
+            _RECENT_REFRESH[key] = now
+
+    def refresh(self, caller: str, ref: str) -> dict[str, Any]:
+        """"Làm mới": gọi lại tool của từng nguồn theo quyền của viewer rồi lưu snapshot (xem docstring module).
+
+        404 thẻ không thấy được; 422 `widget_not_refreshable` thẻ không có nguồn; 429 `refresh_too_soon` bấm dồn trong 5
+        giây. Mọi nguồn lỗi vẫn trả kết quả (kèm `errors` và số của snapshot trước). Audit `workspace.widget_refreshed`
+        (ref, số nguồn ok/lỗi — không có số liệu)."""
+        context = self._context(caller, Action.PREFERENCE_WRITE,
+                                payload={"operation": "workspace.widget_refresh", "ref": ref})
+        org, me = context.org_id, context.initiator_user_id
+        with self.engine.connect() as conn:
+            card = self._card(conn, org, me, ref)
+            if not card.sources:
+                raise ApiError(422, "widget_not_refreshable", "Thẻ này không có nguồn số liệu để làm mới.")
+            previous = repo.load_data(conn, org, me, ref)
+            template = self._current_template(conn, org)
+        if previous is not None and previous["widget_version"] != card.revision:
+            previous = None  # thẻ đã dựng lại: snapshot cũ bỏ
+        if previous is not None and float(previous["age_seconds"]) < REFRESH_COOLDOWN_SECONDS:
+            raise RefreshTooSoon(max(1, math.ceil(REFRESH_COOLDOWN_SECONDS - float(previous["age_seconds"]))))
+        self._claim_refresh((org, me, ref))
+        # Chưa có snapshot: số đầu ở header (thẻ cá nhân) là "số trước" — nguồn lỗi không làm mất số mà thẻ đang hiện.
+        initial = self._header_data(org, card) if previous is None else None
+        if card.kind == "user" and not card.agent_id:
+            # Thẻ không ghi agent dựng thì không tính được scope (người xem ∩ agent dựng ∩ agent nguồn): không làm mới.
+            fresh, errors = {}, [{"key": source.key, "code": "source_unavailable",
+                                  "message": "Thẻ không ghi agent dựng nên không làm mới được."} for source in card.sources]
+        else:
+            fresh, errors = WidgetRefresher(self.services).refresh(
+                context, title=card.title, card_agent=card.agent_id, sources=card.sources, template=template)
+        keys = {source.key for source in card.sources}
+        # Nguồn lỗi giữ số của snapshot trước (cùng version thẻ); khoá không còn trong `sources` bỏ.
+        before = (previous or {}).get("data") if previous is not None else (initial or {}).get("data")
+        merged = {key: value for key, value in (before or {}).items() if key in keys} | fresh
+        # Mốc của số: bây giờ nếu có nguồn mới; mọi nguồn lỗi thì giữ mốc của số cũ (không dán nhãn "mới" lên số cũ).
+        kept = None
+        if not fresh:
+            kept = previous["fetched_at"] if previous is not None else _parse_stamp((initial or {}).get("data_as_of"))
+        with self.engine.begin() as conn:
+            stamp = repo.save_data(conn, org, me, ref, widget_version=card.revision, data=merged, errors=errors,
+                                   fetched_at=kept)
+            append_audit(conn, org_id=org, actor_id=me, event="workspace.widget_refreshed", resource_type="widget",
+                         resource_id=ref, decision="allow", reason_code=f"ok_{len(fresh)}_error_{len(errors)}")
+        return self._data_view(merged, stamp, errors)

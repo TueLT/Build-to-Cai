@@ -114,7 +114,11 @@ class ToolCallError(_Model):
                   # Spec 039: phạm vi tài nguyên hiệu lực rỗng / thiếu khi connector bắt buộc (không gọi server).
                   "scope_denied", "scope_required",
                   # R-02 (review 03/10/2026): tool raise exception ngoài dự kiến; graph đổi thành kết quả lỗi model thấy.
-                  "internal_error"]
+                  "internal_error",
+                  # Spec 068 §7: `widget_render` có `data` trỏ nguồn không dùng được (ngoài cây run, tool ghi, bị cắt…).
+                  "widget_data_invalid",
+                  # Spec 068 §8.1: `widget_render widget_key` không có thẻ Template đó (hoặc requester không thấy theo roles).
+                  "widget_not_found"]
     message: str
 
 
@@ -710,6 +714,22 @@ class SandboxQuery(_Model):
                       description="Code Python (stdout/stderr quay về; file ghi vào /work thành file của run)")
 
 
+# Spec 068 §7: số liệu của thẻ lấy thẳng từ kết quả tool (không phải số model gõ lại vào HTML) để "Làm mới" gọi lại tool.
+WIDGET_DATA_KEY = r"^[a-z][a-z0-9_]{0,31}$"
+WIDGET_MAX_SOURCES = 8
+WIDGET_SOURCE_MAX_CHARS = 20_000
+WIDGET_DATA_MAX_CHARS = 50_000
+
+
+class WidgetDataRef(_Model):
+    """Một nguồn số liệu của thẻ: `key` là khoá trong `caiCard.data`, `source_id` là citation `mcp:<tool_id>:<call_id>` của
+    kết quả tool đọc đã chạy trong yêu cầu này."""
+
+    key: str = Field(pattern=WIDGET_DATA_KEY, description="Khoá trong caiCard.data: chữ thường, số, gạch dưới")
+    source_id: str = Field(min_length=1, max_length=200,
+                           description="Citation mcp:<tool_id>:<call_id> của kết quả tool chỉ số đã gọi trong yêu cầu này")
+
+
 class ConversationFilesQuery(_Model):
     """Đối số chung của `files_list` / `files_read` / `files_save` (Spec 031 §1, tách theo Spec 063; Project Lead
     08/10/2026 Q9, Q16–Q19): file của hội thoại và file của yêu cầu. `op` do tool quyết định.
@@ -735,9 +755,22 @@ class ConversationFilesQuery(_Model):
     content: str | None = Field(default=None, max_length=2_000_000, description="write: nội dung text của file")
     offset: int | None = Field(default=None, ge=0, description="read: ký tự bắt đầu (mặc định 0)")
     limit: int | None = Field(default=None, ge=1, description="read: số ký tự tối đa (mặc định trần của tool)")
+    # Spec 068 §7: chỉ op `widget` — nguồn số liệu làm mới được của thẻ (`WidgetRenderQuery.data`).
+    data: list[WidgetDataRef] | None = Field(default=None, max_length=WIDGET_MAX_SOURCES,
+                                             exclude_if=lambda value: value is None,
+                                             description="widget: nguồn số liệu của thẻ")
+    # Spec 068 §8.1: chỉ op `widget` — hiện thẻ Template của run đã pin thay vì HTML do model viết (`content` chỉ mang tiêu đề).
+    widget_key: str | None = Field(default=None, min_length=1, max_length=100, exclude_if=lambda value: value is None,
+                                   description="widget: widget_key của thẻ Template")
 
     @model_validator(mode="after")
     def _op_matches_fields(self) -> "ConversationFilesQuery":
+        if self.data is not None and self.op != "widget":
+            raise ValueError("chỉ widget_render nhận data")
+        if self.widget_key is not None and self.op != "widget":
+            raise ValueError("chỉ widget_render nhận widget_key")
+        if self.data and len({item.key for item in self.data}) != len(self.data):
+            raise ValueError("data: key khai trùng")
         if self.op == "list":
             if any([self.name, self.file_id, self.content]):
                 raise ValueError("list không điền name/file_id/content")
@@ -796,11 +829,29 @@ class FilesReadQuery(_Model):
 
 class WidgetRenderQuery(_Model):
     """Đối số `widget_render` (thẻ widget HTML): đoạn HTML của thẻ, lưu thành file `.widget.html` của hội thoại (op `widget`
-    của `ConversationFilesQuery`); web render trong iframe sandbox, người dùng ghim được vào workspace."""
+    của `ConversationFilesQuery`); web render trong iframe sandbox, người dùng ghim được vào workspace. `data` (Spec 068
+    §7): nguồn số liệu của thẻ — platform lưu công thức (tool + args) và số đầu vào header file; thẻ vẽ số từ
+    `caiCard.data`, người dùng bấm Làm mới thì platform gọi lại tool. `widget_key` (§8.1): hiện thẻ Template của run đã
+    pin (khung dựng sẵn, model chỉ đưa số liệu) — đúng một trong `html` / `widget_key`."""
 
-    title: str = Field(min_length=1, max_length=60, description="Tên thẻ ngắn, 2–6 từ")
-    html: str = Field(min_length=1, max_length=60_000,
-                      description="Đoạn HTML của thẻ (không <html>/<head>/<body>), dùng bộ class k-* của skill")
+    title: str | None = Field(default=None, min_length=1, max_length=60,
+                              description="Tên thẻ ngắn, 2–6 từ (bắt buộc với html; widget_key: mặc định tiêu đề thẻ Template)")
+    html: str | None = Field(default=None, min_length=1, max_length=60_000,
+                             description="Đoạn HTML của thẻ (không <html>/<head>/<body>), dùng component và bộ class k-* "
+                                         "của skill; bỏ trống khi dùng widget_key")
+    widget_key: str | None = Field(default=None, min_length=1, max_length=100,
+                                   description="Hiện thẻ Template có sẵn (vd dashboard-doi-xe): HTML do Template viết, "
+                                               "data phải đủ đúng các key nguồn của thẻ")
+    data: list[WidgetDataRef] = Field(default=[], max_length=WIDGET_MAX_SOURCES,
+                                      description="Tùy chọn: nguồn số liệu làm mới được (kết quả tool chỉ số JSON)")
+
+    @model_validator(mode="after")
+    def _one_of_html_or_widget_key(self) -> "WidgetRenderQuery":
+        if (self.html is None) == (self.widget_key is None):
+            raise ValueError("cần đúng một trong html hoặc widget_key")
+        if self.html is not None and not self.title:
+            raise ValueError("html cần title")
+        return self
 
 
 class FilesSaveQuery(_Model):
@@ -870,16 +921,31 @@ def widget_file_name(title: str) -> str:
     return f"{(slug or 'widget')[:60]}{WIDGET_FILE_SUFFIX}"
 
 
-def widget_document(title: str, html: str) -> str:
-    """Nội dung file thẻ: dòng đầu là chú thích JSON mang tiêu đề (web đọc), sau đó là đoạn HTML của model."""
+def widget_document(title: str, html: str, *, sources: list[dict[str, Any]] | None = None,
+                    data: dict[str, Any] | None = None, data_as_of: str | None = None,
+                    widget_key: str | None = None) -> str:
+    """Nội dung file thẻ: dòng đầu là chú thích JSON mang tiêu đề (web đọc), sau đó là đoạn HTML của model.
+
+    Thẻ có số liệu làm mới được (Spec 068 §7) thêm `sources` (`[{key, agent_id, tool_id, args}]` — công thức lấy số, để
+    platform gọi lại tool), `data` (số đầu, theo `key`) và `data_as_of` (ISO, lúc dựng thẻ). Thẻ dựng từ thẻ Template
+    (§8.1) mang thêm `widget_key` (web và Dựng lại biết thẻ là khung của Template). Thẻ không có `sources` giữ đúng định
+    dạng cũ (header chỉ có `title`)."""
     import json
 
-    return f"{_WIDGET_HEADER}{json.dumps({'title': title}, ensure_ascii=False)}-->\n{html}"
+    header: dict[str, Any] = {"title": title}
+    if widget_key:
+        header["widget_key"] = widget_key
+    if sources:
+        header |= {"sources": sources, "data": data or {}, "data_as_of": data_as_of}
+    # Chuỗi JSON (số liệu của tool) chứa dấu đóng chú thích HTML sẽ đóng dòng đầu sớm: thay dấu `>` bằng escape JSON.
+    line = json.dumps(header, ensure_ascii=False).replace("-->", "--\\u003e")
+    return f"{_WIDGET_HEADER}{line}-->\n{html}"
 
 
 def parse_widget_header(content: str) -> tuple[dict[str, Any] | None, str]:
     """File thẻ → (dòng đầu JSON, HTML). Không có dòng đầu, hoặc dòng đầu không phải object JSON → (None, cả file).
-    Thẻ của Template (Spec 068 §2) khai thêm `description`, `default_size`, `default_in_workspace`, `roles` ở dòng đầu."""
+    Thẻ của Template (Spec 068 §2) khai thêm `description`, `default_size`, `default_in_workspace`, `roles` ở dòng đầu; thẻ có số
+    liệu làm mới được (§7) mang `sources` (+ `data`, `data_as_of` với thẻ agent dựng)."""
     import json
 
     if content.startswith(_WIDGET_HEADER) and "-->\n" in content:

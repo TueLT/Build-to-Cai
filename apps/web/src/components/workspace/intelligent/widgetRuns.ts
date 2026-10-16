@@ -16,7 +16,25 @@ import { isWidgetAttachment } from './WidgetAttachment';
  *
  * Việc đang dựng chỉ giữ trong bộ nhớ của trang (`pendingRuns`, còn khi chuyển trang trong app); tải lại trang thì việc vẫn
  * chạy trong hội thoại và thẻ ghim được từ đó.
+ *
+ * "Dựng lại" (Spec 068 §8.4) giữ bố cục: câu hỏi kèm `file_id` file thẻ của version hiện hành (`rebuildPrompt`) để agent đọc thẻ
+ * cũ bằng `files_read`, giữ nguyên bố cục và cách trình bày, chỉ thay số liệu; thẻ dựng từ thẻ Template thì gọi lại
+ * `widget_render` với đúng `widget_key`.
  */
+
+/**
+ * Câu "Dựng lại" thẻ (Spec 068 §8.4). Có `fileId` (file thẻ của version hiện hành): agent đọc thẻ cũ bằng `files_read`, giữ
+ * nguyên bố cục, các phần và cách trình bày, chỉ thay số liệu; không có (file nguồn đã bị xoá) thì dựng như câu cũ. Thẻ có
+ * `widgetKey` (dựng từ thẻ Template) thì nêu đúng key để agent gọi lại `widget_render` với key đó; chưa biết key (web không
+ * thấy dòng đầu file của thẻ đã ghim) thì dặn agent lấy key ở dòng đầu file đã đọc. `prompt`: câu người dùng gõ lúc tạo thẻ.
+ */
+export function rebuildPrompt(input: { title: string; fileId?: string | null; widgetKey?: string | null; prompt?: string | null }): string {
+  const { title, fileId, widgetKey, prompt } = input;
+  const parts = [fileId ? i18n.t('intelligentWs.rebuildPrompt', { title, fileId }) : i18n.t('intelligentWs.rebuildNoFile', { title })];
+  if (fileId) parts.push(widgetKey ? i18n.t('intelligentWs.rebuildKey', { widgetKey }) : i18n.t('intelligentWs.rebuildKeyHint'));
+  if (prompt?.trim()) parts.push(i18n.t('intelligentWs.rebuildOriginal', { prompt: prompt.trim() }));
+  return parts.join(' ');
+}
 
 /** Nhắc agent dựng thẻ, vì câu trả lời sẽ thành widget của workspace. */
 function agentPrompt(prompt: string): string {
@@ -92,6 +110,8 @@ export interface PendingRun {
   id: string;
   /** Câu prompt người dùng gõ (gửi kèm khi ghim để thẻ ghi nguồn). */
   prompt: string;
+  /** Câu thật sự gửi agent khi khác `prompt` ("Dựng lại": câu kèm file_id, §8.4); "Thử lại" gửi lại đúng câu này. */
+  message?: string;
   agentId: string;
   /** Widget đang dựng lại; không có = thẻ mới. */
   widgetId?: string;

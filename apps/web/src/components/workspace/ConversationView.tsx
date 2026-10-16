@@ -19,6 +19,7 @@ import { PrivateAnswerNote, RoomBar, SharedAnswerNote, WithheldAnswer, type Runn
 import { useDirectory, type AgentOption } from '../../api/useDirectory';
 import type { ComposerAttachment } from '../../api/useConversation';
 import { MessageAttachments } from './FileAttachments';
+import { toast } from '../common/Toaster';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
 import { useAnswerDrafts } from '../../api/useAnswerDrafts';
 import { MessageDetails, SHOW_ANSWER_DETAILS } from './MessageDetails';
@@ -868,6 +869,14 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   }, [sending, replyPending, uploading, pausing, inputWait, guidanceMode, onReply, onResumeRequest, pausedRequest,
     onSendMessage, scrollToBottom]);
 
+  /** Nút giao việc trong thẻ widget của agent (`data-cai-action`, Spec 068 §7.5): gửi câu giao việc như gõ ở ô soạn của hội
+   * thoại này, tới agent đã dựng thẻ (tác giả câu trả lời mang thẻ); phòng nhóm kèm @tên agent — tin không nhắc agent chỉ là tin
+   * giữa người, không tạo request (như "Dựng lại" ở workspace, `askAgain`). */
+  const assignFromCard = React.useCallback((agentId: string, prompt: string) => {
+    const text = isRoom ? `@${refDisplay(agentId).label} ${prompt}` : prompt;
+    if (!sendText(text, [`agent:${agentId}`])) toast(t('intelligentWs.card.busy'), { severity: 'warning' });
+  }, [isRoom, refDisplay, sendText, t]);
+
   const isEmpty = history.length === 0 && outbox.length === 0 && !polling && !error && !opening;
   // Lần đọc đầu của hội thoại có sẵn (deep link, thông báo): khung chờ dạng hàng tin thay cho vùng trắng.
   const firstLoad = !error && history.length === 0 && outbox.length === 0
@@ -1351,7 +1360,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         </div>
         <SharedAnswerNote message={message} />
         {/* Spec 063 §3 (C3): file agent (cả agent con) lưu trong yêu cầu → thẻ tải xuống dưới câu trả lời cuối. */}
-        <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} downloadCard />
+        <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} downloadCard
+          onCardAction={(prompt) => assignFromCard(message.author_ref, prompt)} />
         {/* Mục H: "Dựa trên: …" — cây nguồn hai tầng, cách tính, báo cáo của agent con; observation/giả thuyết/giới hạn
             trong cùng mục. Spec 040: nguồn agent con thu thập nằm dưới báo cáo của con / trong luồng. Tạm tắt:
             `SHOW_ANSWER_DETAILS`. */}

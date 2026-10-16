@@ -1680,3 +1680,22 @@ workspace_widget_states = Table(
     CheckConstraint("version >= 1", name="version_positive"),
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
 )
+
+# Spec 068 §7 (migration 0067): công thức lấy số của version thẻ — `[{key, agent_id, tool_id, args}]`, NULL khi thẻ không có
+# nguồn số liệu làm mới được. Bất biến như cả dòng version.
+workspace_widget_versions.append_column(Column("data_sources", JSONB()))
+
+# Snapshot số liệu của thẻ theo người xem (cùng thẻ, người khác quyền khác thì số khác). `widget_version` như
+# `workspace_widget_states` (dựng lại thẻ thì snapshot cũ bỏ); `data` theo `key`, `errors` = lỗi của lần làm mới gần nhất
+# (`[{key, code, message}]`). Ghi đè mỗi lần; không foreign key về hội thoại.
+workspace_widget_data = Table(
+    "workspace_widget_data", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("ref", Text, primary_key=True),
+    Column("widget_version", Text, nullable=False),
+    Column("data", JSONB(), nullable=False),
+    Column("errors", JSONB(), nullable=False),
+    Column("fetched_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)

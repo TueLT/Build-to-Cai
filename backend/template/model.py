@@ -15,7 +15,7 @@ from pydantic import (
 from agents.catalog import TOOL_IDS
 from domain.payload_schema import schema_issues
 from governance.auth.actions import Action
-from harness.runtime.types import KnowledgeResult, MetricsResult
+from harness.runtime.types import WIDGET_DATA_KEY, WIDGET_MAX_SOURCES, KnowledgeResult, MetricsResult
 from template.connectors import CONNECTOR_ID_PATTERN, MAX_SCOPE_REFS, SCOPE_REF_PATTERN
 from template.connector_units import UNIT_PATTERN, ConnectorLevel
 
@@ -698,11 +698,24 @@ class WidgetFile(_Model):
     size: int = Field(ge=0)
 
 
+class WidgetSource(_Model):
+    """Nguồn số liệu làm mới được của thẻ (Spec 068 §7): tool đọc `tool_id` của agent `agent_id` với `args` — công thức
+    platform gọi lại khi người xem bấm Làm mới, theo quyền của người xem. `key` là khoá của số liệu trong `caiCard.data`.
+    Chỉ là công thức, không cấp quyền: gate `tool.execute` + `source.read` chạy lúc làm mới."""
+
+    key: Annotated[str, StringConstraints(pattern=WIDGET_DATA_KEY)]
+    agent_id: Slug
+    tool_id: ToolId
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
 class TemplateWidget(_Model):
     """Thẻ widget dùng chung (Spec 068 §2): HTML tĩnh do agent hoặc người viết, member thêm vào workspace của mình.
 
     Chỉ là cấu hình hiển thị, không cấp quyền dữ liệu nào. `roles` rỗng = mọi member thấy; có `roles` = chỉ người giữ một
     trong các role đó (Q3). `widget_key` = tên file bỏ đuôi `.widget.html`; các field còn lại khai ở dòng đầu của file.
+    `sources` (Spec 068 §7.2, tùy chọn): nguồn số liệu làm mới được; không khai thì không ghi, để nội dung/digest Template
+    cũ không đổi.
     """
 
     widget_key: Slug
@@ -711,6 +724,7 @@ class TemplateWidget(_Model):
     default_size: WidgetSize = "m"
     default_in_workspace: bool = False
     roles: tuple[Slug, ...] = ()
+    sources: tuple[WidgetSource, ...] = Field(default=(), max_length=WIDGET_MAX_SOURCES)
     file: WidgetFile
 
     @field_validator("title")
@@ -726,6 +740,8 @@ class TemplateWidget(_Model):
             raise ValueError(f"file.path phải là {WIDGETS_DIR}/{self.widget_key}{WIDGET_FILE_SUFFIX}")
         if len(set(self.roles)) != len(self.roles):
             raise ValueError("roles: role khai trùng")
+        if len({source.key for source in self.sources}) != len(self.sources):
+            raise ValueError("sources: key khai trùng")
         return self
 
     @model_serializer(mode="wrap")
@@ -735,6 +751,8 @@ class TemplateWidget(_Model):
             value.pop("description", None)
         if not self.roles:
             value.pop("roles", None)
+        if not self.sources:
+            value.pop("sources", None)
         return value
 
 

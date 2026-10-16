@@ -354,7 +354,12 @@ def test_readiness_follows_skill_definition_and_breakdown_sums_to_100():
     assert (metric["tong_xe"], metric["so_xe_san_sang"], metric["so_xe_chua_san_sang"]) == (8, 3, 5)
     assert metric["ty_le_san_sang"] == 37.5
     breakdown = metric["phan_ra_chua_san_sang"]
-    assert breakdown[0] == {"trang_thai": "SUA_CHUA", "trang_thai_con": "a", "so_xe": 2, "ty_trong": 40.0}
+    assert breakdown[0] == {"trang_thai": "SUA_CHUA", "trang_thai_con": "a", "nhan": "Sửa chữa – a", "so_xe": 2,
+                            "ty_trong": 40.0}
+    # Thẻ widget hiện `nhan` (Spec 068 §8.0): tên đọc được, không phải mã trạng thái.
+    assert server_module.status_label("SUA_CHUA", "cho_phu_tung") == "Sửa chữa – chờ phụ tùng"
+    assert server_module.status_label("CHO_SAC", "xep_hang") == "Chờ sạc"
+    assert server_module.status_label("LA", None) == "La"
     assert {(item["trang_thai"], item["trang_thai_con"]) for item in breakdown} == {
         ("SUA_CHUA", "a"), ("SUA_CHUA", "b"), ("CHO_SAC", "q"), ("LA", None)}
     assert round(sum(item["ty_trong"] for item in breakdown), 1) == 100.0
@@ -379,7 +384,7 @@ def test_shift_hours_follow_the_dictionary():
     assert server_module._p90([5.0, 1.0, 9.0, 3.0]) == 9.0 and server_module._p90([]) is None
 
 
-# --- Tool dashboard (Spec 067 §2, sửa 13/10/2026) ---
+# --- Tool dashboard (Spec 067 §2, Spec 068 §8.2) ---
 
 
 def _morning_rows(day: date, points: dict, areas: dict) -> list[dict]:
@@ -397,20 +402,10 @@ def _scope(ready: int, repair: int = 0, parts: int = 0, charging: int = 0, locke
     return values | ({"ty_le_dap_ung_nhu_cau": demand} if demand is not None else {})
 
 
-def _build_dashboard_script():
-    import importlib.util
-
-    path = FLEET_TEMPLATE / "skills" / "building-dashboards" / "scripts" / "build_dashboard.py"
-    spec = importlib.util.spec_from_file_location("gsm_build_dashboard_unit", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_dashboard_spec_weights_fleet_totals_and_passes_the_skill_schema(tmp_path):
+def test_dashboard_data_weights_fleet_totals_and_shapes_the_json_the_card_binds_to():
     """Toàn đội = cộng cấp điểm, tỷ lệ = Σ sẵn sàng / Σ tổng xe (không trung bình tỷ lệ); khu vực giữ nguyên số của
     snapshot; so sánh 06:00 hôm trước; đáp ứng = khu vực thấp nhất (snapshot không có số chuyến nên không có toàn đội);
-    spec qua được build_dashboard của skill."""
+    lý do chia hết xe chưa sẵn sàng; xu hướng 7 ngày."""
     day = date(2026, 9, 29)
     # P1: 9/10 xe sẵn sàng, P2: 15/30 → trung bình tỷ lệ 70 %, đúng là 24/40 = 60 %.
     rows = _morning_rows(day, {"P1": _scope(9, repair=1, parts=1), "P2": _scope(15, repair=5, charging=8, locked=2)},
@@ -420,52 +415,64 @@ def test_dashboard_spec_weights_fleet_totals_and_passes_the_skill_schema(tmp_pat
                           {"A": _scope(10, demand=99.0), "B": _scope(20, charging=10, demand=93.5)})
     index = server_module.snapshot_index(rows)
     at = datetime(2026, 9, 29, 6, tzinfo=VN)
-    spec, summary, notes = server_module.dashboard_spec(index, at)
-    assert summary["toan_doi"] == {"tong_xe": 40, "so_xe_san_sang": 24, "so_xe_sua_chua": 6, "so_xe_bao_duong": 0,
-                                   "so_xe_cho_sac": 8, "so_xe_khoa_phap_ly": 2, "so_xe_cho_phu_tung": 1,
-                                   "ty_le_san_sang": 60.0}
-    assert summary["toan_doi_so_sanh"]["ty_le_san_sang"] == 75.0 and notes == []
-    assert summary["khu_vuc"]["B"] == {"tong_xe": 30, "ty_le_san_sang": 50.0, "ty_le_dap_ung_nhu_cau": 91.0}
-    assert (summary["snapshot"], summary["snapshot_so_sanh"]) == ("2026-09-29T06:00:00+07:00",
-                                                                  "2026-09-28T06:00:00+07:00")
-    kpis = {kpi["label"]: kpi for kpi in spec["kpis"]}
-    rate = kpis["Tỷ lệ sẵn sàng toàn đội"]
-    assert (rate["value"], rate["compare"], rate["note"]) == (60.0, {"value": 75.0, "label": "06:00 28/09"},
-                                                               "24/40 xe sẵn sàng")
-    assert kpis["Xe chờ sạc"]["compare"]["value"] == 10 and kpis["Xe chờ sạc"]["higher_is_better"] is False
-    served = kpis["Đáp ứng nhu cầu ca đêm qua – khu vực thấp nhất"]
-    assert (served["value"], served["compare"]["value"]) == (91.0, 93.5) and served["note"].startswith("B;")
-    trend, reasons, by_area = spec["charts"]
-    assert trend["labels"] == [f"{d:02d}/09" for d in range(23, 30)]
-    assert trend["series"][0] == {"name": "Toàn đội", "values": [None] * 5 + [75.0, 60.0]}
-    assert trend["series"][1] == {"name": "A", "values": [None] * 5 + [100.0, 90.0]}
+    body, notes = server_module.dashboard_data(index, at)
+    assert notes == [] and "spec" not in body  # JSON dữ liệu, không còn spec trình bày
+    assert (body["data_as_of"], body["snapshot_so_sanh"]) == ("2026-09-29T06:00:00+07:00", "2026-09-28T06:00:00+07:00")
+    assert body["moc"] == {"tong_xe": 40, "so_xe_san_sang": 24, "so_xe_sua_chua": 6, "so_xe_bao_duong": 0,
+                           "so_xe_cho_sac": 8, "so_xe_khoa_phap_ly": 2, "so_xe_cho_phu_tung": 1, "ty_le_san_sang": 60.0}
+    assert body["so_sanh"]["ty_le_san_sang"] == 75.0 and body["so_sanh"]["so_xe_cho_sac"] == 10
+    assert body["dap_ung"] == {"ty_le": 91.0, "so_sanh": 93.5, "nhan": "thấp nhất: B; ca đêm qua"}
+    assert body["khu_vuc"][1] == {"id": "B", "tong_xe": 30, "so_xe_san_sang": 15, "ty_le_san_sang": 50.0,
+                                  "ty_le_dap_ung_nhu_cau": 91.0}
+    assert [area["id"] for area in body["khu_vuc"]] == ["A", "B"]
     # Lý do chia hết xe chưa sẵn sàng: chờ phụ tùng, sửa chữa khác, chờ sạc, bảo dưỡng, khóa pháp lý.
-    assert [series["values"] for series in reasons["series"]] == [[1, 5, 8, 0, 2], [0, 0, 10, 0, 0]]
-    assert by_area["labels"] == ["A", "B"] and by_area["series"][1]["values"] == [97.5, 91.0]
-    assert spec["tables"][0]["rows"][-1] == ["Toàn đội", 40, 24, 60.0, 8, 6, 1, 0, 2, None]
-    bd = _build_dashboard_script()
-    path = bd.build(spec, directory=str(tmp_path))
-    assert path.endswith("/dashboard-doi-xe_2026-09-29.html")
+    assert [(item["nhan"], item["so_xe"]) for item in body["ly_do"]] == [
+        ("Sửa chữa – chờ phụ tùng", 1), ("Sửa chữa – khác", 5), ("Chờ sạc", 8), ("Bảo dưỡng", 0), ("Khóa pháp lý", 2)]
+    assert sum(item["so_xe"] for item in body["ly_do"]) == body["moc"]["tong_xe"] - body["moc"]["so_xe_san_sang"]
+    trend = body["xu_huong"]
+    assert trend["ngay"] == [f"{d:02d}/09" for d in range(23, 30)]
+    assert trend["toan_doi"] == [None] * 5 + [75.0, 60.0]
+    assert trend["khu_vuc"][0] == {"id": "A", "values": [None] * 5 + [100.0, 90.0]}
 
     # Thiếu snapshot hôm trước → không so sánh, có ghi chú; tổng xe suy từ trạng thái lệch tỷ lệ của dòng → ghi chú.
     odd = _morning_rows(day, {"P1": {**_scope(9, repair=1), "ty_le_san_sang": 75.0}}, {})
-    spec, summary, notes = server_module.dashboard_spec(server_module.snapshot_index(odd), at)
-    assert summary["toan_doi_so_sanh"] is None and summary["snapshot_so_sanh"] is None
-    assert all("compare" not in kpi for kpi in spec["kpis"]) and len(spec["kpis"]) == 3  # không có đáp ứng khu vực
+    body, notes = server_module.dashboard_data(server_module.snapshot_index(odd), at)
+    assert body["so_sanh"] is None and body["snapshot_so_sanh"] is None
+    assert body["dap_ung"] is None and body["khu_vuc"] == [] and body["xu_huong"]["khu_vuc"] == []
     assert any("06:00 ngày 28/09/2026" in note for note in notes) and any("P1" in note for note in notes)
-    bd.validate(spec)
+    assert any("đáp ứng nhu cầu" in note for note in notes)
 
 
-def test_dashboard_result_carries_spec_as_content_and_numbers_as_meta():
-    spec = {"title": "Dashboard đội xe", "data_as_of": "2026-09-29T06:00:00+07:00", "kpis": [], "sources": ["x"]}
-    payload = {"connector": "fleet-db", "tool": "fleet_get_dashboard", "spec": spec, "toan_doi": {"tong_xe": 40},
-               "toan_doi_so_sanh": {"tong_xe": 39}, "dinh_nghia": server_module.DASHBOARD_DEFINITION,
-               "khu_vuc": {f"Z{i:03d}": {"ty_le_san_sang": 50.0} for i in range(80)}, "limitations": []}
-    result = server_module._dashboard_result(server_module.Metric(payload, "2026-09-29T06:10:00+07:00|abc"))
-    assert json.loads(result.content[0].text) == spec
-    meta = result.structured_content
-    assert "spec" not in meta and meta["toan_doi"] == {"tong_xe": 40}
-    # Quá trần tóm tắt của cAI → bỏ phần phụ trước (định nghĩa, khu vực), giữ số toàn đội.
-    assert "khu_vuc" not in meta and "dinh_nghia" not in meta and "toan_doi_so_sanh" in meta
-    assert len(json.dumps(meta, ensure_ascii=False)) <= server_module.DASHBOARD_META_MAX_CHARS
-    assert result.meta == {"data_version": "2026-09-29T06:10:00+07:00|abc"}
+def test_dashboard_with_equal_demand_across_areas_says_so():
+    day = date(2026, 9, 29)
+    rows = _morning_rows(day, {"P1": _scope(9, repair=1)}, {"A": _scope(9, repair=1, demand=100.0),
+                                                           "B": _scope(9, repair=1, demand=100.0)})
+    body, _ = server_module.dashboard_data(server_module.snapshot_index(rows), datetime(2026, 9, 29, 6, tzinfo=VN))
+    assert body["dap_ung"]["nhan"] == "mọi khu vực bằng nhau; ca đêm qua" and body["dap_ung"]["so_sanh"] is None
+
+
+def test_dashboard_json_stays_under_the_tool_output_cap_on_a_realistic_fixture():
+    """Kết quả vào context phải không bị cắt: ≤ CAI_MCP_MAX_OUTPUT_CHARS mặc định (8000) và ≤ 20 000 ký tự mỗi nguồn
+    của thẻ (Spec 068 §7.1). Fixture cỡ dữ liệu demo: 12 điểm, 3 khu vực, 8 snapshot (hôm nay + 7 ngày trước)."""
+    from integrations.mcp_client import DEFAULT_MAX_OUTPUT_CHARS
+    from harness.runtime.types import WIDGET_SOURCE_MAX_CHARS
+
+    day = date(2026, 9, 29)
+    rows = []
+    for offset in range(8):
+        points = {f"D{n:02d}": _scope(30 - offset % 3, repair=2, parts=1, charging=3 + offset % 2, locked=1,
+                                      demand=96.0 - n % 3) for n in range(1, 13)}
+        areas = {f"KV0{k}": _scope(120 - offset, repair=8, parts=3, charging=12, locked=4, demand=97.5 - k)
+                 for k in (1, 2, 3)}
+        rows += _morning_rows(day - timedelta(days=offset), points, areas)
+    body, notes = server_module.dashboard_data(server_module.snapshot_index(rows), datetime(2026, 9, 29, 6, tzinfo=VN))
+    clock = server_module.Clock(mode="frozen", sim_now=datetime(2026, 9, 29, 6, 10, tzinfo=VN), data_end=None,
+                                clamped=False, dataset={"kind": "demo", "first_day": "2026-08-01",
+                                                        "last_day": "2026-09-29", "digest": "a" * 64})
+    payload = {"connector": "fleet-db", "domain": "kpi", "tool": "fleet_get_dashboard", **clock.meta(), **body,
+               "quality_flag": "ok", "limitations": notes, "dataset": clock.dataset}
+    result = server_module._metric_result(server_module.Metric(payload, clock.data_version()))
+    text = result.content[0].text
+    assert json.loads(text)["moc"]["tong_xe"] > 0
+    assert len(text) <= int(DEFAULT_MAX_OUTPUT_CHARS) and len(text) <= WIDGET_SOURCE_MAX_CHARS
+    assert len(text) < 4000  # chừa chỗ: nhiều khu vực hơn demo vẫn không chạm trần

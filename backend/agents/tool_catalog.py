@@ -182,7 +182,8 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     "widget_render": _files_definition(
         "widget_render", "Dựng thẻ widget",
         "Dựng một thẻ HTML nhỏ (widget) hiện dưới câu trả lời, người dùng ghim được vào workspace: số liệu chính, so "
-        "sánh, việc cần làm; tương tác tại chỗ và nút giao việc. Không tải gì từ mạng.",
+        "sánh, việc cần làm; tương tác tại chỗ và nút giao việc. Dựng bằng html (component k-*) hoặc hiện thẻ Template "
+        "có sẵn bằng widget_key + data. Không tải gì từ mạng.",
         WidgetRenderQuery, ToolRiskTier.W),
     # Spec 057 §4: tìm giờ họp — platform hỏi khối bận (không tiêu đề/người/địa điểm) của requester và người được mời
     # đã cho phép + đã kết nối Google cá nhân, bằng token của chính từng người (server Google, connector `user_oauth`

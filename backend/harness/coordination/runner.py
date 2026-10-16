@@ -28,7 +28,7 @@ from typing import Any
 from openai import OpenAI
 from sqlalchemy import select
 from governance.auth.actions import Action, ResourceType
-from persistence.schema import runs, principals
+from persistence.schema import role_memberships, runs, principals
 
 from runtime_config import (
     DEFAULT_RUN_MAX_TOKENS, DEFAULT_RUN_TREE_MAX_MODEL_STEPS, DEFAULT_RUN_TREE_MAX_SECONDS, DEFAULT_RUN_TREE_MAX_TOKENS,
@@ -82,8 +82,9 @@ from task_services.agent_routines import NotifyToolPort, RoutineToolPort, routin
 from task_services.ticket_tools import TicketToolPort, template_update_effect_caller
 from harness.runtime.types import (
     FILES_READ_TOOL_ID, FILES_TOOL_IDS, KNOWLEDGE_TOOL_IDS, LOAD_SKILL_TOOL_ID, MEETING_TOOL_ID, METRICS_TOOL_ID,
-    SANDBOX_TOOL_ID, TEMPLATE_CHANGE_TOOL_ID, files_tool_id,
+    SANDBOX_TOOL_ID, TEMPLATE_CHANGE_TOOL_ID, files_tool_id, parse_widget_header,
 )
+from harness.runtime.widget_data import CardSource, TemplateCard
 from harness.runtime.sandbox.runtime import SandboxRuntime
 from harness.runtime.scripted_model import ScriptError, ScriptedModelPort, load_model_script
 from harness.runtime.source_handles import SourceHandleModel
@@ -639,6 +640,35 @@ def run_initiator_of(engine):
     return subject_of
 
 
+def template_cards_for(engine, template, org_id: str, version: int):
+    """(run_id, widget_key) -> thẻ Template của run đã pin mà requester thấy được, cho `widget_render widget_key` (Spec 068
+    §8.1). Thẻ có `roles` chỉ hiện cho người giữ một trong các role đó ở Template version đã pin (như `GET /me/workspace`);
+    không có thẻ hoặc không thấy -> None (tool trả `widget_not_found`, không nói thẻ có tồn tại hay không). `html` là phần HTML
+    của file thẻ (sau dòng đầu), đọc từ kho blob."""
+    initiator_of = run_initiator_of(engine)
+
+    def card(run_id: str, widget_key: str) -> TemplateCard | None:
+        widget = next((item for item in template.widgets if item.widget_key == widget_key), None)
+        if widget is None:
+            return None
+        if widget.roles:
+            principal = initiator_of(run_id)
+            if principal is None:
+                return None
+            with engine.connect() as conn:
+                held = set(conn.execute(select(role_memberships.c.role_id).where(
+                    role_memberships.c.org_id == org_id, role_memberships.c.template_version == version,
+                    role_memberships.c.principal_id == principal)).scalars())
+            if not held & set(widget.roles):
+                return None
+        raw = template.skill_blob(widget.file.sha256) or default_blob_store().get(org_id, widget.file.sha256)
+        _, html = parse_widget_header(raw.decode("utf-8"))
+        return TemplateCard(widget_key=widget.widget_key, title=widget.title, html=html,
+                            sources=tuple(CardSource(item.key, item.agent_id, item.tool_id) for item in widget.sources))
+
+    return card
+
+
 def sandbox_store(engine, config: SandboxSettings) -> PgSandboxStore:
     return PgSandboxStore(engine, max_file_bytes=config.max_file_bytes, max_files=config.max_files_per_run)
 
@@ -1003,7 +1033,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         model = DelegateContextModel(model, registry, delegate_permits, disabled=disabled)
         # Spec 031 §1 (Q19): file hội thoại từ yêu cầu trước (tên + gốc) cho agent bind tool file (Spec 063).
         files_tool = conversation_files_tool.with_agent_names(
-            {agent_id: config.display_name for agent_id, config in registry.agents().items()})
+            {agent_id: config.display_name for agent_id, config in registry.agents().items()}).with_template_cards(
+            # Spec 068 §8.1: `widget_render widget_key` hiện thẻ Template của version run đã pin (khung dựng sẵn).
+            template_cards_for(engine, template, snapshot.template.org_id, snapshot.template.version))
         model = ConversationFilesContextModel(model, files_tool, registry)
         # F16: chỉ mục memory của agent nạp một lần đầu run; agent không bind `memory` hoặc kho rỗng → không có khối.
         memory_agents = frozenset(agent.agent_id for agent in registry.agents().values()

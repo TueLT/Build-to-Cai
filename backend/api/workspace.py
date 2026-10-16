@@ -5,7 +5,8 @@ Quyền: owner rule S2 `preference.read` / `preference.write` trên principal c�
 Widget, file hay `ref` không thuộc viewer → 404 (che sự tồn tại). Server không nhận HTML từ client.
 
 `PUT` bố cục/state và `PATCH` widget lưu đè có `expected_version` (hoặc vốn idempotent) nên không cần `Idempotency-Key`;
-`POST` nhận header theo quy ước mutation, gọi lại cùng `file_id` trả widget đã có (không tạo trùng).
+`POST` nhận header theo quy ước mutation, gọi lại cùng `file_id` trả widget đã có (không tạo trùng). Riêng
+`POST …/refresh` (Spec 068 §7) không bắt header: gọi lại nghĩa là làm mới lần nữa (chống bấm dồn bằng 429).
 """
 
 from typing import Annotated, Any
@@ -18,11 +19,11 @@ from api.deps import get_services
 from api.dev_identity import verified_user_id
 from api.schemas.common import ErrorBody
 from api.schemas.workspace import (
-    CreateWidgetCommand, LayoutConflictBody, PatchWidgetCommand, StateConflictBody, WidgetChangedView,
-    WidgetCreatedView, WidgetRef, WidgetStateCommand, WidgetStateView, WidgetVersionCommand, WorkspaceLayoutCommand,
-    WorkspaceLayoutView, WorkspaceView,
+    CreateWidgetCommand, LayoutConflictBody, PatchWidgetCommand, RefreshTooSoonBody, StateConflictBody,
+    WidgetChangedView, WidgetCreatedView, WidgetDataView, WidgetRef, WidgetStateCommand, WidgetStateView,
+    WidgetVersionCommand, WorkspaceLayoutCommand, WorkspaceLayoutView, WorkspaceView,
 )
-from task_services.workspace import WorkspaceConflict, WorkspaceServices
+from task_services.workspace import RefreshTooSoon, WorkspaceConflict, WorkspaceServices
 
 router = APIRouter(prefix="/api/v1/me/workspace", tags=["workspace"], generate_unique_id_function=lambda route: route.name)
 Caller = Annotated[str, Depends(verified_user_id)]
@@ -107,6 +108,29 @@ def get_workspace_widget_content(ref: RefPath, request: Request, caller: Caller,
     if request.headers.get("if-none-match") == headers["ETag"]:
         return Response(status_code=304, headers=headers)
     return Response(content=html, media_type="text/html; charset=utf-8", headers=headers)
+
+
+@router.get("/widgets/{ref}/data", response_model=WidgetDataView, responses=READ_ERRORS)
+def get_workspace_widget_data(ref: RefPath, caller: Caller, services: Services) -> WidgetDataView:
+    """Số liệu mới nhất của viewer cho thẻ: snapshot của lần làm mới gần nhất; chưa có thì số đầu ở header (thẻ cá nhân)
+    hoặc `data: null` (thẻ Template, chưa làm mới lần nào). Quyền như route content."""
+    return WidgetDataView.model_validate(WorkspaceServices(services).data(caller, ref))
+
+
+@router.post("/widgets/{ref}/refresh", response_model=WidgetDataView,
+             responses={**WRITE_ERRORS, 429: {"model": RefreshTooSoonBody}})
+def refresh_workspace_widget(ref: RefPath, caller: Caller, services: Services) -> Any:
+    """"Làm mới": platform gọi lại các tool đọc đã lưu của thẻ theo quyền của **người xem** (không gọi model, không đổi bố
+    cục/state của thẻ), lưu snapshot theo người xem. Nguồn lỗi (`denied`, `source_unavailable`, …) nằm trong `errors`, các
+    nguồn khác vẫn cập nhật. Thẻ không có nguồn → 422 `widget_not_refreshable`; bấm dồn trong 5 giây → 429
+    `refresh_too_soon` kèm `retry_after`. Không bắt `Idempotency-Key` (gọi lại nghĩa là làm mới lần nữa). Audit
+    `workspace.widget_refreshed`."""
+    try:
+        return WidgetDataView.model_validate(WorkspaceServices(services).refresh(caller, ref))
+    except RefreshTooSoon as exc:
+        body = RefreshTooSoonBody(code="refresh_too_soon", message="Vừa làm mới xong, thử lại sau ít giây.",
+                                  correlation_id=uuid4().hex, retryable=True, retry_after=exc.retry_after)
+        return JSONResponse(status_code=429, content=body.model_dump(), headers={"Retry-After": str(exc.retry_after)})
 
 
 @router.put("/states/{ref}", response_model=WidgetStateView,

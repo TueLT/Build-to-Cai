@@ -1049,6 +1049,8 @@ export type UserWidgetView = Schemas['UserWidgetView'];
 export type TemplateWidgetView = Schemas['TemplateWidgetView'];
 export type WidgetStateView = Schemas['WidgetStateView'];
 export type WidgetCreatedView = Schemas['WidgetCreatedView'];
+export type WidgetDataView = Schemas['WidgetDataView'];
+export type WidgetDataError = Schemas['WidgetDataError'];
 
 const WORKSPACE = '/me/workspace';
 
@@ -1075,6 +1077,16 @@ export const patchWorkspaceWidget = (widgetId: string, body: Schemas['PatchWidge
 /** Lưu state thẻ; 409 (`version_conflict` / `widget_version_conflict`) kèm state hiện hành ở `error.details.current`. */
 export const saveWorkspaceWidgetState = (ref: string, body: Schemas['WidgetStateCommand'], options: CallOptions) =>
   request<WidgetStateView>(`${WORKSPACE}/states/${encodeURIComponent(ref)}`, { ...options, method: 'PUT', body });
+
+/** Số liệu mới nhất của người xem cho thẻ (Spec 068 §7): snapshot của lần làm mới gần nhất; chưa có thì số đầu ở header của
+ * thẻ cá nhân, hoặc `data: null` (thẻ Template chưa làm mới lần nào). */
+export const getWorkspaceWidgetData = (ref: string, options: CallOptions) =>
+  request<WidgetDataView>(`${WORKSPACE}/widgets/${encodeURIComponent(ref)}/data`, options);
+
+/** "Làm mới": platform gọi lại các tool đọc đã lưu của thẻ theo quyền của người xem (không gọi model). Nguồn lỗi nằm ở
+ * `errors` của kết quả; 422 `widget_not_refreshable` thẻ không có nguồn; 429 `refresh_too_soon` kèm `error.details.retry_after`. */
+export const refreshWorkspaceWidget = (ref: string, options: CallOptions) =>
+  request<WidgetDataView>(`${WORKSPACE}/widgets/${encodeURIComponent(ref)}/refresh`, { ...options, method: 'POST' });
 
 /** HTML của version hiện hành (đoạn nội dung, đã bỏ dòng đầu); chỉ render qua HtmlCard (iframe sandbox). */
 export async function fetchWorkspaceWidgetContent(ref: string, options: CallOptions): Promise<string> {

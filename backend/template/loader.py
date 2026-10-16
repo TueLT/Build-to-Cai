@@ -22,8 +22,9 @@ lúc ghi version (`template.store`) đưa vào kho blob của org. Đọc vẫn 
 file kèm); export luôn ghi dạng thư mục, file text/blob ghi lại đúng byte.
 
 Thẻ widget (Spec 068 §2): mỗi file `widgets/<widget_key>.widget.html` cùng định dạng file `widget_render` lưu — dòng đầu
-`<!--cai-widget {"title": …, "description": …, "default_size": …, "default_in_workspace": …, "roles": […]}-->` rồi đoạn
-HTML. Nội dung Template chỉ giữ manifest (field ở dòng đầu + `{path, sha256, size}`); byte vào kho blob cùng file skill.
+`<!--cai-widget {"title": …, "description": …, "default_size": …, "default_in_workspace": …, "roles": […], "sources": […]}-->`
+rồi đoạn HTML (`sources`, tùy chọn, Spec 068 §7.2: `[{key, agent_id, tool_id, args}]` — nguồn số liệu làm mới được). Nội dung
+Template chỉ giữ manifest (field ở dòng đầu + `{path, sha256, size}`); byte vào kho blob cùng file skill.
 Không có thư mục `widgets/` thì nội dung và digest không đổi. HTML được kiểm bằng `widget_html_problem` ở `check_template`.
 
 Tool connector `mcp` (Spec 012 §3): load gọi discovery (`template.discovery`) để lấy manifest từ

@@ -516,9 +516,10 @@ def _room_issues(template: Template, role_ids: set[str], agents: dict) -> list[I
 
 
 def _widget_issues(template: Template, role_ids: set[str]) -> list[Issue]:
-    """Thẻ widget của Template (Spec 068 §2): `widget_key` không trùng, `roles` là role của Template, và HTML qua
-    `widget_html_problem` (rỗng, quá dài, tài liệu đầy đủ, tham chiếu mạng, bộ nhớ trình duyệt) — kiểm khi có byte (Template
-    đọc từ thư mục); Template dựng từ DB đã kiểm lúc seed. Lỗi chỉ đúng file thẻ."""
+    """Thẻ widget của Template (Spec 068 §2): `widget_key` không trùng, `roles` là role của Template, `sources` (§7.2) là
+    tool đọc bind cho agent của Template (không tool ghi, không `result: file`; `args` kiểm theo inputSchema lúc làm
+    mới), và HTML qua `widget_html_problem` (rỗng, quá dài, tài liệu đầy đủ, tham chiếu mạng, bộ nhớ trình duyệt) — kiểm
+    khi có byte (Template đọc từ thư mục); Template dựng từ DB đã kiểm lúc seed. Lỗi chỉ đúng file thẻ."""
     from harness.runtime.types import parse_widget_header, widget_html_problem
 
     issues = _duplicates((w.file.path, w.widget_key, ("widget_key",), "widget_key") for w in template.widgets)
@@ -526,6 +527,10 @@ def _widget_issues(template: Template, role_ids: set[str]) -> list[Issue]:
         for j, role in enumerate(widget.roles):
             if role not in role_ids:
                 issues.append(Issue(widget.file.path, f"roles[{j}]", f"role '{role}' không tồn tại"))
+        for j, source in enumerate(widget.sources):
+            problem = widget_source_problem(template, source.agent_id, source.tool_id)
+            if problem:
+                issues.append(Issue(widget.file.path, f"sources[{j}]", problem))
         content = template.skill_blob(widget.file.sha256)
         if content is None:
             continue
@@ -661,6 +666,27 @@ def write_tool_tiers(template: Template) -> dict[str, str]:
         if tier in WRITE_TIERS:
             tiers[binding.tool_id] = str(tier)
     return tiers
+
+
+def widget_source_problem(template: Template, agent_id: str, tool_id: str) -> str | None:
+    """Lý do tool không làm nguồn số liệu làm mới được của thẻ widget (Spec 068 §7), None = dùng được: agent có trong
+    Template, tool bind cho agent đó, là tool connector `mcp` đọc (không phải tool ghi) và binding không `result: file`
+    (kết quả vào file, không có JSON để thẻ vẽ). Một luật cho `check_template` (thẻ Template), lúc ghim thẻ cá nhân và
+    cổng `McpToolGateway.source_problem` của `widget_render` / "Làm mới"."""
+    agent = next((item for item in template.agents if item.member_id == agent_id), None)
+    if agent is None:
+        return f"agent '{agent_id}' không có trong Template"
+    binding = next((item for item in template.tools if item.tool_id == tool_id), None)
+    if binding is None or tool_id not in agent.tools:
+        return f"tool '{tool_id}' không được bind cho agent '{agent_id}'"
+    if binding.connector != "mcp":
+        return f"tool '{tool_id}' không phải tool connector (chỉ tool connector đọc mới làm nguồn số liệu)"
+    tier = write_tool_tiers(template).get(tool_id)
+    if tier is not None:
+        return f"tool '{tool_id}' là tool ghi (tier {tier}), không làm nguồn số liệu"
+    if binding.result == "file":
+        return f"tool '{tool_id}' khai result: file (kết quả vào file của run, không có JSON để thẻ vẽ)"
+    return None
 
 
 def destructive_hint(annotations: dict) -> bool:

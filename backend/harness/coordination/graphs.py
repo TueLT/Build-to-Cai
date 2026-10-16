@@ -65,6 +65,7 @@ from harness.runtime.sandbox import sandbox_results
 from harness.runtime.skills import SkillLoader, requested_skill
 from harness.runtime.source_views import SourceCatalog, build_source_views
 from harness.runtime.transcript import transcript_capture
+from harness.runtime.widget_data import WidgetDataContext
 from harness.runtime.ports import (
     ConnectorToolPort, ContextKnowledgePort, EffectPort, FileReadPort, KnowledgePort, MeetingPort, MemberQuestionPort,
     MemoryPort,
@@ -1971,9 +1972,15 @@ def build_agent_graph(
                     return tool_unavailable(state, request.tool, f"agent không được bind {request.tool}")
                 else:
                     # Spec 031 §1: file lưu vào hội thoại ghi nguồn run đã dùng (cây run + history) làm gốc của file.
+                    # Spec 068 §7, §8.1: `widget_render data` / `widget_key` kiểm nguồn trong cây run — kết quả tool của chính run nằm ở state
+                    # (chưa có ở DB), gate "tool đọc gọi trực tiếp" là của gateway connector của run.
+                    extra = ({"widget_data": WidgetDataContext(
+                        own_results=state.get("tool_results", []),
+                        source_problem=getattr(tools, "source_problem", None))}
+                        if query.op == "widget" and (query.data or query.widget_key) else {})
                     result = conversation_files.run(query, run_id=state["run_id"], agent_id=state["agent_id"],
                                                     scope_ref=state["scope_ref"], call_id=uuid.uuid4().hex,
-                                                    sources=sorted(citable_source_ids(state)))
+                                                    sources=sorted(citable_source_ids(state)), **extra)
                 field = "tool_results"
             elif request.tool == ROUTINE_LIST_TOOL_ID:
                 # Spec 063 §3 (C4): routine của chính requester.

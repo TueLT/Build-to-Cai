@@ -2,9 +2,9 @@
 skill_id: rendering-widgets
 name: Rendering widget cards
 description: >-
-  Đọc trước khi gọi widget_render. Dùng khi câu trả lời có vài con số chính, so sánh giữa trạm/điểm/nhóm xe hoặc danh
-  sách việc cần làm mà người dùng sẽ muốn liếc lại (hoặc người dùng xin widget/thẻ/bảng tóm tắt để ghim). Câu hỏi đơn
-  giản, trả lời một câu, hoặc chưa có số liệu: không dựng thẻ.
+  Đọc trước khi gọi widget_render. Chỉ dùng khi người dùng gọi skill này (/rendering-widgets) hoặc nói rõ muốn kết quả
+  trực quan, tương tác: widget, thẻ, biểu đồ, bảng lọc được, công cụ tính, thẻ để ghim. Người dùng không yêu cầu thì
+  không dựng thẻ, kể cả khi câu trả lời có nhiều con số.
 required_tools: [widget_render]
 ---
 # Dựng thẻ widget (widget_render)
@@ -14,60 +14,62 @@ trong khung cô lập: không mạng, không đọc được gì ngoài chính n
 
 ## Khi nào dựng
 
-- Có từ 2 con số chính trở lên, hoặc một so sánh (trạm, điểm, nhóm xe, ca), hoặc danh sách việc cần làm có người phụ
-  trách/mốc giờ.
-- Người dùng nói "widget", "thẻ", "tóm tắt để ghim", "bảng nhanh".
-- Một yêu cầu thường một thẻ. Không dựng thẻ cho câu hỏi đơn giản hay khi chưa có số liệu.
+Chỉ hai trường hợp:
+
+- Tin nhắn bắt đầu bằng `/rendering-widgets`: luôn dựng một thẻ, kể cả câu hỏi ngắn. Lấy số liệu trước; không lấy
+  được phần nào thì thẻ vẫn dựng và ghi "chưa có số liệu" ngay ô đó.
+- Người dùng nói rõ muốn kết quả trực quan hoặc tương tác: "widget", "thẻ", "tương tác", "biểu đồ", "bảng lọc được",
+  "công cụ tính", "ghim vào workspace".
+
+Ngoài hai trường hợp trên: không dựng thẻ, trả lời bằng chữ, kể cả khi câu trả lời có nhiều con số hay so sánh.
+
+- Một yêu cầu một thẻ.
 - Dựng **sau** khi đã có kết quả của các agent chuyên môn, ngay trước câu trả lời cuối.
 
-## Nội dung
+## Thẻ số liệu: dùng component
 
-- Chỉ số liệu đã có trong yêu cầu này (kết quả tool/agent chuyên môn). Không bịa, không suy số mới, không làm tròn khác.
-- Ghi mốc dữ liệu (sim_now / data_as_of) ở `.k-hint` của con số đầu hoặc một `.k-note`.
-- Thiếu dữ liệu cho phần người dùng hỏi → `.k-note.warn` nói rõ thiếu gì.
-- Đọc được trong vài giây: 2–4 con số chính, một so sánh hoặc danh sách, cảnh báo nếu có, tối đa 3 nút hành động.
-- Chữ tiếng Việt, ngắn. `title` 2–6 từ; không lặp lại tiêu đề trong `html`.
-- Câu trả lời cuối vẫn nêu kết luận chính bằng chữ và nhắc người dùng xem thẻ; không chép lại cả thẻ.
+Thẻ số liệu dựng bằng component có sẵn; không viết CSS hay script vẽ. `bind` là đường dẫn trong số liệu `data` của thẻ
+(`readiness.moc.ty_le_san_sang`); Làm mới chạy lại tool rồi vẽ lại, bố cục giữ nguyên.
 
-## HTML
+| Component | Dùng cho | Thuộc tính |
+| --- | --- | --- |
+| `k-stats` > `k-stat` | 2–4 số chính | `label`, `bind` (hoặc `value` gõ tay), `unit`, `decimals`, `of` (tổng), `compare` + `compare-label`, `better` (up hoặc down: tô màu ▲/▼), `sub` (mẫu `{đường.dẫn}`) |
+| `k-bars` | So sánh mục cùng loại, ≤ 8 | `bind` (mảng), `label`, `value`, `unit`, `decimals`, `max`, `flag` (min hoặc max), `sub` |
+| `k-breakdown` | Các phần của một tổng, ≤ 6 | `bind`, `label`, `value`, `unit` |
+| `k-trend` > `k-series` | Xu hướng theo thời gian, ≤ 4 chuỗi | `labels`, `unit`, `decimals`, `height`; `k-series`: `name` (hoặc `name-bind`), `bind` |
+| `k-table` > `k-col` | Vài dòng nhiều trường, ≤ 6 dòng × 5 cột | `bind`; `k-col`: `key`, `label`, `num`, `unit`, `decimals`, `text`, `chips` (`giá trị:good\|warn\|bad`), `names` (`mã:Tên hiện`) |
+| `k-section title`, `k-cols` | Tiêu đề phần; hai cột tự xuống dòng | |
 
-- Chỉ đoạn nội dung, không `<html>`, `<head>`, `<body>`. Khung rộng 320–1100px: bố cục tự co giãn bằng `.k-grid`,
-  `.k-row`; không đặt bề rộng cố định.
-- Không tải hay gửi gì qua mạng (không `<link>`, ảnh URL, font ngoài, `fetch`), không `localStorage`. Hình vẽ thì dùng SVG
-  inline. Platform từ chối thẻ vi phạm và trả lỗi để bạn sửa.
-- Dùng bộ class có sẵn, màu qua biến CSS (không mã màu cứng):
+1. Chọn **mẫu bố cục đã duyệt** gần nhất, đọc bằng `skill_load("rendering-widgets", "references/<mẫu>.html")`; chỉ đổi
+   nhãn và `bind` theo JSON thật của tool: `mau-chi-so-so-sanh` (chỉ số + so sánh các mục), `mau-chi-so-phan-ra` (chỉ số +
+   phân rã), `mau-chi-so-bang` (chỉ số + bảng ngắn), `mau-chi-so-xu-huong` (chỉ số + xu hướng). Một dòng chỉ số rồi tối
+   đa hai khối. Dashboard cả đội: skill building-dashboards, không tự dựng.
+2. Số lấy trong **chính lượt này** từ tool chỉ số trả JSON (A01 giao A02–A04), gắn `data: [{key, source_id}]` rồi `bind`
+   theo `key`; không lấy số từ câu trả lời trước, export CSV hay `sandbox_run`. Để trống tham số mốc khi muốn Làm mới ra
+   mốc mới nhất (GSM: `moc` rỗng); hỏi đúng một mốc cũ thì giữ mốc đó. Chi tiết: `references/live-data.md`.
+3. Chữ ít: `title` 2–6 từ; nhãn không lặp đơn vị ("Sửa chữa", không "Xe sửa chữa"); tiêu đề phần không lặp tiêu đề thẻ
+   ("Theo khu vực"); một nhãn so sánh cho cả thẻ ("hôm qua"); tổng đặt cạnh số bằng `of`, không viết "trên 400 xe".
+4. Thẻ gồm: con số chính, so sánh, danh sách hoặc bảng ngắn, mốc dữ liệu. **Không** ghi chú khuyên việc (`.k-note`),
+   **không** nút giao việc (`data-cai-action`), trừ khi người dùng yêu cầu rõ; kết luận và đề xuất viết ở câu trả lời.
+   Thiếu số liệu thì ghi "chưa có số liệu" ngay ô đó (`<span class="k-hint">`), câu trả lời nói rõ thiếu gì.
 
-| Class | Dùng cho |
-| --- | --- |
-| `.k-grid` | Lưới ô tự xuống dòng (đặt các `.k-stat` vào trong) |
-| `.k-row` | Hàng ngang (nút, chip, thanh tiến độ cạnh chip) |
-| `.k-stat` > `.k-label`, `.k-value`, `.k-hint` | Một con số chính |
-| `.k-title` | Tiêu đề nhỏ của một phần |
-| `.k-bars` > `.k-bar` | So sánh: `<div class="k-bar bad">Trạm A<i style="--v:100%"></i><b>12 xe</b></div>` (`--v` = % so với mục lớn nhất) |
-| `.k-progress` | Tỉ lệ: `<div class="k-progress good"><i style="--v:72.75%"></i></div>` |
-| `ul.k-list` > `li` | Danh sách việc; mô tả phụ trong `<small>` |
-| `.k-note` | Ghi chú, cảnh báo |
-| `.k-chip` | Nhãn nhỏ |
-| `table.k-table` | Bảng ngắn (≤ 6 dòng) |
-| `.k-btn` (+ `.primary`) | Nút |
+## HTML tự do (chỉ khi component không đủ)
 
-- Sắc thái: thêm `good` (đạt), `warn` (cần chú ý), `bad` (lỗi, nghẽn, vượt ngưỡng), `info` (nổi bật trung tính) vào
-  `.k-value`, `.k-bar`, `.k-progress`, `li`, `.k-note`, `.k-chip`.
-- Biến CSS: `--fg`, `--muted`, `--surface`, `--line`, `--blue`, `--green`, `--amber`, `--red`, `--purple` và bản `-soft`.
-- Được thêm `<style>` ngắn cho chi tiết riêng và `<script>` ngắn cho tương tác tại chỗ (đổi tab, lọc, bật/tắt).
-- Tương tác cần nhớ (việc đã tick, việc thêm, bộ lọc): đọc `window.caiCard.state` khi thẻ mở (null nếu chưa có) và gọi
-  `window.caiCard.saveState(obj)` khi người dùng đổi gì đó (JSON, tối đa 20 000 ký tự). Platform lưu theo từng người xem
-  khi thẻ đã ghim vào workspace; dựng lại thẻ thì trạng thái bắt đầu lại từ đầu.
-- Nút giao việc tiếp: `<button class="k-btn" data-cai-action="<câu giao việc đầy đủ>">Nhãn</button>` — người dùng bấm
-  thì câu đó được giao cho agent như gõ ở ô soạn (vẫn qua duyệt). Viết câu giao việc rõ đối tượng, phạm vi, mốc.
+Thẻ checklist, công cụ tính, giải thích khái niệm. Chỉ đoạn nội dung, không `<html>`, `<head>`, `<body>`; không tải hay
+gửi gì qua mạng (không `<link>`, ảnh URL, font ngoài), không `localStorage`; hình vẽ thì SVG inline. Platform từ chối thẻ
+vi phạm và trả lỗi để bạn sửa. Màu qua biến CSS (`--fg`, `--muted`, `--surface`, `--line`, `--green`, `--amber`, `--red`),
+không mã màu cứng.
 
-## Ví dụ ngắn
+- Class có sẵn: `.k-grid`, `.k-row`, `.k-stat` > `.k-label`/`.k-value`/`.k-hint`, `.k-title`, `.k-progress`, `ul.k-list`,
+  `.k-chip`, `table.k-table`, `.k-btn`; sắc thái `good`/`warn`/`bad`/`info`. Được thêm `<style>`, `<script>` ngắn.
+- Tương tác cần nhớ (việc đã tick, bộ lọc): đọc `window.caiCard.state` (null nếu chưa có), gọi
+  `window.caiCard.saveState(obj)` khi người dùng đổi gì đó (JSON ≤ 20 000 ký tự); lưu theo từng người xem khi thẻ đã ghim.
+- Nút giao việc, chỉ khi người dùng yêu cầu: `<button class="k-btn" data-cai-action="<câu giao việc đầy đủ>">Nhãn</button>`
+  (câu rõ đối tượng, phạm vi, mốc; vẫn qua duyệt).
+- Số có nguồn trong HTML tự do **phải** vẽ từ `caiCard.data` trong `caiCard.onData` (gán `textContent`), không gõ vào HTML.
 
 ```html
-<div class="k-grid">
-  <div class="k-stat"><div class="k-label">Hàng chờ trạm A</div><div class="k-value bad">12 xe</div><div class="k-hint">mốc dữ liệu (sim_now)</div></div>
-  <div class="k-stat"><div class="k-label">Cổng hoạt động</div><div class="k-value warn">5/8</div><div class="k-hint">3 cổng lỗi</div></div>
-</div>
-<div class="k-note warn">Không đưa thêm xe cần sạc về trạm A tới khi khôi phục các cổng lỗi.</div>
-<div class="k-row"><button class="k-btn primary" data-cai-action="Kiểm tra và khôi phục các cổng lỗi tại trạm A, rồi báo lại số cổng hoạt động.">Khôi phục cổng lỗi</button></div>
+<k-stats>
+  <k-stat label="Hàng chờ" bind="stations.tong.dang_cho" unit="xe"></k-stat>
+</k-stats>
 ```
