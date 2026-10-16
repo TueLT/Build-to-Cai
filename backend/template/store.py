@@ -16,6 +16,11 @@ Seed còn đồng bộ phần runtime suy ra từ Template (Spec 009 §6):
 Config editor (Spec 007) sửa agent bằng `append_edited_version`: version mới, member/role giữ
 nguyên như version gốc, profile agent cập nhật theo nội dung mới.
 
+Spec 087 §2–§5: mỗi lần ghi version cũng ghi định nghĩa mà version đó dựng từ (`template_defs` của org sở hữu, bản ghi
+`orgs` ghim định nghĩa + giá trị slot). Seed dùng định nghĩa đọc từ thư mục; đường sửa (config editor, Role config, tạo
+agent, `template_update`…) chuyển bản dựng ngược về định nghĩa theo slot của định nghĩa đang ghim. Định nghĩa trùng digest
+version mới nhất thì dùng lại version đó. Org con không sửa được định nghĩa (`TemplateManagedByParent`).
+
 Spec 063 §3 (C1) + Spec 068 §2: mọi lần ghi version (`_insert_version`) đưa byte `scripts/`/`assets/` của skill và file thẻ
 `artifacts/` vào kho blob của org (blob trước, dòng DB sau — như Spec 064) và ghi `template_blobs` để GC giữ các blob đó. Template dựng từ DB (màn Template)
 không mang byte: digest phải đã có trong kho, thiếu thì từ chối (seed lại từ thư mục Template).
@@ -36,11 +41,14 @@ from knowledge.drive_corpus import CorpusSnapshotStore
 from persistence.blobs import BlobStore, default_blob_store
 from persistence.outbox import append_event
 from persistence.schema import (
-    conversations, member_profiles, principals, role_memberships, routines, template_blobs, template_current,
-    template_versions,
+    conversations, member_profiles, orgs, principals, role_memberships, routines, template_blobs, template_current,
+    template_def_blobs, template_defs, template_versions,
 )
+from template.definition import definition_digest, definition_from_rendered, parse_slots, render_content, unfilled_slots
 from template.errors import Issue, TemplateError
-from template.loader import export_template_dir, template_content, template_from_content
+from template.loader import (
+    TemplateDefinition, check_template, export_definition_dir, template_content, template_from_content,
+)
 from template.model import Template
 from template.people import MemberProfile
 
@@ -58,6 +66,15 @@ class PrincipalConflict(RuntimeError):
 
 class NoCurrentTemplate(LookupError):
     pass
+
+
+class TemplateManagedByParent(RuntimeError):
+    """Org con không sửa định nghĩa Template: định nghĩa thuộc org cha (Spec 087 §5, `409 template_managed_by_parent`)."""
+
+    def __init__(self, org_id: str, parent_org_id: str) -> None:
+        self.org_id = org_id
+        self.parent_org_id = parent_org_id
+        super().__init__(f"Template của org {org_id} do org {parent_org_id} quản lý")
 
 
 @dataclass(frozen=True)
@@ -112,10 +129,76 @@ def store_template_blobs(template: Template, store: BlobStore | None = None) -> 
     return digests
 
 
-def _insert_version(conn: Connection, template: Template, *, created_by: str, note: str | None = None) -> tuple[int, str]:
+def _pinned_definition(conn: Connection, org: dict) -> dict | None:
+    if org["template_id"] is None:
+        return None
+    return conn.execute(select(template_defs.c.content).where(
+        template_defs.c.owner_org_id == org["template_owner_org_id"], template_defs.c.template_id == org["template_id"],
+        template_defs.c.version == org["template_version"])).scalar_one()
+
+
+def record_definition(conn: Connection, template: Template, content: dict, *, created_by: str, note: str | None,
+                       definition: TemplateDefinition | None, slot_values: dict[str, str] | None) -> None:
+    """Ghi định nghĩa mà bản dựng `content` dựng từ và cho org ghim nó (Spec 087 §2, §5); caller đã `lock_org`.
+
+    `definition` (seed): định nghĩa đọc từ thư mục, giá trị slot là `slot_values`. Không có (đường sửa): bản dựng chuyển
+    ngược về định nghĩa theo slot + giá trị slot của định nghĩa org đang ghim (cùng template_id).
+    """
+    org_id = template.org_id
+    org = conn.execute(select(orgs).where(orgs.c.org_id == org_id).with_for_update()).mappings().one_or_none()
+    if org is None:
+        conn.execute(insert(orgs).values(org_id=org_id, name=template.name, created_by=created_by))
+        org = {"parent_org_id": None, "template_owner_org_id": None, "template_id": None, "template_version": None,
+               "slot_values": {}}
+    if org["parent_org_id"] is not None:
+        raise TemplateManagedByParent(org_id, org["parent_org_id"])
+    if definition is not None:
+        values = dict(slot_values or {})
+        body = definition.content
+    else:
+        pinned = _pinned_definition(conn, org) if org["template_id"] == template.template_id else None
+        values = dict(org["slot_values"] or {}) if pinned is not None else {}
+        missing = unfilled_slots(pinned, values) if pinned is not None else []
+        if missing:
+            # Slot tùy chọn chưa điền không chuyển ngược được: sửa lúc này sẽ làm mất `slot:` khỏi định nghĩa.
+            raise TemplateError([Issue("template.yaml", f"slots.{name}", "org chưa điền slot này; điền trước khi sửa "
+                                                                          "Template") for name in missing])
+        body = definition_from_rendered(content, slots=parse_slots((pinned or {}).get("slots")), slot_values=values)
+    if content_digest(render_content(body, org_id, values)) != content_digest(content):
+        raise TemplateError([Issue("template.yaml", "", "bản dựng không khớp định nghĩa và giá trị slot của org")])
+    digest = definition_digest(body)
+    latest = conn.execute(
+        select(template_defs.c.version, template_defs.c.digest)
+        .where(template_defs.c.owner_org_id == org_id, template_defs.c.template_id == template.template_id)
+        .order_by(template_defs.c.version.desc()).limit(1)
+    ).one_or_none()
+    if latest is not None and latest.digest == digest:
+        version = latest.version
+    else:
+        version = (latest.version if latest is not None else 0) + 1
+        conn.execute(insert(template_defs).values(
+            owner_org_id=org_id, template_id=template.template_id, version=version, content=body, digest=digest,
+            created_by=created_by, note=note))
+        blob_digests = sorted(template.blob_digests())
+        if blob_digests:
+            conn.execute(insert(template_def_blobs), [
+                {"owner_org_id": org_id, "template_id": template.template_id, "version": version, "digest": item}
+                for item in blob_digests])
+    pin = (org_id, template.template_id, version, values)
+    if pin != (org["template_owner_org_id"], org["template_id"], org["template_version"], dict(org["slot_values"] or {})):
+        conn.execute(update(orgs).where(orgs.c.org_id == org_id).values(
+            template_owner_org_id=org_id, template_id=template.template_id, template_version=version,
+            slot_values=values, version=orgs.c.version + 1, updated_at=func.now()))
+
+
+def _insert_version(conn: Connection, template: Template, *, created_by: str, note: str | None = None,
+                    definition: TemplateDefinition | None = None,
+                    slot_values: dict[str, str] | None = None) -> tuple[int, str]:
     org_id = template.org_id
     content = template_content(template)
     digest = content_digest(content)
+    record_definition(conn, template, content, created_by=created_by, note=note, definition=definition,
+                       slot_values=slot_values)
     blob_digests = store_template_blobs(template)
     version = (conn.execute(
         select(func.max(template_versions.c.version)).where(template_versions.c.org_id == org_id)
@@ -149,7 +232,11 @@ class TemplateStore:
         *,
         created_by: str,
         force_new_version: bool = False,
+        definition: TemplateDefinition | None = None,
+        slot_values: dict[str, str] | None = None,
     ) -> SeedResult:
+        """`template` là bản dựng cho org (Spec 087 §4). `definition` + `slot_values`: định nghĩa đọc từ thư mục và giá
+        trị slot đã dựng ra `template` (CLI); không có thì định nghĩa suy từ bản dựng (không slot)."""
         org_id = template.org_id
         with self._engine.begin() as conn:
             lock_org(conn, org_id)
@@ -161,7 +248,8 @@ class TemplateStore:
                     f"Org {org_id} đã có Template (version {current}); DB là nguồn sự thật. "
                     "Dùng --force-new-version nếu chủ động tạo version mới."
                 )
-            version, digest = _insert_version(conn, template, created_by=created_by)
+            version, digest = _insert_version(conn, template, created_by=created_by, definition=definition,
+                                              slot_values=slot_values)
             for profile in profiles:
                 self._ensure_principal(conn, org_id, profile)
             self._write_profiles(conn, org_id, version, profiles)
@@ -381,6 +469,39 @@ class TemplateStore:
         cls._sync_routines(conn, template, {row.principal_id: row.supervisor_principal_id for row in rows
                                             if row.principal_id in agent_ids})
 
+    @classmethod
+    def render_org(cls, conn: Connection, org_id: str, *, created_by: str, note: str | None = None) -> TemplatePin:
+        """Dựng lại Template hiện hành của org gốc từ định nghĩa nó ghim + giá trị slot (Spec 087 §4); caller đã `lock_org`.
+
+        Cùng nội dung với version hiện hành thì không ghi gì (idempotent, so trên nội dung trước khi qua model). Khác thì
+        ghi version mới như đường sửa: member và role giữ như version hiện hành. Org con (mở, nâng version) thuộc giai
+        đoạn 2.
+        """
+        org = conn.execute(select(orgs).where(orgs.c.org_id == org_id)).mappings().one_or_none()
+        current = conn.execute(
+            select(template_versions.c.version, template_versions.c.digest)
+            .join(template_current, (template_current.c.org_id == template_versions.c.org_id)
+                  & (template_current.c.version == template_versions.c.version))
+            .where(template_current.c.org_id == org_id)
+        ).one_or_none()
+        if org is None or org["template_id"] is None or current is None:
+            raise NoCurrentTemplate(f"Org {org_id} chưa có Template")
+        if org["parent_org_id"] is not None:
+            raise NotImplementedError("dựng Template cho org con thuộc giai đoạn 2 (Spec 087 §13)")
+        content = render_content(_pinned_definition(conn, org), org_id, dict(org["slot_values"] or {}))
+        if content_digest(content) == current.digest:
+            return TemplatePin(org_id=org_id, version=current.version, digest=current.digest)
+        template = check_template(template_from_content(content))
+        return cls.append_edited_version(conn, template, base_version=current.version, created_by=created_by, note=note)
+
+    def current_definition(self, org_id: str) -> TemplateDefinition:
+        """Định nghĩa org đang ghim (Spec 087 §11: export)."""
+        with self._engine.connect() as conn:
+            org = conn.execute(select(orgs).where(orgs.c.org_id == org_id)).mappings().one_or_none()
+            if org is None or org["template_id"] is None:
+                raise NoCurrentTemplate(f"Org {org_id} chưa có Template")
+            return TemplateDefinition(_pinned_definition(conn, org))
+
     def current(self, org_id: str) -> StoredTemplate:
         with self._engine.connect() as conn:
             row = conn.execute(
@@ -394,7 +515,11 @@ class TemplateStore:
         return StoredTemplate(org_id, row.version, row.digest, template_from_content(row.content))
 
     def export(self, org_id: str, directory: Path) -> StoredTemplate:
+        """Ghi định nghĩa org đang ghim ra thư mục (định dạng 3, Spec 087 §11); byte lấy từ kho của org sở hữu."""
         stored = self.current(org_id)
+        definition = self.current_definition(org_id)
+        with self._engine.connect() as conn:
+            owner = conn.execute(select(orgs.c.template_owner_org_id).where(orgs.c.org_id == org_id)).scalar_one()
         store = default_blob_store()
-        export_template_dir(stored.template, directory, blob=lambda digest: store.get(org_id, digest))
+        export_definition_dir(definition, directory, blob=lambda digest: store.get(owner, digest))
         return stored

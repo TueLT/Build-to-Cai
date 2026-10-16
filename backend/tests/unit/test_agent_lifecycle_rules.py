@@ -8,7 +8,7 @@ from governance.auth.context import ExecutionContext, ResourceRef
 from governance.auth.decision import Authorization
 from harness.runtime.delegate_context import DelegateContextModel
 from harness.runtime.types import FinalOutcome, ModelContext
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.runtime import agent_config
 from tests.unit.test_admin_dashboard import ORG, ORG_B, _evaluator
 from tests.unit.test_template_loader import TEMPLATES, copy_sample, edit, errors
@@ -40,13 +40,13 @@ def test_only_manager_roles_get_agent_create_on_own_org(name, org, creator, othe
 
 
 @pytest.mark.parametrize(("resource", "expected"), [
-    ("self", "roles.yaml: roles[1].permissions[7].resource: action agent.create cần resource org:org-sample"),
+    ("self", "roles.yaml: roles[1].permissions[7].resource: action agent.create cần resource org:self"),
     ("agent:sample-orchestrator", "roles.yaml: roles[1].permissions[7].resource: action agent.create không áp dụng cho resource agent:"),
-    ("org:org-khac", "roles.yaml: roles[1].permissions[7].resource: org 'org-khac' không phải org của Template"),
+    ("org:org-khac", "roles.yaml: roles[1].permissions[7].resource: định nghĩa không khai org cụ thể; dùng org:self"),
 ])
 def test_agent_create_resource_is_validated(tmp_path, resource, expected):
     directory = copy_sample(tmp_path, "_sample")
-    # permissions[7] của ops-manager là `agent.create` trên org:org-sample.
+    # permissions[7] của ops-manager là `agent.create` trên org:self.
     edit(directory / "roles.yaml", lambda d: d["roles"][1]["permissions"][7].update(resource=resource))
     assert expected in errors(directory)
 

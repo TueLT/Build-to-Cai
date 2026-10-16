@@ -1,9 +1,8 @@
 # Template test cho file tải lên hội thoại (Spec 026): chỉ dùng cho dev/test, không trình diễn. Không có dữ liệu riêng;
 # file do test tự tải lên (tổng hợp). Tách khỏi _sample/_sample_b để không đổi hai mẫu đó (agent có sandbox_run nên
 # seed bị từ chối khi CAI_SANDBOX_BACKEND=off, mặc định ngoài CAI_ENV=local).
-format_version: 2
+format_version: 3
 template_id: _sample_files
-org_id: org-sample-files
 name: Mẫu file đính kèm (test)
 description: >-
   Agent điều phối đọc file văn bản đính kèm bằng files_read và giao việc; agent đọc tài liệu chỉ có files_read; agent

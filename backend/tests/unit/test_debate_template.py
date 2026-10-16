@@ -17,7 +17,8 @@ from harness.runtime.types import (
     ModelContext,
 )
 from template.errors import TemplateError
-from template.loader import load_template_dir, template_digest
+from template.loader import template_digest
+from tests.template_fixtures import load_template_dir
 from template.model import Template
 from template.runtime import TemplateAgentRegistry, agent_config
 from template.validate import validate_template

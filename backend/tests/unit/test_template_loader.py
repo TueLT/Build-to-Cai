@@ -7,7 +7,8 @@ import pytest
 import yaml
 
 from template.errors import TemplateError
-from template.loader import export_template_dir, load_template_dir, template_digest
+from template.loader import export_template_dir, template_digest
+from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
 from tests.template_fixtures import FIXTURE_PEOPLE, FIXTURE_TEMPLATES
 

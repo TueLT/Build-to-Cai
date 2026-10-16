@@ -29,7 +29,7 @@
 
 | Khái niệm | Tóm tắt | Nguồn |
 | --- | --- | --- |
-| **Template** | Profile của một org hoặc use case. Gồm member (agent + profile theo role của con người), binding tool/nguồn, skill (hướng dẫn quy trình bind cho agent, không cấp quyền), role và business rule, luồng phê duyệt và effect, trigger, knowledge/fixture, eval. Chỉ là dữ liệu, một cấp, thuộc một org, tái dùng bằng copy. Khai báo role, không grant cho người cụ thể. Sau lần seed đầu, DB là nguồn sự thật; có lệnh export ra file. | ADR 009 §2 |
+| **Template** | Profile của một org hoặc use case. Gồm member (agent + profile theo role của con người), binding tool/nguồn, skill (hướng dẫn quy trình bind cho agent, không cấp quyền), role và business rule, luồng phê duyệt và effect, trigger, knowledge/fixture, eval. Chỉ là dữ liệu. Định nghĩa có version thuộc org gốc, không có `org_id`; org dùng nó ghim version và điền slot (org gốc tự dùng, org con do org gốc mở). Khai báo role, không grant cho người cụ thể. Sau lần seed đầu, DB là nguồn sự thật; có lệnh export ra file. | ADR 009 §2, ADR 016 |
 | **Member** | Một loại profile cho con người và agent: vị trí, trách nhiệm, tuyến báo cáo, role. Agent có thêm instructions/model/tools và có người giám sát là con người. Con người không báo cáo cho agent. | ADR 009 §3 |
 | **Assignment** | Cơ chế giao việc duy nhất, hai chiều giữa con người và agent. Chờ input, phê duyệt và handoff là các loại assignment. Routing theo role: agent đề xuất người nhận, con người xác nhận. | ADR 009 §3 |
 | **Corpus + chiến lược** | Knowledge được phục vụ theo `full_context`, `indexed` hoặc `live` (làm sau), do Template chọn cho từng corpus. Quyền cấp theo corpus. Số liệu đi qua tool. | ADR 010 |

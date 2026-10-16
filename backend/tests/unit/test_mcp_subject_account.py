@@ -13,7 +13,7 @@ from harness.runtime.types import ToolCallOutcome
 from integrations.mcp_client import McpSettings, resolve_server
 from integrations.mcp_gateway import McpToolGateway, ToolCallAudit
 from template.connectors import McpParams
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.model import Template
 from tests.mcp_support import GOOGLE_TOKEN_ENV, use_directory
 from tests.template_fixtures import FIXTURE_TEMPLATES

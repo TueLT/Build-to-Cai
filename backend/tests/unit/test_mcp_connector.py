@@ -30,7 +30,8 @@ from integrations.mcp_client import McpCallError, McpSettings, allowed_origins, 
 from integrations.mcp_gateway import UNTRUSTED_NOTE, McpToolGateway
 from template.connectors import McpParams
 from template.errors import TemplateError
-from template.loader import export_template_dir, load_template_dir, template_content, template_digest
+from template.loader import export_template_dir, template_content, template_digest
+from tests.template_fixtures import load_template_dir
 from template.model import Template
 from template.policy import build_template_policy, Member
 from template.runtime import tool_views

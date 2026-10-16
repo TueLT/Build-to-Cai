@@ -25,7 +25,9 @@ Các phân biệt dưới đây phản ánh hướng thiết kế đã thảo lu
 | Session state | State hỗ trợ tiếp tục conversation, như summary và context coverage | Browser session/controller trong C6 cũ |
 | Checkpoint | Execution snapshot/position để khôi phục graph | Persistent memory dùng lại tùy ý cho mọi agent |
 | Agent config version | Instruction/model/skill/tool selection tại một phiên bản | Agent identity hoặc permission hiện hành vĩnh viễn |
-| Template | Profile của một org hoặc use case: member, binding tool/nguồn, skill, role và business rule, luồng phê duyệt và effect, trigger, knowledge/fixture, eval. Chỉ là dữ liệu, thuộc một org | Code/connector, màn UI, grant cho người cụ thể; "prompt template" (không dùng nữa) |
+| Template | Profile của một org hoặc use case: member, binding tool/nguồn, skill, role và business rule, luồng phê duyệt và effect, trigger, knowledge/fixture, eval. Chỉ là dữ liệu. Định nghĩa có version thuộc org gốc, không có `org_id`; org dùng nó ghim version và điền slot, runtime đọc bản dựng (ADR 016) | Code/connector, màn UI, grant cho người cụ thể; "prompt template" (không dùng nữa) |
+| Org con (space) | Org có `org_id` riêng do admin org gốc mở; ghim một Template@version của org gốc và điền slot; thành viên là tập con của org gốc (ADR 016) | Thư mục, nhóm hay lớp trong một org; override cấu hình cục bộ |
+| Slot | Giá trị riêng của nơi dùng mà định nghĩa Template khai (`slot:NAME`); org điền khi mở hoặc nâng version (ADR 016) | Secret/credential; biến môi trường của deployment |
 | Role (access) | Tập quyền mà Template khai báo; người thật được gắn vào role lúc chạy | Role chuyên môn của agent; người cụ thể |
 | Corpus | Một tập knowledge có nguồn, chiến lược phục vụ (`full_context`/`indexed`/`live`), mô tả "khi nào dùng" và grant riêng | Toàn bộ KB; một thư mục Drive bất kỳ |
 | Skill | Procedural instruction: cách thực hiện một loại việc. Khai trong `skills/` của Template, bind cho agent, version theo Template version (từ 25/09/2026) | Executable tool, fact, credential hoặc quyền; skill không cấp quyền, không thêm tool/nguồn |

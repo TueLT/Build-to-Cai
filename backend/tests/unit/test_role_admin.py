@@ -16,7 +16,8 @@ from api.schemas.role_config import CreateRoleCommand, DeleteRoleCommand, Update
 from governance.auth.actions import ACTION_REGISTRY, Action, ActionKind, ResourceType
 from governance.auth.context import ExecutionContext, ResourceRef
 from governance.auth.decision import Authorization
-from template.loader import load_template_dir, template_digest
+from template.loader import template_digest
+from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
 from template.policy import Member, build_template_policy
 from task_services.role_config import (
@@ -70,8 +71,8 @@ def test_role_manage_does_not_grant_content_reads(tmp_path):
 
 
 @pytest.mark.parametrize(("resource", "message"), [
-    ("org:org-khac", "org 'org-khac' không phải org của Template ('org-sample')"),
-    ("self", "action role.manage cần resource org:org-sample"),
+    ("org:org-khac", "định nghĩa không khai org cụ thể; dùng org:self"),
+    ("self", "action role.manage cần resource org:self"),
     ("agent:sample-orchestrator", "action role.manage không áp dụng cho resource agent:"),
     ("role:reviewer", "action role.manage không áp dụng cho resource role:"),
 ])

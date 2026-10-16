@@ -1,6 +1,6 @@
 # Hướng dẫn cấu hình Template
 
-Dành cho team AI khi dựng một use case mới trên cAI. Áp dụng cho Template **format_version 2** (graph agent hợp nhất, Spec 015). `templates/` chỉ chứa Template thật (`templates/green_sm_fleet`). Template mẫu để tham khảo là fixture test của platform, ở `backend/tests/fixtures/templates/`: `_sample` (kho hàng) và `_sample_b` (bàn dịch vụ); `_sample_debate` cho tranh luận có điều phối (Spec 019, §4.3a); `_sample_sandbox` cho sandbox chạy code (Spec 024, §4.4 mục e); `_sample_files` cho file đính kèm.
+Dành cho team AI khi dựng một use case mới trên cAI. Áp dụng cho Template **format_version 3** (định nghĩa Template, Spec 087; graph agent hợp nhất, Spec 015). `templates/` chỉ chứa Template thật (`templates/green_sm_fleet`). Template mẫu để tham khảo là fixture test của platform, ở `backend/tests/fixtures/templates/`: `_sample` (kho hàng) và `_sample_b` (bàn dịch vụ); `_sample_debate` cho tranh luận có điều phối (Spec 019, §4.3a); `_sample_sandbox` cho sandbox chạy code (Spec 024, §4.4 mục e); `_sample_files` cho file đính kèm.
 
 ---
 
@@ -37,10 +37,10 @@ Hình dung như một sơ đồ tổ chức:
 | Bước | Làm gì | Lệnh (chạy từ root repo) |
 | --- | --- | --- |
 | 1 | Copy Template mẫu gần giống nhất | copy `backend/tests/fixtures/templates/_sample` (hoặc `templates/green_sm_fleet`) → `templates/<ten-use-case>` |
-| 2 | Sửa `template.yaml` (id, org, tên) | — |
+| 2 | Sửa `template.yaml` (id, tên, slot nếu có) | — |
 | 3 | Khai role, agent, tool, corpus, rule… | xem §4 |
 | 4 | Kiểm tra (không ghi DB) | `npm run template:validate -- templates/<ten-use-case>` |
-| 5 | Seed vào DB thành version mới | `npm run template:seed -- templates/<ten-use-case> --org <org_id> --people <file-people> --force-new-version` |
+| 5 | Seed vào DB thành version mới | `npm run template:seed -- templates/<ten-use-case> --org <org_id> --people <file-people> [--slots <file-slot>] --force-new-version` |
 | 6 | Chạy thử trên web (`npm run dev:all`, đăng nhập bằng persona có role phù hợp) | — |
 
 **Lưu ý quan trọng:**
@@ -86,13 +86,20 @@ ID (role, agent, corpus, tool…) viết thường, dùng chữ, số và dấu 
 ### 4.1. `template.yaml`
 
 ```yaml
-format_version: 2
+format_version: 3
 template_id: kho-mien-nam       # tên thư mục, duy nhất
-org_id: org-kho-mien-nam        # org dùng Template này
 name: Rà soát tồn kho miền Nam
 description: >-
   Một câu mô tả use case: ai hỏi, agent làm gì, kết quả đi đâu.
+slots:                          # tùy chọn: giá trị riêng của từng org dùng Template
+  kho_tai_lieu: {type: drive_folder, description: Thư mục Drive tài liệu kho}
 ```
+
+Thư mục là **định nghĩa** Template (Spec 087): không có `org_id`, org nhận lúc seed (`--org`). Resource của chính org viết
+`org:self` (ví dụ `{action: agent.create, resource: org:self}`). Giá trị khác nhau giữa các org (thư mục/file Drive) khai
+thành slot rồi dùng `slot:<tên>` ở phạm vi connector của agent, `folder_id`/`file_ids` của nguồn corpus hoặc
+`allowed_folders` của tool; seed truyền giá trị bằng `--slots <file.yaml>` (`kho_tai_lieu: <id Drive hoặc env:TEN>`). Slot
+`required: false` chỉ dùng được ở chỗ là danh sách. Khai thẳng `env:TEN` vẫn hợp lệ.
 
 ### 4.2. `roles.yaml` — con người và quyền
 
@@ -114,12 +121,12 @@ roles:
 | `agent.execute` | `agent:<id>` | Chat / giao việc cho agent đó. **Cần cho cả agent được delegate tới** (quyền của run = requester ∩ agent ∩ task) |
 | `agent.read` | `agent:<id>` | Xem cấu hình agent |
 | `agent.configure` | `agent:<id>` | Sửa cấu hình agent |
-| `agent.create` | `org:<org_id>` | Tạo agent mới từ UI |
+| `agent.create` | `org:self` | Tạo agent mới từ UI |
 | `task.create`, `notification.create` | `role:<id>` | Cho phép giao việc / gửi thông báo tới role đó (dùng khi có effect) |
 | `task.read` | `agent:<id>` | Xem task của agent |
 | `source.read` | `tool:<id>` | Chỉ cho **người nhận task** đọc số liệu được trích từ tool trong task giao cho họ. Không cần để dùng tool (xem §4.4) |
-| `connector.manage` | `org:<org_id>` | Bật/tắt connector ở trang Kết nối (thường cho `org-admin`) |
-| `admin.view` | `org:<org_id>` | Xem dashboard quản trị (chỉ metadata) |
+| `connector.manage` | `org:self` | Bật/tắt connector ở trang Kết nối (thường cho `org-admin`) |
+| `admin.view` | `org:self` | Xem dashboard quản trị (chỉ metadata) |
 
 **Không cần khai:**
 
@@ -737,7 +744,7 @@ Khai trong `tools.yaml` (chỉ `tool_id` + `description`, không connector) rồ
 ### 4.8b. Ticket và trợ lý quản trị (Spec 065)
 
 Người dùng báo **vấn đề/nhu cầu** bằng ticket (`T-n`); admin quyết định sửa gì. Quyền khai trong `roles.yaml` trên
-`org:<org_id>`: `ticket.create` (tạo, xem/bình luận ticket của chính mình) và `ticket.manage` (xem mọi ticket, bình luận,
+`org:self`: `ticket.create` (tạo, xem/bình luận ticket của chính mình) và `ticket.manage` (xem mọi ticket, bình luận,
 đổi trạng thái). Ticket chỉ hiện với người gửi và người có `ticket.manage`. Trang **Tickets** hiện với người có một trong
 hai quyền.
 
@@ -843,7 +850,7 @@ Local chỉ dùng người demo tổng hợp.
 
 ## 7. Checklist trước khi seed
 
-- [ ] `template_id` = tên thư mục; `org_id` đúng; `format_version: 2`.
+- [ ] `template_id` = tên thư mục; `format_version: 3`, không có `org_id`; resource của org viết `org:self`; mọi `slot:` đã khai trong `slots`.
 - [ ] Mỗi agent có `supervisor_role` là role con người.
 - [ ] Role người dùng có `agent.execute` trên agent họ chat **và** các agent được delegate tới.
 - [ ] `responsibilities` của agent và `description` của corpus/tool viết rõ "làm gì, khi nào dùng".
@@ -866,7 +873,9 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 
 | Thông báo (ý chính) | Cách sửa |
 | --- | --- |
-| `format_version` 1 bị từ chối | Đổi sang 2, bỏ khối `delegation:`, chuyển `delegation.delegates` thành `delegates` |
+| `format_version` 1 bị từ chối | Bỏ khối `delegation:`, chuyển `delegation.delegates` thành `delegates`, rồi làm như dòng dưới |
+| `định dạng 2 không còn đọc được` | Đặt `format_version: 3`, bỏ `org_id`, đổi `org:<org_id>` thành `org:self`; org truyền bằng `--org` khi seed |
+| slot chưa khai / sai chỗ / sai kiểu | Khai slot trong `template.yaml`; chỉ dùng `slot:` ở phạm vi connector, nguồn corpus, `allowed_folders` |
 | member / corpus / tool / skill không tồn tại | Kiểm tra chính tả ID, file đã khai chưa |
 | vòng delegate / vòng báo cáo | Bỏ một cạnh để không còn A→…→A |
 | vượt độ sâu delegate | Giảm số tầng (mặc định tối đa 3) |

@@ -20,7 +20,7 @@ from persistence.blobs import BlobGarbageCollector, default_blob_store
 from persistence.schema import template_blobs
 from task_services.files import saved_file_cards
 from task_services.platform import PlatformServices
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
 from template.repository import policy_repository
 from template.store import TemplateStore

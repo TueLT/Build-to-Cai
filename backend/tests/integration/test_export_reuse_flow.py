@@ -19,7 +19,7 @@ from sqlalchemy import select
 from harness.coordination import runner
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import assignments, audit_events, run_files, runs, template_current
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
 from template.store import TemplateStore
 from tests.fleet_support import FLEET_PEOPLE, FLEET_TEMPLATE, fleet_db_session, set_clock

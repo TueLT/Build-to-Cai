@@ -147,7 +147,6 @@ export const EN: Record<string, string> = {
   "Nhập mã hoặc mô tả": "Type an id or description",
   "Nạp cả tài liệu — có trong mọi lượt": "Load the whole document — included in every run",
   "Nội dung kỹ năng": "Skill content",
-  "Phiên bản định dạng file": "File format version",
   "Phòng chat": "Rooms",
   "Phòng mới": "New room",
   "Phòng, quy tắc, lịch": "Rooms, rules, schedules",

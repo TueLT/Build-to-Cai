@@ -10,7 +10,7 @@ Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `fea
 
 ```
 templates/<template_id>/
-  template.yaml        # format_version (2), template_id, org_id, name, description
+  template.yaml        # format_version (3), template_id, name, description, slots (tùy chọn); không có org_id
   roles.yaml           # role con người + quyền theo role
   agents/<agent>.yaml  # agent member (tên file = member_id)
   corpora.yaml         # corpus: nguồn, chiến lược, mô tả, cap/top_k, readers
@@ -26,6 +26,15 @@ YAML, validate bằng Pydantic (`backend/template/model.py`) rồi kiểm chéo 
 corpus `outline` phải có `knowledge_read`, §43); connector phải có trong connector library (`backend/template/connectors.py`: `fixture_file`, `google_drive`, `google_sheets`) với tham số hợp lệ; không có giá trị giống secret — tham chiếu môi trường dùng `env:NAME`.
 
 **Format 2 (Spec 015):** agent khai `delegates: [...]` trực tiếp; `tools`, `corpora`, `effects`, `skills`, `delegates` đều tùy chọn và kết hợp tự do (agent vừa gọi tool vừa giao việc vừa đề xuất effect được). Không còn `delegation: {role, delegates}`, luật "specialist không delegate", "tool connector chỉ ở specialist", "chỉ coordinator bind effect". `format_version: 1` bị loader từ chối bằng một lỗi rõ (`template.yaml: format_version: format_version 1 không còn được hỗ trợ…`); Template version format 1 còn trong DB (seed trước Spec 015) cũng không đọc được: reset DB rồi seed lại, không có đường chuyển tự động.
+
+**Format 3 — định nghĩa (Spec 087 giai đoạn 1):** thư mục là *định nghĩa* Template: `template.yaml` không có `org_id`, khai
+`slots` (`drive_folder` | `drive_file` | `text`, `required`, `description`); resource của chính org viết `org:self`; giá trị
+riêng của nơi dùng viết `slot:NAME` ở `connector_scopes.<c>.read|write` của agent, `source.params.folder_id`/`file_ids` của
+corpus, `params.allowed_folders` của tool (`backend/template/definition.py`, `SLOT_POSITIONS`). `load_definition_dir` dựng
+thử định nghĩa cho org `cai-org-self` với giá trị slot giả để dùng lại model + validate, rồi kiểm chỗ dùng slot
+(`definition_issues`); `load_template_dir(dir, org_id=…, slot_values=…)` và `TemplateDefinition.render` dựng bản dựng
+(định dạng 2, có `org_id`) — đúng nội dung `template_versions` như trước, runtime không đổi. Thiếu slot bắt buộc →
+`SlotError` `slot_missing`, giá trị sai → `slot_invalid`. Thư mục định dạng 2 bị từ chối kèm cách đổi.
 
 `templates/` chỉ chứa Template thật `green_sm_fleet`. Các Template mẫu là fixture test của platform, nằm ở `backend/tests/fixtures/templates/` (người tổng hợp ở `backend/tests/fixtures/people/people.yaml`; đường dẫn chung cho test: `backend/tests/template_fixtures.py`). Hai mẫu chính cố ý khác nhau:
 
@@ -54,8 +63,17 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 
 ### Vòng đời: seed, version, export
 
-- `npm run template:seed -- <dir> --org <org> [--people <file>] [--force-new-version | --skip-existing]` (`backend/template/cli.py`): validate, gắn người vào role theo people file, ghi **version mới bất biến** (`template_versions`, trigger chặn UPDATE/DELETE) và đặt `template_current`. Org đã có Template thì từ chối trừ khi `--force-new-version`; `--skip-existing` bỏ qua (exit 0). `npm run template:seed-fixtures` seed hai Template fixture `_sample`, `_sample_b` với people file fixture và `--skip-existing`.
-- Sau lần seed đầu, **DB là nguồn sự thật**. `npm run template:export -- --org <org> <dir>` ghi version hiện hành ra thư mục rỗng; export rồi seed lại cho cùng digest (acceptance 5).
+- `npm run template:seed -- <dir> --org <org> [--people <file>] [--slots <file>] [--force-new-version | --skip-existing]` (`backend/template/cli.py`): validate định nghĩa, dựng cho `--org` với giá trị slot (file YAML `tên: giá trị`), gắn người vào role theo people file, ghi **version mới bất biến** (`template_versions`, trigger chặn UPDATE/DELETE) và đặt `template_current`. Org đã có Template thì từ chối trừ khi `--force-new-version`; `--skip-existing` bỏ qua (exit 0). `npm run template:seed-fixtures` seed hai Template fixture `_sample`, `_sample_b` với people file fixture và `--skip-existing`.
+- Sau lần seed đầu, **DB là nguồn sự thật**. `npm run template:export -- --org <org> <dir>` ghi định nghĩa org đang ghim (định dạng 3) ra thư mục rỗng; export rồi seed lại cho cùng digest (acceptance 5).
+- **Định nghĩa trong DB (Spec 087 §2, §5, migration 0071):** `orgs` (org gốc `parent_org_id` NULL; ghim định nghĩa
+  `template_owner_org_id`/`template_id`/`template_version` + `slot_values`), `template_defs` (định nghĩa bất biến theo org sở
+  hữu, trigger như `template_versions`), `template_def_blobs` (GC giữ blob). Mọi lần ghi version (`_insert_version`: seed,
+  config editor, Role config, tạo agent, `template_update`, đổi người) gọi `record_definition`: seed dùng định nghĩa đọc
+  từ thư mục; đường sửa chuyển bản dựng ngược về định nghĩa (`definition_from_rendered`: `org:<org>` → `org:self`, giá trị
+  slot của org ở chỗ dùng slot → `slot:NAME`) và kiểm dựng lại khớp từng byte. Cùng digest định nghĩa mới nhất thì dùng lại
+  version đó. Org con (giai đoạn 2) ghi định nghĩa → `TemplateManagedByParent`; slot tùy chọn org chưa điền chặn sửa (sẽ mất
+  `slot:`). `TemplateStore.render_org` dựng lại từ định nghĩa đang ghim, không ghi gì khi cùng nội dung. Migration 0071 chuyển
+  org có `template_current` thành org gốc ghim định nghĩa v1 chép từ version hiện hành (`env:` giữ nguyên, GSM không khai slot).
 - Seed đồng bộ phần runtime: principal agent của version mới `active`, agent bị bỏ thì `disabled`; mỗi trigger thành một routine (`routine_tpl_...`, creator = người giám sát agent đích), trigger bị bỏ thì routine tắt; mỗi corpus thành một row `corpora` của đúng version; `member_profiles` + `role_memberships` theo version.
 - **Config editor** (`GET/POST /agents/{id}/configuration...`): đọc đầy đủ cần `agent.read`, lưu cần `agent.configure` (khai trong `roles.yaml` cho admin; người giám sát chỉ có `agent.read` và gửi yêu cầu duyệt, Spec 058 §12). Skill chọn trong catalog `skills/` của Template. Mỗi lần lưu tạo Template version mới qua validator, member/role giữ như version gốc, có idempotency, kiểm tranh chấp version và audit `agent.configuration.applied`. Bảng `agent_config_bundles` của editor cũ không còn được dùng.
 - **Run pin version:** request mới chụp `RuntimeSnapshot` (agent, model binding, budget, `template: {org_id, version, digest}`, `graph_version`) vào `run_config_snapshots`; child run kế thừa snapshot của cha. Run giữ version đã pin tới khi kết thúc dù Template có version mới. Snapshot thiếu hoặc không pin Template → `missing_run_configuration`; pin phiên bản graph khác phiên bản hiện hành → `graph_version_retired` (§16); cả hai cần tạo request mới.

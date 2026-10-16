@@ -16,7 +16,7 @@ from integrations.source_registry import TemplateSources
 from knowledge.embedding import EmbeddingConfig
 from knowledge.indexed import CandidateLists, IndexNotReady, Passage
 from knowledge.router import FullContextLoader, KnowledgeRouter, bound_corpora
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from tests.template_fixtures import FIXTURE_TEMPLATES
 
 TEMPLATES = FIXTURE_TEMPLATES

@@ -23,7 +23,7 @@ from harness.runtime.artifact_data import CardSource, TemplateCard
 from integrations import mcp_gateway as gateway_module
 from integrations.mcp_gateway import McpToolGateway
 from tests.template_fixtures import FIXTURE_TEMPLATES
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 
 AGENT = "kb-researcher"
 ARGS = {"ticket_id": "TCK-1001"}

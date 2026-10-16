@@ -9,7 +9,8 @@ from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ExecutionContext, ResourceRef
 from governance.auth.decision import Authorization
 from governance.auth.evaluator import PolicyEvaluator
-from template.loader import load_template_dir, template_digest
+from template.loader import template_digest
+from tests.template_fixtures import load_template_dir
 from template.policy import Member, build_template_policy
 from template.people import bind_people, load_people_file
 from tests.unit.test_template_loader import PEOPLE, TEMPLATES

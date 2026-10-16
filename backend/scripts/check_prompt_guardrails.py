@@ -120,7 +120,7 @@ def file_registries(agent_ids=()):
             continue
         if agent_ids and not any((directory / "agents" / (agent + ".yaml")).is_file() for agent in agent_ids):
             continue
-        template = load_template_dir(directory)
+        template = load_template_dir(directory, org_id=directory.name.replace("_", "-"))  # Spec 087: org để dựng
         registry = TemplateAgentRegistry(
             template, TemplatePin(org_id=template.org_id, version=1, digest=template_digest(template)),
             ROOT / "configs/models.json", revisions={}, active_agent_ids={a.member_id for a in template.agents
