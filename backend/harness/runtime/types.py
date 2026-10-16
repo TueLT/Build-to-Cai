@@ -9,7 +9,7 @@ from datetime import date, datetime
 import re
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from memory.model import MemoryCommand
 
@@ -1575,7 +1575,7 @@ class HumanTaskResult(_Model):
     reason: Literal["submitted", "cancelled_by_requester", "not_approved", "parent_run_ended"] = "submitted"
 
 
-class ArtifactRef(_Model):
+class ChildFileRef(_Model):
     """File một nhánh con đã sinh ra (Spec 052 B3), platform dựng từ `run_files` của cây con (không do model viết):
     lời gọi đã sinh ra file (`tool_id`, args), `meta` rút gọn (mốc/khung, số dòng, cắt…), số dòng và nguồn cite được.
     Run cha dùng để kiểm số liệu trên file trong sandbox của mình thay vì giao lại."""
@@ -1622,7 +1622,8 @@ class ChildResult(_Model):
     uncited_sources: list[SourceRef] = []
     # Spec 052 B3: file của cây con (export, file sandbox sinh ra, file tái dùng) kèm lời gọi và mốc — thay stub kết quả tool
     # chưa cite trong view của run cha. Rỗng với kết quả con ghi trước spec, human task.
-    artifacts: list[ArtifactRef] = []
+    # Đọc được key cũ `artifacts` của kết quả con đã lưu trước khi đổi tên (Spec 084).
+    files: list[ChildFileRef] = Field(default=[], validation_alias=AliasChoices("files", "artifacts"))
     # Spec 055 §4 (retest 04/10): chỉ dẫn requester gửi riêng cho run con trong lúc nó làm (Điều hướng). Cha cần biết để
     # giữ phần requester đã yêu cầu trong câu trả lời cuối. Rỗng = không có chỉ dẫn / kết quả ghi trước thay đổi.
     requester_guidance: list[str] = []

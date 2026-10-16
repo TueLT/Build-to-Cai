@@ -124,7 +124,7 @@ from persistence.model_settings import EnvDefaults, current_model_settings
 from persistence.model_rate_limits import PgModelRateLimiter
 from persistence.outbox import OutboxDispatcher
 from persistence.run_activity import PgRunActivity
-from persistence.sandbox import PgRunConversationFiles, PgSandboxStore, SandboxCleaner, run_artifacts
+from persistence.sandbox import PgRunConversationFiles, PgSandboxStore, SandboxCleaner, run_tree_files
 from persistence.source_handles import PgSourceHandleStore
 from persistence.tool_memos import PgToolMemos, purge_finished_memos
 from persistence.tasks import PgInvestigationTaskSink
@@ -1163,7 +1163,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
             investigate_gate=investigate_gate, disabled_agent_ids=disabled, debates=debates,
             activity=activity, budget=tree_budget, plans=plans, approval_modes=approval_modes,
-            artifacts=lambda run_id: run_artifacts(engine, run_id),
+            child_files=lambda run_id: run_tree_files(engine, run_id),
             child_history=lambda child, assignment: child_history(child, assignment, legacy=legacy_context),
             access_question=explain_access) for agent_id in agents}
         # Mọi coordinator của family có đủ graph của mọi agent: một cái đủ để đẩy run tổ tiên bất kỳ trong cây.

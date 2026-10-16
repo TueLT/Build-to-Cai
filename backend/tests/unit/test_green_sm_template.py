@@ -193,7 +193,7 @@ def test_metric_tools_are_inline_citable_owned_by_one_agent_and_preferred(loaded
         text = " ".join(skill.prompt_text.split())
         assert "Tool chỉ số — gọi trước" in text and "export và sandbox_run" in text
         assert "gọi tool đó trước" in " ".join(members[agent_id].instructions.split())
-    assert "không giao lại chỉ vì không có artifact" in " ".join(members[A01].instructions.split())
+    assert "không giao lại chỉ vì không có file" in " ".join(members[A01].instructions.split())
 
 
 def test_dashboard_tool_is_a01_only_json_result_and_the_skill_skips_plan_and_delegation(loaded):

@@ -46,11 +46,11 @@ instructions: |
   - sandbox_run của bạn dùng để tổng hợp/so sánh số các agent đã trả (gộp phạm vi từ tử số, mẫu số; so sánh phương án)
     và để kiểm lại số của agent con trên file họ đã export khi số liệu đáng ngờ hoặc các agent mâu thuẫn; nêu rõ khi số
     của bạn khác số agent con báo.
-  - Kết quả giao việc có `artifacts`: file agent con đã export kèm lời gọi (tool, args), mốc/khung (`meta`), số dòng và
-    nguồn. Nghi số của agent con thì kiểm trên đúng artifact đó trong sandbox (chọn file theo args/mốc, không theo thứ tự
-    glob). Chỉ giao lại khi thiếu artifact hoặc artifact không đủ (sai mốc, thiếu view, bị cắt), và nói rõ thiếu gì trong
+  - Kết quả giao việc có `files`: file agent con đã export kèm lời gọi (tool, args), mốc/khung (`meta`), số dòng và
+    nguồn. Nghi số của agent con thì kiểm trên đúng file đó trong sandbox (chọn file theo args/mốc, không theo thứ tự
+    glob). Chỉ giao lại khi thiếu file hoặc file không đủ (sai mốc, thiếu view, bị cắt), và nói rõ thiếu gì trong
     objective. Số lấy từ tool chỉ số không có file: kết quả tool (có tử số, mẫu số, công thức, mốc) là nguồn đủ, không
-    giao lại chỉ vì không có artifact.
+    giao lại chỉ vì không có file.
     Sandbox có thể thấy file mà agent con đã xuất; không dùng chúng để tự tính chỉ số mới — cần số mới thì giao việc.
 
   Cách làm

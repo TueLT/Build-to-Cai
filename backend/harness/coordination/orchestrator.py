@@ -45,7 +45,7 @@ from harness.runtime.activity import ActivityPort, safely
 from harness.runtime.context_window import scoped_report
 from harness.runtime.messages import platform_message, requester_guidance
 from harness.runtime.types import (
-    DEBATE_KEY_PREFIX, PLAN_APPROVAL_ACTION, STEP_APPROVAL_ACTION, ArtifactRef, ChildResult, DecisionInput,
+    DEBATE_KEY_PREFIX, PLAN_APPROVAL_ACTION, STEP_APPROVAL_ACTION, ChildFileRef, ChildResult, DecisionInput,
     DelegationRequest, EffectPayload, FailureInfo, HumanTaskResult, PartialResult, Proposal, Report,
 )
 
@@ -285,7 +285,7 @@ class Coordinator:
         activity: ActivityPort | None = None,
         budget: Any = None,
         plans: PlanRecorder | None = None,
-        artifacts: Callable[[str], list[dict[str, Any]]] | None = None,
+        child_files: Callable[[str], list[dict[str, Any]]] | None = None,
         approval_modes: Callable[[str], str] | None = None,
         auto_approver: Any = None,
         child_history: Callable[["RunRecord", "AssignmentRecord"], list[dict[str, Any]]] | None = None,
@@ -314,8 +314,8 @@ class Coordinator:
         self._budget = budget
         # Spec 042: lưu kế hoạch của run sau mỗi lượt graph; None = không lưu (test không cần).
         self._plans = plans
-        # Spec 052 B3: run con → file của cây con (`persistence.sandbox.run_artifacts`); None = không có artifact.
-        self._artifacts = artifacts
+        # Spec 052 B3: run con → file của cây con (`persistence.sandbox.run_tree_files`); None = không có file.
+        self._child_files_of = child_files
         # Spec 054 §1: run_id → chế độ duyệt của request gốc (`auto` | `plan_first`), đặt vào state đầu vào của run gốc
         # và run con. None = không đặt (graph giữ hành vi trước Spec 054: kế hoạch chờ duyệt).
         self._approval_modes = approval_modes
@@ -1202,19 +1202,19 @@ class Coordinator:
             report=scoped_report((run.output or {}).get("report"), (run.output or {}).get("citations", []))
             if run.status == "succeeded" else None,
             # Spec 052 B3: file của cây con kèm lời gọi + mốc, do platform dựng từ `run_files`.
-            artifacts=self._child_artifacts(run.run_id),
+            files=self._child_files(run.run_id),
             requester_guidance=requester_guidance(values.get("history", [])),
             # R-04: nguồn history con đã cite (SourceRef đầy đủ, do `complete` của con lọc theo citation).
             history_sources=list((run.output or {}).get("history_sources", [])),
         ))
 
-    def _child_artifacts(self, run_id: str) -> list[ArtifactRef]:
-        if self._artifacts is None:
+    def _child_files(self, run_id: str) -> list[ChildFileRef]:
+        if self._child_files_of is None:
             return []
         try:
-            return [ArtifactRef.model_validate(item) for item in self._artifacts(run_id)]
-        except Exception:  # noqa: BLE001 — artifact là phần view; lỗi đọc không chặn kết quả con
-            logger.warning("run %s: không đọc được artifact của cây con", run_id, exc_info=True)
+            return [ChildFileRef.model_validate(item) for item in self._child_files_of(run_id)]
+        except Exception:  # noqa: BLE001 — file của con là phần view; lỗi đọc không chặn kết quả con
+            logger.warning("run %s: không đọc được file của cây con", run_id, exc_info=True)
             return []
 
     def _debate_moderator_above(self, run: RunRecord) -> RunRecord | None:

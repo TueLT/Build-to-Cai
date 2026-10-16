@@ -160,11 +160,11 @@ class LabelInfo:
             for item in result.evidence:
                 if item.source_ref.provider in ("mcp", "sandbox"):
                     calls.setdefault(item.source_ref.source_id, (result.tool_id, result.args))
-        # Spec 052 B3: artifact của con mang lời gọi đã sinh ra file (nguồn chưa cite không còn evidence trong view).
+        # Spec 052 B3: file của con mang lời gọi đã sinh ra file (nguồn chưa cite không còn evidence trong view).
         for child in context.child_results.values():
-            for artifact in child.artifacts:
-                if artifact.tool_id and artifact.args is not None:
-                    calls.setdefault(artifact.source_id, (artifact.tool_id, artifact.args))
+            for file in child.files:
+                if file.tool_id and file.args is not None:
+                    calls.setdefault(file.source_id, (file.tool_id, file.args))
         return cls(calls=calls, names={item.source_id: item.name for item in context.attachments})
 
     def label(self, ref: Mapping[str, Any]) -> str:

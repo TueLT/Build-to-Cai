@@ -162,7 +162,7 @@ class _AssignmentArgs(_Args):
                                        "thực hiện). Tên trường, mã, tên tool/biến đặt trong `backtick`. Không dùng tiêu đề "
                                        "(#) hay bảng.")
     input_refs: list[str] = Field(description="Ref được chuyển cho bên nhận: file:<file_id> của file đính kèm, hoặc "
-                                              "file_id rf_… của artifact/file trong sandbox để bên nhận dùng lại thay vì "
+                                              "file_id rf_… của file trong sandbox để bên nhận dùng lại thay vì "
                                               "export lại; có thể rỗng.")
     plan_step_id: str | None = Field(
         description="step_id của bước trong plan mà việc này thực hiện; null khi việc không thuộc bước nào.")
@@ -1516,10 +1516,10 @@ def native_rules(context: ModelContext) -> str:
            "mang summary, report (claim, số liệu, công thức, nguồn, hạn chế), citations (nguồn agent nhận đã trích) "
            "và evidence của các nguồn đó (có thể đã cắt ngắn); nguồn không trích chỉ còn trong uncited_sources, evidence "
            "khác ở lại run con. Chỉ cite handle có trong "
-           "kết quả. child_results có artifacts = file agent nhận đã sinh ra (tool, args, meta mốc/khung, số dòng, "
+           "kết quả. child_results có files = file agent nhận đã sinh ra (tool, args, meta mốc/khung, số dòng, "
            "nguồn) do platform ghi. child_results có requester_guidance = chỉ dẫn requester gửi riêng cho agent nhận trong lúc làm: phần kết quả làm theo chỉ dẫn đó là điều requester muốn thấy, đưa vào câu trả lời cuối. Kết quả con có partial.reason = stopped_by_user: requester đã bấm Dừng phần việc đó — không giao lại phần đó, trả lời bằng phần đã có và nêu phần bị dừng. Nghi số liệu của agent nhận thì kiểm trên đúng file đó trong sandbox của bạn (chọn "
-           "theo args/meta, không theo thứ tự glob); chỉ giao việc lại khi thiếu artifact hoặc artifact không đủ, và nói "
-           "rõ thiếu gì. Giao lại hoặc vòng xác nhận cần dữ liệu đã export: truyền file_id (rf_…) của các artifact đó "
+           "theo args/meta, không theo thứ tự glob); chỉ giao việc lại khi thiếu file hoặc file không đủ, và nói "
+           "rõ thiếu gì. Giao lại hoặc vòng xác nhận cần dữ liệu đã export: truyền file_id (rf_…) của các file đó "
            "trong input_refs (agent nhận thấy file trong sandbox) và ghi trong objective là dùng các file đó, không "
            "export lại. Agent nhận có thể hỏi lại bạn về phạm vi/ý định của việc: platform gọi bạn một lượt trả lời "
            "(answer_child). Việc giao mới mặc định không mang trao đổi của việc cũ: agent nhận chỉ thấy objective và "
