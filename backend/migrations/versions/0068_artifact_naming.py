@@ -4,8 +4,8 @@
   `artifact_states`, `workspace_widget_data` → `artifact_data`; cột `widget_id` → `artifact_id`, `widget_version` →
   `artifact_version`. Constraint/index đổi theo naming convention của `persistence.schema`; trigger và function chặn sửa
   version đổi tên (thân function báo tên bảng mới).
-- `artifact_versions.source_kind`: dòng cũ giữ `widget_render` (version bất biến, không sửa); CHECK nhận cả hai, dòng mới
-  ghi `artifact_render`.
+- `artifact_versions.source_kind`: CHECK nhận cả hai tên; 0069 chuyển dòng cũ sang `artifact_render` (cùng các dữ liệu đã
+  lưu khác) rồi chỉ nhận tên mới.
 - `workspace_layouts` và ref trong `items` (`platform:` / `user:` / `template:`) không đổi.
 
 Chỉ `ALTER … RENAME`, không chuyển dữ liệu khi nâng. Hạ cấp đổi tên ngược; dòng `artifact_render` đổi về `widget_render`

@@ -27,12 +27,12 @@ import { rebuildPrompt } from './artifactRuns';
 
 export const ARTIFACT_FILE_SUFFIX = '.artifact.html';
 const HEADER = '<!--cai-artifact ';
-// Spec 084: file hội thoại lưu trước khi đổi tên (đuôi `.widget.html`, dòng đầu `<!--cai-widget`) vẫn hiện và ghim được.
-const LEGACY_FILE_SUFFIX = '.widget.html';
+// Spec 084: migration 0069 đổi tên file cũ sang `.artifact.html` nhưng giữ nguyên byte (kho blob theo sha256), nên file dựng
+// trước khi đổi tên vẫn mang dòng đầu `<!--cai-widget {…, "widget_key": …}` — đọc như dòng đầu mới.
 const LEGACY_HEADER = '<!--cai-widget ';
 
 export function isArtifactAttachment(item: MessageAttachment): boolean {
-  return !item.deleted && (item.name.endsWith(ARTIFACT_FILE_SUFFIX) || item.name.endsWith(LEGACY_FILE_SUFFIX));
+  return !item.deleted && item.name.endsWith(ARTIFACT_FILE_SUFFIX);
 }
 
 export interface ArtifactDocument { title: string; html: string; data?: CardData; artifactKey?: string }
@@ -43,8 +43,9 @@ export function parseArtifactDocument(content: string): ArtifactDocument {
   if (prefix && end > 0) {
     try {
       const header = JSON.parse(content.slice(prefix.length, end)) as {
-        title?: unknown; data?: unknown; data_as_of?: unknown; artifact_key?: unknown;
+        title?: unknown; data?: unknown; data_as_of?: unknown; artifact_key?: unknown; widget_key?: unknown;
       };
+      const artifactKey = prefix === LEGACY_HEADER ? header.widget_key : header.artifact_key;
       const values = header.data;
       const hasData = typeof values === 'object' && values !== null && !Array.isArray(values) && Object.keys(values).length > 0;
       return {
@@ -52,7 +53,7 @@ export function parseArtifactDocument(content: string): ArtifactDocument {
         ...(hasData ? { data: { values: values as Record<string, unknown>,
           dataAsOf: typeof header.data_as_of === 'string' ? header.data_as_of : null, errors: [] } } : {}),
         // Thẻ dựng từ thẻ Template của tổ chức (`artifact_render artifact_key`, §8.1): khung do Template viết.
-        ...(typeof header.artifact_key === 'string' && header.artifact_key ? { artifactKey: header.artifact_key } : {}),
+        ...(typeof artifactKey === 'string' && artifactKey ? { artifactKey } : {}),
       };
     } catch { /* dòng đầu hỏng: coi cả file là HTML */ }
   }

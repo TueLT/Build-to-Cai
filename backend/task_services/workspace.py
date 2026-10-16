@@ -37,7 +37,7 @@ from api.schemas.workspace import GRID_COLUMNS, MAX_ITEM_ROWS, MAX_LAYOUT_Y
 from domain.canonical import content_digest
 from governance.auth.actions import Action, ResourceType
 from harness.runtime.types import (
-    ARTIFACT_MAX_SOURCES, artifact_html_problem, artifact_stem, is_artifact_file_name, parse_artifact_header,
+    ARTIFACT_FILE_SUFFIX, ARTIFACT_MAX_SOURCES, artifact_html_problem, parse_artifact_header,
 )
 from persistence import workspace as repo
 from persistence.audit import append_audit
@@ -61,8 +61,6 @@ SIZE_GRID = {"s": (4, 6), "m": (6, 6), "l": (12, 9)}
 DEFAULT_PLATFORM_SIZES = (("platform:action", "m"), ("platform:overview", "m"), ("platform:agents", "l"))
 # Q6: trần theo người / theo widget / theo bố cục; state bằng `MAX_STATE_CHARS` của web (HtmlCard.tsx).
 MAX_ARTIFACTS = 100
-# Spec 084: version lưu trước khi đổi tên giữ `widget_render` (bất biến); API trả tên mới.
-_LEGACY_SOURCE_KINDS = {"widget_render": "artifact_render"}
 MAX_VERSIONS = 50
 MAX_LAYOUT_ITEMS = 50
 MAX_STATE_CHARS = 20_000
@@ -133,7 +131,7 @@ def _user_view(row: dict[str, Any]) -> dict[str, Any]:
         "ref": f"{USER_PREFIX}{artifact_id}", "artifact_id": artifact_id,
         "title": row["custom_title"] or row["version_title"], "version": row["current_version"],
         "revision": str(row["current_version"]), "html_sha256": row["html_sha256"], "size_bytes": row["size_bytes"],
-        "source": {"kind": _LEGACY_SOURCE_KINDS.get(row["source_kind"], row["source_kind"]), "file_id": row["source_file_id"],
+        "source": {"kind": row["source_kind"], "file_id": row["source_file_id"],
                    "conversation_id": row["source_conversation_id"], "run_id": row["source_run_id"],
                    "agent_id": row["agent_id"], "prompt": row["prompt"]},
         "archived": row["archived_at"] is not None, "created_at": row["created_at"], "updated_at": row["updated_at"],
@@ -379,15 +377,14 @@ class WorkspaceServices:
             row, content = FileServices(self.services).content(caller, file_id)
         except (Denied, NotFound):
             raise NotFound(file_id) from None  # không đọc được = như không tồn tại (không lộ file của người khác)
-        # Spec 084: file `.widget.html` lưu trước khi đổi tên vẫn ghim được.
-        if not is_artifact_file_name(str(row["name"])) or row.get("origin") != "agent":
+        if not str(row["name"]).endswith(ARTIFACT_FILE_SUFFIX) or row.get("origin") != "agent":
             raise _invalid("not_an_artifact_file", "Chỉ ghim được artifact agent dựng (file .artifact.html của tool "
                                                    "artifact_render).")
         header, html = parse_artifact_header(content.decode("utf-8", errors="replace"))
         problem = artifact_html_problem(html)
         if problem:
             raise _invalid("artifact_html_invalid", problem)
-        title = str((header or {}).get("title") or "").strip() or artifact_stem(str(row["name"]))
+        title = str((header or {}).get("title") or "").strip() or str(row["name"]).removesuffix(ARTIFACT_FILE_SUFFIX)
         return row, content, title[:MAX_TITLE_CHARS], self._header_sources(row["org_id"], header)
 
     def _current_template(self, conn: Connection, org: str) -> Template:

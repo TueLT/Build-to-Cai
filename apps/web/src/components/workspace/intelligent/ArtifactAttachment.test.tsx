@@ -15,17 +15,18 @@ describe('artifact đính kèm (tool artifact_render)', () => {
     expect(parseArtifactDocument('<!--cai-artifact {"title":"Đơn trễ"}-->\n<div class="k-stat">27</div>'))
       .toEqual({ title: 'Đơn trễ', html: '<div class="k-stat">27</div>' });
     expect(parseArtifactDocument('<p>không có dòng đầu</p>')).toEqual({ title: '', html: '<p>không có dòng đầu</p>' });
-    // Spec 084: dòng đầu của file lưu trước khi đổi tên.
-    expect(parseArtifactDocument('<!--cai-widget {"title":"Cũ"}-->\n<p>1</p>')).toEqual({ title: 'Cũ', html: '<p>1</p>' });
+    // Spec 084: byte của file dựng trước khi đổi tên giữ dòng đầu cũ (`widget_key` → artifactKey).
+    expect(parseArtifactDocument('<!--cai-widget {"title":"Cũ","widget_key":"dashboard-doi-xe"}-->\n<p>1</p>'))
+      .toEqual({ title: 'Cũ', html: '<p>1</p>', artifactKey: 'dashboard-doi-xe' });
   });
 
-  it('chỉ nhận file .artifact.html (hoặc .widget.html cũ) chưa xóa', () => {
+  it('chỉ nhận file .artifact.html chưa xóa', () => {
     const base = { file_id: 'cf_1', kind: 'text' as const, mime_type: 'text/html', size_bytes: 10, deleted: false };
     expect(isArtifactAttachment({ ...base, name: 'don-tre.artifact.html' })).toBe(true);
     expect(isArtifactAttachment({ ...base, name: 'dashboard.html' })).toBe(false);
     expect(isArtifactAttachment({ ...base, name: 'x.artifact.html', deleted: true })).toBe(false);
-    // Spec 084: file lưu trước khi đổi tên vẫn là artifact.
-    expect(isArtifactAttachment({ ...base, name: 'don-tre.widget.html' })).toBe(true);
+    // Spec 084: migration 0069 đã đổi tên file cũ; đuôi `.widget.html` không còn là artifact.
+    expect(isArtifactAttachment({ ...base, name: 'don-tre.widget.html' })).toBe(false);
   });
 
   it('Ghim: server lưu thẻ từ file_id (không gửi HTML, không dùng localStorage)', async () => {

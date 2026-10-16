@@ -1591,8 +1591,8 @@ memory_file_revisions = Table(
 # --- Artifact theo người (Spec 068, migration 0065; tên bảng theo Spec 084, migration 0068) ---
 
 # Nguồn của version artifact cá nhân: hiện chỉ file `.artifact.html` do tool `artifact_render` lưu (Spec 068 Q2: bỏ đường
-# soạn bằng một lượt model riêng). `widget_render` chỉ còn ở version lưu trước Spec 084 (bất biến, không sửa).
-ARTIFACT_SOURCE_KINDS = ("artifact_render", "widget_render")
+# soạn bằng một lượt model riêng). Version lưu trước Spec 084 (`widget_render`) đã chuyển ở migration 0069.
+ARTIFACT_SOURCE_KINDS = ("artifact_render",)
 
 # Artifact cá nhân (HTML agent dựng, người dùng lưu). `title` = tên người dùng tự đặt (NULL = tiêu đề của version hiện hành); `archived_at` =
 # xoá mềm khỏi thư viện. Không có foreign key về hội thoại/file: xoá hội thoại (`dev:clear-chats`) không xoá artifact.

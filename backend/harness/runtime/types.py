@@ -910,18 +910,9 @@ PLATFORM_EFFECT_TOOL_IDS = ROUTINE_WRITE_TOOL_IDS | {TEMPLATE_UPDATE_TOOL_ID}
 
 ARTIFACT_FILE_SUFFIX = ".artifact.html"
 _ARTIFACT_HEADER = "<!--cai-artifact "
-# Spec 084: file hội thoại lưu trước khi đổi tên (thẻ "widget") vẫn hiện và ghim được; file mới chỉ ghi theo tên mới.
-LEGACY_ARTIFACT_FILE_SUFFIX = ".widget.html"
+# Spec 084: migration 0069 đổi tên file và mọi dữ liệu đã lưu, trừ byte file (kho blob theo sha256, citation kiểm sha256):
+# file dựng trước khi đổi tên vẫn mang dòng đầu `<!--cai-widget {…, "widget_key": …}`, đọc như dòng đầu mới.
 _LEGACY_ARTIFACT_HEADER = "<!--cai-widget "
-
-
-def is_artifact_file_name(name: str) -> bool:
-    return name.endswith(ARTIFACT_FILE_SUFFIX) or name.endswith(LEGACY_ARTIFACT_FILE_SUFFIX)
-
-
-def artifact_stem(name: str) -> str:
-    """Tên file artifact bỏ đuôi (`.artifact.html`, hoặc `.widget.html` của file cũ)."""
-    return name.removesuffix(ARTIFACT_FILE_SUFFIX).removesuffix(LEGACY_ARTIFACT_FILE_SUFFIX)
 
 
 def artifact_file_name(title: str) -> str:
@@ -956,7 +947,8 @@ def artifact_document(title: str, html: str, *, sources: list[dict[str, Any]] | 
 
 
 def parse_artifact_header(content: str) -> tuple[dict[str, Any] | None, str]:
-    """File artifact → (dòng đầu JSON, HTML), nhận cả dòng đầu `<!--cai-widget` của file cũ (Spec 084). Không có dòng đầu, hoặc dòng đầu không phải object JSON → (None, cả file).
+    """File artifact → (dòng đầu JSON, HTML). Không có dòng đầu, hoặc dòng đầu không phải object JSON → (None, cả file).
+    Byte dựng trước Spec 084 (`<!--cai-widget`) đọc như dòng đầu mới (`widget_key` → `artifact_key`).
     Thẻ của Template (Spec 068 §2) khai thêm `description`, `default_size`, `default_in_workspace`, `roles` ở dòng đầu; thẻ có số
     liệu làm mới được (§7) mang `sources` (+ `data`, `data_as_of` với thẻ agent dựng)."""
     import json
@@ -969,6 +961,8 @@ def parse_artifact_header(content: str) -> tuple[dict[str, Any] | None, str]:
         except ValueError:
             data = None
         if isinstance(data, dict):
+            if prefix == _LEGACY_ARTIFACT_HEADER and "widget_key" in data:
+                data["artifact_key"] = data.pop("widget_key")
             return data, html
     return None, content
 
@@ -1636,8 +1630,8 @@ class ChildResult(_Model):
     # truy xuất) — model thấy danh sách handle, không thấy stub/nội dung. State giữ evidence thô ở các field trên.
     uncited_sources: list[SourceRef] = []
     # Spec 052 B3: file của cây con (export, file sandbox sinh ra, file tái dùng) kèm lời gọi và mốc — thay stub kết quả tool
-    # chưa cite trong view của run cha. Rỗng với kết quả con ghi trước spec, human task.
-    # Đọc được key cũ `artifacts` của kết quả con đã lưu trước khi đổi tên (Spec 084).
+    # chưa cite trong view của run cha. Rỗng với kết quả con ghi trước spec, human task. Key cũ `artifacts` (trước Spec 084):
+    # migration 0069 đổi trong `assignments.result`, còn lại ở state checkpoint LangGraph của run đang dở lúc nâng cấp.
     files: list[ChildFileRef] = Field(default=[], validation_alias=AliasChoices("files", "artifacts"))
     # Spec 055 §4 (retest 04/10): chỉ dẫn requester gửi riêng cho run con trong lúc nó làm (Điều hướng). Cha cần biết để
     # giữ phần requester đã yêu cầu trong câu trả lời cuối. Rỗng = không có chỉ dẫn / kết quả ghi trước thay đổi.

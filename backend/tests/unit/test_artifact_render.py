@@ -5,7 +5,8 @@ import pytest
 from harness.runtime.conversation_files import artifact_html_problem
 from harness.runtime.native_protocol import BUILTIN_FUNCTIONS, _ArtifactRenderArgs
 from harness.runtime.types import (
-    ToolRequestOutcome, files_tool_id, parse_artifact_document, artifact_document, artifact_file_name,
+    ToolRequestOutcome, files_tool_id, parse_artifact_document, parse_artifact_header, artifact_document,
+    artifact_file_name,
 )
 
 
@@ -24,6 +25,15 @@ def test_artifact_document_round_trip_keeps_title_with_quotes():
     assert parse_artifact_document(artifact_document('A "B"', "<p>1</p>")) == ('A "B"', "<p>1</p>")
     assert parse_artifact_document("<p>không có dòng đầu</p>") == ("", "<p>không có dòng đầu</p>")
     assert artifact_file_name("!!!") == "artifact.artifact.html"
+
+
+def test_bytes_written_before_the_rename_read_as_the_new_header():
+    """Spec 084: migration 0069 giữ byte file (kho blob theo sha256) — dòng đầu cũ đọc như dòng đầu mới."""
+    old = '<!--cai-widget {"title": "Dashboard", "widget_key": "dashboard-doi-xe", "data": {"a": 1}}-->\n<p>1</p>'
+    assert parse_artifact_header(old) == ({"title": "Dashboard", "artifact_key": "dashboard-doi-xe", "data": {"a": 1}},
+                                          "<p>1</p>")
+    new = artifact_document("Dashboard", "<p>1</p>", artifact_key="dashboard-doi-xe")
+    assert parse_artifact_header(new) == ({"title": "Dashboard", "artifact_key": "dashboard-doi-xe"}, "<p>1</p>")
 
 
 @pytest.mark.parametrize("html", ['<div class="k-grid"><div class="k-stat">27</div></div>',

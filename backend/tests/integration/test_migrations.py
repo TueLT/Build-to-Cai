@@ -1,9 +1,19 @@
+import json
+import shutil
+
 import pytest
 from alembic import command
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from agents.snapshot import RuntimeSnapshot, TemplatePin
+from domain.canonical import content_digest
+from harness.runtime.types import ChildResult, ToolCallError, ToolCallResult
+from persistence.run_configs import load_snapshot
+from template.loader import load_template_dir, template_content, template_digest, template_from_content
+from template.runtime import TemplateAgentRegistry
 from tests.db_support import alembic_config_for, derived_database_url, ensure_database, migrated_engine
+from tests.template_fixtures import FIXTURE_TEMPLATES, REPO
 
 
 # Test ở đây downgrade/upgrade schema nên dùng database riêng `<db test>_migrations` (dựng mới mỗi phiên): không phụ
@@ -710,8 +720,8 @@ def test_0067_widget_data_sources_column_and_snapshot_table(engine, alembic_conf
 
 
 def test_0068_artifact_naming_renames_and_keeps_rows(engine, alembic_config):
-    """Spec 084: 0068 đổi tên bảng/cột/constraint/index/trigger của thẻ HTML sang artifact, giữ nguyên dòng; version cũ
-    giữ `widget_render` (bất biến), dòng mới ghi `artifact_render`. Hạ cấp đổi tên ngược và đưa nguồn về `widget_render`;
+    """Spec 084: 0068 đổi tên bảng/cột/constraint/index/trigger của thẻ HTML sang artifact, giữ nguyên dòng (CHECK nguồn
+    nhận cả hai tên; 0069 chuyển dòng cũ sang `artifact_render`). Hạ cấp đổi tên ngược và đưa nguồn về `widget_render`;
     nâng lại ra đúng tên mới."""
 
     def names(conn, pattern: str) -> set[str]:
@@ -727,10 +737,10 @@ def test_0068_artifact_naming_renames_and_keeps_rows(engine, alembic_config):
                           "('user-0068', 'org-0068', 'user', 'Người 0068') ON CONFLICT DO NOTHING"))
         conn.execute(text("INSERT INTO artifacts (org_id, artifact_id, owner_principal_id, current_version) "
                           "VALUES ('org-0068', 'wg_0068', 'user-0068', 2)"))
-        for version, kind in ((1, "widget_render"), (2, "artifact_render")):
+        for version in (1, 2):
             conn.execute(text("INSERT INTO artifact_versions (org_id, artifact_id, version, title, html_sha256, "
                               "size_bytes, source_kind, created_by) VALUES ('org-0068', 'wg_0068', :v, 'Thẻ', 'abc', 3, "
-                              ":k, 'user-0068')"), {"v": version, "k": kind})
+                              "'artifact_render', 'user-0068')"), {"v": version})
         conn.execute(text("INSERT INTO artifact_states (org_id, principal_id, ref, artifact_version, state, version) "
                           "VALUES ('org-0068', 'user-0068', 'user:wg_0068', '2', '{}'::jsonb, 1)"))
     with pytest.raises(DBAPIError, match="artifact_versions is immutable"), engine.begin() as conn:
@@ -752,5 +762,165 @@ def test_0068_artifact_naming_renames_and_keeps_rows(engine, alembic_config):
         assert {"pk_artifacts", "fk_artifact_versions_org_id_artifact_id_artifacts", "ck_artifact_versions_source_kind",
                 "ix_artifacts_org_owner", "artifact_versions_immutable", "prevent_artifact_version_mutation",
                 } <= names(conn, "%artifact%")
-        assert conn.execute(text("SELECT count(*) FROM artifact_versions WHERE artifact_id = 'wg_0068'")).scalar_one() == 2
+        assert conn.execute(text("SELECT DISTINCT source_kind FROM artifact_versions WHERE artifact_id = 'wg_0068'"
+                                 )).scalars().all() == ["artifact_render"]  # 0069 chuyển dòng hạ cấp đã đổi
         conn.execute(text("DELETE FROM artifact_states WHERE org_id = 'org-0068'"))
+
+
+# Tên trước Spec 084, test tự đổi ngược (không dùng code của migration): (tên mới, tên cũ).
+_BEFORE_084 = (("artifact_render", "widget_render"), ("artifact_key", "widget_key"),
+               ("artifact_data_invalid", "widget_data_invalid"), ("rendering-artifacts", "rendering-widgets"),
+               ("artifacts/", "widgets/"), (".artifact.html", ".widget.html"), ("<!--cai-artifact ", "<!--cai-widget "))
+_CARD_0069 = '<!--cai-artifact {"title": "Tồn kho"}-->\n<div class="k-stat">42</div>\n'
+
+
+def _before_084(value):
+    raw = json.dumps(value, ensure_ascii=False)
+    for new, old in _BEFORE_084:
+        raw = raw.replace(new, old)
+    return json.loads(raw)
+
+
+def _artifact_template(tmp_path):
+    """`_sample` + một artifact Template, agent điều phối bind `artifact_render` và skill `rendering-artifacts`."""
+    directory = tmp_path / "_sample"
+    shutil.copytree(FIXTURE_TEMPLATES / "_sample", directory)
+    (directory / "artifacts").mkdir()
+    (directory / "artifacts" / "ton-kho.artifact.html").write_text(_CARD_0069, encoding="utf-8", newline="\n")
+    tools = directory / "tools.yaml"
+    tools.write_text(tools.read_text(encoding="utf-8") + "  - tool_id: artifact_render\n    description: Dựng artifact\n",
+                     encoding="utf-8")
+    agent = directory / "agents" / "sample-orchestrator.yaml"
+    agent.write_text(agent.read_text(encoding="utf-8").replace(
+        "tools: [memory, template_request_change]",
+        "tools: [memory, template_request_change, artifact_render]\nskills: [rendering-artifacts]"), encoding="utf-8")
+    (directory / "skills" / "rendering-artifacts").mkdir()
+    (directory / "skills" / "rendering-artifacts" / "SKILL.md").write_text(
+        "---\nskill_id: rendering-artifacts\nname: Dựng artifact\ndescription: Dùng khi cần hiện số liệu thành artifact\n"
+        "required_tools: [artifact_render]\n---\n\nGọi artifact_render với artifact_key ton-kho (file "
+        "artifacts/ton-kho.artifact.html, dòng đầu <!--cai-artifact {…}-->); người dùng ghim lên workspace thành widget.\n",
+        encoding="utf-8")
+    return load_template_dir(directory)
+
+
+def test_0069_moves_stored_data_to_artifact_names_and_back(engine, alembic_config, tmp_path):
+    """Spec 084 Q6: 0069 chuyển dữ liệu đã lưu sang tên mới — Template version (nội dung + digest đúng như app tính), cấu
+    hình run đã pin (snapshot, digest Template, `config_version` ở cả hai bảng; `load_snapshot` đọc được), kết quả nhánh
+    con (`files`, tool/mã lỗi), tên file hội thoại, nguồn version artifact (CHECK chỉ còn tên mới). Dòng không có tên cũ
+    giữ nguyên; trigger bất biến vẫn bật. Hạ cấp trả lại đúng dữ liệu cũ."""
+    template = _artifact_template(tmp_path)
+    content, digest = template_content(template), template_digest(template)
+    plain = template_content(load_template_dir(FIXTURE_TEMPLATES / "_sample"))
+    registry = TemplateAgentRegistry(template, TemplatePin(org_id="org-0069", version=1, digest=digest),
+                                     REPO / "configs" / "models.json", revisions={},
+                                     active_agent_ids={agent.member_id for agent in template.agents})
+    snapshot = RuntimeSnapshot.capture(registry, max_output_tokens=100, model_timeout_seconds=10)
+    assert "artifact_render" in json.dumps(snapshot.model_dump(mode="json"))
+    tool_result = ToolCallResult(tool_id="artifact_render", call_id="c-0069", status="error",
+                                 error=ToolCallError(code="artifact_data_invalid", message="nguồn không dùng được"))
+    child = ChildResult(assignment_id="as-0069", delegation_key="k-0069", child_run_id=None, agent_id="stock-analyst",
+                        status="succeeded", tool_results=[tool_result]).model_dump(mode="json")
+    old_content = _before_084(content)
+    old_content["widgets"] = old_content.pop("artifacts")
+    old_digest = content_digest(old_content)
+    old_snapshot = _before_084(snapshot.model_dump(mode="json"))
+    old_snapshot["template"]["digest"] = old_digest
+    old_version = content_digest(old_snapshot)
+    old_child = _before_084(child)
+    old_child["artifacts"] = old_child.pop("files")
+
+    def rows(conn) -> dict:
+        return {
+            "templates": conn.execute(text("SELECT version, content, digest FROM template_versions WHERE org_id = "
+                                           "'org-0069' ORDER BY version")).all(),
+            "snapshot": conn.execute(text("SELECT s.snapshot, s.config_version, r.config_version FROM run_config_snapshots"
+                                          " s JOIN runs r USING (run_id) WHERE s.run_id = 'run-0069'")).one(),
+            "child": conn.execute(text("SELECT result FROM assignments WHERE assignment_id = 'as-0069'")).scalar_one(),
+            "files": conn.execute(text("SELECT name FROM conversation_files WHERE org_id = 'org-0069' ORDER BY name")
+                                  ).scalars().all(),
+            "source_kind": conn.execute(text("SELECT source_kind FROM artifact_versions WHERE org_id = 'org-0069'")
+                                        ).scalar_one(),
+        }
+
+    command.downgrade(alembic_config, "0068")
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("INSERT INTO principals (principal_id, org_id, kind, display_name) VALUES "
+                              "('user-0069', 'org-0069', 'user', 'Người 0069')"))
+            conn.execute(text("INSERT INTO execution_scopes (scope_ref, org_id, initiator_user_id) VALUES "
+                              "('scope-0069', 'org-0069', 'user-0069')"))
+            for version, body, body_digest in ((1, old_content, old_digest), (2, plain, content_digest(plain))):
+                conn.execute(text("INSERT INTO template_versions (org_id, version, template_id, content, digest, created_by)"
+                                  " VALUES ('org-0069', :v, 'sample', CAST(:c AS jsonb), :d, 'user-0069')"),
+                             {"v": version, "c": json.dumps(body, ensure_ascii=False), "d": body_digest})
+            conn.execute(text("INSERT INTO runs (run_id, org_id, initiator_id, agent_id, config_version, "
+                              "execution_scope_ref, objective, status) VALUES ('run-0069', 'org-0069', 'user-0069', "
+                              "'sample-orchestrator', :v, 'scope-0069', 'Dựng thẻ', 'waiting_human')"), {"v": old_version})
+            conn.execute(text("INSERT INTO run_config_snapshots (run_id, org_id, config_version, snapshot) VALUES "
+                              "('run-0069', 'org-0069', :v, CAST(:s AS jsonb))"),
+                         {"v": old_version, "s": json.dumps(old_snapshot, ensure_ascii=False)})
+            conn.execute(text("INSERT INTO assignments (assignment_id, org_id, parent_run_id, delegation_key, "
+                              "target_agent_id, objective, allowed_scope_ref, status, result) VALUES ('as-0069', "
+                              "'org-0069', 'run-0069', 'k-0069', 'stock-analyst', 'Số liệu', 'scope-0069', 'completed', "
+                              "CAST(:r AS jsonb))"), {"r": json.dumps(old_child, ensure_ascii=False)})
+            conn.execute(text("INSERT INTO conversations (conversation_id, org_id, created_by, target_agent_id) VALUES "
+                              "('conv-0069', 'org-0069', 'user-0069', 'sample-orchestrator')"))
+            for file_id, name in (("cf_0069a", "ton-kho.widget.html"), ("cf_0069b", "ghi-chu.md")):
+                conn.execute(text("INSERT INTO conversation_files (file_id, org_id, conversation_id, uploader_ref, name, "
+                                  "mime_type, kind, size_bytes, sha256, content, origin) VALUES (:f, 'org-0069', "
+                                  "'conv-0069', 'agent:sample-orchestrator', :n, 'text/html', 'text', 2, 'abc', 'hi', "
+                                  "'agent')"), {"f": file_id, "n": name})
+            conn.execute(text("INSERT INTO artifacts (org_id, artifact_id, owner_principal_id, current_version) "
+                              "VALUES ('org-0069', 'wg_0069', 'user-0069', 1)"))
+            conn.execute(text("INSERT INTO artifact_versions (org_id, artifact_id, version, title, html_sha256, "
+                              "size_bytes, source_kind, created_by) VALUES ('org-0069', 'wg_0069', 1, 'Thẻ', 'abc', 3, "
+                              "'widget_render', 'user-0069')"))
+    finally:
+        command.upgrade(alembic_config, "head")
+
+    try:
+        with engine.begin() as conn:
+            moved = rows(conn)
+            assert moved["templates"] == [(1, content, digest), (2, plain, content_digest(plain))]
+            migrated = template_from_content(moved["templates"][0].content)
+            assert [item.artifact_key for item in migrated.artifacts] == ["ton-kho"]
+            assert template_digest(migrated) == digest
+            pinned = snapshot.model_dump(mode="json")
+            assert moved["snapshot"] == (pinned, snapshot.version, snapshot.version)
+            assert load_snapshot(conn, "run-0069").version == snapshot.version
+            assert moved["child"] == child and ChildResult.model_validate(moved["child"]).tool_results == [tool_result]
+            assert moved["files"] == ["ghi-chu.md", "ton-kho.artifact.html"]
+            assert moved["source_kind"] == "artifact_render"
+        for statement in ("UPDATE template_versions SET digest = 'x' WHERE org_id = 'org-0069'",
+                          "UPDATE run_config_snapshots SET config_version = 'x' WHERE run_id = 'run-0069'",
+                          "UPDATE artifact_versions SET title = 'Sửa' WHERE org_id = 'org-0069'"):
+            with pytest.raises(DBAPIError, match="immutable"), engine.begin() as conn:
+                conn.execute(text(statement))
+        with pytest.raises(DBAPIError, match="ck_artifact_versions_source_kind"), engine.begin() as conn:
+            conn.execute(text("INSERT INTO artifact_versions (org_id, artifact_id, version, title, html_sha256, size_bytes,"
+                              " source_kind, created_by) VALUES ('org-0069', 'wg_0069', 2, 'Thẻ', 'abc', 3, "
+                              "'widget_render', 'user-0069')"))
+
+        command.downgrade(alembic_config, "0068")
+        try:
+            with engine.connect() as conn:
+                back = rows(conn)
+                assert back["templates"] == [(1, old_content, old_digest), (2, plain, content_digest(plain))]
+                assert back["snapshot"] == (old_snapshot, old_version, old_version)
+                assert back["child"] == old_child
+                assert back["files"] == ["ghi-chu.md", "ton-kho.widget.html"]
+        finally:
+            command.upgrade(alembic_config, "head")
+        with engine.connect() as conn:
+            assert rows(conn)["templates"][0] == (1, content, digest)
+    finally:
+        with engine.begin() as conn:  # dòng thử không chặn test hạ cấp khác (vd 0059 cần blob của file hội thoại)
+            immutable = {"artifact_versions": "artifact_versions_immutable", "run_config_snapshots": "run_config_immutable",
+                         "template_versions": "template_versions_immutable"}
+            for table in ("artifact_versions", "artifacts", "conversation_files", "conversations", "assignments",
+                          "run_config_snapshots", "template_versions", "runs", "execution_scopes", "principals"):
+                if table in immutable:
+                    conn.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER {immutable[table]}"))
+                conn.execute(text(f"DELETE FROM {table} WHERE org_id = 'org-0069'"))
+                if table in immutable:
+                    conn.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER {immutable[table]}"))

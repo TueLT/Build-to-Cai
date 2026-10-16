@@ -1,10 +1,10 @@
 # SPEC 084 — Đổi tên: thẻ HTML là artifact, widget là ô trên workspace
 
-- Trạng thái: **Q1, Q2, Q5 đã chốt với owner; đã triển khai** trên nhánh `claude/project-thread-u7dbjp` (chồng lên PR #197).
-  Q3, Q4, Q6, Q7 dùng đề xuất mặc định, chờ owner xác nhận (mục [Câu hỏi còn mở](#câu-hỏi-còn-mở)).
+- Trạng thái: **Q1–Q6 đã chốt với owner; đã triển khai** trên nhánh `claude/project-thread-u7dbjp` (chồng lên PR #197).
+  Q7 chờ Project Lead (mục [Câu hỏi còn mở](#câu-hỏi-còn-mở)).
 - Issue/PR: bổ sung liên kết
 - Owner và nhóm phối hợp: BE + FE + AI/Template
-- Người/ngày phê duyệt: owner (Hoang Phong), 16/10/2026 cho Q1, Q2, Q5
+- Người/ngày phê duyệt: owner (Hoang Phong), 16/10/2026 cho Q1–Q6
 - Phụ thuộc: PR #197 (Spec 068 §7–§8, nhánh `feat/spec068-widget-cards`) merge trước. PR đó thêm nhiều tên "widget" và
   migration `0067_widget_data`.
 - Liên quan: [Spec 068](068-workspace-widgets-persistence.md) (workspace, thẻ HTML), Spec 052 B3 (file của nhánh con),
@@ -40,7 +40,8 @@
 - **Hợp đồng runtime trong HTML:** `window.caiCard`, message `cai-card:*`, class `k-*`, tên `HtmlCard`. HTML đã lưu gọi đúng
   các tên này.
 - **Ref bố cục** `platform:` / `user:` / `template:` và tiền tố id `wg_`: nằm trong `workspace_layouts` đã lưu, là chuỗi mờ.
-- Viết lại dữ liệu cũ: audit, activity, file hội thoại, version bất biến giữ tên cũ.
+- Viết lại lịch sử và byte file: audit, decisions, dòng hoạt động, tin nhắn, evidence, byte file trong kho blob, state
+  checkpoint LangGraph (xem §5, migration 0069).
 - "Contract artifacts" của `backend/api/export_contracts.py` (model không thấy, không liên quan).
 - Tài liệu lịch sử; `docs/domain-model.md` (tài liệu nền, cần Project Lead duyệt — Q7).
 
@@ -49,6 +50,10 @@
 - **Q1 (owner, 16/10):** UI tiếng Việt dùng "artifact" làm từ mượn, như "widget".
 - **Q2 (owner, 16/10):** ô platform vẫn là widget; widget là mọi ô trên workspace.
 - **Q5 (owner, 16/10):** đổi tên trước, sau đó mới làm spec kiến trúc Template; triển khai ngay.
+- **Q3 (owner, 16/10):** file của nhánh con tên `files`.
+- **Q4 (owner, 16/10):** route artifact ở `/api/v1/me/artifacts`.
+- **Q6 (owner, 16/10):** dữ liệu cũ chuyển hết sang tên mới (migration 0069), không giữ hai tên song song.
+- PR chồng lên PR #197 (owner, 16/10).
 - Thư viện bên phải vẫn tên "Thư viện widget": nó chứa cả ô platform lẫn artifact, và là nơi chọn ô đặt lên workspace.
 
 ## Thiết kế
@@ -76,8 +81,9 @@ flowchart LR
 | "child_results có artifacts = …" | "child_results có files = …" |
 
 - Sửa chữ model đọc (`openai_model.py`, `native_protocol.py`, `REUSE_HINT` của `persistence/sandbox.py`, agent GSM).
-- `ChildResult` đã lưu với key `artifacts` vẫn đọc được: field `files` nhận alias `artifacts` khi đọc (`AliasChoices`); ghi
-  chỉ dùng `files`.
+- `ChildResult` đã lưu (`assignments.result`) đổi key `artifacts` → `files` ở migration 0069; ghi chỉ dùng `files`. Field
+  `files` vẫn nhận alias `artifacts` khi đọc (`AliasChoices`) cho state checkpoint LangGraph của run đang dở lúc nâng cấp
+  (migration không viết lại checkpoint).
 
 ### 3. Tool và file hội thoại
 
@@ -91,14 +97,14 @@ flowchart LR
 
 - Mô tả tool: "Dựng một artifact (thẻ HTML nhỏ) hiện dưới câu trả lời; người dùng ghim được lên workspace thành widget".
   Kết quả tool, lỗi trả model và nhãn tiến độ đổi theo.
-- **File hội thoại cũ:** `.widget.html` và dòng đầu `<!--cai-widget` vẫn được nhận diện, hiện và ghim được, ở BE
-  (`is_artifact_file_name`, `parse_artifact_header`) và FE (`isArtifactAttachment`, `parseArtifactDocument`). File mới chỉ
-  ghi tên mới.
+- **File hội thoại cũ:** migration 0069 đổi tên `.widget.html` → `.artifact.html`; chỉ đuôi mới là artifact. Byte file giữ
+  nguyên (kho blob theo sha256, citation kiểm sha256), nên file dựng trước khi đổi tên vẫn mang dòng đầu
+  `<!--cai-widget {…, "widget_key": …}`: `parse_artifact_header` (BE) và `parseArtifactDocument` (FE) đọc nó như dòng đầu
+  mới (`widget_key` → `artifact_key`). File mới chỉ ghi dòng đầu mới.
 - **Không có alias tool.** `widget_render` vào `RENAMED_BUILTIN_TOOLS` như các tên của Spec 063: Template hay cấu hình còn
   tên cũ bị từ chối kèm câu "tool `widget_render` đổi tên thành `artifact_render` (Spec 084)". Lý do: `ToolBinding` từ chối
-  built-in không biết, và version của run snapshot là hash của nội dung, nên alias sẽ phải viết lại snapshot đã pin (Spec
-  063 không backfill). Hệ quả: org có Template version hiện hành lưu trước khi đổi tên phải seed lại (`npm run dev:all` tự
-  seed); run cũ đã pin snapshot với tên cũ thì tạo request mới.
+  built-in không biết. Template version và cấu hình run đã pin lưu trước khi đổi tên được migration 0069 chuyển sang tên
+  mới (không cần seed lại hay tạo request mới); chỉ thư mục Template trên đĩa còn tên cũ mới bị từ chối.
 - **Policy:** resource của grant `source.read` đổi theo tên mới; `DERIVATION_VERSION` 18 → 19.
 
 ### 4. Template
@@ -117,7 +123,9 @@ flowchart LR
 - GSM: 4 file trong `artifacts/`, skill `rendering-artifacts`, agent `gsm-quan-ly-doi-xe`, `tools.yaml`, skill
   `building-dashboards`.
 
-### 5. DB (migration `0068_artifact_naming`)
+### 5. DB
+
+#### Migration `0068_artifact_naming`: đổi tên schema
 
 Chỉ `ALTER … RENAME`, không chuyển dữ liệu.
 
@@ -129,10 +137,47 @@ Chỉ `ALTER … RENAME`, không chuyển dữ liệu.
 | constraint/index `pk_/ck_/fk_/ix_workspace_widget*` | theo naming convention của bảng mới |
 | trigger `workspace_widget_versions_immutable`, function `prevent_workspace_widget_version_mutation()` | `artifact_versions_immutable`, `prevent_artifact_version_mutation()` |
 
-- `source_kind`: dòng cũ giữ `widget_render` (trigger chặn sửa version). CHECK nhận cả `artifact_render` và `widget_render`;
-  dòng mới ghi `artifact_render`; API trả `artifact_render` cho cả hai.
+- `source_kind`: CHECK nhận cả `artifact_render` và `widget_render`; 0069 chuyển dòng cũ rồi chỉ nhận tên mới.
 - `workspace_layouts` và ref không đổi.
 - Downgrade đổi tên ngược; dòng `artifact_render` về `widget_render` (tắt trigger trong lúc đổi) để CHECK cũ còn đúng.
+
+#### Migration `0069_artifact_data`: chuyển dữ liệu đã lưu (Q6)
+
+```mermaid
+flowchart LR
+  subgraph M["Chuyển sang tên mới"]
+    TV["template_versions: nội dung + digest"] --> RS["run_config_snapshots + runs: snapshot, digest Template, config_version"]
+    AV["artifact_versions.source_kind"]
+    CF["conversation_files.name"]
+    AS["assignments.result"]
+  end
+  subgraph K["Giữ nguyên văn"]
+    B["Byte file trong kho blob"]
+    H["Lịch sử: audit, decisions, run_steps, tin nhắn, evidence"]
+    C["Checkpoint LangGraph của run đang dở"]
+  end
+  B -->|"dòng đầu cũ"| P["parse_artifact_header / parseArtifactDocument đọc cả hai"]
+  C -->|"key artifacts"| A["ChildResult nhận alias artifacts"]
+```
+
+| Dữ liệu | Đổi |
+|---|---|
+| `template_versions` (mọi version) | key `widgets` → `artifacts`; trong mọi key và chuỗi: `widget_render`, `widget_key`, mã lỗi `widget_data_invalid` / `widget_not_found`, skill `rendering-widgets`, đuôi `.widget.html`, dòng đầu `<!--cai-widget`, đường dẫn `widgets/<key>.artifact.html` → tên mới; `digest` tính lại như `template_digest` |
+| `run_config_snapshots`, `runs` | snapshot đổi như trên, `template.digest` theo digest mới; `config_version` tính lại ở cả hai bảng (run đang chờ chạy tiếp được) |
+| `artifact_versions.source_kind` | `widget_render` → `artifact_render`; CHECK chỉ còn `artifact_render` |
+| `conversation_files.name` | `*.widget.html` → `*.artifact.html` |
+| `assignments.result` (`ChildResult`) | key `artifacts` → `files`; `tool_results[].tool_id` và mã lỗi |
+
+- Chỉ dòng mang tên cũ bị sửa; dòng khác giữ nguyên, kể cả digest. Chữ thường ("thẻ widget") trong instructions/skill
+  không đổi. Trigger bất biến của ba bảng version tắt trong lúc đổi (đổi tên, không đổi nghĩa) rồi bật lại.
+- Giữ nguyên văn:
+  - Byte file: nội dung theo sha256, citation kiểm sha256; đổi byte là đổi phiên bản nguồn.
+  - Lịch sử ghi đúng điều đã xảy ra: audit, decisions, `run_steps`, tin nhắn và output run, evidence, lần chạy sandbox,
+    `run_files`.
+  - Nội dung người hay agent tự viết: memory, routine, ticket, tóm tắt hội thoại.
+  - State checkpoint LangGraph (PostgresSaver tự quản lý, nhị phân); chỉ run đang dở lúc nâng cấp còn đọc nó.
+- Downgrade đổi ngược đúng các chỗ trên; CHECK `source_kind` về như 0068. File dựng sau khi nâng mang dòng đầu mới mà code
+  cũ không đọc được tiêu đề.
 
 ### 6. API (`/api/v1`)
 
@@ -183,7 +228,8 @@ Artifact sống cả trong chat, nên không còn nằm dưới workspace.
 ## Phạm vi file/module
 
 - Backend: `backend/harness/runtime/`, `backend/harness/coordination/`, `backend/persistence/`,
-  `backend/migrations/versions/0068_artifact_naming.py`, `backend/agents/tool_catalog.py`, `backend/template/`,
+  `backend/migrations/versions/0068_artifact_naming.py`, `0069_artifact_data.py`, `backend/agents/tool_catalog.py`,
+  `backend/template/`,
   `backend/task_services/`, `backend/api/workspace.py`, `backend/api/schemas/workspace.py`, `backend/api/main.py`,
   `tools/mcp_fleet_db/server.py`, `backend/tests/`.
 - Contract: `contracts/openapi.json`, `apps/web/src/api/schema.d.ts`.
@@ -197,18 +243,20 @@ Artifact sống cả trong chat, nên không còn nằm dưới workspace.
 - PR #197 merge trước.
 - API đổi không tương thích (đường dẫn, field, mã lỗi); FE đổi cùng PR.
 - Tool schema model đọc đổi: `artifact_render`, `artifact_key`, skill `rendering-artifacts`.
-- DB: migration đổi tên, có downgrade. Thư mục Template: `artifacts/`. Policy: `DERIVATION_VERSION` 19.
+- DB: migration đổi tên (0068) và chuyển dữ liệu (0069), đều có downgrade. Thư mục Template: `artifacts/`. Policy:
+  `DERIVATION_VERSION` 19.
 
 ## Acceptance criteria
 
 1. `rg -i widget backend apps/web/src templates` (trừ `.venv`) chỉ còn trúng: ô platform, bố cục, lưới và thư viện widget;
-   `WidgetRef`, `WidgetSize`, `DRAG_TYPE`; bảng tương thích (`RENAMED_BUILTIN_TOOLS`, đuôi và dòng đầu cũ, thư mục cũ
-   `widgets/` trong lỗi loader, CHECK và map `source_kind`); migration cũ và 0068; test của các điểm tương thích đó.
+   `WidgetRef`, `WidgetSize`, `DRAG_TYPE`; câu báo đổi tên (`RENAMED_BUILTIN_TOOLS`, thư mục cũ `widgets/` trong lỗi
+   loader); dòng đầu cũ trong byte file; migration cũ, 0068, 0069; test của các điểm đó.
 2. Tool catalog, prompt, skill và agent GSM không còn dùng "artifact" cho file của nhánh con; `ChildResult` dump ra `files`.
-3. Dữ liệu cũ dùng được: file `.widget.html` (dòng đầu `<!--cai-widget`) hiện và ghim được; artifact và version lưu trước
-   migration hiện đúng vị trí, version, state, và API trả `artifact_render`; `ChildResult` có key `artifacts` đọc ra `files`.
-4. Migration 0068 upgrade → downgrade → upgrade giữ số dòng và nội dung; tên constraint/index/trigger/function đúng
-   (`test_migrations`).
+3. Dữ liệu cũ chuyển sang tên mới (0069): Template version có nội dung và digest đúng như app tính; cấu hình run đã pin
+   đọc được (`load_snapshot`); file hội thoại cũ tên `.artifact.html`, byte giữ dòng đầu cũ vẫn hiện và ghim được;
+   version artifact cũ mang `artifact_render`; `ChildResult` đã lưu dùng `files`. Artifact, state, bố cục giữ nguyên.
+4. Migration 0068 và 0069 upgrade → downgrade → upgrade giữ số dòng và nội dung; tên constraint/index/trigger/function
+   đúng; trigger bất biến vẫn bật (`test_migrations`).
 5. GSM sau khi seed: 4 artifact trong `artifacts/`, skill `rendering-artifacts`; Template có `widgets/` hay `widget_render`
    bị từ chối kèm câu chỉ cách đổi.
 6. Route-coverage test xanh với đường dẫn mới; đường dẫn cũ trả 404.
@@ -218,19 +266,20 @@ Artifact sống cả trong chat, nên không còn nằm dưới workspace.
 
 Chạy trên nhánh `claude/project-thread-u7dbjp` (cloud container, PostgreSQL 16 + pgvector cục bộ, Node 24.14.1):
 
-- `npm run test:api`: xanh (gồm test mới: thư mục `widgets/` cũ, đường cũ 404, ref `platform:` 422, `ChildResult` key cũ).
-- `npm run test:db`: 972 pass, 12 skip, 4 fail khi chạy song song; cả 4 (`test_blob_storage_flow`, `test_agent_threads`,
-  `test_debate_flow`, `test_tool_error_boundary_flow`) pass khi chạy riêng. Gồm test mới: migration 0068, file
-  `.widget.html` cũ ghim được, version `widget_render` cũ trả `artifact_render`.
-- `npm run build`: xanh. `npm test`: 837/837 pass (sau khi gộp main có bản sửa test stream của PR #204).
-- Chưa chạy: `npm run test:e2e` (cần thread local), thử tay dựng/ghim/làm mới artifact với model thật.
+- `npm run test:api` (unit): 2355 pass, 3 skip (gồm test mới: thư mục `widgets/` cũ, đường cũ 404, ref `platform:` 422,
+  `ChildResult` key cũ, byte file có dòng đầu cũ đọc ra `artifact_key`).
+- `npm run test:db`: 972 pass, 12 skip, 5 fail khi chạy song song; chạy riêng thì 4 pass (`test_template_platform`,
+  `test_debate_flow`, `test_agent_threads`, `test_child_parent_dialogue_flow`). `test_queue.py::test_parallel_claims_never_exceed_cap`
+  fail cả khi chạy riêng, và fail y hệt trên commit trước thay đổi này với DB mới, nên không do Spec 084. Gồm test mới:
+  migration 0068, `test_0069_moves_stored_data_to_artifact_names_and_back` (nâng rồi hạ 0069 trên Template có artifact,
+  run đã pin, kết quả nhánh con, file hội thoại), file đã chuyển giữ byte cũ vẫn ghim được.
+- Thử 0069 trên Template GSM trước khi đổi tên: nội dung sau khi nâng validate với code mới, có đủ 4 artifact.
+- `npm run build`: xanh. `npm test`: 837/837 pass.
+- Chưa chạy: `npm run test:e2e` (cần thread local), thử tay dựng/ghim/làm mới artifact với model thật, 0069 trên DB local
+  của owner.
 
 ## Câu hỏi còn mở
 
-3. **Tên mới cho file của nhánh con.** Đã làm `files` (đó là các dòng `run_files`, id `rf_`). Model đọc tên này.
-4. **Đường dẫn API.** Đã tách sang `/me/artifacts`; phương án khác là `/me/workspace/artifacts`.
-6. **Dữ liệu cũ.** Đã giữ đọc được: file hội thoại cũ, version `widget_render`, `ChildResult` key `artifacts`. Không giữ:
-   Template version và run snapshot còn `widget_render` (seed lại / tạo request mới, như Spec 063).
 7. **`docs/domain-model.md`** đang dùng "Artifact" để chỉ nội dung lưu trữ nói chung; đề xuất đổi thành "Nội dung lưu trữ"
    và thêm hai mục Artifact, Widget. Cần Project Lead duyệt.
 

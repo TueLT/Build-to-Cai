@@ -32,7 +32,7 @@ from persistence import workspace as workspace_repo
 from persistence.blobs import default_blob_store
 from persistence.sandbox import PgRunConversationFiles
 from persistence.schema import (
-    artifact_data, artifact_states, artifact_versions, artifacts, audit_events, conversation_files, conversations,
+    artifact_data, artifact_states, artifact_versions, audit_events, conversation_files, conversations,
     execution_scopes, runs, template_current, workspace_layouts,
 )
 from task_services import workspace as workspace_service
@@ -265,29 +265,22 @@ def test_layout_saved_before_the_grid_converts_on_read_and_is_saved_as_grid(clie
         assert workspace_repo.load_layout(conn, ORG, OWNER).items == layout["items"]
 
 
-def test_data_saved_before_the_rename_still_shows_and_pins(client, engine, conversation):
-    """Spec 084: file hội thoại `.widget.html` (dòng đầu `<!--cai-widget`) lưu trước khi đổi tên vẫn ghim được; version cũ
-    giữ `widget_render` trong DB (bất biến) nhưng API trả `artifact_render`."""
+def test_file_moved_by_migration_0069_keeps_its_old_bytes_and_still_pins(client, engine, conversation):
+    """Spec 084: migration 0069 đổi tên file cũ sang `.artifact.html` nhưng giữ byte (dòng đầu `<!--cai-widget`, key
+    `widget_key`) — vẫn ghim được, đúng tiêu đề. Tên `.widget.html` không còn là artifact."""
     files = PgRunConversationFiles(engine, max_file_bytes=200_000, max_saved_per_run=50)
-    old_file = artifact_document("Bản cũ", CARD).replace("<!--cai-artifact ", "<!--cai-widget ", 1)
-    row = files.save(run_id=conversation["run_id"], agent_id="file-lead", name=f"{uuid.uuid4().hex[:8]}.widget.html",
-                     content=old_file.encode(), sources=[])
+    old_bytes = artifact_document("Bản cũ", CARD).replace("<!--cai-artifact ", "<!--cai-widget ", 1).encode()
+    row = files.save(run_id=conversation["run_id"], agent_id="file-lead", name=f"{uuid.uuid4().hex[:8]}.artifact.html",
+                     content=old_bytes, sources=[])
     pinned = pin(client, row["file_id"])
     assert pinned.status_code == 201, pinned.text
     artifact = pinned.json()["artifact"]
     assert artifact["title"] == "Bản cũ" and artifact["source"]["kind"] == "artifact_render"
     assert client.get(f"{ARTIFACTS}/{artifact['ref']}/content", headers=headers(OWNER)).text == CARD
-    # Version lưu trước migration 0068: dòng mang `widget_render`.
-    old_id = f"wg_{uuid.uuid4().hex[:12]}"
-    with engine.begin() as conn:
-        conn.execute(insert(artifacts).values(org_id=ORG, artifact_id=old_id, owner_principal_id=OWNER, current_version=1))
-        conn.execute(insert(artifact_versions).values(
-            org_id=ORG, artifact_id=old_id, version=1, title="Thẻ cũ", html_sha256=artifact["html_sha256"],
-            size_bytes=artifact["size_bytes"], source_kind="widget_render", created_by=OWNER))
-    view = client.get(WS, headers=headers(OWNER)).json()
-    old = next(item for item in view["artifacts"] if item["artifact_id"] == old_id)
-    assert old["source"]["kind"] == "artifact_render" and old["title"] == "Thẻ cũ"
-    assert client.get(f"{ARTIFACTS}/user:{old_id}/content", headers=headers(OWNER)).text == CARD
+    old_name = files.save(run_id=conversation["run_id"], agent_id="file-lead", name=f"{uuid.uuid4().hex[:8]}.widget.html",
+                          content=old_bytes, sources=[])
+    refused = pin(client, old_name["file_id"])
+    assert refused.status_code == 422 and refused.json()["code"] == "not_an_artifact_file", refused.text
 
 
 def test_archive_hides_artifact_and_removes_it_from_layout(client, engine, conversation):
