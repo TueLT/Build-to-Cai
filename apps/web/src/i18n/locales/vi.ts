@@ -23,12 +23,18 @@ export const vi = {
     jumpToQuestion: 'Tới câu hỏi',
     more: 'Thêm',
     handoffState: '{{name}} · {{state}}',
-    // Phản hồi #3: kết quả effect trên thẻ phiếu / mục tự duyệt.
+    // Phản hồi #3: kết quả effect trên thẻ phiếu / mục tự duyệt. Spec 081: kết quả · quyết định trên một dòng.
     outcome: {
       applied: 'Đã thực hiện',
+      // Phiếu đã duyệt mà run chưa xong: "Đang thực hiện · bạn đã duyệt".
+      running: 'Đang thực hiện',
       sentTo: 'Đã gửi cho {{name}}',
+      // Sau "Đã gửi cho <tên>": "Đã gửi cho X · chờ X nhận · bạn đã duyệt".
+      waitingAccept: 'chờ {{name}} nhận',
       accepted: '{{name}} đã nhận việc',
       done: '{{name}} đã xong',
+      // Mục tự duyệt có kết quả: "✓ Đã thực hiện · tự duyệt theo quy tắc của bạn · Xem lý do".
+      autoApproved: 'tự duyệt theo quy tắc của bạn',
     },
   },
   // Phòng vòng 2 (mục C/E): dòng lượt nói bằng lời việc đã làm — "Đã giao 1 việc cho A02 · tra 1 tài liệu · 4 phút".
@@ -1966,11 +1972,17 @@ export const vi = {
       waitingAnswer: 'Đang chờ {{name}} trả lời',
       waitingApproval: 'Đang chờ {{name}} duyệt',
       answer: 'Trả lời',
-      // Spec 054 §6: tin chờ duyệt đã có quyết định (đúng phiếu của tin).
+      // Spec 054 §6: tin chờ duyệt đã có quyết định (đúng phiếu của tin). Spec 081: quyết định ở dòng trạng thái cuối thẻ —
+      // sau kết quả: "✓ Đã thực hiện · bạn đã duyệt"; không có kết quả thì đứng đầu dòng (`lead`): "✕ Bạn đã từ chối".
       decided: {
-        approve: 'đã được {{name}} duyệt',
-        reject: 'đã bị {{name}} từ chối',
-        revise: '{{name}} đã yêu cầu sửa',
+        approve: '{{name}} đã duyệt',
+        lead: {
+          approve: '{{name}} đã duyệt',
+          reject: '{{name}} đã từ chối',
+          revise: '{{name}} đã yêu cầu sửa',
+        },
+        // Viewer khi đứng đầu dòng; sau kết quả dùng `approvalDialog.you` ("bạn").
+        leadYou: 'Bạn',
       },
     },
     // Spec 054 §3b: câu tiến độ của agent gốc (tin nhẹ trong dòng thời gian).

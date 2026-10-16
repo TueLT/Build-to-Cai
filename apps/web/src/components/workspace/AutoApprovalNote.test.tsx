@@ -31,6 +31,17 @@ describe('AutoApprovalNote — mục "Đã tự duyệt" (Spec 054 §7)', () => 
     expect(within(note).getAllByRole('button').map((button) => button.textContent)).toEqual(['Ẩn lý do']);
   });
 
+  it('Spec 081: có kết quả thì kết quả · tự duyệt nằm trên một dòng (cùng kiểu dòng người duyệt); "Xem lý do" vẫn mở lý do', () => {
+    render(<AutoApprovalNote message={MESSAGE} outcome={[{ key: 'applied', testId: 'effect-outcome', status: 'done',
+      tone: 'success', mark: <span aria-hidden="true">✓</span>, text: 'Đã thực hiện' }]} />);
+    const note = screen.getByTestId('auto-approval-note');
+    expect(note.querySelectorAll('p')).toHaveLength(1);
+    expect(within(note).getByTestId('effect-outcome'))
+      .toHaveTextContent(/^✓Đã thực hiện·tự duyệt theo quy tắc của bạn·Xem lý do$/);
+    fireEvent.click(within(note).getByRole('button', { name: 'Xem lý do' }));
+    expect(screen.getByTestId('auto-approval-detail')).toHaveTextContent('lý do: Đúng việc requester nhờ.');
+  });
+
   it('thiếu chi tiết có cấu trúc thì phần mở ra là nguyên chữ của message', () => {
     render(<AutoApprovalNote message={{ ...MESSAGE, auto_approval: null }} />);
     fireEvent.click(screen.getByRole('button', { name: 'Xem lý do' }));
