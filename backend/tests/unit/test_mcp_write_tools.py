@@ -25,7 +25,7 @@ from integrations.mcp_client import IDEMPOTENCY_META_KEY, McpSettings, entry_lim
 from integrations.mcp_directory import DirectoryError, parse_directory
 from integrations.mcp_gateway import McpToolGateway
 from template.errors import TemplateError
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.model import Effect, Template
 from template.policy import Member, build_template_policy
 from template.runtime import tool_views

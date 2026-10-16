@@ -21,7 +21,8 @@ from runtime_config import (
 )
 from task_services.admin import _drift, approval_kind, diff_fields, template_files
 from template.connectors import McpParams
-from template.loader import load_template_dir, template_digest
+from template.loader import template_digest
+from tests.template_fixtures import load_template_dir
 from template.model import ToolManifest
 from template.policy import DERIVATION_VERSION, Member, build_template_policy
 from template.people import bind_people, load_people_file
@@ -106,8 +107,8 @@ def test_admin_view_does_not_grant_content_reads(tmp_path):
 
 
 @pytest.mark.parametrize(("resource", "expected"), [
-    ("org:org-khac", "roles.yaml: roles[3].permissions[0].resource: org 'org-khac' không phải org của Template ('org-sample')"),
-    ("self", "roles.yaml: roles[3].permissions[0].resource: action admin.view cần resource org:org-sample"),
+    ("org:org-khac", "roles.yaml: roles[3].permissions[0].resource: định nghĩa không khai org cụ thể; dùng org:self"),
+    ("self", "roles.yaml: roles[3].permissions[0].resource: action admin.view cần resource org:self"),
     ("agent:sample-orchestrator", "roles.yaml: roles[3].permissions[0].resource: action admin.view không áp dụng cho resource agent:"),
 ])
 def test_admin_view_resource_is_validated(tmp_path, resource, expected):
@@ -122,7 +123,7 @@ def test_org_prefix_only_for_admin_view(tmp_path):
 
     def append(data):
         added.append(len(data["roles"][3]["permissions"]))
-        data["roles"][3]["permissions"].append({"action": "agent.read", "resource": "org:org-sample"})
+        data["roles"][3]["permissions"].append({"action": "agent.read", "resource": "org:self"})
     edit(directory / "roles.yaml", append)
     assert (f"roles.yaml: roles[3].permissions[{added[0]}].resource: action agent.read không áp dụng cho resource org:"
             in errors(directory))

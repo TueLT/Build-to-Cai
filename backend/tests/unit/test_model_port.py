@@ -14,7 +14,8 @@ from agents.registry import AgentConfig, UnknownAgent, UnknownModelRef
 from agents.snapshot import TemplatePin
 from harness.runtime.openai_model import OpenAIModelPort, _Decision
 from harness.runtime.types import ModelContext
-from template.loader import load_template_dir, template_digest
+from template.loader import template_digest
+from tests.template_fixtures import load_template_dir
 from template.runtime import TemplateAgentRegistry
 from tests.template_fixtures import FIXTURE_TEMPLATES
 

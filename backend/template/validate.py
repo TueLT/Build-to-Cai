@@ -16,6 +16,7 @@ from runtime_config import ConfigurationError, positive_number, run_budgets_from
 from template.connectors import CONNECTORS, DIRECTORY_REF_PREFIX, McpParams, WRITE_TIERS
 from template.connector_units import template_units
 from template.errors import Issue, field_path, pydantic_issues
+from template.definition import ORG_SELF, PROBE_ORG
 from template.model import BUILTIN_TOOLS, Template, renamed_tool_hint
 from template.secret_scan import scan_data, scan_file_text, scan_text
 
@@ -269,7 +270,8 @@ def validate_template(
         return {"agent": key in agents, "corpus": key in corpus_ids, "role": key in role_ids, "tool": key in tool_ids,
                 "org": key == template.org_id}[prefix]
 
-    # Role của con người.
+    # Role của con người. Định nghĩa (Spec 087) khai `org:self`; bản dựng thử mang org `PROBE_ORG`.
+    own_org = ORG_SELF if template.org_id == PROBE_ORG else f"org:{template.org_id}"
     units = template_units(template.tools)
     for i, role in enumerate(template.roles):
         loc = ("roles", i)
@@ -295,14 +297,14 @@ def validate_template(
                 continue
             if permission.resource == "self":
                 if org_scoped:
-                    issues.append(Issue(ROLES_FILE, ploc, f"action {permission.action.value} cần resource org:{template.org_id}"))
+                    issues.append(Issue(ROLES_FILE, ploc, f"action {permission.action.value} cần resource {own_org}"))
                 continue
             prefix, key = permission.resource.split(":", 1)
             if org_scoped != (prefix == "org"):
                 issues.append(Issue(ROLES_FILE, ploc, f"action {permission.action.value} không áp dụng cho resource {prefix}:"))
                 continue
             if prefix == "org" and not resource_exists(prefix, key):
-                issues.append(Issue(ROLES_FILE, ploc, f"org '{key}' không phải org của Template ('{template.org_id}')"))
+                issues.append(Issue(ROLES_FILE, ploc, f"org '{key}' không phải org của Template (dùng {own_org})"))
             elif not resource_exists(prefix, key):
                 issues.append(Issue(ROLES_FILE, ploc, f"{prefix} '{key}' không tồn tại"))
             if resource_type not in RESOURCE_TYPES_BY_PREFIX[prefix]:

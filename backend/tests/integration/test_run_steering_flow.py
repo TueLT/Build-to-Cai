@@ -19,7 +19,7 @@ from harness.runtime.types import (
 from persistence.checkpoint import postgres_checkpointer
 from persistence.queue import TurnQueue
 from persistence.schema import assignments, audit_events, messages, runs, turn_requests
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from test_template_platform import (  # noqa: F401
     ANALYST, CONFIG, DIRECTOR, MANAGER, NO_ROLE, ORCH, ORG, REPO, sample, seed,
 )

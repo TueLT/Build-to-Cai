@@ -24,7 +24,8 @@ from persistence.schema import (
 )
 from task_services.platform import PlatformServices
 from task_services.rooms import PgMemberQuestions, room_conversation_id
-from template.loader import check_template, load_template_dir
+from template.loader import check_template
+from tests.template_fixtures import load_template_dir
 from template.model import Template
 from template.people import MemberProfile
 from template.repository import policy_repository

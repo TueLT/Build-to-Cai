@@ -19,7 +19,7 @@ from harness.runtime.types import (
     KnowledgeResult, MetricsResult, MetricWindow, Observation, ProposalDraft, Report, SourceRef,
 )
 from template.effects import effect_spec, evidence_rules_for
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from tests.template_fixtures import FIXTURE_TEMPLATES
 
 TEMPLATES = FIXTURE_TEMPLATES

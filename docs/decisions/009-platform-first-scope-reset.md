@@ -1,7 +1,8 @@
 # ADR 009 — Reset scope: platform trước, Template theo use case, agent là đồng nghiệp
 
 - Trạng thái: Accepted — Project Lead chốt trong trao đổi ngày 24/09/2026. **Sửa đổi 02/10/2026** (hai lớp duyệt: agent
-  chỉ xin duyệt bước rủi ro) — xem [sửa đổi](#sửa-đổi-02102026--agent-chỉ-xin-duyệt-bước-rủi-ro).
+  chỉ xin duyệt bước rủi ro) — xem [sửa đổi](#sửa-đổi-02102026--agent-chỉ-xin-duyệt-bước-rủi-ro). **Mục "Một cấp" ở §2
+  bị thay bởi [ADR 016](016-template-definitions-and-child-orgs.md)** (Project Lead duyệt 16/10/2026).
 - Ngày soạn: 24/09/2026
 - Decision owner: Project Lead
 - Người/ngày phê duyệt: Project Lead, 24/09/2026 (trong trao đổi); văn bản chờ Project Lead review khi mở PR
@@ -26,7 +27,7 @@ Các phương án dưới đây được đưa ra và chọn trong trao đổi n
 | Hình dạng sản phẩm | Giải pháp một vertical; platform thu hẹp; showcase; giữ nguyên scope | Platform thu hẹp, tập trung một vertical |
 | Vertical | Đổi sang domain khác; giữ GSM | Giữ GSM. Phương án domain mới đã cân nhắc rồi bỏ |
 | GSM trong giai đoạn platform | Giữ làm Template v0 trong `main`; chuyển sang legacy | Chuyển legacy; GSM v1 xây lại thành Template ở giai đoạn vertical |
-| Tầng Template | Blueprint + profile (2 cấp); tách org profile và use case; một cấp | Một cấp |
+| Tầng Template | Blueprint + profile (2 cấp); tách org profile và use case; một cấp | Một cấp (thay bởi ADR 016, 16/10/2026) |
 | Template là gì | Dữ liệu; thư mục có thể chứa code adapter | Chỉ dữ liệu |
 | Feature bị cắt | Xóa; đóng băng; ẩn sau flag | Xóa khỏi `main`, giữ ở nhánh legacy |
 
@@ -49,7 +50,7 @@ Các phương án dưới đây được đưa ra và chọn trong trao đổi n
   - knowledge và fixture;
   - eval.
 - **Chỉ là dữ liệu** (JSON/YAML). Connector là code của platform nằm trong connector library; Template chỉ *binding* tới connector.
-- **Một cấp.** Mỗi Template thuộc đúng một org (`org_id`). Tái sử dụng cho org khác bằng cách copy (export/import thành version mới).
+- ~~**Một cấp.** Mỗi Template thuộc đúng một org (`org_id`). Tái sử dụng cho org khác bằng cách copy (export/import thành version mới).~~ **Superseded** bởi [ADR 016](016-template-definitions-and-child-orgs.md) (16/10/2026): Template là định nghĩa có version thuộc org gốc, không có `org_id`; org gốc dùng chính nó, org con ghim version và điền slot.
 - **Khai báo role, không cấp quyền cho người cụ thể.** Người thật được gắn vào role lúc chạy: hiện bằng seed file theo môi trường, sau này bằng màn admin khi có SSO. Người thật không bao giờ nằm trong git; git chỉ chứa người demo tổng hợp.
 - **Nguồn sự thật.** Template được viết thành file trong `templates/<name>/` và seed vào DB. Sau lần seed đầu, **DB là nguồn sự thật**; có lệnh export để ghi Template đã tinh chỉnh ngược ra file cho git. Config editor tinh chỉnh agent lúc chạy. Tạo Template không cần code (qua UI hoặc chat) để sau.
 - **Không thuộc Template:** code, màn UI, migration DB, secret/credential (Template chỉ tham chiếu connection; credential nằm trong môi trường), và grant cho người cụ thể.

@@ -32,7 +32,8 @@ from harness.runtime.types import (
 )
 from observability.tracing import _model_inputs, _model_outputs
 from runtime_config import ConfigurationError, model_protocol
-from template.loader import load_template_dir, template_digest
+from template.loader import template_digest
+from tests.template_fixtures import load_template_dir
 from template.runtime import TemplateAgentRegistry
 from tests.sandbox_support import FakeOpenAI, container_of, function_call, native_context, native_response
 from tests.template_fixtures import FIXTURE_TEMPLATES

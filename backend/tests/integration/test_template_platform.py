@@ -27,7 +27,7 @@ from persistence.schema import (
     template_current, template_versions, turn_requests,
 )
 from task_services.platform import PlatformServices
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.model import Template
 from template.people import bind_people, load_people_file
 from template.errors import TemplateNotConfigured

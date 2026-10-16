@@ -8,11 +8,12 @@
 | [002](002-sharepoint-rag.md) | SharePoint làm demo source cho RAG | Đã xác nhận | **Superseded** bởi [ADR 008](008-google-workspace-demo-source.md) |
 | [003](003-templates-and-skills.md) | Versioned template và skill synthesis | Đã xác nhận | **Superseded một phần** bởi [ADR 009](009-platform-first-scope-reset.md): team template → Template; skill synthesis sang legacy |
 | [008](008-typography-system.md) | Hệ thống typography frontend (Inter + JetBrains Mono, self-host) | Chưa xác nhận với Project Lead | Proposed — chờ duyệt |
-| [009](009-platform-first-scope-reset.md) | Reset scope: platform trước, Template, agent là đồng nghiệp | Đã xác nhận 24/09/2026; sửa đổi 02/10/2026 (agent chỉ xin duyệt bước rủi ro) | Accepted — văn bản chờ review PR |
+| [009](009-platform-first-scope-reset.md) | Reset scope: platform trước, Template, agent là đồng nghiệp | Đã xác nhận 24/09/2026; sửa đổi 02/10/2026 (agent chỉ xin duyệt bước rủi ro) | Accepted — văn bản chờ review PR; mục "Một cấp" ở §2 thay bởi ADR 016 (16/10/2026) |
 | [010](010-knowledge-retrieval-strategies.md) | Knowledge: chiến lược truy xuất theo corpus | Đã xác nhận 24/09/2026 | Accepted — văn bản chờ review PR |
 | [011](011-tool-platform-and-connector-framework.md) | Tool & connector framework (F21): connector type trong platform + binding trong Template, credential `env:`, MCP sau cổng platform, ghi ra ngoài qua effect, `tool.execute` trên `tool:<id>` | D1–D8 đã xác nhận 25/09/2026 | Accepted một phần (D1–D8); D9–D13 Proposed — văn bản chờ review PR |
 | [014](014-approval-classifier-auto-mode.md) | Chế độ duyệt theo người dùng (Tự động / Duyệt kế hoạch trước); bộ duyệt tự động duyệt effect thay requester — sửa "chỉ con người phê duyệt" | Đã xác nhận 03/10/2026 | Accepted — văn bản chờ review PR |
 | [015](015-rooms-and-visible-agent-dialogue.md) | Phòng nhiều người/nhiều agent; trao đổi giữa agent hiện trong hội thoại, điều hướng/dừng từng agent — thay một phần Spec 037/040 | Đã xác nhận 04/10/2026 | Accepted — văn bản chờ review PR |
+| [016](016-template-definitions-and-child-orgs.md) | Định nghĩa Template tách khỏi org; org cha mở org con (space) ghim version, điền slot — thay mục "Một cấp" của ADR 009 §2 | Đã xác nhận 16/10/2026 | Accepted — văn bản chờ review PR |
 
 Dùng [template](template.md) cho quyết định đáng kể về framework, boundary, persistence hoặc contract. Không tạo ADR cho mọi chỉnh sửa nhỏ.
 

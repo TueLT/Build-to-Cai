@@ -13,9 +13,9 @@ roles:
       - {action: agent.read, resource: agent:desk-orchestrator}
       - {action: task.read, resource: agent:desk-orchestrator}
       # Tạo agent mới trong org (Spec 014): chỉ gắn được thứ role này đang có.
-      - {action: agent.create, resource: org:org-sample-b}
+      - {action: agent.create, resource: org:self}
       # Gửi yêu cầu sửa cấu hình agent cho admin duyệt (Spec 058 §12): người giám sát không tự lưu cấu hình.
-      - {action: template.propose, resource: org:org-sample-b}
+      - {action: template.propose, resource: org:self}
       - {action: task.create, resource: role:ops-lead}
       - {action: notification.create, resource: role:ops-lead}
       - {action: task.create, resource: role:field-tech}
@@ -42,10 +42,10 @@ roles:
     # Tài khoản mẫu cho dev/test: cấp đủ quyền để xem và thử mọi màn hình. Template thật nên cấp hẹp hơn.
     # Quyền đọc corpus sinh từ `readers` trong corpora.yaml; quyền dùng tool sinh từ agent.execute (Spec 016).
     permissions:
-      - {action: admin.view, resource: org:org-sample-b}
-      - {action: connector.manage, resource: org:org-sample-b}
-      - {action: agent.create, resource: org:org-sample-b}
-      - {action: role.manage, resource: org:org-sample-b}
+      - {action: admin.view, resource: org:self}
+      - {action: connector.manage, resource: org:self}
+      - {action: agent.create, resource: org:self}
+      - {action: role.manage, resource: org:self}
       - {action: agent.execute, resource: agent:desk-orchestrator}
       - {action: agent.read, resource: agent:desk-orchestrator}
       - {action: agent.configure, resource: agent:desk-orchestrator}

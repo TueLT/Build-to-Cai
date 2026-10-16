@@ -8,7 +8,8 @@ import pytest
 from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry, TemplatePin
 from harness.runtime.openai_model import OpenAIModelPort
 from harness.runtime.skills import requested_skill
-from template.loader import load_template_dir, template_digest
+from template.loader import template_digest
+from tests.template_fixtures import load_template_dir
 from template.model import Skill, Template
 from template.runtime import TemplateAgentRegistry
 from tests.template_fixtures import FIXTURE_TEMPLATES

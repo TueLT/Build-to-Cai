@@ -20,7 +20,8 @@ from integrations.mcp_client import ALLOWED_FOLDERS_HEADER, directory_entry
 from integrations.tool_scopes import ScopeDenied, effective_scope
 from template.connectors import McpParams
 from template.validate import template_warnings
-from template.loader import load_template_dir, template_digest
+from template.loader import template_digest
+from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
 from template.policy import Member, build_template_policy
 from tests.fleet_support import FLEET_TEMPLATE, REPO, fleet_db_session

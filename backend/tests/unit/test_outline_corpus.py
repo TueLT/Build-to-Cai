@@ -26,7 +26,7 @@ from knowledge.retrieval import RetrievalPipeline
 from knowledge.router import FullContextLoader, KnowledgeRouter, bound_corpora
 from runtime_config import ConfigurationError, RetrievalSettings, retrieval_settings
 from template.errors import TemplateError
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.model import Corpus
 from tests.template_fixtures import FIXTURE_TEMPLATES
 

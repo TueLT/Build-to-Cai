@@ -15,7 +15,7 @@ from template.connector_units import (
     effective_level, permits, required_level, template_units, unit_label, unit_of, unit_order,
 )
 from template.errors import TemplateError
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.model import Role, Template
 from template.policy import Member, build_template_policy
 from tests.mcp_support import use_directory

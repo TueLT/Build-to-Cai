@@ -24,7 +24,7 @@ from harness.runtime.types import (
 from integrations.mcp_gateway import COVERING_NOTE, REUSED_NOTE, McpToolGateway, covers
 from persistence.tool_memos import Memo
 from template.errors import TemplateError
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from tests.mcp_support import use_directory
 from tests.template_fixtures import FIXTURE_TEMPLATES
 

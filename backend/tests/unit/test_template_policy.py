@@ -15,7 +15,8 @@ from governance.auth.decision import ReasonCode
 from governance.auth.evaluator import PolicyEvaluator
 from governance.auth.owner import OWNER_ACTIONS
 from governance.auth.scopes import derive_scope_entries, narrow_scope_entries
-from template.loader import load_template_dir, template_digest
+from template.loader import template_digest
+from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
 from template.policy import Member, TemplatePolicyDocument, build_template_policy
 from template.runtime import TemplateAgentRegistry

@@ -11,7 +11,8 @@ from governance.auth.scopes import derive_scope_entries
 from harness.runtime.native_protocol import BUILTIN_FUNCTIONS
 from harness.runtime.types import PermissionChange, TemplateChangeQuery
 from task_services.template_changes import TemplateChangeToolPort, _agent_changes, _merged_ids, _merged_permissions
-from template.loader import load_template_dir, template_digest
+from template.loader import template_digest
+from tests.template_fixtures import load_template_dir
 from template.model import ToolBinding
 from template.people import bind_people, load_people_file
 from template.policy import Member, build_template_policy

@@ -35,7 +35,7 @@ from persistence.checkpoint import postgres_checkpointer
 from persistence.run_configs import load_snapshot
 from persistence.schema import audit_events, corpus_states, effects, template_current, turn_requests
 from template.effects import pinned_template
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
 from template.repository import current_pin, load_template
 from template.store import TemplateStore

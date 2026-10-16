@@ -30,7 +30,7 @@ from tests.sandbox_support import FakeOpenAI, FakeResponse, code_call, container
 from test_effect_routing import api, approve, worker_for  # noqa: F401  (fixture `api`)
 from template.store import TemplateStore
 from persistence.schema import template_current
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 
 # A01 bind 15 skill (tách scheduling-meetings/scheduling-routines) → cap tổng skill phải như .env local (16000);
 # khớp CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS trong test_green_sm_template và .env.

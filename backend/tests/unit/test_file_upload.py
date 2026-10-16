@@ -24,7 +24,8 @@ from runtime_config import (
     ConfigurationError, upload_max_bytes, upload_max_files_per_message, upload_table_preview_rows,
 )
 from template.errors import TemplateError
-from template.loader import check_template, load_template_dir, template_content, template_digest
+from template.loader import check_template, template_content, template_digest
+from tests.template_fixtures import load_template_dir
 from template.model import Template, ToolBinding
 from template.runtime import TemplateAgentRegistry
 from tests.sandbox_support import FakeOpenAI, FakeResponse

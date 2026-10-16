@@ -23,4 +23,4 @@ roles:
     responsibilities: Quản trị platform trong org mẫu; xóa được file của người khác
     reports_to: null
     permissions:
-      - {action: admin.view, resource: org:org-sample-files}
+      - {action: admin.view, resource: org:self}

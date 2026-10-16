@@ -12,8 +12,9 @@ from fastapi.testclient import TestClient
 
 from api.main import create_app
 from template.errors import TemplateError
-from template.loader import export_template_dir, load_template_dir, template_content, template_digest, \
+from template.loader import export_template_dir, template_content, template_digest, \
     template_from_content
+from tests.template_fixtures import load_template_dir
 from tests.template_fixtures import FIXTURE_TEMPLATES
 
 CARD = ('<!--cai-artifact {"title": "Tồn kho theo kho", "description": "Thẻ mẫu", "default_size": "l", '

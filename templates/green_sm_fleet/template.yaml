@@ -5,9 +5,8 @@
 # (2) tài liệu nghiệp vụ và Sheet cấu hình/làm việc trên Google Drive của org (thư mục theo miền, eval/README.md), đọc qua
 #     kết nối Google của org; ghi Sheet qua effect có duyệt.
 # Mục đích vòng đầu: quan sát hành vi agent để hiểu và tinh chỉnh, không ép theo kịch bản mẫu. Xem eval/README.md.
-format_version: 2
+format_version: 3
 template_id: green_sm_fleet
-org_id: org-green-sm
 name: Green SM Fleet Intelligence
 description: >-
   Quản lý đội xe hỏi A01 QUAN_LY_DOI_XE; A01 giao song song cho A02 TINH_TRANG_XE, A03 HA_TANG_SAC, A04 NHU_CAU_KHU_VUC.

@@ -39,7 +39,7 @@ from task_services import workspace as workspace_service
 from task_services.workspace import compact_layout
 from task_services.platform import PlatformServices
 from template.errors import TemplateError
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
 from template.repository import policy_repository
 from template.store import TemplateStore

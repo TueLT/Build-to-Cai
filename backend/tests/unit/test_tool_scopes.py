@@ -20,7 +20,8 @@ from integrations.mcp_gateway import McpToolGateway
 from integrations.tool_scopes import ScopeDenied, effective_scope
 from template.connectors import McpParams
 from template.discovery import scope_issues
-from template.loader import export_template_dir, load_template_dir, template_content, template_from_content
+from template.loader import export_template_dir, template_content, template_from_content
+from tests.template_fixtures import load_template_dir
 from template.model import AgentMember, ConnectorScope, Effect, Template, ToolBinding, ToolManifest
 from template.validate import template_warnings
 from tests.mcp_support import GOOGLE_ENTRY, use_directory

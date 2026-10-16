@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from api.schemas.configuration import AgentSummary, CreateAgentCommand
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.model import AgentMember
 from tests.unit.test_template_loader import TEMPLATES
 

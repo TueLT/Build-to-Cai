@@ -41,7 +41,7 @@ Làm core backend độc lập với kịch bản. Sau spec này:
 **Đã chốt:**
 
 - Chỉ là dữ liệu.
-- Một cấp, thuộc một org.
+- ~~Một cấp, thuộc một org.~~ Thay bởi ADR 016 (16/10/2026): định nghĩa thuộc org gốc; org con ghim version và điền slot.
 - Khai báo role, không chứa người thật.
 - Viết thành file rồi seed; sau lần seed đầu, DB là nguồn sự thật; có lệnh export.
 - Không chứa code, UI, migration hay secret.
