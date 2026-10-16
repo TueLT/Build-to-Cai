@@ -57,11 +57,10 @@ export function TemplateForm() {
   return (
     <>
       <Section>
-        <Grid3>
+        <Grid2>
           <Txt e={e} p="template_id" label={tr('Mã Template')} ro mono />
           <Txt e={e} p="org_id" label={tr('Tổ chức áp dụng')} ro mono />
-          <Txt e={e} p="format_version" label={tr('Phiên bản định dạng file')} ro mono />
-        </Grid3>
+        </Grid2>
         <Txt e={e} p="name" label={tr('Tên hiển thị')} />
         <Txt e={e} p="description" label={tr('Mô tả')} multi rows={3} grow />
       </Section>
