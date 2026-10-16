@@ -1607,6 +1607,14 @@ export const vi = {
     editorLabel: 'Nội dung file memory',
     indexLimits: 'Trần đọc chỉ mục {{path}}: {{lines}} dòng / {{chars}} ký tự (phần đầu được nạp vào context của agent).',
   },
+  // Spec 082: chip agent/skill trong chữ của agent.
+  entityChips: {
+    proposedTitle: 'Đề xuất, chưa tạo: {{name}}',
+    proposedRegion: 'Đề xuất {{name}}',
+    proposedBadge: 'Đề xuất',
+    proposedIntro: 'Agent này mới có trong một đề xuất sửa Template, chưa được duyệt. Cấu hình sau khi duyệt:',
+    openApproval: 'Mở thẻ duyệt',
+  },
   inspector: {
     openSourceConversation: 'Mở cuộc trò chuyện gốc',
     openSourceConversationHint: 'Mở cuộc trò chuyện gốc của công việc này',

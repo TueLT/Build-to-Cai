@@ -16,7 +16,7 @@ import type {
   TaskView,
 } from '../../api/client';
 import { PrivateAnswerNote, RoomBar, SharedAnswerNote, WithheldAnswer, type RunningTask } from './RoomParts';
-import type { AgentOption } from '../../api/useDirectory';
+import { useDirectory, type AgentOption } from '../../api/useDirectory';
 import type { ComposerAttachment } from '../../api/useConversation';
 import { MessageAttachments } from './FileAttachments';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
@@ -56,6 +56,9 @@ import { ConversationComposer, type ConversationComposerHandle } from './Convers
 import { ConversationScrollChrome } from './ConversationScrollChrome';
 import { ConversationRightPane, RoomHeader, type RightPane } from './ConversationPanes';
 import { OpenAgentProfileProvider } from './agentProfileLink';
+import { EntityChipsScope, ProposedChip, ProposedEntityPanel, TaskChip, useProposedEntities, type ProposalRef } from './EntityChips';
+import type { EntityToken } from '../common/entityTokens';
+import type { ProposedEntity } from './proposedEntities';
 import { RegistryAgentProfile } from './RegistryAgentProfile';
 import type { TicketDraft } from './TicketsView';
 import { Markdown } from '../common/Markdown';
@@ -166,6 +169,15 @@ interface ConversationViewProps {
   onOpenAccessSettings?: () => void;
   /** URL đã trỏ tới một hội thoại có sẵn nhưng hội thoại chưa mở xong (deep link): hiện khung chờ, không hiện màn trống. */
   opening?: boolean;
+}
+
+/** Proposal của tin phiếu duyệt còn chờ (`msg:<run>:proposal:<proposal_id>:<revision>`; proposal id có thể chứa ":"). */
+function proposalOfMessage(message: Message): string | null {
+  const prefix = message.run_id ? `msg:${message.run_id}:proposal:` : '';
+  if (!prefix || !message.message_id.startsWith(prefix)) return null;
+  const rest = message.message_id.slice(prefix.length);
+  const end = rest.lastIndexOf(':');
+  return end > 0 ? rest.slice(0, end) : null;
 }
 
 /** Câu chào của màn trống (conversation.greeting.<key>), giữa mascot và khung soạn. Mỗi agent một câu cố định theo id
@@ -733,6 +745,62 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     composerRef.current?.setText((value) => `#${task.number} ${value.replace(/^#\d+\s*/, '')}`);
     composerRef.current?.focus();
   };
+
+  /* Spec 082: chip riêng của hội thoại — `#n` việc của viewer (bấm cuộn tới tin mở việc) và agent/skill mới trong đề xuất
+     Template của trợ lý quản trị (đọc từ thẻ duyệt: còn chờ → chip viền đứt; đã duyệt → chip thường). */
+  const directory = useDirectory();
+  const templateAgents = React.useMemo(() => new Set(directory.agents.flatMap((agent) =>
+    (agent.administers_template ? [agent.agent_id] : []))), [directory.agents]);
+  const proposalRefs = React.useMemo(() => {
+    const refs = new Map<string, ProposalRef>();
+    for (const message of history) {
+      if (message.kind !== 'approval' || isPlanMessage(message) || !templateAgents.has(message.author_ref)) continue;
+      const proposalId = message.decision?.proposal_id ?? proposalOfMessage(message);
+      if (!proposalId) continue;
+      const key = `${proposalId}:${message.decision?.choice ?? 'pending'}`;
+      refs.set(key, { proposalId, key });
+    }
+    return [...refs.values()];
+  }, [history, templateAgents]);
+  const proposals = useProposedEntities(proposalRefs, currentPersona.id);
+  const proposedByRef = React.useMemo(() => {
+    const byRef = new Map<string, ProposedEntity>();
+    for (const proposal of proposals) {
+      if (proposal.status !== 'pending') continue;
+      for (const entity of proposal.entities) byRef.set(`proposed:${entity.section}:${entity.id}`, entity);
+    }
+    return byRef;
+  }, [proposals]);
+  const scopeTokenList: EntityToken[] = myTasks.map((task) => ({ token: `#${task.number}`, ref: `task:${task.number}` }));
+  for (const proposal of proposals) {
+    if (proposal.status !== 'pending' && proposal.status !== 'approved') continue;
+    for (const entity of proposal.entities) {
+      const ref = proposal.status === 'pending' ? `proposed:${entity.section}:${entity.id}`
+        : `${entity.section === 'agents' ? 'agent' : 'skill'}:${entity.id}`;
+      scopeTokenList.push({ token: entity.id, ref }, ...(entity.name ? [{ token: entity.name, ref }] : []));
+    }
+  }
+  // So theo nội dung: `myTasks` đổi tham chiếu mỗi lần có cập nhật run, còn token thì hiếm khi đổi (tránh parse lại markdown).
+  const scopeTokenKey = scopeTokenList.map((item) => `${item.ref}\u0000${item.token}`).join('\u0001');
+  const scopeTokens = React.useMemo(() => scopeTokenList, [scopeTokenKey]);
+  const chipHandlers = useRef({ myTasks, proposedByRef, jumpToMessage, openApproval, setRightPane });
+  chipHandlers.current = { myTasks, proposedByRef, jumpToMessage, openApproval, setRightPane };
+  const renderScopedChip = React.useCallback((ref: string, text: string): React.ReactNode | undefined => {
+    const handlers = chipHandlers.current;
+    if (ref.startsWith('task:')) {
+      const number = Number(ref.slice('task:'.length));
+      const opening = handlers.myTasks.find((task) => task.number === number)?.opening;
+      return <TaskChip number={number} text={text}
+        onClick={opening ? () => chipHandlers.current.jumpToMessage(opening.message_id) : undefined} />;
+    }
+    if (!ref.startsWith('proposed:')) return undefined;
+    const entity = handlers.proposedByRef.get(ref);
+    if (!entity) return text;
+    return <ProposedChip entity={entity} text={text} onClick={() => (entity.section === 'agents'
+      ? chipHandlers.current.setRightPane({ kind: 'proposed', ref })
+      : chipHandlers.current.openApproval(entity.proposalId))} />;
+  }, []);
+
   const rootRef = useRef<HTMLDivElement>(null);
   const pauseNow = useRef<() => void>(() => {});
   pauseNow.current = () => { if (runningRequest) onPauseRequest?.(runningRequest); };
@@ -1552,6 +1620,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   return (
     <MentionColorProvider hueOf={personHue}>
     <OpenAgentProfileProvider onOpen={openAgentProfile}>
+    <EntityChipsScope tokens={scopeTokens} render={renderScopedChip}>
     <div ref={rootRef} data-chat-layout={chatLayout}
       className={`relative flex h-[calc(100dvh-var(--chrome-top)-0.75rem)] w-full gap-3 ${chatLayout === 'wide' && !isEmpty ? 'chat-wide' : ''}`}>
     {/* Spec 062 (D19, D22): nguồn của vết theo thời gian — không vẽ gì. */}
@@ -1700,8 +1769,14 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           onClose={() => setRightPane(null)} onSelectAgent={openAgentProfile}
           onSelectTask={(task) => onOpenTask?.(task)} onStartConversation={onStartAgentConversation}
           onConfigureAgent={onConfigureAgent} onOpenConversation={onOpenConversationById} />
-      )} />
+      )}
+      renderProposed={(ref) => {
+        const entity = proposedByRef.get(ref);
+        return entity ? <ProposedEntityPanel key={ref} entity={entity} onClose={() => setRightPane(null)}
+          onOpenApproval={openApproval} /> : null;
+      }} />
     </div>
+    </EntityChipsScope>
     </OpenAgentProfileProvider>
     </MentionColorProvider>
   );

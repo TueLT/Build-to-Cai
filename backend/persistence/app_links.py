@@ -3,7 +3,7 @@
 `sanitize_message_links` chạy trong transaction ghi tin (`PgRunStore._publish_message`, `run_activity._append_message`):
 link ticket chỉ giữ khi số ticket có trong org của run, link hội thoại chỉ giữ khi hội thoại có trong org và chưa bị xóa;
 link trang đã qua danh sách đóng của `domain.app_links`. Link không giữ chỉ còn nhãn. Kiểm tồn tại theo org, không theo
-người xem: bấm link không cấp quyền, trang đích vẫn kiểm quyền (web hiện chip xám khi người xem không có quyền).
+người xem: bấm link không cấp quyền, trang đích vẫn tự kiểm quyền của người xem.
 """
 
 import logging

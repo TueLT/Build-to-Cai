@@ -49,6 +49,8 @@ import { ConversationView } from './components/workspace/ConversationView';
 import { threadIdFromPath, threadPath } from './components/workspace/AgentThreads';
 import { TasksView, type TaskScope } from './components/workspace/TasksView';
 import { ticketNumber, useAdminAccessState, useTicketAccess } from './components/workspace/accessProbes';
+import { EntityChipsProvider } from './components/workspace/EntityChips';
+import { OpenAgentProfileProvider } from './components/workspace/agentProfileLink';
 import type { TicketDraft } from './components/workspace/TicketsView';
 import { AdminAssistantContext, type AdminAssistant } from './components/workspace/adminAssistant';
 import { AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, MembersView, PageFallback, SettingsView, TelegramLinkPanel, TicketsView }
@@ -105,19 +107,20 @@ function navPageFromPath(pathname: string): NavPage {
 }
 
 /** Trang Quản trị; thông báo "có yêu cầu sửa Template" mở thẳng tab duyệt qua `state.adminTab`. "Sửa trong Template"
- * ở ma trận Policy theo actor mở trang Template ở agent đó (`state.focusAgent`). */
+ * ở ma trận Policy theo actor mở trang Template ở agent đó (`state.focusAgent`). Link `cai:page/admin/<tab>` trong chữ
+ * của agent (Spec 083) gửi kèm `nonce`: đang ở Quản trị vẫn chuyển sang tab đó (dựng lại view với tab mới). */
 function AdminRoute({ devUser }: { devUser: string }) {
-  const state = useLocation().state as { adminTab?: string } | null;
+  const state = useLocation().state as { adminTab?: string; nonce?: number } | null;
   const navigate = useNavigate();
-  return <AdminView devUser={devUser} initialTab={state?.adminTab}
+  return <AdminView key={state?.nonce ?? 0} devUser={devUser} initialTab={state?.adminTab}
     onOpenTemplate={(agentId) => navigate('/template', { state: { focusAgent: agentId, nonce: Date.now() } })} />;
 }
 
-/** Trang Template của admin (mục ở thanh bên); `state.focusAgent` mở thẳng agent đó. */
+/** Trang Template của admin (mục ở thanh bên); `state.focusAgent` / `state.focusSkill` (chip skill, Spec 082) mở thẳng mục đó. */
 function TemplateRoute({ devUser }: { devUser: string }) {
-  const state = useLocation().state as { focusAgent?: string; nonce?: number } | null;
-  const focus = useMemo(() => (state?.focusAgent ? { id: `agent:${state.focusAgent}`, nonce: state.nonce ?? 0 } : null),
-    [state?.focusAgent, state?.nonce]);
+  const state = useLocation().state as { focusAgent?: string; focusSkill?: string; nonce?: number } | null;
+  const focusId = state?.focusAgent ? `agent:${state.focusAgent}` : state?.focusSkill ? `skill:${state.focusSkill}` : null;
+  const focus = useMemo(() => (focusId ? { id: focusId, nonce: state?.nonce ?? 0 } : null), [focusId, state?.nonce]);
   return <AdminTemplatePage devUser={devUser} focus={focus} />;
 }
 
@@ -700,6 +703,9 @@ function WorkspaceApp({
         <PinnedAgentsContext.Provider value={pinnedAgents}>
           <ApprovalModeContext.Provider value={approvalMode}>
             <WorkspaceStreamContext.Provider value={stream}>
+              <EntityChipsProvider devUser={devUser} templateAccess={canViewAdmin}>
+              {/* Chip agent trong chữ (Spec 082) ngoài màn hội thoại mở Inspector; màn hội thoại tự cấp khung phải. */}
+              <OpenAgentProfileProvider onOpen={isInspectorRelevantPage ? handleSelectRegistryAgent : null}>
               <div
                 className={`app-shell${sidebarWidth.resizing || inspectorWidth.resizing ? ' panel-resizing' : ''}`}
                 style={{ '--sidebar-width': `${sidebarWidth.width}px` } as React.CSSProperties}
@@ -1032,6 +1038,8 @@ function WorkspaceApp({
                   />
                 )}
               </div>
+              </OpenAgentProfileProvider>
+              </EntityChipsProvider>
             </WorkspaceStreamContext.Provider>
           </ApprovalModeContext.Provider>
         </PinnedAgentsContext.Provider>

@@ -1601,6 +1601,14 @@ export const en: Translations = {
     editorLabel: 'Memory file content',
     indexLimits: 'Read limits of {{path}}: {{lines}} lines / {{chars}} chars (the head is injected into the agent\'s context).',
   },
+  // Spec 082: agent/skill chips in agent text.
+  entityChips: {
+    proposedTitle: 'Proposed, not created yet: {{name}}',
+    proposedRegion: 'Proposed {{name}}',
+    proposedBadge: 'Proposed',
+    proposedIntro: 'This agent only exists in a Template change that has not been approved yet. Its configuration once approved:',
+    openApproval: 'Open approval card',
+  },
   inspector: {
     openSourceConversation: 'Open source conversation',
     openSourceConversationHint: 'Open the conversation this task came from',
