@@ -10509,6 +10509,18 @@
             "title": "Requester Id",
             "type": "string"
           },
+          "result_task_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Task Id"
+          },
           "run_id": {
             "anyOf": [
               {

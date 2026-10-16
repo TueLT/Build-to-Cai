@@ -1,10 +1,10 @@
 # SPEC 085 — Agent nhận lại kết quả việc đã giao qua effect
 
-- Trạng thái: **Draft, chờ owner duyệt.** Câu hỏi mở đã chốt với owner ngày 16/10/2026 (mục "Quyết định"). Không triển
-  khai trước khi spec được duyệt.
+- Trạng thái: **Đã duyệt, đã triển khai trên PR #208, chờ review.** Câu hỏi mở đã chốt với owner ngày 16/10/2026 (mục
+  "Quyết định").
 - Issue/PR: issue #119 (A01 không làm gì sau khi trưởng xưởng báo xong việc được giao).
 - Owner và nhóm phối hợp: BE (persistence, queue, worker, Template), FE (chat).
-- Người/ngày phê duyệt: chưa có. Owner chọn hướng "platform mở lượt mới" và chốt 4 câu hỏi ngày 16/10/2026.
+- Người/ngày phê duyệt: owner, 16/10/2026 (chọn hướng "platform mở lượt mới", chốt 4 câu hỏi, rồi yêu cầu triển khai).
 - Quyết định nền: [Spec 009](009-platform-core.md) §3 và §5 (assignment, effect `kind: task`),
   [Spec 054](054-approval-modes-and-live-progress.md) và [ADR 014](../decisions/014-approval-classifier-auto-mode.md) (chế
   độ duyệt, bộ duyệt tự động, `always_ask_human`), [Spec 055](055-rooms-and-agent-dialogue.md) §4 (hàng đợi theo
@@ -106,8 +106,8 @@ sequenceDiagram
 
 ### 1. Template
 
-- `Effect.wake_agent_on_result: bool = False` (`backend/template/model.py`), chỉ hợp lệ với `kind: task`
-  (`backend/template/validate.py` từ chối với `kind: tool`). Không ghi khi `false`, như `always_ask_human`, để digest
+- `Effect.wake_agent_on_result: bool = False` (`backend/template/model.py`), chỉ hợp lệ với `kind: task` (validator của
+  model từ chối với `kind: tool`, nên mọi đường nạp Template đều bị chặn). Không ghi khi `false`, như `always_ask_human`, để digest
   Template cũ không đổi.
 - Giá trị lấy từ effect đã pin của run đề xuất (như mọi cấu hình run), không lấy từ Template hiện hành lúc có kết quả.
 - `templates/green_sm_fleet/effects.yaml`: bật cho `task_assign`.
@@ -115,7 +115,8 @@ sequenceDiagram
 ### 2. Đánh dấu lúc tạo task
 
 `_apply_task` ghi `tasks.wake_state = 'pending'` khi effect đã pin bật `wake_agent_on_result`; còn lại để `NULL`. Cột
-mới, migration kế tiếp:
+mới, migration 0070 (`down_revision = 0066`; các nhánh chưa merge đang dùng 0067–0069, nhánh nào merge sau phải nối lại
+`down_revision`):
 
 - `tasks.wake_state TEXT NULL`, CHECK `pending | enqueued | skipped | undeliverable`; index một phần trên
   `wake_state = 'pending'`.
@@ -124,15 +125,20 @@ mới, migration kế tiếp:
 
 ### 3. Bước worker "task result turns"
 
-Bước mới trong vòng worker, cạnh `routine tick` (`backend/harness/coordination/runner.py:1278`). Mỗi vòng xử lý một số task
-`wake_state = 'pending'` đã có `human_result`, khóa hàng bằng `FOR UPDATE SKIP LOCKED`, mỗi task một transaction:
+Bước mới trong vòng worker, ngay sau `routine tick` (`backend/harness/coordination/runner.py`), code ở
+`backend/task_services/task_result_turns.py`. Mỗi vòng xử lý tối đa 20 task `wake_state = 'pending'` đã ở trạng thái kết
+thúc, khóa hàng bằng `FOR UPDATE SKIP LOCKED`, mỗi task một savepoint (như routine tick: task lỗi chỉ log, thử lại vòng
+sau):
 
 - `human_result.reason != 'submitted'` (requester hủy…) → `skipped`.
 - Tìm hội thoại gốc: `tasks.source_run_id` → `runs`, leo `parent_run_id` tới run gốc → `runs.request_id` →
   `turn_requests` (`conversation_id`, `requester_id`, `target_agent_id`). Đây cũng là đường mà `_RUN_MODE_SQL`
   (`backend/harness/coordination/approval_mode.py:42`) đang dùng.
-- Không mở được lượt → `undeliverable`, không tạo request. Các trường hợp: hội thoại đã xóa, requester không còn quyền đọc
-  hội thoại hoặc `agent.execute` trên agent, agent bị tắt, org không còn Template. Requester nhận thông báo chuông
+- Không mở được lượt → `undeliverable`, không tạo request. Các trường hợp (mã lý do trong audit): không tìm thấy request
+  gốc (`origin_not_found`), hội thoại đã xóa (`conversation_not_found`/`conversation_deleted`), requester không còn ở org
+  (`requester_not_in_org`) hoặc mất quyền ghi hội thoại hay `agent.execute` (mã lỗi của `authorize`), agent bị tắt
+  (`agent_disabled`), org không còn Template (`template_not_configured`). Quyền kiểm qua `PlatformServices.authorize` (có
+  audit), với digest bind task → hội thoại, agent. Requester nhận thông báo chuông
   `task.result` trỏ tới task ("<người nhận> đã báo xong việc «<tiêu đề>»"), kèm audit `task.result_turn` với
   `decision=deny` và mã lý do.
 - Mở được → enqueue request trong cùng transaction (§4) → `enqueued`, audit `task.result_turn` với `decision=allow`.
@@ -162,8 +168,9 @@ lọc.
 ### 5. Ngữ cảnh cho agent
 
 - `objective` của run gốc là câu của tin mở lượt.
-- History như lượt thường (gồm lượt giao việc trước đó, nếu nằm trong cửa sổ hoặc bản tóm tắt), mở đầu bằng một khối kết
-  quả việc, dựng giống `_follow_up_history` (`backend/task_services/platform.py:1462`):
+- History như lượt thường (gồm lượt giao việc trước đó, nếu nằm trong cửa sổ hoặc bản tóm tắt), kết thúc bằng một khối
+  kết quả việc do `system:<org>` viết (`_task_result_history`, dựng giống `_follow_up_history` trong
+  `backend/task_services/platform.py`):
   - việc đã giao: payload effect đã duyệt;
   - người đề xuất: agent đã đề xuất effect, khác agent của request gốc khi effect do agent con đề xuất;
   - người nhận, `outcome`, `summary`, `refs`.
@@ -175,8 +182,8 @@ lọc.
 
 ### 6. UI
 
-- Tin của `system:<org>` hiện thành dòng mờ giữa hội thoại (không phải bong bóng của requester), có link tới việc
-  (`/tasks`, theo `result_task_id` trên `RequestView`).
+- Tin của `system:<org>` hiện thành dòng mờ giữa hội thoại (không phải bong bóng của requester, không avatar), có nút
+  "Xem việc" mở chi tiết việc theo `result_task_id` trên `RequestView`.
 - Lượt mới có thẻ việc ghim `#n` và nút Dừng như việc do người gửi.
 - Chuông: thêm kind `task.result` vào `KNOWN_KINDS` (`apps/web/src/components/workspace/NotificationBell.tsx`), mở trang
   việc.
@@ -192,14 +199,16 @@ lọc.
 
 - BE:
   - `backend/persistence/schema.py`, migration mới;
-  - `backend/persistence/effect.py` (`_apply_task`), `backend/persistence/queue.py`;
-  - `backend/harness/coordination/worker.py`, `runner.py` (bước mới);
-  - `backend/template/model.py`, `validate.py`;
+  - `backend/persistence/effect.py` (`_apply_task`), `backend/persistence/queue.py` (`enqueue_task_result_turn`);
+  - `backend/task_services/task_result_turns.py` (mới), `backend/harness/coordination/runner.py` (bước mới);
+  - `backend/template/model.py`;
   - `backend/task_services/platform.py` (khối history);
   - `backend/harness/runtime/native_protocol.py`, `messages.py` (câu cố định);
   - `backend/api/schemas/views.py`, `mappers.py` (`RequestView.result_task_id`).
-- FE: `apps/web/src/components/workspace/ConversationView.tsx` (dòng hệ thống),
-  `NotificationBell.tsx`, i18n `vi.ts`/`en.ts`.
+- FE: `apps/web/src/components/workspace/ConversationView.tsx`, `ConversationParts.tsx` (dòng hệ thống), `App.tsx` (mở
+  việc), `NotificationBell.tsx`, trình sửa Template (`templateEditor/forms.tsx`, `docs.ts`, `en.ts`), i18n `vi.ts`/`en.ts`;
+  contract sinh lại (`contracts/openapi.json`, `apps/web/src/api/schema.d.ts`).
+- Tài liệu: `docs/guides/template-guide.md`.
 - Template: `templates/green_sm_fleet/effects.yaml`, `agents/gsm-quan-ly-doi-xe.yaml`.
 - Test: unit (model/validate, câu cố định), `backend/tests/integration` (worker, queue, migration), Vitest (dòng hệ thống,
   chuông).
@@ -237,10 +246,23 @@ lọc.
 
 ## Verification
 
-- Dự kiến: pytest unit; `npm run test:db` cho worker/queue/migration (chạy được ở cloud với PostgreSQL 16 + pgvector);
-  `npm run test:api`; Vitest cho dòng hệ thống và chuông; `npm run build`.
-- Dự kiến: replay model thật trên máy owner, đếm số lần A01 làm đủ chuỗi kiểm tra rồi báo.
-- Chưa chạy gì: spec chưa duyệt.
+Đã chạy (cloud, PostgreSQL 16 + pgvector, model scripted):
+
+- `backend/tests/integration/test_effect_task_result_turn.py` (6 test): mở đúng một lượt (requester, agent, `#n`,
+  `result_task_id`, tác giả `system:<org>`, không chép `summary`, audit allow, `_requester_messages` không thấy tin, API trả
+  `result_task_id`, worker chạy lượt và model nhận khối kết quả); chế độ duyệt hiện hành của requester; requester hủy →
+  `skipped`; hội thoại đã xóa → `undeliverable` + thông báo `task.result` + audit deny; effect không bật cờ → `NULL`; hai
+  tick song song → một request.
+- `backend/tests/unit/test_effect_task_result_turn.py` (cờ chỉ ghi khi bật, từ chối trên `kind: tool`, câu cố định),
+  `test_green_sm_template.py` (chỉ `task_assign` bật cờ), `test_migrations.py` (0070).
+- `npm run test:api` (toàn bộ backend, gồm integration): 2307 passed, 3 skipped (trước khi thêm test chế độ duyệt; test
+  này pass riêng). `npm test`: 780 passed. `npm run typecheck`, `npm run build`: pass.
+
+Chưa chạy:
+
+- `npm run test:e2e` (cần máy local).
+- Replay model thật trên máy owner: A01 nhận kết quả xưởng, kiểm A02/A04, báo trước và sau. Test scripted không phải bằng
+  chứng hành vi nghiệp vụ.
 
 ## Giả định
 
@@ -250,4 +272,11 @@ lọc.
 
 ## Kết quả review
 
-Chờ owner duyệt trên PR.
+Triển khai khớp thiết kế, với các điểm cụ thể hóa sau:
+
+- Kiểm `wake_agent_on_result` trên `kind: tool` nằm ở validator của `Effect` (`model.py`), không ở `validate.py`.
+- Mỗi task xử lý trong một savepoint của transaction khóa hàng, thay vì transaction riêng.
+- Khối kết quả là mục cuối của history (ngay trước tin mở lượt), không phải mục đầu.
+- Trình sửa Template có công tắc cho cờ (chỉ hiện với effect không phải tool).
+
+Chờ owner review PR #208.

@@ -55,6 +55,10 @@ RUN_STATUSES = ("queued", "running", "waiting_children", "waiting_human", "succe
 # `parent` (Spec 055 §5, migration 0048): lý do chờ của run `waiting_parent` (wait `<run>:ask_parent:<n>`).
 WAIT_REASONS = ("approval", "access", "input", "paused", "provider_backoff", "parent")
 TASK_STATUSES = ("open", "in_progress", "waiting", "completed", "failed", "cancelled")
+# Spec 085 (migration 0070): task do effect bật `wake_agent_on_result` tạo — `pending` chờ kết quả của người nhận;
+# `enqueued` đã mở lượt mới cho agent; `skipped` kết quả không đánh thức (requester hủy…); `undeliverable` không mở được
+# lượt (hội thoại đã xóa, mất quyền, agent tắt…). NULL = task không đánh thức agent.
+TASK_WAKE_STATES = ("pending", "enqueued", "skipped", "undeliverable")
 # Spec 004 chưa có enum trạng thái request; đây là đề xuất tối thiểu cho queue FIFO.
 # `failed`: dead letter sau khi hết lượt xử lý (B5, migration 0017), kèm `failure_code`.
 REQUEST_STATUSES = ("queued", "active", "finished", "cancelled", "failed")
@@ -371,6 +375,11 @@ turn_requests.append_column(Column("follow_up_assignment_id", Text))
 # request tiếp nối việc của agent con, request hệ thống, request cũ.
 turn_requests.append_column(Column("task_number", Integer))
 turn_requests.append_constraint(CheckConstraint("task_number IS NULL OR task_number >= 1", name="task_number"))
+# Spec 085 (migration 0070): task do effect tạo mà kết quả của người nhận đã mở request này (lượt do platform mở, tin
+# của `system:<org>`); NULL = request thường. Unique: một task mở tối đa một request, kể cả khi hai worker chạy song song.
+turn_requests.append_column(Column("result_task_id", Text))
+Index("uq_turn_requests_org_id_result_task_id", turn_requests.c.org_id, turn_requests.c.result_task_id, unique=True,
+      postgresql_where=text("result_task_id IS NOT NULL"))
 # Spec 062 §4 (migration 0058, thay unique index một-request-active của 0047): một requester tới
 # `CAI_MAX_ACTIVE_REQUESTS_PER_REQUESTER` request active trong một conversation — trần kiểm ở claim dưới khóa advisory
 # theo (org, conversation, requester); index này cho câu đếm.
@@ -419,6 +428,11 @@ Index("ix_tasks_source_run_id", tasks.c.source_run_id)
 tasks.append_column(_created_seq())
 Index("ix_tasks_org_id_requester_id_created_seq", tasks.c.org_id, tasks.c.requester_id, tasks.c.created_seq)
 Index("ix_tasks_org_id_assignee_ref_created_seq", tasks.c.org_id, tasks.c.assignee_ref, tasks.c.created_seq)
+# Spec 085 (migration 0070): đánh thức agent đã đề xuất effect khi người nhận gửi kết quả (`TASK_WAKE_STATES`).
+tasks.append_column(Column("wake_state", Text))
+tasks.append_constraint(CheckConstraint(f"wake_state IS NULL OR {_in('wake_state', TASK_WAKE_STATES)}",
+                                        name="wake_state"))
+Index("ix_tasks_wake_pending", tasks.c.created_seq, postgresql_where=text("wake_state = 'pending'"))
 
 runs = Table(
     "runs",

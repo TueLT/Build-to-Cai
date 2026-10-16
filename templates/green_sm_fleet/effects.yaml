@@ -25,6 +25,8 @@ effects:
     requires_approval: true
     # Việc tạo cho người khác: quản lý luôn tự duyệt, không để bộ duyệt tự động quyết ở chế độ Tự động (issue #119).
     always_ask_human: true
+    # Spec 085: trưởng xưởng báo xong (hoặc không làm được) → A01 có lượt mới trong hội thoại gốc để kiểm lại và báo.
+    wake_agent_on_result: true
     description: >-
       A01 giao cho trưởng xưởng các việc về xe sửa chữa/chờ phụ tùng/chờ bàn giao/lịch xưởng khi requester yêu cầu giao
       việc; duyệt = tạo đúng các việc này cho trưởng xưởng

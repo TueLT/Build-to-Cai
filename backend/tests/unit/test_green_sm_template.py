@@ -369,6 +369,8 @@ def test_effects_skills_and_shift_start_triggers(loaded):
     assert {effect.effect_type: effect.recipient_role for effect in template.effects if effect.kind == "task"} == {
         "fleet_send_alert": "quan-ly-doi-xe", "task_assign": "truong-xuong"}
     assert all(effect.requires_approval for effect in template.effects)
+    # Spec 085 (issue #119): trưởng xưởng báo kết quả → A01 có lượt mới để kiểm lại và báo; chỉ task_assign bật.
+    assert [effect.effect_type for effect in template.effects if effect.wake_agent_on_result] == ["task_assign"]
     # Spec 057 §5: lịch họp (A01) — effect ghi lịch cá nhân, người yêu cầu luôn tự duyệt, chỉ mời người trong org.
     assert members[A01].effects[-3:] == ("calendar_create_event", "calendar_update_event", "calendar_delete_event")
     assert not any(effect.startswith("lich_hop_") for agent_id in (A02, A03, A04, A05) for effect in members[agent_id].effects)

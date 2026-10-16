@@ -4921,6 +4921,8 @@ export interface components {
       request_id: string;
       /** Requester Id */
       requester_id: string;
+      /** Result Task Id */
+      result_task_id?: string | null;
       /** Run Id */
       run_id?: string | null;
       /** Status */
