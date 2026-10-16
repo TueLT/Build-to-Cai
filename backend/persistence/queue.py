@@ -265,6 +265,62 @@ class TurnQueue:
                 )
         return result
 
+    @staticmethod
+    def enqueue_task_result_turn(
+        conn: Connection,
+        *,
+        org_id: str,
+        conversation_id: str,
+        requester_id: str,
+        target_agent_id: str,
+        author_ref: str,
+        text_body: str,
+        result_task_id: str,
+        correlation_id: str,
+    ) -> EnqueueResult:
+        """Spec 085: lượt platform mở khi người nhận gửi kết quả cho task do effect tạo — message của `author_ref` (tác giả
+        hệ thống, không phải requester) + một request `queued` cho agent của request gốc, trong transaction của caller.
+
+        Như `enqueue`: khóa hội thoại (đã xóa → `ConversationNotFound`), `enqueue_sequence`, số việc `#n`, pin chế độ
+        duyệt hiện hành của requester (Spec 054 §1), outbox. Không có Idempotency-Key: `turn_requests.result_task_id`
+        unique nên một task mở tối đa một request (lần hai lỗi `IntegrityError`, caller rollback)."""
+        locked = conn.execute(
+            select(conversations.c.deleted_at)
+            .where(conversations.c.org_id == org_id, conversations.c.conversation_id == conversation_id)
+            .with_for_update()
+        ).one_or_none()
+        if locked is None or locked.deleted_at is not None:
+            raise ConversationNotFound(conversation_id)
+        message_seq = TurnQueue._next(conn, messages.c.sequence, messages.c.conversation_id, conversation_id)
+        enqueue_seq = TurnQueue._next(
+            conn, turn_requests.c.enqueue_sequence, turn_requests.c.conversation_id, conversation_id
+        )
+        task_number = (conn.execute(
+            select(func.max(turn_requests.c.task_number)).where(
+                turn_requests.c.org_id == org_id, turn_requests.c.conversation_id == conversation_id)
+        ).scalar() or 0) + 1
+        message_id, request_id = _new_id("msg"), _new_id("req")
+        conn.execute(insert(messages).values(
+            message_id=message_id, org_id=org_id, conversation_id=conversation_id, sequence=message_seq,
+            author_ref=author_ref, request_id=request_id, text=text_body,
+        ))
+        conn.execute(insert(turn_requests).values(
+            request_id=request_id, org_id=org_id, conversation_id=conversation_id, requester_id=requester_id,
+            enqueue_sequence=enqueue_seq, message_id=message_id, target_agent_id=target_agent_id,
+            approval_mode=effective_approval_mode(conn, org_id, requester_id), task_number=task_number,
+            result_task_id=result_task_id,
+        ))
+        audience = {"conversation_id": conversation_id}
+        append_event(conn, org_id=org_id, aggregate_type="message", aggregate_id=message_id,
+                     event_type="message.created",
+                     payload={"conversation_id": conversation_id, "message_id": message_id, "sequence": message_seq},
+                     audience=audience, correlation_id=correlation_id)
+        append_event(conn, org_id=org_id, aggregate_type="request", aggregate_id=request_id, aggregate_version=0,
+                     event_type="request.status_changed",
+                     payload={"request_id": request_id, "conversation_id": conversation_id, "status": "queued"},
+                     audience=audience, correlation_id=correlation_id)
+        return EnqueueResult(request_id, message_id, conversation_id, replayed=False, request_ids=(request_id,))
+
     def claim_next(
         self, *, org_id: str | None = None, lease_seconds: float = DEFAULT_LEASE_SECONDS
     ) -> ClaimedRequest | None:

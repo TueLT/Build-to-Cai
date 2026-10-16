@@ -100,6 +100,12 @@ export function retryingOwnRequests(requests: RequestView[], viewerId: string): 
     && !!request.next_attempt_at);
 }
 
+/** Spec 085: ref của principal hệ thống của org (`system:<org>`) — tác giả của tin mở lượt khi người nhận gửi kết quả việc
+ * giao qua effect. */
+export function isSystemRef(ref: string | null | undefined): boolean {
+  return !!ref && ref.startsWith('system:');
+}
+
 /** Spec 045: request active của chính viewer đang dừng (`pausing`) hoặc đã dừng (`paused`). */
 export function pausedOwnRequest(requests: RequestView[], viewerId: string): RequestView | undefined {
   return requests.find((request) => request.status === 'active' && request.requester_id === viewerId && !!request.pause_state);

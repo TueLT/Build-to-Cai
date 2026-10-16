@@ -131,6 +131,7 @@ from persistence.tasks import PgInvestigationTaskSink
 from task_services.human_tasks import PgHumanAssignmentPort
 from task_services.platform import PlatformServices, Denied
 from task_services.routines import RoutineServices
+from task_services.task_result_turns import TaskResultTurns
 from task_services.rooms import PgMemberQuestions
 from template.effects import PgEffectCatalog, evidence_rules_for, template_version
 from template.repository import disabled_agent_ids, policy_repository
@@ -1263,6 +1264,8 @@ def main() -> None:
     engine = create_engine_from_env()
     dispatcher = OutboxDispatcher(engine)
     routines = RoutineServices(PlatformServices(engine, policies=policy_repository(engine)))
+    # Spec 085: kết quả của người nhận cho task do effect tạo mở lượt mới cho agent.
+    result_turns = TaskResultTurns(routines.platform)
     cleaner = None
     sandbox_cfg = settings.sandbox
     if sandbox_cfg is not None and sandbox_cfg.enabled and sandbox_cfg.exec_mode:
@@ -1308,6 +1311,7 @@ def main() -> None:
             # Mỗi bước độc lập: lỗi của một bước (hoặc một item — worker tự xử lý lỗi từng lượt,
             # B5) không chặn routine tick, request khác hay việc phát outbox.
             run_stage("routine tick", lambda: routines.tick(org_id=settings.org_id))
+            run_stage("task result turns", lambda: result_turns.tick(org_id=settings.org_id), [])
             for reclaimed in run_stage("reclaim lease", worker.reclaim_expired, []):
                 logger.warning("lease hết hạn: request %s -> %s", reclaimed.request_id, reclaimed.status)
             processed = run_stage("claim request", worker.poll_once)

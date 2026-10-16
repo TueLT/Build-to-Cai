@@ -699,6 +699,24 @@ effects: [log_ticket_action]
 - Approval rule khác của Template (corpus `requires_approval`, giao việc cho người theo `interaction_rules`) luôn chờ người,
   không qua bộ duyệt tự động.
 
+**Agent nhận lại kết quả việc đã giao (`wake_agent_on_result`, Spec 085):**
+
+```yaml
+  - effect_type: giao_viec_xuong
+    recipient_role: truong-xuong
+    requires_approval: true
+    always_ask_human: true
+    wake_agent_on_result: true        # mặc định false; chỉ kind: task
+```
+
+- Người nhận gửi kết quả (`done` hoặc `cannot_do`) cho task effect này tạo → platform mở một lượt mới cho agent của request
+  gốc trong hội thoại gốc. Tin mở lượt do hệ thống viết; kết quả nằm cuối history dưới dạng dữ liệu. Lượt chạy dưới quyền
+  và chế độ duyệt hiện hành của requester, có số việc `#n`.
+- Requester tự hủy việc thì không mở lượt. Không mở được (hội thoại đã xóa, requester mất quyền, agent tắt) → requester
+  nhận thông báo "Kết quả việc đã giao".
+- Viết chỉ dẫn của agent cho lượt này: kiểm lại bằng tool/agent trước khi báo, lời người nhận chưa phải bằng chứng.
+- Không khai thì không ghi vào nội dung Template (digest Template cũ không đổi).
+
 ### 4.8a. Built-in routine, thông báo, memory (Spec 063 §3)
 
 Khai trong `tools.yaml` (chỉ `tool_id` + `description`, không connector) rồi thêm vào `tools:` của agent:

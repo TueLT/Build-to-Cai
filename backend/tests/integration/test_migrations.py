@@ -924,3 +924,31 @@ def test_0069_moves_stored_data_to_artifact_names_and_back(engine, alembic_confi
                 conn.execute(text(f"DELETE FROM {table} WHERE org_id = 'org-0069'"))
                 if table in immutable:
                     conn.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER {immutable[table]}"))
+
+
+def test_0070_effect_task_result_turn_columns(engine, alembic_config):
+    """0070 thêm `tasks.wake_state` (CHECK, index `pending`) và `turn_requests.result_task_id` (unique khi khác NULL);
+    hạ cấp bỏ cả hai."""
+
+    def column(conn, table: str, name: str) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = :table"
+                                      " AND column_name = :name"), {"table": table, "name": name}).scalar_one())
+
+    def index(conn, name: str) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM pg_indexes WHERE indexname = :name"),
+                                 {"name": name}).scalar_one())
+
+    with engine.connect() as conn:
+        assert column(conn, "tasks", "wake_state") and column(conn, "turn_requests", "result_task_id")
+        assert index(conn, "ix_tasks_wake_pending") and index(conn, "uq_turn_requests_org_id_result_task_id")
+    with pytest.raises(DBAPIError, match="ck_tasks_wake_state"), engine.begin() as conn:
+        conn.execute(text("INSERT INTO tasks (task_id, org_id, requester_id, assignee_ref, objective, wake_state) "
+                          "VALUES ('task-0070', 'org-0070', 'u', 'v', 'o', 'other')"))
+    command.downgrade(alembic_config, "0069")
+    try:
+        with engine.connect() as conn:
+            assert not column(conn, "tasks", "wake_state") and not column(conn, "turn_requests", "result_task_id")
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert column(conn, "tasks", "wake_state") and column(conn, "turn_requests", "result_task_id")

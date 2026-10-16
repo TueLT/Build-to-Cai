@@ -1350,6 +1350,23 @@ describe('Spec 045: tạm dừng và đổi hướng', () => {
     expect(onCancelQueued).toHaveBeenCalledTimes(2);
   });
 
+  it('Spec 085: tin của system:<org> mở lượt kết quả việc là dòng hệ thống mờ, có link mở việc', () => {
+    const onOpenTaskId = vi.fn();
+    const line = 'Trưởng nhóm vận hành đã báo xong việc «Khắc phục thiết bị».';
+    const system = message({ message_id: 'msg-system', author_ref: 'system:org-1', text: line, sequence: 3,
+      request_id: 'req-2' });
+    const resultTurn = { ...REQUEST, request_id: 'req-2', enqueue_sequence: 2, status: 'queued', run_id: null,
+      task_number: 2, result_task_id: 'task-9' } as RequestView;
+    view({ history: [USER_MESSAGE, AGENT_MESSAGE, system], requests: [{ ...REQUEST, status: 'finished' }, resultTurn],
+      runs: {}, onOpenTaskId });
+    const note = screen.getByTestId('system-note');
+    expect(note).toHaveTextContent(line);
+    // Không phải bong bóng tin của người: không có tên/ref thô của principal hệ thống.
+    expect(screen.queryByText(/system:org-1/)).toBeNull();
+    fireEvent.click(within(note).getByRole('button', { name: 'Xem việc' }));
+    expect(onOpenTaskId).toHaveBeenCalledWith('task-9');
+  });
+
   it('đang dừng: báo "Đang dừng…", nút Dừng khóa, không gửi được', () => {
     const onPauseRequest = vi.fn();
     view({ ...RUNNING, requests: [{ ...REQUEST, pause_state: 'pausing' }], onPauseRequest });
