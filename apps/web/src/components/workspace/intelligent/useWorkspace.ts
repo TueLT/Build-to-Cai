@@ -1,22 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import i18n from '../../../i18n';
 import {
-  addWorkspaceWidgetVersion, asApiError, describeApiError, fetchWorkspaceWidgetContent, getWorkspace, patchWorkspaceWidget,
-  pinWorkspaceWidget, saveWorkspaceLayout, saveWorkspaceWidgetState, type ApiError, type TemplateWidgetView,
-  type UserWidgetView, type WidgetStateView, type WorkspaceLayoutItem, type WorkspaceLayoutView,
+  addArtifactVersion, asApiError, describeApiError, fetchArtifactContent, getWorkspace, patchArtifact,
+  createArtifact, saveWorkspaceLayout, saveArtifactState, type ApiError, type TemplateArtifactView,
+  type ArtifactView, type ArtifactStateView, type WorkspaceLayoutItem, type WorkspaceLayoutView,
 } from '../../../api/client';
 import { useApiResource } from '../../../api/useApiResource';
 import { mergeLayout, normalizeLayout, sameLayout } from './workspaceLayout';
 
 /**
- * Workspace của người dùng lưu ở server (Spec 068): `GET /me/workspace` qua `useApiResource`, bố cục và state thẻ lưu qua
+ * Workspace của người dùng lưu ở server (Spec 068): `GET /me/workspace` qua `useApiResource`, bố cục và state artifact lưu qua
  * API — đổi máy, đổi trình duyệt, xoá dữ liệu trang vẫn còn. Không còn `localStorage`.
  *
  * - **Bố cục:** ô lưới `{ref, x, y, w, h}`; đọc vào thì kẹp vào lưới và dồn lên (`normalizeLayout`). UI đổi ngay (bản
  *   tạm `override`), các lần lưu chạy nối tiếp và chỉ gửi bản mới nhất. Gặp 409 (tab/máy khác vừa lưu) thì gộp theo `ref`
  *   với bố cục server trả về (`mergeLayout`) rồi lưu lần nữa; lỗi khác thì quay về bản server và báo lỗi.
- * - **State thẻ:** gom các lần `caiCard.saveState` (debounce ~800 ms) rồi `PUT /me/workspace/states/{ref}`. Gặp 409 thì
- *   lấy bản mới nhất của server và dựng lại thẻ với state đó (`stateEpoch`), kèm thông báo.
+ * - **State artifact:** gom các lần `caiCard.saveState` (debounce ~800 ms) rồi `PUT /me/artifacts/{ref}/state`. Gặp 409
+ *   thì lấy bản mới nhất của server và dựng lại artifact với state đó (`stateEpoch`), kèm thông báo.
  */
 
 const STATE_DEBOUNCE_MS = 800;
@@ -27,20 +27,20 @@ export interface WorkspaceData {
   loading: boolean;
   error: ApiError | null;
   layout: WorkspaceLayoutItem[];
-  widgets: UserWidgetView[];
-  templates: TemplateWidgetView[];
-  states: Record<string, WidgetStateView>;
+  artifacts: ArtifactView[];
+  templates: TemplateArtifactView[];
+  states: Record<string, ArtifactStateView>;
   /** Tăng khi state của thẻ được thay bằng bản server (409): khóa React của thẻ đổi để dựng lại với state mới. */
   stateEpoch: Record<string, number>;
   /** Lỗi lưu gần nhất (bố cục đã quay về bản server) hoặc thông báo state vừa được thay. */
   saveError: ApiError | null;
-  notice: 'state_replaced' | 'widget_rebuilt' | null;
+  notice: 'state_replaced' | 'artifact_rebuilt' | null;
   clearMessages: () => void;
   /** Đổi bố cục (kéo thả, đổi cỡ, ẩn, thêm; gọi khi thả, không phải mỗi lần di chuột): UI đổi ngay rồi lưu. */
   changeLayout: (update: (items: WorkspaceLayoutItem[]) => WorkspaceLayoutItem[]) => void;
-  pin: (fileId: string, prompt?: string) => Promise<UserWidgetView>;
-  rebuild: (widgetId: string, fileId: string, prompt?: string) => Promise<UserWidgetView>;
-  archive: (widgetId: string) => Promise<void>;
+  pin: (fileId: string, prompt?: string) => Promise<ArtifactView>;
+  rebuild: (artifactId: string, fileId: string, prompt?: string) => Promise<ArtifactView>;
+  archive: (artifactId: string) => Promise<void>;
   saveState: (ref: string, revision: string, state: unknown) => void;
   reload: () => void;
 }
@@ -140,49 +140,49 @@ export function useWorkspace(devUser: string): WorkspaceData {
     void flush();
   }, [flush]);
 
-  // ---------- thẻ cá nhân ----------
-  /** Widget vừa ghim / dựng lại / lưu trữ trong phiên này, áp lên bản đọc từ server tới khi server có bản mới hơn. */
-  const [patches, setPatches] = useState<Record<string, UserWidgetView>>({});
+  // ---------- artifact cá nhân ----------
+  /** Artifact vừa ghim / dựng lại / lưu trữ trong phiên này, áp lên bản đọc từ server tới khi server có bản mới hơn. */
+  const [patches, setPatches] = useState<Record<string, ArtifactView>>({});
   useEffect(() => setPatches({}), [devUser]);
-  const remember = (widget: UserWidgetView) => setPatches((current) => ({ ...current, [widget.widget_id]: widget }));
+  const remember = (artifact: ArtifactView) => setPatches((current) => ({ ...current, [artifact.artifact_id]: artifact }));
 
-  const widgets = useMemo(() => {
-    const fromServer = (data?.widgets ?? []).map((widget) => {
-      const patch = patches[widget.widget_id];
-      return patch && (patch.version > widget.version || patch.updated_at >= widget.updated_at) ? patch : widget;
+  const artifacts = useMemo(() => {
+    const fromServer = (data?.artifacts ?? []).map((artifact) => {
+      const patch = patches[artifact.artifact_id];
+      return patch && (patch.version > artifact.version || patch.updated_at >= artifact.updated_at) ? patch : artifact;
     });
-    const known = new Set(fromServer.map((widget) => widget.widget_id));
-    const added = Object.values(patches).filter((widget) => !known.has(widget.widget_id));
-    return [...added, ...fromServer].filter((widget) => !widget.archived);
+    const known = new Set(fromServer.map((artifact) => artifact.artifact_id));
+    const added = Object.values(patches).filter((artifact) => !known.has(artifact.artifact_id));
+    return [...added, ...fromServer].filter((artifact) => !artifact.archived);
   }, [data, patches]);
 
   const pin = useCallback(async (fileId: string, prompt?: string) => {
-    const created = await pinWorkspaceWidget({ file_id: fileId, add_to_layout: true, prompt: prompt ?? null }, { devUser });
-    remember(created.widget);
+    const created = await createArtifact({ file_id: fileId, add_to_layout: true, prompt: prompt ?? null }, { devUser });
+    remember(created.artifact);
     adopt(created.layout);
-    return created.widget;
+    return created.artifact;
   }, [devUser, adopt]);
 
-  const rebuild = useCallback(async (widgetId: string, fileId: string, prompt?: string) => {
-    const changed = await addWorkspaceWidgetVersion(widgetId, { file_id: fileId, prompt: prompt ?? null }, { devUser });
-    remember(changed.widget);
-    setNotice('widget_rebuilt');
-    return changed.widget;
+  const rebuild = useCallback(async (artifactId: string, fileId: string, prompt?: string) => {
+    const changed = await addArtifactVersion(artifactId, { file_id: fileId, prompt: prompt ?? null }, { devUser });
+    remember(changed.artifact);
+    setNotice('artifact_rebuilt');
+    return changed.artifact;
   }, [devUser]);
 
-  const archive = useCallback(async (widgetId: string) => {
-    const changed = await patchWorkspaceWidget(widgetId, { archived: true }, { devUser });
-    remember(changed.widget);
-    // Server đã gỡ thẻ khỏi bố cục (version bố cục tăng): đọc lại để có mốc mới.
+  const archive = useCallback(async (artifactId: string) => {
+    const changed = await patchArtifact(artifactId, { archived: true }, { devUser });
+    remember(changed.artifact);
+    // Server đã gỡ artifact khỏi bố cục (version bố cục tăng): đọc lại để có mốc mới.
     reload();
   }, [devUser, reload]);
 
   // ---------- state thẻ ----------
-  const [savedStates, setSavedStates] = useState<Record<string, WidgetStateView>>({});
+  const [savedStates, setSavedStates] = useState<Record<string, ArtifactStateView>>({});
   const [stateEpoch, setStateEpoch] = useState<Record<string, number>>({});
   useEffect(() => { setSavedStates({}); setStateEpoch({}); }, [devUser]);
   const states = useMemo(() => {
-    const merged: Record<string, WidgetStateView> = { ...(data?.states ?? {}) };
+    const merged: Record<string, ArtifactStateView> = { ...(data?.states ?? {}) };
     Object.entries(savedStates).forEach(([ref, state]) => {
       if (!merged[ref] || state.version >= merged[ref].version) merged[ref] = state;
     });
@@ -207,22 +207,22 @@ export function useWorkspace(devUser: string): WorkspaceData {
     inFlight.current.add(ref);
     const expected = Math.max(savedVersions.current.get(ref) ?? 0, statesRef.current[ref]?.version ?? 0);
     try {
-      const saved = await saveWorkspaceWidgetState(ref, {
-        state: pending.state, widget_version: pending.revision, expected_version: expected,
+      const saved = await saveArtifactState(ref, {
+        state: pending.state, artifact_version: pending.revision, expected_version: expected,
       }, { devUser });
       savedVersions.current.set(ref, saved.version);
       setSavedStates((current) => ({ ...current, [ref]: saved }));
     } catch (cause) {
       const error = asApiError(cause);
-      const current = error.status === 409 ? (error.details.current as WidgetStateView | undefined) : undefined;
+      const current = error.status === 409 ? (error.details.current as ArtifactStateView | undefined) : undefined;
       if (current && error.code === 'version_conflict') {
         // Tab/máy khác vừa lưu state của thẻ này: lấy bản mới nhất của server, dựng lại thẻ với bản đó.
         savedVersions.current.set(ref, current.version);
         setSavedStates((states) => ({ ...states, [ref]: current }));
         setStateEpoch((epochs) => ({ ...epochs, [ref]: (epochs[ref] ?? 0) + 1 }));
         setNotice('state_replaced');
-      } else if (error.code === 'widget_version_conflict') {
-        setNotice('widget_rebuilt');
+      } else if (error.code === 'artifact_version_conflict') {
+        setNotice('artifact_rebuilt');
         reload();
       } else {
         setSaveError(error);
@@ -263,27 +263,27 @@ export function useWorkspace(devUser: string): WorkspaceData {
   const clearMessages = useCallback(() => { setSaveError(null); setNotice(null); }, []);
 
   return {
-    loading: resource.loading, error: resource.error, layout, widgets, templates: data?.template_widgets ?? [], states,
+    loading: resource.loading, error: resource.error, layout, artifacts, templates: data?.template_artifacts ?? [], states,
     stateEpoch, saveError, notice, clearMessages, changeLayout, pin, rebuild, archive, saveState, reload,
   };
 }
 
-/** Mã lỗi của route workspace có câu riêng (i18n `intelligentWs.errors.*`); mã khác theo nhãn lỗi chung của API. */
+/** Mã lỗi của route workspace/artifact có câu riêng (i18n `intelligentWs.errors.*`); mã khác theo nhãn lỗi chung của API. */
 const WORKSPACE_ERRORS = new Set([
-  'not_a_widget_file', 'widget_html_invalid', 'too_many_widgets', 'too_many_versions', 'layout_full', 'layout_invalid',
-  'state_too_large', 'widget_content_missing', 'file_deleted',
+  'not_an_artifact_file', 'artifact_html_invalid', 'too_many_artifacts', 'too_many_versions', 'layout_full', 'layout_invalid',
+  'state_too_large', 'artifact_content_missing', 'file_deleted',
 ]);
 
 export function workspaceErrorMessage(error: ApiError): string {
   return WORKSPACE_ERRORS.has(error.code) ? i18n.t(`intelligentWs.errors.${error.code}`) : describeApiError(error);
 }
 
-// ---------- HTML của thẻ ----------
+// ---------- HTML của artifact ----------
 
 const htmlCache = new Map<string, Promise<string>>();
 
-/** HTML của thẻ theo (người, ref, sha256): đọc một lần mỗi version (`GET …/widgets/{ref}/content`), dùng lại khi đổi chỗ. */
-export function useWidgetHtml(devUser: string, ref: string, sha256: string): { html: string | null; error: ApiError | null } {
+/** HTML của artifact theo (người, ref, sha256): đọc một lần mỗi version (`GET /me/artifacts/{ref}/content`), dùng lại khi đổi chỗ. */
+export function useArtifactHtml(devUser: string, ref: string, sha256: string): { html: string | null; error: ApiError | null } {
   const key = `${devUser}|${ref}|${sha256}`;
   const [value, setValue] = useState<{ key: string; html: string | null; error: ApiError | null }>(
     { key, html: null, error: null });
@@ -291,7 +291,7 @@ export function useWidgetHtml(devUser: string, ref: string, sha256: string): { h
     let active = true;
     let request = htmlCache.get(key);
     if (!request) {
-      request = fetchWorkspaceWidgetContent(ref, { devUser });
+      request = fetchArtifactContent(ref, { devUser });
       htmlCache.set(key, request);
       request.catch(() => htmlCache.delete(key));
     }
@@ -304,6 +304,6 @@ export function useWidgetHtml(devUser: string, ref: string, sha256: string): { h
 }
 
 /** Chỉ dùng trong test. */
-export function clearWidgetHtmlCache(): void {
+export function clearArtifactHtmlCache(): void {
   htmlCache.clear();
 }

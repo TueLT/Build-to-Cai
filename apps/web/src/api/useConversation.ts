@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { visibleTimeout } from '../lib/pageVisibility';
 import {
   asApiError,
-  ApiError, cancelWaitingRequest, createConversation, pauseRequest, postMessage, postRunGuidance, postRunReply,
+  ApiError, cancelRequest, cancelWaitingRequest, createConversation, pauseRequest, postMessage, postRunGuidance, postRunReply,
   listAgentThreads, listMessages, listRequests, loadRunTree, resumeRequest, stopRun as stopRunRequest,
   uploadConversationFile, POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
   type AgentThreadSummary, type ConversationFileView, type ConversationView, type DebateJudgmentCommand, type Message, type RequestView,
@@ -347,14 +347,15 @@ export function useConversation(
     }
   }, [devUser, startPolling, uploading, readyRefs.join(',')]);
 
-  /** Spec 030 B1: hủy request đang chờ người; tin đang xếp hàng phía sau chạy tiếp. */
-  const cancelWaiting = useCallback(async (request: RequestView) => {
+  /** Hủy request rồi đọc lại hội thoại: `cancelWaiting` (Spec 030 B1) hủy request đang chờ người, tin đang xếp hàng phía
+   * sau chạy tiếp; `cancelQueued` (issue #169) hủy request đang xếp hàng, vd chờ thử lại sau lượt lỗi. */
+  const cancelVia = useCallback(async (request: RequestView, cancel: typeof cancelRequest) => {
     if (busy.current) return;
     busy.current = true;
     const current = generation.current;
     setSending(true); setError(null);
     try {
-      await cancelWaitingRequest(request.request_id, request.version, { devUser });
+      await cancel(request.request_id, request.version, { devUser });
       if (current === generation.current) { setPendingWait(null); changed.current(); startPolling(); }
     } catch (cause) {
       if (current === generation.current) setError(asApiError(cause));
@@ -362,6 +363,8 @@ export function useConversation(
       if (current === generation.current) { busy.current = false; setSending(false); }
     }
   }, [devUser, startPolling]);
+  const cancelWaiting = useCallback((request: RequestView) => cancelVia(request, cancelWaitingRequest), [cancelVia]);
+  const cancelQueued = useCallback((request: RequestView) => cancelVia(request, cancelRequest), [cancelVia]);
 
   /** Spec 045: tạm dừng request đang chạy của viewer; theo dõi tới khi cây dừng ở điểm an toàn (`pause_state` = paused). */
   const pause = useCallback(async (request: RequestView) => {
@@ -439,7 +442,7 @@ export function useConversation(
 
   return { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs, threads,
     sending, error, polling, pollExhausted, startPolling, sendMessage, openConversation, replyToRun, pendingWait, followDecision,
-    cancelWaiting, pause, resume, steer, stopRun,
+    cancelWaiting, cancelQueued, pause, resume, steer, stopRun,
     attachments, attachFiles, attachExisting, removeAttachment, uploading, ensureConversation };
 }
 

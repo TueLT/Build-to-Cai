@@ -13,9 +13,9 @@ Spec 064: byte của file nằm trong kho blob (`persistence.blobs`, khóa (org,
   gốc (và `.meta.json` của nó) cho run mới thấy; cùng tên, cùng nội dung. Dòng `meta`/`reused` không tính vào
   trần số file.
 - `PgSandboxStore.attach_passed_files` (R-03): file của cây run mà cha truyền cho run con qua `input_refs` của assignment
-  (`rf_<id>`, ví dụ `file_id` trong `artifacts` của kết quả con) — chỉ file cha đang thấy — thành dòng `reused` của run con
+  (`rf_<id>`, ví dụ `file_id` trong `files` của kết quả con) — chỉ file cha đang thấy — thành dòng `reused` của run con
   (không tính trần), để vòng xác nhận/giao lại đọc file đã export thay vì export lại.
-- `run_artifacts` (Spec 052 B3): file của cây con đã xong (tool, args, meta rút gọn, số dòng, nguồn) cho `ChildResult`.
+- `run_tree_files` (Spec 052 B3): file của cây con đã xong (tool, args, meta rút gọn, số dòng, nguồn) cho `ChildResult`.
 - `PgSandboxStore`: `SandboxStore` của `harness.runtime.sandbox.runtime` (file run được thấy, container, audit
   `sandbox.exec` cùng transaction với dòng `sandbox_executions`). File người dùng đính kèm hội thoại được đưa cho run
   (Spec 026) được chép một lần thành file của run (`origin = attachment`, nguồn `file:<file_id>`) trước khi liệt kê.
@@ -131,11 +131,11 @@ def _ascii_name(name: str) -> str:
 # Trần số file của cây run chỉ đếm file tool/sandbox sinh ra: file đính kèm hội thoại (Spec 026), `.meta.json` và dòng
 # tái dùng (Spec 052) không tính.
 _COUNTED = run_files.c.origin.in_(("tool_call", "sandbox"))
-# Spec 052 B3: file của cây con đưa vào `ChildResult.artifacts` (không gồm file đính kèm và `.meta.json`).
-_ARTIFACT_ORIGINS = ("tool_call", "sandbox", "reused")
+# Spec 052 B3: file của cây con đưa vào `ChildResult.files` (không gồm file đính kèm và `.meta.json`).
+_CHILD_FILE_ORIGINS = ("tool_call", "sandbox", "reused")
 # R-03: ref file của cây run trong `input_refs` của assignment (`rf_<hex>`; chấp nhận cả `file:rf_<hex>`).
 _RUN_FILE_REF = re.compile(r"^(?:file:)?(rf_[0-9a-f]{32})$")
-REUSE_HINT = ("Không export lại dữ liệu đã có: dùng file sẵn có trong sandbox (danh sách file, `.meta.json`, artifacts "
+REUSE_HINT = ("Không export lại dữ liệu đã có: dùng file sẵn có trong sandbox (danh sách file, `.meta.json`, `files` "
               "của kết quả con, file được giao qua input_refs) và lọc/tính trên file đó.")
 
 
@@ -372,7 +372,7 @@ class PgSandboxStore(PgRunFiles):
                 return
             parent_sees = list(conn.execute(_VISIBLE_RUNS, {"run_id": passed.parent_run_id}).scalars())
             seen = conn.execute(select(run_files.c.file_id, run_files.c.reused_from).where(
-                run_files.c.run_id.in_(parent_sees), run_files.c.origin.in_(_ARTIFACT_ORIGINS),
+                run_files.c.run_id.in_(parent_sees), run_files.c.origin.in_(_CHILD_FILE_ORIGINS),
                 or_(run_files.c.file_id.in_(wanted), run_files.c.reused_from.in_(wanted)))).all()
             originals = list(dict.fromkeys(row.reused_from or row.file_id for row in seen))
             if not originals:
@@ -569,6 +569,37 @@ class PgRunConversationFiles:
                 return set()
             return set(conn.execute(_TREE_RUNS, {"run_id": root.run_id}).scalars())
 
+    def tree_tool_calls(self, run_id: str) -> list[tuple[str, dict[str, Any]]]:
+        """Kết quả tool connector của các run con đã giao về trong cây run chứa `run_id` (Spec 068 §7, `artifact_render
+        data`): `(agent của run đã gọi tool, kết quả)`, mỗi lời gọi một mục.
+
+        Đọc `assignments.result` như `EvidenceServices._tool_result_source`. Kết quả của cha chứa luôn kết quả của mọi cháu
+        (`ChildResult.tool_results` gộp cả nhánh dưới) nên mỗi lời gọi quy về assignment sâu nhất chứa nó — đúng run đã
+        gọi, không phải tổ tiên. Kết quả của chính run đang chạy chưa nằm ở DB (state của graph): caller tự nối."""
+        with self._engine.connect() as conn:
+            root = conn.execute(_ROOT_OF, {"run_id": run_id}).first()
+            if root is None:
+                return []
+            tree = list(conn.execute(_TREE_RUNS, {"run_id": root.run_id}).scalars())
+            rows = conn.execute(select(
+                assignments.c.parent_run_id, assignments.c.child_run_id, assignments.c.target_agent_id,
+                assignments.c.result).where(
+                assignments.c.org_id == root.org_id, assignments.c.parent_run_id.in_(tree),
+                assignments.c.assignee_kind == "agent", assignments.c.result.is_not(None))).all()
+        depth = {root.run_id: 0}
+        for _ in range(len(tree)):  # cây run nông (≤ 64 tầng): lặp tới khi hết run mới
+            for row in rows:
+                if row.parent_run_id in depth and row.child_run_id and row.child_run_id not in depth:
+                    depth[row.child_run_id] = depth[row.parent_run_id] + 1
+        best: dict[tuple[str, bool], tuple[int, str, dict[str, Any]]] = {}
+        for row in rows:
+            level = depth.get(row.child_run_id or "", 0)
+            for result in (row.result or {}).get("tool_results", []):
+                key = (str(result.get("call_id")), bool(result.get("reused_from_call")))  # tái dùng: cùng call_id gốc
+                if key not in best or level > best[key][0]:
+                    best[key] = (level, row.target_agent_id, result)
+        return [(agent_id, result) for _, agent_id, result in best.values()]
+
     def request_attachments(self, run_id: str) -> set[str]:
         """File đính kèm tin nhắn tạo request của cây run (đã có trong `attachments` của context, không liệt kê lại)."""
         from persistence.schema import messages, turn_requests
@@ -683,14 +714,14 @@ def _flatten_sources(conn, org_id: str, sources: Sequence[str]) -> list[str]:
     return out
 
 
-def run_artifacts(engine: Engine, run_id: str) -> list[dict[str, Any]]:
+def run_tree_files(engine: Engine, run_id: str) -> list[dict[str, Any]]:
     """Spec 052 B3: file của run con và các run bên dưới đã xong (kết quả tool `result: file`, file sandbox sinh ra, file
-    tái dùng) — dữ liệu cho `ChildResult.artifacts`, do platform dựng (không do model viết): file_id, tên, tool, args, meta
+    tái dùng) — dữ liệu cho `ChildResult.files`, do platform dựng (không do model viết): file_id, tên, tool, args, meta
     rút gọn, số dòng, nguồn. Không hash nội dung."""
     with engine.connect() as conn:
         visible = list(conn.execute(_VISIBLE_RUNS, {"run_id": run_id}).scalars())
         rows = conn.execute(select(*_FILE_COLUMNS).where(
-            run_files.c.run_id.in_(visible), run_files.c.origin.in_(_ARTIFACT_ORIGINS))
+            run_files.c.run_id.in_(visible), run_files.c.origin.in_(_CHILD_FILE_ORIGINS))
             .order_by(run_files.c.created_at, run_files.c.file_id)).all()
     return [{"file_id": row.reused_from or row.file_id, "name": row.name, "tool_id": row.tool_id, "args": row.args,
              "meta": short_meta(row.meta), "row_count": row.row_count, "source_id": row.origin_source_id}

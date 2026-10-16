@@ -841,6 +841,7 @@ function WorkspaceApp({
                                     onReply={(run, text, judgment) => void chat.replyToRun(run, text, judgment)}
                                     onCancelWaiting={(request) => void chat.cancelWaiting(request)}
                                     onPauseRequest={(request) => void chat.pause(request)}
+                                    onCancelQueued={(request) => void chat.cancelQueued(request)}
                                     onResumeRequest={(request, text) => void chat.resume(request, text)}
                                     onSteerRun={(request, run, text, sourceMessageId) => void chat.steer(request, run, text, sourceMessageId)}
                                     onStopRun={(run) => void chat.stopRun(run)}

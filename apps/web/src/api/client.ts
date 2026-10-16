@@ -1029,46 +1029,59 @@ export async function getAuthMe(signal?: AbortSignal): Promise<AuthMeView> {
 /** Thu hồi phiên Google ở server và xóa cookie. */
 export const logoutSession = () => request<unknown>('/auth/logout', { devUser: '', method: 'POST', body: {} });
 
-// --- Workspace của chính người dùng (Spec 068): thẻ widget, bố cục, trạng thái thẻ — lưu ở server ---
+// --- Workspace và artifact của chính người dùng (Spec 068, tên theo Spec 084): bố cục, artifact, state — lưu ở server ---
 export type WorkspaceView = Schemas['WorkspaceView'];
 export type WorkspaceLayoutView = Schemas['WorkspaceLayoutView'];
 export type WorkspaceLayoutItem = Schemas['LayoutItem'];
-export type UserWidgetView = Schemas['UserWidgetView'];
-export type TemplateWidgetView = Schemas['TemplateWidgetView'];
-export type WidgetStateView = Schemas['WidgetStateView'];
-export type WidgetCreatedView = Schemas['WidgetCreatedView'];
+export type ArtifactView = Schemas['ArtifactView'];
+export type TemplateArtifactView = Schemas['TemplateArtifactView'];
+export type ArtifactStateView = Schemas['ArtifactStateView'];
+export type ArtifactCreatedView = Schemas['ArtifactCreatedView'];
+export type ArtifactDataView = Schemas['ArtifactDataView'];
+export type ArtifactDataError = Schemas['ArtifactDataError'];
 
 const WORKSPACE = '/me/workspace';
+const ARTIFACTS = '/me/artifacts';
 
-/** Không kèm HTML; HTML của thẻ lấy qua `fetchWorkspaceWidgetContent`. */
+/** Không kèm HTML; HTML của artifact lấy qua `fetchArtifactContent`. */
 export const getWorkspace = (options: CallOptions) => request<WorkspaceView>(WORKSPACE, options);
 
 /** Lưu đè bố cục; lệch version → 409 `version_conflict`, bố cục hiện hành ở `error.details.current`. */
 export const saveWorkspaceLayout = (body: Schemas['WorkspaceLayoutCommand'], options: CallOptions) =>
   request<WorkspaceLayoutView>(`${WORKSPACE}/layout`, { ...options, method: 'PUT', body });
 
-/** Ghim thẻ từ file `.widget.html` của hội thoại (server đọc file theo quyền của người gọi; không gửi HTML). */
-export const pinWorkspaceWidget = (body: Schemas['CreateWidgetCommand'], options: CallOptions) =>
-  request<WidgetCreatedView>(`${WORKSPACE}/widgets`, { ...options, method: 'POST', body });
+/** Lưu artifact từ file `.artifact.html` của hội thoại (server đọc file theo quyền của người gọi; không gửi HTML). */
+export const createArtifact = (body: Schemas['CreateArtifactCommand'], options: CallOptions) =>
+  request<ArtifactCreatedView>(ARTIFACTS, { ...options, method: 'POST', body });
 
-/** "Dựng lại": version mới của widget từ file thẻ mới. */
-export const addWorkspaceWidgetVersion = (widgetId: string, body: Schemas['WidgetVersionCommand'], options: CallOptions) =>
-  request<Schemas['WidgetChangedView']>(`${WORKSPACE}/widgets/${encodeURIComponent(widgetId)}/versions`,
+/** "Dựng lại": version mới của artifact từ file artifact mới. */
+export const addArtifactVersion = (artifactId: string, body: Schemas['ArtifactVersionCommand'], options: CallOptions) =>
+  request<Schemas['ArtifactChangedView']>(`${ARTIFACTS}/${encodeURIComponent(artifactId)}/versions`,
     { ...options, method: 'POST', body });
 
-export const patchWorkspaceWidget = (widgetId: string, body: Schemas['PatchWidgetCommand'], options: CallOptions) =>
-  request<Schemas['WidgetChangedView']>(`${WORKSPACE}/widgets/${encodeURIComponent(widgetId)}`,
+export const patchArtifact = (artifactId: string, body: Schemas['PatchArtifactCommand'], options: CallOptions) =>
+  request<Schemas['ArtifactChangedView']>(`${ARTIFACTS}/${encodeURIComponent(artifactId)}`,
     { ...options, method: 'PATCH', body });
 
-/** Lưu state thẻ; 409 (`version_conflict` / `widget_version_conflict`) kèm state hiện hành ở `error.details.current`. */
-export const saveWorkspaceWidgetState = (ref: string, body: Schemas['WidgetStateCommand'], options: CallOptions) =>
-  request<WidgetStateView>(`${WORKSPACE}/states/${encodeURIComponent(ref)}`, { ...options, method: 'PUT', body });
+/** Lưu state của artifact; 409 (`version_conflict` / `artifact_version_conflict`) kèm state hiện hành ở `error.details.current`. */
+export const saveArtifactState = (ref: string, body: Schemas['ArtifactStateCommand'], options: CallOptions) =>
+  request<ArtifactStateView>(`${ARTIFACTS}/${encodeURIComponent(ref)}/state`, { ...options, method: 'PUT', body });
+
+/** Số liệu mới nhất của người xem cho artifact (Spec 068 §7): snapshot của lần làm mới gần nhất; chưa có thì số đầu ở header
+ * của artifact cá nhân, hoặc `data: null` (artifact Template chưa làm mới lần nào). */
+export const getArtifactData = (ref: string, options: CallOptions) =>
+  request<ArtifactDataView>(`${ARTIFACTS}/${encodeURIComponent(ref)}/data`, options);
+
+/** "Làm mới": platform gọi lại các tool đọc đã lưu của artifact theo quyền của người xem (không gọi model). Nguồn lỗi nằm ở
+ * `errors` của kết quả; 422 `artifact_not_refreshable` artifact không có nguồn; 429 `refresh_too_soon` kèm `error.details.retry_after`. */
+export const refreshArtifact = (ref: string, options: CallOptions) =>
+  request<ArtifactDataView>(`${ARTIFACTS}/${encodeURIComponent(ref)}/refresh`, { ...options, method: 'POST' });
 
 /** HTML của version hiện hành (đoạn nội dung, đã bỏ dòng đầu); chỉ render qua HtmlCard (iframe sandbox). */
-export async function fetchWorkspaceWidgetContent(ref: string, options: CallOptions): Promise<string> {
+export async function fetchArtifactContent(ref: string, options: CallOptions): Promise<string> {
   let response: Response;
   try {
-    response = await fetch(buildUrl(`${WORKSPACE}/widgets/${encodeURIComponent(ref)}/content`), {
+    response = await fetch(buildUrl(`${ARTIFACTS}/${encodeURIComponent(ref)}/content`), {
       headers: { Accept: 'text/html', ...identityHeaders(options.devUser) },
       signal: options.signal,
     });

@@ -8,7 +8,7 @@ templates/<template_id>/
   skills/<skill_id>/SKILL.md                                          # tuỳ chọn: front matter YAML + thân (Spec 063 §3)
   skills/<skill_id>/references/…  scripts/…  assets/…                 # tuỳ chọn: file của skill
   AGENTS.md                                                           # tuỳ chọn: quy ước chung (Spec 048)
-  widgets/<widget_key>.widget.html                                    # tuỳ chọn: thẻ widget dùng chung (Spec 068 §2)
+  artifacts/<artifact_key>.artifact.html                              # tuỳ chọn: artifact dùng chung (Spec 068 §2)
   fixtures/  eval/                                                    # tuỳ chọn, file text UTF-8
 ```
 
@@ -21,10 +21,11 @@ Skill (Spec 063 §3, C1) là thư mục: `SKILL.md` + file text (`references/…
 lúc ghi version (`template.store`) đưa vào kho blob của org. Đọc vẫn nhận skill phẳng cũ `skills/<skill_id>.md` (chưa có
 file kèm); export luôn ghi dạng thư mục, file text/blob ghi lại đúng byte.
 
-Thẻ widget (Spec 068 §2): mỗi file `widgets/<widget_key>.widget.html` cùng định dạng file `widget_render` lưu — dòng đầu
-`<!--cai-widget {"title": …, "description": …, "default_size": …, "default_in_workspace": …, "roles": […]}-->` rồi đoạn
-HTML. Nội dung Template chỉ giữ manifest (field ở dòng đầu + `{path, sha256, size}`); byte vào kho blob cùng file skill.
-Không có thư mục `widgets/` thì nội dung và digest không đổi. HTML được kiểm bằng `widget_html_problem` ở `check_template`.
+Artifact (Spec 068 §2): mỗi file `artifacts/<artifact_key>.artifact.html` cùng định dạng file `artifact_render` lưu — dòng đầu
+`<!--cai-artifact {"title": …, "description": …, "default_size": …, "default_in_workspace": …, "roles": […], "sources": […]}-->`
+rồi đoạn HTML (`sources`, tùy chọn, Spec 068 §7.2: `[{key, agent_id, tool_id, args}]` — nguồn số liệu làm mới được). Nội dung
+Template chỉ giữ manifest (field ở dòng đầu + `{path, sha256, size}`); byte vào kho blob cùng file skill.
+Không có thư mục `artifacts/` thì nội dung và digest không đổi. HTML được kiểm bằng `artifact_html_problem` ở `check_template`.
 
 Tool connector `mcp` (Spec 012 §3): load gọi discovery (`template.discovery`) để lấy manifest từ
 MCP server và ghi vào `tool_manifests` của nội dung; manifest không nằm trong file nào nên export
@@ -45,8 +46,8 @@ import hashlib
 from collections.abc import Callable
 
 from template.model import (
-    FORMAT_VERSION, SKILL_ENTRY_FILE, WIDGET_FILE_SUFFIX, WIDGETS_DIR, AgentMember, Corpus, Effect, Role, Room, Rules,
-    Skill, Template, TemplateMeta, TemplateWidget, ToolBinding, Trigger, is_skill_blob_path,
+    FORMAT_VERSION, SKILL_ENTRY_FILE, ARTIFACT_FILE_SUFFIX, ARTIFACTS_DIR, AgentMember, Corpus, Effect, Role, Room, Rules,
+    Skill, Template, TemplateMeta, TemplateArtifact, ToolBinding, Trigger, is_skill_blob_path,
 )
 from template.secret_scan import scan_data, scan_text
 from template.validate import full_context_max_tokens, validate_template
@@ -277,27 +278,29 @@ def _read_skill_dir(directory: Path, label: str) -> tuple[Skill | None, dict[str
     return skill, blobs, issues + skill_issues
 
 
-# Field của thẻ khai ở dòng đầu file (`widget_key` lấy theo tên file, `file` do loader tính).
-_WIDGET_HEADER_FIELDS = frozenset(TemplateWidget.model_fields) - {"widget_key", "file"}
+# Thư mục cũ không còn đọc: báo rõ cách đổi thay vì "không thuộc layout".
+_LEGACY_ENTRIES = {"widgets": "đổi tên thành artifacts/ và đuôi file .widget.html thành .artifact.html (Spec 084)"}
+# Field của thẻ khai ở dòng đầu file (`artifact_key` lấy theo tên file, `file` do loader tính).
+_ARTIFACT_HEADER_FIELDS = frozenset(TemplateArtifact.model_fields) - {"artifact_key", "file"}
 
 
-def _read_widgets(directory: Path) -> tuple[list[TemplateWidget], dict[str, bytes], list[Issue]]:
-    """Thư mục `widgets/` (Spec 068 §2): mỗi file `<widget_key>.widget.html`, dòng đầu JSON mang tiêu đề và cấu hình hiển
-    thị. HTML do `check_template` kiểm (`widget_html_problem`); secret quét như file skill."""
-    from harness.runtime.types import parse_widget_header
+def _read_artifacts(directory: Path) -> tuple[list[TemplateArtifact], dict[str, bytes], list[Issue]]:
+    """Thư mục `artifacts/` (Spec 068 §2): mỗi file `<artifact_key>.artifact.html`, dòng đầu JSON mang tiêu đề và cấu hình hiển
+    thị. HTML do `check_template` kiểm (`artifact_html_problem`); secret quét như file skill."""
+    from harness.runtime.types import parse_artifact_header
 
-    base = directory / WIDGETS_DIR
+    base = directory / ARTIFACTS_DIR
     if not base.is_dir():
         return [], {}, []
-    widgets: list[TemplateWidget] = []
+    artifacts: list[TemplateArtifact] = []
     blobs: dict[str, bytes] = {}
     issues: list[Issue] = []
     for path in sorted(base.iterdir()):
         if path.name.startswith("."):
             continue
-        label = f"{WIDGETS_DIR}/{path.name}"
-        if not path.is_file() or not path.name.endswith(WIDGET_FILE_SUFFIX):
-            issues.append(Issue(label, "", f"chỉ nhận file {WIDGETS_DIR}/<widget_key>{WIDGET_FILE_SUFFIX}"))
+        label = f"{ARTIFACTS_DIR}/{path.name}"
+        if not path.is_file() or not path.name.endswith(ARTIFACT_FILE_SUFFIX):
+            issues.append(Issue(label, "", f"chỉ nhận file {ARTIFACTS_DIR}/<artifact_key>{ARTIFACT_FILE_SUFFIX}"))
             continue
         content = path.read_bytes()
         try:
@@ -305,28 +308,28 @@ def _read_widgets(directory: Path) -> tuple[list[TemplateWidget], dict[str, byte
         except UnicodeDecodeError:
             issues.append(Issue(label, "", "chỉ nhận file text UTF-8"))
             continue
-        header, _ = parse_widget_header(text)
+        header, _ = parse_artifact_header(text)
         if header is None:
-            issues.append(Issue(label, "", 'thiếu dòng đầu <!--cai-widget {"title": …}--> (một dòng JSON, kết thúc bằng -->)'))
+            issues.append(Issue(label, "", 'thiếu dòng đầu <!--cai-artifact {"title": …}--> (một dòng JSON, kết thúc bằng -->)'))
             continue
-        unknown = sorted(set(header) - _WIDGET_HEADER_FIELDS)
+        unknown = sorted(set(header) - _ARTIFACT_HEADER_FIELDS)
         if unknown:
             issues.append(Issue(label, unknown[0], "field không hỗ trợ ở dòng đầu (chỉ nhận "
-                                                   f"{', '.join(sorted(_WIDGET_HEADER_FIELDS))})"))
+                                                   f"{', '.join(sorted(_ARTIFACT_HEADER_FIELDS))})"))
             continue
         reason = scan_text(text)
         if reason:
             issues.append(Issue(label, "", reason))
         digest = hashlib.sha256(content).hexdigest()
-        data = header | {"widget_key": path.name.removesuffix(WIDGET_FILE_SUFFIX),
+        data = header | {"artifact_key": path.name.removesuffix(ARTIFACT_FILE_SUFFIX),
                          "file": {"path": label, "sha256": digest, "size": len(content)}}
         try:
-            widgets.append(TemplateWidget.model_validate(data))
+            artifacts.append(TemplateArtifact.model_validate(data))
         except ValidationError as exc:
             issues += pydantic_issues(label, exc)
             continue
         blobs[digest] = content
-    return widgets, blobs, issues
+    return artifacts, blobs, issues
 
 
 def _read_shared_instructions(directory: Path) -> tuple[str, list[Issue]]:
@@ -347,9 +350,9 @@ def _read_shared_instructions(directory: Path) -> tuple[str, list[Issue]]:
 
 
 def _check_layout(directory: Path) -> list[Issue]:
-    known = {TEMPLATE_FILE, AGENTS_DIR, SKILLS_DIR, WIDGETS_DIR, SHARED_INSTRUCTIONS_FILE, *SECTION_FILES, *DATA_DIRS}
+    known = {TEMPLATE_FILE, AGENTS_DIR, SKILLS_DIR, ARTIFACTS_DIR, SHARED_INSTRUCTIONS_FILE, *SECTION_FILES, *DATA_DIRS}
     issues = [
-        Issue(entry.name, "", "không thuộc layout Template")
+        Issue(entry.name, "", _LEGACY_ENTRIES.get(entry.name, "không thuộc layout Template"))
         for entry in sorted(directory.iterdir())
         if entry.name not in known and not entry.name.startswith(".")
     ]
@@ -363,9 +366,9 @@ def _check_layout(directory: Path) -> list[Issue]:
             for entry in sorted(agents_dir.iterdir())
             if not entry.name.startswith(".") and not (entry.is_file() and entry.suffix == ".yaml")
         ]
-    widgets_dir = directory / WIDGETS_DIR
-    if widgets_dir.exists() and not widgets_dir.is_dir():
-        issues.append(Issue(WIDGETS_DIR, "", "widgets phải là thư mục"))
+    artifacts_dir = directory / ARTIFACTS_DIR
+    if artifacts_dir.exists() and not artifacts_dir.is_dir():
+        issues.append(Issue(ARTIFACTS_DIR, "", "artifacts phải là thư mục"))
     shared = directory / SHARED_INSTRUCTIONS_FILE
     if shared.exists() and not shared.is_file():
         issues.append(Issue(SHARED_INSTRUCTIONS_FILE, "", "AGENTS.md phải là file"))
@@ -463,15 +466,15 @@ def load_template_dir(
 
     shared_instructions, shared_issues = _read_shared_instructions(directory)
     issues += shared_issues
-    widgets, widget_blobs, widget_issues = _read_widgets(directory)
-    issues += widget_issues
+    artifacts, artifact_blobs, artifact_issues = _read_artifacts(directory)
+    issues += artifact_issues
     files, file_issues = _read_data_files(directory)
     issues += file_issues
     if issues or meta is None:
         raise TemplateError(issues)
 
     template = Template(**meta.model_dump(), **sections, agents=tuple(agents), skills=tuple(skills), files=files,
-                        shared_instructions=shared_instructions, widgets=tuple(widgets))
+                        shared_instructions=shared_instructions, artifacts=tuple(artifacts))
     if discover and any(tool.connector == "mcp" for tool in template.tools):
         from template.discovery import discover_tool_manifests
 
@@ -481,8 +484,8 @@ def load_template_dir(
         discovery_issues += scope_issues(template)
         if discovery_issues:
             raise TemplateError(discovery_issues)
-    # Byte gắn trước khi kiểm: `check_template` kiểm HTML của thẻ `widgets/` (Spec 068 §2).
-    template = template.with_skill_blobs(skill_blobs | widget_blobs)
+    # Byte gắn trước khi kiểm: `check_template` kiểm HTML của `artifacts/` (Spec 068 §2).
+    template = template.with_skill_blobs(skill_blobs | artifact_blobs)
     return check_template(template, models_file=models_file, full_context_max=full_context_max)
 
 
@@ -567,7 +570,7 @@ def export_template_dir(template: Template, directory: Path,
                         blob: Callable[[str], bytes] | None = None) -> list[Path]:
     """Ghi Template ra thư mục rỗng hoặc chưa tồn tại (không trộn với file cũ).
 
-    Spec 063 §3: skill ghi dạng thư mục; file text của skill, byte `scripts/`/`assets/` và file thẻ `widgets/` (Spec 068)
+    Spec 063 §3: skill ghi dạng thư mục; file text của skill, byte `scripts/`/`assets/` và file `artifacts/` (Spec 068)
     ghi lại đúng byte. Byte lấy từ Template (loader đã đọc) hoặc `blob(sha256)` (kho blob của org, Template đọc từ DB);
     thiếu → `LookupError`.
     """
@@ -608,14 +611,14 @@ def export_template_dir(template: Template, directory: Path,
                     raise LookupError(f"thiếu byte của {folder}/{item.path} (cần kho blob của org)")
                 content = blob(item.sha256)
             emit_bytes(f"{folder}/{item.path}", content)
-    for widget in template.widgets:
+    for artifact in template.artifacts:
         # Spec 068 §2: file thẻ ghi lại đúng byte (dòng đầu + HTML), từ Template hoặc kho blob của org.
-        content = template.skill_blob(widget.file.sha256)
+        content = template.skill_blob(artifact.file.sha256)
         if content is None:
             if blob is None:
-                raise LookupError(f"thiếu byte của {widget.file.path} (cần kho blob của org)")
-            content = blob(widget.file.sha256)
-        emit_bytes(widget.file.path, content)
+                raise LookupError(f"thiếu byte của {artifact.file.path} (cần kho blob của org)")
+            content = blob(artifact.file.sha256)
+        emit_bytes(artifact.file.path, content)
     if template.shared_instructions:
         emit(SHARED_INSTRUCTIONS_FILE, f"{template.shared_instructions}\n")
     for relative, text in sorted(template.files.items()):

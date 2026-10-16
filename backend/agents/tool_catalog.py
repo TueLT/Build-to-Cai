@@ -16,7 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from governance.auth.actions import ACTION_REGISTRY, Action, ResourceType
-from harness.runtime.types import FilesListQuery, FilesReadQuery, FilesSaveQuery, KnowledgeReadQuery, WidgetRenderQuery, \
+from harness.runtime.types import FilesListQuery, FilesReadQuery, FilesSaveQuery, KnowledgeReadQuery, ArtifactRenderQuery, \
     KnowledgeSearchQuery, MeetingQuery, MetricQuery, NotifyQuery, PlanContent, RoutineCreateArgs, RoutineDeleteArgs, \
     RoutineListQuery, RoutineUpdateArgs, SandboxQuery, TemplateChangeQuery, TemplateReadArgs, TemplateUpdateArgs, \
     TicketCommentArgs, TicketCreateArgs, TicketListArgs, TicketReadArgs, TicketStatusArgs, TraceReadArgs, \
@@ -177,13 +177,14 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         "Lưu file mới vào hội thoại để các yêu cầu sau dùng lại: nội dung text (content) hoặc giữ file của yêu cầu này "
         "(file_id rf_…, vd file code sinh ra). Không xóa/ghi đè.",
         FilesSaveQuery, ToolRiskTier.W),
-    # Thẻ widget HTML (bản thử Intelligent UI): tạo file `.widget.html` mới của hội thoại (như files_save, không ghi đè,
+    # Artifact HTML (Spec 068, tên theo Spec 084): tạo file `.artifact.html` mới của hội thoại (như files_save, không ghi đè,
     # không hệ thống ngoài → risk W gọi trực tiếp); web render trong iframe sandbox, người dùng ghim vào workspace.
-    "widget_render": _files_definition(
-        "widget_render", "Dựng thẻ widget",
-        "Dựng một thẻ HTML nhỏ (widget) hiện dưới câu trả lời, người dùng ghim được vào workspace: số liệu chính, so "
-        "sánh, việc cần làm; tương tác tại chỗ và nút giao việc. Không tải gì từ mạng.",
-        WidgetRenderQuery, ToolRiskTier.W),
+    "artifact_render": _files_definition(
+        "artifact_render", "Dựng artifact",
+        "Dựng một artifact (thẻ HTML nhỏ) hiện dưới câu trả lời, người dùng ghim được lên workspace thành widget: số "
+        "liệu chính, so sánh, việc cần làm; tương tác tại chỗ và nút giao việc. Dựng bằng html (component k-*) hoặc "
+        "hiện artifact Template có sẵn bằng artifact_key + data. Không tải gì từ mạng.",
+        ArtifactRenderQuery, ToolRiskTier.W),
     # Spec 057 §4: tìm giờ họp — platform hỏi khối bận (không tiêu đề/người/địa điểm) của requester và người được mời
     # đã cho phép + đã kết nối Google cá nhân, bằng token của chính từng người (server Google, connector `user_oauth`
     # khai ở binding), rồi trả tối đa 5 khung trống chung trong giờ làm việc của org. Kết quả không chứa khối bận của ai.

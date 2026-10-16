@@ -797,9 +797,9 @@ def template_files(template: Template) -> dict[str, Any]:
             files[f"{folder}/{relative}"] = {"sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
         for item in skill.files:
             files[f"{folder}/{item.path}"] = {"sha256": item.sha256}
-    for widget in template.widgets:
-        # Spec 068 §2: thẻ widget so theo manifest (field ở dòng đầu + sha256 của file).
-        files[widget.file.path] = widget.model_dump(mode="json")
+    for artifact in template.artifacts:
+        # Spec 068 §2: artifact so theo manifest (field ở dòng đầu + sha256 của file).
+        files[artifact.file.path] = artifact.model_dump(mode="json")
     for relative, text in template.files.items():
         files[relative] = {"sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
     if template.tool_manifests:

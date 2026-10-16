@@ -30,10 +30,11 @@ chỉ do prompt hay code server):
   công thức, mốc, `sim_now`, `data_as_of`) cho chỉ số hay hỏi, định nghĩa trùng skill `computing-*-metrics` của
   Template; chạy bằng role của miền như describe/export. Câu hỏi
   khác vẫn export + sandbox.
-- Tool dashboard (Spec 067 §2, sửa 13/10/2026): `fleet_get_dashboard(ngay)` (miền kpi, role `fleet_tool_a05`) — một lời
-  gọi đọc `kpi_snapshot` lúc 06:00 của ngày + 7 ngày trước, trả **spec dashboard** đúng schema `build_dashboard.py`
-  (skill building-dashboards của Template) làm nội dung (dùng với `result: file`: sandbox đọc nguyên văn, model không gõ
-  lại số) và mốc + số chính trong `structuredContent`. Toàn đội = cộng cấp điểm, tỷ lệ tính lại từ tử số, mẫu số.
+- Tool dashboard (Spec 067 §2, Spec 068 §8.2): `fleet_get_dashboard(ngay)` (miền kpi, role `fleet_tool_a05`) — một lời
+  gọi đọc `kpi_snapshot` lúc 06:00 của ngày + 7 ngày trước, trả **JSON dữ liệu** (không phải spec trình bày): mốc, số
+  toàn đội và hôm trước, đáp ứng nhu cầu, khu vực, lý do chưa sẵn sàng, xu hướng 7 ngày. Kết quả vào context như tool
+  chỉ số (không `result: file`); thẻ Template `dashboard-doi-xe` của Template GSM vẽ trực tiếp từ JSON này (`bind`).
+  Toàn đội = cộng cấp điểm, tỷ lệ tính lại từ tử số, mẫu số.
 - Thời gian: giờ Việt Nam. Timestamp trong CSV dạng ISO `YYYY-MM-DDTHH:MM:SS+07:00`.
 - Lỗi đầu vào/DB → `isError` với `{"error": {"code", "message"}}` (mã: `unknown_view`, `time_window_required`,
   `invalid_time`, `invalid_filters`, `invalid_argument`, `unknown_column`, `permission_denied`, `database_unavailable`,
@@ -843,8 +844,19 @@ READINESS_DEFINITION = {
                "vehicle_status_log (đã biết tới sim_now); phạm vi theo diem_id của dòng đó; xe chưa có dòng nào ≤ mốc "
                "không có trong tong_xe",
     "phan_ra_chua_san_sang": "theo (trang_thai, trang_thai_con); ty_trong = so_xe / so_xe_chua_san_sang × 100, 1 chữ số "
-                             "(làm tròn theo phần dư lớn nhất để tổng đúng 100)",
+                             "(làm tròn theo phần dư lớn nhất để tổng đúng 100); nhan = tên đọc được của nhóm",
 }
+# Tên đọc được của nhóm xe chưa sẵn sàng (`nhan`): artifact hiện thẳng trường này thay vì mã trạng thái (Spec 068 §8.0).
+STATUS_LABELS = {"SUA_CHUA": "Sửa chữa", "CHO_SAC": "Chờ sạc", "KHOA_PHAP_LY": "Khóa pháp lý", "BAO_DUONG": "Bảo dưỡng"}
+SUB_LABELS = {"dang_sua": "đang sửa", "cho_phu_tung": "chờ phụ tùng", "cho_ban_giao": "chờ bàn giao",
+              "het_dang_kiem": "hết hạn đăng kiểm", "xep_hang": ""}
+
+
+def status_label(status: str, sub: str | None) -> str:
+    """Tên nhóm, vd "Sửa chữa – chờ phụ tùng"; mã chưa có tên thì bỏ gạch dưới (CHO_SAC/xep_hang chỉ là "Chờ sạc")."""
+    main = STATUS_LABELS.get(status) or str(status or "").replace("_", " ").capitalize()
+    detail = SUB_LABELS.get(sub, str(sub).replace("_", " ")) if sub else ""
+    return f"{main} – {detail}" if detail else main
 
 
 @dataclass
@@ -984,7 +996,8 @@ def readiness(rows: list[dict[str, Any]]) -> dict[str, Any]:
     shares = _shares([count for _, count in ordered])
     return {"tong_xe": total, "so_xe_san_sang": ready, "so_xe_chua_san_sang": total - ready,
             "ty_le_san_sang": round(100 * ready / total, 2) if total else None,
-            "phan_ra_chua_san_sang": [{"trang_thai": status, "trang_thai_con": sub, "so_xe": count, "ty_trong": share}
+            "phan_ra_chua_san_sang": [{"trang_thai": status, "trang_thai_con": sub, "nhan": status_label(status, sub),
+                                       "so_xe": count, "ty_trong": share}
                                       for ((status, sub), count), share in zip(ordered, shares)]}
 
 
@@ -1414,10 +1427,10 @@ def fleet_get_demand_fulfillment(db: Database, ngay: str = "", ca: Any = "", die
     return _metric(db, domain, "fleet_get_demand_fulfillment", compute)
 
 
-# --- Miền kpi: dashboard đội xe từ snapshot đầu ca sáng (Spec 067 §2, sửa 13/10/2026) --------------------------------
-# Một lời gọi đọc bảng KPI tính sẵn (`kpi_snapshot`) của mốc 06:00 trong ngày + 7 ngày trước, trả spec dashboard đúng
-# schema của `build_dashboard.py` (skill building-dashboards của Template) — agent điều phối không lập kế hoạch, không giao
-# việc, không gõ lại số. Chạy bằng role miền kpi (fleet_tool_a05) như describe/export của miền.
+# --- Miền kpi: dashboard đội xe từ snapshot đầu ca sáng (Spec 067 §2, Spec 068 §8.2) ---------------------------------
+# Một lời gọi đọc bảng KPI tính sẵn (`kpi_snapshot`) của mốc 06:00 trong ngày + 7 ngày trước, trả JSON dữ liệu cho thẻ
+# Template `dashboard-doi-xe` (skill building-dashboards) — agent điều phối không lập kế hoạch, không giao việc, không gõ
+# lại số. Chạy bằng role miền kpi (fleet_tool_a05) như describe/export của miền.
 DASHBOARD_HOUR = 6                # snapshot đầu ca sáng (bảng KPI có 06:00, 14:00, 22:00)
 DASHBOARD_TREND_DAYS = 7
 # Trạng thái chưa sẵn sàng có trong bảng KPI; cùng so_xe_san_sang chia hết đội xe (so_xe_cho_phu_tung nằm trong sửa chữa).
@@ -1426,8 +1439,6 @@ COUNT_KPIS = ("tong_xe", "so_xe_san_sang", *NOT_READY_KPIS, "so_xe_cho_phu_tung"
 UNREADY_REASONS = (("Sửa chữa – chờ phụ tùng", "so_xe_cho_phu_tung"), ("Sửa chữa – khác", None),
                    ("Chờ sạc", "so_xe_cho_sac"), ("Bảo dưỡng", "so_xe_bao_duong"),
                    ("Khóa pháp lý", "so_xe_khoa_phap_ly"))
-# `structuredContent` của kết quả `result: file` chỉ vào tóm tắt model thấy khi ≤ 2000 ký tự (FILE_META_MAX_CHARS của cAI).
-DASHBOARD_META_MAX_CHARS = 1900
 DASHBOARD_DEFINITION = {
     "toan_doi": "cộng cấp điểm của snapshot; ty_le_san_sang = Σ so_xe_san_sang / Σ tong_xe × 100 (không trung bình tỷ lệ)",
     "tong_xe": "so_xe_san_sang + so_xe_sua_chua + so_xe_bao_duong + so_xe_cho_sac + so_xe_khoa_phap_ly",
@@ -1483,10 +1494,11 @@ def _day(moment: datetime, year: bool = False) -> str:
     return moment.astimezone(VN).strftime("%d/%m/%Y" if year else "%d/%m")
 
 
-def dashboard_spec(index: dict[datetime, dict[str, dict[str, dict[str, float]]]], at: datetime) -> tuple[
-        dict[str, Any], dict[str, Any], list[str]]:
-    """(spec cho build_dashboard.build, tóm tắt số chính cho model, ghi chú hạn chế) của snapshot `at`; so sánh với
-    snapshot cùng giờ hôm trước, xu hướng 7 ngày tới `at`."""
+def dashboard_data(index: dict[datetime, dict[str, dict[str, dict[str, float]]]], at: datetime) -> tuple[
+        dict[str, Any], list[str]]:
+    """(JSON dữ liệu của dashboard, ghi chú hạn chế) của snapshot `at`; so sánh với snapshot cùng giờ hôm trước, xu hướng
+    7 ngày tới `at`. Thẻ Template `dashboard-doi-xe` bind thẳng vào các đường dẫn này (`moc`, `so_sanh`, `dap_ung`,
+    `khu_vuc[]`, `ly_do[]`, `xu_huong`)."""
     notes: list[str] = []
     before = at - timedelta(days=1)
     trend = [at - timedelta(days=offset) for offset in range(DASHBOARD_TREND_DAYS - 1, -1, -1)]
@@ -1501,97 +1513,48 @@ def dashboard_spec(index: dict[datetime, dict[str, dict[str, dict[str, float]]]]
         notes.append("Tổng xe suy từ số xe theo trạng thái không khớp ty_le_san_sang của snapshot ở: "
                      f"{', '.join(mismatched[:10])} (có thể có trạng thái ngoài bảng KPI).")
 
-    def compare(value_before: float | None, label: str) -> dict[str, Any]:
-        return {"compare": {"value": value_before, "label": label}} if value_before is not None else {}
-
-    since = f"06:00 {_day(before)}"
-    kpis: list[dict[str, Any]] = [
-        {"label": "Tỷ lệ sẵn sàng toàn đội", "value": now["ty_le_san_sang"], "unit": "%", "decimals": 1,
-         **compare(prev and prev["ty_le_san_sang"], since),
-         "note": f"{now['so_xe_san_sang']}/{now['tong_xe']} xe sẵn sàng"},
-        {"label": "Xe sẵn sàng", "value": now["so_xe_san_sang"], "unit": "xe", "decimals": 0,
-         **compare(prev and prev["so_xe_san_sang"], since), "note": f"trên {now['tong_xe']} xe"},
-        {"label": "Xe chờ sạc", "value": now["so_xe_cho_sac"], "unit": "xe", "decimals": 0, "higher_is_better": False,
-         **compare(prev and prev["so_xe_cho_sac"], since)},
-    ]
+    # Đáp ứng nhu cầu của ca đêm vừa kết thúc: chỉ có theo khu vực (snapshot không có số chuyến), nên lấy khu vực thấp nhất.
     demand = {area: values["ty_le_dap_ung_nhu_cau"] for area, values in areas.items()
               if values.get("ty_le_dap_ung_nhu_cau") is not None}
     lowest = min(sorted(demand), key=lambda area: demand[area]) if demand else None
     if lowest is not None:
-        kpis.append({"label": "Đáp ứng nhu cầu ca đêm qua – khu vực thấp nhất", "value": demand[lowest], "unit": "%",
-                     "decimals": 1, **compare(prev_areas.get(lowest, {}).get("ty_le_dap_ung_nhu_cau"), "ca đêm trước đó"),
-                     "note": f"{lowest if len(set(demand.values())) > 1 else 'mọi khu vực bằng nhau'}; không có số "
-                             "toàn đội (snapshot không có số chuyến)"})
+        label = f"thấp nhất: {lowest}" if len(set(demand.values())) > 1 else "mọi khu vực bằng nhau"
+        fulfilment: dict[str, Any] | None = {
+            "ty_le": demand[lowest], "so_sanh": prev_areas.get(lowest, {}).get("ty_le_dap_ung_nhu_cau"),
+            "nhan": f"{label}; ca đêm qua"}
     else:
+        fulfilment = None
         notes.append("Snapshot không có tỷ lệ đáp ứng nhu cầu của ca đêm vừa qua ở cấp khu vực.")
 
     def area_rate(moment: datetime, area: str) -> float | None:
         return ((index.get(moment) or {}).get("khu_vuc", {}).get(area) or {}).get("ty_le_san_sang")
 
     area_ids = sorted(areas)
-    unready_now = [now["so_xe_sua_chua"] - now["so_xe_cho_phu_tung"] if kpi is None else now[kpi]
-                   for _, kpi in UNREADY_REASONS]
-    charts: list[dict[str, Any]] = [
-        {"title": f"Tỷ lệ sẵn sàng lúc 06:00 – {DASHBOARD_TREND_DAYS} ngày", "type": "line",
-         "labels": [_day(moment) for moment in trend],
-         "series": [{"name": "Toàn đội", "values": [(fleet_totals(index.get(moment)) or {}).get("ty_le_san_sang")
-                                                    for moment in trend]}]
-         + [{"name": area, "values": [area_rate(moment, area) for moment in trend]} for area in area_ids],
-         "y_label": "%", "unit": "%"},
-        {"title": "Xe chưa sẵn sàng theo lý do lúc 06:00", "type": "bar", "labels": [label for label, _ in UNREADY_REASONS],
-         "series": [{"name": f"06:00 {_day(at)}", "values": unready_now}]
-         + ([{"name": since, "values": [prev["so_xe_sua_chua"] - prev["so_xe_cho_phu_tung"] if kpi is None else prev[kpi]
-                                        for _, kpi in UNREADY_REASONS]}] if prev else []),
-         "y_label": "Số xe", "unit": "xe"},
-    ]
-    if area_ids:
-        charts.append({"title": f"Theo khu vực lúc 06:00 {_day(at)}", "type": "bar", "labels": area_ids,
-                       "series": [{"name": "Tỷ lệ sẵn sàng", "values": [areas[a].get("ty_le_san_sang") for a in area_ids]},
-                                  {"name": "Đáp ứng nhu cầu ca đêm qua",
-                                   "values": [areas[a].get("ty_le_dap_ung_nhu_cau") for a in area_ids]}],
-                       "y_label": "%", "unit": "%"})
-
-    def table_row(name: str, counts: dict[str, Any], rate: float | None, served: float | None) -> list[Any]:
-        return [name, counts["tong_xe"], counts["so_xe_san_sang"], rate, counts["so_xe_cho_sac"],
-                counts["so_xe_sua_chua"], counts["so_xe_cho_phu_tung"], counts["so_xe_bao_duong"],
-                counts["so_xe_khoa_phap_ly"], served]
-
-    number = {"type": "number", "decimals": 0}
-    table = {
-        "title": f"Chi tiết theo khu vực lúc 06:00 {_day(at, True)}",
-        "columns": ["Khu vực", {"label": "Tổng xe", **number}, {"label": "Sẵn sàng", **number},
-                    {"label": "Tỷ lệ sẵn sàng", "type": "percent", "decimals": 2}, {"label": "Chờ sạc", **number},
-                    {"label": "Sửa chữa", **number}, {"label": "Trong đó chờ phụ tùng", **number},
-                    {"label": "Bảo dưỡng", **number}, {"label": "Khóa pháp lý", **number},
-                    {"label": "Đáp ứng ca đêm qua", "type": "percent", "decimals": 1}],
-        "rows": [table_row(area, _scope_counts(areas[area]), areas[area].get("ty_le_san_sang"),
-                           areas[area].get("ty_le_dap_ung_nhu_cau")) for area in area_ids]
-        + [table_row("Toàn đội", now, now["ty_le_san_sang"], None)],
-        "note": "Khu vực: giá trị tính sẵn của snapshot. Toàn đội: cộng cấp điểm. Đáp ứng: ca đêm kết thúc lúc 06:00.",
+    reasons = [{"nhan": label, "so_xe": now["so_xe_sua_chua"] - now["so_xe_cho_phu_tung"] if kpi is None else now[kpi]}
+               for label, kpi in UNREADY_REASONS]
+    body = {
+        "data_as_of": iso(at),
+        "snapshot_so_sanh": iso(before) if prev else None,
+        "moc": now,
+        "so_sanh": prev,
+        "dap_ung": fulfilment,
+        "khu_vuc": [{"id": area, "tong_xe": _scope_counts(areas[area])["tong_xe"],
+                     "so_xe_san_sang": _scope_counts(areas[area])["so_xe_san_sang"],
+                     "ty_le_san_sang": areas[area].get("ty_le_san_sang"),
+                     "ty_le_dap_ung_nhu_cau": areas[area].get("ty_le_dap_ung_nhu_cau")} for area in area_ids],
+        "ly_do": reasons,
+        "xu_huong": {"ngay": [_day(moment) for moment in trend],
+                     "toan_doi": [(fleet_totals(index.get(moment)) or {}).get("ty_le_san_sang") for moment in trend],
+                     "khu_vuc": [{"id": area, "values": [area_rate(moment, area) for moment in trend]}
+                                 for area in area_ids]},
+        "dinh_nghia": DASHBOARD_DEFINITION,
     }
-    days = f"{_day(trend[0])}–{_day(at, True)}"
-    spec = {
-        "title": "Dashboard đội xe",
-        "subtitle": f"Toàn đội · snapshot KPI đầu ca sáng 06:00 ngày {_day(at, True)}"
-                    + (f" · so sánh với 06:00 ngày {_day(before, True)}" if prev else ""),
-        "data_as_of": iso(at), "kpis": kpis, "charts": charts, "tables": [table],
-        "sources": [f"fleet-db, bảng KPI đầu ca kpi_snapshot (tool fleet_get_dashboard): snapshot 06:00 ngày {days}",
-                    "Tỷ lệ sẵn sàng toàn đội = Σ xe sẵn sàng / Σ tổng xe × 100 của các điểm; tổng xe = sẵn sàng + sửa "
-                    "chữa + bảo dưỡng + chờ sạc + khóa pháp lý"],
-    }
-    summary = {"snapshot": iso(at), "snapshot_so_sanh": iso(before) if prev else None, "toan_doi": now,
-               "toan_doi_so_sanh": prev,
-               "khu_vuc": {area: {"tong_xe": _scope_counts(areas[area])["tong_xe"],
-                                  "ty_le_san_sang": areas[area].get("ty_le_san_sang"),
-                                  "ty_le_dap_ung_nhu_cau": areas[area].get("ty_le_dap_ung_nhu_cau")}
-                           for area in area_ids},
-               "dinh_nghia": DASHBOARD_DEFINITION}
-    return spec, summary, notes
+    return body, notes
 
 
 def fleet_get_dashboard(db: Database, ngay: str = "") -> Metric:
-    """Spec dashboard đội xe từ snapshot 06:00 của `ngay` (trống = ngày của sim_now); snapshot chưa nhả (sau sim_now) thì
-    dùng snapshot 06:00 gần nhất đã có và ghi chú."""
+    """JSON dữ liệu dashboard đội xe từ snapshot 06:00 của `ngay` (trống = ngày của sim_now); snapshot chưa nhả (sau
+    sim_now) thì dùng snapshot 06:00 gần nhất đã có và ghi chú."""
     domain = DOMAINS["kpi"]
     wanted = parse_day(ngay, "ngay")
 
@@ -1615,8 +1578,8 @@ def fleet_get_dashboard(db: Database, ngay: str = "") -> Metric:
         at = available[-1]
         if at != moments[-1]:
             notes.append(f"Không có snapshot 06:00 ngày {day:%d/%m/%Y}: dùng snapshot 06:00 ngày {_day(at, True)}.")
-        spec, summary, more = dashboard_spec(index, at)
-        return {"data_as_of": iso(at), **summary, "spec": spec}, notes + more
+        body, more = dashboard_data(index, at)
+        return body, notes + more
 
     return _metric(db, domain, "fleet_get_dashboard", compute)
 
@@ -1720,21 +1683,6 @@ def _metric_result(metric: Metric) -> CallToolResult:
                           **({"_meta": {DATA_VERSION_META_KEY: metric.data_version}} if metric.data_version else {}))
 
 
-def _dashboard_result(metric: Metric) -> CallToolResult:
-    """Nội dung = đúng spec của build_dashboard (binding `result: file` lưu thành file `.json` của run, sandbox đọc nguyên
-    văn — model không gõ lại số); phần còn lại (mốc, số chính, hạn chế) đi trong `structuredContent` → tóm tắt model
-    thấy. Tóm tắt quá trần thì bỏ dần phần phụ."""
-    meta = dict(metric.payload)
-    spec = meta.pop("spec")
-    for key in ("dinh_nghia", "khu_vuc", "toan_doi_so_sanh"):
-        if len(json.dumps(meta, ensure_ascii=False, default=str)) <= DASHBOARD_META_MAX_CHARS:
-            break
-        meta.pop(key, None)
-    text = json.dumps(spec, ensure_ascii=False, separators=(",", ":"))
-    return CallToolResult(content=[TextContent(type="text", text=text)], structuredContent=meta,
-                          **({"_meta": {DATA_VERSION_META_KEY: metric.data_version}} if metric.data_version else {}))
-
-
 MOMENT_HELP = "Mốc (giờ VN): YYYY-MM-DD HH:MM; chỉ có ngày = hết ngày đó; trống = sim_now"
 POINTS_HELP = "Tùy chọn: mã điểm cách nhau dấu phẩy (phạm vi); trống = mọi điểm"
 GROUPS_HELP = ('Tùy chọn, chuỗi JSON nhóm → mã điểm, ví dụ {"<tên khu vực>": ["<mã điểm>", ...]}: thêm chỉ số theo '
@@ -1804,7 +1752,7 @@ def _add_metric_tools(server: MCPServer, db: Database,
         ngay: Annotated[str, Field(max_length=40, description=(
             "Ngày của snapshot 06:00 (YYYY-MM-DD, giờ VN); trống = ngày của sim_now (chưa tới 06:00 thì hôm trước)"))] = "",
     ) -> CallToolResult:
-        return run("fleet_get_dashboard", {"ngay": ngay}, lambda: _dashboard_result(fleet_get_dashboard(db, ngay)))
+        return run("fleet_get_dashboard", {"ngay": ngay}, lambda: _metric_result(fleet_get_dashboard(db, ngay)))
 
     server.tool(name="fleet_get_readiness", description=(
         f"{a02}. Tool chỉ số: tỷ lệ sẵn sàng (SAN_SANG, DANG_CHAY, DANG_SAC / mọi xe) và phân rã xe chưa sẵn sàng theo "
@@ -1828,10 +1776,9 @@ def _add_metric_tools(server: MCPServer, db: Database,
         annotations=READ_ONLY)(dap_ung)
     server.tool(name="fleet_get_dashboard", description=(
         f"{DOMAINS['kpi'].agent} (miền kpi). Tool dashboard đội xe: một lời gọi đọc bảng KPI tính sẵn (kpi_snapshot) lúc "
-        f"06:00 của một ngày và {DASHBOARD_TREND_DAYS} ngày trước, trả spec JSON sẵn cho build_dashboard.build (skill "
-        "building-dashboards): ô KPI toàn đội (tỷ lệ sẵn sàng, xe sẵn sàng, xe chờ sạc so với 06:00 hôm trước; đáp ứng "
-        "nhu cầu ca đêm khu vực thấp nhất), biểu đồ xu hướng 7 ngày, xe chưa sẵn sàng theo lý do, theo khu vực, bảng khu "
-        "vực. Toàn đội tính lại từ tử số, mẫu số. Dùng với result: file; mốc và số chính ở structuredContent."),
+        f"06:00 của một ngày và {DASHBOARD_TREND_DAYS} ngày trước, trả JSON dữ liệu cho thẻ dashboard-doi-xe (skill "
+        "building-dashboards): số toàn đội (moc) và hôm trước (so_sanh), đáp ứng nhu cầu ca đêm (khu vực thấp nhất), theo "
+        "khu vực, xe chưa sẵn sàng theo lý do, xu hướng 7 ngày. Toàn đội tính lại từ tử số, mẫu số."),
         annotations=READ_ONLY)(dashboard)
 
 

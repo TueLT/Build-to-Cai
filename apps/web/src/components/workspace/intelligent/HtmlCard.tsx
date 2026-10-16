@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useResolvedTheme } from '../../../lib/theme';
+// Bộ component của thẻ (Spec 068 §8.0): CSS (`cardKitCss.ts`) + script (`cardKit.js`, nhập thô) do platform viết, nhúng vào MỌI thẻ.
+// Script là code chạy trong khung sandbox, không phải code của app nên nằm ở file riêng.
+import { CARD_COMPONENT_CSS } from './cardKitCss';
+import CARD_COMPONENT_SCRIPT from './cardKit.js?raw';
 
 /**
  * Khung thẻ HTML của widget (bản thử Intelligent UI). Model viết một đoạn HTML (có thể kèm `<style>` và `<script>` nhỏ cho
@@ -16,8 +20,16 @@ import { useResolvedTheme } from '../../../lib/theme';
  * - **Trạng thái:** thẻ đọc `window.caiCard.state` (trạng thái đã lưu) và gọi `caiCard.saveState(obj)` khi người dùng đổi gì
  *   đó (tick việc, thêm việc, lọc); workspace lưu ở server theo người xem (Spec 068) nên máy/trình duyệt khác vẫn thấy.
  *   Thẻ không tự lưu được vì sandbox không có storage.
+ * - **Component (Spec 068 §8.0):** mọi thẻ có sẵn `<k-stats>`, `<k-bars>`, `<k-breakdown>`, `<k-trend>`, `<k-table>`, `<k-section>`,
+ *   `<k-cols>` (CSS `cardKitCss.ts` + script `cardKit.js`, không tính vào trần 60 000 ký tự của thẻ): `bind` là đường dẫn trong
+ *   `caiCard.data`, component tự vẽ lại sau mỗi `cai-card:data` nên thẻ làm mới được mà model không viết script.
  * - **Hành động:** phần tử có `data-cai-action="<câu giao việc>"` khi bấm gửi `cai-card:action`; trang cha giao việc cho agent
  *   như gõ ở ô soạn (qua kiểm quyền/duyệt bình thường). Trang cha chỉ nhận tin từ đúng iframe của thẻ.
+ * - **Số liệu (Spec 068 §7):** thẻ có nguồn số liệu đọc `window.caiCard.data` (object theo `key`, null nếu không có),
+ *   `caiCard.dataAsOf` (ISO) và đăng ký `caiCard.onData(fn)` — `fn(data, {dataAsOf, errors})` gọi ngay khi đăng ký nếu đã có số,
+ *   và sau mỗi lần làm mới. Làm mới = trang cha gửi `cai-card:data` vào đúng iframe, **không dựng lại khung** nên state và tab đang
+ *   mở trong thẻ giữ nguyên. Cầu **không có** lệnh gọi tool hay gọi API: thẻ chỉ nhận số liệu platform đã lấy theo quyền của
+ *   người xem; chiều ngược lại vẫn chỉ có `cai-card:height|action|state`.
  */
 
 const TOKENS = [
@@ -25,7 +37,7 @@ const TOKENS = [
   'blue', 'blue-soft', 'info', 'info-soft', 'green', 'green-soft', 'amber', 'amber-soft', 'red', 'red-soft', 'purple', 'purple-soft',
 ] as const;
 
-/** Bộ class cho thẻ; giữ đồng bộ với bảng class trong skill `rendering-widgets` của Template (agent dựng thẻ theo đó). */
+/** Bộ class cho thẻ; giữ đồng bộ với bảng class trong skill `rendering-artifacts` của Template (agent dựng thẻ theo đó). */
 export const CARD_KIT_CSS = `
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:transparent;color:var(--fg);font:13px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable Text","Segoe UI","Inter Variable","Inter",Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}
@@ -89,7 +101,9 @@ function readTokens(): string {
   const value = (name: string) => style.getPropertyValue(`--${name}`).trim();
   return [
     `color-scheme:${document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'}`, `--bg:${value('background')}`, `--fg:${value('foreground')}`, `--surface:${value('secondary')}`,
-    `--muted:${value('muted-foreground')}`, `--line:${value('border')}`,
+    `--card:${value('card')}`, `--muted:${value('muted-foreground')}`, `--line:${value('border')}`,
+    // Màu chuỗi thứ 2–4 của biểu đồ `<k-trend>` (token biểu đồ của app, có bản sáng/tối).
+    `--c2:${value('chart-6')}`, `--c3:${value('chart-5')}`, `--c4:${value('chart-7')}`,
     ...TOKENS.filter((name) => /^(blue|info|green|amber|red|purple)/.test(name)).map((name) => `--${name}:${value(name)}`),
   ].join(';');
 }
@@ -97,45 +111,88 @@ function readTokens(): string {
 /** Trần kích thước trạng thái thẻ (JSON) trang cha nhận lưu. */
 export const MAX_STATE_CHARS = 20_000;
 
-/** Script đặt trước nội dung: `window.caiCard` cho script của thẻ đọc/lưu trạng thái. */
-function stateScript(nonce: string, state: unknown): string {
-  const json = JSON.stringify(state ?? null).replace(/</g, '\\u003c');
-  return `(function(){var n=${JSON.stringify(nonce)};window.caiCard={state:${json},saveState:function(s){`
-    + `parent.postMessage({type:"cai-card:state",state:s,nonce:n},"*");}};})();`;
+/** Số liệu của thẻ có nguồn (Spec 068 §7): `values` theo `key` của nguồn, `dataAsOf` là mốc lấy số, `errors` của lần làm mới gần nhất. */
+export interface CardData {
+  values: Record<string, unknown>;
+  dataAsOf: string | null;
+  errors: { key: string; code: string; message: string }[];
+}
+
+/** JSON nhúng vào `<script>`: `<` thành `<` để dữ liệu (state, số liệu) không đóng được thẻ script. */
+function scriptJson(value: unknown): string {
+  return JSON.stringify(value ?? null).replace(/</g, '\\u003c');
+}
+
+/**
+ * Script đặt trước nội dung: `window.caiCard` cho script của thẻ đọc/lưu trạng thái và nhận số liệu. Cầu chỉ có `saveState`
+ * (gửi `cai-card:state`) và `onData` (nghe `cai-card:data` từ đúng trang cha, đúng nonce): không có lệnh gọi tool hay API.
+ */
+function stateScript(nonce: string, state: unknown, data?: CardData | null): string {
+  return `(function(){var n=${JSON.stringify(nonce)};var l=[];var c={state:${scriptJson(state)},data:${scriptJson(data?.values)},`
+    + `dataAsOf:${scriptJson(data?.dataAsOf)},errors:${scriptJson(data?.errors ?? [])},`
+    + `saveState:function(s){parent.postMessage({type:"cai-card:state",state:s,nonce:n},"*");},`
+    + `onData:function(f){if(typeof f!=="function")return;l.push(f);if(c.data){try{f(c.data,{dataAsOf:c.dataAsOf,errors:c.errors});}catch(x){}}}};`
+    + `window.caiCard=c;window.addEventListener("message",function(e){var d=e.data;`
+    + `if(e.source!==parent||!d||d.nonce!==n||d.type!=="cai-card:data")return;`
+    + `c.data=d.data||null;c.dataAsOf=d.data_as_of||null;c.errors=d.errors||[];`
+    + `if(c.data)l.slice().forEach(function(f){try{f(c.data,{dataAsOf:c.dataAsOf,errors:c.errors});}catch(x){}});});})();`;
 }
 
 /** Thẻ lấp đầy ô lưới: tài liệu cao bằng khung, nội dung dài thì cuộn trong thẻ (thanh cuộn mảnh). */
 const FILL_CSS = 'html,body{height:100%}body{overflow:auto;scrollbar-width:thin}';
 
-export function buildCardDocument(html: string, nonce: string, tokens: string, state?: unknown, fill = false): string {
+export function buildCardDocument(html: string, nonce: string, tokens: string, state?: unknown, fill = false,
+  data?: CardData | null, lang = 'vi'): string {
   const csp = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:";
-  // `</script` trong HTML của model không đóng được script cầu nối vì cầu nối nằm sau và được dựng riêng.
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">`
-    + `<style id="cai-theme">:root{${tokens}}</style><style>${CARD_KIT_CSS}${fill ? FILL_CSS : ''}</style><script>${stateScript(nonce, state)}</script></head><body><div class="k-card">${html}</div>`
-    + `<script>${bridgeScript(nonce)}</script></body></html>`;
+  // `</script` trong HTML của model không đóng được script cầu nối vì cầu nối nằm sau và được dựng riêng. Script component
+  // (Spec 068 §8.0) chạy sau cùng: nội dung thẻ đã có trong DOM và `window.caiCard` đã đặt.
+  return `<!doctype html><html lang="${lang === 'en' ? 'en' : 'vi'}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">`
+    + `<style id="cai-theme">:root{${tokens}}</style><style>${CARD_KIT_CSS}${CARD_COMPONENT_CSS}${fill ? FILL_CSS : ''}</style><script>${stateScript(nonce, state, data)}</script></head><body><div class="k-card">${html}</div>`
+    + `<script>${bridgeScript(nonce)}</script><script>${CARD_COMPONENT_SCRIPT}</script></body></html>`;
 }
 
 const MAX_HEIGHT = 1400;
 
-export function HtmlCard({ html, title, onAction, initialState, onStateChange, fill = false }: {
+export function HtmlCard({ html, title, onAction, initialState, onStateChange, fill = false, data }: {
   html: string; title: string; onAction?: (prompt: string) => void;
   /** Trạng thái thẻ đã lưu; chỉ đọc khi dựng khung (lưu trạng thái mới không dựng lại iframe). */
   initialState?: unknown;
   onStateChange?: (state: unknown) => void;
+  /** Số liệu của thẻ có nguồn (`caiCard.data`): nhúng khi dựng khung; đổi sau đó thì gửi vào thẻ bằng `cai-card:data`, không dựng lại. */
+  data?: CardData | null;
   /** Cao bằng khung cha (ô lưới), cuộn bên trong; bỏ qua chiều cao thẻ báo lên. */
   fill?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const theme = useResolvedTheme();
+  const lang = i18n.language?.startsWith('en') ? 'en' : 'vi';
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(120);
   const nonce = useMemo(() => Math.random().toString(36).slice(2), []);
   // Trạng thái mới nhất (đã lưu hoặc vừa nhận từ thẻ): đổi theme dựng lại khung vẫn giữ được.
   const stateRef = useRef(initialState);
+  // Số liệu: bản đã nhúng vào khung gần nhất (`embedded`) và việc khung đã tải xong (`loaded`). Số mới tới sau khi khung tải
+  // xong thì gửi ngay (`cai-card:data`, không dựng lại khung); tới trước thì gửi lúc khung tải xong.
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const embedded = useRef<CardData | null | undefined>(undefined);
+  const loaded = useRef(false);
+  const doc = useMemo(() => {
+    embedded.current = dataRef.current;
+    loaded.current = false;
+    return buildCardDocument(html, nonce, readTokens(), stateRef.current, fill, dataRef.current, lang);
+  }, [html, nonce, fill, lang]);
+  const deliverData = () => {
+    const next = dataRef.current;
+    if (!loaded.current || !next || next === embedded.current) return;
+    embedded.current = next;
+    frame.current?.contentWindow?.postMessage(
+      { type: 'cai-card:data', data: next.values, data_as_of: next.dataAsOf, errors: next.errors, nonce }, '*');
+  };
+  useEffect(deliverData, [data]);
   // Khung chỉ dựng lại khi HTML đổi. Đổi theme: gửi token mới vào thẻ (`cai-card:theme`), không tải lại iframe nên thẻ giữ
   // nguyên trạng thái đang làm dở. Token đọc sau khi theme mới đã ghi vào DOM (khung hình kế), vì lúc render
   // `data-theme` vẫn là theme cũ.
-  const doc = useMemo(() => buildCardDocument(html, nonce, readTokens(), stateRef.current, fill), [html, nonce, fill]);
   useEffect(() => {
     const frameId = requestAnimationFrame(() => {
       frame.current?.contentWindow?.postMessage({ type: 'cai-card:theme', tokens: readTokens(), nonce }, '*');
@@ -176,6 +233,7 @@ export function HtmlCard({ html, title, onAction, initialState, onStateChange, f
       title={t('intelligentWs.cardFrame', { title })}
       sandbox="allow-scripts"
       srcDoc={doc}
+      onLoad={() => { loaded.current = true; deliverData(); }}
       // color-scheme khớp theme: khác nhau thì trình duyệt tô nền trắng đục cho iframe ở dark mode.
       style={{ height: fill ? '100%' : height, colorScheme: theme }}
       className={`iw-enter block w-full border-0 bg-transparent ${fill ? '' : 'transition-[height] duration-300'}`}

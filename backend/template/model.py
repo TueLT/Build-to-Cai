@@ -15,7 +15,7 @@ from pydantic import (
 from agents.catalog import TOOL_IDS
 from domain.payload_schema import schema_issues
 from governance.auth.actions import Action
-from harness.runtime.types import KnowledgeResult, MetricsResult
+from harness.runtime.types import ARTIFACT_DATA_KEY, ARTIFACT_MAX_SOURCES, KnowledgeResult, MetricsResult
 from template.connectors import CONNECTOR_ID_PATTERN, MAX_SCOPE_REFS, SCOPE_REF_PATTERN
 from template.connector_units import UNIT_PATTERN, ConnectorLevel
 
@@ -410,15 +410,18 @@ RENAMED_BUILTIN_TOOLS = {
     "conversation_files": ("files_list", "files_read", "files_save"), "read_file": ("files_read",),
     "read_metrics": ("metrics_query",), "plan": ("plan_update",), "find_meeting_time": ("calendar_find_free_slots",),
     "template_change": ("template_request_change",), "load_skill": ("skill_load",),
+    # Spec 084: thẻ HTML gọi là artifact.
+    "widget_render": ("artifact_render",),
 }
 
 
 def renamed_tool_hint(tool_id: str) -> str | None:
-    """Câu báo lỗi cho tool_id built-in đã đổi tên ở Spec 063 (None = không phải tên cũ)."""
+    """Câu báo lỗi cho tool_id built-in đã đổi tên (Spec 063, 084; None = không phải tên cũ)."""
     new = RENAMED_BUILTIN_TOOLS.get(tool_id)
     if new is None:
         return None
-    return f"tool `{tool_id}` đổi tên thành {'/'.join(f'`{item}`' for item in new)} (Spec 063)"
+    spec = "Spec 084" if tool_id == "widget_render" else "Spec 063"
+    return f"tool `{tool_id}` đổi tên thành {'/'.join(f'`{item}`' for item in new)} ({spec})"
 # Spec 057 §4: `calendar_find_free_slots` khai đúng một tham số — mục danh mục connector `user_oauth` (tài khoản Google cá nhân)
 # mà platform hỏi khối bận (`directory:<connector_id>`).
 MEETING_CONNECTOR_PARAM = "calendar_connector"
@@ -674,34 +677,50 @@ class Room(_Model):
     lead: Slug
 
 
-# Spec 068 §2: thẻ widget dùng chung của org — `widgets/<widget_key>.widget.html`, cùng định dạng file `widget_render` lưu.
-WIDGETS_DIR = "widgets"
-WIDGET_FILE_SUFFIX = ".widget.html"
+# Spec 068 §2 (tên theo Spec 084): artifact dùng chung của org — `artifacts/<artifact_key>.artifact.html`, cùng định dạng
+# file `artifact_render` lưu.
+ARTIFACTS_DIR = "artifacts"
+ARTIFACT_FILE_SUFFIX = ".artifact.html"
+# Cỡ khởi đầu của widget (ô trên lưới workspace) khi đặt artifact lên workspace.
 WidgetSize = Literal["s", "m", "l"]
 
 
-class WidgetFile(_Model):
-    """File thẻ của Template: byte (cả dòng đầu `<!--cai-widget …-->`) trong kho blob theo (org, sha256), ở đây chỉ manifest."""
+class ArtifactFile(_Model):
+    """File artifact của Template: byte (cả dòng đầu `<!--cai-artifact …-->`) trong kho blob theo (org, sha256), ở đây chỉ manifest."""
 
-    path: Annotated[str, StringConstraints(pattern=r"^widgets/[a-z0-9][a-z0-9-]{0,62}\.widget\.html$")]
+    path: Annotated[str, StringConstraints(pattern=r"^artifacts/[a-z0-9][a-z0-9-]{0,62}\.artifact\.html$")]
     sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
     size: int = Field(ge=0)
 
 
-class TemplateWidget(_Model):
-    """Thẻ widget dùng chung (Spec 068 §2): HTML tĩnh do agent hoặc người viết, member thêm vào workspace của mình.
+class ArtifactSource(_Model):
+    """Nguồn số liệu làm mới được của artifact (Spec 068 §7): tool đọc `tool_id` của agent `agent_id` với `args` — công thức
+    platform gọi lại khi người xem bấm Làm mới, theo quyền của người xem. `key` là khoá của số liệu trong `caiCard.data`.
+    Chỉ là công thức, không cấp quyền: gate `tool.execute` + `source.read` chạy lúc làm mới."""
+
+    key: Annotated[str, StringConstraints(pattern=ARTIFACT_DATA_KEY)]
+    agent_id: Slug
+    tool_id: ToolId
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
+class TemplateArtifact(_Model):
+    """Artifact dùng chung (Spec 068 §2): HTML tĩnh do agent hoặc người viết, member thêm vào workspace của mình.
 
     Chỉ là cấu hình hiển thị, không cấp quyền dữ liệu nào. `roles` rỗng = mọi member thấy; có `roles` = chỉ người giữ một
-    trong các role đó (Q3). `widget_key` = tên file bỏ đuôi `.widget.html`; các field còn lại khai ở dòng đầu của file.
+    trong các role đó (Q3). `artifact_key` = tên file bỏ đuôi `.artifact.html`; các field còn lại khai ở dòng đầu của file.
+    `sources` (Spec 068 §7.2, tùy chọn): nguồn số liệu làm mới được; không khai thì không ghi, để nội dung/digest Template
+    cũ không đổi.
     """
 
-    widget_key: Slug
+    artifact_key: Slug
     title: Annotated[str, StringConstraints(min_length=1, max_length=120)]
     description: Annotated[str, StringConstraints(max_length=500)] = ""
     default_size: WidgetSize = "m"
     default_in_workspace: bool = False
     roles: tuple[Slug, ...] = ()
-    file: WidgetFile
+    sources: tuple[ArtifactSource, ...] = Field(default=(), max_length=ARTIFACT_MAX_SOURCES)
+    file: ArtifactFile
 
     @field_validator("title")
     @classmethod
@@ -711,11 +730,13 @@ class TemplateWidget(_Model):
         return value
 
     @model_validator(mode="after")
-    def _file_matches_key(self) -> "TemplateWidget":
-        if self.file.path != f"{WIDGETS_DIR}/{self.widget_key}{WIDGET_FILE_SUFFIX}":
-            raise ValueError(f"file.path phải là {WIDGETS_DIR}/{self.widget_key}{WIDGET_FILE_SUFFIX}")
+    def _file_matches_key(self) -> "TemplateArtifact":
+        if self.file.path != f"{ARTIFACTS_DIR}/{self.artifact_key}{ARTIFACT_FILE_SUFFIX}":
+            raise ValueError(f"file.path phải là {ARTIFACTS_DIR}/{self.artifact_key}{ARTIFACT_FILE_SUFFIX}")
         if len(set(self.roles)) != len(self.roles):
             raise ValueError("roles: role khai trùng")
+        if len({source.key for source in self.sources}) != len(self.sources):
+            raise ValueError("sources: key khai trùng")
         return self
 
     @model_serializer(mode="wrap")
@@ -725,6 +746,8 @@ class TemplateWidget(_Model):
             value.pop("description", None)
         if not self.roles:
             value.pop("roles", None)
+        if not self.sources:
+            value.pop("sources", None)
         return value
 
 
@@ -762,10 +785,10 @@ class Template(TemplateMeta):
     shared_instructions: str = ""
     # Spec 055 §1: phòng (`rooms.yaml`, tùy chọn). Rỗng thì không ghi, để Template cũ giữ nguyên nội dung/digest.
     rooms: tuple[Room, ...] = ()
-    # Spec 068 §2: thẻ widget dùng chung (`widgets/`, tùy chọn). Rỗng thì không ghi, để Template cũ giữ nguyên nội
+    # Spec 068 §2: artifact dùng chung (`artifacts/`, tùy chọn). Rỗng thì không ghi, để Template cũ giữ nguyên nội
     # dung/digest; HTML nằm trong kho blob như file `assets/` của skill, ở đây chỉ manifest.
-    widgets: tuple[TemplateWidget, ...] = ()
-    # Spec 063 §3 (C1) + Spec 068 §2: byte của file `scripts/`/`assets/` của skill và file thẻ `widgets/` (sha256 → byte)
+    artifacts: tuple[TemplateArtifact, ...] = ()
+    # Spec 063 §3 (C1) + Spec 068 §2: byte của file `scripts/`/`assets/` của skill và file `artifacts/` (sha256 → byte)
     # do loader đọc từ thư mục Template; không nằm trong nội dung (JSON) — lúc ghi version (`template.store`), byte vào kho
     # blob theo org. Template dựng từ DB không có byte (đã nằm trong kho).
     _skill_blobs: dict[str, bytes] = PrivateAttr(default_factory=dict)
@@ -774,20 +797,20 @@ class Template(TemplateMeta):
         """sha256 của mọi file `scripts/`/`assets/` của skill trong version này (GC giữ các blob này)."""
         return {item.sha256 for skill in self.skills for item in skill.files}
 
-    def widget_blob_digests(self) -> set[str]:
-        """sha256 của mọi file thẻ `widgets/` trong version này (Spec 068 §2)."""
-        return {widget.file.sha256 for widget in self.widgets}
+    def artifact_blob_digests(self) -> set[str]:
+        """sha256 của mọi file `artifacts/` trong version này (Spec 068 §2)."""
+        return {artifact.file.sha256 for artifact in self.artifacts}
 
     def blob_digests(self) -> set[str]:
         """Mọi digest version này tham chiếu trong kho blob (ghi vào `template_blobs`)."""
-        return self.skill_blob_digests() | self.widget_blob_digests()
+        return self.skill_blob_digests() | self.artifact_blob_digests()
 
     def skill_blob(self, digest: str) -> bytes | None:
-        """Byte loader đã đọc cho digest — file skill hoặc file thẻ (None = Template dựng từ DB, byte nằm trong kho)."""
+        """Byte loader đã đọc cho digest — file skill hoặc file artifact (None = Template dựng từ DB, byte nằm trong kho)."""
         return self._skill_blobs.get(digest)
 
     def with_skill_blobs(self, blobs: dict[str, bytes]) -> "Template":
-        """Gắn byte file skill / file thẻ (loader gọi); trả chính Template."""
+        """Gắn byte file skill / file artifact (loader gọi); trả chính Template."""
         self._skill_blobs.update(blobs)
         return self
 
@@ -798,6 +821,6 @@ class Template(TemplateMeta):
             value.pop("shared_instructions", None)
         if not self.rooms:
             value.pop("rooms", None)
-        if not self.widgets:
-            value.pop("widgets", None)
+        if not self.artifacts:
+            value.pop("artifacts", None)
         return value

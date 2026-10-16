@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TemplateWidgetView, WorkspaceLayoutItem } from '../../../api/client';
+import type { TemplateArtifactView, WorkspaceLayoutItem } from '../../../api/client';
 import { SIZE_GRID } from './widgetSpec';
 import {
   applyCells, compactLayout, defaultLayout, matchTemplateCard, mergeLayout, normalizeLayout, packSizes, placeAt, placeAtTop,
@@ -12,9 +12,9 @@ const cell = (ref: string, x: number, y: number, w: number, h: number): Workspac
 
 const DEFAULT = [cell('platform:action', 0, 0, 6, 6), cell('platform:overview', 6, 0, 6, 6), cell('platform:agents', 0, 6, 12, 9)];
 
-function card(ref: string, title: string, extra: Partial<TemplateWidgetView> = {}): TemplateWidgetView {
+function card(ref: string, title: string, extra: Partial<TemplateArtifactView> = {}): TemplateArtifactView {
   return {
-    ref, widget_key: ref.split(':')[1], title, description: '', default_size: 'm', default_in_workspace: false,
+    ref, artifact_key: ref.split(':')[1], title, description: '', default_size: 'm', default_in_workspace: false,
     revision: 'sha', html_sha256: 'sha', size_bytes: 10, ...extra,
   };
 }

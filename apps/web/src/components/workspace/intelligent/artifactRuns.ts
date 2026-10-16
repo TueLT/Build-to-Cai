@@ -3,28 +3,46 @@ import {
   cancelRequest, cancelWaitingRequest, createConversation, listMessages, listRequests, pauseRequest, postMessage, type Message,
 } from '../../../api/client';
 import i18n from '../../../i18n';
-import { isWidgetAttachment } from './WidgetAttachment';
+import { isArtifactAttachment } from './ArtifactAttachment';
 
 /**
- * Dựng widget từ prompt bằng agent thật (Spec 068, một đường duy nhất — không có lượt model soạn thẻ riêng):
- * 1. `startWidgetRun`: mở hội thoại riêng với agent dựng và gửi prompt như một request bình thường — agent lấy dữ liệu qua
- *    tool với quyền của người dùng, có audit, có duyệt như mọi request, rồi dựng thẻ bằng tool `widget_render` (skill
- *    `rendering-widgets`).
- * 2. `checkWidgetRun`: đọc lại tin của hội thoại; kết quả cuối của run gốc sau tin prompt có file `.widget.html` → workspace
- *    ghim file đó (`POST /me/workspace/widgets`, hoặc version mới khi "Dựng lại"); kết quả không có thẻ → báo rõ và cho
+ * Dựng artifact từ prompt bằng agent thật (Spec 068, một đường duy nhất — không có lượt model soạn thẻ riêng):
+ * 1. `startArtifactRun`: mở hội thoại riêng với agent dựng và gửi prompt như một request bình thường — agent lấy dữ liệu qua
+ *    tool với quyền của người dùng, có audit, có duyệt như mọi request, rồi dựng thẻ bằng tool `artifact_render` (skill
+ *    `rendering-artifacts`).
+ * 2. `checkArtifactRun`: đọc lại tin của hội thoại; kết quả cuối của run gốc sau tin prompt có file `.artifact.html` → workspace
+ *    ghim file đó (`POST /me/artifacts`, hoặc version mới khi "Dựng lại"); kết quả không có thẻ → báo rõ và cho
  *    mở hội thoại; agent hỏi lại hoặc xin duyệt → cần người dùng mở hội thoại.
  *
  * Việc đang dựng chỉ giữ trong bộ nhớ của trang (`pendingRuns`, còn khi chuyển trang trong app); tải lại trang thì việc vẫn
  * chạy trong hội thoại và thẻ ghim được từ đó.
+ *
+ * "Dựng lại" (Spec 068 §8.4) giữ bố cục: câu hỏi kèm `file_id` file thẻ của version hiện hành (`rebuildPrompt`) để agent đọc thẻ
+ * cũ bằng `files_read`, giữ nguyên bố cục và cách trình bày, chỉ thay số liệu; thẻ dựng từ thẻ Template thì gọi lại
+ * `artifact_render` với đúng `artifact_key`.
  */
 
-/** Nhắc agent dựng thẻ, vì câu trả lời sẽ thành widget của workspace. */
+/**
+ * Câu "Dựng lại" thẻ (Spec 068 §8.4). Có `fileId` (file thẻ của version hiện hành): agent đọc thẻ cũ bằng `files_read`, giữ
+ * nguyên bố cục, các phần và cách trình bày, chỉ thay số liệu; không có (file nguồn đã bị xoá) thì dựng như câu cũ. Thẻ có
+ * `artifactKey` (dựng từ thẻ Template) thì nêu đúng key để agent gọi lại `artifact_render` với key đó; chưa biết key (web không
+ * thấy dòng đầu file của thẻ đã ghim) thì dặn agent lấy key ở dòng đầu file đã đọc. `prompt`: câu người dùng gõ lúc tạo thẻ.
+ */
+export function rebuildPrompt(input: { title: string; fileId?: string | null; artifactKey?: string | null; prompt?: string | null }): string {
+  const { title, fileId, artifactKey, prompt } = input;
+  const parts = [fileId ? i18n.t('intelligentWs.rebuildPrompt', { title, fileId }) : i18n.t('intelligentWs.rebuildNoFile', { title })];
+  if (fileId) parts.push(artifactKey ? i18n.t('intelligentWs.rebuildKey', { artifactKey }) : i18n.t('intelligentWs.rebuildKeyHint'));
+  if (prompt?.trim()) parts.push(i18n.t('intelligentWs.rebuildOriginal', { prompt: prompt.trim() }));
+  return parts.join(' ');
+}
+
+/** Nhắc agent dựng artifact, vì người dùng sẽ đặt nó lên workspace thành widget. */
 function agentPrompt(prompt: string): string {
-  return `${prompt}\n\n(Người dùng tạo widget cho workspace: dựng một thẻ bằng widget_render theo skill rendering-widgets; `
+  return `${prompt}\n\n(Người dùng tạo artifact cho workspace: dựng một artifact bằng artifact_render theo skill rendering-artifacts; `
     + 'trả lời ngắn gọn các con số chính kèm đơn vị, so sánh nếu có, và việc cần làm tiếp nếu có.)';
 }
 
-export async function startWidgetRun(prompt: string, agentId: string, devUser: string) {
+export async function startArtifactRun(prompt: string, agentId: string, devUser: string) {
   const conversation = await createConversation(agentId, { devUser });
   return askAgain(conversation.conversation_id, prompt, agentId, devUser);
 }
@@ -49,7 +67,7 @@ export async function askAgain(conversationId: string, prompt: string, agentId: 
  * đang xếp hàng → hủy; agent đang chờ người (hỏi lại/xin duyệt) → hủy cả cây run; đang chạy → tạm dừng ở điểm an toàn kế
  * tiếp (Spec 045, phần đã làm vẫn ở hội thoại). Request đã kết thúc thì không cần làm gì.
  */
-export async function abortWidgetRun(run: PendingRun, devUser: string): Promise<void> {
+export async function abortArtifactRun(run: PendingRun, devUser: string): Promise<void> {
   if (!run.conversationId || !run.requestId) return;
   const page = await listRequests(run.conversationId, { devUser });
   const current = page.items.find((item) => item.request_id === run.requestId);
@@ -66,10 +84,10 @@ export async function abortWidgetRun(run: PendingRun, devUser: string): Promise<
 export type RunCheck =
   | { state: 'running' }
   | { state: 'needs_you' }
-  /** `widgetFileId`: file `.widget.html` agent dựng bằng `widget_render`, đính kèm kết quả; không có = agent chưa dựng thẻ. */
-  | { state: 'answered'; messageId: string; widgetFileId?: string };
+  /** `artifactFileId`: file `.artifact.html` agent dựng bằng `artifact_render`, đính kèm kết quả; không có = agent chưa dựng thẻ. */
+  | { state: 'answered'; messageId: string; artifactFileId?: string };
 
-export async function checkWidgetRun(run: { conversationId?: string; askedMessageId?: string }, devUser: string,
+export async function checkArtifactRun(run: { conversationId?: string; askedMessageId?: string }, devUser: string,
   signal?: AbortSignal): Promise<RunCheck> {
   if (!run.conversationId || !run.askedMessageId) return { state: 'running' };
   const page = await listMessages(run.conversationId, { devUser, signal });
@@ -80,21 +98,23 @@ export async function checkWidgetRun(run: { conversationId?: string; askedMessag
   const after = items.filter((item) => item.sequence > asked.sequence && !item.thread_id);
   const result = after.find((item) => item.kind === 'result');
   if (result) {
-    const card = (result.attachments ?? []).filter(isWidgetAttachment).at(-1);
-    return { state: 'answered', messageId: result.message_id, widgetFileId: card?.file_id };
+    const card = (result.attachments ?? []).filter(isArtifactAttachment).at(-1);
+    return { state: 'answered', messageId: result.message_id, artifactFileId: card?.file_id };
   }
   const waiting = after.some((item) => (item.kind === 'question' || item.kind === 'approval') && !item.decision);
   return { state: waiting ? 'needs_you' : 'running' };
 }
 
-/** Một lần dựng thẻ đang chạy (tạo mới, hoặc "Dựng lại" khi có `widgetId`). */
+/** Một lần dựng thẻ đang chạy (tạo mới, hoặc "Dựng lại" khi có `artifactId`). */
 export interface PendingRun {
   id: string;
   /** Câu prompt người dùng gõ (gửi kèm khi ghim để thẻ ghi nguồn). */
   prompt: string;
+  /** Câu thật sự gửi agent khi khác `prompt` ("Dựng lại": câu kèm file_id, §8.4); "Thử lại" gửi lại đúng câu này. */
+  message?: string;
   agentId: string;
-  /** Widget đang dựng lại; không có = thẻ mới. */
-  widgetId?: string;
+  /** Artifact đang dựng lại; không có = artifact mới. */
+  artifactId?: string;
   conversationId?: string;
   askedMessageId?: string;
   /** Request của lần hỏi agent gần nhất (để huỷ). */

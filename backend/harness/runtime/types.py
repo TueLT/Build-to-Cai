@@ -9,7 +9,7 @@ from datetime import date, datetime
 import re
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from memory.model import MemoryCommand
 
@@ -114,7 +114,11 @@ class ToolCallError(_Model):
                   # Spec 039: phạm vi tài nguyên hiệu lực rỗng / thiếu khi connector bắt buộc (không gọi server).
                   "scope_denied", "scope_required",
                   # R-02 (review 03/10/2026): tool raise exception ngoài dự kiến; graph đổi thành kết quả lỗi model thấy.
-                  "internal_error"]
+                  "internal_error",
+                  # Spec 068 §7: `artifact_render` có `data` trỏ nguồn không dùng được (ngoài cây run, tool ghi, bị cắt…).
+                  "artifact_data_invalid",
+                  # Spec 068 §8.1: `artifact_render artifact_key` không có thẻ Template đó (hoặc requester không thấy theo roles).
+                  "artifact_not_found"]
     message: str
 
 
@@ -710,6 +714,22 @@ class SandboxQuery(_Model):
                       description="Code Python (stdout/stderr quay về; file ghi vào /work thành file của run)")
 
 
+# Spec 068 §7: số liệu của thẻ lấy thẳng từ kết quả tool (không phải số model gõ lại vào HTML) để "Làm mới" gọi lại tool.
+ARTIFACT_DATA_KEY = r"^[a-z][a-z0-9_]{0,31}$"
+ARTIFACT_MAX_SOURCES = 8
+ARTIFACT_SOURCE_MAX_CHARS = 20_000
+ARTIFACT_DATA_MAX_CHARS = 50_000
+
+
+class ArtifactDataRef(_Model):
+    """Một nguồn số liệu của thẻ: `key` là khoá trong `caiCard.data`, `source_id` là citation `mcp:<tool_id>:<call_id>` của
+    kết quả tool đọc đã chạy trong yêu cầu này."""
+
+    key: str = Field(pattern=ARTIFACT_DATA_KEY, description="Khoá trong caiCard.data: chữ thường, số, gạch dưới")
+    source_id: str = Field(min_length=1, max_length=200,
+                           description="Citation mcp:<tool_id>:<call_id> của kết quả tool chỉ số đã gọi trong yêu cầu này")
+
+
 class ConversationFilesQuery(_Model):
     """Đối số chung của `files_list` / `files_read` / `files_save` (Spec 031 §1, tách theo Spec 063; Project Lead
     08/10/2026 Q9, Q16–Q19): file của hội thoại và file của yêu cầu. `op` do tool quyết định.
@@ -724,7 +744,7 @@ class ConversationFilesQuery(_Model):
     Chỉ tên file phẳng, không nhận đường dẫn.
     """
 
-    op: Literal["list", "read", "write", "keep", "widget"]
+    op: Literal["list", "read", "write", "keep", "artifact"]
     name: str | None = Field(default=None, min_length=1, max_length=120,
                              description="read: tên file; write: tên file mới; keep: tên mới (tùy chọn). Không chứa "
                                          "/ \\ hay ..")
@@ -735,9 +755,22 @@ class ConversationFilesQuery(_Model):
     content: str | None = Field(default=None, max_length=2_000_000, description="write: nội dung text của file")
     offset: int | None = Field(default=None, ge=0, description="read: ký tự bắt đầu (mặc định 0)")
     limit: int | None = Field(default=None, ge=1, description="read: số ký tự tối đa (mặc định trần của tool)")
+    # Spec 068 §7: chỉ op `artifact` — nguồn số liệu làm mới được của artifact (`ArtifactRenderQuery.data`).
+    data: list[ArtifactDataRef] | None = Field(default=None, max_length=ARTIFACT_MAX_SOURCES,
+                                             exclude_if=lambda value: value is None,
+                                             description="artifact: nguồn số liệu của artifact")
+    # Spec 068 §8.1: chỉ op `artifact` — hiện artifact Template của run đã pin thay vì HTML do model viết (`content` chỉ mang tiêu đề).
+    artifact_key: str | None = Field(default=None, min_length=1, max_length=100, exclude_if=lambda value: value is None,
+                                   description="artifact: artifact_key của artifact Template")
 
     @model_validator(mode="after")
     def _op_matches_fields(self) -> "ConversationFilesQuery":
+        if self.data is not None and self.op != "artifact":
+            raise ValueError("chỉ artifact_render nhận data")
+        if self.artifact_key is not None and self.op != "artifact":
+            raise ValueError("chỉ artifact_render nhận artifact_key")
+        if self.data and len({item.key for item in self.data}) != len(self.data):
+            raise ValueError("data: key khai trùng")
         if self.op == "list":
             if any([self.name, self.file_id, self.content]):
                 raise ValueError("list không điền name/file_id/content")
@@ -794,13 +827,32 @@ class FilesReadQuery(_Model):
     limit: int | None = Field(default=None, ge=1, description="Số ký tự tối đa (mặc định trần của tool)")
 
 
-class WidgetRenderQuery(_Model):
-    """Đối số `widget_render` (thẻ widget HTML): đoạn HTML của thẻ, lưu thành file `.widget.html` của hội thoại (op `widget`
-    của `ConversationFilesQuery`); web render trong iframe sandbox, người dùng ghim được vào workspace."""
+class ArtifactRenderQuery(_Model):
+    """Đối số `artifact_render` (artifact HTML): đoạn HTML của thẻ, lưu thành file `.artifact.html` của hội thoại (op `artifact`
+    của `ConversationFilesQuery`); web render trong iframe sandbox, người dùng ghim được vào workspace. `data` (Spec 068
+    §7): nguồn số liệu của thẻ — platform lưu công thức (tool + args) và số đầu vào header file; thẻ vẽ số từ
+    `caiCard.data`, người dùng bấm Làm mới thì platform gọi lại tool. `artifact_key` (§8.1): hiện thẻ Template của run đã
+    pin (khung dựng sẵn, model chỉ đưa số liệu) — đúng một trong `html` / `artifact_key`."""
 
-    title: str = Field(min_length=1, max_length=60, description="Tên thẻ ngắn, 2–6 từ")
-    html: str = Field(min_length=1, max_length=60_000,
-                      description="Đoạn HTML của thẻ (không <html>/<head>/<body>), dùng bộ class k-* của skill")
+    title: str | None = Field(default=None, min_length=1, max_length=60,
+                              description="Tên artifact ngắn, 2–6 từ (bắt buộc với html; artifact_key: mặc định tiêu đề artifact "
+                                          "Template)")
+    html: str | None = Field(default=None, min_length=1, max_length=60_000,
+                             description="Đoạn HTML của artifact (không <html>/<head>/<body>), dùng component và bộ class k-* "
+                                         "của skill; bỏ trống khi dùng artifact_key")
+    artifact_key: str | None = Field(default=None, min_length=1, max_length=100,
+                                   description="Hiện artifact Template có sẵn (vd dashboard-doi-xe): HTML do Template viết, "
+                                               "data phải đủ đúng các key nguồn của thẻ")
+    data: list[ArtifactDataRef] = Field(default=[], max_length=ARTIFACT_MAX_SOURCES,
+                                      description="Tùy chọn: nguồn số liệu làm mới được (kết quả tool chỉ số JSON)")
+
+    @model_validator(mode="after")
+    def _one_of_html_or_artifact_key(self) -> "ArtifactRenderQuery":
+        if (self.html is None) == (self.artifact_key is None):
+            raise ValueError("cần đúng một trong html hoặc artifact_key")
+        if self.html is not None and not self.title:
+            raise ValueError("html cần title")
+        return self
 
 
 class FilesSaveQuery(_Model):
@@ -825,9 +877,9 @@ KNOWLEDGE_TOOL_IDS = frozenset({KNOWLEDGE_SEARCH_TOOL_ID, KNOWLEDGE_READ_TOOL_ID
 FILES_LIST_TOOL_ID = "files_list"
 FILES_READ_TOOL_ID = "files_read"
 FILES_SAVE_TOOL_ID = "files_save"
-# Thẻ widget HTML (bản thử Intelligent UI): chạy chung port file của hội thoại (op `widget`), lưu file `.widget.html`.
-WIDGET_RENDER_TOOL_ID = "widget_render"
-FILES_TOOL_IDS = frozenset({FILES_LIST_TOOL_ID, FILES_READ_TOOL_ID, FILES_SAVE_TOOL_ID, WIDGET_RENDER_TOOL_ID})
+# Artifact HTML (Spec 068, tên theo Spec 084): chạy chung port file của hội thoại (op `artifact`), lưu file `.artifact.html`.
+ARTIFACT_RENDER_TOOL_ID = "artifact_render"
+FILES_TOOL_IDS = frozenset({FILES_LIST_TOOL_ID, FILES_READ_TOOL_ID, FILES_SAVE_TOOL_ID, ARTIFACT_RENDER_TOOL_ID})
 MEMORY_TOOL_ID = "memory"
 MEETING_TOOL_ID = "calendar_find_free_slots"
 TEMPLATE_CHANGE_TOOL_ID = "template_request_change"
@@ -856,68 +908,90 @@ TEMPLATE_UPDATE_TOOL_ID = "template_update"
 PLATFORM_EFFECT_TOOL_IDS = ROUTINE_WRITE_TOOL_IDS | {TEMPLATE_UPDATE_TOOL_ID}
 
 
-WIDGET_FILE_SUFFIX = ".widget.html"
-_WIDGET_HEADER = "<!--cai-widget "
+ARTIFACT_FILE_SUFFIX = ".artifact.html"
+_ARTIFACT_HEADER = "<!--cai-artifact "
+# Spec 084: migration 0069 đổi tên file và mọi dữ liệu đã lưu, trừ byte file (kho blob theo sha256, citation kiểm sha256):
+# file dựng trước khi đổi tên vẫn mang dòng đầu `<!--cai-widget {…, "widget_key": …}`, đọc như dòng đầu mới.
+_LEGACY_ARTIFACT_HEADER = "<!--cai-widget "
 
 
-def widget_file_name(title: str) -> str:
-    """Tên file phẳng của thẻ widget từ tiêu đề (bỏ dấu, chỉ chữ/số/gạch): `<slug>.widget.html`."""
+def artifact_file_name(title: str) -> str:
+    """Tên file phẳng của artifact từ tiêu đề (bỏ dấu, chỉ chữ/số/gạch): `<slug>.artifact.html`."""
     import re
     import unicodedata
 
     plain = unicodedata.normalize("NFKD", title.replace("đ", "d").replace("Đ", "D"))
     slug = re.sub(r"[^A-Za-z0-9]+", "-", "".join(ch for ch in plain if not unicodedata.combining(ch))).strip("-").lower()
-    return f"{(slug or 'widget')[:60]}{WIDGET_FILE_SUFFIX}"
+    return f"{(slug or 'artifact')[:60]}{ARTIFACT_FILE_SUFFIX}"
 
 
-def widget_document(title: str, html: str) -> str:
-    """Nội dung file thẻ: dòng đầu là chú thích JSON mang tiêu đề (web đọc), sau đó là đoạn HTML của model."""
+def artifact_document(title: str, html: str, *, sources: list[dict[str, Any]] | None = None,
+                    data: dict[str, Any] | None = None, data_as_of: str | None = None,
+                    artifact_key: str | None = None) -> str:
+    """Nội dung file thẻ: dòng đầu là chú thích JSON mang tiêu đề (web đọc), sau đó là đoạn HTML của model.
+
+    Thẻ có số liệu làm mới được (Spec 068 §7) thêm `sources` (`[{key, agent_id, tool_id, args}]` — công thức lấy số, để
+    platform gọi lại tool), `data` (số đầu, theo `key`) và `data_as_of` (ISO, lúc dựng thẻ). Thẻ dựng từ thẻ Template
+    (§8.1) mang thêm `artifact_key` (web và Dựng lại biết thẻ là khung của Template). Thẻ không có `sources` giữ đúng định
+    dạng cũ (header chỉ có `title`)."""
     import json
 
-    return f"{_WIDGET_HEADER}{json.dumps({'title': title}, ensure_ascii=False)}-->\n{html}"
+    header: dict[str, Any] = {"title": title}
+    if artifact_key:
+        header["artifact_key"] = artifact_key
+    if sources:
+        header |= {"sources": sources, "data": data or {}, "data_as_of": data_as_of}
+    # Chuỗi JSON (số liệu của tool) chứa dấu đóng chú thích HTML sẽ đóng dòng đầu sớm: thay dấu `>` bằng escape JSON.
+    line = json.dumps(header, ensure_ascii=False).replace("-->", "--\\u003e")
+    return f"{_ARTIFACT_HEADER}{line}-->\n{html}"
 
 
-def parse_widget_header(content: str) -> tuple[dict[str, Any] | None, str]:
-    """File thẻ → (dòng đầu JSON, HTML). Không có dòng đầu, hoặc dòng đầu không phải object JSON → (None, cả file).
-    Thẻ của Template (Spec 068 §2) khai thêm `description`, `default_size`, `default_in_workspace`, `roles` ở dòng đầu."""
+def parse_artifact_header(content: str) -> tuple[dict[str, Any] | None, str]:
+    """File artifact → (dòng đầu JSON, HTML). Không có dòng đầu, hoặc dòng đầu không phải object JSON → (None, cả file).
+    Byte dựng trước Spec 084 (`<!--cai-widget`) đọc như dòng đầu mới (`widget_key` → `artifact_key`).
+    Thẻ của Template (Spec 068 §2) khai thêm `description`, `default_size`, `default_in_workspace`, `roles` ở dòng đầu; thẻ có số
+    liệu làm mới được (§7) mang `sources` (+ `data`, `data_as_of` với thẻ agent dựng)."""
     import json
 
-    if content.startswith(_WIDGET_HEADER) and "-->\n" in content:
+    prefix = next((item for item in (_ARTIFACT_HEADER, _LEGACY_ARTIFACT_HEADER) if content.startswith(item)), None)
+    if prefix is not None and "-->\n" in content:
         header, html = content.split("-->\n", 1)
         try:
-            data = json.loads(header[len(_WIDGET_HEADER):])
+            data = json.loads(header[len(prefix):])
         except ValueError:
             data = None
         if isinstance(data, dict):
+            if prefix == _LEGACY_ARTIFACT_HEADER and "widget_key" in data:
+                data["artifact_key"] = data.pop("widget_key")
             return data, html
     return None, content
 
 
-def parse_widget_document(content: str) -> tuple[str, str]:
-    """Ngược của `widget_document` → (tiêu đề, HTML); file không có dòng đầu thì tiêu đề rỗng."""
-    header, html = parse_widget_header(content)
+def parse_artifact_document(content: str) -> tuple[str, str]:
+    """Ngược của `artifact_document` → (tiêu đề, HTML); file không có dòng đầu thì tiêu đề rỗng."""
+    header, html = parse_artifact_header(content)
     return (str(header.get("title") or ""), html) if header is not None else ("", content)
 
 
-# Kiểm thẻ dùng chung: tool `widget_render` (lỗi trả model sửa), thẻ ghim vào workspace và thẻ của Template (Spec 068).
+# Kiểm thẻ dùng chung: tool `artifact_render` (lỗi trả model sửa), thẻ ghim vào workspace và thẻ của Template (Spec 068).
 _NETWORK_REF = re.compile(r"""(?:src|href|action|poster|data)\s*=\s*["']?\s*(?:https?:|//)|url\(\s*["']?\s*(?:https?:|//)|@import|"""
                           r"""\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage)\b""",
                           re.IGNORECASE)
-WIDGET_MAX_CHARS = 60_000
+ARTIFACT_MAX_CHARS = 60_000
 
 
-def widget_html_problem(html: str) -> str | None:
-    """Lỗi của thẻ widget để model sửa (không thay sandbox/CSP của web): rỗng, quá dài, có tài liệu đầy đủ, hay gọi mạng."""
+def artifact_html_problem(html: str) -> str | None:
+    """Lỗi của artifact để model sửa (không thay sandbox/CSP của web): rỗng, quá dài, có tài liệu đầy đủ, hay gọi mạng."""
     text = html.strip()
     if not text:
-        return "thẻ rỗng: html cần nội dung"
-    if len(text) > WIDGET_MAX_CHARS:
-        return f"thẻ quá dài ({len(text)} ký tự, tối đa {WIDGET_MAX_CHARS}): rút gọn"
+        return "artifact rỗng: html cần nội dung"
+    if len(text) > ARTIFACT_MAX_CHARS:
+        return f"artifact quá dài ({len(text)} ký tự, tối đa {ARTIFACT_MAX_CHARS}): rút gọn"
     if re.search(r"<\s*(?:html|head|body)\b", text, re.IGNORECASE):
-        return "chỉ trả đoạn nội dung của thẻ, không <html>/<head>/<body>"
+        return "chỉ trả đoạn nội dung của artifact, không <html>/<head>/<body>"
     found = _NETWORK_REF.search(text)
     if found:
-        return (f"thẻ không được tải/gửi gì qua mạng hay dùng bộ nhớ trình duyệt (gặp '{found.group(0)}'): bỏ tham chiếu "
+        return (f"artifact không được tải/gửi gì qua mạng hay dùng bộ nhớ trình duyệt (gặp '{found.group(0)}'): bỏ tham chiếu "
                 "đó; ảnh vẽ bằng SVG inline")
     return None
 
@@ -925,13 +999,14 @@ def widget_html_problem(html: str) -> str | None:
 def files_tool_id(op: str) -> str:
     """Tool file của một `op` (`ConversationFilesQuery.op`): list → files_list, read → files_read, write/keep →
     files_save."""
-    return {"list": FILES_LIST_TOOL_ID, "read": FILES_READ_TOOL_ID, "widget": WIDGET_RENDER_TOOL_ID}.get(op, FILES_SAVE_TOOL_ID)
+    return {"list": FILES_LIST_TOOL_ID, "read": FILES_READ_TOOL_ID,
+            "artifact": ARTIFACT_RENDER_TOOL_ID}.get(op, FILES_SAVE_TOOL_ID)
 
 
 class ToolRequestOutcome(_Model):
     outcome_kind: Literal["tool_request"] = "tool_request"
     tool: Literal["metrics_query", "knowledge_search", "knowledge_read", "memory", "calendar_find_free_slots",
-                  "template_request_change", "sandbox_run", "files_list", "files_read", "files_save", "widget_render",
+                  "template_request_change", "sandbox_run", "files_list", "files_read", "files_save", "artifact_render",
                   "skill_load",
                   "routine_list", "notify", "ticket_create", "ticket_list", "ticket_read", "ticket_comment",
                   "ticket_update_status", "template_read", "trace_read", "admin_overview", "run_list",
@@ -965,7 +1040,7 @@ class ToolRequestOutcome(_Model):
                  "calendar_find_free_slots": "meeting_query", "template_request_change": "template_change_query",
                  "sandbox_run": "sandbox_query", "files_list": "conversation_files_query",
                  "files_read": "conversation_files_query", "files_save": "conversation_files_query",
-                 "widget_render": "conversation_files_query",
+                 "artifact_render": "conversation_files_query",
                  "skill_load": "skill_query", "routine_list": "routine_query", "notify": "notify_query",
                  **{tool: "platform_query" for tool in PLATFORM_QUERY_TOOL_IDS}}
         filled = {name for name in set(names.values()) if getattr(self, name) is not None}
@@ -1509,7 +1584,7 @@ class HumanTaskResult(_Model):
     reason: Literal["submitted", "cancelled_by_requester", "not_approved", "parent_run_ended"] = "submitted"
 
 
-class ArtifactRef(_Model):
+class ChildFileRef(_Model):
     """File một nhánh con đã sinh ra (Spec 052 B3), platform dựng từ `run_files` của cây con (không do model viết):
     lời gọi đã sinh ra file (`tool_id`, args), `meta` rút gọn (mốc/khung, số dòng, cắt…), số dòng và nguồn cite được.
     Run cha dùng để kiểm số liệu trên file trong sandbox của mình thay vì giao lại."""
@@ -1555,8 +1630,9 @@ class ChildResult(_Model):
     # truy xuất) — model thấy danh sách handle, không thấy stub/nội dung. State giữ evidence thô ở các field trên.
     uncited_sources: list[SourceRef] = []
     # Spec 052 B3: file của cây con (export, file sandbox sinh ra, file tái dùng) kèm lời gọi và mốc — thay stub kết quả tool
-    # chưa cite trong view của run cha. Rỗng với kết quả con ghi trước spec, human task.
-    artifacts: list[ArtifactRef] = []
+    # chưa cite trong view của run cha. Rỗng với kết quả con ghi trước spec, human task. Key cũ `artifacts` (trước Spec 084):
+    # migration 0069 đổi trong `assignments.result`, còn lại ở state checkpoint LangGraph của run đang dở lúc nâng cấp.
+    files: list[ChildFileRef] = Field(default=[], validation_alias=AliasChoices("files", "artifacts"))
     # Spec 055 §4 (retest 04/10): chỉ dẫn requester gửi riêng cho run con trong lúc nó làm (Điều hướng). Cha cần biết để
     # giữ phần requester đã yêu cầu trong câu trả lời cuối. Rỗng = không có chỉ dẫn / kết quả ghi trước thay đổi.
     requester_guidance: list[str] = []

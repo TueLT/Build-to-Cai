@@ -1319,6 +1319,37 @@ describe('Spec 045: tạm dừng và đổi hướng', () => {
     expect(onPauseRequest).toHaveBeenCalledTimes(1);
   });
 
+  it('issue #169: việc của viewer chờ thử lại sau lượt lỗi: nút Dừng và Esc hủy việc; việc khác đang chạy thì Dừng tạm dừng việc đó', () => {
+    const onPauseRequest = vi.fn();
+    const onCancelQueued = vi.fn();
+    const retrying = { ...REQUEST, status: 'queued', run_id: null, next_attempt_at: '2030-01-01T00:05:00Z' } as RequestView;
+    const { update } = view({ history: [USER_MESSAGE], requests: [retrying], runs: {}, onPauseRequest, onCancelQueued });
+    expect(screen.getByText(/sẽ thử lại lúc/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dừng agent (Esc)' }));
+    expect(onCancelQueued).toHaveBeenCalledWith(retrying);
+    const input = composer();
+    input.focus();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onCancelQueued).toHaveBeenCalledTimes(2);
+    expect(onPauseRequest).not.toHaveBeenCalled();
+
+    // Việc xếp hàng thường (không chờ thử lại) hoặc của người khác: không có nút Dừng.
+    update({ history: [USER_MESSAGE], requests: [{ ...retrying, next_attempt_at: null }], runs: {}, onPauseRequest,
+      onCancelQueued });
+    expect(screen.queryByRole('button', { name: 'Dừng agent (Esc)' })).toBeNull();
+    update({ history: [USER_MESSAGE], requests: [{ ...retrying, requester_id: 'user-khac' }], runs: {}, onPauseRequest,
+      onCancelQueued });
+    expect(screen.queryByRole('button', { name: 'Dừng agent (Esc)' })).toBeNull();
+
+    // Một việc khác của viewer đang chạy: Dừng vẫn là tạm dừng việc đang chạy.
+    const second = { ...REQUEST, request_id: 'req-2', enqueue_sequence: 2 } as RequestView;
+    update({ history: [USER_MESSAGE], requests: [retrying, second], runs: { 'run-1': run() }, onPauseRequest,
+      onCancelQueued });
+    fireEvent.click(screen.getByRole('button', { name: 'Dừng agent (Esc)' }));
+    expect(onPauseRequest).toHaveBeenCalledWith(second);
+    expect(onCancelQueued).toHaveBeenCalledTimes(2);
+  });
+
   it('đang dừng: báo "Đang dừng…", nút Dừng khóa, không gửi được', () => {
     const onPauseRequest = vi.fn();
     view({ ...RUNNING, requests: [{ ...REQUEST, pause_state: 'pausing' }], onPauseRequest });
@@ -2317,5 +2348,60 @@ describe('bấm agent trong chat mở hồ sơ agent ở khung bên phải (như
     expect(screen.queryByRole('list', { name: 'Agent' })).toBeNull();
     expect(await screen.findByTestId('agent-profile-pane')).toBeInTheDocument();
     expect(profile('Phân tích mẫu')).toBeInTheDocument();
+  });
+});
+
+describe('ConversationView — nút giao việc trong artifact (Spec 068 §7.5)', () => {
+  const CARD = '<!--cai-artifact {"title":"Sẵn sàng"}-->\n<button data-cai-action="Giao xưởng khôi phục xe">Giao</button>';
+  const card = { file_id: 'cf_w', name: 'san-sang.artifact.html', mime_type: 'text/html', kind: 'text', size_bytes: 80, deleted: false } as const;
+  const asked = message({ message_id: 'msg-u1', text: 'Cho toi the', requester_ref: MANAGER });
+  const answer = message({ message_id: 'msg:run-1:final', author_ref: AGENT, kind: 'result', text: 'Day la the', sequence: 3,
+    run_id: 'run-1', requester_ref: MANAGER, attachments: [card] });
+  const base = { history: [asked, answer], requests: [{ ...REQUEST, status: 'finished' } as RequestView],
+    runs: { 'run-1': run({ status: 'succeeded' }) } };
+  const roomConversation = { conversation_id: 'conv-1', target_agent_id: AGENT, created_at: '2026-09-25T00:00:00Z',
+    title: null, version: 1, kind: 'room', room_id: 'phong-mau' } as Props['conversation'];
+
+  /** File thẻ (nội dung tải lúc thẻ hiện) phải được stub trước khi dựng hội thoại. */
+  const stubCardFile = () => stubFetch((url) => (url.includes('/files/cf_w/content')
+    ? new Response(CARD, { headers: { 'content-type': 'text/html' } }) : undefined));
+
+  async function clickCardButton(container: HTMLElement) {
+    const frame = await waitFor(() => {
+      const found = container.querySelector('[data-testid="artifact-attachment"] iframe');
+      if (!found) throw new Error('thẻ chưa hiện');
+      return found as HTMLIFrameElement;
+    });
+    const nonce = /var n="([^"]+)"/.exec(frame.getAttribute('srcdoc') ?? '')?.[1];
+    await act(async () => {});  // để effect đăng ký lắng nghe tin của thẻ chạy xong trước khi "bấm"
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'cai-card:action', prompt: 'Giao xưởng khôi phục xe', nonce }, source: frame.contentWindow }));
+    });
+  }
+
+  it('hội thoại riêng: gửi câu giao việc như người dùng gõ, tới agent đã dựng thẻ (mention agent)', async () => {
+    const onSendMessage = vi.fn();
+    stubCardFile();
+    const { container } = view({ ...base, onSendMessage });
+    await clickCardButton(container);
+    expect(onSendMessage).toHaveBeenCalledTimes(1);
+    expect(onSendMessage).toHaveBeenCalledWith('Giao xưởng khôi phục xe', [`agent:${AGENT}`]);
+  });
+
+  it('phòng nhóm: câu giao việc kèm @tên agent (tin không nhắc agent chỉ là tin giữa người, không tạo request)', async () => {
+    const onSendMessage = vi.fn();
+    stubCardFile();
+    const { container } = view({ ...base, conversation: roomConversation, onSendMessage });
+    await clickCardButton(container);
+    expect(onSendMessage).toHaveBeenCalledWith('@Điều phối mẫu Giao xưởng khôi phục xe', [`agent:${AGENT}`]);
+  });
+
+  it('đang gửi tin khác: không gửi thêm (như khung soạn)', async () => {
+    const onSendMessage = vi.fn();
+    stubCardFile();
+    const { container } = view({ ...base, sending: true, onSendMessage });
+    await clickCardButton(container);
+    expect(onSendMessage).not.toHaveBeenCalled();
   });
 });
