@@ -599,6 +599,10 @@ class Effect(_Model):
     mảng email, như `attendees` của tool Calendar). Platform kiểm mọi email đó là email Google đã liên kết của người
     trong org (Q12) khi đề xuất và ngay trước khi gọi tool (`attendee_not_in_org`); thẻ duyệt hiện tên người được mời.
     Không khai thì không ghi (digest Template cũ không đổi).
+
+    `wake_agent_on_result` (Spec 085, chỉ `kind: task`): khi người nhận gửi kết quả (`done`/`cannot_do`) cho task effect
+    tạo, platform mở một lượt mới cho agent của request gốc trong hội thoại gốc, kết quả là dữ liệu. Đọc từ effect đã pin
+    của run đề xuất. Mặc định `false` và không ghi khi `false` (digest Template cũ không đổi).
     """
 
     effect_type: EffectType
@@ -607,6 +611,7 @@ class Effect(_Model):
     recipient_role: Slug | None = None
     requires_approval: bool
     always_ask_human: bool = False
+    wake_agent_on_result: bool = False
     description: str = ""
     payload_schema: dict[str, Any] | None = None
     attendee_field: Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")] | None = None
@@ -639,6 +644,9 @@ class Effect(_Model):
         else:
             if self.tool is None:
                 raise ValueError("effect kind: tool cần tool (tool_id trong tools.yaml, tier W hoặc X)")
+            if self.wake_agent_on_result:
+                raise ValueError("wake_agent_on_result chỉ dùng với kind: task (effect tool không có người nhận gửi "
+                                 "kết quả)")
             if self.recipient_role is not None or self.payload_schema is not None:
                 raise ValueError("effect kind: tool không khai recipient_role/payload_schema "
                                  "(schema lấy từ input_schema của manifest đã pin)")
@@ -651,6 +659,8 @@ class Effect(_Model):
             value.pop("always_ask_human", None)  # Spec 054: không khai thì không ghi (digest Template cũ không đổi)
         if self.attendee_field is None:
             value.pop("attendee_field", None)  # Spec 057: như trên
+        if not self.wake_agent_on_result:
+            value.pop("wake_agent_on_result", None)  # Spec 085: như trên
         # Effect task giữ đúng hình dạng cũ (nội dung/digest Template không đổi); effect tool không có field task.
         if self.kind == "task":
             value.pop("kind", None)

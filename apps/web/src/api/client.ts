@@ -985,18 +985,6 @@ export const commentTicket = (number: number, text: string, options: CallOptions
 export const setTicketStatus = (number: number, status: TicketStatus, options: CallOptions) =>
   request<TicketView>(`/tickets/${number}/status`, { ...options, method: 'PUT', body: { status } });
 
-// --- Telegram gateway (Spec 027): linking self-service qua owner rule S2; 403 hiện lịch sự trong trang ---
-
-export type LinkCodeView = Schemas['LinkCodeView'];
-export type LinkStatusView = Schemas['LinkStatusView'];
-export type LinkedIdentityView = Schemas['LinkedIdentityView'];
-
-export const getTelegramLinkStatus = (options: CallOptions): Promise<LinkStatusView> =>
-  request<LinkStatusView>('/telegram/links', options);
-export const createTelegramLinkCode = (options: CallOptions): Promise<LinkCodeView> =>
-  request<LinkCodeView>('/telegram/link-codes', { ...options, method: 'POST', body: {} });
-export const unlinkTelegramIdentity = (options: CallOptions): Promise<LinkStatusView> =>
-  request<LinkStatusView>('/telegram/links', { ...options, method: 'DELETE', query: { channel: 'telegram' } });
 
 // --- Đăng nhập bằng Google (Spec 057 §1, §7): route công khai / theo cookie phiên; `devUser: ''` = không gửi X-Dev-User ---
 

@@ -1,5 +1,7 @@
 """Route Telegram gateway `/api/v1/telegram` (Spec 027): liên kết tài khoản và resolve định danh.
 
+**Legacy từ 16/10/2026:** router này không gắn vào `api.main` (Telegram đã tháo khỏi app; xem `gateways/telegram`).
+
 Self-service route (`link-codes`, `links`) chạy với danh tính của viewer qua owner rule S2; route
 `links` (POST) là xác nhận code do gateway gọi — authorize dưới context của **chủ code**; route
 `identities` (GET) chỉ dành cho principal gateway, cần `admin.view` trên org; route `identities`

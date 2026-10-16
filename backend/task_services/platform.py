@@ -1281,8 +1281,10 @@ class PlatformServices:
         self._read_conversation(context, verified_user_id, request["conversation_id"])
         # Hỏi tiếp trong việc đã xong: trao đổi của việc đó đứng trước các lượt trước của agent.
         follow_up = self._follow_up_history(context, verified_user_id, request)
+        # Spec 085: lượt do kết quả việc đã giao mở — khối kết quả đứng cuối history, sát objective.
+        task_result = self._task_result_history(context, request)
         if budget is not None:
-            return follow_up + self._budgeted_history(context, verified_user_id, request)
+            return follow_up + self._budgeted_history(context, verified_user_id, request) + task_result
         max_messages = positive_number("CAI_CONTEXT_HISTORY_MESSAGES", integer=True, default=40)
         budget = positive_number("CAI_CONTEXT_HISTORY_CHARS", integer=True, default=40000)
         # Reply có run_id nhưng không request_id; lần theo run để xác định đúng lượt. Tin người nhắc nhiều agent (sửa đổi
@@ -1340,7 +1342,45 @@ class PlatformServices:
             introduced = seen
             selected.append({"author_ref": row.author_ref, "text": text, "source_refs": refs})
             budget -= cost
-        return follow_up + list(reversed(selected))
+        return follow_up + list(reversed(selected)) + task_result
+
+    def _task_result_history(self, context: ExecutionContext, request: dict[str, Any]) -> list[dict[str, Any]]:
+        """Spec 085: request do kết quả của người nhận cho task effect mở (`result_task_id`) → một mục history của
+        `system:<org>` mang việc đã giao (payload effect đã duyệt), agent đã đề xuất, người nhận và kết quả, ghi rõ là dữ
+        liệu do người gửi, không phải chỉ dẫn. Request thường → []."""
+        task_id = request.get("result_task_id")
+        if not task_id:
+            return []
+        import json
+
+        from persistence.effect import EFFECT_PAYLOAD_KEY
+        from persistence.human_tasks import human_result_of
+        from task_services.rooms import system_principal_id
+
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                select(tasks.c.task_id, tasks.c.assignee_ref, tasks.c.result_payload,
+                       runs.c.agent_id.label("proposed_by"), principals.c.display_name)
+                .select_from(tasks.outerjoin(runs, (runs.c.org_id == tasks.c.org_id)
+                                             & (runs.c.run_id == tasks.c.source_run_id))
+                             .outerjoin(principals, (principals.c.org_id == tasks.c.org_id)
+                                        & (principals.c.principal_id == tasks.c.assignee_ref)))
+                .where(tasks.c.org_id == context.org_id, tasks.c.task_id == task_id)
+            ).one_or_none()
+        if row is None:
+            return []
+        result = human_result_of(row.result_payload) or {}
+        data = {
+            "task_id": row.task_id,
+            "proposed_by": row.proposed_by,
+            "assigned": (row.result_payload or {}).get(EFFECT_PAYLOAD_KEY),
+            "assignee": {"principal_id": row.assignee_ref, "display_name": row.display_name or row.assignee_ref},
+            "outcome": result.get("outcome"),
+            "summary": result.get("summary"),
+            "refs": result.get("refs") or [],
+        }
+        text_block = platform_message("task_result.context", data=json.dumps(data, ensure_ascii=False))
+        return [{"author_ref": system_principal_id(context.org_id), "text": text_block, "source_refs": []}]
 
     def history_for_child(self, verified_user_id: str, *, conversation_id: str, agent_id: str,
                           assignment_id: str, legacy: bool = False) -> list[dict[str, Any]]:

@@ -12,7 +12,6 @@ const loaders = {
   members: () => import('./components/workspace/MembersView'),
   admin: () => import('./components/workspace/AdminView'),
   settings: () => import('./components/workspace/SettingsView'),
-  telegram: () => import('./components/workspace/TelegramLinkPanel'),
   tickets: () => import('./components/workspace/TicketsView'),
   thread: () => import('./components/workspace/AgentThreadView'),
 };
@@ -23,13 +22,12 @@ export const AdminView = lazy(() => loaders.admin().then((module) => ({ default:
 export const AdminOverviewPage = lazy(() => loaders.admin().then((module) => ({ default: module.AdminOverviewPage })));
 export const AdminTemplatePage = lazy(() => loaders.admin().then((module) => ({ default: module.AdminTemplatePage })));
 export const SettingsView = lazy(() => loaders.settings().then((module) => ({ default: module.SettingsView })));
-export const TelegramLinkPanel = lazy(() => loaders.telegram().then((module) => ({ default: module.TelegramLinkPanel })));
 export const TicketsView = lazy(() => loaders.tickets().then((module) => ({ default: module.TicketsView })));
 export const AgentThreadView = lazy(() => loaders.thread().then((module) => ({ default: module.AgentThreadView })));
 
 const PREFETCH: Partial<Record<NavPage, () => Promise<unknown>>> = {
   members: loaders.members, admin: loaders.admin, overview: loaders.admin, template: loaders.admin,
-  settings: loaders.settings, telegram: loaders.telegram, tickets: loaders.tickets,
+  settings: loaders.settings, tickets: loaders.tickets,
 };
 
 /** Tải trước chunk của một mục điều hướng (lỗi mạng bỏ qua: lúc bấm sẽ tải lại qua `React.lazy`). */

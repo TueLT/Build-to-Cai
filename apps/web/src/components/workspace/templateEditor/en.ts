@@ -102,6 +102,7 @@ export const EN: Record<string, string> = {
   "Loại nguồn": "Source type",
   "Loại nhận định": "Claim type",
   "Luôn hỏi người duyệt": "Always ask an approver",
+  "Báo lại agent khi người nhận gửi kết quả": "Wake the agent when the assignee reports back",
   "Luật phải duyệt": "Approval rules",
   "Lưu thành file cho sandbox": "Save as a file for the sandbox",
   "Lịch chạy tự động": "Scheduled runs",

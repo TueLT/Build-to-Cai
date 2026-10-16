@@ -17,7 +17,6 @@
     "dev:web": "npm run dev --workspace @cai/web",
     "dev:api": "uv run --env-file ../.env --directory backend uvicorn --factory api.main:create_app --host 127.0.0.1 --port 8000 --reload",
     "dev:worker": "uv run --env-file ../.env --directory backend python -m harness.coordination.runner",
-    "dev:telegram": "uv run --env-file ../.env --directory backend python -m gateways.telegram",
     "dev:clear-chats": "uv run --env-file ../.env --directory backend python -m scripts.clear_conversations",
     "dev:reset-template": "uv run --env-file ../.env --directory backend python -m scripts.reset_template_tests",
     "dev:reset-test": "npm run dev:clear-chats -- --org org-green-sm --yes && npm run dev:reset-template -- --org org-green-sm --base 15 --yes",

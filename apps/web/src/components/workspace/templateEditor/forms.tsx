@@ -348,6 +348,7 @@ export function EffectsForm() {
     if (kind === 'tool') {
       next = setPath(next, `${lp}.${i}.tool`, L.toolIds()[0] || '');
       next = delPath(delPath(next, `${lp}.${i}.recipient_role`), `${lp}.${i}.payload_schema`);
+      next = delPath(next, `${lp}.${i}.wake_agent_on_result`);  // Spec 085: chỉ effect task
     } else {
       next = delPath(delPath(delPath(next, `${lp}.${i}.kind`), `${lp}.${i}.tool`), `${lp}.${i}.attendee_field`);
       next = setPath(next, `${lp}.${i}.recipient_role`, L.roleIds()[0] || '');
@@ -371,6 +372,7 @@ export function EffectsForm() {
         <Grid2>
           <Sw e={e} p={`${p}.requires_approval`} label={tr('Cần con người duyệt')} locked />
           <Sw e={e} p={`${p}.always_ask_human`} label={tr('Luôn hỏi người duyệt')} />
+          {isTool ? null : <Sw e={e} p={`${p}.wake_agent_on_result`} label={tr('Báo lại agent khi người nhận gửi kết quả')} />}
         </Grid2>
         <Txt e={e} p={`${p}.description`} label={tr('Mô tả')} multi rows={2} />
         {isTool ? <Txt e={e} p={`${p}.attendee_field`} label={tr('Tham số chứa email người được mời')} mono optional /> : null}

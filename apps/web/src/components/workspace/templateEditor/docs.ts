@@ -175,7 +175,7 @@ export const LABELS: Record<string, string> = {
   principal_id: 'Mã người dùng', availability: 'Trạng thái', role_ids: 'Vai trò được gắn', agent: 'Agent', org_id: 'Tổ chức',
   reasoning_effort: 'Mức suy nghĩ', mascot_color: 'Màu mascot', max_model_steps: 'Số lượt gọi model tối đa',
   max_rounds: 'Số vòng tối đa', stop: 'Điều kiện dừng', judge: 'Người phân xử', participants: 'Agent tham gia',
-  always_ask_human: 'Luôn hỏi người duyệt', attendee_field: 'Tham số email người được mời', payload_schema: 'Cấu trúc nội dung', rule_id: 'Mã luật',
+  always_ask_human: 'Luôn hỏi người duyệt', wake_agent_on_result: 'Báo lại agent khi người nhận gửi kết quả', attendee_field: 'Tham số email người được mời', payload_schema: 'Cấu trúc nội dung', rule_id: 'Mã luật',
   assigner: 'Người giao', assignee: 'Người nhận', claim_type: 'Loại nhận định', on_missing: 'Khi thiếu bằng chứng', message: 'Thông báo', permissions: 'Quyền',
   approval_rules: 'Luật phải duyệt', skill_id: 'Mã kỹ năng', connector: 'Nguồn (connector)', source: 'Nguồn', params: 'Tham số', status: 'Trạng thái', scope_args: 'Tham số phạm vi',
 };

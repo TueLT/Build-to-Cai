@@ -151,7 +151,9 @@ class PgEffectPort:
                 return self._receipt(conn, effect)
             pinned = pinned_effect(conn, request.run_id, request.effect_type)
             if pinned is None or pinned[1].kind != "tool":
-                return self._apply_task(conn, run, effect, request)
+                # Spec 085: cờ đánh thức đọc từ effect đã pin của run đề xuất.
+                wake = pinned is not None and pinned[1].wake_agent_on_result
+                return self._apply_task(conn, run, effect, request, wake=wake)
             template, definition = pinned
             prepared = self._prepare_tool(conn, run, effect, request)
             if prepared is not None:
@@ -161,7 +163,8 @@ class PgEffectPort:
 
     # --- Effect task (Spec 009 §5) ---
 
-    def _apply_task(self, conn: Connection, run, effect, request: EffectRequest) -> EffectReceipt:
+    def _apply_task(self, conn: Connection, run, effect, request: EffectRequest, *,
+                    wake: bool = False) -> EffectReceipt:
         org_id = run.org_id
         verdict = self._gates(conn, EffectContext(org_id, run.initiator_id, request))
         append_audit(conn, org_id=org_id, actor_id=run.initiator_id,
@@ -190,6 +193,8 @@ class PgEffectPort:
                 source_run_id=request.run_id,
                 status="open",
                 result_payload={EFFECT_PAYLOAD_KEY: payload.model_dump(mode="json")},
+                # Spec 085: kết quả của người nhận mở lượt mới cho agent (bước worker `task_result_turns`).
+                wake_state="pending" if wake else None,
             )
         )
         conn.execute(

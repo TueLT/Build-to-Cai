@@ -13,7 +13,9 @@ import { useHumanizeRefs } from './identityDisplay';
 const KNOWN_KINDS = ['task.assigned', 'task.cancelled', 'routine.alert', 'routine.failed', 'request.failed', 'approval.requested',
   'access.requested', 'room.question', 'room.mention', 'template_change.requested', 'template_change.decided', 'agent.message',
   // Spec 065 §9: ticket mới (người xử lý) và bình luận/đổi trạng thái (phía bên kia).
-  'ticket.created', 'ticket.updated'];
+  'ticket.created', 'ticket.updated',
+  // Spec 085: người nhận đã gửi kết quả việc giao qua effect mà agent không mở được lượt mới.
+  'task.result'];
 
 export function notificationKindKey(kind: string): string {
   return `notifications.kinds.${KNOWN_KINDS.includes(kind) ? kind.replace('.', '_') : 'other'}`;
@@ -27,6 +29,7 @@ const KIND_TONE: Record<string, string> = {
   'approval.requested': 'text-[var(--amber)]',
   'access.requested': 'text-[var(--amber)]',
   'task.assigned': 'text-[var(--info)]',
+  'task.result': 'text-[var(--info)]',
   'routine.alert': 'text-[var(--green)]',
   'routine.failed': 'text-[var(--red)]',
   'agent.message': 'text-[var(--info)]',

@@ -393,6 +393,8 @@ def test_effects_skills_and_shift_start_triggers(loaded):
     assert {effect.effect_type: effect.recipient_role for effect in template.effects if effect.kind == "task"} == {
         "fleet_send_alert": "quan-ly-doi-xe", "task_assign": "truong-xuong"}
     assert all(effect.requires_approval for effect in template.effects)
+    # Spec 085 (issue #119): trưởng xưởng báo kết quả → A01 có lượt mới để kiểm lại và báo; chỉ task_assign bật.
+    assert [effect.effect_type for effect in template.effects if effect.wake_agent_on_result] == ["task_assign"]
     # Spec 057 §5: lịch họp (A01) — effect ghi lịch cá nhân, người yêu cầu luôn tự duyệt, chỉ mời người trong org.
     assert members[A01].effects[-3:] == ("calendar_create_event", "calendar_update_event", "calendar_delete_event")
     assert not any(effect.startswith("lich_hop_") for agent_id in (A02, A03, A04, A05) for effect in members[agent_id].effects)
@@ -430,9 +432,7 @@ def test_default_roles_d07(loaded):
         # Tài khoản demo giữ gần như mọi role của Template để kiểm thử mọi màn hình (quyết định khi mở Spec 056); không giữ
         # role nhận việc/cảnh báo (truong-xuong, quan-ly-doi-xe, giam-doc-van-hanh) để người nhận có đúng một người
         # (12/10/2026, giam-doc-van-hanh từ 15/10/2026).
-        ADMIN: ("org-admin",),
-        # Principal hệ thống của Telegram gateway cho org này (Spec 027, một bot một org).
-        "user-telegram-gateway-fleet": ("org-admin",)}
+        ADMIN: ("org-admin",)}
     # Role nhận của mỗi effect giao việc/cảnh báo có đúng một người — không thì agent phải hỏi "giao cho ai" (A05 đầu ca).
     for effect in template.effects:
         if effect.kind == "task":

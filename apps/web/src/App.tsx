@@ -53,7 +53,7 @@ import { EntityChipsProvider } from './components/workspace/EntityChips';
 import { OpenAgentProfileProvider } from './components/workspace/agentProfileLink';
 import type { TicketDraft } from './components/workspace/TicketsView';
 import { AdminAssistantContext, type AdminAssistant } from './components/workspace/adminAssistant';
-import { AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, MembersView, PageFallback, SettingsView, TelegramLinkPanel, TicketsView }
+import { AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, MembersView, PageFallback, SettingsView, TicketsView }
   from './lazyPages';
 import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
@@ -71,7 +71,7 @@ const NO_CONVERSATIONS: ConversationResource[] = [];
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
 // Trang Thành viên có hồ sơ ngay trong trang (Danh bạ: danh sách + hồ sơ), không cần Inspector.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['conversation', 'members', 'overview', 'admin', 'template', 'settings', 'telegram',
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['conversation', 'members', 'overview', 'admin', 'template', 'settings',
   'tickets'];
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
@@ -80,7 +80,8 @@ const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['conversation', 'members', 'overv
 const CONVERSATION_KINDS = ['routine.alert', 'routine.failed', 'agent.message', 'access.requested', 'request.failed',
   'room.question', 'room.mention'];
 // Notification trỏ tới task (target_ref = task_id).
-const TASK_KINDS = ['task.assigned', 'task.cancelled'];
+// Spec 085: `task.result` — kết quả việc giao qua effect mà agent không mở được lượt mới.
+const TASK_KINDS = ['task.assigned', 'task.cancelled', 'task.result'];
 // Spec 065 §9: notification trỏ tới ticket (target_ref = `T-n`) → mở trang Tickets ở ticket đó.
 const TICKET_KINDS = ['ticket.created', 'ticket.updated'];
 
@@ -101,7 +102,6 @@ function navPageFromPath(pathname: string): NavPage {
   if (pathname.startsWith('/template')) return 'template';
   // Trang Kết nối nằm trong Cài đặt; `/connections` (URL quay về của OAuth connector) chuyển sang `/settings/connectors`.
   if (pathname.startsWith('/settings') || pathname.startsWith('/connections')) return 'settings';
-  if (pathname.startsWith('/telegram')) return 'telegram';
   if (pathname.startsWith('/tickets')) return 'tickets';
   return 'workspace';
 }
@@ -854,6 +854,7 @@ function WorkspaceApp({
                                     agentOptions={directory.agents}
                                     tasks={tasks}
                                     onOpenTask={(task) => void openTaskById(task.task_id)}
+                                    onOpenTaskId={(taskId) => void openTaskById(taskId)}
                                     attachments={chat.attachments}
                                     onAttachFiles={chat.attachFiles}
                                     onRemoveAttachment={chat.removeAttachment}
@@ -938,8 +939,6 @@ function WorkspaceApp({
                               <Route path="/settings/*" element={
                                 <SettingsView devUser={devUser} />
                               } />
-
-                              <Route path="/telegram" element={<TelegramLinkPanel devUser={devUser} />} />
 
                               <Route path="/tickets" element={<TicketsRoute devUser={devUser} />} />
                               <Route path="/tickets/:number" element={<TicketsRoute devUser={devUser} />} />
