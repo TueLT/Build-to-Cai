@@ -13,6 +13,7 @@ required_tools: [template_read, template_update, admin_overview, run_list, appro
 
 ## Khi nào dùng
 - Đang xử lý một ticket thì dùng skill `handling-tickets`.
+- Tạo skill mới hoặc viết lại một skill thì dùng skill `creating-skills`.
 
 ## Cách làm
 1. Hỏi lại một câu khi chưa rõ agent, role hay mục nào; không đoán.
