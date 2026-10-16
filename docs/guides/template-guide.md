@@ -37,6 +37,7 @@ Hình dung như một sơ đồ tổ chức:
 | Bước | Làm gì | Lệnh (chạy từ root repo) |
 | --- | --- | --- |
 | 1 | Copy Template mẫu gần giống nhất | copy `backend/tests/fixtures/templates/_sample` (hoặc `templates/green_sm_fleet`) → `templates/<ten-use-case>` |
+| | *Hoặc bắt đầu từ org trống:* `npm run org:create` tạo org từ Template khởi đầu `templates/starter` (chỉ admin + trợ lý quản trị); admin dựng tiếp bằng trò chuyện với trợ lý hoặc ở màn Template (Spec 089) | `npm run org:create -- --org <org_id> --name "<tên>" --admin <id> --admin-name "<tên>"` |
 | 2 | Sửa `template.yaml` (id, tên, slot nếu có) | — |
 | 3 | Khai role, agent, tool, corpus, rule… | xem §4 |
 | 4 | Kiểm tra (không ghi DB) | `npm run template:validate -- templates/<ten-use-case>` |
@@ -766,8 +767,8 @@ bind tool, không grant riêng):
   bằng đúng service của `PUT /admin/template-config` dưới quyền người duyệt (Template đổi version từ lúc đề xuất → không
   áp, đề xuất lại). Version mới có ghi chú `T-3, T-5: <note>`; mỗi ticket trong `ticket_ids` được ghi `resolved_version` và
   một dòng "Đã xử lý ở Template vN" (trạng thái vẫn do người đổi).
-- Trợ lý quản trị là **agent thường của Template** (Green SM: `gsm-admin-assistant`, chỉ `org-admin` có `agent.execute`);
-  core không có code riêng cho nó. Cách soạn bản nháp/xác nhận và cách xử lý ticket nằm ở skill của Template
+- Trợ lý quản trị là **agent thường của Template** (Green SM: `gsm-admin-assistant`, chỉ `org-admin` có `agent.execute`;
+  Template khởi đầu `templates/starter`: `admin-assistant`, Spec 089); core không có code riêng cho nó. Cách soạn bản nháp/xác nhận và cách xử lý ticket nằm ở skill của Template
   (`filing-tickets`, `handling-tickets` của `green_sm_fleet`).
 
 ### 4.9. `triggers.yaml` — routine theo lịch

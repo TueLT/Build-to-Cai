@@ -227,8 +227,7 @@ Màn Template, màn Agents, tab Role và tab Kết nối giữ nguyên, là lố
 - **Id agent toàn cục:** đến khi Spec 087 giai đoạn 2 đổi `principals` sang khóa `(org_id, principal_id)`, mỗi deployment chỉ tạo
   được một org từ Template khởi đầu; org thứ hai gặp `PrincipalConflict` vì trùng `admin-assistant`, và lệnh báo lỗi rõ. Không
   đổi tên agent theo org (cách của Spec 071) vì giai đoạn 2 bỏ được giới hạn này.
-- Skill `creating-skills` và `choices` của `ask_requester` đến từ PR #210 (Spec 086, 088). Chưa có trên `main` thì Template khởi
-  đầu không gắn `creating-skills` và skill `setting-up-org` vẫn hỏi bằng chữ.
+- Skill `creating-skills` và `choices` của `ask_requester` đến từ PR #210 (Spec 086, 088; đã merge).
 
 ## Acceptance criteria
 
@@ -254,9 +253,30 @@ Màn Template, màn Agents, tab Role và tab Kết nối giữ nguyên, là lố
   chưa liên kết).
 - `npm test`, `npm run build` (thẻ Bắt đầu, persona mới).
 - Browser (Playwright, cloud): đăng nhập `user-new-admin`, chụp Tổng quan có thẻ, bấm "Trò chuyện", chụp hội thoại; bấm "Tự thiết
-  lập", chụp màn Template; đăng nhập admin GSM, chụp Tổng quan không có thẻ. Model thật chỉ có trên máy owner, nên lượt trả lời
+  lập", chụp màn Template; đăng nhập admin một org có nhiều agent, chụp Tổng quan không có thẻ. Model thật chỉ có trên máy owner, nên lượt trả lời
   của trợ lý ở cloud dùng model scripted hoặc không chạy.
 
 ## Kết quả review
 
-Bổ sung sau khi chạy.
+Kiểm chứng 16/10/2026 trên cloud (Node 22, PostgreSQL 16 + pgvector, server Google MCP chế độ fake; không có model thật):
+
+- `npm run template:validate -- templates/starter`: hợp lệ, discover đủ 4 tool `personal_drive_*` (acceptance 1).
+- `npm run test:api`: 2401 pass, 3 skip; có `tests/unit/test_starter_template.py` (định dạng 3, không slot, chỉ trợ lý và
+  `org-admin`, quyền, tool, skill, `required_tools` của mọi skill đều bind cho trợ lý).
+- `npm run test:db`: 981 pass, 12 skip, 2 fail không liên quan: `test_queue.py::test_parallel_claims_never_exceed_cap` (fail cả
+  trên `main`) và `test_tool_error_boundary_flow.py::test_tool_exception_and_crashed_child_do_not_crash_the_request` (chạy
+  riêng thì pass). `tests/integration/test_create_org.py` (3 test) phủ acceptance 2, 3, 4, 6 và đường tạo agent của
+  acceptance 5: tạo org kèm email, audit, chạy lại / `--skip-existing`, email của người khác, `--people` thiếu admin,
+  `/auth/me`, `/templates/current`, `/agents`, `/admin/overview`, người org khác không thấy trợ lý, admin tạo agent bằng tool
+  của trợ lý (`POST /agents`, cùng service với `template_update` op `create`; thẻ diff của `template_update` đã có test ở
+  `test_tickets.py`), và run scripted của trợ lý gọi `personal_drive_search` khi admin chưa liên kết Google →
+  `user_account_not_connected`, run `succeeded`.
+- `npm test`: 93 file, 858 test pass. `npm run build` pass.
+- Browser (Playwright + Chromium, script riêng; stack local API + worker + web + Google fake): màn đăng nhập có "Quản trị tổ
+  chức mới"; đăng nhập `user-new-admin` → `/overview` có thẻ "Dựng tổ chức của bạn"; "Tự thiết lập trong Template" mở
+  `/template` (Template "Tổ chức mới", 1 người, 1 agent, 5 skill); "Trò chuyện với Admin assistant" mở hội thoại và gửi câu mở
+  đầu, run tới bước gọi model (lỗi 401 vì cloud không có key thật); Cài đặt › Kết nối hiện 4 tool Drive cá nhân, "Kết nối" qua
+  OAuth giả liên kết được tài khoản Google của admin; admin org `_sample` (3 agent) không thấy thẻ. Org GSM không seed được ở
+  cloud (cần DB mock đội xe) nên dùng org `_sample` cho trường hợp "không có thẻ".
+- Chưa kiểm: trợ lý dựng Template thật bằng model thật (cần máy owner); acceptance 8 dựa trên test GSM hiện có trong
+  `test:api` / `test:db`.

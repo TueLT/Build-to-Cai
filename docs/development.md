@@ -1,6 +1,6 @@
 # Chạy platform local
 
-Core chạy theo **Template** (Spec 009): mỗi org là một Template dữ liệu trong `templates/<name>/`, seed vào PostgreSQL rồi DB là nguồn sự thật. `templates/` chỉ chứa Template thật `green_sm_fleet` (org `org-green-sm`, người demo tổng hợp ở `configs/environments/local/people-green-sm.yaml`). Các Template mẫu `_sample` (org `org-sample`), `_sample_b` (org `org-sample-b`), `_sample_debate`, `_sample_files`, `_sample_sandbox` là fixture test của platform ở `backend/tests/fixtures/templates/` (người tổng hợp ở `backend/tests/fixtures/people/people.yaml`), dùng cho pytest và E2E; nội dung GSM v0 đã chuyển sang nhánh `legacy/full-scope`. Cách core hoạt động: [platform core](implementation/platform-core.md).
+Core chạy theo **Template** (Spec 009): mỗi org là một Template dữ liệu trong `templates/<name>/`, seed vào PostgreSQL rồi DB là nguồn sự thật. `templates/` chứa Template thật `green_sm_fleet` (org `org-green-sm`, người demo tổng hợp ở `configs/environments/local/people-green-sm.yaml`) và Template khởi đầu `starter` của org mới (Spec 089, xem mục "Org mới" bên dưới). Các Template mẫu `_sample` (org `org-sample`), `_sample_b` (org `org-sample-b`), `_sample_debate`, `_sample_files`, `_sample_sandbox` là fixture test của platform ở `backend/tests/fixtures/templates/` (người tổng hợp ở `backend/tests/fixtures/people/people.yaml`), dùng cho pytest và E2E; nội dung GSM v0 đã chuyển sang nhánh `legacy/full-scope`. Cách core hoạt động: [platform core](implementation/platform-core.md).
 
 ## Môi trường
 
@@ -36,6 +36,22 @@ npm run dev:all                # seed templates/green_sm_fleet → org-green-sm 
 ```shell
 npm run template:export -- --org org-green-sm out/green-sm
 ```
+
+### Org mới từ Template khởi đầu (Spec 089)
+
+Org mới bắt đầu từ `templates/starter`: chỉ có role `org-admin`, admin đầu tiên và trợ lý quản trị (`admin-assistant`, skill
+`setting-up-org` dựng Template từ đầu bằng trò chuyện, đọc tài liệu trên Drive bằng tài khoản Google của chính admin). Tạo org
+(cần `mcp:google` đang chạy để discover tool `personal_drive_*`, và mục `google-personal` trong danh mục connector):
+
+```shell
+npm run org:create -- --org org-acme --name "Acme" --admin user-acme-admin --admin-name "Quản trị Acme" --admin-email admin@acme.example
+```
+
+`--admin-email` liên kết email Google của admin để admin đăng nhập bằng Google được ngay. Org đã có Template thì lệnh báo lỗi
+(`--skip-existing`: exit 0); lệnh không bao giờ seed đè Template admin đã dựng. Ở `CAI_ENV=local`, `npm run dev:all` tự tạo
+org trống `org-new` một lần (admin `user-new-admin` ở `configs/environments/local/people-new-org.yaml`, có ở màn đăng nhập);
+tắt bằng `CAI_DEV_NEW_ORG=off`. Đến khi Spec 087 giai đoạn 2 đổi khóa `principals` sang `(org_id, principal_id)`, mỗi
+deployment chỉ tạo được một org từ Template khởi đầu (id agent `admin-assistant` là toàn cục); org thứ hai báo lỗi rõ.
 
 ### Template fixture test (`_sample*`) trên DB local
 

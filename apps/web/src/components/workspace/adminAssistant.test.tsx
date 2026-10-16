@@ -31,8 +31,8 @@ describe('AskAssistantButton', () => {
 });
 
 describe('NewOrgSetupCard (Spec 089)', () => {
-  const ASSISTANT: AgentOption = { agent_id: 'admin-assistant', name: 'Admin assistant', administers_template: true };
-  const OTHER: AgentOption = { agent_id: 'sales', name: 'Bán hàng', administers_template: false };
+  const ASSISTANT: AgentOption = { agent_id: 'admin-assistant', name: 'Admin assistant', description: 'Trợ lý quản trị', administers_template: true };
+  const OTHER: AgentOption = { agent_id: 'sales', name: 'Bán hàng', description: 'Bán hàng', administers_template: false };
 
   function renderCard(agents: AgentOption[], ask = vi.fn(), withAssistant = true) {
     render(
