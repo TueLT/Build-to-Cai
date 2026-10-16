@@ -1171,7 +1171,16 @@ describe('ConversationView — cuộn và khung soạn', () => {
     const { push } = streamingView(RUNNING);
     push({ seq: 0, delta: 'So lieu **on dinh**' });
     expect(within(draft()!).getByText('on dinh').tagName).toBe('STRONG');
-    expect(screen.getByTestId('answer-cursor').previousElementSibling?.tagName).toBe('P');
+    expect(screen.getByTestId('answer-cursor').parentElement?.tagName).toBe('P');
+  });
+
+  it('15/10: con trỏ nằm trong mục cuối của danh sách (không rơi xuống dòng riêng); markdown dở được vá tạm', () => {
+    const { push } = streamingView(RUNNING);
+    push({ seq: 0, delta: '1. **Lap lich** theo km\n2. **Kiem tra' });
+    const items = within(draft()!).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(screen.getByTestId('answer-cursor').closest('li')).toBe(items[1]);
+    expect(within(items[1]).getByText('Kiem tra').tagName).toBe('STRONG');
   });
 });
 
@@ -1308,6 +1317,37 @@ describe('Spec 045: tạm dừng và đổi hướng', () => {
     outside.remove();
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onPauseRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('issue #169: việc của viewer chờ thử lại sau lượt lỗi: nút Dừng và Esc hủy việc; việc khác đang chạy thì Dừng tạm dừng việc đó', () => {
+    const onPauseRequest = vi.fn();
+    const onCancelQueued = vi.fn();
+    const retrying = { ...REQUEST, status: 'queued', run_id: null, next_attempt_at: '2030-01-01T00:05:00Z' } as RequestView;
+    const { update } = view({ history: [USER_MESSAGE], requests: [retrying], runs: {}, onPauseRequest, onCancelQueued });
+    expect(screen.getByText(/sẽ thử lại lúc/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dừng agent (Esc)' }));
+    expect(onCancelQueued).toHaveBeenCalledWith(retrying);
+    const input = composer();
+    input.focus();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onCancelQueued).toHaveBeenCalledTimes(2);
+    expect(onPauseRequest).not.toHaveBeenCalled();
+
+    // Việc xếp hàng thường (không chờ thử lại) hoặc của người khác: không có nút Dừng.
+    update({ history: [USER_MESSAGE], requests: [{ ...retrying, next_attempt_at: null }], runs: {}, onPauseRequest,
+      onCancelQueued });
+    expect(screen.queryByRole('button', { name: 'Dừng agent (Esc)' })).toBeNull();
+    update({ history: [USER_MESSAGE], requests: [{ ...retrying, requester_id: 'user-khac' }], runs: {}, onPauseRequest,
+      onCancelQueued });
+    expect(screen.queryByRole('button', { name: 'Dừng agent (Esc)' })).toBeNull();
+
+    // Một việc khác của viewer đang chạy: Dừng vẫn là tạm dừng việc đang chạy.
+    const second = { ...REQUEST, request_id: 'req-2', enqueue_sequence: 2 } as RequestView;
+    update({ history: [USER_MESSAGE], requests: [retrying, second], runs: { 'run-1': run() }, onPauseRequest,
+      onCancelQueued });
+    fireEvent.click(screen.getByRole('button', { name: 'Dừng agent (Esc)' }));
+    expect(onPauseRequest).toHaveBeenCalledWith(second);
+    expect(onCancelQueued).toHaveBeenCalledTimes(2);
   });
 
   it('đang dừng: báo "Đang dừng…", nút Dừng khóa, không gửi được', () => {
@@ -1606,7 +1646,10 @@ describe('Spec 054: dòng thời gian, câu tiến độ, câu trả lời đầ
     update({ history: [user, decided], requests: [REQUEST], runs: { 'run-1': waiting } });
     expect(screen.getByTestId('ask-card')).toHaveAttribute('data-active', 'false');
     expect(screen.queryByText('Cần bạn duyệt')).toBeNull();
-    expect(screen.getByTestId('asked-by')).toHaveTextContent('đã được bạn duyệt');
+    // Spec 081: quyết định xuống dòng trạng thái cuối thẻ; run chưa xong nên kết quả là "Đang thực hiện".
+    expect(screen.queryByTestId('asked-by')).toBeNull();
+    expect(within(screen.getByTestId('ask-card')).getByTestId('effect-outcome'))
+      .toHaveTextContent(/^●Đang thực hiện·bạn đã duyệt$/);
 
     // Run chờ phiếu revision 2: tin của revision 1 (chưa có quyết định trong history) không thành thẻ đang chờ.
     const revision2 = run({ status: 'waiting_human', wait_reason: 'approval', wait_id: 'run-1:proposal', wait_revision: 2,
@@ -1753,6 +1796,9 @@ describe('ConversationView — cho ai (Spec 055 §3)', () => {
     expect(mention.style.getPropertyValue('--mention-hue')).toBe(MANAGER_HUE);
     expect(asked).not.toHaveTextContent('hỏi');
     expect(screen.getByTestId('ask-card')).toHaveTextContent('Cần bạn trả lời');
+    // Người được hỏi không phải người giao việc nên không có thẻ việc: nút "Trả lời" vẫn ở tin hỏi (15/10).
+    expect(screen.queryByTestId('pinned-tasks')).toBeNull();
+    expect(within(screen.getByTestId('ask-card')).getByRole('button', { name: 'Trả lời' })).toBeInTheDocument();
     // Câu hỏi không phải câu trả lời: không có thanh màu.
     expect(answers()).toHaveLength(0);
   });
@@ -1791,7 +1837,7 @@ describe('ConversationView — cho ai (Spec 055 §3)', () => {
     expect(onSendMessage).toHaveBeenCalledWith('@S02 xem giúp, cả @stock-analyst nữa', [`agent:${AGENT}`, 'agent:stock-analyst']);
   });
 
-  it('phản hồi #3: thẻ giao việc đã duyệt hiện "Đang chờ <người> nhận" (đồng hồ tĩnh); câu "Đã chuyển việc…" trùng thì ẩn', () => {
+  it('phản hồi #3: thẻ giao việc đã duyệt hiện "chờ <người> nhận" (đồng hồ tĩnh) · người duyệt; câu "Đã chuyển việc…" trùng thì ẩn', () => {
     stubFetch(() => undefined);
     const approval = message({ message_id: 'msg:run-1:proposal:run-1:proposal:1', author_ref: AGENT, kind: 'approval',
       sequence: 2, run_id: 'run-1', text: 'Giao xưởng hoàn tất bàn giao 4 xe', decision: { proposal_id: 'run-1:proposal',
@@ -1806,11 +1852,12 @@ describe('ConversationView — cho ai (Spec 055 §3)', () => {
       tasks: [task({ task_id: 't-1', source_run_id: 'run-1', assignee_ref: OTHER, status: 'open' })] });
     const card = screen.getByTestId('ask-card');
     const status = within(card).getByTestId('handoff-status');
-    expect(status).toHaveTextContent(`Đang chờ ${OTHER} nhận`);
+    // Spec 081: một dòng "kết quả · quyết định" ở cuối thẻ; dòng trên không còn nhãn quyết định.
+    expect(status).toHaveTextContent(new RegExp(`^Đã gửi cho ${OTHER} · chờ ${OTHER} nhận·bạn đã duyệt$`));
+    expect(within(card).queryByTestId('asked-by')).toBeNull();
     expect(status.querySelector('svg')).not.toBeNull();
     expect(document.querySelector('.working-dot')).toBeNull();
-    expect(status).toHaveTextContent(`Đã gửi cho ${OTHER}`);
-    expect(screen.getByTestId('auto-approval-note')).toHaveTextContent('Tự duyệt theo quy tắc của bạn');
+    expect(screen.getByTestId('auto-approval-note')).toHaveTextContent(/^✓Tự duyệt theo quy tắc của bạn·Xem lý do$/);
     // Kết quả nằm trên thẻ phiếu; mục tự duyệt của cùng run không lặp lại.
     expect(within(screen.getByTestId('auto-approval-note')).queryByTestId('handoff-status')).toBeNull();
     expect(screen.queryByText('Đã chuyển việc và gửi thông báo cho người nhận.')).toBeNull();
@@ -1823,13 +1870,128 @@ describe('ConversationView — cho ai (Spec 055 §3)', () => {
         action: 'Ghi sheet', reason: 'Đúng việc được nhờ' } });
     const { unmount } = view({ conversation: roomConversation, room: ROOM, history: [mine, autoNote],
       requests: [{ ...REQUEST, status: 'finished' } as RequestView], runs: { 'run-1': run({ status: 'succeeded' }) } });
-    expect(within(screen.getByTestId('auto-approval-note')).getByTestId('effect-outcome')).toHaveTextContent('Đã thực hiện');
+    // Spec 081: cùng kiểu dòng với người duyệt — kết quả · tự duyệt trên một dòng.
+    expect(within(screen.getByTestId('auto-approval-note')).getByTestId('effect-outcome'))
+      .toHaveTextContent(/^✓Đã thực hiện·tự duyệt theo quy tắc của bạn·Xem lý do$/);
     unmount();
     view({ conversation: roomConversation, room: ROOM, history: [mine, autoNote],
       requests: [{ ...REQUEST, status: 'finished' } as RequestView], runs: { 'run-1': run({ status: 'succeeded' }) },
       tasks: [task({ task_id: 't-2', source_run_id: 'run-1', assignee_ref: OTHER, status: 'in_progress' })] });
     expect(within(screen.getByTestId('auto-approval-note')).getByTestId('handoff-status'))
-      .toHaveTextContent(`${OTHER} đã nhận việc`);
+      .toHaveTextContent(new RegExp(`^●${OTHER} đã nhận việc·tự duyệt theo quy tắc của bạn·Xem lý do$`));
+  });
+});
+
+describe('Spec 081: quyết định của phiếu ở dòng trạng thái cuối thẻ', () => {
+  const OTHER = 'user-sample-reviewer';
+  const CHILD = 'sample-analyst';
+  const decision = (choice: 'approve' | 'reject' | 'revise', proposal = 'run-1:proposal') => ({ proposal_id: proposal,
+    proposal_revision: 1, choice, actor_ref: MANAGER, decided_at: '2026-09-25T00:01:00Z' });
+  const approval = (overrides: Partial<Message> = {}) => message({ message_id: 'msg:run-1:proposal:run-1:proposal:1',
+    author_ref: AGENT, kind: 'approval', sequence: 2, run_id: 'run-1', text: 'Đề xuất ghi giá mới vào sheet.', ...overrides });
+  const decided = (choice: 'approve' | 'reject' | 'revise', status: RunView['status'] = 'succeeded') => ({
+    history: [USER_MESSAGE, approval({ decision: decision(choice) })], requests: [REQUEST],
+    runs: { 'run-1': run({ status }) } });
+  const card = () => screen.getByTestId('ask-card');
+  afterEach(async () => { await changeLanguage('vi'); });
+
+  it('phiếu đang chờ: không đổi — dòng trên "xin bạn duyệt", "Cần bạn duyệt", chưa có dòng trạng thái', () => {
+    view({ history: [USER_MESSAGE, approval()], requests: [REQUEST], runs: { 'run-1': run({ status: 'waiting_human',
+      wait_reason: 'approval', wait_id: 'run-1:proposal', wait_revision: 1, proposal_id: 'run-1:proposal' }) } });
+    expect(card()).toHaveAttribute('data-active', 'true');
+    expect(within(card()).getByTestId('asked-by')).toHaveTextContent(/^xin bạn duyệt$/);
+    expect(card()).toHaveTextContent('Cần bạn duyệt');
+    expect(within(card()).queryByTestId('decided-by')).toBeNull();
+    expect(within(card()).queryByTestId('effect-outcome')).toBeNull();
+    expect(within(card()).queryByTestId('decision-status')).toBeNull();
+  });
+
+  it('đã duyệt, run xong: đúng một dòng ở cuối thẻ "✓ Đã thực hiện · bạn đã duyệt"; dòng trên không còn quyết định', () => {
+    view(decided('approve'));
+    expect(within(card()).queryByTestId('asked-by')).toBeNull();
+    expect(card()).not.toHaveTextContent('đã được bạn duyệt');
+    const line = within(card()).getByTestId('effect-outcome');
+    expect(line).toHaveAttribute('data-status', 'done');
+    expect(line).toHaveTextContent(/^✓Đã thực hiện·bạn đã duyệt$/);
+    expect(within(card()).getAllByTestId('decided-by')).toHaveLength(1);
+    expect(within(card()).queryByTestId('decision-status')).toBeNull();
+    // Dòng trạng thái là phần cuối của thẻ, sau nội dung đề xuất.
+    expect(card().lastElementChild).toBe(line);
+    expect(card()).toHaveTextContent(/^Đề xuất ghi giá mới vào sheet\.✓Đã thực hiện·bạn đã duyệt$/);
+  });
+
+  it('từ chối / yêu cầu sửa: dòng cuối ghi đúng quyết định, không có kết quả (kể cả khi run đã xong); duyệt mà run lỗi: chỉ quyết định', () => {
+    const { update } = view(decided('reject'));
+    const rejected = within(card()).getByTestId('decision-status');
+    expect(rejected).toHaveAttribute('data-status', 'reject');
+    expect(rejected).toHaveTextContent(/^✕Bạn đã từ chối$/);
+    expect(card().lastElementChild).toBe(rejected);
+    expect(within(card()).queryByTestId('effect-outcome')).toBeNull();
+    expect(within(card()).queryByTestId('asked-by')).toBeNull();
+
+    update(decided('revise', 'running'));
+    const revised = within(card()).getByTestId('decision-status');
+    expect(revised).toHaveAttribute('data-status', 'revise');
+    expect(revised).toHaveTextContent(/^↺Bạn đã yêu cầu sửa$/);
+    expect(within(card()).queryByTestId('effect-outcome')).toBeNull();
+
+    // Đã duyệt nhưng run lỗi: không có kết quả, quyết định đứng đầu dòng.
+    update(decided('approve', 'failed'));
+    expect(within(card()).getByTestId('decision-status')).toHaveTextContent(/^✓Bạn đã duyệt$/);
+    expect(within(card()).queryByTestId('effect-outcome')).toBeNull();
+  });
+
+  it('phòng: người A quyết định, người B xem → B thấy tên A ("✓ Đã thực hiện · <A> đã duyệt", "✕ <A> đã từ chối")', () => {
+    const conversation = { conversation_id: 'conv-1', target_agent_id: AGENT, created_at: '2026-09-25T00:00:00Z',
+      title: null, version: 1, kind: 'room', room_id: 'phong-mau' } as Props['conversation'];
+    const room = { room_id: 'phong-mau', name: 'Phòng mẫu', lead_agent_id: AGENT, agent_ids: [], conversation_id: 'conv-1',
+      members: [
+        { principal_id: MANAGER, display_name: 'Trưởng vận hành kho', color_index: 2, position: 'Quản lý kho' },
+        { principal_id: OTHER, display_name: 'Người duyệt mẫu', color_index: 4, position: 'Duyệt' },
+      ] } as unknown as Props['room'];
+    const viewer = DEV_PERSONAS[OTHER] ?? { ...DEV_PERSONAS[MANAGER], id: OTHER };
+    const { update } = view({ ...decided('approve'), conversation, room, currentPersona: viewer });
+    expect(within(card()).getByTestId('effect-outcome'))
+      .toHaveTextContent(/^✓Đã thực hiện·Trưởng vận hành kho đã duyệt$/);
+    expect(card()).not.toHaveTextContent('bạn');
+    expect(within(card()).queryByTestId('asked-by')).toBeNull();
+
+    update({ ...decided('reject'), conversation, room, currentPersona: viewer });
+    expect(within(card()).getByTestId('decision-status')).toHaveTextContent(/^✕Trưởng vận hành kho đã từ chối$/);
+  });
+
+  it('phiếu của agent con đã duyệt, run chưa xong: dòng trên chỉ còn "Xem trao đổi"; dòng cuối "Đang thực hiện · bạn đã duyệt"', () => {
+    stubFetch(() => undefined);
+    const thread = {
+      thread_id: 'asg-1', conversation_id: 'conv-1', parent_thread_id: null, depth: 0, root_run_id: 'run-1',
+      request_id: 'req-1', parent_run_id: 'run-1', child_run_id: 'run-child', from_agent_ref: AGENT, to_agent_ref: CHILD,
+      objective_preview: 'Ghi giá', status: 'working', wait_reason: null, message_count: 1,
+      created_at: '2026-09-25T00:00:00Z', updated_at: '2026-09-25T00:01:00Z', with_state: 'working', with_ref: null,
+      result_preview: null,
+    } as const;
+    const childApproval = approval({ message_id: 'msg:run-child:proposal:run-child:proposal:1', author_ref: CHILD,
+      run_id: 'run-child', thread_id: 'asg-1', decision: decision('approve', 'run-child:proposal') });
+    view({ history: [USER_MESSAGE, childApproval], requests: [REQUEST], threads: [thread], onOpenThread: vi.fn(),
+      runs: { 'run-1': run({ status: 'waiting_children', child_refs: ['run-child'] }),
+        'run-child': run({ run_id: 'run-child', agent_ref: CHILD, status: 'running' }) } });
+    const top = within(card()).getByTestId('asked-by');
+    expect(top).toHaveTextContent(/^Xem trao đổi$/);
+    expect(within(top).getByRole('button', { name: 'Xem trao đổi' })).toBeInTheDocument();
+    const line = within(card()).getByTestId('effect-outcome');
+    expect(line).toHaveAttribute('data-status', 'running');
+    expect(line).toHaveTextContent(/^●Đang thực hiện·bạn đã duyệt$/);
+  });
+
+  it('tiếng Anh: "✓ Done · approved by you", "✕ Rejected by you", "↺ Changes requested by you"', async () => {
+    await changeLanguage('en');
+    const { update } = view(decided('approve'));
+    expect(within(card()).getByTestId('effect-outcome')).toHaveTextContent(/^✓Done·approved by you$/);
+    update(decided('approve', 'running'));
+    expect(within(card()).getByTestId('effect-outcome')).toHaveTextContent(/^●In progress·approved by you$/);
+    update(decided('reject'));
+    expect(within(card()).getByTestId('decision-status')).toHaveTextContent(/^✕Rejected by you$/);
+    update(decided('revise'));
+    expect(within(card()).getByTestId('decision-status')).toHaveTextContent(/^↺Changes requested by you$/);
   });
 });
 
@@ -2090,6 +2252,20 @@ describe('Spec 062 §5–6: #n, thẻ việc ghim, phòng không tự trả lờ
     expect(screen.queryByText(/^Đã tạm dừng\./)).toBeNull();
     fireEvent.click(within(card(4)).getByRole('button', { name: 'Tiếp tục' }));
     expect(onResumeRequest).toHaveBeenCalledWith(paused);
+  });
+
+  it('15/10: việc của mình đang hỏi mình — nút "Trả lời" chỉ ở thẻ việc trên khung soạn, không lặp ở tin hỏi', () => {
+    const question = message({ message_id: 'msg:run-2:wait:run-2:input:1:1', author_ref: AGENT, kind: 'question',
+      run_id: 'run-2', request_id: 'req-2', sequence: 5, text: 'Ca nào?' });
+    view({ history: [opening(2, 'Xem trạm sạc'), question], requests: [numbered(2)], runs: { 'run-2': asking(2) } });
+    const ask = screen.getByTestId('ask-card');
+    expect(ask).toHaveAttribute('data-active', 'true');
+    expect(ask).toHaveTextContent('Cần bạn trả lời');
+    expect(within(ask).queryByRole('button', { name: 'Trả lời' })).toBeNull();
+    const card = screen.getByTestId('pinned-task');
+    fireEvent.click(within(card).getByRole('button', { name: 'Đang trả lời' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Trả lời' }));
+    expect(within(card).getByRole('button', { name: 'Đang trả lời' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('dòng "→ Đã gửi vào #n …" (task_join) là dòng mờ, không phải câu trả lời của agent', () => {

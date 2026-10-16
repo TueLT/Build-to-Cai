@@ -62,7 +62,6 @@
   --red: #b42318;
   --red-soft: #fff1ef;
   --connector: #b1b5bc;
-  --brand-chip: oklch(.205 0 0);
 
   --radius: .5rem;
   --radius-sm: calc(var(--radius) * .6);
@@ -189,7 +188,6 @@
   --red: #fda29b;
   --red-soft: #452623;
   --connector: #676b73;
-  --brand-chip: oklch(.30 0 0);
   --ring: oklch(.708 0 0);
   --backdrop: rgb(0 0 0 / .6);
   --shadow-dialog: 0 24px 56px rgb(0 0 0 / .5);
@@ -457,6 +455,29 @@ a:focus-visible,
 .mention.mention-agent { color: var(--mention); }
 [data-theme="dark"] .mention.mention-agent { color: var(--mention-dark, var(--mention)); }
 
+/* Chip trong chữ của agent (Spec 082, 083): agent dùng kiểu @nhắc ở trên (chữ màu mascot, không "@"); skill, ticket, việc,
+   trang trong app là nhãn nhỏ có icon. `proposed`: thực thể mới chỉ có trong đề xuất Template đang chờ (viền đứt). */
+.entity-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .25em;
+  padding: 0 .4em;
+  border-radius: 6px;
+  font-weight: var(--font-weight-medium);
+  color: var(--foreground);
+  background: var(--secondary);
+  overflow-wrap: anywhere;
+}
+.entity-chip svg { flex: none; align-self: center; color: var(--muted-foreground); }
+button.entity-chip, button.mention.entity-agent { cursor: pointer; }
+button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: underline; }
+.entity-chip.proposed, .mention.entity-agent.proposed {
+  border: 1px dashed var(--muted-foreground);
+  border-radius: 6px;
+  padding: 0 .35em;
+  background: transparent;
+}
+
 /* Markdown do agent viết (common/Markdown.tsx): code trong dòng và màu cú pháp của khối code (class hljs-*). */
 .markdown :not(pre) > code {
   font-size: .86em;
@@ -631,21 +652,72 @@ a:focus-visible,
   display: none;
 }
 
-/* Desktop: sidebar thu lại (nút ở đầu sidebar) — nhường cả bề ngang cho nội dung. Mobile vẫn là drawer. */
+/* Desktop: sidebar thu gọn về thanh 64px (nút ở đầu sidebar; bấm logo để mở lại). Vẫn là đúng giao diện đầy đủ, chỉ ẩn chữ, cùng
+   một cột 40px ở giữa thanh: logo và icon menu đứng yên khi đóng/mở; tiêu đề nhóm co thành vạch kẻ và thẻ ghim thành dòng 36px
+   nên phòng và mascot dồn lên cho gọn. Mobile vẫn là drawer đầy đủ. */
 .icon-button.sidebar-collapse-toggle { display: none; }
 @media (min-width: 768px) {
-  .sidebar.sidebar-collapsed { display: none; }
   .icon-button.sidebar-collapse-toggle { display: inline-flex; }
-  /* Thu/hiện sidebar (lib/sidebarCollapse.ts gắn `data-motion`): bố cục đổi một lần ở khung hình đầu, sau đó sidebar và
-     vùng nội dung cùng trượt bằng transform. `float`: sidebar rời bố cục, nổi tại chỗ (lúc thu); `away`: nằm ngoài màn bên
-     trái; `shift`: nội dung lệch đúng một bề rộng sidebar để khung hình đầu trông như cũ; `moving`: đang trượt về chỗ. */
-  .sidebar[data-motion~="float"] { position: fixed; inset: 8px auto 8px 8px; margin: 0; }
-  .sidebar[data-motion~="away"] { transform: translateX(calc(-100% - 32px)); }
-  .sidebar[data-motion~="moving"] { transition: transform var(--transition-panel); }
-  .app-body[data-motion="shift"] { transform: translateX(var(--body-shift)); }
-  .app-body[data-motion="moving"] { transition: transform var(--transition-panel); }
-  /* Nội dung lệch phải lúc thu tràn quá mép màn: cắt đi, không hiện thanh cuộn ngang. `clip` không phá position: sticky. */
-  .app-shell[data-motion="moving"] { overflow-x: clip; }
+  .sidebar.sidebar-collapsed { width: 64px; }
+  /* Chữ ẩn kiểu sr-only (không display: none): trình đọc màn hình vẫn đọc được tên, nhưng không chiếm chỗ — dòng cao theo
+     min-height của nó (36px) chứ không theo hai dòng chữ đã ẩn. */
+  .sidebar-collapsed .rail-label {
+    position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .sidebar-collapsed .rail-hide { display: none !important; }
+  /* Menu: icon 16px cách mép 12px vốn nằm giữa thanh; số việc chờ thành huy hiệu nhỏ ở góc icon. */
+  .sidebar-collapsed .nav-item { position: relative; }
+  .sidebar-collapsed .nav-item .count {
+    position: absolute; top: 1px; right: 1px; min-width: 16px; padding: 0 4px !important;
+    font-size: 10px; line-height: 14px; text-align: center;
+  }
+  /* Tiêu đề nhóm (Phòng, Agent & cuộc trò chuyện): chỉ còn vạch kẻ ngắn cao 13px thay cho dòng tiêu đề 44px. */
+  .sidebar-collapsed .sidebar-section {
+    position: relative; height: 13px; min-height: 0; margin: 0; padding: 0; overflow: hidden; white-space: nowrap;
+  }
+  .sidebar-collapsed .sidebar-section > *,
+  .sidebar-collapsed .sidebar-section-toggle span { visibility: hidden; white-space: nowrap; }
+  .sidebar-collapsed .sidebar-section::after {
+    content: ""; position: absolute; top: 4px; left: 8px; right: 8px; height: 1px; background: var(--border);
+  }
+  /* Phòng: bỏ thụt lề của nhóm, chỉ còn icon # giữa dòng 36px như icon menu. */
+  .sidebar-collapsed .agent-threads { margin: 0; padding-left: 0; border-left: 0; }
+  .sidebar-collapsed .agent-threads .conversation {
+    position: relative; justify-content: center; min-height: 36px; padding: 0; margin-bottom: 2px;
+  }
+  /* Dòng agent: ẩn mũi tên, tên và số; mascot 36px nằm giữa thanh. */
+  .sidebar-collapsed .agent-toggle { position: relative; justify-content: center; gap: 0; padding-left: 0; padding-right: 0; }
+  /* Chân: thẻ tài khoản chỉ còn avatar (giữa thanh), Đăng xuất chỉ còn icon. */
+  .sidebar-collapsed .rail-account {
+    position: relative; justify-content: center; gap: 0; padding: 4px 0; background: transparent !important; border-color: transparent !important;
+  }
+  .sidebar-collapsed .rail-logout { position: relative; justify-content: center; gap: 0; padding-left: 0; padding-right: 0; }
+}
+/* Logo khi thu gọn: rê chuột thì đổi thành icon mở rộng. */
+.rail-logo {
+  position: relative; display: flex; flex: none; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border-radius: var(--radius-lg); cursor: pointer;
+}
+.rail-logo-expand {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  border-radius: inherit; background: var(--secondary); color: var(--foreground); opacity: 0; transition: opacity var(--transition);
+}
+.rail-logo:hover .rail-logo-expand,
+.rail-logo:focus-visible .rail-logo-expand { opacity: 1; }
+/* Menu tài khoản ở chân sidebar (SidebarAccountMenu): hiện nhanh từ phía nút, mục cao 32px như menu của composer. */
+.account-menu { animation: account-menu-in 140ms cubic-bezier(0.16, 1, 0.3, 1); transform-origin: bottom left; }
+@keyframes account-menu-in { from { opacity: 0; transform: translateY(4px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .account-menu { animation: none; } }
+.account-menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 8px; border-radius: var(--radius-md);
+  color: var(--foreground); font-size: 13px; text-align: left; cursor: pointer; transition: background var(--transition);
+}
+.account-menu-item:hover,
+.account-menu-item:focus-visible { background: var(--secondary); outline: none; }
+.rail-tooltip {
+  position: fixed; z-index: 60; transform: translateY(-50%); padding: 4px 8px; border-radius: 6px;
+  background: var(--foreground); color: var(--background); font-size: 12px; font-weight: 500; line-height: 16px;
+  white-space: nowrap; pointer-events: none; box-shadow: 0 4px 12px rgb(0 0 0 / .16);
 }
 
 @media (max-width: 767px) {
@@ -950,19 +1022,16 @@ a:focus-visible,
   justify-content: space-between;
   color: var(--muted-foreground);
   font-size: var(--text-sm);
-  padding: var(--s2) var(--s3);
-  margin-top: var(--s2);
+  /* Gọn (15/10/2026): cao 30px, chừa trên nhiều hơn dưới để tiêu đề gắn với danh sách của nó. */
+  min-height: 30px;
+  padding: 6px var(--s3) 2px;
+  margin-top: var(--s1);
 }
 .sidebar-section:first-child {
   margin-top: 0;
 }
 .sidebar section + section .sidebar-section {
   margin-top: 0;
-}
-.sidebar-section .icon-button {
-  width: 28px;
-  height: 28px;
-  flex: none;
 }
 .sidebar-section-toggle {
   display: flex;
@@ -977,6 +1046,10 @@ a:focus-visible,
   white-space: normal;
   line-height: 1.25;
 }
+/* Tiêu đề nhóm thu/mở được nhưng không có mũi tên: đậm chữ khi rê chuột để báo bấm được. */
+.sidebar-section-toggle { border-radius: var(--radius-sm, 4px); transition: color var(--transition); }
+.sidebar-section-toggle:hover { color: var(--foreground); }
+.sidebar-section-toggle:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
 
 .icon-button:disabled {
   cursor: not-allowed;
@@ -1025,6 +1098,9 @@ a:focus-visible,
 /* Hàng agent expand/collapse trong "Agent & cuộc trò chuyện" */
 .agent-toggle {
   gap: 8px;
+  /* Mascot cao 25px: đệm dọc 6px để dòng vẫn ~37px như dòng menu. */
+  padding-top: 6px;
+  padding-bottom: 6px;
 }
 .agent-toggle > .avatar {
   flex: 0 0 24px;

@@ -477,6 +477,15 @@ export function PlanCard({ run, runs, devUser, onDecided, threads = [], activeTh
           {t('plan.waitingFor', { name: refDisplay(pending.approver_ref).label })}
         </p>
       )}
+      {decisionError && <div className="mt-2"><ApiErrorBanner error={decisionError} /></div>}
+      {/* Spec 062 §2: khối thẻ bước của bản đã áp dụng, cập nhật tại chỗ (không thu gọn sau câu trả lời cuối). D22: bản
+          sửa chỉ có thẻ của bước mới; bước bỏ ở bản sau gạch ngang tại thẻ của bản cũ. */}
+      {!isPending && (
+        <PlanStepCards plan={plan} runs={runs} viewer={devUser} threads={threads} activeThreadId={activeThreadId}
+          onOpen={onOpenThread} cards={numbers || previous ? stepCardsOf(plan, version, changes, numbers) : undefined} />
+      )}
+      {/* Spec 081: ai duyệt bản này (người, chế độ Tự động, hay không cần duyệt) đứng dưới các thẻ bước — đọc sau các bước,
+          như dòng trạng thái cuối tin xin duyệt. */}
       {!isPending && version.approval === 'auto' && (
         <p className="mt-2 text-[length:var(--chat-small)] text-[var(--muted-foreground)]" data-testid="plan-applied">
           {t('plan.appliedAuto')}
@@ -491,13 +500,6 @@ export function PlanCard({ run, runs, devUser, onDecided, threads = [], activeTh
           {lastDecision.edited ? t('plan.decidedEdited') : ''}
           {lastDecision.comment ? ` — ${lastDecision.comment}` : ''}
         </p>
-      )}
-      {decisionError && <div className="mt-2"><ApiErrorBanner error={decisionError} /></div>}
-      {/* Spec 062 §2: khối thẻ bước của bản đã áp dụng, cập nhật tại chỗ (không thu gọn sau câu trả lời cuối). D22: bản
-          sửa chỉ có thẻ của bước mới; bước bỏ ở bản sau gạch ngang tại thẻ của bản cũ. */}
-      {!isPending && (
-        <PlanStepCards plan={plan} runs={runs} viewer={devUser} threads={threads} activeThreadId={activeThreadId}
-          onOpen={onOpenThread} cards={numbers || previous ? stepCardsOf(plan, version, changes, numbers) : undefined} />
       )}
     </section>
   );

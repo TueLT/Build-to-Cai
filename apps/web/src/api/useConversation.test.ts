@@ -112,6 +112,26 @@ describe('useConversation', () => {
     expect(hook.result.current.error?.status).toBe(409);
   });
 
+  it('issue #169: hủy request đang xếp hàng chờ thử lại gửi đúng version rồi đọc lại hội thoại', async () => {
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/requests/req-1/cancel') && init?.method === 'POST') {
+        return jsonResponse({ ...REQUEST, status: 'cancelled', version: 4 });
+      }
+      if (url.includes('/requests')) return jsonResponse({ items: [REQUEST], next_cursor: null });
+      if (url.includes('/messages')) return jsonResponse({ items: [MESSAGE], next_cursor: null });
+      return undefined;
+    });
+    const hook = renderHook(() => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }));
+    act(() => hook.result.current.openConversation(CONVERSATION));
+    await waitFor(() => expect(hook.result.current.history).toHaveLength(1));
+    const reads = stub.callsTo('/conversations/conv-1/requests').length;
+    const retrying = { ...REQUEST, status: 'queued', version: 3, next_attempt_at: '2030-01-01T00:05:00Z' };
+    await act(() => hook.result.current.cancelQueued(retrying));
+    expect(stub.callsTo('/requests/req-1/cancel').map((call) => call.body)).toEqual([{ expected_version: 3 }]);
+    await waitFor(() => expect(stub.callsTo('/conversations/conv-1/requests').length).toBeGreaterThan(reads));
+    expect(hook.result.current.error).toBeNull();
+  });
+
   it('tạm dừng / tiếp tục (Spec 045) gửi đúng version và chỉ dẫn, cập nhật pause_state rồi đọc lại; 409 hiện lỗi', async () => {
     let conflict = false;
     const stub = stubFetch((url, init) => {
