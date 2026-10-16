@@ -4629,6 +4629,102 @@
         "title": "CancelTaskCommand",
         "type": "object"
       },
+      "ChoiceAnswerCommand": {
+        "additionalProperties": false,
+        "description": "Câu trả lời cho một câu của thẻ trắc nghiệm (Spec 086 §3); server kiểm theo đúng câu đã hỏi.",
+        "properties": {
+          "other_text": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Text"
+          },
+          "question_index": {
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Question Index",
+            "type": "integer"
+          },
+          "selected": {
+            "items": {
+              "maximum": 3.0,
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "title": "Selected",
+            "type": "array"
+          }
+        },
+        "required": [
+          "question_index"
+        ],
+        "title": "ChoiceAnswerCommand",
+        "type": "object"
+      },
+      "ChoiceOptionView": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "recommended": {
+            "default": false,
+            "title": "Recommended",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "ChoiceOptionView",
+        "type": "object"
+      },
+      "ChoiceQuestionView": {
+        "additionalProperties": false,
+        "description": "Một câu của thẻ trắc nghiệm (Spec 086); web luôn thêm phương án \"Khác: …\" có ô nhập chữ.",
+        "properties": {
+          "header": {
+            "title": "Header",
+            "type": "string"
+          },
+          "multi_select": {
+            "default": false,
+            "title": "Multi Select",
+            "type": "boolean"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ChoiceOptionView"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "header",
+          "question",
+          "options"
+        ],
+        "title": "ChoiceQuestionView",
+        "type": "object"
+      },
       "ConfigRoleOption": {
         "additionalProperties": false,
         "properties": {
@@ -8415,6 +8511,20 @@
             "title": "Child Source Ids",
             "type": "array"
           },
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChoiceQuestionView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choices"
+          },
           "content_ref": {
             "anyOf": [
               {
@@ -11831,6 +11941,7 @@
       },
       "RunReplyCommand": {
         "additionalProperties": false,
+        "description": "`text` (trả lời bằng chữ) hoặc `choice_answers` (Spec 086: bấm phương án trên thẻ trắc nghiệm; server dựng chữ của\ntin trả lời), không gửi cả hai.",
         "properties": {
           "attachment_refs": {
             "items": {
@@ -11839,6 +11950,22 @@
             },
             "title": "Attachment Refs",
             "type": "array"
+          },
+          "choice_answers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChoiceAnswerCommand"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choice Answers"
           },
           "judgment": {
             "anyOf": [
@@ -11851,9 +11978,16 @@
             ]
           },
           "text": {
-            "minLength": 1,
-            "title": "Text",
-            "type": "string"
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
           },
           "wait_id": {
             "minLength": 1,
@@ -11868,8 +12002,7 @@
         },
         "required": [
           "wait_id",
-          "wait_revision",
-          "text"
+          "wait_revision"
         ],
         "title": "RunReplyCommand",
         "type": "object"
@@ -29053,7 +29186,7 @@
     },
     "/api/v1/runs/{run_id}/replies": {
       "post": {
-        "description": "Reply đi thẳng vào wait đang mở, không xếp sau queue; approval vẫn dùng endpoint riêng.\n\nReply được ghi bền ở đây; worker mới là nơi resume run (accepted ≠ run đã chạy tiếp).",
+        "description": "Reply đi thẳng vào wait đang mở, không xếp sau queue; approval vẫn dùng endpoint riêng.\n\nReply được ghi bền ở đây; worker mới là nơi resume run (accepted ≠ run đã chạy tiếp). Spec 086: `choice_answers` thay\n`text` cho thẻ trắc nghiệm (server dựng chữ của tin trả lời); không khớp câu đã hỏi → 422 `invalid_choice_answer`.",
         "operationId": "post_run_reply",
         "parameters": [
           {

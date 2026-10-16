@@ -924,3 +924,24 @@ def test_0069_moves_stored_data_to_artifact_names_and_back(engine, alembic_confi
                 conn.execute(text(f"DELETE FROM {table} WHERE org_id = 'org-0069'"))
                 if table in immutable:
                     conn.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER {immutable[table]}"))
+
+
+def test_0070_choice_questions_columns(engine, alembic_config):
+    """0070 (Spec 086) thêm `messages.choices` và `run_replies.choice_answers` (jsonb nullable, dữ liệu cũ NULL); hạ cấp
+    bỏ hai cột."""
+
+    def column(conn, table: str, name: str) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = :table"
+                                      " AND column_name = :name"), {"table": table, "name": name}).scalar_one())
+
+    with engine.connect() as conn:
+        assert column(conn, "messages", "choices") and column(conn, "run_replies", "choice_answers")
+    command.downgrade(alembic_config, "0069")
+    try:
+        with engine.connect() as conn:
+            assert not column(conn, "messages", "choices")
+            assert not column(conn, "run_replies", "choice_answers")
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert column(conn, "messages", "choices") and column(conn, "run_replies", "choice_answers")

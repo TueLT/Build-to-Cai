@@ -17,6 +17,8 @@
 
 POST message kiểm membership, `conversation.write` và `agent.execute`; GET requests kiểm membership và `request.read`; history/run và conversation events kiểm `conversation.read`. Worker kiểm lại quyền đọc history trước model, và quyền reply/execute trước resume. History có source lineage kiểm lại quyền nguồn khi nạp vào model. Policy file hiện cache theo process: thay grant cần restart như ADR 007.
 
+Câu hỏi trắc nghiệm (Spec 086): `ask_requester`/`ask_member` có thể kèm `choices` (1–4 câu, 2–4 phương án); câu hỏi lưu `runs.output.choices` và `messages.choices`, chữ tin chỉ là câu dẫn. Reply gửi `text` hoặc `choice_answers` (không cả hai); server kiểm `choice_answers` theo đúng wait (sai → 422 `invalid_choice_answer`), dựng chữ tin trả lời, digest bind `choice_answers` thay cho chữ. History của model nhận câu hỏi có phương án đánh số và câu trả lời dạng "câu hỏi → phương án".
+
 Message kết quả có ID ổn định theo run; câu hỏi theo run/wait/revision. Khóa conversation serialize sequence giữa user message, human reply và agent output. Reply replay cùng key/payload trả logical receipt cũ cả sau resume; key/payload khác trả conflict. Điều này không phải cam kết recovery tự động mọi crash hoặc exactly-once model call.
 
 ## Chạy và review

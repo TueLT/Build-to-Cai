@@ -32,6 +32,7 @@ from template.errors import TemplateNotConfigured
 from task_services.pagination import InvalidCursor, InvalidLimit, resolve_limit, paginate_authorized
 from runtime_config import ConfigurationError
 from api.errors import unavailable
+from domain.choices import InvalidChoiceAnswer
 from task_services.platform import ApprovalRequired, Conflict, Denied, NotFound
 from task_services.routines import RoutineServices
 from task_services.agent_configuration import AgentConfigurationServices
@@ -600,18 +601,25 @@ def post_run_reply(
 ) -> ReplyReceipt:
     """Reply đi thẳng vào wait đang mở, không xếp sau queue; approval vẫn dùng endpoint riêng.
 
-    Reply được ghi bền ở đây; worker mới là nơi resume run (accepted ≠ run đã chạy tiếp).
+    Reply được ghi bền ở đây; worker mới là nơi resume run (accepted ≠ run đã chạy tiếp). Spec 086: `choice_answers` thay
+    `text` cho thẻ trắc nghiệm (server dựng chữ của tin trả lời); không khớp câu đã hỏi → 422 `invalid_choice_answer`.
     """
-    receipt = services.reply_to_run(
-        caller,
-        run_id=run_id,
-        wait_id=body.wait_id,
-        wait_revision=body.wait_revision,
-        text=body.text,
-        idempotency_key=idempotency_key,
-        judgment=body.judgment.model_dump(mode="json") if body.judgment is not None else None,
-        attachment_refs=body.attachment_refs,
-    )
+    try:
+        receipt = services.reply_to_run(
+            caller,
+            run_id=run_id,
+            wait_id=body.wait_id,
+            wait_revision=body.wait_revision,
+            text=body.text,
+            idempotency_key=idempotency_key,
+            judgment=body.judgment.model_dump(mode="json") if body.judgment is not None else None,
+            attachment_refs=body.attachment_refs,
+            choice_answers=([item.model_dump(mode="json") for item in body.choice_answers]
+                            if body.choice_answers is not None else None),
+        )
+    except InvalidChoiceAnswer as exc:
+        # Spec 086: câu trả lời không khớp câu đã hỏi (thiếu câu, chỉ số ngoài khoảng, hai lựa chọn ở câu chọn một…).
+        raise ApiError(422, "invalid_choice_answer", str(exc)) from None
     return ReplyReceipt(
         run_id=receipt["run_id"],
         wait_id=receipt["wait_id"],

@@ -193,6 +193,7 @@ def message_view(row: dict[str, Any]) -> Message:
         shared_by=row.get("shared_by"),
         sources_withheld=bool(row.get("sources_withheld")),
         follow_up_assignment_id=row.get("follow_up_assignment_id"),
+        choices=None if row.get("withheld") else row.get("choices"),
     )
 
 

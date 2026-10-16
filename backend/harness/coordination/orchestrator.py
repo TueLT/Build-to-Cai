@@ -457,11 +457,13 @@ class Coordinator:
         return self._advance(run_id, Command(resume=payload))
 
     def reply(self, run_id: str, *, wait_id: str, wait_revision: int, actor_id: str, text: str,
-              judgment: dict[str, Any] | None = None) -> RunRecord:
+              judgment: dict[str, Any] | None = None,
+              choice_answers: list[dict[str, Any]] | None = None) -> RunRecord:
         """Worker gọi sau khi reply đã commit và kiểm lại quyền hiện hành.
 
         `judgment` (Spec 019): phân xử có cấu trúc của requester cho wait phân xử tranh luận; là dữ liệu
         cho moderator, graph kiểm lại lựa chọn (bên hợp lệ, còn được thêm vòng).
+        `choice_answers` (Spec 086): lựa chọn trên thẻ trắc nghiệm (API đã kiểm theo câu đã hỏi); `text` là chữ server dựng.
         """
         run = self._runs.get(run_id)
         if run.status != "waiting_human" or run.wait_reason not in {"input", "access"} or (
@@ -480,6 +482,8 @@ class Coordinator:
         resume: dict[str, Any] = {"actor_id": actor_id, "text": text}
         if judgment is not None:
             resume["judgment"] = judgment
+        if choice_answers:
+            resume["choice_answers"] = choice_answers
         return self._advance(run_id, Command(resume=resume), fail_on_error=True)
 
     def resume_paused(self, run_id: str, *, wait_id: str, wait_revision: int, actor_id: str,
@@ -1110,6 +1114,9 @@ class Coordinator:
                     self._proposals.record_proposal(self._runs.get(run_id), wait["proposal"])
                 wait_id, wait_revision = self._wait_identity(run_id, wait)
                 output = {"question": wait["question"]} if wait.get("question") else {}
+                if wait.get("question") and wait.get("choices"):
+                    # Spec 086: phương án của câu hỏi; API kiểm `choice_answers` của reply theo đúng bản này.
+                    output["choices"] = wait["choices"]
                 # Proposal duyệt một bước (Phase H) / duyệt kế hoạch (Spec 042) không kèm report của proposal effect.
                 is_step = (wait.get("proposal") or {}).get("action") in {STEP_APPROVAL_ACTION, PLAN_APPROVAL_ACTION}
                 if snapshot.values.get("report") and not is_step:

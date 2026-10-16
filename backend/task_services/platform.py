@@ -23,6 +23,7 @@ from sqlalchemy import Engine, and_, func, or_, select, update
 
 from domain.approval import TEMPLATE_CHANGE_ACTION
 from domain.canonical import proposal_content_digest
+from domain.choices import InvalidChoiceAnswer, answer_text, render_choices_text
 from domain.sources import evidence_refs, parse_file_source_id, source_resource_id
 from persistence.sandbox import has_executions
 from harness.runtime.messages import platform_message
@@ -129,11 +130,20 @@ def tool_write_preview(raw: Any) -> dict[str, Any] | None:
             if isinstance(blocked, dict) else None}
 
 
-def reply_payload(wait_id: str, wait_revision: int, text: str, judgment: dict[str, Any] | None = None,
-                  attachment_refs: list[str] | None = None) -> dict[str, Any]:
+def reply_payload(wait_id: str, wait_revision: int, text: str | None, judgment: dict[str, Any] | None = None,
+                  attachment_refs: list[str] | None = None,
+                  choice_answers: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Nội dung canonical của reply để bind digest (Spec 005 §3); phân xử tranh luận (Spec 019) và file đính kèm
-    (Spec 026) chỉ có mặt khi được gửi, nên digest của reply thường không đổi."""
-    payload: dict[str, Any] = {"wait_id": wait_id, "wait_revision": wait_revision, "text": text}
+    (Spec 026) chỉ có mặt khi được gửi, nên digest của reply thường không đổi.
+
+    Spec 086: reply trên thẻ trắc nghiệm bind `choice_answers` (đúng thứ người gửi) thay cho `text`: chữ của tin trả lời
+    do server dựng từ `choice_answers` và phương án cố định của wait, nên replay tính lại được digest mà không cần đọc
+    lại câu hỏi."""
+    if choice_answers is not None:
+        payload: dict[str, Any] = {"wait_id": wait_id, "wait_revision": wait_revision,
+                                   "choice_answers": choice_answers}
+    else:
+        payload = {"wait_id": wait_id, "wait_revision": wait_revision, "text": text}
     if judgment is not None:
         payload["judgment"] = judgment
     if attachment_refs:
@@ -1316,8 +1326,10 @@ class PlatformServices:
             if is_auto_approval_message(row.message_id, row.run_id):
                 continue  # Spec 054 §7: mục "Đã tự duyệt" chỉ để người xem, không vào history của model
             # Spec 054 §4: tin hiển thị chỉ còn summary; model vẫn nhận câu trả lời kèm observation/giả thuyết/giới hạn
-            # như trước (report nối dòng), để lượt sau không mất số liệu và hạn chế đã nêu.
-            text = text_with_report(row.text, row.report)
+            # như trước (report nối dòng), để lượt sau không mất số liệu và hạn chế đã nêu. Spec 086: câu hỏi trắc
+            # nghiệm kèm phương án đánh số.
+            text = text_with_report(render_choices_text(row.text, row.choices) if row.choices else row.text,
+                                    row.report)
             if not text:
                 continue
             # SourceRef thuần (bỏ nút báo cáo của agent con và field hiển thị — sửa đổi Spec 050, 04/10/2026).
@@ -1438,7 +1450,8 @@ class PlatformServices:
         for row in rows:
             if is_auto_approval_message(row.message_id, row.run_id):
                 continue
-            text = text_with_report(row.text, row.report)
+            text = text_with_report(render_choices_text(row.text, row.choices) if row.choices else row.text,
+                                    row.report)
             if not text:
                 continue
             refs = evidence_refs(row.source_refs)  # SourceRef thuần (sửa đổi Spec 050, 04/10/2026)
@@ -1840,10 +1853,11 @@ class PlatformServices:
         run_id: str,
         wait_id: str,
         wait_revision: int,
-        text: str,
+        text: str | None,
         idempotency_key: str,
         judgment: dict[str, Any] | None = None,
         attachment_refs: list[str] | None = None,
+        choice_answers: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Ghi human reply cho đúng input wait đang mở; không resume run.
 
@@ -1854,7 +1868,12 @@ class PlatformServices:
         theo tranh luận đã lưu (bên hợp lệ; thêm vòng chỉ khi chưa chạm `max_rounds`, không thì 409).
 
         `attachment_refs` (Spec 026): file của chính hội thoại của run; run được thấy file này từ lượt tiếp theo.
+
+        `choice_answers` (Spec 086): lựa chọn trên thẻ trắc nghiệm thay cho `text`; kiểm theo `runs.output.choices` của
+        đúng wait (sai → `InvalidChoiceAnswer`, API 422), rồi server dựng chữ của tin trả lời.
         """
+        if (text is None) == (choice_answers is None):
+            raise InvalidChoiceAnswer("gửi text hoặc choice_answers (đúng một trong hai)")
         context = self.viewer(verified_user_id)
         run = self._row(runs, runs.c.run_id == run_id, org_id=context.org_id)
         # Người được hỏi là người khởi tạo run; quyền đọc conversation không kéo theo quyền trả lời. Spec 055 §6: câu hỏi
@@ -1878,7 +1897,7 @@ class PlatformServices:
         digest = proposal_content_digest(
             action="run.reply",
             recipient_ref=run_id,
-            canonical_payload=reply_payload(wait_id, wait_revision, text, judgment, attachments),
+            canonical_payload=reply_payload(wait_id, wait_revision, text, judgment, attachments, choice_answers),
         )
         self.authorize(
             context,
@@ -1905,6 +1924,11 @@ class PlatformServices:
             raise Conflict("run không thuộc conversation nào nên chưa nhận được reply")
         from task_services.debates import check_judgment
         check_judgment(self._engine, context.org_id, run, judgment)
+        if choice_answers is not None:
+            choices = (run.get("output") or {}).get("choices") if run["wait_reason"] == "input" else None
+            if not choices:
+                raise InvalidChoiceAnswer("câu hỏi này không có phương án để chọn")
+            text = answer_text(choices, choice_answers)
         correlation_id = uuid.uuid4().hex
         try:
             result = self.replies.record(
@@ -1920,6 +1944,7 @@ class PlatformServices:
                 correlation_id=correlation_id,
                 judgment=judgment,
                 attachment_refs=attachments,
+                choice_answers=choice_answers,
             )
         except WaitAlreadyAnswered as exc:
             raise Conflict("wait này đã có reply") from exc
