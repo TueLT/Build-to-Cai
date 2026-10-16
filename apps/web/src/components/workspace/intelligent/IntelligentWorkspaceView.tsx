@@ -6,7 +6,7 @@ import 'react-grid-layout/css/styles.css';
 import {
   ArrowUp, Building2, Ellipsis, GripVertical, LayoutGrid, LibraryBig, MessageSquare, Plus, RotateCcw, Sparkles, Trash2, X,
 } from 'lucide';
-import { asApiError, type UserWidgetView, type WorkspaceLayoutItem } from '../../../api/client';
+import { asApiError, type ArtifactView, type WorkspaceLayoutItem } from '../../../api/client';
 import { hasNoAgentAccess, useDirectory } from '../../../api/useDirectory';
 import { ChatComposer } from '../../common/ChatComposer';
 import { Dropdown } from '../../common/Dropdown';
@@ -24,11 +24,11 @@ import { ActionWidget, OverviewWidget, RecentWidget } from './PlatformWidgets';
 import { HtmlCard, type CardData } from './HtmlCard';
 import { CardMenu, CardStamp, type CardMenuItem } from './WidgetFrameParts';
 import { useWidgetLibrarySlot } from './librarySlot';
-import { useWorkspace, useWidgetHtml, workspaceErrorMessage } from './useWorkspace';
-import { useWidgetData, type DataCard, type WidgetDataState } from './useWidgetData';
+import { useWorkspace, useArtifactHtml, workspaceErrorMessage } from './useWorkspace';
+import { useArtifactData, type DataCard, type ArtifactDataState } from './useArtifactData';
 import {
-  abortWidgetRun, askAgain, checkWidgetRun, isRunActive, pendingRuns, rebuildPrompt, startWidgetRun, usePendingRuns, type PendingRun,
-} from './widgetRuns';
+  abortArtifactRun, askAgain, checkArtifactRun, isRunActive, pendingRuns, rebuildPrompt, startArtifactRun, usePendingRuns, type PendingRun,
+} from './artifactRuns';
 import { useAgentHierarchy } from '../../../api/useAgentHierarchy';
 import {
   GRID_COLUMNS, GRID_GAP, MAX_ITEM_ROWS, MIN_ITEM_COLUMNS, MIN_ITEM_ROWS, ROW_HEIGHT, SIZE_GRID, sizeForWidth,
@@ -48,11 +48,11 @@ import {
  * widget từ thư viện (panel phải) vào lưới để thêm đúng chỗ, kéo widget ra thư viện (hoặc bấm ×) để ẩn; nút cỡ nhỏ/vừa/lớn
  * là cỡ nhanh (và đường bàn phím). Thư viện có ba nguồn: widget platform làm sẵn (component của core, dữ liệu sống của
  * API), thẻ của tổ chức (khai trong Template) và thẻ người dùng nhờ agent dựng bằng prompt — HTML tĩnh agent dựng bằng tool
- * `widget_render`, render trong iframe sandbox (`HtmlCard`).
+ * `artifact_render`, render trong iframe sandbox (`HtmlCard`).
  *
  * Bố cục, thẻ và trạng thái thẻ (việc đã tick, bộ lọc…) lưu ở server theo người (`useWorkspace`): đổi máy hay trình duyệt
  * vẫn như cũ; hai tab cùng sửa thì tab lưu sau tự gộp. Bố cục chỉ lưu khi thả (kéo/đổi cỡ xong), không lưu mỗi lần di
- * chuột. Việc agent đang dựng chỉ giữ trong bộ nhớ của trang (`widgetRuns`).
+ * chuột. Việc agent đang dựng chỉ giữ trong bộ nhớ của trang (`artifactRuns`).
  *
  * Màn hẹp (dưới breakpoint `md`): một cột, widget xếp theo hàng rồi cột, không kéo/đổi cỡ. Widget bị ẩn thu nhỏ rồi mới
  * rời lưới; kéo gần mép trên/dưới thì vùng cuộn tự cuộn.
@@ -132,7 +132,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const librarySlot = useWidgetLibrarySlot();
 
   const workspace = useWorkspace(devUser);
-  const { layout: pool, widgets, templates, states, stateEpoch, changeLayout } = workspace;
+  const { layout: pool, artifacts, templates, states, stateEpoch, changeLayout } = workspace;
   const runs = usePendingRuns(devUser);
 
   const [drag, setDrag] = useState<DragInfo | null>(null);
@@ -143,15 +143,15 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const [overEnd, setOverEnd] = useState(false);
   const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
   const [prompt, setPrompt] = useState('');
-  const [widgetPrompt, setWidgetPrompt] = useState('');
+  const [artifactPrompt, setArtifactPrompt] = useState('');
   /** Prompt vừa khớp một thẻ của tổ chức (Q7): đã thêm thẻ đó; người dùng vẫn có thể nhờ agent dựng thẻ mới. */
   const [orgMatch, setOrgMatch] = useState<{ prompt: string; title: string } | null>(null);
 
   const inPool = useMemo(() => new Set(pool.map((item) => item.ref)), [pool]);
-  const widgetByRef = useMemo(() => new Map(widgets.map((item) => [item.ref, item])), [widgets]);
+  const artifactByRef = useMemo(() => new Map(artifacts.map((item) => [item.ref, item])), [artifacts]);
   const templateByRef = useMemo(() => new Map(templates.map((item) => [item.ref, item])), [templates]);
-  const rebuilding = useMemo(() => new Map(runs.filter((run) => run.widgetId).map((run) => [`user:${run.widgetId}`, run])), [runs]);
-  const newRuns = runs.filter((run) => !run.widgetId);
+  const rebuilding = useMemo(() => new Map(runs.filter((run) => run.artifactId).map((run) => [`user:${run.artifactId}`, run])), [runs]);
+  const newRuns = runs.filter((run) => !run.artifactId);
 
   // ---------- widget trên lưới ----------
   /** Khung (`section`) của từng widget đang hiện: để thu nhỏ khi ẩn. */
@@ -180,14 +180,14 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   /** Nút cỡ nhanh s/m/l: đặt ô theo `SIZE_GRID`. */
   const resize = (ref: string, size: WidgetSize) => changePool((current) => resizeItem(current, ref, size));
   /** Xoá thẻ khỏi thư viện (lưu trữ ở server — server cũng gỡ khỏi bố cục; ở đây gỡ ngay để UI đổi liền). */
-  const deleteWidget = (widget: UserWidgetView) => {
+  const deleteArtifact = (artifact: ArtifactView) => {
     const archive = () => {
-      workspace.archive(widget.widget_id).catch((cause) => { toast(workspaceErrorMessage(asApiError(cause)), { severity: 'error' }); });
+      workspace.archive(artifact.artifact_id).catch((cause) => { toast(workspaceErrorMessage(asApiError(cause)), { severity: 'error' }); });
     };
-    if (inPool.has(widget.ref)) removeFromPool(widget.ref, archive); else archive();
+    if (inPool.has(artifact.ref)) removeFromPool(artifact.ref, archive); else archive();
   };
 
-  // ---------- dựng thẻ bằng agent thật (widgetRuns.ts) ----------
+  // ---------- dựng thẻ bằng agent thật (artifactRuns.ts) ----------
   const errorText = (cause: unknown) => {
     const error = asApiError(cause);
     return error.status ? workspaceErrorMessage(error) : (error.message || t('intelligentWs.run.failed'));
@@ -209,16 +209,16 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
     pendingRuns.add(devUser, { id, prompt: value, agentId: builderAgentId, status: 'starting' });
     scroller.current?.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
     try {
-      pendingRuns.update(devUser, id, { ...(await startWidgetRun(value, builderAgentId, devUser)), status: 'running' });
+      pendingRuns.update(devUser, id, { ...(await startArtifactRun(value, builderAgentId, devUser)), status: 'running' });
     } catch (cause) {
       pendingRuns.update(devUser, id, { status: 'failed', error: errorText(cause) });
     }
   };
 
-  const createWidget = (text: string) => {
+  const buildArtifact = (text: string) => {
     const value = text.trim();
     if (!value || !builderAgentId) return;
-    setWidgetPrompt('');
+    setArtifactPrompt('');
     // Q7: prompt nhắc đúng tên một thẻ của tổ chức → thêm thẻ đó (không cần agent dựng lại); vẫn nhờ agent được.
     const card = matchTemplateCard(value, templates);
     if (card) {
@@ -232,21 +232,21 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   };
 
   /** Agent dựng lại thẻ: hội thoại gốc của thẻ, agent đích của hội thoại đó. */
-  const builderOf = (widget: UserWidgetView) => {
-    const conversation = conversations.find((item) => item.conversation_id === widget.source.conversation_id);
-    return conversation?.target_agent_id ?? widget.source.agent_id ?? builderAgentId;
+  const builderOf = (artifact: ArtifactView) => {
+    const conversation = conversations.find((item) => item.conversation_id === artifact.source.conversation_id);
+    return conversation?.target_agent_id ?? artifact.source.agent_id ?? builderAgentId;
   };
   /**
    * "Dựng lại" (Spec 068 §8.4): hỏi lại agent trong hội thoại của thẻ, câu hỏi kèm file_id file thẻ của version hiện hành để
    * agent đọc thẻ cũ (files_read) và giữ bố cục, chỉ thay số liệu; thẻ mới thành version mới của widget. `prompt` của việc là
    * câu người dùng gõ lúc tạo thẻ (ghi lại cho version mới); `message` là câu thật sự gửi agent (cũng là câu "Thử lại").
    */
-  const rebuildWidget = async (widget: UserWidgetView) => {
-    const id = `rebuild:${widget.widget_id}`;
-    const conversationId = widget.source.conversation_id;
-    const message = rebuildPrompt({ title: widget.title, fileId: widget.source.file_id, prompt: widget.source.prompt });
-    const agentId = builderOf(widget);
-    pendingRuns.add(devUser, { id, prompt: widget.source.prompt ?? '', message, agentId, widgetId: widget.widget_id, status: 'starting' });
+  const rebuildArtifact = async (artifact: ArtifactView) => {
+    const id = `rebuild:${artifact.artifact_id}`;
+    const conversationId = artifact.source.conversation_id;
+    const message = rebuildPrompt({ title: artifact.title, fileId: artifact.source.file_id, prompt: artifact.source.prompt });
+    const agentId = builderOf(artifact);
+    pendingRuns.add(devUser, { id, prompt: artifact.source.prompt ?? '', message, agentId, artifactId: artifact.artifact_id, status: 'starting' });
     try {
       if (!conversationId) throw new Error(t('intelligentWs.run.noConversation'));
       pendingRuns.update(devUser, id, {
@@ -255,10 +255,10 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
       pendingRuns.update(devUser, id, { status: 'failed', error: errorText(cause) });
     }
   };
-  /** Huỷ: dừng agent (xem `abortWidgetRun`) rồi bỏ việc đang dựng khỏi workspace; huỷ lỗi thì báo, vẫn giữ việc. */
+  /** Huỷ: dừng agent (xem `abortArtifactRun`) rồi bỏ việc đang dựng khỏi workspace; huỷ lỗi thì báo, vẫn giữ việc. */
   const cancelRun = async (run: PendingRun) => {
     try {
-      await abortWidgetRun(run, devUser);
+      await abortArtifactRun(run, devUser);
       pendingRuns.remove(devUser, run.id);
     } catch (cause) {
       toast(t('intelligentWs.run.cancelFailed', { reason: errorText(cause) }), { severity: 'error' });
@@ -268,15 +268,15 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const retryRun = async (run: PendingRun) => {
     if (!run.conversationId) {
       pendingRuns.remove(devUser, run.id);
-      const widget = run.widgetId ? widgets.find((item) => item.widget_id === run.widgetId) : undefined;
-      if (widget) void rebuildWidget(widget); else if (!run.widgetId) void runAgent(run.prompt);
+      const artifact = run.artifactId ? artifacts.find((item) => item.artifact_id === run.artifactId) : undefined;
+      if (artifact) void rebuildArtifact(artifact); else if (!run.artifactId) void runAgent(run.prompt);
       return;
     }
     pendingRuns.update(devUser, run.id, { status: 'starting', error: undefined });
     try {
       pendingRuns.update(devUser, run.id, {
         ...(await askAgain(run.conversationId, run.message ?? run.prompt, run.agentId, devUser,
-          run.widgetId ? refDisplay(run.agentId).label : undefined)), status: 'running' });
+          run.artifactId ? refDisplay(run.agentId).label : undefined)), status: 'running' });
     } catch (cause) {
       pendingRuns.update(devUser, run.id, { status: 'failed', error: errorText(cause) });
     }
@@ -293,19 +293,19 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
       for (const run of active) {
         if (saving.current.has(run.id) || !run.askedMessageId) continue;
         try {
-          const check = await checkWidgetRun(run, devUser, controller.signal);
+          const check = await checkArtifactRun(run, devUser, controller.signal);
           if (check.state === 'needs_you' && run.status !== 'needs_you') pendingRuns.update(devUser, run.id, { status: 'needs_you' });
           if (check.state === 'running' && run.status === 'needs_you') pendingRuns.update(devUser, run.id, { status: 'running' });
           if (check.state !== 'answered') continue;
-          if (!check.widgetFileId) {
+          if (!check.artifactFileId) {
             // Agent trả lời mà không dựng thẻ: không soạn thêm bằng model khác — báo rõ, mở hội thoại để xem câu trả lời.
             pendingRuns.update(devUser, run.id, { status: 'no_card' });
             continue;
           }
           saving.current.add(run.id);
           pendingRuns.update(devUser, run.id, { status: 'saving' });
-          if (run.widgetId) await workspace.rebuild(run.widgetId, check.widgetFileId, run.prompt || undefined);
-          else await workspace.pin(check.widgetFileId, run.prompt);
+          if (run.artifactId) await workspace.rebuild(run.artifactId, check.artifactFileId, run.prompt || undefined);
+          else await workspace.pin(check.artifactFileId, run.prompt);
           pendingRuns.remove(devUser, run.id);
         } catch (cause) {
           if (cause instanceof DOMException && cause.name === 'AbortError') return;
@@ -459,12 +459,12 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
       {drag?.from === 'pool' && <p className="text-xs font-medium text-[var(--red)]">{t('intelligentWs.dropToHide')}</p>}
 
       <form className="space-y-2 rounded-lg bg-[var(--secondary)] p-3"
-        onSubmit={(event) => { event.preventDefault(); createWidget(widgetPrompt); }}>
+        onSubmit={(event) => { event.preventDefault(); buildArtifact(artifactPrompt); }}>
         <label htmlFor="iw-prompt" className="flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
           <MorphIcon icon={Sparkles} size={13} className="text-[var(--purple)]" />{t('intelligentWs.createTitle')}
         </label>
-        <textarea id="iw-prompt" rows={2} value={widgetPrompt} onChange={(event) => setWidgetPrompt(event.target.value)}
-          onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); createWidget(widgetPrompt); } }}
+        <textarea id="iw-prompt" rows={2} value={artifactPrompt} onChange={(event) => setArtifactPrompt(event.target.value)}
+          onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); buildArtifact(artifactPrompt); } }}
           placeholder={t('intelligentWs.createPlaceholder')}
           className="control w-full resize-none" />
         {orgMatch && (
@@ -477,7 +477,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
         )}
         <div className="flex flex-wrap gap-1">
           {suggestions.map((suggestion) => (
-            <button key={suggestion} type="button" onClick={() => createWidget(suggestion)}
+            <button key={suggestion} type="button" onClick={() => buildArtifact(suggestion)}
               className="rounded-full border border-[var(--border)] bg-[var(--background)] px-2 py-0.5 text-left text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
               {suggestion}
             </button>
@@ -491,7 +491,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             options={agents.map((agent) => ({ value: agent.agent_id, label: agent.name }))} />
         </div>
         <div className="flex justify-end">
-          <button type="submit" className="btn primary !h-7 gap-1 text-xs" disabled={!widgetPrompt.trim()}>
+          <button type="submit" className="btn primary !h-7 gap-1 text-xs" disabled={!artifactPrompt.trim()}>
             <MorphIcon icon={Sparkles} size={12} />{t('intelligentWs.create')}
           </button>
         </div>
@@ -507,12 +507,12 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             </div>
           </li>
         ))}
-        {widgets.map((widget) => (
-          <LibraryItem key={widget.widget_id} title={widget.title} meta={widget.source.prompt ?? undefined} origin="user"
-            shown={inPool.has(widget.ref)}
-            onDragStart={(event) => onDragStart(event, { id: widget.ref, from: 'library' })} onDragEnd={onDragEnd}
-            onToggle={() => (inPool.has(widget.ref) ? removeFromPool(widget.ref) : addToPool(widget.ref))}
-            onDelete={() => deleteWidget(widget)} />
+        {artifacts.map((artifact) => (
+          <LibraryItem key={artifact.artifact_id} title={artifact.title} meta={artifact.source.prompt ?? undefined} origin="user"
+            shown={inPool.has(artifact.ref)}
+            onDragStart={(event) => onDragStart(event, { id: artifact.ref, from: 'library' })} onDragEnd={onDragEnd}
+            onToggle={() => (inPool.has(artifact.ref) ? removeFromPool(artifact.ref) : addToPool(artifact.ref))}
+            onDelete={() => deleteArtifact(artifact)} />
         ))}
       </LibrarySection>
       {templates.length > 0 && (
@@ -541,16 +541,16 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   // Đo bề ngang khung trước khi vẽ lưới: widget không trượt từ bề ngang mặc định sang bề ngang thật lúc mở trang.
   const { width: gridWidth, containerRef: gridRef, mounted: gridMeasured } = useContainerWidth({ measureBeforeMount: true });
   /** Widget vẽ được (biết là thẻ nào); mục lạ vẫn giữ trong bố cục, chỉ không vẽ. */
-  const cells = useMemo(() => pool.filter((item) => widgetByRef.has(item.ref) || templateByRef.has(item.ref)
-    || PLATFORM_REFS.includes(item.ref as PlatformRef)), [pool, widgetByRef, templateByRef]);
+  const cells = useMemo(() => pool.filter((item) => artifactByRef.has(item.ref) || templateByRef.has(item.ref)
+    || PLATFORM_REFS.includes(item.ref as PlatformRef)), [pool, artifactByRef, templateByRef]);
   // Số liệu làm mới được (Spec 068 §7): thẻ có nguồn đang hiện; thẻ Template tự làm mới một lần nếu chưa có snapshot.
   const dataCards = useMemo<DataCard[]>(() => cells.flatMap<DataCard>((item) => {
-    const user = widgetByRef.get(item.ref);
+    const user = artifactByRef.get(item.ref);
     const org = templateByRef.get(item.ref);
     if (user?.refreshable) return [{ ref: item.ref, revision: user.revision, auto: false }];
     return org?.refreshable ? [{ ref: item.ref, revision: org.revision, auto: true }] : [];
-  }), [cells, widgetByRef, templateByRef]);
-  const widgetData = useWidgetData(devUser, dataCards,
+  }), [cells, artifactByRef, templateByRef]);
+  const artifactData = useArtifactData(devUser, dataCards,
     (error) => toast(`${t('intelligentWs.data.failed')} ${workspaceErrorMessage(error)}`, { severity: 'error' }));
   /** Màn rộng: đúng ô đã lưu. Màn hẹp: một cột, theo hàng rồi cột, giữ chiều cao. */
   const gridLayout = useMemo<LayoutItem[]>(() => {
@@ -592,9 +592,9 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const card = (ref: string, title: string, sha256: string, revision: string) => {
     const saved = states[ref];
     return (
-      <StoredCard key={`${ref}:${revision}:${stateEpoch[ref] ?? 0}`} devUser={devUser} widgetRef={ref} title={title}
-        sha256={sha256} initialState={saved?.widget_version === revision ? saved.state : undefined}
-        data={widgetData.stateOf(ref).card}
+      <ArtifactWidget key={`${ref}:${revision}:${stateEpoch[ref] ?? 0}`} devUser={devUser} artifactRef={ref} title={title}
+        sha256={sha256} initialState={saved?.artifact_version === revision ? saved.state : undefined}
+        data={artifactData.stateOf(ref).card}
         onAction={sending ? undefined : onAssignWork}
         onStateChange={(state) => workspace.saveState(ref, revision, state)} />
     );
@@ -658,7 +658,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
                     )}
                   </header>
                   <div className="px-4 pb-4">
-                    <WidgetRunState run={run} agent={refDisplay(run.agentId).label}
+                    <ArtifactRunState run={run} agent={refDisplay(run.agentId).label}
                       onOpen={run.conversationId ? () => onOpenConversation(run.conversationId!) : undefined}
                       onRetry={() => void retryRun(run)} onCancel={() => void cancelRun(run)}
                       onDismiss={() => pendingRuns.remove(devUser, run.id)} />
@@ -675,7 +675,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
               onDragStart={onGridDragStart} onDrag={onGridDrag} onDragStop={onGridDragStop}
               onResizeStop={onGridResizeStop} onDrop={onGridDrop}>
               {cells.map((item) => {
-                const user = widgetByRef.get(item.ref);
+                const user = artifactByRef.get(item.ref);
                 const org = templateByRef.get(item.ref);
                 const platform = PLATFORM_REFS.includes(item.ref as PlatformRef) ? (item.ref as PlatformRef) : null;
                 const rebuild = rebuilding.get(item.ref);
@@ -685,7 +685,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
                 const conversationId = user?.source.conversation_id;
                 const menuItems: CardMenuItem[] = user ? [
                   ...(!rebuild ? [{ key: 'rebuild', label: t('intelligentWs.rerun'), hint: t('intelligentWs.rerunHint'),
-                    onSelect: () => void rebuildWidget(user) }] : []),
+                    onSelect: () => void rebuildArtifact(user) }] : []),
                   ...(conversationId ? [{ key: 'source', label: t('intelligentWs.openSource'),
                     onSelect: () => onOpenConversation(conversationId) }] : []),
                 ] : [];
@@ -702,10 +702,10 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
                       onResize={(size) => resize(item.ref, size)} onRemove={() => removeFromPool(item.ref)}
                       menuItems={menuItems} caption={caption}
                       data={user?.refreshable || org?.refreshable
-                        ? { ...widgetData.stateOf(item.ref), onRefresh: () => widgetData.refresh(item.ref) } : undefined}>
+                        ? { ...artifactData.stateOf(item.ref), onRefresh: () => artifactData.refresh(item.ref) } : undefined}>
                       {user ? (
                         <>
-                          {rebuild && <WidgetRunState run={rebuild} agent={refDisplay(rebuild.agentId).label} compact
+                          {rebuild && <ArtifactRunState run={rebuild} agent={refDisplay(rebuild.agentId).label} compact
                             onOpen={rebuild.conversationId ? () => onOpenConversation(rebuild.conversationId!) : undefined}
                             onRetry={() => void retryRun(rebuild)} onCancel={() => void cancelRun(rebuild)}
                             onDismiss={() => pendingRuns.remove(devUser, rebuild.id)} />}
@@ -774,13 +774,13 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Thẻ HTML đã lưu ở server: tải HTML theo version (`GET …/widgets/{ref}/content`) rồi render trong HtmlCard. */
-function StoredCard({ devUser, widgetRef, title, sha256, initialState, data, onAction, onStateChange }: {
-  devUser: string; widgetRef: string; title: string; sha256: string; initialState?: unknown; data?: CardData | null;
+/** Thẻ HTML đã lưu ở server: tải HTML theo version (`GET /me/artifacts/{ref}/content`) rồi render trong HtmlCard. */
+function ArtifactWidget({ devUser, artifactRef, title, sha256, initialState, data, onAction, onStateChange }: {
+  devUser: string; artifactRef: string; title: string; sha256: string; initialState?: unknown; data?: CardData | null;
   onAction?: (prompt: string) => void; onStateChange: (state: unknown) => void;
 }) {
   const { t } = useTranslation();
-  const { html, error } = useWidgetHtml(devUser, widgetRef, sha256);
+  const { html, error } = useArtifactHtml(devUser, artifactRef, sha256);
   if (error) {
     return <p className="rounded-lg bg-[var(--red-soft)] px-3 py-2 text-xs text-[var(--red)]">{t('intelligentWs.cardFailed')} {workspaceErrorMessage(error)}</p>;
   }
@@ -812,7 +812,7 @@ function WidgetFrame({
   /** Mục thao tác của menu ⋯ theo loại thẻ (Dựng lại, Mở hội thoại nguồn…) và dòng chú thích cuối menu. */
   menuItems: CardMenuItem[]; caption?: string;
   /** Thẻ có nguồn số liệu (Spec 068 §7): mốc, nút Làm mới, dấu lỗi nguồn. */
-  data?: WidgetDataState & { onRefresh: () => void };
+  data?: ArtifactDataState & { onRefresh: () => void };
 }) {
   const { t } = useTranslation();
   const locked = data !== undefined && data.lockedUntil !== null && data.lockedUntil > Date.now();
@@ -902,7 +902,7 @@ function LayoutMenu({ onReset }: { onReset: () => void }) {
 }
 
 /** Việc agent đang dựng thẻ: tiến độ, cần người dùng, chưa có thẻ, hoặc lỗi. `compact`: dải trên thẻ đang dựng lại. */
-function WidgetRunState({ run, agent, onOpen, onRetry, onCancel, onDismiss, compact = false }: {
+function ArtifactRunState({ run, agent, onOpen, onRetry, onCancel, onDismiss, compact = false }: {
   run: PendingRun; agent: string; onOpen?: () => void; onRetry: () => void; onCancel?: () => void; onDismiss?: () => void;
   compact?: boolean;
 }) {

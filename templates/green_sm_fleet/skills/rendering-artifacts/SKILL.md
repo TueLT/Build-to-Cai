@@ -1,24 +1,24 @@
 ---
-skill_id: rendering-widgets
-name: Rendering widget cards
+skill_id: rendering-artifacts
+name: Rendering artifacts
 description: >-
-  Đọc trước khi gọi widget_render. Chỉ dùng khi người dùng gọi skill này (/rendering-widgets) hoặc nói rõ muốn kết quả
-  trực quan, tương tác: widget, thẻ, biểu đồ, bảng lọc được, công cụ tính, thẻ để ghim. Người dùng không yêu cầu thì
+  Đọc trước khi gọi artifact_render. Chỉ dùng khi người dùng gọi skill này (/rendering-artifacts) hoặc nói rõ muốn kết quả
+  trực quan, tương tác: artifact, widget, thẻ, biểu đồ, bảng lọc được, công cụ tính, thẻ để ghim. Người dùng không yêu cầu thì
   không dựng thẻ, kể cả khi câu trả lời có nhiều con số.
-required_tools: [widget_render]
+required_tools: [artifact_render]
 ---
-# Dựng thẻ widget (widget_render)
+# Dựng artifact (artifact_render)
 
-Thẻ là một đoạn HTML nhỏ hiện dưới câu trả lời; người dùng bấm được nút trong thẻ và ghim thẻ vào workspace. Thẻ chạy
+Artifact (thẻ) là một đoạn HTML nhỏ hiện dưới câu trả lời; người dùng bấm được nút trong thẻ và ghim thẻ vào workspace. Thẻ chạy
 trong khung cô lập: không mạng, không đọc được gì ngoài chính nó.
 
 ## Khi nào dựng
 
 Chỉ hai trường hợp:
 
-- Tin nhắn bắt đầu bằng `/rendering-widgets`: luôn dựng một thẻ, kể cả câu hỏi ngắn. Lấy số liệu trước; không lấy
+- Tin nhắn bắt đầu bằng `/rendering-artifacts`: luôn dựng một thẻ, kể cả câu hỏi ngắn. Lấy số liệu trước; không lấy
   được phần nào thì thẻ vẫn dựng và ghi "chưa có số liệu" ngay ô đó.
-- Người dùng nói rõ muốn kết quả trực quan hoặc tương tác: "widget", "thẻ", "tương tác", "biểu đồ", "bảng lọc được",
+- Người dùng nói rõ muốn kết quả trực quan hoặc tương tác: "artifact", "widget", "thẻ", "tương tác", "biểu đồ", "bảng lọc được",
   "công cụ tính", "ghim vào workspace".
 
 Ngoài hai trường hợp trên: không dựng thẻ, trả lời bằng chữ, kể cả khi câu trả lời có nhiều con số hay so sánh.
@@ -40,7 +40,7 @@ Thẻ số liệu dựng bằng component có sẵn; không viết CSS hay scrip
 | `k-table` > `k-col` | Vài dòng nhiều trường, ≤ 6 dòng × 5 cột | `bind`; `k-col`: `key`, `label`, `num`, `unit`, `decimals`, `text`, `chips` (`giá trị:good\|warn\|bad`), `names` (`mã:Tên hiện`) |
 | `k-section title`, `k-cols` | Tiêu đề phần; hai cột tự xuống dòng | |
 
-1. Chọn **mẫu bố cục đã duyệt** gần nhất, đọc bằng `skill_load("rendering-widgets", "references/<mẫu>.html")`; chỉ đổi
+1. Chọn **mẫu bố cục đã duyệt** gần nhất, đọc bằng `skill_load("rendering-artifacts", "references/<mẫu>.html")`; chỉ đổi
    nhãn và `bind` theo JSON thật của tool: `mau-chi-so-so-sanh` (chỉ số + so sánh các mục), `mau-chi-so-phan-ra` (chỉ số +
    phân rã), `mau-chi-so-bang` (chỉ số + bảng ngắn), `mau-chi-so-xu-huong` (chỉ số + xu hướng). Một dòng chỉ số rồi tối
    đa hai khối. Dashboard cả đội: skill building-dashboards, không tự dựng.

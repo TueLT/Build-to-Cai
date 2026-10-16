@@ -37,7 +37,7 @@ const TOKENS = [
   'blue', 'blue-soft', 'info', 'info-soft', 'green', 'green-soft', 'amber', 'amber-soft', 'red', 'red-soft', 'purple', 'purple-soft',
 ] as const;
 
-/** Bộ class cho thẻ; giữ đồng bộ với bảng class trong skill `rendering-widgets` của Template (agent dựng thẻ theo đó). */
+/** Bộ class cho thẻ; giữ đồng bộ với bảng class trong skill `rendering-artifacts` của Template (agent dựng thẻ theo đó). */
 export const CARD_KIT_CSS = `
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:transparent;color:var(--fg);font:13px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable Text","Segoe UI","Inter Variable","Inter",Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}

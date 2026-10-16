@@ -356,7 +356,7 @@ def test_readiness_follows_skill_definition_and_breakdown_sums_to_100():
     breakdown = metric["phan_ra_chua_san_sang"]
     assert breakdown[0] == {"trang_thai": "SUA_CHUA", "trang_thai_con": "a", "nhan": "Sửa chữa – a", "so_xe": 2,
                             "ty_trong": 40.0}
-    # Thẻ widget hiện `nhan` (Spec 068 §8.0): tên đọc được, không phải mã trạng thái.
+    # Artifact hiện `nhan` (Spec 068 §8.0): tên đọc được, không phải mã trạng thái.
     assert server_module.status_label("SUA_CHUA", "cho_phu_tung") == "Sửa chữa – chờ phụ tùng"
     assert server_module.status_label("CHO_SAC", "xep_hang") == "Chờ sạc"
     assert server_module.status_label("LA", None) == "La"
@@ -455,7 +455,7 @@ def test_dashboard_json_stays_under_the_tool_output_cap_on_a_realistic_fixture()
     """Kết quả vào context phải không bị cắt: ≤ CAI_MCP_MAX_OUTPUT_CHARS mặc định (8000) và ≤ 20 000 ký tự mỗi nguồn
     của thẻ (Spec 068 §7.1). Fixture cỡ dữ liệu demo: 12 điểm, 3 khu vực, 8 snapshot (hôm nay + 7 ngày trước)."""
     from integrations.mcp_client import DEFAULT_MAX_OUTPUT_CHARS
-    from harness.runtime.types import WIDGET_SOURCE_MAX_CHARS
+    from harness.runtime.types import ARTIFACT_SOURCE_MAX_CHARS
 
     day = date(2026, 9, 29)
     rows = []
@@ -474,5 +474,5 @@ def test_dashboard_json_stays_under_the_tool_output_cap_on_a_realistic_fixture()
     result = server_module._metric_result(server_module.Metric(payload, clock.data_version()))
     text = result.content[0].text
     assert json.loads(text)["moc"]["tong_xe"] > 0
-    assert len(text) <= int(DEFAULT_MAX_OUTPUT_CHARS) and len(text) <= WIDGET_SOURCE_MAX_CHARS
+    assert len(text) <= int(DEFAULT_MAX_OUTPUT_CHARS) and len(text) <= ARTIFACT_SOURCE_MAX_CHARS
     assert len(text) < 4000  # chừa chỗ: nhiều khu vực hơn demo vẫn không chạm trần

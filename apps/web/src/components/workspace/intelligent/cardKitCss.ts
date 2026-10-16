@@ -1,9 +1,9 @@
 /**
- * CSS của bộ component thẻ widget (Spec 068 §8.0): nhúng vào MỌI thẻ cùng 'cardKit.js' (HtmlCard). Là chuỗi TS (không phải file .css
+ * CSS của bộ component artifact (Spec 068 §8.0): nhúng vào MỌI thẻ cùng 'cardKit.js' (HtmlCard). Là chuỗi TS (không phải file .css
  * nhập bằng '?raw') vì Vitest thay file .css bằng chuỗi rỗng, test sẽ không thấy CSS thật.
  */
 export const CARD_COMPONENT_CSS = `
-/* Bộ component của thẻ widget (Spec 068 §8.0): CSS do platform viết, nhúng vào MỌI thẻ (HtmlCard) cùng cardKit.js.
+/* Bộ component của artifact (Spec 068 §8.0): CSS do platform viết, nhúng vào MỌI thẻ (HtmlCard) cùng cardKit.js.
    Chỉ dùng token màu của thẻ (--fg, --bg, --card, --surface, --muted, --line, --green, --amber, --red, --amber-soft,
    --red-soft, --c2…--c4): đổi theme sáng/tối thì HtmlCard gửi token mới ('cai-card:theme'), không có màu cứng ở đây.
    Màu chỉ đến từ nghĩa (better, flag, chip trạng thái); số giữ màu chữ thường. Class nội bộ có tiền tố kc- để không đụng

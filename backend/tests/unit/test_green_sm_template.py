@@ -58,8 +58,8 @@ def drive(agent_id: str) -> set[str]:
 FLEET_TOOLS = {
     # Spec 062 (sửa đổi 10/10/2026): A01 lập kế hoạch bằng built-in `plan_update` (+ skill planning-work).
     # Spec 067 §2, Spec 068 §8.2: A01 tự lấy JSON dashboard dựng sẵn (miền kpi) — không giao việc cho dashboard.
-    # Workspace Intelligent UI (PR #157, Spec 068): A01 dựng thẻ widget HTML bằng built-in `widget_render`.
-    A01: {"plan_update", "sandbox_run", "files_list", "files_read", "files_save", "widget_render", "fleet_get_dashboard"},
+    # Workspace Intelligent UI (PR #157, Spec 068): A01 dựng artifact HTML bằng built-in `artifact_render`.
+    A01: {"plan_update", "sandbox_run", "files_list", "files_read", "files_save", "artifact_render", "fleet_get_dashboard"},
     # Spec 035: danh mục ổn định (geo, calendar…) là Sheet trên Drive — không còn miền `shared` của fleet-db.
     A02: {"fleet_describe_vehicles", "fleet_export_vehicles", "sandbox_run", "files_list", "files_read", "files_save"},
     A03: {"fleet_describe_charging", "fleet_export_charging", "sandbox_run", "files_list", "files_read", "files_save"},
@@ -84,7 +84,7 @@ for _agent_id, _extra in PLATFORM_EXTRA.items():
 PA = "gsm-admin-assistant"
 PA_TOOLS = {"ticket_list", "ticket_read", "ticket_comment", "ticket_update_status", "template_read", "trace_read",
             "template_update", "admin_overview", "run_list", "approval_list", "connector_status", "audit_search"}
-BUILTIN = {"plan_update", "sandbox_run", "files_list", "files_read", "files_save", "widget_render", "knowledge_search",
+BUILTIN = {"plan_update", "sandbox_run", "files_list", "files_read", "files_save", "artifact_render", "knowledge_search",
            "knowledge_read", "memory", "routine_list", "routine_create", "routine_update", "routine_delete", "notify",
            *TICKET_USER_TOOLS, *PA_TOOLS}
 # Spec 031 §1: tool file hội thoại + 2 skill nền tảng chỉ ở A01–A04 (Q11, 08/10/2026).
@@ -193,12 +193,12 @@ def test_metric_tools_are_inline_citable_owned_by_one_agent_and_preferred(loaded
         text = " ".join(skill.prompt_text.split())
         assert "Tool chỉ số — gọi trước" in text and "export và sandbox_run" in text
         assert "gọi tool đó trước" in " ".join(members[agent_id].instructions.split())
-    assert "không giao lại chỉ vì không có artifact" in " ".join(members[A01].instructions.split())
+    assert "không giao lại chỉ vì không có file" in " ".join(members[A01].instructions.split())
 
 
 def test_dashboard_tool_is_a01_only_json_result_and_the_skill_skips_plan_and_delegation(loaded):
     """Spec 068 §8.2: dashboard = một tool của fleet-db (miền kpi) trả JSON dữ liệu vào context (không `result: file`, để
-    làm nguồn số liệu của thẻ); chỉ A01 bind. Skill building-dashboards cần tool đó và `widget_render`, không còn sandbox/
+    làm nguồn số liệu của thẻ); chỉ A01 bind. Skill building-dashboards cần tool đó và `artifact_render`, không còn sandbox/
     file; A01 và skill planning-work nói rõ dashboard không lập kế hoạch, không giao việc."""
     template = loaded[0]
     binding = {tool.tool_id: tool for tool in template.tools}["fleet_get_dashboard"]
@@ -211,16 +211,16 @@ def test_dashboard_tool_is_a01_only_json_result_and_the_skill_skips_plan_and_del
     assert [agent_id for agent_id, member in members.items() if "fleet_get_dashboard" in member.tools] == [A01]
     skills = {skill.skill_id: skill for skill in template.skills}
     skill = skills["building-dashboards"]
-    assert skill.required_tools == ("fleet_get_dashboard", "widget_render")
+    assert skill.required_tools == ("fleet_get_dashboard", "artifact_render")
     assert not skill.files and set(skill.references) == set()  # bỏ scripts/build_dashboard.py và assets/dashboard.html
     steps = " ".join(skill.instructions.split())
-    assert 'widget_key: "dashboard-doi-xe"' in steps and '"key": "dashboard"' in steps and "3–5 dòng" in steps
-    assert "Đúng hai lời gọi: `fleet_get_dashboard` → `widget_render`" in steps
+    assert 'artifact_key: "dashboard-doi-xe"' in steps and '"key": "dashboard"' in steps and "3–5 dòng" in steps
+    assert "Đúng hai lời gọi: `fleet_get_dashboard` → `artifact_render`" in steps
     assert "không `sandbox_run`, không `files_save`" in steps and "không tự viết HTML/JS/CSS" in steps
     assert "sandbox_run" not in skill.required_tools and "files_save" not in skill.required_tools
     orchestrator = " ".join(members[A01].instructions.split())
-    assert ("skill building-dashboards — bạn tự gọi fleet_get_dashboard một lần rồi hiện thẻ có sẵn bằng widget_render "
-            "widget_key, không lập kế hoạch, không giao việc") in orchestrator
+    assert ("skill building-dashboards — bạn tự gọi fleet_get_dashboard một lần rồi hiện thẻ có sẵn bằng artifact_render "
+            "artifact_key, không lập kế hoạch, không giao việc") in orchestrator
     planning = " ".join(skills["planning-work"].instructions.split())
     assert "Dashboard đội xe (skill building-dashboards)" in planning and "không lập kế hoạch, không giao việc" in planning
     assert "build_dashboard" not in orchestrator + planning + steps
@@ -326,7 +326,7 @@ def test_google_tools_are_declared_once_without_per_agent_copies(loaded):
     # Spec 028 bổ sung 07/10/2026: +4 tool chỉ số; Spec 031 §1: +1 conversation_files; Spec 062 (10/10/2026): +1 plan;
     # Spec 063: retrieve_evidence → 2 tool knowledge, conversation_files → 3 tool files (+3); §3: memory, 4 routine, notify (+6).
     # Spec 065: 5 tool ticket + template_read, trace_read, template_update (+8); sửa đổi 13/10/2026: 5 tool đọc quản trị (+5).
-    # Spec 067 §2 (13/10): +1 fleet_get_dashboard. Workspace Intelligent UI (PR #157, Spec 068): +1 widget_render.
+    # Spec 067 §2 (13/10): +1 fleet_get_dashboard. Workspace Intelligent UI (PR #157, Spec 068): +1 artifact_render.
     assert (len(template.tools), len(template.effects)) == (37 + len(set().union(*METRIC_TOOLS.values())) + 13 + 1 + 1, 11)
     ids = [t.tool_id for t in template.tools] + [e.effect_type for e in template.effects]
     ids += [ref for agent in template.agents for ref in (*agent.tools, *agent.effects)]
@@ -405,11 +405,11 @@ def test_effects_skills_and_shift_start_triggers(loaded):
     # Spec 031 §1: 2 skill nền tảng sandbox/file hội thoại đi cùng conversation_files ở A01–A04 (không A05, Q11).
     # Spec 062 (sửa đổi 10/10/2026): skill planning-work đi cùng tool plan_update (chỉ A01).
     # Spec 065: A01 gửi ticket (filing-tickets); trợ lý quản trị xử lý ticket (handling-tickets).
-    # Spec 067 §2: A01 dựng dashboard HTML (building-dashboards). Spec 068: A01 dựng thẻ widget (rendering-widgets).
+    # Spec 067 §2: A01 dựng dashboard HTML (building-dashboards). Spec 068: A01 dựng artifact (rendering-artifacts).
     # Tách lịch họp/routine khỏi instructions A01 thành skill (scheduling-meetings, scheduling-routines).
     assert set(members[A01].skills) == {"planning-work", "analyzing-kpi-root-causes", "scheduling-maintenance", *WS_SKILLS,
                                         *OFFICE_SKILLS, "filing-tickets", "scheduling-meetings", "scheduling-routines",
-                                        "building-dashboards", "rendering-widgets"}
+                                        "building-dashboards", "rendering-artifacts"}
     assert members[PA].skills == ("handling-tickets", "administering-template", "onboarding-teams") and not members[PA].effects
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
         A02: ("computing-vehicle-metrics", *WS_SKILLS, *OFFICE_SKILLS),
@@ -497,35 +497,35 @@ def test_prompts_and_skills_do_not_script_scenarios(loaded):
         assert not re.search(r"(?<!so_xe_)cho_phu_tung", text) and "thiếu tài xế" not in text
 
 
-def test_org_widget_cards_live_in_the_template(loaded):
-    """Spec 068 §2: thẻ mẫu của workspace là thẻ Template (`widgets/`), không còn trong code web; thẻ việc cần làm trước
+def test_org_artifacts_live_in_the_template(loaded):
+    """Spec 068 §2: thẻ mẫu của workspace là artifact Template (`artifacts/`), không còn trong code web; thẻ việc cần làm trước
     giao ca là thẻ prompt todo thêm vào (Q7)."""
     template = loaded[0]
-    widgets = {widget.widget_key: widget for widget in template.widgets}
-    assert sorted(widgets) == ["dashboard-doi-xe", "nghen-tram-sac-st03", "san-sang-doi-xe-ca-chieu",
+    artifacts = {artifact.artifact_key: artifact for artifact in template.artifacts}
+    assert sorted(artifacts) == ["dashboard-doi-xe", "nghen-tram-sac-st03", "san-sang-doi-xe-ca-chieu",
                                "viec-can-lam-truoc-giao-ca"]
-    assert widgets["viec-can-lam-truoc-giao-ca"].title == "Việc cần làm trước giao ca"
-    assert widgets["viec-can-lam-truoc-giao-ca"].roles == ("quan-ly-doi-xe", "giam-doc-van-hanh")
-    assert widgets["nghen-tram-sac-st03"].roles == ()  # mọi member
-    assert not any(widget.default_in_workspace for widget in widgets.values())
-    assert all(template.skill_blob(widget.file.sha256) for widget in widgets.values())
+    assert artifacts["viec-can-lam-truoc-giao-ca"].title == "Việc cần làm trước giao ca"
+    assert artifacts["viec-can-lam-truoc-giao-ca"].roles == ("quan-ly-doi-xe", "giam-doc-van-hanh")
+    assert artifacts["nghen-tram-sac-st03"].roles == ()  # mọi member
+    assert not any(artifact.default_in_workspace for artifact in artifacts.values())
+    assert all(template.skill_blob(artifact.file.sha256) for artifact in artifacts.values())
 
 
 def test_readiness_card_reads_the_real_metric_tool(loaded):
     """Spec 068 §7.2: thẻ `san-sang-doi-xe-ca-chieu` lấy số từ `fleet_get_readiness` của A02 (không đối số mốc = mốc hiện
     tại của dữ liệu) qua `sources`, không còn chữ "Số liệu mẫu"; thẻ khác không có nguồn. `check_template` đã kiểm tool đọc,
     bind cho A02, không `result: file` (load không lỗi); người xem thẻ chạy được A02."""
-    from template.validate import widget_source_problem
+    from template.validate import artifact_source_problem
 
     template = loaded[0]
-    widgets = {widget.widget_key: widget for widget in template.widgets}
-    card = widgets["san-sang-doi-xe-ca-chieu"]
+    artifacts = {artifact.artifact_key: artifact for artifact in template.artifacts}
+    card = artifacts["san-sang-doi-xe-ca-chieu"]
     assert [source.model_dump() for source in card.sources] == [
         {"key": "readiness", "agent_id": A02, "tool_id": "fleet_get_readiness", "args": {}}]
     assert "Số liệu mẫu" not in card.description
-    assert widget_source_problem(template, A02, "fleet_get_readiness") is None
-    assert widget_source_problem(template, A01, "fleet_get_readiness") is not None  # A01 không bind tool này (giao A02)
-    assert not widgets["nghen-tram-sac-st03"].sources and not widgets["viec-can-lam-truoc-giao-ca"].sources
+    assert artifact_source_problem(template, A02, "fleet_get_readiness") is None
+    assert artifact_source_problem(template, A01, "fleet_get_readiness") is not None  # A01 không bind tool này (giao A02)
+    assert not artifacts["nghen-tram-sac-st03"].sources and not artifacts["viec-can-lam-truoc-giao-ca"].sources
     roles = {role.role_id: role for role in template.roles}
     for role_id in card.roles:
         assert any(permission.action.value == "agent.execute" and permission.resource == f"agent:{A02}"
@@ -648,11 +648,11 @@ def test_a01_books_meetings_in_real_time(loaded):
     assert "scheduling-meetings" in a01_text
 
 
-# --- Spec 068 §8.2, §8.5: thẻ Template dashboard-doi-xe, mẫu bố cục của skill rendering-widgets ---
+# --- Spec 068 §8.2, §8.5: thẻ Template dashboard-doi-xe, mẫu bố cục của skill rendering-artifacts ---
 
 COMPONENT_TAGS = {"k-stats", "k-stat", "k-bars", "k-breakdown", "k-trend", "k-series", "k-table", "k-col", "k-section", "k-cols"}
-DASHBOARD_CARD = FLEET_TEMPLATE / "widgets" / "dashboard-doi-xe.widget.html"
-LAYOUTS = FLEET_TEMPLATE / "skills" / "rendering-widgets" / "references"
+DASHBOARD_CARD = FLEET_TEMPLATE / "artifacts" / "dashboard-doi-xe.artifact.html"
+LAYOUTS = FLEET_TEMPLATE / "skills" / "rendering-artifacts" / "references"
 LAYOUT_FILES = ("mau-chi-so-so-sanh.html", "mau-chi-so-phan-ra.html", "mau-chi-so-bang.html", "mau-chi-so-xu-huong.html")
 
 
@@ -766,25 +766,25 @@ def _dashboard_payload():
 
 def test_dashboard_card_is_a_template_card_built_only_from_components(loaded):
     """Spec 068 §8.2, acceptance 21: thẻ trong thư viện cho đúng role, nguồn là fleet_get_dashboard của A01 (check_template đã
-    kiểm khi nạp), HTML chỉ có component, ≤ 60 000 ký tự, không mạng, qua widget_html_problem."""
-    from harness.runtime.types import WIDGET_MAX_CHARS, parse_widget_header, widget_html_problem
-    from template.validate import widget_source_problem
+    kiểm khi nạp), HTML chỉ có component, ≤ 60 000 ký tự, không mạng, qua artifact_html_problem."""
+    from harness.runtime.types import ARTIFACT_MAX_CHARS, parse_artifact_header, artifact_html_problem
+    from template.validate import artifact_source_problem
 
     template = loaded[0]
-    card = {widget.widget_key: widget for widget in template.widgets}["dashboard-doi-xe"]
+    card = {artifact.artifact_key: artifact for artifact in template.artifacts}["dashboard-doi-xe"]
     assert (card.title, card.default_size, card.roles, card.default_in_workspace) == (
         "Dashboard đội xe", "l", ("giam-doc-van-hanh", "quan-ly-doi-xe"), False)
     assert [source.model_dump() for source in card.sources] == [
         {"key": "dashboard", "agent_id": A01, "tool_id": "fleet_get_dashboard", "args": {}}]
-    assert widget_source_problem(template, A01, "fleet_get_dashboard") is None
-    assert widget_source_problem(template, A02, "fleet_get_dashboard") is not None  # chỉ A01 bind
+    assert artifact_source_problem(template, A01, "fleet_get_dashboard") is None
+    assert artifact_source_problem(template, A02, "fleet_get_dashboard") is not None  # chỉ A01 bind
     roles = {role.role_id: role for role in template.roles}
     for role_id in card.roles:  # người xem thẻ chạy được agent nguồn (A01)
         assert any(permission.action.value == "agent.execute" and permission.resource == f"agent:{A01}"
                    for permission in roles[role_id].permissions), role_id
     raw = DASHBOARD_CARD.read_text(encoding="utf-8")
-    header, html = parse_widget_header(raw)
-    assert header["title"] == "Dashboard đội xe" and widget_html_problem(html) is None and len(html) <= WIDGET_MAX_CHARS
+    header, html = parse_artifact_header(raw)
+    assert header["title"] == "Dashboard đội xe" and artifact_html_problem(html) is None and len(html) <= ARTIFACT_MAX_CHARS
     assert template.skill_blob(card.file.sha256) == raw.encode("utf-8")
     tags = {tag for tag, _, _ in _walk(html)}
     assert tags <= COMPONENT_TAGS, tags - COMPONENT_TAGS  # không div/script/style/class riêng, không Chart.js hay CDN
@@ -808,19 +808,19 @@ def test_dashboard_card_binds_match_the_real_tool_json(loaded):
     assert _unresolved_binds(broken, data) == ["k-stat@bind: dashboard.moc.ty_le_khong_co"]
 
 
-def test_rendering_widgets_skill_ships_the_four_approved_layouts(loaded):
+def test_rendering_artifacts_skill_ships_the_four_approved_layouts(loaded):
     """Spec 068 §8.5: bốn mẫu bố cục đã duyệt ở `references/` (không tính vào trần token), chỉ component, không ghi chú khuyên
     việc hay nút giao việc; mẫu xu hướng bind đúng JSON fleet_get_dashboard; SKILL.md giữ mục "Khi nào dựng" và description."""
-    from harness.runtime.types import widget_html_problem
+    from harness.runtime.types import artifact_html_problem
 
-    skill = {item.skill_id: item for item in loaded[0].skills}["rendering-widgets"]
+    skill = {item.skill_id: item for item in loaded[0].skills}["rendering-artifacts"]
     assert sorted(path for path in skill.references if path.endswith(".html")) == sorted(
         f"references/{name}" for name in LAYOUT_FILES)
     assert "references/live-data.md" in skill.references
     for name in LAYOUT_FILES:
         text = (LAYOUTS / name).read_text(encoding="utf-8")
         body = re.sub(r"^<!--.*?-->\n", "", text, flags=re.S)
-        assert widget_html_problem(body) is None
+        assert artifact_html_problem(body) is None
         tags = {tag for tag, _, _ in _walk(body)}
         assert tags <= COMPONENT_TAGS and "k-stats" in tags, (name, tags)
         assert not re.search(r"data-cai-action|k-note|<script|<style|class=", body), name
@@ -831,9 +831,9 @@ def test_rendering_widgets_skill_ships_the_four_approved_layouts(loaded):
     for name in LAYOUT_FILES:
         assert name.removesuffix(".html") in instructions, name
     # Mục "Khi nào dựng" và description giữ nguyên (chỉ đổi chỗ ghi thiếu số liệu: không `.k-note.warn`).
-    assert "## Khi nào dựng" in instructions and "Tin nhắn bắt đầu bằng `/rendering-widgets`: luôn dựng một thẻ" in instructions
+    assert "## Khi nào dựng" in instructions and "Tin nhắn bắt đầu bằng `/rendering-artifacts`: luôn dựng một thẻ" in instructions
     assert "Ngoài hai trường hợp trên: không dựng thẻ, trả lời bằng chữ" in instructions
-    assert skill.description.startswith("Đọc trước khi gọi widget_render. Chỉ dùng khi người dùng gọi skill này")
+    assert skill.description.startswith("Đọc trước khi gọi artifact_render. Chỉ dùng khi người dùng gọi skill này")
     assert skill.description.endswith("không dựng thẻ, kể cả khi câu trả lời có nhiều con số.")
     # Luật của §8.5 nằm trong skill: chữ ít, không ghi chú khuyên việc, không nút giao việc trừ khi người dùng yêu cầu.
     assert "k-note.warn" not in instructions

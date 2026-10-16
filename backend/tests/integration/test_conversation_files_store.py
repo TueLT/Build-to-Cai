@@ -447,7 +447,7 @@ def test_room_files_follow_membership_and_agent_files_follow_answer_sharing(room
     finish(engine, accepted["request_id"])
 
 
-# --- Spec 068 §7: `widget_render data` đọc kết quả tool của cây run từ DB ---
+# --- Spec 068 §7: `artifact_render data` đọc kết quả tool của cây run từ DB ---
 
 
 def mcp_result_dump(call_id: str, text: str, *, tool_id: str = "fleet_get_readiness", reused_from: str | None = None) -> dict:
@@ -493,11 +493,11 @@ def test_tree_tool_calls_attribute_each_call_to_the_deepest_run_that_made_it(eng
         assert got == expected, caller
 
 
-def test_widget_render_with_data_reads_children_from_the_database_and_own_results_from_state(engine):
+def test_artifact_render_with_data_reads_children_from_the_database_and_own_results_from_state(engine):
     """Port thật trên PostgreSQL: nguồn của run con (assignments) + của chính run (state graph) đều dùng được; header file thẻ
     ghi đúng agent đã gọi từng tool."""
-    from harness.runtime.types import WidgetDataRef, parse_widget_header, widget_document
-    from harness.runtime.widget_data import WidgetDataContext
+    from harness.runtime.types import ArtifactDataRef, parse_artifact_header, artifact_document
+    from harness.runtime.artifact_data import ArtifactDataContext
 
     seeded = seed_conversation(engine)
     root = seed_run(engine, seeded, agent="a01")
@@ -505,19 +505,19 @@ def test_widget_render_with_data_reads_children_from_the_database_and_own_result
     from_child, from_self = "6" * 32, "7" * 32
     seed_assignment(engine, seeded, root, child, "a02", {"tool_results": [mcp_result_dump(from_child, '{"ready": 291}')]})
     tool, _, files = make(engine)
-    context = WidgetDataContext(own_results=[mcp_result_dump(from_self, '{"unready": 109}')],
+    context = ArtifactDataContext(own_results=[mcp_result_dump(from_self, '{"unready": 109}')],
                                 source_problem=lambda agent, tool_id: None if tool_id == "fleet_get_readiness" else "không đọc được")
-    query = q("widget", name="san-sang.widget.html", content=widget_document("Sẵn sàng", "<p/>"), data=[
-        WidgetDataRef(key="child", source_id=f"mcp:fleet_get_readiness:{from_child}"),
-        WidgetDataRef(key="own", source_id=f"mcp:fleet_get_readiness:{from_self}")])
-    result = tool.run(query, run_id=root, agent_id="a01", scope_ref="scope", call_id=uuid.uuid4().hex, widget_data=context)
+    query = q("artifact", name="san-sang.artifact.html", content=artifact_document("Sẵn sàng", "<p/>"), data=[
+        ArtifactDataRef(key="child", source_id=f"mcp:fleet_get_readiness:{from_child}"),
+        ArtifactDataRef(key="own", source_id=f"mcp:fleet_get_readiness:{from_self}")])
+    result = tool.run(query, run_id=root, agent_id="a01", scope_ref="scope", call_id=uuid.uuid4().hex, artifact_data=context)
     assert result.status == "ok", result
-    (card,) = [row for row in files.files(root) if row["name"] == "san-sang.widget.html"]
-    header, html = parse_widget_header(files.content(card["file_id"]).decode())
+    (card,) = [row for row in files.files(root) if row["name"] == "san-sang.artifact.html"]
+    header, html = parse_artifact_header(files.content(card["file_id"]).decode())
     assert html == "<p/>" and header["data"] == {"child": {"ready": 291}, "own": {"unready": 109}}
     assert [(item["key"], item["agent_id"]) for item in header["sources"]] == [("child", "a02"), ("own", "a01")]
     # Nguồn của cây khác không dùng được: không có file mới.
-    stranger = tool.run(q("widget", name="la.widget.html", content=widget_document("Lạ", "<p/>"), data=[
-        WidgetDataRef(key="x", source_id=f"mcp:fleet_get_readiness:{'8' * 32}")]),
-        run_id=root, agent_id="a01", scope_ref="scope", call_id=uuid.uuid4().hex, widget_data=context)
-    assert stranger.error.code == "widget_data_invalid" and not [r for r in files.files(root) if r["name"] == "la.widget.html"]
+    stranger = tool.run(q("artifact", name="la.artifact.html", content=artifact_document("Lạ", "<p/>"), data=[
+        ArtifactDataRef(key="x", source_id=f"mcp:fleet_get_readiness:{'8' * 32}")]),
+        run_id=root, agent_id="a01", scope_ref="scope", call_id=uuid.uuid4().hex, artifact_data=context)
+    assert stranger.error.code == "artifact_data_invalid" and not [r for r in files.files(root) if r["name"] == "la.artifact.html"]

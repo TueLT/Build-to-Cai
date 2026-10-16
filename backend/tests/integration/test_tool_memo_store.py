@@ -1,5 +1,5 @@
 """Spec 052 trên PostgreSQL: file kết quả tool tự mô tả (`run_files.args/meta`, `.meta.json`, tên theo digest), tái dùng
-file trong cùng request (dòng `reused`), trần số file, memo theo cây run/org, dọn memo, artifact của cây con. R-03: trần
+file trong cùng request (dòng `reused`), trần số file, memo theo cây run/org, dọn memo, file của cây con. R-03: trần
 file theo run + trần cây, lỗi chỉ cách tái dùng, file cha truyền cho con qua `input_refs`, ứng viên memo phủ lời gọi.
 
 Dữ liệu tổng hợp; không gọi server/model.
@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from persistence.sandbox import REUSE_HINT, PgSandboxStore, RunFileRejected, run_artifacts, run_file_refs
+from persistence.sandbox import REUSE_HINT, PgSandboxStore, RunFileRejected, run_file_refs, run_tree_files
 from persistence.schema import assignments, execution_scopes, principals, run_files, runs, tool_call_memos
 from persistence.tool_memos import PgToolMemos, purge_finished_memos
 
@@ -86,9 +86,9 @@ def test_reused_file_is_visible_to_sibling_not_counted_and_read_from_original(en
     # Không qua request khác.
     other = seed(engine)
     assert store.reuse_file(run_id=other["a"], agent_id="a", file_id=original.file_id) is None
-    # Artifact của cây con: lời gọi + meta rút gọn (không hash), số dòng, nguồn.
-    (artifact,) = run_artifacts(engine, ids["b"])
-    assert artifact == {"file_id": original.file_id, "name": original.name, "tool_id": "fleet_export_vehicles",
+    # File của cây con: lời gọi + meta rút gọn (không hash), số dòng, nguồn.
+    (child_file,) = run_tree_files(engine, ids["b"])
+    assert child_file == {"file_id": original.file_id, "name": original.name, "tool_id": "fleet_export_vehicles",
                         "args": ARGS, "meta": {"as_of": META["as_of"], "rows": 1}, "row_count": 1,
                         "source_id": "mcp:fleet_export_vehicles:c1"}
 
@@ -155,7 +155,7 @@ def test_parent_passes_exported_files_to_confirmation_child_via_input_refs(engin
     other = seed(engine)
     foreign = store_export(PgSandboxStore(engine, max_file_bytes=10_000, max_files=1), other, "a", "c9")
     finish(engine, other["a"])
-    # Vòng xác nhận: cha giao c kèm artifact của a (dạng `rf_…` và `file:rf_…`), file b chưa trả, file request khác.
+    # Vòng xác nhận: cha giao c kèm file của a (dạng `rf_…` và `file:rf_…`), file b chưa trả, file request khác.
     assign(engine, ids, "c", [f"file:{original.file_id}", unfinished.file_id, foreign.file_id, "file:cf_" + "0" * 32,
                               original.file_id])
     seen = {item.name: item for item in store.visible_files(ids["c"])}
@@ -174,8 +174,8 @@ def test_parent_passes_exported_files_to_confirmation_child_via_input_refs(engin
     assign(engine, ids, "d", [reused_id])
     (passed,) = [item for item in store.visible_files(ids["d"]) if item.origin != "meta"]
     assert passed.name == original.name and store.file_content(passed.file_id) == CSV
-    (artifact,) = run_artifacts(engine, ids["c"])
-    assert artifact["file_id"] == original.file_id
+    (child_file,) = run_tree_files(engine, ids["c"])
+    assert child_file["file_id"] == original.file_id
     assert run_file_refs([f"file:{original.file_id}", original.file_id, "rf_x", None, " "]) == [original.file_id]
 
 

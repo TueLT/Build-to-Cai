@@ -1,5 +1,9 @@
 # SPEC 068 — Lưu widget, bố cục và trạng thái thẻ của workspace ở server
 
+> **Đổi tên theo [Spec 084](084-artifact-naming.md):** thẻ HTML gọi là **artifact** (tool `artifact_render`, thư mục
+> Template `artifacts/`, bảng `artifacts`/`artifact_*`, route `/api/v1/me/artifacts`); "widget" chỉ còn là ô trên lưới
+> workspace. Nội dung bên dưới giữ tên cũ lúc viết.
+
 - Trạng thái: **Q1–Q7 đã chốt (mục "Câu hỏi đã chốt"); giai đoạn 1–2 đã triển khai** — chờ Project Lead duyệt spec. Giai đoạn 3 chưa làm.
   Bổ sung 14/10/2026: §7 thẻ có số liệu làm mới được (giai đoạn 4, Q8–Q11 theo mặc định đề xuất), đã triển khai.
   Bổ sung 14/10/2026: §8 dashboard thành thẻ widget, mặt thẻ gọn, Dựng lại giữ bố cục (giai đoạn 5, Q12–Q13 do Project Lead

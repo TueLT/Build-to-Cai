@@ -29,7 +29,7 @@ __all__ = [
 
 # Số cột tối đa đưa vào tóm tắt file cho model (tên cột), tránh tóm tắt tự thành dữ liệu lớn.
 MAX_SUMMARY_COLUMNS = 60
-# Spec 052: `meta` rút gọn trong danh sách file / artifact của con — chỉ giá trị scalar cấp 1 (mốc, khung, số dòng, cắt…),
+# Spec 052: `meta` rút gọn trong danh sách file của sandbox và file của con — chỉ giá trị scalar cấp 1 (mốc, khung, số dòng, cắt…),
 # mỗi giá trị ≤ ký tự này, không hash dài; nhiều nhất số khóa này.
 META_VALUE_MAX_CHARS = 60
 META_MAX_KEYS = 12

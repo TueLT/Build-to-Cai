@@ -1,4 +1,4 @@
-"""Làm mới số liệu của thẻ widget (Spec 068 §7.3): platform gọi lại tool đọc đã lưu (tool + args) theo quyền của người xem.
+"""Làm mới số liệu của artifact (Spec 068 §7.3): platform gọi lại tool đọc đã lưu (tool + args) theo quyền của người xem.
 
 Thẻ không bao giờ tự gọi tool: HTML do model viết nên prompt injection (kết quả tool, tài liệu) có thể khiến thẻ gọi mọi
 tool đọc dưới quyền người xem. Ở đây platform lưu "công thức" (agent, tool, args — đã kiểm lúc dựng/ghim thẻ) và chạy lại
@@ -32,16 +32,16 @@ from sqlalchemy import func, insert, select, update
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ExecutionContext
 from harness.runtime.ports import ToolDrift
-from harness.runtime.types import WIDGET_DATA_MAX_CHARS, ToolCallOutcome, ToolCallResult
-from harness.runtime.widget_data import json_text_problem, serialized_chars
+from harness.runtime.types import ARTIFACT_DATA_MAX_CHARS, ToolCallOutcome, ToolCallResult
+from harness.runtime.artifact_data import json_text_problem, serialized_chars
 from integrations.mcp_gateway import McpToolGateway
 from persistence.audit import PgToolCallAudit
 from persistence.schema import runs
 from task_services.platform import Denied
-from template.model import Template, WidgetSource
-from template.validate import widget_source_problem
+from template.model import Template, ArtifactSource
+from template.validate import artifact_source_problem
 
-logger = logging.getLogger("cai.widget_refresh")
+logger = logging.getLogger("cai.artifact_refresh")
 
 # Mã lỗi của gate tool → mã lỗi của nguồn (còn lại là `tool_error`).
 _DENIED_CODES = frozenset({"scope_denied", "scope_required", "subject_missing", "not_allowed"})
@@ -79,7 +79,7 @@ class _Refresh:
     total_chars: int = 0
 
 
-class WidgetRefresher:
+class ArtifactRefresher:
     """Chạy các nguồn của một thẻ cho một người xem (xem docstring module)."""
 
     def __init__(self, services: Any, *, gateway: Callable[[Template, Callable[..., bool]], Any] | None = None) -> None:
@@ -95,7 +95,7 @@ class WidgetRefresher:
         # Không memo (Spec 052): mỗi lần làm mới gọi tool thật.
         return McpToolGateway(template, permits=permits, audit=PgToolCallAudit(self.engine), subject_of=subject_of)
 
-    def refresh(self, viewer: ExecutionContext, *, title: str, card_agent: str | None, sources: Sequence[WidgetSource],
+    def refresh(self, viewer: ExecutionContext, *, title: str, card_agent: str | None, sources: Sequence[ArtifactSource],
                 template: Template) -> tuple[dict[str, Any], list[dict[str, str]]]:
         """(số liệu mới theo `key`, lỗi từng nguồn). Nguồn lỗi không có trong số liệu mới — caller giữ giá trị cũ."""
         state = _Refresh(viewer=viewer, title=title)
@@ -132,7 +132,7 @@ class WidgetRefresher:
 
     # --- Từng nguồn ---
 
-    def _fetch(self, state: _Refresh, source: WidgetSource, card_agent: str | None, template: Template, gateway: Any,
+    def _fetch(self, state: _Refresh, source: ArtifactSource, card_agent: str | None, template: Template, gateway: Any,
                contexts: dict[str, ExecutionContext]) -> tuple[Any, str | None, str | None]:
         agent_id = source.agent_id
         if agent_id in state.refused:
@@ -144,7 +144,7 @@ class WidgetRefresher:
                 state.refused[agent_id] = refused
                 return None, refused, None
             anchor = state.anchors[agent_id] = refused
-        problem = widget_source_problem(template, agent_id, source.tool_id)
+        problem = artifact_source_problem(template, agent_id, source.tool_id)
         if problem:
             return self._failed(anchor, "source_unavailable", problem)
         request = ToolCallOutcome(tool_id=source.tool_id, args=dict(source.args))
@@ -169,8 +169,8 @@ class WidgetRefresher:
         if code is not None:
             return self._failed(anchor, code)
         state.total_chars += serialized_chars(value)
-        if state.total_chars > WIDGET_DATA_MAX_CHARS:
-            return self._failed(anchor, "too_large", f"Tổng số liệu của thẻ vượt {WIDGET_DATA_MAX_CHARS} ký tự.")
+        if state.total_chars > ARTIFACT_DATA_MAX_CHARS:
+            return self._failed(anchor, "too_large", f"Tổng số liệu của thẻ vượt {ARTIFACT_DATA_MAX_CHARS} ký tự.")
         anchor.ok += 1
         return value, None, None
 

@@ -925,10 +925,10 @@ class OpenAIModelPort:
                "child_results mang summary, report (claim, số liệu, công thức, nguồn, hạn chế), citations "
                "(nguồn agent nhận đã trích) và evidence của các nguồn đó (có thể đã cắt ngắn); nguồn không trích chỉ "
                "còn trong uncited_sources, evidence khác ở lại run con. Chỉ cite handle có trong kết quả. "
-               "child_results có artifacts = file agent nhận đã sinh ra (tool, args, meta mốc/khung, số dòng, nguồn) "
+               "child_results có files = file agent nhận đã sinh ra (tool, args, meta mốc/khung, số dòng, nguồn) "
                "do platform ghi. Nghi số liệu của agent nhận thì kiểm trên đúng file đó trong sandbox của bạn (chọn theo "
-               "args/meta, không theo thứ tự glob); chỉ giao việc lại khi thiếu artifact hoặc artifact không đủ, và nói "
-               "rõ thiếu gì. Giao lại hoặc vòng xác nhận cần dữ liệu đã export: truyền file_id (rf_…) của các artifact "
+               "args/meta, không theo thứ tự glob); chỉ giao việc lại khi thiếu file hoặc file không đủ, và nói "
+               "rõ thiếu gì. Giao lại hoặc vòng xác nhận cần dữ liệu đã export: truyền file_id (rf_…) của các file "
                "đó trong input_refs (agent nhận thấy file trong sandbox) và ghi trong objective là dùng các file đó, "
                "không export lại."
                if getattr(context, "delegates", None) else "")

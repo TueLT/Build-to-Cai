@@ -82,9 +82,9 @@ from task_services.agent_routines import NotifyToolPort, RoutineToolPort, routin
 from task_services.ticket_tools import TicketToolPort, template_update_effect_caller
 from harness.runtime.types import (
     FILES_READ_TOOL_ID, FILES_TOOL_IDS, KNOWLEDGE_TOOL_IDS, LOAD_SKILL_TOOL_ID, MEETING_TOOL_ID, METRICS_TOOL_ID,
-    SANDBOX_TOOL_ID, TEMPLATE_CHANGE_TOOL_ID, files_tool_id, parse_widget_header,
+    SANDBOX_TOOL_ID, TEMPLATE_CHANGE_TOOL_ID, files_tool_id, parse_artifact_header,
 )
-from harness.runtime.widget_data import CardSource, TemplateCard
+from harness.runtime.artifact_data import CardSource, TemplateCard
 from harness.runtime.sandbox.runtime import SandboxRuntime
 from harness.runtime.scripted_model import ScriptError, ScriptedModelPort, load_model_script
 from harness.runtime.source_handles import SourceHandleModel
@@ -124,7 +124,7 @@ from persistence.model_settings import EnvDefaults, current_model_settings
 from persistence.model_rate_limits import PgModelRateLimiter
 from persistence.outbox import OutboxDispatcher
 from persistence.run_activity import PgRunActivity
-from persistence.sandbox import PgRunConversationFiles, PgSandboxStore, SandboxCleaner, run_artifacts
+from persistence.sandbox import PgRunConversationFiles, PgSandboxStore, SandboxCleaner, run_tree_files
 from persistence.source_handles import PgSourceHandleStore
 from persistence.tool_memos import PgToolMemos, purge_finished_memos
 from persistence.tasks import PgInvestigationTaskSink
@@ -640,17 +640,17 @@ def run_initiator_of(engine):
 
 
 def template_cards_for(engine, template, org_id: str, version: int):
-    """(run_id, widget_key) -> thẻ Template của run đã pin mà requester thấy được, cho `widget_render widget_key` (Spec 068
+    """(run_id, artifact_key) -> thẻ Template của run đã pin mà requester thấy được, cho `artifact_render artifact_key` (Spec 068
     §8.1). Thẻ có `roles` chỉ hiện cho người giữ một trong các role đó ở Template version đã pin (như `GET /me/workspace`);
-    không có thẻ hoặc không thấy -> None (tool trả `widget_not_found`, không nói thẻ có tồn tại hay không). `html` là phần HTML
+    không có thẻ hoặc không thấy -> None (tool trả `artifact_not_found`, không nói thẻ có tồn tại hay không). `html` là phần HTML
     của file thẻ (sau dòng đầu), đọc từ kho blob."""
     initiator_of = run_initiator_of(engine)
 
-    def card(run_id: str, widget_key: str) -> TemplateCard | None:
-        widget = next((item for item in template.widgets if item.widget_key == widget_key), None)
-        if widget is None:
+    def card(run_id: str, artifact_key: str) -> TemplateCard | None:
+        artifact = next((item for item in template.artifacts if item.artifact_key == artifact_key), None)
+        if artifact is None:
             return None
-        if widget.roles:
+        if artifact.roles:
             principal = initiator_of(run_id)
             if principal is None:
                 return None
@@ -658,12 +658,12 @@ def template_cards_for(engine, template, org_id: str, version: int):
                 held = set(conn.execute(select(role_memberships.c.role_id).where(
                     role_memberships.c.org_id == org_id, role_memberships.c.template_version == version,
                     role_memberships.c.principal_id == principal)).scalars())
-            if not held & set(widget.roles):
+            if not held & set(artifact.roles):
                 return None
-        raw = template.skill_blob(widget.file.sha256) or default_blob_store().get(org_id, widget.file.sha256)
-        _, html = parse_widget_header(raw.decode("utf-8"))
-        return TemplateCard(widget_key=widget.widget_key, title=widget.title, html=html,
-                            sources=tuple(CardSource(item.key, item.agent_id, item.tool_id) for item in widget.sources))
+        raw = template.skill_blob(artifact.file.sha256) or default_blob_store().get(org_id, artifact.file.sha256)
+        _, html = parse_artifact_header(raw.decode("utf-8"))
+        return TemplateCard(artifact_key=artifact.artifact_key, title=artifact.title, html=html,
+                            sources=tuple(CardSource(item.key, item.agent_id, item.tool_id) for item in artifact.sources))
 
     return card
 
@@ -1033,7 +1033,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         # Spec 031 §1 (Q19): file hội thoại từ yêu cầu trước (tên + gốc) cho agent bind tool file (Spec 063).
         files_tool = conversation_files_tool.with_agent_names(
             {agent_id: config.display_name for agent_id, config in registry.agents().items()}).with_template_cards(
-            # Spec 068 §8.1: `widget_render widget_key` hiện thẻ Template của version run đã pin (khung dựng sẵn).
+            # Spec 068 §8.1: `artifact_render artifact_key` hiện thẻ Template của version run đã pin (khung dựng sẵn).
             template_cards_for(engine, template, snapshot.template.org_id, snapshot.template.version))
         model = ConversationFilesContextModel(model, files_tool, registry)
         # F16: chỉ mục memory của agent nạp một lần đầu run; agent không bind `memory` hoặc kho rỗng → không có khối.
@@ -1163,7 +1163,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             dispatch_concurrency=settings.dispatch_max_concurrency, recursion_limit=recursion_limit,
             investigate_gate=investigate_gate, disabled_agent_ids=disabled, debates=debates,
             activity=activity, budget=tree_budget, plans=plans, approval_modes=approval_modes,
-            artifacts=lambda run_id: run_artifacts(engine, run_id),
+            child_files=lambda run_id: run_tree_files(engine, run_id),
             child_history=lambda child, assignment: child_history(child, assignment, legacy=legacy_context),
             access_question=explain_access) for agent_id in agents}
         # Mọi coordinator của family có đủ graph của mọi agent: một cái đủ để đẩy run tổ tiên bất kỳ trong cây.

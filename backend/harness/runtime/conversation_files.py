@@ -42,10 +42,10 @@ from harness.runtime.sandbox import RunFile, file_lines
 from harness.runtime.sandbox.runtime import SandboxStore
 from harness.runtime.types import (
     FILES_READ_TOOL_ID, FILES_TOOL_IDS, ConversationFilesQuery, Evidence, ModelContext, SourceRef, ToolCallError,
-    ToolCallResult, files_tool_id, parse_widget_document, widget_document, widget_html_problem,
+    ToolCallResult, files_tool_id, parse_artifact_document, artifact_document, artifact_html_problem,
 )
-from harness.runtime.widget_data import (
-    TemplateCard, WidgetDataContext, WidgetDataProblem, collect_calls, resolve_widget_data,
+from harness.runtime.artifact_data import (
+    TemplateCard, ArtifactDataContext, ArtifactDataProblem, collect_calls, resolve_artifact_data,
 )
 from runtime_config import org_timezone
 
@@ -127,7 +127,7 @@ def _provider(source_id: str) -> str:
     return "sandbox" if source_id.startswith("sandbox:") else "mcp"
 
 
-# Spec 068 §8.1: (run_id, widget_key) -> thẻ Template của run đã pin mà requester thấy được (None = không có / không thấy).
+# Spec 068 §8.1: (run_id, artifact_key) -> thẻ Template của run đã pin mà requester thấy được (None = không có / không thấy).
 TemplateCards = Callable[[str, str], TemplateCard | None]
 
 
@@ -144,7 +144,7 @@ class ConversationFilesTool:
         self._readable = readable
         self._max_chars = max_chars
         self._agent_names = dict(agent_names or {})
-        # Spec 068 §8.1: (run_id, widget_key) -> thẻ Template của run đã pin mà requester thấy được; None = không có thẻ nào.
+        # Spec 068 §8.1: (run_id, artifact_key) -> thẻ Template của run đã pin mà requester thấy được; None = không có thẻ nào.
         self._template_cards = template_cards
 
     def with_agent_names(self, agent_names: Mapping[str, str]) -> "ConversationFilesTool":
@@ -154,7 +154,7 @@ class ConversationFilesTool:
                                      template_cards=self._template_cards)
 
     def with_template_cards(self, template_cards: "TemplateCards") -> "ConversationFilesTool":
-        """Bản biết thẻ Template của run đã pin (cho `widget_render widget_key`, Spec 068 §8.1)."""
+        """Bản biết thẻ Template của run đã pin (cho `artifact_render artifact_key`, Spec 068 §8.1)."""
         return ConversationFilesTool(self._store, self._files, permits=self._permits, readable=self._readable,
                                      max_chars=self._max_chars, agent_names=self._agent_names,
                                      template_cards=template_cards)
@@ -173,26 +173,26 @@ class ConversationFilesTool:
         return found.name.removeprefix("sandbox-") if found is not None else None  # như tên `_keep` lưu
 
     def run(self, query: ConversationFilesQuery, *, run_id: str, agent_id: str, scope_ref: str, call_id: str,
-            sources: Sequence[str] = (), widget_data: WidgetDataContext | None = None) -> ToolCallResult:
+            sources: Sequence[str] = (), artifact_data: ArtifactDataContext | None = None) -> ToolCallResult:
         """Một lời gọi `files_list`/`files_read`/`files_save` (tool theo `op`); quyền dùng tool là `source.read` trên chính
-        tool đó (grant sinh từ binding). `widget_data`: chỉ `widget_render` có `data` (Spec 068 §7)."""
+        tool đó (grant sinh từ binding). `artifact_data`: chỉ `artifact_render` có `data` (Spec 068 §7)."""
         tool_id = files_tool_id(query.op)
         if not self._permits(scope_ref, tool_id):
             return ToolCallResult(tool_id=tool_id, call_id=call_id, status="denied")
         result = self._run(query, run_id=run_id, agent_id=agent_id, scope_ref=scope_ref, call_id=call_id,
-                           sources=sources, widget_data=widget_data)
+                           sources=sources, artifact_data=artifact_data)
         return result.model_copy(update={"tool_id": tool_id})
 
     def _run(self, query: ConversationFilesQuery, *, run_id: str, agent_id: str, scope_ref: str, call_id: str,
-             sources: Sequence[str], widget_data: WidgetDataContext | None = None) -> ToolCallResult:
+             sources: Sequence[str], artifact_data: ArtifactDataContext | None = None) -> ToolCallResult:
         files = self.allowed_files(run_id, scope_ref)
         if query.op == "list":
             return self._list(files, run_id=run_id, scope_ref=scope_ref, call_id=call_id)
         if query.op == "write":
             return self._write(query, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources)
-        if query.op == "widget":
-            return self._widget(query, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources,
-                                widget_data=widget_data)
+        if query.op == "artifact":
+            return self._artifact(query, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources,
+                                artifact_data=artifact_data)
         if query.op == "keep":
             return self._keep(files, query, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources)
         wanted = (query.file_id or "").removeprefix("file:")
@@ -361,78 +361,79 @@ class ConversationFilesTool:
         where = f" File cũng có trong /work/{pulled.name} của yêu cầu này." if pulled is not None else ""
         return _ok(call_id, self._saved_text(saved, merged) + where)
 
-    def _widget(self, query: ConversationFilesQuery, *, run_id: str, agent_id: str, call_id: str,
-                sources: Sequence[str], widget_data: WidgetDataContext | None = None) -> ToolCallResult:
-        """`widget_render`: lưu thẻ HTML thành file `.widget.html` mới của hội thoại (nguồn = nguồn của run như files_save).
+    def _artifact(self, query: ConversationFilesQuery, *, run_id: str, agent_id: str, call_id: str,
+                sources: Sequence[str], artifact_data: ArtifactDataContext | None = None) -> ToolCallResult:
+        """`artifact_render`: lưu thẻ HTML thành file `.artifact.html` mới của hội thoại (nguồn = nguồn của run như files_save).
         Web render trong iframe sandbox + CSP chặn mạng; ở đây chỉ trả lỗi sớm để model sửa thẻ có tham chiếu mạng.
 
-        Có `data` (Spec 068 §7): mỗi nguồn phải là lời gọi tool đọc trong cây run của lượt (`resolve_widget_data`); sai thì
-        trả `widget_data_invalid` và không lưu file. Đúng thì header file mang công thức (`sources`), số đầu (`data`) và
+        Có `data` (Spec 068 §7): mỗi nguồn phải là lời gọi tool đọc trong cây run của lượt (`resolve_artifact_data`); sai thì
+        trả `artifact_data_invalid` và không lưu file. Đúng thì header file mang công thức (`sources`), số đầu (`data`) và
         `data_as_of` để thẻ vẽ từ `caiCard.data` và platform làm mới được."""
-        title, html = parse_widget_document(query.content or "")
-        context = widget_data or WidgetDataContext()
-        if query.widget_key:
-            return self._widget_from_template(query, title, html, run_id=run_id, agent_id=agent_id, call_id=call_id,
+        title, html = parse_artifact_document(query.content or "")
+        context = artifact_data or ArtifactDataContext()
+        if query.artifact_key:
+            return self._artifact_from_template(query, title, html, run_id=run_id, agent_id=agent_id, call_id=call_id,
                                               sources=sources, context=context)
         if not html.strip():
-            return _error(call_id, "invalid_args", "cần đúng một trong html hoặc widget_key (thẻ Template có sẵn)")
+            return _error(call_id, "invalid_args", "cần đúng một trong html hoặc artifact_key (artifact Template có sẵn)")
         if not title.strip():
-            return _error(call_id, "invalid_args", "html cần title (tên thẻ 2–6 từ)")
-        problem = widget_html_problem(html)
+            return _error(call_id, "invalid_args", "html cần title (tên artifact 2–6 từ)")
+        problem = artifact_html_problem(html)
         if problem:
             return _error(call_id, "invalid_args", problem)
         document = query.content or ""
         if query.data:
             try:
                 calls = collect_calls(context.own_results, agent_id, self._files.tree_tool_calls(run_id))
-                found, data = resolve_widget_data(query.data, calls, source_problem=context.source_problem)
-            except WidgetDataProblem as exc:
-                return _error(call_id, "widget_data_invalid", str(exc))
-            document = widget_document(title, html, sources=found, data=data,
+                found, data = resolve_artifact_data(query.data, calls, source_problem=context.source_problem)
+            except ArtifactDataProblem as exc:
+                return _error(call_id, "artifact_data_invalid", str(exc))
+            document = artifact_document(title, html, sources=found, data=data,
                                        data_as_of=datetime.now(UTC).isoformat(timespec="seconds"))
-        return self._save_widget(query, document, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources,
+        return self._save_artifact(query, document, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources,
                                  refreshable=bool(query.data))
 
-    def _widget_from_template(self, query: ConversationFilesQuery, title: str, html: str, *, run_id: str, agent_id: str,
-                              call_id: str, sources: Sequence[str], context: WidgetDataContext) -> ToolCallResult:
-        """`widget_render widget_key` (Spec 068 §8.1): thẻ là khung dựng sẵn của Template run đã pin, model chỉ đưa số liệu.
-        Có cả html -> `invalid_args`; thẻ không có hoặc requester không thấy theo `roles` -> `widget_not_found` (không nói
+    def _artifact_from_template(self, query: ConversationFilesQuery, title: str, html: str, *, run_id: str, agent_id: str,
+                              call_id: str, sources: Sequence[str], context: ArtifactDataContext) -> ToolCallResult:
+        """`artifact_render artifact_key` (Spec 068 §8.1): thẻ là khung dựng sẵn của Template run đã pin, model chỉ đưa số liệu.
+        Có cả html -> `invalid_args`; thẻ không có hoặc requester không thấy theo `roles` -> `artifact_not_found` (không nói
         thẻ có tồn tại hay không); `data` sai (thiếu/thừa key, khác tool/agent thẻ khai, hay sai như §7.1) ->
-        `widget_data_invalid`. Không lưu file khi lỗi. File thẻ = HTML của thẻ chép nguyên + header {title, widget_key,
+        `artifact_data_invalid`. Không lưu file khi lỗi. File thẻ = HTML của thẻ chép nguyên + header {title, artifact_key,
         sources (args của lời gọi thật), data, data_as_of}."""
         if html.strip():
-            return _error(call_id, "invalid_args", "chỉ đưa một trong html hoặc widget_key, không đưa cả hai")
-        card = self._template_cards(run_id, query.widget_key or "") if self._template_cards is not None else None
+            return _error(call_id, "invalid_args", "chỉ đưa một trong html hoặc artifact_key, không đưa cả hai")
+        card = self._template_cards(run_id, query.artifact_key or "") if self._template_cards is not None else None
         if card is None:
-            return _error(call_id, "widget_not_found", f"không có thẻ Template '{query.widget_key}' cho bạn: kiểm lại "
-                                                       "widget_key trong skill, hoặc dựng thẻ bằng html")
+            return _error(call_id, "artifact_not_found", f"không có artifact Template '{query.artifact_key}' cho bạn: kiểm lại "
+                                                       "artifact_key trong skill, hoặc dựng artifact bằng html")
         if not card.sources:
-            return _error(call_id, "widget_data_invalid", f"thẻ '{card.widget_key}' không khai nguồn số liệu (sources): "
-                                                          "không dựng được bằng widget_key")
+            return _error(call_id, "artifact_data_invalid", f"artifact '{card.artifact_key}' không khai nguồn số liệu (sources): "
+                                                          "không dựng được bằng artifact_key")
         try:
             calls = collect_calls(context.own_results, agent_id, self._files.tree_tool_calls(run_id))
-            found, data = resolve_widget_data(query.data or [], calls, source_problem=context.source_problem,
+            found, data = resolve_artifact_data(query.data or [], calls, source_problem=context.source_problem,
                                               card=card.sources)
-        except WidgetDataProblem as exc:
-            return _error(call_id, "widget_data_invalid", str(exc))
-        document = widget_document(title.strip() or card.title, card.html, sources=found, data=data,
+        except ArtifactDataProblem as exc:
+            return _error(call_id, "artifact_data_invalid", str(exc))
+        document = artifact_document(title.strip() or card.title, card.html, sources=found, data=data,
                                    data_as_of=datetime.now(UTC).isoformat(timespec="seconds"),
-                                   widget_key=card.widget_key)
-        return self._save_widget(query, document, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources,
+                                   artifact_key=card.artifact_key)
+        return self._save_artifact(query, document, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources,
                                  refreshable=True)
 
-    def _save_widget(self, query: ConversationFilesQuery, document: str, *, run_id: str, agent_id: str, call_id: str,
+    def _save_artifact(self, query: ConversationFilesQuery, document: str, *, run_id: str, agent_id: str, call_id: str,
                      sources: Sequence[str], refreshable: bool) -> ToolCallResult:
         merged = self._sources(run_id, sources)
-        saved = self._save(run_id=run_id, agent_id=agent_id, name=query.name or "widget.widget.html",
+        saved = self._save(run_id=run_id, agent_id=agent_id, name=query.name or "artifact.artifact.html",
                            content=document.encode("utf-8"), sources=merged, call_id=call_id)
         if isinstance(saved, ToolCallResult):
             return saved
-        note = (" Số liệu của thẻ lấy thẳng từ kết quả tool (data): thẻ vẽ từ caiCard.data, người dùng làm mới được "
+        note = (" Số liệu của artifact lấy thẳng từ kết quả tool (data): artifact vẽ từ caiCard.data, người dùng làm mới "
+                "được "
                 "sau khi ghim vào workspace." if refreshable else "")
-        return _ok(call_id, f"Đã dựng thẻ widget (file_id {saved['file_id']}). Thẻ hiện dưới câu trả lời cuối; người dùng "
-                            "bấm được nút trong thẻ và ghim thẻ vào workspace. Câu trả lời không cần chép lại toàn bộ số "
-                            f"liệu của thẻ: nêu kết luận chính và nhắc người dùng xem thẻ.{note}")
+        return _ok(call_id, f"Đã dựng artifact (file_id {saved['file_id']}). Artifact hiện dưới câu trả lời cuối; người "
+                            "dùng bấm được nút trong artifact và ghim nó lên workspace. Câu trả lời không cần chép lại "
+                            f"toàn bộ số liệu của artifact: nêu kết luận chính và nhắc người dùng xem artifact.{note}")
 
     def _keep(self, files: list[RunFile], query: ConversationFilesQuery, *, run_id: str, agent_id: str, call_id: str,
               sources: Sequence[str]) -> ToolCallResult:

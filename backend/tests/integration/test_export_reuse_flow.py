@@ -5,7 +5,7 @@ Model port OpenAI thật (protocol native) + backend Code Interpreter thật, cl
 (`tests.sandbox_support`): không gọi OpenAI. Kịch bản lượt model chỉ để đi đúng đường của platform:
 
 1. A01 giao A02 vòng đầu; A02 export trạng thái xe tại mốc của 4 điểm (mọi cột) rồi trả kết quả.
-2. A01 thấy `artifacts` của A02 và giao vòng xác nhận, truyền `file_id` của artifact trong `input_refs`.
+2. A01 thấy `files` của A02 và giao vòng xác nhận, truyền `file_id` của file đó trong `input_refs`.
 3. A02 (run mới) thấy file đó trong sandbox ngay lượt đầu; vẫn gọi export hẹp hơn (một điểm, ít cột, limit khác) → gate
    tái dùng file phủ lời gọi: không gọi server, không thêm file đếm vào trần.
 """
@@ -73,10 +73,10 @@ class Script:
                     {"delegation_key": "xe", "target_agent_id": A02, "input_refs": [], "plan_step_id": None,
                      "objective": f"Tỷ lệ sẵn sàng 4 điểm khu vực thử tại {FROZEN} (test)"}]}))
             if "xe-xac-nhan" not in keys:
-                (artifact,) = keys["xe"]["artifacts"]
+                (child_file,) = keys["xe"]["files"]
                 return native_response(self.call("delegate", {"assignments": [
-                    {"delegation_key": "xe-xac-nhan", "target_agent_id": A02, "input_refs": [artifact["file_id"]],
-                     "plan_step_id": None, "objective": f"{CONFIRM}: dùng file {artifact['name']}, không export lại"}]}))
+                    {"delegation_key": "xe-xac-nhan", "target_agent_id": A02, "input_refs": [child_file["file_id"]],
+                     "plan_step_id": None, "objective": f"{CONFIRM}: dùng file {child_file['name']}, không export lại"}]}))
             refs = sorted({item["source"] for child in children.values() for result in child["tool_results"]
                            if result["tool_id"] == "sandbox_run" for item in result["evidence"]})
             return native_response(self.call("final_answer", {"summary": "Đã xác nhận (test)", "report": report(

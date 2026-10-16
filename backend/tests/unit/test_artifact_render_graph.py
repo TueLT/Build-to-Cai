@@ -1,8 +1,8 @@
-"""Spec 068 §7.1 trong graph thật: agent gọi tool đọc rồi `widget_render data` trỏ `source_id` của kết quả đó.
+"""Spec 068 §7.1 trong graph thật: agent gọi tool đọc rồi `artifact_render data` trỏ `source_id` của kết quả đó.
 
 Graph (`build_agent_graph`) + cổng connector thật (`McpToolGateway` trên Template `_sample_b`, `call_tool` thay bằng server
 giả trả JSON) + port file hội thoại thật (`ConversationFilesTool`, store giả): kiểm chỗ nối của graph — kết quả tool của
-chính run (state) và gate "tool đọc gọi trực tiếp" của gateway đi vào `widget_render`. Dữ liệu tổng hợp.
+chính run (state) và gate "tool đọc gọi trực tiếp" của gateway đi vào `artifact_render`. Dữ liệu tổng hợp.
 """
 
 import json
@@ -16,10 +16,10 @@ from test_run_budgets import Scripted
 from harness.coordination.graphs import build_agent_graph, recursion_limit_for, thread_config
 from harness.runtime.conversation_files import ConversationFilesTool
 from harness.runtime.types import (
-    ConversationFilesQuery, FinalOutcome, ToolCallOutcome, ToolRequestOutcome, WidgetDataRef, parse_widget_header,
-    widget_document,
+    ConversationFilesQuery, FinalOutcome, ToolCallOutcome, ToolRequestOutcome, ArtifactDataRef, parse_artifact_header,
+    artifact_document,
 )
-from harness.runtime.widget_data import CardSource, TemplateCard
+from harness.runtime.artifact_data import CardSource, TemplateCard
 from integrations import mcp_gateway as gateway_module
 from integrations.mcp_gateway import McpToolGateway
 from tests.template_fixtures import FIXTURE_TEMPLATES
@@ -54,10 +54,10 @@ def run_graph(model, gateway, files):
     return graph.get_state(config).values
 
 
-def widget_call(source_id: str) -> ToolRequestOutcome:
-    return ToolRequestOutcome(tool="widget_render", conversation_files_query=ConversationFilesQuery(
-        op="widget", name="ticket.widget.html", content=widget_document("Ticket", '<div id="n"></div>'),
-        data=[WidgetDataRef(key="ticket", source_id=source_id)]))
+def artifact_call(source_id: str) -> ToolRequestOutcome:
+    return ToolRequestOutcome(tool="artifact_render", conversation_files_query=ConversationFilesQuery(
+        op="artifact", name="ticket.artifact.html", content=artifact_document("Ticket", '<div id="n"></div>'),
+        data=[ArtifactDataRef(key="ticket", source_id=source_id)]))
 
 
 def script(source_of):
@@ -66,7 +66,7 @@ def script(source_of):
         if step == 1:
             return ToolCallOutcome(tool_id="ticket_lookup", args=ARGS)
         if step == 2:
-            return widget_call(source_of(ctx.tool_results[-1]))
+            return artifact_call(source_of(ctx.tool_results[-1]))
         return FinalOutcome(summary="FIXTURE xong")
     return Scripted(decide)
 
@@ -77,20 +77,20 @@ def test_card_data_comes_from_the_tool_result_of_the_run(ports):
     assert values["status"] == "succeeded"
     lookup, render = values["tool_results"]
     assert (lookup["tool_id"], lookup["status"], lookup["args"]) == ("ticket_lookup", "ok", ARGS)
-    assert (render["tool_id"], render["status"]) == ("widget_render", "ok")
-    header, html = parse_widget_header(conv.saved[-1]["content"].decode())
+    assert (render["tool_id"], render["status"]) == ("artifact_render", "ok")
+    header, html = parse_artifact_header(conv.saved[-1]["content"].decode())
     assert html == '<div id="n"></div>'
     assert header["sources"] == [{"key": "ticket", "agent_id": AGENT, "tool_id": "ticket_lookup", "args": ARGS}]
     assert header["data"] == {"ticket": TICKET} and header["data_as_of"]
 
 
-def test_unknown_source_returns_widget_data_invalid_and_saves_nothing(ports):
+def test_unknown_source_returns_artifact_data_invalid_and_saves_nothing(ports):
     gateway, conv, files = ports
     values = run_graph(script(lambda result: f"mcp:ticket_lookup:{'f' * 32}"), gateway, files)
     assert values["status"] == "succeeded"  # model thấy lỗi và kết thúc, run không chết
     render = values["tool_results"][-1]
     assert (render["tool_id"], render["status"], render["error"]["code"]) == (
-        "widget_render", "error", "widget_data_invalid")
+        "artifact_render", "error", "artifact_data_invalid")
     assert "không phải kết quả tool nào" in render["error"]["message"] and conv.saved == []
 
 
@@ -98,7 +98,7 @@ def test_agent_without_connector_tools_cannot_back_a_card_with_data(ports):
     """`tools` của graph là None (agent không bind tool connector): không nguồn nào hợp lệ, kể cả `source_id` thật."""
     gateway, conv, files = ports
     ticket_source = f"mcp:ticket_lookup:{'a' * 32}"
-    model = Scripted(lambda ctx, step: widget_call(ticket_source) if step == 1 else FinalOutcome(summary="FIXTURE xong"))
+    model = Scripted(lambda ctx, step: artifact_call(ticket_source) if step == 1 else FinalOutcome(summary="FIXTURE xong"))
     graph = build_agent_graph(model=model, checkpointer=InMemorySaver(), conversation_files=files)
     config = thread_config("run-2", recursion_limit_for(20))
     graph.invoke({"run_id": "run-2", "agent_id": AGENT, "objective": "FIXTURE", "scope_ref": "s", "is_root": True,
@@ -111,67 +111,67 @@ def test_agent_without_connector_tools_cannot_back_a_card_with_data(ports):
                                                                  "synthetic": False, "access_ref": "tool:ticket_lookup"}}]}]},
                  config)
     render = graph.get_state(config).values["tool_results"][-1]
-    assert render["error"]["code"] == "widget_data_invalid" and "không bind tool connector" in render["error"]["message"]
+    assert render["error"]["code"] == "artifact_data_invalid" and "không bind tool connector" in render["error"]["message"]
     assert conv.saved == []
 
 
-# --- Spec 068 §8.1: `widget_render widget_key` trong graph thật ---
+# --- Spec 068 §8.1: `artifact_render artifact_key` trong graph thật ---
 
 CARD_HTML = '<k-stats><k-stat label="Mức" bind="ticket.priority"></k-stat></k-stats>'
 CARD = TemplateCard("ticket-card", "Ticket", CARD_HTML, (CardSource("ticket", AGENT, "ticket_lookup"),))
 
 
-def key_call(source_id: str, widget_key: str = "ticket-card", key: str = "ticket") -> ToolRequestOutcome:
-    return ToolRequestOutcome(tool="widget_render", conversation_files_query=ConversationFilesQuery(
-        op="widget", name=f"{widget_key}.widget.html", content=widget_document("", ""), widget_key=widget_key,
-        data=[WidgetDataRef(key=key, source_id=source_id)]))
+def key_call(source_id: str, artifact_key: str = "ticket-card", key: str = "ticket") -> ToolRequestOutcome:
+    return ToolRequestOutcome(tool="artifact_render", conversation_files_query=ConversationFilesQuery(
+        op="artifact", name=f"{artifact_key}.artifact.html", content=artifact_document("", ""), artifact_key=artifact_key,
+        data=[ArtifactDataRef(key=key, source_id=source_id)]))
 
 
-def key_script(widget_key: str = "ticket-card", key: str = "ticket"):
+def key_script(artifact_key: str = "ticket-card", key: str = "ticket"):
     def decide(ctx, step):
         if step == 1:
             return ToolCallOutcome(tool_id="ticket_lookup", args=ARGS)
         if step == 2:
-            return key_call(ctx.tool_results[-1].evidence[0].source_ref.source_id, widget_key, key)
+            return key_call(ctx.tool_results[-1].evidence[0].source_ref.source_id, artifact_key, key)
         return FinalOutcome(summary="FIXTURE xong")
     return Scripted(decide)
 
 
-def test_widget_key_renders_the_template_card_with_data_from_the_tool_result_of_the_run(ports):
+def test_artifact_key_renders_the_template_card_with_data_from_the_tool_result_of_the_run(ports):
     gateway, conv, files = ports
     seen = []
-    files = files.with_template_cards(lambda run_id, widget_key: seen.append((run_id, widget_key)) or (
-        CARD if widget_key == "ticket-card" else None))
+    files = files.with_template_cards(lambda run_id, artifact_key: seen.append((run_id, artifact_key)) or (
+        CARD if artifact_key == "ticket-card" else None))
     values = run_graph(key_script(), gateway, files)
     render = values["tool_results"][-1]
-    assert (render["tool_id"], render["status"]) == ("widget_render", "ok"), render
-    header, html = parse_widget_header(conv.saved[-1]["content"].decode())
+    assert (render["tool_id"], render["status"]) == ("artifact_render", "ok"), render
+    header, html = parse_artifact_header(conv.saved[-1]["content"].decode())
     assert html == CARD_HTML  # HTML của thẻ Template, model không viết
-    assert (header["title"], header["widget_key"]) == ("Ticket", "ticket-card")
+    assert (header["title"], header["artifact_key"]) == ("Ticket", "ticket-card")
     assert header["sources"] == [{"key": "ticket", "agent_id": AGENT, "tool_id": "ticket_lookup", "args": ARGS}]
     assert header["data"] == {"ticket": TICKET} and header["data_as_of"]
     assert seen == [("run-1", "ticket-card")]
 
 
-@pytest.mark.parametrize(("widget_key", "key", "code", "needle"), [
-    ("khong-co", "ticket", "widget_not_found", "không có thẻ Template 'khong-co'"),
-    ("ticket-card", "khac", "widget_data_invalid", "thiếu key ticket; thừa key khac"),
+@pytest.mark.parametrize(("artifact_key", "key", "code", "needle"), [
+    ("khong-co", "ticket", "artifact_not_found", "không có artifact Template 'khong-co'"),
+    ("ticket-card", "khac", "artifact_data_invalid", "thiếu key ticket; thừa key khac"),
 ], ids=["unknown-card", "wrong-key"])
-def test_widget_key_errors_come_back_to_the_model_and_save_nothing(ports, widget_key, key, code, needle):
+def test_artifact_key_errors_come_back_to_the_model_and_save_nothing(ports, artifact_key, key, code, needle):
     gateway, conv, files = ports
     files = files.with_template_cards(lambda run_id, name: CARD if name == "ticket-card" else None)
-    values = run_graph(key_script(widget_key, key), gateway, files)
+    values = run_graph(key_script(artifact_key, key), gateway, files)
     assert values["status"] == "succeeded"  # model thấy lỗi và kết thúc, run không chết
     render = values["tool_results"][-1]
-    assert (render["tool_id"], render["status"], render["error"]["code"]) == ("widget_render", "error", code)
+    assert (render["tool_id"], render["status"], render["error"]["code"]) == ("artifact_render", "error", code)
     assert needle in render["error"]["message"] and conv.saved == []
 
 
-def test_widget_key_is_refused_when_the_card_declares_another_agent(ports):
+def test_artifact_key_is_refused_when_the_card_declares_another_agent(ports):
     """Thẻ khai nguồn là kết quả tool của agent khác (vd chỉ A02 gọi): agent này gọi tool thì không dùng được."""
     gateway, conv, files = ports
     other = TemplateCard("ticket-card", "Ticket", CARD_HTML, (CardSource("ticket", "agent-khac", "ticket_lookup"),))
     values = run_graph(key_script(), gateway, files.with_template_cards(lambda run_id, name: other))
     render = values["tool_results"][-1]
-    assert render["error"]["code"] == "widget_data_invalid" and "do agent 'agent-khac' gọi" in render["error"]["message"]
+    assert render["error"]["code"] == "artifact_data_invalid" and "do agent 'agent-khac' gọi" in render["error"]["message"]
     assert conv.saved == []
