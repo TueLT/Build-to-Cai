@@ -223,14 +223,16 @@ ChoiceAnswer:
 
 ## Verification
 
-Đã chạy (cloud, PostgreSQL 16 + pgvector tạm), trên `main` đã có migration 0069:
-- `npm run test:api`: 2374 pass, 3 skip (gồm `tests/unit/test_choice_questions.py`: kiểm `choices`, kiểm `choice_answers`,
+Đã chạy (cloud, PostgreSQL 16 + pgvector tạm), trên `main` đã có migration 0070 (Spec 085):
+- `npm run test:api`: 2380 pass, 3 skip (gồm `tests/unit/test_choice_questions.py`: kiểm `choices`, kiểm `choice_answers`,
   chữ tin trả lời, bản cho model, function native, lệnh reply, digest, graph chờ input).
-- `npm run test:db`: 967 pass, 12 skip, 2 lỗi: `test_debate_flow` (tree budget giữa tranh luận) cũng lỗi trên `main`;
-  `test_routine_followup_runner` (`_sample`) chỉ lỗi khi chạy song song, chạy riêng ba lần đều pass. Test mới:
+- `npm run test:db` toàn bộ (trước khi merge Spec 085): 967 pass, 12 skip, 2 lỗi: `test_debate_flow` (tree budget giữa
+  tranh luận) cũng lỗi trên `main`; `test_routine_followup_runner` (`_sample`) chỉ lỗi khi chạy song song, chạy riêng ba
+  lần đều pass. Sau khi merge Spec 085: `test_migrations.py`, `test_choice_questions_flow.py`,
+  `test_effect_task_result_turn.py`, `test_route_authorization_coverage.py`, `test_basic_chat.py` (316 pass). Test mới:
   `tests/integration/test_choice_questions_flow.py` (route reply, 422/409, lượt sau đọc câu hỏi kèm phương án) và
   `test_0071_choice_questions_columns`.
-- `npm test`: 852 test pass (`ChoiceCard.test.tsx`, khối thẻ trắc nghiệm của `ConversationView.test.tsx`,
+- `npm test`: 853 test pass (`ChoiceCard.test.tsx`, khối thẻ trắc nghiệm của `ConversationView.test.tsx`,
   `useConversation.test.ts`); `npm run build` pass.
 
 Chưa kiểm chứng: xem thẻ trên trình duyệt thật (cloud không có trình duyệt cho `test:e2e`); thử tay `npm run dev:all` với
