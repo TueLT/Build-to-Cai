@@ -1517,6 +1517,11 @@ export const en: Translations = {
     askTicket: 'Ask {{name}} to handle',
     promptRun: 'Analyze run {{run}}: which step failed or was slow, why, and should anything change in the Template?',
     promptTicket: 'Look at and handle ticket {{ref}}.',
+    setupTitle: 'Set up your organization',
+    setupBody: 'This new organization only has {{name}}. Chat to build the Template from scratch, or set it up yourself.',
+    setupChat: 'Chat with {{name}}',
+    setupManual: 'Set up in Template',
+    setupPrompt: 'My organization was just created. Help me build the Template from scratch.',
   },
   tickets: {
     pickOne: 'Pick a ticket from the list to see its description, status and comments.',

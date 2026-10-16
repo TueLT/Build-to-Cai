@@ -4,13 +4,13 @@
  * Người thật đăng nhập bằng Google (Spec 057, cookie phiên). Người mẫu dưới đây vẫn dùng để kiểm thử: backend nhận
  * diện bằng header `X-Dev-User` (chỉ khi
  * CAI_DEV_IDENTITY=1 và CAI_ENV là local/test/demo). Danh sách của sản phẩm **chép tay** từ people file local
- * `configs/environments/local/people-green-sm.yaml` (người tổng hợp của Template `green_sm_fleet`, org duy nhất trong
- * `templates/`). Người của các Template fixture test (`_sample*`) ở `testPersonas.ts`, chỉ thêm vào khi chạy Vitest
+ * `configs/environments/local/people-green-sm.yaml` (người tổng hợp của Template `green_sm_fleet`) và
+ * `configs/environments/local/people-new-org.yaml` (admin của org trống `org-new` tạo từ Template khởi đầu, Spec 089). Người của các Template fixture test (`_sample*`) ở `testPersonas.ts`, chỉ thêm vào khi chạy Vitest
  * (`MODE=test`) hoặc E2E (`VITE_CAI_TEST_PERSONAS=1`, playwright.config.ts) — không hiện ở màn đăng nhập sản phẩm.
  *
  * Chọn chép tay thay vì sinh lúc build: màn đăng nhập phải có danh sách trước khi có danh tính để
  * gọi `GET /members`, và bundle FE không đọc file ngoài `apps/web`. `identities.test.ts` đối chiếu
- * hai danh sách với hai people file nên lệch là test fail. Tên hiển thị trong workspace lấy từ
+ * các danh sách với các people file nên lệch là test fail. Tên hiển thị trong workspace lấy từ
  * `GET /members` sau khi đăng nhập; đây **không** phải danh sách người dùng thật.
  */
 
@@ -34,12 +34,20 @@ export const ONBOARDING_PEOPLE: readonly DemoPerson[] = [
   { id: 'user-fleet-reporter', name: 'Chuyên viên báo cáo vận hành', org: 'org-green-sm' },
 ];
 
+/**
+ * Admin của org trống `org-new` (Spec 089): `npm run dev:all` tạo org này từ Template khởi đầu `templates/starter`, chỉ có
+ * admin và trợ lý quản trị; admin dựng Template từ đầu bằng trò chuyện với trợ lý hoặc tự sửa ở tab Template.
+ */
+export const NEW_ORG_PEOPLE: readonly DemoPerson[] = [
+  { id: 'user-new-admin', name: 'Quản trị tổ chức mới', org: 'org-new' },
+];
+
 /** Vitest (`MODE=test`) và E2E (`VITE_CAI_TEST_PERSONAS=1`) thêm người của Template fixture test. */
 export const TEST_PERSONAS_ENABLED = import.meta.env.MODE === 'test' || import.meta.env.VITE_CAI_TEST_PERSONAS === '1';
 
 export const SAMPLE_PEOPLE: readonly DemoPerson[] = TEST_PERSONAS_ENABLED
-  ? [...PRODUCT_PEOPLE, ...ONBOARDING_PEOPLE, ...TEST_PEOPLE]
-  : [...PRODUCT_PEOPLE, ...ONBOARDING_PEOPLE];
+  ? [...PRODUCT_PEOPLE, ...ONBOARDING_PEOPLE, ...NEW_ORG_PEOPLE, ...TEST_PEOPLE]
+  : [...PRODUCT_PEOPLE, ...ONBOARDING_PEOPLE, ...NEW_ORG_PEOPLE];
 
 /** Principal hệ thống trong people file (không phải người): ẩn ở màn đăng nhập và nhóm "Người" của danh bạ. */
 const SYSTEM_PRINCIPALS = new Set(SAMPLE_PEOPLE.filter((person) => person.system).map((person) => person.id));

@@ -1,0 +1,20 @@
+# Role của Template khởi đầu (Spec 089 §1): chỉ role quản trị. Role khác admin thêm khi dựng Template.
+roles:
+  - role_id: org-admin
+    title: Quản trị org
+    responsibilities: Quản trị org; dựng và sửa Template, người, quyền, kết nối; xử lý ticket
+    reports_to: null
+    permissions:
+      - {action: admin.view, resource: org:self}
+      - {action: role.manage, resource: org:self}
+      - {action: connector.manage, resource: org:self}
+      - {action: agent.create, resource: org:self}
+      - {action: ticket.create, resource: org:self}
+      - {action: ticket.manage, resource: org:self}
+      # Chỉ role này chạy được trợ lý quản trị; mọi quyền ghi là của admin chạy nó (template_update luôn chờ duyệt).
+      - {action: agent.execute, resource: agent:admin-assistant}
+      - {action: agent.read, resource: agent:admin-assistant}
+      - {action: agent.configure, resource: agent:admin-assistant}
+      - {action: task.read, resource: agent:admin-assistant}
+      - {action: memory.read, resource: agent:admin-assistant}
+      - {action: memory.write, resource: agent:admin-assistant}

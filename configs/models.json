@@ -35,6 +35,13 @@
       "max_input_tokens": 922000,
       "note": "Template green_sm_fleet: A05 NOTI_BOT (đánh giá quy tắc cảnh báo trong sandbox, soạn cảnh báo). Project Lead chọn."
     },
+    "model-admin-assistant": {
+      "provider": "openai",
+      "model": "gpt-5.6-terra",
+      "context_window_tokens": 1050000,
+      "max_input_tokens": 922000,
+      "note": "Template khởi đầu của org mới (Spec 089): trợ lý quản trị dựng Template từ đầu. Cùng model với gsm-admin-assistant (model-gsm-orchestrator)."
+    },
     "model-approval-classifier": {
       "provider": "openai",
       "model": "gpt-5.6-terra",

@@ -34,6 +34,7 @@
     "fleet:db:shift-cron": "uv run --env-file ../.env --directory backend python ../tools/fleet_db/shift_daily.py",
     "fleet:clock": "uv run --directory backend python ../tools/fleet_db/clock.py",
     "fleet:db:observe": "uv run --env-file ../.env --directory backend python ../tools/fleet_db/observe.py",
+    "org:create": "uv run --env-file ../.env --directory backend python -m template.cli create-org",
     "template:validate": "uv run --env-file ../.env --directory backend python -m template.cli validate",
     "template:export": "uv run --env-file ../.env --directory backend python -m template.cli export",
     "usage:report": "uv run --env-file ../.env --directory backend python -m task_services.usage_report",

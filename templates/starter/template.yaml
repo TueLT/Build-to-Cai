@@ -1,0 +1,10 @@
+# Template khởi đầu của org mới (Spec 089): tài sản của deployment, seed vào org chưa có Template bằng
+# `npm run org:create` (org nhận bản chép riêng rồi sửa tự do). Chỉ có role quản trị và trợ lý quản trị; phần còn lại admin
+# dựng bằng trò chuyện với trợ lý (skill setting-up-org) hoặc ở màn Template. Không chứa người: admin đầu tiên do lệnh tạo
+# org gắn vào role org-admin. `template_id` và `name` dưới đây là giá trị tạm, lệnh tạo org thay bằng của org.
+format_version: 3
+template_id: starter
+name: Tổ chức mới
+description: >-
+  Org vừa được tạo: admin trò chuyện với Admin assistant để dựng Template (role, người, agent, skill, phòng) hoặc tự thiết
+  lập ở màn Template.

@@ -1523,6 +1523,11 @@ export const vi = {
     askTicket: 'Nhờ {{name}} xử lý',
     promptRun: 'Phân tích run {{run}}: bước nào lỗi hoặc chậm, vì sao, và có nên chỉnh gì ở Template không?',
     promptTicket: 'Xem và xử lý ticket {{ref}}.',
+    setupTitle: 'Dựng tổ chức của bạn',
+    setupBody: 'Tổ chức mới chỉ có {{name}}. Trò chuyện để dựng Template từ đầu, hoặc tự thiết lập.',
+    setupChat: 'Trò chuyện với {{name}}',
+    setupManual: 'Tự thiết lập trong Template',
+    setupPrompt: 'Tổ chức của tôi vừa được tạo. Giúp tôi dựng Template từ đầu.',
   },
   tickets: {
     pickOne: 'Chọn một ticket ở danh sách để xem mô tả, trạng thái và bình luận.',
