@@ -85,9 +85,10 @@ def role_holders(conn: Connection, org_id: str, version: int, role_ids: tuple[st
         return []
     rows = conn.execute(
         select(role_memberships.c.principal_id).distinct()
-        .join(principals, principals.c.principal_id == role_memberships.c.principal_id)
+        .join(principals, (principals.c.org_id == role_memberships.c.org_id)
+              & (principals.c.principal_id == role_memberships.c.principal_id))
         .where(role_memberships.c.org_id == org_id, role_memberships.c.template_version == version,
-               role_memberships.c.role_id.in_(sorted(role_ids)), principals.c.org_id == org_id,
+               role_memberships.c.role_id.in_(sorted(role_ids)),
                principals.c.kind == "user", principals.c.status == "active")
     ).scalars().all()
     return sorted(rows)
@@ -125,7 +126,7 @@ def ensure_room_conversation(conn: Connection, org_id: str, room: Room) -> str:
     system = system_principal_id(org_id)
     conn.execute(pg_insert(principals).values(principal_id=system, org_id=org_id, kind="service",
                                               display_name=SYSTEM_DISPLAY_NAME)
-                 .on_conflict_do_nothing(index_elements=["principal_id"]))
+                 .on_conflict_do_nothing(index_elements=["org_id", "principal_id"]))
     conversation_id = room_conversation_id(org_id, room.id)
     conn.execute(pg_insert(conversations).values(
         conversation_id=conversation_id, org_id=org_id, created_by=system, target_agent_id=room.lead,
@@ -374,7 +375,7 @@ class PgMemberQuestions:
             if len(asked) >= limit:
                 return platform_message("member.limit", limit=str(limit))
         try:
-            context = self._platform.viewer(addressee)
+            context = self._platform.viewer(addressee, run.org_id)
             if context.org_id != run.org_id:
                 return platform_message("member.not_member", member=addressee)
             self._platform.authorize(context, Action.CONVERSATION_READ, ResourceType.CONVERSATION, addressee)
@@ -382,10 +383,13 @@ class PgMemberQuestions:
             return platform_message("member.not_member", member=addressee)
         return None
 
-    def display_name(self, principal_id: str) -> str:
+    def display_name(self, run_id: str, principal_id: str) -> str:
+        from persistence.schema import runs
+
         with self._engine.connect() as conn:
-            name = conn.execute(select(principals.c.display_name).where(
-                principals.c.principal_id == principal_id)).scalar_one_or_none()
+            name = conn.execute(select(principals.c.display_name).join(
+                runs, runs.c.org_id == principals.c.org_id).where(
+                runs.c.run_id == run_id, principals.c.principal_id == principal_id)).scalar_one_or_none()
         return name or principal_id
 
 
@@ -419,7 +423,7 @@ def notify_mentions(conn: Connection, *, org_id: str, conversation_id: str, mess
     mentioned = sorted({ref.split(":", 1)[1] for ref in addressed_to or []
                         if isinstance(ref, str) and ref.startswith("user:")} & members - {author_id})
     author = conn.execute(select(principals.c.display_name).where(
-        principals.c.principal_id == author_id)).scalar_one_or_none() or author_id
+        principals.c.org_id == org_id, principals.c.principal_id == author_id)).scalar_one_or_none() or author_id
     for recipient in mentioned:
         notify(conn, org_id=org_id, recipient_id=recipient, kind="room.mention",
                notification_id=f"ntf:mention:{message_id}:{recipient}", conversation_id=conversation_id,

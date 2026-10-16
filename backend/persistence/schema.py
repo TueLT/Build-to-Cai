@@ -224,11 +224,13 @@ template_def_blobs = Table(
 )
 
 # Danh tính nội bộ; mapping tới external IdP bổ sung khi có SSO (T05).
+# Spec 087 §7 (migration 0073): cùng `principal_id` có một dòng ở mỗi org mà người/agent thuộc về (khóa chính
+# `(principal_id, org_id)`); khóa ngoại vào bảng này luôn là `(org_id, principal_id)` qua ràng buộc unique bên dưới.
 principals = Table(
     "principals",
     metadata,
     Column("principal_id", Text, primary_key=True),
-    Column("org_id", Text, nullable=False),
+    Column("org_id", Text, primary_key=True),
     Column("kind", Text, nullable=False),
     Column("display_name", Text, nullable=False),
     Column("external_ref", Text),

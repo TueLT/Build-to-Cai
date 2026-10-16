@@ -2,7 +2,8 @@
 
 Template chỉ khai role; người (demo tổng hợp) của local nằm ở `configs/environments/local/people-green-sm.yaml`
 (test: `backend/tests/fixtures/people/people.yaml`), môi trường thật dùng file ngoài git. Một file có thể chứa nhiều org; seed chỉ lấy người của org
-đang seed. `principal_id` là danh tính toàn cục (bảng `principals`), nên phải duy nhất trong file.
+đang seed. Mỗi người khai một lần (`principal_id` duy nhất trong file). Người ở nhiều org (org gốc và space, Spec 087 §7) khai
+`memberships: [{org_id, role_ids, …}]` thay cho `org_id` + `role_ids`; file đọc vào thành một `Person` cho mỗi org.
 
 Người giám sát agent (S3): nếu `supervisor_role` chỉ có một người thì người đó giám sát; nếu có
 nhiều người thì bắt buộc khai trong `supervisors`, thiếu là lỗi.
@@ -12,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from template.errors import Issue, TemplateError, field_path, pydantic_issues
 from template.loader import read_yaml
@@ -37,10 +38,59 @@ class Person(_Model):
     responsibilities: str | None = None
 
 
+class Membership(_Model):
+    """Một org của người trong dạng `memberships` (Spec 087 §7): role và vị trí riêng theo org."""
+
+    org_id: Slug
+    role_ids: tuple[Slug, ...] = ()
+    reports_to: Slug | None = None
+    availability: Availability = "available"
+    position: str | None = None
+    responsibilities: str | None = None
+
+
+class PersonEntry(_Model):
+    """Một người trong file: dạng một org (`org_id` + `role_ids`…) hoặc dạng nhiều org (`memberships`)."""
+
+    principal_id: Slug
+    display_name: str
+    org_id: Slug | None = None
+    role_ids: tuple[Slug, ...] = ()
+    reports_to: Slug | None = None
+    availability: Availability = "available"
+    position: str | None = None
+    responsibilities: str | None = None
+    memberships: tuple[Membership, ...] = ()
+
+    @model_validator(mode="after")
+    def _one_form(self) -> "PersonEntry":
+        single = self.org_id is not None
+        if single == bool(self.memberships):
+            raise ValueError("khai org_id (một org) hoặc memberships (nhiều org), không cả hai")
+        if self.memberships and (self.role_ids or self.reports_to or self.position or self.responsibilities
+                                 or self.availability != "available"):
+            raise ValueError("dạng memberships khai role/vị trí trong từng membership")
+        orgs = [membership.org_id for membership in self.memberships]
+        if len(orgs) != len(set(orgs)):
+            raise ValueError("memberships trùng org")
+        return self
+
+    def persons(self) -> tuple[Person, ...]:
+        if self.org_id is not None:
+            return (Person.model_validate(self.model_dump(exclude={"memberships"})),)
+        return tuple(Person(principal_id=self.principal_id, display_name=self.display_name, **m.model_dump())
+                     for m in self.memberships)
+
+
 class SupervisorAssignment(_Model):
     org_id: Slug
     agent: Slug
     principal_id: Slug
+
+
+class _PeopleFileEntries(_Model):
+    people: tuple[PersonEntry, ...] = ()
+    supervisors: tuple[SupervisorAssignment, ...] = ()
 
 
 class PeopleFile(_Model):
@@ -69,18 +119,19 @@ def load_people_file(path: Path) -> PeopleFile:
     if issues:
         raise TemplateError(issues)
     try:
-        people = PeopleFile.model_validate({} if data is None else data)
+        entries = _PeopleFileEntries.model_validate({} if data is None else data)
     except ValidationError as exc:
         raise TemplateError(pydantic_issues(label, exc)) from None
     seen: set[str] = set()
     duplicates = []
-    for i, person in enumerate(people.people):
-        if person.principal_id in seen:
-            duplicates.append(Issue(label, field_path(("people", i, "principal_id")), f"principal_id '{person.principal_id}' trùng"))
-        seen.add(person.principal_id)
+    for i, entry in enumerate(entries.people):
+        if entry.principal_id in seen:
+            duplicates.append(Issue(label, field_path(("people", i, "principal_id")), f"principal_id '{entry.principal_id}' trùng"))
+        seen.add(entry.principal_id)
     if duplicates:
         raise TemplateError(duplicates)
-    return people
+    return PeopleFile(people=tuple(person for entry in entries.people for person in entry.persons()),
+                      supervisors=entries.supervisors)
 
 
 def bind_people(people: PeopleFile, template: Template, *, label: str = "people.yaml") -> tuple[MemberProfile, ...]:

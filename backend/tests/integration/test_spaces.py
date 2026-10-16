@@ -1,0 +1,237 @@
+"""Org con (space) mở từ màn Spaces của org gốc (Spec 087 §6, giai đoạn 2) trên PostgreSQL + HTTP thật.
+
+Org gốc dựng từ `_sample` có slot `kho` (phạm vi đọc Drive của stock-analyst). Admin (`org-admin`, có `space.manage`) mở
+hai space từ cùng định nghĩa với giá trị slot khác nhau; giảng viên là người của org gốc, ở space giữ `ops-manager`.
+"""
+
+import shutil
+import uuid
+from pathlib import Path
+
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from api.main import create_app
+from persistence.schema import audit_events, orgs, principals, routines, template_defs
+from task_services.platform import PlatformServices
+from template.loader import load_definition_dir
+from template.people import MemberProfile
+from template.repository import current_pin, load_template, policy_repository
+from template.store import TemplateStore
+from tests.template_fixtures import FIXTURE_TEMPLATES
+
+REPO = Path(__file__).resolve().parents[3]
+ADMIN, TEACHER_A, TEACHER_B, OUTSIDER = "user-sp-admin", "user-sp-teacher-a", "user-sp-teacher-b", "user-sp-outsider"
+ANALYST = "stock-analyst"
+V1 = "/api/v1/admin/spaces"
+
+
+def slotted_definition(tmp_path: Path):
+    directory = tmp_path / "_sample"
+    shutil.copytree(FIXTURE_TEMPLATES / "_sample", directory)
+    for name, change in (("template.yaml", lambda d: d.update(slots={"kho": {"type": "drive_folder"}})),
+                         (f"agents/{ANALYST}.yaml",
+                          lambda d: d.update(connector_scopes={"google-workspace": {"read": ["slot:kho"]}}))):
+        data = yaml.safe_load((directory / name).read_text(encoding="utf-8"))
+        change(data)
+        (directory / name).write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return load_definition_dir(directory)
+
+
+def user(principal_id: str, name: str, roles: list[str]) -> MemberProfile:
+    return MemberProfile(principal_id=principal_id, kind="user", display_name=name, position="Người mẫu",
+                         responsibilities="", reports_to_principal_id=None, supervisor_principal_id=None,
+                         availability="available", role_ids=tuple(roles))
+
+
+@pytest.fixture
+def root(engine, monkeypatch, tmp_path):
+    monkeypatch.setenv("CAI_DEV_IDENTITY", "1")
+    monkeypatch.setenv("CAI_ENV", "test")
+    monkeypatch.setenv("CAI_CONFIG_DIR", str(REPO / "configs"))
+    org = f"org-sp-{uuid.uuid4().hex[:8]}"
+    definition = slotted_definition(tmp_path)
+    template = definition.render(org, {"kho": "folder-root"})
+    people = (user(ADMIN, "Quản trị trường", ["org-admin", "ops-manager"]), user(TEACHER_A, "Giảng viên A", []),
+              user(TEACHER_B, "Giảng viên B", ["reviewer"]))
+    agents = tuple(MemberProfile(principal_id=a.member_id, kind="agent", display_name=a.display_name,
+                                 position=a.position, responsibilities="", reports_to_principal_id=None,
+                                 supervisor_principal_id=ADMIN, availability="available", role_ids=())
+                   for a in template.agents)
+    TemplateStore(engine).seed(template, people + agents, created_by="test", definition=definition,
+                               slot_values={"kho": "folder-root"})
+    services = PlatformServices(engine, policies=policy_repository(engine))
+    app = create_app()
+    app.state.services = services
+    with TestClient(app) as client:
+        yield client, org
+
+
+def h(principal: str, org: str | None = None) -> dict[str, str]:
+    return {"X-Dev-User": principal, "Idempotency-Key": uuid.uuid4().hex} | ({"X-CAI-Org": org} if org else {})
+
+
+def template_id(engine, org: str) -> str:
+    with engine.connect() as conn:
+        return conn.execute(select(orgs.c.template_id).where(orgs.c.org_id == org)).scalar_one()
+
+
+@pytest.fixture
+def two_spaces(root, engine):
+    client, org = root
+    tid = template_id(engine, org)
+    spaces = []
+    for name, kho, members in (("Lớp Đại cương A", "folder-a", [(TEACHER_A, ["ops-manager"])]),
+                               ("Lớp B", "folder-b", [(TEACHER_A, ["ops-manager"]), (TEACHER_B, ["ops-manager"])])):
+        response = client.post(V1, headers=h(ADMIN, org), json={
+            "name": name, "template_id": tid, "slot_values": {"kho": kho},
+            "members": [{"member_id": member, "role_ids": roles} for member, roles in members]})
+        assert response.status_code == 201, response.text
+        spaces.append(response.json())
+    return client, org, spaces
+
+
+def analyst_reads(engine, org: str) -> list[str]:
+    with engine.connect() as conn:
+        template = load_template(conn, org, current_pin(conn, org).version)
+    agent = next(a for a in template.agents if a.member_id == ANALYST)
+    return list(agent.connector_scopes["google-workspace"].read)
+
+
+def test_two_spaces_from_one_template_each_with_own_slot_agents_and_routines(two_spaces, engine):
+    client, org, (a, b) = two_spaces
+    assert a["org_id"] == f"{org}-lop-dai-cuong-a" and b["org_id"] == f"{org}-lop-b" and a["disabled_agents"] == []
+    assert (analyst_reads(engine, a["org_id"]), analyst_reads(engine, b["org_id"])) == (["folder-a"], ["folder-b"])
+    with engine.connect() as conn:
+        for space in (a, b):
+            row = conn.execute(select(orgs).where(orgs.c.org_id == space["org_id"])).mappings().one()
+            assert (row["parent_org_id"], row["template_owner_org_id"], row["slot_values"]) == (
+                org, org, {"kho": "folder-a" if space is a else "folder-b"})
+            statuses = dict(conn.execute(select(principals.c.principal_id, principals.c.status).where(
+                principals.c.org_id == space["org_id"])).all())
+            assert statuses[ANALYST] == "active" and statuses[TEACHER_A] == "active" and ADMIN not in statuses
+            routine = conn.execute(select(routines.c.creator_id, routines.c.enabled).where(
+                routines.c.org_id == space["org_id"])).one()
+            # Lớp B có hai người giữ ops-manager: người có id nhỏ nhất giám sát agent.
+            assert routine == (TEACHER_A, True)
+        # Org con không ghi định nghĩa: định nghĩa chỉ thuộc org cha.
+        assert conn.execute(select(template_defs.c.owner_org_id).where(
+            template_defs.c.owner_org_id.in_([a["org_id"], b["org_id"]]))).first() is None
+        events = conn.execute(select(audit_events.c.org_id).where(
+            audit_events.c.event == "space.opened", audit_events.c.resource_id == a["org_id"])).scalars().all()
+    assert sorted(events) == sorted([org, a["org_id"]])
+
+    listing = client.get(V1, headers=h(ADMIN, org)).json()
+    items = {item["org_id"]: item for item in listing["items"]}
+    assert set(items) == {a["org_id"], b["org_id"]}
+    assert items[b["org_id"]]["members"] == [
+        {"principal_id": TEACHER_A, "display_name": "Giảng viên A", "role_ids": ["ops-manager"]},
+        {"principal_id": TEACHER_B, "display_name": "Giảng viên B", "role_ids": ["ops-manager"]}]
+    assert items[a["org_id"]]["run_count"] == 0 and items[a["org_id"]]["version"] == 1
+    assert {p["principal_id"]: p["blocked"] for p in listing["people"]} == {
+        ADMIN: True, TEACHER_A: False, TEACHER_B: False}
+    assert [t["slots"] for t in listing["templates"]] == [
+        [{"name": "kho", "type": "drive_folder", "required": True, "description": ""}]]
+
+    # Giảng viên A ở hai space: chọn space bằng header, dùng được agent của space.
+    memberships = client.get("/api/v1/auth/memberships", headers=h(TEACHER_A)).json()["items"]
+    assert [(m["org_id"], m["parent_org_id"]) for m in memberships] == [
+        (org, None), (a["org_id"], org), (b["org_id"], org)]
+    agents = client.get("/api/v1/agents", headers=h(TEACHER_A, a["org_id"]))
+    assert agents.status_code == 200 and ANALYST in {item["agent_id"] for item in agents.json()["items"]}
+
+
+def test_missing_slot_is_422_and_writes_nothing(root, engine):
+    client, org = root
+    response = client.post(V1, headers=h(ADMIN, org), json={
+        "name": "Thiếu slot", "template_id": template_id(engine, org), "members": [
+            {"member_id": TEACHER_A, "role_ids": ["ops-manager"]}]})
+    assert response.status_code == 422 and response.json()["code"] == "slot_missing"
+    with engine.connect() as conn:
+        assert conn.execute(select(orgs.c.org_id).where(orgs.c.parent_org_id == org)).first() is None
+
+
+def test_upgrading_one_space_leaves_the_other_on_its_version(two_spaces, engine):
+    client, org, (a, b) = two_spaces
+    with engine.begin() as conn:
+        template = load_template(conn, org, current_pin(conn, org).version)
+        changed = template.model_copy(update={"name": "Bản sửa của trường"})
+        TemplateStore.append_edited_version(conn, changed, base_version=current_pin(conn, org).version,
+                                            created_by="test")
+    items = {i["org_id"]: i for i in client.get(V1, headers=h(ADMIN, org)).json()["items"]}
+    assert (items[a["org_id"]]["version"], items[a["org_id"]]["latest_version"]) == (1, 2)
+    before = items[a["org_id"]]["template_version"]
+    upgraded = client.patch(f"{V1}/{a['org_id']}", headers=h(ADMIN, org),
+                            json={"version": 2, "expected_template_version": before})
+    assert upgraded.status_code == 200, upgraded.text
+    assert upgraded.json()["template_version"] == before + 1
+    stale = client.patch(f"{V1}/{a['org_id']}", headers=h(ADMIN, org),
+                         json={"name": "Đổi tên", "expected_template_version": before})
+    assert stale.status_code == 409
+    with engine.connect() as conn:
+        names = dict(conn.execute(select(orgs.c.org_id, orgs.c.template_version).where(
+            orgs.c.org_id.in_([a["org_id"], b["org_id"]]))).all())
+        assert names == {a["org_id"]: 2, b["org_id"]: 1}
+        assert load_template(conn, a["org_id"], current_pin(conn, a["org_id"]).version).name == "Bản sửa của trường"
+    # Người giữ nguyên qua version mới; slot vẫn là của space.
+    assert analyst_reads(engine, a["org_id"]) == ["folder-a"]
+    assert client.get("/api/v1/agents", headers=h(TEACHER_A, a["org_id"])).status_code == 200
+
+
+def test_space_cannot_write_the_template(two_spaces):
+    """Người giữ `org-admin` trong space đọc được cấu hình nhưng mọi đường ghi định nghĩa trả 409; không quản lý space."""
+    client, org, (a, _) = two_spaces
+    version = client.get(f"{V1}", headers=h(ADMIN, org)).json()["items"][0]["template_version"]
+    granted = client.put(f"{V1}/{a['org_id']}/members", headers=h(ADMIN, org), json={
+        "members": [{"member_id": TEACHER_A, "role_ids": ["ops-manager", "org-admin"]}],
+        "expected_template_version": version})
+    assert granted.status_code == 200, granted.text
+    config = client.get("/api/v1/admin/template-config", headers=h(TEACHER_A, a["org_id"]))
+    assert config.status_code == 200
+    root_config = client.get("/api/v1/admin/template-config", headers=h(ADMIN, org)).json()
+    assert config.json()["managed_by"] and root_config["managed_by"] is None
+    agents = config.json()["content"]["agents"]
+    agents[0]["display_name"] = "Đổi tên trong space"
+    saved = client.put("/api/v1/admin/template-config", headers=h(TEACHER_A, a["org_id"]), json={
+        "expected_template_version": config.json()["template_version"], "agents": agents})
+    assert saved.status_code == 409 and saved.json()["code"] == "template_managed_by_parent"
+    nested = client.get(V1, headers=h(TEACHER_A, a["org_id"]))
+    assert nested.status_code == 403 and "space_requires_root_org" in nested.json()["message"]
+
+
+def test_admin_is_walled_off_from_space_content_and_membership(two_spaces):
+    client, org, (a, _) = two_spaces
+    denied = client.get("/api/v1/conversations", headers=h(ADMIN, a["org_id"]))
+    assert denied.status_code == 403 and "org_not_member" in denied.json()["message"]
+    version = client.get(V1, headers=h(ADMIN, org)).json()["items"][0]["template_version"]
+    walled = client.put(f"{V1}/{a['org_id']}/members", headers=h(ADMIN, org), json={
+        "members": [{"member_id": TEACHER_A, "role_ids": ["ops-manager"]}, {"member_id": ADMIN, "role_ids": []}],
+        "expected_template_version": version})
+    assert walled.status_code == 409 and ADMIN in walled.json()["message"]
+    outsider = client.put(f"{V1}/{a['org_id']}/members", headers=h(ADMIN, org), json={
+        "members": [{"member_id": OUTSIDER, "role_ids": []}], "expected_template_version": version})
+    assert outsider.status_code == 422
+    assert client.get(V1, headers=h(TEACHER_A, org)).status_code == 403
+
+
+def test_members_change_and_disabling_a_space(two_spaces, engine):
+    client, org, (a, _) = two_spaces
+    version = {i["org_id"]: i for i in client.get(V1, headers=h(ADMIN, org)).json()["items"]}[a["org_id"]][
+        "template_version"]
+    # Bỏ người giữ ops-manager: agent không còn người giám sát nên tắt trong space; người bị bỏ không vào được nữa.
+    changed = client.put(f"{V1}/{a['org_id']}/members", headers=h(ADMIN, org), json={
+        "members": [{"member_id": TEACHER_B, "role_ids": ["reviewer"]}], "expected_template_version": version})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["disabled_agents"] == sorted(["policy-reader", "sample-orchestrator", ANALYST])
+    assert client.get("/api/v1/agents", headers=h(TEACHER_A, a["org_id"])).status_code == 403
+    with engine.connect() as conn:
+        assert conn.execute(select(routines.c.enabled).where(routines.c.org_id == a["org_id"])).scalar_one() is False
+
+    disabled = client.patch(f"{V1}/{a['org_id']}", headers=h(ADMIN, org), json={
+        "status": "disabled", "expected_template_version": changed.json()["template_version"]})
+    assert disabled.status_code == 200, disabled.text
+    memberships = client.get("/api/v1/auth/memberships", headers=h(TEACHER_B)).json()["items"]
+    assert a["org_id"] not in {m["org_id"] for m in memberships}
+    assert client.get("/api/v1/agents", headers=h(TEACHER_B, a["org_id"])).status_code == 403

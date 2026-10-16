@@ -2045,7 +2045,7 @@ def build_agent_graph(
         addressee = outcome.addressee
         name = None
         if addressee is not None and member_questions is not None:
-            name = safely(lambda: member_questions.display_name(addressee), "member_display_name")
+            name = safely(lambda: member_questions.display_name(state["run_id"], addressee), "member_display_name")
         choices = [item.model_dump(mode="json") for item in outcome.choices] if outcome.choices else None
         return {"input_revision": state.get("input_revision", 0) + 1, "input_question": outcome.question,
                 "input_choices": choices, "input_addressee": addressee, "input_addressee_name": name or addressee}

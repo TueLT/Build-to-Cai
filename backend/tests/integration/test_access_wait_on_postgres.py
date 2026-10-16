@@ -65,7 +65,7 @@ def test_leaf_access_wait_reply_retry_after_restart_and_current_wait_binding(cha
                         leaf: build_agent_graph(model=model, metrics=metrics, checkpointer=saver)},
                 runs=PgRunStore(chat.engine), assignments=PgAssignmentStore(chat.engine), child_scopes=Scopes())
             yield Worker(chat.engine, services=chat.services, policies=chat.policies, org_id=chat.org,
-                coordinator_for_agent=lambda agent: coordinator)  # graph hợp nhất: một family đẩy mọi run
+                coordinator_for_agent=lambda _org, agent: coordinator)  # graph hợp nhất: một family đẩy mọi run
 
     request = chat.send("Đọc số liệu fixture")
     with worker() as instance:

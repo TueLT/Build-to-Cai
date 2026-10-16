@@ -326,7 +326,8 @@ def plan_update(engine, org: str, fields: dict[str, Any]) -> UpdatePlan:
         created = [change.get("id") for change in lifecycle if change.get("op") == "create" and change.get("id")]
         with engine.connect() as conn:
             taken = {row[0] for row in conn.execute(
-                select(principals.c.principal_id).where(principals.c.principal_id.in_(created)))} if created else set()
+                select(principals.c.principal_id).where(principals.c.org_id == org,
+                                                        principals.c.principal_id.in_(created)))} if created else set()
         agent_ops, op_items = _plan_agent_ops(working, pin.version, lifecycle, taken)
     items = []
     for section, item_id, kind in touched:

@@ -56,6 +56,7 @@ roles:
       - {action: connector.manage, resource: org:self}
       - {action: agent.create, resource: org:self}
       - {action: role.manage, resource: org:self}
+      - {action: space.manage, resource: org:self}
       - {action: agent.execute, resource: agent:sample-orchestrator}
       - {action: agent.read, resource: agent:sample-orchestrator}
       - {action: agent.configure, resource: agent:sample-orchestrator}

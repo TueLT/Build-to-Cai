@@ -31,19 +31,21 @@ from datetime import timedelta
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import delete, func, insert, or_, select, update
 
 from domain.canonical import content_digest
 from governance.auth.actions import Action, ResourceType
 from integrations.google_signin import GoogleSigninClient, SigninError, authorization_url, default_client, sha256_hex
 from persistence.audit import UNKNOWN_ORG_ID, append_audit
 from persistence.google_identities import by_email, by_sub, identities_of, store_sub
-from persistence.schema import google_signin_states, principals, user_sessions
+from persistence.orgs import root_org
+from persistence.schema import google_signin_states, orgs, principals, user_sessions
 from runtime_config import (
     SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, GoogleSigninSettings, deployment_environment,
     google_signin_settings, session_secret,
 )
 from task_services.connectors import ConnectorServices
+from task_services.org_context import requested_org, reset_requested_org, set_requested_org
 from task_services.platform import PlatformServices, utcnow
 
 SESSION_COOKIE = "cai_session"
@@ -285,9 +287,35 @@ class AuthServices:
             name = conn.execute(select(principals.c.display_name).where(
                 principals.c.org_id == context.org_id,
                 principals.c.principal_id == context.initiator_user_id)).scalar_one()
-            identity = identities_of(conn, context.org_id, [context.initiator_user_id]).get(context.initiator_user_id)
+            # Tài khoản Google chỉ ghi ở org gốc của người đó (Spec 087 §7).
+            identity = identities_of(conn, root_org(conn, context.org_id),
+                                     [context.initiator_user_id]).get(context.initiator_user_id)
         return {"principal_id": context.initiator_user_id, "org_id": context.org_id, "display_name": name,
                 "auth_method": auth_method, "google_email": identity.email if identity is not None else None}
+
+    def memberships(self, caller: str) -> dict[str, Any]:
+        """Các org người dùng là thành viên active (org gốc và space, Spec 087 §7) cho bộ chuyển org của web; org gốc
+        trước. `current` = org của request này (header `X-CAI-Org`, mặc định org gốc).
+
+        Org trong header không còn hợp lệ (người đã rời space) không làm route này lỗi: web cần danh sách để quay về
+        org gốc. Quyền đọc kiểm ở org gốc; `current` chỉ đúng với org header khi người còn là thành viên."""
+        requested = requested_org()
+        token = set_requested_org(None)
+        try:
+            context = self.services.viewer(caller)
+        finally:
+            reset_requested_org(token)
+        self.services.authorize(context, Action.IDENTITY_READ, ResourceType.IDENTITY, context.initiator_user_id)
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                select(principals.c.org_id, orgs.c.name, orgs.c.parent_org_id)
+                .outerjoin(orgs, orgs.c.org_id == principals.c.org_id)
+                .where(principals.c.principal_id == context.initiator_user_id, principals.c.kind == "user",
+                       principals.c.status == "active", or_(orgs.c.status.is_(None), orgs.c.status == "active"))
+                .order_by(orgs.c.parent_org_id.is_not(None), principals.c.created_at, principals.c.org_id)
+            ).all()
+        return {"items": [{"org_id": row.org_id, "name": row.name or row.org_id, "parent_org_id": row.parent_org_id,
+                           "current": row.org_id == (requested or context.org_id)} for row in rows]}
 
     def logout(self, token: str | None) -> bool:
         """Thu hồi phiên của cookie (nếu còn hiệu lực); True = có phiên bị thu hồi."""
@@ -296,7 +324,7 @@ class AuthServices:
         resolved = resolve_session(self.engine, token)
         if resolved is None:
             return False
-        context = self.services.viewer(resolved.principal_id)
+        context = self.services.viewer(resolved.principal_id, resolved.org_id)
         digest = content_digest({"operation": "auth.logout", "session_id": resolved.session_id,
                                  "requester": resolved.principal_id})
         self.services.authorize(context, Action.IDENTITY_LINK, ResourceType.IDENTITY, resolved.principal_id,

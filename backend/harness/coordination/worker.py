@@ -73,9 +73,11 @@ from persistence.schema import (
     routine_occurrences, routines, tasks, turn_requests,
 )
 from domain.canonical import proposal_content_digest
+from task_services.org_context import acting_in_org
 from task_services.platform import Denied, PlatformServices, reply_payload
 
-CoordinatorFactory = Callable[[str], Coordinator]
+# (org_id, agent_id) → coordinator; org là org của request/run (Spec 087 §7: agent cùng id ở nhiều org).
+CoordinatorFactory = Callable[[str, str], Coordinator]
 logger = logging.getLogger("cai.worker")
 
 # Giá trị Project Lead duyệt 25/09/2026 (B5); runner đọc `CAI_WORKER_MAX_ATTEMPTS`.
@@ -190,7 +192,8 @@ class Worker:
             return None
         token = claimed.fencing_token
         try:
-            with self._heartbeat(claimed.request_id, token):
+            # Spec 087 §7: lượt làm việc trong org của request (requester có thể ở nhiều org).
+            with self._heartbeat(claimed.request_id, token), acting_in_org(claimed.org_id):
                 processed = self._process(claimed)
         except LeaseLost:
             return self._lease_lost(claimed.request_id, token, None)
@@ -245,7 +248,16 @@ class Worker:
         return Processed(request_id=request_id, run_id=run_id, status="abandoned", reason=LEASE_LOST)
 
     def _in_pass(self, run_id: str, work: Callable[[], Processed | None]) -> Processed | None:
-        """Chạy một lượt resume dưới lease của request gốc; None nếu worker khác đang giữ lượt."""
+        """Chạy một lượt resume dưới lease của request gốc; None nếu worker khác đang giữ lượt. Lượt làm việc trong org
+        của run (Spec 087 §7), để context của requester dựng trong lượt ở đúng org đó."""
+        with acting_in_org(self._run_org(run_id)):
+            return self._pass(run_id, work)
+
+    def _run_org(self, run_id: str) -> str | None:
+        with self._engine.connect() as conn:
+            return conn.execute(select(runs.c.org_id).where(runs.c.run_id == run_id)).scalar_one_or_none()
+
+    def _pass(self, run_id: str, work: Callable[[], Processed | None]) -> Processed | None:
         request_id = self._root_request_id(run_id)
         if request_id is None:
             # Run không thuộc request (không có slot/lease): lỗi chỉ log, không chặn item khác.
@@ -1008,7 +1020,9 @@ class Worker:
         của chính nó trong family của snapshot đã pin; Spec 015)."""
         if self._coordinator_for_run is not None:
             return self._coordinator_for_run(run_id)
-        return self._coordinator_for_agent(self._agent_of(run_id))
+        with self._engine.connect() as conn:
+            row = conn.execute(select(runs.c.org_id, runs.c.agent_id).where(runs.c.run_id == run_id)).one()
+        return self._coordinator_for_agent(row.org_id, row.agent_id)
 
     def _fail_missing_config(self, run_id, exc: MissingRunConfiguration | None = None, *, code=None, message=None):
         """Kết thúc run (và mọi run cha tới run gốc) không chạy tiếp được, giải phóng request.
@@ -1088,7 +1102,7 @@ class Worker:
         scope_ref = self._services.prepare_execution_scope(
             org_id=claimed.org_id, requester_id=claimed.requester_id, agent_id=claimed.target_agent_id
         )
-        coordinator = self._coordinator_for_agent(claimed.target_agent_id)
+        coordinator = self._coordinator_for_agent(claimed.org_id, claimed.target_agent_id)
         run = coordinator.start_run(
             org_id=claimed.org_id,
             initiator_id=claimed.requester_id,
@@ -1283,10 +1297,6 @@ class Worker:
         if self._queue.finish(org_id=run.org_id, request_id=run.request_id, expected_version=request.version,
                               fencing_token=token):
             self._after_turn(run.request_id)
-
-    def _agent_of(self, run_id: str) -> str:
-        with self._engine.connect() as conn:
-            return conn.execute(select(runs.c.agent_id).where(runs.c.run_id == run_id)).scalar_one()
 
     def _runs_status(self, run_id: str) -> str:
         with self._engine.connect() as conn:

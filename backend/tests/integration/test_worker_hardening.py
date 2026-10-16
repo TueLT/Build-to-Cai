@@ -102,7 +102,7 @@ def succeed(store, run):
 
 def worker_for(e, on_start=succeed, **kwargs):
     return Worker(e["engine"], services=e["platform"], policies=e["policies"], org_id=e["org"],
-                  coordinator_for_agent=lambda agent: FakeCoordinator(e["engine"], agent, on_start), **kwargs)
+                  coordinator_for_agent=lambda _org, agent: FakeCoordinator(e["engine"], agent, on_start), **kwargs)
 
 
 def conversation(e, agent=None):
@@ -391,7 +391,7 @@ def test_poisoned_resume_item_does_not_block_other_items(env):
         return FakeCoordinator(e["engine"], e["agent"], succeed)
 
     worker = Worker(e["engine"], services=e["platform"], policies=e["policies"], org_id=e["org"], max_attempts=3,
-                    coordinator_for_agent=lambda agent: FakeCoordinator(e["engine"], agent, succeed),
+                    coordinator_for_agent=lambda _org, agent: FakeCoordinator(e["engine"], agent, succeed),
                     coordinator_for_run=coordinator_for_run)
     first = {item.run_id: item.status for item in worker.resume_decided_runs()}
     assert first == {poisoned_run: "retrying", healthy_run: "succeeded"}

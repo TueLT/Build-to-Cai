@@ -95,14 +95,14 @@ def test_seed_syncs_agent_principals_and_routines(engine):
     content["triggers"] = []
     seed(engine, Template.model_validate(content))
     with engine.connect() as conn:
-        assert conn.execute(select(principals.c.status).where(principals.c.principal_id == READER)).scalar_one() == "disabled"
+        assert conn.execute(select(principals.c.status).where(principals.c.org_id == ORG, principals.c.principal_id == READER)).scalar_one() == "disabled"
         dropped = conn.execute(select(routines).where(routines.c.routine_id == ROUTINE)).mappings().one()
     assert not dropped["enabled"] and dropped["next_scheduled_at"] is None and dropped["version"] == routine["version"] + 1
     assert READER not in effective_registry(engine, CONFIG, ORG).agents()
 
     seed(engine, base)
     with engine.connect() as conn:
-        assert conn.execute(select(principals.c.status).where(principals.c.principal_id == READER)).scalar_one() == "active"
+        assert conn.execute(select(principals.c.status).where(principals.c.org_id == ORG, principals.c.principal_id == READER)).scalar_one() == "active"
         restored = conn.execute(select(routines).where(routines.c.routine_id == ROUTINE)).mappings().one()
     assert restored["enabled"] and restored["creator_id"] == MANAGER and restored["conversation_id"] == routine["conversation_id"]
 

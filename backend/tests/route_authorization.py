@@ -149,6 +149,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # của cookie chính request gửi (không có cookie → 200, signed_out false), không đụng phiên của người khác.
     ("GET", f"{V1}/auth/me"): Expectation(200, f"{V1}/auth/me", reason=(
         "200: owner rule S2 — chỉ trả danh tính của chính viewer (identity.read trên principal của mình).")),
+    # Spec 087 §7: org của chính viewer cho bộ chuyển org, cùng quyền như /auth/me.
+    ("GET", f"{V1}/auth/memberships"): Expectation(200, f"{V1}/auth/memberships", reason=(
+        "200: org của chính viewer (identity.read trên principal của mình, owner rule S2); luôn có org hiện tại.")),
     ("GET", f"{V1}/templates/current"): Expectation(200, f"{V1}/templates/current", reason=(
         "200: tóm tắt Template (role, danh bạ agent) cho mọi member; corpus/effect/chi tiết agent lọc theo quyền.")),
     # --- Phòng (Spec 055 slice 4) ---
@@ -272,6 +275,14 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/members/{{member_id}}", {"display_name": "Tên sửa", "expected_template_version": 1}),
     ("DELETE", f"{V1}/admin/members/{{member_id}}"): Expectation(
         403, f"{V1}/admin/members/{{member_id}}", params={"expected_template_version": 1}),
+    # --- Spaces (Spec 087 §6): mọi route cần space.manage trên org gốc của caller ---
+    ("GET", f"{V1}/admin/spaces"): Expectation(403, f"{V1}/admin/spaces"),
+    ("POST", f"{V1}/admin/spaces"): Expectation(
+        403, f"{V1}/admin/spaces", {"name": "Space mới", "template_id": "sample-template"}),
+    ("PATCH", f"{V1}/admin/spaces/{{org_id}}"): Expectation(
+        403, f"{V1}/admin/spaces/org-sample-space", {"name": "Tên mới", "expected_template_version": 1}),
+    ("PUT", f"{V1}/admin/spaces/{{org_id}}/members"): Expectation(
+        403, f"{V1}/admin/spaces/org-sample-space/members", {"members": [], "expected_template_version": 1}),
     # --- Yêu cầu sửa Template (Spec 058): gửi cần template.propose; danh sách cần admin.view hoặc template.propose ---
     ("GET", f"{V1}/template-changes"): Expectation(403, f"{V1}/template-changes"),
     ("POST", f"{V1}/template-changes"): Expectation(

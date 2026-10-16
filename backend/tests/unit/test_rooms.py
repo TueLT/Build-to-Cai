@@ -145,7 +145,7 @@ class FakeMemberQuestions:
         self.asked.append((run_id, addressee))
         return self.problems.get(addressee)
 
-    def display_name(self, principal_id: str) -> str:
+    def display_name(self, run_id: str, principal_id: str) -> str:
         return {"user-xuong": "Trưởng xưởng FIXTURE"}.get(principal_id, principal_id)
 
 

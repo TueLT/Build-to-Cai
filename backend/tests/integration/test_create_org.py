@@ -4,7 +4,8 @@ Org vừa tạo chỉ có admin đầu tiên (role `org-admin`) và trợ lý qu
 kết), thấy trợ lý trong danh bạ và tự thêm agent mới bằng tool của trợ lý (không escalation). Danh mục test có thêm mục
 `google-personal` cho tool `personal_drive_*` của trợ lý. Không gọi model/network thật.
 
-Id agent còn là danh tính toàn cục tới Spec 087 giai đoạn 2, nên cả module chỉ tạo một org từ Template khởi đầu.
+Từ Spec 087 giai đoạn 2, principals có khóa `(principal_id, org_id)`: nhiều org tạo từ Template khởi đầu cùng có agent
+`admin-assistant`.
 """
 
 import pytest
@@ -13,7 +14,7 @@ from sqlalchemy import select
 from harness.coordination import runner
 from harness.runtime.types import FinalOutcome, ToolCallOutcome
 from persistence.checkpoint import postgres_checkpointer
-from persistence.schema import audit_events, google_identities, template_current
+from persistence.schema import audit_events, google_identities, principals, template_current
 from template import cli
 from tests.fleet_support import PERSONAL_ENTRY, PERSONAL_ID
 from tests.mcp_support import use_directory
@@ -142,3 +143,13 @@ def test_people_file_needs_an_org_admin(engine, org_cli, tmp_path, capsys):
     assert current_version(engine, "org-no-admin") is None
     assert org_cli("--org", "org-no-admin") == 1
     assert "Cần --admin và --admin-name" in capsys.readouterr().err
+
+
+def test_two_orgs_from_the_starter_template_each_have_the_assistant(engine, org_cli):
+    """Spec 087 §7: id agent không còn là danh tính toàn cục, nên org thứ hai từ Template khởi đầu không còn bị từ chối."""
+    for suffix in ("a", "b"):
+        assert org_cli("--org", f"org-starter-two-{suffix}", "--admin", f"user-starter-two-{suffix}",
+                       "--admin-name", "Admin thử") == 0
+    with engine.connect() as conn:
+        orgs = conn.execute(select(principals.c.org_id).where(principals.c.principal_id == ASSISTANT)).scalars().all()
+    assert {"org-starter-two-a", "org-starter-two-b"} <= set(orgs)

@@ -125,7 +125,8 @@ def main(argv: list[str] | None = None) -> int:
             if changes:
                 print(f"  principals {principal_id}: {changes}")
                 if args.yes:
-                    conn.execute(update(principals).where(principals.c.principal_id == principal_id)
+                    conn.execute(update(principals).where(principals.c.org_id == args.org,
+                                                          principals.c.principal_id == principal_id)
                                  .values(**changes, version=principals.c.version + 1))
         # 4. Định nghĩa ghim theo base.
         if args.yes:

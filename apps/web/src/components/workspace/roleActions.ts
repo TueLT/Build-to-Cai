@@ -9,4 +9,6 @@ export const ROLE_ACTIONS: Record<string, string[]> = {
   'template.propose': ['org'],
   // Spec 065: ticket của platform (tạo / xử lý), cấp trên org.
   'ticket.create': ['org'], 'ticket.manage': ['org'],
+  // Spec 087 §6: mở và quản lý space (org con), cấp trên org gốc.
+  'space.manage': ['org'],
 };

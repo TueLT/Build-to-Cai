@@ -55,6 +55,7 @@ class TemplateConfigView(ContractModel):
     template_id: OpaqueId
     template_version: int = Field(ge=1)
     digest: str = Field(min_length=1)
+    managed_by: str | None = Field(default=None, description="Tên org cha khi org là space: Template chỉ đọc (Spec 087 §5)")
     content: TemplateConfigContent
     options: TemplateConfigOptions
 

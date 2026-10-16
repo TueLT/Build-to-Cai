@@ -224,9 +224,10 @@ Màn Template, màn Agents, tab Role và tab Kết nối giữ nguyên, là lố
 
 - Không đổi API, event, tool schema hay schema DB; không có migration.
 - Dùng định nghĩa định dạng 3 và seed của Spec 087 giai đoạn 1 (đã merge, PR #209).
-- **Id agent toàn cục:** đến khi Spec 087 giai đoạn 2 đổi `principals` sang khóa `(org_id, principal_id)`, mỗi deployment chỉ tạo
-  được một org từ Template khởi đầu; org thứ hai gặp `PrincipalConflict` vì trùng `admin-assistant`, và lệnh báo lỗi rõ. Không
-  đổi tên agent theo org (cách của Spec 071) vì giai đoạn 2 bỏ được giới hạn này.
+- **Id agent toàn cục (đã bỏ):** lúc viết spec này, mỗi deployment chỉ tạo được một org từ Template khởi đầu vì trùng
+  `admin-assistant`. Spec 087 giai đoạn 2 (migration 0073) đổi `principals` sang khóa `(principal_id, org_id)`, nên nhiều org
+  cùng tạo được từ Template khởi đầu (`test_two_orgs_from_the_starter_template_each_have_the_assistant`). Không đổi tên agent
+  theo org (cách của Spec 071).
 - Skill `creating-skills` và `choices` của `ask_requester` đến từ PR #210 (Spec 086, 088; đã merge).
 
 ## Acceptance criteria

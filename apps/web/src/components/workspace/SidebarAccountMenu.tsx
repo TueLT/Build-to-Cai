@@ -1,21 +1,28 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { ChevronsUpDown, LogOut, Settings } from 'lucide';
+import { Check, ChevronsUpDown, LogOut, Settings } from 'lucide';
 import { MorphIcon } from '../common/MorphIcon';
 import type { Persona } from '../../types/cai-workspace';
+import type { OrgMembership } from '../../api/client';
+
+const MENU_ITEMS = '[role="menuitem"], [role="menuitemradio"]';
 
 /**
  * Chân sidebar: bấm thẻ tài khoản (thu gọn: avatar) mở menu nhỏ — tên, mã đăng nhập, Cài đặt, Đăng xuất — như Linear/Slack,
  * thay cho nút Đăng xuất đứng riêng (dễ bấm nhầm). Menu vẽ ra body (fixed) để không bị thanh 64px hay vùng cuộn cắt: bản đầy
  * đủ mở lên trên thẻ, bản thu gọn mở sang phải avatar. Esc hoặc bấm ra ngoài thì đóng; mũi tên lên/xuống chuyển mục.
+ * Người ở nhiều org (Spec 087 §7: org gốc và space) chọn org đang làm việc ngay trong menu này.
  */
-export function SidebarAccountMenu({ persona, rail, onOpenSettings, onLogout }: {
+export function SidebarAccountMenu({ persona, rail, onOpenSettings, onLogout, orgs = [], onSwitchOrg }: {
   persona: Persona;
   rail: boolean;
   /** Không truyền thì menu không có mục Cài đặt. */
   onOpenSettings?: () => void;
   onLogout: () => void;
+  /** Org của người dùng (org gốc trước); từ hai org trở lên thì menu có mục chọn org. */
+  orgs?: OrgMembership[];
+  onSwitchOrg?: (orgId: string) => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = React.useState(false);
@@ -23,6 +30,8 @@ export function SidebarAccountMenu({ persona, rail, onOpenSettings, onLogout }: 
   const buttonRef = React.useRef<HTMLButtonElement>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
   const menuId = React.useId();
+  // Ở nhiều org thì thẻ tài khoản ghi org đang làm việc (như tên workspace của Slack).
+  const currentOrg = orgs.length > 1 ? orgs.find((org) => org.current) : undefined;
 
   const close = (refocus: boolean) => {
     setOpen(false);
@@ -41,7 +50,7 @@ export function SidebarAccountMenu({ persona, rail, onOpenSettings, onLogout }: 
 
   React.useEffect(() => {
     if (!open) return;
-    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    menuRef.current?.querySelector<HTMLElement>(MENU_ITEMS)?.focus();
     const onPointer = (event: PointerEvent) => {
       const target = event.target as Node;
       if (!menuRef.current?.contains(target) && !buttonRef.current?.contains(target)) close(false);
@@ -61,7 +70,7 @@ export function SidebarAccountMenu({ persona, rail, onOpenSettings, onLogout }: 
   }, [open]);
 
   const onMenuKey = (event: React.KeyboardEvent) => {
-    const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+    const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>(MENU_ITEMS) ?? []);
     const index = items.indexOf(document.activeElement as HTMLElement);
     const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key];
     if (next === undefined || !items.length) {
@@ -94,8 +103,11 @@ export function SidebarAccountMenu({ persona, rail, onOpenSettings, onLogout }: 
           open ? 'bg-[var(--secondary)]' : ''}`}
       >
         {avatar('h-7 w-7')}
-        <span className="rail-label min-w-0 flex-1 truncate text-xs font-semibold leading-tight text-[var(--foreground)]">
-          {persona.full}
+        <span className="rail-label min-w-0 flex-1 leading-tight">
+          <span className="block truncate text-xs font-semibold text-[var(--foreground)]">{persona.full}</span>
+          {currentOrg ? (
+            <span className="block truncate text-[11px] text-[var(--muted-foreground)]">{currentOrg.name}</span>
+          ) : null}
         </span>
         <MorphIcon icon={ChevronsUpDown} size={14} className="rail-hide flex-none text-[var(--muted-foreground)]" />
       </button>
@@ -117,6 +129,23 @@ export function SidebarAccountMenu({ persona, rail, onOpenSettings, onLogout }: 
             </div>
           </div>
           <div className="mx-1 mb-1 border-t border-[var(--border)]" aria-hidden="true" />
+          {orgs.length > 1 && onSwitchOrg && (
+            <div role="group" aria-label={t('nav.orgs')}>
+              <div className="px-2 pb-1 pt-0.5 text-[11px] font-medium text-[var(--muted-foreground)]">{t('nav.orgs')}</div>
+              {orgs.map((org) => (
+                <button key={org.org_id} type="button" role="menuitemradio" aria-checked={org.current}
+                  onClick={() => run(() => { if (!org.current) onSwitchOrg(org.org_id); })} className="account-menu-item">
+                  <MorphIcon icon={Check} size={14}
+                    className={`flex-none ${org.current ? 'text-[var(--foreground)]' : 'invisible'}`} />
+                  <span className="min-w-0 flex-1 truncate">{org.name}</span>
+                  {org.parent_org_id ? (
+                    <span className="flex-none text-[11px] text-[var(--muted-foreground)]">{t('nav.orgSpace')}</span>
+                  ) : null}
+                </button>
+              ))}
+              <div className="mx-1 my-1 border-t border-[var(--border)]" aria-hidden="true" />
+            </div>
+          )}
           {onOpenSettings && (
             <button type="button" role="menuitem" onClick={() => run(onOpenSettings)} className="account-menu-item">
               <MorphIcon icon={Settings} size={14} className="flex-none text-[var(--muted-foreground)]" />

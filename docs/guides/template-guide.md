@@ -845,6 +845,20 @@ supervisors:          # chỉ cần khi role giám sát agent có nhiều ngư�
   - {org_id: org-sample-b, agent: desk-orchestrator, principal_id: user-b-desk-head}
 ```
 
+Người thuộc nhiều org (org gốc và space, Spec 087 §7) khai `memberships` thay cho `org_id` + `role_ids`; mỗi org có role,
+tuyến báo cáo và vị trí riêng. Seed một org chỉ lấy membership của org đó:
+
+```yaml
+people:
+  - principal_id: user-sample-manager
+    display_name: Trưởng vận hành kho
+    memberships:
+      - {org_id: org-sample, role_ids: [ops-manager], reports_to: user-sample-director}
+      - {org_id: org-sample-b, role_ids: [desk-manager], position: Phó bàn dịch vụ}
+```
+
+Trên web, người ở từ hai org chọn org đang làm việc trong menu tài khoản.
+
 Local chỉ dùng người demo tổng hợp.
 
 ---

@@ -77,7 +77,7 @@ def work(engine, database_url, tmp_path, monkeypatch):
                     runs=PgRunStore(engine), assignments=PgAssignmentStore(engine),
                     task_sink=PgInvestigationTaskSink(engine))
                 yield Worker(engine, services=services, policies=policies,
-                             coordinator_for_agent=lambda _: coordinator, org_id=org)
+                             coordinator_for_agent=lambda _org, _agent: coordinator, org_id=org)
 
         def send(text):
             response = client.post(f"/api/v1/conversations/{conv}/messages",

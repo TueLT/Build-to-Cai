@@ -89,7 +89,8 @@ from template.model import BUILTIN_TOOLS, AgentMember, Effect, Template
 # 17: resource `org:<org_id>` nhận `ticket.create` / `ticket.manage` (ticket yêu cầu thay đổi, Spec 065).
 # 18: grant tool của con người qua `agent.execute` lọc theo policy role trên connector (`roles.yaml` `connectors`, Spec 069).
 # 19: `widget_render` đổi tên thành `artifact_render` (resource của grant `source.read`, Spec 084).
-DERIVATION_VERSION = 19
+# 20: resource `org:<org_id>` nhận `space.manage` (mở và quản lý org con, Spec 087 §6).
+DERIVATION_VERSION = 20
 
 
 @dataclass(frozen=True)

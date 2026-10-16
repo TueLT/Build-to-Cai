@@ -155,6 +155,32 @@ export interface paths {
      */
     get: operations["get_admin_run_trace"];
   };
+  "/api/v1/admin/spaces": {
+    /**
+     * List Spaces
+     * @description Org con của org gốc (cấu hình + số đếm) và lựa chọn cho form mở space (Template, slot, role, người).
+     */
+    get: operations["list_spaces"];
+    /**
+     * Open Space
+     * @description Mở org con: dựng Template từ định nghĩa của org cha, thêm người; audit `space.opened` ở cả hai org.
+     */
+    post: operations["open_space"];
+  };
+  "/api/v1/admin/spaces/{org_id}": {
+    /**
+     * Update Space
+     * @description Đổi tên, trạng thái, version định nghĩa hoặc giá trị slot; audit `space.updated`.
+     */
+    patch: operations["update_space"];
+  };
+  "/api/v1/admin/spaces/{org_id}/members": {
+    /**
+     * Put Space Members
+     * @description Thay người của space (chỉ người của org cha, không gồm người quản lý space); audit `space.members_changed`.
+     */
+    put: operations["put_space_members"];
+  };
   "/api/v1/admin/template-config": {
     /**
      * Get Template Config
@@ -361,6 +387,13 @@ export interface paths {
      * @description Danh tính đã xác minh của request (phiên Google hoặc người mẫu): principal, org, tên hiển thị, cách đăng nhập.
      */
     get: operations["get_auth_me"];
+  };
+  "/api/v1/auth/memberships": {
+    /**
+     * Get Auth Memberships
+     * @description Org người dùng là thành viên (org gốc và space) cho bộ chuyển org (Spec 087 §7).
+     */
+    get: operations["get_auth_memberships"];
   };
   "/api/v1/connectors": {
     /**
@@ -992,7 +1025,7 @@ export interface components {
      * Action
      * @enum {string}
      */
-    Action: "conversation.read" | "conversation.create" | "conversation.write" | "agent.execute" | "agent.read" | "agent.configure" | "agent.create" | "routine.read" | "routine.configure" | "routine.trigger" | "request.read" | "request.cancel" | "request.reply" | "task.read" | "task.create" | "source.read" | "knowledge.retrieve" | "report.publish" | "approval.read" | "approval.decide" | "effect.read" | "notification.read" | "notification.create" | "notification.mark_read" | "tool.execute" | "admin.view" | "connector.manage" | "identity.read" | "identity.link" | "preference.read" | "preference.write" | "memory.read" | "memory.write" | "role.manage" | "template.propose" | "ticket.create" | "ticket.manage";
+    Action: "conversation.read" | "conversation.create" | "conversation.write" | "agent.execute" | "agent.read" | "agent.configure" | "agent.create" | "routine.read" | "routine.configure" | "routine.trigger" | "request.read" | "request.cancel" | "request.reply" | "task.read" | "task.create" | "source.read" | "knowledge.retrieve" | "report.publish" | "approval.read" | "approval.decide" | "effect.read" | "notification.read" | "notification.create" | "notification.mark_read" | "tool.execute" | "admin.view" | "connector.manage" | "identity.read" | "identity.link" | "preference.read" | "preference.write" | "memory.read" | "memory.write" | "role.manage" | "template.propose" | "ticket.create" | "ticket.manage" | "space.manage";
     /**
      * AdminAgentStatView
      * @description Số liệu 24 giờ gần nhất của một agent (theo lúc tạo run). Chỉ đếm và thời lượng, không có nội dung.
@@ -2655,6 +2688,14 @@ export interface components {
       org_id: string;
       /** Principal Id */
       principal_id: string;
+    };
+    /**
+     * AuthMembershipsView
+     * @description Org của người dùng cho bộ chuyển org; org gốc trước. Web gửi org đang chọn trong header `X-CAI-Org`.
+     */
+    AuthMembershipsView: {
+      /** Items */
+      items: components["schemas"]["OrgMembershipView"][];
     };
     /**
      * AutoApprovalNoteView
@@ -4590,6 +4631,38 @@ export interface components {
       /** Statement */
       statement: string;
     };
+    /**
+     * OpenSpaceCommand
+     * @description Mở org con từ một version định nghĩa Template của org cha (không có `version` = mới nhất).
+     */
+    OpenSpaceCommand: {
+      /** Members */
+      members?: components["schemas"]["SpaceMemberInput"][];
+      /** Name */
+      name: string;
+      /** Slot Values */
+      slot_values?: {
+        [key: string]: string;
+      };
+      /** Template Id */
+      template_id: string;
+      /** Version */
+      version?: number | null;
+    };
+    /**
+     * OrgMembershipView
+     * @description Một org người dùng là thành viên (Spec 087 §7). `parent_org_id` có giá trị = space của org đó.
+     */
+    OrgMembershipView: {
+      /** Current */
+      current: boolean;
+      /** Name */
+      name: string;
+      /** Org Id */
+      org_id: string;
+      /** Parent Org Id */
+      parent_org_id?: string | null;
+    };
     /** PatchArtifactCommand */
     PatchArtifactCommand: {
       /** Archived */
@@ -5755,6 +5828,155 @@ export interface components {
       /** Title */
       title?: string | null;
     };
+    /** SpaceMemberInput */
+    SpaceMemberInput: {
+      /**
+       * Member Id
+       * @description Người `user` active của org cha
+       */
+      member_id: string;
+      /**
+       * Role Ids
+       * @description Role của Template trong space
+       */
+      role_ids?: string[];
+    };
+    /** SpaceMemberView */
+    SpaceMemberView: {
+      /** Display Name */
+      display_name: string;
+      /** Principal Id */
+      principal_id: string;
+      /** Role Ids */
+      role_ids: string[];
+    };
+    /**
+     * SpaceMembersCommand
+     * @description Thay toàn bộ người của space.
+     */
+    SpaceMembersCommand: {
+      /**
+       * Expected Template Version
+       * @description Version bản dựng caller đang thấy; lệch → 409
+       */
+      expected_template_version: number;
+      /** Members */
+      members: components["schemas"]["SpaceMemberInput"][];
+    };
+    /** SpacePersonOption */
+    SpacePersonOption: {
+      /**
+       * Blocked
+       * @description Đang giữ `space.manage` ở org cha: không thêm được vào space (Spec 087 Q2)
+       */
+      blocked: boolean;
+      /** Display Name */
+      display_name: string;
+      /** Principal Id */
+      principal_id: string;
+    };
+    /** SpaceReceipt */
+    SpaceReceipt: {
+      /** Digest */
+      digest: string;
+      /** Disabled Agents */
+      disabled_agents: string[];
+      /** Org Id */
+      org_id: string;
+      /** Template Version */
+      template_version: number;
+    };
+    /** SpaceRoleOption */
+    SpaceRoleOption: {
+      /** Role Id */
+      role_id: string;
+      /** Title */
+      title: string;
+    };
+    /** SpaceSlotOption */
+    SpaceSlotOption: {
+      /** Description */
+      description: string;
+      /** Name */
+      name: string;
+      /** Required */
+      required: boolean;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "drive_folder" | "drive_file" | "text";
+    };
+    /** SpaceTemplateOption */
+    SpaceTemplateOption: {
+      /** Latest Version */
+      latest_version: number;
+      /** Name */
+      name: string;
+      /** Roles */
+      roles: components["schemas"]["SpaceRoleOption"][];
+      /** Slots */
+      slots: components["schemas"]["SpaceSlotOption"][];
+      /** Template Id */
+      template_id: string;
+      /** Versions */
+      versions: number[];
+    };
+    /** SpaceView */
+    SpaceView: {
+      /**
+       * Disabled Agents
+       * @description Agent tắt trong space: không ai giữ role giám sát
+       */
+      disabled_agents: string[];
+      /** Last Activity At */
+      last_activity_at?: string | null;
+      /**
+       * Latest Version
+       * @description Version định nghĩa mới nhất của org cha
+       */
+      latest_version: number;
+      /** Members */
+      members: components["schemas"]["SpaceMemberView"][];
+      /** Name */
+      name: string;
+      /** Org Id */
+      org_id: string;
+      /** Request Count */
+      request_count: number;
+      /** Run Count */
+      run_count: number;
+      /** Slot Values */
+      slot_values: {
+        [key: string]: string;
+      };
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "disabled";
+      /** Template Id */
+      template_id: string;
+      /**
+       * Template Version
+       * @description Version bản dựng hiện hành của space
+       */
+      template_version?: number | null;
+      /**
+       * Version
+       * @description Version định nghĩa Template mà space ghim
+       */
+      version: number;
+    };
+    /** SpacesView */
+    SpacesView: {
+      /** Items */
+      items: components["schemas"]["SpaceView"][];
+      /** People */
+      people: components["schemas"]["SpacePersonOption"][];
+      /** Templates */
+      templates: components["schemas"]["SpaceTemplateOption"][];
+    };
     /**
      * StateConflictBody
      * @description 409 `version_conflict` / `artifact_version_conflict`: state hiện hành của server.
@@ -6192,6 +6414,11 @@ export interface components {
       content: components["schemas"]["TemplateConfigContent"];
       /** Digest */
       digest: string;
+      /**
+       * Managed By
+       * @description Tên org cha khi org là space: Template chỉ đọc (Spec 087 §5)
+       */
+      managed_by?: string | null;
       options: components["schemas"]["TemplateConfigOptions"];
       /** Org Id */
       org_id: string;
@@ -6816,6 +7043,27 @@ export interface components {
       timezone?: string | null;
       /** Weekdays */
       weekdays?: number[] | null;
+    };
+    /**
+     * UpdateSpaceCommand
+     * @description Chỉ trường gửi lên được đổi; `version` hoặc `slot_values` → dựng lại Template của space (version mới).
+     */
+    UpdateSpaceCommand: {
+      /**
+       * Expected Template Version
+       * @description Version bản dựng caller đang thấy; lệch → 409
+       */
+      expected_template_version: number;
+      /** Name */
+      name?: string | null;
+      /** Slot Values */
+      slot_values?: {
+        [key: string]: string;
+      } | null;
+      /** Status */
+      status?: ("active" | "disabled") | null;
+      /** Version */
+      version?: number | null;
     };
     /**
      * UpdateUserPreferencesCommand
@@ -8208,6 +8456,226 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Spaces
+   * @description Org con của org gốc (cấu hình + số đếm) và lựa chọn cho form mở space (Template, slot, role, người).
+   */
+  list_spaces: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SpacesView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Open Space
+   * @description Mở org con: dựng Template từ định nghĩa của org cha, thêm người; audit `space.opened` ở cả hai org.
+   */
+  open_space: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OpenSpaceCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["SpaceReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Space
+   * @description Đổi tên, trạng thái, version định nghĩa hoặc giá trị slot; audit `space.updated`.
+   */
+  update_space: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        org_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateSpaceCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SpaceReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Put Space Members
+   * @description Thay người của space (chỉ người của org cha, không gồm người quản lý space); audit `space.members_changed`.
+   */
+  put_space_members: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        org_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SpaceMembersCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SpaceReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };
@@ -9774,6 +10242,55 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["AuthMeView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Auth Memberships
+   * @description Org người dùng là thành viên (org gốc và space) cho bộ chuyển org (Spec 087 §7).
+   */
+  get_auth_memberships: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AuthMembershipsView"];
         };
       };
       /** @description Unauthorized */

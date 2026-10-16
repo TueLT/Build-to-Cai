@@ -133,7 +133,7 @@ def start_waiting_run(client, headers, services, engine, database_url, runs):
                 graphs={ORCH: build_agent_graph(model=model, effect=NoEffect(), checkpointer=saver)},
                 runs=runs, assignments=PgAssignmentStore(engine))
             yield Worker(engine, services=services, policies=services._policies,
-                         coordinator_for_agent=lambda _: coordinator, org_id=ORG)
+                         coordinator_for_agent=lambda _org, _agent: coordinator, org_id=ORG)
 
     send(client, headers, "Input cũ")
     with old_worker(ScriptedModel([HumanRequestOutcome(wait_reason="input", question="Tiếp tục?")])) as worker:

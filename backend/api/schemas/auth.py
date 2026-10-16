@@ -24,6 +24,22 @@ class AuthMeView(ContractModel):
     google_email: str | None = None
 
 
+class OrgMembershipView(ContractModel):
+    """Một org người dùng là thành viên (Spec 087 §7). `parent_org_id` có giá trị = space của org đó."""
+
+    org_id: OpaqueId
+    name: str
+    parent_org_id: OpaqueId | None = None
+    # Org của request này (header `X-CAI-Org`, mặc định org gốc).
+    current: bool
+
+
+class AuthMembershipsView(ContractModel):
+    """Org của người dùng cho bộ chuyển org; org gốc trước. Web gửi org đang chọn trong header `X-CAI-Org`."""
+
+    items: list[OrgMembershipView]
+
+
 class LogoutReceipt(ContractModel):
     """`signed_out` = có phiên Google bị thu hồi; cookie luôn bị xóa."""
 

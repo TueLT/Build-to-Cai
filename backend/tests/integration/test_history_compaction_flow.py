@@ -108,7 +108,7 @@ def chat(engine, database_url, tmp_path, monkeypatch):
                 coordinator = Coordinator(coordinator_agent_id=agent,
                     graphs={agent: build_agent_graph(model=model, effect=NoEffect(), checkpointer=saver)},
                     runs=PgRunStore(engine), assignments=PgAssignmentStore(engine))
-                yield Worker(engine, services=services, policies=policies, coordinator_for_agent=lambda _: coordinator,
+                yield Worker(engine, services=services, policies=policies, coordinator_for_agent=lambda _org, _agent: coordinator,
                              org_id=org, compaction=compaction)
 
         def send(text):

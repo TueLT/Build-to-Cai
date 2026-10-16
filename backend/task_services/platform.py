@@ -36,7 +36,7 @@ from governance.auth.scopes import derive_scope_entries, narrow_scope_entries
 from persistence.audit import UNKNOWN_ORG_ID, PgAuditSink
 from persistence.approvals import ApprovalConflict, PgApprovalStore
 from persistence.effect import effect_payload_of
-from persistence.identity import PgContextResolver, PgIdentityStore, UnknownPrincipal
+from persistence.identity import NotOrgMember, PgContextResolver, PgIdentityStore, UnknownPrincipal
 from persistence.queue import ConversationNotFound, IdempotencyConflict, TurnQueue
 from persistence.replies import ReplyIdempotencyConflict, RunReplyStore, WaitAlreadyAnswered
 from persistence.schema import (
@@ -58,6 +58,7 @@ from persistence.schema import (
     turn_requests,
 )
 from runtime_config import positive_number
+from task_services.org_context import requested_org
 from task_services.pagination import InvalidCursor, Page, decode_cursor, encode_cursor, paginate, resolve_limit
 
 
@@ -351,8 +352,12 @@ class PlatformServices:
     def _evaluator(self, org_id: str) -> PolicyEvaluator:
         return PolicyEvaluator(self._policies.current_policy(org_id), self.resolver)
 
-    def viewer(self, verified_user_id: str) -> ExecutionContext:
-        return self.memo_in_step(("viewer", verified_user_id), lambda: self._resolve_viewer(verified_user_id))
+    def viewer(self, verified_user_id: str, org_id: str | None = None) -> ExecutionContext:
+        """Context của người dùng ở org `org_id`, hoặc org của request/lượt worker (`task_services.org_context`), hoặc
+        org gốc của người đó (Spec 087 §7). Người không là thành viên active của org được chọn → `Denied`."""
+        requested = org_id or requested_org()
+        return self.memo_in_step(("viewer", verified_user_id, requested),
+                                 lambda: self._resolve_viewer(verified_user_id, requested))
 
     def run_context(self, org_id: str, run_id: str) -> ExecutionContext | None:
         """`resolver.resolve_run_context`; trong lượt model đọc một lần và trả lại cùng đối tượng, nên mọi kiểm quyền
@@ -365,23 +370,28 @@ class PlatformServices:
         step = self._step()
         return step.memo(key, load) if step is not None else load()
 
-    def _resolve_viewer(self, verified_user_id: str) -> ExecutionContext:
+    def _resolve_viewer(self, verified_user_id: str, requested: str | None = None) -> ExecutionContext:
         try:
-            org_id = self.resolver.org_of_user(verified_user_id)
+            org_id = self.resolver.org_of_user(verified_user_id, requested)
         except UnknownPrincipal as exc:
             self._audit_unknown_principal(verified_user_id, UNKNOWN_ORG_ID)
             raise Denied("principal_unknown") from exc
+        except NotOrgMember as exc:
+            # Spec 087 §7: header `X-CAI-Org` chỉ chọn trong org của chính người đó.
+            self._audit_unknown_principal(verified_user_id, UNKNOWN_ORG_ID, reason_code="org_not_member")
+            raise Denied("org_not_member") from exc
         context = self.resolver.resolve_viewer_context(org_id, verified_user_id)
         if context is None:
             self._audit_unknown_principal(verified_user_id, org_id)
             raise Denied("principal_unknown")
         return context
 
-    def _audit_unknown_principal(self, verified_user_id: str, org_id: str) -> None:
-        """Danh tính không resolve được (không có/đã disable) vẫn để lại dấu audit (bước 5)."""
+    def _audit_unknown_principal(self, verified_user_id: str, org_id: str, *,
+                                 reason_code: str = "principal_unknown") -> None:
+        """Danh tính không resolve được (không có/đã disable, chọn org không thuộc về) vẫn để lại dấu audit (bước 5)."""
         PgAuditSink(self._engine).record_denial(
             org_id=org_id, actor_id=verified_user_id, event="authorization:identity", resource_type="principal",
-            resource_id=verified_user_id, reason_code="principal_unknown")
+            resource_id=verified_user_id, reason_code=reason_code)
 
     def authorize(
         self,

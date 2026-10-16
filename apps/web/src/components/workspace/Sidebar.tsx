@@ -14,7 +14,7 @@ import { NoAccessNotice } from '../common/NoAccessNotice';
 import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { SidebarThreadList } from './AgentThreads';
 import { usePinnedAgents } from '../../api/usePinnedAgents';
-import { isApiError, type ConversationView, type ApiError, type RoomView } from '../../api/client';
+import { isApiError, type ConversationView, type ApiError, type RoomView, type OrgMembership } from '../../api/client';
 import { SidebarRooms } from './RoomParts';
 import { toastApiError, toastWarning } from '../common/Toaster';
 import {
@@ -167,6 +167,9 @@ interface SidebarProps {
   /** Spec 055: phòng mà người dùng là thành viên (mục "Phòng" trên danh sách hội thoại riêng) và mở một phòng. */
   rooms?: RoomView[];
   onOpenRoom?: (room: RoomView) => void;
+  /** Spec 087 §7: org của người dùng và chọn org đang làm việc (menu tài khoản; chỉ hiện khi từ hai org). */
+  orgs?: OrgMembership[];
+  onSwitchOrg?: (orgId: string) => void;
 }
 
 const SidebarView: React.FC<SidebarProps> = ({
@@ -179,7 +182,7 @@ const SidebarView: React.FC<SidebarProps> = ({
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
   onDeleteConversation, isMobileOpen, onCloseMobile, onToggleSidebar, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
-  activeThreadId = null, onOpenThread, rooms = [], onOpenRoom,
+  activeThreadId = null, onOpenThread, rooms = [], onOpenRoom, orgs, onSwitchOrg,
 }) => {
   const { t } = useTranslation();
   // Desktop: cột sidebar đang thu (`.sidebar-collapsed`); không ảnh hưởng drawer mobile. Store riêng: lib/sidebarCollapse.ts.
@@ -713,7 +716,7 @@ const SidebarView: React.FC<SidebarProps> = ({
       {/* Team / Organization info */}
       {/* Tài khoản: bấm mở menu (Cài đặt, Đăng xuất) thay cho nút Đăng xuất đứng riêng. */}
       <div className={`flex-none border-t border-[var(--border)] bg-[var(--sidebar)] ${rail ? 'pt-2' : 'pt-3'}`}>
-        <SidebarAccountMenu persona={currentPersona} rail={rail} onLogout={onLogout}
+        <SidebarAccountMenu persona={currentPersona} rail={rail} onLogout={onLogout} orgs={orgs} onSwitchOrg={onSwitchOrg}
           onOpenSettings={showSettings ? () => onSelectPage('settings') : undefined} />
       </div>
         {!rail && resizeHandle}

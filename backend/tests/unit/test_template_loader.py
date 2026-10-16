@@ -1,5 +1,6 @@
 """Loader/validate Template và people file (Spec 009 §1, §2, §8)."""
 
+import re
 import shutil
 from pathlib import Path
 
@@ -439,6 +440,43 @@ def test_people_file_rejects_duplicate_principal(tmp_path):
     path = _people(tmp_path, duplicate_first)
     with pytest.raises(TemplateError, match=rf"people\[{appended[0]}\]\.principal_id: principal_id 'user-sample-director' trùng"):
         load_people_file(path)
+
+
+
+def test_people_file_memberships_form_gives_one_person_per_org(tmp_path):
+    """Spec 087 §7: người ở nhiều org khai `memberships`; mỗi org có role, báo cáo và vị trí riêng."""
+
+    def two_orgs(d):
+        entry = next(p for p in d["people"] if p["principal_id"] == "user-sample-manager")
+        for key in ("org_id", "role_ids", "reports_to", "availability"):
+            entry.pop(key, None)
+        entry["memberships"] = [
+            {"org_id": "org-sample", "role_ids": ["ops-manager"], "reports_to": "user-sample-director"},
+            {"org_id": "org-sample-b", "role_ids": ["desk-manager"], "position": "Phó bàn dịch vụ"},
+        ]
+
+    people = load_people_file(_people(tmp_path, two_orgs))
+    entries = [(p.org_id, p.role_ids, p.reports_to) for p in people.people if p.principal_id == "user-sample-manager"]
+    assert entries == [("org-sample", ("ops-manager",), "user-sample-director"), ("org-sample-b", ("desk-manager",), None)]
+    for name in SAMPLES:
+        profiles = {p.principal_id: p for p in bind_people(people, load_template_dir(TEMPLATES / name))}
+        assert "user-sample-manager" in profiles
+    assert profiles["user-sample-manager"].position == "Phó bàn dịch vụ"
+
+
+@pytest.mark.parametrize(("change", "expected"), [
+    (lambda e: e.update(memberships=[{"org_id": "org-sample"}]), "khai org_id (một org) hoặc memberships"),
+    (lambda e: (e.pop("org_id"), e.update(memberships=[{"org_id": "org-sample"}])),
+     "dạng memberships khai role/vị trí trong từng membership"),
+    (lambda e: [e.pop(k) for k in ("org_id", "role_ids", "reports_to", "availability")] and e.update(
+        memberships=[{"org_id": "org-sample"}, {"org_id": "org-sample"}]), "memberships trùng org"),
+], ids=["both-forms", "roles-outside", "duplicate-org"])
+def test_people_file_memberships_form_is_validated(tmp_path, change, expected):
+    def apply(d):
+        change(next(p for p in d["people"] if p["principal_id"] == "user-sample-manager"))
+
+    with pytest.raises(TemplateError, match=re.escape(expected)):
+        load_people_file(_people(tmp_path, apply))
 
 
 # --- Skill trong Template (Phase G) ---

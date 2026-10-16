@@ -243,11 +243,11 @@ class MemberQuestionPort(Protocol):
     """Câu hỏi `ask_member` (Spec 055 §6). `problem`: lý do model thấy được khi câu hỏi không dùng được (người được hỏi
     không còn là thành viên phòng, là requester, hoặc request đã hỏi đủ `CAI_MAX_MEMBER_QUESTIONS` người), None = hỏi
     được. Adapter kiểm thành viên theo role của phòng ở Template hiện hành + `conversation.read` của người được hỏi; lỗi
-    adapter → coi như không hỏi được (fail closed). `display_name`: tên hiển thị cho nhãn "Trả lời của <Người>"."""
+    adapter → coi như không hỏi được (fail closed). `display_name`: tên hiển thị (ở org của run) cho nhãn "Trả lời của <Người>"."""
 
     def problem(self, run_id: str, addressee: str) -> str | None: ...
 
-    def display_name(self, principal_id: str) -> str: ...
+    def display_name(self, run_id: str, principal_id: str) -> str: ...
 
 
 class PlanStorePort(Protocol):

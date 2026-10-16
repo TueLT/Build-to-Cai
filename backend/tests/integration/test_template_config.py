@@ -341,7 +341,7 @@ def test_role_and_person_saved_in_one_version_and_grant_is_effective(config_env)
     removed = save(client, version, roles=roles, people=people)
     assert removed.status_code == 200, removed.text[:300]
     with services.engine.connect() as conn:
-        assert conn.execute(select(principals.c.status).where(principals.c.principal_id == "user-sample-moi")).scalar_one() == "disabled"
+        assert conn.execute(select(principals.c.status).where(principals.c.org_id == "org-sample", principals.c.principal_id == "user-sample-moi")).scalar_one() == "disabled"
     assert client.get("/api/v1/members", headers={"X-Dev-User": "user-sample-moi"}).status_code == 403
 
 

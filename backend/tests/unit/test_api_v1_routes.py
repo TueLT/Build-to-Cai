@@ -66,6 +66,8 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/template-config"),
     # Spec 063 §3: một file của thư mục skill (cùng quyền đọc cấu hình).
     ("get", "/api/v1/admin/template-config/skill-file"),
+    # Spaces (Spec 087 §6): org con của org gốc, cần space.manage.
+    ("get", "/api/v1/admin/spaces"),
     # Yêu cầu sửa Template (Spec 058): danh sách cần admin.view hoặc template.propose.
     ("get", "/api/v1/template-changes"),
     # Spec 058: Ẩn/bỏ ẩn yêu cầu đã xử lý là idempotent, không cần Idempotency-Key.
@@ -246,6 +248,12 @@ MUTATIONS = [
     ("put", "/api/v1/admin/members/{member_id}", "/api/v1/admin/members/user-moi",
      {"display_name": "Tên sửa", "expected_template_version": 1}),
     ("delete", "/api/v1/admin/members/{member_id}", "/api/v1/admin/members/user-moi?expected_template_version=1", None),
+    # Spaces (Spec 087 §6): mở space, đổi tên/trạng thái/version/slot, thay người.
+    ("post", "/api/v1/admin/spaces", "/api/v1/admin/spaces", {"name": "Lớp A", "template_id": "_sample"}),
+    ("patch", "/api/v1/admin/spaces/{org_id}", "/api/v1/admin/spaces/org-sample-lop-a",
+     {"status": "disabled", "expected_template_version": 1}),
+    ("put", "/api/v1/admin/spaces/{org_id}/members", "/api/v1/admin/spaces/org-sample-lop-a/members",
+     {"members": [], "expected_template_version": 1}),
     ("delete", "/api/v1/admin/template-config/agents/{agent_id}", "/api/v1/admin/template-config/agents/policy-reader?expected_template_version=1", None),
     # Yêu cầu sửa Template (Spec 058): gửi yêu cầu cho admin duyệt.
     ("post", "/api/v1/template-changes", "/api/v1/template-changes",
@@ -268,6 +276,7 @@ MUTATIONS = [
 AUTH_ROUTES = [
     ("get", "/api/v1/auth/config"),
     ("get", "/api/v1/auth/me"),
+    ("get", "/api/v1/auth/memberships"),
     ("post", "/api/v1/auth/logout"),
     ("get", "/api/v1/auth/google/start"),
     ("get", "/api/v1/auth/google/callback"),
@@ -336,6 +345,10 @@ IMPLEMENTED = {
     ("post", "/api/v1/admin/members"),
     ("put", "/api/v1/admin/members/{member_id}"),
     ("delete", "/api/v1/admin/members/{member_id}"),
+    ("get", "/api/v1/admin/spaces"),
+    ("post", "/api/v1/admin/spaces"),
+    ("patch", "/api/v1/admin/spaces/{org_id}"),
+    ("put", "/api/v1/admin/spaces/{org_id}/members"),
     ("get", "/api/v1/template-changes"),
     ("post", "/api/v1/template-changes"),
     ("put", "/api/v1/template-changes/{proposal_id}/dismissal"),

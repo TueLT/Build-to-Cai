@@ -24,6 +24,7 @@ from persistence.outbox import append_event
 from persistence.schema import (
     conversations, idempotency_keys, messages, routine_occurrences, routines, turn_requests, runs,
 )
+from task_services.org_context import acting_in_org
 from task_services.pagination import paginate_authorized
 from task_services.platform import Conflict, Denied, NotFound, PlatformServices
 
@@ -300,7 +301,8 @@ class RoutineServices:
                 # ở tick sau, không rollback/chặn các routine khác trong cùng tick (B5).
                 savepoint = conn.begin_nested()
                 try:
-                    receipts.extend(self._tick_routine(conn, dict(raw), now))
+                    with acting_in_org(raw["org_id"]):  # Spec 087 §7: người tạo routine có thể ở nhiều org
+                        receipts.extend(self._tick_routine(conn, dict(raw), now))
                 except Exception:
                     savepoint.rollback()
                     logger.exception("routine %s lỗi khi tick; thử lại ở tick sau", raw["routine_id"])
