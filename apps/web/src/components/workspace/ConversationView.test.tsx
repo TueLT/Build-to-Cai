@@ -1319,6 +1319,37 @@ describe('Spec 045: tạm dừng và đổi hướng', () => {
     expect(onPauseRequest).toHaveBeenCalledTimes(1);
   });
 
+  it('issue #169: việc của viewer chờ thử lại sau lượt lỗi: nút Dừng và Esc hủy việc; việc khác đang chạy thì Dừng tạm dừng việc đó', () => {
+    const onPauseRequest = vi.fn();
+    const onCancelQueued = vi.fn();
+    const retrying = { ...REQUEST, status: 'queued', run_id: null, next_attempt_at: '2030-01-01T00:05:00Z' } as RequestView;
+    const { update } = view({ history: [USER_MESSAGE], requests: [retrying], runs: {}, onPauseRequest, onCancelQueued });
+    expect(screen.getByText(/sẽ thử lại lúc/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dừng agent (Esc)' }));
+    expect(onCancelQueued).toHaveBeenCalledWith(retrying);
+    const input = composer();
+    input.focus();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onCancelQueued).toHaveBeenCalledTimes(2);
+    expect(onPauseRequest).not.toHaveBeenCalled();
+
+    // Việc xếp hàng thường (không chờ thử lại) hoặc của người khác: không có nút Dừng.
+    update({ history: [USER_MESSAGE], requests: [{ ...retrying, next_attempt_at: null }], runs: {}, onPauseRequest,
+      onCancelQueued });
+    expect(screen.queryByRole('button', { name: 'Dừng agent (Esc)' })).toBeNull();
+    update({ history: [USER_MESSAGE], requests: [{ ...retrying, requester_id: 'user-khac' }], runs: {}, onPauseRequest,
+      onCancelQueued });
+    expect(screen.queryByRole('button', { name: 'Dừng agent (Esc)' })).toBeNull();
+
+    // Một việc khác của viewer đang chạy: Dừng vẫn là tạm dừng việc đang chạy.
+    const second = { ...REQUEST, request_id: 'req-2', enqueue_sequence: 2 } as RequestView;
+    update({ history: [USER_MESSAGE], requests: [retrying, second], runs: { 'run-1': run() }, onPauseRequest,
+      onCancelQueued });
+    fireEvent.click(screen.getByRole('button', { name: 'Dừng agent (Esc)' }));
+    expect(onPauseRequest).toHaveBeenCalledWith(second);
+    expect(onCancelQueued).toHaveBeenCalledTimes(2);
+  });
+
   it('đang dừng: báo "Đang dừng…", nút Dừng khóa, không gửi được', () => {
     const onPauseRequest = vi.fn();
     view({ ...RUNNING, requests: [{ ...REQUEST, pause_state: 'pausing' }], onPauseRequest });
