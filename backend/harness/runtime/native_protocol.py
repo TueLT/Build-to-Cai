@@ -54,9 +54,9 @@ from harness.runtime.types import (
     MAX_TASK_MESSAGES_PER_TURN,
     PLATFORM_EFFECT_TOOL_IDS,
     TEMPLATE_UPDATE_TOOL_ID,
-    parse_widget_document,
-    widget_document,
-    widget_file_name,
+    parse_artifact_document,
+    artifact_document,
+    artifact_file_name,
     ModelContext,
     Outcome,
     has_outline,
@@ -133,24 +133,24 @@ class _FilesSaveArgs(_Args):
                                             "content.")
 
 
-class _WidgetDataArg(_Args):
+class _ArtifactDataArg(_Args):
     key: str = Field(description="Khoá trong caiCard.data: chữ thường, số, gạch dưới, bắt đầu bằng chữ (tối đa 32).")
     source_id: str = Field(description="Citation mcp:<tool_id>:<call_id> của kết quả tool chỉ số JSON đã gọi trong yêu cầu "
                                        "này.")
 
 
-class _WidgetRenderArgs(_Args):
-    title: str | None = Field(default=None, description="Tên thẻ ngắn, 2–6 từ, không lặp lại trong html. Bắt buộc với html; "
-                                                         "với widget_key: null = tiêu đề của thẻ Template.")
-    html: str | None = Field(default=None, description="Đoạn HTML của thẻ (không <html>/<head>/<body>), dựng bằng component "
-                                                        "k-* và class k-* theo skill. null khi dùng widget_key.")
-    widget_key: str | None = Field(default=None, description="widget_key của thẻ Template cần hiện (vd dashboard-doi-xe, "
+class _ArtifactRenderArgs(_Args):
+    title: str | None = Field(default=None, description="Tên artifact ngắn, 2–6 từ, không lặp lại trong html. Bắt buộc với "
+                                                         "html; với artifact_key: null = tiêu đề của artifact Template.")
+    html: str | None = Field(default=None, description="Đoạn HTML của artifact (không <html>/<head>/<body>), dựng bằng component "
+                                                        "k-* và class k-* theo skill. null khi dùng artifact_key.")
+    artifact_key: str | None = Field(default=None, description="artifact_key của artifact Template cần hiện (vd dashboard-doi-xe, "
                                                               "theo skill): HTML do Template viết, bạn chỉ đưa số liệu qua "
-                                                              "data. null khi dùng html. Đúng một trong html / widget_key.")
-    data: list[_WidgetDataArg] | None = Field(
-        default=None, description="Nguồn số liệu làm mới được của thẻ (tối đa 8): kết quả tool chỉ số JSON trong yêu cầu "
-                                  "này; thẻ vẽ số từ caiCard.data. Với widget_key: đúng các key nguồn của thẻ. null = thẻ "
-                                  "không có số liệu làm mới được.")
+                                                              "data. null khi dùng html. Đúng một trong html / artifact_key.")
+    data: list[_ArtifactDataArg] | None = Field(
+        default=None, description="Nguồn số liệu làm mới được của artifact (tối đa 8): kết quả tool chỉ số JSON trong yêu "
+                                  "cầu này; artifact vẽ số từ caiCard.data. Với artifact_key: đúng các key nguồn của "
+                                  "artifact. null = artifact không có số liệu làm mới được.")
 
 
 class _AssignmentArgs(_Args):
@@ -538,19 +538,19 @@ def _files_save_query(args: "_FilesSaveArgs") -> dict[str, Any]:
     return _drop_none({"op": op, "name": args.name, "content": args.content, "file_id": args.file_id})
 
 
-def _widget_render_query(args: "_WidgetRenderArgs") -> dict[str, Any]:
-    # Spec 068 §8.1: `widget_key` hiện thẻ Template (content chỉ mang tiêu đề); tool kiểm đúng một trong html / widget_key.
-    return {"op": "widget", "name": widget_file_name(args.title or args.widget_key or ""),
-            "content": widget_document(args.title or "", args.html or ""),
-            **({"widget_key": args.widget_key} if args.widget_key else {}),
+def _artifact_render_query(args: "_ArtifactRenderArgs") -> dict[str, Any]:
+    # Spec 068 §8.1: `artifact_key` hiện thẻ Template (content chỉ mang tiêu đề); tool kiểm đúng một trong html / artifact_key.
+    return {"op": "artifact", "name": artifact_file_name(args.title or args.artifact_key or ""),
+            "content": artifact_document(args.title or "", args.html or ""),
+            **({"artifact_key": args.artifact_key} if args.artifact_key else {}),
             **({"data": [item.model_dump() for item in args.data]} if args.data else {})}
 
 
-def _widget_render_args(query: dict[str, Any]) -> dict[str, Any]:
-    title, html = parse_widget_document(str(query.get("content") or ""))
-    key = query.get("widget_key")
+def _artifact_render_args(query: dict[str, Any]) -> dict[str, Any]:
+    title, html = parse_artifact_document(str(query.get("content") or ""))
+    key = query.get("artifact_key")
     return {"title": title or None if key else title, "html": html or None if key else html,
-            **({"widget_key": key} if key else {}),
+            **({"artifact_key": key} if key else {}),
             **({"data": list(query["data"])} if query.get("data") else {})}
 
 
@@ -628,13 +628,14 @@ BUILTIN_FUNCTIONS: dict[str, Callable[[], NativeFunction]] = {
         "đường dẫn.", _FilesSaveArgs, "files_save", _files_save_query,
         lambda query: {key: query.get(key) for key in ("name", "content", "file_id")},
         "conversation_files_query"),
-    # Thẻ widget HTML (bản thử Intelligent UI): op `widget` của port file hội thoại → file `.widget.html`.
-    "widget_render": lambda: _tool_function(
-        "widget_render", "Dựng một thẻ HTML nhỏ (widget) hiện dưới câu trả lời; người dùng ghim được vào workspace. "
+    # Artifact HTML (Spec 068, tên theo Spec 084): op `artifact` của port file hội thoại → file `.artifact.html`.
+    "artifact_render": lambda: _tool_function(
+        "artifact_render", "Dựng một artifact (thẻ HTML nhỏ) hiện dưới câu trả lời; người dùng ghim được lên workspace "
+        "thành widget. "
         "Chỉ số liệu đã có trong yêu cầu này; HTML dựng bằng component k-* và cách viết theo skill; không tải gì từ mạng. "
-        "Số lấy từ tool chỉ số JSON thì khai data để người dùng làm mới được. Thẻ có sẵn của Template (skill nêu "
-        "widget_key) thì gọi với widget_key + data thay vì html.",
-        _WidgetRenderArgs, "widget_render", _widget_render_query, _widget_render_args, "conversation_files_query"),
+        "Số lấy từ tool chỉ số JSON thì khai data để người dùng làm mới được. Artifact có sẵn của Template (skill nêu "
+        "artifact_key) thì gọi với artifact_key + data thay vì html.",
+        _ArtifactRenderArgs, "artifact_render", _artifact_render_query, _artifact_render_args, "conversation_files_query"),
 }
 
 

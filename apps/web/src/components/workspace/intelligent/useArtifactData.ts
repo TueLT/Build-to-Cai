@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  asApiError, getWorkspaceWidgetData, refreshWorkspaceWidget, type ApiError, type WidgetDataError, type WidgetDataView,
+  asApiError, getArtifactData, refreshArtifact, type ApiError, type ArtifactDataError, type ArtifactDataView,
 } from '../../../api/client';
 import type { CardData } from './HtmlCard';
 
 /**
  * Số liệu làm mới được của thẻ trên workspace (Spec 068 §7). Thẻ có nguồn (`refreshable`) lấy snapshot của người xem
- * (`GET …/widgets/{ref}/data`: số của lần làm mới gần nhất, hoặc số đầu ở header thẻ) và làm mới bằng nút
+ * (`GET /me/artifacts/{ref}/data`: số của lần làm mới gần nhất, hoặc số đầu ở header artifact) và làm mới bằng nút
  * (`POST …/refresh`: platform gọi lại tool theo quyền của người xem, không gọi model). Thẻ Template có nguồn mà người xem chưa
  * có snapshot (`data: null`) tự làm mới **một lần** khi thẻ hiện. 429 `refresh_too_soon` khoá nút tới hết `retry_after`.
  *
@@ -21,24 +21,24 @@ export interface DataCard {
   auto: boolean;
 }
 
-export interface WidgetDataState {
+export interface ArtifactDataState {
   /** Số liệu đưa vào thẻ; null = chưa có (hoặc đang đọc). */
   card: CardData | null;
   /** Mốc ISO của số liệu; null khi chưa có số. */
   asOf: string | null;
   /** Lỗi từng nguồn của lần làm mới gần nhất. */
-  errors: WidgetDataError[];
+  errors: ArtifactDataError[];
   refreshing: boolean;
   /** Nút bị khoá do bấm dồn (429) tới `lockedUntil` (ms epoch); null = không khoá. */
   lockedUntil: number | null;
 }
 
-interface Entry extends WidgetDataState {
+interface Entry extends ArtifactDataState {
   revision: string;
 }
 
 /** Số liệu server trả → đối tượng đưa vào thẻ (rỗng = chưa có số). */
-export function toCardData(view: WidgetDataView): CardData | null {
+export function toCardData(view: ArtifactDataView): CardData | null {
   const values = view.data;
   if (!values || Object.keys(values).length === 0) return null;
   return { values, dataAsOf: view.data_as_of ?? null, errors: view.errors ?? [] };
@@ -53,9 +53,9 @@ export function dataStamp(asOf: string | null): { time: string; date: string } |
   return { time: `${pad(moment.getHours())}:${pad(moment.getMinutes())}`, date: `${pad(moment.getDate())}/${pad(moment.getMonth() + 1)}` };
 }
 
-const EMPTY: WidgetDataState = { card: null, asOf: null, errors: [], refreshing: false, lockedUntil: null };
+const EMPTY: ArtifactDataState = { card: null, asOf: null, errors: [], refreshing: false, lockedUntil: null };
 
-export function useWidgetData(devUser: string, cards: DataCard[], onError?: (error: ApiError) => void) {
+export function useArtifactData(devUser: string, cards: DataCard[], onError?: (error: ApiError) => void) {
   const [entries, setEntries] = useState<Record<string, Entry>>({});
   /** Thẻ đã tự làm mới trong phiên này (theo người + ref + revision): không lặp lại khi thẻ hiện lại. */
   const autoTried = useRef(new Set<string>());
@@ -76,7 +76,7 @@ export function useWidgetData(devUser: string, cards: DataCard[], onError?: (err
     });
   }, []);
 
-  const apply = useCallback((ref: string, revision: string, view: WidgetDataView) => {
+  const apply = useCallback((ref: string, revision: string, view: ArtifactDataView) => {
     patch(ref, revision, { card: toCardData(view), asOf: view.data ? view.data_as_of ?? null : null, errors: view.errors ?? [],
       refreshing: false });
   }, [patch]);
@@ -84,7 +84,7 @@ export function useWidgetData(devUser: string, cards: DataCard[], onError?: (err
   const refreshCard = useCallback(async (ref: string, revision: string, silent = false) => {
     patch(ref, revision, { refreshing: true });
     try {
-      apply(ref, revision, await refreshWorkspaceWidget(ref, { devUser }));
+      apply(ref, revision, await refreshArtifact(ref, { devUser }));
     } catch (cause) {
       const error = asApiError(cause);
       if (error.status === 429) {
@@ -108,7 +108,7 @@ export function useWidgetData(devUser: string, cards: DataCard[], onError?: (err
       requested.current.add(id);
       const controller = new AbortController();
       controllers.push(controller);
-      getWorkspaceWidgetData(card.ref, { devUser, signal: controller.signal })
+      getArtifactData(card.ref, { devUser, signal: controller.signal })
         .then((view) => {
           apply(card.ref, card.revision, view);
           if (card.auto && view.data === null && !autoTried.current.has(id)) {
@@ -134,7 +134,7 @@ export function useWidgetData(devUser: string, cards: DataCard[], onError?: (err
     void refreshCard(ref, revision);
   }, [revisions, entries, refreshCard]);
 
-  const stateOf = useCallback((ref: string): WidgetDataState => {
+  const stateOf = useCallback((ref: string): ArtifactDataState => {
     const entry = entries[ref];
     return entry && entry.revision === revisions.get(ref) ? entry : EMPTY;
   }, [entries, revisions]);

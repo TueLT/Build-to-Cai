@@ -4130,6 +4130,346 @@
         "title": "ApprovalView",
         "type": "object"
       },
+      "ArtifactChangedView": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact": {
+            "$ref": "#/components/schemas/ArtifactView"
+          }
+        },
+        "required": [
+          "artifact"
+        ],
+        "title": "ArtifactChangedView",
+        "type": "object"
+      },
+      "ArtifactCreatedView": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact": {
+            "$ref": "#/components/schemas/ArtifactView"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/WorkspaceLayoutView"
+          }
+        },
+        "required": [
+          "artifact",
+          "layout"
+        ],
+        "title": "ArtifactCreatedView",
+        "type": "object"
+      },
+      "ArtifactDataError": {
+        "additionalProperties": false,
+        "description": "Lỗi của một nguồn ở lần làm mới gần nhất: `code` ∈ `denied`, `source_unavailable`, `tool_error`, `not_json`,\n`too_large`, `truncated`. Không kèm nội dung kết quả tool.",
+        "properties": {
+          "code": {
+            "enum": [
+              "denied",
+              "source_unavailable",
+              "tool_error",
+              "not_json",
+              "too_large",
+              "truncated"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "code",
+          "message"
+        ],
+        "title": "ArtifactDataError",
+        "type": "object"
+      },
+      "ArtifactDataView": {
+        "additionalProperties": false,
+        "description": "Số liệu của artifact theo người xem (Spec 068 §7): `data` theo `key` của nguồn (`caiCard.data`), `data_as_of` là\nmốc lấy số; artifact Template chưa làm mới lần nào → `data` và `data_as_of` null. Nguồn lỗi giữ số của lần trước và\nnằm trong `errors`.",
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "data_as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data As Of"
+          },
+          "errors": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ArtifactDataError"
+            },
+            "title": "Errors",
+            "type": "array"
+          }
+        },
+        "title": "ArtifactDataView",
+        "type": "object"
+      },
+      "ArtifactSourceView": {
+        "additionalProperties": false,
+        "description": "Nguồn của version hiện hành (chỉ để truy nguồn; hội thoại/file có thể đã bị xoá).",
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          },
+          "kind": {
+            "const": "artifact_render",
+            "title": "Kind",
+            "type": "string"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ArtifactSourceView",
+        "type": "object"
+      },
+      "ArtifactStateCommand": {
+        "additionalProperties": false,
+        "description": "`state` JSON bất kỳ (≤ 20 000 ký tự khi serialize); `artifact_version` = `revision` của artifact lúc đọc.",
+        "properties": {
+          "artifact_version": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Artifact Version",
+            "type": "string"
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State"
+          }
+        },
+        "required": [
+          "artifact_version",
+          "expected_version"
+        ],
+        "title": "ArtifactStateCommand",
+        "type": "object"
+      },
+      "ArtifactStateView": {
+        "additionalProperties": false,
+        "description": "State của viewer cho một artifact. `state` null + `artifact_version` null = chưa có state cho version hiện hành\n(artifact vừa dựng lại, Q1); `version` vẫn là version của dòng để gửi `expected_version`.",
+        "properties": {
+          "artifact_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Version"
+          },
+          "state": {
+            "title": "State"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "ArtifactStateView",
+        "type": "object"
+      },
+      "ArtifactVersionCommand": {
+        "additionalProperties": false,
+        "description": "\"Dựng lại\": version mới từ file artifact mới của cùng hội thoại.",
+        "properties": {
+          "file_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "File Id",
+            "type": "string"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          }
+        },
+        "required": [
+          "file_id"
+        ],
+        "title": "ArtifactVersionCommand",
+        "type": "object"
+      },
+      "ArtifactView": {
+        "additionalProperties": false,
+        "description": "Artifact cá nhân. `revision` (= `version` dạng chuỗi) là giá trị gửi ở `artifact_version` khi lưu state.",
+        "properties": {
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "artifact_id": {
+            "minLength": 1,
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "html_sha256": {
+            "title": "Html Sha256",
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 120,
+            "minLength": 3,
+            "pattern": "^(platform|user|template):[A-Za-z0-9_-]{1,100}$",
+            "title": "Ref",
+            "type": "string"
+          },
+          "refreshable": {
+            "default": false,
+            "title": "Refreshable",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "size_bytes": {
+            "minimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ArtifactSourceView"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ref",
+          "artifact_id",
+          "title",
+          "version",
+          "revision",
+          "html_sha256",
+          "size_bytes",
+          "source",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ArtifactView",
+        "type": "object"
+      },
       "AuthConfigView": {
         "additionalProperties": false,
         "description": "Công khai: web dùng để hiện nút \"Đăng nhập bằng Google\" và bộ chọn người mẫu.",
@@ -5965,6 +6305,50 @@
         "title": "CreateAgentCommand",
         "type": "object"
       },
+      "CreateArtifactCommand": {
+        "additionalProperties": false,
+        "description": "Lưu artifact từ file `.artifact.html` của hội thoại (`artifact_render`). `prompt`: câu người dùng gõ để tạo\nartifact (nếu có).",
+        "properties": {
+          "add_to_layout": {
+            "default": true,
+            "title": "Add To Layout",
+            "type": "boolean"
+          },
+          "file_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "File Id",
+            "type": "string"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "size": {
+            "default": "m",
+            "enum": [
+              "s",
+              "m",
+              "l"
+            ],
+            "title": "Size",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id"
+        ],
+        "title": "CreateArtifactCommand",
+        "type": "object"
+      },
       "CreateConfigurationRevisionCommand": {
         "additionalProperties": false,
         "description": "Lưu và apply version atomically; không draft/approval config trong demo.",
@@ -6392,50 +6776,6 @@
           "description"
         ],
         "title": "CreateTicketCommand",
-        "type": "object"
-      },
-      "CreateWidgetCommand": {
-        "additionalProperties": false,
-        "description": "Ghim thẻ từ file `.widget.html` của hội thoại (`widget_render`). `prompt`: câu người dùng gõ để tạo thẻ (nếu có).",
-        "properties": {
-          "add_to_layout": {
-            "default": true,
-            "title": "Add To Layout",
-            "type": "boolean"
-          },
-          "file_id": {
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "File Id",
-            "type": "string"
-          },
-          "prompt": {
-            "anyOf": [
-              {
-                "maxLength": 1000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prompt"
-          },
-          "size": {
-            "default": "m",
-            "enum": [
-              "s",
-              "m",
-              "l"
-            ],
-            "title": "Size",
-            "type": "string"
-          }
-        },
-        "required": [
-          "file_id"
-        ],
-        "title": "CreateWidgetCommand",
         "type": "object"
       },
       "DebateArgumentView": {
@@ -9483,7 +9823,7 @@
         "title": "Observation",
         "type": "object"
       },
-      "PatchWidgetCommand": {
+      "PatchArtifactCommand": {
         "additionalProperties": false,
         "properties": {
           "archived": {
@@ -9511,7 +9851,7 @@
             "title": "Title"
           }
         },
-        "title": "PatchWidgetCommand",
+        "title": "PatchArtifactCommand",
         "type": "object"
       },
       "PauseRequestCommand": {
@@ -12647,7 +12987,7 @@
       },
       "StateConflictBody": {
         "additionalProperties": false,
-        "description": "409 `version_conflict` / `widget_version_conflict`: state hiện hành của server.",
+        "description": "409 `version_conflict` / `artifact_version_conflict`: state hiện hành của server.",
         "properties": {
           "code": {
             "minLength": 1,
@@ -12660,7 +13000,7 @@
             "type": "string"
           },
           "current": {
-            "$ref": "#/components/schemas/WidgetStateView"
+            "$ref": "#/components/schemas/ArtifactStateView"
           },
           "message": {
             "title": "Message",
@@ -13112,6 +13452,75 @@
           "delegate_ids"
         ],
         "title": "TemplateAgentView",
+        "type": "object"
+      },
+      "TemplateArtifactView": {
+        "additionalProperties": false,
+        "description": "Artifact dùng chung của Template viewer thấy được (theo `roles` của artifact). `revision` = sha256 của file.",
+        "properties": {
+          "artifact_key": {
+            "title": "Artifact Key",
+            "type": "string"
+          },
+          "default_in_workspace": {
+            "default": false,
+            "title": "Default In Workspace",
+            "type": "boolean"
+          },
+          "default_size": {
+            "enum": [
+              "s",
+              "m",
+              "l"
+            ],
+            "title": "Default Size",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "html_sha256": {
+            "title": "Html Sha256",
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 120,
+            "minLength": 3,
+            "pattern": "^(platform|user|template):[A-Za-z0-9_-]{1,100}$",
+            "title": "Ref",
+            "type": "string"
+          },
+          "refreshable": {
+            "default": false,
+            "title": "Refreshable",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "size_bytes": {
+            "minimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "artifact_key",
+          "title",
+          "default_size",
+          "revision",
+          "html_sha256",
+          "size_bytes"
+        ],
+        "title": "TemplateArtifactView",
         "type": "object"
       },
       "TemplateChangeApprover": {
@@ -14117,75 +14526,6 @@
           "status"
         ],
         "title": "TemplateUpdateView",
-        "type": "object"
-      },
-      "TemplateWidgetView": {
-        "additionalProperties": false,
-        "description": "Thẻ dùng chung của Template viewer thấy được (theo `roles` của thẻ). `revision` = sha256 của file thẻ.",
-        "properties": {
-          "default_in_workspace": {
-            "default": false,
-            "title": "Default In Workspace",
-            "type": "boolean"
-          },
-          "default_size": {
-            "enum": [
-              "s",
-              "m",
-              "l"
-            ],
-            "title": "Default Size",
-            "type": "string"
-          },
-          "description": {
-            "default": "",
-            "title": "Description",
-            "type": "string"
-          },
-          "html_sha256": {
-            "title": "Html Sha256",
-            "type": "string"
-          },
-          "ref": {
-            "maxLength": 120,
-            "minLength": 3,
-            "pattern": "^(platform|user|template):[A-Za-z0-9_-]{1,100}$",
-            "title": "Ref",
-            "type": "string"
-          },
-          "refreshable": {
-            "default": false,
-            "title": "Refreshable",
-            "type": "boolean"
-          },
-          "revision": {
-            "title": "Revision",
-            "type": "string"
-          },
-          "size_bytes": {
-            "minimum": 0.0,
-            "title": "Size Bytes",
-            "type": "integer"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "widget_key": {
-            "title": "Widget Key",
-            "type": "string"
-          }
-        },
-        "required": [
-          "ref",
-          "widget_key",
-          "title",
-          "default_size",
-          "revision",
-          "html_sha256",
-          "size_bytes"
-        ],
-        "title": "TemplateWidgetView",
         "type": "object"
       },
       "TicketAreaOption": {
@@ -15545,83 +15885,6 @@
         "title": "UserPreferencesView",
         "type": "object"
       },
-      "UserWidgetView": {
-        "additionalProperties": false,
-        "description": "Thẻ cá nhân. `revision` (= `version` dạng chuỗi) là giá trị gửi ở `widget_version` khi lưu state.",
-        "properties": {
-          "archived": {
-            "default": false,
-            "title": "Archived",
-            "type": "boolean"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "html_sha256": {
-            "title": "Html Sha256",
-            "type": "string"
-          },
-          "ref": {
-            "maxLength": 120,
-            "minLength": 3,
-            "pattern": "^(platform|user|template):[A-Za-z0-9_-]{1,100}$",
-            "title": "Ref",
-            "type": "string"
-          },
-          "refreshable": {
-            "default": false,
-            "title": "Refreshable",
-            "type": "boolean"
-          },
-          "revision": {
-            "title": "Revision",
-            "type": "string"
-          },
-          "size_bytes": {
-            "minimum": 0.0,
-            "title": "Size Bytes",
-            "type": "integer"
-          },
-          "source": {
-            "$ref": "#/components/schemas/WidgetSourceView"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          },
-          "version": {
-            "minimum": 1.0,
-            "title": "Version",
-            "type": "integer"
-          },
-          "widget_id": {
-            "minLength": 1,
-            "title": "Widget Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "ref",
-          "widget_id",
-          "title",
-          "version",
-          "revision",
-          "html_sha256",
-          "size_bytes",
-          "source",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "UserWidgetView",
-        "type": "object"
-      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -15674,269 +15937,6 @@
         "title": "WaitReason",
         "type": "string"
       },
-      "WidgetChangedView": {
-        "additionalProperties": false,
-        "properties": {
-          "widget": {
-            "$ref": "#/components/schemas/UserWidgetView"
-          }
-        },
-        "required": [
-          "widget"
-        ],
-        "title": "WidgetChangedView",
-        "type": "object"
-      },
-      "WidgetCreatedView": {
-        "additionalProperties": false,
-        "properties": {
-          "layout": {
-            "$ref": "#/components/schemas/WorkspaceLayoutView"
-          },
-          "widget": {
-            "$ref": "#/components/schemas/UserWidgetView"
-          }
-        },
-        "required": [
-          "widget",
-          "layout"
-        ],
-        "title": "WidgetCreatedView",
-        "type": "object"
-      },
-      "WidgetDataError": {
-        "additionalProperties": false,
-        "description": "Lỗi của một nguồn ở lần làm mới gần nhất: `code` ∈ `denied`, `source_unavailable`, `tool_error`, `not_json`,\n`too_large`, `truncated`. Không kèm nội dung kết quả tool.",
-        "properties": {
-          "code": {
-            "enum": [
-              "denied",
-              "source_unavailable",
-              "tool_error",
-              "not_json",
-              "too_large",
-              "truncated"
-            ],
-            "title": "Code",
-            "type": "string"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "code",
-          "message"
-        ],
-        "title": "WidgetDataError",
-        "type": "object"
-      },
-      "WidgetDataView": {
-        "additionalProperties": false,
-        "description": "Số liệu của thẻ theo người xem (Spec 068 §7): `data` theo `key` của nguồn (`caiCard.data`), `data_as_of` là mốc lấy\nsố; thẻ Template chưa làm mới lần nào → `data` và `data_as_of` null. Nguồn lỗi giữ số của lần trước và nằm trong\n`errors`.",
-        "properties": {
-          "data": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Data"
-          },
-          "data_as_of": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Data As Of"
-          },
-          "errors": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/WidgetDataError"
-            },
-            "title": "Errors",
-            "type": "array"
-          }
-        },
-        "title": "WidgetDataView",
-        "type": "object"
-      },
-      "WidgetSourceView": {
-        "additionalProperties": false,
-        "description": "Nguồn của version hiện hành (chỉ để truy nguồn; hội thoại/file có thể đã bị xoá).",
-        "properties": {
-          "agent_id": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Agent Id"
-          },
-          "conversation_id": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Conversation Id"
-          },
-          "file_id": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "File Id"
-          },
-          "kind": {
-            "const": "widget_render",
-            "title": "Kind",
-            "type": "string"
-          },
-          "prompt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prompt"
-          },
-          "run_id": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run Id"
-          }
-        },
-        "required": [
-          "kind"
-        ],
-        "title": "WidgetSourceView",
-        "type": "object"
-      },
-      "WidgetStateCommand": {
-        "additionalProperties": false,
-        "description": "`state` JSON bất kỳ (≤ 20 000 ký tự khi serialize); `widget_version` = `revision` của thẻ lúc đọc.",
-        "properties": {
-          "expected_version": {
-            "minimum": 0.0,
-            "title": "Expected Version",
-            "type": "integer"
-          },
-          "state": {
-            "title": "State"
-          },
-          "widget_version": {
-            "maxLength": 80,
-            "minLength": 1,
-            "title": "Widget Version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "widget_version",
-          "expected_version"
-        ],
-        "title": "WidgetStateCommand",
-        "type": "object"
-      },
-      "WidgetStateView": {
-        "additionalProperties": false,
-        "description": "State của viewer cho một thẻ. `state` null + `widget_version` null = chưa có state cho version hiện hành của thẻ\n(thẻ vừa dựng lại, Q1); `version` vẫn là version của dòng để gửi `expected_version`.",
-        "properties": {
-          "state": {
-            "title": "State"
-          },
-          "version": {
-            "minimum": 0.0,
-            "title": "Version",
-            "type": "integer"
-          },
-          "widget_version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Widget Version"
-          }
-        },
-        "required": [
-          "version"
-        ],
-        "title": "WidgetStateView",
-        "type": "object"
-      },
-      "WidgetVersionCommand": {
-        "additionalProperties": false,
-        "description": "\"Dựng lại\": version mới từ file thẻ mới của cùng hội thoại.",
-        "properties": {
-          "file_id": {
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "File Id",
-            "type": "string"
-          },
-          "prompt": {
-            "anyOf": [
-              {
-                "maxLength": 1000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prompt"
-          }
-        },
-        "required": [
-          "file_id"
-        ],
-        "title": "WidgetVersionCommand",
-        "type": "object"
-      },
       "WorkspaceLayoutCommand": {
         "additionalProperties": false,
         "properties": {
@@ -15987,37 +15987,37 @@
       },
       "WorkspaceView": {
         "additionalProperties": false,
-        "description": "Workspace của chính viewer. Không kèm HTML: lấy qua `GET /me/workspace/widgets/{ref}/content`.",
+        "description": "Workspace của chính viewer. Không kèm HTML: lấy qua `GET /me/artifacts/{ref}/content`.",
         "properties": {
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactView"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
           "layout": {
             "$ref": "#/components/schemas/WorkspaceLayoutView"
           },
           "states": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/WidgetStateView"
+              "$ref": "#/components/schemas/ArtifactStateView"
             },
             "title": "States",
             "type": "object"
           },
-          "template_widgets": {
+          "template_artifacts": {
             "items": {
-              "$ref": "#/components/schemas/TemplateWidgetView"
+              "$ref": "#/components/schemas/TemplateArtifactView"
             },
-            "title": "Template Widgets",
-            "type": "array"
-          },
-          "widgets": {
-            "items": {
-              "$ref": "#/components/schemas/UserWidgetView"
-            },
-            "title": "Widgets",
+            "title": "Template Artifacts",
             "type": "array"
           }
         },
         "required": [
           "layout",
-          "widgets",
-          "template_widgets",
+          "artifacts",
+          "template_artifacts",
           "states"
         ],
         "title": "WorkspaceView",
@@ -25170,6 +25170,917 @@
         ]
       }
     },
+    "/api/v1/me/artifacts": {
+      "post": {
+        "description": "Lưu artifact từ file `artifact_render` (version 1); `add_to_layout` ghim lên đầu bố cục trong cùng transaction.\nFile không đọc được → 404; không phải `.artifact.html` của agent → 422 `not_an_artifact_file`; HTML vi phạm → 422\n`artifact_html_invalid`. Audit `artifact.created`.",
+        "operationId": "create_artifact",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateArtifactCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactCreatedView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Gone"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Create Artifact",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
+    "/api/v1/me/artifacts/{artifact_id}": {
+      "patch": {
+        "description": "Đổi tên hiển thị; `archived: true` = xoá mềm khỏi thư viện và gỡ khỏi bố cục (audit `artifact.archived`),\n`false` = khôi phục.",
+        "operationId": "patch_artifact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchArtifactCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactChangedView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Gone"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Patch Artifact",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
+    "/api/v1/me/artifacts/{artifact_id}/versions": {
+      "post": {
+        "description": "\"Dựng lại\": version mới (version cũ bất biến), state bắt đầu lại (Q1). Tối đa 50 version → 422\n`too_many_versions`. Audit `artifact.versioned`.",
+        "operationId": "create_artifact_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtifactVersionCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactChangedView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Gone"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Create Artifact Version",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
+    "/api/v1/me/artifacts/{ref}/content": {
+      "get": {
+        "description": "HTML của version hiện hành. Web render trong `HtmlCard` (iframe sandbox); mở thẳng URL thì CSP `sandbox` chặn\nscript chạy cùng origin với web.",
+        "operationId": "get_artifact_content",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 3,
+              "pattern": "^(user|template):[A-Za-z0-9_-]{1,100}$",
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {}
+            },
+            "description": "HTML của artifact (đoạn nội dung, không có dòng đầu)."
+          },
+          "304": {
+            "description": "Không đổi (`If-None-Match` khớp `ETag`)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Gone"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Artifact Content",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
+    "/api/v1/me/artifacts/{ref}/data": {
+      "get": {
+        "description": "Số liệu mới nhất của viewer cho artifact: snapshot của lần làm mới gần nhất; chưa có thì số đầu ở header (artifact\ncá nhân) hoặc `data: null` (artifact Template, chưa làm mới lần nào). Quyền như route content.",
+        "operationId": "get_artifact_data",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 3,
+              "pattern": "^(user|template):[A-Za-z0-9_-]{1,100}$",
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactDataView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Artifact Data",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
+    "/api/v1/me/artifacts/{ref}/refresh": {
+      "post": {
+        "description": "\"Làm mới\": platform gọi lại các tool đọc đã lưu của artifact theo quyền của **người xem** (không gọi model, không\nđổi bố cục/state), lưu snapshot theo người xem. Nguồn lỗi (`denied`, `source_unavailable`, …) nằm trong `errors`, các\nnguồn khác vẫn cập nhật. Artifact không có nguồn → 422 `artifact_not_refreshable`; bấm dồn trong 5 giây → 429\n`refresh_too_soon` kèm `retry_after`. Không bắt `Idempotency-Key` (gọi lại nghĩa là làm mới lần nữa). Audit\n`artifact.refreshed`.",
+        "operationId": "refresh_artifact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 3,
+              "pattern": "^(user|template):[A-Za-z0-9_-]{1,100}$",
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactDataView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Gone"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshTooSoonBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Refresh Artifact",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
+    "/api/v1/me/artifacts/{ref}/state": {
+      "put": {
+        "description": "Lưu state artifact của viewer. Lệch `expected_version` → 409 `version_conflict`; artifact đã dựng lại\n(`artifact_version` cũ) → 409 `artifact_version_conflict`; cả hai kèm state hiện hành. Quá 20 000 ký tự → 413\n`state_too_large`.",
+        "operationId": "put_artifact_state",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 3,
+              "pattern": "^(user|template):[A-Za-z0-9_-]{1,100}$",
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtifactStateCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactStateView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateConflictBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Gone"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Put Artifact State",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
     "/api/v1/me/preferences": {
       "get": {
         "description": "Chế độ duyệt của chính viewer (owner rule S2 `preference.read`); chưa chọn = `auto`. `effective_approval_mode`\nlà chế độ request mới sẽ pin (`plan_first` khi admin org tắt `auto`).",
@@ -25380,7 +26291,7 @@
     },
     "/api/v1/me/workspace": {
       "get": {
-        "description": "Bố cục, thẻ cá nhân (chưa lưu trữ), thẻ Template viewer thấy được và state của viewer; không kèm HTML. Chưa lưu bố\ncục lần nào → bố cục mặc định (`version` 0).",
+        "description": "Bố cục, artifact cá nhân (chưa lưu trữ), artifact Template viewer thấy được và state của viewer; không kèm HTML.\nChưa lưu bố cục lần nào → bố cục mặc định (`version` 0).",
         "operationId": "get_workspace",
         "parameters": [
           {
@@ -25593,917 +26504,6 @@
           }
         },
         "summary": "Put Workspace Layout",
-        "tags": [
-          "workspace"
-        ]
-      }
-    },
-    "/api/v1/me/workspace/states/{ref}": {
-      "put": {
-        "description": "Lưu state thẻ của viewer. Lệch `expected_version` → 409 `version_conflict`; thẻ đã dựng lại (`widget_version` cũ)\n→ 409 `widget_version_conflict`; cả hai kèm state hiện hành. Quá 20 000 ký tự → 413 `state_too_large`.",
-        "operationId": "put_workspace_widget_state",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "ref",
-            "required": true,
-            "schema": {
-              "maxLength": 120,
-              "minLength": 3,
-              "pattern": "^(platform|user|template):[A-Za-z0-9_-]{1,100}$",
-              "title": "Ref",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Dev-User",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WidgetStateCommand"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WidgetStateView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StateConflictBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Gone"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Request Entity Too Large"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Put Workspace Widget State",
-        "tags": [
-          "workspace"
-        ]
-      }
-    },
-    "/api/v1/me/workspace/widgets": {
-      "post": {
-        "description": "Ghim thẻ `widget_render` (version 1); `add_to_layout` chèn vào đầu bố cục trong cùng transaction. File không đọc\nđược → 404; không phải `.widget.html` của agent → 422 `not_a_widget_file`; HTML vi phạm → 422 `widget_html_invalid`.\nAudit `workspace.widget_created`.",
-        "operationId": "create_workspace_widget",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "maxLength": 200,
-              "minLength": 1,
-              "title": "Idempotency-Key",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Dev-User",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateWidgetCommand"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WidgetCreatedView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Gone"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Create Workspace Widget",
-        "tags": [
-          "workspace"
-        ]
-      }
-    },
-    "/api/v1/me/workspace/widgets/{ref}/content": {
-      "get": {
-        "description": "HTML của version hiện hành. Web render trong `HtmlCard` (iframe sandbox); mở thẳng URL thì CSP `sandbox` chặn\nscript chạy cùng origin với web.",
-        "operationId": "get_workspace_widget_content",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "ref",
-            "required": true,
-            "schema": {
-              "maxLength": 120,
-              "minLength": 3,
-              "pattern": "^(platform|user|template):[A-Za-z0-9_-]{1,100}$",
-              "title": "Ref",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Dev-User",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "text/html": {}
-            },
-            "description": "HTML của thẻ (đoạn nội dung, không có dòng đầu)."
-          },
-          "304": {
-            "description": "Không đổi (`If-None-Match` khớp `ETag`)."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Gone"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Get Workspace Widget Content",
-        "tags": [
-          "workspace"
-        ]
-      }
-    },
-    "/api/v1/me/workspace/widgets/{ref}/data": {
-      "get": {
-        "description": "Số liệu mới nhất của viewer cho thẻ: snapshot của lần làm mới gần nhất; chưa có thì số đầu ở header (thẻ cá nhân)\nhoặc `data: null` (thẻ Template, chưa làm mới lần nào). Quyền như route content.",
-        "operationId": "get_workspace_widget_data",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "ref",
-            "required": true,
-            "schema": {
-              "maxLength": 120,
-              "minLength": 3,
-              "pattern": "^(platform|user|template):[A-Za-z0-9_-]{1,100}$",
-              "title": "Ref",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Dev-User",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WidgetDataView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Get Workspace Widget Data",
-        "tags": [
-          "workspace"
-        ]
-      }
-    },
-    "/api/v1/me/workspace/widgets/{ref}/refresh": {
-      "post": {
-        "description": "\"Làm mới\": platform gọi lại các tool đọc đã lưu của thẻ theo quyền của **người xem** (không gọi model, không đổi bố\ncục/state của thẻ), lưu snapshot theo người xem. Nguồn lỗi (`denied`, `source_unavailable`, …) nằm trong `errors`, các\nnguồn khác vẫn cập nhật. Thẻ không có nguồn → 422 `widget_not_refreshable`; bấm dồn trong 5 giây → 429\n`refresh_too_soon` kèm `retry_after`. Không bắt `Idempotency-Key` (gọi lại nghĩa là làm mới lần nữa). Audit\n`workspace.widget_refreshed`.",
-        "operationId": "refresh_workspace_widget",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "ref",
-            "required": true,
-            "schema": {
-              "maxLength": 120,
-              "minLength": 3,
-              "pattern": "^(platform|user|template):[A-Za-z0-9_-]{1,100}$",
-              "title": "Ref",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Dev-User",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WidgetDataView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Gone"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RefreshTooSoonBody"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Refresh Workspace Widget",
-        "tags": [
-          "workspace"
-        ]
-      }
-    },
-    "/api/v1/me/workspace/widgets/{widget_id}": {
-      "patch": {
-        "description": "Đổi tên hiển thị; `archived: true` = xoá mềm khỏi thư viện và gỡ khỏi bố cục (audit `workspace.widget_archived`),\n`false` = khôi phục.",
-        "operationId": "patch_workspace_widget",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "widget_id",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "minLength": 1,
-              "title": "Widget Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Dev-User",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PatchWidgetCommand"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WidgetChangedView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Gone"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Patch Workspace Widget",
-        "tags": [
-          "workspace"
-        ]
-      }
-    },
-    "/api/v1/me/workspace/widgets/{widget_id}/versions": {
-      "post": {
-        "description": "\"Dựng lại\": version mới (version cũ bất biến), state bắt đầu lại (Q1). Tối đa 50 version → 422\n`too_many_versions`. Audit `workspace.widget_versioned`.",
-        "operationId": "create_workspace_widget_version",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "widget_id",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "minLength": 1,
-              "title": "Widget Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "maxLength": 200,
-              "minLength": 1,
-              "title": "Idempotency-Key",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Dev-User",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WidgetVersionCommand"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WidgetChangedView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Gone"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Create Workspace Widget Version",
         "tags": [
           "workspace"
         ]

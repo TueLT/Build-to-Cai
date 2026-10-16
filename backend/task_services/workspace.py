@@ -1,22 +1,22 @@
-"""Workspace của từng người (Spec 068): thẻ widget cá nhân, thẻ dùng chung của Template, bố cục và trạng thái thẻ.
+"""Workspace của từng người (Spec 068): artifact cá nhân, thẻ dùng chung của Template, bố cục và trạng thái thẻ.
 
 Quyền (mọi quyết định qua `PlatformServices.authorize`, có audit):
 
 - Đọc/ghi workspace của chính mình: owner rule S2 `preference.read` / `preference.write` trên principal của viewer. Không
-  có route đọc/ghi workspace của người khác; `widget_id` hay `ref` không thuộc viewer → 404 (che sự tồn tại).
+  có route đọc/ghi workspace của người khác; `artifact_id` hay `ref` không thuộc viewer → 404 (che sự tồn tại).
 - Tạo thẻ / version mới từ file hội thoại: thêm đúng kiểm như `GET /files/{id}/content` (thành viên + `conversation.read`,
-  file agent theo câu trả lời đã chia sẻ); không đọc được → 404. Chỉ nhận file `.widget.html` do agent lưu (tool
-  `widget_render`) và HTML qua `widget_html_problem`. **Server không nhận HTML từ client.**
-- Thẻ Template (`template:<widget_key>`): member thấy theo `roles` của thẻ (rỗng = mọi member) ở Template hiện hành.
+  file agent theo câu trả lời đã chia sẻ); không đọc được → 404. Chỉ nhận file `.artifact.html` do agent lưu (tool
+  `artifact_render`) và HTML qua `artifact_html_problem`. **Server không nhận HTML từ client.**
+- Thẻ Template (`template:<artifact_key>`): member thấy theo `roles` của thẻ (rỗng = mọi member) ở Template hiện hành.
 
 Version thẻ bất biến; dựng lại = version mới, state của version cũ không dùng nữa (Q1). Bố cục và state chống ghi đè
-bằng `expected_version` (409 kèm bản hiện hành). Audit: `workspace.widget_created`, `workspace.widget_versioned`,
-`workspace.widget_archived`, `workspace.widget_restored`, `workspace.widget_refreshed` — không ghi HTML, state hay số
+bằng `expected_version` (409 kèm bản hiện hành). Audit: `artifact.created`, `artifact.versioned`,
+`artifact.archived`, `artifact.restored`, `artifact.refreshed` — không ghi HTML, state hay số
 liệu.
 
 Số liệu làm mới được (§7): thẻ có `sources` (công thức lấy số: agent, tool đọc, args) — thẻ cá nhân lưu ở
-`workspace_widget_versions.data_sources` khi ghim (kiểm với Template hiện hành), thẻ Template khai ở dòng đầu file. "Làm
-mới" (`refresh`) gọi lại các tool đó theo quyền của **người xem** (`task_services.widget_refresh`) rồi lưu snapshot theo
+`artifact_versions.data_sources` khi ghim (kiểm với Template hiện hành), thẻ Template khai ở dòng đầu file. "Làm
+mới" (`refresh`) gọi lại các tool đó theo quyền của **người xem** (`task_services.artifact_refresh`) rồi lưu snapshot theo
 người xem; không gọi model, không đổi bố cục hay state của thẻ.
 """
 
@@ -37,7 +37,7 @@ from api.schemas.workspace import GRID_COLUMNS, MAX_ITEM_ROWS, MAX_LAYOUT_Y
 from domain.canonical import content_digest
 from governance.auth.actions import Action, ResourceType
 from harness.runtime.types import (
-    WIDGET_FILE_SUFFIX, WIDGET_MAX_SOURCES, parse_widget_header, widget_html_problem,
+    ARTIFACT_MAX_SOURCES, artifact_html_problem, artifact_stem, is_artifact_file_name, parse_artifact_header,
 )
 from persistence import workspace as repo
 from persistence.audit import append_audit
@@ -45,11 +45,11 @@ from persistence.blobs import BlobNotFound, default_blob_store
 from persistence.schema import role_memberships
 from task_services.files import FileServices
 from task_services.platform import Denied, NotFound
-from task_services.widget_refresh import WidgetRefresher
+from task_services.artifact_refresh import ArtifactRefresher
 from template.errors import TemplateNotConfigured
-from template.model import Template, TemplateWidget, WidgetSource
+from template.model import Template, TemplateArtifact, ArtifactSource
 from template.repository import current_pin, load_template
-from template.validate import widget_source_problem
+from template.validate import artifact_source_problem
 
 # Widget platform (component React của core, dữ liệu sống của API): bố cục chỉ lưu vị trí và cỡ (Spec 068, ngoài phạm vi).
 PLATFORM_WIDGETS = ("platform:action", "platform:overview", "platform:agents", "platform:recent")
@@ -60,7 +60,9 @@ SIZE_GRID = {"s": (4, 6), "m": (6, 6), "l": (12, 9)}
 # (workspaceLayout.ts).
 DEFAULT_PLATFORM_SIZES = (("platform:action", "m"), ("platform:overview", "m"), ("platform:agents", "l"))
 # Q6: trần theo người / theo widget / theo bố cục; state bằng `MAX_STATE_CHARS` của web (HtmlCard.tsx).
-MAX_WIDGETS = 100
+MAX_ARTIFACTS = 100
+# Spec 084: version lưu trước khi đổi tên giữ `widget_render` (bất biến); API trả tên mới.
+_LEGACY_SOURCE_KINDS = {"widget_render": "artifact_render"}
 MAX_VERSIONS = 50
 MAX_LAYOUT_ITEMS = 50
 MAX_STATE_CHARS = 20_000
@@ -103,7 +105,7 @@ class _Card:
     revision: str
     html_sha256: str
     agent_id: str | None
-    sources: tuple[WidgetSource, ...]
+    sources: tuple[ArtifactSource, ...]
 
 
 class WorkspaceConflict(Exception):
@@ -126,12 +128,12 @@ def state_chars(state: Any) -> int:
 
 
 def _user_view(row: dict[str, Any]) -> dict[str, Any]:
-    widget_id = row["widget_id"]
+    artifact_id = row["artifact_id"]
     return {
-        "ref": f"{USER_PREFIX}{widget_id}", "widget_id": widget_id,
+        "ref": f"{USER_PREFIX}{artifact_id}", "artifact_id": artifact_id,
         "title": row["custom_title"] or row["version_title"], "version": row["current_version"],
         "revision": str(row["current_version"]), "html_sha256": row["html_sha256"], "size_bytes": row["size_bytes"],
-        "source": {"kind": row["source_kind"], "file_id": row["source_file_id"],
+        "source": {"kind": _LEGACY_SOURCE_KINDS.get(row["source_kind"], row["source_kind"]), "file_id": row["source_file_id"],
                    "conversation_id": row["source_conversation_id"], "run_id": row["source_run_id"],
                    "agent_id": row["agent_id"], "prompt": row["prompt"]},
         "archived": row["archived_at"] is not None, "created_at": row["created_at"], "updated_at": row["updated_at"],
@@ -139,11 +141,11 @@ def _user_view(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _template_view(widget: TemplateWidget) -> dict[str, Any]:
-    return {"ref": f"{TEMPLATE_PREFIX}{widget.widget_key}", "widget_key": widget.widget_key, "title": widget.title,
-            "description": widget.description, "default_size": widget.default_size,
-            "default_in_workspace": widget.default_in_workspace, "revision": widget.file.sha256,
-            "html_sha256": widget.file.sha256, "size_bytes": widget.file.size, "refreshable": bool(widget.sources)}
+def _template_view(artifact: TemplateArtifact) -> dict[str, Any]:
+    return {"ref": f"{TEMPLATE_PREFIX}{artifact.artifact_key}", "artifact_key": artifact.artifact_key, "title": artifact.title,
+            "description": artifact.description, "default_size": artifact.default_size,
+            "default_in_workspace": artifact.default_in_workspace, "revision": artifact.file.sha256,
+            "html_sha256": artifact.file.sha256, "size_bytes": artifact.file.size, "refreshable": bool(artifact.sources)}
 
 
 def _layout_view(items: list[dict[str, Any]], version: int) -> dict[str, Any]:
@@ -233,50 +235,50 @@ class WorkspaceServices:
         return context
 
     @staticmethod
-    def _template_widgets(conn: Connection, org_id: str, principal_id: str) -> dict[str, TemplateWidget]:
+    def _template_artifacts(conn: Connection, org_id: str, principal_id: str) -> dict[str, TemplateArtifact]:
         """Thẻ Template viewer thấy được (ref → thẻ), theo role của viewer ở Template hiện hành (Q3)."""
         pin = current_pin(conn, org_id)
         if pin is None:
             return {}
-        widgets = load_template(conn, org_id, pin.version).widgets
-        if not widgets:
+        artifacts = load_template(conn, org_id, pin.version).artifacts
+        if not artifacts:
             return {}
         roles = set(conn.execute(select(role_memberships.c.role_id).where(
             role_memberships.c.org_id == org_id, role_memberships.c.template_version == pin.version,
             role_memberships.c.principal_id == principal_id)).scalars())
-        return {f"{TEMPLATE_PREFIX}{widget.widget_key}": widget for widget in widgets
-                if not widget.roles or roles & set(widget.roles)}
+        return {f"{TEMPLATE_PREFIX}{artifact.artifact_key}": artifact for artifact in artifacts
+                if not artifact.roles or roles & set(artifact.roles)}
 
     def _known_refs(self, conn: Connection, org_id: str, principal_id: str) -> tuple[dict[str, str], list[dict], dict]:
-        """(ref → revision của mọi widget viewer thấy, widget cá nhân, thẻ Template). Platform không có revision."""
-        users = repo.widget_rows(conn, org_id, principal_id)
-        templates = self._template_widgets(conn, org_id, principal_id)
+        """(ref → revision của mọi widget viewer thấy, artifact cá nhân, artifact Template). Platform không có revision."""
+        users = repo.artifact_rows(conn, org_id, principal_id)
+        templates = self._template_artifacts(conn, org_id, principal_id)
         revisions = {ref: "" for ref in PLATFORM_WIDGETS}
-        revisions |= {f"{USER_PREFIX}{row['widget_id']}": str(row["current_version"]) for row in users}
-        revisions |= {ref: widget.file.sha256 for ref, widget in templates.items()}
+        revisions |= {f"{USER_PREFIX}{row['artifact_id']}": str(row["current_version"]) for row in users}
+        revisions |= {ref: artifact.file.sha256 for ref, artifact in templates.items()}
         return revisions, users, templates
 
     def _revision(self, conn: Connection, org_id: str, principal_id: str, ref: str) -> str | None:
         """Revision của một thẻ viewer thấy được (chỉ đọc Template khi ref là thẻ Template — lưu state chạy thường xuyên)."""
         if ref.startswith(USER_PREFIX):
-            rows = repo.widget_rows(conn, org_id, principal_id, widget_id=ref.removeprefix(USER_PREFIX))
+            rows = repo.artifact_rows(conn, org_id, principal_id, artifact_id=ref.removeprefix(USER_PREFIX))
             return str(rows[0]["current_version"]) if rows else None
         if ref.startswith(TEMPLATE_PREFIX):
-            widget = self._template_widgets(conn, org_id, principal_id).get(ref)
-            return widget.file.sha256 if widget is not None else None
+            artifact = self._template_artifacts(conn, org_id, principal_id).get(ref)
+            return artifact.file.sha256 if artifact is not None else None
         return None
 
     @staticmethod
-    def _default_layout(templates: dict[str, TemplateWidget]) -> list[dict[str, Any]]:
+    def _default_layout(templates: dict[str, TemplateArtifact]) -> list[dict[str, Any]]:
         """Bố cục khi người chưa lưu lần nào: platform mặc định + thẻ Template `default_in_workspace` với cỡ
         `default_size`, xếp theo thứ tự (Spec 068 §1)."""
-        entries = [*DEFAULT_PLATFORM_SIZES, *((ref, widget.default_size) for ref, widget in templates.items()
-                                              if widget.default_in_workspace)]
+        entries = [*DEFAULT_PLATFORM_SIZES, *((ref, artifact.default_size) for ref, artifact in templates.items()
+                                              if artifact.default_in_workspace)]
         return pack_sizes(entries[:MAX_LAYOUT_ITEMS])
 
     def _current_layout(self, conn: Connection, org_id: str, principal_id: str, revisions: dict[str, str],
-                        templates: dict[str, TemplateWidget], *, lock: bool = False) -> tuple[list[dict], int]:
-        """Bố cục hiện hành (dạng lưới, đã dồn lên), bỏ mục không còn tồn tại (widget đã lưu trữ, thẻ Template đã gỡ
+                        templates: dict[str, TemplateArtifact], *, lock: bool = False) -> tuple[list[dict], int]:
+        """Bố cục hiện hành (dạng lưới, đã dồn lên), bỏ mục không còn tồn tại (artifact đã lưu trữ, artifact Template đã gỡ
         hoặc hết role)."""
         stored = repo.load_layout(conn, org_id, principal_id, lock=lock)
         items, version = (stored.items, stored.version) if stored is not None else (self._default_layout(templates), 0)
@@ -295,11 +297,11 @@ class WorkspaceServices:
                 if row["ref"] not in revisions:
                     continue
                 # Q1: state của version cũ (thẻ đã dựng lại) không trả nữa; version của dòng vẫn trả để lưu tiếp.
-                current = row["widget_version"] == revisions[row["ref"]]
+                current = row["artifact_version"] == revisions[row["ref"]]
                 states[row["ref"]] = {"state": row["state"] if current else None, "version": row["version"],
-                                      "widget_version": row["widget_version"] if current else None}
-        return {"layout": _layout_view(items, version), "widgets": [_user_view(row) for row in users],
-                "template_widgets": [_template_view(widget) for widget in templates.values()], "states": states}
+                                      "artifact_version": row["artifact_version"] if current else None}
+        return {"layout": _layout_view(items, version), "artifacts": [_user_view(row) for row in users],
+                "template_artifacts": [_template_view(artifact) for artifact in templates.values()], "states": states}
 
     def content(self, caller: str, ref: str) -> tuple[str, bytes]:
         """(sha256, HTML của thẻ — bỏ dòng đầu) của version hiện hành; ref không thuộc viewer → NotFound."""
@@ -308,18 +310,18 @@ class WorkspaceServices:
         with self.engine.connect() as conn:
             digest = None
             if ref.startswith(USER_PREFIX):
-                rows = repo.widget_rows(conn, org, me, widget_id=ref.removeprefix(USER_PREFIX))
+                rows = repo.artifact_rows(conn, org, me, artifact_id=ref.removeprefix(USER_PREFIX))
                 digest = rows[0]["html_sha256"] if rows else None
             elif ref.startswith(TEMPLATE_PREFIX):
-                widget = self._template_widgets(conn, org, me).get(ref)
-                digest = widget.file.sha256 if widget is not None else None
+                artifact = self._template_artifacts(conn, org, me).get(ref)
+                digest = artifact.file.sha256 if artifact is not None else None
         if digest is None:
             raise NotFound(ref)
         try:
             raw = default_blob_store().get(org, digest)
         except BlobNotFound:
-            raise ApiError(410, "widget_content_missing", "Nội dung thẻ không còn trong kho.") from None
-        _, html = parse_widget_header(raw.decode("utf-8", errors="replace"))
+            raise ApiError(410, "artifact_content_missing", "Nội dung thẻ không còn trong kho.") from None
+        _, html = parse_artifact_header(raw.decode("utf-8", errors="replace"))
         return digest, html.encode("utf-8")
 
     # --- Bố cục ---
@@ -371,20 +373,21 @@ class WorkspaceServices:
 
     # --- Thẻ cá nhân ---
 
-    def _widget_file(self, caller: str, file_id: str) -> tuple[dict[str, Any], bytes, str, list[dict[str, Any]] | None]:
+    def _artifact_file(self, caller: str, file_id: str) -> tuple[dict[str, Any], bytes, str, list[dict[str, Any]] | None]:
         """(dòng file, byte, tiêu đề, công thức lấy số) của file thẻ, đọc theo đúng quyền `GET /files/{id}/content`."""
         try:
             row, content = FileServices(self.services).content(caller, file_id)
         except (Denied, NotFound):
             raise NotFound(file_id) from None  # không đọc được = như không tồn tại (không lộ file của người khác)
-        if not str(row["name"]).endswith(WIDGET_FILE_SUFFIX) or row.get("origin") != "agent":
-            raise _invalid("not_a_widget_file", "Chỉ ghim được thẻ widget agent dựng (file .widget.html của tool "
-                                                "widget_render).")
-        header, html = parse_widget_header(content.decode("utf-8", errors="replace"))
-        problem = widget_html_problem(html)
+        # Spec 084: file `.widget.html` lưu trước khi đổi tên vẫn ghim được.
+        if not is_artifact_file_name(str(row["name"])) or row.get("origin") != "agent":
+            raise _invalid("not_an_artifact_file", "Chỉ ghim được artifact agent dựng (file .artifact.html của tool "
+                                                   "artifact_render).")
+        header, html = parse_artifact_header(content.decode("utf-8", errors="replace"))
+        problem = artifact_html_problem(html)
         if problem:
-            raise _invalid("widget_html_invalid", problem)
-        title = str((header or {}).get("title") or "").strip() or str(row["name"]).removesuffix(WIDGET_FILE_SUFFIX)
+            raise _invalid("artifact_html_invalid", problem)
+        title = str((header or {}).get("title") or "").strip() or artifact_stem(str(row["name"]))
         return row, content, title[:MAX_TITLE_CHARS], self._header_sources(row["org_id"], header)
 
     def _current_template(self, conn: Connection, org: str) -> Template:
@@ -396,130 +399,132 @@ class WorkspaceServices:
     def _header_sources(self, org: str, header: dict[str, Any] | None) -> list[dict[str, Any]] | None:
         """`sources` ở dòng đầu file thẻ (Spec 068 §7.1) → công thức lưu ở `data_sources`; None = thẻ không có số liệu làm
         mới được. Kiểm lại với Template **hiện hành** (không tin dòng đầu): đúng schema, `agent_id` là agent của Template,
-        `tool_id` bind cho agent đó, là tool đọc, không `result: file`. Sai → 422 `widget_html_invalid`."""
+        `tool_id` bind cho agent đó, là tool đọc, không `result: file`. Sai → 422 `artifact_html_invalid`."""
         raw = (header or {}).get("sources")
         if not raw:
             return None
-        if not isinstance(raw, list) or len(raw) > WIDGET_MAX_SOURCES:
-            raise _invalid("widget_html_invalid", f"sources: danh sách tối đa {WIDGET_MAX_SOURCES} nguồn")
-        parsed: list[WidgetSource] = []
+        if not isinstance(raw, list) or len(raw) > ARTIFACT_MAX_SOURCES:
+            raise _invalid("artifact_html_invalid", f"sources: danh sách tối đa {ARTIFACT_MAX_SOURCES} nguồn")
+        parsed: list[ArtifactSource] = []
         for index, item in enumerate(raw):
             try:
-                parsed.append(WidgetSource.model_validate(item))
+                parsed.append(ArtifactSource.model_validate(item))
             except ValidationError as exc:
                 first = exc.errors()[0]
                 where = ".".join(str(part) for part in first["loc"])
-                raise _invalid("widget_html_invalid", f"sources[{index}]: {where}: {first['msg']}") from None
+                raise _invalid("artifact_html_invalid", f"sources[{index}]: {where}: {first['msg']}") from None
         if len({source.key for source in parsed}) != len(parsed):
-            raise _invalid("widget_html_invalid", "sources: key khai trùng")
+            raise _invalid("artifact_html_invalid", "sources: key khai trùng")
         with self.engine.connect() as conn:
             template = self._current_template(conn, org)
         for index, source in enumerate(parsed):
-            problem = widget_source_problem(template, source.agent_id, source.tool_id)
+            problem = artifact_source_problem(template, source.agent_id, source.tool_id)
             if problem:
-                raise _invalid("widget_html_invalid", f"sources[{index}]: {problem}")
+                raise _invalid("artifact_html_invalid", f"sources[{index}]: {problem}")
         return [source.model_dump(mode="json") for source in parsed]
 
     @staticmethod
     def _source(row: dict[str, Any], prompt: str | None) -> repo.VersionSource:
-        return repo.VersionSource(kind="widget_render", file_id=row["file_id"], conversation_id=row["conversation_id"],
+        return repo.VersionSource(kind="artifact_render", file_id=row["file_id"], conversation_id=row["conversation_id"],
                                   run_id=row.get("source_run_id"), agent_id=row.get("agent_id"),
                                   prompt=(prompt or None) and prompt[:1000])
 
-    def create_widget(self, caller: str, *, file_id: str, add_to_layout: bool = True, size: str = "m",
+    def create_artifact(self, caller: str, *, file_id: str, add_to_layout: bool = True, size: str = "m",
                       prompt: str | None = None) -> dict[str, Any]:
-        """Version 1 từ file thẻ; ghim lại đúng file đó trả widget đã có (không tạo trùng). `add_to_layout` chèn đầu bố
+        """Version 1 từ file thẻ; ghim lại đúng file đó trả artifact đã có (không tạo trùng). `add_to_layout` chèn đầu bố
         cục trong cùng transaction."""
         context = self._context(caller, Action.PREFERENCE_WRITE,
-                                payload={"operation": "workspace.widget_create", "file_id": file_id})
+                                payload={"operation": "artifact.create", "file_id": file_id})
         org, me = context.org_id, context.initiator_user_id
-        row, content, title, data_sources = self._widget_file(caller, file_id)
+        row, content, title, data_sources = self._artifact_file(caller, file_id)
         default_blob_store().put(org, content)  # Spec 064: blob trước, dòng sau (dòng file cũ có thể chưa ra kho)
         with self.engine.begin() as conn:
             repo.lock_owner(conn, org, me)
-            widget_id = repo.find_by_source_file(conn, org, me, file_id)
-            if widget_id is None:
-                if repo.count_active(conn, org, me) >= MAX_WIDGETS:
-                    raise _invalid("too_many_widgets", f"Tối đa {MAX_WIDGETS} widget; xoá bớt widget cũ trong thư viện.")
-                widget_id = repo.new_widget_id()
-                repo.insert_widget(conn, org_id=org, owner_id=me, widget_id=widget_id)
-                repo.insert_version(conn, org_id=org, widget_id=widget_id, version=1, title=title, sha256=row["sha256"],
+            artifact_id = repo.find_by_source_file(conn, org, me, file_id)
+            if artifact_id is None:
+                if repo.count_active(conn, org, me) >= MAX_ARTIFACTS:
+                    raise _invalid("too_many_artifacts",
+                                   f"Tối đa {MAX_ARTIFACTS} artifact; xoá bớt artifact cũ trong thư viện.")
+                artifact_id = repo.new_artifact_id()
+                repo.insert_artifact(conn, org_id=org, owner_id=me, artifact_id=artifact_id)
+                repo.insert_version(conn, org_id=org, artifact_id=artifact_id, version=1, title=title, sha256=row["sha256"],
                                     size_bytes=len(content), source=self._source(row, prompt), created_by=me,
                                     data_sources=data_sources)
-                append_audit(conn, org_id=org, actor_id=me, event="workspace.widget_created", resource_type="widget",
-                             resource_id=widget_id, decision="allow", reason_code="widget_render")
-            layout = self._add_to_layout(conn, org, me, f"{USER_PREFIX}{widget_id}", size) if add_to_layout else None
-            widget = repo.widget_rows(conn, org, me, widget_id=widget_id)[0]
+                append_audit(conn, org_id=org, actor_id=me, event="artifact.created", resource_type="artifact",
+                             resource_id=artifact_id, decision="allow", reason_code="artifact_render")
+            layout = self._add_to_layout(conn, org, me, f"{USER_PREFIX}{artifact_id}", size) if add_to_layout else None
+            artifact = repo.artifact_rows(conn, org, me, artifact_id=artifact_id)[0]
             if layout is None:
                 revisions, _, templates = self._known_refs(conn, org, me)
                 layout = _layout_view(*self._current_layout(conn, org, me, revisions, templates))
-        return {"widget": _user_view(widget), "layout": layout}
+        return {"artifact": _user_view(artifact), "layout": layout}
 
-    def add_version(self, caller: str, widget_id: str, *, file_id: str, prompt: str | None = None) -> dict[str, Any]:
+    def add_version(self, caller: str, artifact_id: str, *, file_id: str, prompt: str | None = None) -> dict[str, Any]:
         """"Dựng lại": version mới từ file thẻ mới; version cũ giữ nguyên (bất biến)."""
         context = self._context(caller, Action.PREFERENCE_WRITE,
-                                payload={"operation": "workspace.widget_version", "widget_id": widget_id,
+                                payload={"operation": "artifact.version", "artifact_id": artifact_id,
                                          "file_id": file_id})
         org, me = context.org_id, context.initiator_user_id
         with self.engine.connect() as conn:
-            if not repo.widget_rows(conn, org, me, widget_id=widget_id):
-                raise NotFound(widget_id)  # widget của người khác / đã lưu trữ: như không tồn tại
-        row, content, title, data_sources = self._widget_file(caller, file_id)
+            if not repo.artifact_rows(conn, org, me, artifact_id=artifact_id):
+                raise NotFound(artifact_id)  # artifact của người khác / đã lưu trữ: như không tồn tại
+        row, content, title, data_sources = self._artifact_file(caller, file_id)
         default_blob_store().put(org, content)
         with self.engine.begin() as conn:
-            rows = repo.widget_rows(conn, org, me, widget_id=widget_id, lock=True)
+            rows = repo.artifact_rows(conn, org, me, artifact_id=artifact_id, lock=True)
             if not rows:
-                raise NotFound(widget_id)
+                raise NotFound(artifact_id)
             current = rows[0]
             if current["source_file_id"] != file_id:
-                if repo.version_count(conn, org, widget_id) >= MAX_VERSIONS:
-                    raise _invalid("too_many_versions", f"Mỗi widget tối đa {MAX_VERSIONS} version.")
+                if repo.version_count(conn, org, artifact_id) >= MAX_VERSIONS:
+                    raise _invalid("too_many_versions", f"Mỗi artifact tối đa {MAX_VERSIONS} version.")
                 version = current["current_version"] + 1
-                repo.insert_version(conn, org_id=org, widget_id=widget_id, version=version, title=title,
+                repo.insert_version(conn, org_id=org, artifact_id=artifact_id, version=version, title=title,
                                     sha256=row["sha256"], size_bytes=len(content), source=self._source(row, prompt),
                                     created_by=me, data_sources=data_sources)
-                repo.update_widget(conn, org, widget_id, current_version=version)
-                append_audit(conn, org_id=org, actor_id=me, event="workspace.widget_versioned", resource_type="widget",
-                             resource_id=widget_id, decision="allow", reason_code=f"version_{version}")
-            widget = repo.widget_rows(conn, org, me, widget_id=widget_id)[0]
-        return {"widget": _user_view(widget)}
+                repo.update_artifact(conn, org, artifact_id, current_version=version)
+                append_audit(conn, org_id=org, actor_id=me, event="artifact.versioned", resource_type="artifact",
+                             resource_id=artifact_id, decision="allow", reason_code=f"version_{version}")
+            artifact = repo.artifact_rows(conn, org, me, artifact_id=artifact_id)[0]
+        return {"artifact": _user_view(artifact)}
 
-    def patch_widget(self, caller: str, widget_id: str, *, title: str | None = None,
+    def patch_artifact(self, caller: str, artifact_id: str, *, title: str | None = None,
                      archived: bool | None = None) -> dict[str, Any]:
         """Đổi tên hiển thị / lưu trữ (xoá mềm, gỡ khỏi bố cục) / khôi phục."""
         context = self._context(caller, Action.PREFERENCE_WRITE,
-                                payload={"operation": "workspace.widget_patch", "widget_id": widget_id, "title": title,
+                                payload={"operation": "artifact.patch", "artifact_id": artifact_id, "title": title,
                                          "archived": archived})
         org, me = context.org_id, context.initiator_user_id
         with self.engine.begin() as conn:
             repo.lock_owner(conn, org, me)
-            rows = repo.widget_rows(conn, org, me, widget_id=widget_id, include_archived=True, lock=True)
+            rows = repo.artifact_rows(conn, org, me, artifact_id=artifact_id, include_archived=True, lock=True)
             if not rows:
-                raise NotFound(widget_id)
+                raise NotFound(artifact_id)
             row = rows[0]
             changes: dict[str, Any] = {}
             if title is not None and title.strip() != (row["custom_title"] or ""):
                 changes["title"] = title.strip()[:MAX_TITLE_CHARS]
-            ref = f"{USER_PREFIX}{widget_id}"
+            ref = f"{USER_PREFIX}{artifact_id}"
             if archived is True and row["archived_at"] is None:
                 changes["archived_at"] = datetime.now(UTC)
                 self._remove_from_layout(conn, org, me, ref)
-                append_audit(conn, org_id=org, actor_id=me, event="workspace.widget_archived", resource_type="widget",
-                             resource_id=widget_id, decision="allow", reason_code="archived")
+                append_audit(conn, org_id=org, actor_id=me, event="artifact.archived", resource_type="artifact",
+                             resource_id=artifact_id, decision="allow", reason_code="archived")
             elif archived is False and row["archived_at"] is not None:
-                if repo.count_active(conn, org, me) >= MAX_WIDGETS:
-                    raise _invalid("too_many_widgets", f"Tối đa {MAX_WIDGETS} widget; xoá bớt widget cũ trong thư viện.")
+                if repo.count_active(conn, org, me) >= MAX_ARTIFACTS:
+                    raise _invalid("too_many_artifacts",
+                                   f"Tối đa {MAX_ARTIFACTS} artifact; xoá bớt artifact cũ trong thư viện.")
                 changes["archived_at"] = None
-                append_audit(conn, org_id=org, actor_id=me, event="workspace.widget_restored", resource_type="widget",
-                             resource_id=widget_id, decision="allow", reason_code="restored")
+                append_audit(conn, org_id=org, actor_id=me, event="artifact.restored", resource_type="artifact",
+                             resource_id=artifact_id, decision="allow", reason_code="restored")
             if changes:
-                repo.update_widget(conn, org, widget_id, **changes)
-            widget = repo.widget_rows(conn, org, me, widget_id=widget_id, include_archived=True)[0]
-        return {"widget": _user_view(widget)}
+                repo.update_artifact(conn, org, artifact_id, **changes)
+            artifact = repo.artifact_rows(conn, org, me, artifact_id=artifact_id, include_archived=True)[0]
+        return {"artifact": _user_view(artifact)}
 
     # --- Trạng thái thẻ ---
 
-    def save_state(self, caller: str, ref: str, *, state: Any, widget_version: str,
+    def save_state(self, caller: str, ref: str, *, state: Any, artifact_version: str,
                    expected_version: int) -> dict[str, Any]:
         """State thẻ gửi lên (`caiCard.saveState`) cho đúng version của thẻ; lệch version state → 409 kèm bản hiện hành."""
         context = self._context(caller, Action.PREFERENCE_WRITE,
@@ -535,40 +540,40 @@ class WorkspaceServices:
             version = row["version"] if row is not None else 0
 
             def current() -> dict[str, Any]:
-                fresh = row is not None and row["widget_version"] == revision
+                fresh = row is not None and row["artifact_version"] == revision
                 return {"state": row["state"] if fresh else None, "version": version,
-                        "widget_version": row["widget_version"] if fresh else None}
+                        "artifact_version": row["artifact_version"] if fresh else None}
 
-            if widget_version != revision:
-                raise WorkspaceConflict("widget_version_conflict", "Thẻ đã được dựng lại; tải lại workspace.", current())
+            if artifact_version != revision:
+                raise WorkspaceConflict("artifact_version_conflict", "Thẻ đã được dựng lại; tải lại workspace.", current())
             if expected_version != version:
                 raise WorkspaceConflict("version_conflict", "Trạng thái thẻ đã được sửa ở nơi khác.", current())
-            saved = repo.save_state(conn, org, me, ref, state=state, widget_version=revision, current_version=version)
+            saved = repo.save_state(conn, org, me, ref, state=state, artifact_version=revision, current_version=version)
             if saved is None:
                 fresh = repo.load_state(conn, org, me, ref)
                 raise WorkspaceConflict("version_conflict", "Trạng thái thẻ đã được sửa ở nơi khác.", {
-                    "state": fresh["state"] if fresh and fresh["widget_version"] == revision else None,
+                    "state": fresh["state"] if fresh and fresh["artifact_version"] == revision else None,
                     "version": fresh["version"] if fresh else 0,
-                    "widget_version": fresh["widget_version"] if fresh and fresh["widget_version"] == revision else None})
-        return {"state": state, "version": saved, "widget_version": revision}
+                    "artifact_version": fresh["artifact_version"] if fresh and fresh["artifact_version"] == revision else None})
+        return {"state": state, "version": saved, "artifact_version": revision}
 
     # --- Số liệu làm mới được (Spec 068 §7) ---
 
     def _card(self, conn: Connection, org: str, me: str, ref: str) -> _Card:
-        """Thẻ viewer thấy được (như route content); ref khác (kể cả widget platform) → NotFound."""
+        """Artifact viewer thấy được (như route content); ref khác (kể cả widget platform) → NotFound."""
         if ref.startswith(USER_PREFIX):
-            rows = repo.widget_rows(conn, org, me, widget_id=ref.removeprefix(USER_PREFIX))
+            rows = repo.artifact_rows(conn, org, me, artifact_id=ref.removeprefix(USER_PREFIX))
             if rows:
                 row = rows[0]
                 return _Card(ref=ref, kind="user", title=row["custom_title"] or row["version_title"],
                              revision=str(row["current_version"]), html_sha256=row["html_sha256"],
                              agent_id=row["agent_id"],
-                             sources=tuple(WidgetSource.model_validate(item) for item in row["data_sources"] or []))
+                             sources=tuple(ArtifactSource.model_validate(item) for item in row["data_sources"] or []))
         elif ref.startswith(TEMPLATE_PREFIX):
-            widget = self._template_widgets(conn, org, me).get(ref)
-            if widget is not None:
-                return _Card(ref=ref, kind="template", title=widget.title, revision=widget.file.sha256,
-                             html_sha256=widget.file.sha256, agent_id=None, sources=widget.sources)
+            artifact = self._template_artifacts(conn, org, me).get(ref)
+            if artifact is not None:
+                return _Card(ref=ref, kind="template", title=artifact.title, revision=artifact.file.sha256,
+                             html_sha256=artifact.file.sha256, agent_id=None, sources=artifact.sources)
         raise NotFound(ref)
 
     @staticmethod
@@ -580,12 +585,12 @@ class WorkspaceServices:
                 "errors": errors}
 
     def _header_data(self, org: str, card: _Card) -> dict[str, Any]:
-        """Số đầu của thẻ cá nhân ở dòng đầu file (`data`, `data_as_of`, lúc `widget_render` chạy); thẻ Template và thẻ
+        """Số đầu của thẻ cá nhân ở dòng đầu file (`data`, `data_as_of`, lúc `artifact_render` chạy); thẻ Template và thẻ
         không có nguồn → không có số."""
         if card.kind != "user" or not card.sources:
             return self._data_view(None, None, [])
         try:
-            header, _ = parse_widget_header(default_blob_store().get(org, card.html_sha256).decode("utf-8", errors="replace"))
+            header, _ = parse_artifact_header(default_blob_store().get(org, card.html_sha256).decode("utf-8", errors="replace"))
         except BlobNotFound:
             return self._data_view(None, None, [])
         data = (header or {}).get("data")
@@ -601,7 +606,7 @@ class WorkspaceServices:
         with self.engine.connect() as conn:
             card = self._card(conn, org, me, ref)
             snapshot = repo.load_data(conn, org, me, ref) if card.sources else None
-        if snapshot is not None and snapshot["widget_version"] == card.revision:
+        if snapshot is not None and snapshot["artifact_version"] == card.revision:
             return self._data_view(snapshot["data"], snapshot["fetched_at"], snapshot["errors"])
         return self._header_data(org, card)
 
@@ -621,19 +626,19 @@ class WorkspaceServices:
     def refresh(self, caller: str, ref: str) -> dict[str, Any]:
         """"Làm mới": gọi lại tool của từng nguồn theo quyền của viewer rồi lưu snapshot (xem docstring module).
 
-        404 thẻ không thấy được; 422 `widget_not_refreshable` thẻ không có nguồn; 429 `refresh_too_soon` bấm dồn trong 5
-        giây. Mọi nguồn lỗi vẫn trả kết quả (kèm `errors` và số của snapshot trước). Audit `workspace.widget_refreshed`
+        404 thẻ không thấy được; 422 `artifact_not_refreshable` thẻ không có nguồn; 429 `refresh_too_soon` bấm dồn trong 5
+        giây. Mọi nguồn lỗi vẫn trả kết quả (kèm `errors` và số của snapshot trước). Audit `artifact.refreshed`
         (ref, số nguồn ok/lỗi — không có số liệu)."""
         context = self._context(caller, Action.PREFERENCE_WRITE,
-                                payload={"operation": "workspace.widget_refresh", "ref": ref})
+                                payload={"operation": "artifact.refresh", "ref": ref})
         org, me = context.org_id, context.initiator_user_id
         with self.engine.connect() as conn:
             card = self._card(conn, org, me, ref)
             if not card.sources:
-                raise ApiError(422, "widget_not_refreshable", "Thẻ này không có nguồn số liệu để làm mới.")
+                raise ApiError(422, "artifact_not_refreshable", "Thẻ này không có nguồn số liệu để làm mới.")
             previous = repo.load_data(conn, org, me, ref)
             template = self._current_template(conn, org)
-        if previous is not None and previous["widget_version"] != card.revision:
+        if previous is not None and previous["artifact_version"] != card.revision:
             previous = None  # thẻ đã dựng lại: snapshot cũ bỏ
         if previous is not None and float(previous["age_seconds"]) < REFRESH_COOLDOWN_SECONDS:
             raise RefreshTooSoon(max(1, math.ceil(REFRESH_COOLDOWN_SECONDS - float(previous["age_seconds"]))))
@@ -645,7 +650,7 @@ class WorkspaceServices:
             fresh, errors = {}, [{"key": source.key, "code": "source_unavailable",
                                   "message": "Thẻ không ghi agent dựng nên không làm mới được."} for source in card.sources]
         else:
-            fresh, errors = WidgetRefresher(self.services).refresh(
+            fresh, errors = ArtifactRefresher(self.services).refresh(
                 context, title=card.title, card_agent=card.agent_id, sources=card.sources, template=template)
         keys = {source.key for source in card.sources}
         # Nguồn lỗi giữ số của snapshot trước (cùng version thẻ); khoá không còn trong `sources` bỏ.
@@ -656,8 +661,8 @@ class WorkspaceServices:
         if not fresh:
             kept = previous["fetched_at"] if previous is not None else _parse_stamp((initial or {}).get("data_as_of"))
         with self.engine.begin() as conn:
-            stamp = repo.save_data(conn, org, me, ref, widget_version=card.revision, data=merged, errors=errors,
+            stamp = repo.save_data(conn, org, me, ref, artifact_version=card.revision, data=merged, errors=errors,
                                    fetched_at=kept)
-            append_audit(conn, org_id=org, actor_id=me, event="workspace.widget_refreshed", resource_type="widget",
+            append_audit(conn, org_id=org, actor_id=me, event="artifact.refreshed", resource_type="artifact",
                          resource_id=ref, decision="allow", reason_code=f"ok_{len(fresh)}_error_{len(errors)}")
         return self._data_view(merged, stamp, errors)

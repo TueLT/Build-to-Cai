@@ -16,7 +16,7 @@ import { formatDateTime } from '../../lib/locale';
 import { useRefDisplay } from './identityDisplay';
 import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { HtmlPreview, isHtmlPreviewable } from './HtmlPreview';
-import { WidgetAttachment, isWidgetAttachment } from './intelligent/WidgetAttachment';
+import { ArtifactAttachment, isArtifactAttachment } from './intelligent/ArtifactAttachment';
 import { FileSpreadsheet, FileText, Image as ImageIcon, Trash2, X } from 'lucide';
 
 /**
@@ -124,12 +124,12 @@ function ImageThumbnail({ attachment, devUser }: { attachment: MessageAttachment
 /** File đính kèm của một tin nhắn: ảnh hiện thumbnail, file khác bấm để tải về; file đã xóa ghi "file đã xóa".
  * `downloadCard` (Spec 063 §3, C3): thẻ "📄 tên · cỡ · Tải xuống" dưới câu trả lời cuối của agent (file agent đã lưu);
  * file HTML agent lưu (≤ 2 MB) hiện inline bằng `HtmlPreview` (Spec 067 §1), vượt trần/tải lỗi → thẻ như cũ.
- * `onCardAction`: nút giao việc (`data-cai-action`) trong thẻ widget của agent (Spec 068 §7.5). */
+ * `onCardAction`: nút giao việc (`data-cai-action`) trong artifact của agent (Spec 068 §7.5). */
 export function MessageAttachments({
   attachments, devUser, align = 'start', downloadCard = false, onCardAction,
 }: {
   attachments?: MessageAttachment[] | null; devUser: string; align?: 'start' | 'end'; downloadCard?: boolean;
-  /** Nút `data-cai-action` trong thẻ widget (Spec 068 §7.5): giao việc cho agent đã dựng thẻ, trong hội thoại này. */
+  /** Nút `data-cai-action` trong artifact (Spec 068 §7.5): giao việc cho agent đã dựng thẻ, trong hội thoại này. */
   onCardAction?: (prompt: string) => void;
 }) {
   const { t } = useTranslation();
@@ -157,8 +157,8 @@ export function MessageAttachments({
       )}
     </button>
   );
-  // Thẻ widget (tool widget_render) hiện ở mọi chỗ có file đính kèm; HTML khác chỉ xem trước dưới câu trả lời cuối.
-  const preview = (item: MessageAttachment) => isWidgetAttachment(item) || (downloadCard && isHtmlPreviewable(item));
+  // Artifact (tool artifact_render) hiện ở mọi chỗ có file đính kèm; HTML khác chỉ xem trước dưới câu trả lời cuối.
+  const preview = (item: MessageAttachment) => isArtifactAttachment(item) || (downloadCard && isHtmlPreviewable(item));
   return (
     <div className={`mt-2 flex flex-col gap-1 ${align === 'end' ? 'items-end' : 'items-start'}`}>
       <ul aria-label={t('files.messageList')}
@@ -171,8 +171,8 @@ export function MessageAttachments({
                 <span className="line-through">{item.name}</span>
                 <span>· {t('files.deleted')}</span>
               </span>
-            ) : isWidgetAttachment(item) ? (
-              <WidgetAttachment attachment={item} devUser={devUser} fallback={card(item)} onAction={onCardAction} />
+            ) : isArtifactAttachment(item) ? (
+              <ArtifactAttachment attachment={item} devUser={devUser} fallback={card(item)} onAction={onCardAction} />
             ) : preview(item) ? (
               <HtmlPreview attachment={item} devUser={devUser} sizeLabel={formatBytes(item.size_bytes)}
                 onDownload={() => void download(item)} fallback={card(item)} />

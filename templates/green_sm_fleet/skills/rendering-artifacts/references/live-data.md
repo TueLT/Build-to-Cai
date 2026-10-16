@@ -3,14 +3,14 @@
 Thẻ mang số lấy thẳng từ kết quả tool để người dùng bấm "Làm mới" sau khi ghim vào workspace: platform gọi lại đúng tool với
 đúng đối số, theo quyền của **người xem** (không gọi model, bố cục và trạng thái thẻ giữ nguyên). Thẻ không tự gọi tool.
 
-## Khai nguồn (`data` của `widget_render`)
+## Khai nguồn (`data` của `artifact_render`)
 
 - `data: [{"key": "readiness", "source_id": "mcp:<tool_id>:<call_id>"}]`, tối đa 8 nguồn; `key` là chữ thường, số, gạch dưới,
   bắt đầu bằng chữ, không trùng.
 - `source_id` là nguồn bạn đã thấy trong yêu cầu này: kết quả tool của chính bạn, hoặc nguồn mà agent chuyên môn đã cite
   trong kết quả trả về. Nguồn phải là kết quả tool chỉ số trả **JSON** (object hoặc mảng), không bị cắt, gọi thành công.
 - Không gắn cho số tính trong `sandbox_run`, số từ export CSV (`result: file`) hay tool ghi: những số đó không làm mới được.
-- Nguồn không hợp lệ thì `widget_render` trả lỗi `widget_data_invalid` nêu nguồn nào và vì sao, chưa dựng thẻ: sửa `data`
+- Nguồn không hợp lệ thì `artifact_render` trả lỗi `artifact_data_invalid` nêu nguồn nào và vì sao, chưa dựng thẻ: sửa `data`
   rồi gọi lại.
 
 ## Mốc thời gian

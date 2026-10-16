@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { parseWidgetDocument } from './WidgetAttachment';
+import { parseArtifactDocument } from './ArtifactAttachment';
 
 /**
  * Thẻ Template `san-sang-doi-xe-ca-chieu` (GSM) vẽ số từ kết quả thật của tool `fleet_get_readiness` (Spec 068 §7.2): script của
@@ -9,7 +9,7 @@ import { parseWidgetDocument } from './WidgetAttachment';
  * `fleet_get_readiness`); số là số tổng hợp của test, không phải số liệu thật.
  */
 
-const FILE = resolve(__dirname, '../../../../../../templates/green_sm_fleet/widgets/san-sang-doi-xe-ca-chieu.widget.html');
+const FILE = resolve(__dirname, '../../../../../../templates/green_sm_fleet/artifacts/san-sang-doi-xe-ca-chieu.artifact.html');
 const CARD = readFileSync(FILE, 'utf-8');
 
 const READINESS = {
@@ -45,14 +45,14 @@ afterEach(() => { delete (window as unknown as { caiCard?: unknown }).caiCard; }
 
 describe('thẻ Template san-sang-doi-xe-ca-chieu', () => {
   it('khai nguồn số liệu đọc `fleet_get_readiness` của A02 (không đối số mốc) và không còn ghi "Số liệu mẫu"', () => {
-    const header = JSON.parse(CARD.slice('<!--cai-widget '.length, CARD.indexOf('-->')));
+    const header = JSON.parse(CARD.slice('<!--cai-artifact '.length, CARD.indexOf('-->')));
     expect(header.sources).toEqual([{ key: 'readiness', agent_id: 'gsm-tinh-trang-xe', tool_id: 'fleet_get_readiness', args: {} }]);
     expect(header.description).not.toContain('Số liệu mẫu');
-    expect(parseWidgetDocument(CARD).html).toContain('window.caiCard.onData');
+    expect(parseArtifactDocument(CARD).html).toContain('window.caiCard.onData');
   });
 
   it('vẽ số từ kết quả của tool: tử số/mẫu số, tỉ lệ, chưa sẵn sàng, so với hôm trước, mốc dữ liệu', () => {
-    const render = mount(parseWidgetDocument(CARD).html);
+    const render = mount(parseArtifactDocument(CARD).html);
     render({ readiness: READINESS });
     expect(text('ready')).toBe('291/400');
     expect(text('ready-rate')).toBe('72,75% toàn đội');
@@ -66,7 +66,7 @@ describe('thẻ Template san-sang-doi-xe-ca-chieu', () => {
   });
 
   it('lý do chưa sẵn sàng: nhãn tiếng Việt, xếp theo số xe giảm dần, thanh theo mục lớn nhất; làm mới vẽ lại không nhân đôi', () => {
-    const render = mount(parseWidgetDocument(CARD).html);
+    const render = mount(parseArtifactDocument(CARD).html);
     render({ readiness: READINESS });
     const bars = () => [...document.querySelectorAll('#reasons .k-bar')];
     expect(bars().map((bar) => bar.textContent)).toEqual(['Sửa chữa – chờ phụ tùng65 xe', 'Chờ sạc – xếp hàng34 xe',
@@ -81,7 +81,7 @@ describe('thẻ Template san-sang-doi-xe-ca-chieu', () => {
   });
 
   it('mã chưa biết giữ nhãn dự phòng; không có chênh lệch thì ẩn ô so sánh; chất lượng dữ liệu kém hiện ghi chú', () => {
-    const render = mount(parseWidgetDocument(CARD).html);
+    const render = mount(parseArtifactDocument(CARD).html);
     render({ readiness: { ...READINESS, chenh_lech: undefined, quality_flag: 'clock_at_data_end',
       limitations: ['Đồng hồ mô phỏng đã chạm hết dữ liệu.'],
       moc: { ...READINESS.moc, phan_ra_chua_san_sang: [{ trang_thai: 'MOI_LA', trang_thai_con: 'mot_hai', so_xe: 3, ty_trong: 100 }] } } });
@@ -92,7 +92,7 @@ describe('thẻ Template san-sang-doi-xe-ca-chieu', () => {
   });
 
   it('thiếu xe nào tại mốc / không có kết quả: giữ chỗ trống, không lỗi', () => {
-    const render = mount(parseWidgetDocument(CARD).html);
+    const render = mount(parseArtifactDocument(CARD).html);
     render(null);
     render({});
     expect(text('ready')).toBe('—');
@@ -104,7 +104,7 @@ describe('thẻ Template san-sang-doi-xe-ca-chieu', () => {
   });
 
   it('hai tab và nút giao việc vẫn hoạt động', () => {
-    mount(parseWidgetDocument(CARD).html);
+    mount(parseArtifactDocument(CARD).html);
     const [now, why] = [...document.querySelectorAll<HTMLElement>('[data-tab]')];
     why.click();
     expect((document.querySelector('[data-panel="now"]') as HTMLElement).hidden).toBe(true);

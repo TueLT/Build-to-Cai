@@ -1,19 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Pin } from 'lucide';
-import { asApiError, fetchFileContent, pinWorkspaceWidget, type MessageAttachment } from '../../../api/client';
+import { asApiError, fetchFileContent, createArtifact, type MessageAttachment } from '../../../api/client';
 import { toast } from '../../common/Toaster';
 import { MorphIcon } from '../../common/MorphIcon';
 import { HtmlCard, type CardData } from './HtmlCard';
 import { CardMenu, CardStamp } from './WidgetFrameParts';
 import { workspaceErrorMessage } from './useWorkspace';
-import { rebuildPrompt } from './widgetRuns';
+import { rebuildPrompt } from './artifactRuns';
 
 /**
- * Thẻ widget agent dựng bằng tool `widget_render` (file `.widget.html` của hội thoại, dòng đầu là chú thích mang tiêu đề —
- * `backend/harness/runtime/types.py: widget_document`). Hiện dưới câu trả lời qua khung sandbox HtmlCard, kèm nút ghim vào
- * workspace: `POST /me/workspace/widgets {file_id, add_to_layout: true}` — server đọc file theo quyền của người dùng, lưu
- * thẻ (Spec 068); ghim lại cùng file trả thẻ đã có.
+ * Artifact agent dựng bằng tool `artifact_render` (file `.artifact.html` của hội thoại, dòng đầu là chú thích mang tiêu đề —
+ * `backend/harness/runtime/types.py: artifact_document`). Hiện dưới câu trả lời qua khung sandbox HtmlCard, kèm nút ghim vào
+ * workspace: `POST /me/artifacts {file_id, add_to_layout: true}` — server đọc file theo quyền của người dùng, lưu
+ * artifact (Spec 068); ghim lại cùng file trả artifact đã có.
  *
  * Cùng khung với thẻ trên workspace (Spec 068 §8.3, `WidgetFrameParts`): tiêu đề, mốc số liệu, nút Ghim và menu ⋯ — không
  * prompt, agent hay version; rộng bằng cột câu trả lời. Cùng `HtmlCard` và cùng bộ component của thẻ, nên thẻ đã ghim trông
@@ -25,21 +25,25 @@ import { rebuildPrompt } from './widgetRuns';
  * (kèm file_id của thẻ này, giữ bố cục — §8.4) theo cùng đường đó.
  */
 
-export const WIDGET_FILE_SUFFIX = '.widget.html';
-const HEADER = '<!--cai-widget ';
+export const ARTIFACT_FILE_SUFFIX = '.artifact.html';
+const HEADER = '<!--cai-artifact ';
+// Spec 084: file hội thoại lưu trước khi đổi tên (đuôi `.widget.html`, dòng đầu `<!--cai-widget`) vẫn hiện và ghim được.
+const LEGACY_FILE_SUFFIX = '.widget.html';
+const LEGACY_HEADER = '<!--cai-widget ';
 
-export function isWidgetAttachment(item: MessageAttachment): boolean {
-  return !item.deleted && item.name.endsWith(WIDGET_FILE_SUFFIX);
+export function isArtifactAttachment(item: MessageAttachment): boolean {
+  return !item.deleted && (item.name.endsWith(ARTIFACT_FILE_SUFFIX) || item.name.endsWith(LEGACY_FILE_SUFFIX));
 }
 
-export interface WidgetDocument { title: string; html: string; data?: CardData; widgetKey?: string }
+export interface ArtifactDocument { title: string; html: string; data?: CardData; artifactKey?: string }
 
-export function parseWidgetDocument(content: string): WidgetDocument {
+export function parseArtifactDocument(content: string): ArtifactDocument {
   const end = content.indexOf('-->\n');
-  if (content.startsWith(HEADER) && end > 0) {
+  const prefix = [HEADER, LEGACY_HEADER].find((candidate) => content.startsWith(candidate));
+  if (prefix && end > 0) {
     try {
-      const header = JSON.parse(content.slice(HEADER.length, end)) as {
-        title?: unknown; data?: unknown; data_as_of?: unknown; widget_key?: unknown;
+      const header = JSON.parse(content.slice(prefix.length, end)) as {
+        title?: unknown; data?: unknown; data_as_of?: unknown; artifact_key?: unknown;
       };
       const values = header.data;
       const hasData = typeof values === 'object' && values !== null && !Array.isArray(values) && Object.keys(values).length > 0;
@@ -47,21 +51,21 @@ export function parseWidgetDocument(content: string): WidgetDocument {
         title: typeof header.title === 'string' ? header.title : '', html: content.slice(end + 4),
         ...(hasData ? { data: { values: values as Record<string, unknown>,
           dataAsOf: typeof header.data_as_of === 'string' ? header.data_as_of : null, errors: [] } } : {}),
-        // Thẻ dựng từ thẻ Template của tổ chức (`widget_render widget_key`, §8.1): khung do Template viết.
-        ...(typeof header.widget_key === 'string' && header.widget_key ? { widgetKey: header.widget_key } : {}),
+        // Thẻ dựng từ thẻ Template của tổ chức (`artifact_render artifact_key`, §8.1): khung do Template viết.
+        ...(typeof header.artifact_key === 'string' && header.artifact_key ? { artifactKey: header.artifact_key } : {}),
       };
     } catch { /* dòng đầu hỏng: coi cả file là HTML */ }
   }
   return { title: '', html: content };
 }
 
-export function WidgetAttachment({ attachment, devUser, fallback, onAction }: {
+export function ArtifactAttachment({ attachment, devUser, fallback, onAction }: {
   attachment: MessageAttachment; devUser: string; fallback: React.ReactNode;
   /** Nút `data-cai-action` và mục Dựng lại: giao việc cho agent đã dựng thẻ, trong hội thoại này; không truyền thì không làm gì. */
   onAction?: (prompt: string) => void;
 }) {
   const { t } = useTranslation();
-  const [card, setCard] = useState<WidgetDocument | null>(null);
+  const [card, setCard] = useState<ArtifactDocument | null>(null);
   const [failed, setFailed] = useState(false);
   const [pin, setPin] = useState<'idle' | 'saving' | 'pinned'>('idle');
 
@@ -69,7 +73,7 @@ export function WidgetAttachment({ attachment, devUser, fallback, onAction }: {
     const controller = new AbortController();
     fetchFileContent(attachment.file_id, { devUser, signal: controller.signal })
       .then((blob) => blob.text())
-      .then((text) => { if (!controller.signal.aborted) setCard(parseWidgetDocument(text)); })
+      .then((text) => { if (!controller.signal.aborted) setCard(parseArtifactDocument(text)); })
       .catch((cause) => { if (!controller.signal.aborted && !(cause instanceof DOMException)) setFailed(true); });
     return () => controller.abort();
   }, [attachment.file_id, devUser]);
@@ -77,7 +81,7 @@ export function WidgetAttachment({ attachment, devUser, fallback, onAction }: {
   const pinToWorkspace = async () => {
     setPin('saving');
     try {
-      await pinWorkspaceWidget({ file_id: attachment.file_id, add_to_layout: true }, { devUser });
+      await createArtifact({ file_id: attachment.file_id, add_to_layout: true }, { devUser });
       setPin('pinned');
     } catch (cause) {
       setPin('idle');
@@ -86,10 +90,10 @@ export function WidgetAttachment({ attachment, devUser, fallback, onAction }: {
   };
 
   if (failed) return <>{fallback}</>;
-  const title = card?.title || attachment.name.replace(WIDGET_FILE_SUFFIX, '');
+  const title = card?.title || attachment.name.replace(ARTIFACT_FILE_SUFFIX, '');
   const pinned = pin === 'pinned';
   return (
-    <section aria-label={title} data-testid="widget-attachment"
+    <section aria-label={title} data-testid="artifact-attachment"
       className="w-full min-w-0 rounded-xl border border-[var(--border)] bg-[var(--card)]">
       <header className="flex items-center gap-2 px-3 pb-1 pt-2.5">
         <h3 className="min-w-0 flex-1 truncate pl-1 text-sm font-semibold text-[var(--foreground)]">{title}</h3>
@@ -104,7 +108,7 @@ export function WidgetAttachment({ attachment, devUser, fallback, onAction }: {
           </button>
           <CardMenu items={[{
             key: 'rebuild', label: t('intelligentWs.rerun'), hint: t('intelligentWs.rerunHint'), disabled: !card || !onAction,
-            onSelect: () => onAction?.(rebuildPrompt({ title, fileId: attachment.file_id, widgetKey: card?.widgetKey })),
+            onSelect: () => onAction?.(rebuildPrompt({ title, fileId: attachment.file_id, artifactKey: card?.artifactKey })),
           }]} />
         </div>
       </header>

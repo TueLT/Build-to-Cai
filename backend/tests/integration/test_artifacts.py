@@ -1,12 +1,12 @@
-"""Workspace theo người (Spec 068 phase 1–2) qua API thật trên PostgreSQL: thẻ widget cá nhân, bố cục, state, thẻ Template.
+"""Workspace theo người (Spec 068 phase 1–2) qua API thật trên PostgreSQL: artifact cá nhân, bố cục, state, thẻ Template.
 
 Phủ acceptance 1–9 phần chạy tự động được: ghim thẻ rồi đọc lại từ một client khác (trình duyệt khác) — cùng thẻ, vị trí,
 cỡ; state; `dev:clear-chats` xoá hội thoại + file nguồn mà thẻ vẫn còn HTML (blob không bị dọn); "Dựng lại" ra version 2,
 version cũ bất biến, state của version cũ không dùng nữa (Q1); hai tab cùng sửa bố cục (409 kèm bản hiện hành → gộp → lưu
 lại); người khác nhận 404; kiểm file/HTML/state (422/413, không nhận `html`); header của route content; thẻ Template theo
-role (Q3), cùng state gắn digest. Org `org-sample-files` dùng bản sao `_sample_files` có thêm thư mục `widgets/`.
+role (Q3), cùng state gắn digest. Org `org-sample-files` dùng bản sao `_sample_files` có thêm thư mục `artifacts/`.
 
-Số liệu làm mới được (Spec 068 §7, acceptance 12–16; org `org-sample-b` dùng `_sample_b` + thư mục `widgets/`): ghim thẻ
+Số liệu làm mới được (Spec 068 §7, acceptance 12–16; org `org-sample-b` dùng `_sample_b` + thư mục `artifacts/`): ghim thẻ
 có `sources` (kiểm với Template hiện hành), "Làm mới" qua gate thật (run neo không model, audit `tool_call` mang run neo,
 quyền người xem, nguồn lỗi theo `code`, snapshot theo người xem, 429, 422, 404). `call_tool` của gate được thay bằng server
 giả trả JSON; một test chạy fixture MCP server thật (kết quả không phải JSON).
@@ -26,14 +26,14 @@ from sqlalchemy import insert, select, text
 
 from api.main import create_app
 from harness.runtime.sandbox import docker_backend
-from harness.runtime.types import widget_document
+from harness.runtime.types import artifact_document
 from integrations import mcp_gateway as gateway_module
 from persistence import workspace as workspace_repo
 from persistence.blobs import default_blob_store
 from persistence.sandbox import PgRunConversationFiles
 from persistence.schema import (
-    audit_events, conversation_files, conversations, execution_scopes, runs, template_current, workspace_layouts,
-    workspace_widget_data, workspace_widget_states, workspace_widget_versions,
+    artifact_data, artifact_states, artifact_versions, artifacts, audit_events, conversation_files, conversations,
+    execution_scopes, runs, template_current, workspace_layouts,
 )
 from task_services import workspace as workspace_service
 from task_services.workspace import compact_layout
@@ -48,11 +48,12 @@ from tests.template_fixtures import FIXTURE_PEOPLE, FIXTURE_TEMPLATES
 ORG = "org-sample-files"
 OWNER, OTHER, ADMIN = "user-files-owner", "user-files-other", "user-files-admin"
 WS = "/api/v1/me/workspace"
+ARTIFACTS = "/api/v1/me/artifacts"
 CARD = '<div class="k-grid"><div class="k-stat"><div class="k-label">Đơn trễ</div><div class="k-value">12</div></div></div>'
 TODO = ('<ul class="k-list"><li><label><input type="checkbox"> Việc 1</label></li></ul>'
         '<script>var cai = window.caiCard; cai.saveState({done: [true]});</script>')
-ORG_CARD = '<!--cai-widget {"title": "Báo cáo file", "description": "Thẻ mẫu", "roles": ["file-owner"]}-->\n<p>chỉ owner</p>\n'
-SHARED_CARD = ('<!--cai-widget {"title": "Hướng dẫn chung", "default_size": "s", "default_in_workspace": true}-->\n'
+ORG_CARD = '<!--cai-artifact {"title": "Báo cáo file", "description": "Thẻ mẫu", "roles": ["file-owner"]}-->\n<p>chỉ owner</p>\n'
+SHARED_CARD = ('<!--cai-artifact {"title": "Hướng dẫn chung", "default_size": "s", "default_in_workspace": true}-->\n'
                '<p>mọi member</p>\n')
 
 
@@ -69,9 +70,9 @@ def seed(engine, directory, org: str = ORG) -> int:
 
 
 def reset_workspace(engine) -> None:
-    """Bố cục và state của người trong org (bảng đổi được); widget/version bất biến nên test không giả định thư viện rỗng."""
+    """Bố cục và state của người trong org (bảng đổi được); artifact/version bất biến nên test không giả định thư viện rỗng."""
     with engine.begin() as conn:
-        for table in (workspace_layouts, workspace_widget_states):
+        for table in (workspace_layouts, artifact_states):
             conn.execute(table.delete().where(table.c.org_id == ORG))
 
 
@@ -79,9 +80,9 @@ def reset_workspace(engine) -> None:
 def template_dir(tmp_path_factory):
     directory = tmp_path_factory.mktemp("tpl") / "_sample_files"
     shutil.copytree(FIXTURE_TEMPLATES / "_sample_files", directory)
-    (directory / "widgets").mkdir()
-    (directory / "widgets" / "bao-cao-file.widget.html").write_text(ORG_CARD, encoding="utf-8", newline="\n")
-    (directory / "widgets" / "huong-dan-chung.widget.html").write_text(SHARED_CARD, encoding="utf-8", newline="\n")
+    (directory / "artifacts").mkdir()
+    (directory / "artifacts" / "bao-cao-file.artifact.html").write_text(ORG_CARD, encoding="utf-8", newline="\n")
+    (directory / "artifacts" / "huong-dan-chung.artifact.html").write_text(SHARED_CARD, encoding="utf-8", newline="\n")
     return directory
 
 
@@ -120,103 +121,103 @@ def agent_file(engine, conversation, html: str, *, title: str = "Đơn trễ", n
                agent_id: str = "file-lead", **header) -> str:
     """File thẻ agent lưu vào hội thoại; `header`: `sources`, `data`, `data_as_of` ở dòng đầu (Spec 068 §7)."""
     files = PgRunConversationFiles(engine, max_file_bytes=200_000, max_saved_per_run=50)
-    row = files.save(run_id=conversation["run_id"], agent_id=agent_id, name=name or f"{uuid.uuid4().hex[:8]}.widget.html",
-                     content=widget_document(title, html, **header).encode(), sources=[])
+    row = files.save(run_id=conversation["run_id"], agent_id=agent_id, name=name or f"{uuid.uuid4().hex[:8]}.artifact.html",
+                     content=artifact_document(title, html, **header).encode(), sources=[])
     return row["file_id"]
 
 
 def pin(client, file_id: str, user: str = OWNER, **body):
-    return client.post(f"{WS}/widgets", headers=headers(user), json={"file_id": file_id, **body})
+    return client.post(ARTIFACTS, headers=headers(user), json={"file_id": file_id, **body})
 
 
 def test_pinned_card_is_the_same_in_another_browser_with_html_and_safe_headers(client, engine, conversation):
     file_id = agent_file(engine, conversation, CARD)
     created = pin(client, file_id, prompt="Đơn trễ tuần này")
     assert created.status_code == 201, created.text
-    widget, layout = created.json()["widget"], created.json()["layout"]
-    assert widget["ref"] == f"user:{widget['widget_id']}" and widget["version"] == 1 and widget["title"] == "Đơn trễ"
-    assert widget["source"] == {"kind": "widget_render", "file_id": file_id,
+    artifact, layout = created.json()["artifact"], created.json()["layout"]
+    assert artifact["ref"] == f"user:{artifact['artifact_id']}" and artifact["version"] == 1 and artifact["title"] == "Đơn trễ"
+    assert artifact["source"] == {"kind": "artifact_render", "file_id": file_id,
                                 "conversation_id": conversation["conversation_id"], "run_id": conversation["run_id"],
                                 "agent_id": "file-lead", "prompt": "Đơn trễ tuần này"}
-    assert layout["items"][0] == {"ref": widget["ref"], "x": 0, "y": 0, "w": 6, "h": 6}  # góc trên trái, cỡ vừa
-    # Ghim lại cùng file: không tạo widget mới.
+    assert layout["items"][0] == {"ref": artifact["ref"], "x": 0, "y": 0, "w": 6, "h": 6}  # góc trên trái, cỡ vừa
+    # Ghim lại cùng file: không tạo artifact mới.
     again = pin(client, file_id)
-    assert again.status_code == 201 and again.json()["widget"]["widget_id"] == widget["widget_id"]
+    assert again.status_code == 201 and again.json()["artifact"]["artifact_id"] == artifact["artifact_id"]
     # Đổi cỡ + dời xuống cuối rồi đọc ở "trình duyệt khác" (client mới, cùng người): giống hệt.
-    others = [item for item in layout["items"] if item["ref"] != widget["ref"]]
+    others = [item for item in layout["items"] if item["ref"] != artifact["ref"]]
     bottom = max((item["y"] + item["h"] for item in others), default=0)
-    items = compact_layout([*others, {"ref": widget["ref"], "x": 0, "y": bottom, "w": 12, "h": 9}])
+    items = compact_layout([*others, {"ref": artifact["ref"], "x": 0, "y": bottom, "w": 12, "h": 9}])
     saved = client.put(f"{WS}/layout", headers=headers(OWNER), json={"items": items, "expected_version": layout["version"]})
     assert saved.status_code == 200, saved.text
     with TestClient(client.app) as other_browser:
         view = other_browser.get(WS, headers=headers(OWNER)).json()
-        content = other_browser.get(f"{WS}/widgets/{widget['ref']}/content", headers=headers(OWNER))
+        content = other_browser.get(f"{ARTIFACTS}/{artifact['ref']}/content", headers=headers(OWNER))
     assert view["layout"] == saved.json()
-    assert widget["widget_id"] in {item["widget_id"] for item in view["widgets"]}
-    assert "html" not in view["widgets"][0]  # GET /me/workspace không kèm HTML
-    assert content.status_code == 200 and content.text == CARD  # chỉ đoạn HTML, bỏ dòng đầu <!--cai-widget …-->
+    assert artifact["artifact_id"] in {item["artifact_id"] for item in view["artifacts"]}
+    assert "html" not in view["artifacts"][0]  # GET /me/workspace không kèm HTML
+    assert content.status_code == 200 and content.text == CARD  # chỉ đoạn HTML, bỏ dòng đầu <!--cai-artifact …-->
     assert content.headers["content-type"] == "text/html; charset=utf-8"
     assert content.headers["content-security-policy"] == "default-src 'none'; sandbox"
     assert content.headers["x-content-type-options"] == "nosniff"
     assert content.headers["cache-control"].startswith("private")
-    assert content.headers["etag"] == f'"{widget["html_sha256"]}"'
-    cached = client.get(f"{WS}/widgets/{widget['ref']}/content",
+    assert content.headers["etag"] == f'"{artifact["html_sha256"]}"'
+    cached = client.get(f"{ARTIFACTS}/{artifact['ref']}/content",
                         headers={**headers(OWNER), "If-None-Match": content.headers["etag"]})
     assert cached.status_code == 304
 
 
 def test_card_state_survives_reload_and_conflicts_return_the_server_copy(client, engine, conversation):
-    widget = pin(client, agent_file(engine, conversation, TODO, title="Việc cần làm")).json()["widget"]
-    url = f"{WS}/states/{widget['ref']}"
+    artifact = pin(client, agent_file(engine, conversation, TODO, title="Việc cần làm")).json()["artifact"]
+    url = f"{ARTIFACTS}/{artifact['ref']}/state"
     state = {"done": [True, True, False], "added": ["Gọi kho"], "filter": "all"}
-    first = client.put(url, headers=headers(OWNER), json={"state": state, "widget_version": "1", "expected_version": 0})
-    assert first.status_code == 200 and first.json() == {"state": state, "version": 1, "widget_version": "1"}
-    assert client.get(WS, headers=headers(OWNER)).json()["states"][widget["ref"]] == first.json()
-    stale = client.put(url, headers=headers(OWNER), json={"state": {"done": []}, "widget_version": "1", "expected_version": 0})
+    first = client.put(url, headers=headers(OWNER), json={"state": state, "artifact_version": "1", "expected_version": 0})
+    assert first.status_code == 200 and first.json() == {"state": state, "version": 1, "artifact_version": "1"}
+    assert client.get(WS, headers=headers(OWNER)).json()["states"][artifact["ref"]] == first.json()
+    stale = client.put(url, headers=headers(OWNER), json={"state": {"done": []}, "artifact_version": "1", "expected_version": 0})
     assert stale.status_code == 409 and stale.json()["code"] == "version_conflict"
     assert stale.json()["current"] == first.json()
     too_large = client.put(url, headers=headers(OWNER), json={
-        "state": {"note": "x" * 20_001}, "widget_version": "1", "expected_version": 1})
+        "state": {"note": "x" * 20_001}, "artifact_version": "1", "expected_version": 1})
     assert too_large.status_code == 413 and too_large.json()["code"] == "state_too_large"
-    # Widget platform không có state.
-    assert client.put(f"{WS}/states/platform:action", headers=headers(OWNER), json={
-        "state": {}, "widget_version": "1", "expected_version": 0}).status_code == 404
+    # Widget platform không phải artifact, không có state: `ref` của route artifact chỉ nhận `user:` / `template:`.
+    assert client.put(f"{ARTIFACTS}/platform:action/state", headers=headers(OWNER), json={
+        "state": {}, "artifact_version": "1", "expected_version": 0}).status_code == 422
 
 
 def test_rebuild_adds_immutable_version_and_starts_with_empty_state(client, engine, conversation):
-    widget = pin(client, agent_file(engine, conversation, TODO, title="Việc cần làm")).json()["widget"]
-    ref = widget["ref"]
-    client.put(f"{WS}/states/{ref}", headers=headers(OWNER), json={"state": {"done": [True]}, "widget_version": "1",
+    artifact = pin(client, agent_file(engine, conversation, TODO, title="Việc cần làm")).json()["artifact"]
+    ref = artifact["ref"]
+    client.put(f"{ARTIFACTS}/{ref}/state", headers=headers(OWNER), json={"state": {"done": [True]}, "artifact_version": "1",
                                                                      "expected_version": 0})
-    rebuilt = client.post(f"{WS}/widgets/{widget['widget_id']}/versions", headers=headers(OWNER),
+    rebuilt = client.post(f"{ARTIFACTS}/{artifact['artifact_id']}/versions", headers=headers(OWNER),
                           json={"file_id": agent_file(engine, conversation, CARD, title="Việc cần làm (mới)")})
     assert rebuilt.status_code == 201, rebuilt.text
-    assert rebuilt.json()["widget"]["version"] == 2 and rebuilt.json()["widget"]["title"] == "Việc cần làm (mới)"
+    assert rebuilt.json()["artifact"]["version"] == 2 and rebuilt.json()["artifact"]["title"] == "Việc cần làm (mới)"
     with engine.connect() as conn:
-        versions = conn.execute(select(workspace_widget_versions.c.version).where(
-            workspace_widget_versions.c.widget_id == widget["widget_id"]).order_by(
-            workspace_widget_versions.c.version)).scalars().all()
+        versions = conn.execute(select(artifact_versions.c.version).where(
+            artifact_versions.c.artifact_id == artifact["artifact_id"]).order_by(
+            artifact_versions.c.version)).scalars().all()
     assert versions == [1, 2]
-    for statement in ("UPDATE workspace_widget_versions SET title = 'sửa' WHERE widget_id = :w AND version = 1",
-                      "DELETE FROM workspace_widget_versions WHERE widget_id = :w AND version = 1"):
+    for statement in ("UPDATE artifact_versions SET title = 'sửa' WHERE artifact_id = :w AND version = 1",
+                      "DELETE FROM artifact_versions WHERE artifact_id = :w AND version = 1"):
         with pytest.raises(Exception, match="immutable"), engine.begin() as conn:
-            conn.execute(text(statement), {"w": widget["widget_id"]})
-    assert client.get(f"{WS}/widgets/{ref}/content", headers=headers(OWNER)).text == CARD
-    # Q1: state của version 1 không dùng cho version 2; lưu với widget_version cũ → 409.
+            conn.execute(text(statement), {"w": artifact["artifact_id"]})
+    assert client.get(f"{ARTIFACTS}/{ref}/content", headers=headers(OWNER)).text == CARD
+    # Q1: state của version 1 không dùng cho version 2; lưu với artifact_version cũ → 409.
     state = client.get(WS, headers=headers(OWNER)).json()["states"][ref]
-    assert state == {"state": None, "version": 1, "widget_version": None}
-    old = client.put(f"{WS}/states/{ref}", headers=headers(OWNER), json={"state": {"x": 1}, "widget_version": "1",
+    assert state == {"state": None, "version": 1, "artifact_version": None}
+    old = client.put(f"{ARTIFACTS}/{ref}/state", headers=headers(OWNER), json={"state": {"x": 1}, "artifact_version": "1",
                                                                            "expected_version": 1})
-    assert old.status_code == 409 and old.json()["code"] == "widget_version_conflict"
-    fresh = client.put(f"{WS}/states/{ref}", headers=headers(OWNER), json={"state": {"x": 1}, "widget_version": "2",
+    assert old.status_code == 409 and old.json()["code"] == "artifact_version_conflict"
+    fresh = client.put(f"{ARTIFACTS}/{ref}/state", headers=headers(OWNER), json={"state": {"x": 1}, "artifact_version": "2",
                                                                              "expected_version": 1})
-    assert fresh.status_code == 200 and fresh.json()["widget_version"] == "2"
+    assert fresh.status_code == 200 and fresh.json()["artifact_version"] == "2"
 
 
 def test_version_limit(client, engine, conversation, monkeypatch):
     monkeypatch.setattr(workspace_service, "MAX_VERSIONS", 2)
-    widget = pin(client, agent_file(engine, conversation, CARD)).json()["widget"]
-    url = f"{WS}/widgets/{widget['widget_id']}/versions"
+    artifact = pin(client, agent_file(engine, conversation, CARD)).json()["artifact"]
+    url = f"{ARTIFACTS}/{artifact['artifact_id']}/versions"
     assert client.post(url, headers=headers(OWNER), json={"file_id": agent_file(engine, conversation, CARD)}).status_code == 201
     third = client.post(url, headers=headers(OWNER), json={"file_id": agent_file(engine, conversation, CARD)})
     assert third.status_code == 422 and third.json()["code"] == "too_many_versions"
@@ -234,11 +235,11 @@ def test_two_tabs_editing_layout_merge_after_409(client, engine, conversation):
     assert conflict.status_code == 409 and conflict.json()["code"] == "version_conflict"
     current = conflict.json()["current"]
     assert current == pinned["layout"]
-    # Web gộp theo ref: giữ widget tab A vừa thêm, áp thay đổi cỡ của tab B, rồi lưu lần nữa.
+    # Web gộp theo ref: giữ artifact tab A vừa thêm, áp thay đổi cỡ của tab B, rồi lưu lần nữa.
     merged = [{**item, "w": 4, "h": 6} if item["ref"] == "platform:agents" else item for item in current["items"]]
     saved = client.put(f"{WS}/layout", headers=headers(OWNER), json={"items": merged, "expected_version": current["version"]})
     assert saved.status_code == 200 and saved.json()["items"] == merged
-    assert pinned["widget"]["ref"] in {item["ref"] for item in saved.json()["items"]}
+    assert pinned["artifact"]["ref"] in {item["ref"] for item in saved.json()["items"]}
     invalid = client.put(f"{WS}/layout", headers=headers(OWNER), json={
         "items": [{"ref": "user:wg_khong-co", "x": 0, "y": 0, "w": 6, "h": 6}], "expected_version": saved.json()["version"]})
     assert invalid.status_code == 422 and invalid.json()["code"] == "layout_invalid"
@@ -255,7 +256,7 @@ def test_layout_saved_before_the_grid_converts_on_read_and_is_saved_as_grid(clie
     layout = client.get(WS, headers=headers(OWNER)).json()["layout"]
     assert layout == {"version": 1, "items": [
         {"ref": "platform:agents", "x": 0, "y": 0, "w": 12, "h": 9},
-        {"ref": "platform:action", "x": 0, "y": 9, "w": 4, "h": 6},  # widget đã xoá bị bỏ trước khi xếp
+        {"ref": "platform:action", "x": 0, "y": 9, "w": 4, "h": 6},  # artifact đã xoá bị bỏ trước khi xếp
         {"ref": "platform:overview", "x": 4, "y": 9, "w": 6, "h": 6},
     ]}
     saved = client.put(f"{WS}/layout", headers=headers(OWNER), json={"items": layout["items"], "expected_version": 1})
@@ -264,70 +265,95 @@ def test_layout_saved_before_the_grid_converts_on_read_and_is_saved_as_grid(clie
         assert workspace_repo.load_layout(conn, ORG, OWNER).items == layout["items"]
 
 
-def test_archive_hides_widget_and_removes_it_from_layout(client, engine, conversation):
-    widget = pin(client, agent_file(engine, conversation, CARD)).json()["widget"]
-    archived = client.patch(f"{WS}/widgets/{widget['widget_id']}", headers=headers(OWNER), json={"archived": True})
-    assert archived.status_code == 200 and archived.json()["widget"]["archived"] is True
+def test_data_saved_before_the_rename_still_shows_and_pins(client, engine, conversation):
+    """Spec 084: file hội thoại `.widget.html` (dòng đầu `<!--cai-widget`) lưu trước khi đổi tên vẫn ghim được; version cũ
+    giữ `widget_render` trong DB (bất biến) nhưng API trả `artifact_render`."""
+    files = PgRunConversationFiles(engine, max_file_bytes=200_000, max_saved_per_run=50)
+    old_file = artifact_document("Bản cũ", CARD).replace("<!--cai-artifact ", "<!--cai-widget ", 1)
+    row = files.save(run_id=conversation["run_id"], agent_id="file-lead", name=f"{uuid.uuid4().hex[:8]}.widget.html",
+                     content=old_file.encode(), sources=[])
+    pinned = pin(client, row["file_id"])
+    assert pinned.status_code == 201, pinned.text
+    artifact = pinned.json()["artifact"]
+    assert artifact["title"] == "Bản cũ" and artifact["source"]["kind"] == "artifact_render"
+    assert client.get(f"{ARTIFACTS}/{artifact['ref']}/content", headers=headers(OWNER)).text == CARD
+    # Version lưu trước migration 0068: dòng mang `widget_render`.
+    old_id = f"wg_{uuid.uuid4().hex[:12]}"
+    with engine.begin() as conn:
+        conn.execute(insert(artifacts).values(org_id=ORG, artifact_id=old_id, owner_principal_id=OWNER, current_version=1))
+        conn.execute(insert(artifact_versions).values(
+            org_id=ORG, artifact_id=old_id, version=1, title="Thẻ cũ", html_sha256=artifact["html_sha256"],
+            size_bytes=artifact["size_bytes"], source_kind="widget_render", created_by=OWNER))
     view = client.get(WS, headers=headers(OWNER)).json()
-    assert widget["widget_id"] not in {item["widget_id"] for item in view["widgets"]}
-    assert widget["ref"] not in {item["ref"] for item in view["layout"]["items"]}
-    assert client.get(f"{WS}/widgets/{widget['ref']}/content", headers=headers(OWNER)).status_code == 404
-    renamed = client.patch(f"{WS}/widgets/{widget['widget_id']}", headers=headers(OWNER),
+    old = next(item for item in view["artifacts"] if item["artifact_id"] == old_id)
+    assert old["source"]["kind"] == "artifact_render" and old["title"] == "Thẻ cũ"
+    assert client.get(f"{ARTIFACTS}/user:{old_id}/content", headers=headers(OWNER)).text == CARD
+
+
+def test_archive_hides_artifact_and_removes_it_from_layout(client, engine, conversation):
+    artifact = pin(client, agent_file(engine, conversation, CARD)).json()["artifact"]
+    archived = client.patch(f"{ARTIFACTS}/{artifact['artifact_id']}", headers=headers(OWNER), json={"archived": True})
+    assert archived.status_code == 200 and archived.json()["artifact"]["archived"] is True
+    view = client.get(WS, headers=headers(OWNER)).json()
+    assert artifact["artifact_id"] not in {item["artifact_id"] for item in view["artifacts"]}
+    assert artifact["ref"] not in {item["ref"] for item in view["layout"]["items"]}
+    assert client.get(f"{ARTIFACTS}/{artifact['ref']}/content", headers=headers(OWNER)).status_code == 404
+    renamed = client.patch(f"{ARTIFACTS}/{artifact['artifact_id']}", headers=headers(OWNER),
                            json={"archived": False, "title": "Tên tự đặt"})
-    assert renamed.json()["widget"]["archived"] is False and renamed.json()["widget"]["title"] == "Tên tự đặt"
+    assert renamed.json()["artifact"]["archived"] is False and renamed.json()["artifact"]["title"] == "Tên tự đặt"
 
 
-def test_other_member_gets_404_and_never_sees_the_owners_widgets(client, engine, conversation):
+def test_other_member_gets_404_and_never_sees_the_owners_artifacts(client, engine, conversation):
     file_id = agent_file(engine, conversation, CARD)
-    widget = pin(client, file_id).json()["widget"]
+    artifact = pin(client, file_id).json()["artifact"]
     calls = [
-        ("GET", f"{WS}/widgets/{widget['ref']}/content", None),
-        ("POST", f"{WS}/widgets/{widget['widget_id']}/versions", {"file_id": file_id}),
-        ("PATCH", f"{WS}/widgets/{widget['widget_id']}", {"archived": True}),
-        ("PUT", f"{WS}/states/{widget['ref']}", {"state": {}, "widget_version": "1", "expected_version": 0}),
-        ("POST", f"{WS}/widgets", {"file_id": file_id}),  # file thuộc hội thoại OTHER không đọc được
+        ("GET", f"{ARTIFACTS}/{artifact['ref']}/content", None),
+        ("POST", f"{ARTIFACTS}/{artifact['artifact_id']}/versions", {"file_id": file_id}),
+        ("PATCH", f"{ARTIFACTS}/{artifact['artifact_id']}", {"archived": True}),
+        ("PUT", f"{ARTIFACTS}/{artifact['ref']}/state", {"state": {}, "artifact_version": "1", "expected_version": 0}),
+        ("POST", ARTIFACTS, {"file_id": file_id}),  # file thuộc hội thoại OTHER không đọc được
     ]
     for method, url, body in calls:
         response = client.request(method, url, json=body, headers=headers(OTHER))
         assert response.status_code == 404, (method, url, response.text)
     view = client.get(WS, headers=headers(OTHER)).json()
-    assert view["widgets"] == [] and not [item for item in view["layout"]["items"] if item["ref"].startswith("user:")]
+    assert view["artifacts"] == [] and not [item for item in view["layout"]["items"] if item["ref"].startswith("user:")]
     other_layout = client.put(f"{WS}/layout", headers=headers(OTHER), json={
-        "items": [{"ref": widget["ref"], "x": 0, "y": 0, "w": 6, "h": 6}], "expected_version": view["layout"]["version"]})
+        "items": [{"ref": artifact["ref"], "x": 0, "y": 0, "w": 6, "h": 6}], "expected_version": view["layout"]["version"]})
     assert other_layout.status_code == 422
 
 
-def test_only_agent_widget_files_with_clean_html_are_accepted(client, engine, conversation):
+def test_only_agent_artifact_files_with_clean_html_are_accepted(client, engine, conversation):
     upload = client.post(f"/api/v1/conversations/{conversation['conversation_id']}/files", headers=headers(OWNER),
                          files={"file": ("bang.csv", b"a,b\n1,2\n", "text/csv")})
     assert upload.status_code == 201, upload.text
-    not_widget = pin(client, upload.json()["file_id"])
-    assert not_widget.status_code == 422 and not_widget.json()["code"] == "not_a_widget_file"
+    not_artifact = pin(client, upload.json()["file_id"])
+    assert not_artifact.status_code == 422 and not_artifact.json()["code"] == "not_an_artifact_file"
     plain_agent = PgRunConversationFiles(engine, max_file_bytes=200_000, max_saved_per_run=50).save(
         run_id=conversation["run_id"], agent_id="file-lead", name="ghi-chu.txt", content=b"x", sources=[])
-    assert pin(client, plain_agent["file_id"]).json()["code"] == "not_a_widget_file"
+    assert pin(client, plain_agent["file_id"]).json()["code"] == "not_an_artifact_file"
     for html, needle in (("<script>fetch('/api/v1/tasks')</script>", "fetch"),
                          ('<link href="http://evil.example/a.css">', "http"),
                          ("<script>localStorage.setItem('a', 1)</script>", "localStorage")):
         rejected = pin(client, agent_file(engine, conversation, html))
-        assert rejected.status_code == 422 and rejected.json()["code"] == "widget_html_invalid", html
+        assert rejected.status_code == 422 and rejected.json()["code"] == "artifact_html_invalid", html
         assert needle in rejected.json()["message"]
-    smuggled = client.post(f"{WS}/widgets", headers=headers(OWNER), json={"file_id": "cf_x", "html": "<p>x</p>"})
+    smuggled = client.post(ARTIFACTS, headers=headers(OWNER), json={"file_id": "cf_x", "html": "<p>x</p>"})
     assert smuggled.status_code == 422  # extra=forbid: server không nhận HTML từ client
 
 
 def test_template_cards_follow_roles_and_keep_state_by_digest(client, engine, template_dir):
     owner = client.get(WS, headers=headers(OWNER)).json()
     other = client.get(WS, headers=headers(OTHER)).json()
-    assert {item["ref"] for item in owner["template_widgets"]} == {"template:bao-cao-file", "template:huong-dan-chung"}
-    assert {item["ref"] for item in other["template_widgets"]} == {"template:huong-dan-chung"}  # roles rỗng = mọi member
-    card = next(item for item in owner["template_widgets"] if item["ref"] == "template:bao-cao-file")
+    assert {item["ref"] for item in owner["template_artifacts"]} == {"template:bao-cao-file", "template:huong-dan-chung"}
+    assert {item["ref"] for item in other["template_artifacts"]} == {"template:huong-dan-chung"}  # roles rỗng = mọi member
+    card = next(item for item in owner["template_artifacts"] if item["ref"] == "template:bao-cao-file")
     assert card["title"] == "Báo cáo file" and card["description"] == "Thẻ mẫu" and card["default_size"] == "m"
-    assert client.get(f"{WS}/widgets/template:bao-cao-file/content", headers=headers(OWNER)).text == "<p>chỉ owner</p>\n"
-    assert client.get(f"{WS}/widgets/template:bao-cao-file/content", headers=headers(OTHER)).status_code == 404
-    saved = client.put(f"{WS}/states/template:bao-cao-file", headers=headers(OWNER), json={
-        "state": {"seen": True}, "widget_version": card["revision"], "expected_version": 0})
-    assert saved.status_code == 200 and saved.json()["widget_version"] == card["html_sha256"]
+    assert client.get(f"{ARTIFACTS}/template:bao-cao-file/content", headers=headers(OWNER)).text == "<p>chỉ owner</p>\n"
+    assert client.get(f"{ARTIFACTS}/template:bao-cao-file/content", headers=headers(OTHER)).status_code == 404
+    saved = client.put(f"{ARTIFACTS}/template:bao-cao-file/state", headers=headers(OWNER), json={
+        "state": {"seen": True}, "artifact_version": card["revision"], "expected_version": 0})
+    assert saved.status_code == 200 and saved.json()["artifact_version"] == card["html_sha256"]
     bottom = max((item["y"] + item["h"] for item in owner["layout"]["items"]), default=0)
     added = client.put(f"{WS}/layout", headers=headers(OWNER), json={
         "items": [*owner["layout"]["items"], {"ref": "template:bao-cao-file", "x": 0, "y": bottom, "w": 12, "h": 9}],
@@ -341,14 +367,14 @@ def test_template_with_invalid_card_is_rejected_with_the_file_named(template_dir
     monkeypatch.setenv("CAI_SANDBOX_BACKEND", "openai_code_interpreter")
     broken = tmp_path / "_sample_files"
     shutil.copytree(template_dir, broken)
-    (broken / "widgets" / "goi-mang.widget.html").write_text(
-        '<!--cai-widget {"title": "Gọi mạng", "roles": ["khong-co-role"]}-->\n<script>fetch("https://x.example")</script>\n',
+    (broken / "artifacts" / "goi-mang.artifact.html").write_text(
+        '<!--cai-artifact {"title": "Gọi mạng", "roles": ["khong-co-role"]}-->\n<script>fetch("https://x.example")</script>\n',
         encoding="utf-8", newline="\n")
     with pytest.raises(TemplateError) as error:
         load_template_dir(broken)
     lines = str(error.value).splitlines()
-    assert any(line.startswith("widgets/goi-mang.widget.html: <root>:") and "mạng" in line for line in lines), lines
-    assert any(line.startswith("widgets/goi-mang.widget.html: roles[0]:") for line in lines), lines
+    assert any(line.startswith("artifacts/goi-mang.artifact.html: <root>:") and "mạng" in line for line in lines), lines
+    assert any(line.startswith("artifacts/goi-mang.artifact.html: roles[0]:") for line in lines), lines
 
 
 def test_clear_chats_keeps_pinned_card_and_its_html(client, engine, conversation, database_url, monkeypatch, tmp_path):
@@ -356,7 +382,7 @@ def test_clear_chats_keeps_pinned_card_and_its_html(client, engine, conversation
 
     html = f'<div class="k-note">Thẻ riêng {uuid.uuid4().hex}</div>'
     file_id = agent_file(engine, conversation, html)
-    widget = pin(client, file_id).json()["widget"]
+    artifact = pin(client, file_id).json()["artifact"]
     # Docker CLI giả (không container nào): script vẫn dọn sandbox mồ côi như thật nhưng không gọi Docker của máy dev.
     monkeypatch.setattr(docker_backend, "cli_runner",
                         lambda args, *, timeout=None: subprocess.CompletedProcess(args, 0, b"", b""))
@@ -369,13 +395,13 @@ def test_clear_chats_keeps_pinned_card_and_its_html(client, engine, conversation
         assert conn.execute(select(runs.c.run_id).where(runs.c.run_id == conversation["run_id"])).first() is None
     # Thẻ vẫn trong thư viện và bố cục, HTML vẫn đọc được (blob cùng sha256 với file đã xoá không bị dọn).
     view = client.get(WS, headers=headers(OWNER)).json()
-    assert widget["ref"] in {item["ref"] for item in view["layout"]["items"]}
-    content = client.get(f"{WS}/widgets/{widget['ref']}/content", headers=headers(OWNER))
+    assert artifact["ref"] in {item["ref"] for item in view["layout"]["items"]}
+    content = client.get(f"{ARTIFACTS}/{artifact['ref']}/content", headers=headers(OWNER))
     assert content.status_code == 200 and content.text == html
-    assert default_blob_store().exists(ORG, widget["html_sha256"])
+    assert default_blob_store().exists(ORG, artifact["html_sha256"])
 
 
-# --- Spec 068 §7: số liệu làm mới được (org-sample-b, `_sample_b` + thư mục `widgets/`) ---
+# --- Spec 068 §7: số liệu làm mới được (org-sample-b, `_sample_b` + thư mục `artifacts/`) ---
 
 ORG_B = "org-sample-b"
 DESK_HEAD, DESK_DEPUTY, OPS_LEAD = "user-b-desk-head", "user-b-desk-deputy", "user-b-ops-lead"
@@ -386,7 +412,7 @@ VIA_TRIAGE = {"key": "triage", "agent_id": TRIAGE, "tool_id": "ticket_lookup", "
 
 def card_text(title: str, sources: list[dict] | None = None, **header) -> str:
     fields = {"title": title, **header, **({"sources": sources} if sources is not None else {})}
-    return f'<!--cai-widget {json.dumps(fields, ensure_ascii=False)}-->\n<div id="n"></div>\n'
+    return f'<!--cai-artifact {json.dumps(fields, ensure_ascii=False)}-->\n<div id="n"></div>\n'
 
 
 @pytest.fixture(scope="module")
@@ -402,21 +428,21 @@ def desk_template_dir(tmp_path_factory):
         "    permissions: []\n\n  - role_id: field-tech",
         "    permissions:\n      - {action: agent.execute, resource: agent:triage-lead}\n\n  - role_id: field-tech", 1),
         encoding="utf-8")
-    widgets = directory / "widgets"
-    widgets.mkdir()
+    artifacts = directory / "artifacts"
+    artifacts.mkdir()
     for name, text_ in {
         "ticket": card_text("Ticket bàn dịch vụ", [TICKET], description="Thẻ có nguồn"),
         "ticket-desk": card_text("Ticket cho quản lý", [TICKET], roles=["desk-manager"]),
         "hai-nguon": card_text("Hai nguồn", [TICKET, VIA_TRIAGE]),
         "khong-nguon": card_text("Không nguồn"),
     }.items():
-        (widgets / f"{name}.widget.html").write_text(text_, encoding="utf-8", newline="\n")
+        (artifacts / f"{name}.artifact.html").write_text(text_, encoding="utf-8", newline="\n")
     return directory
 
 
 def reset_desk(engine) -> None:
     with engine.begin() as conn:
-        for table in (workspace_layouts, workspace_widget_states, workspace_widget_data):
+        for table in (workspace_layouts, artifact_states, artifact_data):
             conn.execute(table.delete().where(table.c.org_id == ORG_B))
 
 
@@ -488,7 +514,7 @@ def anchor_runs(engine, agent_id: str, user: str = DESK_HEAD, after=None) -> lis
 
 
 def refresh(client, ref: str, user: str = DESK_HEAD):
-    return client.post(f"{WS}/widgets/{ref}/refresh", headers=headers(user))
+    return client.post(f"{ARTIFACTS}/{ref}/refresh", headers=headers(user))
 
 
 def refresh_now(client, ref: str, user: str = DESK_HEAD):
@@ -501,14 +527,14 @@ def refresh_now(client, ref: str, user: str = DESK_HEAD):
 def test_template_card_refreshes_with_the_viewers_permissions_through_an_anchor_run(desk, engine, server):
     """Acceptance 13, 15: thẻ Template có nguồn → member đúng role thấy; làm mới gọi lại tool qua gate, audit mang run neo."""
     view = desk.get(WS, headers=headers(DESK_HEAD)).json()
-    cards = {item["ref"]: item for item in view["template_widgets"]}
+    cards = {item["ref"]: item for item in view["template_artifacts"]}
     assert {"template:ticket", "template:ticket-desk", "template:hai-nguon", "template:khong-nguon"} <= set(cards)
     assert [cards[ref]["refreshable"] for ref in ("template:ticket", "template:hai-nguon", "template:khong-nguon")] == [
         True, True, False]
-    ops = {item["ref"] for item in desk.get(WS, headers=headers(OPS_LEAD)).json()["template_widgets"]}
+    ops = {item["ref"] for item in desk.get(WS, headers=headers(OPS_LEAD)).json()["template_artifacts"]}
     assert "template:ticket" in ops and "template:ticket-desk" not in ops  # `roles: [desk-manager]` chỉ cho quản lý
     ref = "template:ticket"
-    empty = desk.get(f"{WS}/widgets/{ref}/data", headers=headers(DESK_HEAD))
+    empty = desk.get(f"{ARTIFACTS}/{ref}/data", headers=headers(DESK_HEAD))
     assert empty.status_code == 200 and empty.json() == {"data": None, "data_as_of": None, "errors": []}
     before = {row["run_id"] for row in anchor_runs(engine, KB)}
 
@@ -526,22 +552,22 @@ def test_template_card_refreshes_with_the_viewers_permissions_through_an_anchor_
         tool_audit = conn.execute(select(audit_events).where(audit_events.c.run_id == anchor["run_id"],
                                                              audit_events.c.event == "tool_call")).mappings().all()
         refreshed = conn.execute(select(audit_events).where(
-            audit_events.c.event == "workspace.widget_refreshed", audit_events.c.resource_id == ref,
+            audit_events.c.event == "artifact.refreshed", audit_events.c.resource_id == ref,
             audit_events.c.actor_id == DESK_HEAD).order_by(audit_events.c.created_at.desc())).mappings().first()
     assert (scope["initiator_user_id"], scope["agent_id"], scope["parent_scope_ref"]) == (DESK_HEAD, KB, None)
     assert [(row["resource_id"], row["decision"], row["reason_code"], row["agent_id"], row["actor_id"])
             for row in tool_audit] == [("ticket_lookup", "allow", "ok", KB, DESK_HEAD)]
     assert refreshed["reason_code"] == "ok_1_error_0" and "TCK-1001" not in json.dumps(dict(refreshed), default=str)
-    assert desk.get(f"{WS}/widgets/{ref}/data", headers=headers(DESK_HEAD)).json() == body
+    assert desk.get(f"{ARTIFACTS}/{ref}/data", headers=headers(DESK_HEAD)).json() == body
     with engine.connect() as conn:  # snapshot theo người xem
-        owners = conn.execute(select(workspace_widget_data.c.principal_id).where(
-            workspace_widget_data.c.ref == ref, workspace_widget_data.c.org_id == ORG_B)).scalars().all()
+        owners = conn.execute(select(artifact_data.c.principal_id).where(
+            artifact_data.c.ref == ref, artifact_data.c.org_id == ORG_B)).scalars().all()
     assert owners == [DESK_HEAD]
     # Số liệu đổi ở nguồn: làm mới lần sau (sau thời gian chờ) thấy số mới; thẻ không dựng lại (revision giữ nguyên).
     server.open = 7
     again = refresh_now(desk, ref).json()
     assert again["data"] == {"ticket": {"ticket_id": "TCK-1001", "open": 7}}
-    assert desk.get(WS, headers=headers(DESK_HEAD)).json()["template_widgets"] == view["template_widgets"]
+    assert desk.get(WS, headers=headers(DESK_HEAD)).json()["template_artifacts"] == view["template_artifacts"]
 
 
 def test_refreshing_twice_within_five_seconds_is_429_with_retry_after(desk, engine, server):
@@ -572,7 +598,7 @@ def test_viewer_without_agent_execute_gets_denied_for_that_source_only(desk, eng
     # Quản lý chạy được cả hai agent: đủ hai nguồn; snapshot của ops-lead không lẫn số của quản lý và ngược lại.
     both = refresh(desk, ref, DESK_HEAD).json()
     assert set(both["data"]) == {"ticket", "triage"} and both["errors"] == []
-    mine = desk.get(f"{WS}/widgets/{ref}/data", headers=headers(OPS_LEAD)).json()
+    mine = desk.get(f"{ARTIFACTS}/{ref}/data", headers=headers(OPS_LEAD)).json()
     assert set(mine["data"]) == {"triage"} and [error["code"] for error in mine["errors"]] == ["denied"]
     denied_view = json.dumps(mine)
     assert "TCK-1001" not in denied_view
@@ -588,15 +614,15 @@ def test_pinned_card_keeps_formula_refreshes_per_viewer_and_keeps_numbers_of_fai
                          sources=[TICKET, second], data=initial, data_as_of="2026-01-01T00:00:00+00:00")
     pinned = pin(desk, file_id, DESK_HEAD)
     assert pinned.status_code == 201, pinned.text
-    widget = pinned.json()["widget"]
-    ref = widget["ref"]
-    assert widget["refreshable"] is True and widget["source"]["agent_id"] == TRIAGE
+    artifact = pinned.json()["artifact"]
+    ref = artifact["ref"]
+    assert artifact["refreshable"] is True and artifact["source"]["agent_id"] == TRIAGE
     with engine.connect() as conn:
-        stored = conn.execute(select(workspace_widget_versions.c.data_sources).where(
-            workspace_widget_versions.c.widget_id == widget["widget_id"])).scalar_one()
+        stored = conn.execute(select(artifact_versions.c.data_sources).where(
+            artifact_versions.c.artifact_id == artifact["artifact_id"])).scalar_one()
     assert stored == [TICKET, second]
     # Chưa làm mới: số đầu ở header + mốc `data_as_of`.
-    head = desk.get(f"{WS}/widgets/{ref}/data", headers=headers(DESK_HEAD)).json()
+    head = desk.get(f"{ARTIFACTS}/{ref}/data", headers=headers(DESK_HEAD)).json()
     assert head == {"data": initial, "data_as_of": "2026-01-01T00:00:00Z", "errors": []}
     before = {row["run_id"] for row in anchor_runs(engine, KB)}
 
@@ -628,17 +654,17 @@ def test_pinned_card_keeps_formula_refreshes_per_viewer_and_keeps_numbers_of_fai
     failed = refresh_now(desk, ref).json()
     assert failed["data"] == partial["data"] and failed["data_as_of"] == partial["data_as_of"]
     assert sorted(error["key"] for error in failed["errors"]) == ["other", "ticket"]
-    assert desk.get(f"{WS}/widgets/{ref}/data", headers=headers(DESK_HEAD)).json() == failed
+    assert desk.get(f"{ARTIFACTS}/{ref}/data", headers=headers(DESK_HEAD)).json() == failed
     assert [row["status"] for row in anchor_runs(engine, KB, after=before)] == ["succeeded", "succeeded", "failed"]
 
     # "Dựng lại" ra version mới (không có nguồn): snapshot của version cũ bỏ, thẻ không còn làm mới được.
-    rebuilt = desk.post(f"{WS}/widgets/{widget['widget_id']}/versions", headers=headers(DESK_HEAD),
+    rebuilt = desk.post(f"{ARTIFACTS}/{artifact['artifact_id']}/versions", headers=headers(DESK_HEAD),
                         json={"file_id": agent_file(engine, desk_conversation, "<p>không nguồn</p>", agent_id=TRIAGE)})
-    assert rebuilt.status_code == 201 and rebuilt.json()["widget"]["refreshable"] is False
-    assert desk.get(f"{WS}/widgets/{ref}/data", headers=headers(DESK_HEAD)).json() == {
+    assert rebuilt.status_code == 201 and rebuilt.json()["artifact"]["refreshable"] is False
+    assert desk.get(f"{ARTIFACTS}/{ref}/data", headers=headers(DESK_HEAD)).json() == {
         "data": None, "data_as_of": None, "errors": []}
     expired = refresh(desk, ref)
-    assert expired.status_code == 422 and expired.json()["code"] == "widget_not_refreshable"
+    assert expired.status_code == 422 and expired.json()["code"] == "artifact_not_refreshable"
 
 
 def test_pinning_rejects_sources_the_current_template_does_not_allow(desk, engine, desk_conversation):
@@ -653,7 +679,7 @@ def test_pinning_rejects_sources_the_current_template_does_not_allow(desk, engin
     }
     for needle, sources in cases.items():
         rejected = pin(desk, agent_file(engine, desk_conversation, "<p>x</p>", agent_id=TRIAGE, sources=sources), DESK_HEAD)
-        assert rejected.status_code == 422 and rejected.json()["code"] == "widget_html_invalid", (needle, rejected.text)
+        assert rejected.status_code == 422 and rejected.json()["code"] == "artifact_html_invalid", (needle, rejected.text)
         assert needle in rejected.json()["message"], (needle, rejected.json()["message"])
     # Thẻ có HTML `fetch(` vẫn bị từ chối như cũ dù có nguồn hợp lệ (acceptance 17).
     network = pin(desk, agent_file(engine, desk_conversation, "<script>fetch('/x')</script>", agent_id=TRIAGE,
@@ -664,17 +690,17 @@ def test_pinning_rejects_sources_the_current_template_does_not_allow(desk, engin
 def test_refresh_and_data_hide_other_members_cards_and_reject_cards_without_sources(desk, engine, server,
                                                                                       desk_conversation):
     mine = pin(desk, agent_file(engine, desk_conversation, "<p>x</p>", agent_id=TRIAGE, sources=[TICKET]), DESK_HEAD).json()
-    plain = pin(desk, agent_file(engine, desk_conversation, "<p>y</p>", agent_id=TRIAGE), DESK_HEAD).json()["widget"]
-    assert desk.get(f"{WS}/widgets/{mine['widget']['ref']}/data", headers=headers(OPS_LEAD)).status_code == 404
-    assert refresh(desk, mine["widget"]["ref"], OPS_LEAD).status_code == 404  # thẻ của người khác
+    plain = pin(desk, agent_file(engine, desk_conversation, "<p>y</p>", agent_id=TRIAGE), DESK_HEAD).json()["artifact"]
+    assert desk.get(f"{ARTIFACTS}/{mine['artifact']['ref']}/data", headers=headers(OPS_LEAD)).status_code == 404
+    assert refresh(desk, mine["artifact"]["ref"], OPS_LEAD).status_code == 404  # thẻ của người khác
     assert refresh(desk, "user:wg_khong-co").status_code == 404
-    assert refresh(desk, "platform:action").status_code == 404
+    assert refresh(desk, "platform:action").status_code == 422  # widget platform không phải artifact
     assert refresh(desk, "template:khong-co").status_code == 404
     assert refresh(desk, "template:ticket-desk", OPS_LEAD).status_code == 404  # thẻ Template ngoài role của người xem
     for ref in (plain["ref"], "template:khong-nguon"):
         response = refresh(desk, ref)
-        assert response.status_code == 422 and response.json()["code"] == "widget_not_refreshable", ref
-        data = desk.get(f"{WS}/widgets/{ref}/data", headers=headers(DESK_HEAD))
+        assert response.status_code == 422 and response.json()["code"] == "artifact_not_refreshable", ref
+        data = desk.get(f"{ARTIFACTS}/{ref}/data", headers=headers(DESK_HEAD))
         assert data.status_code == 200 and data.json() == {"data": None, "data_as_of": None, "errors": []}
     assert server.calls == []  # không lần nào gọi tool
 
@@ -686,8 +712,8 @@ def test_source_errors_are_reported_by_code(desk, engine, server, desk_conversat
                {**TICKET, "key": "scalar", "args": {"ticket_id": "TCK-SCALAR"}}]
     server.plain = {"TCK-TEXT": "Không có ticket TCK-TEXT.", "TCK-SCALAR": "42"}
     server.broken = {"TCK-BOOM"}
-    widget = pin(desk, agent_file(engine, desk_conversation, "<p>x</p>", agent_id=TRIAGE, sources=sources), DESK_HEAD).json()
-    body = refresh(desk, widget["widget"]["ref"]).json()
+    artifact = pin(desk, agent_file(engine, desk_conversation, "<p>x</p>", agent_id=TRIAGE, sources=sources), DESK_HEAD).json()
+    body = refresh(desk, artifact["artifact"]["ref"]).json()
     assert list(body["data"]) == ["ticket"]
     assert {error["key"]: error["code"] for error in body["errors"]} == {
         "text": "not_json", "boom": "tool_error", "scalar": "not_json"}
@@ -697,8 +723,8 @@ def test_source_errors_are_reported_by_code(desk, engine, server, desk_conversat
 def test_tool_removed_from_the_current_template_is_source_unavailable(desk, engine, server, desk_conversation,
                                                                       desk_template_dir, tmp_path):
     """Q11: làm mới chạy theo Template hiện hành — tool đã gỡ khỏi agent thì nguồn lỗi `source_unavailable`, không gọi."""
-    widget = pin(desk, agent_file(engine, desk_conversation, "<p>x</p>", agent_id=TRIAGE, sources=[TICKET]), DESK_HEAD
-                 ).json()["widget"]
+    artifact = pin(desk, agent_file(engine, desk_conversation, "<p>x</p>", agent_id=TRIAGE, sources=[TICKET]), DESK_HEAD
+                 ).json()["artifact"]
     variant = tmp_path / "_sample_b"
     shutil.copytree(FIXTURE_TEMPLATES / "_sample_b", variant)
     kb = variant / "agents" / "kb-researcher.yaml"
@@ -706,7 +732,7 @@ def test_tool_removed_from_the_current_template_is_source_unavailable(desk, engi
                                                          "tools: [knowledge_search]"), encoding="utf-8")
     seed(engine, variant, ORG_B)
     try:
-        body = refresh(desk, widget["ref"]).json()
+        body = refresh(desk, artifact["ref"]).json()
     finally:
         seed(engine, desk_template_dir, ORG_B)
     assert [(error["key"], error["code"]) for error in body["errors"]] == [("ticket", "source_unavailable")]
@@ -728,7 +754,7 @@ def test_refresh_against_the_real_gateway_and_fixture_server_reports_not_json(de
     assert [(row["resource_id"], row["decision"], row["reason_code"]) for row in audit] == [("ticket_lookup", "allow", "ok")]
 
 
-# --- Spec 068 §8.1: `widget_render widget_key` trên PostgreSQL thật (thẻ Template của run đã pin, roles, ghim, làm mới) ---
+# --- Spec 068 §8.1: `artifact_render artifact_key` trên PostgreSQL thật (thẻ Template của run đã pin, roles, ghim, làm mới) ---
 
 
 def _pinned_template(engine):
@@ -751,27 +777,27 @@ def _run_of(engine, user: str) -> str:
 
 def test_template_cards_for_the_run_follow_the_requesters_roles_and_copy_the_blob_html(desk, engine):
     """Thẻ Template của version run đã pin: `roles` theo requester của run (như GET /me/workspace); HTML đọc từ kho blob
-    (phần sau dòng đầu), nguồn theo khai của thẻ; không có / không thấy → None (tool trả widget_not_found)."""
+    (phần sau dòng đầu), nguồn theo khai của thẻ; không có / không thấy → None (tool trả artifact_not_found)."""
     from harness.coordination.runner import template_cards_for
-    from harness.runtime.types import parse_widget_header
+    from harness.runtime.types import parse_artifact_header
 
     version, template = _pinned_template(engine)
     cards = template_cards_for(engine, template, ORG_B, version)
     head_run, ops_run = _run_of(engine, DESK_HEAD), _run_of(engine, OPS_LEAD)
     card = cards(head_run, "ticket-desk")                       # roles: [desk-manager]: DESK_HEAD giữ role này
-    assert card is not None and (card.widget_key, card.title) == ("ticket-desk", "Ticket cho quản lý")
+    assert card is not None and (card.artifact_key, card.title) == ("ticket-desk", "Ticket cho quản lý")
     assert card.html == '<div id="n"></div>\n' and [tuple(source) for source in card.sources] == [("ticket", KB, "ticket_lookup")]
-    stored = default_blob_store().get(ORG_B, next(w for w in template.widgets if w.widget_key == "ticket-desk").file.sha256)
-    assert parse_widget_header(stored.decode())[1] == card.html
+    stored = default_blob_store().get(ORG_B, next(w for w in template.artifacts if w.artifact_key == "ticket-desk").file.sha256)
+    assert parse_artifact_header(stored.decode())[1] == card.html
     assert cards(ops_run, "ticket-desk") is None                # OPS_LEAD không giữ role: như thẻ không tồn tại
     assert cards(ops_run, "ticket") is not None                 # thẻ không khai roles: mọi member
     assert cards(head_run, "khong-co") is None and cards("run-khong-co", "ticket-desk") is None
-    assert cards(head_run, "khong-nguon").sources == ()         # thẻ không nguồn: tool từ chối bằng widget_data_invalid
+    assert cards(head_run, "khong-nguon").sources == ()         # thẻ không nguồn: tool từ chối bằng artifact_data_invalid
 
 
-def test_widget_key_file_pins_with_the_template_html_and_refreshes_without_changing_the_layout(
+def test_artifact_key_file_pins_with_the_template_html_and_refreshes_without_changing_the_layout(
         desk, engine, server, desk_conversation):
-    """Acceptance 19, 20: `widget_render widget_key` lưu file = HTML thẻ Template chép nguyên + header {title, widget_key,
+    """Acceptance 19, 20: `artifact_render artifact_key` lưu file = HTML thẻ Template chép nguyên + header {title, artifact_key,
     sources (args thật), data, data_as_of}; ghim được (nguồn kiểm với Template hiện hành), HTML của thẻ ghim giống thẻ Template,
     Làm mới ra số mới mà không đổi HTML; lỗi (không thấy theo roles / sai key nguồn) không lưu file."""
     import re
@@ -780,11 +806,11 @@ def test_widget_key_file_pins_with_the_template_html_and_refreshes_without_chang
     from harness.coordination.runner import template_cards_for
     from harness.runtime.conversation_files import ConversationFilesTool
     from harness.runtime.types import (
-        ConversationFilesQuery, Evidence, SourceRef, ToolCallResult, WidgetDataRef, parse_widget_header,
+        ConversationFilesQuery, Evidence, SourceRef, ToolCallResult, ArtifactDataRef, parse_artifact_header,
     )
-    from harness.runtime.widget_data import WidgetDataContext
+    from harness.runtime.artifact_data import ArtifactDataContext
     from persistence.sandbox import PgSandboxStore
-    from template.validate import widget_source_problem
+    from template.validate import artifact_source_problem
 
     version, template = _pinned_template(engine)
     run_id = desk_conversation["run_id"]
@@ -796,17 +822,17 @@ def test_widget_key_file_pins_with_the_template_html_and_refreshes_without_chang
         source_ref=SourceRef(source_id=source_id, connection_ref="mcp:ticket_lookup", provider="mcp", locator=source_id,
                              source_version="v", content_hash="h", citation_ref=source_id, synthetic=False,
                              access_ref="tool:ticket_lookup"))])
-    context = WidgetDataContext(own_results=[result.model_dump(mode="json")],
-                                source_problem=lambda agent, tool: widget_source_problem(template, agent, tool))
+    context = ArtifactDataContext(own_results=[result.model_dump(mode="json")],
+                                source_problem=lambda agent, tool: artifact_source_problem(template, agent, tool))
     tool = ConversationFilesTool(PgSandboxStore(engine, max_file_bytes=200_000, max_files=50),
                                  PgRunConversationFiles(engine, max_file_bytes=200_000, max_saved_per_run=50),
                                  permits=lambda scope, source: True, readable=lambda scope, file_id, conversation: True,
                                  max_chars=8000).with_template_cards(template_cards_for(engine, template, ORG_B, version))
 
-    def render(widget_key: str, key: str = "ticket", run: str = run_id):
-        query = ConversationFilesQuery(op="widget", name=f"{widget_key}.widget.html", widget_key=widget_key,
-                                       content=widget_document("", ""), data=[WidgetDataRef(key=key, source_id=source_id)])
-        return tool.run(query, run_id=run, agent_id=KB, scope_ref="scope", call_id=uuid.uuid4().hex, widget_data=context)
+    def render(artifact_key: str, key: str = "ticket", run: str = run_id):
+        query = ConversationFilesQuery(op="artifact", name=f"{artifact_key}.artifact.html", artifact_key=artifact_key,
+                                       content=artifact_document("", ""), data=[ArtifactDataRef(key=key, source_id=source_id)])
+        return tool.run(query, run_id=run, agent_id=KB, scope_ref="scope", call_id=uuid.uuid4().hex, artifact_data=context)
 
     def saved_names() -> int:
         with engine.connect() as conn:
@@ -814,9 +840,9 @@ def test_widget_key_file_pins_with_the_template_html_and_refreshes_without_chang
                 conversation_files.c.conversation_id == desk_conversation["conversation_id"])).all())
 
     before = saved_names()
-    assert render("khong-co").error.code == "widget_not_found"
-    assert render("ticket", key="khac").error.code == "widget_data_invalid"
-    assert render("ticket-desk", run=_run_of(engine, OPS_LEAD)).error.code == "widget_not_found"  # không thấy theo roles
+    assert render("khong-co").error.code == "artifact_not_found"
+    assert render("ticket", key="khac").error.code == "artifact_data_invalid"
+    assert render("ticket-desk", run=_run_of(engine, OPS_LEAD)).error.code == "artifact_not_found"  # không thấy theo roles
     assert saved_names() == before  # không lưu file ở mọi trường hợp lỗi
 
     done = render("ticket")
@@ -825,23 +851,23 @@ def test_widget_key_file_pins_with_the_template_html_and_refreshes_without_chang
     with engine.connect() as conn:
         raw = default_blob_store().get(ORG_B, conn.execute(select(conversation_files.c.sha256).where(
             conversation_files.c.file_id == file_id)).scalar_one()).decode()
-    header, html = parse_widget_header(raw)
+    header, html = parse_artifact_header(raw)
     assert html == '<div id="n"></div>\n'                       # đúng HTML của thẻ Template `ticket`
-    assert (header["title"], header["widget_key"]) == ("Ticket bàn dịch vụ", "ticket")
+    assert (header["title"], header["artifact_key"]) == ("Ticket bàn dịch vụ", "ticket")
     assert header["sources"] == [{"key": "ticket", "agent_id": KB, "tool_id": "ticket_lookup", "args": {"ticket_id": "TCK-1001"}}]
     assert header["data"] == {"ticket": {"ticket_id": "TCK-1001", "open": 2}}
 
     pinned = pin(desk, file_id, DESK_HEAD)
     assert pinned.status_code == 201, pinned.text
-    widget = pinned.json()["widget"]
-    assert widget["refreshable"] is True and widget["title"] == "Ticket bàn dịch vụ"
+    artifact = pinned.json()["artifact"]
+    assert artifact["refreshable"] is True and artifact["title"] == "Ticket bàn dịch vụ"
     layout_before = desk.get(WS, headers=headers(DESK_HEAD)).json()["layout"]["items"]
-    content = desk.get(f"{WS}/widgets/{widget['ref']}/content", headers=headers(DESK_HEAD))
+    content = desk.get(f"{ARTIFACTS}/{artifact['ref']}/content", headers=headers(DESK_HEAD))
     assert content.status_code == 200 and content.text == html  # bố cục luôn đúng thẻ Template vì HTML không do model viết
     server.open = 7
-    refreshed = refresh(desk, widget["ref"])
+    refreshed = refresh(desk, artifact["ref"])
     assert refreshed.status_code == 200, refreshed.text
     assert refreshed.json()["data"] == {"ticket": {"ticket_id": "TCK-1001", "open": 7}}  # số đổi theo dữ liệu
-    assert desk.get(f"{WS}/widgets/{widget['ref']}/content", headers=headers(DESK_HEAD)).text == html  # bố cục không đổi
+    assert desk.get(f"{ARTIFACTS}/{artifact['ref']}/content", headers=headers(DESK_HEAD)).text == html  # bố cục không đổi
     assert [item for item in desk.get(WS, headers=headers(DESK_HEAD)).json()["layout"]["items"]
-            if item["ref"] == widget["ref"]] == [item for item in layout_before if item["ref"] == widget["ref"]]
+            if item["ref"] == artifact["ref"]] == [item for item in layout_before if item["ref"] == artifact["ref"]]

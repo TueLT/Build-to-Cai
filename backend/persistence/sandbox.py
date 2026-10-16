@@ -570,7 +570,7 @@ class PgRunConversationFiles:
             return set(conn.execute(_TREE_RUNS, {"run_id": root.run_id}).scalars())
 
     def tree_tool_calls(self, run_id: str) -> list[tuple[str, dict[str, Any]]]:
-        """Kết quả tool connector của các run con đã giao về trong cây run chứa `run_id` (Spec 068 §7, `widget_render
+        """Kết quả tool connector của các run con đã giao về trong cây run chứa `run_id` (Spec 068 §7, `artifact_render
         data`): `(agent của run đã gọi tool, kết quả)`, mỗi lời gọi một mục.
 
         Đọc `assignments.result` như `EvidenceServices._tool_result_source`. Kết quả của cha chứa luôn kết quả của mọi cháu

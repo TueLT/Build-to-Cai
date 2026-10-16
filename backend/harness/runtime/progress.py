@@ -24,7 +24,7 @@ from typing import Any
 from harness.runtime.activity import truncate
 from harness.runtime.messages import platform_message
 from harness.runtime.types import (
-    DEBATE_KEY_PREFIX, FILES_LIST_TOOL_ID, FILES_READ_TOOL_ID, FILES_SAVE_TOOL_ID, KNOWLEDGE_READ_TOOL_ID, WIDGET_RENDER_TOOL_ID,
+    DEBATE_KEY_PREFIX, FILES_LIST_TOOL_ID, FILES_READ_TOOL_ID, FILES_SAVE_TOOL_ID, KNOWLEDGE_READ_TOOL_ID, ARTIFACT_RENDER_TOOL_ID,
     KNOWLEDGE_SEARCH_TOOL_ID, LOAD_SKILL_TOOL_ID, MEETING_TOOL_ID, MEMORY_TOOL_ID, METRICS_TOOL_ID, SANDBOX_TOOL_ID,
     TEMPLATE_CHANGE_TOOL_ID,
 )
@@ -187,7 +187,7 @@ _BUILTIN_DETAIL: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], Any]
     FILES_LIST_TOOL_ID: lambda outcome, _: "",
     FILES_READ_TOOL_ID: _files_detail,
     FILES_SAVE_TOOL_ID: _files_detail,
-    WIDGET_RENDER_TOOL_ID: _files_detail,
+    ARTIFACT_RENDER_TOOL_ID: _files_detail,
     SANDBOX_TOOL_ID: lambda outcome, _: "",
     LOAD_SKILL_TOOL_ID: _skill_detail,
     MEMORY_TOOL_ID: lambda outcome, _: (outcome.get("memory_query") or {}).get("path") or "",

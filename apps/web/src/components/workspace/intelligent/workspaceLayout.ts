@@ -1,5 +1,5 @@
 import { verticalCompactor } from 'react-grid-layout/core';
-import type { TemplateWidgetView, WorkspaceLayoutItem } from '../../../api/client';
+import type { TemplateArtifactView, WorkspaceLayoutItem } from '../../../api/client';
 import { GRID_COLUMNS, MAX_ITEM_ROWS, SIZE_GRID, type WidgetSize } from './widgetSpec';
 
 /**
@@ -75,7 +75,7 @@ export function packSizes(entries: [string, WidgetSize][]): WorkspaceLayoutItem[
 }
 
 /** Bố cục mặc định (nút "Bố cục mặc định"): platform + thẻ của tổ chức khai `default_in_workspace`, như backend. */
-export function defaultLayout(templates: TemplateWidgetView[]): WorkspaceLayoutItem[] {
+export function defaultLayout(templates: TemplateArtifactView[]): WorkspaceLayoutItem[] {
   return packSizes([
     ...DEFAULT_PLATFORM_SIZES,
     ...templates.filter((card) => card.default_in_workspace).map((card): [string, WidgetSize] => [card.ref, card.default_size]),
@@ -88,7 +88,7 @@ export function defaultLayout(templates: TemplateWidgetView[]): WorkspaceLayoutI
  * rồi cột); cỡ về mặc định (platform như bố cục mặc định, thẻ tổ chức theo `default_size`, thẻ cá nhân cỡ vừa). Rồi xếp
  * kín từng hàng 12 cột: mỗi hàng lấy lần lượt mục đầu tiên còn vừa chỗ trống, để không còn lỗ giữa hàng; cuối cùng dồn lên.
  */
-export function tidyLayout(current: WorkspaceLayoutItem[], templates: TemplateWidgetView[]): WorkspaceLayoutItem[] {
+export function tidyLayout(current: WorkspaceLayoutItem[], templates: TemplateArtifactView[]): WorkspaceLayoutItem[] {
   const ordered = [...current].sort((a, b) => a.y - b.y || a.x - b.x);
   const shown = new Set(ordered.map((item) => item.ref));
   const platformSize = new Map<string, WidgetSize>(DEFAULT_PLATFORM_SIZES);
@@ -200,9 +200,9 @@ export function plainText(text: string): string {
  * Thẻ của tổ chức mà prompt nhắc đúng tên (Spec 068 Q7): prompt chứa trọn tiêu đề thẻ → dùng thẻ đó thay vì nhờ agent dựng
  * thẻ mới. Nhiều thẻ khớp thì lấy tiêu đề dài nhất (cụ thể nhất); tiêu đề quá ngắn không tính để tránh khớp nhầm.
  */
-export function matchTemplateCard(prompt: string, cards: TemplateWidgetView[]): TemplateWidgetView | null {
+export function matchTemplateCard(prompt: string, cards: TemplateArtifactView[]): TemplateArtifactView | null {
   const text = ` ${plainText(prompt)} `;
-  let best: TemplateWidgetView | null = null;
+  let best: TemplateArtifactView | null = null;
   let bestLength = 0;
   for (const card of cards) {
     const title = plainText(card.title);

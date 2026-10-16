@@ -611,8 +611,10 @@ def test_0064_task_context_upgrade_and_downgrade(engine, alembic_config):
 
 
 def test_0065_workspace_widgets_upgrade_downgrade_and_immutable_versions(engine, alembic_config):
-    """Spec 068 §1: 0065 thêm 4 bảng workspace; version thẻ bất biến (trigger chặn UPDATE/DELETE); hạ cấp xoá bảng."""
-    tables = ("workspace_widgets", "workspace_widget_versions", "workspace_layouts", "workspace_widget_states")
+    """Spec 068 §1: 0065 thêm 4 bảng workspace; version thẻ bất biến (trigger chặn UPDATE/DELETE); hạ cấp xoá bảng. Ở head
+    bảng mang tên của 0068 (Spec 084)."""
+    tables = ("artifacts", "artifact_versions", "workspace_layouts", "artifact_states")
+    old_tables = ("workspace_widgets", "workspace_widget_versions", "workspace_widget_states")
 
     def exists(conn, name: str) -> bool:
         return bool(conn.execute(text("SELECT to_regclass(:t)"), {"t": name}).scalar_one())
@@ -620,23 +622,23 @@ def test_0065_workspace_widgets_upgrade_downgrade_and_immutable_versions(engine,
     with engine.begin() as conn:
         conn.execute(text("INSERT INTO principals (principal_id, org_id, kind, display_name) VALUES "
                           "('user-0065', 'org-0065', 'user', 'Người 0065') ON CONFLICT DO NOTHING"))
-        conn.execute(text("INSERT INTO workspace_widgets (org_id, widget_id, owner_principal_id, current_version) "
+        conn.execute(text("INSERT INTO artifacts (org_id, artifact_id, owner_principal_id, current_version) "
                           "VALUES ('org-0065', 'wg_0065', 'user-0065', 1)"))
-        conn.execute(text("INSERT INTO workspace_widget_versions (org_id, widget_id, version, title, html_sha256, "
+        conn.execute(text("INSERT INTO artifact_versions (org_id, artifact_id, version, title, html_sha256, "
                           "size_bytes, source_kind, created_by) VALUES ('org-0065', 'wg_0065', 1, 'Thẻ', 'abc', 3, "
-                          "'widget_render', 'user-0065')"))
-    for statement in ("UPDATE workspace_widget_versions SET title = 'Sửa' WHERE widget_id = 'wg_0065'",
-                      "DELETE FROM workspace_widget_versions WHERE widget_id = 'wg_0065'"):
+                          "'artifact_render', 'user-0065')"))
+    for statement in ("UPDATE artifact_versions SET title = 'Sửa' WHERE artifact_id = 'wg_0065'",
+                      "DELETE FROM artifact_versions WHERE artifact_id = 'wg_0065'"):
         with pytest.raises(DBAPIError, match="immutable"), engine.begin() as conn:
             conn.execute(text(statement))
-    with pytest.raises(DBAPIError), engine.begin() as conn:  # nguồn chỉ gồm widget_render (Q2: bỏ đường compose)
-        conn.execute(text("INSERT INTO workspace_widget_versions (org_id, widget_id, version, title, html_sha256, "
+    with pytest.raises(DBAPIError), engine.begin() as conn:  # nguồn chỉ gồm artifact_render (Q2: bỏ đường compose)
+        conn.execute(text("INSERT INTO artifact_versions (org_id, artifact_id, version, title, html_sha256, "
                           "size_bytes, source_kind, created_by) VALUES ('org-0065', 'wg_0065', 2, 'Thẻ', 'abc', 3, "
                           "'compose', 'user-0065')"))
     command.downgrade(alembic_config, "0064")
     try:
         with engine.connect() as conn:
-            assert not any(exists(conn, name) for name in tables)
+            assert not any(exists(conn, name) for name in (*tables, *old_tables))
     finally:
         command.upgrade(alembic_config, "head")
     with engine.begin() as conn:
@@ -665,43 +667,90 @@ def test_0066_conversation_soft_delete_columns(engine, alembic_config):
 
 
 def test_0067_widget_data_sources_column_and_snapshot_table(engine, alembic_config):
-    """Spec 068 §7: 0067 thêm `workspace_widget_versions.data_sources` (nullable, version cũ không có nguồn) và bảng
-    `workspace_widget_data` (snapshot theo người xem); version vẫn bất biến kể cả cột mới; hạ cấp bỏ cả hai."""
+    """Spec 068 §7: 0067 thêm cột `data_sources` của bảng version (nullable, version cũ không có nguồn) và bảng snapshot
+    theo người xem; version vẫn bất biến kể cả cột mới; hạ cấp bỏ cả hai. Ở head bảng mang tên của 0068 (Spec 084)."""
 
-    def column(conn) -> bool:
-        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = "
-                                      "'workspace_widget_versions' AND column_name = 'data_sources'")).scalar_one())
+    def column(conn, versions: str) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = :t "
+                                      "AND column_name = 'data_sources'"), {"t": versions}).scalar_one())
 
-    def table(conn) -> bool:
-        return bool(conn.execute(text("SELECT to_regclass('workspace_widget_data')")).scalar_one())
+    def table(conn, name: str) -> bool:
+        return bool(conn.execute(text("SELECT to_regclass(:t)"), {"t": name}).scalar_one())
 
     with engine.begin() as conn:
-        assert column(conn) and table(conn)
+        assert column(conn, "artifact_versions") and table(conn, "artifact_data")
         conn.execute(text("INSERT INTO principals (principal_id, org_id, kind, display_name) VALUES "
                           "('user-0067', 'org-0067', 'user', 'Người 0067') ON CONFLICT DO NOTHING"))
-        conn.execute(text("INSERT INTO workspace_widgets (org_id, widget_id, owner_principal_id, current_version) "
+        conn.execute(text("INSERT INTO artifacts (org_id, artifact_id, owner_principal_id, current_version) "
                           "VALUES ('org-0067', 'wg_0067', 'user-0067', 1)"))
-        conn.execute(text("INSERT INTO workspace_widget_versions (org_id, widget_id, version, title, html_sha256, "
+        conn.execute(text("INSERT INTO artifact_versions (org_id, artifact_id, version, title, html_sha256, "
                           "size_bytes, source_kind, created_by, data_sources) VALUES ('org-0067', 'wg_0067', 1, 'Thẻ', "
-                          "'abc', 3, 'widget_render', 'user-0067', '[{\"key\": \"a\"}]'::jsonb)"))
-        conn.execute(text("INSERT INTO workspace_widget_versions (org_id, widget_id, version, title, html_sha256, "
+                          "'abc', 3, 'artifact_render', 'user-0067', '[{\"key\": \"a\"}]'::jsonb)"))
+        conn.execute(text("INSERT INTO artifact_versions (org_id, artifact_id, version, title, html_sha256, "
                           "size_bytes, source_kind, created_by) VALUES ('org-0067', 'wg_0067', 2, 'Thẻ', 'abc', 3, "
-                          "'widget_render', 'user-0067')"))
-        assert conn.execute(text("SELECT data_sources FROM workspace_widget_versions WHERE widget_id = 'wg_0067' "
+                          "'artifact_render', 'user-0067')"))
+        assert conn.execute(text("SELECT data_sources FROM artifact_versions WHERE artifact_id = 'wg_0067' "
                                  "AND version = 2")).scalar_one() is None
-        conn.execute(text("INSERT INTO workspace_widget_data (org_id, principal_id, ref, widget_version, data, errors) "
+        conn.execute(text("INSERT INTO artifact_data (org_id, principal_id, ref, artifact_version, data, errors) "
                           "VALUES ('org-0067', 'user-0067', 'user:wg_0067', '1', '{\"a\": 1}'::jsonb, '[]'::jsonb)"))
-        assert conn.execute(text("SELECT fetched_at FROM workspace_widget_data")).scalar_one() is not None
+        assert conn.execute(text("SELECT fetched_at FROM artifact_data WHERE org_id = 'org-0067'")).scalar_one() is not None
     with pytest.raises(DBAPIError, match="immutable"), engine.begin() as conn:
-        conn.execute(text("UPDATE workspace_widget_versions SET data_sources = NULL WHERE widget_id = 'wg_0067'"))
+        conn.execute(text("UPDATE artifact_versions SET data_sources = NULL WHERE artifact_id = 'wg_0067'"))
     with pytest.raises(DBAPIError), engine.begin() as conn:  # snapshot cần người xem có thật (foreign key)
-        conn.execute(text("INSERT INTO workspace_widget_data (org_id, principal_id, ref, widget_version, data, errors) "
+        conn.execute(text("INSERT INTO artifact_data (org_id, principal_id, ref, artifact_version, data, errors) "
                           "VALUES ('org-0067', 'user-khong-co', 'user:wg_0067', '1', '{}'::jsonb, '[]'::jsonb)"))
     command.downgrade(alembic_config, "0066")
     try:
         with engine.connect() as conn:
-            assert not column(conn) and not table(conn)
+            assert not column(conn, "workspace_widget_versions") and not table(conn, "workspace_widget_data")
     finally:
         command.upgrade(alembic_config, "head")
     with engine.connect() as conn:  # dòng thử ở lại trong database `_migrations` (dựng mới mỗi phiên)
-        assert column(conn) and table(conn)
+        assert column(conn, "artifact_versions") and table(conn, "artifact_data")
+
+
+def test_0068_artifact_naming_renames_and_keeps_rows(engine, alembic_config):
+    """Spec 084: 0068 đổi tên bảng/cột/constraint/index/trigger của thẻ HTML sang artifact, giữ nguyên dòng; version cũ
+    giữ `widget_render` (bất biến), dòng mới ghi `artifact_render`. Hạ cấp đổi tên ngược và đưa nguồn về `widget_render`;
+    nâng lại ra đúng tên mới."""
+
+    def names(conn, pattern: str) -> set[str]:
+        constraints = conn.execute(text("SELECT conname FROM pg_constraint WHERE conname LIKE :p"), {"p": pattern})
+        others = conn.execute(text("SELECT relname FROM pg_class WHERE relname LIKE :p UNION "
+                                   "SELECT tgname FROM pg_trigger WHERE tgname LIKE :p UNION "
+                                   "SELECT proname FROM pg_proc WHERE proname LIKE :p"), {"p": pattern})
+        return {*constraints.scalars(), *others.scalars()}
+
+    with engine.begin() as conn:
+        assert not names(conn, "%workspace_widget%")
+        conn.execute(text("INSERT INTO principals (principal_id, org_id, kind, display_name) VALUES "
+                          "('user-0068', 'org-0068', 'user', 'Người 0068') ON CONFLICT DO NOTHING"))
+        conn.execute(text("INSERT INTO artifacts (org_id, artifact_id, owner_principal_id, current_version) "
+                          "VALUES ('org-0068', 'wg_0068', 'user-0068', 2)"))
+        for version, kind in ((1, "widget_render"), (2, "artifact_render")):
+            conn.execute(text("INSERT INTO artifact_versions (org_id, artifact_id, version, title, html_sha256, "
+                              "size_bytes, source_kind, created_by) VALUES ('org-0068', 'wg_0068', :v, 'Thẻ', 'abc', 3, "
+                              ":k, 'user-0068')"), {"v": version, "k": kind})
+        conn.execute(text("INSERT INTO artifact_states (org_id, principal_id, ref, artifact_version, state, version) "
+                          "VALUES ('org-0068', 'user-0068', 'user:wg_0068', '2', '{}'::jsonb, 1)"))
+    with pytest.raises(DBAPIError, match="artifact_versions is immutable"), engine.begin() as conn:
+        conn.execute(text("UPDATE artifact_versions SET title = 'Sửa' WHERE artifact_id = 'wg_0068'"))
+    command.downgrade(alembic_config, "0067")
+    try:
+        with engine.begin() as conn:
+            assert not names(conn, "%artifact%")
+            assert conn.execute(text("SELECT version, source_kind FROM workspace_widget_versions WHERE widget_id = "
+                                     "'wg_0068' ORDER BY version")).all() == [(1, "widget_render"), (2, "widget_render")]
+            assert conn.execute(text("SELECT widget_version FROM workspace_widget_states WHERE org_id = 'org-0068'"
+                                     )).scalar_one() == "2"
+        with pytest.raises(DBAPIError, match="workspace_widget_versions is immutable"), engine.begin() as conn:
+            conn.execute(text("DELETE FROM workspace_widget_versions WHERE widget_id = 'wg_0068'"))
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.begin() as conn:
+        assert not names(conn, "%workspace_widget%")
+        assert {"pk_artifacts", "fk_artifact_versions_org_id_artifact_id_artifacts", "ck_artifact_versions_source_kind",
+                "ix_artifacts_org_owner", "artifact_versions_immutable", "prevent_artifact_version_mutation",
+                } <= names(conn, "%artifact%")
+        assert conn.execute(text("SELECT count(*) FROM artifact_versions WHERE artifact_id = 'wg_0068'")).scalar_one() == 2
+        conn.execute(text("DELETE FROM artifact_states WHERE org_id = 'org-0068'"))

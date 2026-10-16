@@ -1,7 +1,7 @@
-# Test case — Workspace Intelligent UI (widget, thẻ HTML, lưu ở server)
+# Test case — Workspace Intelligent UI (widget, artifact, lưu ở server)
 
-Phạm vi: màn Trang chính dạng Intelligent UI. Gồm widget platform, thẻ HTML do agent dựng, thẻ của tổ chức trong Template,
-và phần lưu bố cục/trạng thái ở server theo [Spec 068](../specs/068-workspace-widgets-persistence.md) giai đoạn 1–2; mặt thẻ gọn,
+Phạm vi: màn Trang chính dạng Intelligent UI. Gồm widget platform, artifact (thẻ HTML) do agent dựng, artifact của tổ chức trong Template,
+và phần lưu bố cục/trạng thái ở server theo [Spec 068](../specs/068-workspace-widgets-persistence.md) giai đoạn 1–2 (tên theo [Spec 084](../specs/084-artifact-naming.md)); mặt thẻ gọn,
 component và dashboard thẻ ở mục N (giai đoạn 5, §8).
 
 Đây là danh sách kiểm tay (demo/QA). Test tự động chỉ ghi chú ở cột cuối, không thay được các bước kiểm tay.
@@ -11,7 +11,7 @@ component và dashboard thẻ ở mục N (giai đoạn 5, §8).
 - Code: nhánh có Spec 068 (commit `82830c68` trở về sau).
 - Lệnh, chạy trong `vsf-cAI-prj`:
   - `npm run db:migrate`: DB dev phải ở migration `0065`.
-  - `npm run dev:all`: tự seed Template `green_sm_fleet`, có 3 thẻ trong `widgets/`.
+  - `npm run dev:all`: tự seed Template `green_sm_fleet`, có 4 artifact trong `artifacts/`.
 - Người mẫu (màn đăng nhập → "Chọn người dùng mẫu"):
 
 | Người | Role | Thấy thẻ tổ chức |
@@ -23,7 +23,7 @@ component và dashboard thẻ ở mục N (giai đoạn 5, §8).
   "Nghẽn tại ST03" không khai `roles` nên mọi member đều thấy.
 - Kiểm trên hai trình duyệt khác nhau (ví dụ Chrome và Safari) cho các case lưu trữ và đồng thời.
 
-Ký hiệu cột "Tự động": **U** = unit backend, **I** = integration (`backend/tests/integration/test_workspace_widgets.py`),
+Ký hiệu cột "Tự động": **U** = unit backend, **I** = integration (`backend/tests/integration/test_artifacts.py`),
 **W** = test web (Vitest), **—** = chỉ kiểm tay.
 
 ## A. Tải workspace và bố cục mặc định
@@ -47,7 +47,7 @@ Ký hiệu cột "Tự động": **U** = unit backend, **I** = integration (`bac
 
 | ID | Bước | Kỳ vọng | Tự động |
 |---|---|---|---|
-| C1 | Bấm "Thư viện widget" | Panel phải trượt ra, có 4 mục: Tạo widget bằng prompt, Bạn tạo, Thẻ của tổ chức, Platform làm sẵn. Bấm lại thì panel thu vào, có animation. | — |
+| C1 | Bấm "Thư viện widget" | Panel phải trượt ra, có 4 mục: Tạo artifact bằng prompt, Bạn tạo, Artifact của tổ chức, Platform làm sẵn. Bấm lại thì panel thu vào, có animation. | — |
 | C2 | Kéo một widget từ thư viện thả vào giữa hai widget trong pool | Chèn đúng vị trí (nửa trái = trước, nửa phải = sau), widget mới phóng ra. Mục trong thư viện đổi thành "Đang hiện". | — |
 | C3 | Kéo widget bằng tay nắm ⋮⋮ để đổi chỗ, kéo gần mép dưới màn | Vùng cuộn tự cuộn. Thả xong các widget trượt mượt (FLIP). | — |
 | C4 | Đổi cỡ ở menu ⋯ của thẻ (Cỡ Nhỏ / Vừa / Lớn) | Widget thu/phóng có animation, các widget khác dồn chỗ | W |
@@ -63,9 +63,9 @@ Ký hiệu cột "Tự động": **U** = unit backend, **I** = integration (`bac
 | D3 | Tick 2 việc, thêm việc "Gọi bảo hiểm cho xe VF-12", chọn "Chưa xong" | Tiến độ đổi (3/8 xong), việc đã tick bị gạch và ẩn khi lọc "Chưa xong" | — |
 | D4 | Tải lại trang | Đúng trạng thái của D3: việc đã tick, việc thêm, bộ lọc | I, W |
 | D5 | Bấm "Giao" ở một việc | Câu giao việc được gửi cho agent như gõ ở ô soạn (hiện ở "Tổng quan"/hội thoại). Khi đang gửi thì nút không có tác dụng. | — |
-| D6 | Sửa HTML một thẻ trong `templates/green_sm_fleet/widgets/` cho có `fetch(`, chạy `npm run template:seed` | Seed bị từ chối, lỗi chỉ đúng file thẻ | U |
+| D6 | Sửa HTML một thẻ trong `templates/green_sm_fleet/artifacts/` cho có `fetch(`, chạy `npm run template:seed` | Seed bị từ chối, lỗi chỉ đúng file thẻ | U |
 
-## E. Tạo widget bằng prompt
+## E. Tạo artifact bằng prompt
 
 | ID | Bước | Kỳ vọng | Tự động |
 |---|---|---|---|
@@ -73,9 +73,9 @@ Ký hiệu cột "Tự động": **U** = unit backend, **I** = integration (`bac
 | E2 | Bấm gợi ý "Danh sách việc cần làm hôm nay của tôi" | Gợi ý này **không** chứa trọn tên thẻ tổ chức nên **gọi agent thật**: "Đang mở hội thoại…" → "Agent đang lấy dữ liệu…" → "Đang lưu thẻ…" → thẻ hiện ra. Cần mạng tới OpenAI và worker đang chạy. | W (giả lập agent) |
 | E3 | Trong lúc E2 đang chạy, bấm "Xem tiến độ" | Mở hội thoại riêng của widget, thấy agent đang chạy tool | — |
 | E4 | Prompt khiến agent hỏi lại hoặc xin duyệt | Widget hiện "Đang chờ bạn". Bấm "Mở hội thoại", trả lời/duyệt xong thì widget chạy tiếp. | — |
-| E5 | Agent trả lời nhưng không gọi `widget_render` (ví dụ prompt rất chung chung) | "Agent đã trả lời nhưng chưa dựng thẻ…", có nút "Mở hội thoại" và "Thử lại". **Không** gọi model lần hai. | — |
+| E5 | Agent trả lời nhưng không gọi `artifact_render` (ví dụ prompt rất chung chung) | "Agent đã trả lời nhưng chưa dựng artifact…", có nút "Mở hội thoại" và "Thử lại". **Không** gọi model lần hai. | — |
 | E6 | Rời trang khi widget đang chạy, quay lại sau khi agent xong | Widget tiếp tục theo dõi và hiện thẻ, không kẹt ở trạng thái chờ | — |
-| E7 | Chọn "Agent dựng" khác (ví dụ A02), tạo widget | Thẻ dựng xong; menu ⋯ → chú thích "Version 1 · <agent>" ghi đúng agent đã chọn, "Mở hội thoại nguồn" mở đúng hội thoại | — |
+| E7 | Chọn "Agent dựng" khác (ví dụ A02), tạo artifact | Artifact dựng xong; menu ⋯ → chú thích "Version 1 · <agent>" ghi đúng agent đã chọn, "Mở hội thoại nguồn" mở đúng hội thoại | — |
 
 ## F. Thẻ HTML: hiển thị và cô lập
 
@@ -84,15 +84,15 @@ Ký hiệu cột "Tự động": **U** = unit backend, **I** = integration (`bac
 | F1 | Đổi theme sáng/tối khi đang có thẻ | Thẻ đổi màu theo theme, **giữ** trạng thái (việc đã tick) | — |
 | F2 | Đổi cỡ thẻ từ L về M | Khung thẻ co lại theo nội dung, không để khoảng trắng thừa | — |
 | F3 | DevTools: chọn iframe của thẻ, chạy `parent.document`, `fetch('/api/v1/tasks')`, `localStorage` | Lần lượt: lỗi cross-origin; bị CSP chặn; lỗi SecurityError. Thẻ không đọc được trang cha và không gọi được API. | W (thuộc tính sandbox/CSP) |
-| F4 | Mở thẳng URL `/api/v1/me/workspace/widgets/<ref>/content` trong trình duyệt | Header `Content-Security-Policy: default-src 'none'; sandbox`, `X-Content-Type-Options: nosniff`; script không chạy | I |
+| F4 | Mở thẳng URL `/api/v1/me/artifacts/<ref>/content` trong trình duyệt | Header `Content-Security-Policy: default-src 'none'; sandbox`, `X-Content-Type-Options: nosniff`; script không chạy | I |
 
 ## G. Ghim thẻ từ hội thoại
 
 | ID | Bước | Kỳ vọng | Tự động |
 |---|---|---|---|
-| G1 | Trong hội thoại với A01, xin "tóm tắt bằng widget …"; agent gọi `widget_render` | Dưới câu trả lời có khung thẻ và nút "Ghim vào workspace" | — |
+| G1 | Trong hội thoại với A01, xin "tóm tắt bằng widget …"; agent gọi `artifact_render` | Dưới câu trả lời có khung thẻ và nút "Ghim vào workspace" | — |
 | G2 | Bấm Ghim | "Đang ghim…" → "Đã ghim". Về Trang chính thấy thẻ ở đầu workspace, chip "Bạn tạo"; menu ⋯ ghi "Version 1 · <agent>". | I, W |
-| G3 | Bấm Ghim lần nữa (hoặc tải lại hội thoại) | Không tạo widget trùng | — |
+| G3 | Bấm Ghim lần nữa (hoặc tải lại hội thoại) | Không tạo artifact trùng | — |
 
 ## H. Dựng lại và version
 
@@ -100,7 +100,7 @@ Ký hiệu cột "Tự động": **U** = unit backend, **I** = integration (`bac
 |---|---|---|---|
 | H1 | Thẻ cá nhân đã có trạng thái (đã tick…), menu ⋯ → "Dựng lại" | Agent chạy lại trong hội thoại cũ (câu gửi kèm file_id thẻ cũ, dặn giữ bố cục), thẻ lên "Version 2" cùng bố cục, báo "Thẻ đã được dựng lại; trạng thái của thẻ bắt đầu lại từ đầu." | I, W |
 | H2 | Xoá hội thoại nguồn của thẻ, bấm "Dựng lại" | Báo "Thẻ không còn hội thoại nguồn để dựng lại." | — |
-| H3 | Xoá widget cá nhân trong thư viện ("Xóa widget") | Thẻ rời workspace và thư viện (lưu trữ, không xoá cứng version) | I |
+| H3 | Xoá artifact cá nhân trong thư viện ("Xóa artifact") | Thẻ rời workspace và thư viện (lưu trữ, không xoá cứng version) | I |
 
 ## I. Lưu ở server (mục tiêu chính của Spec 068)
 
@@ -125,10 +125,10 @@ API local: `http://127.0.0.1:8000/api/v1`, danh tính qua header `X-Dev-User: <p
 
 | ID | Bước | Kỳ vọng | Tự động |
 |---|---|---|---|
-| K1 | `user-fleet-workshop` gọi `GET /me/workspace/widgets/user:<widget của user-fleet-manager>/content` (tương tự với `PATCH`, `POST …/versions`, `PUT /me/workspace/states/…`) | 404 (che sự tồn tại) | I |
-| K2 | `POST /me/workspace/widgets` với `file_id` thuộc hội thoại người gọi không đọc được | 404 | I |
-| K3 | `POST /me/workspace/widgets` kèm trường `html` trong body | 422 (`extra=forbid`): server không nhận HTML từ client | U |
-| K4 | `POST /me/workspace/widgets` với file thường (không phải `.widget.html` của agent) | 422 `not_a_widget_file` | I |
+| K1 | `user-fleet-workshop` gọi `GET /me/artifacts/user:<widget của user-fleet-manager>/content` (tương tự với `PATCH`, `POST …/versions`, `PUT /me/artifacts/…/state`) | 404 (che sự tồn tại) | I |
+| K2 | `POST /me/artifacts` với `file_id` thuộc hội thoại người gọi không đọc được | 404 | I |
+| K3 | `POST /me/artifacts` kèm trường `html` trong body | 422 (`extra=forbid`): server không nhận HTML từ client | U |
+| K4 | `POST /me/artifacts` với file thường (không phải `.artifact.html` của agent) | 422 `not_an_artifact_file` | I |
 | K5 | `PUT /me/workspace/states/<ref>` với state > 20 000 ký tự | 413 `state_too_large` | U |
 | K6 | `user-fleet-workshop` gọi content của `template:viec-can-lam-truoc-giao-ca` (role không có trong `roles`) | 404 | I (danh sách theo role; route content chưa có test riêng) |
 
@@ -167,9 +167,9 @@ Cần dữ liệu fleet thật (đồng hồ dữ liệu chạy) và worker; đ�
 | N1 | Nhìn một thẻ cá nhân và một thẻ tổ chức trên workspace | Mặt thẻ chỉ có tiêu đề, chip nguồn và nội dung: không dòng "prompt · agent", không chân thẻ ("Số liệu chụp lúc…", "Bản n", "sắp có", "Nguồn"). Thư viện không còn ô "Dữ liệu sống – Sắp có". | W |
 | N2 | Thẻ có nguồn số liệu (Dashboard đội xe, Sẵn sàng đội xe ca chiều) | Góc phải header có mốc ngắn "HH:MM DD/MM", nút ↻ và menu ⋯; bấm ↻ thì icon quay, mốc đổi, thẻ không dựng lại (tab/việc đang tick còn). Nguồn lỗi: dấu cảnh báo, rê chuột thấy lý do. | W |
 | N3 | Menu ⋯ của thẻ cá nhân | Dựng lại (giữ bố cục), Mở hội thoại nguồn, Cỡ Nhỏ/Vừa/Lớn, Ẩn khỏi workspace, chú thích "Version n · agent". Menu không bị khung thẻ cắt hay thẻ bên dưới che; Esc và bấm ra ngoài đóng menu. | W |
-| N4 | Hỏi A01 "dashboard đội xe" | `fleet_get_dashboard` một lần (kết quả JSON, không phải file) → `widget_render` với `widget_key: dashboard-doi-xe` → thẻ trong hội thoại đúng bố cục thẻ tổ chức: 4 ô chỉ số, xu hướng 7 ngày cao 300px, "Theo lý do" và "Theo khu vực". Không `sandbox_run`, không file `.html`, câu trả lời 3–5 dòng. | — |
+| N4 | Hỏi A01 "dashboard đội xe" | `fleet_get_dashboard` một lần (kết quả JSON, không phải file) → `artifact_render` với `artifact_key: dashboard-doi-xe` → thẻ trong hội thoại đúng bố cục thẻ tổ chức: 4 ô chỉ số, xu hướng 7 ngày cao 300px, "Theo lý do" và "Theo khu vực". Không `sandbox_run`, không file `.html`, câu trả lời 3–5 dòng. | — |
 | N5 | Ghim thẻ N4 rồi bấm ↻ (dùng đồng hồ dữ liệu `accelerated` để thấy số đổi) | Bố cục không đổi, số và mốc đổi theo dữ liệu | I (số giả) |
 | N6 | Thẻ dưới câu trả lời và thẻ đã ghim | Cùng khung (tiêu đề, mốc, Ghim/⋯), cùng nội dung và tương tác; thẻ trong hội thoại rộng bằng cột câu trả lời | W |
 | N7 | Menu ⋯ → Dựng lại một thẻ cá nhân (số liệu, ví dụ "Sẵn sàng đội xe") | Thẻ mới giữ đúng bố cục và các phần của thẻ cũ, chỉ đổi số | — |
 | N8 | Đổi theme sáng/tối và thu cửa sổ còn ~420 px khi có thẻ dashboard | Màu theo theme, số vẫn màu chữ (chỉ dòng ▲/▼ có màu), ô chỉ số xuống dòng, nhãn trục thưa dần, hai khối dưới xếp một cột | W (token), kiểm tay (hình) |
-| N9 | Yêu cầu `/rendering-widgets` một thẻ số liệu | Thẻ dựng bằng component (không HTML tự do), không ghi chú khuyên việc, không nút giao việc | — |
+| N9 | Yêu cầu `/rendering-artifacts` một thẻ số liệu | Thẻ dựng bằng component (không HTML tự do), không ghi chú khuyên việc, không nút giao việc | — |

@@ -1,4 +1,4 @@
-/* Bộ component của thẻ widget (Spec 068 §8.0): script do platform viết, chạy trong khung sandbox của MỌI thẻ (HtmlCard nhúng
+/* Bộ component của artifact (Spec 068 §8.0): script do platform viết, chạy trong khung sandbox của MỌI thẻ (HtmlCard nhúng
    sau nội dung thẻ và sau cầu nối). Phần tử <k-stats>/<k-stat>, <k-bars>, <k-breakdown>, <k-trend>/<k-series>,
    <k-table>/<k-col>, <k-section>, <k-cols> là HTML thường (thẻ có dấu gạch ngang); script đọc thuộc tính của chúng một lần rồi
    vẽ lại phần tử mỗi khi có số liệu mới (caiCard.onData) — không dựng lại khung của thẻ nên state và tab đang mở giữ nguyên.

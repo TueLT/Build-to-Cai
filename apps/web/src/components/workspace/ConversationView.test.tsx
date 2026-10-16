@@ -2320,9 +2320,9 @@ describe('bấm agent trong chat mở hồ sơ agent ở khung bên phải (như
   });
 });
 
-describe('ConversationView — nút giao việc trong thẻ widget (Spec 068 §7.5)', () => {
-  const CARD = '<!--cai-widget {"title":"Sẵn sàng"}-->\n<button data-cai-action="Giao xưởng khôi phục xe">Giao</button>';
-  const card = { file_id: 'cf_w', name: 'san-sang.widget.html', mime_type: 'text/html', kind: 'text', size_bytes: 80, deleted: false } as const;
+describe('ConversationView — nút giao việc trong artifact (Spec 068 §7.5)', () => {
+  const CARD = '<!--cai-artifact {"title":"Sẵn sàng"}-->\n<button data-cai-action="Giao xưởng khôi phục xe">Giao</button>';
+  const card = { file_id: 'cf_w', name: 'san-sang.artifact.html', mime_type: 'text/html', kind: 'text', size_bytes: 80, deleted: false } as const;
   const asked = message({ message_id: 'msg-u1', text: 'Cho toi the', requester_ref: MANAGER });
   const answer = message({ message_id: 'msg:run-1:final', author_ref: AGENT, kind: 'result', text: 'Day la the', sequence: 3,
     run_id: 'run-1', requester_ref: MANAGER, attachments: [card] });
@@ -2337,7 +2337,7 @@ describe('ConversationView — nút giao việc trong thẻ widget (Spec 068 §7
 
   async function clickCardButton(container: HTMLElement) {
     const frame = await waitFor(() => {
-      const found = container.querySelector('[data-testid="widget-attachment"] iframe');
+      const found = container.querySelector('[data-testid="artifact-attachment"] iframe');
       if (!found) throw new Error('thẻ chưa hiện');
       return found as HTMLIFrameElement;
     });
