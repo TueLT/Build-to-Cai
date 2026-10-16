@@ -141,7 +141,7 @@ class PgApprovalStore:
                 append_event(conn, org_id=org_id, aggregate_type="approval",
                     aggregate_id=proposal_id, aggregate_version=row.version,
                     event_type="approval.requested",
-                    payload={"proposal_id": proposal_id, "proposal_revision": revision},
+                    payload={"proposal_id": proposal_id, "revision": revision},
                     audience={"user_ids": [approver_ref]}, correlation_id=run_id)
         return _record(row)
 
@@ -242,7 +242,7 @@ class PgApprovalStore:
             append_event(conn, org_id=org_id, aggregate_type="approval",
                 aggregate_id=proposal_id, aggregate_version=row.version,
                 event_type="approval.decided",
-                payload={"proposal_id": proposal_id, "proposal_revision": revision, "choice": choice},
+                payload={"proposal_id": proposal_id, "revision": revision, "choice": choice},
                 audience={"user_ids": [row.approver_ref]}, correlation_id=row.run_id)
             if also is not None:
                 also(conn, row)

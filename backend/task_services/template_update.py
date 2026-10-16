@@ -3,8 +3,8 @@
 - **Dựng nội dung (lúc đề xuất):** thay đổi theo mục được ghép vào Template hiện hành (`content_of` của Spec 061): mục danh
   sách (agents, skills, roles…) theo ID — `content` là JSON các field cần đổi, ghép nông vào mục hiện có (mục mới: đủ field),
   `remove` xóa mục; name/description/shared_instructions thay bằng văn bản; rules/people thay cả mục. Nội dung mới qua đúng các
-  khóa của màn sửa Template (`agent_set_locked`, `tool_binding_locked`, `skill_files_locked`) và `check_template`; lỗi trả
-  model sửa (không tạo thẻ duyệt). Diff trước → sau theo từng mục (unified diff trên YAML của mục) lưu ở `proposals.preview`
+  khóa của màn sửa Template (`agent_set_locked`, `tool_binding_locked`, `skill_files_locked`), `check_template` và kiểm người
+  giám sát như khi lưu (`bind_people` / `_check_supervisor_roles`); lỗi trả model sửa (không tạo thẻ duyệt). Diff trước → sau theo từng mục (unified diff trên YAML của mục) lưu ở `proposals.preview`
   để thẻ duyệt hiện. Văn bản mới giữ ngắt dòng của văn bản cũ ở phần chữ không đổi (`keep_line_breaks`, sửa đổi 12/10/2026):
   model hay viết lại cả khối chỉ để thêm một câu, ngắt dòng khác đi, làm diff thành viết lại cả khối. Nội dung đã giữ ngắt
   dòng là nội dung duy nhất được diff, duyệt và áp.
@@ -30,7 +30,7 @@ from sqlalchemy import select
 
 from api.errors import ApiError
 from persistence.schema import principals, proposals
-from task_services.platform import NotFound
+from task_services.platform import Conflict, NotFound
 from template.repository import current_pin
 
 TEXT_SECTIONS = ("name", "description", "shared_instructions")
@@ -285,7 +285,10 @@ def plan_update(engine, org: str, fields: dict[str, Any]) -> UpdatePlan:
     """Nội dung mới + kiểm như màn sửa Template + diff, trên Template hiện hành của `org`. Lỗi → `UpdateError`."""
     from task_services import template_writes as writes
     from task_services.member_admin import load_people_state
-    from task_services.template_config import _guard_locked, content_of, parse_people, people_view
+    from task_services.template_config import (_changed_agent_ids, _check_supervisor_roles, _guard_locked, content_of,
+                                               parse_people, people_view)
+    from template.errors import TemplateError
+    from template.people import PeopleFile, SupervisorAssignment, bind_people
 
     changes, note, numbers = parse_fields(fields)
     lifecycle = [change for change in changes if change.get("op")]
@@ -316,11 +319,22 @@ def plan_update(engine, org: str, fields: dict[str, Any]) -> UpdatePlan:
             candidate = writes.template_from_dump(base, template_sections)
             _guard_locked(base, candidate)
             writes.validated(candidate)
-            if "people" in sections:
-                parse_people(org, sections["people"])
+            # Người + người giám sát phải khớp Template mới như khi lưu (`save`: đổi role/người → `bind_people`, đổi
+            # `supervisor_role` → `_check_supervisor_roles`); không kiểm ở đây thì thẻ duyệt vẫn hiện mà áp lỗi sau khi duyệt.
+            if "people" in sections or "roles" in sections:
+                new_users, new_supervisors = (parse_people(org, sections["people"]) if "people" in sections
+                                              else (users, supervisors))
+                bind_people(PeopleFile(people=tuple(new_users.values()), supervisors=tuple(
+                    SupervisorAssignment(org_id=org, agent=agent, principal_id=principal)
+                    for agent, principal in new_supervisors.items())), candidate)
+            elif "agents" in sections:
+                with engine.connect() as conn:
+                    _check_supervisor_roles(conn, org, pin.version, base, candidate, _changed_agent_ids(base, candidate))
             working = candidate
         except ApiError as exc:
             raise UpdateError(f"{exc.code}: {exc.message}") from exc
+        except (TemplateError, Conflict) as exc:
+            raise UpdateError(f"invalid_configuration: {exc}") from exc
     agent_ops, op_items = ([], [])
     if lifecycle:
         created = [change.get("id") for change in lifecycle if change.get("op") == "create" and change.get("id")]
