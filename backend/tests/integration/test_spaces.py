@@ -209,7 +209,8 @@ def test_upgrading_one_space_leaves_the_other_on_its_version(two_spaces, engine)
 
 
 def test_space_cannot_write_the_template(two_spaces):
-    """Người giữ `org-admin` trong space đọc được cấu hình nhưng mọi đường ghi định nghĩa trả 409; không quản lý space."""
+    """Người giữ `org-admin` trong space đọc được cấu hình nhưng mọi đường ghi định nghĩa, người và email Google trả 409;
+    không quản lý space."""
     client, org, (a, _) = two_spaces
     version = client.get(f"{V1}", headers=h(ADMIN, org)).json()["items"][0]["template_version"]
     granted = client.put(f"{V1}/{a['org_id']}/members", headers=h(ADMIN, org), json={
@@ -225,6 +226,14 @@ def test_space_cannot_write_the_template(two_spaces):
     saved = client.put("/api/v1/admin/template-config", headers=h(TEACHER_A, a["org_id"]), json={
         "expected_template_version": config.json()["template_version"], "agents": agents})
     assert saved.status_code == 409 and saved.json()["code"] == "template_managed_by_parent"
+    # Người và email Google của space cũng chỉ đổi từ org gốc: không lách được hàng rào Q2 qua /admin/members.
+    added = client.post("/api/v1/admin/members", headers=h(TEACHER_A, a["org_id"]), json={
+        "member_id": ADMIN, "display_name": "Quản trị trường",
+        "expected_template_version": config.json()["template_version"]})
+    assert added.status_code == 409 and added.json()["code"] == "template_managed_by_parent", added.text
+    email = client.put(f"/api/v1/members/{TEACHER_A}/google-identity", headers=h(TEACHER_A, a["org_id"]),
+                       json={"email": "gv-a@example.test"})
+    assert email.status_code == 409 and email.json()["code"] == "template_managed_by_parent", email.text
     nested = client.get(V1, headers=h(TEACHER_A, a["org_id"]))
     assert nested.status_code == 403 and "space_requires_root_org" in nested.json()["message"]
 

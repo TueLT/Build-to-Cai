@@ -308,6 +308,9 @@ flowchart LR
   - Space bị tắt (`status = disabled`) không còn trong `/auth/memberships` và `org_of_user`, nên không ai vào được.
   - `GET /admin/template-config` trả `managed_by` (tên org cha) cho space; trình sửa Template hiện băng "Do … quản lý", chỉ
     xem, không thêm/tắt/mở khóa agent. Mọi đường ghi định nghĩa trong space trả `409 template_managed_by_parent`.
+  - Bước 3: đổi người trong space (`/admin/members`, phần người của `PUT /admin/template-config`) và đặt/gỡ email Google
+    trong space cũng trả `409 template_managed_by_parent`, kể cả khi role của space có `role.manage`. Người của space chỉ
+    đổi ở tab Spaces của org cha, nên người giữ `role.manage` trong space không thêm được người quản lý space vào (Q2).
   - Web: tab "Spaces" trong `/admin` (`apps/web/src/components/workspace/SpacesTab.tsx`): bảng space (Template@version,
     giá trị slot, người, agent tắt, số yêu cầu/lượt chạy), form mở space (tên, Template, version, slot, người + role),
     nâng version, sửa người, tắt/bật.
