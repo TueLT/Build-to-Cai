@@ -5,7 +5,7 @@
   "Một cấp" của [ADR 009 §2](../decisions/009-platform-first-scope-reset.md).
 - Issue/PR: PR #209 (spec + ADR, chưa có code)
 - Owner và nhóm phối hợp: BE + FE + AI/Template
-- Người/ngày phê duyệt: chưa có
+- Người/ngày phê duyệt: owner repo duyệt 16/10/2026 (trong thread); chờ Project Lead
 - Bước trong Scope: bước 4 (Template, member, assignment). Theo AGENTS.md, bước này cần spec được duyệt trước khi code.
 - Phụ thuộc:
   - [Spec 084](084-artifact-naming.md) (đã merge, PR #205): spec này dùng tên mới (`artifacts/`, `TemplateArtifact`).

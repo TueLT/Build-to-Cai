@@ -3,7 +3,7 @@
 - Trạng thái: Proposed
 - Ngày soạn: 16/10/2026
 - Decision owner: Project Lead
-- Người/ngày phê duyệt: chưa có
+- Người/ngày phê duyệt: owner repo đồng ý 16/10/2026 (trong thread); chờ Project Lead
 - Spec liên quan: [Spec 087](../specs/087-template-definitions-and-spaces.md); thay mục "Một cấp" của
   [ADR 009 §2](009-platform-first-scope-reset.md) sau khi được duyệt; liên quan [ADR 011](011-tool-platform-and-connector-framework.md)
   (D3 credential) và [ADR 010](010-knowledge-retrieval-strategies.md) (corpus theo Template)

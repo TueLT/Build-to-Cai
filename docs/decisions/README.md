@@ -13,7 +13,7 @@
 | [011](011-tool-platform-and-connector-framework.md) | Tool & connector framework (F21): connector type trong platform + binding trong Template, credential `env:`, MCP sau cổng platform, ghi ra ngoài qua effect, `tool.execute` trên `tool:<id>` | D1–D8 đã xác nhận 25/09/2026 | Accepted một phần (D1–D8); D9–D13 Proposed — văn bản chờ review PR |
 | [014](014-approval-classifier-auto-mode.md) | Chế độ duyệt theo người dùng (Tự động / Duyệt kế hoạch trước); bộ duyệt tự động duyệt effect thay requester — sửa "chỉ con người phê duyệt" | Đã xác nhận 03/10/2026 | Accepted — văn bản chờ review PR |
 | [015](015-rooms-and-visible-agent-dialogue.md) | Phòng nhiều người/nhiều agent; trao đổi giữa agent hiện trong hội thoại, điều hướng/dừng từng agent — thay một phần Spec 037/040 | Đã xác nhận 04/10/2026 | Accepted — văn bản chờ review PR |
-| [016](016-template-definitions-and-child-orgs.md) | Định nghĩa Template tách khỏi org; org cha mở org con (space) ghim version, điền slot — thay mục "Một cấp" của ADR 009 §2 | Owner chốt hướng 16/10/2026; chưa trao đổi với Project Lead | Proposed — chờ duyệt |
+| [016](016-template-definitions-and-child-orgs.md) | Định nghĩa Template tách khỏi org; org cha mở org con (space) ghim version, điền slot — thay mục "Một cấp" của ADR 009 §2 | Owner duyệt 16/10/2026; chưa trao đổi với Project Lead | Proposed — chờ duyệt |
 
 Dùng [template](template.md) cho quyết định đáng kể về framework, boundary, persistence hoặc contract. Không tạo ADR cho mọi chỉnh sửa nhỏ.
 
