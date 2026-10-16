@@ -6,13 +6,13 @@
 - `turn_requests.result_task_id`: task mà kết quả đã mở request này; unique một phần (org, task) khi khác NULL để một task
   mở tối đa một request.
 
-Số 0070 (không phải 0067): các nhánh chưa merge đang dùng 0067–0069; nhánh merge sau phải nối lại `down_revision`.
+Số 0070, nối sau 0069 của main (0067–0069 đến từ PR #197 và #205).
 SQL tường minh, không import `persistence.schema`.
 """
 from alembic import op
 
 revision = "0070"
-down_revision = "0066"
+down_revision = "0069"
 branch_labels = None
 depends_on = None
 

@@ -1,4 +1,4 @@
-"""Spec 052: tái dùng kết quả tool đọc trong một request (gate), export tự mô tả trong prompt, artifact của con.
+"""Spec 052: tái dùng kết quả tool đọc trong một request (gate), export tự mô tả trong prompt, file của con.
 
 Gate thật (`McpToolGateway`) trên Template `_sample_sandbox` đổi binding sang `directory:servicedesk`; lời gọi server được
 thay bằng hàm đếm (không mạng); kho memo/file trong bộ nhớ. Dữ liệu tổng hợp.
@@ -19,7 +19,7 @@ from harness.runtime.sandbox import RunFile, describe_table, file_lines, short_m
 from harness.runtime.source_handles import REPORT_GUIDE
 from harness.runtime.transcript import begin_turn
 from harness.runtime.types import (
-    ArtifactRef, ChildResult, Evidence, ModelContext, SourceRef, ToolCallOutcome, ToolCallResult,
+    ChildFileRef, ChildResult, Evidence, ModelContext, SourceRef, ToolCallOutcome, ToolCallResult,
 )
 from integrations.mcp_gateway import COVERING_NOTE, REUSED_NOTE, McpToolGateway, covers
 from persistence.tool_memos import Memo
@@ -312,7 +312,7 @@ def test_template_cannot_declare_reuse(tmp_path):
         load_template_dir(target)
 
 
-# --- Export tự mô tả trong prompt, artifact của con, hướng dẫn report ---
+# --- Export tự mô tả trong prompt, file của con, hướng dẫn report ---
 
 
 def test_file_list_shows_call_args_and_meta_and_hides_sidecars():
@@ -339,7 +339,7 @@ def _ref(source_id):
                      content_hash="h", citation_ref=source_id, synthetic=False, access_ref="a")
 
 
-def test_child_artifacts_replace_uncited_stubs_and_are_citable_by_handle():
+def test_child_files_replace_uncited_stubs_and_are_citable_by_handle():
     source = "mcp:fleet_export_vehicles:c1"
     child = ChildResult(
         assignment_id="as-1", delegation_key="k", child_run_id="rc", agent_id="a02", status="succeeded",
@@ -348,20 +348,32 @@ def test_child_artifacts_replace_uncited_stubs_and_are_citable_by_handle():
                                      args={"view": "vehicle_status_asof", "time_to": "2026-09-28 06:00"},
                                      evidence=[Evidence(evidence_id="c1:0", source_ref=_ref(source), passage_locator="p",
                                                         excerpt="tóm tắt file", retrieved_at="2026-09-29T00:00:00Z")])],
-        artifacts=[ArtifactRef(file_id="rf_1", name="export.csv", tool_id="fleet_export_vehicles",
-                               args={"view": "vehicle_status_asof", "time_to": "2026-09-28 06:00"},
-                               meta={"as_of": "2026-09-28T06:00:00+07:00"}, row_count=100, source_id=source)])
+        files=[ChildFileRef(file_id="rf_1", name="export.csv", tool_id="fleet_export_vehicles",
+                            args={"view": "vehicle_status_asof", "time_to": "2026-09-28 06:00"},
+                            meta={"as_of": "2026-09-28T06:00:00+07:00"}, row_count=100, source_id=source)])
     view = condense_child(child, 500)
-    assert view.tool_results == [] and view.artifacts == child.artifacts  # stub không còn, artifact giữ
+    assert view.tool_results == [] and view.files == child.files  # stub không còn, file giữ
     context = ModelContext(run_id="r", agent_id="a01", phase="synthesize", objective="o", scope_ref="s",
                            child_results={"as-1": view})
     transcript = begin_turn(context, protocol="native", model="m", step="s")
     item = next(json.loads(entry["i"]["content"][0]["text"]) for entry in transcript["entries"]
                 if "child_results" in entry["i"].get("content", [{}])[0].get("text", ""))
-    artifact = item["child_results"]["as-1"]["artifacts"][0]
-    assert artifact["source"] == "S1" and artifact["args"]["time_to"] == "2026-09-28 06:00"
+    assert "artifacts" not in item["child_results"]["as-1"]
+    child_file = item["child_results"]["as-1"]["files"][0]
+    assert child_file["source"] == "S1" and child_file["args"]["time_to"] == "2026-09-28 06:00"
     assert item["child_results"]["as-1"]["uncited_sources"] == ["S1"]
     assert item["sources"] == ["S1: fleet_export_vehicles(time_to=2026-09-28 06:00, view=vehicle_status_asof)"]
+
+
+def test_child_result_saved_before_the_rename_still_loads_its_files():
+    # Spec 084: kết quả con đã lưu trước khi đổi tên mang key `artifacts`; đọc ra `files`, ghi lại chỉ có `files`.
+    saved = {"assignment_id": "as-1", "delegation_key": "k", "child_run_id": "rc", "agent_id": "a02",
+             "status": "succeeded", "summary": "FIXTURE", "citations": [],
+             "artifacts": [{"file_id": "rf_1", "name": "export.csv", "source_id": "mcp:x:1"}]}
+    child = ChildResult.model_validate(saved)
+    assert [item.file_id for item in child.files] == ["rf_1"]
+    dumped = child.model_dump(mode="json")
+    assert "artifacts" not in dumped and dumped["files"][0]["file_id"] == "rf_1"
 
 
 def test_instructions_carry_soft_report_guideline_without_truncation():
@@ -374,12 +386,12 @@ def test_instructions_carry_soft_report_guideline_without_truncation():
     assert REPORT_GUIDE in port._instructions("FIXTURE", context)
 
 
-def test_parent_is_told_to_pass_artifacts_on_confirmation_rounds():
+def test_parent_is_told_to_pass_child_files_on_confirmation_rounds():
     from harness.runtime.types import DelegateOption
 
     context = ModelContext(run_id="r", agent_id="a01", phase="act", objective="o", scope_ref="s",
                            delegates=[DelegateOption(agent_id="a02", display_name="A02", description="FIXTURE")])
-    hint = "truyền file_id (rf_…) của các artifact đó"
+    hint = "truyền file_id (rf_…) của các file đó"
     assert hint in native_rules(context)
     assert hint not in native_rules(ModelContext(run_id="r", agent_id="a", phase="act", objective="o", scope_ref="s"))
     registry = type("R", (), {"get": lambda self, agent_id: type("C", (), {

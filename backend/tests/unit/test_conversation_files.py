@@ -54,7 +54,7 @@ class FakeStore:
 class FakeConversationFiles:
     def __init__(self, rows=(), *, contents=None, run_sources=("file:cf_upload",), attached=(), tree_calls=()) -> None:
         self.rows = list(rows)
-        self.tree_calls = list(tree_calls)  # (agent đã gọi, kết quả tool) của run con — `widget_render data`
+        self.tree_calls = list(tree_calls)  # (agent đã gọi, kết quả tool) của run con — `artifact_render data`
         self.contents = contents or {}
         self.pulled: list[str] = []
         self.saved: list[dict] = []

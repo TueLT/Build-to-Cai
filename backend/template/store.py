@@ -17,7 +17,7 @@ Config editor (Spec 007) sửa agent bằng `append_edited_version`: version m�
 nguyên như version gốc, profile agent cập nhật theo nội dung mới.
 
 Spec 063 §3 (C1) + Spec 068 §2: mọi lần ghi version (`_insert_version`) đưa byte `scripts/`/`assets/` của skill và file thẻ
-`widgets/` vào kho blob của org (blob trước, dòng DB sau — như Spec 064) và ghi `template_blobs` để GC giữ các blob đó. Template dựng từ DB (màn Template)
+`artifacts/` vào kho blob của org (blob trước, dòng DB sau — như Spec 064) và ghi `template_blobs` để GC giữ các blob đó. Template dựng từ DB (màn Template)
 không mang byte: digest phải đã có trong kho, thiếu thì từ chối (seed lại từ thư mục Template).
 """
 
@@ -106,7 +106,7 @@ def store_template_blobs(template: Template, store: BlobStore | None = None) -> 
     if missing:
         paths = [f"skills/{skill.skill_id}/{item.path}" for skill in template.skills for item in skill.files
                  if item.sha256 in missing]
-        paths += [widget.file.path for widget in template.widgets if widget.file.sha256 in missing]
+        paths += [artifact.file.path for artifact in template.artifacts if artifact.file.sha256 in missing]
         raise TemplateError([Issue(path, "", "thiếu nội dung file trong kho blob; seed lại Template từ thư mục")
                              for path in paths])
     return digests

@@ -150,7 +150,7 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "progress.tool.files_list": "xem danh sách file của hội thoại",
     "progress.tool.files_read": "đọc file {detail}",
     "progress.tool.files_save": "lưu file {detail} vào hội thoại",
-    "progress.tool.widget_render": "dựng thẻ widget {detail}",
+    "progress.tool.artifact_render": "dựng artifact {detail}",
     "progress.tool.sandbox_run": "chạy code trong sandbox",
     "progress.tool.skill_load": "đọc kỹ năng {detail}",
     "progress.tool.memory": "dùng memory {detail}",

@@ -2,14 +2,14 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Ellipsis, RotateCw, TriangleAlert } from 'lucide';
-import type { WidgetDataError } from '../../../api/client';
+import type { ArtifactDataError } from '../../../api/client';
 import { MorphIcon } from '../../common/MorphIcon';
-import { dataStamp } from './useWidgetData';
+import { dataStamp } from './useArtifactData';
 import type { WidgetSize } from './widgetSpec';
 
 /**
- * Phần chung của khung thẻ widget (Spec 068 §8.3): thẻ trên workspace (`WidgetFrame`) và thẻ dưới câu trả lời
- * (`WidgetAttachment`) dùng cùng một khung — tiêu đề, mốc số liệu, Làm mới (khi có nguồn), menu ⋯ — nên thẻ đã ghim trông và
+ * Phần chung của khung artifact (Spec 068 §8.3): thẻ trên workspace (`WidgetFrame`) và thẻ dưới câu trả lời
+ * (`ArtifactAttachment`) dùng cùng một khung — tiêu đề, mốc số liệu, Làm mới (khi có nguồn), menu ⋯ — nên thẻ đã ghim trông và
  * tương tác y như trong hội thoại. Mặt thẻ chỉ có tiêu đề và nội dung; thông tin phụ (Dựng lại, hội thoại nguồn, cỡ, ẩn,
  * "Version n · agent") nằm trong menu ⋯.
  */
@@ -28,7 +28,7 @@ export function shortStamp(asOf: string | null): string | null {
  * mốc (ghim vào workspace để làm mới). Lỗi nguồn: dấu cảnh báo, tooltip liệt kê từng nguồn theo mã lỗi (Spec 068 §7.5).
  */
 export function CardStamp({ asOf, errors = [], refreshing = false, locked = false, onRefresh }: {
-  asOf: string | null; errors?: WidgetDataError[]; refreshing?: boolean; locked?: boolean; onRefresh?: () => void;
+  asOf: string | null; errors?: ArtifactDataError[]; refreshing?: boolean; locked?: boolean; onRefresh?: () => void;
 }) {
   const { t } = useTranslation();
   const short = shortStamp(asOf);

@@ -869,7 +869,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   }, [sending, replyPending, uploading, pausing, inputWait, guidanceMode, onReply, onResumeRequest, pausedRequest,
     onSendMessage, scrollToBottom]);
 
-  /** Nút giao việc trong thẻ widget của agent (`data-cai-action`, Spec 068 §7.5): gửi câu giao việc như gõ ở ô soạn của hội
+  /** Nút giao việc trong artifact của agent (`data-cai-action`, Spec 068 §7.5): gửi câu giao việc như gõ ở ô soạn của hội
    * thoại này, tới agent đã dựng thẻ (tác giả câu trả lời mang thẻ); phòng nhóm kèm @tên agent — tin không nhắc agent chỉ là tin
    * giữa người, không tạo request (như "Dựng lại" ở workspace, `askAgain`). */
   const assignFromCard = React.useCallback((agentId: string, prompt: string) => {

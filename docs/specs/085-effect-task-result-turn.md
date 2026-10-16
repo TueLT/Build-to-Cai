@@ -115,8 +115,7 @@ sequenceDiagram
 ### 2. Đánh dấu lúc tạo task
 
 `_apply_task` ghi `tasks.wake_state = 'pending'` khi effect đã pin bật `wake_agent_on_result`; còn lại để `NULL`. Cột
-mới, migration 0070 (`down_revision = 0066`; các nhánh chưa merge đang dùng 0067–0069, nhánh nào merge sau phải nối lại
-`down_revision`):
+mới, migration 0070 (`down_revision = 0069`):
 
 - `tasks.wake_state TEXT NULL`, CHECK `pending | enqueued | skipped | undeliverable`; index một phần trên
   `wake_state = 'pending'`.

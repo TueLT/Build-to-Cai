@@ -545,6 +545,67 @@ export interface paths {
      */
     get: operations["download_file"];
   };
+  "/api/v1/me/artifacts": {
+    /**
+     * Create Artifact
+     * @description Lưu artifact từ file `artifact_render` (version 1); `add_to_layout` ghim lên đầu bố cục trong cùng transaction.
+     * File không đọc được → 404; không phải `.artifact.html` của agent → 422 `not_an_artifact_file`; HTML vi phạm → 422
+     * `artifact_html_invalid`. Audit `artifact.created`.
+     */
+    post: operations["create_artifact"];
+  };
+  "/api/v1/me/artifacts/{artifact_id}": {
+    /**
+     * Patch Artifact
+     * @description Đổi tên hiển thị; `archived: true` = xoá mềm khỏi thư viện và gỡ khỏi bố cục (audit `artifact.archived`),
+     * `false` = khôi phục.
+     */
+    patch: operations["patch_artifact"];
+  };
+  "/api/v1/me/artifacts/{artifact_id}/versions": {
+    /**
+     * Create Artifact Version
+     * @description "Dựng lại": version mới (version cũ bất biến), state bắt đầu lại (Q1). Tối đa 50 version → 422
+     * `too_many_versions`. Audit `artifact.versioned`.
+     */
+    post: operations["create_artifact_version"];
+  };
+  "/api/v1/me/artifacts/{ref}/content": {
+    /**
+     * Get Artifact Content
+     * @description HTML của version hiện hành. Web render trong `HtmlCard` (iframe sandbox); mở thẳng URL thì CSP `sandbox` chặn
+     * script chạy cùng origin với web.
+     */
+    get: operations["get_artifact_content"];
+  };
+  "/api/v1/me/artifacts/{ref}/data": {
+    /**
+     * Get Artifact Data
+     * @description Số liệu mới nhất của viewer cho artifact: snapshot của lần làm mới gần nhất; chưa có thì số đầu ở header (artifact
+     * cá nhân) hoặc `data: null` (artifact Template, chưa làm mới lần nào). Quyền như route content.
+     */
+    get: operations["get_artifact_data"];
+  };
+  "/api/v1/me/artifacts/{ref}/refresh": {
+    /**
+     * Refresh Artifact
+     * @description "Làm mới": platform gọi lại các tool đọc đã lưu của artifact theo quyền của **người xem** (không gọi model, không
+     * đổi bố cục/state), lưu snapshot theo người xem. Nguồn lỗi (`denied`, `source_unavailable`, …) nằm trong `errors`, các
+     * nguồn khác vẫn cập nhật. Artifact không có nguồn → 422 `artifact_not_refreshable`; bấm dồn trong 5 giây → 429
+     * `refresh_too_soon` kèm `retry_after`. Không bắt `Idempotency-Key` (gọi lại nghĩa là làm mới lần nữa). Audit
+     * `artifact.refreshed`.
+     */
+    post: operations["refresh_artifact"];
+  };
+  "/api/v1/me/artifacts/{ref}/state": {
+    /**
+     * Put Artifact State
+     * @description Lưu state artifact của viewer. Lệch `expected_version` → 409 `version_conflict`; artifact đã dựng lại
+     * (`artifact_version` cũ) → 409 `artifact_version_conflict`; cả hai kèm state hiện hành. Quá 20 000 ký tự → 413
+     * `state_too_large`.
+     */
+    put: operations["put_artifact_state"];
+  };
   "/api/v1/me/preferences": {
     /**
      * Get User Preferences
@@ -562,8 +623,8 @@ export interface paths {
   "/api/v1/me/workspace": {
     /**
      * Get Workspace
-     * @description Bố cục, thẻ cá nhân (chưa lưu trữ), thẻ Template viewer thấy được và state của viewer; không kèm HTML. Chưa lưu bố
-     * cục lần nào → bố cục mặc định (`version` 0).
+     * @description Bố cục, artifact cá nhân (chưa lưu trữ), artifact Template viewer thấy được và state của viewer; không kèm HTML.
+     * Chưa lưu bố cục lần nào → bố cục mặc định (`version` 0).
      */
     get: operations["get_workspace"];
   };
@@ -574,66 +635,6 @@ export interface paths {
      * lại); `ref` không tồn tại / không thuộc viewer / trùng → 422 `layout_invalid`.
      */
     put: operations["put_workspace_layout"];
-  };
-  "/api/v1/me/workspace/states/{ref}": {
-    /**
-     * Put Workspace Widget State
-     * @description Lưu state thẻ của viewer. Lệch `expected_version` → 409 `version_conflict`; thẻ đã dựng lại (`widget_version` cũ)
-     * → 409 `widget_version_conflict`; cả hai kèm state hiện hành. Quá 20 000 ký tự → 413 `state_too_large`.
-     */
-    put: operations["put_workspace_widget_state"];
-  };
-  "/api/v1/me/workspace/widgets": {
-    /**
-     * Create Workspace Widget
-     * @description Ghim thẻ `widget_render` (version 1); `add_to_layout` chèn vào đầu bố cục trong cùng transaction. File không đọc
-     * được → 404; không phải `.widget.html` của agent → 422 `not_a_widget_file`; HTML vi phạm → 422 `widget_html_invalid`.
-     * Audit `workspace.widget_created`.
-     */
-    post: operations["create_workspace_widget"];
-  };
-  "/api/v1/me/workspace/widgets/{ref}/content": {
-    /**
-     * Get Workspace Widget Content
-     * @description HTML của version hiện hành. Web render trong `HtmlCard` (iframe sandbox); mở thẳng URL thì CSP `sandbox` chặn
-     * script chạy cùng origin với web.
-     */
-    get: operations["get_workspace_widget_content"];
-  };
-  "/api/v1/me/workspace/widgets/{ref}/data": {
-    /**
-     * Get Workspace Widget Data
-     * @description Số liệu mới nhất của viewer cho thẻ: snapshot của lần làm mới gần nhất; chưa có thì số đầu ở header (thẻ cá nhân)
-     * hoặc `data: null` (thẻ Template, chưa làm mới lần nào). Quyền như route content.
-     */
-    get: operations["get_workspace_widget_data"];
-  };
-  "/api/v1/me/workspace/widgets/{ref}/refresh": {
-    /**
-     * Refresh Workspace Widget
-     * @description "Làm mới": platform gọi lại các tool đọc đã lưu của thẻ theo quyền của **người xem** (không gọi model, không đổi bố
-     * cục/state của thẻ), lưu snapshot theo người xem. Nguồn lỗi (`denied`, `source_unavailable`, …) nằm trong `errors`, các
-     * nguồn khác vẫn cập nhật. Thẻ không có nguồn → 422 `widget_not_refreshable`; bấm dồn trong 5 giây → 429
-     * `refresh_too_soon` kèm `retry_after`. Không bắt `Idempotency-Key` (gọi lại nghĩa là làm mới lần nữa). Audit
-     * `workspace.widget_refreshed`.
-     */
-    post: operations["refresh_workspace_widget"];
-  };
-  "/api/v1/me/workspace/widgets/{widget_id}": {
-    /**
-     * Patch Workspace Widget
-     * @description Đổi tên hiển thị; `archived: true` = xoá mềm khỏi thư viện và gỡ khỏi bố cục (audit `workspace.widget_archived`),
-     * `false` = khôi phục.
-     */
-    patch: operations["patch_workspace_widget"];
-  };
-  "/api/v1/me/workspace/widgets/{widget_id}/versions": {
-    /**
-     * Create Workspace Widget Version
-     * @description "Dựng lại": version mới (version cũ bất biến), state bắt đầu lại (Q1). Tối đa 50 version → 422
-     * `too_many_versions`. Audit `workspace.widget_versioned`.
-     */
-    post: operations["create_workspace_widget_version"];
   };
   "/api/v1/members": {
     /**
@@ -2530,6 +2531,147 @@ export interface components {
       /** Version */
       version: number;
     };
+    /** ArtifactChangedView */
+    ArtifactChangedView: {
+      artifact: components["schemas"]["ArtifactView"];
+    };
+    /** ArtifactCreatedView */
+    ArtifactCreatedView: {
+      artifact: components["schemas"]["ArtifactView"];
+      layout: components["schemas"]["WorkspaceLayoutView"];
+    };
+    /**
+     * ArtifactDataError
+     * @description Lỗi của một nguồn ở lần làm mới gần nhất: `code` ∈ `denied`, `source_unavailable`, `tool_error`, `not_json`,
+     * `too_large`, `truncated`. Không kèm nội dung kết quả tool.
+     */
+    ArtifactDataError: {
+      /**
+       * Code
+       * @enum {string}
+       */
+      code: "denied" | "source_unavailable" | "tool_error" | "not_json" | "too_large" | "truncated";
+      /** Key */
+      key: string;
+      /** Message */
+      message: string;
+    };
+    /**
+     * ArtifactDataView
+     * @description Số liệu của artifact theo người xem (Spec 068 §7): `data` theo `key` của nguồn (`caiCard.data`), `data_as_of` là
+     * mốc lấy số; artifact Template chưa làm mới lần nào → `data` và `data_as_of` null. Nguồn lỗi giữ số của lần trước và
+     * nằm trong `errors`.
+     */
+    ArtifactDataView: {
+      /** Data */
+      data?: {
+        [key: string]: unknown;
+      } | null;
+      /** Data As Of */
+      data_as_of?: string | null;
+      /**
+       * Errors
+       * @default []
+       */
+      errors?: components["schemas"]["ArtifactDataError"][];
+    };
+    /**
+     * ArtifactSourceView
+     * @description Nguồn của version hiện hành (chỉ để truy nguồn; hội thoại/file có thể đã bị xoá).
+     */
+    ArtifactSourceView: {
+      /** Agent Id */
+      agent_id?: string | null;
+      /** Conversation Id */
+      conversation_id?: string | null;
+      /** File Id */
+      file_id?: string | null;
+      /**
+       * Kind
+       * @constant
+       */
+      kind: "artifact_render";
+      /** Prompt */
+      prompt?: string | null;
+      /** Run Id */
+      run_id?: string | null;
+    };
+    /**
+     * ArtifactStateCommand
+     * @description `state` JSON bất kỳ (≤ 20 000 ký tự khi serialize); `artifact_version` = `revision` của artifact lúc đọc.
+     */
+    ArtifactStateCommand: {
+      /** Artifact Version */
+      artifact_version: string;
+      /** Expected Version */
+      expected_version: number;
+      /** State */
+      state?: unknown;
+    };
+    /**
+     * ArtifactStateView
+     * @description State của viewer cho một artifact. `state` null + `artifact_version` null = chưa có state cho version hiện hành
+     * (artifact vừa dựng lại, Q1); `version` vẫn là version của dòng để gửi `expected_version`.
+     */
+    ArtifactStateView: {
+      /** Artifact Version */
+      artifact_version?: string | null;
+      /** State */
+      state?: unknown;
+      /** Version */
+      version: number;
+    };
+    /**
+     * ArtifactVersionCommand
+     * @description "Dựng lại": version mới từ file artifact mới của cùng hội thoại.
+     */
+    ArtifactVersionCommand: {
+      /** File Id */
+      file_id: string;
+      /** Prompt */
+      prompt?: string | null;
+    };
+    /**
+     * ArtifactView
+     * @description Artifact cá nhân. `revision` (= `version` dạng chuỗi) là giá trị gửi ở `artifact_version` khi lưu state.
+     */
+    ArtifactView: {
+      /**
+       * Archived
+       * @default false
+       */
+      archived?: boolean;
+      /** Artifact Id */
+      artifact_id: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Html Sha256 */
+      html_sha256: string;
+      /** Ref */
+      ref: string;
+      /**
+       * Refreshable
+       * @default false
+       */
+      refreshable?: boolean;
+      /** Revision */
+      revision: string;
+      /** Size Bytes */
+      size_bytes: number;
+      source: components["schemas"]["ArtifactSourceView"];
+      /** Title */
+      title: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Version */
+      version: number;
+    };
     /**
      * AuthConfigView
      * @description Công khai: web dùng để hiện nút "Đăng nhập bằng Google" và bộ chọn người mẫu.
@@ -3186,6 +3328,28 @@ export interface components {
       tools?: string[];
     };
     /**
+     * CreateArtifactCommand
+     * @description Lưu artifact từ file `.artifact.html` của hội thoại (`artifact_render`). `prompt`: câu người dùng gõ để tạo
+     * artifact (nếu có).
+     */
+    CreateArtifactCommand: {
+      /**
+       * Add To Layout
+       * @default true
+       */
+      add_to_layout?: boolean;
+      /** File Id */
+      file_id: string;
+      /** Prompt */
+      prompt?: string | null;
+      /**
+       * Size
+       * @default m
+       * @enum {string}
+       */
+      size?: "s" | "m" | "l";
+    };
+    /**
      * CreateConfigurationRevisionCommand
      * @description Lưu và apply version atomically; không draft/approval config trong demo.
      */
@@ -3334,27 +3498,6 @@ export interface components {
        * @enum {string}
        */
       type: "wrong_answer" | "new_capability" | "access" | "data" | "other";
-    };
-    /**
-     * CreateWidgetCommand
-     * @description Ghim thẻ từ file `.widget.html` của hội thoại (`widget_render`). `prompt`: câu người dùng gõ để tạo thẻ (nếu có).
-     */
-    CreateWidgetCommand: {
-      /**
-       * Add To Layout
-       * @default true
-       */
-      add_to_layout?: boolean;
-      /** File Id */
-      file_id: string;
-      /** Prompt */
-      prompt?: string | null;
-      /**
-       * Size
-       * @default m
-       * @enum {string}
-       */
-      size?: "s" | "m" | "l";
     };
     /**
      * DebateArgumentView
@@ -4521,8 +4664,8 @@ export interface components {
       /** Statement */
       statement: string;
     };
-    /** PatchWidgetCommand */
-    PatchWidgetCommand: {
+    /** PatchArtifactCommand */
+    PatchArtifactCommand: {
       /** Archived */
       archived?: boolean | null;
       /** Title */
@@ -5701,14 +5844,14 @@ export interface components {
     };
     /**
      * StateConflictBody
-     * @description 409 `version_conflict` / `widget_version_conflict`: state hiện hành của server.
+     * @description 409 `version_conflict` / `artifact_version_conflict`: state hiện hành của server.
      */
     StateConflictBody: {
       /** Code */
       code: string;
       /** Correlation Id */
       correlation_id: string;
-      current: components["schemas"]["WidgetStateView"];
+      current: components["schemas"]["ArtifactStateView"];
       /** Message */
       message: string;
       /** Retryable */
@@ -5860,6 +6003,44 @@ export interface components {
       position: string;
       /** Supervisor Role */
       supervisor_role: string;
+    };
+    /**
+     * TemplateArtifactView
+     * @description Artifact dùng chung của Template viewer thấy được (theo `roles` của artifact). `revision` = sha256 của file.
+     */
+    TemplateArtifactView: {
+      /** Artifact Key */
+      artifact_key: string;
+      /**
+       * Default In Workspace
+       * @default false
+       */
+      default_in_workspace?: boolean;
+      /**
+       * Default Size
+       * @enum {string}
+       */
+      default_size: "s" | "m" | "l";
+      /**
+       * Description
+       * @default
+       */
+      description?: string;
+      /** Html Sha256 */
+      html_sha256: string;
+      /** Ref */
+      ref: string;
+      /**
+       * Refreshable
+       * @default false
+       */
+      refreshable?: boolean;
+      /** Revision */
+      revision: string;
+      /** Size Bytes */
+      size_bytes: number;
+      /** Title */
+      title: string;
     };
     /**
      * TemplateChangeApprover
@@ -6263,44 +6444,6 @@ export interface components {
        * @default []
        */
       ticket_refs?: string[];
-    };
-    /**
-     * TemplateWidgetView
-     * @description Thẻ dùng chung của Template viewer thấy được (theo `roles` của thẻ). `revision` = sha256 của file thẻ.
-     */
-    TemplateWidgetView: {
-      /**
-       * Default In Workspace
-       * @default false
-       */
-      default_in_workspace?: boolean;
-      /**
-       * Default Size
-       * @enum {string}
-       */
-      default_size: "s" | "m" | "l";
-      /**
-       * Description
-       * @default
-       */
-      description?: string;
-      /** Html Sha256 */
-      html_sha256: string;
-      /** Ref */
-      ref: string;
-      /**
-       * Refreshable
-       * @default false
-       */
-      refreshable?: boolean;
-      /** Revision */
-      revision: string;
-      /** Size Bytes */
-      size_bytes: number;
-      /** Title */
-      title: string;
-      /** Widget Key */
-      widget_key: string;
     };
     /** TicketAreaOption */
     TicketAreaOption: {
@@ -6809,47 +6952,6 @@ export interface components {
       /** Version */
       version: number;
     };
-    /**
-     * UserWidgetView
-     * @description Thẻ cá nhân. `revision` (= `version` dạng chuỗi) là giá trị gửi ở `widget_version` khi lưu state.
-     */
-    UserWidgetView: {
-      /**
-       * Archived
-       * @default false
-       */
-      archived?: boolean;
-      /**
-       * Created At
-       * Format: date-time
-       */
-      created_at: string;
-      /** Html Sha256 */
-      html_sha256: string;
-      /** Ref */
-      ref: string;
-      /**
-       * Refreshable
-       * @default false
-       */
-      refreshable?: boolean;
-      /** Revision */
-      revision: string;
-      /** Size Bytes */
-      size_bytes: number;
-      source: components["schemas"]["WidgetSourceView"];
-      /** Title */
-      title: string;
-      /**
-       * Updated At
-       * Format: date-time
-       */
-      updated_at: string;
-      /** Version */
-      version: number;
-      /** Widget Id */
-      widget_id: string;
-    };
     /** ValidationError */
     ValidationError: {
       /** Context */
@@ -6869,106 +6971,6 @@ export interface components {
      * @enum {string}
      */
     WaitReason: "approval" | "access" | "input" | "paused" | "provider_backoff";
-    /** WidgetChangedView */
-    WidgetChangedView: {
-      widget: components["schemas"]["UserWidgetView"];
-    };
-    /** WidgetCreatedView */
-    WidgetCreatedView: {
-      layout: components["schemas"]["WorkspaceLayoutView"];
-      widget: components["schemas"]["UserWidgetView"];
-    };
-    /**
-     * WidgetDataError
-     * @description Lỗi của một nguồn ở lần làm mới gần nhất: `code` ∈ `denied`, `source_unavailable`, `tool_error`, `not_json`,
-     * `too_large`, `truncated`. Không kèm nội dung kết quả tool.
-     */
-    WidgetDataError: {
-      /**
-       * Code
-       * @enum {string}
-       */
-      code: "denied" | "source_unavailable" | "tool_error" | "not_json" | "too_large" | "truncated";
-      /** Key */
-      key: string;
-      /** Message */
-      message: string;
-    };
-    /**
-     * WidgetDataView
-     * @description Số liệu của thẻ theo người xem (Spec 068 §7): `data` theo `key` của nguồn (`caiCard.data`), `data_as_of` là mốc lấy
-     * số; thẻ Template chưa làm mới lần nào → `data` và `data_as_of` null. Nguồn lỗi giữ số của lần trước và nằm trong
-     * `errors`.
-     */
-    WidgetDataView: {
-      /** Data */
-      data?: {
-        [key: string]: unknown;
-      } | null;
-      /** Data As Of */
-      data_as_of?: string | null;
-      /**
-       * Errors
-       * @default []
-       */
-      errors?: components["schemas"]["WidgetDataError"][];
-    };
-    /**
-     * WidgetSourceView
-     * @description Nguồn của version hiện hành (chỉ để truy nguồn; hội thoại/file có thể đã bị xoá).
-     */
-    WidgetSourceView: {
-      /** Agent Id */
-      agent_id?: string | null;
-      /** Conversation Id */
-      conversation_id?: string | null;
-      /** File Id */
-      file_id?: string | null;
-      /**
-       * Kind
-       * @constant
-       */
-      kind: "widget_render";
-      /** Prompt */
-      prompt?: string | null;
-      /** Run Id */
-      run_id?: string | null;
-    };
-    /**
-     * WidgetStateCommand
-     * @description `state` JSON bất kỳ (≤ 20 000 ký tự khi serialize); `widget_version` = `revision` của thẻ lúc đọc.
-     */
-    WidgetStateCommand: {
-      /** Expected Version */
-      expected_version: number;
-      /** State */
-      state?: unknown;
-      /** Widget Version */
-      widget_version: string;
-    };
-    /**
-     * WidgetStateView
-     * @description State của viewer cho một thẻ. `state` null + `widget_version` null = chưa có state cho version hiện hành của thẻ
-     * (thẻ vừa dựng lại, Q1); `version` vẫn là version của dòng để gửi `expected_version`.
-     */
-    WidgetStateView: {
-      /** State */
-      state?: unknown;
-      /** Version */
-      version: number;
-      /** Widget Version */
-      widget_version?: string | null;
-    };
-    /**
-     * WidgetVersionCommand
-     * @description "Dựng lại": version mới từ file thẻ mới của cùng hội thoại.
-     */
-    WidgetVersionCommand: {
-      /** File Id */
-      file_id: string;
-      /** Prompt */
-      prompt?: string | null;
-    };
     /** WorkspaceLayoutCommand */
     WorkspaceLayoutCommand: {
       /** Expected Version */
@@ -6988,18 +6990,18 @@ export interface components {
     };
     /**
      * WorkspaceView
-     * @description Workspace của chính viewer. Không kèm HTML: lấy qua `GET /me/workspace/widgets/{ref}/content`.
+     * @description Workspace của chính viewer. Không kèm HTML: lấy qua `GET /me/artifacts/{ref}/content`.
      */
     WorkspaceView: {
+      /** Artifacts */
+      artifacts: components["schemas"]["ArtifactView"][];
       layout: components["schemas"]["WorkspaceLayoutView"];
       /** States */
       states: {
-        [key: string]: components["schemas"]["WidgetStateView"];
+        [key: string]: components["schemas"]["ArtifactStateView"];
       };
-      /** Template Widgets */
-      template_widgets: components["schemas"]["TemplateWidgetView"][];
-      /** Widgets */
-      widgets: components["schemas"]["UserWidgetView"][];
+      /** Template Artifacts */
+      template_artifacts: components["schemas"]["TemplateArtifactView"][];
     };
   };
   responses: never;
@@ -11379,6 +11381,495 @@ export interface operations {
     };
   };
   /**
+   * Create Artifact
+   * @description Lưu artifact từ file `artifact_render` (version 1); `add_to_layout` ghim lên đầu bố cục trong cùng transaction.
+   * File không đọc được → 404; không phải `.artifact.html` của agent → 422 `not_an_artifact_file`; HTML vi phạm → 422
+   * `artifact_html_invalid`. Audit `artifact.created`.
+   */
+  create_artifact: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateArtifactCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["ArtifactCreatedView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Patch Artifact
+   * @description Đổi tên hiển thị; `archived: true` = xoá mềm khỏi thư viện và gỡ khỏi bố cục (audit `artifact.archived`),
+   * `false` = khôi phục.
+   */
+  patch_artifact: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        artifact_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PatchArtifactCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ArtifactChangedView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Artifact Version
+   * @description "Dựng lại": version mới (version cũ bất biến), state bắt đầu lại (Q1). Tối đa 50 version → 422
+   * `too_many_versions`. Audit `artifact.versioned`.
+   */
+  create_artifact_version: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        artifact_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ArtifactVersionCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["ArtifactChangedView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Artifact Content
+   * @description HTML của version hiện hành. Web render trong `HtmlCard` (iframe sandbox); mở thẳng URL thì CSP `sandbox` chặn
+   * script chạy cùng origin với web.
+   */
+  get_artifact_content: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        ref: string;
+      };
+    };
+    responses: {
+      /** @description HTML của artifact (đoạn nội dung, không có dòng đầu). */
+      200: {
+        content: {
+          "text/html": unknown;
+        };
+      };
+      /** @description Không đổi (`If-None-Match` khớp `ETag`). */
+      304: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Artifact Data
+   * @description Số liệu mới nhất của viewer cho artifact: snapshot của lần làm mới gần nhất; chưa có thì số đầu ở header (artifact
+   * cá nhân) hoặc `data: null` (artifact Template, chưa làm mới lần nào). Quyền như route content.
+   */
+  get_artifact_data: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        ref: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ArtifactDataView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Refresh Artifact
+   * @description "Làm mới": platform gọi lại các tool đọc đã lưu của artifact theo quyền của **người xem** (không gọi model, không
+   * đổi bố cục/state), lưu snapshot theo người xem. Nguồn lỗi (`denied`, `source_unavailable`, …) nằm trong `errors`, các
+   * nguồn khác vẫn cập nhật. Artifact không có nguồn → 422 `artifact_not_refreshable`; bấm dồn trong 5 giây → 429
+   * `refresh_too_soon` kèm `retry_after`. Không bắt `Idempotency-Key` (gọi lại nghĩa là làm mới lần nữa). Audit
+   * `artifact.refreshed`.
+   */
+  refresh_artifact: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        ref: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ArtifactDataView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["RefreshTooSoonBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Put Artifact State
+   * @description Lưu state artifact của viewer. Lệch `expected_version` → 409 `version_conflict`; artifact đã dựng lại
+   * (`artifact_version` cũ) → 409 `artifact_version_conflict`; cả hai kèm state hiện hành. Quá 20 000 ký tự → 413
+   * `state_too_large`.
+   */
+  put_artifact_state: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        ref: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ArtifactStateCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ArtifactStateView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["StateConflictBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * Get User Preferences
    * @description Chế độ duyệt của chính viewer (owner rule S2 `preference.read`); chưa chọn = `auto`. `effective_approval_mode`
    * là chế độ request mới sẽ pin (`plan_first` khi admin org tắt `auto`).
@@ -11492,8 +11983,8 @@ export interface operations {
   };
   /**
    * Get Workspace
-   * @description Bố cục, thẻ cá nhân (chưa lưu trữ), thẻ Template viewer thấy được và state của viewer; không kèm HTML. Chưa lưu bố
-   * cục lần nào → bố cục mặc định (`version` 0).
+   * @description Bố cục, artifact cá nhân (chưa lưu trữ), artifact Template viewer thấy được và state của viewer; không kèm HTML.
+   * Chưa lưu bố cục lần nào → bố cục mặc định (`version` 0).
    */
   get_workspace: {
     parameters: {
@@ -11591,494 +12082,6 @@ export interface operations {
       409: {
         content: {
           "application/json": components["schemas"]["LayoutConflictBody"];
-        };
-      };
-      /** @description Gone */
-      410: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Unprocessable Entity */
-      422: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  /**
-   * Put Workspace Widget State
-   * @description Lưu state thẻ của viewer. Lệch `expected_version` → 409 `version_conflict`; thẻ đã dựng lại (`widget_version` cũ)
-   * → 409 `widget_version_conflict`; cả hai kèm state hiện hành. Quá 20 000 ký tự → 413 `state_too_large`.
-   */
-  put_workspace_widget_state: {
-    parameters: {
-      header?: {
-        "X-Dev-User"?: string | null;
-      };
-      path: {
-        ref: string;
-      };
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["WidgetStateCommand"];
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        content: {
-          "application/json": components["schemas"]["WidgetStateView"];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Not Found */
-      404: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        content: {
-          "application/json": components["schemas"]["StateConflictBody"];
-        };
-      };
-      /** @description Gone */
-      410: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Request Entity Too Large */
-      413: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Unprocessable Entity */
-      422: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  /**
-   * Create Workspace Widget
-   * @description Ghim thẻ `widget_render` (version 1); `add_to_layout` chèn vào đầu bố cục trong cùng transaction. File không đọc
-   * được → 404; không phải `.widget.html` của agent → 422 `not_a_widget_file`; HTML vi phạm → 422 `widget_html_invalid`.
-   * Audit `workspace.widget_created`.
-   */
-  create_workspace_widget: {
-    parameters: {
-      header: {
-        "Idempotency-Key": string;
-        "X-Dev-User"?: string | null;
-      };
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["CreateWidgetCommand"];
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      201: {
-        content: {
-          "application/json": components["schemas"]["WidgetCreatedView"];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Not Found */
-      404: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Gone */
-      410: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Unprocessable Entity */
-      422: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  /**
-   * Get Workspace Widget Content
-   * @description HTML của version hiện hành. Web render trong `HtmlCard` (iframe sandbox); mở thẳng URL thì CSP `sandbox` chặn
-   * script chạy cùng origin với web.
-   */
-  get_workspace_widget_content: {
-    parameters: {
-      header?: {
-        "X-Dev-User"?: string | null;
-      };
-      path: {
-        ref: string;
-      };
-    };
-    responses: {
-      /** @description HTML của thẻ (đoạn nội dung, không có dòng đầu). */
-      200: {
-        content: {
-          "text/html": unknown;
-        };
-      };
-      /** @description Không đổi (`If-None-Match` khớp `ETag`). */
-      304: {
-        content: never;
-      };
-      /** @description Unauthorized */
-      401: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Not Found */
-      404: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Gone */
-      410: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Validation Error */
-      422: {
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  /**
-   * Get Workspace Widget Data
-   * @description Số liệu mới nhất của viewer cho thẻ: snapshot của lần làm mới gần nhất; chưa có thì số đầu ở header (thẻ cá nhân)
-   * hoặc `data: null` (thẻ Template, chưa làm mới lần nào). Quyền như route content.
-   */
-  get_workspace_widget_data: {
-    parameters: {
-      header?: {
-        "X-Dev-User"?: string | null;
-      };
-      path: {
-        ref: string;
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        content: {
-          "application/json": components["schemas"]["WidgetDataView"];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Not Found */
-      404: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Validation Error */
-      422: {
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  /**
-   * Refresh Workspace Widget
-   * @description "Làm mới": platform gọi lại các tool đọc đã lưu của thẻ theo quyền của **người xem** (không gọi model, không đổi bố
-   * cục/state của thẻ), lưu snapshot theo người xem. Nguồn lỗi (`denied`, `source_unavailable`, …) nằm trong `errors`, các
-   * nguồn khác vẫn cập nhật. Thẻ không có nguồn → 422 `widget_not_refreshable`; bấm dồn trong 5 giây → 429
-   * `refresh_too_soon` kèm `retry_after`. Không bắt `Idempotency-Key` (gọi lại nghĩa là làm mới lần nữa). Audit
-   * `workspace.widget_refreshed`.
-   */
-  refresh_workspace_widget: {
-    parameters: {
-      header?: {
-        "X-Dev-User"?: string | null;
-      };
-      path: {
-        ref: string;
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        content: {
-          "application/json": components["schemas"]["WidgetDataView"];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Not Found */
-      404: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Gone */
-      410: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Unprocessable Entity */
-      422: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Too Many Requests */
-      429: {
-        content: {
-          "application/json": components["schemas"]["RefreshTooSoonBody"];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  /**
-   * Patch Workspace Widget
-   * @description Đổi tên hiển thị; `archived: true` = xoá mềm khỏi thư viện và gỡ khỏi bố cục (audit `workspace.widget_archived`),
-   * `false` = khôi phục.
-   */
-  patch_workspace_widget: {
-    parameters: {
-      header?: {
-        "X-Dev-User"?: string | null;
-      };
-      path: {
-        widget_id: string;
-      };
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["PatchWidgetCommand"];
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        content: {
-          "application/json": components["schemas"]["WidgetChangedView"];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Not Found */
-      404: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Gone */
-      410: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Unprocessable Entity */
-      422: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  /**
-   * Create Workspace Widget Version
-   * @description "Dựng lại": version mới (version cũ bất biến), state bắt đầu lại (Q1). Tối đa 50 version → 422
-   * `too_many_versions`. Audit `workspace.widget_versioned`.
-   */
-  create_workspace_widget_version: {
-    parameters: {
-      header: {
-        "Idempotency-Key": string;
-        "X-Dev-User"?: string | null;
-      };
-      path: {
-        widget_id: string;
-      };
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["WidgetVersionCommand"];
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      201: {
-        content: {
-          "application/json": components["schemas"]["WidgetChangedView"];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Not Found */
-      404: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Gone */

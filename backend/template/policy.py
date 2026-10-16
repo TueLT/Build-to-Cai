@@ -88,7 +88,8 @@ from template.model import BUILTIN_TOOLS, AgentMember, Effect, Template
 #     `template_request_change`).
 # 17: resource `org:<org_id>` nhận `ticket.create` / `ticket.manage` (ticket yêu cầu thay đổi, Spec 065).
 # 18: grant tool của con người qua `agent.execute` lọc theo policy role trên connector (`roles.yaml` `connectors`, Spec 069).
-DERIVATION_VERSION = 18
+# 19: `widget_render` đổi tên thành `artifact_render` (resource của grant `source.read`, Spec 084).
+DERIVATION_VERSION = 19
 
 
 @dataclass(frozen=True)
@@ -189,7 +190,7 @@ def agent_tool_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> 
         uses.add((Action.SOURCE_READ, "sandbox_run"))
     if "memory" in agent.tools:
         uses.add((Action.SOURCE_READ, "memory"))
-    for files_tool in ("files_list", "files_read", "files_save", "widget_render"):
+    for files_tool in ("files_list", "files_read", "files_save", "artifact_render"):
         if files_tool not in agent.tools:
             continue
         # Spec 031 §1: quyền dùng tool file của hội thoại; từng file còn kiểm nguồn riêng của nó (file của run, file

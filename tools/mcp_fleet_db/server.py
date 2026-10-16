@@ -846,7 +846,7 @@ READINESS_DEFINITION = {
     "phan_ra_chua_san_sang": "theo (trang_thai, trang_thai_con); ty_trong = so_xe / so_xe_chua_san_sang × 100, 1 chữ số "
                              "(làm tròn theo phần dư lớn nhất để tổng đúng 100); nhan = tên đọc được của nhóm",
 }
-# Tên đọc được của nhóm xe chưa sẵn sàng (`nhan`): thẻ widget hiện thẳng trường này thay vì mã trạng thái (Spec 068 §8.0).
+# Tên đọc được của nhóm xe chưa sẵn sàng (`nhan`): artifact hiện thẳng trường này thay vì mã trạng thái (Spec 068 §8.0).
 STATUS_LABELS = {"SUA_CHUA": "Sửa chữa", "CHO_SAC": "Chờ sạc", "KHOA_PHAP_LY": "Khóa pháp lý", "BAO_DUONG": "Bảo dưỡng"}
 SUB_LABELS = {"dang_sua": "đang sửa", "cho_phu_tung": "chờ phụ tùng", "cho_ban_giao": "chờ bàn giao",
               "het_dang_kiem": "hết hạn đăng kiểm", "xep_hang": ""}

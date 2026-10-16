@@ -7,9 +7,9 @@ import { jsonResponse, stubFetch } from '../../../test/apiStub';
 import { MANAGER, WithDirectory } from '../../../test/fixtures';
 import { IntelligentWorkspaceView } from './IntelligentWorkspaceView';
 import { setWidgetLibrarySlot } from './librarySlot';
-import { dataStamp } from './useWidgetData';
-import { clearWidgetHtmlCache } from './useWorkspace';
-import { pendingRuns } from './widgetRuns';
+import { dataStamp } from './useArtifactData';
+import { clearArtifactHtmlCache } from './useWorkspace';
+import { pendingRuns } from './artifactRuns';
 
 /**
  * Workspace Intelligent UI đọc từ server (Spec 068): thẻ cá nhân + thẻ của tổ chức, prompt khớp thẻ của tổ chức (Q7), lưới
@@ -33,17 +33,17 @@ const mouse = (type: string, clientX = 0, clientY = 0) => new MouseEvent(type, {
 
 const WORKSPACE: WorkspaceView = {
   layout: { items: [cell('user:wg_1', 0, 0, 6, 6), cell('platform:overview', 6, 0, 6, 6)], version: 4 },
-  widgets: [{
-    ref: 'user:wg_1', widget_id: 'wg_1', title: 'Đơn trễ tuần này', version: 2, revision: '2', html_sha256: 'b'.repeat(64),
+  artifacts: [{
+    ref: 'user:wg_1', artifact_id: 'wg_1', title: 'Đơn trễ tuần này', version: 2, revision: '2', html_sha256: 'b'.repeat(64),
     size_bytes: 20, archived: false, created_at: '2026-10-13T01:00:00Z', updated_at: '2026-10-13T02:00:00Z',
-    source: { kind: 'widget_render', file_id: 'cf_2', conversation_id: 'conv_1', run_id: 'run_1', agent_id: 'sample-orchestrator',
+    source: { kind: 'artifact_render', file_id: 'cf_2', conversation_id: 'conv_1', run_id: 'run_1', agent_id: 'sample-orchestrator',
       prompt: 'Đơn trễ tuần này' },
   }],
-  template_widgets: [{
-    ref: 'template:quy-trinh-xu-ly-don', widget_key: 'quy-trinh-xu-ly-don', title: 'Quy trình xử lý đơn', description: 'Thẻ mẫu',
+  template_artifacts: [{
+    ref: 'template:quy-trinh-xu-ly-don', artifact_key: 'quy-trinh-xu-ly-don', title: 'Quy trình xử lý đơn', description: 'Thẻ mẫu',
     default_size: 's', default_in_workspace: false, revision: 'c'.repeat(64), html_sha256: 'c'.repeat(64), size_bytes: 10,
   }],
-  states: { 'user:wg_1': { state: { done: [true] }, version: 3, widget_version: '2' } },
+  states: { 'user:wg_1': { state: { done: [true] }, version: 3, artifact_version: '2' } },
 };
 
 function setup(options: {
@@ -59,7 +59,7 @@ function setup(options: {
     const extra = options.extra?.(url, init);
     if (extra) return extra;
     if (url.endsWith('/me/workspace')) return jsonResponse(options.workspace ?? WORKSPACE);
-    if (url.includes('/me/workspace/widgets/user%3Awg_1/content')) return new Response('<p class="k-note">12 đơn trễ</p>');
+    if (url.includes('/me/artifacts/user%3Awg_1/content')) return new Response('<p class="k-note">12 đơn trễ</p>');
     if (url.endsWith('/me/workspace/layout') && init?.method === 'PUT') {
       const body = JSON.parse(String(init.body));
       return jsonResponse({ items: body.items, version: body.expected_version + 1 });
@@ -109,7 +109,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setWidgetLibrarySlot(null);
-  clearWidgetHtmlCache();
+  clearArtifactHtmlCache();
   act(() => pendingRuns.clear());
 });
 
@@ -120,7 +120,7 @@ describe('IntelligentWorkspaceView', () => {
     const card = await screen.findByRole('region', { name: 'Đơn trễ tuần này' });
     await waitFor(() => expect(card.querySelector('iframe')?.getAttribute('srcdoc')).toContain('12 đơn trễ'));
     expect(card.querySelector('iframe')?.getAttribute('srcdoc')).toContain('"done":[true]');
-    expect(library.getByText('Thẻ của tổ chức')).toBeInTheDocument();
+    expect(library.getByText('Artifact của tổ chức')).toBeInTheDocument();
     expect(library.getByText('Quy trình xử lý đơn')).toBeInTheDocument();
     expect(setItem).not.toHaveBeenCalledWith(expect.stringContaining('intelligentWorkspace'), expect.anything());
   });
@@ -128,7 +128,7 @@ describe('IntelligentWorkspaceView', () => {
   it('prompt nhắc đúng tên thẻ của tổ chức: thêm thẻ đó vào bố cục, không gọi agent', async () => {
     const { stub, library } = setup();
     await screen.findByRole('region', { name: 'Đơn trễ tuần này' });
-    fireEvent.change(library.getByLabelText(/Tạo widget bằng prompt/), { target: { value: 'Cho tôi quy trình xử lý đơn' } });
+    fireEvent.change(library.getByLabelText(/Tạo artifact bằng prompt/), { target: { value: 'Cho tôi quy trình xử lý đơn' } });
     fireEvent.click(library.getByRole('button', { name: 'Tạo' }));
     await waitFor(() => expect(stub.callsTo('/me/workspace/layout')).toHaveLength(1));
     // Thẻ của tổ chức vào góc trên trái với cỡ khởi đầu `s` (4×6); widget bên dưới dời xuống, widget bên phải dồn lên lại.
@@ -143,12 +143,12 @@ describe('IntelligentWorkspaceView', () => {
   it('prompt khác: agent thật dựng thẻ trong hội thoại riêng, workspace hiện việc đang dựng', async () => {
     const { stub, library } = setup();
     await screen.findByRole('region', { name: 'Đơn trễ tuần này' });
-    fireEvent.change(library.getByLabelText(/Tạo widget bằng prompt/), { target: { value: 'Tồn kho theo kho' } });
+    fireEvent.change(library.getByLabelText(/Tạo artifact bằng prompt/), { target: { value: 'Tồn kho theo kho' } });
     fireEvent.click(library.getByRole('button', { name: 'Tạo' }));
     await waitFor(() => expect(stub.callsTo('/conversations/conv_new/messages').length).toBeGreaterThan(0));
     expect(stub.callsTo('/conversations')[0].body).toEqual({ target_agent_id: 'sample-orchestrator' });
     expect(String((stub.callsTo('/conversations/conv_new/messages')[0].body as { text: string }).text))
-      .toContain('widget_render');
+      .toContain('artifact_render');
     expect(await screen.findByRole('region', { name: 'Tồn kho theo kho' })).toBeInTheDocument();
   });
 });
@@ -216,7 +216,7 @@ describe('lưới 12 cột (Spec 068 §5)', () => {
   it('cỡ nhanh trong menu ⋯ (đường bàn phím): đặt ô theo bảng cỡ', async () => {
     const { stub } = setup();
     const card = await screen.findByRole('region', { name: 'Đơn trễ tuần này' });
-    fireEvent.click(within(card).getByRole('button', { name: 'Thao tác của thẻ' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Thao tác' }));
     expect(within(screen.getByRole('menu')).getByRole('button', { name: 'Cỡ vừa' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(within(screen.getByRole('menu')).getByRole('button', { name: 'Cỡ lớn' }));
     expect(screen.queryByRole('menu')).toBeNull();                 // chọn xong thì menu đóng
@@ -243,11 +243,11 @@ describe('IntelligentWorkspaceView — số liệu làm mới được (Spec 068
   const REFRESHABLE: WorkspaceView = {
     ...WORKSPACE,
     layout: { items: [cell('user:wg_1', 0, 0, 6, 6), cell('template:quy-trinh-xu-ly-don', 6, 0, 6, 6)], version: 4 },
-    widgets: [{ ...WORKSPACE.widgets[0], refreshable: true }],
-    template_widgets: [{ ...WORKSPACE.template_widgets[0], refreshable: true }],
+    artifacts: [{ ...WORKSPACE.artifacts[0], refreshable: true }],
+    template_artifacts: [{ ...WORKSPACE.template_artifacts[0], refreshable: true }],
   };
-  const USER_DATA = '/me/workspace/widgets/user%3Awg_1/data';
-  const ORG_DATA = '/me/workspace/widgets/template%3Aquy-trinh-xu-ly-don/data';
+  const USER_DATA = '/me/artifacts/user%3Awg_1/data';
+  const ORG_DATA = '/me/artifacts/template%3Aquy-trinh-xu-ly-don/data';
   const stampText = (iso: string) => {
     const stamp = dataStamp(iso)!;
     return `${stamp.time} ${stamp.date}`;           // mốc ngắn ở góc phải header (Spec 068 §8.3)
@@ -259,7 +259,7 @@ describe('IntelligentWorkspaceView — số liệu làm mới được (Spec 068
       if (url.includes('/refresh') && init?.method === 'POST') return refresh(url);
       if (url.includes(USER_DATA)) return jsonResponse({ data: { readiness: DATA }, data_as_of: AS_OF, errors: [] });
       if (url.includes(ORG_DATA)) return jsonResponse({ data: null, data_as_of: null, errors: [] });
-      if (url.includes('/me/workspace/widgets/template%3Aquy-trinh-xu-ly-don/content')) return new Response('<p>quy trình</p>');
+      if (url.includes('/me/artifacts/template%3Aquy-trinh-xu-ly-don/content')) return new Response('<p>quy trình</p>');
       return undefined;
     };
   }
@@ -277,7 +277,7 @@ describe('IntelligentWorkspaceView — số liệu làm mới được (Spec 068
     await waitFor(() => expect(within(card).getByTestId('data-as-of')).toHaveTextContent(stampText(FRESH_AS_OF)));
     // Một POST cho thẻ cá nhân (bấm nút); thẻ Template trong bố cục tự làm mới riêng một lần.
     const own = stub.callsTo('/refresh').filter((call) => call.url.includes('user%3Awg_1'));
-    expect(own.map((call) => call.url)).toEqual([expect.stringContaining('/me/workspace/widgets/user%3Awg_1/refresh')]);
+    expect(own.map((call) => call.url)).toEqual([expect.stringContaining('/me/artifacts/user%3Awg_1/refresh')]);
     expect(card.querySelector('iframe')!.getAttribute('srcdoc')).toBe(before);  // số mới vào thẻ bằng cai-card:data
     expect(card.querySelector('iframe')).toBe(frame);
     expect(within(card).queryByTestId('data-errors')).toBeNull();
@@ -349,7 +349,7 @@ describe('IntelligentWorkspaceView — mặt thẻ gọn (Spec 068 §8.3)', () =
       expect(within(card).queryByText(footer)).toBeNull();
     }
     expect(within(card).getByRole('heading', { name: /Đơn trễ tuần này/ })).toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: 'Thao tác của thẻ' })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Thao tác' })).toBeInTheDocument();
     expect(card.querySelector('footer')).toBeNull();
     // Thư viện: bỏ ô "Dữ liệu sống – Sắp có".
     expect(library.queryByText('Dữ liệu sống')).toBeNull();
@@ -362,7 +362,7 @@ describe('IntelligentWorkspaceView — mặt thẻ gọn (Spec 068 §8.3)', () =
     const opened: string[] = [];
     setup({ onOpenConversation: (id) => opened.push(id) });
     const card = await screen.findByRole('region', { name: 'Đơn trễ tuần này' });
-    const button = within(card).getByRole('button', { name: 'Thao tác của thẻ' });
+    const button = within(card).getByRole('button', { name: 'Thao tác' });
     expect(button).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(button);
     expect(button).toHaveAttribute('aria-expanded', 'true');
@@ -382,7 +382,7 @@ describe('IntelligentWorkspaceView — mặt thẻ gọn (Spec 068 §8.3)', () =
   it('Ẩn khỏi workspace ở menu ⋯: bỏ thẻ khỏi bố cục (một PUT)', async () => {
     const { stub } = setup();
     const card = await screen.findByRole('region', { name: 'Đơn trễ tuần này' });
-    fireEvent.click(within(card).getByRole('button', { name: 'Thao tác của thẻ' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Thao tác' }));
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Ẩn khỏi workspace' }));
     await waitFor(() => expect(stub.callsTo('/me/workspace/layout')).toHaveLength(1));
     expect((stub.callsTo('/me/workspace/layout')[0].body as { items: WorkspaceLayoutItem[] }).items.map((item) => item.ref))
@@ -391,13 +391,13 @@ describe('IntelligentWorkspaceView — mặt thẻ gọn (Spec 068 §8.3)', () =
 
   it('thẻ Template: menu ⋯ chỉ có mục áp dụng được (không Dựng lại, không Mở hội thoại nguồn), chú thích là thẻ của tổ chức', async () => {
     setup({ workspace: { ...WORKSPACE, layout: { items: [cell('template:quy-trinh-xu-ly-don', 0, 0, 6, 6)], version: 4 } },
-      extra: (url) => (url.includes('/me/workspace/widgets/template%3Aquy-trinh-xu-ly-don/content') ? new Response('<p>quy trình</p>') : undefined) });
+      extra: (url) => (url.includes('/me/artifacts/template%3Aquy-trinh-xu-ly-don/content') ? new Response('<p>quy trình</p>') : undefined) });
     const card = await screen.findByRole('region', { name: 'Quy trình xử lý đơn' });
-    fireEvent.click(within(card).getByRole('button', { name: 'Thao tác của thẻ' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Thao tác' }));
     const menu = screen.getByRole('menu');
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Ẩn khỏi workspace']);
     expect(within(menu).getByRole('group', { name: 'Cỡ widget' })).toBeInTheDocument();
-    expect(menu).toHaveTextContent('Thẻ của tổ chức, khai trong Template');
+    expect(menu).toHaveTextContent('Artifact của tổ chức, khai trong Template');
     expect(card.querySelector('footer')).toBeNull();                                  // không còn chân thẻ
   });
 
@@ -410,21 +410,21 @@ describe('IntelligentWorkspaceView — mặt thẻ gọn (Spec 068 §8.3)', () =
       return url.includes('/conversations/conv_1/messages') ? jsonResponse({ items: [], next_cursor: null }) : undefined;
     } });
     const card = await screen.findByRole('region', { name: 'Đơn trễ tuần này' });
-    fireEvent.click(within(card).getByRole('button', { name: 'Thao tác của thẻ' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Thao tác' }));
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Dựng lại/ }));
     await waitFor(() => expect(stub.callsTo('/conversations/conv_1/messages').some((call) => (call.body as { text?: string })?.text)).toBe(true));
     const sent = stub.callsTo('/conversations/conv_1/messages').find((call) => (call.body as { text?: string })?.text)!.body as {
       text: string; mentions: string[]; target_agent_id: string };
-    expect(sent.text).toContain('Dựng lại thẻ “Đơn trễ tuần này”');
+    expect(sent.text).toContain('Dựng lại artifact “Đơn trễ tuần này”');
     expect(sent.text).toContain('file_id cf_2');                                      // file thẻ của version hiện hành
     expect(sent.text).toContain('files_read');
     expect(sent.text).toContain('giữ nguyên bố cục');
-    expect(sent.text).toContain('widget_key');                                         // thẻ dựng từ thẻ Template thì dùng lại đúng key
-    expect(sent.text).toContain('Yêu cầu ban đầu của thẻ: “Đơn trễ tuần này”');
+    expect(sent.text).toContain('artifact_key');                                         // thẻ dựng từ thẻ Template thì dùng lại đúng key
+    expect(sent.text).toContain('Yêu cầu ban đầu của artifact: “Đơn trễ tuần này”');
     expect(sent.mentions).toEqual(['agent:sample-orchestrator']);
     // Thẻ hiện "đang dựng lại" trong lúc chờ; menu không còn mục Dựng lại cho thẻ đang dựng.
     await within(card).findByText(/đang lấy dữ liệu/);
-    fireEvent.click(within(card).getByRole('button', { name: 'Thao tác của thẻ' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Thao tác' }));
     expect(within(screen.getByRole('menu')).queryByRole('menuitem', { name: /Dựng lại/ })).toBeNull();
   });
 });
