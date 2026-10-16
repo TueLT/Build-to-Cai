@@ -28,6 +28,7 @@ from typing import Any
 from openai import OpenAI
 from sqlalchemy import select
 from governance.auth.actions import Action, ResourceType
+from persistence.orgs import root_org
 from persistence.schema import role_memberships, runs
 
 from runtime_config import (
@@ -606,9 +607,11 @@ def tool_gateway(engine, template, guard, files=None) -> McpToolGateway:
 
     `files`: kho file của run cho binding `result: file` (Spec 024 §2). `subject_of`: run_id → initiator, cho
     binding `account: user` (Spec 032) — server chọn token cá nhân theo requester."""
+    with engine.connect() as conn:
+        connection = root_org(conn, template.org_id)  # Spec 087 §8: space dùng tài khoản kết nối của org gốc
     # Spec 052 B2: memo kết quả tool đọc trong một request (công tắc theo tool ở danh mục connector).
     return McpToolGateway(template, permits=guard.permits, audit=PgToolCallAudit(engine), files=files,
-                          subject_of=run_initiator_of(engine), memos=PgToolMemos(engine))
+                          subject_of=run_initiator_of(engine), memos=PgToolMemos(engine), connection_org=connection)
 
 
 def source_catalog_for(engine, template, agent_names: dict[str, str]):

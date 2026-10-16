@@ -283,6 +283,8 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/spaces/org-sample-space", {"name": "Tên mới", "expected_template_version": 1}),
     ("PUT", f"{V1}/admin/spaces/{{org_id}}/members"): Expectation(
         403, f"{V1}/admin/spaces/org-sample-space/members", {"members": [], "expected_template_version": 1}),
+    ("POST", f"{V1}/admin/spaces/{{org_id}}/corpora/refresh"): Expectation(
+        403, f"{V1}/admin/spaces/org-sample-space/corpora/refresh"),
     # --- Yêu cầu sửa Template (Spec 058): gửi cần template.propose; danh sách cần admin.view hoặc template.propose ---
     ("GET", f"{V1}/template-changes"): Expectation(403, f"{V1}/template-changes"),
     ("POST", f"{V1}/template-changes"): Expectation(

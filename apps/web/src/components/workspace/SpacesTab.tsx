@@ -5,6 +5,7 @@ import {
   getSpaces,
   openSpace,
   putSpaceMembers,
+  refreshSpaceCorpora,
   updateSpace,
   type ApiError,
   type SpaceMemberInput,
@@ -18,7 +19,7 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { LoadingRegion, SkeletonTable } from '../common/Loading';
 import { Modal } from '../common/Modal';
-import { toastApiError, toastSuccess } from '../common/Toaster';
+import { toastApiError, toastSuccess, toastWarning } from '../common/Toaster';
 import { useTemplateVersionUpdates } from './templateVersionSync';
 
 const CARD = 'rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden';
@@ -48,6 +49,24 @@ export function SpacesTab({ devUser }: { devUser: string }) {
       await updateSpace(space.org_id, body, { devUser });
       toastSuccess(done);
       data.reload();
+    } catch (cause) {
+      toastApiError(cause);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const refreshCorpora = async (space: SpaceView) => {
+    setBusy(space.org_id);
+    try {
+      const { items } = await refreshSpaceCorpora(space.org_id, { devUser });
+      const failed = items.filter((item) => !item.ok);
+      if (items.length === 0) toastSuccess(t('admin.spaces.corporaNone'));
+      else if (failed.length === 0) toastSuccess(t('admin.spaces.corporaRefreshed', { ok: items.length, total: items.length, name: space.name }));
+      else toastWarning(t('admin.spaces.corporaFailed', {
+        failed: failed.length, total: items.length, name: space.name,
+        codes: [...new Set(failed.map((item) => item.error_code ?? 'error'))].join(', '),
+      }));
     } catch (cause) {
       toastApiError(cause);
     } finally {
@@ -128,6 +147,8 @@ export function SpacesTab({ devUser }: { devUser: string }) {
                   <td className={`${TD} whitespace-nowrap`}>
                     <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id}
                       onClick={() => setForm({ kind: 'members', space })}>{t('admin.spaces.editMembers')}</button>
+                    <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id || space.status !== 'active'}
+                      onClick={() => void refreshCorpora(space)}>{t('admin.spaces.refreshCorpora')}</button>
                     <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id}
                       onClick={() => void patch(space, {
                         status: space.status === 'active' ? 'disabled' : 'active',

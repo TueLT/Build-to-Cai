@@ -3,9 +3,10 @@
 - Trạng thái: **Approved** 16/10/2026, cùng [ADR 016](../decisions/016-template-definitions-and-child-orgs.md) (thay mục
   "Một cấp" của [ADR 009 §2](../decisions/009-platform-first-scope-reset.md)). Owner đã trả lời mọi câu hỏi thiết kế (mục
   [Đã chốt](#đã-chốt-với-owner-16102026)). Giai đoạn 1 đã merge (PR #209); giai đoạn 2: bước 1 (danh tính nhiều org) và
-  bước 2 (Spaces) đã làm, còn bước 3 (kết nối, ticket).
-- Issue/PR: PR #209 (spec + ADR + code giai đoạn 1, migration 0071); giai đoạn 2: một PR cho danh tính nhiều org (§7,
-  migration 0073) và Spaces (§6), một PR sau cho kết nối và ticket (§8–§9)
+  bước 2 (Spaces) đã merge (PR #213), bước 3 (kết nối, ticket, làm mới corpus của space) đã làm. Bộ chọn Template trong
+  trình sửa (§5) chưa làm: hiện mỗi org chỉ sở hữu Template mà chính nó ghim.
+- Issue/PR: PR #209 (spec + ADR + code giai đoạn 1, migration 0071); giai đoạn 2: PR #213 cho danh tính nhiều org (§7,
+  migration 0073) và Spaces (§6), một PR sau cho kết nối và ticket (§8–§9, migration 0074)
 - Owner và nhóm phối hợp: BE + FE + AI/Template
 - Người/ngày phê duyệt: owner (Hoang Phong), cũng là Project Lead, 16/10/2026 (trong thread)
 - Bước trong Scope: bước 4 (Template, member, assignment). Theo AGENTS.md, bước này cần spec được duyệt trước khi code.
@@ -307,10 +308,18 @@ flowchart LR
   - Space bị tắt (`status = disabled`) không còn trong `/auth/memberships` và `org_of_user`, nên không ai vào được.
   - `GET /admin/template-config` trả `managed_by` (tên org cha) cho space; trình sửa Template hiện băng "Do … quản lý", chỉ
     xem, không thêm/tắt/mở khóa agent. Mọi đường ghi định nghĩa trong space trả `409 template_managed_by_parent`.
+  - Bước 3: đổi người trong space (`/admin/members`, phần người của `PUT /admin/template-config`) và đặt/gỡ email Google
+    trong space cũng trả `409 template_managed_by_parent`, kể cả khi role của space có `role.manage`. Người của space chỉ
+    đổi ở tab Spaces của org cha, nên người giữ `role.manage` trong space không thêm được người quản lý space vào (Q2).
   - Web: tab "Spaces" trong `/admin` (`apps/web/src/components/workspace/SpacesTab.tsx`): bảng space (Template@version,
     giá trị slot, người, agent tắt, số yêu cầu/lượt chạy), form mở space (tên, Template, version, slot, người + role),
     nâng version, sửa người, tắt/bật.
-  - Chưa làm (bước 3): làm mới corpus của space, bộ chọn Template trong trình sửa, kết nối (§8), ticket (§9).
+  - Làm mới corpus của space (bước 3): `POST /admin/spaces/{org_id}/corpora/refresh` (cần `space.manage` ở org gốc, có
+    dòng trong `route_authorization.py`) nạp lại mọi corpus Drive của bản dựng hiện hành của space bằng kết nối của org gốc
+    (§8), chỉ trả tóm tắt từng corpus (số tài liệu, mã lỗi), audit `space.corpora_refreshed` ở cả hai org. Nút "Làm mới
+    corpus" ở mỗi dòng của tab Spaces. Mở hoặc nâng space không tự làm mới corpus (bản dựng ghi trong lock org, không gọi
+    mạng trong lock); corpus của space ở `pending` tới khi admin bấm làm mới.
+  - Chưa làm: bộ chọn Template trong trình sửa (§5).
 
 ### 7. Danh tính (giai đoạn 2)
 
@@ -374,6 +383,16 @@ flowchart LR
 - **Template giữ quyền dùng tool, kết nối chỉ giữ tài khoản.** Binding không chép `auth_ref` từ danh mục nữa; gateway đọc
   `auth_ref` từ mục danh mục khi binding có `server_ref: directory:<id>` (`backend/integrations/mcp_client.py:199-214`,
   `:272-278`). Binding dùng URL `env:` kiểu cũ giữ nguyên.
+- **Đã làm (bước 3 của giai đoạn 2):** "org kết nối" = `root_org(conn, org)` (`backend/persistence/orgs.py`).
+  - `McpToolGateway` nhận `connection_org` (mặc định `template.org_id`); `runner.tool_gateway` và
+    `artifact_refresh._default_gateway` truyền org gốc. Hai lời gọi `resolve_server` của gateway dùng org này.
+  - `ConnectorServices` (danh sách, kết nối tài khoản org, tài khoản cá nhân, bước nối tiếp sau đăng nhập Google, gỡ liên
+    kết, `_discover`), probe của `/admin/connectors`, `meeting_time` (`linked_subjects`, `freebusy`) và
+    `drive_corpus.refresh_corpus` gọi MCP bằng org gốc. Người, chia sẻ rảnh/bận và audit vẫn theo org của run. Snapshot và
+    trạng thái corpus vẫn theo org của space.
+  - `google_identities`: `identities_of` và `invitees` đọc email ở org gốc (người mời được vẫn là người active của org
+    đang làm việc).
+  - Bật/tắt connector vẫn chỉ ở org gốc (trong space là ghi định nghĩa → `409`).
 
 ### 9. Ticket từ org con (giai đoạn 2)
 
@@ -385,6 +404,19 @@ flowchart LR
   admin, và người gửi chọn mở lối đó.
 - **Giảng viên xem ticket của mình** ngay trong space: service đọc ticket ở org cha có `created_by` = mình và
   `source_org_id` = space hiện tại.
+- **Đã làm (bước 3 của giai đoạn 2):** migration 0074 thêm `tickets.source_org_id` (nullable) và index
+  `(org_id, source_org_id)`.
+  - `TicketServices`: tạo trong space → `org_id` = org gốc, `source_org_id` = space, số `T-n` theo bộ đếm org gốc;
+    `ticket.create` kiểm ở space, `area` theo Template của space; audit `ticket.created` ở cả hai org; người có
+    `ticket.manage` ở org gốc nhận chuông.
+  - Trong space không ai có `ticket.manage` (kể cả khi role của space khai quyền này): người gửi chỉ thấy, đọc và bình luận
+    ticket của mình do chính space đó gửi; đổi trạng thái → `403 ticket_managed_by_parent` (có audit). Ở org gốc, người
+    không có `ticket.manage` chỉ thấy ticket gửi từ org gốc.
+  - Thông báo cho người gửi đi vào space đã gửi (bấm chuông mở đúng ticket trong space); thông báo cho người xử lý ở org
+    gốc. Tên agent của space viết thay người gửi ("qua …") lấy trong cây org.
+  - API: `source_org_id`, `source_org_name` trong `TicketSummaryView`; web hiện "Từ space …" cho người xử lý; tool
+    `ticket_list`/`ticket_read` của trợ lý quản trị có `from_space`. Link `cai:` tới ticket trong tin của agent ở space
+    chỉ giữ khi ticket do space đó gửi (`persistence/app_links.py`).
 
 ### 10. Artifact dựng sẵn và workspace
 

@@ -1,12 +1,14 @@
-"""Org con (space) mở từ màn Spaces của org gốc (Spec 087 §6, giai đoạn 2) trên PostgreSQL + HTTP thật.
+"""Org con (space) mở từ màn Spaces của org gốc (Spec 087 §6, §8, §9, giai đoạn 2) trên PostgreSQL + HTTP thật.
 
-Org gốc dựng từ `_sample` có slot `kho` (phạm vi đọc Drive của stock-analyst). Admin (`org-admin`, có `space.manage`) mở
-hai space từ cùng định nghĩa với giá trị slot khác nhau; giảng viên là người của org gốc, ở space giữ `ops-manager`.
+Org gốc dựng từ `_sample` có slot `kho` (phạm vi đọc Drive của stock-analyst và thư mục của corpus Drive `tai-lieu-lop`).
+Admin (`org-admin`, có `space.manage` và `ticket.manage`) mở hai space từ cùng định nghĩa với giá trị slot khác nhau;
+giảng viên là người của org gốc, ở space giữ `ops-manager` (có `ticket.create`). Không gọi Google/OpenAI.
 """
 
 import shutil
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -14,7 +16,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from api.main import create_app
-from persistence.schema import audit_events, orgs, principals, routines, template_defs
+from harness.coordination import runner
+from knowledge.chunking import Document
+from knowledge.drive_corpus import LoadedCorpus, WorkspaceDriveLoader
+from persistence.schema import audit_events, corpus_states, notifications, orgs, principals, routines, template_defs, tickets
+from task_services.connectors import ConnectorServices
 from task_services.platform import PlatformServices
 from template.loader import load_definition_dir
 from template.people import MemberProfile
@@ -26,6 +32,24 @@ REPO = Path(__file__).resolve().parents[3]
 ADMIN, TEACHER_A, TEACHER_B, OUTSIDER = "user-sp-admin", "user-sp-teacher-a", "user-sp-teacher-b", "user-sp-outsider"
 ANALYST = "stock-analyst"
 V1 = "/api/v1/admin/spaces"
+CORPUS = "tai-lieu-lop"
+CORPUS_YAML = f"""
+  - corpus_id: {CORPUS}
+    description: Tài liệu lớp trên Drive (tổng hợp)
+    source:
+      connector: workspace_drive
+      params: {{server_ref: "directory:google-workspace", folder_id: "slot:kho"}}
+    strategy: full_context
+    max_tokens: 2000
+    readers: [ops-manager, org-admin]
+"""
+
+
+def _grant(role_id: str, action: str):
+    def change(data):
+        role = next(item for item in data["roles"] if item["role_id"] == role_id)
+        role["permissions"].append({"action": action, "resource": "org:self"})
+    return change
 
 
 def slotted_definition(tmp_path: Path):
@@ -33,10 +57,14 @@ def slotted_definition(tmp_path: Path):
     shutil.copytree(FIXTURE_TEMPLATES / "_sample", directory)
     for name, change in (("template.yaml", lambda d: d.update(slots={"kho": {"type": "drive_folder"}})),
                          (f"agents/{ANALYST}.yaml",
-                          lambda d: d.update(connector_scopes={"google-workspace": {"read": ["slot:kho"]}}))):
+                          lambda d: d.update(connector_scopes={"google-workspace": {"read": ["slot:kho"]}})),
+                         ("roles.yaml", _grant("ops-manager", "ticket.create")),
+                         ("roles.yaml", _grant("org-admin", "ticket.manage"))):
         data = yaml.safe_load((directory / name).read_text(encoding="utf-8"))
         change(data)
         (directory / name).write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    corpora = directory / "corpora.yaml"
+    corpora.write_text(corpora.read_text(encoding="utf-8") + CORPUS_YAML, encoding="utf-8")
     return load_definition_dir(directory)
 
 
@@ -181,7 +209,8 @@ def test_upgrading_one_space_leaves_the_other_on_its_version(two_spaces, engine)
 
 
 def test_space_cannot_write_the_template(two_spaces):
-    """Người giữ `org-admin` trong space đọc được cấu hình nhưng mọi đường ghi định nghĩa trả 409; không quản lý space."""
+    """Người giữ `org-admin` trong space đọc được cấu hình nhưng mọi đường ghi định nghĩa, người và email Google trả 409;
+    không quản lý space."""
     client, org, (a, _) = two_spaces
     version = client.get(f"{V1}", headers=h(ADMIN, org)).json()["items"][0]["template_version"]
     granted = client.put(f"{V1}/{a['org_id']}/members", headers=h(ADMIN, org), json={
@@ -197,6 +226,14 @@ def test_space_cannot_write_the_template(two_spaces):
     saved = client.put("/api/v1/admin/template-config", headers=h(TEACHER_A, a["org_id"]), json={
         "expected_template_version": config.json()["template_version"], "agents": agents})
     assert saved.status_code == 409 and saved.json()["code"] == "template_managed_by_parent"
+    # Người và email Google của space cũng chỉ đổi từ org gốc: không lách được hàng rào Q2 qua /admin/members.
+    added = client.post("/api/v1/admin/members", headers=h(TEACHER_A, a["org_id"]), json={
+        "member_id": ADMIN, "display_name": "Quản trị trường",
+        "expected_template_version": config.json()["template_version"]})
+    assert added.status_code == 409 and added.json()["code"] == "template_managed_by_parent", added.text
+    email = client.put(f"/api/v1/members/{TEACHER_A}/google-identity", headers=h(TEACHER_A, a["org_id"]),
+                       json={"email": "gv-a@example.test"})
+    assert email.status_code == 409 and email.json()["code"] == "template_managed_by_parent", email.text
     nested = client.get(V1, headers=h(TEACHER_A, a["org_id"]))
     assert nested.status_code == 403 and "space_requires_root_org" in nested.json()["message"]
 
@@ -235,3 +272,77 @@ def test_members_change_and_disabling_a_space(two_spaces, engine):
     memberships = client.get("/api/v1/auth/memberships", headers=h(TEACHER_B)).json()["items"]
     assert a["org_id"] not in {m["org_id"] for m in memberships}
     assert client.get("/api/v1/agents", headers=h(TEACHER_B, a["org_id"])).status_code == 403
+
+
+def test_space_ticket_goes_to_the_parent_queue(two_spaces, engine):
+    """§9: ticket tạo trong space nằm ở hàng đợi org cha; người gửi xem/bình luận trong space, admin xử lý ở org gốc."""
+    client, org, (a, b) = two_spaces
+    created = client.post("/api/v1/tickets", headers=h(TEACHER_A, a["org_id"]), json={
+        "title": "Agent phân tích đọc sai thư mục", "type": "wrong_answer", "description": "Cần đọc thư mục lớp.",
+        "area": f"agent:{ANALYST}"})
+    assert created.status_code == 201, created.text
+    ticket = created.json()
+    assert (ticket["ref"], ticket["source_org_id"], ticket["source_org_name"]) == ("T-1", a["org_id"], "Lớp Đại cương A")
+    other = client.post("/api/v1/tickets", headers=h(TEACHER_A, b["org_id"]), json={
+        "title": "Xin thêm tài liệu", "type": "other", "description": "Lớp B cần tài liệu mới."})
+    assert other.status_code == 201 and other.json()["ref"] == "T-2"  # cùng bộ đếm của org cha
+    with engine.connect() as conn:
+        rows = conn.execute(select(tickets.c.number, tickets.c.org_id, tickets.c.source_org_id)
+                            .where(tickets.c.org_id.in_([org, a["org_id"], b["org_id"]]))
+                            .order_by(tickets.c.number)).all()
+        bell = conn.execute(select(notifications.c.org_id).where(
+            notifications.c.org_id.in_([org, a["org_id"], b["org_id"]]), notifications.c.recipient_id == ADMIN,
+            notifications.c.kind == "ticket.created")).scalars().all()
+    assert rows == [(1, org, a["org_id"]), (2, org, b["org_id"])]
+    assert bell == [org, org]
+
+    # Space A chỉ thấy ticket space A gửi; số của ticket space khác → 404.
+    mine = client.get("/api/v1/tickets", headers=h(TEACHER_A, a["org_id"])).json()
+    assert [item["ref"] for item in mine["items"]] == ["T-1"] and mine["can_manage"] is False
+    assert client.get("/api/v1/tickets/2", headers=h(TEACHER_A, a["org_id"])).status_code == 404
+    # Admin ở org gốc thấy cả hai, kèm space gửi; trong space không ai đổi trạng thái.
+    queue = client.get("/api/v1/tickets", headers=h(ADMIN, org)).json()
+    assert {item["ref"]: item["source_org_name"] for item in queue["items"]} == {"T-1": "Lớp Đại cương A", "T-2": "Lớp B"}
+    assert client.put("/api/v1/tickets/1/status", headers=h(TEACHER_A, a["org_id"]),
+                      json={"status": "resolved"}).status_code == 403
+
+    # Admin bình luận → người gửi nhận chuông trong space; người gửi trả lời trong space → admin nhận ở org gốc.
+    assert client.post("/api/v1/tickets/1/comments", headers=h(ADMIN, org), json={"text": "Đã sửa slot."}).status_code == 201
+    assert client.post("/api/v1/tickets/1/comments", headers=h(TEACHER_A, a["org_id"]),
+                       json={"text": "Cảm ơn."}).status_code == 201
+    assert client.put("/api/v1/tickets/1/status", headers=h(ADMIN, org), json={"status": "resolved"}).status_code == 200
+    with engine.connect() as conn:
+        updates = conn.execute(select(notifications.c.recipient_id, notifications.c.org_id).where(
+            notifications.c.org_id.in_([org, a["org_id"], b["org_id"]]), notifications.c.kind == "ticket.updated")
+            .order_by(notifications.c.created_at)).all()
+    assert updates == [(TEACHER_A, a["org_id"]), (ADMIN, org), (TEACHER_A, a["org_id"])]
+    detail = client.get("/api/v1/tickets/1", headers=h(TEACHER_A, a["org_id"])).json()
+    assert detail["status"] == "resolved" and [c["author_name"] for c in detail["comments"]][:2] == [
+        "Quản trị trường", "Giảng viên A"]
+
+
+def test_space_uses_the_root_org_connection_and_refreshes_its_corpus(two_spaces, engine, monkeypatch):
+    """§8: MCP của space gửi org gốc (token org và token cá nhân ở org gốc); corpus Drive của space đọc thư mục của slot."""
+    client, org, (a, _) = two_spaces
+    loads: list[tuple[str, str | None]] = []
+
+    def fake_load(self, org_id, params):
+        loads.append((org_id, params.folder_id))
+        return LoadedCorpus(documents=[Document(document_id="doc-1", title="Đề cương", text="Nội dung tổng hợp.",
+                                                version="v1")],
+                            entries=[{"name": "Đề cương"}], skipped=[])
+
+    monkeypatch.setattr(WorkspaceDriveLoader, "load", fake_load)
+    assert client.post(f"{V1}/{a['org_id']}/corpora/refresh", headers=h(TEACHER_A, a["org_id"])).status_code == 403
+    refreshed = client.post(f"{V1}/{a['org_id']}/corpora/refresh", headers=h(ADMIN, org))
+    assert refreshed.status_code == 200, refreshed.text
+    assert [(item["corpus_id"], item["ok"], item["documents"]) for item in refreshed.json()["items"]] == [(CORPUS, True, 1)]
+    assert loads == [(org, "folder-a")]
+    with engine.connect() as conn:
+        assert conn.execute(select(corpus_states.c.status).where(
+            corpus_states.c.org_id == a["org_id"], corpus_states.c.corpus_id == CORPUS)).scalar_one() == "ready"
+        template = load_template(conn, a["org_id"], current_pin(conn, a["org_id"]).version)
+    gateway = runner.tool_gateway(engine, template, SimpleNamespace(permits=lambda *args: True))
+    assert (template.org_id, gateway._connection_org) == (a["org_id"], org)
+    services = PlatformServices(engine, policies=policy_repository(engine))
+    assert ConnectorServices(services)._connection_org(a["org_id"]) == org

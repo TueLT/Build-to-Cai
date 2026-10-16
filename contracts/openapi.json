@@ -13046,6 +13046,30 @@
         "title": "SourceRef",
         "type": "object"
       },
+      "SpaceCorporaReceipt": {
+        "additionalProperties": false,
+        "description": "Kết quả làm mới corpus Drive của space (tóm tắt từng corpus, không có nội dung).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CorpusRefreshReceipt"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "org_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Org Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_id",
+          "items"
+        ],
+        "title": "SpaceCorporaReceipt",
+        "type": "object"
+      },
       "SpaceMemberInput": {
         "additionalProperties": false,
         "properties": {
@@ -15281,6 +15305,29 @@
             ],
             "title": "Resolved Version"
           },
+          "source_org_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Org Id"
+          },
+          "source_org_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Org Name"
+          },
           "status": {
             "enum": [
               "open",
@@ -15434,6 +15481,29 @@
               }
             ],
             "title": "Source"
+          },
+          "source_org_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Org Id"
+          },
+          "source_org_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Org Name"
           },
           "status": {
             "enum": [
@@ -19770,6 +19840,108 @@
           }
         },
         "summary": "Update Space",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/spaces/{org_id}/corpora/refresh": {
+      "post": {
+        "description": "Nạp lại mọi corpus Drive của space bằng tài khoản Google của org gốc (§8); trả tóm tắt từng corpus (số tài liệu,\nlỗi), không trả nội dung. Audit `space.corpora_refreshed` ở cả hai org.",
+        "operationId": "refresh_space_corpora",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceCorporaReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Refresh Space Corpora",
         "tags": [
           "admin"
         ]

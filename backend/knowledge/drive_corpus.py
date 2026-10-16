@@ -38,6 +38,7 @@ from integrations.mcp_client import (
 from integrations.mcp_directory import DirectoryError, load_directory
 from knowledge.chunking import Document, clean_heading, corpus_content_hash, document_title
 from knowledge.documents import SourceUnavailable
+from persistence.orgs import root_org
 from persistence.schema import corpus_snapshots, corpus_states
 from template.connectors import McpParams, WorkspaceDriveParams
 from template.model import Corpus, Template
@@ -328,7 +329,9 @@ def refresh_corpus(engine: Engine, template: Template, corpus: Corpus, *, actor:
     source = corpus.source.model_dump(mode="json")
     try:
         params = WorkspaceDriveParams.model_validate(corpus.source.params)
-        loaded = loader.load(template.org_id, params)
+        with engine.connect() as conn:
+            connection = root_org(conn, template.org_id)  # Spec 087 §8: space đọc Drive bằng tài khoản org gốc
+        loaded = loader.load(connection, params)
     except CorpusSourceError as error:
         store.record_failure(template.org_id, corpus.corpus_id, error.code, error.message)
         return {"corpus_id": corpus.corpus_id, "ok": False, "error_code": error.code, "message": error.message}

@@ -1,7 +1,7 @@
 """Route màn Spaces `/api/v1/admin/spaces` (Spec 087 §6): admin org gốc mở và quản lý org con (space).
 
 Mọi route cần `space.manage` trên org gốc của caller; route ghi chỉ chạy ở `local`/`test`/`demo` và cần `Idempotency-Key`.
-Không có route đọc nội dung org con: admin không là thành viên của nó.
+Không có route đọc nội dung org con: admin không là thành viên của nó. Làm mới corpus của space chỉ trả tóm tắt.
 """
 
 from typing import Annotated, Any
@@ -12,7 +12,7 @@ from api.deps import get_services
 from api.dev_identity import verified_user_id
 from api.schemas.common import ErrorBody
 from api.schemas.spaces import (
-    OpenSpaceCommand, SpaceMembersCommand, SpaceReceipt, SpacesView, UpdateSpaceCommand,
+    OpenSpaceCommand, SpaceCorporaReceipt, SpaceMembersCommand, SpaceReceipt, SpacesView, UpdateSpaceCommand,
 )
 from task_services.spaces import SpaceServices
 
@@ -49,3 +49,10 @@ def put_space_members(org_id: SpaceId, body: SpaceMembersCommand, idempotency_ke
                       services: Services) -> SpaceReceipt:
     """Thay người của space (chỉ người của org cha, không gồm người quản lý space); audit `space.members_changed`."""
     return SpaceReceipt.model_validate(SpaceServices(services).put_members(caller, org_id, body, idempotency_key))
+
+
+@router.post("/{org_id}/corpora/refresh", response_model=SpaceCorporaReceipt, responses=ERRORS)
+def refresh_space_corpora(org_id: SpaceId, caller: Caller, services: Services) -> SpaceCorporaReceipt:
+    """Nạp lại mọi corpus Drive của space bằng tài khoản Google của org gốc (§8); trả tóm tắt từng corpus (số tài liệu,
+    lỗi), không trả nội dung. Audit `space.corpora_refreshed` ở cả hai org."""
+    return SpaceCorporaReceipt.model_validate(SpaceServices(services).refresh_corpora(caller, org_id))

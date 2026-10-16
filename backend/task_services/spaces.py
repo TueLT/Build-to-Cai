@@ -10,6 +10,7 @@
   version mới của org con (`TemplateStore.write_space_version`), audit ở cả hai org. Agent mà không ai trong space giữ
   `supervisor_role` thì tắt trong space (không hồ sơ, không routine); role giám sát có nhiều người thì người có id nhỏ
   nhất giám sát (giữ người đang giám sát nếu còn hợp lệ).
+- **Corpus:** làm mới corpus Drive của space là thao tác riêng (`refresh_corpora`), đọc bằng kết nối của org gốc (§8).
 """
 
 import re
@@ -21,11 +22,13 @@ from sqlalchemy import func, insert, select, update
 
 from api.errors import ApiError
 from governance.auth.actions import Action, ResourceType
+from knowledge.drive_corpus import HINTS, WorkspaceDriveLoader, refresh_all
 from persistence.audit import append_audit
 from persistence.schema import (
     member_profiles, orgs, principals, role_memberships, runs, template_current, template_defs, turn_requests,
 )
 from task_services import template_writes as writes
+from task_services.corpora import EmbedderFactory, embedder_from_env
 from task_services.member_admin import load_people_state
 from task_services.platform import Conflict, Denied, NotFound
 from template.definition import SlotError, parse_slots, render_content
@@ -40,9 +43,12 @@ SPACE_ID_MAX = 63
 
 
 class SpaceServices:
-    def __init__(self, services) -> None:
+    def __init__(self, services, *, loader: WorkspaceDriveLoader | None = None,
+                 embedder: EmbedderFactory | None = None) -> None:
         self.services = services
         self.engine = services.engine
+        self._loader = loader or WorkspaceDriveLoader()
+        self._embedder = embedder if embedder is not None else embedder_from_env()
 
     # --- Quyền ---
 
@@ -212,6 +218,27 @@ class SpaceServices:
                                 keep=current)
             return self._write(conn, caller, root, template, users, supervisors, base, "space.members",
                                "space.members_changed", idempotency_key, digest, note="Đổi người của space")
+
+    def refresh_corpora(self, caller: str, org_id: str) -> dict[str, Any]:
+        """Làm mới corpus Drive của space (§6) bằng kết nối của org gốc (§8). Không gọi mạng khi mở/nâng space (bản dựng
+        ghi trong lock org); admin bấm làm mới ở tab Spaces. Chỉ trả tóm tắt, không trả nội dung tài liệu."""
+        context, digest = self._manage(caller, {"operation": "space.corpora_refresh", "org_id": org_id}, write=False)
+        root = context.org_id
+        with self.engine.connect() as conn:
+            found = conn.execute(select(orgs.c.org_id).where(orgs.c.org_id == org_id,
+                                                              orgs.c.parent_org_id == root)).first()
+            pin = current_pin(conn, org_id) if found is not None else None
+            if pin is None:
+                raise NotFound(f"space:{org_id}")
+            template = load_template(conn, org_id, pin.version)
+        summaries = refresh_all(self.engine, template, actor=caller, loader=self._loader, embedder=self._embedder)
+        with self.engine.begin() as conn:
+            self._audit(conn, caller, root, org_id, "space.corpora_refreshed", digest)
+        return {"org_id": org_id, "items": [
+            {"corpus_id": item["corpus_id"], "ok": item["ok"], "snapshot_id": item.get("snapshot_id"),
+             "created": bool(item.get("created")), "documents": item.get("documents"),
+             "error_code": item.get("error_code"), "message": item.get("message"),
+             "hint": HINTS.get(item.get("error_code") or "")} for item in summaries]}
 
     # --- Nội bộ ---
 

@@ -457,6 +457,10 @@ class TemplateStore:
         đã tắt). Routine sinh từ trigger được đồng bộ lại vì người giám sát có thể đổi.
         """
         org_id = template.org_id
+        parent = conn.execute(select(orgs.c.parent_org_id).where(orgs.c.org_id == org_id)).scalar_one_or_none()
+        if parent is not None:
+            # Spec 087 §6: người của space chỉ đổi ở màn Spaces của org cha (giữ hàng rào Q2).
+            raise TemplateManagedByParent(org_id, parent)
         version, digest = _insert_version(conn, template, created_by=created_by, note=note)
         for profile in profiles:
             if profile.kind == "user":

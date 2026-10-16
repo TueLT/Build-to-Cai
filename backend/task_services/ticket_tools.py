@@ -108,9 +108,12 @@ def _comment_line(item: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def _ticket_line(item: dict[str, Any]) -> dict[str, Any]:
-    return {"ticket": item["ref"], "title": item["title"], "type": item["type"], "status": item["status"],
+    line = {"ticket": item["ref"], "title": item["title"], "type": item["type"], "status": item["status"],
             "area": item.get("area"), "created_by": item["created_by_name"], "updated_at": str(item["updated_at"]),
             "resolved_version": item.get("resolved_version"), "latest_comment": _comment_line(item.get("last_comment"))}
+    if item.get("source_org_id"):
+        line["from_space"] = item.get("source_org_name") or item["source_org_id"]  # Spec 087 §9; area theo Template space
+    return line
 
 
 def _ticket_detail(item: dict[str, Any]) -> dict[str, Any]:

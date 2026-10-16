@@ -84,6 +84,9 @@ function TicketDetail({ devUser, number, onChanged }: { devUser: string; number:
           {view.resolved_version != null && (
             <span className="badge green">{t('tickets.resolvedIn', { version: view.resolved_version })}</span>
           )}
+          {view.source_org_name && view.can_manage && (
+            <span className="badge">{t('tickets.fromSpace', { name: view.source_org_name })}</span>
+          )}
         </p>
       </header>
       {actionError && <ApiErrorBanner error={actionError} onRetry={() => setActionError(null)} />}
@@ -266,6 +269,7 @@ export function TicketsView({ devUser, selected, onSelect, draft = null, onDraft
                     <span className="flex flex-wrap gap-x-2 text-[11px] text-[var(--muted-foreground)]">
                       <span>{t(`tickets.types.${item.type}`)}</span>
                       {data?.can_manage && <span>{item.created_by_name}</span>}
+                      {data?.can_manage && item.source_org_name && <span>{t('tickets.fromSpace', { name: item.source_org_name })}</span>}
                       <span>{t('tickets.updatedAt', { time: formatDateTime(item.updated_at) })}</span>
                     </span>
                   </button>

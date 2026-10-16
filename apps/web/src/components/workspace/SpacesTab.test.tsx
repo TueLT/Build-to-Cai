@@ -118,6 +118,21 @@ describe('SpacesTab', () => {
     expect(await screen.findByText('Lớp A')).toBeInTheDocument();
   });
 
+  it('làm mới corpus của space: báo corpus nào chưa nạp được', async () => {
+    const api = stubFetch((url, init) => (url.includes('/corpora/refresh') ? jsonResponse({
+      org_id: SPACE.org_id, items: [
+        { corpus_id: 'tai-lieu', ok: true, created: true, documents: 4 },
+        { corpus_id: 'quy-che', ok: false, created: false, error_code: 'account_not_connected' },
+      ],
+    }) : handler(url, init)));
+    renderWithToaster(<SpacesTab devUser={ADMIN} />);
+    const row = (await screen.findByText('Lớp A')).closest('tr') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Làm mới corpus' }));
+    expect(await screen.findByText('1/2 corpus của Lớp A chưa nạp được: account_not_connected.')).toBeInTheDocument();
+    const [refresh] = api.callsTo('/api/v1/admin/spaces/org-sample-lop-a/corpora/refresh');
+    expect(refresh.method).toBe('POST');
+  });
+
   it('trong một space: báo space không mở được space khác', async () => {
     stubFetch(() => errorResponse(403, 'forbidden', 'Không đủ quyền (space_requires_root_org).'));
     renderWithToaster(<SpacesTab devUser="user-sample-director" />);

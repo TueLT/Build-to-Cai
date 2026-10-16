@@ -3,7 +3,8 @@
 - Quyền: `role.manage` trên `org:<org_id>` (người quản lý role/người của org; không thêm action mới), qua
   `PlatformServices.authorize` có audit, bind digest (email, người). Chạy ở mọi môi trường (production chỉ có đăng nhập
   Google nên admin phải nhập được email).
-- Chỉ người (principal `user` active) của chính org; agent/người lạ → 404.
+- Chỉ người (principal `user` active) của chính org; agent/người lạ → 404. Chỉ ở org gốc: trong space → 409
+  `template_managed_by_parent` (Spec 087 §7, email Google ghi ở org gốc).
 - **Đặt email** (`PUT`): lowercase; email đang thuộc người khác (unique toàn cục) → 409 `google_email_taken`. Đổi email →
   bỏ `sub` đã lưu và thu hồi phiên Google đang mở của người đó (tài khoản cũ không còn khớp). Cùng email → không đổi gì.
   Audit `identity.google_linked`.
@@ -24,9 +25,10 @@ from domain.canonical import content_digest
 from governance.auth.actions import Action, ResourceType
 from persistence.audit import append_audit
 from persistence.google_identities import normalize_email, revoke_sessions
-from persistence.schema import google_identities, principals
+from persistence.schema import google_identities, orgs, principals
 from task_services.members import MemberServices
 from task_services.platform import NotFound, PlatformServices
+from template.store import TemplateManagedByParent
 
 
 def email_taken() -> ApiError:
@@ -42,6 +44,11 @@ class GoogleIdentityServices:
         context = self.services.viewer(caller)
         digest = content_digest({"operation": operation, "member_id": member_id, "email": email})
         self.services.authorize(context, Action.ROLE_MANAGE, ResourceType.ROLE, context.org_id, payload_digest=digest)
+        with self.engine.connect() as conn:
+            parent = conn.execute(select(orgs.c.parent_org_id).where(orgs.c.org_id == context.org_id)).scalar_one_or_none()
+        if parent is not None:
+            # Spec 087 §7: email Google chỉ ghi ở org gốc (một người một dòng cho mọi space).
+            raise TemplateManagedByParent(context.org_id, parent)
         return context, digest
 
     @staticmethod

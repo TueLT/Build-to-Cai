@@ -13,6 +13,10 @@
 - **Thông báo (§9):** ticket mới → mọi người có `ticket.manage`; bình luận/đổi trạng thái → phía bên kia (người gửi ↔ người
   xử lý đã bình luận/đổi trạng thái; chưa có người xử lý → mọi người có `ticket.manage`). Mỗi (sự kiện, người nhận) một
   notification (`source_effect_key`).
+- **Space (Spec 087 §9):** ticket tạo trong org con lưu ở hàng đợi org cha (`org_id` = org cha, `source_org_id` = org con;
+  số `T-n` theo bộ đếm org cha). `ticket.create` vẫn kiểm ở org con, `area` theo Template của org con. Trong org con không ai
+  xử lý ticket (`ticket.manage` chỉ ở org gốc): người gửi xem/bình luận ticket của mình mà chính space đó gửi. Ở org gốc,
+  người không có `ticket.manage` chỉ thấy ticket gửi từ org gốc. Thông báo cho người gửi đi vào org con đã gửi.
 
 Bản tối giản theo spec (bare-bones): không gán người xử lý, không hạn, không độ khẩn, không bộ lọc ngoài trạng thái/từ khóa.
 """
@@ -33,9 +37,10 @@ from governance.auth.actions import Action, ResourceType
 from governance.auth.policy import PrincipalType
 from persistence.audit import append_audit
 from persistence.notifications import next_notification_sequence
+from persistence.orgs import org_tree, root_org
 from persistence.outbox import append_event
 from persistence.schema import (
-    TICKET_STATUSES, TICKET_TYPES, idempotency_keys, messages, notifications, principals, run_steps, runs,
+    TICKET_STATUSES, TICKET_TYPES, idempotency_keys, messages, notifications, orgs, principals, run_steps, runs,
     ticket_comments, ticket_counters, tickets, turn_requests,
 )
 from task_services.platform import Conflict, Denied, NotFound
@@ -133,10 +138,17 @@ class TicketServices:
             return False
         return True
 
+    def _queue(self, org_id: str) -> tuple[str, str | None]:
+        """(org lưu ticket, org con gửi): ticket của space nằm ở hàng đợi org cha (Spec 087 §9); org gốc → (org, None)."""
+        with self.engine.connect() as conn:
+            root = root_org(conn, org_id)
+        return (root, org_id) if root != org_id else (org_id, None)
+
     def access(self, caller: str) -> tuple[Any, bool, bool]:
-        """(context, có `ticket.create`, có `ticket.manage`)."""
+        """(context, có `ticket.create`, có `ticket.manage`). Trong space không ai xử lý ticket (người xử lý ở org cha)."""
         context = self.services.viewer(caller)
-        manage = self._holds(context, Action.TICKET_MANAGE)
+        _, source = self._queue(context.org_id)
+        manage = source is None and self._holds(context, Action.TICKET_MANAGE)
         create = self._holds(context, Action.TICKET_CREATE)
         return context, create, manage
 
@@ -165,8 +177,10 @@ class TicketServices:
         context, create, manage = self.access(caller)
         if not (create or manage):
             raise Denied("ticket_access_denied")
-        row = self._row(context.org_id, number)
-        if row is None or not (manage or row.created_by == caller):
+        store, source = self._queue(context.org_id)
+        row = self._row(store, number)
+        mine = row is not None and row.created_by == caller and row.source_org_id == source
+        if row is None or not (manage or mine):
             if row is not None:
                 self.services.audit_membership_denial(context, "ticket_not_owner", resource_type="ticket",
                                                       resource_id=row.ticket_id)
@@ -213,7 +227,7 @@ class TicketServices:
                idempotency_key: str | None = None) -> dict[str, Any]:
         context = self.services.viewer(caller)
         self.services.authorize(context, Action.TICKET_CREATE, ResourceType.TICKET, context.org_id)
-        org = context.org_id
+        org, source_org = self._queue(context.org_id)
         title, description = (title or "").strip(), (description or "").strip()
         if not title:
             raise TicketError("Thiếu tiêu đề ticket.")
@@ -226,7 +240,7 @@ class TicketServices:
         if type == "wrong_answer" and via_agent_id is not None and not excerpt:
             # §1: ticket "trả lời sai" tạo từ hội thoại phải kèm trích đoạn của câu đó.
             raise TicketError("Ticket wrong_answer tạo từ hội thoại cần excerpt_from (câu hỏi/câu trả lời bị sai).")
-        area = self._check_area(org, area)
+        area = self._check_area(context.org_id, area)
         ticket_id = f"tkt_{uuid.uuid4().hex}"
         request = {"title": title, "type": type, "description": description, "area": area}
         with self.engine.begin() as conn:
@@ -239,12 +253,15 @@ class TicketServices:
             conn.execute(insert(tickets).values(
                 ticket_id=ticket_id, org_id=org, number=number, title=title, type=type,
                 description=description[:TEXT_MAX_CHARS], area=area, excerpt=excerpt, source=source,
-                status="open", created_by=caller))
-            append_audit(conn, org_id=org, actor_id=caller, event="ticket.created", resource_type="ticket",
-                         resource_id=ticket_id, decision="allow", run_id=run_id, agent_id=via_agent_id,
-                         reason_code=type)
+                status="open", created_by=caller, source_org_id=source_org))
+            for audit_org in (org, source_org) if source_org else (org,):
+                append_audit(conn, org_id=audit_org, actor_id=caller, event="ticket.created", resource_type="ticket",
+                             resource_id=ticket_id, decision="allow", run_id=run_id, agent_id=via_agent_id,
+                             reason_code=type)
             _remember(conn, org, caller, "ticket.create", idempotency_key, request, number)
             name = self._name(conn, org, caller)
+            if source_org:
+                name = f"{name}, {self._org_names(conn, {source_org}).get(source_org, source_org)}"
             for recipient in self.managers(org):
                 if recipient != caller:
                     self._notify(conn, org, recipient, kind=NOTIFY_CREATED, number=number,
@@ -261,9 +278,11 @@ class TicketServices:
             raise Denied("ticket_access_denied")
         if status is not None and status not in TICKET_STATUSES:
             raise TicketError(f"status phải là một trong {', '.join(TICKET_STATUSES)}.")
-        statement = select(tickets).where(tickets.c.org_id == context.org_id)
+        store, source = self._queue(context.org_id)
+        statement = select(tickets).where(tickets.c.org_id == store)
         if not manage:
-            statement = statement.where(tickets.c.created_by == caller)
+            statement = statement.where(tickets.c.created_by == caller, tickets.c.source_org_id.is_(None) if source is None
+                                        else tickets.c.source_org_id == source)
         if status:
             statement = statement.where(tickets.c.status == status)
         if query and query.strip():
@@ -275,22 +294,24 @@ class TicketServices:
             max(1, min(limit, LIST_LIMIT)))
         with self.engine.connect() as conn:
             rows = conn.execute(statement).all()
-            latest = self._latest_comments(conn, context.org_id, [row.ticket_id for row in rows])
-            names = self._names(conn, context.org_id, {row.created_by for row in rows}
+            latest = self._latest_comments(conn, store, [row.ticket_id for row in rows])
+            names = self._names(conn, store, {row.created_by for row in rows}
                                 | {item.author_id for item in latest.values()}
                                 | {item.via_agent_id for item in latest.values() if item.via_agent_id})
-        return {"items": [self._summary(row, names, latest.get(row.ticket_id)) for row in rows],
+            spaces = self._org_names(conn, {row.source_org_id for row in rows})
+        return {"items": [self._summary(row, names, latest.get(row.ticket_id), spaces) for row in rows],
                 "can_create": create, "can_manage": manage}
 
     def get(self, caller: str, number: int) -> dict[str, Any]:
         context, row, manage = self._visible(caller, number)
         with self.engine.connect() as conn:
             comments = conn.execute(select(ticket_comments).where(
-                ticket_comments.c.org_id == context.org_id, ticket_comments.c.ticket_id == row.ticket_id)
+                ticket_comments.c.org_id == row.org_id, ticket_comments.c.ticket_id == row.ticket_id)
                 .order_by(ticket_comments.c.created_seq)).all()
-            names = self._names(conn, context.org_id, {row.created_by} | {item.author_id for item in comments}
+            names = self._names(conn, row.org_id, {row.created_by} | {item.author_id for item in comments}
                                 | {item.via_agent_id for item in comments if item.via_agent_id})
-        detail = self._summary(row, names, comments[-1] if comments else None)
+            spaces = self._org_names(conn, {row.source_org_id})
+        detail = self._summary(row, names, comments[-1] if comments else None, spaces)
         detail.update(description=row.description, excerpt=row.excerpt, source=row.source,
                       comments=[self._comment(item, names) for item in comments],
                       can_manage=manage, can_comment=True)
@@ -306,10 +327,10 @@ class TicketServices:
             raise TicketError("Bình luận trống.")
         request = {"ticket": row.ticket_id, "text": body}
         with self.engine.begin() as conn:
-            if _replay(conn, context.org_id, caller, "ticket.comment", idempotency_key, request) is not None:
+            if _replay(conn, row.org_id, caller, "ticket.comment", idempotency_key, request) is not None:
                 return self.get(caller, number)
-            _remember(conn, context.org_id, caller, "ticket.comment", idempotency_key, request, number)
-            self._add(conn, context.org_id, row, caller, "comment", body[:TEXT_MAX_CHARS], via_agent_id=via_agent_id,
+            _remember(conn, row.org_id, caller, "ticket.comment", idempotency_key, request, number)
+            self._add(conn, row.org_id, row, caller, "comment", body[:TEXT_MAX_CHARS], via_agent_id=via_agent_id,
                       run_id=run_id, event="ticket.commented")
         return self.get(caller, number)
 
@@ -317,6 +338,11 @@ class TicketServices:
                    run_id: str | None = None) -> dict[str, Any]:
         context, row, manage = self._visible(caller, number)
         if not manage:
+            if row.org_id != context.org_id:
+                # Spec 087 §9: ticket của space do org cha xử lý.
+                self.services.audit_membership_denial(context, "ticket_managed_by_parent", resource_type="ticket",
+                                                      resource_id=row.ticket_id)
+                raise Denied("ticket_managed_by_parent")
             self.services.authorize(context, Action.TICKET_MANAGE, ResourceType.TICKET, context.org_id)
         if status not in TICKET_STATUSES:
             raise TicketError(f"status phải là một trong {', '.join(TICKET_STATUSES)}.")
@@ -374,7 +400,9 @@ class TicketServices:
                    "status": f"{ref}: {name} — {body.lower()}",
                    "resolution": f"{ref}: {body.lower()}"}[kind]
         for recipient in self._other_side(conn, org, row, actor):
-            self._notify(conn, org, recipient, kind=NOTIFY_UPDATED, number=row.number,
+            # Người gửi từ space nhận thông báo trong space đó (Spec 087 §9).
+            target = row.source_org_id if row.source_org_id and recipient == row.created_by else org
+            self._notify(conn, target, recipient, kind=NOTIFY_UPDATED, number=row.number,
                          key=f"{NOTIFY_UPDATED}:{comment_id}", summary=summary, correlation=run_id)
         return comment_id
 
@@ -410,12 +438,24 @@ class TicketServices:
 
     @staticmethod
     def _names(conn, org: str, ids: set[str]) -> dict[str, str]:
+        """Tên theo org lưu ticket; id chỉ có ở space (agent của space viết thay người gửi) lấy tên trong cây org."""
         ids = {item for item in ids if item}
         if not ids:
             return {}
-        return {row.principal_id: row.display_name or row.principal_id for row in conn.execute(
-            select(principals.c.principal_id, principals.c.display_name).where(
-                principals.c.org_id == org, principals.c.principal_id.in_(sorted(ids))))}
+        rows = conn.execute(select(principals.c.org_id, principals.c.principal_id, principals.c.display_name).where(
+            principals.c.org_id.in_(sorted(org_tree(conn, org))), principals.c.principal_id.in_(sorted(ids)))).all()
+        names: dict[str, str] = {}
+        for row in sorted(rows, key=lambda item: item.org_id == org):  # dòng của chính org ghi sau cùng, được ưu tiên
+            names[row.principal_id] = row.display_name or row.principal_id
+        return names
+
+    @staticmethod
+    def _org_names(conn, ids: set[str | None]) -> dict[str, str]:
+        ids = {item for item in ids if item}
+        if not ids:
+            return {}
+        return {row.org_id: row.name or row.org_id for row in conn.execute(
+            select(orgs.c.org_id, orgs.c.name).where(orgs.c.org_id.in_(sorted(ids))))}
 
     def _name(self, conn, org: str, principal_id: str) -> str:
         return self._names(conn, org, {principal_id}).get(principal_id, principal_id)
@@ -436,11 +476,13 @@ class TicketServices:
                 "via_agent_name": names.get(row.via_agent_id, row.via_agent_id) if row.via_agent_id else None,
                 "kind": row.kind, "text": row.text, "created_at": row.created_at}
 
-    def _summary(self, row, names: dict[str, str], latest) -> dict[str, Any]:
+    def _summary(self, row, names: dict[str, str], latest, spaces: dict[str, str] | None = None) -> dict[str, Any]:
         return {"ticket_id": row.ticket_id, "number": row.number, "ref": ticket_ref(row.number), "title": row.title,
                 "type": row.type, "status": row.status, "area": row.area, "created_by": row.created_by,
                 "created_by_name": names.get(row.created_by, row.created_by), "created_at": row.created_at,
                 "updated_at": row.updated_at, "resolved_version": row.resolved_version,
+                "source_org_id": row.source_org_id,
+                "source_org_name": (spaces or {}).get(row.source_org_id, row.source_org_id) if row.source_org_id else None,
                 "last_comment": self._comment(latest, names) if latest is not None else None}
 
 
