@@ -1,6 +1,6 @@
 # SPEC 027 — Telegram gateway: truy cập platform qua Telegram Bot (DM / Group)
 
-- Trạng thái: **Legacy, ngừng hoạt động (owner, 16/10/2026).** Telegram gateway đã tháo khỏi app: route `/api/v1/telegram/*` không gắn vào `api.main`, bỏ `npm run dev:telegram` và tiến trình Telegram trong `dev:all`, web không còn trang `/telegram` (panel liên kết đã xóa, xem git history). Code backend còn ở `backend/gateways/telegram/`, `backend/api/telegram.py`, `backend/task_services/telegram_identity.py` và bảng `channel_identities`; test của code đó tự gắn router. Spec mới không làm gì cho Telegram.
+- Trạng thái: **Legacy, ngừng hoạt động (owner, 16/10/2026).** Telegram gateway đã tháo khỏi app: route `/api/v1/telegram/*` không gắn vào `api.main`, bỏ `npm run dev:telegram` và tiến trình Telegram trong `dev:all`, web không còn trang `/telegram` (panel liên kết đã xóa, xem git history). Code backend còn ở `backend/gateways/telegram/`, `backend/api/telegram.py`, `backend/task_services/telegram_identity.py` và bảng `channel_identities`; test của code đó tự gắn router. Principal `user-telegram-gateway-fleet` đã gỡ khỏi people file Green SM cùng hai test riêng của org-green-sm; principal `user-telegram-gateway` của fixture test vẫn giữ cho test legacy. Spec mới không làm gì cho Telegram.
 - Trạng thái cũ: Draft — các decision kiến trúc đã chốt trong buổi grilling 29/09/2026 (xem [ADR 012](../decisions/012-telegram-gateway.md)); chờ review PR
 - Issue/PR: PR nhánh `feat/telegram-gateway`
 - Owner và nhóm phối hợp: BE (gateway + platform routes); FE hỗ trợ trang linking
