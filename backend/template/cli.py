@@ -164,13 +164,9 @@ def _create_org(args) -> int:
             raise OrgCreateError(f"Org {args.org} đã có Template (version {pin.version}); không tạo lại")
         if owner is not None:
             raise OrgCreateError(f"Email {email} đã được gán cho {owner.principal_id} (org {owner.org_id})")
-        try:
-            result = TemplateStore(engine).seed(template, profiles, created_by=args.actor, definition=definition,
-                                                slot_values={})
-        except PrincipalConflict as exc:
-            # Id agent còn là danh tính toàn cục tới khi principals có khóa (org_id, principal_id) (Spec 087 §7).
-            raise OrgCreateError(f"{exc}. Id agent của Template khởi đầu đang dùng ở org khác: mỗi deployment chỉ tạo "
-                                 "được một org từ Template này cho tới khi Spec 087 giai đoạn 2 đổi khóa principals") from None
+        # Spec 087 §7: principals có khóa (principal_id, org_id), nên nhiều org dùng chung id agent của Template này.
+        result = TemplateStore(engine).seed(template, profiles, created_by=args.actor, definition=definition,
+                                            slot_values={})
         if email is not None:
             with engine.begin() as conn:
                 conn.execute(insert(google_identities).values(
