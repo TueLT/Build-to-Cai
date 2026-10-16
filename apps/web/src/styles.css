@@ -455,6 +455,29 @@ a:focus-visible,
 .mention.mention-agent { color: var(--mention); }
 [data-theme="dark"] .mention.mention-agent { color: var(--mention-dark, var(--mention)); }
 
+/* Chip trong chữ của agent (Spec 082, 083): agent dùng kiểu @nhắc ở trên (chữ màu mascot, không "@"); skill, ticket, việc,
+   trang trong app là nhãn nhỏ có icon. `proposed`: thực thể mới chỉ có trong đề xuất Template đang chờ (viền đứt). */
+.entity-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .25em;
+  padding: 0 .4em;
+  border-radius: 6px;
+  font-weight: var(--font-weight-medium);
+  color: var(--foreground);
+  background: var(--secondary);
+  overflow-wrap: anywhere;
+}
+.entity-chip svg { flex: none; align-self: center; color: var(--muted-foreground); }
+button.entity-chip, button.mention.entity-agent { cursor: pointer; }
+button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: underline; }
+.entity-chip.proposed, .mention.entity-agent.proposed {
+  border: 1px dashed var(--muted-foreground);
+  border-radius: 6px;
+  padding: 0 .35em;
+  background: transparent;
+}
+
 /* Markdown do agent viết (common/Markdown.tsx): code trong dòng và màu cú pháp của khối code (class hljs-*). */
 .markdown :not(pre) > code {
   font-size: .86em;

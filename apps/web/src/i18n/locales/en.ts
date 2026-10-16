@@ -22,12 +22,18 @@ export const en: Translations = {
     jumpToQuestion: 'Go to the question',
     more: 'More',
     handoffState: '{{name}} · {{state}}',
-    // Feedback #3: effect outcome on the approval card / auto-approval item.
+    // Feedback #3: effect outcome on the approval card / auto-approval item. Spec 081: outcome · decision on one line.
     outcome: {
       applied: 'Done',
+      // Approved but the run has not finished yet: "In progress · approved by you".
+      running: 'In progress',
       sentTo: 'Sent to {{name}}',
+      // After "Sent to <name>": "Sent to X · waiting for X to accept · approved by you".
+      waitingAccept: 'waiting for {{name}} to accept',
       accepted: '{{name}} accepted',
       done: '{{name}} finished',
+      // Auto-approval item with an outcome: "✓ Done · auto-approved by your rules · See why".
+      autoApproved: 'auto-approved by your rules',
     },
   },
   // Room round 2 (items C/E): the turn line says in words what was done — "Assigned 1 task to A02 · searched 1 document · 4 min".
@@ -1601,6 +1607,14 @@ export const en: Translations = {
     editorLabel: 'Memory file content',
     indexLimits: 'Read limits of {{path}}: {{lines}} lines / {{chars}} chars (the head is injected into the agent\'s context).',
   },
+  // Spec 082: agent/skill chips in agent text.
+  entityChips: {
+    proposedTitle: 'Proposed, not created yet: {{name}}',
+    proposedRegion: 'Proposed {{name}}',
+    proposedBadge: 'Proposed',
+    proposedIntro: 'This agent only exists in a Template change that has not been approved yet. Its configuration once approved:',
+    openApproval: 'Open approval card',
+  },
   inspector: {
     openSourceConversation: 'Open source conversation',
     openSourceConversationHint: 'Open the conversation this task came from',
@@ -1958,11 +1972,18 @@ export const en: Translations = {
       waitingAnswer: 'Waiting for {{name}} to answer',
       waitingApproval: 'Waiting for {{name}} to approve',
       answer: 'Answer',
-      // Spec 054 §6: an approval message that has a decision (for the message's own proposal).
+      // Spec 054 §6: an approval message that has a decision (for the message's own proposal). Spec 081: the decision sits
+      // on the status line at the bottom of the card — after the outcome: "✓ Done · approved by you"; with no outcome it
+      // leads the line (`lead`): "✕ Rejected by you".
       decided: {
         approve: 'approved by {{name}}',
-        reject: 'rejected by {{name}}',
-        revise: '{{name}} asked for changes',
+        lead: {
+          approve: 'Approved by {{name}}',
+          reject: 'Rejected by {{name}}',
+          revise: 'Changes requested by {{name}}',
+        },
+        // The viewer when the decision leads the line; after the outcome `approvalDialog.you` is used.
+        leadYou: 'you',
       },
     },
     // Spec 054 §3b: progress note of the root agent (light message in the timeline).

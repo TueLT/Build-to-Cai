@@ -9,6 +9,8 @@ Mỗi principal được liên kết có tối đa một task relay:
   định (quyết định vẫn làm ở web, ADR 012 D7).
 - Stream lỗi → fallback polling tin nhắn rồi reconnect (đúng quy tắc SSE hiện hành).
 - Chỉ relay conversation do gateway tạo (`thread_of_conversation`); tin của chính user không relay.
+- Link tới trang của app (Spec 083, `[nhãn](cai:…)`) không lộ `cai:` thô: tin đã lưu (đã kiểm ở backend) thành
+  `nhãn (<CAI_WEB_BASE_URL>/<path>)`, hoặc chỉ nhãn khi không có base URL; bản nháp "đang gõ" (chưa kiểm) chỉ còn nhãn.
 """
 
 import asyncio
@@ -17,6 +19,7 @@ from typing import Any
 
 import httpx
 
+from domain.app_links import draft_links, plain_links
 from domain.message_report import text_with_report
 from gateways.telegram.inbound import chunk_text
 from gateways.telegram.platform_client import PlatformClient, PlatformError, StreamFrame
@@ -136,7 +139,7 @@ class OutboundRelay:
                 text = text_with_report(message.get("text"), message.get("report"))
                 if message.get("author_ref") == thread.principal_id or not text:
                     continue
-                await self._deliver_agent_message(thread, text)
+                await self._deliver_agent_message(thread, plain_links(text, self._web_base_url))
 
     async def _deliver_agent_message(self, thread: Thread, text: str) -> None:
         """`message.created` thay thế phần draft tạm (Spec 021): có draft thì edit thành bản cuối."""
@@ -165,15 +168,15 @@ class OutboundRelay:
             thread.draft_text = ""
             return
         thread.draft_text += data.get("delta", "")
-        if thread.draft_message_id is None and thread.draft_text:
-            sent = await asyncio.to_thread(self._transport.send_message, thread.chat_id,
-                                           thread.draft_text[:80] or "…")
+        shown = draft_links(thread.draft_text)
+        if thread.draft_message_id is None and shown:
+            sent = await asyncio.to_thread(self._transport.send_message, thread.chat_id, shown[:80] or "…")
             thread.draft_message_id = sent["message_id"]
             thread.draft_last_edit = time.monotonic()
             return
         due = time.monotonic() - thread.draft_last_edit >= self._edit_interval
-        if thread.draft_message_id is not None and len(thread.draft_text) <= MAX_TEXT_CHARS and due:
-            await self._edit(thread, thread.draft_message_id, thread.draft_text)
+        if thread.draft_message_id is not None and len(shown) <= MAX_TEXT_CHARS and due:
+            await self._edit(thread, thread.draft_message_id, shown)
             thread.draft_last_edit = time.monotonic()
 
     # --- Gửi/sửa + fallback polling ---
