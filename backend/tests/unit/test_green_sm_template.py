@@ -413,7 +413,8 @@ def test_effects_skills_and_shift_start_triggers(loaded):
     assert set(members[A01].skills) == {"planning-work", "analyzing-kpi-root-causes", "scheduling-maintenance", *WS_SKILLS,
                                         *OFFICE_SKILLS, "filing-tickets", "scheduling-meetings", "scheduling-routines",
                                         "building-dashboards", "rendering-artifacts"}
-    assert members[PA].skills == ("handling-tickets", "administering-template", "onboarding-teams") and not members[PA].effects
+    assert members[PA].skills == ("handling-tickets", "administering-template", "onboarding-teams",
+                                  "creating-skills") and not members[PA].effects
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
         A02: ("computing-vehicle-metrics", *WS_SKILLS, *OFFICE_SKILLS),
         A03: ("computing-charging-metrics", *WS_SKILLS, *OFFICE_SKILLS),

@@ -371,6 +371,9 @@ messages.append_constraint(CheckConstraint(_in("visibility", MESSAGE_VISIBILITIE
 # Có `shared_by` thì người xem thiếu quyền nguồn vẫn đọc chữ của câu trả lời (nguồn, báo cáo, file vẫn ẩn theo quyền từng người).
 messages.append_column(Column("shared_by", Text))
 messages.append_column(Column("shared_at", TIMESTAMP(timezone=True)))
+# Spec 086 (migration 0072): câu hỏi trắc nghiệm của tin câu hỏi (`wait:`) — danh sách `ChoiceQuestion`; NULL với tin khác
+# và tin cũ. `text` vẫn chỉ là câu dẫn.
+messages.append_column(Column("choices", JSONB()))
 
 # Intake dedupe (Spec 003 §2): cùng key + payload trả kết quả cũ, khác payload là conflict.
 idempotency_keys = Table(
@@ -669,6 +672,9 @@ run_replies = Table(
     _same_org_fk(["message_id"], "messages", ["message_id"]),
     _same_org_fk(["actor_id"], "principals", ["principal_id"]),
 )
+# Spec 086 (migration 0072): lựa chọn trên thẻ trắc nghiệm (`[{question_index, selected, other_text}]`, đã kiểm theo câu
+# đã hỏi); NULL với reply bằng chữ. Chữ của tin trả lời do server dựng từ đây.
+run_replies.append_column(Column("choice_answers", JSONB()))
 
 # Tranh luận có điều phối (Spec 019, migration 0022): một dòng theo run moderator + lập luận bất biến
 # theo (vòng, participant) để hiển thị và audit. Trạng thái nguồn nằm ở checkpoint của run; bảng này là

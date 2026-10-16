@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
+from domain.choices import MAX_QUESTIONS as MAX_CHOICE_QUESTIONS, ChoiceQuestion
 from memory.model import MemoryCommand
 
 
@@ -1128,11 +1129,16 @@ class HumanRequestOutcome(_Model):
     # Review UX 04/10 (#4): resource bị từ chối (`<loại>:<id>`) khi platform (kiểm context) dừng run chờ quyền; để câu chờ
     # quyền nêu nguồn thiếu. Chỉ trusted adapter điền; không nằm trong schema output của model.
     access_refs: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+    # Spec 086: câu hỏi trắc nghiệm của `ask_requester`/`ask_member` (1–4 câu); `question` là câu dẫn của thẻ. Chỉ trusted
+    # adapter (protocol native) điền; None = câu hỏi chữ như cũ.
+    choices: list[ChoiceQuestion] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _approval_needs_proposal(self) -> "HumanRequestOutcome":
         if self.wait_reason == "input" and not (self.question or "").strip():
             raise ValueError("wait_reason=input cần câu hỏi")
+        if self.choices is not None and (self.wait_reason != "input" or not 1 <= len(self.choices) <= MAX_CHOICE_QUESTIONS):
+            raise ValueError(f"choices chỉ dùng với wait_reason=input, 1–{MAX_CHOICE_QUESTIONS} câu")
         if self.wait_reason == "approval" and self.proposal is None:
             raise ValueError("wait_reason=approval cần proposal")
         if self.addressee is not None and self.wait_reason != "input":

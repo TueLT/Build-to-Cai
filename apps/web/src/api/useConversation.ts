@@ -6,7 +6,8 @@ import {
   ApiError, cancelRequest, cancelWaitingRequest, createConversation, pauseRequest, postMessage, postRunGuidance, postRunReply,
   listAgentThreads, listMessages, listRequests, loadRunTree, resumeRequest, stopRun as stopRunRequest,
   uploadConversationFile, POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
-  type AgentThreadSummary, type ConversationFileView, type ConversationView, type DebateJudgmentCommand, type Message, type RequestView,
+  type AgentThreadSummary, type ChoiceAnswerCommand, type ConversationFileView, type ConversationView, type DebateJudgmentCommand,
+  type Message, type RequestView,
   type RunView,
 } from './client';
 import { TERMINAL_REQUEST_STATUSES, TERMINAL_RUN_STATUSES } from '../components/workspace/apiLabels';
@@ -323,16 +324,22 @@ export function useConversation(
     }
   }, [conversation, targetAgentId, devUser, startPolling, uploading, readyRefs.join(',')]);
 
-  /** `judgment` (Spec 019): phân xử có cấu trúc cho wait phân xử tranh luận; reply thường không gửi. */
-  const replyToRun = useCallback(async (run: RunView, text: string, judgment?: DebateJudgmentCommand) => {
-    if (busy.current || uploading || !run.wait_id || !run.wait_revision) return;
-    const attachmentRefs = judgment ? [] : readyRefs;
+  /** `reply`: chữ, hoặc câu trả lời của thẻ trắc nghiệm (Spec 086: gửi `choice_answers` thay `text`, không kèm file đang
+   * soạn). `judgment` (Spec 019): phân xử có cấu trúc cho wait phân xử tranh luận; reply thường không gửi. Trả lỗi của lần
+   * gửi (null = đã gửi hoặc không gửi); lỗi của thẻ trắc nghiệm do thẻ tự hiện, không lên banner chung. */
+  const replyToRun = useCallback(async (run: RunView, reply: string | ChoiceAnswerCommand[],
+    judgment?: DebateJudgmentCommand): Promise<ApiError | null> => {
+    const choiceAnswers = typeof reply === 'string' ? null : reply;
+    if (busy.current || (uploading && !choiceAnswers) || !run.wait_id || !run.wait_revision) return null;
+    const attachmentRefs = judgment || choiceAnswers ? [] : readyRefs;
     busy.current = true;
     const current = generation.current;
     setSending(true); setError(null);
     try {
       await postRunReply(run.run_id, {
-        wait_id: run.wait_id, wait_revision: run.wait_revision, text, ...(judgment ? { judgment } : {}),
+        wait_id: run.wait_id, wait_revision: run.wait_revision,
+        ...(choiceAnswers ? { choice_answers: choiceAnswers } : { text: reply as string }),
+        ...(judgment ? { judgment } : {}),
         ...(attachmentRefs.length ? { attachment_refs: attachmentRefs } : {}),
       }, { devUser });
       if (current === generation.current) {
@@ -340,8 +347,11 @@ export function useConversation(
         setPendingWait({ runId: run.run_id, waitId: run.wait_id, revision: run.wait_revision });
         startPolling();
       }
+      return null;
     } catch (cause) {
-      if (current === generation.current) setError(asApiError(cause));
+      const error = asApiError(cause);
+      if (current === generation.current && !choiceAnswers) setError(error);
+      return error;
     } finally {
       if (current === generation.current) { busy.current = false; setSending(false); }
     }

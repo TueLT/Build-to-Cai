@@ -1,11 +1,13 @@
 """Request body của mutation REST (Spec 004 §2); client không khai intent/quyền."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
 from api.schemas.common import CommandModel, OpaqueId, Revision, Version
 from api.schemas.enums import DecisionChoice
+from domain.choices import MAX_OPTIONS as MAX_CHOICE_OPTIONS, MAX_QUESTIONS as MAX_CHOICE_QUESTIONS
+from domain.choices import OTHER_TEXT_MAX_CHARS
 
 
 class CreateConversationCommand(CommandModel):
@@ -89,13 +91,37 @@ class DebateJudgmentCommand(CommandModel):
         return self
 
 
+class ChoiceAnswerCommand(CommandModel):
+    """Câu trả lời cho một câu của thẻ trắc nghiệm (Spec 086 §3); server kiểm theo đúng câu đã hỏi."""
+
+    question_index: int = Field(ge=0, le=MAX_CHOICE_QUESTIONS - 1)
+    # Chỉ số phương án (0-based); câu chọn một có đúng một lựa chọn (một phương án hoặc `other_text`).
+    selected: list[Annotated[int, Field(ge=0, le=MAX_CHOICE_OPTIONS - 1)]] = Field(default_factory=list,
+                                                                                   max_length=MAX_CHOICE_OPTIONS)
+    # Chữ của phương án "Khác: …".
+    other_text: str | None = Field(default=None, max_length=OTHER_TEXT_MAX_CHARS)
+
+
 class RunReplyCommand(CommandModel):
+    """`text` (trả lời bằng chữ) hoặc `choice_answers` (Spec 086: bấm phương án trên thẻ trắc nghiệm; server dựng chữ của
+    tin trả lời), không gửi cả hai."""
+
     wait_id: OpaqueId
     wait_revision: Revision
-    text: str = Field(min_length=1)
+    text: str | None = Field(default=None, min_length=1)
     attachment_refs: list[OpaqueId] = Field(default_factory=list)
     # Chỉ cho wait phân xử tranh luận (Spec 019); reply thường không gửi field này.
     judgment: DebateJudgmentCommand | None = None
+    choice_answers: list[ChoiceAnswerCommand] | None = Field(default=None, min_length=1,
+                                                             max_length=MAX_CHOICE_QUESTIONS)
+
+    @model_validator(mode="after")
+    def _text_or_choices(self) -> "RunReplyCommand":
+        if (self.text is None) == (self.choice_answers is None):
+            raise ValueError("gửi text hoặc choice_answers (đúng một trong hai)")
+        if self.choice_answers is not None and self.judgment is not None:
+            raise ValueError("choice_answers không dùng cho wait phân xử tranh luận")
+        return self
 
 
 class SubmitTaskResultCommand(CommandModel):

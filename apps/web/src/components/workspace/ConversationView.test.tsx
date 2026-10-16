@@ -2422,3 +2422,107 @@ describe('ConversationView — nút giao việc trong artifact (Spec 068 §7.5)'
     expect(onSendMessage).not.toHaveBeenCalled();
   });
 });
+
+describe('Spec 086: thẻ trắc nghiệm trong tin câu hỏi', () => {
+  const OTHER = 'user-sample-reviewer';
+  const OBSERVER = 'user-sample-observer';
+  const CHOICES = [{ header: 'Kho', question: 'Kiểm kho nào trước?',
+    options: [{ label: 'Kho A', description: 'Gần cảng' }, { label: 'Kho B', recommended: true }] }];
+  const waiting = (overrides: Partial<RunView> = {}) => run({ status: 'waiting_human', wait_reason: 'input',
+    wait_id: 'run-1:input:1', wait_revision: 1, ...overrides });
+  const question = (overrides: Partial<Message> = {}) => message({ message_id: 'msg:run-1:wait:run-1:input:1:1',
+    author_ref: AGENT, kind: 'question', sequence: 2, run_id: 'run-1', text: 'Cần chốt kho trước khi kiểm.',
+    choices: CHOICES, ...overrides });
+  const card = () => screen.getByTestId('ask-card');
+  const choiceCard = () => within(card()).getByTestId('choice-card');
+
+  it('chat riêng: bấm phương án trên thẻ → một reply `choice_answers`; "Hoặc trả lời bằng chữ" thay nút "Trả lời"', async () => {
+    const onChoiceReply = vi.fn(async () => null);
+    const onReply = vi.fn();
+    const asking = waiting();
+    view({ history: [USER_MESSAGE, question()], requests: [REQUEST], runs: { 'run-1': asking }, onChoiceReply, onReply });
+    expect(card()).toHaveAttribute('data-active', 'true');
+    expect(card()).toHaveTextContent('Cần bạn trả lời');
+    expect(card()).toHaveTextContent('Cần chốt kho trước khi kiểm.');
+    expect(choiceCard()).toHaveTextContent('Kiểm kho nào trước?');
+    expect(within(card()).queryByRole('button', { name: 'Trả lời' })).toBeNull();
+
+    fireEvent.click(within(choiceCard()).getByRole('button', { name: 'Hoặc trả lời bằng chữ' }));
+    expect(screen.getByRole('combobox', { name: 'Trả lời câu hỏi của agent' })).toHaveFocus();
+    await act(async () => { fireEvent.click(within(choiceCard()).getByRole('button', { name: /^Kho B/ })); });
+    expect(onChoiceReply).toHaveBeenCalledTimes(1);
+    expect(onChoiceReply).toHaveBeenCalledWith(asking, [{ question_index: 0, selected: [1] }]);
+    expect(onReply).not.toHaveBeenCalled();
+  });
+
+  it('đang gửi trả lời (replyPending): thẻ khóa', () => {
+    view({ history: [USER_MESSAGE, question()], requests: [REQUEST], runs: { 'run-1': waiting() },
+      onChoiceReply: vi.fn(async () => null), replyPending: true });
+    expect(within(choiceCard()).getByRole('button', { name: /^Kho A/ })).toBeDisabled();
+  });
+
+  it('đã trả lời: thẻ gọn còn câu dẫn; tin trả lời server dựng hiện ngay dưới', () => {
+    const reply = message({ message_id: 'msg-reply', text: 'Kho: Kho B', sequence: 3, run_id: 'run-1' });
+    view({ history: [USER_MESSAGE, question(), reply], requests: [REQUEST], runs: { 'run-1': run() },
+      onChoiceReply: vi.fn(async () => null) });
+    expect(card()).toHaveAttribute('data-active', 'false');
+    expect(card()).toHaveTextContent(/Cần chốt kho trước khi kiểm\.$/);
+    expect(card()).not.toHaveTextContent('Kiểm kho nào trước?');
+    expect(screen.queryByTestId('choice-card')).toBeNull();
+    expect(screen.getAllByTestId('message-text').map((node) => node.textContent)).toContain('Kho: Kho B');
+  });
+
+  it('không có `onChoiceReply`: thẻ chỉ xem, nút "Trả lời" như cũ', () => {
+    view({ history: [USER_MESSAGE, question()], requests: [REQUEST], runs: { 'run-1': waiting() } });
+    expect(choiceCard()).toHaveAttribute('data-readonly', 'true');
+    expect(within(card()).getByRole('button', { name: 'Trả lời' })).toBeInTheDocument();
+  });
+
+  describe('phòng (`ask_member`)', () => {
+    const roomConversation = { conversation_id: 'conv-1', target_agent_id: AGENT, created_at: '2026-09-25T00:00:00Z',
+      title: null, version: 1, kind: 'room', room_id: 'phong-mau' } as Props['conversation'];
+    const ROOM = { room_id: 'phong-mau', name: 'Phòng mẫu', lead_agent_id: AGENT, agent_ids: [], conversation_id: 'conv-1',
+      members: [
+        { principal_id: MANAGER, display_name: 'Trưởng vận hành kho', color_index: 2, position: 'Quản lý kho' },
+        { principal_id: OTHER, display_name: 'Người duyệt mẫu', color_index: 4, position: 'Duyệt' },
+        { principal_id: OBSERVER, display_name: 'Người xem mẫu', color_index: 5, position: 'Xem' },
+      ] } as unknown as Props['room'];
+    const asking = waiting({ wait_id: 'run-1:member:1', wait_addressee: OTHER });
+    const memberQuestion = question({ message_id: 'msg:run-1:wait:run-1:member:1:1', addressed_to: [`user:${OTHER}`] });
+    const persona = (id: string) => DEV_PERSONAS[id] ?? { ...DEV_PERSONAS[MANAGER], id };
+    const roomView = (viewer: string, extra: Partial<Props> = {}) => view({ conversation: roomConversation, room: ROOM,
+      history: [USER_MESSAGE, memberQuestion], requests: [REQUEST], runs: { 'run-1': asking },
+      currentPersona: persona(viewer), onChoiceReply: vi.fn(async () => null), ...extra });
+
+    it('người được hỏi bấm được phương án', async () => {
+      const onChoiceReply = vi.fn(async () => null);
+      roomView(OTHER, { onChoiceReply });
+      expect(card()).toHaveTextContent('Cần bạn trả lời');
+      expect(within(card()).queryByRole('button', { name: 'Trả lời' })).toBeNull();
+      await act(async () => { fireEvent.click(within(choiceCard()).getByRole('button', { name: /^Kho A/ })); });
+      expect(onChoiceReply).toHaveBeenCalledWith(asking, [{ question_index: 0, selected: [0] }]);
+    });
+
+    it('requester bấm được (trả lời thay), vẫn có "Trả lời thay" và "Bỏ chờ"', async () => {
+      const onChoiceReply = vi.fn(async () => null);
+      const onReply = vi.fn();
+      roomView(MANAGER, { onChoiceReply, onReply });
+      expect(card()).toHaveTextContent(`Đang chờ ${OTHER} trả lời`);
+      const actions = screen.getByTestId('member-question-actions');
+      expect(within(actions).getByRole('button', { name: 'Trả lời thay' })).toBeInTheDocument();
+      // "Trả lời thay" đã gắn khung soạn: thẻ không lặp dòng "Hoặc trả lời bằng chữ".
+      expect(within(choiceCard()).queryByRole('button', { name: 'Hoặc trả lời bằng chữ' })).toBeNull();
+      await act(async () => { fireEvent.click(within(choiceCard()).getByRole('button', { name: /^Kho B/ })); });
+      expect(onChoiceReply).toHaveBeenCalledWith(asking, [{ question_index: 0, selected: [1] }]);
+      fireEvent.click(within(actions).getByRole('button', { name: 'Bỏ chờ' }));
+      expect(onReply).toHaveBeenCalledWith(asking, expect.stringContaining(`Không có câu trả lời của ${OTHER}`));
+    });
+
+    it('thành viên khác chỉ xem câu hỏi và phương án, không có nút', () => {
+      roomView(OBSERVER);
+      expect(choiceCard()).toHaveAttribute('data-readonly', 'true');
+      expect(choiceCard()).toHaveTextContent('Kiểm kho nào trước?');
+      expect(within(card()).queryAllByRole('button')).toHaveLength(0);
+    });
+  });
+});

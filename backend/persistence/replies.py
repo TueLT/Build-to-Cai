@@ -55,11 +55,13 @@ class RunReplyStore:
         correlation_id: str,
         judgment: dict | None = None,
         attachment_refs: list[str] | None = None,
+        choice_answers: list[dict] | None = None,
     ) -> ReplyResult:
         """Ghi message + reply + outbox trong một transaction.
 
         `judgment` (Spec 019): phân xử có cấu trúc cho wait phân xử tranh luận; NULL với reply thường.
         `attachment_refs` (Spec 026): file của chính hội thoại đính kèm reply (service đã kiểm).
+        `choice_answers` (Spec 086): lựa chọn trên thẻ trắc nghiệm (service đã kiểm); NULL với reply bằng chữ.
         """
         try:
             with self._engine.begin() as conn:
@@ -100,6 +102,7 @@ class RunReplyStore:
                         actor_id=actor_id,
                         message_id=message_id,
                         judgment=judgment,
+                        choice_answers=choice_answers,
                     )
                 )
                 conn.execute(

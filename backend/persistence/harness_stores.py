@@ -138,6 +138,7 @@ class PgRunStore:
         # Spec 054 §4: chữ của tin là câu trả lời (`summary`, render markdown); observation/giả thuyết/giới hạn là dữ
         # liệu cấu trúc `messages.report` (web hiện trong "Chi tiết & nguồn"), không nối vào chữ.
         report = None
+        choices = None
         if row.status == "succeeded":
             body = output.get("summary")
             report = message_report(output.get("report"))
@@ -170,6 +171,9 @@ class PgRunStore:
         elif row.status == "waiting_human" and row.wait_reason in {"input", "access"}:
             body = output.get("question")
             key = f"wait:{row.wait_id}:{row.wait_revision}"
+            # Spec 086: thẻ trắc nghiệm của câu hỏi (orchestrator đã ghi từ outcome đã kiểm).
+            if row.wait_reason == "input" and output.get("choices"):
+                choices = output["choices"]
         elif (row.status == "failed" and row.parent_run_id is None
               and (row.failure or {}).get("code") == "provider_unavailable"):
             # Spec 051 §4: run gốc chưa thu được gì khi hết lịch chờ provider → message của platform trong hội thoại.
@@ -283,7 +287,7 @@ class PgRunStore:
             message_id=message_id, org_id=row.org_id, conversation_id=row.conversation_id,
             sequence=sequence, author_ref=author_ref, request_id=request_id,
             run_id=message_run_id, text=body, source_refs=list(source_refs.values()), thread_id=thread_id,
-            report=report, addressed_to=addressed_to, visibility=visibility,
+            report=report, addressed_to=addressed_to, visibility=visibility, choices=choices,
         ))
         if addressee:
             notify(conn, org_id=row.org_id, recipient_id=addressee, kind="room.question",

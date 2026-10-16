@@ -840,6 +840,7 @@ function WorkspaceApp({
                                     onSendMessage={(text, mentions) => void sendMessage(text, mentions?.length ? { mentions } : undefined)}
                                     onOpenApproval={setActiveProposalId}
                                     onReply={(run, text, judgment) => void chat.replyToRun(run, text, judgment)}
+                                    onChoiceReply={(run, answers) => chat.replyToRun(run, answers)}
                                     onCancelWaiting={(request) => void chat.cancelWaiting(request)}
                                     onPauseRequest={(request) => void chat.pause(request)}
                                     onCancelQueued={(request) => void chat.cancelQueued(request)}

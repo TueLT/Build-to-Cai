@@ -4,6 +4,7 @@ import { Persona } from '../../types/cai-workspace';
 import type {
   AgentThreadSummary,
   ApiError,
+  ChoiceAnswerCommand,
   ConversationFileView,
   DebateJudgmentCommand,
   Message,
@@ -47,6 +48,7 @@ import { AutoApprovalNote } from './AutoApprovalNote';
 import { DECISION_MARK, OutcomeStatus, type OutcomeLine } from './StatusLine';
 import { SummarizingNotice, summaryMarkerPositions, useConversationSummaries, withSummaryMarkers } from './HistorySummary';
 import { DebatePanel } from './DebatePanel';
+import { ChoiceCard } from './ChoiceCard';
 import { PlanCard } from './PlanCard';
 import type { LoadSkills } from './SkillSlashMenu';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
@@ -123,6 +125,9 @@ interface ConversationViewProps {
   onOpenApproval: (proposalId: string) => void;
   /** `judgment`: phân xử có cấu trúc cho wait phân xử tranh luận (Spec 019). */
   onReply: (run: RunView, text: string, judgment?: DebateJudgmentCommand) => void;
+  /** Spec 086: trả lời thẻ trắc nghiệm (`choice_answers` thay chữ); trả lỗi để thẻ hiện tại chỗ và giữ lựa chọn. Không
+   * truyền thì thẻ chỉ xem, câu hỏi trả lời bằng chữ như cũ. */
+  onChoiceReply?: (run: RunView, answers: ChoiceAnswerCommand[]) => Promise<ApiError | null>;
   /** Spec 030 B1: hủy request đang chờ người (chỉ hiện cho requester); không truyền thì ẩn nút. */
   onCancelWaiting?: (request: RequestView) => void;
   /** Spec 045: tạm dừng request đang chạy của viewer (phím Esc khi đúng một việc của viewer đang chạy — Spec 062 bỏ nút
@@ -239,6 +244,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onResumePolling,
   onSendMessage,
   onReply,
+  onChoiceReply,
   onCancelWaiting,
   onPauseRequest,
   onCancelQueued,
@@ -1234,6 +1240,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     const askMine = askActive && askForViewer;
     const answerForMember = askActive && askKind === 'question' && !!askRun?.wait_addressee && !askForViewer
       && askRequester === currentPersona.id;
+    /* Spec 086 §5: câu hỏi trắc nghiệm còn chờ — người được hỏi bấm phương án trên thẻ (thay nút "Trả lời", thẻ có dòng
+       "Hoặc trả lời bằng chữ"); phòng: requester cũng bấm được (trả lời thay), giữ "Trả lời thay"/"Bỏ chờ" như cũ; thành
+       viên khác chỉ xem. Đã trả lời thì chỉ còn câu dẫn (tin trả lời do server dựng nằm ngay dưới). */
+    const choices = askKind === 'question' && askActive && message.choices?.length ? message.choices : null;
+    const canChoose = !!choices && !!onChoiceReply && askRun?.wait_reason === 'input' && (askMine || answerForMember);
     const decision = askKind === 'approval' ? message.decision ?? null : null;
     const decidedByViewer = decision?.actor_ref === currentPersona.id;
     const decidedBy = decision ? (decidedByViewer ? t('approvalDialog.you') : refDisplay(decision.actor_ref).label) : '';
@@ -1297,13 +1308,19 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           <div className="msg-bubble agent">
             <Markdown className={AGENT_TEXT} mentions={markdownMentions(message.addressed_to)}>{messageText}</Markdown>
           </div>
+          {choices && (
+            <ChoiceCard key={message.message_id} choices={choices} busy={sending || replyPending}
+              onSubmit={canChoose ? (answers) => onChoiceReply!(askRun!, answers) : undefined}
+              onReplyInText={canChoose && askMine ? () => armReply(askRun) : undefined} />
+          )}
           {SHOW_ANSWER_DETAILS && (
             <MessageDetails report={message.report} sources={message.source_refs} devUser={currentPersona.id}
               hiddenIds={message.child_source_ids ?? []} humanize={humanize} resolveReport={resolveReport} />
           )}
           {decisionLine}
           {/* Phiếu duyệt: nút "Mở yêu cầu duyệt" chỉ ở dòng hoạt động bên dưới (ActivityBlock), không lặp ở tin hỏi. */}
-          {askMine && askKind !== 'approval' && !cardWaitRuns.has(askRun!.run_id) && (
+          {/* Thẻ trắc nghiệm có sẵn "Hoặc trả lời bằng chữ" thay nút này. */}
+          {askMine && askKind !== 'approval' && !cardWaitRuns.has(askRun!.run_id) && !canChoose && (
             <div className="flex gap-2">
               <button type="button" className="btn !h-8 !px-3 text-xs"
                 onClick={() => armReply(askRun)}>

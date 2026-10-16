@@ -764,14 +764,16 @@ class Worker:
             if not (run.get("wait_addressee") == reply.actor_id and run["initiator_id"] != reply.actor_id):
                 self._services.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, run["agent_id"])
             judgment = getattr(reply, "judgment", None)
+            choice_answers = getattr(reply, "choice_answers", None)
             digest = proposal_content_digest(action="run.reply", recipient_ref=reply.run_id,
                 canonical_payload=reply_payload(reply.wait_id, reply.wait_revision, reply.text, judgment,
-                                                getattr(reply, "attachment_refs", None)))
+                                                getattr(reply, "attachment_refs", None), choice_answers))
             self._services.authorize(context, Action.REQUEST_REPLY, ResourceType.REQUEST,
                 reply.actor_id, payload_digest=digest)
             coordinator = self._owner_for_run(reply.run_id)
             resumed = coordinator.reply(reply.run_id, wait_id=reply.wait_id,
-                wait_revision=reply.wait_revision, actor_id=reply.actor_id, text=reply.text, judgment=judgment)
+                wait_revision=reply.wait_revision, actor_id=reply.actor_id, text=reply.text, judgment=judgment,
+                choice_answers=choice_answers)
         except MissingRunConfiguration as exc:
             self._fail_missing_config(reply.run_id, exc)
             return Processed(request_id=(run or {}).get("request_id") or reply.run_id, run_id=reply.run_id,

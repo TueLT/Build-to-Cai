@@ -31,6 +31,8 @@ from openai.lib._pydantic import to_strict_json_schema
 from pydantic import BaseModel, ConfigDict, Field
 
 from domain.app_links import PAGE_KEYS
+from domain.choices import MAX_OPTIONS as MAX_CHOICE_OPTIONS, MAX_QUESTIONS as MAX_CHOICE_QUESTIONS
+from domain.choices import MIN_OPTIONS as MIN_CHOICE_OPTIONS, parse_choices
 from harness.runtime.planning import approval_mode_rule, plan_approval_text
 from harness.runtime.openai_model import (
     TURN_REF_PREFIX,
@@ -176,13 +178,45 @@ class _DelegateArgs(_Args):
     assignments: list[_AssignmentArgs] = Field(description="Ít nhất một việc; nhiều việc chạy song song.")
 
 
+class _ChoiceOptionArgs(_Args):
+    label: str = Field(description="Nhãn phương án, 1–5 từ (tối đa 40 ký tự); không trùng trong câu. Không viết phương án "
+                                   "Khác/Other: platform luôn thêm \"Khác: …\" có ô nhập chữ.")
+    description: str = Field(description="Một câu ngắn (tối đa 120 ký tự): hệ quả hoặc đánh đổi của phương án.")
+    recommended: bool = Field(description="true cho phương án bạn đề xuất (tối đa một mỗi câu, đặt đầu danh sách).")
+
+
+class _ChoiceQuestionArgs(_Args):
+    header: str = Field(description="Chip rất ngắn cho câu hỏi, 1–2 từ (tối đa 16 ký tự), ví dụ \"Đối tượng\".")
+    question: str = Field(description="Câu hỏi đầy đủ, một dòng.")
+    options: list[_ChoiceOptionArgs] = Field(min_length=MIN_CHOICE_OPTIONS, max_length=MAX_CHOICE_OPTIONS,
+                                             description="2–4 phương án rõ ràng, loại trừ nhau khi chọn một.")
+    multi_select: bool = Field(description="true khi người trả lời được chọn nhiều phương án.")
+
+
+# Spec 086: mô tả field `choices` của `ask_requester`/`ask_member` (model đọc).
+_CHOICES_DESCRIPTION = (
+    "Câu hỏi trắc nghiệm (1–4 câu, mỗi câu 2–4 phương án) hiện thành nút bấm; `question` khi đó là một câu dẫn "
+    "ngắn. Dùng khi câu trả lời là một lựa chọn trong vài phương án rõ ràng; câu hỏi mở (tên, số, mô tả) thì để null và "
+    "chỉ hỏi bằng chữ. Người trả lời luôn chọn được \"Khác\" và tự gõ.")
+
+
+def _choices(value: list[_ChoiceQuestionArgs] | None) -> list[dict[str, Any]] | None:
+    if not value:
+        return None
+    return [item.model_dump(mode="json") for item in parse_choices([item.model_dump() for item in value])]
+
+
 class _AskArgs(_Args):
     question: str = Field(description="Câu hỏi cho requester (không rỗng).")
+    choices: list[_ChoiceQuestionArgs] | None = Field(default=None, min_length=1, max_length=MAX_CHOICE_QUESTIONS,
+                                                      description=_CHOICES_DESCRIPTION)
 
 
 class _AskMemberArgs(_Args):
     member: str = Field(description="principal_id của thành viên phòng được hỏi (members có relation room_member).")
     question: str = Field(description="Câu hỏi cho thành viên đó (không rỗng).")
+    choices: list[_ChoiceQuestionArgs] | None = Field(default=None, min_length=1, max_length=MAX_CHOICE_QUESTIONS,
+                                                      description=_CHOICES_DESCRIPTION)
 
 
 class _AccessArgs(_Args):
@@ -1068,8 +1102,11 @@ for _spec in (
     ControlSpec("ask_requester", "human_request",
                 "Hỏi requester khi thiếu thông tin để làm tiếp (ví dụ chọn người nhận). Run dừng chờ trả lời.",
                 _AskArgs, lambda args: {"outcome_kind": "human_request", "wait_reason": "input",
-                                        "question": args.question, "report": None, "proposal": None},
-                lambda outcome: {"question": outcome.get("question") or ""}, matches=_human("input"),
+                                        "question": args.question, "report": None, "proposal": None,
+                                        **_drop_none({"choices": _choices(args.choices)})},
+                lambda outcome: {"question": outcome.get("question") or "",
+                                 **_drop_none({"choices": outcome.get("choices")})},
+                matches=_human("input"),
                 # Spec 055 §5: trong lượt trả lời, cha hỏi tiếp requester; câu trả lời của người được chuyển cho con.
                 # Spec 066 §3: lượt chỉ dẫn lúc chờ con cũng hỏi được requester.
                 phases=NORMAL_PHASES | {"answer_child"} | GUIDANCE_PHASES),
@@ -1099,8 +1136,10 @@ for _spec in (
                 "phải phê duyệt. Tối đa vài câu mỗi yêu cầu; hỏi requester thì dùng ask_requester.",
                 _AskMemberArgs, lambda args: {"outcome_kind": "human_request", "wait_reason": "input",
                                               "question": args.question, "report": None, "proposal": None,
-                                              "addressee": args.member},
-                lambda outcome: {"member": outcome.get("addressee") or "", "question": outcome.get("question") or ""},
+                                              "addressee": args.member,
+                                              **_drop_none({"choices": _choices(args.choices)})},
+                lambda outcome: {"member": outcome.get("addressee") or "", "question": outcome.get("question") or "",
+                                 **_drop_none({"choices": outcome.get("choices")})},
                 matches=lambda outcome: outcome.get("wait_reason") == "input" and bool(outcome.get("addressee")),
                 available=_in_room),
     ControlSpec("request_access", "human_request",

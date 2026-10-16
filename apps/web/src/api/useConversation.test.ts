@@ -88,6 +88,39 @@ describe('useConversation', () => {
     ]);
   });
 
+  it('Spec 086: thẻ trắc nghiệm gửi `choice_answers` thay `text` (có Idempotency-Key); 422 trả lỗi cho thẻ, không lên banner', async () => {
+    let invalid = false;
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/replies') && init?.method === 'POST') {
+        return invalid ? errorResponse(422, 'invalid_choice_answer', 'câu 0 chỉ chọn một')
+          : jsonResponse({ run_id: 'run-1', wait_id: 'w', wait_revision: 1, message_id: 'm', correlation_id: 'c' }, 202);
+      }
+      if (url.includes('/requests')) return jsonResponse({ items: [REQUEST], next_cursor: null });
+      if (url.includes('/messages')) return jsonResponse({ items: [MESSAGE], next_cursor: null });
+      return undefined;
+    });
+    const hook = renderHook(() => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }));
+    act(() => hook.result.current.openConversation(CONVERSATION));
+    const run = { run_id: 'run-1', status: 'waiting_human' as const, wait_reason: 'input' as const,
+      wait_id: 'run-1:input:1', wait_revision: 1, proposal_id: null, agent_ref: 'sample-orchestrator',
+      child_refs: [], output_refs: [], version: 1, has_debate: false };
+    const answers = [{ question_index: 0, selected: [1] }, { question_index: 1, selected: [], other_text: 'Kho C' }];
+    let result: unknown;
+    await act(async () => { result = await hook.result.current.replyToRun(run, answers); });
+    expect(result).toBeNull();
+    const [call] = stub.callsTo('/runs/run-1/replies');
+    expect(call.body).toEqual({ wait_id: 'run-1:input:1', wait_revision: 1, choice_answers: answers });
+    expect(call.headers['Idempotency-Key']).toBeTruthy();
+
+    invalid = true;
+    await act(async () => { result = await hook.result.current.replyToRun({ ...run, wait_revision: 2 }, answers); });
+    expect(result).toMatchObject({ status: 422, code: 'invalid_choice_answer' });
+    expect(hook.result.current.error).toBeNull();
+    // Trả lời bằng chữ vẫn báo lỗi ở banner như cũ.
+    await act(async () => { result = await hook.result.current.replyToRun({ ...run, wait_revision: 3 }, 'kho-a'); });
+    expect(hook.result.current.error?.status).toBe(422);
+  });
+
   it('hủy request đang chờ (Spec 030 B1) gửi đúng version rồi đọc lại hội thoại; 409 hiện lỗi', async () => {
     let conflict = false;
     const stub = stubFetch((url, init) => {

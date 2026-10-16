@@ -797,7 +797,8 @@ export interface paths {
      * Post Run Reply
      * @description Reply đi thẳng vào wait đang mở, không xếp sau queue; approval vẫn dùng endpoint riêng.
      *
-     * Reply được ghi bền ở đây; worker mới là nơi resume run (accepted ≠ run đã chạy tiếp).
+     * Reply được ghi bền ở đây; worker mới là nơi resume run (accepted ≠ run đã chạy tiếp). Spec 086: `choice_answers` thay
+     * `text` cho thẻ trắc nghiệm (server dựng chữ của tin trả lời); không khớp câu đã hỏi → 422 `invalid_choice_answer`.
      */
     post: operations["post_run_reply"];
   };
@@ -2696,6 +2697,50 @@ export interface components {
       /** Reason */
       reason?: string | null;
     };
+    /**
+     * ChoiceAnswerCommand
+     * @description Câu trả lời cho một câu của thẻ trắc nghiệm (Spec 086 §3); server kiểm theo đúng câu đã hỏi.
+     */
+    ChoiceAnswerCommand: {
+      /** Other Text */
+      other_text?: string | null;
+      /** Question Index */
+      question_index: number;
+      /** Selected */
+      selected?: number[];
+    };
+    /** ChoiceOptionView */
+    ChoiceOptionView: {
+      /**
+       * Description
+       * @default
+       */
+      description?: string;
+      /** Label */
+      label: string;
+      /**
+       * Recommended
+       * @default false
+       */
+      recommended?: boolean;
+    };
+    /**
+     * ChoiceQuestionView
+     * @description Một câu của thẻ trắc nghiệm (Spec 086); web luôn thêm phương án "Khác: …" có ô nhập chữ.
+     */
+    ChoiceQuestionView: {
+      /** Header */
+      header: string;
+      /**
+       * Multi Select
+       * @default false
+       */
+      multi_select?: boolean;
+      /** Options */
+      options: components["schemas"]["ChoiceOptionView"][];
+      /** Question */
+      question: string;
+    };
     /** ConfigRoleOption */
     ConfigRoleOption: {
       /** Role Id */
@@ -4106,6 +4151,8 @@ export interface components {
        * @default []
        */
       child_source_ids?: string[];
+      /** Choices */
+      choices?: components["schemas"]["ChoiceQuestionView"][] | null;
       /** Content Ref */
       content_ref?: string | null;
       /** Conversation Id */
@@ -5346,13 +5393,19 @@ export interface components {
        */
       reason: "budget_exhausted" | "repeated_tool_error" | "model_output_invalid" | "provider_unavailable" | "stopped_by_user";
     };
-    /** RunReplyCommand */
+    /**
+     * RunReplyCommand
+     * @description `text` (trả lời bằng chữ) hoặc `choice_answers` (Spec 086: bấm phương án trên thẻ trắc nghiệm; server dựng chữ của
+     * tin trả lời), không gửi cả hai.
+     */
     RunReplyCommand: {
       /** Attachment Refs */
       attachment_refs?: string[];
+      /** Choice Answers */
+      choice_answers?: components["schemas"]["ChoiceAnswerCommand"][] | null;
       judgment?: components["schemas"]["DebateJudgmentCommand"] | null;
       /** Text */
-      text: string;
+      text?: string | null;
       /** Wait Id */
       wait_id: string;
       /** Wait Revision */
@@ -13300,7 +13353,8 @@ export interface operations {
    * Post Run Reply
    * @description Reply đi thẳng vào wait đang mở, không xếp sau queue; approval vẫn dùng endpoint riêng.
    *
-   * Reply được ghi bền ở đây; worker mới là nơi resume run (accepted ≠ run đã chạy tiếp).
+   * Reply được ghi bền ở đây; worker mới là nơi resume run (accepted ≠ run đã chạy tiếp). Spec 086: `choice_answers` thay
+   * `text` cho thẻ trắc nghiệm (server dựng chữ của tin trả lời); không khớp câu đã hỏi → 422 `invalid_choice_answer`.
    */
   post_run_reply: {
     parameters: {

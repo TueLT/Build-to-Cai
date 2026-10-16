@@ -51,13 +51,14 @@ def history_turns(conn, org_id: str, conversation_id: str, agent_id: str, *,
                   before_enqueue_sequence: int | None = None, requester_id: str | None = None) -> list[HistoryTurn]:
     """Lượt trước (cũ → mới) của agent đích trong hội thoại. `before_enqueue_sequence`: chỉ request xếp hàng trước request
     đó (không nạp request tương lai). `requester_id`: bỏ tin "xem riêng" (Spec 055 §6) của request người khác."""
+    from domain.choices import render_choices_text
     from domain.message_report import text_with_report
     from persistence.auto_approvals import is_auto_approval_message
     from persistence.message_kinds import PROGRESS_MESSAGE_PATTERN
 
     prior_request = func.coalesce(messages.c.request_id, runs.c.request_id)
     columns = [messages.c.message_id, messages.c.sequence, messages.c.author_ref, messages.c.run_id, messages.c.text,
-               messages.c.report, messages.c.source_refs, messages.c.visibility,
+               messages.c.report, messages.c.source_refs, messages.c.visibility, messages.c.choices,
                turn_requests.c.request_id.label("turn_request_id"), turn_requests.c.requester_id,
                turn_requests.c.enqueue_sequence]
     statement = select(*columns).select_from(
@@ -82,7 +83,8 @@ def history_turns(conn, org_id: str, conversation_id: str, agent_id: str, *,
         private = row.visibility == "private"
         if private and requester_id is not None and row.requester_id != requester_id:
             continue
-        text = text_with_report(row.text, row.report)
+        # Spec 086: câu hỏi trắc nghiệm vào history kèm phương án đánh số (tin chỉ lưu câu dẫn).
+        text = text_with_report(render_choices_text(row.text, row.choices) if row.choices else row.text, row.report)
         if not text:
             continue
         item = HistoryItem(message_id=row.message_id, sequence=row.sequence, author_ref=row.author_ref, text=text,

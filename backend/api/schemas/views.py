@@ -195,6 +195,21 @@ class AutoApprovalNoteView(ContractModel):
     reason: str
 
 
+class ChoiceOptionView(ContractModel):
+    label: str
+    description: str = ""
+    recommended: bool = False
+
+
+class ChoiceQuestionView(ContractModel):
+    """Một câu của thẻ trắc nghiệm (Spec 086); web luôn thêm phương án "Khác: …" có ô nhập chữ."""
+
+    header: str
+    question: str
+    options: list[ChoiceOptionView]
+    multi_select: bool = False
+
+
 class Message(ContractModel):
     """Message có thể là progress/input request, không đồng nghĩa run completed."""
 
@@ -250,6 +265,8 @@ class Message(ContractModel):
     # (tin người gửi, câu tiến độ, câu hỏi, kết quả) mang assignment (= `thread_id` của việc gốc) để web hiện trong cùng
     # thread; `thread_id` của các tin này vẫn None (request mới, run gốc). None = tin thường.
     follow_up_assignment_id: OpaqueId | None = None
+    # Spec 086: câu hỏi trắc nghiệm của tin câu hỏi (1–4 câu; `text` là câu dẫn); None với tin khác, tin cũ và tin bị ẩn.
+    choices: list[ChoiceQuestionView] | None = None
 
     @model_validator(mode="after")
     def _text_or_content_ref(self) -> "Message":

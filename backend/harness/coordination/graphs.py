@@ -35,6 +35,7 @@ from langgraph.types import interrupt
 from xxhash import xxh3_128_hexdigest
 
 from agents.snapshot import GRAPH_VERSION
+from domain.choices import model_answer_text, render_choices_text
 from domain.sources import SOURCE_VIEWS_KEY
 from harness.runtime.activity import (
     ActivityPort, ReasoningCapture, reasoning_sink, safely, step_outcome, tool_args_preview, tool_result_facts,
@@ -857,6 +858,8 @@ class AgentState(TypedDict, total=False):
     evidence_repairs: int
     input_revision: int
     input_question: str
+    # Spec 086: câu hỏi trắc nghiệm của câu đang chờ (`ChoiceQuestion` dạng JSON); None = câu hỏi chữ.
+    input_choices: list[dict[str, Any]] | None
     # Spec 055 §6: câu hỏi `ask_member` đang chờ — người được hỏi và tên hiển thị (nhãn "Trả lời của <Người>").
     input_addressee: str | None
     input_addressee_name: str | None
@@ -2043,27 +2046,40 @@ def build_agent_graph(
         name = None
         if addressee is not None and member_questions is not None:
             name = safely(lambda: member_questions.display_name(addressee), "member_display_name")
+        choices = [item.model_dump(mode="json") for item in outcome.choices] if outcome.choices else None
         return {"input_revision": state.get("input_revision", 0) + 1, "input_question": outcome.question,
-                "input_addressee": addressee, "input_addressee_name": name or addressee}
+                "input_choices": choices, "input_addressee": addressee, "input_addressee_name": name or addressee}
 
     def await_input(state: AgentState) -> dict[str, Any]:
         revision = state["input_revision"]
         addressee = state.get("input_addressee")
+        choices = state.get("input_choices")
         wait = {"wait": WAIT_HUMAN, "wait_reason": "input", "wait_id": f"{state['run_id']}:input:{revision}",
                 "wait_revision": revision, "question": state["input_question"]}
+        if choices:
+            # Spec 086: phương án đi cùng wait (orchestrator ghi `runs.output.choices`, tin câu hỏi mang thẻ trắc nghiệm).
+            wait["choices"] = choices
         if addressee:
             # Spec 055 §6: câu hỏi cho một thành viên phòng; người đó hoặc requester trả lời (API kiểm).
             wait.update(wait_id=f"{state['run_id']}:{MEMBER_WAIT}:{revision}", addressee=addressee)
         reply = interrupt(wait)
         text = reply["text"]
+        if choices and reply.get("choice_answers"):
+            # Spec 086: model đọc "câu hỏi → phương án" (API đã kiểm câu trả lời theo đúng câu đã hỏi; lệch thì giữ chữ
+            # của tin trả lời).
+            try:
+                text = model_answer_text(choices, reply["choice_answers"])
+            except ValueError:
+                pass
         if addressee:
             # Câu trả lời là input dữ liệu, ghi rõ ai trả lời; không cấp quyền, không là phê duyệt.
             name = state.get("input_addressee_name") or addressee
             key = "member.answer" if reply["actor_id"] == addressee else "member.answer_by_requester"
             text = platform_message(key, name=name, text=text)
-        return {"input_addressee": None, "input_addressee_name": None,
+        return {"input_addressee": None, "input_addressee_name": None, "input_choices": None,
                 "history": [*state.get("history", []),
-                            {"author_ref": state["agent_id"], "text": state["input_question"]},
+                            {"author_ref": state["agent_id"],
+                             "text": render_choices_text(state["input_question"], choices)},
                             {"author_ref": reply["actor_id"], "text": text}]}
 
     def prepare_access(state: AgentState) -> dict[str, Any]:
