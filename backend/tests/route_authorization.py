@@ -298,7 +298,7 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("POST", f"{V1}/connectors/{{connector_id}}/disable"): Expectation(
         403, f"{V1}/connectors/servicedesk/disable", {"expected_template_version": 1}),
     # --- Tài khoản cá nhân của chính mình (Spec 032): self-service qua owner rule S2 (identity.read/link trên
-    # principal của chính viewer); trả 200 cho no-role member như Telegram ---
+    # principal của chính viewer); trả 200 cho no-role member ---
     ("GET", f"{V1}/connectors/my"): Expectation(200, f"{V1}/connectors/my", reason=(
         "200: owner rule S2 — ai cũng xem được trạng thái tài khoản cá nhân của chính mình (identity.read trên "
         "resource = principal của mình); danh mục của test không có mục user_oauth → items rỗng.")),
@@ -332,28 +332,6 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("PUT", f"{V1}/me/workspace/states/{{ref}}"): Expectation(
         404, f"{V1}/me/workspace/states/{{widget_ref}}", {"state": {"done": [True]}, "widget_version": "1",
                                                           "expected_version": 0}, reason=HIDDEN),
-    # --- Telegram gateway (Spec 027, ADR 012): linking self-service qua owner rule S2; resolve cho gateway cần admin.view ---
-    ("POST", f"{V1}/telegram/link-codes"): Expectation(200, f"{V1}/telegram/link-codes", {}, reason=(
-        "200: owner rule S2 — ai cũng tạo được code liên kết cho chính mình (identity.link trên "
-        "resource = principal của mình); code chỉ có giá trị với chủ code.")),
-    ("GET", f"{V1}/telegram/links"): Expectation(200, f"{V1}/telegram/links", reason=(
-        "200: owner rule S2 — chỉ trả liên kết của chính viewer; chưa liên kết → items rỗng.")),
-    ("POST", f"{V1}/telegram/links"): Expectation(
-        404, f"{V1}/telegram/links",
-        {"code": "KQ2M-7XPD", "channel": "telegram", "external_id": "000000000", "display_name": ""},
-        reason=("404: code sai/hết hạn/đã dùng → che tồn tại; code hợp lệ mới mở authorize identity.link "
-                "dưới context của chủ code (bằng chứng kiểm soát hai phía, ADR 012 D3).")),
-    ("DELETE", f"{V1}/telegram/links"): Expectation(
-        200, f"{V1}/telegram/links", params={"channel": "telegram"}, reason=(
-        "200: owner rule S2 — gỡ liên kết của chính mình; idempotent (chưa liên kết → items rỗng), "
-        "không đụng binding của người khác.")),
-    ("GET", f"{V1}/telegram/identities/{{external_id}}"): Expectation(
-        403, f"{V1}/telegram/identities/000000000", params={"channel": "telegram"}),
-    ("DELETE", f"{V1}/telegram/identities/{{external_id}}"): Expectation(
-        404, f"{V1}/telegram/identities/000000000", params={"channel": "telegram"}, reason=(
-        "404: external_id không có binding (che tồn tại); có binding thì authorize identity.link "
-        "dưới context của principal đang giữ binding — sở hữu tài khoản kênh là bằng chứng kiểm "
-        "soát, kể cả binding thuộc org khác (ADR 012 D9, lối thoát khỏi một bot một org).")),
 }
 
 

@@ -7,7 +7,7 @@ Project Lead đã reset scope. Hai nguồn hiện hành là [ADR 009](docs/decis
 - **Nguyên tắc:** con người và agent là đồng nghiệp. cAI là platform áp dụng được mọi use case mà không sửa core. Làm platform trước, vertical sau.
 - **Template:** mỗi use case/org có một Template, là profile của org/use case. Template chỉ chứa cấu hình; nội dung ở nguồn (Drive, connector) — Spec 032. Template nằm trong `templates/<name>/`. Core không được chứa code riêng của một kịch bản. Ngoại lệ duy nhất cho việc sửa core là thêm một loại connector mới.
 - **GSM:** GSM v0 (hero flow tuần 1) chuyển sang nhánh legacy. GSM Template v1 chỉ bắt đầu sau khi qua cổng platform (Scope §5). Không thêm logic GSM hay HR vào core.
-- **Feature legacy:** không tự khôi phục F07, F08, F16, F18, SharePoint scaffold, F23, Settings mock, F28, F30–F32 hoặc màn mock nếu task không yêu cầu rõ. F17 (skill) đã quay lại dưới dạng skill trong Template (bổ sung ADR 009, 25/09/2026).
+- **Feature legacy:** không tự khôi phục F07, F08, F16, F18, SharePoint scaffold, F23, Settings mock, F28, F30–F32 hoặc màn mock nếu task không yêu cầu rõ. Telegram gateway (Spec 027, ADR 012) là legacy từ 16/10/2026: đã tháo khỏi app (không route API, không trang web, không script dev), code còn ở `backend/gateways/telegram/`; không nối lại hay làm thêm cho Telegram nếu task không yêu cầu rõ. F17 (skill) đã quay lại dưới dạng skill trong Template (bổ sung ADR 009, 25/09/2026).
 - **Thứ tự việc:** theo Scope §5. Bước 4 (Template, member, assignment) cần spec đã duyệt trước khi code.
 - **Lịch:** do Project Lead quản lý. Không tự đặt ngày hay lịch trong tài liệu, plan hoặc ticket.
 - **Để sau:** integrations do một thành viên team phụ trách, chưa chốt thiết kế. Eval runner do team AI làm, ngoài scope platform.

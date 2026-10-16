@@ -1,5 +1,7 @@
 """Integration test Telegram gateway trên PostgreSQL thật (Spec 027, ADR 012).
 
+Telegram là legacy từ 16/10/2026 (đã tháo khỏi app); test giữ để code legacy còn chạy được, fixture tự gắn router.
+
 Chạy bằng `npm run test:db` (cần `npm run db:up` + seed người mẫu). Phủ:
 
 - Link flow trọn vẹn qua API thật: tạo code (self, owner rule S2), xác nhận bởi gateway principal
@@ -31,6 +33,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 
 from api.main import create_app
+from api.telegram import router as telegram_router
 from gateways.telegram.gateway import TelegramGateway
 from gateways.telegram.platform_client import PlatformClient, PlatformError, StreamFrame
 from gateways.telegram.transport import ScriptedTelegramTransport
@@ -89,6 +92,8 @@ def telegram(engine, database_url, monkeypatch):
     seed(engine)
     services = PlatformServices(engine, policies=policy_repository(engine))
     app = create_app()
+    # Telegram là legacy (16/10/2026): router không còn gắn vào app; test của code legacy tự gắn.
+    app.include_router(telegram_router)
     app.state.services = services
     settings = SimpleNamespace(
         bot_token="test-token", default_agent_id=ORCH, api_base_url="http://asgi",
@@ -133,6 +138,8 @@ def telegram_green_sm(engine, database_url, monkeypatch, fleet_mcp):
     _seed_green_sm(engine)
     services = PlatformServices(engine, policies=policy_repository(engine))
     app = create_app()
+    # Telegram là legacy (16/10/2026): router không còn gắn vào app; test của code legacy tự gắn.
+    app.include_router(telegram_router)
     app.state.services = services
     settings = SimpleNamespace(
         bot_token="test-token", default_agent_id=GSM, api_base_url="http://asgi",
