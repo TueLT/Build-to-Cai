@@ -2,55 +2,46 @@
 skill_id: computing-vehicle-metrics
 name: Computing vehicle metrics
 description: >-
-  Dùng khi cần tỷ lệ sẵn sàng, phân rã nguyên nhân xe chưa sẵn sàng, khóa pháp lý, bảo dưỡng đến hạn hoặc pin của một
-  phạm vi tại một mốc. Bản nháp để team AI tinh chỉnh: định nghĩa chỉ số + pandas mẫu trên file export của miền tình
-  trạng xe.
+  Dùng khi cần tỷ lệ sẵn sàng, phân rã nguyên nhân xe chưa sẵn sàng, khóa pháp lý, bảo dưỡng đến hạn hoặc pin của một phạm
+  vi tại một mốc. Gọi tool chỉ số trước; export + sandbox_run khi tool không trả lời được.
 required_tools: [fleet_get_readiness, fleet_list_unready_vehicles, fleet_export_vehicles, sandbox_run]
 ---
+# Tính chỉ số tình trạng xe
 
-**Tool chỉ số — gọi trước:** `fleet_get_readiness` (tỷ lệ sẵn sàng, phân rã, so sánh mốc, theo điểm/`nhom_diem`),
-`fleet_list_unready_vehicles` (xe chưa sẵn sàng theo nhóm, lệnh sửa chữa, phụ tùng chờ, giao nhận) — theo Định nghĩa 1–5. Câu hỏi
-là các chỉ số này → dùng kết quả tool (cite), không tính lại; câu hỏi khác → export và sandbox_run.
+Tính chỉ số tình trạng xe của một phạm vi tại mốc t.
 
-**Dữ liệu cần export** (mốc t = mốc được giao, giờ VN; không có mốc thì dùng `sim_now` trong metadata và nói rõ):
+## Khi nào dùng
+- Cần tỷ lệ sẵn sàng, phân rã xe chưa sẵn sàng, khóa pháp lý, bảo dưỡng đến hạn hoặc pin của một phạm vi tại một mốc.
+- Câu hỏi là các chỉ số tool chỉ số trả về → dùng kết quả tool (cite), không tính lại; câu hỏi khác → export và sandbox_run như bước 2–3.
 
-- **Trạng thái tại mốc t** (số xe theo trạng thái, tỷ lệ sẵn sàng, phân rã): `vehicle_status_asof` với `time_to` = t
-  (mốc có giờ; không cần `time_from`), `filters` theo `diem_id` của phạm vi. Mỗi xe một dòng = lần đổi trạng thái gần nhất
-  ≤ t trên **toàn lịch sử** log, chỉ trong dữ liệu đã biết tới `sim_now` (dòng đến trễ chưa hiện là dữ liệu thiếu thật,
-  không tự bù). Không dựng trạng thái tại mốc từ `vehicle_status_log` trong một khung ngắn (ví dụ 24 giờ trước t): xe đổi
-  trạng thái lần cuối trước khung (sửa chữa, khóa pháp lý nhiều ngày) bị mất, mẫu số và số xe chưa sẵn sàng sai.
+## Cách làm
+1. **Tool chỉ số — gọi trước:** `fleet_get_readiness` (tỷ lệ sẵn sàng, phân rã, so sánh mốc, theo điểm/`nhom_diem`), `fleet_list_unready_vehicles` (xe chưa sẵn sàng theo nhóm, lệnh sửa chữa, phụ tùng chờ, giao nhận) — theo Định nghĩa 1–5.
+2. Cần export: lấy dữ liệu ở mục Dữ liệu cần export; chọn file và kiểm mốc theo skill `analyzing-data` (`skill_load("analyzing-data")`, helper `f(name, moc=…)`; theo `args.time_to`/`meta.as_of`). CSV của `vehicle_status_asof` có cột `as_of` (mốc đã áp, sau khi kẹp theo `sim_now`) ở mọi dòng; rồi tính trong `sandbox_run` theo Định nghĩa và Pandas mẫu.
+
+### Dữ liệu cần export
+
+Mốc t = mốc được giao, giờ VN; không có mốc thì dùng `sim_now` trong metadata và nói rõ.
+
+- **Trạng thái tại mốc t** (số xe theo trạng thái, tỷ lệ sẵn sàng, phân rã): `vehicle_status_asof` với `time_to` = t (mốc có giờ; không cần `time_from`), `filters` theo `diem_id` của phạm vi. Mỗi xe một dòng = lần đổi trạng thái gần nhất ≤ t trên **toàn lịch sử** log, chỉ trong dữ liệu đã biết tới `sim_now` (dòng đến trễ chưa hiện là dữ liệu thiếu thật, không tự bù). Không dựng trạng thái tại mốc từ `vehicle_status_log` trong một khung ngắn (ví dụ 24 giờ trước t): xe đổi trạng thái lần cuối trước khung (sửa chữa, khóa pháp lý nhiều ngày) bị mất, mẫu số và số xe chưa sẵn sàng sai.
 - So sánh hai mốc (ví dụ đầu ca hôm nay với đầu ca hôm trước): hai lần `vehicle_status_asof`, mỗi mốc một lần.
 - `vehicle_status_log` với `time_from`/`time_to` chỉ khi cần diễn biến trong khoảng (xe nào vào/ra trạng thái, lúc nào).
-- `lenh_sua_chua`, `bien_ban_giao_nhan`, `ton_kho_phu_tung` khi cần giải thích thêm xe đang sửa, chờ bàn giao, chờ phụ
-  tùng (mã phụ tùng, xưởng, dự kiến xong). Phân rã nhóm sửa chữa không phụ thuộc các view này (xem Định nghĩa 4).
-- `maintenance_due` khi hỏi xe đến hạn bảo dưỡng/đăng kiểm. `vehicle_live_snapshot` khi cần pin/odo/độ tươi dữ liệu
-  (khung ngắn).
-- Danh mục ổn định (Sheet trên Drive, không qua fleet-db): điểm ↔ khu vực (`raw__geo`), xe (`raw__vehicle_master`), hồ
-  sơ pháp lý (`raw__ho_so_phap_ly`: chỉ dùng phiên bản có `available_at` ≤ `sim_now`). Nội dung đọc từ Drive nằm trong
-  context, không phải file trong sandbox: chép vào code đúng phần cần (ví dụ danh sách điểm của khu vực).
+- `lenh_sua_chua`, `bien_ban_giao_nhan`, `ton_kho_phu_tung` khi cần giải thích thêm xe đang sửa, chờ bàn giao, chờ phụ tùng (mã phụ tùng, xưởng, dự kiến xong). Phân rã nhóm sửa chữa không phụ thuộc các view này (xem Định nghĩa 4).
+- `maintenance_due` khi hỏi xe đến hạn bảo dưỡng/đăng kiểm. `vehicle_live_snapshot` khi cần pin/odo/độ tươi dữ liệu (khung ngắn).
+- Danh mục ổn định (Sheet trên Drive, không qua fleet-db): điểm ↔ khu vực (`raw__geo`), xe (`raw__vehicle_master`), hồ sơ pháp lý (`raw__ho_so_phap_ly`: chỉ dùng phiên bản có `available_at` ≤ `sim_now`). Nội dung đọc từ Drive nằm trong context, không phải file trong sandbox: chép vào code đúng phần cần (ví dụ danh sách điểm của khu vực).
 
-**Định nghĩa** (cùng quy tắc với bảng KPI chung `kpi_snapshot`: `ty_le_san_sang`, `so_xe_san_sang`; tài liệu định nghĩa
-trạng thái xe và KPI trong thư mục quy định chung trên Drive nói khác thì nêu khác biệt và số theo cả hai, không tự chọn):
+### Định nghĩa
+
+Cùng quy tắc với bảng KPI chung `kpi_snapshot`: `ty_le_san_sang`, `so_xe_san_sang`; tài liệu định nghĩa trạng thái xe và KPI trong thư mục quy định chung trên Drive nói khác thì nêu khác biệt và số theo cả hai, không tự chọn.
 
 1. Trạng thái của xe tại t = dòng của xe trong `vehicle_status_asof` (`trang_thai`, `trang_thai_con`).
-2. Tử số — xe sẵn sàng: `trang_thai` ∈ {SAN_SANG, DANG_CHAY, DANG_SAC}. **Mọi trạng thái khác là chưa sẵn sàng**, gồm
-   CHO_SAC (kể cả đang xếp hàng chờ sạc), SUA_CHUA, BAO_DUONG, KHOA_PHAP_LY, DIEU_CHUYEN, NGUNG_KHAI_THAC và trạng thái lạ
-   (nêu tên). Không tính CHO_SAC vào sẵn sàng.
-3. Mẫu số = mọi xe của phạm vi tại t (số dòng `vehicle_status_asof` sau khi lọc phạm vi). `ty_le_san_sang` = tử số /
-   mẫu số × 100, làm tròn 2 chữ số. Có danh sách xe của phạm vi (Sheet xe) mà thiếu xe trong kết quả = xe chưa có dòng
-   log nào ≤ t: tính vào mẫu số, không tính sẵn sàng, nêu số xe đó.
-4. Phân rã xe chưa sẵn sàng: **luôn** theo cặp (`trang_thai`, `trang_thai_con`) của trạng thái tại t — nhóm SUA_CHUA
-   luôn tách theo `trang_thai_con` (giá trị lấy từ dữ liệu, từ điển dữ liệu giải thích), không gộp thành một dòng. Mỗi xe
-   thuộc đúng một nhóm; tỷ trọng = số xe nhóm / tổng xe chưa sẵn sàng × 100; tổng luôn 100% (kiểm lại trong code).
+2. Tử số — xe sẵn sàng: `trang_thai` ∈ {SAN_SANG, DANG_CHAY, DANG_SAC}. **Mọi trạng thái khác là chưa sẵn sàng**, gồm CHO_SAC (kể cả đang xếp hàng chờ sạc), SUA_CHUA, BAO_DUONG, KHOA_PHAP_LY, DIEU_CHUYEN, NGUNG_KHAI_THAC và trạng thái lạ (nêu tên). Không tính CHO_SAC vào sẵn sàng.
+3. Mẫu số = mọi xe của phạm vi tại t (số dòng `vehicle_status_asof` sau khi lọc phạm vi). `ty_le_san_sang` = tử số / mẫu số × 100, làm tròn 2 chữ số. Có danh sách xe của phạm vi (Sheet xe) mà thiếu xe trong kết quả = xe chưa có dòng log nào ≤ t: tính vào mẫu số, không tính sẵn sàng, nêu số xe đó.
+4. Phân rã xe chưa sẵn sàng: **luôn** theo cặp (`trang_thai`, `trang_thai_con`) của trạng thái tại t — nhóm SUA_CHUA luôn tách theo `trang_thai_con` (giá trị lấy từ dữ liệu, từ điển dữ liệu giải thích), không gộp thành một dòng. Mỗi xe thuộc đúng một nhóm; tỷ trọng = số xe nhóm / tổng xe chưa sẵn sàng × 100; tổng luôn 100% (kiểm lại trong code).
 5. So sánh hai mốc: chênh lệch số xe theo từng nhóm của phân rã (nhóm nào tăng/giảm bao nhiêu xe).
 
-**Chọn file theo skill `analyzing-data`** (`skill_load("analyzing-data")`, có sẵn helper `f(name, moc=…)` đọc meta +
-kiểm mốc): lấy file theo `args.time_to`/`meta.as_of`, không theo thứ tự `glob`; in mốc của từng file và `assert` khớp
-mốc được giao trước khi tính. CSV của `vehicle_status_asof` có cột `as_of` (mốc đã áp, sau khi kẹp theo `sim_now`) ở
-mọi dòng; hai mốc = hai file khác tên.
+### Pandas mẫu
 
-**Pandas mẫu** (tên file lấy từ danh sách file / tóm tắt kết quả export: `export-tinh-trang-xe-<mã>.csv`; `f()` từ
-skill analyzing-data):
+Tên file lấy từ danh sách file / tóm tắt kết quả export: `export-tinh-trang-xe-<mã>.csv`; `f()` từ skill analyzing-data.
 
 ```python
 tt = f("<file vehicle_status_asof của mốc t>", moc="<t ISO +07:00 của mốc t>")
@@ -63,8 +54,6 @@ pr = chua.groupby(["trang_thai", "trang_thai_con"]).size()
 print(pd.DataFrame({"so_xe": pr, "ty_trong": (100 * pr / pr.sum()).round(1)}), "tổng", round((100 * pr / pr.sum()).sum(), 1))
 ```
 
-**Báo cáo**: tử số, mẫu số, tỷ lệ và công thức (nêu tập trạng thái sẵn sàng đã dùng); bảng phân rã theo (`trang_thai`,
-`trang_thai_con`) tổng 100%; số xe chưa rõ (nếu có); mốc t (`as_of` của từng file), `sim_now` và `data_as_of` của
-từng file — so sánh hai mốc thì ghi rõ số nào thuộc mốc nào; `truncated` nếu có
-(khi đó số chưa đủ, phải thu hẹp và xuất lại). Khi có chạy code thì cite lần chạy (`sandbox:`) và kết quả export. Đây là
-phân tích thăm dò trên dữ liệu export; thiếu dữ liệu thì không coi là số chính thức.
+## Kết quả
+- Báo cáo: tử số, mẫu số, tỷ lệ và công thức (nêu tập trạng thái sẵn sàng đã dùng); bảng phân rã theo (`trang_thai`, `trang_thai_con`) tổng 100%; số xe chưa rõ (nếu có).
+- Mốc t (`as_of` của từng file), `sim_now` và `data_as_of` của từng file — so sánh hai mốc thì ghi rõ số nào thuộc mốc nào; `truncated` nếu có (khi đó số chưa đủ, phải thu hẹp và xuất lại).
