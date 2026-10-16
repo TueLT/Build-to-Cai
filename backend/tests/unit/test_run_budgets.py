@@ -28,7 +28,7 @@ from harness.runtime.types import (
 )
 from persistence.model_settings import EnvDefaults, OrgModelSettings
 from task_services.usage_report import UsageRow, aggregate, percentile, render, suggest
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.model import AgentBudget as TemplateAgentBudget
 from template.runtime import agent_config
 from template.validate import validate_template

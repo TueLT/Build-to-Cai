@@ -29,7 +29,7 @@ from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import (
     audit_events, effects, google_identities, runs, template_current, turn_requests, user_preferences,
 )
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
 from template.store import TemplateStore
 from tests.template_fixtures import FIXTURE_TEMPLATES

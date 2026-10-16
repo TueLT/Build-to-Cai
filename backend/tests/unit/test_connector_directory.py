@@ -17,7 +17,8 @@ from integrations.mcp_client import McpCallError, allowed_origins, resolve_serve
 from integrations.mcp_directory import DirectoryError, load_directory, parse_directory
 from task_services.connectors import tool_id_for
 from template.connectors import McpParams
-from template.loader import load_template_dir, template_digest
+from template.loader import template_digest
+from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
 from template.policy import Member, build_template_policy
 from tests.mcp_support import use_directory

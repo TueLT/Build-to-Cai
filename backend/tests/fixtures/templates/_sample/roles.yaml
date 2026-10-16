@@ -7,8 +7,8 @@ roles:
       - {action: agent.read, resource: agent:sample-orchestrator}
       # Yêu cầu sửa Template (Spec 058): xem dashboard + tab Role & quyền chỉ đọc và gửi yêu cầu sửa cho admin
       # duyệt; không có quyền ghi Template nên không lưu trực tiếp được.
-      - {action: admin.view, resource: org:org-sample}
-      - {action: template.propose, resource: org:org-sample}
+      - {action: admin.view, resource: org:self}
+      - {action: template.propose, resource: org:self}
       # Spec 058 §8: nhờ agent điều phối (bind template_request_change) gửi yêu cầu sửa Template trong hội thoại.
       - {action: agent.execute, resource: agent:sample-orchestrator}
 
@@ -28,9 +28,9 @@ roles:
       - {action: task.create, resource: role:reviewer}
       - {action: notification.create, resource: role:reviewer}
       # Tạo agent mới trong org (Spec 014): chỉ gắn được thứ role này đang có.
-      - {action: agent.create, resource: org:org-sample}
+      - {action: agent.create, resource: org:self}
       # Gửi yêu cầu sửa cấu hình agent cho admin duyệt (Spec 058 §12): người giám sát không tự lưu cấu hình.
-      - {action: template.propose, resource: org:org-sample}
+      - {action: template.propose, resource: org:self}
       # Memory của agent (F16): người yêu cầu điều phối xem được kho memory của nó.
       - {action: memory.read, resource: agent:sample-orchestrator}
       - {action: memory.write, resource: agent:sample-orchestrator}
@@ -52,10 +52,10 @@ roles:
     # Tài khoản mẫu cho dev/test: cấp đủ quyền để xem và thử mọi màn hình. Template thật nên cấp hẹp hơn.
     # Quyền đọc corpus sinh từ `readers` trong corpora.yaml; quyền dùng tool sinh từ agent.execute (Spec 016).
     permissions:
-      - {action: admin.view, resource: org:org-sample}
-      - {action: connector.manage, resource: org:org-sample}
-      - {action: agent.create, resource: org:org-sample}
-      - {action: role.manage, resource: org:org-sample}
+      - {action: admin.view, resource: org:self}
+      - {action: connector.manage, resource: org:self}
+      - {action: agent.create, resource: org:self}
+      - {action: role.manage, resource: org:self}
       - {action: agent.execute, resource: agent:sample-orchestrator}
       - {action: agent.read, resource: agent:sample-orchestrator}
       - {action: agent.configure, resource: agent:sample-orchestrator}

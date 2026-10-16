@@ -18,7 +18,7 @@ from harness.runtime.types import (
 )
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import corpora, messages, notifications
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
 from template.store import TemplateStore
 from test_effect_routing import api, start_chat, worker_for  # noqa: F401
@@ -68,7 +68,7 @@ def outline_template(tmp_path: Path, *, readers: list[str]) -> Path:
 
 def seed(engine, tmp_path: Path, *, readers: list[str]) -> None:
     directory = outline_template(tmp_path, readers=readers)
-    template = load_template_dir(directory)
+    template = load_template_dir(directory, org_id=ORG)
     profiles = bind_people(load_people_file(tmp_path / "people.yaml"), template)
     TemplateStore(engine).seed(template, profiles, created_by="test", force_new_version=True)
 

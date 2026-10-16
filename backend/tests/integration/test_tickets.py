@@ -35,7 +35,7 @@ from task_services.platform import Conflict, Denied
 from task_services.template_update import UpdateError, apply_update
 from task_services.ticket_tools import _trace_text
 from task_services.tickets import TicketServices
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.model import Template
 from template.people import bind_people, load_people_file
 from template.store import TemplateStore

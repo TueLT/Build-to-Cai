@@ -17,7 +17,7 @@ from harness.runtime.types import (
 )
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import assignments, runs
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from test_effect_routing import start_chat
 from test_template_platform import ANALYST, CONFIG, MANAGER, ORCH, ORG, READER, REPO, sample, seed  # noqa: F401
 from tests.template_fixtures import FIXTURE_TEMPLATES

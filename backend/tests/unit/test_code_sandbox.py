@@ -36,7 +36,8 @@ from integrations.mcp_gateway import McpToolGateway
 from persistence.sandbox import RunFileRejected
 from runtime_config import ConfigurationError
 from template.errors import TemplateError
-from template.loader import check_template, load_template_dir, template_content, template_digest
+from template.loader import check_template, template_content, template_digest
+from tests.template_fixtures import load_template_dir
 from template.model import Template, ToolBinding
 from template.policy import agent_read_resources
 from template.runtime import TemplateAgentRegistry

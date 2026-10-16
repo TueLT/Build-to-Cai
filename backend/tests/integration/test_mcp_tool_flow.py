@@ -20,7 +20,7 @@ from harness.runtime.types import (
 )
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import audit_events, runs
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.model import Template
 from template.people import bind_people, load_people_file
 from template.store import TemplateStore

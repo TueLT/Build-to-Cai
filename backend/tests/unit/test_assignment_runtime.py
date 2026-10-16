@@ -23,7 +23,7 @@ from harness.runtime.types import (
     ToolRequestOutcome,
 )
 from template.interactions import decide_human_assignment, in_requester_chain
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from tests.template_fixtures import FIXTURE_TEMPLATES
 
 TEMPLATES = FIXTURE_TEMPLATES

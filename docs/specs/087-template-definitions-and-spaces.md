@@ -3,7 +3,7 @@
 - Trạng thái: **Approved** 16/10/2026, cùng [ADR 016](../decisions/016-template-definitions-and-child-orgs.md) (thay mục
   "Một cấp" của [ADR 009 §2](../decisions/009-platform-first-scope-reset.md)). Owner đã trả lời mọi câu hỏi thiết kế (mục
   [Đã chốt](#đã-chốt-với-owner-16102026)). Đang triển khai giai đoạn 1.
-- Issue/PR: PR #209 (spec + ADR, chưa có code)
+- Issue/PR: PR #209 (spec + ADR + code giai đoạn 1, migration 0071)
 - Owner và nhóm phối hợp: BE + FE + AI/Template
 - Người/ngày phê duyệt: owner (Hoang Phong), cũng là Project Lead, 16/10/2026 (trong thread)
 - Bước trong Scope: bước 4 (Template, member, assignment). Theo AGENTS.md, bước này cần spec được duyệt trước khi code.
@@ -361,12 +361,14 @@ flowchart LR
 - **`template:seed -- <dir> --org <org> [--slots <file>]`**
   - `--org` là org sở hữu; bỏ kiểm tra `org_id` trong `template.yaml` (`backend/template/cli.py:51-53`).
   - Tạo version định nghĩa mới nếu digest đổi. Org gốc ghim Template vừa seed, lấy giá trị slot từ file, rồi render.
-- **`template:export -- --org <owner> --template <id> <dir>`:** ghi Template ở định dạng 3 (giai đoạn 3: vendor skill và
+- **`template:export -- --org <owner> --template <id> <dir>`:** (giai đoạn 1: `--org <org>`, ghi định nghĩa org đang
+  ghim) ghi Template ở định dạng 3 (giai đoạn 3: vendor skill và
   artifact được ghim vào `skills/` và `artifacts/`), để thư mục đó seed được sang org gốc khác.
 - **File org theo môi trường** (mới, giai đoạn 2): `configs/environments/local/orgs-<x>.yaml` khai org gốc, org con,
   Template@version và giá trị slot. Dùng cùng people file. `tools/dev/start-all.mjs` seed theo file này.
-- **GSM:** `org-green-sm` là org gốc, sở hữu và ghim `green_sm_fleet`, không có org con. Slot khai giá trị
-  `env:GSM_DRIVE_*`, nên `.env` local không đổi.
+- **GSM:** `org-green-sm` là org gốc, sở hữu và ghim `green_sm_fleet`, không có org con. Không khai slot: giữ thẳng
+  `env:GSM_DRIVE_*` (vẫn hợp lệ, §3), nên định nghĩa migration chép từ DB trùng thư mục và `.env` local không đổi
+  (chỉnh khi làm giai đoạn 1: một org thì slot không thêm gì).
 - **Fixture (chỉ cho test):** chuyển `_sample*` sang định dạng 3. Thêm `_sample_parent` sở hữu Template `_sample_space`,
   kèm hai org con khác thư mục và khác người.
 

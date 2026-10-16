@@ -166,6 +166,63 @@ template_blobs = Table(
     ForeignKeyConstraint(["org_id", "template_version"], ["template_versions.org_id", "template_versions.version"]),
 )
 
+# Spec 087 §2 (migration 0071): bản ghi org và định nghĩa Template. Org gốc có `parent_org_id` NULL; org con có cha là org
+# gốc. Org ghim một định nghĩa (org sở hữu, template_id, version) kèm giá trị slot: org gốc chỉ ghim định nghĩa của chính
+# nó, org con chỉ ghim định nghĩa của cha. `template_versions` của org là bản dựng từ định nghĩa đó (runtime đọc như cũ).
+orgs = Table(
+    "orgs", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("parent_org_id", Text),
+    Column("name", Text, nullable=False),
+    Column("template_owner_org_id", Text),
+    Column("template_id", Text),
+    Column("template_version", Integer),
+    Column("slot_values", JSONB(), nullable=False, server_default=text("'{}'::jsonb")),
+    Column("status", Text, nullable=False, server_default=text("'active'")),
+    Column("created_by", Text, nullable=False),
+    _version(),
+    _created(),
+    _updated(),
+    CheckConstraint("status IN ('active', 'disabled')", name="status_valid"),
+    CheckConstraint("parent_org_id IS NULL OR parent_org_id <> org_id", name="parent_not_self"),
+    CheckConstraint("(template_owner_org_id IS NULL) = (template_id IS NULL) "
+                    "AND (template_id IS NULL) = (template_version IS NULL)", name="template_pin_complete"),
+    CheckConstraint("template_owner_org_id IS NULL OR template_owner_org_id = COALESCE(parent_org_id, org_id)",
+                    name="template_owner"),
+    ForeignKeyConstraint(["parent_org_id"], ["orgs.org_id"]),
+    ForeignKeyConstraint(["template_owner_org_id", "template_id", "template_version"],
+                         ["template_defs.owner_org_id", "template_defs.template_id", "template_defs.version"],
+                         name="fk_orgs_template_defs", use_alter=True),
+)
+# Định nghĩa Template theo org sở hữu (Spec 087 §2): định dạng 3, không có `org_id`; mỗi version bất biến (trigger như
+# `template_versions`).
+template_defs = Table(
+    "template_defs", metadata,
+    Column("owner_org_id", Text, primary_key=True),
+    Column("template_id", Text, primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("content", JSONB(), nullable=False),
+    Column("digest", Text, nullable=False),
+    Column("created_by", Text, nullable=False),
+    Column("note", Text),
+    _created(),
+    CheckConstraint("version >= 1", name="version_positive"),
+    CheckConstraint("note IS NULL OR char_length(note) <= 500", name="note_length"),
+    ForeignKeyConstraint(["owner_org_id"], ["orgs.org_id"]),
+)
+# Byte file skill/artifact mà một version định nghĩa tham chiếu (kho blob của org sở hữu); GC giữ các blob này.
+template_def_blobs = Table(
+    "template_def_blobs", metadata,
+    Column("owner_org_id", Text, primary_key=True),
+    Column("template_id", Text, primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("digest", Text, primary_key=True),
+    _created(),
+    ForeignKeyConstraint(["owner_org_id", "template_id", "version"],
+                         ["template_defs.owner_org_id", "template_defs.template_id", "template_defs.version"],
+                         name="fk_template_def_blobs_template_defs"),
+)
+
 # Danh tính nội bộ; mapping tới external IdP bổ sung khi có SSO (T05).
 principals = Table(
     "principals",

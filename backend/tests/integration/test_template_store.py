@@ -1,16 +1,25 @@
 """Seed/export Template trên PostgreSQL (Spec 009 §1, §2, §9; acceptance 2 và 5)."""
 
+import shutil
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select, text
+import yaml
+from sqlalchemy import func, insert, select, text
 from sqlalchemy.exc import DBAPIError
 
-from persistence.schema import member_profiles, principals, role_memberships, template_current, template_versions
+from domain.canonical import content_digest
+from persistence.schema import (
+    member_profiles, orgs, principals, role_memberships, template_current, template_defs, template_versions,
+)
 from template.cli import main
-from template.loader import load_template_dir
+from template.definition import render_content
+from template.loader import load_definition_dir
+from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
-from template.store import PrincipalConflict, TemplateAlreadySeeded, TemplateStore
+from template.store import (
+    PrincipalConflict, TemplateAlreadySeeded, TemplateManagedByParent, TemplateStore, _insert_version, lock_org,
+)
 from tests.template_fixtures import FIXTURE_PEOPLE, FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
@@ -120,3 +129,115 @@ def test_member_profile_rejects_principal_of_other_org(engine):
             conn.execute(text(
                 "INSERT INTO member_profiles (org_id, template_version, principal_id, position)"
                 " VALUES ('org-fk', 1, 'fk-user', 'p')"))
+
+
+# --- Spec 087 giai đoạn 1: định nghĩa Template ---
+
+
+def _pin(engine, org_id):
+    with engine.connect() as conn:
+        org = conn.execute(select(orgs).where(orgs.c.org_id == org_id)).mappings().one()
+        content = conn.execute(select(template_defs.c.content).where(
+            template_defs.c.owner_org_id == org["template_owner_org_id"], template_defs.c.template_id == org["template_id"],
+            template_defs.c.version == org["template_version"])).scalar_one()
+    return org, content
+
+
+def _def_versions(engine, org_id):
+    with engine.connect() as conn:
+        return conn.execute(select(func.count()).select_from(template_defs).where(
+            template_defs.c.owner_org_id == org_id)).scalar_one()
+
+
+def _edit(engine, template, **changes):
+    """Đường sửa như config editor: version mới từ bản dựng đã sửa, member/role giữ như version hiện hành."""
+    edited = template.model_copy(update={"agents": tuple(
+        agent.model_copy(update=changes) if agent.member_id == "stock-analyst" else agent for agent in template.agents)})
+    with engine.begin() as conn:
+        lock_org(conn, template.org_id)
+        current = conn.execute(select(template_current.c.version).where(
+            template_current.c.org_id == template.org_id)).scalar_one()
+        return TemplateStore.append_edited_version(conn, edited, base_version=current, created_by="test")
+
+
+def test_seed_and_edits_record_the_definition(engine, tmp_path):
+    definition = load_definition_dir(TEMPLATES / "_sample")
+    template = definition.render("org-sample")
+    store = TemplateStore(engine)
+    base = _latest(engine, "org-sample")
+    store.seed(template, bind_people(load_people_file(PEOPLE), template), created_by="test",
+               force_new_version=base > 0, definition=definition)
+    org, content = _pin(engine, "org-sample")
+    assert (org["parent_org_id"], org["template_owner_org_id"], org["template_id"], org["slot_values"]) == (
+        None, "org-sample", "_sample", {})
+    assert content == definition.content and "org_id" not in content
+    defs = _def_versions(engine, "org-sample")
+
+    # Sửa không đổi nội dung: dùng lại định nghĩa mới nhất. Sửa có đổi: định nghĩa version mới, org ghim nó.
+    _edit(engine, template)
+    assert _def_versions(engine, "org-sample") == defs
+    pin = _edit(engine, template, display_name="Phân tích tồn kho (sửa)")
+    org, content = _pin(engine, "org-sample")
+    assert _def_versions(engine, "org-sample") == defs + 1 and org["template_version"] == defs + 1
+    assert next(a for a in content["agents"] if a["member_id"] == "stock-analyst")["display_name"] == \
+        "Phân tích tồn kho (sửa)"
+    assert content_digest(render_content(content, "org-sample", {})) == pin.digest == store.current("org-sample").digest
+
+    # Dựng lại từ định nghĩa đang ghim: cùng nội dung thì không ghi version mới.
+    with engine.begin() as conn:
+        lock_org(conn, "org-sample")
+        again = TemplateStore.render_org(conn, "org-sample", created_by="test")
+    assert (again.version, again.digest) == (pin.version, pin.digest) and _latest(engine, "org-sample") == pin.version
+
+    # Export ghi định nghĩa (định dạng 3); seed lại từ đó cho cùng bản dựng.
+    store.export("org-sample", tmp_path / "export")
+    meta = yaml.safe_load((tmp_path / "export" / "template.yaml").read_text(encoding="utf-8"))
+    assert meta["format_version"] == 3 and "org_id" not in meta
+    assert load_definition_dir(tmp_path / "export").digest == content_digest(content)
+
+
+def test_slot_values_survive_seed_and_edits(engine, tmp_path):
+    definition = load_definition_dir(TEMPLATES / "_sample")
+    directory = tmp_path / "_sample"
+    shutil.copytree(TEMPLATES / "_sample", directory)
+    for name, change in (("template.yaml", lambda d: d.update(slots={"kho": {"type": "drive_folder"}})),
+                         ("agents/stock-analyst.yaml",
+                          lambda d: d.update(connector_scopes={"google-workspace": {"read": ["slot:kho"]}}))):
+        data = yaml.safe_load((directory / name).read_text(encoding="utf-8"))
+        change(data)
+        (directory / name).write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    slotted = load_definition_dir(directory)
+    template = slotted.render("org-sample", {"kho": "folderA"})
+    store = TemplateStore(engine)
+    people = bind_people(load_people_file(PEOPLE), template)
+    try:
+        store.seed(template, people, created_by="test", force_new_version=True, definition=slotted,
+                   slot_values={"kho": "folderA"})
+        org, content = _pin(engine, "org-sample")
+        assert org["slot_values"] == {"kho": "folderA"} and content == slotted.content
+        _edit(engine, template, display_name="Có slot")
+        org, content = _pin(engine, "org-sample")
+        analyst = next(a for a in content["agents"] if a["member_id"] == "stock-analyst")
+        assert analyst["connector_scopes"]["google-workspace"]["read"] == ["slot:kho"]
+        assert analyst["display_name"] == "Có slot" and org["slot_values"] == {"kho": "folderA"}
+    finally:
+        plain = definition.render("org-sample")
+        store.seed(plain, bind_people(load_people_file(PEOPLE), plain), created_by="test", force_new_version=True,
+                   definition=definition)
+
+
+def test_child_org_cannot_edit_its_definition(engine):
+    template = load_template_dir(TEMPLATES / "_sample")
+    with engine.begin() as conn:
+        conn.execute(insert(orgs).values(org_id="org-087-parent", name="Cha", created_by="test"))
+        conn.execute(insert(orgs).values(org_id="org-087-child", parent_org_id="org-087-parent", name="Con",
+                                         created_by="test"))
+    child = template.model_copy(update={"org_id": "org-087-child"})
+    with pytest.raises(TemplateManagedByParent), engine.begin() as conn:
+        _insert_version(conn, child, created_by="test")
+    # Org gốc chỉ ghim định nghĩa của chính nó; org con chỉ ghim của cha (CHECK).
+    with pytest.raises(DBAPIError, match="ck_orgs_template_owner"), engine.begin() as conn:
+        conn.execute(text("UPDATE orgs SET template_owner_org_id = 'org-087-child', template_id = 't', "
+                          "template_version = 1 WHERE org_id = 'org-087-child'"))
+    with pytest.raises(DBAPIError, match="template_defs is immutable"), engine.begin() as conn:
+        conn.execute(text("UPDATE template_defs SET note = 'x' WHERE owner_org_id = 'org-sample'"))

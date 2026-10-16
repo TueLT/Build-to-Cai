@@ -13,7 +13,8 @@ from harness.runtime.openai_model import OpenAIModelPort
 from harness.runtime.guardrails import PLATFORM_GUARDRAILS
 from harness.runtime.types import ModelContext
 from template.errors import TemplateError
-from template.loader import export_template_dir, load_template_dir, template_content, template_digest
+from template.loader import export_template_dir, template_content, template_digest
+from tests.template_fixtures import load_template_dir
 from template.model import Template
 from template.runtime import TemplateAgentRegistry
 from template.validate import SHARED_INSTRUCTIONS_MAX_ENV, estimate_tokens

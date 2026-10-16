@@ -9,6 +9,8 @@ Làm ba việc trong MỘT transaction:
    tắt đúng trigger đó trong transaction (hoàn tác nếu lỗi), như `clear_conversations`.
 3. Đồng bộ lại principal agent theo nội dung của `--base`: tên hiển thị, agent có trong base thì `active`, agent tạo thêm
    sau base thì `disabled`.
+4. Ghim lại định nghĩa Template (Spec 087) theo nội dung của `--base`: `template_defs` bất biến nên định nghĩa của version
+   đã xóa vẫn còn; org ghim định nghĩa trùng `--base` (dùng lại version mới nhất nếu trùng digest, không thì version mới).
 
 Không đụng hội thoại/phòng: dùng `npm run dev:clear-chats`. Run/hội thoại còn ghim version đã xóa sẽ mồ côi, nên xóa chat
 trước hoặc cùng lúc (`npm run dev:reset-test`).
@@ -30,7 +32,7 @@ from scripts.clear_conversations import (
     ALLOWED_ENVIRONMENTS, _add_rows, _chunks, _close, _immutability_triggers, _in, _ids, collect_notifications,
 )
 from template.loader import template_from_content
-from template.store import lock_org
+from template.store import lock_org, record_definition
 
 PLATFORM_AGENT_ID = "platform:template-change"
 
@@ -125,6 +127,10 @@ def main(argv: list[str] | None = None) -> int:
                 if args.yes:
                     conn.execute(update(principals).where(principals.c.principal_id == principal_id)
                                  .values(**changes, version=principals.c.version + 1))
+        # 4. Định nghĩa ghim theo base.
+        if args.yes:
+            record_definition(conn, template, base, created_by="reset-template", note=f"về version {args.base}",
+                              definition=None, slot_values=None)
         if not args.yes:
             conn.rollback()
     if args.yes:

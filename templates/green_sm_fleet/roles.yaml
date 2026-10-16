@@ -22,7 +22,7 @@ roles:
       - {action: agent.read, resource: agent:gsm-nhu-cau-khu-vuc}
       - {action: agent.read, resource: agent:gsm-noti-bot}
       # Spec 065: gửi ticket (vấn đề/nhu cầu) cho admin; admin quyết định thay đổi Template (thay template.propose của Spec 058).
-      - {action: ticket.create, resource: org:org-green-sm}
+      - {action: ticket.create, resource: org:self}
       - {action: task.read, resource: agent:gsm-quan-ly-doi-xe}
       - {action: task.read, resource: agent:gsm-noti-bot}
       - {action: task.create, resource: role:quan-ly-doi-xe}
@@ -38,7 +38,7 @@ roles:
     # Người giám sát mọi agent của Template: tự có agent.read; sửa cấu hình qua yêu cầu gửi admin duyệt (Spec 058 §12).
     permissions:
       # Spec 065: gửi ticket (vấn đề/nhu cầu) cho admin; admin quyết định thay đổi Template (thay template.propose của Spec 058).
-      - {action: ticket.create, resource: org:org-green-sm}
+      - {action: ticket.create, resource: org:self}
       - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
       - {action: agent.execute, resource: agent:gsm-tinh-trang-xe}
       - {action: agent.execute, resource: agent:gsm-ha-tang-sac}
@@ -65,7 +65,7 @@ roles:
       - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
       - {action: agent.read, resource: agent:gsm-quan-ly-doi-xe}
       # Spec 065: gửi ticket (vấn đề/nhu cầu) cho admin; admin quyết định thay đổi Template (thay template.propose của Spec 058).
-      - {action: ticket.create, resource: org:org-green-sm}
+      - {action: ticket.create, resource: org:self}
 
   - role_id: org-admin
     title: Quản trị org
@@ -73,12 +73,12 @@ roles:
     reports_to: null
     # Tài khoản mẫu cho dev/test như các Template mẫu. Template thật nên cấp hẹp hơn.
     permissions:
-      - {action: admin.view, resource: org:org-green-sm}
-      - {action: connector.manage, resource: org:org-green-sm}
-      - {action: agent.create, resource: org:org-green-sm}
-      - {action: role.manage, resource: org:org-green-sm}
+      - {action: admin.view, resource: org:self}
+      - {action: connector.manage, resource: org:self}
+      - {action: agent.create, resource: org:self}
+      - {action: role.manage, resource: org:self}
       # Spec 065: xử lý mọi ticket của org; chỉ role này chạy được trợ lý quản trị (gsm-admin-assistant).
-      - {action: ticket.manage, resource: org:org-green-sm}
+      - {action: ticket.manage, resource: org:self}
       - {action: agent.execute, resource: agent:gsm-admin-assistant}
       - {action: agent.read, resource: agent:gsm-admin-assistant}
       - {action: agent.configure, resource: agent:gsm-admin-assistant}

@@ -16,7 +16,7 @@ from harness.runtime.types import FinalOutcome, HumanRequestOutcome
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import audit_events, routine_occurrences, routines
 from task_services.routines import RoutineServices
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.model import Permission
 from test_template_platform import (  # noqa: F401
     ANALYST, CONFIG, DIRECTOR, MANAGER, NO_ROLE, ORCH, ORG, READER, REPO, REVIEWER, ROUTINE, current_version, sample,

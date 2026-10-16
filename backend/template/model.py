@@ -762,13 +762,43 @@ class TemplateArtifact(_Model):
 
 
 class TemplateMeta(_Model):
-    """Nội dung `template.yaml`. Chỉ nhận `format_version: 2`; loader báo rõ khi gặp bản 1 (Spec 015)."""
+    """Phần đầu của Template đã dựng cho một org (`template_versions.content`, Spec 087 §4): `format_version: 2` và `org_id`.
+
+    Thư mục Template (`template.yaml`) là định nghĩa, khai bằng `DefinitionMeta` (định dạng 3, không có `org_id`).
+    """
 
     format_version: Literal[2]
     template_id: TemplateId
     org_id: Slug
     name: NonEmpty
     description: str = ""
+
+
+# Spec 087 §3: định nghĩa Template (thư mục `templates/<name>/`, `template_defs.content`) dùng định dạng 3.
+DEFINITION_FORMAT_VERSION = 3
+SlotName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
+
+
+class Slot(_Model):
+    """Giá trị riêng của nơi dùng (Spec 087 §3), dùng trong định nghĩa dưới dạng `slot:NAME`; org điền khi ghim version.
+
+    `drive_folder`/`drive_file`: id Drive literal hoặc `env:NAME` (dev local). Slot tùy chọn chưa điền bị bỏ khỏi danh
+    sách khi dựng; chỗ nhận một giá trị (`folder_id`) chỉ dùng được slot bắt buộc.
+    """
+
+    type: Literal["drive_folder", "drive_file", "text"]
+    required: bool = True
+    description: str = ""
+
+
+class DefinitionMeta(_Model):
+    """Nội dung `template.yaml` của định nghĩa (Spec 087 §3): không có `org_id`; resource của org dùng `org:self`."""
+
+    format_version: Literal[3]
+    template_id: TemplateId
+    name: NonEmpty
+    description: str = ""
+    slots: dict[SlotName, Slot] = Field(default_factory=dict)
 
 
 class Template(TemplateMeta):

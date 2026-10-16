@@ -35,7 +35,7 @@ from knowledge.ingest import ingest_corpus
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import messages, template_current
 from task_services.platform import PlatformServices
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
 from template.repository import policy_repository
 from template.store import TemplateStore, routine_id_for

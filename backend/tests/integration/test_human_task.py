@@ -21,7 +21,7 @@ from harness.runtime.types import (
 from persistence.checkpoint import postgres_checkpointer
 from persistence.harness_stores import PgRunStore
 from persistence.schema import assignments, notifications, outbox_events, runs, tasks
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.policy import build_template_policy
 from template.repository import current_pin, load_members
 from tests.template_fixtures import FIXTURE_TEMPLATES

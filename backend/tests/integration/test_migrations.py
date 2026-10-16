@@ -10,7 +10,8 @@ from agents.snapshot import RuntimeSnapshot, TemplatePin
 from domain.canonical import content_digest
 from harness.runtime.types import ChildResult, ToolCallError, ToolCallResult
 from persistence.run_configs import load_snapshot
-from template.loader import load_template_dir, template_content, template_digest, template_from_content
+from template.loader import template_content, template_digest, template_from_content
+from tests.template_fixtures import load_template_dir
 from template.runtime import TemplateAgentRegistry
 from tests.db_support import alembic_config_for, derived_database_url, ensure_database, migrated_engine
 from tests.template_fixtures import FIXTURE_TEMPLATES, REPO
@@ -952,3 +953,79 @@ def test_0070_effect_task_result_turn_columns(engine, alembic_config):
         command.upgrade(alembic_config, "head")
     with engine.connect() as conn:
         assert column(conn, "tasks", "wake_state") and column(conn, "turn_requests", "result_task_id")
+
+
+def test_0071_moves_current_templates_to_definitions_and_back(engine, alembic_config):
+    """Spec 087 §2: 0071 thêm `orgs`, `template_defs`, `template_def_blobs`. Org có Template hiện hành thành org gốc ghim
+    định nghĩa version 1 dựng lại đúng version hiện hành (bỏ `org_id`, `org:<org>` → `org:self`, cùng digest như app
+    tính); blob của version đó chép sang. Định nghĩa bất biến. Hạ cấp xóa ba bảng, `template_versions` giữ nguyên."""
+    from template.loader import load_definition_dir
+    from template.store import TemplateStore, lock_org
+
+    definition = load_definition_dir(FIXTURE_TEMPLATES / "_sample")
+    old, current = (template_content(definition.render("org-0071")) | {"name": "Bản cũ"},
+                    template_content(definition.render("org-0071")))
+
+    def tables(conn) -> set[str]:
+        return set(conn.execute(text("SELECT table_name FROM information_schema.tables WHERE table_name IN "
+                                     "('orgs', 'template_defs', 'template_def_blobs')")).scalars())
+
+    command.downgrade(alembic_config, "0070")
+    try:
+        with engine.begin() as conn:
+            assert tables(conn) == set()
+            for version, body in ((1, old), (2, current)):
+                conn.execute(text("INSERT INTO template_versions (org_id, version, template_id, content, digest, "
+                                  "created_by) VALUES ('org-0071', :v, '_sample', CAST(:c AS jsonb), :d, 'test')"),
+                             {"v": version, "c": json.dumps(body, ensure_ascii=False), "d": content_digest(body)})
+            conn.execute(text("INSERT INTO template_current (org_id, version) VALUES ('org-0071', 2)"))
+            conn.execute(text("INSERT INTO template_blobs (org_id, digest, template_version) VALUES "
+                              "('org-0071', 'blob-old', 1), ('org-0071', 'blob-0071', 2)"))
+            # Version không phải hiện hành của org khác: không chuyển.
+            conn.execute(text("INSERT INTO template_versions (org_id, version, template_id, content, digest, created_by)"
+                              " VALUES ('org-0071-none', 1, '_sample', '{}', 'd', 'test')"))
+    finally:
+        command.upgrade(alembic_config, "head")
+
+    try:
+        with engine.connect() as conn:
+            org = conn.execute(text("SELECT * FROM orgs WHERE org_id = 'org-0071'")).mappings().one()
+            assert (org["parent_org_id"], org["name"], org["template_owner_org_id"], org["template_id"],
+                    org["template_version"], org["slot_values"], org["status"]) == (
+                None, definition.content["name"], "org-0071", "_sample", 1, {}, "active")
+            row = conn.execute(text("SELECT content, digest, created_by FROM template_defs "
+                                    "WHERE owner_org_id = 'org-0071'")).one()
+            assert (row.content, row.digest, row.created_by) == (definition.content, definition.digest, "migration-0071")
+            assert conn.execute(text("SELECT digest FROM template_def_blobs WHERE owner_org_id = 'org-0071'")
+                                ).scalars().all() == ["blob-0071"]
+            assert conn.execute(text("SELECT count(*) FROM orgs WHERE org_id = 'org-0071-none'")).scalar_one() == 0
+        # Dựng lại từ định nghĩa chuyển sang cho đúng version hiện hành: không ghi version mới.
+        with engine.begin() as conn:
+            lock_org(conn, "org-0071")
+            pin = TemplateStore.render_org(conn, "org-0071", created_by="test")
+        assert (pin.version, pin.digest) == (2, content_digest(current))
+        with pytest.raises(DBAPIError, match="template_defs is immutable"), engine.begin() as conn:
+            conn.execute(text("DELETE FROM template_defs WHERE owner_org_id = 'org-0071'"))
+
+        command.downgrade(alembic_config, "0070")
+        try:
+            with engine.connect() as conn:
+                assert tables(conn) == set()
+                assert conn.execute(text("SELECT count(*) FROM template_versions WHERE org_id = 'org-0071'")
+                                    ).scalar_one() == 2
+        finally:
+            command.upgrade(alembic_config, "head")
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE orgs SET template_owner_org_id = NULL, template_id = NULL, template_version = NULL "
+                              "WHERE org_id = 'org-0071'"))
+            for table, trigger, column in (("template_def_blobs", None, "owner_org_id"),
+                                           ("template_defs", "template_defs_immutable", "owner_org_id"),
+                                           ("orgs", None, "org_id"), ("template_blobs", None, "org_id"),
+                                           ("template_current", None, "org_id"),
+                                           ("template_versions", "template_versions_immutable", "org_id")):
+                if trigger:
+                    conn.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER {trigger}"))
+                conn.execute(text(f"DELETE FROM {table} WHERE {column} LIKE 'org-0071%'"))
+                if trigger:
+                    conn.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER {trigger}"))

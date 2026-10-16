@@ -21,7 +21,7 @@ from integrations.mcp_client import IDEMPOTENCY_META_KEY, McpSettings, call_tool
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import effects, template_current, turn_requests
 from template.connectors import McpParams
-from template.loader import load_template_dir
+from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
 from template.store import TemplateStore
 from tests.template_fixtures import FIXTURE_TEMPLATES

@@ -27,6 +27,12 @@ rồi đoạn HTML (`sources`, tùy chọn, Spec 068 §7.2: `[{key, agent_id, to
 Template chỉ giữ manifest (field ở dòng đầu + `{path, sha256, size}`); byte vào kho blob cùng file skill.
 Không có thư mục `artifacts/` thì nội dung và digest không đổi. HTML được kiểm bằng `artifact_html_problem` ở `check_template`.
 
+Định nghĩa (Spec 087 §3): thư mục là định nghĩa định dạng 3 — `template.yaml` không có `org_id`, khai `slots`; resource
+của org viết `org:self`, giá trị riêng của nơi dùng viết `slot:NAME`. `load_definition_dir` dựng thử định nghĩa (org
+`PROBE_ORG`, giá trị slot giả đúng kiểu) để model và validate hiện có kiểm được, rồi trả `TemplateDefinition`;
+`load_template_dir(dir, org_id=…)` dựng định nghĩa cho một org (nội dung định dạng 2, như `template_versions`). Thư mục
+định dạng 2 (có `org_id`) bị từ chối kèm cách đổi. Export ghi định nghĩa.
+
 Tool connector `mcp` (Spec 012 §3): load gọi discovery (`template.discovery`) để lấy manifest từ
 MCP server và ghi vào `tool_manifests` của nội dung; manifest không nằm trong file nào nên export
 không ghi ra, load lại sẽ discover lại (cùng server, cùng tool → cùng digest).
@@ -34,6 +40,7 @@ không ghi ra, load lại sẽ discover lại (cùng server, cùng tool → cùn
 
 import json
 import os
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -45,9 +52,14 @@ from template.errors import Issue, TemplateError, field_path, pydantic_issues
 import hashlib
 from collections.abc import Callable
 
+from template.definition import (
+    PROBE_ORG, definition_digest, definition_from_probe, definition_from_rendered, definition_issues, fill_probes,
+    parse_slots, probe_values, render_content, unprobe,
+)
 from template.model import (
-    FORMAT_VERSION, SKILL_ENTRY_FILE, ARTIFACT_FILE_SUFFIX, ARTIFACTS_DIR, AgentMember, Corpus, Effect, Role, Room, Rules,
-    Skill, Template, TemplateMeta, TemplateArtifact, ToolBinding, Trigger, is_skill_blob_path,
+    DEFINITION_FORMAT_VERSION, FORMAT_VERSION, SKILL_ENTRY_FILE, ARTIFACT_FILE_SUFFIX, ARTIFACTS_DIR, AgentMember, Corpus,
+    DefinitionMeta, Effect, Role, Room, Rules, Skill, Slot, Template, TemplateArtifact, ToolBinding, Trigger,
+    is_skill_blob_path,
 )
 from template.secret_scan import scan_data, scan_text
 from template.validate import full_context_max_tokens, validate_template
@@ -388,11 +400,70 @@ def _check_layout(directory: Path) -> list[Issue]:
     return issues
 
 
+@dataclass(frozen=True)
+class TemplateDefinition:
+    """Định nghĩa Template (Spec 087): nội dung định dạng 3 (`template_defs.content`) + byte file skill/artifact mà loader
+    đọc từ thư mục (rỗng khi dựng từ DB: byte nằm trong kho blob của org sở hữu)."""
+
+    content: dict[str, Any]
+    blobs: dict[str, bytes] = field(default_factory=dict)
+
+    @property
+    def template_id(self) -> str:
+        return self.content["template_id"]
+
+    @property
+    def slots(self) -> dict[str, Slot]:
+        return parse_slots(self.content.get("slots"))
+
+    @property
+    def digest(self) -> str:
+        return definition_digest(self.content)
+
+    def render(self, org_id: str, slot_values: dict[str, str] | None = None, *, models_file: Path | None = None,
+               full_context_max: int | None = None) -> Template:
+        """Bản dựng cho `org_id` (Spec 087 §4). Định nghĩa đã qua validate khi dựng thử; có slot thì giá trị thật được
+        validate lại (`slot_missing`/`slot_invalid` → `SlotError`)."""
+        template = template_from_content(render_content(self.content, org_id, slot_values or {}))
+        template = template.with_skill_blobs(dict(self.blobs))
+        if self.slots:
+            template = check_template(template, models_file=models_file, full_context_max=full_context_max)
+        return template
+
+
+def definition_of(template: Template, *, slots: dict[str, Slot] | None = None,
+                  slot_values: dict[str, str] | None = None) -> TemplateDefinition:
+    """Định nghĩa của một bản dựng (Spec 087 §5): đường sửa Template, export. Byte loader đã đọc đi theo."""
+    content = definition_from_rendered(template_content(template), slots=slots, slot_values=slot_values)
+    return TemplateDefinition(content, dict(template._skill_blobs))
+
+
+def _format_2_issue(data: Any) -> Issue | None:
+    if not isinstance(data, dict) or data.get("format_version") != FORMAT_VERSION:
+        return None
+    return Issue(TEMPLATE_FILE, "format_version",
+                 f"định dạng {FORMAT_VERSION} không còn đọc được (Spec 087): đặt format_version: {DEFINITION_FORMAT_VERSION}, "
+                 "bỏ org_id, đổi mọi org:<org_id> trong roles.yaml thành org:self; org nhận khi seed (--org)")
+
+
 def load_template_dir(
+    directory: Path, *, org_id: str, slot_values: dict[str, str] | None = None, models_file: Path | None = None,
+    full_context_max: int | None = None, discover: bool = True,
+) -> Template:
+    """Đọc + validate thư mục định nghĩa rồi dựng cho `org_id` (Spec 087 §4); lỗi → TemplateError."""
+    definition = load_definition_dir(directory, models_file=models_file, full_context_max=full_context_max,
+                                     discover=discover)
+    return definition.render(org_id, slot_values, models_file=models_file, full_context_max=full_context_max)
+
+
+def load_definition_dir(
     directory: Path, *, models_file: Path | None = None, full_context_max: int | None = None,
     discover: bool = True,
-) -> Template:
-    """Đọc + validate một thư mục Template; lỗi → TemplateError liệt kê đủ file/trường.
+) -> TemplateDefinition:
+    """Đọc + validate một thư mục định nghĩa Template; lỗi → TemplateError liệt kê đủ file/trường.
+
+    Validate trên bản dựng thử (org `PROBE_ORG`, giá trị slot giả); chỗ dùng `slot:` kiểm trên định nghĩa
+    (`definition_issues`).
 
     `discover`: kết nối MCP server của binding `mcp` để lấy manifest (seed/validate cần server truy
     cập được). Tắt chỉ để kiểm hình dạng file; Template có binding `mcp` khi đó không qua validate.
@@ -406,12 +477,18 @@ def load_template_dir(
 
     data, read_issues = read_yaml(directory / TEMPLATE_FILE, TEMPLATE_FILE)
     issues += read_issues
-    retired = retired_format_issue(data)
+    retired = retired_format_issue(data) or _format_2_issue(data)
     if retired is not None:
         # Không parse tiếp: file agent của format cũ sẽ chỉ sinh lỗi trùng lặp (field `delegation`).
         raise TemplateError([retired])
-    meta, parse_issues = _parse(TemplateMeta, data, TEMPLATE_FILE) if not read_issues else (None, [])
+    meta, parse_issues = _parse(DefinitionMeta, data, TEMPLATE_FILE) if not read_issues else (None, [])
     issues += parse_issues
+    slots = meta.slots if meta is not None else {}
+
+    def probe(data: Any, label: str) -> Any:
+        filled, probe_issues = fill_probes(data, slots, label)
+        issues.extend(probe_issues)
+        return filled
 
     sections: dict[str, Any] = {}
     for name, (model, field) in SECTION_FILES.items():
@@ -422,7 +499,7 @@ def load_template_dir(
         issues += read_issues
         if read_issues:
             continue
-        parsed, parse_issues = _parse(model, data, name)
+        parsed, parse_issues = _parse(model, probe(data, name), name)
         issues += parse_issues
         if parsed is not None:
             sections[field] = parsed if field == "rules" else getattr(parsed, field)
@@ -438,7 +515,7 @@ def load_template_dir(
         if retired_planning is not None:
             issues.append(retired_planning)
             continue
-        agent, parse_issues = _parse(AgentMember, data, label)
+        agent, parse_issues = _parse(AgentMember, probe(data, label), label)
         issues += parse_issues
         if agent is not None:
             if agent.member_id != path.stem:
@@ -473,8 +550,9 @@ def load_template_dir(
     if issues or meta is None:
         raise TemplateError(issues)
 
-    template = Template(**meta.model_dump(), **sections, agents=tuple(agents), skills=tuple(skills), files=files,
-                        shared_instructions=shared_instructions, artifacts=tuple(artifacts))
+    template = Template(format_version=FORMAT_VERSION, org_id=PROBE_ORG, template_id=meta.template_id, name=meta.name,
+                        description=meta.description, **sections, agents=tuple(agents), skills=tuple(skills),
+                        files=files, shared_instructions=shared_instructions, artifacts=tuple(artifacts))
     if discover and any(tool.connector == "mcp" for tool in template.tools):
         from template.discovery import discover_tool_manifests
 
@@ -486,7 +564,12 @@ def load_template_dir(
             raise TemplateError(discovery_issues)
     # Byte gắn trước khi kiểm: `check_template` kiểm HTML của `artifacts/` (Spec 068 §2).
     template = template.with_skill_blobs(skill_blobs | artifact_blobs)
-    return check_template(template, models_file=models_file, full_context_max=full_context_max)
+    template = check_template(template, models_file=models_file, full_context_max=full_context_max)
+    content = definition_from_probe(template_content(template), slots)
+    slot_issues = definition_issues(content)
+    if slot_issues:
+        raise TemplateError(slot_issues)
+    return TemplateDefinition(content, skill_blobs | artifact_blobs)
 
 
 def check_template(template: Template, *, models_file: Path | None = None, full_context_max: int | None = None) -> Template:
@@ -568,20 +651,35 @@ def _write(path: Path, text: str) -> None:
 
 def export_template_dir(template: Template, directory: Path,
                         blob: Callable[[str], bytes] | None = None) -> list[Path]:
-    """Ghi Template ra thư mục rỗng hoặc chưa tồn tại (không trộn với file cũ).
+    """Ghi định nghĩa của một bản dựng (không slot) ra thư mục; xem `export_definition_dir`."""
+    return export_definition_dir(definition_of(template), directory, blob)
+
+
+def export_definition_dir(definition: TemplateDefinition, directory: Path,
+                          blob: Callable[[str], bytes] | None = None) -> list[Path]:
+    """Ghi định nghĩa Template (định dạng 3, Spec 087) ra thư mục rỗng hoặc chưa tồn tại (không trộn với file cũ).
+
+    Ghi qua bản dựng thử (giá trị slot giả) để dùng lại model của từng file, rồi đổi giá trị giả về `slot:NAME` và
+    `org:self`; load lại thư mục cho cùng định nghĩa (cùng digest).
 
     Spec 063 §3: skill ghi dạng thư mục; file text của skill, byte `scripts/`/`assets/` và file `artifacts/` (Spec 068)
-    ghi lại đúng byte. Byte lấy từ Template (loader đã đọc) hoặc `blob(sha256)` (kho blob của org, Template đọc từ DB);
-    thiếu → `LookupError`.
+    ghi lại đúng byte. Byte lấy từ định nghĩa (loader đã đọc) hoặc `blob(sha256)` (kho blob của org sở hữu, định nghĩa
+    đọc từ DB); thiếu → `LookupError`.
     """
     directory = Path(directory)
     if directory.exists() and any(directory.iterdir()):
         raise FileExistsError(f"Thư mục export phải rỗng: {directory}")
+    slots = definition.slots
+    template = template_from_content(render_content(definition.content, PROBE_ORG, probe_values(slots)))
+    template = template.with_skill_blobs(dict(definition.blobs))
     written = []
 
     def emit(relative: str, text: str) -> None:
         _write(directory / relative, text)
         written.append(directory / relative)
+
+    def emit_data(relative: str, data: Any) -> None:
+        emit(relative, _dump(unprobe(data, slots)))
 
     def emit_bytes(relative: str, content: bytes) -> None:
         target = directory / relative
@@ -589,15 +687,16 @@ def export_template_dir(template: Template, directory: Path,
         target.write_bytes(content)
         written.append(target)
 
-    meta = {field: getattr(template, field) for field in TemplateMeta.model_fields}
-    emit(TEMPLATE_FILE, _dump(TemplateMeta(**meta).model_dump(mode="json", exclude_defaults=True)))
-    for name, (model, field) in SECTION_FILES.items():
-        if name in OMIT_WHEN_EMPTY and not getattr(template, field):
+    meta = DefinitionMeta(format_version=DEFINITION_FORMAT_VERSION, template_id=template.template_id, name=template.name,
+                          description=template.description, slots=slots)
+    emit(TEMPLATE_FILE, _dump(meta.model_dump(mode="json", exclude_defaults=True)))
+    for name, (model, field_name) in SECTION_FILES.items():
+        if name in OMIT_WHEN_EMPTY and not getattr(template, field_name):
             continue
-        value = template.rules if field == "rules" else model(**{field: getattr(template, field)})
-        emit(name, _dump(value.model_dump(mode="json", exclude_defaults=True)))
+        value = template.rules if field_name == "rules" else model(**{field_name: getattr(template, field_name)})
+        emit_data(name, value.model_dump(mode="json", exclude_defaults=True))
     for agent in template.agents:
-        emit(f"{AGENTS_DIR}/{agent.member_id}.yaml", _dump(agent.model_dump(mode="json", exclude_defaults=True)))
+        emit_data(f"{AGENTS_DIR}/{agent.member_id}.yaml", agent.model_dump(mode="json", exclude_defaults=True))
     for skill in template.skills:
         header = skill.model_dump(mode="json", exclude={"instructions", "references", "files"})
         folder = f"{SKILLS_DIR}/{skill.skill_id}"
@@ -612,7 +711,7 @@ def export_template_dir(template: Template, directory: Path,
                 content = blob(item.sha256)
             emit_bytes(f"{folder}/{item.path}", content)
     for artifact in template.artifacts:
-        # Spec 068 §2: file thẻ ghi lại đúng byte (dòng đầu + HTML), từ Template hoặc kho blob của org.
+        # Spec 068 §2: file thẻ ghi lại đúng byte (dòng đầu + HTML), từ định nghĩa hoặc kho blob của org.
         content = template.skill_blob(artifact.file.sha256)
         if content is None:
             if blob is None:

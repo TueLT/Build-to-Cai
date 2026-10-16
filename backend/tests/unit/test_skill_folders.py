@@ -15,8 +15,9 @@ from harness.runtime.skills import SkillLoader
 from harness.runtime.types import OUTCOME_ADAPTER, SkillQuery
 from task_services.routines import next_daily
 from template.errors import TemplateError
-from template.loader import export_template_dir, load_template_dir, template_content, template_digest, \
+from template.loader import export_template_dir, template_content, template_digest, \
     template_from_content
+from tests.template_fixtures import load_template_dir
 from template.runtime import TemplateAgentRegistry
 from tests.template_fixtures import FIXTURE_TEMPLATES
 

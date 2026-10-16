@@ -30,7 +30,7 @@ INDEX = "/memories/shared/MEMORY.md"  # Spec 063 §3: kho chung của agent
 
 
 def seed(engine):
-    from template.loader import load_template_dir
+    from tests.template_fixtures import load_template_dir
     from template.people import bind_people, load_people_file
     from template.store import TemplateStore
     template = load_template_dir(FIXTURE_TEMPLATES / "_sample")
