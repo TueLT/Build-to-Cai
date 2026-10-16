@@ -230,6 +230,7 @@ def request_view(row: dict[str, Any]) -> RequestView:
         summarizing=bool(row.get("summarizing")),
         follow_up_assignment_id=row.get("follow_up_assignment_id"),
         task_number=row.get("task_number"),
+        result_task_id=row.get("result_task_id"),
     )
 
 

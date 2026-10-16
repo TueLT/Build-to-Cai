@@ -80,7 +80,8 @@ const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['conversation', 'members', 'overv
 const CONVERSATION_KINDS = ['routine.alert', 'routine.failed', 'agent.message', 'access.requested', 'request.failed',
   'room.question', 'room.mention'];
 // Notification trỏ tới task (target_ref = task_id).
-const TASK_KINDS = ['task.assigned', 'task.cancelled'];
+// Spec 085: `task.result` — kết quả việc giao qua effect mà agent không mở được lượt mới.
+const TASK_KINDS = ['task.assigned', 'task.cancelled', 'task.result'];
 // Spec 065 §9: notification trỏ tới ticket (target_ref = `T-n`) → mở trang Tickets ở ticket đó.
 const TICKET_KINDS = ['ticket.created', 'ticket.updated'];
 
@@ -854,6 +855,7 @@ function WorkspaceApp({
                                     agentOptions={directory.agents}
                                     tasks={tasks}
                                     onOpenTask={(task) => void openTaskById(task.task_id)}
+                                    onOpenTaskId={(taskId) => void openTaskById(taskId)}
                                     attachments={chat.attachments}
                                     onAttachFiles={chat.attachFiles}
                                     onRemoveAttachment={chat.removeAttachment}

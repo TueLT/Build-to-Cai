@@ -80,8 +80,8 @@ import { isLayoutTransitioning } from '../../lib/motion';
 import { applyTarget, guidanceAgent, ownActiveRuns, type SteerTarget } from './steerTargets';
 import { sameData } from '../../api/sameData';
 import {
-  CancelWaitingControl, QueueStatusLine, RequestNotices, SEEN_KEY, hasRequestNotice, isWaitingRequest, pausedOwnRequest,
-  readSeen, replyableWaits, retryingOwnRequests, runningOwnRequest, writeSeen,
+  CancelWaitingControl, QueueStatusLine, RequestNotices, SEEN_KEY, hasRequestNotice, isSystemRef, isWaitingRequest,
+  pausedOwnRequest, readSeen, replyableWaits, retryingOwnRequests, runningOwnRequest, writeSeen,
 } from './ConversationParts';
 import {
   CornerUpLeft,
@@ -154,6 +154,8 @@ interface ConversationViewProps {
   /** Task viewer được xem: hiện việc giao cho người trong khối hoạt động. */
   tasks?: TaskView[];
   onOpenTask?: (task: TaskView) => void;
+  /** Spec 085: mở việc theo ID (dòng hệ thống "… đã báo xong việc …" của lượt do kết quả việc mở). */
+  onOpenTaskId?: (taskId: string) => void;
   /** Spec 026: file đang soạn kèm tin nhắn (chip) và thao tác; không truyền thì ẩn đính kèm. */
   attachments?: ComposerAttachment[];
   onAttachFiles?: (files: File[]) => void;
@@ -255,6 +257,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   agentOptions = [],
   tasks = [],
   onOpenTask,
+  onOpenTaskId,
   attachments = [],
   onAttachFiles,
   onRemoveAttachment,
@@ -1113,6 +1116,24 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       ) : undefined;
       return { body: <WithheldAnswer message={message} action={action} />, label };
     }
+    if (isSystemRef(message.author_ref)) {
+      // Spec 085: lượt platform mở khi người nhận gửi kết quả việc giao qua effect — dòng mờ, không phải tin của requester.
+      const taskId = request?.result_task_id;
+      return { label: t('conversation.systemNote'), body: (
+        <p data-testid="system-note" className="msg-prose text-[length:var(--chat-small)] text-[var(--muted-foreground)]">
+          {message.text}
+          {taskId && onOpenTaskId && (
+            <>
+              {' '}
+              <button type="button" className="underline underline-offset-2 hover:text-[var(--foreground)]"
+                onClick={() => onOpenTaskId(taskId)}>
+                {t('conversation.openResultTask')}
+              </button>
+            </>
+          )}
+        </p>
+      ) };
+    }
     const isOwnMessage = message.author_ref === currentPersona.id;
     const fromAgent = isAgent(message.author_ref);
     const rawText = message.text ?? t('conversation.attachment');
@@ -1386,7 +1407,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     const value: StreamValue = { kind: 'entry', entry };
     if (entry.kind === 'message') {
       // Spec 062 §5: dòng "→ Đã gửi vào #n …" là dòng hệ thống ngay dưới tin của người gửi (không đầu hàng của agent).
-      streamItems.push({ key: entry.key, author: entry.message.kind === 'joined' ? null : entry.message.author_ref,
+      // Spec 085: tin của `system:<org>` cũng là dòng hệ thống.
+      const systemLine = entry.message.kind === 'joined' || isSystemRef(entry.message.author_ref);
+      streamItems.push({ key: entry.key, author: systemLine ? null : entry.message.author_ref,
         time: entry.message.created_at, sequence: entry.message.sequence, value });
     } else if (entry.kind === 'plan') {
       streamItems.push({ key: entry.key, author: entry.run.agent_ref, time: entry.time, sequence: entry.message?.sequence,

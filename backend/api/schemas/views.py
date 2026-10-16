@@ -453,6 +453,9 @@ class RequestView(ContractModel):
     follow_up_assignment_id: OpaqueId | None = None
     # Spec 062 §4: số việc `#n` trong hội thoại (request gốc từ tin người dùng); None = request tiếp nối, hệ thống, cũ.
     task_number: int | None = Field(default=None, ge=1)
+    # Spec 085: task do effect tạo mà kết quả của người nhận đã mở request này (tin mở lượt của `system:<org>`); web nối
+    # dòng hệ thống tới việc. None = request thường.
+    result_task_id: OpaqueId | None = None
 
 
 class RequestPage(ContractModel):

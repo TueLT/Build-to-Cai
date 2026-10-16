@@ -1895,6 +1895,7 @@ export const vi = {
     kinds: {
       task_assigned: 'Được giao việc',
       task_cancelled: 'Việc đã bị hủy',
+      task_result: 'Kết quả việc đã giao',
       routine_alert: 'Routine có kết quả',
       routine_failed: 'Routine chạy lỗi',
       agent_message: 'Tin từ agent',
@@ -2042,6 +2043,9 @@ export const vi = {
     },
     attachment: 'Nội dung đính kèm',
     messageFrom: 'Tin nhắn từ {{name}}',
+    // Spec 085: dòng hệ thống mở lượt khi người nhận gửi kết quả việc giao qua effect.
+    systemNote: 'Thông báo hệ thống',
+    openResultTask: 'Xem việc',
     streamingFrom: 'Câu trả lời đang viết từ {{name}}',
     pollExhausted: 'Đã dừng theo dõi vì chưa có trạng thái cuối sau nhiều lần đọc. Có thể bộ xử lý nền chưa chạy.',
     resumePolling: 'Tiếp tục theo dõi',

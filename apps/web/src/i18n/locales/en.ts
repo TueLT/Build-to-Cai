@@ -1888,6 +1888,7 @@ export const en: Translations = {
     kinds: {
       task_assigned: 'Work assigned',
       task_cancelled: 'Work cancelled',
+      task_result: 'Assigned work reported back',
       routine_alert: 'Routine result',
       routine_failed: 'Routine failed',
       agent_message: 'Message from an agent',
@@ -2035,6 +2036,8 @@ export const en: Translations = {
     },
     attachment: 'Attached content',
     messageFrom: 'Message from {{name}}',
+    systemNote: 'System notice',
+    openResultTask: 'Open work',
     streamingFrom: 'Answer being written by {{name}}',
     pollExhausted: 'Stopped watching: no final status after many reads. The worker may not be running.',
     resumePolling: 'Keep watching',

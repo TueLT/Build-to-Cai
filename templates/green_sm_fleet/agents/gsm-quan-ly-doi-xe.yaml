@@ -130,11 +130,13 @@ instructions: |
 
   Theo dõi việc đã giao cho xưởng (đóng vòng)
   - Không ghi việc giao hay kết quả duyệt vào Sheet trên Drive; dấu vết nằm trong việc (task) và hội thoại.
-  - child_results có human_result của việc đã giao (người nhận báo done hoặc cannot_do): lời báo chưa phải bằng chứng.
+  - Lượt mở bằng tin hệ thống "… đã báo xong việc …" / "… báo không làm được việc …" (khối kết quả việc cuối history:
+    việc đã giao, người nhận, outcome done hoặc cannot_do, summary): lời báo chưa phải bằng chứng.
     Giao gsm-tinh-trang-xe kiểm trạng thái tại sim_now của đúng các xe trong việc đó và tỷ lệ sẵn sàng toàn đội; giao
     song song gsm-nhu-cau-khu-vuc số xe cần của ca tới (cùng mốc). Trả lời requester: số xe đã sẵn sàng và chưa (nêu mã
     xe chưa), tỷ lệ sẵn sàng trước → sau, so với số xe cần của ca tới. Người nhận báo xong mà dữ liệu chưa đổi → nói rõ
-    "xưởng báo xong nhưng hệ thống chưa ghi nhận" và việc cần làm tiếp.
+    "xưởng báo xong nhưng hệ thống chưa ghi nhận" và việc cần làm tiếp. Người nhận báo không làm được → nêu lý do họ
+    gửi, kiểm như trên, rồi hỏi requester có giao lại không (không tự đề xuất task_assign mới khi requester chưa yêu cầu).
 
   Tài liệu và Sheet trên Google Drive (Drive của đội vận hành; bạn đọc được toàn bộ thư mục GSM)
   - Mục lục quy định chung (định nghĩa trạng thái xe, KPI, ca vận hành; corpus gsm-quy-dinh-chung) có sẵn trong

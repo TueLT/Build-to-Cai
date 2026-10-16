@@ -124,7 +124,7 @@ ChoiceOption:
 - `HumanRequestOutcome` thêm `choices` (cùng model, validate lại ở trusted adapter). `prepare_input` lưu
   `input_choices` vào state; `await_input` đưa `choices` vào payload `interrupt`; orchestrator ghi
   `runs.output.choices` cạnh `question`.
-- Tin câu hỏi: cột mới `messages.choices jsonb NULL` (migration 0070), điền khi `_publish_message`
+- Tin câu hỏi: cột mới `messages.choices jsonb NULL` (migration 0071), điền khi `_publish_message`
   ghi tin `wait:` có `output.choices`. `Message` view thêm `choices: list[ChoiceQuestionView] | None` (None với mọi tin
   khác, tin cũ và tin bị ẩn vì quyền). Chữ tin (`text`) vẫn chỉ là câu dẫn để web không hiện hai lần.
 - Model, kiểm và dựng chữ nằm ở module thuần `backend/domain/choices.py`. `render_choices_text(question, choices)` dựng bản chữ: câu dẫn + từng câu với phương án đánh số
@@ -205,8 +205,7 @@ ChoiceAnswer:
   `Message.choices` mới. Sinh lại `schema.d.ts`.
 - Migration: `messages.choices`, `run_replies.choice_answers` (jsonb, NULL). Tin và reply cũ không backfill.
 - Run cũ không đổi (không có `choices`). Không đụng snapshot cấu hình.
-- Số migration 0070 là số kế tiếp trên `main` lúc làm; nhánh của Spec 085 cũng dùng 0070, nên PR merge sau đổi số và
-  `down_revision`.
+- Migration 0071, nối sau 0070 của Spec 085.
 
 ## Acceptance criteria
 
@@ -230,7 +229,7 @@ ChoiceAnswer:
 - `npm run test:db`: 967 pass, 12 skip, 2 lỗi: `test_debate_flow` (tree budget giữa tranh luận) cũng lỗi trên `main`;
   `test_routine_followup_runner` (`_sample`) chỉ lỗi khi chạy song song, chạy riêng ba lần đều pass. Test mới:
   `tests/integration/test_choice_questions_flow.py` (route reply, 422/409, lượt sau đọc câu hỏi kèm phương án) và
-  `test_0070_choice_questions_columns`.
+  `test_0071_choice_questions_columns`.
 - `npm test`: 852 test pass (`ChoiceCard.test.tsx`, khối thẻ trắc nghiệm của `ConversationView.test.tsx`,
   `useConversation.test.ts`); `npm run build` pass.
 
