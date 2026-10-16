@@ -1,10 +1,12 @@
 import { compareAgentNames } from '../../lib/agentOrder';
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { NavPage, Persona } from '../../types/cai-workspace';
 import { runnableAgents, type AgentOption } from '../../api/useDirectory';
 import { MorphIcon } from '../common/MorphIcon';
 import { CaiMascot } from '../common/CaiMascot';
+import { CaiWorkspaceLogo } from '../common/CaiWorkspaceLogo';
 import type { CaiMascotAnim, CaiMascotColor } from '../../lib/caiMascotSprite';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
@@ -16,12 +18,13 @@ import { isApiError, type ConversationView, type ApiError, type RoomView } from 
 import { SidebarRooms } from './RoomParts';
 import { toastApiError, toastWarning } from '../common/Toaster';
 import {
-  LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, LogOut, Plus, MessageSquare, ShieldCheck, Settings,
-  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, Trash2, PanelLeftClose,
+  LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, Plus, MessageSquare, ShieldCheck,
+  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, Trash2, PanelLeftClose, PanelLeftOpen,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
 import { prefetchPage } from '../../lazyPages';
 import { useSidebarCollapsed } from '../../lib/sidebarCollapse';
+import { SidebarAccountMenu } from './SidebarAccountMenu';
 
 const randomBetween = (min: number, max: number) => min + Math.random() * (max - min);
 const MASCOT_ACTIONS: CaiMascotAnim[] = ['wave', 'jump', 'walk'];
@@ -51,8 +54,8 @@ function setMascotDragImage(event: React.DragEvent<HTMLElement>): void {
 
 /** Chiều rộng một ô ghim (cũng là độ rộng khe chèn); 3 ô vừa một hàng sidebar mặc định. */
 const PIN_TILE_WIDTH = '4.75rem';
-const MASCOT_BOX = { row: 'h-[21px] w-[30px]', tile: 'h-[28px] w-[40px]', hero: 'h-[42px] w-[60px]' } as const;
-const MASCOT_SCALE = { row: 3, tile: 4, hero: 6 } as const;
+const MASCOT_BOX = { row: 'h-[25.2px] w-[36px]', tile: 'h-[33.6px] w-[48px]', hero: 'h-[49px] w-[70px]' } as const;
+const MASCOT_SCALE = { row: 4, tile: 5, hero: 7 } as const;
 
 const SidebarMascot: React.FC<{ color: CaiMascotColor; size?: 'row' | 'tile' | 'hero'; lifted?: boolean }> = ({ color, size = 'row', lifted = false }) => {
   const [anim, setAnim] = React.useState<CaiMascotAnim>('idle');
@@ -73,8 +76,8 @@ const SidebarMascot: React.FC<{ color: CaiMascotColor; size?: 'row' | 'tile' | '
   }, [anim]);
 
   return (
-    // Vẽ gấp đôi rồi hiển thị 1/2 để pixel vẫn đều trên màn hình retina: dòng 30×21px, thẻ agent ghim 40×28px, agent ghim
-    // duy nhất 60×42px. Bấm giữ thì con vật nhấc lên (`.mascot-grab`); đang kéo thì chỗ cũ chỉ còn bóng mờ của riêng nó.
+    // Vẽ khoảng gấp đôi rồi hiển thị 1/2 để pixel vẫn sắc trên màn hình retina: dòng 36×25px, thẻ agent ghim 48×34px, agent ghim
+    // duy nhất 70×49px (phóng to 15/10/2026). Bấm giữ thì con vật nhấc lên (`.mascot-grab`); đang kéo thì chỗ cũ chỉ còn bóng mờ của riêng nó.
     <span className={`mascot-grab flex-none ${lifted ? 'is-lifted' : ''}`}>
       <CaiMascot
         color={color}
@@ -87,6 +90,43 @@ const SidebarMascot: React.FC<{ color: CaiMascotColor; size?: 'row' | 'tile' | '
     </span>
   );
 };
+
+/** Thanh thu gọn chỉ có ở desktop; drawer mobile luôn là bản đầy đủ. */
+const DESKTOP_QUERY = '(min-width: 768px)';
+function subscribeDesktop(listener: () => void): () => void {
+  const query = typeof window.matchMedia === 'function' ? window.matchMedia(DESKTOP_QUERY) : null;
+  query?.addEventListener?.('change', listener);
+  return () => query?.removeEventListener?.('change', listener);
+}
+const readDesktop = () => (typeof window.matchMedia === 'function' ? window.matchMedia(DESKTOP_QUERY).matches : true);
+
+/**
+ * Tooltip của thanh thu gọn: một bộ nghe chung trên <aside> đọc `data-rail-tip` của mục đang rê/focus, vẽ ra body (fixed,
+ * cạnh phải mục) để không bị vùng cuộn cắt. Chỉ để nhìn — chữ của mục vẫn còn trong DOM (ẩn bằng opacity) nên vẫn có tên.
+ */
+function useRailTooltip(enabled: boolean) {
+  const [tip, setTip] = React.useState<{ label: string; top: number; left: number } | null>(null);
+  React.useEffect(() => { if (!enabled) setTip(null); }, [enabled]);
+  const showFrom = (target: EventTarget) => {
+    const element = (target as HTMLElement).closest?.<HTMLElement>('[data-rail-tip]');
+    const label = element?.dataset.railTip;
+    if (!element || !label) { setTip(null); return; }
+    const rect = element.getBoundingClientRect();
+    setTip({ label, top: rect.top + rect.height / 2, left: rect.right + 10 });
+  };
+  const hide = () => setTip(null);
+  const handlers = enabled ? {
+    onPointerOver: (event: React.PointerEvent) => showFrom(event.target),
+    onPointerLeave: hide,
+    onFocus: (event: React.FocusEvent) => showFrom(event.target),
+    onBlur: hide,
+    onScroll: hide,
+    onClick: hide,
+  } : {};
+  const node = enabled && tip ? createPortal(
+    <div role="tooltip" className="rail-tooltip" style={{ top: tip.top, left: tip.left }}>{tip.label}</div>, document.body) : null;
+  return { handlers, node };
+}
 
 interface SidebarProps {
   currentPage: NavPage;
@@ -144,8 +184,13 @@ const SidebarView: React.FC<SidebarProps> = ({
   const { t } = useTranslation();
   // Desktop: cột sidebar đang thu (`.sidebar-collapsed`); không ảnh hưởng drawer mobile. Store riêng: lib/sidebarCollapse.ts.
   const collapsed = useSidebarCollapsed();
+  const isDesktop = React.useSyncExternalStore(subscribeDesktop, readDesktop, () => true);
+  const rail = collapsed && isDesktop;
+  const tooltip = useRailTooltip(rail);
   const pausedSince = usePausedSinceLabel();
-  const [isAgentsSectionOpen, setIsAgentsSectionOpen] = React.useState(true);
+  // Nhóm thu/mở bằng bấm tiêu đề (không mũi tên). Thanh thu gọn không có tiêu đề để bấm nên luôn hiện nội dung.
+  const [agentsSectionToggled, setIsAgentsSectionOpen] = React.useState(true);
+  const isAgentsSectionOpen = agentsSectionToggled || rail;
   const [expandedAgentIds, setExpandedAgentIds] = React.useState<Set<string>>(new Set());
   // Thẻ agent ghim đang mở danh sách hội thoại (hiện dưới lưới thẻ, mỗi lúc một thẻ).
   const [openPinnedId, setOpenPinnedId] = React.useState<string | null>(null);
@@ -200,7 +245,7 @@ const SidebarView: React.FC<SidebarProps> = ({
   };
 
   // Người có quyền Quản trị (`showAdmin`): thanh bên gọn — Tổng quan, Template (mục riêng, yêu cầu Project Lead 13/10/2026), Quản trị,
-  // Tickets (xử lý ticket, Spec 065) và Cài đặt (Model, Kết nối);
+  // Tickets (xử lý ticket, Spec 065); Cài đặt (Model, Kết nối) nằm ở menu tài khoản;
   // khối hội thoại vẫn có nhưng chỉ gồm agent họ chạy được (trợ lý quản trị). Không có Trang chính, Công việc, Agent, Thành viên,
   // Telegram và phòng chat.
   const allNavItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
@@ -214,9 +259,9 @@ const SidebarView: React.FC<SidebarProps> = ({
       { id: 'admin' as NavPage, label: t('nav.admin'), icon: <MorphIcon icon={ShieldCheck} size={16} /> },
     ] : []),
     // Telegram (Spec 027): ẩn khỏi thanh bên (yêu cầu 14/10/2026); trang liên kết vẫn mở được qua /telegram.
-    ...(showSettings ? [{ id: 'settings' as NavPage, label: t('nav.settings'), icon: <MorphIcon icon={Settings} size={16} /> }] : []),
+    // Cài đặt: chỉ còn trong menu tài khoản ở chân sidebar (15/10/2026), không lặp ở đây.
   ];
-  const ADMIN_NAV: NavPage[] = ['overview', 'template', 'admin', 'tickets', 'settings'];
+  const ADMIN_NAV: NavPage[] = ['overview', 'template', 'admin', 'tickets'];
   const navItems = showAdmin
     ? ADMIN_NAV.flatMap((id) => allNavItems.filter((item) => item.id === id))
     : allNavItems;
@@ -261,6 +306,12 @@ const SidebarView: React.FC<SidebarProps> = ({
   const conversationsOf = (row: AgentRow) => (row.isAgent
     ? conversations.filter((c) => c.target_agent_id === row.id) : otherConversations)
     .slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+  // Thanh thu gọn: bấm mascot mở cuộc trò chuyện mới nhất của agent (chưa có thì mở cuộc mới).
+  const openLatest = (row: AgentRow) => {
+    const latest = conversationsOf(row)[0];
+    if (latest) onSelectConversation(latest);
+    else if (row.isAgent) onNewConversation(row.id);
+  };
 
   // Nút "Hội thoại mới" rồi danh sách hội thoại của một agent (mở từ dòng hoặc từ thẻ ghim).
   const renderThreads = (agent: AgentRow, agentConversations: ConversationView[]) => (
@@ -355,29 +406,36 @@ const SidebarView: React.FC<SidebarProps> = ({
         <div className="mobile-drawer-backdrop" onClick={onCloseMobile} aria-hidden="true" />
       )}
 
-      <aside className={`sidebar ${isMobileOpen ? 'sidebar-mobile-open' : ''} ${collapsed ? 'sidebar-collapsed' : ''}`}>
+      {/* Thu gọn (desktop): vẫn là đúng giao diện này, chỉ hẹp 64px và ẩn chữ (styles.css, `.sidebar-collapsed`) để icon, phòng và
+          mascot đứng yên đúng chỗ khi đóng/mở; tên hiện bằng tooltip (`data-rail-tip`). */}
+      <aside className={`sidebar ${isMobileOpen ? 'sidebar-mobile-open' : ''} ${collapsed ? 'sidebar-collapsed' : ''}`} {...tooltip.handlers}>
         {/* Brand Header */}
-      <div className="flex items-center gap-2.5 px-2 py-3 mb-2 font-semibold text-sm tracking-tight text-[var(--foreground)]">
-        <img
-          src="/logo-brand-mark-light.svg"
-          alt="cAI Workspace"
-          className="w-10 h-10 flex-none rounded-lg bg-[var(--sidebar)] p-1 dark:hidden"
-        />
-        <img
-          src="/logo-brand-mark-dark.svg"
-          alt="cAI Workspace"
-          className="w-10 h-10 flex-none rounded-lg bg-[var(--sidebar)] p-1 hidden dark:block"
-        />
-        <span className="flex-1 font-semibold">cAI Workspace</span>
-        <button
-          type="button"
-          onClick={onToggleSidebar}
-          aria-pressed={!collapsed}
-          className="icon-button sidebar-collapse-toggle flex-none"
-          aria-label={t('common.hideSidebar')}
-        >
-          <MorphIcon icon={PanelLeftClose} size={18} />
-        </button>
+      {/* Không thụt lề ngang: chữ C của logo (34px) có tâm đúng cột icon menu (cách mép 32px) ở cả hai chế độ, nên không lệch khi
+          thu gọn và đứng yên khi đóng/mở. Bản đầy đủ là lockup (C + cAI Workspace) cao 40px: chữ C trong đó cũng rộng ~34px. */}
+      <div className="flex h-10 flex-none items-center gap-2.5 mb-3 text-[var(--foreground)]">
+        {rail ? (
+          // Thu gọn: logo giữ đúng chỗ; rê chuột thì logo đổi thành icon mở rộng, bấm để mở lại.
+          <button type="button" onClick={onToggleSidebar} className="rail-logo" aria-label={t('common.showSidebar')}
+            data-rail-tip={t('common.showSidebar')}>
+            <CaiWorkspaceLogo variant="mark" height={34} title={null} />
+            <span aria-hidden="true" className="rail-logo-expand"><MorphIcon icon={PanelLeftOpen} size={18} /></span>
+          </button>
+        ) : (
+          <>
+            <span className="flex min-w-0 flex-1 items-center">
+              <CaiWorkspaceLogo height={40} className="flex-none" />
+            </span>
+            <button
+              type="button"
+              onClick={onToggleSidebar}
+              aria-pressed={!collapsed}
+              className="icon-button sidebar-collapse-toggle flex-none"
+              aria-label={t('common.hideSidebar')}
+            >
+              <MorphIcon icon={PanelLeftClose} size={18} />
+            </button>
+          </>
+        )}
       </div>
 
       {/* Primary Navigation & Agent Sections (Scrollable) */}
@@ -399,9 +457,10 @@ const SidebarView: React.FC<SidebarProps> = ({
                 onFocus={() => prefetchPage(item.id)}
                 aria-current={isActive ? 'page' : undefined}
                 className={`nav-item ${isActive ? 'active' : ''}`}
+                data-rail-tip={item.badge ? `${item.label} (${item.badge})` : item.label}
               >
                 <span>{item.icon}</span>
-                <span className="flex-1 text-left">{item.label}</span>
+                <span className="rail-label flex-1 text-left">{item.label}</span>
                 {item.badge !== undefined && item.badge > 0 && (
                   <span className="count bg-[var(--secondary)] text-[var(--muted-foreground)] font-medium text-xs px-1.5 py-0.5 rounded-full">
                     {item.badge}
@@ -412,7 +471,7 @@ const SidebarView: React.FC<SidebarProps> = ({
           })}
         </nav>
 
-        {onOpenRoom && !showAdmin && <SidebarRooms rooms={rooms} activeConversationId={activeConversationId} onOpenRoom={onOpenRoom} />}
+        {onOpenRoom && !showAdmin && <SidebarRooms rooms={rooms} activeConversationId={activeConversationId} onOpenRoom={onOpenRoom} forceOpen={rail} />}
 
         {/* Admin cũng có khối agent và hội thoại — chỉ agent mình chạy được (trợ lý quản trị, Spec 065). */}
         <section aria-label={t('nav.conversations')}>
@@ -423,17 +482,9 @@ const SidebarView: React.FC<SidebarProps> = ({
               aria-expanded={isAgentsSectionOpen}
               onClick={() => setIsAgentsSectionOpen((v) => !v)}
             >
-              <MorphIcon icon={isAgentsSectionOpen ? ChevronDown : ChevronRight} size={12} />
               <span>{t('nav.conversations')}</span>
             </button>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => onNewConversation()}
-              aria-label={t('nav.newConversation')}
-            >
-              <MorphIcon icon={Plus} size={16} />
-            </button>
+            {/* Không có nút "+" ở tiêu đề (bỏ 15/10/2026): mở cuộc trò chuyện mới bằng mục "Cuộc trò chuyện mới" dưới từng agent. */}
           </div>
 
           {/* Chưa có dòng agent nào: skeleton cao bằng dòng .nav-item (36px, cách 2px) giữ chỗ cho danh sách. Dòng agent đã
@@ -442,7 +493,7 @@ const SidebarView: React.FC<SidebarProps> = ({
             skeleton={agentRows.length ? undefined
               : <SkeletonList rows={4} className="space-y-0.5" rowClassName="flex min-h-9 items-center px-3 py-2" />} />}
           {/* 403 khi chưa chạy được agent nào (tài khoản chưa được gắn role): lời nhắn chờ cấp quyền, không phải lỗi. */}
-          {isAgentsSectionOpen && conversationsError && (conversationsError.kind === 'forbidden' && shownAgents.length === 0
+          {isAgentsSectionOpen && !rail && conversationsError && (conversationsError.kind === 'forbidden' && shownAgents.length === 0
             ? <NoAccessNotice compact />
             : <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />)}
 
@@ -484,7 +535,7 @@ const SidebarView: React.FC<SidebarProps> = ({
                   void pinned.pinAt(id, index);
                 }
               }}
-              className={`mb-1 mt-1 rounded-lg p-1.5 transition-colors ${
+              className={`rounded-lg ${rail ? 'p-0' : 'mb-1 mt-1 px-1.5 py-1.5'} transition-colors ${
                 draggingAgentId || draggingPinnedId ? 'outline-dashed outline-2 -outline-offset-2 outline-[var(--border)]' : ''} ${
                 dropActive ? 'bg-[var(--selected-soft)] outline-[var(--selected)]' : ''} ${
                 draggingPinnedId && !dropActive ? 'outline-[var(--red)]' : ''}`}
@@ -497,7 +548,8 @@ const SidebarView: React.FC<SidebarProps> = ({
                 </p>
               )}
               {/* Ít hơn 4 thẻ thì không xuống dòng: thẻ co lại cho vừa hàng (kể cả khi có khe chèn); từ 4 thẻ mới xuống hàng. */}
-              <div className={`flex items-start justify-center ${pinnedRows.length >= 4 ? 'flex-wrap' : 'flex-nowrap'}`}>
+              {/* Thu gọn: các thẻ xếp dọc thành dòng 36px, mascot cỡ dòng cho vừa thanh 64px. */}
+              <div className={`flex items-start justify-center ${rail ? 'flex-col items-center' : pinnedRows.length >= 4 ? 'flex-wrap' : 'flex-nowrap'}`}>
               {pinnedRows.map((row, position) => {
                 const open = openPinnedId === row.id;
                 const count = conversationsOf(row).length;
@@ -509,13 +561,14 @@ const SidebarView: React.FC<SidebarProps> = ({
                   <React.Fragment key={row.id}>
                     <div aria-hidden="true" className={`pin-gap ${settling ? 'is-settling' : ''}`} style={{ width: gapOpen ? PIN_TILE_WIDTH : 0 }} />
                     <div data-pin-tile className={`group relative ${landedId === row.id ? 'pin-landed' : ''}`}
-                      style={{ width: PIN_TILE_WIDTH, flex: '0 1 auto', minWidth: 0 }}>
+                      style={{ width: rail ? '100%' : PIN_TILE_WIDTH, flex: '0 1 auto', minWidth: 0 }}>
                       <button
                         type="button"
-                        aria-expanded={open}
+                        aria-expanded={rail ? undefined : open}
                         aria-label={row.name}
-                        onClick={() => setOpenPinnedId(open ? null : row.id)}
-                        draggable
+                        data-rail-tip={row.name}
+                        onClick={() => (rail ? openLatest(row) : setOpenPinnedId(open ? null : row.id))}
+                        draggable={!rail}
                         onDragStart={(event) => {
                           event.dataTransfer.setData('text/plain', row.id);
                           event.dataTransfer.effectAllowed = 'move';
@@ -536,15 +589,22 @@ const SidebarView: React.FC<SidebarProps> = ({
                           if (open) setOpenPinnedId(null);
                           void pinned.togglePin(row.id);
                         }}
-                        className={`flex w-full flex-col items-center gap-0.5 rounded-lg px-1 pb-1.5 pt-2.5 transition-colors hover:bg-[var(--secondary)] ${
-                          open ? 'bg-[var(--sidebar-accent)]' : ''}`}
+                        className={rail
+                          // Thu gọn: thẻ ghim thành dòng 36px như dòng agent bên dưới (mascot cỡ dòng, không mã), tên ở tooltip.
+                          ? 'relative mb-0.5 flex min-h-9 w-full items-center justify-center rounded-lg transition-colors hover:bg-[var(--secondary)]'
+                          : `relative flex w-full flex-col items-center gap-0.5 rounded-lg px-1 pb-1.5 pt-2.5 transition-colors hover:bg-[var(--secondary)] ${
+                            open ? 'bg-[var(--sidebar-accent)]' : ''}`}
                       >
                         {/* Khung cao bằng mascot lớn nhất, đáy thẳng hàng: chân các con đứng trên cùng một đường, tên bắt đầu cùng một dòng. */}
-                        <span className="flex h-[42px] w-full items-end justify-center">
-                          {row.color && <SidebarMascot color={row.color} size={big ? 'hero' : 'tile'} lifted={draggingPinnedId === row.id} />}
-                        </span>
+                        {rail ? (
+                          row.color && <SidebarMascot color={row.color} lifted={draggingPinnedId === row.id} />
+                        ) : (
+                          <span className="flex h-[49px] w-full items-end justify-center">
+                            {row.color && <SidebarMascot color={row.color} size={big ? 'hero' : 'tile'} lifted={draggingPinnedId === row.id} />}
+                          </span>
+                        )}
                         {/* Chỉ hiện mã (A01…); tên đầy đủ nằm ở `aria-label`. Agent không có mã thì hiện tên (tối đa 2 dòng). */}
-                        {(() => {
+                        {!rail && (() => {
                           const [, code] = /^([A-Z]\d+)\s+(.+)$/.exec(row.name) ?? [];
                           return code ? (
                             <span className="text-[10px] font-semibold leading-none tracking-wide text-[var(--muted-foreground)]">{code}</span>
@@ -555,12 +615,12 @@ const SidebarView: React.FC<SidebarProps> = ({
                           );
                         })()}
                       </button>
-                      {count > 0 && (
+                      {count > 0 && !rail && (
                         <span className="pointer-events-none absolute right-1 top-1 rounded-full bg-[var(--secondary)] px-1 text-xs leading-4 text-[var(--muted-foreground)]">
                           {count}
                         </span>
                       )}
-                      <button
+                      {!rail && <button
                         type="button"
                         aria-pressed="true"
                         aria-label={t('nav.unpinAgent', { name: row.name })}
@@ -568,7 +628,7 @@ const SidebarView: React.FC<SidebarProps> = ({
                         className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-md bg-[var(--background)] text-[var(--foreground)] opacity-0 shadow-sm transition hover:bg-[var(--secondary)] focus-visible:opacity-100 group-hover:opacity-100"
                       >
                         <MorphIcon icon={PinOff} size={11} />
-                      </button>
+                      </button>}
                     </div>
                   </React.Fragment>
                 );
@@ -585,9 +645,9 @@ const SidebarView: React.FC<SidebarProps> = ({
               )}
             </div>
           )}
-          {isAgentsSectionOpen && openPinned && renderThreads(openPinned, conversationsOf(openPinned))}
+          {isAgentsSectionOpen && !rail && openPinned && renderThreads(openPinned, conversationsOf(openPinned))}
           {isAgentsSectionOpen && pinnedRows.length > 0 && listRows.length > 0 && (
-            <div className="mx-3 mb-1 mt-0.5 border-t border-[var(--border)]" aria-hidden="true" />
+            <div className={`border-t border-[var(--border)] ${rail ? 'mx-2 my-1.5' : 'mx-3 mb-1 mt-0.5'}`} aria-hidden="true" />
           )}
 
           {isAgentsSectionOpen && listRows.map((agent) => {
@@ -600,9 +660,10 @@ const SidebarView: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   className="nav-item agent-toggle"
-                  aria-expanded={isOpen}
-                  onClick={() => toggleAgent(agent.id)}
-                  draggable={agent.isAgent && !pinBlocked}
+                  aria-expanded={rail ? undefined : isOpen}
+                  data-rail-tip={agent.name}
+                  onClick={() => (rail ? openLatest(agent) : toggleAgent(agent.id))}
+                  draggable={agent.isAgent && !pinBlocked && !rail}
                   onDragStart={(event) => {
                     event.dataTransfer.setData('text/plain', agent.id);
                     event.dataTransfer.effectAllowed = 'move';
@@ -615,21 +676,21 @@ const SidebarView: React.FC<SidebarProps> = ({
                   }}
                   onDragEnd={() => { setDraggingAgentId(null); setDropActive(false); setInsertIndex(null); }}
                 >
-                  <MorphIcon icon={isOpen ? ChevronDown : ChevronRight} size={12} />
+                  <MorphIcon icon={isOpen ? ChevronDown : ChevronRight} size={12} className="rail-hide" />
                   {agent.color ? (
                     <SidebarMascot color={agent.color} lifted={draggingAgentId === agent.id} />
                   ) : (
                     <span className="avatar tiny purple">{agent.name.slice(0, 1)}</span>
                   )}
-                  <span className="min-w-0 flex-1 truncate text-left">{agent.name}</span>
+                  <span className="rail-label min-w-0 flex-1 truncate text-left">{agent.name}</span>
                   {agentConversations.length > 0 && (
-                    <span className="agent-count text-xs text-[var(--muted-foreground)]">
+                    <span className="rail-hide agent-count text-xs text-[var(--muted-foreground)]">
                       <span aria-hidden="true">{agentConversations.length}</span>
                       <span className="sr-only">{t('nav.conversationCount', { count: agentConversations.length })}</span>
                     </span>
                   )}
                 </button>
-                {agent.isAgent && (
+                {agent.isAgent && !rail && (
                   // Nút ghim hiện đè mép phải khi rê chuột (không lồng button trong button); nền trùng nền dòng khi hover.
                   <button
                     type="button"
@@ -643,7 +704,7 @@ const SidebarView: React.FC<SidebarProps> = ({
                   </button>
                 )}
                 </div>
-                {isOpen && renderThreads(agent, agentConversations)}
+                {isOpen && !rail && renderThreads(agent, agentConversations)}
               </div>
             );
           })}
@@ -651,27 +712,13 @@ const SidebarView: React.FC<SidebarProps> = ({
       </div>
 
       {/* Team / Organization info */}
-      <div className="flex-none pt-3 border-t border-[var(--border)] bg-[var(--sidebar)]">
-        <div className="flex items-center gap-2.5 w-full px-2 py-2 rounded-lg bg-[var(--secondary)]/60 border border-[var(--border)]">
-          <div className="w-7 h-7 rounded-full bg-[var(--info-soft)] text-[var(--info)] flex items-center justify-center font-semibold text-xs flex-none">
-            {currentPersona.initials}
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="text-xs font-semibold truncate leading-tight text-[var(--foreground)]">
-              {currentPersona.full}
-            </div>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onLogout}
-          className="flex items-center gap-2 w-full mt-1.5 px-2 py-1.5 rounded-lg text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ring)]"
-        >
-          <MorphIcon icon={LogOut} size={14} />
-          <span>{t('auth.logout', 'Đăng xuất')}</span>
-        </button>
+      {/* Tài khoản: bấm mở menu (Cài đặt, Đăng xuất) thay cho nút Đăng xuất đứng riêng. */}
+      <div className={`flex-none border-t border-[var(--border)] bg-[var(--sidebar)] ${rail ? 'pt-2' : 'pt-3'}`}>
+        <SidebarAccountMenu persona={currentPersona} rail={rail} onLogout={onLogout}
+          onOpenSettings={showSettings ? () => onSelectPage('settings') : undefined} />
       </div>
-        {resizeHandle}
+        {!rail && resizeHandle}
+        {tooltip.node}
       </aside>
     </>
   );

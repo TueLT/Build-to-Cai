@@ -95,22 +95,6 @@ async function sendFirstMessage(stub: ReturnType<typeof stubApi>) {
 }
 
 describe('App — hội thoại mới từ sidebar khi đang mở một hội thoại', () => {
-  it('nút "+" mở hội thoại mới trống với agent đích mặc định là đỉnh tuyến báo cáo', async () => {
-    const stub = stubApi();
-    await openConversationA();
-    const section = screen.getByRole('region', { name: 'Agent & cuộc trò chuyện' });
-    fireEvent.click(within(section).getAllByRole('button', { name: 'Cuộc trò chuyện mới' })[0]);
-
-    await waitFor(() => expect(window.location.pathname).toBe('/conversations/new'));
-    await settle();
-    expect(window.location.pathname).toBe('/conversations/new');
-    // Màn trống chỉ còn mascot (không chữ "Chưa có cuộc trò chuyện" — 07/10).
-    expect(await screen.findByRole('combobox')).toBeInTheDocument();
-    expect(screen.queryByText('Chưa có cuộc trò chuyện')).toBeNull();
-    expect(screen.queryByText('Tin nhan cu cua hoi thoai A')).toBeNull();
-    expect(await sendFirstMessage(stub)).toBe(ROOT);
-  });
-
   it('mục "Hội thoại mới" dưới một agent mở hội thoại mới với đúng agent đó', async () => {
     const stub = stubApi();
     await openConversationA();
@@ -133,7 +117,7 @@ describe('App — mục Phòng ở sidebar', () => {
     expect(await screen.findByTestId('sidebar-rooms')).toHaveTextContent('Phong mau');
   });
 
-  it('admin (có admin.view): không có phòng chat; thanh bên Tổng quan, Template, Quản trị, Cài đặt; hội thoại ở lại', async () => {
+  it('admin (có admin.view): không có phòng chat; thanh bên Tổng quan, Template, Quản trị; hội thoại ở lại', async () => {
     const stub = stubApi({ rooms: [ROOM], admin: true });
     await openConversationA();
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
@@ -141,7 +125,7 @@ describe('App — mục Phòng ở sidebar', () => {
     expect(window.location.pathname).toBe('/conversations/conv-a');
     expect(screen.queryByTestId('sidebar-rooms')).toBeNull();
     const nav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
-    expect(within(nav).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Tổng quan', 'Template', 'Quản trị', 'Cài đặt']);
+    expect(within(nav).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Tổng quan', 'Template', 'Quản trị']);
     expect(screen.getByRole('button', { name: 'Thông báo' })).toBeInTheDocument();
   });
 
@@ -262,7 +246,8 @@ describe('App — route /login', () => {
     stubApi();
     window.history.pushState({}, '', '/tasks');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Đăng xuất' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Tài khoản:/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Đăng xuất' }));
     await waitFor(() => expect(window.location.pathname).toBe('/login'));
     expect(window.location.search).toBe('');
     expect(window.sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
@@ -321,7 +306,8 @@ describe('App — danh tính theo phiên Google hoặc người mẫu (Spec 057 
     const stub = stubApi({ me: GOOGLE_ME });
     window.history.pushState({}, '', '/tasks');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Đăng xuất' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Tài khoản:/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Đăng xuất' }));
     await waitFor(() => expect(window.location.pathname).toBe('/login'));
     expect(stub.callsTo('/api/v1/auth/logout').map((call) => call.method)).toEqual(['POST']);
     expect(window.location.search).toBe('');
@@ -337,7 +323,8 @@ describe('App — danh tính theo phiên Google hoặc người mẫu (Spec 057 
     // /auth/me hỏi bằng cookie, không kèm người mẫu.
     expect(stub.callsTo('/api/v1/auth/me')[0].headers['X-Dev-User']).toBeUndefined();
     // Đăng xuất người mẫu không gọi /auth/logout.
-    fireEvent.click(screen.getByRole('button', { name: 'Đăng xuất' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Tài khoản:/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Đăng xuất' }));
     await waitFor(() => expect(window.location.pathname).toBe('/login'));
     expect(stub.callsTo('/api/v1/auth/logout')).toEqual([]);
   });

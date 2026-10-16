@@ -172,6 +172,19 @@ def test_origin_tag_names_agent_and_request_or_uploader():
     assert origin_tag(user, AGENTS) == "tải lên bởi Trưởng xưởng, 05/10"
 
 
+def test_origin_tag_uses_org_timezone(monkeypatch):
+    # Issue #186: giờ viết cho model theo múi giờ của org (CAI_MEETING_TIMEZONE), không gắn cứng giờ Việt Nam.
+    agent = conv_row("cf_a", "bao-cao-xe.docx", origin="agent", agent_id="gsm-quan-ly-doi-xe", created=START)
+    monkeypatch.setenv("CAI_MEETING_TIMEZONE", "Asia/Tokyo")
+    assert origin_tag(agent, AGENTS) == "agent A01 Quản lý đội xe, từ yêu cầu 06/10 16:20"
+    monkeypatch.setenv("CAI_MEETING_TIMEZONE", "Europe/London")
+    assert origin_tag(agent, AGENTS) == "agent A01 Quản lý đội xe, từ yêu cầu 06/10 08:20"
+    # Ngày theo múi giờ của org: 02:00 UTC ngày 05/10 vẫn là 04/10 ở New York.
+    user = conv_row("cf_u", "lich-xuong.xlsx", created=datetime(2026, 10, 5, 2, 0, tzinfo=UTC))
+    monkeypatch.setenv("CAI_MEETING_TIMEZONE", "America/New_York")
+    assert origin_tag(user, AGENTS) == "tải lên bởi Trưởng xưởng, 04/10"
+
+
 # --- list ---
 
 

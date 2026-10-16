@@ -12,7 +12,7 @@ from harness.runtime.effects import (
 )
 from harness.runtime.types import EffectPayload, MeetingQuery, ProposalDraft, ToolRequestOutcome
 from integrations.meeting_time import MeetingArgsError, free_slots, window_of
-from runtime_config import ConfigurationError, MeetingSettings, meeting_settings
+from runtime_config import ConfigurationError, MeetingSettings, meeting_settings, org_timezone
 
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
 SETTINGS = MeetingSettings(timezone="Asia/Ho_Chi_Minh", workday_start_minutes=9 * 60 + 30,
@@ -42,6 +42,19 @@ def test_defaults_from_env_and_validation(monkeypatch):
     monkeypatch.setenv("CAI_MEETING_TIMEZONE", "Sao/Hoa")
     with pytest.raises(ConfigurationError):
         meeting_settings()
+
+
+def test_org_timezone_default_env_and_invalid(monkeypatch):
+    monkeypatch.delenv("CAI_MEETING_TIMEZONE", raising=False)
+    assert org_timezone() == "Asia/Ho_Chi_Minh"
+    monkeypatch.setenv("CAI_MEETING_TIMEZONE", " Asia/Tokyo ")
+    assert org_timezone() == "Asia/Tokyo"
+    # Lỗi giờ làm việc của lịch họp không kéo theo múi giờ (giờ hiển thị file không phụ thuộc cấu hình lịch họp).
+    monkeypatch.setenv("CAI_MEETING_WORKDAY_START", "9h")
+    assert org_timezone() == "Asia/Tokyo"
+    monkeypatch.setenv("CAI_MEETING_TIMEZONE", "Sao/Hoa")
+    with pytest.raises(ConfigurationError):
+        org_timezone()
 
 
 def test_default_window_is_today_plus_five_working_days():

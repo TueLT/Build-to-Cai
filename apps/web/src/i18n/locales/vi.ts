@@ -311,6 +311,7 @@ export const vi = {
     tickets: 'Tickets',
     mainNav: 'Điều hướng chính',
     loadingConversations: 'Đang tải cuộc trò chuyện…',
+    accountMenu: 'Tài khoản: {{name}}',
   },
   intelligentWs: {
     tidyLayout: 'Sắp xếp gọn',
@@ -2638,7 +2639,6 @@ export const vi = {
   },
   auth: {
     title: 'Đăng nhập',
-    subtitle: 'cAI Workspace',
     username: 'Tên đăng nhập',
     usernamePlaceholder: 'Nhập tên đăng nhập',
     passwordPlaceholder: 'Nhập mật khẩu',

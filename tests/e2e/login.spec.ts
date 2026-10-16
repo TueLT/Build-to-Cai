@@ -31,7 +31,9 @@ test('đăng nhập bằng người mẫu, gửi X-Dev-User, giữ phiên qua re
   await expect(otherTab).toHaveURL(/\/login$/);
   await otherTab.close();
 
-  await page.getByRole('button', { name: 'Đăng xuất' }).click();
+  // Đăng xuất nằm trong menu tài khoản ở chân sidebar.
+  await page.getByRole('button', { name: /^Tài khoản:/ }).click();
+  await page.getByRole('menuitem', { name: 'Đăng xuất' }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByLabel('Tên đăng nhập')).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem('cai-session-user'))).toBeNull();

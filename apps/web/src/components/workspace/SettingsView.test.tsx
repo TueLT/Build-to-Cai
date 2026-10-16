@@ -213,7 +213,7 @@ describe('SettingsView (Spec 033)', () => {
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
   });
 
-  it('Sidebar chỉ có "Cài đặt" khi showSettings', () => {
+  it('Sidebar: "Cài đặt" chỉ có trong menu tài khoản, và chỉ khi showSettings', () => {
     const props = {
       currentPage: 'workspace' as const, onSelectPage: vi.fn(), currentPersona: DEV_PERSONAS[MANAGER],
       onLogout: vi.fn(), pendingTaskCount: 0, agents: [], conversations: [], conversationsLoading: false,
@@ -221,9 +221,13 @@ describe('SettingsView (Spec 033)', () => {
       isMobileOpen: false, onCloseMobile: vi.fn(), onToggleSidebar: vi.fn(),
     };
     const { rerender } = render(<MemoryRouter><Sidebar {...props} /></MemoryRouter>);
-    expect(screen.queryByRole('button', { name: 'Cài đặt' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Tài khoản:/ }));
+    expect(screen.queryByRole('menuitem', { name: 'Cài đặt' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Tài khoản:/ }));
     rerender(<MemoryRouter><Sidebar {...props} showSettings /></MemoryRouter>);
-    fireEvent.click(screen.getByRole('button', { name: 'Cài đặt' }));
+    expect(screen.queryByRole('button', { name: 'Cài đặt' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Tài khoản:/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Cài đặt' }));
     expect(props.onSelectPage).toHaveBeenCalledWith('settings');
   });
 });

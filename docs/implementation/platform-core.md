@@ -3237,7 +3237,8 @@ Code:
   con thì con nào tới bước kế tiếp trước sẽ đánh thức cha (CAS: một lượt mỗi chỉ dẫn).
 - Danh sách việc ở sidebar vẫn liệt kê từng việc của chuỗi (mở việc nào cũng hiện cả chuỗi); "hỏi tiếp" trong luồng của
   chuỗi gắn với đoạn mới nhất và history của lượt hỏi tiếp chỉ có đoạn đó (`_follow_up_history` không đổi).
-- Giờ trong `handed_tasks` theo `DISPLAY_TIMEZONE` của file hội thoại (Asia/Ho_Chi_Minh), chưa theo múi giờ của org.
+- Giờ trong `handed_tasks` và mốc file hội thoại theo múi giờ của org (`runtime_config.org_timezone`, env
+  `CAI_MEETING_TIMEZONE`, mặc định Asia/Ho_Chi_Minh — issue #186).
 
 ## 59. Gộp trang Agent vào trang Thành viên (13/10/2026)
 
