@@ -11,6 +11,7 @@ from harness.coordination.orchestrator import AssignmentRecord, RunRecord
 from harness.runtime.messages import platform_message
 from harness.runtime.source_views import fill_view_defaults
 from harness.runtime.types import PLAN_APPROVAL_ACTION, STEP_APPROVAL_ACTION
+from persistence.app_links import sanitize_message_links
 from persistence.lease_fence import check_in
 from persistence.message_kinds import agent_ref
 from persistence.schema import assignments, conversations, messages, runs, routine_occurrences, routines, notifications
@@ -207,6 +208,8 @@ class PgRunStore:
         ).with_for_update()).one()
         if conn.execute(select(messages.c.message_id).where(messages.c.message_id == message_id)).first():
             return
+        # Spec 083: link `cai:` sai dạng hoặc tới ticket/hội thoại không có trong org chỉ còn nhãn trước khi lưu tin.
+        body = sanitize_message_links(conn, row.org_id, body)
         sequence = (conn.execute(select(func.max(messages.c.sequence)).where(
             messages.c.org_id == row.org_id, messages.c.conversation_id == row.conversation_id,
         )).scalar() or 0) + 1
