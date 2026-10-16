@@ -1,14 +1,13 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Menu, PanelLeftOpen } from 'lucide';
+import { Menu } from 'lucide';
 import { MorphIcon } from '../common/MorphIcon';
-import { useSidebarCollapsed } from '../../lib/sidebarCollapse';
 import { NotificationBell } from './NotificationBell';
 
 type BellProps = React.ComponentProps<typeof NotificationBell>;
 
 interface ShellChromeProps extends BellProps {
-  /** Mobile (< 768px): mở/đóng drawer sidebar; desktop: thu/hiện cột sidebar. */
+  /** Mobile (< 768px): mở/đóng drawer sidebar. Desktop thu/mở bằng nút trong chính sidebar (thanh thu gọn 64px). */
   onToggleSidebar: () => void;
 }
 
@@ -18,7 +17,6 @@ interface ShellChromeProps extends BellProps {
  */
 const ShellChromeView: React.FC<ShellChromeProps> = ({ onToggleSidebar, ...bell }) => {
   const { t } = useTranslation();
-  const sidebarCollapsed = useSidebarCollapsed();
 
   return (
     <>
@@ -32,18 +30,6 @@ const ShellChromeView: React.FC<ShellChromeProps> = ({ onToggleSidebar, ...bell 
         >
           <MorphIcon icon={Menu} size={18} />
         </button>
-        {/* Desktop: chỉ hiện khi sidebar đã thu; nút thu nằm ở đầu sidebar. */}
-        {sidebarCollapsed && (
-          <button
-            type="button"
-            onClick={onToggleSidebar}
-            data-testid="sidebar-collapse-toggle"
-            className="chrome-bubble glass hidden md:inline-flex"
-            aria-label={t('common.showSidebar')}
-          >
-            <MorphIcon icon={PanelLeftOpen} size={18} />
-          </button>
-        )}
       </div>
       <div className="chrome-right">
         <NotificationBell {...bell} />

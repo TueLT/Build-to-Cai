@@ -189,6 +189,29 @@ describe('PlanCard', () => {
     expect(within(removed!).getByTestId('step-card-title')).toHaveClass('line-through');
   });
 
+  const follows = (first: Element, second: Element) =>
+    !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it('Spec 081: dòng "Duyệt bởi …" đứng dưới các thẻ bước, đọc sau các bước', async () => {
+    renderCard(approvedPlan(['done', 'in_progress', 'pending']));
+    const card = await screen.findByRole('region', { name: 'Kế hoạch: Rà soát mẫu' });
+    const cards = within(card).getAllByTestId('step-card');
+    const decided = within(card).getByTestId('plan-decided-by');
+    expect(follows(cards[cards.length - 1], decided)).toBe(true);
+    expect(follows(within(card).getAllByTestId('plan-step').at(-1)!, cards[0])).toBe(true);
+    expect(card.lastElementChild).toBe(decided);
+  });
+
+  it('Spec 081: chế độ Tự động — "Đã duyệt thay bạn" cũng đứng dưới các thẻ bước', async () => {
+    const base = approvedPlan(['done', 'in_progress', 'pending']);
+    renderCard({ ...base, decisions: [], approved: { ...base.approved!, approval: 'auto', edited: false } });
+    const card = await screen.findByRole('region', { name: 'Kế hoạch: Rà soát mẫu' });
+    const applied = within(card).getByTestId('plan-applied');
+    expect(applied).toHaveTextContent('Đã duyệt thay bạn');
+    expect(follows(within(card).getAllByTestId('step-card').at(-1)!, applied)).toBe(true);
+    expect(card.lastElementChild).toBe(applied);
+  });
+
   it('bấm thẻ bước đã giao mở luồng của lần giao gần nhất; bước chưa giao không bấm được', async () => {
     const base = approvedPlan(['done', 'in_progress', 'pending']);
     const approved = base.approved!;

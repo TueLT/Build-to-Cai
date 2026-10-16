@@ -269,6 +269,47 @@ def test_relay_skips_agent_dialogue_but_sends_child_question():
     assert thread.last_sequence == 5
 
 
+def test_relay_turns_app_links_into_web_urls_or_labels():
+    """Spec 083: Telegram không thấy `cai:` thô — có base URL web thì `nhãn (<base>/<path>)`, không có thì chỉ nhãn;
+    link ngoài giữ nguyên."""
+    body = ("Mở [ticket xin quyền](cai:ticket/3), [hội thoại hôm qua](cai:conversation/conv_1) và "
+            "[tab Role & quyền](cai:page/admin/roles); nguồn [tài liệu](https://example.test/doc).")
+    script = {"c1": {0: [{**_message_row(1, "orch-1", body), "kind": "result"}]}}
+
+    def relay_with(base_url):
+        thread = _thread()
+        relay = OutboundRelay(_FakeClientForRelay(script), _FakeTransport(), _FakeRegistry([thread]),
+                              edit_interval_seconds=1.0, web_base_url=base_url)
+        asyncio.run(relay.relay_new_messages(thread))
+        return [item["text"] for item in relay._transport.sent]
+
+    assert relay_with("http://web") == [
+        "Mở ticket xin quyền (http://web/tickets/3), hội thoại hôm qua (http://web/conversations/conv_1) và "
+        "tab Role & quyền (http://web/admin); nguồn [tài liệu](https://example.test/doc)."]
+    assert relay_with("") == ["Mở ticket xin quyền, hội thoại hôm qua và tab Role & quyền; nguồn "
+                              "[tài liệu](https://example.test/doc)."]
+
+
+def test_relay_draft_shows_link_labels_only():
+    """Spec 083: bản nháp "đang gõ" chưa qua kiểm của backend → link `cai:` chỉ còn nhãn, kể cả link đang viết dở."""
+    thread = _thread()
+    relay = OutboundRelay(_FakeClientForRelay({}), _FakeTransport(), _FakeRegistry([thread]),
+                          edit_interval_seconds=10.0, web_base_url="http://web")
+
+    def delta(seq, text):
+        return StreamFrame("delta", "message.delta", {"conversation_id": "c1", "stream_id": "s1", "seq": seq,
+                                                      "delta": text})
+
+    async def scenario():
+        await relay._handle_delta("user-1", delta(0, "Xem [ticket](cai:tic"))
+        thread.draft_last_edit = 0.0
+        await relay._handle_delta("user-1", delta(1, "ket/3) nhé"))
+
+    asyncio.run(scenario())
+    assert [item["text"] for item in relay._transport.sent] == ["Xem ticket"]
+    assert relay._transport.edited == [{"chat_id": 700, "message_id": 5001, "text": "Xem ticket nhé"}]
+
+
 def test_relay_message_created_replaces_draft():
     """Có draft delta đang mở: message.created đầu tiên edit draft thành bản cuối, phần còn gửi mới."""
     script = {"c1": {0: [_message_row(1, "orch-1", "Phần một của câu trả lời dài"),

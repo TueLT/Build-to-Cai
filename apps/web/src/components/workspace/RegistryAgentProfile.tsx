@@ -16,6 +16,7 @@ import { AGENT_STATUS_VIEW, agentMascotColor, type DiagramAgentStatus } from './
 import { RefName } from './identityDisplay';
 import { RoutinePanel } from './RoutinePanel';
 import { AgentMemoryPanel } from './AgentMemoryPanel';
+import { SkillName } from './EntityChips';
 
 /** Trạng thái agent suy từ task thật mà agent là assignee: có task chạy → working, chờ/chưa nhận → waiting. */
 export function agentStatusFromTasks(agentId: string, tasks: TaskView[]): DiagramAgentStatus {
@@ -164,7 +165,7 @@ export function RegistryAgentProfile({
                 <dt>{t('inspector.skills')}</dt>
                 <dd className="flex flex-wrap gap-1">
                   {config.data.skill_ids.length
-                    ? config.data.skill_ids.map((skill) => <span key={skill} className="badge">{skill}</span>)
+                    ? config.data.skill_ids.map((skill) => <SkillName key={skill} id={skill} />)
                     : <span className="text-[var(--muted-foreground)]">{t('inspector.noSkills')}</span>}
                 </dd>
 

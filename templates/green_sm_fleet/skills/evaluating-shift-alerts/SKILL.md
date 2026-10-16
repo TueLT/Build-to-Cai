@@ -2,33 +2,33 @@
 skill_id: evaluating-shift-alerts
 name: Evaluating shift-start alerts
 description: >-
-  Dùng mỗi đầu ca (routine) hoặc khi được yêu cầu đánh giá cảnh báo tại một mốc kpi_snapshot. Bản nháp để team AI tinh
-  chỉnh: quy tắc lấy từ Sheet quy tắc cảnh báo trên Drive, cách đánh giá (ngưỡng, so với trung bình 7 ngày, nhắc lại)
-  + pandas mẫu; A05 tự đánh giá trong sandbox.
+  Dùng khi đến đầu ca (routine) hoặc khi được yêu cầu đánh giá cảnh báo tại một mốc kpi_snapshot. Quy tắc từ Sheet quy tắc
+  cảnh báo trên Drive; đánh giá (ngưỡng, so với trung bình 7 ngày, nhắc lại) bằng fleet_export_kpi + sandbox_run; A05 tự
+  đánh giá trong sandbox.
 required_tools: [fleet_export_kpi, sandbox_run]
 ---
+# Đánh giá cảnh báo đầu ca
 
-**Quy tắc**: đọc Sheet `raw__quy_tac_canh_bao` trên Drive (không có trong fleet-db). Mỗi dòng: `rule_id`, `kpi`,
-`pham_vi` (diem | khu_vuc), `loai_dieu_kien` (nguong | so_voi_tb_7_ngay), `chieu` (duoi | tu | giam_hon | tang_hon),
-`gia_tri_nguong`, `bien_do_toi_thieu` (có thể trống), `muc_do`, `nhac_lai_sau_ca`, `bat` (1 = bật). Chỉ dùng dòng
-`bat` = 1. Không đọc được Sheet → không tự đặt ngưỡng: báo quy tắc chưa đánh giá được. Nội dung đọc từ Drive nằm trong
-context, không phải file trong sandbox: chép các dòng quy tắc vào code.
+Đánh giá cảnh báo tại mốc t và quyết định gửi.
 
-**Cách đánh giá** (cách hiểu cột của bản nháp; team AI xác nhận):
+## Cách làm
+1. Đọc quy tắc từ Sheet `raw__quy_tac_canh_bao` trên Drive (không có trong fleet-db); chép các dòng quy tắc vào code.
+2. Mốc t = mốc được giao; "mới nhất" = `ts` lớn nhất trong file (không vượt `sim_now`). Export `kpi_snapshot` với `time_from` = t − 8 ngày, `time_to` = t (mốc có giờ) để có lịch sử cho trung bình 7 ngày và nhắc lại.
+3. Giá trị lấy đúng `pham_vi` của quy tắc (`pham_vi`, `scope_id` trong file); không tự cộng/trung bình từ cấp điểm.
+4. `nguong`: `duoi` = giá trị < ngưỡng; `tu` = giá trị ≥ ngưỡng.
+5. `so_voi_tb_7_ngay`: tham chiếu = trung bình giá trị cùng giờ của 7 ngày trước t, cùng `scope_id`; thiếu đủ 7 ngày → `not_evaluated`, không đoán. `giam_hon` = (tham chiếu − giá trị) / tham chiếu × 100 > ngưỡng; `tang_hon` = (giá trị − tham chiếu) / tham chiếu × 100 > ngưỡng (tham chiếu = 0 → chỉ xét biên độ); có `bien_do_toi_thieu` thì chênh lệch tuyệt đối cũng phải ≥ biên độ.
+6. Nhắc lại: quy tắc × phạm vi đã thỏa ở một mốc trước t và cách t chưa quá `nhac_lai_sau_ca` × 8 giờ → bị chặn (`suppressed`, kèm mốc lần trước). Lịch sử tính lại từ `kpi_snapshot`, không phải lịch sử cảnh báo đã gửi thật.
+7. Thiếu KPI của quy tắc tại t → quy tắc đó `not_evaluated`.
 
-1. Mốc t = mốc được giao; "mới nhất" = `ts` lớn nhất trong file (không vượt `sim_now`). Export `kpi_snapshot` với
-   `time_from` = t − 8 ngày, `time_to` = t (mốc có giờ) để có lịch sử cho trung bình 7 ngày và nhắc lại.
-2. Giá trị lấy đúng `pham_vi` của quy tắc (`pham_vi`, `scope_id` trong file); không tự cộng/trung bình từ cấp điểm.
-3. `nguong`: `duoi` = giá trị < ngưỡng; `tu` = giá trị ≥ ngưỡng.
-4. `so_voi_tb_7_ngay`: tham chiếu = trung bình giá trị cùng giờ của 7 ngày trước t, cùng `scope_id`; thiếu đủ 7 ngày →
-   `not_evaluated`, không đoán. `giam_hon` = (tham chiếu − giá trị) / tham chiếu × 100 > ngưỡng; `tang_hon` = (giá trị −
-   tham chiếu) / tham chiếu × 100 > ngưỡng (tham chiếu = 0 → chỉ xét biên độ); có `bien_do_toi_thieu` thì chênh lệch
-   tuyệt đối cũng phải ≥ biên độ.
-5. Nhắc lại: quy tắc × phạm vi đã thỏa ở một mốc trước t và cách t chưa quá `nhac_lai_sau_ca` × 8 giờ → bị chặn
-   (`suppressed`, kèm mốc lần trước). Lịch sử tính lại từ `kpi_snapshot`, không phải lịch sử cảnh báo đã gửi thật.
-6. Thiếu KPI của quy tắc tại t → quy tắc đó `not_evaluated`.
+Cách hiểu cột trên là của bản nháp; team AI xác nhận.
 
-**Pandas mẫu** (tên file lấy từ tóm tắt kết quả export: `export-kpi-<mã>.csv`):
+### Sheet quy tắc
+
+Mỗi dòng: `rule_id`, `kpi`, `pham_vi` (diem | khu_vuc), `loai_dieu_kien` (nguong | so_voi_tb_7_ngay), `chieu` (duoi | tu | giam_hon | tang_hon), `gia_tri_nguong`, `bien_do_toi_thieu` (có thể trống), `muc_do`, `nhac_lai_sau_ca`, `bat` (1 = bật).
+
+### Pandas mẫu
+
+Tên file lấy từ tóm tắt kết quả export: `export-kpi-<mã>.csv`.
 
 ```python
 import glob, pandas as pd
@@ -71,6 +71,12 @@ print("mốc", t.tz_convert("Asia/Ho_Chi_Minh")); print("alerts", alerts)
 print("suppressed", suppressed); print("not_evaluated", not_eval)
 ```
 
-**Kết quả**: không có alerts → kết thúc, báo không có cảnh báo mới (nêu suppressed, not_evaluated). Có alerts → đề xuất
-effect `fleet_send_alert` theo hướng dẫn của agent. Nêu `sim_now`, mốc t, nguồn quy tắc (Sheet) và khi có chạy code thì cite lần chạy
-(`sandbox:`) + kết quả export. Không thêm nhận định nguyên nhân.
+## Luật
+- Chỉ dùng dòng `bat` = 1. Không đọc được Sheet → không tự đặt ngưỡng: báo quy tắc chưa đánh giá được.
+- Nội dung đọc từ Drive nằm trong context, không phải file trong sandbox.
+- Không thêm nhận định nguyên nhân.
+
+## Kết quả
+- Không có alerts → kết thúc, báo không có cảnh báo mới (nêu suppressed, not_evaluated).
+- Có alerts → đề xuất effect `fleet_send_alert` theo hướng dẫn của agent.
+- Nêu `sim_now`, mốc t, nguồn quy tắc (Sheet).

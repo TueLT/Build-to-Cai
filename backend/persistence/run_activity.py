@@ -36,6 +36,7 @@ from harness.runtime.activity import (
     OBJECTIVE_PREVIEW_CHARS, ReasoningCapture, first_code_line, truncate,
 )
 from harness.runtime.budget import weighted_tokens
+from persistence.app_links import sanitize_message_links
 from persistence.answer_stream import DEFAULT_FLUSH_SECONDS, REASONING_DELTA_FRAME, PgAnswerSink
 from persistence.outbox import append_event
 from persistence.message_kinds import agent_ref, delegation_message_id, progress_message_id
@@ -326,6 +327,7 @@ def _append_message(conn: Connection, meta: RunMeta, *, message_id: str, run_id:
     ).with_for_update()).one()
     if conn.execute(select(messages.c.message_id).where(messages.c.message_id == message_id)).first():
         return False
+    text = sanitize_message_links(conn, meta.org_id, text)  # Spec 083: link `cai:` không hợp lệ chỉ còn nhãn
     request_id = conn.execute(select(runs.c.request_id).where(
         runs.c.org_id == meta.org_id, runs.c.run_id == meta.root_run_id)).scalar_one_or_none()
     sequence = (conn.execute(select(func.max(messages.c.sequence)).where(

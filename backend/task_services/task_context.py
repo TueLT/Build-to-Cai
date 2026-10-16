@@ -13,14 +13,12 @@
 Không cấp quyền mới: chỉ đọc việc của chính requester trong hội thoại của run; quyền của run con vẫn là requester ∩ agent.
 """
 
-from datetime import UTC, datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import aliased
 
-from harness.runtime.conversation_files import DISPLAY_TIMEZONE
+from harness.runtime.conversation_files import local_time
 from harness.runtime.messages import platform_message
 from persistence.run_steering import RunMissing, RunNotActive, record_parent_guidance
 from persistence.run_tree import TERMINAL_RUN_STATUSES
@@ -46,10 +44,7 @@ def _clip(text: str, limit: int = TITLE_CHARS) -> str:
 
 
 def _local_time(value: Any) -> str:
-    moment = value if isinstance(value, datetime) else datetime.now(UTC)
-    if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=UTC)
-    return moment.astimezone(ZoneInfo(DISPLAY_TIMEZONE)).strftime("%H:%M %d/%m")
+    return local_time(value).strftime("%H:%M %d/%m")
 
 
 def _status(result: dict[str, Any] | None) -> str:
