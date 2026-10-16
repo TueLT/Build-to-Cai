@@ -93,6 +93,13 @@ export function runningOwnRequest(requests: RequestView[], runs: Record<string, 
   });
 }
 
+/** Issue #169: request của chính viewer xếp hàng lại sau lượt lỗi, chờ tới `next_attempt_at` để chạy lại (dòng "sẽ thử lại
+ * lúc"). Chưa có run nào chạy nên không tạm dừng được; nút Dừng hủy request. */
+export function retryingOwnRequests(requests: RequestView[], viewerId: string): RequestView[] {
+  return requests.filter((request) => request.status === 'queued' && request.requester_id === viewerId
+    && !!request.next_attempt_at);
+}
+
 /** Spec 045: request active của chính viewer đang dừng (`pausing`) hoặc đã dừng (`paused`). */
 export function pausedOwnRequest(requests: RequestView[], viewerId: string): RequestView | undefined {
   return requests.find((request) => request.status === 'active' && request.requester_id === viewerId && !!request.pause_state);

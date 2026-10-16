@@ -79,7 +79,7 @@ import { applyTarget, guidanceAgent, ownActiveRuns, type SteerTarget } from './s
 import { sameData } from '../../api/sameData';
 import {
   CancelWaitingControl, QueueStatusLine, RequestNotices, SEEN_KEY, hasRequestNotice, isWaitingRequest, pausedOwnRequest,
-  readSeen, replyableWaits, runningOwnRequest, writeSeen,
+  readSeen, replyableWaits, retryingOwnRequests, runningOwnRequest, writeSeen,
 } from './ConversationParts';
 import {
   CornerUpLeft,
@@ -128,6 +128,9 @@ interface ConversationViewProps {
   /** Spec 045: tạm dừng request đang chạy của viewer (phím Esc khi đúng một việc của viewer đang chạy — Spec 062 bỏ nút
    * Tạm dừng, thẻ việc ghim thay); không truyền thì Esc không làm gì. */
   onPauseRequest?: (request: RequestView) => void;
+  /** Issue #169: hủy request của viewer đang xếp hàng chờ thử lại sau lượt lỗi (nút Dừng/Esc khi không việc nào của viewer
+   * đang chạy); không truyền thì việc chờ thử lại không dừng được. */
+  onCancelQueued?: (request: RequestView) => void;
   /** Spec 045: tiếp tục request đã tạm dừng, kèm chỉ dẫn mới (`text`) hoặc không. */
   onResumeRequest?: (request: RequestView, text?: string) => void;
   /** Spec 055 §4: Điều hướng riêng một run của request đang chạy của viewer (`sourceMessageId` khi "Áp dụng" tin của
@@ -236,6 +239,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onReply,
   onCancelWaiting,
   onPauseRequest,
+  onCancelQueued,
   onResumeRequest,
   onSteerRun,
   onStopRun,
@@ -706,6 +710,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const ownRunning = React.useMemo(() => requests.filter((request) => runningOwnRequest([request], runs, currentPersona.id)),
     [requests, runs, currentPersona.id]);
   const runningRequest = onPauseRequest && ownRunning.length === 1 ? ownRunning[0] : undefined;
+  /* Issue #169: không việc nào của viewer đang chạy mà đúng một việc chờ thử lại sau lượt lỗi → nút Dừng/Esc hủy việc đó. */
+  const ownRetrying = retryingOwnRequests(requests, currentPersona.id);
+  const retryingRequest = onCancelQueued && ownRunning.length === 0 && ownRetrying.length === 1 ? ownRetrying[0]
+    : undefined;
   const pauseRequest = pausedOwnRequest(requests, currentPersona.id);
   const pausing = pauseRequest?.pause_state === 'pausing';
   const pausedRequest = pauseRequest?.pause_state === 'paused' ? pauseRequest : undefined;
@@ -805,10 +813,14 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   const rootRef = useRef<HTMLDivElement>(null);
   const pauseNow = useRef<() => void>(() => {});
-  pauseNow.current = () => { if (runningRequest) onPauseRequest?.(runningRequest); };
-  // Esc tạm dừng (chỉ khi đúng một việc của viewer đang chạy) khi focus ở vùng hội thoại (hoặc không ở đâu) và không có
-  // dialog/menu nào đang mở: không lấy Esc của dialog, menu "+", menu "/" (menu "/" tự preventDefault), panel file.
-  const escPauses = !!runningRequest && !composerOverlay;
+  pauseNow.current = () => {
+    if (runningRequest) onPauseRequest?.(runningRequest);
+    else if (retryingRequest) onCancelQueued?.(retryingRequest);
+  };
+  // Esc tạm dừng (chỉ khi đúng một việc của viewer đang chạy, hoặc hủy việc chờ thử lại) khi focus ở vùng hội thoại (hoặc
+  // không ở đâu) và không có dialog/menu nào đang mở: không lấy Esc của dialog, menu "+", menu "/" (menu "/" tự
+  // preventDefault), panel file.
+  const escPauses = !!(runningRequest || retryingRequest) && !composerOverlay;
   useEffect(() => {
     if (!escPauses) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1779,7 +1791,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           : guidanceMode ? t('conversation.pause.sendGuidance') : t('conversation.send')}
         onSend={sendText}
         onOverlayChange={setComposerOverlay}
-        onStop={runningRequest ? () => pauseNow.current() : undefined}
+        onStop={runningRequest || retryingRequest ? () => pauseNow.current() : undefined}
         stopping={pausing}
       />
       {/* Màn trống: vùng đệm dưới khung soạn cao bằng vùng lời chào nên khung soạn nằm giữa màn hình. */}
