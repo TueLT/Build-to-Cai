@@ -232,3 +232,33 @@ def test_stream_cau_tra_loi_final_cua_run_goc_qua_notify(chat, database_url):
     assert mine[-1]["done"] is True and mine[-1]["final"] is True
     # Tin nhắn hoàn chỉnh vẫn là nguồn sự thật.
     assert chat.history()[-1]["text"] == "Báo cáo FIXTURE khu vực Hà Nội"
+
+
+def test_link_cai_toi_doi_tuong_khong_co_trong_org_chi_con_nhan(chat):
+    """Spec 083: trước khi lưu tin, link `cai:` tới ticket/hội thoại có trong org được giữ; ticket/hội thoại bịa, loại
+    lạ chỉ còn nhãn — cả câu hỏi cho requester lẫn câu trả lời cuối. Link ngoài giữ nguyên."""
+    from sqlalchemy import insert
+
+    from persistence.schema import tickets
+
+    with chat.engine.begin() as conn:
+        conn.execute(insert(tickets).values(ticket_id=f"tk_{uuid.uuid4().hex}", org_id=chat.org, number=3,
+                                            title="FIXTURE xin quyền", type="access", description="FIXTURE",
+                                            created_by=chat.owner))
+    chat.send("Ticket của tôi đâu?")
+    question = "Bạn hỏi [ticket xin quyền](cai:ticket/3) hay [ticket bịa](cai:ticket/998)?"
+    summary = (f"Xem [ticket xin quyền](cai:ticket/3), [hội thoại này](cai:conversation/{chat.conv}), "
+               "[ticket bịa](cai:ticket/999), [hội thoại lạ](cai:conversation/conv_khong_co), [việc](cai:task/1), "
+               "[tab Role & quyền](cai:page/admin/roles) và [tài liệu](https://example.test/doc).")
+    model = ScriptedModel([HumanRequestOutcome(wait_reason="input", question=question), FinalOutcome(summary=summary)])
+    with chat.worker(model) as worker:
+        processed = worker.poll_once()
+        assert chat.history()[-1]["text"] == "Bạn hỏi [ticket xin quyền](cai:ticket/3) hay ticket bịa?"
+        run = chat.client.get(f"/api/v1/runs/{processed.run_id}", headers=chat.headers).json()
+        body = {"wait_id": run["wait_id"], "wait_revision": run["wait_revision"], "text": "Ticket xin quyền"}
+        assert chat.client.post(f"/api/v1/runs/{processed.run_id}/replies", json=body,
+                                headers=chat.headers | {"Idempotency-Key": uuid.uuid4().hex}).status_code == 202
+        assert worker.resume_replied_runs()[0].status == "succeeded"
+    assert chat.history()[-1]["text"] == (
+        f"Xem [ticket xin quyền](cai:ticket/3), [hội thoại này](cai:conversation/{chat.conv}), ticket bịa, hội thoại "
+        "lạ, việc, [tab Role & quyền](cai:page/admin/roles) và [tài liệu](https://example.test/doc).")
