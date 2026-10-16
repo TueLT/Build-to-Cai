@@ -222,8 +222,7 @@ Chạy trên nhánh `claude/project-thread-u7dbjp` (cloud container, PostgreSQL 
 - `npm run test:db`: 972 pass, 12 skip, 4 fail khi chạy song song; cả 4 (`test_blob_storage_flow`, `test_agent_threads`,
   `test_debate_flow`, `test_tool_error_boundary_flow`) pass khi chạy riêng. Gồm test mới: migration 0068, file
   `.widget.html` cũ ghim được, version `widget_render` cũ trả `artifact_render`.
-- `npm run build`: xanh. `npm test`: 835 pass, 2 fail (`streamReveal.test.ts`, `StreamingDraft.test.tsx`), cùng 2 test đó
-  fail trên commit gốc của nhánh, không liên quan.
+- `npm run build`: xanh. `npm test`: 837/837 pass (sau khi gộp main có bản sửa test stream của PR #204).
 - Chưa chạy: `npm run test:e2e` (cần thread local), thử tay dựng/ghim/làm mới artifact với model thật.
 
 ## Câu hỏi còn mở
