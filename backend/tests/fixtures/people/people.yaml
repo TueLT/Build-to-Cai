@@ -1,7 +1,7 @@
 # Người tổng hợp của các Template fixture test (backend/tests/fixtures/templates/_sample*, Spec 009 §2, S7).
 # Chỉ dùng cho pytest và E2E (tools/e2e); không phải people file của sản phẩm (local dùng
 # configs/environments/local/people-green-sm.yaml). Không chứa người thật.
-# principal_id là danh tính toàn cục (bảng principals), phải duy nhất qua mọi org.
+# Mỗi người khai một lần trong file (principal_id duy nhất); người ở nhiều org khai `memberships` (Spec 087 §7).
 # Người giám sát agent: role chỉ có một người thì tự gắn; có nhiều người thì khai trong supervisors (S3).
 people:
   # --- org-sample (backend/tests/fixtures/templates/_sample) ---

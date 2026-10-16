@@ -77,6 +77,7 @@ roles:
       - {action: connector.manage, resource: org:self}
       - {action: agent.create, resource: org:self}
       - {action: role.manage, resource: org:self}
+      - {action: space.manage, resource: org:self}
       # Spec 065: xử lý mọi ticket của org; chỉ role này chạy được trợ lý quản trị (gsm-admin-assistant).
       - {action: ticket.manage, resource: org:self}
       - {action: agent.execute, resource: agent:gsm-admin-assistant}

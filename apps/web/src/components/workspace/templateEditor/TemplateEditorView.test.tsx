@@ -345,6 +345,23 @@ describe('TemplateEditorView', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('v4');
   });
 
+  it('space (Spec 087 §5): Template do org cha quản lý thì chỉ xem, có băng báo, không thêm/tắt/mở khóa agent', async () => {
+    stubFetch((url) => {
+      if (url.includes('/api/v1/admin/agent-stats')) return jsonResponse(STATS);
+      if (url.includes('/api/v1/admin/template-config')) return jsonResponse({ ...view(3, content()), org_id: 'org-sample-lop-a', managed_by: 'Org mẫu' });
+      return undefined;
+    });
+    renderWithToaster(<TemplateEditorView devUser="user-sample-manager" />);
+    expect(await screen.findByRole('note')).toHaveTextContent('Do Org mẫu quản lý.');
+    await goto('Agent stock-analyst');
+    expect(screen.queryByRole('button', { name: /Thêm agent/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Chỉnh sửa agent' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tắt agent' })).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Nội dung (chỉ xem)' })).toBeDisabled();
+    await goto('Template');
+    expect(screen.getByRole('group', { name: 'Nội dung (chỉ xem)' })).toBeDisabled();
+  });
+
   it('người không có role.manage (403) thấy thông báo thiếu quyền, không có biểu mẫu', async () => {
     stubFetch(() => errorResponse(403, 'forbidden', 'Không đủ quyền (viewer_denied).'));
     renderWithToaster(<TemplateEditorView devUser="user-sample-manager" />);

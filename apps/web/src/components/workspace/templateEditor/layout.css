@@ -72,3 +72,6 @@
 .tpl .tp-btn-ghost:not(:disabled):hover{background:var(--hover)}
 /* Hộp chú thích: nền xám rất nhạt của thanh bên, không viền (trong .tpl, --muted là màu chữ phụ nên không dùng làm nền). */
 .tpl .callout.info{background:var(--surface);color:var(--fg)}
+
+/* Space (Spec 087 §5): băng báo Template do org cha quản lý, trình sửa chỉ xem. */
+.tpl .tp-managed{margin:0 0 10px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--muted);font-size:13px}

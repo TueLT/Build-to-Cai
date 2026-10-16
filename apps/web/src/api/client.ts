@@ -64,6 +64,8 @@ export type NotificationPage = Schemas['NotificationPage'];
 
 export const API_V1_PREFIX = '/api/v1';
 export const DEV_USER_HEADER = 'X-Dev-User';
+/** Org đang làm việc (Spec 087 §7): người ở nhiều org (org gốc và space) chọn org cho mọi request; thiếu = org gốc. */
+export const ORG_HEADER = 'X-CAI-Org';
 export const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key';
 
 /**
@@ -76,9 +78,16 @@ let currentAuthMethod: AuthMethod = 'dev';
 export function setSessionAuth(method: AuthMethod): void {
   currentAuthMethod = method;
 }
-/** Header danh tính cho mọi request (fetch, XHR, SSE): rỗng khi phiên Google hoặc chưa có danh tính. */
+/** Org đang chọn ở bộ chuyển org; null = org gốc của người dùng (không gửi `X-CAI-Org`). `App` đặt trước khi dựng workspace. */
+let currentOrg: string | null = null;
+export function setCurrentOrg(org: string | null): void {
+  currentOrg = org;
+}
+/** Header danh tính cho mọi request (fetch, XHR, SSE): `X-Dev-User` (người mẫu) và `X-CAI-Org` (org đang chọn, nếu có). */
 export function identityHeaders(devUser: string | undefined): Record<string, string> {
-  return currentAuthMethod === 'google' || !devUser ? {} : { [DEV_USER_HEADER]: devUser };
+  const headers: Record<string, string> = currentAuthMethod === 'google' || !devUser ? {} : { [DEV_USER_HEADER]: devUser };
+  if (currentOrg) headers[ORG_HEADER] = currentOrg;
+  return headers;
 }
 
 /** FE polling tạm; cấu hình công khai tại runtimeConfig, chờ task nối SSE. */
@@ -949,6 +958,29 @@ export const deleteAdminMember = (memberId: string, expectedTemplateVersion: num
     ...options, method: 'DELETE', query: { expected_template_version: expectedTemplateVersion },
   });
 
+// --- Spaces (Spec 087 §6): org con của org gốc; mọi route cần space.manage ở org gốc ---
+
+export type SpacesView = Schemas['SpacesView'];
+export type SpaceView = Schemas['SpaceView'];
+export type SpaceTemplateOption = Schemas['SpaceTemplateOption'];
+export type SpaceMemberInput = Schemas['SpaceMemberInput'];
+export type OpenSpaceCommand = Schemas['OpenSpaceCommand'];
+export type UpdateSpaceCommand = Schemas['UpdateSpaceCommand'];
+export type SpaceReceipt = Schemas['SpaceReceipt'];
+
+/** Space của org gốc (cấu hình + số đếm, không có nội dung) và lựa chọn cho form mở space. */
+export const getSpaces = (options: CallOptions) => request<SpacesView>('/admin/spaces', options);
+export const openSpace = (body: OpenSpaceCommand, options: CallOptions) =>
+  request<SpaceReceipt>('/admin/spaces', { ...options, method: 'POST', body });
+/** Đổi tên, trạng thái, version định nghĩa hoặc giá trị slot. */
+export const updateSpace = (orgId: string, body: UpdateSpaceCommand, options: CallOptions) =>
+  request<SpaceReceipt>(`/admin/spaces/${encodeURIComponent(orgId)}`, { ...options, method: 'PATCH', body });
+/** Thay toàn bộ người của space. */
+export const putSpaceMembers = (orgId: string, members: SpaceMemberInput[], expectedTemplateVersion: number, options: CallOptions) =>
+  request<SpaceReceipt>(`/admin/spaces/${encodeURIComponent(orgId)}/members`, {
+    ...options, method: 'PUT', body: { members, expected_template_version: expectedTemplateVersion },
+  });
+
 // --- Yêu cầu sửa Template (Spec 058): người không có quyền ghi gửi yêu cầu; admin duyệt qua route decision chung ---
 
 export type TemplateChangeView = Schemas['TemplateChangeView'];
@@ -1030,6 +1062,11 @@ export async function getAuthMe(signal?: AbortSignal): Promise<AuthMeView> {
     google_email: raw.google_email ?? null,
   };
 }
+
+export type OrgMembership = Schemas['OrgMembershipView'];
+/** Org người dùng là thành viên (org gốc trước) cho bộ chuyển org (Spec 087 §7). */
+export const getMemberships = (devUser: string, signal?: AbortSignal) =>
+  request<Schemas['AuthMembershipsView']>('/auth/memberships', { devUser, signal });
 
 /** Thu hồi phiên Google ở server và xóa cookie. */
 export const logoutSession = () => request<unknown>('/auth/logout', { devUser: '', method: 'POST', body: {} });

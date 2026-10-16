@@ -28,7 +28,7 @@ from typing import Any
 from openai import OpenAI
 from sqlalchemy import select
 from governance.auth.actions import Action, ResourceType
-from persistence.schema import role_memberships, runs, principals
+from persistence.schema import role_memberships, runs
 
 from runtime_config import (
     DEFAULT_RUN_MAX_TOKENS, DEFAULT_RUN_TREE_MAX_MODEL_STEPS, DEFAULT_RUN_TREE_MAX_SECONDS, DEFAULT_RUN_TREE_MAX_TOKENS,
@@ -176,8 +176,12 @@ class GuidanceWakeHook:
 
     def _wake(self, fence, target: str) -> bool:
         from persistence.lease_fence import holding
+        from task_services.org_context import acting_in_org
 
-        with holding(fence):
+        with self._engine.connect() as conn:
+            org_id = conn.execute(select(runs.c.org_id).where(runs.c.run_id == target)).scalar_one_or_none()
+        # Context mới không mang org của lượt: đặt lại org của run (Spec 087 §7).
+        with holding(fence), acting_in_org(org_id):
             return self._coordinator.wake_for_guidance(target)
 
 
@@ -400,7 +404,7 @@ class CurrentToolAccess:
         if context is None:
             return False
         try:
-            self.services.viewer(context.initiator_user_id)
+            self.services.viewer(context.initiator_user_id, context.org_id)
             self.services.authorize(context, Action(action), ResourceType(resource_type), resource_id)
             return True
         except Denied:
@@ -445,7 +449,7 @@ class DebateSourceAccess:
                    and entry.resource_id == resource for entry in entries):
             return False
         try:
-            requester = self._services.viewer(scope.initiator_user_id)
+            requester = self._services.viewer(scope.initiator_user_id, row.org_id)
             self._services.authorize(requester, Action.SOURCE_READ, ResourceType.SOURCE, source_id)
         except Denied:
             return False
@@ -960,7 +964,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         if context is None:
             return False
         try:
-            viewer = services.viewer(context.initiator_user_id)
+            viewer = services.viewer(context.initiator_user_id, org_id)
             services.authorize(viewer, Action.AGENT_EXECUTE, ResourceType.AGENT, target_agent_id)
         except Denied:
             return False
@@ -1179,12 +1183,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                                           agent_id=child.agent_id, assignment_id=assignment.assignment_id,
                                           legacy=legacy)
 
-    def coordinator_for_agent(agent_id: str) -> Coordinator:
-        # Request mới dùng Template version hiện hành; org chưa có Template → TemplateNotConfigured.
-        with engine.connect() as conn:
-            org = conn.execute(select(principals.c.org_id).where(
-                principals.c.principal_id == agent_id, principals.c.kind == "agent",
-                principals.c.status == "active")).scalar_one()
+    def coordinator_for_agent(org: str, agent_id: str) -> Coordinator:
+        # Request mới dùng Template version hiện hành của org của request; org chưa có Template → TemplateNotConfigured.
+        # Org lấy từ request, không suy từ id agent: agent cùng id có ở nhiều org (Spec 087 §7).
         registry = effective_registry(engine, settings.config_dir, org)
         # Thiết lập model của org (Spec 033): trần token không vượt env; model org chọn áp cho mọi agent của run. Model
         # đã rời catalog `models.json` sau khi lưu thì bỏ qua (dùng model riêng của agent), không làm hỏng request.

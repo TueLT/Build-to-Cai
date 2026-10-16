@@ -142,7 +142,7 @@ def worker(engine, services, policies, database_url):
             engine,
             services=services,
             policies=policies,
-            coordinator_for_agent=lambda _agent_id: harness.coordinator,
+            coordinator_for_agent=lambda _org, _agent: harness.coordinator,
             org_id=ORG,
         )
 

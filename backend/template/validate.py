@@ -59,17 +59,17 @@ RESOURCE_TYPES_BY_PREFIX: dict[str, frozenset[ResourceType]] = {
     # tool không khai theo role: sinh từ `agent.execute` trên agent bind tool (Spec 016 §4, Q9e).
     "tool": frozenset({ResourceType.SOURCE}),
     # `admin.view` (Spec 013 §1), `agent.create` (Spec 014), `connector.manage` (Spec 016),
-    # `role.manage` (Spec 056), `template.propose` (Spec 058), `ticket.create`/`ticket.manage` (Spec 065) trên org của
-    # chính Template.
+    # `role.manage` (Spec 056), `template.propose` (Spec 058), `ticket.create`/`ticket.manage` (Spec 065),
+    # `space.manage` (Spec 087) trên org của chính Template.
     "org": frozenset({ResourceType.ADMIN, ResourceType.AGENT, ResourceType.CONNECTOR, ResourceType.ROLE,
-                      ResourceType.TEMPLATE, ResourceType.TICKET}),
+                      ResourceType.SPACE, ResourceType.TEMPLATE, ResourceType.TICKET}),
 }
 
 # Action chỉ khai được trên `org:<org_id>` của chính Template (Spec 013 `admin.view`, Spec 014 `agent.create`,
-# Spec 016 `connector.manage`, Spec 056 `role.manage`, Spec 058 `template.propose`, Spec 065 `ticket.*`); ngược lại tiền tố `org:` chỉ
-# nhận các action này.
-ORG_SCOPED_ACTIONS = frozenset({"admin.view", "agent.create", "connector.manage", "role.manage", "template.propose",
-                                "ticket.create", "ticket.manage"})
+# Spec 016 `connector.manage`, Spec 056 `role.manage`, Spec 058 `template.propose`, Spec 065 `ticket.*`, Spec 087
+# `space.manage`); ngược lại tiền tố `org:` chỉ nhận các action này.
+ORG_SCOPED_ACTIONS = frozenset({"admin.view", "agent.create", "connector.manage", "role.manage", "space.manage",
+                                "template.propose", "ticket.create", "ticket.manage"})
 
 ROLES_FILE = "roles.yaml"
 CORPORA_FILE = "corpora.yaml"

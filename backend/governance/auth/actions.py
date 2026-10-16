@@ -36,6 +36,8 @@ class ResourceType(StrEnum):
     TEMPLATE = "template"
     # Ticket yêu cầu thay đổi của org (Spec 065): resource_id = org_id; Template khai `org:<org_id>`.
     TICKET = "ticket"
+    # Org con (space) của một org gốc (Spec 087 §6): resource_id = org_id của org cha; Template khai `org:self`.
+    SPACE = "space"
 
 
 class ActionKind(StrEnum):
@@ -98,6 +100,9 @@ class Action(StrEnum):
     # của org, bình luận, đổi trạng thái. resource_id = org_id, Template khai `org:<org_id>`.
     TICKET_CREATE = "ticket.create"
     TICKET_MANAGE = "ticket.manage"
+    # Mở và quản lý org con (space) từ màn Spaces của org cha (Spec 087 §6): chỉ số đếm, không đọc nội dung org con.
+    # resource_id = org_id của org cha, Template khai `org:self`.
+    SPACE_MANAGE = "space.manage"
 
 
 @dataclass(frozen=True)
@@ -159,6 +164,8 @@ ACTION_REGISTRY: dict[Action, ActionSpec] = {
     # không bind digest, như chạy agent; thay đổi Template của ticket vẫn qua `template_update` (luôn người duyệt).
     Action.TICKET_CREATE: ActionSpec(ResourceType.TICKET, _EXECUTION),
     Action.TICKET_MANAGE: ActionSpec(ResourceType.TICKET, _EXECUTION),
+    # Spaces (Spec 087 §6): mỗi thao tác ghi bind digest; xem danh sách cũng kiểm action này (chỉ người quản lý space).
+    Action.SPACE_MANAGE: ActionSpec(ResourceType.SPACE, _EFFECT),
 }
 
 

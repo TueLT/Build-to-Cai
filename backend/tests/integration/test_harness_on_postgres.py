@@ -60,7 +60,7 @@ def fixture_task(engine):
             conn.execute(
                 pg_insert(principals)
                 .values(principal_id=principal_id, org_id=topo.ORG, kind=kind, display_name=principal_id)
-                .on_conflict_do_nothing(index_elements=["principal_id"])
+                .on_conflict_do_nothing(index_elements=["org_id", "principal_id"])
             )
         for scope_ref in ("FIXTURE_scope", "FIXTURE_scope_metrics", "FIXTURE_scope_kb"):
             conn.execute(

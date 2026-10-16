@@ -2,8 +2,10 @@
 
 - Trạng thái: **Approved** 16/10/2026, cùng [ADR 016](../decisions/016-template-definitions-and-child-orgs.md) (thay mục
   "Một cấp" của [ADR 009 §2](../decisions/009-platform-first-scope-reset.md)). Owner đã trả lời mọi câu hỏi thiết kế (mục
-  [Đã chốt](#đã-chốt-với-owner-16102026)). Đang triển khai giai đoạn 1.
-- Issue/PR: PR #209 (spec + ADR + code giai đoạn 1, migration 0071)
+  [Đã chốt](#đã-chốt-với-owner-16102026)). Giai đoạn 1 đã merge (PR #209); giai đoạn 2: bước 1 (danh tính nhiều org) và
+  bước 2 (Spaces) đã làm, còn bước 3 (kết nối, ticket).
+- Issue/PR: PR #209 (spec + ADR + code giai đoạn 1, migration 0071); giai đoạn 2: một PR cho danh tính nhiều org (§7,
+  migration 0073) và Spaces (§6), một PR sau cho kết nối và ticket (§8–§9)
 - Owner và nhóm phối hợp: BE + FE + AI/Template
 - Người/ngày phê duyệt: owner (Hoang Phong), cũng là Project Lead, 16/10/2026 (trong thread)
 - Bước trong Scope: bước 4 (Template, member, assignment). Theo AGENTS.md, bước này cần spec được duyệt trước khi code.
@@ -286,6 +288,29 @@ flowchart LR
 
 - **FE:** tab "Spaces" trong `/admin` (`apps/web/src/components/workspace/AdminView.tsx`): danh sách, form mở hoặc nâng
   version, các ô slot. Bộ chuyển workspace liệt kê các org mà người đó là thành viên.
+- **Đã làm (bước 2 của giai đoạn 2):**
+  - Action `space.manage` (resource `space`, kind effect) trên `org:self`; `DERIVATION_VERSION` 20. `org-admin` của GSM và
+    của fixture `_sample` có quyền này. DB local đã seed trước đó cần thêm quyền ở tab Role & quyền (resource
+    `org:<org_id>`), hoặc seed lại.
+  - `backend/task_services/spaces.py` + `backend/api/spaces.py`: `GET`/`POST /admin/spaces`, `PATCH /admin/spaces/{org_id}`
+    (tên, trạng thái, `version`, `slot_values`; nâng version đi qua `PATCH` thay cho route `upgrade` riêng),
+    `PUT /admin/spaces/{org_id}/members`. Mọi route kiểm `space.manage` ở org gốc của caller; gọi từ một space →
+    `403 space_requires_root_org` (space không mở space). Route ghi cần `Idempotency-Key`, chỉ `local`/`test`/`demo`,
+    có `expected_template_version` (lệch → 409). Audit `space.opened` / `space.updated` / `space.members_changed` ở cả hai org.
+  - Id space là `<org gốc>-<slug tên>` (trùng thì thêm `-2`, `-3`…). Bản dựng của space: render định nghĩa của org cha với
+    giá trị slot của space, copy blob từ store của org cha, không ghi `template_defs` (`record=False`); thiếu slot bắt
+    buộc → `422 slot_missing`, không ghi gì.
+  - Người của space phải là người `user` active của org cha; người giữ `space.manage` ở org cha → `409` (Q2). Agent không
+    có ai giữ role giám sát của nó trong space thì tắt trong space (trả trong `disabled_agents`); routine của agent tắt
+    không được tạo. Người giám sát: giữ người đang giám sát nếu còn hợp lệ, nếu không lấy id nhỏ nhất trong số người giữ
+    role giám sát.
+  - Space bị tắt (`status = disabled`) không còn trong `/auth/memberships` và `org_of_user`, nên không ai vào được.
+  - `GET /admin/template-config` trả `managed_by` (tên org cha) cho space; trình sửa Template hiện băng "Do … quản lý", chỉ
+    xem, không thêm/tắt/mở khóa agent. Mọi đường ghi định nghĩa trong space trả `409 template_managed_by_parent`.
+  - Web: tab "Spaces" trong `/admin` (`apps/web/src/components/workspace/SpacesTab.tsx`): bảng space (Template@version,
+    giá trị slot, người, agent tắt, số yêu cầu/lượt chạy), form mở space (tên, Template, version, slot, người + role),
+    nâng version, sửa người, tắt/bật.
+  - Chưa làm (bước 3): làm mới corpus của space, bộ chọn Template trong trình sửa, kết nối (§8), ticket (§9).
 
 ### 7. Danh tính (giai đoạn 2)
 
@@ -310,6 +335,21 @@ flowchart LR
   - Ticket từ org con có `created_by` hợp lệ ở org cha (§9).
 - **People seed file** cho phép một người thuộc nhiều org: `memberships: [{org_id, role_ids}]`. Dạng cũ `org_id` +
   `role_ids` vẫn được nhận.
+- **Đã làm (bước 1 của giai đoạn 2):**
+  - Migration 0073 đổi khóa chính `principals` sang `(principal_id, org_id)`; giữ unique `(org_id, principal_id)` mà mọi
+    khóa ngoại dùng. Hạ cấp khi đã có id ở nhiều org thì giữ khóa ghép, không xóa dòng.
+  - Middleware `backend/api/org_context.py` đọc `X-CAI-Org` vào ContextVar (`backend/task_services/org_context.py`);
+    `PlatformServices.viewer(user, org_id=None)` lấy org truyền thẳng, rồi ContextVar, rồi org gốc. Org người dùng không là
+    thành viên active → `403 org_not_member`, có audit `authorization:identity`.
+  - Worker đặt org của run cho cả lượt (`acting_in_org`: lượt xử lý request, pass của run, áp thay đổi Template, routine,
+    đánh thức theo guidance), nên requester được dựng ở đúng org của run chứ không về org gốc. `coordinator_for_agent`
+    nhận `(org_id, agent_id)`.
+  - `GET /auth/memberships` trả các org người dùng là thành viên (org gốc trước, `current` theo header). Header chỉ org đã
+    rời thì route này vẫn trả danh sách để web quay về org gốc.
+  - Thêm người qua `/admin/members`: id đã là người của cây org này (org gốc và space của nó) thì thêm được; id chỉ có ở cây
+    org khác, hoặc là agent trong cây, là `409`.
+  - Web: menu tài khoản có nhóm chọn org khi người dùng ở từ hai org; thẻ tài khoản ghi org đang làm việc; org đang chọn
+    nhớ trong `sessionStorage` (F5 giữ, tab mới về org gốc) và gửi trong `X-CAI-Org`.
 
 ### 8. Kết nối (giai đoạn 2)
 

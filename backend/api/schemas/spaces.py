@@ -1,0 +1,110 @@
+"""Wire contract của màn Spaces (`/api/v1/admin/spaces`, Spec 087 §6): org con của org gốc.
+
+Danh sách chỉ có cấu hình (Template, giá trị slot, người và role) và số đếm; không có nội dung của org con.
+"""
+
+from typing import Annotated, Literal
+
+from pydantic import Field, StringConstraints
+
+from api.schemas.common import CommandModel, ContractModel, UtcDatetime
+from api.schemas.template_config import MemberSlug
+
+SpaceStatus = Literal["active", "disabled"]
+SlotValue = str
+# Cùng ràng buộc với `template.model.TemplateId`.
+TemplateIdField = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_][a-z0-9_-]{0,62}$")]
+
+
+class SpaceMemberInput(ContractModel):
+    member_id: MemberSlug = Field(description="Người `user` active của org cha")
+    role_ids: list[MemberSlug] = Field(default_factory=list, description="Role của Template trong space")
+
+
+class SpaceMemberView(ContractModel):
+    principal_id: MemberSlug
+    display_name: str
+    role_ids: list[MemberSlug]
+
+
+class SpaceView(ContractModel):
+    org_id: MemberSlug
+    name: str
+    status: SpaceStatus
+    template_id: TemplateIdField
+    version: int = Field(ge=1, description="Version định nghĩa Template mà space ghim")
+    latest_version: int = Field(ge=1, description="Version định nghĩa mới nhất của org cha")
+    template_version: int | None = Field(default=None, ge=1, description="Version bản dựng hiện hành của space")
+    slot_values: dict[str, SlotValue]
+    members: list[SpaceMemberView]
+    disabled_agents: list[MemberSlug] = Field(description="Agent tắt trong space: không ai giữ role giám sát")
+    request_count: int = Field(ge=0)
+    run_count: int = Field(ge=0)
+    last_activity_at: UtcDatetime | None = None
+
+
+class SpaceSlotOption(ContractModel):
+    name: str
+    type: Literal["drive_folder", "drive_file", "text"]
+    required: bool
+    description: str
+
+
+class SpaceRoleOption(ContractModel):
+    role_id: MemberSlug
+    title: str
+
+
+class SpaceTemplateOption(ContractModel):
+    template_id: TemplateIdField
+    name: str
+    latest_version: int = Field(ge=1)
+    versions: list[int]
+    slots: list[SpaceSlotOption]
+    roles: list[SpaceRoleOption]
+
+
+class SpacePersonOption(ContractModel):
+    principal_id: MemberSlug
+    display_name: str
+    blocked: bool = Field(description="Đang giữ `space.manage` ở org cha: không thêm được vào space (Spec 087 Q2)")
+
+
+class SpacesView(ContractModel):
+    items: list[SpaceView]
+    templates: list[SpaceTemplateOption]
+    people: list[SpacePersonOption]
+
+
+class OpenSpaceCommand(CommandModel):
+    """Mở org con từ một version định nghĩa Template của org cha (không có `version` = mới nhất)."""
+
+    name: str = Field(min_length=1, max_length=120)
+    template_id: TemplateIdField
+    version: int | None = Field(default=None, ge=1)
+    slot_values: dict[str, SlotValue] = Field(default_factory=dict)
+    members: list[SpaceMemberInput] = Field(default_factory=list)
+
+
+class UpdateSpaceCommand(CommandModel):
+    """Chỉ trường gửi lên được đổi; `version` hoặc `slot_values` → dựng lại Template của space (version mới)."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    status: SpaceStatus | None = None
+    version: int | None = Field(default=None, ge=1)
+    slot_values: dict[str, SlotValue] | None = None
+    expected_template_version: int = Field(ge=1, description="Version bản dựng caller đang thấy; lệch → 409")
+
+
+class SpaceMembersCommand(CommandModel):
+    """Thay toàn bộ người của space."""
+
+    members: list[SpaceMemberInput]
+    expected_template_version: int = Field(ge=1, description="Version bản dựng caller đang thấy; lệch → 409")
+
+
+class SpaceReceipt(ContractModel):
+    org_id: MemberSlug
+    template_version: int = Field(ge=1)
+    digest: str = Field(min_length=1)
+    disabled_agents: list[MemberSlug]

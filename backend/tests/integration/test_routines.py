@@ -161,7 +161,7 @@ def test_worker_rechecks_routine_creator_before_model(routine_env, revoked_actio
     e["document"]["grants"] = [g for g in e["document"]["grants"] if g["action"] != revoked_action]
     e["platform"]._policies.current_policy(e["org"])
     e["platform"]._policies._cache[e["org"]] = load_policy(e["document"])
-    def forbidden_model(agent):
+    def forbidden_model(_org, agent):
         raise AssertionError("Worker không được chạy model sau khi quyền bị thu hồi")
     worker = Worker(e["engine"], services=e["platform"], policies=e["platform"]._policies,
         coordinator_for_agent=forbidden_model, org_id=e["org"])

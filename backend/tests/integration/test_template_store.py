@@ -1,6 +1,7 @@
 """Seed/export Template trên PostgreSQL (Spec 009 §1, §2, §9; acceptance 2 và 5)."""
 
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -72,13 +73,12 @@ def test_seed_refuse_export_and_force_new_version(engine, tmp_path):
         kinds = dict(conn.execute(select(principals.c.principal_id, principals.c.kind).where(principals.c.org_id == "org-sample")).all())
         assert kinds["stock-analyst"] == "agent" and kinds["user-sample-reviewer-2"] == "user"
 
-    # principal_id toàn cục: org khác không chiếm được principal đã thuộc org-sample; transaction rollback.
-    other = template.model_copy(update={"org_id": "org-sample-conflict"})
+    # Spec 087 §7: cùng id có danh tính ở nhiều org, nhưng trong một org mỗi id chỉ có một kind; xung đột thì rollback.
+    clash = tuple(replace(p, kind="agent") if p.principal_id == "user-sample-reviewer-2" else p for p in profiles)
+    before = _latest(engine, "org-sample")
     with pytest.raises(PrincipalConflict):
-        store.seed(other, profiles, created_by="test")
-    with engine.connect() as conn:
-        assert conn.execute(select(func.count()).select_from(template_versions).where(
-            template_versions.c.org_id == "org-sample-conflict")).scalar_one() == 0
+        store.seed(template, clash, created_by="test", force_new_version=True)
+    assert _latest(engine, "org-sample") == before
 
 
 def test_cli_seed_export_round_trip(engine, database_url, tmp_path, monkeypatch):

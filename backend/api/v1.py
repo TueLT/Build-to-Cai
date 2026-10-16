@@ -29,6 +29,7 @@ from api.errors import (
 )
 from governance.auth.repository import PolicyNotFound
 from template.errors import TemplateNotConfigured
+from template.store import TemplateManagedByParent
 from task_services.pagination import InvalidCursor, InvalidLimit, resolve_limit, paginate_authorized
 from runtime_config import ConfigurationError
 from api.errors import unavailable
@@ -1259,6 +1260,11 @@ async def _policy_not_found_handler(request: Request, exc: Exception) -> JSONRes
     return await api_error_handler(request, template_not_configured(message))
 
 
+async def _managed_by_parent_handler(request: Request, exc: Exception) -> JSONResponse:
+    # Spec 087 §5: org con không sửa định nghĩa Template; định nghĩa thuộc org cha.
+    return await api_error_handler(request, ApiError(409, "template_managed_by_parent", str(exc)))
+
+
 async def _configuration_handler(request: Request, exc: Exception) -> JSONResponse:
     return await api_error_handler(request, unavailable(str(exc)))
 
@@ -1276,3 +1282,4 @@ def install(app: FastAPI) -> None:
     app.add_exception_handler(InvalidLimit, _invalid_limit_handler)
     app.add_exception_handler(ConfigurationError, _configuration_handler)
     app.add_exception_handler(PolicyNotFound, _policy_not_found_handler)
+    app.add_exception_handler(TemplateManagedByParent, _managed_by_parent_handler)

@@ -7,7 +7,7 @@ import { useEffect, useRef } from 'react';
 
 const EVENT = 'cai:template-version';
 
-export type TemplateVersionSource = 'template-editor' | 'roles';
+export type TemplateVersionSource = 'template-editor' | 'roles' | 'spaces';
 
 interface Detail {
   version: number;

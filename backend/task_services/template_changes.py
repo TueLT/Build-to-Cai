@@ -42,6 +42,7 @@ from persistence.schema import (
     template_change_dismissals,
 )
 from runtime_config import demo_features_allowed, positive_number
+from task_services.org_context import acting_in_org
 from task_services.platform import Conflict, Denied, NotFound
 from template.errors import TemplateNotConfigured
 from template.repository import current_pin, load_template
@@ -589,7 +590,8 @@ class TemplateChangeServices:
         results = []
         for row in rows:
             try:
-                results.append(self._apply_one(row))
+                with acting_in_org(row.org_id):  # Spec 087 §7: người duyệt có thể ở nhiều org
+                    results.append(self._apply_one(row))
             except Exception:
                 logger.exception("áp yêu cầu sửa Template %s lỗi; thử lại ở lượt sau", row.proposal_id)
         return [result for result in results if result is not None]

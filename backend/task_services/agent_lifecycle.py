@@ -191,7 +191,7 @@ class AgentLifecycleServices:
             if current.version != pin.version:
                 raise Conflict("Template đã đổi. Tải lại trước khi tạo agent.")
             if conn.execute(select(principals.c.principal_id).where(
-                    principals.c.principal_id == body.member_id)).first() is not None:
+                    principals.c.org_id == org, principals.c.principal_id == body.member_id)).first() is not None:
                 raise Conflict(f"member_id '{body.member_id}' đã tồn tại.")
             updated = _with_new_agent(template, member)
             _validate(updated)

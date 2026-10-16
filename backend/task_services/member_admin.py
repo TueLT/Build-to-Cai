@@ -17,6 +17,7 @@ from sqlalchemy import select, update
 
 from api.errors import ApiError
 from governance.auth.actions import Action, ResourceType
+from persistence.orgs import org_tree
 from persistence.schema import member_profiles, principals, role_memberships
 from task_services import template_writes as writes
 from task_services.platform import Conflict, NotFound
@@ -196,15 +197,20 @@ def _updated_agent(template: Template, supervisors: dict[str, str], member_id: s
 
 
 def reactivate_or_reject(conn, org: str, member_id: str, display_name: str) -> None:
-    """`principal_id` là danh tính toàn cục: dùng lại principal người đã gỡ của chính org, còn lại là xung đột."""
-    row = conn.execute(select(principals.c.org_id, principals.c.kind, principals.c.status)
-                       .where(principals.c.principal_id == member_id)).one_or_none()
-    if row is None:
+    """Một người là một `principal_id` trong cây org của mình (org gốc và space, Spec 087 §7): dùng lại principal người
+    đã gỡ của chính org; id là người đã ở cây org này (org khác cùng cây) thì thêm được; id của agent trong cây, hoặc id
+    chỉ dùng ở cây org khác, là xung đột (admin không kéo được người của tổ chức khác vào org mình)."""
+    rows = conn.execute(select(principals.c.org_id, principals.c.kind)
+                        .where(principals.c.principal_id == member_id)).all()
+    if not rows:
         return
-    if row.org_id != org or row.kind != "user":
+    tree = org_tree(conn, org)
+    in_tree = [row for row in rows if row.org_id in tree]
+    if not in_tree or any(row.kind != "user" for row in in_tree):
         raise Conflict(f"Định danh '{member_id}' đã được dùng.")
-    conn.execute(update(principals).where(principals.c.principal_id == member_id)
-                 .values(status="active", display_name=display_name, version=principals.c.version + 1))
+    if any(row.org_id == org for row in rows):
+        conn.execute(update(principals).where(principals.c.org_id == org, principals.c.principal_id == member_id)
+                     .values(status="active", display_name=display_name, version=principals.c.version + 1))
 
 
 def ensure_deletable(caller: str, member_id: str, users: dict[str, Person], supervisors: dict[str, str]) -> None:

@@ -18,7 +18,7 @@ def recovery_worker(engine, coordinator):
     # Run của harness topo không thuộc request nào (không lease): chỉ CAS chặn resume trùng.
     services = SimpleNamespace(queue=None, resolver=None)
     return Worker(engine, services=services, policies=None, org_id=topo.ORG,
-                  coordinator_for_agent=lambda _agent_id: coordinator,
+                  coordinator_for_agent=lambda _org, _agent: coordinator,
                   coordinator_for_run=lambda _run_id: coordinator)
 
 

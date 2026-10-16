@@ -121,7 +121,8 @@
           "role.manage",
           "template.propose",
           "ticket.create",
-          "ticket.manage"
+          "ticket.manage",
+          "space.manage"
         ],
         "title": "Action",
         "type": "string"
@@ -4535,6 +4536,24 @@
           "auth_method"
         ],
         "title": "AuthMeView",
+        "type": "object"
+      },
+      "AuthMembershipsView": {
+        "additionalProperties": false,
+        "description": "Org của người dùng cho bộ chuyển org; org gốc trước. Web gửi org đang chọn trong header `X-CAI-Org`.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrgMembershipView"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "AuthMembershipsView",
         "type": "object"
       },
       "AutoApprovalNoteView": {
@@ -9785,6 +9804,93 @@
         "title": "Observation",
         "type": "object"
       },
+      "OpenSpaceCommand": {
+        "additionalProperties": false,
+        "description": "Mở org con từ một version định nghĩa Template của org cha (không có `version` = mới nhất).",
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/SpaceMemberInput"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "slot_values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Slot Values",
+            "type": "object"
+          },
+          "template_id": {
+            "pattern": "^[a-z0-9_][a-z0-9_-]{0,62}$",
+            "title": "Template Id",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "name",
+          "template_id"
+        ],
+        "title": "OpenSpaceCommand",
+        "type": "object"
+      },
+      "OrgMembershipView": {
+        "additionalProperties": false,
+        "description": "Một org người dùng là thành viên (Spec 087 §7). `parent_org_id` có giá trị = space của org đó.",
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "org_id": {
+            "minLength": 1,
+            "title": "Org Id",
+            "type": "string"
+          },
+          "parent_org_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Org Id"
+          }
+        },
+        "required": [
+          "org_id",
+          "name",
+          "current"
+        ],
+        "title": "OrgMembershipView",
+        "type": "object"
+      },
       "PatchArtifactCommand": {
         "additionalProperties": false,
         "properties": {
@@ -12940,6 +13046,396 @@
         "title": "SourceRef",
         "type": "object"
       },
+      "SpaceMemberInput": {
+        "additionalProperties": false,
+        "properties": {
+          "member_id": {
+            "description": "Người `user` active của org cha",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Member Id",
+            "type": "string"
+          },
+          "role_ids": {
+            "description": "Role của Template trong space",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            },
+            "title": "Role Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "member_id"
+        ],
+        "title": "SpaceMemberInput",
+        "type": "object"
+      },
+      "SpaceMemberView": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "principal_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "role_ids": {
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            },
+            "title": "Role Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "principal_id",
+          "display_name",
+          "role_ids"
+        ],
+        "title": "SpaceMemberView",
+        "type": "object"
+      },
+      "SpaceMembersCommand": {
+        "additionalProperties": false,
+        "description": "Thay toàn bộ người của space.",
+        "properties": {
+          "expected_template_version": {
+            "description": "Version bản dựng caller đang thấy; lệch → 409",
+            "minimum": 1.0,
+            "title": "Expected Template Version",
+            "type": "integer"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/SpaceMemberInput"
+            },
+            "title": "Members",
+            "type": "array"
+          }
+        },
+        "required": [
+          "members",
+          "expected_template_version"
+        ],
+        "title": "SpaceMembersCommand",
+        "type": "object"
+      },
+      "SpacePersonOption": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "description": "Đang giữ `space.manage` ở org cha: không thêm được vào space (Spec 087 Q2)",
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "principal_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Principal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "principal_id",
+          "display_name",
+          "blocked"
+        ],
+        "title": "SpacePersonOption",
+        "type": "object"
+      },
+      "SpaceReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "minLength": 1,
+            "title": "Digest",
+            "type": "string"
+          },
+          "disabled_agents": {
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            },
+            "title": "Disabled Agents",
+            "type": "array"
+          },
+          "org_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Org Id",
+            "type": "string"
+          },
+          "template_version": {
+            "minimum": 1.0,
+            "title": "Template Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "org_id",
+          "template_version",
+          "digest",
+          "disabled_agents"
+        ],
+        "title": "SpaceReceipt",
+        "type": "object"
+      },
+      "SpaceRoleOption": {
+        "additionalProperties": false,
+        "properties": {
+          "role_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Role Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_id",
+          "title"
+        ],
+        "title": "SpaceRoleOption",
+        "type": "object"
+      },
+      "SpaceSlotOption": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "type": {
+            "enum": [
+              "drive_folder",
+              "drive_file",
+              "text"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "required",
+          "description"
+        ],
+        "title": "SpaceSlotOption",
+        "type": "object"
+      },
+      "SpaceTemplateOption": {
+        "additionalProperties": false,
+        "properties": {
+          "latest_version": {
+            "minimum": 1.0,
+            "title": "Latest Version",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/SpaceRoleOption"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/SpaceSlotOption"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "template_id": {
+            "pattern": "^[a-z0-9_][a-z0-9_-]{0,62}$",
+            "title": "Template Id",
+            "type": "string"
+          },
+          "versions": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "template_id",
+          "name",
+          "latest_version",
+          "versions",
+          "slots",
+          "roles"
+        ],
+        "title": "SpaceTemplateOption",
+        "type": "object"
+      },
+      "SpaceView": {
+        "additionalProperties": false,
+        "properties": {
+          "disabled_agents": {
+            "description": "Agent tắt trong space: không ai giữ role giám sát",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            },
+            "title": "Disabled Agents",
+            "type": "array"
+          },
+          "last_activity_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity At"
+          },
+          "latest_version": {
+            "description": "Version định nghĩa mới nhất của org cha",
+            "minimum": 1.0,
+            "title": "Latest Version",
+            "type": "integer"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/SpaceMemberView"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "org_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Org Id",
+            "type": "string"
+          },
+          "request_count": {
+            "minimum": 0.0,
+            "title": "Request Count",
+            "type": "integer"
+          },
+          "run_count": {
+            "minimum": 0.0,
+            "title": "Run Count",
+            "type": "integer"
+          },
+          "slot_values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Slot Values",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "template_id": {
+            "pattern": "^[a-z0-9_][a-z0-9_-]{0,62}$",
+            "title": "Template Id",
+            "type": "string"
+          },
+          "template_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Version bản dựng hiện hành của space",
+            "title": "Template Version"
+          },
+          "version": {
+            "description": "Version định nghĩa Template mà space ghim",
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "org_id",
+          "name",
+          "status",
+          "template_id",
+          "version",
+          "latest_version",
+          "slot_values",
+          "members",
+          "disabled_agents",
+          "request_count",
+          "run_count"
+        ],
+        "title": "SpaceView",
+        "type": "object"
+      },
+      "SpacesView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SpaceView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/SpacePersonOption"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/SpaceTemplateOption"
+            },
+            "title": "Templates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "templates",
+          "people"
+        ],
+        "title": "SpacesView",
+        "type": "object"
+      },
       "StateConflictBody": {
         "additionalProperties": false,
         "description": "409 `version_conflict` / `artifact_version_conflict`: state hiện hành của server.",
@@ -14033,6 +14529,18 @@
             "minLength": 1,
             "title": "Digest",
             "type": "string"
+          },
+          "managed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tên org cha khi org là space: Template chỉ đọc (Spec 087 §5)",
+            "title": "Managed By"
           },
           "options": {
             "$ref": "#/components/schemas/TemplateConfigOptions"
@@ -15746,6 +16254,77 @@
           "expected_version"
         ],
         "title": "UpdateRoutineCommand",
+        "type": "object"
+      },
+      "UpdateSpaceCommand": {
+        "additionalProperties": false,
+        "description": "Chỉ trường gửi lên được đổi; `version` hoặc `slot_values` → dựng lại Template của space (version mới).",
+        "properties": {
+          "expected_template_version": {
+            "description": "Version bản dựng caller đang thấy; lệch → 409",
+            "minimum": 1.0,
+            "title": "Expected Template Version",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "slot_values": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slot Values"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "active",
+                  "disabled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "expected_template_version"
+        ],
+        "title": "UpdateSpaceCommand",
         "type": "object"
       },
       "UpdateUserPreferencesCommand": {
@@ -18871,6 +19450,448 @@
           }
         },
         "summary": "Get Admin Run Trace",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/spaces": {
+      "get": {
+        "description": "Org con của org gốc (cấu hình + số đếm) và lựa chọn cho form mở space (Template, slot, role, người).",
+        "operationId": "list_spaces",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "List Spaces",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "description": "Mở org con: dựng Template từ định nghĩa của org cha, thêm người; audit `space.opened` ở cả hai org.",
+        "operationId": "open_space",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenSpaceCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Open Space",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/spaces/{org_id}": {
+      "patch": {
+        "description": "Đổi tên, trạng thái, version định nghĩa hoặc giá trị slot; audit `space.updated`.",
+        "operationId": "update_space",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSpaceCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Update Space",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/spaces/{org_id}/members": {
+      "put": {
+        "description": "Thay người của space (chỉ người của org cha, không gồm người quản lý space); audit `space.members_changed`.",
+        "operationId": "put_space_members",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpaceMembersCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Put Space Members",
         "tags": [
           "admin"
         ]
@@ -22110,6 +23131,96 @@
           }
         },
         "summary": "Get Auth Me",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/memberships": {
+      "get": {
+        "description": "Org người dùng là thành viên (org gốc và space) cho bộ chuyển org (Spec 087 §7).",
+        "operationId": "get_auth_memberships",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMembershipsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Auth Memberships",
         "tags": [
           "auth"
         ]

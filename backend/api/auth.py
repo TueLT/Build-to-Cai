@@ -5,6 +5,8 @@
   cấu hình. Callback luôn chuyển trình duyệt về web (`next` tương đối hoặc `/login?error=<mã>`), không lộ người nào tồn
   tại.
 - `GET /me` qua `PlatformServices.authorize` (`identity.read` trên chính mình, owner rule S2).
+- `GET /memberships`: org người dùng là thành viên cho bộ chuyển org (Spec 087 §7), cùng quyền như `/me`. Org của mỗi
+  request chọn bằng header `X-CAI-Org` (chỉ trong các org này; org khác → 403 `org_not_member`).
 - `POST /logout`: cookie hợp lệ → `identity.link` trên chính mình (owner rule, có audit) rồi thu hồi phiên; cookie lạ
   hoặc không có → chỉ xóa cookie.
 - `GET /google/calendar-return` (sửa 06/10/2026) **công khai**: trang MCP server Google đưa trình duyệt về sau bước kết
@@ -24,7 +26,7 @@ from fastapi.responses import RedirectResponse, Response
 from api.deps import get_services
 from api.dev_identity import dev_identity_enabled, verified_user_id
 from api.errors import ApiError
-from api.schemas.auth import AuthConfigView, AuthMeView, LogoutReceipt
+from api.schemas.auth import AuthConfigView, AuthMembershipsView, AuthMeView, LogoutReceipt
 from api.schemas.common import ErrorBody
 from runtime_config import SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, google_signin_settings
 from task_services.auth import (
@@ -60,6 +62,12 @@ def get_auth_me(request: Request, caller: Caller, services: Services) -> AuthMeV
     """Danh tính đã xác minh của request (phiên Google hoặc người mẫu): principal, org, tên hiển thị, cách đăng nhập."""
     method = getattr(request.state, "auth_method", "dev")
     return AuthMeView.model_validate(_auth(request, services).me(caller, auth_method=method))
+
+
+@router.get("/memberships", response_model=AuthMembershipsView, responses=ERRORS)
+def get_auth_memberships(request: Request, caller: Caller, services: Services) -> AuthMembershipsView:
+    """Org người dùng là thành viên (org gốc và space) cho bộ chuyển org (Spec 087 §7)."""
+    return AuthMembershipsView.model_validate(_auth(request, services).memberships(caller))
 
 
 @router.post("/logout", response_model=LogoutReceipt, responses=ERRORS)

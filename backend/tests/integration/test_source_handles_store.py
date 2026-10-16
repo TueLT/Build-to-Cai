@@ -39,7 +39,7 @@ def seed_tree(engine, *, conversation: bool = True) -> tuple[str, list[str]]:
     with engine.begin() as conn:
         conn.execute(pg_insert(principals).values(principal_id="u-sh", org_id=STORE_ORG, kind="user",
                                                   display_name="u-sh").on_conflict_do_nothing(
-            index_elements=["principal_id"]))
+            index_elements=["org_id", "principal_id"]))
         scope = f"scope-sh-{suffix}"
         conn.execute(insert(execution_scopes).values(scope_ref=scope, org_id=STORE_ORG, initiator_user_id="u-sh"))
         if conversation_id:

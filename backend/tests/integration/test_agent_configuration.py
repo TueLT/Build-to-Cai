@@ -101,12 +101,12 @@ def test_identity_org_boundary(editor, engine):
     seed_template(engine, "_sample_b", ORG_B)
     assert client.get(url(), headers=headers(DESK_HEAD)).status_code == 404
     with engine.begin() as conn:
-        conn.execute(update(principals).where(principals.c.principal_id == MANAGER).values(status="disabled"))
+        conn.execute(update(principals).where(principals.c.org_id == "org-sample", principals.c.principal_id == MANAGER).values(status="disabled"))
     try:
         assert client.get(url(), headers=headers(MANAGER)).status_code == 403
     finally:
         with engine.begin() as conn:
-            conn.execute(update(principals).where(principals.c.principal_id == MANAGER).values(status="active"))
+            conn.execute(update(principals).where(principals.c.org_id == "org-sample", principals.c.principal_id == MANAGER).values(status="active"))
 
 
 def test_two_testers_cannot_overwrite_same_version(editor, engine):

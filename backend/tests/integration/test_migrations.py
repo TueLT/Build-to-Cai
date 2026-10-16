@@ -1050,3 +1050,38 @@ def test_0072_choice_questions_columns(engine, alembic_config):
         command.upgrade(alembic_config, "head")
     with engine.connect() as conn:
         assert column(conn, "messages", "choices") and column(conn, "run_replies", "choice_answers")
+
+
+def test_0073_principals_key_per_org_and_lossless_downgrade(engine, alembic_config):
+    """Spec 087 §7: 0073 đổi khóa chính `principals` sang `(principal_id, org_id)` (một id có danh tính ở nhiều org).
+    Hạ cấp khi mỗi id chỉ ở một org trả khóa về `principal_id`; đã có id ở nhiều org thì giữ khóa ghép, không xóa dòng."""
+
+    def key_columns(conn) -> list[str]:
+        return conn.execute(text(
+            "SELECT a.attname FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid"
+            " AND a.attnum = ANY(c.conkey) WHERE c.conname = 'pk_principals' ORDER BY array_position(c.conkey, a.attnum)"
+        )).scalars().all()
+
+    insert_principal = text("INSERT INTO principals (principal_id, org_id, kind, display_name) "
+                            "VALUES ('user-0073', :org, 'user', 'Người 0073')")
+    with engine.connect() as conn:
+        assert key_columns(conn) == ["principal_id", "org_id"]
+    try:
+        command.downgrade(alembic_config, "0072")
+        with engine.connect() as conn:
+            assert key_columns(conn) == ["principal_id"]
+        command.upgrade(alembic_config, "head")
+        with engine.begin() as conn:
+            for org in ("org-0073-a", "org-0073-b"):
+                conn.execute(insert_principal, {"org": org})
+        command.downgrade(alembic_config, "0072")
+        with engine.connect() as conn:
+            assert key_columns(conn) == ["principal_id", "org_id"]
+            assert conn.execute(text("SELECT count(*) FROM principals WHERE principal_id = 'user-0073'")
+                                ).scalar_one() == 2
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM principals WHERE principal_id = 'user-0073'"))
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert key_columns(conn) == ["principal_id", "org_id"]

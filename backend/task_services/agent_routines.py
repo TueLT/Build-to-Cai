@@ -172,7 +172,7 @@ class NotifyToolPort:
                 return _error(NOTIFY_TOOL_ID, call_id, "not_allowed",
                               f"Đã gửi đủ {limit} thông báo trong lượt chạy này; gộp nội dung vào câu trả lời.", args)
             name = conn.execute(select(principals.c.display_name).where(
-                principals.c.principal_id == agent_id)).scalar_one_or_none() or agent_id
+                principals.c.org_id == run.org_id, principals.c.principal_id == agent_id)).scalar_one_or_none() or agent_id
             recipient = run.initiator_id
             notification_id = f"{prefix}{call_id}"
             sequence = next_notification_sequence(conn, run.org_id, recipient)

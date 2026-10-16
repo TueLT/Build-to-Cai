@@ -59,7 +59,8 @@ def disabled_agent_ids(conn, org_id: str) -> frozenset[str]:
 def load_members(conn, org_id: str, version: int) -> list[Member]:
     rows = conn.execute(
         select(member_profiles.c.principal_id, principals.c.kind, member_profiles.c.supervisor_principal_id)
-        .join(principals, principals.c.principal_id == member_profiles.c.principal_id)
+        .join(principals, (principals.c.org_id == member_profiles.c.org_id)
+              & (principals.c.principal_id == member_profiles.c.principal_id))
         .where(member_profiles.c.org_id == org_id, member_profiles.c.template_version == version)
     ).all()
     roles: dict[str, list[str]] = {}
@@ -118,9 +119,10 @@ def load_directory_entries(conn, org_id: str, version: int, principal_ids: set[s
         return {}
     rows = conn.execute(
         select(member_profiles, principals.c.kind, principals.c.display_name)
-        .join(principals, principals.c.principal_id == member_profiles.c.principal_id)
+        .join(principals, (principals.c.org_id == member_profiles.c.org_id)
+              & (principals.c.principal_id == member_profiles.c.principal_id))
         .where(member_profiles.c.org_id == org_id, member_profiles.c.template_version == version,
-               member_profiles.c.principal_id.in_(sorted(principal_ids)), principals.c.org_id == org_id)
+               member_profiles.c.principal_id.in_(sorted(principal_ids)))
     ).all()
     roles: dict[str, list[str]] = {}
     for principal_id, role_id in conn.execute(

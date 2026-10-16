@@ -125,7 +125,7 @@ class TaskResultTurns:
         digest = proposal_content_digest(action=AUDIT_EVENT, recipient_ref=task_id, canonical_payload={
             "conversation_id": origin["conversation_id"], "agent_id": origin["target_agent_id"]})
         try:
-            context = self.platform.viewer(requester)
+            context = self.platform.viewer(requester, org_id)
             if context.org_id != org_id:
                 return "requester_not_in_org"
             conversation = self.platform._read_conversation(context, requester, origin["conversation_id"])

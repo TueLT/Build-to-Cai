@@ -6,7 +6,7 @@ import { formatPausedSince } from './pausedSince';
 import { PinnedAgentsContext, usePinnedAgentsState } from '../../api/usePinnedAgents';
 import { DEV_PERSONAS } from '../../api/identities';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
-import { ApiError } from '../../api/client';
+import { ApiError, type OrgMembership } from '../../api/client';
 import { renderWithToaster } from '../../test/renderWithToaster';
 import { toggleSidebarCollapsed } from '../../lib/sidebarCollapse';
 
@@ -515,7 +515,7 @@ describe('sidebar thu gọn (thanh 64px)', () => {
 });
 
 describe('menu tài khoản ở chân sidebar', () => {
-  function renderSidebar(extra: { showSettings?: boolean } = {}) {
+  function renderSidebar(extra: { showSettings?: boolean; orgs?: OrgMembership[]; onSwitchOrg?: (org: string) => void } = {}) {
     const onLogout = vi.fn();
     const onSelectPage = vi.fn();
     render(
@@ -526,6 +526,7 @@ describe('menu tài khoản ở chân sidebar', () => {
           conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
           onNewConversation={vi.fn()} onSelectConversation={vi.fn()}
           isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()} showSettings={extra.showSettings}
+          orgs={extra.orgs} onSwitchOrg={extra.onSwitchOrg}
         />
       </MemoryRouter>
     );
@@ -570,5 +571,37 @@ describe('menu tài khoản ở chân sidebar', () => {
     renderSidebar();
     fireEvent.click(accountButton());
     expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Đăng xuất']);
+  });
+
+  it('người ở nhiều org (Spec 087 §7): menu có nhóm chọn org, org đang chọn được đánh dấu; bấm org khác thì chuyển', () => {
+    const onSwitchOrg = vi.fn();
+    renderSidebar({
+      onSwitchOrg,
+      orgs: [
+        { org_id: 'org-root', name: 'Trường gốc', parent_org_id: null, current: true },
+        { org_id: 'org-space', name: 'Lớp 10A', parent_org_id: 'org-root', current: false },
+      ],
+    });
+    expect(accountButton()).toHaveTextContent('Trường gốc');
+    fireEvent.click(accountButton());
+    const group = within(screen.getByRole('menu')).getByRole('group', { name: 'Không gian làm việc' });
+    const radios = within(group).getAllByRole('menuitemradio');
+    expect(radios.map((item) => [item.textContent, item.getAttribute('aria-checked')]))
+      .toEqual([['Trường gốc', 'true'], ['Lớp 10ASpace', 'false']]);
+    expect(radios[0]).toHaveFocus();
+
+    fireEvent.click(radios[0]);
+    expect(onSwitchOrg).not.toHaveBeenCalled();
+    fireEvent.click(accountButton());
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Lớp 10A/ }));
+    expect(onSwitchOrg).toHaveBeenCalledWith('org-space');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('chỉ ở một org thì không có nhóm chọn org', () => {
+    renderSidebar({ onSwitchOrg: vi.fn(), orgs: [{ org_id: 'org-root', name: 'Trường gốc', parent_org_id: null, current: true }] });
+    expect(accountButton()).not.toHaveTextContent('Trường gốc');
+    fireEvent.click(accountButton());
+    expect(screen.queryByRole('menuitemradio')).toBeNull();
   });
 });

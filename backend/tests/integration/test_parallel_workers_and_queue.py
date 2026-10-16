@@ -85,7 +85,7 @@ def succeed(store, run):
 
 def worker_for(e, on_start=succeed):
     return Worker(e["engine"], services=e["platform"], policies=e["policies"], org_id=e["org"],
-                  coordinator_for_agent=lambda agent: FakeCoordinator(e["engine"], agent, on_start))
+                  coordinator_for_agent=lambda _org, agent: FakeCoordinator(e["engine"], agent, on_start))
 
 
 def conversation(e, user=None):

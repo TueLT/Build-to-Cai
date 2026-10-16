@@ -391,7 +391,7 @@ def test_member_question_notifies_the_member_who_or_the_requester_can_answer(roo
     assert port.problem(run_id, REVIEWER) is None
     assert "là requester" in port.problem(run_id, MANAGER)
     assert "không phải thành viên" in port.problem(run_id, DIRECTOR)
-    assert port.display_name(REVIEWER) == "Rà soát mẫu"
+    assert port.display_name(run_id, REVIEWER) == "Rà soát mẫu"
 
     wait_id = f"{run_id}:member:1"
     PgRunStore(engine).update(run_id, status="waiting_human", wait_reason="input", wait_id=wait_id, wait_revision=1,

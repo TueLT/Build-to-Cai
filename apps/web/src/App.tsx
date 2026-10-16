@@ -10,8 +10,11 @@ import {
   asApiError,
   ApiError,
   getAuthMe,
+  getMemberships,
   logoutSession,
+  setCurrentOrg,
   setSessionAuth,
+  type OrgMembership,
   type AuthMeView,
   type AuthMethod,
   NotificationView,
@@ -35,6 +38,7 @@ import { DirectoryContext, defaultTargetAgent, readLastTargetAgent, useDirectory
 import { PinnedAgentsContext, usePinnedAgentsState } from './api/usePinnedAgents';
 import { ApprovalModeContext, useApprovalModeState } from './api/useApprovalMode';
 import { clearSession, loadSession, saveSession } from './auth/session';
+import { loadOrg, saveOrg } from './auth/orgSelection';
 import { LoginView } from './components/auth/LoginView';
 import { CalendarChainNotice } from './components/auth/CalendarChainNotice';
 import { clearApiResourceCache, useApiResource } from './api/useApiResource';
@@ -226,9 +230,18 @@ function AppRoutes() {
 
   const handleLogoutClick = useCallback(() => { void handleLogout(); }, [handleLogout]);
 
-  if (!authChecked) return null;
-
   const principal = google?.principal_id ?? session;
+  const routerNavigate = useNavigate();
+  // Org nhớ trong phiên đã không còn (space bị tắt, bị bỏ khỏi space): trang đang mở thuộc org đó, về trang chủ của org gốc.
+  const orgSelection = useOrgSelection(authChecked ? principal : null, () => { void routerNavigate(WORKSPACE_PATH, { replace: true }); });
+  const switchOrg = useCallback((orgId: string) => {
+    orgSelection.switchTo(orgId);
+    // Trang đang mở (hội thoại, việc…) thuộc org cũ: về trang chủ của org mới.
+    void routerNavigate(WORKSPACE_PATH);
+  }, [orgSelection, routerNavigate]);
+
+  if (!authChecked || !orgSelection.ready) return null;
+
   const authMethod: AuthMethod = google ? 'google' : 'dev';
   const persona = google ? sessionPersona(google) : principal ? DEV_PERSONAS[principal] : undefined;
 
@@ -248,17 +261,74 @@ function AppRoutes() {
           ? <RedirectToLogin keepNext={!loggedOut} />
           : (
             <WorkspaceApp
-              key={`${authMethod}:${principal}`}
+              // Đổi org dựng lại cả workspace: mọi dữ liệu (hội thoại, việc, agent, stream) thuộc org đang chọn.
+              key={`${authMethod}:${principal}:${orgSelection.org ?? ''}`}
               devUser={principal}
               persona={persona}
               authMethod={authMethod}
               googleEmail={google?.google_email ?? null}
               onLogout={handleLogoutClick}
+              orgs={orgSelection.orgs}
+              onSwitchOrg={switchOrg}
             />
           )}
       />
     </Routes>
   );
+}
+
+/**
+ * Org đang làm việc của người ở nhiều org (Spec 087 §7). Hỏi `GET /auth/memberships` trước khi dựng workspace để mọi
+ * request đầu tiên đã mang `X-CAI-Org` đúng; org nhớ trong phiên tab (`auth/orgSelection`) chỉ dùng khi người đó còn là
+ * thành viên, không thì về org gốc. Lỗi (backend cũ, mạng) → không chọn org, như trước Spec 087.
+ */
+function useOrgSelection(principal: string | null, onFallback?: () => void) {
+  const fallback = useRef(onFallback);
+  fallback.current = onFallback;
+  const [state, setState] = useState<{ principal: string | null; ready: boolean; orgs: OrgMembership[]; org: string | null }>(
+    { principal: null, ready: principal === null, orgs: [], org: null });
+
+  useEffect(() => {
+    setCurrentOrg(null);
+    if (principal === null) {
+      setState({ principal: null, ready: true, orgs: [], org: null });
+      return undefined;
+    }
+    setState({ principal, ready: false, orgs: [], org: null });
+    const controller = new AbortController();
+    getMemberships(principal, controller.signal)
+      .then((page) => {
+        const items = page.items;
+        const saved = loadOrg(principal);
+        const root = items[0]?.org_id ?? null;
+        const org = saved && items.some((item) => item.org_id === saved) ? saved : root;
+        if (saved && org !== saved) {
+          saveOrg(principal, null);
+          fallback.current?.();
+        }
+        setCurrentOrg(org && org !== root ? org : null);
+        setState({ principal, ready: true, org, orgs: items.map((item) => ({ ...item, current: item.org_id === org })) });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setState({ principal, ready: true, orgs: [], org: null });
+      });
+    return () => controller.abort();
+  }, [principal]);
+
+  const switchTo = useCallback((orgId: string) => {
+    setState((current) => {
+      if (current.principal === null || !current.orgs.some((item) => item.org_id === orgId)) return current;
+      const root = current.orgs[0]?.org_id ?? null;
+      saveOrg(current.principal, orgId === root ? null : orgId);
+      setCurrentOrg(orgId === root ? null : orgId);
+      clearApiResourceCache();
+      return { ...current, org: orgId, orgs: current.orgs.map((item) => ({ ...item, current: item.org_id === orgId })) };
+    });
+  }, []);
+
+  // Chưa hỏi xong cho người hiện tại (vừa đăng nhập/đổi người) thì chưa sẵn sàng.
+  const ready = state.ready && state.principal === principal;
+  return useMemo(() => ({ ready, orgs: state.orgs, org: state.org, switchTo }), [ready, state.orgs, state.org, switchTo]);
 }
 
 function WorkspaceApp({
@@ -267,6 +337,8 @@ function WorkspaceApp({
   authMethod,
   googleEmail,
   onLogout,
+  orgs,
+  onSwitchOrg,
 }: {
   /** Principal id của người đang dùng (người mẫu hoặc phiên Google); client chỉ gửi X-Dev-User với người mẫu. */
   devUser: PersonaId;
@@ -275,6 +347,8 @@ function WorkspaceApp({
   /** Email Google của phiên đăng nhập Google (null với người mẫu). */
   googleEmail: string | null;
   onLogout: () => void;
+  orgs: OrgMembership[];
+  onSwitchOrg: (orgId: string) => void;
 }) {
   // --- Điều hướng và giao diện ---
   const { t } = useTranslation();
@@ -721,6 +795,8 @@ function WorkspaceApp({
                   onSelectPage={changePage}
                   currentPersona={currentPersona}
                   onLogout={onLogout}
+                  orgs={orgs}
+                  onSwitchOrg={onSwitchOrg}
                   pendingTaskCount={pendingTaskCount}
                   agents={directory.agents}
                   activeConversationId={conversation?.conversation_id ?? null}

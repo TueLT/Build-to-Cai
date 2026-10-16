@@ -169,7 +169,7 @@ def test_routine_and_worker_decisions_go_through_audited_path(env):
 
     reached_agents = []
 
-    def reached(agent):
+    def reached(_org, agent):
         reached_agents.append(agent)
         raise ReachedModel
     worker = Worker(engine, services=platform, policies=e["policies"], coordinator_for_agent=reached, org_id=org)
@@ -220,7 +220,7 @@ def test_approval_rule_is_honoured_where_no_approval_flow_exists(env):
     created = client.post("/api/v1/conversations", json={"target_agent_id": e["agent"]}, headers=headers(owner))
     assert (created.status_code, created.json()["code"]) == (403, "approval_required")
 
-    def forbidden_model(_agent):
+    def forbidden_model(_org, _agent):
         raise AssertionError("Worker không được chạy agent khi agent.execute cần duyệt")
     worker = Worker(engine, services=e["platform"], policies=e["policies"], coordinator_for_agent=forbidden_model,
                     org_id=org)

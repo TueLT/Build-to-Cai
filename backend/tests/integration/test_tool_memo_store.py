@@ -28,7 +28,7 @@ def seed(engine, org=ORG, children=("a", "b")) -> dict[str, str]:
     with engine.begin() as conn:
         conn.execute(pg_insert(principals).values(principal_id=f"u-{org}", org_id=org, kind="user",
                                                   display_name="u").on_conflict_do_nothing(
-            index_elements=["principal_id"]))
+            index_elements=["org_id", "principal_id"]))
         scope = f"scope-memo-{suffix}"
         conn.execute(insert(execution_scopes).values(scope_ref=scope, org_id=org, initiator_user_id=f"u-{org}"))
         ids = {name: f"run-memo-{suffix}-{name}" for name in ("root", *children)}

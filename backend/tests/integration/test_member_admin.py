@@ -118,7 +118,7 @@ def test_create_update_delete_roundtrip(members_env):
     # Principal bị vô hiệu: không còn đăng nhập được.
     assert client.get("/api/v1/members", headers={"X-Dev-User": NEW}).status_code == 403
     with services.engine.connect() as conn:
-        assert conn.execute(select(principals.c.status).where(principals.c.principal_id == NEW)).scalar_one() == "disabled"
+        assert conn.execute(select(principals.c.status).where(principals.c.org_id == ORG, principals.c.principal_id == NEW)).scalar_one() == "disabled"
         events = {row.event for row in conn.execute(select(audit_events.c.event).where(
             audit_events.c.org_id == ORG, audit_events.c.resource_id == NEW))}
     assert {"member.created", "member.updated", "member.deleted"} <= events

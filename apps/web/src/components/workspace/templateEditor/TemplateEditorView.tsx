@@ -123,6 +123,8 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
 
   const ready = load.state === 'ready' && model !== null;
   const version = load.state === 'ready' ? load.view.template_version : 0;
+  // Space (org con, Spec 087 §5): Template do org cha quản lý, trình sửa chỉ để xem.
+  const managedBy = load.state === 'ready' ? load.view.managed_by ?? null : null;
   const ids = useMemo(() => (model ? Object.keys(model.docs) : []), [model]);
   const v = useMemo(() => (model ? validate(model, base, draft, ACTIONS) : { map: new Map<string, string>(), list: [] }), [model, base, draft]);
   const changes = useMemo(() => (model ? changeList(ids, base, draft) : []), [model, ids, base, draft]);
@@ -311,6 +313,9 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
             <strong className="tb-title">{String(draft.template?.name || 'Template')}</strong>
           </div>
         </header>
+        {managedBy ? (
+          <p className="tp-managed" role="note">{tr('Do {{name}} quản lý. Bạn chỉ xem được cấu hình này; thay đổi do org cha thực hiện.', { name: managedBy })}</p>
+        ) : null}
         <div className="layout">
           <nav className="tp-nav" id="tp-nav" aria-label={tr('Các mục cấu hình')}>
             <label className="tp-nav-search">
@@ -339,7 +344,7 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
                       </button>
                     );
                   }) : null}
-                  {g.title === 'Agent' && !folded && !query ? (
+                  {g.title === 'Agent' && !folded && !query && !managedBy ? (
                     <button type="button" className="tp-nav-item tp-nav-add" onClick={() => void openCreate()}
                       disabled={dirtyCount > 0} title={dirtyCount > 0 ? tr('Lưu hoặc hủy thay đổi trước khi thêm agent.') : undefined}>
                       + {tr('Thêm agent')}{hasAgentDraft(`${devUser}:${model.templateId}`) ? ` · ${tr('bản nháp')}` : ''}
@@ -370,7 +375,7 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
                   <h2>{titleOf(sel)}</h2>
                 </div>
               </div>
-              {isAgent ? (
+              {isAgent && !managedBy ? (
                 // Một chỉ báo khóa: nút mở khóa + dòng chữ nhỏ (không còn badge "Đang khóa" và băng chữ riêng).
                 <div className="tp-lifecycle">
                   <span className={`badge ${draft[sel]?.disabled ? '' : 'green'}`}>{draft[sel]?.disabled ? tr('Đang tắt') : tr('Đang hoạt động')}</span>
@@ -397,10 +402,12 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
               ) : null}
             </header>
             <div className="tp-panel">
-              {isAgent && editingAgent !== sel ? (
+              {managedBy ? (
+                <fieldset disabled aria-label={tr('Nội dung (chỉ xem)')} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}><FormFor id={sel} /></fieldset>
+              ) : isAgent && editingAgent !== sel ? (
                 <fieldset disabled aria-label={tr('Nội dung agent (đang khóa)')} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}><FormFor id={sel} /></fieldset>
               ) : <FormFor id={sel} />}
-              {sel.startsWith('agent:') ? (
+              {sel.startsWith('agent:') && !managedBy ? (
                 <section className="tp-danger" aria-label={tr('Vùng nguy hiểm')}>
                   <h2>{tr('Vùng nguy hiểm')}</h2>
                   <div className="tp-danger-box">

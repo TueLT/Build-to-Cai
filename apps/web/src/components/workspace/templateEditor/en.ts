@@ -412,6 +412,8 @@ export const EN: Record<string, string> = {
   "Lưu hoặc hủy thay đổi trước khi khóa lại.": "Save or discard your changes before locking again.",
   "Agent đã tạo đang được khóa để tránh sửa nhầm. Bấm “Chỉnh sửa agent” để mở khóa.": "This agent is locked to prevent accidental edits. Click “Edit agent” to unlock it.",
   "Nội dung agent (đang khóa)": "Agent content (locked)",
+  "Nội dung (chỉ xem)": "Content (view only)",
+  "Do {{name}} quản lý. Bạn chỉ xem được cấu hình này; thay đổi do org cha thực hiện.": "Managed by {{name}}. You can only view this configuration; the parent org makes changes.",
   "Màu mascot": "Mascot color",
   "Đã thêm agent {{id}} (v{{v}}).": "Added agent {{id}} (v{{v}}).",
   "Đã tắt agent {{id}} (v{{v}}).": "Turned off agent {{id}} (v{{v}}).",

@@ -21,7 +21,7 @@ from sqlalchemy import select, update
 
 from api.errors import ApiError
 from governance.auth.actions import Action, ResourceType
-from persistence.schema import member_profiles, principals, role_memberships, template_versions
+from persistence.schema import member_profiles, orgs, principals, role_memberships, template_versions
 from task_services import template_writes as writes
 from task_services.member_admin import ensure_admin_remains, load_people_state, reactivate_or_reject
 from task_services.platform import Conflict, NotFound
@@ -65,8 +65,9 @@ class TemplateConfigServices:
             if digest is None:
                 raise NotFound(f"template_version:{target}")
             template, users, supervisors = load_people_state(conn, org, target)
+            managed_by = managing_org_name(conn, org)
         return {
-            "org_id": org, "template_id": template.template_id, "template_version": target,
+            "org_id": org, "template_id": template.template_id, "template_version": target, "managed_by": managed_by,
             "digest": digest, "content": content_of(template) | {"people": people_view(context.org_id, users, supervisors)},
             "options": {
                 "model_refs": sorted(load_model_refs()), "builtin_tools": sorted(BUILTIN_TOOLS),
@@ -358,3 +359,11 @@ def _check_supervisor_roles(conn, org: str, version: int, base: Template, update
         if not holds:
             raise Conflict(f"Người giám sát '{supervisor}' của agent '{agent.member_id}' không giữ role "
                            f"'{agent.supervisor_role}'. Đổi người giám sát ở Thành viên trước.")
+
+
+def managing_org_name(conn, org: str) -> str | None:
+    """Tên org cha khi `org` là space (Spec 087 §5): Template do org cha quản lý, editor chỉ đọc."""
+    parent = conn.execute(select(orgs.c.parent_org_id).where(orgs.c.org_id == org)).scalar_one_or_none()
+    if parent is None:
+        return None
+    return conn.execute(select(orgs.c.name).where(orgs.c.org_id == parent)).scalar_one_or_none() or parent

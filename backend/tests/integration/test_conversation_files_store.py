@@ -43,7 +43,7 @@ def seed_conversation(engine, org=ORG, user=None) -> dict[str, str]:
     with engine.begin() as conn:
         conn.execute(pg_insert(principals).values(principal_id=user, org_id=org, kind="user",
                                                   display_name="Trưởng xưởng").on_conflict_do_nothing(
-            index_elements=["principal_id"]))
+            index_elements=["org_id", "principal_id"]))
         conversation = f"conv-{suffix}"
         conn.execute(insert(conversations).values(conversation_id=conversation, org_id=org, created_by=user,
                                                   target_agent_id="lead"))

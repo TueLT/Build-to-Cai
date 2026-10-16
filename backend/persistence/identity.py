@@ -8,16 +8,24 @@ vì quyền và scope có thể đã đổi.
 import uuid
 from collections.abc import Iterable
 
-from sqlalchemy import Engine, insert, select
+from sqlalchemy import Engine, insert, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from governance.auth.actions import Action
 from governance.auth.context import ExecutionContext, ExecutionScope, ScopeEntry
-from persistence.schema import execution_scopes, principals, runs, scope_entries
+from persistence.schema import execution_scopes, orgs, principals, runs, scope_entries
 
 
 class UnknownPrincipal(LookupError):
     """Danh tính không có trong org hoặc đã bị disable."""
+
+
+class NotOrgMember(LookupError):
+    """Request chọn một org (header `X-CAI-Org`) mà người dùng không là thành viên active (Spec 087 §7)."""
+
+    def __init__(self, verified_user_id: str, org_id: str) -> None:
+        super().__init__(f"{verified_user_id} không thuộc org {org_id}")
+        self.org_id = org_id
 
 
 class PgContextResolver:
@@ -86,19 +94,32 @@ class PgContextResolver:
             context_id=f"ctx_{uuid.uuid4().hex}", org_id=org_id, initiator_user_id=verified_user_id
         )
 
-    def org_of_user(self, verified_user_id: str) -> str:
-        """Org lấy từ record principal, không lấy từ request của client."""
+    def org_of_user(self, verified_user_id: str, requested_org: str | None = None) -> str:
+        """Org của request lấy từ record principal (Spec 087 §7): người có thể là thành viên nhiều org (org gốc và space).
+
+        `requested_org` (header `X-CAI-Org`) chỉ chọn trong các org người đó là thành viên active, không cấp gì thêm;
+        org khác → `NotOrgMember`. Không chọn → org gốc của người đó (org không có org cha; nhiều org gốc thì org vào
+        sớm nhất)."""
         with self._engine.connect() as conn:
-            row = conn.execute(
-                select(principals.c.org_id).where(
+            rows = conn.execute(
+                select(principals.c.org_id)
+                .outerjoin(orgs, orgs.c.org_id == principals.c.org_id)
+                .where(
                     principals.c.principal_id == verified_user_id,
                     principals.c.kind == "user",
                     principals.c.status == "active",
+                    # Space bị tắt (Spec 087 §6) không chọn được; org không có dòng `orgs` vẫn dùng được.
+                    or_(orgs.c.status.is_(None), orgs.c.status == "active"),
                 )
-            ).one_or_none()
-        if row is None:
+                .order_by(orgs.c.parent_org_id.is_not(None), principals.c.created_at, principals.c.org_id)
+            ).scalars().all()
+        if not rows:
             raise UnknownPrincipal(verified_user_id)
-        return row.org_id
+        if requested_org is None:
+            return rows[0]
+        if requested_org not in rows:
+            raise NotOrgMember(verified_user_id, requested_org)
+        return requested_org
 
     @staticmethod
     def _actor_chain(conn, org_id: str, run) -> tuple[str, ...]:
@@ -136,7 +157,7 @@ class PgIdentityStore:
                     display_name=display_name,
                     external_ref=external_ref,
                 )
-                .on_conflict_do_nothing(index_elements=["principal_id"])
+                .on_conflict_do_nothing(index_elements=["org_id", "principal_id"])
             )
 
     def create_scope(

@@ -242,7 +242,7 @@ def test_dm_message_runs_and_replies_relayed(telegram):
                                       assignments=PgAssignmentStore(test.engine))
             worker = Worker(test.engine, services=test.services,
                             policies=policy_repository(test.engine),
-                            coordinator_for_agent=lambda _: coordinator, org_id=ORG)
+                            coordinator_for_agent=lambda _org, _agent: coordinator, org_id=ORG)
             processed = worker.poll_once()
         assert processed.status == "waiting_human", processed
         run_view = test.test_client.get(f"/api/v1/runs/{processed.run_id}", headers=test.api()).json()
@@ -273,7 +273,7 @@ def test_dm_message_runs_and_replies_relayed(telegram):
                                       assignments=PgAssignmentStore(test.engine))
             worker = Worker(test.engine, services=test.services,
                             policies=policy_repository(test.engine),
-                            coordinator_for_agent=lambda _: coordinator, org_id=ORG)
+                            coordinator_for_agent=lambda _org, _agent: coordinator, org_id=ORG)
             # Reply của user được gateway ghi qua API; worker resume run từ bảng run_replies.
             resumed = worker.resume_replied_runs()
         assert resumed and resumed[0].status == "succeeded", resumed

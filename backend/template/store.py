@@ -61,7 +61,8 @@ class TemplateAlreadySeeded(RuntimeError):
 
 
 class PrincipalConflict(RuntimeError):
-    """principal_id là danh tính toàn cục; không nhận principal của org khác hoặc khác kind."""
+    """Trong một org, một principal_id chỉ có một kind (Spec 087 §7: cùng id có thể ở nhiều org — người ở org gốc và
+    space, agent cùng id ở các org dựng từ một Template)."""
 
 
 class NoCurrentTemplate(LookupError):
@@ -191,14 +192,25 @@ def record_definition(conn: Connection, template: Template, content: dict, *, cr
             slot_values=values, version=orgs.c.version + 1, updated_at=func.now()))
 
 
+def copy_owner_blobs(template: Template, owner_org_id: str, store: BlobStore | None = None) -> None:
+    """Spec 087 §4: bản dựng của org con lấy byte skill/artifact từ kho blob của org sở hữu định nghĩa; chép sang kho của
+    org con (trùng nội dung thì chỉ làm mới mtime). Dedup giữa các kho để sau."""
+    store = store or default_blob_store()
+    for digest in sorted(template.blob_digests()):
+        if not store.touch(template.org_id, digest):
+            store.put(template.org_id, store.get(owner_org_id, digest))
+
+
 def _insert_version(conn: Connection, template: Template, *, created_by: str, note: str | None = None,
                     definition: TemplateDefinition | None = None,
-                    slot_values: dict[str, str] | None = None) -> tuple[int, str]:
+                    slot_values: dict[str, str] | None = None, record: bool = True) -> tuple[int, str]:
+    """`record=False`: bản dựng của org con (Spec 087 §6) — org con không ghi định nghĩa, caller đã ghim `orgs`."""
     org_id = template.org_id
     content = template_content(template)
     digest = content_digest(content)
-    record_definition(conn, template, content, created_by=created_by, note=note, definition=definition,
-                       slot_values=slot_values)
+    if record:
+        record_definition(conn, template, content, created_by=created_by, note=note, definition=definition,
+                           slot_values=slot_values)
     blob_digests = store_template_blobs(template)
     version = (conn.execute(
         select(func.max(template_versions.c.version)).where(template_versions.c.org_id == org_id)
@@ -281,18 +293,17 @@ class TemplateStore:
     @staticmethod
     def _ensure_principal(conn, org_id: str, profile: MemberProfile) -> None:
         row = conn.execute(
-            select(principals.c.org_id, principals.c.kind, principals.c.display_name, principals.c.status)
-            .where(principals.c.principal_id == profile.principal_id)
+            select(principals.c.kind, principals.c.display_name, principals.c.status)
+            .where(principals.c.org_id == org_id, principals.c.principal_id == profile.principal_id)
         ).one_or_none()
         if row is None:
             conn.execute(insert(principals).values(
                 principal_id=profile.principal_id, org_id=org_id, kind=profile.kind, display_name=profile.display_name,
             ))
             return
-        if row.org_id != org_id or row.kind != profile.kind:
+        if row.kind != profile.kind:
             raise PrincipalConflict(
-                f"principal '{profile.principal_id}' đã tồn tại (org {row.org_id}, kind {row.kind}); "
-                f"không gắn được vào org {org_id} với kind {profile.kind}"
+                f"principal '{profile.principal_id}' của org {org_id} là {row.kind}; không gắn được với kind {profile.kind}"
             )
         changes = {}
         if row.display_name != profile.display_name:
@@ -302,7 +313,7 @@ class TemplateStore:
             changes["status"] = "active"
         if changes:
             conn.execute(
-                update(principals).where(principals.c.principal_id == profile.principal_id)
+                update(principals).where(principals.c.org_id == org_id, principals.c.principal_id == profile.principal_id)
                 .values(**changes, version=principals.c.version + 1)
             )
 
@@ -310,7 +321,8 @@ class TemplateStore:
     def _disable_dropped_agents(conn, org_id: str, previous_version: int, keep: set[str]) -> None:
         previous = set(conn.execute(
             select(member_profiles.c.principal_id)
-            .join(principals, principals.c.principal_id == member_profiles.c.principal_id)
+            .join(principals, (principals.c.org_id == member_profiles.c.org_id)
+                  & (principals.c.principal_id == member_profiles.c.principal_id))
             .where(member_profiles.c.org_id == org_id, member_profiles.c.template_version == previous_version,
                    principals.c.kind == "agent")
         ).scalars())
@@ -493,6 +505,46 @@ class TemplateStore:
             return TemplatePin(org_id=org_id, version=current.version, digest=current.digest)
         template = check_template(template_from_content(content))
         return cls.append_edited_version(conn, template, base_version=current.version, created_by=created_by, note=note)
+
+    @classmethod
+    def write_space_version(cls, conn: Connection, template: Template, profiles: tuple[MemberProfile, ...], *,
+                            owner_org_id: str, previous_version: int | None, disabled_agents: set[str],
+                            created_by: str, note: str | None = None) -> TemplatePin:
+        """Version của org con (space, Spec 087 §6) dựng từ định nghĩa của org cha; caller đã `lock_org` org con và ghim
+        định nghĩa + giá trị slot trong `orgs`.
+
+        `profiles`: hồ sơ đầy đủ (người và agent được giám sát) của version mới, đã validate bằng `bind_people`. Agent
+        trong `disabled_agents` (không ai trong space giữ `supervisor_role`) có principal `disabled`, không có hồ sơ và
+        routine. Người không còn trong `profiles` bị `disabled` (lịch sử giữ nguyên).
+        """
+        org_id = template.org_id
+        copy_owner_blobs(template, owner_org_id)
+        version, digest = _insert_version(conn, template, created_by=created_by, note=note, record=False)
+        for profile in profiles:
+            cls._ensure_principal(conn, org_id, profile)
+        agents = {agent.member_id: agent for agent in template.agents}
+        for agent_id in sorted(disabled_agents):
+            agent = agents[agent_id]
+            profile = MemberProfile(principal_id=agent_id, kind="agent", display_name=agent.display_name, position="",
+                                    responsibilities="", reports_to_principal_id=None, supervisor_principal_id=None,
+                                    availability="available", role_ids=())
+            cls._ensure_principal(conn, org_id, profile)
+        if disabled_agents:
+            conn.execute(update(principals).where(
+                principals.c.org_id == org_id, principals.c.principal_id.in_(sorted(disabled_agents)),
+                principals.c.status == "active").values(status="disabled", version=principals.c.version + 1))
+        cls._write_profiles(conn, org_id, version, profiles)
+        if previous_version is not None:
+            cls._disable_dropped_agents(conn, org_id, previous_version, {p.principal_id for p in profiles
+                                                                          if p.kind == "agent"})
+        users = sorted(p.principal_id for p in profiles if p.kind == "user")
+        conn.execute(update(principals).where(
+            principals.c.org_id == org_id, principals.c.kind == "user", principals.c.principal_id.not_in(users),
+            principals.c.status == "active").values(status="disabled", version=principals.c.version + 1))
+        supervised = _agent_supervisors(profiles)
+        cls._sync_routines(conn, template.model_copy(update={"triggers": tuple(
+            trigger for trigger in template.triggers if trigger.target in supervised)}), supervised)
+        return TemplatePin(org_id=org_id, version=version, digest=digest)
 
     def current_definition(self, org_id: str) -> TemplateDefinition:
         """Định nghĩa org đang ghim (Spec 087 §11: export)."""
