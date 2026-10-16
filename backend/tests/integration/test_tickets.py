@@ -398,6 +398,33 @@ def test_template_update_keeps_spec_061_protections(flow, engine):
     assert _template_version(engine) == version
 
 
+def test_template_update_checks_supervisors_when_proposed(flow, engine):
+    """Đổi `supervisor_role` mà người giám sát không giữ role mới: báo model lúc đề xuất như khi tự lưu, không để thẻ
+    duyệt hiện rồi áp lỗi sau khi admin duyệt."""
+    from task_services.template_update import plan_update
+
+    client, *_ = flow
+    version = _template_version(engine)
+    people = client.get("/api/v1/admin/template-config", headers={"X-Dev-User": ADMIN}).json()["content"]["people"]
+    to_reviewer = {"section": "agents", "id": ORCH, "content": json.dumps({"supervisor_role": "reviewer"})}
+    reviewer_role = {"section": "roles", "id": "reviewer", "content": json.dumps({"title": "Rà soát"})}
+    reviewer_supervises = {"section": "people", "content": json.dumps({**people, "supervisors": [
+        *[item for item in people["supervisors"] if item["agent"] != ORCH],
+        {"agent": ORCH, "principal_id": "user-sample-reviewer-1"}]})}
+    bad = [
+        [to_reviewer],  # chỉ đổi agent (đường `_check_supervisor_roles` của save)
+        [to_reviewer, reviewer_role],  # đổi cả role (đường `bind_people` của save)
+        [reviewer_supervises],  # người giám sát mới không giữ role ops-manager
+    ]
+    for changes in bad:
+        with pytest.raises(UpdateError, match="không giữ role"):
+            plan_update(engine, ORG, _lifecycle_fields(*changes))
+    # Đổi role giám sát cùng người giám sát giữ role mới: hợp lệ, có thẻ duyệt.
+    plan = plan_update(engine, ORG, _lifecycle_fields(to_reviewer, reviewer_supervises))
+    assert {item["section"] for item in plan.items} == {"agents", "people"}
+    assert _template_version(engine) == version
+
+
 def test_trace_read_needs_admin_view_and_ticket_tools_need_ticket_rights(flow):
     client, *_ = flow
     services = client.app.state.services
