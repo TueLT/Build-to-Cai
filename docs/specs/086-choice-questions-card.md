@@ -235,8 +235,18 @@ ChoiceAnswer:
 - `npm test`: 853 test pass (`ChoiceCard.test.tsx`, khối thẻ trắc nghiệm của `ConversationView.test.tsx`,
   `useConversation.test.ts`); `npm run build` pass.
 
-Chưa kiểm chứng: xem thẻ trên trình duyệt thật (cloud không có trình duyệt cho `test:e2e`); thử tay `npm run dev:all` với
-model thật (key chỉ có ở máy owner) để xem model có dùng `choices` đúng lúc không.
+- Trình duyệt (Chromium, model scripted): `tests/e2e/choice-card.spec.ts` (2 test, kịch bản
+  `tests/e2e/model-scripts/choice-card.json`) pass. Một câu: bấm "Kho B" là gửi `choice_answers: [{question_index: 0,
+  selected: [0]}]`, tin người dùng "Kho: Kho B", run chạy tiếp tới final. Hai câu: chọn một → sang câu 2, chọn nhiều kèm
+  "Khác", "Quay lại" giữ lựa chọn, màn xem lại, gửi một reply. Ảnh chụp từng bước không thấy lỗi giao diện. Kịch bản
+  scripted phải điền đủ `multi_select`, `description`, `recommended` vì schema strict của function native bắt buộc các
+  field này (model thật luôn gửi đủ).
+- Sau khi merge Spec 087 (migration 0071): `npm run test:api` 2394 pass; `npm run test:db` 978 pass, 12 skip, 2 lỗi chỉ
+  khi chạy song song (`test_queue.py::test_parallel_claims_never_exceed_cap`, `test_meeting_flow.py`), chạy riêng đều
+  pass; `npm test` 853 pass; `npm run build` pass.
+
+Chưa kiểm chứng: thử tay `npm run dev:all` với model thật (key chỉ có ở máy owner) để xem model có dùng `choices` đúng
+lúc không.
 
 ## Giả định
 

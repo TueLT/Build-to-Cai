@@ -56,6 +56,11 @@ mục `agents` của agent được gắn.
 
 - `uv run --directory backend pytest tests/unit/test_green_sm_template.py` và `npm run test:api`.
 - `npm run template:validate` cần MCP server của Green SM đang chạy nên chưa chạy ở cloud.
+- Trình duyệt (Chromium, cloud, Template Green SM seed vào DB tạm, model scripted): trang Kỹ năng của Template editor có
+  "Creating skills for the admin" với `template_read`, `template_update`, thân và `references/checklist.md`. Admin chat với
+  trợ lý quản trị: `skill_load("creating-skills")` và `skill_load(..., "references/checklist.md")` đều trả nội dung
+  ("Đọc 2 kỹ năng"), thẻ trắc nghiệm hai câu, gửi `choice_answers` và run chạy tiếp. Model scripted chỉ chứng minh luồng
+  platform, không chứng minh model thật làm đúng skill.
 - Chưa thử tay với model thật.
 
 ## Kết quả review

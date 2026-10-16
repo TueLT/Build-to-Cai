@@ -1,0 +1,111 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "CHOICE-E2E-1",
+      "unless": [
+        "history"
+      ],
+      "outcome": {
+        "outcome_kind": "human_request",
+        "wait_reason": "input",
+        "question": "Cần chọn kho để kiểm trước (E2E, dữ liệu tổng hợp).",
+        "choices": [
+          {
+            "header": "Kho",
+            "question": "Kiểm kho nào trước?",
+            "options": [
+              {
+                "label": "Kho B",
+                "description": "Ít đơn trễ",
+                "recommended": true
+              },
+              {
+                "label": "Kho A",
+                "description": "Gần cảng, nhiều đơn trễ hơn",
+                "recommended": false
+              }
+            ],
+            "multi_select": false
+          }
+        ]
+      }
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "CHOICE-E2E-1",
+      "when": [
+        "history"
+      ],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Đã nhận lựa chọn kho (E2E)."
+      }
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "CHOICE-E2E-2",
+      "unless": [
+        "history"
+      ],
+      "outcome": {
+        "outcome_kind": "human_request",
+        "wait_reason": "input",
+        "question": "Cần thêm hai thông tin để gửi thông báo (E2E, dữ liệu tổng hợp).",
+        "choices": [
+          {
+            "header": "Đối tượng",
+            "question": "Gửi cho ai?",
+            "options": [
+              {
+                "label": "Tài xế",
+                "recommended": true,
+                "description": ""
+              },
+              {
+                "label": "Trưởng ca",
+                "description": "",
+                "recommended": false
+              }
+            ],
+            "multi_select": false
+          },
+          {
+            "header": "Kênh",
+            "question": "Gửi qua kênh nào?",
+            "multi_select": true,
+            "options": [
+              {
+                "label": "Email",
+                "description": "",
+                "recommended": false
+              },
+              {
+                "label": "Tin nhắn",
+                "description": "Tin nhắn trong app",
+                "recommended": false
+              },
+              {
+                "label": "Gọi điện",
+                "description": "",
+                "recommended": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "CHOICE-E2E-2",
+      "when": [
+        "history"
+      ],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Đã nhận đối tượng và kênh (E2E)."
+      }
+    }
+  ]
+}
