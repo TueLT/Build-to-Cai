@@ -2354,6 +2354,29 @@ export const en: Translations = {
     waitBanner: 'The debate has ended and is waiting for your judgment. Pick a side, give another conclusion, or add a round.',
     loadError: 'Could not load the debate.',
   },
+  // Spec 086: multiple-choice card on an agent question; the platform always adds the "Other: …" row.
+  choice: {
+    region: 'Multiple-choice question',
+    multiHint: 'Choose one or more',
+    recommended: 'Recommended',
+    other: 'Other',
+    otherInput: 'Other answer',
+    otherPlaceholder: 'Type your answer',
+    next: 'Next',
+    back: 'Back',
+    send: 'Send',
+    sending: 'Sending…',
+    review: 'Review your answers',
+    // A line of the review step (click to edit that question).
+    edit: 'Edit {{header}}: {{answer}}',
+    noAnswer: 'Not answered',
+    replyInText: 'Or reply in text',
+    error: {
+      invalid: "The answers don't match the question. Check them and send again.",
+      stale: 'This question was already answered or has changed. Reload to see the latest.',
+      forbidden: "You can't answer this question.",
+    },
+  },
   sandbox: {
     output: 'Output',
     noOutput: 'No text output.',

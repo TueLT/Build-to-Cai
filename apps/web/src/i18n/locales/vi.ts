@@ -2366,6 +2366,29 @@ export const vi = {
     waitBanner: 'Tranh luận đã kết thúc và đang chờ bạn phân xử. Chọn một bên, đưa kết luận khác, hoặc thêm một vòng.',
     loadError: 'Không tải được tranh luận.',
   },
+  // Spec 086: thẻ trắc nghiệm trên câu hỏi của agent; hàng "Khác: …" do platform luôn thêm.
+  choice: {
+    region: 'Câu hỏi trắc nghiệm',
+    multiHint: 'Chọn một hoặc nhiều',
+    recommended: 'Đề xuất',
+    other: 'Khác',
+    otherInput: 'Câu trả lời khác',
+    otherPlaceholder: 'Nhập câu trả lời',
+    next: 'Tiếp',
+    back: 'Quay lại',
+    send: 'Gửi',
+    sending: 'Đang gửi…',
+    review: 'Xem lại câu trả lời',
+    // Dòng của bước xem lại (bấm để sửa câu đó).
+    edit: 'Sửa {{header}}: {{answer}}',
+    noAnswer: 'Chưa trả lời',
+    replyInText: 'Hoặc trả lời bằng chữ',
+    error: {
+      invalid: 'Câu trả lời không khớp câu hỏi. Kiểm tra lại rồi gửi lại.',
+      stale: 'Câu hỏi đã được trả lời hoặc đã đổi. Tải lại để xem bản mới.',
+      forbidden: 'Bạn không có quyền trả lời câu hỏi này.',
+    },
+  },
   sandbox: {
     output: 'Output',
     noOutput: 'Không có output văn bản.',

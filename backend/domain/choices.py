@@ -7,7 +7,8 @@
 - `parse_choices`: kiểm `choices` model gửi (giới hạn, nhãn trùng, nhãn dành riêng); sai → `ValueError` (lượt sửa).
 - `check_answers`: kiểm `choice_answers` của reply theo đúng câu đã hỏi; sai → `InvalidChoiceAnswer` (API 422
   `invalid_choice_answer`).
-- `answer_text`: chữ của tin trả lời (người đọc trong hội thoại): mỗi câu một dòng `**<header>**: <nhãn>[, <nhãn>]`.
+- `answer_text`: chữ của tin trả lời (người đọc trong hội thoại): mỗi câu một dòng `<header>: <nhãn>[, <nhãn>]`
+  (chữ thường: tin của người hiện không qua Markdown).
 - `model_answer_text` / `render_choices_text`: bản cho history của model (câu hỏi đầy đủ, phương án đánh số), để câu trả
   lời gõ tay như "1, 3" vẫn có ngữ cảnh.
 
@@ -147,11 +148,11 @@ def _values(question: ChoiceQuestion, answer: ChoiceAnswer) -> str:
 
 def answer_text(choices: Sequence[Mapping[str, Any] | ChoiceQuestion],
                 answers: Sequence[Mapping[str, Any] | ChoiceAnswer]) -> str:
-    """Chữ của tin trả lời (đã kiểm bằng `check_answers`): mỗi câu một dòng `**<header>**: <nhãn>[, <nhãn>]`; chữ "Khác"
+    """Chữ của tin trả lời (đã kiểm bằng `check_answers`): mỗi câu một dòng `<header>: <nhãn>[, <nhãn>]`; chữ "Khác"
     là chính chữ người gõ."""
     questions = parse_stored(choices)
     checked = check_answers(questions, answers)
-    return "\n".join(f"**{_one_line(question.header)}**: {_values(question, answer)}"
+    return "\n".join(f"{_one_line(question.header)}: {_values(question, answer)}"
                      for question, answer in zip(questions, checked))
 
 

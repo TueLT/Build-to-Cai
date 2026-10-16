@@ -145,8 +145,9 @@ ChoiceAnswer:
 - Server (`reply_to_run`) đọc `runs.output.choices` của đúng wait và kiểm: wait có `choices`; đủ câu, không trùng câu;
   chỉ số trong khoảng; câu chọn một có đúng một lựa chọn (một phương án **hoặc** `other_text`); câu chọn nhiều có ít nhất
   một (phương án và/hoặc `other_text`). Sai → 422 `invalid_choice_answer`; wait/revision lệch → 409 như hôm nay.
-- Server **dựng `text`** từ `choice_answers` (client không gửi `text` kèm): mỗi câu một dòng `**<header>**: <nhãn>[, <nhãn>]`
-  hoặc chữ của "Khác: …". Tin của người trong hội thoại là chữ này, nên web, người xem lại và model đọc cùng một nội dung.
+- Server **dựng `text`** từ `choice_answers` (client không gửi `text` kèm): mỗi câu một dòng `<header>: <nhãn>[, <nhãn>]`
+  hoặc chữ của "Khác: …" (chữ thường, vì tin của người không render Markdown). Tin của người trong hội thoại là chữ này,
+  nên web và người xem lại đọc cùng một nội dung; model đọc bản ở §4.
 - Gửi `text` **hoặc** `choice_answers`, không cả hai (sai → 422 validation); `choice_answers` không dùng cùng `judgment`.
 - Digest: reply trên thẻ bind `choice_answers` đúng như người gửi **thay cho** `text` (`reply_payload`), vì chữ do server
   dựng từ `choice_answers` và phương án cố định của wait. Nhờ vậy replay cùng Idempotency-Key tính lại được digest sau khi
@@ -176,7 +177,9 @@ ChoiceAnswer:
   dưới (chữ do server dựng).
 - Phòng: người được hỏi và requester cùng thấy nút; requester vẫn có "Bỏ qua" như hôm nay; người khác chỉ xem.
 - Gửi lỗi 409/422: báo lỗi trên thẻ, giữ lựa chọn để gửi lại.
-- Bàn phím: Tab/Enter/Space theo radio và checkbox chuẩn; phím số chọn nhanh để sau.
+- Bàn phím: Tab/Enter/Space. Câu chọn nhiều dùng checkbox chuẩn; câu chọn một là nút `aria-pressed` có dấu tròn (không
+  dùng radio thật vì phím mũi tên đổi lựa chọn của radio, sẽ gửi hoặc sang câu khi người dùng chỉ đang di chuyển). Phím số
+  chọn nhanh để sau.
 
 ### 6. Quyền, audit, trace
 
@@ -208,7 +211,7 @@ ChoiceAnswer:
 ## Acceptance criteria
 
 - Model gọi `ask_requester` với 1 câu, 3 phương án, chọn một: web hiện thẻ có 3 hàng + "Khác: …"; bấm một hàng → một reply
-  với `choice_answers`; tin của người là "**<header>**: <nhãn>"; run chạy tiếp và history có câu đã render + "câu → nhãn".
+  với `choice_answers`; tin của người là "<header>: <nhãn>"; run chạy tiếp và history có câu đã render + "câu → nhãn".
 - 3 câu, một câu chọn nhiều: "Gửi" chỉ bật khi đủ cả ba; gửi đúng một reply.
 - 3 câu: thẻ ghi "1/3", "2/3", "3/3"; bấm phương án ở câu chọn một sang câu kế; bước xem lại sửa được từng câu.
 - "Khác: mỗi tuần một lần": câu trả lời là chữ đó, không phải chữ "Khác".
@@ -219,13 +222,20 @@ ChoiceAnswer:
 - Phòng: người được hỏi bấm được; requester "Trả lời thay" và "Bỏ qua" như cũ; người khác không có nút.
 - Người không có quyền trả lời: 403 như hôm nay.
 
-## Verification (dự kiến, chưa chạy)
+## Verification
 
-- `uv run pytest` cho test unit mới (validate args, `render_choices_text`, kiểm `choice_answers`, dựng text) và
-  `npm run test:api`.
-- `npm run test:db` ở máy local cho migration và đường lưu tin/reply (cloud chạy được Postgres theo ghi chú dự án).
-- `npx vitest run` cho `ChoiceCard` và `ConversationView`; `npm run build`.
-- Thử tay ở `npm run dev:all` với model thật (key chỉ có ở máy owner): xem model có dùng `choices` đúng lúc không.
+Đã chạy (cloud, PostgreSQL 16 + pgvector tạm):
+- `npm run test:api`: 2336 pass, 3 skip (gồm `tests/unit/test_choice_questions.py`: kiểm `choices`, kiểm `choice_answers`,
+  chữ tin trả lời, bản cho model, function native, lệnh reply, digest, graph chờ input).
+- `npm run test:db`: 960 pass, 14 skip, 2 lỗi chập chờn cũng lỗi trên `main` (`test_debate_flow` tree budget giữa tranh
+  luận, `test_tool_error_boundary_flow` khi chạy song song); hai test đó chạy riêng thì pass. Test mới:
+  `tests/integration/test_choice_questions_flow.py` (route reply, 422/409, lượt sau đọc câu hỏi kèm phương án) và
+  `test_0067_choice_questions_columns`.
+- `npm test`: 92 file, 797 test pass (`ChoiceCard.test.tsx`, khối thẻ trắc nghiệm của `ConversationView.test.tsx`,
+  `useConversation.test.ts`); `npm run build` pass.
+
+Chưa kiểm chứng: xem thẻ trên trình duyệt thật (cloud không có trình duyệt cho `test:e2e`); thử tay `npm run dev:all` với
+model thật (key chỉ có ở máy owner) để xem model có dùng `choices` đúng lúc không.
 
 ## Giả định
 

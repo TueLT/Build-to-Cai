@@ -73,13 +73,13 @@ def test_parse_choices_rejects_bad_questions(change):
 
 def test_answers_build_one_line_per_question_with_other_text():
     answers = [answer(1, 1, other="  FIXTURE   tin nhắn  "), answer(0, 0)]
-    assert answer_text([AUDIENCE, CHANNELS], answers) == "**Đối tượng**: Quản lý\n**Kênh**: Chat, FIXTURE tin nhắn"
+    assert answer_text([AUDIENCE, CHANNELS], answers) == "Đối tượng: Quản lý\nKênh: Chat, FIXTURE tin nhắn"
     assert model_answer_text([AUDIENCE, CHANNELS], answers) == (
         "FIXTURE skill dành cho ai? → Quản lý\nFIXTURE gửi qua kênh nào? → Chat, FIXTURE tin nhắn")
 
 
 def test_other_text_is_the_answer_not_the_word_other():
-    assert answer_text([AUDIENCE], [answer(0, other="mỗi tuần một lần")]) == "**Đối tượng**: mỗi tuần một lần"
+    assert answer_text([AUDIENCE], [answer(0, other="mỗi tuần một lần")]) == "Đối tượng: mỗi tuần một lần"
 
 
 @pytest.mark.parametrize("answers", [
@@ -183,7 +183,7 @@ def test_reply_command_takes_text_or_choice_answers():
 
 def test_reply_digest_binds_choice_answers_not_server_text():
     answers = [answer(0, 1)]
-    assert reply_payload("w", 1, "**Đối tượng**: Tài xế", choice_answers=answers) == reply_payload(
+    assert reply_payload("w", 1, "Đối tượng: Tài xế", choice_answers=answers) == reply_payload(
         "w", 1, None, choice_answers=answers) == {"wait_id": "w", "wait_revision": 1, "choice_answers": answers}
     assert reply_payload("w", 1, "FIXTURE") == {"wait_id": "w", "wait_revision": 1, "text": "FIXTURE"}
 

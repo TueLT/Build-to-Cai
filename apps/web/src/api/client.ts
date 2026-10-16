@@ -496,6 +496,11 @@ export function postRunReply(runId: string, body: Schemas['RunReplyCommand'], op
 // --- Tranh luận có điều phối (Spec 019): đọc theo quyền đọc run; phân xử đi qua reply của wait ---
 export type DebateView = Schemas['DebateView'];
 export type DebateJudgmentCommand = Schemas['DebateJudgmentCommand'];
+// Spec 086: thẻ trắc nghiệm trên tin câu hỏi (`Message.choices`); trả lời qua `postRunReply` với `choice_answers` thay
+// `text` (server dựng chữ của tin trả lời).
+export type ChoiceQuestionView = Schemas['ChoiceQuestionView'];
+export type ChoiceOptionView = Schemas['ChoiceOptionView'];
+export type ChoiceAnswerCommand = Schemas['ChoiceAnswerCommand'];
 export function getRunDebate(runId: string, options: CallOptions): Promise<DebateView> {
   return request(`/runs/${encodeURIComponent(runId)}/debate`, options);
 }

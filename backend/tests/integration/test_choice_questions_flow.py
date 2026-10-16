@@ -59,7 +59,7 @@ def test_choice_card_reply_end_to_end(chat):
     assert response.status_code == 202, response.text
     reply = chat.history()[-1]
     assert reply["author_ref"] == chat.owner and reply["choices"] is None
-    assert reply["text"] == "**Đối tượng**: Tài xế\n**Kênh**: Email, FIXTURE nhóm Zalo"
+    assert reply["text"] == "Đối tượng: Tài xế\nKênh: Email, FIXTURE nhóm Zalo"
     (stored,) = stored_replies(chat, run["run_id"])
     assert stored.choice_answers == [{"question_index": 0, "selected": [1], "other_text": None},
                                      {"question_index": 1, "selected": [0], "other_text": "FIXTURE nhóm Zalo"}]
@@ -136,4 +136,4 @@ def test_later_turns_read_the_question_with_its_options(chat):
         assert worker.poll_once().status == "succeeded"
     texts = [item.text for item in model.contexts[-1].history]
     assert any(text.startswith(LEAD) and "1. Quản lý (đề xuất)" in text for text in texts), texts
-    assert "**Đối tượng**: Quản lý\n**Kênh**: Chat" in texts
+    assert "Đối tượng: Quản lý\nKênh: Chat" in texts
