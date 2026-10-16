@@ -8,6 +8,8 @@ import { ComposerAttachmentChips, ConversationFilesPanel, MessageAttachments } f
 
 /** File tổng hợp (Spec 026), không phải dữ liệu thật. */
 const OWNER = 'user-files-owner';
+/** Nội dung file cho fetch giả: chuỗi, không bọc `Blob` của jsdom (undici của Node 22 gọi `.stream()` mà jsdom không có). */
+const fileResponse = () => new Response('x');
 
 const FILE: ConversationFileView = {
   file_id: 'cf_1', conversation_id: 'conv-1', uploader_ref: OWNER, name: 'ton-kho.csv', mime_type: 'text/csv',
@@ -44,7 +46,7 @@ describe('FileAttachments', () => {
   });
 
   it('Spec 063 §3: thẻ tải xuống dưới câu trả lời cuối — tên · cỡ · Tải xuống, bấm tải đúng file', async () => {
-    const stub = stubFetch((url) => (url.includes('/files/') ? new Response(new Blob(['x'])) : undefined));
+    const stub = stubFetch((url) => (url.includes('/files/') ? fileResponse() : undefined));
     const attachments: MessageAttachment[] = [
       { file_id: 'cf_xlsx', name: 'bao-cao.xlsx', mime_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         kind: 'file', size_bytes: 12 * 1024, deleted: false },
@@ -63,7 +65,7 @@ describe('FileAttachments', () => {
   });
 
   it('tin nhắn: ảnh hiện thumbnail, file khác bấm tải về, file đã xóa ghi "file đã xóa"', async () => {
-    const stub = stubFetch((url) => (url.includes('/files/') ? new Response(new Blob(['x'])) : undefined));
+    const stub = stubFetch((url) => (url.includes('/files/') ? fileResponse() : undefined));
     const attachments: MessageAttachment[] = [
       { file_id: 'cf_img', name: 'anh.png', mime_type: 'image/png', kind: 'image', size_bytes: 10, deleted: false },
       { file_id: 'cf_csv', name: 'ton-kho.csv', mime_type: 'text/csv', kind: 'table', size_bytes: 10, deleted: false },

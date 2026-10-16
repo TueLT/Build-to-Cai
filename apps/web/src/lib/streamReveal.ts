@@ -10,8 +10,11 @@ export const REVEAL_LAG_MS = 500;
 export const REVEAL_DONE_LAG_MS = 250;
 /** Thời hằng làm mượt tốc độ giữa các khung hình. */
 export const REVEAL_RATE_SMOOTH_MS = 120;
-/** Tốc độ tối thiểu (ký tự/ms) khi còn chữ chờ: đuôi không bò chậm dần. Đã xong thì nhanh hơn. */
-export const REVEAL_MIN_RATE = 0.02;
+/**
+ * Tốc độ tối thiểu (ký tự/ms) khi còn chữ chờ. Tốc độ theo phần chờ giảm dần khi phần chờ ngắn lại, nên đuôi chạy bằng
+ * mức này: ~1 ký tự mỗi khung hình 60 Hz để đuôi không bò chậm dần. Đã xong thì nhanh hơn.
+ */
+export const REVEAL_MIN_RATE = 0.06;
 export const REVEAL_DONE_MIN_RATE = 0.25;
 /** Một khung hình dài hơn mức này (tab ẩn, máy treo): hiện hết, không nhả bù cả đoạn dài. */
 export const REVEAL_STALL_MS = 1000;
