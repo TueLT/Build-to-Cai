@@ -1,6 +1,6 @@
 # SPEC 085 — Agent nhận lại kết quả việc đã giao qua effect
 
-- Trạng thái: **Đã duyệt, đã triển khai trên PR #208, chờ review.** Câu hỏi mở đã chốt với owner ngày 16/10/2026 (mục
+- Trạng thái: **Đã triển khai, merge vào main qua PR #208 (16/10/2026).** Câu hỏi mở đã chốt với owner ngày 16/10/2026 (mục
   "Quyết định").
 - Issue/PR: issue #119 (A01 không làm gì sau khi trưởng xưởng báo xong việc được giao).
 - Owner và nhóm phối hợp: BE (persistence, queue, worker, Template), FE (chat).
@@ -258,11 +258,19 @@ lọc.
   1 failed do thư mục `__pycache__` cũ trong checkout (file đó pass 24/24 trên checkout sạch); `npm test` 840 passed;
   `npm run typecheck`, `npm run build`: pass.
 
-Chưa chạy:
+Chạy tay với model thật trên máy owner (16/10/2026; worktree của PR, DB riêng `cai_pr208`, GSM seed mới, Chromium do
+Playwright điều khiển):
 
-- `npm run test:e2e` (cần máy local).
-- Replay model thật trên máy owner: A01 nhận kết quả xưởng, kiểm A02/A04, báo trước và sau. Test scripted không phải bằng
-  chứng hành vi nghiệp vụ.
+- `done`: Quản lý nhờ A01 giao xưởng xử lý xe chờ phụ tùng lâu nhất → A01 kiểm A02, đề xuất `task_assign` (10 xe chờ
+  MP001) → Quản lý duyệt → Trưởng xưởng gửi "Đã xong". Hội thoại hiện dòng hệ thống "Trưởng xưởng kỹ thuật đã báo xong
+  việc «…»" có nút "Xem việc" (mở đúng việc), rồi lượt `#2` của A01: giao song song A02 và A04, báo "xưởng báo xong nhưng
+  hệ thống chưa ghi nhận: 0/10 xe sẵn sàng", tỷ lệ sẵn sàng toàn đội và số xe ca tới cần; không tự đề xuất việc mới. DB:
+  `wake_state = enqueued`, request `#2` do `system:org-green-sm` mở, `approval_mode = auto`, một audit `allow`.
+- `cannot_do`: giao kiểm phanh TX0001 → Trưởng xưởng gửi "Không làm được" kèm lý do → dòng "… báo không làm được việc
+  «…»", lượt `#4` của A01 kiểm A02/A04, nêu lý do của xưởng và hỏi Quản lý có giao lại không; không đề xuất
+  `task_assign` mới.
+
+Chưa chạy: `npm run test:e2e` (cần máy local). Mỗi nhánh mới chạy một lần với model thật.
 
 ## Giả định
 
@@ -279,4 +287,4 @@ Triển khai khớp thiết kế, với các điểm cụ thể hóa sau:
 - Khối kết quả là mục cuối của history (ngay trước tin mở lượt), không phải mục đầu.
 - Trình sửa Template có công tắc cho cờ (chỉ hiện với effect không phải tool).
 
-Chờ owner review PR #208.
+Owner merge PR #208 ngày 16/10/2026.
