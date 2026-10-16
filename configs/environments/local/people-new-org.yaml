@@ -1,0 +1,10 @@
+# Người demo tổng hợp của org-new (Spec 089): org mới tạo từ Template khởi đầu `templates/starter` bằng
+# `npm run org:create` (dev:all tự tạo ở CAI_ENV=local, không bao giờ seed lại). Org mới chỉ có một admin; người khác do
+# admin thêm qua trợ lý quản trị hoặc tab Template. Nguồn của người mẫu org-new ở màn đăng nhập FE. Không chứa người thật.
+people:
+  - principal_id: user-new-admin
+    display_name: Quản trị tổ chức mới
+    org_id: org-new
+    role_ids: [org-admin]
+    reports_to: null
+    availability: available

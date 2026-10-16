@@ -46,6 +46,7 @@ import { ROLE_ACTIONS } from './roleActions';
 import { TemplateChangesTab } from './TemplateChangesTab';
 import { TEMPLATE_CHANGE_REQUESTS_UI } from '../../lib/features';
 import { TemplateEditorView } from './templateEditor/TemplateEditorView';
+import { NewOrgSetupCard } from './adminAssistant';
 import { PolicyMatrix } from './PolicyMatrix';
 import { draftCount, type PolicyDraft } from './policyMatrixModel';
 import { announceTemplateVersion, useTemplateVersionUpdates } from './templateVersionSync';
@@ -1179,11 +1180,15 @@ function RolesTab({ devUser, onEditAgent }: AdminViewProps & { onEditAgent?: (ag
   );
 }
 
-/** Trang Tổng quan của admin (mục riêng ở thanh bên, `/overview`): chỉ số vận hành + biểu đồ lượt chạy 24 giờ. */
+/**
+ * Trang Tổng quan của admin (mục riêng ở thanh bên, `/overview`): chỉ số vận hành + biểu đồ lượt chạy 24 giờ. Org mới chỉ
+ * có trợ lý quản trị thì trên đầu có thẻ "Dựng tổ chức của bạn" (Spec 089).
+ */
 export function AdminOverviewPage({ devUser }: { devUser: string }) {
   const { t } = useTranslation();
   return (
     <section className="space-y-4" aria-label={t('nav.overview')}>
+      <NewOrgSetupCard />
       <OverviewTab devUser={devUser} />
     </section>
   );

@@ -1,0 +1,144 @@
+"""Tạo org mới từ Template khởi đầu bằng `npm run org:create` (Spec 089) trên PostgreSQL + HTTP thật.
+
+Org vừa tạo chỉ có admin đầu tiên (role `org-admin`) và trợ lý quản trị; admin đăng nhập được ngay (email Google đã liên
+kết), thấy trợ lý trong danh bạ và tự thêm agent mới bằng tool của trợ lý (không escalation). Danh mục test có thêm mục
+`google-personal` cho tool `personal_drive_*` của trợ lý. Không gọi model/network thật.
+
+Id agent còn là danh tính toàn cục tới Spec 087 giai đoạn 2, nên cả module chỉ tạo một org từ Template khởi đầu.
+"""
+
+import pytest
+from sqlalchemy import select
+
+from harness.coordination import runner
+from harness.runtime.types import FinalOutcome, ToolCallOutcome
+from persistence.checkpoint import postgres_checkpointer
+from persistence.schema import audit_events, google_identities, template_current
+from template import cli
+from tests.fleet_support import PERSONAL_ENTRY, PERSONAL_ID
+from tests.mcp_support import use_directory
+from test_effect_routing import api, seed_template, worker_for  # noqa: F401  (fixture `api`)
+
+ORG = "org-starter-flow"
+ADMIN = "user-starter-admin"
+EMAIL = "starter-admin@example.test"
+ASSISTANT = "admin-assistant"
+
+
+@pytest.fixture
+def org_cli(engine, database_url, monkeypatch, tmp_path, google_fake_server):
+    use_directory(monkeypatch, tmp_path, {"google-workspace": google_fake_server.url, PERSONAL_ID: google_fake_server.url},
+                  **{PERSONAL_ID: PERSONAL_ENTRY})
+    monkeypatch.setenv("CAI_DATABASE_URL", database_url)
+
+    def run(*args: str) -> int:
+        return cli.main(["create-org", *args])
+
+    return run
+
+
+class StarterModel:
+    """Trợ lý tìm tài liệu trên Drive của admin (chưa liên kết Google) rồi trả lời; ghi lại context model nhận."""
+
+    contexts: list = []
+
+    def __init__(self, client, registry, **settings):
+        pass
+
+    def decide(self, c):
+        type(self).contexts.append(c)
+        if not c.tool_results:
+            return ToolCallOutcome(tool_id="personal_drive_search", args={"query": "quy trình", "max_results": 3})
+        codes = [result.error.message for result in c.tool_results if result.error]
+        return FinalOutcome(summary=f"Chưa đọc được Drive ({', '.join(codes)}).")
+
+
+def current_version(engine, org_id):
+    with engine.connect() as conn:
+        return conn.execute(select(template_current.c.version).where(template_current.c.org_id == org_id)).scalar_one_or_none()
+
+
+def test_new_org_admin_has_the_assistant_and_can_build_from_scratch(api, engine, database_url, org_cli, capsys,  # noqa: F811
+                                                                  monkeypatch):
+    client, headers = api
+    seed_template(engine, "_sample", "org-sample")
+    assert org_cli("--org", ORG, "--name", "Tổ chức thử", "--admin", ADMIN, "--admin-name", "Quản trị thử",
+                   "--admin-email", EMAIL.upper()) == 0
+    assert f"Đã tạo org {ORG}" in capsys.readouterr().out
+    assert current_version(engine, ORG) == 1
+    with engine.connect() as conn:
+        linked = conn.execute(select(google_identities).where(google_identities.c.email == EMAIL)).mappings().one()
+        audit = conn.execute(select(audit_events).where(audit_events.c.org_id == ORG,
+                                                        audit_events.c.event == "identity.google_linked")).mappings().one()
+    assert (linked["org_id"], linked["principal_id"]) == (ORG, ADMIN)
+    assert (audit["resource_id"], audit["actor_id"], audit["decision"]) == (ADMIN, "org-cli", "allow")
+
+    me = client.get("/api/v1/auth/me", headers=headers(ADMIN))
+    assert me.status_code == 200 and me.json()["org_id"] == ORG
+    template = client.get("/api/v1/templates/current", headers=headers(ADMIN)).json()
+    assert (template["template_id"], template["name"]) == ("starter-flow", "Tổ chức thử")
+    agents = client.get("/api/v1/agents", headers=headers(ADMIN)).json()["items"]
+    assert [(a["agent_id"], a["administers_template"], a["can_execute"]) for a in agents] == [(ASSISTANT, True, True)]
+    assert client.get("/api/v1/admin/overview", headers=headers(ADMIN)).status_code == 200
+    # Người org khác không thấy (không chạy được) trợ lý của org mới.
+    other = client.get("/api/v1/agents", headers=headers("user-sample-admin")).json()["items"]
+    assert ASSISTANT not in {a["agent_id"] for a in other}
+
+    # Admin chat với trợ lý: model nhận tool Drive cá nhân; admin chưa liên kết Google thì tool trả
+    # user_account_not_connected (không fallback tài khoản org) và run vẫn xong.
+    StarterModel.contexts = []
+    monkeypatch.setattr(runner, "OpenAIModelPort", StarterModel)
+    conversation = client.post("/api/v1/conversations", json={"target_agent_id": ASSISTANT}, headers=headers(ADMIN))
+    assert conversation.status_code == 201, conversation.text
+    posted = client.post(f"/api/v1/conversations/{conversation.json()['conversation_id']}/messages", headers=headers(ADMIN),
+                         json={"target_agent_id": ASSISTANT, "text": "Tổ chức của tôi vừa được tạo. Giúp tôi dựng Template."})
+    assert posted.status_code == 202, posted.text
+    with postgres_checkpointer(database_url) as cp:
+        processed = worker_for(engine, cp, ORG).poll_once()
+    assert processed.status == "succeeded", processed
+    first, last = StarterModel.contexts[0], StarterModel.contexts[-1]
+    # `tools` của context là tool connector (built-in quản trị đi theo protocol; `administers_template` ở trên đã kiểm).
+    assert {tool.tool_id for tool in first.tools} == {"personal_drive_search", "personal_drive_list", "personal_drive_read",
+                                                       "personal_drive_export_text"}
+    (error,) = [result.error for result in last.tool_results if result.error]
+    assert "user_account_not_connected" in error.message
+
+    # Chạy lại: không bao giờ seed đè Template admin đã dựng; `--skip-existing` (dev:all) thoát 0.
+    assert org_cli("--org", ORG, "--admin", ADMIN, "--admin-name", "Quản trị thử") == 1
+    assert "đã có Template" in capsys.readouterr().err
+    assert org_cli("--org", ORG, "--admin", ADMIN, "--admin-name", "Quản trị thử", "--skip-existing") == 0
+    assert current_version(engine, ORG) == 1
+
+    # Admin tự thêm agent đầu tiên của org bằng tool trợ lý đang giữ (đúng đường `template_update` op create dùng).
+    created = client.post("/api/v1/agents", headers=headers(ADMIN), json={
+        "expected_template_version": 1, "member_id": "starter-flow-sales", "display_name": "Trợ lý bán hàng",
+        "position": "Trả lời câu hỏi về sản phẩm", "responsibilities": "", "supervisor_role": "org-admin",
+        "instructions": "Đọc tài liệu sản phẩm trên Drive của người hỏi rồi trả lời ngắn.",
+        "tools": ["personal_drive_search", "personal_drive_read", "files_read"], "delegates": [], "effects": [],
+        "reports_to": None})
+    assert created.status_code == 201, created.text
+    agents = client.get("/api/v1/agents", headers=headers(ADMIN)).json()["items"]
+    assert {a["agent_id"]: a["administers_template"] for a in agents} == {ASSISTANT: True, "starter-flow-sales": False}
+
+
+def test_email_owned_by_someone_else_creates_nothing(engine, org_cli, capsys):
+    seed_template(engine, "_sample", "org-sample")
+    with engine.begin() as conn:
+        conn.execute(google_identities.delete().where(google_identities.c.principal_id == "user-sample-admin"))
+        conn.execute(google_identities.insert().values(org_id="org-sample", principal_id="user-sample-admin",
+                                                       email="taken@example.test", updated_by="test"))
+    assert org_cli("--org", "org-email-taken", "--admin", "user-taken", "--admin-name", "Người thử",
+                   "--admin-email", "taken@example.test") == 1
+    assert "đã được gán cho user-sample-admin (org org-sample)" in capsys.readouterr().err
+    assert current_version(engine, "org-email-taken") is None
+
+
+def test_people_file_needs_an_org_admin(engine, org_cli, tmp_path, capsys):
+    people = tmp_path / "people.yaml"
+    people.write_text("people:\n  - principal_id: user-plain\n    display_name: Người thường\n    org_id: org-no-admin\n"
+                      "    role_ids: []\n", encoding="utf-8")
+    assert org_cli("--org", "org-no-admin", "--people", str(people)) == 1
+    assert "không có người nào của org-no-admin giữ role org-admin" in capsys.readouterr().err
+    assert current_version(engine, "org-no-admin") is None
+    assert org_cli("--org", "org-no-admin") == 1
+    assert "Cần --admin và --admin-name" in capsys.readouterr().err

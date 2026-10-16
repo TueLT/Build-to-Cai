@@ -14,27 +14,45 @@ Spec 087: thư mục là định nghĩa (định dạng 3, không có `org_id`);
 `--slots` (file YAML `tên_slot: giá trị`, bắt buộc khi Template khai slot bắt buộc) và ghi cả định nghĩa lẫn bản dựng.
 Export ghi định nghĩa org đang ghim.
 
+Spec 089: `npm run org:create -- --org <org_id> --name "<tên>" --admin <principal_id> --admin-name "<tên admin>"
+[--admin-email <email>] [--template <dir>] [--skip-existing]` tạo org mới từ Template khởi đầu (`templates/starter`): thay
+`template_id` (org bỏ tiền tố `org-`) và `name` (khi có `--name`), seed cho org với admin là người duy nhất (role `org-admin`), và liên kết
+email Google của admin (cắt vòng "cần admin để liên kết admin"). Thay cho `--admin*` có thể đưa `--people <file>` (người của
+org trong file, phải có người giữ `org-admin`; dev local dùng `people-new-org.yaml`). Org đã có Template → lỗi
+(`--skip-existing`: exit 0, không bao giờ seed lại để giữ Template admin đã dựng).
+
 People file lấy từ `--people`, không có thì từ env CAI_PEOPLE_FILE (môi trường thật để file ngoài
 git); demo local là `configs/environments/local/people-green-sm.yaml`. Đường dẫn tương đối tính theo thư mục
 gọi lệnh (npm đặt INIT_CWD vì `uv --directory` đổi cwd sang backend/).
 """
 
 import argparse
+import dataclasses
 import os
 import sys
 from pathlib import Path
 
+from sqlalchemy import insert, select
+
+from persistence.audit import append_audit
 from persistence.db import create_engine_from_env
+from persistence.google_identities import normalize_email
+from persistence.schema import google_identities
 from template.errors import Issue, TemplateError
 from template.definition import PROBE_ORG, probe_values
 from template.loader import load_definition_dir, read_yaml
-from template.people import bind_people, load_people_file
+from template.people import PeopleFile, Person, bind_people, load_people_file
+from template.repository import current_pin
 from template.store import (
     NoCurrentTemplate, PrincipalConflict, TemplateAlreadySeeded, TemplateManagedByParent, TemplateStore,
 )
 from template.validate import template_warnings
 
 PEOPLE_FILE_ENV = "CAI_PEOPLE_FILE"
+# Spec 089: Template khởi đầu của org mới (tài sản của deployment) và role quản trị nó phải khai.
+STARTER_DIR = Path(__file__).resolve().parents[2] / "templates" / "starter"
+ADMIN_ROLE = "org-admin"
+ORG_PREFIX = "org-"
 
 
 def _path(value: str) -> Path:
@@ -104,6 +122,70 @@ def _load_drive_corpora(engine, template, *, actor: str) -> None:
             print(f"  corpus {summary['corpus_id']}: pending ({summary.get('error_code')}) {hint}".rstrip())
 
 
+class OrgCreateError(RuntimeError):
+    """Không tạo được org (Spec 089): org đã có Template, email đã thuộc người khác, Template thiếu role quản trị."""
+
+
+def _create_org(args) -> int:
+    """Tạo org mới từ Template khởi đầu (Spec 089 §2); seed như `template:seed`, rồi liên kết email Google của admin."""
+    definition = load_definition_dir(_path(args.template) if args.template else STARTER_DIR)
+    template_id = args.org.removeprefix(ORG_PREFIX) or args.org
+    definition = dataclasses.replace(
+        definition, content={**definition.content, "template_id": template_id, **({"name": args.name} if args.name else {})})
+    template = definition.render(args.org)
+    if ADMIN_ROLE not in {role.role_id for role in template.roles}:
+        raise OrgCreateError(f"Template {args.template or STARTER_DIR} không khai role {ADMIN_ROLE}")
+    if args.people:
+        people_path = _path(args.people)
+        people, label = load_people_file(people_path), people_path.name
+        if not any(p.org_id == args.org and ADMIN_ROLE in p.role_ids for p in people.people):
+            raise OrgCreateError(f"{label} không có người nào của {args.org} giữ role {ADMIN_ROLE}")
+    elif args.admin and args.admin_name:
+        people = PeopleFile(people=(Person(principal_id=args.admin, display_name=args.admin_name, org_id=args.org,
+                                           role_ids=(ADMIN_ROLE,)),))
+        label = "--admin"
+    else:
+        raise OrgCreateError("Cần --admin và --admin-name (admin đầu tiên), hoặc --people")
+    profiles = bind_people(people, template, label=label)
+    if args.admin_email and not args.admin:
+        raise OrgCreateError("--admin-email đi cùng --admin")
+    email = normalize_email(args.admin_email) if args.admin_email else None
+    engine = create_engine_from_env()
+    try:
+        with engine.connect() as conn:
+            pin = current_pin(conn, args.org)
+            owner = None if email is None else conn.execute(
+                select(google_identities.c.org_id, google_identities.c.principal_id)
+                .where(google_identities.c.email == email)).one_or_none()
+        if pin is not None:
+            if args.skip_existing:
+                print(f"Bỏ qua org {args.org}: đã có Template (version {pin.version})")
+                return 0
+            raise OrgCreateError(f"Org {args.org} đã có Template (version {pin.version}); không tạo lại")
+        if owner is not None:
+            raise OrgCreateError(f"Email {email} đã được gán cho {owner.principal_id} (org {owner.org_id})")
+        try:
+            result = TemplateStore(engine).seed(template, profiles, created_by=args.actor, definition=definition,
+                                                slot_values={})
+        except PrincipalConflict as exc:
+            # Id agent còn là danh tính toàn cục tới khi principals có khóa (org_id, principal_id) (Spec 087 §7).
+            raise OrgCreateError(f"{exc}. Id agent của Template khởi đầu đang dùng ở org khác: mỗi deployment chỉ tạo "
+                                 "được một org từ Template này cho tới khi Spec 087 giai đoạn 2 đổi khóa principals") from None
+        if email is not None:
+            with engine.begin() as conn:
+                conn.execute(insert(google_identities).values(
+                    org_id=args.org, principal_id=args.admin, email=email, updated_by=args.actor))
+                append_audit(conn, org_id=args.org, actor_id=args.actor, event="identity.google_linked",
+                             resource_type="identity", resource_id=args.admin, decision="allow",
+                             reason_code="email_set")
+        admins = [p.principal_id for p in people.people if p.org_id == args.org and ADMIN_ROLE in p.role_ids]
+        print(f"Đã tạo org {result.org_id} từ Template {template_id}: version {result.version}, admin {', '.join(admins)}"
+              + (f" (Google {email})" if email else ""))
+    finally:
+        engine.dispose()
+    return 0
+
+
 def _validate(args) -> int:
     definition = load_definition_dir(_path(args.directory))
     template = definition.render(PROBE_ORG, probe_values(definition.slots))
@@ -142,6 +224,16 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--skip-existing", action="store_true",
                       help="org đã có Template thì bỏ qua (exit 0), không tạo version mới")
     seed.add_argument("--actor", default="template-cli", help="ghi vào template_versions.created_by")
+    create = commands.add_parser("create-org", help="tạo org mới từ Template khởi đầu, kèm admin đầu tiên (Spec 089)")
+    create.add_argument("--org", required=True)
+    create.add_argument("--name", help="tên hiển thị của org (name của Template; mặc định giữ tên của Template khởi đầu)")
+    create.add_argument("--admin", help="principal_id của admin đầu tiên (role org-admin)")
+    create.add_argument("--admin-name", help="tên hiển thị của admin đầu tiên")
+    create.add_argument("--admin-email", help="email Google của admin (để đăng nhập Google được ngay)")
+    create.add_argument("--people", help="people file thay cho --admin/--admin-name (người của org, có người giữ org-admin)")
+    create.add_argument("--template", help=f"thư mục định nghĩa Template khởi đầu (mặc định templates/{STARTER_DIR.name})")
+    create.add_argument("--skip-existing", action="store_true", help="org đã có Template thì bỏ qua (exit 0)")
+    create.add_argument("--actor", default="org-cli", help="ghi vào created_by và audit")
     validate = commands.add_parser("validate", help="validate thư mục (kể cả discover tool MCP), không ghi DB")
     validate.add_argument("directory")
     export = commands.add_parser("export", help="ghi định nghĩa org đang ghim ra thư mục rỗng")
@@ -149,11 +241,11 @@ def main(argv: list[str] | None = None) -> int:
     export.add_argument("directory")
     args = parser.parse_args(argv)
     try:
-        return {"seed": _seed, "validate": _validate, "export": _export}[args.command](args)
+        return {"seed": _seed, "create-org": _create_org, "validate": _validate, "export": _export}[args.command](args)
     except TemplateError as exc:
         print(f"Template không hợp lệ:\n{exc}", file=sys.stderr)
     except (TemplateAlreadySeeded, PrincipalConflict, NoCurrentTemplate, TemplateManagedByParent,
-            FileExistsError) as exc:
+            FileExistsError, OrgCreateError) as exc:
         print(str(exc), file=sys.stderr)
     return 1
 

@@ -1,0 +1,88 @@
+# Tool của Template khởi đầu (Spec 089 §1). Màn sửa Template và template_update không thêm được binding
+# (`tool_binding_locked`), tab Kết nối chỉ thêm tool connector, nên mọi built-in org có thể cần đều khai sẵn ở đây.
+# Tool connector của org (Drive, Sheets… bằng tài khoản Google của org) admin bật ở tab Kết nối.
+tools:
+  # Built-in quản trị (Spec 065): quyền theo requester — template_read/template_update cần role.manage, công cụ đọc của
+  # màn Quản trị cần admin.view; template_update luôn chờ requester duyệt thẻ diff (kể cả chế độ Tự động).
+  - tool_id: template_read
+    description: Đọc một mục của Template hiện hành (agents, skills, roles, people, AGENTS.md…)
+  - tool_id: template_update
+    description: Đề xuất sửa Template theo mục (tạo agent, skill, role, người, phòng…); chỉ áp sau khi admin duyệt thẻ diff
+  - tool_id: ticket_create
+    description: Tạo ticket gửi admin thay requester (xem bản nháp trước, tạo sau khi requester đồng ý)
+  - tool_id: ticket_list
+    description: Xem ticket (người gửi - của mình; admin - mọi ticket) với trạng thái và bình luận mới nhất
+  - tool_id: ticket_read
+    description: Đọc một ticket (mô tả, trích đoạn hội thoại, luồng bình luận)
+  - tool_id: ticket_comment
+    description: Bình luận ticket thay requester
+  - tool_id: ticket_update_status
+    description: Đổi trạng thái ticket thay requester (admin)
+  - tool_id: trace_read
+    description: Đọc cây bước của một run (chỉ cấu trúc, không nội dung)
+  - tool_id: admin_overview
+    description: Tổng quan của org (run chạy/chờ/lỗi, phê duyệt chờ/hết hạn, dead letter, lỗi tool)
+  - tool_id: run_list
+    description: Danh sách run của org (trạng thái, agent, người yêu cầu, mã lỗi; không có input/output)
+  - tool_id: approval_list
+    description: Danh sách phê duyệt của org (chỉ đọc; quyết định phê duyệt là của con người)
+  - tool_id: connector_status
+    description: Trạng thái kết nối MCP (máy chủ truy cập được hay không, tool lệch manifest, lời gọi gần đây)
+  - tool_id: audit_search
+    description: Tìm sự kiện audit của org (mặc định bỏ lượt xem thường lệ)
+
+  # Built-in dùng chung cho agent admin sẽ tạo. Tạo agent không tăng quyền (Spec 014): người tạo chỉ gắn được tool có trên
+  # một agent đang bật mà mình chạy được, nên trợ lý quản trị giữ các tool này để admin gắn được cho agent mới.
+  - tool_id: files_list
+    description: Liệt kê file của hội thoại và của yêu cầu
+  - tool_id: files_read
+    description: Đọc file của hội thoại, của yêu cầu hoặc file đính kèm (theo file_id hoặc tên)
+  - tool_id: files_save
+    description: Lưu kết quả cuối thành file mới của hội thoại cho các yêu cầu sau (nội dung text hoặc file của yêu cầu); không xóa/ghi đè
+  - tool_id: memory
+    description: Memory bền của agent giữa các yêu cầu (kho chung của agent và kho riêng của requester)
+  - tool_id: plan_update
+    description: Tạo hoặc cập nhật kế hoạch và thẻ bước của yêu cầu nhiều bước (mỗi bước một thẻ người dùng thấy)
+  - tool_id: artifact_render
+    description: Dựng artifact HTML tóm tắt số liệu và việc cần làm, hiện dưới câu trả lời và ghim được vào workspace
+  - tool_id: routine_list
+    description: Xem lịch chạy định kỳ của requester
+  - tool_id: routine_create
+    description: Đề xuất tạo lịch chạy định kỳ cho requester (giờ, ngày trong tuần); chỉ tạo sau khi requester duyệt
+  - tool_id: routine_update
+    description: Đề xuất sửa lịch chạy định kỳ của requester; chỉ áp dụng sau khi requester duyệt
+  - tool_id: routine_delete
+    description: Đề xuất xóa lịch chạy định kỳ của requester; chỉ xóa sau khi requester duyệt
+  - tool_id: notify
+    description: Gửi thông báo chuông ngắn cho requester (run của routine - người tạo routine)
+  - tool_id: sandbox_run
+    description: Chạy Python (pandas) không mạng trên file của run để tính số liệu (cite sandbox:)
+  # Gắn được cho agent khi org có corpus (corpora.yaml) mà người tạo đọc được.
+  - tool_id: knowledge_search
+    description: Tìm đoạn trích trong tài liệu (corpus indexed của agent; query là câu hỏi cụ thể) để trích dẫn
+  - tool_id: knowledge_read
+    description: Đọc nguyên văn section tài liệu theo mục lục (section_refs) để trích dẫn
+
+  # Drive bằng tài khoản Google CÁ NHÂN của người đang chat (connector google-personal, Spec 032, `account: user`): server
+  # dùng token của chính người đó, không bao giờ dùng tài khoản org; chưa liên kết → user_account_not_connected. Chỉ đọc.
+  # Người đăng nhập bằng Google được liên kết luôn (Spec 057); người khác liên kết ở Cài đặt › Kết nối.
+  - tool_id: personal_drive_search
+    description: Tìm file trên Google Drive của chính người đang chat (tên hoặc nội dung)
+    connector: mcp
+    params: {server_ref: "directory:google-personal", remote_tool: personal_drive_search, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX, account: user}
+    source: {kind: lookup, title: "Tìm file trên Drive của bạn"}
+  - tool_id: personal_drive_list
+    description: Liệt kê file trong một thư mục Drive của chính người đang chat
+    connector: mcp
+    params: {server_ref: "directory:google-personal", remote_tool: personal_drive_list, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX, account: user}
+    source: {kind: lookup, title: "Danh sách file trên Drive của bạn"}
+  - tool_id: personal_drive_read
+    description: Đọc Google Docs / giá trị Sheets / file text trên Drive của chính người đang chat (theo file_id)
+    connector: mcp
+    params: {server_ref: "directory:google-personal", remote_tool: personal_drive_read, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX, account: user}
+    source: {kind: document, title: "Tài liệu trên Drive của bạn"}
+  - tool_id: personal_drive_export_text
+    description: Đọc toàn văn một file Drive của chính người đang chat (Docs thành Markdown) khi cần đọc cả tài liệu dài
+    connector: mcp
+    params: {server_ref: "directory:google-personal", remote_tool: personal_drive_export_text, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX, account: user}
+    source: {kind: document, title: "Tài liệu trên Drive của bạn"}

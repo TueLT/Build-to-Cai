@@ -35,6 +35,9 @@
 //      dev:all seed trước (ghi trong `.local/dev/seeded.json`). Org chưa có Template → seed lần đầu; đã có → version mới
 //      (`--force-new-version`). DB là nguồn sự thật (ADR 009): sửa trên UI được giữ tới khi file Template đổi. Bỏ bằng
 //      `--no-seed`. File người dùng: `CAI_PEOPLE_FILE` hoặc `configs/environments/local/people-green-sm.yaml`.
+//   e. Spec 089 (chỉ `CAI_ENV=local`): tạo org trống `org-new` từ Template khởi đầu `templates/starter` (`org:create`, admin
+//      trong `configs/environments/local/people-new-org.yaml`) để thử luồng admin dựng org từ đầu. Org đã có Template thì bỏ
+//      qua: không bao giờ seed lại, Template admin đã dựng được giữ. Tắt bằng `CAI_DEV_NEW_ORG=off` hoặc `--no-seed`.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -386,6 +389,19 @@ async function seedChangedTemplates() {
   }
 }
 
+const NEW_ORG = { org: 'org-new', people: 'configs/environments/local/people-new-org.yaml' };
+const newOrgEnabled = () => deploymentEnv === 'local'
+  && ((process.env.CAI_DEV_NEW_ORG ?? '').trim() || (caiEnv.CAI_DEV_NEW_ORG ?? '').trim()).toLowerCase() !== 'off';
+
+/** Bước e: org trống từ Template khởi đầu (Spec 089); `--skip-existing` nên org đã có thì không đổi gì. */
+async function createNewOrg() {
+  if (!newOrgEnabled()) return;
+  const { status, output } = await runAsync(['org:create', '--', '--org', NEW_ORG.org, '--people', NEW_ORG.people,
+    '--skip-existing'], { capture: true });
+  process.stdout.write(output.split(/\r?\n/).filter((line) => line.trim()).map((line) => `[prep] ${line}\n`).join(''));
+  if (status !== 0) console.error(`[prep] tạo ${NEW_ORG.org} lỗi (exit ${status}); chạy tiếp không có org này`);
+}
+
 const ports = SERVICES.filter((service) => service.port).map((service) => service.port);
 if (prepare && !process.argv.includes('--no-cleanup')) await cleanupStale(ports);
 if (dryRun) {
@@ -395,6 +411,7 @@ if (dryRun) {
     const changed = state[`${dir}=${org}`] !== dirDigest(resolve(repoRoot, dir));
     console.log(`[dry-run] Template ${dir} → ${org}: ${changed ? 'sẽ seed (file đổi hoặc chưa seed bằng dev:all)' : 'không đổi, bỏ qua'}`);
   }
+  if (newOrgEnabled()) console.log(`[dry-run] org trống ${NEW_ORG.org}: tạo từ templates/starter nếu chưa có Template`);
   console.log(`[dry-run] fleet DB: ${existsSync(resolve(repoRoot, '.local', 'fleet_db', 'credentials.env')) ? 'đã có, không dựng lại' : 'sẽ chạy fleet:db:setup'}`);
   console.log(`[dry-run] dịch vụ sẽ chạy: ${SERVICES.map((service) => service.name).join(', ')}`);
   process.exit(0);
@@ -431,7 +448,10 @@ if (prepare) {
 const seedAfter = prepare && !process.argv.includes('--no-seed') ? SERVICES.findIndex((service) => service.name === 'api') : -1;
 for (const [index, service] of SERVICES.entries()) {
   // Seed cần MCP server đang chạy (discover manifest) và chạy trước API/worker để chúng dùng Template mới.
-  if (index === seedAfter) await seedChangedTemplates();
+  if (index === seedAfter) {
+    await seedChangedTemplates();
+    await createNewOrg();
+  }
   start(service);
   if (service.port && service.name !== 'web') await waitForPort(service.name, service.port);
 }

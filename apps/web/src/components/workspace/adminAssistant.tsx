@@ -1,6 +1,8 @@
 import { createContext, useContext } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MessageSquare } from 'lucide';
+import { useNavigate } from 'react-router-dom';
+import { MessageSquare, Settings2 } from 'lucide';
+import { useDirectory } from '../../api/useDirectory';
 import { MorphIcon } from '../common/MorphIcon';
 
 /**
@@ -16,6 +18,35 @@ export interface AdminAssistant {
 
 export const AdminAssistantContext = createContext<AdminAssistant | null>(null);
 export const useAdminAssistant = () => useContext(AdminAssistantContext);
+
+/**
+ * Thẻ "Dựng tổ chức của bạn" trên Tổng quan (Spec 089 §4): org vừa tạo từ Template khởi đầu chỉ có trợ lý quản trị (mọi agent
+ * trong danh bạ đều quản trị Template). Nút chính mở hội thoại với trợ lý và gửi câu mở đầu; nút phụ mở tab Template để tự
+ * thiết lập. Có agent thứ hai thì thẻ tự mất; không lưu trạng thái, không có nút đóng.
+ */
+export function NewOrgSetupCard() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const assistant = useAdminAssistant();
+  const { agents, agentsLoading, agentsError } = useDirectory();
+  if (!assistant || agentsLoading || agentsError || agents.length === 0 || !agents.every((agent) => agent.administers_template)) {
+    return null;
+  }
+  return (
+    <section aria-label={t('assistant.setupTitle')} className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4">
+      <h2 className="text-base font-semibold">{t('assistant.setupTitle')}</h2>
+      <p className="mt-1 text-sm text-[var(--muted-foreground)]">{t('assistant.setupBody', { name: assistant.name })}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className="btn primary [@media(pointer:coarse)]:!h-11" onClick={() => assistant.ask(t('assistant.setupPrompt'))}>
+          <MorphIcon icon={MessageSquare} size={14} />{t('assistant.setupChat', { name: assistant.name })}
+        </button>
+        <button type="button" className="btn [@media(pointer:coarse)]:!h-11" onClick={() => navigate('/template')}>
+          <MorphIcon icon={Settings2} size={14} />{t('assistant.setupManual')}
+        </button>
+      </div>
+    </section>
+  );
+}
 
 /** Nút "Hỏi <trợ lý>"; `label` là khóa i18n của nhãn (nhận `{{name}}`), `prompt` là nội dung gửi kèm ngữ cảnh. Không có trợ lý thì không hiện. */
 /** `compact`: dưới màn lg chỉ còn icon (nhãn vẫn là tên truy cập + tooltip) để nhường chỗ cho thanh tab Quản trị. */

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DEV_PERSONAS, ONBOARDING_PEOPLE, PRODUCT_PEOPLE, SAMPLE_PEOPLE, TEST_PERSONAS_ENABLED, initialsOf, isKnownPersona } from './identities';
+import { DEV_PERSONAS, NEW_ORG_PEOPLE, ONBOARDING_PEOPLE, PRODUCT_PEOPLE, SAMPLE_PEOPLE, TEST_PERSONAS_ENABLED, initialsOf, isKnownPersona } from './identities';
 import { TEST_PEOPLE } from './testPersonas';
 
 /** Đọc people file local bằng regex (không thêm parser YAML): mỗi người là một khối `- principal_id:`. */
@@ -20,6 +20,7 @@ function peopleFromYaml(relativePath: string): { id: string; name: string; org: 
 }
 
 const PRODUCT_FILE = 'configs/environments/local/people-green-sm.yaml';
+const NEW_ORG_FILE = 'configs/environments/local/people-new-org.yaml';
 const FIXTURE_FILE = 'backend/tests/fixtures/people/people.yaml';
 const pick = (people: readonly { id: string; name: string; org: string }[]) => people.map(({ id, name, org }) => ({ id, name, org }));
 
@@ -33,6 +34,13 @@ describe('api/identities', () => {
     expect(fromFile.filter((person) => person.roles === '[]')).toEqual([]);
   });
 
+  it('admin của org trống khớp people-new-org.yaml (Spec 089): chỉ org-new, giữ org-admin', () => {
+    const fromFile = peopleFromYaml(NEW_ORG_FILE);
+    expect(pick(NEW_ORG_PEOPLE)).toEqual(pick(fromFile));
+    expect(fromFile.map((person) => [person.org, person.roles])).toEqual([['org-new', '[org-admin]']]);
+    expect(isKnownPersona('user-new-admin')).toBe(true);
+  });
+
   it('người của Template fixture test khớp people file fixture, có tài khoản không role', () => {
     const fromFile = peopleFromYaml(FIXTURE_FILE);
     expect(pick(TEST_PEOPLE)).toEqual(pick(fromFile));
@@ -44,7 +52,7 @@ describe('api/identities', () => {
   it('chỉ Vitest/E2E mới thêm người fixture vào danh sách đăng nhập', () => {
     // Vitest chạy MODE=test; build sản phẩm (không VITE_CAI_TEST_PERSONAS) chỉ có PRODUCT_PEOPLE.
     expect(TEST_PERSONAS_ENABLED).toBe(true);
-    expect(pick(SAMPLE_PEOPLE)).toEqual(pick([...PRODUCT_PEOPLE, ...ONBOARDING_PEOPLE, ...TEST_PEOPLE]));
+    expect(pick(SAMPLE_PEOPLE)).toEqual(pick([...PRODUCT_PEOPLE, ...ONBOARDING_PEOPLE, ...NEW_ORG_PEOPLE, ...TEST_PEOPLE]));
     for (const id of ['user-sample-no-role', 'user-b-no-role', 'user-fleet-manager']) expect(isKnownPersona(id)).toBe(true);
   });
 

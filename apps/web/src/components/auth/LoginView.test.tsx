@@ -21,10 +21,10 @@ describe('LoginView', () => {
     const ids = options.map((option) => option.getAttribute('data-value')!);
     expect(options.map((option) => option.textContent)).toEqual(ids.map((id) =>
       `${DEV_PERSONAS[id].initials}${DEV_PERSONAS[id].full}`));
-    // Xếp theo org: org-green-sm (sản phẩm) trước, rồi org của Template fixture test (chỉ có ở Vitest/E2E).
+    // Xếp theo org: org-green-sm (sản phẩm), org trống org-new (Spec 089), rồi org của Template fixture test (chỉ có ở Vitest/E2E).
     const orgOrder = [...new Set(ids.map((id) => DEV_PERSONAS[id].org))];
-    expect(orgOrder).toEqual(['org-green-sm', 'org-sample', 'org-sample-b', 'org-sample-debate', 'org-sample-sandbox', 'org-sample-files']);
-    for (const id of ['user-sample-no-role', 'user-b-no-role', 'user-b-tech-1', 'user-debate-owner', 'user-files-owner', 'user-fleet-manager']) {
+    expect(orgOrder).toEqual(['org-green-sm', 'org-new', 'org-sample', 'org-sample-b', 'org-sample-debate', 'org-sample-sandbox', 'org-sample-files']);
+    for (const id of ['user-sample-no-role', 'user-b-no-role', 'user-b-tech-1', 'user-debate-owner', 'user-files-owner', 'user-fleet-manager', 'user-new-admin']) {
       expect(ids).toContain(id);
     }
     expect(screen.queryByText(/Google/)).not.toBeInTheDocument();

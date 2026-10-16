@@ -1,6 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import { AdminAssistantContext, AskAssistantButton } from './adminAssistant';
+import { AdminAssistantContext, AskAssistantButton, NewOrgSetupCard } from './adminAssistant';
+import { WithDirectory, directoryValue } from '../../test/fixtures';
+import type { AgentOption } from '../../api/useDirectory';
 
 describe('AskAssistantButton', () => {
   it('không có trợ lý (context rỗng) thì không hiện', () => {
@@ -24,5 +27,49 @@ describe('AskAssistantButton', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Hỏi Admin assistant về run này' }));
     expect(ask).toHaveBeenCalledWith('Phân tích run run_1');
+  });
+});
+
+describe('NewOrgSetupCard (Spec 089)', () => {
+  const ASSISTANT: AgentOption = { agent_id: 'admin-assistant', name: 'Admin assistant', description: 'Trợ lý quản trị', administers_template: true };
+  const OTHER: AgentOption = { agent_id: 'sales', name: 'Bán hàng', description: 'Bán hàng', administers_template: false };
+
+  function renderCard(agents: AgentOption[], ask = vi.fn(), withAssistant = true) {
+    render(
+      <MemoryRouter initialEntries={['/overview']}>
+        <WithDirectory value={directoryValue({ agents })}>
+          <AdminAssistantContext.Provider value={withAssistant ? { agentId: 'admin-assistant', name: 'Admin assistant', ask } : null}>
+            <Routes>
+              <Route path="/overview" element={<NewOrgSetupCard />} />
+              <Route path="/template" element={<p>Trang Template</p>} />
+            </Routes>
+          </AdminAssistantContext.Provider>
+        </WithDirectory>
+      </MemoryRouter>,
+    );
+    return ask;
+  }
+
+  it('org chỉ có trợ lý quản trị: hiện thẻ, nút chính gửi câu mở đầu cho trợ lý', () => {
+    const ask = renderCard([ASSISTANT]);
+    expect(screen.getByRole('region', { name: 'Dựng tổ chức của bạn' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Trò chuyện với Admin assistant' }));
+    expect(ask).toHaveBeenCalledWith('Tổ chức của tôi vừa được tạo. Giúp tôi dựng Template từ đầu.');
+  });
+
+  it('nút phụ mở trang Template', () => {
+    renderCard([ASSISTANT]);
+    fireEvent.click(screen.getByRole('button', { name: 'Tự thiết lập trong Template' }));
+    expect(screen.getByText('Trang Template')).toBeInTheDocument();
+  });
+
+  it('có agent thứ hai, hoặc viewer không có trợ lý: không hiện', () => {
+    renderCard([ASSISTANT, OTHER]);
+    expect(screen.queryByRole('region', { name: 'Dựng tổ chức của bạn' })).not.toBeInTheDocument();
+  });
+
+  it('viewer không chạy được trợ lý (context rỗng): không hiện', () => {
+    renderCard([ASSISTANT], vi.fn(), false);
+    expect(screen.queryByRole('region', { name: 'Dựng tổ chức của bạn' })).not.toBeInTheDocument();
   });
 });
