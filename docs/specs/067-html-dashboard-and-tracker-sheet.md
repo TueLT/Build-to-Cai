@@ -103,6 +103,8 @@ Nguồn:
 
 ### 2. Skill `building-dashboards` (Template GSM, A01) + tool `fleet_get_dashboard` (connector fleet-db)
 
+> **Cập nhật 14/10/2026 ([Spec 068](068-workspace-widgets-persistence.md) §8, Q12):** dashboard đội xe chuyển từ trang `.html` (script `build_dashboard.py`, `assets/dashboard.html`, `sandbox_run` + `files_save`) sang thẻ widget Template `dashboard-doi-xe`; `fleet_get_dashboard` trả JSON dữ liệu vào context (không `result: file`) và skill `building-dashboards` gọi tool rồi `widget_render widget_key`. Phần dưới là lịch sử thiết kế; §1 (xem file HTML) giữ nguyên cho file HTML khác.
+
 Chuỗi đã có: `sandbox_run` (backend docker harvest **mọi** file mới trong `/work`, không lọc đuôi —
 `harness/runtime/sandbox/docker_backend.py:281`) → `files_save` (`.html` → `text/html`) → `saved_file_cards` gắn file dưới câu
 trả lời cuối (`task_services/files.py:176`). Chỉ thiếu phần hiện (§1). Không thêm tool platform `dashboard_render`: skill

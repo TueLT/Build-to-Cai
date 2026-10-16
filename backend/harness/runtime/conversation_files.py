@@ -42,7 +42,10 @@ from harness.runtime.sandbox import RunFile, file_lines
 from harness.runtime.sandbox.runtime import SandboxStore
 from harness.runtime.types import (
     FILES_READ_TOOL_ID, FILES_TOOL_IDS, ConversationFilesQuery, Evidence, ModelContext, SourceRef, ToolCallError,
-    ToolCallResult, files_tool_id, parse_widget_document, widget_html_problem,
+    ToolCallResult, files_tool_id, parse_widget_document, widget_document, widget_html_problem,
+)
+from harness.runtime.widget_data import (
+    TemplateCard, WidgetDataContext, WidgetDataProblem, collect_calls, resolve_widget_data,
 )
 from runtime_config import org_timezone
 
@@ -80,6 +83,8 @@ class ConversationFileStore(Protocol):
     def pull(self, run_id: str, file_id: str) -> RunFile | None: ...
 
     def run_sources(self, run_id: str) -> list[str]: ...
+
+    def tree_tool_calls(self, run_id: str) -> list[tuple[str, dict[str, Any]]]: ...
 
     def save(self, *, run_id: str, agent_id: str, name: str, content: bytes,
              sources: Sequence[str]) -> dict[str, Any]: ...
@@ -122,23 +127,37 @@ def _provider(source_id: str) -> str:
     return "sandbox" if source_id.startswith("sandbox:") else "mcp"
 
 
+# Spec 068 §8.1: (run_id, widget_key) -> thẻ Template của run đã pin mà requester thấy được (None = không có / không thấy).
+TemplateCards = Callable[[str, str], TemplateCard | None]
+
+
 class ConversationFilesTool:
     """`files_list`/`files_read`/`files_save` trên `SandboxStore` (file của yêu cầu) + `ConversationFileStore` (file hội
     thoại)."""
 
     def __init__(self, store: SandboxStore, files: ConversationFileStore, *, permits: FilePermit,
-                 readable: FileReadable, max_chars: int, agent_names: Mapping[str, str] | None = None) -> None:
+                 readable: FileReadable, max_chars: int, agent_names: Mapping[str, str] | None = None,
+                 template_cards: "TemplateCards | None" = None) -> None:
         self._store = store
         self._files = files
         self._permits = permits
         self._readable = readable
         self._max_chars = max_chars
         self._agent_names = dict(agent_names or {})
+        # Spec 068 §8.1: (run_id, widget_key) -> thẻ Template của run đã pin mà requester thấy được; None = không có thẻ nào.
+        self._template_cards = template_cards
 
     def with_agent_names(self, agent_names: Mapping[str, str]) -> "ConversationFilesTool":
         """Bản dùng tên hiển thị agent của Template version run đã pin."""
         return ConversationFilesTool(self._store, self._files, permits=self._permits, readable=self._readable,
-                                     max_chars=self._max_chars, agent_names=agent_names)
+                                     max_chars=self._max_chars, agent_names=agent_names,
+                                     template_cards=self._template_cards)
+
+    def with_template_cards(self, template_cards: "TemplateCards") -> "ConversationFilesTool":
+        """Bản biết thẻ Template của run đã pin (cho `widget_render widget_key`, Spec 068 §8.1)."""
+        return ConversationFilesTool(self._store, self._files, permits=self._permits, readable=self._readable,
+                                     max_chars=self._max_chars, agent_names=self._agent_names,
+                                     template_cards=template_cards)
 
     def allowed_files(self, run_id: str, scope_ref: str) -> list[RunFile]:
         return [item for item in self._store.visible_files(run_id) if self._permits(scope_ref, item.origin_source_id)]
@@ -154,25 +173,26 @@ class ConversationFilesTool:
         return found.name.removeprefix("sandbox-") if found is not None else None  # như tên `_keep` lưu
 
     def run(self, query: ConversationFilesQuery, *, run_id: str, agent_id: str, scope_ref: str, call_id: str,
-            sources: Sequence[str] = ()) -> ToolCallResult:
+            sources: Sequence[str] = (), widget_data: WidgetDataContext | None = None) -> ToolCallResult:
         """Một lời gọi `files_list`/`files_read`/`files_save` (tool theo `op`); quyền dùng tool là `source.read` trên chính
-        tool đó (grant sinh từ binding)."""
+        tool đó (grant sinh từ binding). `widget_data`: chỉ `widget_render` có `data` (Spec 068 §7)."""
         tool_id = files_tool_id(query.op)
         if not self._permits(scope_ref, tool_id):
             return ToolCallResult(tool_id=tool_id, call_id=call_id, status="denied")
         result = self._run(query, run_id=run_id, agent_id=agent_id, scope_ref=scope_ref, call_id=call_id,
-                           sources=sources)
+                           sources=sources, widget_data=widget_data)
         return result.model_copy(update={"tool_id": tool_id})
 
     def _run(self, query: ConversationFilesQuery, *, run_id: str, agent_id: str, scope_ref: str, call_id: str,
-             sources: Sequence[str]) -> ToolCallResult:
+             sources: Sequence[str], widget_data: WidgetDataContext | None = None) -> ToolCallResult:
         files = self.allowed_files(run_id, scope_ref)
         if query.op == "list":
             return self._list(files, run_id=run_id, scope_ref=scope_ref, call_id=call_id)
         if query.op == "write":
             return self._write(query, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources)
         if query.op == "widget":
-            return self._widget(query, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources)
+            return self._widget(query, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources,
+                                widget_data=widget_data)
         if query.op == "keep":
             return self._keep(files, query, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources)
         wanted = (query.file_id or "").removeprefix("file:")
@@ -342,21 +362,77 @@ class ConversationFilesTool:
         return _ok(call_id, self._saved_text(saved, merged) + where)
 
     def _widget(self, query: ConversationFilesQuery, *, run_id: str, agent_id: str, call_id: str,
-                sources: Sequence[str]) -> ToolCallResult:
+                sources: Sequence[str], widget_data: WidgetDataContext | None = None) -> ToolCallResult:
         """`widget_render`: lưu thẻ HTML thành file `.widget.html` mới của hội thoại (nguồn = nguồn của run như files_save).
-        Web render trong iframe sandbox + CSP chặn mạng; ở đây chỉ trả lỗi sớm để model sửa thẻ có tham chiếu mạng."""
-        _, html = parse_widget_document(query.content or "")
+        Web render trong iframe sandbox + CSP chặn mạng; ở đây chỉ trả lỗi sớm để model sửa thẻ có tham chiếu mạng.
+
+        Có `data` (Spec 068 §7): mỗi nguồn phải là lời gọi tool đọc trong cây run của lượt (`resolve_widget_data`); sai thì
+        trả `widget_data_invalid` và không lưu file. Đúng thì header file mang công thức (`sources`), số đầu (`data`) và
+        `data_as_of` để thẻ vẽ từ `caiCard.data` và platform làm mới được."""
+        title, html = parse_widget_document(query.content or "")
+        context = widget_data or WidgetDataContext()
+        if query.widget_key:
+            return self._widget_from_template(query, title, html, run_id=run_id, agent_id=agent_id, call_id=call_id,
+                                              sources=sources, context=context)
+        if not html.strip():
+            return _error(call_id, "invalid_args", "cần đúng một trong html hoặc widget_key (thẻ Template có sẵn)")
+        if not title.strip():
+            return _error(call_id, "invalid_args", "html cần title (tên thẻ 2–6 từ)")
         problem = widget_html_problem(html)
         if problem:
             return _error(call_id, "invalid_args", problem)
+        document = query.content or ""
+        if query.data:
+            try:
+                calls = collect_calls(context.own_results, agent_id, self._files.tree_tool_calls(run_id))
+                found, data = resolve_widget_data(query.data, calls, source_problem=context.source_problem)
+            except WidgetDataProblem as exc:
+                return _error(call_id, "widget_data_invalid", str(exc))
+            document = widget_document(title, html, sources=found, data=data,
+                                       data_as_of=datetime.now(UTC).isoformat(timespec="seconds"))
+        return self._save_widget(query, document, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources,
+                                 refreshable=bool(query.data))
+
+    def _widget_from_template(self, query: ConversationFilesQuery, title: str, html: str, *, run_id: str, agent_id: str,
+                              call_id: str, sources: Sequence[str], context: WidgetDataContext) -> ToolCallResult:
+        """`widget_render widget_key` (Spec 068 §8.1): thẻ là khung dựng sẵn của Template run đã pin, model chỉ đưa số liệu.
+        Có cả html -> `invalid_args`; thẻ không có hoặc requester không thấy theo `roles` -> `widget_not_found` (không nói
+        thẻ có tồn tại hay không); `data` sai (thiếu/thừa key, khác tool/agent thẻ khai, hay sai như §7.1) ->
+        `widget_data_invalid`. Không lưu file khi lỗi. File thẻ = HTML của thẻ chép nguyên + header {title, widget_key,
+        sources (args của lời gọi thật), data, data_as_of}."""
+        if html.strip():
+            return _error(call_id, "invalid_args", "chỉ đưa một trong html hoặc widget_key, không đưa cả hai")
+        card = self._template_cards(run_id, query.widget_key or "") if self._template_cards is not None else None
+        if card is None:
+            return _error(call_id, "widget_not_found", f"không có thẻ Template '{query.widget_key}' cho bạn: kiểm lại "
+                                                       "widget_key trong skill, hoặc dựng thẻ bằng html")
+        if not card.sources:
+            return _error(call_id, "widget_data_invalid", f"thẻ '{card.widget_key}' không khai nguồn số liệu (sources): "
+                                                          "không dựng được bằng widget_key")
+        try:
+            calls = collect_calls(context.own_results, agent_id, self._files.tree_tool_calls(run_id))
+            found, data = resolve_widget_data(query.data or [], calls, source_problem=context.source_problem,
+                                              card=card.sources)
+        except WidgetDataProblem as exc:
+            return _error(call_id, "widget_data_invalid", str(exc))
+        document = widget_document(title.strip() or card.title, card.html, sources=found, data=data,
+                                   data_as_of=datetime.now(UTC).isoformat(timespec="seconds"),
+                                   widget_key=card.widget_key)
+        return self._save_widget(query, document, run_id=run_id, agent_id=agent_id, call_id=call_id, sources=sources,
+                                 refreshable=True)
+
+    def _save_widget(self, query: ConversationFilesQuery, document: str, *, run_id: str, agent_id: str, call_id: str,
+                     sources: Sequence[str], refreshable: bool) -> ToolCallResult:
         merged = self._sources(run_id, sources)
         saved = self._save(run_id=run_id, agent_id=agent_id, name=query.name or "widget.widget.html",
-                           content=(query.content or "").encode("utf-8"), sources=merged, call_id=call_id)
+                           content=document.encode("utf-8"), sources=merged, call_id=call_id)
         if isinstance(saved, ToolCallResult):
             return saved
+        note = (" Số liệu của thẻ lấy thẳng từ kết quả tool (data): thẻ vẽ từ caiCard.data, người dùng làm mới được "
+                "sau khi ghim vào workspace." if refreshable else "")
         return _ok(call_id, f"Đã dựng thẻ widget (file_id {saved['file_id']}). Thẻ hiện dưới câu trả lời cuối; người dùng "
                             "bấm được nút trong thẻ và ghim thẻ vào workspace. Câu trả lời không cần chép lại toàn bộ số "
-                            "liệu của thẻ: nêu kết luận chính và nhắc người dùng xem thẻ.")
+                            f"liệu của thẻ: nêu kết luận chính và nhắc người dùng xem thẻ.{note}")
 
     def _keep(self, files: list[RunFile], query: ConversationFilesQuery, *, run_id: str, agent_id: str, call_id: str,
               sources: Sequence[str]) -> ToolCallResult:

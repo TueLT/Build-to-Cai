@@ -123,10 +123,15 @@ function ImageThumbnail({ attachment, devUser }: { attachment: MessageAttachment
 
 /** File đính kèm của một tin nhắn: ảnh hiện thumbnail, file khác bấm để tải về; file đã xóa ghi "file đã xóa".
  * `downloadCard` (Spec 063 §3, C3): thẻ "📄 tên · cỡ · Tải xuống" dưới câu trả lời cuối của agent (file agent đã lưu);
- * file HTML agent lưu (≤ 2 MB) hiện inline bằng `HtmlPreview` (Spec 067 §1), vượt trần/tải lỗi → thẻ như cũ. */
+ * file HTML agent lưu (≤ 2 MB) hiện inline bằng `HtmlPreview` (Spec 067 §1), vượt trần/tải lỗi → thẻ như cũ.
+ * `onCardAction`: nút giao việc (`data-cai-action`) trong thẻ widget của agent (Spec 068 §7.5). */
 export function MessageAttachments({
-  attachments, devUser, align = 'start', downloadCard = false,
-}: { attachments?: MessageAttachment[] | null; devUser: string; align?: 'start' | 'end'; downloadCard?: boolean }) {
+  attachments, devUser, align = 'start', downloadCard = false, onCardAction,
+}: {
+  attachments?: MessageAttachment[] | null; devUser: string; align?: 'start' | 'end'; downloadCard?: boolean;
+  /** Nút `data-cai-action` trong thẻ widget (Spec 068 §7.5): giao việc cho agent đã dựng thẻ, trong hội thoại này. */
+  onCardAction?: (prompt: string) => void;
+}) {
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
   if (!attachments?.length) return null;
@@ -167,7 +172,7 @@ export function MessageAttachments({
                 <span>· {t('files.deleted')}</span>
               </span>
             ) : isWidgetAttachment(item) ? (
-              <WidgetAttachment attachment={item} devUser={devUser} fallback={card(item)} />
+              <WidgetAttachment attachment={item} devUser={devUser} fallback={card(item)} onAction={onCardAction} />
             ) : preview(item) ? (
               <HtmlPreview attachment={item} devUser={devUser} sizeLabel={formatBytes(item.size_bytes)}
                 onDownload={() => void download(item)} fallback={card(item)} />

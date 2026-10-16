@@ -329,6 +329,10 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         404, f"{V1}/me/workspace/widgets/{{widget_id}}", {"archived": True}, reason=HIDDEN),
     ("GET", f"{V1}/me/workspace/widgets/{{ref}}/content"): Expectation(
         404, f"{V1}/me/workspace/widgets/{{widget_ref}}/content", reason=HIDDEN),
+    ("GET", f"{V1}/me/workspace/widgets/{{ref}}/data"): Expectation(
+        404, f"{V1}/me/workspace/widgets/{{widget_ref}}/data", reason=HIDDEN),
+    ("POST", f"{V1}/me/workspace/widgets/{{ref}}/refresh"): Expectation(
+        404, f"{V1}/me/workspace/widgets/{{widget_ref}}/refresh", reason=HIDDEN),
     ("PUT", f"{V1}/me/workspace/states/{{ref}}"): Expectation(
         404, f"{V1}/me/workspace/states/{{widget_ref}}", {"state": {"done": [True]}, "widget_version": "1",
                                                           "expected_version": 0}, reason=HIDDEN),

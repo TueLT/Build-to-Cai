@@ -13,7 +13,7 @@ from sqlalchemy import Connection, and_, func, insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from persistence.schema import (
-    workspace_layouts, workspace_widget_states, workspace_widget_versions, workspace_widgets,
+    workspace_layouts, workspace_widget_data, workspace_widget_states, workspace_widget_versions, workspace_widgets,
 )
 
 _W, _V = workspace_widgets, workspace_widget_versions
@@ -21,7 +21,7 @@ WIDGET_COLUMNS = (
     _W.c.widget_id, _W.c.owner_principal_id, _W.c.current_version, _W.c.title.label("custom_title"), _W.c.archived_at,
     _W.c.created_at, _W.c.updated_at, _V.c.title.label("version_title"), _V.c.html_sha256, _V.c.size_bytes,
     _V.c.source_kind, _V.c.source_file_id, _V.c.source_conversation_id, _V.c.source_run_id, _V.c.agent_id, _V.c.prompt,
-    _V.c.created_at.label("version_created_at"),
+    _V.c.data_sources, _V.c.created_at.label("version_created_at"),
 )
 
 
@@ -80,11 +80,14 @@ def insert_widget(conn: Connection, *, org_id: str, owner_id: str, widget_id: st
 
 
 def insert_version(conn: Connection, *, org_id: str, widget_id: str, version: int, title: str, sha256: str,
-                   size_bytes: int, source: VersionSource, created_by: str) -> None:
+                   size_bytes: int, source: VersionSource, created_by: str,
+                   data_sources: list[dict[str, Any]] | None = None) -> None:
+    """`data_sources` (Spec 068 §7): công thức lấy số `[{key, agent_id, tool_id, args}]` của version; bất biến như cả dòng."""
     conn.execute(insert(_V).values(
         org_id=org_id, widget_id=widget_id, version=version, title=title, html_sha256=sha256, size_bytes=size_bytes,
         source_kind=source.kind, source_file_id=source.file_id, source_conversation_id=source.conversation_id,
-        source_run_id=source.run_id, agent_id=source.agent_id, prompt=source.prompt, created_by=created_by))
+        source_run_id=source.run_id, agent_id=source.agent_id, prompt=source.prompt, created_by=created_by,
+        data_sources=data_sources or None))
 
 
 def version_count(conn: Connection, org_id: str, widget_id: str) -> int:
@@ -161,3 +164,26 @@ def save_state(conn: Connection, org_id: str, principal_id: str, ref: str, *, st
     ).values(state=state, widget_version=widget_version, version=current_version + 1, updated_at=func.now()).returning(
         table.c.version)).first()
     return None if row is None else row.version
+
+
+# --- Số liệu làm mới được của thẻ (Spec 068 §7) ---
+
+
+def load_data(conn: Connection, org_id: str, principal_id: str, ref: str) -> dict[str, Any] | None:
+    """Snapshot số liệu của người xem cho một thẻ, kèm `age_seconds` (tuổi của `fetched_at` theo đồng hồ database)."""
+    table = workspace_widget_data
+    row = conn.execute(select(table, func.extract("epoch", func.now() - table.c.fetched_at).label("age_seconds")).where(
+        table.c.org_id == org_id, table.c.principal_id == principal_id, table.c.ref == ref)).mappings().one_or_none()
+    return None if row is None else dict(row)
+
+
+def save_data(conn: Connection, org_id: str, principal_id: str, ref: str, *, widget_version: str,
+              data: dict[str, Any], errors: list[dict[str, Any]], fetched_at: datetime | None = None) -> datetime:
+    """Ghi đè snapshot (không giữ lịch sử); trả `fetched_at`. `fetched_at` None = bây giờ (có số mới); caller truyền mốc
+    cũ khi mọi nguồn lỗi (số vẫn là số của lần lấy trước, chỉ `errors` đổi)."""
+    table = workspace_widget_data
+    values = {"widget_version": widget_version, "data": data, "errors": errors,
+              "fetched_at": fetched_at if fetched_at is not None else func.now()}
+    return conn.execute(pg_insert(table).values(org_id=org_id, principal_id=principal_id, ref=ref, **values)
+                        .on_conflict_do_update(index_elements=["org_id", "principal_id", "ref"], set_=values)
+                        .returning(table.c.fetched_at)).scalar_one()

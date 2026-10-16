@@ -1,50 +1,33 @@
 ---
 skill_id: building-dashboards
 name: Building fleet dashboards
-description: Dùng khi requester hoặc một routine cần dashboard / bảng điều khiển đội xe; gọi fleet_get_dashboard một lần (spec dựng sẵn từ KPI đầu ca 06:00), chạy script của skill trong một sandbox_run rồi lưu HTML bằng files_save — không lập kế hoạch, không giao việc
-required_tools: [fleet_get_dashboard, sandbox_run, files_save]
+description: Dùng khi requester hoặc một routine cần dashboard / bảng điều khiển đội xe; gọi fleet_get_dashboard một lần rồi hiện thẻ có sẵn dashboard-doi-xe bằng widget_render widget_key — không lập kế hoạch, không giao việc, không tự viết HTML
+required_tools: [fleet_get_dashboard, widget_render]
 ---
-# Dựng dashboard đội xe (HTML)
+# Dựng dashboard đội xe (thẻ widget)
 
 ## Khi nào dùng
 
-Requester (hoặc routine, vd mỗi sáng) cần "dashboard", "bảng điều khiển" tình hình đội xe. Web hiện file HTML ngay dưới
-câu trả lời. Báo cáo Word/Excel thì dùng skill creating-docx / creating-xlsx.
+Requester (hoặc routine, vd mỗi sáng) cần "dashboard", "bảng điều khiển" tình hình đội xe. Thẻ hiện ngay dưới câu trả lời;
+ghim vào workspace thì bấm Làm mới để lấy số mới nhất mà không hỏi lại agent. Báo cáo Word/Excel thì dùng skill
+creating-docx / creating-xlsx.
 
 ## Luật bắt buộc
 
-- Đúng ba lời gọi: `fleet_get_dashboard` → `sandbox_run` → `files_save`. **Không** gọi `plan_update`, **không** giao
-  việc cho agent chuyên môn, không export thêm.
-- **Không tự viết HTML/JS/CSS, không tự dựng hay sửa spec.** Spec (ô KPI, biểu đồ, bảng, nguồn, `data_as_of`) do tool
-  dựng sẵn từ bảng KPI tính sẵn; sandbox đọc nguyên văn file đó — không gõ lại số vào code.
-- `fleet_get_dashboard` lỗi hoặc `build` báo lỗi → nói rõ lỗi với requester rồi dừng; không chuyển sang giao việc hay
-  tự tính số để thay.
-- Requester cần thêm chỉ số ngoài dashboard (trạm sạc, danh sách xe, nguyên nhân…) → vẫn dựng dashboard như trên, rồi
-  nói phần đó không có trong dashboard và hỏi có cần phân tích riêng không.
+- Đúng hai lời gọi: `fleet_get_dashboard` → `widget_render`. **Không** `plan_update`, không giao việc cho agent chuyên
+  môn, không `sandbox_run`, không `files_save`, **không tự viết HTML/JS/CSS**: bố cục là thẻ có sẵn của Template, bạn
+  chỉ đưa số liệu; số lấy nguyên từ kết quả tool, không gõ lại.
+- `fleet_get_dashboard` hoặc `widget_render` báo lỗi → nói rõ lỗi với requester rồi dừng; không tự tính số để thay, không
+  chuyển sang dựng HTML hay giao việc.
+- Requester cần thêm chỉ số ngoài dashboard (trạm sạc, danh sách xe, nguyên nhân…) → vẫn dựng dashboard như trên, rồi nói
+  phần đó không có trong dashboard và hỏi có cần phân tích riêng không.
 
 ## Cách làm
 
-1. `fleet_get_dashboard` một lần; `ngay` (YYYY-MM-DD) chỉ khi requester nêu ngày, trống = ngày của dữ liệu hiện tại.
-   Kết quả là file của yêu cầu (`name` dạng `fleet-get-dashboard-….json`, bạn không thấy nội dung) kèm `meta`: mốc
-   snapshot (`snapshot`, `snapshot_so_sanh`), số chính toàn đội (`toan_doi`, `toan_doi_so_sanh`), theo khu vực
-   (`khu_vuc`), `limitations`.
-2. Một lần `sandbox_run`, thay `<name>` bằng đúng `name` trong kết quả bước 1:
-
-```python
-import glob, json, sys; sys.path.insert(0, "/work/skills/building-dashboards/scripts")
-from build_dashboard import build
-spec = json.load(open(glob.glob("/work/*<name>")[0], encoding="utf-8"))
-print(build(spec))   # /work/dashboard-doi-xe_<ngày của snapshot>.html
-```
-
-3. `files_save` file HTML vừa tạo (`file_id` `rf_…` trong kết quả `sandbox_run`), tên
-   `dashboard-doi-xe_<YYYY-MM-DD>.html` (ngày của snapshot); mỗi lần chạy lưu một file mới.
-4. Câu trả lời 3–5 dòng lấy số từ `meta` của bước 1: điều đáng chú ý nhất kèm số và mốc ("số liệu tính đến 06:00 ngày
-   …"), chênh lệch so với hôm trước; `limitations` chỉ khi làm đổi cách đọc. Dashboard hiện bên dưới, không chép lại
-   bảng.
-
-## Script
-
-`scripts/build_dashboard.py` kiểm schema spec (`title`, `data_as_of`, `sources[]`, `kpis[]`, `charts[]` line/bar,
-`tables[]`), nhúng spec vào khung cố định `assets/dashboard.html` qua một khối JSON và ghi `/work/<tên>.html`; HTML
-trên 2 MB bị từ chối. Tool đã trả đúng schema: lỗi `ValueError` là lỗi của tool/skill, báo requester, không tự sửa spec.
+1. `fleet_get_dashboard` một lần. `ngay` (YYYY-MM-DD) chỉ khi requester nêu ngày; để trống thì lấy snapshot 06:00 mới nhất
+   (Làm mới sau này cũng ra mốc mới nhất). Kết quả là JSON vào context: `data_as_of` (mốc snapshot), `moc` và `so_sanh`
+   (toàn đội hôm nay và hôm qua), `dap_ung`, `khu_vuc`, `ly_do`, `xu_huong`, `limitations`.
+2. `widget_render` với `widget_key: "dashboard-doi-xe"` và `data: [{"key": "dashboard", "source_id": "<nguồn mcp:… của
+   kết quả bước 1>"}]`; `html` và `title` để null (thẻ lấy tiêu đề "Dashboard đội xe").
+3. Câu trả lời 3–5 dòng lấy số từ JSON của bước 1: điều đáng chú ý nhất kèm số và mốc ("số liệu tính đến 06:00 ngày …"),
+   chênh lệch so với hôm trước; `limitations` chỉ khi làm đổi cách đọc. Thẻ hiện bên dưới, không chép lại bảng.

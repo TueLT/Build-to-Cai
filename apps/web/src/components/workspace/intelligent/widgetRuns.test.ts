@@ -5,7 +5,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../../../api/client', async (original) => ({ ...(await original<object>()), ...api }));
 
-import { abortWidgetRun, askAgain, type PendingRun } from './widgetRuns';
+import { abortWidgetRun, askAgain, rebuildPrompt, type PendingRun } from './widgetRuns';
 
 const run = (patch: Partial<PendingRun> = {}): PendingRun => ({
   id: 'run:1', prompt: 'p', agentId: 'a01', conversationId: 'conv_1', askedMessageId: 'msg_1', requestId: 'req_1',
@@ -73,5 +73,32 @@ describe('hỏi lại agent để dựng lại thẻ (askAgain)', () => {
   it('backend không tạo request (tin chỉ được lưu): báo lỗi thay vì chờ mãi', async () => {
     api.postMessage.mockResolvedValue({ message_id: 'msg_4', request_id: null, request_ids: [] });
     await expect(askAgain('room_1', 'Dựng lại thẻ', 'a01', 'u1')).rejects.toThrow();
+  });
+});
+
+describe('câu "Dựng lại" giữ bố cục (rebuildPrompt, Spec 068 §8.4)', () => {
+  it('kèm file_id của file thẻ version hiện hành, dặn đọc thẻ cũ bằng files_read, giữ bố cục, chỉ thay số liệu', () => {
+    const text = rebuildPrompt({ title: 'Sẵn sàng đội xe', fileId: 'cf_42' });
+    expect(text).toContain('Dựng lại thẻ “Sẵn sàng đội xe” với số liệu mới nhất.');
+    expect(text).toContain('files_read (file_id cf_42)');
+    expect(text).toContain('giữ nguyên bố cục, các phần và cách trình bày; chỉ thay số liệu');
+  });
+
+  it('thẻ có widget_key: nêu đúng key để agent gọi lại widget_render; chưa biết key thì dặn lấy ở dòng đầu file', () => {
+    const known = rebuildPrompt({ title: 'Dashboard', fileId: 'cf_1', widgetKey: 'dashboard-doi-xe' });
+    expect(known).toContain('“dashboard-doi-xe”');
+    expect(known).toContain('gọi lại widget_render với đúng widget_key đó');
+    expect(known).not.toContain('dòng đầu');
+    const unknown = rebuildPrompt({ title: 'Dashboard', fileId: 'cf_1' });
+    expect(unknown).toContain('Nếu dòng đầu của file thẻ có widget_key, gọi lại widget_render với đúng widget_key đó');
+  });
+
+  it('giữ câu người dùng gõ lúc tạo thẻ làm ngữ cảnh; file nguồn đã mất thì dựng như câu cũ (không file_id)', () => {
+    expect(rebuildPrompt({ title: 'T', fileId: 'cf_1', prompt: '  Tồn kho theo kho  ' })).toContain('Yêu cầu ban đầu của thẻ: “Tồn kho theo kho”.');
+    expect(rebuildPrompt({ title: 'T', fileId: 'cf_1', prompt: '   ' })).not.toContain('Yêu cầu ban đầu');
+    const noFile = rebuildPrompt({ title: 'T', fileId: null, prompt: 'p' });
+    expect(noFile.startsWith('Dựng lại thẻ “T” với số liệu mới nhất.')).toBe(true);
+    expect(noFile).not.toContain('file_id');
+    expect(noFile).not.toContain('widget_key');
   });
 });

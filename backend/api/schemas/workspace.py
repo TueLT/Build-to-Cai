@@ -72,6 +72,8 @@ class UserWidgetView(ContractModel):
     archived: bool = False
     created_at: UtcDatetime
     updated_at: UtcDatetime
+    # Spec 068 §7: thẻ có nguồn số liệu làm mới được (`POST …/refresh`); không kèm số liệu.
+    refreshable: bool = False
 
 
 class TemplateWidgetView(ContractModel):
@@ -86,6 +88,7 @@ class TemplateWidgetView(ContractModel):
     revision: str
     html_sha256: str
     size_bytes: int = Field(ge=0)
+    refreshable: bool = False
 
 
 class WidgetStateView(ContractModel):
@@ -95,6 +98,31 @@ class WidgetStateView(ContractModel):
     state: Any = None
     version: int = Field(ge=0)
     widget_version: str | None = None
+
+
+class WidgetDataError(ContractModel):
+    """Lỗi của một nguồn ở lần làm mới gần nhất: `code` ∈ `denied`, `source_unavailable`, `tool_error`, `not_json`,
+    `too_large`, `truncated`. Không kèm nội dung kết quả tool."""
+
+    key: str
+    code: Literal["denied", "source_unavailable", "tool_error", "not_json", "too_large", "truncated"]
+    message: str
+
+
+class WidgetDataView(ContractModel):
+    """Số liệu của thẻ theo người xem (Spec 068 §7): `data` theo `key` của nguồn (`caiCard.data`), `data_as_of` là mốc lấy
+    số; thẻ Template chưa làm mới lần nào → `data` và `data_as_of` null. Nguồn lỗi giữ số của lần trước và nằm trong
+    `errors`."""
+
+    data: dict[str, Any] | None = None
+    data_as_of: UtcDatetime | None = None
+    errors: list[WidgetDataError] = []
+
+
+class RefreshTooSoonBody(ErrorBody):
+    """429 `refresh_too_soon`: bấm Làm mới dồn trong 5 giây; thử lại sau `retry_after` giây."""
+
+    retry_after: int = Field(ge=1)
 
 
 class WorkspaceView(ContractModel):

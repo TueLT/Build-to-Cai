@@ -1,28 +1,88 @@
-<!--cai-widget {"title": "Sẵn sàng đội xe ca chiều", "description": "Tỉ lệ xe sẵn sàng và lý do chưa sẵn sàng (hai tab), nút giao xưởng khôi phục xe. Số liệu mẫu.", "default_size": "m", "default_in_workspace": false, "roles": ["quan-ly-doi-xe", "truong-xuong"]}-->
+<!--cai-widget {"title": "Sẵn sàng đội xe ca chiều", "description": "Tỉ lệ xe sẵn sàng và lý do chưa sẵn sàng (hai tab), nút giao xưởng khôi phục xe. Số liệu lấy từ tool chỉ số tình trạng xe, làm mới bằng nút.", "default_size": "m", "default_in_workspace": false, "roles": ["quan-ly-doi-xe", "truong-xuong"], "sources": [{"key": "readiness", "agent_id": "gsm-tinh-trang-xe", "tool_id": "fleet_get_readiness", "args": {}}]}-->
 <div class="k-row" role="tablist">
   <button class="k-btn primary" data-tab="now">Hiện tại</button>
   <button class="k-btn" data-tab="why">Lý do chưa sẵn sàng</button>
 </div>
 <section data-panel="now">
   <div class="k-grid">
-    <div class="k-stat"><div class="k-label">Xe sẵn sàng</div><div class="k-value good">291/400</div><div class="k-hint">72,75% toàn đội</div></div>
-    <div class="k-stat"><div class="k-label">Nhu cầu dự báo</div><div class="k-value">174</div><div class="k-hint">ca 14:00–22:00</div></div>
-    <div class="k-stat"><div class="k-label">Chưa sẵn sàng</div><div class="k-value warn">109</div><div class="k-hint">cần xử lý</div></div>
+    <div class="k-stat"><div class="k-label">Xe sẵn sàng</div><div class="k-value good" id="ready">—</div><div class="k-hint" id="ready-rate">Chưa có số liệu</div></div>
+    <div class="k-stat"><div class="k-label">Chưa sẵn sàng</div><div class="k-value warn" id="unready">—</div><div class="k-hint">cần xử lý</div></div>
+    <div class="k-stat" id="delta-stat" hidden><div class="k-label">So với hôm trước</div><div class="k-value" id="delta">—</div><div class="k-hint">điểm %, cùng giờ hôm trước</div></div>
   </div>
   <div class="k-title" style="margin-top:12px">Tỉ lệ sẵn sàng</div>
-  <div class="k-progress good" style="--v:72.75%"><i></i></div>
+  <div class="k-progress good" id="rate-bar" style="--v:0%"><i></i></div>
+  <div class="k-hint" id="as-of" style="margin-top:6px"></div>
+  <div class="k-note warn" id="quality" style="margin-top:8px" hidden></div>
 </section>
 <section data-panel="why" hidden>
-  <div class="k-bars">
-    <div class="k-bar warn">Sửa/chờ phụ tùng<i style="--v:100%"></i><b>65 xe</b></div>
-    <div class="k-bar info">Chờ sạc<i style="--v:52%"></i><b>34 xe</b></div>
-    <div class="k-bar bad">Hết đăng kiểm<i style="--v:15%"></i><b>10 xe</b></div>
-  </div>
+  <div class="k-bars" id="reasons"></div>
+  <div class="k-hint" id="reasons-empty" hidden>Không có xe nào chưa sẵn sàng tại mốc này.</div>
 </section>
 <div class="k-row">
   <button class="k-btn" data-cai-action="Giao cho Trưởng xưởng kỹ thuật ưu tiên khôi phục xe có thể bàn giao trong ca chiều.">Giao xưởng khôi phục xe</button>
 </div>
 <script>
+// Số lấy từ kết quả tool fleet_get_readiness (caiCard.data.readiness), vẽ lại sau mỗi lần làm mới; chữ nhãn viết ở đây.
+var STATUS = { SUA_CHUA: 'Sửa chữa', CHO_SAC: 'Chờ sạc', KHOA_PHAP_LY: 'Khóa pháp lý' };
+var SUB = { dang_sua: 'đang sửa', cho_phu_tung: 'chờ phụ tùng', cho_ban_giao: 'chờ bàn giao', het_dang_kiem: 'hết hạn đăng kiểm', xep_hang: 'xếp hàng' };
+var TONE = { SUA_CHUA: 'warn', CHO_SAC: 'info', KHOA_PHAP_LY: 'bad' };
+
+function $(id) { return document.getElementById(id); }
+function num(value) { return value == null ? '—' : Number(value).toLocaleString('vi-VN'); }
+function reasonLabel(item) {
+  var main = STATUS[item.trang_thai] || String(item.trang_thai || '').toLowerCase().replace(/_/g, ' ');
+  var sub = item.trang_thai_con ? (SUB[item.trang_thai_con] || String(item.trang_thai_con).replace(/_/g, ' ')) : '';
+  return sub ? main + ' – ' + sub : main;
+}
+function stamp(iso) {
+  // Mốc ghi theo giờ Việt Nam trong chính chuỗi (…T08:00:00+07:00): lấy nguyên giờ, không đổi múi giờ.
+  var text = String(iso || '');
+  return text.length >= 16 ? text.slice(11, 16) + ' ngày ' + text.slice(8, 10) + '/' + text.slice(5, 7) : '';
+}
+
+function draw(data) {
+  var tool = data && data.readiness;
+  var now = tool && tool.moc;
+  if (!now) return;
+  $('ready').textContent = num(now.so_xe_san_sang) + '/' + num(now.tong_xe);
+  $('ready-rate').textContent = now.ty_le_san_sang == null ? 'chưa có xe nào tại mốc này' : num(now.ty_le_san_sang) + '% toàn đội';
+  $('unready').textContent = num(now.so_xe_chua_san_sang);
+  $('rate-bar').style.setProperty('--v', (now.ty_le_san_sang || 0) + '%');
+  $('as-of').textContent = now.as_of ? 'Mốc dữ liệu: ' + stamp(now.as_of) : '';
+
+  var change = tool.chenh_lech && tool.chenh_lech.ty_le_san_sang_diem_phan_tram;
+  $('delta-stat').hidden = change == null;
+  if (change != null) {
+    $('delta').textContent = (change > 0 ? '+' : '') + num(change);
+    $('delta').className = 'k-value ' + (change < 0 ? 'warn' : 'good');
+  }
+
+  var note = $('quality');
+  var limits = (tool.limitations || []).filter(Boolean);
+  note.hidden = tool.quality_flag === 'ok' || !limits.length;
+  note.textContent = limits[0] || '';
+
+  var items = (now.phan_ra_chua_san_sang || []).slice().sort(function (a, b) { return b.so_xe - a.so_xe; });
+  var top = items.length ? items[0].so_xe : 1;
+  var box = $('reasons');
+  box.textContent = '';
+  items.forEach(function (item) {
+    var row = document.createElement('div');
+    row.className = 'k-bar ' + (TONE[item.trang_thai] || 'info');
+    row.appendChild(document.createTextNode(reasonLabel(item)));
+    var track = document.createElement('i');
+    track.style.setProperty('--v', Math.round(100 * item.so_xe / top) + '%');
+    row.appendChild(track);
+    var count = document.createElement('b');
+    count.textContent = num(item.so_xe) + ' xe';
+    row.appendChild(count);
+    box.appendChild(row);
+  });
+  $('reasons-empty').hidden = items.length > 0;
+}
+
+window.caiCard.onData(draw);
+
 document.querySelectorAll('[data-tab]').forEach(function (tab) {
   tab.addEventListener('click', function () {
     document.querySelectorAll('[data-tab]').forEach(function (t) { t.classList.toggle('primary', t === tab); });

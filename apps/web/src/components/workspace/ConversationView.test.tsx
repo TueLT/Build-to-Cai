@@ -2350,3 +2350,58 @@ describe('bấm agent trong chat mở hồ sơ agent ở khung bên phải (như
     expect(profile('Phân tích mẫu')).toBeInTheDocument();
   });
 });
+
+describe('ConversationView — nút giao việc trong thẻ widget (Spec 068 §7.5)', () => {
+  const CARD = '<!--cai-widget {"title":"Sẵn sàng"}-->\n<button data-cai-action="Giao xưởng khôi phục xe">Giao</button>';
+  const card = { file_id: 'cf_w', name: 'san-sang.widget.html', mime_type: 'text/html', kind: 'text', size_bytes: 80, deleted: false } as const;
+  const asked = message({ message_id: 'msg-u1', text: 'Cho toi the', requester_ref: MANAGER });
+  const answer = message({ message_id: 'msg:run-1:final', author_ref: AGENT, kind: 'result', text: 'Day la the', sequence: 3,
+    run_id: 'run-1', requester_ref: MANAGER, attachments: [card] });
+  const base = { history: [asked, answer], requests: [{ ...REQUEST, status: 'finished' } as RequestView],
+    runs: { 'run-1': run({ status: 'succeeded' }) } };
+  const roomConversation = { conversation_id: 'conv-1', target_agent_id: AGENT, created_at: '2026-09-25T00:00:00Z',
+    title: null, version: 1, kind: 'room', room_id: 'phong-mau' } as Props['conversation'];
+
+  /** File thẻ (nội dung tải lúc thẻ hiện) phải được stub trước khi dựng hội thoại. */
+  const stubCardFile = () => stubFetch((url) => (url.includes('/files/cf_w/content')
+    ? new Response(CARD, { headers: { 'content-type': 'text/html' } }) : undefined));
+
+  async function clickCardButton(container: HTMLElement) {
+    const frame = await waitFor(() => {
+      const found = container.querySelector('[data-testid="widget-attachment"] iframe');
+      if (!found) throw new Error('thẻ chưa hiện');
+      return found as HTMLIFrameElement;
+    });
+    const nonce = /var n="([^"]+)"/.exec(frame.getAttribute('srcdoc') ?? '')?.[1];
+    await act(async () => {});  // để effect đăng ký lắng nghe tin của thẻ chạy xong trước khi "bấm"
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'cai-card:action', prompt: 'Giao xưởng khôi phục xe', nonce }, source: frame.contentWindow }));
+    });
+  }
+
+  it('hội thoại riêng: gửi câu giao việc như người dùng gõ, tới agent đã dựng thẻ (mention agent)', async () => {
+    const onSendMessage = vi.fn();
+    stubCardFile();
+    const { container } = view({ ...base, onSendMessage });
+    await clickCardButton(container);
+    expect(onSendMessage).toHaveBeenCalledTimes(1);
+    expect(onSendMessage).toHaveBeenCalledWith('Giao xưởng khôi phục xe', [`agent:${AGENT}`]);
+  });
+
+  it('phòng nhóm: câu giao việc kèm @tên agent (tin không nhắc agent chỉ là tin giữa người, không tạo request)', async () => {
+    const onSendMessage = vi.fn();
+    stubCardFile();
+    const { container } = view({ ...base, conversation: roomConversation, onSendMessage });
+    await clickCardButton(container);
+    expect(onSendMessage).toHaveBeenCalledWith('@Điều phối mẫu Giao xưởng khôi phục xe', [`agent:${AGENT}`]);
+  });
+
+  it('đang gửi tin khác: không gửi thêm (như khung soạn)', async () => {
+    const onSendMessage = vi.fn();
+    stubCardFile();
+    const { container } = view({ ...base, sending: true, onSendMessage });
+    await clickCardButton(container);
+    expect(onSendMessage).not.toHaveBeenCalled();
+  });
+});
