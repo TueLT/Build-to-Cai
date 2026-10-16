@@ -40,15 +40,6 @@ people:
     reports_to: null
     availability: available
 
-  # Principal hệ thống của Telegram gateway (Spec 027, ADR 012 D9: một bot một org — bot phục vụ
-  # Green SM chạy với danh tính này, đặt qua CAI_TELEGRAM_SERVICE_PRINCIPAL).
-  - principal_id: user-telegram-gateway-fleet
-    display_name: Telegram Gateway
-    org_id: org-green-sm
-    role_ids: [org-admin]
-    reports_to: null
-    availability: available
-
 # Người giám sát của mọi agent đội xe là user-fleet-manager (người duy nhất của role quan-ly-doi-xe; khai rõ cho dễ đọc).
 supervisors:
   - {org_id: org-green-sm, agent: gsm-quan-ly-doi-xe, principal_id: user-fleet-manager}
@@ -56,5 +47,5 @@ supervisors:
   - {org_id: org-green-sm, agent: gsm-ha-tang-sac, principal_id: user-fleet-manager}
   - {org_id: org-green-sm, agent: gsm-nhu-cau-khu-vuc, principal_id: user-fleet-manager}
   - {org_id: org-green-sm, agent: gsm-noti-bot, principal_id: user-fleet-manager}
-  # Spec 065: trợ lý quản trị (supervisor_role org-admin có hai người: tài khoản demo admin và principal gateway Telegram).
+  # Spec 065: trợ lý quản trị (supervisor_role org-admin chỉ có tài khoản demo admin).
   - {org_id: org-green-sm, agent: gsm-admin-assistant, principal_id: user-fleet-admin}

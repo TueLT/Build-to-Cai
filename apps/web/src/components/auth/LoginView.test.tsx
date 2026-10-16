@@ -27,8 +27,6 @@ describe('LoginView', () => {
     for (const id of ['user-sample-no-role', 'user-b-no-role', 'user-b-tech-1', 'user-debate-owner', 'user-files-owner', 'user-fleet-manager']) {
       expect(ids).toContain(id);
     }
-    // Principal hệ thống (gateway Telegram) không phải người: không có trong bộ chọn.
-    expect(ids).not.toContain('user-telegram-gateway-fleet');
     expect(screen.queryByText(/Google/)).not.toBeInTheDocument();
     // Chỉ hỏi config; không gửi danh tính.
     expect(stub.calls.map((call) => call.url)).toEqual(['/api/v1/auth/config']);

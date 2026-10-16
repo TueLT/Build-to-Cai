@@ -25,7 +25,7 @@ Theo `infra/environments/production/compose.yaml`, `Dockerfile.api`, `Dockerfile
 - PostgreSQL (image `pgvector/pgvector` pg17) — DB platform.
 - API FastAPI (uvicorn), worker (`python -m harness.coordination.runner`; Spec 029 cho phép nhiều process worker), web tĩnh (Vite build).
 - MCP server của repo (process Python): Google Drive/Sheets (`tools/mcp_google`), fixture service desk; Spec 028 thêm `fleet-db` và DB mock `fleet_mock` (Postgres; bộ sinh v3 của Spec 035 sinh ~585 MB SQLite tạm, lớn hơn khi nạp Postgres).
-- Telegram gateway (`npm run dev:telegram`, process riêng).
+- ~~Telegram gateway~~: legacy từ 16/10/2026, không còn chạy (xem Spec 027).
 - Python 3.12, Node 24.
 
 Sandbox và browser là **phần thêm mới**; DevOps quyết định chạy chung VM với platform hay tách máy.

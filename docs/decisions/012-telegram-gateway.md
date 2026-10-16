@@ -1,6 +1,7 @@
 # ADR 012 — Telegram gateway: kênh chat ngoài vào platform
 
-- Trạng thái: **Proposed** — decision kiến trúc chốt trong buổi grilling với người yêu cầu 29/09/2026; chờ Project Lead review khi mở PR
+- Trạng thái: **Legacy** (owner, 16/10/2026): Telegram gateway đã tháo khỏi app, code giữ để tham khảo; xem
+  [Spec 027](../specs/027-telegram-gateway.md). Trạng thái cũ: **Proposed** — decision kiến trúc chốt trong buổi grilling với người yêu cầu 29/09/2026; chờ Project Lead review khi mở PR
 - Ngày soạn: 29/09/2026
 - Decision owner: Project Lead (theo `docs/teams.md` — RBAC/governance; integrations do DEVOPS sở hữu, BE hỗ trợ)
 - Người/ngày phê duyệt: chưa có

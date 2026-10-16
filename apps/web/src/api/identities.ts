@@ -23,8 +23,6 @@ export const PRODUCT_PEOPLE: readonly DemoPerson[] = [
   { id: 'user-fleet-manager', name: 'Quản lý phụ trách đội xe', org: 'org-green-sm' },
   { id: 'user-fleet-workshop', name: 'Trưởng xưởng kỹ thuật', org: 'org-green-sm' },
   { id: 'user-fleet-admin', name: 'Quản trị org Green SM', org: 'org-green-sm' },
-  // Principal hệ thống của Telegram gateway cho org-green-sm (Spec 027) — không đăng nhập qua FE, chỉ để khớp people file.
-  { id: 'user-telegram-gateway-fleet', name: 'Telegram Gateway', org: 'org-green-sm', system: true },
 ];
 
 /**

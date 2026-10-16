@@ -93,9 +93,7 @@ const fleetEnv = Object.fromEntries(['CAI_FLEET_DB_MCP_SHARED_TOKEN', 'CAI_FLEET
   'CAI_FLEET_DB_URL_SHARED', 'CAI_FLEET_DB_CALL_LOG', 'CAI_SANDBOX_MAX_FILE_BYTES', 'CAI_TRACING_ENABLED']
   .map((name) => [name, fleetVar(name)]).filter(([, value]) => value !== ''));
 
-// Telegram gateway (Spec 027): chỉ bật khi có bot token trong shell hoặc `.env` (secret, không in ra).
-const telegramToken = (process.env.CAI_TELEGRAM_BOT_TOKEN ?? '').trim() || (caiEnv.CAI_TELEGRAM_BOT_TOKEN ?? '').trim();
-const withTelegram = !process.argv.includes('--no-telegram') && telegramToken !== '';
+// Telegram gateway (Spec 027) là legacy từ 16/10/2026: không còn chạy cùng dev:all, kể cả khi `.env` có bot token.
 
 // Số process worker (Spec 029 §1, ADR 007): shell > `.env`; trần theo kết nối DB (mỗi worker một pool SQLAlchemy +
 // checkpointer) và bộ nhớ (mỗi worker một process Python + LangGraph).
@@ -108,7 +106,7 @@ if (!/^\d+$/.test(String(workerCount)) || workerCount < 1 || workerCount > MAX_W
   process.exit(1);
 }
 
-const COLORS = { mcp: 35, google: 34, 'fleet-db': 95, api: 36, worker: 33, web: 32, telegram: 96 };
+const COLORS = { mcp: 35, google: 34, 'fleet-db': 95, api: 36, worker: 33, web: 32 };
 const SERVICES = [
   ...(withMcp ? [{ name: 'mcp', script: 'mcp:fixture', port: 8765 }] : []),
   ...(withGoogle ? [{ name: 'google', script: 'mcp:google', port: 8766,
@@ -117,7 +115,6 @@ const SERVICES = [
   { name: 'api', script: 'dev:api', port: 8000 },
   ...Array.from({ length: workerCount }, (_, index) => ({ name: `worker-${index + 1}`, color: 'worker', script: 'dev:worker' })),
   { name: 'web', script: 'dev:web', port: 5173 },
-  ...(withTelegram ? [{ name: 'telegram', script: 'dev:telegram' }] : []),
 ];
 
 const children = [];

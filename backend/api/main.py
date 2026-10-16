@@ -23,7 +23,6 @@ from api.template_changes import router as template_changes_router
 from api.tickets import router as tickets_router
 from api.template_config import config_router as template_config_router
 from api.template_config import members_router as member_admin_router
-from api.telegram import router as telegram_router
 from api.workspace import artifacts_router
 from api.workspace import router as workspace_router
 from runtime_config import (
@@ -58,7 +57,7 @@ def build_app() -> FastAPI:
     app.include_router(member_admin_router)
     app.include_router(connectors_router)
     app.include_router(corpora_router)
-    app.include_router(telegram_router)
+    # Telegram gateway (Spec 027) là legacy từ 16/10/2026: `api.telegram` không gắn vào app.
     app.include_router(workspace_router)
     app.include_router(artifacts_router)
     return app

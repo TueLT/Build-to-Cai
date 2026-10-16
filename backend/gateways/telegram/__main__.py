@@ -1,4 +1,4 @@
-"""Entrypoint gateway: `uv run --directory backend python -m gateways.telegram` (npm run dev:telegram).
+"""Entrypoint gateway: `uv run --directory backend python -m gateways.telegram` (legacy: không còn script npm, route API đã tháo).
 
 Tự validate môi trường (`CAI_ENV` local/test/demo + dev identity) và cấu hình (token, agent mặc
 định) trước khi bật vòng long-polling. Ctrl+C dừng sạch: hủy relay task và đóng HTTP client.
