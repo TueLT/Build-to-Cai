@@ -1,11 +1,11 @@
 # SPEC 087 — Một Template cho nhiều org: định nghĩa, org con (space) và thư viện
 
-- Trạng thái: **Draft.** Owner đã trả lời mọi câu hỏi thiết kế ngày 16/10/2026 (mục [Đã chốt](#đã-chốt-với-owner-16102026)).
-  Còn chờ Project Lead duyệt kèm [ADR 016](../decisions/016-template-definitions-and-child-orgs.md), vì spec đảo mục
-  "Một cấp" của [ADR 009 §2](../decisions/009-platform-first-scope-reset.md).
+- Trạng thái: **Approved** 16/10/2026, cùng [ADR 016](../decisions/016-template-definitions-and-child-orgs.md) (thay mục
+  "Một cấp" của [ADR 009 §2](../decisions/009-platform-first-scope-reset.md)). Owner đã trả lời mọi câu hỏi thiết kế (mục
+  [Đã chốt](#đã-chốt-với-owner-16102026)). Đang triển khai giai đoạn 1.
 - Issue/PR: PR #209 (spec + ADR, chưa có code)
 - Owner và nhóm phối hợp: BE + FE + AI/Template
-- Người/ngày phê duyệt: owner repo duyệt 16/10/2026 (trong thread); chờ Project Lead
+- Người/ngày phê duyệt: owner (Hoang Phong), cũng là Project Lead, 16/10/2026 (trong thread)
 - Bước trong Scope: bước 4 (Template, member, assignment). Theo AGENTS.md, bước này cần spec được duyệt trước khi code.
 - Phụ thuộc:
   - [Spec 084](084-artifact-naming.md) (đã merge, PR #205): spec này dùng tên mới (`artifacts/`, `TemplateArtifact`).
@@ -409,7 +409,7 @@ Owner chọn làm giai đoạn 1 và 2 trước, giai đoạn 3 để sau (Q1).
   `backend/tests/fixtures/people/`, `configs/environments/local/`, `tools/dev/start-all.mjs`
 - **FE:** `apps/web/src/components/workspace/AdminView.tsx` (tab Spaces),
   `apps/web/src/components/workspace/templateEditor/` (bộ chọn Template, chế độ chỉ đọc), bộ chuyển workspace, chuỗi i18n
-- **Tài liệu (sau khi ADR 016 được duyệt):** ADR 009 §2 (mục "Một cấp"), `docs/scope.md:32`,
+- **Tài liệu (đã cập nhật khi ADR 016 được duyệt):** ADR 009 §2 (mục "Một cấp"), `docs/scope.md:32`,
   `docs/specs/009-platform-core.md:44`, `docs/domain-model.md:28`
 - **Không đổi:** `tools/mcp_google/`, danh mục connector, run snapshot, policy derivation.
 
@@ -417,7 +417,7 @@ Owner chọn làm giai đoạn 1 và 2 trước, giai đoạn 3 để sau (Q1).
 
 - **Spec 072 (PR #200):** phần danh tính đưa vào giai đoạn 2, kèm các bản sửa ở §7. Phần "tạo Template = tạo org" (Spec
   071) và clone (Spec 073) không lấy.
-- **ADR 016** thay mục "Một cấp" của ADR 009 §2. Chỉ đánh dấu ADR 009 §2 là bị thay sau khi ADR 016 được duyệt.
+- **ADR 016** thay mục "Một cấp" của ADR 009 §2 (đã đánh dấu trong ADR 009, 16/10/2026).
 - **API mới:** `/admin/spaces/*`; `template_id` trên `/admin/template-config`; lỗi `409 template_managed_by_parent`,
   `422 slot_missing`, `422 slot_invalid`. `contracts/openapi.json` và `apps/web/src/api/schema.d.ts` sinh lại.
 - **Policy:** action mới `space.manage`; `DERIVATION_VERSION` tăng nếu đổi cách dẫn grant từ `org:self`.
@@ -513,4 +513,4 @@ Owner đã trả lời ngày 16/10/2026:
 - **Q2: admin trường có được tự thêm mình vào một space không?** Không (hàng rào cứng, §6). Phương án mềm như GitHub (được
   vào, có audit, hiện trong danh sách thành viên) không chọn vì trái với câu "admin không đọc được dữ liệu trong space".
 
-Còn lại: **Project Lead** duyệt spec này và ADR 016.
+Project Lead (owner) duyệt spec này và ADR 016 ngày 16/10/2026. Không còn câu hỏi mở.

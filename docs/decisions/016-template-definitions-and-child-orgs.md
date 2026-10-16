@@ -1,11 +1,11 @@
 # ADR 016 — Định nghĩa Template tách khỏi org; org cha mở org con (space) ghim version
 
-- Trạng thái: Proposed
+- Trạng thái: Accepted — Project Lead duyệt 16/10/2026 (trong thread); văn bản chờ review PR
 - Ngày soạn: 16/10/2026
 - Decision owner: Project Lead
-- Người/ngày phê duyệt: owner repo đồng ý 16/10/2026 (trong thread); chờ Project Lead
+- Người/ngày phê duyệt: Project Lead (Hoang Phong, cũng là owner repo), 16/10/2026 (trong thread)
 - Spec liên quan: [Spec 087](../specs/087-template-definitions-and-spaces.md); thay mục "Một cấp" của
-  [ADR 009 §2](009-platform-first-scope-reset.md) sau khi được duyệt; liên quan [ADR 011](011-tool-platform-and-connector-framework.md)
+  [ADR 009 §2](009-platform-first-scope-reset.md); liên quan [ADR 011](011-tool-platform-and-connector-framework.md)
   (D3 credential) và [ADR 010](010-knowledge-retrieval-strategies.md) (corpus theo Template)
 
 ## Bối cảnh
@@ -121,8 +121,8 @@ giữ tài khoản.
 
 - **Thay mục "Một cấp" của [ADR 009 §2](009-platform-first-scope-reset.md).** Các mục khác của ADR 009 §2 giữ nguyên:
   khai báo role chứ không cấp quyền cho người cụ thể, DB là nguồn sự thật sau lần seed đầu, Template không chứa code hay
-  credential. Chỉ đánh dấu mục đó là bị thay sau khi ADR này được duyệt; khi đó cập nhật `docs/scope.md`,
-  `docs/specs/009-platform-core.md` và `docs/domain-model.md` theo danh sách trong Spec 087.
+  credential. Đã đánh dấu mục đó là bị thay trong ADR 009 và cập nhật `docs/scope.md`,
+  `docs/specs/009-platform-core.md`, `docs/domain-model.md` (16/10/2026).
 - **Thay một phần PR #200:** Spec 071 (tạo Template = tạo org) và Spec 073 (clone) không lấy. Phần danh tính nhiều org của
   Spec 072 được đưa vào Spec 087 §7, kèm các bản sửa.
 - **Phụ thuộc** [Spec 084](../specs/084-artifact-naming.md) (đã merge): dùng tên artifact.
