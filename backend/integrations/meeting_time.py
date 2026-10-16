@@ -35,6 +35,7 @@ from integrations.mcp_client import McpCallError
 from integrations.mcp_directory import DirectoryError, load_directory
 from persistence.audit import append_audit
 from persistence.google_identities import invitees
+from persistence.orgs import root_org
 from persistence.schema import principals, runs
 from persistence.user_preferences import freebusy_sharing
 from runtime_config import ConfigurationError, MeetingSettings, clock_minutes, meeting_settings
@@ -216,18 +217,19 @@ class MeetingTimePort:
                     principals.c.kind == "user", principals.c.status == "active"))}
             by_principal = {item.principal_id: item for item in invitees(conn, org).values()}
             sharing = freebusy_sharing(conn, org, [item for item in wanted if item in by_principal])
+            connection = root_org(conn, org)  # Spec 087 §8: tài khoản Google cá nhân nằm ở org gốc
         not_invitable = [{"principal_id": item, "reason": "not_in_org" if item not in people else "no_google_email"}
                          for item in wanted if item not in by_principal]
         invited = [by_principal[item] for item in wanted if item in by_principal]
         notes: list[str] = []
         try:
-            connected = {account.subject for account in linked_subjects(entry, org) if account.status == "connected"}
+            connected = {account.subject for account in linked_subjects(entry, connection) if account.status == "connected"}
             subjects = [requester, *(item.principal_id for item in invited
                                      if sharing.get(item.principal_id) and item.principal_id in connected)]
             zone = settings.timezone
             low = datetime.combine(window.first_day, time(0), tzinfo=ZoneInfo(zone))
             high = datetime.combine(window.last_day + timedelta(days=1), time(0), tzinfo=ZoneInfo(zone))
-            answers = freebusy(entry, org, subjects, time_min=low.isoformat(), time_max=high.isoformat(),
+            answers = freebusy(entry, connection, subjects, time_min=low.isoformat(), time_max=high.isoformat(),
                                timezone=zone)
         except McpCallError:
             subjects, answers = [], {}

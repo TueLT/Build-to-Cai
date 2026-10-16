@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import Field, StringConstraints
 
 from api.schemas.common import CommandModel, ContractModel, UtcDatetime
+from api.schemas.corpora import CorpusRefreshReceipt
 from api.schemas.template_config import MemberSlug
 
 SpaceStatus = Literal["active", "disabled"]
@@ -108,3 +109,10 @@ class SpaceReceipt(ContractModel):
     template_version: int = Field(ge=1)
     digest: str = Field(min_length=1)
     disabled_agents: list[MemberSlug]
+
+
+class SpaceCorporaReceipt(ContractModel):
+    """Kết quả làm mới corpus Drive của space (tóm tắt từng corpus, không có nội dung)."""
+
+    org_id: MemberSlug
+    items: list[CorpusRefreshReceipt]

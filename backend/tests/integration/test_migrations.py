@@ -1085,3 +1085,22 @@ def test_0073_principals_key_per_org_and_lossless_downgrade(engine, alembic_conf
         command.upgrade(alembic_config, "head")
     with engine.connect() as conn:
         assert key_columns(conn) == ["principal_id", "org_id"]
+
+
+def test_0074_ticket_source_org_column(engine, alembic_config):
+    """0074 (Spec 087 §9) thêm `tickets.source_org_id` (nullable; ticket cũ NULL = gửi từ chính org); hạ cấp bỏ cột."""
+
+    def column(conn) -> bool:
+        return bool(conn.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = 'tickets'"
+                                      " AND column_name = 'source_org_id'")).scalar_one())
+
+    with engine.connect() as conn:
+        assert column(conn)
+    command.downgrade(alembic_config, "0073")
+    try:
+        with engine.connect() as conn:
+            assert not column(conn)
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert column(conn)

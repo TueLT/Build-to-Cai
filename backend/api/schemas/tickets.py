@@ -71,6 +71,9 @@ class TicketSummaryView(ContractModel):
     created_at: UtcDatetime
     updated_at: UtcDatetime
     resolved_version: int | None = None
+    # Spec 087 §9: ticket gửi từ space (org con) nằm ở hàng đợi org cha; NULL = gửi từ chính org này.
+    source_org_id: OpaqueId | None = None
+    source_org_name: str | None = None
     last_comment: TicketCommentView | None = None
 
 

@@ -68,6 +68,8 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/template-config/skill-file"),
     # Spaces (Spec 087 §6): org con của org gốc, cần space.manage.
     ("get", "/api/v1/admin/spaces"),
+    # Làm mới corpus của space (Spec 087 §6): lặp lại là làm mới lần nữa, không cần Idempotency-Key.
+    ("post", "/api/v1/admin/spaces/{org_id}/corpora/refresh"),
     # Yêu cầu sửa Template (Spec 058): danh sách cần admin.view hoặc template.propose.
     ("get", "/api/v1/template-changes"),
     # Spec 058: Ẩn/bỏ ẩn yêu cầu đã xử lý là idempotent, không cần Idempotency-Key.
@@ -349,6 +351,7 @@ IMPLEMENTED = {
     ("post", "/api/v1/admin/spaces"),
     ("patch", "/api/v1/admin/spaces/{org_id}"),
     ("put", "/api/v1/admin/spaces/{org_id}/members"),
+    ("post", "/api/v1/admin/spaces/{org_id}/corpora/refresh"),
     ("get", "/api/v1/template-changes"),
     ("post", "/api/v1/template-changes"),
     ("put", "/api/v1/template-changes/{proposal_id}/dismissal"),

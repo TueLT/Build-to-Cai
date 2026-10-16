@@ -174,6 +174,14 @@ export interface paths {
      */
     patch: operations["update_space"];
   };
+  "/api/v1/admin/spaces/{org_id}/corpora/refresh": {
+    /**
+     * Refresh Space Corpora
+     * @description Nạp lại mọi corpus Drive của space bằng tài khoản Google của org gốc (§8); trả tóm tắt từng corpus (số tài liệu,
+     * lỗi), không trả nội dung. Audit `space.corpora_refreshed` ở cả hai org.
+     */
+    post: operations["refresh_space_corpora"];
+  };
   "/api/v1/admin/spaces/{org_id}/members": {
     /**
      * Put Space Members
@@ -5828,6 +5836,16 @@ export interface components {
       /** Title */
       title?: string | null;
     };
+    /**
+     * SpaceCorporaReceipt
+     * @description Kết quả làm mới corpus Drive của space (tóm tắt từng corpus, không có nội dung).
+     */
+    SpaceCorporaReceipt: {
+      /** Items */
+      items: components["schemas"]["CorpusRefreshReceipt"][];
+      /** Org Id */
+      org_id: string;
+    };
     /** SpaceMemberInput */
     SpaceMemberInput: {
       /**
@@ -6703,6 +6721,10 @@ export interface components {
       ref: string;
       /** Resolved Version */
       resolved_version?: number | null;
+      /** Source Org Id */
+      source_org_id?: string | null;
+      /** Source Org Name */
+      source_org_name?: string | null;
       /**
        * Status
        * @enum {string}
@@ -6768,6 +6790,10 @@ export interface components {
       source?: {
         [key: string]: unknown;
       } | null;
+      /** Source Org Id */
+      source_org_id?: string | null;
+      /** Source Org Name */
+      source_org_name?: string | null;
       /**
        * Status
        * @enum {string}
@@ -8590,6 +8616,59 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["SpaceReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Refresh Space Corpora
+   * @description Nạp lại mọi corpus Drive của space bằng tài khoản Google của org gốc (§8); trả tóm tắt từng corpus (số tài liệu,
+   * lỗi), không trả nội dung. Audit `space.corpora_refreshed` ở cả hai org.
+   */
+  refresh_space_corpora: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        org_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SpaceCorporaReceipt"];
         };
       };
       /** @description Unauthorized */

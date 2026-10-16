@@ -4,6 +4,7 @@
 - Email lưu lowercase; so khớp không phân biệt hoa thường. `sub` NULL tới lần đăng nhập đầu.
 - "Mời được" (Q12) = người active của org có email Google đã nhập (`google_identities`), dù đã đăng nhập lần nào chưa:
   Google gửi lời mời theo email.
+- Spec 087 §7: email Google chỉ ghi ở org gốc; space đọc email của người mình qua org gốc.
 """
 
 from collections.abc import Iterable
@@ -12,6 +13,7 @@ from datetime import datetime
 
 from sqlalchemy import Connection, func, select, update
 
+from persistence.orgs import root_org
 from persistence.schema import google_identities, principals, user_sessions
 
 
@@ -49,20 +51,21 @@ def _identity(row) -> GoogleIdentity:
 
 
 def identities_of(conn: Connection, org_id: str, principal_ids: Iterable[str] | None = None) -> dict[str, GoogleIdentity]:
-    """Tài khoản Google theo principal của org (None = mọi người)."""
-    query = select(google_identities).where(google_identities.c.org_id == org_id)
+    """Tài khoản Google theo principal của org (None = mọi người); space đọc ở org gốc."""
+    query = select(google_identities).where(google_identities.c.org_id == root_org(conn, org_id))
     if principal_ids is not None:
         query = query.where(google_identities.c.principal_id.in_(list(principal_ids)))
     return {row.principal_id: _identity(row) for row in conn.execute(query)}
 
 
 def invitees(conn: Connection, org_id: str) -> dict[str, Invitee]:
-    """email (lowercase) → người active của org có email Google đã nhập (Q12)."""
+    """email (lowercase) → người active của org có email Google đã nhập (Q12); email của space nằm ở org gốc."""
     rows = conn.execute(
         select(google_identities.c.principal_id, google_identities.c.email, principals.c.display_name)
-        .join(principals, (principals.c.org_id == google_identities.c.org_id)
+        .join(principals, (principals.c.org_id == org_id)
               & (principals.c.principal_id == google_identities.c.principal_id))
-        .where(google_identities.c.org_id == org_id, principals.c.status == "active", principals.c.kind == "user")
+        .where(google_identities.c.org_id == root_org(conn, org_id), principals.c.status == "active",
+               principals.c.kind == "user")
     ).all()
     return {row.email: Invitee(principal_id=row.principal_id, display_name=row.display_name, email=row.email)
             for row in rows}

@@ -149,10 +149,15 @@ def test_native_rules_carry_the_link_rule_with_types_and_pages():
 def conn():
     engine = create_engine("sqlite://")
     with engine.begin() as connection:
-        connection.execute(text("CREATE TABLE tickets (ticket_id TEXT PRIMARY KEY, org_id TEXT, number INTEGER)"))
+        connection.execute(text(
+            "CREATE TABLE tickets (ticket_id TEXT PRIMARY KEY, org_id TEXT, number INTEGER, source_org_id TEXT)"))
+        connection.execute(text("CREATE TABLE orgs (org_id TEXT PRIMARY KEY, parent_org_id TEXT)"))
         connection.execute(text(
             "CREATE TABLE conversations (conversation_id TEXT PRIMARY KEY, org_id TEXT, deleted_at TIMESTAMP)"))
-        connection.execute(text("INSERT INTO tickets VALUES ('t1', 'org-a', 3), ('t2', 'org-b', 7)"))
+        connection.execute(text("INSERT INTO orgs VALUES ('org-a', NULL), ('org-a-lop', 'org-a')"))
+        # T-9: ticket space `org-a-lop` gửi, lưu ở hàng đợi org-a (Spec 087 §9).
+        connection.execute(text("INSERT INTO tickets VALUES ('t1', 'org-a', 3, NULL), ('t2', 'org-b', 7, NULL), "
+                                "('t3', 'org-a', 9, 'org-a-lop')"))
         connection.execute(text(
             "INSERT INTO conversations VALUES ('conv_a', 'org-a', NULL), ('conv_b', 'org-b', NULL), "
             "('conv_gone', 'org-a', '2026-10-01 00:00:00')"))
@@ -166,6 +171,10 @@ def test_message_links_keep_only_tickets_and_conversations_of_the_org(conn):
     assert sanitize_message_links(conn, "org-a", body) == (
         "[T-3](cai:ticket/3) T-7 T-999 [a](cai:conversation/conv_a) b xóa [Role](cai:page/admin/roles) việc "
         "[web](https://x.test)")
+
+
+def test_space_keeps_only_tickets_it_sent_to_the_parent_queue(conn):
+    assert sanitize_message_links(conn, "org-a-lop", "[T-9](cai:ticket/9) [T-3](cai:ticket/3)") == "[T-9](cai:ticket/9) T-3"
 
 
 def test_message_without_cai_links_is_returned_unchanged(conn):

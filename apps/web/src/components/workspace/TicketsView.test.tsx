@@ -45,7 +45,8 @@ function handler(options: { manage?: boolean } = {}) {
     if (url.includes('/api/v1/tickets/4')) return jsonResponse({ ...DETAIL, number: 4, ref: 'T-4', excerpt: null, comments: [] });
     if (url.includes('/api/v1/tickets')) {
       const others = manage ? [{ ...SUMMARY, ticket_id: 'tkt_2', number: 2, ref: 'T-2', title: 'Xin quyền xem A03', type: 'access',
-        created_by: 'user-sample-director', created_by_name: 'Giám đốc mẫu' }] : [];
+        created_by: 'user-sample-director', created_by_name: 'Giám đốc mẫu', source_org_id: 'org-sample-lop-a',
+        source_org_name: 'Lớp A' }] : [];
       return jsonResponse({ items: [SUMMARY, ...others], can_create: !manage, can_manage: manage,
         area_options: manage ? [] : [{ area: 'agent:sample-orchestrator', label: 'Điều phối mẫu' }] });
     }
@@ -107,12 +108,13 @@ describe('TicketsView (Spec 065 §7)', () => {
       description: 'Cần báo cáo tồn kho theo tuần.' });
   });
 
-  it('người xử lý (ticket.manage): thấy mọi ticket kèm người gửi, đổi trạng thái gửi PUT', async () => {
+  it('người xử lý (ticket.manage): thấy mọi ticket kèm người gửi và space gửi, đổi trạng thái gửi PUT', async () => {
     const stub = stubFetch(handler({ manage: true }));
     render(<TicketsView devUser={ADMIN} selected={3} onSelect={vi.fn()} />);
     const list = await screen.findByRole('list', { name: 'Danh sách ticket' });
     expect(within(list).getAllByRole('button')).toHaveLength(2);
     expect(list).toHaveTextContent('Giám đốc mẫu');
+    expect(list).toHaveTextContent('Từ space Lớp A'); // Spec 087 §9: ticket gửi từ space
     expect(screen.queryByRole('button', { name: 'Tạo ticket' })).not.toBeInTheDocument();
     const detail = await screen.findByTestId('ticket-detail');
     const select = await within(detail).findByRole('button', { name: 'Trạng thái' });

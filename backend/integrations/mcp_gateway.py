@@ -254,8 +254,11 @@ class McpToolGateway:
 
     def __init__(self, template: Template, *, permits: AccessCheck, audit: Callable[[ToolCallAudit], None],
                  settings: McpSettings | None = None, environment: str | None = None, files: Any = None,
-                 subject_of: Callable[[str], str | None] | None = None, memos: Any = None) -> None:
+                 subject_of: Callable[[str], str | None] | None = None, memos: Any = None,
+                 connection_org: str | None = None) -> None:
         self._template = template
+        # Spec 087 §8: org gửi lên server MCP (`X-Cai-Org-Id`) là org gốc; space dùng tài khoản của org cha.
+        self._connection_org = connection_org or template.org_id
         self._permits = permits
         self._audit = audit
         self._settings = settings
@@ -394,7 +397,7 @@ class McpToolGateway:
         except McpCallError as error:
             return unavailable(error.code, decision="deny")
         try:
-            target = resolve_server(params, environment=self._environment, org_id=self._template.org_id,
+            target = resolve_server(params, environment=self._environment, org_id=self._connection_org,
                                     allowed_folders=scope.values, scope_header=scope.header)
             if target.origin != manifest.server_origin:
                 return unavailable("tool_drift", decision="deny")
@@ -523,7 +526,7 @@ class McpToolGateway:
         try:
             if effect_key is not None:
                 check_write_allowed(params)
-            target = resolve_server(params, environment=self._environment, org_id=self._template.org_id,
+            target = resolve_server(params, environment=self._environment, org_id=self._connection_org,
                                     subject_id=subject_id,
                                     allowed_folders=scope.values, scope_header=scope.header)
             if target.origin != manifest.server_origin:

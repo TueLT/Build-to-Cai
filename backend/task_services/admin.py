@@ -26,6 +26,7 @@ from governance.auth.context import ExecutionContext
 from integrations.mcp_client import McpCallError, allowed_origins, directory_entry, entry_limits
 from integrations.mcp_probe import ConnectorProbe, ProbeResult
 from persistence.audit import TOOL_CALL_EVENT
+from persistence.orgs import root_org
 from persistence.schema import audit_events, decisions, proposals, runs, template_current, template_versions, turn_requests
 import logging
 import threading
@@ -583,12 +584,14 @@ class AdminServices:
         bindings = [binding for binding in template.tools if binding.connector == "mcp"]
 
         probes: dict[tuple[str, str | None], ProbeResult] = {}
+        with self._engine.connect() as conn:
+            connection = root_org(conn, org_id)  # Spec 087 §8: space gọi MCP bằng org gốc
         tools = []
         for binding in bindings:
             params = McpParams.model_validate(binding.params)
             key = (params.server_ref, params.auth_ref)
             if key not in probes:
-                probes[key] = self._probe.check(org_id, params)
+                probes[key] = self._probe.check(connection, params)
             result = probes[key]
             manifest = manifests.get(binding.tool_id)
             drift, reason = _drift(manifest, params, result)

@@ -59,6 +59,7 @@ from integrations.mcp_directory import DirectoryEntry, DirectoryError, load_dire
 from integrations.mcp_probe import ConnectorProbe
 from persistence.audit import append_audit
 from persistence.google_identities import identities_of
+from persistence.orgs import root_org
 from persistence.schema import idempotency_keys
 from runtime_config import ConfigurationError, demo_features_allowed
 from task_services.platform import Conflict, Denied, NotFound
@@ -129,6 +130,11 @@ class ConnectorServices:
             raise NotFound(connector_id)
         return entry
 
+    def _connection_org(self, org_id: str) -> str:
+        """Org kết nối (Spec 087 §8): tài khoản org và tài khoản cá nhân nằm ở org gốc; space dùng chung."""
+        with self.engine.connect() as conn:
+            return root_org(conn, org_id)
+
     def _current(self, org_id: str) -> tuple[int, Template]:
         with self.engine.connect() as conn:
             pin = current_pin(conn, org_id)
@@ -141,12 +147,13 @@ class ConnectorServices:
     def listing(self, caller: str) -> dict[str, Any]:
         context = self._manage(caller, _read_digest("connector.list", "*"))
         version, template = self._current(context.org_id)
+        connection = self._connection_org(context.org_id)
         items = []
         for entry in self._directory().connectors:
             bound = owned_tool_ids(template, entry)
             params = McpParams(server_ref=f"{DIRECTORY_REF_PREFIX}{entry.connector_id}", remote_tool="status",
                                auth_ref=entry.auth_ref, risk_tier=entry.risk_tier)
-            probe = self._probe.check(context.org_id, params)
+            probe = self._probe.check(connection, params)
             items.append({
                 "connector_id": entry.connector_id, "name": entry.name, "description": entry.description,
                 "origin": entry.origin, "risk_tier": entry.risk_tier, "enabled": bool(bound),
@@ -159,7 +166,7 @@ class ConnectorServices:
                            "binding_scope": _binding_scope(template, tool_id)}
                           for tool_id in bound],
                 "reachability": probe.reachability, "error_code": probe.error_code, "latency_ms": probe.latency_ms,
-                "checked_at": probe.checked_at, "account": _account_view(entry, context.org_id),
+                "checked_at": probe.checked_at, "account": _account_view(entry, connection),
                 "allow_write": entry.allow_write, "limits": entry_limits(entry),
                 "scope_kind": entry.resource_scope.kind if entry.resource_scope else None,
                 "scope_required": bool(entry.resource_scope and entry.resource_scope.required),
@@ -173,7 +180,7 @@ class ConnectorServices:
         params = McpParams(server_ref=f"{DIRECTORY_REF_PREFIX}{entry.connector_id}", remote_tool="discover",
                            auth_ref=entry.auth_ref, risk_tier=entry.risk_tier)
         try:
-            target = resolve_server(params, org_id=org_id)
+            target = resolve_server(params, org_id=self._connection_org(org_id))
             check_egress(target)
             return target.origin, list_tools(target, connector_settings(params))
         except McpCallError as error:
@@ -189,7 +196,7 @@ class ConnectorServices:
             raise ApiError(422, "connector_oauth_unsupported",
                            f"Connector '{connector_id}' không có luồng kết nối tài khoản (org_oauth) trong danh mục.")
         try:
-            url = start_link(entry, context.org_id, return_hint=connector_id)
+            url = start_link(entry, self._connection_org(context.org_id), return_hint=connector_id)
         except McpCallError as error:
             raise _api_error(error) from None
         return {"connector_id": connector_id, "authorization_url": url}
@@ -200,7 +207,8 @@ class ConnectorServices:
         """Spec 057 (sửa 06/10/2026): email Google đã liên kết của người dùng (`google_identities`, §2) — tài khoản
         bắt buộc khi kết nối tài khoản cá nhân. Người chưa liên kết (người mẫu) → None, như trước."""
         with self.engine.connect() as conn:
-            identity = identities_of(conn, org_id, [principal_id]).get(principal_id)
+            # Email Google chỉ ghi ở org gốc (Spec 087 §7).
+            identity = identities_of(conn, root_org(conn, org_id), [principal_id]).get(principal_id)
         return identity.email if identity is not None else None
 
     def my_listing(self, caller: str) -> dict[str, Any]:
@@ -208,6 +216,7 @@ class ConnectorServices:
         context = self._self(caller, Action.IDENTITY_READ, _read_digest("connector.my.list", "*"))
         version, template = self._current(context.org_id)
         subject = context.initiator_user_id
+        connection = self._connection_org(context.org_id)
         items = []
         for entry in self._directory().connectors:
             if not entry.user_oauth:
@@ -217,7 +226,7 @@ class ConnectorServices:
                 "connector_id": entry.connector_id, "name": entry.name, "description": entry.description,
                 "risk_tier": entry.risk_tier, "allow_write": entry.allow_write, "enabled": bool(bound),
                 "tool_ids": sorted(bound),
-                "account": _my_account_view(entry, context.org_id, subject),
+                "account": _my_account_view(entry, connection, subject),
             })
         return {"template_version": version, "subject": subject, "items": items,
                 "expected_email": self._expected_email(context.org_id, subject)}
@@ -232,7 +241,8 @@ class ConnectorServices:
                            f"Connector '{connector_id}' không có luồng kết nối tài khoản cá nhân (user_oauth).")
         expected = self._expected_email(context.org_id, context.initiator_user_id)
         try:
-            url = start_link(entry, context.org_id, return_hint=connector_id, subject=context.initiator_user_id,
+            url = start_link(entry, self._connection_org(context.org_id), return_hint=connector_id,
+                             subject=context.initiator_user_id,
                              expected_email=expected)
         except McpCallError as error:
             raise _api_error(error) from None
@@ -260,12 +270,13 @@ class ConnectorServices:
                           if item.user_oauth and owned_tool_ids(template, item)), None)
             if entry is None or not demo_features_allowed():
                 return None
-            status = account_status(entry, context.org_id, subject=principal_id)
+            connection = self._connection_org(context.org_id)
+            status = account_status(entry, connection, subject=principal_id)
             if status.status not in ("not_connected", "reauth_required"):
                 return None
             context = self._self(principal_id, Action.IDENTITY_LINK,
                                  _read_digest("connector.my.link", entry.connector_id))
-            url = start_link(entry, context.org_id, return_hint=entry.connector_id, subject=principal_id,
+            url = start_link(entry, connection, return_hint=entry.connector_id, subject=principal_id,
                              expected_email=expected_email, return_path=return_path)
             self._audit_link_started(context, principal_id, entry)
             return url
@@ -282,11 +293,12 @@ class ConnectorServices:
             raise ApiError(422, "connector_oauth_unsupported",
                            f"Connector '{connector_id}' không có luồng kết nối tài khoản cá nhân (user_oauth).")
         subject = context.initiator_user_id
-        status = account_status(entry, context.org_id, subject=subject)
+        connection = self._connection_org(context.org_id)
+        status = account_status(entry, connection, subject=subject)
         if status.status == "not_connected":
             raise NotFound(f"{connector_id}:{subject}")
         try:
-            result = unlink(entry, context.org_id, subject=subject)
+            result = unlink(entry, connection, subject=subject)
         except McpCallError as error:
             raise _api_error(error) from None
         if not result.applicable:
@@ -298,7 +310,7 @@ class ConnectorServices:
                          decision="allow", reason_code="revoked" if result.revoked else "unlink_failed",
                          connector="mcp", target_origin=entry.origin)
         return {"connector_id": connector_id, "revoked": result.revoked,
-                "account": _my_account_view(entry, context.org_id, subject)}
+                "account": _my_account_view(entry, connection, subject)}
 
     def preview(self, caller: str, connector_id: str) -> dict[str, Any]:
         context = self._manage(caller, _read_digest("connector.preview", connector_id))
