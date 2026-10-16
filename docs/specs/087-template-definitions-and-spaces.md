@@ -3,7 +3,7 @@
 - Trạng thái: **Draft.** Owner đã trả lời các câu hỏi thiết kế ngày 16/10/2026 (mục [Đã chốt](#đã-chốt-với-owner-16102026)).
   Còn [câu hỏi mở](#câu-hỏi-mở) cho owner, và cần Project Lead duyệt kèm [ADR 016](../decisions/016-template-definitions-and-child-orgs.md),
   vì spec đảo mục "Một cấp" của [ADR 009 §2](../decisions/009-platform-first-scope-reset.md).
-- Issue/PR: bổ sung liên kết
+- Issue/PR: PR #209 (spec + ADR, chưa có code)
 - Owner và nhóm phối hợp: BE + FE + AI/Template
 - Người/ngày phê duyệt: chưa có
 - Bước trong Scope: bước 4 (Template, member, assignment). Theo AGENTS.md, bước này cần spec được duyệt trước khi code.
