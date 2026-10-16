@@ -254,8 +254,9 @@ lọc.
   tick song song → một request.
 - `backend/tests/unit/test_effect_task_result_turn.py` (cờ chỉ ghi khi bật, từ chối trên `kind: tool`, câu cố định),
   `test_green_sm_template.py` (chỉ `task_assign` bật cờ), `test_migrations.py` (0070).
-- `npm run test:api` (toàn bộ backend, gồm integration): 2307 passed, 3 skipped (trước khi thêm test chế độ duyệt; test
-  này pass riêng). `npm test`: 780 passed. `npm run typecheck`, `npm run build`: pass.
+- Sau khi merge main (PR #197, #205): `npm run test:api` (toàn bộ backend, gồm integration) 2360 passed, 3 skipped,
+  1 failed do thư mục `__pycache__` cũ trong checkout (file đó pass 24/24 trên checkout sạch); `npm test` 840 passed;
+  `npm run typecheck`, `npm run build`: pass.
 
 Chưa chạy:
 
