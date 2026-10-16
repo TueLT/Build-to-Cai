@@ -41,10 +41,16 @@ def _emitted() -> list[tuple[str, str, str | None]]:
             kind = None
             if isinstance(audience, ast.Dict) and len(audience.keys) == 1 and isinstance(audience.keys[0], ast.Constant):
                 kind = AUDIENCE_KIND.get(audience.keys[0].value, audience.keys[0].value)
+            payload = keywords.get("payload")
+            if isinstance(payload, ast.Dict) and all(isinstance(key, ast.Constant) for key in payload.keys):
+                PAYLOAD_KEYS.append((f"{path.relative_to(BACKEND).as_posix()}:{node.lineno}", event_type.value,
+                                     {key.value for key in payload.keys}))
             found.append((f"{path.relative_to(BACKEND).as_posix()}:{node.lineno}", event_type.value, kind))
     return found
 
 
+# (file:dòng, event_type, khóa) của lời gọi có payload là dict literal.
+PAYLOAD_KEYS: list[tuple[str, str, set[str]]] = []
 EMITTED = _emitted()
 
 
@@ -59,6 +65,15 @@ def test_every_emitted_event_has_wire_model_and_matching_access_rule(where, even
     assert event_type in EVENT_ACCESS, f"{where}: {event_type} chưa có luật quyền stream"
     # Audience phải là dạng stream hiểu và khớp luật quyền, nếu không event bị lọc bỏ với mọi viewer.
     assert audience_kind == EVENT_ACCESS[event_type].audience_kind, f"{where}: audience {audience_kind}"
+
+
+@pytest.mark.parametrize(("where", "event_type", "keys"), PAYLOAD_KEYS)
+def test_every_literal_payload_has_the_wire_fields(where, event_type, keys):
+    """Payload thiếu field bắt buộc của wire model thì stream bỏ event với mọi viewer (`wire_validation_failed`).
+    `version` không cần: stream lấy từ aggregate_version."""
+    fields = EVENT_MODELS[event_type].model_fields["payload"].annotation.model_fields
+    required = {name for name, info in fields.items() if info.is_required()} - {"version"}
+    assert required <= keys, f"{where}: {event_type} thiếu {sorted(required - keys)}"
 
 
 def test_build_wire_event_reports_drop_reason():
