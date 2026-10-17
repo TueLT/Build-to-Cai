@@ -7,6 +7,7 @@ import type {
   ChoiceAnswerCommand,
   ConversationFileView,
   DebateJudgmentCommand,
+  EffectStatus,
   Message,
   ConversationView as ConversationResource,
   PlanView,
@@ -1046,9 +1047,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     && !isPlanMessage(message) ? [message.run_id] : [])));
   /** Phản hồi #3 (backend thôi gửi "Đã chuyển việc…" khi run đã có phiếu/mục tự duyệt): kết quả effect ngay trên thẻ —
    * việc giao cho người: "Đã gửi cho <tên> · chờ <tên> nhận" (đồng hồ tĩnh) / "<tên> đã nhận việc" / "<tên> đã xong";
-   * effect khác: "Đang thực hiện" khi run chưa xong (Spec 081), "✓ Đã thực hiện" khi run xong. Run lỗi/hủy hoặc chưa tải:
-   * không có kết quả. Mỗi kết quả là một dòng trạng thái (`StatusLine`); quyết định nối sau ở `OutcomeStatus`. */
-  const effectOutcome = (runId: string | null | undefined): OutcomeLine[] => {
+   * effect khác theo trạng thái effect của chính phiếu (`effectStatus`): "✓ Đã thực hiện" khi effect xong, "✕ Không thực
+   * hiện được" khi effect lỗi (dù run sau đó vẫn xong), "Chờ cấp quyền", "Chưa rõ kết quả"; effect chưa tới bước áp thì
+   * "Đang thực hiện" khi run chưa xong (Spec 081). Phiếu không có effect (vd duyệt bước): "✓ Đã thực hiện" khi run xong.
+   * Run lỗi/hủy hoặc chưa tải: không có kết quả. Mỗi kết quả là một dòng trạng thái (`StatusLine`); quyết định nối sau ở
+   * `OutcomeStatus`. */
+  const effectOutcome = (runId: string | null | undefined, effectStatus?: EffectStatus | null): OutcomeLine[] => {
     if (!runId) return [];
     const handoffTasks = userTasksByRun.get(runId) ?? [];
     if (handoffTasks.length) {
@@ -1065,8 +1069,20 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         return { key: task.task_id, testId: 'handoff-status', status: task.status, tone: 'neutral', mark, text };
       });
     }
+    if (effectStatus === 'failed') {
+      return [{ key: 'failed', testId: 'effect-outcome', status: 'failed', tone: 'danger',
+        mark: <span aria-hidden="true">✕</span>, text: t('chat.outcome.failed') }];
+    }
+    if (effectStatus === 'waiting_access') {
+      return [{ key: 'waiting-access', testId: 'effect-outcome', status: 'waiting_access', tone: 'neutral',
+        mark: <WaitClock />, text: t('chat.outcome.waitingAccess') }];
+    }
+    if (effectStatus === 'unconfirmed') {
+      return [{ key: 'unconfirmed', testId: 'effect-outcome', status: 'unconfirmed', tone: 'muted',
+        mark: <span aria-hidden="true">?</span>, text: t('chat.outcome.unconfirmed') }];
+    }
     const status = runs[runId]?.status;
-    if (status === 'succeeded') {
+    if (effectStatus === 'succeeded' || (!effectStatus && status === 'succeeded')) {
       return [{ key: 'applied', testId: 'effect-outcome', status: 'done', tone: 'success',
         mark: <span aria-hidden="true">✓</span>, text: t('chat.outcome.applied') }];
     }
@@ -1149,7 +1165,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     if (message.kind === 'auto_approval') {
       // Kết quả của effect nằm trên thẻ phiếu nếu run có tin phiếu; không có thì trên chính mục tự duyệt.
       return { body: <AutoApprovalNote message={message}
-        outcome={message.run_id && approvalRuns.has(message.run_id) ? [] : effectOutcome(message.run_id)} />, label };
+        outcome={message.run_id && approvalRuns.has(message.run_id) ? []
+          : effectOutcome(message.run_id, message.auto_approval?.effect_status)} />, label };
     }
     if (fromAgent && message.kind === 'progress') {
       return {
@@ -1273,7 +1290,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
        Không có kết quả (từ chối, yêu cầu sửa, kế hoạch, run lỗi/hủy): quyết định đứng đầu dòng — "✕ Bạn đã từ chối". Nhãn
        theo quyết định của chính phiếu (`message.decision`, Spec 054 §6), không theo lần chờ hiện tại của run. */
     const decisionLine = decision ? (
-      <OutcomeStatus outcome={decision.choice === 'approve' && !isPlanMessage(message) ? effectOutcome(message.run_id) : []}
+      <OutcomeStatus outcome={decision.choice === 'approve' && !isPlanMessage(message)
+        ? effectOutcome(message.run_id, decision.effect_status) : []}
         decision={{
           testId: 'decision-status', status: decision.choice,
           head: { ...DECISION_MARK[decision.choice], text: (

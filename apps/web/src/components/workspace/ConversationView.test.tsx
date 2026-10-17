@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { ApiError, type Message, type RequestView, type RunView } from '../../api/client';
+import { ApiError, type EffectStatus, type Message, type RequestView, type RunView } from '../../api/client';
 import { DEV_PERSONAS } from '../../api/identities';
 import { WithDirectory, MANAGER, task } from '../../test/fixtures';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
@@ -1891,6 +1891,13 @@ describe('ConversationView — cho ai (Spec 055 §3)', () => {
     expect(within(screen.getByTestId('auto-approval-note')).getByTestId('effect-outcome'))
       .toHaveTextContent(/^✓Đã thực hiện·tự duyệt theo quy tắc của bạn·Xem lý do$/);
     unmount();
+    // Effect đã tự duyệt mà lỗi khi áp: không báo "Đã thực hiện" dù run xong.
+    const failed = view({ conversation: roomConversation, room: ROOM, history: [mine, { ...autoNote,
+      auto_approval: { ...autoNote.auto_approval!, effect_status: 'failed' } }],
+      requests: [{ ...REQUEST, status: 'finished' } as RequestView], runs: { 'run-1': run({ status: 'succeeded' }) } });
+    expect(within(screen.getByTestId('auto-approval-note')).getByTestId('effect-outcome'))
+      .toHaveTextContent(/^✕Không thực hiện được·tự duyệt theo quy tắc của bạn·Xem lý do$/);
+    failed.unmount();
     view({ conversation: roomConversation, room: ROOM, history: [mine, autoNote],
       requests: [{ ...REQUEST, status: 'finished' } as RequestView], runs: { 'run-1': run({ status: 'succeeded' }) },
       tasks: [task({ task_id: 't-2', source_run_id: 'run-1', assignee_ref: OTHER, status: 'in_progress' })] });
@@ -1956,6 +1963,33 @@ describe('Spec 081: quyết định của phiếu ở dòng trạng thái cuối
     update(decided('approve', 'failed'));
     expect(within(card()).getByTestId('decision-status')).toHaveTextContent(/^✓Bạn đã duyệt$/);
     expect(within(card()).queryByTestId('effect-outcome')).toBeNull();
+  });
+
+  it('dòng kết quả theo trạng thái effect của phiếu, không theo run: effect lỗi khi áp → "✕ Không thực hiện được" dù run xong', () => {
+    const withEffect = (effect_status: EffectStatus, status: RunView['status'] = 'succeeded') => ({
+      history: [USER_MESSAGE, approval({ decision: { ...decision('approve'), effect_status } })], requests: [REQUEST],
+      runs: { 'run-1': run({ status }) } });
+    const { update } = view(withEffect('failed'));
+    let line = within(card()).getByTestId('effect-outcome');
+    expect(line).toHaveAttribute('data-status', 'failed');
+    expect(line).toHaveTextContent(/^✕Không thực hiện được·bạn đã duyệt$/);
+    expect(card()).not.toHaveTextContent('Đã thực hiện');
+
+    // Effect đã xong rồi run mới lỗi: việc đã làm vẫn báo "Đã thực hiện".
+    update(withEffect('succeeded', 'failed'));
+    expect(within(card()).getByTestId('effect-outcome')).toHaveTextContent(/^✓Đã thực hiện·bạn đã duyệt$/);
+
+    update(withEffect('waiting_access'));
+    line = within(card()).getByTestId('effect-outcome');
+    expect(line).toHaveAttribute('data-status', 'waiting_access');
+    expect(line).toHaveTextContent(/Chờ cấp quyền·bạn đã duyệt$/);
+
+    update(withEffect('unconfirmed'));
+    expect(within(card()).getByTestId('effect-outcome')).toHaveTextContent(/^\?Chưa rõ kết quả·bạn đã duyệt$/);
+
+    // Effect đang chạy, run chưa xong: "Đang thực hiện".
+    update(withEffect('executing', 'running'));
+    expect(within(card()).getByTestId('effect-outcome')).toHaveTextContent(/^●Đang thực hiện·bạn đã duyệt$/);
   });
 
   it('phòng: người A quyết định, người B xem → B thấy tên A ("✓ Đã thực hiện · <A> đã duyệt", "✕ <A> đã từ chối")', () => {

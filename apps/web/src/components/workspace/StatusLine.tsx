@@ -9,10 +9,11 @@ import type { DecisionChoice } from '../../api/client';
  * bằng "·".
  */
 
-export type StatusTone = 'success' | 'neutral' | 'muted';
+export type StatusTone = 'success' | 'danger' | 'neutral' | 'muted';
 
 const TONE: Record<StatusTone, string> = {
   success: 'text-[var(--green)]',
+  danger: 'text-[var(--red)]',
   neutral: 'text-[var(--foreground)]',
   muted: 'text-[var(--muted-foreground)]',
 };
@@ -28,7 +29,7 @@ export const DECISION_MARK: Record<DecisionChoice, Pick<StatusHead, 'mark' | 'to
   revise: { mark: <span aria-hidden="true">↺</span>, tone: 'muted' },
 };
 
-/** Một dòng kết quả của effect: việc giao cho người, "Đang thực hiện" hoặc "Đã thực hiện". */
+/** Một dòng kết quả của effect: việc giao cho người, "Đang thực hiện", "Đã thực hiện" hoặc "Không thực hiện được". */
 export type OutcomeLine = StatusHead & { key: string; testId: string; status: string };
 
 /** Quyết định của dòng. Không có kết quả: `head` đứng đầu dòng ("✕ Bạn đã từ chối"), `rest` đi sau (vd nút "Xem lý do").

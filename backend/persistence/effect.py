@@ -414,3 +414,15 @@ def mark_interrupted_effects(conn: Connection, run_ids: list[str]) -> list[str]:
         logger.warning("effect %s của run %s đóng khi đang executing: unconfirmed, cần đối soát",
                        effect.effect_key, effect.run_id)
     return [effect.effect_key for effect in rows]
+
+
+def effect_statuses(conn: Connection, org_id: str, keys: set[tuple[str, int]]) -> dict[tuple[str, int], str]:
+    """Trạng thái effect của từng phiếu `(proposal_id, revision)` (mỗi revision một effect, `effect_key_for`) cho dòng kết
+    quả trên tin chờ duyệt / mục tự duyệt (Spec 081): phiếu đã duyệt mà effect áp lỗi thì web không báo "Đã thực hiện".
+    Phiếu chưa tới bước áp không có trong kết quả."""
+    if not keys:
+        return {}
+    rows = conn.execute(select(effects.c.proposal_id, effects.c.proposal_revision, effects.c.status).where(
+        effects.c.org_id == org_id, effects.c.proposal_id.in_({proposal_id for proposal_id, _ in keys})))
+    return {(row.proposal_id, row.proposal_revision): row.status for row in rows
+            if (row.proposal_id, row.proposal_revision) in keys}

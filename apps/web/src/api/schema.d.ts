@@ -2712,6 +2712,7 @@ export interface components {
     AutoApprovalNoteView: {
       /** Action */
       action: string;
+      effect_status?: components["schemas"]["EffectStatus"] | null;
       /** Proposal Id */
       proposal_id: string;
       /** Proposal Revision */
@@ -4299,6 +4300,7 @@ export interface components {
        * Format: date-time
        */
       decided_at: string;
+      effect_status?: components["schemas"]["EffectStatus"] | null;
       /** Proposal Id */
       proposal_id: string;
       /** Proposal Revision */

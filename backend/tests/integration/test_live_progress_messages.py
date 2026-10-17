@@ -103,6 +103,7 @@ def test_effect_wait_is_the_answer_with_report_then_shows_decision(sample, engin
     final = messages(client, headers, conversation_id)
     assert [item["kind"] for item in final] == ["message", "approval"]
     assert final[-1]["decision"]["choice"] == "approve"
+    assert final[-1]["decision"]["effect_status"] == "succeeded"  # Spec 081: effect task đã giao việc
     assert not any("Đã chuyển việc" in (item["text"] or "") for item in final)
 
 
