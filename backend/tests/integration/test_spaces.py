@@ -17,11 +17,13 @@ from sqlalchemy import select
 
 from api.main import create_app
 from harness.coordination import runner
+from harness.runtime.template_update_effect import template_update_proposal
 from knowledge.chunking import Document
 from knowledge.drive_corpus import LoadedCorpus, WorkspaceDriveLoader
 from persistence.schema import audit_events, corpus_states, notifications, orgs, principals, routines, template_defs, tickets
 from task_services.connectors import ConnectorServices
 from task_services.platform import Conflict, PlatformServices
+from task_services.template_update import problem_of
 from template.loader import load_definition_dir
 from template.people import MemberProfile
 from template.repository import current_pin, load_template, policy_repository
@@ -233,9 +235,9 @@ def test_upgrading_one_space_leaves_the_other_on_its_version(two_spaces, engine)
     assert client.get("/api/v1/agents", headers=h(TEACHER_A, a["org_id"])).status_code == 200
 
 
-def test_space_cannot_write_the_template(two_spaces):
-    """Người giữ `org-admin` trong space đọc được cấu hình nhưng mọi đường ghi định nghĩa, người và email Google trả 409;
-    không quản lý space."""
+def test_space_cannot_write_the_template(two_spaces, engine):
+    """Người giữ `org-admin` trong space đọc được cấu hình nhưng mọi đường ghi định nghĩa, người và email Google trả 409
+    (cả đề xuất `template_update` của trợ lý quản trị, Spec 090 §3); không quản lý space."""
     client, org, (a, _) = two_spaces
     version = client.get(f"{V1}", headers=h(ADMIN, org)).json()["items"][0]["template_version"]
     granted = client.put(f"{V1}/{a['org_id']}/members", headers=h(ADMIN, org), json={
@@ -259,6 +261,9 @@ def test_space_cannot_write_the_template(two_spaces):
     email = client.put(f"/api/v1/members/{TEACHER_A}/google-identity", headers=h(TEACHER_A, a["org_id"]),
                        json={"email": "gv-a@example.test"})
     assert email.status_code == 409 and email.json()["code"] == "template_managed_by_parent", email.text
+    fields = template_update_proposal({"edits": [
+        {"path": "template.yaml", "old_str": "name:", "new_str": "name:"}]})["payload"]["fields"]
+    assert problem_of(engine, a["org_id"], fields, TEACHER_A).startswith("template_managed_by_parent")
     nested = client.get(V1, headers=h(TEACHER_A, a["org_id"]))
     assert nested.status_code == 403 and "space_requires_root_org" in nested.json()["message"]
 

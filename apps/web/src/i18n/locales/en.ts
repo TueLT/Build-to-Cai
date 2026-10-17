@@ -1821,10 +1821,11 @@ export const en: Translations = {
     discard: 'Discard changes',
   },
   approval: {
-    // Spec 065 §7: `template_update` approval card (before → after diff per section).
+    // Spec 065 §7, Spec 090 §6: `template_update` approval card (before → after diff per file).
     templateUpdate: {
       title: 'Template change',
-      intro: 'Approving creates a new Template version from v{{version}}; it is applied only if the Template has not changed since and you may save these sections.',
+      intro: 'Approving applies all {{count}} files as one new Template version from v{{version}}; it is applied only if the Template has not changed since and you may save these changes.',
+      outdated: 'Old-format proposal (by section): it can no longer be applied. Reject it and ask the assistant to propose again.',
       tickets: 'Handles ticket: {{refs}}',
       note: 'Version note',
       unavailable: 'The change could not be built ({{code}}): {{message}}. Approving will fail.',

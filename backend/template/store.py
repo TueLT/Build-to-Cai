@@ -138,6 +138,14 @@ def _pinned_definition(conn: Connection, org: dict) -> dict | None:
         template_defs.c.version == org["template_version"])).scalar_one()
 
 
+def pinned_definition(conn: Connection, org_id: str) -> tuple[dict, dict[str, str]] | None:
+    """(Định nghĩa org đang ghim, giá trị slot của org); None khi org chưa có Template (Spec 090: cây file)."""
+    org = conn.execute(select(orgs).where(orgs.c.org_id == org_id)).mappings().one_or_none()
+    if org is None or org["template_id"] is None:
+        return None
+    return _pinned_definition(conn, org), dict(org["slot_values"] or {})
+
+
 def record_definition(conn: Connection, template: Template, content: dict, *, created_by: str, note: str | None,
                        definition: TemplateDefinition | None, slot_values: dict[str, str] | None) -> None:
     """Ghi định nghĩa mà bản dựng `content` dựng từ và cho org ghim nó (Spec 087 §2, §5); caller đã `lock_org`.

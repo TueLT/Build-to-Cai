@@ -108,8 +108,8 @@ xem. Ticket tạo từ trang Tickets không có trích đoạn (trừ khi ngư�
 | `ticket_read(ticket)` | Ticket + trích đoạn + bình luận | — |
 | `ticket_comment(ticket, text)` | Bình luận thay admin | Hỏi admin trong chat (skill) |
 | `ticket_update_status(ticket, status)` | Đổi trạng thái | Hỏi admin trong chat (skill) |
-| `template_read(section, id?)` | Đọc mục Template hiện hành (agents, skills, roles, AGENTS.md, triggers, …) | — |
-| `template_update(sections, note, ticket_ids)` | Đề xuất thay mục Template (§6) | **Luôn** thẻ duyệt có diff, kể cả chế độ Tự động |
+| `template_read(path?, from_line?)` | Đọc Template hiện hành dạng cây file (Spec 090; trước đó theo mục) | — |
+| `template_update(edits, note, ticket_ids)` | Đề xuất sửa file Template (§6, cơ chế theo Spec 090) | **Luôn** thẻ duyệt có diff, kể cả chế độ Tự động |
 | `admin_overview()` | Tổng quan như tab Tổng quan: run chạy/chờ/lỗi, phê duyệt chờ/hết hạn, dead letter, lỗi tool (sửa đổi 13/10/2026) | — |
 | `run_list(status?, agent_id?, root_only?, limit?)` | Run của org như tab Lượt chạy: trạng thái, agent, người yêu cầu, mã lỗi; không có input/output | — |
 | `approval_list(kind?, state?, limit?)` | Phê duyệt như tab Phê duyệt (loại, hành động, trạng thái, quyết định; không comment). Chỉ đọc: quyết định là của con người | — |
@@ -127,6 +127,9 @@ xem. Ticket tạo từ trang Tickets không có trích đoạn (trừ khi ngư�
 
 ## 6. `template_update` — áp thay đổi Template
 
+> Sửa đổi 17/10/2026: cơ chế đề xuất và áp thay bởi [Spec 090](090-admin-assistant-template-files.md) (sửa file như
+> `template:export` + `people.yaml`, một đề xuất = một thẻ = một version, áp nguyên tử). Luật duyệt của mục này giữ nguyên.
+
 - Phạm vi: **mọi mục** mà trình sửa Template (Spec 061) lưu được, kể cả `roles` và `people`.
 - Luồng: PA gọi `template_update` → platform dựng nội dung mới, chạy `check_template`, tính diff trước → sau → tạo
   proposal duyệt cho **requester (admin)** với thẻ diff → **luôn chờ admin duyệt** (không theo chế độ Tự động) →
@@ -142,6 +145,9 @@ xem. Ticket tạo từ trang Tickets không có trích đoạn (trừ khi ngư�
   buộc (PA có thể đề xuất cấp quyền qua `roles` — chỉ thành hiện thực khi admin duyệt).
 
 ### Sửa đổi 13/10/2026: vòng đời agent qua `template_update`
+
+> Thay bởi [Spec 090](090-admin-assistant-template-files.md) (17/10/2026): tạo agent = tạo file `agents/<id>.yaml`, bật/tắt =
+> sửa `disabled`, cùng đề xuất với role/người/phòng; không còn `op`.
 
 - Mục thay đổi của `template_update` có thêm `op` (chỉ với `section: agents` + `id`): `create` (content = JSON đủ field như tạo agent ở
   màn Agents), `enable`, `disable`. Không có xóa vĩnh viễn: platform chưa có chức năng này (lịch sử run, audit, hội thoại trỏ tới agent;
@@ -242,7 +248,7 @@ hơn spec:
 - `ticket_create` có thêm `preview` (true = chỉ dựng bản nháp kèm trích đoạn đúng như sẽ lưu, không tạo) để agent hiện
   đủ bản nháp trước khi gửi (§4). `excerpt_from` nhận `previous` / `previous-N` (yêu cầu trước của chính requester trong
   hội thoại) hoặc `run_id` của một yêu cầu trong hội thoại.
-- `template_update(changes, note, ticket_ids)`: `changes` là danh sách thay đổi theo mục (mục danh sách: `id` + JSON chỉ các
+- (Thay bởi Spec 090 từ 17/10/2026: `edits` theo file.) `template_update(changes, note, ticket_ids)`: `changes` là danh sách thay đổi theo mục (mục danh sách: `id` + JSON chỉ các
   field cần đổi, ghép vào mục hiện hành; `remove` xóa mục; `name`/`description`/`shared_instructions`: văn bản mới;
   `rules`/`people`: JSON đầy đủ). Nội dung mới được kiểm như màn Template lúc đề xuất (lỗi trả model sửa); thẻ duyệt hiện
   unified diff YAML theo mục. Template đã có version mới từ lúc đề xuất → không áp (`template_changed`, đề xuất lại).

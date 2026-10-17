@@ -14918,6 +14918,39 @@
         "title": "TemplateToolView",
         "type": "object"
       },
+      "TemplateUpdateFileView": {
+        "additionalProperties": false,
+        "description": "Một file bị đổi của `template_update` (Spec 090 §6): unified diff giữa bản dựng chuẩn của base và của bản cuối.\n`change`: `create` = tạo agent, `enable`/`disable` = bật/tắt agent, `add`/`remove` = thêm/xóa file khác.",
+        "properties": {
+          "change": {
+            "enum": [
+              "add",
+              "update",
+              "remove",
+              "create",
+              "enable",
+              "disable"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "diff": {
+            "title": "Diff",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "change",
+          "diff"
+        ],
+        "title": "TemplateUpdateFileView",
+        "type": "object"
+      },
       "TemplateUpdateItemView": {
         "additionalProperties": false,
         "description": "Một mục bị đổi của `template_update` (Spec 065 §7): unified diff trên YAML của mục (trước → sau).",
@@ -14964,7 +14997,7 @@
       },
       "TemplateUpdateView": {
         "additionalProperties": false,
-        "description": "Thẻ duyệt `template_update` (Spec 065 §6, §7): diff theo mục dựng lúc đề xuất trên Template `base_version`.\n`unavailable`: không dựng được (mã ở `code`, lý do ở `message`) — duyệt sẽ thất bại.",
+        "description": "Thẻ duyệt `template_update` (Spec 065 §6, §7; Spec 090 §6): diff theo file dựng lúc đề xuất trên Template\n`base_version`. `items` (diff theo mục) chỉ có ở proposal trước Spec 090. `unavailable`: không dựng được (mã ở `code`, lý\ndo ở `message`) — duyệt sẽ thất bại.",
         "properties": {
           "base_version": {
             "anyOf": [
@@ -14987,6 +15020,14 @@
               }
             ],
             "title": "Code"
+          },
+          "files": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TemplateUpdateFileView"
+            },
+            "title": "Files",
+            "type": "array"
           },
           "items": {
             "default": [],

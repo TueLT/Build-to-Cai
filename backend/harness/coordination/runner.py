@@ -582,10 +582,11 @@ def tool_effect_previewer(engine, guard):
 
     def preview(run, proposal: dict[str, Any]) -> dict[str, Any] | None:
         if proposal.get("action") == TEMPLATE_UPDATE_TOOL_ID:
-            # Spec 065 §6: diff trước → sau theo mục + version gốc (thẻ duyệt của template_update).
+            # Spec 065 §6, Spec 090 §4: diff theo file + version gốc (thẻ duyệt của template_update).
             from task_services.template_update import preview_for
 
-            return preview_for(engine, run.org_id, dict((proposal.get("payload") or {}).get("fields") or {}))
+            return preview_for(engine, run.org_id, dict((proposal.get("payload") or {}).get("fields") or {}),
+                               run.initiator_id)
         with engine.connect() as conn:
             pinned = pinned_effect(conn, run.run_id, proposal.get("action", ""))
         if pinned is None or pinned[1].kind != "tool" or pinned[1].tool is None:

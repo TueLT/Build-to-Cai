@@ -3180,14 +3180,21 @@ bảng/test 058 giữ nguyên. Code:
   `trace_read`: `tool_request` với `platform_query` (`harness/runtime/types.py` `PLATFORM_QUERY_MODELS`), một port
   `task_services/ticket_tools.TicketToolPort` chạy dưới danh tính requester (graph `ticket_tools`, runner bind theo agent);
   native function ở `native_protocol.BUILTIN_FUNCTIONS`. `trace_read` gọi `AdminServices.run_trace` (Spec 062, chỉ cấu trúc,
-  `admin.view`); `template_read` gọi `TemplateConfigServices.view` (`role.manage`).
+  `admin.view`); `template_read` gọi `TemplateConfigServices.view` (`role.manage`) rồi trả cây file hoặc một file
+  (`template_update.read_file`, Spec 090).
 - **`template_update`.** Effect của platform như routine (Spec 063 §3): `harness/runtime/template_update_effect.py`
-  (đề xuất, payload scalar: `changes` là chuỗi JSON), `template/effects.builtin_effect` trả effect `always_ask_human` (bộ
+  (đề xuất, payload scalar: `edits` là chuỗi JSON), `template/effects.builtin_effect` trả effect `always_ask_human` (bộ
   duyệt tự động không xét), catalog kiểm nội dung lúc đề xuất (`EffectSpec.validate` → `task_services.template_update.problem_of`);
-  `runner.tool_effect_previewer` lưu diff theo mục vào `proposals.preview` → `ApprovalView.template_update`;
+  `runner.tool_effect_previewer` lưu diff theo file vào `proposals.preview` → `ApprovalView.template_update.files`;
   `runner.tool_effect_caller` → `ticket_tools.template_update_effect_caller` → `template_update.apply_update`
-  (`TemplateConfigServices.save` dưới danh tính requester; base version phải còn là version lúc đề xuất) rồi
-  `TicketServices.record_resolution`.
+  (`TemplateConfigServices.save` dưới danh tính requester, kèm `AgentChanges` = agent tạo mới / bật tắt trong cùng
+  transaction; base version phải còn là version lúc đề xuất) rồi `TicketServices.record_resolution`.
+- **Spec 090 (17/10/2026).** Cây file = `template.loader.definition_files` của định nghĩa đang ghim (`store.pinned_definition`,
+  đúng byte `template:export`) + `people.yaml`; `task_services/template_files.py` áp `edits` trên text (`apply_edits`) và dựng
+  lại bằng model từng file của loader rồi `render_content` với giá trị slot của org (`rebuild`). `plan_update` phân loại agent
+  mới / bật tắt, thêm phần platform tự thêm (`agent_lifecycle.with_agent_links`), kiểm khóa, `check_template`, người giám sát.
+  Kiểm không tăng quyền (Spec 014) chạy lúc áp trong `save` (`_check_creations`). Proposal dạng cũ (`changes`) →
+  `proposal_outdated`.
 - **FE.** `TicketsView.tsx` (trang `/tickets`, `/tickets/:number`; `useTicketAccess` cho mục điều hướng), `App.tsx`
   (route + thông báo ticket), `Sidebar.tsx`, `Topbar.tsx` (kind mới), `TemplateUpdateCard.tsx` (thẻ diff trong
   `ApprovalDialog`/`ApprovalPanel`), ẩn UI 058 ở `AgentsView.tsx`/`AdminView.tsx`.
@@ -3200,8 +3207,8 @@ bảng/test 058 giữ nguyên. Code:
 ### Hạn chế
 
 - Xác nhận bản nháp ticket/bình luận/đổi trạng thái của agent dựa vào skill, không có cổng kỹ thuật (spec §4, §10).
-- `template_update` không áp khi Template đã có version mới từ lúc đề xuất (đề xuất lại); diff là unified diff trên YAML
-  của mục, không phải diff theo trường.
+- `template_update` không áp khi Template đã có version mới từ lúc đề xuất (đề xuất lại); diff là unified diff theo file
+  (bản dựng chuẩn của base so với bản cuối), không phải diff theo trường. Kiểm không tăng quyền của agent mới chỉ chạy lúc áp.
 - `trace_read` chỉ có dữ liệu khi tracing LangSmith bật (`CAI_TRACING_ENABLED`); tắt thì trả trạng thái.
 - Built-in giữ tên `ticket_*` của platform: Template không đặt tool connector trùng tên được (fixture `_sample_b` đổi
   tool ghi bàn dịch vụ sang `update_desk_ticket`).

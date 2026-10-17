@@ -14,15 +14,17 @@
   `append_edited_version`. Routine sinh từ `triggers` được đồng bộ.
 """
 
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import insert, select, update
 
 from api.errors import ApiError
 from governance.auth.actions import Action, ResourceType
 from persistence.schema import member_profiles, orgs, principals, role_memberships, template_versions
 from task_services import template_writes as writes
+from task_services.agent_lifecycle import with_agent_links
 from task_services.member_admin import ensure_admin_remains, load_people_state, reactivate_or_reject
 from task_services.platform import Conflict, NotFound
 from template.errors import TemplateError, TemplateNotConfigured
@@ -35,6 +37,15 @@ from template.store import TemplateStore, lock_org
 SCALAR_SECTIONS = ("name", "description", "shared_instructions")
 LIST_SECTIONS = ("agents", "skills", "corpora", "tools", "effects", "roles", "rooms", "triggers")
 SECTIONS = (*SCALAR_SECTIONS, *LIST_SECTIONS, "rules", "people")
+
+
+@dataclass(frozen=True)
+class AgentChanges:
+    """Agent tạo mới và agent bật/tắt trong một lần lưu của `template_update` (Spec 090 §5). `PUT /admin/template-config`
+    không truyền: màn Template vẫn khóa thêm/bớt/tắt agent (Spec 061)."""
+
+    created: tuple[str, ...] = ()
+    toggled: tuple[str, ...] = ()
 
 
 class TemplateConfigServices:
@@ -114,15 +125,23 @@ class TemplateConfigServices:
 
     # --- Ghi ---
 
-    def save(self, caller: str, body, idempotency_key: str) -> dict[str, Any]:
+    def save(self, caller: str, body, idempotency_key: str, agents: AgentChanges | None = None) -> dict[str, Any]:
+        """Lưu các mục gửi lên thành một version. `agents` (chỉ `template_update`, Spec 090 §5): tạo agent và bật/tắt agent
+        trong cùng transaction, như màn Agents (Spec 014): `agent.create`, không tăng quyền, principal của agent, người
+        giám sát là caller; bật/tắt cần `agent.configure`. Lỗi bất kỳ → không ghi gì."""
+        agents = agents or AgentChanges()
         sections = {name: value for name, value in body.model_dump(
             mode="json", exclude={"expected_template_version", "note"}, exclude_unset=True).items() if value is not None}
         note = (body.note or "").strip() or None
-        digest = writes.digest_of({"operation": "template_config.save", "sections": sections, "note": note,
-                                   "expected_template_version": body.expected_template_version})
+        payload = {"operation": "template_config.save", "sections": sections, "note": note,
+                   "expected_template_version": body.expected_template_version}
+        if agents.created or agents.toggled:
+            payload["agents"] = {"created": list(agents.created), "toggled": list(agents.toggled)}
+        digest = writes.digest_of(payload)
         context = self._manage(caller, digest)
         org = context.org_id
         people_in = sections.pop("people", None)
+        grant = self._creation_grant(context, agents)
         with self.engine.begin() as conn:
             lock_org(conn, org)
             replay = writes.find_replay(conn, org, caller, "template_config.save", idempotency_key, digest)
@@ -132,14 +151,23 @@ class TemplateConfigServices:
             base, users, supervisors = load_people_state(conn, org, version)
             new_users, new_supervisors = (users, supervisors) if people_in is None else parse_people(org, people_in)
             updated = writes.template_from_dump(base, sections)
+            created = [agent for agent in updated.agents if agent.member_id in agents.created]
+            for member in created:
+                updated = with_agent_links(updated, member)
+            if created:
+                sections = {**sections, "roles": [role.model_dump(mode="json") for role in updated.roles],
+                            "agents": [agent.model_dump(mode="json") for agent in updated.agents]}
+                new_supervisors = {**new_supervisors, **{member.member_id: caller for member in created}}
             changed = [name for name in sections if _section(updated, name) != _section(base, name)]
             people_changed = new_users != users or new_supervisors != supervisors
             if people_changed:
                 changed.append("people")
             if not changed:
                 raise ApiError(422, "no_changes", "Không có thay đổi nào so với Template hiện hành.")
-            _guard_locked(base, updated)
+            _guard_locked(base, updated, agents)
             updated = writes.validated(updated)
+            if created:
+                self._check_creations(conn, context, base, created, grant, version, digest)
             changed_agents = _changed_agent_ids(base, updated)
             for agent_id in changed_agents:
                 self.services.authorize(context, Action.AGENT_CONFIGURE, ResourceType.AGENT, agent_id,
@@ -153,9 +181,44 @@ class TemplateConfigServices:
                 if "triggers" in changed:
                     TemplateStore.sync_routines_for_version(conn, updated, pin.version)
             response = {"template_version": pin.version, "digest": pin.digest, "changed_sections": changed}
+            if created or agents.toggled:
+                response |= {"agents_created": [member.member_id for member in created],
+                             "agents_toggled": [{"agent_id": agent.member_id, "disabled": agent.disabled}
+                                                for agent in updated.agents if agent.member_id in agents.toggled]}
             writes.remember(conn, org, caller, "template_config.save", idempotency_key, digest, response)
             writes.audit(conn, org, caller, "template_config.saved", "template", org, pin.version, digest)
+            for item in response.get("agents_created", []):
+                writes.audit(conn, org, caller, "agent.created", "agent", item, pin.version, digest)
+            for item in response.get("agents_toggled", []):
+                writes.audit(conn, org, caller, "agent.disabled" if item["disabled"] else "agent.enabled", "agent",
+                             item["agent_id"], pin.version, digest)
         return response
+
+    def _creation_grant(self, context, agents: AgentChanges) -> dict[str, Any] | None:
+        """Thứ caller được gắn cho agent mới (Spec 014), tính trên Template hiện hành trước transaction như màn Agents."""
+        if not agents.created:
+            return None
+        from task_services.agent_lifecycle import AgentLifecycleServices
+
+        lifecycle = AgentLifecycleServices(self.services)
+        pin, template = lifecycle._current(context.org_id)
+        return {"version": pin.version, **lifecycle._grantable(context, template, pin.version)}
+
+    def _check_creations(self, conn, context, base: Template, created, grant, version: int, digest: str) -> None:
+        """Agent mới như tạo ở màn Agents (Spec 014): `agent.create`, không tăng quyền, id chưa dùng; tạo principal."""
+        from task_services.agent_lifecycle import AgentLifecycleServices
+
+        if grant is None or grant["version"] != version:
+            raise Conflict("Template đã đổi. Tải lại trước khi tạo agent.")
+        self.services.authorize(context, Action.AGENT_CREATE, ResourceType.AGENT, context.org_id, payload_digest=digest)
+        lifecycle = AgentLifecycleServices(self.services)
+        for member in created:
+            lifecycle._check_no_escalation(member, base, grant)
+            if conn.execute(select(principals.c.principal_id).where(
+                    principals.c.org_id == context.org_id, principals.c.principal_id == member.member_id)).first():
+                raise Conflict(f"member_id '{member.member_id}' đã tồn tại.")
+            conn.execute(insert(principals).values(principal_id=member.member_id, org_id=context.org_id, kind="agent",
+                                                   display_name=member.display_name))
 
     def delete_agent(self, caller: str, agent_id: str, expected_template_version: int,
                      idempotency_key: str) -> dict[str, Any]:
@@ -311,15 +374,18 @@ def _section(template: Template, name: str) -> Any:
     return content_of(template)[name]
 
 
-def _guard_locked(base: Template, updated: Template) -> None:
-    """Agent và kết nối tool không đổi ở đây (Spec 014, Spec 016): chỉ sửa nội dung."""
+def _guard_locked(base: Template, updated: Template, agents: "AgentChanges | None" = None) -> None:
+    """Agent và kết nối tool không đổi ở đây (Spec 014, Spec 016): chỉ sửa nội dung. `agents` (chỉ `template_update`,
+    Spec 090 §5): agent được tạo và được bật/tắt trong cùng lần lưu; không bao giờ bớt agent."""
+    agents = agents or AgentChanges()
     base_agents = {agent.member_id: agent for agent in base.agents}
     new_agents = {agent.member_id: agent for agent in updated.agents}
-    if base_agents.keys() != new_agents.keys():
+    if base_agents.keys() - new_agents.keys() or new_agents.keys() - base_agents.keys() != set(agents.created):
         raise ApiError(422, "agent_set_locked",
                        "Không thêm/bớt agent ở đây. Dùng màn Agents để tạo agent hoặc bật/tắt agent.")
     for member_id, agent in new_agents.items():
-        if agent.disabled != base_agents[member_id].disabled:
+        if member_id in base_agents and agent.disabled != base_agents[member_id].disabled \
+                and member_id not in agents.toggled:
             raise ApiError(422, "agent_set_locked",
                            f"Không bật/tắt agent '{member_id}' ở đây. Dùng màn Agents để bật/tắt agent.")
     base_tools = {tool.tool_id: (tool.connector, tool.params) for tool in base.tools}
@@ -339,7 +405,8 @@ def _guard_locked(base: Template, updated: Template) -> None:
 
 def _changed_agent_ids(base: Template, updated: Template) -> list[str]:
     previous = {agent.member_id: agent for agent in base.agents}
-    return sorted(agent.member_id for agent in updated.agents if agent != previous[agent.member_id])
+    return sorted(agent.member_id for agent in updated.agents
+                  if agent.member_id in previous and agent != previous[agent.member_id])
 
 
 def _check_supervisor_roles(conn, org: str, version: int, base: Template, updated: Template,

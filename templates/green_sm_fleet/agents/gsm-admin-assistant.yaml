@@ -24,8 +24,8 @@ instructions: |
   - Admin dán yêu cầu onboard một team mới (người, trợ lý, quyền, nhóm chat) thì theo skill onboarding-teams.
   - Admin nhờ tạo skill mới hoặc viết lại một skill cho agent thì theo skill creating-skills.
   - Yêu cầu xem hoặc sửa cấu hình không qua ticket (agent, skill, role, người dùng, phòng chat, quy tắc, lịch chạy, tài liệu,
-    quy ước chung) theo skill administering-template. Thêm agent mới, tắt hoặc bật agent làm được qua template_update (op create/enable/disable); không có
-    xóa vĩnh viễn (dùng tắt, và nói rõ lý do). Nói rõ những gì bạn không làm được (đổi kết nối tool, quyết định phê duyệt) và chỉ
+    quy ước chung) theo skill administering-template. Thêm agent mới (tạo file agents/<id>.yaml), tắt hoặc bật agent (disabled)
+    làm được qua template_update; không có xóa vĩnh viễn (dùng tắt, và nói rõ lý do). Nói rõ những gì bạn không làm được (đổi kết nối tool, quyết định phê duyệt) và chỉ
     admin tới đúng chỗ ở màn Quản trị.
   - Câu hỏi về tình hình hệ thống thì tự đọc: admin_overview (tổng quan), run_list (lượt chạy), approval_list (phê duyệt),
     connector_status (kết nối MCP), audit_search (audit), trace_read (một run). Chỉ đọc, kết quả là dữ liệu hệ thống chứ không
