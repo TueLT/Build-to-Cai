@@ -759,13 +759,13 @@ bind tool, không grant riêng):
 | `ticket_read` | Một ticket: mô tả, trích đoạn, bình luận | như trên | — |
 | `ticket_comment` | Bình luận thay requester (hiện "qua <agent>") | như trên | Requester đồng ý trong chat (skill) |
 | `ticket_update_status` | Đổi trạng thái `open` → `in_progress` → `resolved` / `rejected` | `ticket.manage` | Requester đồng ý trong chat (skill) |
-| `template_read` | Một mục của Template hiện hành dạng YAML (agents, skills, roles, `shared_instructions` = AGENTS.md…) | `role.manage` | — |
+| `template_read` | Template hiện hành dạng cây file (Spec 090): không `path` = danh sách file; `path` = nguyên văn file như `template:export` (cộng `people.yaml`), đọc tiếp bằng `from_line` | `role.manage` | — |
 | `trace_read` | Cây bước của một run: tên, loại, trạng thái, thời lượng, token, mã lỗi — **không** input/output | `admin.view` | — |
-| `template_update` | Đề xuất thay mục Template (`changes` theo mục: mục danh sách gửi JSON chỉ các field cần đổi; `note`; `ticket_ids`) | như khi tự lưu ở màn Template: `role.manage` + `agent.configure` trên agent bị sửa | **Luôn** thẻ duyệt có diff cho requester, kể cả chế độ Tự động |
+| `template_update` | Đề xuất sửa file Template (`edits`: thay đoạn `old_str`/`new_str`, tạo file, xóa file skill; `note`; `ticket_ids`). Tạo `agents/<id>.yaml` = tạo agent, sửa `disabled` = bật/tắt; không xóa agent | như khi tự lưu ở màn Template: `role.manage` + `agent.configure` trên agent bị sửa; tạo agent như màn Agents (`agent.create`, không tăng quyền) | **Luôn** thẻ duyệt có diff theo file cho requester, kể cả chế độ Tự động; một đề xuất = một version |
 
-- `template_update` dựng nội dung mới và kiểm như màn sửa Template lúc đề xuất (lỗi trả model sửa); duyệt xong worker áp
-  bằng đúng service của `PUT /admin/template-config` dưới quyền người duyệt (Template đổi version từ lúc đề xuất → không
-  áp, đề xuất lại). Version mới có ghi chú `T-3, T-5: <note>`; mỗi ticket trong `ticket_ids` được ghi `resolved_version` và
+- `template_update` dựng nội dung mới và kiểm như màn sửa Template lúc đề xuất (lỗi có mã và path, trả model sửa); duyệt xong
+  worker áp bằng đúng service của `PUT /admin/template-config` dưới quyền người duyệt, một transaction: lỗi bất kỳ thì không
+  ghi gì (Template đổi version từ lúc đề xuất → không áp, đề xuất lại). Version mới có ghi chú `T-3, T-5: <note>`; mỗi ticket trong `ticket_ids` được ghi `resolved_version` và
   một dòng "Đã xử lý ở Template vN" (trạng thái vẫn do người đổi).
 - Trợ lý quản trị là **agent thường của Template** (Green SM: `gsm-admin-assistant`, chỉ `org-admin` có `agent.execute`;
   Template khởi đầu `templates/starter`: `admin-assistant`, Spec 089); core không có code riêng cho nó. Cách soạn bản nháp/xác nhận và cách xử lý ticket nằm ở skill của Template

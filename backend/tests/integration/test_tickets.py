@@ -9,12 +9,15 @@
   admin nhận chuông `ticket.created`;
 - chỉ người gửi và `ticket.manage` thấy ticket (API 404 với người khác có `ticket.create`, 403 khi không có quyền ticket);
 - A01 trả lời trạng thái + bình luận mới nhất bằng `ticket_list`;
-- PA: `ticket_read` + `template_read` + `trace_read` → `template_update` → thẻ duyệt có diff, ở chế độ Tự động vẫn chờ
+- PA: `ticket_read` + `template_read` (file agent) + `trace_read` → `template_update` (edit theo file, Spec 090) → thẻ duyệt
+  có diff theo file, ở chế độ Tự động vẫn chờ
   admin (bộ duyệt tự động không được gọi) → duyệt → Template version mới với note "T-n: …", bình luận "Đã xử lý ở Template
   vN", `resolved_version`; từ chối → không có version mới;
 - admin thiếu `agent.configure` trên agent bị sửa → áp bị từ chối như khi tự lưu; bảo vệ "tự gỡ role.manage" của Spec 061;
 - bình luận/đổi trạng thái → phía bên kia nhận chuông, bình luận của agent ghi `via_agent_id`;
-- `trace_read` cần `admin.view`.
+- `trace_read` cần `admin.view`;
+- Spec 090: onboard cả team (role + người + agent + phòng) = một thẻ, một version; lỗi lúc áp không ghi gì; tạo/tắt/bật agent
+  bằng file agent; proposal dạng cũ không áp được.
 """
 
 import json
@@ -112,7 +115,7 @@ class TicketModel:
             if c.phase == "revise" or c.feedback:
                 return FinalOutcome(summary="Admin không duyệt; không sửa.")
             steps = [ToolRequestOutcome(tool="ticket_read", platform_query={"ticket": ref}),
-                     ToolRequestOutcome(tool="template_read", platform_query={"section": "agents", "id": agent_id})]
+                     ToolRequestOutcome(tool="template_read", platform_query={"path": f"agents/{agent_id}.yaml"})]
             if len(results) < len(steps):
                 return steps[len(results)]
             excerpt = json.loads(results[0].limitations[0])["excerpt"]
@@ -122,8 +125,12 @@ class TicketModel:
                     return ToolRequestOutcome(tool="trace_read", platform_query={"run": excerpt["run_id"]})
             else:
                 record.append(results[-1])
+            # Thay khối instructions (khóa cuối của file agent) đúng như text template_read trả.
+            text = results[1].limitations[0].split("\n", 1)[1]
+            old = text[text.index("instructions:"):]
             return HumanRequestOutcome.model_validate({"wait_reason": "approval", "proposal": template_update_proposal({
-                "changes": [{"section": "agents", "id": agent_id, "content": json.dumps({"instructions": NEW_INSTRUCTIONS})}],
+                "edits": [{"path": f"agents/{agent_id}.yaml", "old_str": old,
+                           "new_str": f"instructions: {NEW_INSTRUCTIONS}\n"}],
                 "note": "Sửa giờ ca sáng trong chỉ dẫn", "ticket_ids": [ref]})})
         return FinalOutcome(summary="Không có việc.")
 
@@ -303,7 +310,8 @@ def test_pa_template_update_always_waits_for_admin_then_applies_and_notes_ticket
     processed, proposal_id = _pa_until_approval(client, headers, worker, engine, ref)
     ticket_read, template_read, trace_read = TicketModel.results[:3]
     assert ticket_read.status == "ok" and json.loads(ticket_read.limitations[0])["excerpt"]["answer"]
-    assert template_read.status == "ok" and f"agents/{ORCH}" in template_read.limitations[0]
+    assert template_read.status == "ok" and template_read.limitations[0].startswith(
+        f"Template v{version} — agents/{ORCH}.yaml (dòng 1–")
     assert trace_read.status == "ok"  # tracing tắt trong test: trả trạng thái, không có nội dung
     # Chế độ Tự động (mặc định của request): bộ duyệt tự động không được gọi, phiếu chờ admin.
     assert classifier.inputs == []
@@ -313,9 +321,9 @@ def test_pa_template_update_always_waits_for_admin_then_applies_and_notes_ticket
     view = client.get(f"/api/v1/approvals/{proposal_id}", headers=headers(ADMIN)).json()
     card = view["template_update"]
     assert card["status"] == "ok" and card["base_version"] == version and card["ticket_refs"] == [ref]
-    (item,) = card["items"]
-    assert (item["section"], item["id"], item["change"]) == ("agents", ORCH, "update")
-    assert f"+  {NEW_INSTRUCTIONS}" in item["diff"] or f"+instructions: {NEW_INSTRUCTIONS}" in item["diff"]
+    (item,) = card["files"]
+    assert (item["path"], item["change"]) == (f"agents/{ORCH}.yaml", "update") and card["items"] == []
+    assert f"+instructions: {NEW_INSTRUCTIONS}" in item["diff"]
     assert _template_version(engine) == version  # chưa duyệt: chưa áp
     # Người gửi ticket không duyệt được phiếu của admin.
     assert client.get(f"/api/v1/approvals/{proposal_id}", headers=headers(MANAGER)).status_code in {403, 404}
@@ -374,27 +382,47 @@ def test_template_update_needs_agent_configure_like_saving_by_hand(flow, engine)
     assert ticket["resolved_version"] is None
 
 
+def _file(services, path: str) -> str:
+    """Nguyên văn một file của Template hiện hành như `template_read` trả (bỏ dòng tiêu đề)."""
+    from task_services.template_update import read_file
+
+    return read_file(services, ADMIN, path).split("\n", 1)[1]
+
+
+def _fields(*edits, note="Sửa Template", tickets=""):
+    return {"edits": json.dumps(list(edits)), "note": note, "ticket_ids": tickets}
+
+
+def _set_disabled(text: str, value: bool) -> dict:
+    if "disabled:" in text:
+        line = next(item for item in text.splitlines() if item.startswith("disabled:"))
+        return {"old_str": line, "new_str": f"disabled: {str(value).lower()}"}
+    first = text.splitlines(keepends=True)[0]
+    return {"old_str": first, "new_str": f"{first}disabled: {str(value).lower()}\n"}
+
+
 def test_template_update_keeps_spec_061_protections(flow, engine):
     client, *_ = flow
     services = client.app.state.services
     version = _template_version(engine)
-    roles = client.get("/api/v1/admin/template-config", headers={"X-Dev-User": ADMIN}).json()["content"]["roles"]
-    admin_role = next(role for role in roles if role["role_id"] == "org-admin")
-    stripped = [item for item in admin_role["permissions"] if item["action"] != "role.manage"]
-    fields = {"changes": json.dumps([{"section": "roles", "id": "org-admin",
-                                      "content": json.dumps({"permissions": stripped})}]),
-              "note": "Gỡ role.manage", "ticket_ids": ""}
     # Tự gỡ quyền quản trị của chính mình / người quản trị cuối cùng (Spec 061): bị chặn như khi tự lưu.
-    with pytest.raises((Conflict, ApiError)):
-        apply_update(services, ADMIN, fields, idempotency_key=uuid.uuid4().hex, base_version=version)
+    strip = _fields({"path": "roles.yaml", "old_str": "  - action: role.manage\n    resource: org:self\n", "new_str": ""},
+                    note="Gỡ role.manage")
+    with pytest.raises((Conflict, ApiError, UpdateError)):
+        apply_update(services, ADMIN, strip, idempotency_key=uuid.uuid4().hex, base_version=version)
     assert _template_version(engine) == version
     # Requester không giữ role.manage (MANAGER) → bị từ chối như khi tự lưu.
-    simple = {"changes": json.dumps([{"section": "description", "content": "Mô tả mới"}]), "note": "x", "ticket_ids": ""}
+    description = _file(services, "template.yaml").split("description: ", 1)[1].split("\n", 1)[0]
+    simple = _fields({"path": "template.yaml", "old_str": f"description: {description}", "new_str": "description: Mô tả mới"})
     with pytest.raises(Denied):
         apply_update(services, MANAGER, simple, idempotency_key=uuid.uuid4().hex, base_version=version)
     # Template đã có version mới từ lúc đề xuất → không áp (đề xuất lại).
     with pytest.raises(UpdateError, match="template_changed"):
         apply_update(services, ADMIN, simple, idempotency_key=uuid.uuid4().hex, base_version=version - 1)
+    # Spec 090 §8: proposal dạng cũ (changes theo mục) không áp được.
+    old_format = {"changes": json.dumps([{"section": "description", "content": "Mô tả mới"}]), "note": "x"}
+    with pytest.raises(UpdateError, match="proposal_outdated"):
+        apply_update(services, ADMIN, old_format, idempotency_key=uuid.uuid4().hex, base_version=version)
     assert _template_version(engine) == version
 
 
@@ -404,24 +432,29 @@ def test_template_update_checks_supervisors_when_proposed(flow, engine):
     from task_services.template_update import plan_update
 
     client, *_ = flow
+    services = client.app.state.services
     version = _template_version(engine)
-    people = client.get("/api/v1/admin/template-config", headers={"X-Dev-User": ADMIN}).json()["content"]["people"]
-    to_reviewer = {"section": "agents", "id": ORCH, "content": json.dumps({"supervisor_role": "reviewer"})}
-    reviewer_role = {"section": "roles", "id": "reviewer", "content": json.dumps({"title": "Rà soát"})}
-    reviewer_supervises = {"section": "people", "content": json.dumps({**people, "supervisors": [
-        *[item for item in people["supervisors"] if item["agent"] != ORCH],
-        {"agent": ORCH, "principal_id": "user-sample-reviewer-1"}]})}
+    agent_text, people_text = _file(services, f"agents/{ORCH}.yaml"), _file(services, "people.yaml")
+    supervisor = re.search(rf"agent: {ORCH}\n(\s+)principal_id: (\S+)\n", people_text)
+    to_reviewer = {"path": f"agents/{ORCH}.yaml", "old_str": "supervisor_role: ops-manager",
+                   "new_str": "supervisor_role: reviewer"}
+    reviewer_role = {"path": "roles.yaml", "old_str": "  title: Chuyên viên rà soát tồn kho",
+                     "new_str": "  title: Rà soát"}
+    reviewer_supervises = {"path": "people.yaml", "old_str": supervisor.group(0),
+                           "new_str": f"agent: {ORCH}\n{supervisor.group(1)}principal_id: user-sample-reviewer-1\n"}
+    assert "supervisor_role: ops-manager" in agent_text
     bad = [
         [to_reviewer],  # chỉ đổi agent (đường `_check_supervisor_roles` của save)
         [to_reviewer, reviewer_role],  # đổi cả role (đường `bind_people` của save)
         [reviewer_supervises],  # người giám sát mới không giữ role ops-manager
     ]
-    for changes in bad:
+    for edits in bad:
         with pytest.raises(UpdateError, match="không giữ role"):
-            plan_update(engine, ORG, _lifecycle_fields(*changes))
-    # Đổi role giám sát cùng người giám sát giữ role mới: hợp lệ, có thẻ duyệt.
-    plan = plan_update(engine, ORG, _lifecycle_fields(to_reviewer, reviewer_supervises))
-    assert {item["section"] for item in plan.items} == {"agents", "people"}
+            plan_update(engine, ORG, _fields(*edits))
+    # Đổi role giám sát cùng người giám sát giữ role mới: hợp lệ, có thẻ duyệt theo file.
+    plan = plan_update(engine, ORG, _fields(to_reviewer, reviewer_supervises))
+    assert [(item["path"], item["change"]) for item in plan.files] == [
+        (f"agents/{ORCH}.yaml", "update"), ("people.yaml", "update")]
     assert _template_version(engine) == version
 
 
@@ -437,13 +470,18 @@ def test_trace_read_needs_admin_view_and_ticket_tools_need_ticket_rights(flow):
     assert tickets.capabilities(ADMIN)["can_manage"] is True
 
 
-def _lifecycle_fields(*changes, note="Vòng đời agent"):
-    return {"changes": json.dumps(list(changes)), "note": note, "ticket_ids": ""}
+NEW_AGENT_TEXT = ("member_id: helper-new\ndisplay_name: Trợ lý mới\nposition: Hỗ trợ ca\nsupervisor_role: org-admin\n"
+                  "instructions: Trả lời ngắn gọn, nêu rõ khi thiếu dữ liệu.\n")
 
 
-NEW_AGENT = {"section": "agents", "id": "helper-new", "op": "create", "content": json.dumps({
-    "display_name": "Trợ lý mới", "position": "Hỗ trợ ca", "instructions": "Trả lời ngắn gọn, nêu rõ khi thiếu dữ liệu.",
-    "supervisor_role": "org-admin"})}
+def _agent_file(agent_id: str, **fields) -> dict:
+    lines = dict(line.split(": ", 1) for line in NEW_AGENT_TEXT.replace("helper-new", agent_id).splitlines())
+    return {"path": f"agents/{agent_id}.yaml",
+            "create": "".join(f"{key}: {value}\n" for key, value in {**lines, **fields}.items())}
+
+
+def _agents(client) -> dict:
+    return {item["agent_id"]: item for item in client.get("/api/v1/agents", headers={"X-Dev-User": ADMIN}).json()["items"]}
 
 
 def test_template_update_agent_lifecycle_create_disable_enable_with_diff_card(flow, engine):
@@ -453,59 +491,137 @@ def test_template_update_agent_lifecycle_create_disable_enable_with_diff_card(fl
     services = client.app.state.services
     version = _template_version(engine)
 
-    # Thẻ duyệt có diff của agent mới (dựng lúc đề xuất, chưa đổi gì).
-    plan = plan_update(engine, ORG, _lifecycle_fields(NEW_AGENT))
-    assert [(item["section"], item["id"], item["change"]) for item in plan.items] == [("agents", "helper-new", "create")]
-    assert "+display_name: Trợ lý mới" in plan.items[0]["diff"] and plan.preview()["agent_ops"] == ["create helper-new"]
-    assert _template_version(engine) == version
+    # Thẻ duyệt: file agent mới + phần platform tự thêm (quyền của role quản trị, người giám sát = người tạo).
+    create = _fields(_agent_file("helper-new"))
+    plan = plan_update(engine, ORG, create, ADMIN)
+    changes = {item["path"]: item for item in plan.files}
+    assert {path: item["change"] for path, item in changes.items()} == {
+        "agents/helper-new.yaml": "create", "roles.yaml": "update", "people.yaml": "update"}
+    assert "+display_name: Trợ lý mới" in changes["agents/helper-new.yaml"]["diff"]
+    assert "+    resource: agent:helper-new" in changes["roles.yaml"]["diff"]
+    assert "agent: helper-new" in changes["people.yaml"]["diff"] and f"principal_id: {ADMIN}" in changes["people.yaml"]["diff"]
+    assert plan.preview()["agents_created"] == ["helper-new"] and _template_version(engine) == version
 
-    receipt = apply_update(services, ADMIN, _lifecycle_fields(NEW_AGENT), idempotency_key=uuid.uuid4().hex, base_version=version)
-    assert receipt["agent_ops"] == [{"op": "create", "id": "helper-new", "template_version": version + 1}]
-    assert receipt["template_version"] == version + 1 and _template_version(engine) == version + 1
-    agents = {item["agent_id"]: item for item in client.get("/api/v1/agents", headers={"X-Dev-User": ADMIN}).json()["items"]}
-    assert agents["helper-new"]["disabled"] is False
+    receipt = apply_update(services, ADMIN, create, idempotency_key=uuid.uuid4().hex, base_version=version)
+    assert receipt["agents_created"] == ["helper-new"] and receipt["template_version"] == version + 1
+    assert {item["path"] for item in receipt["files"]} == set(changes) and _template_version(engine) == version + 1
+    assert _agents(client)["helper-new"]["disabled"] is False
 
-    disable = _lifecycle_fields({"section": "agents", "id": "helper-new", "op": "disable"})
+    disable = _fields({"path": "agents/helper-new.yaml", **_set_disabled(_file(services, "agents/helper-new.yaml"), True)})
+    assert [(item["path"], item["change"]) for item in plan_update(engine, ORG, disable, ADMIN).files] == [
+        ("agents/helper-new.yaml", "disable")]
     receipt = apply_update(services, ADMIN, disable, idempotency_key=uuid.uuid4().hex, base_version=version + 1)
-    assert receipt["agent_ops"][0]["op"] == "disable" and _template_version(engine) == version + 2
-    agents = {item["agent_id"]: item for item in client.get("/api/v1/agents", headers={"X-Dev-User": ADMIN}).json()["items"]}
-    assert agents["helper-new"]["disabled"] is True
-    with pytest.raises(UpdateError, match="đã tắt"):  # tắt lần nữa: báo ngay lúc đề xuất
-        plan_update(engine, ORG, disable)
+    assert receipt["agents_toggled"] == [{"agent_id": "helper-new", "disabled": True}]
+    assert _agents(client)["helper-new"]["disabled"] is True and _template_version(engine) == version + 2
+    again = _fields({"path": "agents/helper-new.yaml", **_set_disabled(_file(services, "agents/helper-new.yaml"), True)})
+    with pytest.raises(UpdateError, match="no_changes"):  # tắt lần nữa: không đổi gì, báo ngay lúc đề xuất
+        plan_update(engine, ORG, again, ADMIN)
 
-    enable = _lifecycle_fields({"section": "agents", "id": "helper-new", "op": "enable"})
+    enable = _fields({"path": "agents/helper-new.yaml", **_set_disabled(_file(services, "agents/helper-new.yaml"), False)})
     apply_update(services, ADMIN, enable, idempotency_key=uuid.uuid4().hex, base_version=version + 2)
-    agents = {item["agent_id"]: item for item in client.get("/api/v1/agents", headers={"X-Dev-User": ADMIN}).json()["items"]}
-    assert agents["helper-new"]["disabled"] is False and _template_version(engine) == version + 3
+    assert _agents(client)["helper-new"]["disabled"] is False and _template_version(engine) == version + 3
 
 
-def test_template_update_agent_lifecycle_is_checked_when_proposed_and_by_the_same_rights_when_applied(flow, engine):
+def test_template_update_agent_files_are_checked_when_proposed_and_by_the_same_rights_when_applied(flow, engine):
     from task_services.template_update import plan_update
 
     client, *_ = flow
     services = client.app.state.services
     version = _template_version(engine)
-    # Id riêng: test tạo/tắt/bật ở trên đã dùng helper-new (principal còn lại → "đã được dùng").
-    new_agent = {**NEW_AGENT, "id": "helper-check"}
     bad = [
-        (_lifecycle_fields({**new_agent, "id": ORCH}), "đã tồn tại"),
+        (_fields({"path": f"agents/{ORCH}.yaml", "create": "member_id: x\n"}), "path_exists"),
         # Id trùng principal có sẵn (người, hoặc agent cũ đã gỡ khỏi Template): áp sẽ 409 sau khi duyệt → báo lúc đề xuất.
-        (_lifecycle_fields({**new_agent, "id": MANAGER}), "đã được dùng"),
-        (_lifecycle_fields({"section": "agents", "id": "ghost", "op": "disable"}), "không tồn tại"),
-        (_lifecycle_fields({**new_agent, "content": json.dumps({"display_name": "Thiếu nhiều trường"})}), "helper-check"),
-        (_lifecycle_fields({"section": "skills", "id": "x", "op": "create", "content": "{}"}), "section agents"),
-        (_lifecycle_fields(new_agent, {"section": "agents", "id": "helper-check", "op": "disable"}), "một thao tác"),
-        (_lifecycle_fields(new_agent, {"section": "agents", "id": "helper-check", "content": json.dumps({"position": "x"})}),
-         "lần lượt"),
+        (_fields(_agent_file(MANAGER)), "đã được dùng"),
+        (_fields({"path": "agents/ghost.yaml", "delete": True}), "path_not_found"),
+        (_fields({"path": f"agents/{ANALYST}.yaml", "delete": True}), "agent_delete_blocked"),
+        (_fields({"path": "agents/helper-check.yaml", "create": "member_id: helper-check\ndisplay_name: Thiếu\n"}),
+         "agents/helper-check.yaml"),
+        (_fields({"path": "agents/helper-check.yaml", "create": NEW_AGENT_TEXT}), "trùng tên file"),
+        # Khóa của màn Template (Spec 061) vẫn giữ: không thêm binding tool ở đây.
+        (_fields({"path": "tools.yaml", "old_str": "tools:\n", "new_str": "tools:\n- tool_id: notify\n"}),
+         "tool_binding_locked"),
     ]
     for fields, message in bad:
         with pytest.raises(UpdateError, match=message):
-            plan_update(engine, ORG, fields)
-    # Quyền là của requester: thiếu agent.create / agent.configure thì bị từ chối như khi tạo, tắt tay ở màn Agents.
+            plan_update(engine, ORG, fields, ADMIN)
+    # Quyền là của requester: thiếu role.manage thì bị từ chối như khi tự tạo, tắt ở màn Template.
     with pytest.raises(Denied):
-        apply_update(services, MANAGER, _lifecycle_fields({**new_agent, "id": "helper-denied"}),
+        apply_update(services, MANAGER, _fields(_agent_file("helper-denied", supervisor_role="ops-manager")),
                      idempotency_key=uuid.uuid4().hex, base_version=version)
+    text = _file(services, f"agents/{ANALYST}.yaml")
     with pytest.raises(Denied):
-        apply_update(services, MANAGER, _lifecycle_fields({"section": "agents", "id": ANALYST, "op": "disable"}),
+        apply_update(services, MANAGER, _fields({"path": f"agents/{ANALYST}.yaml", **_set_disabled(text, True)}),
                      idempotency_key=uuid.uuid4().hex, base_version=version)
     assert _template_version(engine) == version
+
+
+def _onboarding(services, *, agent: str = "kho-bot", person: str = "user-sample-kho-1", agent_tools: str = "[]") -> dict:
+    """Onboard tổ kho (dữ liệu tổng hợp): role mới + người mới + agent dẫn và agent con + phòng, role/phòng trỏ tới agent
+    mới. Principal
+    không bị xóa giữa các test nên mỗi test dùng id riêng."""
+    tail = "".join(_file(services, "roles.yaml").splitlines(keepends=True)[-4:])
+    return _fields(
+        {"path": "roles.yaml", "old_str": tail, "new_str": tail + (
+            "- role_id: kho-team\n  title: Tổ kho\n  responsibilities: Kiểm kho hằng ngày\n  reports_to: ops-manager\n"
+            f"  permissions:\n  - action: agent.execute\n    resource: agent:{agent}\n  - action: agent.execute\n"
+            f"    resource: agent:{agent}-con\n")},
+        {"path": "people.yaml", "old_str": "supervisors:", "new_str": (
+            f"- principal_id: {person}\n  display_name: Nhân viên kho (mẫu)\n  org_id: org-sample\n"
+            "  role_ids:\n  - kho-team\n  reports_to: user-sample-manager\n  availability: available\nsupervisors:")},
+        _agent_file(agent, tools=agent_tools),
+        _agent_file(f"{agent}-con", reports_to=agent),  # agent con: platform tự thêm vào `delegates` của agent dẫn
+        {"path": "rooms.yaml", "create": (
+            f"rooms:\n- id: phong-kho\n  name: Phòng tổ kho\n  roles:\n  - kho-team\n  agents:\n  - {agent}\n"
+            f"  - {agent}-con\n  lead: {agent}\n")},
+        note="Onboard tổ kho")
+
+
+def test_onboarding_a_team_is_one_card_and_one_version(flow, engine):
+    """Spec 090 AC: role, người, agent, phòng trỏ tới agent mới trong một đề xuất → một thẻ, một version."""
+    from task_services.template_update import plan_update
+
+    client, *_ = flow
+    services = client.app.state.services
+    version = _template_version(engine)
+    fields = _onboarding(services)
+    plan = plan_update(engine, ORG, fields, ADMIN)
+    assert {item["path"]: item["change"] for item in plan.files} == {
+        "roles.yaml": "update", "people.yaml": "update", "agents/kho-bot.yaml": "create",
+        "agents/kho-bot-con.yaml": "create", "rooms.yaml": "add"}
+    assert "+- kho-bot-con" in "".join(item["diff"] for item in plan.files if item["path"] == "agents/kho-bot.yaml")
+    receipt = apply_update(services, ADMIN, fields, idempotency_key=uuid.uuid4().hex, base_version=version)
+    assert receipt["agents_created"] == ["kho-bot", "kho-bot-con"]
+    assert receipt["template_version"] == version + 1 and _template_version(engine) == version + 1
+    content = client.get("/api/v1/admin/template-config", headers={"X-Dev-User": ADMIN}).json()["content"]
+    assert [room["id"] for room in content["rooms"]] == ["phong-kho"]
+    assert "kho-team" in {role["role_id"] for role in content["roles"]}
+    assert "user-sample-kho-1" in {person["principal_id"] for person in content["people"]["people"]}
+    supervisors = {item["agent"]: item["principal_id"] for item in content["people"]["supervisors"]}
+    assert supervisors["kho-bot"] == supervisors["kho-bot-con"] == ADMIN
+    lead = next(agent for agent in content["agents"] if agent["member_id"] == "kho-bot")
+    assert lead["delegates"] == ["kho-bot-con"]
+    agents = _agents(client)
+    assert agents["kho-bot"]["disabled"] is False and agents["kho-bot-con"]["disabled"] is False
+    with engine.connect() as conn:
+        note = conn.execute(select(template_versions.c.change_note).where(
+            template_versions.c.org_id == ORG, template_versions.c.version == version + 1)).scalar_one()
+    assert note == "Onboard tổ kho"
+
+
+def test_failed_apply_writes_nothing(flow, engine):
+    """Spec 090 §5: kiểm không tăng quyền chạy lúc áp; một agent bị từ chối thì cả đề xuất (role, người, agent khác) không
+    ghi gì — không version, không principal."""
+    from persistence.schema import principals
+
+    client, *_ = flow
+    services = client.app.state.services
+    version = _template_version(engine)
+    # plan_update không agent nào admin chạy được có → `tool_not_held` khi áp.
+    fields = _onboarding(services, agent="kho-bot-2", person="user-sample-kho-2", agent_tools="[plan_update]")
+    with pytest.raises(Denied, match="tool_not_held"):
+        apply_update(services, ADMIN, fields, idempotency_key=uuid.uuid4().hex, base_version=version)
+    assert _template_version(engine) == version
+    with engine.connect() as conn:
+        assert conn.execute(select(principals.c.principal_id).where(
+            principals.c.org_id == ORG,
+            principals.c.principal_id.in_(["kho-bot-2", "kho-bot-2-con", "user-sample-kho-2"]))).all() == []

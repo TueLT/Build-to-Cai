@@ -608,15 +608,13 @@ class TicketStatusArgs(_Model):
     status: TicketStatusName = Field(description="open | in_progress | resolved | rejected")
 
 
-TemplateSectionName = Literal["name", "description", "shared_instructions", "agents", "skills", "corpora", "tools",
-                              "effects", "roles", "rooms", "triggers", "rules", "people"]
-
-
 class TemplateReadArgs(_Model):
-    """`template_read`: một mục của Template hiện hành (cần `role.manage` như màn sửa Template, Spec 061)."""
+    """`template_read` (Spec 090 §2): cây file của Template hiện hành (path trống) hoặc nguyên văn một file (cần `role.manage`
+    như màn sửa Template, Spec 061)."""
 
-    section: TemplateSectionName = Field(description="Mục Template (shared_instructions = AGENTS.md)")
-    id: str | None = Field(default=None, max_length=63, description="ID mục con (agent, skill, role…); null = danh sách")
+    path: str | None = Field(default=None, max_length=300,
+                             description="File cần đọc (vd agents/a01.yaml, roles.yaml, people.yaml); null = danh sách file")
+    from_line: int | None = Field(default=None, ge=1, description="Đọc từ dòng này (file dài); null = từ đầu")
 
 
 class TraceReadArgs(_Model):
@@ -670,24 +668,21 @@ class AuditSearchArgs(_Model):
     limit: int | None = Field(default=None, ge=1, le=50, description="Số dòng tối đa (mặc định 20)")
 
 
-class TemplateChangeItem(_Model):
-    """Một thay đổi của `template_update`. Mục danh sách (agents, skills, roles…): `id` = ID mục con, `content` = JSON object
-    các field cần đổi (ghép vào mục hiện hành; mục mới thì đủ field), `remove=true` = xóa mục. name/description/
-    shared_instructions: `content` = văn bản mới. rules/people: `content` = JSON đầy đủ của mục."""
+class TemplateFileEdit(_Model):
+    """Một edit của `template_update` (Spec 090 §3), đúng một dạng: `old_str` + `new_str` (thay một đoạn khớp đúng một chỗ),
+    `create` (tạo file mới với nội dung đầy đủ), hoặc `delete=true` (xóa file skill)."""
 
-    section: TemplateSectionName
-    id: str | None = Field(default=None, max_length=63)
-    content: str | None = Field(default=None, max_length=200_000)
-    remove: bool | None = None
-    # Sửa đổi 13/10/2026: vòng đời agent — section agents + id: create (content = JSON đủ field như tạo agent ở màn Agents), enable,
-    # disable (không content). Chạy bằng `AgentLifecycleServices` dưới quyền requester sau khi duyệt; không có xóa vĩnh viễn.
-    op: Literal["create", "enable", "disable"] | None = None
+    path: str = Field(min_length=1, max_length=300)
+    old_str: str | None = Field(default=None, min_length=1, max_length=200_000)
+    new_str: str | None = Field(default=None, max_length=200_000)
+    create: str | None = Field(default=None, max_length=200_000)
+    delete: bool | None = None
 
 
 class TemplateUpdateArgs(_Model):
-    """`template_update`: đề xuất thay mục Template cho requester (admin) duyệt — luôn thẻ duyệt có diff."""
+    """`template_update`: đề xuất sửa file Template cho requester (admin) duyệt — luôn thẻ duyệt có diff theo file."""
 
-    changes: list[TemplateChangeItem] = Field(min_length=1, max_length=20)
+    edits: list[TemplateFileEdit] = Field(min_length=1, max_length=20)
     note: str = Field(min_length=1, max_length=400, description="Ghi chú của version (lý do thay đổi)")
     ticket_ids: list[str] = Field(default=[], max_length=20, description="Ticket được xử lý (T-3…)")
 

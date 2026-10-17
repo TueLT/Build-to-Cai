@@ -21,6 +21,24 @@ describe('agent/skill mới trong đề xuất Template (Spec 082)', () => {
     ]);
   });
 
+  it('Spec 090: lấy agent và skill mới từ diff theo file', () => {
+    const entities = proposedEntities('prop-2', {
+      status: 'ok',
+      files: [
+        { path: 'roles.yaml', change: 'update', diff: '+  - kho' },
+        { path: 'agents/kho-bot.yaml', change: 'create',
+          diff: '--- a\n+++ b\n@@ -0,0 +1,2 @@\n+member_id: kho-bot\n+display_name: Trợ lý kho' },
+        { path: 'agents/old.yaml', change: 'disable', diff: '+disabled: true' },
+        { path: 'skills/stock-review/SKILL.md', change: 'add', diff: '+---\n+name: Rà tồn kho\n+---' },
+        { path: 'skills/stock-review/references/notes.md', change: 'add', diff: '+x' },
+      ],
+    } as Parameters<typeof proposedEntities>[1]);
+    expect(entities.map(({ section, id, name }) => ({ section, id, name }))).toEqual([
+      { section: 'agents', id: 'kho-bot', name: 'Trợ lý kho' },
+      { section: 'skills', id: 'stock-review', name: 'Rà tồn kho' },
+    ]);
+  });
+
   it('đề xuất không đọc được thì không có gì', () => {
     expect(proposedEntities('p', null)).toEqual([]);
     expect(proposedEntities('p', { status: 'unavailable' })).toEqual([]);

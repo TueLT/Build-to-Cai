@@ -1828,10 +1828,11 @@ export const vi = {
     discard: 'Bỏ thay đổi',
   },
   approval: {
-    // Spec 065 §7: thẻ duyệt `template_update` (diff trước → sau theo mục).
+    // Spec 065 §7, Spec 090 §6: thẻ duyệt `template_update` (diff trước → sau theo file).
     templateUpdate: {
       title: 'Thay đổi Template',
-      intro: 'Duyệt sẽ tạo Template version mới từ v{{version}}; chỉ áp khi Template chưa đổi từ lúc đề xuất và bạn có quyền lưu các mục này.',
+      intro: 'Duyệt sẽ áp cả {{count}} file thành một Template version mới từ v{{version}}; chỉ áp khi Template chưa đổi từ lúc đề xuất và bạn có quyền lưu các thay đổi này.',
+      outdated: 'Đề xuất dạng cũ (theo mục): không áp được nữa. Từ chối và nhờ trợ lý đề xuất lại.',
       tickets: 'Xử lý ticket: {{refs}}',
       note: 'Ghi chú version',
       unavailable: 'Không dựng được thay đổi ({{code}}): {{message}}. Duyệt sẽ thất bại.',

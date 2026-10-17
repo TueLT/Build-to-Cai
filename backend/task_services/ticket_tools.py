@@ -4,7 +4,8 @@
   `TicketServices` dưới danh tính requester của run (authorize + audit như trang Tickets); bình luận/đổi trạng thái ghi
   `via_agent_id` = agent gọi. `ticket_create` dựng trích đoạn từ yêu cầu trước của chính requester (`excerpt_from`), có chế
   độ `preview` để agent hiện bản nháp (gồm trích đoạn) cho requester xác nhận trước khi tạo (xác nhận theo skill, §4).
-- `template_read`: mục Template hiện hành qua `TemplateConfigServices.view` (cần `role.manage` của requester).
+- `template_read`: cây file của Template hiện hành hoặc nguyên văn một file (Spec 090 §2), sau `TemplateConfigServices.view`
+  (cần `role.manage` của requester).
 - `trace_read`: cây bước của run qua `AdminServices.run_trace` (Spec 062, `observability.trace_reader`: chỉ cấu trúc — tên
   bước, loại, trạng thái, thời lượng, token, mã lỗi; không input/output), cần `admin.view` của requester.
 - `admin_overview` / `run_list` / `approval_list` / `connector_status` / `audit_search` (sửa đổi 13/10/2026): công cụ ĐỌC ngang
@@ -30,6 +31,7 @@ from task_services.agent_routines import RoutineEffectOutcome
 from task_services.platform import Conflict, Denied, NotFound
 from task_services.tickets import TicketError, TicketServices, build_excerpt, parse_ticket_ref, ticket_ref
 from template.errors import TemplateNotConfigured
+from template.store import TemplateManagedByParent
 
 RESULT_MAX_CHARS = 30_000
 LIST_COMMENT_CHARS = 300
@@ -187,9 +189,9 @@ class TicketToolPort:
                                       run_id=run_id)
             return {"ticket": view["ref"], "status": view["status"]}
         if tool == "template_read":
-            from task_services.template_update import read_section
+            from task_services.template_update import read_file
 
-            return read_section(self.services, requester, args.section, args.id)
+            return read_file(self.services, requester, args.path, args.from_line)
         if tool == "trace_read":
             return _trace_text(self.services, requester, args.run)
         if tool in ADMIN_READ_TOOL_IDS:
@@ -250,7 +252,7 @@ def template_update_effect_caller(services):
         except Denied as exc:
             return failed("not_allowed", f"Requester không có quyền lưu thay đổi này ({exc.reason_code}): cần role.manage "
                                          "và agent.configure trên agent bị sửa, như khi tự lưu ở màn Template.")
-        except (Conflict, NotFound, TemplateNotConfigured) as exc:
+        except (Conflict, NotFound, TemplateNotConfigured, TemplateManagedByParent) as exc:
             return failed("tool_error", str(exc))
         except ApiError as exc:
             return failed("tool_error", f"{exc.code}: {exc.message}")
@@ -258,8 +260,10 @@ def template_update_effect_caller(services):
         resolved = TicketServices(services).record_resolution(requester, receipt.get("tickets") or [], version,
                                                               via_agent_id=request.agent_id or run.agent_id,
                                                               run_id=request.run_id)
-        payload = {"status": "applied", "template_version": version, "changed_sections": receipt.get("changed_sections"),
-                   "agent_ops": receipt.get("agent_ops") or [], "tickets_noted": [ticket_ref(number) for number in resolved]}
+        payload = {"status": "applied", "template_version": version, "files": receipt.get("files") or [],
+                   "agents_created": receipt.get("agents_created") or [],
+                   "agents_toggled": receipt.get("agents_toggled") or [],
+                   "tickets_noted": [ticket_ref(number) for number in resolved]}
         return RoutineEffectOutcome(result=ToolCallResult(
             tool_id=tool_id, call_id=call_id, status="ok", args=args,
             limitations=[f"Đã áp Template v{version}: " + json.dumps(payload, ensure_ascii=False)]))

@@ -5,9 +5,9 @@ tools:
   # Built-in quản trị (Spec 065): quyền theo requester — template_read/template_update cần role.manage, công cụ đọc của
   # màn Quản trị cần admin.view; template_update luôn chờ requester duyệt thẻ diff (kể cả chế độ Tự động).
   - tool_id: template_read
-    description: Đọc một mục của Template hiện hành (agents, skills, roles, people, AGENTS.md…)
+    description: Đọc Template hiện hành dạng file (danh sách file, hoặc nguyên văn một file như agents/<id>.yaml, roles.yaml, people.yaml)
   - tool_id: template_update
-    description: Đề xuất sửa Template theo mục (tạo agent, skill, role, người, phòng…); chỉ áp sau khi admin duyệt thẻ diff
+    description: Đề xuất sửa file Template (tạo agent, skill, role, người, phòng… trong một thẻ duyệt); chỉ áp sau khi admin duyệt thẻ diff
   - tool_id: ticket_create
     description: Tạo ticket gửi admin thay requester (xem bản nháp trước, tạo sau khi requester đồng ý)
   - tool_id: ticket_list

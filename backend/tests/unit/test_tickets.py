@@ -1,5 +1,5 @@
-"""Ticket + trợ lý quản trị (Spec 065), phần không cần DB: số `T-n`, cắt trích đoạn, đối số tool, dựng thay đổi/diff của
-`template_update`, đề xuất effect (luôn người duyệt), `trace_read` chỉ trả cấu trúc."""
+"""Ticket + trợ lý quản trị (Spec 065, Spec 090), phần không cần DB: số `T-n`, cắt trích đoạn, đối số tool, đối số/diff của
+`template_update`, đề xuất effect (luôn người duyệt), `trace_read` chỉ trả cấu trúc. Edit theo file: `test_template_files.py`."""
 
 import json
 
@@ -12,7 +12,7 @@ from harness.runtime.template_update_effect import (
 )
 from harness.runtime.types import PLATFORM_EFFECT_TOOL_IDS, PLATFORM_QUERY_TOOL_IDS, ToolRequestOutcome
 from task_services import ticket_tools
-from task_services.template_update import UpdateError, _apply_change, _diff, parse_fields, version_note
+from task_services.template_update import UpdateError, _diff, parse_fields, version_note
 from task_services.tickets import CUT_MARK, EXCERPT_PART_MAX_CHARS, TicketError, cut, parse_ticket_ref, ticket_ref
 from template.effects import builtin_effect
 from template.model import Template
@@ -44,7 +44,7 @@ def test_ticket_tool_args_are_validated_per_tool():
                                                              "description": "x", "excerpt_from": "previous"})
     for tool, query in (("ticket_create", {"title": "x", "type": "bug", "description": "x"}),
                         ("ticket_update_status", {"ticket": "T-1", "status": "closed"}),
-                        ("template_read", {"section": "secrets"}),
+                        ("template_read", {"section": "agents"}), ("template_read", {"path": "x", "from_line": 0}),
                         ("trace_read", {}),
                         ("run_list", {"status": "done"}), ("run_list", {"limit": 500}), ("approval_list", {"kind": "x"}),
                         ("audit_search", {"decision": "maybe"}), ("admin_overview", {"org": "other"})):
@@ -67,16 +67,31 @@ def test_native_functions_exist_and_template_update_is_an_effect_proposal():
     assert create.from_outcome(request.model_dump())["area"] is None
     function = BUILTIN_FUNCTIONS["template_update"]()
     assert function.control and function.outcome_kind == "human_request"
-    args = {"changes": [{"section": "skills", "id": "planning-work", "content": "{\"instructions\": \"mới\"}",
-                         "remove": None, "op": None}], "note": "Sửa skill", "ticket_ids": ["T-3", "#5"]}
+    args = {"edits": [{"path": "skills/planning-work/SKILL.md", "old_str": "Bước 2", "new_str": "Bước 2 mới",
+                       "create": None, "delete": None},
+                      {"path": "agents/helper.yaml", "old_str": None, "new_str": None, "create": "member_id: helper\n",
+                       "delete": None}],
+            "note": "Sửa skill", "ticket_ids": ["T-3", "#5"]}
     outcome = function.to_outcome(function.args_model.model_validate(args))
     proposal = outcome["proposal"]
     assert (outcome["wait_reason"], proposal["action"], proposal["recipient_ref"]) == (
         "approval", "template_update", "tool:template_update")
     fields = proposal["payload"]["fields"]
-    assert fields["ticket_ids"] == "T-3,T-5" and json.loads(fields["changes"])[0]["section"] == "skills"
+    # `fields` chỉ giữ field có giá trị (Spec 009 §5: scalar; edits là chuỗi JSON).
+    assert fields["ticket_ids"] == "T-3,T-5" and json.loads(fields["edits"]) == [
+        {"path": "skills/planning-work/SKILL.md", "old_str": "Bước 2", "new_str": "Bước 2 mới"},
+        {"path": "agents/helper.yaml", "create": "member_id: helper\n"}]
+    assert proposal["payload"]["title"] == "Sửa Template: skill planning-work, tạo agent helper"
+    assert template_update_proposal({"edits": [{"path": "skills/a/SKILL.md", "delete": True},
+                                               {"path": "skills/b/SKILL.md", "create": "x"}]}
+                                    )["payload"]["title"] == "Sửa Template: xóa skill a, tạo skill b"
     assert "T-3, T-5: Sửa skill" in proposal["payload"]["summary"]
-    assert template_update_args_from_fields(fields)["changes"][0]["id"] == "planning-work"
+    restored = template_update_args_from_fields(fields)
+    assert restored["edits"][1] == {"path": "agents/helper.yaml", "old_str": None, "new_str": None,
+                                    "create": "member_id: helper\n", "delete": None}
+    assert function.args_model.model_validate(restored)  # dựng lại lời gọi của lượt trước
+    # Proposal dạng cũ (trước Spec 090) dựng lại thành lời gọi không có edit.
+    assert template_update_args_from_fields({"changes": "[{}]", "note": "x"})["edits"] == []
     assert "template_update" in PLATFORM_EFFECT_TOOL_IDS
 
 
@@ -89,65 +104,22 @@ def test_template_update_effect_always_asks_a_human():
     assert builtin_effect(Template.model_construct(tools=()), "template_update") is None  # chưa bind → không có
 
 
-def _content():
-    return {"name": "Mẫu", "description": "", "shared_instructions": "Luật chung\n",
-            "skills": [{"skill_id": "planning-work", "name": "Lập kế hoạch", "instructions": "Bước 1\nBước 2\n"}],
-            "agents": [{"member_id": "a01", "instructions": "Cũ", "tools": ["memory"]}],
-            "roles": [], "rules": {"rules": []}, "people": {"users": []}}
-
-
-def test_template_update_changes_merge_into_current_sections():
-    content = _content()
-    assert _apply_change(content, {"section": "skills", "id": "planning-work",
-                                   "content": json.dumps({"instructions": "Bước 1\nBước 2 sửa\n"})}) == (
-        "skills", "planning-work", "update")
-    assert content["skills"][0] == {"skill_id": "planning-work", "name": "Lập kế hoạch",
-                                    "instructions": "Bước 1\nBước 2 sửa\n"}  # ghép nông: giữ field không gửi
-    assert _apply_change(content, {"section": "shared_instructions", "content": "Luật mới\n"})[2] == "update"
-    assert _apply_change(content, {"section": "skills", "id": "moi", "content": "{\"name\": \"Mới\"}"})[2] == "add"
-    assert _apply_change(content, {"section": "skills", "id": "moi", "remove": True})[2] == "remove"
-    for bad in ({"section": "skills", "content": "{}"},  # thiếu id
-                {"section": "skills", "id": "planning-work", "content": "không phải json"},
-                {"section": "skills", "id": "planning-work", "content": "{\"skill_id\": \"khac\"}"},
-                {"section": "skills", "id": "khong-co", "remove": True},
-                {"section": "name", "remove": True},
-                {"section": "secrets", "id": "x", "content": "{}"}):
-        with pytest.raises(UpdateError):
-            _apply_change(_content(), bad)
-
-
-def test_template_update_keeps_line_breaks_of_unchanged_text():
-    """Sửa đổi 12/10/2026 (F7): model viết lại cả khối với ngắt dòng khác chỉ để thêm một câu → nội dung dùng ngắt dòng
-    cũ ở phần chữ không đổi, diff chỉ còn câu mới; dòng trống / thụt lề / chữ mới giữ như model viết."""
-    old = "Bạn là A01, điều phối đội xe.\nLuôn trả lời ngắn gọn,\ncó số liệu.\n\n- Bước 1: đọc\n  chi tiết\n"
-    rewrapped = "Bạn là A01, điều phối\nđội xe. Luôn trả lời ngắn gọn, có số liệu. Câu mới thêm.\n\n- Bước 1: đọc\n  chi tiết\n"
-    content = _content()
-    content["agents"][0]["instructions"] = old
-    _apply_change(content, {"section": "agents", "id": "a01", "content": json.dumps({"instructions": rewrapped})})
-    kept = content["agents"][0]["instructions"]
-    assert kept == "Bạn là A01, điều phối đội xe.\nLuôn trả lời ngắn gọn,\ncó số liệu. Câu mới thêm.\n\n- Bước 1: đọc\n  chi tiết\n"
-    assert " ".join(kept.split()) == " ".join(rewrapped.split())  # chỉ khác ngắt dòng, chữ đúng như đề xuất
-    diff = _diff({"instructions": old}, {"instructions": kept}, "agents/a01")
-    assert [line for line in diff.splitlines() if line[:1] in "+-" and not line.startswith(("---", "+++"))] == [
-        "-  có số liệu.", "+  có số liệu. Câu mới thêm."]
-    _apply_change(content, {"section": "shared_instructions", "content": "Luật\nchung\n"})
-    assert content["shared_instructions"] == "Luật chung\n"  # chỉ ngắt dòng lại → không phải thay đổi
-
-
 def test_template_update_fields_note_and_diff():
-    changes, note, numbers = parse_fields({"changes": json.dumps([{"section": "name", "content": "X"}]),
-                                           "note": " Sửa tên ", "ticket_ids": "T-3, #5,T-3"})
-    assert (len(changes), note, numbers) == (1, "Sửa tên", [3, 5])
-    for bad in ({"changes": "[]"}, {"changes": "{"}, {"changes": "[1]"},
-                {"changes": json.dumps([{"section": "name"}]), "ticket_ids": "abc"}):
+    edits, note, numbers = parse_fields({"edits": json.dumps([{"path": "template.yaml", "old_str": "a", "new_str": "b"}]),
+                                         "note": " Sửa tên ", "ticket_ids": "T-3, #5,T-3"})
+    assert (len(edits), note, numbers) == (1, "Sửa tên", [3, 5])
+    for bad in ({"edits": "[]"}, {"edits": "{"}, {"edits": "[1]"}, {"edits": json.dumps([{}] * 21)},
+                {"edits": json.dumps([{"path": "x"}]), "ticket_ids": "abc"}):
         with pytest.raises(UpdateError):
             parse_fields(bad)
+    with pytest.raises(UpdateError, match="^proposal_outdated"):  # Spec 090 §8: proposal dạng cũ không áp được
+        parse_fields({"changes": json.dumps([{"section": "name", "content": "X"}]), "note": "x"})
     assert version_note([3, 5], "Sửa skill") == "T-3, T-5: Sửa skill"
     assert version_note([], "Sửa skill") == "Sửa skill"
     assert len(version_note([1], "x" * 600)) == 500
-    diff = _diff({"instructions": "Bước 1\nBước 2\n"}, {"instructions": "Bước 1\nBước 2 sửa\n"}, "skills/planning-work")
-    assert "--- skills/planning-work (trước)" in diff and "-  Bước 2" in diff and "+  Bước 2 sửa" in diff
-    assert _diff(None, {"a": 1}, "x").count("\n+a: 1") == 1
+    diff = _diff("Bước 1\nBước 2\n", "Bước 1\nBước 2 sửa\n", "skills/planning-work/SKILL.md")
+    assert "--- skills/planning-work/SKILL.md (trước)" in diff and "-Bước 2" in diff and "+Bước 2 sửa" in diff
+    assert _diff(None, "a: 1\n", "x.yaml").count("\n+a: 1") == 1
 
 
 def test_trace_read_returns_structure_only(monkeypatch):
@@ -255,18 +227,13 @@ def test_admin_read_tools_need_admin_view_message():
         assert "admin.view" in ticket_tools._denied_message(tool, "denied")
 
 
-def test_template_update_carries_agent_lifecycle_ops_through_proposal_and_native_schema():
-    from harness.runtime.template_update_effect import template_update_args_from_fields, template_update_proposal
-    from harness.runtime.types import TemplateChangeItem
+def test_template_update_schema_has_file_edits_and_no_section_ops():
+    from harness.runtime.types import TemplateFileEdit, TemplateUpdateArgs
 
-    changes = [{"section": "agents", "id": "helper", "op": "create", "content": "{}"},
-               {"section": "agents", "id": "old", "op": "disable"}, {"section": "skills", "id": "s", "content": "{}"}]
-    proposal = template_update_proposal({"changes": changes, "note": "Thêm trợ lý, tắt agent cũ", "ticket_ids": []})
-    assert "tạo agents/helper" in proposal["payload"]["title"] and "tắt agents/old" in proposal["payload"]["title"]
-    restored = template_update_args_from_fields(proposal["payload"]["fields"])["changes"]
-    assert [item["op"] for item in restored] == ["create", "disable", None]
-    TemplateChangeItem(section="agents", id="helper", op="enable")
+    TemplateUpdateArgs(edits=[TemplateFileEdit(path="agents/a.yaml", delete=True)], note="x")
     with pytest.raises(ValidationError):
-        TemplateChangeItem(section="agents", id="helper", op="delete")  # không có xóa vĩnh viễn
+        TemplateUpdateArgs(edits=[], note="x")
+    with pytest.raises(ValidationError):
+        TemplateFileEdit(path="agents/a.yaml", op="disable")  # vòng đời agent là sửa file, không có op
     schema = json.dumps(BUILTIN_FUNCTIONS["template_update"]().parameters)
-    assert '"op"' in schema and "delete" not in schema
+    assert '"edits"' in schema and '"old_str"' in schema and '"op"' not in schema and '"section"' not in schema
