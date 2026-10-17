@@ -13,3 +13,17 @@ description: >-
   Mỗi agent chuyên môn chỉ xuất được dữ liệu miền của mình từ DB mock (connector fleet-db, cô lập bằng role PostgreSQL)
   và tính chỉ số trong sandbox; A01 đối chiếu kết quả, so sánh phương án và trình quản lý phê duyệt. A05 NOTI_BOT đánh
   giá quy tắc cảnh báo đầu ca trên bảng KPI chung trong sandbox và đề xuất cảnh báo tới quản lý (cần duyệt).
+# Spec 087: thư mục Drive là giá trị riêng của nơi dùng (slot), không cố định trong Template. Org gốc org-green-sm điền
+# bằng configs/environments/local/slots-green-sm.yaml (env:GSM_DRIVE_*, bảng thư mục ↔ biến ở .env.example); mỗi space
+# mở từ Template này điền thư mục Drive của riêng nó ở tab Spaces.
+slots:
+  drive_root: {type: drive_folder, description: "Thư mục gốc GSM/ (A01 đọc toàn bộ)"}
+  quy_dinh_chung: {type: drive_folder, description: "01. Quy định chung"}
+  doi_xe: {type: drive_folder, description: "02. Đội xe (gồm thư mục con Pháp lý)"}
+  ky_thuat: {type: drive_folder, description: "03. Kỹ thuật - Bảo dưỡng"}
+  tram_sac: {type: drive_folder, description: "04. Trạm sạc"}
+  dieu_phoi: {type: drive_folder, description: "05. Điều phối"}
+  canh_bao: {type: drive_folder, description: "06. Cảnh báo vận hành"}
+  ke_hoach: {type: drive_folder, description: "07. Kế hoạch - Phương án"}
+  phuong_an: {type: drive_folder, description: "07. Kế hoạch - Phương án › Phương án đã trình"}
+  bao_cao: {type: drive_folder, description: "08. Báo cáo"}

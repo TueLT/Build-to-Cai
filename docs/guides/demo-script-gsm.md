@@ -8,7 +8,7 @@ Dựng từ phiên kiểm thử 02/10 và 03/10/2026 (`docs/reviews/agent-answer
 1. Docker Desktop đang chạy; `npm run db:migrate` (head 0043); `npm run dev:all` (đợi dòng `[dev] đã khởi động`). Sau khi
    đổi code backend phải khởi động lại worker (worker không tự nạp lại).
 2. Seed Template mới nhất nếu `templates/green_sm_fleet` đổi: `npm run template:seed -- templates/green_sm_fleet --org
-   org-green-sm --force-new-version`.
+   org-green-sm --slots configs/environments/local/slots-green-sm.yaml --force-new-version`.
 3. Đồng hồ dữ liệu: `npm run fleet:clock -- --freeze "2026-09-29 06:10"`. Muốn tình huống rơi vào ngày demo: sau đó
    chạy `npm run fleet:db:shift-to-today -- --yes` (đồng hồ frozen dời theo, thành 06:10 hôm nay), tải đè 3 CSV script in
    ra lên Sheet cùng tên trên Drive, và ở bước 2 nói ngày demo thay cho "29/09" (Doc trên Drive vẫn ghi ví dụ 29/09). Sau

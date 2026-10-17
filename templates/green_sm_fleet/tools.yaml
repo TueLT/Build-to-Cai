@@ -8,8 +8,9 @@
 #    configs/environments/local/mcp-directory.yaml, bearer `CAI_FLEET_DB_MCP_SHARED_TOKEN`).
 # 2. Google Drive (Docs + Sheets) qua kết nối Google của org (connector `google-workspace`, tools/mcp_google, Spec 018):
 #    Drive giữ bố cục phòng ban của con người (Spec 034). Tool khai một lần (Spec 039); thư mục phòng ban mỗi agent được
-#    đọc và được ghi khai riêng ở `connector_scopes` của agent (id lấy từ env `GSM_DRIVE_<PHÒNG BAN>`, xem .env.example và
-#    eval/README.md); server Google chỉ cho tìm/đọc/ghi file nằm trong cây thư mục đó (lỗi `folder_not_allowed`). Biến
+#    đọc và được ghi khai riêng ở `connector_scopes` của agent (slot `slot:<phòng ban>`, Spec 087; org gốc điền env
+#    `GSM_DRIVE_<PHÒNG BAN>`, xem .env.example và eval/README.md); server Google chỉ cho tìm/đọc/ghi file nằm trong cây
+#    thư mục đó (lỗi `folder_not_allowed`). Biến
 #    thư mục chưa đặt → lời gọi bị từ chối (`config_error`), không mở rộng quyền.
 # Validate/seed discover manifest nên cả hai server phải đang chạy (`npm run mcp:fleet-db`, `npm run mcp:google`). Kết quả
 # tool là dữ liệu không tin cậy (P-A4).

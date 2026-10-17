@@ -842,3 +842,50 @@ def test_rendering_artifacts_skill_ships_the_four_approved_layouts(loaded):
     for rule in ("**Không** ghi chú khuyên việc", "**không** nút giao việc", "tổng đặt cạnh số bằng `of`",
                  "một nhãn so sánh cho cả thẻ", "chính lượt này", "skill building-dashboards"):
         assert rule in instructions, rule
+
+
+DRIVE_SLOTS = {"drive_root": "ROOT", "quy_dinh_chung": "QUY_DINH_CHUNG", "doi_xe": "DOI_XE", "ky_thuat": "KY_THUAT",
+               "tram_sac": "TRAM_SAC", "dieu_phoi": "DIEU_PHOI", "canh_bao": "CANH_BAO", "ke_hoach": "KE_HOACH",
+               "phuong_an": "PHUONG_AN", "bao_cao": "BAO_CAO"}
+FLEET_SPACE = "org-green-sm-ban-quan-ly-doi-xe"
+
+
+@pytest.fixture(scope="module")
+def definition(loaded, google_fake_server):
+    from template.loader import load_definition_dir
+
+    return load_definition_dir(FLEET_TEMPLATE)
+
+
+def test_drive_folders_are_slots_for_the_root_org_and_the_fleet_space(definition):
+    """Spec 087 §11 (17/10/2026): thư mục Drive là slot bắt buộc; org gốc điền `env:GSM_DRIVE_*` từ file slot local
+    (bản dựng của org gốc như trước khi có slot); space "Ban Quản lý đội xe" mở từ file space với đúng người giữ role
+    giám sát, chỉ trợ lý quản trị tắt (không ai giữ `org-admin` trong space)."""
+    from scripts.open_spaces import load_spaces_file
+    from task_services.spaces import bind_space_people, render_space
+    from template.people import Person
+    from tests.template_fixtures import fixture_slots
+
+    assert {name: (slot.type, slot.required) for name, slot in definition.slots.items()} == {
+        name: ("drive_folder", True) for name in DRIVE_SLOTS}
+    assert fixture_slots(FLEET_TEMPLATE) == {name: f"env:GSM_DRIVE_{env}" for name, env in DRIVE_SLOTS.items()}
+    spec, slots = load_spaces_file(REPO / "configs" / "environments" / "local" / "spaces-green-sm.yaml")
+    assert (spec.parent, spec.actor, [entry.name for entry in spec.spaces]) == (
+        "org-green-sm", "user-fleet-admin", ["Ban Quản lý đội xe"])
+    entry = spec.spaces[0]
+    assert entry.template_id == "green_sm_fleet" and slots[entry.name] == fixture_slots(FLEET_TEMPLATE)
+
+    template = render_space(definition.content, FLEET_SPACE, slots[entry.name])
+    reads = {agent.member_id: list(agent.connector_scopes["google-workspace"].read) for agent in template.agents
+             if "google-workspace" in agent.connector_scopes}
+    assert reads[A01] == ["env:GSM_DRIVE_ROOT"] and template.org_id == FLEET_SPACE
+    names = {person.principal_id: person.display_name
+             for person in load_people_file(REPO / "configs/environments/local/people-green-sm.yaml").people}
+    users = {member.member_id: Person(principal_id=member.member_id, display_name=names[member.member_id],
+                                      org_id=FLEET_SPACE, role_ids=tuple(member.role_ids)) for member in entry.members}
+    profiles, off = bind_space_people(template, users, {})
+    assert off == {"gsm-admin-assistant"}
+    assert {p.principal_id: p.supervisor_principal_id for p in profiles if p.kind == "agent"} == {
+        agent: "user-fleet-manager" for agent in (A01, A02, A03, A04, A05)}
+    # Admin org gốc (giữ space.manage) không có trong space.
+    assert "user-fleet-admin" not in users

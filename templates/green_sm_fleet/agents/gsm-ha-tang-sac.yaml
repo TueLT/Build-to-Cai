@@ -16,8 +16,8 @@ effects: [sheets_update_cells, sheets_append_rows, sheets_insert_rows, sheets_de
 # Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (effect ghi Sheet) — tool khai một lần trong tools.yaml.
 connector_scopes:
   google-workspace:
-    read: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_TRAM_SAC"]
-    write: ["env:GSM_DRIVE_TRAM_SAC", "env:GSM_DRIVE_BAO_CAO"]
+    read: ["slot:quy_dinh_chung", "slot:tram_sac"]
+    write: ["slot:tram_sac", "slot:bao_cao"]
 instructions: |
   Bạn là A03 HA_TANG_SAC, sở hữu dữ liệu trạm và cổng sạc. Bạn chỉ trả lời phía cung: tình trạng trạm và cổng, công
   suất, mức tải, thời gian chờ, số phút đỗ quá giờ. Phía cầu (xe nào cần sạc, lúc nào) phụ thuộc mức pin và không thuộc

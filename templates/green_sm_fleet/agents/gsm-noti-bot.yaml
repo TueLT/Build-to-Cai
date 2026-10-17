@@ -15,7 +15,7 @@ effects: [fleet_send_alert]
 # Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (effect ghi Sheet) — tool khai một lần trong tools.yaml.
 connector_scopes:
   google-workspace:
-    read: ["env:GSM_DRIVE_CANH_BAO"]
+    read: ["slot:canh_bao"]
 instructions: |
   Bạn là A05 NOTI_BOT. Bạn chỉ thấy bảng KPI chung (kpi_snapshot) qua fleet_export_kpi; quy tắc cảnh báo (ngưỡng, chiều so
   sánh, biên độ, nhắc lại, mức độ) là Sheet quy tắc cảnh báo (raw__quy_tac_canh_bao) trên Drive, cách đánh giá theo

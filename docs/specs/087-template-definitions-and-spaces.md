@@ -4,7 +4,8 @@
   "Một cấp" của [ADR 009 §2](../decisions/009-platform-first-scope-reset.md)). Owner đã trả lời mọi câu hỏi thiết kế (mục
   [Đã chốt](#đã-chốt-với-owner-16102026)). Giai đoạn 1 đã merge (PR #209); giai đoạn 2: bước 1 (danh tính nhiều org) và
   bước 2 (Spaces) đã merge (PR #213), bước 3 (kết nối, ticket, làm mới corpus của space) đã làm. Bộ chọn Template trong
-  trình sửa (§5) chưa làm: hiện mỗi org chỉ sở hữu Template mà chính nó ghim.
+  trình sửa (§5) chưa làm: hiện mỗi org chỉ sở hữu Template mà chính nó ghim. Bổ sung 17/10/2026 (owner yêu cầu trong
+  thread): GSM khai slot thư mục Drive và có space "Ban Quản lý đội xe" mở sẵn ở dev local (§11).
 - Issue/PR: PR #209 (spec + ADR + code giai đoạn 1, migration 0071); giai đoạn 2: PR #213 cho danh tính nhiều org (§7,
   migration 0073) và Spaces (§6), một PR sau cho kết nối và ticket (§8–§9, migration 0074)
 - Owner và nhóm phối hợp: BE + FE + AI/Template
@@ -436,11 +437,23 @@ flowchart LR
 - **`template:export -- --org <owner> --template <id> <dir>`:** (giai đoạn 1: `--org <org>`, ghi định nghĩa org đang
   ghim) ghi Template ở định dạng 3 (giai đoạn 3: vendor skill và
   artifact được ghim vào `skills/` và `artifacts/`), để thư mục đó seed được sang org gốc khác.
-- **File org theo môi trường** (mới, giai đoạn 2): `configs/environments/local/orgs-<x>.yaml` khai org gốc, org con,
-  Template@version và giá trị slot. Dùng cùng people file. `tools/dev/start-all.mjs` seed theo file này.
-- **GSM:** `org-green-sm` là org gốc, sở hữu và ghim `green_sm_fleet`, không có org con. Không khai slot: giữ thẳng
-  `env:GSM_DRIVE_*` (vẫn hợp lệ, §3), nên định nghĩa migration chép từ DB trùng thư mục và `.env` local không đổi
-  (chỉnh khi làm giai đoạn 1: một org thì slot không thêm gì).
+- **File org theo môi trường** (giai đoạn 2, đã làm dạng hai file, 17/10/2026): giá trị slot của org gốc là file
+  `--slots` (`configs/environments/local/slots-<x>.yaml`), khai trong `CAI_DEV_SEED` dạng `dir=org=file slot`; org con
+  khai ở `configs/environments/local/spaces-<x>.yaml` (`parent`, `actor` giữ `space.manage`, mỗi space: tên, Template,
+  version, file slot, người + role). `npm run space:open -- <file> [--skip-existing]` (`backend/scripts/open_spaces.py`)
+  mở từng space bằng đúng `SpaceServices.open` của tab Spaces dưới quyền `actor` rồi thử làm mới corpus; `dev:all` (chỉ
+  `local`) chạy nó với `--skip-existing` sau bước seed (`CAI_DEV_SPACES`, mặc định file của GSM; `off` để tắt). Dùng cùng
+  people file.
+- **GSM** (owner đổi ngày 17/10/2026, thay quyết định "không có org con, không khai slot" của bản duyệt 16/10):
+  - `green_sm_fleet` khai 10 slot `drive_folder` bắt buộc cho thư mục Drive theo phòng ban (`drive_root`, `quy_dinh_chung`,
+    `doi_xe`, `ky_thuat`, `tram_sac`, `dieu_phoi`, `canh_bao`, `ke_hoach`, `phuong_an`, `bao_cao`), dùng ở
+    `connector_scopes` của 5 agent và `folder_id` của 7 corpus. Mỗi space mở từ Template này điền thư mục của nó.
+  - `org-green-sm` là org gốc: sở hữu và ghim Template, giữ người, kết nối Google và admin (`user-fleet-admin`). Giá trị
+    slot của nó là `env:GSM_DRIVE_*` (`slots-green-sm.yaml`), nên bản dựng của org gốc trùng bản trước khi có slot.
+  - Space "Ban Quản lý đội xe" (`org-green-sm-ban-quan-ly-doi-xe`, `spaces-green-sm.yaml`): Tổng giám đốc, Quản lý đội
+    xe, Trưởng xưởng giữ đúng role của họ; trợ lý quản trị tắt trong space (không ai giữ `org-admin`, admin không vào
+    space theo Q2). Người demo vẫn giữ role ở org gốc nên hội thoại cũ ở org gốc vẫn mở được; không chuyển hay xóa dữ
+    liệu nào.
 - **Fixture (chỉ cho test):** chuyển `_sample*` sang định dạng 3. Thêm `_sample_parent` sở hữu Template `_sample_space`,
   kèm hai org con khác thư mục và khác người.
 

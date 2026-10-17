@@ -23,7 +23,8 @@ from harness.runtime.transcript import transcript_capture
 from harness.runtime.types import (
     ChildResult, Evidence, HistoryMessage, KnowledgeResult, ModelContext, NativeCallRecord, SourceRef, ToolCallResult,
 )
-from template.loader import load_template_dir, template_digest
+from template.definition import probe_values
+from template.loader import load_definition_dir, template_digest
 from template.runtime import TemplateAgentRegistry
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -120,7 +121,9 @@ def file_registries(agent_ids=()):
             continue
         if agent_ids and not any((directory / "agents" / (agent + ".yaml")).is_file() for agent in agent_ids):
             continue
-        template = load_template_dir(directory, org_id=directory.name.replace("_", "-"))  # Spec 087: org để dựng
+        # Spec 087: dựng định nghĩa cho một org; slot (thư mục Drive…) nhận giá trị giả đúng kiểu, prompt không phụ thuộc.
+        definition = load_definition_dir(directory)
+        template = definition.render(directory.name.replace("_", "-"), probe_values(definition.slots))
         registry = TemplateAgentRegistry(
             template, TemplatePin(org_id=template.org_id, version=1, digest=template_digest(template)),
             ROOT / "configs/models.json", revisions={}, active_agent_ids={a.member_id for a in template.agents
