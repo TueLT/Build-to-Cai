@@ -2,7 +2,7 @@
 
 - Trạng thái: **Approved** (owner/Project Lead, 17/10/2026: "ok, implement"). Q&A với owner đã chốt 17/10/2026 (mục "Q&A với
   owner").
-- Issue/PR: PR của nhánh `claude/project-thread-kzuu0m`
+- Issue/PR: [#220](https://github.com/HoangPhong210703/vsf-cAI-prj/pull/220)
 - Owner và nhóm phối hợp: BE (`template_read`/`template_update`, service lưu Template), FE (thẻ diff), Template (trợ lý
   quản trị của `starter` và `green_sm_fleet`)
 - Người/ngày phê duyệt: owner (Project Lead), 17/10/2026
