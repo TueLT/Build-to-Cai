@@ -31,15 +31,30 @@ FIXTURE_ORGS = {
 }
 
 
-def fixture_org(directory: Path) -> str:
+# Giá trị slot mà org của Template dùng khi seed (Spec 087 §11): green_sm_fleet khai thư mục Drive là slot, org gốc
+# org-green-sm điền `env:GSM_DRIVE_*` từ file slot của dev local.
+FIXTURE_SLOTS = {"green_sm_fleet": REPO / "configs" / "environments" / "local" / "slots-green-sm.yaml"}
+
+
+def _template_id(directory: Path) -> str:
     try:
         data = yaml.safe_load((Path(directory) / "template.yaml").read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):
         data = None
-    template_id = data.get("template_id") if isinstance(data, dict) else None
-    return FIXTURE_ORGS.get(template_id, "org-test")
+    return str(data.get("template_id") or "") if isinstance(data, dict) else ""
+
+
+def fixture_org(directory: Path) -> str:
+    return FIXTURE_ORGS.get(_template_id(directory), "org-test")
+
+
+def fixture_slots(directory: Path) -> dict[str, str]:
+    path = FIXTURE_SLOTS.get(_template_id(directory))
+    return yaml.safe_load(path.read_text(encoding="utf-8")) if path is not None else {}
 
 
 def load_template_dir(directory: Path, *, org_id: str | None = None, **kwargs) -> Template:
-    """`template.loader.load_template_dir`, mặc định dựng cho org của fixture (`fixture_org`)."""
+    """`template.loader.load_template_dir`, mặc định dựng cho org của fixture (`fixture_org`) với giá trị slot của org đó
+    (`fixture_slots`)."""
+    kwargs.setdefault("slot_values", fixture_slots(directory))
     return loader.load_template_dir(directory, org_id=org_id or fixture_org(directory), **kwargs)

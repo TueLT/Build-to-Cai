@@ -21,7 +21,7 @@ from knowledge.chunking import Document
 from knowledge.drive_corpus import LoadedCorpus, WorkspaceDriveLoader
 from persistence.schema import audit_events, corpus_states, notifications, orgs, principals, routines, template_defs, tickets
 from task_services.connectors import ConnectorServices
-from task_services.platform import PlatformServices
+from task_services.platform import Conflict, PlatformServices
 from template.loader import load_definition_dir
 from template.people import MemberProfile
 from template.repository import current_pin, load_template, policy_repository
@@ -179,6 +179,31 @@ def test_missing_slot_is_422_and_writes_nothing(root, engine):
     assert response.status_code == 422 and response.json()["code"] == "slot_missing"
     with engine.connect() as conn:
         assert conn.execute(select(orgs.c.org_id).where(orgs.c.parent_org_id == org)).first() is None
+
+
+def test_spaces_file_opens_each_space_once(root, engine, tmp_path):
+    """§11: `npm run space:open` mở space khai trong file bằng service của tab Spaces (dưới quyền `actor`, audit ở hai
+    org); space cùng tên đã có → bỏ qua với `--skip-existing` (dev:all), không thì lỗi."""
+    from scripts.open_spaces import load_spaces_file, open_spaces
+
+    _, org = root
+    (tmp_path / "slots.yaml").write_text("kho: folder-file\n", encoding="utf-8")
+    path = tmp_path / "spaces.yaml"
+    path.write_text(yaml.safe_dump({"parent": org, "actor": ADMIN, "spaces": [{
+        "name": "Lớp từ file", "template_id": template_id(engine, org), "slots": "slots.yaml",
+        "members": [{"member_id": TEACHER_A, "role_ids": ["ops-manager"]}]}]}, allow_unicode=True), encoding="utf-8")
+    spec, slots = load_spaces_file(path)
+    space = f"{org}-lop-tu-file"
+    assert open_spaces(engine, spec, slots, skip_existing=True, refresh=False) == [space]
+    assert analyst_reads(engine, space) == ["folder-file"]
+    assert open_spaces(engine, spec, slots, skip_existing=True, refresh=False) == []
+    with pytest.raises(Conflict):
+        open_spaces(engine, spec, slots, skip_existing=False, refresh=False)
+    with engine.connect() as conn:
+        assert conn.execute(select(orgs.c.org_id).where(orgs.c.parent_org_id == org)).scalars().all() == [space]
+        events = conn.execute(select(audit_events.c.org_id, audit_events.c.actor_id).where(
+            audit_events.c.event == "space.opened", audit_events.c.resource_id == space)).all()
+    assert sorted(events) == sorted([(org, ADMIN), (space, ADMIN)])
 
 
 def test_upgrading_one_space_leaves_the_other_on_its_version(two_spaces, engine):

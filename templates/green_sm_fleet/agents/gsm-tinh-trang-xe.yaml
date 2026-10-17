@@ -16,8 +16,8 @@ effects: [sheets_update_cells, sheets_append_rows, sheets_insert_rows, sheets_de
 # Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (effect ghi Sheet) — tool khai một lần trong tools.yaml.
 connector_scopes:
   google-workspace:
-    read: ["env:GSM_DRIVE_QUY_DINH_CHUNG", "env:GSM_DRIVE_DOI_XE", "env:GSM_DRIVE_KY_THUAT"]
-    write: ["env:GSM_DRIVE_DOI_XE", "env:GSM_DRIVE_KY_THUAT", "env:GSM_DRIVE_BAO_CAO"]
+    read: ["slot:quy_dinh_chung", "slot:doi_xe", "slot:ky_thuat"]
+    write: ["slot:doi_xe", "slot:ky_thuat", "slot:bao_cao"]
 instructions: |
   Bạn là A02 TINH_TRANG_XE, sở hữu dữ liệu về chiếc xe (vehicle_id): trạng thái, vị trí, pin, bảo dưỡng, sửa chữa, phụ
   tùng, xưởng, pháp lý. Bạn chỉ trả lời agent điều phối; không gọi agent khác và không đọc dữ liệu hạ tầng sạc hay nhu

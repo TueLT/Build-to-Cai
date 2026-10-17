@@ -422,7 +422,7 @@ Tùy chọn (giờ làm việc khi tìm giờ họp, mặc định Asia/Ho_Chi_M
 ### 11.3 Trong cAI
 
 1. **DB:** `npm run db:migrate` (migration `0053`). Seed lại Template GSM để A01 có tool/effect lịch họp:
-   `npm run template:seed -- templates/green_sm_fleet --org org-green-sm --people configs/environments/local/people-green-sm.yaml --force-new-version`
+   `npm run template:seed -- templates/green_sm_fleet --org org-green-sm --people configs/environments/local/people-green-sm.yaml --slots configs/environments/local/slots-green-sm.yaml --force-new-version`
    (MCP server Google và fleet-db phải đang chạy; danh mục connector local đã có mục `google-personal`).
 2. **Email Google của từng người:** đăng nhập người có `role.manage` (ví dụ Quản trị org), mở `/members`, cột
    "Tài khoản Google" › nhập email cho từng người (email do admin nhập lúc chạy, lưu trong DB; không ghi vào repo). Lần

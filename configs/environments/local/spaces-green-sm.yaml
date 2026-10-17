@@ -1,0 +1,18 @@
+# Space của org gốc org-green-sm mở sẵn ở dev local (Spec 087 §11): Ban Quản lý đội xe làm việc trong space mở từ
+# Template green_sm_fleet; org-green-sm là org cha giữ Template, người, kết nối Google và admin (người giữ space.manage
+# không vào space). `npm run dev:all` mở space một lần (`space:open -- <file> --skip-existing`), không bao giờ mở lại;
+# space ghim version Template lúc mở, admin nâng version ở tab Spaces. Người là người demo của
+# people-green-sm.yaml (tổng hợp, không chứa người thật).
+parent: org-green-sm
+actor: user-fleet-admin
+spaces:
+  - name: Ban Quản lý đội xe
+    template_id: green_sm_fleet
+    # Cùng thư mục Drive demo với org gốc; space thật điền thư mục của riêng nó.
+    slots: slots-green-sm.yaml
+    members:
+      - {member_id: user-fleet-director, role_ids: [giam-doc-van-hanh]}
+      # Người duy nhất giữ quan-ly-doi-xe: giám sát A01–A05 (role giám sát của chúng) và nhận cảnh báo đầu ca của A05.
+      - {member_id: user-fleet-manager, role_ids: [quan-ly-doi-xe]}
+      # Người duy nhất giữ truong-xuong: nhận việc task_assign của A01.
+      - {member_id: user-fleet-workshop, role_ids: [truong-xuong]}

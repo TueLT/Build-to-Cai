@@ -21,8 +21,8 @@ effects: [task_assign, sheets_update_cells, sheets_append_rows, sheets_insert_ro
 # Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (effect ghi Sheet) — tool khai một lần trong tools.yaml.
 connector_scopes:
   google-workspace:
-    read: ["env:GSM_DRIVE_ROOT"]
-    write: ["env:GSM_DRIVE_PHUONG_AN", "env:GSM_DRIVE_BAO_CAO"]
+    read: ["slot:drive_root"]
+    write: ["slot:phuong_an", "slot:bao_cao"]
 # Spec 062 (sửa đổi 10/10/2026): lập kế hoạch = tool `plan_update` + skill `planning-work` (khi nào lập, cách viết bước). Duyệt
 # kế hoạch theo chế độ của người dùng (Spec 054): Tự động = áp dụng ngay như checklist; Duyệt kế hoạch = chờ requester.
 # Bỏ `plan_update` khỏi tools (và skill) để agent không lập kế hoạch.
