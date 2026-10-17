@@ -860,7 +860,9 @@ class PlatformServices:
     def _attach_decisions(conn, org_id: str, rows: list[dict[str, Any]]) -> None:
         """Spec 054 §6: tin chờ duyệt mang quyết định của đúng phiếu (proposal + revision trong ID của tin), để nhãn "xin
         … duyệt" đổi ngay khi có quyết định mà không phụ thuộc trạng thái run hiện tại (run có thể đã chờ phiếu khác).
-        Thành viên hội thoại đã được kiểm ở `list_messages`; chỉ đọc lựa chọn, người quyết định và thời điểm."""
+        Thành viên hội thoại đã được kiểm ở `list_messages`; chỉ đọc lựa chọn, người quyết định, thời điểm và trạng thái
+        effect của phiếu (`effect_status`: dòng "✓ Đã thực hiện" chỉ hiện khi effect thật sự xong, Spec 081)."""
+        from persistence.effect import effect_statuses
         from persistence.message_kinds import approval_wait_of
 
         waits = {}
@@ -873,12 +875,14 @@ class PlatformServices:
             return
         condition = or_(*[(decisions.c.proposal_id == proposal_id) & (decisions.c.revision == revision)
                           for proposal_id, revision in waits])
+        statuses = effect_statuses(conn, org_id, set(waits))
         for decision in conn.execute(select(decisions).where(decisions.c.org_id == org_id, condition)
                                      .order_by(decisions.c.created_seq)).all():
-            for row in waits.get((decision.proposal_id, decision.revision), []):
+            key = (decision.proposal_id, decision.revision)
+            for row in waits.get(key, []):
                 row["decision"] = {"proposal_id": decision.proposal_id, "proposal_revision": decision.revision,
                                    "choice": decision.choice, "actor_ref": decision.actor_id,
-                                   "decided_at": decision.created_at}
+                                   "decided_at": decision.created_at, "effect_status": statuses.get(key)}
 
     @staticmethod
     def _attach_room_fields(conn, org_id: str, viewer_id: str, rows: list[dict[str, Any]], *, room: bool) -> None:

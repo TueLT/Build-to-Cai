@@ -26,6 +26,12 @@ export const vi = {
     // Phản hồi #3: kết quả effect trên thẻ phiếu / mục tự duyệt. Spec 081: kết quả · quyết định trên một dòng.
     outcome: {
       applied: 'Đã thực hiện',
+      // Phiếu đã duyệt mà effect lỗi khi áp (vd Template đã đổi, tool báo lỗi): "✕ Không thực hiện được · bạn đã duyệt".
+      failed: 'Không thực hiện được',
+      // Effect bị từ chối quyền khi áp, chưa gửi đi.
+      waitingAccess: 'Chờ cấp quyền',
+      // Effect đã gửi mà không rõ kết quả (Spec 017): cần người đối soát.
+      unconfirmed: 'Chưa rõ kết quả',
       // Phiếu đã duyệt mà run chưa xong: "Đang thực hiện · bạn đã duyệt".
       running: 'Đang thực hiện',
       sentTo: 'Đã gửi cho {{name}}',

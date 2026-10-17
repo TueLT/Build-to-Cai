@@ -111,6 +111,7 @@ def test_auto_mode_classifier_approves_effect_like_requester(flow, engine):
     assert note["text"].startswith("Đã tự duyệt: Rà soát kho-a") and "lý do: FIXTURE lý do approve" in note["text"]
     assert note["auto_approval"]["proposal_id"] == proposal.proposal_id
     assert note["auto_approval"]["reason"] == "FIXTURE lý do approve"
+    assert note["auto_approval"]["effect_status"] == "succeeded"  # Spec 081: dòng kết quả theo effect
     assert [item["sequence"] for item in items] == sorted(item["sequence"] for item in items)
     # Review UX 04/10 (#12): mục "Đã tự duyệt" là thẻ của effect → không thêm câu "Đã chuyển việc…" lặp lại.
     assert not any(item["kind"] == "result" and "Đã chuyển việc" in (item["text"] or "") for item in items)

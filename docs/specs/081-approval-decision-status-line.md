@@ -27,7 +27,8 @@ Chuẩn ngành (Slack approvals, Vercel AI SDK tool approval, Teams Approvals): 
 
 ## Ngoài phạm vi
 
-- Backend, API, cách lưu quyết định (`message.decision` giữ nguyên).
+- Backend, API, cách lưu quyết định (`message.decision` giữ nguyên). Ngoại lệ: mục "Bổ sung: kết quả theo trạng thái
+  effect" thêm một field chỉ đọc.
 - Hộp thư, danh sách việc, ApprovalPanel.
 - Giờ duyệt trên dòng ("lúc 10:42") và gộp dòng duyệt của kế hoạch vào dòng tiến độ ("3/3 bước xong · …").
 
@@ -35,8 +36,12 @@ Chuẩn ngành (Slack approvals, Vercel AI SDK tool approval, Teams Approvals): 
 
 | Trường hợp | Dòng cuối thẻ (vi) | (en) |
 |---|---|---|
-| Đã duyệt, run xong | ✓ Đã thực hiện · bạn đã duyệt | ✓ Done · approved by you |
-| Đã duyệt, run chưa xong | ● Đang thực hiện · bạn đã duyệt | ● In progress · approved by you |
+| Đã duyệt, effect xong | ✓ Đã thực hiện · bạn đã duyệt | ✓ Done · approved by you |
+| Đã duyệt, effect lỗi khi áp (kể cả khi run vẫn xong) | ✕ Không thực hiện được · bạn đã duyệt | ✕ Failed · approved by you |
+| Đã duyệt, effect bị từ chối quyền khi áp | ◷ Chờ cấp quyền · bạn đã duyệt | ◷ Waiting for access · approved by you |
+| Đã duyệt, effect đã gửi mà không rõ kết quả | ? Chưa rõ kết quả · bạn đã duyệt | ? Outcome unknown · approved by you |
+| Đã duyệt, effect chưa áp xong, run chưa xong | ● Đang thực hiện · bạn đã duyệt | ● In progress · approved by you |
+| Phiếu không có effect (vd duyệt bước), run xong | ✓ Đã thực hiện · bạn đã duyệt | ✓ Done · approved by you |
 | Giao việc cho người | Đã gửi cho X · chờ X nhận · bạn đã duyệt → X đã nhận việc · … → ✓ X đã xong · … | tương tự |
 | Từ chối | ✕ Bạn đã từ chối | ✕ Rejected by you |
 | Yêu cầu sửa | ↺ Bạn đã yêu cầu sửa | ↺ Changes requested by you |
@@ -44,6 +49,7 @@ Chuẩn ngành (Slack approvals, Vercel AI SDK tool approval, Teams Approvals): 
 | Đã duyệt, run lỗi/hủy/chưa tải, hoặc tin kế hoạch | ✓ Bạn đã duyệt | ✓ Approved by you |
 | Tự duyệt, kết quả trên thẻ phiếu | ✓ Tự duyệt theo quy tắc của bạn · Xem lý do | ✓ Auto-approved by your rules · See why |
 | Tự duyệt, kết quả trên chính mục tự duyệt | ✓ Đã thực hiện · tự duyệt theo quy tắc của bạn · Xem lý do | ✓ Done · auto-approved by your rules · See why |
+| Tự duyệt, effect lỗi khi áp | ✕ Không thực hiện được · tự duyệt theo quy tắc của bạn · Xem lý do | ✕ Failed · auto-approved by your rules · See why |
 
 - Phiếu đang chờ: không đổi.
 - Nhãn theo quyết định của chính phiếu (`message.decision`), không theo lần chờ hiện tại của run (Spec 054 §6).
@@ -65,11 +71,26 @@ Chuẩn ngành (Slack approvals, Vercel AI SDK tool approval, Teams Approvals): 
 `ConversationView.tsx` (ask-card, `effectOutcome`), `AutoApprovalNote.tsx`, `PlanCard.tsx`, `apps/web/src/i18n/locales/vi.ts`,
 `en.ts`, test tương ứng.
 
+## Bổ sung: kết quả theo trạng thái effect
+
+Lần chạy e2e cuối thấy thẻ ghi "✓ Đã thực hiện" khi effect đã duyệt áp lỗi (vd `template_update` gặp Template đã đổi):
+dòng kết quả đọc trạng thái run, mà run vẫn `succeeded` vì agent được báo lỗi rồi trả lời tiếp. Sửa:
+
+- `MessageDecisionView.effect_status` và `AutoApprovalNoteView.effect_status` (`EffectStatus | None`): trạng thái effect của
+  đúng phiếu (proposal + revision, bảng `effects`); None khi phiếu không phải effect hoặc effect chưa tới bước áp.
+- Web đọc `effect_status` trước: `succeeded` → "Đã thực hiện" (kể cả khi run sau đó lỗi), `failed` → "Không thực hiện
+  được" (màu đỏ), `waiting_access` → "Chờ cấp quyền", `unconfirmed` → "Chưa rõ kết quả"; `pending`/`executing` → "Đang
+  thực hiện" khi run chưa xong. Không có `effect_status` thì như cũ (theo run).
+- Việc giao cho người vẫn theo trạng thái task; giao việc lỗi khi áp không có task nên rơi vào dòng "Không thực hiện được".
+- Event `effect.status_changed` đã có làm web đọc lại tin, nên dòng đổi ngay khi effect xong hoặc lỗi.
+
 ## Dependency và contract
 
-Không đổi contract. Khóa i18n mới: `chat.outcome.running|waitingAccept|autoApproved`,
+Thêm field chỉ đọc `effect_status` vào `MessageDecisionView`, `AutoApprovalNoteView` (mục bổ sung ở trên); còn lại không
+đổi. Khóa i18n mới: `chat.outcome.failed|waitingAccess|unconfirmed` (bổ sung), và: `chat.outcome.running|waitingAccept|autoApproved`,
 `conversation.ask.decided.approve|lead.{approve,reject,revise}|leadYou` (bỏ `decided.reject`, `decided.revise` cũ).
-`data-testid` giữ `asked-by`, `effect-outcome` (thêm `data-status` done/running), `handoff-status`; mới `decision-status`,
+`data-testid` giữ `asked-by`, `effect-outcome` (thêm `data-status` done/running/failed/waiting_access/unconfirmed),
+`handoff-status`; mới `decision-status`,
 `decided-by`.
 
 ## Acceptance criteria
@@ -81,6 +102,7 @@ Không đổi contract. Khóa i18n mới: `chat.outcome.running|waitingAccept|au
 - Phiếu đang chờ: không đổi.
 - Thẻ kế hoạch: dòng duyệt nằm sau thẻ bước.
 - Khóa i18n đủ vi/en (`i18n/keys.test.ts`).
+- Phiếu đã duyệt mà effect lỗi khi áp: dòng cuối "✕ Không thực hiện được · bạn đã duyệt", không có "Đã thực hiện".
 
 ## Verification
 

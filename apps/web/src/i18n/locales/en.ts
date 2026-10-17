@@ -25,6 +25,12 @@ export const en: Translations = {
     // Feedback #3: effect outcome on the approval card / auto-approval item. Spec 081: outcome · decision on one line.
     outcome: {
       applied: 'Done',
+      // Approved but the effect failed when applied (e.g. the Template changed, the tool returned an error): "✕ Failed · approved by you".
+      failed: 'Failed',
+      // The effect was denied access when applied and was not sent.
+      waitingAccess: 'Waiting for access',
+      // The effect was sent but its outcome is unknown (Spec 017): a person needs to check.
+      unconfirmed: 'Outcome unknown',
       // Approved but the run has not finished yet: "In progress · approved by you".
       running: 'In progress',
       sentTo: 'Sent to {{name}}',

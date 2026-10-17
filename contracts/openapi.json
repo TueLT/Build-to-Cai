@@ -4564,6 +4564,16 @@
             "title": "Action",
             "type": "string"
           },
+          "effect_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "proposal_id": {
             "minLength": 1,
             "title": "Proposal Id",
@@ -8826,6 +8836,16 @@
             "format": "date-time",
             "title": "Decided At",
             "type": "string"
+          },
+          "effect_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "proposal_id": {
             "minLength": 1,

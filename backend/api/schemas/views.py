@@ -183,6 +183,9 @@ class MessageDecisionView(ContractModel):
     choice: DecisionChoice
     actor_ref: OpaqueId
     decided_at: UtcDatetime
+    # Spec 081: trạng thái effect của phiếu đã duyệt (web chỉ báo "Đã thực hiện" khi `succeeded`, báo lỗi khi `failed`);
+    # None khi phiếu không phải effect hoặc effect chưa tới bước áp.
+    effect_status: EffectStatus | None = None
 
 
 class AutoApprovalNoteView(ContractModel):
@@ -193,6 +196,8 @@ class AutoApprovalNoteView(ContractModel):
     # Hành động như trên thẻ duyệt: tiêu đề + loại effect → người/đích nhận.
     action: str
     reason: str
+    # Spec 081: trạng thái effect đã tự duyệt; None khi effect chưa tới bước áp.
+    effect_status: EffectStatus | None = None
 
 
 class ChoiceOptionView(ContractModel):

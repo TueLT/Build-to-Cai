@@ -30,6 +30,7 @@ from harness.coordination.approval_classifier import (
 from harness.coordination.approval_mode import approval_mode_for_request
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
 from persistence.audit import append_audit
+from persistence.effect import effect_statuses
 from persistence.lease_fence import check_in
 from persistence.outbox import append_event
 from persistence.schema import conversations, messages, principals, proposals, turn_requests
@@ -70,7 +71,8 @@ def is_auto_approval_message(message_id: str, run_id: str | None) -> bool:
 
 def attach_auto_approvals(conn, org_id: str, rows: list[dict[str, Any]]) -> None:
     """Message `auto_approval` của trang → `row["auto_approval"]` (proposal, revision, hành động, lý do) đọc từ
-    `proposals.auto_review` của đúng revision; message khác không đổi."""
+    `proposals.auto_review` của đúng revision, kèm trạng thái effect của phiếu (`effect_status`, Spec 081); message
+    khác không đổi."""
     keys: dict[str, tuple[str, int]] = {}
     for row in rows:
         if not is_auto_approval_message(row["message_id"], row.get("run_id")):
@@ -84,12 +86,14 @@ def attach_auto_approvals(conn, org_id: str, rows: list[dict[str, Any]]) -> None
     found = {(item.proposal_id, item.revision): item.auto_review or {} for item in conn.execute(
         select(proposals.c.proposal_id, proposals.c.revision, proposals.c.auto_review).where(
             proposals.c.org_id == org_id, proposals.c.proposal_id.in_({key[0] for key in keys.values()})))}
+    statuses = effect_statuses(conn, org_id, set(keys.values()))
     for row in rows:
         key = keys.get(row["message_id"])
         record = found.get(key) if key else None
         if record is not None and record.get("verdict") == "approve":
             row["auto_approval"] = {"proposal_id": key[0], "proposal_revision": key[1],
-                                    "action": str(record.get("action") or ""), "reason": str(record.get("reason") or "")}
+                                    "action": str(record.get("action") or ""), "reason": str(record.get("reason") or ""),
+                                    "effect_status": statuses.get(key)}
 
 
 class PgAutoApprover:

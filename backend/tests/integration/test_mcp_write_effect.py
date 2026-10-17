@@ -99,6 +99,15 @@ def audits(engine, event, run_id):
                             .order_by(audit_events.c.created_seq)).mappings().all()
 
 
+def approval_decision(client, headers, engine, run_id):
+    """Quyết định trên tin chờ duyệt của run (Spec 054 §6) như web đọc, kèm `effect_status` (Spec 081)."""
+    with engine.connect() as conn:
+        conversation_id = conn.execute(select(runs.c.conversation_id).where(runs.c.run_id == run_id)).scalar_one()
+    items = client.get(f"/api/v1/conversations/{conversation_id}/messages", headers=headers(DESK_HEAD)).json()["items"]
+    (message,) = [item for item in items if item["kind"] == "approval" and item["run_id"] == run_id]
+    return message["decision"]
+
+
 def decide(client, headers, proposal_id, choice, comment=None):
     view = client.get(f"/api/v1/approvals/{proposal_id}", headers=headers(DESK_HEAD)).json()
     decided = client.post(f"/api/v1/approvals/{proposal_id}/decisions", headers=headers(DESK_HEAD), json={
@@ -132,10 +141,14 @@ def test_approved_write_runs_once_with_receipt_audit_and_agent_result(flow, engi
     assert client.get(f"/api/v1/approvals/{run['proposal_id']}", headers=headers(OPS_LEAD)).status_code in {403, 404}
 
     approve(client, headers, DESK_HEAD, run["proposal_id"])
+    # Đã duyệt mà chưa tới bước áp: tin chờ duyệt có quyết định, chưa có trạng thái effect.
+    pending = approval_decision(client, headers, engine, run["run_id"])
+    assert (pending["choice"], pending["effect_status"]) == ("approve", None)
     (done,) = worker.resume_decided_runs()
     assert done.status == "succeeded", done
     row = effect_row(engine, run["run_id"])
     assert row["status"] == "succeeded" and row["effect_type"] == EFFECT
+    assert approval_decision(client, headers, engine, run["run_id"])["effect_status"] == "succeeded"
     # Gọi đúng một lần, `_meta` mang effect_key làm idempotency key.
     assert state.writes == [("TCK-1002", "closed", row["effect_key"])] and state.status_of("TCK-1002") == "closed"
 
@@ -198,6 +211,8 @@ def test_server_error_fails_effect_and_agent_is_told(flow, engine, mcp_fixture_s
     assert done.status == "succeeded", done  # run không chết: agent được báo lỗi
     row = effect_row(engine, run["run_id"])
     assert (row["status"], row["failure_code"]) == ("failed", "tool_error")
+    # Spec 081: run xong nhưng effect lỗi → tin chờ duyệt mang `failed`, web không báo "Đã thực hiện".
+    assert approval_decision(client, headers, engine, run["run_id"])["effect_status"] == "failed"
     with engine.connect() as conn:
         assert conn.execute(select(receipts).where(receipts.c.effect_key == row["effect_key"])).first() is None
     last = WriteModel.contexts[-1]
