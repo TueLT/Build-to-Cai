@@ -120,7 +120,7 @@ riêng của org, Spec 087 §5) rồi sửa tự do; sửa Template khởi đầ
 
 - `template.yaml`: `template_id: starter`, tên và mô tả tạm. Lệnh tạo org thay `template_id` và `name` bằng của org (§2).
 - `roles.yaml`: một role `org-admin` giữ `admin.view`, `role.manage`, `connector.manage`, `agent.create`, `ticket.create`,
-  `ticket.manage` trên `org:self`, và `agent.execute`, `agent.read`, `agent.configure`, `task.read`, `memory.read`,
+  `ticket.manage`, `space.manage` (Spec 087, mở space ngay) trên `org:self`, và `agent.execute`, `agent.read`, `agent.configure`, `task.read`, `memory.read`,
   `memory.write` trên `agent:admin-assistant`.
 - `agents/admin-assistant.yaml`: `member_id: admin-assistant` (tên hiển thị "Admin assistant"), `supervisor_role: org-admin`,
   model `model-admin-assistant` (mục mới trong `configs/models.json`, cùng model với `gsm-admin-assistant`). Chỉ dẫn chung,

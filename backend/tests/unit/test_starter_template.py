@@ -48,7 +48,7 @@ def test_only_the_admin_assistant_and_admin_role(starter):
 
 def test_admin_role_runs_the_assistant_and_manages_the_org(starter):
     granted = {(p.action, str(p.resource)) for p in starter.roles[0].permissions}
-    for action in ("admin.view", "role.manage", "connector.manage", "agent.create", "ticket.manage"):
+    for action in ("admin.view", "role.manage", "connector.manage", "agent.create", "ticket.manage", "space.manage"):
         assert (action, f"org:{ORG}") in granted
     for action in ("agent.execute", "agent.read", "agent.configure", "task.read"):
         assert (action, f"agent:{ASSISTANT}") in granted

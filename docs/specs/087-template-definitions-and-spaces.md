@@ -290,8 +290,8 @@ flowchart LR
 - **FE:** tab "Spaces" trong `/admin` (`apps/web/src/components/workspace/AdminView.tsx`): danh sách, form mở hoặc nâng
   version, các ô slot. Bộ chuyển workspace liệt kê các org mà người đó là thành viên.
 - **Đã làm (bước 2 của giai đoạn 2):**
-  - Action `space.manage` (resource `space`, kind effect) trên `org:self`; `DERIVATION_VERSION` 20. `org-admin` của GSM và
-    của fixture `_sample` có quyền này. DB local đã seed trước đó cần thêm quyền ở tab Role & quyền (resource
+  - Action `space.manage` (resource `space`, kind effect) trên `org:self`; `DERIVATION_VERSION` 20. `org-admin` của GSM, của
+    Template khởi đầu (Spec 089) và của fixture `_sample` có quyền này. DB local đã seed trước đó cần thêm quyền ở tab Role & quyền (resource
     `org:<org_id>`), hoặc seed lại.
   - `backend/task_services/spaces.py` + `backend/api/spaces.py`: `GET`/`POST /admin/spaces`, `PATCH /admin/spaces/{org_id}`
     (tên, trạng thái, `version`, `slot_values`; nâng version đi qua `PATCH` thay cho route `upgrade` riêng),

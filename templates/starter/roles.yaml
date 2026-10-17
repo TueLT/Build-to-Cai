@@ -11,6 +11,8 @@ roles:
       - {action: agent.create, resource: org:self}
       - {action: ticket.create, resource: org:self}
       - {action: ticket.manage, resource: org:self}
+      # Mở và quản lý space (Spec 087): org mới mở được space ngay, không phải sửa Template trước.
+      - {action: space.manage, resource: org:self}
       # Chỉ role này chạy được trợ lý quản trị; mọi quyền ghi là của admin chạy nó (template_update luôn chờ duyệt).
       - {action: agent.execute, resource: agent:admin-assistant}
       - {action: agent.read, resource: agent:admin-assistant}
