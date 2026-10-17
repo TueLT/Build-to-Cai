@@ -323,11 +323,12 @@ def approval_view(row: dict[str, Any]) -> ApprovalView:
 
 
 def _template_update(row: dict[str, Any]) -> dict[str, Any] | None:
-    """Spec 065 §7: preview của phiếu `template_update` (diff theo mục, version gốc) → view; None với phiếu khác."""
+    """Spec 065 §7, Spec 090 §6: preview của phiếu `template_update` (diff theo file, version gốc) → view; None với phiếu
+    khác."""
     preview = row.get("preview")
     if row.get("action") != "template_update" or not isinstance(preview, dict) or preview.get("kind") != "template_update":
         return None
-    keys = ("status", "base_version", "note", "ticket_refs", "items", "code", "message")
+    keys = ("status", "base_version", "note", "ticket_refs", "files", "items", "code", "message")
     return {key: preview[key] for key in keys if key in preview}
 
 

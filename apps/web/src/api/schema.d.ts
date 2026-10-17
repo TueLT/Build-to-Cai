@@ -6556,6 +6556,22 @@ export interface components {
       tool_id: string;
     };
     /**
+     * TemplateUpdateFileView
+     * @description Một file bị đổi của `template_update` (Spec 090 §6): unified diff giữa bản dựng chuẩn của base và của bản cuối.
+     * `change`: `create` = tạo agent, `enable`/`disable` = bật/tắt agent, `add`/`remove` = thêm/xóa file khác.
+     */
+    TemplateUpdateFileView: {
+      /**
+       * Change
+       * @enum {string}
+       */
+      change: "add" | "update" | "remove" | "create" | "enable" | "disable";
+      /** Diff */
+      diff: string;
+      /** Path */
+      path: string;
+    };
+    /**
      * TemplateUpdateItemView
      * @description Một mục bị đổi của `template_update` (Spec 065 §7): unified diff trên YAML của mục (trước → sau).
      */
@@ -6574,14 +6590,20 @@ export interface components {
     };
     /**
      * TemplateUpdateView
-     * @description Thẻ duyệt `template_update` (Spec 065 §6, §7): diff theo mục dựng lúc đề xuất trên Template `base_version`.
-     * `unavailable`: không dựng được (mã ở `code`, lý do ở `message`) — duyệt sẽ thất bại.
+     * @description Thẻ duyệt `template_update` (Spec 065 §6, §7; Spec 090 §6): diff theo file dựng lúc đề xuất trên Template
+     * `base_version`. `items` (diff theo mục) chỉ có ở proposal trước Spec 090. `unavailable`: không dựng được (mã ở `code`, lý
+     * do ở `message`) — duyệt sẽ thất bại.
      */
     TemplateUpdateView: {
       /** Base Version */
       base_version?: number | null;
       /** Code */
       code?: string | null;
+      /**
+       * Files
+       * @default []
+       */
+      files?: components["schemas"]["TemplateUpdateFileView"][];
       /**
        * Items
        * @default []

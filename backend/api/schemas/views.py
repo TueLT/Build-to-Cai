@@ -1052,14 +1052,25 @@ class TemplateUpdateItemView(ContractModel):
     diff: str
 
 
+class TemplateUpdateFileView(ContractModel):
+    """Một file bị đổi của `template_update` (Spec 090 §6): unified diff giữa bản dựng chuẩn của base và của bản cuối.
+    `change`: `create` = tạo agent, `enable`/`disable` = bật/tắt agent, `add`/`remove` = thêm/xóa file khác."""
+
+    path: str
+    change: Literal["add", "update", "remove", "create", "enable", "disable"]
+    diff: str
+
+
 class TemplateUpdateView(ContractModel):
-    """Thẻ duyệt `template_update` (Spec 065 §6, §7): diff theo mục dựng lúc đề xuất trên Template `base_version`.
-    `unavailable`: không dựng được (mã ở `code`, lý do ở `message`) — duyệt sẽ thất bại."""
+    """Thẻ duyệt `template_update` (Spec 065 §6, §7; Spec 090 §6): diff theo file dựng lúc đề xuất trên Template
+    `base_version`. `items` (diff theo mục) chỉ có ở proposal trước Spec 090. `unavailable`: không dựng được (mã ở `code`, lý
+    do ở `message`) — duyệt sẽ thất bại."""
 
     status: Literal["ok", "unavailable"]
     base_version: int | None = None
     note: str = ""
     ticket_refs: list[str] = []
+    files: list[TemplateUpdateFileView] = []
     items: list[TemplateUpdateItemView] = []
     code: str | None = None
     message: str | None = None

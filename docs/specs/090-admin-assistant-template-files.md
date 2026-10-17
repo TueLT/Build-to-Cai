@@ -1,10 +1,11 @@
 # SPEC 090 — Trợ lý quản trị sửa Template như sửa file YAML
 
-- Trạng thái: **Draft**, chờ owner (Project Lead) duyệt. Q&A với owner đã chốt 17/10/2026 (mục "Q&A với owner").
-- Issue/PR: bổ sung khi mở PR (chỉ mở sau khi spec được duyệt)
+- Trạng thái: **Approved** (owner/Project Lead, 17/10/2026: "ok, implement"). Q&A với owner đã chốt 17/10/2026 (mục "Q&A với
+  owner").
+- Issue/PR: PR của nhánh `claude/project-thread-kzuu0m`
 - Owner và nhóm phối hợp: BE (`template_read`/`template_update`, service lưu Template), FE (thẻ diff), Template (trợ lý
   quản trị của `starter` và `green_sm_fleet`)
-- Người/ngày phê duyệt: chưa có
+- Người/ngày phê duyệt: owner (Project Lead), 17/10/2026
 - Bước trong Scope: bước 4 (Template, member, assignment). Chỉ đổi built-in tool và service của platform; không có logic
   riêng của kịch bản nào trong core.
 - Quyết định nền: [Spec 065](065-tickets-and-admin-assistant.md) §5–6 (trợ lý quản trị, `template_update` luôn chờ người
@@ -134,14 +135,15 @@ flowchart TD
 | Dạng | Nghĩa | Path được dùng |
 |---|---|---|
 | `{path, old_str, new_str}` | Thay một đoạn. `old_str` khác rỗng và phải khớp **đúng một chỗ** trong file (tính sau các edit trước đó của cùng lời gọi); `new_str` có thể rỗng | Mọi file sửa được |
-| `{path, create}` | Tạo file mới với nội dung đầy đủ; path chưa tồn tại | `agents/<id>.yaml`, `skills/<id>/SKILL.md`, `skills/<id>/references/<tên>.md` |
+| `{path, create}` | Tạo file mới với nội dung đầy đủ; path chưa tồn tại | `agents/<id>.yaml`, `skills/<id>/SKILL.md`, `skills/<id>/references/<tên>.md`, file mục còn thiếu (vd `rooms.yaml`) |
 | `{path, delete: true}` | Xóa file | `skills/<id>/SKILL.md` (xóa cả skill), `skills/<id>/references/<tên>.md` |
 
 Lỗi trả model và không tạo thẻ, mỗi lỗi có mã và path: `old_str_not_found`, `old_str_not_unique` (kèm số chỗ khớp),
 `path_not_found`, `path_exists`, `path_not_editable`, `file_delete_blocked`, `agent_delete_blocked` ("tắt agent bằng
 `disabled: true`; xóa ở màn Template"), `template_file_locked`, `invalid_yaml` (path + dòng), `invalid_configuration` (path +
-trường, cùng thông báo như seed), cộng các mã có sẵn: `tool_binding_locked`, `skill_files_locked`, mã không tăng quyền của Spec
-014 (`tool_not_held:…`, `supervisor_role_not_held:…`…), người quản trị cuối cùng, tự gỡ mình.
+trường, cùng thông báo như seed), cộng các mã có sẵn: `tool_binding_locked`, `skill_files_locked`, người quản trị cuối cùng, tự gỡ
+mình, `template_managed_by_parent` (space). Mã không tăng quyền của Spec 014 (`tool_not_held:…`, `corpus_not_held:…`…) về ở kết
+quả áp (§5), cũng không ghi gì; `supervisor_role_not_held` thấy ngay lúc đề xuất qua kiểm người giám sát.
 
 ### 4. Lúc đề xuất
 
@@ -153,9 +155,11 @@ trường, cùng thông báo như seed), cộng các mã có sẵn: `tool_bindin
    đổi khác → sửa agent (cần `agent.configure`).
 5. Với mỗi agent mới, thêm phần platform tự thêm như Spec 014 (`_with_new_agent`): `agent.execute` cho `supervisor_role`,
    `agent.read`/`agent.configure` cho role giữ `role.manage`, agent mới vào `delegates` của `reports_to`. Đã có thì không thêm lại.
-6. Kiểm trên **cả bản dựng cuối**: khóa (tool binding, file skill, `template.yaml`), `check_template`, người và người giám sát,
-   không tăng quyền cho từng agent mới (theo quyền hiện có của requester trên base), id agent chưa bị dùng. Vì kiểm trên bản
-   cuối, role và phòng trỏ tới agent mới qua được ngay trong cùng đề xuất.
+6. Kiểm trên **cả bản dựng cuối**: khóa (tool binding, file skill, `template.yaml`), `check_template`, người và người giám sát
+   (người giám sát agent mới là requester, phải giữ `supervisor_role`), id agent chưa bị dùng. Vì kiểm trên bản cuối, role và
+   phòng trỏ tới agent mới qua được ngay trong cùng đề xuất. Kiểm không tăng quyền (quyền hiện có của requester trên base) chạy
+   lúc áp (§5): validator lúc đề xuất chỉ có database, không có bộ đánh giá quyền.
+   File agent mới không ghi `model_ref` thì dùng model mặc định như màn Agents.
 7. Diff theo file: unified diff giữa bản dựng chuẩn của base và của bản cuối (thấy cả phần platform tự thêm), tối đa 400 dòng
    mỗi file như hiện nay. `proposals.preview` = `{status, kind, base_version, note, ticket_refs, files: [{path, change, diff}]}`
    với `change` ∈ `add`, `update`, `remove`, `create`, `enable`, `disable`.
@@ -194,12 +198,16 @@ skill của Green SM là tạm, sẽ rà lại sau.
 
 ## Phạm vi file/module
 
-- BE: `backend/task_services/template_update.py` (cây file, edits, kế hoạch, áp), `backend/template/loader.py` (dựng cây file
+- BE: `backend/task_services/template_files.py` (cây file, edits, dựng lại từng file), `backend/task_services/template_update.py`
+  (kế hoạch, diff, áp, `template_read`), `backend/template/store.py` (định nghĩa đang ghim), `backend/template/loader.py` (dựng cây file
   trong bộ nhớ dùng chung với export; parse từng file), `backend/task_services/template_config.py` (`save` nhận agent tạo mới và
-  bật/tắt trong cùng transaction), `backend/task_services/agent_lifecycle.py` (tách phần kiểm không tăng quyền và tạo principal
-  để dùng lại), `backend/task_services/ticket_tools.py`, `backend/harness/runtime/types.py`,
-  `backend/harness/runtime/template_update_effect.py`, `backend/harness/runtime/native_protocol.py`, `backend/agents/tool_catalog.py`.
-- FE: `apps/web/src/components/workspace/TemplateUpdateCard.tsx` (+ test), `apps/web/src/i18n/locales/vi.ts`, `en.ts`.
+  bật/tắt trong cùng transaction), `backend/task_services/agent_lifecycle.py` (tách phần platform tự thêm cho agent mới,
+  `with_agent_links`), `backend/task_services/ticket_tools.py`, `backend/harness/runtime/types.py`,
+  `backend/harness/runtime/template_update_effect.py`, `backend/harness/runtime/native_protocol.py`, `backend/agents/tool_catalog.py`,
+  `backend/template/effects.py` và `backend/harness/coordination/runner.py` (truyền requester cho validator và preview),
+  `backend/api/schemas/views.py` + `backend/api/mappers.py` (`files` của thẻ duyệt; `contracts/openapi.json` sinh lại).
+- FE: `apps/web/src/components/workspace/TemplateUpdateCard.tsx` (+ test), `proposedEntities.ts` (chip agent/skill mới lấy từ
+  diff theo file, Spec 082), `apps/web/src/api/schema.d.ts` (sinh lại), `apps/web/src/i18n/locales/vi.ts`, `en.ts`.
 - Template: `templates/starter/`, `templates/green_sm_fleet/` (mục 7).
 - Test: unit cho edits, cây file (khớp từng byte với `template:export`), lỗi parse, khóa, diff; integration cho áp một thẻ, áp
   nguyên tử, proposal cũ; sửa test hiện có dùng `template_update`/`template_read` (`test_tickets.py`, `test_template_platform.py`,
@@ -222,19 +230,21 @@ skill của Green SM là tạm, sẽ rà lại sau.
 3. Sửa một câu trong `instructions` của một agent bằng `str_replace` → thẻ có đúng một file, một hunk; duyệt → version mới, chỉ
    câu đó đổi.
 4. `old_str` khớp 0 hoặc nhiều chỗ → lỗi có mã và số chỗ khớp, không tạo thẻ. YAML sai thụt lề → `invalid_yaml` có path và dòng.
-5. Thêm tool binding vào `tools.yaml` → `tool_binding_locked`; sửa file `scripts/` → `skill_files_locked`; xóa
+5. Thêm tool binding vào `tools.yaml` → `tool_binding_locked`; sửa file `scripts/` (file byte, chỉ đọc) → `path_not_editable`; xóa
    `agents/<id>.yaml` → `agent_delete_blocked`; đổi `template_id` hoặc `slots` → `template_file_locked`; tạo file ngoài layout →
    `path_not_editable`.
 6. Onboard một team (người mới trong `people.yaml`, role mới, hai agent mới trong đó agent con `reports_to` agent dẫn, phòng mới,
    role có `agent.execute` trên agent mới) trong **một** `template_update` → một thẻ; duyệt → **một** version; có principal của
    hai agent, người giám sát là người duyệt, agent dẫn có agent con trong `delegates`; người mới đăng nhập vào được phòng.
-7. Agent mới gắn tool mà requester không chạy được → lỗi `tool_not_held:…` lúc đề xuất, không tạo thẻ.
+7. Agent mới gắn tool mà requester không chạy được → duyệt thì lỗi `tool_not_held:…` (kiểm lúc áp, §4 bước 6), không ghi gì;
+   trợ lý nhận lỗi và đề xuất lại.
 8. Đổi `disabled: true` của một agent → duyệt → agent tắt; người duyệt thiếu `agent.configure` trên agent đó → bị từ chối, không
    ghi gì.
 9. Template có version mới giữa lúc đề xuất và lúc duyệt → `template_changed`, không áp.
 10. Lỗi ở bước áp bất kỳ (ví dụ id agent vừa bị dùng) → không có version mới, không có principal mới.
 11. Chế độ Tự động: thẻ vẫn chờ người; bộ duyệt tự động không xét.
-12. Requester không có `role.manage` → không đọc được cây file và không tạo được thẻ.
+12. Requester không có `role.manage` → không đọc được cây file; edit nào cần `old_str` thì không dựng được; duyệt bị từ chối
+    (`not_allowed`), không ghi gì.
 13. Proposal dạng cũ đang chờ: thẻ vẫn hiện; duyệt → `proposal_outdated`, không áp.
 14. Org con (space): ghi → `template_managed_by_parent`.
 15. `npm run template:validate` pass cho `templates/starter` và `templates/green_sm_fleet`; mọi skill có `required_tools` bind cho
@@ -251,4 +261,23 @@ skill của Green SM là tạm, sẽ rà lại sau.
 
 ## Kết quả review
 
-Chưa có.
+Kiểm chứng 17/10/2026 trên cloud (Node 22, PostgreSQL 16 + pgvector, server Google MCP chế độ fake, model scripted; không có
+model thật):
+
+- `npm run test:api`: 2477 pass, 3 skip. `tests/unit/test_template_files.py` phủ acceptance 1, 2, 4, 5 (phần edit và khóa
+  file); `tests/unit/test_tickets.py` phủ schema, nhãn thẻ và proposal dạng cũ.
+- `npm run test:db`: 1015 pass, 12 skip, 1 fail không liên quan
+  (`test_tool_error_boundary_flow.py::test_tool_exception_and_crashed_child_do_not_crash_the_request`, chạy riêng thì pass).
+  `tests/integration/test_tickets.py` phủ acceptance 3, 5–10, 12, 13 (onboard team một thẻ một version, áp nguyên tử, bật/tắt,
+  `template_changed`, `tool_not_held` lúc áp); `test_spaces.py` phủ acceptance 14; `test_create_org.py` phủ đường tạo agent
+  của org mới bằng file.
+- `npm test`: 872 pass (có `TemplateUpdateCard.test.tsx`, acceptance 16). `npm run build`: pass.
+- `template:validate` cho `templates/starter`: hợp lệ. `templates/green_sm_fleet` cần MCP server fleet-db nên kiểm qua
+  `tests/unit/test_green_sm_template.py` (validate + discover với server của phiên test): pass (acceptance 15).
+- Browser (Playwright, Chromium 1440×900, org `org-new` từ Template khởi đầu): admin nhờ trợ lý onboard tổ kế toán → một thẻ
+  5 file (2 file sửa, 3 file tạo, thấy cả quyền và người giám sát platform tự thêm) → duyệt → v2, có principal của hai agent và
+  người mới; sửa một câu → thẻ một hunk → v3; người mới thấy phòng và chat được với agent mới; xóa file agent bị chặn, không có
+  thẻ (ảnh chụp không đưa vào repo).
+- Sửa trong lúc chạy browser: nhãn thẻ ghi agent và skill bằng id ("tạo agent X") để chip agent không nằm giữa path; `people.yaml`
+  bỏ trường null.
+- Còn lại: một lượt onboard team bằng model thật ở máy owner.

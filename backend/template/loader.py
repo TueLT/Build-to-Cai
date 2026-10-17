@@ -171,8 +171,16 @@ def load_model_providers(models_file: Path | None = None) -> dict[str, str]:
 
 def read_yaml(path: Path, label: str) -> tuple[Any, list[Issue]]:
     try:
-        return yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader), []
-    except (yaml.YAMLError, UnicodeDecodeError) as exc:
+        return parse_yaml_text(path.read_text(encoding="utf-8"), label)
+    except UnicodeDecodeError as exc:
+        return None, [Issue(label, "", f"YAML không hợp lệ: {exc}")]
+
+
+def parse_yaml_text(text: str, label: str) -> tuple[Any, list[Issue]]:
+    """YAML (không tự đổi ngày giờ, từ chối key trùng); lỗi kèm vị trí dòng/cột trong thông báo."""
+    try:
+        return yaml.load(text, Loader=_Loader), []
+    except yaml.YAMLError as exc:
         return None, [Issue(label, "", f"YAML không hợp lệ: {exc}")]
 
 
@@ -227,9 +235,15 @@ def _read_skill(path: Path, label: str, extra: dict[str, Any] | None = None) -> 
     cho Template đọc từ DB).
     """
     try:
-        split = _split_front_matter(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
         return None, [Issue(label, "", "chỉ nhận file text UTF-8")]
+    return parse_skill_text(text, label, extra)
+
+
+def parse_skill_text(text: str, label: str, extra: dict[str, Any] | None = None) -> tuple[Skill | None, list[Issue]]:
+    """Nội dung `SKILL.md` → Skill (như `_read_skill`); dùng cho file sửa trong bộ nhớ (Spec 090)."""
+    split = _split_front_matter(text)
     if split is None:
         return None, [Issue(label, "", "thiếu front matter YAML (mở và đóng bằng dòng ---)")]
     header, body = split
@@ -644,9 +658,9 @@ def _dump(value: Any) -> str:
     return yaml.dump(value, Dumper=_Dumper, allow_unicode=True, sort_keys=False, default_flow_style=False, width=100)
 
 
-def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8", newline="\n")
+def dump_yaml(value: Any) -> str:
+    """YAML như file export ghi (chuỗi nhiều dòng dạng block, giữ thứ tự khóa)."""
+    return _dump(value)
 
 
 def export_template_dir(template: Template, directory: Path,
@@ -655,12 +669,69 @@ def export_template_dir(template: Template, directory: Path,
     return export_definition_dir(definition_of(template), directory, blob)
 
 
+@dataclass(frozen=True)
+class DefinitionFile:
+    """Một file của thư mục định nghĩa: text (`text`), hoặc byte nằm trong kho blob (`sha256`; `scripts/`/`assets/` của
+    skill, file `artifacts/`). Dùng chung cho export và cây file của trợ lý quản trị (Spec 090 §1)."""
+
+    path: str
+    text: str | None = None
+    sha256: str | None = None
+    size: int = 0
+
+
+def definition_files(definition: TemplateDefinition) -> list[DefinitionFile]:
+    """Các file export ghi cho định nghĩa, theo thứ tự ghi (định dạng 3, Spec 087).
+
+    Dựng qua bản dựng thử (giá trị slot giả) để dùng lại model của từng file, rồi đổi giá trị giả về `slot:NAME` và
+    `org:self`. File text của skill ghi đúng chuỗi; file blob chỉ có manifest (byte do caller lấy).
+    """
+    slots = definition.slots
+    template = template_from_content(render_content(definition.content, PROBE_ORG, probe_values(slots)))
+    files: list[DefinitionFile] = []
+
+    def text(relative: str, value: str) -> None:
+        files.append(DefinitionFile(relative, text=value, size=len(value.encode("utf-8"))))
+
+    def data(relative: str, value: Any) -> None:
+        text(relative, _dump(unprobe(value, slots)))
+
+    meta = DefinitionMeta(format_version=DEFINITION_FORMAT_VERSION, template_id=template.template_id, name=template.name,
+                          description=template.description, slots=slots)
+    text(TEMPLATE_FILE, _dump(meta.model_dump(mode="json", exclude_defaults=True)))
+    for name, (model, field_name) in SECTION_FILES.items():
+        if name in OMIT_WHEN_EMPTY and not getattr(template, field_name):
+            continue
+        value = template.rules if field_name == "rules" else model(**{field_name: getattr(template, field_name)})
+        data(name, value.model_dump(mode="json", exclude_defaults=True))
+    for agent in template.agents:
+        data(f"{AGENTS_DIR}/{agent.member_id}.yaml", agent.model_dump(mode="json", exclude_defaults=True))
+    for skill in template.skills:
+        folder = f"{SKILLS_DIR}/{skill.skill_id}"
+        text(f"{folder}/{SKILL_ENTRY_FILE}", skill_entry_text(skill))
+        for relative, value in sorted(skill.references.items()):
+            text(f"{folder}/{relative}", value)
+        for item in skill.files:
+            files.append(DefinitionFile(f"{folder}/{item.path}", sha256=item.sha256, size=item.size))
+    for artifact in template.artifacts:
+        files.append(DefinitionFile(artifact.file.path, sha256=artifact.file.sha256, size=artifact.file.size))
+    if template.shared_instructions:
+        text(SHARED_INSTRUCTIONS_FILE, f"{template.shared_instructions}\n")
+    for relative, value in sorted(template.files.items()):
+        text(relative, value)
+    return files
+
+
+def skill_entry_text(skill: Skill) -> str:
+    """`SKILL.md` của skill: front matter (mọi field trừ thân và file kèm) + thân."""
+    header = skill.model_dump(mode="json", exclude={"instructions", "references", "files"})
+    return f"{FRONT_MATTER}\n{_dump(header)}{FRONT_MATTER}\n\n{skill.instructions}\n"
+
+
 def export_definition_dir(definition: TemplateDefinition, directory: Path,
                           blob: Callable[[str], bytes] | None = None) -> list[Path]:
-    """Ghi định nghĩa Template (định dạng 3, Spec 087) ra thư mục rỗng hoặc chưa tồn tại (không trộn với file cũ).
-
-    Ghi qua bản dựng thử (giá trị slot giả) để dùng lại model của từng file, rồi đổi giá trị giả về `slot:NAME` và
-    `org:self`; load lại thư mục cho cùng định nghĩa (cùng digest).
+    """Ghi định nghĩa Template (định dạng 3, Spec 087) ra thư mục rỗng hoặc chưa tồn tại (không trộn với file cũ); file
+    là `definition_files`, load lại thư mục cho cùng định nghĩa (cùng digest).
 
     Spec 063 §3: skill ghi dạng thư mục; file text của skill, byte `scripts/`/`assets/` và file `artifacts/` (Spec 068)
     ghi lại đúng byte. Byte lấy từ định nghĩa (loader đã đọc) hoặc `blob(sha256)` (kho blob của org sở hữu, định nghĩa
@@ -669,57 +740,18 @@ def export_definition_dir(definition: TemplateDefinition, directory: Path,
     directory = Path(directory)
     if directory.exists() and any(directory.iterdir()):
         raise FileExistsError(f"Thư mục export phải rỗng: {directory}")
-    slots = definition.slots
-    template = template_from_content(render_content(definition.content, PROBE_ORG, probe_values(slots)))
-    template = template.with_skill_blobs(dict(definition.blobs))
     written = []
-
-    def emit(relative: str, text: str) -> None:
-        _write(directory / relative, text)
-        written.append(directory / relative)
-
-    def emit_data(relative: str, data: Any) -> None:
-        emit(relative, _dump(unprobe(data, slots)))
-
-    def emit_bytes(relative: str, content: bytes) -> None:
-        target = directory / relative
+    for item in definition_files(definition):
+        target = directory / item.path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(content)
-        written.append(target)
-
-    meta = DefinitionMeta(format_version=DEFINITION_FORMAT_VERSION, template_id=template.template_id, name=template.name,
-                          description=template.description, slots=slots)
-    emit(TEMPLATE_FILE, _dump(meta.model_dump(mode="json", exclude_defaults=True)))
-    for name, (model, field_name) in SECTION_FILES.items():
-        if name in OMIT_WHEN_EMPTY and not getattr(template, field_name):
-            continue
-        value = template.rules if field_name == "rules" else model(**{field_name: getattr(template, field_name)})
-        emit_data(name, value.model_dump(mode="json", exclude_defaults=True))
-    for agent in template.agents:
-        emit_data(f"{AGENTS_DIR}/{agent.member_id}.yaml", agent.model_dump(mode="json", exclude_defaults=True))
-    for skill in template.skills:
-        header = skill.model_dump(mode="json", exclude={"instructions", "references", "files"})
-        folder = f"{SKILLS_DIR}/{skill.skill_id}"
-        emit(f"{folder}/{SKILL_ENTRY_FILE}", f"{FRONT_MATTER}\n{_dump(header)}{FRONT_MATTER}\n\n{skill.instructions}\n")
-        for relative, text in sorted(skill.references.items()):
-            emit_bytes(f"{folder}/{relative}", text.encode("utf-8"))
-        for item in skill.files:
-            content = template.skill_blob(item.sha256)
+        if item.text is not None:
+            target.write_bytes(item.text.encode("utf-8"))
+        else:
+            content = definition.blobs.get(item.sha256)
             if content is None:
                 if blob is None:
-                    raise LookupError(f"thiếu byte của {folder}/{item.path} (cần kho blob của org)")
+                    raise LookupError(f"thiếu byte của {item.path} (cần kho blob của org)")
                 content = blob(item.sha256)
-            emit_bytes(f"{folder}/{item.path}", content)
-    for artifact in template.artifacts:
-        # Spec 068 §2: file thẻ ghi lại đúng byte (dòng đầu + HTML), từ định nghĩa hoặc kho blob của org.
-        content = template.skill_blob(artifact.file.sha256)
-        if content is None:
-            if blob is None:
-                raise LookupError(f"thiếu byte của {artifact.file.path} (cần kho blob của org)")
-            content = blob(artifact.file.sha256)
-        emit_bytes(artifact.file.path, content)
-    if template.shared_instructions:
-        emit(SHARED_INSTRUCTIONS_FILE, f"{template.shared_instructions}\n")
-    for relative, text in sorted(template.files.items()):
-        emit(relative, text)
+            target.write_bytes(content)
+        written.append(target)
     return written

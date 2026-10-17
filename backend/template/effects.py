@@ -152,7 +152,8 @@ def catalog_view(conn: Connection, run_id: str, agent_id: str,
                 return None
             from task_services.template_update import problem_of
 
-            return problem_of(engine, org, fields)
+            # Spec 090 §4: requester = người giám sát của agent tạo mới (người tạo, Spec 014).
+            return problem_of(engine, org, fields, requester_id)
 
         effects[TEMPLATE_UPDATE_TOOL_ID] = template_update_effect_spec(validate)
     # Effect tool: quyền dùng tool hiện hành của run (requester ∩ agent ∩ scope); không có port → fail closed.

@@ -328,27 +328,36 @@ def _receipt(agent_id, version, *, disabled, revision):
 
 
 def _with_new_agent(template: Template, member: AgentMember) -> Template:
-    """Agent mới + `agent.execute` cho supervisor_role + gắn dưới cha (`delegates` của `reports_to`).
+    """Template + agent mới, cùng phần platform tự thêm (`with_agent_links`)."""
+    added = Template.model_validate(template.model_dump() | {
+        "agents": [*(agent.model_dump() for agent in template.agents), member.model_dump()]})
+    return with_agent_links(added, member)
+
+
+def with_agent_links(template: Template, member: AgentMember) -> Template:
+    """Phần platform tự thêm cho agent mới `member` (đã nằm trong `template`): `agent.execute` cho supervisor_role, gắn dưới
+    cha (`delegates` của `reports_to`). Dùng chung với `template_update` (Spec 090 §4); đã có thì không thêm lại.
 
     Role quản trị (giữ `role.manage` trên org) được thêm `agent.read` + `agent.configure` trên agent mới: người giám sát không
     tự lưu cấu hình (Spec 058 §12) nên phải có người duyệt yêu cầu sửa agent này."""
+    resource = f"agent:{member.member_id}"
     roles = []
     for role in template.roles:
-        added = []
+        wanted = []
         if role.role_id == member.supervisor_role:
-            added.append(Permission(action=Action.AGENT_EXECUTE, resource=f"agent:{member.member_id}"))
+            wanted.append(Permission(action=Action.AGENT_EXECUTE, resource=resource))
         if any(item.action is Action.ROLE_MANAGE for item in role.permissions):
-            added += [Permission(action=action, resource=f"agent:{member.member_id}")
-                      for action in (Action.AGENT_READ, Action.AGENT_CONFIGURE)]
+            wanted += [Permission(action=action, resource=resource) for action in (Action.AGENT_READ, Action.AGENT_CONFIGURE)]
+        added = [item for item in wanted if item not in role.permissions]
         if added:
             role = role.model_copy(update={"permissions": (*role.permissions, *added)})
         roles.append(role.model_dump())
     agents = []
     for agent in template.agents:
-        if member.reports_to is not None and agent.member_id == member.reports_to:
+        if (member.reports_to is not None and agent.member_id == member.reports_to
+                and member.member_id not in agent.delegates):
             agent = agent.model_copy(update={"delegates": (*agent.delegates, member.member_id)})
         agents.append(agent.model_dump())
-    agents.append(member.model_dump())
     return Template.model_validate(template.model_dump() | {"roles": roles, "agents": agents})
 
 

@@ -286,8 +286,8 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     # cây bước của run (Spec 062 admin trace view: chỉ cấu trúc, không input/output; `admin.view`).
     "template_read": ToolDefinition(
         tool_id="template_read", name="Đọc Template",
-        description="Đọc một mục của Template hiện hành (agents, skills, roles, AGENTS.md, triggers…); cần quyền sửa "
-                    "Template của requester.",
+        description="Đọc Template hiện hành dạng file (như template:export, cộng people.yaml): danh sách file hoặc nguyên "
+                    "văn một file; cần quyền sửa Template của requester.",
         parameters=TemplateReadArgs.model_json_schema(), risk_tier=ToolRiskTier.R),
     "trace_read": ToolDefinition(
         tool_id="trace_read", name="Đọc trace của run",
@@ -316,11 +316,13 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         tool_id="audit_search", name="Tìm audit",
         description="Tìm sự kiện audit của org (mặc định bỏ lượt xem thường lệ); cần admin.view.",
         parameters=AuditSearchArgs.model_json_schema(), risk_tier=ToolRiskTier.R),
-    # Spec 065 §6: đề xuất thay mục Template — effect của platform, LUÔN thẻ duyệt có diff cho requester (kể cả chế độ Tự
-    # động, không qua bộ duyệt tự động); áp bằng đúng service của `PUT /admin/template-config` dưới quyền requester.
+    # Spec 065 §6, Spec 090: đề xuất sửa file Template — effect của platform, LUÔN thẻ duyệt có diff theo file cho requester
+    # (kể cả chế độ Tự động, không qua bộ duyệt tự động); áp bằng đúng service của `PUT /admin/template-config` dưới quyền
+    # requester, một đề xuất = một version.
     "template_update": ToolDefinition(
         tool_id="template_update", name="Sửa Template (cần duyệt)",
-        description="Đề xuất thay các mục Template (kèm ticket được xử lý); chỉ áp sau khi requester duyệt thẻ diff.",
+        description="Đề xuất sửa file Template (thay đoạn, tạo file, xóa file skill; kèm ticket được xử lý); mọi edit thành "
+                    "một thẻ duyệt và một version, chỉ áp sau khi requester duyệt.",
         parameters=TemplateUpdateArgs.model_json_schema(), risk_tier=ToolRiskTier.W),
 }
 

@@ -20,6 +20,9 @@ Cách làm của skill: đọc `agents` và `skills` → hỏi ngắn bằng `as
 cùng agent → viết theo checklist (`references/checklist.md`) → trình bày ngắn → một `template_update` gồm mục `skills` và
 mục `agents` của agent được gắn.
 
+> Sửa đổi 17/10/2026 ([Spec 090](090-admin-assistant-template-files.md)): `template_update` sửa file; skill mới là tạo
+> `skills/<id>/SKILL.md` và thêm id vào `skills` trong `agents/<id>.yaml`, vẫn một thẻ diff.
+
 ## Ngoài phạm vi
 
 - Thử skill nháp trước khi duyệt (owner bỏ, 16/10).

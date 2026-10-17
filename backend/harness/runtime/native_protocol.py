@@ -747,8 +747,6 @@ BUILTIN_FUNCTIONS["notify"] = lambda: _tool_function(
 
 _TicketType = Literal["wrong_answer", "new_capability", "access", "data", "other"]
 _TicketStatus = Literal["open", "in_progress", "resolved", "rejected"]
-_TemplateSection = Literal["name", "description", "shared_instructions", "agents", "skills", "corpora", "tools",
-                           "effects", "roles", "rooms", "triggers", "rules", "people"]
 
 
 class _TicketCreateArgs(_Args):
@@ -782,8 +780,10 @@ class _TicketStatusArgs(_Args):
 
 
 class _TemplateReadArgs(_Args):
-    section: _TemplateSection = Field(description="Mục Template (shared_instructions = AGENTS.md)")
-    id: str | None = Field(description="ID mục con (agent_id, skill_id, role_id…); null = danh sách mục con")
+    path: str | None = Field(description="File cần đọc, đúng path trong danh sách (vd agents/a01.yaml, roles.yaml, "
+                                         "skills/<id>/SKILL.md, people.yaml); null = danh sách file")
+    from_line: int | None = Field(description="Đọc tiếp từ dòng này khi file dài (kết quả trước ghi from_line); null = "
+                                              "từ đầu")
 
 
 class _TraceReadArgs(_Args):
@@ -824,23 +824,20 @@ class _AuditSearchArgs(_Args):
     limit: int | None = Field(description="Số dòng tối đa, 1-50; null = 20")
 
 
-class _TemplateChangeArgs(_Args):
-    section: _TemplateSection = Field(description="Mục Template bị sửa")
-    id: str | None = Field(description="ID mục con với mục danh sách (agents, skills, roles…); null với name, description, "
-                                       "shared_instructions, rules, people")
-    content: str | None = Field(description="Mục danh sách: JSON object CHỈ các field cần đổi (vd instructions của skill), "
-                                            "mục mới thì đủ field; name/description/shared_instructions: văn bản mới; "
-                                            "rules/people: JSON đầy đủ của mục. null khi remove")
-    remove: bool | None = Field(description="true = xóa mục con; null/false = thay/thêm")
-    op: Literal["create", "enable", "disable"] | None = Field(
-        description="Vòng đời agent (chỉ section agents + id): create = tạo agent mới (content: JSON đủ field display_name, "
-                    "position, instructions, supervisor_role, và tùy chọn responsibilities, model_ref, tools, skills, corpora, "
-                    "delegates, effects, reports_to); enable/disable = bật/tắt agent (không content). Không có xóa vĩnh "
-                    "viễn. null với mọi thay đổi khác")
+class _TemplateEditArgs(_Args):
+    path: str = Field(description="File bị sửa, path như template_read (vd roles.yaml, agents/<id>.yaml, people.yaml)")
+    old_str: str | None = Field(description="Thay một đoạn: đoạn chép NGUYÊN VĂN từ file (đủ dòng xung quanh để khớp "
+                                            "đúng một chỗ); null với create/delete")
+    new_str: str | None = Field(description="Đoạn mới thay old_str (\"\" = xóa đoạn); null với create/delete")
+    create: str | None = Field(description="Tạo file mới (path chưa có) với nội dung đầy đủ: agents/<id>.yaml = tạo "
+                                           "agent, skills/<id>/SKILL.md = tạo skill; null với sửa/xóa")
+    delete: bool | None = Field(description="true = xóa file skill (skills/<id>/SKILL.md xóa cả skill); không xóa được "
+                                            "agent (tắt bằng disabled: true); null/false với sửa/tạo")
 
 
 class _TemplateUpdateArgs(_Args):
-    changes: list[_TemplateChangeArgs] = Field(description="Thay đổi nhỏ nhất cần thiết, theo mục")
+    edits: list[_TemplateEditArgs] = Field(description="Các edit theo thứ tự, áp cùng lúc thành một version (vd onboard "
+                                                       "cả team: role + người + agent trong một lời gọi)")
     note: str = Field(description="Ghi chú ngắn của version: sửa gì, vì sao")
     ticket_ids: list[str] = Field(description="Ticket được xử lý (T-3…); [] nếu không có")
 
@@ -868,8 +865,9 @@ BUILTIN_FUNCTIONS["ticket_update_status"] = lambda: _platform_function(
     "ticket_update_status", "Đổi trạng thái ticket thay requester (cần ticket.manage); chỉ gọi khi requester đã đồng ý.",
     _TicketStatusArgs)
 BUILTIN_FUNCTIONS["template_read"] = lambda: _platform_function(
-    "template_read", "Đọc một mục của Template hiện hành dạng YAML (agents, skills, roles, shared_instructions = AGENTS.md, "
-    "triggers…); id = mục con, null = danh sách. Cần quyền sửa Template của requester.", _TemplateReadArgs)
+    "template_read", "Đọc Template hiện hành dạng file (như template:export, cộng people.yaml = người và người giám sát): "
+    "path null = danh sách file kèm gợi ý; path = nguyên văn file (đọc trước khi sửa). Cần quyền sửa Template của "
+    "requester.", _TemplateReadArgs)
 BUILTIN_FUNCTIONS["trace_read"] = lambda: _platform_function(
     "trace_read", "Cây bước của một run (tên bước, loại, trạng thái, thời lượng, token, mã lỗi) — không có input/output. "
     "Cần admin.view của requester.", _TraceReadArgs)
@@ -892,14 +890,14 @@ BUILTIN_FUNCTIONS["audit_search"] = lambda: _platform_function(
 
 
 def _template_update_function() -> NativeFunction:
-    """Spec 065 §6: đề xuất thay mục Template = đề xuất effect của platform (`human_request` approval, action
+    """Spec 065 §6, Spec 090 §3: đề xuất sửa file Template = đề xuất effect của platform (`human_request` approval, action
     `template_update`); LUÔN chờ requester duyệt thẻ diff (kể cả chế độ Tự động). Lời gọi đứng một mình."""
     schema, strict = _model_schema(_TemplateUpdateArgs)
     return NativeFunction(
         name=TEMPLATE_UPDATE_TOOL_ID, description=_describe(
-            "Đề xuất sửa Template (thay đổi nhỏ nhất, theo mục) kèm ticket được xử lý. Platform dựng nội dung mới, kiểm "
-            "Template và hiện thẻ diff trước → sau cho requester; chỉ áp sau khi requester duyệt (kết quả về ở lượt sau). "
-            "Phải là lời gọi duy nhất."),
+            "Đề xuất sửa file Template (edits nhỏ nhất: thay đoạn, tạo file, xóa file skill) kèm ticket được xử lý. "
+            "Mọi edit của một lời gọi thành một thẻ duyệt và một version. Platform kiểm Template và hiện diff theo file cho "
+            "requester; chỉ áp sau khi requester duyệt (kết quả về ở lượt sau). Phải là lời gọi duy nhất."),
         parameters=schema, strict=strict, control=True, phases=NORMAL_PHASES, outcome_kind="human_request",
         args_model=_TemplateUpdateArgs,
         to_outcome=lambda args: {"outcome_kind": "human_request", "wait_reason": "approval", "question": None,

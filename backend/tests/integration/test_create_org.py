@@ -8,6 +8,8 @@ Từ Spec 087 giai đoạn 2, principals có khóa `(principal_id, org_id)`: nhi
 `admin-assistant`.
 """
 
+import json
+
 import pytest
 from sqlalchemy import select
 
@@ -110,7 +112,7 @@ def test_new_org_admin_has_the_assistant_and_can_build_from_scratch(api, engine,
     assert org_cli("--org", ORG, "--admin", ADMIN, "--admin-name", "Quản trị thử", "--skip-existing") == 0
     assert current_version(engine, ORG) == 1
 
-    # Admin tự thêm agent đầu tiên của org bằng tool trợ lý đang giữ (đúng đường `template_update` op create dùng).
+    # Admin tự thêm agent đầu tiên của org bằng tool trợ lý đang giữ (cùng kiểm không tăng quyền mà `template_update` dùng).
     created = client.post("/api/v1/agents", headers=headers(ADMIN), json={
         "expected_template_version": 1, "member_id": "starter-flow-sales", "display_name": "Trợ lý bán hàng",
         "position": "Trả lời câu hỏi về sản phẩm", "responsibilities": "", "supervisor_role": "org-admin",
@@ -120,6 +122,18 @@ def test_new_org_admin_has_the_assistant_and_can_build_from_scratch(api, engine,
     assert created.status_code == 201, created.text
     agents = client.get("/api/v1/agents", headers=headers(ADMIN)).json()["items"]
     assert {a["agent_id"]: a["administers_template"] for a in agents} == {ASSISTANT: True, "starter-flow-sales": False}
+
+    # Spec 090: trợ lý tạo agent bằng file agent trong một đề xuất (người giám sát = admin), một version.
+    from task_services.template_update import apply_update, read_file
+
+    services = client.app.state.services
+    assert "- agents/starter-flow-sales.yaml" in read_file(services, ADMIN, None)
+    fields = {"edits": json.dumps([{"path": "agents/starter-flow-support.yaml", "create": (
+        "member_id: starter-flow-support\ndisplay_name: Trợ lý hỗ trợ\nposition: Hỗ trợ khách\n"
+        "supervisor_role: org-admin\ninstructions: Trả lời ngắn.\ntools: [files_read]\n")}]), "note": "Thêm trợ lý hỗ trợ"}
+    receipt = apply_update(services, ADMIN, fields, idempotency_key="starter-flow-support", base_version=2)
+    assert receipt["agents_created"] == ["starter-flow-support"] and current_version(engine, ORG) == 3
+    assert "principal_id: " + ADMIN in read_file(services, ADMIN, "people.yaml")
 
 
 def test_email_owned_by_someone_else_creates_nothing(engine, org_cli, capsys):
