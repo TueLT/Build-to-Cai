@@ -134,6 +134,40 @@ REMOTE_TOOL_PATTERN = r"^[A-Za-z0-9_.-]{1,128}$"
 
 # Tier ghi (Spec 022 §1): W = ghi có thể hoàn tác, X = ghi không hoàn tác / tác động lớn.
 WRITE_TIERS = frozenset({"W", "X"})
+# Spec 091 §1: thứ tự tier để so với sàn suy ra từ annotation (Template chỉ được bằng hoặc cao hơn).
+TIER_ORDER = {"R": 0, "RX": 1, "W": 2, "X": 3}
+
+
+def derived_tier(annotations: dict) -> str | None:
+    """Sàn tier từ annotation MCP của server (Spec 091 §1, ADR 017), áp mặc định MCP cho trường thiếu
+    (`destructiveHint` true, `openWorldHint` true). Server không khai `readOnlyHint` → None (không có sàn), trừ khi khai
+    `destructiveHint: true` (tự nhận là tool phá dữ liệu → X)."""
+    read_only = annotations.get("readOnlyHint")
+    if read_only is True:
+        return "R" if annotations.get("openWorldHint") is False else "RX"
+    if read_only is False:
+        return "W" if annotations.get("destructiveHint") is False else "X"
+    return "X" if annotations.get("destructiveHint") is True else None
+
+
+def default_tier(annotations: dict, read_floor: str | None = None) -> str:
+    """Tier điền vào binding không khai `risk_tier`: sàn suy ra (không có sàn → X); tool đọc lấy tier cao hơn giữa sàn
+    và `read_floor` (tier R/RX của mục danh mục, như khi bật connector)."""
+    tier = derived_tier(annotations) or "X"
+    if tier not in WRITE_TIERS and read_floor is not None and TIER_ORDER[read_floor] > TIER_ORDER[tier]:
+        return read_floor
+    return tier
+
+
+def below_floor(tier: str, annotations: dict) -> bool:
+    """`risk_tier` khai thấp hơn sàn suy ra từ annotation (Template không được hạ, ADR 011 D8)."""
+    floor = derived_tier(annotations)
+    return floor is not None and TIER_ORDER[tier] < TIER_ORDER[floor]
+
+
+def outward(annotations: dict) -> bool:
+    """Tool ghi chạm ra ngoài org (`openWorldHint` true hoặc thiếu, mặc định MCP) → effect luôn cần người (Spec 091 §3)."""
+    return annotations.get("openWorldHint") is not False
 
 
 class McpParams(_Params):
@@ -141,9 +175,10 @@ class McpParams(_Params):
 
     URL server là tham chiếu `env:NAME` hoặc một mục của danh mục connector deployment
     (`directory:<connector_id>`, Spec 016); bearer token chỉ là `env:NAME`. Giá trị đọc lúc discover/gọi,
-    không nằm trong Template, prompt, log hay audit. `risk_tier` do Template khai (R: đọc nội bộ, RX: đọc từ
-    ngoài, W/X: ghi — Spec 022). Tool W/X chỉ chạy qua effect `kind: tool` sau khi con người duyệt, và chỉ trên
-    mục danh mục khai `allow_write: true`. Annotation của server không cấp hay hạ tier.
+    không nằm trong Template, prompt, log hay audit. `risk_tier` (R: đọc nội bộ, RX: đọc từ ngoài, W/X: ghi — Spec
+    022) tùy chọn từ Spec 091: không khai thì platform điền tier suy ra từ annotation khi pin manifest (`default_tier`);
+    khai thì không thấp hơn sàn đó. Tool W/X chỉ chạy qua effect sau khi được duyệt, và chỉ trên mục danh mục khai
+    `allow_write: true`. Chưa điền tier (`None`) thì coi là tool ghi (không gọi trực tiếp được).
 
     `allowed_folders` (Spec 032 §2): danh sách id thư mục (hoặc `env:NAME`) mà tool chỉ được thấy/ghi trong đó. cAI gửi
     danh sách đã resolve trong header `X-Cai-Allowed-Folders` của mọi request của binding (model không sửa được); server
@@ -158,7 +193,7 @@ class McpParams(_Params):
     server_ref: ServerRef
     remote_tool: Annotated[str, StringConstraints(pattern=REMOTE_TOOL_PATTERN)]
     auth_ref: EnvRef | None = None
-    risk_tier: Literal["R", "RX", "W", "X"]
+    risk_tier: Literal["R", "RX", "W", "X"] | None = None
     # Spec 032: loại account của server khi gọi tool — `org` (mặc định, account chung của org, bỏ qua subject) hoặc
     # `user` (account cá nhân của requester; cAI gửi `X-Cai-Subject-Id` = initiator của run, thiếu → fail closed).
     account: Literal["org", "user"] = "org"
@@ -166,7 +201,7 @@ class McpParams(_Params):
 
     @property
     def writes(self) -> bool:
-        return self.risk_tier in WRITE_TIERS
+        return self.risk_tier is None or self.risk_tier in WRITE_TIERS
 
     @property
     def directory_id(self) -> str | None:

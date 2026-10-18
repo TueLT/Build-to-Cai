@@ -17,7 +17,8 @@ LimitName = Literal["max_output_chars", "max_response_bytes", "timeout_seconds"]
 # Trạng thái tài khoản của org ở server có luồng OAuth (Spec 018); `unavailable` = không hỏi được server.
 AccountState = Literal["not_connected", "connected", "reauth_required", "unavailable"]
 # Lý do một tool của server không bind được (mã ổn định để FE dịch).
-# `write_tool` (Spec 023): server khai `readOnlyHint: false` — chỉ dùng qua effect `kind: tool` khai trong Template.
+# `write_tool` (Spec 091 §4): tool ghi trên mục danh mục không `allow_write: true`. `destructive_hint` không còn sinh ra
+# (tool phá dữ liệu nay là tool ghi tier X), giữ trong enum cho tương thích.
 UnbindableReason = Literal["destructive_hint", "write_tool", "unsupported_schema", "tool_id_invalid", "tool_id_conflict"]
 
 
@@ -105,6 +106,10 @@ class ConnectorPreviewTool(ContractModel):
     description: str
     # Annotation server tự khai: chỉ để hiển thị, không cấp gì.
     read_only_hint: bool | None = None
+    # Spec 091 §1, §4: tier suy ra (ghi vào binding khi bật) và đường duyệt của tool ghi (`auto` = bộ duyệt tự động ở
+    # chế độ Tự động; `human` = luôn người duyệt). Tool đọc: `approval` null.
+    risk_tier: BindingRiskTier | None = None
+    approval: Literal["auto", "human"] | None = None
     bindable: bool
     reason: UnbindableReason | None = None
 

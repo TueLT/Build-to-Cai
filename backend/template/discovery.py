@@ -9,7 +9,9 @@ tool không tồn tại là lỗi validate có đường dẫn trường; không
 Credential (`auth_ref`) chỉ dùng cho header HTTP của phiên discover, không vào manifest hay lỗi.
 
 Tool ghi (tier W/X, Spec 022 §1): binding phải trỏ `directory:<id>` của mục danh mục `allow_write: true`; không thì
-lỗi ở `tools[i].params.risk_tier` (trần của deployment, Template không vượt được) và không discover.
+lỗi ở `tools[i].params.risk_tier` (trần của deployment, Template không vượt được). Spec 091 §1: binding không khai
+`risk_tier` được điền tier suy ra từ annotation của tool (`default_tier`, tool đọc không thấp hơn tier R/RX của mục danh
+mục); trần ghi kiểm sau khi biết tier (`tools/list` chỉ đọc, không gọi tool).
 
 Phạm vi tài nguyên (Spec 039, `scope_issues`): agent khai `connector_scopes` cho connector mà nó dùng thì mục danh mục
 phải khai `resource_scope`; binding khai `allowed_folders` trỏ mục có `resource_scope` thì header của mục phải là header
@@ -22,10 +24,10 @@ from pydantic import ValidationError
 
 from domain.canonical import content_digest
 from integrations.mcp_client import (
-    ALLOWED_FOLDERS_HEADER, McpCallError, McpSettings, check_egress, check_write_allowed, connector_settings, list_tools, resolve_server,
-    tool_annotations,
+    ALLOWED_FOLDERS_HEADER, McpCallError, McpSettings, check_egress, check_write_allowed, connector_settings, directory_entry,
+    list_tools, resolve_server, tool_annotations,
 )
-from template.connectors import McpParams
+from template.connectors import McpParams, default_tier
 from template.errors import Issue, field_path
 from template.model import BUILTIN_TOOLS, Template, ToolManifest
 from template.validate import TOOLS_FILE, agent_connectors, agent_file, binding_connector
@@ -34,7 +36,8 @@ from template.validate import TOOLS_FILE, agent_connectors, agent_file, binding_
 def discover_manifest(tool_id: str, params: McpParams, *, environment: str | None = None,
                       settings: McpSettings | None = None) -> ToolManifest:
     """Manifest của một binding; lỗi → `McpCallError` (field = tham số binding liên quan)."""
-    check_write_allowed(params)
+    if params.risk_tier is not None:
+        check_write_allowed(params)
     target = resolve_server(params, environment=environment)
     check_egress(target, environment=environment)
     tools = list_tools(target, connector_settings(params, settings))
@@ -62,6 +65,7 @@ def discover_tool_manifests(template: Template, *, environment: str | None = Non
     """Template kèm manifest mới discover cho mọi binding `mcp`, cùng danh sách lỗi (file + trường)."""
     manifests: list[ToolManifest] = []
     issues: list[Issue] = []
+    tools = list(template.tools)
     for index, binding in enumerate(template.tools):
         if binding.connector != "mcp" or binding.tool_id in BUILTIN_TOOLS:
             continue  # built-in bind mcp là lỗi connector/usage, báo ở validate_template
@@ -70,10 +74,19 @@ def discover_tool_manifests(template: Template, *, environment: str | None = Non
         except ValidationError:
             continue  # lỗi tham số báo ở validate_template với đúng đường dẫn trường
         try:
-            manifests.append(discover_manifest(binding.tool_id, params, environment=environment, settings=settings))
+            manifest = discover_manifest(binding.tool_id, params, environment=environment, settings=settings)
+            if params.risk_tier is None:
+                # Spec 091 §1: điền tier suy ra, rồi mới kiểm trần ghi của deployment.
+                entry = directory_entry(params)
+                tier = default_tier(manifest.annotations, entry.risk_tier if entry is not None else None)
+                params = params.model_copy(update={"risk_tier": tier})
+                check_write_allowed(params)
+                binding = binding.model_copy(update={"params": {**binding.params, "risk_tier": tier}})
+            manifests.append(manifest)
         except McpCallError as error:
             issues.append(Issue(TOOLS_FILE, field_path(("tools", index, "params", error.field)), error.message))
-    return template.model_copy(update={"tool_manifests": tuple(manifests)}), issues
+        tools[index] = binding
+    return template.model_copy(update={"tools": tuple(tools), "tool_manifests": tuple(manifests)}), issues
 
 
 def scope_issues(template: Template) -> list[Issue]:

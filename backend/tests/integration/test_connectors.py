@@ -46,11 +46,13 @@ GOOGLE = "google-workspace"
 GOOGLE_TOOLS = ["calendar_list_calendars", "calendar_list_events", "drive_export_text", "drive_list", "drive_read",
                 "drive_search", "sheets_describe", "sheets_export", "sheets_preview_write", "sheets_read",
                 "sheets_read_rendered"]
-GOOGLE_WRITE_TOOLS = {"drive_create_file": "write_tool", "sheets_append_rows": "write_tool",
-                      "sheets_update_cells": "destructive_hint", "sheets_insert_rows": "write_tool",
-                      "sheets_delete_rows": "destructive_hint", "sheets_format_cells": "write_tool",
-                      "sheets_set_note": "write_tool", "calendar_create_event": "write_tool",
-                      "calendar_update_event": "destructive_hint", "calendar_delete_event": "destructive_hint"}
+# Spec 091 §1, §3: tier và đường duyệt suy ra từ annotation của server Google (ghi Sheet/Drive trong org → bộ duyệt tự
+# động; ghi lịch gửi lời mời, `openWorldHint: true` → người duyệt).
+GOOGLE_WRITE_TOOLS = {"drive_create_file": ("W", "auto"), "sheets_append_rows": ("W", "auto"),
+                      "sheets_update_cells": ("X", "auto"), "sheets_insert_rows": ("W", "auto"),
+                      "sheets_delete_rows": ("X", "auto"), "sheets_format_cells": ("W", "auto"),
+                      "sheets_set_note": ("W", "auto"), "calendar_create_event": ("W", "human"),
+                      "calendar_update_event": ("X", "human"), "calendar_delete_event": ("X", "human")}
 
 
 @pytest.fixture(autouse=True)
@@ -135,7 +137,8 @@ def enable(client, headers, connector_id=GOOGLE, tools=None, key=None, **changes
     assert preview.status_code == 200, preview.text
     data = preview.json()
     body = {"expected_template_version": data["template_version"], "manifest_digest": data["manifest_digest"],
-            "tools": tools or [t["remote_tool"] for t in data["tools"] if t["bindable"]]} | changes
+            # Như màn Kết nối (Spec 091 §4): mặc định chỉ chọn tool đọc (tool ghi có `approval`).
+            "tools": tools or [t["remote_tool"] for t in data["tools"] if t["bindable"] and not t["approval"]]} | changes
     return client.post(f"/api/v1/connectors/{connector_id}/enable", json=body,
                        headers=headers(ADMIN_B) | ({"Idempotency-Key": key} if key else {}))
 
@@ -200,13 +203,16 @@ def test_directory_listing_and_preview_are_admin_only(connectors, google_server)
         assert client.get(f"/api/v1/connectors/{GOOGLE}/tools", headers=headers(user)).status_code == 403
 
     preview = client.get(f"/api/v1/connectors/{GOOGLE}/tools", headers=headers(ADMIN_B)).json()
-    # Tool ghi của server (Spec 023) có trong xem trước nhưng không bật được thành tool đọc gọi trực tiếp.
-    assert [(t["remote_tool"], t["tool_id"], t["bindable"], t["reason"]) for t in preview["tools"]] == sorted(
-        [(name, name, True, None) for name in GOOGLE_TOOLS]
-        + [(name, name, False, reason) for name, reason in GOOGLE_WRITE_TOOLS.items()])
+    # Spec 091 §4: tool ghi của server (Spec 023) bật được khi mục danh mục cho ghi; xem trước kèm tier suy ra và
+    # đường duyệt (chỉ tool ghi). Tool đọc lấy tier cao hơn giữa annotation (R) và mục danh mục (RX).
+    assert [(t["remote_tool"], t["tool_id"], t["bindable"], t["reason"], t["risk_tier"], t["approval"])
+            for t in preview["tools"]] == sorted(
+        [(name, name, True, None, "RX", None) for name in GOOGLE_TOOLS]
+        + [(name, name, True, None, tier, route) for name, (tier, route) in GOOGLE_WRITE_TOOLS.items()])
     desk_preview = client.get("/api/v1/connectors/servicedesk/tools", headers=headers(ADMIN_B)).json()
-    reasons = {t["remote_tool"]: t["reason"] for t in desk_preview["tools"]}
-    assert reasons["close_ticket"] == "destructive_hint" and reasons["lookup_ticket"] is None
+    desk_tools = {t["remote_tool"]: (t["reason"], t["risk_tier"], t["approval"]) for t in desk_preview["tools"]}
+    # close_ticket chỉ khai destructiveHint (không khai openWorldHint) → X, luôn chờ người.
+    assert desk_tools["close_ticket"] == (None, "X", "human") and desk_tools["lookup_ticket"] == (None, "RX", None)
     # Server ngoài danh mục: không xem trước, không bật được.
     assert client.get("/api/v1/connectors/khong-co/tools", headers=headers(ADMIN_B)).status_code == 404
     assert client.post("/api/v1/connectors/khong-co/enable", headers=headers(ADMIN_B), json={
@@ -263,7 +269,29 @@ def test_enable_writes_new_version_with_bindings_digest_and_audit(connectors, en
     assert item(listing, GOOGLE)["enabled"] is True
 
 
-def test_enable_rejects_changed_manifest_stale_version_and_unbindable(connectors):
+def test_enable_write_tools_binds_derived_tier_and_agent_can_attach_them(connectors, engine):
+    """Spec 091 acceptance 5: tool ghi của mục `allow_write: true` bật được ở màn Kết nối với tier suy ra; agent gắn
+    được tool đó (effect ngầm, không gọi trực tiếp)."""
+    client, headers, _ = connectors
+    assert connect_account(client, headers).status_code == 303
+    before = version(client, headers)
+    enabled = enable(client, headers, tools=["drive_search", "sheets_append_rows", "calendar_delete_event"])
+    assert enabled.status_code == 200, enabled.text
+    with engine.connect() as conn:
+        stored = load_template(conn, ORG_B, before + 1)
+    tiers = {t.tool_id: t.params["risk_tier"] for t in stored.tools
+             if t.tool_id in {"drive_search", "sheets_append_rows", "calendar_delete_event"}}
+    assert tiers == {"drive_search": "RX", "sheets_append_rows": "W", "calendar_delete_event": "X"}
+    options = client.get(f"/api/v1/agents/{KB_RESEARCHER}/configuration", headers=headers(DESK_DEPUTY)).json()
+    assert {o["tool_id"]: o["risk_tier"] for o in options["tool_options"]
+            if o["tool_id"] in tiers} == tiers
+    assert attach_tool(client, headers, KB_RESEARCHER, "sheets_append_rows", user=ADMIN_B).status_code == 201
+    config = client.get(f"/api/v1/agents/{KB_RESEARCHER}/configuration", headers=headers(DESK_DEPUTY)).json()
+    assert "sheets_append_rows" in config["tool_ids"]
+
+
+def test_enable_rejects_changed_manifest_stale_version_and_unbindable(connectors, monkeypatch, tmp_path,
+                                                                     mcp_fixture_server, google_server):
     client, headers, _ = connectors
     assert connect_account(client, headers).status_code == 303
     current = version(client, headers)
@@ -272,12 +300,16 @@ def test_enable_rejects_changed_manifest_stale_version_and_unbindable(connectors
     assert enable(client, headers, expected_template_version=current - 1).status_code == 409
     unknown = enable(client, headers, tools=["drive_write"])
     assert unknown.status_code == 422 and "không có tool 'drive_write'" in unknown.json()["message"]
-    # servicedesk đang bật (ticket_lookup): ngắt rồi thử bật tool server tự khai destructiveHint → 422.
+    # servicedesk đang bật (ticket_lookup): ngắt rồi bật tool ghi khi deployment không cho ghi → 422 (Spec 091 §4).
     assert client.post("/api/v1/connectors/servicedesk/disable", headers=headers(ADMIN_B),
                        json={"expected_template_version": current}).status_code == 200
+    use_directory(monkeypatch, tmp_path, {"servicedesk": mcp_fixture_server.url, GOOGLE: google_server.url},
+                  servicedesk={})
     closed = enable(client, headers, connector_id="servicedesk", tools=["close_ticket"])
-    assert closed.status_code == 422 and "destructive_hint" in closed.json()["message"]
+    assert closed.status_code == 422 and "write_tool" in closed.json()["message"]
     assert version(client, headers) == current + 1
+    # Trả danh mục mặc định cho bước dọn của fixture (seed lại `_sample_b` có tool ghi của servicedesk).
+    use_directory(monkeypatch, tmp_path, {"servicedesk": mcp_fixture_server.url, GOOGLE: google_server.url})
 
 
 def test_production_refuses_connector_routes(connectors, monkeypatch):

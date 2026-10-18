@@ -298,8 +298,8 @@ Tool là cách agent **lấy dữ liệu chính xác** (số liệu, bản ghi, 
   hoạt động. Tên tool ở MCP server (`params.remote_tool`) nên trùng tool id; chỉ khác khi server đã dùng tên đó cho tool
   khác (ví dụ Template `green_sm_fleet`: `sheets_read` → server `sheets_read_rendered`; `calendar_*` → họ cá nhân
   `personal_calendar_*` của server Google).
-- **Đọc và ghi là tool riêng** (tier rủi ro riêng). Tool ghi chỉ chạy qua effect `kind: tool`; **effect `kind: tool` lấy
-  đúng tool id làm `effect_type`** (ví dụ effect `sheets_update_cells` gọi tool `sheets_update_cells`).
+- **Đọc và ghi là tool riêng** (tier rủi ro riêng). Agent chỉ đề xuất tool ghi, platform gọi sau khi duyệt; đề xuất đó
+  là effect có **`effect_type` đúng bằng tool id** (ví dụ effect `sheets_update_cells` gọi tool `sheets_update_cells`).
 - **Skill id** tiếng Anh, kebab-case, dạng gerund (`planning-work`, `analyzing-data`, `computing-vehicle-metrics`);
   `name` hiển thị tiếng Anh. Mô tả tool, mô tả và thân skill viết tiếng Việt.
 - **Built-in** (không connector, trừ `metrics_query`): `metrics_query`, `knowledge_search`, `knowledge_read`,
@@ -343,10 +343,10 @@ của corpus `outline` theo mục lục (§4.5). Agent có corpus `indexed` gắ
     params:
       server_ref: directory:servicedesk     # connector trong danh mục (hoặc env:TEN_BIEN chứa URL)
       remote_tool: lookup_ticket            # tên tool trên MCP server
-      risk_tier: R                          # R/RX: đọc; W/X: ghi (chỉ qua effect, xem §4.8)
+      risk_tier: R                          # tùy chọn; không khai = suy ra từ annotation của server (mục d)
 ```
 
-Server phải có trong **danh mục connector** của môi trường (`CAI_MCP_DIRECTORY_FILE`, local: `configs/environments/local/mcp-directory.yaml`). Cách thường dùng: admin bật connector ở trang **Kết nối** (platform tự thêm binding vào `tools.yaml` ở Template version mới), rồi người giám sát gắn tool cho agent ở tab Cấu hình của hồ sơ agent (trang Thành viên). Local có sẵn `servicedesk` (fixture) và `google-workspace` (Google Drive/Sheets, xem `docs/guides/google-drive-mcp-setup.md`). Trang Kết nối chỉ bật tool đọc; tool server khai `readOnlyHint: false` hiện "tool ghi" và không chọn được (khai theo mục d).
+Server phải có trong **danh mục connector** của môi trường (`CAI_MCP_DIRECTORY_FILE`, local: `configs/environments/local/mcp-directory.yaml`). Cách thường dùng: admin bật connector ở trang **Kết nối** (platform tự thêm binding vào `tools.yaml` ở Template version mới), rồi người giám sát gắn tool cho agent ở tab Cấu hình của hồ sơ agent (trang Thành viên). Local có sẵn `servicedesk` (fixture) và `google-workspace` (Google Drive/Sheets, xem `docs/guides/google-drive-mcp-setup.md`). Trang Kết nối chọn sẵn tool đọc; tool ghi nằm trong nhóm "Cho phép thay đổi" (không chọn sẵn, mỗi tool hiện ai duyệt), chọn được khi mục danh mục khai `allow_write: true`.
 
 **Giới hạn thư mục cho tool Google (Spec 032, Spec 039):** khai thư mục ở `connector_scopes.google-workspace` của **agent**
 (§4.3), không ở binding: tool chỉ tìm/đọc/ghi file nằm trong cây thư mục đó (thư mục con được, thư mục anh em không); vi
@@ -357,26 +357,44 @@ trên binding (cách của Spec 032) vẫn nhận để tương thích; có cả
 giữ bố cục). Ghi Sheet có cấu trúc (`sheets_insert_rows`, `sheets_delete_rows`, `sheets_format_cells`, `sheets_set_note`,
 `sheets_update_cells`, `sheets_append_rows`) khai theo mục d; thẻ duyệt hiện diff trước → sau; ô công thức không bị
 ghi đè/xóa trừ khi đối số khai `allow_formula_overwrite: true`. **Không** tạo bản sao binding theo agent (tool_id có hậu
-tố) chỉ vì thư mục khác nhau: khai tool một lần, effect ghi một lần, thư mục đặt ở `connector_scopes` của từng agent
+tố) chỉ vì thư mục khác nhau: khai tool một lần, thư mục đặt ở `connector_scopes` của từng agent
 (validate cảnh báo binding chỉ khác `allowed_folders`) — ví dụ `templates/green_sm_fleet`.
 
 **Quyền dùng tool:** tool gắn với agent. Ai có `agent.execute` trên agent thì dùng được mọi tool của agent đó (kể cả qua delegate). Vì vậy hãy thiết kế **agent theo đối tượng người dùng**: dữ liệu chỉ một nhóm được xem thì để ở agent chỉ nhóm đó được chạy.
 
-**d) Tool ghi qua MCP (Spec 022):** `risk_tier: W` (ghi có thể hoàn tác) hoặc `X` (ghi không hoàn tác / tác động lớn).
+**d) Tool ghi qua MCP (Spec 022, Spec 091):** khai binding như tool đọc rồi gắn vào `tools` của agent. Tier và người duyệt
+suy ra từ annotation MCP của server; Template chỉ khai khi không đồng ý mặc định.
 
 ```yaml
+# tools.yaml
   - tool_id: ticket_update_status
-    description: Đổi trạng thái một ticket (tool ghi; chỉ chạy qua effect đã được duyệt)
+    description: Đổi trạng thái một ticket
     connector: mcp
     params:
       server_ref: directory:servicedesk     # bắt buộc là mục danh mục có allow_write: true
       remote_tool: update_ticket_status
-      risk_tier: W
+    # approval: human                       # tùy chọn: human | auto (xem bảng)
+
+# agents/support-agent.yaml
+tools: [ticket_lookup, ticket_update_status]
 ```
 
+| Annotation của server | Tier suy ra | Mặc định ai duyệt |
+| --- | --- | --- |
+| `readOnlyHint: true`, `openWorldHint: false` | R | (tool đọc, gọi thẳng) |
+| `readOnlyHint: true`, còn lại | RX | (tool đọc, gọi thẳng) |
+| `readOnlyHint: false`, `destructiveHint: false` | W | `openWorldHint: false` (ghi trong org) → bộ duyệt tự động ở chế độ Tự động; còn lại → người |
+| `readOnlyHint: false`, `destructiveHint` true/thiếu | X | như dòng trên |
+| không khai `readOnlyHint` | Template khai `risk_tier`; không khai thì X | người |
+
 - Mục danh mục phải khai `allow_write: true` (trần của deployment; Template không vượt được). `server_ref: env:...` không ghi được.
-- Tool W/X **không** gắn vào `tools` của agent: agent chỉ dùng qua effect `kind: tool` (§4.8), nên mỗi lần ghi đều cần con người duyệt đúng đối số.
-- Annotation của server không cấp hay hạ tier; tool ghi được phép tự khai `destructiveHint`.
+- Model **không** gọi thẳng tool W/X: tool hiện trong danh mục effect của agent (`effect_type` = tool id), agent đề xuất đối
+  số, platform gọi tool sau khi duyệt (§4.8).
+- `risk_tier` tùy chọn; khai thì chỉ bằng hoặc cao hơn tier suy ra (siết được, không hạ được). Tool đọc lấy tier cao hơn
+  giữa tier suy ra và tier của mục danh mục.
+- `approval` (tùy chọn): `human` = luôn chờ requester; `auto` = bộ duyệt tự động xét ở chế độ Tự động (chặn hoặc không kết
+  luận thì về requester). Không có lựa chọn "không duyệt". `attendee_field` (Spec 057 §5, tool tạo/sửa lịch) cũng khai trên
+  binding.
 
 **e) Sandbox chạy code — `sandbox_run` (Spec 024, Spec 031 §2):** agent chạy Python (pandas…) trong sandbox không mạng, không credential để lọc/tính trên **file của run** — ngoài những gì tool có sẵn trả lời được. Backend theo deployment: `docker` (mặc định ở local — container của platform, file ở `/work`) hoặc `openai_code_interpreter`.
 
@@ -627,7 +645,6 @@ approval_rules:                # bắt duyệt thêm
 effects:
   - effect_type: assign_task
     recipient_role: reviewer          # người nhận chọn trong role này
-    requires_approval: true
     description: Giao việc kiểm tra thực tế cho chuyên viên rà soát
     payload_schema:                   # JSON Schema cho nội dung việc
       type: object
@@ -643,67 +660,60 @@ effects:
 - Luồng: agent đề xuất → con người duyệt → việc được gửi tới người trong `recipient_role`.
 - Role của requester cần `task.create` / `notification.create` trên `role:<recipient_role>`.
 
-**Effect gọi tool ghi (`kind: tool`, Spec 022):**
+**Effect của tool ghi (Spec 022, Spec 091 §2):** tool ghi trong `tools` của agent (§4.4 d) là effect ngầm, không khai ở
+`effects.yaml`. Mô tả effect là `description` của binding.
 
-```yaml
-  - effect_type: update_ticket_status
-    kind: tool
-    tool: ticket_update_status        # tool_id trong tools.yaml, tier W hoặc X
-    requires_approval: true           # bắt buộc true
-    description: Đổi trạng thái ticket sau khi người duyệt đồng ý
-```
-
-- Không khai `recipient_role` hay `payload_schema`: đối số tool (`payload.fields` của đề xuất) được kiểm theo `inputSchema` của manifest đã pin lúc seed.
+- Đối số tool (`payload.fields` của đề xuất) được kiểm theo `inputSchema` của manifest đã pin lúc seed.
 - Luồng: agent đề xuất (tiêu đề, tóm tắt + đối số) → người duyệt thấy connector, tool, mức rủi ro và đúng đối số → platform gọi tool **đúng một lần**, lưu receipt → agent nhận kết quả và làm tiếp. Sửa đối số = revision mới, phải duyệt lại. Từ chối/hết hạn = không gọi.
 - Quyền: requester có `agent.execute` trên agent khai effect (như tool thường); không cần grant `task.create`.
 - Server lỗi → effect thất bại, agent được báo. Timeout/mất kết nối sau khi đã gửi → `effect_outcome_unconfirmed`: platform **không** tự gọi lại; người vận hành kiểm tra trên hệ thống đích. `effect_key` được gửi kèm trong `_meta` (`cai/idempotency_key`) để server tự chống trùng nếu muốn.
 
-**Ví dụ: ghi Google Sheets / tạo file Drive (Spec 023).** Connector `google-workspace` có ba tool ghi: `sheets_append_rows` (thêm dòng, nên bind `W`), `sheets_update_cells` (ghi đè ô, server khai `destructiveHint`, bind `X`), `drive_create_file` (tạo Docs/Sheets/text, `W`). Trang Kết nối không bật được chúng; khai trong Template:
+**Cách cũ (`kind: tool` trong `effects.yaml`):** Template cũ khai một mục bọc tool ghi (`effect_type`, `kind: tool`, `tool`)
+rồi liệt kê effect đó trong `effects:` của agent. Vẫn nhận (mục khai báo thắng effect ngầm cùng tên); validate cảnh báo và
+gợi ý chuyển sang cách mới. `effect_type` của effect giao việc không được trùng tool id của tool ghi.
+
+**Ví dụ: ghi Google Sheets / tạo file Drive (Spec 023).** Connector `google-workspace` có các tool ghi `sheets_append_rows`
+(thêm dòng, server suy ra `W`), `sheets_update_cells` (ghi đè ô, `destructiveHint` → `X`), `drive_create_file` (tạo
+Docs/Sheets/text, `W`); đều ghi trong org nên đi bộ duyệt tự động ở chế độ Tự động. Bật ở trang Kết nối (nhóm "Cho phép
+thay đổi") hoặc khai trong Template:
 
 ```yaml
 # tools.yaml
-  - tool_id: sheet_log_append
-    description: Thêm dòng vào bảng nhật ký xử lý ticket trên Google Sheets (tool ghi; chỉ chạy qua effect đã duyệt)
+  - tool_id: sheets_append_rows
+    description: Thêm dòng vào bảng nhật ký xử lý ticket trên Google Sheets
     connector: mcp
     params:
       server_ref: directory:google-workspace
       auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN   # cùng auth_ref với mục danh mục
       remote_tool: sheets_append_rows
-      risk_tier: W
-
-# effects.yaml
-  - effect_type: log_ticket_action
-    kind: tool
-    tool: sheet_log_append
-    requires_approval: true
-    description: Ghi một dòng vào nhật ký xử lý ticket trên Google Sheets sau khi người duyệt đồng ý
 
 # agents/kb-researcher.yaml
-effects: [log_ticket_action]
+tools: [knowledge_search, sheets_append_rows]
 ```
 
 - Đối số là đối số của tool: `spreadsheet_id`, `range` (ví dụ `Nhật ký!A:C`) và `values` là **chuỗi JSON** mảng hai chiều (`[["TCK-1002", "dong_ticket"]]`) vì payload effect chỉ nhận giá trị scalar. Hướng dẫn agent trong `instructions` nêu rõ spreadsheet/range được ghi.
 - Tài khoản Google của org phải đã cấp quyền ghi (kết nối lại nếu kết nối trước Spec 023) và có quyền **Editor** trên file; nếu không, effect thất bại có cấu trúc (`insufficient_scope` / `permission_denied`), agent được báo. Chi tiết và giới hạn `drive.file` với thư mục có sẵn: `docs/guides/google-drive-mcp-setup.md`.
-- Ví dụ này được test tích hợp dùng (`backend/tests/integration/test_google_write_effect.py`, ghép vào bản sao `_sample_b`); `_sample_b` trong repo không đổi.
+- Test tích hợp `backend/tests/integration/test_google_write_effect.py` chạy luồng này (bản sao `_sample_b`, cách cũ `kind: tool`); `_sample_b` trong repo không đổi.
 
-**Effect luôn cần người duyệt (`always_ask_human`, Spec 054 §7, ADR 014):**
+**Ai duyệt effect (`approval`, Spec 091 §3, ADR 014, ADR 017):** mọi effect cần duyệt. Đường `human` luôn chờ requester;
+đường `auto` cho bộ duyệt tự động của platform (model riêng, cấu hình trong `configs/models.json`, không trong Template)
+duyệt hoặc chặn thay requester ở chế độ **Tự động**; chặn hoặc không kết luận thì phiếu về requester kèm lý do. Ở **Duyệt
+kế hoạch trước** (`plan_first`) mọi effect chờ requester. Mặc định platform suy ra:
+
+- Tool ghi: ghi trong org (`openWorldHint: false`) → `auto`; ghi ra ngoài hoặc không khai → `human`.
+- Effect giao việc: người nhận là chính requester → `auto`; người khác → `human`.
+
+Chỉ khai khi không đồng ý mặc định, trên effect hoặc trên binding tool ghi (§4.4 d):
 
 ```yaml
-  - effect_type: canh_bao_nguoi_khac
+  - effect_type: nhac_viec_ca_minh
     recipient_role: truong-ca
-    requires_approval: true
-    always_ask_human: true            # mặc định false
-    description: Gửi cảnh báo cho người không phải requester
+    approval: auto                    # tùy chọn: human | auto
+    description: Nhắc việc cho trưởng ca (thường là chính requester)
 ```
 
-- `requires_approval: true` nghĩa là "người hoặc bộ duyệt tự động, tùy chế độ duyệt của request". Ở chế độ **Tự động** (`auto`),
-  bộ duyệt tự động của platform (model riêng, cấu hình trong `configs/models.json`, không trong Template) duyệt hoặc chặn effect
-  thay requester; chặn hoặc không kết luận thì phiếu về requester kèm lý do. Ở **Duyệt kế hoạch trước** (`plan_first`) effect
-  luôn chờ requester.
-- `always_ask_human: true` → effect luôn chờ requester ở mọi chế độ, bộ duyệt tự động không xét. Dùng cho effect nhạy cảm:
-  cảnh báo/giao việc cho người khác ngoài requester, ghi dữ liệu khó hoàn tác.
-- Chỉ nhận kiểu boolean; `always_ask_human: true` cần `requires_approval: true`. Không khai thì không ghi vào nội dung Template
-  (digest Template cũ không đổi).
+- `always_ask_human: true` (cách cũ) vẫn nhận, nghĩa là `approval: human`. `requires_approval` tùy chọn (mặc định `true`;
+  `false` bị từ chối). Không khai `approval` thì không ghi vào nội dung Template (digest Template cũ không đổi).
 - Approval rule khác của Template (corpus `requires_approval`, giao việc cho người theo `interaction_rules`) luôn chờ người,
   không qua bộ duyệt tự động.
 
@@ -712,8 +722,6 @@ effects: [log_ticket_action]
 ```yaml
   - effect_type: giao_viec_xuong
     recipient_role: truong-xuong
-    requires_approval: true
-    always_ask_human: true
     wake_agent_on_result: true        # mặc định false; chỉ kind: task
 ```
 
@@ -909,7 +917,8 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 | `tool.execute` trong `roles.yaml` bị từ chối | Xóa grant đó; quyền dùng tool đi theo `agent.execute` trên agent có tool |
 | server MCP không có trong danh mục | Thêm vào file danh mục của môi trường hoặc dùng connector có sẵn |
 | `risk_tier`: connector không cho ghi / tool tier W cần `directory:` | Dùng mục danh mục có `allow_write: true` (hỏi người vận hành) hoặc hạ về tool đọc |
-| tool là tool ghi, không gọi trực tiếp được | Bỏ khỏi `tools` của agent; khai effect `kind: tool` và gắn effect đó cho agent |
+| server khai tool là tier X; không bind được tier W thấp hơn | Bỏ `risk_tier` (platform suy ra) hoặc khai tier bằng/cao hơn |
+| `approval` chỉ dùng cho tool ghi | Bỏ `approval` / `attendee_field` khỏi binding tool đọc |
 | effect `kind: tool` trỏ tool không phải tool ghi / không tồn tại | Trỏ tới tool W/X có trong `tools.yaml` |
 | connector không có trong thư viện / sai tham số | Chỉ dùng `fixture_file`, `workspace_drive`, `google_drive` (cũ), `google_sheets`, `mcp` với đúng params |
 | `sandbox_run` cần sandbox được bật ở deployment | Nhờ người vận hành đặt `CAI_SANDBOX_BACKEND=openai_code_interpreter`, hoặc bỏ `sandbox_run` khỏi agent |
@@ -942,7 +951,7 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 ## 10. Template không làm được (cần sửa platform)
 
 - Loại connector mới (nguồn dữ liệu chưa có trong thư viện): cần team platform thêm; hoặc dựng MCP server rồi dùng `connector: mcp`.
-- Tool **ghi** ra hệ thống ngoài chỉ qua effect `kind: tool` đã được duyệt (§4.8); agent không gọi tool ghi trực tiếp, không tự thử lại khi kết quả không rõ.
+- Tool **ghi** chỉ chạy sau khi được duyệt (effect của tool ghi, §4.8); agent không gọi tool ghi trực tiếp, không tự thử lại khi kết quả không rõ.
 - Logic riêng của một kịch bản trong code core: không được phép.
 
 Tài liệu kỹ thuật chi tiết: [platform core](../implementation/platform-core.md), [Spec 009](../specs/009-platform-core.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 012](../specs/012-mcp-m1.md), [Spec 015](../specs/015-unified-agent-graph.md), [Spec 019](../specs/019-moderated-debate.md), [Spec 024](../specs/024-agent-code-sandbox.md), [Spec 026](../specs/026-file-upload.md).

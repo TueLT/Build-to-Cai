@@ -5,7 +5,7 @@ Gọi khi graph dừng chờ duyệt một proposal effect, trước khi run th�
 1. Proposal (proposal_id, revision) đã ghi → lần gọi lại sau crash: bộ duyệt đã duyệt thì hoàn tất decision (nếu thiếu)
    và trả `approve`; còn lại None (đường người như cũ, không gọi model lần hai).
 2. Không xét (None): không phải effect của Template, request không ở `auto` (`turn_requests.approval_mode`, pin theo
-   request gốc của cây run), effect `always_ask_human`, run không có request/effect đã pin.
+   request gốc của cây run), đường duyệt của effect là `human` (Spec 091 §3), run không có request/effect đã pin.
 3. Request đã chạm ngưỡng chặn (3 liên tiếp / 20 tổng) → proposal về requester, `auto_review.verdict = limit`.
 4. Gọi model (span `approval.classifier` trong LangSmith, token tính vào cây run của request). `approve` → ghi proposal
    không thông báo + decision của bộ duyệt thay requester (`on_behalf_of`, audit `approved_by_classifier`) + message
@@ -34,7 +34,7 @@ from persistence.effect import effect_statuses
 from persistence.lease_fence import check_in
 from persistence.outbox import append_event
 from persistence.schema import conversations, messages, principals, proposals, turn_requests
-from template.effects import pinned_effect
+from template.effects import approval_route, pinned_effect
 
 logger = logging.getLogger("cai.approval_classifier")
 
@@ -126,7 +126,10 @@ class PgAutoApprover:
                 return None  # run không gắn request (không biết chế độ): người duyệt
             mode = approval_mode_for_request(conn, run.org_id, request.request_id)
             pinned = pinned_effect(conn, run.run_id, str(proposal["action"]))
-            route = review_route(proposal, mode=mode, always_ask_human=pinned[1].always_ask_human if pinned else None,
+            # Spec 091 §3: đường duyệt suy ra (annotation tool / người nhận) hoặc `approval` của Template.
+            approval = approval_route(pinned[0], pinned[1], recipient_ref=str(proposal.get("recipient_ref") or ""),
+                                      requester_id=run.initiator_id) if pinned else None
+            route = review_route(proposal, mode=mode, approval=approval,
                                  consecutive_blocks=request.auto_review_consecutive_blocks,
                                  total_blocks=request.auto_review_blocks)
             if route == "human":
