@@ -75,3 +75,9 @@
 
 /* Space (Spec 087 §5): băng báo Template do org cha quản lý, trình sửa chỉ xem. */
 .tpl .tp-managed{margin:0 0 10px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--muted);font-size:13px}
+/* Bộ chọn Template (Spec 087 §5) ở đầu trang; băng ghi chú của Template org không dùng. */
+.tpl .tp-picker{min-width:0;max-width:min(420px,60vw)}
+.tpl .tp-picker-usage{font-size:12px;white-space:nowrap}
+.tpl .tp-managed p{margin:0}
+.tpl .tp-managed .tp-slots{margin-top:4px}
+.tpl .tp-managed code{font-size:12px}

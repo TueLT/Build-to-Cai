@@ -12689,6 +12689,19 @@
             ],
             "title": "Skills"
           },
+          "template_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Template cần sửa (Spec 087 §5); vắng = Template org đang dùng",
+            "title": "Template Id"
+          },
           "tools": {
             "anyOf": [
               {
@@ -14422,6 +14435,40 @@
         "title": "TemplateChangeView",
         "type": "object"
       },
+      "TemplateChoice": {
+        "additionalProperties": false,
+        "description": "Một mục của bộ chọn Template (Spec 087 §5): Template org đang dùng hoặc định nghĩa org gốc sở hữu mà không dùng.",
+        "properties": {
+          "in_use": {
+            "description": "Org đang dùng (ghim) Template này",
+            "title": "In Use",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "spaces": {
+            "description": "Số space đang hoạt động ghim Template này",
+            "minimum": 0.0,
+            "title": "Spaces",
+            "type": "integer"
+          },
+          "template_id": {
+            "minLength": 1,
+            "title": "Template Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_id",
+          "name",
+          "in_use",
+          "spaces"
+        ],
+        "title": "TemplateChoice",
+        "type": "object"
+      },
       "TemplateConfigContent": {
         "additionalProperties": false,
         "description": "Nội dung sửa được của Template hiện hành (không gồm `eval/`, `fixtures/`, `tool_manifests`).\n\n`people` là `{people: [...], supervisors: [...]}` đúng hình dạng people file (Spec 009 §2) của org hiện tại: người,\nrole được gắn, tuyến báo cáo và người giám sát từng agent; lưu trong DB theo version chứ không nằm trong file Template.",
@@ -14582,6 +14629,7 @@
             "type": "string"
           },
           "template_version": {
+            "description": "Template version mới; version định nghĩa khi sửa Template org không dùng",
             "minimum": 1.0,
             "title": "Template Version",
             "type": "integer"
@@ -14606,6 +14654,12 @@
             "title": "Digest",
             "type": "string"
           },
+          "in_use": {
+            "default": true,
+            "description": "False: Template org gốc sở hữu mà không dùng (Spec 087 §5); lưu chỉ tạo version định nghĩa, không có mục người",
+            "title": "In Use",
+            "type": "boolean"
+          },
           "managed_by": {
             "anyOf": [
               {
@@ -14626,15 +14680,31 @@
             "title": "Org Id",
             "type": "string"
           },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateSlotView"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
           "template_id": {
             "minLength": 1,
             "title": "Template Id",
             "type": "string"
           },
           "template_version": {
+            "description": "Version Template của org; khi `in_use` = false là version định nghĩa",
             "minimum": 1.0,
             "title": "Template Version",
             "type": "integer"
+          },
+          "templates": {
+            "description": "Bộ chọn Template (Spec 087 §5)",
+            "items": {
+              "$ref": "#/components/schemas/TemplateChoice"
+            },
+            "title": "Templates",
+            "type": "array"
           }
         },
         "required": [
@@ -14770,6 +14840,52 @@
           "responsibilities"
         ],
         "title": "TemplateRoleView",
+        "type": "object"
+      },
+      "TemplateSlotView": {
+        "additionalProperties": false,
+        "description": "Slot của định nghĩa (Spec 087 §3) và giá trị đang hiện ở chỗ dùng slot trong màn sửa: giá trị của org, hoặc giá trị\ngiả `cai-slot-<tên>` khi org không dùng Template; None = slot tùy chọn org chưa điền.",
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "type": {
+            "enum": [
+              "drive_folder",
+              "drive_file",
+              "text"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "required"
+        ],
+        "title": "TemplateSlotView",
         "type": "object"
       },
       "TemplateSummaryView": {
@@ -20164,7 +20280,7 @@
     },
     "/api/v1/admin/template-config": {
       "get": {
-        "description": "Nội dung Template hiện hành (agents, skills, corpora, ...) + lựa chọn cho dropdown; cần `role.manage`.\n`version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới).",
+        "description": "Nội dung Template hiện hành (agents, skills, corpora, ...) + lựa chọn cho dropdown; cần `role.manage`.\n`version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới). `template_id`: Template\norg gốc sở hữu mà không dùng (bộ chọn Template, Spec 087 §5); `version` khi đó là version định nghĩa.",
         "operationId": "get_template_config",
         "parameters": [
           {
@@ -20182,6 +20298,24 @@
                 }
               ],
               "title": "Version"
+            }
+          },
+          {
+            "in": "query",
+            "name": "template_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Template Id"
             }
           },
           {
@@ -20572,6 +20706,24 @@
                 }
               ],
               "title": "Version"
+            }
+          },
+          {
+            "in": "query",
+            "name": "template_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Template Id"
             }
           },
           {

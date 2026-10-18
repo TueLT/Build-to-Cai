@@ -362,6 +362,49 @@ describe('TemplateEditorView', () => {
     expect(screen.getByRole('group', { name: 'Nội dung (chỉ xem)' })).toBeDisabled();
   });
 
+  it('bộ chọn Template (Spec 087 §5): mở Template org không dùng, không có mục người/thêm agent, lưu gửi template_id', async () => {
+    const templates = [{ template_id: '_sample', name: 'Template mẫu', in_use: true, spaces: 0 },
+      { template_id: '_sample_b', name: 'Mẫu bàn dịch vụ', in_use: false, spaces: 2 }];
+    const other = { ...content(), name: 'Mẫu bàn dịch vụ', people: { people: [], supervisors: [] } };
+    const puts: Record<string, unknown>[] = [];
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/api/v1/admin/agent-stats')) return jsonResponse(STATS);
+      if (!url.includes('/api/v1/admin/template-config')) return undefined;
+      if (init?.method === 'PUT') {
+        puts.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return jsonResponse({ template_version: 4, digest: 'd4', changed_sections: ['description'] });
+      }
+      return new URL(url, 'http://test').searchParams.get('template_id') === '_sample_b'
+        ? jsonResponse({ ...view(3, other), template_id: '_sample_b', in_use: false, templates,
+          slots: [{ name: 'so_tay', type: 'drive_folder', required: true, description: 'Sổ tay', value: 'cai-slot-so_tay' }] })
+        : jsonResponse({ ...view(2, content()), in_use: true, templates, slots: [] });
+    });
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
+    const picker = await screen.findByRole('button', { name: 'Chọn Template để sửa' });
+    expect(picker).toHaveTextContent('Template mẫu');
+    expect(screen.getByText('Org đang dùng')).toBeInTheDocument();
+    fireEvent.click(picker);
+    expect(screen.getByRole('option', { name: /Mẫu bàn dịch vụ/ })).toHaveTextContent('2 space đang dùng');
+    fireEvent.click(screen.getByRole('option', { name: /Mẫu bàn dịch vụ/ }));
+    expect(await screen.findByRole('note')).toHaveTextContent('Org không dùng Template này');
+    expect(screen.getByRole('note')).toHaveTextContent('cai-slot-so_tay → so_tay (Sổ tay)');
+    expect(stub.calls.some((call) => call.url.includes('template_id=_sample_b'))).toBe(true);
+    const left = nav();
+    openGroups(left);
+    expect(within(left).queryByRole('button', { name: 'Người dùng và người giám sát' })).not.toBeInTheDocument();
+    expect(within(left).queryByRole('button', { name: /Thêm agent/ })).not.toBeInTheDocument();
+    await goto('Agent stock-analyst');
+    expect(screen.queryByRole('button', { name: 'Tắt agent' })).not.toBeInTheDocument();
+    await goto('Thông tin Template');
+    fireEvent.change(within(editor('Thông tin Template')).getByLabelText('Mô tả'), { target: { value: 'Mô tả cho space' } });
+    // Còn thay đổi chưa lưu thì không đổi Template được (tránh mất nháp).
+    expect(screen.getByRole('button', { name: 'Chọn Template để sửa' })).toBeDisabled();
+    fireEvent.change(noteInput(), { target: { value: 'Mô tả rõ hơn' } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ template_id: '_sample_b', expected_template_version: 3, description: 'Mô tả cho space' });
+  });
+
   it('người không có role.manage (403) thấy thông báo thiếu quyền, không có biểu mẫu', async () => {
     stubFetch(() => errorResponse(403, 'forbidden', 'Không đủ quyền (viewer_denied).'));
     renderWithToaster(<TemplateEditorView devUser="user-sample-manager" />);

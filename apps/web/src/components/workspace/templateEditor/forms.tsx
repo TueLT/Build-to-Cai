@@ -166,7 +166,7 @@ const sizeText = (size: number) => (size < 1024 ? `${size} B` : `${(size / 1024)
  * đổi bằng seed lại thư mục Template. */
 function SkillFiles({ id }: { id: string }) {
   const e = `skill:${id}`;
-  const { draft, update, devUser } = useEditor();
+  const { draft, update, devUser, model } = useEditor();
   const references: Record<string, string> = draft[e]?.references ?? {};
   const files: { path: string; sha256: string; size: number }[] = draft[e]?.files ?? [];
   const [viewing, setViewing] = useState<{ path: string; text: string | null } | null>(null);
@@ -175,7 +175,7 @@ function SkillFiles({ id }: { id: string }) {
   const view = async (path: string) => {
     setError(null);
     try {
-      const file = await getTemplateSkillFile({ skill_id: id, path, devUser: devUser ?? '' });
+      const file = await getTemplateSkillFile({ skill_id: id, path, template_id: model.templateId, devUser: devUser ?? '' });
       setViewing({ path, text: file.text ?? null });
     } catch {
       setError(tr('Không đọc được file.'));

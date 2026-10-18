@@ -941,12 +941,15 @@ export type UpdateMemberCommand = Schemas['UpdateMemberCommand'];
 export type MemberWriteReceipt = Schemas['MemberWriteReceipt'];
 
 /** Nội dung Template hiện hành (agents, skills, corpora, ...) + lựa chọn dropdown; 403 khi thiếu `role.manage`. */
-/** `version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới). */
-export const getTemplateConfig = ({ version, ...options }: CallOptions & { version?: number }) =>
-  request<TemplateConfigView>('/admin/template-config', { ...options, query: version ? { version } : undefined });
+/** `version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới). `template_id`: Template org
+ * gốc sở hữu mà không dùng (bộ chọn Template, Spec 087 §5); vắng = Template org đang dùng. */
+export const getTemplateConfig = ({ version, template_id, ...options }: CallOptions & { version?: number; template_id?: string }) => {
+  const query = { ...(version ? { version } : {}), ...(template_id ? { template_id } : {}) };
+  return request<TemplateConfigView>('/admin/template-config', { ...options, query: Object.keys(query).length ? query : undefined });
+};
 /** Spec 063 §3: một file trong thư mục skill (text; scripts/assets đọc từ kho blob) để xem ở màn Template. */
-export const getTemplateSkillFile = ({ skill_id, path, version, ...options }: CallOptions & { skill_id: string; path: string; version?: number }) =>
-  request<Schemas['SkillFileView']>('/admin/template-config/skill-file', { ...options, query: { skill_id, path, ...(version ? { version } : {}) } });
+export const getTemplateSkillFile = ({ skill_id, path, version, template_id, ...options }: CallOptions & { skill_id: string; path: string; version?: number; template_id?: string }) =>
+  request<Schemas['SkillFileView']>('/admin/template-config/skill-file', { ...options, query: { skill_id, path, ...(version ? { version } : {}), ...(template_id ? { template_id } : {}) } });
 export const saveTemplateConfig = (body: SaveTemplateConfigCommand, options: CallOptions) =>
   request<TemplateConfigReceipt>('/admin/template-config', { ...options, method: 'PUT', body });
 export const createAdminMember = (body: CreateMemberCommand, options: CallOptions) =>
