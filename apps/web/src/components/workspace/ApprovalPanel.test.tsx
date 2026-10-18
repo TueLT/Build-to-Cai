@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApprovalPanel } from './ApprovalPanel';
 import type { ApprovalView } from '../../api/client';
-import { MANAGER, REVIEWER, WithDirectory } from '../../test/fixtures';
+import { MANAGER, REVIEWER, WithDirectory, directoryValue } from '../../test/fixtures';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
 
 const FUTURE = new Date(Date.now() + 3_600_000).toISOString();
@@ -141,6 +141,33 @@ describe('ApprovalPanel', () => {
     expect(await screen.findByText('Chưa xác nhận kết quả')).toBeInTheDocument();
     expect(screen.getByText(/Platform không tự gọi lại/)).toBeInTheDocument();
     expect(stub.callsTo('/effect')).toHaveLength(1);  // trạng thái cuối: dừng theo dõi
+  });
+
+  it('template_update chạy xong thì tải lại danh bạ: agent vừa tạo hiện ngay ở thanh bên và Tổng quan', async () => {
+    const view = approval({
+      proposal_id: 'run-11:proposal', action: 'template_update', recipient_ref: 'tool:template_update',
+      canonical_payload: { title: 'Sửa Template: tạo agent tro-giang', summary: 'Tạo trợ giảng' },
+      template_update: { status: 'ok', base_version: 2, note: 'Tạo trợ giảng',
+        files: [{ path: 'agents/tro-giang/agent.yaml', change: 'create', diff: '+agent_id: tro-giang' }] },
+    });
+    const effect = { effect_id: 'effect_2', effect_type: 'template_update', proposal_id: view.proposal_id,
+      proposal_revision: 1, status: 'succeeded', version: 2, reason: null, task_ref: null, receipt_ref: null,
+      tool_ref: null, call_id: 'call-1', result_status: 'success', result_digest: null };
+    stubFetch((url) => {
+      if (url.endsWith(`/api/v1/approvals/${encodeURIComponent(view.proposal_id)}`)) return jsonResponse(view);
+      if (url.includes('/decisions')) {
+        return jsonResponse({ decision_id: 'd1', proposal_id: view.proposal_id, proposal_revision: 1, choice: 'approve',
+          processing_status: 'accepted' }, 202);
+      }
+      return url.includes('/effect') ? jsonResponse(effect) : undefined;
+    });
+    const reload = vi.fn();
+    render(<WithDirectory value={directoryValue({ reload })}>
+      <ApprovalPanel proposalId={view.proposal_id} devUser={MANAGER} onClose={vi.fn()} />
+    </WithDirectory>);
+    fireEvent.click(await screen.findByLabelText(/^Duyệt/, { selector: 'input' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Duyệt và cho chạy' }));
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
   });
 
   it('effect ghi Sheet: thẻ duyệt hiện diff trước → sau, ô công thức và lý do máy chủ sẽ từ chối (Spec 032)', async () => {

@@ -329,6 +329,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
   const humanize = useHumanizeRefs();
+  const { reload: reloadDirectory } = useDirectory();
   const approval = useApiResource(
     (signal) => getApproval(proposalId, { devUser, signal }),
     [proposalId, devUser]
@@ -409,6 +410,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
         // `unconfirmed` (effect tool, Spec 022) là trạng thái cuối: platform không tự gọi lại.
         if (result.status === 'succeeded' || result.status === 'failed' || result.status === 'unconfirmed') {
           setHandoffPolling(false);
+          // Template version mới có thể thêm agent hay đổi quyền: tải lại danh bạ để thanh bên và Tổng quan thấy ngay.
+          if (result.status === 'succeeded' && view.template_update) reloadDirectory();
           return;
         }
       } catch (cause) {
