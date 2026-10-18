@@ -868,6 +868,7 @@ class OpenAIModelPort:
         config = self._registry.get(context.agent_id)
         # Chỉ agent được phép trong run này (delegates ∩ quyền, Spec 015); không lấy thẳng từ config.
         delegates = ", ".join(item.agent_id for item in getattr(context, "delegates", []) or []) or "không có"
+        unavailable = ", ".join(getattr(context, "unavailable_delegates", []) or [])
         skills = self._registry.skills_for_agent(context.agent_id) if hasattr(self._registry, "skills_for_agent") else []
         # Spec 062 (D24): native = danh sách skill (thân đọc bằng built-in skill_load); decision = khối đầy đủ như trước.
         lazy_skills = self._protocol == "native" and bool(skills)
@@ -888,7 +889,10 @@ class OpenAIModelPort:
             "knowledge_search, knowledge_read, files_read, memory: không có trong danh sách thì bạn không dùng được, "
             "không gọi và không xin duyệt để dùng). Quyền nguồn/tool vẫn do harness kiểm.\n"
             f"Agent được phép giao việc: {delegates}.\n"
-            f"{timezone_line()}"
+            + (f"Agent requester chưa có quyền dùng (không giao việc được trong run này): {unavailable}. Việc cần đến các "
+               "agent này: nói thẳng với người dùng kiểu \"bạn chưa có quyền dùng <tên agent>\" (không viết chữ requester), không "
+               "khuyên họ tự hỏi agent đó; có tool ticket_create thì đề nghị gửi ticket xin quyền cho admin.\n" if unavailable else "")
+            + f"{timezone_line()}"
             "Bước hiện tại và chỉ dẫn của bước nằm ở message developer cuối input.\n"
         )
         if self._protocol == "native":  # Spec 043: quy tắc theo function thay cho envelope outcome
@@ -1186,6 +1190,7 @@ def _payload_body(context: ModelContext) -> dict[str, Any]:
     body.pop("source_handles", None)  # Spec 050: map handle của view, không phải context
     body.pop("run_id", None)  # Spec 050 §5: model không dùng run_id
     body.pop("memory_block", None)  # F16: đã render vào system instructions, không gửi như context
+    body.pop("unavailable_delegates", None)  # đã render vào system instructions, không gửi như context
     body.pop("can_ask_parent", None)  # Spec 055 §5: chỉ chọn function/chỉ dẫn, không phải context
     body.pop("can_join_task", None)  # Spec 062 §5: chỉ chọn function/chỉ dẫn, không phải context
     knowledge = body.pop("knowledge_results", [])

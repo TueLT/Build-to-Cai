@@ -1795,6 +1795,9 @@ class ModelContext(_Model):
     tool_results: list[ToolCallResult] = []
     # Agent được giao việc trong run này (Spec 015 §2): `delegates` của agent ∩ quyền hiện hành.
     delegates: list[DelegateOption] = []
+    # Tên hiển thị của agent khai trong `delegates` mà requester chưa có `agent.execute` (persona test 18/10): chỉ để model
+    # nói rõ là thiếu quyền và đề nghị ticket, không gửi như context và không cấp quyền.
+    unavailable_delegates: list[str] = []
     # Spec 019: agent moderator chưa mở tranh luận trong run → được trả `open_debate`; tranh luận đã mở
     # → trạng thái các vòng, đánh giá, tổng hợp và phân xử (dữ liệu, không phải chỉ dẫn).
     debate_option: DebateOption | None = None

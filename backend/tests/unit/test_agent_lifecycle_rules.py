@@ -89,3 +89,31 @@ def test_disabled_delegate_is_hidden_but_stays_in_parent_delegates():
     DelegateContextModel(inner, registry, lambda run_id, target: True,
                          disabled=frozenset({"policy-reader"})).decide(context)
     assert inner.contexts[-1].delegates == []
+
+
+def test_delegate_the_requester_cannot_use_is_named_for_the_model_only():
+    """Persona test 18/10: requester thiếu `agent.execute` trên agent đích → agent đó không vào `delegates` (không giao việc
+    được) nhưng còn tên trong `unavailable_delegates`, để model nói rõ là thiếu quyền; tên vào system instructions, không vào
+    context JSON."""
+    from harness.runtime.openai_model import OpenAIModelPort, _payload_body
+    template = load_template_dir(TEMPLATES / "_sample")
+    configs = [agent_config(a, revision=0).model_copy(update={"skill_ids": ()}) for a in template.agents]
+    snapshot = RuntimeSnapshot(context_contract_version=1, agents=tuple(configs),
+                               models={c.model_ref: {"provider": "openai", "model": "x"} for c in configs},
+                               max_output_tokens=1, model_timeout_seconds=1)
+    registry = SnapshotAgentRegistry(snapshot)
+    inner = _Capture()
+    context = ModelContext(run_id="r", agent_id="sample-orchestrator", phase="act", objective="o", scope_ref="s")
+    DelegateContextModel(inner, registry, lambda run_id, target: target != "stock-analyst").decide(context)
+    seen = inner.contexts[-1]
+    assert [d.agent_id for d in seen.delegates] == ["policy-reader"]
+    assert seen.unavailable_delegates == [registry.get("stock-analyst").display_name]
+    model = OpenAIModelPort(None, registry, max_output_tokens=1, request_timeout_seconds=1)
+    text = model._instructions("x", seen)
+    assert f"Agent requester chưa có quyền dùng (không giao việc được trong run này): " \
+           f"{registry.get('stock-analyst').display_name}." in text and "ticket_create" in text
+    assert "unavailable_delegates" not in _payload_body(seen)
+    # Đủ quyền: không có dòng thiếu quyền.
+    DelegateContextModel(inner, registry, lambda run_id, target: True).decide(context)
+    assert inner.contexts[-1].unavailable_delegates == []
+    assert "chưa có quyền dùng" not in model._instructions("x", inner.contexts[-1])
