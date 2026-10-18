@@ -329,7 +329,7 @@ describe('ConnectionsView — tool ghi của Google (Spec 023)', () => {
     const details = await openDetails(await screen.findByRole('region', { name: 'Google Drive và Sheets' }), 'Google Drive và Sheets');
     expect(within(details).getByRole('note')).toHaveTextContent('Tài khoản chưa cấp quyền ghi');
     fireEvent.click(within(details).getByRole('button', { name: 'Kết nối lại để cấp quyền ghi' }));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('tool ghi (nếu connector cho phép) chỉ chạy sau khi con người duyệt');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('mỗi lần ghi chỉ chạy sau khi được duyệt');
   });
 
   it('đã cấp quyền ghi thì không cảnh báo; tool ghi trong hộp thoại xem trước bị khóa với lý do', async () => {
@@ -350,10 +350,43 @@ describe('ConnectionsView — tool ghi của Google (Spec 023)', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Kết nối' }));
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByRole('checkbox', { name: 'sheets_append_rows' })).toBeDisabled();
-    expect(dialog).toHaveTextContent('tool ghi: chỉ dùng qua effect khai trong Template');
+    expect(dialog).toHaveTextContent('tool ghi: deployment không cho ghi qua connector này');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận kết nối' }));
     await waitFor(() => expect(stub.callsTo('/connectors/google-workspace/enable')).toHaveLength(1));
     expect(stub.callsTo('/connectors/google-workspace/enable')[0].body).toMatchObject({ tools: ['drive_search'] });
+  });
+
+  it('Spec 091: tool ghi nằm trong nhóm Cho phép thay đổi, không chọn sẵn, hiện ai duyệt; chọn cả nhóm thì bật', async () => {
+    const google = { ...googleWith({ status: 'connected', email: EMAIL, write_access: true }), allow_write: true };
+    const preview = { ...PREVIEW, tools: [
+      PREVIEW.tools[1],
+      { remote_tool: 'sheets_append_rows', tool_id: 'sheets_append_rows', description: 'Thêm dòng', read_only_hint: false,
+        bindable: true, reason: null, risk_tier: 'W', approval: 'auto' },
+      { remote_tool: 'calendar_create_event', tool_id: 'calendar_create_event', description: 'Tạo sự kiện', read_only_hint: false,
+        bindable: true, reason: null, risk_tier: 'W', approval: 'human' },
+    ] };
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/connectors')) return jsonResponse(listingWith(google));
+      if (url.includes('/connectors/google-workspace/tools')) return jsonResponse(preview);
+      return handler(url, init);
+    });
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    fireEvent.click(within(await discover('Google Drive và Sheets')).getByRole('button', { name: 'Kết nối' }));
+    const dialog = await screen.findByRole('dialog');
+    const writes = await within(dialog).findByRole('group', { name: 'Cho phép thay đổi' });
+    expect(within(dialog).getByRole('checkbox', { name: 'drive_search' })).toBeChecked();
+    expect(within(writes).getByRole('checkbox', { name: 'sheets_append_rows' })).not.toBeChecked();
+    expect(within(writes).getByRole('checkbox', { name: 'calendar_create_event' })).not.toBeChecked();
+    expect(writes).toHaveTextContent('bộ duyệt tự động');
+    expect(writes).toHaveTextContent('luôn chờ người duyệt');
+    fireEvent.click(within(writes).getByRole('checkbox', { name: 'Cho phép thay đổi dữ liệu qua connector này' }));
+    expect(within(writes).getByRole('checkbox', { name: 'sheets_append_rows' })).toBeChecked();
+    expect(within(writes).getByRole('checkbox', { name: 'calendar_create_event' })).toBeChecked();
+    fireEvent.click(within(writes).getByRole('checkbox', { name: 'calendar_create_event' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận kết nối' }));
+    await waitFor(() => expect(stub.callsTo('/connectors/google-workspace/enable')).toHaveLength(1));
+    expect(stub.callsTo('/connectors/google-workspace/enable')[0].body).toMatchObject({
+      tools: ['drive_search', 'sheets_append_rows'] });
   });
 
   it('Corpus (Spec 032): trạng thái nạp, lỗi gần nhất kèm gợi ý, Làm mới gọi API rồi tải lại', async () => {

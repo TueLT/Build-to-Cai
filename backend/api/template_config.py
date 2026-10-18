@@ -35,24 +35,29 @@ IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1)]
 # Cùng ràng buộc slug với `template.model.Slug`.
 MemberId = Annotated[str, Path(min_length=1, max_length=63, pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")]
 ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorBody} for code in (401, 403, 404, 409, 422, 503)}
+TemplateIdQuery = Annotated[str | None, Query(min_length=1, max_length=100)]
 
 
 @config_router.get("", response_model=TemplateConfigView, responses=ERRORS)
 def get_template_config(caller: Caller, services: Services,
-                        version: Annotated[int | None, Query(ge=1)] = None) -> TemplateConfigView:
+                        version: Annotated[int | None, Query(ge=1)] = None,
+                        template_id: TemplateIdQuery = None) -> TemplateConfigView:
     """Nội dung Template hiện hành (agents, skills, corpora, ...) + lựa chọn cho dropdown; cần `role.manage`.
-    `version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới)."""
-    return TemplateConfigView.model_validate(TemplateConfigServices(services).view(caller, version))
+    `version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới). `template_id`: Template
+    org gốc sở hữu mà không dùng (bộ chọn Template, Spec 087 §5); `version` khi đó là version định nghĩa."""
+    return TemplateConfigView.model_validate(TemplateConfigServices(services).view(caller, version, template_id))
 
 
 @config_router.get("/skill-file", response_model=SkillFileView, responses=ERRORS)
 def get_template_skill_file(caller: Caller, services: Services,
                             skill_id: Annotated[str, Query(min_length=1, max_length=63, pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")],
                             path: Annotated[str, Query(min_length=1, max_length=300)],
-                            version: Annotated[int | None, Query(ge=1)] = None) -> SkillFileView:
+                            version: Annotated[int | None, Query(ge=1)] = None,
+                            template_id: TemplateIdQuery = None) -> SkillFileView:
     """Spec 063 §3: nội dung một file trong thư mục skill (text; `scripts/`, `assets/` đọc từ kho blob) để xem ở màn
     Template; cần `role.manage` như đọc cấu hình."""
-    return SkillFileView.model_validate(TemplateConfigServices(services).skill_file(caller, skill_id, path, version))
+    return SkillFileView.model_validate(
+        TemplateConfigServices(services).skill_file(caller, skill_id, path, version, template_id))
 
 
 @config_router.put("", response_model=TemplateConfigReceipt, responses=ERRORS)

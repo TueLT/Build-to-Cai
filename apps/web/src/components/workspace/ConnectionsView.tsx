@@ -690,14 +690,42 @@ function ConnectDialog({ devUser, connector, onClose, onDone }: {
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
-  const bindable = preview.data?.tools.filter((tool) => tool.bindable).map((tool) => tool.remote_tool) ?? [];
-  const chosen = selected ?? new Set(bindable);
+  const tools = preview.data?.tools ?? [];
+  const bindable = tools.filter((tool) => tool.bindable).map((tool) => tool.remote_tool);
+  // Spec 091 §4: tool ghi (có đường duyệt) nằm trong nhóm "Cho phép thay đổi", không chọn sẵn.
+  const writes = tools.filter(isWriteTool);
+  const reads = tools.filter((tool) => !isWriteTool(tool));
+  const bindableWrites = writes.filter((tool) => tool.bindable).map((tool) => tool.remote_tool);
+  const chosen = selected ?? new Set(reads.filter((tool) => tool.bindable).map((tool) => tool.remote_tool));
+  const writesChosen = bindableWrites.filter((name) => chosen.has(name)).length;
 
   const toggle = (name: string) => {
     const next = new Set(chosen);
     if (next.has(name)) next.delete(name); else next.add(name);
     setSelected(next);
   };
+  const toggleWrites = () => {
+    const next = new Set(chosen);
+    const on = writesChosen < bindableWrites.length;
+    bindableWrites.forEach((name) => (on ? next.add(name) : next.delete(name)));
+    setSelected(next);
+  };
+  const row = (tool: ConnectorPreviewView['tools'][number]) => (
+    <label key={tool.remote_tool} className={`flex items-start gap-2 text-sm ${tool.bindable ? '' : 'opacity-60'}`}>
+      <input type="checkbox" disabled={!tool.bindable} checked={tool.bindable && chosen.has(tool.remote_tool)}
+        onChange={() => toggle(tool.remote_tool)} aria-label={tool.tool_id} />
+      <span>
+        <span className="mono">{tool.tool_id}</span>
+        {tool.read_only_hint && <span className="text-xs text-[var(--muted-foreground)]"> · {t('connections.readOnly')}</span>}
+        {tool.approval && (
+          <> <span className={`badge ${tool.approval === 'human' ? 'amber' : ''}`}>
+            {t(`connections.approval.${tool.approval}`)}</span></>
+        )}
+        <span className="block text-xs text-[var(--muted-foreground)]">{tool.description}</span>
+        {tool.reason && <span className="block text-xs text-[var(--red,inherit)]">{t(`connections.reason.${tool.reason}`)}</span>}
+      </span>
+    </label>
+  );
 
   const confirm = async () => {
     if (!preview.data) return;
@@ -733,25 +761,39 @@ function ConnectDialog({ devUser, connector, onClose, onDone }: {
       {preview.error ? <ApiErrorBanner error={preview.error} onRetry={preview.reload} /> : !preview.data ? (
         <LoadingRegion loading label={t('connections.previewLoading')} />
       ) : (
-        <fieldset className="space-y-2">
-          <legend className="text-xs text-[var(--muted-foreground)]">{t('connections.toolsLabel')}</legend>
-          {preview.data.tools.map((tool) => (
-            <label key={tool.remote_tool} className={`flex items-start gap-2 text-sm ${tool.bindable ? '' : 'opacity-60'}`}>
-              <input type="checkbox" disabled={!tool.bindable} checked={tool.bindable && chosen.has(tool.remote_tool)}
-                onChange={() => toggle(tool.remote_tool)} aria-label={tool.tool_id} />
-              <span>
-                <span className="mono">{tool.tool_id}</span>
-                {tool.read_only_hint && <span className="text-xs text-[var(--muted-foreground)]"> · {t('connections.readOnly')}</span>}
-                <span className="block text-xs text-[var(--muted-foreground)]">{tool.description}</span>
-                {tool.reason && <span className="block text-xs text-[var(--red,inherit)]">{t(`connections.reason.${tool.reason}`)}</span>}
-              </span>
-            </label>
-          ))}
-        </fieldset>
+        <div className="space-y-4">
+          {reads.length > 0 && (
+            <fieldset className="space-y-2">
+              <legend className="text-xs text-[var(--muted-foreground)]">{t('connections.toolsLabel')}</legend>
+              {reads.map(row)}
+            </fieldset>
+          )}
+          {writes.length > 0 && (
+            <fieldset className="space-y-2">
+              <legend className="text-xs text-[var(--muted-foreground)]">{t('connections.writes.label')}</legend>
+              <label className={`flex items-start gap-2 text-sm font-medium ${bindableWrites.length ? '' : 'opacity-60'}`}>
+                <input type="checkbox" disabled={bindableWrites.length === 0}
+                  checked={bindableWrites.length > 0 && writesChosen === bindableWrites.length}
+                  ref={(node) => { if (node) node.indeterminate = writesChosen > 0 && writesChosen < bindableWrites.length; }}
+                  onChange={toggleWrites} aria-label={t('connections.writes.all')} />
+                <span>
+                  {t('connections.writes.all')}
+                  <span className="block text-xs font-normal text-[var(--muted-foreground)]">{t('connections.writes.hint')}</span>
+                </span>
+              </label>
+              <div className="space-y-2 pl-6">{writes.map(row)}</div>
+            </fieldset>
+          )}
+        </div>
       )}
       {error && <div className="mt-2"><ApiErrorBanner error={error} /></div>}
     </Modal>
   );
+}
+
+/** Tool ghi (W/X): server trả đường duyệt cho tool ghi; tool ghi không bật được thì vẫn có tier W/X. */
+function isWriteTool(tool: ConnectorPreviewView['tools'][number]): boolean {
+  return Boolean(tool.approval) || tool.risk_tier === 'W' || tool.risk_tier === 'X' || tool.reason === 'write_tool';
 }
 
 function DisconnectDialog({ devUser, connector, templateVersion, onClose, onDone }: {

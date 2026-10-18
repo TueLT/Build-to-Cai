@@ -427,6 +427,11 @@ def renamed_tool_hint(tool_id: str) -> str | None:
 MEETING_CONNECTOR_PARAM = "calendar_connector"
 
 
+# Spec 091 §3: đường duyệt của effect — `human` luôn chờ người; `auto` qua bộ duyệt tự động ở chế độ Tự động.
+ApprovalRoute = Literal["human", "auto"]
+AttendeeField = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")]
+
+
 class ToolBinding(_Model):
     """Binding tool → connector.
 
@@ -448,6 +453,11 @@ class ToolBinding(_Model):
     result: Literal["context", "file"] = "context"
     # Sửa đổi Spec 050 (04/10/2026): tiêu đề/loại nguồn cho người đọc. Không khai thì không ghi (digest cũ không đổi).
     source: ToolSourceDisplay | None = None
+    # Spec 091 §2–§3 (chỉ tool ghi): tool ghi bind cho agent là effect ngầm. `approval` ghi đè đường duyệt suy ra từ
+    # annotation (`human` = luôn người; `auto` = bộ duyệt tự động ở chế độ Tự động); `attendee_field` như của effect
+    # (Spec 057 §5). Không khai thì không ghi (digest cũ không đổi).
+    approval: ApprovalRoute | None = None
+    attendee_field: AttendeeField | None = None
 
     @model_validator(mode="after")
     def _connector_by_tool(self) -> "ToolBinding":
@@ -479,6 +489,10 @@ class ToolBinding(_Model):
             value.pop("result", None)
         if self.source is None:
             value.pop("source", None)
+        if self.approval is None:
+            value.pop("approval", None)
+        if self.attendee_field is None:
+            value.pop("attendee_field", None)
         return value
 
 
@@ -588,12 +602,16 @@ class Effect(_Model):
       trong `tools.yaml`; schema đối số lấy từ `input_schema` của manifest đã pin (không khai tay), nên
       `recipient_role`/`payload_schema` không được khai.
 
-    `requires_approval` giữ cho tương thích về sau; hiện validate từ chối `false` (ADR 009: phê duyệt
-    trước mọi effect) và nghĩa là "người hoặc bộ duyệt tự động, tùy chế độ duyệt của request" (ADR 014). Field của
-    `kind: tool` không được ghi khi là effect task, nên Template cũ giữ nguyên nội dung/digest.
+    `requires_approval` giữ cho tương thích về sau (mặc định `true` từ Spec 091); validate từ chối `false` (ADR 009:
+    phê duyệt trước mọi effect). Field của `kind: tool` không được ghi khi là effect task, nên Template cũ giữ nguyên
+    nội dung/digest.
 
-    `always_ask_human` (Spec 054 §7, ADR 014 §6): effect luôn cần người duyệt — không bao giờ để bộ duyệt tự động quyết
-    định, ở mọi chế độ. Mặc định `false` và không ghi khi `false` (digest Template cũ không đổi).
+    Đường duyệt (Spec 091 §3, ADR 017): `approval` (`human` / `auto`) ghi đè đường suy ra — effect task gửi chính
+    requester → `auto`, người khác → `human`; effect tool theo `openWorldHint` của tool. `always_ask_human` (Spec 054 §7,
+    cũ) nghĩa là `human`. Không khai thì không ghi (digest Template cũ không đổi).
+
+    Từ Spec 091, tool ghi bind trong `tools` của agent là effect `kind: tool` ngầm (`template.effects.tool_effect`);
+    mục `kind: tool` khai ở đây vẫn được nhận (Template cũ) và thắng effect ngầm của cùng tool.
 
     `attendee_field` (Spec 057 §5, chỉ `kind: tool`): tên đối số của tool chứa danh sách email người được mời (chuỗi JSON
     mảng email, như `attendees` của tool Calendar). Platform kiểm mọi email đó là email Google đã liên kết của người
@@ -609,12 +627,13 @@ class Effect(_Model):
     kind: Literal["task", "tool"] = "task"
     tool: ToolId | None = None
     recipient_role: Slug | None = None
-    requires_approval: bool
+    requires_approval: bool = True
     always_ask_human: bool = False
+    approval: ApprovalRoute | None = None
     wake_agent_on_result: bool = False
     description: str = ""
     payload_schema: dict[str, Any] | None = None
-    attendee_field: Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")] | None = None
+    attendee_field: AttendeeField | None = None
 
     @field_validator("payload_schema")
     @classmethod
@@ -657,6 +676,8 @@ class Effect(_Model):
         value = handler(self)
         if not self.always_ask_human:
             value.pop("always_ask_human", None)  # Spec 054: không khai thì không ghi (digest Template cũ không đổi)
+        if self.approval is None:
+            value.pop("approval", None)  # Spec 091: như trên
         if self.attendee_field is None:
             value.pop("attendee_field", None)  # Spec 057: như trên
         if not self.wake_agent_on_result:

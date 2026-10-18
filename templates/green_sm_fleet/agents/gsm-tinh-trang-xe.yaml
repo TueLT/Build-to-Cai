@@ -11,12 +11,13 @@ supervisor_role: quan-ly-doi-xe
 reports_to: gsm-quan-ly-doi-xe
 model_ref: model-gsm-specialist
 tools: [knowledge_search, knowledge_read, fleet_describe_vehicles, fleet_export_vehicles, fleet_get_readiness, fleet_list_unready_vehicles,
-        sandbox_run, files_list, files_read, files_save, drive_search, drive_list, drive_read, sheets_describe, sheets_read, memory]
+        sandbox_run, files_list, files_read, files_save, drive_search, drive_list, drive_read, sheets_describe, sheets_read, memory,
+        sheets_update_cells, sheets_append_rows, sheets_insert_rows, sheets_delete_rows, sheets_format_cells, sheets_set_note]
 corpora: [gsm-quy-dinh-chung, gsm-doi-xe, gsm-ky-thuat]
 skills: [computing-vehicle-metrics, reading-fleet-data, analyzing-data, managing-conversation-files,
          creating-docx, creating-xlsx, creating-pptx, filling-document-templates, remembering]
-effects: [sheets_update_cells, sheets_append_rows, sheets_insert_rows, sheets_delete_rows, sheets_format_cells, sheets_set_note]
-# Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (effect ghi Sheet) — tool khai một lần trong tools.yaml.
+# Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (tool ghi Sheet, chạy sau khi duyệt) — tool khai một lần
+# trong tools.yaml.
 connector_scopes:
   google-workspace:
     read: ["slot:quy_dinh_chung", "slot:doi_xe", "slot:ky_thuat"]

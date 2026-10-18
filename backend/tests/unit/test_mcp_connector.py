@@ -130,8 +130,9 @@ def test_template_without_connector_tools_keeps_digest_shape():
     ("other_allowlist", None, "không nằm trong danh mục connector (CAI_MCP_DIRECTORY_FILE)"),
     (None, mcp_tool(server_ref="directory:khong-co"), "tools.yaml: tools[1].params.server_ref: connector 'khong-co' không có trong danh mục"),
     (None, mcp_tool(remote="no_such_tool"), "tools.yaml: tools[1].params.remote_tool: MCP server không có tool 'no_such_tool'"),
-    (None, mcp_tool(remote="close_ticket"), "tools.yaml: tools[1].params.risk_tier: server khai destructiveHint: true"),
-    (None, mcp_tool(tier="RX", remote="close_ticket"), "tools.yaml: tools[1].params.risk_tier: server khai destructiveHint"),
+    # Spec 091 §1: annotation đặt sàn tier; tool tự khai phá dữ liệu là X, không bind được thấp hơn.
+    (None, mcp_tool(remote="close_ticket"), "tools.yaml: tools[1].params.risk_tier: server khai 'close_ticket' là tier X"),
+    (None, mcp_tool(tier="RX", remote="close_ticket"), "destructiveHint: true); không bind được tier RX thấp hơn"),
     (None, mcp_tool(server_ref="http://127.0.0.1:9/mcp"), "tools.yaml: tools[1].params.server_ref: String should match pattern"),
     ("demo_env", None, "tools.yaml: tools[1].params.server_ref: MCP server phải dùng HTTPS"),
     ("unset_url", None, "tools.yaml: tools[1].params.server_ref: chưa đặt biến môi trường MCP_SERVICEDESK_URL"),

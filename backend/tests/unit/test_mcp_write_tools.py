@@ -126,9 +126,15 @@ def _effect(change):
      "effects.yaml: effects[1].tool: tool 'khong_co' chưa được binding trong tools.yaml"),
     (_effect(lambda e: e.update(requires_approval=False)),
      "effects.yaml: effects[1].requires_approval: requires_approval: false chưa được hỗ trợ"),
-    (lambda target: edit_yaml(target / "agents" / f"{AGENT}.yaml",
-                              lambda data: data["tools"].append(WRITE_TOOL)),
-     f"agents/{AGENT}.yaml: tools[2]: tool '{WRITE_TOOL}' là tool ghi (tier W)"),
+    # Spec 091: annotation đặt sàn tier — tool ghi không bind được như tool đọc.
+    (lambda target: edit_yaml(target / "tools.yaml", lambda data: data["tools"][2]["params"].update(risk_tier="R")),
+     "tools.yaml: tools[2].params.risk_tier: server khai 'update_ticket_status' là tier W"),
+    (lambda target: edit_yaml(target / "tools.yaml", lambda data: data["tools"][1].update(approval="human")),
+     "tools.yaml: tools[1].approval: approval chỉ dùng cho tool ghi"),
+    (_effect(lambda e: e.update(effect_type=WRITE_TOOL, kind="task", recipient_role="ops-lead", tool=None,
+                                payload_schema={"type": "object", "required": ["title", "summary"], "properties": {
+                                    "title": {"type": "string"}, "summary": {"type": "string"}}})),
+     f"effects.yaml: effects[1].effect_type: effect_type '{WRITE_TOOL}' trùng tool ghi"),
     (lambda target: edit_yaml(target / "tools.yaml",
                               lambda data: data["tools"][2]["params"].update(server_ref="env:MCP_SERVICEDESK_URL")),
      "tools.yaml: tools[2].params.risk_tier: tool tier W cần server_ref directory:<id>"),
@@ -143,6 +149,95 @@ def test_connector_without_allow_write_rejects_write_binding(directory, tmp_path
     issues = issues_of(variant(tmp_path, lambda target: None))
     assert any("tools.yaml: tools[2].params.risk_tier: connector 'servicedesk' không cho ghi" in issue
                for issue in issues), issues
+
+
+# --- Spec 091: tier suy ra từ annotation, tool ghi trong `tools` của agent là effect ngầm, đường duyệt suy ra ---
+
+
+def implicit_variant(target: Path) -> None:
+    """Dạng mới: không mục `effects.yaml` cho tool ghi, không `risk_tier`, agent liệt kê tool ghi trong `tools`."""
+    edit_yaml(target / "effects.yaml", lambda data: data["effects"].pop(1))
+    edit_yaml(target / "tools.yaml", lambda data: data["tools"][2]["params"].pop("risk_tier"))
+
+    def bind(data):
+        data["effects"] = [e for e in data["effects"] if e != EFFECT]
+        data["tools"].append(WRITE_TOOL)
+    edit_yaml(target / "agents" / f"{AGENT}.yaml", bind)
+
+
+@pytest.mark.parametrize(("annotations", "tier"), [
+    ({"readOnlyHint": True, "openWorldHint": False}, "R"),
+    ({"readOnlyHint": True}, "RX"),
+    ({"readOnlyHint": False, "destructiveHint": False}, "W"),
+    ({"readOnlyHint": False}, "X"),
+    ({"destructiveHint": True}, "X"),
+    ({}, None),
+])
+def test_derived_tier_follows_mcp_hints_and_defaults(annotations, tier):
+    from template.connectors import default_tier, derived_tier
+
+    assert derived_tier(annotations) == tier
+    assert default_tier(annotations) == (tier or "X")  # không khai gì: coi là tool ghi rủi ro nhất
+    assert default_tier({"readOnlyHint": True, "openWorldHint": False}, "RX") == "RX"  # tool đọc theo tier mục danh mục
+
+
+def test_write_tool_in_agent_tools_is_implicit_effect(directory, tmp_path, writer):
+    from template.effects import agent_effect_types, approval_route, effect_spec, implicit_effect, template_effect
+
+    template = load_template_dir(variant(tmp_path, implicit_variant))
+    binding = next(t for t in template.tools if t.tool_id == WRITE_TOOL)
+    assert binding.params["risk_tier"] == "W"  # điền từ annotation (readOnlyHint false, destructiveHint false)
+    assert all(e.kind == "task" for e in template.effects)
+    agent = next(a for a in template.agents if a.member_id == AGENT)
+    assert WRITE_TOOL in agent_effect_types(template, agent)
+    effect = template_effect(template, WRITE_TOOL)
+    assert effect == implicit_effect(template, WRITE_TOOL)
+    assert (effect.kind, effect.tool, effect.description) == ("tool", WRITE_TOOL, binding.description)
+    spec = effect_spec(effect, template)
+    assert spec.kind == "tool" and spec.risk_tier == "W" and spec.payload_schema["required"] == ["ticket_id", "status"]
+    # Trong org (openWorldHint false) → bộ duyệt tự động; vẫn không gọi trực tiếp được.
+    assert approval_route(template, effect, recipient_ref="", requester_id="u") == "auto"
+    gw, _, _ = gateway(template)
+    assert WRITE_TOOL not in gw.bound_tools(AGENT) and gw.write_tools(AGENT) == [WRITE_TOOL]
+    outcome = write(gw)
+    assert outcome.result.status == "ok" and writer.state.status_of("TCK-1002") == "closed"
+    # Tool đọc không thành effect.
+    assert implicit_effect(template, "ticket_lookup") is None
+
+
+def test_approval_override_and_outward_tools(directory, tmp_path):
+    from template.effects import approval_route, implicit_effect
+
+    def human(target):
+        implicit_variant(target)
+        edit_yaml(target / "tools.yaml", lambda data: data["tools"][2].update(approval="human"))
+    template = load_template_dir(variant(tmp_path, human))
+    assert approval_route(template, implicit_effect(template, WRITE_TOOL), recipient_ref="", requester_id="u") == "human"
+
+    def unannotated(target):
+        # `close_ticket` khai destructiveHint, không khai openWorldHint → X, ra ngoài theo mặc định MCP → luôn người.
+        implicit_variant(target)
+        edit_yaml(target / "tools.yaml", lambda data: data["tools"][2]["params"].update(remote_tool="close_ticket"))
+    template = load_template_dir(variant(tmp_path / "b", unannotated))
+    assert next(t for t in template.tools if t.tool_id == WRITE_TOOL).params["risk_tier"] == "X"
+    effect = implicit_effect(template, WRITE_TOOL)
+    assert approval_route(template, effect, recipient_ref="", requester_id="u") == "human"
+    assert approval_route(template, effect.model_copy(update={"approval": "auto"}), recipient_ref="",
+                          requester_id="u") == "auto"  # Template được nới xuống bộ duyệt (ADR 017)
+
+
+def test_task_and_legacy_effect_routes(sample):
+    from template.effects import approval_route, builtin_effect
+
+    task = next(e for e in sample.effects if e.kind == "task")
+    assert approval_route(sample, task, recipient_ref="user-a", requester_id="user-a") == "auto"  # gửi chính mình
+    assert approval_route(sample, task, recipient_ref="user-b", requester_id="user-a") == "human"
+    assert approval_route(sample, task.model_copy(update={"always_ask_human": True}), recipient_ref="user-a",
+                          requester_id="user-a") == "human"
+    # Effect `kind: tool` khai kiểu cũ: theo annotation của tool (trong org → auto).
+    legacy = next(e for e in sample.effects if e.kind == "tool")
+    assert approval_route(sample, legacy, recipient_ref="", requester_id="u") == "auto"
+    assert builtin_effect(sample, "template_update") is None  # Template mẫu không bind built-in này
 
 
 # --- Policy: quyền dùng tool ghi = agent.execute trên agent + effect bind cho agent (acceptance 7) ---

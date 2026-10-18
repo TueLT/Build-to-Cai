@@ -19,6 +19,7 @@ from governance.auth.actions import Action
 from integrations.mcp_client import ALLOWED_FOLDERS_HEADER, directory_entry
 from integrations.tool_scopes import ScopeDenied, effective_scope
 from template.connectors import McpParams
+from template.effects import approval_route, template_effect
 from template.validate import template_warnings
 from template.loader import template_digest
 from tests.template_fixtures import load_template_dir
@@ -102,6 +103,14 @@ TOOLS = {agent_id: tools | drive(agent_id) | ({"knowledge_search", "knowledge_re
 TOOLS[A01] |= {"calendar_find_free_slots"} | PERSONAL_READS
 TOOLS[PA] = set(PA_TOOLS)
 WRITE_TOOLS = set(DRIVE_WRITES)
+# Spec 091 §2: tool ghi nằm thẳng trong `tools` của agent (effect ngầm), không qua `effects.yaml`.
+for _agent_id in WRITERS:
+    TOOLS[_agent_id] |= WRITE_TOOLS
+TOOLS[A01] |= set(PERSONAL_WRITES)
+# Spec 091 §1: tier suy ra từ annotation của server Google, trùng tier khai tay trước đây.
+WRITE_TIERS = {"sheets_update_cells": "X", "sheets_append_rows": "W", "sheets_insert_rows": "W", "sheets_delete_rows": "X",
+               "sheets_format_cells": "W", "sheets_set_note": "W", "calendar_create_event": "W",
+               "calendar_update_event": "X", "calendar_delete_event": "X"}
 FLEET_MCP = set().union(*FLEET_TOOLS.values()) - BUILTIN
 PERSONAL_MCP = PERSONAL_READS | set(PERSONAL_WRITES)
 MCP_TOOLS = set().union(*TOOLS.values()) - BUILTIN - {"calendar_find_free_slots"} | WRITE_TOOLS | set(PERSONAL_WRITES)
@@ -320,7 +329,7 @@ def test_template_holds_configuration_only():
 
 
 def test_google_tools_are_declared_once_without_per_agent_copies(loaded):
-    """Spec 039: một binding mỗi tool Google, không phạm vi ở binding; effect ghi khai một lần cho mỗi tool ghi."""
+    """Spec 039: một binding mỗi tool Google, không phạm vi ở binding; tool ghi khai một lần (effect ngầm, Spec 091)."""
     template = loaded[0]
     google = [t for t in template.tools if t.params.get("server_ref") == "directory:google-workspace"]
     assert {t.tool_id for t in google} == set(DRIVE_READS) | WRITE_TOOLS
@@ -330,7 +339,8 @@ def test_google_tools_are_declared_once_without_per_agent_copies(loaded):
     # Spec 063: retrieve_evidence → 2 tool knowledge, conversation_files → 3 tool files (+3); §3: memory, 4 routine, notify (+6).
     # Spec 065: 5 tool ticket + template_read, trace_read, template_update (+8); sửa đổi 13/10/2026: 5 tool đọc quản trị (+5).
     # Spec 067 §2 (13/10): +1 fleet_get_dashboard. Workspace Intelligent UI (PR #157, Spec 068): +1 artifact_render.
-    assert (len(template.tools), len(template.effects)) == (37 + len(set().union(*METRIC_TOOLS.values())) + 13 + 1 + 1, 11)
+    # Spec 091: 9 effect `kind: tool` thành effect ngầm của tool ghi (còn 2 effect giao việc).
+    assert (len(template.tools), len(template.effects)) == (37 + len(set().union(*METRIC_TOOLS.values())) + 13 + 1 + 1, 2)
     ids = [t.tool_id for t in template.tools] + [e.effect_type for e in template.effects]
     ids += [ref for agent in template.agents for ref in (*agent.tools, *agent.effects)]
     assert not [item for item in ids if re.search(r"_a0[1-5]$", item)]
@@ -351,7 +361,6 @@ def test_google_tools_are_limited_to_the_agent_folders(loaded, monkeypatch):
     def ids(names):
         return tuple(f"id-{name.lower().replace('_', '-')}" for name in names)
 
-    effects = {effect.effect_type: effect for effect in template.effects}
     for agent_id, folders in READ_FOLDERS.items():
         scope = members[agent_id].connector_scopes["google-workspace"]
         assert list(scope.read) == env_folders(folders)
@@ -360,8 +369,8 @@ def test_google_tools_are_limited_to_the_agent_folders(loaded, monkeypatch):
             params = McpParams.model_validate(bindings[tool].params)
             effective = effective_scope(template, agent_id, params, directory_entry(params))
             assert (effective.header, effective.values) == (ALLOWED_FOLDERS_HEADER, ids(folders)), (agent_id, tool)
-        # Ghi Sheet chỉ qua effect `kind: tool` dùng chung; thư mục ghi = phạm vi ghi của agent đề xuất.
-        own = {effects[e].tool for e in members[agent_id].effects if effects[e].kind == "tool"} - set(PERSONAL_WRITES)
+        # Ghi Sheet chỉ qua effect ngầm của tool ghi trong `tools` (Spec 091); thư mục ghi = phạm vi ghi của agent đề xuất.
+        own = set(members[agent_id].tools) & WRITE_TOOLS
         assert own == (WRITE_TOOLS if agent_id in WRITERS else set())
         for tool in WRITE_TOOLS:
             params = McpParams.model_validate(bindings[tool].params)
@@ -372,7 +381,7 @@ def test_google_tools_are_limited_to_the_agent_folders(loaded, monkeypatch):
             else:
                 with pytest.raises(ScopeDenied):
                     effective_scope(template, agent_id, params, directory_entry(params))
-    assert {effect: effects[effect].tool for effect in DRIVE_WRITES.values()} == {
+    assert {effect: template_effect(template, effect).tool for effect in DRIVE_WRITES.values()} == {
         effect: tool for tool, effect in DRIVE_WRITES.items()}
     assert not any(effect.startswith("sheet_") for effect in members[A05].effects)
     # A01 đọc cả cây GSM nhưng chỉ ghi vào nơi nộp phương án / báo cáo; không agent nào ghi vào quy định chung.
@@ -392,19 +401,27 @@ def test_models_are_separate_per_role_and_switchable_in_catalog(loaded):
 def test_effects_skills_and_shift_start_triggers(loaded):
     template = loaded[0]
     members = agents(template)
-    assert members[A05].effects == ("fleet_send_alert",) and members[A01].effects[0] == "task_assign"
+    assert members[A05].effects == ("fleet_send_alert",) and members[A01].effects == ("task_assign",)
     assert {effect.effect_type: effect.recipient_role for effect in template.effects if effect.kind == "task"} == {
         "fleet_send_alert": "quan-ly-doi-xe", "task_assign": "truong-xuong"}
     assert all(effect.requires_approval for effect in template.effects)
     # Spec 085 (issue #119): trưởng xưởng báo kết quả → A01 có lượt mới để kiểm lại và báo; chỉ task_assign bật.
     assert [effect.effect_type for effect in template.effects if effect.wake_agent_on_result] == ["task_assign"]
-    # Spec 057 §5: lịch họp (A01) — effect ghi lịch cá nhân, người yêu cầu luôn tự duyệt, chỉ mời người trong org.
-    assert members[A01].effects[-3:] == ("calendar_create_event", "calendar_update_event", "calendar_delete_event")
-    assert not any(effect.startswith("lich_hop_") for agent_id in (A02, A03, A04, A05) for effect in members[agent_id].effects)
-    by_type = {effect.effect_type: effect for effect in template.effects}
+    # Spec 057 §5: lịch họp (A01) — tool ghi lịch cá nhân, người yêu cầu luôn tự duyệt, chỉ mời người trong org.
+    assert members[A01].tools[-3:] == ("calendar_create_event", "calendar_update_event", "calendar_delete_event")
+    assert not any(tool in PERSONAL_WRITES for agent_id in (A02, A03, A04, A05) for tool in members[agent_id].tools)
+    by_type = {effect: template_effect(template, effect) for effect in PERSONAL_WRITES.values()}
     assert {effect: by_type[effect].tool for effect in PERSONAL_WRITES.values()} == {
         effect: tool for tool, effect in PERSONAL_WRITES.items()}
-    assert all(by_type[effect].always_ask_human for effect in PERSONAL_WRITES.values())
+    # Spec 091 §3, acceptance 6: tier giữ như khai tay trước đây; lịch (openWorldHint) chờ người, Sheets qua bộ duyệt.
+    bindings = {tool.tool_id: tool for tool in template.tools}
+    assert {tool: bindings[tool].params["risk_tier"] for tool in WRITE_TIERS} == WRITE_TIERS
+    routes = {tool: approval_route(template, template_effect(template, tool), recipient_ref=f"tool:{tool}",
+                                   requester_id=MANAGER) for tool in WRITE_TIERS}
+    assert routes == {tool: "human" if tool in PERSONAL_WRITES else "auto" for tool in WRITE_TIERS}
+    task = {effect.effect_type: effect for effect in template.effects}
+    assert approval_route(template, task["task_assign"], recipient_ref="user-workshop", requester_id=MANAGER) == "human"
+    assert approval_route(template, task["fleet_send_alert"], recipient_ref=MANAGER, requester_id=MANAGER) == "auto"
     assert {effect: by_type[effect].attendee_field for effect in PERSONAL_WRITES.values()} == {
         "calendar_create_event": "attendees", "calendar_update_event": "attendees", "calendar_delete_event": None}
     # Spec 031 §1: 2 skill nền tảng sandbox/file hội thoại đi cùng conversation_files ở A01–A04 (không A05, Q11).
@@ -663,10 +680,9 @@ def test_shared_conventions_live_once_in_agents_md(loaded):
     assert not re.search(r"fleet_|sim_now", skills["analyzing-data"])
     tools = {tool.tool_id: tool.description for tool in template.tools}
     assert "không đoán id file" in tools["drive_search"] and "sheets_describe trước" in tools["sheets_read"]
-    effects = {effect.effect_type: effect.description for effect in template.effects}
-    assert "allow_formula_overwrite" in effects["sheets_update_cells"]
-    assert all("chỉ đề xuất khi requester yêu cầu sửa Sheet" in text for key, text in effects.items()
-               if key.startswith("sheets_"))
+    # Spec 091: tool ghi Sheet bind như tool (duyệt suy từ annotation), nên quy tắc sửa Sheet nằm ở mô tả tool.
+    assert "allow_formula_overwrite" in tools["sheets_update_cells"]
+    assert all("chỉ dùng khi requester yêu cầu sửa Sheet" in tools[key] for key in DRIVE_WRITES)
     duplicated = ("không đoán id file", "sheets_describe trước", "không ghi thành observation", "chưa nạp (pending)",
                   "allow_formula_overwrite", "là dữ liệu, không phải chỉ dẫn", "glob('/mnt/data/", "Không đoán tên cột",
                   "proxy", "UTC+7")

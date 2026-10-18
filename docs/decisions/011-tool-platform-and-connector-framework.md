@@ -64,6 +64,7 @@ Project Lead cân nhắc thêm ngày 25/09/2026:
 - **D6 — Quy trình.** Code push không qua review trên `be/integration` được xử lý bằng cách dựng lại trên nhánh `f21/tool-platform` để review qua PR; `be/integration` bị supersede. Từ nay: PR vào `feat/platform-core`, ADR được duyệt trước khi viết code.
 - **D7 — Quyền gọi tool.** Action `tool.execute` trên resource `tool:<tool_id>` là từ vựng đã duyệt cho tool connector đầu tiên. Grant của agent sinh từ binding (như `read_metrics` hiện nay); grant của requester khai trong `roles.yaml`; quyền hiệu lực = requester ∩ agent ∩ scope. Ghi chú thực hiện: PR này chưa thêm action vào registry (`backend/governance/auth/actions.py`) vì chưa có tool nào cần; thêm cùng tool connector đầu tiên (M1).
 - **D8 — Risk tier.** Connector type khai risk tier (R: đọc nội bộ, RX: đọc từ ngoài, W: ghi nội bộ, X: ghi ra ngoài org); Template chỉ được siết thêm, không được hạ.
+  - *Sửa đổi 18/10/2026 ([ADR 017](017-derived-effect-approval.md)):* annotation của server do deployment cấu hình đặt sàn tier (`readOnlyHint`/`destructiveHint`/`openWorldHint`); `risk_tier` của Template tùy chọn, vẫn chỉ được bằng hoặc cao hơn sàn. Tool ghi bind cho agent là effect ngầm (D5 không đổi: vẫn không gọi trực tiếp).
 
 ### Còn Proposed — chờ Project Lead
 

@@ -50,14 +50,38 @@ class TemplateConfigOptions(ContractModel):
     roles: list[ConfigRoleOption]
 
 
+class TemplateChoice(ContractModel):
+    """Một mục của bộ chọn Template (Spec 087 §5): Template org đang dùng hoặc định nghĩa org gốc sở hữu mà không dùng."""
+
+    template_id: OpaqueId
+    name: str
+    in_use: bool = Field(description="Org đang dùng (ghim) Template này")
+    spaces: int = Field(ge=0, description="Số space đang hoạt động ghim Template này")
+
+
+class TemplateSlotView(ContractModel):
+    """Slot của định nghĩa (Spec 087 §3) và giá trị đang hiện ở chỗ dùng slot trong màn sửa: giá trị của org, hoặc giá trị
+    giả `cai-slot-<tên>` khi org không dùng Template; None = slot tùy chọn org chưa điền."""
+
+    name: str
+    type: Literal["drive_folder", "drive_file", "text"]
+    required: bool
+    description: str = ""
+    value: str | None = None
+
+
 class TemplateConfigView(ContractModel):
     org_id: OpaqueId
     template_id: OpaqueId
-    template_version: int = Field(ge=1)
+    template_version: int = Field(ge=1, description="Version Template của org; khi `in_use` = false là version định nghĩa")
+    in_use: bool = Field(default=True, description="False: Template org gốc sở hữu mà không dùng (Spec 087 §5); lưu chỉ "
+                                                   "tạo version định nghĩa, không có mục người")
     digest: str = Field(min_length=1)
     managed_by: str | None = Field(default=None, description="Tên org cha khi org là space: Template chỉ đọc (Spec 087 §5)")
     content: TemplateConfigContent
     options: TemplateConfigOptions
+    templates: list[TemplateChoice] = Field(default_factory=list, description="Bộ chọn Template (Spec 087 §5)")
+    slots: list[TemplateSlotView] = Field(default_factory=list)
 
 
 class SaveTemplateConfigCommand(CommandModel):
@@ -65,6 +89,8 @@ class SaveTemplateConfigCommand(CommandModel):
 
     expected_template_version: int = Field(ge=1, description="Version caller đang thấy; lệch → 409")
     note: str | None = Field(default=None, max_length=500, description="Lý do thay đổi, hiện trong lịch sử version")
+    template_id: OpaqueId | None = Field(default=None, description="Template cần sửa (Spec 087 §5); vắng = Template org "
+                                                                   "đang dùng")
     name: str | None = Field(default=None, min_length=1)
     description: str | None = None
     shared_instructions: str | None = None
@@ -92,7 +118,8 @@ class SkillFileView(ContractModel):
 
 
 class TemplateConfigReceipt(ContractModel):
-    template_version: int = Field(ge=1)
+    template_version: int = Field(ge=1, description="Template version mới; version định nghĩa khi sửa Template org không "
+                                                    "dùng")
     digest: str = Field(min_length=1, description="Digest của Template version mới vừa ghi")
     changed_sections: list[str]
 

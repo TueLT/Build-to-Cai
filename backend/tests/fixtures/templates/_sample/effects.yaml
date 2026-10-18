@@ -2,6 +2,8 @@ effects:
   - effect_type: assign_task
     recipient_role: reviewer
     requires_approval: true
+    # Spec 091 §3: người nhận khác requester mặc định chờ người duyệt; fixture nới cho bộ duyệt tự động xét (test bộ duyệt).
+    approval: auto
     description: Giao việc kiểm tra thực tế cho chuyên viên rà soát
     payload_schema:
       type: object

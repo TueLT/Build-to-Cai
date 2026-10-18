@@ -35,18 +35,18 @@ PAYLOAD = {
 def test_platform_approvals_never_reach_classifier(action):
     proposal = {**EFFECT, "action": action}
     assert not is_effect_proposal(proposal)
-    assert review_route(proposal, mode="auto", always_ask_human=False) == "human"
+    assert review_route(proposal, mode="auto", approval="auto") == "human"
 
 
 def test_plan_first_never_calls_classifier():
-    assert review_route(EFFECT, mode="plan_first", always_ask_human=False) == "human"
-    assert review_route(EFFECT, mode=None, always_ask_human=False) == "human"  # không biết chế độ: người duyệt
+    assert review_route(EFFECT, mode="plan_first", approval="auto") == "human"
+    assert review_route(EFFECT, mode=None, approval="auto") == "human"  # không biết chế độ: người duyệt
 
 
-def test_always_ask_human_and_unknown_effect_bypass_classifier():
-    assert review_route(EFFECT, mode="auto", always_ask_human=True) == "human"
-    assert review_route(EFFECT, mode="auto", always_ask_human=None) == "human"
-    assert review_route(EFFECT, mode="auto", always_ask_human=False) == "classify"
+def test_human_route_and_unknown_effect_bypass_classifier():
+    assert review_route(EFFECT, mode="auto", approval="human") == "human"
+    assert review_route(EFFECT, mode="auto", approval=None) == "human"
+    assert review_route(EFFECT, mode="auto", approval="auto") == "classify"
 
 
 def test_three_consecutive_or_twenty_total_blocks_send_rest_to_human():
@@ -54,11 +54,11 @@ def test_three_consecutive_or_twenty_total_blocks_send_rest_to_human():
     assert limit_reason(2, 19) is None
     assert "3 lần liên tiếp" in limit_reason(3, 3)
     assert "20 lần" in limit_reason(0, 20)
-    assert review_route(EFFECT, mode="auto", always_ask_human=False, consecutive_blocks=3, total_blocks=3) == "limit"
-    assert review_route(EFFECT, mode="auto", always_ask_human=False, consecutive_blocks=0, total_blocks=20) == "limit"
-    assert review_route(EFFECT, mode="auto", always_ask_human=False, consecutive_blocks=2, total_blocks=19) == "classify"
-    # always_ask_human thắng ngưỡng: vẫn là người duyệt, không ghi "limit".
-    assert review_route(EFFECT, mode="auto", always_ask_human=True, consecutive_blocks=3) == "human"
+    assert review_route(EFFECT, mode="auto", approval="auto", consecutive_blocks=3, total_blocks=3) == "limit"
+    assert review_route(EFFECT, mode="auto", approval="auto", consecutive_blocks=0, total_blocks=20) == "limit"
+    assert review_route(EFFECT, mode="auto", approval="auto", consecutive_blocks=2, total_blocks=19) == "classify"
+    # Đường `human` thắng ngưỡng: vẫn là người duyệt, không ghi "limit".
+    assert review_route(EFFECT, mode="auto", approval="human", consecutive_blocks=3) == "human"
 
 
 # --- Đầu vào: không có kết quả tool / tài liệu ---
@@ -171,6 +171,19 @@ def test_always_ask_human_defaults_false_and_is_not_serialized():
     assert _effect(always_ask_human=True).model_dump(mode="json")["always_ask_human"] is True
     with pytest.raises(ValueError):
         _effect(always_ask_human="có lẽ")
+
+
+def test_approval_override_is_optional_and_not_serialized_when_absent():
+    """Spec 091 §3: `approval` (human | auto) không khai thì không ghi (digest Template cũ không đổi)."""
+    assert _effect().approval is None and "approval" not in _effect().model_dump(mode="json")
+    assert _effect(approval="auto").model_dump(mode="json")["approval"] == "auto"
+    with pytest.raises(ValueError):
+        _effect(approval="never")
+    # `requires_approval` tùy chọn, mặc định true (vẫn ghi để nội dung Template cũ không đổi).
+    plain = Effect.model_validate({"effect_type": "x", "recipient_role": "r", "payload_schema": {
+        "type": "object", "required": ["title", "summary"], "properties": {
+            "title": {"type": "string"}, "summary": {"type": "string"}}}})
+    assert plain.requires_approval is True and plain.model_dump(mode="json")["requires_approval"] is True
 
 
 # --- Hook trong orchestrator ---

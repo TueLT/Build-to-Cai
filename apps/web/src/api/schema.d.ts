@@ -193,7 +193,8 @@ export interface paths {
     /**
      * Get Template Config
      * @description Nội dung Template hiện hành (agents, skills, corpora, ...) + lựa chọn cho dropdown; cần `role.manage`.
-     * `version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới).
+     * `version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới). `template_id`: Template
+     * org gốc sở hữu mà không dùng (bộ chọn Template, Spec 087 §5); `version` khi đó là version định nghĩa.
      */
     get: operations["get_template_config"];
     /**
@@ -2901,6 +2902,8 @@ export interface components {
     };
     /** ConnectorPreviewTool */
     ConnectorPreviewTool: {
+      /** Approval */
+      approval?: ("auto" | "human") | null;
       /** Bindable */
       bindable: boolean;
       /** Description */
@@ -2911,6 +2914,8 @@ export interface components {
       reason?: ("destructive_hint" | "write_tool" | "unsupported_schema" | "tool_id_invalid" | "tool_id_conflict") | null;
       /** Remote Tool */
       remote_tool: string;
+      /** Risk Tier */
+      risk_tier?: ("R" | "RX" | "W" | "X") | null;
       /** Tool Id */
       tool_id: string;
     };
@@ -5678,6 +5683,11 @@ export interface components {
       skills?: {
           [key: string]: unknown;
         }[] | null;
+      /**
+       * Template Id
+       * @description Template cần sửa (Spec 087 §5); vắng = Template org đang dùng
+       */
+      template_id?: string | null;
       /** Tools */
       tools?: {
           [key: string]: unknown;
@@ -6351,6 +6361,26 @@ export interface components {
       via_agent_id?: string | null;
     };
     /**
+     * TemplateChoice
+     * @description Một mục của bộ chọn Template (Spec 087 §5): Template org đang dùng hoặc định nghĩa org gốc sở hữu mà không dùng.
+     */
+    TemplateChoice: {
+      /**
+       * In Use
+       * @description Org đang dùng (ghim) Template này
+       */
+      in_use: boolean;
+      /** Name */
+      name: string;
+      /**
+       * Spaces
+       * @description Số space đang hoạt động ghim Template này
+       */
+      spaces: number;
+      /** Template Id */
+      template_id: string;
+    };
+    /**
      * TemplateConfigContent
      * @description Nội dung sửa được của Template hiện hành (không gồm `eval/`, `fixtures/`, `tool_manifests`).
      *
@@ -6426,7 +6456,10 @@ export interface components {
        * @description Digest của Template version mới vừa ghi
        */
       digest: string;
-      /** Template Version */
+      /**
+       * Template Version
+       * @description Template version mới; version định nghĩa khi sửa Template org không dùng
+       */
       template_version: number;
     };
     /** TemplateConfigView */
@@ -6435,6 +6468,12 @@ export interface components {
       /** Digest */
       digest: string;
       /**
+       * In Use
+       * @description False: Template org gốc sở hữu mà không dùng (Spec 087 §5); lưu chỉ tạo version định nghĩa, không có mục người
+       * @default true
+       */
+      in_use?: boolean;
+      /**
        * Managed By
        * @description Tên org cha khi org là space: Template chỉ đọc (Spec 087 §5)
        */
@@ -6442,10 +6481,20 @@ export interface components {
       options: components["schemas"]["TemplateConfigOptions"];
       /** Org Id */
       org_id: string;
+      /** Slots */
+      slots?: components["schemas"]["TemplateSlotView"][];
       /** Template Id */
       template_id: string;
-      /** Template Version */
+      /**
+       * Template Version
+       * @description Version Template của org; khi `in_use` = false là version định nghĩa
+       */
       template_version: number;
+      /**
+       * Templates
+       * @description Bộ chọn Template (Spec 087 §5)
+       */
+      templates?: components["schemas"]["TemplateChoice"][];
     };
     /** TemplateCorpusView */
     TemplateCorpusView: {
@@ -6493,6 +6542,29 @@ export interface components {
       role_id: string;
       /** Title */
       title: string;
+    };
+    /**
+     * TemplateSlotView
+     * @description Slot của định nghĩa (Spec 087 §3) và giá trị đang hiện ở chỗ dùng slot trong màn sửa: giá trị của org, hoặc giá trị
+     * giả `cai-slot-<tên>` khi org không dùng Template; None = slot tùy chọn org chưa điền.
+     */
+    TemplateSlotView: {
+      /**
+       * Description
+       * @default
+       */
+      description?: string;
+      /** Name */
+      name: string;
+      /** Required */
+      required: boolean;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "drive_folder" | "drive_file" | "text";
+      /** Value */
+      value?: string | null;
     };
     /**
      * TemplateSummaryView
@@ -8788,12 +8860,14 @@ export interface operations {
   /**
    * Get Template Config
    * @description Nội dung Template hiện hành (agents, skills, corpora, ...) + lựa chọn cho dropdown; cần `role.manage`.
-   * `version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới).
+   * `version`: nội dung một version cũ để nạp vào màn sửa (chỉ đọc; lưu lại mới tạo version mới). `template_id`: Template
+   * org gốc sở hữu mà không dùng (bộ chọn Template, Spec 087 §5); `version` khi đó là version định nghĩa.
    */
   get_template_config: {
     parameters: {
       query?: {
         version?: number | null;
+        template_id?: string | null;
       };
       header?: {
         "X-Dev-User"?: string | null;
@@ -8978,6 +9052,7 @@ export interface operations {
         skill_id: string;
         path: string;
         version?: number | null;
+        template_id?: string | null;
       };
       header?: {
         "X-Dev-User"?: string | null;

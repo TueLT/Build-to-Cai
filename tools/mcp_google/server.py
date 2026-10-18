@@ -214,6 +214,9 @@ WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent
 OVERWRITE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False)
 # Xóa dòng (Spec 032): mất dữ liệu nếu không hoàn tác; không idempotent (xóa lần hai xóa dòng khác).
 DELETE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
+# Ghi sự kiện lịch (Spec 091 §6): Google gửi email mời/cập nhật/hủy cho người được mời → chạm người ngoài lời gọi.
+INVITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True)
+INVITE_OVERWRITE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=True)
 CREATE_KINDS = {  # kind → (mime type của file trên Drive, mime type nội dung upload)
     "document": (DOC_MIME, "text/plain; charset=UTF-8"),
     "spreadsheet": (SHEET_MIME, "text/csv; charset=UTF-8"),
@@ -1186,7 +1189,7 @@ def register_calendar_create_event(server: MCPServer, fetch: FetchFn, write_fn: 
                      description=f"Tạo sự kiện trên một Google Calendar {where} (tool ghi). start/end là RFC3339 "
                                  "dateTime hoặc ngày YYYY-MM-DD (sự kiện cả ngày); attendees là chuỗi JSON mảng "
                                  "email; calendar_id rỗng = lịch chính (primary).",
-                     annotations=WRITE)
+                     annotations=INVITE)
         def impl(
             summary: Annotated[str, Field(min_length=1, max_length=MAX_EVENT_SUMMARY_CHARS, description="Tiêu đề sự kiện")],
             start: Annotated[str, Field(min_length=1, max_length=MAX_EVENT_TIME_CHARS, description="Bắt đầu: RFC3339 "
@@ -1233,7 +1236,7 @@ def register_calendar_update_event(server: MCPServer, fetch: FetchFn, write_fn: 
                      description=f"Sửa sự kiện trên một Google Calendar {where} (tool ghi, mất dữ liệu cũ). Chỉ các "
                                  "trường truyền khác rỗng được sửa; kết quả kèm previous_values (sự kiện trước khi "
                                  "sửa) để khôi phục.",
-                     annotations=OVERWRITE)
+                     annotations=INVITE_OVERWRITE)
         def impl(
             event_id: Annotated[str, Field(min_length=1, max_length=MAX_EVENT_ID_CHARS, description="event_id lấy từ "
                                                                                                    "calendar_list_events")],
@@ -1285,7 +1288,7 @@ def register_calendar_delete_event(server: MCPServer, fetch: FetchFn, write_fn: 
         @server.tool(name=name,
                      description=f"Xóa sự kiện trên một Google Calendar {where} (tool ghi, không hoàn tác bằng tool — "
                                  "kết quả kèm previous_values để tạo lại sự kiện nếu cần).",
-                     annotations=OVERWRITE)
+                     annotations=INVITE_OVERWRITE)
         def impl(
             event_id: Annotated[str, Field(min_length=1, max_length=MAX_EVENT_ID_CHARS, description="event_id lấy từ "
                                                                                                    "calendar_list_events")],

@@ -14,6 +14,7 @@
 | [014](014-approval-classifier-auto-mode.md) | Chế độ duyệt theo người dùng (Tự động / Duyệt kế hoạch trước); bộ duyệt tự động duyệt effect thay requester — sửa "chỉ con người phê duyệt" | Đã xác nhận 03/10/2026 | Accepted — văn bản chờ review PR |
 | [015](015-rooms-and-visible-agent-dialogue.md) | Phòng nhiều người/nhiều agent; trao đổi giữa agent hiện trong hội thoại, điều hướng/dừng từng agent — thay một phần Spec 037/040 | Đã xác nhận 04/10/2026 | Accepted — văn bản chờ review PR |
 | [016](016-template-definitions-and-child-orgs.md) | Định nghĩa Template tách khỏi org; org cha mở org con (space) ghim version, điền slot — thay mục "Một cấp" của ADR 009 §2 | Đã xác nhận 16/10/2026 | Accepted — văn bản chờ review PR |
+| [017](017-derived-effect-approval.md) | Duyệt effect suy ra từ annotation của tool; tool ghi bind cho agent là effect ngầm; Template chỉ khai ngoại lệ `approval: human \| auto` — sửa ADR 011 D8, ADR 014 §6 | Đã xác nhận 18/10/2026 | Accepted — văn bản chờ review PR |
 
 Dùng [template](template.md) cho quyết định đáng kể về framework, boundary, persistence hoặc contract. Không tạo ADR cho mọi chỉnh sửa nhỏ.
 

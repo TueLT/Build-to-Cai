@@ -362,6 +362,49 @@ describe('TemplateEditorView', () => {
     expect(screen.getByRole('group', { name: 'Nội dung (chỉ xem)' })).toBeDisabled();
   });
 
+  it('bộ chọn Template (Spec 087 §5): mở Template org không dùng, không có mục người/thêm agent, lưu gửi template_id', async () => {
+    const templates = [{ template_id: '_sample', name: 'Template mẫu', in_use: true, spaces: 0 },
+      { template_id: '_sample_b', name: 'Mẫu bàn dịch vụ', in_use: false, spaces: 2 }];
+    const other = { ...content(), name: 'Mẫu bàn dịch vụ', people: { people: [], supervisors: [] } };
+    const puts: Record<string, unknown>[] = [];
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/api/v1/admin/agent-stats')) return jsonResponse(STATS);
+      if (!url.includes('/api/v1/admin/template-config')) return undefined;
+      if (init?.method === 'PUT') {
+        puts.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return jsonResponse({ template_version: 4, digest: 'd4', changed_sections: ['description'] });
+      }
+      return new URL(url, 'http://test').searchParams.get('template_id') === '_sample_b'
+        ? jsonResponse({ ...view(3, other), template_id: '_sample_b', in_use: false, templates,
+          slots: [{ name: 'so_tay', type: 'drive_folder', required: true, description: 'Sổ tay', value: 'cai-slot-so_tay' }] })
+        : jsonResponse({ ...view(2, content()), in_use: true, templates, slots: [] });
+    });
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
+    const picker = await screen.findByRole('button', { name: 'Chọn Template để sửa' });
+    expect(picker).toHaveTextContent('Template mẫu');
+    expect(screen.getByText('Org đang dùng')).toBeInTheDocument();
+    fireEvent.click(picker);
+    expect(screen.getByRole('option', { name: /Mẫu bàn dịch vụ/ })).toHaveTextContent('2 space đang dùng');
+    fireEvent.click(screen.getByRole('option', { name: /Mẫu bàn dịch vụ/ }));
+    expect(await screen.findByRole('note')).toHaveTextContent('Org không dùng Template này');
+    expect(screen.getByRole('note')).toHaveTextContent('cai-slot-so_tay → so_tay (Sổ tay)');
+    expect(stub.calls.some((call) => call.url.includes('template_id=_sample_b'))).toBe(true);
+    const left = nav();
+    openGroups(left);
+    expect(within(left).queryByRole('button', { name: 'Người dùng và người giám sát' })).not.toBeInTheDocument();
+    expect(within(left).queryByRole('button', { name: /Thêm agent/ })).not.toBeInTheDocument();
+    await goto('Agent stock-analyst');
+    expect(screen.queryByRole('button', { name: 'Tắt agent' })).not.toBeInTheDocument();
+    await goto('Thông tin Template');
+    fireEvent.change(within(editor('Thông tin Template')).getByLabelText('Mô tả'), { target: { value: 'Mô tả cho space' } });
+    // Còn thay đổi chưa lưu thì không đổi Template được (tránh mất nháp).
+    expect(screen.getByRole('button', { name: 'Chọn Template để sửa' })).toBeDisabled();
+    fireEvent.change(noteInput(), { target: { value: 'Mô tả rõ hơn' } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ template_id: '_sample_b', expected_template_version: 3, description: 'Mô tả cho space' });
+  });
+
   it('người không có role.manage (403) thấy thông báo thiếu quyền, không có biểu mẫu', async () => {
     stubFetch(() => errorResponse(403, 'forbidden', 'Không đủ quyền (viewer_denied).'));
     renderWithToaster(<TemplateEditorView devUser="user-sample-manager" />);
@@ -430,6 +473,35 @@ describe('TemplateEditorView — lập kế hoạch là tool `plan_update` + ski
     expect(sent.find((skill) => skill.skill_id === 'planning-work')).toEqual({
       skill_id: 'planning-work', name: 'Lập kế hoạch và thẻ bước', description: 'Khi cần từ hai việc trở lên',
       required_tools: ['plan_update'], instructions: 'Tên bước ≤ 50 ký tự, mở đầu bằng động từ.' });
+  });
+
+  it('Spec 091: tool ghi chọn được ai duyệt; effect cũ always_ask_human hiện "Người duyệt", chọn Mặc định thì bỏ cờ', async () => {
+    const data = content();
+    data.tools = [...data.tools, { tool_id: 'ticket_update_status', description: 'Đổi trạng thái ticket', connector: 'mcp',
+      params: { server_ref: 'directory:servicedesk', remote_tool: 'update_ticket_status', risk_tier: 'W' } }];
+    data.effects = [{ ...data.effects[0], always_ask_human: true }];
+    const { stub } = server({ data });
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
+    await goto('Công cụ');
+    const tools = within(editor('Công cụ'));
+    // Chỉ tool ghi có ô "Ai duyệt khi agent ghi".
+    expect(tools.getAllByLabelText('Ai duyệt khi agent ghi')).toHaveLength(1);
+    fireEvent.click(tools.getByLabelText('Ai duyệt khi agent ghi'));
+    fireEvent.click(screen.getByRole('option', { name: 'Người duyệt' }));
+    await goto('Hành động cần duyệt');
+    const effects = within(editor('Hành động cần duyệt'));
+    const route = effects.getByLabelText('Ai duyệt');
+    expect(route).toHaveTextContent('Người duyệt');
+    fireEvent.click(route);
+    fireEvent.click(screen.getByRole('option', { name: 'Mặc định (theo người nhận / máy chủ)' }));
+    fireEvent.change(noteInput(), { target: { value: 'Đổi người duyệt' } });
+    fireEvent.click(saveButton());
+    expect(await screen.findByText('Đã lưu thành v3.')).toBeInTheDocument();
+    const body = stub.calls.find((call) => call.method === 'PUT')!.body as {
+      tools: Record<string, unknown>[]; effects: Record<string, unknown>[] };
+    expect(body.tools.find((tool) => tool.tool_id === 'ticket_update_status')).toMatchObject({ approval: 'human' });
+    expect(body.effects[0]).not.toHaveProperty('always_ask_human');
+    expect(body.effects[0]).not.toHaveProperty('approval');
   });
 });
 
