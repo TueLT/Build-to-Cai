@@ -1,12 +1,12 @@
-# Việc có tác động tới người (spec v3 §3.2: effect → role thay cho send_alert/resolve_recipients). Mọi effect cần con
-# người duyệt trước (platform). Cảnh báo không cần duyệt là spec sau.
-# Effect `kind: tool` (Spec 022/032/034/039): ghi Sheet làm việc trên Drive trong thư mục phòng ban agent được ghi (tool
-# trong tools.yaml; thư mục ghi theo `connector_scopes.google-workspace.write` của agent đề xuất, tách khỏi thư mục
-# đọc). Đối số tool = input_schema của tool; thẻ duyệt hiện diff trước → sau do server xem trước; ô công thức không bị ghi đè/xóa trừ khi đối số khai allow_formula_overwrite: true.
+# Việc có tác động tới người (spec v3 §3.2: effect → role thay cho send_alert/resolve_recipients). Mọi effect cần duyệt
+# trước (platform). Cảnh báo không cần duyệt là spec sau.
+# Tool ghi (Sheet, Calendar) không khai ở đây: agent liệt kê tool trong `tools` là đề xuất được (effect ngầm, Spec 091 §2);
+# đối số, thư mục ghi, diff và `attendee_field` khai ở tools.yaml / agent.
+# Đường duyệt (Spec 091 §3): effect gửi người khác requester (giao việc cho trưởng xưởng) luôn chờ requester duyệt; gửi
+# chính requester (cảnh báo A05 tới quản lý giám sát routine) thì bộ duyệt tự động xét được ở chế độ Tự động.
 effects:
   - effect_type: fleet_send_alert
     recipient_role: quan-ly-doi-xe
-    requires_approval: true
     description: A05 gửi cảnh báo KPI đầu ca (quy tắc cảnh báo đánh giá trong sandbox trên kpi_snapshot) tới quản lý phụ trách đội xe
     payload_schema:
       type: object
@@ -22,9 +22,6 @@ effects:
 
   - effect_type: task_assign
     recipient_role: truong-xuong
-    requires_approval: true
-    # Việc tạo cho người khác: quản lý luôn tự duyệt, không để bộ duyệt tự động quyết ở chế độ Tự động (issue #119).
-    always_ask_human: true
     # Spec 085: trưởng xưởng báo xong (hoặc không làm được) → A01 có lượt mới trong hội thoại gốc để kiểm lại và báo.
     wake_agent_on_result: true
     description: >-
@@ -40,61 +37,3 @@ effects:
         viec_can_lam: {type: string, minLength: 1, maxLength: 2000}
         han: {type: string, maxLength: 100}
         xe: {type: string, maxLength: 1000}
-
-  # Ghi Sheet (Spec 039): mỗi tool ghi một effect, dùng chung cho A01–A04. Thư mục được ghi theo
-  # `connector_scopes.google-workspace.write` của agent đề xuất effect (A01: 07 › Phương án đã trình + 08. Báo cáo;
-  # A02: 02, 03, 08; A03: 04, 08; A04: 05, 08); A05 không khai effect ghi.
-  - effect_type: sheets_update_cells
-    kind: tool
-    tool: sheets_update_cells
-    requires_approval: true
-    description: Ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép) trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
-  - effect_type: sheets_append_rows
-    kind: tool
-    tool: sheets_append_rows
-    requires_approval: true
-    description: Thêm dòng vào cuối bảng trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
-  - effect_type: sheets_insert_rows
-    kind: tool
-    tool: sheets_insert_rows
-    requires_approval: true
-    description: Chèn dòng (kế thừa định dạng dòng trên) trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
-  - effect_type: sheets_delete_rows
-    kind: tool
-    tool: sheets_delete_rows
-    requires_approval: true
-    description: Xóa dòng (trả dữ liệu hoàn tác) trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
-  - effect_type: sheets_format_cells
-    kind: tool
-    tool: sheets_format_cells
-    requires_approval: true
-    description: Đổi màu nền / đậm / định dạng số trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
-  - effect_type: sheets_set_note
-    kind: tool
-    tool: sheets_set_note
-    requires_approval: true
-    description: Đặt/xóa ghi chú ô trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
-
-  # Lịch họp (Spec 057 §5): ghi lên Google Calendar của chính người yêu cầu (tài khoản cá nhân). Người yêu cầu luôn tự duyệt
-  # (Q5, không để bộ duyệt tự động quyết); chỉ mời người trong org có email Google đã liên kết (`attendee_field`, platform
-  # kiểm khi đề xuất và trước khi gọi → attendee_not_in_org); dời/hủy chỉ sự kiện do người yêu cầu tổ chức (not_organizer).
-  - effect_type: calendar_create_event
-    kind: tool
-    tool: calendar_create_event
-    requires_approval: true
-    always_ask_human: true
-    attendee_field: attendees
-    description: Tạo sự kiện họp trên lịch của người yêu cầu và mời đồng nghiệp trong org (link Google Meet, Google gửi lời mời)
-  - effect_type: calendar_update_event
-    kind: tool
-    tool: calendar_update_event
-    requires_approval: true
-    always_ask_human: true
-    attendee_field: attendees
-    description: Dời/sửa sự kiện họp do người yêu cầu tổ chức (Google gửi cập nhật cho người được mời)
-  - effect_type: calendar_delete_event
-    kind: tool
-    tool: calendar_delete_event
-    requires_approval: true
-    always_ask_human: true
-    description: Hủy sự kiện họp do người yêu cầu tổ chức (Google gửi thông báo hủy cho người được mời)

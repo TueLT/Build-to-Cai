@@ -62,7 +62,7 @@ from template.model import (
     is_skill_blob_path,
 )
 from template.secret_scan import scan_data, scan_text
-from template.validate import full_context_max_tokens, validate_template
+from template.validate import fill_tiers, full_context_max_tokens, validate_template
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_FILE = "template.yaml"
@@ -587,6 +587,8 @@ def load_definition_dir(
 
 
 def check_template(template: Template, *, models_file: Path | None = None, full_context_max: int | None = None) -> Template:
+    """Template đã kiểm, sau khi điền `risk_tier` suy ra cho binding `mcp` không khai (Spec 091 §1); caller lưu bản trả về."""
+    template = fill_tiers(template)
     issues = validate_template(
         template,
         model_refs=load_model_refs(models_file),

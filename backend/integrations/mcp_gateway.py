@@ -298,7 +298,8 @@ class McpToolGateway:
         return artifact_source_problem(self._template, agent_id, tool_id)
 
     def write_tools(self, agent_id: str) -> list[str]:
-        """Tool ghi agent dùng được qua effect `kind: tool` khai trong `effects` của agent (Spec 022 §2)."""
+        """Tool ghi agent dùng được qua effect (Spec 022 §2): effect `kind: tool` khai trong `effects` của agent, và tool
+        ghi trong `tools` của agent (effect ngầm, Spec 091 §2)."""
         agent = self._agents.get(agent_id)
         if agent is None:
             return []
@@ -310,6 +311,8 @@ class McpToolGateway:
             params = self._params(effect.tool)
             if params is not None and params.writes:
                 tools.append(effect.tool)
+        tools += [tool for tool in agent.tools
+                  if tool in self._bindings and tool not in tools and self._params(tool) is not None and self._writes(tool)]
         return tools
 
     def tool_options(self, agent_id: str, scope_ref: str | None = None) -> list[ToolOption]:

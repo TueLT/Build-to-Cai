@@ -2901,6 +2901,8 @@ export interface components {
     };
     /** ConnectorPreviewTool */
     ConnectorPreviewTool: {
+      /** Approval */
+      approval?: ("auto" | "human") | null;
       /** Bindable */
       bindable: boolean;
       /** Description */
@@ -2911,6 +2913,8 @@ export interface components {
       reason?: ("destructive_hint" | "write_tool" | "unsupported_schema" | "tool_id_invalid" | "tool_id_conflict") | null;
       /** Remote Tool */
       remote_tool: string;
+      /** Risk Tier */
+      risk_tier?: ("R" | "RX" | "W" | "X") | null;
       /** Tool Id */
       tool_id: string;
     };

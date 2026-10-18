@@ -13,7 +13,7 @@ from domain.canonical import content_digest
 from domain.payload_schema import schema_issues
 from governance.auth.actions import ACTION_REGISTRY, ResourceType
 from runtime_config import ConfigurationError, positive_number, run_budgets_from_env, token_time_budgets_from_env
-from template.connectors import CONNECTORS, DIRECTORY_REF_PREFIX, McpParams, WRITE_TIERS
+from template.connectors import CONNECTORS, DIRECTORY_REF_PREFIX, McpParams, WRITE_TIERS, below_floor, default_tier, derived_tier
 from template.connector_units import template_units
 from template.errors import Issue, field_path, pydantic_issues
 from template.definition import ORG_SELF, PROBE_ORG
@@ -342,10 +342,6 @@ def validate_template(
             if tool not in tool_ids:
                 hint = renamed_tool_hint(tool)
                 issues.append(Issue(file, f"tools[{j}]", hint or f"tool '{tool}' chưa được binding trong tools.yaml"))
-            elif tool in write_tools:
-                # Spec 022 §2: tool ghi không vào danh sách tool gọi trực tiếp; chỉ dùng qua effect `kind: tool`.
-                issues.append(Issue(file, f"tools[{j}]", f"tool '{tool}' là tool ghi (tier {write_tools[tool]}): "
-                                                         "không gọi trực tiếp được, bind qua effect kind: tool trong effects"))
             elif tool == SANDBOX_TOOL:
                 issues += _sandbox_issues(file, f"tools[{j}]", agent, model_providers, sandbox_on)
                 if sandbox_on is None:
@@ -438,7 +434,21 @@ def validate_template(
         if trigger.target not in agents:
             issues.append(Issue(TRIGGERS_FILE, field_path(("triggers", i, "target")), f"agent '{trigger.target}' không tồn tại"))
 
+    # Spec 091 §2, §5: binding tool ghi mang `approval` / `attendee_field` của effect ngầm; tool đọc không có effect.
+    for i, binding in enumerate(template.tools):
+        for name in ("approval", "attendee_field"):
+            if getattr(binding, name) is not None and binding.tool_id not in write_tools:
+                issues.append(Issue(TOOLS_FILE, field_path(("tools", i, name)),
+                                    f"{name} chỉ dùng cho tool ghi (tool connector tier W/X)"))
+        if binding.attendee_field is not None and binding.tool_id in write_tools:
+            issues += _attendee_issues(template, binding.tool_id, binding.attendee_field,
+                                       TOOLS_FILE, field_path(("tools", i, "attendee_field")))
+
     for i, effect in enumerate(template.effects):
+        if effect.kind == "task" and effect.effect_type in write_tools:
+            # Spec 091 §2: tool ghi là effect ngầm có effect_type = tool_id.
+            issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "effect_type")),
+                                f"effect_type '{effect.effect_type}' trùng tool ghi trong tools.yaml"))
         if effect.kind == "tool":
             # Spec 022 §2: effect gọi tool ghi; tool phải tồn tại, là tool connector tier W/X.
             loc = field_path(("effects", i, "tool"))
@@ -448,13 +458,8 @@ def validate_template(
                 issues.append(Issue(EFFECTS_FILE, loc, f"tool '{effect.tool}' không phải tool ghi (tier W/X); "
                                                        "effect kind: tool chỉ trỏ tới tool W/X"))
             elif effect.attendee_field is not None:
-                # Spec 057 §5: đối số chứa email người được mời phải là đối số chuỗi của tool (theo manifest đã pin).
-                manifest = next((m for m in template.tool_manifests if m.tool_id == effect.tool), None)
-                spec = ((manifest.input_schema.get("properties") or {}).get(effect.attendee_field)
-                        if manifest is not None else None)
-                if manifest is not None and (not isinstance(spec, dict) or spec.get("type") != "string"):
-                    issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "attendee_field")),
-                                        f"tool '{effect.tool}' không có đối số chuỗi '{effect.attendee_field}'"))
+                issues += _attendee_issues(template, effect.tool, effect.attendee_field,
+                                           EFFECTS_FILE, field_path(("effects", i, "attendee_field")))
         elif effect.recipient_role not in role_ids:
             issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "recipient_role")), f"role '{effect.recipient_role}' không tồn tại"))
         if not effect.requires_approval:
@@ -604,10 +609,45 @@ def _manifest_issues(template: Template) -> list[Issue]:
                                 "inputSchema không hợp lệ hoặc ngoài tập con JSON Schema được hỗ trợ: " + "; ".join(problems)))
         elif manifest.input_schema_digest != content_digest(manifest.input_schema):
             issues.append(Issue(TOOLS_FILE, field_path((*loc, "remote_tool")), "digest inputSchema của manifest không khớp"))
-        if destructive_hint(manifest.annotations) and not params.writes:
+        if params.risk_tier is not None and below_floor(params.risk_tier, manifest.annotations):
+            # Spec 091 §1 (ADR 017): annotation của server đặt sàn tier; Template chỉ được bằng hoặc cao hơn.
             issues.append(Issue(TOOLS_FILE, field_path((*loc, "risk_tier")),
-                                f"server khai destructiveHint: true cho '{params.remote_tool}'; không bind được tier {params.risk_tier}"))
+                                f"server khai '{params.remote_tool}' là tier {derived_tier(manifest.annotations)} "
+                                f"({_hints(manifest.annotations)}); không bind được tier {params.risk_tier} thấp hơn"))
     return issues
+
+
+def _hints(annotations: dict) -> str:
+    return ", ".join(f"{name}: {str(annotations[name]).lower()}"
+                     for name in ("readOnlyHint", "destructiveHint", "openWorldHint") if name in annotations) or "không khai"
+
+
+def fill_tiers(template: Template) -> Template:
+    """Spec 091 §1: điền `risk_tier` suy ra từ annotation của manifest đã pin cho binding `mcp` không khai tier.
+
+    Discover (seed) điền trước kèm tier của mục danh mục; bước này phủ binding bị xóa tier ở màn sửa Template. Binding
+    đã có tier giữ nguyên, nên version cũ không đổi nội dung/digest."""
+    manifests = {manifest.tool_id: manifest for manifest in template.tool_manifests}
+    tools = []
+    changed = False
+    for binding in template.tools:
+        manifest = manifests.get(binding.tool_id)
+        if (binding.connector == "mcp" and manifest is not None and binding.tool_id not in BUILTIN_TOOLS
+                and binding.params.get("risk_tier") is None):
+            binding = binding.model_copy(update={"params": {**binding.params,
+                                                            "risk_tier": default_tier(manifest.annotations)}})
+            changed = True
+        tools.append(binding)
+    return template.model_copy(update={"tools": tuple(tools)}) if changed else template
+
+
+def _attendee_issues(template: Template, tool_id: str, field: str, file: str, path: str) -> list[Issue]:
+    """Spec 057 §5: đối số chứa email người được mời phải là đối số chuỗi của tool (theo manifest đã pin)."""
+    manifest = next((m for m in template.tool_manifests if m.tool_id == tool_id), None)
+    spec = (manifest.input_schema.get("properties") or {}).get(field) if manifest is not None else None
+    if manifest is not None and (not isinstance(spec, dict) or spec.get("type") != "string"):
+        return [Issue(file, path, f"tool '{tool_id}' không có đối số chuỗi '{field}'")]
+    return []
 
 
 def binding_connector(binding) -> str | None:
@@ -638,8 +678,14 @@ def template_warnings(template: Template) -> list[Issue]:
     - Binding `mcp` trùng nhau, chỉ khác phạm vi (`allowed_folders`): khai tool một lần, phạm vi chuyển sang
       `connector_scopes` của agent.
     - Agent khai `connector_scopes` cho connector mà không tool/effect nào của agent dùng (phạm vi thừa, có thể gõ sai).
+    - Effect `kind: tool` khai trong `effects.yaml` (cách cũ): tool ghi nay liệt kê thẳng trong `tools` của agent (Spec 091 §2).
     """
     issues: list[Issue] = []
+    for i, effect in enumerate(template.effects):
+        if effect.kind == "tool":
+            issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "kind")),
+                                f"effect kind: tool là cách cũ: liệt kê tool '{effect.tool}' trong tools của agent, "
+                                "khai approval/attendee_field trên binding (Spec 091)"))
     groups: dict[str, list[str]] = {}
     for binding in template.tools:
         if binding.connector != "mcp" or not any(binding.params.get(name) for name in SCOPE_PARAMS):
@@ -664,7 +710,10 @@ def write_tool_tiers(template: Template) -> dict[str, str]:
     """`tool_id` → tier của các binding `mcp` khai tier ghi (W/X, Spec 022); tham số sai thì bỏ qua (báo ở chỗ khác)."""
     tiers: dict[str, str] = {}
     for binding in template.tools:
-        tier = binding.params.get("risk_tier") if binding.connector == "mcp" else None
+        if binding.connector != "mcp" or binding.tool_id in BUILTIN_TOOLS:
+            continue
+        # Chưa điền tier (chưa có manifest) coi là tool ghi, như `McpParams.writes`.
+        tier = binding.params.get("risk_tier") or "X"
         if tier in WRITE_TIERS:
             tiers[binding.tool_id] = str(tier)
     return tiers

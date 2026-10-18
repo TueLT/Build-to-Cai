@@ -431,6 +431,35 @@ describe('TemplateEditorView — lập kế hoạch là tool `plan_update` + ski
       skill_id: 'planning-work', name: 'Lập kế hoạch và thẻ bước', description: 'Khi cần từ hai việc trở lên',
       required_tools: ['plan_update'], instructions: 'Tên bước ≤ 50 ký tự, mở đầu bằng động từ.' });
   });
+
+  it('Spec 091: tool ghi chọn được ai duyệt; effect cũ always_ask_human hiện "Người duyệt", chọn Mặc định thì bỏ cờ', async () => {
+    const data = content();
+    data.tools = [...data.tools, { tool_id: 'ticket_update_status', description: 'Đổi trạng thái ticket', connector: 'mcp',
+      params: { server_ref: 'directory:servicedesk', remote_tool: 'update_ticket_status', risk_tier: 'W' } }];
+    data.effects = [{ ...data.effects[0], always_ask_human: true }];
+    const { stub } = server({ data });
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
+    await goto('Công cụ');
+    const tools = within(editor('Công cụ'));
+    // Chỉ tool ghi có ô "Ai duyệt khi agent ghi".
+    expect(tools.getAllByLabelText('Ai duyệt khi agent ghi')).toHaveLength(1);
+    fireEvent.click(tools.getByLabelText('Ai duyệt khi agent ghi'));
+    fireEvent.click(screen.getByRole('option', { name: 'Người duyệt' }));
+    await goto('Hành động cần duyệt');
+    const effects = within(editor('Hành động cần duyệt'));
+    const route = effects.getByLabelText('Ai duyệt');
+    expect(route).toHaveTextContent('Người duyệt');
+    fireEvent.click(route);
+    fireEvent.click(screen.getByRole('option', { name: 'Mặc định (theo người nhận / máy chủ)' }));
+    fireEvent.change(noteInput(), { target: { value: 'Đổi người duyệt' } });
+    fireEvent.click(saveButton());
+    expect(await screen.findByText('Đã lưu thành v3.')).toBeInTheDocument();
+    const body = stub.calls.find((call) => call.method === 'PUT')!.body as {
+      tools: Record<string, unknown>[]; effects: Record<string, unknown>[] };
+    expect(body.tools.find((tool) => tool.tool_id === 'ticket_update_status')).toMatchObject({ approval: 'human' });
+    expect(body.effects[0]).not.toHaveProperty('always_ask_human');
+    expect(body.effects[0]).not.toHaveProperty('approval');
+  });
 });
 
 describe('docs', () => {

@@ -15,9 +15,9 @@
   hoặc evidence rule còn cần tool → 422, không tự sửa).
 - Idempotency-Key bắt buộc (bảng `idempotency_keys`), `expected_template_version` khác version hiện hành
   → 409, như config editor.
-- **Bật** chỉ bind tool đọc (tier của mục, R/RX); tool server khai `readOnlyHint: false` / `destructiveHint: true`
-  không chọn được (`write_tool` / `destructive_hint`, Spec 023). Tool ghi W/X chỉ khai trong Template (`tools.yaml` +
-  `effects.yaml`) trên mục `allow_write: true`. Danh mục hiển thị `allow_write` và giới hạn đang áp (Spec 022 §3).
+- **Bật** bind tool với tier suy ra từ annotation (Spec 091 §1, §4; tool đọc không thấp hơn tier R/RX của mục). Tool
+  ghi (W/X) chỉ chọn được trên mục `allow_write: true` (không thì `write_tool`); gắn vào agent là effect ngầm, chờ duyệt
+  theo đường suy ra (`approval` trong xem trước). Danh mục hiển thị `allow_write` và giới hạn đang áp (Spec 022 §3).
 
 Binding thuộc một connector khi `server_ref` là `directory:<id>` hoặc manifest đã pin có origin trùng
 origin của mục danh mục (binding `env:` viết tay trong Template, ví dụ Template fixture test `_sample_b`).
@@ -63,14 +63,13 @@ from persistence.orgs import root_org
 from persistence.schema import idempotency_keys
 from runtime_config import ConfigurationError, demo_features_allowed
 from task_services.platform import Conflict, Denied, NotFound
-from template.connectors import DIRECTORY_REF_PREFIX, McpParams
+from template.connectors import DIRECTORY_REF_PREFIX, WRITE_TIERS, McpParams, default_tier, outward
 from template.discovery import manifest_from_tool
 from template.errors import TemplateError, TemplateNotConfigured
 from template.loader import check_template
 from template.model import BUILTIN_TOOLS, Template, ToolBinding
 from template.repository import current_pin, load_template
 from template.store import TemplateStore, lock_org
-from template.validate import destructive_hint
 
 logger = logging.getLogger(__name__)
 TOOL_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
@@ -322,7 +321,7 @@ class ConnectorServices:
         # toàn bộ danh sách của server như lúc bật.
         return {"connector_id": connector_id, "origin": origin, "template_version": version,
                 "manifest_digest": manifest_digest(tools), "enabled": bool(owned_tool_ids(template, entry)),
-                "tools": [_preview_item(tool, template) for tool in sorted(tools, key=lambda t: t.name)
+                "tools": [_preview_item(tool, template, entry) for tool in sorted(tools, key=lambda t: t.name)
                           if _in_family(entry, tool.name)]}
 
     # --- Bật ---
@@ -372,12 +371,13 @@ class ConnectorServices:
                 tool = by_name.get(name)
                 if tool is None:
                     raise ApiError(422, "invalid_configuration", f"server không có tool '{name}'")
-                reason = _unbindable_reason(tool, template)
+                reason = _unbindable_reason(tool, template, entry.allow_write)
                 if reason is not None:
                     raise ApiError(422, "invalid_configuration", f"tool '{name}' không bind được: {reason}")
                 tool_id = tool_id_for(name)
+                # Spec 091 §1: tier suy ra từ annotation; tool đọc không thấp hơn tier của mục danh mục.
                 params = {"server_ref": f"{DIRECTORY_REF_PREFIX}{connector_id}", "remote_tool": name,
-                          "risk_tier": entry.risk_tier}
+                          "risk_tier": default_tier(tool_annotations(tool), entry.risk_tier)}
                 if entry.user_oauth:
                     # Spec 032: gateway gửi X-Cai-Subject-Id = initiator của run cho binding user.
                     params["account"] = "user"
@@ -645,17 +645,14 @@ def _in_family(entry: DirectoryEntry, tool_name: str) -> bool:
     return _is_personal(tool_name) == entry.user_oauth
 
 
-def _unbindable_reason(tool: Any, template: Template) -> str | None:
+def _unbindable_reason(tool: Any, template: Template, allow_write: bool) -> str | None:
     """Lý do (mã ổn định) một tool của server không bind được; None = bind được.
 
-    Tool server tự khai `readOnlyHint: false` (tool ghi, ví dụ `sheets_append_rows` của Google, Spec 023) không bật
-    được thành tool đọc gọi trực tiếp: `write_tool` — khai trong Template qua effect `kind: tool` (Spec 022).
+    Spec 091 §4: tool ghi (tier suy ra W/X, kể cả tool không khai annotation) chỉ bật được trên mục danh mục
+    `allow_write: true`; không thì `write_tool`.
     """
     tool_id = tool_id_for(tool.name)
-    annotations = tool_annotations(tool)
-    if destructive_hint(annotations):
-        return "destructive_hint"
-    if annotations.get("readOnlyHint") is False:
+    if default_tier(tool_annotations(tool)) in WRITE_TIERS and not allow_write:
         return "write_tool"
     if not isinstance(tool.input_schema, dict) or schema_issues(tool.input_schema):
         return "unsupported_schema"
@@ -666,10 +663,14 @@ def _unbindable_reason(tool: Any, template: Template) -> str | None:
     return None
 
 
-def _preview_item(tool: Any, template: Template) -> dict[str, Any]:
-    reason = _unbindable_reason(tool, template)
+def _preview_item(tool: Any, template: Template, entry: DirectoryEntry) -> dict[str, Any]:
+    reason = _unbindable_reason(tool, template, entry.allow_write)
+    annotations = tool_annotations(tool)
+    tier = default_tier(annotations, entry.risk_tier)
+    # Spec 091 §4: đường duyệt suy ra của tool ghi (ra ngoài hoặc không khai openWorldHint → người duyệt).
+    approval = ("human" if outward(annotations) else "auto") if tier in WRITE_TIERS else None
     return {"remote_tool": tool.name, "tool_id": tool_id_for(tool.name), "description": tool.description or "",
-            "read_only_hint": tool_annotations(tool).get("readOnlyHint"),
+            "read_only_hint": annotations.get("readOnlyHint"), "risk_tier": tier, "approval": approval,
             "bindable": reason is None, "reason": reason}
 
 

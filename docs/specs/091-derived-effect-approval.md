@@ -78,7 +78,8 @@ true.
 | `readOnlyHint: true`, `openWorldHint` true/thiếu | RX |
 | `readOnlyHint: false`, `destructiveHint: false` | W |
 | `readOnlyHint: false`, `destructiveHint` true/thiếu | X |
-| Server không khai `readOnlyHint` | không có sàn (Template quyết; không khai thì X) |
+| Server không khai `readOnlyHint`, khai `destructiveHint: true` | X |
+| Server không khai `readOnlyHint` (còn lại) | không có sàn (Template quyết; không khai thì X) |
 
 - `risk_tier` trên binding thành **tùy chọn**. Không khai → platform điền tier suy ra lúc pin manifest (seed, bật
   connector); tool đọc lấy tier cao hơn giữa tier suy ra và `risk_tier` của mục danh mục (R/RX, như khi bật hiện nay).
@@ -137,9 +138,10 @@ Tự động giữ nguyên.
 
 ## 6. Template
 
-- GSM: bỏ 9 effect `kind: tool`; agent liệt kê `sheets_*` / `calendar_*` trong `tools:`; bỏ `risk_tier` khai tay ở các
-  binding mà tier suy ra trùng; `attendee_field: attendees` lên binding Calendar; `task_assign` bỏ `always_ask_human`
-  (người nhận là trưởng xưởng, khác requester → `human` theo §3.4); bỏ `requires_approval`.
+- GSM: bỏ 9 effect `kind: tool`; agent liệt kê `sheets_*` / `calendar_*` trong `tools:`; bỏ `risk_tier` khai tay ở 9
+  binding tool ghi (tier suy ra trùng; binding đọc giữ nguyên); `attendee_field: attendees` lên binding Calendar;
+  `task_assign` bỏ `always_ask_human` (người nhận là trưởng xưởng, khác requester → `human` theo §3.4); bỏ
+  `requires_approval`.
 - Server Google: tool ghi Calendar (`calendar_create_event`, `calendar_update_event`, `calendar_delete_event` và bản
   `personal_*`) khai `openWorldHint: true` vì Google gửi email cho người được mời; đường duyệt suy ra là `human`, như
   `always_ask_human` hiện nay.
@@ -185,6 +187,13 @@ Tự động giữ nguyên.
 Dự kiến: `npm run build`, `npm test`, `npm run test:api`, `npm run test:db`; test đơn vị cho bảng §1 và §3; lượt trình
 duyệt (rule 18 của dự án): màn Kết nối, màn sửa Template, một effect Sheets tự duyệt và một effect Calendar chờ người với
 model scripted. Model scripted không chứng minh chất lượng phán đoán của bộ duyệt thật.
+
+Đã chạy trên nhánh triển khai: `npm run build` đạt; `npm test` 874 đạt; `npm run test:api` 2490 đạt; `npm run test:db`
+1014 đạt, các test lỗi khi chạy song song đều đạt khi chạy riêng trừ test ngân sách debate, test này cũng chập chờn trên
+main. Lượt trình duyệt với model scripted và bộ duyệt giả luôn duyệt: màn Kết nối hiện nhóm "Cho phép thay đổi" và
+huy hiệu đường duyệt, bật được tool ghi với tier suy ra; màn sửa Template chọn được "Ai duyệt" trên binding và gắn tool
+ghi cho agent; effect `sheets_append_rows` tự duyệt rồi chạy; effect `calendar_create_event` chờ người ở chế độ Tự động,
+người duyệt xong thì chạy.
 
 ## Kết quả review
 
